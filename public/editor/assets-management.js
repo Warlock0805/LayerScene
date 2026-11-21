@@ -1,4 +1,4 @@
-import {initScopedReferences} from './scoped-references.js';
+import {initScopedReferences,readEditorPng} from './scoped-references.js';
 import {preserveDetails} from './disclosure-state.js';
 
 export function initAssetsManagement({root,api,getProject,getPage,updateProject,onBack,onPurge,onBatchDelete,canEdit,notice}){
@@ -24,19 +24,15 @@ export function initAssetsManagement({root,api,getProject,getPage,updateProject,
  const current=t=>t.epoch===epoch&&t.projectId===getProject()?.id&&t.pageId===getPage()?.id;
  function message(text,error=false){status.textContent=text;status.setAttribute('role',error?'alert':'status');}
  async function guard(action){if(busy)return;const own=target();busy=true;try{canEdit?.();await action(own);}catch(error){if(current(own))message(error.message,true);}finally{busy=false;}}
- const usage=initScopedReferences({root:usageRoot,el,input,area,options,field,button,getProject,base,onChange(){if(projectId)drafts.set(`${projectId}:${pageId}`,usage.value());},idPrefix:'assets',selectionOnly:true});
- async function readPng(file){
-  if(!/\.png$/i.test(file.name)||file.size>25*1024*1024)throw new Error('请选择 25 MB 以内的完整 PNG 图片');
-  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('图片读取失败，请重新选择'));reader.readAsDataURL(file);});
- }
+ const usage=initScopedReferences({root:usageRoot,el,input,area,options,field,button,getProject,base,onChange(){if(projectId)drafts.set(`${projectId}:${pageId}`,usage.value());},idPrefix:'assets'});
  upload.onchange=()=>{const file=upload.files?.[0],selectedRole=role.value;upload.value='';if(!file)return;return guard(async own=>{
-  const png=await readPng(file);if(!current(own))return;const p=await api(own.base+'/references',{name:file.name,role:selectedRole,png});if(!current(own))return;
+  const png=await readEditorPng(file);if(!current(own))return;const p=await api(own.base+'/references',{name:file.name,role:selectedRole,png});if(!current(own))return;
   updateProject(p,false);render();message('参考图已保存；选择用途后保存当前页面的参考关系。');
  });};
  $('#import-file').onchange=event=>{const control=event?.target??$('#import-file'),file=control.files?.[0];control.value='';if(!file)return;return guard(async own=>{
   const artwork=$('#image-kind').value==='artwork',artworkText=$('#artwork-text').value;
   if(artwork&&!artworkText.trim())throw new Error('请先填写艺术字图片承载的文字，再选择图片。');
-  const png=await readPng(file);if(!current(own))return;
+  const png=await readEditorPng(file);if(!current(own))return;
   const p=await api(own.base+'/import',{pageId:own.pageId,name:file.name.replace(/\.png$/i,''),png,...(artwork?{artworkText}:{})});if(!current(own))return;
   updateProject(p,true,p.pages.find(p=>p.id===own.pageId).instances.at(-1)?.id);render();message(`已导入 ${file.name}，保留原始像素和文字归属。请保存工程。`);notice?.(`已导入 ${file.name}，原图保持不变。请保存工程。`,'success');
  });};

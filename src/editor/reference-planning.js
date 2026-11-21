@@ -62,7 +62,7 @@ export function createReferencePlanning(service) {
     if((request?.status??selected.status)!=='completed')return undefined;
     return versions.find(d=>d.basis.inputDigest===inputDigest);
   };
-  async function upload(id, { name, role, png, pageId, versionId }) {
+  async function upload(id, { name, role, png, pageId, versionId, includeReferenceId }) {
     if (!['structure','style'].includes(role)) throw new ProjectError('参考用途须为结构或风格');
     if (typeof name !== 'string' || !name.trim() || name.length > 120 || !/\.png$/i.test(name) || /[\\/\x00-\x1f]/.test(name)) throw new ProjectError('参考图须使用有效的 PNG 文件名');
     const page=pageId!==undefined?service.pageFor(service.current(id),pageId):null;
@@ -76,7 +76,8 @@ export function createReferencePlanning(service) {
     plan.references.push({id:referenceId,name,role,...size,sha256:digest(bytes),file:`references/${filename}`,path:resolve(directory,filename),...(page&&role==='structure'?{source:{kind:'page-source',pageId,createdAt:new Date().toISOString(),...(versionId?{versionId}:{})}}:{})});
     project.revision++;
     try{await service.save(id);}catch(error){if(service.current(id)===project){plan.references=plan.references.filter(r=>r.id!==referenceId);project.revision--;}throw error;}
-    return clone(service.current(id));
+    const savedProject=clone(service.current(id));
+    return includeReferenceId===true?{project:savedProject,referenceId}:savedProject;
   }
   async function image(id, referenceId) {
     const ref=state(id).references.find(r=>r.id===checkedId(referenceId));

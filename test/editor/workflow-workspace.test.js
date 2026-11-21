@@ -136,6 +136,38 @@ test('视觉预算确认保存受阻时保留待审阅输入，恢复存储后�
  assert.equal(service.current(project.id).visualDrafts.approvals.length,1);assert.equal(envelopes.length,1);
 });
 
+test('界面设计上传参考图后直接选中，保留已有用途和输入，保存后可重开',async t=>{
+ const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');$('#visual-advanced').open=true;
+ $('#visual-requirements').value='暖色木质奖励图';$('#visual-requirements').oninput();
+ await page.click('#visual-reference-add');
+ const card=$('#visual-reference-image-1').parentElement.parentElement;
+ assert.equal(card.querySelector('img').hidden,true);
+ $('#visual-reference-purpose-1').value='layout';$('#visual-reference-purpose-1').onchange();
+ $('#visual-reference-scope-1').value='底部按钮区';$('#visual-reference-scope-1').oninput();
+ $('#visual-reference-notes-1').value='只参考按钮间距';$('#visual-reference-notes-1').oninput();
+ const upload=$('#visual-reference-upload'),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ upload.files=[{name:'错误格式.jpg',size:png.length,png:png.toString('base64')}];await upload.onchange();
+ assert.match($('#visual-reference-upload-status').textContent,/完整 PNG/);
+ assert.equal(service.current(project.id).referencePlanning?.references.length??0,0);
+ upload.files=[{name:'按钮参考.png',size:png.length,png:png.toString('base64')}];await upload.onchange();await page.idle();
+ let refs=service.current(project.id).referencePlanning.references;
+ assert.equal(refs.length,1);assert.equal(refs[0].role,'structure');assert.equal(refs[0].source,undefined);
+ assert.equal($('#visual-reference-image-1').value,refs[0].id);
+ assert.equal($('#visual-reference-purpose-1').value,'layout');assert.equal($('#visual-reference-scope-1').value,'底部按钮区');
+ assert.equal($('#visual-reference-notes-1').value,'只参考按钮间距');
+ assert.match($('#visual-reference-upload-status').textContent,/已保存并选中/);
+ assert.equal($('#visual-requirements').value,'暖色木质奖励图');
+ await upload.onchange();await page.idle();
+ refs=service.current(project.id).referencePlanning.references;
+ assert.equal(refs.length,2);assert.equal($('#visual-reference-image-1').value,refs[0].id);assert.equal($('#visual-reference-image-2').value,refs[1].id);
+ await page.click('#visual-save-input');
+ assert.deepEqual(service.current(project.id).visualDrafts.input.referenceBindings.map(binding=>binding.referenceId),refs.map(ref=>ref.id));
+ const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
+ await reopened.click('#visual-button');
+ assert.equal(reopened.$('#visual-reference-image-2').value,refs[1].id);assert.equal(envelopes.length,0);
+});
+
 test('素材管理保存的同页参考进入创作统一设置，原任务只读定位后返回保持预算且不再派发',async t=>{
  const {page,service,project,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));$('#page-source-file').files=[{name:'原界面.png',size:png.length,png:png.toString('base64')}];await $('#page-source-file').onchange();await page.idle();
@@ -144,7 +176,7 @@ test('素材管理保存的同页参考进入创作统一设置，原任务只�
  const refs=service.current(project.id).referencePlanning.references,styleRefs=refs.slice(1);
  for(const [index,ref]of styleRefs.entries()){await page.click('#assets-reference-add');$('#assets-reference-image-'+(index+1)).value=ref.id;$('#assets-reference-image-'+(index+1)).onchange();}
  $('#assets-reference-conflict-0').value=styleRefs[1].id;$('#assets-reference-conflict-0').onchange();await page.click('#assets-reference-save');
- await page.click('#visual-button');assert.equal($('#visual-reference-upload'),null);assert.equal($('#visual-source-upload'),null);assert.equal($('#visual-save-style'),null);assert.equal($('#visual-recover'),null);
+ await page.click('#visual-button');assert.ok($('#visual-reference-upload'));assert.equal($('#visual-source-upload'),null);assert.equal($('#visual-save-style'),null);assert.equal($('#visual-recover'),null);
  assert.equal($('#visual-reference-image-1').value,styleRefs[0].id);assert.equal($('#visual-reference-conflict-0').value,styleRefs[1].id);
  $('#visual-functions').value='奖励图标、领取与100';$('#visual-requirements').value='';await page.click('#visual-save-input');
  const input=service.current(project.id).visualDrafts.input;assert.equal(input.structureReferenceId,refs[0].id);assert.equal(input.referenceBindings.length,2);assert.equal(input.referenceResolutions[0].referenceId,styleRefs[1].id);

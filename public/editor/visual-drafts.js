@@ -1,4 +1,4 @@
-import { initScopedReferences } from './scoped-references.js';
+import { initScopedReferences,readEditorPng } from './scoped-references.js';
 import { preserveDetails } from './disclosure-state.js';
 import { matchesVisualDetailSource,pageSourceImage,stoppedProductionApprovalMessage,visualApprovalStopped,visualDetailCandidate,visualDetailForkFor,visualPageState,visualStoppedBeforeExecution,visualUnresolvedAttempt } from './page-state.js';
 import { createDetailTarget, visualDetailSourceConflict } from './detail-target.js';
@@ -198,7 +198,13 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const quickResultLabels={submitting:'正在提交生图请求，请稍候。',queued:'生图请求已提交，正在排队。图片返回后会自动放入画布。',running:'生图请求已提交，正在处理。图片返回后会自动放入画布。',dispatched:'已开始生图。图片返回后会自动放入画布。'};
  const base=()=>`/api/projects/${projectId}`,key=()=>settingsSession?`layerscene-visual-settings-${projectId}-${pageId}-${settingsSession.settingsKey}`:batchResult()?`layerscene-visual-result-${projectId}-${pageId}-${resultContext.range.batchId}-${resultContext.range.reviewId}-${resultContext.range.itemId}`:`layerscene-visual-input-${projectId}-${pageId}`,message=v=>{status.textContent=v;};
  const referenceRoot=el('div');
- const referenceEditor=initScopedReferences({root:referenceRoot,el,input,area,options,field,button,getProject,base,selectionOnly:true,onChange:()=>cache()});
+ const referenceEditor=initScopedReferences({root:referenceRoot,el,input,area,options,field,button,getProject,base,onChange:()=>cache(),async onUpload(file,purpose){
+  const target=freeze();if(!current(target)||focusTask)return;
+  const png=await readEditorPng(file);if(!current(target))return;
+  const result=await api(target.base+'/references',{name:file.name,role:purpose==='layout'?'structure':'style',png,includeReferenceId:true});
+  if(!current(target))return;
+  acceptProject(result.project);return result.referenceId;
+ }});
  const advanced=el('details',null,'visual-advanced');advanced.append(el('summary','高级设置与分步流程'));
  const common=[sourceMode.parentElement,screenshot,styleField,layoutControl.parentElement,field('文字控制',textControl),controlSummary,detailRoot];
  const extra=[modeField,modeSummary,savedStyle.parentElement,savedStyleSummary,savedStylePreview,formalFields,sizePolicyField,width.parentElement,height.parentElement,functions.parentElement,styleControl.parentElement,layoutField,referenceRoot,preservationPanel,preservationSummary];
@@ -229,7 +235,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  function cache(){if(!projectId||focusTask||settingsSession?.applied)return;try{localStorage.setItem(key(),JSON.stringify({...Object.fromEntries(Object.entries(controls).map(([k,n])=>[k,n.value])),...referenceEditor.value(),workspace:{entryMode,visibleStep,advancedFlow,sizePolicy:sizePolicy.value,detailTarget:detail.draft(),choice:choice.value,sameScope:sameScope.checked}}));}catch{}if(getProject()?.id===projectId&&getPage()?.id===pageId)updateAvailability();}
  function showDimensions(){sizePolicyField.hidden=!settingsSession?.dimensionPolicy;width.disabled=height.disabled=registeredModes.has(creationMode.value)||!!settingsSession?.dimensionPolicy&&sizePolicy.value==='source';}
  sizePolicy.onchange=()=>{showDimensions();cache();};
- function inputValue(){const detailTarget=creationMode.value==='visual-draft'&&detail.enabled?detail.value():null;return {...referenceEditor.value(),preservation:{rules:Object.fromEntries(preservationKeys.map(k=>[k,preservationControls[k].value]))},pageId:getPage().id,width:Number(width.value),height:Number(height.value),functions:functions.value.trim()||requirements.value.trim(),visualRequirements:styleControl.value==='preserve'?'':requirements.value.trim(),creationControls:{style:styleControl.value,layout:layoutControl.value,layoutRequirements:layoutControl.value==='preserve'?'':layoutRequirements.value.trim(),...(textControl.value==='change'?{text:'change'}:{}),...(styleControl.value==='preserve'&&requirements.value.trim()?{instructions:requirements.value.trim()}:{})},...(savedStyle.value?{savedStyleId:savedStyle.value}:{}),...(!detailTarget?.sourceCandidateId&&(entryMode==='screenshot'||detailTarget)&&sourceReference.value?{structureReferenceId:sourceReference.value}:{}),...(detailTarget?{detailTarget}:{})};}
+ function inputValue(){if(referenceEditor.uploading)throw new Error('请等待参考图上传完成');const detailTarget=creationMode.value==='visual-draft'&&detail.enabled?detail.value():null;return {...referenceEditor.value(),preservation:{rules:Object.fromEntries(preservationKeys.map(k=>[k,preservationControls[k].value]))},pageId:getPage().id,width:Number(width.value),height:Number(height.value),functions:functions.value.trim()||requirements.value.trim(),visualRequirements:styleControl.value==='preserve'?'':requirements.value.trim(),creationControls:{style:styleControl.value,layout:layoutControl.value,layoutRequirements:layoutControl.value==='preserve'?'':layoutRequirements.value.trim(),...(textControl.value==='change'?{text:'change'}:{}),...(styleControl.value==='preserve'&&requirements.value.trim()?{instructions:requirements.value.trim()}:{})},...(savedStyle.value?{savedStyleId:savedStyle.value}:{}),...(!detailTarget?.sourceCandidateId&&(entryMode==='screenshot'||detailTarget)&&sourceReference.value?{structureReferenceId:sourceReference.value}:{}),...(detailTarget?{detailTarget}:{})};}
  function approvalValue(){return {scope:scope.value,maxCalls:Number(budget.value),stopCondition:stop.value,actor:'user',purpose:'production',authorizationSource:'local-editor-explicit-confirmation',authorizationEvidence:'用户在本地编辑器明确点击确认视觉稿范围与预算，已审阅本次范围、调用上限及停止条件'};}
  function showScreenshot(){
   const candidate=creationMode.value==='visual-draft'&&detail.enabled&&detail.draft().sourceKey.startsWith('candidate:');

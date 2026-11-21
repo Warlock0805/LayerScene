@@ -8,7 +8,7 @@ export async function openVisualPanel({origin,token,project,storage=new Map(),op
  const context=vm.createContext({document:{createElement:node,addEventListener:(name,fn)=>{if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);},removeEventListener:(name,fn)=>listeners.get(name)?.delete(fn)},crypto:{randomUUID:uuid},URLSearchParams,localStorage,setTimeout(fn){const id=++timerId;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},fetch:(path,options)=>fetch(new URL(path,origin),options)});
  vm.runInContext((await(await fetch(origin+'/disclosure-state.js')).text()).replace(/export function /g,'function '),context);
  vm.runInContext((await(await fetch(origin+'/page-state.js')).text()).replace(/export (function|const) /g,'$1 '),context);
- vm.runInContext((await(await fetch(origin+'/scoped-references.js')).text()).replace('export function initScopedReferences','function initScopedReferences'),context);
+ vm.runInContext((await(await fetch(origin+'/scoped-references.js')).text()).replace(/export function /g,'function '),context);
  vm.runInContext((await(await fetch(origin+'/detail-target.js')).text()).replace(/export function /g,'function '),context);
  const source=await(await fetch(origin+'/visual-drafts.js')).text();
  vm.runInContext(source.replace(/^import .*;\r?\n/gm,'').replace('export function initVisualDrafts','function initVisualDrafts')+'\nglobalThis.init=initVisualDrafts;',context);

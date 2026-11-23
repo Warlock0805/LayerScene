@@ -18,7 +18,24 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
  const challengeDirectory=join(directory,'challenges');
  let serial=Promise.resolve(),origin;const creating=new Set(),creationReturns=new Map();
  const lock=fn=>{const next=serial.catch(()=>{}).then(fn);serial=next;return next;};
- const delivery=createCurrentSessionDelivery({directory:join(directory,'delivery'),transport,withRequestState,acknowledgeRequest,now,...(transport?.wake?{wake:async({session,requestId,token,handoffAcknowledgement})=>{if(!origin)fail('宿主唤醒服务地址尚未就绪');const record=await ensureConnection(session.scope.projectId,session.scope.bindingId);if(verifyAvailability){const checked=await verifyAvailability({binding:record.binding,connectionGeneration:record.connectionGeneration});if(checked?.status!=='available')throw Object.assign(new Error(checked?.message??'当前宿主连接尚未核实'),{delivery:'rejected'});}assertFrozen(record,{bound:true});const selectors=new URLSearchParams({operationId:record.operationId,role:session.scope.role,requestId});return delivery.notifyIfPending({sessionId:session.sessionId,requestId,token},()=>transport.wake({requestId:'wake-'+requestId,targetThreadId:session.scope.threadId,text:'处理工程主聊天已保存的原请求',...(handoffAcknowledgement?{handoffAcknowledgement:true}:{}),context:{kind:'current-session-wake',projectId:session.scope.projectId},currentSessionStatus:{url:origin+'/api/projects/'+session.scope.projectId+'/current-session/request-status?'+selectors},currentSessionClaim:{url:origin+'/api/projects/'+session.scope.projectId+'/current-session/claim',operationId:record.operationId,role:session.scope.role,sessionToken:token,requestId}}));}}:{})});
+ async function wake({session,requestId,token,handoffAcknowledgement,visualPreflight}){
+  if(!origin)fail('宿主唤醒服务地址尚未就绪');
+  const record=await ensureConnection(session.scope.projectId,session.scope.bindingId);
+  if(verifyAvailability){
+   const checked=await verifyAvailability({binding:record.binding,connectionGeneration:record.connectionGeneration});
+   if(checked?.status!=='available')throw Object.assign(new Error(checked?.message??'当前宿主连接尚未核实'),{delivery:'rejected'});
+  }
+  assertFrozen(record,{bound:true});
+  const base=origin+'/api/projects/'+session.scope.projectId+'/current-session',selectors={operationId:record.operationId,role:session.scope.role,requestId};
+  return delivery.notifyIfPending({sessionId:session.sessionId,requestId,token},()=>transport.wake({
+   requestId:'wake-'+requestId,targetThreadId:session.scope.threadId,text:visualPreflight?'核对本次生图需要的只读宿主能力':'处理工程主聊天已保存的原请求',
+   ...(visualPreflight?{visualPreflight}:{}),...(handoffAcknowledgement?{handoffAcknowledgement:true}:{}),
+   context:{kind:'current-session-wake',projectId:session.scope.projectId},
+   currentSessionStatus:{url:base+'/request-status?'+new URLSearchParams(selectors)},
+   currentSessionClaim:{url:base+'/claim',...selectors,sessionToken:token},
+  }));
+ }
+ const delivery=createCurrentSessionDelivery({directory:join(directory,'delivery'),transport,withRequestState,acknowledgeRequest,now,...(transport?.wake?{wake}:{})});
  const file=id=>join(directory,hash(id)+'.json');
  async function read(id){try{return JSON.parse(await readFile(file(id),'utf8'));}catch(error){if(error.code==='ENOENT')return null;fail('当前聊天接入记录无法核对，请保留原操作');}}
  async function save(record){record.updatedAt=now();await mkdir(directory,{recursive:true,mode:0o700});const temporary=file(record.operationId)+'.'+randomUUID()+'.tmp';await writeFile(temporary,JSON.stringify(record),{mode:0o600,flag:'wx'});const waits=[20,40,80,160,200];for(let attempt=0;;attempt++)try{await renameFile(temporary,file(record.operationId));break;}catch(error){if(process.platform!=='win32'||!['EPERM','EACCES','EBUSY'].includes(error.code)||attempt>=waits.length)throw error;await delay(waits[attempt]);}}

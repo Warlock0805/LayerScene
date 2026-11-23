@@ -26,16 +26,18 @@ const fail=(message,status=400)=>{throw new ProjectError(message,status);};
 const visualFinishPrompt='以本次需求和选定参考为准，按游戏内实际显示尺寸绘制。用清晰的轮廓和大色块组织图标与目标场景，给文字、数值和主按钮留出阅读空间。同类控件统一光照、描边和投影，不同材质保留各自质感。装饰集中在关键位置，省略无关建筑、道具、浮雕、粒子和光轨。最强高光留给主操作、选中态和重要反馈。';
 const sourceFunctionDefaults=new Set([visualScreenshotFunctions,legacyVisualScreenshotFunctions,'实际查看原图并保留其中全部页面功能、普通文字与数值。']);
 
-function visualImageRole(image){
+function visualImageRole(image,redrawControls){
  const {purpose,scope,notes,primary}=image;
  if(purpose==='revision-source')return '修订原图，以该版为修改依据。';
- if(purpose==='layout-source')return '原图，用于保留功能、数值和状态。';
+ if(purpose==='layout-source')return '原图，用于保留功能、数值和状态。逐项保留资源图标的含义与对应数值，以及提醒角标、选中与锁定状态。本次要求明确改动的内容按要求更新。';
  const whole=!scope||scope==='整个界面';
  const label=purpose==='style'?'整体风格参考':purpose==='layout'?'结构参考':'局部组件参考';
  const guidance=purpose==='style'?(whole?'决定整张图的外观':'决定指定范围的外观'):
-  purpose==='layout'?visualRegionalLayoutRule:'决定指定组件的造型和材质';
+  purpose==='layout'?visualRegionalLayoutRule+'。作为结构参考时，本图的配色、边框、雕饰、字形和光轨均排除在外观依据之外':'决定指定组件的造型和材质';
+ const controls=purpose==='style'&&whole&&redrawControls?
+  '。标题、主按钮、两侧图标和底栏等实际存在的控件，逐项按本图的边框粗细、底板配色、字形、材质及光效重绘':'';
  const scopeNote=scope&&(!whole||notes||primary)?`。适用范围：${scope}`:'';
- return `${label}，${guidance}${scopeNote}${notes?'。要求：'+notes:''}${primary?'。本范围主要参考':''}。`;
+ return `${label}，${guidance}${controls}${scopeNote}${notes?'。要求：'+notes:''}${primary?'。本范围主要参考':''}。`;
 }
 export async function frozenVisualStyleReferences(service,id,input){
  const saved=await savedStyleArtifacts(service,id,input.savedStyleId);
@@ -527,8 +529,9 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    if(!imagesByPath.has(image.path))imagesByPath.set(image.path,[]);
    imagesByPath.get(image.path).push(image);
   }
+  const redrawControls=!i.detailTarget&&scopedImages.some(image=>image.purpose==='layout');
   const referencePrompt=[...imagesByPath.values()].map((images,index)=>
-   `第 ${index+1} 张是`+[...new Set(images.map(visualImageRole))].join('同时作为'));
+   `第 ${index+1} 张是`+[...new Set(images.map(image=>visualImageRole(image,redrawControls)))].join('同时作为'));
   const canvasReview=reviewOnCanvas?canvasRestyleReview({...i,visualRequirements:visualRequest.requirements,creationControls:{...controls,instructions:instructionRequest.requirements}},orderedImages):null;
   const requirements=[...new Set([visualRequest.requirements,instructionRequest.requirements].filter(Boolean))];
   const distinctFunctions=!sourceFunctionDefaults.has(functions)&&![i.visualRequirements,controls.instructions,...requirements].includes(functions);

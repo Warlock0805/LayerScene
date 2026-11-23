@@ -10,9 +10,12 @@ export function nodeCommand(path,args){
 }
 export async function diagnosticRunner(){const path=fileURLToPath(new URL('./diagnostic-runner.mjs',import.meta.url));return {path,sha256:createHash('sha256').update(await readFile(path)).digest('hex')};}
 
-export function wakeClaimExecution({path,sha256,requestId,targetThreadId}){
+export function wakeClaimExecution({path,sha256,requestId,targetThreadId},visualPreflight){
  const runner=fileURLToPath(new URL('./wake-claim-runner.mjs',import.meta.url));
- const options={cmd:nodeCommand(runner,[path,sha256,requestId,targetThreadId]),sandbox_permissions:'require_escalated',justification:'允许固定脚本核对、领取并确认已批准的同一个叠境本机请求吗？',yield_time_ms:20000,max_output_tokens:12000};
+ const justification=visualPreflight?
+  `允许固定脚本查询本次零图片检查 ${requestId.slice(5)}，并在叠境确认可领取时仅领取一次吗？关联生图请求 ${visualPreflight.visualRequestId} 仅用于标明归属。`:
+  '允许固定脚本核对、领取并确认已批准的同一个叠境本机请求吗？';
+ const options={cmd:nodeCommand(runner,[path,sha256,requestId,targetThreadId]),sandbox_permissions:'require_escalated',justification,yield_time_ms:20000,max_output_tokens:12000};
  return 'const result=await tools.exec_command('+JSON.stringify(options)+');text(result.output);';
 }
 

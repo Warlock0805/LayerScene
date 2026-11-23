@@ -87,7 +87,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     throw error;
   }
   const scopedArtifacts=createScopedArtifacts({service,verifyHostAccess:context=>codex.verifyHostAccess?codex.verifyHostAccess(context):hostDiagnostics?.verifyHostAccess(context),...artifactOptions});
-  if(codex.verifyHostProbe)hostDiagnostics=createHostDiagnostics({service,transport:effectiveTransport,unclaimedDiagnosticWake:currentSession.unclaimedDiagnosticWake,withUnclaimedQueuedDiagnostic:currentSession.withUnclaimedQueuedDiagnostic,diagnosticWakeEvidence:currentSession.diagnosticWakeEvidence,verifyDiagnosticDenial:codex.verifyDiagnosticDenial,verifyProbe:async input=>{const currentSessionChallenge=await currentSession.probeChallenge(input);return codex.verifyHostProbe({...input,challenge:{...input.challenge,...(currentSessionChallenge?{currentSessionChallenge}:{})}});},checkArtifacts:scopedArtifacts.check,getConnectionGeneration:clientConnection.getConnectionGeneration,ioTimeoutMs:codex.hostDiagnosticTimeoutMs,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.host-diagnostics')}:{})});
+  if(codex.verifyHostProbe)hostDiagnostics=createHostDiagnostics({service,transport:effectiveTransport,unclaimedDiagnosticWake:currentSession.unclaimedDiagnosticWake,withUnclaimedQueuedDiagnostic:currentSession.withUnclaimedQueuedDiagnostic,diagnosticWakeEvidence:currentSession.diagnosticWakeEvidence,verifyDiagnosticDenial:codex.verifyDiagnosticDenial,verifyAvailability:codex.verifyAvailability,verifyProbe:async input=>{const currentSessionChallenge=await currentSession.probeChallenge(input);return codex.verifyHostProbe({...input,challenge:{...input.challenge,...(currentSessionChallenge?{currentSessionChallenge}:{})}});},checkArtifacts:scopedArtifacts.check,getConnectionGeneration:clientConnection.getConnectionGeneration,ioTimeoutMs:codex.hostDiagnosticTimeoutMs,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.host-diagnostics')}:{})});
   const manualBinding=createManualBinding({service,inspectCurrentSession:currentSession.inspectBinding,checkArtifacts:scopedArtifacts.check,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,openClient:async url=>{await clientConnection.prepareOpen();return (bindingOptions.openClient??openCodexDraft)(url);}});
   const onboarding=createProjectOnboarding({service,manualBinding});
   const planning=createReferencePlanning(service);
@@ -621,15 +621,17 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(checking)wakePreparations(id);
       const feedback=preparationFeedback(draft.preparation,'生图');
       const diagnostic=draft.preparation.operation?.operation,diagnosticId=diagnostic?.operationId;
+      const expired=diagnostic?.state==='expired';
       const noDispatch=!draft.requestRefsError&&draft.requestRefs?.length===0;
       const approvalDenied=diagnostic?.state==='blocked'&&!!diagnostic.approvalDenied;
-      const canContinue=!approvalDenied&&feedback.delayed&&diagnosticId&&noDispatch&&await hostDiagnostics?.retryable(id,diagnosticId);
+      const canContinue=!checking&&expired&&noDispatch&&await hostDiagnostics?.retryable(id,diagnosticId);
       return {requestId:draft.operation.input.requestId,state:checking?'checking_host':'preflight_failed',blocking:checking,
-        targetThreadId:savedDraftThread(draft),hostCheckDelayed:checking&&feedback.delayed,
+        targetThreadId:savedDraftThread(draft),hostCheckDelayed:checking&&feedback.delayed||expired,
+        ...(expired&&noDispatch&&!canContinue?{watchHostCheck:true}:{}),
         ...(approvalDenied?{hostCheckApprovalDenied:true}:{}),
         ...(noDispatch?{stopCheck:{draftId:draft.id}}:{}),
         ...(canContinue?{continueCheck:{draftId:draft.id,diagnosticId}}:{}),
-        message:canContinue?'主聊天尚未领取检查。需求已保存，生图尚未提交。你可以重新检查主聊天并继续这次生图。':checking?feedback.message:
+        message:canContinue?'主聊天检查已到时限。需求已保存，生图尚未提交。可发起新检查并继续。':checking?feedback.message:
           `生图尚未提交，需求已保存。${draft.preparation.message??'请返回核对当前连接和需求。'}`};
     }
     async function inspect(originalId,findDraft=requestId===originalId){
@@ -772,7 +774,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     prepare:async draft=>{
       const automatic=draft.preparation.automatic;
       if(automatic)return hostDiagnostics.prepare(draft.projectId,{role:draft.role,confirmed:true,context:automatic.context},
-        {draftIntent:draft.preparation.operationId,expectedBindingId:automatic.bindingId,automaticVisual:automatic.context.kind==='visual-draft'});
+        {draftIntent:draft.preparation.operationId,expectedBindingId:automatic.bindingId,automaticVisual:automatic.context.kind==='visual-draft',
+          visualRequestId:draft.operation.path==='/api/visual-codex/requests'?draft.operation.input.requestId:undefined});
       const previous=draft.preparation.operation,current=service.conversationState(draft.projectId);
       if(codex.createMainThread&&!current.planning.current&&!current.editing.current){if(!current.codexProject)return {operation:{kind:'project-selection',state:'awaiting-project'},message:'请选择本工程的真实 Codex 项目；原确认保留，随后自动创建并独立核验工程主聊天。'};return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
       if(!current.codexProject||!current.planning.current&&!current.editing.current){const result=previous?.operation?.id?await manualBinding.inspect(draft.projectId):await manualBinding.begin(draft.projectId,{confirmed:true,role:draft.role,preparation:{draftId:draft.id,summary:draft.preparation.summary}});return {...result,message:result.bound?result.message:result.operation?.message??result.message};}

@@ -250,7 +250,7 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    const wakeTurn=records.find(item=>item.type==='message'&&item.role==='user'&&Array.isArray(item.content)&&
     item.content.some(part=>part.type==='input_text'&&typeof part.text==='string'&&part.text.includes(wakePointer)));
    const turn=turnOf(wakeTurn??{});if(!turn)return null;
-   const expected=diagnosticCode??wakeClaimExecution(pointer);
+   const expected=diagnosticCode??wakeClaimExecution(pointer,notice.visualPreflight);
    const items=records.slice(records.indexOf(wakeTurn)+1).filter(item=>turnOf(item)===turn);
    const call=items.findLast(item=>item.type==='custom_tool_call'&&item.name==='exec'&&typeof item.call_id==='string'&&item.input?.trimEnd()===expected.trimEnd());
    if(!call)return null;

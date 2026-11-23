@@ -10,7 +10,7 @@ const clone=value=>structuredClone(value);
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 
 // 诊断只登记宿主实际执行的只读证据；浏览器与聊天回写均不能自报能力。
-export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagnosticDenial,checkArtifacts,getConnectionGeneration,unclaimedDiagnosticWake,withUnclaimedQueuedDiagnostic,diagnosticWakeEvidence,directory=join(service.root,'.host-diagnostics'),now=()=>Date.now(),ioTimeoutMs=12000}){
+export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagnosticDenial,verifyAvailability,checkArtifacts,getConnectionGeneration,unclaimedDiagnosticWake,withUnclaimedQueuedDiagnostic,diagnosticWakeEvidence,directory=join(service.root,'.host-diagnostics'),now=()=>Date.now(),ioTimeoutMs=12000}){
  let origin='',serial=Promise.resolve();const snapshots=new Map();
  const lock=fn=>{const next=serial.catch(()=>{}).then(fn);serial=next;return next;};
  const file=id=>join(directory,hash(id)+'.json');
@@ -109,8 +109,11 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
   const saved=await read(operationId);
   if(saved?.workspaceId!==id)return false;
   const r=await finalize(saved);
-  if(!r||r.workspaceId!==id||!r.draftIntent||r.callbackReceived||now()-r.createdAt<30000||
-    !(['waiting','expired'].includes(r.state)||r.state==='cancelled'&&r.replacedBeforeClaim))return false;
+  if(!r||!r.draftIntent||r.callbackReceived||!(r.state==='expired'||r.state==='cancelled'&&r.replacedBeforeClaim))return false;
+  if(r.state==='expired'&&verifyAvailability){
+   const available=await withIoDeadline(()=>verifyAvailability({binding:r.binding,connectionGeneration:r.connectionGeneration}));
+   if(available?.status!=='available'||available.activity?.state!=='idle')return false;
+  }
   const scope={projectId:id,bindingId:r.binding.id,threadId:r.binding.threadId,hostId:r.binding.host,role:r.role};
   return withUnclaimedQueuedDiagnostic?.({requestId:operationId,scope},retire?async()=>{
    if(!r.replacedBeforeClaim){
@@ -127,7 +130,7 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
   const status=now()>=r.expiresAt&&!['verified','cancelled','blocked','failed'].includes(r.state)?'expired':r.state;
   return decide({status,claimable:['submitting','waiting'].includes(status)&&!r.callbackReceived});
  }
- async function prepare(id,input,{draftIntent,expectedBindingId,recoveryIntent,automaticVisual=false}={}){return lock(async()=>{
+ async function prepare(id,input,{draftIntent,expectedBindingId,recoveryIntent,automaticVisual=false,visualRequestId}={}){return lock(async()=>{
   if(input.confirmed!==true)throw new ProjectError('请明确确认当前任务的只读宿主准备',409);
   const recoveryId=recoveryIntent?recoveryProbeId(id,input.role,recoveryIntent):null;
   if(recoveryId){const original=await read(recoveryId);if(original)return {operation:view(await finalize(original))};}
@@ -157,7 +160,7 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
    r.state='blocked';r.deliveryOutcome='not-sent';r.message='聊天绑定或本机连接已变化，请核对当前连接。';await save(r);return {operation:view(r)};
   }
   try{
-   const receipt=await withIoDeadline(async()=>({value:await transport.submit({requestId:key,targetThreadId:binding.threadId,conversation:{hostId:binding.host,codexProjectId:binding.projectId,targetThreadId:binding.threadId,workspaceId:id,role:input.role,bindingGeneration:binding.id,interfaceId:binding.interfaceId??null},text:'核对当前任务的宿主只读能力',context:{kind:'host-diagnostic',projectId:id},callback:{url:callbackUrl,token:callbackToken},diagnostic:{executionProtocol:diagnosticProtocol,operationId:key,digest:r.digest,files:r.files,images:r.images,expiresAt:r.expiresAt}})}));
+   const receipt=await withIoDeadline(async()=>({value:await transport.submit({requestId:key,targetThreadId:binding.threadId,conversation:{hostId:binding.host,codexProjectId:binding.projectId,targetThreadId:binding.threadId,workspaceId:id,role:input.role,bindingGeneration:binding.id,interfaceId:binding.interfaceId??null},text:'核对当前任务的宿主只读能力',context:{kind:'host-diagnostic',projectId:id,...(automaticVisual&&visualRequestId?{visualRequestId}:{})},callback:{url:callbackUrl,token:callbackToken},diagnostic:{executionProtocol:diagnosticProtocol,operationId:key,digest:r.digest,files:r.files,images:r.images,expiresAt:r.expiresAt}})}));
    if(!receipt)throw new ProjectError('诊断投递超时',504);
    const {value}=receipt;
    if(value?.diagnosticMessage){r.deliveryMessage={path:value.diagnosticMessage.path,sha256:value.diagnosticMessage.sha256};for(const field of ['executionProtocol','runner','command','code'])if(value.diagnosticMessage[field]!==undefined)r[field]=clone(value.diagnosticMessage[field]);}

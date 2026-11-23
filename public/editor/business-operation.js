@@ -25,7 +25,7 @@ export function preparationFeedback(preparation,submission,now=Date.now()){
  const diagnostic=preparation?.operation?.operation;
  const startedAt=diagnostic?.createdAt??Date.parse(preparation?.authorizedAt);
  if(now-startedAt>=30000){
-  const waiting=diagnostic?.state==='pending-native'?'已收到主聊天回执，正在核对实际执行记录。':'暂未收到主聊天的检查回执。可打开原主聊天查看进度或错误。';
+  const waiting=diagnostic?.state==='pending-native'?'已收到主聊天回执，正在核对实际执行记录。':'仍在等待主聊天的检查回执。可打开原主聊天查看进度。';
   return {delayed:true,message:`${waiting}需求已保存，${submission}尚未提交。`};
  }
  return {delayed:false,message:`正在检查主聊天。检查通过后会自动提交${submission}。`};

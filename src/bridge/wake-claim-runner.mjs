@@ -1,11 +1,15 @@
 import {readEnvelope} from './frozen-envelope.js';
 
 async function run([path,digest,notificationId,threadId]){
- const notice=await readEnvelope(path,digest,'唤醒通知'),claim=notice.currentSessionClaim;
+ const notice=await readEnvelope(path,digest,'唤醒通知'),claim=notice.currentSessionClaim,visualPreflight=notice.visualPreflight;
  const {operationId,role,requestId}=claim??{},projectId=notice.context?.projectId;
  const validId=value=>typeof value==='string'&&/^[\w-]{1,256}$/.test(value);
  if(notice.requestId!==notificationId||notice.targetThreadId!==threadId||!validId(threadId)||notificationId!=='wake-'+requestId||
     notice.context?.kind!=='current-session-wake'||![projectId,operationId,requestId].every(validId)||!['planning','editing'].includes(role)||!/^[a-f0-9]{64}$/.test(claim?.sessionToken??''))throw Error('唤醒通知身份不符');
+ if(visualPreflight!==undefined&&(!requestId.startsWith('probe-')||!validId(visualPreflight?.visualRequestId)||
+    visualPreflight.visualRequestId===requestId||visualPreflight.visualRequestId===notificationId||
+    !Number.isSafeInteger(visualPreflight.expiresAt)||role!=='planning'||notice.handoffAcknowledgement))
+  throw Error('唤醒通知的零图片检查范围不符');
  const statusUrl=new URL(notice.currentSessionStatus?.url),claimUrl=new URL(claim.url);
  const base='/api/projects/'+projectId+'/current-session',selectors={operationId,role,requestId};
  if([statusUrl,claimUrl].some(url=>url.protocol!=='http:'||url.hostname!=='127.0.0.1'||url.username||url.password||url.hash)||
@@ -25,6 +29,15 @@ async function run([path,digest,notificationId,threadId]){
  if(status.claimable!==true||status.claimed!==false)return {requestId,claimGranted:false,status:status.status};
  const receipt=await request(claimUrl,'领取',selectors);
  if(receipt.claimGranted!==true)return {requestId,claimGranted:false,status:receipt.status};
+ if(visualPreflight){
+  if(receipt.acknowledgement||receipt.sessionId!==status.sessionId||!validId(receipt.sessionId))throw Error('原信封的零图片检查会话不符');
+  const {path,sha256}=receipt.handoff??{},envelope=await readEnvelope(path,sha256,'原信封');
+  if(envelope.requestId!==requestId||envelope.targetThreadId!==threadId||envelope.context?.kind!=='host-diagnostic'||
+    envelope.context.projectId!==projectId||envelope.context.visualRequestId!==visualPreflight.visualRequestId||
+    envelope.diagnostic?.operationId!==requestId||envelope.diagnostic.expiresAt!==visualPreflight.expiresAt||
+    envelope.conversation?.role!==role)throw Error('原信封的零图片检查归属不符');
+  return receipt;
+ }
  if(role==='planning'&&receipt.acknowledgement){
   const address=new URL(base+'/acknowledge',claimUrl.origin);
   if(receipt.acknowledgement.url!==address.href||receipt.sessionId!==status.sessionId||!validId(receipt.sessionId))throw Error('原信封接收确认范围不符');

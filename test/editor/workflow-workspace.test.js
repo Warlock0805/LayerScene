@@ -174,7 +174,11 @@ test('双参考换题材允许调整布局，风格偏离或旧题材残留均�
  await $('#page-source-file').onchange();await page.idle();await page.click('#visual-button');
  const upload=$('#visual-reference-upload');upload.files=[file('结构参考.png',original)];await upload.onchange();await page.idle();
  $('#visual-reference-purpose-1').value='layout';$('#visual-reference-purpose-1').onchange();
+ const layoutNotes='排除结构图的亮金粗框、龙饰和光轨。';
+ $('#visual-reference-notes-1').value=layoutNotes;$('#visual-reference-notes-1').oninput();
  upload.files=[file('传奇风格.png',style)];await upload.onchange();await page.idle();
+ const styleNotes='标题、主按钮、两侧图标和底栏按第2张的暗金细框、黑红底板和字体重绘。';
+ $('#visual-reference-notes-2').value=styleNotes;$('#visual-reference-notes-2').oninput();
  $('#visual-style-control').value='change';$('#visual-style-control').onchange();
  $('#visual-layout-control').value='change';$('#visual-layout-control').onchange();
  $('#visual-text-control').value='change';$('#visual-text-control').onchange();
@@ -183,18 +187,22 @@ test('双参考换题材允许调整布局，风格偏离或旧题材残留均�
  $('#visual-requirements').oninput();await page.click('#visual-generate-one');
  assert.equal(envelopes.length,1,$('#visual-status').textContent);
  const {context}=envelopes[0],{prompt,referenced_image_paths:paths}=context.parameters;
- assert.deepEqual(prompt.split('\n').slice(0,4),[
-  '第 1 张是原图，用于保留功能、数值和状态。',
-  '第 2 张是整体风格参考，决定整张图的外观。',
-  '第 3 张是结构参考，只参考各大区域的相对位置，区域内可以重新布局。',
-  '本次需求：'+requirement,
- ]);
+ const [originalRole,styleRole,layoutRole,userPrompt]=prompt.split('\n');
+ assert.match(originalRole,/^第 1 张是原图.*逐项保留资源图标的含义.*对应数值.*提醒角标.*选中与锁定状态/);
+ assert.match(styleRole,/^第 2 张是整体风格参考.*标题、主按钮、两侧图标和底栏.*按本图.*边框.*底板.*字形.*重绘/);
+ assert.ok(styleRole.includes(styleNotes));
+ assert.match(layoutRole,/^第 3 张是结构参考，只参考各大区域的相对位置，区域内可以重新布局。.*边框.*雕饰.*光轨.*排除/);
+ assert.ok(layoutRole.includes(layoutNotes));
+ assert.equal(userPrompt,'本次需求：'+requirement);
  assert.equal(prompt.split(requirement).length-1,1);
  assert.match(prompt,/换题材[^\n]*标题[^\n]*角色[^\n]*图标[^\n]*关卡地块[^\n]*背景/);
  assert.doesNotMatch(prompt,/SHA-256|授权探索范围|原图的页面功能和元素|保留未明确指定修改的原美术|重绘项目|逐项审核|锁定.*外框/);
  assert.deepEqual(paths,[context.structureReference.path,...['style','layout'].map(purpose=>context.referenceBindings.find(binding=>binding.purpose===purpose).reference.path)]);
  for(const [index,contents] of [original,style,original].entries())assert.deepEqual(await readFile(paths[index]),contents);
  assert.deepEqual(context.canvasReview.images.map(image=>image.path),paths);
+ const parameterBytes=await readFile(join(context.storage.directory,'tool-parameters.json'));
+ assert.deepEqual(JSON.parse(parameterBytes.toString('utf8')),context.parameters);
+ assert.equal(createHash('sha256').update(parameterBytes).digest('hex'),context.storage.parametersSha256);
  assertVisualFinishPrompt(prompt);
  const layoutCheck=context.canvasReview.checks.find(check=>check.id==='layout');
  assert.match(layoutCheck.requirement,/大区域的相对位置.*区域内可以重新布局/);

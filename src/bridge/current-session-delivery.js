@@ -89,11 +89,13 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
     const route=state.routes.find(r=>r.requestId===requestId);
     if(!route||route.mode!=='direct'||route.claimed||route.wake)return null;
     const session=state.sessions.find(s=>s.sessionId===route.sessionId);requireValid(session);
-    return requestState(route,session,async status=>{
+    return requestState(route,session,async (status,envelope)=>{
      if(status.claimable!==true)return null;
      const token=randomBytes(32).toString('hex');route.wake={status:'submitting',tokenDigest:sha(token),startedAt:now()};
      if(route.diagnosticMessage){activeWake=wakeKey(requestId);submittingDiagnosticWakes.add(activeWake);}
-     await save();return {session:sessionView(session),requestId,token,...(route.handoffAcknowledgement?{handoffAcknowledgement:true}:{})};
+     const visualRequestId=envelope.context.visualRequestId,expiresAt=envelope.diagnostic?.expiresAt;
+     const visualPreflight=route.diagnosticMessage&&id(visualRequestId)&&Number.isSafeInteger(expiresAt)?{visualRequestId,expiresAt}:null;
+     await save();return {session:sessionView(session),requestId,token,...(visualPreflight?{visualPreflight}:{}),...(route.handoffAcknowledgement?{handoffAcknowledgement:true}:{})};
     });
    });
    if(!pending)return;

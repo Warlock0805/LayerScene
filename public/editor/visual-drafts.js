@@ -661,7 +661,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
    if(!isCurrent())return;
    const pending=visualPageState(p,target.pageId).requests.findLast(r=>
     !['completed','failed','closed'].includes(r.status)&&!visualStoppedBeforeExecution(p,r.requestId));
-   const requestId=focusTask?.requestId??active??pending?.requestId;
+   const requestId=focusTask?.requestId??active??pending?.requestId??(originalRequest?.watchHostCheck?originalRequest.requestId:undefined);
    if(!originalLoaded||requestId||explicit){
     const original=await readOriginal(target,requestId);
     if(!isCurrent())return;

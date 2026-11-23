@@ -638,10 +638,11 @@ test('主聊天唤醒通知沿公开接口唯一领取原诊断，直接领取�
  const state=await f.call(f.base+'?operationId=current-open');assert.equal(state.delivery.deliveries[0].claimed,true);assert.equal(JSON.stringify(state).includes(claim.sessionToken),false);assert.equal((await nativeClaim()).claimGranted,false);assert.equal(wakes.length,1);
 });
 
-test('生图结果可替换尚未领取的检查并继续同一草稿，迟到领取和重复点击不产生第二份许可',async t=>{
+test('生图检查超过三十秒仍等待，原检查过期且主聊天空闲后可用新编号继续同一草稿',async t=>{
  const wakes=[],{openEditorPage}=await import('../../test-support/editor-page.js');
- let accessReady=false;
+ let accessReady=false,busy=true;
  const f=await nativeFixture(t,{codex:{
+  verifyAvailability:async input=>({...await verifiedBusinessHost.verifyAvailability(input),activity:{state:busy?'busy':'idle'}}),
   checkCapabilities:context=>accessReady?verifiedBusinessHost.checkCapabilities(context):{},
   verifyHostAccess:context=>accessReady?verifiedBusinessHost.verifyHostAccess(context):{status:'unverified'},
   verifyHostProbe:async({challenge})=>({status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images}),
@@ -657,15 +658,27 @@ test('生图结果可替换尚未领取的检查并继续同一草稿，迟到�
  const draft=(await f.call(base+'/pending-drafts')).drafts[0],originalId=wakes[0].currentSessionClaim.requestId;
  const diagnostics=base+'/conversations/diagnostics/',path=join(f.root,'.host-diagnostics',createHash('sha256').update(originalId).digest('hex')+'.json');
  const record=JSON.parse(await readFile(path,'utf8'));record.createdAt-=31000;await writeFile(path,JSON.stringify(record));
+ const retryPath=base+'/pending-drafts/'+draft.id+'/retry-preflight';
+ await f.call(base+'/pending-drafts/'+draft.id);
+ await page.advanceTimers(3000);
+ assert.equal(page.$('#visual-original-retry').hidden,true);
+ assert.match(page.$('#visual-original-status').textContent,/等待.*检查回执/);
+ assert.equal((await f.call(retryPath,{confirmed:true,diagnosticId:originalId})).httpStatus,409);
+ assert.equal(wakes.length,1);
+ record.expiresAt=Date.now()-1;await writeFile(path,JSON.stringify(record));
+ assert.equal((await f.call(base+'/pending-drafts/'+draft.id)).draft.preparation.status,'expired');
+ await page.advanceTimers(3000);
+ assert.equal(page.$('#visual-original-retry').hidden,true,'已到期仍保留正在处理的聊天');
+ assert.equal((await f.call(retryPath,{confirmed:true,diagnosticId:originalId})).httpStatus,409);
+ busy=false;
  for(let attempt=0;attempt<20&&page.$('#visual-original-retry').hidden;attempt++){
   await f.call(base+'/pending-drafts/'+draft.id);
   await page.advanceTimers(3000);
  }
  assert.equal(page.$('#visual-original-retry').hidden,false);
- assert.match(page.$('#visual-original-status').textContent,/尚未领取.*生图尚未提交/);
+ assert.match(page.$('#visual-original-status').textContent,/已到时限.*生图尚未提交/);
  await page.click('#visual-original-retry');await page.waitFor(()=>wakes.length===2,'同一原草稿的新零图片检查已排队');
  assert.equal((await f.call(diagnostics+originalId)).operation.state,'cancelled');
- const retryPath=base+'/pending-drafts/'+draft.id+'/retry-preflight';
  assert.equal((await f.call(retryPath,{confirmed:true,diagnosticId:originalId})).httpStatus,200);
  const old=wakes[0].currentSessionClaim,{url,sessionToken,...body}=old;
  const rejected=await f.call(url,body,{Authorization:'Bearer '+sessionToken});assert.equal(rejected.claimGranted,false);
@@ -675,6 +688,9 @@ test('生图结果可替换尚未领取的检查并继续同一草稿，迟到�
  assert.equal(saved.requestId,undefined);assert.equal(wakes.length,2);
  assert.equal(f.service.current(p.id).visualDrafts.attempts.length,0);
  const {url:nextUrl,sessionToken:nextToken,...nextBody}=wakes[1].currentSessionClaim;
+ assert.notEqual(nextBody.requestId,originalId);
+ assert.equal(wakes[1].visualPreflight?.visualRequestId,draft.operation.input.requestId);
+ assert.ok(wakes[1].visualPreflight?.expiresAt>Date.now());
  const next=await f.call(nextUrl,nextBody,{Authorization:'Bearer '+nextToken});
  assert.equal(next.claimGranted,true);
  const nextPath=join(f.root,'.host-diagnostics',createHash('sha256').update(nextBody.requestId).digest('hex')+'.json');
@@ -716,7 +732,7 @@ for(const action of ['领取','诊断'])test('Codex 自动审批拒绝'+action+'
  const claim=()=>f.call(url,body,{Authorization:'Bearer '+sessionToken});
  const claimed=action==='诊断'?await claim():null;
  if(claimed)assert.equal(claimed.claimGranted,true);
- const code=claimed?claimed.instructions.code:wakeClaimExecution(pointer);
+ const code=claimed?claimed.instructions.code:wakeClaimExecution(pointer,notice.visualPreflight);
  const time=new Date().toISOString(),turnId='original-wake-turn';
  const event=(payload,turn=turnId)=>({timestamp:time,type:'response_item',payload:{...payload,internal_chat_message_metadata_passthrough:{turn_id:turn}}});
  const message=event({type:'message',role:'user',content:[{type:'input_text',text:'LAYERSCENE_REQUEST_FILE_JSON\n'+JSON.stringify(pointer)}]});
@@ -1358,7 +1374,7 @@ async function terminalWakeFixture(t,options={}){
 }
 async function fileSnapshot(directory){const entries=await readdir(directory,{withFileTypes:true}),result={};for(const entry of entries){const path=join(directory,entry.name);if(entry.isDirectory())Object.assign(result,await fileSnapshot(path));else if(entry.isFile())result[path]=createHash('sha256').update(await readFile(path)).digest('hex');}return result;}
 
-async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false,audit=false,submitToQueue}={}){
+async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false,audit=false,submitToQueue,hostReady=()=>true}={}){
  const subscription=fromDialogue?controlledSubscription({responses:()=>{
   const type='response.completed',response={id:'resp_visual_plan',status:'completed',output:[{type:'message',role:'assistant',content:[
    {type:'output_text',text:JSON.stringify({advice:['优先显示签到状态'],questions:[]})}
@@ -1367,7 +1383,9 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
  }}):undefined;
  let checksUntilFailure=0;
  const wakes=[],f=await nativeFixture(t,{subscriptionOptions:subscription?.options,codex:{...verifiedBusinessHost,
+ verifyHostAccess:async context=>hostReady()?verifiedBusinessHost.verifyHostAccess(context):{status:'unverified'},
  checkCapabilities:async context=>{
+  if(!hostReady())return {};
   const checks=await verifiedBusinessHost.checkCapabilities(context);
   if(context.requirements.includes('imageGeneration')&&checksUntilFailure>0&&--checksUntilFailure===0)checks.imageGeneration={status:'unavailable',message:'受控最终预检失败'};
   return checks;
@@ -2048,9 +2066,11 @@ test('主聊天确认当前整体稿原信封后保留排队状态和原提交�
  assert.equal(f.wakes.length,1);
 });
 
-for(const edit of [false,true])test('接收超时且无图片许可的一键生图可'+(edit?'结束等待并修改需求':'按原需求再提交')+'，原任务保持零调用',async t=>{
+for(const action of ['重生','编辑','新检查'])test('接收超时且无图片许可的一键生图：'+action+'，原任务保持零调用',async t=>{
  t.mock.timers.enable({apis:['Date']});
- const f=await directVisualFixture(t,'direct-visual-retry-after-confirmation-timeout',{canvasLayer:true});
+ const edit=action==='编辑',check=action==='新检查';
+ let ready=true;
+ const f=await directVisualFixture(t,'direct-visual-retry-after-confirmation-timeout',{canvasLayer:true,hostReady:()=>ready});
  const granted=await f.claim(),envelope=await f.readHandoff(granted),submitted=Date.parse((await f.request()).createdAt);
  const pageId=f.project.pages[0].id,body={confirmed:true,pageId,requestId:f.requestId},statusPath=f.base+'/visual-request-status?pageId='+pageId+'&requestId='+f.requestId;
  assert.equal((await f.call(f.base+'/visual-end-unstarted',body)).httpStatus,409);
@@ -2070,14 +2090,32 @@ for(const edit of [false,true])test('接收超时且无图片许可的一键生�
   assert.equal(page.$('#visual-generate-one').disabled,false);
   assert.equal(f.wakes.length,1);
  }else{
+  ready=!check;
   page.$('#visual-requirements').value='尚未保存的改动';
   await page.click('#visual-original-regenerate');
-  await page.waitFor(()=>f.wakes.length===2,'原需求的新生图请求已提交');
+  await page.waitFor(()=>f.wakes.length===2,'原需求的新操作已通知主聊天');
  }
  const project=cold.service.current(f.project.id),attempts=project.visualDrafts.attempts;
- assert.equal(attempts.length,edit?1:2);
+ assert.equal(attempts.length,edit||check?1:2);
  assert.equal(attempts[0].status,'unknown');assert.equal(attempts[0].dispatchedAt,undefined);
- if(!edit){assert.notEqual(attempts[1].approvalId,attempts[0].approvalId);assert.equal(attempts[1].context.inputDigest,attempts[0].context.inputDigest);}
+ if(!edit&&!check){assert.notEqual(attempts[1].approvalId,attempts[0].approvalId);assert.equal(attempts[1].context.inputDigest,attempts[0].context.inputDigest);}
+ if(check){
+  const notice=f.wakes[1],id=notice.currentSessionClaim.requestId;
+  assert.notEqual(id,f.requestId);
+  assert.match(id,/^probe-/);
+  const pending=(await cold.call(f.base+'/pending-drafts')).drafts.find(draft=>draft.stage==='preparing');
+  assert.notEqual(pending.operation.input.requestId,f.requestId);
+  assert.equal(notice.visualPreflight?.visualRequestId,pending.operation.input.requestId);
+  assert.equal(pending.operation.input.context.inputDigest,attempts[0].context.inputDigest);
+  assert.equal(notice.handoffAcknowledgement,undefined);
+  assert.notEqual(notice.currentSessionClaim.sessionToken,f.notice.currentSessionClaim.sessionToken);
+  const path=join(f.root,'controlled-visual-preflight-recovery.txt'),bytes='LAYERSCENE_REQUEST_JSON\n'+JSON.stringify(notice);
+  await writeFile(path,bytes);
+  const runner=fileURLToPath(new URL('../../src/bridge/wake-claim-runner.mjs',import.meta.url));
+  const {stdout}=await promisify(execFile)(process.execPath,[runner,path,createHash('sha256').update(bytes).digest('hex'),notice.requestId,notice.targetThreadId]);
+  const receipt=JSON.parse(stdout);assert.equal(receipt.claimGranted,true);assert.equal(receipt.requestId,id);
+  assert.ok(receipt.instructions?.code);assert.equal(receipt.acknowledgement,undefined);
+ }
  assert.equal((await cold.call(f.base+'/visual-end-unstarted',body)).httpStatus,200);
  assert.equal(f.wakes.length,edit?1:2);
  assert.equal((await f.progress(envelope,directVisualReserve,cold)).httpStatus,409);

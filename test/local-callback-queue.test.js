@@ -53,6 +53,14 @@ test('主聊天队列唤醒只携带原请求领取通知，凭据留在私有�
  assert.match(current.commandMessage,/LAYERSCENE_WAKE_CLAIM_CODE\r?\n.*wake-claim-runner.*require_escalated/);
  assert.doesNotMatch(received.commandMessage,/LAYERSCENE_WAKE_CLAIM_CODE/);
  assert.equal(current.commandMessage.includes(envelope.currentSessionClaim.sessionToken),false);assert.equal(JSON.stringify(accepted).includes(envelope.currentSessionClaim.sessionToken),false);
+ const preflight={...statusEnvelope,requestId:'wake-probe-new-check',visualPreflight:{visualRequestId:'new-visual-request',expiresAt:Date.parse('2026-11-24T09:08:00.000Z')},
+  currentSessionClaim:{...statusEnvelope.currentSessionClaim,requestId:'probe-new-check'},
+  currentSessionStatus:{url:statusEnvelope.currentSessionStatus.url.replace('requestId=original','requestId=probe-new-check')}};
+ const checked=await transport.wake(preflight),message=JSON.parse(await readFile(log,'utf8')).commandMessage;
+ assert.match(message,/生图请求 new-visual-request 的零图片检查编号为 probe-new-check/);
+ assert.match(message,/查询本次零图片检查 probe-new-check.*关联生图请求 new-visual-request 仅用于标明归属/);
+ assert.doesNotMatch(message,/不是新任务或新增批准/);
+ assert.equal(JSON.stringify(checked).includes(envelope.currentSessionClaim.sessionToken),false);
 });
 
 test('固定唤醒脚本只向同一回环服务查询状态，可领取时仅提交一次原请求',async t=>{
@@ -109,7 +117,7 @@ test('主聊天检查等待过久时提示原回执和未提交状态',()=>{
  const preparation={authorizedAt:new Date(1000).toISOString()};
  assert.equal(preparationFeedback(preparation,'生图',30999).delayed,false);
  const waiting=preparationFeedback(preparation,'生图',31000);
- assert.equal(waiting.delayed,true);assert.match(waiting.message,/暂未收到主聊天.*需求已保存，生图尚未提交/);
+ assert.equal(waiting.delayed,true);assert.match(waiting.message,/仍在等待主聊天的检查回执.*需求已保存，生图尚未提交/);
  const received=preparationFeedback({...preparation,operation:{operation:{createdAt:1000,state:'pending-native'}}},'生图',31000);
  assert.match(received.message,/已收到主聊天回执.*核对实际执行记录/);
 });

@@ -87,7 +87,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     throw error;
   }
   const scopedArtifacts=createScopedArtifacts({service,verifyHostAccess:context=>codex.verifyHostAccess?codex.verifyHostAccess(context):hostDiagnostics?.verifyHostAccess(context),...artifactOptions});
-  if(codex.verifyHostProbe)hostDiagnostics=createHostDiagnostics({service,transport:effectiveTransport,unclaimedDiagnosticWake:currentSession.unclaimedDiagnosticWake,withUnclaimedQueuedDiagnostic:currentSession.withUnclaimedQueuedDiagnostic,verifyProbe:async input=>{const currentSessionChallenge=await currentSession.probeChallenge(input);return codex.verifyHostProbe({...input,challenge:{...input.challenge,...(currentSessionChallenge?{currentSessionChallenge}:{})}});},checkArtifacts:scopedArtifacts.check,getConnectionGeneration:clientConnection.getConnectionGeneration,ioTimeoutMs:codex.hostDiagnosticTimeoutMs,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.host-diagnostics')}:{})});
+  if(codex.verifyHostProbe)hostDiagnostics=createHostDiagnostics({service,transport:effectiveTransport,unclaimedDiagnosticWake:currentSession.unclaimedDiagnosticWake,withUnclaimedQueuedDiagnostic:currentSession.withUnclaimedQueuedDiagnostic,diagnosticWakeEvidence:currentSession.diagnosticWakeEvidence,verifyDiagnosticDenial:codex.verifyDiagnosticDenial,verifyProbe:async input=>{const currentSessionChallenge=await currentSession.probeChallenge(input);return codex.verifyHostProbe({...input,challenge:{...input.challenge,...(currentSessionChallenge?{currentSessionChallenge}:{})}});},checkArtifacts:scopedArtifacts.check,getConnectionGeneration:clientConnection.getConnectionGeneration,ioTimeoutMs:codex.hostDiagnosticTimeoutMs,...(dataLocation?{directory:join(dataLocation.privateDirectory,'.host-diagnostics')}:{})});
   const manualBinding=createManualBinding({service,inspectCurrentSession:currentSession.inspectBinding,checkArtifacts:scopedArtifacts.check,...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...bindingOptions,getConnectionGeneration:clientConnection.getConnectionGeneration,knownConnectionGeneration:clientConnection.knownGeneration,openClient:async url=>{await clientConnection.prepareOpen();return (bindingOptions.openClient??openCodexDraft)(url);}});
   const onboarding=createProjectOnboarding({service,manualBinding});
   const planning=createReferencePlanning(service);
@@ -620,11 +620,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const checking=draft.stage==='preparing'&&!['unknown','blocked'].includes(draft.preparation.status);
       if(checking)wakePreparations(id);
       const feedback=preparationFeedback(draft.preparation,'生图');
-      const diagnosticId=draft.preparation.operation?.operation?.operationId;
+      const diagnostic=draft.preparation.operation?.operation,diagnosticId=diagnostic?.operationId;
       const noDispatch=!draft.requestRefsError&&draft.requestRefs?.length===0;
-      const canContinue=feedback.delayed&&diagnosticId&&noDispatch&&await hostDiagnostics?.retryable(id,diagnosticId);
+      const approvalDenied=diagnostic?.state==='blocked'&&!!diagnostic.approvalDenied;
+      const canContinue=!approvalDenied&&feedback.delayed&&diagnosticId&&noDispatch&&await hostDiagnostics?.retryable(id,diagnosticId);
       return {requestId:draft.operation.input.requestId,state:checking?'checking_host':'preflight_failed',blocking:checking,
         targetThreadId:savedDraftThread(draft),hostCheckDelayed:checking&&feedback.delayed,
+        ...(approvalDenied?{hostCheckApprovalDenied:true}:{}),
         ...(noDispatch?{stopCheck:{draftId:draft.id}}:{}),
         ...(canContinue?{continueCheck:{draftId:draft.id,diagnosticId}}:{}),
         message:canContinue?'主聊天尚未领取检查。需求已保存，生图尚未提交。你可以重新检查主聊天并继续这次生图。':checking?feedback.message:

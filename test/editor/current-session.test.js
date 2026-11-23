@@ -16,6 +16,7 @@ import {createHash} from 'node:crypto';
 import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
 import {createBridge} from '../../src/bridge/server.js';
 import {createCurrentSessionDelivery} from '../../src/bridge/current-session-delivery.js';
+import {wakeClaimExecution} from '../../src/bridge/diagnostic-loader.js';
 import {routedRequestStore} from '../../src/editor/routed-request-store.js';
 import {controlledSubscription} from '../../test-support/subscription.js';
 import {fixtureProductionReview} from '../../test-support/production-review.js';
@@ -275,7 +276,7 @@ async function nativeFixture(t,options={}){
  const events=new DatabaseSync(join(home,'thread_history_1.sqlite'));events.exec('CREATE TABLE thread_items(thread_id TEXT,item_id TEXT,turn_id TEXT,created_at_ms INTEGER,item_type TEXT,item_json TEXT,rollout_ordinal INTEGER)');events.close();
  const native=createLocalCodexIdentity({codexHome:home,currentSessionDirectory:join(sessionDirectory,'challenges'),currentSessionMessageDirectory:join(sessionDirectory,'delivery'),...options.nativeOptions,...(options.currentSessionOptions?.now?{now:options.currentSessionOptions.now}:{})});
  if(options.continuousSession)options.codex={verifyCurrentSessionContinuity:native.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:native.recoverCurrentSessionIdentity,...options.codex};
- const f=await fixture(t,{...options,...(options.subscriptionOptions?{subscriptionOptions:{...options.subscriptionOptions,privateDirectory:join(home,'subscription')}}:{}),currentSessionOptions:{directory:sessionDirectory,...options.currentSessionOptions},codex:{verifyCurrentSession:native.verifyCurrentSession,verifyAvailability:native.verifyAvailability,verifyHostProbe:native.verifyProbe,readProjectCatalog:native.readProjectCatalog,readProjectThreads:native.readProjectThreads,inspectThread:native.inspectThread,transport:{async submit(e){queue.push(e);return {accepted:true};}},...options.codex}});
+ const f=await fixture(t,{...options,...(options.subscriptionOptions?{subscriptionOptions:{...options.subscriptionOptions,privateDirectory:join(home,'subscription')}}:{}),currentSessionOptions:{directory:sessionDirectory,...options.currentSessionOptions},codex:{verifyCurrentSession:native.verifyCurrentSession,verifyAvailability:native.verifyAvailability,verifyHostProbe:native.verifyProbe,verifyDiagnosticDenial:native.verifyDiagnosticDenial,readProjectCatalog:native.readProjectCatalog,readProjectThreads:native.readProjectThreads,inspectThread:native.inspectThread,transport:{async submit(e){queue.push(e);return {accepted:true};}},...options.codex}});
  async function open(operation,{explicitThread=false,projectId='native-project',threadId=currentThread}={}){
   const db=new DatabaseSync(join(home,'thread_history_1.sqlite')),time=options.currentSessionOptions?.now?.()??Date.now();
   const args={target:{type:'file',path:operation.challenge.artifact.path},...(explicitThread?{threadId}:{})};
@@ -687,6 +688,79 @@ test('生图结果可替换尚未领取的检查并继续同一草稿，迟到�
  assert.equal(wakes[2].currentSessionClaim.requestId,draft.operation.input.requestId);
  const submitted=(await f.call(base+'/pending-drafts/'+draft.id)).draft;
  assert.equal(submitted.stage,'submitted');assert.equal(submitted.requestId,draft.operation.input.requestId);
+});
+
+for(const action of ['领取','诊断'])test('Codex 自动审批拒绝'+action+'原主聊天检查时，结果页立即说明原因并可回到原需求',async t=>{
+ const notices=[],messageDirectory=await mkdtemp(join(tmpdir(),'ls-visual-wake-notices-'));
+ t.after(()=>rm(messageDirectory,{recursive:true,force:true,maxRetries:4,retryDelay:30}));
+ const f=await nativeFixture(t,{nativeOptions:{messageDirectory},codex:{
+  checkCapabilities:()=>({}),verifyHostAccess:()=>({status:'unverified'}),
+  transport:{async submit(){assert.fail('不走普通队列');},async wake(notice){
+   const path=join(messageDirectory,notice.requestId+'.txt');
+   const bytes='LAYERSCENE_REQUEST_JSON\n'+JSON.stringify(notice);
+   await writeFile(path,bytes);
+   const pointer={requestId:notice.requestId,targetThreadId:notice.targetThreadId,path,sha256:createHash('sha256').update(bytes).digest('hex')};
+   notices.push({notice,pointer});return {accepted:true,wakeMessage:pointer};
+  }}
+ }});
+ const binding=await connectRole(f,'planning','visual-approval-rejected');
+ assert.equal(binding.operation.state,'ready');
+ const base='/api/projects/'+f.project.id,pageId=f.project.pages[0].id;
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ const requirements='保留领取入口，改用暖色';
+ await page.click('#visual-button');page.$('#visual-requirements').value=requirements;
+ await page.click('#visual-generate-one');
+ await page.waitFor(()=>notices.length===1,'主聊天检查已排队');
+ const {notice,pointer}=notices[0],{url,sessionToken,...body}=notice.currentSessionClaim;
+ const claim=()=>f.call(url,body,{Authorization:'Bearer '+sessionToken});
+ const claimed=action==='诊断'?await claim():null;
+ if(claimed)assert.equal(claimed.claimGranted,true);
+ const code=claimed?claimed.instructions.code:wakeClaimExecution(pointer);
+ const time=new Date().toISOString(),turnId='original-wake-turn';
+ const event=(payload,turn=turnId)=>({timestamp:time,type:'response_item',payload:{...payload,internal_chat_message_metadata_passthrough:{turn_id:turn}}});
+ const message=event({type:'message',role:'user',content:[{type:'input_text',text:'LAYERSCENE_REQUEST_FILE_JSON\n'+JSON.stringify(pointer)}]});
+ const call=event({type:'custom_tool_call',name:'exec',call_id:'original-check-call',input:code});
+ const output=event({type:'custom_tool_call_output',call_id:'original-check-call',output:[
+  {type:'input_text',text:'Script failed\nWall time 10.0 seconds\nOutput:'},
+  {type:'input_text',text:'Script error:\nexec_command failed: CreateProcess { message: "Rejected(\\"This action was rejected due to unacceptable risk.\\nReason: private-review-detail\\nDo not bypass this rejection through a workaround or indirect execution.\\")\\" }'}
+ ]});
+ const rollout=join(f.home,'sessions','visual-wake.jsonl');await mkdir(join(f.home,'sessions'));
+ const state=new DatabaseSync(join(f.home,'state_5.sqlite'));state.prepare('UPDATE threads SET rollout_path=? WHERE id=?').run(rollout,currentThread);state.close();
+ const writeEvents=records=>writeFile(rollout,records.map(record=>JSON.stringify(record)+'\n').join(''));
+ const statusPath=base+'/visual-request-status?pageId='+pageId;
+ const diagnosticId=notice.currentSessionClaim.requestId;
+ const diagnosticPath=base+'/conversations/diagnostics/'+diagnosticId;
+ await writeEvents([message,call,event(output.payload,'unrelated-turn')]);
+ assert.equal((await f.call(diagnosticPath)).operation.state,'waiting');
+ assert.equal((await f.call(statusPath)).original.state,'checking_host');
+ await writeEvents([message,call,event({...output.payload,output:[{type:'input_text',text:'Script failed\nconnect EACCES 127.0.0.1'}]})]);
+ assert.equal((await f.call(diagnosticPath)).operation.state,'waiting');
+ await writeEvents([message,call,output]);
+ const draft=(await f.call(base+'/pending-drafts')).drafts[0];
+ const diagnostic=(await f.call(diagnosticPath)).operation;
+ assert.equal(diagnostic.state,'blocked');
+ assert.ok(Date.now()-diagnostic.createdAt<30000,'拒绝在等待提示的 30 秒阈值前可见');
+ await f.call(base+'/pending-drafts/'+draft.id);
+ await page.advanceTimers(3000);
+ const result=(await f.call(statusPath)).original;
+ assert.equal(result.state,'preflight_failed');assert.equal(result.blocking,false);
+ assert.match(page.$('#visual-original-status').textContent,new RegExp('Codex 自动审批拒绝.*'+action));
+ assert.doesNotMatch(JSON.stringify(result),/private-review-detail/);
+ assert.equal(page.$('#visual-original-open').hidden,false);
+ assert.equal(page.$('#visual-original-retry').hidden,true);
+ assert.match(page.$('#visual-edit-requirements').textContent,/结束检查并修改需求/);
+ assert.equal((await f.call(base+'/pending-drafts/'+draft.id+'/retry-preflight',{confirmed:true,diagnosticId})).httpStatus,409);
+ assert.equal((await claim()).claimGranted,false);
+ if(claimed){
+  const frozen=JSON.parse((await readFile(claimed.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);
+  assert.equal((await f.call(frozen.callback.url,{operationId:frozen.diagnostic.operationId,digest:frozen.diagnostic.digest},{Authorization:'Bearer '+frozen.callback.token})).httpStatus,409);
+ }
+ await page.click('#visual-edit-requirements');
+ assert.equal(page.$('#visual-requirements').value,requirements);
+ assert.equal(notices.length,1);
+ assert.equal((await f.call(base+'/task-recovery')).dispatchGranted,false);
+ assert.equal(f.service.current(f.project.id).visualDrafts.attempts.length,0);
 });
 
 test('主聊天已领取但不回写检查时，可以结束检查并修改需求，迟到回执不能派发生图',async t=>{

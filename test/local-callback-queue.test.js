@@ -39,7 +39,10 @@ test('主聊天队列唤醒只携带原请求领取通知，凭据留在私有�
  assert.doesNotMatch(received.commandMessage,/只读该指定文件/);
  assert.doesNotMatch(received.instructions,/currentSessionStatus/,'旧消息形状继续支持原领取协议');
  const statusEnvelope={...envelope,requestId:'wake-new-status',currentSessionStatus:{url:'http://127.0.0.1:4325/api/projects/project-1/current-session/request-status?operationId=original-connection&role=editing&requestId=original'}};
- await transport.wake(statusEnvelope);const current=JSON.parse(await readFile(log,'utf8'));assert.deepEqual(current.envelope,statusEnvelope);
+ const delivered=await transport.wake(statusEnvelope);const current=JSON.parse(await readFile(log,'utf8'));assert.deepEqual(current.envelope,statusEnvelope);
+ assert.deepEqual(delivered.wakeMessage,JSON.parse(current.commandMessage.split('LAYERSCENE_REQUEST_FILE_JSON\n')[1]));
+ assert.equal(createHash('sha256').update(await readFile(delivered.wakeMessage.path)).digest('hex'),delivered.wakeMessage.sha256);
+ assert.equal(JSON.stringify(delivered).includes(envelope.currentSessionClaim.sessionToken),false);
  assert.match(current.commandMessage,wakeHandoff);
  assert.match(current.instructions,/先对currentSessionStatus\.url.*认证GET/);assert.match(current.instructions,/claimable=true.*继续领取/);assert.match(current.instructions,/claimed.*expired.*unknown.*立即结束.*不POST.*不执行.*不续租.*不重复领取/);
  assert.match(current.instructions,/正文仅为\{operationId:currentSessionClaim.operationId,role:currentSessionClaim.role,requestId:currentSessionClaim.requestId\}/);

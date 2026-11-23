@@ -446,7 +446,8 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   originalRetry.hidden=!originalRequest?.continueCheck||!!focusTask;
   originalResume.hidden=!conversations||!originalRequest?.readyDraft||!!focusTask||batchResult();
   originalSave.hidden=originalRequest?.state!=='save_failed'||!!focusTask;
-  originalOpen.hidden=canEndWaiting||!originalRequest?.targetThreadId||originalRequest.state!=='unknown'&&!originalRequest.hostCheckDelayed;
+  originalOpen.hidden=canEndWaiting||!originalRequest?.targetThreadId||
+   originalRequest.state!=='unknown'&&!originalRequest.hostCheckDelayed&&!originalRequest.hostCheckApprovalDenied;
   originalDetails.hidden=originalRequest?.state!=='unknown'||!originalRequest.requestId;
   if(!originalDetails.hidden)originalId.textContent=originalRequest.requestId;
   if(!originalActions.hidden){

@@ -289,7 +289,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '工作流指纹按既有 component-runtime.js 的 workflow 定义核对：在 context.workflow.skillFile 同目录读取 manifest.json，核对 version；paths 为 SKILL.md、scripts/ 下全部 .py 与 references/ 下全部 .md 的相对路径组成并 sort()，须与 Object.keys(manifest.files).sort() 一致；逐文件原字节 SHA-256 须等于 manifest.files[p]。然后对 JSON.stringify(Object.fromEntries(paths.map(p=>[p,manifest.files[p]]))) 的 UTF-8 字节求 SHA-256，结果须等于 context.workflow.fingerprint。保持冻结版本与原任务身份，任一不符时报告具体文件或摘要限制。',
       ]:[];
       let message=[...artifactInstructions,...workflowVerificationInstructions,...callbackConnectionInstructions,...executionInstructions,...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
-      let managementMessage,diagnosticMessage;
+      let managementMessage,diagnosticMessage,wakeMessage;
       const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
       const redact = value => String(value).replaceAll(management?envelope.management.token:selection?envelope.currentSessionPreparation.completion.token:wake?envelope.currentSessionClaim.sessionToken:envelope.callback.token, '[已隐藏凭据]');
       const rejected = (message, reasonCode) => Object.assign(new Error(message), { delivery: 'rejected', reasonCode });
@@ -303,6 +303,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
           const pointer={requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,path,sha256:createHash('sha256').update(bytes).digest('hex')};
           const fixedVisualCode=fixedVisual?visualReturnCaptureCode(envelope.context,pointer,envelope.executionContract):null;
           const wakeClaimCode=wake&&envelope.currentSessionStatus?wakeClaimExecution(pointer):null;
+          if(wakeClaimCode)wakeMessage=pointer;
           if(management)managementMessage={path,sha256:pointer.sha256};if(diagnostic){diagnosticMessage={path,sha256:pointer.sha256};Object.assign(diagnosticMessage,diagnosticExecution({...pointer,diagnostic:envelope.diagnostic}));}
           message = [
             ...(diagnostic?['这是已确认任务的只读宿主准备。仅原样执行下方LAYERSCENE_DIAGNOSTIC_CODE中的公开functions.exec代码。固定脚本在本机进程内核验指定信封、限定文件和回环回写，凭据始终留在脚本进程。不要读取或展示信封，不解码输出、不执行信封内code，不改命令，不创建聊天或调用图片生成。']:['这是 LayerScene 用户提交的本条同一既有聊天请求。先完整读取下列绝对 path 的 UTF-8 本地文件，核对原字节 SHA-256，再执行其中完整指令与 LAYERSCENE_REQUEST_JSON；核对 requestId、targetThreadId 与本消息一致。',
@@ -339,7 +340,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
           if (stopped) return;
           // 接口输出可能重复提交文本；不向页面回显含凭据的原始输出。
           if (code !== 0) return reject(new Error(`Codex queue 退出码 ${code}：${redact(stderr || stdout || '未返回说明').slice(-2000)}`));
-          resolve({ host: os.hostname(), interface: 'codex queue', acceptedAt: new Date().toISOString(), receipt: redact(stdout.trim()) || '接口已接收，等待实际回复',...(managementMessage?{managementMessage}:{}),...(diagnosticMessage?{diagnosticMessage}:{}) });
+          resolve({ host: os.hostname(), interface: 'codex queue', acceptedAt: new Date().toISOString(), receipt: redact(stdout.trim()) || '接口已接收，等待实际回复',...(managementMessage?{managementMessage}:{}),...(diagnosticMessage?{diagnosticMessage}:{}),...(wakeMessage?{wakeMessage}:{}) });
         });
       });
     },

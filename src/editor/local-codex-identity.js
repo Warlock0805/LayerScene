@@ -3,6 +3,7 @@ import {join,isAbsolute,win32,dirname} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {createConnection} from 'node:net';
 import {isDeepStrictEqual} from 'node:util';
+import {wakeClaimExecution} from '../bridge/diagnostic-loader.js';
 
 let sqlite;
 async function openIndex(path){sqlite??=import('node:sqlite');const {DatabaseSync}=await sqlite;return new DatabaseSync(path,{readOnly:true});}
@@ -215,6 +216,51 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
   try{history=await openIndex(join(codexHome,'thread_history_1.sqlite'));const turn=history.prepare('SELECT turn_id,status FROM thread_turns WHERE thread_id = ? ORDER BY rollout_ordinal DESC LIMIT 1').get(actual.threadId);if(turn&&['inProgress','completed','failed','interrupted'].includes(turn.status))activity={state:turn.status==='inProgress'?'busy':'idle',turnId:turn.turn_id};}catch{}finally{history?.close();}
   return {...base,status:'available',activity,...(activity.state==='busy'?{message:'工程主聊天当前忙碌；本次已确认任务持久排队，获得处理机会后沿原请求执行。'}:activity.state==='idle'?{message:'工程主聊天当前空闲；提交后通过既有桌面队列唤醒，实际执行以原认证回执为准。'}:{})};
  }
+ async function verifyDiagnosticDenial({threadId,codexProjectId,workspaceId,requestId,role,pointer,createdAt,expiresAt,diagnosticCode}){
+  if(!messageDirectory||pointer?.requestId!=='wake-'+requestId||pointer.targetThreadId!==threadId||!isAbsolute(pointer.path??'')||
+    !/^[a-f0-9]{64}$/.test(pointer.sha256??'')||!Number.isFinite(createdAt)||!Number.isFinite(expiresAt)||createdAt>=expiresAt)return null;
+  const actual=await inspectThread({threadId,projectId:codexProjectId});
+  if(!actual||actual.archived)return null;
+  let state,handle;
+  try{
+   const [directory,noticePath,details]=await Promise.all([realpath(messageDirectory),realpath(pointer.path),lstat(pointer.path)]);
+   if(dirname(noticePath)!==directory||details.isSymbolicLink()||!details.isFile()||details.size>1024*1024)return null;
+   const bytes=await readFile(noticePath);
+   if(createHash('sha256').update(bytes).digest('hex')!==pointer.sha256)return null;
+   const marker='LAYERSCENE_REQUEST_JSON\n',source=bytes.toString('utf8'),start=source.lastIndexOf(marker);
+   if(start<0)return null;
+   const notice=JSON.parse(source.slice(start+marker.length));
+   if(notice.requestId!==pointer.requestId||notice.targetThreadId!==threadId||notice.context?.kind!=='current-session-wake'||
+     notice.context.projectId!==workspaceId||notice.currentSessionClaim?.requestId!==requestId||notice.currentSessionClaim.role!==role)return null;
+   state=await openIndex(join(codexHome,'state_5.sqlite'));
+   const row=state.prepare('SELECT rollout_path FROM threads WHERE id = ?').get(threadId);
+   if(!row?.rollout_path)return null;
+   const [rollout,home]=await Promise.all([realpath(row.rollout_path),realpath(codexHome)]),key=pathKey(rollout),base=pathKey(home);
+   if(!['sessions','archived_sessions'].some(dir=>key.startsWith(base+'\\'+dir+'\\'))||!key.endsWith('.jsonl'))return null;
+   handle=await open(rollout,'r');
+   const stat=await handle.stat(),offset=Math.max(0,stat.size-2*1024*1024),buffer=Buffer.alloc(stat.size-offset);
+   await handle.read(buffer,0,buffer.length,offset);
+   const lines=buffer.toString('utf8').split('\n');if(offset)lines.shift();
+   const records=lines.flatMap(line=>{try{
+    const r=JSON.parse(line),at=Date.parse(r.timestamp);
+    return r.type==='response_item'&&r.metadata?.client_authored!==true&&at>=createdAt&&at<=Math.min(now(),expiresAt)?[r.payload]:[];
+   }catch{return [];}});
+   const turnOf=item=>item.internal_chat_message_metadata_passthrough?.turn_id;
+   const wakePointer='LAYERSCENE_REQUEST_FILE_JSON\n'+JSON.stringify({requestId:pointer.requestId,targetThreadId:threadId,path:pointer.path,sha256:pointer.sha256});
+   const wakeTurn=records.find(item=>item.type==='message'&&item.role==='user'&&Array.isArray(item.content)&&
+    item.content.some(part=>part.type==='input_text'&&typeof part.text==='string'&&part.text.includes(wakePointer)));
+   const turn=turnOf(wakeTurn??{});if(!turn)return null;
+   const expected=diagnosticCode??wakeClaimExecution(pointer);
+   const items=records.slice(records.indexOf(wakeTurn)+1).filter(item=>turnOf(item)===turn);
+   const call=items.findLast(item=>item.type==='custom_tool_call'&&item.name==='exec'&&typeof item.call_id==='string'&&item.input?.trimEnd()===expected.trimEnd());
+   if(!call)return null;
+   const outputs=items.slice(items.indexOf(call)+1).filter(item=>item.type==='custom_tool_call_output'&&item.call_id===call.call_id);
+   if(outputs.length!==1||!Array.isArray(outputs[0].output))return null;
+   const output=outputs[0].output.filter(block=>['input_text','text'].includes(block.type)&&typeof block.text==='string').map(block=>block.text).join('\n');
+   const rejected=output.startsWith('Script failed\n')&&output.includes('\nexec_command failed: CreateProcess { message: "Rejected(\\"This action was rejected due to unacceptable risk.');
+   return rejected?{stage:diagnosticCode?'diagnostic':'claim'}:null;
+  }catch{return null;}finally{state?.close();await handle?.close();}
+ }
  async function verifyProbe({proof,challenge}){
   let identity;
   if(challenge?.currentSessionChallenge!==undefined){
@@ -363,5 +409,5 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    return candidates.length===1?candidates[0]:null;
   }catch{return null;}finally{state?.close();history?.close();}
  }
- return {inspectThread,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,verifyProbe,verifyTaskRecovery};
+ return {inspectThread,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,verifyProbe,verifyDiagnosticDenial,verifyTaskRecovery};
 }

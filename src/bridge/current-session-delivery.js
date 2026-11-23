@@ -101,7 +101,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
    try{
     const receipt=await wake(pending);
     if(receipt?.accepted===false)throw Object.assign(new Error('宿主未接收唤醒通知'),{delivery:'rejected'});
-    result=receipt?.suppressed?{status:'suppressed'}:{status:'queued',acceptedAt:now()};
+    result=receipt?.suppressed?{status:'suppressed'}:{status:'queued',acceptedAt:now(),...(activeWake&&receipt?.wakeMessage?{messageFile:receipt.wakeMessage}:{})};
    }catch(error){
     result=error.delivery==='rejected'?
      {status:'unavailable',reasonCode:wakeRejectionReasons.has(error.reasonCode)?error.reasonCode:'wake-rejected',message:'宿主未接收唤醒通知；原请求已保留，请恢复连接后核对原请求。'}:
@@ -285,6 +285,14 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
     const route=state.routes.find(r=>r.requestId===requestId&&r.mode==='direct'&&r.state==='accepted'&&r.diagnosticMessage&&!r.claimed&&r.wake?.status==='queued');
     const session=route&&state.sessions.find(s=>s.sessionId===route.sessionId);
     return !!session&&isDeepStrictEqual(session.scope,scope)&&(action?action():true);
+   });
+  },
+  async diagnosticWakeEvidence({requestId,scope}){
+   return locked(state=>{
+    const route=state.routes.find(r=>r.requestId===requestId&&r.mode==='direct'&&r.diagnosticMessage&&r.wake?.status==='queued');
+    const session=route&&state.sessions.find(s=>s.sessionId===route.sessionId);
+    if(session&&route.wake.messageFile&&isDeepStrictEqual(session.scope,scope))
+     return {pointer:route.wake.messageFile,claimed:route.claimed};
    });
   },
   async notifyIfPending(input,send){

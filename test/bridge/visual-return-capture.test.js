@@ -68,7 +68,7 @@ test('固定执行代码只读取参数并生图，原 PNG 用于审核且服务
  assert.deepEqual(await readFile(path),png);
 });
 
-for(const outcome of ['null-success','rejected','reservation-receipt-lost','image-receipt-lost','wrong-attempt'])test('固定生图授权回执：'+outcome,async t=>{
+for(const outcome of ['null-success','queued-then-available','queued-then-denied','queued-still-full','rejected','reservation-receipt-lost','image-receipt-lost','wrong-attempt'])test('固定生图授权回执：'+outcome,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-visual-auth-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
  const directory=join(root,'visual-drafts','receipt-attempt');await mkdir(directory,{recursive:true});
@@ -77,6 +77,7 @@ for(const outcome of ['null-success','rejected','reservation-receipt-lost','imag
   storage:{directory,parametersSha256,rawResultPath:join(directory,'raw-result.json'),returnProtocol:visualReturnProtocol}};
  const requestId='receipt-request',targetThreadId='00000000-0000-0000-0000-000000000021',token='0'.repeat(64);
  const operations=[],executorId='/root/fixture',execution={executorId};
+ let claims=0;
  const {server,origin}=await startTestServer(()=>createServer(async(req,res)=>{
   operations.push(req.method==='GET'?'connection':null);
   if(req.method==='GET'){res.writeHead(200).end();return;}
@@ -86,9 +87,12 @@ for(const outcome of ['null-success','rejected','reservation-receipt-lost','imag
   const {operation}=event.result;operations[operations.length-1]=operation;
   let status='running',application;
   if(operation==='execution-claim'){
+   claims++;
    assert.equal(event.result.executorId,executorId);
    if(outcome==='reservation-receipt-lost'){req.socket.destroy();return;}
+   if(outcome==='queued-then-denied'&&claims>1){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'受控原检查不允许继续'}));return;}
    status='queued';application={status:'execution-reserved',executionGranted:true};
+   if(outcome==='queued-still-full'||outcome.startsWith('queued-then-')&&claims===1)application={status:'execution-queued',executionGranted:false,message:'受控名额已满'};
   }
   if(operation==='execution-start')application={status:'execution-started'};
   if(operation==='claim-dispatch'){
@@ -117,13 +121,18 @@ for(const outcome of ['null-success','rejected','reservation-receipt-lost','imag
  const execute=()=>runInNewContext(`(async()=>{${code}\n})()`,{tools,load:key=>records.get(key),store:(key,value)=>records.set(key,value),text:r=>reported.push(r),generatedImage:()=>{},
   visualExecutionInput:{executorId,capacity:1,evidence:"已核对的受控 Way '标识'"}});
  await execute();
- const expected=outcome==='reservation-receipt-lost'?['connection','execution-claim']:['connection','execution-claim','execution-start','claim-dispatch'];
+ const expected=outcome==='reservation-receipt-lost'?['connection','execution-claim']:
+  outcome==='queued-then-denied'?['connection','execution-claim','execution-claim']:
+  outcome==='queued-still-full'?['connection',...Array(4).fill('execution-claim')]:
+  ['connection',...(outcome==='queued-then-available'?['execution-claim']:[]),'execution-claim','execution-start','claim-dispatch'];
  assert.deepEqual(operations,expected);
- assert.equal(calls,outcome==='null-success'?1:0);
+ assert.equal(calls,['null-success','queued-then-available'].includes(outcome)?1:0);
  assert.equal(JSON.stringify(reported).includes(token),false);
  if(outcome==='rejected')assert.match(JSON.stringify(reported),/受控权限被拒/);
+ if(outcome==='queued-then-denied')assert.match(JSON.stringify(reported),/受控原检查不允许继续/);
  if(outcome.endsWith('receipt-lost')||outcome==='wrong-attempt')assert.match(JSON.stringify(reported),/unknown/);
- await assert.rejects(execute(),/本次调用已开始|原回执/);
+ if(outcome==='queued-still-full')assert.equal(reported.at(-1).status,'queued');
+ else await assert.rejects(execute(),/本次调用已开始|原回执/);
  assert.deepEqual(operations,expected);
 });
 

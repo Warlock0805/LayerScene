@@ -670,6 +670,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         state='failed';message=verified?.error??local?.error??attempt?.error??'原视觉稿请求未成功。';
       }else if(unsent){
         state='not_dispatched';message='原任务尚未发送。确认当前需求和预算后，可点击上方「提交 Codex 生成整体视觉稿」。';
+      }else if(status==='queued'&&verified?.application?.status==='execution-queued'&&verified.execution?.queueReason){
+        state='queued';message=verified.execution.queueReason+'。正在等待执行名额，生图尚未开始。';
       }else if(!verified||status==='unknown'||status==='completed'){
         const handoffTimedOut=visualHandoffExpired(verified);
         closeUnstarted=visualCanEndWaiting(project,pageId,verified);

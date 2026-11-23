@@ -13,7 +13,7 @@ async function openEditorPage(options){
  return page;
 }
 
-async function fixture(t) {
+async function fixture(t,{thirdPage=false}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-scheduling-')),envelopes=[];
  const create=()=>createEditorServer({root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}}}});
  let {server,origin}=await startTestServer(create);
@@ -23,6 +23,7 @@ async function fixture(t) {
  const call=async(path,input,headers={})=>{const r=await fetch(origin+path,{method:input===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:input===undefined?undefined:JSON.stringify(input)});return {status:r.status,value:await r.json()};};
  const p=(await call('/api/projects',{name:'多界面调度',width:512,height:512})).value,base=`/api/projects/${p.id}`;
  await call(base+'/pages',{operationId:'second',name:'另一个界面',width:512,height:512});
+ if(thirdPage)await call(base+'/pages',{operationId:'third',name:'第三个界面',width:512,height:512});
  const project=(await call(base)).value;
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const upload=await call(base+'/references',{name:'源图.png',role:'structure',png:png.toString('base64')});assert.equal(upload.status,200,JSON.stringify(upload.value));const uploaded=upload.value;
@@ -68,9 +69,9 @@ test('同一规划聊天的独立界面按实际执行容量排队，许可与�
 });
 
 test('不同界面视觉请求独立提交，异阶段共用实际容量，开始和完成证据形成可核对区间',async t=>{
- const f=await fixture(t),v1=await f.visual(0,'visual-first'),v2=await f.visual(1,'visual-second');
+ const f=await fixture(t,{thirdPage:true}),v1=await f.visual(0,'visual-first'),v2=await f.visual(1,'visual-second');
  assert.equal(v1.response.status,202);assert.equal(v2.response.status,202,JSON.stringify(v2.response.value));
- const a=await f.submit(1,'analysis-second');
+ const a=await f.submit(2,'analysis-second');
  const cv=(e,status,result,extra={})=>f.call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,...extra},{authorization:`Bearer ${e.callback.token}`});
  const execute=(e,op)=>cv(e,'running',{operation:op,executorId:'visual-worker',capacity:2,coordinatorThreadId:e.targetThreadId,evidence:'受控外部执行者，仅协议证据'});
  assert.equal((await execute(v1.envelope,'execution-claim')).value.application.executionGranted,true);
@@ -79,6 +80,8 @@ test('不同界面视觉请求独立提交，异阶段共用实际容量，开�
  const analysisStarted=await f.execution(a.envelope,'execution-start','analysis-worker',2);assert.equal(analysisStarted.value.status,'running');
  const unknown=await cv(v1.envelope,'unknown',undefined,{error:'受控未知状态，原执行者仍待核对'});assert.equal(unknown.value.execution.endedAt,undefined);
  const blocked=await cv(v2.envelope,'running',{operation:'execution-claim',executorId:'third-worker',capacity:2,coordinatorThreadId:v2.envelope.targetThreadId,evidence:'受控容量报告'});assert.equal(blocked.value.application.executionGranted,false);
+ const queued=(await f.call(f.base+'/visual-request-status?pageId='+v2.envelope.context.pageId+'&requestId='+v2.envelope.requestId)).value.original;
+ assert.equal(queued.state,'queued');assert.match(queued.message,/容量已满.*生图尚未开始/);
  const done=await f.callback(a.envelope,'failed',undefined,{error:'受控任务已结束'});assert.ok(done.value.execution.endedAt);
  const project=(await f.call(f.base+'/open',{})).value;
  assert.ok(project.visualDrafts.requests.find(r=>r.requestId==='visual-first').execution.startedAt<=done.value.execution.endedAt);

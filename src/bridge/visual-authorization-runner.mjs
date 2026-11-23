@@ -1,4 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
+import {setTimeout as delay} from 'node:timers/promises';
 import {readEnvelope} from './frozen-envelope.js';
 
 const id=value=>typeof value==='string'&&/^[\w-]{1,100}$/.test(value);
@@ -24,7 +25,7 @@ async function run([path,digest,requestId,targetThreadId,metadataHex]){
      typeof evidence!=='string'||!evidence.trim()||evidence.length>2000)throw Error('临时执行者、真实容量或委派依据无效');
   executor={executorId,coordinatorThreadId:targetThreadId,capacity,evidence};
  }
- const options=()=>({signal:AbortSignal.timeout(6000),redirect:'error'});
+ const options=(timeout=6000)=>({signal:AbortSignal.timeout(timeout),redirect:'error'});
  let connected=false;
  try{
   const response=await fetch(new URL('/',url),options());
@@ -33,10 +34,10 @@ async function run([path,digest,requestId,targetThreadId,metadataHex]){
  }catch{}
  if(!connected)return report('unavailable','connection','本机回写连接未确认，尚未发送领取请求。');
 
- async function callbackReceipt(operation,fields){
+ async function callbackReceipt(operation,fields,timeout){
   let response,body;
   try{
-   response=await fetch(url,{...options(),method:'POST',headers:{Authorization:'Bearer '+callback.token,'Content-Type':'application/json'},
+   response=await fetch(url,{...options(timeout),method:'POST',headers:{Authorization:'Bearer '+callback.token,'Content-Type':'application/json'},
     body:JSON.stringify({requestId,targetThreadId,status:'running',result:{operation,...fields}})});
    body=await response.json();
   }catch{return {stop:report('unknown',operation,'未收到可核对的直接回执，请核对同一原请求。')};}
@@ -50,10 +51,21 @@ async function run([path,digest,requestId,targetThreadId,metadataHex]){
   return {body};
  }
  if(executor){
-  const reserved=await callbackReceipt('execution-claim',executor);
+  const queueDeadline=Date.now()+10000;
+  const claim=()=>callbackReceipt('execution-claim',executor,Math.min(6000,Math.max(1,queueDeadline-Date.now())));
+  const queued=receipt=>receipt.body?.status==='queued'&&receipt.body.application?.status==='execution-queued'&&
+   receipt.body.application.executionGranted===false;
+  let reserved=await claim();
+  // 仅明确的未授予名额回执可接着等待。为开始和图片许可回执预留固定脚本的执行时间。
+  for(const wait of [250,1000,2000]){
+   if(!queued(reserved)||Date.now()+wait>=queueDeadline)break;
+   await delay(wait);
+   if(Date.now()>=queueDeadline)break;
+   reserved=await claim();
+  }
   if(reserved.stop)return reserved.stop;
   const {status,execution,application}=reserved.body;
-  if(status==='queued'&&application?.status==='execution-queued'&&application.executionGranted===false)
+  if(queued(reserved))
    return report('queued','execution-claim','暂时没有执行位置，原请求仍在排队。');
   if(status!=='queued'||application?.status!=='execution-reserved'||application.executionGranted!==true||execution?.executorId!==executor.executorId)
    return report('not-granted','execution-claim','此次回执未授予执行名额，请核对原请求。');

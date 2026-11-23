@@ -30,7 +30,7 @@ function planningExecutionInstructions(coordinatorRole, directExecutorPreparatio
   return [
     `本请求使用planning-execution-v1。targetThreadId及conversation始终是原工程${coordinatorRole}；临时执行者不是用户可见聊天，不建立新职责聊天，不启动Codex CLI/AppServer或另一CODEX_HOME。`,
     `原${coordinatorRole}仅做短协调：用collaboration.spawn_agent创建fork_turns="none"的临时执行者，仅传本次完整冻结信封${directHandoffScope}、当前治理规则及必要文档路径；保留原requestId、targetThreadId、工程、界面与版本。创建后及时结束本次协调turn，不wait_agent等待完成，让同${coordinatorRole}的下一信封能够被处理。不能将多个queue.submit回执声称为并发。`,
-    `只有真实可用的临时执行槽才报告capacity，范围1至executionContract.maxConcurrency（当前最多2）。工具不支持临时执行者时，原${coordinatorRole}认证回写status="running",result={operation:"execution-wait",coordinatorThreadId:原targetThreadId,capacity:0,evidence:"真实容量限制原因"}，服务保持排队；不得静默改路由、串行伪称并发或新增预算。执行者不能另建子执行者来绕过此容量。`,
+    `capacity 报告当前协调聊天核对的实际临时执行容量，范围1至executionContract.maxConcurrency（当前最多2）。宿主共享占用由服务核对。工具不支持临时执行者时，原${coordinatorRole}认证回写status="running",result={operation:"execution-wait",coordinatorThreadId:原targetThreadId,capacity:0,evidence:"真实容量限制原因"}，服务保持排队；不得静默改路由、串行伪称并发或新增预算。执行者不能另建子执行者来绕过此容量。`,
     ...(directExecutorPreparation??[]),
     ...(fixedVisual?[
       '视觉稿临时执行者用下方固定代码处理 operation:"execution-claim" 和 operation:"execution-start" 的原回执。执行者只填写实际 executorId、已核对 capacity 和真实 evidence，原请求编号、回写地址与凭据由脚本从冻结信封读取。'

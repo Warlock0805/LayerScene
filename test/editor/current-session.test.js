@@ -1358,7 +1358,7 @@ async function terminalWakeFixture(t,options={}){
 }
 async function fileSnapshot(directory){const entries=await readdir(directory,{withFileTypes:true}),result={};for(const entry of entries){const path=join(directory,entry.name);if(entry.isDirectory())Object.assign(result,await fileSnapshot(path));else if(entry.isFile())result[path]=createHash('sha256').update(await readFile(path)).digest('hex');}return result;}
 
-async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false,audit=false}={}){
+async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false,audit=false,submitToQueue}={}){
  const subscription=fromDialogue?controlledSubscription({responses:()=>{
   const type='response.completed',response={id:'resp_visual_plan',status:'completed',output:[{type:'message',role:'assistant',content:[
    {type:'output_text',text:JSON.stringify({advice:['优先显示签到状态'],questions:[]})}
@@ -1372,7 +1372,7 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
   if(context.requirements.includes('imageGeneration')&&checksUntilFailure>0&&--checksUntilFailure===0)checks.imageGeneration={status:'unavailable',message:'受控最终预检失败'};
   return checks;
  },transport:{
-  async submit(){assert.fail('直接交付不应进入普通队列');},
+  async submit(envelope){if(submitToQueue)return submitToQueue(envelope);assert.fail('直接交付不应进入普通队列');},
   async wake(notice){wakes.push(notice);return {accepted:true};},
  }}});
  const connected=await connectRole(f,'planning','original-visual-planning');
@@ -1464,6 +1464,52 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
 const directVisualExecutor={coordinatorThreadId:currentThread,executorId:'/root/controlled-visual-worker',evidence:'受控外部执行者真实名额与开始的边界替身'};
 const directVisualReserve={...directVisualExecutor,capacity:1,operation:'execution-claim'};
 const directVisualStart={...directVisualExecutor,operation:'execution-start'};
+
+for(const [label,oldExecutorId] of [['执行者路径不同','/root/other-visual-worker'],['执行者路径相同',directVisualExecutor.executorId]])
+test('主聊天签收后用本聊天唯一执行者占用宿主剩余名额，另一聊天的未知名额保持原状态：'+label,async t=>{
+ const ordinary=[];
+ const f=await directVisualFixture(t,'visual-with-one-local-worker',{submitToQueue:async envelope=>{ordinary.push(envelope);return {accepted:true};}});
+ const otherThread='00000000-0000-0000-0000-000000000153';
+ const native=new DatabaseSync(join(f.home,'state_5.sqlite'));
+ native.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?)').run(otherThread,'native-project','E:\\LayerScene',0,'另一个主聊天',null);native.close();
+ const other=await f.service.create({name:'另一个工程',width:256,height:256});
+ const otherBase='/api/projects/'+other.id;
+ await f.service.selectCodexProject(other.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});
+ await f.service.bindConversation(other.id,{actor:'user',role:'planning',operationId:'other-planning',evidence:'独立受控聊天',
+  binding:{host:'local',projectId:'native-project',threadId:otherThread,title:'另一个主聊天'}});
+ const saved=await f.call(otherBase+'/visual-input',{pageId:other.pages[0].id,width:256,height:256,functions:'标题与领取',visualRequirements:'木质暖色'});
+ assert.equal(saved.httpStatus,200,saved.error);
+ const inputDigest=saved.visualDrafts.input.digest;
+ const approval=await f.call(otherBase+'/approve-visual',{inputDigest,scope:'另一界面一张',maxCalls:1,stopCondition:'一张即停',actor:'user',purpose:'validation',authorizationSource:'prior-chat-approval',authorizationEvidence:'受控验收仅占用名额'});
+ assert.equal(approval.httpStatus,200,approval.error);
+ const selector=await f.call('/api/visual-codex/binding');
+ const received=await f.call('/api/visual-codex/requests',{requestId:'older-visual-slot',text:'另一界面',context:{projectId:other.id,pageId:other.pages[0].id,inputDigest,approvalId:approval.visualDrafts.approvals.at(-1).id}},{'X-LayerScene-Session':selector.sessionToken});
+ assert.equal(received.httpStatus,202,received.error);
+ for(let n=0;n<100&&!ordinary.length;n++)await new Promise(r=>setTimeout(r,10));
+ const old=ordinary[0];assert.equal(old.targetThreadId,otherThread);
+ const oldProgress=(status,result,extra)=>f.call(old.callback.url,{requestId:old.requestId,targetThreadId:otherThread,status,result,...extra},{Authorization:'Bearer '+old.callback.token});
+ const oldClaim=await oldProgress('running',{...directVisualReserve,coordinatorThreadId:otherThread,executorId:oldExecutorId});
+ assert.equal(oldClaim.application?.executionGranted,true,JSON.stringify(oldClaim));
+ const unknown=await oldProgress('unknown',undefined,{error:'受控旧执行记录待核对'});
+ assert.equal(unknown.status,'unknown');assert.ok(unknown.execution?.reservedAt);
+ const capacity=()=>f.call(otherBase+'/image-coordination/capacity');
+ assert.equal((await capacity()).available,1);
+
+ const claim=await f.claim();assert.equal(claim.claimGranted,true);
+ assert.equal((await f.acknowledge(claim)).httpStatus,200);
+ const envelope=await f.readHandoff(claim);
+ const reservation=await f.progress(envelope,directVisualReserve);
+ assert.equal(reservation.application?.executionGranted,true,JSON.stringify({application:reservation.application,error:reservation.error}));
+ assert.equal((await f.progress(envelope,directVisualStart)).application.status,'execution-started');
+ const {attemptId,inputDigest:visualDigest,parameters}=envelope.context;
+ const dispatch=()=>f.progress(envelope,{operation:'claim-dispatch',attemptId,inputDigest:visualDigest,parameters});
+ assert.equal((await dispatch()).application.dispatchGranted,true);
+ assert.equal((await dispatch()).application.dispatchGranted,false);
+ const after=await capacity();assert.equal(after.available,0);
+ assert.deepEqual(after.occupied.map(item=>item.id).sort(),[old.requestId,envelope.requestId].sort());
+ assert.equal((await f.call(otherBase)).visualDrafts.attempts[0].dispatchedAt,undefined);
+ assert.equal(f.wakes.length,1);
+});
 
 async function directComponentFixture(t,{componentCount=1,direct=true,fromDialogue=false,withQualifiedReuse=false,duringQueueSave}={}){
  const ordinary=[],wakes=[];

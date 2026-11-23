@@ -440,6 +440,6 @@ test('真实浏览器修订并采用设计建议，编辑后才提交生图',bro
  for(let attempt=0;attempt<100&&envelopes.length<3;attempt++)await delay(20);
  assert.equal(envelopes.length,3);
  assert.equal(envelopes[2].context.input.visualRequirements,edited);
- assert.match(envelopes[2].context.parameters.prompt,/局部组件参考；适用范围：底部领取按钮；要求：参考按钮边框和圆角/);
+ assert.match(envelopes[2].context.parameters.prompt,/局部组件参考.*适用范围：底部领取按钮.*要求：参考按钮边框和圆角/);
  assert.deepEqual(envelopes[2].context.parameters.referenced_image_paths,[service.current(project.id).referencePlanning.references[0].path]);
 });

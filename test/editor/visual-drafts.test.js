@@ -147,6 +147,7 @@ test('圈选细节冻结原图像素区域及外围保留要求，候选保留�
  const r=await submit(f,{projectId:p.id,pageId:p.pages[0].id,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id},'region-detail');assert.equal(r.result.status,202);
  const e=r.envelope;assert.match(e.context.parameters.prompt,/按钮边框加厚/);assert.match(e.context.parameters.prompt,/区域外.*内容.*布局.*风格/);assert.match(e.context.parameters.prompt,/20.*30.*70.*40/);assert.equal(e.context.input.detailTarget.source.sha256,reference.sha256);
  assertVisualFinishPrompt(e.context.parameters.prompt);
+ assert.match(e.context.parameters.prompt,/成品感规则应用于指定的细节或圈选区域/);
  await claim(f,e);const result=await returned(f,e);await callback(f,e,'completed',result.result);
  p=(await f.call(f.base+'/open',{})).value;const candidate=p.visualDrafts.candidates[0];assert.equal(candidate.parentVersionId,reference.id);
  await f.call(f.base+'/visual-input',input);p=(await f.call(f.base+'/restore-visual-input',{candidateId:candidate.id,pageId:p.pages[0].id})).value;assert.deepEqual(p.visualDrafts.input.detailTarget.region,detail.region);assert.equal(f.envelopes.length,1);
@@ -938,7 +939,7 @@ test('文字创作同时控制风格布局，采用后可仅改风格并冻结�
  let p=(await f.call(f.base+'/visual-input',{...input,creationControls})).value;assert.deepEqual(p.visualDrafts.input.creationControls,creationControls);
  p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest})).value;
  const first=await submit(f,{projectId:p.id,pageId:p.pages[0].id,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id});assert.equal(first.result.status,202);
- assert.match(first.envelope.context.parameters.prompt,/创作入口：文字生成/);assert.match(first.envelope.context.parameters.prompt,/顶部标题，中间奖励图标/);assert.match(first.envelope.context.parameters.prompt,/风格控制：修改/);assert.equal(first.envelope.context.parameters.referenced_image_paths,undefined);
+ assert.match(first.envelope.context.parameters.prompt,/顶部标题，中间奖励图标/);assert.match(first.envelope.context.parameters.prompt,/目标画布比例/);assert.equal(first.envelope.context.parameters.referenced_image_paths,undefined);
  await claim(f,first.envelope);await callback(f,first.envelope,'completed',(await returned(f,first.envelope)).result);p=(await f.call(f.base)).value;const candidate=p.visualDrafts.candidates[0];
  await f.call(f.base+'/select-visual',{candidateId:candidate.id,review:comparisonReview(candidate),inputDigest:p.visualDrafts.input.digest,actor:'user',confirmationEvidence:'采用文字生成结果'});
  const saved=await f.call(f.base+'/visual-input',{...input,visualRequirements:'冷色金属',creationControls:{style:'change',layout:'preserve',layoutRequirements:''}});assert.equal(saved.status,200);p=saved.value;assert.equal(p.visualDrafts.input.sourceCandidateId,candidate.id);

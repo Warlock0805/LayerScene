@@ -110,7 +110,7 @@ test('截图保留风格布局时同一自然语言输入可明确修改文案�
  assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.structureReference.name,'奖励页.png');
  const {prompt}=envelopes[0].context.parameters;
  assert.match(prompt,/将领取按钮文案改为立即领取，100金币改为200金币/);
- assert.match(prompt,/按明确要求修改普通文字与数值；未指定修改的内容完整保留/);
+ assert.match(prompt,/按明确要求修改普通文字与数值，其余功能文案和数值保留/);
  assert.ok(!prompt.includes(oldDefault));
  assert.equal(envelopes[0].context.inputDigest,legacy.digest);
  assert.equal(envelopes[0].context.approvalId,approval.id);
@@ -172,22 +172,33 @@ test('双参考换题材允许调整布局，风格偏离或旧题材残留均�
  const file=(name,png)=>({name,size:png.length,png:png.toString('base64')});
  $('#page-source-file').files=[file('三国原图.png',original)];
  await $('#page-source-file').onchange();await page.idle();await page.click('#visual-button');
- const upload=$('#visual-reference-upload');upload.files=[file('传奇风格.png',style)];await upload.onchange();await page.idle();
- upload.files=[file('结构参考.png',original)];await upload.onchange();await page.idle();
- $('#visual-reference-purpose-2').value='layout';$('#visual-reference-purpose-2').onchange();
+ const upload=$('#visual-reference-upload');upload.files=[file('结构参考.png',original)];await upload.onchange();await page.idle();
+ $('#visual-reference-purpose-1').value='layout';$('#visual-reference-purpose-1').onchange();
+ upload.files=[file('传奇风格.png',style)];await upload.onchange();await page.idle();
  $('#visual-style-control').value='change';$('#visual-style-control').onchange();
  $('#visual-layout-control').value='change';$('#visual-layout-control').onchange();
  $('#visual-text-control').value='change';$('#visual-text-control').onchange();
- $('#visual-requirements').value='修改兔年大吉为“新手福利”，所有图标、士兵、文字都进行修改为符合“传奇”题材。';
+ const requirement='修改兔年大吉为“新手福利”，所有图标、士兵、文字、背景都进行修改为符合“传奇”题材。';
+ $('#visual-requirements').value=requirement;
  $('#visual-requirements').oninput();await page.click('#visual-generate-one');
  assert.equal(envelopes.length,1,$('#visual-status').textContent);
  const {context}=envelopes[0],{prompt,referenced_image_paths:paths}=context.parameters;
- assert.match(prompt,/布局参考[^\n]*只提供[^\n]*布局[^\n]*尺寸[^\n]*层级/);
- assert.match(prompt,/整体风格参考[^\n]*决定[^\n]*外观/);
- assert.match(prompt,/换题材[^\n]*标题[^\n]*角色[^\n]*图标[^\n]*关卡地块[^\n]*背景[^\n]*功能[^\n]*数值/);
- for(const binding of context.referenceBindings)assert.ok(paths.includes(binding.reference.path));
- assert.deepEqual(context.referenceBindings.map(binding=>binding.purpose),['style','layout']);
- assert.match(context.canvasReview.checks.find(check=>check.id==='layout').requirement,/允许.*[调重]整|允许.*重新/);
+ assert.deepEqual(prompt.split('\n').slice(0,4),[
+  '第 1 张是原图，用于保留功能、数值和状态。',
+  '第 2 张是整体风格参考，决定整张图的外观。',
+  '第 3 张是结构参考，只参考各大区域的相对位置，区域内可以重新布局。',
+  '本次需求：'+requirement,
+ ]);
+ assert.equal(prompt.split(requirement).length-1,1);
+ assert.match(prompt,/换题材[^\n]*标题[^\n]*角色[^\n]*图标[^\n]*关卡地块[^\n]*背景/);
+ assert.doesNotMatch(prompt,/SHA-256|授权探索范围|原图的页面功能和元素|保留未明确指定修改的原美术|重绘项目|逐项审核|锁定.*外框/);
+ assert.deepEqual(paths,[context.structureReference.path,...['style','layout'].map(purpose=>context.referenceBindings.find(binding=>binding.purpose===purpose).reference.path)]);
+ for(const [index,contents] of [original,style,original].entries())assert.deepEqual(await readFile(paths[index]),contents);
+ assert.deepEqual(context.canvasReview.images.map(image=>image.path),paths);
+ assertVisualFinishPrompt(prompt);
+ const layoutCheck=context.canvasReview.checks.find(check=>check.id==='layout');
+ assert.match(layoutCheck.requirement,/大区域的相对位置.*区域内可以重新布局/);
+ assert.doesNotMatch(layoutCheck.requirement,/控件.*相对尺寸|外框/);
  assert.equal(context.canvasReview.checks.find(check=>check.id==='style').blocking,true);
  assert.match(context.canvasReview.checks.find(check=>check.id==='requirements').requirement,/题材.*标题.*角色.*关卡地块.*背景/);
  const current=()=>service.current(project.id);
@@ -198,11 +209,17 @@ test('双参考换题材允许调整布局，风格偏离或旧题材残留均�
   assert.match($('#visual-canvas-review').textContent+$('#visual-canvas-review').querySelector('h3').textContent,/未通过/);
   await page.click('#visual-edit-requirements');await page.click('#visual-generate-one');
  };
- await rejectAttempt({style:{status:'failed',evidence:'整体仍沿用结构图的明亮红金楼阁和光轨。'}});
+ await rejectAttempt({style:{status:'failed',evidence:'整体仍沿用结构图的明亮红金楼阁和光轨。'},
+  layout:{status:'failed',evidence:'主操作区挪到了资源区上方。'}});
  assert.equal(envelopes.length,2);
+ assert.match(envelopes[1].context.parameters.prompt,/按结构参考调整各大区域的相对位置，区内可重新组织/);
+ assert.doesNotMatch(envelopes[1].context.parameters.prompt,/外框对齐底图/);
  await rejectAttempt({requirements:{status:'failed',evidence:'保留了三国专属关卡标题与武将形象。'}});
  assert.equal(envelopes.length,3);
- const passed=await completeVisual(origin,envelopes[2],{generatedImagesRoot,items:{'lighting-hierarchy':{status:'advice',evidence:'次要入口高光还可降低。'}}});
+ const passed=await completeVisual(origin,envelopes[2],{generatedImagesRoot,items:{
+  layout:{status:'pass',evidence:'顶部与中央区域关系符合参考，中央区内部重新布局，功能可见且控件无重叠。'},
+  'lighting-hierarchy':{status:'advice',evidence:'次要入口高光还可降低。'},
+ }});
  assert.equal(passed.application.status,'applied');await page.poll();
  assert.equal(current().pages[0].instances.length,1);
  assert.equal(current().visualDrafts.candidates.at(-1).canvasReview.status,'pass');
@@ -220,7 +237,7 @@ test('换风格生图仅在关键项不通过时阻止入画布，返修指令�
  await page.click('#visual-generate-one');assert.equal(envelopes.length,1);
  const first=envelopes[0],context=first.context;
  assert.match(context.parameters.prompt,/关键功能控件.*外框位置和宽高/);
- assert.match(context.parameters.prompt,/重绘项目：图标、关卡地块、士兵与角色、字形与文案。/);
+ assert.match(context.parameters.prompt,/本次需求：保留布局，按参考图重绘所有图标、关卡地块、士兵和字形/);
  assert.deepEqual(context.canvasReview.checks.map(check=>check.id),['layout','style','icons','terrain','characters','lettering','requirements','icon-readability','lighting-hierarchy','material-consistency']);
  assert.deepEqual(context.canvasReview.checks.filter(check=>check.blocking).map(check=>check.id),['layout','style','icons','terrain','characters','lettering','requirements']);
  assert.deepEqual(context.canvasReview.images.map(image=>image.path),context.parameters.referenced_image_paths);
@@ -569,7 +586,7 @@ test('空白工程从截图上传后按原图和明确需求提交视觉稿，�
  assert.match($('#page-list').children[0].textContent,/排队中/);
  assert.equal(e.context.structureReference.sha256,ref.sha256);
  assert.deepEqual(e.context.parameters.referenced_image_paths,[ref.path]);
- assert.match(e.context.parameters.prompt,/实际查看该原图/);
+ assert.match(e.context.parameters.prompt,/第 1 张是原图，用于保留功能、数值和状态/);
  const response=await fetch(origin+`/api/visual-codex/callback/${e.requestId}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${e.callback.token}`},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'running',source:{host:'controlled',interface:'test queue',responseId:e.requestId},result:{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters}})});
  assert.equal(response.status,200);const value=await response.json();assert.equal(value.application.dispatchGranted,true);
 });

@@ -1,7 +1,7 @@
 import {createImagePicker,referenceImageOption} from './image-picker.js';
 import { initScopedReferences,readEditorPng } from './scoped-references.js';
 import { preserveDetails } from './disclosure-state.js';
-import { canvasReviewItemCanRevise,latestCanvasVisual,legacyVisualScreenshotFunctions,matchesVisualDetailSource,pageSourceImage,requiresCanvasRestyleReview,stoppedProductionApprovalMessage,visualApprovalStopped,visualDetailCandidate,visualDetailForkFor,visualFunctionsForSource,visualPageState,visualRevisionParts,visualScreenshotFunctions,visualStoppedBeforeExecution,visualUnresolvedAttempt,visualVersionNumber } from './page-state.js';
+import { canvasReviewItemCanRevise,latestCanvasVisual,legacyVisualScreenshotFunctions,matchesVisualDetailSource,pageSourceImage,requiresCanvasRestyleReview,stoppedProductionApprovalMessage,visualApprovalStopped,visualDetailCandidate,visualDetailForkFor,visualFunctionsForSource,visualPageState,visualPreservationFormDefaults,visualRevisionParts,visualScreenshotFunctions,visualStoppedBeforeExecution,visualUnresolvedAttempt,visualVersionNumber } from './page-state.js';
 import { createDetailTarget, visualDetailSourceConflict } from './detail-target.js';
 import { renderPagePreview } from './export-panel.js';
 import { workflowPreflightDetails } from './business-operation.js';
@@ -54,7 +54,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  source.append(screenshot,sizePolicyField,field('目标宽度（画布像素）',width),field('目标高度（画布像素）',height),functionsField,field('风格控制',styleControl),styleField,field('布局控制',layoutControl),layoutField,controlSummary,el('p','目标尺寸用于设计比例和后续布局；原始生成图片按返回尺寸保存。'));
  const detailRoot=el('section',null,'visual-detail-target'),detail=createDetailTarget({root:detailRoot,onChange:()=>{if(detail.enabled){styleControl.value='preserve';layoutControl.value='preserve';}showControls();showStep();cache();},onLayer,onDelete:onDeleteSource&&deleteSource});source.append(detailRoot);
  const preservationKeys=['layout','text','values','overlay','artwork','changeArea'],preservationControls={},preservationPanel=el('details',null,'visual-preservation'),preservationSummary=el('p',null,'visual-preservation-summary');preservationPanel.append(el('summary','保留要求与实际变化范围'));
- for(const [k,label,value]of [['layout','布局','按已确认布局控制执行'],['text','普通文字','保留未明确要求修改的全部普通文字'],['values','数值','保留未明确要求修改的全部数值'],['overlay','蒙层','保留原蒙层与模态层次，须实际对照'],['artwork','美术','按已确认风格控制执行，保留未明确指定修改的原美术'],['changeArea','变化区域','按已确认范围执行；圈选时仅合入矩形内候选']]){const n=area('visual-preserve-'+k,value);preservationControls[k]=n;preservationPanel.append(field(label,n));}source.append(preservationPanel,preservationSummary);
+ for(const [k,label]of [['layout','布局'],['text','普通文字'],['values','数值'],['overlay','蒙层'],['artwork','美术'],['changeArea','变化区域']]){const n=area('visual-preserve-'+k,visualPreservationFormDefaults[k]);preservationControls[k]=n;preservationPanel.append(field(label,n));}source.append(preservationPanel,preservationSummary);
  const approval=el('section',null,'visual-approval-step');approval.className='card';const approvalHeading=el('h2','2 · 确认整体视觉稿探索');approval.append(approvalHeading);
  const inputReview=el('p',null,'visual-input-review'),detailReview=el('p',null,'visual-detail-review'),detailExecution=el('p',null,'visual-detail-execution');approval.append(inputReview,detailReview);
  const detailBranch=el('div'),detailBranchNote=el('p'),forkDetail=button('visual-fork-detail','基于此原图另建独立局部修改',()=>guarded(async target=>{

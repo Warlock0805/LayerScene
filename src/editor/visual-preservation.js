@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { digest } from './reference-planning.js';
+import { visualPreservationFormDefaults, visualRegionalLayoutLabel } from './page-state.js';
 
 export const preservationKeys=['layout','text','values','overlay','artwork','changeArea'];
 export const visualArtifact=candidate=>candidate?.effective?{...candidate,...candidate.effective}:candidate;
@@ -8,10 +9,27 @@ export function visualCandidateSourceConflict(input,candidate){
  return source?.kind==='candidate'&&(!source.file||!candidate||candidate.id!==source.id||candidate.file!==source.file||candidate.sha256!==source.sha256)?
   '所选视觉稿图片已变化，请回到「页面需求」核对源图并重新保存和审阅':null;
 }
+const preservationDefaults=input=>({
+ layout:input.creationControls?.layout==='change'?'按已确认要求调整布局':'保留原布局',
+ text:input.creationControls?.text==='change'?'仅按明确要求修改普通文字':'保留普通文字',
+ values:input.creationControls?.text==='change'?'仅按明确要求修改数值':'保留原数值',
+ overlay:'保留原有蒙层与模态层次，逐项实际核对',
+ artwork:input.creationControls?.style==='preserve'?'保留原美术，仅修改明确目标':'按视觉要求调整美术',
+ changeArea:input.detailTarget?.kind==='region'?'仅修改冻结矩形，外围使用原图':'按已确认功能与视觉要求修改，边界须实际核对',
+});
+export function customVisualPreservation(input){
+ const defaults=preservationDefaults(input),legacyArtwork='按已确认风格控制执行，保留未明确指定修改的原美术';
+ return Object.entries(input.preservation?.rules??{}).filter(([key,value])=>
+  typeof value==='string'&&![defaults[key],visualPreservationFormDefaults[key],...(key==='artwork'?[legacyArtwork]:[])].includes(value.trim()));
+}
+export const visualRegionalLayoutRule='只参考各大区域的相对位置，区域内可以重新布局';
+export const visualUsesRegionalLayout=input=>!input.detailTarget&&input.creationControls?.layout==='change'&&
+ input.referenceBindings?.some(binding=>binding.purpose==='layout');
+
 export function freezeVisualPreservation(service,id,page,input,value={}){
  const fail=message=>{throw service.editError(message,409);};
  if(!value||typeof value!=='object')fail('保留要求须分别列出六项内容');
- const defaults={layout:input.creationControls?.layout==='change'?'按已确认要求调整布局':'保留原布局',text:input.creationControls?.text==='change'?'仅按明确要求修改普通文字':'保留普通文字',values:input.creationControls?.text==='change'?'仅按明确要求修改数值':'保留原数值',overlay:'保留原有蒙层与模态层次，逐项实际核对',artwork:input.creationControls?.style==='preserve'?'保留原美术，仅修改明确目标':'按视觉要求调整美术',changeArea:input.detailTarget?.kind==='region'?'仅修改冻结矩形，外围使用原图':'按已确认功能与视觉要求修改，边界须实际核对'};
+ const defaults=preservationDefaults(input);
  const rules=Object.fromEntries(preservationKeys.map(k=>[k,value.rules?.[k]??defaults[k]]));
  if(preservationKeys.some(k=>typeof rules[k]!=='string'||!rules[k].trim()||rules[k].length>4000))fail('请分别填写布局、普通文字、数值、蒙层、美术和变化区域');
  const prior=input.sourceCandidateId?visualArtifact(service.current(id).visualDrafts?.candidates.find(c=>c.id===input.sourceCandidateId)):null;
@@ -58,12 +76,15 @@ export function canvasRestyleReview(input,images){
   !/^\s*(?:请)?(?:不要|不用|无需|禁止|不改|保留|维持|沿用)/.test(clause));
  const hasStyleReference=images.some(image=>image.purpose==='style');
  const adjustsLayout=input.creationControls?.layout==='change';
+ const regionalLayout=visualUsesRegionalLayout(input);
  const checks=[
-  {id:'layout',label:'关键控件的位置与尺寸',blocking:true,requirement:adjustsLayout?'依据本次布局要求核对控件布局、相对尺寸、间距、前后层级及可读性。有结构参考时按其适用范围核对。允许重新组织位置，用户明确固定的约束须保留。核对遮挡、入口缺失和实质布局错误。':'按同等显示尺寸对照设置、资源与状态栏、功能入口、关卡导航、主按钮和底栏等实际存在的关键控件，以及用户明确要求固定的对象。有结构参考时按其适用范围核对布局、尺寸和层级。指出实质位移、缩放、缺失、间距或遮挡变化。同一外框内的轮廓和描边微差，以及保持控件关系的树冠、云雾和远景变化可接受。'},
+  {id:'layout',label:regionalLayout?visualRegionalLayoutLabel:'关键控件的位置与尺寸',blocking:true,requirement:regionalLayout?
+   `结构参考${visualRegionalLayoutRule}。按参考范围核对区域关系、入口完整性和可读性，指出实质遮挡、区域错置或违反用户明确约束的问题。`:
+   adjustsLayout?'依据本次布局要求核对控件布局、相对尺寸、间距、前后层级及可读性。允许重新组织位置，用户明确固定的约束须保留。核对遮挡、入口缺失和实质布局错误。':'按同等显示尺寸对照原图上的设置、资源与状态栏、功能入口、关卡导航、主按钮和底栏等关键控件，以及用户明确要求固定的对象。指出实质位移、缩放、缺失、间距或遮挡变化。同一外框内的轮廓和描边微差，以及保持控件关系的树冠、云雾和远景变化可接受。'},
   {id:'style',label:hasStyleReference?'参考风格':'视觉风格',blocking:hasStyleReference,requirement:hasStyleReference?'分别对照风格参考和结构参考。风格参考决定其适用范围的配色、材质、字形、图标画法、明暗、背景密度与留白。同一范围有多张参考时以标记 primary 的主要参考为准。外观明显偏离选定风格，例如在两图外观明显不同时仍沿用结构图的画法，须判失败并列出实际观察。已经体现参考风格的细节偏差记为优化建议。':'对照本次风格要求，提出配色、材质、纹样、明暗或边框的具体优化。'},
   ...[
    [/图标|徽章|按钮图形/,'icons','图标','底板、边框、材质或主体画法存在实质重绘即可通过，保留功能符号和可辨识的轮廓。指定图标的主要画法基本沿用底图时，指出具体漏绘部位。关卡徽章归关卡地块项。'],
-   [/关卡|地块|浮岛|关卡节点/,'terrain','关卡地块','分别核对要求重绘的地块和徽章。外观已有实质重绘时，保留勾、锁等状态符号和原节点外框可通过。具体地块或徽章基本沿用底图时，指出漏绘的节点。'],
+   [/关卡|地块|浮岛|关卡节点/,'terrain','关卡地块','分别核对要求重绘的地块和徽章，保留勾、锁等状态符号。具体地块或徽章基本沿用底图时，指出漏绘的节点。'],
    [/士兵|武将|人物|角色/,'characters','士兵与角色','保留角色的功能身份与交互关系，站位按布局控制。要求换题材时，角色和士兵采用新题材的形象、装备与职业表达。功能身份与题材替换归可见功能项，此处核对造型是否实质重绘。'],
    [/字形|字体|字效|(?:文字|文案|数值).{0,20}(?:风格|笔画|材质)|(?:重绘|重画|重做).{0,20}(?:文字|文案)/,'lettering','字形与文案','核对主要文字与用户点名的字形是否有实质重绘。整体字形已落实且文字内容正确时，可读、风格相容的小字仅有笔画或描边微差，记为优化建议。文案替换是否正确归可见功能项。'],
   ].filter(([pattern])=>redrawClauses.some(clause=>pattern.test(clause))).map(([,id,label,requirement])=>({id,label,blocking:true,requirement:'明确要求重绘的目标存在实质漏绘时才判失败。'+requirement})),

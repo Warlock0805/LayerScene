@@ -29,8 +29,8 @@ test('多图的用途与局部范围通过公开入口冻结到实际图片请�
  const result=await f.call(f.base+'/visual-input',{...input,referenceBindings});assert.equal(result.status,200,JSON.stringify(result.value));
  assert.equal(result.value.visualDrafts.input.referenceBindings.length,3);
  assert.equal((await submit(f,result.value)).status,202);const e=f.sent[0];
- assert.deepEqual(e.context.parameters.referenced_image_paths,f.refs.map(r=>r.path));
- assert.match(e.context.parameters.prompt,/布局.*整个界面/);assert.match(e.context.parameters.prompt,/局部组件.*底部领取按钮.*只借用金色圆角边框/);
+ assert.deepEqual(e.context.parameters.referenced_image_paths,[f.refs[1].path,f.refs[0].path,f.refs[2].path]);
+ assert.match(e.context.parameters.prompt,/第 2 张是结构参考.*整个界面/);assert.match(e.context.parameters.prompt,/第 3 张是局部组件参考.*底部领取按钮.*只借用金色圆角边框/);
  assert.equal(e.context.input.referenceBindings[2].reference.sha256,f.refs[2].sha256);
  const reopened=(await f.call(f.base+'/open',{})).value;assert.deepEqual(reopened.visualDrafts.input.referenceBindings,e.context.input.referenceBindings);
 });
@@ -89,7 +89,7 @@ test('旧候选恢复当次参考及优先关系，后续修改和切换不改�
 });
 test('已指定整体风格图片时无需重复填写其外观文字要求',async t=>{
  const f=await fixture(t),saved=await f.call(f.base+'/visual-input',{...input,visualRequirements:'',referenceBindings:[{referenceId:f.refs[1].id,purpose:'style',scope:'整个界面'}]});
- assert.equal(saved.status,200,JSON.stringify(saved.value));assert.equal((await submit(f,saved.value)).status,202);assert.match(f.sent[0].context.parameters.prompt,/整体风格参考；适用范围：整个界面/);
+ assert.equal(saved.status,200,JSON.stringify(saved.value));assert.equal((await submit(f,saved.value)).status,202);assert.match(f.sent[0].context.parameters.prompt,/第 1 张是整体风格参考，决定整张图的外观/);
 });
 
 test('局部圈选与组件参考独立冻结，实际请求保留原图边界和参考用途',async t=>{

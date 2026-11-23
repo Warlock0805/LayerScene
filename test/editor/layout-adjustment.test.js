@@ -22,7 +22,7 @@ test('已有图片仅调整布局时，面板冻结的美术保留要求遵循�
  node('visual-source-mode').value='screenshot';await node('visual-source-mode').onchange();
  await page.click('visual-save-input');
  const rules=page.project.visualDrafts.input.preservation.rules;
- assert.equal(rules.artwork,'按已确认风格控制执行，保留未明确指定修改的原美术');
+ assert.equal(rules.artwork,'按已确认风格控制执行');
  assert.equal(page.project.visualDrafts.input.creationControls.style,'preserve');
  assert.equal(page.project.visualDrafts.input.creationControls.layout,'change');
  assert.equal(page.project.visualDrafts.input.structureReference.sha256,reference.sha256);

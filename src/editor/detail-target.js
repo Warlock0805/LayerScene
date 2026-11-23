@@ -17,7 +17,7 @@ export function freezeDetailTarget(value, source) {
 export function detailTargetPrompt(target) {
  if(!target)return [];
  return [`局部细节修改：${target.description}。`,
-  `本次唯一修改依据：${target.source.kind} ${target.source.id}，源界面版本 ${target.source.interfaceVersionId}；原图 ${target.source.width} × ${target.source.height} 像素，SHA-256 ${target.source.sha256}。局部源图优先于其他结构参考。`,
+  '以选定的局部源图为准。',
   target.kind==='region'?`图片圈选区域（原图像素）：x=${target.region.x}，y=${target.region.y}，width=${target.region.width}，height=${target.region.height}；修改限定在该区域内。`:'根据文字精确定位指定细节，仅对明确描述的目标作出修改。',
   '区域外必须保留原图的全部功能内容、普通文字与数值、布局、位置比例及风格（配色、造型、材质和效果）。输出保留完整界面，禁止因局部修改重排或重绘外围内容。'];
 }

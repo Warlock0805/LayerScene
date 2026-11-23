@@ -9,6 +9,15 @@ export function orderedPages(project,mode='created') {
 }
 export const visualScreenshotFunctions='沿用当前原图的页面功能和元素';
 export const legacyVisualScreenshotFunctions='保留当前原图的全部功能内容、普通文案与数值';
+export const visualPreservationFormDefaults={
+ layout:'按已确认布局控制执行',
+ text:'保留未明确要求修改的全部普通文字',
+ values:'保留未明确要求修改的全部数值',
+ overlay:'保留原蒙层与模态层次，须实际对照',
+ artwork:'按已确认风格控制执行',
+ changeArea:'按已确认范围执行；圈选时仅合入矩形内候选',
+};
+export const visualRegionalLayoutLabel='大区域的相对位置';
 export const requiresCanvasRestyleReview=input=>input?.creationControls?.style==='change'||input?.creationControls?.layout==='change'||
  input?.referenceBindings?.some(binding=>binding.purpose==='style')===true;
 export function visualFunctionsForSource(value,structureReferenceId,textControl){
@@ -26,6 +35,12 @@ const revisionDefaults={
  'lighting-hierarchy':'降低背景、次要装饰与光轨亮度，突出主操作和选中态，留出文字阅读空间。',
  'material-consistency':'统一同类控件的材质和边缘处理，按参考分别表现石、木与金属的质感和反光。'
 };
+const regionalRevisionDefaults={
+ layout:'按结构参考调整各大区域的相对位置，区内可重新组织并保留功能入口。',
+ icons:'按风格参考重绘指定图标的主体、底板和描边，保留功能含义。',
+ terrain:'按风格参考重绘关卡地块及徽章，保留节点顺序和选中、完成、锁定状态。',
+ characters:'按本次风格要求重绘指定角色与士兵的形象、装备和材质，保留玩法职责。',
+};
 export const canvasReviewItemCanRevise=item=>item.status==='failed'||item.status==='advice';
 function canvasRevisionSection(review,legacy=false){
  const issues=review?.items?.filter(canvasReviewItemCanRevise)??[];
@@ -33,12 +48,14 @@ function canvasRevisionSection(review,legacy=false){
  const blockingFailure=item=>item.status==='failed'&&item.blocking!==false;
  const items=legacy?issues:issues.toSorted((a,b)=>Number(blockingFailure(b))-Number(blockingFailure(a)));
  const seen=new Set(),lines=new Set();
+ const regionalLayout=review.items.some(item=>item.id==='layout'&&item.label===visualRegionalLayoutLabel);
  for(const item of items){
   if(!legacy&&item.issueKey){
    if(seen.has(item.issueKey))continue;
    seen.add(item.issueKey);
   }
-  lines.add(legacy?item.label+'：'+item.evidence:item.revisionInstruction??revisionDefaults[item.id]??'按本次要求核对'+item.label+'涉及的目标。');
+  const fallback=(regionalLayout?regionalRevisionDefaults[item.id]:undefined)??revisionDefaults[item.id];
+  lines.add(legacy?item.label+'：'+item.evidence:item.revisionInstruction??fallback??'按本次要求核对'+item.label+'涉及的目标。');
  }
  return '针对上次核对结果修订：\n'+[...lines].map(line=>'- '+line).join('\n');
 }

@@ -70,7 +70,7 @@ function visualDraftInstructions(callbackInterface = 'codex queue + authenticate
     '保存使用原图片字节和实际返回 JSON。回写 png={pointer:"实际字段指针",encoding:"data-url"或"base64"或"path",sha256:"原PNG字节SHA-256"}。path 只采用完整工具返回中实际存在的绝对 PNG 路径。',
     ...(canvasReview?[
       '取得同一次生图返回后，先发送一次认证完成回写归档原图，在 result 增加 operation:"archive-visual-return"，附同一次返回的完整保存字段和实际来源。收到 application.status="awaiting-canvas-review" 后再开展独立审核。叠境先保存候选，审核通过后才放入画布。保存受阻时沿原回写补存，禁止再次生图。',
-      '取得同次返回的 PNG 路径和 png.sha256 后，另用 collaboration.spawn_agent、fork_turns="none" 委派一位全新独立审核者。只提供 context.canvasReview 中的冻结原图、审核项、inputDigest、本次需求及该 PNG 路径和摘要。生成执行者不担任审核者。审核者不领取图片调用，不接收回写凭据。',
+      '核对归档候选对应同一次 png.sha256 后，用 collaboration.spawn_agent、fork_turns="none" 委派全新独立审核者。把归档回执 application.reviewTask.message 原样作为首条任务消息（message）。本次只交接冻结图片与审核范围。生成执行者不担任审核者。审核者不领取图片调用，不接收回写凭据。',
       ...(gradedReview?['按冻结检查范围判定。failed 用于明确、实质的验收失败，uncertain 用于关键证据不足，advice 用于已满足关键要求且仍可优化。可识别功能符号的保留与可读小字的微差可通过或记为 advice。每个问题归于最直接的检查项；其他项确需引用同一观察时，使用同一个 issueKey（小写字母、数字、连字符，最多 64 字符），只保留一条修订指令。']:[]),
       `审核者核对每张输入及返回的 SHA-256，并实际用 view_image 逐项比较。blocking=false 的项目记录优化建议。每项按实际证据标 pass、failed、uncertain${gradedReview?' 或 advice':''}，且用 evidence 说明位置和原因。发现偏差时用 revisionInstruction 写一句不超过 180 字的可执行指令。实际执行者将原结论放进 result.canvasReview={role:"independent-reviewer",method:"actual-image-comparison",reviewerId:实际独立审核者ID,inputDigest:context.inputDigest,candidateSha256:png.sha256,sourceSha256s:[实际核对的输入图摘要],items:{审核项ID:{status:实际结论,evidence:"具体观察",revisionInstruction:"可执行修订指令，可省略"${gradedReview?',issueKey:"同一问题的标识，可省略"':''}}}}。无法委派或看图时保全同一次原图，省略 canvasReview 并说明原因。本次只执行已授权的图片调用。`,
     ]:[]),

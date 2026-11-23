@@ -2165,7 +2165,7 @@ for(const dispatched of [false,true])test('直接整体稿执行者失联后退�
  assert.equal(f.wakes.length,1);
 });
 
-test('审核失联时原 PNG 和完整返回已保存，重开后同一图片的迟到审核才允许入画布',async t=>{
+for(const outcome of ['late','pass','failed'])test('已归档视觉稿从独立审核交接继续：'+({late:'审核失联可接收原图迟到审核',pass:'补审通过自动入画布',failed:'补审不通过保留具体原因和原图'}[outcome]),async t=>{
  t.mock.timers.enable({apis:['Date']});
  const f=await directVisualFixture(t,'visual-review-stalled',{canvasLayer:true,audit:true});
  const grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
@@ -2178,11 +2178,46 @@ test('审核失联时原 PNG 和完整返回已保存，重开后同一图片的
  const result={projectId:c.projectId,pageId:c.pageId,attemptId:c.attemptId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,rawResultPath:c.storage.rawResultPath,rawResultSha256:createHash('sha256').update(raw).digest('hex'),png:{pointer:'/image',encoding:'base64',sha256}};
  const send=(editor,payload)=>editor.call(new URL(envelope.callback.url).pathname,{requestId:f.requestId,targetThreadId:currentThread,status:'completed',response:'同一原图已保存',source:{host:'local',interface:'controlled',responseId:'archived-result'},result:payload},{Authorization:'Bearer '+envelope.callback.token});
  const archive={...result,operation:'archive-visual-return'};
- assert.equal((await send(f,archive)).application.status,'awaiting-canvas-review');
+ const saved=await send(f,archive);
+ assert.equal(saved.application.status,'awaiting-canvas-review');
+ const task=saved.application.reviewTask;
+ assert.equal(task.kind,'archived-visual-review');
+ assert.equal(task.imageCalls,0);
+ assert.match(task.message,/本回合.*独立视觉审核/);
+ assert.match(task.message,/当前审核任务.*已归档/);
+ assert.ok(task.message.includes(c.storage.candidatePngPath.replaceAll('\\','\\\\')));
+ assert.ok(task.message.includes(sha256));
+ assert.ok(task.message.includes(c.inputDigest));
+ assert.doesNotMatch(JSON.stringify(task),/callback|Bearer|工程主聊天已创建/);
+ assert.equal(JSON.stringify(task).includes(envelope.callback.token),false);
  const before=await f.call(f.base);
  assert.equal(before.visualDrafts.candidates.length,1);assert.equal(before.pages[0].instances.length,0);
  assert.deepEqual(await readFile(c.storage.candidatePngPath),png);assert.equal(await readFile(c.storage.rawResultPath,'utf8'),raw);
  const waiting=await f.request();assert.equal(waiting.responseWait.phase,'visual-review');
+ const {controlledCanvasReview}=await import('../../test-support/visual-review.js');
+ if(outcome!=='late'){
+  assert.equal((await send(f,result)).application.status,'review-unconfirmed');
+  await f.close();const cold=await f.reopen();
+  const review=controlledCanvasReview(c,sha256),submission={operation:'review-archived-visual',projectId:c.projectId,pageId:c.pageId,
+   attemptId:c.attemptId,requestDigest:c.requestDigest,candidateId:saved.application.candidateId,canvasReview:review};
+  const blockingCheck=c.canvasReview.checks.find(check=>check.blocking!==false);
+  if(outcome==='failed')review.items[blockingCheck.id]={status:'failed',evidence:'主按钮仍采用结构参考中的高亮外框',revisionInstruction:'用风格参考的窄边重绘主按钮'};
+  assert.equal((await f.progress(envelope,{...submission,canvasReview:{...review,candidateSha256:'0'.repeat(64)}},cold)).httpStatus,409);
+  assert.equal((await f.progress(envelope,{...submission,canvasReview:{...review,reviewerId:directVisualExecutor.executorId}},cold)).httpStatus,409);
+  assert.equal((await cold.call(f.base)).pages[0].instances.length,0);
+  const applied=await f.progress(envelope,submission,cold);
+  assert.equal(applied.application.status,outcome==='pass'?'applied':'review-failed');
+  assert.deepEqual((await f.progress(envelope,submission,cold)).application,applied.application);
+  const after=await cold.call(f.base);
+  assert.equal(after.visualDrafts.candidates.length,1);
+  assert.equal(after.pages[0].instances.length,outcome==='pass'?1:0);
+  if(outcome==='failed')assert.equal(after.visualDrafts.candidates[0].canvasReview.items.find(item=>item.id===blockingCheck.id).evidence,review.items[blockingCheck.id].evidence);
+  assert.equal(after.visualDrafts.attempts.filter(attempt=>attempt.dispatchedAt).length,1);
+  assert.deepEqual(await readFile(c.storage.candidatePngPath),png);
+  assert.equal(await readFile(c.storage.rawResultPath,'utf8'),raw);
+  assert.equal(f.wakes.length,1);
+  return;
+ }
  t.mock.timers.setTime(Date.parse(waiting.responseWait.expiresAt)-100);
  assert.equal((await send(f,archive)).application.status,'awaiting-canvas-review');
  assert.equal((await f.request()).responseWait.expiresAt,waiting.responseWait.expiresAt);
@@ -2191,7 +2226,6 @@ test('审核失联时原 PNG 和完整返回已保存，重开后同一图片的
  const latest=(await cold.call(f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId)).original;
  assert.equal(latest.state,'completed');assert.equal(latest.blocking,false);assert.match(latest.message,/原图已保存.*审核/);
  assert.equal((await send(cold,archive)).status,'unknown','重复归档不能重启已到期的审核等待');
- const {controlledCanvasReview}=await import('../../test-support/visual-review.js');
  assert.equal((await send(cold,{...result,png:{...result.png,sha256:'0'.repeat(64)},canvasReview:controlledCanvasReview(c,sha256)})).httpStatus,409);
  assert.equal((await cold.call(f.base)).pages[0].instances.length,0);
  const audited=await send(cold,{...result,canvasReview:controlledCanvasReview(c,sha256)});

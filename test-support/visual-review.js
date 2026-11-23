@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-const expectedFinishPrompt='以本次需求和选定参考为准，按游戏内实际显示尺寸绘制。用清晰的轮廓和大色块组织图标与目标场景，给文字、数值和主按钮留出阅读空间。同类控件统一光照、描边和投影，不同材质保留各自质感。装饰集中在关键位置，省略无关建筑、道具、浮雕、粒子和光轨。最强高光留给主操作、选中态和重要反馈。';
+const expectedFinishPrompt='以本次需求和选定参考为准，按游戏内实际显示尺寸绘制。用清晰的轮廓和大色块组织图标与目标场景，给文字、数值和主按钮留出阅读空间。用大色块和清楚的明暗关系表现远景。同类控件统一光照、描边和投影，不同材质保留各自质感。装饰只服务于功能识别、风格表达或状态反馈，集中在少数关键位置。省略无关建筑、道具、浮雕、粒子和光轨。最强高光留给主操作、选中态和重要反馈。';
 
 export function assertVisualFinishPrompt(prompt){
  assert.ok(prompt.endsWith('\n\n'+expectedFinishPrompt),'实际生图提示词末尾包含完整默认成品感规则');

@@ -31,7 +31,7 @@ async function body(req, maxBytes = 32768) {
   } catch { throw bad(400, '提交内容格式不正确。'); }
 }
 
-export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, resumePreparedRequest, verifyPreparedRequest, completeRequest, progressRequest, terminalProgressRequest, onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation, runRecordUpdate, serializeSubmissions = false } = {}) {
+export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, resumePreparedRequest, verifyPreparedRequest, completeRequest, progressRequest, terminalProgressRequest, terminalProgressOperation = 'accept-return', onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation, runRecordUpdate, serializeSubmissions = false } = {}) {
   if (!resolveTarget&&!/^[0-9a-f-]{36}$/i.test(threadId ?? '')) throw new Error('需要绑定现有聊天 UUID。');
   const validTarget=record=>resolveTarget?/^[0-9a-f-]{36}$/i.test(record?.targetThreadId??''):record?.targetThreadId===threadId;
   const matchingInput=(record,input)=>validTarget(record)&&(!resolveTarget||input.targetThreadId==null||input.targetThreadId===record.targetThreadId)&&record.text===input.text&&isDeepStrictEqual(record.inputContext,input.context);
@@ -490,7 +490,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         }
         if (terminal(record)) {
           if (record.status === 'closed') throw bad(409, '用户已结束此次分析等待；迟到回写不会自动应用，请核对原聊天。');
-          if (event.status === 'running' && event.result?.operation === 'accept-return' && terminalProgressRequest) {
+          if (event.status === 'running' && event.result?.operation === terminalProgressOperation && terminalProgressRequest) {
             const processing = Promise.resolve(record.processing).then(async () => {
               if (record.persisting) await record.persisting;
               const application = await terminalProgressRequest(structuredClone(view(record)), event);

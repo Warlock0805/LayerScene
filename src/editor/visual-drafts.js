@@ -23,7 +23,7 @@ import {archiveNativeVisualReturn,decodeVisualPng,installVisualReturnFile,readVi
 const clone=value=>structuredClone(value);
 const text=(value,max=10000)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
 const fail=(message,status=400)=>{throw new ProjectError(message,status);};
-const visualFinishPrompt='以本次需求和选定参考为准，按游戏内实际显示尺寸绘制。用清晰的轮廓和大色块组织图标与目标场景，给文字、数值和主按钮留出阅读空间。同类控件统一光照、描边和投影，不同材质保留各自质感。装饰集中在关键位置，省略无关建筑、道具、浮雕、粒子和光轨。最强高光留给主操作、选中态和重要反馈。';
+const visualFinishPrompt='以本次需求和选定参考为准，按游戏内实际显示尺寸绘制。用清晰的轮廓和大色块组织图标与目标场景，给文字、数值和主按钮留出阅读空间。用大色块和清楚的明暗关系表现远景。同类控件统一光照、描边和投影，不同材质保留各自质感。装饰只服务于功能识别、风格表达或状态反馈，集中在少数关键位置。省略无关建筑、道具、浮雕、粒子和光轨。最强高光留给主操作、选中态和重要反馈。';
 const sourceFunctionDefaults=new Set([visualScreenshotFunctions,legacyVisualScreenshotFunctions,'实际查看原图并保留其中全部页面功能、普通文字与数值。']);
 
 function visualImageRole(image,redrawControls){
@@ -38,6 +38,17 @@ function visualImageRole(image,redrawControls){
   '。标题、主按钮、两侧图标和底栏等实际存在的控件，逐项按本图的边框粗细、底板配色、字形、材质及光效重绘':'';
  const scopeNote=scope&&(!whole||notes||primary)?`。适用范围：${scope}`:'';
  return `${label}，${guidance}${controls}${scopeNote}${notes?'。要求：'+notes:''}${primary?'。本范围主要参考':''}。`;
+}
+function archivedCanvasReviewTask(record,candidate){
+ const c=record.context,scope={requestId:record.requestId,inputDigest:c.inputDigest,candidate:{path:candidate.path,sha256:candidate.sha256},
+  requirements:{functions:c.input.functions,visualRequirements:c.input.visualRequirements,instructions:c.input.creationControls?.instructions,revision:c.revisionMessage},
+  images:c.canvasReview.images,checks:c.canvasReview.checks};
+ return {kind:'archived-visual-review',imageCalls:0,message:[
+  '你在本回合负责独立视觉审核。当前审核任务对应用户已批准并已归档的整体视觉稿，本回合的授权范围是只读查看以下冻结图片并返回逐项结论。',
+  '核对候选与每张参考图的 SHA-256，再用 view_image 实际逐张查看。按 checks 给出每项 status（pass、failed、uncertain 或 advice）和实际观察 evidence，必要时给出最多 180 字的 revisionInstruction。同一偏差可共用 issueKey。',
+  '返回 JSON，包含 role=independent-reviewer、method=actual-image-comparison、实际 reviewerId、inputDigest、candidateSha256、已实际核对的 sourceSha256s 与按检查编号组织的 items。仅在此回合回复审核结果。图片调用上限为 0，文件与画布操作由叠境处理。',
+  JSON.stringify(scope),
+ ].join('\n')};
 }
 export async function frozenVisualStyleReferences(service,id,input){
  const saved=await savedStyleArtifacts(service,id,input.savedStyleId);
@@ -344,6 +355,24 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   for(const binding of c.referenceBindings??[])await checkScopedReference(service,planning,id,binding.reference);
   if(inputFor(s,c.pageId)?.digest!==c.inputDigest||attempt.dispatchedAt)fail('核对期间原视觉稿范围或许可已有变化',409);
  }
+ async function finishCanvas(record,candidate,png){
+  const c=record.context,project=service.current(c.projectId),s=state(c.projectId);
+  const newer=s.attempts.slice(s.attempts.findIndex(attempt=>attempt.id===c.attemptId)+1).some(item=>item.context?.pageId===c.pageId);
+  let conflict=newer||!!directionReplacementFor(project,{...c,requestId:record.requestId})||inputFor(s,c.pageId)?.digest!==c.inputDigest;
+  if(candidate.awaitingCanvasReview)
+   return {status:'awaiting-canvas-review',requestStatus:'running',candidateId:candidate.id,reviewTask:archivedCanvasReviewTask(record,candidate),message:'原图与完整返回已保存，等待独立审核。'};
+  if(c.canvasReview&&candidate.canvasReview?.status!=='pass'){
+   const failed=candidate.canvasReview?.status==='failed';
+   return {status:failed?'review-failed':'review-unconfirmed',candidateId:candidate.id,
+    message:failed?'逐项核对未通过，原图已保存。可查看具体问题并修订。':'原图已保存，逐项核对还有待确认项。可查看详情并修订。'};
+  }
+  if(c.approval.canvasLayer&&!conflict){
+   const placement=await service.placeVisualPng(c.projectId,candidate.id,png,quickVisualUsesFrozenImage(c.input,c.approval)?{width:c.input.width,height:c.input.height}:undefined);
+   if(placement)return {status:'applied',candidateId:candidate.id,placement,message:'视觉稿已作为新图层放入原画布。'};
+   conflict=true;
+  }
+  return {status:conflict?'conflict':'applied',candidateId:candidate.id,message:conflict?'当前输入已有修订，原返回保留为候选；当前输入与确认受到保护。':'视觉稿已保存原始返回及 PNG，请查看并明确选择版本；组件预算另行确认。'};
+ }
  const hooks={
   async prepareRequest(value) {
    assertApprovalExecution(service,value.context?.projectId,value.context?.approvalId);
@@ -409,6 +438,33 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    else if(!attempt.dispatchedAt)attempt.status=record.status;
    await service.save(record.context.projectId);
   },
+  async terminalProgressRequest(record,event){
+   const c=record.context,r=event.result,id=c.projectId;
+   const result=await service.candidateOperation(id,async()=>{
+    assertApprovalExecution(service,id,c.approvalId);
+    const original=record.application,project=service.current(id),s=state(id),attempt=s.attempts.find(item=>item.id===c.attemptId);
+    const candidate=s.candidates.find(item=>item.id===r.candidateId&&item.attemptId===c.attemptId&&item.requestId===record.requestId);
+    if(record.status!=='completed'||!c.canvasReview||!attempt?.dispatchedAt||!candidate?.canvasReview||
+      candidate.id!==original?.candidateId||candidate.awaitingCanvasReview||r.projectId!==id||r.pageId!==c.pageId||
+      r.attemptId!==c.attemptId||r.requestDigest!==c.requestDigest)fail('补审与已归档原请求或候选不符',409);
+    const reviewed=canvasRestyleReviewResult(c,candidate.sha256,record.execution?.executorId,r.canvasReview);
+    if(!reviewed.reviewerId)fail('补审需要原候选及全部参考图的独立核对证据',409);
+    if(original.status!=='review-unconfirmed'){
+     if(isDeepStrictEqual(candidate.canvasReview,reviewed))return {application:original};
+     fail('原候选已有补审结论，请沿原记录核对',409);
+    }
+    if(candidate.canvasReview.status!=='uncertain'&&!isDeepStrictEqual(candidate.canvasReview,reviewed))fail('原候选已有独立审核结论',409);
+    const [png]=await Promise.all([image(id,candidate.id,{original:true}),readVisualReturn(candidate.rawResultPath,candidate.rawResultSha256)]);
+    assertCurrentCandidate(id,project,candidate);
+    if(!isDeepStrictEqual(candidate.canvasReview,reviewed)){
+     const previous=candidate.canvasReview,revision=project.revision;
+     candidate.canvasReview=reviewed;
+     try{await changed(id);}catch(error){candidate.canvasReview=previous;if(project.revision===revision+1)project.revision=revision;throw error;}
+    }
+    return {candidate,png};
+   });
+   return result.application??finishCanvas(record,result.candidate,result.png);
+  },
   async completeRequest(record,event) {
    assertApprovalExecution(service,record.context.projectId,record.context.approvalId);
    const c=record.context,r=event.result;let s=state(c.projectId),attempt=s.attempts.find(a=>a.id===c.attemptId);
@@ -426,23 +482,6 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    await installVisualReturnFile(c.storage.candidatePngPath,png);
    s=state(c.projectId);attempt=s.attempts.find(a=>a.id===c.attemptId);
    const existing=s.candidates.find(a=>a.attemptId===attempt.id);
-   async function finishCanvas(candidate){
-    const newer=s.attempts.slice(s.attempts.indexOf(attempt)+1).some(item=>item.context?.pageId===c.pageId);
-    let conflict=newer||!!directionReplacementFor(service.current(c.projectId),{...c,requestId:record.requestId})||inputFor(s,c.pageId)?.digest!==c.inputDigest;
-    if(candidate.awaitingCanvasReview)
-     return {status:'awaiting-canvas-review',requestStatus:'running',candidateId:candidate.id,message:'原图与完整返回已保存，等待独立审核。'};
-    if(c.canvasReview&&candidate.canvasReview?.status!=='pass'){
-     const failed=candidate.canvasReview?.status==='failed';
-     return {status:failed?'review-failed':'review-unconfirmed',candidateId:candidate.id,
-      message:failed?'逐项核对未通过，原图已保存。可查看具体问题并修订。':'原图已保存，逐项核对还有待确认项。可查看详情并修订。'};
-    }
-    if(c.approval.canvasLayer&&!conflict){
-     const placement=await service.placeVisualPng(c.projectId,candidate.id,png,quickVisualUsesFrozenImage(c.input,c.approval)?{width:c.input.width,height:c.input.height}:undefined);
-     if(placement)return {status:'applied',candidateId:candidate.id,placement,message:'视觉稿已作为新图层放入原画布。'};
-     conflict=true;
-    }
-    return {status:conflict?'conflict':'applied',candidateId:candidate.id,message:conflict?'当前输入已有修订，原返回保留为候选；当前输入与确认受到保护。':'视觉稿已保存原始返回及 PNG，请查看并明确选择版本；组件预算另行确认。'};
-   }
    if(existing){
     if(existing.sha256!==r.png.sha256||existing.rawResultSha256!==r.rawResultSha256||!isDeepStrictEqual(existing.pngSource,r.png))fail('同一调用已有不同的原返回或图片归属',409);
     if(existing.awaitingCanvasReview&&!archiveOnly){
@@ -450,14 +489,14 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
      delete existing.awaitingCanvasReview;
      await changed(c.projectId);
     }else await service.save(c.projectId);
-    return finishCanvas(existing);
+    return finishCanvas(record,existing,png);
    }
    const candidate={id:c.interfaceVersionId??randomUUID(),reviewRequired:true,pageId:c.pageId,interfaceId:c.interfaceId,interfaceVersionId:c.interfaceVersionId,parentVersionId:c.parentVersionId??c.parentCandidateId??null,...(c.input.detailTarget?{detailTarget:clone(c.input.detailTarget)}:{}),attemptId:attempt.id,requestId:record.requestId,approvalId:c.approvalId,inputDigest:c.inputDigest,parentCandidateId:c.parentCandidateId,revisionMessage:c.revisionMessage,path:c.storage.candidatePngPath,file:`visual-drafts/${attempt.id}/original.png`,rawResultPath:c.storage.rawResultPath,rawResultSha256:r.rawResultSha256,sha256:r.png.sha256,pngSource:clone(r.png),...size,status:'pending-user-review',source:clone(event.source),createdAt:new Date().toISOString()};
    if(c.canvasReview)candidate.canvasReview=canvasRestyleReviewResult(c,candidate.sha256,record.execution?.executorId,archiveOnly?null:r.canvasReview);
    if(archiveOnly)candidate.awaitingCanvasReview=true;
    s.candidates.push(candidate);attempt.status='completed';attempt.candidateId=candidate.id;attempt.completedAt=new Date().toISOString();delete attempt.error;
    await changed(c.projectId);
-   return finishCanvas(candidate);
+   return finishCanvas(record,candidate,png);
   },
  };
  async function prepare(value) {

@@ -236,7 +236,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const bridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/codex',...routing('editing','editing',portableHooks(service,createCodexEditing(service))),serializeSubmissions:true});
   const planningBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/planning-codex',...routing('editing','planning',scheduled(portableHooks(service,stylePages.hooks))),serializeSubmissions:true});
   const suiteBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/suite-codex',maxBodyBytes:8*1024*1024,...routing('planning','suite',portableHooks(service,service.suitePlanner.hooks)),serializeSubmissions:true});
-  const visualBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/visual-codex',maxBodyBytes:128*1024,...routedRequestStore(service,'visual'),...routing('planning','visual',scheduled(portableHooks(service,visual.hooks))),serializeSubmissions:true});
+  const visualBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/visual-codex',maxBodyBytes:128*1024,...routedRequestStore(service,'visual'),...routing('planning','visual',scheduled(portableHooks(service,visual.hooks))),terminalProgressOperation:'review-archived-visual',serializeSubmissions:true});
   function draftBridgeSubmission(bridge,makeInput,{eligible=()=>true,resumeMembers=false}={}){
     let accepted=false;
     return async value=>{

@@ -18,7 +18,7 @@ export const visualPreservationFormDefaults={
  changeArea:'按已确认范围执行；圈选时仅合入矩形内候选',
 };
 export const visualRegionalLayoutLabel='大区域的相对位置';
-export const requiresCanvasRestyleReview=input=>input?.creationControls?.style==='change'||input?.creationControls?.layout==='change'||
+export const requiresCanvasRestyleReview=input=>!!input?.revisionOf||input?.creationControls?.style==='change'||input?.creationControls?.layout==='change'||
  input?.referenceBindings?.some(binding=>binding.purpose==='style')===true;
 export function visualFunctionsForSource(value,structureReferenceId,textControl){
  return structureReferenceId&&textControl==='change'&&value?.trim()===legacyVisualScreenshotFunctions?visualScreenshotFunctions:value;

@@ -8,11 +8,13 @@ export function readPngBase64(file){
  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('图片读取失败，请重新选择'));reader.readAsDataURL(file);});
 }
 
-export function initScopedReferences({root,el,input,area,options,field,button,getProject,base,onChange,onUpload,onDelete,idPrefix="visual"}){
- const section=el('section',null,'visual-reference-bindings'),cards=el('div'),conflicts=el('div');cards.className='reference-grid';
+export function initScopedReferences({root,el,input,area,options,field,button,getProject,base,onChange,onUpload,onDelete,idPrefix="visual",explicitSelection=false}){
+ const section=el('section',null,idPrefix+'-reference-bindings'),cards=el('div'),conflicts=el('div');cards.className='reference-grid';
  const upload=onUpload?input(idPrefix+'-reference-upload','','file'):null,uploadStatus=el('p','',idPrefix+'-reference-upload-status');
  if(upload){upload.accept='image/png,.png';uploadStatus.setAttribute('role','status');uploadStatus.hidden=true;}
- section.append(el('h2','参考图片与用途'),el('p','分别指定布局、整体风格或局部组件参考。范围可填写“整个界面”“底部领取按钮”等。局部参考仅影响指定目标；有整体风格参考时可省略重复的外观文字要求；相同用途和范围的多张图片需要选择主要参考。'),...(upload?[field('上传参考图（PNG，25 MB 以内）',upload),uploadStatus]:[el('p','在这里为已导入的参考图设置用途和范围。')]),button(idPrefix+'-reference-add','添加参考用途',()=>{bindings.push({referenceId:references()[0]?.id??'',purpose:'style',scope:'整个界面',notes:''});renderCards();onChange();}),cards,conflicts);root.append(section);
+ const usage=explicitSelection?'指定图片的布局、整体风格或局部组件用途，以及本次适用范围。相同用途和范围有多张图片时请选择主要参考。':
+  '分别指定布局、整体风格或局部组件参考。范围可填写“整个界面”“底部领取按钮”等。局部参考仅影响指定目标；有整体风格参考时可省略重复的外观文字要求；相同用途和范围的多张图片需要选择主要参考。';
+ section.append(el('h2','参考图片与用途'),el('p',usage),...(upload?[field('上传参考图（PNG，25 MB 以内）',upload),uploadStatus]:[el('p','在这里为已导入的参考图设置用途和范围。')]),button(idPrefix+'-reference-add',explicitSelection?'选择已有参考图':'添加参考用途',()=>{bindings.push({referenceId:explicitSelection?'':references()[0]?.id??'',purpose:'style',scope:'整个界面',notes:''});renderCards();onChange();}),cards,conflicts);root.append(section);
  let bindings=[],resolutions=[],referencesKey=null,uploadSequence=0,pickers=[],primaryPickers=[];
  const references=()=>getProject().referencePlanning?.references.filter(r=>!r.deletedAt)??[];
  const groupKey=b=>`${b.purpose}:${b.scope.replace(/\s/g,'').toLowerCase()}`;

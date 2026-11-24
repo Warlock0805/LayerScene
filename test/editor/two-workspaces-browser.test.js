@@ -104,8 +104,12 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  await callback('completed',{projectId:project.id,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256},...(c.canvasReview?{canvasReview:controlledCanvasReview(c,sha256)}:{})});
  await browser.wait(`document.querySelector('#visual-canvas-review')?.getClientRects().length>0 && document.querySelector('#visual-canvas-review h3').textContent==='逐项核对通过'`);
  await browser.wait(`document.querySelector('#visual-compare-versions').getClientRects().length>0`);
+ await click('visual-revise-image');
+ await browser.wait(`document.querySelector('#visual-revision-preview').getClientRects().length>0 && document.querySelector('#visual-input-step').hidden`);
+ assert.match(await browser.evaluate(`document.querySelector('#visual-revision-basis').textContent`),/生成版本 1/);
+ await click('visual-revision-back');
  await click('visual-edit-requirements');
- await browser.wait(`document.querySelector('#visual-source-summary').textContent.includes('本次使用：生成版本 1')`);
+ await browser.wait(`document.querySelector('#visual-source-summary').textContent.includes('当前原图.png')`);
  const chooseImage=async value=>{await click('visual-image-source');await click('visual-image-option-'+value);};
  await chooseImage('original');
  assert.match(await browser.evaluate(`document.querySelector('#visual-source-summary').textContent`),/当前原图.png/);

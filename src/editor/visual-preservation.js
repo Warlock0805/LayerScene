@@ -9,7 +9,14 @@ export function visualCandidateSourceConflict(input,candidate){
  return source?.kind==='candidate'&&(!source.file||!candidate||candidate.id!==source.id||candidate.file!==source.file||candidate.sha256!==source.sha256)?
   '所选视觉稿图片已变化，请回到「页面需求」核对源图并重新保存和审阅':null;
 }
-const preservationDefaults=input=>({
+const preservationDefaults=input=>input.revisionOf?{
+ layout:'只调整本次明确指定的布局，其他位置沿用底图',
+ text:'只改本次明确指定的普通文字',
+ values:'只改本次明确指定的数值',
+ overlay:'只改本次明确指定的蒙层或层次',
+ artwork:'只改本次明确指定的外观及其必要关联部分',
+ changeArea:input.revisionRegion?'只修改圈选矩形内的目标，外围沿用底图':'只修改本次明确指定的目标及其必要关联部分',
+}:({
  layout:input.creationControls?.layout==='change'?'按已确认要求调整布局':'保留原布局',
  text:input.creationControls?.text==='change'?'仅按明确要求修改普通文字':'保留普通文字',
  values:input.creationControls?.text==='change'?'仅按明确要求修改数值':'保留原数值',
@@ -96,6 +103,31 @@ export function canvasRestyleReview(input,images){
  return {protocol:canvasRestyleReviewProtocol,images,checks};
 }
 
+export function canvasRevisionReview(input,images,base,previous){
+ const items=base.canvasReview?.items??[];
+ const previousResolved=items.some(item=>item.id==='prior-issues'&&item.status==='pass');
+ const issues=new Map((previousResolved?[]:previous?.priorIssues??[]).map(item=>[item.key,item]));
+ for(const item of items){
+  if(item.id==='prior-issues'||item.status!=='failed'||item.blocking===false)continue;
+  const key=item.issueKey??item.id;
+  issues.set(key,{key,label:item.label,evidence:item.evidence});
+ }
+ const priorIssues=[...issues.values()],region=input.revisionRegion;
+ const checks=[
+  {id:'requirements',label:'本次修改与功能完整性',blocking:true,requirement:'对照修改底图和本次修改要求，逐项核对是否实际完成。检查未要求改动的功能入口、位置、文案、数值、提醒和选中或锁定状态是否完整。写出具体漏改、误改或新增的对象。'},
+  {id:'revision-scope',label:'修改范围与底图保留',blocking:true,requirement:region?
+   `按底图原像素 x=${region.x}、y=${region.y}、宽=${region.width}、高=${region.height} 核对。范围外沿用底图，指出实际越界的改动。`:
+   '按本次要求核对变化对象及其必要关联部分。逐项检查其余布局、风格和内容是否沿用底图。'},
+ ];
+ if(images.some(image=>image.purpose==='style'||image.purpose==='layout'||image.purpose==='component'))
+  checks.push({id:'revision-references',label:'本次参考图的用途和范围',blocking:true,requirement:'按本次每张参考图冻结的用途和适用范围审核，范围内按明确修改要求落地，范围外沿用底图。'});
+ if(priorIssues.length)
+  checks.push({id:'prior-issues',label:'原审核阻断项',blocking:true,requirement:'对照以下上次实际发现的问题和本次成图，核对问题是否已经解决，或是否被本次明确修改合理替代。依据成图给出逐项证据。\n'+
+   priorIssues.map(item=>item.label+'：'+item.evidence).join('\n')});
+ checks.push(...canvasRestyleReview(input,images).checks.filter(check=>['icon-readability','lighting-hierarchy','material-consistency'].includes(check.id)));
+ return {protocol:canvasRestyleReviewProtocol,images,checks,...(priorIssues.length?{priorIssues}:{})};
+}
+
 export function canvasRestyleReviewResult(context,candidateSha256,executorId,value){
  const {protocol,checks,images}=context.canvasReview;
  const allowAdvice=protocol===canvasRestyleReviewProtocol;
@@ -116,6 +148,7 @@ export function canvasRestyleReviewResult(context,candidateSha256,executorId,val
   return {...check,status:item.status,evidence:item.evidence.trim(),...(revisionInstruction&&revisionInstruction.length<=180?{revisionInstruction}:{}),...(/^[a-z0-9][a-z0-9-]{0,63}$/.test(issueKey)?{issueKey}:{})};
  });
  const required=items.filter(item=>item.blocking!==false);
- const status=required.some(item=>item.status==='failed')?'failed':required.every(item=>item.status==='pass'||item.status==='advice')?'pass':'uncertain';
+ const status=required.some(item=>item.status==='failed')?'failed':
+  required.every(item=>item.status==='pass'||!context.input?.revisionOf&&item.status==='advice')?'pass':'uncertain';
  return {status,inputDigest:context.inputDigest,candidateSha256,sourceSha256s:requiredDigests,...(valid?{reviewerId:value.reviewerId.trim()}:{}),items};
 }

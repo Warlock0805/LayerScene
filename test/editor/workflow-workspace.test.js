@@ -165,6 +165,71 @@ test('重绘审核以实际改动和功能身份为准，把可读的小字微�
  assert.equal(evaluate({lettering}).status,'uncertain');
 });
 
+test('修订已生成图片只发送选中版本和本次要求，可按用途添加本次参考',async t=>{
+ const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');
+ $('#visual-requirements').value='首次生成使用厚金边和密集花纹';$('#visual-requirements').oninput();
+ await page.click('#visual-generate-one');assert.equal(envelopes.length,1);
+ await completeVisual(origin,envelopes[0]);await page.poll();
+ const base=service.current(project.id).visualDrafts.candidates[0];
+ assert.equal($('#visual-revise-image').hidden,false);
+ await page.click('#visual-revise-image');
+ assert.equal($('#visual-input-step').hidden,true);
+ assert.equal($('#visual-revision-step').hidden,false);
+ assert.match($('#visual-revision-preview').src,new RegExp(base.id));
+ assert.equal($('#visual-revision-requirements').value,'');
+ $('#visual-revision-requirements').value='只把领取按钮边框改薄';$('#visual-revision-requirements').oninput();
+ await page.click('#visual-submit-revision');assert.equal(envelopes.length,2);
+ const {context}=envelopes[1];
+ assert.equal(context.input.revisionOf,base.id);
+ assert.equal(context.parentVersionId,base.id);
+ assert.deepEqual(context.parameters.referenced_image_paths,[base.path]);
+ assert.match(context.parameters.prompt,/本次修改要求：只把领取按钮边框改薄/);
+ assert.doesNotMatch(context.parameters.prompt,/密集花纹|布局控制|换题材/);
+ assertVisualFinishPrompt(context.parameters.prompt);
+ assert.ok(context.canvasReview.checks.some(check=>check.id==='requirements'&&check.blocking));
+ await completeVisual(origin,envelopes[1]);await page.poll();
+ const revised=service.current(project.id).visualDrafts.candidates.at(-1);
+ await page.click('#visual-revise-image');
+ assert.match($('#visual-revision-preview').src,new RegExp(revised.id));
+ assert.equal($('#visual-revision-requirements').value,'');
+ const png=await readFile(new URL('../fixtures/image-component-analysis.png',import.meta.url));
+ const upload=$('#visual-revision-reference-upload');
+ upload.files=[{name:'本次按钮参考.png',size:png.length,png:png.toString('base64')}];await upload.onchange();await page.idle();
+ $('#visual-revision-reference-purpose-1').value='component';$('#visual-revision-reference-purpose-1').onchange();
+ $('#visual-revision-reference-scope-1').value='领取按钮';$('#visual-revision-reference-scope-1').oninput();
+ $('#visual-revision-requirements').value='仅替换按钮底板材质';$('#visual-revision-requirements').oninput();
+ $('#visual-revision-region-mode').value='region';$('#visual-revision-region-mode').onchange();
+ const map=$('#visual-revision-region-map');
+ $('#visual-revision-region-image').getBoundingClientRect=()=>({left:0,top:0,width:revised.width,height:revised.height});
+ map.onpointerdown({clientX:4,clientY:6,pointerId:1,button:0,preventDefault(){}});
+ map.onpointerup({clientX:18,clientY:22,pointerId:1,preventDefault(){}});
+ await page.click('#visual-revision-back');await page.click('#visual-revise-image');
+ assert.equal($('#visual-revision-requirements').value,'仅替换按钮底板材质');
+ await page.click('#visual-submit-revision');assert.equal(envelopes.length,3,$('#visual-status').textContent);
+ const scoped=envelopes[2].context,reference=scoped.referenceBindings[0].reference;
+ assert.deepEqual(scoped.parameters.referenced_image_paths,[revised.path,reference.path]);
+ assert.deepEqual(scoped.input.revisionRegion,{x:4,y:6,width:14,height:16});
+ assert.match(scoped.parameters.prompt,/第 2 张是局部组件参考.*适用范围：领取按钮/);
+ assert.match(scoped.parameters.prompt,/圈选范围.*x=4，y=6，宽=14，高=16/);
+ assertVisualFinishPrompt(scoped.parameters.prompt);
+ assert.ok(scoped.canvasReview.checks.some(check=>check.id==='revision-references'&&check.blocking));
+ assert.deepEqual(await readFile(reference.path),png);
+ const rejection=await completeVisual(origin,envelopes[2],{items:{
+  'revision-scope':{status:'failed',evidence:'圈选范围以外的领取说明被删去。'},
+ }});
+ assert.equal(rejection.application.status,'review-failed');
+ assert.equal(service.current(project.id).pages[0].instances.length,2,'越界修订留作候选，原有图层保留');
+ await service.open(project.id);
+ const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
+ await reopened.click('#visual-button');
+ assert.equal(reopened.$('#visual-edit-requirements').textContent,'重新生成');
+ await reopened.click('#visual-edit-requirements');
+ assert.equal(reopened.$('#visual-requirements').value,'首次生成使用厚金边和密集花纹');
+ assert.equal(reopened.$('#visual-reference-purpose-1'),null,'本次修订参考不混入完整创作表单');
+ assert.equal(envelopes.length,3);
+});
+
 test('双参考换题材允许调整布局，风格偏离或旧题材残留均阻止自动入画布',async t=>{
  const {page,service,project,origin,envelopes,generatedImagesRoot}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  const original=await readFile(new URL('../fixtures/panel.png',import.meta.url));
@@ -213,15 +278,36 @@ test('双参考换题材允许调整布局，风格偏离或旧题材残留均�
  const rejectAttempt=async(items)=>{
   const result=await completeVisual(origin,envelopes.at(-1),{generatedImagesRoot,items});
   assert.equal(result.application.status,'review-failed');await page.poll();
+  const base=current().visualDrafts.candidates.at(-1);
   assert.equal(current().pages[0].instances.length,0);
   assert.match($('#visual-canvas-review').textContent+$('#visual-canvas-review').querySelector('h3').textContent,/未通过/);
-  await page.click('#visual-edit-requirements');await page.click('#visual-generate-one');
+  await page.click('#visual-revise-image');
+  assert.match($('#visual-revision-preview').src,new RegExp(base.id));
+  assert.equal($('#visual-revision-requirements').value,'');
+  if(envelopes.length===2){
+   const styleId=context.referenceBindings.find(binding=>binding.purpose==='style').referenceId;
+   await page.click('#visual-revision-reference-add');
+   assert.equal($('#visual-revision-reference-image-1').value,'','添加参考用途后由用户明确选择图片');
+   await page.click('#visual-revision-reference-image-1');
+   await page.click('#visual-revision-reference-image-1-option-'+styleId);
+  }
+  const hasStyle=envelopes.length===2;
+  $('#visual-revision-requirements').value='修正审核指出的问题，保留其余内容。';$('#visual-revision-requirements').oninput();
+  await page.click('#visual-submit-revision');
+  const next=envelopes.at(-1).context;
+  assert.equal(next.creationSourceCandidate.id,base.id);
+  assert.equal(next.parentVersionId,base.id);
+  assert.deepEqual(next.parameters.referenced_image_paths,hasStyle?[base.path,paths[1]]:[base.path]);
+  assert.deepEqual(next.canvasReview.images.map(image=>image.purpose),hasStyle?['revision-source','style']:['revision-source']);
+  if(hasStyle)assert.match(next.parameters.prompt,/整体风格参考，为本次明确修改目标在适用范围内提供外观依据/);
+  assert.ok(next.canvasReview.checks.some(check=>check.id==='prior-issues'&&check.blocking));
+  assert.equal(next.canvasReview.images[0].sha256,base.sha256);
+  assert.match(next.parameters.prompt,/^第 1 张是本次实际修改底图（所选生成版本）/);
  };
  await rejectAttempt({style:{status:'failed',evidence:'整体仍沿用结构图的明亮红金楼阁和光轨。'},
   layout:{status:'failed',evidence:'主操作区挪到了资源区上方。'}});
  assert.equal(envelopes.length,2);
- assert.match(envelopes[1].context.parameters.prompt,/按结构参考调整各大区域的相对位置，区内可重新组织/);
- assert.doesNotMatch(envelopes[1].context.parameters.prompt,/外框对齐底图/);
+ assert.doesNotMatch(envelopes[1].context.parameters.prompt,/结构参考|外框对齐底图|新手福利|光轨。作为/);
  await rejectAttempt({requirements:{status:'failed',evidence:'保留了三国专属关卡标题与武将形象。'}});
  assert.equal(envelopes.length,3);
  const passed=await completeVisual(origin,envelopes[2],{generatedImagesRoot,items:{
@@ -262,31 +348,33 @@ test('换风格生图仅在关键项不通过时阻止入画布，返修指令�
  assert.equal(current().visualDrafts.candidates[0].canvasReview.status,'failed');
  assert.equal($('#visual-canvas-review').hidden,false);
  assert.ok($('#visual-canvas-review').querySelectorAll('li').some(item=>item.textContent.includes(evidence)));
- // 编辑器可以把之前版本自动附加的原始证据换成当前的简短修改指令。
- const legacy='针对上次核对结果修订：\n- 关卡地块：'+evidence+'\n- 材质一致性：第2和第4关的徽章仍沿用原材质。';
- $('#visual-requirements').value+='\n\n'+legacy;
- $('#visual-requirements').oninput();
- await page.click('#visual-edit-requirements');
- assert.ok($('#visual-requirements').value.includes(revisionInstruction));
- assert.ok(!$('#visual-requirements').value.includes(evidence));
- assert.ok(!$('#visual-requirements').value.includes('统一第2和第4关徽章的暗铜材质。'));
+ await page.click('#visual-revise-image');
+ assert.equal($('#visual-revision-requirements').value,'');
+ await page.click('#visual-adopt-review');
+ assert.ok($('#visual-revision-requirements').value.includes(revisionInstruction));
+ assert.ok(!$('#visual-revision-requirements').value.includes(evidence));
+ assert.ok(!$('#visual-revision-requirements').value.includes('统一第2和第4关徽章的暗铜材质。'));
  assert.equal(envelopes.length,1);
- $('#visual-requirements').value+='\n\n'+legacy;
- $('#visual-requirements').oninput();
- await page.click('#visual-generate-one');assert.equal(envelopes.length,2);
+ const edited='只把第2关和第4关徽章改成哑光暗铜，保持原外框。';
+ $('#visual-revision-requirements').value=edited;$('#visual-revision-requirements').oninput();
+ await page.click('#visual-submit-revision');assert.equal(envelopes.length,2);
  const repairPrompt=envelopes[1].context.parameters.prompt;
- assert.equal(repairPrompt.split(revisionInstruction).length-1,1);
+ assert.equal(repairPrompt.split(edited).length-1,1);
+ assert.ok(!repairPrompt.includes(revisionInstruction));
  assert.ok(!repairPrompt.includes(evidence));
  const unconfirmed=await completeVisual(origin,envelopes[1],{omitReview:true});
  assert.equal(unconfirmed.application.status,'review-unconfirmed');await page.poll();
  assert.equal(current().pages[0].instances.length,0);assert.equal(current().visualDrafts.candidates.length,2);
- assert.equal($('#visual-canvas-review').querySelector('h3').textContent,'逐项核对待确认');
- await page.click('#visual-edit-requirements');await page.click('#visual-generate-one');assert.equal(envelopes.length,3);
+ assert.equal($('#visual-canvas-review').hidden,false);
+ await page.click('#visual-revise-image');
+ $('#visual-revision-requirements').value=edited;$('#visual-revision-requirements').oninput();
+ await page.click('#visual-submit-revision');assert.equal(envelopes.length,3);
+ assert.ok(envelopes[2].context.canvasReview.checks.find(check=>check.id==='prior-issues').requirement.includes(evidence));
  for(const {context} of envelopes)assertVisualFinishPrompt(context.parameters.prompt);
  const advice='开始游戏周围的金光略强，可以压低装饰亮度。';
  const smallText='标题与主文字已重绘，顶部可读的 3 和 4 仅有笔画微差。';
  const passed=await completeVisual(origin,envelopes[2],{generatedImagesRoot,items:{
-  lettering:{status:'advice',evidence:smallText,revisionInstruction:'对齐顶部小号进度数字的笔画。',issueKey:'progress-font'},
+  'icon-readability':{status:'advice',evidence:smallText,revisionInstruction:'对齐顶部小号进度数字的笔画。',issueKey:'progress-font'},
   'lighting-hierarchy':{status:'failed',evidence:advice},
  }});await page.poll();
  assert.equal(passed.application.status,'applied');
@@ -295,8 +383,8 @@ test('换风格生图仅在关键项不通过时阻止入画布，返修指令�
  assert.equal($('#visual-canvas-review').querySelector('h3').textContent,'关键项通过，有优化建议');
  assert.ok($('#visual-canvas-review').querySelectorAll('li').some(item=>item.textContent.includes('优化建议')&&item.textContent.includes(advice)));
  assert.ok($('#visual-canvas-review').querySelectorAll('li').some(item=>item.textContent.includes('优化建议')&&item.textContent.includes(smallText)));
- await page.click('#visual-edit-requirements');
- assert.ok($('#visual-requirements').value.includes('对齐顶部小号进度数字的笔画。'));
+ await page.click('#visual-revise-image');await page.click('#visual-adopt-review');
+ assert.ok($('#visual-revision-requirements').value.includes('对齐顶部小号进度数字的笔画。'));
 });
 
 test('生图放入画布后继续创作默认使用生成版本，也可切回导入原图',async t=>{
@@ -313,7 +401,7 @@ test('生图放入画布后继续创作默认使用生成版本，也可切回�
  const first=service.current(project.id).visualDrafts.candidates[0];
  assert.ok(first.canvasPlacement);
  await page.click('#visual-edit-requirements');
- assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 1/);
+ assert.match($('#visual-source-summary').textContent,/首次导入.png/);
  const chooseImage=async value=>{await page.click('#visual-image-source');await page.click('#visual-image-option-'+value);};
  await chooseImage('original');
  assert.match($('#visual-source-summary').textContent,/首次导入.png/);
@@ -333,7 +421,7 @@ test('生图放入画布后继续创作默认使用生成版本，也可切回�
  assert.equal($(layerRow(first)).textContent,'生成版本 1');
  assert.equal($(layerRow(second)).textContent,'生成版本 2');
  await page.click('#visual-edit-requirements');
- assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 2/);
+ await chooseImage('auto');assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 2/);
  await chooseImage(first.id);assert.match($('#visual-source-summary').textContent,/本次使用：生成版本 1/);
  await chooseImage('original');
  await page.click('#visual-generate-one');assert.equal(envelopes.length,3);

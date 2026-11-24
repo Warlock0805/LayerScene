@@ -79,6 +79,61 @@ export function visualPageState(project,pageId) {
  return {...s,input,selection,restoredRevision:s.pageRestoredRevisions?.[pageId]??(s.restoredRevision?.pageId===pageId?s.restoredRevision:null),candidates:s.candidates.filter(c=>candidatePage(c)===pageId),attempts:s.attempts.filter(a=>a.context?.pageId===pageId),requests:s.requests.filter(r=>r.context?.pageId===pageId)};
 }
 
+export const visualRevisionReferenceLabels={content:'功能与状态参考',style:'风格参考',layout:'结构参考'};
+
+export function visualRevisionReferencePlan(project,pageId,baseId,requirements,manual=[],overrides={}){
+ const clauses=requirements.split(/[。；;，,！!？?\r\n]+|并且|同时|且|但是/).map(part=>part.replace(/^[-*\s]+/,''))
+  .filter(part=>!/^(?:请)?(?:不要|不用|不必|无需|不再|不参考|不按|忽略|禁止|别)/.test(part));
+ const needs={
+  content:clauses.some(part=>/(?:原图|原始(?:图片|截图|战场图|界面图)|最初(?:的)?截图)/.test(part)&&
+   /核对|恢复|补回|还原|单位|角色|士兵|功能|入口|资源|文案|文字|数值|红点|数量|身份|状态/.test(part)),
+  style:clauses.some(part=>/(?:风格|配色|材质)(?:参考|样图)|风格图|(?:按|参照|对照|贴近|更像)[^。]{0,20}(?:之前|上次|先前)[^。]{0,12}(?:风格|配色|材质)/.test(part)||
+   !/结构|布局|原图/.test(part)&&/(?:按|对照|参照|贴近|更像)[^。]{0,20}参考(?:图)?[^。]{0,25}(?:重绘|外观|风格|配色|材质)/.test(part)),
+  layout:clauses.some(part=>/结构参考|布局参考|结构图|布局图|重排|重新布局|调整布局|修改布局|更改布局/.test(part)),
+ };
+ const purposes=Object.keys(needs).filter(purpose=>(needs[purpose]||typeof overrides[purpose]==='string')&&
+  !manual.some(binding=>binding.referenceId&&binding.purpose===purpose));
+ if(!purposes.length)return [];
+ const state=visualPageState(project,pageId),lineage=[],seen=new Set();
+ let candidate=state.candidates.find(item=>item.id===baseId);
+ while(candidate&&!seen.has(candidate.id)){
+  seen.add(candidate.id);
+  const context=state.attempts.find(item=>item.id===candidate.attemptId)?.context;
+  if(context)lineage.push(context);
+  const parent=context?.input?.revisionOf??context?.parentCandidateId??context?.input?.sourceCandidateId??candidate.parentVersionId;
+  candidate=state.candidates.find(item=>item.id===parent);
+ }
+ const references=project.referencePlanning?.references.filter(ref=>!ref.deletedAt)??[];
+ const byId=new Map(references.map(ref=>[ref.id,ref]));
+ const original=lineage.findLast(context=>context.input?.structureReferenceId||context.structureReference?.id);
+ const defaults={content:'本次明确要求核对的内容与状态',style:'本次明确要求修改的外观',layout:'本次明确要求调整的布局'};
+ return purposes.map(purpose=>{
+  const scope=defaults[purpose];
+  if(Object.hasOwn(overrides,purpose)){
+   const chosen=overrides[purpose];
+   return {purpose,scope,removed:chosen===null,reference:byId.get(chosen)};
+  }
+  const prior=lineage.find(context=>context.referenceBindings?.some(binding=>binding.purpose===purpose)||
+   purpose==='style'&&context.styleReferences?.length);
+  let choices=prior?.referenceBindings?.filter(binding=>binding.purpose===purpose)??[];
+  if(!choices.length&&purpose==='style'){
+   choices=(prior?.styleReferences??[]).flatMap(asset=>byId.has(asset.id)?[{referenceId:asset.id,scope}]:
+    references.filter(ref=>ref.sha256===asset.sha256).map(ref=>({referenceId:ref.id,scope})));
+  }
+  if(purpose==='content'&&original)
+   choices=[{referenceId:original.input?.structureReferenceId??original.structureReference.id,scope}];
+  const candidates=[...new Map(choices.map(binding=>[binding.referenceId,binding])).values()];
+  const mentioned=candidates.filter(binding=>{
+   const name=byId.get(binding.referenceId)?.name?.replace(/\.[^.]+$/,'');
+   return name&&requirements.includes(name)||binding.scope&&binding.scope!=='整个界面'&&binding.scope!==scope&&requirements.includes(binding.scope);
+  });
+  const preferred=candidates.filter(binding=>prior?.input?.referenceResolutions?.some(rule=>rule.purpose===purpose&&rule.scope===binding.scope&&rule.referenceId===binding.referenceId));
+  const pool=mentioned.length?mentioned:preferred.length?preferred:candidates;
+  const selection=pool.length===1?pool[0]:null;
+  return {purpose,scope,reference:byId.get(selection?.referenceId),ambiguous:pool.length>1};
+ });
+}
+
 export function latestCanvasVisual(project,pageId){
  const page=project.pages.find(p=>p.id===pageId);
  return visualPageState(project,pageId).candidates.findLast(candidate=>{

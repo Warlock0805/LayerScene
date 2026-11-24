@@ -40,9 +40,10 @@ function visualImageRole(image,redrawControls,revision=false){
  if(purpose==='revision-source')return revision?'本次实际修改底图（所选生成版本）。在这张图上落实本次要求，保留未要求改动且已符合要求的功能、数值、状态、布局与外观。' :'修订原图，以该版为修改依据。';
  if(purpose==='layout-source')return '原图，用于保留功能、数值和状态。逐项保留资源图标的含义与对应数值，以及提醒角标、选中与锁定状态。本次要求明确改动的内容按要求更新。';
  const whole=!scope||scope==='整个界面';
- const label=purpose==='style'?'整体风格参考':purpose==='layout'?'结构参考':'局部组件参考';
+ const label=purpose==='content'?'功能与状态参考':purpose==='style'?'整体风格参考':purpose==='layout'?'结构参考':'局部组件参考';
  const guidance=purpose==='style'?(revision?'为本次明确修改目标在适用范围内提供外观依据':whole?'决定整张图的外观':'决定指定范围的外观'):
-  purpose==='layout'?(revision?'仅为本次要求调整的目标提供位置、尺寸或层级依据':visualRegionalLayoutRule)+'。作为结构参考时，本图的配色、边框、雕饰、字形和光轨均排除在外观依据之外':'决定指定组件的造型和材质';
+  purpose==='layout'?(revision?'仅为本次要求调整的目标提供位置、尺寸或层级依据':visualRegionalLayoutRule)+'。作为结构参考时，本图的配色、边框、雕饰、字形和光轨均排除在外观依据之外':
+  purpose==='content'?'只核对本次要求涉及的功能、数量、身份、文案、数值和状态。布局与外观按修改底图、本次要求及其专用参考执行':'决定指定组件的造型和材质';
  const controls=purpose==='style'&&whole&&redrawControls?
   '。标题、主按钮、两侧图标和底栏等实际存在的控件，逐项按本图的边框粗细、底板配色、字形、材质及光效重绘':'';
  const scopeNote=scope&&(revision||!whole||notes||primary)?`。适用范围：${scope}`:'';
@@ -140,7 +141,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    body.structureReferenceId=ref.id;body.structureReference=clone(ref);
    body.functions=visualFunctionsForSource(body.functions,ref.id,controls?.text);
   }
-  Object.assign(body,await scopedReferenceInput(service,planning,id,value));
+  Object.assign(body,await scopedReferenceInput(service,planning,id,value,{revision:revisionOf!==undefined}));
   if(service.current(id)!==p)fail('保存期间工程已变化，请重新核对参考与输入',409);
   if(value.savedStyleId){const {style}=await savedStyleArtifacts(service,id,value.savedStyleId);if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择风格',409);body.savedStyleId=style.id;body.savedStyle=style;}
   if(value.detailTarget?.sourceCandidateId){
@@ -582,7 +583,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    ...(structureReference?[{path:structureReference.path,sha256:structureReference.sha256,purpose:'layout-source'}]:[]),
   ];
   const styleImages=styleReferences.map(({path,sha256,name})=>({path,sha256,name,purpose:'style'}));
-  const referenceOrder={style:0,layout:1,component:2};
+  const referenceOrder={content:0,style:1,layout:2,component:3};
   const scopedImages=referenceBindings.toSorted((a,b)=>referenceOrder[a.purpose]-referenceOrder[b.purpose]).map(binding=>{
    const {reference,purpose,scope,notes}=binding;
    return {path:reference.path,sha256:reference.sha256,name:reference.name,purpose,scope,...(notes?{notes}:{}),...(isPrimaryScopedReference(binding,i.referenceResolutions)?{primary:true}:{})};

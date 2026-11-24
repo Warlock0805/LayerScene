@@ -19,12 +19,12 @@ export async function checkScopedReference(service,planning,id,reference){
  return local;
 }
 
-export async function scopedReferenceInput(service,planning,id,value){
+export async function scopedReferenceInput(service,planning,id,value,{revision=false}={}){
  if(value.referenceBindings===undefined)return {};
  if(!Array.isArray(value.referenceBindings)||value.referenceBindings.length>20)fail('每次最多使用20项参考绑定');
  const bindings=[];
  for(const b of value.referenceBindings){
-  if(!b||!Object.hasOwn(labels,b.purpose)||!clean(b.scope,500)||b.notes!==undefined&&(typeof b.notes!=='string'||b.notes.length>2000))fail('每张参考须指定布局、整体风格或局部组件用途及适用范围');
+  if(!b||!(Object.hasOwn(labels,b.purpose)||revision&&b.purpose==='content')||!clean(b.scope,500)||b.notes!==undefined&&(typeof b.notes!=='string'||b.notes.length>2000))fail('每张参考须指定适用的用途和范围');
   const ref=planning.state(id).references.find(r=>r.id===b.referenceId&&!r.deletedAt);
   if(!ref)fail('请选择工程中可读取的参考图片');
   await checkScopedReference(service,planning,id,ref);
@@ -39,7 +39,7 @@ export async function scopedReferenceInput(service,planning,id,value){
   const group=bindings.filter(other=>key(b)===key(other));
   if(group.length<2||selected.some(r=>key(r)===key(b)))continue;
   const matches=resolutions.filter(r=>r&&key(r)===key(b)&&group.some(item=>item.referenceId===r.referenceId));
-  if(matches.length!==1)fail(`参考冲突：${labels[b.purpose]}“${b.scope}”有多张依据，请选择主要参考后保存`);
+  if(matches.length!==1)fail(`参考冲突：${labels[b.purpose]??'功能与状态'}“${b.scope}”有多张依据，请选择主要参考后保存`);
   selected.push({purpose:b.purpose,scope:b.scope,referenceId:matches[0].referenceId});
  }
  return {referenceBindings:bindings,referenceResolutions:selected};

@@ -1,7 +1,7 @@
 import {createImagePicker,referenceImageOption} from './image-picker.js';
 import { initScopedReferences,readEditorPng } from './scoped-references.js';
 import { preserveDetails } from './disclosure-state.js';
-import { canvasReviewItemCanRevise,latestCanvasVisual,legacyVisualScreenshotFunctions,matchesVisualDetailSource,pageSourceImage,requiresCanvasRestyleReview,stoppedProductionApprovalMessage,visualApprovalStopped,visualDetailCandidate,visualDetailForkFor,visualFunctionsForSource,visualPageState,visualPreservationFormDefaults,visualRevisionParts,visualScreenshotFunctions,visualStoppedBeforeExecution,visualUnresolvedAttempt,visualVersionNumber } from './page-state.js';
+import { canvasReviewItemCanRevise,latestCanvasVisual,legacyVisualScreenshotFunctions,matchesVisualDetailSource,pageSourceImage,requiresCanvasRestyleReview,stoppedProductionApprovalMessage,visualApprovalStopped,visualDetailCandidate,visualDetailForkFor,visualFunctionsForSource,visualPageState,visualPreservationFormDefaults,visualRevisionParts,visualRevisionReferenceLabels,visualRevisionReferencePlan,visualScreenshotFunctions,visualStoppedBeforeExecution,visualUnresolvedAttempt,visualVersionNumber } from './page-state.js';
 import { createDetailTarget, visualDetailSourceConflict } from './detail-target.js';
 import { renderPagePreview } from './export-panel.js';
 import { workflowPreflightDetails } from './business-operation.js';
@@ -215,7 +215,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   const quick=quickFlow();
   if(quick&&visibleStep==='approval')visibleStep='input';
   if(visibleStep!=='input'){sourcePicker.close();detail.close();referenceEditor.close();}
-  if(visibleStep!=='revision')revisionReferences.close();
+  if(visibleStep!=='revision'){revisionReferences.close();for(const picker of revisionAutoPickers)picker.close();}
   if(visibleStep!=='execution'||quick)revisionPicker.close();
   for(const [id,node] of Object.entries(stepNodes)){
    node.hidden=settingsSession?id==='execution':id!==visibleStep;
@@ -245,7 +245,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  root.append(heading,status,rangeTools,steps,returnQuick,source,approval,execution,revisionStep,history,settingsApply);
  if(previewRoot)previewRoot.append(gallery);
  let projectId=null,pageId=null,binding=null,busy=false,timer=null,active=null,candidateKey=null,session=0,focusTask=null,focusLocated=false,entryMode='text',sourceKey=null,cachedWorkspace=null,settingsSession=null,returnTo=null,resultContext=null,adviceDraft=null,adviceDraftReferences,adviceDraftRevision;
- let imageChoice='auto',revisionBaseId='';
+ let imageChoice='auto',revisionBaseId='',revisionReferenceOverrides={},revisionAutoKey='',revisionAutoPickers=[];
  let originalRequest=null,originalProblem='',originalLoaded=false,checkingOriginal=false,pollSequence=0,resumedDraft=null;
  const controls={creationMode,pageName,formalStyle,ordinaryContent,artworkContent,savedStyleId:savedStyle,styleControl,layoutControl,textControl,layoutRequirements,structureReferenceId:sourceReference,width,height,functions,visualRequirements:requirements,scope,maxCalls:budget,stopCondition:stop,parentCandidateId:revisionSource,revisionMessage:revision};
  for(const [k,n]of Object.entries(preservationControls))controls['preserve_'+k]=n;
@@ -269,11 +269,14 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const revisionReferenceDetails=el('details',null,'visual-revision-references'),revisionReferenceRoot=el('div');
  revisionReferenceDetails.append(el('summary','本次参考图（可选）'),el('p','可上传图片或选择工程已有素材，为本次修订指定用途和范围。'),revisionReferenceRoot);
  const revisionReferences=initScopedReferences({root:revisionReferenceRoot,idPrefix:'visual-revision',explicitSelection:true,...referenceControls});
+ const revisionAttachments=el('section',null,'visual-revision-attachments');
+ const revisionAttachmentSummary=el('p',null,'visual-revision-attachment-summary'),revisionAutoList=el('div');
+ revisionAttachments.append(el('h3','本次发送的图片'),revisionAttachmentSummary,revisionAutoList);
  const revisionDetail=createDetailTarget({root:revisionArea,revision:true,onChange:()=>{
   revisionPreview.hidden=revisionDetail.enabled;cache();
  }});
  revisionRequirements.oninput=cache;
- revisionStep.append(revisionReferenceDetails,submitRevision,revisionBack);
+ revisionStep.append(revisionAttachments,revisionReferenceDetails,submitRevision,revisionBack);
  const advanced=el('details',null,'visual-advanced');advanced.append(el('summary','高级设置'),enterStepped);
  const common=[sourceMode.parentElement,screenshot,styleField,layoutControl.parentElement,field('文字控制',textControl),controlSummary,detailRoot];
  const extra=[modeField,modeSummary,savedStyle.parentElement,savedStyleSummary,savedStylePreview,formalFields,sizePolicyField,width.parentElement,height.parentElement,functions.parentElement,styleControl.parentElement,layoutField,referenceRoot,preservationPanel,preservationSummary];
@@ -339,7 +342,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   adviceApply.disabled=busy||!!waiting;
  }
  const freeze=()=>({session,projectId,pageId,base:base()}),current=t=>t.session===session&&t.projectId===getProject()?.id&&t.pageId===getPage()?.id&&!root.hidden;
- function cache(){if(!projectId||focusTask||settingsSession?.applied)return;try{localStorage.setItem(key(),JSON.stringify({...Object.fromEntries(Object.entries(controls).map(([k,n])=>[k,n.value])),...referenceEditor.value(),workspace:{entryMode,visibleStep,advancedFlow,sizePolicy:sizePolicy.value,detailTarget:detail.draft(),choice:choice.value,sameScope:sameScope.checked,adviceRevision:adviceRevision.value,imageChoice,...(revisionBaseId?{revision:{baseId:revisionBaseId,requirements:revisionRequirements.value,detail:revisionDetail.draft(),...revisionReferences.value()}}:{})}}));}catch{}if(getProject()?.id===projectId&&getPage()?.id===pageId)updateAvailability();}
+ function cache(){if(!projectId||focusTask||settingsSession?.applied)return;try{localStorage.setItem(key(),JSON.stringify({...Object.fromEntries(Object.entries(controls).map(([k,n])=>[k,n.value])),...referenceEditor.value(),workspace:{entryMode,visibleStep,advancedFlow,sizePolicy:sizePolicy.value,detailTarget:detail.draft(),choice:choice.value,sameScope:sameScope.checked,adviceRevision:adviceRevision.value,imageChoice,...(revisionBaseId?{revision:{baseId:revisionBaseId,requirements:revisionRequirements.value,detail:revisionDetail.draft(),referenceOverrides:revisionReferenceOverrides,...revisionReferences.value()}}:{})}}));}catch{}if(getProject()?.id===projectId&&getPage()?.id===pageId)updateAvailability();}
  function showDimensions(){sizePolicyField.hidden=!settingsSession?.dimensionPolicy;width.disabled=height.disabled=registeredModes.has(creationMode.value)||!!settingsSession?.dimensionPolicy&&sizePolicy.value==='source';}
  sizePolicy.onchange=()=>{showDimensions();cache();};
  const canPickImage=()=>entryMode==='screenshot'&&creationMode.value==='visual-draft'&&!detail.enabled&&!settingsSession&&!resultContext&&!focusTask;
@@ -415,6 +418,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  function loadRevisionDraft(draft){
   revisionBaseId=draft?.baseId??'';
   revisionRequirements.value=draft?.requirements??'';
+  revisionReferenceOverrides={...draft?.referenceOverrides};
   revisionReferences.load(draft??{});
   revisionDetail.restore(draft?.detail);
   revisionReferenceDetails.open=!!draft?.referenceBindings?.length;
@@ -442,6 +446,46 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
    detail:input.revisionRegion?{kind:'region',region:input.revisionRegion}:null,
    referenceBindings:input.referenceBindings,referenceResolutions:input.referenceResolutions};
  }
+ function revisionAttachmentsFor(project=getProject()){
+  const manual=revisionReferences.value();
+  const automatic=visualRevisionReferencePlan(project,pageId,revisionBaseId,revisionRequirements.value,manual.referenceBindings,revisionReferenceOverrides);
+  const bindings=automatic.filter(entry=>entry.reference&&!entry.removed).map(({purpose,scope,reference})=>({referenceId:reference.id,purpose,scope}));
+  return {automatic,manual,referenceBindings:[...manual.referenceBindings,...bindings],referenceResolutions:manual.referenceResolutions,
+   unresolved:automatic.some(entry=>!entry.reference&&!entry.removed)};
+ }
+ function renderRevisionAttachments(project,candidate,attachments){
+  const references=project.referencePlanning?.references.filter(ref=>!ref.deletedAt)??[];
+  const names=new Map(references.map(ref=>[ref.id,ref.name]));
+  const labels={...visualRevisionReferenceLabels,component:'局部组件参考'};
+  const lines=attachments.referenceBindings.filter(binding=>binding.referenceId).map(binding=>
+   `${labels[binding.purpose]}：${names.get(binding.referenceId)??'图片不可用'}（${binding.scope}）`);
+  revisionAttachmentSummary.textContent=candidate?
+   [`底图：生成版本 ${visualVersionNumber(visualPageState(project,pageId).candidates,candidate.id)}`,...lines].join(' · '):'请返回结果页选择有效底图。';
+  const key=JSON.stringify([references.map(ref=>[ref.id,ref.name,ref.width,ref.height]),attachments.automatic]);
+  if(key===revisionAutoKey)return;
+  revisionAutoKey=key;
+  for(const picker of revisionAutoPickers)picker.close();
+  revisionAutoPickers=[];
+  const items=references.map(ref=>referenceImageOption(ref,base()));
+  revisionAutoList.replaceChildren(...attachments.automatic.map(entry=>{
+   const {purpose,reference,ambiguous,removed}=entry,label=labels[purpose],row=el('div',null,'visual-revision-auto-'+purpose);
+   if(removed){
+    row.append(el('p',label+'已移除'),button('visual-revision-restore-auto-'+purpose,'恢复自动选择',()=>{
+     delete revisionReferenceOverrides[purpose];cache();
+    }));return row;
+   }
+   const picker=createImagePicker({id:'visual-revision-replace-auto-'+purpose,label:'更换'+label,placeholder:'选择图片',onChange:value=>{
+    revisionReferenceOverrides[purpose]=value;cache();
+   }});
+   picker.render(items,reference?.id??'');
+   revisionAutoPickers.push(picker);
+   if(!reference)row.append(el('p',ambiguous?'找到多张可能的'+label+'，请选择一张或移除。':'找不到此版本的'+label+'，请选择一张或移除。'));
+   row.append(picker.root,button('visual-revision-remove-auto-'+purpose,'移除'+label,()=>{
+    revisionReferenceOverrides[purpose]=null;cache();
+   }));
+   return row;
+  }));
+ }
  function renderCandidateRevision(){
   const project=getProject(),candidate=revisionBase(project);
   if(candidate){
@@ -454,6 +498,9 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   revisionPreview.hidden=!candidate||revisionDetail.enabled;
   adoptReview.hidden=!candidate?.canvasReview?.items.some(canvasReviewItemCanRevise);
   revisionReferences.render();
+  const attachments=revisionAttachmentsFor(project);
+  renderRevisionAttachments(project,candidate,attachments);
+  return attachments;
  }
  function canvasReviewCandidate(state){
   if(active)return null;
@@ -501,8 +548,8 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   reviseImage.disabled=busy||!!blockedOriginal;
   legacyRevisionTools.hidden=revisionAvailable&&!s.restoredRevision?.revisionMessage;
   if(visibleStep==='revision'){
-   renderCandidateRevision();
-   submitRevision.disabled=busy||!originalLoaded||!!blockedOriginal||!revisionBase(project)||!revisionRequirements.value.trim();
+   const attachments=renderCandidateRevision();
+   submitRevision.disabled=busy||!originalLoaded||!!blockedOriginal||!revisionBase(project)||!revisionRequirements.value.trim()||attachments.unresolved;
   }
   generate.hidden=!quick;
   generate.disabled=busy||!originalLoaded||!!blockedOriginal;
@@ -784,8 +831,10 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   if(revisionReferences.uploading)throw new Error('请等待本次参考图上传完成');
   const region=revisionDetail.value()?.region;
   if(revisionDetail.enabled&&!region)throw new Error('请在修改底图上圈选本次修改范围');
+  const {referenceBindings,referenceResolutions,unresolved}=revisionAttachmentsFor();
+  if(unresolved)throw new Error('请在本次发送的图片中选定参考，或移除待选择的用途');
   const value={pageId:target.pageId,revisionOf:candidate.id,visualRequirements:requirements,
-   ...revisionReferences.value(),...(region?{revisionRegion:region}:{})};
+   referenceBindings,referenceResolutions,...(region?{revisionRegion:region}:{})};
   const outstanding=await readOriginal(target,null);
   if(!current(target))return;
   acceptOriginal(outstanding);

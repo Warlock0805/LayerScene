@@ -107,6 +107,10 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  await click('visual-revise-image');
  await browser.wait(`document.querySelector('#visual-revision-preview').getClientRects().length>0 && document.querySelector('#visual-input-step').hidden`);
  assert.match(await browser.evaluate(`document.querySelector('#visual-revision-basis').textContent`),/生成版本 1/);
+ await browser.evaluate(`(()=>{const field=document.querySelector('#visual-revision-requirements');field.value='按原图恢复文案';field.dispatchEvent(new Event('input'));})()`);
+ await browser.wait(`document.querySelector('#visual-revision-attachment-summary').textContent.includes('功能与状态参考：当前原图.png')`);
+ await click('visual-revision-remove-auto-content');
+ await browser.wait(`!document.querySelector('#visual-revision-attachment-summary').textContent.includes('当前原图.png')`);
  await click('visual-revision-back');
  await click('visual-edit-requirements');
  await browser.wait(`document.querySelector('#visual-source-summary').textContent.includes('当前原图.png')`);

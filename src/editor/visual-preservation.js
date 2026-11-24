@@ -119,7 +119,7 @@ export function canvasRevisionReview(input,images,base,previous){
    `按底图原像素 x=${region.x}、y=${region.y}、宽=${region.width}、高=${region.height} 核对。范围外沿用底图，指出实际越界的改动。`:
    '按本次要求核对变化对象及其必要关联部分。逐项检查其余布局、风格和内容是否沿用底图。'},
  ];
- if(images.some(image=>image.purpose==='style'||image.purpose==='layout'||image.purpose==='component'))
+ if(images.some(image=>['style','layout','component','content'].includes(image.purpose)))
   checks.push({id:'revision-references',label:'本次参考图的用途和范围',blocking:true,requirement:'按本次每张参考图冻结的用途和适用范围审核，范围内按明确修改要求落地，范围外沿用底图。'});
  if(priorIssues.length)
   checks.push({id:'prior-issues',label:'原审核阻断项',blocking:true,requirement:'对照以下上次实际发现的问题和本次成图，核对问题是否已经解决，或是否被本次明确修改合理替代。依据成图给出逐项证据。\n'+

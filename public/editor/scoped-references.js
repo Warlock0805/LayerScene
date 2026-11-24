@@ -18,7 +18,7 @@ export function initScopedReferences({root,el,input,area,options,field,button,ge
  let bindings=[],resolutions=[],referencesKey=null,uploadSequence=0,pickers=[],primaryPickers=[];
  const references=()=>getProject().referencePlanning?.references.filter(r=>!r.deletedAt)??[];
  const groupKey=b=>`${b.purpose}:${b.scope.replace(/\s/g,'').toLowerCase()}`;
- const labels={layout:'布局',style:'整体风格',component:'局部组件'};
+ const labels={layout:'布局',style:'整体风格',component:'局部组件',...(explicitSelection?{content:'功能与状态'}:{})};
  const close=()=>{for(const picker of [...pickers,...primaryPickers])picker.close();};
  function renderConflicts(){
   for(const picker of primaryPickers)picker.close();

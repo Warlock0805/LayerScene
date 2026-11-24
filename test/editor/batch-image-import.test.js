@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm, rename, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm, rename, mkdir, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEditorServer } from '../../src/editor/server.js';
@@ -54,6 +54,69 @@ test('旧工程原图从图层列表可选择，准备失败与过期来源保�
  const f=await fixture(t),started=await f.call(f.base+'/image-import-batches',{operationId:'source-errors',sourceKind:'files',entries:[{id:'source',name:'旧图.png',relativePath:'旧图.png',size:f.png.length}]}),result=await f.call(f.base+'/image-import-items',{batchId:started.batch.id,itemId:'source',base64:f.png.toString('base64')}),source=result.project.referencePlanning.references.find(r=>r.id===result.item.referenceId),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());await page.$('#page-list').children.find(n=>n.dataset.pageId===result.item.pageId).onclick();await page.idle();
  const assets=join(f.root,f.project.id,'assets'),saved=assets+'.saved';await mkdir(assets,{recursive:true});await rename(assets,saved);await writeFile(assets,'controlled-file');try{await page.click('#page-source-layer');assert.ok(page.$('#page-source-preview'));assert.equal((await f.call(f.base)).pages.find(n=>n.id===result.item.pageId).instances.length,0);assert.match(page.$('#notice').textContent,/工程操作失败.*目录权限/);}finally{await rm(assets);await rename(saved,assets);}
  await page.click('#page-source-layer');assert.match(page.$('#workspace-context').textContent,/已选 1 个对象/);assert.equal(page.$('#page-source-preview'),null);await page.$('#history-actions').querySelectorAll('button')[0].onclick();await page.idle();await f.call(f.base+'/references',{pageId:result.item.pageId,name:'更新原图.png',role:'structure',png:f.png.toString('base64')});await assert.rejects(f.call(f.base+'/place-page-source',{pageId:result.item.pageId,referenceId:source.id,sourceSha256:source.sha256}),/已变化/);assert.equal((await f.call(f.base)).pages.find(n=>n.id===result.item.pageId).instances.length,0);
+});
+
+test('旧原图仍在预览时连续导入保全两张图，更换落盘失败保留现有画布和原文件',async t=>{
+ const {call,base,project,png,root}=await fixture(t),pageId=project.pages[0].id;
+ const upload={pageId,role:'structure',png:png.toString('base64')};
+ const previous=await call(base+'/references',{...upload,name:'旧预览.png'}),old=previous.referencePlanning.references[0];
+ const added=await call(base+'/references',{...upload,name:'新增.png',canvasAction:'append'});
+ const [original,extra]=added.project.pages[0].instances;
+ assert.equal(original.sourceImage.referenceId,old.id);
+ assert.equal(extra.id,added.instanceId);
+ assert.equal(added.referenceId,old.id);
+ assert.deepEqual(await call(base+'/assets/'+original.versionId),png);
+ assert.deepEqual(await call(base+'/assets/'+extra.versionId),png);
+ const references=join(root,project.id,'references'),assets=join(root,project.id,'assets'),savedAssets=assets+'.saved';
+ const before=await readdir(references);
+ await rename(assets,savedAssets);await writeFile(assets,'受控写入冲突');
+ try{
+  await assert.rejects(call(base+'/references',{...upload,name:'新原图.png',canvasAction:'replace'}));
+  assert.deepEqual((await call(base)).pages[0].instances,[original,extra]);
+  assert.deepEqual(await readdir(references),before);
+ }finally{await rm(assets);await rename(savedAssets,assets);}
+ const replaced=await call(base+'/references',{...upload,name:'新原图.png',canvasAction:'replace'});
+ assert.equal(replaced.instanceId,original.id);
+ assert.deepEqual(replaced.project.pages[0].instances[1],extra);
+ assert.deepEqual(await call(base+'/assets/'+original.versionId),png);
+ assert.deepEqual(await call(base+'/references/'+old.id),png);
+});
+
+for(const first of ['旧图片','已有文字'])test('追加或首次导入后仍能更换原图：'+first,async t=>{
+ const f=await fixture(t),pageId=f.project.pages[0].id,png=f.png.toString('base64');
+ const seed=await (first==='旧图片'?f.call(f.base+'/import',{pageId,name:'旧图片.png',png}):f.call(f.base+'/text',{pageId,content:'已有文字'}));
+ const initial=seed.pages[0].instances[0],page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;
+ t.after(()=>page.dispose());
+ const upload=async(button,name)=>{
+  const picker=$('#page-source-file');picker.click=()=>{};
+  await page.click(button);picker.files=[{name,size:f.png.length,png}];await picker.onchange();await page.idle();
+ };
+ await upload('#workspace-import-image','导入.png');
+ const added=(await f.call(f.base)).pages[0].instances;
+ assert.equal(added.length,2);assert.deepEqual(added[0],initial);
+ const originalIndex=first==='旧图片'?0:1;
+ assert.ok($('#page-source-summary').textContent.includes(added[originalIndex].name));
+ assert.equal($('#page-source-choose').textContent,'更换原图');
+ if(first==='旧图片'){
+  const {componentId,versionId}=initial;
+  const placed=await f.call(f.base+'/place-imported-version',{pageId,componentId,versionId,operationId:'same-source-copy'});
+  const duplicate=placed.pages[0].instances.at(-1);
+  for(let step=0;step<2;step++)await f.call(f.base+'/layers',{pageId,ids:[duplicate.id],action:'lower'});
+  page.dispose();
+  const reopened=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>reopened.dispose());
+  const picker=reopened.$('#page-source-file');picker.click=()=>{};
+  await reopened.click('#page-source-choose');picker.files=[{name:'换图.png',size:f.png.length,png}];await picker.onchange();await reopened.idle();
+  const layers=(await f.call(f.base+'/open',{})).pages[0].instances;
+  assert.deepEqual(layers.map(layer=>layer.id),[duplicate.id,initial.id,added[1].id]);
+  assert.deepEqual(layers[0],duplicate);assert.equal(layers[1].name,'换图.png');assert.deepEqual(layers[2],added[1]);
+  return;
+ }
+ await upload('#page-source-choose','换图.png');
+ const reopened=await f.call(f.base+'/open',{}),layers=reopened.pages[0].instances;
+ assert.equal(layers.length,2);
+ assert.equal(layers[originalIndex].id,added[originalIndex].id);
+ assert.equal(layers[originalIndex].name,'换图.png');
+ assert.deepEqual(layers[1-originalIndex],added[1-originalIndex]);
 });
 
 test('解码期间撤销既有编辑后，导入写入最新工程且不复活已撤销图层',async t=>{

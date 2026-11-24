@@ -7,11 +7,11 @@ import {saveDialogueHistoryNote} from './project-dialogue-history.js';
 import {dialogueProductionArchive, dialogueProductionReview, freezeDialogueProduction, readDialogueProduction, recordDialogueProduction, validateDialogueProduction} from './dialogue-production.js';
 import {productionIntentKind} from '../../public/editor/dialogue-production.js';
 import {callbackPath} from './subscription-provider.js';
-import {placePageSource} from './page-source-layer.js';
+import {placePageSource,uploadPageSourceLayer} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
-import { belongsToCurrentVersion, componentPageItems, pageDraft, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
+import { belongsToCurrentVersion, componentPageItems, pageDraft, visualCanvasReviewPending, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
 import { createPageCloseout } from './page-closeout.js';
@@ -231,7 +231,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     if(authentication||!hooks.saveRequest||await store.restoreRequest(record.requestId))await store.saveRequest(record,authentication);
     const context=draftContext.getStore();if(context?.draftId)await pendingDrafts.registerRequest(context.projectId,context.draftId,namespace,record.requestId);
    },restoreRequest,beginMutation});};
-  const scheduling=createPlanningScheduling(service);
+  const scheduling=createPlanningScheduling(service,{verifyVisualExecutorExit:codex.verifyVisualExecutorExit});
   const scheduled=hooks=>(codex.executionScheduling??codex.routing)?scheduling.hooks(hooks):hooks;
   const bridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/codex',...routing('editing','editing',portableHooks(service,createCodexEditing(service))),serializeSubmissions:true});
   const planningBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/planning-codex',...routing('editing','planning',scheduled(portableHooks(service,stylePages.hooks))),serializeSubmissions:true});
@@ -607,7 +607,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const project=service.current(id);
     service.pageFor(project,pageId);
     const {requests,attempts,candidates,input,approvals}=visualPageState(project,pageId);
-    const terminal=['completed','failed','closed','not_dispatched'];
+    const nonBlocking=['completed','failed','closed','not_dispatched','awaiting_review'];
     let draftList;
     const pageDrafts=()=>draftList??=(async()=>((await pendingDrafts.list(id,{includeCancelled:true})).drafts).filter(d=>
       d.operation.path==='/api/visual-codex/requests'&&d.operation.input.context?.pageId===pageId))();
@@ -657,11 +657,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }else if(verified?.pendingReturn){
         state='running';message='已收到原视觉稿，正在保存同一次返回。';
       }else if(candidate?.awaitingCanvasReview&&verified?.status==='running'&&verified.responseWait?.status==='waiting'){
-        state='running';message='原图与完整返回已保存，正在等待独立审核。';
-      }else if(candidate?.awaitingCanvasReview){
-        state='completed';message='原图已保存，独立审核尚未完成。可查看原图或返回修改需求。';
+        state='running';message='原图已保存，正在等待独立审核回传。';
+      }else if(visualCanvasReviewPending(candidate)){
+        state='awaiting_review';message='原图已保存，仍在等待独立审核结果回传。收到结论后会自动更新。';
       }else if(candidate?.canvasReview&&!candidate.canvasPlacement&&candidate.canvasReview.status!=='pass'){
-        state='completed';message=candidate.canvasReview.status==='failed'?'逐项核对未通过。请查看下方问题并修订。':'原图已保存，逐项核对还有待确认项。';
+        state='completed';message=candidate.canvasReview.status==='failed'?'独立审核未通过。请查看下方问题并修订。':'独立审核已回传，部分检查仍需核实。下方显示已取得的核对证据。';
+      }else if(candidate&&verified?.application?.status==='conflict'){
+        state='completed';message=verified.application.message;
       }else if(candidate&&!candidate.canvasPlacement&&['submitting','queued','running'].includes(status)&&approvals.some(a=>a.id===candidate.approvalId&&a.canvasLayer)){
         state='running';message='原图已返回，正在放入画布。';
       }else if(candidate){
@@ -681,10 +683,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         state='unknown';message=closeUnstarted?(retryUnstarted?'生图尚未开始。可重新生图，或结束等待后修改需求。':'本次生图尚未开始。可结束等待，回到原需求重新确认。'):
           handoffTimedOut?'主聊天未在时限内确认接收，生图尚未开始。原请求已保留，可核对原记录。':
           status==='completed'?'原聊天已返回完成状态，正在核对是否有可恢复的视觉稿。':
-          verified?.reasonCode==='response-timeout'&&verified.responseWait?.phase?verified.error:
+          (verified?.reasonCode==='response-timeout'&&verified.responseWait?.phase||verified?.reasonCode==='image-return-unconfirmed')?verified.error:
           record===null&&!local&&!attempt&&requestId&&!draft?'本机未找到这条请求的草稿或执行记录，结果仍待确认。':'暂时无法确认原请求的执行结果。';
       }else state=status;
-      return {requestId:originalId,state,message,targetThreadId,candidateId:candidate?.id,blocking:!terminal.includes(state),
+      return {requestId:originalId,state,message,targetThreadId,candidateId:candidate?.id,blocking:!nonBlocking.includes(state),
         ...(closeUnstarted?{closeUnstarted:true}:{}),...(retryUnstarted?{retryUnstarted:true}:{}),
         ...(checkDraft&&!draft&&state==='unknown'?{missingLocalRecord:true}:{})};
     }
@@ -717,6 +719,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const automatic=await automaticStatus(draft);
         if(automatic)return automatic;
       }
+      const latest=approval&&candidates.findLast(candidate=>candidate.approvalId===approval.id);
+      if(latest?.requestId&&visualCanvasReviewPending(latest))return inspect(latest.requestId,false);
       return null;
     }
     const original=await inspect(requestId);
@@ -1517,7 +1521,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='select-visual')return send(200,await visual.select(id,body));
         if(req.method==='GET'&&action==='visual-images'&&assetId)return send(200,await visual.image(id,assetId),'image/png');
         if(req.method==='POST'&&action==='reference-usage')return send(200,await saveReferenceUsage(service,planning,id,body));
-        if(req.method==='POST'&&action==='references')return send(200,await planning.upload(id,body));
+        if(req.method==='POST'&&action==='references')return send(200,body.canvasAction===undefined?await planning.upload(id,body):await uploadPageSourceLayer(service,planning,id,body));
         if(req.method==='POST'&&action==='plan'){
          const project=service.current(id),dialogueList=project.referencePlanning?.versions.some(d=>d.digest===body.baseDigest&&d.basis.kind==='image-component-analysis');
          return send(200,!dialogueList&&project.stylePages?.creations.some(c=>c.pageId===body.pageId)?(await stylePages.revisePlan(id,body)).project:await planning.revise(id,body));

@@ -9,7 +9,7 @@ import { ProjectError } from './project-service.js';
 import { digest } from './reference-planning.js';
 import { pngSize } from './png.js';
 import { guardRedesignInput, guardRedesignVisualApproval, guardRedesignRequest, guardRedesignSelection } from './scene-redesign.js';
-import { legacyVisualScreenshotFunctions,matchesVisualDetailSource,requiresCanvasRestyleReview,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualFunctionsForSource,visualPageState,visualRevisionParts,visualScreenshotFunctions,visualUnresolvedAttempt } from './page-state.js';
+import { legacyVisualScreenshotFunctions,matchesVisualDetailSource,requiresCanvasRestyleReview,visualCanvasReviewPending,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualFunctionsForSource,visualPageState,visualRevisionParts,visualScreenshotFunctions,visualUnresolvedAttempt } from './page-state.js';
 import { assertApprovalExecution, requestArtifact } from './portable-project.js';
 import { savedStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
@@ -37,7 +37,7 @@ const sourceFunctionDefaults=new Set([visualScreenshotFunctions,legacyVisualScre
 
 function visualImageRole(image,redrawControls,revision=false){
  const {purpose,scope,notes,primary}=image;
- if(purpose==='revision-source')return revision?'本次实际修改底图（所选生成版本）。在这张图上落实本次要求，保留未要求改动且已符合要求的功能、数值、状态、布局与外观。' :'修订原图，以该版为修改依据。';
+ if(purpose==='revision-source')return '本次实际修改底图（所选生成版本）。在这张图上落实本次要求，保留未要求改动且已符合要求的功能、数值、状态、布局与外观。';
  if(purpose==='layout-source')return '原图，用于保留功能、数值和状态。逐项保留资源图标的含义与对应数值，以及提醒角标、选中与锁定状态。本次要求明确改动的内容按要求更新。';
  const whole=!scope||scope==='整个界面';
  const label=purpose==='content'?'功能与状态参考':purpose==='style'?'整体风格参考':purpose==='layout'?'结构参考':'局部组件参考';
@@ -388,14 +388,15 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(c.canvasReview&&candidate.canvasReview?.status!=='pass'){
    const failed=candidate.canvasReview?.status==='failed';
    return {status:failed?'review-failed':'review-unconfirmed',candidateId:candidate.id,
-    message:failed?'逐项核对未通过，原图已保存。可查看具体问题并修订。':'原图已保存，逐项核对还有待确认项。可查看详情并修订。'};
+    message:failed?'逐项核对未通过，原图已保存。可查看具体问题并修订。':visualCanvasReviewPending(candidate)?
+     '原图已保存，等待独立审核回传。':'独立审核已回传，部分检查仍需核实。'};
   }
   if(c.approval.canvasLayer&&!conflict){
    const placement=await service.placeVisualPng(c.projectId,candidate.id,png,quickVisualUsesFrozenImage(c.input,c.approval)?{width:c.input.width,height:c.input.height}:undefined);
    if(placement)return {status:'applied',candidateId:candidate.id,placement,message:'视觉稿已作为新图层放入原画布。'};
    conflict=true;
   }
-  return {status:conflict?'conflict':'applied',candidateId:candidate.id,message:conflict?'当前输入已有修订，原返回保留为候选；当前输入与确认受到保护。':'视觉稿已保存原始返回及 PNG，请查看并明确选择版本；组件预算另行确认。'};
+  return {status:conflict?'conflict':'applied',candidateId:candidate.id,message:conflict?'画布或本次需求已变化，原返回保留为候选。':'视觉稿已保存原始返回及 PNG，请查看并明确选择版本；组件预算另行确认。'};
  }
  const hooks={
   async prepareRequest(value) {
@@ -409,6 +410,12 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    assertApprovalExecution(service,record.context.projectId,record.context.approvalId);
    const c=record.context,s=state(c.projectId),attempt=s.attempts.find(a=>a.id===c.attemptId),r=event.result;
    if(!r)return {status:'running',message:'聊天已开始处理；尚未取得实际生图执行授权。'};
+   if(r.operation==='image-call-unconfirmed'){
+    if(r.attemptId!==c.attemptId||r.requestDigest!==c.requestDigest||!attempt?.dispatchedAt||attempt.completedAt||record.pendingReturn||
+       record.executionContract&&r.executorId!==record.execution?.executorId)fail('生图结果状态与原调用或执行者不符',409);
+    return {status:'image-return-unconfirmed',requestStatus:'unknown',dispatchGranted:false,
+     message:'已取得生图许可，但工具未返回可确认的结果。可核对原请求或打开原聊天。'};
+   }
    const detailConflict=visualDetailSourceConflict(c.input);
    if(r.operation==='claim-dispatch'&&!attempt.dispatchedAt&&detailConflict)fail(detailConflict,409);
    if(r.operation==='claim-dispatch'){
@@ -527,6 +534,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   const c=value.context,p=service.current(c?.projectId),s=state(p.id),i=inputFor(s,c.pageId),approval=s.approvals.find(a=>a.id===c.approvalId),page=p.pages.find(p=>p.id===c.pageId);
   guardRedesignRequest(service,p.id,c.pageId);
   if(!i||c.inputDigest!==i.digest||!page||i.pageId!==page.id)fail('请保存并核对当前文字输入及页面尺寸',409);
+  const pageSourceReplacementId=page.sourceImageReplacement?.referenceId??null;
   const detailConflict=visualDetailSourceConflict(i);
   if(detailConflict)fail(detailConflict,409);
   assertVisualSource(service,p.id,i,{approval});
@@ -579,7 +587,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   const parentPath=parent?resolve(service.directory(p.id),parent.file):null;
   const sourceImages=[
    ...(parent?[{path:parentPath,sha256:parent.sha256,purpose:'revision-source'}]:[]),
-   ...(creationSource?[{path:creationSourcePath,sha256:creationSource.sha256,purpose:revising?'revision-source':'layout-source'}]:[]),
+   ...(creationSource?[{path:creationSourcePath,sha256:creationSource.sha256,purpose:!parent&&!i.detailTarget?'revision-source':'layout-source'}]:[]),
    ...(structureReference?[{path:structureReference.path,sha256:structureReference.sha256,purpose:'layout-source'}]:[]),
   ];
   const styleImages=styleReferences.map(({path,sha256,name})=>({path,sha256,name,purpose:'style'}));
@@ -637,8 +645,10 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   const parameterBytes=Buffer.from(JSON.stringify(parameters),'utf8');
   frozen.storage.parametersSha256=digest(parameterBytes);
   frozen.storage.returnProtocol=visualReturnProtocol;
+  frozen.pageSourceReplacementId=pageSourceReplacementId;
   frozen.requestDigest=digest(frozen);
-  if(service.current(p.id)!==p||!p.pages.includes(page)||inputFor(s,page.id)?.digest!==i.digest)fail('准备期间页面或视觉稿需求已变化，请重新审阅范围',409);
+  if(service.current(p.id)!==p||!p.pages.includes(page)||inputFor(s,page.id)?.digest!==i.digest||
+     (page.sourceImageReplacement?.referenceId??null)!==pageSourceReplacementId)fail('准备期间页面原图或视觉稿需求已变化，请重新审阅范围',409);
   assertDetailBranchSource(p,page,i);
   // 在第一个异步写入前占用本次探索，防止不同请求标识同时越过预算检查。
   const attempt={id:attemptId,requestId:value.requestId,approvalId:approval.id,inputDigest:i.digest,requestDigest:frozen.requestDigest,status:'submitting',context:clone(frozen),createdAt:new Date().toISOString()};s.attempts.push(attempt);

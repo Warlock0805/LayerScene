@@ -69,7 +69,7 @@ test('固定执行代码只读取参数并生图，原 PNG 用于审核且服务
  assert.deepEqual(await readFile(path),png);
 });
 
-for(const outcome of ['null-success','queued-then-available','queued-then-denied','queued-still-full','rejected','reservation-receipt-lost','image-receipt-lost','wrong-attempt'])test('固定生图授权回执：'+outcome,async t=>{
+for(const outcome of ['null-success','queued-then-available','queued-then-denied','queued-still-full','rejected','reservation-receipt-lost','image-receipt-lost','wrong-attempt','tool-throws','tool-malformed'])test('固定生图授权回执：'+outcome,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-visual-auth-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
  const directory=join(root,'visual-drafts','receipt-attempt');await mkdir(directory,{recursive:true});
@@ -102,6 +102,10 @@ for(const outcome of ['null-success','queued-then-available','queued-then-denied
    if(outcome==='rejected'){res.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:{message:'受控权限被拒'}}));return;}
    application={status:'dispatch-authorized',dispatchGranted:true,attemptId:outcome==='wrong-attempt'?'another-attempt':context.attemptId,parameters};
   }
+  if(operation==='image-call-unconfirmed'){
+   assert.equal(event.result.attemptId,context.attemptId);assert.equal(event.result.executorId,executorId);
+   status='unknown';application={status:'image-return-unconfirmed',dispatchGranted:false};
+  }
   res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({requestId,targetThreadId,status,error:null,context,execution,application}));
  }));
  t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
@@ -117,6 +121,8 @@ for(const outcome of ['null-success','queued-then-available','queued-then-denied
   catch(error){return {exit_code:error.code,output:error.stderr};}
  },async image_gen__imagegen(input){
   calls++;assert.deepEqual(JSON.parse(JSON.stringify(input)),parameters);
+  if(outcome==='tool-throws')throw Error('受控图片工具返回断开');
+  if(outcome==='tool-malformed')return {image_url:'data:image/png;base64,'+png.toString('base64')};
   return {image_url:'data:image/png;base64,'+png.toString('base64'),output_hint:`Generated images are saved to ${directory} as ${join(directory,'mock.png')} by default.\n`};
  }};
  const execute=()=>runInNewContext(`(async()=>{${code}\n})()`,{tools,load:key=>records.get(key),store:(key,value)=>records.set(key,value),text:r=>reported.push(r),generatedImage:()=>{},
@@ -125,15 +131,19 @@ for(const outcome of ['null-success','queued-then-available','queued-then-denied
  const expected=outcome==='reservation-receipt-lost'?['connection','execution-claim']:
   outcome==='queued-then-denied'?['connection','execution-claim','execution-claim']:
   outcome==='queued-still-full'?['connection',...Array(4).fill('execution-claim')]:
-  ['connection',...(outcome==='queued-then-available'?['execution-claim']:[]),'execution-claim','execution-start','claim-dispatch'];
+  ['connection',...(outcome==='queued-then-available'?['execution-claim']:[]),'execution-claim','execution-start','claim-dispatch',
+   ...(outcome.startsWith('tool-')?['connection','image-call-unconfirmed']:[])];
  assert.deepEqual(operations,expected);
- assert.equal(calls,['null-success','queued-then-available'].includes(outcome)?1:0);
+ assert.equal(calls,['null-success','queued-then-available','tool-throws','tool-malformed'].includes(outcome)?1:0);
  assert.equal(JSON.stringify(reported).includes(token),false);
  if(outcome==='rejected')assert.match(JSON.stringify(reported),/受控权限被拒/);
  if(outcome==='queued-then-denied')assert.match(JSON.stringify(reported),/受控原检查不允许继续/);
  if(outcome.endsWith('receipt-lost')||outcome==='wrong-attempt')assert.match(JSON.stringify(reported),/unknown/);
  if(outcome==='queued-still-full')assert.equal(reported.at(-1).status,'queued');
- else await assert.rejects(execute(),/本次调用已开始|原回执/);
+ if(outcome==='tool-throws')assert.equal(reported.at(-1).status,'unknown');
+ if(outcome==='tool-malformed')assert.equal(reported.at(-1).status,'save-pending');
+ if(outcome.startsWith('tool-'))assert.equal(reported.at(-1).acknowledged,true);
+ if(outcome!=='queued-still-full')await assert.rejects(execute(),/本次调用已开始|原回执/);
  assert.deepEqual(operations,expected);
 });
 

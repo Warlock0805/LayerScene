@@ -48,7 +48,8 @@ async function run([path,digest,notificationId,threadId]){
     c?.workspaceId!==projectId||c.targetThreadId!==threadId||c.role!==role)throw Error('原信封身份不符');
   const {receivedAt,expiresAt}=await request(address,'接收确认',{...selectors,sessionId:receipt.sessionId,sha256},false);
   if(!Number.isFinite(Date.parse(receivedAt))||!(Date.parse(expiresAt)>Date.parse(receivedAt)))throw Error('本机接收确认回执无效');
-  return {...receipt,handoffConfirmation:{receivedAt,expiresAt}};
+  const {executionInstructions,...rest}=receipt;
+  return {...rest,...(receipt.visualDelegation?{}:{executionInstructions}),handoffConfirmation:{receivedAt,expiresAt}};
  }
  return receipt;
 }

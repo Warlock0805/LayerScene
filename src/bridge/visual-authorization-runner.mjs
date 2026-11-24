@@ -6,7 +6,7 @@ const id=value=>typeof value==='string'&&/^[\w-]{1,100}$/.test(value);
 const sha=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const report=(status,step,error)=>({status,step,dispatchGranted:false,...(error?{error}:{})});
 
-async function run([path,digest,requestId,targetThreadId,metadataHex]){
+async function run([path,digest,requestId,targetThreadId,metadataHex,mode]){
  const envelope=await readEnvelope(path,digest,'原生图信封');
  const {callback,context,executionContract}=envelope;
  if(!id(requestId)||!id(targetThreadId)||envelope.requestId!==requestId||envelope.targetThreadId!==targetThreadId||
@@ -17,14 +17,19 @@ async function run([path,digest,requestId,targetThreadId,metadataHex]){
     url.pathname!=='/api/visual-codex/callback/'+requestId)throw Error('原生图信封回写地址不符');
  const scheduled=executionContract?.protocol==='planning-execution-v1';
  if(executionContract&&!scheduled)throw Error('原生图信封执行协议不符');
- let executor;
- if(scheduled){
+ if(mode!==undefined&&!['handoff-failure','capacity-wait','image-return-unknown'].includes(mode))throw Error('原生图操作不符');
+ if(mode==='capacity-wait'&&!scheduled)throw Error('原生图交接协议不符');
+ let executor,handoffFailure;
+ if(scheduled&&mode!=='capacity-wait'){
   if(!/^(?:[a-f0-9]{2}){1,6600}$/.test(metadataHex??''))throw Error('缺少实际临时执行者资料');
   const {executorId,capacity,evidence}=JSON.parse(Buffer.from(metadataHex,'hex').toString('utf8'));
-  if(typeof executorId!=='string'||!/^[-\w/]{1,180}$/.test(executorId)||!Number.isInteger(capacity)||capacity<1||capacity>executionContract.maxConcurrency||
+  if(typeof executorId!=='string'||!/^[-\w/]{1,180}$/.test(executorId))throw Error('临时执行者身份无效');
+  if(mode==='handoff-failure')handoffFailure={executorId,coordinatorThreadId:targetThreadId,reason:'executor-exited',attemptId:context.attemptId,requestDigest:context.requestDigest};
+  else if(!Number.isInteger(capacity)||capacity<1||capacity>executionContract.maxConcurrency||
      typeof evidence!=='string'||!evidence.trim()||evidence.length>2000)throw Error('临时执行者、真实容量或委派依据无效');
-  executor={executorId,coordinatorThreadId:targetThreadId,capacity,evidence};
+  else executor={executorId,coordinatorThreadId:targetThreadId,capacity,evidence};
  }
+ if(mode==='handoff-failure'&&!handoffFailure)throw Error('原生图交接协议不符');
  const options=(timeout=6000)=>({signal:AbortSignal.timeout(timeout),redirect:'error'});
  let connected=false;
  try{
@@ -49,6 +54,27 @@ async function run([path,digest,requestId,targetThreadId,metadataHex]){
   if(body?.requestId!==requestId||body.targetThreadId!==targetThreadId||body.context?.attemptId!==context.attemptId||
      body.context.requestDigest!==context.requestDigest)return {stop:report('unknown',operation,'回执与原请求或生图尝试不符。')};
   return {body};
+ }
+ if(mode==='capacity-wait'){
+  const outcome=await callbackReceipt('execution-wait',{coordinatorThreadId:targetThreadId,capacity:0,evidence:'当前宿主缺少可用的临时执行者创建或独立任务投递工具。'});
+  if(outcome.stop)return outcome.stop;
+  return outcome.body.application?.status==='execution-queued'?{...report('execution-queued','execution-wait'),message:outcome.body.application.message}:
+   report('not-granted','execution-wait','等待原因未确认，请核对同一次原请求。');
+ }
+ if(handoffFailure){
+  const outcome=await callbackReceipt('execution-handoff-failed',handoffFailure);
+  if(outcome.stop)return outcome.stop;
+  return outcome.body.status==='failed'&&outcome.body.application?.status==='executor-handoff-failed'?
+   report('handoff-failed','execution-handoff-failed'):
+   report('not-granted','execution-handoff-failed','未确认结束原等待，请核对原生图状态。');
+ }
+ if(mode==='image-return-unknown'){
+  const {attemptId,requestDigest}=context;
+  const outcome=await callbackReceipt('image-call-unconfirmed',{attemptId,requestDigest,...(executor?{executorId:executor.executorId}:{})});
+  if(outcome.stop)return outcome.stop;
+  return outcome.body.status==='unknown'&&outcome.body.application?.status==='image-return-unconfirmed'?
+   report('image-return-unconfirmed','image-call-unconfirmed'):
+   report('not-granted','image-call-unconfirmed','未确认写回结果，请核对原生图状态。');
  }
  if(executor){
   const queueDeadline=Date.now()+10000;

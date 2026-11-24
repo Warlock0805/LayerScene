@@ -460,6 +460,8 @@ test('换风格生图仅在关键项不通过时阻止入画布，返修指令�
  assert.equal(unconfirmed.application.status,'review-unconfirmed');await page.poll();
  assert.equal(current().pages[0].instances.length,0);assert.equal(current().visualDrafts.candidates.length,2);
  assert.equal($('#visual-canvas-review').hidden,false);
+ assert.equal($('#visual-canvas-review').querySelectorAll('li').length,0,'缺少审核回执时只显示等待状态，不显示占位检查项');
+ assert.match($('#visual-original-status').textContent,/等待独立审核.*回传/);
  await page.click('#visual-revise-image');
  $('#visual-revision-requirements').value=edited;$('#visual-revision-requirements').oninput();
  await page.click('#visual-submit-revision');assert.equal(envelopes.length,3);
@@ -825,7 +827,8 @@ test('主工作区选择一次原图，截图修改及默认组件分析沿用�
  picker.files=[{name:'当前原图.png',size:png.length,png:png.toString('base64')}];
  await picker.onchange();await page.idle();
  const reference=service.current(project.id).referencePlanning.references[0];
- assert.equal(reference.source.pageId,project.pages[0].id);assert.ok($('#page-source-preview').src.endsWith('/references/'+reference.id));
+ const original=service.current(project.id).pages[0].instances[0];
+ assert.equal(reference.source.pageId,project.pages[0].id);assert.equal(original.sourceImage.referenceId,reference.id);assert.ok($('.instance'));
  await page.click('#reference-button');
  assert.match($('#analysis-source-summary').textContent,/当前原图/);assert.notEqual($('#analysis-extra-options').open,true);
  assert.equal($('#planning-instruction').value,'');assert.equal(envelopes.length,0);
@@ -837,9 +840,9 @@ test('主工作区选择一次原图，截图修改及默认组件分析沿用�
  $('#visual-requirements').value='改为暖木风格';await page.click('#visual-save-input');
  assert.equal(service.current(project.id).visualDrafts.pageInputs[project.pages[0].id].structureReferenceId,reference.id);
  assert.equal(service.current(project.id).referencePlanning.references.length,1);assert.equal(envelopes.length,1);
- await page.key('Escape');assert.ok($('#page-source-preview'));assert.equal(service.current(project.id).pages[0].instances.length,0);
+ await page.key('Escape');assert.ok($('.instance'));assert.equal(service.current(project.id).pages[0].instances.length,1);
  const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
- assert.ok(reopened.$('#page-source-preview').src.endsWith('/references/'+reference.id));assert.equal(reopened.$('#empty-stage'),null);
+ assert.equal(reopened.$('.instance').dataset.id,original.id);assert.equal(reopened.$('#empty-stage'),null);
 });
 
 test('已有单张画布图片可直接作为修改原图，读取期间保护当前页，随后切换不串图',async t=>{

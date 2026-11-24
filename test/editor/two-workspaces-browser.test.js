@@ -51,6 +51,65 @@ test('真实浏览器拖动右侧栏左边沿，立即保存并在属性和各�
  assert.equal(await saved(),'520');
 });
 
+test('真实浏览器连续导入独立图层并原位更换原图，保存重开保持两张图',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-page-source-browser-')),data=join(root,'projects'),service=new ProjectService(data);
+ const project=await service.create({name:'横版画布',width:1280,height:720});let browser;
+ t.after(async()=>{await browser?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ await browser.call('Emulation.setDeviceMetricsOverride',{width:1500,height:900,deviceScaleFactor:1,mobile:false});
+ await browser.call('Page.navigate',{url:origin});
+ await browser.wait(`!!document.querySelector('#create-form')`);
+ await browser.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(project.id)});location.reload()`);
+ await browser.wait(`document.querySelector('#project-onboarding')?.hidden===false`);
+ await browser.evaluate(`document.querySelector('#project-onboarding-later').click()`);
+ await browser.wait(`document.querySelector('#project-onboarding').hidden`);
+ const upload=(name,width,height)=>browser.evaluate(`(async()=>{
+  const canvas=document.createElement('canvas');canvas.width=${width};canvas.height=${height};
+  const context=canvas.getContext('2d');context.fillStyle='#8ec8be';context.fillRect(0,0,canvas.width,canvas.height);
+  const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+  const input=document.querySelector('#page-source-file'),files=new DataTransfer();
+  files.items.add(new File([png],${JSON.stringify(name)},{type:'image/png'}));input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+ })()`);
+ const choose=(id)=>browser.evaluate(`(()=>{const input=document.querySelector('#page-source-file');input.click=()=>{};document.getElementById(${JSON.stringify(id)}).click();delete input.click;})()`);
+ await choose('workspace-import-image');
+ await upload('竖版原图.png',575,1024);
+ const preview='#page-source-preview',layer='#stage .instance',expected=[0,0,575,1024];
+ const geometry=selector=>browser.evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});return [node.offsetLeft,node.offsetTop,node.offsetWidth,node.offsetHeight];})()`);
+ await browser.wait(`document.querySelector('${layer} img, ${preview}')?.naturalHeight===1024 && !document.querySelector('#page-source-file').disabled`);
+ assert.deepEqual(await geometry(`${layer}, ${preview}`),expected,'导入后尚未点击时应按原尺寸贴左上角');
+ const first=structuredClone(service.current(project.id).pages[0].instances[0]);
+ await choose('workspace-import-image');
+ await upload('第二张.png',420,360);
+ await browser.wait(`document.querySelector('#notice').textContent.includes('第二张') || !document.querySelector('#page-source-file').disabled`);
+ const layers=service.current(project.id).pages[0].instances;
+ assert.equal(layers.length,2,'再次导入应增加一张可编辑图片图层');
+ assert.deepEqual(layers[0],first);
+ assert.deepEqual(await geometry(`${layer}.selected`),[0,0,420,360]);
+ assert.match(await browser.evaluate(`document.querySelector('#page-source-summary').textContent`),/竖版原图\.png/);
+ await choose('page-source-choose');
+ await upload('新原图.png',740,520);
+ await browser.wait(`document.querySelector('#page-source-summary').textContent.includes('新原图.png') && !document.querySelector('#page-source-file').disabled`);
+ const replaced=service.current(project.id).pages[0].instances;
+ assert.equal(replaced.length,2);
+ assert.equal(replaced[0].id,first.id);
+ assert.notEqual(replaced[0].versionId,first.versionId);
+ assert.deepEqual(replaced[1],layers[1]);
+ assert.deepEqual(await geometry(layer),[0,0,740,520]);
+ for(const [button,name,size] of [[0,'竖版原图.png',expected],[1,'新原图.png',[0,0,740,520]]]){
+  await browser.evaluate(`document.querySelectorAll('#history-actions button')[${button}].click()`);
+  await browser.wait(`document.querySelector('#page-source-summary').textContent.includes(${JSON.stringify(name)})`);
+  assert.deepEqual(await geometry(layer),size);
+ }
+ await browser.evaluate(`document.querySelector('#save-button').click()`);
+ await browser.wait(`document.querySelector('#notice').textContent.includes('工程已保存')`);
+ await browser.call('Page.reload');
+ await browser.wait(`document.querySelectorAll('${layer}').length===2`);
+ assert.deepEqual(await geometry(layer),[0,0,740,520]);
+ assert.deepEqual(await geometry(`${layer}:last-child`),[0,0,420,360]);
+});
+
 test('真实浏览器可调整预览区，悬停预览创作图片并确认删除和恢复',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-preview-height-browser-')),data=join(root,'projects'),service=new ProjectService(data);
  const project=await service.create({name:'版本预览与画布',width:720,height:1280});let browser,envelope;
@@ -102,6 +161,10 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  await writeFile(c.storage.rawResultPath,raw,{flag:'wx'});
  const sha256=hash(png);
  const returnPayload={projectId:project.id,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256}};
+ assert.equal((await callback('completed',{...returnPayload,operation:'archive-visual-return'})).application.status,'awaiting-canvas-review');
+ await browser.wait(`document.querySelector('#visual-original-status').textContent.includes('等待独立审核回传')&&document.querySelector('#visual-canvas-review a').getClientRects().length>0`);
+ assert.equal(await browser.evaluate(`document.querySelectorAll('#visual-canvas-review li').length`),0);
+ assert.equal(service.current(project.id).pages[0].instances.length,0);
  await callback('completed',{...returnPayload,canvasReview:controlledCanvasReview(c,sha256,{
   'lighting-hierarchy':{status:'advice',evidence:'底栏铜边亮度略高。',issueKey:'trim-light'},
   'material-consistency':{status:'failed',evidence:'同一处铜边反光较强。',issueKey:'trim-light'},

@@ -13,6 +13,7 @@ async function capture({key,prepare,authorization,rawResultPath,templateLimit},e
  const {parameters}=JSON.parse(ready.output.trim());
  if(typeof parameters?.prompt!=='string')throw new Error('本次生图冻结参数无效');
  if(load(key))throw new Error('本次调用已开始或原回执待核对。');
+ let authorizationOptions;
  if(authorization){
   if(typeof tools.image_gen__imagegen!=='function')throw new Error('当前执行者缺少内置生图工具。');
   const {options,requestId,attemptId,scheduled}=authorization;
@@ -22,10 +23,11 @@ async function capture({key,prepare,authorization,rawResultPath,templateLimit},e
   const fields=scheduled?{executorId:executor.executorId,capacity:executor.capacity,evidence:executor.evidence}:{};
   if(fields.executorId?.length>180||fields.evidence?.length>2000)throw new Error('临时执行者资料过长。');
   const metadata=Array.from(utf8Bytes(JSON.stringify(fields)),byte=>byte.toString(16).padStart(2,'0')).join('');
+  authorizationOptions={...options,cmd:options.cmd+" '"+metadata+"'"};
   store(key,{authorization:'pending'});
   let receipt;
   try{
-   const result=await tools.exec_command({...options,cmd:options.cmd+" '"+metadata+"'"});
+   const result=await tools.exec_command(authorizationOptions);
    if(result.exit_code===0)receipt=JSON.parse(result.output.trim());
   }catch{}
   if(receipt?.status!=='dispatch-authorized'||receipt.dispatchGranted!==true||receipt.requestId!==requestId||receipt.attemptId!==attemptId){
@@ -35,7 +37,19 @@ async function capture({key,prepare,authorization,rawResultPath,templateLimit},e
   }
  }
  store(key,{started:true});
- const result=await tools.image_gen__imagegen(parameters);
+ async function reportUnconfirmed(){
+  if(!authorizationOptions)return false;
+  try{
+   const report=await tools.exec_command({...authorizationOptions,cmd:authorizationOptions.cmd+" 'image-return-unknown'",
+    justification:'允许把同一次生图结果未确认的状态回写给本机叠境吗？该操作不会再次调用生图。'});
+   return report.exit_code===0&&JSON.parse(report.output.trim())?.status==='image-return-unconfirmed';
+  }catch{return false;}
+ }
+ let result;
+ try{result=await tools.image_gen__imagegen(parameters);}catch{
+  if(!authorizationOptions)throw new Error('生图工具未返回可确认的结果。');
+  text({status:'unknown',acknowledged:await reportUnconfirmed(),message:'生图工具未返回可确认的结果。请核对同一次原请求。'});return;
+ }
  try{
   const imagePath=nativeImagePath(result?.output_hint),prefix='data:image/png;base64,';
   if(!imagePath||typeof result?.image_url!=='string'||!result.image_url.startsWith(prefix))
@@ -48,9 +62,9 @@ async function capture({key,prepare,authorization,rawResultPath,templateLimit},e
   store(key,{started:true,receipt});text(receipt);
  }catch(error){
   store(key,{started:true,result});
-  text({status:'save-pending',resultKey:key,message:error.message});
+  text({status:'save-pending',resultKey:key,acknowledged:await reportUnconfirmed(),message:error.message});
  }
- generatedImage(result);
+ if(typeof result?.image_url==='string'&&result.image_url.startsWith('data:image/'))generatedImage(result);
 }
 
 export function visualReturnCaptureCode(context,handoff,executionContract){

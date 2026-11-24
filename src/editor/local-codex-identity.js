@@ -409,5 +409,36 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    return candidates.length===1?candidates[0]:null;
   }catch{return null;}finally{state?.close();history?.close();}
  }
- return {inspectThread,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,verifyProbe,verifyDiagnosticDenial,verifyTaskRecovery};
+ async function verifyVisualExecutorExit({targetThreadId,executorId,marker,receivedAt,expiresAt}){
+  if(!/^\/root\/[\w-]{1,150}$/.test(executorId)||!Number.isFinite(receivedAt)||!(now()<expiresAt))return false;
+  let state,history;
+  try{
+   state=await openIndex(join(codexHome,'state_5.sqlite'));
+   const parent=state.prepare('SELECT id,cwd FROM threads WHERE id = ? AND archived = 0').get(targetThreadId);
+   if(!parent)return false;
+   const children=state.prepare(`SELECT id,cwd FROM threads WHERE archived = 0 AND json_valid(source)
+    AND json_extract(source,'$.subagent.thread_spawn.parent_thread_id') = ?
+    AND json_extract(source,'$.subagent.thread_spawn.depth') = 1
+    AND json_extract(source,'$.subagent.thread_spawn.agent_path') = ? LIMIT 2`).all(parent.id,executorId);
+   if(children.length!==1||pathKey(children[0].cwd)!==pathKey(parent.cwd))return false;
+   const childId=children[0].id;
+   history=await openIndex(join(codexHome,'thread_history_1.sqlite'));
+   const turn=history.prepare('SELECT turn_id,status FROM thread_turns WHERE thread_id = ? ORDER BY rollout_ordinal DESC LIMIT 1').get(childId);
+   if(!['completed','failed','interrupted'].includes(turn?.status))return false;
+   const items=history.prepare('SELECT item_type,item_json,created_at_ms FROM thread_items WHERE thread_id = ? AND turn_id = ? LIMIT 32').all(childId,turn.turn_id);
+   if(items.length===32||!items.every(item=>['userMessage','functionCallOutput','reasoning','agentMessage'].includes(item.item_type)))return false;
+   let delivered=false;
+   for(const item of items){
+    if(!['userMessage','functionCallOutput'].includes(item.item_type))continue;
+    const value=JSON.parse(item.item_json);
+    const text=item.item_type==='userMessage'?value.content?.find(part=>part.type==='text')?.text:
+     typeof value.output==='string'?value.output.match(/^<codex_delegation>\s*<source_thread_id>([^<]+)<\/source_thread_id>\s*<input>([\s\S]*)<\/input>\s*<\/codex_delegation>\s*$/)?.slice(1):undefined;
+    if(item.item_type==='functionCallOutput'&&(!Array.isArray(text)||text[0]!==parent.id))return false;
+    const message=Array.isArray(text)?text[1]:text;
+    if(item.created_at_ms>=receivedAt&&item.created_at_ms<expiresAt&&message?.startsWith(marker+'\n'))delivered=true;
+   }
+   return delivered;
+  }catch{return false;}finally{state?.close();history?.close();}
+ }
+ return {inspectThread,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,verifyProbe,verifyDiagnosticDenial,verifyTaskRecovery,verifyVisualExecutorExit};
 }

@@ -257,10 +257,15 @@ export class ProjectService {
       if(!candidate)throw new ProjectError('未找到要放入画布的视觉稿',404);
       if(candidate.canvasPlacement)return copy(candidate.canvasPlacement);
       if(candidate.canvasReview&&candidate.canvasReview.status!=='pass')return null;
+      const attempt=p.visualDrafts.attempts?.find(item=>item.id===candidate.attemptId);
       const stillCurrent=()=>{
         const page=p.pages.find(page=>page.id===candidate.pageId);
+        const replacement=page?.sourceImageReplacement;
+        const sourceUnchanged=Object.hasOwn(attempt?.context??{},'pageSourceReplacementId')?
+          (replacement?.referenceId??null)===attempt.context.pageSourceReplacementId:
+          !(replacement&&replacement.replacedAt>=attempt?.createdAt);
         return !!page&&(!expectedSize||page.width===expectedSize.width&&page.height===expectedSize.height)&&
-          visualPageState(p,candidate.pageId).input?.digest===candidate.inputDigest&&!directionReplacementFor(p,candidate);
+          sourceUnchanged&&visualPageState(p,candidate.pageId).input?.digest===candidate.inputDigest&&!directionReplacementFor(p,candidate);
       };
       if(!stillCurrent())return null;
       const page=this.pageFor(p,candidate.pageId),size=pngSize(bytes),sha256=createHash('sha256').update(bytes).digest('hex');
@@ -422,6 +427,25 @@ export class ProjectService {
   async writeProject(id,bindingChange,expectedRevision) {
     const current=this.current(id),revision=current.revision;
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
+    const pageSourceEdit=bindingChange?.pageSourceEdit;
+    const applyPageSource=pageSourceEdit&&(project=>{
+      const {pageId,reference,replacement,changes,replaceId,asBackground}=pageSourceEdit,page=this.pageFor(project,pageId);
+      if(reference){
+        project.referencePlanning??={references:[],requests:[],versions:[],approvals:[],draft:null};
+        project.referencePlanning.references.push(reference);
+      }
+      for(const {component,version,instance} of changes){
+        project.components.push(component);project.versions.push(version);
+        if(replaceId)page.instances[page.instances.findIndex(layer=>layer.id===replaceId)]=instance;
+        else if(asBackground)page.instances.unshift(instance);
+        else page.instances.push(instance);
+      }
+      if(replacement)page.sourceImageReplacement=replacement;
+      if(replaceId){
+        if(project===current)this.bumpTargets(id,[replaceId]);
+        else{const versions=(project.targetVersions??={});versions[replaceId]=(versions[replaceId]??0)+1;}
+      }
+    });
     const visualDetailFork=bindingChange?.visualDetailFork;
     const visualPlacement=bindingChange?.visualPlacement;
     const applyVisualPlacement=visualPlacement&&(project=>{
@@ -449,6 +473,7 @@ export class ProjectService {
     if(stopping&&(!Array.isArray(bindingChange.executionStops)||bindingChange.executionStops.length!==(current.executionStops?.length??0)+1||!isDeepStrictEqual(bindingChange.executionStops.slice(0,-1),current.executionStops??[])))throw new ProjectError('停止记录只能在原历史后追加一次，不得覆盖原停止范围',409);
     const p=bindingChange?{...copy(current),revision:revision+1}:current;
     if(visualPlacement)applyVisualPlacement(p);
+    else if(pageSourceEdit)applyPageSource(p);
     else if(visualDetailFork)applyVisualDetailFork(p);
     else if(stopping)p.executionStops=copy(bindingChange.executionStops);
     else if(projectDialogue){
@@ -478,6 +503,7 @@ export class ProjectService {
             // 原子替换与内存发布在同一同步窗口。
             renameSync(temp,destination);
             if(visualPlacement){this.history.record(current);applyVisualPlacement(current);}
+            else if(pageSourceEdit){this.history.record(current);applyPageSource(current);}
             else if(visualDetailFork){this.history.record(current);applyVisualDetailFork(current);}
             else if(stopping)current.executionStops=p.executionStops;
             else if(projectDialogue){
@@ -506,7 +532,7 @@ export class ProjectService {
       }
     }
     catch (error) {
-      if(verify||visualDetailFork||projectDialogue||componentList)await rm(temp,{force:true}).catch(()=>{});
+      if(verify||visualDetailFork||projectDialogue||componentList||pageSourceEdit)await rm(temp,{force:true}).catch(()=>{});
       if(error instanceof ProjectError)throw error;
       throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500);
     }

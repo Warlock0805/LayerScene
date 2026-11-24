@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {validateAnnotations} from './component-observations.js';
-import {pageDraft, pageSourceImage, visualPageState} from './page-state.js';
+import {pageDraft, pageSourceImage, latestPageSourceReference, visualPageState} from './page-state.js';
 import {digest, validatePlan} from './reference-planning.js';
 
 export const imageAnalysisKind='image-component-analysis';
@@ -133,7 +133,7 @@ export async function saveImageAnalysisList({service,planning,id,project,context
   references:[source],visualBasis:{mode:'uploaded',referenceId:source.id}};
  const inputDigest=digest({taskId:task.id,revisionId:revision.id,source:task.imageSource,context});
  const continuous=structuredClone(project.continuousCreation??{analyses:[]});
- const uploaded=[...plan.references].reverse().find(item=>!item.deletedAt&&item.source?.kind==='page-source'&&item.source.pageId===context.pageId);
+ const uploaded=latestPageSourceReference(project,context.pageId);
  const dialogueSource={referenceId:source.id,interfaceVersionId:context.interfaceVersionId,pageSourceReferenceId:uploaded?.id??null,
   visualSelectionId:visualPageState(project,context.pageId).selection?.candidateId??null};
  continuous.analyses.push({...basis,dialogueSource,key:inputDigest,requestId:null,status:'completed',draftInputDigest:inputDigest});

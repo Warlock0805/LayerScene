@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { digest } from './reference-planning.js';
-import { visualPageState, analysisRecheckInstructions, pageSourceImage, componentPageItems, COMPONENT_PAGE_SCOPE } from './page-state.js';
+import { visualPageState, analysisRecheckInstructions, pageSourceImage, latestPageSourceReference, componentPageItems, COMPONENT_PAGE_SCOPE } from './page-state.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
 import {freezeProductionReview} from './production-scope.js';
 import {visualArtifact} from './visual-preservation.js';
@@ -66,7 +66,7 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
   const key=digest(sources),prior=b.analyses.find(a=>a.key===key),a=prior??{id:randomUUID(),key,mode:input.mode,createdAt:now(),members:sources};
   if(!prior)b.analyses.push(a);b.selectedAnalysisId=a.id;b.analysisSettings={...b.analysisSettings,mode:input.mode,instructions:input.instructions??b.analysisSettings?.instructions??null,overrides:copy(overrides),itemIds:copy(input.itemIds)};await save(id);
   for(const m of a.members){if(!m.source.referenceId)continue;try{
-   const source=m.source,p=service.current(id),selection=visualPageState(p,source.pageId).selection,pageSource=p.referencePlanning.references.filter(r=>!r.deletedAt&&r.source?.kind==='page-source'&&r.source.pageId===source.pageId).at(-1);
+   const source=m.source,p=service.current(id),selection=visualPageState(p,source.pageId).selection,pageSource=latestPageSourceReference(p,source.pageId);
    const creation=formalPage(id,source.pageId);if(input.batchId===COMPONENT_PAGE_SCOPE&&creation&&stylePages){const v=await stylePages.analyze(id,{creationId:creation.id,instructions:m.instructions??'',...(m.intent==='recheck'?{analysisRevision:m.analysisRevision,basePlanDigest:m.expectedListDigest}:{})},submit);m.requestId=v.request.requestId;m.status=v.request.status;delete m.error;await save(id);continue;}
    let referenceIds=[source.referenceId],visualBasis={mode:'uploaded',referenceId:source.referenceId};
    if(m.intent==='recheck'){const current=continuous.inspect(id,source.pageId);if(!m.analysisKey&&(!m.analysisRevision||!m.expectedListDigest||current.draft?.digest!==m.expectedListDigest||current.source?.id!==source.referenceId||!current.analysis.isCurrentDraft))fail('补充核验需要与所选来源对应的已保存清单；请重新审阅本图分析设置');if(current.draft?.basis){referenceIds=current.draft.basis.references.map(r=>r.id);visualBasis=current.draft.basis.visualBasis;}}

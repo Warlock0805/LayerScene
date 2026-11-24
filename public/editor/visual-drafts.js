@@ -374,7 +374,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   screenshot.hidden=entryMode!=='screenshot'||registeredModes.has(creationMode.value)||candidate;
   functionsField.hidden=entryMode==='screenshot'&&creationMode.value==='visual-draft'&&['',visualScreenshotFunctions,legacyVisualScreenshotFunctions].includes(functions.value.trim());
   const p=getProject(),state=visualPageState(p,pageId),reference=referenceFor(p),current=chosenImage(p);
-  const generated=state.candidates.filter(c=>!p.visualSourceTrash?.includes(c.id)&&(c.canvasPlacement||c.id===state.input?.sourceCandidate?.id));
+  const generated=state.candidates.filter(c=>!p.visualSourceTrash?.includes(c.id));
   sourcePicker.root.hidden=!canPickImage()||(!reference&&!generated.length&&imageChoice==='auto');
   if(!sourcePicker.root.hidden){
    const automatic=automaticImage(p,state,reference);
@@ -503,8 +503,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   return attachments;
  }
  function canvasReviewCandidate(state){
-  if(active)return null;
-  const requestId=focusTask?.requestId;
+  const requestId=focusTask?.requestId??active??originalRequest?.requestId;
   const approval=approvalFor(state);
   const candidate=state.candidates.findLast(item=>requestId?item.requestId===requestId:item.approvalId===approval?.id);
   return candidate?.canvasReview?candidate:null;
@@ -806,7 +805,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
    if(!isCurrent())return;
    const pending=visualPageState(p,target.pageId).requests.findLast(r=>
     !['completed','failed','closed'].includes(r.status)&&!visualStoppedBeforeExecution(p,r.requestId));
-   const requestId=focusTask?.requestId??active??pending?.requestId??(originalRequest?.watchHostCheck?originalRequest.requestId:undefined);
+   const requestId=focusTask?.requestId??active??pending?.requestId??(originalRequest?.watchHostCheck||originalRequest?.state==='awaiting_review'?originalRequest.requestId:undefined);
    if(!originalLoaded||requestId||explicit){
     const original=await readOriginal(target,requestId);
     if(!isCurrent())return;

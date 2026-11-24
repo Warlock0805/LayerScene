@@ -1100,16 +1100,35 @@ async function startEntry(mode,trigger){
  closePanel();
 }
 function openImageEntry(mode,referenceId,trigger){return mode==='screenshot'?openPanel('visual-drafts',visualPanel,trigger??$('#visual-button'),{entry:'screenshot',sourceInWorkspace:true,sourceReferenceId:referenceId}):openPanel('reference-planning',planningPanel,trigger??$('#reference-button'),{entry:'analysis',referenceIds:[referenceId],visualBasis:{mode:'uploaded',referenceId}});}
-$('#workspace-import-image').onclick=$('#page-source-choose').onclick=()=>$('#page-source-file').click?.();
-
-$('#page-source-file').onchange=()=>{const file=$('#page-source-file').files?.[0];$('#page-source-file').value='';if(!file)return;const own={projectId:project.id,pageId:currentPage().id,mode:imageEntry?.projectId===project.id&&imageEntry.pageId===currentPage().id?imageEntry.mode:null};return run(async()=>{
- if(!/\.png$/i.test(file.name)||file.size>25*1024*1024)throw new Error('请选择25 MB以内的 PNG 图片');
- const png=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('图片读取失败，请重新选择'));reader.readAsDataURL(file);});
- if(project?.id!==own.projectId||currentPage().id!==own.pageId)return;
- const p=await api(`/api/projects/${own.projectId}/references`,{pageId:own.pageId,name:file.name,role:'structure',png});
- if(project?.id!==own.projectId||currentPage().id!==own.pageId)return;
- project=p;render();fit();notice('原图已保存并显示，可继续修改或分析。','success');if(own.mode)await openImageEntry(own.mode,p.referencePlanning.references.at(-1).id);
- });};
+const pageSourceFile=$('#page-source-file');
+$('#workspace-import-image').onclick=()=>{pageSourceFile.dataset.destination='append';pageSourceFile.click?.();};
+$('#page-source-choose').onclick=()=>{pageSourceFile.dataset.destination='replace';pageSourceFile.click?.();};
+pageSourceFile.onchange=()=>{
+ const file=pageSourceFile.files?.[0],destination=pageSourceFile.dataset.destination;
+ pageSourceFile.value='';delete pageSourceFile.dataset.destination;if(!file)return;
+ const own={projectId:project.id,pageId:currentPage().id,mode:imageEntry?.projectId===project.id&&imageEntry.pageId===currentPage().id?imageEntry.mode:null};
+ return run(async()=>{
+  if(!/\.png$/i.test(file.name)||file.size>25*1024*1024)throw new Error('请选择25 MB以内的 PNG 图片');
+  const png=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('图片读取失败，请重新选择'));reader.readAsDataURL(file);});
+  if(project?.id!==own.projectId||currentPage().id!==own.pageId)return;
+  const source=pageSourceImage(project,own.pageId);
+  const addLayer=destination==='append'&&currentPage().instances.length>0&&source?.kind==='reference';
+  const sourceEdit=destination&&!addLayer;
+  const result=await api(`/api/projects/${own.projectId}/${addLayer?'import':'references'}`,{
+   pageId:own.pageId,name:file.name,png,...(addLayer?{}:{role:'structure',...(sourceEdit?{canvasAction:destination}:{})}),
+  });
+  if(project?.id!==own.projectId||currentPage().id!==own.pageId)return;
+  project=sourceEdit?result.project:result;
+  if(destination){
+   markDirty(!!addLayer);render();select(result.instanceId??currentPage().instances.at(-1).id);
+   const message=destination==='replace'?'画布原图已更换。':`已导入 ${file.name} 为新图层${addLayer?'，请保存工程。':'。'}`;
+   notice(message,'success');
+  }else{
+   render();fit();notice('原图已保存，可继续修改或分析。','success');
+  }
+  if(own.mode&&!addLayer)await openImageEntry(own.mode,result.referenceId??project.referencePlanning.references.at(-1).id);
+ });
+};
 workspaceNavigation=createWorkspaceNavigation({onChat:role=>openPanel('conversation-workbench',conversations,$('#workspace-chat'),{role}),getContext:()=>project?{project,page:currentPage(),source:pageSourceImage(project,currentPage().id),selectedIds:[...selectedIds]}:null});
 const assetsPanel=initAssetsManagement({root:$('#assets-management'),api,getProject:()=>project,getPage:currentPage,updateProject:(p,dirty,instanceId)=>{project=p;if(instanceId)select(instanceId);markDirty(dirty);render();},onBack:returnFromContext,onPurge:(kind,id,refresh)=>batchDeleter.open(kind,'purge',[id],refresh),onBatchDelete:(...args)=>batchDeleter.open(...args),canEdit:()=>{if(pending||dragging)throw new Error('请等待当前操作完成');if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');},notice});
 panelControllers.push(assetsPanel);

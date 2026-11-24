@@ -18,7 +18,7 @@ function executionTime(record){
 }
 
 // 队列接收不占执行名额；未知执行继续占用原名额。
-export function createPlanningScheduling(service) {
+export function createPlanningScheduling(service,{verifyVisualExecutorExit}={}) {
  const live=new Map();
  let transaction=Promise.resolve();
  const key=r=>`${r.context.projectId}:${r.requestId}`;
@@ -41,6 +41,21 @@ export function createPlanningScheduling(service) {
   live.set(key(record),record);
   rememberHostPlanning(service,record);
   const r=event.result,e=record.execution??={state:'queued',queueReason:`等待${role(record.context)}安排实际执行者`};
+  if(r?.operation==='execution-handoff-failed'){
+   const c=record.context,project=service.current(c.projectId),wait=record.responseWait;
+   const attempt=project.visualDrafts?.attempts.find(item=>item.id===c.attemptId&&item.requestId===record.requestId);
+   if(c.kind!=='visual-draft'||!wait?.directHandoff||!wait.handoffReceived||wait.status!=='waiting'||Date.now()>=Date.parse(wait.expiresAt)||
+      !attempt||attempt.dispatchedAt||attempt.startedAt||attempt.completedAt||record.pendingReturn||record.application?.dispatchGranted||
+      r.attemptId!==c.attemptId||r.requestDigest!==c.requestDigest||r.coordinatorThreadId!==record.targetThreadId||r.reason!=='executor-exited'||
+      typeof r.executorId!=='string'||!/^[-\w/]{1,180}$/.test(r.executorId)||e.executorId&&e.executorId!==r.executorId)
+    fail('无法确认原生图交接已退出且尚无图片许可，请核对原请求。');
+   if(r.executorId.startsWith('/')&&!await verifyVisualExecutorExit?.({targetThreadId:record.targetThreadId,executorId:r.executorId,
+     marker:`LAYERSCENE_VISUAL_EXECUTOR ${record.requestId} ${c.attemptId}`,receivedAt:Date.parse(wait.handoffReceived.receivedAt),expiresAt:Date.parse(wait.expiresAt)}))
+    fail('暂未核实原生执行者实际业务回合已退出，继续核对同一次交接。');
+   assertProductionDispatch(service,'visual',record);
+   return {status:'executor-handoff-failed',requestStatus:'failed',dispatchGranted:false,executorId:r.executorId,
+    message:'临时执行者在完成生图交接前退出，生图尚未开始。需求已保存，可以返回修改或重新提交。'};
+  }
   if(r?.operation==='execution-wait'){
    if(record.responseWait?.directHandoff)executionTime(record);
    if(e.reservedAt||r.capacity!==0||r.coordinatorThreadId!==record.targetThreadId||typeof r.evidence!=='string'||!r.evidence.trim()||r.evidence.length>2000)fail('零容量说明须属于原职责聊天，且当前任务尚未领取执行名额');

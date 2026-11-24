@@ -13,6 +13,7 @@ import {once} from 'node:events';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
+import {runInNewContext} from 'node:vm';
 import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
 import {createBridge} from '../../src/bridge/server.js';
 import {createCurrentSessionDelivery} from '../../src/bridge/current-session-delivery.js';
@@ -276,7 +277,7 @@ async function nativeFixture(t,options={}){
  const events=new DatabaseSync(join(home,'thread_history_1.sqlite'));events.exec('CREATE TABLE thread_items(thread_id TEXT,item_id TEXT,turn_id TEXT,created_at_ms INTEGER,item_type TEXT,item_json TEXT,rollout_ordinal INTEGER)');events.close();
  const native=createLocalCodexIdentity({codexHome:home,currentSessionDirectory:join(sessionDirectory,'challenges'),currentSessionMessageDirectory:join(sessionDirectory,'delivery'),...options.nativeOptions,...(options.currentSessionOptions?.now?{now:options.currentSessionOptions.now}:{})});
  if(options.continuousSession)options.codex={verifyCurrentSessionContinuity:native.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:native.recoverCurrentSessionIdentity,...options.codex};
- const f=await fixture(t,{...options,...(options.subscriptionOptions?{subscriptionOptions:{...options.subscriptionOptions,privateDirectory:join(home,'subscription')}}:{}),currentSessionOptions:{directory:sessionDirectory,...options.currentSessionOptions},codex:{verifyCurrentSession:native.verifyCurrentSession,verifyAvailability:native.verifyAvailability,verifyHostProbe:native.verifyProbe,verifyDiagnosticDenial:native.verifyDiagnosticDenial,readProjectCatalog:native.readProjectCatalog,readProjectThreads:native.readProjectThreads,inspectThread:native.inspectThread,transport:{async submit(e){queue.push(e);return {accepted:true};}},...options.codex}});
+ const f=await fixture(t,{...options,...(options.subscriptionOptions?{subscriptionOptions:{...options.subscriptionOptions,privateDirectory:join(home,'subscription')}}:{}),currentSessionOptions:{directory:sessionDirectory,...options.currentSessionOptions},codex:{verifyCurrentSession:native.verifyCurrentSession,verifyAvailability:native.verifyAvailability,verifyHostProbe:native.verifyProbe,verifyDiagnosticDenial:native.verifyDiagnosticDenial,verifyVisualExecutorExit:native.verifyVisualExecutorExit,readProjectCatalog:native.readProjectCatalog,readProjectThreads:native.readProjectThreads,inspectThread:native.inspectThread,transport:{async submit(e){queue.push(e);return {accepted:true};}},...options.codex}});
  async function open(operation,{explicitThread=false,projectId='native-project',threadId=currentThread}={}){
   const db=new DatabaseSync(join(home,'thread_history_1.sqlite')),time=options.currentSessionOptions?.now?.()??Date.now();
   const args={target:{type:'file',path:operation.challenge.artifact.path},...(explicitThread?{threadId}:{})};
@@ -1374,7 +1375,7 @@ async function terminalWakeFixture(t,options={}){
 }
 async function fileSnapshot(directory){const entries=await readdir(directory,{withFileTypes:true}),result={};for(const entry of entries){const path=join(directory,entry.name);if(entry.isDirectory())Object.assign(result,await fileSnapshot(path));else if(entry.isFile())result[path]=createHash('sha256').update(await readFile(path)).digest('hex');}return result;}
 
-async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false,audit=false,submitToQueue,hostReady=()=>true}={}){
+async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false,audit=false,submitToQueue,hostReady=()=>true,sourceSeed}={}){
  const subscription=fromDialogue?controlledSubscription({responses:()=>{
   const type='response.completed',response={id:'resp_visual_plan',status:'completed',output:[{type:'message',role:'assistant',content:[
    {type:'output_text',text:JSON.stringify({advice:['优先显示签到状态'],questions:[]})}
@@ -1396,6 +1397,11 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
  const connected=await connectRole(f,'planning','original-visual-planning');
  assert.equal(connected.httpStatus,200,connected.error);
  const {id:projectId,pages:[{id:pageId}]}=f.project,base=`/api/projects/${projectId}`;
+ if(sourceSeed){
+  const png=(await readFile(new URL('../fixtures/panel.png',import.meta.url))).toString('base64');
+  const seeded=await f.call(base+'/'+sourceSeed,{pageId,png,name:'既有原图.png',...(sourceSeed==='references'?{role:'structure'}:{})});
+  assert.equal(seeded.httpStatus,200,seeded.error);
+ }
  const input=await f.call(base+'/visual-input',{pageId,width:256,height:256,functions:'签到进度和领取反馈',visualRequirements:'蓝灰底色',...(audit?{creationControls:{layout:'change',style:'change'}}:{})});
  assert.equal(input.httpStatus,200,input.error);
  const inputDigest=input.visualDrafts.input.digest;
@@ -2011,6 +2017,8 @@ test('固定唤醒脚本在同一次调用中完成整体稿领取和接收确�
  const {stdout}=await promisify(execFile)(process.execPath,[runner,noticePath,createHash('sha256').update(bytes).digest('hex'),f.notice.requestId,currentThread],{windowsHide:true});
  const receipt=JSON.parse(stdout);
  assert.equal(receipt.claimGranted,true);
+ assert.equal(receipt.visualDelegation?.protocol,'visual-executor-handoff-v1');
+ assert.match(receipt.visualDelegation.code,/multi_agent_v1__send_input/);
  assert.equal(Date.parse(receipt.handoffConfirmation.receivedAt),submitted+110000);
  assert.equal(Date.parse(receipt.handoffConfirmation.expiresAt),submitted+480000);
  const request=await f.request();assert.equal(request.status,'queued');
@@ -2018,6 +2026,182 @@ test('固定唤醒脚本在同一次调用中完成整体稿领取和接收确�
  assert.equal(request.execution.startedAt,undefined);
  assert.equal(f.service.current(f.project.id).visualDrafts.attempts[0].dispatchedAt,undefined);
  assert.deepEqual((await f.status()).acknowledgement,receipt.handoffConfirmation);
+});
+
+for(const [phase,suffix] of [['签收前','unacknowledged'],['签收后','acknowledged'],['已领取生图许可','dispatched']])test('视觉执行者退出回执只在原交接已签收且零许可时结束等待：'+phase,async t=>{
+ const f=await directVisualFixture(t,'visual-worker-exited-'+suffix),grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
+ const failure={operation:'execution-handoff-failed',attemptId:c.attemptId,requestDigest:c.requestDigest,
+  coordinatorThreadId:currentThread,executorId:'controlled-worker',reason:'executor-exited'};
+ if(phase!=='签收前')assert.equal((await f.acknowledge(grant)).httpStatus,200);
+ if(phase==='已领取生图许可'){
+  assert.equal((await f.progress(envelope,directVisualReserve)).application?.executionGranted,true);
+  await f.progress(envelope,directVisualStart);
+  assert.equal((await f.progress(envelope,{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters})).application?.dispatchGranted,true);
+ }
+ assert.equal((await f.progress(envelope,{...failure,requestDigest:'0'.repeat(64)})).httpStatus,409);
+ const result=await f.progress(envelope,failure);
+ if(phase!=='签收后'){
+  assert.equal(result.httpStatus,409);
+  assert.equal((await f.request()).status,phase==='签收前'?'queued':'running');
+  return;
+ }
+ assert.equal(result.status,'failed',result.error);
+ assert.match(result.error,/执行者.*退出.*生图尚未开始/);
+ assert.equal((await f.progress(envelope,failure)).status,'failed');
+ await f.close();const cold=await f.reopen();
+ const status=(await cold.call(f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId)).original;
+ assert.equal(status.state,'failed');assert.equal(status.blocking,false);assert.match(status.message,/生图尚未开始/);
+ assert.notEqual((await f.progress(envelope,directVisualReserve,cold)).application?.executionGranted,true);
+ const replay=await f.progress(envelope,{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters},cold);
+ assert.notEqual(replay.application?.dispatchGranted,true);
+ const project=await cold.call(f.base);
+ assert.equal(project.visualDrafts.attempts[0].dispatchedAt,undefined);assert.equal(project.visualDrafts.candidates.length,0);assert.equal(f.wakes.length,1);
+});
+
+for(const outcome of ['bootstrap-only','business-active','worker-exited','capacity-queued','delivery-lost','late-after-dispatch','native-exit','no-native-capacity'])test('固定生图交接对抗：'+outcome,async t=>{
+ const f=await directVisualFixture(t,'visual-delegation-'+outcome),grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
+ await f.acknowledge(grant);
+ const executorId='00000000-0000-0000-0000-000000000154',marker=`LAYERSCENE_VISUAL_EXECUTOR ${f.requestId} ${c.attemptId}`;
+ const operations=[],output=[],memory=new Map();let task='';
+ const tools={
+  async multi_agent_v1__spawn_agent(input){
+   operations.push('bootstrap');assert.equal(input.fork_context,false);assert.ok(!input.message.includes(f.requestId));
+   return {agent_id:executorId};
+  },
+  async multi_agent_v1__send_input(input){
+   operations.push('task');assert.equal(input.target,executorId);assert.equal(input.interrupt,false);
+   task=input.message;assert.ok(task.startsWith(marker+'\n'));assert.match(task,/临时生图执行者.*本回合|本回合.*临时生图执行者/);
+   assert.match(task,/LAYERSCENE_VISUAL_CAPTURE_CODE/);assert.ok(!task.includes(envelope.callback.token));
+   if(outcome==='delivery-lost')throw Error('受控消息回执丢失');
+   return {submission_id:'sent-once'};
+  },
+  async multi_agent_v1__wait_agent(input){assert.equal(input.timeout_ms,10000);operations.push('startup');
+   return outcome==='business-active'?{status:{},timed_out:true}:{status:{[executorId]:{completed:'工程主聊天已创建。'}}};},
+  async mcp__codex_app__read_thread(input){
+   operations.push('inspect');assert.equal(input.threadId,executorId);assert.equal(input.turnLimit,1);
+   if(outcome==='late-after-dispatch'){
+    await f.progress(envelope,{...directVisualReserve,executorId});await f.progress(envelope,{...directVisualStart,executorId});
+    const allowed=await f.progress(envelope,{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
+    assert.equal(allowed.application?.dispatchGranted,true);
+   }
+   return {structuredContent:{thread:{id:executorId},turns:[{status:'completed',items:[
+    {type:'userMessage',content:[{type:'text',text:outcome==='bootstrap-only'?'准备回合':task}]},
+    ...(outcome==='capacity-queued'?[{type:'commandExecution'}]:[]),{type:'agentMessage',text:'工程主聊天已创建。'},
+   ]}]}};
+  },
+  async exec_command({cmd}){
+   operations.push('finish');
+   const {stdout}=await promisify(execFile)(process.platform==='win32'?'powershell.exe':'/bin/sh',process.platform==='win32'?
+    ['-NoProfile','-NonInteractive','-Command',cmd]:['-c',cmd],{windowsHide:true});return {exit_code:0,output:stdout};
+  },
+ };
+ const execute=(code=grant.visualDelegation.code,available=tools)=>runInNewContext(`(async()=>{${code}\n})()`,{tools:available,
+  load:key=>memory.get(key),store:(key,value)=>memory.set(key,value),text:value=>output.push(value)});
+ if(outcome==='native-exit'||outcome==='no-native-capacity'){
+  await execute(grant.visualDelegation.code,{});
+  const fallback=output[0];assert.equal(fallback.status,'native-tools-required');assert.equal(fallback.marker,marker);
+  if(outcome==='native-exit'){
+   await tools.multi_agent_v1__spawn_agent({fork_context:false,message:fallback.bootstrap});
+   await tools.multi_agent_v1__send_input({target:executorId,interrupt:false,message:marker+'\n'+fallback.workerMessage});
+   await execute(fallback.verifyExitCode.replace('ACTUAL_EXECUTOR_ID',executorId));
+   assert.equal(output.at(-1).status,'handoff-failed');assert.equal((await f.request()).status,'failed');
+   assert.deepEqual(operations,['bootstrap','task','inspect','finish']);
+  }else{
+   await execute(fallback.queueUnavailableCode);
+   assert.equal(output.at(-1).status,'execution-queued');
+   const request=await f.request();assert.equal(request.execution.capacity,0);assert.match(request.execution.queueReason,/缺少可用的临时执行者/);
+   const status=(await f.call(f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId)).original;
+   assert.match(status.message,/缺少可用的临时执行者/);assert.deepEqual(operations,['finish']);
+  }
+  assert.equal((await f.call(f.base)).visualDrafts.attempts[0].dispatchedAt,undefined);
+  return;
+ }
+ await execute();
+ assert.deepEqual(operations,outcome==='delivery-lost'?['bootstrap','task']:['bootstrap','task','startup',
+  ...(outcome==='business-active'?[]:['inspect']),...(['worker-exited','late-after-dispatch'].includes(outcome)?['finish']:[])]);
+ assert.equal(output[0]?.status,({ 'delivery-lost':'handoff-outcome-unconfirmed','worker-exited':'handoff-failed','late-after-dispatch':'rejected' })[outcome]??'handoff-sent');
+ const request=await f.request();
+ assert.equal(request.status,outcome==='worker-exited'?'failed':outcome==='late-after-dispatch'?'running':'queued');
+ await execute();assert.equal(output.at(-1).status,'handoff-already-attempted');assert.equal(operations.filter(item=>item==='task').length,1);
+ assert.equal(f.wakes.length,1);
+});
+
+test('生图交接按原生协作路径核对独立子线程，只有业务回合提前退出才结束原任务',async t=>{
+ const f=await directVisualFixture(t,'visual-native-child'),grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
+ assert.equal((await f.acknowledge(grant)).httpStatus,200);
+ const executorId='/root/visual-native-child',childThreadId='00000000-0000-0000-0000-000000000291',now=Date.now(),marker=`LAYERSCENE_VISUAL_EXECUTOR ${f.requestId} ${c.attemptId}`;
+ const state=new DatabaseSync(join(f.home,'state_5.sqlite'));
+ try{
+  state.exec('ALTER TABLE threads ADD COLUMN source TEXT');
+  state.prepare('INSERT INTO threads VALUES (?,?,?,?,?,?,?)').run(childThreadId,null,'E:\\LayerScene',0,'受控子线程',null,
+   JSON.stringify({subagent:{thread_spawn:{parent_thread_id:currentThread,agent_path:executorId,depth:1}}}));
+ }finally{state.close();}
+ const events=new DatabaseSync(join(f.home,'thread_history_1.sqlite'));
+ try{
+ events.exec('CREATE TABLE thread_turns(thread_id TEXT,turn_id TEXT,status TEXT,rollout_ordinal INTEGER)');
+ const addItem=events.prepare('INSERT INTO thread_items VALUES (?,?,?,?,?,?,?)');
+ const addTurn=events.prepare('INSERT INTO thread_turns VALUES (?,?,?,?)');
+ addTurn.run(childThreadId,'prepare','completed',1);
+ addItem.run(childThreadId,'prepare-message','prepare',now,'agentMessage','{}',1);
+ const output=[],run=(code,tools)=>runInNewContext(`(async()=>{${code}\n})()`,{tools,text:value=>output.push(value)});
+ await run(grant.visualDelegation.code,{});
+ const code=output[0].verifyExitCode.replace('ACTUAL_EXECUTOR_ID',executorId);
+ const shell={async exec_command({cmd}){
+  const {stdout}=await promisify(execFile)(process.platform==='win32'?'powershell.exe':'/bin/sh',process.platform==='win32'?
+   ['-NoProfile','-NonInteractive','-Command',cmd]:['-c',cmd],{windowsHide:true});return {exit_code:0,output:stdout};
+ }};
+ await run(code,shell);assert.equal(output.at(-1).status,'rejected');
+ addTurn.run(childThreadId,'actual','inProgress',2);
+ addItem.run(childThreadId,'business-message','actual',now,'userMessage',JSON.stringify({content:[{type:'text',text:marker+'\n冻结生图业务'}]}),2);
+ await run(code,shell);assert.equal(output.at(-1).status,'rejected');
+ events.exec("UPDATE thread_turns SET status='completed' WHERE turn_id='actual'");
+ addItem.run(childThreadId,'unrelated-tool','actual',now,'commandExecution','{}',3);
+ await run(code,shell);assert.equal(output.at(-1).status,'rejected');
+ events.exec("DELETE FROM thread_items WHERE item_id='unrelated-tool'");
+ await run(code,shell);assert.equal(output.at(-1).status,'handoff-failed');assert.equal((await f.request()).status,'failed');
+ assert.equal((await f.call(f.base)).visualDrafts.attempts[0].dispatchedAt,undefined);
+ }finally{events.close();}
+});
+
+for(const order of ['exit-first','claim-first'])test('生图交接退出和图片许可并发时只有一方生效：'+order,async t=>{
+ const f=await directVisualFixture(t,'visual-exit-permit-'+order),grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
+ await f.acknowledge(grant);await f.progress(envelope,directVisualReserve);await f.progress(envelope,directVisualStart);
+ const exit={operation:'execution-handoff-failed',attemptId:c.attemptId,requestDigest:c.requestDigest,
+  coordinatorThreadId:currentThread,executorId:directVisualReserve.executorId,reason:'executor-exited'};
+ const claim={operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters};
+ const [first,second]=await Promise.all((order==='exit-first'?[exit,claim]:[claim,exit]).map(event=>f.progress(envelope,event)));
+ const latest=await f.request(),issued=[first,second].some(receipt=>receipt.application?.dispatchGranted===true);
+ const attempt=(await f.call(f.base)).visualDrafts.attempts[0];
+ assert.equal(!!attempt.dispatchedAt,issued);
+ assert.equal(latest.status,issued?'running':'failed');
+ assert.equal(f.wakes.length,1);
+});
+
+test('图片许可后的异常回写保留已用账本，重开后仅接收迟到的原图',async t=>{
+ const f=await directVisualFixture(t,'visual-image-tool-unknown'),grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
+ await f.acknowledge(grant);await f.progress(envelope,directVisualReserve);await f.progress(envelope,directVisualStart);
+ const uncertain={operation:'image-call-unconfirmed',attemptId:c.attemptId,requestDigest:c.requestDigest,executorId:directVisualReserve.executorId};
+ const claim={operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters};
+ assert.equal((await f.progress(envelope,uncertain)).httpStatus,409);
+ assert.equal((await f.progress(envelope,claim)).application?.dispatchGranted,true);
+ assert.equal((await f.progress(envelope,{...uncertain,executorId:'foreign-worker'})).httpStatus,409);
+ const report=await f.progress(envelope,uncertain);
+ assert.equal(report.status,'unknown');assert.equal(report.reasonCode,'image-return-unconfirmed');
+ assert.equal(report.responseWait.status,'uncertain');
+ await f.close();const cold=await f.reopen();
+ const status=await cold.call(f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId);
+ assert.match(status.original.message,/已取得生图许可.*未返回/);assert.equal(status.original.retryUnstarted,undefined);
+ const recovery=await cold.call(f.base+'/task-recovery');assert.equal(recovery.tasks.find(task=>task.requestId===f.requestId).budget.usedCalls,1);
+ assert.notEqual((await f.progress(envelope,claim,cold)).application?.dispatchGranted,true);
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),raw=JSON.stringify({image:png.toString('base64')});
+ await writeFile(c.storage.rawResultPath,raw);
+ const result={projectId:c.projectId,pageId:c.pageId,attemptId:c.attemptId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,
+  rawResultPath:c.storage.rawResultPath,rawResultSha256:createHash('sha256').update(raw).digest('hex'),
+  png:{pointer:'/image',encoding:'base64',sha256:createHash('sha256').update(png).digest('hex')}};
+ const late=await cold.call(new URL(envelope.callback.url).pathname,{requestId:f.requestId,targetThreadId:currentThread,status:'completed',
+  response:'同一次返回已补齐',source:{host:'local',interface:'controlled',responseId:'late-image'},result},{Authorization:'Bearer '+envelope.callback.token});
+ assert.equal(late.status,'completed',late.error);assert.equal((await cold.call(f.base)).visualDrafts.candidates.length,1);
+ assert.equal(f.wakes.length,1);
 });
 
 test('主聊天确认当前整体稿原信封后保留排队状态和原提交起八分钟上限',async t=>{
@@ -2165,9 +2349,10 @@ for(const dispatched of [false,true])test('直接整体稿执行者失联后退�
  assert.equal(f.wakes.length,1);
 });
 
-for(const outcome of ['late','pass','failed'])test('已归档视觉稿从独立审核交接继续：'+({late:'审核失联可接收原图迟到审核',pass:'补审通过自动入画布',failed:'补审不通过保留具体原因和原图'}[outcome]),async t=>{
+for(const outcome of ['late','pass','failed','replaced','deleted-layer','append'])test('已归档视觉稿从独立审核交接继续：'+({late:'审核失联可接收原图迟到审核',pass:'补审通过自动入画布',failed:'补审不通过保留具体原因和原图',replaced:'更换原图并删除参考后保留旧稿和审核','deleted-layer':'删除换入的图层后仍保留旧稿和审核',append:'追加独立图层不干扰原稿入画布'}[outcome]),async t=>{
  t.mock.timers.enable({apis:['Date']});
- const f=await directVisualFixture(t,'visual-review-stalled',{canvasLayer:true,audit:true});
+ const replaced=['replaced','deleted-layer'].includes(outcome);
+ const f=await directVisualFixture(t,'visual-review-stalled',{canvasLayer:true,audit:true,sourceSeed:replaced?'references':outcome==='append'?'import':undefined});
  const grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
  assert.ok(c.canvasReview);
  assert.equal((await f.acknowledge(grant)).httpStatus,200);
@@ -2191,7 +2376,8 @@ for(const outcome of ['late','pass','failed'])test('已归档视觉稿从独立�
  assert.doesNotMatch(JSON.stringify(task),/callback|Bearer|工程主聊天已创建/);
  assert.equal(JSON.stringify(task).includes(envelope.callback.token),false);
  const before=await f.call(f.base);
- assert.equal(before.visualDrafts.candidates.length,1);assert.equal(before.pages[0].instances.length,0);
+ const originalCount=outcome==='append'?1:0;
+ assert.equal(before.visualDrafts.candidates.length,1);assert.equal(before.pages[0].instances.length,originalCount);
  assert.deepEqual(await readFile(c.storage.candidatePngPath),png);assert.equal(await readFile(c.storage.rawResultPath,'utf8'),raw);
  const waiting=await f.request();assert.equal(waiting.responseWait.phase,'visual-review');
  const {controlledCanvasReview}=await import('../../test-support/visual-review.js');
@@ -2204,13 +2390,33 @@ for(const outcome of ['late','pass','failed'])test('已归档视觉稿从独立�
   if(outcome==='failed')review.items[blockingCheck.id]={status:'failed',evidence:'主按钮仍采用结构参考中的高亮外框',revisionInstruction:'用风格参考的窄边重绘主按钮'};
   assert.equal((await f.progress(envelope,{...submission,canvasReview:{...review,candidateSha256:'0'.repeat(64)}},cold)).httpStatus,409);
   assert.equal((await f.progress(envelope,{...submission,canvasReview:{...review,reviewerId:directVisualExecutor.executorId}},cold)).httpStatus,409);
-  assert.equal((await cold.call(f.base)).pages[0].instances.length,0);
+  assert.equal((await cold.call(f.base)).pages[0].instances.length,originalCount);
+  const replacement=replaced&&await cold.call(f.base+'/references',{pageId:c.pageId,name:'新原图.png',role:'structure',canvasAction:'replace',png:png.toString('base64')});
+  if(replacement){
+   const removed=await cold.call(f.base+'/reference-presence',{referenceId:replacement.referenceId,deleted:true,revision:replacement.project.revision,operationId:'remove-replacement-reference'});
+   assert.equal(removed.httpStatus,200,removed.error);
+   assert.equal(removed.pages[0].instances[0].id,replacement.instanceId);
+  }
+  if(outcome==='deleted-layer'){
+   const removed=await cold.call(f.base+'/layers',{pageId:c.pageId,ids:[replacement.instanceId],action:'delete'});
+   assert.equal(removed.httpStatus,200,removed.error);assert.equal(removed.pages[0].instances.length,0);
+   assert.equal((await cold.call(f.base+'/save',{})).httpStatus,200);
+   assert.equal((await cold.call(f.base+'/open',{})).pages[0].instances.length,0);
+  }
+  if(outcome==='append')assert.equal((await cold.call(f.base+'/references',{pageId:c.pageId,name:'独立图层.png',role:'structure',canvasAction:'append',png:png.toString('base64')})).httpStatus,200);
   const applied=await f.progress(envelope,submission,cold);
-  assert.equal(applied.application.status,outcome==='pass'?'applied':'review-failed');
+  assert.equal(applied.application.status,replaced?'conflict':{pass:'applied',failed:'review-failed',append:'applied'}[outcome]);
   assert.deepEqual((await f.progress(envelope,submission,cold)).application,applied.application);
   const after=await cold.call(f.base);
   assert.equal(after.visualDrafts.candidates.length,1);
-  assert.equal(after.pages[0].instances.length,outcome==='pass'?1:0);
+  assert.equal(after.pages[0].instances.length,{pass:1,failed:0,replaced:1,'deleted-layer':0,append:3}[outcome]);
+  if(replacement){
+   if(outcome==='replaced')assert.equal(after.pages[0].instances[0].id,replacement.instanceId);
+   assert.equal(after.visualDrafts.candidates[0].canvasReview.status,'pass');
+   assert.equal(after.visualDrafts.candidates[0].canvasPlacement,undefined);
+   const status=(await cold.call(f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId)).original;
+   assert.match(status.message,/已变化.*保留为候选/);
+  }
   if(outcome==='failed')assert.equal(after.visualDrafts.candidates[0].canvasReview.items.find(item=>item.id===blockingCheck.id).evidence,review.items[blockingCheck.id].evidence);
   assert.equal(after.visualDrafts.attempts.filter(attempt=>attempt.dispatchedAt).length,1);
   assert.deepEqual(await readFile(c.storage.candidatePngPath),png);
@@ -2224,12 +2430,16 @@ for(const outcome of ['late','pass','failed'])test('已归档视觉稿从独立�
  t.mock.timers.setTime(Date.parse(waiting.responseWait.expiresAt)+1);
  await f.close();const cold=await f.reopen();
  const latest=(await cold.call(f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId)).original;
- assert.equal(latest.state,'completed');assert.equal(latest.blocking,false);assert.match(latest.message,/原图已保存.*审核/);
+ assert.equal(latest.state,'awaiting_review');assert.equal(latest.blocking,false);assert.match(latest.message,/原图已保存.*审核.*回传/);
+ assert.equal((await cold.call(f.base+'/visual-request-status?pageId='+c.pageId)).original.state,'awaiting_review');
+ const taskState=(await cold.call(f.base+'/task-recovery')).tasks.find(task=>task.requestId===f.requestId);
+ assert.equal(taskState.state,'awaiting_review');assert.match(taskState.result,/等待独立审核回传/);
  assert.equal((await send(cold,archive)).status,'unknown','重复归档不能重启已到期的审核等待');
  assert.equal((await send(cold,{...result,png:{...result.png,sha256:'0'.repeat(64)},canvasReview:controlledCanvasReview(c,sha256)})).httpStatus,409);
  assert.equal((await cold.call(f.base)).pages[0].instances.length,0);
  const audited=await send(cold,{...result,canvasReview:controlledCanvasReview(c,sha256)});
  assert.equal(audited.application.status,'applied');
+ assert.equal((await cold.call(f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId)).original.state,'completed');
  const after=await cold.call(f.base);
  assert.equal(after.visualDrafts.candidates.length,1);assert.equal(after.pages[0].instances.length,1);
  assert.equal(after.visualDrafts.attempts.filter(attempt=>attempt.dispatchedAt).length,1);

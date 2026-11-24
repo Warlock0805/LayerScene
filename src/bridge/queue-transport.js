@@ -27,9 +27,10 @@ const callbackInstructions = [
 
 function planningExecutionInstructions(coordinatorRole, directExecutorPreparation, fixedVisual=false) {
   const directHandoffScope = directExecutorPreparation ? '、本次直接领取回执随附的原执行说明' : '';
+  const visualHandoff=coordinatorRole==='界面设计聊天'?'创建回合只用于准备。随后用原生协作的 followup_task 或 multi_agent_v1 的 send_input 向同一执行者单独交付原任务；创建回执不代表实际任务已开始。':'';
   return [
     `本请求使用planning-execution-v1。targetThreadId及conversation始终是原工程${coordinatorRole}；临时执行者不是用户可见聊天，不建立新职责聊天，不启动Codex CLI/AppServer或另一CODEX_HOME。`,
-    `原${coordinatorRole}仅做短协调：用collaboration.spawn_agent创建fork_turns="none"的临时执行者，仅传本次完整冻结信封${directHandoffScope}、当前治理规则及必要文档路径；保留原requestId、targetThreadId、工程、界面与版本。创建后及时结束本次协调turn，不wait_agent等待完成，让同${coordinatorRole}的下一信封能够被处理。不能将多个queue.submit回执声称为并发。`,
+    `原${coordinatorRole}仅做短协调：用collaboration.spawn_agent创建fork_turns="none"的临时执行者。${visualHandoff}仅传本次完整冻结信封${directHandoffScope}、当前治理规则及必要文档路径；保留原requestId、targetThreadId、工程、界面与版本。交付后及时结束本次协调turn，不wait_agent等待制作完成，让同${coordinatorRole}的下一信封能够被处理。不能将多个queue.submit回执声称为并发。`,
     `capacity 报告当前协调聊天核对的实际临时执行容量，范围1至executionContract.maxConcurrency（当前最多2）。宿主共享占用由服务核对。工具不支持临时执行者时，原${coordinatorRole}认证回写status="running",result={operation:"execution-wait",coordinatorThreadId:原targetThreadId,capacity:0,evidence:"真实容量限制原因"}，服务保持排队；不得静默改路由、串行伪称并发或新增预算。执行者不能另建子执行者来绕过此容量。`,
     ...(directExecutorPreparation??[]),
     ...(fixedVisual?[
@@ -70,9 +71,10 @@ function visualDraftInstructions(callbackInterface = 'codex queue + authenticate
     '保存使用原图片字节和实际返回 JSON。回写 png={pointer:"实际字段指针",encoding:"data-url"或"base64"或"path",sha256:"原PNG字节SHA-256"}。path 只采用完整工具返回中实际存在的绝对 PNG 路径。',
     ...(canvasReview?[
       '取得同一次生图返回后，先发送一次认证完成回写归档原图，在 result 增加 operation:"archive-visual-return"，附同一次返回的完整保存字段和实际来源。收到 application.status="awaiting-canvas-review" 后再开展独立审核。叠境先保存候选，审核通过后才放入画布。保存受阻时沿原回写补存，禁止再次生图。',
-      '核对归档候选对应同一次 png.sha256 后，用 collaboration.spawn_agent、fork_turns="none" 委派全新独立审核者。把归档回执 application.reviewTask.message 原样作为首条任务消息（message）。本次只交接冻结图片与审核范围。生成执行者不担任审核者。审核者不领取图片调用，不接收回写凭据。',
+      '核对归档候选对应同一次 png.sha256 后，用无历史模式创建全新独立审核者，首回合只用于准备并退出。随后用原生协作的 followup_task 或 multi_agent_v1 的 send_input 向同一审核者原样发送 application.reviewTask.message 作为首条任务。创建回执或准备回合结束不算已审核。审核者只接收冻结图片与审核范围，不接收回写凭据或图片许可。',
       ...(gradedReview?['按冻结检查范围判定。failed 用于明确、实质的验收失败，uncertain 用于关键证据不足，advice 用于已满足关键要求且仍可优化。可识别功能符号的保留与可读小字的微差可通过或记为 advice。每个问题归于最直接的检查项；其他项确需引用同一观察时，使用同一个 issueKey（小写字母、数字、连字符，最多 64 字符），只保留一条修订指令。']:[]),
       `审核者核对每张输入及返回的 SHA-256，并实际用 view_image 逐项比较。blocking=false 的项目记录优化建议。每项按实际证据标 pass、failed、uncertain${gradedReview?' 或 advice':''}，且用 evidence 说明位置和原因。发现偏差时用 revisionInstruction 写一句不超过 180 字的可执行指令。实际执行者将原结论放进 result.canvasReview={role:"independent-reviewer",method:"actual-image-comparison",reviewerId:实际独立审核者ID,inputDigest:context.inputDigest,candidateSha256:png.sha256,sourceSha256s:[实际核对的输入图摘要],items:{审核项ID:{status:实际结论,evidence:"具体观察",revisionInstruction:"可执行修订指令，可省略"${gradedReview?',issueKey:"同一问题的标识，可省略"':''}}}}。无法委派或看图时保全同一次原图，省略 canvasReview 并说明原因。本次只执行已授权的图片调用。`,
+      '原请求已经完成且当时没有审核结论时，沿原认证地址用 status="running" 和 result.operation="review-archived-visual" 回传迟到审核。result 携带原 projectId、pageId、attemptId、requestDigest、归档回执的 candidateId 和真实 canvasReview。只补审同一原图，不重复发送 completed，不重新生图。',
     ]:[]),
     `完成回写={requestId,targetThreadId,status:"completed",response:"实际执行说明",source:{host:"实际宿主",interface:"${callbackInterface}",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:"完整原JSON字节SHA-256",png${nativeCapture?',generatedReturn':''}${canvasReview?',canvasReview?':''}}}。`,
     ...(canvasReview?['最终审核沿同一 callback、原图摘要和原来源发送完成回写，移除 operation 字段，附上独立审核结论。审核不可用时可直接回写最终状态并说明原因，叠境保留原候选。']:[]),
@@ -95,6 +97,16 @@ export function currentSessionVisualExecutionInstructions(envelope,acknowledgeme
     ],fixedVisual),
     ...visualDraftInstructions('current-session direct handoff + authenticated HTTP callback',envelope.context,{fixedVisual,handoff:fixedVisual?handoff:undefined,executionContract:envelope.executionContract}),
   ];
+}
+
+export function currentSessionVisualWorkerMessage(envelope,handoff){
+ return [
+  '这条消息交付本回合的唯一任务。你是该次整体视觉稿的临时生图执行者。现在核对并处理下方原请求，直到实际生图、归档和按需委派独立审核，或记录一个确切的停止原因。准备回合已经结束。',
+  '原交接文件路径和摘要 '+JSON.stringify({path:handoff.path,sha256:handoff.sha256,requestId:envelope.requestId,targetThreadId:envelope.targetThreadId}),
+  '使用当前原生执行者身份和这条消息的执行容量上限，实际名额由服务核验。仅从已核对的原交接文件取得冻结输入和限定回写凭据；固定授权脚本核对原信封。执行者应将本次实际工具返回与既有许可逐项对应。',
+  ...artifactInstructionsFor(envelope),
+  ...visualDraftInstructions('current-session direct handoff + authenticated HTTP callback',envelope.context,{fixedVisual:true,handoff,executionContract:envelope.executionContract}),
+ ].join('\n');
 }
 
 export function currentSessionComponentExecutionInstructions(envelope) {
@@ -313,6 +325,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
             ...(visualPreflightSummary?[visualPreflightSummary]:[]),
             ...(wake?['通知指针中的 requestId、targetThreadId 应分别与唤醒信封顶层的 requestId、targetThreadId 一致。currentSessionClaim.requestId 是被唤醒的原请求编号，用于状态查询、领取和核对交接，通常与顶层通知编号不同。']:[]),
             ...(wakeClaimCode?['使用下方 LAYERSCENE_WAKE_CLAIM_CODE 的公开 functions.exec 代码原样执行一次。固定脚本经平台审批，用原通知完成限定的状态查询及至多一次领取。整体视觉稿由脚本核对交接文件并确认接收，成功时返回 handoffConfirmation。审批拒绝或未取得回执时报告原状态并停止。']:[]),
+            ...(wakeClaimCode&&envelope.handoffAcknowledgement?['若签收回执同时具有 handoffConfirmation 和 visualDelegation.code，把后者作为固定 functions.exec 代码原样调用一次。该代码先启动准备回合，再向同一临时执行者独立发送实际任务。若明确返回 native-tools-required，用 collaboration.spawn_agent、fork_turns="none" 照 bootstrap 创建无历史执行者，再用 collaboration.followup_task 向创建回执的同一 task_name 送出 marker、实际 executorId（原 task_name）、capacity 和原样 workerMessage。任务送达且执行者很快结束时，将 verifyExitCode 中 ACTUAL_EXECUTOR_ID 换成原 task_name 后调用一次，由叠境核对实际业务回合和退出。若宿主也没有可用的原生创建或投递工具，只调用一次 queueUnavailableCode 回写等待原因。送达未知时只核对原请求。']:[]),
             '文件包含冻结上下文与本地回写凭据，仅用于此原请求。凭据不展示、不写入工程或备份、不发往其他地址。'+
             (selection?'通知文件的摘要与归属核对通过后，只可再读取并打开原通知的 currentSessionPreparation.challenge.artifact.path 指定的精确挑战文件。打开前核对该文件原字节的 SHA-256 与 artifact.sha256 一致。':
               wake?'领取前仅可读取本条指定的通知文件。同一原请求的本次直接 HTTP 响应返回 claimGranted=true 后，核对交接时仅可读取该响应指定的精确 handoff.path，并核对文件原字节的 SHA-256 是否等于 handoff.sha256。交接核验完成后，若领取响应含 instructions.code，将原诊断的固定公开代码原样调用一次 functions.exec。诊断中的 view_image 只读取已有图片，允许执行且不消耗生图次数。此诊断禁止调用 image_gen。其余业务按原冻结信封的范围、资料和既有批准处理。':'只读该指定文件，')+

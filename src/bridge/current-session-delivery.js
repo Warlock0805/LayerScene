@@ -5,7 +5,8 @@ import {resolve,dirname,join,isAbsolute} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {diagnosticExecution,diagnosticRunner,diagnosticProtocol} from './diagnostic-loader.js';
-import {currentSessionComponentExecutionInstructions,currentSessionVisualExecutionInstructions} from './queue-transport.js';
+import {currentSessionComponentExecutionInstructions,currentSessionVisualExecutionInstructions,currentSessionVisualWorkerMessage} from './queue-transport.js';
+import {visualExecutorDelegation} from './visual-executor-delegation.js';
 import {directHandoffKind} from './direct-handoff.js';
 
 const transactions=new Map();
@@ -230,9 +231,12 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
      await save();
     }
     const handoff={path,sha256:route.digest};
+    const visual=claimGranted&&route.executionProtocol==='planning-execution-v1';
+    const workerHandoff={...handoff,requestId,targetThreadId:envelope.targetThreadId};
     return {sessionId,requestId,claimGranted,handoff,
      ...(claimGranted&&route.diagnosticMessage?.code?{instructions:{tool:'functions.exec',code:route.diagnosticMessage.code}}:{}),
-     ...(claimGranted&&route.executionProtocol==='planning-execution-v1'?{executionInstructions:currentSessionVisualExecutionInstructions(envelope,route.handoffAcknowledgement,{...handoff,requestId,targetThreadId:envelope.targetThreadId})}:{}),
+     ...(visual?{executionInstructions:currentSessionVisualExecutionInstructions(envelope,route.handoffAcknowledgement,workerHandoff),
+      ...(route.handoffAcknowledgement?{visualDelegation:visualExecutorDelegation(workerHandoff,envelope.context,envelope.executionContract,currentSessionVisualWorkerMessage(envelope,workerHandoff))}:{})}:{}),
      ...(claimGranted&&route.handoffAcknowledgement&&route.executionProtocol==='component-image-coordination-v1'?{executionInstructions:currentSessionComponentExecutionInstructions(envelope)}:{}),
      ...(claimGranted&&route.handoffAcknowledgement?{acknowledgement:true}:{}),
     };

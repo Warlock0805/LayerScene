@@ -167,6 +167,16 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   }
   function persistCallback(record, event, application) {
     if(record.context?.kind==='visual-draft'){
+      if(application?.status==='executor-handoff-failed'){
+        finish(record,'failed',{application,reasonCode:'executor-handoff-failed',error:application.message});
+        return record.persisting;
+      }
+      if(application?.status==='image-return-unconfirmed'){
+        clearResponseTimer(record);
+        finish(record,'unknown',{application,reasonCode:'image-return-unconfirmed',error:application.message,
+          responseWait:{...record.responseWait,status:'uncertain'}});
+        return record.persisting;
+      }
       if(application?.dispatchGranted)startVisualWait(record,'visual-return',visualReturnWaitMs);
       if(record.responseWait?.status==='expired'&&['queued','running'].includes(event.status)){
         if(application)finish(record,'unknown',{application});
@@ -471,8 +481,10 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         releaseMutation=await beginMutation?.();
         if(record.acknowledging)await record.acknowledging.catch(()=>{});
         if(record.retrying)await record.retrying;
-        while (record.processing) await record.processing;
+        while (record.processing) await record.processing.catch(error=>{if(record.context?.kind!=='visual-draft')throw error;});
         await settleVisualWait(record);
+        // 视觉等待核对会让出执行权。失败报告和图片许可必须读取彼此提交后的记录。
+        if(record.context?.kind==='visual-draft')while(record.processing)await record.processing.catch(()=>{});
         const wait=record.responseWait;
         if(wait?.directHandoff&&!record.execution?.startedAt&&!terminal(record)){
           if(wait.status==='waiting'&&!(Date.now()<Date.parse(wait.expiresAt))){

@@ -72,6 +72,9 @@ export function canvasReviewIssueRows(review,strictRevision=false){
   return [compound?{...row,issueKey:undefined}:row];
  });
 }
+export function visualCanvasReviewPending(candidate){
+ return !!(candidate?.awaitingCanvasReview||candidate?.canvasReview?.status==='uncertain'&&!canvasReviewEvidenceItems(candidate.canvasReview).length);
+}
 function canvasRevisionSection(review,legacy=false,grouped=false){
  const issues=(grouped?canvasReviewIssueRows(review):review?.items)?.filter(canvasReviewItemCanRevise)??[];
  if(!issues.length)return '';
@@ -243,10 +246,16 @@ export function visualDetailCandidate(project,page,candidateId){
 export const COMPONENT_PAGE_SCOPE='current-pages';
 export function componentPageItems(project){return project.pages.map(page=>({id:page.id,pageId:page.id,name:page.name,relativePath:page.name,status:'imported',pageScope:true}));}
 // 当前界面的源图只用于预览和新任务输入，不作为已拆分组件或已审核图层。
+export function latestPageSourceReference(project,pageId) {
+ const page=project.pages.find(p=>p.id===pageId);
+ return (project.referencePlanning?.references??[]).findLast(ref=>!ref.deletedAt&&ref.source?.kind==='page-source'&&ref.source.pageId===pageId&&
+  (!ref.source.canvasLayer||page?.instances.some(layer=>layer.sourceImage?.referenceId===ref.id||
+   layer.type==='image'&&layer.versionId===ref.source.versionId&&(!ref.source.layerId||layer.id===ref.source.layerId))));
+}
 export function pageSourceImage(project,pageId) {
  const page=project.pages.find(p=>p.id===pageId);if(!page)return null;
  const plan=project.referencePlanning??{},refs=(plan.references??[]).filter(r=>!r.deletedAt),visual=visualPageState(project,pageId);
- const selected=refs.find(r=>r.id===visual.selection?.referenceId),uploaded=[...refs].reverse().find(r=>r.source?.kind==='page-source'&&r.source.pageId===pageId);
+ const selected=refs.find(r=>r.id===visual.selection?.referenceId),uploaded=latestPageSourceReference(project,pageId);
  const recentUpload=uploaded&&(!selected||uploaded.source.createdAt>visual.selection.confirmedAt)?uploaded:null;
  const analysis=(project.continuousCreation?.analyses??[]).find(a=>a.key===project.continuousCreation?.selectedAnalyses?.[pageId]);
  const sourceSelection=analysis?.batchSource??analysis?.dialogueSource,activeSource=sourceSelection&&sourceSelection.visualSelectionId===(visual.selection?.candidateId??null)&&(sourceSelection.pageSourceReferenceId??null)===(uploaded?.id??null)?sourceSelection.referenceId:null;
@@ -255,7 +264,8 @@ export function pageSourceImage(project,pageId) {
  const creation=(project.stylePages?.creations??[]).find(c=>c.pageId===pageId);
  const ids=[activeSource,recentUpload?.id,selected?.id,analysis?.visualBasis?.referenceId,draft?.basis?.visualBasis?.referenceId,visual.input?.structureReferenceId,creation?.structure?.id,imported?.referenceId,uploaded?.id];
 
- const reference=ids.map(id=>refs.find(r=>r.id===id)).find(Boolean)??(project.pages.length===1&&refs.filter(r=>r.role==='structure').length===1?refs.find(r=>r.role==='structure'):null);
+ const standalones=refs.filter(r=>r.role==='structure'&&!r.source?.canvasLayer);
+ const reference=ids.map(id=>refs.find(r=>r.id===id)).find(Boolean)??(project.pages.length===1&&standalones.length===1?standalones[0]:null);
  if(reference)return {kind:'reference',id:reference.id,name:reference.name,width:reference.width,height:reference.height,sha256:reference.sha256};
  const layer=page.instances[0];
  if(page.instances.length===1&&layer.type==='image'&&!visual.candidates.some(c=>project.visualSourceTrash?.includes(c.id)&&c.canvasPlacement?.instanceId===layer.id&&c.canvasPlacement.versionId===layer.versionId)){
@@ -291,7 +301,7 @@ export function currentInterfaceVersionId(project,pageId) {
  const dialogueSource=analysis?.dialogueSource;
  if(dialogueSource&&dialogueSource.visualSelectionId===visualSelection){
   const refs=project.referencePlanning?.references??[];
-  const uploaded=[...refs].reverse().find(item=>!item.deletedAt&&item.source?.kind==='page-source'&&item.source.pageId===pageId);
+  const uploaded=latestPageSourceReference(project,pageId);
   if((uploaded?.id??null)===dialogueSource.pageSourceReferenceId&&refs.some(item=>item.id===dialogueSource.referenceId&&!item.deletedAt))
    return dialogueSource.interfaceVersionId;
   if(uploaded)return uploaded.id;

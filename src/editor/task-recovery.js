@@ -1,6 +1,7 @@
 import {directionReplacementFor} from './direction-replacement.js';
 import {createHash} from 'node:crypto';
 import {deliveredComponentVersion} from './version-reuse.js';
+import {visualCanvasReviewPending} from './page-state.js';
 import {linkedProduction,productionControl,productionControlActions,productionRecords,productionRestartRequired,productionWaitReason} from './workflow-task-control.js';
 const clone=v=>structuredClone(v);
 export async function taskRecovery(project,bridges,{service,drafts=[],assemblies=[]}={}){
@@ -22,7 +23,7 @@ export async function taskRecovery(project,bridges,{service,drafts=[],assemblies
   const visualReview=stage==='visual'?candidate?.preservationReview:null,visualReviewRequired=stage==='visual'&&!!candidate&&!visualPlaced&&(candidate.reviewRequired===true||!!visualReview),visualReviewCurrent=!!visualReview&&visualReview.inputDigest===candidate.inputDigest&&visualReview.candidateSha256===(candidate.effective?.sha256??candidate.sha256),visualReviewFailed=visualReviewRequired&&visualReviewCurrent&&visualReview.status==='failed',visualReviewPending=visualReviewRequired&&(!visualReviewCurrent||!['pass','failed'].includes(visualReview.status));
   const canvasReview=stage==='visual'&&!visualPlaced?candidate?.canvasReview:null;
   revisionRequired||=visualReviewFailed||canvasReview?.status==='failed';
-  const visualReviewIssue=canvasReview?.status==='failed'?'原视觉稿逐项核对未通过，待修订':canvasReview?.status==='uncertain'?'原视觉稿逐项核对待确认':visualReviewFailed?'原视觉稿保留要求未通过，待修订':visualReviewPending?'原视觉稿保留要求待实际审核':null;
+  const visualReviewIssue=canvasReview?.status==='failed'?'原视觉稿逐项核对未通过，待修订':stage==='visual'&&visualCanvasReviewPending(candidate)?'原图已保存，等待独立审核回传':canvasReview?.status==='uncertain'?'独立审核已回传，部分检查仍需核实':visualReviewFailed?'原视觉稿保留要求未通过，待修订':visualReviewPending?'原视觉稿保留要求待实际审核':null;
   const originalVersion=stage==='component'?deliveredComponentVersion(project,item):null;
   const version=stage==='component'?(project.versions??[]).find(v=>v.id===(item.binding?.versionId??candidate?.versionId??(item.deferredApplication?item.deliveredVersionId:originalVersion?.id))):null,g=version?.generation;
   const qualified=!!(version?.sha256&&g&&g.taskId===item.id&&g.requestId===item.requestId&&g.approvalId===item.approval?.id&&g.componentId===item.componentId&&item.contractSha256&&g.contractSha256===item.contractSha256&&(project.components??[]).some(c=>c.id===version.componentId));

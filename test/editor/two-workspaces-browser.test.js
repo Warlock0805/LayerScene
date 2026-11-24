@@ -145,6 +145,7 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  await browser.evaluate(`(()=>{const layout=document.querySelector('#visual-layout-control');layout.value='preserve';layout.dispatchEvent(new Event('change'));})()`);
  await browser.evaluate(`const requirements=document.querySelector('#visual-requirements');requirements.value='暖色签到界面，保留领取按钮';requirements.dispatchEvent(new Event('input'));`);
  await browser.wait(`document.querySelector('#visual-generate-one').getClientRects().length>0 && !document.querySelector('#visual-generate-one').disabled`);
+ assert.equal(await browser.evaluate(`document.querySelector('#visual-quick-budget').value`),'5');
  await click('visual-generate-one');
  for(let attempt=0;attempt<100&&!envelope;attempt++)await delay(20);
  assert.ok(envelope,'受控宿主收到视觉稿请求。'+await browser.evaluate(`document.querySelector('#visual-status').textContent+' '+document.querySelector('#notice').textContent`));
@@ -174,6 +175,7 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  await browser.wait(`document.querySelector('#visual-compare-versions').getClientRects().length>0`);
  await click('visual-revise-image');
  await browser.wait(`document.querySelector('#visual-revision-preview').getClientRects().length>0 && document.querySelector('#visual-input-step').hidden`);
+ assert.equal(await browser.evaluate(`document.querySelector('#visual-revision-budget').value`),'5');
  assert.match(await browser.evaluate(`document.querySelector('#visual-revision-basis').textContent`),/生成版本 1/);
  await browser.evaluate(`(()=>{const field=document.querySelector('#visual-revision-requirements');field.value='按原图恢复文案';field.dispatchEvent(new Event('input'));})()`);
  await browser.wait(`document.querySelector('#visual-revision-attachment-summary').textContent.includes('功能与状态参考：当前原图.png')`);

@@ -1375,7 +1375,7 @@ async function terminalWakeFixture(t,options={}){
 }
 async function fileSnapshot(directory){const entries=await readdir(directory,{withFileTypes:true}),result={};for(const entry of entries){const path=join(directory,entry.name);if(entry.isDirectory())Object.assign(result,await fileSnapshot(path));else if(entry.isFile())result[path]=createHash('sha256').update(await readFile(path)).digest('hex');}return result;}
 
-async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false,audit=false,submitToQueue,hostReady=()=>true,sourceSeed}={}){
+async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false,audit=false,submitToQueue,hostReady=()=>true,sourceSeed,repairLimit}={}){
  const subscription=fromDialogue?controlledSubscription({responses:()=>{
   const type='response.completed',response={id:'resp_visual_plan',status:'completed',output:[{type:'message',role:'assistant',content:[
    {type:'output_text',text:JSON.stringify({advice:['优先显示签到状态'],questions:[]})}
@@ -1405,7 +1405,8 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
  const input=await f.call(base+'/visual-input',{pageId,width:256,height:256,functions:'签到进度和领取反馈',visualRequirements:'蓝灰底色',...(audit?{creationControls:{layout:'change',style:'change'}}:{})});
  assert.equal(input.httpStatus,200,input.error);
  const inputDigest=input.visualDrafts.input.digest;
- const approved=await f.call(base+'/approve-visual',{inputDigest,scope:'当前页面一份整体视觉稿',maxCalls:1,stopCondition:'一张即停',actor:'user',purpose:'production',authorizationEvidence:'受控验收，仅核对调用许可',canvasLayer});
+ const approved=await f.call(base+'/approve-visual',{inputDigest,scope:'当前页面一份整体视觉稿',maxCalls:repairLimit??1,stopCondition:'关键项通过或授权次数用完即停',actor:'user',purpose:'production',authorizationEvidence:'受控验收，仅核对调用许可',canvasLayer,
+  ...(repairLimit?{autoRepair:true,authorizationSource:'local-editor-explicit-confirmation'}:{})});
  assert.equal(approved.httpStatus,200,approved.error);
  const approval=approved.visualDrafts.approvals.at(-1);
  const visualInput={requestId,text,context:{projectId,pageId,inputDigest,approvalId:approval.id}};
@@ -1488,6 +1489,34 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
 const directVisualExecutor={coordinatorThreadId:currentThread,executorId:'/root/controlled-visual-worker',evidence:'受控外部执行者真实名额与开始的边界替身'};
 const directVisualReserve={...directVisualExecutor,capacity:1,operation:'execution-claim'};
 const directVisualStart={...directVisualExecutor,operation:'execution-start'};
+
+test('自动修订沿原绑定直投一次，重复回执不另发',async t=>{
+ const f=await directVisualFixture(t,'auto-repair-routed',{canvasLayer:true,audit:true,repairLimit:2}),grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
+ assert.equal((await f.acknowledge(grant)).httpStatus,200);
+ assert.equal((await f.progress(envelope,directVisualReserve)).application.executionGranted,true);
+ await f.progress(envelope,directVisualStart);
+ assert.equal((await f.progress(envelope,{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters})).application.dispatchGranted,true);
+ const {controlledCanvasReview}=await import('../../test-support/visual-review.js'),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const sha256=createHash('sha256').update(png).digest('hex'),raw=JSON.stringify({image:png.toString('base64')});
+ await writeFile(c.storage.rawResultPath,raw);
+ const result={projectId:c.projectId,pageId:c.pageId,attemptId:c.attemptId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,rawResultPath:c.storage.rawResultPath,
+  rawResultSha256:createHash('sha256').update(raw).digest('hex'),png:{pointer:'/image',encoding:'base64',sha256},
+  canvasReview:controlledCanvasReview(c,sha256,{requirements:{status:'failed',evidence:'缺少领取按钮',revisionInstruction:'恢复领取按钮'}})};
+ const send=()=>f.call(new URL(envelope.callback.url).pathname,{requestId:f.requestId,targetThreadId:currentThread,status:'completed',
+  response:'受控一次图片返回',source:{host:'local',interface:'controlled',responseId:'auto-repair-return'},result},{Authorization:'Bearer '+envelope.callback.token});
+ assert.equal((await send()).application.status,'review-failed');
+ for(let n=0;n<150&&f.wakes.length<2;n++)await new Promise(resolve=>setTimeout(resolve,20));
+ const statusPath=f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId;
+ const status=(await f.call(statusPath)).original;
+ assert.equal(f.wakes.length,2,status?.message);
+ assert.equal(f.wakes[1].targetThreadId,currentThread);
+ assert.equal((await send()).application.status,'review-failed');
+ assert.equal((await f.call(statusPath)).original.requestId,f.wakes[1].currentSessionClaim.requestId);
+ assert.equal(f.wakes.length,2);
+ const attempts=(await f.call(f.base)).visualDrafts.attempts;
+ assert.equal(attempts.length,2);assert.equal(attempts[1].approvalId,attempts[0].approvalId);
+ assert.equal(attempts[1].dispatchedAt,undefined);
+});
 
 for(const [label,oldExecutorId] of [['执行者路径不同','/root/other-visual-worker'],['执行者路径相同',directVisualExecutor.executorId]])
 test('主聊天签收后用本聊天唯一执行者占用宿主剩余名额，另一聊天的未知名额保持原状态：'+label,async t=>{

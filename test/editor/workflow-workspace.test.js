@@ -78,7 +78,7 @@ test('没有参考图的一键生图结束后可按原需求再提交，每个�
  assert.notEqual(envelopes[1].requestId,envelopes[0].requestId);
  assert.notEqual(envelopes[1].context.approvalId,envelopes[0].context.approvalId);
  assert.equal(envelopes[1].context.parameters.prompt,parameters.prompt);
- assert.equal(envelopes[1].context.approval.maxCalls,1);
+ assert.equal(envelopes[1].context.approval.maxCalls,5);
 });
 
 test('截图保留风格布局时同一自然语言输入可明确修改文案，冻结原图与修改要求',async t=>{
@@ -143,6 +143,85 @@ async function completeVisual(origin,envelope,{items={},omitReview=false,generat
  return result;
 }
 
+test('默认最多五次，独立审核阻断后自动沿用同一批准修订，审核通过后停止并入画布',async t=>{
+ const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ $('#page-source-file').files=[{name:'原图.png',size:png.length,png:png.toString('base64')}];
+ await $('#page-source-file').onchange();await page.idle();await page.click('#visual-button');
+ assert.equal($('#visual-quick-budget').value,'5');
+ $('#visual-requirements').value='保留布局，将按钮改为暖木材质';
+ await page.click('#visual-generate-one');assert.equal(envelopes.length,1,$('#visual-status').textContent);
+ const first=envelopes[0],initial=first.context.approval;
+ assert.equal(initial.maxCalls,5);
+ await completeVisual(origin,first,{items:{requirements:{status:'failed',evidence:'领取入口缺失',revisionInstruction:'恢复右下角领取入口'}}});
+ for(let n=0;n<150&&envelopes.length<2;n++)await new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(envelopes.length,2);
+ const saved=service.current(project.id).visualDrafts.candidates[0],next=envelopes[1];
+ assert.equal(next.context.approvalId,initial.id);
+ assert.equal(next.context.parameters.referenced_image_paths[0],saved.path);
+ assert.match(next.context.parameters.prompt,/恢复右下角领取入口/);
+ assert.equal(service.current(project.id).pages[0].instances.length,0);
+ const finished=await completeVisual(origin,next);assert.equal(finished.application.status,'applied');
+ await page.poll();assert.equal(envelopes.length,2);
+ assert.equal(service.current(project.id).pages[0].instances.length,1);
+ assert.match($('#visual-original-status').textContent,/已用 2.*5|第 2.*放入/);
+ await page.click('#visual-revise-image');assert.equal($('#visual-revision-budget').value,'5');
+});
+
+test('修订次数包含首张，耗尽后保留候选与原画布，多次核对也不重派',async t=>{
+ const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const pageState=()=>service.current(project.id).pages[0];
+ await page.click('#visual-button');$('#visual-requirements').value='暖木奖励界面';
+ await page.click('#visual-generate-one');await completeVisual(origin,envelopes[0]);await page.poll();
+ const originalLayer=pageState().instances[0];
+ await page.click('#visual-revise-image');$('#visual-revision-requirements').value='将右下角领取按钮改为暗铜';
+ $('#visual-revision-budget').value='2';await page.click('#visual-submit-revision');
+ const first=envelopes[1];assert.equal(first.context.approval.maxCalls,2);
+ const finding={requirements:{status:'failed',evidence:'右下角领取按钮仍为亮金',revisionInstruction:'把领取按钮换为暗铜'},
+  'material-consistency':{status:'advice',evidence:'背景木纹稍密',revisionInstruction:'减少背景木纹'}};
+ await completeVisual(origin,first,{items:finding});
+ for(let n=0;n<150&&envelopes.length<3;n++)await new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(envelopes.length,3);
+ const second=envelopes[2];assert.equal(second.context.approvalId,first.context.approvalId);
+ assert.match(second.context.parameters.prompt,/把领取按钮换为暗铜/);
+ assert.doesNotMatch(second.context.parameters.prompt,/减少背景木纹/);
+ await completeVisual(origin,second,{items:finding});await page.poll();await page.poll();
+ assert.equal(envelopes.length,3);assert.deepEqual(pageState().instances,[originalLayer]);
+ assert.match($('#visual-original-status').textContent,/已用 2 \/ 2.*用完.*最后一张已保留/);
+});
+
+test('有具体阻断但仍有关键项待核实时，保留首张并停止自动修订',async t=>{
+ const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');$('#visual-requirements').value='横版木质奖励界面';
+ await page.click('#visual-generate-one');
+ await completeVisual(origin,envelopes[0],{items:{requirements:{status:'failed',evidence:'领取入口缺失'},layout:{status:'uncertain',evidence:'主操作区位置尚无法核对'}}});
+ await page.poll();await page.poll();
+ assert.equal(envelopes.length,1);assert.equal(service.current(project.id).pages[0].instances.length,0);
+ assert.match($('#visual-original-status').textContent,/已用 1 \/ 5.*关键审核项待核实/);
+});
+
+test('排队中的自动修订遇到更换原图时停止，保留已用的一次和原候选',async t=>{
+ const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');$('#visual-requirements').value='暖木奖励界面';
+ await page.click('#visual-generate-one');
+ await completeVisual(origin,envelopes[0],{items:{requirements:{status:'failed',evidence:'领取入口缺失'}}});
+ for(let n=0;n<150&&envelopes.length<2;n++)await new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(envelopes.length,2);
+ const next=envelopes[1],c=next.context;
+ await page.click('#visual-back');await page.click('#page-source-choose');
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ $('#page-source-file').files=[{name:'更换原图.png',size:png.length,png:png.toString('base64')}];
+ await $('#page-source-file').onchange();await page.idle();
+ const response=await fetch(next.callback.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${next.callback.token}`},
+  body:JSON.stringify({requestId:next.requestId,targetThreadId:next.targetThreadId,status:'running',result:{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters}})});
+ const value=await response.json();assert.equal(response.status,200,JSON.stringify(value));
+ assert.equal(value.status,'failed');assert.equal(value.application.dispatchGranted,false);
+ const state=service.current(project.id);assert.equal(state.visualDrafts.attempts.filter(attempt=>attempt.dispatchedAt).length,1);
+ assert.equal(state.visualDrafts.candidates.length,1);assert.equal(state.pages[0].instances[0].name,'更换原图.png');
+ await page.click('#visual-button');await page.poll();
+ assert.match($('#visual-original-status').textContent,/已用 1 \/ 5.*原图、需求或主聊天已变化/);
+});
+
 test('保留图标和文字的要求不会增加重绘验收，文案替换仍通过可见内容核对',()=>{
  const {checks}=canvasRestyleReview({visualRequirements:'整体改为暗铜风格，保留原图标；文字改为新手福利。'},[]);
  assert.deepEqual(checks.filter(check=>check.blocking).map(check=>check.id),['layout','requirements']);
@@ -162,6 +241,10 @@ test('重绘审核以实际改动和功能身份为准，把可读的小字微�
  const lettering={status:'advice',evidence:'主要文字风格已调整，可读进度数字仍可优化字形。'};
  assert.equal(evaluate({lettering}).status,'pass');
  assert.equal(evaluate({lettering,requirements:{status:'failed',evidence:'蓝盔持盾小兵被画成带轮器械。'}}).status,'failed');
+ context.autoRepairOf='previous-reviewed-request';
+ assert.equal(evaluate({requirements:{status:'advice',evidence:'领取入口尚须核对。'}}).status,'uncertain');
+ assert.equal(evaluate({'material-consistency':{status:'advice',evidence:'铜边光泽可再收一些。'}}).status,'pass');
+ delete context.autoRepairOf;
  context.canvasReview={...review,protocol:'canvas-restyle-review-v2'};
  assert.equal(evaluate({lettering}).status,'uncertain');
 });
@@ -329,6 +412,7 @@ test('双参考换题材允许调整布局，风格偏离或旧题材残留均�
  $('#visual-text-control').value='change';$('#visual-text-control').onchange();
  const requirement='修改兔年大吉为“新手福利”，所有图标、士兵、文字、背景都进行修改为符合“传奇”题材。';
  $('#visual-requirements').value=requirement;
+ $('#visual-quick-budget').value='1';
  $('#visual-requirements').oninput();await page.click('#visual-generate-one');
  assert.equal(envelopes.length,1,$('#visual-status').textContent);
  const {context}=envelopes[0],{prompt,referenced_image_paths:paths}=context.parameters;
@@ -374,6 +458,7 @@ test('双参考换题材允许调整布局，风格偏离或旧题材残留均�
   }
   const hasStyle=envelopes.length===2;
   $('#visual-revision-requirements').value='修正审核指出的问题，保留其余内容。';$('#visual-revision-requirements').oninput();
+  $('#visual-revision-budget').value='1';
   await page.click('#visual-submit-revision');
   const next=envelopes.at(-1).context;
   assert.equal(next.creationSourceCandidate.id,base.id);
@@ -421,6 +506,7 @@ test('换风格生图仅在关键项不通过时阻止入画布，返修指令�
  await $('#visual-reference-upload').onchange();await page.idle();
  $('#visual-layout-control').value='preserve';$('#visual-layout-control').onchange();
  $('#visual-requirements').value='保留布局，按参考图重绘所有图标、关卡地块、士兵和字形，兔年大吉改为新手福利。';$('#visual-requirements').oninput();
+ $('#visual-quick-budget').value='1';
  await page.click('#visual-generate-one');assert.equal(envelopes.length,1);
  const first=envelopes[0],context=first.context;
  assert.match(context.parameters.prompt,/关键功能控件.*外框位置和宽高/);

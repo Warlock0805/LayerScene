@@ -75,6 +75,10 @@ export function canvasReviewIssueRows(review,strictRevision=false){
 export function visualCanvasReviewPending(candidate){
  return !!(candidate?.awaitingCanvasReview||candidate?.canvasReview?.status==='uncertain'&&!canvasReviewEvidenceItems(candidate.canvasReview).length);
 }
+export function canvasReviewHasUnconfirmedRequirements(review,context){
+ const strictRevision=context?.input?.revisionOf||context?.autoRepairOf;
+ return review?.items.some(item=>item.blocking!==false&&(item.status==='uncertain'||strictRevision&&item.status==='advice'))??false;
+}
 function canvasRevisionSection(review,legacy=false,grouped=false){
  const issues=(grouped?canvasReviewIssueRows(review):review?.items)?.filter(canvasReviewItemCanRevise)??[];
  if(!issues.length)return '';

@@ -1010,7 +1010,7 @@ test('一键生图预检受阻后留在生图结果，核对通过可继续同�
  await page.click('#visual-submit');
  const request=await dispatchedText(f,'生成已确认范围的一份整体视觉稿');
  assert.equal(request.requestId,draft.operation.input.requestId);
- assert.equal(request.context.approval.maxCalls,1);
+ assert.equal(request.context.approval.maxCalls,5);
  assert.equal(request.context.approval.canvasLayer,true);
  assert.equal(f.envelopes.length,count+1);
 });
@@ -1052,7 +1052,7 @@ test('一键生图使用已选原图，检查主聊天期间移动画布图层�
  const result=await f.call(new URL(probe.callback.url).pathname,{operationId,digest},{authorization:'Bearer '+probe.callback.token});
  assert.equal(result.status,200,JSON.stringify(result.value));
  const request=await dispatched(f,draft.operation.input.requestId);
- assert.equal(request.context.approval.maxCalls,1);
+ assert.equal(request.context.approval.maxCalls,5);
  assert.equal(request.context.structureReference.name,'界面原图.png');
  assert.equal(f.service.current(p.id).pages[0].instances.find(item=>item.id===layer.id).x,2);
  assert.equal(f.envelopes.length,count+2);

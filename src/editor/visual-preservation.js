@@ -152,7 +152,8 @@ export function canvasRestyleReviewResult(context,candidateSha256,executorId,val
    ...(validKey(issueKey)?{issueKey}:{}),...(duplicateIssueKeys?{duplicateIssueKeys}:{})};
  });
  const required=items.filter(item=>item.blocking!==false);
+ const strictRevision=!!(context.input?.revisionOf||context.autoRepairOf);
  const status=required.some(item=>item.status==='failed')?'failed':
-  required.every(item=>item.status==='pass'||!context.input?.revisionOf&&item.status==='advice')?'pass':'uncertain';
+  required.every(item=>item.status==='pass'||!strictRevision&&item.status==='advice')?'pass':'uncertain';
  return {status,inputDigest:context.inputDigest,candidateSha256,sourceSha256s:requiredDigests,...(valid?{reviewerId:value.reviewerId.trim()}:{}),items};
 }

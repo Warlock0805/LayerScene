@@ -46,7 +46,7 @@ test('单图生图在上传并填写需求后一次点击，把同一返回保�
  assert.equal(f.envelopes.length,1,page.$('#visual-status')?.textContent);
  const [e]=f.envelopes,c=e.context;
  assert.equal(c.approval.canvasLayer,true);
- assert.equal(c.approval.maxCalls,1);
+ assert.equal(c.approval.maxCalls,5);
  assert.ok(c.input.structureReferenceId);
  assert.equal((await f.callback(e,'running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters})).status,200);
  const raw=JSON.stringify({image:png.toString('base64')});

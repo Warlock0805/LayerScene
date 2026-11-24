@@ -8,6 +8,7 @@ import {createHash} from 'node:crypto';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {digest} from '../../src/editor/reference-planning.js';
 import {canvasRestyleReview,canvasRestyleReviewResult} from '../../src/editor/visual-preservation.js';
+import {canvasReviewIssueRows} from '../../src/editor/page-state.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {openEditorPage as openEditorPageWithGuide} from '../../test-support/editor-page.js';
 
@@ -163,6 +164,21 @@ test('重绘审核以实际改动和功能身份为准，把可读的小字微�
  assert.equal(evaluate({lettering,requirements:{status:'failed',evidence:'蓝盔持盾小兵被画成带轮器械。'}}).status,'failed');
  context.canvasReview={...review,protocol:'canvas-restyle-review-v2'};
  assert.equal(evaluate({lettering}).status,'uncertain');
+});
+
+test('审核展示折叠历史重复项并保留独有阻断和待核实项',()=>{
+ const blocker={id:'requirements',status:'failed',blocking:true,issueKey:'title',evidence:'标题仍用旧文案。'};
+ const duplicate={id:'prior-issues',status:'failed',blocking:true,issueKey:'title',evidence:'原问题复核确认标题沿用旧文案。'};
+ const optional={id:'material-consistency',status:'failed',blocking:false,evidence:'铜边高光偏亮。'};
+ const pending={id:'revision-scope',status:'advice',blocking:true,evidence:'还需核对圈选外围。'};
+ const rows=items=>canvasReviewIssueRows({reviewerId:'受控审核者',items},true);
+ assert.deepEqual(rows([duplicate,blocker,optional,pending]).map(({id,outcome})=>[id,outcome]),[
+  ['requirements','blocking'],['revision-scope','pending'],['material-consistency','advice'],
+ ]);
+ assert.deepEqual(rows([blocker,{...duplicate,duplicateIssueKeys:['title','flag-count']},optional]).map(row=>row.id),
+  ['requirements','prior-issues','material-consistency'],'复核仍有独有阻断原因时保留');
+ assert.deepEqual(rows([optional,{...optional,id:'lighting-hierarchy',evidence:' 铜边高光偏亮 '}]).map(row=>row.id),
+  ['material-consistency'],'旧回执无问题编号时合并相同的观察');
 });
 
 test('修订按要求预览和发送原图、风格或结构参考，移除与手动选择优先',async t=>{
@@ -339,12 +355,13 @@ test('双参考换题材允许调整布局，风格偏离或旧题材残留均�
  assert.equal(context.canvasReview.checks.find(check=>check.id==='style').blocking,true);
  assert.match(context.canvasReview.checks.find(check=>check.id==='requirements').requirement,/题材.*标题.*角色.*关卡地块.*背景/);
  const current=()=>service.current(project.id);
- const rejectAttempt=async(items)=>{
+ const rejectAttempt=async(items,assertReview)=>{
   const result=await completeVisual(origin,envelopes.at(-1),{generatedImagesRoot,items});
   assert.equal(result.application.status,'review-failed');await page.poll();
   const base=current().visualDrafts.candidates.at(-1);
   assert.equal(current().pages[0].instances.length,0);
   assert.match($('#visual-canvas-review').textContent+$('#visual-canvas-review').querySelector('h3').textContent,/未通过/);
+  assertReview?.($('#visual-canvas-review').querySelectorAll('li').map(item=>item.textContent),base.canvasReview);
   await page.click('#visual-revise-image');
   assert.match($('#visual-revision-preview').src,new RegExp(base.id));
   assert.equal($('#visual-revision-requirements').value,'');
@@ -372,7 +389,19 @@ test('双参考换题材允许调整布局，风格偏离或旧题材残留均�
   layout:{status:'failed',evidence:'主操作区挪到了资源区上方。'}});
  assert.equal(envelopes.length,2);
  assert.doesNotMatch(envelopes[1].context.parameters.prompt,/结构参考|外框对齐底图|新手福利|光轨。作为/);
- await rejectAttempt({requirements:{status:'failed',evidence:'保留了三国专属关卡标题与武将形象。'}});
+ await rejectAttempt({
+  requirements:{status:'failed',evidence:'关卡标题仍是赤壁之战。',issueKey:'campaign-title'},
+  'revision-scope':{status:'failed',evidence:'底栏抽卡正卡上的募字被替换。',issueKey:'bottom-card'},
+  'prior-issues':{status:'failed',evidence:'复核重复记录了关卡标题和抽卡卡面。',duplicateIssueKeys:['campaign-title','bottom-card']},
+  'lighting-hierarchy':{status:'failed',evidence:'福利入口的高光还可略收。',issueKey:'bonus-light'},
+ },(rows,review)=>{
+  assert.equal(rows.filter(row=>row.startsWith('阻止入画布')).length,2);
+  assert.equal(rows.filter(row=>row.startsWith('优化建议')).length,1);
+  assert.ok(rows.some(row=>row.startsWith('阻止入画布')&&row.includes('赤壁之战')));
+  assert.ok(rows.some(row=>row.startsWith('优化建议')&&row.includes('福利入口')));
+  assert.ok(!rows.some(row=>row.includes('复核重复记录')));
+  assert.deepEqual(review.items.find(item=>item.id==='prior-issues').duplicateIssueKeys,['campaign-title','bottom-card']);
+ });
  assert.equal(envelopes.length,3);
  const passed=await completeVisual(origin,envelopes[2],{generatedImagesRoot,items:{
   layout:{status:'pass',evidence:'顶部与中央区域关系符合参考，中央区内部重新布局，功能可见且控件无重叠。'},
@@ -412,6 +441,7 @@ test('换风格生图仅在关键项不通过时阻止入画布，返修指令�
  assert.equal(current().visualDrafts.candidates[0].canvasReview.status,'failed');
  assert.equal($('#visual-canvas-review').hidden,false);
  assert.ok($('#visual-canvas-review').querySelectorAll('li').some(item=>item.textContent.includes(evidence)));
+ assert.equal($('#visual-canvas-review').querySelectorAll('li').filter(item=>item.textContent.includes('徽章')||item.textContent.includes(evidence)).length,1);
  await page.click('#visual-revise-image');
  assert.equal($('#visual-revision-requirements').value,'');
  await page.click('#visual-adopt-review');

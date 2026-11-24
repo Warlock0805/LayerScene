@@ -55,7 +55,7 @@ function archivedCanvasReviewTask(record,candidate){
   images:c.canvasReview.images,checks:c.canvasReview.checks};
  return {kind:'archived-visual-review',imageCalls:0,message:[
   '你在本回合负责独立视觉审核。当前审核任务对应用户已批准并已归档的整体视觉稿，本回合的授权范围是只读查看以下冻结图片并返回逐项结论。',
-  '核对候选与每张参考图的 SHA-256，再用 view_image 实际逐张查看。按 checks 给出每项 status（pass、failed、uncertain 或 advice）和实际观察 evidence，必要时给出最多 180 字的 revisionInstruction。同一偏差可共用 issueKey。',
+  '核对候选与每张参考图的 SHA-256，再用 view_image 实际逐张查看。按 checks 给出每项 status（pass、failed、uncertain 或 advice）和实际观察 evidence，必要时给出最多 180 字的 revisionInstruction。同一处可独立修订的偏差在相关检查项使用相同的 issueKey。原审核复核项 prior-issues 只重复其他检查中已列出的偏差时，填写 duplicateIssueKeys，列出这些问题的 issueKey。若仍有仅该项发现的问题，请明确写出具体偏差。',
   '返回 JSON，包含 role=independent-reviewer、method=actual-image-comparison、实际 reviewerId、inputDigest、candidateSha256、已实际核对的 sourceSha256s 与按检查编号组织的 items。仅在此回合回复审核结果。图片调用上限为 0，文件与画布操作由叠境处理。',
   JSON.stringify(scope),
  ].join('\n')};

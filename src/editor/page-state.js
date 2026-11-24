@@ -42,8 +42,38 @@ const regionalRevisionDefaults={
  characters:'按本次风格要求重绘指定角色与士兵的形象、装备和材质，保留玩法职责。',
 };
 export const canvasReviewItemCanRevise=item=>item.status==='failed'||item.status==='advice';
-function canvasRevisionSection(review,legacy=false){
- const issues=review?.items?.filter(canvasReviewItemCanRevise)??[];
+export const missingCanvasReviewEvidence='缺少对照原图与本次返回的独立核对记录。';
+export function canvasReviewEvidenceItems(review){
+ return review?.reviewerId?(review.items??[]).filter(item=>item.evidence&&item.evidence!==missingCanvasReviewEvidence):[];
+}
+export function canvasReviewIssueRows(review,strictRevision=false){
+ const rows=canvasReviewEvidenceItems(review).map(item=>{
+  const required=item.blocking!==false;
+  const outcome=item.status==='pass'?'passed':
+   required&&item.status==='failed'?'blocking':
+   required&&(item.status==='uncertain'||strictRevision&&item.status==='advice')?'pending':
+   item.status==='uncertain'?'optional':'advice';
+  return {...item,outcome};
+ });
+ const order={blocking:0,pending:1,advice:2,optional:3,passed:4};
+ const direct=rows.filter(row=>row.id!=='prior-issues'&&row.issueKey&&row.outcome!=='passed');
+ const reportedKeys=new Set(),reportedEvidence=new Map();
+ return rows.toSorted((a,b)=>order[a.outcome]-order[b.outcome]||Number(a.id==='prior-issues')-Number(b.id==='prior-issues')).flatMap(row=>{
+  if(row.outcome==='passed')return [row];
+  const compound=row.id==='prior-issues'&&row.duplicateIssueKeys?.length;
+  if(compound&&row.duplicateIssueKeys.every(key=>direct.some(item=>item.issueKey===key&&order[item.outcome]<=order[row.outcome])))return [];
+  const key=compound?undefined:row.issueKey;
+  const evidence=row.evidence.replace(/\s+/g,' ').trim().replace(/[。.!！?？]$/,'');
+  const already=reportedEvidence.get(evidence);
+  if(key?reportedKeys.has(key)||already?.has(undefined):already)return [];
+  if(key)reportedKeys.add(key);
+  if(already)already.add(key);
+  else reportedEvidence.set(evidence,new Set([key]));
+  return [compound?{...row,issueKey:undefined}:row];
+ });
+}
+function canvasRevisionSection(review,legacy=false,grouped=false){
+ const issues=(grouped?canvasReviewIssueRows(review):review?.items)?.filter(canvasReviewItemCanRevise)??[];
  if(!issues.length)return '';
  const blockingFailure=item=>item.status==='failed'&&item.blocking!==false;
  const items=legacy?issues:issues.toSorted((a,b)=>Number(blockingFailure(b))-Number(blockingFailure(a)));
@@ -63,12 +93,12 @@ export function visualRevisionParts(value,candidates,review){
  let requirements=value??'',priorReview;
  for(const candidate of candidates){
   const prior=candidate.canvasReview;
-  for(const section of new Set([canvasRevisionSection(prior,true),canvasRevisionSection(prior)])){
+  for(const section of new Set([canvasRevisionSection(prior,true),canvasRevisionSection(prior),canvasRevisionSection(prior,false,true)])){
    if(!section||!requirements.includes(section))continue;
    requirements=requirements.replaceAll(section,'');priorReview=prior;
   }
  }
- return {requirements:requirements.trim(),revision:canvasRevisionSection(review??priorReview)};
+ return {requirements:requirements.trim(),revision:canvasRevisionSection(review??priorReview,false,true)};
 }
 export function visualPageState(project,pageId) {
  const s={approvals:[],attempts:[],requests:[],candidates:[],...project.visualDrafts};

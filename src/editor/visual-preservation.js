@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { digest } from './reference-planning.js';
-import { visualPreservationFormDefaults, visualRegionalLayoutLabel } from './page-state.js';
+import { missingCanvasReviewEvidence, visualPreservationFormDefaults, visualRegionalLayoutLabel } from './page-state.js';
 
 export const preservationKeys=['layout','text','values','overlay','artwork','changeArea'];
 export const visualArtifact=candidate=>candidate?.effective?{...candidate,...candidate.effective}:candidate;
@@ -137,15 +137,19 @@ export function canvasRestyleReviewResult(context,candidateSha256,executorId,val
   typeof value.reviewerId==='string'&&value.reviewerId.trim()&&value.reviewerId.trim()!==executorId&&
   value.inputDigest===context.inputDigest&&value.candidateSha256===candidateSha256&&Array.isArray(value.sourceSha256s)&&value.sourceSha256s.every(sha=>typeof sha==='string')&&
   isDeepStrictEqual([...new Set(value.sourceSha256s)].sort(),requiredDigests);
+ const validKey=key=>typeof key==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(key);
  const items=checks.map(({id,label,blocking})=>{
   const item=valid&&value.items?.[id];
   const check={id,label,...(typeof blocking==='boolean'?{blocking}:{})};
   if(!item||!statuses.includes(item.status)||typeof item.evidence!=='string'||!item.evidence.trim()||item.evidence.length>2000)
-   return {...check,status:'uncertain',evidence:'缺少对照原图与本次返回的独立核对记录。'};
+   return {...check,status:'uncertain',evidence:missingCanvasReviewEvidence};
   const needsRevision=item.status==='failed'||item.status==='advice';
   const revisionInstruction=needsRevision&&typeof item.revisionInstruction==='string'?item.revisionInstruction.replace(/\s+/g,' ').trim():'';
   const issueKey=allowAdvice&&needsRevision&&typeof item.issueKey==='string'?item.issueKey.trim().toLowerCase():'';
-  return {...check,status:item.status,evidence:item.evidence.trim(),...(revisionInstruction&&revisionInstruction.length<=180?{revisionInstruction}:{}),...(/^[a-z0-9][a-z0-9-]{0,63}$/.test(issueKey)?{issueKey}:{})};
+  const duplicateIssueKeys=allowAdvice&&id==='prior-issues'&&item.status!=='pass'&&Array.isArray(item.duplicateIssueKeys)&&
+   item.duplicateIssueKeys.length>0&&item.duplicateIssueKeys.length<=20&&item.duplicateIssueKeys.every(validKey)?[...new Set(item.duplicateIssueKeys)]:null;
+  return {...check,status:item.status,evidence:item.evidence.trim(),...(revisionInstruction&&revisionInstruction.length<=180?{revisionInstruction}:{}),
+   ...(validKey(issueKey)?{issueKey}:{}),...(duplicateIssueKeys?{duplicateIssueKeys}:{})};
  });
  const required=items.filter(item=>item.blocking!==false);
  const status=required.some(item=>item.status==='failed')?'failed':

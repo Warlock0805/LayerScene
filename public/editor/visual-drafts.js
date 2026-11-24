@@ -1,7 +1,7 @@
 import {createImagePicker,referenceImageOption} from './image-picker.js';
 import { initScopedReferences,readEditorPng } from './scoped-references.js';
 import { preserveDetails } from './disclosure-state.js';
-import { canvasReviewItemCanRevise,latestCanvasVisual,legacyVisualScreenshotFunctions,matchesVisualDetailSource,pageSourceImage,requiresCanvasRestyleReview,stoppedProductionApprovalMessage,visualApprovalStopped,visualDetailCandidate,visualDetailForkFor,visualFunctionsForSource,visualPageState,visualPreservationFormDefaults,visualRevisionParts,visualRevisionReferenceLabels,visualRevisionReferencePlan,visualScreenshotFunctions,visualStoppedBeforeExecution,visualUnresolvedAttempt,visualVersionNumber } from './page-state.js';
+import { canvasReviewIssueRows,canvasReviewItemCanRevise,latestCanvasVisual,legacyVisualScreenshotFunctions,matchesVisualDetailSource,pageSourceImage,requiresCanvasRestyleReview,stoppedProductionApprovalMessage,visualApprovalStopped,visualDetailCandidate,visualDetailForkFor,visualFunctionsForSource,visualPageState,visualPreservationFormDefaults,visualRevisionParts,visualRevisionReferenceLabels,visualRevisionReferencePlan,visualScreenshotFunctions,visualStoppedBeforeExecution,visualUnresolvedAttempt,visualVersionNumber } from './page-state.js';
 import { createDetailTarget, visualDetailSourceConflict } from './detail-target.js';
 import { renderPagePreview } from './export-panel.js';
 import { workflowPreflightDetails } from './business-operation.js';
@@ -513,12 +513,13 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   canvasReviewPanel.hidden=!candidate||creationMode.value!=='visual-draft';
   if(canvasReviewPanel.hidden)return;
   const review=candidate.canvasReview;
-  const advice=review.items.some(item=>item.status==='advice'||item.blocking===false&&item.status!=='pass');
-  canvasReviewHeading.textContent=({pass:advice?'关键项通过，有优化建议':'逐项核对通过',failed:'逐项核对未通过',uncertain:'逐项核对待确认'})[review.status];
-  canvasReviewItems.replaceChildren(...review.items.map(item=>{
-   const status=item.blocking===false&&item.status==='failed'?'优化建议':({pass:'通过',failed:'未通过',uncertain:'待确认',advice:'优化建议'})[item.status];
-   return el('li',`${item.label} · ${status} · ${item.evidence}`);
-  }));
+  const attempt=visualPageState(getProject(),pageId).attempts.find(a=>a.id===candidate.attemptId);
+  const items=canvasReviewIssueRows(review,!!attempt?.context?.input?.revisionOf);
+  canvasReviewHeading.hidden=canvasReviewItems.hidden=!items.length;
+  const advice=items.some(item=>item.outcome==='advice');
+  canvasReviewHeading.textContent=items.length?({pass:advice?'关键项通过，有优化建议':'逐项核对通过',failed:'逐项核对未通过',uncertain:'逐项核对仍有待核实项'})[review.status]:'';
+  const labels={blocking:'阻止入画布',pending:'待核实，暂缓入画布',advice:'优化建议',optional:'可选核对',passed:'通过'};
+  canvasReviewItems.replaceChildren(...items.map(item=>el('li',`${labels[item.outcome]} · ${item.label} · ${item.evidence}`)));
   canvasReviewImage.href=`${base()}/visual-original-images/${candidate.id}`;
  }
  function approvalFor(s){if(batchResult())return s.approvals.find(a=>a.id===resultContext.range.approvalId&&a.inputDigest===s.input?.digest);if(resultContext){const candidate=s.candidates.find(c=>c.id===choice.value)??s.candidates.find(c=>c.id===resultContext.candidateId);return s.approvals.find(a=>a.id===candidate?.approvalId&&a.inputDigest===s.input?.digest);}return s.approvals.filter(a=>a.inputDigest===s.input?.digest).at(-1);}

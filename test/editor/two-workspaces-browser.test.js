@@ -101,8 +101,13 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  const raw=Buffer.from(JSON.stringify({output:png.toString('base64')})),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
  await writeFile(c.storage.rawResultPath,raw,{flag:'wx'});
  const sha256=hash(png);
- await callback('completed',{projectId:project.id,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256},...(c.canvasReview?{canvasReview:controlledCanvasReview(c,sha256)}:{})});
- await browser.wait(`document.querySelector('#visual-canvas-review')?.getClientRects().length>0 && document.querySelector('#visual-canvas-review h3').textContent==='逐项核对通过'`);
+ const returnPayload={projectId:project.id,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/output',encoding:'base64',sha256}};
+ await callback('completed',{...returnPayload,canvasReview:controlledCanvasReview(c,sha256,{
+  'lighting-hierarchy':{status:'advice',evidence:'底栏铜边亮度略高。',issueKey:'trim-light'},
+  'material-consistency':{status:'failed',evidence:'同一处铜边反光较强。',issueKey:'trim-light'},
+ })});
+ await browser.wait(`document.querySelector('#visual-canvas-review')?.getClientRects().length>0 && document.querySelector('#visual-canvas-review h3').textContent==='关键项通过，有优化建议'`);
+ assert.equal(await browser.evaluate(`[...document.querySelectorAll('#visual-canvas-review li')].filter(item=>item.textContent.startsWith('优化建议')).length`),1);
  await browser.wait(`document.querySelector('#visual-compare-versions').getClientRects().length>0`);
  await click('visual-revise-image');
  await browser.wait(`document.querySelector('#visual-revision-preview').getClientRects().length>0 && document.querySelector('#visual-input-step').hidden`);

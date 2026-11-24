@@ -1375,7 +1375,7 @@ async function terminalWakeFixture(t,options={}){
 }
 async function fileSnapshot(directory){const entries=await readdir(directory,{withFileTypes:true}),result={};for(const entry of entries){const path=join(directory,entry.name);if(entry.isDirectory())Object.assign(result,await fileSnapshot(path));else if(entry.isFile())result[path]=createHash('sha256').update(await readFile(path)).digest('hex');}return result;}
 
-async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false,audit=false,submitToQueue,hostReady=()=>true,sourceSeed,repairLimit}={}){
+async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作已批准的签到视觉稿',failQueuedSave=false,failFinalPreflight=false,canvasLayer=false,audit=false,submitToQueue,hostReady=()=>true,sourceSeed,repairLimit,repairProbe}={}){
  const subscription=fromDialogue?controlledSubscription({responses:()=>{
   const type='response.completed',response={id:'resp_visual_plan',status:'completed',output:[{type:'message',role:'assistant',content:[
    {type:'output_text',text:JSON.stringify({advice:['优先显示签到状态'],questions:[]})}
@@ -1384,6 +1384,7 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
  }}):undefined;
  let checksUntilFailure=0;
  const wakes=[],f=await nativeFixture(t,{subscriptionOptions:subscription?.options,codex:{...verifiedBusinessHost,
+ ...(repairProbe?{verifyHostProbe:repairProbe}:{}),
  verifyHostAccess:async context=>hostReady()?verifiedBusinessHost.verifyHostAccess(context):{status:'unverified'},
  checkCapabilities:async context=>{
   if(!hostReady())return {};
@@ -1490,8 +1491,12 @@ const directVisualExecutor={coordinatorThreadId:currentThread,executorId:'/root/
 const directVisualReserve={...directVisualExecutor,capacity:1,operation:'execution-claim'};
 const directVisualStart={...directVisualExecutor,operation:'execution-start'};
 
-test('自动修订沿原绑定直投一次，重复回执不另发',async t=>{
- const f=await directVisualFixture(t,'auto-repair-routed',{canvasLayer:true,audit:true,repairLimit:2}),grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
+for(const needsProof of [false,true])test('自动修订沿原绑定直投一次，重复回执不另发'+(needsProof?'，缺少读取证据时自动零图检查':''),async t=>{
+ let accessReady=true;
+ const f=await directVisualFixture(t,'auto-repair-routed',{canvasLayer:true,audit:true,repairLimit:2,hostReady:()=>accessReady,
+  ...(needsProof?{repairProbe:async({challenge})=>{
+   accessReady=true;return {status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images};
+  }}:{})}),grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
  assert.equal((await f.acknowledge(grant)).httpStatus,200);
  assert.equal((await f.progress(envelope,directVisualReserve)).application.executionGranted,true);
  await f.progress(envelope,directVisualStart);
@@ -1504,15 +1509,28 @@ test('自动修订沿原绑定直投一次，重复回执不另发',async t=>{
   canvasReview:controlledCanvasReview(c,sha256,{requirements:{status:'failed',evidence:'缺少领取按钮',revisionInstruction:'恢复领取按钮'}})};
  const send=()=>f.call(new URL(envelope.callback.url).pathname,{requestId:f.requestId,targetThreadId:currentThread,status:'completed',
   response:'受控一次图片返回',source:{host:'local',interface:'controlled',responseId:'auto-repair-return'},result},{Authorization:'Bearer '+envelope.callback.token});
+ accessReady=!needsProof;
  assert.equal((await send()).application.status,'review-failed');
  for(let n=0;n<150&&f.wakes.length<2;n++)await new Promise(resolve=>setTimeout(resolve,20));
  const statusPath=f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId;
  const status=(await f.call(statusPath)).original;
  assert.equal(f.wakes.length,2,status?.message);
  assert.equal(f.wakes[1].targetThreadId,currentThread);
+ if(needsProof){
+  assert.equal(status.state,'checking_host');assert.match(status.message,/已用 1 \/ 2/);
+  const {url,sessionToken,...selectors}=f.wakes[1].currentSessionClaim;
+  const claimed=await f.call(url,selectors,{Authorization:'Bearer '+sessionToken});assert.equal(claimed.claimGranted,true);
+  const diagnostic=await f.readHandoff(claimed);
+  assert.equal(diagnostic.context.kind,'host-diagnostic');assert.deepEqual(diagnostic.diagnostic.images,[c.storage.candidatePngPath]);
+  const before=await f.call(f.base);assert.equal(before.visualDrafts.attempts.length,1);
+  const result=await f.call(diagnostic.callback.url,{operationId:diagnostic.diagnostic.operationId,digest:diagnostic.diagnostic.digest},{Authorization:'Bearer '+diagnostic.callback.token});
+  assert.equal(result.httpStatus,200,result.error);
+  for(let n=0;n<150&&f.wakes.length<3;n++)await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(f.wakes.length,3,(await f.call(statusPath)).original?.message);
+ }
  assert.equal((await send()).application.status,'review-failed');
- assert.equal((await f.call(statusPath)).original.requestId,f.wakes[1].currentSessionClaim.requestId);
- assert.equal(f.wakes.length,2);
+ assert.equal((await f.call(statusPath)).original.requestId,f.wakes.at(-1).currentSessionClaim.requestId);
+ assert.equal(f.wakes.length,needsProof?3:2);
  const attempts=(await f.call(f.base)).visualDrafts.attempts;
  assert.equal(attempts.length,2);assert.equal(attempts[1].approvalId,attempts[0].approvalId);
  assert.equal(attempts[1].dispatchedAt,undefined);

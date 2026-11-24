@@ -12,7 +12,7 @@ export const legacyVisualScreenshotFunctions='保留当前原图的全部功能�
 export const visualPreservationFormDefaults={
  layout:'按已确认布局控制执行',
  text:'保留未明确要求修改的全部普通文字',
- values:'保留未明确要求修改的全部数值',
+ values:'保持对应区域的数字可读，明确指定的数值按要求执行',
  overlay:'保留原蒙层与模态层次，须实际对照',
  artwork:'按已确认风格控制执行',
  changeArea:'按已确认范围执行；圈选时仅合入矩形内候选',
@@ -29,8 +29,8 @@ const revisionDefaults={
  icons:'在原控件外框内重绘指定图标的主体、底板和描边，保留每个图标的功能含义。',
  terrain:'按参考重绘关卡地块及徽章，保留各节点的外框、顺序与选中、完成、锁定状态。',
  characters:'按参考重绘指定角色与士兵的比例、装备和材质，保持原有站位。',
- lettering:'重新绘制指定字形，保留未要求修改的文字与数值，落实所有明确的文案替换。',
- requirements:'对照底图与创作要求，补齐遗漏的可见功能入口、文案和数值。',
+ lettering:'重新绘制指定字形，保持文案与数字可读，落实明确的内容替换。',
+ requirements:'对照底图与创作要求，补齐缺失的功能入口、文案、数字展示与区域提醒。',
  'icon-readability':'优化容易混淆的图标，强化轮廓和大色块，让功能在实际显示尺寸下可辨。',
  'lighting-hierarchy':'降低背景、次要装饰与光轨亮度，突出主操作和选中态，留出文字阅读空间。',
  'material-consistency':'统一同类控件的材质和边缘处理，按参考分别表现石、木与金属的质感和反光。'

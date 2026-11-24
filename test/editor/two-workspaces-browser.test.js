@@ -181,9 +181,13 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  await browser.wait(`document.querySelector('#visual-revision-attachment-summary').textContent.includes('功能与状态参考：当前原图.png')`);
  await click('visual-revision-remove-auto-content');
  await browser.wait(`!document.querySelector('#visual-revision-attachment-summary').textContent.includes('当前原图.png')`);
+ await browser.evaluate(`(()=>{const budget=document.querySelector('#visual-revision-budget');budget.value='3';budget.dispatchEvent(new Event('input',{bubbles:true}));})()`);
  await click('visual-revision-back');
  await click('visual-edit-requirements');
  await browser.wait(`document.querySelector('#visual-source-summary').textContent.includes('当前原图.png')`);
+ assert.equal(await browser.evaluate(`document.querySelector('#visual-quick-budget').value`),'3');
+ await browser.evaluate(`(()=>{const budget=document.querySelector('#visual-quick-budget');budget.value='5';budget.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+ assert.equal(await browser.evaluate(`document.querySelector('#visual-revision-budget').value`),'5');
  const chooseImage=async value=>{await click('visual-image-source');await click('visual-image-option-'+value);};
  await chooseImage('original');
  assert.match(await browser.evaluate(`document.querySelector('#visual-source-summary').textContent`),/当前原图.png/);

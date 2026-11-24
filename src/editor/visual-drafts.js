@@ -15,7 +15,7 @@ import { savedStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
 import { scopedReferenceInput, checkScopedReference, isPrimaryScopedReference } from './scoped-references.js';
 import { freezeDetailTarget, detailTargetPrompt } from './detail-target.js';
-import { freezeVisualPreservation, customVisualPreservation, assertVisualSource, assertVisualCandidateReviewed, visualReviewResult, visualArtifact, visualCandidateSourceConflict, canvasRevisionReview, canvasRestyleReview, canvasRestyleReviewResult, quickVisualUsesFrozenImage, visualRegionalLayoutRule } from './visual-preservation.js';
+import { freezeVisualPreservation, customVisualPreservation, assertVisualSource, assertVisualCandidateReviewed, visualReviewResult, visualArtifact, visualCandidateSourceConflict, canvasRevisionReview, canvasRestyleReview, canvasRestyleReviewResult, quickVisualUsesFrozenImage, visualDisplayRule, visualRegionalLayoutRule } from './visual-preservation.js';
 import { visualDetailSourceConflict } from '../../public/editor/detail-target.js';
 import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js';
 import {archiveNativeVisualReturn,decodeVisualPng,installVisualReturnFile,readVisualReturn,visualReturnParametersFile,visualReturnProtocol} from './visual-return.js';
@@ -25,7 +25,8 @@ const text=(value,max=10000)=>typeof value==='string'&&value.trim().length>0&&va
 const fail=(message,status=400)=>{throw new ProjectError(message,status);};
 const visualFinishPrompt=[
  '以本次需求和选定参考为准，按游戏内实际显示尺寸绘制。',
- '有底图时，逐项保留未要求改动的功能入口、文案、数值和状态，包括提醒标记、选中和锁定。',
+ '有底图时，逐项保留未要求改动的功能入口、文案以及选中、完成和锁定状态。',
+ visualDisplayRule,
  '未要求重排的控件保留原顺序和位置。单改控件外观时在原槽位内完成，保持相邻入口完整。',
  '图标突出可辨认的功能主体。角色和场景主体先用清楚的轮廓和大色块组织形体，再刻画标志性特征和关键材质细节。',
  '远景用大色块和清楚的明暗关系交代远近，保留场景识别所需的轮廓和层次。控件之间及文字、数值和主按钮周围留出干净空间。',
@@ -37,8 +38,8 @@ const sourceFunctionDefaults=new Set([visualScreenshotFunctions,legacyVisualScre
 
 function visualImageRole(image,redrawControls,revision=false){
  const {purpose,scope,notes,primary}=image;
- if(purpose==='revision-source')return '本次实际修改底图（所选生成版本）。在这张图上落实本次要求，保留未要求改动且已符合要求的功能、数值、状态、布局与外观。';
- if(purpose==='layout-source')return '原图，用于保留功能、数值和状态。逐项保留资源图标的含义与对应数值，以及提醒角标、选中与锁定状态。本次要求明确改动的内容按要求更新。';
+ if(purpose==='revision-source')return '本次实际修改底图（所选生成版本）。在这张图上落实本次要求，保持其余功能、状态、布局与外观。';
+ if(purpose==='layout-source')return '原图，用于保留功能与状态。保留资源图标的含义和对应的数字展示，保持区域提醒、选中与锁定状态。本次要求明确改动的内容按要求更新。';
  const whole=!scope||scope==='整个界面';
  const label=purpose==='content'?'功能与状态参考':purpose==='style'?'整体风格参考':purpose==='layout'?'结构参考':'局部组件参考';
  const guidance=purpose==='style'?(revision?'为本次明确修改目标在适用范围内提供外观依据':whole?'决定整张图的外观':'决定指定范围的外观'):
@@ -658,13 +659,13 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    ...referencePrompt,
    '原用户要求（用于核对本次批准范围）：'+[...new Set([i.visualRequirements,controls.instructions,distinctFunctions?functions:null,controls.layoutRequirements].filter(Boolean))].join('\n'),
    '本次只修复以下已确认的审核阻断项：',c.revisionMessage,
-   '在第 1 张候选图上落实本次修复。审核意见须服从原用户要求、指定参考用途和原范围；其余外观、布局、文字、数值、功能和状态沿用候选图。',
+   '在第 1 张候选图上落实本次修复。审核意见服从原用户要求、指定参考用途和原范围。其余外观、布局、文字、功能和状态沿用候选图。',
    ...(region?[`圈选范围（原底图坐标）：x=${region.x}，y=${region.y}，宽=${region.width}，高=${region.height}。按原底图定位同一目标，保持范围外内容。`]:[]),
    `输出完整界面，目标画布比例按 ${i.width} × ${i.height} 设计。`,'',visualFinishPrompt,
   ]:revising?[
    ...referencePrompt,
    '本次修改要求：'+i.visualRequirements,
-   '以本次修改要求为准，仅修改明确涉及的对象及其必要关联部分。参考图只用于本次指定用途和范围。其余区域沿用底图的外观、布局、文字、数值、功能和状态。',
+   '以本次修改要求为准，仅修改明确涉及的对象及其必要关联部分。参考图只用于本次指定用途和范围。其余区域沿用底图的外观、布局、文字、功能和状态。',
    ...(region?[`圈选范围（底图原像素）：x=${region.x}，y=${region.y}，宽=${region.width}，高=${region.height}。仅修改矩形内的目标，外围沿用底图。成品感规则只应用于圈选区域。`]:
     ['成品感规则只应用于本次要求涉及的目标。']),
    `输出完整界面，目标画布比例按 ${i.width} × ${i.height} 设计。`,
@@ -677,8 +678,8 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    ...(visualRequest.revision||instructionRequest.revision?[visualRequest.revision||instructionRequest.revision]:[]),
    `绘制完整界面，目标画布比例按 ${i.width} × ${i.height} 设计。`,
    ...detailTargetPrompt(i.detailTarget),
-   ...(!i.detailTarget?['明确换题材时，按新题材重做标题、角色、图标、字形、关卡地块及徽章、场景与背景，保留原功能、数值和状态。']:[]),
-   ...(controls.text==='change'?['文字控制：按明确要求修改普通文字与数值，其余功能文案和数值保留。']:sourceImages.length?['保留原功能文案和数值，按本次题材要求处理标题、专名及字形。']:[]),
+   ...(!i.detailTarget?['明确换题材时，按新题材重做标题、角色、图标、字形、关卡地块及徽章、场景与背景，保留原功能和状态。']:[]),
+   ...(controls.text==='change'?['文字控制：按明确要求修改普通文字与数值，其余功能文案和数字展示保留。']:sourceImages.length?['保留原功能文案和可读的数字展示，按本次题材要求处理标题、专名及字形。']:[]),
    ...(controls.style==='preserve'&&!i.detailTarget?['风格控制：保留选定风格，按明确要求修改。']:[]),
    ...(styleRule?[styleRule]:[]),
    ...(controls.layout==='preserve'&&!i.detailTarget?['布局控制：保留关键功能控件的外框位置和宽高。画布比例变化时按原布局等比例适配。']:[]),

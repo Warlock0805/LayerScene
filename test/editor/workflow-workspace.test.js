@@ -19,14 +19,14 @@ async function openEditorPage(options){
 }
 import {startTestServer} from '../../test-support/test-server.js';
 
-async function fixture(t){
+async function fixture(t,storage){
  const root=await mkdtemp(join(tmpdir(),'ls-workflow-workspace-')),service=new ProjectService(root);
  const generatedImagesRoot=join(root,'generated_images');
  const project=await service.create({name:'创作工作区',width:720,height:1280});
  const envelopes=[];
  const {server,origin}=await startTestServer(()=>createEditorServer({root,service,generatedImagesRoot,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){envelopes.push(envelope);return {};}}}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
- const page=await openEditorPage({origin,projectId:project.id});
+ const page=await openEditorPage({origin,projectId:project.id,storage});
  return {page,project,service,origin,envelopes,generatedImagesRoot};
 }
 
@@ -111,7 +111,7 @@ test('截图保留风格布局时同一自然语言输入可明确修改文案�
  assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.structureReference.name,'奖励页.png');
  const {prompt}=envelopes[0].context.parameters;
  assert.match(prompt,/将领取按钮文案改为立即领取，100金币改为200金币/);
- assert.match(prompt,/按明确要求修改普通文字与数值，其余功能文案和数值保留/);
+ assert.match(prompt,/按明确要求修改普通文字与数值，其余功能文案和数字展示保留/);
  assert.ok(!prompt.includes(oldDefault));
  assert.equal(envelopes[0].context.inputDigest,legacy.digest);
  assert.equal(envelopes[0].context.approvalId,approval.id);
@@ -166,6 +166,34 @@ test('默认最多五次，独立审核阻断后自动沿用同一批准修订�
  assert.equal(service.current(project.id).pages[0].instances.length,1);
  assert.match($('#visual-original-status').textContent,/已用 2.*5|第 2.*放入/);
  await page.click('#visual-revise-image');assert.equal($('#visual-revision-budget').value,'5');
+});
+
+test('首次生图与修订共用次数，切换入口后按最后选择的五次提交',async t=>{
+ const storage=new Map(),{page,project,origin,envelopes}=await fixture(t,storage),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');$('#visual-requirements').value='暖木奖励界面';
+ await page.click('#visual-generate-one');await completeVisual(origin,envelopes[0]);await page.poll();
+ await page.click('#visual-revise-image');
+ $('#visual-revision-budget').value='3';$('#visual-revision-budget').oninput();
+ await page.click('#visual-revision-back');await page.click('#visual-edit-requirements');
+ const valueFromRevision=$('#visual-quick-budget').value;
+ $('#visual-quick-budget').value='5';$('#visual-quick-budget').oninput();
+ await page.click('#visual-view-progress');await page.click('#visual-revise-image');
+ $('#visual-revision-requirements').value='领取按钮用暗铜材质';
+ await page.click('#visual-submit-revision');
+ assert.equal(envelopes.at(-1).context.approval.maxCalls,5,'曾在修订入口选过三次，也应按最近选择的五次提交');
+ assert.equal(valueFromRevision,'3','在修订入口调整时首次生图入口也使用最新次数');
+ await page.poll();assert.match($('#visual-original-status').textContent,/已用 0 \/ 5 次/);
+ const reopened=await openEditorPage({origin,projectId:project.id,storage});t.after(()=>reopened.dispose());
+ await reopened.click('#visual-button');
+ assert.equal(reopened.$('#visual-quick-budget').value,'5');assert.equal(reopened.$('#visual-revision-budget').value,'5');
+});
+
+test('旧版两入口存有不同次数时，保留首次入口值并统一显示',async t=>{
+ const {page,project,origin}=await fixture(t);t.after(()=>page.dispose());
+ const storage=new Map([[`layerscene-visual-input-${project.id}-${project.pages[0].id}`,JSON.stringify({quickMaxCalls:'7',revisionMaxCalls:'3'})]]);
+ const reopened=await openEditorPage({origin,projectId:project.id,storage});t.after(()=>reopened.dispose());
+ await reopened.click('#visual-button');
+ assert.equal(reopened.$('#visual-quick-budget').value,'7');assert.equal(reopened.$('#visual-revision-budget').value,'7');
 });
 
 test('修订次数包含首张，耗尽后保留候选与原画布，多次核对也不重派',async t=>{
@@ -226,6 +254,31 @@ test('保留图标和文字的要求不会增加重绘验收，文案替换仍�
  const {checks}=canvasRestyleReview({visualRequirements:'整体改为暗铜风格，保留原图标；文字改为新手福利。'},[]);
  assert.deepEqual(checks.filter(check=>check.blocking).map(check=>check.id),['layout','requirements']);
  assert.match(checks.find(check=>check.id==='requirements').requirement,/文案.*点击行为.*交互验证/);
+});
+
+test('普通展示数字与区域红点可以调整，明确指定的内容仍按本次要求审核',async t=>{
+ const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ $('#page-source-file').files=[{name:'提醒与资源.png',size:png.length,png:png.toString('base64')}];
+ await $('#page-source-file').onchange();await page.idle();await page.click('#visual-button');
+ $('#visual-requirements').value='在同一功能布局下改用暗铜材质';
+ await page.click('#visual-generate-one');assert.equal(envelopes.length,1,$('#visual-status').textContent);
+ const first=envelopes[0],initialCheck=first.context.canvasReview.checks.find(item=>item.id==='requirements').requirement;
+ assert.match(first.context.parameters.prompt,/普通展示数值.*可读的数字.*允许.*不同/);
+ assert.match(first.context.parameters.prompt,/提醒.*对应功能区域.*位置、数量和样式/);
+ assert.match(initialCheck,/数字缺失、乱码或文字替代.*提醒缺失或归错功能区域/);
+ assert.match(initialCheck,/允许填充比例有轻微变化/);
+ const passed=await completeVisual(origin,first,{items:{requirements:{status:'pass',evidence:'金币从122改为128，仍为可读数字；进度约53%，状态易辨；底栏提醒由图标右上感叹号改为同区域内红点。'}}});
+ assert.equal(passed.application.status,'applied');await page.poll();
+ await page.click('#visual-revise-image');$('#visual-revision-budget').value='1';
+ $('#visual-revision-requirements').value='将金币明确改为99，在布阵按钮上方保留一个红色感叹号';
+ await page.click('#visual-submit-revision');assert.equal(envelopes.length,2,$('#visual-status').textContent);
+ const revised=envelopes[1],revisionCheck=revised.context.canvasReview.checks.find(item=>item.id==='requirements').requirement;
+ assert.match(revised.context.parameters.prompt,/金币明确改为99.*布阵按钮上方保留一个红色感叹号/);
+ assert.match(revisionCheck,/明确指定的数值、比例或提醒.*按要求/);
+ const failure=await completeVisual(origin,revised,{items:{requirements:{status:'failed',evidence:'用户明确指定金币99，实际为98；布阵按钮上方缺少指定感叹号。'}}});
+ assert.equal(failure.application.status,'review-failed');
+ assert.equal(service.current(project.id).pages[0].instances.length,1);
 });
 
 test('重绘审核以实际改动和功能身份为准，把可读的小字微差作为建议',()=>{
@@ -417,7 +470,7 @@ test('双参考换题材允许调整布局，风格偏离或旧题材残留均�
  assert.equal(envelopes.length,1,$('#visual-status').textContent);
  const {context}=envelopes[0],{prompt,referenced_image_paths:paths}=context.parameters;
  const [originalRole,styleRole,layoutRole,userPrompt]=prompt.split('\n');
- assert.match(originalRole,/^第 1 张是原图.*逐项保留资源图标的含义.*对应数值.*提醒角标.*选中与锁定状态/);
+ assert.match(originalRole,/^第 1 张是原图.*保留资源图标的含义.*数字展示.*区域提醒.*选中与锁定状态/);
  assert.match(styleRole,/^第 2 张是整体风格参考.*标题、主按钮、两侧图标和底栏.*按本图.*边框.*底板.*字形.*重绘/);
  assert.ok(styleRole.includes(styleNotes));
  assert.match(layoutRole,/^第 3 张是结构参考，只参考各大区域的相对位置，区域内可以重新布局。.*边框.*雕饰.*光轨.*排除/);
@@ -864,7 +917,7 @@ test('空白工程从截图上传后按原图和明确需求提交视觉稿，�
  assert.match($('#page-list').children[0].textContent,/排队中/);
  assert.equal(e.context.structureReference.sha256,ref.sha256);
  assert.deepEqual(e.context.parameters.referenced_image_paths,[ref.path]);
- assert.match(e.context.parameters.prompt,/第 1 张是原图，用于保留功能、数值和状态/);
+ assert.match(e.context.parameters.prompt,/第 1 张是原图，用于保留功能与状态。.*对应的数字展示，保持区域提醒/);
  const response=await fetch(origin+`/api/visual-codex/callback/${e.requestId}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${e.callback.token}`},body:JSON.stringify({requestId:e.requestId,targetThreadId:e.targetThreadId,status:'running',source:{host:'controlled',interface:'test queue',responseId:e.requestId},result:{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters}})});
  assert.equal(response.status,200);const value=await response.json();assert.equal(value.application.dispatchGranted,true);
 });

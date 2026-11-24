@@ -256,9 +256,21 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(visualRepairsClosed)return;
         release=await beginMutation();
         if(visual.automaticRepairInput(projectId,pageId)?.context.autoRepairOf!==original)return;
-        await verifyProductionConnection(record,'visual');
         visualBridge.setOrigin(`http://127.0.0.1:${server.address().port}`);
-        await visualBridge.submit(input);
+        if(!hostOperations){await verifyProductionConnection(record,'visual');await visualBridge.submit(input);return;}
+        const binding=service.conversationState(projectId,{pageId}).planning.current;
+        if(!binding||binding.id!==record.conversation?.bindingGeneration||binding.threadId!==record.targetThreadId)
+          throw new ProjectError('原主聊天绑定已变化，请核对后重新开始。',409);
+        const {draft}=await pendingDrafts.save(projectId,{id:input.requestId,operation:{path:'/api/visual-codex/requests',input},inlinePreflight:true});
+        if(draft.stage==='preparing'){wakePreparations(projectId);return;}
+        if(['submitted','unknown','cancelled','rejected'].includes(draft.stage))return;
+        if(draft.preparation?.status==='prepared'){await pendingDrafts.resume(projectId,draft.id);return;}
+        const reviewed=await pendingDrafts.review(projectId,draft.id,{});
+        if(!reviewed.canStart)throw new ProjectError(reviewed.changes[0]??'自动修订范围需要重新核对。',409);
+        const confirmed=await pendingDrafts.review(projectId,draft.id,{confirmed:true,reviewProof:reviewed.reviewProof});
+        const result=await pendingDrafts.submit(projectId,draft.id,{confirmed:true,revision:confirmed.draft.revision,autoCheckBoundChat:true});
+        if(result.draft.stage==='preparing')wakePreparations(projectId);
+        else if(result.notDispatched)throw new ProjectError(result.error??'自动修订尚未提交。',409);
       }catch(error){
         try{
           if(await visualBridge.inspectRequest(input.requestId))return;
@@ -667,6 +679,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         message:canContinue?'主聊天检查已到时限。需求已保存，生图尚未提交。可发起新检查并继续。':checking?feedback.message:
           `生图尚未提交，需求已保存。${draft.preparation.message??'请返回核对当前连接和需求。'}`};
     }
+    const repairFailureMessage=message=>/当前宿主的资料读取权限尚待核验|宿主资料访问.*待核验/.test(message??'')?
+      '主聊天的资料读取权限待核验，下一张尚未提交。可打开原聊天查看，或在这里重新确认修订。':message;
     async function inspect(originalId,findDraft=requestId===originalId){
       for(const attempt of attempts)if(attempt.context?.autoRepairOf===originalId)originalId=attempt.requestId;
       const local=requests.find(request=>request.requestId===originalId);
@@ -687,7 +701,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const used=repair?attempts.filter(item=>item.approvalId===approval.id&&item.dispatchedAt).length:0;
       const status=verified?.status??local?.status;
       const targetThreadId=verified?.targetThreadId??local?.targetThreadId??draftThreadId;
-      let state,message,closeUnstarted=false,retryUnstarted=false;
+      let state,message,closeUnstarted=false,retryUnstarted=false,repairBlocked=false;
       if(verified?.persistenceError||verified?.pendingReturn&&(verified.pendingReturn.error||verified.restored||status==='unknown')){
         state='save_failed';message='已收到原视觉稿，保存未完成。';
       }else if(verified?.pendingReturn){
@@ -697,9 +711,19 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }else if(visualCanvasReviewPending(candidate)){
         state='awaiting_review';message='原图已保存，仍在等待独立审核结果回传。收到结论后会自动更新。';
       }else if(candidate?.canvasReview&&!candidate.canvasPlacement&&candidate.canvasReview.status!=='pass'){
-        if(repair&&verified?.application?.status==='review-failed')wakeVisualRepair(verified);
+        if(repair&&verified?.application?.status==='review-failed'){
+          const repairDraft=(await pageDrafts()).find(draft=>draft.operation.input.context?.autoRepairOf===originalId);
+          const check=await automaticStatus(repairDraft);
+          if(check)return {...check,requestId:originalId,candidateId:candidate.id,autoRepair:true,repairBlocked:!check.blocking,
+            ...(check.stopCheck?{stopCheck:{...check.stopCheck,requestId:check.requestId}}:{}),
+            message:`已用 ${used} / ${approval.maxCalls} 次。${repairFailureMessage(check.message)}`};
+          if(repairDraft?.stage==='unknown')return {requestId:originalId,candidateId:candidate.id,autoRepair:true,state:'unknown',blocking:true,targetThreadId,
+            message:`已用 ${used} / ${approval.maxCalls} 次。自动修订的提交结果待核对，可打开原聊天查看。`};
+          if(!repairDraft||repairDraft.stage==='waiting'||repairDraft.stage==='ready'&&
+             (!repairDraft.preparation||repairDraft.preparation.status==='prepared'))wakeVisualRepair(verified);
+        }
         if(visualRepairJobs.has(originalId)){state='running';message='审核发现阻断项，正在准备自动修订。';}
-        else if(candidate.autoRepairFailure){state='completed';message=candidate.autoRepairFailure;}
+        else if(candidate.autoRepairFailure){state='completed';message=repairFailureMessage(candidate.autoRepairFailure);repairBlocked=true;}
         else if(repair&&used>=approval.maxCalls&&candidate.canvasReview.status==='failed'){
           state='completed';message='已用完本次生图次数，最后一张已保留。可查看阻断项并修订。';
         }else if(repair&&candidate.canvasReview.status==='failed'&&canvasReviewHasUnconfirmedRequirements(candidate.canvasReview,attempt.context)){
@@ -737,6 +761,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       return {requestId:originalId,state,message,targetThreadId,candidateId:candidate?.id,blocking:!nonBlocking.includes(state),
         ...(repair?{autoRepair:true}:{}),
+        ...(repairBlocked?{repairBlocked:true}:{}),
         ...(closeUnstarted?{closeUnstarted:true}:{}),...(retryUnstarted?{retryUnstarted:true}:{}),
         ...(checkDraft&&!draft&&state==='unknown'?{missingLocalRecord:true}:{})};
     }
@@ -765,7 +790,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(running)return running;
       const approval=currentApprovals.at(-1);
       for(const draft of await pageDrafts()){
-        if(!approval||draft.operation.input.context.approvalId!==approval.id)continue;
+        if(!approval||draft.operation.input.context.approvalId!==approval.id||draft.operation.input.context.autoRepairOf)continue;
         const automatic=await automaticStatus(draft);
         if(automatic)return automatic;
       }
@@ -796,6 +821,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     validate:draft=>{
       const input=draft.operation.input;
       validateDialogueProduction(service,service.current(draft.projectId),draft);
+      if(input.context?.autoRepairOf){
+        const repair=visual.automaticRepairInput(draft.projectId,input.context.pageId);
+        if(repair?.requestId!==input.requestId||!isDeepStrictEqual(repair.context,input.context))throw new ProjectError('原审核或修订范围已变化，自动修订尚未提交。',409);
+      }
       if(draft.operation.path==='/api/codex/requests')validateEditingInput(input);
       if(draft.operation.path===`/api/projects/${draft.projectId}/suite-request`&&input.phase==='design-advice'&&input.existingAssets!==undefined){
         const project=service.current(draft.projectId);

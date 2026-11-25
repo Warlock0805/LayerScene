@@ -75,6 +75,8 @@ test('真实浏览器连续导入独立图层并原位更换原图，保存重�
  const choose=(id)=>browser.evaluate(`(()=>{const input=document.querySelector('#page-source-file');input.click=()=>{};document.getElementById(${JSON.stringify(id)}).click();delete input.click;})()`);
  await choose('workspace-import-image');
  await upload('竖版原图.png',575,1024);
+ await browser.wait(`!document.querySelector('#image-import-options').hidden`);
+ await browser.evaluate(`document.querySelector('#image-size-apply').click()`);
  const preview='#page-source-preview',layer='#stage .instance',expected=[0,0,575,1024];
  const geometry=selector=>browser.evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});return [node.offsetLeft,node.offsetTop,node.offsetWidth,node.offsetHeight];})()`);
  await browser.wait(`document.querySelector('${layer} img, ${preview}')?.naturalHeight===1024 && !document.querySelector('#page-source-file').disabled`);
@@ -82,7 +84,9 @@ test('真实浏览器连续导入独立图层并原位更换原图，保存重�
  const first=structuredClone(service.current(project.id).pages[0].instances[0]);
  await choose('workspace-import-image');
  await upload('第二张.png',420,360);
- await browser.wait(`document.querySelector('#notice').textContent.includes('第二张') || !document.querySelector('#page-source-file').disabled`);
+ await browser.wait(`!document.querySelector('#image-import-options').hidden`);
+ await browser.evaluate(`document.querySelector('#image-size-apply').click()`);
+ await browser.wait(`document.querySelector('#notice').textContent.includes('第二张')`);
  const layers=service.current(project.id).pages[0].instances;
  assert.equal(layers.length,2,'再次导入应增加一张可编辑图片图层');
  assert.deepEqual(layers[0],first);
@@ -110,12 +114,18 @@ test('真实浏览器连续导入独立图层并原位更换原图，保存重�
  assert.deepEqual(await geometry(`${layer}:last-child`),[0,0,420,360]);
 });
 
-test('真实浏览器可调整预览区，悬停预览创作图片并确认删除和恢复',browserTestOptions,async t=>{
+test('真实浏览器可从生图结果保存风格、调整预览区及删除和恢复创作图片',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-preview-height-browser-')),data=join(root,'projects'),service=new ProjectService(data);
  const project=await service.create({name:'版本预览与画布',width:720,height:1280});let browser,envelope;
  t.after(async()=>{await browser?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
  const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(value){envelope=value;return {};}}}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),base='/api/projects/'+project.id;
+ const html=await (await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const post=(path,body)=>fetch(origin+base+path,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify(body)});
+ const uploaded=await post('/references',{name:'独立风格图.png',role:'style',png:png.toString('base64')});
+ assert.equal(uploaded.status,200);
+ const styleRef=(await uploaded.json()).referencePlanning.references.at(-1);
  browser=await openIsolatedEdge(t,root);if(!browser)return;
  const viewport=height=>browser.call('Emulation.setDeviceMetricsOverride',{width:1280,height,deviceScaleFactor:1,mobile:false});
  await viewport(900);
@@ -131,7 +141,6 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  await browser.evaluate(`document.querySelector('#visual-advanced').open=true`);
  assert.equal(await browser.evaluate(`document.querySelector('#visual-functions').getClientRects().length>0`),true);
  await click('visual-back');
- const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  await browser.evaluate(`(()=>{const file=document.querySelector('#page-source-file'),data=new DataTransfer();data.items.add(new File([Uint8Array.from(atob(${JSON.stringify(png.toString('base64'))}),c=>c.charCodeAt(0))],'当前原图.png',{type:'image/png'}));file.files=data.files;file.dispatchEvent(new Event('change',{bubbles:true}));})()`);
  await browser.wait(`document.querySelector('#page-source-tools').textContent.includes('当前原图.png')`);
  await click('visual-button');
@@ -143,7 +152,7 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  assert.equal(await browser.evaluate(`document.querySelector('#visual-requirements').getClientRects().length>0`),true);
  assert.equal(await browser.evaluate(`document.querySelector('#visual-save-input').getClientRects().length`),0);
  await browser.evaluate(`(()=>{const layout=document.querySelector('#visual-layout-control');layout.value='preserve';layout.dispatchEvent(new Event('change'));})()`);
- await browser.evaluate(`const requirements=document.querySelector('#visual-requirements');requirements.value='暖色签到界面，保留领取按钮';requirements.dispatchEvent(new Event('input'));`);
+ await browser.evaluate(`const requirements=document.querySelector('#visual-requirements');requirements.value='暖色签到界面，保留领取按钮\\n风格名称：暖木风格\\n配色：暖金与木棕';requirements.dispatchEvent(new Event('input'));`);
  await browser.wait(`document.querySelector('#visual-generate-one').getClientRects().length>0 && !document.querySelector('#visual-generate-one').disabled`);
  assert.equal(await browser.evaluate(`document.querySelector('#visual-quick-budget').value`),'5');
  await click('visual-generate-one');
@@ -166,12 +175,56 @@ test('真实浏览器可调整预览区，悬停预览创作图片并确认删�
  await browser.wait(`document.querySelector('#visual-original-status').textContent.includes('等待独立审核回传')&&document.querySelector('#visual-canvas-review a').getClientRects().length>0`);
  assert.equal(await browser.evaluate(`document.querySelectorAll('#visual-canvas-review li').length`),0);
  assert.equal(service.current(project.id).pages[0].instances.length,0);
+ const visualButton='#visual-save-as-style',savedPage='#style-page-save';
+ const candidateId=service.current(project.id).visualDrafts.candidates[0].id;
+ assert.equal(await browser.evaluate(`document.querySelector('${visualButton}').getClientRects().length`),0);
+ assert.equal((await post('/save-style',{operationId:'pending-style',pageId:c.pageId,candidateId,fromResult:true,name:'未审核',
+  rules:{palette:'暖金',shape:'圆角',material:'木材'}})).status,409);
  await callback('completed',{...returnPayload,canvasReview:controlledCanvasReview(c,sha256,{
   'lighting-hierarchy':{status:'advice',evidence:'底栏铜边亮度略高。',issueKey:'trim-light'},
   'material-consistency':{status:'failed',evidence:'同一处铜边反光较强。',issueKey:'trim-light'},
  })});
  await browser.wait(`document.querySelector('#visual-canvas-review')?.getClientRects().length>0 && document.querySelector('#visual-canvas-review h3').textContent==='关键项通过，有优化建议'`);
  assert.equal(await browser.evaluate(`[...document.querySelectorAll('#visual-canvas-review li')].filter(item=>item.textContent.startsWith('优化建议')).length`),1);
+ await browser.wait(`document.querySelector('${visualButton}').getClientRects().length>0 && !document.querySelector('${visualButton}').disabled`);
+ const styleDraftKey='layerscene-saved-style-management:'+project.id+':'+c.pageId+':'+candidateId;
+ const oldName=project.pages[0].name+' · 视觉稿版本 1';
+ await browser.evaluate(`localStorage.setItem(${JSON.stringify(styleDraftKey)},JSON.stringify({name:${JSON.stringify(oldName)}}))`);
+ await click('visual-save-as-style');
+ await browser.wait(`document.querySelector('${savedPage}').getClientRects().length>0 && !document.querySelector('#saved-style-save').disabled`);
+ assert.equal(await browser.evaluate(`document.querySelector('#style-back').textContent`),'返回界面设计');
+ assert.equal(await browser.evaluate(`document.querySelector('#saved-style-palette').value`),'暖金与木棕');
+ assert.equal(await browser.evaluate(`document.querySelector('#saved-style-name').value`),'暖木风格');
+ for(const field of ['shape','material','effects'])assert.ok(await browser.evaluate(`document.querySelector('#saved-style-${field}').value`));
+ await browser.evaluate(`const name=document.querySelector('#saved-style-name');name.value='我的暖木风格';name.dispatchEvent(new Event('input'));`);
+ await click('style-back');
+ await browser.wait(`document.querySelector('${visualButton}').getClientRects().length>0 && !document.querySelector('${visualButton}').disabled`);
+ await click('visual-save-as-style');
+ await browser.wait(`document.querySelector('${savedPage}').getClientRects().length>0 && !document.querySelector('#saved-style-save').disabled`);
+ assert.equal(await browser.evaluate(`document.querySelector('#saved-style-name').value`),'我的暖木风格');
+ const sourceImage="#saved-style-source-preview img",refImage="#saved-style-references img";
+ await browser.wait(`document.querySelector('${sourceImage}').naturalWidth>0 && document.querySelector('${refImage}').getAttribute('src').endsWith('/references/${styleRef.id}')`);
+ await browser.evaluate(`document.querySelector('${refImage}').scrollIntoView()`);
+ await browser.wait(`document.querySelector('${refImage}').naturalWidth>0`);
+ const previewLink=await browser.evaluate(`document.querySelector('${refImage}').parentElement.href`);
+ assert.equal(previewLink,origin+base+'/references/'+styleRef.id);
+ await click('saved-style-ref-'+styleRef.id);
+ await click('saved-style-save');
+ await browser.wait(`document.querySelector('#saved-style-notice').textContent.includes('风格已保存')`);
+ const savedStyle=service.current(project.id).savedStyles.styles[0];
+ assert.equal(savedStyle.name,'我的暖木风格');
+ assert.equal(savedStyle.source.candidateId,candidateId);
+ assert.equal(service.current(project.id).visualDrafts.selection,null);
+ assert.equal(savedStyle.references[1].source.referenceId,styleRef.id);
+ for(const [tab,panel] of [['library','library'],['cross-project','cross-project'],['formal','formal'],['save','save']]){
+  await click('style-tab-'+tab);
+  assert.deepEqual(await browser.evaluate(`Array.from(document.querySelectorAll('#style-versions [role="tabpanel"]')).filter(p=>p.getClientRects().length).map(p=>p.id)`),['style-page-'+panel]);
+ }
+ assert.equal(await browser.evaluate(`document.querySelector('#saved-style-ref-${styleRef.id}').checked`),true);
+ await click('style-back');
+ await browser.wait(`document.querySelector('${visualButton}').getClientRects().length>0`);
+ const reopened=await (await fetch(origin+base+'/saved-styles',{headers:{'X-LayerScene-Token':token}})).json();
+ assert.equal(reopened.styles[0].available,true);
  await browser.wait(`document.querySelector('#visual-compare-versions').getClientRects().length>0`);
  await click('visual-revise-image');
  await browser.wait(`document.querySelector('#visual-revision-preview').getClientRects().length>0 && document.querySelector('#visual-input-step').hidden`);

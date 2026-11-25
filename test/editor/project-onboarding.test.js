@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {labeledPng} from '../../test-support/labeled-png.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 async function setup(t,options={},codexOptions={}){
  const base=await mkdtemp(join(tmpdir(),'ls-onboarding-')),root=join(base,'projects'),opened=[],envelopes=[];
@@ -125,9 +126,11 @@ test('已保存旧记录明确待核对，受控可信绑定重开后复用且�
 });
 test('稍后绑定仍可本机导入88张图，规划与界面聊天按需保持未创建',async t=>{
  const f=await setup(t),s=await f.start();await s.call(f.path,{deferred:true});
- const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),base=`/api/projects/${f.project.id}`,entries=Array.from({length:88},(_,i)=>({id:'image-'+i,name:`界面${i}.png`,relativePath:`界面${i}.png`,size:png.length}));
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),base=`/api/projects/${f.project.id}`;
+ const files=Array.from({length:88},(_,i)=>labeledPng(png,'image-'+i));
+ const entries=files.map((bytes,i)=>({id:'image-'+i,name:`界面${i}.png`,relativePath:`界面${i}.png`,size:bytes.length}));
  const started=await s.call(base+'/image-import-batches',{operationId:'onboarding-88',sourceKind:'files',entries});assert.equal(started.status,200);
- for(const item of entries){const result=await s.call(base+'/image-import-items',{batchId:started.batch.id,itemId:item.id,base64:png.toString('base64')});assert.equal(result.status,200);}
+ for(const [i,bytes] of files.entries()){const result=await s.call(base+'/image-import-items',{batchId:started.batch.id,itemId:entries[i].id,base64:bytes.toString('base64')});assert.equal(result.status,200);}
  const p=await s.call(base);assert.equal(p.pages.length,89);assert.equal(p.conversationBindings.planning.current,null);assert.equal(p.conversationBindings.editing.current,null);assert.equal(p.conversationBindings.editing.creations.length,0);assert.equal(p.referencePlanning.approvals.length,0);assert.equal(f.opened.length,0);
 });
 test('旧工程稍后保存等待时，新工程仍可独立选择稍后',async t=>{

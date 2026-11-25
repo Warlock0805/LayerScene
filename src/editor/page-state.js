@@ -181,6 +181,58 @@ export function latestCanvasVisual(project,pageId){
 
 export const visualVersionNumber=(candidates,id)=>candidates.findIndex(candidate=>candidate.id===id)+1;
 
+export function visualStyleCanvasSource(candidate,context){
+ const review=candidate?.canvasReview;
+ return !!(candidate?.canvasPlacement&&context&&!candidate.awaitingCanvasReview&&
+  (!context.canvasReview&&!review||review?.status==='pass'&&review.reviewerId&&
+   review.inputDigest===candidate.inputDigest&&review.candidateSha256===(candidate.effective?.sha256??candidate.sha256)));
+}
+
+export function visualStyleSourceReady(candidate,context){
+ const review=candidate?.preservationReview;
+ return visualStyleCanvasSource(candidate,context)||!!(context&&review?.status==='pass'&&
+  review.inputDigest===candidate.inputDigest&&review.candidateSha256===(candidate.effective?.sha256??candidate.sha256)&&
+  (!context.input?.preservation?.region||candidate.effective));
+}
+
+function namedStyle(value) {
+  const name = value?.trim();
+  return name && (/风格$/.test(name) ? name : `${name}风格`);
+}
+
+function referenceStyleName(filename) {
+  const name = filename?.replace(/\.[^.]+$/, '')
+    .replace(/^(?:整体)?风格(?:参考图?|图)[\s_：:—–-]*/, '')
+    .replace(/[\s_：:—–-]*(?:整体)?风格(?:参考图?|图)$/, '').trim();
+  return name && !/^(?:(?:整体)?风格|参考图?|(?:img|dsc|image|screenshot)[\s_-]*\d*|\d+)$/i.test(name) ? namedStyle(name) : null;
+}
+
+export function defaultVisualStyleName(state, candidate) {
+  const seen = new Set();
+  while (candidate && !seen.has(candidate.id)) {
+    seen.add(candidate.id);
+    const context = state.attempts.find(attempt => attempt.id === candidate.attemptId)?.context;
+    const input = context?.input;
+    const instructions = [input?.visualRequirements, input?.creationControls?.instructions].filter(Boolean).join('\n');
+    const explicit = instructions.match(/^[ \t]*风格名称[：:]([^\r\n]+)/m)?.[1].trim();
+    const theme = instructions.match(/[“「"]([^”」"\r\n]{1,30})[”」"][ \t]*(?:风格|题材)/)?.[1];
+    const styleName = explicit || namedStyle(theme) || context?.savedStyle?.name;
+    if (styleName) return styleName.slice(0, 120);
+
+    const bindings = context?.referenceBindings ?? input?.referenceBindings ?? [];
+    const names = new Set([
+      ...bindings.filter(binding => binding.purpose === 'style').map(binding => binding.reference?.name),
+      ...(context?.styleReferences ?? []).map(reference => reference.name)
+    ].map(referenceStyleName).filter(Boolean));
+    if (names.size === 1) return [...names][0].slice(0, 120);
+    if (names.size > 1) break;
+
+    candidate = state.candidates.find(parent => context?.autoRepairOf && parent.requestId === context.autoRepairOf)
+      ?? state.candidates.find(parent => parent.id === input?.revisionOf);
+  }
+  return '自定义风格';
+}
+
 export function canvasLayerName(project,pageId,layer){
  if(layer.type!=='image'||layer.name!=='生成的视觉稿')return layer.name;
  const candidates=visualPageState(project,pageId).candidates;
@@ -208,15 +260,20 @@ function visualExecutionStopped(project,requestId){
 }
 export const stoppedProductionApprovalMessage='原批准对应的执行安排已结束，请为新任务明确确认制作范围与预算。';
 export const visualRequestAlreadyUsedMessage='此请求标识已用于其他视觉稿，请核对原请求。';
+export function cancelledBatchVisualApproval(project,approvalId){
+ return !!approvalId&&(project.batchVisualCreation?.batches??[]).some(batch=>
+  batch.reviews.some(review=>review.cancelledAt&&review.members.some(member=>member.approvalId===approvalId)));
+}
 export function visualApprovalStopped(project,approvalId,requestId){
- return (project.visualDrafts?.attempts??[]).some(attempt=>attempt.approvalId===approvalId&&attempt.requestId&&
+ return cancelledBatchVisualApproval(project,approvalId)||(project.visualDrafts?.attempts??[]).some(attempt=>attempt.approvalId===approvalId&&attempt.requestId&&
   attempt.requestId!==requestId&&!project.portableRecovery?.requestIds?.includes(attempt.requestId)&&visualExecutionStopped(project,attempt.requestId));
 }
 export const visualDispatchWaitExpired=record=>record?.status==='unknown'&&record.reasonCode==='response-timeout'&&
  record.responseWait?.status==='expired'&&(record.responseWait.phase==='visual-dispatch'||!record.responseWait.phase&&!record.execution?.startedAt);
 export function visualStoppedBeforeExecution(project,requestId){
- if(!visualExecutionStopped(project,requestId))return false;
  const attempt=project.visualDrafts?.attempts?.find(item=>item.requestId===requestId);
+ if(attempt&&!attempt.dispatchedAt&&!attempt.startedAt&&cancelledBatchVisualApproval(project,attempt.approvalId))return true;
+ if(!visualExecutionStopped(project,requestId))return false;
  const record=project.visualDrafts?.requests?.find(item=>item.requestId===requestId),execution=record?.execution;
  return !!attempt&&!attempt.dispatchedAt&&!attempt.startedAt&&(visualDispatchWaitExpired(record)||!execution?.reservedAt&&!execution?.executorId&&!execution?.startedAt);
 }
@@ -249,6 +306,14 @@ export function visualDetailCandidate(project,page,candidateId){
 
 export const COMPONENT_PAGE_SCOPE='current-pages';
 export function componentPageItems(project){return project.pages.map(page=>({id:page.id,pageId:page.id,name:page.name,relativePath:page.name,status:'imported',pageScope:true}));}
+export function visualPageItems(project){
+ return componentPageItems(project).map(item=>{
+  const source=pageSourceImage(project,item.pageId),page=project.pages.find(page=>page.id===item.pageId);
+  if(!source)return {...item,status:'unavailable'};
+  return {...item,source:{...source,width:page.width,height:page.height},
+   ...(source.kind==='reference'?{referenceId:source.id}:{})};
+ });
+}
 // 当前界面的源图只用于预览和新任务输入，不作为已拆分组件或已审核图层。
 export function latestPageSourceReference(project,pageId) {
  const page=project.pages.find(p=>p.id===pageId);

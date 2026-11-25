@@ -185,6 +185,13 @@ test('编辑器顶部可查看定稿状态、明确提交风格规则、查看�
   await page.click('.instance');
   await page.click('#style-button');
   assert.equal($('#style-versions').hidden, false);
+  assert.equal($('#style-page-formal').hidden, true);
+  await page.click('#style-tab-formal');
+  assert.equal($('#style-page-formal').hidden, false);
+  const guideItems = Array.from($('#style-formal-guide').querySelectorAll('li'), item => item.textContent);
+  assert.match(guideItems[0], /组件全部通过审核.*布局已审核通过/);
+  assert.ok(guideItems.some(item => item.includes('规划整套 UI')));
+  assert.ok(guideItems.some(item => item.includes('保存风格')));
   assert.match($('#style-status').textContent, /组件合格 1\/1.*布局合格/);
   assert.equal($('#style-finalize').disabled, false);
   $('#style-name').value = '海岛风格';

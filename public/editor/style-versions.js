@@ -17,11 +17,54 @@ export function initStyleVersions({ root, getProject, getPage, acceptProject, ap
   const choose = button('选用此正式风格', 'style-choose', selectVersion);
   const back = el('button', '返回画布', 'style-back'); back.type = 'button'; back.onclick = onBack;
   const next = el('section', null, 'style-next');
-  next.append(el('h3', '继续扩展项目'), el('p', '正式风格可在界面创作中选用；独立页面的内容、复用与新增范围仍须分别核对。'));
+  next.append(el('h3', '继续扩展项目'));
   const suite = button('规划整套 UI', 'style-next-suite', () => onSuite?.({versionId:selectedVersionId})); suite.disabled = true; next.append(suite);
   const savedRoot = el('section', '', 'saved-style-management');
   const saved = initSavedStyleManagement({root:savedRoot,getProject,getPage,acceptProject,api,onUse:onUseSavedStyle});
-  root.append(el('h2', '风格管理'), back, savedRoot, el('h3', '正式风格定稿'), button('重新核对当前页面', 'style-refresh', refresh), status, issues, field('风格名称', name), field('配色规则', inputs.palette), field('造型规则', inputs.shape), field('材质规则', inputs.material), field('光影与效果（可选）', inputs.effects), el('p', '确认后将当前页面、真实参考、合格组件和规则冻结为正式版本。后续编辑可继续保留这个基准。'), finalize, notice, el('h3', '正式风格版本'), field('查看版本', versions), versionStatus, rules, preview, components, choose, details, next);
+  const formal = el('section', '', 'style-page-formal');
+  const guide = el('details', '', 'style-formal-guide'), guideSteps = el('ul');
+  guideSteps.append(
+    el('li', '等当前页面的组件全部通过审核、按范围装配完成，且当前画布布局已审核通过，再填写风格名称、配色、造型和材质，点击「确认定稿为项目风格」。有待处理项时，先按本页提示检查对应图层或布局。'),
+    el('li', '每次定稿会保存本页当时的布局、合格组件及具体素材版本、参考图和风格规则。以后编辑画布可以再次定稿，之前的版本仍可查看和选用。'),
+    el('li', '在「正式风格版本」里选择一个版本，可查看参考图和组件，或将它用于后续界面创作。也可以点「规划整套 UI」，用这个版本规划其他页面的组件复用与新增范围。'),
+    el('li', '如果只是想让下一张图参考某张生图的配色、造型和质感，从「保存风格」保存这张图的视觉方向即可。')
+  );
+  guide.append(el('summary', '查看用途、定稿条件和复用方式'), guideSteps);
+  formal.append(el('h3', '正式风格定稿'),
+    el('p', '将已验收页面的布局、组件和风格规则保存为项目版本，供后续页面复用。'), guide,
+    button('重新核对当前页面', 'style-refresh', refresh), status, issues,
+    field('风格名称', name), field('配色规则', inputs.palette), field('造型规则', inputs.shape),
+    field('材质规则', inputs.material), field('光影与效果（可选）', inputs.effects),
+    finalize, notice, el('h3', '正式风格版本'), field('查看版本', versions), versionStatus, rules, preview, components, choose, details, next);
+  const tabList = el('div', '', 'style-tabs');
+  tabList.setAttribute('role', 'tablist'); tabList.setAttribute('aria-label', '风格管理');
+  const tabs = [
+    ['save', '保存风格', saved.pages.save], ['library', '已保存风格', saved.pages.library],
+    ['cross-project', '跨工程选用', saved.pages.crossProject], ['formal', '正式风格', formal]
+  ].map(([id, label, panel]) => {
+    const tab = el('button', label, `style-tab-${id}`);
+    tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', panel.id);
+    panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id);
+    tab.onclick = () => showTab(id);
+    tabList.append(tab);
+    return {id, tab, panel};
+  });
+  function showTab(id) {
+    for (const entry of tabs) {
+      const active = entry.id === id;
+      entry.tab.setAttribute('aria-selected', String(active)); entry.tab.tabIndex = active ? 0 : -1;
+      entry.panel.hidden = !active;
+    }
+    savedRoot.hidden = id === 'formal';
+  }
+  tabList.onkeydown = event => {
+    const index = tabs.findIndex(({tab}) => tab === event.target);
+    const next = {ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
+      Home: 0, End: tabs.length - 1}[event.key];
+    if (index < 0 || next === undefined) return;
+    event.preventDefault(); showTab(tabs[next].id); tabs[next].tab.focus();
+  };
+  root.append(el('h2', '风格管理'), back, tabList, savedRoot, formal);
   let session = 0, projectId, pageId, state, busySession = null, selectedVersionId, operation;
   const drafts = new Map(), draftKey = () => `${projectId}:${pageId}`;
   function saveDraft() {
@@ -100,5 +143,15 @@ export function initStyleVersions({ root, getProject, getPage, acceptProject, ap
     await refresh();
   }
   versions.onchange = () => { selectedVersionId = versions.value; renderVersion(); };
-  return { async open() { session++; projectId = getProject().id; pageId = getPage().id; state = null; restoreDraft(); notice.textContent = ''; status.textContent = '正在核对组件和布局…'; issues.replaceChildren(); versions.replaceChildren(); renderVersion(); await saved.open(); await guard(refresh); }, close() { saved.close(); saveDraft(); session++; } };
+  return {
+    async open(options) {
+      const key = ++session;
+      projectId = getProject().id; pageId = getPage().id; state = null; restoreDraft();
+      notice.textContent = ''; status.textContent = '正在核对组件和布局…'; issues.replaceChildren(); versions.replaceChildren();
+      showTab('save'); renderVersion();
+      await saved.open(options);
+      if (own(key)) await guard(refresh);
+    },
+    close() { saved.close(); saveDraft(); session++; }
+  };
 }

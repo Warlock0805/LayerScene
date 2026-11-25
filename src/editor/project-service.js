@@ -1,7 +1,7 @@
 import { purgeProject, purgeReceipt, pendingPurges, retireProject, previewProjectRetirement } from './project-purge.js';
 import { previewResourcePurge, purgeResource } from './resource-purge.js';
 import { previewResourceBatch, deleteResourceBatch, pageDeletionBlocker } from './resource-batch-deletion.js';
-import { projectPresence, changeProjectPresence, changeReferencePresence } from './resource-presence.js';
+import { pendingResourceWork, projectPresence, changeProjectPresence, changeReferencePresence } from './resource-presence.js';
 import { preparePageExport, finishPageExport, exportFile, existingAssetsExportState, verifyExistingAssetsExportFile } from './page-export.js';
 import { saveSuiteScope, confirmSuiteScope, suiteState, createSuitePlanning, exportSuitePlan, reviseSuitePlan } from './suite-plan.js';
 import { createAssemblyBatch, planAssembly, applyAssembly, assemblyState, reviewAssembly } from './scene-assembly.js';
@@ -19,7 +19,7 @@ import { backupProject, importProject, recoveryStatus, archivedQualification, as
 import { previewVersionSync, applyVersionSync } from './version-sync.js';
 import { pngSize } from './png.js';
 import { EditHistory } from './edit-history.js';
-import { directionReplacementFor, visualPageState } from './page-state.js';
+import { cancelledBatchVisualApproval, directionReplacementFor, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { layerTarget, assertEditable, editLayers, validateLayerOrganization, changedLayerIds } from './layer-operations.js';
 import { ensureConversationBindings, conversationState, selectCodexProject, beginConversationCreation, finishConversationCreation, bindConversation } from './conversation-bindings.js';
 import { startImageImport, uploadImageImportItem, imageImportState, imageImportSource } from './batch-image-import.js';
@@ -128,13 +128,40 @@ export class ProjectService {
     if(typeof input.operationId!=='string'||! /^[\w-]{1,100}$/.test(input.operationId))throw new ProjectError('需要稳定的操作标识');
     const prior=operations.find(o=>o.operationId===input.operationId);
     if(prior){if(!isDeepStrictEqual(prior.input,input))throw new ProjectError('页面操作标识已有其他内容',409);await this.save(id);return copy(p);}
-    const page=this.appendPage(p,input,{recordHistory:true});operations.push({operationId:input.operationId,input:copy(input),pageId:page.id});p.revision++;await this.save(id);return copy(p);
+    const page=this.appendPage(p,input,{recordHistory:true});page.nameAutomatic=input.nameAutomatic===true;
+    operations.push({operationId:input.operationId,input:copy(input),pageId:page.id});p.revision++;await this.save(id);return copy(p);
   }); }
   appendPage(project,input,{recordHistory=false}={}) {
     if(typeof input.name!=='string'||!input.name.trim()||input.name.length>120)throw new ProjectError('页面名称须为 1 至 120 字');
     if(![input.width,input.height].every(n=>Number.isInteger(n)&&n>=1&&n<=8192))throw new ProjectError('页面尺寸须为 1 至 8192 的整数');
     const page={id:randomUUID(),name:input.name.trim(),width:input.width,height:input.height,instances:[],createdAt:new Date().toISOString()};if(recordHistory)this.history.record(project);project.pages.push(page);return page;
   }
+  renamePage(id,{pageId,name}) { return this.candidateOperation(id,async()=>{
+    if(typeof pageId!=='string'||!pageId)throw new ProjectError('请选择要重命名的界面');
+    if(typeof name!=='string'||!name.trim()||name.trim().length>120)throw new ProjectError('界面名称须为 1 至 120 字');
+    const project=this.current(id),page=this.pageFor(project,pageId),label=name.trim();
+    if(page.name===label&&page.nameAutomatic===false)return copy(project);
+    return this.save(id,{pageRename:{pageId,name:label}});
+  }); }
+  validateCanvasSize(project,page,size) {
+    if(![size?.width,size?.height].every(n=>Number.isInteger(n)&&n>=1&&n<=8192))
+      throw new ProjectError('画布宽高须为 1 至 8192 的整数');
+    if(page.width===size.width&&page.height===size.height)return;
+    const task=pendingResourceWork(project).find(item=>(item.pageId===page.id||item.pageIds?.includes(page.id))&&
+      !(item.kind==='整体视觉稿'&&visualStoppedBeforeExecution(project,item.requestId)));
+    if(task)throw new ProjectError(`当前界面有${task.kind}任务${task.reason}，请在「任务」中处理后再调整画布尺寸。`,409);
+  }
+  resizePage(id,{pageId,width,height,expectedRevision}) { return this.candidateOperation(id,async()=>{
+    const project=this.current(id),page=this.pageFor(project,pageId),size={width,height};
+    const validate=()=>{
+      if(!pageId||project.revision!==expectedRevision||this.current(id)!==project)
+        throw new ProjectError('工程已更新，请重新打开画布尺寸设置。',409);
+      this.validateCanvasSize(project,page,size);
+    };
+    validate();
+    if(width===page.width&&height===page.height)return copy(project);
+    return this.save(id,{pageResize:{pageId,...size},validate});
+  }); }
   deletePage(id,input) { return this.changePagePresence(id,input,false); }
   restorePage(id,input) { return this.changePagePresence(id,input,true); }
   changePagePresence(id,input,restore) { return this.candidateOperation(id,async()=>{
@@ -172,11 +199,12 @@ export class ProjectService {
   deleteResourceBatch(id,input) { return this.protectHistoryDuring(id,()=>deleteResourceBatch(this,id,input)); }
   purgeResource(id,input) { return this.protectHistoryDuring(id,()=>purgeResource(this,id,input)); }
   protectHistoryDuring(id,run) {
-    return this.candidateOperation(id,async()=>{
-      const operation=run();
-      this.historyBarriers.set(id,operation);
-      try{return await operation;}finally{this.historyBarriers.delete(id);}
-    });
+    return this.candidateOperation(id,()=>this.withHistoryBarrier(id,run));
+  }
+  async withHistoryBarrier(id,run) {
+    const operation=run();
+    this.historyBarriers.set(id,operation);
+    try{return await operation;}finally{this.historyBarriers.delete(id);}
   }
   purgeProject(id,input) { return this.candidateOperation(id,()=>purgeProject(this,id,input)); }
   // 仅供停止产品服务后的独立维护实例使用，不通过 HTTP 暴露。
@@ -265,7 +293,8 @@ export class ProjectService {
           (replacement?.referenceId??null)===attempt.context.pageSourceReplacementId:
           !(replacement&&replacement.replacedAt>=attempt?.createdAt);
         return !!page&&(!expectedSize||page.width===expectedSize.width&&page.height===expectedSize.height)&&
-          sourceUnchanged&&visualPageState(p,candidate.pageId).input?.digest===candidate.inputDigest&&!directionReplacementFor(p,candidate);
+          sourceUnchanged&&visualPageState(p,candidate.pageId).input?.digest===candidate.inputDigest&&!directionReplacementFor(p,candidate)&&
+          !cancelledBatchVisualApproval(p,candidate.approvalId);
       };
       if(!stillCurrent())return null;
       const page=this.pageFor(p,candidate.pageId),size=pngSize(bytes),sha256=createHash('sha256').update(bytes).digest('hex');
@@ -355,6 +384,8 @@ export class ProjectService {
     if(next){
       const visualDetailSources=new Set((before.pageOperations??[]).filter(record=>record.kind==='fork-visual-detail').map(record=>record.input.pageId));
       for(const page of before.pages){
+        const nextPage=next.pages.find(p=>p.id===page.id);
+        if(nextPage&&(page.width!==nextPage.width||page.height!==nextPage.height))this.validateCanvasSize(before,page,nextPage);
         if((!page.visualDetailBranch&&!visualDetailSources.has(page.id))||next.pages.some(p=>p.id===page.id))continue;
         const blocker=pageDeletionBlocker(before,page.id);
         if(blocker)throw new ProjectError('此页面'+blocker,409);
@@ -429,7 +460,12 @@ export class ProjectService {
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
     const pageSourceEdit=bindingChange?.pageSourceEdit;
     const applyPageSource=pageSourceEdit&&(project=>{
-      const {pageId,reference,replacement,changes,replaceId,asBackground}=pageSourceEdit,page=this.pageFor(project,pageId);
+      const {pageId,reference,replacement,changes,replaceId,asBackground,pageName,canvasSize}=pageSourceEdit,page=this.pageFor(project,pageId);
+      if(canvasSize&&(canvasSize.width!==page.width||canvasSize.height!==page.height)){
+        const {width,height}=canvasSize;
+        Object.assign(page,{width,height,canvasSizeOverride:{width,height}});
+      }
+      if(pageName){page.name=pageName;page.nameAutomatic=false;}
       if(reference){
         project.referencePlanning??={references:[],requests:[],versions:[],approvals:[],draft:null};
         project.referencePlanning.references.push(reference);
@@ -445,6 +481,14 @@ export class ProjectService {
         if(project===current)this.bumpTargets(id,[replaceId]);
         else{const versions=(project.targetVersions??={});versions[replaceId]=(versions[replaceId]??0)+1;}
       }
+    });
+    const applyPageRename=bindingChange?.pageRename&&(project=>{
+      const {pageId,name}=bindingChange.pageRename,page=this.pageFor(project,pageId);
+      page.name=name;page.nameAutomatic=false;
+    });
+    const applyPageResize=bindingChange?.pageResize&&(project=>{
+      const {pageId,width,height}=bindingChange.pageResize,page=this.pageFor(project,pageId);
+      Object.assign(page,{width,height,canvasSizeOverride:{width,height}});
     });
     const visualDetailFork=bindingChange?.visualDetailFork;
     const visualPlacement=bindingChange?.visualPlacement;
@@ -474,6 +518,8 @@ export class ProjectService {
     const p=bindingChange?{...copy(current),revision:revision+1}:current;
     if(visualPlacement)applyVisualPlacement(p);
     else if(pageSourceEdit)applyPageSource(p);
+    else if(applyPageRename)applyPageRename(p);
+    else if(applyPageResize)applyPageResize(p);
     else if(visualDetailFork)applyVisualDetailFork(p);
     else if(stopping)p.executionStops=copy(bindingChange.executionStops);
     else if(projectDialogue){
@@ -504,6 +550,8 @@ export class ProjectService {
             renameSync(temp,destination);
             if(visualPlacement){this.history.record(current);applyVisualPlacement(current);}
             else if(pageSourceEdit){this.history.record(current);applyPageSource(current);}
+            else if(applyPageRename){this.history.record(current);applyPageRename(current);}
+            else if(applyPageResize){this.history.record(current);applyPageResize(current);}
             else if(visualDetailFork){this.history.record(current);applyVisualDetailFork(current);}
             else if(stopping)current.executionStops=p.executionStops;
             else if(projectDialogue){
@@ -532,7 +580,7 @@ export class ProjectService {
       }
     }
     catch (error) {
-      if(verify||visualDetailFork||projectDialogue||componentList||pageSourceEdit)await rm(temp,{force:true}).catch(()=>{});
+      if(verify||visualDetailFork||projectDialogue||componentList||pageSourceEdit||applyPageRename)await rm(temp,{force:true}).catch(()=>{});
       if(error instanceof ProjectError)throw error;
       throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500);
     }

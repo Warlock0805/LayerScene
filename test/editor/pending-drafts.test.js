@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {labeledPng} from '../../test-support/labeled-png.js';
 import {visible} from '../../test-support/workflow-preflight.js';
 import {createPendingDrafts} from '../../src/editor/pending-drafts.js';
 
@@ -185,8 +186,9 @@ test('批量草稿原选成员与明确就绪范围独立保存，绑定晚到�
 
 test('批量草稿只开始明确就绪项，未选就绪成员不派发且原批准额度保留',async t=>{
  const {readFile}=await import('node:fs/promises'),envelopes=[],f=await setup(t,{routing:false,threadId:'00000000-0000-0000-0000-000000000077',transport:{async submit(e){envelopes.push(e);return {};}}}),s=await f.start(),p=f.project,base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- const imported=await s.call(base+'/image-import-batches',{operationId:'partial-source',sourceKind:'files',entries:['one','two'].map(id=>({id,name:id+'.png',relativePath:id+'.png',size:png.length}))}),batchId=imported.batch.id;
- for(const item of imported.batch.items)assert.equal((await s.call(base+'/image-import-items',{batchId,itemId:item.id,base64:png.toString('base64')})).status,200);
+ const files=[['one',png],['two',labeledPng(png,'two')]];
+ const imported=await s.call(base+'/image-import-batches',{operationId:'partial-source',sourceKind:'files',entries:files.map(([id,bytes])=>({id,name:id+'.png',relativePath:id+'.png',size:bytes.length}))}),batchId=imported.batch.id;
+ for(const [id,bytes] of files)assert.equal((await s.call(base+'/image-import-items',{batchId,itemId:id,base64:bytes.toString('base64')})).status,200);
  const settings={functions:'保留全部功能',visualRequirements:'水彩暖色',creationControls:{style:'change',layout:'preserve',layoutRequirements:''},scope:'各生成一份',maxCalls:1,stopCondition:'取得一份返回即停止'};
  assert.equal((await s.call(base+'/batch-visual/settings',{batchId,settings,overrides:{}})).status,200);
  const review=(await s.call(base+'/batch-visual/review',{mode:'direct',batchId,itemIds:['one','two']})).review;

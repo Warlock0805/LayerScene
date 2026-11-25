@@ -10,7 +10,7 @@ export function initBatchImageImport({root,api,getProject,acceptProject,onBack,o
  files.type=folder.type='file';files.multiple=folder.multiple=true;files.accept=folder.accept='.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp';folder.setAttribute('webkitdirectory','');folder.setAttribute('directory','');
  const label=(text,input)=>{const n=el('label',text);n.append(input);return n;};
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
- root.append(el('h2','批量导入界面图片'),back,el('p','多选文件或选择文件夹，在当前工程中按文件名建立独立界面。支持 PNG、JPG/JPEG、WebP；每张不超过 25 MB。原文件与 PNG 工作副本随工程保存。'),label('多选图片文件',files),label('选择图片文件夹（包含所选目录的子目录）',folder),label('图项排序',sort),selection,choices,submit,status,decoder,el('h3','导入批次'),overview);
+ root.append(el('h2','批量导入界面图片'),back,el('p','多选文件或选择文件夹。每张新图建立独立界面，遇到内容完全相同的文件或现有界面的原图时会跳过。支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。'),label('多选图片文件',files),label('选择图片文件夹（包含所选目录的子目录）',folder),label('图项排序',sort),selection,choices,submit,status,decoder,el('h3','导入批次'),overview);
  back.onclick=onBack;
  function selectFiles(input,kind) {
   const d=draft();if(d.busy)return;const list=Array.from(input.files??[]);
@@ -19,7 +19,7 @@ export function initBatchImageImport({root,api,getProject,acceptProject,onBack,o
  files.onchange=()=>selectFiles(files,'files');folder.onchange=()=>selectFiles(folder,'folder');
  function renderSelection() {
   const d=draft();files.disabled=folder.disabled=submit.disabled=d.busy;
-  selection.textContent=`已选择 ${d.selected.size} / ${d.files.length} 个文件；一张图片建立一个独立界面。`;
+  selection.textContent=`已选择 ${d.selected.size} / ${d.files.length} 个文件`;
   choices.replaceChildren();
   for(const entry of ordered(d.files)){const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=d.selected.has(entry.id);checkbox.disabled=d.busy||!!d.batchId;checkbox.onchange=()=>{if(checkbox.checked)d.selected.add(entry.id);else d.selected.delete(entry.id);renderSelection();};choices.append(label(entry.relativePath,checkbox));}
   status.textContent=d.message;
@@ -41,14 +41,29 @@ export function initBatchImageImport({root,api,getProject,acceptProject,onBack,o
   const selected=d.files.filter(f=>d.selected.has(f.id));if(!selected.length)throw new Error('请先选择要导入的图片');
   await save(id);
   const started=await api(`/api/projects/${id}/image-import-batches`,{operationId:d.operationId,sourceKind:d.sourceKind,entries:selected.map(({file,...entry})=>entry)});accept(id,started.project);d.batchId=started.batch.id;
-  let success=0,failed=0;
+  let success=0,skipped=0,failed=0,lastError='';
   for(const entry of selected){
-   try{const result=await importItem(id,started.batch,entry,entry.file);result.item.status==='imported'?success++:failed++;}
-   catch(error){failed++;d.message=`${entry.name}：${error.message}。请在下方重新选择文件重试。`;}
+   try{
+    const {item}=await importItem(id,started.batch,entry,entry.file);
+    if(item.status==='imported')success++;
+    else if(item.status==='skipped-duplicate')skipped++;
+    else failed++;
+   }catch(error){failed++;lastError=` ${entry.name}：${error.message}。请在下方重新选择文件重试。`;}
    if(own(id))renderOverview();
   }
-  d.message=`${success} 项成功，${failed} 项失败。成功项的原图与对应界面已保存。${d.message?` ${d.message}`:''}`;
+  d.message=`${success} 项成功，已跳过重复 ${skipped} 项，${failed} 项失败。${lastError}`;
  });
+ function duplicateReason(batch,item,pages) {
+  const original=item.duplicateOf;
+  if(original.batchId===batch.id){
+   const number=batch.items.findIndex(value=>value.id===original.itemId)+1;
+   return `与本批第 ${number} 项「${original.relativePath}」重复。`;
+  }
+  const page=pages.find(value=>value.id===original.pageId);
+  if(!page)return `相同图片曾导入到界面「${original.pageName}」。该界面已删除，可开启新批次重新导入。`;
+  return original.referenceId?`相同图片已作为原图导入到界面「${page.name}」（${original.relativePath}）。`:
+   `相同图片已导入到界面「${page.name}」。`;
+ }
  function renderOverview() {
   overview.replaceChildren();
   for(const batch of [...state()].reverse()){
@@ -59,8 +74,16 @@ export function initBatchImageImport({root,api,getProject,acceptProject,onBack,o
     generate.onclick=()=>{if(!generate.disabled&&own(projectId))return onGenerate(batch.id,generate);};
     card.append(generate);
    }
+   const duplicates=el('section',null,'duplicates-'+batch.id);
+   const skipped=batch.items.filter(item=>item.status==='skipped-duplicate').length;
+   if(skipped)duplicates.append(el('h5',`已跳过重复 · ${skipped} 项`));
    for(const item of ordered(batch.items)){
     const row=el('article');row.className='batch-import-item';row.append(el('strong',item.name),el('p',`来源：${item.relativePath}`));
+    if(item.status==='skipped-duplicate'){
+     row.id='batch-import-duplicate-'+item.id;
+     row.append(el('p',duplicateReason(batch,item,getProject().pages)));duplicates.append(row);
+     continue;
+    }
     row.append(el('p',item.status==='imported'?`已导入并保存 · ${item.source.width} × ${item.source.height}`:item.status==='failed'?`导入失败：${item.error}`:'等待上传，可重新选择该文件继续'));
     if(item.status==='imported'){
      const url=`/api/projects/${projectId}/image-import-source/${batch.id}?itemId=${encodeURIComponent(item.id)}`,preview=el('img',null,'preview-'+item.id),source=el('a','打开源图'),open=el('button','打开对应界面','page-'+item.id);
@@ -69,11 +92,16 @@ export function initBatchImageImport({root,api,getProject,acceptProject,onBack,o
      const detail=el('details');detail.append(el('summary','查看原文件与工作副本来源'),el('p',`原文件 SHA-256：${item.source.sha256}`),el('p',`PNG 工作副本 SHA-256：${item.working.sha256}；来源 SHA-256：${item.working.sourceSha256}`));row.append(preview,source,open,detail);
     }else{
      const replacement=el('input',null,'retry-'+item.id);replacement.type='file';replacement.accept=files.accept;replacement.disabled=draft().busy;
-     replacement.onchange=()=>{const file=replacement.files?.[0];if(!file)return;return guard(async(id,d)=>{const result=await importItem(id,batch,item,file);d.message=result.item.status==='imported'?`${item.name} 已导入并保存`:`${item.name} 导入失败：${result.item.error}`;});};
+     replacement.onchange=()=>{const file=replacement.files?.[0];if(!file)return;return guard(async(id,d)=>{
+      const result=await importItem(id,batch,item,file);
+      if(result.item.status==='skipped-duplicate')d.message=`${item.name} 已跳过重复。${duplicateReason(result.batch,result.item,result.project.pages)}`;
+      else d.message=result.item.status==='imported'?`${item.name} 已导入并保存`:`${item.name} 导入失败：${result.item.error}`;
+     });};
      row.append(label('重新选择此项文件并重试',replacement));
     }
     card.append(row);
    }
+   if(skipped)card.append(duplicates);
    overview.append(card);
   }
  }

@@ -9,7 +9,7 @@ import { ProjectError } from './project-service.js';
 import { digest } from './reference-planning.js';
 import { pngSize } from './png.js';
 import { guardRedesignInput, guardRedesignVisualApproval, guardRedesignRequest, guardRedesignSelection } from './scene-redesign.js';
-import { canvasReviewHasUnconfirmedRequirements,canvasReviewIssueRows,legacyVisualScreenshotFunctions,matchesVisualDetailSource,requiresCanvasRestyleReview,visualCanvasReviewPending,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualFunctionsForSource,visualPageState,visualRevisionParts,visualScreenshotFunctions,visualUnresolvedAttempt } from './page-state.js';
+import { cancelledBatchVisualApproval,canvasReviewHasUnconfirmedRequirements,canvasReviewIssueRows,legacyVisualScreenshotFunctions,matchesVisualDetailSource,requiresCanvasRestyleReview,visualCanvasReviewPending,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualFunctionsForSource,visualPageState,visualRevisionParts,visualScreenshotFunctions,visualUnresolvedAttempt } from './page-state.js';
 import { assertApprovalExecution, requestArtifact } from './portable-project.js';
 import { savedStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
@@ -118,7 +118,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if((!controls||controls.style==='change')&&!text(value.visualRequirements)&&!value.savedStyleId&&!(Array.isArray(value.referenceBindings)&&value.referenceBindings.some(b=>b?.purpose==='style'&&b.scope==='整个界面')))missing.push('视觉要求（配色、材质或风格方向）');
   if(missing.length)fail(`请补充：${missing.join('；')}`);
   const p=service.current(id),page=service.pageFor(p,value.pageId),s=state(id);
-  if((page.width!==value.width||page.height!==value.height)&&page.instances.length)fail('页面已有图层，目标尺寸须与当前画布一致；请为其他尺寸新建工程');
+  if((page.width!==value.width||page.height!==value.height)&&page.instances.length)fail('生图目标尺寸须与当前画布一致。请先在画布上方选择「调整画布尺寸」。');
   const body={pageId:page.id,width:value.width,height:value.height,functions:value.functions.trim(),visualRequirements:controls?.style==='preserve'?'':value.visualRequirements?.trim()??''};
   if(controls)body.creationControls={style:controls.style,layout:controls.layout,layoutRequirements:controls.layoutRequirements?.trim()??'',...(controls.text==='change'?{text:'change'}:{}),...(controls.instructions?.trim()?{instructions:controls.instructions.trim()}:{})};
   if(value.sourceCandidateId!==undefined){
@@ -400,6 +400,8 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    if(placement)return {status:'applied',candidateId:candidate.id,placement,message:'视觉稿已作为新图层放入原画布。'};
    conflict=true;
   }
+  if(cancelledBatchVisualApproval(project,c.approvalId))
+   return {status:'conflict',candidateId:candidate.id,message:'批量任务已取消，本次返回保留为候选。'};
   return {status:conflict?'conflict':'applied',candidateId:candidate.id,message:conflict?'画布或本次需求已变化，原返回保留为候选。':'视觉稿已保存原始返回及 PNG，请查看并明确选择版本；组件预算另行确认。'};
  }
  const hooks={
@@ -700,6 +702,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(service.current(p.id)!==p||!p.pages.includes(page)||inputFor(s,page.id)?.digest!==i.digest||
      (page.sourceImageReplacement?.referenceId??null)!==pageSourceReplacementId)fail('准备期间页面原图或视觉稿需求已变化，请重新审阅范围',409);
   if(automatic&&automaticRepairInput(p.id,page.id)?.requestId!==value.requestId)fail('自动修订准备期间原审核或授权已变化',409);
+  assertNewProductionApproval(service,p,'visual',value.requestId,approval.id);
   assertDetailBranchSource(p,page,i);
   // 在第一个异步写入前占用本次探索，防止不同请求标识同时越过预算检查。
   const attempt={id:attemptId,requestId:value.requestId,approvalId:approval.id,inputDigest:i.digest,requestDigest:frozen.requestDigest,status:'submitting',context:clone(frozen),createdAt:new Date().toISOString()};s.attempts.push(attempt);

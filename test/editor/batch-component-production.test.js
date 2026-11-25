@@ -18,6 +18,8 @@ async function openEditorPage(options){
  return page;
 }
 
+import { labeledPng } from '../../test-support/labeled-png.js';
+
 const sha=v=>createHash('sha256').update(v).digest('hex');
 async function fixture(t,{differentSources=false,sameNames=false,naturalNames=false,componentExecution=false}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-components-')),sent=[];
@@ -29,9 +31,9 @@ async function fixture(t,{differentSources=false,sameNames=false,naturalNames=fa
  t.after(async()=>{await stop();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:30});});
  const call=async(path,body,headers={})=>{const r=await fetch(live.origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)}),v=await r.json();if(!r.ok)throw Object.assign(new Error(v.error),{status:r.status});return v;};
  const p=await call('/api/projects',{name:'批量组件',width:160,height:90}),base=`/api/projects/${p.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- const jpg=differentSources?await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url)):png;
- const {batch}=await call(base+'/image-import-batches',{operationId:'originals',sourceKind:sameNames?'folder':'files',entries:['a','b'].map(id=>({id,name:naturalNames?(id==='a'?'10.png':'2.png'):sameNames?'奖励面板.png':id+(id==='b'&&differentSources?'.jpg':'.png'),relativePath:naturalNames?(id==='a'?'10.png':'2.png'):sameNames?(id==='a'?'暖木':'冰晶')+'/奖励面板.png':id+(id==='b'&&differentSources?'.jpg':'.png'),size:(id==='b'?jpg:png).length}))});
- for(const item of batch.items){const v=await call(base+'/image-import-items',{batchId:batch.id,itemId:item.id,base64:(item.id==='b'?jpg:png).toString('base64')});assert.equal(v.item.status,'imported',v.item.error);if(item.id==='a'){const ref=v.project.referencePlanning.references[0];delivery={path:ref.path,sha256:ref.sha256,info:{controlled:true},summary:{qualification:{all_qualified:true}}};}}
+ const second=differentSources?await readFile(new URL('../fixtures/import-sample.jpg',import.meta.url)):labeledPng(png,'b');
+ const {batch}=await call(base+'/image-import-batches',{operationId:'originals',sourceKind:sameNames?'folder':'files',entries:['a','b'].map(id=>({id,name:naturalNames?(id==='a'?'10.png':'2.png'):sameNames?'奖励面板.png':id+(id==='b'&&differentSources?'.jpg':'.png'),relativePath:naturalNames?(id==='a'?'10.png':'2.png'):sameNames?(id==='a'?'暖木':'冰晶')+'/奖励面板.png':id+(id==='b'&&differentSources?'.jpg':'.png'),size:(id==='b'?second:png).length}))});
+ for(const item of batch.items){const v=await call(base+'/image-import-items',{batchId:batch.id,itemId:item.id,base64:(item.id==='b'?second:png).toString('base64')});assert.equal(v.item.status,'imported',v.item.error);if(item.id==='a'){const ref=v.project.referencePlanning.references[0];delivery={path:ref.path,sha256:ref.sha256,info:{controlled:true},summary:{qualification:{all_qualified:true}}};}}
  return {root,p,base,png,sent,call,batchId:batch.id,get origin(){return live.origin;},get service(){return service;},async restart(options={}){await stop();routing=options.routing??routing;live=await startTestServer(create);await connect();await call(base+'/open',{});}};
 }
 async function editor(f,options={}){const page=await openEditorPage({origin:f.origin,projectId:f.p.id,...options}),until=Date.now()+5000;while(page.$('#project-title').textContent!==f.p.name&&Date.now()<until)await page.idle();assert.equal(page.$('#project-title').textContent,f.p.name);return page;}
@@ -287,9 +289,10 @@ test('同名目录图片在来源选择和分析卡片显示真实相对路径�
 });
 
 test('从在途文件夹批次切到四图视觉批次时显示新来源与选用模式，保留两条原分析且不自动提交',async t=>{
- const f=await fixture(t,{sameNames:true}),entries=['主界面','奖励','商城','设置'].map((name,i)=>({id:'main'+i,name:name+'.png',relativePath:'主批次/'+name+'.png',size:f.png.length}));
+ const f=await fixture(t,{sameNames:true}),files=['主界面','奖励','商城','设置'].map((name,i)=>({id:'main'+i,name:name+'.png',relativePath:'主批次/'+name+'.png',bytes:labeledPng(f.png,'main'+i)}));
+ const entries=files.map(({bytes,...entry})=>({...entry,size:bytes.length}));
  const {batch}=await f.call(f.base+'/image-import-batches',{operationId:'main-batch',sourceKind:'folder',entries});
- for(const item of batch.items)await f.call(f.base+'/image-import-items',{batchId:batch.id,itemId:item.id,base64:f.png.toString('base64')});
+ for(const item of files)await f.call(f.base+'/image-import-items',{batchId:batch.id,itemId:item.id,base64:item.bytes.toString('base64')});
  const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId);await page.click('#batch-component-analyze');assert.equal(f.sent.length,2);
  await page.click('#batch-component-back');await batchScope(page,batch.id,'analysis','selected');
  assert.match(page.$('#batch-component-source-summary').textContent,/明确选用的视觉结果/);assert.equal(page.$('#batch-component-items').querySelectorAll('input').length,4);

@@ -5,7 +5,8 @@ export const workspaceFunctions = [
  {id:'production',label:'组件制作',button:'generation-button',panels:['component-generation','production-experience','batch-component-production']},
  {id:'style',label:'风格管理',button:'style-button',panels:['style-versions','suite-plan']},
  {id:'assets',label:'素材管理',button:'assets-button',panels:['assets-management']},
- {id:'tasks',label:'任务中心',button:'task-recovery-button',panels:['task-recovery']}
+ {id:'tasks',label:'任务中心',button:'task-recovery-button',panels:['task-recovery']},
+ {id:'batch-tasks',label:'批量任务',button:'batch-tasks-button',panels:['batch-task-management']}
 ];
 
 export function projectMainConversation(state){

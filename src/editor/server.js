@@ -1047,6 +1047,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/dialogue-layout-style.js']='dialogue-layout-style.js';
       staticFiles['/image-picker.js']='image-picker.js';
       staticFiles['/preflight-actions.js']='preflight-actions.js';
+      staticFiles['/batch-task-management.js']='batch-task-management.js';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
       if(!same(req.headers['x-layerscene-token'])&&!same(cookie)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
@@ -1194,14 +1195,33 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           }));
         }
       }
-      const batchVisualRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-visual(?:\/(settings|review|adopt|approve|advance|select))?$/);
+      const batchVisualRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-visual(?:\/(settings|review|adopt|approve|advance|select|management|cancel))?$/);
       if(batchVisualRoute){
         const [,id,action]=batchVisualRoute;
         if(req.method==='GET'&&!action)return send(200,batchVisual.state(id));
-        if(req.method==='POST'&&action){
+        if(req.method==='GET'&&action==='management')return send(200,batchVisual.management(id,(await pendingDrafts.list(id)).drafts));
+        if(req.method==='POST'&&action==='cancel'){
+          const {approvalIds}=await batchVisual.cancel(id,body);
+          let cleanupPending=false;
+          try{
+            const {drafts}=await pendingDrafts.list(id);
+            for(const draft of drafts.filter(d=>!d.requestId&&(batchVisual.matchesDraft(d,body.batchId,body.reviewId)||
+              d.operation.path==='/api/visual-codex/requests'&&d.operation.input.context?.autoRepairOf&&approvalIds.includes(d.operation.input.context.approvalId)))){
+              try{
+                const {draft:cancelled}=await pendingDrafts.cancel(id,draft.id);
+                const diagnostic=cancelled.preparation?.operation?.operation;
+                if(diagnostic?.kind==='host-diagnostic')await hostDiagnostics?.cancel(id,diagnostic.operationId);
+              }catch(error){if(![404,409].includes(error.status))cleanupPending=true;}
+            }
+          }catch{cleanupPending=true;}
+          return send(200,{cleanupPending});
+        }
+        if(req.method==='POST'&&action&&action!=='management'){
           if(action==='advance')await beforeDispatch(async()=>{
-            const quick=service.current(id).batchVisualCreation?.batches.find(batch=>batch.batchId===body.batchId)
-              ?.reviews.some(review=>review.id===body.reviewId&&review.canvasOperationId);
+            const review=service.current(id).batchVisualCreation?.batches.find(batch=>batch.batchId===body.batchId)
+              ?.reviews.find(review=>review.id===body.reviewId);
+            if(review?.cancelledAt)throw new ProjectError('批量任务已取消。',409);
+            const quick=!!review?.canvasOperationId;
             const pages=!quick&&draftContext.getStore()?.binding?body.readyPageIds:undefined;
             for(const pageId of pages?.length?pages:[undefined])await prepareDispatch(id,'planning',pageId,'visual-draft');
           });
@@ -1491,7 +1511,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='finish-export')return send(200,await service.finishPageExport(id,body));
         if(req.method==='GET'&&action==='exports'&&exportId&&path){const file=await service.exportFile(id,exportId,path);res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Disposition':`inline; filename="${path.split('/').at(-1)}"`});return res.end(file.bytes);}
       }
-      const match=url.pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview-resource-batch|delete-resource-batch|preview-resource-purge|purge-resource|purge-project|delete-project|restore-project|reference-presence|reference-usage|preview-version-sync|apply-version-sync|pages|delete-page|restore-page|place-version|place-imported-version|place-page-source|redesign-proposal|reconcile-redesign-source|approve-redesign|redesign-visual|redesign-plan|adopt-redesign|activate-redesign|restore-redesign-source|open|save|import|library|transform|assets|text|layers|undo|redo|references|plan|approve-plan|visual-input|approve-visual|visual-images|visual-original-images|prepare-visual-composition|finish-visual-composition|review-visual|select-visual|restore-visual-input|fork-visual-detail|instance-candidates|adopt-candidate|restore-version|revision-proposal|approve-revision|reuse-proposal|approve-reuse|review-reuse|generation-recovery|generation-candidate|recover-generation|continue-generation|saved-styles|saved-style-sources|saved-style-source-image|import-saved-style|save-style|saved-style-image|style-reference|style-versions|finalize-style|select-style|scene-visuals-proposal|approve-scene-visuals|advance-scene-visuals|scene-visuals-state|assembly-batches|assembly-state|assembly-plan|apply-assembly|review-assembly|advance-assembly)(?:\/([^/]+))?)?$/);
+      const match=url.pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview-resource-batch|delete-resource-batch|preview-resource-purge|purge-resource|purge-project|delete-project|restore-project|reference-presence|reference-usage|preview-version-sync|apply-version-sync|pages|delete-page|rename-page|resize-page|restore-page|place-version|place-imported-version|place-page-source|redesign-proposal|reconcile-redesign-source|approve-redesign|redesign-visual|redesign-plan|adopt-redesign|activate-redesign|restore-redesign-source|open|save|import|library|transform|assets|text|layers|undo|redo|references|plan|approve-plan|visual-input|approve-visual|visual-images|visual-original-images|prepare-visual-composition|finish-visual-composition|review-visual|select-visual|restore-visual-input|fork-visual-detail|instance-candidates|adopt-candidate|restore-version|revision-proposal|approve-revision|reuse-proposal|approve-reuse|review-reuse|generation-recovery|generation-candidate|recover-generation|continue-generation|saved-styles|saved-style-sources|saved-style-source-image|import-saved-style|save-style|saved-style-image|style-reference|style-versions|finalize-style|select-style|scene-visuals-proposal|approve-scene-visuals|advance-scene-visuals|scene-visuals-state|assembly-batches|assembly-state|assembly-plan|apply-assembly|review-assembly|advance-assembly)(?:\/([^/]+))?)?$/);
       if(match){ const [,id,action,assetId]=match;
         if(req.method==='POST'&&action==='preview-resource-batch')return send(200,await service.previewResourceBatch(id,body));
         if(req.method==='POST'&&action==='delete-resource-batch')return send(200,await service.deleteResourceBatch(id,body));
@@ -1505,6 +1525,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='apply-version-sync')return send(200,await service.applyVersionSync(id,body));
         if(req.method==='POST'&&action==='pages')return send(200,await service.createPage(id,body));
         if(req.method==='POST'&&action==='delete-page')return send(200,await service.deletePage(id,body));
+        if(req.method==='POST'&&action==='rename-page')return send(200,await service.renamePage(id,body));
+        if(req.method==='POST'&&action==='resize-page')return send(200,await service.resizePage(id,body));
         if(req.method==='POST'&&action==='restore-page')return send(200,await service.restorePage(id,body));
         if(req.method==='POST'&&action==='place-imported-version')return send(200,await service.placeImportedVersion(id,body));
         if(req.method==='POST'&&action==='place-version')return send(200,await service.placeVersion(id,body));

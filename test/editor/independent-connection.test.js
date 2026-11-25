@@ -7,6 +7,7 @@ import {generateKeyPairSync,sign,verify} from 'node:crypto';
 import {createEditorServer} from '../../src/editor/server.js';
 import {openDataLocation} from '../../src/editor/data-location.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {labeledPng} from '../../test-support/labeled-png.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
 const originalPlanning='00000000-0000-0000-0000-000000000121';
@@ -150,9 +151,10 @@ test('88张真实PNG导入后共用组件聊天分析，本地工作不预建聊
  const f=await setup(t,{timeoutMs:120000}),s=await f.start(),p=await s.call('/api/projects',{name:'88张仅分析',width:320,height:480}),base=`/api/projects/${p.id}`;
  await s.call(base+'/manual-binding/begin',{confirmed:true});assert.equal((await(await f.receive(s,p.id)).send()).bound,true);
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- const entries=Array.from({length:88},(_,index)=>({id:'source-'+index,name:`界面${index+1}.png`,relativePath:`本地 原图/界面${index+1}.png`,size:png.length}));
+ const files=Array.from({length:88},(_,index)=>labeledPng(png,'source-'+index));
+ const entries=files.map((bytes,index)=>({id:'source-'+index,name:`界面${index+1}.png`,relativePath:`本地 原图/界面${index+1}.png`,size:bytes.length}));
  const started=await s.call(base+'/image-import-batches',{operationId:'independent-88-local',sourceKind:'folder',entries});assert.equal(started.status,200);
- for(const entry of entries){const uploaded=await s.call(base+'/image-import-items',{batchId:started.batch.id,itemId:entry.id,base64:png.toString('base64')});assert.equal(uploaded.item.status,'imported',uploaded.item.error);}
+ for(const [index,bytes] of files.entries()){const uploaded=await s.call(base+'/image-import-items',{batchId:started.batch.id,itemId:entries[index].id,base64:bytes.toString('base64')});assert.equal(uploaded.item.status,'imported',uploaded.item.error);}
  const imported=await s.call(base);assert.equal(imported.pages.length,89);
  assert.equal(imported.conversationBindings.editing.current,null);assert.equal(imported.conversationBindings.editing.creations.length,0);assert.equal(f.envelopes.length,0);
  const firstPage=imported.imageImport.batches[0].items[0].pageId;
@@ -169,6 +171,6 @@ test('88张真实PNG导入后共用组件聊天分析，本地工作不预建聊
  const project=await s.call(base);assert.equal(project.conversationBindings.planning.current.threadId,originalPlanning);
  assert.equal(project.conversationBindings.editing.current.threadId,originalEditing);assert.equal(project.conversationBindings.editing.creations.length,1);assert.equal(project.referencePlanning.approvals.length,0);
  assert.equal((await s.call(base+'/batch-components/analyze',input)).status,200);assert.equal(f.envelopes.length,preparedCount+88);
- for(const id of [entries[0].id,entries.at(-1).id]){const bytes=await(await s.request(base+'/image-import-source/'+started.batch.id+'?itemId='+id)).arrayBuffer();assert.deepEqual(Buffer.from(bytes),png);}
+ for(const index of [0,entries.length-1]){const bytes=await(await s.request(base+'/image-import-source/'+started.batch.id+'?itemId='+entries[index].id)).arrayBuffer();assert.deepEqual(Buffer.from(bytes),files[index]);}
  assert.equal(f.opened.length,1);
 });

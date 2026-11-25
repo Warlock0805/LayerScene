@@ -965,6 +965,7 @@ test('主工作区选择一次原图，截图修改及默认组件分析沿用�
  assert.equal(opened,1);assert.equal($('#workflow-panel').hidden,true);
  picker.files=[{name:'当前原图.png',size:png.length,png:png.toString('base64')}];
  await picker.onchange();await page.idle();
+ await page.click('#image-size-apply');
  const reference=service.current(project.id).referencePlanning.references[0];
  const original=service.current(project.id).pages[0].instances[0];
  assert.equal(reference.source.pageId,project.pages[0].id);assert.equal(original.sourceImage.referenceId,reference.id);assert.ok($('.instance'));

@@ -16,25 +16,47 @@ function imageLayer(name,size,sha256,referenceId,existing){
  };
 }
 
-export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canvasAction}){
+export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canvasAction,placement}){
  return service.candidateOperation(id,async()=>{
   if(!pageId||!['append','replace'].includes(canvasAction))throw service.editError('请选择原图操作和当前页面',400);
   if(typeof name!=='string'||!name.trim()||name.length>120||!/\.png$/i.test(name)||/[\\/\x00-\x1f]/.test(name))throw service.editError('图片须使用有效的 PNG 文件名',400);
   const bytes=Buffer.from(png??'','base64'),size=pngSize(bytes);
   const project=service.current(id),page=service.pageFor(project,pageId),revision=project.revision;
+  let canvasSize,layerSize=size;
+  if(placement!==undefined){
+   if(canvasAction!=='append'||!['original','fit','custom'].includes(placement?.mode))
+    throw service.editError('请选择导入图层的尺寸方式');
+   if(placement.expectedRevision!==revision)throw service.editError('工程已更新，请重新打开导入设置。',409);
+   if(placement.canvasSize!==undefined){
+    service.validateCanvasSize(project,page,placement.canvasSize);
+    const {width,height}=placement.canvasSize;canvasSize={width,height};
+   }
+   if(placement.mode==='fit'){
+    const canvas=canvasSize??page,ratio=Math.min(canvas.width/size.width,canvas.height/size.height);
+    layerSize={width:Math.max(1,Math.round(size.width*ratio)),height:Math.max(1,Math.round(size.height*ratio))};
+   }
+   if(placement.mode==='custom'){
+    const {width,height}=placement;
+    if(![width,height].every(n=>Number.isInteger(n)&&n>=1&&n<=8192))throw service.editError('图层宽高须为 1 至 8192 的整数');
+    layerSize={width,height};
+   }
+  }
   const source=pageSourceImage(project,pageId),references=project.referencePlanning?.references??[];
   const sourceRef=source?.kind==='reference'?references.find(ref=>ref.id===source.id):null;
   const original=(sourceRef&&page.instances.find(layer=>layer.id===sourceRef.source?.layerId||layer.sourceImage?.referenceId===sourceRef.id))
    ??page.instances.find(layer=>layer.sourceImage)
    ??page.instances.find(layer=>layer.type==='image'&&layer.versionId===(sourceRef?.source?.versionId??(source?.kind==='asset'?source.id:undefined)));
   const replacing=canvasAction==='replace',existing=replacing?original:undefined;
+  const pageName=!source&&(page.nameAutomatic??/^页面\s*\d+$/.test(page.name))?name.replace(/\.png$/i,'').trim():undefined;
   if(existing)assertEditable(page,[existing],service.errorClass);
   const legacyPreview=!replacing&&!page.instances.length&&sourceRef;
   const legacyAsset=!replacing&&source?.kind==='asset';
   const createdAt=new Date().toISOString();
   const sha256=createHash('sha256').update(bytes).digest('hex');
-  const referenceId=legacyPreview?null:randomUUID();
+  const additional=placement&&page.instances.length&&sourceRef;
+  const referenceId=legacyPreview||additional?null:randomUUID();
   const incoming=imageLayer(name,size,sha256,legacyAsset?null:referenceId,existing);
+  Object.assign(incoming.instance,layerSize);
   const replacement=replacing?{referenceId,replacedAt:createdAt}:null;
   const reference=referenceId?{id:referenceId,...(legacyAsset?{name:source.name,width:source.width,height:source.height,sha256:source.sha256}:{name,...size,sha256}),role:'structure',file:`references/${referenceId}.png`,
    path:join(service.directory(id),'references',`${referenceId}.png`),
@@ -42,6 +64,7 @@ export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canva
     layerId:legacyAsset?original.id:incoming.instance.id,canvasLayer:true}}:null;
   const validate=()=>{
    if(service.current(id)!==project||project.revision!==revision||!project.pages.includes(page))throw service.editError('导入期间页面已有变化，请重新选择图片',409);
+   if(canvasSize)service.validateCanvasSize(project,page,canvasSize);
   };
   const changes=[],files=[];
   async function write(file,content){
@@ -64,8 +87,8 @@ export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canva
    }
    await write(join(service.directory(id),incoming.version.originalFile),bytes);changes.push(incoming);
    validate();
-   const next=await service.save(id,{pageSourceEdit:{pageId,reference,replacement,changes,replaceId:existing?.id,asBackground:replacing&&!existing},validate});
-   return {project:next,referenceId:reference?.id??legacyPreview?.id,instanceId:incoming.instance.id};
+   const next=await service.save(id,{pageSourceEdit:{pageId,reference,replacement,changes,replaceId:existing?.id,asBackground:replacing&&!existing,pageName,canvasSize},validate});
+   return {project:next,referenceId:reference?.id??sourceRef?.id,instanceId:incoming.instance.id};
   }catch(error){
    await Promise.all(files.map(file=>rm(file,{force:true}).catch(()=>{})));throw error;
   }

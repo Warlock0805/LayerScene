@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createEditorServer } from '../../src/editor/server.js';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { startTestServer } from '../../test-support/test-server.js';
+import { labeledPng } from '../../test-support/labeled-png.js';
 import { createQueueTransport } from '../../src/bridge/queue-transport.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
 import { assertBindingRoundTrip, assertBoundWorkflowFailure, assertWorkflowPreflight, bindWorkflowChat, visible } from '../../test-support/workflow-preflight.js';
@@ -203,10 +204,15 @@ test('单张与批量组件分析未绑定时保留来源且不创建分析或�
  await assertBindingRoundTrip(page,'#reference-planning',['#planning-instruction','#continuous-adopt'],{focus:'#continuous-adopt'});
  assert.equal(page.$('#planning-instruction').value,'保留原图独立普通文字');
  assert.equal(f.service.current(p.id).continuousCreation?.analyses?.length??0,0);
- const entries=['one','two'].map(id=>({id,name:`${id}.png`,relativePath:`${id}.png`,size:png.length}));
+ const files=['one','two'].map(id=>[id,labeledPng(png,id)]);
+ const entries=files.map(([id,bytes])=>({id,name:`${id}.png`,relativePath:`${id}.png`,size:bytes.length}));
  const {batch}= (await f.call(base+'/image-import-batches',{operationId:'batch-no-project',sourceKind:'files',entries})).value;
  const pageIds=[];
- for(const {id} of entries)pageIds.push((await f.call(base+'/image-import-items',{batchId:batch.id,itemId:id,base64:png.toString('base64')})).value.item.pageId);
+ for(const [id,bytes] of files){
+  const {value:{item}}=await f.call(base+'/image-import-items',{batchId:batch.id,itemId:id,base64:bytes.toString('base64')});
+  assert.equal(item.status,'imported');
+  pageIds.push(item.pageId);
+ }
  const scope=()=>page.$('#analysis-scope');
  await page.advanceTimers(1200);await page.click('#reference-button');scope().value='batch';await scope().onchange();
  for(const n of page.$('#batch-component-items').querySelectorAll('input')){n.checked=pageIds.includes(n.dataset.itemId);n.onchange();}

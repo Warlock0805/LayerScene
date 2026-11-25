@@ -1,7 +1,7 @@
 import {directionReplacementFor} from './direction-replacement.js';
 import {createHash} from 'node:crypto';
 import {deliveredComponentVersion} from './version-reuse.js';
-import {visualCanvasReviewPending} from './page-state.js';
+import {cancelledBatchVisualApproval,visualCanvasReviewPending,visualStoppedBeforeExecution} from './page-state.js';
 import {linkedProduction,productionControl,productionControlActions,productionRecords,productionRestartRequired,productionWaitReason} from './workflow-task-control.js';
 const clone=v=>structuredClone(v);
 export async function taskRecovery(project,bridges,{service,drafts=[],assemblies=[]}={}){
@@ -67,6 +67,15 @@ export async function taskRecovery(project,bridges,{service,drafts=[],assemblies
   if(stop){task.state='stopped';task.executionRetired=true;task.budgetTransferable=false;task.nextAction='view_original_record';task.reason=stop.reason;task.result='原未开始批次已永久停止，原批准与预算记录保留';for(const action of Object.keys(task.actions))task.actions[action]=false;if(task.recovery){task.recovery.canContinue=false;task.recovery.nextAction='view_original_record';}}
   else if(task.historical)task.nextAction='view_historical_record';else if(task.recovery&&!['save_failed','closed','failed','quality_failed','revision_required','unknown','completed','awaiting_review','candidate_ready','result_unverified','saved_pending_placement'].includes(task.state))task.nextAction=task.recovery.nextAction;
   const entry=originals.find(item=>item.stage===task.stage&&item.requestId===task.requestId);
+  if(task.stage==='visual'&&cancelledBatchVisualApproval(project,task.approvalId)){
+   task.budgetTransferable=false;
+   if(visualStoppedBeforeExecution(project,task.requestId)){
+    task.state='stopped';task.nextAction='view_original_record';task.reason='原批量任务已取消，本项未领取生图许可。';
+   }else if(entry?.inFlight&&['queued','running'].includes(task.state)){
+    task.state='stopping';task.reason='原批量任务已取消，正在等待已获许可的调用返回。';
+   }
+   continue;
+  }
   if(!entry||!linkedProduction(entry,drafts)||task.historical||stop)continue;
   task.control=productionControl(project,entry);
   task.controlActions=productionControlActions(project,entry);

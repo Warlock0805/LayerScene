@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import {directionReplacementFor,stoppedProductionApprovalMessage,visualApprovalStopped} from './page-state.js';
+import {cancelledBatchVisualApproval,directionReplacementFor,stoppedProductionApprovalMessage,visualApprovalStopped} from './page-state.js';
 import {executionStopped} from './unstarted-batch-retirement.js';
 
 export const analysisStage='dialogue-analysis';
@@ -154,6 +154,7 @@ export function productionControlActions(project,entry){
 
 function validProductionQueue(service,project,entry) {
  return !entry.terminal&&!executionStopped(project,'request',entry.requestId)&&
+  !(entry.stage==='visual'&&cancelledBatchVisualApproval(project,entry.approvalId))&&
   (!entry.task||!entry.task.paused&&componentDispatchStates.includes(entry.task.status))&&
   !project.sceneAssembly?.batches.some(batch=>batch.id===entry.task?.assemblyScope?.batchId&&batch.enabled===false)&&
   !['paused','stopped','replaced'].includes(productionControl(project,entry)?.state)&&
@@ -202,6 +203,8 @@ export function productionWaitReason(service,project,entry){
 
 export function assertProductionDispatch(service,stage,record,{wait=true}={}){
  const project=service.current(record.context.projectId),entry=productionRecords(project).find(item=>item.stage===stage&&item.requestId===record.requestId);
+ if(stage==='visual'&&cancelledBatchVisualApproval(project,record.context.approvalId||entry?.approvalId))
+  throw service.editError('批量任务已取消，原调用与账本继续保留。',409);
  if(!entry)return;
  const control=productionControl(project,entry);
  if(['paused','stopped','replaced'].includes(control?.state))

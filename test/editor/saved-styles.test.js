@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { startTestServer } from '../../test-support/test-server.js';
 import { createHash } from 'node:crypto';
 import { createEditorServer } from '../../src/editor/server.js';
+import { defaultVisualStyleName } from '../../src/editor/page-state.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
 
 async function openEditorPage(options){
@@ -44,6 +45,27 @@ async function selected(f){
 }
 const rules={palette:'暖金与木棕',shape:'圆角厚边框',material:'木材磨砂'};
 
+test('风格名称沿用修订链中的风格依据，优先采用更明确的当前风格',()=>{
+ const initial={id:'initial',attemptId:'initial',requestId:'first-request'},next={id:'next',attemptId:'next',requestId:'second-request'};
+ const current={id:'current',attemptId:'current'},styleRef=name=>({purpose:'style',reference:{name}});
+ const initialContext={referenceBindings:[{purpose:'layout',reference:{name:'结构参考-城堡.png'}},styleRef('风格参考-传奇.png')]};
+ const nextContext={input:{revisionOf:initial.id,visualRequirements:'收窄描边'}};
+ const currentContext={autoRepairOf:next.requestId,input:{visualRequirements:'调整提示位置'}};
+ const state={candidates:[initial,next,current],attempts:[{id:'initial',context:initialContext},{id:'next',context:nextContext},{id:'current',context:currentContext}]};
+ assert.equal(defaultVisualStyleName(state,current),'传奇风格');
+ currentContext.input.visualRequirements='按「水墨」题材绘制';
+ assert.equal(defaultVisualStyleName(state,current),'水墨风格');
+ currentContext.input.visualRequirements='风格名称：浅色木刻';
+ assert.equal(defaultVisualStyleName(state,current),'浅色木刻');
+ currentContext.input.visualRequirements='';
+ currentContext.savedStyle={name:'深色像素'};
+ assert.equal(defaultVisualStyleName(state,current),'深色像素');
+ delete currentContext.savedStyle;
+ currentContext.referenceBindings=[styleRef('风格参考-剪纸.png'),styleRef('水墨风格参考.png')];
+ assert.equal(defaultVisualStyleName(state,current),'自定义风格');
+ assert.equal(defaultVisualStyleName({candidates:[current],attempts:[]},current),'自定义风格');
+});
+
 test('提前保存视觉方向在统一创作中用于其他独立页面和绑定原图，均不要求正式组件定稿',async t=>{
  const f=await fixture(t),source=await selected(f),candidate=source.visualDrafts.candidates[0],saved=(await f.call(f.base+'/save-style',{operationId:'early-direction',pageId:source.pages[0].id,candidateId:candidate.id,name:'早期木质方向',rules})).value.style;
  const page=await openEditorPage({origin:f.origin,projectId:source.id}),{$}=page;t.after(()=>page.dispose());
@@ -59,8 +81,8 @@ test('提前保存视觉方向在统一创作中用于其他独立页面和绑�
 });
 test('空工程的风格管理说明保存前置条件和跨工程空列表，可返回画布且不创建任务',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
- await page.click('#style-button');assert.equal(page.$('#saved-style-save').disabled,true);assert.match(page.$('#saved-style-source').textContent,/先在界面创作中明确选用/);
- await page.click('#saved-style-browse');assert.match(page.$('#saved-style-notice').textContent,/其他工程尚未保存/);assert.equal(page.$('#saved-style-import').disabled,true);
+ await page.click('#style-button');assert.equal(page.$('#saved-style-save').disabled,true);assert.match(page.$('#saved-style-source').textContent,/保存为风格/);
+ await page.click('#style-tab-cross-project');await page.click('#saved-style-browse');assert.match(page.$('#saved-style-external-notice').textContent,/其他工程尚未保存/);assert.equal(page.$('#saved-style-import').disabled,true);
  await page.click('#style-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(f.envelopes.length,0);assert.equal((await f.call(f.base)).value.savedStyles,undefined);
 });
 test('风格管理提前保存当前选定视觉方向，保留参考和规则，正式定稿门槛独立且重开可查看',async t=>{
@@ -102,7 +124,7 @@ test('查看另一视觉候选后保存风格仍使用明确选定的视觉稿�
  page.$('#saved-style-name').value='第一版风格';for(const [key,value] of Object.entries(rules))page.$('#saved-style-'+key).value=value;
  await page.click('#saved-style-save');const saved=(await f.call(f.base)).value;assert.equal(saved.savedStyles.styles[0].source.candidateId,original);assert.equal(saved.visualDrafts.selection.candidateId,original);
  page.$('#saved-style-name').value='当前页面未保存规则';page.$('#saved-style-name').oninput();await page.click('#new-page-button');const form=page.$('#page-create-form');form.elements.name.value='独立商店';await form.onsubmit({preventDefault(){},target:form});await page.idle();
- await page.click('#style-button');assert.equal(page.$('#saved-style-name').value,'');assert.equal(page.$('#saved-style-save').disabled,true);assert.match(page.$('#saved-style-source').textContent,/先在界面创作中明确选用/);
+ await page.click('#style-button');assert.equal(page.$('#saved-style-name').value,'');assert.equal(page.$('#saved-style-save').disabled,true);assert.match(page.$('#saved-style-source').textContent,/保存为风格/);
  await page.click('#style-back');const first=Array.from(page.$('#page-list').children).find(n=>n.textContent.startsWith(p.pages[0].name+' · '));assert.ok(first);await first.onclick();await page.idle();
  await page.click('#style-button');assert.equal(page.$('#saved-style-name').value,'当前页面未保存规则');assert.equal(f.envelopes.length,2);
 });
@@ -128,7 +150,8 @@ test('跨工程浏览保持来源编辑，主动采用独立图片与来源版�
  const restored=await f.call('/api/project-import',{archive,name:'恢复商店'});assert.equal(restored.status,201,JSON.stringify(restored.value));
  const recovered=restored.value.project,restoredBase=`/api/projects/${recovered.id}`;assert.deepEqual(recovered.savedStyles.styles[0].importedFrom,style.importedFrom);
  const e=await submit({...f,base:restoredBase},recovered.pages[0].id,{width:800,height:600,functions:'商品、价格、购买',visualRequirements:'木质商店',savedStyleId:style.id});
- assert.match(e.context.parameters.prompt,/商品、价格、购买/);assert.match(e.context.parameters.prompt,/新界面的功能内容与布局由本次需求决定/);
+ assert.match(e.context.parameters.prompt,/功能与内容：商品、价格、购买/);
+ assert.match(e.context.parameters.prompt,/整体风格参考，决定整张图的外观/);
  for(const path of e.context.parameters.referenced_image_paths){assert.ok(path.startsWith(join(f.root,recovered.id)));assert.deepEqual(await readFile(path),f.png);}
  assert.equal(e.context.savedStyle.importedFrom.styleDigest,saved.digest);
 });
@@ -144,7 +167,10 @@ test('组件制作前保存选定视觉稿、风格参考和来源，重开后�
  const preview=await fetch(f.origin+f.base+'/saved-style-image/'+style.id+'?referenceId='+style.previewReferenceId,{headers:{'X-LayerScene-Token':f.token}});assert.equal(preview.status,200);assert.deepEqual(Buffer.from(await preview.arrayBuffer()),f.png);
  p=(await f.call(f.base+'/pages',{operationId:'another',name:'商店',width:512,height:512})).value;
  const e=await submit(f,p.pages.at(-1).id,{...input,functions:'商店、价格与购买',savedStyleId:style.id});
- assert.equal(e.context.savedStyle.id,style.id);assert.equal(e.context.styleReferences.length,2);assert.match(e.context.parameters.prompt,/木质奖励.*暖金与木棕/);assert.match(e.context.parameters.prompt,/新界面的功能内容与布局由本次需求决定/);assert.match(e.context.parameters.prompt,/商店、价格与购买/);
+ assert.equal(e.context.savedStyle.id,style.id);assert.equal(e.context.savedStyle.name,'木质奖励');assert.equal(e.context.styleReferences.length,2);
+ assert.match(e.context.parameters.prompt,/沿用已选风格的配色、造型及材质：.*暖金与木棕/);
+ assert.match(e.context.parameters.prompt,/整体风格参考，决定整张图的外观/);
+ assert.match(e.context.parameters.prompt,/功能与内容：商店、价格与购买/);
  for(const path of e.context.parameters.referenced_image_paths)assert.deepEqual(await readFile(path),f.png);
  assert.equal((await callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters})).value.application.dispatchGranted,true);
 });
@@ -153,16 +179,16 @@ test('风格管理跨工程只读预览和明确导入，创作草稿保留，�
  const project=(await f.call('/api/projects',{name:'商店工程',width:800,height:600})).value,base=`/api/projects/${project.id}`,storage=new Map(),page=await openEditorPage({origin:f.origin,projectId:project.id,storage});t.after(()=>page.dispose());
  await page.click('#visual-button');page.$('#visual-functions').value='商品、购买';page.$('#visual-functions').oninput();page.$('#visual-layout-requirements').value='商品列表在左';page.$('#visual-layout-requirements').oninput();page.$('#visual-style-control').value='preserve';page.$('#visual-style-control').onchange();
  const before=(await f.call(f.base)).value,disk=await readFile(join(f.root,source.id,'project.json'));
- await page.click('#style-button');await page.click('#saved-style-browse');assert.equal((await f.call(base)).value.savedStyles,undefined);
+ await page.click('#style-button');await page.click('#style-tab-cross-project');await page.click('#saved-style-browse');assert.equal((await f.call(base)).value.savedStyles,undefined);
  const picker=page.$('#saved-style-source-select');picker.value=source.id+':'+saved.id;await picker.onchange();
  assert.match(page.$('#saved-style-source-summary').textContent,/暖金与木棕/);assert.equal(page.$('#saved-style-source-images').children.length,1);assert.equal((await f.call(base)).value.savedStyles,undefined);
- await page.click('#saved-style-import');assert.match(page.$('#saved-style-notice').textContent,/已导入/);
+ await page.click('#saved-style-import');assert.match(page.$('#saved-style-external-notice').textContent,/已导入/);
  const imported=(await f.call(base)).value,chosen=imported.savedStyles.styles[0];assert.equal(page.$('#saved-style-select').value,chosen.id);assert.equal(chosen.importedFrom.projectId,source.id);assert.equal(chosen.references[0].file.startsWith('references/saved-styles/'),true);
  assert.equal(imported.visualDrafts?.input,undefined);assert.deepEqual((await f.call(f.base)).value,before);assert.deepEqual(await readFile(join(f.root,source.id,'project.json')),disk);
  const other=(await f.call(f.base+'/save-style',{operationId:'panel-second-source',pageId:source.pages[0].id,candidateId:source.visualDrafts.candidates[0].id,name:'木质亮色',rules})).value.style;
  await page.click('#saved-style-browse');picker.value=source.id+':'+other.id;await picker.onchange();assert.equal(page.$('#saved-style-select').value,chosen.id);
- await rm(join(f.root,source.id,other.references[0].file));await page.click('#saved-style-import');assert.match(page.$('#saved-style-notice').textContent,/保留/);assert.equal(page.$('#saved-style-select').value,chosen.id);
- await page.click('#saved-style-use');assert.equal(page.$('#visual-drafts').hidden,false);assert.equal(page.$('#visual-functions').value,'商品、购买');assert.equal(page.$('#visual-layout-requirements').value,'商品列表在左');
+ await rm(join(f.root,source.id,other.references[0].file));await page.click('#saved-style-import');assert.match(page.$('#saved-style-external-notice').textContent,/保留/);assert.equal(page.$('#saved-style-select').value,chosen.id);
+ await page.click('#style-tab-library');await page.click('#saved-style-use');assert.equal(page.$('#visual-drafts').hidden,false);assert.equal(page.$('#visual-functions').value,'商品、购买');assert.equal(page.$('#visual-layout-requirements').value,'商品列表在左');
  assert.equal(page.$('#visual-saved-style').value,chosen.id);assert.equal(page.$('#visual-save-style'),null);assert.equal(page.$('#visual-browse-styles'),null);assert.equal(page.$('#visual-import-style'),null);assert.equal((await f.call(base)).value.visualDrafts?.input,undefined);await page.click('#visual-save-input');assert.match(page.$('#visual-status').textContent,/已保存/,page.$('#visual-status').textContent);assert.equal((await f.call(base)).value.visualDrafts.input.savedStyleId,chosen.id);
  await page.click('#visual-back');assert.equal(page.$('#workflow-panel').hidden,true);assert.equal(f.envelopes.length,1);
 });
@@ -204,7 +230,10 @@ test('保留已保存风格并调整布局无需重复风格文案，冻结风�
  const result=await f.call(f.base+'/visual-input',{...input,visualRequirements:undefined,functions:'商店、价格与购买',pageId,savedStyleId:style.id,creationControls});assert.equal(result.status,200);p=result.value;assert.equal(p.visualDrafts.input.sourceCandidateId,undefined);
  p=(await f.call(f.base+'/approve-visual',{...permission,pageId,inputDigest:p.visualDrafts.input.digest})).value;const binding=(await f.call('/api/visual-codex/binding')).value;
  const sent=await f.call('/api/visual-codex/requests',{requestId:'preserve-saved-style',targetThreadId:binding.targetThreadId,text:'保留已选风格调整布局',context:{projectId:p.id,pageId,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id}},{'X-LayerScene-Session':binding.sessionToken});assert.equal(sent.status,202);await new Promise(r=>setImmediate(r));const e=f.envelopes.at(-1);
- assert.deepEqual(e.context.input.creationControls,creationControls);assert.match(e.context.parameters.prompt,/风格控制：保留/);assert.match(e.context.parameters.prompt,/木质奖励/);assert.match(e.context.parameters.prompt,/商品在左，购买按钮在右下角/);assert.ok(e.context.parameters.referenced_image_paths.length);assert.equal((await callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters})).value.application.dispatchGranted,true);
+ assert.deepEqual(e.context.input.creationControls,creationControls);assert.equal(e.context.savedStyle.name,'木质奖励');
+ assert.match(e.context.parameters.prompt,/风格控制：保留/);
+ assert.match(e.context.parameters.prompt,/沿用已选风格的配色、造型及材质：.*暖金与木棕/);
+ assert.match(e.context.parameters.prompt,/商品在左，购买按钮在右下角/);assert.ok(e.context.parameters.referenced_image_paths.length);assert.equal((await callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters})).value.application.dispatchGranted,true);
  const layout=await f.call(f.base+'/visual-input',{...input,pageId,savedStyleId:style.id,creationControls:{style:'change',layout:'preserve'}});assert.equal(layout.status,400);assert.match(layout.value.error,/布局依据/);
  p=(await f.call(f.base+'/open',{})).value;assert.equal(p.visualDrafts.input.savedStyleId,style.id);assert.deepEqual(p.visualDrafts.input.creationControls,creationControls);
 });

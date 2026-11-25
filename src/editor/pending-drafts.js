@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {ProjectError} from './project-service.js';
-import {componentPageItems,visualPageState,visualRequestAlreadyUsedMessage} from './page-state.js';
+import {cancelledBatchVisualApproval,componentPageItems,visualPageState,visualRequestAlreadyUsedMessage} from './page-state.js';
 import {quickVisualUsesFrozenImage} from './visual-preservation.js';
 import {componentAnalysisOperation,continuousProductionOperation} from '../../public/editor/business-operation.js';
 
@@ -59,7 +59,13 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   }catch(cause){throw draftSaveError(cause);}
  }
  async function read(id,draftId){await project(id);try{const value=JSON.parse(await readFile(file(id,draftId),'utf8'));if(value.projectId!==id||value.id!==draftId)throw new Error('identity');if(!value.requestId){try{const intent=JSON.parse(await readFile(join(directory(id),checked(draftId)+'.intent'),'utf8'));if(!intent.requestId)throw new Error('intent');value.requestId=intent.requestId;value.intent=intent;value.stage='unknown';}catch(error){if(error.code!=='ENOENT')throw error;}}return value;}catch(error){if(error.code==='ENOENT')throw new ProjectError('未找到原草稿',404);if(error instanceof ProjectError)throw error;throw new ProjectError('原草稿记录无法读取，请保留工程并核对本地文件',409);}}
- function basis(p,scope,operation){const state=service.conversationState(p.id),body=operation.input,visualInputs=operation.path===visualOperation?[body.context]:/\/batch-visual\/advance$/.test(operation.path)?(p.batchVisualCreation?.batches.find(b=>b.batchId===body.batchId)?.reviews.find(r=>r.id===body.reviewId)?.members??[]).filter(m=>!m.priorRequestId).map(m=>({pageId:m.source.pageId,inputDigest:m.input.digest,approvalId:m.approvalId})):[];return {
+ function basis(p,scope,operation){
+  const state=service.conversationState(p.id),body=operation.input;
+  const batch=/\/batch-visual\/advance$/.test(operation.path)&&p.batchVisualCreation?.batches.find(b=>b.batchId===body.batchId)?.reviews.find(r=>r.id===body.reviewId);
+  const visualInputs=operation.path===visualOperation?[body.context]:(batch?.members??[]).filter(m=>!m.priorRequestId)
+   .map(m=>({pageId:m.source.pageId,inputDigest:m.input.digest,approvalId:m.approvalId}));
+  return {
+  ...(batch?.cancelledAt||operation.path===visualOperation&&cancelledBatchVisualApproval(p,body.context?.approvalId)?{cancelledBatchVisual:true}:{}),
   pages:scope.pageIds.map(id=>{
    const page=p.pages.find(page=>page.id===id),visual=visualInputs.find(item=>item?.pageId===id);
    if(page&&visual){
@@ -75,7 +81,7 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   references:digest(p.referencePlanning?.references??[]),approvals:digest({planning:p.referencePlanning?.approvals??[],visual:p.visualDrafts?.approvals??[],revision:p.componentGeneration?.revisionApprovals??[]}),
   binding:{project:state.codexProject,generation:state.generation??p.bindingGeneration??0,planning:state.planning?.current?.id??null,editing:state.editing?.current?.id??null}
  };}
- function changes(prior,current){const values=[];for(const page of current.pages){
+ function changes(prior,current){if(current.cancelledBatchVisual)return ['批量任务已取消。'];const values=[];for(const page of current.pages){
   const old=prior.pages.find(p=>p.id===page.id);
   if(!page.exists)values.push(`页面已删除：${page.id}`);
   else if(page.frozenImageSizeMatches===false)values.push(`目标画布尺寸已变化：${page.id}`);

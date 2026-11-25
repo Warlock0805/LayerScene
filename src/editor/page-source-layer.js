@@ -6,7 +6,7 @@ import {pngSize} from './png.js';
 import {assertVisualCandidateReviewed} from './visual-preservation.js';
 import {assertEditable} from './layer-operations.js';
 
-function imageLayer(name,size,sha256,referenceId,existing){
+export function imageLayer(name,size,sha256,referenceId,existing){
  const componentId=randomUUID(),versionId=randomUUID();
  return {
   component:{id:componentId,name},
@@ -14,6 +14,11 @@ function imageLayer(name,size,sha256,referenceId,existing){
   instance:{type:'image',x:0,y:0,rotation:0,...existing,id:existing?.id??randomUUID(),name,componentId,versionId,...size,
    ...(referenceId?{sourceImage:{referenceId,sha256}}:{})},
  };
+}
+
+export function fitImageSize(size,canvas){
+ const ratio=Math.min(canvas.width/size.width,canvas.height/size.height);
+ return {width:Math.max(1,Math.round(size.width*ratio)),height:Math.max(1,Math.round(size.height*ratio))};
 }
 
 export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canvasAction,placement}){
@@ -31,10 +36,7 @@ export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canva
     service.validateCanvasSize(project,page,placement.canvasSize);
     const {width,height}=placement.canvasSize;canvasSize={width,height};
    }
-   if(placement.mode==='fit'){
-    const canvas=canvasSize??page,ratio=Math.min(canvas.width/size.width,canvas.height/size.height);
-    layerSize={width:Math.max(1,Math.round(size.width*ratio)),height:Math.max(1,Math.round(size.height*ratio))};
-   }
+   if(placement.mode==='fit')layerSize=fitImageSize(size,canvasSize??page);
    if(placement.mode==='custom'){
     const {width,height}=placement;
     if(![width,height].every(n=>Number.isInteger(n)&&n>=1&&n<=8192))throw service.editError('图层宽高须为 1 至 8192 的整数');

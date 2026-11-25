@@ -2,7 +2,9 @@
 
 工程内“批量导入界面图片”支持多选文件或选择文件夹。文件夹范围来自浏览器明确交付的文件列表，包含所选目录的子目录；服务不读取用户提供的本机目录路径。单次批次最多 500 项，每张图片不超过 25 MB。PNG、JPG/JPEG、WebP 均以原字节保留；JPEG/WebP 通过工具统一管理的 Python/Pillow 生成 PNG 工作副本。
 
-每张新图建立独立界面，名称取文件名去掉扩展名，画布尺寸取源图像素尺寸。导入按原始文件的 SHA-256 判断重复，改文件名或换目录也能识别，同名但内容不同的图片分别导入。同一批按清单顺序提交，相同内容只保留第一张成功导入的图片。当前工程中，之前批次导入且界面仍存在的图片，以及从工作区单张导入或更换的当前界面原图，都会参与比对。删除对应界面后，可开启新批次重新导入。已有界面和原图继续保留。
+每张新图建立独立界面，名称取文件名去掉扩展名。选好图片后，在「导入尺寸」里可让画布沿用每张原图的宽高，或为整批输入统一画布尺寸。图层可保留原始大小、等比适合对应画布，或采用统一图层宽高。宽高须为 1 至 8192 像素的整数。选择尺寸设置后，导入图层从画布左上角放置，原图字节及像素保留。批量生图默认使用界面的画布尺寸。失败项重试沿用本批尺寸设置。
+
+导入按原始文件的 SHA-256 判断重复，改文件名或换目录也能识别，同名但内容不同的图片分别导入。同一批按清单顺序提交，相同内容只保留第一张成功导入的图片。当前工程中，之前批次导入且界面仍存在的图片，以及从工作区单张导入或更换的当前界面原图，都会参与比对。删除对应界面后，可开启新批次重新导入。已有界面和原图继续保留。
 
 导入结果按成功、失败和「已跳过重复」分别统计。在对应批次下，可查看跳过项的文件名、来源路径，以及它与本批第几项重复，或此前已导入到哪个界面。跳过项只有结果记录，其余文件继续导入。成功项可预览原图并打开对应界面，继续创作或批量生图；坏图可在原项重新选择文件重试。
 
@@ -12,7 +14,7 @@
 
 | HTTP | 业务方法 | 输入与结果 |
 | --- | --- | --- |
-| `POST /api/projects/:id/image-import-batches` | `startImageImport(id,input)` | 输入 `operationId`、`sourceKind: files或folder`、`entries: [{id,name,relativePath,size}]`；返回 `{project,batch}`。 |
+| `POST /api/projects/:id/image-import-batches` | `startImageImport(id,input)` | 输入 `operationId`、`sourceKind: files或folder`、`entries: [{id,name,relativePath,size}]`，可附 `placement`；返回 `{project,batch}`。 |
 | `GET /api/projects/:id/image-import-batches` | `imageImportState(id)` | 返回 `{batches}`，包含逐项状态及来源。 |
 | `POST /api/projects/:id/image-import-items` | `uploadImageImportItem(id,input)` | 输入 `batchId,itemId,base64`，单独上传原字节；浏览器无法读取时可传 `readError`。返回 `{project,batch,item}`。 |
 | `GET /api/projects/:id/image-import-source/:batchId?itemId=...` | `imageImportSource(id,batchId,itemId)` | 校验文件与摘要后读取原字节，按 PNG/JPEG/WebP 返回。 |
@@ -21,7 +23,7 @@
 
 ## 身份与持久化
 
-工程保存 `imageImport.batches`。批次包含服务生成的 `id`、调用方 `operationId`、冻结导入清单 `input`、来源类别、建立时间及 `items`。项目内相同 `operationId` 只接受完全相同清单；新导入使用新 `operationId`。
+工程保存 `imageImport.batches`。批次包含服务生成的 `id`、调用方 `operationId`、冻结导入清单 `input`、来源类别、建立时间及 `items`。`input.placement` 包含图层方式 `mode`（`original`、`fit` 或 `custom`）、可选统一 `canvasSize`，以及自定义图层方式下的 `width` 与 `height`。项目内相同 `operationId` 只接受完全相同清单；新导入使用新 `operationId`。
 
 单项以清单中的 `id` 标识，状态为 `pending`、`failed`、`imported` 或 `skipped-duplicate`。失败项带 `error`，可在原项重新选择文件。成功项和跳过项接受原 SHA-256 的幂等重传，返回原结果。导入不同字节或在原界面删除后重新导入，使用新批次。
 

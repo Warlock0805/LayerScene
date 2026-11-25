@@ -95,6 +95,53 @@ test('已导入界面可单独调整画布，自定义追加图层时可取消�
  assert.deepEqual(await f.call(f.base+'/assets/'+instances[1].versionId),f.png);
 });
 
+test('批量导入可选统一横版画布并分别等比适配图层，重试和批量创作沿用所选尺寸',async t=>{
+ const f=await fixture(t),portrait=solidPng(600,900),landscape=solidPng(900,600);
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#batch-import-button');
+ $('#batch-import-files').files=[['竖图.png',portrait],['横图.png',landscape],['坏图.png',Buffer.from('broken')]].map(([name,bytes])=>({name,size:bytes.length,png:bytes.toString('base64')}));
+ await $('#batch-import-files').onchange();
+ await page.click('#batch-import-back');await page.click('#batch-import-button');
+ const canvas=$('#batch-import-canvas-mode'),layerMode=$('#batch-import-layer-mode');
+ assert.ok(canvas&&layerMode,'批量选择图片后应能分别设置画布和图层尺寸');
+ assert.equal(canvas.value,'original');assert.equal(layerMode.value,'original');
+ canvas.value='custom';canvas.onchange();
+ $('#batch-import-canvas-width').value='0';$('#batch-import-canvas-height').value='720';
+ layerMode.value='fit';layerMode.onchange();
+ await page.click('#batch-import-submit');assert.match($('#batch-import-status').textContent,/画布宽高/);
+ assert.equal((await f.call(f.base+'/image-import-batches')).batches.length,0);
+ $('#batch-import-canvas-width').value='1280';await page.click('#batch-import-submit');
+ const initial=await f.call(f.base),[batch]=initial.imageImport.batches,[vertical,horizontal,bad]=batch.items;
+ assert.deepEqual(batch.items.map(item=>item.status),['imported','imported','failed']);
+ const dimensions=(project,item)=>{const p=project.pages.find(value=>value.id===item.pageId);const [layer]=p.instances;return [p.width,p.height,layer.x,layer.y,layer.width,layer.height];};
+ assert.deepEqual(dimensions(initial,vertical),[1280,720,0,0,480,720]);
+ assert.deepEqual(dimensions(initial,horizontal),[1280,720,0,0,1080,720]);
+ assert.deepEqual(await f.call(f.base+'/image-import-source/'+batch.id+'?itemId='+vertical.id),portrait);
+ assert.deepEqual(await f.call(f.base+'/references/'+horizontal.referenceId),landscape);
+ const repair=solidPng(400,800),retried=await f.call(f.base+'/image-import-items',{batchId:batch.id,itemId:bad.id,base64:repair.toString('base64')});
+ assert.deepEqual(dimensions(retried.project,retried.item),[1280,720,0,0,360,720]);
+ const repeated=await f.call(f.base+'/image-import-items',{batchId:batch.id,itemId:bad.id,base64:repair.toString('base64')});
+ assert.equal(repeated.item.pageId,retried.item.pageId);
+ const reopened=await f.call(f.base+'/open',{});
+ assert.deepEqual(dimensions(reopened,vertical),[1280,720,0,0,480,720]);
+ await page.click('#batch-import-page-'+vertical.id);
+ assert.equal($('#workflow-panel').hidden,true);assert.match($('#page-size').textContent,/1280 × 720/);assert.ok($('.instance'));
+ await f.call(f.base+'/batch-visual/settings',{batchId:batch.id,settings:{visualRequirements:'重排为横版',creationControls:{style:'change',layout:'change',layoutRequirements:'重排为横版'},scope:'当前界面视觉稿',maxCalls:1,stopCondition:'一份返回即停止'}});
+ const {review}=await f.call(f.base+'/batch-visual/review',{batchId:batch.id,itemIds:[vertical.id],mode:'direct'});
+ assert.deepEqual([review.members[0].input.width,review.members[0].input.height],[1280,720]);
+ const extra=solidPng(420,610);
+ await page.click('#batch-import-button');
+ $('#batch-import-files').files=[{name:'自定义图层.png',size:extra.length,png:extra.toString('base64')}];
+ await $('#batch-import-files').onchange();
+ assert.equal(canvas.disabled,false);assert.equal(layerMode.disabled,false);
+ canvas.value='original';canvas.onchange();layerMode.value='custom';layerMode.onchange();
+ $('#batch-import-layer-width').value='200';$('#batch-import-layer-height').value='300';
+ await page.click('#batch-import-submit');
+ const current=await f.call(f.base),custom=current.imageImport.batches[1].items[0];
+ assert.deepEqual(dimensions(current,custom),[420,610,0,0,200,300]);
+ assert.equal(f.envelopes.length,0);
+});
+
 test('批量导入同批相同原字节只保留第一张，成功和跳过项均可幂等重传',async t=>{
  const {call,project,root,base,png}=await fixture(t);
  const input={operationId:'import-one',sourceKind:'files',entries:[{id:'one',name:'奖励.png',relativePath:'奖励.png',size:png.length},{id:'two',name:'奖励.png',relativePath:'奖励.png',size:png.length}]};
@@ -337,14 +384,16 @@ test('解码依赖缺失时明确反馈且PNG继续，准备入口与导入独�
 
 test('落盘失败不发布界面，恢复存储后同项重试保持幂等并隔离后续失败',async t=>{
  const {root,project,png,call,base}=await fixture(t);
- const started=await call(base+'/image-import-batches',{operationId:'save-failure',sourceKind:'files',entries:[{id:'good',name:'保存.png',relativePath:'保存.png',size:png.length},{id:'large',name:'过大.png',relativePath:'过大.png',size:26*1024*1024}]});
+ const started=await call(base+'/image-import-batches',{operationId:'save-failure',sourceKind:'files',placement:{mode:'fit',canvasSize:{width:1280,height:720}},entries:[{id:'good',name:'保存.png',relativePath:'保存.png',size:png.length},{id:'large',name:'过大.png',relativePath:'过大.png',size:26*1024*1024}]});
  const file=join(root,project.id,'project.json'),saved=file+'.saved';
  await rename(file,saved);await mkdir(file);
  try{await assert.rejects(call(base+'/image-import-items',{batchId:started.batch.id,itemId:'good',base64:png.toString('base64')}),{status:500});}
  finally{await rm(file,{recursive:true});await rename(saved,file);}
  const failed=await call(base+'/image-import-batches');assert.equal(failed.batches[0].items[0].status,'failed');assert.equal(failed.batches[0].items[0].pageId,undefined);
+ const assetDirectory=join(root,project.id,'assets');assert.deepEqual(await readdir(assetDirectory),[]);
  const retried=await call(base+'/image-import-items',{batchId:started.batch.id,itemId:'good',base64:png.toString('base64')});assert.equal(retried.item.status,'imported');assert.equal(retried.project.pages.length,2);
  const replay=await call(base+'/image-import-items',{batchId:started.batch.id,itemId:'good',base64:png.toString('base64')});assert.equal(replay.project.pages.length,2);
+ assert.equal((await readdir(assetDirectory)).length,1);
  const large=await call(base+'/image-import-items',{batchId:started.batch.id,itemId:'large',readError:'文件超过 25 MB，请缩小后重试'});assert.equal(large.item.status,'failed');
  const invalid=await call(base+'/image-import-items',{batchId:started.batch.id,itemId:'large',base64:'!invalid'});assert.equal(invalid.item.status,'failed');
  const opened=await call(base+'/open',{});assert.equal(opened.pages.length,2);assert.equal(opened.imageImport.batches[0].items[1].status,'failed');

@@ -566,8 +566,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       await validateBatchScope(draft.projectId,draft.batchReadinessId,selectedPageIds,readyPageIds,{allowFull:inline});
     if(await localDraft(draft))return {ready:true};
     const context=preparationContext(draft);
-    const quickBatch=path.endsWith('/batch-visual/advance')&&p.batchVisualCreation?.batches.find(batch=>batch.batchId===input.batchId)
-      ?.reviews.some(review=>review.id===input.reviewId&&review.canvasOperationId);
+    const visualReview=path.endsWith('/batch-visual/advance')?p.batchVisualCreation?.batches.find(batch=>batch.batchId===input.batchId)
+      ?.reviews.find(review=>review.id===input.reviewId):null;
+    const quickBatch=!!visualReview?.canvasOperationId;
+    const groupedVisualCheck=automatic&&visualReview&&!quickBatch&&includeContext;
+    const diagnosticContexts=[],diagnosticImages=new Set();
+    let diagnosticReport;
     const componentReview=path.endsWith('/batch-components/advance')?batchComponentReview(draft.projectId,input):null;
     let sharedBinding;
     const pages=quickBatch?[...(automatic?readyPageIds:[]),undefined]:readyPageIds.length?readyPageIds:[context.pageId];
@@ -576,8 +580,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const assemblyId=componentReview?.members.find(member=>member.source.pageId===pageId)?.assemblyBatchId??
         (path.endsWith('/advance-assembly')?input.batchId:undefined);
       const kind=assemblyId?assemblyPreflightKind(draft.projectId,assemblyId):context.kind;
-      const member=quickBatch&&pageId?p.batchVisualCreation.batches.find(batch=>batch.batchId===input.batchId)
-        ?.reviews.find(review=>review.id===input.reviewId)?.members.find(member=>member.source.pageId===pageId):null;
+      const member=pageId&&visualReview?.members.find(member=>member.source.pageId===pageId);
+      if(member&&(member.submittedAt||member.priorRequestId||p.visualDrafts?.requests.some(r=>r.requestId===member.requestId)||
+        p.visualDrafts?.attempts.some(a=>a.requestId===member.requestId)))continue;
       const scopedContext={...context,pageId,kind,imageRead:context.imageRead||kind==='page-closeout',
         ...(member?.input?{inputDigest:member.input.digest,approvalId:member.approvalId}:{})};
       const result=await hostOperations.preflight(draft.projectId,scopedContext,
@@ -590,11 +595,22 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           const diagnostic=await hostDiagnostics.inspectRecovery(draft.projectId,draft.role,{draftId:draft.id,kind,pageId});
           if(diagnostic)recovery.diagnostic=diagnostic;
         }
-        return {...result,recovery,...(includeContext?{scopedContext}:{})};
+        const report={...result,recovery,...(includeContext?{scopedContext}:{})};
+        if(!groupedVisualCheck||!member||!recovery.canDiagnose||recovery.diagnostic||
+          result.checks.some(check=>['unavailable','denied','blocked'].includes(check.status)))return report;
+        const images=result.artifacts.files.filter(file=>/\.(?:png|webp|jpe?g)$/i.test(file.path)).map(file=>file.path);
+        // 每组检查少量原图，重复风格图沿同一次文件证据复用。
+        const groupLimit=8;
+        if(diagnosticContexts.length&&new Set([...diagnosticImages,...images]).size>groupLimit)break;
+        diagnosticReport??=report;
+        diagnosticContexts.push(scopedContext);
+        for(const image of images)diagnosticImages.add(image);
+        if(diagnosticContexts.length>=groupLimit||diagnosticImages.size>=groupLimit)break;
+        continue;
       }
       sharedBinding??=result.sharedBinding;
     }
-    return {ready:true,sharedBinding};
+    return diagnosticReport?{...diagnosticReport,batchDiagnosticContexts:diagnosticContexts}:{ready:true,sharedBinding};
   }
   async function recoverDraftPreflight(id,draftId,action,body){
     const draft=await pendingDrafts.readForPreflight(id,draftId);
@@ -868,6 +884,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const automatic=draft.preparation.automatic;
       if(automatic)return hostDiagnostics.prepare(draft.projectId,{role:draft.role,confirmed:true,context:automatic.context},
         {draftIntent:draft.preparation.operationId,expectedBindingId:automatic.bindingId,automaticVisual:automatic.context.kind==='visual-draft',
+          batchContexts:automatic.batchContexts,
           visualRequestId:draft.operation.path==='/api/visual-codex/requests'?draft.operation.input.requestId:undefined});
       const previous=draft.preparation.operation,current=service.conversationState(draft.projectId);
       if(codex.createMainThread&&!current.planning.current&&!current.editing.current){if(!current.codexProject)return {operation:{kind:'project-selection',state:'awaiting-project'},message:'请选择本工程的真实 Codex 项目；原确认保留，随后自动创建并独立核验工程主聊天。'};return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}

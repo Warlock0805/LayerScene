@@ -25,11 +25,12 @@ export function canRecheckVisualPreflight(draft){
   ['submitting','waiting','pending-native','verified'].includes(originalDiagnostic(draft)?.state);
 }
 function automaticCheckScope(value,report){
- const scope=report.scopedContext,recovery=report.recovery;
+ const scope=report.scopedContext,recovery=report.recovery,batchContexts=report.batchDiagnosticContexts;
  if(!scope||!recovery?.canDiagnose||recovery.renewal||recovery.diagnostic||
     report.checks?.some(check=>['unavailable','denied','blocked'].includes(check.status))||
     report.binding?.id!==value.sourceBasis.binding[value.role])return null;
- return {key:digest([scope.kind,scope.pageId,scope.role]),context:scope,bindingId:report.binding.id};
+ const key=digest(batchContexts?batchContexts.map(c=>[c.kind,c.pageId,c.role,c.inputDigest,c.approvalId]):[scope.kind,scope.pageId,scope.role]);
+ return {key,context:scope,bindingId:report.binding.id,...(batchContexts?{batchContexts}:{})};
 }
 const credentials=/^(?:authorization|token|bearer|bearerToken|callbackToken|sessionToken|tokenDigest|tokenDigests|password|apiKey|accessToken|refreshToken)$/i;
 const bridgeOperation=path=>/^\/api\/(?:codex|planning-codex|visual-codex|suite-codex|component-codex)\/requests$/.test(path);

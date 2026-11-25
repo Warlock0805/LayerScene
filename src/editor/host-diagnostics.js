@@ -144,16 +144,29 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
   const status=now()>=Math.min(r.expiresAt,r.claimBy??r.expiresAt)&&!terminalStates.includes(r.state)?'expired':r.state;
   return decide({status,claimable:['submitting','waiting'].includes(status)&&!r.callbackReceived});
  }
- async function prepare(id,input,{draftIntent,expectedBindingId,recoveryIntent,automaticVisual=false,visualRequestId}={}){return lock(async()=>{
+ async function prepare(id,input,{draftIntent,expectedBindingId,recoveryIntent,automaticVisual=false,visualRequestId,batchContexts}={}){return lock(async()=>{
   if(input.confirmed!==true)throw new ProjectError('请明确确认当前任务的只读宿主准备',409);
   const recoveryId=recoveryIntent?recoveryProbeId(id,input.role,recoveryIntent):null;
   if(recoveryId){const original=await read(recoveryId);if(original)return {operation:view(await finalize(original))};}
   const {binding,codexProject}=selection(id,input.role);
   if(expectedBindingId&&binding.id!==expectedBindingId)throw new ProjectError('原聊天绑定已变化，请重新核对业务能力。',409);
-  const raw=clone(input.context??input),context={...raw.context,...raw};delete context.context;if(context.kind==='visual-draft'&&context.pageId){const visual=visualPageState(service.current(id),context.pageId);if(visual.input?.digest===context.inputDigest)context.visualInput=clone(visual.input);}const artifacts=await checkArtifacts({id,input:context,binding}),manifest=artifacts.manifest;
-  const blocked=artifacts.checks.find(c=>c.id==='artifacts'&&!c.ready);
-  if(blocked)throw new ProjectError(blocked.detail||'必要资料尚未就绪，请恢复原任务资料',409);
-  const previous=await evidence(id,input.role,binding),files=manifest.files.filter(f=>!previous?.files.some(old=>old.path===f.path&&old.sha256===f.sha256));
+  const manifestFiles=new Map();
+  for(const raw of clone(batchContexts??[input.context??input])){
+   const context={...raw.context,...raw};delete context.context;
+   if(context.kind==='visual-draft'&&context.pageId){
+    const visual=visualPageState(service.current(id),context.pageId);
+    if(visual.input?.digest===context.inputDigest)context.visualInput=clone(visual.input);
+   }
+   const {checks,manifest}=await checkArtifacts({id,input:context,binding});
+   const blocked=checks.find(c=>c.id==='artifacts'&&!c.ready);
+   if(blocked)throw new ProjectError(blocked.detail||'必要资料尚未就绪，请恢复原任务资料',409);
+   for(const file of manifest.files){
+    const prior=manifestFiles.get(file.path);
+    if(prior&&prior.sha256!==file.sha256)throw new ProjectError('批量检查期间资料已变化，请核对原总览',409);
+    manifestFiles.set(file.path,file);
+   }
+  }
+  const previous=await evidence(id,input.role,binding),files=[...manifestFiles.values()].filter(f=>!previous?.files.some(old=>old.path===f.path&&old.sha256===f.sha256));
   const connectionGeneration=await getConnectionGeneration(),scope=hash({executionProtocol:diagnosticProtocol,id,role:input.role,binding:binding.id,connectionGeneration,files:files.map(f=>[f.path,f.sha256]),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path)}),key=recoveryId??(draftIntent?draftProbeId(id,input.role,draftIntent):'probe-'+(input.operationId?hash({scope,intent:input.operationId}):scope));
   const prior=await read(key);if(prior)return {operation:view(await finalize(prior))};
   if(!files.length&&previous){

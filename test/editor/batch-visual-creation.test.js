@@ -19,7 +19,7 @@ import { startTestServer } from '../../test-support/test-server.js';
 import { labeledPng } from '../../test-support/labeled-png.js';
 
 const sha=v=>createHash('sha256').update(v).digest('hex');
-async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={}}={}) {
+async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={},imageCount=2}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-visual-')),envelopes=[];
  let service;
  const create=()=>{service=new ProjectService(root);return createEditorServer({root,service,bindingOptions:{openClient:async()=>({status:'opened'})},codex:{routing,...(routing?blockedWorkflowCapabilities:{}),threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}},...codexOptions}});};
@@ -30,6 +30,7 @@ async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={}}={}) {
  const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});const result=await r.json();if(!r.ok)throw Object.assign(new Error(result.error),{status:r.status});return result;};
  const project=await call('/api/projects',{name:'批量创作',width:160,height:90}),base=`/api/projects/${project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const files=[['a',png],['b',labeledPng(png,'b')]];
+ for(let i=2;i<imageCount;i++)files.push([`source-${i}`,labeledPng(png,`source-${i}`)]);
  const imported=await call(base+'/image-import-batches',{operationId:'source',sourceKind:'files',entries:files.map(([id,bytes])=>({id,name:id+'.png',relativePath:id+'.png',size:bytes.length}))});
  for(const [id,bytes] of files)await call(base+'/image-import-items',{batchId:imported.batch.id,itemId:id,base64:bytes.toString('base64')});
  const batchId=imported.batch.id;
@@ -347,6 +348,45 @@ test('批量生图一次确认后自动核验各源图，沿原批次提交各�
  assert.ok(f.envelopes.slice(2).every(e=>e.context.approval.maxCalls===5&&e.context.approval.autoRepair));
  await page.poll();
  assert.match(page.$('#workflow-preflight').querySelector('p').textContent,/任务已提交/);
+});
+
+for(const imageCount of [2,9])test(`分步批量核验 ${imageCount} 张冻结原图及共同风格图，按原总览继续`,async t=>{
+ const checked=new Set(),f=await fixture(t,{imageCount,routing:true,codexOptions:{
+  checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(name=>[name,{status:'verified'}])),
+  verifyHostAccess:async({binding,manifest})=>{
+   const files=manifest.files.filter(file=>file.source==='installation'||checked.has(file.path));
+   return {status:files.length===manifest.files.length?'verified':'unverified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,files:files.map(file=>({...file,readable:true}))};
+  },
+  verifyHostProbe:async({challenge})=>{
+   for(const file of challenge.files)checked.add(file.path);
+   return {status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images};
+  }
+ }});
+ await bindWorkflowChat(f.service,f.project.id,'planning');
+ const {call,base,batchId}=f;
+ const p=await call(base+'/references',{name:'共同风格.png',role:'style',png:labeledPng(f.png,'style').toString('base64')});
+ const style=p.referencePlanning.references.at(-1),settings={...f.settings,referenceBindings:[{referenceId:style.id,purpose:'style',scope:'整个界面'}]};
+ await call(base+'/batch-visual/settings',{batchId,settings});
+ const itemIds=p.imageImport.batches[0].items.map(item=>item.id);
+ const {review}=await call(base+'/batch-visual/review',{mode:'direct',batchId,itemIds});
+ const {review:approved}=await call(base+'/batch-visual/approve',{batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控分步批准'});
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();
+ $('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');await page.click('#batch-visual-advance');
+ assert.equal($('#workflow-preflight')?.querySelector('p')?.textContent.includes('检查通过后会自动提交'),true);
+ const inputs=review.members.map(m=>p.referencePlanning.references.find(r=>r.id===m.source.referenceId).path);
+ const groups=[[...inputs.slice(0,7),style.path],...(imageCount>7?[inputs.slice(7)]:[])];
+ for(const [index,expected] of groups.entries()){
+  const probe=await page.waitFor(()=>f.envelopes[index],'核验当前一组冻结图片');
+  assert.equal(probe.context.kind,'host-diagnostic');
+  assert.deepEqual([...probe.diagnostic.images].sort(),expected.sort());
+  assert.equal((await call(base)).visualDrafts.attempts.length,0);
+  const {operationId,digest}=probe.diagnostic;
+  await call(new URL(probe.callback.url).pathname,{operationId,digest},{authorization:`Bearer ${probe.callback.token}`});
+ }
+ await page.waitFor(()=>f.envelopes.length===groups.length+imageCount,'原总览的请求自动提交');
+ assert.deepEqual(f.envelopes.slice(groups.length).map(e=>[e.requestId,e.context.approval.id]),approved.members.map(m=>[m.requestId,m.approvalId]));
+ await page.advanceTimers(1500);assert.match($('#workflow-preflight').querySelector('p').textContent,/任务已提交/);
 });
 
 for(const action of ['原批量设置','批量任务'])test(`批量检查无回执可在${action}结束，迟到的检查回执不启动图片`,async t=>{

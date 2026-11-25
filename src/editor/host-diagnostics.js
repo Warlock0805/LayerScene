@@ -8,6 +8,9 @@ import {diagnosticProtocol} from '../bridge/diagnostic-loader.js';
 const hash=value=>createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
 const clone=value=>structuredClone(value);
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const claimWindowMs=3*60*1000,executionWindowMs=5*60*1000;
+const terminalStates=['verified','cancelled','expired','blocked','failed'];
+const diagnosticRoute=r=>({requestId:r.operationId,scope:{projectId:r.workspaceId,bindingId:r.binding.id,threadId:r.binding.threadId,hostId:r.binding.host,role:r.role}});
 
 // 诊断只登记宿主实际执行的只读证据；浏览器与聊天回写均不能自报能力。
 export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagnosticDenial,verifyAvailability,checkArtifacts,getConnectionGeneration,unclaimedDiagnosticWake,withUnclaimedQueuedDiagnostic,diagnosticWakeEvidence,directory=join(service.root,'.host-diagnostics'),now=()=>Date.now(),ioTimeoutMs=12000}){
@@ -25,7 +28,7 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
  }
  async function save(value){await mkdir(directory,{recursive:true});const temp=file(value.operationId)+'.'+randomUUID()+'.tmp';await writeFile(temp,JSON.stringify(value),{mode:0o600});await rename(temp,file(value.operationId));snapshots.set(value.operationId,clone(value));}
  function selection(id,role){const s=service.conversationState(id);if(!['planning','editing'].includes(role))throw new ProjectError('聊天职责无效');const binding=s[role]?.current;if(!binding||!s.codexProject)throw new ProjectError('请先核验并保存本工程的职责聊天',409);return {binding,codexProject:s.codexProject};}
- const view=r=>r?{operationId:r.operationId,kind:'host-diagnostic',workspaceId:r.workspaceId,role:r.role,bindingId:r.binding.id,state:r.state,createdAt:r.createdAt,message:r.message??null,...(r.approvalDenied?{approvalDenied:r.approvalDenied}:{}),...(r.wakeOutcome?{wakeOutcome:r.wakeOutcome}:{}),...(r.deliveryOutcome?{deliveryOutcome:r.deliveryOutcome}:{}),requiredFiles:r.files.map(f=>({path:f.path,sha256:f.sha256})),capabilities:r.capabilities??{}}:null;
+ const view=r=>r?{operationId:r.operationId,kind:'host-diagnostic',workspaceId:r.workspaceId,role:r.role,bindingId:r.binding.id,state:r.state,createdAt:r.createdAt,message:r.message??null,...(r.claimedAt!==undefined?{claimedAt:r.claimedAt}:{}),...(r.approvalDenied?{approvalDenied:r.approvalDenied}:{}),...(r.wakeOutcome?{wakeOutcome:r.wakeOutcome}:{}),...(r.deliveryOutcome?{deliveryOutcome:r.deliveryOutcome}:{}),requiredFiles:r.files.map(f=>({path:f.path,sha256:f.sha256})),capabilities:r.capabilities??{}}:null;
  async function evidence(id,role,binding){const generation=await getConnectionGeneration(),r=await read('evidence-'+id+'-'+role);return r?.binding.id===binding.id&&r.connectionGeneration===generation?r:null;}
  async function recordWakeOutcome(r,expired){
   const stopped=r.state==='cancelled',state=stopped?r.cancelledFrom:r.state;
@@ -43,15 +46,13 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
   }
   await save(r);
  }
- async function recordApprovalDenial(r){
-  if(!verifyDiagnosticDenial||r.state!=='waiting'||r.callbackReceived)return;
-  const {id:bindingId,threadId,host:hostId,projectId:codexProjectId}=r.binding;
-  if(hostId!=='local')return;
-  const scope={projectId:r.workspaceId,bindingId,threadId,hostId,role:r.role},requestId=r.operationId;
-  const wake=await diagnosticWakeEvidence?.({requestId,scope});
-  if(!wake)return;
+ async function recordApprovalDenial(r,deadline,timing){
+  if(!verifyDiagnosticDenial||r.state!=='waiting'||r.callbackReceived||r.binding.host!=='local')return;
+  const {requestId,scope}=diagnosticRoute(r),{threadId,projectId:codexProjectId}=r.binding;
+  const wake=timing?timing.wake:await diagnosticWakeEvidence?.({requestId,scope});
+  if(!wake?.pointer)return;
   const stage=wake.claimed?'diagnostic':'claim';
-  const denied=await withIoDeadline(()=>verifyDiagnosticDenial({threadId,codexProjectId,workspaceId:r.workspaceId,requestId,role:r.role,pointer:wake.pointer,createdAt:r.createdAt,expiresAt:r.expiresAt,...(wake.claimed?{diagnosticCode:r.code}:{})}));
+  const denied=await withIoDeadline(()=>verifyDiagnosticDenial({threadId,codexProjectId,workspaceId:r.workspaceId,requestId,role:r.role,pointer:wake.pointer,createdAt:r.createdAt,expiresAt:deadline,...(wake.claimed?{diagnosticCode:r.code}:{})}));
   if(denied?.stage!==stage)return;
   const persist=async()=>{
    r.state='blocked';r.approvalDenied=stage;
@@ -64,6 +65,17 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
   if(wake.claimed)await persist();
   else await withUnclaimedQueuedDiagnostic?.({requestId,scope},persist);
  }
+ async function diagnosticTiming(r){
+  if(terminalStates.includes(r.state))return {deadline:r.expiresAt};
+  const before=now();
+  let wake=await diagnosticWakeEvidence?.(diagnosticRoute(r));
+  // 在检查跨越领取截止点时，再读取一次同一交付记录，以免把并发的有效领取判为超时。
+  if(!wake?.claimed&&before<r.claimBy&&now()>=r.claimBy)wake=await diagnosticWakeEvidence?.(diagnosticRoute(r));
+  const claimedAt=wake?.claimedAt;
+  const claimed=wake?.claimed&&Number.isSafeInteger(claimedAt)&&claimedAt>=r.createdAt&&claimedAt<r.claimBy;
+  if(claimed)r.claimedAt=claimedAt;
+  return {wake,deadline:Math.min(r.expiresAt,claimed?claimedAt+executionWindowMs:r.claimBy)};
+ }
  async function finalize(r){
   if(!r)return r;
   // 持有诊断锁时仍停在 prepared，说明未曾保存提交状态，也未调用宿主。
@@ -75,15 +87,17 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
   if(r.state==='cancelled'&&r.cancelledFrom==='prepared'&&!r.deliveryOutcome){
    r.deliveryOutcome='not-sent';await save(r);
   }
-  const expired=now()>=r.expiresAt;
+  const timing=Number.isSafeInteger(r.claimBy)?await diagnosticTiming(r):null;
+  const deadline=timing?.deadline??r.expiresAt,expired=now()>=deadline;
   await recordWakeOutcome(r,expired);
-  if(!expired)await recordApprovalDenial(r);
-  if(['verified','cancelled','expired','blocked','failed'].includes(r.state))return r;
+  if(!expired)await recordApprovalDenial(r,deadline,timing);
+  if(terminalStates.includes(r.state))return r;
+  if(!expired&&now()>=deadline)return finalize(r);
   if(expired){r.state='expired';r.message=r.automaticVisual?'主聊天检查超时，未取得通过回执。可结束检查并修改需求。':'只读诊断已过期，原任务与实际执行状态保留；不会重复投递';await save(r);return r;}
   if(!r.callbackReceived)return r;
   const current=selection(r.workspaceId,r.role);if(current.binding.id!==r.binding.id||await getConnectionGeneration()!==r.connectionGeneration){r.state='blocked';r.message='聊天或本机连接已变化，诊断证据保留在原归属';await save(r);return r;}
   const verified=await withIoDeadline(()=>verifyProbe?.({workspaceId:r.workspaceId,bindingId:r.binding.id,proof:{threadId:r.binding.threadId,projectId:r.binding.projectId},challenge:{operationId:r.operationId,digest:r.digest,createdAt:r.createdAt,expiresAt:r.expiresAt,expectedProject:r.binding.projectId,expectedHost:r.binding.host,command:r.command,code:r.code,...(r.executionProtocol?{executionProtocol:r.executionProtocol,runner:clone(r.runner)}:{}),...(r.loaderCode?{loaderCode:r.loaderCode}:{}),files:clone(r.files),images:clone(r.images),...(r.deliveryMessage?{deliveryMessage:clone(r.deliveryMessage)}:{})}}));
-  if(now()>=r.expiresAt)return finalize(r);
+  if(now()>=deadline)return finalize(r);
   if(verified?.status!=='verified'){r.state='pending-native';r.message='已收到诊断回写，等待核对当前聊天的实际执行记录';await save(r);return r;}
   const checked=r.files.every(f=>verified.files?.some(v=>v.path===f.path&&v.sha256===f.sha256&&v.readable===true));
   if(!checked){r.state='blocked';r.message='宿主实际读取的资料与冻结范围不符';await save(r);return r;}
@@ -125,9 +139,9 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
  });}
  // 状态核对不完成诊断、不核验原生证据；最终缓存复核与领取决定之间不让出执行权。
  async function snapshotRequest(envelope,decide){
-  const saved=await read(envelope.requestId),cached=snapshots.get(envelope.requestId),terminal=r=>['verified','cancelled','expired','blocked','failed'].includes(r?.state),r=terminal(saved)?saved:cached??saved,c=envelope.conversation;
+  const saved=await read(envelope.requestId),cached=snapshots.get(envelope.requestId),r=terminalStates.includes(saved?.state)?saved:cached??saved,c=envelope.conversation;
   if(!r||r.workspaceId!==envelope.context?.projectId||r.binding.id!==c?.bindingGeneration||r.binding.threadId!==envelope.targetThreadId||r.role!==c?.role||r.binding.host!==c?.hostId||r.binding.projectId!==c?.codexProjectId)return decide({status:'unknown',claimable:false});
-  const status=now()>=r.expiresAt&&!['verified','cancelled','blocked','failed'].includes(r.state)?'expired':r.state;
+  const status=now()>=Math.min(r.expiresAt,r.claimBy??r.expiresAt)&&!terminalStates.includes(r.state)?'expired':r.state;
   return decide({status,claimable:['submitting','waiting'].includes(status)&&!r.callbackReceived});
  }
  async function prepare(id,input,{draftIntent,expectedBindingId,recoveryIntent,automaticVisual=false,visualRequestId}={}){return lock(async()=>{
@@ -152,7 +166,8 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
    if(draftIntent)return {diagnosticBlocked:true,message:'相同资料范围已有其他只读诊断，请先核对该操作'};
    return {operation:view(scoped)};
   }
-  const createdAt=now(),callbackToken=randomBytes(32).toString('hex'),r={operationId:key,scope,workspaceId:id,role:input.role,binding:clone(binding),codexProject:clone(codexProject),connectionGeneration,files:files.map(f=>({path:f.path,sha256:f.sha256})),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path),createdAt,expiresAt:createdAt+(automaticVisual?3:30)*60*1000,state:'prepared',tokenDigest:hash(callbackToken),...(draftIntent?{draftIntent}:{}),...(automaticVisual?{automaticVisual:true}:{})};
+  const createdAt=now(),callbackToken=randomBytes(32).toString('hex'),claimBy=automaticVisual?createdAt+claimWindowMs:null;
+  const r={operationId:key,scope,workspaceId:id,role:input.role,binding:clone(binding),codexProject:clone(codexProject),connectionGeneration,files:files.map(f=>({path:f.path,sha256:f.sha256})),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path),createdAt,expiresAt:claimBy?claimBy+executionWindowMs:createdAt+30*60*1000,state:'prepared',tokenDigest:hash(callbackToken),...(draftIntent?{draftIntent}:{}),...(automaticVisual?{automaticVisual:true,claimBy}:{})};
   r.digest=hash({operationId:key,workspaceId:id,role:r.role,binding:r.binding,connectionGeneration,files:r.files,createdAt});
   const callbackUrl=origin+`/api/host/diagnostics/${key}/result`;
   await save(r);await save({schemaVersion:1,kind:'host-diagnostic-scope',operationId:'scope-'+scope,scope,workspaceId:id,role:r.role,bindingId:binding.id,connectionGeneration,currentOperationId:key});r.state='submitting';await save(r);
@@ -160,7 +175,7 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
    r.state='blocked';r.deliveryOutcome='not-sent';r.message='聊天绑定或本机连接已变化，请核对当前连接。';await save(r);return {operation:view(r)};
   }
   try{
-   const receipt=await withIoDeadline(async()=>({value:await transport.submit({requestId:key,targetThreadId:binding.threadId,conversation:{hostId:binding.host,codexProjectId:binding.projectId,targetThreadId:binding.threadId,workspaceId:id,role:input.role,bindingGeneration:binding.id,interfaceId:binding.interfaceId??null},text:'核对当前任务的宿主只读能力',context:{kind:'host-diagnostic',projectId:id,...(automaticVisual&&visualRequestId?{visualRequestId}:{})},callback:{url:callbackUrl,token:callbackToken},diagnostic:{executionProtocol:diagnosticProtocol,operationId:key,digest:r.digest,files:r.files,images:r.images,expiresAt:r.expiresAt}})}));
+   const receipt=await withIoDeadline(async()=>({value:await transport.submit({requestId:key,targetThreadId:binding.threadId,conversation:{hostId:binding.host,codexProjectId:binding.projectId,targetThreadId:binding.threadId,workspaceId:id,role:input.role,bindingGeneration:binding.id,interfaceId:binding.interfaceId??null},text:'核对当前任务的宿主只读能力',context:{kind:'host-diagnostic',projectId:id,...(automaticVisual&&visualRequestId?{visualRequestId}:{})},callback:{url:callbackUrl,token:callbackToken},diagnostic:{executionProtocol:diagnosticProtocol,operationId:key,digest:r.digest,files:r.files,images:r.images,expiresAt:r.expiresAt,...(claimBy?{claimBy}:{})}})}));
    if(!receipt)throw new ProjectError('诊断投递超时',504);
    const {value}=receipt;
    if(value?.diagnosticMessage){r.deliveryMessage={path:value.diagnosticMessage.path,sha256:value.diagnosticMessage.sha256};for(const field of ['executionProtocol','runner','command','code'])if(value.diagnosticMessage[field]!==undefined)r[field]=clone(value.diagnosticMessage[field]);}

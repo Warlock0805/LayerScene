@@ -1,4 +1,4 @@
-import {orderedPages,visualSourceName} from './page-state.js';
+import {componentLibraryVersions,orderedPages,visualSourceName} from './page-state.js';
 
 export function createBatchResourceDeletion({api,getProject,onSaved}){
  const el=(tag,text,id)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(id)node.id=id;return node;};
@@ -72,7 +72,7 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
   const type={page:'页面',reference:'参考图',version:'组件',visual:'生成版本'}[kind];
   const trash=new Set(p.libraryTrash??[]),items=kind==='reference'?(p.referencePlanning?.references??[]).filter(ref=>!!ref.deletedAt===(mode!=='delete')).map(ref=>({id:ref.id,name:ref.name,createdAt:ref.createdAt,image:'/api/projects/'+p.id+'/references/'+ref.id,label:ref.name+' · '+ref.width+' × '+ref.height})):kind==='page'?(mode!=='delete'?(p.deletedPages??[]).map(r=>r.page):p.pages).map(page=>({id:page.id,name:page.name,createdAt:page.createdAt,label:page.name+' · '+page.width+' × '+page.height})):
    kind==='visual'?(p.visualDrafts?.candidates??[]).filter(c=>!!p.visualSourceTrash?.includes(c.id)===(mode==='restore')&&(mode==='restore'||resourceIds?.includes(c.id))).map(c=>{const image=c.effective??c,name=visualSourceName(p,c);return {id:c.id,name,createdAt:c.createdAt,image:'/api/projects/'+p.id+'/visual-images/'+c.id+'?v='+image.sha256,label:name+' · '+image.width+' × '+image.height};}):
-   p.versions.filter(v=>trash.has(v.id)===(mode!=='delete')).map(v=>{const name=(p.components.find(c=>c.id===v.componentId)?.name??'图片组件')+' · 版本 '+(p.versions.filter(n=>n.componentId===v.componentId).findIndex(n=>n.id===v.id)+1);return {id:v.id,createdAt:v.createdAt,image:'/api/projects/'+p.id+'/assets/'+v.id,name,label:name+' · '+v.width+' × '+v.height};});
+   (mode==='delete'?componentLibraryVersions(p):p.versions).filter(v=>trash.has(v.id)===(mode!=='delete')).map(v=>{const name=(p.components.find(c=>c.id===v.componentId)?.name??'图片组件')+' · 版本 '+(p.versions.filter(n=>n.componentId===v.componentId).findIndex(n=>n.id===v.id)+1);return {id:v.id,createdAt:v.createdAt,image:'/api/projects/'+p.id+'/assets/'+v.id,name,label:name+' · '+v.width+' × '+v.height};});
   const retry=(p.resourceBatchOperations??[]).find(r=>r.state==='removing'&&r.input.kind===kind&&r.input.mode===mode);
   const legacy=!retry&&mode==='purge'&&(p.resourcePurges??[]).find(r=>r.state==='removing'&&r.kind===kind&&(!resourceIds||resourceIds.includes(r.resourceId)));
   active={kind,mode,projectId:p.id,revision:p.revision,items,selected:new Set(retry?.input.resourceIds??(legacy?[legacy.resourceId]:resourceIds??[])),retry:!!(retry||legacy),legacy:!!legacy,refresh};returnFocus=document.activeElement;

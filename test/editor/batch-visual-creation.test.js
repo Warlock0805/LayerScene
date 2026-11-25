@@ -462,14 +462,64 @@ test('批量界面制作未绑定时保留单图覆盖、已确认总额和执�
  await useStepped(page);await page.click('#batch-visual-review');await page.click('#batch-visual-approve');
  assert.equal($('#batch-visual-advance').disabled,false);
  await page.click('#batch-visual-advance');
- await assertBindingRoundTrip(page,'#batch-visual-creation',['#batch-visual-step-execution','#batch-visual-advance'],{focus:'#batch-visual-advance'});
+ await assertBindingRoundTrip(page,'#batch-visual-creation',['#batch-visual-step-execution','#batch-visual-advance'],
+  {focus:'#batch-visual-advance',feedbackContainer:'#batch-visual-submission-preflight'});
  assert.equal(f.envelopes.length,0);
  await bindWorkflowChat(f.service,f.project.id,'planning');
- await assertBoundWorkflowFailure(page,'#batch-visual-creation','#batch-visual-advance');
+ await assertBoundWorkflowFailure(page,'#batch-visual-creation','#batch-visual-advance',{feedbackContainer:'#batch-visual-submission-preflight'});
  assert.equal($('#batch-visual-step-execution').getAttribute('aria-current'),'true');
  assert.match($('#batch-visual-review-summary').textContent,/总调用上限：2/);
  assert.ok($('#batch-visual-results').querySelectorAll('p').some(node=>node.textContent.includes('石雕冷色')));
  assert.equal(f.envelopes.length,0);
+});
+
+test('分步批量在提交按钮旁显示等待与超时，重开原总览后可结束检查并保留批准',async t=>{
+ let accessVerified=false;
+ const f=await fixture(t,{routing:true,codexOptions:{
+  checkCapabilities:async()=>Object.fromEntries(['identity','messageDelivery','fileAccess','imageRead','imageGeneration','callback'].map(name=>[name,{status:'verified'}])),
+  verifyHostAccess:async({binding,manifest})=>accessVerified?{status:'verified',host:binding.host,bindingId:binding.id,manifestDigest:manifest.digest,
+   files:manifest.files.map(file=>({...file,readable:true}))}:{status:'unverified'},verifyHostProbe:async()=>({status:'unverified'})
+ }});
+ await bindWorkflowChat(f.service,f.project.id,'planning');
+ await f.call(f.base+'/batch-visual/settings',{batchId:f.batchId,settings:f.settings,overrides:{}});
+ const {review}=await f.call(f.base+'/batch-visual/review',{mode:'direct',batchId:f.batchId,itemIds:['a','b']});
+ await f.call(f.base+'/batch-visual/approve',{batchId:f.batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控分步批量确认'});
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
+ async function openBatch(){
+  await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();
+  $('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
+ }
+ await openBatch();
+ const gate=page.delayNextResponse({path:f.base+'/pending-drafts'}),submitting=page.click('#batch-visual-advance');
+ await gate.arrived;
+ try{
+  assert.match($('#batch-visual-submission-status')?.textContent??'',/正在提交 2 个图项/);
+  assert.equal($('#batch-visual-advance').disabled,true);
+ }finally{gate.release();await submitting;}
+ const probe=await page.waitFor(()=>f.envelopes[0]?.diagnostic,'原批次只读检查');
+ assert.equal($('#workflow-preflight')?.parentElement?.id,'batch-visual-submission-preflight');
+ assert.match($('#workflow-preflight').querySelector('p').textContent,/检查通过后会自动提交/);
+ assert.equal($('#batch-visual-advance').disabled,true);
+ const path=join(f.root,'.host-diagnostics',sha(probe.operationId)+'.json');
+ const record=JSON.parse(await readFile(path,'utf8'));record.expiresAt=Date.now()-1;
+ await writeFile(path+'.test',JSON.stringify(record));await rename(path+'.test',path);
+ await page.poll();
+ await page.waitFor(()=>$('#workflow-preflight').querySelector('p').textContent.includes('超时'),'按钮旁显示原检查超时');
+ await page.click('#batch-visual-back');await openBatch();
+ assert.match($('#batch-visual-submission-preflight')?.querySelector('p')?.textContent??'',/超时/);
+ assert.equal($('#batch-visual-advance').disabled,true);
+ assert.equal(f.envelopes.length,1);
+ await page.click('#workflow-stop-visual-check');
+ assert.equal($('#batch-visual-settings-stage').hidden,true);
+ assert.equal($('#batch-visual-advance').disabled,false);
+ const r=(await f.call(f.base+'/batch-visual')).batches[0].reviews.at(-1);
+ assert.equal(r.id,review.id);assert.deepEqual(r.members.map(m=>m.status),['approved','approved']);
+ assert.equal(f.service.current(f.project.id).visualDrafts.attempts.length,0);
+ accessVerified=true;
+ await page.click('#batch-visual-advance');
+ await page.waitFor(()=>f.envelopes.length===3,'使用原总览的两个请求进入队列');
+ assert.deepEqual(f.envelopes.slice(1).map(e=>e.requestId),review.members.map(m=>m.requestId));
+ assert.match($('#batch-visual-submission-status').textContent,/本次已提交 2 项/);
 });
 
 test('批量界面部分已提交时显示余项预检原因，明确继续只提交余项',async t=>{

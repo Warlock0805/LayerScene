@@ -73,11 +73,15 @@ test('已导入界面可单独调整画布，自定义追加图层时可取消�
  assert.equal($('#image-import-options').hidden,true);
  const picker=$('#page-source-file');picker.click=()=>{};
  const choose=async()=>{
-  await page.click('#workspace-import-image');
+  assert.equal($('#page-import-image').hidden,false);
+  await page.click('#page-import-image');
   picker.files=[{name:'素材.png',size:f.png.length,png:f.png.toString('base64')}];await picker.onchange();
+  assert.equal($('#image-size-title').textContent,'导入图片图层');
+  assert.match($('#image-size-source').textContent,/原图 · 素材.png/);
  };
  await choose();await page.key('Escape');
  assert.equal($('#image-import-options').hidden,true);
+ assert.equal(page.document.activeElement?.id,'page-import-image');
  assert.equal((await f.call(f.base)).pages[0].instances.length,1);
  await choose();
  $('#image-size-layer-mode').value='custom';$('#image-size-layer-mode').onchange();
@@ -88,6 +92,7 @@ test('已导入界面可单独调整画布，自定义追加图层时可取消�
  $('#image-size-layer-width').value='200';
  await page.click('#image-size-apply');
  const reopened=await f.call(f.base+'/open',{}),{width,height,instances}=reopened.pages[0];
+ assert.deepEqual(reopened.pages.map(page=>page.id),[project.pages[0].id]);
  assert.deepEqual([width,height],[720,1280]);
  assert.deepEqual(instances[0],oldLayer);
  assert.deepEqual([instances[1].width,instances[1].height],[200,300]);
@@ -98,6 +103,7 @@ test('已导入界面可单独调整画布，自定义追加图层时可取消�
 test('批量导入可选统一横版画布并分别等比适配图层，重试和批量创作沿用所选尺寸',async t=>{
  const f=await fixture(t),portrait=solidPng(600,900),landscape=solidPng(900,600);
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
+ assert.match(await (await fetch(f.origin)).text(),/id="batch-import-button"[^>]*>批量导入为新界面/);
  await page.click('#batch-import-button');
  $('#batch-import-files').files=[['竖图.png',portrait],['横图.png',landscape],['坏图.png',Buffer.from('broken')]].map(([name,bytes])=>({name,size:bytes.length,png:bytes.toString('base64')}));
  await $('#batch-import-files').onchange();

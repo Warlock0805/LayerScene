@@ -58,6 +58,8 @@ export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canva
   const additional=placement&&page.instances.length&&sourceRef;
   const referenceId=legacyPreview||additional?null:randomUUID();
   const incoming=imageLayer(name,size,sha256,legacyAsset?null:referenceId,existing);
+  if(replacing&&project.imageImport?.batches.some(batch=>batch.items.some(item=>item.status==='imported'&&item.pageId===pageId)))
+   incoming.version.batchImageLayer=true;
   Object.assign(incoming.instance,layerSize);
   const replacement=replacing?{referenceId,replacedAt:createdAt}:null;
   const reference=referenceId?{id:referenceId,...(legacyAsset?{name:source.name,width:source.width,height:source.height,sha256:source.sha256}:{name,...size,sha256}),role:'structure',file:`references/${referenceId}.png`,
@@ -80,6 +82,7 @@ export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canva
     if(candidate)assertVisualCandidateReviewed(service,id,candidate);
     const originalBytes=await planning.image(id,legacyPreview.id);
     const preserved=imageLayer(legacyPreview.name,pngSize(originalBytes),legacyPreview.sha256,legacyPreview.id);
+    if(legacyPreview.source?.batchId)preserved.version.batchImageLayer=true;
     await write(join(service.directory(id),preserved.version.originalFile),originalBytes);changes.push(preserved);
    }
    if(reference){
@@ -108,6 +111,7 @@ export function placePageSource(service,planning,id,input){return service.candid
  const bytes=await planning.image(id,source.id),size=pngSize(bytes),sha256=createHash('sha256').update(bytes).digest('hex');
  if(sha256!==source.sha256||!current())throw service.editError('读取期间界面或原图已变化，请重新选择',409);
  const {component,version,instance}=imageLayer(source.name,size,sha256,source.id),directory=join(service.directory(id),'assets'),file=join(service.directory(id),version.originalFile);
+ if(reference?.source?.batchId)version.batchImageLayer=true;
  await mkdir(directory,{recursive:true});await writeFile(file,bytes,{flag:'wx'});
  if(!current()){await rm(file);throw service.editError('准备图层期间界面已变化，请重新选择；已有编辑保留',409);}
  service.history.record(p);

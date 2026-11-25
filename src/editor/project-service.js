@@ -20,7 +20,7 @@ import { backupProject, importProject, recoveryStatus, archivedQualification, as
 import { previewVersionSync, applyVersionSync } from './version-sync.js';
 import { pngSize } from './png.js';
 import { EditHistory } from './edit-history.js';
-import { cancelledBatchVisualApproval, directionReplacementFor, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
+import { batchImageLayerVersions, cancelledBatchVisualApproval, directionReplacementFor, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { layerTarget, assertEditable, editLayers, validateLayerOrganization, changedLayerIds } from './layer-operations.js';
 import { ensureConversationBindings, conversationState, selectCodexProject, beginConversationCreation, finishConversationCreation, bindConversation } from './conversation-bindings.js';
 import { startImageImport, uploadImageImportItem, imageImportState, imageImportSource } from './batch-image-import.js';
@@ -244,6 +244,11 @@ export class ProjectService {
       }
     }
     if(onlyIfClosed&&this.projects.has(id))return copy(this.current(id));
+    if(p.imageImport){
+      // 保留旧批次与原图层的对应关系，即使之后更换原图或移除图层。
+      const legacyIds=batchImageLayerVersions(p).filter(version=>!version.batchImageLayer).map(version=>version.id);
+      if(legacyIds.length)p.imageImport.legacyLayerVersionIds=legacyIds;
+    }
     this.bumpTargets(id, [...(this.projects.get(id)?.pages ?? []), ...p.pages].flatMap(page => page.instances.map(instance => instance.id)));
     this.projects.set(id, p);
     this.history.reset(id);

@@ -128,7 +128,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
     async submit(envelope) {
       const wake=envelope.context?.kind==='current-session-wake';
       const visualPreflight=wake&&envelope.visualPreflight;
-      const visualPreflightSummary=visualPreflight?`本次生图请求 ${visualPreflight.visualRequestId} 的零图片检查编号为 ${envelope.currentSessionClaim.requestId}，有效至 ${new Date(visualPreflight.expiresAt).toISOString()}。领取只针对该检查编号。operationId 标明聊天绑定，生图请求编号标明检查归属。历史请求各有独立编号与状态。`:null;
+      const visualPreflightSummary=visualPreflight?`本次生图请求 ${visualPreflight.visualRequestId} 的零图片检查编号为 ${envelope.currentSessionClaim.requestId}，领取有效至 ${new Date(visualPreflight.expiresAt).toISOString()}。领取只针对该检查编号。operationId 标明聊天绑定，生图请求编号标明检查归属。历史请求各有独立编号与状态。`:null;
       const selection=envelope.context?.kind==='current-session-prepare';
       const planning=envelope.context?.kind==='reference-analysis';
       const management=envelope.context?.kind==='host-operation',diagnostic=envelope.context?.kind==='host-diagnostic';

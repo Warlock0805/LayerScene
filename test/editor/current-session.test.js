@@ -639,6 +639,62 @@ test('主聊天唤醒通知沿公开接口唯一领取原诊断，直接领取�
  const state=await f.call(f.base+'?operationId=current-open');assert.equal(state.delivery.deliveries[0].claimed,true);assert.equal(JSON.stringify(state).includes(claim.sessionToken),false);assert.equal((await nativeClaim()).claimGranted,false);assert.equal(wakes.length,1);
 });
 
+for(const outcome of ['按时回写','领取后超时','未领取'])test('批量主聊天检查区分领取与执行时限：'+outcome,async t=>{
+ t.mock.timers.enable({apis:['Date']});
+ const wakes=[];let accessible=false;
+ const f=await nativeFixture(t,{codex:{
+  checkCapabilities:context=>accessible?verifiedBusinessHost.checkCapabilities(context):{},
+  verifyHostAccess:context=>accessible?verifiedBusinessHost.verifyHostAccess(context):{status:'unverified'},
+  verifyHostProbe:async({challenge})=>({status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images}),
+  transport:{async submit(){assert.fail('批量任务沿已绑定的主聊天直接交付');},async wake(notice){wakes.push(notice);return {accepted:true};}}
+ }});
+ assert.equal((await connectRole(f,'planning','batch-check-deadline')).operation.state,'ready');
+ const base='/api/projects/'+f.project.id,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const {batch}=await f.call(base+'/image-import-batches',{operationId:'deadline-fixture',sourceKind:'files',entries:[{id:'a',name:'a.png',relativePath:'a.png',size:png.length}]});
+ assert.equal((await f.call(base+'/image-import-items',{batchId:batch.id,itemId:'a',base64:png.toString('base64')})).item.status,'imported');
+ const plan=base+'/batch-visual',settings={functions:'保留原功能',visualRequirements:'采用暖色',creationControls:{style:'change',layout:'preserve',layoutRequirements:''},scope:'生成一张',maxCalls:1,stopCondition:'收到一张即停止'};
+ const configured=await f.call(plan+'/settings',{batchId:batch.id,settings});assert.equal(configured.httpStatus,200,configured.error);
+ const {review}=await f.call(plan+'/review',{batchId:batch.id,mode:'direct',itemIds:['a']});
+ assert.equal((await f.call(plan+'/approve',{batchId:batch.id,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控测试确认一项'})).httpStatus,200);
+ const operation={path:plan+'/advance',input:{batchId:batch.id,reviewId:review.id}};
+ const draftPath=base+'/pending-drafts/batch-check-deadline';
+ assert.equal((await f.call(base+'/pending-drafts',{id:'batch-check-deadline',role:'planning',operation,inlinePreflight:true})).httpStatus,200);
+ const {draft}=await f.call(draftPath+'/review',{confirmed:true});
+ assert.equal((await f.call(draftPath+'/submit',{confirmed:true,revision:draft.revision,autoCheckBoundChat:true})).draft.stage,'preparing');
+ for(let i=0;i<100&&!wakes.length;i++)await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal(wakes.length,1);
+ const {url,sessionToken,...body}=wakes[0].currentSessionClaim,claim=(editor=f)=>editor.call(new URL(url).pathname,body,{Authorization:'Bearer '+sessionToken});
+ const diagnostic=base+'/conversations/diagnostics/'+body.requestId,start=(await f.call(diagnostic)).operation.createdAt;
+ if(outcome==='未领取'){
+  t.mock.timers.setTime(start+180000);
+  const late=await claim();assert.equal(late.claimGranted,false);assert.equal(late.status,'expired');
+  assert.equal((await f.call(diagnostic)).operation.state,'expired');assert.equal(wakes.length,1);
+  return;
+ }
+ // 主聊天很快领取，但在原三分钟窗口以后才运行检查脚本。
+ t.mock.timers.setTime(start+6000);
+ const receipt=await claim();assert.equal(receipt.claimGranted,true,receipt.error);
+ const envelope=JSON.parse((await readFile(receipt.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);
+ t.mock.timers.setTime(start+217000);
+ await f.close();const cold=await f.reopen();
+ const waiting=(await cold.call(diagnostic)).operation;
+ assert.equal(waiting.state,'waiting');assert.equal(waiting.claimedAt,start+6000);
+ assert.equal(envelope.diagnostic.claimBy,start+180000);assert.equal(envelope.diagnostic.expiresAt,start+480000);
+ assert.equal((await claim(cold)).claimGranted,false);
+ if(outcome==='领取后超时')t.mock.timers.setTime(start+306000);
+ accessible=true;
+ const response=await cold.call(new URL(envelope.callback.url).pathname,{operationId:envelope.requestId,digest:envelope.diagnostic.digest},{Authorization:'Bearer '+envelope.callback.token});
+ if(outcome==='领取后超时'){
+  assert.equal(response.httpStatus,409);assert.equal((await cold.call(diagnostic)).operation.state,'expired');
+  assert.equal((await cold.call(draftPath)).draft.requestId,undefined);assert.equal(wakes.length,1);
+ }else{
+  assert.equal(response.operation?.state,'verified',response.error);
+  assert.equal((await cold.call(draftPath)).draft.stage,'submitted');
+  for(let i=0;i<100&&wakes.length===1;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  assert.deepEqual(wakes.map(w=>w.currentSessionClaim.requestId),[envelope.requestId,review.members[0].requestId]);
+ }
+});
+
 test('生图检查超过三十秒仍等待，原检查过期且主聊天空闲后可用新编号继续同一草稿',async t=>{
  const wakes=[],{openEditorPage}=await import('../../test-support/editor-page.js');
  let accessReady=false,busy=true;
@@ -822,7 +878,7 @@ test('主聊天已领取但不回写检查时，可以结束检查并修改需�
  assert.notEqual(nextId,envelope.requestId);
  const nextPath=join(f.root,'.host-diagnostics',createHash('sha256').update(nextId).digest('hex')+'.json');
  const next=JSON.parse(await readFile(nextPath,'utf8'));
- assert.equal(next.expiresAt-next.createdAt,180000);
+ assert.equal(next.claimBy-next.createdAt,180000);
  next.expiresAt=Date.now()-1;await writeFile(nextPath,JSON.stringify(next));
  const nextDraft=(await f.call(base+'/pending-drafts')).drafts[0];
  assert.equal((await f.call(base+'/pending-drafts/'+nextDraft.id)).draft.preparation.status,'expired');

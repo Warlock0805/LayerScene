@@ -94,7 +94,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
      if(status.claimable!==true)return null;
      const token=randomBytes(32).toString('hex');route.wake={status:'submitting',tokenDigest:sha(token),startedAt:now()};
      if(route.diagnosticMessage){activeWake=wakeKey(requestId);submittingDiagnosticWakes.add(activeWake);}
-     const visualRequestId=envelope.context.visualRequestId,expiresAt=envelope.diagnostic?.expiresAt;
+     const visualRequestId=envelope.context.visualRequestId,expiresAt=envelope.diagnostic?.claimBy??envelope.diagnostic?.expiresAt;
      const visualPreflight=route.diagnosticMessage&&id(visualRequestId)&&Number.isSafeInteger(expiresAt)?{visualRequestId,expiresAt}:null;
      await save();return {session:sessionView(session),requestId,token,...(visualPreflight?{visualPreflight}:{}),...(route.handoffAcknowledgement?{handoffAcknowledgement:true}:{})};
     });
@@ -226,6 +226,11 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
     const path=join(directory,requestId+'.envelope.json');
     const claimGranted=!route.claimed;
     if(claimGranted){
+     if(route.diagnosticMessage&&Number.isSafeInteger(envelope.diagnostic?.claimBy)){
+      const claimedAt=now();
+      if(claimedAt>=envelope.diagnostic.claimBy)return {sessionId,requestId,claimGranted:false,status:'expired'};
+      route.claimedAt=claimedAt;
+     }
      route.claimed=true;
      if(route.handoffAcknowledgement)route.claimTokenDigest=sha(input.token);
      await save();
@@ -295,10 +300,11 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
   },
   async diagnosticWakeEvidence({requestId,scope}){
    return locked(state=>{
-    const route=state.routes.find(r=>r.requestId===requestId&&r.mode==='direct'&&r.diagnosticMessage&&r.wake?.status==='queued');
+    const route=state.routes.find(r=>r.requestId===requestId&&r.mode==='direct'&&r.diagnosticMessage);
     const session=route&&state.sessions.find(s=>s.sessionId===route.sessionId);
-    if(session&&route.wake.messageFile&&isDeepStrictEqual(session.scope,scope))
-     return {pointer:route.wake.messageFile,claimed:route.claimed};
+    if(!session||!isDeepStrictEqual(session.scope,scope))return;
+    const pointer=route.wake?.status==='queued'?route.wake.messageFile:undefined;
+    if(pointer||Number.isSafeInteger(route.claimedAt))return {pointer,claimed:route.claimed,claimedAt:route.claimedAt};
    });
   },
   async notifyIfPending(input,send){

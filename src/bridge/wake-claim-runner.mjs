@@ -34,7 +34,7 @@ async function run([path,digest,notificationId,threadId]){
   const {path,sha256}=receipt.handoff??{},envelope=await readEnvelope(path,sha256,'原信封');
   if(envelope.requestId!==requestId||envelope.targetThreadId!==threadId||envelope.context?.kind!=='host-diagnostic'||
     envelope.context.projectId!==projectId||envelope.context.visualRequestId!==visualPreflight.visualRequestId||
-    envelope.diagnostic?.operationId!==requestId||envelope.diagnostic.expiresAt!==visualPreflight.expiresAt||
+    envelope.diagnostic?.operationId!==requestId||(envelope.diagnostic.claimBy??envelope.diagnostic.expiresAt)!==visualPreflight.expiresAt||
     envelope.conversation?.role!==role)throw Error('原信封的零图片检查归属不符');
   return receipt;
  }

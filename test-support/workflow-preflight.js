@@ -55,7 +55,13 @@ export function assertWorkflowPreflight(page, { binding, detail }) {
   }
 }
 
-export async function assertBoundWorkflowFailure(page, panelSelector, submitSelector) {
+function assertFeedbackPlacement(page,panel,feedbackContainer){
+  const report=page.$('#workflow-preflight');
+  if(feedbackContainer)assert.equal(report.parentElement.id,page.$(feedbackContainer)?.id,'预检位于原提交操作旁');
+  else assert.ok(panel.children.slice(0,2).includes(report),'预检位于来源面板开头');
+}
+
+export async function assertBoundWorkflowFailure(page, panelSelector, submitSelector, { feedbackContainer } = {}) {
   const panel = page.$(panelSelector);
   const submit = page.$(submitSelector);
   assert.ok(visible(submit), '已绑定时原提交动作可达');
@@ -70,12 +76,12 @@ export async function assertBoundWorkflowFailure(page, panelSelector, submitSele
   assertWorkflowPreflight(page, { binding: false, detail: /消息投递.*当前主聊天暂停接收业务消息/ });
   assert.equal(page.$(panelSelector), panel);
   assert.ok(visible(panel));
-  assert.ok(panel.children.slice(0, 2).includes(page.$('#workflow-preflight')), '能力失败显示在来源面板开头');
+  assertFeedbackPlacement(page,panel,feedbackContainer);
   assert.equal(page.$(submitSelector), submit);
   assert.ok(visible(submit));
 }
 
-export async function assertBindingRoundTrip(page, panelSelector, controls, { focus } = {}) {
+export async function assertBindingRoundTrip(page, panelSelector, controls, { focus, feedbackContainer } = {}) {
   const panel = page.$(panelSelector);
   const values = controls.map(control => {
     const node = page.$(control);
@@ -84,8 +90,8 @@ export async function assertBindingRoundTrip(page, panelSelector, controls, { fo
   });
   assert.ok(visible(panel), '原功能仍可见');
   assertWorkflowPreflight(page, { binding: true });
-  const report = page.$('#workflow-preflight'), shell = page.$('#workflow-panel');
-  assert.ok(panel.children.slice(0, 2).includes(report), '预检位于来源面板开头');
+  const shell = page.$('#workflow-panel');
+  assertFeedbackPlacement(page,panel,feedbackContainer);
   const { hidden, inert } = panel;
   const display = panel.style.display;
   shell.scrollTop = 117;

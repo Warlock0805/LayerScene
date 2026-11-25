@@ -107,7 +107,7 @@ const dataLocationSettings=initDataLocationSettings({root:$('#data-location-sett
  if(pending||dragging)throw new Error('请等待当前操作完成后选择数据目录。');
 }});
 $('#settings-button').onclick=()=>dataLocationSettings.open();
-async function run(action){if(pending||dragging)return;pending=true;$('#project-archive-file').disabled=$('#workspace-import-image').disabled=$('#page-source-choose').disabled=$('#page-source-file').disabled=true;try{await action();}catch(error){notice(error.message,'error');}finally{pending=false;$('#project-archive-file').disabled=$('#workspace-import-image').disabled=$('#page-source-choose').disabled=$('#page-source-file').disabled=false;flushProject();}}
+async function run(action){if(pending||dragging)return;pending=true;$('#project-archive-file').disabled=$('#workspace-import-image').disabled=$('#page-import-image').disabled=$('#page-source-choose').disabled=$('#page-source-file').disabled=true;try{await action();}catch(error){notice(error.message,'error');}finally{pending=false;$('#project-archive-file').disabled=$('#workspace-import-image').disabled=$('#page-import-image').disabled=$('#page-source-choose').disabled=$('#page-source-file').disabled=false;flushProject();}}
 for(const [id,kind,label] of [['open-projects-folder','projects','工程'],['open-backups-folder','backups','备份']])$('#'+id).onclick=()=>run(async()=>{notice('正在打开'+label+'文件夹…');await api('/api/local-folders/open',{kind});notice('已打开'+label+'文件夹。','success');});
 let projectDeletion=null,deleteReturnFocus=null;
 function askProjectDeletion(item,permanent=false){
@@ -350,11 +350,11 @@ function render(){
   const source=pageSourceImage(project,page.id),choosing=imageEntry?.projectId===project.id&&imageEntry.pageId===page.id;
   $('#page-source-tools').hidden=false;
   $('#page-source-summary').textContent=source?`${page.instances.length?'当前原图':'原图预览'} · ${source.name}${page.instances.length?'':' · 可继续修改或分析组件'}`:`${choosing?entryNames[imageEntry.mode]+' · ':''}选择一张 PNG 图片，在主工作区预览后继续。`;
-  $('#page-source-choose').textContent=source?'更换原图':'选择图片';
+  $('#page-source-choose').textContent=source?'更换原图':'设置原图';
 
   if(!page.instances.length){
     if(source){const image=document.createElement('img');image.id='page-source-preview';image.alt='当前界面原图：'+source.name;image.src=`${base()}/${source.kind==='reference'?'references':'assets'}/${source.id}`;image.draggable=false;image.tabIndex=0;image.setAttribute('role','button');image.setAttribute('aria-label','选择原图：'+source.name);image.onclick=event=>{event.stopPropagation();return selectPageSource(source);};image.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();return selectPageSource(source);}};const owner=project.id;image.onerror=()=>{if(project?.id===owner&&currentPage().id===page.id)notice('当前原图无法显示，请核对工程原文件，或使用“更换原图”重新选择。','error');};stage.append(image);}
-    else{const empty=document.createElement('div');empty.id='empty-stage';empty.textContent=choosing?'点击上方“选择图片”开始':'添加文字或导入 PNG 图片';stage.append(empty);}
+    else{const empty=document.createElement('div');empty.id='empty-stage';empty.textContent=choosing?'点击上方“设置原图”开始':'添加文字或导入 PNG 图片';stage.append(empty);}
   }
   for(const layer of page.instances){
     const name=canvasLayerName(project,page.id,layer);
@@ -513,25 +513,44 @@ function clearWorkflowFeedback(){
  if(!workflowFeedback)return;
  const feedback=workflowFeedback;workflowFeedback=null;feedback.root.remove();feedback.cancel?.();
 }
-function showWorkflowPreparation(source,draft){
+function batchSubmissionSlot(source,path){
+ return source.id==='batch-visual-creation'&&path.endsWith('/batch-visual/advance')?$('#batch-visual-submission-preflight'):null;
+}
+async function restoreBatchSubmission(batchId,reviewId){
+ const source=activeWorkflow();if(source?.id!=='batch-visual-creation')return;
+ try{
+  const {drafts}=await rawApi(`/api/projects/${source.projectId}/pending-drafts`);
+  if(activeWorkflow()!==source||workflowFeedback)return;
+  const draft=drafts.find(d=>batchSubmissionSlot(source,d.operation.path)&&d.operation.input.batchId===batchId&&
+   d.operation.input.reviewId===reviewId&&d.preparation?.automatic&&!d.requestId);
+  if(draft)showWorkflowPreparation(source,draft,{focus:false});
+ }catch(error){
+  if(activeWorkflow()===source&&!workflowFeedback)workflowReport(source,`暂时无法读取这批图项的提交状态。${error.message}`,[],{slot:$('#batch-visual-submission-preflight'),focus:false});
+ }
+}
+function showWorkflowPreparation(source,draft,{focus=true}={}){
  const waiting=value=>value.stage==='preparing'&&!['unknown','blocked'].includes(value.preparation?.status);
+ const {batchId,reviewId}=draft.operation.input,slot=batchSubmissionSlot(source,draft.operation.path);
+ const stepped=slot&&!project.batchVisualCreation?.batches.find(b=>b.batchId===batchId)?.reviews.find(r=>r.id===reviewId)?.canvasOperationId;
  const stopped=value=>value.stage==='unknown'?'原提交结果待核对，请在任务中心查看记录。':
-  '任务尚未提交。'+(value.preparation?.message??value.message??'请在任务中心查看原记录。');
- const root=workflowReport(source,waiting(draft)?preparationFeedback(draft.preparation,'这次任务').message:stopped(draft),[]),status=root.querySelector('p');
+  '任务尚未提交。'+(stepped&&value.preparation?.status==='expired'?'主聊天检查超时，未取得通过回执。可结束原检查，保留总览和预算。':
+   value.preparation?.message??value.message??'请在任务中心查看原记录。');
+ const root=workflowReport(source,waiting(draft)?preparationFeedback(draft.preparation,slot?'这批图项':'这次任务').message:stopped(draft),[],{slot,focus}),status=root.querySelector('p');
+ if(slot)batchVisualPanel.setSubmissionCheck(reviewId);
  let timer,ended=false;
  const current=()=>!ended&&workflowFeedback?.root===root&&activeWorkflow()===source;
  workflowFeedback.cancel=()=>clearTimeout(timer);
  const draftPath=`/api/projects/${draft.projectId}/pending-drafts/${draft.id}`;
- const stop=source.id==='batch-visual-creation'&&draft.operation.path.endsWith('/batch-visual/advance')&&
-  workflowAction(root,'workflow-stop-visual-check','结束检查并返回批量设置',async()=>{
+ const stop=slot&&workflowAction(root,'workflow-stop-visual-check',stepped?'结束检查并保留总览':'结束检查并返回批量设置',async()=>{
    if(!current()||stop.disabled)return;
    stop.disabled=true;
-   const {batchId,reviewId}=draft.operation.input;
    try{
     await rawApi(draftPath+'/stop-visual-preflight',{confirmed:true,batchId,reviewId});
     if(current()){
-     ended=true;clearTimeout(timer);stop.hidden=true;status.textContent='原检查已结束，未发生生图。可修改批量设置或再次确认。';
-     batchVisualPanel.returnToSettings();
+     ended=true;clearTimeout(timer);stop.hidden=true;
+     batchVisualPanel.setSubmissionCheck(undefined);
+     if(stepped){status.textContent='原检查已结束，本次未生图。可提交尚未开始的图项。';$('#batch-visual-advance').focus();}
+     else batchVisualPanel.returnToSettings('原检查已结束，本次未生图。需求已保留。');
     }
    }catch(error){if(current())status.textContent=error.message;}
    finally{stop.disabled=false;}
@@ -543,16 +562,20 @@ function showWorkflowPreparation(source,draft){
    if(!current())return;
    const next=value.draft;
    if(stop)stop.hidden=!!next.requestId||next.stage==='cancelled';
-   if(waiting(next)){status.textContent=preparationFeedback(next.preparation,'这次任务').message;timer=setTimeout(poll,1500);return;}
+   if(waiting(next)){status.textContent=preparationFeedback(next.preparation,slot?'这批图项':'这次任务').message;timer=setTimeout(poll,1500);return;}
    if(next.stage==='submitted'){
     const updated=await rawApi(`/api/projects/${draft.projectId}`);
-    if(current()){acceptProject(updated);status.textContent='任务已提交，可在当前功能或任务中心查看进度。';}
+    if(current()){
+     acceptProject(updated);
+     if(slot){await batchVisualPanel.refresh();if(!current())return;batchVisualPanel.setSubmissionCheck(undefined);}
+     status.textContent='任务已提交，可在当前功能或任务中心查看进度。';
+    }
    }else status.textContent=stopped(next);
   }catch(error){if(current()){status.textContent=`暂时无法读取原任务状态，正在重新核对。 ${error.message}`;timer=setTimeout(poll,1500);}}
  }
  if(waiting(draft))timer=setTimeout(poll,1500);
 }
-function workflowReport(source,message,items){
+function workflowReport(source,message,items,{slot,focus=true}={}){
  clearWorkflowFeedback();
  const root=document.createElement('section'),status=document.createElement('p'),list=document.createElement('ul');
  root.id='workflow-preflight';root.className='card';root.tabIndex=-1;
@@ -560,8 +583,8 @@ function workflowReport(source,message,items){
  renderWorkflowChecks(list,items);
  root.append(status,list);
  const panel=$('#'+source.id),first=panel.children[0];
- if(first)first.after(root);else panel.append(root);
- workflowFeedback={root};root.focus();
+ if(slot)slot.append(root);else if(first)first.after(root);else panel.append(root);
+ workflowFeedback={root};if(focus)root.focus();
  return root;
 }
 function renderWorkflowChecks(list,items){
@@ -577,7 +600,7 @@ function workflowAction(root,id,text,action){
 }
 function showWorkflowPreflight(source,error,trigger,path,body){
  const message=error.partialSubmission?'已经提交的请求继续保留，剩余范围的预检未通过。':'预检未通过，当前输入及已确认范围已保留。';
- const root=workflowReport(source,message,[]),status=root.querySelector('p'),list=root.querySelector('ul');
+ const root=workflowReport(source,message,[],{slot:batchSubmissionSlot(source,path)}),status=root.querySelector('p'),list=root.querySelector('ul');
  workflowFeedback.path=path;
  const show=(failure,ready=false)=>{
   root.querySelector('#workflow-preflight-binding')?.remove();
@@ -1099,6 +1122,7 @@ const batchComponentPanel=initBatchComponentProduction({root:$('#batch-component
 
 const batchVisualPanel=initBatchVisualCreation({
  styleCatalog,
+ onRestoreSubmission:restoreBatchSubmission,
  onSingle:()=>openPanel('visual-drafts',visualPanel,$('#visual-button')),
  onHistory:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),
  onEditSettings:options=>{
@@ -1163,13 +1187,13 @@ const imageSizeDialog=$('#image-import-options'), layerMode=$('#image-size-layer
 let imageSizeSession;
 const sizeInputs=kind=>({width:Number($('#image-size-'+kind+'-width').value),height:Number($('#image-size-'+kind+'-height').value)});
 const validSize=({width,height})=>[width,height].every(value=>Number.isInteger(value)&&value>=1&&value<=8192);
-function showImageSize(own,upload){
+function showImageSize(own,upload,trigger=$('#page-resize-button')){
  const page=currentPage();
- imageSizeSession={own,upload,trigger:$('#'+(upload?'workspace-import-image':'page-resize-button'))};
- $('#image-size-title').textContent=upload?'导入图片':'调整画布尺寸';
- $('#image-size-source').textContent=upload?`${upload.name} · 原图 ${upload.width} × ${upload.height} 像素`:'现有图层的位置和显示大小会保留。';
+ imageSizeSession={own,upload,trigger};
+ $('#image-size-title').textContent=upload?'导入图片图层':'调整画布尺寸';
+ $('#image-size-source').textContent=upload?`${page.name} · ${upload.name} · 原图 ${upload.width} × ${upload.height} 像素`:'现有图层的位置和显示大小会保留。';
  $('#image-size-layer').hidden=!upload;
- imageSizeApply.textContent=upload?'导入图片':'应用画布尺寸';
+ imageSizeApply.textContent=upload?'添加到当前界面':'应用画布尺寸';
  for(const key of ['width','height']){
   $('#image-size-canvas-'+key).value=String(page[key]);
   $('#image-size-layer-'+key).value=upload?String(upload[key]):'';
@@ -1235,11 +1259,15 @@ imageSizeApply.onclick=()=>run(async()=>{
   if(imageSizeSession===current&&!sameImagePage(current.own))closeImageSize();
  }
 });
-$('#workspace-import-image').onclick=()=>{pageSourceFile.dataset.destination='append';pageSourceFile.click?.();};
-$('#page-source-choose').onclick=()=>{pageSourceFile.dataset.destination='replace';pageSourceFile.click?.();};
+let imageImportTrigger;
+for(const id of ['workspace-import-image','page-import-image']){
+ const button=$('#'+id);
+ button.onclick=()=>{imageImportTrigger=button;pageSourceFile.dataset.destination='append';pageSourceFile.click?.();};
+}
+$('#page-source-choose').onclick=()=>{imageImportTrigger=null;pageSourceFile.dataset.destination='replace';pageSourceFile.click?.();};
 pageSourceFile.onchange=()=>{
- const file=pageSourceFile.files?.[0],destination=pageSourceFile.dataset.destination;
- pageSourceFile.value='';delete pageSourceFile.dataset.destination;if(!file)return;
+ const file=pageSourceFile.files?.[0],destination=pageSourceFile.dataset.destination,trigger=imageImportTrigger;
+ pageSourceFile.value='';delete pageSourceFile.dataset.destination;imageImportTrigger=null;if(!file)return;
  const own={projectId:project.id,pageId:currentPage().id,mode:imageEntry?.projectId===project.id&&imageEntry.pageId===currentPage().id?imageEntry.mode:null};
  return run(async()=>{
   if(!/\.png$/i.test(file.name)||file.size>25*1024*1024)throw new Error('请选择25 MB以内的 PNG 图片');
@@ -1250,7 +1278,7 @@ pageSourceFile.onchange=()=>{
    if(header.length<24||String.fromCharCode(...header.slice(12,16))!=='IHDR')throw new Error('请选择完整的 PNG 图片');
    const view=new DataView(header.buffer),width=view.getUint32(16),height=view.getUint32(20);
    if(!validSize({width,height}))throw new Error('PNG 的原始宽高须为 1 至 8192 像素');
-   showImageSize(own,{name:file.name,png,width,height});return;
+   showImageSize(own,{name:file.name,png,width,height},trigger??$('#workspace-import-image'));return;
   }
   const result=await api(`/api/projects/${own.projectId}/references`,{
    pageId:own.pageId,name:file.name,png,role:'structure',...(destination?{canvasAction:destination}:{}),

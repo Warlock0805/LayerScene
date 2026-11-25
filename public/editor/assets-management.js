@@ -1,5 +1,6 @@
 import {initScopedReferences,readEditorPng} from './scoped-references.js';
 import {preserveDetails} from './disclosure-state.js';
+import {componentLibraryVersions} from './page-state.js';
 
 export function initAssetsManagement({root,api,getProject,getPage,updateProject,onBack,onPurge,onBatchDelete,canEdit,notice}){
  const $=selector=>root.querySelector(selector),el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
@@ -50,14 +51,16 @@ function renderLibrary(){return preserveDetails($('#component-library'),getProje
 function renderLibraryContent(){
   let project=getProject();
   const list=$('#component-library');list.replaceChildren();
-  $('#batch-delete-components').disabled=!project.versions.some(v=>!project.libraryTrash?.includes(v.id));
-  if(!project.versions.length){list.textContent='还没有图片组件。导入 PNG 或完成组件制作后，素材版本会显示在这里。';return;}
   const deletedIds=new Set(project.libraryTrash??[]),trash=document.createElement('div');
+  const components=componentLibraryVersions(project),activeVersions=components.filter(v=>!deletedIds.has(v.id));
+  const deletedVersions=project.versions.filter(v=>deletedIds.has(v.id));
+  $('#batch-delete-components').disabled=!activeVersions.length;
+  if(!activeVersions.length&&!deletedVersions.length){list.textContent='还没有图片组件。导入 PNG 或完成组件制作后，素材版本会显示在这里。';return;}
   trash.id='library-trash';trash.append(el('h3','组件版本'),button('batch-restore-components','恢复组件',()=>guard(()=>onBatchDelete('version','restore'))));
   const batchPurge=document.createElement('button');batchPurge.id='batch-purge-components';batchPurge.textContent='永久删除组件';batchPurge.className='danger';batchPurge.onclick=()=>guard(async()=>{await onBatchDelete('version','purge');});trash.append(batchPurge);
   const help=document.createElement('p');help.textContent='移入已删除素材后可恢复；也可点红色“永久删除”清理具体版本与原PNG，仍在使用的素材会列出引用。';trash.append(help);
-  if(project.versions.every(v=>deletedIds.has(v.id))){const empty=document.createElement('p');empty.textContent='组件库暂无图片，可展开“已删除素材”恢复。';list.append(empty);}
-  for(const version of project.versions){
+  if(!activeVersions.length){const empty=document.createElement('p');empty.textContent='组件库暂无图片，可展开“已删除素材”恢复。';list.append(empty);}
+  for(const version of [...activeVersions,...deletedVersions]){
     const deleted=deletedIds.has(version.id);
     const item=document.createElement('article'),card=document.createElement('a'),img=document.createElement('img'),label=document.createElement('span');
     item.id='library-version-'+version.id;card.className='library-version';card.href=`${base()}/assets/${version.id}`;card.target='_blank';card.rel='noopener';
@@ -78,7 +81,7 @@ function renderLibraryContent(){
     }));item.append(place);}
     item.append(details);(deleted?trash:list).append(item);
   }
-  if(project.versions.some(v=>deletedIds.has(v.id)))trashRoot.append(trash);
+  if(deletedVersions.length)trashRoot.append(trash);
 }
  function render(){return preserveDetails(root,getProject().id,()=>{
   const p=getProject(),visualCount=p.visualSourceTrash?.length??0,count=(p.libraryTrash??[]).length+(p.referencePlanning?.references??[]).filter(r=>r.deletedAt).length+visualCount;

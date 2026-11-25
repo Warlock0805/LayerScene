@@ -94,6 +94,47 @@ test('独立PNG与艺术字保持材料身份，放置导入版本形成独立�
  assert.match($('#assets-status').textContent,/PNG|摘要|素材/);assert.equal(service.current(project.id).pages[0].instances.length,2);
 });
 
+test('批量导入的整张原图留在各自画布，组件库仍列出同字节的独立素材',async t=>{
+ const {service,project,origin,bytes,sent}=await fixture(t),{id}=project,name='奖励.png';
+ const {batch}=await service.startImageImport(id,{operationId:'interface-source',sourceKind:'files',placement:{mode:'original'},
+  entries:[{id:'reward',name,relativePath:name,size:bytes.length}]});
+ const {item,project:imported}=await service.uploadImageImportItem(id,{batchId:batch.id,itemId:'reward',base64:bytes.toString('base64')});
+ const original=imported.pages.find(p=>p.id===item.pageId).instances[0];
+ assert.equal(imported.versions.find(v=>v.id===original.versionId).batchImageLayer,true);
+ // 使用旧格式的存档夹具验证升级时可沿原图关系识别版本。
+ delete service.current(id).versions.find(v=>v.id===original.versionId).batchImageLayer;
+ await service.save(id);
+ await service.open(id);
+ const page=await openEditorPage({origin,projectId:id}),{$}=page;t.after(()=>page.dispose());
+ await $('#page-list').children.find(n=>n.dataset.pageId===item.pageId).onclick();await page.idle();
+ assert.match($('#stage').querySelector('img').src,new RegExp(original.versionId));
+ assert.deepEqual(await service.asset(id,original.versionId),bytes);
+ await page.click('#assets-button');
+ assert.ok(!$('#library-version-'+original.versionId));
+ assert.equal($('#batch-delete-components').disabled,true);
+ assert.ok($('#reference-'+item.referenceId),'仍可查看整张界面原图');
+ const upload=$('#import-file');upload.files=[{name:'独立素材.png',size:bytes.length,arrayBuffer:async()=>bytes}];
+ await upload.onchange({target:upload});await page.idle();
+ const separate=service.current(id).pages.find(p=>p.id===item.pageId).instances.at(-1);
+ assert.ok($('#library-version-'+separate.versionId));
+ await page.click('#batch-delete-components');
+ assert.ok(!$('#batch-delete-item-'+original.versionId));
+ assert.ok($('#batch-delete-item-'+separate.versionId));
+ await page.click('#batch-delete-cancel');await page.click('#assets-back');
+ await page.click('#page-source-choose');
+ const picker=$('#page-source-file');picker.files=[{name:'更新原图.png',size:bytes.length,png:bytes.toString('base64')}];
+ await picker.onchange();await page.idle();
+ const after=await service.open(id),instances=after.pages.find(p=>p.id===item.pageId).instances;
+ assert.notEqual(instances[0].versionId,original.versionId);
+ assert.equal(instances[1].id,separate.id);
+ const reopened=await openEditorPage({origin,projectId:id});t.after(()=>reopened.dispose());
+ await reopened.click('#assets-button');
+ assert.ok(!reopened.$('#library-version-'+original.versionId));
+ assert.ok(!reopened.$('#library-version-'+instances[0].versionId));
+ assert.ok(reopened.$('#library-version-'+separate.versionId));
+ assert.equal(sent.length,0);
+});
+
 test('材料格式、读取损坏与缺失依赖保留原用途，切页期间的导入不写入新页面',async t=>{
  const f=await fixture(t),{page,service,project,bytes}=f,{$}=page;
  await page.click('#assets-button');await upload(page,bytes,'保留.png');

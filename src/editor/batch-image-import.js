@@ -107,6 +107,7 @@ export async function uploadImageImportItem(s,id,input) {
     if(placement){
      const layerSize=placement.mode==='custom'?placement:placement.mode==='fit'?fitImageSize(size,canvas):size;
      layer=imageLayer(reference.name,size,reference.sha256,reference.id);
+     layer.version.batchImageLayer=true;
      Object.assign(layer.instance,{width:layerSize.width,height:layerSize.height});
      await mkdir(join(s.directory(id),'assets'),{recursive:true});
      assetFile=join(s.directory(id),layer.version.originalFile);

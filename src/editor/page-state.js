@@ -7,6 +7,22 @@ export function orderedPages(project,mode='created') {
   .sort((a,b)=>(mode==='name'?a.page.name.localeCompare(b.page.name,'zh-CN',{numeric:true}):a.time-b.time)||a.index-b.index)
   .map(entry=>entry.page);
 }
+export function batchImageLayerVersions(project) {
+ const referenceIds=new Set((project.imageImport?.batches??[]).flatMap(batch=>batch.items.filter(item=>item.status==='imported').map(item=>item.referenceId)));
+ const recordedIds=new Set(project.imageImport?.legacyLayerVersionIds??[]);
+ const linkedVersions=new Map();
+ for(const page of [...project.pages,...(project.deletedPages??[]).map(entry=>entry.page)]){
+  for(const layer of page.instances){
+   if(layer.type==='image'&&layer.sourceImage&&referenceIds.has(layer.sourceImage.referenceId))linkedVersions.set(layer.versionId,layer.sourceImage.sha256);
+  }
+ }
+ return project.versions.filter(version=>version.batchImageLayer||recordedIds.has(version.id)||
+  (!version.generation&&version.sha256&&linkedVersions.get(version.id)===version.sha256));
+}
+export function componentLibraryVersions(project) {
+ const pageImages=new Set(batchImageLayerVersions(project).map(version=>version.id));
+ return project.versions.filter(version=>!pageImages.has(version.id));
+}
 export const visualScreenshotFunctions='沿用当前原图的页面功能和元素';
 export const legacyVisualScreenshotFunctions='保留当前原图的全部功能内容、普通文案与数值';
 export const visualPreservationFormDefaults={

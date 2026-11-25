@@ -6,6 +6,7 @@ import { preparePageExport, finishPageExport, exportFile, existingAssetsExportSt
 import { saveSuiteScope, confirmSuiteScope, suiteState, createSuitePlanning, exportSuitePlan, reviseSuitePlan } from './suite-plan.js';
 import { createAssemblyBatch, planAssembly, applyAssembly, assemblyState, reviewAssembly } from './scene-assembly.js';
 import { saveStyle, savedStyles, savedStyleImage, savedStyleSources, savedStyleSourceImage, importSavedStyle } from './saved-styles.js';
+import { createGlobalStyles } from './global-styles.js';
 import { finalizeStyle, styleVersions, selectStyleVersion, styleReference } from './style-versions.js';
 import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, restoreVersion } from './instance-candidates.js';
 import { mkdir, readFile, writeFile, rename, readdir, stat, rm } from 'node:fs/promises';
@@ -76,7 +77,7 @@ export class ProjectService {
   reviseSuitePlan(id,input) { return this.candidateOperation(id,()=>reviseSuitePlan(this,id,input)); }
   exportSuitePlan(id) { return exportSuitePlan(this,id); }
   suiteRequest(id,input,submit) { return this.suitePlanner.request(id,input,value=>{assertRequestExecution(this,id,value.requestId);return submit(value);}); }
-  constructor(root, { styleAdapter, reuseAdapter, projectFileIO, requestFileIO } = {}) { this.projectFileIO=projectFileIO??{writeFile};this.requestFileIO=requestFileIO??{rename};this.root = root; this.deletedProjects=new Set(); this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this); }
+  constructor(root, { styleAdapter, reuseAdapter, projectFileIO, requestFileIO, globalStyleDirectory=join(root,'.global-styles') } = {}) { this.projectFileIO=projectFileIO??{writeFile};this.requestFileIO=requestFileIO??{rename};this.root = root; this.deletedProjects=new Set(); this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this);this.globalStyles=createGlobalStyles(this,globalStyleDirectory); }
   backupProject(id) { return this.candidateOperation(id,()=>backupProject(this,id)); }
   importProject(input) { return importProject(this,input); }
   recoveryStatus(id) { return recoveryStatus(this,id); }
@@ -88,6 +89,7 @@ export class ProjectService {
     return (this.reuseAdapter??this.styleAdapter??createArchiveReader({runtime:this.workflowRuntime}))({operation:'delivery',task:taskId,workflow:task?.workflow,output:join(this.directory(id),'generation',taskId,'workflow'),evidence:join(this.directory(id),'generation',taskId,'evidence')});
   }
   saveStyle(id,input) { return this.candidateOperation(id,()=>saveStyle(this,id,input)); }
+  saveGlobalStyle(id,input) { return this.candidateOperation(id,()=>saveStyle(this,id,input,{global:true})); }
   savedStyles(id) { return savedStyles(this,id); }
   savedStyleImage(id,input) { return savedStyleImage(this,id,input); }
   savedStyleSources(id) { return savedStyleSources(this,id); }
@@ -209,6 +211,10 @@ export class ProjectService {
   purgeProject(id,input) { return this.candidateOperation(id,()=>purgeProject(this,id,input)); }
   // 仅供停止产品服务后的独立维护实例使用，不通过 HTTP 暴露。
   retireProject(id,input) { return retireProject(this,id,input); }
+  async preserveProjectStyles(id){
+    const warnings=await this.globalStyles.migrateProject(id);
+    if(warnings.length)throw new ProjectError(warnings.join('；'),409);
+  }
   previewProjectRetirement(id) { return previewProjectRetirement(this,id); }
   changeProjectPresence(id,input,deleted) { return this.protectHistoryDuring(id,()=>changeProjectPresence(this,id,input,deleted)); }
   changeReferencePresence(id,input) { return this.candidateOperation(id,()=>changeReferencePresence(this,id,input)); }

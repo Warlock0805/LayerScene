@@ -11,7 +11,7 @@ import { pngSize } from './png.js';
 import { guardRedesignInput, guardRedesignVisualApproval, guardRedesignRequest, guardRedesignSelection } from './scene-redesign.js';
 import { cancelledBatchVisualApproval,canvasReviewHasUnconfirmedRequirements,canvasReviewIssueRows,legacyVisualScreenshotFunctions,matchesVisualDetailSource,requiresCanvasRestyleReview,visualCanvasReviewPending,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualFunctionsForSource,visualPageState,visualRevisionParts,visualScreenshotFunctions,visualUnresolvedAttempt } from './page-state.js';
 import { assertApprovalExecution, requestArtifact } from './portable-project.js';
-import { savedStyleArtifacts } from './saved-styles.js';
+import { frozenStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
 import { scopedReferenceInput, checkScopedReference, isPrimaryScopedReference } from './scoped-references.js';
 import { freezeDetailTarget, detailTargetPrompt } from './detail-target.js';
@@ -62,9 +62,8 @@ function archivedCanvasReviewTask(record,candidate){
  ].join('\n')};
 }
 export async function frozenVisualStyleReferences(service,id,input){
- const saved=await savedStyleArtifacts(service,id,input.savedStyleId);
- if(saved.style.digest!==input.savedStyle?.digest)fail('已保存风格版本与需求不符，请重新选择',409);
- return saved.references;
+ if(input.savedStyle?.id!==input.savedStyleId)fail('已保存风格版本与需求不符，请重新选择',409);
+ return frozenStyleArtifacts(service,id,input.savedStyle);
 }
 // 当前会话 image_gen.imagegen 的实际参数；画布尺寸只进入提示词。
 export const visualToolContract={tool:'image_gen.imagegen',schemaVersion:'2026-10-31-session',properties:{prompt:'string',referenced_image_paths:'string[]?',num_last_images_to_include:'number?',transparent_background:'boolean'},referenceRule:'referenced_image_paths 与 num_last_images_to_include 互斥；新图均省略',responseSchema:'unknown'};
@@ -144,7 +143,11 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   }
   Object.assign(body,await scopedReferenceInput(service,planning,id,value,{revision:revisionOf!==undefined}));
   if(service.current(id)!==p)fail('保存期间工程已变化，请重新核对参考与输入',409);
-  if(value.savedStyleId){const {style}=await savedStyleArtifacts(service,id,value.savedStyleId);if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择风格',409);body.savedStyleId=style.id;body.savedStyle=style;}
+  if(value.savedStyleId){
+   const style=validateOnly?await service.globalStyles.current(value.savedStyleId,id):await service.globalStyles.freeze(value.savedStyleId,id);
+   if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择风格',409);
+   body.savedStyleId=value.savedStyleId;body.savedStyle=style;
+  }
   if(value.detailTarget?.sourceCandidateId){
    const candidate=visualDetailCandidate(p,page,value.detailTarget.sourceCandidateId);
    if(!candidate||p.visualSourceTrash?.includes(candidate.id))fail('请选择可用的视觉稿版本，或先恢复已删除的局部修改原图',409);
@@ -229,6 +232,8 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    if(service.current(id)!==project||!project.pages.includes(page)||inputFor(s,page.id)?.digest!==input.digest)fail('核对原图期间页面需求已变化，请重新审阅范围与预算',409);
    assertDetailBranchSource(project,page,input);
   }
+  await service.globalStyles.checkNewUse(id,input);
+  if(service.current(id)!==project||inputFor(s,page.id)?.digest!==input.digest)fail('工程或创作要求已变化，请重新审阅范围与预算',409);
   const approval={id:randomUUID(),inputDigest:input.digest,input:clone(input),scope:value.scope,maxCalls:value.maxCalls,stopCondition:value.stopCondition,actor:value.actor,purpose:value.purpose,authorizationSource:value.authorizationSource??'local-editor-explicit-confirmation',authorizationEvidence:value.authorizationEvidence,callAuthorized:value.actor==='user',toolContract:clone(visualToolContract),createdAt:new Date().toISOString()};
   if(value.canvasLayer===true)approval.canvasLayer=true;
   if(autoRepair)approval.autoRepair=true;
@@ -451,7 +456,10 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    for(const binding of c.referenceBindings??[])await checkScopedReference(service,planning,c.projectId,binding.reference);
    if(c.creationSourceCandidate&&digest(await image(c.projectId,c.creationSourceCandidate.id))!==c.creationSourceCandidate.sha256)fail('创作依据与冻结原版本不符，停止调用',409);
    if(c.parentCandidate&&digest(await image(c.projectId,c.parentCandidate.id))!==c.parentCandidate.sha256)fail('修订参考与冻结原图不符，停止调用',409);
-   if(c.savedStyle){const current=await savedStyleArtifacts(service,c.projectId,c.savedStyle.id);if(current.style.digest!==c.savedStyle.digest||!isDeepStrictEqual(current.references,c.styleReferences))fail('已保存风格与冻结请求不符，请恢复图片与记录',409);}
+   if(c.savedStyle){
+    const frozen=await frozenVisualStyleReferences(service,c.projectId,c.input);
+    if(!isDeepStrictEqual(frozen,c.styleReferences))fail('已保存风格与冻结请求不符，请恢复图片与记录',409);
+   }
    for(const ref of c.savedStyle?[]:c.styleReferences??[])await service.styleReference(c.projectId,{versionId:c.styleVersionId,referenceId:ref.id});
    const stylePage=stylePageFor(service.current(c.projectId),c.pageId);
    if(stylePage?.mode==='restyle'||c.styleCreationId){

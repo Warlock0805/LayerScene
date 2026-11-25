@@ -153,6 +153,10 @@ export function createPendingDrafts({service,validate,validateProductionReservat
    try{original=await openDraft(id,value);}catch(error){if(error.status===500)throw draftSaveError(error);throw error;}
    if(original)return {draft:clone(original)};
   }
+  if(operation.path===visualOperation&&!body.context?.autoRepairOf){
+   const visual=visualPageState(p,body.context?.pageId).input;
+   if(visual?.digest===body.context?.inputDigest)await service.globalStyles.checkNewUse(id,visual);
+  }
   if(input.productionIntentId){
    if(operation.path==='/api/visual-codex/requests'&&body.requestId&&(await list(id)).drafts.some(draft=>
     draft.operation.path===operation.path&&(draft.requestId===body.requestId||draft.operation.input.requestId===body.requestId)))

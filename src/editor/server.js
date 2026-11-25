@@ -59,11 +59,15 @@ import { taskRecovery } from './task-recovery.js';
 import {createTaskContinuation} from './task-continuation.js';
 import { createBatchComponentProduction } from './batch-component-production.js';
 import { createBatchVisualCreation } from './batch-visual-creation.js';
+import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
 export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},generatedImagesRoot } = {}) {
   root=service.root;
-  if(dataLocation){service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;}
+  if(dataLocation){
+    service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
+    service.globalStyles=createGlobalStyles(service,join(dataLocation.privateDirectory,'.global-styles'));
+  }
   const clientConnection=createClientConnection({...(dataLocation?{privateDirectory:dataLocation.privateDirectory}:{}),...(bindingOptions.privateDirectory?{privateDirectory:bindingOptions.privateDirectory}:{}),...clientOptions});
   const subscription=createSubscription({readOriginalOutcome:input=>projectDialogue.readOriginalOutcome(input),privateDirectory:dataLocation?.privateDirectory,projectRoot:root,...subscriptionOptions});
   const token=randomBytes(32).toString('hex'),draftDispatchToken=randomBytes(32).toString('hex');
@@ -1048,6 +1052,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/image-picker.js']='image-picker.js';
       staticFiles['/preflight-actions.js']='preflight-actions.js';
       staticFiles['/batch-task-management.js']='batch-task-management.js';
+      staticFiles['/global-style-library.js']='global-style-library.js';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
       if(!same(req.headers['x-layerscene-token'])&&!same(cookie)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
@@ -1137,6 +1142,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/component-workflow'&&req.method==='GET')return send(200,await componentRuntime.check());
       if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
       await dataLocation?.assertAvailable();
+      if(url.pathname==='/api/global-styles'&&req.method==='GET'){releaseMutation=await beginMutation();return send(200,await service.globalStyles.list());}
+      if(url.pathname==='/api/global-styles/update'&&req.method==='POST')return send(200,await service.globalStyles.update(body));
+      if(url.pathname==='/api/global-styles/delete'&&req.method==='POST')return send(200,await service.globalStyles.remove(body));
+      const globalStyleImage=url.pathname.match(/^\/api\/global-styles\/([^/]+)\/image$/);
+      if(globalStyleImage&&req.method==='GET')return send(200,await service.globalStyles.image(globalStyleImage[1],url.searchParams.get('referenceId')),'image/png');
       const retireBatchRoute=url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/retire-unstarted-batch$/);
       if(retireBatchRoute&&req.method==='GET')return send(200,unstartedBatchRetirementState(service,retireBatchRoute[1],url.searchParams.get('batchId')));
       if(retireBatchRoute&&req.method==='POST')return send(200,await retireUnstartedBatch(service,retireBatchRoute[1],body));
@@ -1573,9 +1583,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='saved-style-sources')return send(200,await service.savedStyleSources(id));
         if(req.method==='POST'&&action==='import-saved-style')return send(200,await service.importSavedStyle(id,body));
         if(req.method==='GET'&&action==='saved-style-source-image')return send(200,await service.savedStyleSourceImage(id,{styleId:assetId,sourceProjectId:url.searchParams.get('sourceProjectId'),referenceId:url.searchParams.get('referenceId')}),'image/png');
-        if(req.method==='GET'&&action==='saved-styles')return send(200,await service.savedStyles(id));
-        if(req.method==='POST'&&action==='save-style')return send(200,await service.saveStyle(id,body));
-        if(req.method==='GET'&&action==='saved-style-image')return send(200,await service.savedStyleImage(id,{styleId:assetId,referenceId:url.searchParams.get('referenceId')}),'image/png');
+        if(req.method==='GET'&&action==='saved-styles'){service.current(id);releaseMutation=await beginMutation();return send(200,await service.globalStyles.list());}
+        if(req.method==='POST'&&action==='save-style')return send(200,await service.saveGlobalStyle(id,body));
+        if(req.method==='GET'&&action==='saved-style-image'){
+          service.current(id);
+          const referenceId=url.searchParams.get('referenceId'),legacy=service.current(id).savedStyles?.styles.some(style=>style.id===assetId);
+          return send(200,legacy?await service.savedStyleImage(id,{styleId:assetId,referenceId}):await service.globalStyles.image(assetId,referenceId),'image/png');
+        }
         if(req.method==='GET'&&action==='style-reference')return send(200,await service.styleReference(id,{versionId:assetId,referenceId:url.searchParams.get('referenceId')}),'image/png');
         if(req.method==='GET'&&action==='style-versions')return send(200,await service.styleVersions(id,{pageId:url.searchParams.get('pageId')??undefined,batchId:url.searchParams.get('batchId')??undefined}));
         if(req.method==='POST'&&action==='finalize-style')return send(200,await service.finalizeStyle(id,body));

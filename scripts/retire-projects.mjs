@@ -1,9 +1,10 @@
 import {readFile,writeFile,readdir,lstat,realpath} from 'node:fs/promises';
-import {resolve,isAbsolute,dirname} from 'node:path';
+import {resolve,isAbsolute,dirname,join} from 'node:path';
 import {createConnection} from 'node:net';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {ProjectService} from '../src/editor/project-service.js';
+import {editorPrivateDirectory} from '../src/editor/data-location.js';
 import {purgeReceipt} from '../src/editor/project-purge.js';
 
 const usage='用法：node scripts/retire-projects.mjs --root <工程根绝对路径> --plan <计划绝对路径> [--execute --confirmed --writers-stopped]';
@@ -25,7 +26,7 @@ async function noLinks(path){
 }
 await noLinks(root);
 const actualRoot=await realpath(root);
-const service=new ProjectService(actualRoot);
+const service=new ProjectService(actualRoot,{globalStyleDirectory:join(editorPrivateDirectory(),'.global-styles')});
 const ids=async()=> (await readdir(actualRoot,{withFileTypes:true})).filter(e=>/^[0-9a-f-]{36}$/.test(e.name)).map(e=>e.name).sort();
 if(!values['--execute']){
  const projects=[];

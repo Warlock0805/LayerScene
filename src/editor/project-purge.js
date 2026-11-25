@@ -85,6 +85,7 @@ export async function retireProject(s,id,input){
  if(!isDeepStrictEqual(plan.backups,input.backups))throw s.editError('工程备份范围或内容已变化，请重新核对退役范围',409);
  // 失效记录在删除前落盘；保留工程身份即可拒绝所有旧连接和请求，不伪造任务终态。
  const directoryIdentity=await checkedDirectory(s,s.directory(id),[id]);
+ await s.preserveProjectStyles(id);
  await saveReceipt(s,{id,name:plan.name,revision:plan.revision,input:structuredClone(input),backups:plan.backups,retired:true,pendingWorkCount:plan.pendingWorkCount,state:'removing',directoryIdentity});
  return purgeProject(s,id,input);
 }
@@ -107,6 +108,7 @@ export async function purgeProject(s,id,input){
   const occupied=await lstat(join(registry(s),id)).then(()=>true,e=>{if(e.code!=='ENOENT')throw e;return false;});
   if(occupied)throw s.editError('待清除目录已被其他文件占用，请核对后重试',409);
   const backups=input.deleteBackups===true?await prepareBackupRemoval(s,id):undefined;
+  await s.preserveProjectStyles(id);
   receipt={id,name:p.name,revision:p.revision,input:structuredClone(input),...(backups?{backups}:{}),state:'removing',directoryIdentity};await saveReceipt(s,receipt);
  }
  const target=join(registry(s),id);

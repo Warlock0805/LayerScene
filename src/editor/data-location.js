@@ -168,8 +168,12 @@ async function assertSourceSafe(fs,directory,service,privateDirectory,selectedDi
 }
 
 // 用户配置独立于程序与工程目录；只检查明确配置的位置及当前安装的历史位置。
+export function editorPrivateDirectory({env=process.env,platform=process.platform,userHome=homedir()}={}){
+ return platform==='win32'?join(env.LOCALAPPDATA||join(userHome,'AppData','Local'),'LayerScene'):platform==='darwin'?join(userHome,'Library','Application Support','LayerScene'):join(env.XDG_DATA_HOME||join(userHome,'.local','share'),'LayerScene');
+}
+
 export async function openDataLocation({env=process.env,platform=process.platform,userHome=homedir(),installationRoot=installation,fs=filesystem}={}){
- const privateDirectory=platform==='win32'?join(env.LOCALAPPDATA||join(userHome,'AppData','Local'),'LayerScene'):platform==='darwin'?join(userHome,'Library','Application Support','LayerScene'):join(env.XDG_DATA_HOME||join(userHome,'.local','share'),'LayerScene');
+ const privateDirectory=editorPrivateDirectory({env,platform,userHome});
  const configFile=join(privateDirectory,'data-location.json'),defaultRoot=join(privateDirectory,'projects');
  let config=null,status='ready',message='',source='configuration';
  try{if(!env.LAYERSCENE_EDITOR_ROOT){config=JSON.parse(await fs.readFile(configFile,'utf8'));if(config.schemaVersion!==1||typeof config.directory!=='string'||!isAbsolute(config.directory))throw new Error('format');}}

@@ -1,6 +1,6 @@
 import { initSavedStyleManagement } from './saved-style-management.js';
 
-export function initStyleVersions({ root, getProject, getPage, acceptProject, api, onBack, onLocate, onSuite, onUseSavedStyle }) {
+export function initStyleVersions({ root, getProject, getPage, acceptProject, api, styleCatalog, onBack, onLocate, onSuite, onUseSavedStyle, onManageSavedStyles }) {
   const rows = value => Array.isArray(value) ? value : [];
   const el = (tag, text, id) => { const n = document.createElement(tag); if (text) n.textContent = text; if (id) n.id = id; return n; };
   const field = (label, input) => { const n = el('label', label); n.append(input); return n; };
@@ -20,7 +20,7 @@ export function initStyleVersions({ root, getProject, getPage, acceptProject, ap
   next.append(el('h3', '继续扩展项目'));
   const suite = button('规划整套 UI', 'style-next-suite', () => onSuite?.({versionId:selectedVersionId})); suite.disabled = true; next.append(suite);
   const savedRoot = el('section', '', 'saved-style-management');
-  const saved = initSavedStyleManagement({root:savedRoot,getProject,getPage,acceptProject,api,onUse:onUseSavedStyle});
+  const saved = initSavedStyleManagement({root:savedRoot,getProject,getPage,api,catalog:styleCatalog,onUse:onUseSavedStyle,onManage:onManageSavedStyles});
   const formal = el('section', '', 'style-page-formal');
   const guide = el('details', '', 'style-formal-guide'), guideSteps = el('ul');
   guideSteps.append(
@@ -39,8 +39,7 @@ export function initStyleVersions({ root, getProject, getPage, acceptProject, ap
   const tabList = el('div', '', 'style-tabs');
   tabList.setAttribute('role', 'tablist'); tabList.setAttribute('aria-label', '风格管理');
   const tabs = [
-    ['save', '保存风格', saved.pages.save], ['library', '已保存风格', saved.pages.library],
-    ['cross-project', '跨工程选用', saved.pages.crossProject], ['formal', '正式风格', formal]
+    ['save', '保存风格', saved.pages.save], ['library', '全局风格库', saved.pages.library], ['formal', '正式风格', formal]
   ].map(([id, label, panel]) => {
     const tab = el('button', label, `style-tab-${id}`);
     tab.type = 'button'; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', panel.id);

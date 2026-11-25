@@ -28,6 +28,7 @@ import { initExportPanel, renderLayerPng } from './export-panel.js';
 import { initSceneRedesign } from './scene-redesign.js';
 import { initSceneAssembly } from './scene-assembly.js';
 import { initStyleVersions } from './style-versions.js';
+import { createGlobalStyleCatalog, initGlobalStyleLibrary } from './global-style-library.js';
 import { initStylePages } from './style-pages.js';
 import { createLayerControls, targetFor, isLocked, isVisible } from './layer-controls.js';
 import { initCodexPanel } from './codex-panel.js';
@@ -80,6 +81,8 @@ async function api(path,body){
  }
  return conversations?conversations.request(path,body):rawApi(path,body);
 }
+const styleCatalog=createGlobalStyleCatalog(rawApi);
+const globalStyleLibrary=initGlobalStyleLibrary({root:$('#global-style-library'),api:rawApi,catalog:styleCatalog,trigger:$('#global-style-button')});
 const subscriptionSettings=initSubscriptionSettings({root:$('#subscription-settings'),api:rawApi,onClose:options=>projectDialogue.refresh(options)});
 $('#subscription-settings-button').onclick=()=>subscriptionSettings.open();
 const clientSettings=initClientSettings({root:$('#client-settings'),api:rawApi});
@@ -842,6 +845,7 @@ function returnFromContext(){
   return closePanel();
 }
 document.addEventListener('keydown',event=>{
+  if(!$('#global-style-library').hidden){if(event.key==='Escape'){event.preventDefault();globalStyleLibrary.close();}return;}
   if($('#project-onboarding')&&!$('#project-onboarding').hidden)return;
   if(!$('#image-import-options').hidden){
     if(event.key==='Escape'){event.preventDefault();$('#image-size-cancel').onclick();}
@@ -1015,7 +1019,7 @@ function openBatchSelection(batchId){
  $('#workflow-panel').scrollTop=0;
  return opening;
 }
-const visualPanel=initVisualDrafts({recoveryApi:rawApi,onBinding:openVisualBinding,onLayoutPlanning:openLayoutPlanning,onDeleteSource:openImageDeletion,onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:openBatchSelection,onDetailBranch:pageId=>{
+const visualPanel=initVisualDrafts({styleCatalog,recoveryApi:rawApi,onBinding:openVisualBinding,onLayoutPlanning:openLayoutPlanning,onDeleteSource:openImageDeletion,onStyleCreated:c=>{showStylePage(c.pageId);closePanel();notice('独立新页面已保存，请从组件分析入口开始规划并核对内容与正式风格。');},onLayer:()=>{closePanel();notice('在画布或图层列表中选择对象，再进入组件制作填写修订要求或比较候选；文字与布局修改也在同一对象区。');},root:$('#visual-drafts'),previewRoot:$('#workflow-preview'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onRedesign:()=>{visualPanel.loadSettings({...visualPanel.readSettings(),mode:'scene-redesign'});$('#redesign-layout').focus();},onSource:mode=>startEntry(mode,$('#visual-button')),onBatch:openBatchSelection,onDetailBranch:pageId=>{
  closePanel(false);showStylePage(pageId);
  return openPanel('visual-drafts',visualPanel,$('#visual-button'),{mode:'visual-draft'});
 },onDetailSource:sourcePageId=>{
@@ -1065,7 +1069,7 @@ const suitePanel=initSuitePlan({root:$('#suite-plan'),api,getProject:()=>project
  const source=activePanelContext,trigger=$('#suite-dialogue-'+options.suite.phase);
  return openPanel('project-dialogue',projectDialogue,trigger,{...options,returnLabel:'返回整套规划',onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
 }});
-const stylePanel=initStyleVersions({onUseSavedStyle:options=>openPanel('visual-drafts',visualPanel,$('#style-button'),options),root:$('#style-versions'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:returnFromContext,onLocate:select,onSuite:options=>openPanel('suite-plan',suitePanel,$('#style-button'),options)});
+const stylePanel=initStyleVersions({styleCatalog,onManageSavedStyles:()=>$('#global-style-button').onclick(),onUseSavedStyle:options=>openPanel('visual-drafts',visualPanel,$('#style-button'),options),root:$('#style-versions'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:returnFromContext,onLocate:select,onSuite:options=>openPanel('suite-plan',suitePanel,$('#style-button'),options)});
 const redesignAnalysisRoot=document.createElement('section'),redesignProductionRoot=document.createElement('section');redesignAnalysisRoot.id='redesign-analysis';redesignProductionRoot.id='redesign-production';$('#reference-planning').append(redesignAnalysisRoot);$('#component-generation').append(redesignProductionRoot);
 const redesignPanel=initSceneRedesign({analysisRoot:redesignAnalysisRoot,productionRoot:redesignProductionRoot,root:$('#scene-redesign'),readSettings:()=>visualPanel.readSettings(),readCandidate:()=>$('#visual-choice').value,loadSettings:settings=>visualPanel.loadSettings(settings),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel,onPage:pageId=>{activePageId=pageId;localStorage.setItem(`layerscene-page-${project.id}`,pageId);selectedId=null;selectedIds.clear();render();},onVisual:(version,options={})=>openPanel('visual-drafts',visualPanel,$('#visual-button'),{...options,mode:'scene-redesign'})});
 redesignStageObserver=()=>redesignPanel.observeStage();
@@ -1094,6 +1098,7 @@ const planningPanel={...regularPlanningPanel,async open(options={}){stylePagePan
 const batchComponentPanel=initBatchComponentProduction({root:$('#batch-component-production'),api,getProject:()=>project,acceptProject,onBack:closePanel,onPage:showStylePage,onReview:(pageId,scope)=>{showStylePage(pageId);return openPanel('reference-planning',planningPanel,$('#reference-button'),{...scope,onReturn:()=>openComponentScope('analysis',scope.batchId)});},onProduction:(pageId,options)=>{showStylePage(pageId);return openPanel('component-generation',generationPanel,$('#generation-button'),options);}});
 
 const batchVisualPanel=initBatchVisualCreation({
+ styleCatalog,
  onSingle:()=>openPanel('visual-drafts',visualPanel,$('#visual-button')),
  onHistory:batchId=>openPanel('batch-visual-creation',batchVisualPanel,$('#visual-button'),{batchId}),
  onEditSettings:options=>{

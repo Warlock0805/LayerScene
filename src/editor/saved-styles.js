@@ -10,7 +10,7 @@ const copy=v=>structuredClone(v);
 const text=(v,max=10000)=>typeof v==='string'&&v.trim()&&v.length<=max;
 const fail=(s,message)=>{throw s.editError(message,409);};
 const styles=(s,id)=>s.current(id).savedStyles?.styles??[];
-async function bytes(s,id,ref){
+export async function readStyleImage(s,id,ref){
  const root=resolve(s.directory(id)),path=resolve(root,ref.file??''),within=relative(root,path);
  if(!within||within.startsWith('..')||isAbsolute(within))fail(s,'风格图片路径不属于当前工程');
  for(let p=path;p!==root;p=dirname(p))if((await lstat(p)).isSymbolicLink())fail(s,'风格图片路径包含链接，请恢复工程内原图');
@@ -18,27 +18,38 @@ async function bytes(s,id,ref){
  if(digest(data)!==ref.sha256||size.width!==ref.width||size.height!==ref.height)fail(s,'风格图片摘要或尺寸不符，请恢复原图');
  return data;
 }
+export function verifyStyleRecord(s,style){
+ const {digest:sha,...body}=style;
+ if(digest(body)!==sha)fail(s,'已保存风格记录摘要不符，请恢复原记录');
+}
+export function checkedStyleRules(s,input){
+ if(!text(input.name,120)||!input.rules||!['palette','shape','material'].every(k=>text(input.rules[k]))||Object.keys(input.rules).some(k=>!['palette','shape','material','effects'].includes(k))||input.rules.effects!==undefined&&!text(input.rules.effects))
+  fail(s,'请填写风格名称、配色、造型和材质说明');
+ return Object.fromEntries(Object.entries(input.rules).map(([key,value])=>[key,value.trim()]));
+}
 export async function resolveSavedStyle(s,id,styleId,{forUse=true}={}){
  const style=styles(s,id).find(v=>v.id===styleId);if(!style)fail(s,'已保存风格不存在，请重新选用');
- const {digest:sha,...body}=style;if(digest(body)!==sha)fail(s,'已保存风格记录摘要不符，请恢复原记录');
+ verifyStyleRecord(s,style);
  if(forUse){
   const visual=s.current(id).visualDrafts,candidate=visual?.candidates.find(c=>c.id===style.source?.candidateId);
   if(candidate&&!visualStyleCanvasSource(candidate,visual.attempts.find(a=>a.id===candidate.attemptId)?.context))
    assertVisualCandidateReviewed(s,id,candidate);
  }
- for(const ref of style.references)await bytes(s,id,ref);
+ for(const ref of style.references)await readStyleImage(s,id,ref);
  return copy(style);
 }
 export async function savedStyleImage(s,id,{styleId,referenceId}){
  const style=await resolveSavedStyle(s,id,styleId,{forUse:false}),ref=style.references.find(r=>r.id===referenceId);
- if(!ref)fail(s,'风格中未找到这张视觉依据');return bytes(s,id,ref);
+ if(!ref)fail(s,'风格中未找到这张视觉依据');return readStyleImage(s,id,ref);
 }
 export async function savedStyles(s,id){
  const result=[];for(const style of styles(s,id)){try{result.push({...await resolveSavedStyle(s,id,style.id),available:true,warnings:[]});}catch(error){result.push({...copy(style),available:false,warnings:[error.code==='ENOENT'?'风格图片缺失，请恢复工程风格图片目录':error.message]});}}
  return {styles:result};
 }
-export async function savedStyleArtifacts(s,id,styleId){
- const style=await resolveSavedStyle(s,id,styleId);return {style,references:style.references.map(r=>({...r,path:resolve(s.directory(id),r.file),role:'style'}))};
+export async function frozenStyleArtifacts(s,id,style){
+ verifyStyleRecord(s,style);
+ for(const ref of style.references)await readStyleImage(s,id,ref);
+ return style.references.map(r=>({...r,path:resolve(s.directory(id),r.file),role:'style'}));
 }
 // 跨工程读取只取磁盘快照，不打开来源工程或触碰其编辑历史。
 export async function sourceReader(s,id,sourceProjectId){
@@ -67,7 +78,7 @@ export async function importSavedStyle(s,id,input){
  if(input.styleDigest!==original.digest)fail(s,'来源风格版本已变化，请刷新预览后重新选用');
  const signature=JSON.stringify(p),styleId=randomUUID(),references=[];
  for(const [index,ref]of original.references.entries()){
-  const data=await bytes(reader,input.sourceProjectId,ref),file=`references/saved-styles/${styleId}/${index}.png`;
+  const data=await readStyleImage(reader,input.sourceProjectId,ref),file=`references/saved-styles/${styleId}/${index}.png`;
   await mkdir(dirname(resolve(s.directory(id),file)),{recursive:true});await writeFile(resolve(s.directory(id),file),data,{flag:'wx'});
   references.push({...copy(ref),id:randomUUID(),file,importedFrom:{projectId:project.id,styleId:original.id,styleDigest:original.digest,referenceId:ref.id}});
  }
@@ -80,12 +91,33 @@ export async function importSavedStyle(s,id,input){
  try{await s.save(id);}catch(error){if(previous===undefined)delete p.savedStyles;else p.savedStyles=previous;if(previousExperience===undefined)delete p.productionExperience;else p.productionExperience=previousExperience;p.revision--;throw error;}
  return {style:copy(style),project:copy(p)};
 }
-export async function saveStyle(s,id,input){
+export async function saveStyle(s,id,input,{global=false}={}){
  const p=s.current(id),library=p.savedStyles??{styles:[],operations:[]};
  if(!text(input.operationId,100)||! /^[\w-]+$/.test(input.operationId))fail(s,'需要稳定的风格保存操作标识');
+ if(global){
+  const result=await s.globalStyles.create(p,input,async()=>{
+   const {source,sources,validate}=styleSources(s,id,p,input);
+   return {source,sources:await Promise.all(sources.map(async ref=>({...ref,bytes:await readStyleImage(s,id,ref)}))),validate};
+  });
+  return {...result,project:copy(p)};
+ }
  const prior=library.operations.find(o=>o.operationId===input.operationId);
  if(prior){if(prior.inputDigest!==digest(input))fail(s,'风格保存标识已有其他内容');const style=await resolveSavedStyle(s,id,prior.styleId);await s.save(id);return {style,project:copy(p),replayed:true};}
- if(!text(input.name,120)||!input.rules||!['palette','shape','material'].every(k=>text(input.rules[k]))||Object.keys(input.rules).some(k=>!['palette','shape','material','effects'].includes(k))||input.rules.effects!==undefined&&!text(input.rules.effects))fail(s,'请填写风格名称、配色、造型和材质说明');
+ const {source,sources,validate}=styleSources(s,id,p,input),styleId=randomUUID(),references=[];
+ for(const [index,ref]of sources.entries()){
+  const data=await readStyleImage(s,id,ref),refId=randomUUID(),file=`references/saved-styles/${styleId}/${index}.png`;
+  await mkdir(dirname(resolve(s.directory(id),file)),{recursive:true});await writeFile(resolve(s.directory(id),file),data,{flag:'wx'});
+  references.push({id:refId,name:ref.name,file,role:'style',sha256:digest(data),...pngSize(data),source:ref.source});
+ }
+ validate();
+ const style={id:styleId,status:'saved',number:library.styles.length+1,name:input.name.trim(),rules:copy(input.rules),references,previewReferenceId:references[0].id,source,createdAt:new Date().toISOString()};style.digest=digest(style);
+ const previous=p.savedStyles;
+ p.savedStyles={styles:[...library.styles,style],operations:[...library.operations,{operationId:input.operationId,inputDigest:digest(input),styleId}]};p.revision++;
+ try{await s.save(id);}catch(error){if(previous===undefined)delete p.savedStyles;else p.savedStyles=previous;p.revision--;throw error;}
+ return {style:copy(style),project:copy(p)};
+}
+function styleSources(s,id,p,input){
+ checkedStyleRules(s,input);
  const page=s.pageFor(p,input.pageId),state=visualPageState(p,page.id),candidate=state.candidates.find(c=>c.id===input.candidateId),attempt=p.visualDrafts?.attempts.find(a=>a.id===candidate?.attemptId);
  const fromResult=input.fromResult===true;
  if(!candidate||!attempt?.context||p.visualSourceTrash?.includes(candidate.id)||!fromResult&&state.selection?.candidateId!==candidate.id)
@@ -95,19 +127,10 @@ export async function saveStyle(s,id,input){
  const refs=ids.map(refId=>{const ref=p.referencePlanning?.references.find(r=>r.id===refId&&!r.deletedAt&&r.role==='style');if(!ref)fail(s,'只能保存明确选用的风格参考，布局参考由新界面需求决定');return {...copy(ref),source:{projectId:id,referenceId:ref.id,originalFile:ref.file,sha256:ref.sha256}};});
  const inherited=attempt.context.savedStyle?.references??attempt.context.styleReferences??[];
  for(const ref of inherited)if(!refs.some(r=>r.sha256===ref.sha256))refs.push({...copy(ref),source:{projectId:id,savedStyleId:attempt.context.savedStyle?.id??null,referenceId:ref.id,originalFile:ref.file,sha256:ref.sha256}});
- const signature=JSON.stringify(p),styleId=randomUUID(),references=[];
- const source={projectId:id,pageId:page.id,interfaceId:candidate.interfaceId??attempt.context.interfaceId,interfaceVersionId:candidate.id,candidateId:candidate.id,attemptId:candidate.attemptId,requestId:candidate.requestId,inputDigest:candidate.inputDigest,sourceSha256:candidate.sha256};
+ const signature=JSON.stringify(p);
+ const source={projectId:id,projectName:p.name,pageId:page.id,pageName:page.name,interfaceId:candidate.interfaceId??attempt.context.interfaceId,interfaceVersionId:candidate.id,candidateId:candidate.id,attemptId:candidate.attemptId,requestId:candidate.requestId,inputDigest:candidate.inputDigest,sourceSha256:candidate.sha256};
  source.sourceSha256=visualArtifact(candidate).sha256;
  const sources=[{...visualArtifact(candidate),name:'选定界面图',source:copy(source)},...refs];
- for(const [index,ref]of sources.entries()){
-  const data=await bytes(s,id,ref),refId=randomUUID(),file=`references/saved-styles/${styleId}/${index}.png`;
-  await mkdir(dirname(resolve(s.directory(id),file)),{recursive:true});await writeFile(resolve(s.directory(id),file),data,{flag:'wx'});
-  references.push({id:refId,name:ref.name,file,role:'style',sha256:digest(data),...pngSize(data),source:ref.source});
- }
- if(s.current(id)!==p||JSON.stringify(p)!==signature)fail(s,'保存期间工程已变化，请核对所选界面后重试');
- const style={id:styleId,status:'saved',number:library.styles.length+1,name:input.name.trim(),rules:copy(input.rules),references,previewReferenceId:references[0].id,source,createdAt:new Date().toISOString()};style.digest=digest(style);
- const previous=p.savedStyles;
- p.savedStyles={styles:[...library.styles,style],operations:[...library.operations,{operationId:input.operationId,inputDigest:digest(input),styleId}]};p.revision++;
- try{await s.save(id);}catch(error){if(previous===undefined)delete p.savedStyles;else p.savedStyles=previous;p.revision--;throw error;}
- return {style:copy(style),project:copy(p)};
+ const validate=()=>{if(s.current(id)!==p||JSON.stringify(p)!==signature)fail(s,'保存期间工程已变化，请核对所选界面后重试');};
+ return {source,sources,validate};
 }

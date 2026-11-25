@@ -1,7 +1,8 @@
 import { originalTaskActions } from './task-recovery.js';
 import { COMPONENT_PAGE_SCOPE, visualPageItems } from './page-state.js';
+import { globalStyleImage } from './global-style-library.js';
 
-export function initBatchVisualCreation({root,api,getProject,acceptProject,onBack,onPage,onEditSettings,onResult,onSingle,onHistory}) {
+export function initBatchVisualCreation({root,api,styleCatalog,getProject,acceptProject,onBack,onPage,onEditSettings,onResult,onSingle,onHistory}) {
  const requestControls=new Map();
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id='batch-visual-'+id;return n;};
  const button=(text,id,fn)=>{const n=el('button',text,id);n.type='button';n.onclick=()=>{if(!n.disabled)return act(fn);};return n;};
@@ -86,19 +87,20 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
   }
  }
  function paintSavedStyle(id){
-  const styles=getProject().savedStyles?.styles??[],selected=styles.find(style=>style.id===id);
+  const styles=styleCatalog.styles,selected=styleCatalog.choice(id,projectId);
   const defaultOption=el('option','按本次要求创作');defaultOption.value='';
   savedStyle.replaceChildren(defaultOption);
   for(const style of styles){
-   const option=el('option',`${style.name} · v${style.number}`);option.value=style.id;savedStyle.append(option);
+   const option=el('option',styleCatalog.optionLabel(style)+(style.available?'':' · 参考图待恢复'));option.value=style.id;option.disabled=!style.available;savedStyle.append(option);
   }
   if(id&&!selected){
    const option=el('option','原选风格不可用，请重新选择');option.value=id;option.disabled=true;savedStyle.append(option);
   }
-  savedStyle.value=id??'';
+  savedStyle.value=selected?.id??id??'';
   stylePreview.replaceChildren();
-  if(selected?.previewReferenceId){
-   const image=el('img');image.src=`/api/projects/${projectId}/saved-style-image/${selected.id}?referenceId=${selected.previewReferenceId}`;
+  const preview=selected?.references.find(ref=>ref.id===selected.previewReferenceId);
+  if(selected?.available&&preview){
+   const image=el('img');image.src=globalStyleImage(selected,preview);
    image.alt=`${selected.name}的风格预览`;image.loading='lazy';image.className='batch-visual-preview';stylePreview.append(image);
   }
  }
@@ -141,7 +143,7 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
  advanced.append(form,review);
  const requirements=el('section',null,'requirements');
  requirements.className='card';
- requirements.append(el('h3','图片与创作要求'),field('布局控制',quickMethod),field('选用已保存风格',savedStyle),stylePreview,
+ requirements.append(el('h3','图片与创作要求'),field('布局控制',quickMethod),field('选用全局风格',savedStyle),stylePreview,
   field('创作或修改要求（可选）',quickRequirements),quickBudgetField,quickBudgetHint,generate,enterStepped,returnQuick,advanced);
  settingsStage.append(settingsTitle,field('界面排序',sort),items,requirements,history);
  approvalActions.append(el('p','核对上方各图的生效设置、来源、范围与额度，再一次确认本总览。'),approve);
@@ -164,7 +166,7 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
    :'请输入 1 至 20 的整数，次数包含首张。';
   enterStepped.disabled=returnQuick.disabled=busy;
   review.disabled=busy||!d?.itemIds.length||!stepped;
-  generate.disabled=busy||!d?.itemIds.length||stepped||!validBudget||!!styleId&&!getProject()?.savedStyles?.styles.some(style=>style.id===styleId);
+  generate.disabled=busy||!d?.itemIds.length||stepped||!validBudget||!!styleId&&!styleCatalog.choice(styleId,projectId)?.available;
   generate.textContent=`生图 · ${d?.itemIds.length??0} 张`;
   advance.hidden=quick&&!r.members.some(m=>!m.submittedAt&&['approved','failed'].includes(m.status));
   manualAdoption.hidden=quick;
@@ -203,7 +205,7 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
  }
  function persistQuick(d){
   localStorage.setItem(quickKey(),JSON.stringify({quickMethod:d.settings.creationControls.layout,quickRequirements:requirementsText(d.settings),
-   savedStyleId:d.settings.savedStyleId??'',quickBudget:d.quickBudget,stepped:d.stepped,canvasDraft:d.canvasDraft,itemIds:d.itemIds}));
+   savedStyleId:d.settings.savedStyleId??'',styleDigest:styleCatalog.choice(d.settings.savedStyleId,projectId)?.digest,quickBudget:d.quickBudget,stepped:d.stepped,canvasDraft:d.canvasDraft,itemIds:d.itemIds}));
  }
  function cache(){
   const d=drafts.get(key());if(!d)return;
@@ -214,7 +216,7 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
   persistQuick(d);
  }
  function summaryText(value){
-  const style=getProject().savedStyles?.styles?.find(style=>style.id===value.savedStyleId);
+  const style=styleCatalog.choice(value.savedStyleId,projectId);
   const styleLabel=style?.name??(value.savedStyleId?'请重新选择风格':'本次要求');
   return `功能：${value.functions??''}；尺寸：${value.width??'沿用原图'} × ${value.height??'沿用原图'}；风格：${value.creationControls?.style==='preserve'?'保留':'修改'} ${value.visualRequirements??''}；布局：${value.creationControls?.layout==='preserve'?'保留':'调整'} ${value.creationControls?.layoutRequirements??''}；细节：${value.detailTarget?.description??'整体创作'}；范围：${value.scope}；调用上限：${value.maxCalls}；停止：${value.stopCondition}；参考：${(value.referenceBindings??[]).map(b=>`${b.referenceId} / ${b.purpose} / ${b.scope}`).join('；')}；风格依据：${styleLabel}`;
  }
@@ -331,6 +333,7 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
  }
  async function refresh(){const id=projectId,batch=batchId,value=await api(`/api/projects/${id}/batch-visual`);if(matchesScope({projectId:id,batchId:batch})){state=value;const r=currentReview();if(r?.canvasOperationId&&r.members.some(m=>m.candidates?.some(c=>c.canvasPlacement&&!getProject().versions.some(v=>v.id===c.canvasPlacement.versionId)))){const p=await api(`/api/projects/${id}`);if(matchesScope({projectId:id,batchId:batch}))acceptProject(p);}if(matchesScope({projectId:id,batchId:batch}))paintResults();}}
  function schedule(){clearTimeout(timer);if(visible)timer=setTimeout(async()=>{try{if(!busy)await refresh();}catch(e){if(own())status.textContent=e.message;}schedule();},1500);}
+ styleCatalog.onChange(()=>{if(own()){paintSavedStyle(drafts.get(key())?.settings.savedStyleId);updateActions();}});
  return {
   async open(options={}){
    projectId=getProject().id;sort.value=localStorage.getItem('layerscene-batch-visual-sort-'+projectId)??'created';
@@ -343,7 +346,7 @@ export function initBatchVisualCreation({root,api,getProject,acceptProject,onBac
     state={batches:getProject().batchVisualCreation?.batches??[]};
     visibleStep='settings';paintSettings();showStep();
    }
-   await refresh();
+   await Promise.all([refresh(),styleCatalog.refresh().catch(()=>{})]);
    if(!visible||!matchesScope(scope)||!currentBatch())return;
    const r=currentReview(),fromImport=options.fromImport&&!r?.canvasOperationId;
    reviewId=r?.id;

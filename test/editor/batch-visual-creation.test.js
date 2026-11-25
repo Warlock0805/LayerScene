@@ -889,7 +889,7 @@ test('已有满意风格自动进入直接批量，风格选择不新增批准�
  assert.ok(Array.from(picker.children).some(option=>option.value===style.id&&option.textContent.includes('暖色水彩')));
  picker.value=style.id;await picker.onchange();
  assert.equal($('#batch-visual-mode').value,'saved-style');
- assert.match($('#batch-visual-style-preview').querySelector('img').src,new RegExp('/saved-style-image/'+style.id));
+ assert.match($('#batch-visual-style-preview').querySelector('img').src,new RegExp('/global-styles/'+style.id+'/image'));
  $('#batch-visual-quick-requirements').value='';$('#batch-visual-quick-requirements').oninput();
  assert.equal(f.envelopes.length,1);
  const reopened=await openEditorPage({origin:f.origin,projectId:f.project.id,storage});t.after(()=>reopened.dispose());

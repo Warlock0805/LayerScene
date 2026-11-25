@@ -211,12 +211,12 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  await click('saved-style-ref-'+styleRef.id);
  await click('saved-style-save');
  await browser.wait(`document.querySelector('#saved-style-notice').textContent.includes('风格已保存')`);
- const savedStyle=service.current(project.id).savedStyles.styles[0];
+ const savedStyle=(await service.globalStyles.list()).styles[0];
  assert.equal(savedStyle.name,'我的暖木风格');
  assert.equal(savedStyle.source.candidateId,candidateId);
  assert.equal(service.current(project.id).visualDrafts.selection,null);
  assert.equal(savedStyle.references[1].source.referenceId,styleRef.id);
- for(const [tab,panel] of [['library','library'],['cross-project','cross-project'],['formal','formal'],['save','save']]){
+ for(const [tab,panel] of [['library','library'],['formal','formal'],['save','save']]){
   await click('style-tab-'+tab);
   assert.deepEqual(await browser.evaluate(`Array.from(document.querySelectorAll('#style-versions [role="tabpanel"]')).filter(p=>p.getClientRects().length).map(p=>p.id)`),['style-page-'+panel]);
  }

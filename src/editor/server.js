@@ -49,7 +49,7 @@ import {createScopedArtifacts} from './scoped-artifacts.js';
 import {createProjectOnboarding} from './project-onboarding.js';
 import {businessOperationKind,componentAnalysisOperation,continuousProductionOperation,preparationFeedback,selectedProductionScope} from '../../public/editor/business-operation.js';
 import {assertPriorProductionPreservation,matchesProductionContract,matchesProductionReplayScope,productionDraftChange} from './production-scope.js';
-import {createPendingDrafts,inlineDraftPreflight} from './pending-drafts.js';
+import {canRecheckVisualPreflight,createPendingDrafts,inlineDraftPreflight} from './pending-drafts.js';
 import {createHostDiagnostics} from './host-diagnostics.js';
 import {createCurrentSession} from './current-session.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
@@ -599,7 +599,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   async function recoverDraftPreflight(id,draftId,action,body){
     const draft=await pendingDrafts.readForPreflight(id,draftId);
     const result=await draftPreflight(draft,{includeContext:true}),report=result.recovery??preflightRecovery(result);
-    const canDiagnose=report.canDiagnose&&['waiting','ready'].includes(draft.stage);
+    const rechecking=canRecheckVisualPreflight(draft),canDiagnose=report.canDiagnose&&['waiting','ready'].includes(draft.stage)&&!rechecking;
+    if(action==='preflight'&&rechecking){
+      const diagnostic=await hostDiagnostics?.inspect(id,draft.preparation.operation.operation.operationId);
+      if(diagnostic?.operation?.state!=='verified')throw new ProjectError(diagnostic?.operation?.message??'原只读检查尚未通过，请核对原检查。',409);
+    }
     if(action==='preflight')return {...report,canDiagnose};
     if(body.confirmed!==true||!canDiagnose)throw new ProjectError('当前范围尚未满足只读诊断条件，请重新核对业务能力。',409);
     const reviewed=await pendingDrafts.review(id,draftId,{});
@@ -680,6 +684,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         ...(approvalDenied?{hostCheckApprovalDenied:true}:{}),
         ...(noDispatch?{stopCheck:{draftId:draft.id}}:{}),
         ...(canContinue?{continueCheck:{draftId:draft.id,diagnosticId}}:{}),
+        ...(noDispatch&&canRecheckVisualPreflight(draft)?{recheckPreflight:{draftId:draft.id,revision:draft.revision}}:{}),
         message:canContinue?'主聊天检查已到时限。需求已保存，生图尚未提交。可发起新检查并继续。':checking?feedback.message:
           `生图尚未提交，需求已保存。${draft.preparation.message??'请返回核对当前连接和需求。'}`};
     }

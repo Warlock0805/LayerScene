@@ -18,6 +18,12 @@ const sameInput=(left,right)=>left.path===right.path&&
  isDeepStrictEqual({...left.input,requestId:undefined},{...right.input,requestId:undefined});
 const stoppedDiagnostic=new Set(['failed','unknown','cancelled','expired','blocked']);
 const originalDiagnostic=value=>{const original=value.preparation?.operation?.operation;return original?.kind==='host-diagnostic'?original:null;};
+export function canRecheckVisualPreflight(draft){
+ // 旧草稿可能还未保存已通过的检查状态，核对和提交都读取同一诊断记录。
+ return draft.operation.path===visualOperation&&!draft.operation.input.context?.autoRepairOf&&!draft.requestId&&
+  draft.stage==='ready'&&!!draft.preparation?.automatic&&draft.preparation.status==='blocked'&&
+  ['submitting','waiting','pending-native','verified'].includes(originalDiagnostic(draft)?.state);
+}
 function automaticCheckScope(value,report){
  const scope=report.scopedContext,recovery=report.recovery;
  if(!scope||!recovery?.canDiagnose||recovery.renewal||recovery.diagnostic||
@@ -242,11 +248,16 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   const current=basis(await project(id),value.scope,value.operation),changed=changes(value.sourceBasis,current);if(changed.length){const error=new ProjectError('草稿需要重新审阅：'+changed.join('；'),409);error.draftChanges=changed;throw error;}
   if(value.scope.selectedPageIds.length&&!value.scope.readyPageIds.length)throw new ProjectError('请明确选择本次就绪执行范围',409);
   validate?.(value);
-  if(value.preparation?.status==='blocked')throw new ProjectError(value.preparation.message??'原草稿需要重新审阅',409);
+  const continuing=input.continueVerifiedPreflight===true;
+  if(continuing&&(!canRecheckVisualPreflight(value)||(await requestRefs(id,draftId)).length))
+   throw new ProjectError('原检查或草稿状态已变化，请核对原请求。',409);
+  if(value.preparation?.status==='blocked'&&!continuing)throw new ProjectError(value.preparation.message??'原草稿需要重新审阅',409);
   const diagnostic=await linkedDiagnostic(id,value)??await checkOriginalDiagnostic(id,value);
+  if(continuing&&(!diagnostic||diagnostic.operation.operationId!==originalDiagnostic(value).operationId))
+   throw new ProjectError('原只读检查记录已变化，请核对原请求。',409);
   if(diagnostic){
    if(diagnostic.operation.state!=='verified')throw new ProjectError(diagnostic.operation.message??'请先核对原只读诊断',409);
-   updateDiagnostic(value,diagnostic);
+   if(!continuing)updateDiagnostic(value,diagnostic);
   }
   const prepared=await preflight(value,{automatic:input.autoCheckBoundChat===true||!!value.preparation?.automatic});
   if(!prepared.ready){
@@ -415,7 +426,10 @@ export function createPendingDrafts({service,validate,validateProductionReservat
    const next=automaticCheckScope(value,ready);
    if(!next||next.key!==automatic.key&&automatic.checkedScopes.includes(next.key)||diagnostic&&next.key===automatic.key){
     const specific=ready.checks?.find(check=>['unavailable','denied','blocked'].includes(check.status));
-    const message=specific?.detail??specific?.message??(diagnostic?'主聊天检查已结束，仍有任务所需的能力未通过。':ready.message);
+    const unresolved=ready.checks?.find(check=>!check.ready&&(check.detail||check.message));
+    const detail=unresolved?.detail??unresolved?.message;
+    const message=specific?.detail??specific?.message??(diagnostic?'主聊天检查已结束，仍有任务所需的能力未通过。'+(detail?` ${detail}`:''):ready.message);
+    if(verified)updateDiagnostic(value,diagnostic);
     return blockPreparation(id,value,new ProjectError(message??'主聊天检查未通过，任务尚未提交。',409));
    }
    if(next.key!==automatic.key){

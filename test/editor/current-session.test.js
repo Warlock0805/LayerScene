@@ -277,7 +277,7 @@ async function nativeFixture(t,options={}){
  const events=new DatabaseSync(join(home,'thread_history_1.sqlite'));events.exec('CREATE TABLE thread_items(thread_id TEXT,item_id TEXT,turn_id TEXT,created_at_ms INTEGER,item_type TEXT,item_json TEXT,rollout_ordinal INTEGER)');events.close();
  const native=createLocalCodexIdentity({codexHome:home,currentSessionDirectory:join(sessionDirectory,'challenges'),currentSessionMessageDirectory:join(sessionDirectory,'delivery'),...options.nativeOptions,...(options.currentSessionOptions?.now?{now:options.currentSessionOptions.now}:{})});
  if(options.continuousSession)options.codex={verifyCurrentSessionContinuity:native.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:native.recoverCurrentSessionIdentity,...options.codex};
- const f=await fixture(t,{...options,...(options.subscriptionOptions?{subscriptionOptions:{...options.subscriptionOptions,privateDirectory:join(home,'subscription')}}:{}),currentSessionOptions:{directory:sessionDirectory,...options.currentSessionOptions},codex:{verifyCurrentSession:native.verifyCurrentSession,verifyAvailability:native.verifyAvailability,verifyHostProbe:native.verifyProbe,verifyDiagnosticDenial:native.verifyDiagnosticDenial,verifyVisualExecutorExit:native.verifyVisualExecutorExit,readProjectCatalog:native.readProjectCatalog,readProjectThreads:native.readProjectThreads,inspectThread:native.inspectThread,transport:{async submit(e){queue.push(e);return {accepted:true};}},...options.codex}});
+ const f=await fixture(t,{...options,...(options.subscriptionOptions?{subscriptionOptions:{...options.subscriptionOptions,privateDirectory:join(home,'subscription')}}:{}),currentSessionOptions:{directory:sessionDirectory,...options.currentSessionOptions},codex:{verifyCurrentSession:native.verifyCurrentSession,verifyAvailability:native.verifyAvailability,verifyHostProbe:native.verifyProbe,verifyDiagnosticDenial:native.verifyDiagnosticDenial,verifyVisualExecutorExit:native.verifyVisualExecutorExit,readProjectCatalog:native.readProjectCatalog,readProjectThreads:native.readProjectThreads,inspectThread:native.inspectThread,inspectThreadProject:native.inspectThreadProject,transport:{async submit(e){queue.push(e);return {accepted:true};}},...options.codex}});
  async function open(operation,{explicitThread=false,projectId='native-project',threadId=currentThread}={}){
   const db=new DatabaseSync(join(home,'thread_history_1.sqlite')),time=options.currentSessionOptions?.now?.()??Date.now();
   const args={target:{type:'file',path:operation.challenge.artifact.path},...(explicitThread?{threadId}:{})};
@@ -3345,6 +3345,48 @@ test('项目没有聊天时可明确创建，自动发送首条消息并选中�
  assert.equal(f.service.conversationState(f.project.id).planning.current.threadId,currentThread);
  assert.match(page.$('#conversation-status').textContent,/已选中/);assert.equal(page.$('#conversation-confirm').disabled,true);
  await page.click('#conversation-back');assert.equal(page.$('#conversation-workbench').hidden,true);assert.equal(creations.length,1);assert.equal(f.queue.length,1);
+});
+
+for(const mode of ['自动补齐','桌面归属索引','宿主拒绝','归属其他项目'])test('首次建聊核对原聊天的项目归属：'+mode,async t=>{
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),moves=[];
+ let creations=0;
+ const f=await nativeFixture(t,{unboundProject:true,codex:{async createMainThread(){
+  creations++;assign(mode==='归属其他项目'?'other-project':null);return {threadId:currentThread,hostId:'local'};
+ },async moveCreatedMainThread(input){
+  moves.push(input);
+  if(mode==='宿主拒绝')throw Object.assign(new Error('桌面审批拒绝移动聊天'),{delivery:'rejected'});
+  if(mode==='桌面归属索引'){
+   const db=new DatabaseSync(join(f.home,'.codex-global-state.sqlite'));
+   try{
+    db.exec('CREATE TABLE settings(scope TEXT, key TEXT, value TEXT, PRIMARY KEY(scope,key))');
+    const insert=db.prepare('INSERT INTO settings VALUES(?,?,?)');
+    insert.run('global','thread-project-assignments',JSON.stringify({[currentThread]:{projectKind:'local',projectId:'native-project'}}));
+    insert.run('global','thread-project-membership-host-ids',JSON.stringify({[currentThread]:'local'}));
+   }finally{db.close();}
+  }else assign('native-project');
+ }}});
+ function assign(projectId){const db=new DatabaseSync(join(f.home,'state_5.sqlite'));try{db.prepare('UPDATE threads SET project_id=? WHERE id=?').run(projectId,currentThread);}finally{db.close();}}
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ await page.click('#project-onboarding-bind');const project=page.$('#conversation-projects');
+ project.value='native-project';await project.onchange();await page.idle();await page.click('#conversation-create-chat');
+ await page.waitFor(()=>creations===1,'创建原聊天');
+ for(let probe=0;probe<4;probe++)await page.advanceTimers(1200);
+ if(['宿主拒绝','归属其他项目'].includes(mode)){
+  assert.equal(f.queue.length,0);
+  const message=page.$('#conversation-status').textContent;
+  assert.match(message,mode==='宿主拒绝'?/审批拒绝/:/已有其他项目归属/);
+  assert.match(message,/核对原创建/);
+  assert.equal(f.service.conversationState(f.project.id).planning.current,null);
+  await page.click('#conversation-create-chat');assert.equal(f.queue.length,0);
+  assign('native-project');await page.click('#conversation-create-chat');
+ }
+ await page.waitFor(()=>f.queue.length===1,'只向原聊天发送一次身份核验');
+ assert.equal(f.queue[0].targetThreadId,currentThread);
+ assert.deepEqual(moves,mode==='归属其他项目'?[]:[{threadId:currentThread,projectId:'native-project'}]);
+ const {challenge}=f.queue[0].currentSessionPreparation;await f.open({challenge,operationId:challenge.operationId});
+ await page.advanceTimers(1200);
+ assert.equal(f.service.conversationState(f.project.id).planning.current?.threadId,currentThread);
+ assert.equal(creations,1);assert.equal(f.queue.length,1);
 });
 
 test('首次建聊明确被拒后，同一项目可手动重试并自动选中新聊天',async t=>{

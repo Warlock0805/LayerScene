@@ -24,3 +24,28 @@ test('创建已进入正式工具后保留原JSON-RPC拒绝返回，供同一创
  await writeFile(serverPath,`import {createInterface} from 'node:readline';for await(const line of createInterface({input:process.stdin})){const r=JSON.parse(line);if(r.id===undefined)continue;const result=r.method==='initialize'?{}:r.method==='tools/list'?{tools:[{name:'list_projects'},{name:'create_thread'}]}:{content:[{type:'text',text:JSON.stringify({projects:[{projectId:'target',hostId:'local',projectKind:'local'}]})}]};process.stdout.write(JSON.stringify(r.params?.name==='create_thread'?{jsonrpc:'2.0',id:r.id,error:{code:-32000,message:'原工具拒绝',data:{reason:'approval-required',originalOperation:'native-one'}}}:{jsonrpc:'2.0',id:r.id,result})+'\\n');}`);
  const create=createDesktopMainChat({codexHome:root,desktopPipe:'controlled-inherited-pipe',callerThreadId:caller,nodePath:process.execPath,serverPath,verifyCaller:async()=>({host:'local',threadId:caller,archived:false})});const result=await create({projectId:'target',title:'主聊天',prompt:'仅准备'});assert.equal(result.threadId,undefined);assert.deepEqual(result.rawResult.error,{code:-32000,message:'原工具拒绝',data:{reason:'approval-required',originalOperation:'native-one'}});assert.equal(result.caller.threadId,caller);
 });
+
+test('新建聊天只在原生核对确认无归属时调用正式桌面移动工具',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-main-move-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const serverPath=join(root,'desktop.mjs'),log=join(root,'moves.jsonl'),caller='caller',threadId='created-thread';
+ await writeFile(serverPath,`import {createInterface} from 'node:readline';
+ import {appendFile} from 'node:fs/promises';
+ for await(const line of createInterface({input:process.stdin})){
+  const r=JSON.parse(line);if(r.id===undefined)continue;
+  if(r.params.name==='move_thread_to_project')await appendFile(${JSON.stringify(log)},JSON.stringify(r.params)+'\\n');
+  const result=r.method==='tools/list'?{tools:[{name:'list_projects'},{name:'move_thread_to_project'}]}:
+   {content:[{type:'text',text:JSON.stringify({projects:[{projectId:'native-project',hostId:'local',projectKind:'local'}]})}]};
+  process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result})+'\\n');
+ }`);
+ let status='unassigned';
+ const create=createDesktopMainChat({codexHome:root,desktopPipe:'controlled',callerThreadId:caller,serverPath,nodePath:process.execPath,
+  verifyCaller:async()=>({host:'local',threadId:caller,archived:false}),
+  readProjectCatalog:async()=>({projects:[{projectId:'legacy-project',aliases:['native-project'],hostId:'local',projectKind:'local'}]}),
+  async inspectThreadProject(input){assert.deepEqual(input,{threadId,projectId:'legacy-project'});return status;}});
+ const input={threadId,projectId:'legacy-project'};
+ await create.moveCreatedThread(input);
+ status='matched';await create.moveCreatedThread(input);
+ status='other-project';await assert.rejects(create.moveCreatedThread(input),/归属已变化/);
+ const moves=(await readFile(log,'utf8')).trim().split('\n').map(JSON.parse);
+ assert.deepEqual(moves,[{name:'move_thread_to_project',arguments:{threadId,hostId:'local',projectId:'native-project'},_meta:{'openai/threadId':caller}}]);
+});

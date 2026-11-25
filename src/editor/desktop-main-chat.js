@@ -28,13 +28,14 @@ async function withDesktopTools({codexHome,desktopPipe,callerThreadId,nodePath=p
 }
 
 // 新建聊天须再次核验服务启动时继承的调用者。
-export function createDesktopMainChat({verifyCaller,readProjectCatalog,...desktop}={}){
+export function createDesktopMainChat({verifyCaller,readProjectCatalog,inspectThreadProject,...desktop}={}){
  const {desktopPipe,callerThreadId}=desktop;
  if(!desktopPipe||!callerThreadId||!verifyCaller)return undefined;
- return async function create({projectId,title,prompt}){
+ async function requireCaller(){
   const caller=await verifyCaller({threadId:callerThreadId});if(caller?.host!=='local'||caller.threadId!==callerThreadId||caller.archived)throw rejected('产品启动调用者尚未通过原生核验，请从同一 Codex 客户端恢复连接。');
-  return withDesktopTools(desktop,async({hasTool,tool,invoke})=>{
-   if(!['list_projects','create_thread'].every(hasTool))throw rejected('当前正式桌面工具缺少工程主聊天创建能力。');
+  return caller;
+ }
+ async function selectedLocalProject(tool,projectId){
    const listed=contents(await tool('list_projects',{})),local=p=>p.hostId==='local'&&p.projectKind==='local';
    const projects=listed.flatMap(value=>Array.isArray(value)?value:value.projects??[]).filter(local);
    let target=projects.find(p=>p.projectId===projectId);
@@ -44,8 +45,27 @@ export function createDesktopMainChat({verifyCaller,readProjectCatalog,...deskto
     if(equivalent)target=projects.find(p=>p.projectId===equivalent.projectId||equivalent.aliases?.includes(p.projectId));
    }
    if(!target)throw rejected('所选项目未出现在当前桌面真实本机目录，请核对原选择。');
+   return target;
+ }
+ async function create({projectId,title,prompt}){
+  const caller=await requireCaller();
+  return withDesktopTools(desktop,async({hasTool,tool,invoke})=>{
+   if(!['list_projects','create_thread'].every(hasTool))throw rejected('当前正式桌面工具缺少工程主聊天创建能力。');
+   const target=await selectedLocalProject(tool,projectId);
    let rawResult;try{rawResult=await invoke('create_thread',{title,prompt,target:{type:'project',projectId:target.projectId,environment:{type:'local'}}});}catch(error){if(!error.nativeReturn)throw error;rawResult=error.nativeReturn;}let values=[];try{values=contents(rawResult);}catch{}const result=values.find(v=>v&&typeof v==='object')??{};
    return {threadId:result.threadId===caller.threadId?undefined:result.threadId,hostId:result.hostId,rawResult,caller:{host:'local',threadId:caller.threadId}};
   });
+ }
+ if(inspectThreadProject)create.moveCreatedThread=async({projectId,threadId})=>{
+  const caller=await requireCaller();
+  if(threadId===caller.threadId)throw rejected('当前执行聊天不可作为本次新建主聊天移动');
+  return withDesktopTools(desktop,async({hasTool,tool,invoke})=>{
+   if(!['list_projects','move_thread_to_project'].every(hasTool))throw rejected('当前桌面未提供移动聊天到项目的能力');
+   const target=await selectedLocalProject(tool,projectId),status=await inspectThreadProject({threadId,projectId});
+   if(status==='matched')return;
+   if(status!=='unassigned')throw rejected('原聊天的项目归属已变化，请在 Codex 核对');
+   contents(await invoke('move_thread_to_project',{threadId,hostId:'local',projectId:target.projectId}));
+  });
  };
+ return create;
 }

@@ -180,11 +180,12 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const bindings=getProject()?.conversationBindings;
   return creation?.createdThreadId&&creation.state!=='bound'&&!bindings?.planning?.current&&!bindings?.editing?.current&&projects.value===creation.codexProjectId?creation:null;
  };
+ const bindingWaitFinished=state=>['bound','completed','failed','action-required'].includes(state);
  function metadata(id,value){if(getProject()?.id!==id)return;onMetadata(id,value);paint();}
  function rememberOperation(result,own,foreground=false){
   if(!result.operation)return;const id=result.operation.operationId,entry={result,scope:own,foreground:foreground||operationHistory.get(id)?.foreground===true};
   operationHistory.set(id,entry);
-  if(['bound','completed','failed'].includes(result.state))operations.delete(id);else operations.set(id,entry);
+  if(bindingWaitFinished(result.state))operations.delete(id);else operations.set(id,entry);
  }
  function chosenBindingOperation(id,role,threadId){
   const project=getProject(),selected=project?.conversationBindings?.codexProject,slot=project?.conversationBindings?.[role]?.current;
@@ -246,7 +247,11 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const identityUnavailable=!latestCatalog&&!canCreateFirstChat&&bindingSection.dataset.identityVerification==='unavailable'&&bindingSection.dataset.bound!=='true';
   selectionProblem.textContent=missingProject?(latestCatalog.live?`原项目「${selected.name}」已不在当前 Codex 目录。请直接选择可用项目，原聊天与任务记录会保留。`:'项目目录待核对。请恢复 Codex 连接后刷新。'):identityUnavailable?'当前版本的Codex连接功能尚未接通，暂时无法绑定项目和聊天。':created?'':selectionError;
   selectionProblem.hidden=!selectionProblem.textContent;
-  const creationStatus=created&&(created.expired?'新聊天已创建，原绑定核验已到期。可在 Codex 查看这个聊天或核对原创建。':created.delivery?.status==='failed'?'新聊天已创建，身份核验通知未送达。可在 Codex 查看这个聊天或核对原创建。':'新聊天已创建，正在等待身份核验。核验完成后将自动保存绑定。');
+  const creationStatus=created&&(created.expired?created.message:created.state==='action-required'?created.message:
+   created.delivery?.status==='received'?'新聊天已创建，正在核对 Codex 项目归属。':
+   created.delivery?.status==='failed'?'新聊天已创建，身份核验通知未送达。可在 Codex 查看这个聊天或核对原创建。':
+   created.delivery?.status==='unknown'?'新聊天已创建，核验通知是否送达待确认。可在 Codex 查看原聊天，再点击「核对原创建」。':
+   '新聊天已创建，正在等待身份核验。核验完成后将自动保存绑定。');
   status.textContent=creationStatus||(preparedNotice()&&/绑定.*保存|工程与.*聊天已保存|单独.*开始/.test(message??'')?preparedNotice():message)||preparedNotice()||(!selectionError?(chosenSlot?.current?`当前绑定：${selected?.name??''} / ${chosenSlot.current.title}。实际可用性在开始任务前核对。`:'请选择项目和聊天，再确认绑定。'):'');status.hidden=!!missingProject||!status.textContent||!created&&!!message&&backgroundMessages.has(key)&&!more.open;
   cancel.hidden=!waiting;
   if(choiceProject!==p.id){choiceProject=p.id;projects.value=projectChoices.get(p.id)??selected?.projectId??'';}
@@ -292,7 +297,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const selected=getProject()?.conversationBindings,slot=selectionRole==='editing'?selected?.editing:selected?.planning,prior=chats.value;
   const current=projects.value&&projects.value===selected?.codexProject?.projectId?slot?.current:null;
   const creation=displayedCreation(),createdThreadId=creation?.createdThreadId;
-  const creationLabel=creation?.expired?'（核验已到期）':'（待核验）';
+  const creationLabel=creation?.expired?'（核验已到期）':creation?.state==='action-required'?'（绑定待处理）':'（待核验）';
   chats.replaceChildren();const empty=el('option',projects.disabled?'请先连接Codex':'请选择聊天');empty.value='';chats.append(empty);
   for(const thread of threads){const option=el('option',thread.title+(thread.threadId===createdThreadId?creationLabel:''));option.value=thread.threadId;chats.append(option);}
   if(createdThreadId&&!threads.some(thread=>thread.threadId===createdThreadId)){const option=el('option','本次新建聊天'+creationLabel);option.value=createdThreadId;chats.append(option);}
@@ -391,7 +396,7 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
    }else result=await api(base(id)+'/'+action,{operationId:crypto.randomUUID(),...input,...(retryCreationId?{retryCreationId}:{})});
   }
   catch(error){if(!original)throw error;if(sameSelection()&&ownGeneration===waitGeneration)say(error.message+'；原绑定操作保留。',scope,false,role);watch();return;}
-  const finished=['bound','failed'].includes(result.state);
+  const finished=bindingWaitFinished(result.state);
   if(result.operation){
    rememberOperation(result,scope,true);
    if((result.operation.selectedThreadId||creating)&&ownGeneration===waitGeneration){foregroundBindingOperationId=result.operation.operationId;if(finished)finishBindingWait(foregroundBindingOperationId);}
@@ -469,8 +474,8 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
      }
      rememberOperation(next,previous.scope);
      if(creating&&visible()&&next.state!=='bound'&&
-        (next.operation?.createdThreadId!==operation.createdThreadId||next.operation?.expired!==operation.expired))await loadSelectionChats(previous.scope);
-     const terminal=['bound','completed','failed'].includes(next.state);
+        (next.operation?.createdThreadId!==operation.createdThreadId||next.operation?.expired!==operation.expired||next.operation?.state==='action-required'))await loadSelectionChats(previous.scope);
+     const terminal=bindingWaitFinished(next.state);
      if(terminal&&scoped)finishBindingWait(id);
      if(terminal&&scoped&&!visible()&&selectionMessageRoles.get(scopeKey(previous.scope))===role){messages.delete(scopeKey(previous.scope));selectionMessageRoles.delete(scopeKey(previous.scope));}
      if(visible()&&(interactive||terminal||next.operation?.expired)&&JSON.stringify(next)!==JSON.stringify(previous.result))say(scoped?(creating&&next.state==='bound'?'新聊天已选中，绑定已保存。':next.operation.message):next.state==='bound'?'聊天绑定已保存，后续新请求使用当前聊天。':next.state==='completed'?'宿主已确认完成打开聊天。':next.state==='failed'?next.operation.message??'宿主操作失败，请恢复连接并核对原操作。':next.state==='pending-save'?next.operation.message??'原结果已保全，绑定待保存，请核对原操作。':next.state==='unknown'?'原宿主操作待核对，保留原操作与请求。':next.operation?.delivery?.status==='queued'?'管理消息已排队，尚未取得真实结果。':'管理消息交接结果待核对；原操作已保存。',previous.scope,!previous.foreground&&kind!=='threads.list'&&!scoped,scoped?role:undefined);

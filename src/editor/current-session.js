@@ -13,7 +13,7 @@ const validId=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(valu
 const marker='current-session-open-v1:';
 
 // 当前聊天身份只由本机原生索引核验；会话凭据及交付记录均在工程之外。
-export function createCurrentSession({service,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,inspectThread,createMainThread,transport,withRequestState,acknowledgeRequest,directory=join(service.root,'.current-sessions'),getConnectionGeneration,knownConnectionGeneration,now=()=>Date.now(),ttlMs=30*60*1000,renameFile=rename}){
+export function createCurrentSession({service,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,inspectThread,inspectThreadProject,createMainThread,moveCreatedMainThread,transport,withRequestState,acknowledgeRequest,directory=join(service.root,'.current-sessions'),getConnectionGeneration,knownConnectionGeneration,now=()=>Date.now(),ttlMs=30*60*1000,renameFile=rename}){
  directory=resolve(directory);
  const challengeDirectory=join(directory,'challenges');
  let serial=Promise.resolve(),origin;const creating=new Set(),creationReturns=new Map();
@@ -270,6 +270,7 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
    if(operation.creationRetryAllowed)operation.message='桌面明确未接受创建。连接恢复后，可重试创建或选择已有聊天。';
    else if(state==='failed')operation.state='failed';
    else if(operation.expired&&state!=='bound')operation.message='原创建的核验已到期。可从已有聊天选择目标并重新核验，原创建记录仍可查询。';
+   else if(!r.selection&&r.creation.preparationProblem){operation.state='action-required';operation.message=r.creation.preparationProblem;}
   }
   if(r.creation?.result?.hostId==='local'&&validId(r.creation.result.threadId))
    operation.createdThreadId=r.creation.result.threadId;
@@ -277,7 +278,7 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
    operation.selectedThreadId=r.selection.threadId;
    if(!['bound','failed'].includes(state)&&operation.expired)operation.message='原绑定核验已到期，保留原操作，请核对原记录。';
   }
-  return {state,binding:r.binding??null,operation};
+  return {state:operation.state==='action-required'?'action-required':state,binding:r.binding??null,operation};
  }
  async function inspectSelection(operationId){
   if(!validId(operationId))return null;let r=await read(operationId);if(!r?.selection&&!r?.creation)return null;
@@ -304,7 +305,7 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   const original=await load(id,operationId);
   if(!original.selection){
    if(!original.creation)fail('原操作没有已保存的聊天选择',409);
-   return selectionView(original);
+   return selectionView(await resumeCreation(original));
   }
   if(original.state==='ready')return selectionView(original);
   await complete(id,{confirmed:true,operationId,role:original.role,threadId:original.selection.threadId});
@@ -314,8 +315,39 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
  async function selectionHistory(id){return (await selectionRecords(id)).map(record=>selectionView(record).operation);}
  async function resumeCreation(record){
   let r=await lock(async()=>{const r=await load(record.projectId,record.operationId),returned=creationReturns.get(r.operationId);if(returned){r.creation={...r.creation,state:'created',delivery:{status:'received'},result:copy(returned),message:'真实创建返回已保全，等待新目标原生核验。'};try{await save(r);creationReturns.delete(r.operationId);}catch{r.creation.state='pending-save';r.creation.message='真实创建返回待保存，保留同次结果；请核对并保存原操作，不再创建。';}}else if(r.creation.state==='invoking'&&!creating.has(r.operationId)){r.creation.state='unknown';r.creation.message='原聊天创建结果未知；请核对原操作与宿主结果，不会再次创建。';await save(r);}return r;});
-  if(r.creation.state==='created'&&!r.selection){const result=r.creation.result;if(result?.hostId!=='local'||!validId(result.threadId)){r.creation.state='unknown';r.creation.message='原创建尚未返回可核验的正式聊天标识；保留同次返回，不会再次创建。';await save(r);return r;}try{await prepareSelected(r.projectId,{confirmed:true,operationId:r.operationId,role:r.role,threadId:result.threadId});r=await load(r.projectId,r.operationId);}catch{r.creation.message='原聊天创建返回已保全，等待新目标项目与桌面连接可独立核验；不会再次创建。';}}
+  if(r.creation.state==='created'&&!r.selection&&now()<r.expiresAt){
+   const result=r.creation.result;
+   if(result?.hostId!=='local'||!validId(result.threadId)){r.creation.state='unknown';r.creation.message='原创建尚未返回可核验的正式聊天标识；保留同次返回，不会再次创建。';await save(r);return r;}
+   try{await prepareSelected(r.projectId,{confirmed:true,operationId:r.operationId,role:r.role,threadId:result.threadId});r=await load(r.projectId,r.operationId);}
+   catch(error){
+    const reason=error instanceof ProjectError?error.message:'本机核验准备记录暂时无法保存';
+    const message=`新聊天已创建，绑定尚未完成。${reason}。处理后点击「核对原创建」。`;
+    r=await lock(async()=>{const latest=await load(r.projectId,r.operationId);
+     if(!latest.selection&&latest.creation.preparationProblem!==message){latest.creation.preparationProblem=message;await save(latest);}
+     return latest;
+    });
+   }
+  }
   return r;
+ }
+ async function verifyCreatedProject(r,query){
+  const projectName=r.expectedProject.name??'所选 Codex 项目';
+  const status=await inspectThreadProject?.(query);
+  if(status==='other-project')fail(`Codex 聊天已有其他项目归属，请在 Codex 将原聊天移到「${projectName}」`);
+  if(status!=='unassigned')fail(`无法核实原聊天在「${projectName}」的归属，请在 Codex 核对原聊天所在项目`);
+  if(!moveCreatedMainThread)fail(`当前桌面不支持自动补齐归属，请在 Codex 将原聊天移到「${projectName}」`);
+  let moved=false;
+  if(!r.creation.projectMoveAttempted){
+   assertFrozen(r);
+   r.creation.projectMoveAttempted=true;await save(r);
+   try{await moveCreatedMainThread(query);moved=true;}
+   catch(error){r.creation.projectMoveProblem=typeof error.message==='string'?error.message.slice(0,240):'未取得桌面操作结果';await save(r);}
+  }
+  let actual=await inspectThread(query);
+  for(const pause of moved?[150,400,800]:[]){if(actual)break;await delay(pause);actual=await inspectThread(query);}
+  if(actual&&!actual.archived&&actual.host==='local')return actual;
+  if(r.creation.projectMoveProblem)fail(`自动补齐项目归属未完成（${r.creation.projectMoveProblem}），请在 Codex 核对原聊天归属，必要时移到「${projectName}」`);
+  fail(`Codex 尚未确认归属已补齐，请在 Codex 检查原聊天是否已归入「${projectName}」`);
  }
  async function create(id,input){
   if(!createMainThread)fail('当前桌面尚未接入自动创建契约',503);if(input.confirmed!==true||!['planning','editing'].includes(input.role))fail('请明确准备本工程主聊天职责',400);
@@ -357,9 +389,12 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
    }
    if(!inspectThread||!transport?.submit)fail('当前宿主尚未接入所选聊天的独立核验准备',503);
    await prepareSession(id,{confirmed:true,role:input.role,operationId:input.operationId});
-   const r=await load(id,input.operationId);if(r.selection){if(r.selection.threadId!==input.threadId)fail('原操作已经冻结其他主聊天');return selectionView(r);}assertFrozen(r);
+   const r=await load(id,input.operationId);if(r.selection){if(r.selection.threadId!==input.threadId)fail('原操作已经冻结其他主聊天');return selectionView(r);}await getConnectionGeneration();assertFrozen(r);
    if(r.creation&&r.creation.result?.threadId!==input.threadId)fail('只接受原创建返回的新目标聊天',403);
-   const actual=await inspectThread({threadId:input.threadId,projectId:r.expectedProject.projectId});if(!actual||actual.archived||actual.host!=='local')fail('所选聊天的原生项目归属尚未核对',403);
+   const query={threadId:input.threadId,projectId:r.expectedProject.projectId};
+   let actual=await inspectThread(query);
+   if(!actual&&r.creation)actual=await verifyCreatedProject(r,query);
+   if(!actual||actual.archived||actual.host!=='local')fail('所选聊天的原生项目归属尚未核对',403);
    if(verifyAvailability){const status=await verifyAvailability({binding:{host:actual.host,projectId:actual.projectId,threadId:actual.threadId},connectionGeneration:r.connectionGeneration});if(status?.status!=='available')fail(status?.message??'所选聊天的桌面连接尚未就绪；请恢复连接后核对原选择',503);}
    assertFrozen(r);
    const token=randomBytes(32).toString('hex');r.selection={threadId:input.threadId,tokenDigest:hash(token),notification:{status:'submitting'}};await save(r);

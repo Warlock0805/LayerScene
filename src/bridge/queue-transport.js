@@ -134,6 +134,8 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const planning=envelope.context?.kind==='reference-analysis';
       const management=envelope.context?.kind==='host-operation',diagnostic=envelope.context?.kind==='host-diagnostic';
       const stylePage=envelope.context?.kind==='style-page-analysis';
+      const batchStyle=envelope.context?.kind==='batch-style-plan';
+      const batchStyleWake=wake&&envelope.currentSessionClaim?.requestId?.startsWith('batch-style-');
       const pageCloseout=envelope.context?.kind==='page-closeout';
       const suite=envelope.context?.kind==='suite-plan';
       const visual=envelope.context?.kind==='visual-draft';
@@ -143,7 +145,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const recoveryProbe=componentResume&&!!envelope.context?.recoveryProbe;
       const componentContinue=envelope.context?.kind==='component-generation-continue';
       if(diagnostic)envelope={...envelope,diagnostic:{...envelope.diagnostic,executionProtocol:diagnosticProtocol,runner:await diagnosticRunner()}};
-      const instructions=selection?[
+      const instructions=batchStyle?[envelope.text]:selection?[
         '这是用户在 LayerScene 确认工程主聊天后的零图片身份核验。仅在同一 targetThreadId 聊天完成本条准备。业务尚未获得执行批准，不领取或执行任何工程业务，不创建新聊天，不调用图片生成，不启动独立 Codex、AppServer 或 CODEX_HOME。',
         '核对 currentSessionPreparation.challenge.artifact 的原字节 SHA-256。挑战文件的 operationId 应与通知的 challenge.operationId 一致。',
         '叠境工程编号和 Codex 项目编号允许不同。挑战文件的 workspaceId（旧文件使用 projectId）是叠境工程编号，只与通知的 context.projectId 比对。挑战文件若有 codexProjectId，只与通知的 challenge.expectedProject.projectId 比对。旧文件的 Codex 项目归属由叠境读取原生记录核验。',
@@ -309,7 +311,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
       const redact = value => String(value).replaceAll(management?envelope.management.token:selection?envelope.currentSessionPreparation.completion.token:wake?envelope.currentSessionClaim.sessionToken:envelope.callback.token, '[已隐藏凭据]');
       const rejected = (message, reasonCode) => Object.assign(new Error(message), { delivery: 'rejected', reasonCode });
-      if (management || diagnostic || wake || selection || fixedVisual || commandSize(executable, args()) > commandLimit) {
+      if (management || diagnostic || wake || selection || batchStyle || fixedVisual || commandSize(executable, args()) > commandLimit) {
         try {
           if (typeof messageDirectory !== 'string' || !isAbsolute(messageDirectory)) throw new Error('缺少本机绝对消息目录');
           await mkdir(messageDirectory, { recursive: true, mode: 0o700 });
@@ -326,6 +328,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
             '这是 LayerScene 用户提交到本聊天的整体视觉稿请求。直接运行下方固定唤醒代码，由脚本核验通知和原信封的摘要及归属。':
             '这是 LayerScene 用户提交的本条同一既有聊天请求。先完整读取下列绝对 path 的 UTF-8 本地文件，核对原字节 SHA-256，再执行其中完整指令与 LAYERSCENE_REQUEST_JSON；核对 requestId、targetThreadId 与本消息一致。',
             ...(visualPreflightSummary?[visualPreflightSummary]:[]),
+            ...(batchStyleWake?['这是整批 change-ui-style 的只读逐页规划，生图上限为 0。原请求的直接领取回执返回 batchStylePlan=true 时，核对 handoff 的文件摘要，读取已冻结信封，按其中 text 与 context 在当前主聊天完成规划并回写。']:[]),
             ...(wake?['通知指针中的 requestId、targetThreadId 应分别与唤醒信封顶层的 requestId、targetThreadId 一致。currentSessionClaim.requestId 是被唤醒的原请求编号，用于状态查询、领取和核对交接，通常与顶层通知编号不同。']:[]),
             ...(wakeClaimCode?['使用下方 LAYERSCENE_WAKE_CLAIM_CODE 的公开 functions.exec 代码原样执行一次。固定脚本经平台审批，用原通知完成限定的状态查询及至多一次领取。整体视觉稿由脚本核对交接文件并确认接收，成功时返回 handoffConfirmation。审批拒绝或未取得回执时报告原状态并停止。']:[]),
             ...(wakeClaimCode&&visualHandoff?[

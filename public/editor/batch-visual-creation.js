@@ -144,6 +144,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   try{
    const {review:after}=await request('advance',{reviewId:r.id});
    const checked=after.members.filter(m=>waiting.has(m.itemId));
+   if(checked.some(m=>m.status==='planning')){submissionMessage('已开始整批逐页规划。规格核对完成后，会按底图依赖依次生图。');paintResults();schedule();return;}
    const scheduled=checked.filter(m=>m.status==='scheduled').length,submitted=checked.filter(m=>m.submittedAt).length,remaining=checked.filter(canSubmit).length;
    const unconfirmed=checked.length-submitted-scheduled-remaining;
    submissionMessage(`${scheduled?'本批图项已加入叠境队列，将依次送往主聊天。':`本次已提交 ${submitted} 项。`}${remaining?`还有 ${remaining} 项尚未提交。`:''}${unconfirmed?`有 ${unconfirmed} 项需核对状态。`:''}可在对应图项查看详情。`);
@@ -213,7 +214,10 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   const interrupted=!r?.cancelledAt&&r?.dispatchQueue?.interruption;
   if(r?.dispatchQueue?.error)next.textContent=r.dispatchQueue.error;
   else if(interrupted)next.textContent=`Codex 主聊天的最近回合已中断。有 ${scheduled} 项仍在叠境等待。请打开主聊天，若 Codex 的队列显示暂停，点「继续」。`;
+  else if(r?.stylePlan?.status==='blocked')next.textContent=r.stylePlan.error+' 可从批量任务取消并修改。';
+  else if(r?.members.some(m=>m.status==='planning'))next.textContent='正在逐页看图、区分界面类型和底图依赖，尚未生图。';
   else if(scheduled)next.textContent=unknown?`请先核对已派发的原请求。另有 ${scheduled} 项在叠境等待派发。`:`有 ${scheduled} 项在叠境排队，会依次提交给主聊天。`;
+  else if(r?.members.some(m=>m.status==='awaiting-base'))next.textContent='依赖页会在对应底图通过独立审核后继续。';
   interruptedActions.hidden=visibleStep==='settings'||!interrupted||!!r?.dispatchQueue?.error;
   resumeInterrupted.disabled=busy;
   if(interrupted)openInterruptedChat.setAttribute('href',`codex://threads/${interrupted.threadId}`);
@@ -324,7 +328,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
    items.append(card);itemEditors.set(item.id,{selected});
   }
  }
- const labels={review:'待确认',approved:'已确认，尚未提交',scheduled:'在叠境排队，尚未派发',submitting:'正在提交',queued:'已排队，尚未实际开始',running:'正在执行',dispatched:'已领取实际调用，等待原返回',completed:'已完成，等待明确选用',failed:'本项失败，核对原因后继续',closed:'已结束等待，未生图',unknown:'结果未知，先核对原请求'};
+ const labels={review:'待确认',approved:'已确认，尚未提交',scheduled:'在叠境排队，尚未派发',planning:'正在预处理，尚未生图','awaiting-base':'等待同族底图',blocked:'需要处理',submitting:'正在提交',queued:'已排队，尚未实际开始',running:'正在执行',dispatched:'已领取实际调用，等待原返回',completed:'已完成，等待明确选用',failed:'本项失败，核对原因后继续',closed:'已结束等待，未生图',unknown:'结果未知，先核对原请求'};
  function paintResults(){
   const r=currentReview(),selected=r?pending(r):{};results.replaceChildren();direction.replaceChildren();direction.hidden=!r?.representative;if(r?.representative){const basis=r.representative,image=el('img');image.src=`/api/projects/${projectId}/visual-images/${basis.candidateId}`;image.alt=`已采用代表方向：${basis.name} · 版本 ${basis.version}`;image.style.width='100%';image.style.height='220px';image.style.objectFit='contain';image.className='batch-visual-preview';const details=el('details');details.append(el('summary','代表方向来源版本'),el('p',JSON.stringify(basis)));direction.append(el('h4',`已采用代表方向：${basis.name} · 版本 ${basis.version}`),image,details);}
   summary.textContent=r?`${r.phase==='representative'?'代表界面':r.phase==='remaining'?'剩余界面':r.phase==='saved-style'?'已有满意风格':'直接批量'} · ${r.confirmedAt?'已确认':'待确认'} · ${r.members.length} 张图 · 总调用上限：${r.totalMaxCalls}；每图额度分别分配，原调用记录保留。${r.phase==='representative'?`剩余 ${r.plannedItemIds.length-1} 张图，采用方向后另行核对范围与预算。`:r.representative?`风格依据：${r.representative.name} · 版本 ${r.representative.version}；各图功能与布局独立保留。`:''}`:'尚未生成逐图总览。';
@@ -379,7 +383,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
    choice.value=Object.hasOwn(selected,m.itemId)?(m.candidates?.some(c=>c.id===selected[m.itemId]&&selectable(r,c))?selected[m.itemId]:''):(adopted(m)?m.selection.candidateId:'');choice.onchange=()=>stageCandidate(r,m.itemId,choice.value);
    const view=button('查看与修订本图候选','result-'+m.itemId,()=>viewCandidate(r,m,choice.value||m.candidates.at(-1)?.id)),candidateStatus=el('p',m.candidates?.length?
     (m.candidates.some(c=>selectable(r,c))?'可比较、修订并待选审核通过的候选。':'本图候选须通过独立审核后才能选用。可打开查看审核结果。'):
-    m.status==='scheduled'?'等待叠境派发本图。':m.submittedAt||m.status==='unknown'?'候选尚未保存，可在本图核对原请求。':m.approvalId?'本图已确认范围与预算，可提交生成。':'本图尚未确认范围与预算，且没有已保存候选；请先明确确认并提交。','candidate-status-'+m.itemId);
+    ['awaiting-base','blocked','planning'].includes(m.status)?m.error??labels[m.status]:m.status==='scheduled'?'等待叠境派发本图。':m.submittedAt||m.status==='unknown'?'候选尚未保存，可在本图核对原请求。':m.approvalId?'本图已确认范围与预算，可提交生成。':'本图尚未确认范围与预算，且没有已保存候选；请先明确确认并提交。','candidate-status-'+m.itemId);
    view.disabled=!m.candidates?.length;view.setAttribute('aria-describedby',candidateStatus.id);card.append(field('本图待选候选（在总览一次选用）',choice),candidateStatus,el('p',m.selection?`已采用 ${candidateLabel(m.selection.candidateId)}，可供后续分析`:'生成结果保留为候选，等待明确选用'),view,button('打开对应界面','page-'+m.itemId,()=>{onPage(m.source.pageId);onBack();}));results.append(card);
   }
   showStep();

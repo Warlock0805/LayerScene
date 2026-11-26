@@ -169,8 +169,8 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
   }
   function persistCallback(record, event, application) {
     if(record.context?.kind==='visual-draft'){
-      if(application?.status==='executor-handoff-failed'){
-        finish(record,'failed',{application,reasonCode:'executor-handoff-failed',error:application.message});
+      if(['executor-handoff-failed','batch-style-basis-changed'].includes(application?.status)){
+        finish(record,'failed',{application,reasonCode:application.status,error:application.message});
         return record.persisting;
       }
       if(application?.status==='image-return-unconfirmed'){

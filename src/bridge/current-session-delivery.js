@@ -247,6 +247,7 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
      await save();
     }
     return {sessionId,requestId,claimGranted,handoff,
+     ...(claimGranted&&envelope.context?.kind==='batch-style-plan'?{batchStylePlan:true}:{}),
      ...(claimGranted&&route.diagnosticMessage?.code?{instructions:{tool:'functions.exec',code:route.diagnosticMessage.code}}:{}),
      ...(visual?{executionInstructions:currentSessionVisualExecutionInstructions(envelope,route.handoffAcknowledgement,workerHandoff),
       ...(visualDelegation?{visualDelegation}:{})}:{}),

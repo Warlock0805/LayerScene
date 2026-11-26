@@ -1,6 +1,6 @@
 export function initBatchTaskManagement({root,api,getProject,onBack,onView,onEdit}){
  const labels={
-  checking:'正在检查主聊天',running:'处理中',scheduled:'在叠境排队',ready:'已确认，等待提交',unconfirmed:'待确认',
+  checking:'正在检查主聊天',planning:'正在逐页规划',running:'处理中',scheduled:'在叠境排队',ready:'已确认，等待提交',unconfirmed:'待确认',
   'needs-attention':'需要处理',completed:'已完成',cancelled:'已取消',continued:'已进入后续阶段'
  };
  const element=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};

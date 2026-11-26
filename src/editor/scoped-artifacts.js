@@ -22,7 +22,16 @@ export function createScopedArtifacts({service,installationRoot=installation,ver
  async function hostCheck({id,input={},binding,manifest,sharedMainEvidence}){
   let access;
   if(verifyHostAccess&&binding)try{access=await verifyHostAccess({id,input:structuredClone(input),binding:structuredClone(binding),manifest:structuredClone(manifest),sharedMainEvidence});}catch(error){access={status:'unverified',message:error.message};}
-  const verified=access?.status==='verified'&&access.host===binding?.host&&access.bindingId===binding?.id&&access.manifestDigest===manifest.digest&&manifest.files.every(file=>access.files?.some(f=>f.path===file.path&&f.sha256===file.sha256&&f.readable===true));
+  const familyBase=input.batchStyle?.base;
+  let verifiedBase;
+  if(familyBase&&binding?.id){
+   const state=service.current(id).visualDrafts;
+   const candidate=state?.candidates.find(item=>item.id===familyBase.id&&item.sha256===familyBase.sha256&&item.canvasReview?.status==='pass');
+   const prior=candidate&&state.requests.find(item=>item.requestId===candidate.requestId);
+   if(prior?.conversation?.bindingGeneration===binding.id&&prior.conversation.hostId===binding.host&&candidate.path===familyBase.path)verifiedBase=familyBase;
+  }
+  const verified=access?.status==='verified'&&access.host===binding?.host&&access.bindingId===binding?.id&&access.manifestDigest===manifest.digest&&manifest.files.every(file=>
+   file.path===verifiedBase?.path&&file.sha256===verifiedBase.sha256||access.files?.some(f=>f.path===file.path&&f.sha256===file.sha256&&f.readable===true));
   return issue('artifact-access','宿主资料访问',verified?'ready':access?.status==='denied'?'denied':'unverified',verified?'当前工作聊天宿主的必要资料访问已核验':access?.message??'当前宿主的资料读取权限尚待核验；服务可读不能证明工作聊天可读',verified?null:'在当前 Codex 宿主核对下列资料的读取权限，授权后重新检查',verified?[]:manifest.files.map(f=>({path:f.path,sha256:f.sha256,source:f.source})));
  }
  // 只接受服务保存的原请求manifest；不得从HTTP正文选择此分支或替换历史位置。

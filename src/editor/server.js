@@ -62,7 +62,7 @@ import { createBatchVisualCreation } from './batch-visual-creation.js';
 import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
-export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},generatedImagesRoot } = {}) {
+export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},generatedImagesRoot,visualStyleSkillDirectory } = {}) {
   root=service.root;
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
@@ -103,7 +103,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const generation=createComponentGeneration(service,{...componentOptions,runtime:componentRuntime});
   const visual=createVisualDrafts(service,planning,{generatedImagesRoot});
   const sceneVisuals=createSceneVisuals(service,generation,{visual});
-  const batchVisual=createBatchVisualCreation(service,visual,planning,(project,pageId,record)=>visualCanEndWaiting(project,pageId,record,{retrySkipped:true}));
+  const batchVisual=createBatchVisualCreation(service,visual,planning,(project,pageId,record)=>visualCanEndWaiting(project,pageId,record,{retrySkipped:true}),visualStyleSkillDirectory);
   const redesign=createSceneRedesign(service,{visual,planning});
   const stylePages=createStylePages(service,{visual,planning,guardCreation:guardRestyleContent});
   const restylePages=createRestylePages(service,{planning,stylePages});
@@ -197,7 +197,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
    return ({...codex,...(hostOperations?{transport:businessTransport,...store,async resolveTarget(input){
     const {projectId,pageId}=input.context??{};
     assertDraftBinding(projectId,role,pageId);
-    const kind={planning:input.context?.creationId?'style-page-analysis':'reference-analysis',
+    const kind={planning:input.context?.creationId?'style-page-analysis':'reference-analysis','batch-style':'visual-draft',
       visual:'visual-draft',component:'component-generation',suite:'suite-plan'}[namespace];
     const context={...input.context,...(input.context?.kind==='page-closeout'?{kind:'page-closeout',imageRead:true}:kind?{kind}:{})};
     const target=await hostOperations.resolveTarget({...input,context},role,{sharedMainEvidence:usesSharedMainEvidence()});
@@ -213,7 +213,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     let checked;
     try{
      assertDraftBinding(context.projectId,role,context.pageId);
-     checked=await hostOperations.resolveTarget({context,expectedBinding:input.expectedBinding},role,{sharedMainEvidence:usesSharedMainEvidence()});
+     const scopedContext=namespace==='batch-style'?{...input.context,kind:'visual-draft'}:context;
+     checked=await hostOperations.resolveTarget({context:scopedContext,expectedBinding:input.expectedBinding},role,{sharedMainEvidence:usesSharedMainEvidence()});
      assertDraftBinding(context.projectId,role,context.pageId);
      if(checked.conversation.bindingGeneration!==target.conversation.bindingGeneration||checked.conversation.hostId!==target.conversation.hostId||checked.conversation.codexProjectId!==target.conversation.codexProjectId){const error=new ProjectError('工作聊天绑定已变化，请重新核对原输入',409);error.conversationWait={projectId:context.projectId,role,pageId:context.pageId,reason:'binding-changed'};throw error;}
     }catch(error){
@@ -241,7 +242,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   }}:{}),async saveRequest(record,authentication){
     await hooks.saveRequest?.(record,authentication);
     if(authentication||!hooks.saveRequest||await store.restoreRequest(record.requestId))await store.saveRequest(record,authentication);
-    const context=draftContext.getStore();if(context?.draftId)await pendingDrafts.registerRequest(context.projectId,context.draftId,namespace,record.requestId);
+    const context=draftContext.getStore();if(context?.draftId&&namespace!=='batch-style')await pendingDrafts.registerRequest(context.projectId,context.draftId,namespace,record.requestId);
    },restoreRequest,beginMutation});};
   const scheduling=createPlanningScheduling(service,{verifyVisualExecutorExit:codex.verifyVisualExecutorExit});
   const scheduled=hooks=>(codex.executionScheduling??codex.routing)?scheduling.hooks(hooks):hooks;
@@ -251,6 +252,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const visualBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/visual-codex',maxBodyBytes:128*1024,...routedRequestStore(service,'visual'),...routing('planning','visual',scheduled(portableHooks(service,visual.hooks))),
     directHandoffTiming:({context})=>batchVisual.hasQueuedApproval(context.projectId,context.approvalId)?{receiveMs:15*60*1000,startAfterReceipt:true}:undefined,
     terminalProgressOperation:'review-archived-visual',serializeSubmissions:true});
+  const batchStyleBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/batch-style-codex',maxBodyBytes:2*1024*1024,
+    ...routing('planning','batch-style',{async prepareRequest(input){return {context:await batchVisual.prepareStylePlan(input.context.projectId,input.context)};},
+      completeRequest:batchVisual.acceptStylePlan,onRecordChange:record=>wakeBatchVisuals(record.context.projectId)}),timeoutMs:20*60*1000,serializeSubmissions:true});
   function wakeVisualRepair(record){
     if(visualRepairsClosed||!record?.context?.approval?.autoRepair||visualRepairJobs.has(record.requestId))return;
     const {projectId,pageId}=record.context,original=record.requestId;
@@ -445,7 +449,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   }
   async function businessRequestState(envelope,decide,handoffExpiresAt){
     const production=envelope.context?.kind==='component-generation-continue',continuation=production||envelope.context?.kind==='component-generation-resume',requestId=continuation?envelope.context.originalRequestId:envelope.requestId;
-    const sources=[['editing','codex',bridge],['planning','planning-codex',planningBridge],['suite','suite-codex',suiteBridge],['visual','visual-codex',visualBridge],['component','component-codex',componentBridge]];
+    const sources=[['editing','codex',bridge],['planning','planning-codex',planningBridge],['suite','suite-codex',suiteBridge],['visual','visual-codex',visualBridge],['component','component-codex',componentBridge],['batch-style','batch-style-codex',batchStyleBridge]];
     const callbackPath=new URL(envelope.callback.url).pathname,source=sources.find(([,prefix])=>callbackPath===`/api/${prefix}/callback/${requestId}`);
     if(!source)return decide({status:'unknown',claimable:false});
     const persisted=await routedRequestStore(service,source[0]).snapshotRequest(requestId);
@@ -475,6 +479,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const reply=(status,claimable)=>decide({status,claimable,...(handoffReceived?{handoffReceived,expiresAt:wait.expiresAt}:{})});
     const terminal=records.find(r=>['completed','failed','closed'].includes(r.status));
     if(terminal)return reply(terminal.status,false);
+    if(source[0]==='batch-style'&&!batchVisual.activeStyleRequest(envelope.context.projectId,envelope.context,requestId))return reply('stopped',false);
     if(Number.isSafeInteger(handoffExpiresAt)){
       if(!latest.execution?.startedAt&&!(Date.now()<(wait?.directHandoff?Date.parse(wait.expiresAt):handoffExpiresAt)))
        return reply('unknown',false);
@@ -986,7 +991,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           if(job.restore&&record?.status==='completed'&&record.application?.status==='review-failed')wakeVisualRepair(record);
         }
         job.restore=false;
-        visualBridge.setOrigin(`http://127.0.0.1:${server.address().port}`);
+        const origin=`http://127.0.0.1:${server.address().port}`;
+        visualBridge.setOrigin(origin);batchStyleBridge.setOrigin(origin);
         const submit=draftBridgeSubmission(visualBridge,v=>({...v,targetThreadId:null}),
           {eligible:(proof,error)=>proof.phase==='resolve-target'||clearedVisualAttempts.has(error)});
         const checkActivity=async binding=>{
@@ -999,7 +1005,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         await batchVisual.dispatchNext(id,(input,owner)=>draftContext.run({projectId:id,binding:owner.binding,draftId:owner.draftId},async()=>{
           await beforeDispatch(()=>assertDraftBinding(id,'planning',input.context.pageId));
           return submit(input);
-        }),checkActivity,(pageId,requestId)=>skipBatchVisualTimeout(id,pageId,requestId));
+        }),checkActivity,(pageId,requestId)=>skipBatchVisualTimeout(id,pageId,requestId),{
+          inspectRequest:batchStyleBridge.inspectRequest,submit:(input,owner)=>draftContext.run({projectId:id,binding:owner.binding},()=>batchStyleBridge.submit(input))});
       }catch{}finally{
         release?.();batchVisualJobs.delete(id);
         if(job.again)wakeBatchVisuals(id,{restore:job.restore});
@@ -1092,6 +1099,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,await hostOperations.receive(decodeURIComponent(hostResult[1]),hostResult[2],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input));
       }
       if(url.pathname.startsWith('/api/suite-codex/')) { suiteBridge.setOrigin(`http://${host}`); return suiteBridge.handle(req,res,{reportPreDispatchRejection:internalDraft&&!!draftBinding}); }
+      if(url.pathname.startsWith('/api/batch-style-codex/callback/'))return batchStyleBridge.handle(req,res);
       if(url.pathname.startsWith('/api/visual-codex/')) {
         visualBridge.setOrigin(`http://${host}`);
         return visualBridge.handle(req,res,{reportPreDispatchRejection:internalDraft&&((proof,input,error)=>
@@ -1324,7 +1332,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action&&action!=='management'){
           if(action==='advance'&&hostOperations&&codex.transport?.wake){
             const state=service.conversationState(id);
-            if(state.planning.current?.currentSession){
+            if(state.planning.current?.currentSession||batchVisual.hasStyleWorkflow(id,body)&&state.planning.current){
               const draft=draftContext.getStore();
               await beforeDispatch(()=>assertDraftBinding(id,'planning'));
               const value=await batchVisual.queueDispatch(id,body,{draftId:draft?.draftId,binding:draft?.binding??{
@@ -1770,7 +1778,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...((error.partialSubmission||error.notDispatched)&&draftContext.getStore()?{dispatchStatus:error.partialSubmission?'partially-dispatched':'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{})});}
     finally{releaseMutation?.();}
   });
-  server.on('close',()=>{visualRepairsClosed=true;projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();});
+  server.on('close',()=>{visualRepairsClosed=true;projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();batchStyleBridge.dispose();});
   server.on('close',()=>{preparationClosed=true;for(const timer of preparationTimers.values())clearTimeout(timer);preparationTimers.clear();});
   return server;
 }

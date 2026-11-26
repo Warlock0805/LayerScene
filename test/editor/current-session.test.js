@@ -291,14 +291,14 @@ const begin=f=>f.call(f.base+'/begin',{confirmed:true,role:'editing',operationId
 const complete=f=>f.call(f.base+'/complete',{confirmed:true,operationId:'current-open',threadId:currentThread});
 async function connectRole(f,role,operationId){const prepared=await f.call(f.base+'/begin',{confirmed:true,role,operationId});assert.equal(prepared.httpStatus,200,JSON.stringify(prepared));await f.open(prepared.operation);return f.call(f.base+'/complete',{confirmed:true,role,operationId,threadId:currentThread});}
 
-async function fixture(t,{codex={},currentSessionOptions={},clientOptions={},bindingOptions={},subscriptionOptions,projectFixture,unboundProject=false}={}){
+async function fixture(t,{codex={},currentSessionOptions={},clientOptions={},bindingOptions={},subscriptionOptions,projectFixture,unboundProject=false,visualStyleSkillDirectory}={}){
  const root=projectFixture?.root??await mkdtemp(join(tmpdir(),'ls-current-session-')),service=projectFixture?.service??new ProjectService(root),project=projectFixture?structuredClone(service.current(projectFixture.id)):await service.create({name:'当前聊天工程',width:256,height:256});
  if(!unboundProject){await service.selectCodexProject(project.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});
  await service.bindConversation(project.id,{actor:'user',role:'editing',operationId:'original-editing',evidence:'受控原生身份',binding:{host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000151',title:'原组件制作聊天'}});}
  const activeServers=[];
  t.after(async()=>{await Promise.all(activeServers.map(close=>close()));await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:30});});
  async function start(editorService){
-  const running=await startTestServer(()=>createEditorServer({root,service:editorService,bindingOptions:{privateDirectory:join(root,'.private'),...bindingOptions},clientOptions,currentSessionOptions,subscriptionOptions,codex:{routing:true,...codex}}));
+  const running=await startTestServer(()=>createEditorServer({root,service:editorService,bindingOptions:{privateDirectory:join(root,'.private'),...bindingOptions},clientOptions,currentSessionOptions,subscriptionOptions,visualStyleSkillDirectory,codex:{routing:true,...codex}}));
   let closing;
   const close=()=>closing??=new Promise(resolve=>{running.server.closeAllConnections();running.server.close(resolve);});
   activeServers.push(close);
@@ -843,6 +843,124 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
  assert.equal(Date.parse(nextRequest.createdAt),Date.now());
  assert.equal(Date.parse(nextRequest.responseWait.expiresAt)-Date.parse(nextRequest.createdAt),900000);
  assert.equal(project.visualDrafts.attempts.filter(a=>a.dispatchedAt).length,0);
+});
+
+for(const baseline of ['通过','失败','缺底图','底图变化','规划时取消'])test('批量换风格先调用 change-ui-style 规划整批：'+baseline,async t=>{
+ const skill=await mkdtemp(join(tmpdir(),'ls-style-skill-'));t.after(()=>rm(skill,{recursive:true,force:true}));
+ await mkdir(join(skill,'references'));
+ for(const file of ['SKILL.md','references/screen-checkpoints.md','references/prompt-templates.md','references/workflow-state.md','references/output-contract.md'])
+  await writeFile(join(skill,file),'change-ui-style 受控规则 '+file);
+ const wakes=[],f=await nativeFixture(t,{visualStyleSkillDirectory:skill,codex:{...verifiedBusinessHost,
+  async verifyHostAccess(input){const access=await verifiedBusinessHost.verifyHostAccess(input);return {...access,files:access.files.filter(file=>file.path!==input.input.batchStyle?.base?.path)};},
+  transport:{async submit(){assert.fail('批量换风格沿原主聊天');},async wake(notice){wakes.push(notice);return {accepted:true};}}}});
+ assert.equal((await connectRole(f,'planning','batch-style-plan')).operation.state,'ready');
+ const base='/api/projects/'+f.project.id,path=base+'/batch-visual',png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const files=['引导','Loading','底图','独立页'].map(name=>({name,bytes:labeledPng(png,name)}));
+ const {batch}=await f.call(base+'/image-import-batches',{operationId:'style-plan-fixture',sourceKind:'files',entries:files.map(({name,bytes},i)=>({id:`page-${i}`,name:name+'.png',relativePath:name+'.png',size:bytes.length}))});
+ for(const [{name,bytes},i] of files.map((file,i)=>[file,i]))assert.equal((await f.call(base+'/image-import-items',{batchId:batch.id,itemId:`page-${i}`,base64:bytes.toString('base64')})).item.status,'imported',name);
+ const refs=await Promise.all(['风格','结构'].map(name=>f.call(base+'/references',{name:name+'.png',role:'style',png:labeledPng(png,name).toString('base64'),includeReferenceId:true})));
+ assert.ok(refs.every(item=>item.httpStatus===200&&item.referenceId));
+ const settings={visualRequirements:'换为暗金风格',creationControls:{style:'change',layout:'change'},scope:'每页一张',maxCalls:1,stopCondition:'得到一张即停止',
+  referenceBindings:refs.map((ref,i)=>({referenceId:ref.referenceId,purpose:i===0?'style':'layout',scope:'整个界面'}))};
+ assert.equal((await f.call(path+'/settings',{batchId:batch.id,settings})).httpStatus,200);
+ const {review}=await f.call(path+'/review',{batchId:batch.id,mode:'direct',itemIds:files.map((_,i)=>`page-${i}`),
+  ...(baseline==='通过'?{canvasOperationId:'00000000-0000-0000-0000-000000000016',canvasSettings:settings}:{})});
+ const input={batchId:batch.id,reviewId:review.id};
+ assert.equal((await f.call(path+'/approve',{...input,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控逐页审批'})).httpStatus,200);
+ const wait=async predicate=>{for(let i=0;i<150;i++){const value=await predicate();if(value)return value;await new Promise(resolve=>setTimeout(resolve,15));}assert.fail('受控工作流等待超时');};
+ const claim=async(notice,editor=f)=>{const {url,sessionToken,...selectors}=notice.currentSessionClaim;const receipt=await editor.call(new URL(url).pathname,selectors,{Authorization:'Bearer '+sessionToken});assert.equal(receipt.claimGranted,true,JSON.stringify(receipt));return {receipt,selectors,sessionToken,envelope:JSON.parse((await readFile(receipt.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1])};};
+ assert.equal((await f.call(path+'/advance',input)).httpStatus,200);
+ const {envelope,receipt:planReceipt}=await claim(await wait(()=>wakes[0]));
+ assert.equal(planReceipt.batchStylePlan,true);
+ assert.equal(envelope.context.kind,'batch-style-plan');
+ assert.equal(envelope.context.maxCalls,0);
+ assert.deepEqual(envelope.context.pages.map(page=>page.name),files.map(item=>item.name+'.png'));
+ assert.match(envelope.text,/change-ui-style/);
+ assert.equal((await f.call(base)).visualDrafts.attempts.length,0);
+ const management=(await f.call(path+'/management')).reviews[0];assert.equal(management.status,'planning');assert.equal(management.canCancel,true);assert.equal(management.callsUsed,0);
+ if(baseline==='通过'){
+  const ui=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>ui.dispose());
+  if(!ui.$('#project-onboarding').hidden)await ui.click('#project-onboarding-later');
+  await ui.click('#batch-tasks-button');
+  const card=ui.$('#batch-task-list').querySelector('article');
+  assert.match(card.children[1].textContent,/正在逐页规划/);assert.match(card.children[3].textContent,/尚未生图/);
+  await ui.click('#batch-task-view-'+review.id);assert.match(ui.$('#batch-visual-next-step').textContent,/底图依赖，尚未生图/);
+  await ui.click('#batch-visual-back');assert.equal(ui.$('#batch-tasks-button').getAttribute('aria-current'),'true');
+  await ui.dispose();
+ }
+ assert.equal((await f.call(path+'/advance',input)).httpStatus,200);
+ assert.equal(wakes.length,1);
+ const [guide,loading,foundation,independent]=envelope.context.pages;
+ const specs=[{kind:'guide_overlay',family:'战役',basePageId:foundation.pageId,current:['白手指指向布阵','前往布阵'],lower:['底栏和开始游戏'],changes:['蒙层和布阵高亮区域']},
+  {kind:'loading',family:'加载',current:['三名士兵','满格加载条','健康游戏忠告']},
+  {kind:'full_screen_base',family:'战役',current:['开始游戏','底栏布阵']},
+  {kind:'full_screen_base',family:'独立页',current:['独立入口']}];
+ if(baseline==='缺底图'){delete specs[0].basePageId;specs[0].blockedReason='本批没有对应的战役底图。';}
+ const pages=[guide,loading,foundation,independent].map((page,i)=>({pageId:page.pageId,sourceSha256:page.source.sha256,shared:[],lower:[],occluded:[],changes:[],style:'暗金细边',...specs[i]}));
+ const reply=(pages,editor=f)=>editor.call(new URL(envelope.callback.url).pathname,{requestId:envelope.requestId,targetThreadId:currentThread,status:'completed',response:'已逐图核对并规划',source:{host:'local',interface:'controlled style plan',responseId:'batch-style-plan'},result:{planDigest:envelope.context.planDigest,imageCalls:0,pages}},{Authorization:'Bearer '+envelope.callback.token});
+ if(baseline==='规划时取消'){
+  await f.close();const cold=await f.reopen();
+  assert.equal((await cold.call(base+'/open',{onlyIfClosed:true})).httpStatus,200);
+  assert.equal((await cold.call(path+'/cancel',{...input,confirmed:true})).httpStatus,200);
+  assert.equal((await reply(pages,cold)).httpStatus,409);
+  assert.equal((await cold.call(path+'/management')).reviews[0].status,'cancelled');assert.equal(wakes.length,1);
+  return;
+ }
+ assert.equal((await reply(pages.slice(1))).httpStatus,409);
+ assert.equal((await reply([{...pages[0],blockedReason:undefined,basePageId:loading.pageId},...pages.slice(1)])).httpStatus,409);
+ assert.equal(wakes.length,1);
+ assert.equal((await reply(pages)).httpStatus,200);
+ const first=await claim(await wait(()=>wakes[1]));
+ assert.equal(first.envelope.context.pageId,loading.pageId);
+ assert.match(first.envelope.context.parameters.prompt,/健康游戏忠告/);
+ assert.match(first.envelope.context.parameters.prompt,/设置.*入口|新增.*入口/);
+ assert.deepEqual(first.envelope.context.canvasReview.images.map(image=>image.purpose),['layout-source','style','layout']);
+ assert.equal(first.envelope.context.parameters.referenced_image_paths[0],loading.source.path);
+ assert.match(first.envelope.context.canvasReview.checks.find(check=>check.id==='page-specification').requirement,/健康游戏忠告/);
+ const waiting=(await f.call(path)).batches[0].reviews[0].members.find(m=>m.source.pageId===guide.pageId);
+ assert.equal(waiting.status,baseline==='缺底图'?'blocked':'awaiting-base');
+ if(baseline==='缺底图'){assert.match(waiting.error,/没有.*底图/);return;}
+ const send=(job,event,editor=f)=>editor.call(new URL(job.envelope.callback.url).pathname,{requestId:job.envelope.requestId,targetThreadId:currentThread,...event},{Authorization:'Bearer '+job.envelope.callback.token});
+ assert.equal((await send(first,{status:'failed',error:'受控结束 Loading，未生图'})).httpStatus,200);
+ const baseJob=await claim(await wait(()=>wakes[2])),c=baseJob.envelope.context;
+ assert.equal(c.pageId,foundation.pageId);
+ const ack=await f.call(f.base+'/acknowledge',{...baseJob.selectors,sessionId:baseJob.receipt.sessionId,sha256:baseJob.receipt.handoff.sha256},{Authorization:'Bearer '+baseJob.sessionToken});
+ assert.equal(ack.httpStatus,200,ack.error);
+ for(const result of [directVisualReserve,directVisualStart])assert.equal((await send(baseJob,{status:'running',result})).httpStatus,200);
+ const permit=await send(baseJob,{status:'running',result:{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters}});
+ assert.equal(permit.application.dispatchGranted,true);
+ const raw=JSON.stringify({image:png.toString('base64')}),sha=value=>createHash('sha256').update(value).digest('hex');
+ await writeFile(c.storage.rawResultPath,raw);
+ const result={projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)}};
+ const {controlledCanvasReview}=await import('../../test-support/visual-review.js');
+ const canvasReview=controlledCanvasReview(c,sha(png));
+ if(baseline==='失败')canvasReview.items['page-specification']={status:'failed',evidence:'没有保留底栏布阵'};
+ const returned=await send(baseJob,{status:'completed',response:'受控底图及审核返回',source:{host:'local',interface:'controlled fixture',responseId:'style-base'},result:{...result,canvasReview}});
+ assert.equal(returned.httpStatus,200,returned.error);
+ const follow=await claim(await wait(()=>wakes[3])),followContext=follow.envelope.context;
+ if(baseline==='失败'){
+  assert.equal(followContext.pageId,independent.pageId);
+  const waiting=(await f.call(path)).batches[0].reviews[0].members[0];assert.equal(waiting.status,'awaiting-base');assert.match(waiting.error,/未通过独立审核/);
+  assert.equal((await f.call(base)).visualDrafts.attempts.some(item=>item.context.pageId===guide.pageId),false);
+  return;
+ }
+ assert.equal(followContext.pageId,guide.pageId);
+ assert.deepEqual(followContext.parameters.referenced_image_paths,[c.storage.candidatePngPath,guide.source.path]);
+ assert.deepEqual(followContext.canvasReview.images.map(image=>image.purpose),['family-base','layout-source']);
+ assert.match(followContext.parameters.prompt,/第 1 张是已验收的同族底图/);
+ assert.match(followContext.parameters.prompt,/白手指指向布阵.*前往布阵/);
+ assert.match(followContext.canvasReview.checks.find(check=>check.id==='page-specification').requirement,/蒙层和布阵高亮区域/);
+ assert.equal(wakes.length,4);
+ if(baseline==='底图变化'){
+  await writeFile(c.storage.candidatePngPath,labeledPng(png,'底图已变化'));
+  const ack=await f.call(f.base+'/acknowledge',{...follow.selectors,sessionId:follow.receipt.sessionId,sha256:follow.receipt.handoff.sha256},{Authorization:'Bearer '+follow.sessionToken});
+  assert.equal(ack.httpStatus,200,ack.error);
+  for(const result of [directVisualReserve,directVisualStart])assert.equal((await send(follow,{status:'running',result})).httpStatus,200);
+  const denied=await send(follow,{status:'running',result:{operation:'claim-dispatch',attemptId:followContext.attemptId,inputDigest:followContext.inputDigest,parameters:followContext.parameters}});
+  assert.equal(denied.status,'failed',denied.error);assert.equal(denied.application.dispatchGranted,false);assert.match(denied.error,/原图|底图|原始/);
+  assert.equal((await f.call(path)).batches[0].reviews[0].members[0].callsUsed,0);
+  const next=await claim(await wait(()=>wakes[4]));assert.equal(next.envelope.context.pageId,independent.pageId);
+ }
 });
 
 for(const outcome of ['按时回写','领取后超时','未领取'])test('批量主聊天检查区分领取与执行时限：'+outcome,async t=>{

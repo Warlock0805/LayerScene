@@ -64,6 +64,40 @@ async function quickBatch(f,{itemIds=['a','b'],maxCalls=3,requirements='按暗�
  return review;
 }
 
+test('分步批量调整布局逐页保护原图内容，参考串入须通过不了独立审核及选用',async t=>{
+ const f=await fixture(t),{call,base,batchId}=f;
+ const project=await call(base+'/references',{name:'风格界面.png',role:'style',png:labeledPng(f.png,'style').toString('base64')});
+ const referenceId=project.referencePlanning.references.at(-1).id;
+ const settings={...f.settings,visualRequirements:'改成横版，所有文字按参考修改',creationControls:{style:'change',layout:'change',text:'change',layoutRequirements:'横版中间显示设置弹窗'},referenceBindings:[{referenceId,purpose:'style',scope:'整个界面'}]};
+ await call(base+'/batch-visual/settings',{batchId,settings});
+ const {review}=await call(base+'/batch-visual/review',{batchId,itemIds:['a','b'],mode:'direct'});
+ const target={batchId,reviewId:review.id};
+ await call(base+'/batch-visual/approve',{...target,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控逐图审核确认'});
+ await call(base+'/batch-visual/advance',target);
+ assert.equal(f.envelopes.length,2);
+ const [a,b]=f.envelopes;
+ for(const {context:c} of [a,b]){
+  assert.match(c.parameters.prompt,/本页原图.*唯一.*功能、文案和状态/);
+  assert.match(c.parameters.prompt,/只借鉴配色、材质、边框和字形/);
+  assert.doesNotMatch(c.parameters.prompt,/按新题材重做标题|允许示例数字不同/);
+  assert.equal(c.parameters.referenced_image_paths[0],c.structureReference.path);
+  assert.equal(c.canvasReview.checks.find(check=>check.id==='source-content').blocking,true);
+ }
+ assert.notEqual(a.context.structureReference.sha256,b.context.structureReference.sha256);
+ await completeAndReviewBatch({...f,envelopes:[a]},{items:{'source-content':{status:'failed',evidence:'来自风格图的征兵入口重现两次'}}});
+ await completeAndReviewBatch({...f,envelopes:[b]});
+ const {members}= (await call(base+'/batch-visual')).batches[0].reviews[0];
+ for(const [member,status] of [[members[0],'failed'],[members[1],'pass']])assert.equal(member.candidates[0].canvasReview.status,status);
+ const ui=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>ui.dispose());
+ await ui.click('#batch-tasks-button');await ui.click('#batch-task-view-'+review.id);
+ assert.equal(ui.$('#batch-visual-candidate-a').children[1].disabled,true);
+ assert.equal(ui.$('#batch-visual-candidate-b').children[1].disabled,false);
+ assert.equal(ui.$('#batch-visual-result-a').disabled,false);
+ const select=member=>call(base+'/batch-visual/select',{...target,confirmed:true,confirmationEvidence:'受控候选选择',selections:[{itemId:member.itemId,candidateId:member.candidates[0].id}]});
+ await assert.rejects(select(members[0]),{status:409});
+ assert.equal((await select(members[1])).review.members[1].selection.candidateId,members[1].candidates[0].id);
+});
+
 test('左侧批量任务可打开原批次、取消并修改、返回列表和提交新批次',async t=>{
  const f=await fixture(t),older=await quickBatch(f),newer=await quickBatch(f,{itemIds:['b'],maxCalls:2,requirements:'浅绿铜器'});
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
@@ -237,8 +271,9 @@ test('批量生图从导入批次选择处理方式后一次点击，逐张放�
   assert.equal(context.approval.maxCalls,5);
   assert.equal(context.approval.autoRepair,true);
   assert.equal(context.input.creationControls.layout,'change');
+  assert.match(context.input.visualRequirements,/仅调整.*沿用原图外观/);
   assert.ok(context.canvasReview);
-  assertVisualFinishPrompt(context.parameters.prompt);
+  assertVisualFinishPrompt(context.parameters.prompt,{layoutOnly:true});
  }
  await completeAndReviewBatch({...f,envelopes:f.envelopes.slice(0,1)},{review:false,host:binding.host});
  await page.poll();
@@ -460,7 +495,7 @@ test('批量总览冻结逐图覆盖并一次确认独立额度，后改设置�
  assert.equal(submitted.review.members.length,2);assert.equal(new Set(submitted.review.members.map(m=>m.approvalId)).size,2);
  await new Promise(r=>setImmediate(r));assert.equal(f.envelopes.length,2);
  assert.ok(f.envelopes[0].context.parameters.prompt.includes('水彩暖色'));assert.ok(f.envelopes[1].context.parameters.prompt.includes('石雕冷色'));
- for(const {context} of f.envelopes)assertVisualFinishPrompt(context.parameters.prompt);
+ for(const {context} of f.envelopes)assertVisualFinishPrompt(context.parameters.prompt,{layoutOnly:context.input.creationControls.layout==='change'});
  assert.equal(f.envelopes[0].context.input.creationControls.text,'change');assert.match(f.envelopes[0].context.parameters.prompt,/将按钮文案改为立即领取/);
  await call(base+'/batch-visual/settings',{batchId,settings:{...settings,visualRequirements:'金色'},overrides:{}});
  await call(base+'/batch-visual/advance',{batchId,reviewId:review.id});assert.equal(f.envelopes.length,2);
@@ -996,5 +1031,6 @@ test('已有满意风格自动进入直接批量，风格选择不新增批准�
   assert.equal(context.savedStyle.id,style.id);
   assert.deepEqual(context.styleReferences.map(reference=>reference.sha256),style.references.map(reference=>reference.sha256));
   assert.match(context.parameters.prompt,/水彩/);
+  assert.match(context.parameters.prompt,/只借鉴配色、材质、边框和字形/);
  }
 });

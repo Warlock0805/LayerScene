@@ -10,11 +10,12 @@ const expectedFinishPrompt=[
  '主体保留体积明暗、结构转折和接触阴影。同类控件统一光照、描边和投影，各种材质保留实际尺寸下可辨的纹理、反光和边缘软硬。',
  '精简无关碎纹、多余叠框和重复亮边。装饰服务于功能识别、风格表达或状态反馈，集中在少数关键位置，省略无关建筑、道具、浮雕、粒子和光轨。',
  '主要视觉焦点保留细致刻画，最强高光优先服务主操作、选中态和重要反馈。',
-].join('');
+];
 
-export function assertVisualFinishPrompt(prompt){
- assert.ok(prompt.endsWith('\n\n'+expectedFinishPrompt),'实际生图提示词末尾包含完整默认成品感规则');
- assert.equal(prompt.split(expectedFinishPrompt).length-1,1,'同一实际请求仅带一份完整默认规则');
+export function assertVisualFinishPrompt(prompt,{layoutOnly=false}={}){
+ const expected=layoutOnly?'按游戏内实际显示尺寸绘制。'+expectedFinishPrompt.slice(3).join(''):expectedFinishPrompt.join('');
+ assert.ok(prompt.endsWith('\n\n'+expected),'实际生图提示词末尾包含适用的默认成品感规则');
+ assert.equal(prompt.split(expected).length-1,1,'同一实际请求仅带一份默认规则');
  assert.doesNotMatch(prompt,/在已有逐项审核的流程里/);
 }
 

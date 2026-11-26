@@ -15,6 +15,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
  const data=()=>state.batches.find(b=>b.batchId===batchId);
  const currentReview=()=>data()?.reviews.find(r=>r.id===reviewId)??data()?.reviews.at(-1);
  const adopted=m=>m.candidates?.some(c=>c.id===m.selection?.candidateId);
+ const selectable=(review,candidate)=>!review?.workflowVersion||candidate.canvasReview?.status==='pass';
  const key=()=>projectId+':'+batchId;
  const candidateKey=r=>`layerscene-batch-visual-candidates-${projectId}-${batchId}-${r.id}`;
  function pending(r){const k=candidateKey(r);if(!candidateDrafts.has(k)){let value;try{value=JSON.parse(localStorage.getItem(k)??'{}');}catch{}candidateDrafts.set(k,value&&typeof value==='object'?value:{});}return candidateDrafts.get(k);}
@@ -27,6 +28,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
    if(!matchesScope(scope)||currentReview()?.id!==review)throw new Error('原批次总览已切换，请返回原范围核对');
    const member=currentReview().members.find(member=>member.itemId===m.itemId);
    if(!member?.candidates.some(c=>c.id===value.candidateId))throw new Error('候选不属于原总览图项与批准，请重新核对');
+   if(!member.candidates.some(c=>c.id===value.candidateId&&selectable(currentReview(),c)))throw new Error('本图通过独立审核后才可选用');
    stageCandidate(currentReview(),m.itemId,value.candidateId);
   }});
  }
@@ -63,6 +65,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
  });
  const generate=button('为所选界面生图','generate',generateSelected);generate.className='primary';
  const quickMethod=el('select',null,'quick-method'),quickRequirements=el('textarea',null,'quick-requirements');
+ const layoutHint=el('p','保留各页原图的功能、文案和状态。风格参考只用于配色、材质、边框和字形。','layout-hint');
  const quickBudget=el('input',null,'quick-budget'),quickBudgetHint=el('p',null,'quick-budget-hint');
  quickBudget.type='number';quickBudget.min=1;quickBudget.max=20;quickBudget.step=1;
  quickBudget.setAttribute('aria-describedby',quickBudgetHint.id);
@@ -141,9 +144,9 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   try{
    const {review:after}=await request('advance',{reviewId:r.id});
    const checked=after.members.filter(m=>waiting.has(m.itemId));
-   const submitted=checked.filter(m=>m.submittedAt).length,remaining=checked.filter(canSubmit).length;
-   const unconfirmed=checked.length-submitted-remaining;
-   submissionMessage(`本次已提交 ${submitted} 项。${remaining?`还有 ${remaining} 项尚未提交。`:''}${unconfirmed?`有 ${unconfirmed} 项需核对状态。`:''}可在对应图项查看详情。`);
+   const scheduled=checked.filter(m=>m.status==='scheduled').length,submitted=checked.filter(m=>m.submittedAt).length,remaining=checked.filter(canSubmit).length;
+   const unconfirmed=checked.length-submitted-scheduled-remaining;
+   submissionMessage(`${scheduled?'本批图项已加入叠境队列，将依次送往主聊天。':`本次已提交 ${submitted} 项。`}${remaining?`还有 ${remaining} 项尚未提交。`:''}${unconfirmed?`有 ${unconfirmed} 项需核对状态。`:''}可在对应图项查看详情。`);
    paintResults();schedule();
   }catch(error){
    if(!matchesScope(scope))return;
@@ -153,6 +156,12 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
  }
  const choose=button('一次明确选用所选候选','select',async()=>{const selections=[];for(const select of results.querySelectorAll('select'))if(select.value)selections.push({itemId:select.dataset.itemId,candidateId:select.value});if(!selections.length)throw new Error('请先选择至少一个图项的候选');await request('select',{reviewId:currentReview().id,selections,confirmed:true,confirmationEvidence:'用户在批次总览预览比较后，明确点击一次选用所选各图候选'});status.textContent='所选视觉稿已采用并保存，可从组件制作明确开始分析。';paintResults();});
  let visibleStep='settings';const steps=el('nav'),stepButtons={},next=el('p',null,'next-step'),settingsStage=el('section',null,'settings-stage'),inspection=el('section',null,'overview-stage'),settingsTitle=el('h3','选择界面','settings-title'),stageTitle=el('h3',null,'stage-title'),approvalActions=el('div'),executionActions=el('div');settingsTitle.tabIndex=stageTitle.tabIndex=-1;
+ const interruptedActions=el('div'),openInterruptedChat=el('a','打开主聊天','open-interrupted-chat');
+ const resumeInterrupted=button('已恢复队列，继续派发','resume-interrupted',async()=>{
+  await request('resume',{reviewId:currentReview().id,confirmed:true});
+  status.textContent='正在核对主聊天并继续派发本批。';paintResults();schedule();
+ });
+ interruptedActions.append(openInterruptedChat,resumeInterrupted);
  steps.className='visual-steps';steps.setAttribute('aria-label','批量创作步骤');settingsStage.className=inspection.className='batch-visual-stage';
  for(const [id,label]of [['settings','1 · 设置'],['approval','2 · 总览确认'],['execution','3 · 制作与结果选用']]){const n=button(label,'step-'+id,()=>{visibleStep=id;showStep();});stepButtons[id]=n;steps.append(n);}
  const advanced=el('section',null,'stepped-settings');
@@ -165,17 +174,18 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
  advanced.append(form,review);
  const requirements=el('section',null,'requirements');
  requirements.className='card';
- requirements.append(el('h3','图片与创作要求'),field('布局控制',quickMethod),field('选用全局风格',savedStyle),stylePreview,
+ requirements.append(el('h3','图片与创作要求'),field('布局控制',quickMethod),layoutHint,field('选用全局风格',savedStyle),stylePreview,
   field('创作或修改要求（可选）',quickRequirements),quickBudgetField,quickBudgetHint,generate,enterStepped,returnQuick,advanced);
  settingsStage.append(settingsTitle,field('界面排序',sort),items,requirements,history);
  approvalActions.append(el('p','核对上方各图的生效设置、来源、范围与额度，再一次确认本总览。'),approve);
  const manualAdoption=el('div');manualAdoption.append(el('h4','预览并明确选用结果'),el('p','在上方各图选择需要采用的候选，再一次明确选用。'),choose,adoptDirection);
  executionActions.append(advance,submission,submissionPreflight,manualAdoption);
  inspection.append(stageTitle,summary,direction,results,approvalActions,executionActions);
- root.append(heading,back,status,field('创作数量范围',range),steps,next,settingsStage,inspection);
+ root.append(heading,back,status,field('创作数量范围',range),steps,next,interruptedActions,settingsStage,inspection);
  function updateActions(){
   const r=currentReview(),candidates=r?.members.some(m=>m.candidates?.length),unknown=r?.members.some(m=>m.status==='unknown');
   const d=drafts.get(key()),quick=!!r?.canvasOperationId,placed=quick?r.members.filter(m=>m.candidates?.some(c=>c.canvasPlacement)).length:0;
+  layoutHint.hidden=quickMethod.value!=='change';
   range.disabled=openHistory.disabled=savedStyle.disabled=busy;
   adoptDirection.hidden=r?.phase!=='representative'||!!r.adoption||!!r.cancelledAt;adoptDirection.disabled=busy||!r?.members[0]?.selection;approve.disabled=busy||!r||!!r.confirmedAt||!!r.cancelledAt;advance.disabled=busy||!r?.confirmedAt||!!r.cancelledAt||checkingReviewId===r.id||!r.members.some(canSubmit);choose.disabled=busy||!candidates;
   const styleId=d?.settings.savedStyleId;
@@ -199,6 +209,14 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   stepButtons.settings.disabled=busy;stepButtons.approval.disabled=busy||!r;stepButtons.execution.disabled=busy||!r?.confirmedAt;
   for(const n of results.querySelectorAll('select'))n.disabled=busy||visibleStep!=='execution';
   if(!quick)next.textContent=!r?'':!r.confirmedAt?'下一步：在总览核对所选图项、范围与总额度，然后一次确认。':unknown?'下一步：核对原请求的未知结果；原请求和额度继续保留。':r.members.length&&r.members.every(adopted)?(r.phase==='representative'&&!r.adoption?'下一步：明确采用代表方向，再核对剩余界面的范围与预算。':'所选各图的采用结果已保存，可从组件制作明确开始分析。'):candidates?r.members.some(adopted)?'下一步：预览其余图项候选，选择后一次明确选用。':'下一步：预览各图候选，选择后一次明确选用。':'下一步：提交已确认图项；已有请求可在此核对进度，也可返回画布。';
+  const scheduled=r?.members.filter(m=>m.status==='scheduled').length;
+  const interrupted=!r?.cancelledAt&&r?.dispatchQueue?.interruption;
+  if(r?.dispatchQueue?.error)next.textContent=r.dispatchQueue.error;
+  else if(interrupted)next.textContent=`Codex 主聊天的最近回合已中断。有 ${scheduled} 项仍在叠境等待。请打开主聊天，若 Codex 的队列显示暂停，点「继续」。`;
+  else if(scheduled)next.textContent=unknown?`请先核对已派发的原请求。另有 ${scheduled} 项在叠境等待派发。`:`有 ${scheduled} 项在叠境排队，会依次提交给主聊天。`;
+  interruptedActions.hidden=visibleStep==='settings'||!interrupted||!!r?.dispatchQueue?.error;
+  resumeInterrupted.disabled=busy;
+  if(interrupted)openInterruptedChat.setAttribute('href',`codex://threads/${interrupted.threadId}`);
   if(r?.cancelledAt)next.textContent='批量任务已取消。已有成果保留，已获生图许可的返回将保留为候选。';
   next.hidden=visibleStep==='settings'||!next.textContent;
  }
@@ -221,7 +239,8 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   const {visualRequirements,savedStyleId,creationControls}=d.settings;
   const canUseDefault=creationControls.style==='change'&&!savedStyleId&&
    !d.settings.referenceBindings?.some(binding=>binding.purpose==='style'&&binding.scope==='整个界面');
-  const requirements=visualRequirements.trim()||(canUseDefault?'更新配色与视觉质感，保留原图的功能、文字和信息层级。':'');
+  const fallback=creationControls.layout==='change'?'仅调整现有元素的排布，沿用原图外观。':'更新配色与视觉质感，保留原图的功能、文字和信息层级。';
+  const requirements=visualRequirements.trim()||(canUseDefault?fallback:'');
   return {...d.settings,visualRequirements:requirements,creationControls:{...creationControls,
    layoutRequirements:creationControls.layout==='change'?creationControls.layoutRequirements??'':''}};
  }
@@ -305,20 +324,25 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
    items.append(card);itemEditors.set(item.id,{selected});
   }
  }
- const labels={review:'待确认',approved:'已确认，尚未提交',submitting:'正在提交',queued:'已排队，尚未实际开始',running:'正在执行',dispatched:'已领取实际调用，等待原返回',completed:'已完成，等待明确选用',failed:'本项失败，核对原因后继续',closed:'已结束等待，未生图',unknown:'结果未知，先核对原请求'};
+ const labels={review:'待确认',approved:'已确认，尚未提交',scheduled:'在叠境排队，尚未派发',submitting:'正在提交',queued:'已排队，尚未实际开始',running:'正在执行',dispatched:'已领取实际调用，等待原返回',completed:'已完成，等待明确选用',failed:'本项失败，核对原因后继续',closed:'已结束等待，未生图',unknown:'结果未知，先核对原请求'};
  function paintResults(){
   const r=currentReview(),selected=r?pending(r):{};results.replaceChildren();direction.replaceChildren();direction.hidden=!r?.representative;if(r?.representative){const basis=r.representative,image=el('img');image.src=`/api/projects/${projectId}/visual-images/${basis.candidateId}`;image.alt=`已采用代表方向：${basis.name} · 版本 ${basis.version}`;image.style.width='100%';image.style.height='220px';image.style.objectFit='contain';image.className='batch-visual-preview';const details=el('details');details.append(el('summary','代表方向来源版本'),el('p',JSON.stringify(basis)));direction.append(el('h4',`已采用代表方向：${basis.name} · 版本 ${basis.version}`),image,details);}
   summary.textContent=r?`${r.phase==='representative'?'代表界面':r.phase==='remaining'?'剩余界面':r.phase==='saved-style'?'已有满意风格':'直接批量'} · ${r.confirmedAt?'已确认':'待确认'} · ${r.members.length} 张图 · 总调用上限：${r.totalMaxCalls}；每图额度分别分配，原调用记录保留。${r.phase==='representative'?`剩余 ${r.plannedItemIds.length-1} 张图，采用方向后另行核对范围与预算。`:r.representative?`风格依据：${r.representative.name} · 版本 ${r.representative.version}；各图功能与布局独立保留。`:''}`:'尚未生成逐图总览。';
   summary.hidden=!!r?.canvasOperationId;
   for(const m of ordered(r?.members??[])){
    const card=el('article');card.className='card batch-visual-result';const original=el('img');
+   const retry=m.canRetry&&button('重试此图','retry-'+m.itemId,async()=>{
+    await request('retry',{reviewId:r.id,itemId:m.itemId,requestId:m.requestId,confirmed:true});
+    submissionMessage(`已将「${m.name}」重新加入本批队列，沿用原需求和剩余生图次数。`);
+    paintResults();schedule();
+   });
    original.src=pageScope()?`/api/projects/${projectId}/references/${m.source.referenceId}`:
     `/api/projects/${projectId}/image-import-source/${batchId}?itemId=${encodeURIComponent(m.itemId)}`;
    original.alt='原图：'+m.name;original.className='batch-visual-preview';
    if(r.canvasOperationId){
     const placed=m.candidates?.find(c=>c.canvasPlacement);
     const latest=m.candidates?.at(-1),limit=r.autoRepair&&m.effective?`已用 ${m.callsUsed} / ${m.effective.maxCalls} 次。 `:'';
-    let message=m.error??labels[m.status]??m.status;
+    let message=m.error??(m.waitingForReceipt?'正在等待主聊天签收，生图尚未开始。':labels[m.status]??m.status);
     if(placed)message='已放入对应画布';
     else if(m.repairPending)message='独立审核发现阻断项，正在准备自动修订。';
     else if(m.status==='completed'&&latest)message=latest.autoRepairFailure||
@@ -332,12 +356,14 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
       prefix:'batch-visual-original-'+m.itemId,isCurrent:()=>visible&&matchesScope(target),refresh}));
      card.append(requestControls.get(k));
     }
+    if(retry)card.append(retry);
     if(!placed&&!m.repairPending&&latest&&['completed','failed','closed'].includes(m.status))
      card.append(button('查看原结果','result-'+m.itemId,()=>viewCandidate(r,m,m.candidates.at(-1).id)));
     results.append(card);continue;
    }
    const source=el('details');source.append(el('summary','来源版本与冻结要求'),el('p',JSON.stringify(m.source)),el('p',JSON.stringify(m.input)));
-   card.append(el('h3',m.name),original,el('p',`${adopted(m)?'已采用，可供后续分析':labels[m.status]??m.status}${m.error?'：'+m.error:''}${m.execution?.queueReason?'；'+m.execution.queueReason:''}`),el('p',`风格：${m.input.creationControls.style==='change'?'修改':'保留'}；${m.input.visualRequirements}。布局：${m.input.creationControls.layout==='change'?'修改':'保留'}；${m.input.creationControls.layoutRequirements}`),el('p',`设置来源：${r.overrides[m.itemId]?'本图覆盖':'统一设置'}`),el('p',`细节目标：${m.input.detailTarget?.description??'整体创作'}`),el('p',`功能与内容：${m.input.functions}；目标：${m.input.width} × ${m.input.height}`),el('p',`范围：${m.effective.scope}；每图调用上限：${m.effective.maxCalls}；已调用：${m.callsUsed??0}；停止条件：${m.effective.stopCondition}`),el('p',`参考：${m.input.savedStyle?.name??''} ${(m.input.referenceBindings??[]).map(b=>`${b.reference?.name??b.referenceId} / ${b.purpose} / ${b.scope}`).join('；')}`),source);
+   const status=m.waitingForReceipt?'正在等待主聊天签收，生图尚未开始':`${labels[m.status]??m.status}${m.execution?.queueReason?'；'+m.execution.queueReason:''}`;
+   card.append(el('h3',m.name),original,el('p',`${adopted(m)?'已采用，可供后续分析':status}${m.error?'：'+m.error:''}`),el('p',`风格：${m.input.creationControls.style==='change'?'修改':'保留'}；${m.input.visualRequirements}。布局：${m.input.creationControls.layout==='change'?'修改':'保留'}；${m.input.creationControls.layoutRequirements}`),el('p',`设置来源：${r.overrides[m.itemId]?'本图覆盖':'统一设置'}`),el('p',`细节目标：${m.input.detailTarget?.description??'整体创作'}`),el('p',`功能与内容：${m.input.functions}；目标：${m.input.width} × ${m.input.height}`),el('p',`范围：${m.effective.scope}；每图调用上限：${m.effective.maxCalls}；已调用：${m.callsUsed??0}；停止条件：${m.effective.stopCondition}`),el('p',`参考：${m.input.savedStyle?.name??''} ${(m.input.referenceBindings??[]).map(b=>`${b.reference?.name??b.referenceId} / ${b.purpose} / ${b.scope}`).join('；')}`),source);
    card.append(el('p',`提交：${m.submittedAt??'尚未提交'}；实际开始：${m.execution?.startedAt??'尚未开始'}；结束：${m.execution?.endedAt??'尚未结束'}`));
    if(m.requestId&&(m.submittedAt||['submitting','queued','running','dispatched','unknown'].includes(m.status))){
     const target={projectId,batchId};
@@ -346,10 +372,15 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
      prefix:'batch-visual-original-'+m.itemId,isCurrent:()=>visible&&matchesScope(target),refresh}));
     card.append(requestControls.get(key));
    }
+   if(retry)card.append(retry);
    const choice=el('select',null,'candidate-'+m.itemId);choice.dataset.itemId=m.itemId;const empty=el('option','暂不选用此项');empty.value='';choice.append(empty);
    const candidateLabel=id=>{const index=(m.candidates??[]).findIndex(c=>c.id===id),candidate=m.candidates?.[index];return candidate?`版本 ${index+1} · ${new Date(candidate.createdAt).toLocaleString()}`:'历史候选';};
-   for(const c of m.candidates??[]){const image=el('img');image.src=`/api/projects/${projectId}/visual-images/${c.id}`;image.alt='候选：'+m.name;image.className='batch-visual-preview';card.append(image);source.append(el('p',`${candidateLabel(c.id)} · 候选 ${c.id}`));const o=el('option',candidateLabel(c.id));o.value=c.id;choice.append(o);}
-   choice.value=Object.hasOwn(selected,m.itemId)?(m.candidates?.some(c=>c.id===selected[m.itemId])?selected[m.itemId]:''):(adopted(m)?m.selection.candidateId:'');choice.onchange=()=>stageCandidate(r,m.itemId,choice.value);const view=button('查看与修订本图候选','result-'+m.itemId,()=>viewCandidate(r,m,choice.value||m.candidates.at(-1)?.id)),candidateStatus=el('p',m.candidates?.length?'可在同一候选界面比较与修订，选择本图待选候选后返回；在此总览一次明确选用。':m.submittedAt||m.status==='unknown'?'候选尚未保存，可在本图核对原请求。':m.approvalId?'本图已确认范围与预算，可提交生成。':'本图尚未确认范围与预算，且没有已保存候选；请先明确确认并提交。','candidate-status-'+m.itemId);view.disabled=!m.candidates?.length;view.setAttribute('aria-describedby',candidateStatus.id);card.append(field('本图待选候选（在总览一次选用）',choice),candidateStatus,el('p',m.selection?`已采用 ${candidateLabel(m.selection.candidateId)}，可供后续分析`:'生成结果保留为候选，等待明确选用'),view,button('打开对应界面','page-'+m.itemId,()=>{onPage(m.source.pageId);onBack();}));results.append(card);
+   for(const c of m.candidates??[]){const image=el('img');image.src=`/api/projects/${projectId}/visual-images/${c.id}`;image.alt='候选：'+m.name;image.className='batch-visual-preview';card.append(image);source.append(el('p',`${candidateLabel(c.id)} · 候选 ${c.id}`));const o=el('option',candidateLabel(c.id));o.value=c.id;o.disabled=!selectable(r,c);if(o.disabled)o.textContent+=c.canvasReview?.status==='failed'?' · 独立审核未通过':' · 独立审核待确认';choice.append(o);}
+   choice.value=Object.hasOwn(selected,m.itemId)?(m.candidates?.some(c=>c.id===selected[m.itemId]&&selectable(r,c))?selected[m.itemId]:''):(adopted(m)?m.selection.candidateId:'');choice.onchange=()=>stageCandidate(r,m.itemId,choice.value);
+   const view=button('查看与修订本图候选','result-'+m.itemId,()=>viewCandidate(r,m,choice.value||m.candidates.at(-1)?.id)),candidateStatus=el('p',m.candidates?.length?
+    (m.candidates.some(c=>selectable(r,c))?'可比较、修订并待选审核通过的候选。':'本图候选须通过独立审核后才能选用。可打开查看审核结果。'):
+    m.status==='scheduled'?'等待叠境派发本图。':m.submittedAt||m.status==='unknown'?'候选尚未保存，可在本图核对原请求。':m.approvalId?'本图已确认范围与预算，可提交生成。':'本图尚未确认范围与预算，且没有已保存候选；请先明确确认并提交。','candidate-status-'+m.itemId);
+   view.disabled=!m.candidates?.length;view.setAttribute('aria-describedby',candidateStatus.id);card.append(field('本图待选候选（在总览一次选用）',choice),candidateStatus,el('p',m.selection?`已采用 ${candidateLabel(m.selection.candidateId)}，可供后续分析`:'生成结果保留为候选，等待明确选用'),view,button('打开对应界面','page-'+m.itemId,()=>{onPage(m.source.pageId);onBack();}));results.append(card);
   }
   showStep();
  }

@@ -4,6 +4,8 @@ import { missingCanvasReviewEvidence, visualPreservationFormDefaults, visualRegi
 
 export const preservationKeys=['layout','text','values','overlay','artwork','changeArea'];
 export const visualDisplayRule='普通展示数值在对应功能处用可读的数字呈现，允许示例数字不同。进度条保留可辨识的进度状态，允许填充比例有轻微变化。提醒放在对应功能区域，可用红点、红色感叹号等样式，区域内的位置、数量和样式可以调整。本次要求或保留规则里明确指定的数值、比例或提醒，按要求执行。';
+export const batchLayoutContentRule='本页原图是唯一内容依据。逐项保留本页功能、文案和状态，包括按钮与入口的名称和数量、奖励、关卡、数值、提醒、选中、锁定以及弹窗和蒙层。调整现有元素的位置、尺寸与间距，保留其含义和信息层级。禁止借用参考图上的文案、数值、按钮、奖励或状态。其他要求涉及替换页面内容时，按本页原图保留。既没有风格参考，也没有明确外观要求时，沿用本页原图外观。';
+export const batchStyleReferenceRule='只借鉴配色、材质、边框和字形；按本页原图决定功能、文案、数值与状态，不复制参考图中的界面内容。';
 const legacyValueRules=['保留未明确要求修改的全部数值','保留原数值','仅按明确要求修改数值','只改本次明确指定的数值'];
 export const visualArtifact=candidate=>candidate?.effective?{...candidate,...candidate.effective}:candidate;
 export function visualCandidateSourceConflict(input,candidate){
@@ -66,7 +68,8 @@ export function assertVisualSource(service,id,input,{candidate,approval}={}){
 }
 export function assertVisualCandidateReviewed(service,id,candidate){
  if(!candidate)return;
- const input=service.current(id).visualDrafts?.attempts.find(a=>a.id===candidate.attemptId)?.context?.input;
+ const context=service.current(id).visualDrafts?.attempts.find(a=>a.id===candidate.attemptId)?.context,input=context?.input;
+ if(context?.approval?.batch&&candidate.canvasReview?.status!=='pass')throw service.editError('本图须通过独立逐项审核后才能选用，请查看审核结论',409);
  const result=candidate.preservationReview,artifact=visualArtifact(candidate);
  if(!result||result.status!=='pass'||result.candidateSha256!==artifact.sha256||result.inputDigest!==candidate.inputDigest||input?.preservation?.region&&!candidate.effective)throw service.editError('视觉稿保留要求未通过实际逐项审核；请核对失败或待确认项后返回修改',409);
 }
@@ -82,9 +85,9 @@ export function visualReviewResult(service,candidate,input,value){
 
 export const canvasRestyleReviewProtocol='canvas-restyle-review-v3';
 
-export function canvasRestyleReview(input,images){
+export function canvasRestyleReview(input,images,{batch=false,lockContent=false}={}){
  const requested=[input.functions,input.visualRequirements,input.creationControls?.instructions,...(input.referenceBindings??[]).map(binding=>binding.notes)].filter(Boolean).join('\n');
- const redrawClauses=requested.split(/[，,。；;！？!?\r\n]|(?:并|同时)(?=保留|维持|沿用|不改)/).filter(clause=>
+ const redrawClauses=lockContent?[]:requested.split(/[，,。；;！？!?\r\n]|(?:并|同时)(?=保留|维持|沿用|不改)/).filter(clause=>
   /重绘|重画|重做|重新绘制|重新设计|重新制作|换风格|改为|改成|换成|替换|调整|修改/.test(clause)&&
   !/^\s*(?:请)?(?:不要|不用|无需|禁止|不改|保留|维持|沿用)/.test(clause));
  const hasStyleReference=images.some(image=>image.purpose==='style');
@@ -94,14 +97,18 @@ export function canvasRestyleReview(input,images){
   {id:'layout',label:regionalLayout?visualRegionalLayoutLabel:'关键控件的位置与尺寸',blocking:true,requirement:regionalLayout?
    `结构参考${visualRegionalLayoutRule}。按参考范围核对区域关系、入口完整性和可读性，指出实质遮挡、区域错置或违反用户明确约束的问题。`:
    adjustsLayout?'依据本次布局要求核对控件布局、相对尺寸、间距、前后层级及可读性。允许重新组织位置，用户明确固定的约束须保留。核对遮挡、入口缺失和实质布局错误。':'按同等显示尺寸对照原图上的设置、资源与状态栏、功能入口、关卡导航、主按钮和底栏等关键控件，以及用户明确要求固定的对象。指出实质位移、缩放、缺失、间距或遮挡变化。同一外框内的轮廓和描边微差，以及保持控件关系的树冠、云雾和远景变化可接受。'},
-  {id:'style',label:hasStyleReference?'参考风格':'视觉风格',blocking:hasStyleReference,requirement:hasStyleReference?'分别对照风格参考和结构参考。风格参考决定其适用范围的配色、材质、字形、图标画法、明暗、背景密度与留白。同一范围有多张参考时以标记 primary 的主要参考为准。外观明显偏离选定风格，例如在两图外观明显不同时仍沿用结构图的画法，须判失败并列出实际观察。已经体现参考风格的细节偏差记为优化建议。':'对照本次风格要求，提出配色、材质、纹样、明暗或边框的具体优化。'},
+  {id:'style',label:hasStyleReference?'参考风格':'视觉风格',blocking:hasStyleReference,requirement:hasStyleReference?(batch?
+   batchStyleReferenceRule+' 对照指定范围内的外观，按实际图像给出证据。':'分别对照风格参考和结构参考。风格参考决定其适用范围的配色、材质、字形、图标画法、明暗、背景密度与留白。同一范围有多张参考时以标记 primary 的主要参考为准。外观明显偏离选定风格，例如在两图外观明显不同时仍沿用结构图的画法，须判失败并列出实际观察。已经体现参考风格的细节偏差记为优化建议。'):'对照本次风格要求，提出配色、材质、纹样、明暗或边框的具体优化。'},
+  ...(batch?[{id:'source-content',label:'本页内容与状态',blocking:true,allowAdvice:false,requirement:(lockContent?batchLayoutContentRule:
+   '逐项核对本页原图上的功能、文案、数值与状态。只接受本图明确授权的改动。')+' 核对风格图中的入口、奖励、文字或数值是否串入本页。发现缺失、重复、替换或串入时判失败并注明位置，无法确认时标待核对。'}]:[]),
   ...[
    [/图标|徽章|按钮图形/,'icons','图标','底板、边框、材质或主体画法存在实质重绘即可通过，保留功能符号和可辨识的轮廓。指定图标的主要画法基本沿用底图时，指出具体漏绘部位。关卡徽章归关卡地块项。'],
    [/关卡|地块|浮岛|关卡节点/,'terrain','关卡地块','分别核对要求重绘的地块和徽章，保留勾、锁等状态符号。具体地块或徽章基本沿用底图时，指出漏绘的节点。'],
    [/士兵|武将|人物|角色/,'characters','士兵与角色','保留角色的功能身份与交互关系，站位按布局控制。要求换题材时，角色和士兵采用新题材的形象、装备与职业表达。功能身份与题材替换归可见功能项，此处核对造型是否实质重绘。'],
    [/字形|字体|字效|(?:文字|文案|数值).{0,20}(?:风格|笔画|材质)|(?:重绘|重画|重做).{0,20}(?:文字|文案)/,'lettering','字形与文案','核对主要文字与用户点名的字形是否有实质重绘。整体字形已落实且文字内容正确时，可读、风格相容的小字仅有笔画或描边微差，记为优化建议。文案替换是否正确归可见功能项。'],
   ].filter(([pattern])=>redrawClauses.some(clause=>pattern.test(clause))).map(([,id,label,requirement])=>({id,label,blocking:true,requirement:'明确要求重绘的目标存在实质漏绘时才判失败。'+requirement})),
-  {id:'requirements',label:'可见功能、文案与其余明确要求',blocking:true,requirement:'核对静态图中的功能入口、功能身份、实际状态和文案。'+reviewDisplayRequirements(input)+'明确换题材时，逐项核对标题与题材文案、角色及士兵、功能图标、关卡地块及徽章、背景是否按新题材实质重做。其中任一适用项目实质沿用旧题材，或者指定文案漏改，须判失败并列出具体位置。重绘手法归各重绘项。点击行为、动画和没有呈现的弹层留待交互验证。'},
+  {id:'requirements',label:'可见功能、文案与其余明确要求',blocking:true,requirement:lockContent?'核对横版或其他本次布局要求是否实现，保留本页原图内容，按用途应用选定风格。':
+   '核对静态图中的功能入口、功能身份、实际状态和文案。'+reviewDisplayRequirements(input)+'明确换题材时，逐项核对标题与题材文案、角色及士兵、功能图标、关卡地块及徽章、背景是否按新题材实质重做。其中任一适用项目实质沿用旧题材，或者指定文案漏改，须判失败并列出具体位置。重绘手法归各重绘项。点击行为、动画和没有呈现的弹层留待交互验证。'},
   {id:'icon-readability',label:'实际尺寸下的图标辨识度',blocking:false,requirement:'以本次要求和选定参考为准，按游戏内实际显示尺寸查看图标的轮廓、大色块及识别细节。指出难以区分的图标位置和原因；范围内没有图标时如实记录。'},
   {id:'lighting-hierarchy',label:'光效层级',blocking:false,requirement:'按本次要求和选定参考对照同类控件的光照方向、描边粗细和投影，检查背景与次要装饰的对比、主操作和选中态等反馈的清晰度，以及文字和数值周围的阅读空间。指出具体位置和原因。'},
   {id:'material-consistency',label:'材质一致性',blocking:false,requirement:'按本次要求和选定参考核对同类材质是否一致、不同材质的质感与反光是否符合各自特征。指出具体位置和原因。'},
@@ -109,7 +116,7 @@ export function canvasRestyleReview(input,images){
  return {protocol:canvasRestyleReviewProtocol,images,checks};
 }
 
-export function canvasRevisionReview(input,images,base,previous){
+export function canvasRevisionReview(input,images,base,previous,scope){
  const items=base.canvasReview?.items??[];
  const previousResolved=items.some(item=>item.id==='prior-issues'&&item.status==='pass');
  const issues=new Map((previousResolved?[]:previous?.priorIssues??[]).map(item=>[item.key,item]));
@@ -130,7 +137,7 @@ export function canvasRevisionReview(input,images,base,previous){
  if(priorIssues.length)
   checks.push({id:'prior-issues',label:'原审核阻断项',blocking:true,requirement:'对照以下问题和本次成图，按本次明确要求与功能完整性检查的口径核对。符合本次数字与提醒规则的旧问题视为已解决。一般材质或描边优化归对应的外观项。依据成图给出逐项证据。\n'+
    priorIssues.map(item=>item.label+'：'+item.evidence).join('\n')});
- checks.push(...canvasRestyleReview(input,images).checks.filter(check=>['icon-readability','lighting-hierarchy','material-consistency'].includes(check.id)));
+ checks.push(...canvasRestyleReview(input,images,scope).checks.filter(check=>['source-content','icon-readability','lighting-hierarchy','material-consistency'].includes(check.id)));
  return {protocol:canvasRestyleReviewProtocol,images,checks,...(priorIssues.length?{priorIssues}:{})};
 }
 
@@ -144,11 +151,12 @@ export function canvasRestyleReviewResult(context,candidateSha256,executorId,val
   value.inputDigest===context.inputDigest&&value.candidateSha256===candidateSha256&&Array.isArray(value.sourceSha256s)&&value.sourceSha256s.every(sha=>typeof sha==='string')&&
   isDeepStrictEqual([...new Set(value.sourceSha256s)].sort(),requiredDigests);
  const validKey=key=>typeof key==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(key);
- const items=checks.map(({id,label,blocking})=>{
+ const items=checks.map(({id,label,blocking,allowAdvice:checkAllowsAdvice})=>{
   const item=valid&&value.items?.[id];
   const check={id,label,...(typeof blocking==='boolean'?{blocking}:{})};
   if(!item||!statuses.includes(item.status)||typeof item.evidence!=='string'||!item.evidence.trim()||item.evidence.length>2000)
    return {...check,status:'uncertain',evidence:missingCanvasReviewEvidence};
+  if(checkAllowsAdvice===false&&item.status==='advice')return {...check,status:'uncertain',evidence:item.evidence.trim()};
   const needsRevision=item.status==='failed'||item.status==='advice';
   const revisionInstruction=needsRevision&&typeof item.revisionInstruction==='string'?item.revisionInstruction.replace(/\s+/g,' ').trim():'';
   const issueKey=allowAdvice&&needsRevision&&typeof item.issueKey==='string'?item.issueKey.trim().toLowerCase():'';

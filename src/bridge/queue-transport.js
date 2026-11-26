@@ -88,7 +88,7 @@ export function currentSessionVisualExecutionInstructions(envelope,acknowledgeme
   const fixedVisual=!!(handoff&&visualReturnCaptureCode(envelope.context));
   return [
     '原界面设计聊天先核对本次直接领取回执 claimGranted=true，再核对 handoff.path 原字节 SHA-256 等于 handoff.sha256 及原信封的 requestId、targetThreadId、工程、界面和版本。',
-    ...(acknowledgement?['唤醒脚本返回 handoffConfirmation 时，沿其中的 receivedAt 和 expiresAt 继续。使用旧领取方式时，原主聊天核对通过后立即向本次领取回执给出的 acknowledgement.url 精确本机 127.0.0.1 地址认证 POST。Authorization=Bearer 加本次领取使用的原主聊天凭据。正文仅包含领取时的 operationId、role、requestId，本次领取回执的 sessionId，以及实测原信封字节摘要 sha256。HTTP 200 的 receivedAt 和 expiresAt 确认送达，expiresAt 是原提交起实际开始的绝对上限。收到确认后立即委派。拒绝或结果未知只核对原请求。主聊天凭据和接收回执保留在原主聊天，不交给临时执行者。']:[]),
+    ...(acknowledgement?['唤醒脚本返回 handoffConfirmation 时，沿其中的 receivedAt 和 expiresAt 继续。使用旧领取方式时，原主聊天核对通过后立即向本次领取回执给出的 acknowledgement.url 精确本机 127.0.0.1 地址认证 POST。Authorization=Bearer 加本次领取使用的原主聊天凭据。正文仅包含领取时的 operationId、role、requestId，本次领取回执的 sessionId，以及实测原信封字节摘要 sha256。HTTP 200 的 receivedAt 确认送达，expiresAt 是本次回执确定的实际开始截止时间。收到确认后立即委派。拒绝或结果未知只核对原请求。主聊天凭据和接收回执保留在原主聊天，不交给临时执行者。']:[]),
     '按下述步骤立即委派，将完整原信封及执行说明交给同一次实际临时执行者。主聊天的资料核对止于该冻结信封。仅在确有零容量且需回写 execution-wait 时，主聊天先按下述回环说明核对原回写连接。',
     ...planningExecutionInstructions('界面设计聊天', [
       '以下由同一次委派的实际执行者处理。核对冻结资料、实际宿主与原回写连接，再按原协议领取执行名额及登记实际开始。图片调用前仍须取得本次唯一图片许可。',

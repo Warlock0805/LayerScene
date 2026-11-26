@@ -228,8 +228,10 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
   if(!actual||actual.archived)return {...base,status:actual?'archived':'unknown'};
   if(desktopPipe||requireDesktopConnection){const desktop=await desktopConnection();if(desktop.status!=='available')return {...base,...desktop};}
   let history,activity={state:'unknown'};
-  try{history=await openIndex(join(codexHome,'thread_history_1.sqlite'));const turn=history.prepare('SELECT turn_id,status FROM thread_turns WHERE thread_id = ? ORDER BY rollout_ordinal DESC LIMIT 1').get(actual.threadId);if(turn&&['inProgress','completed','failed','interrupted'].includes(turn.status))activity={state:turn.status==='inProgress'?'busy':'idle',turnId:turn.turn_id};}catch{}finally{history?.close();}
-  return {...base,status:'available',activity,...(activity.state==='busy'?{message:'工程主聊天当前忙碌；本次已确认任务持久排队，获得处理机会后沿原请求执行。'}:activity.state==='idle'?{message:'工程主聊天当前空闲；提交后通过既有桌面队列唤醒，实际执行以原认证回执为准。'}:{})};
+  const turnStates={inProgress:'busy',completed:'idle',failed:'idle',interrupted:'interrupted'};
+  try{history=await openIndex(join(codexHome,'thread_history_1.sqlite'));const turn=history.prepare('SELECT turn_id,status FROM thread_turns WHERE thread_id = ? ORDER BY rollout_ordinal DESC LIMIT 1').get(actual.threadId);if(turn&&Object.hasOwn(turnStates,turn.status))activity={state:turnStates[turn.status],turnId:turn.turn_id};}catch{}finally{history?.close();}
+  const messages={busy:'工程主聊天当前忙碌；本次已确认任务持久排队，获得处理机会后沿原请求执行。',idle:'工程主聊天当前空闲；提交后通过既有桌面队列唤醒，实际执行以原认证回执为准。',interrupted:'工程主聊天的最近回合已中断。请在 Codex 核对队列是否需要继续。'};
+  return {...base,status:'available',activity,...(messages[activity.state]?{message:messages[activity.state]}:{})};
  }
  async function verifyDiagnosticDenial({threadId,codexProjectId,workspaceId,requestId,role,pointer,createdAt,expiresAt,diagnosticCode}){
   if(!messageDirectory||pointer?.requestId!=='wake-'+requestId||pointer.targetThreadId!==threadId||!isAbsolute(pointer.path??'')||

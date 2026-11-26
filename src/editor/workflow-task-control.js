@@ -133,8 +133,8 @@ export function productionControlStopsDispatch(project,stage,requestId){
  return ['paused','stopped','replaced'].includes(taskControlFor(project,stage,requestId)?.state);
 }
 
-export function assertNewProductionApproval(service,project,stage,requestId,approvalId,componentId){
- const stopped=stage==='visual'?visualApprovalStopped(project,approvalId,requestId):productionRecords(project).some(entry=>
+export function assertNewProductionApproval(service,project,stage,requestId,approvalId,{componentId,autoRepairOf}={}){
+ const stopped=stage==='visual'?visualApprovalStopped(project,approvalId,requestId,autoRepairOf):productionRecords(project).some(entry=>
   entry.stage===stage&&entry.requestId!==requestId&&entry.approvalId===approvalId&&entry.componentId===componentId&&
   taskControlFor(project,stage,entry.requestId)?.state==='stopped');
  if(stopped)throw service.editError(stoppedProductionApprovalMessage,409);

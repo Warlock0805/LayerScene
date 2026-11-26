@@ -31,7 +31,7 @@ async function body(req, maxBytes = 32768) {
   } catch { throw bad(400, '提交内容格式不正确。'); }
 }
 
-export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, resumePreparedRequest, verifyPreparedRequest, completeRequest, progressRequest, terminalProgressRequest, terminalProgressOperation = 'accept-return', onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation, runRecordUpdate, serializeSubmissions = false } = {}) {
+export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 120000, apiPrefix = '/api', maxBodyBytes = 32768, prepareRequest, resumePreparedRequest, verifyPreparedRequest, directHandoffTiming, completeRequest, progressRequest, terminalProgressRequest, terminalProgressOperation = 'accept-return', onRecordChange, lookupRequest, saveRequest, restoreRequest, beginMutation, runRecordUpdate, serializeSubmissions = false } = {}) {
   if (!resolveTarget&&!/^[0-9a-f-]{36}$/i.test(threadId ?? '')) throw new Error('需要绑定现有聊天 UUID。');
   const validTarget=record=>resolveTarget?/^[0-9a-f-]{36}$/i.test(record?.targetThreadId??''):record?.targetThreadId===threadId;
   const matchingInput=(record,input)=>validTarget(record)&&(!resolveTarget||input.targetThreadId==null||input.targetThreadId===record.targetThreadId)&&record.text===input.text&&isDeepStrictEqual(record.inputContext,input.context);
@@ -106,6 +106,8 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         record.responseWait.phase==='visual-return'?'已授予本次生图许可，但未在时限内收到结果。可核对原请求或打开原聊天，原图迟到仍会保存。':
         record.responseWait.phase==='visual-dispatch'?'执行者未在时限内领取生图许可，生图尚未开始。':record.responseWait.handoffReceived
         ? '主聊天已接收原冻结信封，等待实际开始超时，原请求待核对。'
+        : record.directHandoffTiming&&record.responseWait.directHandoff
+        ? '主聊天未在签收时限内确认接收，生图尚未开始。批次已暂停，可核对原请求。'
         : '等待聊天初始响应超时，结果待核实；原请求仍可接收核对后的回复，请勿重新派发。';
       finish(record, 'unknown', { reasonCode:'response-timeout',responseWait:{...record.responseWait,status:'expired',expiredAt:new Date().toISOString()},error });
       return record.persisting;
@@ -225,6 +227,9 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     const now = new Date().toISOString();
     const record = { ...(prior?view(prior):{}), requestId: input.requestId, ...target, text: input.text, status: 'submitting', revision: prior?prior.revision+1:1, lastConfirmedStatus: 'submitting', response: null, error: null, createdAt: prior?.createdAt??now, updatedAt: now, token: secret() };
     Object.assign(record, prepared, input.context === undefined ? {} : { inputContext: input.context });
+    const timing=directHandoffTiming?.(record);
+    if(timing)record.directHandoffTiming=timing;
+    const handoffExpiresAt=Date.parse(record.createdAt)+(record.directHandoffTiming?.receiveMs??directHandoffInitialMs);
     requests.set(record.requestId, record);
     if (saveRequest) {
       record.persisting = Promise.resolve().then(() => saveRequest(structuredClone(view(record)), record.token));
@@ -237,11 +242,11 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     Promise.resolve().then(() => {
       if (!transport) throw Object.assign(new Error('当前宿主尚未配置可用的聊天消息通道。'), { delivery: 'rejected', reasonCode: 'not-configured' });
       return transport.submit({ requestId: record.requestId, targetThreadId: record.targetThreadId, ...(record.conversation?{conversation:record.conversation}:{}), ...(record.executionContract?{executionContract:record.executionContract}:{}), text: record.text, ...(record.context ? { context: record.context } : {}), callback: { url: `${origin}${apiPrefix}/callback/${record.requestId}`, token: record.token } },
-        {handoffExpiresAt:Date.parse(record.createdAt)+directHandoffInitialMs});
+        {handoffExpiresAt});
     }).then((receipt) => updateRecord(record, () => {
       const directHandoff = receipt?.delivery === 'direct' && receipt.handoffAcknowledgement === true;
       if (directHandoff) {
-        const expiresAt = new Date(Date.parse(record.createdAt) + directHandoffInitialMs).toISOString();
+        const expiresAt = new Date(handoffExpiresAt).toISOString();
         record.responseWait = {...record.responseWait, directHandoff:true, expiresAt };
       }
       if (record.status === 'submitting') finish(record, 'queued', { receipt, reasonCode: queueReason(receipt?.reasonCode) });
@@ -273,13 +278,15 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     if (previous && (previous.sessionId !== sessionId || previous.sha256 !== sha256))
       throw bad(409, '原接收回执范围不匹配。');
     const now = Date.now(), submittedAt = Date.parse(record.createdAt);
+    const receiveDeadline=submittedAt+(record.directHandoffTiming?.receiveMs??directHandoffInitialMs);
     if (record.status !== 'queued' || record.processing || record.execution?.startedAt ||
         !responseWait?.directHandoff || responseWait.status !== 'waiting' ||
-        !(now < Date.parse(responseWait.expiresAt)) || !previous && !(now < submittedAt + directHandoffInitialMs))
+        !(now < Date.parse(responseWait.expiresAt)) || !previous && !(now < receiveDeadline))
       throw bad(409, `${scope}已超出接收确认窗口，请核对原请求。`);
 
     const receivedAt = previous?.receivedAt ?? new Date(now).toISOString();
-    const expiresAt = previous ? responseWait.expiresAt : new Date(submittedAt + directHandoffStartMs).toISOString();
+    const startWindowBase=record.directHandoffTiming?.startAfterReceipt?now:submittedAt;
+    const expiresAt = previous ? responseWait.expiresAt : new Date(startWindowBase + directHandoffStartMs).toISOString();
     if (previous && !repairMirror && !record.acknowledgementMirrorPending) return { receivedAt, expiresAt };
     const patch = previous ? {} : {
       responseWait:{...responseWait,expiresAt,handoffReceived:{sessionId,sha256,receivedAt}},

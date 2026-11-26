@@ -206,6 +206,7 @@ export function visualStyleCanvasSource(candidate,context){
 
 export function visualStyleSourceReady(candidate,context){
  const review=candidate?.preservationReview;
+ if(context?.approval?.batch&&candidate?.canvasReview?.status!=='pass')return false;
  return visualStyleCanvasSource(candidate,context)||!!(context&&review?.status==='pass'&&
   review.inputDigest===candidate.inputDigest&&review.candidateSha256===(candidate.effective?.sha256??candidate.sha256)&&
   (!context.input?.preservation?.region||candidate.effective));
@@ -280,9 +281,16 @@ export function cancelledBatchVisualApproval(project,approvalId){
  return !!approvalId&&(project.batchVisualCreation?.batches??[]).some(batch=>
   batch.reviews.some(review=>review.cancelledAt&&review.members.some(member=>member.approvalId===approvalId)));
 }
-export function visualApprovalStopped(project,approvalId,requestId){
+export function batchVisualRetryControls(project,approvalId){
+ return (project.projectDialogue?.controls??[]).filter(control=>control.stage==='visual'&&control.state==='stopped'&&
+  control.batchRetry?.approvalId===approvalId&&control.batchRetry?.requestId);
+}
+export function visualApprovalStopped(project,approvalId,requestId,autoRepairOf){
+ const retries=batchVisualRetryControls(project,approvalId),latest=retries.at(-1)?.batchRetry.requestId;
+ const linkedRetry=latest&&(requestId===latest||autoRepairOf);
  return cancelledBatchVisualApproval(project,approvalId)||(project.visualDrafts?.attempts??[]).some(attempt=>attempt.approvalId===approvalId&&attempt.requestId&&
-  attempt.requestId!==requestId&&!project.portableRecovery?.requestIds?.includes(attempt.requestId)&&visualExecutionStopped(project,attempt.requestId));
+  attempt.requestId!==requestId&&!project.portableRecovery?.requestIds?.includes(attempt.requestId)&&visualExecutionStopped(project,attempt.requestId)&&
+  !(linkedRetry&&retries.some(control=>control.requestId===attempt.requestId)));
 }
 export const visualDispatchWaitExpired=record=>record?.status==='unknown'&&record.reasonCode==='response-timeout'&&
  record.responseWait?.status==='expired'&&(record.responseWait.phase==='visual-dispatch'||!record.responseWait.phase&&!record.execution?.startedAt);

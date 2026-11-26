@@ -38,7 +38,7 @@ export function createConversationAvailability({service,verifyAvailability,check
    if(status==='moved'&&(typeof result.projectId!=='string'||result.projectId===binding.projectId))status='unknown';
    if(status==='available'&&binding.host!==state.codexProject?.host)status='unknown';
   }
-  const record={bindingId:binding.id,host:binding.host,threadId:binding.threadId,expectedProjectId:binding.projectId,observedProjectId:result?.projectId??null,status,message:typeof result?.message==='string'&&result.status===status?result.message:messages[status],...(status==='available'&&['busy','idle','unknown'].includes(result?.activity?.state)?{activity:structuredClone(result.activity)}:{}),checkedAt:new Date(now()).toISOString(),checkedMs:now(),connectionGeneration:context.connectionGeneration,session};
+  const record={bindingId:binding.id,host:binding.host,threadId:binding.threadId,expectedProjectId:binding.projectId,observedProjectId:result?.projectId??null,status,message:typeof result?.message==='string'&&result.status===status?result.message:messages[status],...(status==='available'&&['busy','idle','interrupted','unknown'].includes(result?.activity?.state)?{activity:structuredClone(result.activity)}:{}),checkedAt:new Date(now()).toISOString(),checkedMs:now(),connectionGeneration:context.connectionGeneration,session};
   return record;
  }
  async function verifyBinding(id,input,binding){const record=await probe(id,input,binding);if(record.connectionGeneration!==await generation())return {ready:false,availability:{status:'unknown',checkedAt:record.checkedAt,message:messages.unknown}};return {ready:record.status==='available',availability:{status:record.status,checkedAt:record.checkedAt,message:record.message}};}

@@ -568,7 +568,8 @@ function showWorkflowPreparation(source,draft,{focus=true}={}){
     if(current()){
      acceptProject(updated);
      if(slot){await batchVisualPanel.refresh();if(!current())return;batchVisualPanel.setSubmissionCheck(undefined);}
-     status.textContent='任务已提交，可在当前功能或任务中心查看进度。';
+     const localQueue=slot&&updated.batchVisualCreation?.batches.find(b=>b.batchId===batchId)?.reviews.find(r=>r.id===reviewId)?.dispatchQueue;
+     status.textContent=localQueue?'检查已通过，图项已加入叠境队列并会依次派发。':'任务已提交，可在当前功能或任务中心查看进度。';
     }
    }else status.textContent=stopped(next);
   }catch(error){if(current()){status.textContent=`暂时无法读取原任务状态，正在重新核对。 ${error.message}`;timer=setTimeout(poll,1500);}}

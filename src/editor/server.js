@@ -11,7 +11,7 @@ import {placePageSource,uploadPageSourceLayer} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
-import { belongsToCurrentVersion, canvasReviewHasUnconfirmedRequirements, componentPageItems, pageDraft, visualCanvasReviewPending, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
+import { batchVisualRepairIssues, batchVisualRepairPolicy, belongsToCurrentVersion, canvasReviewHasUnconfirmedRequirements, componentPageItems, pageDraft, visualCanvasReviewPending, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
 import { createPageCloseout } from './page-closeout.js';
@@ -774,6 +774,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           state='completed';message='已用完本次生图次数，最后一张已保留。可查看阻断项并修订。';
         }else if(repair&&candidate.canvasReview.status==='failed'&&canvasReviewHasUnconfirmedRequirements(candidate.canvasReview,attempt.context)){
           state='completed';message='有关键审核项待核实，自动修订已停止。可查看审核结论和本次原图。';
+        }else if(approval?.repairPolicy===batchVisualRepairPolicy&&candidate.canvasReview.status==='failed'&&!batchVisualRepairIssues(candidate.canvasReview).length){
+          state='completed';message='没有明确可修复项，自动修订已停止。可查看审核结论和本次原图。';
         }else{state='completed';message=candidate.canvasReview.status==='failed'?'独立审核未通过。请查看下方问题并修订。':'独立审核已回传，部分检查仍需核实。下方显示已取得的核对证据。';}
       }else if(candidate&&verified?.application?.status==='conflict'){
         state='completed';message=verified.application.message;

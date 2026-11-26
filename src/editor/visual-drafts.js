@@ -9,7 +9,7 @@ import { ProjectError } from './project-service.js';
 import { digest } from './reference-planning.js';
 import { pngSize } from './png.js';
 import { guardRedesignInput, guardRedesignVisualApproval, guardRedesignRequest, guardRedesignSelection } from './scene-redesign.js';
-import { batchVisualRetryControls,cancelledBatchVisualApproval,canvasReviewHasUnconfirmedRequirements,canvasReviewIssueRows,legacyVisualScreenshotFunctions,matchesVisualDetailSource,requiresCanvasRestyleReview,visualCanvasReviewPending,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualFunctionsForSource,visualPageState,visualRevisionParts,visualScreenshotFunctions,visualUnresolvedAttempt } from './page-state.js';
+import { batchVisualRepairIssues,batchVisualRepairPolicy,batchVisualRetryControls,cancelledBatchVisualApproval,canvasReviewHasUnconfirmedRequirements,canvasReviewIssueRows,legacyVisualScreenshotFunctions,matchesVisualDetailSource,requiresCanvasRestyleReview,visualCanvasReviewPending,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualFunctionsForSource,visualPageState,visualRevisionParts,visualScreenshotFunctions,visualUnresolvedAttempt } from './page-state.js';
 import { assertApprovalExecution, requestArtifact } from './portable-project.js';
 import { frozenStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
@@ -58,6 +58,7 @@ function archivedCanvasReviewTask(record,candidate){
  return {kind:'archived-visual-review',imageCalls:0,message:[
   '你在本回合负责独立视觉审核。当前审核任务对应用户已批准并已归档的整体视觉稿，本回合的授权范围是只读查看以下冻结图片并返回逐项结论。',
   '核对候选与每张参考图的 SHA-256，再用 view_image 实际逐张查看。按 checks 给出每项 status（pass、failed、uncertain 或 advice）和实际观察 evidence，必要时给出最多 180 字的 revisionInstruction。同一处可独立修订的偏差在相关检查项使用相同的 issueKey。原审核复核项 prior-issues 只重复其他检查中已列出的偏差时，填写 duplicateIssueKeys，列出这些问题的 issueKey。若仍有仅该项发现的问题，请明确写出具体偏差。',
+  ...(c.approval?.repairPolicy===batchVisualRepairPolicy?['如果阻断项能在本页已批准范围内修复，填写 revisionInstruction，明确位置、目标和改动。暂时无法确认的项目标记 uncertain。叠境只会自动修订有明确修订指令的阻断项。']:[]),
   '返回 JSON，包含 role=independent-reviewer、method=actual-image-comparison、实际 reviewerId、inputDigest、candidateSha256、已实际核对的 sourceSha256s 与按检查编号组织的 items。仅在此回合回复审核结果。图片调用上限为 0，文件与画布操作由叠境处理。',
   JSON.stringify(scope),
  ].join('\n')};
@@ -220,7 +221,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   const visualDetailFork={page,input:{...body,digest:digest(body)},record,interfaceId:binding.id};
   return {project:await service.save(id,{visualDetailFork,validate}),pageId:page.id};
  });}
- async function approve(id,value,{batch=false}={}) {
+ async function approve(id,value,{batch=false,repairPolicy}={}) {
   const s=state(id),input=inputByDigest(s,value);
   if(!input||value.inputDigest!==input.digest)fail('文字输入已变化，请保存并审阅当前输入后确认',409);
   const detailConflict=visualDetailSourceConflict(input);
@@ -233,7 +234,9 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(!['user','agent-validation'].includes(value.actor)||!['production','validation'].includes(value.purpose)||!text(value.authorizationEvidence,2000))fail('请记录实际确认者、用途及授权依据');
   if(value.actor==='agent-validation'&&value.purpose!=='validation')fail('代理验收确认须使用验收用途');
   const autoRepair=value.autoRepair===true;
-  if(autoRepair&&(value.actor!=='user'||value.purpose!=='production'||value.authorizationSource!=='local-editor-explicit-confirmation'||input.detailTarget||!input.revisionOf&&value.canvasLayer!==true))fail('自动修订须由用户确认直接生图或生成修订版的完整次数');
+  const batchRepair=batch&&repairPolicy===batchVisualRepairPolicy;
+  if(autoRepair&&(value.actor!=='user'||value.purpose!=='production'||value.authorizationSource!=='local-editor-explicit-confirmation'||
+    !batchRepair&&(input.detailTarget||!input.revisionOf&&value.canvasLayer!==true)))fail('自动修订须由用户确认本次生图或修订的完整次数');
   if(value.canvasLayer===true&&(!autoRepair&&value.maxCalls!==1||value.actor!=='user'||input.detailTarget))fail('直接生图须由用户确认探索范围与调用次数');
   if(value.authorizationSource!==undefined&&!['prior-chat-approval','local-editor-explicit-confirmation'].includes(value.authorizationSource))fail('授权来源须为既有聊天批准或编辑器明确确认');
   const project=service.current(id),page=project.pages.find(p=>p.id===input.pageId),branchSource=assertDetailBranchSource(project,page,input);
@@ -247,6 +250,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   const approval={id:randomUUID(),inputDigest:input.digest,input:clone(input),scope:value.scope,maxCalls:value.maxCalls,stopCondition:value.stopCondition,actor:value.actor,purpose:value.purpose,authorizationSource:value.authorizationSource??'local-editor-explicit-confirmation',authorizationEvidence:value.authorizationEvidence,callAuthorized:value.actor==='user',toolContract:clone(visualToolContract),createdAt:new Date().toISOString()};
   if(value.canvasLayer===true)approval.canvasLayer=true;
   if(autoRepair)approval.autoRepair=true;
+  if(autoRepair&&batchRepair)approval.repairPolicy=repairPolicy;
   if(batch)approval.batch=true;
   const revision=project.revision;
   s.approvals.push(approval);
@@ -590,9 +594,10 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   try{assertApprovalExecution(service,id,approval.id);assertProductionDispatch(service,'visual',record);}catch{return null;}
   const candidate=s.candidates.find(item=>item.id===record.application.candidateId&&item.attemptId===attempt.id);
   const review=candidate?.canvasReview;
+  const explicitBatchRepair=approval.repairPolicy===batchVisualRepairPolicy;
   if(!candidate||candidate.autoRepairFailure||candidate.canvasPlacement||project.visualSourceTrash?.includes(candidate.id)||!review?.reviewerId||review.status!=='failed'||
-     canvasReviewHasUnconfirmedRequirements(review,attempt.context))return null;
-  const issues=canvasReviewIssueRows(review,true).filter(item=>item.outcome==='blocking');
+     !explicitBatchRepair&&canvasReviewHasUnconfirmedRequirements(review,attempt.context))return null;
+  const issues=explicitBatchRepair?batchVisualRepairIssues(review):canvasReviewIssueRows(review,true).filter(item=>item.outcome==='blocking');
   if(!issues.length)return null;
   const instructions=issues.map(item=>`${item.label}：${item.revisionInstruction??item.evidence}`).join('\n');
   return {requestId:'visual-repair-'+digest(record.requestId).slice(0,48),targetThreadId:record.targetThreadId,text:'按独立审核修订当前候选',
@@ -607,7 +612,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(automatic){
    const expected=automaticRepairInput(p.id,page.id);
    if(expected?.requestId!==value.requestId||expected.targetThreadId!==value.targetThreadId||!isDeepStrictEqual(expected.context,c))fail('自动修订与原审核、授权或当前界面不符',409);
-  }else if(approval?.autoRepair){
+  }else if(approval?.autoRepair&&(!approval.batch||approval.canvasLayer||!c.parentCandidateId)){
    const retired=new Set(batchVisualRetryControls(p,approval.id).map(control=>control.requestId));
    if(s.attempts.some(attempt=>attempt.approvalId===approval.id&&!retired.has(attempt.requestId)))fail('本次自动修订授权已有原请求，请核对原进度或重新确认生图次数',409);
   }
@@ -631,7 +636,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(parent&&p.visualSourceTrash?.includes(parent.id))fail('修订依据版本已删除，请恢复原版本或重新选择',409);
   if(parent&&!visualPageState(p,c.pageId).candidates.some(candidate=>candidate.id===parent.id))fail('修订依据必须属于当前目标页面，请选择本页视觉稿候选',409);
   if(parent&&!c.revisionMessage)fail('请填写基于所选视觉稿的修订意见');
-  if(parent&&i.detailTarget&&parent.id!==i.detailTarget.source.id)fail('局部修订依据与已保存的细节原图不同，请先更新细节原图和目标再确认范围',409);
+  if(parent&&i.detailTarget&&!automatic&&parent.id!==i.detailTarget.source.id)fail('局部修订依据与已保存的细节原图不同，请先更新细节原图和目标再确认范围',409);
   if(parent&&c.revisionScope!=='within-approved-scope')fail('修订前须明确保留已批准功能、尺寸和范围；范围变化时先更新文字需求并重新确认');
   if(parent)await image(p.id,parent.id);
   const stylePage=stylePageFor(p,page.id);
@@ -725,6 +730,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    '原用户要求（用于核对本次批准范围）：'+[...new Set([i.visualRequirements,controls.instructions,distinctFunctions?functions:null,controls.layoutRequirements].filter(Boolean))].join('\n'),
    '本次只修复以下已确认的审核阻断项：',c.revisionMessage,
    '在第 1 张候选图上落实本次修复。审核意见服从原用户要求、指定参考用途和原范围。其余外观、布局、文字、功能和状态沿用候选图。',
+   ...detailTargetPrompt(i.detailTarget),
    ...(region?[`圈选范围（原底图坐标）：x=${region.x}，y=${region.y}，宽=${region.width}，高=${region.height}。按原底图定位同一目标，保持范围外内容。`]:[]),
    `输出完整界面，目标画布比例按 ${i.width} × ${i.height} 设计。`,'',finish,
   ]:revising?[

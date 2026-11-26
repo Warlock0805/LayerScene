@@ -1,4 +1,6 @@
 // 页面读模型不改变历史记录、批准摘要或原始素材。
+export const batchVisualStopCondition='独立审核通过、次数用完或没有明确可修复项时停止；调用失败或结果未知时，先核对原请求。';
+export const batchVisualRepairPolicy='explicit-review';
 export function analysisRecheckInstructions(instructions='') {
  return '实际查看原图，对照 context.previousDraft 中已保存的用户清单修订与待核验标注，核实组件边界及普通文字归属；保留用户已明确的拆分意图，仅在关键冲突时提出具体问题。'+(instructions.trim()?' 补充要求：'+instructions.trim():'');
 }
@@ -94,6 +96,9 @@ export function visualCanvasReviewPending(candidate){
 export function canvasReviewHasUnconfirmedRequirements(review,context){
  const strictRevision=context?.input?.revisionOf||context?.autoRepairOf;
  return review?.items.some(item=>item.blocking!==false&&(item.status==='uncertain'||strictRevision&&item.status==='advice'))??false;
+}
+export function batchVisualRepairIssues(review){
+ return canvasReviewIssueRows({...review,items:(review?.items??[]).filter(item=>item.revisionInstruction)},true).filter(item=>item.outcome==='blocking');
 }
 function canvasRevisionSection(review,legacy=false,grouped=false){
  const issues=(grouped?canvasReviewIssueRows(review):review?.items)?.filter(canvasReviewItemCanRevise)??[];

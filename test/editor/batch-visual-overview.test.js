@@ -40,7 +40,7 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
   first.$('#batch-visual-sort').value='name';await first.$('#batch-visual-sort').onchange();
   assert.deepEqual(first.$('#batch-visual-items').children.map(n=>n.children[0].textContent),['1.png','2.png','10.png']);
   await first.click('#batch-visual-edit-shared');first.$('#visual-requirements').value='水彩暖色';await first.click('#visual-settings-apply');first.$('#batch-visual-item-c').checked=false;
-  first.$('#batch-visual-mode').value='direct';await first.$('#batch-visual-mode').onchange();await first.click('#batch-visual-review');assert.match(first.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：2/);
+  first.$('#batch-visual-mode').value='direct';await first.$('#batch-visual-mode').onchange();await first.click('#batch-visual-review');assert.match(first.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：10/);
   const frozen=(await(await fetch(origin+base+'/batch-visual',{headers:{'x-layerscene-token':token}})).json()).batches[0].reviews[0];
   first.$('#batch-visual-sort').value='created';await first.$('#batch-visual-sort').onchange();
   const sorted=(await(await fetch(origin+base+'/batch-visual',{headers:{'x-layerscene-token':token}})).json()).batches[0].reviews[0];
@@ -50,7 +50,7 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
  }finally{first.dispose();}
  const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
  await reopened.click('#batch-import-button');await reopened.click('#visual-button');reopened.$('#visual-range').value='batch';await reopened.$('#visual-range').onchange();reopened.$('#visual-import-batch').value=batch.id;await reopened.click('#visual-open-batch');
- assert.match(reopened.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：2/);
+ assert.match(reopened.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：10/);
  assert.equal(reopened.$('#batch-visual-item-a').checked,true);assert.equal(reopened.$('#batch-visual-item-b').checked,true);assert.equal(reopened.$('#batch-visual-item-c').checked,false);
  await reopened.click('#batch-visual-step-settings');assert.equal(shown(reopened.$('#batch-visual-review')),true);
  await reopened.click('#batch-visual-step-approval');assert.equal(shown(reopened.$('#batch-visual-approve')),true);
@@ -59,7 +59,8 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
  assert.equal(shown(reopened.$('#batch-visual-approve')),false);assert.equal(shown(reopened.$('#batch-visual-advance')),true);assert.equal(shown(reopened.$('#batch-visual-select')),true);
  await reopened.click('#batch-visual-advance');assert.equal(envelopes.length,2);
  const e=envelopes[0];await call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'unknown',error:'受控外部结果未知'},{authorization:`Bearer ${e.callback.token}`});
- await reopened.advanceTimers(1500);assert.equal(reopened.$('#batch-visual-advance').disabled,false);assert.equal(reopened.$('#batch-visual-select').disabled,true);
+ await reopened.advanceTimers(1500);assert.equal(reopened.$('#batch-visual-advance').disabled,true);assert.equal(reopened.$('#batch-visual-select').disabled,true);
+ assert.match(reopened.$('#batch-visual-next-step').textContent,/核对原请求/);
  await reopened.click('#batch-visual-advance');assert.equal(envelopes.length,2);
  await reopened.click('#batch-visual-back');assert.equal(reopened.$('#workflow-panel').hidden,true);
 });

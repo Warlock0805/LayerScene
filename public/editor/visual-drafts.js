@@ -2,7 +2,7 @@ import {createImagePicker,referenceImageOption} from './image-picker.js';
 import { initScopedReferences,readEditorPng } from './scoped-references.js';
 import { preserveDetails } from './disclosure-state.js';
 import { canvasReviewIssueRows,canvasReviewItemCanRevise,latestCanvasVisual,legacyVisualScreenshotFunctions,matchesVisualDetailSource,pageSourceImage,requiresCanvasRestyleReview,stoppedProductionApprovalMessage,visualApprovalStopped,visualDetailCandidate,visualDetailForkFor,visualFunctionsForSource,visualPageState,visualPreservationFormDefaults,visualRevisionParts,visualRevisionReferenceLabels,visualRevisionReferencePlan,visualScreenshotFunctions,visualStoppedBeforeExecution,visualUnresolvedAttempt,visualVersionNumber } from './page-state.js';
-import { COMPONENT_PAGE_SCOPE, visualStyleSourceReady } from './page-state.js';
+import { batchVisualStopCondition, COMPONENT_PAGE_SCOPE, visualStyleSourceReady } from './page-state.js';
 import { createDetailTarget, visualDetailSourceConflict } from './detail-target.js';
 import { renderPagePreview } from './export-panel.js';
 import { workflowPreflightDetails } from './business-operation.js';
@@ -79,7 +79,8 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  const scope=area('visual-scope','当前页面的一份整体视觉稿'),budget=input('visual-budget','1','number');budget.min=1;budget.max=20;
  const stop=area('visual-stop','取得一份返回后停止；失败或未知停止核对');
  const approve=button('visual-approve','确认视觉稿范围与预算',approveInput),summary=el('p',null,'visual-budget-summary');approve.className='primary';
- const scopeLabel=field('本次探索范围',scope),budgetLabel=field('最多实际生图调用次数（含失败或未知调用）',budget),budgetNote=el('p','视觉稿预算独立记录。组件清单与制作调用额度在后续页面另行确认。');approval.append(scopeLabel,budgetLabel,field('停止条件',stop),el('p','点击确认即记录本次用户操作、范围、预算与停止条件。'),approve,summary,budgetNote);
+ const scopeLabel=field('本次探索范围',scope),budgetLabel=el('label'),budgetText=el('span'),stopLabel=field('停止条件',stop),confirmationNote=el('p','点击确认即记录本次用户操作、范围、预算与停止条件。'),batchStopNote=el('p',batchVisualStopCondition),budgetNote=el('p','视觉稿预算独立记录。组件清单与制作调用额度在后续页面另行确认。');
+ budgetLabel.append(budgetText,budget);approval.append(scopeLabel,budgetLabel,stopLabel,confirmationNote,batchStopNote,approve,summary,budgetNote);
  const execution=el('section',null,'visual-execution-step'),executionTitle=el('h2'),resultHint=el('p',null,'visual-result-hint');
  execution.className='card';resultHint.setAttribute('role','status');resultHint.hidden=true;execution.append(executionTitle,resultHint);
  const submit=button('visual-submit','提交 Codex 生成整体视觉稿',()=>send(false));submit.className='primary';
@@ -265,6 +266,9 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   else gallery.hidden=quick;
   save.hidden=quick||!!settingsSession;
   approve.hidden=inputReview.hidden=summary.hidden=!!settingsSession;
+  budgetText.textContent=settingsSession?'每页最多生图次数（含首稿）':'最多实际生图调用次数（含失败或未知调用）';
+  stopLabel.hidden=confirmationNote.hidden=!!settingsSession;
+  batchStopNote.hidden=!settingsSession;
   settingsApply.hidden=!settingsSession;
   rangeTools.hidden=!revisionStep.hidden||!!settingsSession||!!focusTask||registeredModes.has(creationMode.value)||quick&&visibleStep==='execution';
   if(creationMode.value!=='visual-draft'){

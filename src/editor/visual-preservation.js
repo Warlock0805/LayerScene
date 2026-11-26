@@ -125,7 +125,7 @@ export function canvasRevisionReview(input,images,base,previous,scope){
   const key=item.issueKey??item.id;
   issues.set(key,{key,label:item.label,evidence:item.evidence});
  }
- const priorIssues=[...issues.values()],region=input.revisionRegion;
+ const priorIssues=[...issues.values()],region=input.revisionRegion??input.detailTarget?.region;
  const checks=[
   {id:'requirements',label:'本次修改与功能完整性',blocking:true,requirement:'对照修改底图和本次修改要求，逐项核对是否实际完成。检查功能入口、布局、文案及选中或锁定状态是否完整。'+reviewDisplayRequirements(input)+'写出具体漏改、误改或新增的对象。'},
   {id:'revision-scope',label:'修改范围与底图保留',blocking:true,requirement:region?

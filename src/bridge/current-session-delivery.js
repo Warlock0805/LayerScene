@@ -225,6 +225,17 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
     if(!route.claimed&&status.claimable!==true)return {sessionId,requestId,claimGranted:false,status:status.status};
     const path=join(directory,requestId+'.envelope.json');
     const claimGranted=!route.claimed;
+    const handoff={path,sha256:route.digest};
+    const workerHandoff={...handoff,requestId,targetThreadId:envelope.targetThreadId};
+    const visual=claimGranted&&route.executionProtocol==='planning-execution-v1';
+    let visualDelegation;
+    if(visual&&route.handoffAcknowledgement){
+     const task=currentSessionVisualWorkerMessage(envelope,workerHandoff),digest=sha(task);
+     const taskPath=join(directory,requestId+'-'+digest+'.visual-task.txt');
+     try{if(sha(await read(taskPath,null))!==digest)fail('原生图执行说明摘要不匹配');}
+     catch(error){if(error.code!=='ENOENT')throw error;await write(taskPath,task);}
+     visualDelegation=visualExecutorDelegation(workerHandoff,envelope.context,envelope.executionContract,{path:taskPath,sha256:digest});
+    }
     if(claimGranted){
      if(route.diagnosticMessage&&Number.isSafeInteger(envelope.diagnostic?.claimBy)){
       const claimedAt=now();
@@ -235,13 +246,10 @@ export function createCurrentSessionDelivery({directory,transport,wake,withReque
      if(route.handoffAcknowledgement)route.claimTokenDigest=sha(input.token);
      await save();
     }
-    const handoff={path,sha256:route.digest};
-    const visual=claimGranted&&route.executionProtocol==='planning-execution-v1';
-    const workerHandoff={...handoff,requestId,targetThreadId:envelope.targetThreadId};
     return {sessionId,requestId,claimGranted,handoff,
      ...(claimGranted&&route.diagnosticMessage?.code?{instructions:{tool:'functions.exec',code:route.diagnosticMessage.code}}:{}),
      ...(visual?{executionInstructions:currentSessionVisualExecutionInstructions(envelope,route.handoffAcknowledgement,workerHandoff),
-      ...(route.handoffAcknowledgement?{visualDelegation:visualExecutorDelegation(workerHandoff,envelope.context,envelope.executionContract,currentSessionVisualWorkerMessage(envelope,workerHandoff))}:{})}:{}),
+      ...(visualDelegation?{visualDelegation}:{})}:{}),
      ...(claimGranted&&route.handoffAcknowledgement&&route.executionProtocol==='component-image-coordination-v1'?{executionInstructions:currentSessionComponentExecutionInstructions(envelope)}:{}),
      ...(claimGranted&&route.handoffAcknowledgement?{acknowledgement:true}:{}),
     };

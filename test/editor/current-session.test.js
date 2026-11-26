@@ -2328,6 +2328,21 @@ test('固定唤醒脚本在同一次调用中完成整体稿领取和接收确�
  assert.equal(receipt.claimGranted,true);
  assert.equal(receipt.visualDelegation?.protocol,'visual-executor-handoff-v1');
  assert.match(receipt.visualDelegation.code,/multi_agent_v1__send_input/);
+ const {spawn,followup,taskFile}=receipt.visualDelegation.native;
+ const envelope=await f.readHandoff(receipt);
+ assert.equal(spawn.fork_turns,'none');
+ assert.doesNotMatch(spawn.message,/工程主聊天|visual-wake-claim-and-confirm/);
+ assert.equal(followup.task_name,'ACTUAL_EXECUTOR_ID');
+ assert.ok(followup.message.startsWith(`LAYERSCENE_VISUAL_EXECUTOR ${f.requestId} ${envelope.context.attemptId}\n`));
+ assert.ok(followup.message.length<1500);
+ assert.ok(followup.message.includes(JSON.stringify(taskFile)));
+ const taskBytes=await readFile(taskFile.path);
+ assert.equal(createHash('sha256').update(taskBytes).digest('hex'),taskFile.sha256);
+ const task=taskBytes.toString('utf8');
+ assert.match(task,/LAYERSCENE_VISUAL_CAPTURE_CODE/);
+ assert.ok(task.includes(receipt.handoff.sha256));
+ assert.ok(!JSON.stringify(receipt).includes(envelope.callback.token));
+ assert.ok(!task.includes(envelope.callback.token));
  assert.equal(Date.parse(receipt.handoffConfirmation.receivedAt),submitted+110000);
  assert.equal(Date.parse(receipt.handoffConfirmation.expiresAt),submitted+480000);
  const request=await f.request();assert.equal(request.status,'queued');
@@ -2335,6 +2350,9 @@ test('固定唤醒脚本在同一次调用中完成整体稿领取和接收确�
  assert.equal(request.execution.startedAt,undefined);
  assert.equal(f.service.current(f.project.id).visualDrafts.attempts[0].dispatchedAt,undefined);
  assert.deepEqual((await f.status()).acknowledgement,receipt.handoffConfirmation);
+ const duplicate=await f.claim();
+ assert.equal(duplicate.claimGranted,false);
+ assert.equal(duplicate.visualDelegation,undefined);
 });
 
 for(const [phase,suffix] of [['签收前','unacknowledged'],['签收后','acknowledged'],['已领取生图许可','dispatched']])test('视觉执行者退出回执只在原交接已签收且零许可时结束等待：'+phase,async t=>{
@@ -2380,7 +2398,8 @@ for(const outcome of ['bootstrap-only','business-active','worker-exited','capaci
   async multi_agent_v1__send_input(input){
    operations.push('task');assert.equal(input.target,executorId);assert.equal(input.interrupt,false);
    task=input.message;assert.ok(task.startsWith(marker+'\n'));assert.match(task,/临时生图执行者.*本回合|本回合.*临时生图执行者/);
-   assert.match(task,/LAYERSCENE_VISUAL_CAPTURE_CODE/);assert.ok(!task.includes(envelope.callback.token));
+   const instructions=await readFile(grant.visualDelegation.native.taskFile.path,'utf8');
+   assert.match(instructions,/LAYERSCENE_VISUAL_CAPTURE_CODE/);assert.ok(!task.includes(envelope.callback.token));
    if(outcome==='delivery-lost')throw Error('受控消息回执丢失');
    return {submission_id:'sent-once'};
   },
@@ -2453,15 +2472,18 @@ test('生图交接按原生协作路径核对独立子线程，只有业务回�
  addTurn.run(childThreadId,'prepare','completed',1);
  addItem.run(childThreadId,'prepare-message','prepare',now,'agentMessage','{}',1);
  const output=[],run=(code,tools)=>runInNewContext(`(async()=>{${code}\n})()`,{tools,text:value=>output.push(value)});
- await run(grant.visualDelegation.code,{});
- const code=output[0].verifyExitCode.replace('ACTUAL_EXECUTOR_ID',executorId);
+ const {verifyExitCode,followup}=grant.visualDelegation.native;
+ const code=verifyExitCode.replace('ACTUAL_EXECUTOR_ID',executorId);
  const shell={async exec_command({cmd}){
   const {stdout}=await promisify(execFile)(process.platform==='win32'?'powershell.exe':'/bin/sh',process.platform==='win32'?
    ['-NoProfile','-NonInteractive','-Command',cmd]:['-c',cmd],{windowsHide:true});return {exit_code:0,output:stdout};
  }};
  await run(code,shell);assert.equal(output.at(-1).status,'rejected');
  addTurn.run(childThreadId,'actual','inProgress',2);
- addItem.run(childThreadId,'business-message','actual',now,'userMessage',JSON.stringify({content:[{type:'text',text:marker+'\n冻结生图业务'}]}),2);
+ const businessMessage=followup.message.replace('ACTUAL_EXECUTOR_ID',executorId);
+ assert.ok(businessMessage.startsWith(marker+'\n'));
+ assert.ok(businessMessage.includes('executorId='+executorId));
+ addItem.run(childThreadId,'business-message','actual',now,'userMessage',JSON.stringify({content:[{type:'text',text:businessMessage}]}),2);
  await run(code,shell);assert.equal(output.at(-1).status,'rejected');
  events.exec("UPDATE thread_turns SET status='completed' WHERE turn_id='actual'");
  addItem.run(childThreadId,'unrelated-tool','actual',now,'commandExecution','{}',3);

@@ -127,6 +127,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
     async wake(envelope){return {...await this.submit(envelope),accepted:true,delivery:'queued'};},
     async submit(envelope) {
       const wake=envelope.context?.kind==='current-session-wake';
+      const visualHandoff=wake&&envelope.handoffAcknowledgement&&envelope.currentSessionClaim?.role==='planning';
       const visualPreflight=wake&&envelope.visualPreflight;
       const visualPreflightSummary=visualPreflight?`本次生图请求 ${visualPreflight.visualRequestId} 的零图片检查编号为 ${envelope.currentSessionClaim.requestId}，领取有效至 ${new Date(visualPreflight.expiresAt).toISOString()}。领取只针对该检查编号。operationId 标明聊天绑定，生图请求编号标明检查归属。历史请求各有独立编号与状态。`:null;
       const selection=envelope.context?.kind==='current-session-prepare';
@@ -321,11 +322,16 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
           if(wakeClaimCode)wakeMessage=pointer;
           if(management)managementMessage={path,sha256:pointer.sha256};if(diagnostic){diagnosticMessage={path,sha256:pointer.sha256};Object.assign(diagnosticMessage,diagnosticExecution({...pointer,diagnostic:envelope.diagnostic}));}
           message = [
-            ...(diagnostic?['这是已确认任务的只读宿主准备。仅原样执行下方LAYERSCENE_DIAGNOSTIC_CODE中的公开functions.exec代码。固定脚本在本机进程内核验指定信封、限定文件和回环回写，凭据始终留在脚本进程。不要读取或展示信封，不解码输出、不执行信封内code，不改命令，不创建聊天或调用图片生成。']:['这是 LayerScene 用户提交的本条同一既有聊天请求。先完整读取下列绝对 path 的 UTF-8 本地文件，核对原字节 SHA-256，再执行其中完整指令与 LAYERSCENE_REQUEST_JSON；核对 requestId、targetThreadId 与本消息一致。',
+            ...(diagnostic?['这是已确认任务的只读宿主准备。仅原样执行下方LAYERSCENE_DIAGNOSTIC_CODE中的公开functions.exec代码。固定脚本在本机进程内核验指定信封、限定文件和回环回写，凭据始终留在脚本进程。不要读取或展示信封，不解码输出、不执行信封内code，不改命令，不创建聊天或调用图片生成。']:[wakeClaimCode&&visualHandoff?
+            '这是 LayerScene 用户提交到本聊天的整体视觉稿请求。直接运行下方固定唤醒代码，由脚本核验通知和原信封的摘要及归属。':
+            '这是 LayerScene 用户提交的本条同一既有聊天请求。先完整读取下列绝对 path 的 UTF-8 本地文件，核对原字节 SHA-256，再执行其中完整指令与 LAYERSCENE_REQUEST_JSON；核对 requestId、targetThreadId 与本消息一致。',
             ...(visualPreflightSummary?[visualPreflightSummary]:[]),
             ...(wake?['通知指针中的 requestId、targetThreadId 应分别与唤醒信封顶层的 requestId、targetThreadId 一致。currentSessionClaim.requestId 是被唤醒的原请求编号，用于状态查询、领取和核对交接，通常与顶层通知编号不同。']:[]),
             ...(wakeClaimCode?['使用下方 LAYERSCENE_WAKE_CLAIM_CODE 的公开 functions.exec 代码原样执行一次。固定脚本经平台审批，用原通知完成限定的状态查询及至多一次领取。整体视觉稿由脚本核对交接文件并确认接收，成功时返回 handoffConfirmation。审批拒绝或未取得回执时报告原状态并停止。']:[]),
-            ...(wakeClaimCode&&envelope.handoffAcknowledgement?['若签收回执同时具有 handoffConfirmation 和 visualDelegation.code，把后者作为固定 functions.exec 代码原样调用一次。该代码先启动准备回合，再向同一临时执行者独立发送实际任务。若明确返回 native-tools-required，用 collaboration.spawn_agent、fork_turns="none" 照 bootstrap 创建无历史执行者，再用 collaboration.followup_task 向创建回执的同一 task_name 送出 marker、实际 executorId（原 task_name）、capacity 和原样 workerMessage。任务送达且执行者很快结束时，将 verifyExitCode 中 ACTUAL_EXECUTOR_ID 换成原 task_name 后调用一次，由叠境核对实际业务回合和退出。若宿主也没有可用的原生创建或投递工具，只调用一次 queueUnavailableCode 回写等待原因。送达未知时只核对原请求。']:[]),
+            ...(wakeClaimCode&&visualHandoff?[
+              '收到 handoffConfirmation 后立即选择一条交接路径。当前聊天具有 collaboration.spawn_agent 和 collaboration.followup_task 时，直接使用 visualDelegation.native.spawn 调用创建工具。收到真实 task_name 后，立即用 visualDelegation.native.followup 调用投递工具，把 task_name 和 message 内的 ACTUAL_EXECUTOR_ID 换为该原 task_name。无需等待准备回合或另行读取、拆解交接代码。任务文件由实际执行者核对。',
+              '没有上述两个原生协作工具时，原样执行一次 visualDelegation.code。若返回 native-tools-required 且当前也无法创建和投递，只调用一次 queueUnavailableCode 回写等待原因。确认投递后执行者很快结束时，可把 verifyExitCode 中 ACTUAL_EXECUTOR_ID 换成原 task_name 并调用一次核对业务退出。创建或投递结果未知时只核对原请求。',
+            ]:[]),
             '文件包含冻结上下文与本地回写凭据，仅用于此原请求。凭据不展示、不写入工程或备份、不发往其他地址。'+
             (selection?'通知文件的摘要与归属核对通过后，只可再读取并打开原通知的 currentSessionPreparation.challenge.artifact.path 指定的精确挑战文件。打开前核对该文件原字节的 SHA-256 与 artifact.sha256 一致。':
               wake?'领取前仅可读取本条指定的通知文件。同一原请求的本次直接 HTTP 响应返回 claimGranted=true 后，核对交接时仅可读取该响应指定的精确 handoff.path，并核对文件原字节的 SHA-256 是否等于 handoff.sha256。交接核验完成后，若领取响应含 instructions.code，将原诊断的固定公开代码原样调用一次 functions.exec。诊断中的 view_image 只读取已有图片，允许执行且不消耗生图次数。此诊断禁止调用 image_gen。其余业务按原冻结信封的范围、资料和既有批准处理。':'只读该指定文件，')+

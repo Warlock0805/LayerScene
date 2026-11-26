@@ -53,6 +53,16 @@ test('主聊天队列唤醒只携带原请求领取通知，凭据留在私有�
  assert.match(current.commandMessage,/LAYERSCENE_WAKE_CLAIM_CODE\r?\n.*wake-claim-runner.*require_escalated/);
  assert.doesNotMatch(received.commandMessage,/LAYERSCENE_WAKE_CLAIM_CODE/);
  assert.equal(current.commandMessage.includes(envelope.currentSessionClaim.sessionToken),false);assert.equal(JSON.stringify(accepted).includes(envelope.currentSessionClaim.sessionToken),false);
+ await transport.wake({...statusEnvelope,handoffAcknowledgement:true});
+ const componentWake=JSON.parse(await readFile(log,'utf8')).commandMessage;
+ assert.doesNotMatch(componentWake,/visualDelegation|整体视觉稿请求/);
+ await transport.wake({...statusEnvelope,handoffAcknowledgement:true,currentSessionClaim:{...statusEnvelope.currentSessionClaim,role:'planning'},
+  currentSessionStatus:{url:statusEnvelope.currentSessionStatus.url.replace('role=editing','role=planning')}});
+ const visualWake=JSON.parse(await readFile(log,'utf8')).commandMessage;
+ assert.match(visualWake,/直接运行下方固定唤醒代码，由脚本核验通知和原信封的摘要及归属/);
+ assert.match(visualWake,/直接使用 visualDelegation\.native\.spawn.*立即用 visualDelegation\.native\.followup.*原 task_name/);
+ assert.match(visualWake,/无需等待准备回合/);
+ assert.match(visualWake,/没有上述两个原生协作工具时，原样执行一次 visualDelegation\.code/);
  const preflight={...statusEnvelope,requestId:'wake-probe-new-check',visualPreflight:{visualRequestId:'new-visual-request',expiresAt:Date.parse('2026-11-24T09:08:00.000Z')},
   currentSessionClaim:{...statusEnvelope.currentSessionClaim,requestId:'probe-new-check'},
   currentSessionStatus:{url:statusEnvelope.currentSessionStatus.url.replace('requestId=original','requestId=probe-new-check')}};

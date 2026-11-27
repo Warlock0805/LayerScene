@@ -3,8 +3,8 @@ import { digest } from './reference-planning.js';
 import { missingCanvasReviewEvidence, visualPreservationFormDefaults, visualRegionalLayoutLabel } from './page-state.js';
 
 export const preservationKeys=['layout','text','values','overlay','artwork','changeArea'];
-export const visualDisplayRule='普通展示数值在对应功能处用可读的数字呈现，允许示例数字不同。进度条保留可辨识的进度状态，允许填充比例有轻微变化。提醒放在对应功能区域，可用红点、红色感叹号等样式，区域内的位置、数量和样式可以调整。本次要求或保留规则里明确指定的数值、比例或提醒，按要求执行。';
-export const batchLayoutContentRule='本页原图是唯一内容依据。逐项保留本页功能、文案和状态，包括按钮与入口的名称和数量、奖励、关卡、数值、提醒、选中、锁定以及弹窗和蒙层。调整现有元素的位置、尺寸与间距，保留其含义和信息层级。禁止借用参考图上的文案、数值、按钮、奖励或状态。其他要求涉及替换页面内容时，按本页原图保留。既没有风格参考，也没有明确外观要求时，沿用本页原图外观。';
+export const visualDisplayRule='普通展示数值在对应功能处用可读的数字呈现，允许示例数字不同。进度条保留空、低、中、高、满等可辨识状态和表达实际差异的相对次序。同一状态内允许填充比例变化。提醒放在对应功能区域，可用红点、红色感叹号等样式，区域内的位置、数量和样式可以调整。本次要求或保留规则里明确指定的数值、比例或提醒，按要求执行。';
+export const batchLayoutContentRule='本页原图是唯一内容依据。逐项保留本页功能、文案和状态，包括按钮与入口的名称和数量、奖励、关卡、数值展示、提醒、选中、锁定以及弹窗和蒙层。调整现有元素的位置、尺寸与间距，保留其含义和信息层级。禁止借用参考图上的文案、数值、按钮、奖励或状态，原图无数字的进度条保持无数字。其他要求涉及替换页面内容时，按本页原图保留。既没有风格参考，也没有明确外观要求时，沿用本页原图外观。';
 export const batchStyleReferenceRule='只借鉴配色、材质、边框和字形；按本页原图决定功能、文案、数值与状态，不复制参考图中的界面内容。';
 const legacyValueRules=['保留未明确要求修改的全部数值','保留原数值','仅按明确要求修改数值','只改本次明确指定的数值'];
 export const visualArtifact=candidate=>candidate?.effective?{...candidate,...candidate.effective}:candidate;
@@ -35,7 +35,7 @@ export function customVisualPreservation(input){
 }
 function reviewDisplayRequirements(input){
  const custom=customVisualPreservation(input).find(([key])=>key==='values')?.[1];
- return visualDisplayRule+'数字缺失、乱码或文字替代，以及提醒缺失或归错功能区域，影响使用时判失败。数字与提醒的合理变化按各自功能通过。'+(custom?'本次明确保留规则为「'+custom+'」。':'');
+ return visualDisplayRule+'数字缺失或变成乱码、文字，提醒缺失或归错功能区域，低进度变满或次序颠倒等实质状态错误，须判失败。普通示例数字变化、同一状态内比例变化及同区域提醒样式变化，保留可读性与功能含义即通过。'+(custom?'本次明确保留规则为「'+custom+'」。':'');
 }
 export const visualRegionalLayoutRule='只参考各大区域的相对位置，区域内可以重新布局';
 export const visualUsesRegionalLayout=input=>!input.detailTarget&&input.creationControls?.layout==='change'&&
@@ -100,7 +100,7 @@ export function canvasRestyleReview(input,images,{batch=false,lockContent=false}
   {id:'style',label:hasStyleReference?'参考风格':'视觉风格',blocking:hasStyleReference,requirement:hasStyleReference?(batch?
    batchStyleReferenceRule+' 对照指定范围内的外观，按实际图像给出证据。':'分别对照风格参考和结构参考。风格参考决定其适用范围的配色、材质、字形、图标画法、明暗、背景密度与留白。同一范围有多张参考时以标记 primary 的主要参考为准。外观明显偏离选定风格，例如在两图外观明显不同时仍沿用结构图的画法，须判失败并列出实际观察。已经体现参考风格的细节偏差记为优化建议。'):'对照本次风格要求，提出配色、材质、纹样、明暗或边框的具体优化。'},
   ...(batch?[{id:'source-content',label:'本页内容与状态',blocking:true,allowAdvice:false,requirement:(lockContent?batchLayoutContentRule:
-   '逐项核对本页原图上的功能、文案、数值与状态。只接受本图明确授权的改动。')+' 核对风格图中的入口、奖励、文字或数值是否串入本页。发现缺失、重复、替换或串入时判失败并注明位置，无法确认时标待核对。'}]:[]),
+   '逐项核对本页原图上的功能、文案、数值展示与状态。按本图明确授权执行改动。')+' 核对风格图中的入口、奖励、文字或数值是否串入本页。发现缺失、重复、错误替换或串入时判失败并注明位置，无法确认时标待核对。'+reviewDisplayRequirements(input)}]:[]),
   ...[
    [/图标|徽章|按钮图形/,'icons','图标','底板、边框、材质或主体画法存在实质重绘即可通过，保留功能符号和可辨识的轮廓。指定图标的主要画法基本沿用底图时，指出具体漏绘部位。关卡徽章归关卡地块项。'],
    [/关卡|地块|浮岛|关卡节点/,'terrain','关卡地块','分别核对要求重绘的地块和徽章，保留勾、锁等状态符号。具体地块或徽章基本沿用底图时，指出漏绘的节点。'],
@@ -109,6 +109,7 @@ export function canvasRestyleReview(input,images,{batch=false,lockContent=false}
   ].filter(([pattern])=>redrawClauses.some(clause=>pattern.test(clause))).map(([,id,label,requirement])=>({id,label,blocking:true,requirement:'明确要求重绘的目标存在实质漏绘时才判失败。'+requirement})),
   {id:'requirements',label:'可见功能、文案与其余明确要求',blocking:true,requirement:lockContent?'核对横版或其他本次布局要求是否实现，保留本页原图内容，按用途应用选定风格。':
    '核对静态图中的功能入口、功能身份、实际状态和文案。'+reviewDisplayRequirements(input)+'明确换题材时，逐项核对标题与题材文案、角色及士兵、功能图标、关卡地块及徽章、背景是否按新题材实质重做。其中任一适用项目实质沿用旧题材，或者指定文案漏改，须判失败并列出具体位置。重绘手法归各重绘项。点击行为、动画和没有呈现的弹层留待交互验证。'},
+  {id:'display-details',label:'数字、进度条与提醒的显示细节',blocking:false,requirement:'功能、可读性、状态含义及相对次序相同且满足本次明确要求时，数字、填充长度与角标外观的微调可记为优化建议。例如同一蓝条从约一成变为约三成，仍可清楚识别为低进度，且未颠倒次序。实际功能或状态错误、违反明确要求的差异归对应的必审项。'},
   {id:'icon-readability',label:'实际尺寸下的图标辨识度',blocking:false,requirement:'以本次要求和选定参考为准，按游戏内实际显示尺寸查看图标的轮廓、大色块及识别细节。指出难以区分的图标位置和原因；范围内没有图标时如实记录。'},
   {id:'lighting-hierarchy',label:'光效层级',blocking:false,requirement:'按本次要求和选定参考对照同类控件的光照方向、描边粗细和投影，检查背景与次要装饰的对比、主操作和选中态等反馈的清晰度，以及文字和数值周围的阅读空间。指出具体位置和原因。'},
   {id:'material-consistency',label:'材质一致性',blocking:false,requirement:'按本次要求和选定参考核对同类材质是否一致、不同材质的质感与反光是否符合各自特征。指出具体位置和原因。'},
@@ -130,14 +131,14 @@ export function canvasRevisionReview(input,images,base,previous,scope){
   {id:'requirements',label:'本次修改与功能完整性',blocking:true,requirement:'对照修改底图和本次修改要求，逐项核对是否实际完成。检查功能入口、布局、文案及选中或锁定状态是否完整。'+reviewDisplayRequirements(input)+'写出具体漏改、误改或新增的对象。'},
   {id:'revision-scope',label:'修改范围与底图保留',blocking:true,requirement:region?
    `按底图原像素 x=${region.x}、y=${region.y}、宽=${region.width}、高=${region.height} 核对。范围外沿用底图，指出实际越界的改动。`:
-   '按本次要求核对变化对象及其必要关联部分。逐项检查其余布局、风格和内容。数字与提醒按功能完整性检查的口径核对。'},
+   '按本次要求核对变化对象及其必要关联部分。逐项检查其余布局、风格和内容。数字、进度与提醒按功能完整性检查的口径核对。'},
  ];
  if(images.some(image=>['style','layout','component','content'].includes(image.purpose)))
-  checks.push({id:'revision-references',label:'本次参考图的用途和范围',blocking:true,requirement:'按本次每张参考图冻结的用途和适用范围审核，范围内按明确修改要求落地，范围外保护原布局及功能。内容参考中的数字与提醒按功能完整性检查的口径核对。'});
+  checks.push({id:'revision-references',label:'本次参考图的用途和范围',blocking:true,requirement:'按本次每张参考图冻结的用途和适用范围审核，范围内按明确修改要求落地，范围外保护原布局及功能。内容参考中的数字、进度与提醒按功能完整性检查的口径核对。'});
  if(priorIssues.length)
-  checks.push({id:'prior-issues',label:'原审核阻断项',blocking:true,requirement:'对照以下问题和本次成图，按本次明确要求与功能完整性检查的口径核对。符合本次数字与提醒规则的旧问题视为已解决。一般材质或描边优化归对应的外观项。依据成图给出逐项证据。\n'+
+  checks.push({id:'prior-issues',label:'原审核阻断项',blocking:true,requirement:'对照以下问题和本次成图，按本次明确要求、画布适配与功能完整性检查的口径核对。符合本次尺寸、数字、进度与提醒规则的旧问题视为已解决。一般材质或描边优化归对应的外观项。依据成图给出逐项证据。\n'+
    priorIssues.map(item=>item.label+'：'+item.evidence).join('\n')});
- checks.push(...canvasRestyleReview(input,images,scope).checks.filter(check=>['source-content','icon-readability','lighting-hierarchy','material-consistency'].includes(check.id)));
+ checks.push(...canvasRestyleReview(input,images,scope).checks.filter(check=>['source-content','display-details','icon-readability','lighting-hierarchy','material-consistency'].includes(check.id)));
  return {protocol:canvasRestyleReviewProtocol,images,checks,...(priorIssues.length?{priorIssues}:{})};
 }
 

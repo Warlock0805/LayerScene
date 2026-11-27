@@ -9,7 +9,7 @@ import { ProjectError } from './project-service.js';
 import { digest } from './reference-planning.js';
 import { pngSize } from './png.js';
 import { guardRedesignInput, guardRedesignVisualApproval, guardRedesignRequest, guardRedesignSelection } from './scene-redesign.js';
-import { batchVisualRepairIssues,batchVisualRepairPolicy,batchVisualRetryControls,cancelledBatchVisualApproval,canvasReviewHasUnconfirmedRequirements,canvasReviewIssueRows,legacyVisualScreenshotFunctions,matchesVisualDetailSource,requiresCanvasRestyleReview,visualCanvasReviewPending,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualFunctionsForSource,visualPageState,visualRevisionParts,visualScreenshotFunctions,visualUnresolvedAttempt } from './page-state.js';
+import { batchVisualRepairIssues,batchVisualRepairPolicy,batchVisualRetryControls,cancelledBatchVisualApproval,canvasReviewHasUnconfirmedRequirements,canvasReviewIssueRows,legacyVisualScreenshotFunctions,matchesVisualDetailSource,requiresCanvasRestyleReview,visualCanvasFit,visualCanvasReviewPending,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualFunctionsForSource,visualPageState,visualRevisionParts,visualScreenshotFunctions,visualUnresolvedAttempt } from './page-state.js';
 import { assertApprovalExecution, requestArtifact } from './portable-project.js';
 import { frozenStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
@@ -52,12 +52,17 @@ function visualImageRole(image,redrawControls,revision,{batch,lockContent}){
  return `${label}，${guidance}${controls}${scopeNote}${notes?'。要求：'+notes:''}${primary?'。本范围主要参考':''}。`;
 }
 function archivedCanvasReviewTask(record,candidate){
- const c=record.context,scope={requestId:record.requestId,inputDigest:c.inputDigest,candidate:{path:candidate.path,sha256:candidate.sha256},
+ const c=record.context,target={width:c.input.width,height:c.input.height},original={width:candidate.width,height:candidate.height};
+ const {mode}=visualCanvasFit(target,original);
+ const scope={requestId:record.requestId,inputDigest:c.inputDigest,candidate:{path:candidate.path,sha256:candidate.sha256},
+  canvasDisplay:{target,original,mode},
   requirements:{functions:c.input.functions,visualRequirements:c.input.visualRequirements,instructions:c.input.creationControls?.instructions,revision:c.revisionMessage},
   images:c.canvasReview.images,checks:c.canvasReview.checks};
  return {kind:'archived-visual-review',imageCalls:0,message:[
   '你在本回合负责独立视觉审核。当前审核任务对应用户已批准并已归档的整体视觉稿，本回合的授权范围是只读查看以下冻结图片并返回逐项结论。',
+  '尺寸、布局和可读性按画布适配后的显示效果核对。canvasDisplay 记录目标尺寸、原 PNG 尺寸和适配方式：exact 按比例铺满，cover 等比铺满并居中裁切，contain 等比缩放后居中完整显示。等比适配后满足目标要求时，原 PNG 像素宽高不同可通过。仅将实际发生的裁切遮挡、边缘内容缺失、留边导致的目标不符或其他违反明确要求的情况判为失败。',
   '核对候选与每张参考图的 SHA-256，再用 view_image 实际逐张查看。按 checks 给出每项 status（pass、failed、uncertain 或 advice）和实际观察 evidence，必要时给出最多 180 字的 revisionInstruction。同一处可独立修订的偏差在相关检查项使用相同的 issueKey。原审核复核项 prior-issues 只重复其他检查中已列出的偏差时，填写 duplicateIssueKeys，列出这些问题的 issueKey。若仍有仅该项发现的问题，请明确写出具体偏差。',
+  ...(c.canvasReview.checks.some(check=>check.id==='display-details')?['全部必审要求满足时，对应必审项填 pass，状态含义与相对次序相同的显示差异可在 display-details 填 advice。违反明确要求、进度状态错误或参考图内容串入时，在对应必审项填 failed 并注明位置。该口径也用于逐页规格和原审核复核。']:[]),
   ...(c.approval?.repairPolicy===batchVisualRepairPolicy?['如果阻断项能在本页已批准范围内修复，填写 revisionInstruction，明确位置、目标和改动。暂时无法确认的项目标记 uncertain。叠境只会自动修订有明确修订指令的阻断项。']:[]),
   '返回 JSON，包含 role=independent-reviewer、method=actual-image-comparison、实际 reviewerId、inputDigest、candidateSha256、已实际核对的 sourceSha256s 与按检查编号组织的 items。仅在此回合回复审核结果。图片调用上限为 0，文件与画布操作由叠境处理。',
   JSON.stringify(scope),
@@ -589,7 +594,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(!approval?.autoRepair||!approval.callAuthorized||!attempt.dispatchedAt||record?.status!=='completed'||record.application?.status!=='review-failed'||
      project.portableRecovery?.requestIds?.includes(record.requestId)||s.input?.digest!==attempt.inputDigest||s.approvals.findLast(a=>a.inputDigest===attempt.inputDigest)?.id!==approval.id||
      (page.sourceImageReplacement?.referenceId??null)!==attempt.context.pageSourceReplacementId||page.width!==s.input.width||page.height!==s.input.height||
-     directionReplacementFor(project,{...attempt.context,requestId:attempt.requestId})||visualUnresolvedAttempt(project,pageId)||
+     directionReplacementFor(project,{...attempt.context,requestId:attempt.requestId})||visualUnresolvedAttempt(project,pageId,{forNewBatch:approval.batch})||
      s.attempts.filter(item=>item.approvalId===approval.id&&item.dispatchedAt).length>=approval.maxCalls)return null;
   try{assertApprovalExecution(service,id,approval.id);assertProductionDispatch(service,'visual',record);}catch{return null;}
   const candidate=s.candidates.find(item=>item.id===record.application.candidateId&&item.attemptId===attempt.id);
@@ -626,7 +631,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(!approval||approval.inputDigest!==i.digest||!approval.callAuthorized)fail('请先确认有效的用户视觉稿范围与预算；代理流程验收不授权生图');
   assertNewProductionApproval(service,p,'visual',value.requestId,approval.id,{autoRepairOf:c.autoRepairOf});
   if(s.attempts.some(a=>a.requestId===value.requestId))fail('原请求已保存；服务重启后须核对原聊天结果，不能重新派发',409);
-  if(visualUnresolvedAttempt(p,page.id))fail('原视觉稿请求仍待核实，停止新的调用');
+  if(visualUnresolvedAttempt(p,page.id,{forNewBatch:approval.batch}))fail('原视觉稿请求仍待核实，停止新的调用');
   if(s.attempts.filter(a=>a.approvalId===approval.id&&a.dispatchedAt).length>=approval.maxCalls)fail('视觉稿预算已用尽，请审阅后另行确认预算');
   if(c.revisionMessage!==undefined&&!text(c.revisionMessage,4000))fail('请填写具体视觉稿修订意见');
   const revising=!!i.revisionOf;
@@ -715,14 +720,15 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    independentReview?canvasRestyleReview({...i,visualRequirements:visualRequest.requirements,creationControls:{...controls,instructions:instructionRequest.requirements}},orderedImages,reviewScope):null;
   const pageInstructions=batchSpec?stylePageInstructions(batchSpec,{revision:batchRevision,hasBase:!!familyImage}):[];
   if(batchSpec&&canvasReview)canvasReview.checks.push({id:'page-specification',label:'页面要素、层级与同族底图',blocking:true,allowAdvice:false,
-   requirement:'按以下逐页规格对照本页原图与成图。核对控件增删、状态、蒙层、手势、遮挡和同族底图保留，有实质偏差须判失败。\n'+
+   requirement:'按以下逐页规格对照本页原图与成图。核对控件增删、状态、蒙层、手势、遮挡和同族底图保留，有实质偏差须判失败。普通数字、进度与提醒按本页内容与状态的标准核对。\n'+
     stylePageInstructions(batchSpec,{hasBase:!!familyImage}).join('\n')});
   const requirements=[...new Set([visualRequest?.requirements,instructionRequest?.requirements].filter(Boolean))];
   const distinctFunctions=!sourceFunctionDefaults.has(functions)&&![i.visualRequirements,controls.instructions,...requirements].includes(functions);
   const styleBasis=stylePage?.style??i.savedStyle;
   const styleRule=styleBasis&&(!batchSpec||includeBatchStyle)?`${approval.batch?'将以下已选风格规则用于配色、材质、边框和字形':'沿用已选风格的配色、造型及材质'}：${JSON.stringify(styleBasis.rules)}。`:'';
   const region=i.revisionRegion;
-  const finish=lockContent?'按游戏内实际显示尺寸绘制。'+visualFinishDetails:visualFinishPrompt;
+  const canvasGuidance=`绘制完整界面，目标画布比例按 ${i.width} × ${i.height} 设计。将关键内容留在画面内，便于叠境按目标画布等比适配。工具原生输出尺寸可与目标画布不同。`;
+  const finish=lockContent?'按游戏内实际显示尺寸绘制。'+visualDisplayRule+visualFinishDetails:visualFinishPrompt;
   const prompt=(automatic?[
    ...referencePrompt,
    ...pageInstructions,
@@ -732,7 +738,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    '在第 1 张候选图上落实本次修复。审核意见服从原用户要求、指定参考用途和原范围。其余外观、布局、文字、功能和状态沿用候选图。',
    ...detailTargetPrompt(i.detailTarget),
    ...(region?[`圈选范围（原底图坐标）：x=${region.x}，y=${region.y}，宽=${region.width}，高=${region.height}。按原底图定位同一目标，保持范围外内容。`]:[]),
-   `输出完整界面，目标画布比例按 ${i.width} × ${i.height} 设计。`,'',finish,
+   canvasGuidance,'',finish,
   ]:revising?[
    ...referencePrompt,
    ...pageInstructions,
@@ -741,7 +747,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    '以本次修改要求为准，仅修改明确涉及的对象及其必要关联部分。参考图只用于本次指定用途和范围。其余区域沿用底图的外观、布局、文字、功能和状态。',
    ...(region?[`圈选范围（底图原像素）：x=${region.x}，y=${region.y}，宽=${region.width}，高=${region.height}。仅修改矩形内的目标，外围沿用底图。成品感规则只应用于圈选区域。`]:
     ['成品感规则只应用于本次要求涉及的目标。']),
-   `输出完整界面，目标画布比例按 ${i.width} × ${i.height} 设计。`,
+   canvasGuidance,
    '',finish,
   ]:[
    ...referencePrompt,
@@ -751,7 +757,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    ...(distinctFunctions&&!lockContent?[`功能与内容：${functions}`]:[]),
    ...(parent?[`修订要求：${c.revisionMessage}`]:[]),
    ...(visualRequest.revision||instructionRequest.revision?[visualRequest.revision||instructionRequest.revision]:[]),
-   `绘制完整界面，目标画布比例按 ${i.width} × ${i.height} 设计。`,
+   canvasGuidance,
    ...detailTargetPrompt(i.detailTarget),
    ...(!i.detailTarget&&!lockContent?['明确换题材时，按新题材重做标题、角色、图标、字形、关卡地块及徽章、场景与背景，保留原功能和状态。']:[]),
    ...(lockContent?[]:controls.text==='change'?['文字控制：按明确要求修改普通文字与数值，其余功能文案和数字展示保留。']:sourceImages.length?['保留原功能文案和可读的数字展示，按本次题材要求处理标题、专名及字形。']:[]),

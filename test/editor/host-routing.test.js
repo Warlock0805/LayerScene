@@ -560,6 +560,7 @@ test('明确建立接续在真实结果落盘前保留当前聊天，成功后�
  assert.equal((await f.call(base+'/ensure',{confirmed:true,operationId:'new-business',role:'editing',pageId})).value.binding.id,previous.id);
  const e=f.envelopes.at(-1),c=await claimed(f,e),count=f.envelopes.length;
  assert.equal(c.request.previousBindingId,previous.id);assert.equal(c.request.initialization.imageCalls,0);
+ assert.equal(c.request.title,`${p.name} · 组件制作聊天 · 2`);
  assert.equal((await f.call(base+'/continue',{confirmed:true,...input,operationId:'double-click'})).value.operation.operationId,input.operationId);
  assert.equal((await f.call(base+'/associate',{operationId:'bypass',role:'editing',pageId,threadId:thread,previousBindingId:previous.id})).status,409);
  assert.equal(f.envelopes.length,count);

@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {hostImageCapacity,rememberHostPlanning,withHostImageAdmission} from './host-image-capacity.js';
 import {assertProductionDispatch,rememberProductionReservation,withWorkflowAdmission} from './workflow-task-control.js';
-import {visualStoppedBeforeExecution} from './page-state.js';
+import {cancelledBatchVisualApproval,visualReservationExpiredBeforeStart,visualStoppedBeforeExecution} from './page-state.js';
 
 const supported=c=>['reference-analysis','visual-draft','style-page-analysis'].includes(c?.kind);
 const role=c=>['reference-analysis','style-page-analysis'].includes(c?.kind)?'组件制作聊天':'界面设计聊天';
@@ -82,9 +82,12 @@ export function createPlanningScheduling(service,{verifyVisualExecutorExit}={}) 
   const active=(await records()).filter(other=>{
    const project=service.projects.get(other.context.projectId);
    return other.execution?.reservedAt&&!other.execution.endedAt&&host(other)===host(record)&&
+    !visualReservationExpiredBeforeStart(other,project)&&
     !(other.context.kind==='visual-draft'&&project&&visualStoppedBeforeExecution(project,other.requestId));
   });
-  const dependent=active.some(other=>other.context.projectId===record.context.projectId&&other.context.pageId===record.context.pageId);
+  const project=service.current(record.context.projectId);
+  const dependent=active.some(other=>other.context.projectId===record.context.projectId&&other.context.pageId===record.context.pageId&&
+   !(record.context.approval?.batch&&other.context.kind==='visual-draft'&&cancelledBatchVisualApproval(project,other.context.approvalId)));
   // 子代理路径属于其协调聊天。宿主总占用另由共享容量账本核对。
   const coordinated=active.filter(other=>other.targetThreadId===record.targetThreadId);
   if(coordinated.some(other=>other.execution.executorId===r.executorId))fail('同一执行者已有在途任务，请核对原任务');

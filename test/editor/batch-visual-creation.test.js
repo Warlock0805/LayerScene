@@ -79,9 +79,11 @@ test('分步批量调整布局逐页保护原图内容，参考串入须通过�
  for(const {context:c} of [a,b]){
   assert.match(c.parameters.prompt,/本页原图.*唯一.*功能、文案和状态/);
   assert.match(c.parameters.prompt,/只借鉴配色、材质、边框和字形/);
-  assert.doesNotMatch(c.parameters.prompt,/按新题材重做标题|允许示例数字不同/);
+  assert.doesNotMatch(c.parameters.prompt,/按新题材重做标题/);
+  assert.match(c.parameters.prompt,/空、低、中、高、满/);
   assert.equal(c.parameters.referenced_image_paths[0],c.structureReference.path);
   assert.equal(c.canvasReview.checks.find(check=>check.id==='source-content').blocking,true);
+  assert.match(c.canvasReview.checks.find(check=>check.id==='source-content').requirement,/低进度变满或次序颠倒/);
  }
  assert.notEqual(a.context.structureReference.sha256,b.context.structureReference.sha256);
  await completeAndReviewBatch({...f,envelopes:[a]},{items:{'source-content':{status:'failed',evidence:'来自风格图的征兵入口重现两次'}}});
@@ -341,9 +343,12 @@ for(const outcome of ['通过','用完次数','没有明确修订','调用失败
  const repair=await page.waitFor(()=>f.envelopes[1],'明确的阻断项自动修订');
  assert.equal(repair.context.autoRepairOf,first.requestId);assert.equal(repair.context.approvalId,first.context.approvalId);
  assert.match(repair.context.parameters.prompt,/恢复右下角领取入口/);
- await completeAndReviewBatch({...f,envelopes:[repair]},{review:false,items:outcome==='用完次数'?known:{}});
+ const displayNote={status:'advice',evidence:'左前蓝条填充约三成，原图约一成，两者均为低进度，顺序保留',revisionInstruction:'可微调左前蓝条的填充长度'};
+ assert.equal(repair.context.canvasReview.checks.find(check=>check.id==='display-details')?.blocking,false);
+ await completeAndReviewBatch({...f,envelopes:[repair]},{review:false,items:outcome==='用完次数'?known:{'display-details':displayNote}});
  const member=await reviewState();assert.equal(member.callsUsed,2);assert.equal(f.envelopes.length,2);
  assert.equal(member.candidates.at(-1).canvasReview.status,outcome==='用完次数'?'failed':'pass');
+ if(outcome==='通过')assert.equal(member.candidates.at(-1).canvasReview.items.find(item=>item.id==='display-details').status,'advice');
  assert.equal(member.candidates.at(-1).canvasPlacement,undefined);
  if(outcome==='用完次数')assert.match(member.repairMessage,/已用完/);
 });
@@ -937,7 +942,7 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  await page.click('#visual-revise');assert.equal(f.envelopes.length,3);const revised=f.envelopes.at(-1);assert.equal(revised.context.approvalId,members[1].approvalId);assert.equal(revised.context.parentCandidateId,choices[1].candidateId);assert.equal(revised.context.approval.maxCalls,2);
 });
 
-test('未知图项冷重开只核对原请求，设置可编辑且新总览等待核对',async t=>{
+test('未知图项冷重开只核对原请求，单页全部受阻时不能确认零额度总览',async t=>{
  const f=await fixture(t),{call,base,batchId,settings}=f;
  await call(base+'/batch-visual/settings',{batchId,settings,overrides:{}});
  const review=(await call(base+'/batch-visual/review',{mode:'direct',batchId,itemIds:['a','b']})).review;
@@ -948,8 +953,61 @@ test('未知图项冷重开只核对原请求，设置可编辑且新总览等�
  await f.restart();
  const r=(await call(base+'/batch-visual/advance',{batchId,reviewId:review.id})).review;
  assert.equal(r.members[0].status,'unknown');assert.equal(r.members[0].requestId,e.requestId);assert.equal(r.members[0].input.visualRequirements,'水彩暖色');assert.equal(f.envelopes.length,2);
- await assert.rejects(call(base+'/batch-visual/review',{mode:'direct',batchId,itemIds:['a']}),{status:409});
+ const blocked=(await call(base+'/batch-visual/review',{mode:'direct',batchId,itemIds:['a']})).review;
+ assert.equal(blocked.members.length,0);assert.equal(blocked.totalMaxCalls,0);
+ assert.equal(blocked.skippedMembers[0].priorRequestId,e.requestId);
+ await assert.rejects(call(base+'/batch-visual/approve',{batchId,reviewId:blocked.id,reviewDigest:blocked.digest,confirmed:true,authorizationEvidence:'受控空总览不得批准'}),{status:409});
  const reopened=await call(base+'/open',{});assert.equal(reopened.batchVisualCreation.batches[0].settings.visualRequirements,'新的统一设置');
+});
+
+for(const cancelled of [false,true])test(`分步总览${cancelled?'结束旧批次后纳入原页并分开归档迟到结果':'只跳过未结束批次的未知页，在按钮旁核对'}`,async t=>{
+ const f=await fixture(t),{call,base,batchId}=f,old=await quickBatch(f,{itemIds:['a'],advance:true});
+ const [original]=f.envelopes;
+ const event=(e,status,result,error)=>call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,error},{authorization:`Bearer ${e.callback.token}`});
+ const claim=async(e,executorId)=>{
+  for(const operation of ['execution-claim','execution-start'])await event(e,'running',{operation,executorId,capacity:2,coordinatorThreadId:e.targetThreadId,evidence:'模拟执行名额'});
+  const {attemptId,inputDigest,parameters}=e.context;
+  assert.equal((await event(e,'running',{operation:'claim-dispatch',attemptId,inputDigest,parameters})).application.dispatchGranted,true);
+ };
+ await claim(original,'original-worker');
+ await event(original,'unknown',undefined,'已授予生图许可，等待原结果超时');
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
+ if(cancelled){
+  await page.click('#batch-tasks-button');await page.click('#batch-task-edit-'+old.id);await page.click('#batch-task-confirm-'+old.id);
+ }else{await page.click('#batch-import-button');await page.click('#batch-import-generate-'+batchId);}
+ await useStepped(page);
+ $('#batch-visual-item-b').checked=true;
+ $('#batch-visual-mode').value='direct';await $('#batch-visual-mode').onchange();
+ $('#batch-visual-quick-requirements').value='换用青灰石材';$('#batch-visual-quick-requirements').oninput();
+ await page.click('#batch-visual-review');
+ const reviews=(await call(base+'/batch-visual')).batches[0].reviews,next=reviews.at(-1);
+ assert.equal(reviews.length,2,$('#batch-visual-status').textContent);
+ assert.deepEqual(next.members.map(m=>m.itemId),cancelled?['a','b']:['b']);
+ assert.equal(f.envelopes.length,1);
+ if(!cancelled){
+  assert.equal(next.skippedMembers[0].priorRequestId,original.requestId);
+  const panel=$('#batch-visual-skipped');assert.match(panel.children[1].children[0].textContent,/a\.png.*等待原结果超时/);
+  await page.click('#batch-visual-step-settings');assert.equal(panel.parentElement,$('#batch-visual-review').parentElement);
+  assert.equal($('#batch-visual-item-a').checked,true);
+  await page.click('#batch-visual-skipped-a-check');assert.equal(f.envelopes.length,1);
+  await page.click('#batch-visual-step-approval');
+ }
+ await page.click('#batch-visual-approve');await page.click('#batch-visual-advance');
+ assert.deepEqual(f.envelopes.slice(1).map(e=>e.context.pageId),next.members.map(m=>m.source.pageId));
+ if(cancelled){
+  const current=f.envelopes[1];assert.notEqual(current.requestId,original.requestId);assert.notEqual(current.context.approvalId,original.context.approvalId);
+  await claim(current,'new-worker');
+  await completeAndReviewBatch({...f,envelopes:[current]},{review:false,alreadyStarted:true});
+  const newCandidate=(await call(base)).visualDrafts.candidates.find(c=>c.requestId===current.requestId);
+  await call(base+'/review-visual',comparisonReview(newCandidate));
+  await call(base+'/batch-visual/select',{batchId,reviewId:next.id,selections:[{itemId:'a',candidateId:newCandidate.id}],confirmed:true,confirmationEvidence:'模拟选用新任务结果'});
+  await completeAndReviewBatch({...f,envelopes:[original]},{review:false,alreadyStarted:true});
+  const candidates=(await call(base)).visualDrafts.candidates;
+  assert.equal(candidates.find(c=>c.requestId===original.requestId).canvasPlacement,undefined);
+  const final=(await call(base+'/batch-visual')).batches[0].reviews;
+  assert.equal(final[0].members[0].callsUsed,1);assert.equal(final.at(-1).members[0].callsUsed,1);
+  assert.equal(final.at(-1).members[0].selection.candidateId,newCandidate.id);
+ }
 });
 
 test('超时未知的原图项恢复执行后显示当前状态，保留历史错误且完成不重派或重分额度',async t=>{
@@ -1072,6 +1130,18 @@ test('新风格默认先做可更换的代表界面，明确采用具体版本�
  await assert.rejects(call(base+'/batch-visual/advance',{batchId,reviewId:rest.id}),{status:409});
  await call(base+'/batch-visual/approve',{batchId,reviewId:rest.id,reviewDigest:rest.digest,confirmed:true,authorizationEvidence:'确认剩余一图一次'});await call(base+'/batch-visual/advance',{batchId,reviewId:rest.id});await call(base+'/batch-visual/advance',{batchId,reviewId:rest.id});assert.equal(f.envelopes.length,2);
  const project=await call(base);assert.equal(project.referencePlanning.requests.length,0);assert.equal(project.visualDrafts.approvals.length,2);assert.match(f.envelopes[1].context.parameters.prompt,/整体风格参考/);
+});
+
+test('分步代表界面有原请求待核对时，先展示可用的代表页供确认',async t=>{
+ const f=await fixture(t),{call,base,batchId}=f;
+ await quickBatch(f,{itemIds:['a'],advance:true});
+ const [original]=f.envelopes;
+ await call(`/api/visual-codex/callback/${original.requestId}`,{requestId:original.requestId,targetThreadId:original.targetThreadId,status:'unknown',error:'原代表页结果未知'},{authorization:`Bearer ${original.callback.token}`});
+ const {review}=await call(base+'/batch-visual/review',{batchId,itemIds:['a','b'],mode:'representative',representativeItemId:'a'});
+ assert.deepEqual(review.members.map(member=>member.itemId),['b']);
+ assert.deepEqual(review.plannedSources.map(source=>source.itemId),['b']);
+ assert.equal(review.skippedMembers[0].priorRequestId,original.requestId);
+ assert.equal(review.totalMaxCalls,3);assert.equal(review.confirmedAt,undefined);assert.equal(f.envelopes.length,1);
 });
 
 

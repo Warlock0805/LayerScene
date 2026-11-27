@@ -976,14 +976,39 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
     }catch{}finally{release?.();preparationTimers.delete(id);if(waiting)wakePreparations(id,attempt+1);}},attempt?1200:0);timer.unref();preparationTimers.set(id,timer);
   }
-  const batchVisualJobs=new Map();
+  const batchVisualJobs=new Map(),batchVisualPollTimers=new Map();
+  async function checkBatchVisualRetry(id,input,owner,previous){
+    const {context,requestId}=input;
+    if(await routedRequestStore(service,'visual').snapshotRequest(requestId)||visualBridge.snapshotRequest(requestId))
+      return {state:'blocked',message:'已找到本次接续请求的原记录，请先核对原请求。'};
+    assertDraftBinding(id,'planning',context.pageId);
+    if(previous?.operationId){
+      const {operation}=await hostDiagnostics.inspect(id,previous.operationId);
+      if(['prepared','submitting','waiting','unknown','pending-native'].includes(operation.state))return previous;
+      if(operation.state!=='verified')return {state:'blocked',operationId:operation.operationId,message:`重试资料检查未通过。${operation.message}`};
+    }
+    const scopedContext={...context,kind:'visual-draft'};
+    const result=await hostOperations.preflight(id,{...scopedContext,role:'planning'},{sharedMainEvidence:true});
+    assertDraftBinding(id,'planning',context.pageId);
+    if(result.ready)return {state:'ready'};
+    if(!previous&&preflightRecovery(result).canDiagnose){
+      const diagnostic=await hostDiagnostics.prepare(id,{confirmed:true,role:'planning',context:scopedContext},
+        {draftIntent:'batch-retry-'+requestId,expectedBindingId:owner.binding.planning,automaticVisual:true,visualRequestId:requestId});
+      const operation=diagnostic.operation;
+      if(operation&&['prepared','submitting','waiting','unknown','pending-native','verified'].includes(operation.state))
+        return {state:'waiting',operationId:operation.operationId,message:'正在检查本次重试所用资料，检查通过后继续派发。'};
+      return {state:'blocked',message:operation?.message??diagnostic.message??'重试资料尚未核验，请核对主聊天。'};
+    }
+    return {state:'blocked',message:result.message??'重试所需的资料读取权限尚未核验，请核对主聊天。'};
+  }
   function wakeBatchVisuals(id,{restore=false}={}){
+    clearTimeout(batchVisualPollTimers.get(id));batchVisualPollTimers.delete(id);
     if(preparationClosed||!service.projects.has(id)||!batchVisual.hasDispatchQueue(id))return;
     const current=batchVisualJobs.get(id);
     if(current){current.again=true;current.restore||=restore;return;}
     const job={again:false,restore};batchVisualJobs.set(id,job);
     setImmediate(async()=>{
-      let release;
+      let release,needsPoll=false;
       try{
         if(preparationClosed)return;
         release=await beginMutation();
@@ -1004,14 +1029,20 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           if(ready&&availability.bindingId===current.id&&availability.activity?.turnId)
             return {...availability.activity,threadId:current.threadId};
         };
-        await batchVisual.dispatchNext(id,(input,owner)=>draftContext.run({projectId:id,binding:owner.binding,draftId:owner.draftId},async()=>{
+        const outcome=await batchVisual.dispatchNext(id,(input,owner)=>draftContext.run({projectId:id,binding:owner.binding,draftId:owner.draftId},async()=>{
           await beforeDispatch(()=>assertDraftBinding(id,'planning',input.context.pageId));
           return submit(input);
         }),checkActivity,(pageId,requestId)=>skipBatchVisualTimeout(id,pageId,requestId),{
-          inspectRequest:batchStyleBridge.inspectRequest,submit:(input,owner)=>draftContext.run({projectId:id,binding:owner.binding},()=>batchStyleBridge.submit(input))});
+          inspectRequest:batchStyleBridge.inspectRequest,submit:(input,owner)=>draftContext.run({projectId:id,binding:owner.binding},()=>batchStyleBridge.submit(input))},
+          async()=> (await hostImageCapacity(service)).available>0,
+          (input,owner,previous)=>draftContext.run({projectId:id,binding:owner.binding},()=>checkBatchVisualRetry(id,input,owner,previous)));
+        needsPoll=outcome?.waitingForCapacity||outcome?.waitingForReadCheck;
       }catch{}finally{
         release?.();batchVisualJobs.delete(id);
         if(job.again)wakeBatchVisuals(id,{restore:job.restore});
+        else if(needsPoll&&!preparationClosed&&batchVisual.hasDispatchQueue(id)){
+          const timer=setTimeout(()=>wakeBatchVisuals(id),5000);timer.unref();batchVisualPollTimers.set(id,timer);
+        }
       }
     });
   }
@@ -1083,7 +1114,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw new ProjectError('诊断回写过大',413);chunks.push(chunk);}
         let input;try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('诊断回写格式无效');}
         if(!hostDiagnostics)throw new ProjectError('本机宿主诊断尚未接入',503);
-        const value=await hostDiagnostics.receive(diagnosticReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input);wakePreparations(value.operation.workspaceId);return send(200,value);
+        const value=await hostDiagnostics.receive(diagnosticReturn[1],/^Bearer (.+)$/.exec(req.headers.authorization??'')?.[1],input);wakePreparations(value.operation.workspaceId);wakeBatchVisuals(value.operation.workspaceId);return send(200,value);
       }
       const bindingReturn=url.pathname.match(/^\/api\/manual-binding\/([0-9a-f-]{36})\/result$/);
       if(bindingReturn&&req.method==='POST'){
@@ -1781,6 +1812,6 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     finally{releaseMutation?.();}
   });
   server.on('close',()=>{visualRepairsClosed=true;projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();batchStyleBridge.dispose();});
-  server.on('close',()=>{preparationClosed=true;for(const timer of preparationTimers.values())clearTimeout(timer);preparationTimers.clear();});
+  server.on('close',()=>{preparationClosed=true;for(const timers of [preparationTimers,batchVisualPollTimers]){for(const timer of timers.values())clearTimeout(timer);timers.clear();}});
   return server;
 }

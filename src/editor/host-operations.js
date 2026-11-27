@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ProjectError } from './project-service.js';
 import { purgeReceipt } from './project-purge.js';
 import { dialogueHistoryChats } from './project-dialogue-history.js';
+import { replacementConversationTitle } from './conversation-bindings.js';
 
 const hash=v=>createHash('sha256').update(typeof v==='string'?v:JSON.stringify(v)).digest('hex');
 const clone=v=>structuredClone(v);
@@ -30,10 +31,12 @@ export function createHostOperations({service,availability,knownConnectionGenera
  const file=id=>join(directory,`${hash(id)}.json`);
  const read=async id=>{try{return JSON.parse(await readFile(file(id),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw new ProjectError('宿主管理记录损坏，请核对原操作',409);}};
  const save=async record=>{record.updatedAt=new Date().toISOString();await mkdir(directory,{recursive:true});const temp=join(directory,`${randomUUID()}.tmp`);await writeFile(temp,JSON.stringify(record),{mode:0o600});await rename(temp,file(record.operationId));};
+ const canContinueDirectly=r=>!!(createCurrentSession&&r.kind==='threads.create'&&r.previousBindingId&&
+  (r.continuedDirectly||r.state==='prepared'&&r.delivery?.status==='queued'&&!r.claimId&&!r.createStarted&&!r.result&&!r.reconciledOperationId));
  const view=r=>{
   if(!r)return null;
   const message=r.kind==='threads.open-history'&&r.delivery?.status==='accepted'?acceptedHistoryOpenMessage:r.message??null;
-  return {operationId:r.operationId,kind:r.kind,state:r.state,connectionGeneration:r.connectionGeneration??null,inputDigest:r.inputDigest,bindingGeneration:r.bindingGeneration??null,createdAt:r.createdAt,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!r.resultDigest,bindingSaved:r.state==='bound',delivery:r.delivery??null,workspaceId:r.workspaceId??null,role:r.role??null,interfaceId:r.interfaceId??null,message,...(r.binding?{binding:clone(r.binding)}:{})};
+  return {operationId:r.operationId,kind:r.kind,state:r.state,connectionGeneration:r.connectionGeneration??null,inputDigest:r.inputDigest,bindingGeneration:r.bindingGeneration??null,createdAt:r.createdAt,updatedAt:r.updatedAt??r.createdAt,resultReceived:!!r.resultDigest,bindingSaved:r.state==='bound',delivery:r.delivery??null,workspaceId:r.workspaceId??null,role:r.role??null,interfaceId:r.interfaceId??null,message,...(r.previousBindingId?{previousBindingId:r.previousBindingId,canContinueDirectly:canContinueDirectly(r)}:{}),...(r.binding?{binding:clone(r.binding)}:{})};
  };
  const state=r=>({state:r.state==='bound'?'bound':r.state==='completed'?'completed':r.state==='pending-save'?'pending-save':['creating','unknown'].includes(r.state)?'unknown':['failed'].includes(r.state)?'failed':'pending',operation:view(r),binding:r.binding??null});
  async function prepare(operationId,request){
@@ -58,7 +61,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
    // 传输等待不持有管理锁，允许宿主先领取或完成，再收到queue回执。
    await serial(async()=>{
     const latest=await read(operationId);Object.assign(latest,patch);
-    if(latest.state==='prepared'&&['failed','unknown'].includes(patch.delivery.status)){
+    if(latest.state==='prepared'&&!latest.continuedDirectly&&['failed','unknown'].includes(patch.delivery.status)){
      latest.state=patch.delivery.status;
      if(latest.kind==='threads.create')await service.finishConversationCreation(latest.workspaceId,{role:latest.role,interfaceId:latest.interfaceId??undefined,creationId:latest.creationId,status:latest.state,message:latest.message});
     }
@@ -199,6 +202,22 @@ export function createHostOperations({service,availability,knownConnectionGenera
    return createCurrentSession(id,input);
   }
   if(!continuation&&input.confirmed===true&&createCurrentSession&&!current.planning.current&&!current.editing.current)return createCurrentSession(id,input);
+  if(continuation&&createCurrentSession&&selected.host==='local'){
+   if(input.confirmed!==true||!text(input.previousBindingId)||slot.current?.id!==input.previousBindingId)fail('请核对当前聊天后确认更换');
+   const pending=slot.creations.find(item=>item.previousBindingId===input.previousBindingId&&['creating','unknown'].includes(item.status));
+   const legacy=pending?await read(pending.operationId):text(input.operationId)?await read(input.operationId):null;
+   if(pending&&!legacy)fail('原换绑操作的结果仍待核对');
+   if(legacy?.kind==='threads.create'&&legacy.previousBindingId===input.previousBindingId&&legacy.workspaceId===id&&legacy.role===input.role&&
+      legacy.projectId===selected.projectId&&legacy.expectedHostId===selected.host){
+    if(!canContinueDirectly(legacy)||input.operationId!==legacy.operationId)return state(await finalize(legacy));
+    // 与旧通知的领取共用串行区。桌面创建前先落盘撤销旧通知的领取权。
+    if(!legacy.continuedDirectly){legacy.continuedDirectly=true;legacy.message='原通知已停止领取，可用同一次确认由桌面直接创建。';await save(legacy);}
+    if(pending)await service.finishConversationCreation(id,{role:legacy.role,creationId:legacy.creationId,status:'failed',message:legacy.message});
+    return createCurrentSession(id,input,{legacyOperationId:legacy.operationId});
+   }
+   if(pending)fail('原换绑操作归属已变化，请核对原记录');
+   return createCurrentSession(id,input);
+  }
   managementBinding(id);
   const available=(await projects(id)).projects.find(p=>p.projectId===selected.projectId&&p.hostId===selected.host&&p.projectKind==='local');
   if(continuation&&!text(input.previousBindingId))fail('请明确确认原聊天后建立接续');
@@ -213,8 +232,8 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const key=creation.creation.operationId,prior=await read(key);
   if(prior)return state(await finalize(prior));
   const project=service.current(id);
-  const title=project.name+' · '+(input.role==='planning'?'界面设计':'组件制作');
-  const r=await prepare(key,{kind:'threads.create',workspaceId:id,role:input.role,interfaceId,creationId:creation.creation.id,...(creation.creation.previousBindingId?{previousBindingId:creation.creation.previousBindingId}:{}),projectId:selected.projectId,expectedHostId:selected.host,environment:'local',projectPath:available?.path??null,title:continuation?`${title} · 接续`:title,initialization:{...(materials?.manifest?{artifacts:materials.manifest}:{}),imageCalls:0,projectFile:join(service.directory(id),'project.json'),documents:materials?.manifest?.files.filter(f=>f.source==='installation').map(f=>f.path)??['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],instruction:'只登记本操作身份、读取当前阶段必要资料并就绪。不得执行业务、调用图片、创建任务、批准或预算；正式业务等待绑定持久化后由独立唯一请求投递。'}});
+  const title=continuation?replacementConversationTitle(project.name,input.role,slot):project.name+' · '+(input.role==='planning'?'界面设计':'组件制作');
+  const r=await prepare(key,{kind:'threads.create',workspaceId:id,role:input.role,interfaceId,creationId:creation.creation.id,...(creation.creation.previousBindingId?{previousBindingId:creation.creation.previousBindingId}:{}),projectId:selected.projectId,expectedHostId:selected.host,environment:'local',projectPath:available?.path??null,title,initialization:{...(materials?.manifest?{artifacts:materials.manifest}:{}),imageCalls:0,projectFile:join(service.directory(id),'project.json'),documents:materials?.manifest?.files.filter(f=>f.source==='installation').map(f=>f.path)??['AGENTS.md','CONTEXT.md','docs/adr/0003-project-and-interface-conversations.md'],instruction:'只登记本操作身份、读取当前阶段必要资料并就绪。不得执行业务、调用图片、创建任务、批准或预算；正式业务等待绑定持久化后由独立唯一请求投递。'}});
   return state(r);
  });}
  async function associate(id,input){return serial(async()=>{
@@ -292,6 +311,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const {selected,slot,interfaceId}=selection(id,input);
   const original=await read(input.creationOperationId);
   if(!original||original.kind!=='threads.create'||original.workspaceId!==id||original.role!==input.role||original.interfaceId!==interfaceId)fail('请核对同一工程与角色的原创建操作');
+  if(original.continuedDirectly)return await inspectCurrentSessionSelection?.(original.operationId)??state(original);
   if(original.result||original.state==='bound')return state(await finalize(original));
   if(slot.current&&slot.current.id!==original.previousBindingId)fail('已有当前聊天，请核对原绑定');
   if(selected.projectId!==original.projectId||selected.host!==original.expectedHostId)fail('原创建归属已变化，请核对原操作，不能转投当前项目');
@@ -305,19 +325,21 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const operations=await currentSessionSelectionHistory?.(workspaceId)??[];
   for(const name of names.filter(n=>/^[a-f0-9]{64}\.json$/.test(n))){
    let record;try{record=JSON.parse(await readFile(join(directory,name),'utf8'));}catch{fail('宿主管理记录损坏，请核对原操作');}
-   if(record.workspaceId===workspaceId&&typeof record.kind==='string'&&record.kind!=='threads.open-history')operations.push(view(record));
+   if(record.workspaceId===workspaceId&&typeof record.kind==='string'&&record.kind!=='threads.open-history'&&
+      !(record.continuedDirectly&&operations.some(op=>op.operationId===record.operationId)))operations.push(view(record));
   }
   operations.sort((a,b)=>Date.parse(b.updatedAt??b.createdAt)-Date.parse(a.updatedAt??a.createdAt));
   return {operations};
  }
  async function assertWorkspaceActive(record){if(record.workspaceId&&await purgeReceipt(service,record.workspaceId))fail('工程已永久删除，原宿主管理操作已失效；历史状态保留。');}
- async function inspect(id){return serial(async()=>{const r=await read(id);if(!r){const selected=await inspectCurrentSessionSelection?.(id);if(selected)return selected;}if(!r||id==='projects-cache')fail('宿主操作不存在',404);await assertWorkspaceActive(r);return state(await finalize(r));});}
+ async function inspect(id){return serial(async()=>{const r=await read(id);if(r)await assertWorkspaceActive(r);if(!r||r.continuedDirectly){const selected=await inspectCurrentSessionSelection?.(id);if(selected)return selected;}if(!r||id==='projects-cache')fail('宿主操作不存在',404);return state(await finalize(r));});}
  async function authenticate(id,bearer,input){
   const r=await read(id);if(!r||!bearer||!same(hash(bearer),r.tokenDigest))fail('宿主管理凭据不匹配',403);
   if(input.inputDigest!==r.inputDigest)fail('宿主操作摘要不匹配');await assertWorkspaceActive(r);return r;
  }
  async function receive(id,action,bearer,input){return serial(async()=>{
   const r=await authenticate(id,bearer,input);
+  if(r.continuedDirectly)fail('原换绑已转为桌面直接创建，此通知的领取权已结束');
   if(action!=='claim'&&(input.claimId!==r.claimId||!r.claimId))fail('宿主管理领取身份不匹配',403);
   const releaseMutation=await beginMutation?.();
   try{

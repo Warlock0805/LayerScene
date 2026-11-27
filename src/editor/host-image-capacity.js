@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {createComponentRequestStore} from './component-request-store.js';
 import {ProjectError} from './project-service.js';
 import {taskControlFor} from './workflow-task-control.js';
-import {visualStoppedBeforeExecution} from './page-state.js';
+import {visualReservationExpiredBeforeStart,visualStoppedBeforeExecution} from './page-state.js';
 
 const locks=new WeakMap();
 const planningRecords=new WeakMap();
@@ -86,6 +86,7 @@ export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,ex
  for(const r of planning.values()){
   const project=projectById.get(r.context.projectId);
   if(r.context.kind==='visual-draft'&&project&&visualStoppedBeforeExecution(project,r.requestId))continue;
+  if(visualReservationExpiredBeforeStart(r,project))continue;
   if(r.execution?.startedAt)intervals.push({kind:'planning',projectId:r.context.projectId,id:r.requestId,startedAt:r.execution.startedAt,endedAt:r.execution.endedAt??null,evidence:r.execution.startEvidence});
   if(r.requestId!==excludePlanningRequestId&&r.execution?.reservedAt&&!r.execution.endedAt)occupied.push({kind:'planning',projectId:r.context.projectId,id:r.requestId,state:r.execution.startedAt?'running':'reserved_or_unknown'});
  }

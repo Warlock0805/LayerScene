@@ -95,6 +95,14 @@ function targetSlot(service,id,input,candidate) {
  return {state,interfaceId:null,target:input.role==='editing'?state.editing:state.planning};
 }
 
+export function replacementConversationTitle(projectName,role,{current,history=[]}){
+ const prefix=projectName+' · '+(role==='editing'?'组件制作聊天':'工程主聊天');
+ const used=new Set([current,...history].map(binding=>binding?.title));
+ let number=history.length+2;
+ while(used.has(`${prefix} · ${number}`))number++;
+ return `${prefix} · ${number}`;
+}
+
 export function beginConversationCreation(service,id,input) {
  return service.candidateOperation(id,async()=>{
   const {state,target,interfaceId}=targetSlot(service,id,input);

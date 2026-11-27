@@ -60,6 +60,13 @@ const regionalRevisionDefaults={
  characters:'按本次风格要求重绘指定角色与士兵的形象、装备和材质，保留玩法职责。',
 };
 export const canvasReviewItemCanRevise=item=>item.status==='failed'||item.status==='advice';
+export function visualCanvasFit(canvas,original){
+ const delta=Math.abs(canvas.width*original.height-canvas.height*original.width);
+ // 等比适配与铺满在非基准轴上相差不足一个画布像素时，采用整像素画布外框。
+ if(delta<Math.min(original.width,original.height))return {mode:delta?'cover':'exact',width:canvas.width,height:canvas.height};
+ const scale=Math.min(canvas.width/original.width,canvas.height/original.height);
+ return {mode:'contain',width:original.width*scale,height:original.height*scale};
+}
 export const missingCanvasReviewEvidence='缺少对照原图与本次返回的独立核对记录。';
 export function canvasReviewEvidenceItems(review){
  return review?.reviewerId?(review.items??[]).filter(item=>item.evidence&&item.evidence!==missingCanvasReviewEvidence):[];
@@ -299,6 +306,18 @@ export function visualApprovalStopped(project,approvalId,requestId,autoRepairOf)
 }
 export const visualDispatchWaitExpired=record=>record?.status==='unknown'&&record.reasonCode==='response-timeout'&&
  record.responseWait?.status==='expired'&&(record.responseWait.phase==='visual-dispatch'||!record.responseWait.phase&&!record.execution?.startedAt);
+export function visualReservationExpiredBeforeStart(record,project){
+ const wait=record?.responseWait,execution=record?.execution;
+ if(record?.context?.kind!=='visual-draft'||record.status!=='unknown'||record.reasonCode!=='response-timeout'||
+    record.lastConfirmedStatus!=='queued'||!wait?.directHandoff||!wait.handoffReceived||wait.phase||
+    wait.status!=='expired'||!(Date.parse(wait.expiresAt)<=Date.now())||execution?.state!=='reserved'||
+    !execution.reservedAt||execution.startedAt||execution.endedAt||record.application?.status!=='execution-reserved'||
+    record.application.executionGranted!==true||record.application.dispatchGranted||record.pendingReturn||record.persistenceError||record.source)return false;
+ if(!project)return true;
+ const attempt=project.visualDrafts?.attempts?.find(item=>item.requestId===record.requestId&&item.id===record.context.attemptId);
+ return !!attempt&&attempt.status==='unknown'&&!attempt.startedAt&&!attempt.dispatchedAt&&!attempt.completedAt&&
+  !project.visualDrafts.candidates?.some(item=>item.requestId===record.requestId||item.attemptId===attempt.id);
+}
 export function visualStoppedBeforeExecution(project,requestId){
  const attempt=project.visualDrafts?.attempts?.find(item=>item.requestId===requestId);
  if(attempt&&!attempt.dispatchedAt&&!attempt.startedAt&&cancelledBatchVisualApproval(project,attempt.approvalId))return true;
@@ -306,9 +325,10 @@ export function visualStoppedBeforeExecution(project,requestId){
  const record=project.visualDrafts?.requests?.find(item=>item.requestId===requestId),execution=record?.execution;
  return !!attempt&&!attempt.dispatchedAt&&!attempt.startedAt&&(visualDispatchWaitExpired(record)||!execution?.reservedAt&&!execution?.executorId&&!execution?.startedAt);
 }
-export function visualUnresolvedAttempt(project,pageId){
+export function visualUnresolvedAttempt(project,pageId,{forNewBatch=false}={}){
  return visualPageState(project,pageId).attempts.some(a=>
   !['completed','failed','result-rejected'].includes(a.status)&&!directionReplacementFor(project,{...a.context,requestId:a.requestId})&&
+  !(forNewBatch&&cancelledBatchVisualApproval(project,a.approvalId))&&
   !visualStoppedBeforeExecution(project,a.requestId));
 }
 export function visualDetailForkFor(project,pageId,inputDigest){

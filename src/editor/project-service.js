@@ -20,7 +20,7 @@ import { backupProject, importProject, recoveryStatus, archivedQualification, as
 import { previewVersionSync, applyVersionSync } from './version-sync.js';
 import { pngSize } from './png.js';
 import { EditHistory } from './edit-history.js';
-import { batchImageLayerVersions, cancelledBatchVisualApproval, directionReplacementFor, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
+import { batchImageLayerVersions, cancelledBatchVisualApproval, directionReplacementFor, visualCanvasFit, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { layerTarget, assertEditable, editLayers, validateLayerOrganization, changedLayerIds } from './layer-operations.js';
 import { ensureConversationBindings, conversationState, selectCodexProject, beginConversationCreation, finishConversationCreation, bindConversation } from './conversation-bindings.js';
 import { startImageImport, uploadImageImportItem, imageImportState, imageImportSource } from './batch-image-import.js';
@@ -322,15 +322,11 @@ export class ProjectService {
           throw new ProjectError('画布或视觉稿已变化，请恢复保存原结果',409);
       };
       validate();
-      const ratioDelta=Math.abs(page.width*size.height-page.height*size.width);
-      // 等比适配与铺满在非基准轴上的差值都小于一个画布像素时，使用整像素画布外框。
-      const fillCanvas=ratioDelta<Math.min(size.width,size.height);
-      const scale=Math.min(page.width/size.width,page.height/size.height);
-      const width=fillCanvas?page.width:size.width*scale,height=fillCanvas?page.height:size.height*scale;
+      const {mode,width,height}=visualCanvasFit(page,size);
       const placement={pageId:page.id,instanceId,versionId};
       const visualPlacement={candidateId,pageId:page.id,placement,component:{id:componentId,name},
         version:{id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',sha256,...size,originalFile:`assets/${versionId}.png`},
-        instance:{id:instanceId,type:'image',name,componentId,versionId,x:(page.width-width)/2,y:(page.height-height)/2,width,height,rotation:0,...(fillCanvas&&ratioDelta>0?{imageFit:'cover'}:{})}};
+        instance:{id:instanceId,type:'image',name,componentId,versionId,x:(page.width-width)/2,y:(page.height-height)/2,width,height,rotation:0,...(mode==='cover'?{imageFit:'cover'}:{})}};
       await this.save(id,{visualPlacement,validate});
       return copy(placement);
     });

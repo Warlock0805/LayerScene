@@ -171,6 +171,65 @@ test('失效规划聊天经本工程有效编辑聊天明确接续，旧任务�
  assert.equal((await s.call(base+'/preflight',{role:'planning'})).ready,true);assert.equal(f.envelopes.length,1);
 });
 
+for(const outcome of ['成功','明确失败','待核对'])test('更换聊天在按钮旁反馈确认、提交和'+outcome,async t=>{
+ const f=await fixture(t,async({binding,connectionGeneration})=>({host:binding.host,threadId:binding.threadId,projectId:binding.projectId,status:'available',connectionGeneration,checkedAt:new Date().toISOString()})),s=await f.start();
+ const page=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>page.dispose());
+ await page.click('#conversation-button');
+ page.$('#conversation-more').open=true;
+ const original=f.service.conversationState(f.p.id).planning.current;
+ const button='#conversation-planning-continue',feedback='#conversation-planning-change-feedback';
+ await page.click(button);
+ assert.equal(f.envelopes.length,0,'在面板内确认前不提交');
+ assert.equal(page.$(button).textContent,'更换聊天');
+ assert.equal(page.$('#conversation-planning-confirm-change').parentElement.hidden,false);
+ await page.click('#conversation-planning-cancel-change');
+ assert.equal(page.$('#conversation-planning-confirm-change').parentElement.hidden,true);
+ await page.click(button);
+ const response=page.delayNextResponse({path:`/api/projects/${f.p.id}/conversations/continue`});
+ const change=page.click('#conversation-planning-confirm-change');
+ await response.arrived;
+ try{
+  assert.match(page.$(feedback).textContent,/正在提交/);
+  assert.equal(page.$(button).disabled,true);
+  assert.equal(f.service.conversationState(f.p.id).planning.current.id,original.id);
+ }finally{response.release();await change;}
+ assert.match(page.$(feedback).textContent,/已提交|等待|正在创建/);
+ const envelope=await page.waitFor(()=>f.envelopes[0],'原更换操作已投递');
+ const send=async(action,body)=>{const r=await fetch(s.origin+envelope.management.url+'/'+action,{method:'POST',
+  headers:{authorization:'Bearer '+envelope.management.token,'content-type':'application/json'},body:JSON.stringify({inputDigest:envelope.management.inputDigest,...body})});return r.json();};
+ const claim=await send('claim',{});
+ if(outcome==='成功'){
+  const replacement='00000000-0000-0000-0000-000000000063';
+  await send('begin-create',{claimId:claim.claimId});
+  f.proofs.set('verified-replacement',{operationId:claim.request.operationId,digest:claim.inputDigest,host:'local',projectId:'native-project',threadId:replacement});
+  assert.equal((await send('result',{claimId:claim.claimId,status:'completed',result:{
+   thread:{threadId:replacement,hostId:'local',projectId:'native-project',title:'新主聊天',role:'planning',workspaceId:f.p.id,interfaceId:null},
+   evidence:{tool:'create_thread',environment:'local'},toolResult:{threadId:replacement,hostId:'local'},proof:'verified-replacement',
+  }})).state,'bound');
+  await page.advanceTimers(1200);
+  assert.match(page.$(feedback).textContent,/已更换为「新主聊天」/);
+  assert.deepEqual(f.service.conversationState(f.p.id).planning.history,[original]);
+ }else if(outcome==='明确失败'){
+  assert.equal((await send('result',{claimId:claim.claimId,status:'failed',error:'Codex 未接受创建操作'})).state,'failed');
+  await page.advanceTimers(1200);
+  assert.match(page.$(feedback).textContent,/更换失败.*Codex 未接受创建操作/);
+  assert.equal(page.$(button).disabled,false);
+  assert.equal(f.service.conversationState(f.p.id).planning.current.id,original.id);
+ }else{
+  await page.advanceTimers(30000);
+  assert.match(page.$(feedback).textContent,/仍未收到换绑结果/);
+  await send('begin-create',{claimId:claim.claimId});
+  assert.equal((await send('result',{claimId:claim.claimId,status:'unknown',error:'Codex 创建结果未知'})).state,'unknown');
+  await page.click('#conversation-planning-check-change');
+  assert.match(page.$(feedback).textContent,/已核对.*Codex 创建结果未知/);
+  assert.equal(page.$(button).disabled,true);
+  assert.equal(f.service.conversationState(f.p.id).planning.current.id,original.id);
+ }
+ assert.equal(f.envelopes.length,1);
+ await page.click('#conversation-back');
+ assert.equal(page.$('#conversation-workbench').hidden,true);
+});
+
 test('缺少具体聊天元数据时能力汇总已验证仍安全等待，不取得新的创建登记',async t=>{
  const f=await fixture(t),s=await f.start(),base=`/api/projects/${f.p.id}/conversations`;
  const r=await s.call(base+'/preflight',{role:'planning'});assert.equal(r.ready,false);assert.equal(r.availability.status,'unknown');

@@ -313,7 +313,9 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  await browser.wait(`document.querySelector('#visual-button')?.getClientRects().length>0`);
  await click('visual-button');await browser.wait(`document.querySelector('#visual-image-source').getClientRects().length>0`);
  assert.equal(await browser.evaluate(`!!document.getElementById(${JSON.stringify(candidateOption)})`),false);
- await click('visual-image-source');await click('visual-image-delete-original');
+ await click('visual-image-source');
+ await browser.wait(`document.querySelector('#visual-image-delete-original')?.getClientRects().length>0`);
+ await click('visual-image-delete-original');
  assert.equal(await browser.evaluate(`document.querySelector('#batch-delete-item-${referenceId}').checked`),true);
  await click('batch-delete-preview');
  await browser.wait(`!document.querySelector('#batch-delete-apply').hidden`);
@@ -360,6 +362,23 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  await browser.evaluate(`[...document.querySelectorAll('#history-actions button')].find(button=>button.textContent==='撤销').click()`);
  await browser.wait(`document.querySelector('#visual-place-style-image').textContent==='直接放入画布'`);
  assert.equal(service.current(project.id).pages[0].instances.some(layer=>layer.versionId===placed.id),false);
+ await browser.evaluate(`const range=document.querySelector('#visual-range');range.value='batch';range.dispatchEvent(new Event('change'));`);
+ await browser.wait(`document.querySelector('#batch-visual-enter-stepped').getClientRects().length>0`);
+ await click('batch-visual-enter-stepped');
+ await browser.evaluate(`(()=>{const style=document.querySelector('#batch-visual-saved-style');style.value='${savedStyle.id}';style.dispatchEvent(new Event('change'));})()`);
+ const batchPicker='batch-visual-style-image-'+project.pages[0].id;
+ await click(batchPicker);
+ await hoverImage(directRef.id,'global-styles',savedStyle.id,{prefix:batchPicker,selector:'#'+batchPicker+'-preview'});
+ await click(batchPicker+'-option-'+directRef.id);
+ assert.equal(await browser.evaluate(`document.querySelector('#batch-visual-place-style-images').getClientRects().length`),0);
+ await browser.wait(`document.querySelector('#batch-visual-review').textContent==='保存设置并放入参考图'`);
+ await click('batch-visual-review');
+ await browser.wait(`document.querySelector('#batch-visual-status').textContent.includes('已将 1 张风格参考图放入')`);
+ assert.equal(service.current(project.id).visualDrafts.attempts.length,1);
+ assert.ok(service.current(project.id).pages[0].instances.some(layer=>
+  service.current(project.id).versions.find(version=>version.id===layer.versionId)?.styleReference?.referenceId===directRef.id));
+ await click('batch-visual-back');
+ await browser.wait(`document.querySelector('#batch-visual-creation').hidden`);
 });
 
 test('真实浏览器在参考用途和布局建议中预览及删除图片，恢复后继续编辑原草稿',browserTestOptions,async t=>{

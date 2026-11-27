@@ -138,8 +138,9 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   const importedBatch=imported(id,input.batchId),settings=checkedSettings(input.settings),provided=input.overrides??{},overrides={};
   if(!provided||typeof provided!=='object'||Array.isArray(provided))fail('单图覆盖设置无效');
   for(const [itemId,value] of Object.entries(provided)){if(!importedBatch.items.some(i=>i.id===itemId&&i.status==='imported'))fail('单图覆盖必须属于成功导入的图片');overrides[itemId]=checkedSettings(value,true);}
+  const selectedIds=Array.isArray(input.itemIds)?new Set(input.itemIds):null;
   for(const item of importedBatch.items.filter(i=>i.status==='imported'&&
-   (input.batchId!==COMPONENT_PAGE_SCOPE||i.referenceId&&input.itemIds?.includes(i.id))))
+   (input.batchId!==COMPONENT_PAGE_SCOPE||i.referenceId&&selectedIds)&&(!selectedIds||selectedIds.has(i.id))))
    await visual.validateInput(id,memberInput(id,item,effectiveSettings(settings,overrides[item.id])));
   const p=service.current(id);p.batchVisualCreation??={batches:[]};let b=all(id).find(b=>b.batchId===input.batchId);
   const before=b?copy(b):null;

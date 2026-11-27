@@ -184,7 +184,12 @@ test('单页预览并放入选定的风格参考图，原 PNG 与保存重开及
  assert.deepEqual(await f.service.asset(target.id,layer.versionId),other);
 });
 
-for(const flow of ['一键','分步'])test('批量'+flow+'可逐页预览和放入风格图，其余页面按原流程生图',async t=>{
+for(const [title,flow] of [
+ ['批量一键可逐页预览和放入风格图，其余页面按原流程生图','quick'],
+ ['批量分步可逐页预览，保存设置时放入风格图并仅总览其余页面','mixed'],
+ ['批量分步全部直接用图时，保存设置只放图','all-direct'],
+ ['批量分步选中的风格版本已更新时，显示页面及原因并继续总览其余页面','stale']
+])test(title,async t=>{
  const f=await fixture(t),{style,other}=await styleWithTwoImages(f),ref=style.references[1];
  const target=(await f.call('/api/projects',{name:'混合批次',width:320,height:200})).value,base='/api/projects/'+target.id;
  const images=[f.png,labeledPng(f.png,'other-page')];
@@ -196,7 +201,7 @@ for(const flow of ['一键','分步'])test('批量'+flow+'可逐页预览和放�
  const page=await openEditorPage({origin:f.origin,projectId:target.id});t.after(()=>page.dispose());
  await page.click('#batch-import-button');await page.click('#batch-import-generate-'+batch.id);
  page.$('#batch-visual-saved-style').value=style.id;await page.$('#batch-visual-saved-style').onchange();
- const stepped=flow==='分步';
+ const stepped=flow!=='quick';
  if(stepped){await page.click('#batch-visual-enter-stepped');await page.click('#batch-visual-edit-item-0');}
  const picker=stepped?'visual-style-image':'batch-visual-style-image-item-0';
  await page.click('#'+picker);
@@ -204,15 +209,43 @@ for(const flow of ['一键','分步'])test('批量'+flow+'可逐页预览和放�
  choice.parentElement.onpointerenter();assert.ok(page.$('#'+picker+'-preview').querySelector('img').src.includes(ref.id));
  await page.click('#'+choice.id);
  if(stepped)await page.click('#visual-settings-apply');
- assert.match(page.$('#batch-visual-quick-budget-hint').textContent,/合计最多 5 次/);
- await page.click('#batch-visual-place-style-images');
+ if(flow==='all-direct'){
+  const remaining=page.$('#batch-visual-item-item-1');remaining.checked=false;await remaining.onchange();
+  assert.match(page.$('#batch-visual-quick-budget-hint').textContent,/生图次数为 0/);
+  assert.equal(page.$('#batch-visual-review').textContent,'保存设置并放入参考图');
+ }else assert.match(page.$('#batch-visual-quick-budget-hint').textContent,/合计最多 5 次/);
+ if(flow==='stale'){
+  const updated=await f.call('/api/global-styles/update',{styleId:style.id,expectedDigest:style.digest,
+   name:style.name,rules:{...rules,effects:'柔和反光'},references:style.references.map(({id})=>({id}))});
+  assert.equal(updated.status,200,JSON.stringify(updated.value));
+ }
+ if(stepped){
+  await page.click('#batch-visual-review');
+  assert.equal(page.$('#batch-visual-place-style-images').hidden,true);
+  if(flow!=='all-direct')assert.ok(page.$('#batch-visual-candidate-item-1'));
+  assert.equal(page.$('#batch-visual-candidate-item-0'),null);
+ }else await page.click('#batch-visual-place-style-images');
  const actual=f.service.current(target.id);
  assert.equal(actual.pages.find(p=>p.id===generatePage.id).instances.length,originalCounts[1]);
- assert.equal(actual.pages.find(p=>p.id===appliedPage.id).instances.length,originalCounts[0]+1);
- const layer=actual.pages.find(p=>p.id===appliedPage.id).instances.at(-1);
- assert.deepEqual(await f.service.asset(target.id,layer.versionId),other);
+ const appliedLayers=actual.pages.find(p=>p.id===appliedPage.id).instances;
+ const message=page.$('#batch-visual-status').textContent;
+ if(flow==='stale'){
+  assert.equal(appliedLayers.length,originalCounts[0]);
+  assert.match(message,/0\.png.*风格.*更新.*重试/);
+ }else{
+  assert.equal(appliedLayers.length,originalCounts[0]+1);
+  assert.deepEqual(await f.service.asset(target.id,appliedLayers.at(-1).versionId),other);
+  assert.match(message,/已将 1 张风格参考图放入/);
+ }
  assert.equal(f.envelopes.length,1,'直接放图没有派发');
- if(stepped){await page.click('#batch-visual-review');await page.click('#batch-visual-approve');await page.click('#batch-visual-advance');}
+ if(flow==='all-direct'){
+  assert.equal(page.$('#batch-visual-overview-stage').hidden,true);
+  assert.equal(actual.batchVisualCreation?.batches.flatMap(batch=>batch.reviews).length??0,0);
+  await page.click('#batch-visual-back');
+  assert.equal(page.$('#batch-visual-creation').hidden,true);
+  return;
+ }
+ if(stepped){await page.click('#batch-visual-approve');await page.click('#batch-visual-advance');}
  else await page.click('#batch-visual-generate');
  const generated=await page.waitFor(()=>f.envelopes[1],'剩余界面已按原流程派发');
  assert.equal(generated.context.pageId,generatePage.id);assert.equal(f.envelopes.length,2);

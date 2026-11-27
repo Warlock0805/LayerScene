@@ -66,26 +66,37 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
  const review=button('保存设置并生成逐图总览','review',async()=>{
   cache();const d=drafts.get(key()),itemIds=generationIds(d);
-  await request('settings',{settings:sharedSettings(d),overrides:d.overrides,itemIds});
-  const value=await request('review',{itemIds,mode:d.mode,representativeItemId:itemIds.includes(d.representativeItemId)?d.representativeItemId:itemIds[0],continuationReviewId:d.continuationReviewId});
-  reviewId=value.review.id;visibleStep=value.review.members.length?'approval':'settings';paintSettings();paintResults();
-  status.textContent=value.review.members.length?'请核对各图生效设置、来源、范围、调用上限及停止条件，再一次确认。':'';
+  const placement=await placeSelectedStyleImages(d);
+  if(!itemIds.length){status.textContent=placement;return;}
+  try{
+   await request('settings',{settings:sharedSettings(d),overrides:d.overrides,itemIds});
+   const value=await request('review',{itemIds,mode:d.mode,representativeItemId:itemIds.includes(d.representativeItemId)?d.representativeItemId:itemIds[0],continuationReviewId:d.continuationReviewId});
+   reviewId=value.review.id;visibleStep=value.review.members.length?'approval':'settings';paintSettings();paintResults();
+   status.textContent=[placement,value.review.members.length?'请核对其余界面的生效设置、来源、范围与预算，再一次确认。':''].filter(Boolean).join(' ');
+  }catch(error){if(!placement)throw error;throw new Error(`${placement} 逐图总览未生成：${error.message}`);}
  });
  const generate=button('为所选界面生图','generate',generateSelected);generate.className='primary';
  const placeStyleImages=button('放入所选参考图','place-style-images',async()=>{
-  cache();const d=drafts.get(key()),target={projectId,batchId};
-  let placed=0;const errors=[];
-  for(const {item,choice} of pendingStyleImages(d)){
-   if(!matchesScope(target))return;
-   try{
-    const p=await api(`/api/projects/${target.projectId}/place-style-reference`,{pageId:item.pageId,...choice});
-    if(!matchesScope(target))return;
-    acceptProject(p);placed++;
-   }catch(error){errors.push(`${item.name}：${error.message}`);}
-  }
-  paintSettings();
-  status.textContent=[placed?`已将 ${placed} 张风格参考图放入各自画布。`:'',...errors].filter(Boolean).join(' ');
+  cache();status.textContent=await placeSelectedStyleImages(drafts.get(key()));
  });
+ async function placeSelectedStyleImages(d){
+  const target={projectId,batchId},pending=pendingStyleImages(d);
+  if(!pending.length)return '';
+  status.textContent=`正在将 ${pending.length} 张风格参考图放入画布。`;
+  let placed=0;const errors=[];
+  for(const {item,choice} of pending){
+   if(!matchesScope(target))throw new Error('已切换批次，原操作结果保留在原工程');
+   let p;
+   try{
+    p=await api(`/api/projects/${target.projectId}/place-style-reference`,{pageId:item.pageId,...choice});
+   }catch(error){errors.push(`${item.name}：${error.message}`);continue;}
+   if(!matchesScope(target))throw new Error('已切换批次，原操作结果保留在原工程');
+   acceptProject(p);placed++;
+  }
+  if(!matchesScope(target))throw new Error('已切换批次，原操作结果保留在原工程');
+  paintSettings();
+  return [placed?`已将 ${placed} 张风格参考图放入各自画布。`:'',errors.length?`参考图未能放入画布：${errors.join('；')}。请在设置中核对选图后重试。`:''].filter(Boolean).join(' ');
+ }
  const quickMethod=el('select',null,'quick-method'),quickRequirements=el('textarea',null,'quick-requirements');
  const layoutHint=el('p','保留各页原图的功能、文案和状态。风格参考只用于配色、材质、边框和字形。','layout-hint');
  const quickBudget=el('input',null,'quick-budget'),quickBudgetHint=el('p',null,'quick-budget-hint');
@@ -219,16 +230,19 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   const stepped=!!d?.stepped,maxCalls=Number(d?.quickBudget),validBudget=validCallLimit(maxCalls);
   advanced.hidden=returnQuick.hidden=!stepped;generate.hidden=enterStepped.hidden=stepped;
   quickBudget.disabled=busy;
-  for(const {selected,imagePicker} of itemEditors.values())imagePicker?.disable(busy||!selected.checked);
+  for(const {selected,imagePicker} of itemEditors.values()){
+   selected.disabled=busy;imagePicker?.disable(busy||!selected.checked);
+  }
   const generateIds=generationIds(d),direct=pendingStyleImages(d).length;
   const calls=generateIds.reduce((total,id)=>total+(stepped?(d.overrides[id]?.maxCalls??maxCalls):maxCalls),0);
-  placeStyleImages.hidden=!direct;placeStyleImages.disabled=busy;
+  placeStyleImages.hidden=stepped||!direct;placeStyleImages.disabled=busy;
   placeStyleImages.textContent=`直接放入 ${direct} 张参考图`;
-  quickBudgetHint.textContent=validBudget
+  quickBudgetHint.textContent=direct&&!generateIds.length?'所选界面直接使用参考图，生图次数为 0。':validBudget
    ?`每页最多生图 ${maxCalls} 次（含首稿）。明确的审核阻断项会自动修订。${batchVisualStopCondition}所选界面合计最多 ${calls} 次。`
    :'请输入 1 至 20 的整数，次数包含首稿。';
   enterStepped.disabled=returnQuick.disabled=busy;
-  review.disabled=busy||!generateIds.length||!stepped||!validBudget;
+  review.disabled=busy||!stepped||(generateIds.length?!validBudget:!direct);
+  review.textContent=direct&&!generateIds.length?'保存设置并放入参考图':'保存设置并生成逐图总览';
   generate.disabled=busy||!generateIds.length||stepped||!validBudget||!!styleId&&!styleCatalog.choice(styleId,projectId)?.available;
   generate.textContent=`生图 · ${generateIds.length} 张`;
   advance.hidden=quick&&!r.members.some(canSubmit);

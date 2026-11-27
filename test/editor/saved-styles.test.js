@@ -6,10 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startTestServer } from '../../test-support/test-server.js';
 import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { defaultVisualStyleName } from '../../src/editor/page-state.js';
 import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+import { labeledPng } from '../../test-support/labeled-png.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -147,6 +149,74 @@ async function globalPreview(f,style,ref=style.previewReferenceId){
 }
 const claim=(f,e)=>callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,
  inputDigest:e.context.inputDigest,parameters:e.context.parameters});
+
+async function styleWithTwoImages(f){
+ const p=await selected(f),pageId=p.pages[0].id,other=labeledPng(f.png,'other-style-reference');
+ const {value:withReference}=await f.call(f.base+'/references',{name:'另一张风格图.png',role:'style',png:other.toString('base64')});
+ const {status,value}=await f.call(f.base+'/save-style',{operationId:'many-style-images',pageId,candidateId:p.visualDrafts.selection.candidateId,
+  name:'带两张参考图的风格',rules,referenceIds:[withReference.referencePlanning.references.at(-1).id]});
+ assert.equal(status,200);assert.equal(value.style.references.length,2);
+ return {style:value.style,other};
+}
+
+test('单页预览并放入选定的风格参考图，原 PNG 与保存重开及幂等放置均保留',async t=>{
+ const f=await fixture(t),{style,other}=await styleWithTwoImages(f),ref=style.references[1];
+ const target=(await f.call('/api/projects',{name:'直接放图',width:320,height:200})).value,base='/api/projects/'+target.id;
+ const page=await openEditorPage({origin:f.origin,projectId:target.id});t.after(()=>page.dispose());
+ await page.click('#visual-button');
+ page.$('#visual-saved-style').value=style.id;await page.$('#visual-saved-style').onchange();
+ await page.click('#visual-style-image');
+ const choice=page.$('#visual-style-image-option-'+ref.id);
+ choice.parentElement.onpointerenter();
+ assert.ok(page.$('#visual-style-image-preview').querySelector('img').src.includes(ref.id));
+ await page.click('#'+choice.id);
+ assert.equal(page.$('#visual-generate-one').hidden,true);
+ await page.click('#visual-place-style-image');
+ const snapshot=(await f.call(base+'/open',{})).value,[layer]=snapshot.pages[0].instances;
+ assert.equal(snapshot.visualDrafts?.approvals.length??0,0);
+ assert.equal(f.envelopes.length,1,'只有生成测试风格时的受控请求');
+ assert.equal(f.service.current(target.id).pages[0].sourceImageReplacement,undefined);
+ assert.deepEqual(await f.service.asset(target.id,layer.versionId),other);
+ assert.equal((await f.call(base+'/place-style-reference',{pageId:snapshot.pages[0].id,operationId:layer.versionId,styleId:style.id,styleDigest:style.digest,referenceId:ref.id})).value.pages[0].instances.length,1);
+ assert.equal((await f.call(base+'/place-style-reference',{pageId:snapshot.pages[0].id,operationId:layer.versionId,styleId:style.id,styleDigest:style.digest,referenceId:style.references[0].id})).status,409);
+ assert.equal((await f.call(base+'/place-style-reference',{pageId:snapshot.pages[0].id,operationId:randomUUID(),styleId:style.id,styleDigest:'0'.repeat(64),referenceId:ref.id})).status,409);
+ assert.equal((await f.call('/api/global-styles/delete',{confirmed:true,styleId:style.id,expectedDigest:style.digest})).status,200);
+ assert.deepEqual(await f.service.asset(target.id,layer.versionId),other);
+});
+
+for(const flow of ['一键','分步'])test('批量'+flow+'可逐页预览和放入风格图，其余页面按原流程生图',async t=>{
+ const f=await fixture(t),{style,other}=await styleWithTwoImages(f),ref=style.references[1];
+ const target=(await f.call('/api/projects',{name:'混合批次',width:320,height:200})).value,base='/api/projects/'+target.id;
+ const images=[f.png,labeledPng(f.png,'other-page')];
+ const {value:{batch}}=await f.call(base+'/image-import-batches',{operationId:'mix',sourceKind:'files',
+  entries:images.map((bytes,i)=>({id:'item-'+i,name:i+'.png',relativePath:i+'.png',size:bytes.length}))});
+ for(const [i,bytes] of images.entries())assert.equal((await f.call(base+'/image-import-items',{batchId:batch.id,itemId:'item-'+i,base64:bytes.toString('base64')})).status,200);
+ const {pages}=f.service.current(target.id);const [appliedPage,generatePage]=pages.slice(-2);
+ const originalCounts=[appliedPage.instances.length,generatePage.instances.length];
+ const page=await openEditorPage({origin:f.origin,projectId:target.id});t.after(()=>page.dispose());
+ await page.click('#batch-import-button');await page.click('#batch-import-generate-'+batch.id);
+ page.$('#batch-visual-saved-style').value=style.id;await page.$('#batch-visual-saved-style').onchange();
+ const stepped=flow==='分步';
+ if(stepped){await page.click('#batch-visual-enter-stepped');await page.click('#batch-visual-edit-item-0');}
+ const picker=stepped?'visual-style-image':'batch-visual-style-image-item-0';
+ await page.click('#'+picker);
+ const choice=page.$('#'+picker+'-option-'+ref.id);
+ choice.parentElement.onpointerenter();assert.ok(page.$('#'+picker+'-preview').querySelector('img').src.includes(ref.id));
+ await page.click('#'+choice.id);
+ if(stepped)await page.click('#visual-settings-apply');
+ assert.match(page.$('#batch-visual-quick-budget-hint').textContent,/合计最多 5 次/);
+ await page.click('#batch-visual-place-style-images');
+ const actual=f.service.current(target.id);
+ assert.equal(actual.pages.find(p=>p.id===generatePage.id).instances.length,originalCounts[1]);
+ assert.equal(actual.pages.find(p=>p.id===appliedPage.id).instances.length,originalCounts[0]+1);
+ const layer=actual.pages.find(p=>p.id===appliedPage.id).instances.at(-1);
+ assert.deepEqual(await f.service.asset(target.id,layer.versionId),other);
+ assert.equal(f.envelopes.length,1,'直接放图没有派发');
+ if(stepped){await page.click('#batch-visual-review');await page.click('#batch-visual-approve');await page.click('#batch-visual-advance');}
+ else await page.click('#batch-visual-generate');
+ const generated=await page.waitFor(()=>f.envelopes[1],'剩余界面已按原流程派发');
+ assert.equal(generated.context.pageId,generatePage.id);assert.equal(f.envelopes.length,2);
+});
 
 test('全局风格在不同工程的单张和批量入口直接选用，永久删除来源后仍能派发',async t=>{
  const f=await fixture(t),source=await selected(f),candidate=source.visualDrafts.candidates[0];

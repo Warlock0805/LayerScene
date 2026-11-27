@@ -174,6 +174,13 @@ export function createGlobalStyles(service,directory){
    if(!ref)fail('这张参考图不属于当前风格版本。',404);
    return imageBytes(ref);
   },
+  async selectedImage(projectId,{styleId,styleDigest,referenceId}){
+   const style=await this.current(styleId,projectId);
+   if(style.digest!==styleDigest)fail('所选风格已更新，请刷新并重新预览参考图。');
+   const reference=style.references.find(item=>item.id===referenceId);
+   if(!reference)fail('这张参考图不属于所选风格。',404);
+   return {name:reference.name,sha256:reference.sha256,bytes:await imageBytes(reference)};
+  },
   async current(id,projectId){
    const catalog=await load();
    if(catalog.entries.some(entry=>entry.style.id===id||entry.style.legacy?.projectId===projectId&&entry.style.legacy.styleId===id))

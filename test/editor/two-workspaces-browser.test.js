@@ -342,6 +342,24 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  await click('visual-revision-source-delete-'+candidate.id);
  assert.equal(await browser.evaluate(`document.getElementById('batch-delete-item-${candidate.id}').checked`),true);
  await click('batch-delete-cancel');
+ await click('visual-back');await click('visual-button');
+ await browser.wait(`[...document.querySelector('#visual-saved-style').options].some(o=>o.value==='${savedStyle.id}')`);
+ if(await browser.evaluate(`document.querySelector('#visual-input-step').hidden`))await click('visual-edit-requirements');
+ await browser.evaluate(`const style=document.querySelector('#visual-saved-style');style.value='${savedStyle.id}';style.dispatchEvent(new Event('change'));`);
+ const directRef=savedStyle.references[1];
+ await click('visual-style-image');
+ await hoverImage(directRef.id,'global-styles',savedStyle.id,{prefix:'visual-style-image',selector:'#visual-style-image-preview'});
+ assert.match(await browser.evaluate(`document.querySelector('#visual-style-image-preview img').src`),new RegExp('referenceId='+directRef.id));
+ await click('visual-style-image-option-'+directRef.id);
+ assert.equal(await browser.evaluate(`document.querySelector('#visual-generate-one').getClientRects().length`),0);
+ await click('visual-place-style-image');
+ await browser.wait(`document.querySelector('#visual-place-style-image').textContent==='已放入画布'`);
+ const placed=service.current(project.id).versions.find(version=>version.styleReference?.referenceId===directRef.id);
+ assert.ok(placed&&service.current(project.id).pages[0].instances.some(layer=>layer.versionId===placed.id));
+ assert.equal(service.current(project.id).visualDrafts.attempts.length,1);
+ await browser.evaluate(`[...document.querySelectorAll('#history-actions button')].find(button=>button.textContent==='撤销').click()`);
+ await browser.wait(`document.querySelector('#visual-place-style-image').textContent==='直接放入画布'`);
+ assert.equal(service.current(project.id).pages[0].instances.some(layer=>layer.versionId===placed.id),false);
 });
 
 test('真实浏览器在参考用途和布局建议中预览及删除图片，恢复后继续编辑原草稿',browserTestOptions,async t=>{

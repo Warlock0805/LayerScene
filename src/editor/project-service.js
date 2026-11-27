@@ -290,6 +290,37 @@ export class ProjectService {
     p.revision++;
     return copy(p);
   }
+  async placeStyleReference(id,{pageId,styleId,styleDigest,referenceId,operationId}) {
+    return this.candidateOperation(id,async()=>{
+      if(![pageId,styleId,referenceId,operationId].every(value=>typeof value==='string'&&/^[a-f0-9-]{36}$/i.test(value))||
+         typeof styleDigest!=='string'||!/^[a-f0-9]{64}$/.test(styleDigest))throw new ProjectError('请选定具体界面与风格参考图');
+      const project=this.current(id),page=this.pageFor(project,pageId);
+      const source={pageId,styleId,styleDigest,referenceId};
+      const prior=project.versions.find(version=>version.id===operationId);
+      if(prior){
+        if(!isDeepStrictEqual(prior.styleReference,source))throw new ProjectError('原放置操作已对应其他界面或图片',409);
+        return copy(project);
+      }
+      const {width:canvasWidth,height:canvasHeight}=page;
+      const {name,bytes,sha256}=await this.globalStyles.selectedImage(id,source);
+      const size=pngSize(bytes),{mode,width,height}=visualCanvasFit(page,size),componentId=randomUUID(),instanceId=randomUUID();
+      const originalFile=`assets/${operationId}.png`,label=`风格参考 · ${name}`.slice(0,120);
+      const file=join(this.directory(id),originalFile);
+      const validate=()=>{
+        if(this.current(id)!==project||!project.pages.includes(page)||page.width!==canvasWidth||page.height!==canvasHeight)
+          throw new ProjectError('界面或画布尺寸已变化，请重新核对参考图',409);
+      };
+      validate();
+      await mkdir(join(this.directory(id),'assets'),{recursive:true});
+      try{await writeFile(file,bytes,{flag:'wx'});}catch(error){
+        if(error.code!=='EEXIST'||!bytes.equals(await readFile(file)))throw error;
+      }
+      const visualPlacement={pageId,component:{id:componentId,name:label},
+        version:{id:operationId,componentId,createdAt:new Date().toISOString(),mime:'image/png',sha256,...size,originalFile,batchImageLayer:true,styleReference:source},
+        instance:{id:instanceId,type:'image',name:label,componentId,versionId:operationId,x:(canvasWidth-width)/2,y:(canvasHeight-height)/2,width,height,rotation:0,...(mode==='cover'?{imageFit:'cover'}:{})}};
+      return this.save(id,{visualPlacement,validate});
+    });
+  }
   async placeVisualPng(id,candidateId,bytes,expectedSize) {
     return this.candidateOperation(id,async()=>{
       const p=this.current(id),candidate=p.visualDrafts?.candidates.find(item=>item.id===candidateId);
@@ -502,7 +533,8 @@ export class ProjectService {
     const applyVisualPlacement=visualPlacement&&(project=>{
       project.components.push(visualPlacement.component);project.versions.push(visualPlacement.version);
       this.pageFor(project,visualPlacement.pageId).instances.push(visualPlacement.instance);
-      project.visualDrafts.candidates.find(candidate=>candidate.id===visualPlacement.candidateId).canvasPlacement=visualPlacement.placement;
+      if(visualPlacement.candidateId)
+        project.visualDrafts.candidates.find(candidate=>candidate.id===visualPlacement.candidateId).canvasPlacement=visualPlacement.placement;
     });
     const projectDialogue=bindingChange?.projectDialogue;
     const suitePlanning=projectDialogue&&bindingChange.suitePlanning;

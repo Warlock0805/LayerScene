@@ -1325,6 +1325,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           }));
         }
       }
+      const styleReferencePlacement=url.pathname.match(/^\/api\/projects\/([^/]+)\/place-style-reference$/);
+      if(req.method==='POST'&&styleReferencePlacement)return send(200,await service.placeStyleReference(styleReferencePlacement[1],body));
       const batchVisualRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-visual(?:\/(settings|review|adopt|approve|advance|select|management|cancel|retry|resume))?$/);
       if(batchVisualRoute){
         const [,id,action]=batchVisualRoute;

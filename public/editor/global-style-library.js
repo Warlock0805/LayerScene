@@ -1,6 +1,18 @@
 import {readEditorPng} from './scoped-references.js';
+import {createImagePicker} from './image-picker.js';
 
 export const globalStyleImage=(style,ref)=>`/api/global-styles/${style.id}/image?referenceId=${encodeURIComponent(ref.id)}&version=${style.number}`;
+export function createStyleReferencePicker(id,onChange){
+ const picker=createImagePicker({id,label:'直接使用风格参考图',placeholder:'按所选风格生图',onChange});
+ return {...picker,show(style,choice,disabled=false){
+  const references=style?.available?style.references:[];
+  picker.root.hidden=!references.length&&!choice;
+  picker.render(references.length?[{value:'',name:'按所选风格生图'},...references.map(ref=>({
+   value:ref.id,name:ref.name,width:ref.width,height:ref.height,url:globalStyleImage(style,ref),
+  }))]:[],choice?.referenceId??'',choice?'请重新选择参考图':'按所选风格生图');
+  picker.disable(disabled);
+ }};
+}
 const styleOrigin=style=>[style.source?.projectName,style.source?.pageName].filter(Boolean).join(' / ');
 
 export function createGlobalStyleCatalog(api){

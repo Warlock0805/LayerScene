@@ -39,7 +39,7 @@ async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={},imageCo
  return {call,base,project,batchId,settings,png,envelopes,origin,root,restart,get service(){return service;}};
 }
 
-async function completeAndReviewBatch(f,{review=true,host='controlled',items={},alreadyStarted=false}={}){
+async function completeAndReviewBatch(f,{review=true,host='controlled',items={},alreadyStarted=false,archiveOnly=false}={}){
  const {call,png}=f;
  const callback=(e,status,result)=>call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,response:'受控外部图片返回，仅验证协议与归属',source:{host,interface:'test',responseId:e.requestId}},{authorization:`Bearer ${e.callback.token}`});
  for(const [i,e]of f.envelopes.entries()){
@@ -49,11 +49,63 @@ async function completeAndReviewBatch(f,{review=true,host='controlled',items={},
    await callback(e,'running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
   }
   const raw=Buffer.from(JSON.stringify({image:png.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);
-  await callback(e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)},...(c.canvasReview?{canvasReview:controlledCanvasReview(c,sha(png),items)}:{})});
+  await callback(e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)},...(archiveOnly?{operation:'archive-visual-return'}:c.canvasReview?{canvasReview:controlledCanvasReview(c,sha(png),items)}:{})});
  }
  // 返回归档后，以独立用户步骤对照已知 PNG；生成回调不携带审核。
  if(review){const project=await call(f.base);for(const candidate of project.visualDrafts.candidates)await call(f.base+'/review-visual',comparisonReview(candidate));}
 }
+
+test('批量卡片补审原候选，核对回执归属，通过后才进入待选用分页',async t=>{
+ const f=await fixture(t),{call,base,batchId}=f;
+ await call(base+'/batch-visual/settings',{batchId,settings:{...f.settings,maxCalls:5}});
+ const {review}=await call(base+'/batch-visual/review',{batchId,itemIds:['a','b'],mode:'direct'});
+ const target={batchId,reviewId:review.id};
+ await call(base+'/batch-visual/approve',{...target,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控逐图审核确认'});
+ await call(base+'/batch-visual/advance',target);
+ const originals=[...f.envelopes];
+ await completeAndReviewBatch(f,{archiveOnly:true,review:false});
+ // 模拟原生成者只归档图片，结束前没有送回独立审核。
+ for(const e of originals)await call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'unknown',error:'原审核回执缺失'},{authorization:`Bearer ${e.callback.token}`});
+ const state=async ()=>(await call(base+'/batch-visual')).batches[0].reviews[0].members;
+ const [a,b]=await state(),candidate=a.candidates[0];
+ const ui=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>ui.dispose());
+ await ui.click('#batch-tasks-button');await ui.click('#batch-task-view-'+review.id);
+ assert.ok(ui.$('#batch-visual-results').children[0].children.some(node=>node.textContent==='图片已保存，独立审核待补'));
+ assert.equal(ui.$('#batch-visual-result-tab-available').textContent,'审核通过待选用 0');
+ assert.equal(ui.$('#batch-visual-candidate-a').children[1].disabled,true);
+ const request={...target,itemId:a.itemId,candidateId:candidate.id};
+ await assert.rejects(call(base+'/batch-visual/supplement-review',{...request,candidateId:b.candidates[0].id}),{status:409});
+ await ui.click('#batch-visual-supplement-review-'+candidate.id);
+ await call(base+'/batch-visual/supplement-review',request);
+ assert.equal(f.envelopes.length,3);
+ const e=f.envelopes[2],original=originals.find(item=>item.requestId===a.requestId);
+ assert.ok(ui.$('#batch-visual-results').children[0].children.some(node=>node.textContent==='图片已保存，正在等待独立审核回执。'));
+ assert.equal(e.context.imageCalls,0);
+ assert.equal(e.context.candidateId,candidate.id);
+ assert.match(e.text,new RegExp(candidate.sha256));
+ const callback=(envelope,canvasReview)=>call(`/api/archived-visual-review-codex/callback/${envelope.requestId}`,{requestId:envelope.requestId,targetThreadId:envelope.targetThreadId,status:'completed',result:{canvasReview},response:'受控独立审核',source:{host:'controlled',interface:'test',responseId:envelope.requestId}},{authorization:`Bearer ${envelope.callback.token}`});
+ const evidence=controlledCanvasReview(original.context,candidate.sha256);
+ await assert.rejects(callback(e,{...evidence,candidateSha256:b.candidates[0].id}),{status:409});
+ await callback(e,evidence);
+ const [passed,waiting]=await state();
+ assert.equal(passed.candidates[0].canvasReview.status,'pass');
+ assert.equal(passed.candidates[0].onCanvas,false);
+ assert.equal(waiting.candidates[0].canvasReview.status,'uncertain');
+ assert.equal(passed.callsUsed,1);
+ await ui.advanceTimers(1600);
+ await ui.click('#batch-visual-result-tab-available');
+ await ui.waitFor(()=>ui.$('#batch-visual-result-tab-available').textContent==='审核通过待选用 1');
+ assert.equal(ui.$('#batch-visual-candidate-a').children[1].disabled,false);
+ assert.equal(ui.$('#batch-visual-supplement-review-'+candidate.id),null);
+ const adopted=await call(base+'/batch-visual/select',{...target,confirmed:true,confirmationEvidence:'受控补审通过后选用',selections:[{itemId:a.itemId,candidateId:candidate.id}]});
+ assert.equal(adopted.review.members[0].selection.candidateId,candidate.id);
+ await call(base+'/batch-visual/supplement-review',{...target,itemId:b.itemId,candidateId:b.candidates[0].id});
+ const bOriginal=originals.find(item=>item.requestId===b.requestId),check=bOriginal.context.canvasReview.checks.find(item=>item.blocking!==false);
+ await callback(f.envelopes[3],controlledCanvasReview(bOriginal.context,b.candidates[0].sha256,{[check.id]:{status:'failed',evidence:'底部有未保留的入口',revisionInstruction:'恢复底部原入口'}}));
+ await f.restart();
+ assert.deepEqual((await state()).map(m=>[m.candidates[0].canvasReview.status,m.callsUsed]),[['pass',1],['failed',1]]);
+ assert.equal(f.envelopes.length,4);
+});
 
 async function quickBatch(f,{itemIds=['a','b'],maxCalls=3,requirements='按暗木风格重绘',advance=false}={}){
  const {call,base,batchId}=f,settings={...f.settings,maxCalls,visualRequirements:requirements};

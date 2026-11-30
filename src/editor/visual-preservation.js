@@ -68,9 +68,19 @@ export function assertVisualSource(service,id,input,{candidate,approval}={}){
 }
 export function assertVisualCandidateReviewed(service,id,candidate){
  if(!candidate)return;
- const context=service.current(id).visualDrafts?.attempts.find(a=>a.id===candidate.attemptId)?.context,input=context?.input;
+ const state=service.current(id).visualDrafts,context=state?.attempts.find(a=>a.id===candidate.attemptId)?.context,input=context?.input;
  if(context?.approval?.batch&&candidate.canvasReview?.status!=='pass')throw service.editError('本图须通过独立逐项审核后才能选用，请查看审核结论',409);
  const result=candidate.preservationReview,artifact=visualArtifact(candidate);
+ if(!result&&context?.approval?.batch&&context.canvasReview&&!input?.preservation?.region){
+  const review=candidate.canvasReview;
+  const execution=state.requests?.find(request=>request.requestId===candidate.requestId)?.execution;
+  if(review.inputDigest===candidate.inputDigest&&Array.isArray(review.items)){
+   const verified=canvasRestyleReviewResult(context,artifact.sha256,execution?.executorId,{
+    ...review,role:'independent-reviewer',method:'actual-image-comparison',items:Object.fromEntries(review.items.map(item=>[item.id,item]))
+   });
+   if(verified.status==='pass'&&verified.reviewerId)return;
+  }
+ }
  if(!result||result.status!=='pass'||result.candidateSha256!==artifact.sha256||result.inputDigest!==candidate.inputDigest||input?.preservation?.region&&!candidate.effective)throw service.editError('视觉稿保留要求未通过实际逐项审核；请核对失败或待确认项后返回修改',409);
 }
 export function visualReviewResult(service,candidate,input,value){

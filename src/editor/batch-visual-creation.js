@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { digest } from './reference-planning.js';
-import { batchVisualRepairIssues, batchVisualRepairPolicy, batchVisualRetryControls, batchVisualStopCondition, cancelledBatchVisualApproval, canvasReviewHasUnconfirmedRequirements, COMPONENT_PAGE_SCOPE, visualPageItems, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
+import { batchVisualRepairIssues, batchVisualRepairPolicy, batchVisualRetryControls, batchVisualStopCondition, cancelledBatchVisualApproval, canvasReviewHasUnconfirmedRequirements, COMPONENT_PAGE_SCOPE, visualCanvasReviewPending, visualPageItems, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertVisualCandidateReviewed, visualArtifact } from './visual-preservation.js';
 import { saveTaskControl, taskControlFor, withWorkflowAdmission } from './workflow-task-control.js';
 import { requestArtifact } from './portable-project.js';
@@ -71,7 +71,14 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   const attempt=autoRepair&&m.approvalId?s.attempts?.findLast(a=>a.approvalId===m.approvalId&&!retired.has(a.requestId)):s.attempts?.find(a=>a.requestId===primaryId);
   const requestId=attempt?.requestId??primaryId,request=s.requests?.find(r=>r.requestId===requestId);
   const submittedAt=requestId===m.requestId?m.submittedAt:request?.createdAt;
-  const candidates=(s.candidates??[]).filter(c=>c.approvalId===m.approvalId&&c.pageId===m.source.pageId);
+  const canvas=p.pages.find(page=>page.id===m.source.pageId);
+  const candidates=(s.candidates??[]).filter(c=>c.approvalId===m.approvalId&&c.pageId===m.source.pageId).map(candidate=>{
+   const placement=candidate.canvasPlacement;
+   const original=visualCanvasReviewPending(candidate)&&s.requests?.find(record=>record.requestId===candidate.requestId);
+   const awaitingReview=!!original&&candidate.awaitingCanvasReview&&original.status==='running'&&Date.now()<Date.parse(original.responseWait?.expiresAt);
+   return {...candidate,onCanvas:!!placement&&canvas?.instances.some(layer=>layer.id===placement.instanceId&&layer.versionId===placement.versionId)===true,
+    ...(original?{archivedReview:awaitingReview?'running':'missing'}:{})};
+  });
   const selection=visualPageState(p,m.source.pageId).selection;
   const closed=visualStoppedBeforeExecution(p,requestId)||cancelledAt&&!attempt&&!submittedAt;
   const timeoutSkipped=closed&&taskControlFor(p,'visual',requestId)?.batchTimeout===true;
@@ -81,10 +88,11 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    review.stylePlan?.status==='blocked'?{status:'blocked',message:review.stylePlan.error}:
    review.stylePlan?.status==='planning'&&m.input.structureReference&&!m.input.detailTarget?{status:'planning',message:'正在准备 change-ui-style 逐页规格，尚未生图。'}:
    styleDependency(p,review,m):null;
-  const status=closed?'closed':waitingReview&&request?.status!=='running'?'completed':styleWait?styleWait.status:
+  const supplemented=candidates.some(c=>c.requestId===requestId&&c.supplementalCanvasReview);
+  const status=closed?'closed':supplemented||waitingReview&&request?.status!=='running'?'completed':styleWait?styleWait.status:
    request?.status??attempt?.status??(submittedAt?'unknown':dispatchQueue?.sendingId===primaryId&&dispatchQueue?.error?'unknown':
     m.dispatchError?'failed':scheduled?(dispatchQueue.sendingId===primaryId?'submitting':'scheduled'):m.approvalId?'approved':'review');
-  const error=closed?(timeoutSkipped?'已确认本次超时且未取得生图许可，批次继续处理后续图项。':null):waitingReview&&status==='running'?'原图与完整返回已保存，正在等待独立审核':
+  const error=closed?(timeoutSkipped?'已确认本次超时且未取得生图许可，批次继续处理后续图项。':null):supplemented?null:waitingReview&&status==='running'?'原图与完整返回已保存，正在等待独立审核':
    request?(request.error??(request.application?.status==='auto-repair-scope-changed'?request.application.message:null)):(styleWait?.message??attempt?.error??m.dispatchError??null);
   const waitingForReceipt=status==='queued'&&request?.responseWait?.directHandoff&&request?.directHandoffTiming&&!request.responseWait.handoffReceived;
   const repairPending=autoRepair&&request?.application?.status==='review-failed'&&visual.automaticRepairInput(id,m.source.pageId)?.context.autoRepairOf===requestId;
@@ -159,7 +167,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
     queued:r.dispatchQueue?.recoveryChecks?.length??0,continueQueue:plan.continueQueue,issues:plan.issues,
     expiredRepairItemIds:plan.checks.map(check=>check.itemId)};
    const pausedRepairs=new Set([...plan.checks,...plan.issues].map(item=>item.itemId));
-   const active=members.filter(m=>isActive(m)&&!(m.repairPending&&pausedRepairs.has(m.itemId))).length,placed=members.filter(m=>m.candidates.some(c=>c.canvasPlacement)).length,
+   const active=members.filter(m=>isActive(m)&&!(m.repairPending&&pausedRepairs.has(m.itemId))).length,placed=members.filter(m=>m.candidates.some(c=>c.onCanvas)).length,
     waiting=members.filter(m=>['approved','review','scheduled','awaiting-base','planning'].includes(m.status)).length,
     results=members.filter(m=>m.candidates.length).length,failed=members.filter(m=>m.timeoutSkipped||['failed','blocked','unknown'].includes(m.status)||
      m.status==='completed'&&!m.repairPending&&['failed','uncertain'].includes(m.candidates.at(-1)?.canvasReview?.status)).length;
@@ -673,8 +681,14 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   return result(id,input.batchId,r);
  });}
  const hasStyleWorkflow=(id,input)=>reviewFor(id,input).styleWorkflow===true;
+ function archivedCandidateScope(id,input){
+  const review=reviewFor(id,input),member=review.members.find(item=>item.itemId===input.itemId);
+  if(!member||!memberState(id,member,review).candidates.some(candidate=>candidate.id===input.candidateId))
+   fail('候选必须属于总览中的对应图项',409);
+  return {projectId:id,pageId:member.source.pageId,candidateId:input.candidateId};
+ }
  const activeStyleRequest=(id,context,requestId)=>dispatchReviews(id).some(review=>review.id===context.reviewId&&styleRequestId(review)===requestId&&stylePlanPending(review));
  return {state,management,cancel,matchesDraft,settings,review,adopt,approve,advance,select,queueDispatch,dispatchNext,dispatchRequests,hasDispatchQueue,hasQueuedApproval,retry,resume,
   planRecovery,queueRecovery,nextRecoveryCheck,finishRecoveryCheck,
-  hasStyleWorkflow,activeStyleRequest,prepareStylePlan,acceptStylePlan};
+  hasStyleWorkflow,archivedCandidateScope,activeStyleRequest,prepareStylePlan,acceptStylePlan};
 }

@@ -71,7 +71,7 @@ function visualDraftInstructions(callbackInterface = 'codex queue + authenticate
     '保存使用原图片字节和实际返回 JSON。回写 png={pointer:"实际字段指针",encoding:"data-url"或"base64"或"path",sha256:"原PNG字节SHA-256"}。path 只采用完整工具返回中实际存在的绝对 PNG 路径。',
     ...(canvasReview?[
       '取得同一次生图返回后，先发送一次认证完成回写归档原图，在 result 增加 operation:"archive-visual-return"，附同一次返回的完整保存字段和实际来源。收到 application.status="awaiting-canvas-review" 后再开展独立审核。叠境先保存候选，审核通过后才放入画布。保存受阻时沿原回写补存，禁止再次生图。',
-      '核对归档候选对应同一次 png.sha256 后，用无历史模式创建全新独立审核者，首回合只用于准备并退出。随后用原生协作的 followup_task 或 multi_agent_v1 的 send_input 向同一审核者原样发送 application.reviewTask.message 作为首条任务。创建回执或准备回合结束不算已审核。审核者只接收冻结图片与审核范围，不接收回写凭据或图片许可。',
+      '核对归档候选对应同一次 png.sha256 后，创建全新独立审核者，使用原生协作的 fork_turns="none" 或 multi_agent_v1 的 fork_context=false。首回合只用于准备并退出。随后用 followup_task 或 send_input 向同一审核者原样发送 application.reviewTask.message 作为首条任务消息。创建回执或准备回合结束不算已审核。审核者只接收冻结图片与审核范围，不接收回写凭据或图片许可。',
       ...(gradedReview?['按冻结检查范围判定。failed 用于明确、实质的验收失败，uncertain 用于关键证据不足，advice 用于已满足关键要求且仍可优化。可识别功能符号的保留与可读小字的微差可通过或记为 advice。每个问题归于最直接的检查项；其他项确需引用同一观察时，使用同一个 issueKey（小写字母、数字、连字符，最多 64 字符），只保留一条修订指令。']:[]),
       `审核者核对每张输入及返回的 SHA-256，并实际用 view_image 逐项比较。blocking=false 的项目记录优化建议。每项按实际证据标 pass、failed、uncertain${gradedReview?' 或 advice':''}，且用 evidence 说明位置和原因。发现偏差时用 revisionInstruction 写一句不超过 180 字的可执行指令。实际执行者将原结论放进 result.canvasReview={role:"independent-reviewer",method:"actual-image-comparison",reviewerId:实际独立审核者ID,inputDigest:context.inputDigest,candidateSha256:png.sha256,sourceSha256s:[实际核对的输入图摘要],items:{审核项ID:{status:实际结论,evidence:"具体观察",revisionInstruction:"可执行修订指令，可省略"${gradedReview?',issueKey:"同一问题的标识，可省略"':''}}}}。无法委派或看图时保全同一次原图，省略 canvasReview 并说明原因。本次只执行已授权的图片调用。`,
       '原请求已经完成且当时没有审核结论时，沿原认证地址用 status="running" 和 result.operation="review-archived-visual" 回传迟到审核。result 携带原 projectId、pageId、attemptId、requestDigest、归档回执的 candidateId 和真实 canvasReview。只补审同一原图，不重复发送 completed，不重新生图。',
@@ -135,6 +135,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const management=envelope.context?.kind==='host-operation',diagnostic=envelope.context?.kind==='host-diagnostic';
       const stylePage=envelope.context?.kind==='style-page-analysis';
       const batchStyle=envelope.context?.kind==='batch-style-plan';
+      const archivedReview=envelope.context?.kind==='archived-visual-review';
       const batchStyleWake=wake&&envelope.currentSessionClaim?.requestId?.startsWith('batch-style-');
       const pageCloseout=envelope.context?.kind==='page-closeout';
       const suite=envelope.context?.kind==='suite-plan';
@@ -145,7 +146,12 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const recoveryProbe=componentResume&&!!envelope.context?.recoveryProbe;
       const componentContinue=envelope.context?.kind==='component-generation-continue';
       if(diagnostic)envelope={...envelope,diagnostic:{...envelope.diagnostic,executionProtocol:diagnosticProtocol,runner:await diagnosticRunner()}};
-      const instructions=batchStyle?[envelope.text]:selection?[
+      const instructions=archivedReview?[
+        '这是用户点击补审后发给原工程主聊天的独立审核请求。原图与完整返回已归档。仅核对此候选，生图上限为 0。',
+        '用全新无历史的独立审核者执行下方 text，首条实际任务消息使用完整 text，取得真实逐项回执后再保存。审核者只接收 text，不传信封或回写凭据。若无法创建或读取图片，回传失败及原因。',
+        '向 envelope.callback.url 以该任务专用 Bearer token POST。成功的 JSON 包含顶层 requestId、targetThreadId、status="completed"、真实 response 和 source，审核原样放在 result.canvasReview。失败时用 status="failed" 加实际 error。由原主聊天回写，不调用原生图请求的地址。',
+        envelope.text,
+      ]:batchStyle?[envelope.text]:selection?[
         '这是用户在 LayerScene 确认工程主聊天后的零图片身份核验。仅在同一 targetThreadId 聊天完成本条准备。业务尚未获得执行批准，不领取或执行任何工程业务，不创建新聊天，不调用图片生成，不启动独立 Codex、AppServer 或 CODEX_HOME。',
         '核对 currentSessionPreparation.challenge.artifact 的原字节 SHA-256。挑战文件的 operationId 应与通知的 challenge.operationId 一致。',
         '叠境工程编号和 Codex 项目编号允许不同。挑战文件的 workspaceId（旧文件使用 projectId）是叠境工程编号，只与通知的 context.projectId 比对。挑战文件若有 codexProjectId，只与通知的 challenge.expectedProject.projectId 比对。旧文件的 Codex 项目归属由叠境读取原生记录核验。',
@@ -311,7 +317,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const args = () => [...prefixArgs, 'queue', '--thread', envelope.targetThreadId, '--message', message];
       const redact = value => String(value).replaceAll(management?envelope.management.token:selection?envelope.currentSessionPreparation.completion.token:wake?envelope.currentSessionClaim.sessionToken:envelope.callback.token, '[已隐藏凭据]');
       const rejected = (message, reasonCode) => Object.assign(new Error(message), { delivery: 'rejected', reasonCode });
-      if (management || diagnostic || wake || selection || batchStyle || fixedVisual || commandSize(executable, args()) > commandLimit) {
+      if (management || diagnostic || wake || selection || batchStyle || archivedReview || fixedVisual || commandSize(executable, args()) > commandLimit) {
         try {
           if (typeof messageDirectory !== 'string' || !isAbsolute(messageDirectory)) throw new Error('缺少本机绝对消息目录');
           await mkdir(messageDirectory, { recursive: true, mode: 0o700 });

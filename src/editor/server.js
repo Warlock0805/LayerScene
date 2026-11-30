@@ -256,6 +256,35 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const batchStyleBridge=createBridge({threadId:codex.threadId,apiPrefix:'/api/batch-style-codex',maxBodyBytes:2*1024*1024,
     ...routing('planning','batch-style',{async prepareRequest(input){return {context:await batchVisual.prepareStylePlan(input.context.projectId,input.context)};},
       completeRequest:batchVisual.acceptStylePlan,onRecordChange:record=>wakeBatchVisuals(record.context.projectId)}),timeoutMs:20*60*1000,serializeSubmissions:true});
+  const archivedReviewStore=routedRequestStore(service,'archived-visual-review');
+  const archivedReviewBridge=createBridge({apiPrefix:'/api/archived-visual-review-codex',maxBodyBytes:128*1024,
+    ...archivedReviewStore,beginMutation,transport:codex.transport,timeoutMs:10*60*1000,serializeSubmissions:true,
+    async resolveTarget(input){
+      const {record}=visual.archivedReviewInput(input.context),{conversation,targetThreadId}=record;
+      if(codex.routing){
+        const thread=conversation?.codexProjectId&&await codex.inspectThread?.({threadId:targetThreadId,projectId:conversation.codexProjectId});
+        if(!thread||thread.threadId!==targetThreadId||thread.host!==conversation.hostId||thread.archived)
+          throw new ProjectError('无法核对原 Codex 聊天归属。请恢复原聊天后再补审。',409);
+      }
+      return {targetThreadId,...(conversation?{conversation:{hostId:conversation.hostId}}:{})};
+    },prepareRequest:visual.prepareArchivedReview,completeRequest:visual.acceptArchivedReview,
+    resumePreparedRequest:record=>record.status==='failed'||record.status==='unknown'});
+  async function attachArchivedReviewState(state){
+    await Promise.all(state.batches.flatMap(batch=>batch.reviews.flatMap(review=>review.members.flatMap(member=>member.candidates
+      .filter(candidate=>candidate.archivedReview).map(async candidate=>{
+        const job=await archivedReviewBridge.inspectRequest(`archived-review-${candidate.id}`).catch(error=>{
+          candidate.archivedReviewError=error.message;
+          return null;
+        });
+        if(!job)return;
+        if(['submitting','queued','running'].includes(job.status))candidate.archivedReview='running';
+        else if(job.status==='failed'||job.status==='unknown'){
+          candidate.archivedReview='missing';
+          candidate.archivedReviewError=job.reasonCode==='response-timeout'?'未在时限内收到补审回执，可以再次补审。':job.error;
+        }
+      })))));
+    return state;
+  }
   function wakeVisualRepair(record){
     if(visualRepairsClosed||!record?.context?.approval?.autoRepair||visualRepairJobs.has(record.requestId))return;
     const {projectId,pageId}=record.context,original=record.requestId;
@@ -1185,6 +1214,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname.startsWith('/api/suite-codex/')) { suiteBridge.setOrigin(`http://${host}`); return suiteBridge.handle(req,res,{reportPreDispatchRejection:internalDraft&&!!draftBinding}); }
       if(url.pathname.startsWith('/api/batch-style-codex/callback/'))return batchStyleBridge.handle(req,res);
+      if(url.pathname.startsWith('/api/archived-visual-review-codex/callback/'))return archivedReviewBridge.handle(req,res);
       if(url.pathname.startsWith('/api/visual-codex/')) {
         visualBridge.setOrigin(`http://${host}`);
         return visualBridge.handle(req,res,{reportPreDispatchRejection:internalDraft&&((proof,input,error)=>
@@ -1379,7 +1409,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const styleReferencePlacement=url.pathname.match(/^\/api\/projects\/([^/]+)\/place-style-reference$/);
       if(req.method==='POST'&&styleReferencePlacement)return send(200,await service.placeStyleReference(styleReferencePlacement[1],body));
-      const batchVisualRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-visual(?:\/(settings|review|adopt|approve|advance|select|management|cancel|retry|resume|recover))?$/);
+      const batchVisualRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-visual(?:\/(settings|review|adopt|approve|advance|select|management|cancel|retry|resume|recover|supplement-review))?$/);
       if(batchVisualRoute){
         const [,id,action]=batchVisualRoute;
         if(req.method==='GET'&&!action){
@@ -1388,7 +1418,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
             const {reviews}=batchVisual.management(id,(await pendingDrafts.list(id)).drafts);
             state.recovery=Object.fromEntries(reviews.map(review=>[review.id,review.recovery]));
           }
-          return send(200,state);
+          return send(200,await attachArchivedReviewState(state));
+        }
+        if(req.method==='POST'&&action==='supplement-review'){
+          const scope=batchVisual.archivedCandidateScope(id,body),{request}=visual.archivedReviewInput(scope);
+          archivedReviewBridge.setOrigin(`http://${host}`);
+          const result=await archivedReviewBridge.submit(request);
+          return send(200,{status:result.status,candidateId:scope.candidateId});
         }
         if(req.method==='GET'&&action==='management')return send(200,batchVisual.management(id,(await pendingDrafts.list(id)).drafts));
         if(req.method==='POST'&&action==='recover'){
@@ -1882,7 +1918,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...((error.partialSubmission||error.notDispatched)&&draftContext.getStore()?{dispatchStatus:error.partialSubmission?'partially-dispatched':'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{})});}
     finally{releaseMutation?.();}
   });
-  server.on('close',()=>{visualRepairsClosed=true;projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();batchStyleBridge.dispose();});
+  server.on('close',()=>{visualRepairsClosed=true;projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();batchStyleBridge.dispose();archivedReviewBridge.dispose();});
   server.on('close',()=>{preparationClosed=true;for(const timers of [preparationTimers,batchVisualPollTimers]){for(const timer of timers.values())clearTimeout(timer);timers.clear();}});
   return server;
 }

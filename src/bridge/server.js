@@ -65,7 +65,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       const record = { ...view(saved.record), ...credentials(saved) };
       if (!requests.has(id)){
         requests.set(id, record);restoredRequests.add(id);
-        if ((record.responseWait?.directHandoff||record.context?.kind==='visual-draft')&&record.responseWait?.status==='waiting') scheduleResponseWait(record);
+        if ((record.responseWait?.directHandoff||trackedArchiveWait(record))&&record.responseWait?.status==='waiting') scheduleResponseWait(record);
       }
       return requests.get(id);
     }).finally(() => restoring.delete(id)));
@@ -113,8 +113,9 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       return record.persisting;
     }, { background: true });
   }
+  function trackedArchiveWait(record){return ['visual-draft','archived-visual-review'].includes(record?.context?.kind);}
   function settleVisualWait(record){
-    if(record?.context?.kind==='visual-draft'&&record.responseWait?.status==='waiting'&&Date.now()>=Date.parse(record.responseWait.expiresAt))
+    if(trackedArchiveWait(record)&&record.responseWait?.status==='waiting'&&Date.now()>=Date.parse(record.responseWait.expiresAt))
       return expireResponseWait(record);
   }
   function startVisualWait(record,phase,ms){
@@ -229,6 +230,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     Object.assign(record, prepared, input.context === undefined ? {} : { inputContext: input.context });
     const timing=directHandoffTiming?.(record);
     if(timing)record.directHandoffTiming=timing;
+    if(record.context?.kind==='archived-visual-review')record.responseWait={status:'waiting',expiresAt:new Date(Date.now()+timeoutMs).toISOString()};
     const handoffExpiresAt=Date.parse(record.createdAt)+(record.directHandoffTiming?.receiveMs??directHandoffInitialMs);
     requests.set(record.requestId, record);
     if (saveRequest) {
@@ -237,7 +239,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       catch { requests.delete(record.requestId); throw bad(503, '请求记录保存失败，尚未提交至聊天。'); }
     }
     if (onRecordChange) await onRecordChange(view(record));
-    record.responseWait={status:'waiting',expiresAt:new Date(Date.now()+timeoutMs).toISOString()};
+    if(record.context?.kind!=='archived-visual-review')record.responseWait={status:'waiting',expiresAt:new Date(Date.now()+timeoutMs).toISOString()};
     scheduleResponseWait(record);
     Promise.resolve().then(() => {
       if (!transport) throw Object.assign(new Error('当前宿主尚未配置可用的聊天消息通道。'), { delivery: 'rejected', reasonCode: 'not-configured' });

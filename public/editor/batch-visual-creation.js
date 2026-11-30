@@ -17,6 +17,18 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
  const currentReview=()=>data()?.reviews.find(r=>r.id===reviewId)??data()?.reviews.at(-1);
  const adopted=m=>m.candidates?.some(c=>c.id===m.selection?.candidateId);
  const selectable=(review,candidate)=>!review?.workflowVersion||candidate.canvasReview?.status==='pass';
+ const resultTabLabels={progress:'排队与执行',attention:'需处理',available:'审核通过待选用',adopted:'已选用 / 已入画布'};
+ const resultTabOrder=['attention','available','progress','adopted'];
+ const attentionStatuses=new Set(['blocked','failed','result-rejected','closed','unknown']);
+ function resultTab(review,member,needsAttention){
+  if(adopted(member)||member.candidates?.some(candidate=>candidate.onCanvas))return 'adopted';
+  const current=member.candidates?.find(candidate=>candidate.requestId===member.requestId);
+  if(current?.archivedReview)return current.archivedReview==='running'?'progress':'attention';
+  if(current?.supplementalCanvasReview&&current.canvasReview?.status==='pass')return 'available';
+  if(needsAttention.has(member.itemId)||attentionStatuses.has(member.status))return 'attention';
+  if(member.repairPending||member.status!=='completed')return 'progress';
+  return member.candidates?.some(candidate=>selectable(review,candidate))?'available':'attention';
+ }
  const key=()=>projectId+':'+batchId;
  const generationIds=d=>(d?.itemIds??[]).filter(id=>!d.styleImages?.[id]);
  const placedStyleImage=(pageId,choice)=>getProject().pages.find(page=>page.id===pageId)?.instances.some(layer=>layer.versionId===choice?.operationId);
@@ -41,6 +53,15 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   }});
  }
  const heading=el('h2','界面创作 · 多项范围'),back=button('返回画布','back',()=> (returnTo??onBack)()),status=el('p',null,'status'),form=el('div',null,'settings'),items=el('div',null,'items'),summary=el('p',null,'review-summary'),results=el('div',null,'results'),direction=el('section',null,'direction');
+ const resultTabs=el('nav',null,'result-tabs'),emptyResults=el('p','此分页暂无图项。','empty-results');
+ const resultTabButtons=new Map();
+ let activeResultTab,manualResultTab,resultTabScope;
+ resultTabs.className='visual-steps';resultTabs.hidden=emptyResults.hidden=true;resultTabs.setAttribute('aria-label','批量图项状态');
+ for(const [id,label] of Object.entries(resultTabLabels)){
+  const tab=button(label,'result-tab-'+id,()=>{manualResultTab=true;activeResultTab=id;updateResultTabs();});
+  tab.setAttribute('aria-controls',results.id);
+  resultTabButtons.set(id,tab);resultTabs.append(tab);
+ }
  const skippedPanel=el('div',null,'skipped');skippedPanel.hidden=true;skippedPanel.setAttribute('aria-live','polite');
  const range=el('select',null,'range');
  for(const [value,text]of [['single','当前界面'],['batch','批量选择界面']]){
@@ -230,7 +251,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
  });
  recoveryFooter.append(recoveryNotice,recoveryIssues,recover);
  executionActions.append(advance,submission,submissionPreflight,manualAdoption,recoveryFooter);
- inspection.append(stageTitle,summary,direction,results,approvalActions,executionActions);
+ inspection.append(stageTitle,summary,direction,resultTabs,emptyResults,results,approvalActions,executionActions);
  root.append(heading,back,status,field('创作数量范围',range),steps,next,interruptedActions,settingsStage,inspection);
  function updateActions(){
   const r=currentReview(),candidates=r?.members.some(m=>m.candidates?.length),unknown=r?.members.some(m=>m.status==='unknown');
@@ -300,7 +321,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
    skippedPanel.remove();
    if(editing)advanced.append(skippedPanel);else results.before(skippedPanel);
   }
-  updateActions();
+  updateResultTabs();updateActions();
  }
  const matchesScope=s=>getProject()?.id===s.projectId&&projectId===s.projectId&&batchId===s.batchId;
  async function act(fn){if(busy)return;busy=true;const scope={projectId,batchId},previousStep=visibleStep,previousFocus=document.activeElement;actionScope=scope;updateActions();try{await fn();}catch(e){if(matchesScope(scope)){status.textContent=e.message+'。设置与已有结果保留，可返回画布。';if(e.partialSubmission)await refresh().catch(()=>{});}}finally{busy=false;actionScope=null;updateActions();if(visible&&matchesScope(scope)&&!root.hidden){const focus=previousStep!==visibleStep||!previousFocus?.isConnected?(visibleStep==='settings'?settingsTitle:stageTitle):previousFocus;let shown=true;for(let node=focus;node;node=node.parentElement)if(node.hidden)shown=false;if(focus?.isConnected&&!focus.disabled&&shown)focus.focus();}}}
@@ -443,13 +464,59 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
    row.append(el('p',`${m.name}：${m.error}`),requestControls.get(key));skippedPanel.append(row);
   }
  }
+ const resultCards=new Map();
+ let resultOrder;
+ function updateResultTabs(){
+  const r=currentReview(),filtering=visibleStep==='execution'&&!!r;
+  resultTabs.hidden=!filtering;emptyResults.hidden=true;
+  if(!filtering){for(const {card} of resultCards.values())card.hidden=false;return;}
+  const scope=candidateKey(r);
+  if(resultTabScope!==scope){resultTabScope=scope;activeResultTab=undefined;manualResultTab=false;}
+  const recovery=recoveryByReview[r.id],blocked=new Set([...(recovery?.issues??[]).map(issue=>issue.itemId),...(recovery?.expiredRepairItemIds??[])]);
+  const groups=new Map(r.members.map(member=>[member.itemId,resultTab(r,member,blocked)]));
+  const counts=Object.fromEntries(Object.keys(resultTabLabels).map(id=>[id,0]));
+  for(const group of groups.values())counts[group]++;
+  const focused=document.activeElement,editingCandidate=focused?.tagName==='SELECT'&&results.contains(focused);
+  if(!activeResultTab||!manualResultTab&&!editingCandidate&&!counts[activeResultTab])
+   activeResultTab=resultTabOrder.find(id=>counts[id])??'progress';
+  let visibleCount=0;
+  for(const [itemId,{card}] of resultCards){
+   if(!editingCandidate||!card.contains(focused))card.hidden=groups.get(itemId)!==activeResultTab;
+   if(!card.hidden)visibleCount++;
+  }
+  emptyResults.hidden=visibleCount>0;
+  for(const [id,tab] of resultTabButtons){
+   tab.textContent=`${resultTabLabels[id]} ${counts[id]}`;
+   tab.setAttribute('aria-current',String(id===activeResultTab));
+  }
+ }
+ function renderResultCard(itemId,card,signature){
+  const previous=resultCards.get(itemId)?.card;
+  if(previous){previous.before(card);previous.remove();}
+  else results.append(card);
+  resultCards.set(itemId,{card,signature});
+ }
+ function archivedReviewLabel(candidate){
+  if(candidate?.archivedReview==='running')return '图片已保存，正在等待独立审核回执。';
+  if(candidate?.archivedReview==='missing')return '图片已保存，独立审核待补';
+  if(candidate?.canvasReview?.status==='failed')return '图片已保存，独立审核未通过。';
+  if(candidate?.canvasReview?.status==='uncertain')return '已收到独立审核，部分检查仍待核实。';
+ }
  function paintResults(){
-  const r=currentReview(),selected=r?pending(r):{};paintSkipped(r);results.replaceChildren();direction.replaceChildren();direction.hidden=!r?.representative;if(r?.representative){const basis=r.representative,image=el('img');image.src=`/api/projects/${projectId}/visual-images/${basis.candidateId}`;image.alt=`已采用代表方向：${basis.name} · 版本 ${basis.version}`;image.style.width='100%';image.style.height='220px';image.style.objectFit='contain';image.className='batch-visual-preview';const details=el('details');details.append(el('summary','代表方向来源版本'),el('p',JSON.stringify(basis)));direction.append(el('h4',`已采用代表方向：${basis.name} · 版本 ${basis.version}`),image,details);}
+  const r=currentReview(),selected=r?pending(r):{},members=ordered(r?.members??[]);
+  const order=JSON.stringify([projectId,batchId,r?.id,members.map(m=>m.itemId)]);
+  if(resultOrder!==order){
+   resultOrder=order;resultCards.clear();results.replaceChildren();
+  }
+  paintSkipped(r);direction.replaceChildren();direction.hidden=!r?.representative;if(r?.representative){const basis=r.representative,image=el('img');image.src=`/api/projects/${projectId}/visual-images/${basis.candidateId}`;image.alt=`已采用代表方向：${basis.name} · 版本 ${basis.version}`;image.style.width='100%';image.style.height='220px';image.style.objectFit='contain';image.className='batch-visual-preview';const details=el('details');details.append(el('summary','代表方向来源版本'),el('p',JSON.stringify(basis)));direction.append(el('h4',`已采用代表方向：${basis.name} · 版本 ${basis.version}`),image,details);}
   const remaining=r?r.plannedItemIds.length-r.members.length-(r.skippedMembers?.length??0):0;
   summary.textContent=r?`${r.phase==='representative'?'代表界面':r.phase==='remaining'?'剩余界面':r.phase==='saved-style'?'已有满意风格':'直接批量'} · ${r.confirmedAt?'已确认':'待确认'} · ${r.members.length} 张图 · 总调用上限：${r.totalMaxCalls}；每图额度分别分配，原调用记录保留。${r.phase==='representative'&&remaining>0?`剩余 ${remaining} 张图，采用方向后另行核对范围与预算。`:r.representative?`风格依据：${r.representative.name} · 版本 ${r.representative.version}；各图功能与布局独立保留。`:''}`:'尚未生成逐图总览。';
   summary.hidden=!!r?.canvasOperationId;
   if(r?.repairPolicy)summary.textContent+=batchVisualStopCondition;
-  for(const m of ordered(r?.members??[])){
+  for(const m of members){
+   const previous=resultCards.get(m.itemId),signature=JSON.stringify([m,selected[m.itemId],!!r.overrides?.[m.itemId],r.canvasOperationId,r.workflowVersion,r.repairPolicy,r.autoRepair]);
+   // 原生下拉框被替换会收起，焦点离开后再刷新该卡片。
+   if(previous&&(previous.signature===signature||document.activeElement?.id==='batch-visual-candidate-'+m.itemId))continue;
    const card=el('article');card.className='card batch-visual-result';const original=el('img');
    const retry=m.canRetry&&button('重试此图','retry-'+m.itemId,async()=>{
     await request('retry',{reviewId:r.id,itemId:m.itemId,requestId:m.requestId,confirmed:true});
@@ -459,16 +526,31 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
    original.src=pageScope()?`/api/projects/${projectId}/references/${m.source.referenceId}`:
     `/api/projects/${projectId}/image-import-source/${batchId}?itemId=${encodeURIComponent(m.itemId)}`;
    original.alt='原图：'+m.name;original.className='batch-visual-preview';
+   const current=m.candidates?.find(candidate=>candidate.requestId===m.requestId),auditLabel=archivedReviewLabel(current);
+   const supplements=(m.candidates??[]).filter(candidate=>candidate.archivedReview==='missing').map(candidate=>{
+    const control=button('补审','supplement-review-'+candidate.id,async()=>{
+     const scope={projectId,batchId};
+     await api(`/api/projects/${scope.projectId}/batch-visual/supplement-review`,{batchId:scope.batchId,reviewId:r.id,itemId:m.itemId,candidateId:candidate.id});
+     if(matchesScope(scope)){await refresh();schedule();}
+    });
+    control.setAttribute('aria-label',`补审 ${m.name} · 版本 ${m.candidates.indexOf(candidate)+1}`);
+    const section=el('div');
+    if(candidate!==current)section.append(el('p',`版本 ${m.candidates.indexOf(candidate)+1} · 图片已保存，独立审核待补`));
+    if(candidate.archivedReviewError)section.append(el('p',candidate.archivedReviewError));
+    section.append(control);
+    return section;
+   });
    if(r.canvasOperationId){
-    const placed=m.candidates?.find(c=>c.canvasPlacement);
+    const placed=m.candidates?.find(c=>c.onCanvas);
     const latest=m.candidates?.at(-1),limit=r.autoRepair&&m.effective?`每页最多生图 ${m.effective.maxCalls} 次（含首稿）。已用 ${m.callsUsed} / ${m.effective.maxCalls} 次。 `:'';
     let message=m.error&&['failed','unknown'].includes(m.status)?`${labels[m.status]}：${m.error}`:m.error??(m.waitingForReceipt?'正在等待主聊天签收，生图尚未开始。':labels[m.status]??m.status);
     if(placed)message='已放入对应画布';
     else if(m.repairPending)message='独立审核发现阻断项，正在准备自动修订。';
+    else if(current?.archivedReview)message=auditLabel;
     else if(m.status==='completed'&&latest)message=m.repairMessage||latest.autoRepairFailure||
      (r.autoRepair&&m.callsUsed>=m.effective.maxCalls&&latest.canvasReview?.status==='failed'?'已用完本次生图次数，最后一张已保留。':
-      '原结果已保存为候选，可打开查看审核结论。');
-    card.append(el('h3',m.name),el('p',limit+message));
+      auditLabel??'原结果已保存为候选，可打开查看审核结论。');
+    card.append(el('h3',m.name),el('p',limit+message),...supplements);
     if(m.independentSource)card.append(el('p','使用本页原图独立生图'));
     if(placed)card.append(button('打开对应画布','page-'+m.itemId,()=>{onPage(m.source.pageId);onBack();}));
     else if(m.priorRequestId||m.requestId&&(m.submittedAt||m.status==='unknown')){
@@ -480,12 +562,12 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
     if(retry)card.append(retry);
     if(!placed&&!m.repairPending&&latest&&['completed','failed','closed'].includes(m.status))
      card.append(button('查看原结果','result-'+m.itemId,()=>viewCandidate(r,m,m.candidates.at(-1).id)));
-    results.append(card);continue;
+    renderResultCard(m.itemId,card,signature);continue;
    }
    const source=el('details');source.append(el('summary','来源版本与冻结要求'),el('p',JSON.stringify(m.source)),el('p',JSON.stringify(m.input)));
    const status=m.waitingForReceipt?'正在等待主聊天签收，生图尚未开始':`${labels[m.status]??m.status}${m.execution?.queueReason?'；'+m.execution.queueReason:''}`;
-   const memberMessage=adopted(m)?'已采用，可供后续分析':m.repairPending?'独立审核发现阻断项，正在准备自动修订。':m.repairMessage??status;
-   card.append(el('h3',m.name),original,el('p',`${memberMessage}${m.error?'：'+m.error:''}`),el('p',`风格：${m.input.creationControls.style==='change'?'修改':'保留'}；${m.input.visualRequirements}。布局：${m.input.creationControls.layout==='change'?'修改':'保留'}；${m.input.creationControls.layoutRequirements}`),el('p',`设置来源：${r.overrides[m.itemId]?'本图覆盖':'统一设置'}`),el('p',`细节目标：${m.input.detailTarget?.description??'整体创作'}`),el('p',`功能与内容：${m.input.functions}；目标：${m.input.width} × ${m.input.height}`),el('p',`范围：${m.effective.scope}；每页最多生图 ${m.effective.maxCalls} 次（含首稿）；已用 ${m.callsUsed??0} 次${r.repairPolicy?'':'；停止条件：'+m.effective.stopCondition}`),el('p',`参考：${m.input.savedStyle?.name??''} ${(m.input.referenceBindings??[]).map(b=>`${b.reference?.name??b.referenceId} / ${b.purpose} / ${b.scope}`).join('；')}`),source);
+   const memberMessage=adopted(m)?'已采用，可供后续分析':m.repairPending?'独立审核发现阻断项，正在准备自动修订。':m.repairMessage??auditLabel??status;
+   card.append(el('h3',m.name),original,el('p',`${memberMessage}${m.error&&!auditLabel?'：'+m.error:''}`),...supplements,el('p',`风格：${m.input.creationControls.style==='change'?'修改':'保留'}；${m.input.visualRequirements}。布局：${m.input.creationControls.layout==='change'?'修改':'保留'}；${m.input.creationControls.layoutRequirements}`),el('p',`设置来源：${r.overrides[m.itemId]?'本图覆盖':'统一设置'}`),el('p',`细节目标：${m.input.detailTarget?.description??'整体创作'}`),el('p',`功能与内容：${m.input.functions}；目标：${m.input.width} × ${m.input.height}`),el('p',`范围：${m.effective.scope}；每页最多生图 ${m.effective.maxCalls} 次（含首稿）；已用 ${m.callsUsed??0} 次${r.repairPolicy?'':'；停止条件：'+m.effective.stopCondition}`),el('p',`参考：${m.input.savedStyle?.name??''} ${(m.input.referenceBindings??[]).map(b=>`${b.reference?.name??b.referenceId} / ${b.purpose} / ${b.scope}`).join('；')}`),source);
    card.append(el('p',`提交：${m.submittedAt??'尚未提交'}；实际开始：${m.execution?.startedAt??'尚未开始'}；结束：${m.execution?.endedAt??'尚未结束'}`));
    if(m.independentSource)card.append(el('p','使用本页原图独立生图'));
    if(m.requestId&&(m.submittedAt||['submitting','queued','running','dispatched','unknown'].includes(m.status))){
@@ -503,7 +585,9 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
    const view=button('查看与修订本图候选','result-'+m.itemId,()=>viewCandidate(r,m,choice.value||m.candidates.at(-1)?.id)),candidateStatus=el('p',m.candidates?.length?
     (m.candidates.some(c=>selectable(r,c))?'可比较、修订并待选审核通过的候选。':'本图候选须通过独立审核后才能选用。可打开查看审核结果。'):
     ['awaiting-base','blocked','planning'].includes(m.status)?m.error??labels[m.status]:m.status==='scheduled'?'等待叠境派发本图。':m.submittedAt||m.status==='unknown'?'候选尚未保存，可在本图核对原请求。':m.approvalId?'本图已确认范围与预算，可提交生成。':'本图尚未确认范围与预算，且没有已保存候选；请先明确确认并提交。','candidate-status-'+m.itemId);
-   view.disabled=!m.candidates?.length;view.setAttribute('aria-describedby',candidateStatus.id);card.append(field('本图待选候选（在总览一次选用）',choice),candidateStatus,el('p',m.selection?`已采用 ${candidateLabel(m.selection.candidateId)}，可供后续分析`:'生成结果保留为候选，等待明确选用'),view,button('打开对应界面','page-'+m.itemId,()=>{onPage(m.source.pageId);onBack();}));results.append(card);
+   view.disabled=!m.candidates?.length;view.setAttribute('aria-describedby',candidateStatus.id);card.append(field('本图待选候选（在总览一次选用）',choice),candidateStatus);
+   if(adopted(m))card.append(el('p',`已采用 ${candidateLabel(m.selection.candidateId)}，可供后续分析`));
+   card.append(view,button('打开对应界面','page-'+m.itemId,()=>{onPage(m.source.pageId);onBack();}));renderResultCard(m.itemId,card,signature);
   }
   showStep();
  }
@@ -511,10 +595,12 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   const id=projectId,batch=batchId,scope={projectId:id,batchId:batch},value=await api(`/api/projects/${id}/batch-visual?recovery=1`);
   if(!matchesScope(scope))return;
   state=value;recoveryByReview=value.recovery??{};
-  const r=currentReview();
-  if(r?.canvasOperationId&&r.members.some(m=>m.candidates?.some(c=>c.canvasPlacement&&!getProject().versions.some(v=>v.id===c.canvasPlacement.versionId)))){
-   const p=await api(`/api/projects/${id}`);if(matchesScope(scope))acceptProject(p);
-  }
+  const project=getProject();
+  const canvasChanged=currentReview()?.members.some(m=>{
+   const page=project.pages.find(p=>p.id===m.source.pageId);
+   return m.candidates?.some(c=>c.canvasPlacement&&c.onCanvas!==!!page?.instances.some(layer=>layer.id===c.canvasPlacement.instanceId&&layer.versionId===c.canvasPlacement.versionId));
+  });
+  if(canvasChanged){const saved=await api(`/api/projects/${id}`);if(matchesScope(scope))acceptProject(saved);}
   if(matchesScope(scope))paintResults();
  }
  function schedule(){clearTimeout(timer);if(visible)timer=setTimeout(async()=>{try{if(!busy)await refresh();}catch(e){if(own())status.textContent=e.message;}schedule();},1500);}

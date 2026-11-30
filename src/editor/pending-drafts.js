@@ -49,7 +49,7 @@ function assertNoCredentials(value){if(!value||typeof value!=='object')return;fo
 const draftSaveError=cause=>Object.assign(new ProjectError('草稿保存失败；请保留原输入并核对原请求记录',500),{cause});
 
 // 草稿与工程成果分开持久保存；登记提交后始终核对原请求。
-export function createPendingDrafts({service,validate,validateProductionReservation,freezeHandoff,validateHandoff,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,inspectDiagnostic,inspectDraftDiagnostic,retryDiagnostic,renameFile=rename}){
+export function createPendingDrafts({service,validate,validateRepairMaterials,validateProductionReservation,freezeHandoff,validateHandoff,preflight=async()=>({ready:true}),dispatch,lookup=async()=>null,prepare,inspectDiagnostic,inspectDraftDiagnostic,retryDiagnostic,renameFile=rename}){
  const locks=new Map(),directory=id=>join(service.directory(id),'.pending-drafts'),file=(id,draftId)=>join(directory(id),checked(draftId)+'.json');
  const validateProduction=value=>continuousProductionOperation(value.operation.path)&&validateProductionReservation?.(value);
  async function project(id){if(!service.projects.has(id))await service.open(id);return service.current(id);}
@@ -68,6 +68,7 @@ export function createPendingDrafts({service,validate,validateProductionReservat
  async function read(id,draftId){await project(id);try{const value=JSON.parse(await readFile(file(id,draftId),'utf8'));if(value.projectId!==id||value.id!==draftId)throw new Error('identity');if(!value.requestId){try{const intent=JSON.parse(await readFile(join(directory(id),checked(draftId)+'.intent'),'utf8'));if(!intent.requestId)throw new Error('intent');value.requestId=intent.requestId;value.intent=intent;value.stage='unknown';}catch(error){if(error.code!=='ENOENT')throw error;}}return value;}catch(error){if(error.code==='ENOENT')throw new ProjectError('未找到原草稿',404);if(error instanceof ProjectError)throw error;throw new ProjectError('原草稿记录无法读取，请保留工程并核对本地文件',409);}}
  function basis(p,scope,operation){
   const state=service.conversationState(p.id),body=operation.input;
+  const repair=operation.path===visualOperation&&body.context?.autoRepairOf;
   const batch=/\/batch-visual\/advance$/.test(operation.path)&&p.batchVisualCreation?.batches.find(b=>b.batchId===body.batchId)?.reviews.find(r=>r.id===body.reviewId);
   const visualInputs=operation.path===visualOperation?[body.context]:(batch?.members??[]).filter(m=>!m.priorRequestId)
    .map(m=>({pageId:m.source.pageId,inputDigest:m.input.digest,approvalId:m.approvalId}));
@@ -85,7 +86,8 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   }),
   expiredVisualInputs:visualInputs.filter(input=>input?.inputDigest&&visualPageState(p,input.pageId).input?.digest!==input.inputDigest).map(input=>input.pageId),
   ...(continuousProductionOperation(operation.path)&&body.listDigest===undefined?{formalProductionListDigest:p.stylePages?.creations.find(c=>c.pageId===body.pageId)?.plan?.digest}:{}),
-  references:digest(p.referencePlanning?.references??[]),approvals:digest({planning:p.referencePlanning?.approvals??[],visual:p.visualDrafts?.approvals??[],revision:p.componentGeneration?.revisionApprovals??[]}),
+  ...(repair?{repairApproval:digest(p.visualDrafts?.approvals?.find(a=>a.id===body.context.approvalId)??null)}:{
+   references:digest(p.referencePlanning?.references??[]),approvals:digest({planning:p.referencePlanning?.approvals??[],visual:p.visualDrafts?.approvals??[],revision:p.componentGeneration?.revisionApprovals??[]})}),
   binding:{project:state.codexProject,generation:state.generation??p.bindingGeneration??0,planning:state.planning?.current?.id??null,editing:state.editing?.current?.id??null}
  };}
  function changes(prior,current){if(current.cancelledBatchVisual)return ['批量任务已取消。'];const values=[];for(const page of current.pages){
@@ -94,7 +96,16 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   else if(page.frozenImageSizeMatches===false)values.push(`目标画布尺寸已变化：${page.id}`);
   // 旧草稿保存的是整个页面摘要。当前批准冻结了原图时，源图及输入分别核对。
   else if(page.frozenImageSizeMatches===undefined&&old?.source!==page.source)values.push(`页面来源或版本已变化：${page.id}`);
- }if(current.expiredVisualInputs?.length)values.push('批准依据对应的创作输入已变化：'+current.expiredVisualInputs.join('、')+'；请回原功能重新确认范围与预算');if(prior.formalProductionListDigest!==undefined&&prior.formalProductionListDigest!==current.formalProductionListDigest)values.push('制作清单已变化，请返回原功能重新审阅范围与预算');if(prior.references!==current.references)values.push('原图或参考图已变化');if(prior.approvals!==current.approvals)values.push('批准依据已变化，请回原功能重新确认范围与预算');if(!isDeepStrictEqual(prior.binding,current.binding))values.push(bindingChanged);return values;}
+ }
+ if(current.expiredVisualInputs?.length)values.push('批准依据对应的创作输入已变化：'+current.expiredVisualInputs.join('、')+'；请回原功能重新确认范围与预算');
+ if(prior.formalProductionListDigest!==undefined&&prior.formalProductionListDigest!==current.formalProductionListDigest)values.push('制作清单已变化，请返回原功能重新审阅范围与预算');
+ // 自动修订按原调用冻结的输入和批准核对，兼容旧草稿的全工程摘要。
+ if(current.repairApproval===undefined){
+  if(prior.references!==current.references)values.push('原图或参考图已变化');
+  if(prior.approvals!==current.approvals)values.push('批准依据已变化，请回原功能重新确认范围与预算');
+ }else if(prior.repairApproval!==undefined&&prior.repairApproval!==current.repairApproval)values.push('批准依据已变化，请回原功能重新确认范围与预算');
+ if(!isDeepStrictEqual(prior.binding,current.binding))values.push(bindingChanged);
+ return values;}
  // 只接受聊天准备带来的归属变化，输入、范围、批准与具体版本仍按确认时核对。
  function preparationChanges(prior,current,selected){const changed=changes(prior,{...current,binding:prior.binding});if(selected&&(selected.host!==current.binding.project?.host||selected.projectId!==current.binding.project?.projectId))changed.push('工程的Codex项目已变化');return changed;}
  async function list(id,{includeCancelled=false}={}){await project(id);let names;try{names=await readdir(directory(id));}catch(error){if(error.code==='ENOENT')return {drafts:[]};throw new ProjectError('草稿目录无法读取',500);}const drafts=[];for(const name of names.filter(name=>name.endsWith('.json'))){const value=await read(id,name.slice(0,-5));if(includeCancelled||value.stage!=='cancelled'){try{value.requestRefs=(await requestRefs(id,value.id)).map(ref=>{if(!ref||typeof ref.namespace!=='string'||typeof ref.requestId!=='string')throw new ProjectError('原请求索引记录损坏',409);return {namespace:checked(ref.namespace),requestId:checked(ref.requestId)};});}catch(error){value.requestRefs=null;value.requestRefsError='原请求索引待核对：'+error.message;}drafts.push(value);}}return {drafts:drafts.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))};}
@@ -332,7 +343,7 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   await write(id,value);
   return resumeRecord(id,value.id);
  }
- async function retryPreflight(id,draftId,input={}){return exclusive(id,async()=>{
+ async function retryPreflight(id,draftId,input={},afterRetire){return exclusive(id,async()=>{
   const value=await read(id,draftId),automatic=value.preparation?.automatic;
   if(input.confirmed!==true||!automatic||value.operation.path!==visualOperation||value.requestId||
     !['preparing','ready'].includes(value.stage)||(await requestRefs(id,draftId)).length)throw new ProjectError('原生图已登记或草稿条件已有变化，请核对原请求。',409);
@@ -340,8 +351,10 @@ export function createPendingDrafts({service,validate,validateProductionReservat
   if(!original||original.operationId!==input.diagnosticId)return inspectRecord(id,draftId);
   const current=basis(await project(id),value.scope,value.operation),changed=changes(value.sourceBasis,current);
   if(changed.length)throw new ProjectError('原草稿需要重新审阅：'+changed.join('；'),409);
-  validate?.(value);
+  validate?.(value,{allowPreflightFailure:!!afterRetire});
+  if(value.operation.input.context?.autoRepairOf)await validateRepairMaterials?.(id,value.operation.input.context);
   if(!await retryDiagnostic?.(id,original.operationId,{retire:true}))throw new ProjectError('检查已被领取或状态待核对，请查看原检查进度。',409);
+  await afterRetire?.(value);
   value.revision++;
   delete value.preparation.operation;
   return startPreparation(id,value,automatic);

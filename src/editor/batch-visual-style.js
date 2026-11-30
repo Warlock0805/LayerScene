@@ -23,7 +23,7 @@ export async function readBatchStyleSkill(directory){
 export const batchStylePlanInstructions=[
  '在本工程主聊天使用 $change-ui-style 处理已确认的整批界面。阶段为只读预处理，图片生成上限为 0，不建立另一个调用台账，不改工程。',
  '读取 context.skillFiles 指定的 SKILL.md 和专项规则，逐一核对文件 SHA-256。每组最多查看 8 张原图，实际查看 context.pages 每项 source 及必要的 references。分组观察后合并成一份计划再回写。以实际画面、遮挡和状态识别类型，文件名仅作定位。参考图的业务内容不属于本页。',
- '为每页填 kind、family、current（本层可见要素、确切文案和状态）、shared（通用区）、lower（下层）、occluded（被遮挡）、changes（允许变化的区域，依赖页不可填整屏）和 style（本页具体画法与适用风格锚点）。同族扩展、弹窗、引导及变体用同族底图，填写同批 pages 或 reusableBases 的真实 basePageId；没有可靠底图则填写 blockedReason，其他页面仍可继续。多状态页面逐级继承。仅同族新增内容需要时把 includeStyle 设为 true。',
+ '为每页填 kind、family、current（本层可见要素、确切文案和状态）、shared（通用区）、lower（下层）、occluded（被遮挡）、changes（允许变化的区域，依赖页不可填整屏）和 style（本页具体画法与适用风格锚点）。同族扩展、弹窗、引导及变体用同族底图，填写同批 pages 或 reusableBases 的真实 basePageId；没有可靠底图则在 blockedReason 说明原因，叠境会按本页原图独立处理。多状态页面逐级继承。仅同族新增内容需要时把 includeStyle 设为 true。',
  'Loading 逐项列明实际加载条、进度、文字、合规信息与现有控件。引导逐项列明蒙层、提示、手势方向和被高亮目标，写明哪些界面随底层一起压暗。对照目标原图与底图对应原图确认共享区域和未变状态；复用现有候选时实际查看 reusableBases 对应已验收版本。',
  '向当前信封的精确 callback.url 认证 POST。Bearer 使用当前 callback.token，仅在本机脚本内使用。JSON 为 {requestId,targetThreadId,status:"completed",response:"批次逐页计划已核对",source:{host:真实宿主,interface:"change-ui-style",responseId:实际回复标识},result:{planDigest:context.planDigest,imageCalls:0,pages:[{pageId,sourceSha256,kind,family,current,shared,lower,occluded,changes,style,basePageId?,blockedReason?,includeStyle?}]}}。每个 pageId 和 sourceSha256 必须来自本批实际查看的 source。kind 取 loading、full_screen_base、shared_frame_page、same_family_variant、modal_panel、floating_reward_overlay 或 guide_overlay。',
  '无法看图或读规则时用同一回调报告失败和具体原因。不得调用生图、推断未见内容、另投此次原请求或新建聊天。',
@@ -70,10 +70,17 @@ export function validateBatchStylePlan(context,value){
  return [...pages.values()];
 }
 
+export function effectiveBatchStylePage(review,pageId){
+ const spec=review.stylePlan?.pages?.find(item=>item.pageId===pageId);
+ if(!spec||!review.dispatchQueue?.independentPageIds?.includes(pageId))return spec;
+ const {basePageId,blockedReason,...page}=spec;
+ return {...page,independentSource:true};
+}
+
 export function stylePageForApproval(project,approvalId){
  for(const batch of project.batchVisualCreation?.batches??[]){
   const review=batch.reviews.find(item=>item.styleWorkflow&&item.members.some(member=>member.approvalId===approvalId&&member.input.structureReference&&!member.input.detailTarget));
-  if(review){const member=review.members.find(item=>item.approvalId===approvalId);return {review,member,spec:review.stylePlan?.pages?.find(item=>item.pageId===member.source.pageId)};}
+  if(review){const member=review.members.find(item=>item.approvalId===approvalId);return {review,member,spec:effectiveBatchStylePage(review,member.source.pageId)};}
  }
 }
 
@@ -83,7 +90,7 @@ export function approvedStyleBase(project,review,spec){
  const external=review.stylePlan?.reusableBases?.find(item=>item.pageId===spec.basePageId);
  const page=project.pages.find(item=>item.id===spec.basePageId);
  if(!page)return null;
- const baseSpec=review.stylePlan?.pages?.find(item=>item.pageId===page.id);
+ const baseSpec=effectiveBatchStylePage(review,page.id);
  if(baseSpec?.blockedReason)return null;
  const requiredParent=baseSpec?.basePageId?approvedStyleBase(project,review,baseSpec):null;
  if(baseSpec?.basePageId&&!requiredParent)return null;
@@ -105,6 +112,7 @@ export function stylePageInstructions(spec,{revision=false,hasBase=false}={}){
   ...sections.filter(([,items])=>items.length).map(([label,items])=>`${label}：${items.join('；')}。`),
   ...(hasBase?['在已验收同族底图上直接编辑整张画布。继承共享区域和下层界面，只在列明区域制作本页内容；遵循原图的前后遮挡，保留其余状态。']:
     ['按本页原图的功能和状态重绘当前层已列出的可见内容。参考图中的其他业务控件不属于本页，禁止新增入口。']),
+  ...(spec.independentSource?['以本页原图为唯一功能和状态依据独立重绘。按原图保留可见下层、蒙层、遮挡和层级；被遮挡区域保持遮挡。'] : []),
   ...(spec.kind==='guide_overlay'?['逐项保留原引导的蒙层、提示、手势指向、目标高亮及其遮挡，底层控件随原蒙层压暗。']:[]),
   `本页风格：${spec.style}。`];
 }

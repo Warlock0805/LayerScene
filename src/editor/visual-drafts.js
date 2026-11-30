@@ -85,6 +85,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(!frozen)return;
   const scope=stylePageForApproval(project,context.approvalId);
   if(!scope?.spec||scope.review.stylePlan.digest!==frozen.planDigest||scope.review.cancelledAt)fail('整批逐页计划已变化或停止，请核对原批次。',409);
+  if(!!frozen.independentSource!==!!scope.spec.independentSource)fail('本页的底图依据已变化，请核对原批次。',409);
   if(!frozen.base)return;
   const base=approvedStyleBase(project,scope.review,scope.spec);
   if(base?.id!==frozen.base.id||base.sha256!==frozen.base.sha256)fail('同族底图已更改，请按新底图重新核对当前页面。',409);
@@ -586,12 +587,13 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    return finishCanvas(record,candidate,png);
   },
  };
- function automaticRepairInput(id,pageId){
+ function automaticRepairInput(id,pageId,{allowPreflightFailure=false}={}){
   const project=service.current(id),page=project.pages.find(item=>item.id===pageId);
   if(!page)return null;
   const s=visualPageState(project,pageId),attempt=s.attempts.at(-1);
   const approval=s.approvals.find(a=>a.id===attempt?.approvalId),record=s.requests.find(item=>item.requestId===attempt?.requestId);
   if(!approval?.autoRepair||!approval.callAuthorized||!attempt.dispatchedAt||record?.status!=='completed'||record.application?.status!=='review-failed'||
+     !isDeepStrictEqual(approval,attempt.context.approval)||
      project.portableRecovery?.requestIds?.includes(record.requestId)||s.input?.digest!==attempt.inputDigest||s.approvals.findLast(a=>a.inputDigest===attempt.inputDigest)?.id!==approval.id||
      (page.sourceImageReplacement?.referenceId??null)!==attempt.context.pageSourceReplacementId||page.width!==s.input.width||page.height!==s.input.height||
      directionReplacementFor(project,{...attempt.context,requestId:attempt.requestId})||visualUnresolvedAttempt(project,pageId,{forNewBatch:approval.batch})||
@@ -600,7 +602,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   const candidate=s.candidates.find(item=>item.id===record.application.candidateId&&item.attemptId===attempt.id);
   const review=candidate?.canvasReview;
   const explicitBatchRepair=approval.repairPolicy===batchVisualRepairPolicy;
-  if(!candidate||candidate.autoRepairFailure||candidate.canvasPlacement||project.visualSourceTrash?.includes(candidate.id)||!review?.reviewerId||review.status!=='failed'||
+  if(!candidate||candidate.autoRepairFailure&&!allowPreflightFailure||candidate.canvasPlacement||project.visualSourceTrash?.includes(candidate.id)||!review?.reviewerId||review.status!=='failed'||
      !explicitBatchRepair&&canvasReviewHasUnconfirmedRequirements(review,attempt.context))return null;
   const issues=explicitBatchRepair?batchVisualRepairIssues(review):canvasReviewIssueRows(review,true).filter(item=>item.outcome==='blocking');
   if(!issues.length)return null;
@@ -608,6 +610,26 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   return {requestId:'visual-repair-'+digest(record.requestId).slice(0,48),targetThreadId:record.targetThreadId,text:'按独立审核修订当前候选',
    context:{projectId:id,pageId,inputDigest:attempt.inputDigest,approvalId:approval.id,autoRepairOf:record.requestId,
     parentCandidateId:candidate.id,revisionMessage:instructions.slice(0,4000),revisionScope:'within-approved-scope'}};
+ }
+ async function checkAutomaticRepairMaterials(id,context){
+  const {pageId,parentCandidateId,approvalId,autoRepairOf}=context,project=service.current(id),s=state(id,pageId);
+  const original=s.attempts.find(attempt=>attempt.requestId===autoRepairOf),frozen=original?.context,input=frozen?.input,approval=frozen?.approval;
+  const parent=s.candidates.find(candidate=>candidate.id===parentCandidateId&&candidate.attemptId===original?.id);
+  if(!parent||!input||approval?.id!==approvalId||parent.canvasReview?.candidateSha256!==visualArtifact(parent).sha256)
+   fail('原修订候选、审核图片或批准依据已变化，请核对原批次。',409);
+  assertVisualSource(service,id,input,{approval});
+  await image(id,parent.id);
+  await checkPreservationAssets(id,input,approval);
+  if(input.structureReference)await checkedStructureReference(id,input.structureReference);
+  if(input.sourceCandidateId){
+   const page=service.pageFor(project,pageId),candidate=input.detailTarget?.source?.kind==='candidate'?
+    visualDetailCandidate(project,page,input.sourceCandidateId):state(id).candidates.find(item=>item.id===input.sourceCandidateId);
+   const conflict=visualCandidateSourceConflict(input,visualArtifact(candidate));
+   if(conflict||!candidate)fail(conflict??'本页使用的生成原图已缺失。',409);
+   await image(id,candidate.id);
+  }
+  for(const {reference} of frozen.referenceBindings??[])await checkScopedReference(service,planning,id,reference);
+  if(input.savedStyleId)await frozenVisualStyleReferences(service,id,input);
  }
  async function prepare(value) {
   const c=value.context,p=service.current(c?.projectId),s=state(p.id),i=inputFor(s,c.pageId),approval=s.approvals.find(a=>a.id===c.approvalId),page=p.pages.find(p=>p.id===c.pageId);
@@ -804,5 +826,5 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    return true;
   });
  }
- return {state,saveInput,validateInput:(id,value)=>saveInput(id,value,{validateOnly:true}),forkDetail,approve,image,review,composition,finishComposition,select,restoreInput,checkOriginalQueue,discardUndeliveredAttempt,automaticRepairInput,hooks};
+ return {state,saveInput,validateInput:(id,value)=>saveInput(id,value,{validateOnly:true}),forkDetail,approve,image,review,composition,finishComposition,select,restoreInput,checkOriginalQueue,discardUndeliveredAttempt,automaticRepairInput,checkAutomaticRepairMaterials,hooks};
 }

@@ -38,7 +38,7 @@ import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
 import { createContinuousCreation } from './continuous-creation.js';
-import { PORTABLE_LIMIT, portableHooks, assertRequestExecution, assertApprovalExecution, assertBatchExecution, requestExecutionStopped, updateComponentRequest } from './portable-project.js';
+import { PORTABLE_LIMIT, portableHooks, assertRequestExecution, assertApprovalExecution, assertBatchExecution, requestArtifact, requestExecutionStopped, updateComponentRequest } from './portable-project.js';
 import { retireUnstartedBatch, unstartedBatchRetirementState } from './unstarted-batch-retirement.js';
 import { createStylePages } from './style-pages.js';
 import { createRestylePages, guardRestyleContent } from './restyle-pages.js';
@@ -59,6 +59,7 @@ import { taskRecovery } from './task-recovery.js';
 import {createTaskContinuation} from './task-continuation.js';
 import { createBatchComponentProduction } from './batch-component-production.js';
 import { createBatchVisualCreation } from './batch-visual-creation.js';
+import { approvedStyleBase, stylePageForApproval } from './batch-visual-style.js';
 import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
@@ -868,13 +869,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     return original;
   }
   const pendingDrafts=createPendingDrafts({service,
+    validateRepairMaterials:visual.checkAutomaticRepairMaterials,
     freezeHandoff:(project,draft)=>freezeDialogueProduction(service,project,draft),
     validateHandoff:(project,draft)=>validateDialogueProduction(service,project,draft),
-    validate:draft=>{
+    validate:(draft,{allowPreflightFailure=false}={})=>{
       const input=draft.operation.input;
       validateDialogueProduction(service,service.current(draft.projectId),draft);
       if(input.context?.autoRepairOf){
-        const repair=visual.automaticRepairInput(draft.projectId,input.context.pageId);
+        const repair=visual.automaticRepairInput(draft.projectId,input.context.pageId,{allowPreflightFailure});
         if(repair?.requestId!==input.requestId||!isDeepStrictEqual(repair.context,input.context))throw new ProjectError('原审核或修订范围已变化，自动修订尚未提交。',409);
       }
       if(draft.operation.path==='/api/codex/requests')validateEditingInput(input);
@@ -964,6 +966,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   }
   service.readDialogueProductionArchive=async id=>dialogueProductionArchive(service.current(id),(await pendingDrafts.list(id,{includeCancelled:true})).drafts);
   const preparationTimers=new Map();let preparationClosed=false;
+  const preparationInProgress=draft=>draft.stage==='preparing'&&!['blocked','failed','unknown','cancelled','expired','identity-rejected','open-failed'].includes(draft.preparation?.status);
   function wakePreparations(id,attempt=0){
     if(preparationClosed||preparationTimers.has(id)||attempt>=1500)return;
     const timer=setTimeout(async()=>{let waiting=false,release;try{release=await beginMutation();
@@ -971,13 +974,58 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       for(const draft of value.drafts.filter(item=>item.stage==='preparing')){
         try{
           const next=await pendingDrafts.resume(id,draft.id);
-          if(next.draft.stage==='preparing'&&!['blocked','failed','unknown','cancelled','expired','identity-rejected','open-failed'].includes(next.draft.preparation?.status))waiting=true;
+          if(preparationInProgress(next.draft))waiting=true;
         }catch{waiting=true;}
       }
     }catch{}finally{release?.();preparationTimers.delete(id);if(waiting)wakePreparations(id,attempt+1);}},attempt?1200:0);timer.unref();preparationTimers.set(id,timer);
   }
   const batchVisualJobs=new Map(),batchVisualPollTimers=new Map();
-  async function checkBatchVisualRetry(id,input,owner,previous){
+  async function batchHostActivity(id,binding){
+    const current=service.conversationState(id).planning.current;
+    if(!current||current.id!==binding?.planning)return;
+    const {ready,availability}=await conversationAvailability.check(id,{role:'planning'});
+    if(ready&&availability.bindingId===current.id&&availability.activity?.turnId)
+      return {...availability.activity,threadId:current.threadId};
+  }
+  async function runBatchRecoveryCheck(id,entry){
+    let issue;
+    try{
+      const draft=await pendingDrafts.readForPreflight(id,entry.draftId);
+      const original=draft.preparation?.operation?.operation;
+      if(original?.operationId===entry.diagnosticId){
+        const activity=await batchHostActivity(id,entry.binding);
+        if(activity?.state==='busy')return;
+        if(activity?.state==='interrupted')throw new ProjectError('主聊天队列已暂停，请在 Codex 恢复后继续。',409);
+        if(batchVisual.nextRecoveryCheck(id)?.diagnosticId!==entry.diagnosticId)return;
+        const {draft:next}=await pendingDrafts.retryPreflight(id,draft.id,{confirmed:true,diagnosticId:entry.diagnosticId},async current=>{
+          const {input}=current.operation,{pageId,autoRepairOf,parentCandidateId}=input.context;
+          const repair=visual.automaticRepairInput(id,pageId,{allowPreflightFailure:true});
+          if(autoRepairOf!==entry.requestId||repair?.requestId!==input.requestId||!isDeepStrictEqual(repair.context,input.context))
+            throw new ProjectError('原审核、范围或剩余次数已变化，请核对原批次。',409);
+          const project=service.current(id),candidate=project.visualDrafts.candidates.find(item=>item.id===parentCandidateId);
+          if(!candidate?.autoRepairFailure)return;
+          const failure=candidate.autoRepairFailure;
+          delete candidate.autoRepairFailure;
+          try{await service.save(id);}
+          catch(error){candidate.autoRepairFailure=failure;throw error;}
+        });
+        if(preparationInProgress(next)){wakePreparations(id);return;}
+        if(next.stage!=='submitted')issue=next.preparation?.message??'原草稿暂不能继续，请查看详情。';
+      }else if(preparationInProgress(draft)){
+        wakePreparations(id);return;
+      }else if(draft.stage!=='submitted'){
+        issue=draft.preparation?.message??'原草稿暂不能继续，请查看详情。';
+      }
+    }catch(error){issue=error.message;}
+    await batchVisual.finishRecoveryCheck(id,entry,issue);
+  }
+  async function validateBatchRetry(id,project,pageId,requestId,binding){
+    const saved=await confirmedUnstartedVisual(project,pageId,requestId,{retrySkipped:true});
+    draftContext.run({projectId:id,binding},()=>assertDraftBinding(id,'planning',pageId));
+    await visual.checkOriginalQueue(saved);
+    draftContext.run({projectId:id,binding},()=>assertDraftBinding(id,'planning',pageId));
+  }
+  async function checkBatchVisualPage(id,input,owner,previous){
     const {context,requestId}=input;
     if(await routedRequestStore(service,'visual').snapshotRequest(requestId)||visualBridge.snapshotRequest(requestId))
       return {state:'blocked',message:'已找到本次接续请求的原记录，请先核对原请求。'};
@@ -985,21 +1033,26 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     if(previous?.operationId){
       const {operation}=await hostDiagnostics.inspect(id,previous.operationId);
       if(['prepared','submitting','waiting','unknown','pending-native'].includes(operation.state))return previous;
-      if(operation.state!=='verified')return {state:'blocked',operationId:operation.operationId,message:`重试资料检查未通过。${operation.message}`};
+      if(operation.state!=='verified')return {state:'blocked',operationId:operation.operationId,message:`本页资料检查未通过。${operation.message}`};
     }
-    const scopedContext={...context,kind:'visual-draft'};
+    const project=service.current(id),scope=stylePageForApproval(project,context.approvalId);
+    const candidate=scope&&approvedStyleBase(project,scope.review,scope.spec);
+    const base=candidate&&await requestArtifact(service,id,{id:candidate.id,file:candidate.file,sha256:candidate.sha256,path:join(service.directory(id),candidate.file)});
+    const scopedContext={...context,kind:'visual-draft',...(base?{batchStyle:{base}}:{})};
     const result=await hostOperations.preflight(id,{...scopedContext,role:'planning'},{sharedMainEvidence:true});
     assertDraftBinding(id,'planning',context.pageId);
     if(result.ready)return {state:'ready'};
+    if(result.conversationWait?.reason!=='capability-required'||result.checks.some(check=>check.capability&&check.status==='unavailable'))
+      return {state:'batch-blocked',message:result.message??'工程主聊天当前不可用，请核对绑定和连接。'};
     if(!previous&&preflightRecovery(result).canDiagnose){
       const diagnostic=await hostDiagnostics.prepare(id,{confirmed:true,role:'planning',context:scopedContext},
         {draftIntent:'batch-retry-'+requestId,expectedBindingId:owner.binding.planning,automaticVisual:true,visualRequestId:requestId});
       const operation=diagnostic.operation;
       if(operation&&['prepared','submitting','waiting','unknown','pending-native','verified'].includes(operation.state))
-        return {state:'waiting',operationId:operation.operationId,message:'正在检查本次重试所用资料，检查通过后继续派发。'};
-      return {state:'blocked',message:operation?.message??diagnostic.message??'重试资料尚未核验，请核对主聊天。'};
+        return {state:'waiting',operationId:operation.operationId,message:'正在检查本页所用资料，检查通过后继续派发。'};
+      return {state:'blocked',message:operation?.message??diagnostic.message??'本页资料尚未核验，请核对主聊天。'};
     }
-    return {state:'blocked',message:result.message??'重试所需的资料读取权限尚未核验，请核对主聊天。'};
+    return {state:'blocked',message:result.message??'本页资料读取权限尚未核验，请核对主聊天。'};
   }
   function wakeBatchVisuals(id,{restore=false}={}){
     clearTimeout(batchVisualPollTimers.get(id));batchVisualPollTimers.delete(id);
@@ -1022,21 +1075,20 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         visualBridge.setOrigin(origin);batchStyleBridge.setOrigin(origin);
         const submit=draftBridgeSubmission(visualBridge,v=>({...v,targetThreadId:null}),
           {eligible:(proof,error)=>proof.phase==='resolve-target'||clearedVisualAttempts.has(error)});
-        const checkActivity=async binding=>{
-          const current=service.conversationState(id).planning.current;
-          if(!current||current.id!==binding?.planning)return;
-          const {ready,availability}=await conversationAvailability.check(id,{role:'planning'});
-          if(ready&&availability.bindingId===current.id&&availability.activity?.turnId)
-            return {...availability.activity,threadId:current.threadId};
-        };
+        const checkActivity=binding=>batchHostActivity(id,binding),recoveryCheck=batchVisual.nextRecoveryCheck(id);
+        if(recoveryCheck){
+          needsPoll=true;
+          await runBatchRecoveryCheck(id,recoveryCheck);
+        }
         const outcome=await batchVisual.dispatchNext(id,(input,owner)=>draftContext.run({projectId:id,binding:owner.binding,draftId:owner.draftId},async()=>{
           await beforeDispatch(()=>assertDraftBinding(id,'planning',input.context.pageId));
           return submit(input);
         }),checkActivity,(pageId,requestId)=>skipBatchVisualTimeout(id,pageId,requestId),{
           inspectRequest:batchStyleBridge.inspectRequest,submit:(input,owner)=>draftContext.run({projectId:id,binding:owner.binding},()=>batchStyleBridge.submit(input))},
-          async()=> (await hostImageCapacity(service)).available>0,
-          (input,owner,previous)=>draftContext.run({projectId:id,binding:owner.binding},()=>checkBatchVisualRetry(id,input,owner,previous)));
-        needsPoll=outcome?.waitingForCapacity||outcome?.waitingForReadCheck;
+          ()=>hostImageCapacity(service),
+          (input,owner,previous)=>draftContext.run({projectId:id,binding:owner.binding},()=>checkBatchVisualPage(id,input,owner,previous)));
+        if(outcome?.continueDispatch)job.again=true;
+        needsPoll||=outcome?.waitingForCapacity||outcome?.waitingForReadCheck||outcome?.waitingForHost;
       }catch{}finally{
         release?.();batchVisualJobs.delete(id);
         if(job.again)wakeBatchVisuals(id,{restore:job.restore});
@@ -1327,23 +1379,40 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const styleReferencePlacement=url.pathname.match(/^\/api\/projects\/([^/]+)\/place-style-reference$/);
       if(req.method==='POST'&&styleReferencePlacement)return send(200,await service.placeStyleReference(styleReferencePlacement[1],body));
-      const batchVisualRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-visual(?:\/(settings|review|adopt|approve|advance|select|management|cancel|retry|resume))?$/);
+      const batchVisualRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-visual(?:\/(settings|review|adopt|approve|advance|select|management|cancel|retry|resume|recover))?$/);
       if(batchVisualRoute){
         const [,id,action]=batchVisualRoute;
-        if(req.method==='GET'&&!action)return send(200,batchVisual.state(id));
+        if(req.method==='GET'&&!action){
+          const state=batchVisual.state(id);
+          if(url.searchParams.get('recovery')==='1'){
+            const {reviews}=batchVisual.management(id,(await pendingDrafts.list(id)).drafts);
+            state.recovery=Object.fromEntries(reviews.map(review=>[review.id,review.recovery]));
+          }
+          return send(200,state);
+        }
         if(req.method==='GET'&&action==='management')return send(200,batchVisual.management(id,(await pendingDrafts.list(id)).drafts));
+        if(req.method==='POST'&&action==='recover'){
+          const {drafts}=await pendingDrafts.list(id),plan=batchVisual.planRecovery(id,body,drafts);
+          const rejected=[];
+          let retried=0;
+          for(const {itemId,requestId,name} of plan.retries){
+            try{
+              await batchVisual.retry(id,{...body,itemId,requestId},(...args)=>validateBatchRetry(id,...args),{fromBatchRecovery:true});
+              retried++;
+            }catch(error){rejected.push({itemId,name,message:error.message});}
+          }
+          const {checks,fallback}=await batchVisual.queueRecovery(id,body,drafts);
+          wakeBatchVisuals(id);
+          return send(200,{retried,checks,fallback,issues:[...plan.issues,...rejected],rejected,continuing:plan.continueQueue,
+            management:batchVisual.management(id,(await pendingDrafts.list(id)).drafts)});
+        }
         if(req.method==='POST'&&action==='resume'){
           const value=await batchVisual.resume(id,body);
           wakeBatchVisuals(id);
           return send(200,value);
         }
         if(req.method==='POST'&&action==='retry'){
-          const value=await batchVisual.retry(id,body,async(project,pageId,requestId,binding)=>{
-            const saved=await confirmedUnstartedVisual(project,pageId,requestId,{retrySkipped:true});
-            draftContext.run({projectId:id,binding},()=>assertDraftBinding(id,'planning',pageId));
-            await visual.checkOriginalQueue(saved);
-            draftContext.run({projectId:id,binding},()=>assertDraftBinding(id,'planning',pageId));
-          });
+          const value=await batchVisual.retry(id,body,(...args)=>validateBatchRetry(id,...args));
           wakeBatchVisuals(id);
           return send(200,value);
         }

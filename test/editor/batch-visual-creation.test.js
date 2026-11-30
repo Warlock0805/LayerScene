@@ -1095,7 +1095,7 @@ test('批次候选待选迟到返回不覆盖其他批次，总览草稿按冻�
  await page.click('#visual-select');assert.equal($('#batch-visual-candidate-b').value,members[1].candidates[0].id);
  await page.click('#batch-visual-result-a');
  assert.equal($('#visual-range').value,'batch','候选界面显示原批次数量范围');assert.equal($('#visual-range').disabled,true);assert.match($('#visual-select').textContent,/待选.*返回总览/);assert.match($('#visual-selection').textContent,/批量总览.*待选草稿/);assert.equal($('#visual-save-input').disabled,true);assert.equal($('#visual-approve').disabled,true);
- const delayed=page.delayNextResponse({path:base+'/batch-visual',method:'GET'}),selecting=page.click('#visual-select');await delayed.arrived;
+ const delayed=page.delayNextResponse({path:base+'/batch-visual?recovery=1',method:'GET'}),selecting=page.click('#visual-select');await delayed.arrived;
  await $('#visual-button').onclick();$('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=other.id;await $('#visual-open-batch').onclick();
  assert.equal($('#batch-visual-creation').hidden,false);assert.equal($('#batch-visual-candidate-a').value,'');
  const otherSummary=$('#batch-visual-review-summary').textContent;

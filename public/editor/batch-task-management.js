@@ -1,3 +1,40 @@
+export function batchRecoveryAction(recovery){
+ if(!recovery)return null;
+ const {retry,checks,fallback,continueQueue}=recovery,reasons=[];
+ if(retry)reasons.push(`${retry} 项超时，已确认未生图`);
+ if(checks)reasons.push(`${checks} 项修订的主聊天检查已超时`);
+ if(fallback)reasons.push(`${fallback} 项缺少可用底图，可用本页原图独立生图`);
+ if(continueQueue)reasons.push('原队列有图项等待继续');
+ return reasons.length?{label:'恢复批量任务',reason:reasons.join('。')+'。'}:null;
+}
+
+export function batchRecoveryMessage({retried,checks,fallback=0,issues,continuing}){
+ const accepted=retried+checks+fallback;
+ return [accepted?`已登记 ${accepted} 项，沿用原设置和剩余次数。`:continuing?'已请求继续，叠境会按主聊天和原请求的状态派发。':'当前没有可自动恢复的图项。',
+  issues.length?`另有 ${issues.length} 项需要处理，原因见下方。`:''].join('');
+}
+
+export function paintBatchRecoveryIssues(container,issues=[]){
+ const signature=JSON.stringify(issues);
+ if(container.dataset.recoveryIssues===signature)return;
+ container.dataset.recoveryIssues=signature;
+ const expanded=container.querySelector('details')?.open;
+ container.replaceChildren();
+ container.hidden=!issues.length;
+ if(!issues.length)return;
+ const details=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ul');
+ details.open=!!expanded;
+ summary.textContent=`需处理 ${issues.length} 项`;
+ for(const {name,message} of issues){
+  const item=document.createElement('li');item.textContent=`${name} · ${message}`;list.append(item);
+ }
+ details.append(summary,list);container.append(details);
+}
+
+export function batchRecoveryIssues(current=[],rejected=[]){
+ return [...new Map([...rejected,...current].map(issue=>[issue.itemId??issue.name,issue])).values()];
+}
+
 export function initBatchTaskManagement({root,api,getProject,onBack,onView,onEdit}){
  const labels={
   checking:'正在检查主聊天',planning:'正在逐页规划',running:'处理中',scheduled:'在叠境排队',ready:'已确认，等待提交',unconfirmed:'待确认',
@@ -13,6 +50,7 @@ export function initBatchTaskManagement({root,api,getProject,onBack,onView,onEdi
  heading.append(element('h2','批量任务'),button('返回画布','batch-tasks-back',onBack),refresh);
  root.append(heading,status,list);
  let session=0,projectId,timer,busy=false,reviews=[],confirmation,rendered;
+ const recoveryFeedback=new Map();
  const current=(token,id)=>session===token&&getProject()?.id===id&&!root.hidden;
  const url=id=>`/api/projects/${id}/batch-visual`;
 
@@ -33,6 +71,16 @@ export function initBatchTaskManagement({root,api,getProject,onBack,onView,onEdi
    if(review.reason)card.append(element('p',review.reason));
    const actions=element('div');actions.className='batch-task-actions';
    actions.append(button('查看详情','batch-task-view-'+id,()=>onView(review)));
+   const recovery=review.recovery,feedback=recoveryFeedback.get(id),recoveryAction=batchRecoveryAction(recovery);
+   if(recoveryAction&&confirmation?.id!==id){
+    card.append(element('p',recoveryAction.reason));
+    const control=button(recoveryAction.label,'batch-task-recover-'+id,()=>recover(review,control));
+    actions.append(control);
+   }
+   if(recovery?.queued)card.append(element('p',`${recovery.queued} 项自动修订检查已排队。`));
+   if(feedback)card.append(element('p',feedback.message));
+   const issues=element('div');
+   paintBatchRecoveryIssues(issues,batchRecoveryIssues(recovery?.issues,feedback?.rejected));card.append(issues);
    if(confirmation?.id===id){
     const editing=confirmation.editing;
     actions.append(element('p','取消后停止新派发与自动修订。已入画布的图保留，已获得生图许可的调用返回后保留为候选。'),
@@ -79,13 +127,27 @@ export function initBatchTaskManagement({root,api,getProject,onBack,onView,onEdi
   }catch(error){if(current(token,id))status.textContent=error.message;}
   finally{if(current(token,id))busy=false;}
  }
+ async function recover(review,control){
+  if(busy)return;
+  const token=session,id=projectId;busy=true;control.disabled=true;
+  status.textContent='正在核对本批可恢复的图项…';
+  try{
+   const result=await api(url(id)+'/recover',{batchId:review.batchId,reviewId:review.id,confirmed:true});
+   if(!current(token,id))return;
+   status.textContent=batchRecoveryMessage(result);
+   recoveryFeedback.set(review.id,{message:status.textContent,rejected:result.rejected});
+   reviews=result.management.reviews;paint(true);
+   (document.getElementById('batch-task-recover-'+review.id)??document.getElementById('batch-task-view-'+review.id))?.focus();
+  }catch(error){if(current(token,id))status.textContent=error.message;}
+  finally{if(current(token,id)){busy=false;control.disabled=false;}}
+ }
  function poll(token,id){
   timer=setTimeout(async()=>{await load(false);if(current(token,id))poll(token,id);},2000);
  }
  return {
   async open(){
    const token=++session,id=projectId=getProject().id;
-   status.textContent='正在读取批量任务…';list.replaceChildren();reviews=[];rendered=undefined;
+   status.textContent='正在读取批量任务…';list.replaceChildren();reviews=[];rendered=undefined;recoveryFeedback.clear();
    await load();
    if(current(token,id))poll(token,id);
   },

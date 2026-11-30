@@ -1214,7 +1214,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname.startsWith('/api/suite-codex/')) { suiteBridge.setOrigin(`http://${host}`); return suiteBridge.handle(req,res,{reportPreDispatchRejection:internalDraft&&!!draftBinding}); }
       if(url.pathname.startsWith('/api/batch-style-codex/callback/'))return batchStyleBridge.handle(req,res);
-      if(url.pathname.startsWith('/api/archived-visual-review-codex/callback/'))return archivedReviewBridge.handle(req,res);
+      if(url.pathname.startsWith('/api/archived-visual-review-codex/callback/')){
+        archivedReviewBridge.setOrigin(`http://${host}`);
+        return archivedReviewBridge.handle(req,res);
+      }
       if(url.pathname.startsWith('/api/visual-codex/')) {
         visualBridge.setOrigin(`http://${host}`);
         return visualBridge.handle(req,res,{reportPreDispatchRejection:internalDraft&&((proof,input,error)=>

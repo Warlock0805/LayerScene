@@ -101,6 +101,7 @@ test('批量卡片补审原候选，核对回执归属，通过后才进入待�
  assert.equal(adopted.review.members[0].selection.candidateId,candidate.id);
  await call(base+'/batch-visual/supplement-review',{...target,itemId:b.itemId,candidateId:b.candidates[0].id});
  const bOriginal=originals.find(item=>item.requestId===b.requestId),check=bOriginal.context.canvasReview.checks.find(item=>item.blocking!==false);
+ await f.restart();
  await callback(f.envelopes[3],controlledCanvasReview(bOriginal.context,b.candidates[0].sha256,{[check.id]:{status:'failed',evidence:'底部有未保留的入口',revisionInstruction:'恢复底部原入口'}}));
  await f.restart();
  assert.deepEqual((await state()).map(m=>[m.candidates[0].canvasReview.status,m.callsUsed]),[['pass',1],['failed',1]]);

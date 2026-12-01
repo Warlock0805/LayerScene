@@ -1,0 +1,17 @@
+{
+  "root": "E:\\LayerScene\\.scratch\\codex-chat-and-canvas\\evidence\\01-desktop-41da82e5b2c7454f940528f87cd2cfdb",
+  "projects": "E:\\LayerScene\\.scratch\\codex-chat-and-canvas\\evidence\\01-desktop-41da82e5b2c7454f940528f87cd2cfdb\\projects",
+  "targets": [
+    {
+      "name": "叠境桌面验收甲",
+      "projectId": "11b1f901-27d1-4278-955d-d851b94ef8d6",
+      "pageId": "066ae9c4-5f1d-4084-98b1-2a0dcc7b4173",
+      "alternatePageId": "d92084d2-762f-4c62-bd26-9a14ec28beaa"
+    },
+    {
+      "name": "叠境桌面验收乙",
+      "projectId": "00a08a90-15dc-4b88-a9ce-70c0779e8aab",
+      "pageId": "e9787fa8-7546-4058-af3b-e5ca0a4fc7d6"
+    }
+  ]
+}

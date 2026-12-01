@@ -18,3 +18,11 @@ description: 用户在 Codex 聊天中选中 @叠境，从一张原图开始、�
 3. 本机已有文件使用 `filePath`，原文件已在可读取位置即可继续。聊天附件使用宿主实际提供且能读取的原件路径（例如可用的 `localImage.path`），并指定 `sourceKind:"attachment"`。拿到的是聊天中的可视图片时，请用户将附件原件保存到本地并提供路径，从已保存的文件继续。可以读取原件时，先告知用户将使用的素材目录，确认或更换后传 `materialsDirectory`。宿主同时提供可核对的原文件名时可传 `fileName`。仅需保存附件交给 skill 时用 `action:"save-attachment"`，从返回的 `filePath` 开始制作。工程目录可在画布左栏「素材目录与原始来源」核对和更换。
 4. 用 `layerscene_single_image` 的 `action:"import"` 传入已核对的 `canvasUrl`、本机 `filePath` 和为本次操作生成的 UUID `operationId`。如读取或保存失败，修复后沿用原操作标识重试。按 `status` 报告新建或复用，按首次打开的方法在当前聊天右侧打开返回的完整 `url`。文件保存与后续制作沿用返回的实际 `filePath`。
 5. 用 `layerscene_single_image` 的 `action:"preview"` 查看已交付的本机图片或文本清单，打开返回的完整 `url`。已核对当前画布时传其 `canvasUrl`，用户点「返回画布」后继续原页面。文件目标明确而当前工程未知时，可以省略画布地址。
+
+## 观察组件和修订清单
+
+1. 用户要求识别当前页或修订右侧选中的组件时，获取右侧叠境画布的完整地址。用户可在「组件观察」选择原图、已选用视觉稿或返修稿，点观察框或组件列表，再点「复制定位」并将定位与修改意见发到聊天。没有核对到工程或组件时，根据用户给出的明确信息先定位，仍有歧义时请用户提供该定位。
+2. 用 `layerscene_component_observation` 的 `action:"prepare"` 和 `canvasUrl` 取得具体源图 `filePath` 和冻结 `target`。用户在聊天明确指定其他图片版本时，可附该版 `sourceVersionId`。修订时核对返回的 `list` 与 `component`；当前修订序号从 `list.version` 读取，修订 UUID 从 `list.id` 读取。
+3. 加载 `black-white-pair-ui-assets`，直接核对返回的源图和实际局部。按原 skill 保存并校验源图同级的五列权威清单。只修改用户明确要求的拆分项；修订同一份清单时，按原 skill 保留旧清单的原字节副本 `{清单文件名去掉扩展名}.rev-{旧修订序号}.md`，再保存新清单并校验。填写真实观察框的原图像素坐标 `[左, 上, 右, 下]`、包含、排除和可核对的图像证据。位置待确认的成员保留在清单中，等观察后再登记坐标。普通文字分类为 `fixed`、`variable` 或 `uncertain`，艺术字绑定所属图片组件的编号。
+4. 用 `action:"publish"` 传入原 `target`、实际 `listPath`、清单原字节的 `listSha256`、`observations`、`ordinaryTexts` 和 `artworkTexts`。已有修订的清单字节变化时一并传 `backupPath`。观察条目包含 `componentId`、`referenceBBox`、`includes`、`excludes`、`evidence`、`status:"observed"` 与 `observationMethod:"actual-image-review"`。需要给该修订提供画布地址时，可附发起时的 `canvasUrl` 获取完整地址。右侧正在查看同一图片版本的当前清单时会刷新；用户已切换时由原目标接收结果。
+5. 用户只要求识别并交付文件时，沿原 skill 保存并交付实际 `listPath`。需要预览时，用 `action:"preview"` 传实际源图 `filePath`、其原字节的 `sourceSha256`、已校验的 `listPath`、`listSha256` 和同样的观察及文字结果。可附当前 `canvasUrl`，使用首次打开的方式在右侧打开返回地址。预览可以下载原清单，返回时继续原画布。清单修订、制作范围确认和预算沿用原 skill。

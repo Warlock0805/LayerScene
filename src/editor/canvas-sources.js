@@ -6,18 +6,18 @@ import {decodeImportImage} from './import-image-decode.js';
 
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const imageName=/\.(png|jpe?g|webp)$/i;
-const imageLimit=25*1024*1024;
-const textLimit=1024*1024;
+export const imageLimit=25*1024*1024;
+export const textLimit=1024*1024;
 const validId=value=>typeof value==='string'&&uuid.test(value);
 
-function localPath(service,value){
+export function localPath(service,value){
  if(typeof value!=='string'||value.length>4096||!isAbsolute(value)||/^[\\/]{2}|[\x00-\x1f]/.test(value)||
   process.platform==='win32'&&!/^[a-z]:[\\/][^:]*$/i.test(value))
   throw service.editError('请提供可读取的本机文件或目录的完整绝对路径');
  return normalize(value);
 }
 
-async function readSource(service,path,limit){
+export async function readSource(service,path,limit){
  let file;
  try{
   const actual=localPath(service,await realpath(path));
@@ -138,7 +138,15 @@ export async function saveCanvasAttachment(service,input){
 export function createCanvasFilePreviews(service){
  const entries=new Map(),byteBudget=64*1024*1024,lifetime=30*60*1000;
  let totalBytes=0;
- const deleteEntry=id=>{totalBytes-=entries.get(id).bytes.length;entries.delete(id);};
+ const size=entry=>entry.bytes.length+(entry.listBytes?.length??0);
+ const deleteEntry=id=>{totalBytes-=size(entries.get(id));entries.delete(id);};
+ function store(entry){
+  const now=Date.now(),id=randomUUID(),byteSize=size(entry);
+  for(const [old,value] of entries)if(value.expiresAt<=now||totalBytes+byteSize>byteBudget||entries.size>=24)deleteEntry(old);
+  entries.set(id,{...entry,expiresAt:now+lifetime});
+  totalBytes+=byteSize;
+  return {status:'preview',previewId:id,filePath:entry.filePath};
+ }
  function lookup(id) {
   if(!validId(id))throw service.editError('临时预览标识无效');
   const entry=entries.get(id);
@@ -154,20 +162,26 @@ export function createCanvasFilePreviews(service){
    let imageType,text;
    if(isImage)imageType=(await decodeImportImage(service,bytes,extname(name).slice(1).toLowerCase())).mime;
    else try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw service.editError('清单须为 UTF-8 文本，请转换编码后重新预览');}
-   const now=Date.now(),id=randomUUID();
-   for(const [old,entry] of entries)if(entry.expiresAt<=now||totalBytes+bytes.length>byteBudget||entries.size>=24)deleteEntry(old);
-   entries.set(id,{name,filePath:path,bytes,imageType,text,expiresAt:now+lifetime});
-   totalBytes+=bytes.length;
-   return {status:'preview',previewId:id,filePath:path};
+   return store({name,filePath:path,bytes,imageType,text});
+  },
+  createObservation({filePath,bytes,mime,source,listPath,listBytes,...list}){
+   return {...store({name:source.name,filePath,bytes,imageType:mime,listBytes,source,listPath,list}),listPath};
   },
   state(id){
-   const {name,filePath,imageType,text}=lookup(id);
-   return {name,filePath,imageUrl:imageType?`/api/canvas/preview/${id}/image`:null,text:text??null};
+   const {name,filePath,imageType,text,source,list,listPath}=lookup(id);
+   const base=`/api/canvas/preview/${id}`,imageUrl=imageType?`${base}/image`:null;
+   if(source)return {name,filePath,componentObservation:{source:{...source,imageUrl},list:{...list,filePath:listPath,downloadUrl:`${base}/list`}}};
+   return {name,filePath,imageUrl,text:text??null};
   },
   image(id){
    const {bytes,imageType}=lookup(id);
    if(!imageType)throw service.editError('临时结果是文本清单',404);
    return {bytes,mime:imageType};
-  }
+  },
+  list(id){
+   const {listBytes,listPath}=lookup(id);
+   if(!listBytes)throw service.editError('这个预览没有组件清单',404);
+   return {bytes:listBytes,name:basename(listPath)};
+  },
  };
 }

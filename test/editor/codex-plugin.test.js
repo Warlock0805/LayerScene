@@ -70,6 +70,34 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
  assert.equal(f.envelopes.length,0);
 });
 
+test('聊天组件观察工具从画布定位冻结源图，登记清单并读取当前所选成员',async t=>{
+ const f=await fixture(t),root=await realpath(f.root),filePath=join(root,'签到.png'),listPath=join(root,'签到(组件列表).md');
+ const bytes=solidPng(120,80),list='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 签到面板 | 包含面板边框，排除按钮 | 透明PNG | panel |\n';
+ await Promise.all([writeFile(filePath,bytes),writeFile(listPath,list)]);
+ let {structuredContent:{url}}=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:f.p.pages[0].id});
+ ({structuredContent:{url}}=await f.tool('layerscene_single_image',{action:'import',canvasUrl:url,filePath,operationId:randomUUID()}));
+ const tools=await f.rpc('tools/list');
+ assert.ok(tools.result.tools.some(tool=>tool.name==='layerscene_component_observation'));
+ const use=async args=>{
+  const result=await f.tool('layerscene_component_observation',args);
+  assert.equal(result.isError,undefined,JSON.stringify(result));return result.structuredContent;
+ };
+ const prepared=await use({action:'prepare',canvasUrl:url});
+ const observations=[{componentId:'C01',referenceBBox:[7,9,74,65],includes:'面板边框',excludes:'按钮',evidence:'受控测试记录',status:'observed',observationMethod:'actual-image-review'}];
+ const listSha256=createHash('sha256').update(list).digest('hex');
+ const published=await use({action:'publish',canvasUrl:url,target:prepared.target,listPath,listSha256,observations});
+ const selected=new URL(published.url);selected.searchParams.set('componentId','C01');
+ const read=await use({action:'prepare',canvasUrl:selected.href});
+ assert.equal(read.target.baseRevisionId,published.revisionId);
+ assert.equal(read.component.name,'签到面板');
+ assert.deepEqual(read.component.observation.referenceBBox,[7,9,74,65]);
+ const preview=await use({action:'preview',canvasUrl:selected.href,filePath,listPath,listSha256,sourceSha256:prepared.target.sourceSha256,observations});
+ const previewUrl=new URL(preview.url);
+ assert.equal(previewUrl.searchParams.get('componentId'),'C01');
+ assert.ok(previewUrl.searchParams.get('canvasPreview'));
+ assert.equal(f.envelopes.length,0);
+});
+
 test('从空画布以指定单图开始，直接打开按原尺寸建立的唯一可编辑界面',async t=>{
  const f=await fixture(t),path=join(f.root,'开场.png'),bytes=solidPng(243,137);
  await writeFile(path,bytes);

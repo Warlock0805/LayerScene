@@ -39,6 +39,7 @@ import { initVisualDrafts } from './visual-drafts.js';
 import { renderTextContent } from './text-renderer.js';
 import { readPngBase64 } from './scoped-references.js';
 import { createWorkspaceNavigation } from './workspace-navigation.js';
+import { canvasObservationParams,initCanvasComponentObservation,renderComponentObservation } from './canvas-component-observation.js';
 const $=selector=>document.querySelector(selector);
 const token=$('meta[name="editor-token"]').content;
 const entryAddress=new URL(location.href);
@@ -57,6 +58,10 @@ function updateCanvasAddress(projectId,pageId){
  if(!canvasAddress)return;
  const ids=canvasAddress.searchParams.getAll('canvas');
  if(ids.length!==1||!canvasIdPattern.test(ids[0]))canvasAddress.searchParams.set('canvas',crypto.randomUUID());
+ if(canvasAddress.searchParams.get('projectId')!==(projectId??null)||canvasAddress.searchParams.get('pageId')!==(pageId??null)){
+  for(const key of canvasObservationParams)canvasAddress.searchParams.delete(key);
+  canvasObservation?.close();
+ }
  for(const [key,value] of [['projectId',projectId],['pageId',pageId]]){
   if(value)canvasAddress.searchParams.set(key,value);
   else canvasAddress.searchParams.delete(key);
@@ -87,6 +92,9 @@ const missing=new Set(), selectedIds=new Set();
 const layerControls=createLayerControls({getProject:()=>project,getPage:currentPage,getSelection:()=>[...selectedIds],select,mutate:layerCommand,history:historyCommand});
 function notice(message,kind=''){ $('#notice').textContent=message;$('#notice').className=kind; }
 async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges});return data;}
+const canvasObservation=canvasAddress&&initCanvasComponentObservation({address:canvasAddress,api:rawApi,
+ visible:()=>!$('#editor').hidden,
+ projectPage:()=>project&&currentPage()?{projectId:project.id,pageId:currentPage().id}:null});
 const canvasPreview=$('#canvas-file-preview'),canvasPreviewClose=$('#canvas-file-preview-close');
 function closeCanvasFilePreview(){
  canvasPreview.hidden=true;
@@ -94,28 +102,39 @@ function closeCanvasFilePreview(){
  canvasAddress.searchParams.delete('canvasPreview');
  history.replaceState(null,'',canvasAddress.href);
  $('#canvas-file-preview-image').src='';
+ $('#canvas-file-observation-image').src='';
  ($('#editor').hidden?$('.brand'):$('#fit-button')).focus();
 }
 canvasPreviewClose.onclick=closeCanvasFilePreview;
 canvasPreview.onkeydown=event=>{
  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeCanvasFilePreview();}
  if(event.key==='Tab'){
-  const text=$('#canvas-file-preview-text');
-  if(text.hidden){event.preventDefault();canvasPreviewClose.focus();}
-  else if(event.shiftKey&&document.activeElement===text){event.preventDefault();canvasPreviewClose.focus();}
-  else if(!event.shiftKey&&document.activeElement===canvasPreviewClose){event.preventDefault();text.focus();}
+  const text=$('#canvas-file-preview-text'),observation=$('#canvas-file-observation');
+  const first=!observation.hidden?$('#canvas-file-observation-download'):!text.hidden?text:canvasPreviewClose;
+  if(event.shiftKey&&document.activeElement===first){event.preventDefault();canvasPreviewClose.focus();}
+  else if(!event.shiftKey&&document.activeElement===canvasPreviewClose){event.preventDefault();first.focus();}
  }
 };
 async function openCanvasFilePreview(id){
  const title=$('#canvas-file-preview-title'),status=$('#canvas-file-preview-status'),image=$('#canvas-file-preview-image'),text=$('#canvas-file-preview-text');
+ const observation=$('#canvas-file-observation');
  const current=()=>canvasAddress.searchParams.get('canvasPreview')===id;
  for(const element of [$('#home'),$('#editor'),document.querySelector('header')])element.inert=true;
+ for(const element of [image,text,observation])element.hidden=true;
  canvasPreview.hidden=false;canvasPreviewClose.focus();status.textContent='正在读取文件预览…';
  try{
   const preview=await rawApi('/api/canvas/preview/'+id);
   if(!current())return;
   title.textContent=preview.name;$('#canvas-file-preview-path').textContent=preview.filePath;status.textContent='';
-  if(preview.imageUrl){
+  if(preview.componentObservation){
+   const {source,list}=preview.componentObservation;
+   $('#canvas-file-observation-path').textContent=list.filePath;
+   $('#canvas-file-observation-download').setAttribute('href',list.downloadUrl);
+   let select;
+   select=renderComponentObservation(observation,{source,list,onSelect:id=>select(id),
+    onImageError:()=>{if(current())status.textContent='图片暂时无法显示，可在聊天中重新打开原文件。';}});
+   observation.hidden=false;
+  }else if(preview.imageUrl){
    image.alt=preview.name;
    image.onerror=()=>{if(current())status.textContent='图片暂时无法显示，可在聊天中重新打开原文件。';};
    image.src=preview.imageUrl;image.hidden=false;
@@ -381,6 +400,7 @@ async function pollPlanningProgress(){
  const id=project?.id;
  const active=[...(project?.visualDrafts?.requests??[]),...(project?.referencePlanning?.requests??[]),...(project?.componentGeneration?.tasks??[]).map(t=>t.request)].some(r=>r?.executionContract&&!['completed','failed','closed'].includes(r.status));
  try{if(id&&active&&!$('#editor').hidden){const p=await rawApi('/api/projects/'+id);if(project?.id===id)acceptProject(p);}}catch{}
+ void canvasObservation?.poll();
  setTimeout(pollPlanningProgress,1500);
 }
 setTimeout(pollPlanningProgress,1500);
@@ -460,6 +480,7 @@ function render(){
   if(pageRename&&(pageRename.projectId!==project.id||pageRename.pageId!==page.id))closePageRename();
   const source=pageSourceImage(project,page.id),choosing=imageEntry?.projectId===project.id&&imageEntry.pageId===page.id;
   renderCanvasMaterials(page);
+  canvasObservation?.render();
   $('#page-source-tools').hidden=false;
   $('#page-source-summary').textContent=source?`${page.instances.length?'当前原图':'原图预览'} · ${source.name}${page.instances.length?'':' · 可继续修改或分析组件'}`:`${choosing?entryNames[imageEntry.mode]+' · ':''}选择一张 PNG 图片，在主工作区预览后继续。`;
   $('#page-source-choose').textContent=source?'更换原图':'设置原图';

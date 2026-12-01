@@ -28,17 +28,20 @@ export const singleImageTool={
  annotations:{readOnlyHint:false,destructiveHint:false}
 };
 
-function canvasTarget(origin,canvasUrl){
+export function canvasTarget(origin,canvasUrl){
  let url;
  try{url=new URL(canvasUrl);}catch{throw new Error('请核对当前右侧叠境画布的完整地址。');}
  if(url.origin!==origin.origin||url.pathname!=='/'||url.username||url.password||url.hash)
   throw new Error('请提供当前本机叠境服务的完整画布地址。');
  for(const [key,value] of url.searchParams){
-  if(!['canvas','projectId','pageId','canvasPreview'].includes(key)||url.searchParams.getAll(key).length!==1||!isId.test(value))
+  const valid=key==='componentId'?/^C\d{2,3}$/.test(value):isId.test(value);
+  if(!['canvas','projectId','pageId','canvasPreview','componentSource','componentRevision','componentId'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
    throw new Error('叠境画布地址的工程或界面定位无效，请重新核对。');
  }
  const projectId=url.searchParams.get('projectId'),pageId=url.searchParams.get('pageId');
  if(!url.searchParams.has('canvas')||pageId&&!projectId)throw new Error('请核对本次操作对应的画布、工程和界面。');
+ if((url.searchParams.has('componentSource')&&!pageId)||(url.searchParams.has('componentRevision')&&!url.searchParams.has('componentSource'))||
+  (url.searchParams.has('componentId')&&!url.searchParams.has('componentRevision')))throw new Error('请核对组件选中项所属的界面、图片版本和清单修订。');
  return {url,projectId,pageId};
 }
 
@@ -74,6 +77,7 @@ export async function useSingleImage(origin,args,api){
  if(action==='save-attachment')return api('/api/canvas/save-attachment',{filePath,projectId,pageId,sourceKind,fileName,materialsDirectory},{},signal);
  const result=await api('/api/canvas/single-image',{filePath,operationId,projectId,pageId,createProject,sourceKind,fileName,materialsDirectory},{},signal);
  url.searchParams.delete('canvasPreview');
+ if(result.projectId!==projectId||result.pageId!==pageId)for(const key of ['componentSource','componentRevision','componentId'])url.searchParams.delete(key);
  url.searchParams.set('projectId',result.projectId);
  url.searchParams.set('pageId',result.pageId);
  return {...result,url:url.href};

@@ -526,6 +526,7 @@ export class ProjectService {
     if(before.canvasMaterialsDirectory)p.canvasMaterialsDirectory=before.canvasMaterialsDirectory;
     if(before.canvasComponentLists)p.canvasComponentLists=copy(before.canvasComponentLists);
     if(before.canvasAssemblyOperations)p.canvasAssemblyOperations=copy(before.canvasAssemblyOperations);
+    if(before.canvasSkillResults)p.canvasSkillResults=copy(before.canvasSkillResults);
     if(before.batchComponentProduction)p.batchComponentProduction=copy(before.batchComponentProduction);
     if(before.componentBatchScheduling)p.componentBatchScheduling=copy(before.componentBatchScheduling);
     if(before.batchVisualCreation)p.batchVisualCreation=copy(before.batchVisualCreation);
@@ -635,6 +636,11 @@ export class ProjectService {
       }
       (project.canvasAssemblyOperations??=[]).push(operation);
     });
+    const canvasSkillResults=bindingChange?.canvasSkillResults;
+    const applyCanvasSkillResults=project=>{
+      project.canvasSkillResults=copy(canvasSkillResults);
+      project.canvasMaterialsDirectory=bindingChange.canvasMaterialsDirectory;
+    };
     const applyComponentList=componentList&&(project=>{
       project.referencePlanning=componentList.referencePlanning;
       if(componentList.continuousCreation)project.continuousCreation=componentList.continuousCreation;
@@ -665,6 +671,7 @@ export class ProjectService {
     else if(componentList)applyComponentList(p);
     else if(canvasComponentLists)p.canvasComponentLists=copy(canvasComponentLists);
     else if(applyCanvasAssembly)applyCanvasAssembly(p);
+    else if(canvasSkillResults)applyCanvasSkillResults(p);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined&&!bindingChange;
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
@@ -700,6 +707,7 @@ export class ProjectService {
             else if(componentList)applyComponentList(current);
             else if(canvasComponentLists)current.canvasComponentLists=p.canvasComponentLists;
             else if(applyCanvasAssembly){this.history.record(current);applyCanvasAssembly(current);}
+            else if(canvasSkillResults)applyCanvasSkillResults(current);
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;
           }else if(verify){assertCurrent();renameSync(temp,destination);}

@@ -6,6 +6,7 @@ import {canvasOpenTool,openCanvas} from './canvas-open.mjs';
 import {canvasContextTool,readCanvasContext,singleImageTool,useSingleImage} from './canvas-sources.mjs';
 import {componentObservationTool,useComponentObservation} from './component-observation.mjs';
 import {componentProductionTool,useComponentProduction} from './component-production.mjs';
+import {openSkillResults,openSkillResultsTool} from './canvas-skill-results.mjs';
 import {canvasBatchImagesTool,useCanvasBatchImages} from './canvas-batch-images.mjs';
 import {singleRestyleTool,useSingleRestyle} from './canvas-restyle.mjs';
 import {batchRestyleTool,useBatchRestyle} from './canvas-batch-restyle.mjs';
@@ -373,6 +374,7 @@ async function call(name,args={}){
  if(name===singleImageTool.name)return useSingleImage(origin,args,api);
  if(name===componentObservationTool.name)return useComponentObservation(origin,args,api);
  if(name===componentProductionTool.name)return useComponentProduction(origin,args,api);
+ if(name===openSkillResultsTool.name)return openSkillResults(origin,args,api);
  if(name===canvasBatchImagesTool.name)return useCanvasBatchImages(origin,args,api);
  if(name===singleRestyleTool.name)return useSingleRestyle(origin,args,api);
  if(name===batchRestyleTool.name)return useBatchRestyle(origin,args,api);
@@ -431,7 +433,7 @@ async function dispatch(method,params={}){
  switch(method){
   case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.6'}};
   case 'ping':return {};
-  case 'tools/list':return {tools:[...(existingAssets?workflowDefinitions:definitions),canvasOpenTool,canvasContextTool,singleImageTool,canvasBatchImagesTool,singleRestyleTool,batchRestyleTool,componentObservationTool,componentProductionTool,batchComponentProductionTool]};
+  case 'tools/list':return {tools:[...(existingAssets?workflowDefinitions:definitions),canvasOpenTool,canvasContextTool,singleImageTool,canvasBatchImagesTool,singleRestyleTool,batchRestyleTool,componentObservationTool,componentProductionTool,batchComponentProductionTool,openSkillResultsTool]};
   case 'tools/call':try{const value=await call(params.name,params.arguments);return {content:[{type:'text',text:params.name==='layerscene_delivery_asset'?'已读取冻结原图分段':JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}
   case 'resources/list':return {resources:[{uri:panelUri,name:existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
   case 'resources/read':if(params.uri!==panelUri)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};

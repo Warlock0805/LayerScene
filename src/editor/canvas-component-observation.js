@@ -31,7 +31,7 @@ function columnsOf(line){
 }
 
 // 仅投影 skill 已校验的五列表。实际范围、文字归属与正式确认仍由原 skill 管理。
-function readRows(service,bytes){
+export function readRows(service,bytes){
  let markdown;
  try{markdown=decodeText.decode(bytes);}catch{throw service.editError('权威组件清单须为 UTF-8 Markdown');}
  const lines=markdown.trim().split(/\r?\n/).map(line=>line.trim());
@@ -140,16 +140,17 @@ export function createCanvasComponentObservation(service,previews){
   if(requested)throw invalid('原请求绑定的图片文件已变化或暂不可读，请恢复相同原图后重试',409);
   throw invalid(`图片版本暂不可读，请检查原图或工程中的副本${failure?.message?`（${failure.message}）`:''}`,409);
  }
- async function snapshot(input,source){
+ async function snapshot(input,source,materialsRoot){
   const {listSha256}=input,filePath=localPath(service,input.filePath),listPath=localPath(service,input.listPath);
   const extension=extname(filePath).slice(1).toLowerCase(),stem=basename(filePath,extname(filePath));
   const canonicalName=basename(listPath),legalNames=[`${stem}(组件列表).md`,`${stem}-${extension}(组件列表).md`];
-  if(!imageName.test(filePath)||!samePath(dirname(filePath),dirname(listPath))||
+  if(!materialsRoot&&(!imageName.test(filePath)||!samePath(dirname(filePath),dirname(listPath))||
    !legalNames.some(name=>samePath(name,canonicalName))&&!new RegExp(`^${escapePattern(stem)}-${extension}-[a-f0-9]{12}\\(组件列表\\)\\.md$`,'i').test(canonicalName))
+  )
    throw invalid('请提供所选源图同级由原 skill 保存的权威组件清单');
   const resolved=await realpath(listPath).catch(()=>null);
   if(!resolved||!samePath(resolved,listPath))throw invalid('权威组件清单须为源图同级实际文件');
-  const bytes=await readSource(service,listPath,textLimit);
+  const bytes=await readSource(service,listPath,textLimit,materialsRoot);
   if(!shaPattern.test(listSha256??'')||digest(bytes)!==listSha256)throw invalid('权威清单字节已变化，请核对已校验的清单及摘要',409);
   const rows=readRows(service,bytes);
   const {ordinaryTexts=[],artworkTexts=[],observations=[]}=input;
@@ -198,6 +199,23 @@ export function createCanvasComponentObservation(service,previews){
     component:component?{...component,observation:selected.observations.find(value=>value.componentId===component.id)??null}:null,
     target:{projectId:project.id,pageId:page.id,sourceVersionId:source.id,sourceSha256:source.sha256,filePath,
      baseRevisionId:selected?.id??null,baseListSha256:selected?.listSha256??null,componentId:component?.id??null}};
+  },
+  async registerHistorical({projectId,pageId,sourceVersionId,sourcePath,sourceSha256,listPath,listSha256,listVersion,materialsRoot}){
+   return service.protectHistoryDuring(projectId,async()=>{
+    await service.open(projectId,{onlyIfClosed:true});
+    const {project,source}=await scope({projectId,pageId,sourceVersionId});
+    if(!source||source.sha256!==sourceSha256||digest(await readSource(service,sourcePath,imageLimit,materialsRoot))!==sourceSha256)
+     throw invalid('原图与要打开的界面图片版本不符。',409);
+    const result=await snapshot({filePath:sourcePath,listPath,listSha256},source,materialsRoot);
+    const original=listState(project,pageId,source);
+    const previous=original.find(record=>record.listSha256===listSha256&&samePath(record.backupPath??record.listPath,listPath));
+    if(previous)return visibleList(previous);
+    const record={id:randomUUID(),version:listVersion,pageId,sourceVersionId,sourceSha256,baseRevisionId:null,
+     listPath:result.listPath,listSha256,rows:result.rows,ordinaryTexts:[],artworkTexts:[],observations:[]};
+    // 已有当前清单时，把旧清单登记为可选历史修订。
+    await service.save(projectId,{canvasComponentLists:[record,...(project.canvasComponentLists??[])]},project.revision);
+    return visibleList(record);
+   });
   },
   async publish(input){
    const target=input.target??{},{projectId,pageId,sourceVersionId,sourceSha256,baseRevisionId,baseListSha256}=target;

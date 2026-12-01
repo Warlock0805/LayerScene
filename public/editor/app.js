@@ -44,6 +44,7 @@ import { readPngBase64 } from './scoped-references.js';
 import { createWorkspaceNavigation } from './workspace-navigation.js';
 import { canvasObservationParams,initCanvasComponentObservation,renderComponentObservation } from './canvas-component-observation.js';
 import { initCanvasAssembly } from './canvas-assembly.js';
+import { initCanvasSkillResults } from './canvas-skill-results.js';
 const $=selector=>document.querySelector(selector);
 const token=$('meta[name="editor-token"]').content;
 const entryAddress=new URL(location.href);
@@ -78,13 +79,13 @@ function updateCanvasAddress(projectId,pageId){
 }
 function canvasOpenTarget(){
  const query=canvasAddress.searchParams;
- for(const key of ['canvas','projectId','pageId','canvasPreview','canvasBatch','canvasRestyleBatch','canvasComponentBatch','canvasComponentBatchFrom']){
+ for(const key of ['canvas','projectId','pageId','canvasPreview','canvasBatch','canvasRestyleBatch','canvasComponentBatch','canvasComponentBatchFrom','canvasSkillResults']){
   const values=query.getAll(key);
   if(values.length&&(values.length!==1||!canvasIdPattern.test(values[0])))throw new Error('画布目标地址无效。可从工程列表重新选择。');
  }
  const projectId=query.get('projectId'),pageId=query.get('pageId');
  if(pageId&&!projectId)throw new Error('画布目标缺少界面所属工程。可从工程列表重新选择。');
- return {projectId,pageId,previewId:query.get('canvasPreview'),batchId:query.get('canvasBatch'),restyleBatchId:query.get('canvasRestyleBatch'),componentBatchId:query.get('canvasComponentBatch')};
+ return {projectId,pageId,previewId:query.get('canvasPreview'),batchId:query.get('canvasBatch'),restyleBatchId:query.get('canvasRestyleBatch'),componentBatchId:query.get('canvasComponentBatch'),skillResultsId:query.get('canvasSkillResults')};
 }
 function rememberActivePage(){
  if(!canvasAddress)localStorage.setItem(`layerscene-page-${project.id}`,currentPage().id);
@@ -150,6 +151,20 @@ const canvasBatchOverview=canvasAddress&&initCanvasBatchOverview({address:canvas
  }
 });
 canvasBatchButton.onclick=()=>canvasBatchOverview.open(canvasBatchOverview.returnBatch(project.id)??latestCanvasBatch(project).operationId,project.id);
+const canvasSkillResultsButton=$('#canvas-skill-results-button');
+const canvasSkillResults=canvasAddress&&initCanvasSkillResults({address:canvasAddress,api:rawApi,
+ onPreview:(load,onClose)=>showCanvasFilePreview(load,undefined,onClose,'返回已有成果'),canOpenPage:leave,
+ async readText(path){
+  const response=await fetch(path,{headers:{'X-LayerScene-Token':token}});
+  if(!response.ok)throw new Error('原文件暂时不可用，请返回后核对原文件。');
+  return response.text();
+ },
+ async onPage(target){
+  await open(target.projectId,target.pageId);
+  if(target.candidateId)$('#canvas-restyle').open=true;
+  else await canvasObservation.openAt(target.sourceVersionId,target.revisionId);
+ }});
+canvasSkillResultsButton.onclick=()=>canvasSkillResults.open(project.id);
 const canvasRestyleBatch=canvasAddress&&initCanvasRestyleBatch({address:canvasAddress,api:rawApi,
  onPreview(preview,onClose){return showCanvasFilePreview(()=>preview,undefined,onClose);},
  async onPage(projectId,pageId){
@@ -191,11 +206,11 @@ canvasPreview.onkeydown=event=>{
 function openCanvasFilePreview(id){
  return showCanvasFilePreview(()=>rawApi('/api/canvas/preview/'+id),()=>canvasAddress.searchParams.get('canvasPreview')===id);
 }
-async function showCanvasFilePreview(load,current=()=>!canvasPreview.hidden,onClose=null){
+async function showCanvasFilePreview(load,current=()=>!canvasPreview.hidden,onClose=null,returnLabel='返回批次'){
  const title=$('#canvas-file-preview-title'),status=$('#canvas-file-preview-status'),image=$('#canvas-file-preview-image'),text=$('#canvas-file-preview-text');
  const observation=$('#canvas-file-observation');
  canvasPreviewFocus=document.activeElement;
- canvasPreviewReturn=onClose;canvasPreviewClose.textContent=onClose?'返回批次':'返回画布';
+ canvasPreviewReturn=onClose;canvasPreviewClose.textContent=onClose?returnLabel:'返回画布';
  for(const element of [$('#home'),$('#editor'),document.querySelector('header')])element.inert=true;
  for(const element of [image,text,observation])element.hidden=true;
  title.textContent='文件预览';$('#canvas-file-preview-path').textContent='';
@@ -502,6 +517,7 @@ function renderNavigation(){
   if(!$('#editor').hidden)updateCanvasAddress(project.id,activePageId);
   canvasBatchButton.hidden=!canvasBatchOverview||!latestCanvasBatch(project);
   canvasBatchButton.textContent=canvasBatchOverview?.returnBatch(project.id)?'返回图片导入批次':'聊天导入批次';
+  canvasSkillResultsButton.hidden=!canvasSkillResults||!project.canvasSkillResults?.length;
   canvasComponentBatchesButton.hidden=!canvasComponentBatches;
   canvasComponentBatchesButton.textContent=canvasAddress?.searchParams.has('canvasComponentBatchFrom')?'返回组件批次':'组件批次';
   const trash=project.deletedPages??[];$('#deleted-pages').hidden=!trash.length;$('#deleted-pages-title').textContent=`已删除页面 · ${trash.length}`;
@@ -1410,7 +1426,7 @@ $('#reference-button').onclick=()=>openComponentScope('analysis');
 run(async()=>{
  await list();
  if(canvasAddress){
-  const {projectId,pageId,previewId,batchId,restyleBatchId,componentBatchId}=canvasOpenTarget();
+  const {projectId,pageId,previewId,batchId,restyleBatchId,componentBatchId,skillResultsId}=canvasOpenTarget();
   if(projectId){
    try{await open(projectId,pageId);}
    catch(error){notice(`画布未能打开指定工程：${error.message}`,'error');}
@@ -1419,6 +1435,7 @@ run(async()=>{
   else if(componentBatchId&&projectId)await canvasComponentBatches.open(projectId,componentBatchId);
   else if(restyleBatchId)await canvasRestyleBatch.open(restyleBatchId);
   else if(batchId)await canvasBatchOverview.open(batchId,projectId);
+  else if(skillResultsId&&projectId)await canvasSkillResults.open(projectId,skillResultsId);
   return;
  }
  const id=localStorage.getItem('layerscene-last-project');

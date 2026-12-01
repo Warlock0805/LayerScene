@@ -114,8 +114,18 @@ const canvasAssembly=canvasAddress&&initCanvasAssembly({api:rawApi,stage:$('#sta
 const canvasObservation=canvasAddress&&initCanvasComponentObservation({address:canvasAddress,api:rawApi,
  visible:()=>!$('#editor').hidden,
  projectPage:()=>project&&currentPage()?{projectId:project.id,pageId:currentPage().id}:null,assembly:canvasAssembly});
+const canvasExportOptions={
+ fontAvailable,
+ async getExportRevision(projectId){
+  if(project?.id!==projectId||pending||dragging||inlineEditor)throw new Error('请先打开本工程并完成当前画布编辑。');
+  const latest=await rawApi('/api/projects/'+projectId);acceptProject(latest);
+  return project.revision;
+ },
+ onSaved(projectId,revision){if(project?.id===projectId&&project.revision===revision)markDirty(false);},
+};
 const canvasComponentBatchesButton=$('#canvas-component-batches-button');
 const canvasComponentBatches=canvasAddress&&initCanvasComponentBatches({address:canvasAddress,api:rawApi,
+ ...canvasExportOptions,
  async applyLayout(action){
   if(pending||dragging||inlineEditor||candidatePreview)
    throw Object.assign(new Error('请完成当前编辑或候选比较后再采用布局。'),{status:409});
@@ -139,13 +149,7 @@ canvasComponentBatchesButton.onclick=()=>canvasComponentBatches.open(project.id,
 const latestCanvasBatch=p=>p?.imageImport?.batches.findLast(batch=>batch.input?.canvasIntake);
 const canvasBatchButton=$('#canvas-batch-button');
 const canvasBatchOverview=canvasAddress&&initCanvasBatchOverview({address:canvasAddress,api:rawApi,
- fontAvailable,
- async getExportRevision(projectId){
-  if(project?.id!==projectId||pending||dragging||inlineEditor)throw new Error('请先打开本工程并完成当前画布编辑。');
-  const latest=await rawApi('/api/projects/'+projectId);acceptProject(latest);
-  return project.revision;
- },
- onSaved(projectId,revision){if(project?.id===projectId&&project.revision===revision)markDirty(false);},
+ ...canvasExportOptions,
  async onImported({projectId,pageId}){
   if(project?.id===projectId&&!$('#editor').hidden)acceptProject(await rawApi('/api/projects/'+projectId));
   else if(pageId)await open(projectId,pageId);

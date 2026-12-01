@@ -80,11 +80,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasComponentProduction=createCanvasComponentProduction(service,canvasComponents,componentProductionSkillDirectory);
   const canvasAssembly=createCanvasAssembly(service,canvasComponents,canvasComponentProduction);
   const canvasBatchImages=createCanvasBatchImages(service);
-  const canvasBatchExports=createCanvasBatchExports(service,openDirectory);
   const canvasRestyles=createCanvasRestyles(service,canvasFilePreviews);
   const canvasSkillResults=createCanvasSkillResults(service,canvasComponents,canvasComponentProduction,canvasRestyles);
   const canvasBatchRestyles=createCanvasBatchRestyles(service,canvasRestyles,canvasBatchImages);
   const canvasComponentBatches=createCanvasComponentBatches(service,canvasComponents,canvasComponentProduction,canvasBatchImages);
+  const canvasBatchExports=createCanvasBatchExports(service,openDirectory,canvasComponentBatches);
   const canvasBatchLayout=createCanvasBatchLayout(service,canvasComponentBatches,canvasComponentProduction,canvasAssembly);
   root=service.root;
   if(dataLocation){
@@ -1286,6 +1286,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/canvas-component-batches.js']='canvas-component-batches.js';
       staticFiles['/canvas-assembly.js']='canvas-assembly.js';
       staticFiles['/canvas-batch-layout.js']='canvas-batch-layout.js';
+      staticFiles['/canvas-batch-export.js']='canvas-batch-export.js';
       staticFiles['/canvas-batch-overview.js']='canvas-batch-overview.js';
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');

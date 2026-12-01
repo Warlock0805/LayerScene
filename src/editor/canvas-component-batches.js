@@ -78,8 +78,11 @@ export function createCanvasComponentBatches(service,observations,production,imp
   return {...result,status,reason,analysisIssue:result.reason,approvedTarget:target,outputDirectory,runs:run?[run]:[]};
  }
  async function view(record){
-  const items=[];
-  for(const item of record.members)items.push(await viewItem(record,item));
+  const project=await service.readCanvasProject(record.projectId),items=[];
+  for(const item of record.members){
+   const page=project.pages.find(page=>page.id===item.pageId);
+   items.push({...await viewItem(record,item),pageAvailable:!!page,pageName:page?.name??item.pageName??item.name});
+  }
   const {batchId,projectId,importOperationId,createdAt,approval=null}=record;
   return {batchId,projectId,importOperationId,createdAt,approval,items,workItems:items.filter(item=>item.id===item.workItemId)};
  }
@@ -198,5 +201,8 @@ export function createCanvasComponentBatches(service,observations,production,imp
    importOperationId:record.importOperationId,names:record.members.map(item=>item.name)
   })).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))};
  }
- return {prepare,state,start,sync};
+ async function exportMembers(projectId,batchId){
+  return (await required(projectId,batchId)).members;
+ }
+ return {prepare,state,start,sync,exportMembers};
 }

@@ -1,3 +1,4 @@
+import {createCanvasBatchExportView} from './canvas-batch-export.js';
 import {createCanvasBatchLayoutView} from './canvas-batch-layout.js';
 
 const canvasComponentBatchBase='/api/canvas/component-batches';
@@ -10,7 +11,7 @@ const batchComponentSourceKinds={original:'原图','selected-visual':'已选用�
 const batchComponentArtifacts={candidate:'待审候选','reviewed-candidate':'已审候选',rejected:'失败候选',
  intermediate:'备用中间图',qualified:'合格 PNG'};
 
-export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApplied}){
+export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApplied,getExportRevision,onSaved,fontAvailable}){
  const $=selector=>document.querySelector(selector);
  const root=$('#canvas-component-batches'),heading=$('#canvas-component-batches-title'),items=$('#canvas-component-batch-items');
  const feedback=$('#canvas-component-batch-feedback'),approval=$('#canvas-component-batch-approval');
@@ -30,6 +31,9 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
  const layout=createCanvasBatchLayoutView({api,root,items,feedback,element,button,withBusy,applyLayout,onApplied,
   openPage:(member,componentId)=>openPage({...member,source:member.sourceVersionId&&{id:member.sourceVersionId}},member.revisionId,componentId),
   refresh:()=>load(false)});
+ const exports=createCanvasBatchExportView({root,items,prefix:'canvas-component-batch',address,api,
+  getExportRevision,onSaved,fontAvailable,isBusy:()=>busy,setBusy,
+  onSelect:(_projectId,pageId)=>openPage({pageId})});
  function updateAddress(batchId){
   if(batchId)address.searchParams.set('canvasComponentBatch',batchId);
   else address.searchParams.delete('canvasComponentBatch');
@@ -66,7 +70,7 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
  function renderList(result){
   heading.textContent='组件批次';
   back.hidden=true;refresh.textContent='刷新列表';approval.textContent='';
-  items.replaceChildren();
+  exports.setBatch(null);items.replaceChildren();
   if(!result.batches.length)element(items,'li','从聊天按一批已导入的图片或明确选定的界面发起组件分析。');
   for(const member of result.batches){
    const row=element(items,'li');
@@ -113,12 +117,14 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
   heading.textContent='批量组件总览';back.hidden=false;refresh.textContent='核对原批次';
   approval.textContent=batch.approval?`原整批确认 ${batch.approval.confirmation_id} · ${batch.approval.batch_size} 份清单 · ${batch.approval.evidence_ref}`:
    '在聊天中按原 skill 核对清单、路线和额度并确认制作。';
+  exports.setBatch({projectId:batch.projectId,operationId:batch.batchId,batchKind:'component'});
   const work=new Map(batch.workItems.map(member=>[member.id,member]));
   items.replaceChildren();
   for(const member of batch.items){
    const row=element(items,'li');
    element(row,'strong',member.name);
    element(row,'span',batchComponentStatuses[member.status]);
+   exports.renderPage(row,member);
    if(member.status==='reused'){
     const original=work.get(member.workItemId);
     if(original?.source){
@@ -150,11 +156,12 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
    if(member.outputDirectory&&!member.runs.length)element(row,'p',member.outputDirectory);
    for(const run of member.runs)renderRun(row,member,run);
   }
+  exports.render();
  }
  function setBusy(value){
   busy=value;root.setAttribute('aria-busy',String(value));
   for(const node of [...root.querySelectorAll('button'),...root.querySelectorAll('input')])node.disabled=value;
-  layout.sync(value);
+  layout.sync(value);exports.refreshExportControls();
  }
  async function withBusy(action){
   if(busy)return;
@@ -180,7 +187,7 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
   if(busy)return;
   if(root.hidden)returnFocus=document.activeElement;
   active=batchId?{projectId,batchId}:{projectId};
-  layout.setBatch(active);
+  layout.setBatch(active);exports.setBatch(null);
   root.hidden=false;updateAddress(batchId);
   for(const node of behind)node.inert=true;
   heading.textContent=batchId?'批量组件总览':'组件批次';items.replaceChildren();approval.textContent='';

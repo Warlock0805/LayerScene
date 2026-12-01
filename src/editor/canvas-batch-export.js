@@ -12,7 +12,7 @@ function pageFolder(name,index){
  return `${String(index+1).padStart(3,'0')}-${safeName||'界面'}`;
 }
 
-export function createCanvasBatchExports(service,openDirectory){
+export function createCanvasBatchExports(service,openDirectory,componentBatches){
  const pending=new Map();
  function failure(message,status,pages=[]){
   return Object.assign(service.editError(message,status),{batchExportPages:pages.map(({pageId,pageName})=>({pageId,pageName}))});
@@ -39,18 +39,21 @@ export function createCanvasBatchExports(service,openDirectory){
    throw service.editError('未找到本次批量交付。',404);
   return {...manifest,directory};
  }
- async function start(id,{operationId,pageIds,revision}){
+ async function start(id,{operationId,pageIds,revision,batchKind='images'}){
   if(!validId(operationId)||!Array.isArray(pageIds)||!pageIds.length||pageIds.length>500||!pageIds.every(validId)||
      new Set(pageIds).size!==pageIds.length||!Number.isSafeInteger(revision))throw service.editError('请勾选本次要导出的实际界面。');
   for(const batch of pending.values())if(batch.projectId===id&&batch.expiresAt<=Date.now())await discard(batch);
   if([...pending.values()].filter(batch=>batch.projectId===id).length>=4)
    throw service.editError('该工程已有多项批量导出进行中，请等待当前导出完成。',429);
-  const project=service.current(id),batch=project.imageImport?.batches.find(item=>item.operationId===operationId&&item.input.canvasIntake);
-  if(!batch)throw service.editError('未找到本工程的图片导入批次。',404);
-  const members=new Set(batch.items.map(item=>item.pageId??item.duplicateOf?.pageId));
-  if(pageIds.some(pageId=>!members.has(pageId)))throw service.editError('所选界面不属于本次导入批次。',409);
+  if(!['images','component'].includes(batchKind))throw service.editError('请选择实际的图片导入或组件批次。');
+  const project=service.current(id);
+  const items=batchKind==='component'?await componentBatches.exportMembers(id,operationId):
+   project.imageImport?.batches.find(item=>item.operationId===operationId&&item.input.canvasIntake)?.items;
+  if(!items)throw service.editError('未找到本工程的图片导入批次。',404);
+  const members=new Map(items.map(item=>[item.pageId??item.duplicateOf?.pageId,item]));
+  if(pageIds.some(pageId=>!members.has(pageId)))throw service.editError('所选界面不属于本次批次。',409);
   const pages=pageIds.map((pageId,index)=>{
-   const page=project.pages.find(item=>item.id===pageId),pageName=page?.name??batch.items.find(item=>(item.pageId??item.duplicateOf?.pageId)===pageId).name;
+   const page=project.pages.find(item=>item.id===pageId),member=members.get(pageId),pageName=page?.name??member.pageName??member.name;
    return {pageId,pageName,folder:pageFolder(pageName,index),fingerprint:page&&pageExportFingerprint(project,pageId)};
   });
   const missing=pages.filter(page=>!page.fingerprint);

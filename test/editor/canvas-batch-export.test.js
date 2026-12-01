@@ -52,7 +52,7 @@ async function fixture(t,{projectFileIO}={}){
  const project=await ok(projectPath+'/open',{});
  const base=projectPath+'/canvas-batch-exports';
  return {project,projectId,projectPath,operationId,items,pages,png,sources,components,opened,
-  origin:()=>origin,call:(action,body)=>call(base+'/'+action,body),ok:(action,body)=>ok(base+'/'+action,body),projectPost:(action,body)=>ok(projectPath+'/'+action,body)};
+  origin:()=>origin,canvasPost:(action,body)=>ok('/api/canvas/'+action,body),call:(action,body)=>call(base+'/'+action,body),ok:(action,body)=>ok(base+'/'+action,body),projectPost:(action,body)=>ok(projectPath+'/'+action,body)};
 }
 
 test('重开批次后按所选界面独立交付同名界面、同名组件及原字节',async t=>{
@@ -195,4 +195,27 @@ test('最终发布等待工程在途保存并核对其间发生的所选页面�
  await f.projectPost('save',{});
  const reopened=await f.projectPost('open',{});
  assert.equal(reopened.pages[0].instances.at(-1).content,'发布前新增文字');
+});
+
+test('已有页面的组件批次总览可勾选并交付页面，范围外页面被拒绝',async t=>{
+ const f=await fixture(t),[first,second,outside]=f.pages,batchId=randomUUID();
+ await f.canvasPost('component-batches/prepare',{projectId:f.projectId,batchId,selections:[{pageId:first},{pageId:second}]});
+ const url=new URL(f.origin());
+ for(const [key,value] of Object.entries({canvas:randomUUID(),projectId:f.projectId,pageId:first,canvasComponentBatch:batchId}))
+  url.searchParams.set(key,value);
+ const editor=await openEditorPage({origin:url.href,previewPng:f.png.toString('base64')}),{$}=editor;
+ t.after(()=>editor.dispose());
+ const check=id=>$('#canvas-component-batch-export-check-'+id);
+ assert.ok(check(first));assert.ok(check(second));assert.equal(check(outside),null);
+ const run='#canvas-component-batch-export-run';
+ assert.equal($(run).disabled,true);
+ check(second).checked=true;check(second).onchange();
+ await editor.click(run);
+ assert.match($('#canvas-component-batch-export-feedback').textContent,/已导出 1 个界面/);
+ await editor.click('#canvas-component-batch-export-open');
+ const [directory]=f.opened,receipt=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8'));
+ assert.deepEqual(receipt.pages.map(page=>page.pageId),[second]);
+ assert.deepEqual(await readFile(join(directory,receipt.pages[0].folder,'assets','close-button.png')),f.components[1]);
+ const rejected=await f.call('start',{operationId:batchId,batchKind:'component',pageIds:[outside],revision:f.project.revision});
+ assert.equal(rejected.status,409);
 });

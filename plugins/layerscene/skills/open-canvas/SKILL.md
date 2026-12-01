@@ -1,6 +1,6 @@
 ---
 name: open-canvas
-description: 用户在 Codex 聊天中选中 @叠境，从一张原图开始、打开叠境工程或界面、核对当前画布和素材目录、查看图片或清单时，在当前聊天右侧使用叠境画布。
+description: 用户在 Codex 聊天中选中 @叠境，打开叠境工程或界面、从单张或整批原图开始、核对素材目录或查看图片和清单时，在当前聊天右侧使用叠境画布。
 ---
 
 # 打开叠境画布
@@ -22,7 +22,14 @@ description: 用户在 Codex 聊天中选中 @叠境，从一张原图开始、�
 ## 观察组件和修订清单
 
 1. 用户要求识别当前页或修订右侧选中的组件时，获取右侧叠境画布的完整地址。用户可在「组件观察」选择原图、已选用视觉稿或返修稿，点观察框或组件列表，再点「复制定位」并将定位与修改意见发到聊天。没有核对到工程或组件时，根据用户给出的明确信息先定位，仍有歧义时请用户提供该定位。
-2. 用 `layerscene_component_observation` 的 `action:"prepare"` 和 `canvasUrl` 取得具体源图 `filePath` 和冻结 `target`。用户在聊天明确指定其他图片版本时，可附该版 `sourceVersionId`。修订时核对返回的 `list` 与 `component`；当前修订序号从 `list.version` 读取，修订 UUID 从 `list.id` 读取。
-3. 加载 `black-white-pair-ui-assets`，直接核对返回的源图和实际局部。按原 skill 保存并校验源图同级的五列权威清单。只修改用户明确要求的拆分项；修订同一份清单时，按原 skill 保留旧清单的原字节副本 `{清单文件名去掉扩展名}.rev-{旧修订序号}.md`，再保存新清单并校验。填写真实观察框的原图像素坐标 `[左, 上, 右, 下]`、包含、排除和可核对的图像证据。位置待确认的成员保留在清单中，等观察后再登记坐标。普通文字分类为 `fixed`、`variable` 或 `uncertain`，艺术字绑定所属图片组件的编号。
-4. 用 `action:"publish"` 传入原 `target`、实际 `listPath`、清单原字节的 `listSha256`、`observations`、`ordinaryTexts` 和 `artworkTexts`。已有修订的清单字节变化时一并传 `backupPath`。观察条目包含 `componentId`、`referenceBBox`、`includes`、`excludes`、`evidence`、`status:"observed"` 与 `observationMethod:"actual-image-review"`。需要给该修订提供画布地址时，可附发起时的 `canvasUrl` 获取完整地址。右侧正在查看同一图片版本的当前清单时会刷新；用户已切换时由原目标接收结果。
+2. 用 `layerscene_component_observation` 的 `action:"prepare"` 和 `canvasUrl` 取得具体源图 `filePath` 和冻结 `target`。用户在聊天明确指定其他图片版本时，可附该版 `sourceVersionId`。修订已有清单前核对返回的 `list` 与 `component`，使用 `listStatus:"current"` 且 `listFileStatus:"verified"` 的当前清单。历史修订可查看。文件有外部改动时，先核对原任务与现有文件再处理。
+3. 加载 `black-white-pair-ui-assets`，直接核对返回的源图和实际局部。按原 skill 保存并校验源图同级的五列权威清单。修订同一份清单时，按原 skill 的实际旧修订序号保留原字节副本 `{清单文件名去掉扩展名}.rev-{旧修订序号}.md`，再保存新清单并校验。新清单首次修订的备份后缀为 `.rev-1.md`。填写真实观察框的原图像素坐标 `[左, 上, 右, 下]`、包含、排除和可核对的图像证据。位置待确认的成员保留在清单中，等观察后再登记坐标。普通文字分类为 `fixed`、`variable` 或 `uncertain`，艺术字绑定所属图片组件的编号。
+4. 用 `action:"publish"` 传入原 `target`、实际 `listPath`、清单原字节的 `listSha256`、`observations`、`ordinaryTexts` 和 `artworkTexts`。已登记清单的字节变化时一并传 `backupPath`。观察条目包含 `componentId`、`referenceBBox`、`includes`、`excludes`、`evidence`、`status:"observed"` 与 `observationMethod:"actual-image-review"`。需要给该修订提供画布地址时，可附发起时的 `canvasUrl` 获取完整地址。右侧正在查看同一图片版本的当前清单时会刷新。用户已切换时由原目标接收结果。
 5. 用户只要求识别并交付文件时，沿原 skill 保存并交付实际 `listPath`。需要预览时，用 `action:"preview"` 传实际源图 `filePath`、其原字节的 `sourceSha256`、已校验的 `listPath`、`listSha256` 和同样的观察及文字结果。可附当前 `canvasUrl`，使用首次打开的方式在右侧打开返回地址。预览可以下载原清单，返回时继续原画布。清单修订、制作范围确认和预算沿用原 skill。
+
+## 从整批图片开始
+
+1. 沿用单图的交付和工程目标判断。用户明确用整批图片从空画布开始时，在准备范围时传 `createProject:true`。已有工程时使用核对后的完整 `canvasUrl`。
+2. 用 `layerscene_batch_images` 的 `action:"prepare"` 传入本次批次 UUID `operationId`。文件夹使用用户指定的完整 `directory`，仅在用户明确包含子目录时传 `recursive:true`。多张聊天附件使用 `attachments`，每项提供可读取的 `filePath`，已有原名称时同时传 `fileName`。先确认附件的保存目录，再传 `materialsDirectory`。已记忆的目录可从 `layerscene_canvas_context` 核对。
+3. 展示实际成员和目录范围，在当前聊天右侧打开返回的完整 `url`。用户可在总览点「开始导入」。用户已明确要求立即导入时，先展示实际成员，再调用同一工具的 `action:"start"`，沿用原 `operationId` 和画布目标，并在右侧打开返回的完整 `url`。
+4. 按批次总览报告每项的新建、复用或需处理情况。重试沿用原批次和成员，用户可在总览点「重试此项」，或通过工具传 `action:"retry"` 和对应 `itemId`。需要核对进度时使用 `action:"state"`。后续制作从成功项返回的 `filePath` 开始，同一界面的重复原图在本次任务中处理一次。

@@ -15,6 +15,8 @@
 
 `layerscene_canvas_context` 读取指定画布地址的工程与界面。 `layerscene_single_image` 的 `import`、`save-attachment` 和 `preview` 分别用于单图导入、附件落盘和临时预览。
 
+使用 `layerscene_batch_images` 从多张聊天附件或一个本机素材文件夹导入。先用 `prepare` 核对实际成员并打开返回的画布地址，文件夹默认从当前层取图。总览可以开始导入、打开新建或复用的界面，以及重试需处理的原项。批次已保存后，刷新总览或通过工程的「聊天导入批次」重新打开。
+
 ## 工程主聊天工具
 
 STDIO MCP 服务继续提供单文字候选和已有素材交付的工具及 MCP Apps 资源。

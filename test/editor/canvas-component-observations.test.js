@@ -61,6 +61,8 @@ test('真实清单与观察绑定发起时的原图，修订后保留旧名单�
  assert.deepEqual(await readFile(f.listPath,'utf8'),f.markdown);
  assert.equal((await f.prepare({pageId:other.pageId})).target.baseRevisionId,null);
  let current=await f.prepare();
+ assert.equal(current.listStatus,'current');
+ assert.equal(current.listFileStatus,'verified');
  assert.equal(current.list.rows[0].name,'签到底板');
  assert.deepEqual(current.list.observations[0].referenceBBox,[12,9,100,86]);
  assert.equal(current.list.observations.length,1);
@@ -82,6 +84,8 @@ test('真实清单与观察绑定发起时的原图，修订后保留旧名单�
  current=await f.prepare();
  assert.deepEqual(current.list.observations[0].referenceBBox,[12,9,105,90]);
  const prior=await f.prepare({componentRevision:first.revisionId,componentId:'C01'});
+ assert.equal(prior.listStatus,'historical');
+ assert.equal(prior.listFileStatus,'verified');
  assert.deepEqual(prior.list.observations[0].referenceBBox,[12,9,100,86]);
  assert.equal(prior.list.filePath,backupPath);
  assert.equal((await f.request(f.base+'/publish',{...patch,target:prior.target,observations:[]})).status,409);

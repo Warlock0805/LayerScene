@@ -2,14 +2,13 @@ import {createHash,randomUUID} from 'node:crypto';
 import {realpath} from 'node:fs/promises';
 import {basename,dirname,extname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {imageLimit,localPath,readSource,textLimit} from './canvas-sources.js';
+import {imageLimit,imageName,localPath,readSource,textLimit} from './canvas-sources.js';
 import {rebaseObservations,validateObservations} from './component-observations.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {latestPageSourceReference,pageSourceImage,visualPageState} from './page-state.js';
 
 const idPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const shaPattern=/^[0-9a-f]{64}$/;
-const imageExtension=/\.(png|jpe?g|webp)$/i;
 const projectImage=/^(?:references\/[0-9a-f-]+\.(?:png|jpe?g|webp)|assets\/[0-9a-f-]+\.png|visual-drafts\/[0-9a-f-]+\/(?:original|composed)\.png)$/i;
 const columns=['id','name','description','outputType','englishName'];
 const header=['组件编号','组件名称','组件描述','输出类型','组件英文名'];
@@ -145,7 +144,7 @@ export function createCanvasComponentObservation(service,previews){
   const {listSha256}=input,filePath=localPath(service,input.filePath),listPath=localPath(service,input.listPath);
   const extension=extname(filePath).slice(1).toLowerCase(),stem=basename(filePath,extname(filePath));
   const canonicalName=basename(listPath),legalNames=[`${stem}(组件列表).md`,`${stem}-${extension}(组件列表).md`];
-  if(!imageExtension.test(filePath)||!samePath(dirname(filePath),dirname(listPath))||
+  if(!imageName.test(filePath)||!samePath(dirname(filePath),dirname(listPath))||
    !legalNames.some(name=>samePath(name,canonicalName))&&!new RegExp(`^${escapePattern(stem)}-${extension}-[a-f0-9]{12}\\(组件列表\\)\\.md$`,'i').test(canonicalName))
    throw invalid('请提供所选源图同级由原 skill 保存的权威组件清单');
   const resolved=await realpath(listPath).catch(()=>null);
@@ -192,7 +191,11 @@ export function createCanvasComponentObservation(service,previews){
    const component=selected?.rows.find(row=>row.id===input.componentId)??null;
    if(input.componentId&&!component)throw invalid('选中组件已变化，请核对画布中的具体清单和成员',409);
    const filePath=await sourceInput(project.id,source);
-   return {filePath,source:describe(project.id,page.id,source),list:visibleList(selected),component:component?{...component,observation:selected.observations.find(value=>value.componentId===component.id)??null}:null,
+   const list=visibleList(selected);
+   const listStatus=selected?(selected===latest?'current':'historical'):'not-registered';
+   const listFileStatus=list?await readSource(service,list.filePath,textLimit).then(bytes=>digest(bytes)===list.listSha256?'verified':'changed').catch(()=>'unavailable'):null;
+   return {filePath,source:describe(project.id,page.id,source),list,listStatus,listFileStatus,
+    component:component?{...component,observation:selected.observations.find(value=>value.componentId===component.id)??null}:null,
     target:{projectId:project.id,pageId:page.id,sourceVersionId:source.id,sourceSha256:source.sha256,filePath,
      baseRevisionId:selected?.id??null,baseListSha256:selected?.listSha256??null,componentId:component?.id??null}};
   },
@@ -244,7 +247,7 @@ export function createCanvasComponentObservation(service,previews){
   async preview(input){
    const filePath=localPath(service,await realpath(localPath(service,input.filePath)).catch(()=>input.filePath));
    const extension=extname(filePath).slice(1).toLowerCase();
-   if(!imageExtension.test(filePath))throw invalid('请提供 PNG、JPG/JPEG 或 WebP 源图');
+   if(!imageName.test(filePath))throw invalid('请提供 PNG、JPG/JPEG 或 WebP 源图');
    const bytes=await readSource(service,filePath,imageLimit),sha256=digest(bytes);
    if(!shaPattern.test(input.sourceSha256??'')||input.sourceSha256!==sha256)throw invalid('预览的源图内容已变化，请核对原分析图片',409);
    const {mime,width,height}=await decodeImportImage(service,bytes,extension);

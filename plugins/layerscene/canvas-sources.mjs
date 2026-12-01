@@ -35,7 +35,7 @@ export function canvasTarget(origin,canvasUrl){
   throw new Error('请提供当前本机叠境服务的完整画布地址。');
  for(const [key,value] of url.searchParams){
   const valid=key==='componentId'?/^C\d{2,3}$/.test(value):isId.test(value);
-  if(!['canvas','projectId','pageId','canvasPreview','componentSource','componentRevision','componentId'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
+  if(!['canvas','projectId','pageId','canvasPreview','canvasBatch','componentSource','componentRevision','componentId'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
    throw new Error('叠境画布地址的工程或界面定位无效，请重新核对。');
  }
  const projectId=url.searchParams.get('projectId'),pageId=url.searchParams.get('pageId');
@@ -71,14 +71,21 @@ export async function useSingleImage(origin,args,api){
  if(action==='preview'){
   if(sourceKind!==undefined||materialsDirectory!==undefined||fileName!==undefined)throw new Error('临时预览请选择已经保存在本机的文件。');
   const result=await api('/api/canvas/preview',{filePath},{},signal);
+  url.searchParams.delete('canvasBatch');
   url.searchParams.set('canvasPreview',result.previewId);
   return {...result,url:url.href};
  }
  if(action==='save-attachment')return api('/api/canvas/save-attachment',{filePath,projectId,pageId,sourceKind,fileName,materialsDirectory},{},signal);
  const result=await api('/api/canvas/single-image',{filePath,operationId,projectId,pageId,createProject,sourceKind,fileName,materialsDirectory},{},signal);
  url.searchParams.delete('canvasPreview');
- if(result.projectId!==projectId||result.pageId!==pageId)for(const key of ['componentSource','componentRevision','componentId'])url.searchParams.delete(key);
+ url.searchParams.delete('canvasBatch');
+ clearCanvasComponentLocation(url,result.projectId,result.pageId);
  url.searchParams.set('projectId',result.projectId);
  url.searchParams.set('pageId',result.pageId);
  return {...result,url:url.href};
+}
+
+export function clearCanvasComponentLocation(url,projectId,pageId){
+ if(url.searchParams.get('projectId')===(projectId??null)&&url.searchParams.get('pageId')===(pageId??null))return;
+ for(const key of ['componentSource','componentRevision','componentId'])url.searchParams.delete(key);
 }

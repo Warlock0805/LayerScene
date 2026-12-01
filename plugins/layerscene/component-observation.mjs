@@ -60,6 +60,7 @@ export async function useComponentObservation(origin,args,api){
   const result=await api(endpoint+'/publish',body,{},signal);
   if(!canvas)return result;
   url.searchParams.delete('canvasPreview');
+  url.searchParams.delete('canvasBatch');
   url.searchParams.set('componentSource',result.sourceVersionId);
   url.searchParams.set('componentRevision',result.revisionId);
   url.searchParams.delete('componentId');
@@ -68,6 +69,7 @@ export async function useComponentObservation(origin,args,api){
  await ensureCanvasEditor(origin);
  const result=await api(endpoint+'/preview',body,{},signal);
  if(!canvas)url.searchParams.set('canvas',randomUUID());
+ url.searchParams.delete('canvasBatch');
  url.searchParams.set('canvasPreview',result.previewId);
  return {...result,url:url.href};
 }

@@ -423,7 +423,7 @@ async function panelResource(){
 }
 async function dispatch(method,params={}){
  switch(method){
-  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.5'}};
+  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.6'}};
   case 'ping':return {};
   case 'tools/list':return {tools:[...(existingAssets?workflowDefinitions:definitions),canvasOpenTool,canvasContextTool,singleImageTool,canvasBatchImagesTool,singleRestyleTool,componentObservationTool]};
   case 'tools/call':try{const value=await call(params.name,params.arguments);return {content:[{type:'text',text:params.name==='layerscene_delivery_asset'?'已读取冻结原图分段':JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}

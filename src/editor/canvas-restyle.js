@@ -10,7 +10,7 @@ const idPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const hashPattern=/^[0-9a-f]{64}$/;
 const imageLimit=25*1024*1024,jsonLimit=8*1024*1024;
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
-const stableId=parts=>digest(JSON.stringify(parts)).slice(0,32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');
+export const restyleId=parts=>digest(JSON.stringify(parts)).slice(0,32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');
 const text=(value,max)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
 
 async function readJSON(service,path){
@@ -19,11 +19,21 @@ async function readJSON(service,path){
  catch{throw service.editError(`无法读取权威 JSON「${path}」`);}
 }
 
-async function readJob(service,path,stem){
+export async function readRestyleJob(service,path){
  const job=await readJSON(service,path);
  if(job?.schema_version!==5||!['image','project'].includes(job.decisions?.delivery)||!Array.isArray(job.items)||!Array.isArray(job.calls))
   throw service.editError('换风格回接需要 change-ui-style 的 schema-5 图片或工程制作清单');
- if(!text(stem,300)||stem.split('/').some(part=>!part||part==='.'||part==='..'||/[\\:\x00-\x1f]/.test(part)))
+ return job;
+}
+
+export const validRestyleStem=stem=>text(stem,300)&&stem.split('/').every(part=>!!part&&part!=='.'&&part!=='..'&&!/[\\:\x00-\x1f]/.test(part));
+export function restyleDependencies(item){
+ const values=[...(Array.isArray(item.depends_on)?item.depends_on:[]),item.base_stem].filter(validRestyleStem);
+ return [...new Set(values.map(stem=>stem.toLowerCase()))];
+}
+
+function jobMember(service,job,stem){
+ if(!validRestyleStem(stem))
   throw service.editError('请提供原 skill 清单中唯一的页面 stem');
  const matches=job.items.filter(item=>item?.stem===stem);
  if(matches.length!==1||!text(matches[0].requirement_version,128))throw service.editError('在原 skill 清单中找不到唯一页面及需求版本');
@@ -82,6 +92,15 @@ async function readFormal(service,request,job,item,call){
  if(call?.status!=='accepted'||call.review?.outcome!=='passed'||call.result?.sha256!==item.output?.sha256||
   !isDeepStrictEqual(call.inputs?.source,item.source)||!isDeepStrictEqual(call.inputs?.prompt,item.prompt)||
   !isDeepStrictEqual(call.inputs?.style_ref,job.style_ref))fail();
+ const dependencies=new Map(Object.entries(call.inputs.dependencies??{}).map(([stem,record])=>[stem.toLowerCase(),record]));
+ for(const stem of restyleDependencies(item)){
+  const base=job.items.find(entry=>entry.stem?.toLowerCase()===stem),record=dependencies.get(stem);
+  if(base?.status!=='accepted'||!isDeepStrictEqual(base.output,record))
+   throw service.editError(`底图或依赖「${base?.stem??stem}」的原晋级记录已变化，请用 change-ui-style 核对`,409);
+  await matchedArtifact(service,record,{path:join(request.directories.output,`${base.stem}.png`),limit:imageLimit,label:`依赖正式 PNG「${base.stem}」`});
+  dependencies.delete(stem);
+ }
+ if(dependencies.size)throw service.editError('原调用的依赖记录与当前清单不符，请用 change-ui-style 核对',409);
  const raw=await readCandidate(service,request,call);
  const path=join(request.directories.output,`${request.stem}.png`),sameName=join(request.directories.output,`${request.stem}.components.json`);
  const [formal,componentBytes,promoted,reviewed]=await Promise.all([
@@ -129,14 +148,15 @@ async function savePageResult(service,request,response,results){
   service.pageFor(project,pageId);
   const revision=project.revision,visualDrafts=structuredClone(project.visualDrafts??newVisualState());
   const operations=visualDrafts.canvasRestyleRequests??=[];
-  const summary={id:requestId,pageId,sourceVersionId:request.sourceVersionId,manifestPath:request.manifestPath,stem:request.stem,
+ const summary={id:requestId,pageId,sourceVersionId:request.sourceVersionId,manifestPath:request.manifestPath,stem:request.stem,
+   ...(request.batchId?{batchId:request.batchId}:{}),
    requirementVersion:request.requirementVersion,status:response.status,reason:response.reason,calls:response.calls};
   const index=operations.findIndex(item=>item.id===requestId);
   if(index<0)operations.push(summary);
   else if(operations[index].status!=='accepted'||summary.status!=='historical')operations[index]=summary;
   const candidates=[];
   for(const {call,image,formal} of results){
-   const id=stableId([requestId,call.id]),previous=visualDrafts.candidates.find(item=>item.id===id);
+   const id=restyleId([requestId,call.id]),previous=visualDrafts.candidates.find(item=>item.id===id);
    if(previous?.sha256&&previous.sha256!==call.result.sha256)throw service.editError('原调用已关联不同字节，需按原候选核对',409);
    if(previous?.skillStatus==='accepted'&&!formal){candidates.push(previous);continue;}
    const file=`visual-drafts/${id}/original.png`,sourceFilePath=formal?.path??call.result.path;
@@ -191,19 +211,19 @@ export function createCanvasRestyles(service,previews){
   try{await writeFile(temporary,JSON.stringify(record),{flag:'wx'});await rename(temporary,destination);}
   finally{await rm(temporary,{force:true});}
  }
- async function start({manifestPath,stem,sourcePath,styleReferencePath,instructions,projectId=null,pageId=null,sourceVersionId}){
+ async function start({manifestPath,stem,sourcePath,styleReferencePath,instructions,projectId=null,pageId=null,sourceVersionId},{loaded,batchId,styleEvidence}={}){
   if((projectId!=null||pageId!=null)&&(!idPattern.test(projectId??'')||!idPattern.test(pageId??''))||
    sourceVersionId!==undefined&&(!projectId||!idPattern.test(sourceVersionId))||!text(instructions,10000))
    throw service.editError('请提供明确的换风格指令及已核对的工程和界面目标');
-  const path=localPath(service,manifestPath),{job,item}=await readJob(service,path,stem);
-  const [source,styleReference]=await Promise.all([imageEvidence(service,sourcePath),imageEvidence(service,styleReferencePath)]);
+  const path=localPath(service,manifestPath),{job,item}=jobMember(service,loaded??await readRestyleJob(service,path),stem);
+  const [source,styleReference]=await Promise.all([imageEvidence(service,sourcePath),styleEvidence??imageEvidence(service,styleReferencePath)]);
   await Promise.all([checkInputRecord(service,item.source,source),checkInputRecord(service,job.style_ref,styleReference)]);
   source.recordedPath=localPath(service,item.source.path);
   styleReference.recordedPath=localPath(service,job.style_ref.path);
-  const actualManifest=await realpath(path),requestId=stableId([actualManifest,stem,item.requirement_version]);
+  const actualManifest=await realpath(path),requestId=restyleId([actualManifest,stem,item.requirement_version]);
   return exclusive(requestId,async()=>{
    const delivery=projectId?'page':'file',old=await load(requestId);
-   const binding={requestId,manifestPath:actualManifest,stem,requirementVersion:item.requirement_version,source,styleReference,instructions,
+   const binding={requestId,manifestPath:actualManifest,stem,requirementVersion:item.requirement_version,source,styleReference,instructions,...(batchId?{batchId}:{}),
     projectId,pageId,requestedSourceVersionId:sourceVersionId??null,delivery,directories:{candidate:localPath(service,job.candidate_dir),
      output:localPath(service,job.output_dir),prompt:localPath(service,job.prompt_dir)}};
    if(old){
@@ -225,23 +245,28 @@ export function createCanvasRestyles(service,previews){
    return {...binding,status:item.status};
   });
  }
- async function sync({requestId}){
+ async function sync({requestId},{loaded,batch=false}={}){
   const request=await load(requestId);
   if(!request)throw service.editError('找不到原换风格请求，请核对聊天中的请求标识',404);
   return exclusive(requestId,async()=>{
-   const {job,item}=await readJob(service,request.manifestPath,request.stem);
+   const {job,item}=jobMember(service,loaded??await readRestyleJob(service,request.manifestPath),request.stem);
    const current=item.requirement_version===request.requirementVersion;
    const calls=job.calls.filter(call=>call?.item_id===request.stem&&call.version===request.requirementVersion);
    const active=current?calls.find(call=>call.id===item.active_call):null;
-   const output=current&&item.status==='accepted'?await readFormal(service,request,job,item,active):null;
+   let output,errorMessage;
+   if(current&&item.status==='accepted'){
+    try{output=await readFormal(service,request,job,item,active);}
+    catch(error){if(!batch||!error.status)throw error;errorMessage=error.message;}
+   }
    const response={...request,status:current?item.status:'historical',reason:current?(active?.review?.note??active?.resolution_note??item.blocked_reason??null):null,
     files:{prompt:current?item.prompt:null,formal:output?item.output:null,components:output?.components??null,verification:output?.verification??null},
     calls:calls.map(call=>({id:call.id,status:call.status,path:call.result?.path??null,reason:call.review?.note??call.resolution_note??null}))};
-   if(output&&request.delivery==='file'){
+   if(errorMessage){response.status='needs_review';response.reason=errorMessage;}
+   if(output&&request.delivery==='file'&&!batch){
     const {previewId}=await previews.create({filePath:output.path},item.output.sha256);
     response.previewId=previewId;
    }
-   if(request.delivery==='page'){
+   if(request.delivery==='page'||batch){
     const results=[];
     for(const [index,call] of calls.entries()){
      if(!call.result)continue;
@@ -249,10 +274,21 @@ export function createCanvasRestyles(service,previews){
      try{results.push({call,image:formal??await readCandidate(service,request,call),formal});}
      catch(error){response.calls[index].reason=[response.calls[index].reason,error.message].filter(Boolean).join('。');}
     }
-    response.candidates=await savePageResult(service,request,response,results);
+    if(request.delivery==='page')response.candidates=await savePageResult(service,request,response,results);
+    else response.candidates=results.map(({call,formal})=>({id:call.id,sha256:call.result.sha256,sourceFilePath:formal?.path??call.result.path,
+     skillStatus:formal?'accepted':call.historical_return||call.status==='accepted'?'historical':call.status,reason:call.review?.note??call.resolution_note??null}));
    }
    return response;
   });
+ }
+ async function batchImage(batchId,requestId,callId,formal){
+  const request=await load(requestId);
+  if(!request||request.batchId!==batchId||request.delivery!=='file')throw service.editError('未找到原批次文件预览',404);
+  const {job,item}=jobMember(service,await readRestyleJob(service,request.manifestPath),request.stem);
+  const call=job.calls.find(call=>call.id===callId&&call.item_id===request.stem&&call.version===request.requirementVersion);
+  if(!call?.result||formal&&(item.active_call!==callId||item.requirement_version!==request.requirementVersion||item.status!=='accepted'))
+   throw service.editError('该原调用当前未提供此文件版本',404);
+  return formal?readFormal(service,request,job,item,call):readCandidate(service,request,call);
  }
  async function adopt({projectId,pageId,candidateId,expectedSelectionId}){
   if(![projectId,pageId,candidateId].every(id=>typeof id==='string'&&idPattern.test(id))||
@@ -264,7 +300,7 @@ export function createCanvasRestyles(service,previews){
    if(state.selection?.candidateId===candidateId)return structuredClone(project);
    if((state.selection?.candidateId??null)!==expectedSelectionId)throw service.editError('当前已采用视觉稿发生变化，请刷新、核对后再采用',409);
    const bytes=await matchedArtifact(service,{path:join(service.directory(projectId),candidate.file),sha256:candidate.sha256},{limit:imageLimit,label:'已归档的视觉稿 PNG'});
-   const referenceId=stableId([projectId,candidateId,'structure']),file=`references/${referenceId}.png`;
+   const referenceId=restyleId([projectId,candidateId,'structure']),file=`references/${referenceId}.png`;
    await keepProjectFile(service,projectId,file,bytes);
    const visualDrafts=structuredClone(project.visualDrafts),plan=structuredClone(project.referencePlanning??{references:[],requests:[],versions:[],approvals:[],draft:null});
    const confirmedAt=new Date().toISOString(),existing=plan.references.find(ref=>ref.id===referenceId);
@@ -284,5 +320,5 @@ export function createCanvasRestyles(service,previews){
    return service.save(projectId,{canvasRestyle:{visualDrafts,referencePlanning:plan,targets:page.instances.map(layer=>layer.id)}},revision);
   });
  }
- return {start,sync,adopt};
+ return {start,sync,adopt,batchImage,styleEvidence:path=>imageEvidence(service,path)};
 }

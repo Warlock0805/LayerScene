@@ -134,9 +134,10 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 #saved-style-references .saved-style-reference-card img{display:block;height:104px;border-radius:4px}
 #saved-style-references .saved-style-reference-card label{margin:4px 0}
 #global-style-library .modal-card{width:min(720px,100%)}
-#canvas-batch-overview .modal-card{width:min(680px,100%);overflow-wrap:anywhere}
-#canvas-batch-items{display:grid;gap:10px;padding:0;list-style:none}
-#canvas-batch-items li{padding:12px;border:1px solid var(--line,#334155);border-radius:8px}
+#canvas-batch-overview .modal-card,#canvas-restyle-batch .modal-card{width:min(680px,100%);overflow-wrap:anywhere}
+#canvas-batch-items,#canvas-restyle-batch-items{display:grid;gap:10px;padding:0;list-style:none}
+#canvas-batch-items li,#canvas-restyle-batch-items li{padding:12px;border:1px solid var(--line,#334155);border-radius:8px}
+#canvas-restyle-batch-items button{margin:0 6px 6px 0}
 #canvas-batch-items li span{display:inline-block;margin-inline-start:12px}
 #canvas-batch-items li p{margin:6px 0}
 #canvas-batch-button{margin-block:6px}

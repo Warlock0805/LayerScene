@@ -35,7 +35,7 @@ export function canvasTarget(origin,canvasUrl){
   throw new Error('请提供当前本机叠境服务的完整画布地址。');
  for(const [key,value] of url.searchParams){
   const valid=key==='componentId'?/^C\d{2,3}$/.test(value):isId.test(value);
-  if(!['canvas','projectId','pageId','canvasPreview','canvasBatch','componentSource','componentRevision','componentId'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
+  if(!['canvas','projectId','pageId','canvasPreview','canvasBatch','canvasRestyleBatch','componentSource','componentRevision','componentId'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
    throw new Error('叠境画布地址的工程或界面定位无效，请重新核对。');
  }
  const projectId=url.searchParams.get('projectId'),pageId=url.searchParams.get('pageId');
@@ -72,6 +72,7 @@ export async function useSingleImage(origin,args,api){
   if(sourceKind!==undefined||materialsDirectory!==undefined||fileName!==undefined)throw new Error('临时预览请选择已经保存在本机的文件。');
   const result=await api('/api/canvas/preview',{filePath},{},signal);
   url.searchParams.delete('canvasBatch');
+  url.searchParams.delete('canvasRestyleBatch');
   url.searchParams.set('canvasPreview',result.previewId);
   return {...result,url:url.href};
  }
@@ -79,6 +80,7 @@ export async function useSingleImage(origin,args,api){
  const result=await api('/api/canvas/single-image',{filePath,operationId,projectId,pageId,createProject,sourceKind,fileName,materialsDirectory},{},signal);
  url.searchParams.delete('canvasPreview');
  url.searchParams.delete('canvasBatch');
+ url.searchParams.delete('canvasRestyleBatch');
  clearCanvasComponentLocation(url,result.projectId,result.pageId);
  url.searchParams.set('projectId',result.projectId);
  url.searchParams.set('pageId',result.pageId);

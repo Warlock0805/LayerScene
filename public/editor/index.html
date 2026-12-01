@@ -61,6 +61,16 @@
   <div class="modal-actions"><button id="canvas-batch-close" type="button">返回画布</button><button id="canvas-batch-start" class="primary" type="button" hidden>开始导入</button></div>
  </section>
 </div>
+<div id="canvas-restyle-batch" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="canvas-restyle-batch-title" hidden>
+ <section class="card modal-card">
+  <h2 id="canvas-restyle-batch-title">整批换风格</h2>
+  <p id="canvas-restyle-batch-scope"></p>
+  <p id="canvas-restyle-batch-summary"></p>
+  <p id="canvas-restyle-batch-feedback" role="status"></p>
+  <ol id="canvas-restyle-batch-items"></ol>
+  <div class="modal-actions"><button id="canvas-restyle-batch-close" type="button">返回画布</button><button id="canvas-restyle-batch-refresh" type="button">核对原批次</button></div>
+ </section>
+</div>
 <main id="editor" hidden>
   <aside class="layers">
     <nav id="workflow-navigation" aria-label="主工作区"><h2>工作区</h2><button id="visual-button" aria-label="界面设计" disabled>界面设计</button><button id="generation-button" aria-label="组件制作" disabled>组件制作</button></nav>

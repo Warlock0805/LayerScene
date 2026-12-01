@@ -7,6 +7,7 @@ import {canvasContextTool,readCanvasContext,singleImageTool,useSingleImage} from
 import {componentObservationTool,useComponentObservation} from './component-observation.mjs';
 import {canvasBatchImagesTool,useCanvasBatchImages} from './canvas-batch-images.mjs';
 import {singleRestyleTool,useSingleRestyle} from './canvas-restyle.mjs';
+import {batchRestyleTool,useBatchRestyle} from './canvas-batch-restyle.mjs';
 
 const scopeIndex=process.argv.indexOf('--scope');
 const scopePath=scopeIndex<0?process.env.LAYERSCENE_PLUGIN_SCOPE:process.argv[scopeIndex+1];
@@ -371,6 +372,7 @@ async function call(name,args={}){
  if(name===componentObservationTool.name)return useComponentObservation(origin,args,api);
  if(name===canvasBatchImagesTool.name)return useCanvasBatchImages(origin,args,api);
  if(name===singleRestyleTool.name)return useSingleRestyle(origin,args,api);
+ if(name===batchRestyleTool.name)return useBatchRestyle(origin,args,api);
  if(existingAssets){
   if(name==='layerscene_read_workflow'){
    if(Object.keys(args).length)throw new Error('已有素材入口不接受范围覆盖');
@@ -425,7 +427,7 @@ async function dispatch(method,params={}){
  switch(method){
   case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.6'}};
   case 'ping':return {};
-  case 'tools/list':return {tools:[...(existingAssets?workflowDefinitions:definitions),canvasOpenTool,canvasContextTool,singleImageTool,canvasBatchImagesTool,singleRestyleTool,componentObservationTool]};
+  case 'tools/list':return {tools:[...(existingAssets?workflowDefinitions:definitions),canvasOpenTool,canvasContextTool,singleImageTool,canvasBatchImagesTool,singleRestyleTool,batchRestyleTool,componentObservationTool]};
   case 'tools/call':try{const value=await call(params.name,params.arguments);return {content:[{type:'text',text:params.name==='layerscene_delivery_asset'?'已读取冻结原图分段':JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}
   case 'resources/list':return {resources:[{uri:panelUri,name:existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
   case 'resources/read':if(params.uri!==panelUri)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};

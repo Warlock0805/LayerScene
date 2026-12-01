@@ -56,6 +56,7 @@ import {canvasSourceContext,createCanvasFilePreviews,importSingleCanvasImage,rem
 import {createCanvasComponentObservation} from './canvas-component-observation.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
+import {createCanvasBatchRestyles} from './canvas-batch-restyle.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
@@ -72,6 +73,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews);
   const canvasBatchImages=createCanvasBatchImages(service);
   const canvasRestyles=createCanvasRestyles(service,canvasFilePreviews);
+  const canvasBatchRestyles=createCanvasBatchRestyles(service,canvasRestyles,canvasBatchImages);
   root=service.root;
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
@@ -1530,6 +1532,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/canvas/restyle/start'&&req.method==='POST')return send(200,await canvasRestyles.start(body));
       if(url.pathname==='/api/canvas/restyle/sync'&&req.method==='POST')return send(200,await canvasRestyles.sync(body));
       if(url.pathname==='/api/canvas/restyle/adopt'&&req.method==='POST')return send(200,await canvasRestyles.adopt(body));
+      const batchRestyle=url.pathname.match(/^\/api\/canvas\/restyle\/batches\/(start|sync)$/);
+      if(batchRestyle&&req.method==='POST')return send(200,await canvasBatchRestyles[batchRestyle[1]](body));
+      const restyleImage=url.pathname.match(/^\/api\/canvas\/restyle\/batches\/([^/]+)\/images\/([^/]+)\/([a-f0-9]{32})$/);
+      if(restyleImage&&req.method==='GET'){
+        const {bytes}=await canvasBatchRestyles.image(restyleImage[1],restyleImage[2],restyleImage[3],url.searchParams.get('formal')==='1');
+        return send(200,bytes,'image/png');
+      }
       if(url.pathname==='/api/canvas/save-attachment'&&req.method==='POST')return send(200,await saveCanvasAttachment(service,body));
       if(url.pathname==='/api/canvas/context'&&req.method==='GET')return send(200,await canvasSourceContext(service,{projectId:url.searchParams.get('projectId'),pageId:url.searchParams.get('pageId')}));
       if(url.pathname==='/api/canvas/materials-directory'&&req.method==='POST')return send(200,await rememberCanvasMaterialsDirectory(service,body));

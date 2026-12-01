@@ -40,3 +40,11 @@ description: 用户在 Codex 聊天中选中 @叠境，打开叠境工程或界�
 2. 读取 `change-ui-style` 的单图准备、提示词、看图验收和额度规则。在用户确认的素材位置按 skill 原目录约定初始化 schema-5 图片清单，准备本页的同名提示词。尚无明确风格参考时，按原 skill 处理风格依据。清单与输入、提示词和风格参考核对后，在原 skill 首次 `begin` 前调用 `layerscene_single_restyle` 的 `action:"start"`，传 `manifestPath`、`stem`、`sourcePath`、`styleReferencePath`、`instructions`。指定界面时传 `delivery:"page"` 与核对后的完整 `canvasUrl`。在聊天中保留返回的 `requestId`，用于原任务所有回接和续跑。
 3. 通过原 skill 的 `begin`、`return-result`、`review`、`sync-components` 和 `mark accepted` 管理调用、候选、审查、同名 `.components.json` 与正式 PNG。按原 skill 解决失败或未知结果，并保留原调用记录。其间可以用 `action:"sync"` 与原 `requestId` 回接待审稿及实际失败原因。按原权威记录报告状态。再次收到或者恢复同一结果时沿原请求核对。
 4. 正式晋级后再次 `sync`。文件交付可传当前核对过的 `canvasUrl`，在聊天交付 `files.formal.path`，用返回的 `url` 在右侧查看临时预览。界面交付用「界面换风格候选」中的「刷新候选」查看原页结果。若用户已在其他界面，将原页和 `originalPageUrl` 作为返回入口，按用户要求打开原页。在右侧打开原图、核对后由用户点「采用为视觉依据」。
+
+## 整批换风格
+
+1. 加载 `change-ui-style`，按本轮要求核对实际源图、取图范围、风格参考和用户批准的调用额度。在已确认素材目录使用原脚本建立一份 schema-5 图片制作清单。包含子目录时使用原脚本的 `--recursive`。同一界面族的底图、变体、弹窗和差异按原 skill 登记。聊天附件先在确认的位置保存原字节，再交给原 skill。
+2. 按指令确定交付。单纯换风格或只出 PNG 时采用默认文件交付。明确要在工程中接收候选时，先用已确认的原图导入批次建立或复用界面，或核对每个指定的已有页面和源图版本。在首次 `begin` 前调用 `layerscene_batch_restyle` 的 `action:"start"`，传 `manifestPath` 和本轮 `instructions`。界面交付再传 `delivery:"page"`、实际 `canvasUrl`，以及原导入 `importOperationId` 或逐图 `targets`。逐图对象使用原 `stem`、`pageId` 和可选的 `sourceVersionId`。目标待核对时先确认具体工程和界面。
+3. 保留返回的 `batchId`。向用户核对 `scope`、`items` 和 `workItems`，可用返回的 `url` 在当前聊天右侧打开总览。同字节图片对应 `workItems` 中的一项，`items` 中的 `workStem` 指向该项。若原清单包含同字节副本，按原 skill 将依赖统一到实际制作的 `stem`。正式交付按制作项核对，重复来源沿 `workStem` 查看相同结果。
+4. 使用原脚本的 `check`、`summary`、`ready` 续跑，核对 `workItems` 中的 `stem` 和 `requirementVersion`。先查询未决调用及审查已有候选，再按实际底图依赖和用户批准提交。原脚本负责 `begin`、`return-result`、`review`、`sync-components`、正式晋级及失败处理。`duplicateCalls` 有记录时，先用原 skill 核对该来源的调用归属。
+5. 使用 `action:"sync"` 传原 `batchId`，或在右侧点「核对原批次」。聊天按各项返回的 `files.formal.path` 和 `files.components.path` 交付正式目录本级或子目录中的文件。右侧可逐来源查看候选和正式稿、返回总览及打开关联界面。由用户在原界面的「界面换风格候选」选用正式稿，再通过「查看原换风格批次」核对采用版本。切换界面后沿原 `batchId` 回接，`canvasUrl` 提供总览返回时的画布背景。

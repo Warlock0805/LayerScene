@@ -53,6 +53,7 @@ export async function useSingleRestyle(origin,args,api){
  const preview=target?.url??new URL(origin);
  if(!target)preview.searchParams.set('canvas',randomUUID());
  preview.searchParams.delete('canvasBatch');
+ preview.searchParams.delete('canvasRestyleBatch');
  preview.searchParams.set('canvasPreview',result.previewId);
  return {...result,url:preview.href};
 }

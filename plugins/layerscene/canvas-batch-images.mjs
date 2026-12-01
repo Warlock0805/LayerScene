@@ -40,6 +40,7 @@ export async function useCanvasBatchImages(origin,args,api){
  else if(action==='state')result=await api(path+(projectId?'?'+new URLSearchParams({projectId}):''),undefined,{},signal);
  else result=await api(path+'/'+action,{projectId,itemId,materialsDirectory},{},signal);
  url.searchParams.delete('canvasPreview');
+ url.searchParams.delete('canvasRestyleBatch');
  url.searchParams.set('canvasBatch',operationId);
  clearCanvasComponentLocation(url,result.projectId??projectId,result.pageId??null);
  if(result.projectId)url.searchParams.set('projectId',result.projectId);

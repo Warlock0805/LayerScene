@@ -198,6 +198,16 @@ test('原导入复用页接收切页后的整批回执，采用的具体版本�
  assert.equal(view.location.searchParams.get('pageId'),targetPage);
  const second=project.visualDrafts.candidates.find(row=>row.pageId===targetPage);
  assert.deepEqual((await f.call('/api/projects/'+projectId+'/visual-original-images/'+second.id)).value,popupBytes);
+ const componentBatch={projectId,batchId:randomUUID()};
+ const prepared=await f.call('/api/canvas/component-batches/prepare',{...componentBatch,importOperationId:operationId});
+ assert.equal(prepared.status,200);
+ assert.deepEqual(Object.fromEntries(prepared.value.workItems.map(item=>[item.pageId,[item.source.kind,item.analysisTarget.sourceSha256]])),{
+  [pageId]:['selected-visual',sha256(baseBytes)],[targetPage]:['original',popup.source.sha256]
+ });
+ await view.click('#canvas-restyle-select-'+second.id);
+ assert.match(view.$('#canvas-restyle-feedback').textContent,/已采用/);
+ const resumed=await f.call('/api/canvas/component-batches/state?'+new URLSearchParams(componentBatch));
+ assert.deepEqual(resumed.value.workItems.map(item=>item.analysisTarget),prepared.value.workItems.map(item=>item.analysisTarget));
 });
 
 test('同一来源的多个依赖 stem 需要原 skill 核对，批次不会保存新调用',async t=>{

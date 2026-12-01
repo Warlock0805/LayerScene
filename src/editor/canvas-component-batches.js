@@ -1,0 +1,202 @@
+import {randomUUID} from 'node:crypto';
+import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
+import {join,relative} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {validId} from './canvas-sources.js';
+
+export function createCanvasComponentBatches(service,observations,production,imports){
+ const directory=join(service.root,'.canvas-component-batches'),active=new Map();
+ const invalid=(message,status=400)=>service.editError(message,status);
+ function path(projectId,batchId){
+  if(!validId(projectId)||!validId(batchId))throw invalid('请核对组件批次所属的工程与批次标识');
+  return join(directory,projectId,batchId+'.json');
+ }
+ async function load(projectId,batchId){
+  try{return JSON.parse(await readFile(path(projectId,batchId),'utf8'));}
+  catch(error){if(error.code==='ENOENT')return null;throw error;}
+ }
+ async function required(projectId,batchId){
+  const batch=await load(projectId,batchId);
+  if(!batch)throw invalid('找不到原组件批次，请核对聊天中的批次标识',404);
+  return batch;
+ }
+ async function persist(record){
+  const target=path(record.projectId,record.batchId),folder=join(directory,record.projectId);
+  await mkdir(folder,{recursive:true});
+  const temporary=join(folder,randomUUID()+'.tmp');
+  try{await writeFile(temporary,JSON.stringify(record),{flag:'wx'});await rename(temporary,target);}
+  finally{await rm(temporary,{force:true});}
+ }
+ async function exclusive(projectId,batchId,action){
+  const key=path(projectId,batchId);
+  const task=(active.get(key)??Promise.resolve()).catch(()=>{}).then(action);
+  active.set(key,task);
+  try{return await task;}finally{if(active.get(key)===task)active.delete(key);}
+ }
+ function choices(selections,required=false){
+  if(!Array.isArray(selections)||selections.length>500||required&&!selections.length||
+   selections.some(item=>!validId(item?.pageId)||item.sourceVersionId!=null&&!validId(item.sourceVersionId))||
+   new Set(selections.map(item=>item.pageId)).size!==selections.length)
+   throw invalid('请明确每个界面及其组件分析所用的图片版本');
+  return selections.map(({pageId,sourceVersionId})=>({pageId,sourceVersionId:sourceVersionId??null}));
+ }
+ async function analysisView(record,item){
+  if(item.id!==item.workItemId)return {...item,status:item.workItemId?'reused':'needs-attention'};
+  if(!item.source)return {...item,status:'needs-attention'};
+  try{
+   const {target:analysisTarget,list,listFileStatus}=await observations.prepare({
+    projectId:record.projectId,pageId:item.pageId,sourceVersionId:item.source.id
+   });
+   const filePath=analysisTarget.filePath;
+   if(filePath!==item.filePath||analysisTarget.sourceSha256!==item.source.sha256)
+    throw invalid('原请求绑定的源图路径或摘要已变化，请核对原文件',409);
+   const status=!list?'needs-analysis':listFileStatus!=='verified'?'needs-attention':!list.rows.length?'empty':'ready';
+   const reason=status==='needs-attention'?'原权威清单文件已变化或暂不可用，请先在原聊天核对。':null;
+   const productionTarget=status==='ready'?{
+    projectId:record.projectId,pageId:item.pageId,sourceVersionId:item.source.id,
+    sourceSha256:item.source.sha256,filePath,revisionId:list.id,listPath:list.filePath,
+    listSha256:list.listSha256,listVersion:list.version,componentIds:list.rows.map(row=>row.id)
+   }:null;
+   return {...item,analysisTarget,list,listFileStatus,status,reason,productionTarget};
+  }catch(error){
+   if(!error.status)throw error;
+   return {...item,status:'needs-attention',reason:error.message};
+  }
+ }
+ async function viewItem(record,item){
+  const result=await analysisView(record,item);
+  const entry=record.productionItems?.find(value=>value.memberId===item.id);
+  if(!entry)return {...result,runs:[]};
+  const {target,requestId,error,outputDirectory}=entry;
+  const {runs}=requestId?await production.state({...target,componentRevision:target.revisionId}):{runs:[]};
+  const run=runs.find(value=>value.requestId===requestId);
+  const reason=run?.authorityError??error??(!run?result.reason:null);
+  const status=reason||run?.members.some(member=>member.status==='needs-attention')?'needs-attention':
+   run?.members.every(member=>member.status==='qualified')?'qualified':
+    run?.members.some(member=>member.status==='in-progress')?'in-progress':
+     run?'pending':'awaiting-registration';
+  return {...result,status,reason,analysisIssue:result.reason,approvedTarget:target,outputDirectory,runs:run?[run]:[]};
+ }
+ async function view(record){
+  const items=[];
+  for(const item of record.members)items.push(await viewItem(record,item));
+  const {batchId,projectId,importOperationId,createdAt,approval=null}=record;
+  return {batchId,projectId,importOperationId,createdAt,approval,items,workItems:items.filter(item=>item.id===item.workItemId)};
+ }
+ function productionScope(record,items){
+  if(!Array.isArray(items)||!items.length||items.length>record.members.length||
+   items.some(item=>!validId(item?.memberId)||typeof item.outputDirectory!=='string'||!item.target)||
+   new Set(items.map(item=>item.memberId)).size!==items.length)
+   throw invalid('请提供整批已确认成员、原图级目录与各图冻结的制作目标');
+  return items.map(({memberId,target,outputDirectory})=>({memberId,target,outputDirectory}));
+ }
+ async function checkApproval(record,confirmation){
+  const targets=record.productionItems.map(item=>item.target);
+  if(record.approval&&!isDeepStrictEqual(record.approval,confirmation)||confirmation.entries.length!==targets.length||
+   !targets.every(target=>confirmation.entries.some(entry=>!relative(entry.component_list_path,target.listPath)&&
+    entry.component_list_sha256===target.listSha256&&entry.revision===target.listVersion)))
+   throw invalid('图级目录须使用同一份整批确认回执，原清单、实际成员与修订须符合该回执',409);
+  if(!record.approval){record.approval=confirmation;await persist(record);}
+ }
+ async function start({projectId,batchId,items}){
+  return exclusive(projectId,batchId,async()=>{
+   const record=await required(projectId,batchId),scope=productionScope(record,items);
+   if(record.productionItems){
+    if(!isDeepStrictEqual(scope,productionScope(record,record.productionItems)))
+     throw invalid('制作批次已有冻结的原确认范围，请沿用原成员、图版、清单和目录',409);
+   }else{
+    const paths=new Set();
+    for(const entry of scope){
+     const member=record.members.find(item=>item.id===entry.memberId&&item.workItemId===item.id);
+     const current=member&&await analysisView(record,member),target=current?.productionTarget;
+     if(!target||!isDeepStrictEqual(target,entry.target))
+      throw invalid('制作范围须使用本批次已核对的来源和原权威清单，请重新核对整批范围',409);
+     const key=process.platform==='win32'?target.listPath.toLowerCase():target.listPath;
+     if(paths.has(key))throw invalid('整批确认中同一份权威清单只能登记一次',409);
+     paths.add(key);
+    }
+    record.productionItems=scope;
+    await persist(record);
+   }
+   for(const entry of record.productionItems){
+    if(entry.requestId)continue;
+    try{
+     const {requestId}=await production.start(entry,{checkConfirmation:value=>checkApproval(record,value)});
+     entry.requestId=requestId;delete entry.error;
+    }catch(error){
+     if(!error.status)throw error;
+     entry.error=error.message;
+    }
+    await persist(record);
+   }
+   return view(record);
+  });
+ }
+ async function sync({projectId,batchId,memberId}){
+  return exclusive(projectId,batchId,async()=>{
+   const record=await required(projectId,batchId);
+   const entries=(record.productionItems??[]).filter(item=>item.requestId&&(!memberId||item.memberId===memberId));
+   if(memberId&&!entries.length)throw invalid('该成员暂无已登记的原制作请求',404);
+   for(const entry of entries){
+    try{await production.sync(entry);delete entry.error;}
+    catch(error){if(!error.status)throw error;entry.error=error.message;}
+   }
+   if(entries.length)await persist(record);
+   return view(record);
+  });
+ }
+ async function prepare({projectId,batchId,importOperationId, selections=[]}){
+  if(importOperationId!==undefined&&!validId(importOperationId))throw invalid('请指定已确认的原图导入批次');
+  const selection=choices(selections,!importOperationId),request={importOperationId:importOperationId??null,selections:selection};
+  return exclusive(projectId,batchId,async()=>{
+   const prior=await load(projectId,batchId);
+   if(prior){
+    if(!isDeepStrictEqual(prior.request,request))throw invalid('组件批次已有冻结的成员和来源版本，请沿原标识读取',409);
+    return view(prior);
+   }
+   const project=await service.readCanvasProject(projectId);
+   const selected=new Map(selection.map(({pageId,sourceVersionId})=>[pageId,sourceVersionId]));
+   const imported=importOperationId&&await imports.state({projectId,operationId:importOperationId});
+   if(imported&&!imported.batchId)throw invalid('请先完成原图批次导入',409);
+   if(imported&&selection.some(item=>!imported.items.some(entry=>entry.pageId===item.pageId&&entry.pageAvailable)))
+    throw invalid('所选图片版本须属于导入批次中的可用界面',409);
+   const entries=imported?imported.items:selection.map(({pageId})=>{
+    const page=project.pages.find(item=>item.id===pageId);
+    return {id:randomUUID(),pageId,pageName:page?.name,name:page?.name??pageId,pageAvailable:!!page};
+   });
+   const members=[],seen=new Map();
+   for(const {id,name,pageId,pageName,pageAvailable,filePath,sourcePath,error} of entries){
+    const item={id,name,pageId:pageId??null,pageName:pageName??null,importPath:filePath??sourcePath??null,
+     workItemId:null,source:null};
+    members.push(item);
+    if(!pageAvailable){
+     item.reason=error??(pageId?'原界面当前不可用。':'来源尚未导入，无法按图版识别组件。');
+     continue;
+    }
+    if(seen.has(pageId)){item.workItemId=seen.get(pageId);continue;}
+    seen.set(pageId,id);item.workItemId=id;
+    try{
+     const prepared=await observations.prepare({projectId,pageId,sourceVersionId:selected.get(pageId)});
+     item.source=prepared.source;item.filePath=prepared.filePath;
+    }catch(error){
+     if(!error.status)throw error;
+     item.reason=error.message;
+    }
+   }
+   const record={projectId,batchId,importOperationId:request.importOperationId,request,members,createdAt:new Date().toISOString()};
+   await persist(record);
+   return view(record);
+  });
+ }
+ async function state({projectId,batchId}){
+  if(batchId)return view(await required(projectId,batchId));
+  if(!validId(projectId))throw invalid('请核对组件批次所属的工程');
+  await service.readCanvasProject(projectId);
+  const names=await readdir(join(directory,projectId)).catch(error=>{if(error.code==='ENOENT')return [];throw error;});
+  const batches=await Promise.all(names.filter(name=>name.endsWith('.json')&&validId(name.slice(0,-5))).map(name=>load(projectId,name.slice(0,-5))));
+  return {projectId,batches:batches.filter(Boolean).map(record=>({batchId:record.batchId,createdAt:record.createdAt,
+   importOperationId:record.importOperationId,names:record.members.map(item=>item.name)
+  })).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))};
+ }
+ return {prepare,state,start,sync};
+}

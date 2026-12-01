@@ -61,6 +61,15 @@
   <div class="modal-actions"><button id="canvas-batch-close" type="button">返回画布</button><button id="canvas-batch-start" class="primary" type="button" hidden>开始导入</button></div>
  </section>
 </div>
+<div id="canvas-component-batches" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="canvas-component-batches-title" hidden>
+ <section class="modal-card">
+  <h2 id="canvas-component-batches-title">组件批次</h2>
+  <p id="canvas-component-batch-approval"></p>
+  <p id="canvas-component-batch-feedback" role="status"></p>
+  <ol id="canvas-component-batch-items"></ol>
+  <div class="modal-actions"><button id="canvas-component-batch-list" type="button" hidden>批次列表</button><button id="canvas-component-batches-refresh" type="button">刷新列表</button><button id="canvas-component-batches-close" type="button">返回画布</button></div>
+ </section>
+</div>
 <div id="canvas-restyle-batch" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="canvas-restyle-batch-title" hidden>
  <section class="card modal-card">
   <h2 id="canvas-restyle-batch-title">整批换风格</h2>
@@ -77,6 +86,7 @@
     <nav id="workspace-context-tools" aria-label="当前画布工具"><button id="workspace-import-image" type="button">添加图片图层</button><button id="reference-button" aria-label="组件分析" disabled>组件分析</button><button id="style-button" aria-label="风格管理" disabled>风格</button><button id="assets-button" aria-label="素材管理" disabled>素材与参考</button><button id="task-recovery-button" aria-label="任务中心" disabled>任务</button><button id="batch-tasks-button" type="button" aria-controls="batch-task-management">批量任务</button><button id="workspace-chat" type="button" hidden>组件制作聊天</button></nav>
     <div class="sidebar-tools" role="region" aria-label="页面与图层" tabindex="0">
     <button id="canvas-batch-button" type="button" hidden>聊天导入批次</button>
+    <button id="canvas-component-batches-button" type="button" hidden>组件批次</button>
     <details id="canvas-materials" hidden><summary>素材目录与原始来源</summary><label>工程素材目录<input id="canvas-materials-directory" type="text" placeholder="已有本机目录的完整路径"></label><button id="canvas-materials-save" type="button">保存素材目录</button><p>界面原始来源 <span id="canvas-materials-source"></span></p><p id="canvas-materials-feedback" role="status"></p></details>
     <details id="canvas-restyle" hidden><summary>界面换风格候选</summary><button id="canvas-restyle-refresh" type="button">刷新候选</button><p id="canvas-restyle-feedback" role="status"></p><div id="canvas-restyle-candidates"></div></details>
     <h2>界面与进度</h2><label class="page-sort-control">页面排序<select id="page-sort"><option value="created">按页面创建时间</option><option value="name">按页面名称</option></select></label><nav id="page-list" aria-label="工程页面"></nav><div class="page-actions"><button id="batch-import-button" aria-expanded="false">批量导入为新界面</button><button id="new-page-button">新建页面</button><button id="batch-delete-pages">删除页面</button></div>

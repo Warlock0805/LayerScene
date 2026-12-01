@@ -21,19 +21,19 @@ import {fixtureProductionReview} from '../../test-support/production-review.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
-async function fixture(t,{routing=false,allowSubmit=true,role='component-production',receipt={receipt:'受控宿主已接收'},projectFileIO}={}){
+async function fixture(t,{canvas=false,routing=false,allowSubmit=true,role='component-production',receipt={receipt:'受控宿主已接收'},projectFileIO}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-plugin-')),envelopes=[],threadId='00000000-0000-0000-0000-000000000092';
  const running=await startTestServer(()=>createEditorServer({root,service:new ProjectService(root,{projectFileIO}),codex:{routing,threadId,timeoutMs:80,transport:{async submit(envelope){envelopes.push(envelope);return receipt;}}}}));
  t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true});});
  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body)=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token},body:body===undefined?undefined:JSON.stringify(body)});return r.headers.get('content-type')?.startsWith('image/')?Buffer.from(await r.arrayBuffer()):r.json();};
  let p=await call('/api/projects',{name:'入口能力验收',width:128,height:128});p=await call(`/api/projects/${p.id}/text`,{content:'原始文字'});
- const scope={origin:running.origin,projectId:p.id,pageId:p.pages[0].id,instanceId:p.pages[0].instances[0].id,targetThreadId:threadId,role,allowSubmit},scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify(scope));
- return {...running,root,p,scope,call,envelopes,...plugin(t,scopePath)};
+ const scope={origin:running.origin,projectId:p.id,pageId:p.pages[0].id,instanceId:p.pages[0].instances[0].id,targetThreadId:threadId,role,allowSubmit},scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify(canvas?{mode:'canvas',origin:running.origin}:scope));
+ return {...running,root,p,scope,call,envelopes,...plugin(t,scopePath,{canvas})};
 }
 
-function plugin(t,scopePath,{timeoutMs=5000,script=resolve('plugins/layerscene/server.mjs'),env=process.env}={}){
- const args=scopePath?['--scope',scopePath]:[];
+function plugin(t,scopePath,{canvas=false,timeoutMs=5000,script=resolve('plugins/layerscene/server.mjs'),env=process.env}={}){
+ const args=scopePath?[canvas?'--canvas-config':'--scope',scopePath]:[];
  const child=spawn(process.execPath,[script,...args],{env,stdio:['pipe','pipe','pipe'],windowsHide:true}),pending=new Map();let id=0,stderr='';
  child.stderr.on('data',b=>stderr+=b);const lines=createInterface({input:child.stdout});lines.on('line',line=>{const value=JSON.parse(line);pending.get(value.id)?.(value);pending.delete(value.id);});child.on('close',code=>{for(const done of pending.values())done({error:{message:`适配进程退出 ${code}: ${stderr}`}});pending.clear();});
  t.after(()=>{lines.close();child.kill();});
@@ -50,10 +50,33 @@ test('MCP 入口读取限定工程与同一文字目标，并准确报告宿主�
  const resource=await f.rpc('resources/read',{uri:'ui://layerscene/canvas-v1.html'});assert.equal(resource.result.contents[0].mimeType,'text/html;profile=mcp-app');assert.match(resource.result.contents[0].text,/tools\/call/);
 });
 
+test('单工程范围只发布并调用范围内工具',async t=>{
+ for(const options of [{},{allowSubmit:false},{role:'interface-design'}]){
+  const f=await fixture(t,options);
+  const {result:{tools}}=await f.rpc('tools/list');
+  const names=tools.map(tool=>tool.name);
+  const allowed=['layerscene_read_target','layerscene_request_state'];
+  if(options.allowSubmit!==false&&!options.role)allowed.push('layerscene_submit_text_edit');
+  assert.deepEqual(names.sort(),allowed.sort());
+  const opened=await f.tool('layerscene_open_canvas');
+  assert.equal(opened.isError,true);
+  assert.match(opened.content[0].text,/范围/);
+  assert.equal((await f.tool('layerscene_single_image')).isError,true);
+ }
+});
+
 test('画布打开工具为同一编辑器提供独立的完整画布地址',async t=>{
- const f=await fixture(t);
+ const f=await fixture(t,{canvas:true});
  const tools=await f.rpc('tools/list');
  assert.ok(tools.result.tools.some(tool=>tool.name==='layerscene_open_canvas'));
+ assert.equal(tools.result.tools.some(tool=>tool.name==='layerscene_read_target'),false);
+ assert.equal((await f.tool('layerscene_read_target')).isError,true);
+ for(const entry of ['.mcp.json','mcp.json']){
+  const base=new URL('../../plugins/layerscene/',import.meta.url);
+  const {args}=JSON.parse(await readFile(new URL(entry,base),'utf8')).mcpServers.layerscene;
+  assert.deepEqual(args,['${PLUGIN_ROOT}/server.mjs','--canvas-config','${PLUGIN_ROOT}/canvas.json']);
+  assert.deepEqual(JSON.parse(await readFile(new URL('canvas.json',base),'utf8')),{mode:'canvas',origin:'http://127.0.0.1:4325/'});
+ }
  const blank=await f.tool('layerscene_open_canvas');
  const selected=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:f.p.pages[0].id});
  for(const result of [blank,selected])assert.equal(result.isError,undefined,JSON.stringify(result));
@@ -71,7 +94,7 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
 });
 
 test('聊天组件观察工具从画布定位冻结源图，登记清单并读取当前所选成员',async t=>{
- const f=await fixture(t),root=await realpath(f.root),filePath=join(root,'签到.png'),listPath=join(root,'签到(组件列表).md');
+ const f=await fixture(t,{canvas:true}),root=await realpath(f.root),filePath=join(root,'签到.png'),listPath=join(root,'签到(组件列表).md');
  const bytes=solidPng(120,80),list='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 签到面板 | 包含面板边框，排除按钮 | 透明PNG | panel |\n';
  await Promise.all([writeFile(filePath,bytes),writeFile(listPath,list)]);
  let {structuredContent:{url}}=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:f.p.pages[0].id});
@@ -99,7 +122,7 @@ test('聊天组件观察工具从画布定位冻结源图，登记清单并读�
 });
 
 test('聊天附件批次先展示范围，按原尺寸建页并从刷新后的总览打开复用界面',async t=>{
- const f=await fixture(t),materialsDirectory=await realpath(await mkdir(join(f.root,'素材'),{recursive:true}));
+ const f=await fixture(t,{canvas:true}),materialsDirectory=await realpath(await mkdir(join(f.root,'素材'),{recursive:true}));
  const files=[
   ['开始.png',solidPng(42,21)],['改名.png',solidPng(42,21)],
   ['继续.png',solidPng(22,51)],['坏图.png',Buffer.from('cannot decode as PNG')]
@@ -148,7 +171,7 @@ test('聊天附件批次先展示范围，按原尺寸建页并从刷新后的�
 });
 
 test('文件夹批次分别预览本级与子目录，沿冻结的成员导入并复用现有工程原图',async t=>{
- const f=await fixture(t),directory=join(f.root,'文件夹'),nested=join(directory,'灰态'),top=join(directory,'商店.png');
+ const f=await fixture(t,{canvas:true}),directory=join(f.root,'文件夹'),nested=join(directory,'灰态'),top=join(directory,'商店.png');
  await mkdir(nested,{recursive:true});
  const original=solidPng(37,18),different=solidPng(37,19),copy=join(nested,'商店副本.png');
  await Promise.all([writeFile(top,original),writeFile(join(nested,'商店.png'),different),writeFile(copy,original),
@@ -179,7 +202,7 @@ test('文件夹批次分别预览本级与子目录，沿冻结的成员导入�
 
 test('工程保存失败的原项独立重试，重复开始和回执保持原批次、界面与来源数量',async t=>{
  let rejectOnce=true;
- const f=await fixture(t,{projectFileIO:{async writeFile(path,content){
+ const f=await fixture(t,{canvas:true,projectFileIO:{async writeFile(path,content){
   const project=JSON.parse(content);
   if(rejectOnce&&project.pages.some(page=>page.name==='可修复')){
    rejectOnce=false;
@@ -217,7 +240,7 @@ test('工程保存失败的原项独立重试，重复开始和回执保持原�
 });
 
 test('从磁盘重开全部受阻的空画布批次，改正附件保存位置后仍在原工程原项建页',async t=>{
- const f=await fixture(t),filePath=join(f.root,'开场附件.png'),bytes=solidPng(24,39);
+ const f=await fixture(t,{canvas:true}),filePath=join(f.root,'开场附件.png'),bytes=solidPng(24,39);
  await writeFile(filePath,bytes);
  const {structuredContent:{url:canvasUrl}}=await f.tool('layerscene_open_canvas');
  const operationId=randomUUID(),name='layerscene_batch_images',materialsDirectory=join(f.root,'不可用');
@@ -250,7 +273,7 @@ test('从磁盘重开全部受阻的空画布批次，改正附件保存位置�
 });
 
 test('从空画布以指定单图开始，直接打开按原尺寸建立的唯一可编辑界面',async t=>{
- const f=await fixture(t),path=join(f.root,'开场.png'),bytes=solidPng(243,137);
+ const f=await fixture(t,{canvas:true}),path=join(f.root,'开场.png'),bytes=solidPng(243,137);
  await writeFile(path,bytes);
  const {structuredContent:blank}=await f.tool('layerscene_open_canvas');
  const args={action:'import',canvasUrl:blank.url,createProject:true,filePath:path,operationId:randomUUID()};
@@ -272,7 +295,7 @@ test('从空画布以指定单图开始，直接打开按原尺寸建立的唯�
 });
 
 test('现有工程按完整原字节复用改名图，同名异图保留独立界面和原文件',async t=>{
- const f=await fixture(t),first=join(f.root,'界面.png'),renamed=join(f.root,'改名.png'),secondDir=join(f.root,'另一个目录');
+ const f=await fixture(t,{canvas:true}),first=join(f.root,'界面.png'),renamed=join(f.root,'改名.png'),secondDir=join(f.root,'另一个目录');
  const original=solidPng(49,21),different=solidPng(33,17);
  await mkdir(secondDir);
  const second=join(secondDir,'界面.png');
@@ -298,7 +321,7 @@ test('现有工程按完整原字节复用改名图，同名异图保留独立�
 });
 
 test('可读附件按确认位置保存原字节，其他聊天可核对素材目录和原保存位置',async t=>{
- const f=await fixture(t),attachment=join(f.root,'附件.png'),directory=join(f.root,'素材'),nextDirectory=join(f.root,'后续素材');
+ const f=await fixture(t,{canvas:true}),attachment=join(f.root,'附件.png'),directory=join(f.root,'素材'),nextDirectory=join(f.root,'后续素材');
  const bytes=solidPng(40,31),occupied=solidPng(12,13);
  await Promise.all([mkdir(directory),mkdir(nextDirectory),writeFile(attachment,bytes)]);
  await writeFile(join(directory,'附件.png'),occupied);
@@ -333,7 +356,7 @@ test('可读附件按确认位置保存原字节，其他聊天可核对素材�
 });
 
 test('只查看 PNG 或组件清单时可预览文件并返回原画布，工程页数保持原状',async t=>{
- const f=await fixture(t),image=join(f.root,'交付.png'),list=join(f.root,'组件清单.md'),bytes=solidPng(51,25);
+ const f=await fixture(t,{canvas:true}),image=join(f.root,'交付.png'),list=join(f.root,'组件清单.md'),bytes=solidPng(51,25);
  await Promise.all([writeFile(image,bytes),writeFile(list,'# 组件清单\n- 确认按钮')]);
  const {structuredContent:target}=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:f.p.pages[0].id});
  const preview=async filePath=>{
@@ -360,7 +383,7 @@ test('只查看 PNG 或组件清单时可预览文件并返回原画布，工程
 });
 
 test('仅保存附件供聊天使用时，沿可读原件与确认目录交付文件而不新建工程',async t=>{
- const f=await fixture(t),path=join(f.root,'宿主文件.data'),directory=join(f.root,'已确认素材目录'),bytes=solidPng(41,21);
+ const f=await fixture(t,{canvas:true}),path=join(f.root,'宿主文件.data'),directory=join(f.root,'已确认素材目录'),bytes=solidPng(41,21);
  await Promise.all([writeFile(path,bytes),mkdir(directory)]);
  const args={action:'save-attachment',sourceKind:'attachment',filePath:path,fileName:'聊天原件.png',materialsDirectory:directory};
  const result=await f.tool('layerscene_single_image',args);
@@ -373,7 +396,7 @@ test('仅保存附件供聊天使用时，沿可读原件与确认目录交付�
 
 test('导入目标、原图或保存遇阻时保留工程，修复后可重试同一导入',async t=>{
  const operationId=randomUUID();let failWrite=false;
- const f=await fixture(t,{projectFileIO:{async writeFile(path,content){
+ const f=await fixture(t,{canvas:true,projectFileIO:{async writeFile(path,content){
   await writeFile(path,content);
   if(failWrite&&dirname(path)===join(f.root,operationId))throw Object.assign(new Error('模拟保存失败'),{code:'EIO'});
  }}});
@@ -436,10 +459,10 @@ test('缓存中的画布入口复用运行中的编辑器并按上次显式数�
 
  const copiedPlugin=join(temp,'cached-plugin'),scopePath=join(temp,'scope.json'),hook=join(temp,'cold-observer.mjs');
  await cp(new URL('../../plugins/layerscene/',import.meta.url),copiedPlugin,{recursive:true});
- await writeFile(scopePath,JSON.stringify({origin,projectId:project.id,pageId:project.pages[0].id,instanceId:randomUUID(),targetThreadId:'original-thread',role:'interface-design'}));
+ await writeFile(scopePath,JSON.stringify({origin,mode:'canvas'}));
  const code=`import {writeFileSync} from 'node:fs';import {resolve} from 'node:path';if(process.argv[1]&&resolve(process.argv[1])===${JSON.stringify(entry)})writeFileSync(${JSON.stringify(coldPid)},String(process.pid));`;
  await writeFile(hook,code);
- const client=plugin(t,scopePath,{script:join(copiedPlugin,'server.mjs'),timeoutMs:16000,env:{...env,LAYERSCENE_EDITOR_ROOT:'',NODE_OPTIONS:`--import=${pathToFileURL(hook).href}`}});
+ const client=plugin(t,scopePath,{canvas:true,script:join(copiedPlugin,'server.mjs'),timeoutMs:16000,env:{...env,LAYERSCENE_EDITOR_ROOT:'',NODE_OPTIONS:`--import=${pathToFileURL(hook).href}`}});
  const warm=await client.tool('layerscene_open_canvas');
  assert.equal(warm.isError,undefined,JSON.stringify(warm));
  await assert.rejects(readFile(coldPid),{code:'ENOENT'});
@@ -585,6 +608,14 @@ test('已有素材入口只展示指定页面、同一主聊天的双职责及�
  const scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify({...scope,origin:running.origin}));const f=plugin(t,scopePath);
  const list=await f.rpc('tools/list');
  assert.equal(list.result.tools[0].name,'layerscene_read_workflow');
+ assert.equal(list.result.tools.some(tool=>tool.name==='layerscene_open_canvas'),false);
+ assert.equal((await f.tool('layerscene_open_canvas')).isError,true);
+ const readonlyScopePath=join(root,'readonly-scope.json');
+ await writeFile(readonlyScopePath,JSON.stringify({...scope,origin:running.origin,allowSubmit:false,allowProjectBackup:false}));
+ const readonly=plugin(t,readonlyScopePath),readonlyTools=await readonly.rpc('tools/list');
+ assert.deepEqual(readonlyTools.result.tools.map(tool=>tool.name),['layerscene_read_workflow','layerscene_open_workflow']);
+ assert.equal((await readonly.tool('layerscene_start_assembly',{confirmed:true})).isError,true);
+ assert.equal((await readonly.tool('layerscene_prepare_delivery')).isError,true);
  const result=await f.tool('layerscene_read_workflow');
  assert.equal(result.isError,undefined,JSON.stringify(result));
  assert.equal(result.structuredContent.page.name,page.name);

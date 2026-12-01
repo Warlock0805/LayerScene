@@ -12,18 +12,26 @@ import {singleRestyleTool,useSingleRestyle} from './canvas-restyle.mjs';
 import {batchRestyleTool,useBatchRestyle} from './canvas-batch-restyle.mjs';
 import {batchComponentProductionTool,useBatchComponentProduction} from './canvas-component-batches.mjs';
 
-const scopeIndex=process.argv.indexOf('--scope');
+const scopeIndex=process.argv.indexOf('--scope'),canvasIndex=process.argv.indexOf('--canvas-config');
 const scopePath=scopeIndex<0?process.env.LAYERSCENE_PLUGIN_SCOPE:process.argv[scopeIndex+1];
-if(!scopePath)throw new Error('请使用 --scope 或 LAYERSCENE_PLUGIN_SCOPE 指定已批准的单工程范围文件');
-const scope=JSON.parse(await readFile(scopePath,'utf8')),origin=new URL(scope.origin??'http://127.0.0.1:4325/');
+const canvasPath=canvasIndex<0?undefined:process.argv[canvasIndex+1];
+if(scopeIndex>=0&&!scopePath||canvasIndex>=0&&!canvasPath||!scopePath&&!canvasPath||scopePath&&canvasPath)
+ throw new Error('请明确选择画布配置 --canvas-config 或已批准的单工程范围 --scope / LAYERSCENE_PLUGIN_SCOPE');
+const globalCanvas=Boolean(canvasPath);
+const config=JSON.parse(await readFile(canvasPath??scopePath,'utf8'));
+if(globalCanvas&&(config?.mode!=='canvas'||Object.keys(config).some(key=>key!=='mode'&&key!=='origin')))
+ throw new Error('全局画布配置须明确声明 canvas 模式及本机入口');
+const scope=globalCanvas?{}:config,origin=new URL(config.origin??'http://127.0.0.1:4325/');
 if(origin.protocol!=='http:'||origin.hostname!=='127.0.0.1'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)throw new Error('入口必须为本机 127.0.0.1 HTTP 服务');
 const validId=value=>typeof value==='string'&&/^[-\w]{1,128}$/.test(value);
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const validDigest=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
 const existingAssets=scope.mode==='existing-assets';
 if(scope.mode!==undefined&&!existingAssets)throw new Error('不支持此工程范围模式');
-for(const key of ['projectId','pageId','targetThreadId',...existingAssets?[]:['instanceId']])if(!validId(scope[key]))throw new Error(`范围缺少有效 ${key}`);
-if(!existingAssets&&!['interface-design','component-production'].includes(scope.role))throw new Error('范围需要明确界面设计或组件制作职责');
+if(!globalCanvas){
+ for(const key of ['projectId','pageId','targetThreadId',...existingAssets?[]:['instanceId']])if(!validId(scope[key]))throw new Error(`范围缺少有效 ${key}`);
+ if(!existingAssets&&!['interface-design','component-production'].includes(scope.role))throw new Error('范围需要明确界面设计或组件制作职责');
+}
 const workflow=scope.workflow;
 const workflowRoles=['planning','editing'];
 const coordinates=['x','y','width','height','rotation'];
@@ -348,6 +356,19 @@ const deliveryTools=[
  ['layerscene_delivery_state','按原标识查询已生成的正式交付',{exportId:{type:'string'}},true,({exportId})=>deliveryState(exportId)]
 ];
 for(const [name,description,properties,readOnlyHint] of deliveryTools)workflowDefinitions.push({name,description,inputSchema:{type:'object',properties,required:Object.keys(properties),additionalProperties:false},annotations:{readOnlyHint},_meta:{ui:{resourceUri:panelUri,visibility:['app']}}});
+const canvasTools=[
+ [canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[singleImageTool,useSingleImage],
+ [canvasBatchImagesTool,useCanvasBatchImages],[singleRestyleTool,useSingleRestyle],[batchRestyleTool,useBatchRestyle],
+ [componentObservationTool,useComponentObservation],[componentProductionTool,useComponentProduction],
+ [batchComponentProductionTool,useBatchComponentProduction],[openSkillResultsTool,openSkillResults]
+];
+const tools=globalCanvas?canvasTools.map(([tool])=>tool):existingAssets?workflowDefinitions.filter(({name})=>{
+ if(name==='layerscene_read_workflow'||name==='layerscene_open_workflow')return true;
+ if(name==='layerscene_delivery_state')return scope.allowProjectBackup===true;
+ if(deliveryTools.some(([delivery])=>delivery===name)&&name!=='layerscene_save_workflow')
+  return scope.allowSubmit===true&&scope.allowProjectBackup===true;
+ return scope.allowSubmit===true;
+}):definitions.filter(({name})=>name!=='layerscene_submit_text_edit'||scope.allowSubmit===true&&scope.role==='component-production');
 const cleanRequest=value=>{
  if(value.targetThreadId!==scope.targetThreadId||value.context?.projectId!==scope.projectId||value.context?.pageId!==scope.pageId||value.context?.instanceId!==scope.instanceId)throw new Error('原请求超出限定工程、文字目标或聊天范围');
  const {requestId,status,lastConfirmedStatus,reasonCode,response,error,application,source,text}=value;
@@ -369,16 +390,8 @@ async function requestState(requestId){
 }
 async function call(name,args={}){
  if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须为对象');
- if(name===canvasOpenTool.name)return openCanvas(origin,args);
- if(name===canvasContextTool.name)return readCanvasContext(origin,args,api);
- if(name===singleImageTool.name)return useSingleImage(origin,args,api);
- if(name===componentObservationTool.name)return useComponentObservation(origin,args,api);
- if(name===componentProductionTool.name)return useComponentProduction(origin,args,api);
- if(name===openSkillResultsTool.name)return openSkillResults(origin,args,api);
- if(name===canvasBatchImagesTool.name)return useCanvasBatchImages(origin,args,api);
- if(name===singleRestyleTool.name)return useSingleRestyle(origin,args,api);
- if(name===batchRestyleTool.name)return useBatchRestyle(origin,args,api);
- if(name===batchComponentProductionTool.name)return useBatchComponentProduction(origin,args,api);
+ if(!tools.some(tool=>tool.name===name))throw new Error('当前插件范围不提供此工具');
+ if(globalCanvas)return canvasTools.find(([tool])=>tool.name===name)[1](origin,args,api);
  if(existingAssets){
   if(name==='layerscene_read_workflow'){
    if(Object.keys(args).length)throw new Error('已有素材入口不接受范围覆盖');
@@ -433,10 +446,10 @@ async function dispatch(method,params={}){
  switch(method){
   case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.6'}};
   case 'ping':return {};
-  case 'tools/list':return {tools:[...(existingAssets?workflowDefinitions:definitions),canvasOpenTool,canvasContextTool,singleImageTool,canvasBatchImagesTool,singleRestyleTool,batchRestyleTool,componentObservationTool,componentProductionTool,batchComponentProductionTool,openSkillResultsTool]};
+  case 'tools/list':return {tools};
   case 'tools/call':try{const value=await call(params.name,params.arguments);return {content:[{type:'text',text:params.name==='layerscene_delivery_asset'?'已读取冻结原图分段':JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}
-  case 'resources/list':return {resources:[{uri:panelUri,name:existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
-  case 'resources/read':if(params.uri!==panelUri)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};
+  case 'resources/list':return {resources:globalCanvas?[]:[{uri:panelUri,name:existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
+  case 'resources/read':if(globalCanvas||params.uri!==panelUri)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};
   default:throw new Error('不支持此方法');
  }
 }

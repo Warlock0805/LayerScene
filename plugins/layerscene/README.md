@@ -45,7 +45,7 @@ STDIO MCP 服务继续提供单文字候选和已有素材交付的工具及 MCP
 node plugins/layerscene/server.mjs --scope .scratch/usability-and-integration/evidence/02-design-scope.json --call '{"name":"layerscene_read_target"}'
 ```
 
-不提供 `--call` 时使用逐行 JSON-RPC 的 MCP STDIO 协议。插件 `mcp.json` 启动 `${PLUGIN_ROOT}/server.mjs`，读取同目录的 `scope.json`。该文件保留历史工程的只读界面设计范围，当前读取返回工程已删除；后续实际操作须由管理者重新核对并冻结本次获授权的精确范围。缺少范围会明确停止，服务不自动选择工程。也可直接以 `--scope` 或 `LAYERSCENE_PLUGIN_SCOPE` 指定实际文件。
+不提供 `--call` 时使用逐行 JSON-RPC 的 MCP STDIO 协议。两个插件入口 `.mcp.json` 与 `mcp.json` 均用 `--canvas-config` 加载同目录的 `canvas.json`，供聊天打开完整画布并操作本机工程。单工程历史任务单独以 `--scope` 或 `LAYERSCENE_PLUGIN_SCOPE` 指定已批准的实际范围文件。`scope.json` 保留了一个历史工程的只读界面设计范围，当前读取返回工程已删除。
 
 ## 工具
 

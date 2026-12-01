@@ -2,7 +2,7 @@
   "mcpServers": {
     "layerscene": {
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/server.mjs", "--scope", "${PLUGIN_ROOT}/scope.json"],
+      "args": ["${PLUGIN_ROOT}/server.mjs", "--canvas-config", "${PLUGIN_ROOT}/canvas.json"],
       "cwd": "${PLUGIN_ROOT}"
     }
   }

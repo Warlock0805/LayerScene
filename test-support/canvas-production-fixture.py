@@ -23,7 +23,8 @@ if action == 'initialize':
                                      appearance='浅色主体', details='受控夹具边框',
                                      exclusions='排除签到数字', completion='仅采用可见范围',
                                      effects='边缘清晰，没有外发光'), effects_kind='none')
-    receipt = g.build_confirmation_receipt([(listing, 1)], evidence_ref='受控确认记录，不用于真实制作',
+    receipt = g.build_confirmation_receipt([(listing, 1), *((Path(path), 1) for path in sys.argv[7:])],
+                                           confirmed_at=1, evidence_ref='受控确认记录，不用于真实制作',
                                            confirmation_id='fixture-approval', output_policy=g.DIRECT_FIRST_POLICY)
     t.initialize(source, listing, output, receipt=receipt, owner=owner, run_id=run_id, call_limit=1,
                  phase_call_limits={'direct': 1, 'solid': 1, 'alpha': 1}, identity_specs={'C01': identity},

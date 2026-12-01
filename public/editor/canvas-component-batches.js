@@ -1,0 +1,167 @@
+const canvasComponentBatchBase='/api/canvas/component-batches';
+const batchComponentStatuses={
+ reused:'复用同页', 'needs-analysis':'待分析', 'needs-attention':'需处理', empty:'清单无独立制作项',
+ ready:'清单已登记 · 待确认制作', 'awaiting-registration':'待登记原目录',
+ pending:'待生成', 'in-progress':'制作中', qualified:'全部合格'
+};
+const batchComponentSourceKinds={original:'原图','selected-visual':'已选用视觉稿',candidate:'视觉候选',revision:'返修稿'};
+const batchComponentArtifacts={candidate:'待审候选','reviewed-candidate':'已审候选',rejected:'失败候选',
+ intermediate:'备用中间图',qualified:'合格 PNG'};
+
+export function initCanvasComponentBatches({address,api,onPage}){
+ const $=selector=>document.querySelector(selector);
+ const root=$('#canvas-component-batches'),heading=$('#canvas-component-batches-title'),items=$('#canvas-component-batch-items');
+ const feedback=$('#canvas-component-batch-feedback'),approval=$('#canvas-component-batch-approval');
+ const close=$('#canvas-component-batches-close'),refresh=$('#canvas-component-batches-refresh'),back=$('#canvas-component-batch-list');
+ const behind=[$('header'),$('#home'),$('#editor'),$('#workflow-panel')];
+ let active,returnFocus,busy=false;
+ function element(parent,tag,text){
+  const node=document.createElement(tag);
+  if(text)node.textContent=text;
+  parent.append(node);
+  return node;
+ }
+ function button(parent,id,label,action){
+  const node=element(parent,'button',label);
+  node.id=id;node.type='button';node.onclick=action;return node;
+ }
+ function updateAddress(batchId){
+  if(batchId)address.searchParams.set('canvasComponentBatch',batchId);
+  else address.searchParams.delete('canvasComponentBatch');
+  history.replaceState(null,'',address.href);
+ }
+ function hide(restoreFocus=true){
+  active=null;root.hidden=true;updateAddress();
+  for(const node of behind)node.inert=false;
+  if(restoreFocus)(returnFocus?.isConnected?returnFocus:$('#canvas-component-batches-button')).focus();
+ }
+ close.onclick=()=>hide();
+ root.onkeydown=event=>{
+  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(!busy)hide();}
+  if(event.key==='Tab'){
+   const controls=[...items.querySelectorAll('button'),...items.querySelectorAll('a'),back,refresh,close].filter(node=>!node.disabled&&!node.hidden);
+   const first=controls[0],last=controls.at(-1);
+   if(event.shiftKey&&document.activeElement===first||!event.shiftKey&&document.activeElement===last){
+    event.preventDefault();(event.shiftKey?last:first)?.focus();
+   }
+  }
+ };
+ function renderList(result){
+  heading.textContent='组件批次';
+  back.hidden=true;refresh.textContent='刷新列表';approval.textContent='';
+  items.replaceChildren();
+  if(!result.batches.length)element(items,'li','从聊天按一批已导入的图片或明确选定的界面发起组件分析。');
+  for(const member of result.batches){
+   const row=element(items,'li');
+   button(row,'canvas-component-batch-open-'+member.batchId,member.names.join('、'),()=>open(result.projectId,member.batchId));
+  }
+ }
+ async function openPage(member,revisionId,componentId){
+  if(busy)return;
+  try{
+   const {projectId,batchId}=active;
+   if(await onPage({projectId,pageId:member.pageId,sourceVersionId:member.source?.id,revisionId,componentId,batchId})){
+    hide(false);
+    (componentId?$('#canvas-observation-row-'+componentId)?.querySelector('button'):member.source?$('#canvas-component-observations'):$('#fit-button'))?.focus();
+   }
+  }catch(error){feedback.textContent=error.message;}
+ }
+ function renderRun(parent,member,run){
+  const runInfo=element(parent,'details');
+  element(runInfo,'summary','原制作范围与记录');
+  element(runInfo,'p',`修订 ${run.target.listVersion} · 路线 ${run.route}`);
+  element(runInfo,'p',`已预留 ${run.summary.reserved_calls} / ${run.summary.call_limit} · 实际调用 ${run.summary.actual_calls??'待核对'}`);
+  for(const [phase,limit] of Object.entries(run.summary.phase_call_limits??{}))element(runInfo,'p',`${phase} 上限 ${limit}`);
+  if(run.summary.stop_reason)element(runInfo,'p',`原停止原因 ${run.summary.stop_reason}`);
+  if(run.summary.next_action)element(runInfo,'p',`原下一步 ${run.summary.next_action}`);
+  element(runInfo,'p',run.summary.workflow_ended?'原执行期已结束':run.summary.can_finish?'原执行期可以结束':'原执行期仍有待处理项');
+  element(runInfo,'p',run.contractPath);
+  if(run.authorityError)element(runInfo,'p',run.authorityError);
+  for(const item of run.members){
+   const card=element(parent,'div');
+   button(card,'canvas-component-batch-card-'+member.id+'-'+item.componentId,`${item.componentId} ${item.row.name} · ${run.authorityError?'需核对':item.status==='qualified'?'合格':batchComponentStatuses[item.status]}`,
+    ()=>openPage(member,run.target.revisionId,item.componentId));
+   if(item.reason)element(card,'p',item.reason);
+   for(const artifact of item.artifacts){
+    const line=element(card,'p');
+    const label=run.authorityError&&artifact.kind==='qualified'?'原交付 PNG · 待核对':batchComponentArtifacts[artifact.kind];
+    const link=element(line,'a',label);
+    link.href=artifact.imageUrl;link.target='_blank';link.rel='noopener';
+    element(line,'span',artifact.path);
+    if(artifact.reason)element(card,'p',artifact.reason);
+   }
+  }
+ }
+ function renderBatch(batch){
+  heading.textContent='批量组件总览';back.hidden=false;refresh.textContent='核对原批次';
+  approval.textContent=batch.approval?`原整批确认 ${batch.approval.confirmation_id} · ${batch.approval.batch_size} 份清单 · ${batch.approval.evidence_ref}`:
+   '在聊天中按原 skill 核对清单、路线和额度并确认制作。';
+  const work=new Map(batch.workItems.map(member=>[member.id,member]));
+  items.replaceChildren();
+  for(const member of batch.items){
+   const row=element(items,'li');
+   element(row,'strong',member.name);
+   element(row,'span',batchComponentStatuses[member.status]);
+   if(member.status==='reused'){
+    const original=work.get(member.workItemId);
+    if(original?.source){
+     element(row,'p',`与 ${original.name} 共用 ${original.source.name} · ${batchComponentStatuses[original.status]}`);
+     button(row,'canvas-component-batch-page-'+member.id,'查看共用界面',()=>openPage(original,original.list?.id));
+    }else if(original?.reason)element(row,'p',original.reason);
+    continue;
+   }
+   if(member.reason)element(row,'p',member.reason);
+   if(member.analysisIssue&&member.analysisIssue!==member.reason)element(row,'p',member.analysisIssue);
+   if(member.importPath&&member.importPath!==member.filePath)element(row,'p',member.importPath);
+   if(member.source){
+    element(row,'p',`${batchComponentSourceKinds[member.source.kind]} · ${member.source.name} · ${member.source.width} × ${member.source.height}`);
+    element(row,'p',member.filePath);
+    if(member.list){
+     const {version,rows,observations,filePath}=member.list;
+     element(row,'p',`清单修订 ${version} · ${rows.length} 件 · 已观察 ${observations.length} 件 · ${filePath}`);
+    }
+   }
+   if(member.pageId)button(row,'canvas-component-batch-page-'+member.id,member.source?'查看源图与清单':'打开界面',()=>openPage(member,member.list?.id));
+   if(member.list&&!member.runs.length){
+    for(const item of member.list.rows){
+     const observed=member.list.observations.some(observation=>observation.componentId===item.id);
+     button(row,'canvas-component-batch-card-'+member.id+'-'+item.id,`${item.id} ${item.name}${observed?'':' · 位置待补充'}`,
+      ()=>openPage(member,member.list.id,item.id));
+    }
+   }
+   if(member.outputDirectory&&!member.runs.length)element(row,'p',member.outputDirectory);
+   for(const run of member.runs)renderRun(row,member,run);
+  }
+ }
+ function setBusy(value){
+  busy=value;root.setAttribute('aria-busy',String(value));
+  for(const node of [close,refresh,back,...items.querySelectorAll('button')])node.disabled=value;
+ }
+ async function read(sync=false){
+  const request=active;
+  if(!request||busy)return;
+  setBusy(true);feedback.textContent=sync?'正在核对原制作记录…':'正在读取组件批次…';
+  try{
+   const result=sync?await api(canvasComponentBatchBase+'/sync',request):
+    await api(canvasComponentBatchBase+'/state?'+new URLSearchParams(request));
+   if(request.batchId)renderBatch(result);
+   else renderList(result);
+   feedback.textContent='';
+  }catch(error){feedback.textContent=error.message;}
+  finally{setBusy(false);}
+ }
+ back.onclick=()=>open(active.projectId);
+ refresh.onclick=()=>read(!!active?.batchId);
+ async function open(projectId,batchId){
+  if(busy)return;
+  if(root.hidden)returnFocus=document.activeElement;
+  active=batchId?{projectId,batchId}:{projectId};
+  root.hidden=false;updateAddress(batchId);
+  for(const node of behind)node.inert=true;
+  heading.textContent=batchId?'批量组件总览':'组件批次';items.replaceChildren();approval.textContent='';
+  back.hidden=!batchId;close.focus();
+  await read();
+  close.focus();
+ }
+ return {open};
+}

@@ -56,6 +56,7 @@ import {canvasSourceContext,createCanvasFilePreviews,importSingleCanvasImage,rem
 import {createCanvasComponentObservation} from './canvas-component-observation.js';
 import {createCanvasSkillResults} from './canvas-skill-results.js';
 import {createCanvasComponentProduction} from './canvas-component-production.js';
+import {createCanvasComponentBatches} from './canvas-component-batches.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createCanvasBatchRestyles} from './canvas-batch-restyle.js';
@@ -78,6 +79,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasRestyles=createCanvasRestyles(service,canvasFilePreviews);
   const canvasSkillResults=createCanvasSkillResults(service,canvasComponents,canvasComponentProduction,canvasRestyles);
   const canvasBatchRestyles=createCanvasBatchRestyles(service,canvasRestyles,canvasBatchImages);
+  const canvasComponentBatches=createCanvasComponentBatches(service,canvasComponents,canvasComponentProduction,canvasBatchImages);
   root=service.root;
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
@@ -1275,6 +1277,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/global-style-library.js']='global-style-library.js';
       staticFiles['/canvas-component-observation.js']='canvas-component-observation.js';
       staticFiles['/canvas-skill-results.js']='canvas-skill-results.js';
+      staticFiles['/canvas-component-batches.js']='canvas-component-batches.js';
       staticFiles['/canvas-batch-overview.js']='canvas-batch-overview.js';
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
@@ -1558,6 +1561,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/canvas/materials-directory'&&req.method==='POST')return send(200,await rememberCanvasMaterialsDirectory(service,body));
       if(url.pathname==='/api/canvas/preview'&&req.method==='POST')return send(200,await canvasFilePreviews.create(body));
       const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview)$/);
+      const componentBatches=url.pathname.match(/^\/api\/canvas\/component-batches\/(state|prepare|start|sync)$/);
+      if(componentBatches&&req.method==='GET'&&componentBatches[1]==='state')
+        return send(200,await canvasComponentBatches.state(Object.fromEntries(url.searchParams)));
+      if(componentBatches&&req.method==='POST'&&componentBatches[1]!=='state')
+        return send(200,await canvasComponentBatches[componentBatches[1]](body));
       const componentProduction=url.pathname.match(/^\/api\/canvas\/component-production\/(prepare|start|sync|state|image)$/);
       if(componentProduction){
         const action=componentProduction[1],input=Object.fromEntries(url.searchParams);

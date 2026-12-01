@@ -118,7 +118,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
   });
   return {summary,paused,members:projected};
  }
- async function start({target,outputDirectory}){
+ async function start({target,outputDirectory},{checkConfirmation}={}){
   if(!target||!validId(target.revisionId)||!Array.isArray(target.componentIds))
    throw service.editError('请沿用准备时冻结的图片版本、清单修订和成员。');
   const path=await sourceDirectory(service,outputDirectory);
@@ -128,6 +128,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    if(previous){
     const record=await readRecord(previous);
     if(!isDeepStrictEqual(target,record.target))throw unavailable('原制作目录已属于另一冻结目标，请沿用原请求。');
+    await checkConfirmation?.(record.confirmation);
     return record;
    }
    const ready=await prepare({...target,componentRevision:target.revisionId});
@@ -136,6 +137,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    if(authority.summary.reserved_calls!==0)throw unavailable('该目录已有调用记录，请恢复原请求或从已有成果入口查看。');
    const members=ready.members.map(({observation,...row})=>row);
    const production=projectAuthority(authority,target,members,requestId);
+   await checkConfirmation?.(authority.confirmation);
    const record={requestId,target,outputDirectory:path,contractPath:join(path,'two-stage-contract.json'),
     contractSha256:authority.contractSha256,route:authority.route,confirmation:authority.confirmation,
     ...production,registeredAt:new Date().toISOString()};

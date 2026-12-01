@@ -35,7 +35,7 @@ export function canvasTarget(origin,canvasUrl){
   throw new Error('请提供当前本机叠境服务的完整画布地址。');
  for(const [key,value] of url.searchParams){
   const valid=key==='componentId'?/^C\d{2,3}$/.test(value):isId.test(value);
-  if(!['canvas','projectId','pageId','canvasPreview','canvasBatch','canvasRestyleBatch','canvasSkillResults','componentSource','componentRevision','componentId'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
+  if(!['canvas','projectId','pageId','canvasPreview','canvasBatch','canvasRestyleBatch','canvasComponentBatch','canvasComponentBatchFrom','canvasSkillResults','componentSource','componentRevision','componentId'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
    throw new Error('叠境画布地址的工程或界面定位无效，请重新核对。');
  }
  const projectId=url.searchParams.get('projectId'),pageId=url.searchParams.get('pageId');

@@ -1,6 +1,7 @@
 # 08: 单页装配、保存与导出
 
-**Status:** closed
+**Status:** ready-for-agent
+**Resolution:** completed
 
 **What to build:** 用合格 PNG 和可编辑文字装配单页。布局可预览、调整、保存和重开，并可按组件清单英文名导出原始素材、整屏预览及布局。
 
@@ -16,6 +17,6 @@
 
 覆盖 [用户故事](../spec.md#用户故事) 32、33、36–38。
 
-## Resolution
+## Comments
 
 - 2026-12-01，以 `d00fd9ba` 合入集成分支。实际右侧预览、拖放、保存重开和顶部导出通过。核对了清单文件名、PNG 原字节、整屏预览和实际布局。[验收记录](../evidence/08-single-page-assembly-smoke.md)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
@@ -139,4 +139,29 @@ test('同名组件依各自图片与清单显示，移走已登记来源时可�
  assert.equal(missing.list.available,false);
  assert.equal(missing.members[0].adoptable,false);
  assert.ok(state.entries.some(item=>item.source?.path===a.sourcePath&&item.source.available));
+});
+
+test('切图目录的原契约识别内部源图副本，其他同名 PNG 仍可核对',async t=>{
+ const f=await fixture(t),sourcePath=join(f.materials,'签到.png'),listPath=join(f.materials,'签到(组件列表).md'),output=join(f.materials,'签到切图');
+ await writeFile(sourcePath,png);await writeFile(listPath,list);
+ const script=fileURLToPath(new URL('../../test-support/canvas-production-fixture.py',import.meta.url));
+ await run(process.env.LAYERSCENE_PYTHON??'python',['-B',script,componentSkill,'initialize',f.materials,sourcePath,listPath,output],
+  {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+ const record=join(output,'two-stage-contract.json'),heldRecord=join(f.materials,'暂存原契约.json');
+ const sourceCopy=join(output,'source-image.png'),other=join(output,'其他切图');
+ const unknown=join(other,'source-image.png'),unknownBytes=solidPng(34,29);
+ await mkdir(other);await writeFile(unknown,unknownBytes);
+ await rename(record,heldRecord);
+ const {projectId,pageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:sourcePath,createProject:true});
+ const archive=await f.ok('/api/canvas/skill-results',{projectId,pageId,directory:output});
+ assert.ok(archive.entries.flatMap(entry=>entry.files).some(file=>file.path===sourceCopy&&file.status==='needs-review'));
+ await rename(heldRecord,record);
+ const state=await f.ok('/api/canvas/skill-results?'+new URLSearchParams({projectId,registrationId:archive.registrationId}));
+ assert.ok(state.entries.some(entry=>entry.record?.path===record));
+ const artifacts=state.entries.flatMap(entry=>[...entry.files,...entry.members.flatMap(member=>member.files)]);
+ assert.equal(artifacts.some(file=>file.path===sourceCopy),false);
+ const listed=artifacts.find(file=>file.path===unknown);
+ assert.equal(listed?.status,'needs-review');
+ assert.deepEqual(await f.ok(listed.url),unknownBytes);
+ assert.deepEqual(await readFile(sourceCopy),png);
 });

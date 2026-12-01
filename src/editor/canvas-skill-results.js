@@ -17,8 +17,21 @@ const unknownDelivery='缺少可核对的正式交付记录。';
 const excluded=new Set(['references','runner-evidence','stage-lists','__pycache__']);
 const within=(directory,path)=>{const name=relative(directory,path);return name!==''&&!isAbsolute(name)&&name!=='..'&&!name.startsWith('..'+sep);};
 const equalPath=(left,right)=>typeof left==='string'&&typeof right==='string'&&relative(left,right)==='';
+const fileKey=path=>process.platform==='win32'?path.toLowerCase():path;
 const partName=path=>basename(path,extname(path));
 const parseJSON=bytes=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+
+function sourceCopyPath(recordPath,directory,record){
+ if(!record||typeof record.source_path!=='string'||!isAbsolute(record.source_path)||!imageName.test(record.source_path)||
+  !/^[a-f0-9]{64}$/.test(record.source_sha256??'')||equalPath(record.source_path,record.source_copy_path))return null;
+ const name=basename(recordPath);
+ let parent;
+ if(name==='two-stage-contract.json'&&record.schema==='solid-then-alpha-v1'&&Array.isArray(record.rows))parent=directory;
+ else if(name==='component-progress.json'&&[1,2,3].includes(record.schema_version)&&Array.isArray(record.components))
+  parent=record.schema_version===1?join(directory,'_inputs'):directory;
+ if(parent&&equalPath(record.source_copy_path,join(parent,'source-image'+extname(record.source_path))))return record.source_copy_path;
+ return null;
+}
 
 function missingFile(file){
  return file&&{...file,status:'needs-review',available:false,url:null,reason:'原文件或归属记录已缺失。'};
@@ -30,9 +43,14 @@ function missingEntry(entry){
   files:entry.files.map(missingFile),members:entry.members.map(member=>({...member,adoptable:false,status:'needs-review',files:member.files.map(missingFile)}))};
 }
 
-function retainMissing(current,previous){
- const ids=new Set(current.entries.map(entry=>entry.id));
- return {...current,entries:[...current.entries,...(previous?.entries??[]).filter(entry=>!ids.has(entry.id)).map(missingEntry)]};
+function retainMissing({result,sourceCopies},previous){
+ const ids=new Set(result.entries.map(entry=>entry.id));
+ const missing=(previous?.entries??[]).filter(entry=>!ids.has(entry.id)).flatMap(entry=>{
+  if(entry.id!==restyleId(['unbound',entry.directory]))return [missingEntry(entry)];
+  const files=entry.files.filter(file=>!sourceCopies.has(fileKey(file.path)));
+  return files.length?[missingEntry({...entry,files})]:[];
+ });
+ return {...result,entries:[...result.entries,...missing]};
 }
 
 async function inventory(service,root){
@@ -96,6 +114,8 @@ export function createCanvasSkillResults(service,observation,componentProduction
   let raw=null,authority=null,reason=null;
   if(recordPath){
    try{raw=parseJSON(await bytes(recordPath,jsonLimit));}catch(error){reason=error.message;}
+   const copy=scope.scoped(sourceCopyPath(recordPath,directory,raw));
+   if(copy)scope.sourceCopies.add(fileKey(copy));
    if(raw?.schema==='solid-then-alpha-v1'){
     try{authority=await componentProduction.readAuthority(directory,scope.root);}
     catch(error){reason=error.message;}
@@ -174,7 +194,8 @@ export function createCanvasSkillResults(service,observation,componentProduction
   const {id:registrationId,directory}=registration;
   const scope=fileScope(projectId,registrationId,directory),entries=[];
   const {files,directories}=await inventory(service,directory);
-  Object.assign(scope,{root:directory,inventory:files});
+  const sourceCopies=new Set();
+  Object.assign(scope,{root:directory,inventory:files,sourceCopies});
   const componentDirs=new Set();
   for(const path of files.filter(path=>basename(path)==='two-stage-contract.json')){
    const output=dirname(path);
@@ -213,7 +234,7 @@ export function createCanvasSkillResults(service,observation,componentProduction
   }
   for(const folder of [directory,...directories].filter(folder=>/切图$|^ai生成$|^candidate$/.test(basename(folder)))){
    const kind=basename(folder)==='candidate'?'candidate':'formal';
-   const leftover=files.filter(path=>!scope.used.has(path)&&imageName.test(path)&&
+   const leftover=files.filter(path=>!scope.used.has(path)&&!sourceCopies.has(fileKey(path))&&imageName.test(path)&&
     (equalPath(dirname(path),folder)||kind==='candidate'&&/[/\\]calls[/\\][a-f0-9]{32}[/\\]raw\.png$/i.test(path)&&within(folder,path)||
      basename(folder).endsWith('切图')&&equalPath(dirname(path),join(folder,'temp'))));
    if(!leftover.length)continue;
@@ -225,7 +246,7 @@ export function createCanvasSkillResults(service,observation,componentProduction
    entries.push({id:restyleId(['unbound',folder]),skill:basename(folder).endsWith('切图')?'black-white-pair-ui-assets':'change-ui-style',
     title:`待匹配文件 · ${relative(directory,folder)||basename(folder)}`,directory:folder,source:null,list:null,members:[],files:artifacts,record:null,reason:unknownDelivery});
   }
-  return {projectId,registrationId,directory,entries};
+  return {result:{projectId,registrationId,directory,entries},sourceCopies};
  }
 
  async function projectFor(projectId){

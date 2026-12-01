@@ -99,7 +99,7 @@ function clearDraft(id,key=draftKey()){const draft=drafts.get(key);if(draft)dele
 const missing=new Set(), selectedIds=new Set();
 const layerControls=createLayerControls({getProject:()=>project,getPage:currentPage,getSelection:()=>[...selectedIds],select,mutate:layerCommand,history:historyCommand});
 function notice(message,kind=''){ $('#notice').textContent=message;$('#notice').className=kind; }
-async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges});return data;}
+async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges,batchExportPages:data.batchExportPages});return data;}
 const canvasAssembly=canvasAddress&&initCanvasAssembly({api:rawApi,stage:$('#stage'),
  getRevision:()=>project.revision,getZoom:()=>zoom,fit:()=>fit(),
  withEdit(action){
@@ -130,6 +130,13 @@ canvasComponentBatchesButton.onclick=()=>canvasComponentBatches.open(project.id,
 const latestCanvasBatch=p=>p?.imageImport?.batches.findLast(batch=>batch.input?.canvasIntake);
 const canvasBatchButton=$('#canvas-batch-button');
 const canvasBatchOverview=canvasAddress&&initCanvasBatchOverview({address:canvasAddress,api:rawApi,
+ fontAvailable,
+ async getExportRevision(projectId){
+  if(project?.id!==projectId||pending||dragging||inlineEditor)throw new Error('请先打开本工程并完成当前画布编辑。');
+  const latest=await rawApi('/api/projects/'+projectId);acceptProject(latest);
+  return project.revision;
+ },
+ onSaved(projectId,revision){if(project?.id===projectId&&project.revision===revision)markDirty(false);},
  async onImported({projectId,pageId}){
   if(project?.id===projectId&&!$('#editor').hidden)acceptProject(await rawApi('/api/projects/'+projectId));
   else if(pageId)await open(projectId,pageId);
@@ -137,12 +144,12 @@ const canvasBatchOverview=canvasAddress&&initCanvasBatchOverview({address:canvas
  },
  async onSelect(projectId,pageId){
   if(!leave())return false;
-  if(project?.id===projectId&&!$('#editor').hidden){closePanel(false);showStylePage(pageId);}
+  if(project?.id===projectId&&!$('#editor').hidden){acceptProject(await rawApi('/api/projects/'+projectId));closePanel(false);showStylePage(pageId);}
   else await open(projectId,pageId);
   return true;
  }
 });
-canvasBatchButton.onclick=()=>canvasBatchOverview.open(latestCanvasBatch(project).operationId,project.id);
+canvasBatchButton.onclick=()=>canvasBatchOverview.open(canvasBatchOverview.returnBatch(project.id)??latestCanvasBatch(project).operationId,project.id);
 const canvasRestyleBatch=canvasAddress&&initCanvasRestyleBatch({address:canvasAddress,api:rawApi,
  onPreview(preview,onClose){return showCanvasFilePreview(()=>preview,undefined,onClose);},
  async onPage(projectId,pageId){
@@ -494,6 +501,7 @@ function renderNavigation(){
   if(!project.pages.some(p=>p.id===activePageId)){activePageId=project.pages[0].id;rememberActivePage();selectedIds.clear();selectedId=null;}
   if(!$('#editor').hidden)updateCanvasAddress(project.id,activePageId);
   canvasBatchButton.hidden=!canvasBatchOverview||!latestCanvasBatch(project);
+  canvasBatchButton.textContent=canvasBatchOverview?.returnBatch(project.id)?'返回图片导入批次':'聊天导入批次';
   canvasComponentBatchesButton.hidden=!canvasComponentBatches;
   canvasComponentBatchesButton.textContent=canvasAddress?.searchParams.has('canvasComponentBatchFrom')?'返回组件批次':'组件批次';
   const trash=project.deletedPages??[];$('#deleted-pages').hidden=!trash.length;$('#deleted-pages-title').textContent=`已删除页面 · ${trash.length}`;

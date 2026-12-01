@@ -37,18 +37,20 @@ async function writeDeliveryIndex(service,id,existingAssets,exportId,finished=fa
   await rename(pending,deliveryIndex(service,id,existingAssets.operationId));
  }finally{await rm(temp,{recursive:true,force:true}).catch(()=>{});}
 }
-function fingerprint(project,pageId){
+export function pageExportFingerprint(project,pageId){
  const page=project.pages.find(p=>p.id===pageId),ids=new Set(page?.instances.filter(l=>l.type==='image').map(l=>l.versionId));
- return hash({revision:project.revision,page,versions:project.versions.filter(v=>ids.has(v.id)),components:project.components.filter(c=>page?.instances.some(l=>l.componentId===c.id)),
+ const batches=(project.sceneAssembly?.batches??[]).filter(b=>b.pageId===pageId);
+ return hash({projectName:project.name,page,versions:project.versions.filter(v=>ids.has(v.id)),components:project.components.filter(c=>page?.instances.some(l=>l.componentId===c.id)),
   lists:(project.referencePlanning?.versions??[]).filter(v=>v.basis?.pageId===pageId),draft:project.referencePlanning?.draft?.basis?.pageId===pageId?project.referencePlanning.draft:null,listDigest:pageDraft(project,pageId)?.digest??null,
-  batches:(project.sceneAssembly?.batches??[]).filter(b=>b.pageId===pageId),tasks:(project.componentGeneration?.tasks??[]).filter(t=>t.pageId===pageId)});
+  batches,stoppedBatchIds:batches.filter(batch=>executionStopped(project,'batch',batch.id)).map(batch=>batch.id),
+  tasks:(project.componentGeneration?.tasks??[]).filter(t=>t.pageId===pageId)});
 }
 const states=new WeakMap();
 function records(service){if(!states.has(service))states.set(service,new Map());return states.get(service);}
 const table=rows=>['| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |','| --- | --- | --- | --- | --- |',...rows.map(r=>`| ${r.id} | ${r.name} | ${r.description} | ${r.outputType} | ${r.englishName} |`)].join('\n')+'\n';
 function assertCurrent(service,id,record){
  const current=service.current(id);
- if(current.revision!==record.revision||fingerprint(current,record.pageId)!==record.projectDigest)throw service.editError('工程已变化，请重新导出当前页面；当前编辑已保留。',409);
+ if(current.revision!==record.revision||pageExportFingerprint(current,record.pageId)!==record.projectDigest)throw service.editError('工程已变化，请重新导出当前页面；当前编辑已保留。',409);
 }
 function assertBackupCurrent(service,id,record){
  if(hash(service.current(id))!==record.projectBackupDigest)throw service.editError('工程记录已变化，请重新导出当前界面与完整工程备份；当前编辑已保留。',409);
@@ -102,9 +104,20 @@ export async function preparePageExport(service,id,input){
   if(assembly.status!=='complete'||assembly.layout.status!=='pass'||assembly.closeout.status!=='complete'||!matchesExistingAssetsLayout(page,batch,assembly))throw service.editError('原批次的七层装配或整屏审核待核对',409);
   existingAssets={operationId,batchId,scopeDigest};
  }
- const projectDigest=fingerprint(project,page.id),exportId=randomUUID(),issues=[],files=new Map(),assets=[],qualifications=new Map();
+ const {snapshot,record}=await capturePageExport(service,id,project,page,{existingAssets});
+ record.projectBackupDigest=hash(service.current(id));assertCurrent(service,id,record);
+ const pending=records(service);
+ if(existingAssets){
+  await writeDeliveryIndex(service,id,existingAssets,record.id);
+  if(prior.id)pending.delete(prior.id);
+ }
+ while(pending.size>=16)pending.delete(pending.keys().next().value);pending.set(record.id,record);
+ return snapshot;
+}
+export async function capturePageExport(service,id,project,page,{existingAssets,revision=project.revision}={}){
+ const projectDigest=pageExportFingerprint(project,page.id),exportId=randomUUID(),issues=[],files=new Map(),assets=[],qualifications=new Map();
  const plan=project.referencePlanning,listing=pageDraft(project,page.id),paths=assetPaths(page,project);
- const layout={schemaVersion:1,projectId:id,projectName:project.name,revision:project.revision,pageId:page.id,pageName:page.name,pageDigest:hash(page),width:page.width,height:page.height,
+ const layout={schemaVersion:1,projectId:id,projectName:project.name,revision,pageId:page.id,pageName:page.name,pageDigest:hash(page),width:page.width,height:page.height,
   coordinates:{origin:'top-left',unit:'px',rotation:'clockwise-degrees',rotationOrigin:'object-center',order:'back-to-front'},groups:clone(page.groups??[]),layers:[]};
  for(const [z,layer] of page.instances.entries()){
   const group=page.groups?.find(g=>g.id===layer.groupId),item={...clone(layer),z,visible:layer.visible!==false,locked:layer.locked===true,effectiveVisible:layer.visible!==false&&group?.visible!==false,effectiveLocked:layer.locked===true||group?.locked===true};
@@ -146,15 +159,9 @@ export async function preparePageExport(service,id,input){
  const unreviewed=layout.layers.filter(l=>l.type==='image'&&l.quality==='unreviewed').map(l=>({kind:'review',instanceId:l.id,versionId:l.versionId,message:`组件待审核：${l.name}`}));
  const quality={status:issues.length?'partial':reviewed&&!unreviewed.length?'qualified':'unreviewed',issues,unreviewed,assembly,currentBatchIds:currentAssembly.map(b=>b.batchId),fonts:'pending-browser-check'};
  if(listing)files.set('components.md',Buffer.from(table(listing.rows)));
- const result={id:exportId,projectId:id,pageId:page.id,revision:project.revision,layout,quality,assets,listDigest:listing?.digest??null,...(existingAssets?{existingAssets}:{})};
- const record={...clone({...result,assets:assets.map(({png,...asset})=>asset)}),projectDigest,projectBackupDigest:hash(service.current(id)),files};assertCurrent(service,id,record);
- const pending=records(service);
- if(existingAssets){
-  await writeDeliveryIndex(service,id,existingAssets,exportId);
-  if(prior.id)pending.delete(prior.id);
- }
- while(pending.size>=16)pending.delete(pending.keys().next().value);pending.set(exportId,record);
- return result;
+ const snapshot={id:exportId,projectId:id,pageId:page.id,revision,layout,quality,assets,listDigest:listing?.digest??null,...(existingAssets?{existingAssets}:{})};
+ const record={...clone({...snapshot,assets:assets.map(({png,...asset})=>asset)}),projectDigest,files};
+ return {snapshot,record};
 }
 export async function finishPageExport(service,id,input){
  const record=records(service).get(input.exportId);
@@ -165,6 +172,28 @@ export async function finishPageExport(service,id,input){
   return clone(record.result);
  }
  assertCurrent(service,id,record);
+ const {files,quality}=await buildPageExportFiles(service,id,record,input);
+ const root=join(service.directory(id),'exports'),destination=join(root,record.id);
+ let temp;
+ try{
+  await mkdir(root,{recursive:true});
+  temp=await mkdtemp(join(root,`.pending-${record.id}-`));
+  await writePageExportFiles(temp,files);
+  assertCurrent(service,id,record);
+  const occupied=await lstat(destination).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
+  if(occupied)throw service.editError('导出失败：目标目录已被占用。已有文件保留，请核对后重试本次导出。',500);
+  await rename(temp,destination);
+ }catch(error){
+  if(temp)await rm(temp,{recursive:true,force:true}).catch(()=>{});
+  if(error.status)throw error;
+  throw service.editError(`导出失败：${error.code??error.message}。已有交付与当前编辑保留，请核对后重试原导出。`,500);
+ }
+ record.result={id:record.id,pageId:record.pageId,revision:record.revision,pageDigest:record.layout.pageDigest,quality,directory:destination,files:[...files.keys()]};
+ record.files.clear();
+ if(record.existingAssets)await writeDeliveryIndex(service,id,record.existingAssets,record.id,true);
+ return clone(record.result);
+}
+export async function buildPageExportFiles(service,id,record,input){
  const png=Buffer.from(input.png??'','base64'),size=pngSize(png);
  if(size.width!==record.layout.width||size.height!==record.layout.height)throw service.editError('预览尺寸与冻结页面不一致');
  const textLayers=record.layout.layers.filter(l=>l.type==='text');
@@ -194,26 +223,11 @@ export async function finishPageExport(service,id,input){
   ...(projectBackup?{projectBackup}:{}),...(record.existingAssets?{existingAssets:record.existingAssets}:{}),
   preview:{path:'preview.png',kind:'browser-composite',background:'transparent',missingAssets:'omitted-and-reported'},assets:record.assets.map(({png,...asset})=>asset),files:[...files].map(([path,bytes])=>({path,sha256:hash(bytes),bytes:bytes.length}))};
  files.set('manifest.json',Buffer.from(JSON.stringify(manifest,null,2)));
- const root=join(service.directory(id),'exports'),destination=join(root,record.id);
- let temp;
- try{
-  await mkdir(root,{recursive:true});
-  temp=await mkdtemp(join(root,`.pending-${record.id}-`));
-  await mkdir(join(temp,'assets'),{recursive:true});
-  for(const [path,bytes] of files)await writeFile(join(temp,path),bytes,{flag:'wx'});
-  assertCurrent(service,id,record);
-  const occupied=await lstat(destination).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
-  if(occupied)throw service.editError('导出失败：目标目录已被占用。已有文件保留，请核对后重试本次导出。',500);
-  await rename(temp,destination);
- }catch(error){
-  if(temp)await rm(temp,{recursive:true,force:true}).catch(()=>{});
-  if(error.status)throw error;
-  throw service.editError(`导出失败：${error.code??error.message}。已有交付与当前编辑保留，请核对后重试原导出。`,500);
- }
- record.result={id:record.id,pageId:record.pageId,revision:record.revision,pageDigest:record.layout.pageDigest,quality,directory:destination,files:[...files.keys()]};
- record.files.clear();
- if(record.existingAssets)await writeDeliveryIndex(service,id,record.existingAssets,record.id,true);
- return clone(record.result);
+ return {files,quality};
+}
+export async function writePageExportFiles(directory,files){
+ await mkdir(join(directory,'assets'),{recursive:true});
+ for(const [path,bytes] of files)await writeFile(join(directory,path),bytes,{flag:'wx'});
 }
 async function deliveryManifest(service,id,exportId){
  if(!exportIdPattern.test(exportId))throw service.editError('导出标识无效',404);

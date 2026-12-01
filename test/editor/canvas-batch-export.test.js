@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import {createHash,randomUUID} from 'node:crypto';
+import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {basename,dirname,join} from 'node:path';
+import {test} from 'node:test';
+import {createCanvasAssembly} from '../../src/editor/canvas-assembly.js';
+import {ProjectService} from '../../src/editor/project-service.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+import {labeledPng} from '../../test-support/labeled-png.js';
+import {startTestServer} from '../../test-support/test-server.js';
+
+async function fixture(t){
+ const root=await mkdtemp(join(tmpdir(),'ls-canvas-batch-export-')),projects=join(root,'projects'),directory=join(root,'sources');
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const opened=[];
+ let server,origin,token,service;
+ async function launch(){
+  service=new ProjectService(projects);
+  ({server,origin}=await startTestServer(()=>createEditorServer({service,openDirectory:async path=>opened.push(path)})));
+  token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ }
+ async function close(){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+ t.after(async()=>{await close();await rm(root,{recursive:true,force:true});});
+ await launch();await mkdir(directory);
+ const sources=['first','second','third'].map(label=>labeledPng(png,label));
+ for(const [index,bytes] of [...sources,sources[0]].entries())await writeFile(join(directory,`${index+1}.png`),bytes);
+ async function call(path,body){
+  const response=await fetch(origin+path,{method:'POST',headers:{'x-layerscene-token':token,'content-type':'application/json'},body:JSON.stringify(body)});
+  return {status:response.status,value:await response.json()};
+ }
+ async function ok(path,body){const {status,value}=await call(path,body);assert.equal(status,200,JSON.stringify(value));return value;}
+ const operationId=randomUUID(),intake='/api/canvas/image-batches';
+ await ok(intake+'/prepare',{operationId,createProject:true,directory});
+ const {projectId,items}=await ok(`${intake}/${operationId}/start`,{}),projectPath=`/api/projects/${projectId}`;
+ const pages=items.map(item=>item.pageId),components=['front','back'].map(label=>labeledPng(png,label));
+ assert.equal(pages[3],pages[0]);
+ for(const [index,bytes] of components.entries()){
+  const pageId=pages[index],sourceVersionId=randomUUID(),revisionId=randomUUID();
+  const row={id:'C01',name:'关闭按钮',description:'关闭按钮',outputType:'透明PNG',englishName:'close-button'};
+  const requestId=String(index).repeat(64),artifactId='b'.repeat(64);
+  const source={pageId,sourceVersionId,revisionId,requestId,artifactId,sha256:createHash('sha256').update(bytes).digest('hex')};
+  const assembly=createCanvasAssembly(service,{state:async()=>({sources:[{id:sourceVersionId,width:160,height:96,lists:[{id:revisionId,observations:[]}]}]})},
+   {delivery:async()=>({row,source,readBytes:async()=>bytes})});
+  await ok(projectPath+'/rename-page',{pageId,name:'同名界面'});
+  await assembly.apply({projectId,pageId,sourceVersionId,revisionId,revision:service.current(projectId).revision,
+   operationId:randomUUID(),selected:[{requestId,artifactId}],position:{x:10+index,y:20}});
+ }
+ await close();await launch();
+ const project=await ok(projectPath+'/open',{});
+ const base=projectPath+'/canvas-batch-exports';
+ return {project,projectId,projectPath,operationId,items,pages,png,sources,components,opened,
+  origin:()=>origin,call:(action,body)=>call(base+'/'+action,body),ok:(action,body)=>ok(base+'/'+action,body),projectPost:(action,body)=>ok(projectPath+'/'+action,body)};
+}
+
+test('重开批次后按所选界面独立交付同名界面、同名组件及原字节',async t=>{
+ const f=await fixture(t),pageIds=f.pages.slice(0,2);
+ const unsaved=await f.projectPost('text',{pageId:pageIds[1],content:'独立可编辑文案'});
+ const {exportId}=await f.ok('start',{operationId:f.operationId,pageIds,revision:unsaved.revision});
+ for(const [index,pageId] of pageIds.entries()){
+  const snapshot=await f.ok('prepare-page',{exportId,pageId});
+  assert.equal(snapshot.layout.pageId,pageId);
+  assert.equal(snapshot.layout.layers[1].asset,'assets/close-button.png');
+  const fonts=index?[{instanceId:snapshot.layout.layers[2].id,fontFamily:'sans-serif',available:true}]:[];
+  await f.ok('write-page',{exportId,pageId,png:f.png.toString('base64'),fonts});
+ }
+ const result=await f.ok('finish',{exportId});
+ assert.deepEqual(result.pages.map(page=>page.pageId),pageIds);
+ assert.deepEqual((await readdir(result.directory)).sort(),['manifest.json',...result.pages.map(page=>page.folder)].sort());
+ assert.equal(new Set(result.pages.map(page=>page.folder.toLowerCase())).size,2);
+ for(const [index,page] of result.pages.entries()){
+  const directory=join(result.directory,page.folder);
+  assert.deepEqual(await readFile(join(directory,'assets','close-button.png')),f.components[index]);
+  assert.deepEqual(await readFile(join(directory,'preview.png')),f.png);
+  const layout=JSON.parse(await readFile(join(directory,'layout.json'),'utf8'));
+  assert.equal(layout.pageId,pageIds[index]);assert.equal(layout.pageName,'同名界面');
+  assert.deepEqual(await readFile(join(directory,layout.layers[0].asset)),f.sources[index]);
+  assert.equal(layout.layers[1].version.id,f.project.pages[index].instances[1].versionId);
+  assert.equal(layout.layers[1].x,10+index);assert.equal(layout.layers[1].z,1);
+  if(index)assert.equal(layout.layers[2].content,'独立可编辑文案');
+ }
+ const persisted=JSON.parse(await readFile(join(dirname(dirname(result.directory)),'project.json'),'utf8'));
+ assert.equal(persisted.pages[1].instances[2].content,'独立可编辑文案');
+ await f.ok('open',{exportId});assert.deepEqual(f.opened,[result.directory]);
+ const forged=await f.call('open',{exportId:randomUUID(),directory:dirname(result.directory)});
+ assert.equal(forged.status,404);assert.equal(f.opened.length,1);
+ assert.equal(basename(result.directory),exportId);
+});
+
+test('总览显示实际勾选范围，生成期间变动的界面可进入处理并返回原选择重试',async t=>{
+ const f=await fixture(t),url=new URL(f.origin()),[first,second,unselected]=f.pages;
+ for(const [key,value] of Object.entries({canvas:randomUUID(),projectId:f.projectId,pageId:first,canvasBatch:f.operationId}))url.searchParams.set(key,value);
+ const editor=await openEditorPage({origin:url.href,previewPng:f.png.toString('base64')}),{$}=editor;
+ t.after(()=>editor.dispose());
+ const control=id=>'#canvas-batch-export-check-'+id,generate='#canvas-batch-export-run';
+ assert.equal($(generate)?.disabled,true);
+ assert.equal($('#canvas-batch-items').querySelectorAll('input').length,3,'复用原图的别名对应同一个导出勾选');
+ await editor.click('#canvas-batch-export-all');
+ for(const pageId of [first,second,unselected])assert.equal($(control(pageId)).checked,true);
+ $(control(unselected)).checked=false;$(control(unselected)).onchange();
+ assert.match($(generate).textContent,/2/);
+ const pause=editor.delayNextResponse({path:f.projectPath+'/canvas-batch-exports/prepare-page'});
+ const pending=editor.click(generate);
+ await pause.arrived;
+ try{await f.projectPost('rename-page',{pageId:second,name:'核对后的界面'});}finally{pause.release();}
+ await pending;
+ assert.match($('#canvas-batch-export-feedback').textContent,/已变化/);
+ const fix='#canvas-batch-export-fix-'+second;
+ assert.match($(fix).textContent,/同名界面/);
+ assert.equal($('#canvas-batch-export-fix-'+first),null);
+ await editor.click(fix);
+ assert.equal($('#canvas-batch-overview').hidden,true);
+ assert.equal(editor.location.searchParams.get('pageId'),second);
+ await editor.click('#canvas-batch-button');
+ assert.equal($('#canvas-batch-overview').hidden,false);
+ assert.equal($(control(first)).checked,true);assert.equal($(control(second)).checked,true);assert.equal($(control(unselected)).checked,false);
+ await editor.click(generate);
+ assert.match($('#canvas-batch-export-feedback').textContent,/已导出 2 个界面/);
+ await editor.click('#canvas-batch-export-open');
+ const [directory]=f.opened,receipt=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8'));
+ assert.deepEqual(receipt.pages.map(page=>page.pageId),[first,second]);
+ assert.deepEqual(receipt.pages.map(page=>page.pageName),['同名界面','核对后的界面']);
+ await editor.click('#canvas-batch-close');
+ assert.equal($('#canvas-batch-overview').hidden,true);
+ assert.equal(editor.location.searchParams.get('pageId'),second);
+});
+
+test('上一交付在单页写入失败或已暂存页面变化后仍完整，可重试同一批选择',async t=>{
+ const f=await fixture(t),pageIds=f.pages.slice(0,2);
+ const start=async revision=>(await f.ok('start',{operationId:f.operationId,pageIds,revision})).exportId;
+ const input=(exportId,pageId)=>({exportId,pageId,png:f.png.toString('base64'),fonts:[]});
+ async function writePage(exportId,pageId){
+  await f.ok('prepare-page',{exportId,pageId});await f.ok('write-page',input(exportId,pageId));
+ }
+ const initial=await start(f.project.revision);
+ for(const pageId of pageIds)await writePage(initial,pageId);
+ const original=await f.ok('finish',{exportId:initial}),root=dirname(original.directory);
+ const failed=await start(f.project.revision);
+ await writePage(failed,pageIds[0]);await f.ok('prepare-page',{exportId:failed,pageId:pageIds[1]});
+ const staging=(await readdir(root)).find(name=>name.includes(failed));
+ await mkdir(join(root,staging,original.pages[1].folder,'assets','close-button.png'),{recursive:true});
+ const writeError=await f.call('write-page',input(failed,pageIds[1]));
+ assert.equal(writeError.status,500);
+ assert.deepEqual(writeError.value.batchExportPages.map(page=>page.pageId),[pageIds[1]]);
+ assert.deepEqual(await readdir(root),[initial]);
+
+ const stale=await start(f.project.revision);
+ for(const pageId of pageIds)await writePage(stale,pageId);
+ const latest=await f.projectPost('rename-page',{pageId:pageIds[0],name:'修订版'});
+ const staleResult=await f.call('finish',{exportId:stale});
+ assert.equal(staleResult.status,409);
+ assert.deepEqual(staleResult.value.batchExportPages.map(page=>page.pageId),[pageIds[0]]);
+ assert.deepEqual(await readdir(root),[initial]);
+
+ const retried=await start(latest.revision);
+ await writePage(retried,pageIds[0]);
+ await f.projectPost('rename-page',{pageId:f.pages[2],name:'未选界面修改'});
+ await writePage(retried,pageIds[1]);
+ const delivered=await f.ok('finish',{exportId:retried});
+ assert.deepEqual(delivered.pages.map(page=>page.pageId),pageIds);
+ assert.deepEqual(await f.ok('finish',{exportId:retried}),delivered,'发布回执可在响应中断后恢复');
+ for(const [index,page] of original.pages.entries()){
+  const path=join(original.directory,page.folder);
+  assert.deepEqual(await readFile(join(path,'assets','close-button.png')),f.components[index]);
+  assert.deepEqual(await readFile(join(path,'preview.png')),f.png);
+  assert.equal(JSON.parse(await readFile(join(path,'layout.json'),'utf8')).pageName,'同名界面');
+ }
+});

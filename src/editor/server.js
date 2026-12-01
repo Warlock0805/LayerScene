@@ -58,6 +58,7 @@ import {createCanvasComponentProduction} from './canvas-component-production.js'
 import {createCanvasComponentBatches} from './canvas-component-batches.js';
 import {createCanvasAssembly} from './canvas-assembly.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
+import {createCanvasBatchExports} from './canvas-batch-export.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createCanvasBatchRestyles} from './canvas-batch-restyle.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
@@ -77,6 +78,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasComponentProduction=createCanvasComponentProduction(service,canvasComponents,componentProductionSkillDirectory);
   const canvasAssembly=createCanvasAssembly(service,canvasComponents,canvasComponentProduction);
   const canvasBatchImages=createCanvasBatchImages(service);
+  const canvasBatchExports=createCanvasBatchExports(service,openDirectory);
   const canvasRestyles=createCanvasRestyles(service,canvasFilePreviews);
   const canvasBatchRestyles=createCanvasBatchRestyles(service,canvasRestyles,canvasBatchImages);
   const canvasComponentBatches=createCanvasComponentBatches(service,canvasComponents,canvasComponentProduction,canvasBatchImages);
@@ -1850,6 +1852,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const [,id,exportId]=deliveryState;
         return send(200,await service.existingAssetsExportState(id,exportId,Object.fromEntries(url.searchParams)));
       }
+      const canvasBatchExport=url.pathname.match(/^\/api\/projects\/([^/]+)\/canvas-batch-exports\/(start|prepare-page|write-page|finish|cancel|open)$/);
+      if(canvasBatchExport&&req.method==='POST')return send(200,await canvasBatchExports(canvasBatchExport[1],canvasBatchExport[2],body));
       const exporting=url.pathname.match(/^\/api\/projects\/([^/]+)\/(prepare-export|finish-export|exports)(?:\/([^/]+)\/(.+))?$/);
       if(exporting){
         const [,id,action,exportId,path]=exporting;
@@ -1994,7 +1998,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='assets'&&assetId)return send(200,await service.asset(id,assetId),'image/png');
       }
       send(404,{error:'未找到此页面或工程入口'});
-    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...((error.partialSubmission||error.notDispatched)&&draftContext.getStore()?{dispatchStatus:error.partialSubmission?'partially-dispatched':'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{})});}
+    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...((error.partialSubmission||error.notDispatched)&&draftContext.getStore()?{dispatchStatus:error.partialSubmission?'partially-dispatched':'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{}),...(error.batchExportPages?{batchExportPages:error.batchExportPages}:{})});}
     finally{releaseMutation?.();}
   });
   server.on('close',()=>{visualRepairsClosed=true;projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();batchStyleBridge.dispose();archivedReviewBridge.dispose();});

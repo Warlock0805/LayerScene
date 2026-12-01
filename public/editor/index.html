@@ -58,6 +58,17 @@
   <p id="canvas-batch-feedback" role="status"></p>
   <label id="canvas-batch-retry-location" hidden>重试使用的附件目录<input id="canvas-batch-retry-directory" type="text" placeholder="留空使用批次的原目录"></label>
   <ol id="canvas-batch-items"></ol>
+  <section id="canvas-batch-export" aria-label="批量导出" hidden>
+   <div class="modal-actions">
+    <button id="canvas-batch-export-all" type="button">全选可用界面</button>
+    <button id="canvas-batch-export-clear" type="button">清空勾选</button>
+    <button id="canvas-batch-export-run" class="primary" type="button">导出所选界面</button>
+   </div>
+   <p id="canvas-batch-export-feedback" role="status"></p>
+   <div id="canvas-batch-export-errors"></div>
+   <p id="canvas-batch-export-directory" hidden></p>
+   <button id="canvas-batch-export-open" type="button" hidden>打开交付目录</button>
+  </section>
   <div class="modal-actions"><button id="canvas-batch-close" type="button">返回画布</button><button id="canvas-batch-start" class="primary" type="button" hidden>开始导入</button></div>
  </section>
 </div>

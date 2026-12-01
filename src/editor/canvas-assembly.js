@@ -57,23 +57,39 @@ export function createCanvasAssembly(service,observation,production){
   const entries=deliveries.map(item=>item.entry);
   const preview={projectId,pageId,revision:input.revision,entries,pending,
    digest:digest({input,entries,pending,sources:deliveries.map(item=>item.source)})};
-  return {project,preview,deliveries};
+  return {project,page,preview,deliveries};
  }
  async function preview(input){
   return (await plan(group(input))).preview;
  }
- async function apply(raw){
-  const input=group(raw),{projectId,pageId}=input,{operationId,previewDigest}=raw;
-  if(!validId(operationId)||input.position===undefined&&!isDigest(previewDigest))
+ function layoutFingerprint(input,{page,preview,deliveries}){
+  const {revision,...scope}=input;
+  const {width,height,instances,groups}=page;
+  return digest({scope,width,height,instances,groups,entries:preview.entries,pending:preview.pending,
+   sources:deliveries.map(item=>item.source)});
+ }
+ async function previewLayout(raw){
+  const input=group({...raw,revision:service.current(raw.projectId).revision}),layout=await plan(input);
+  return {...layout.preview,digest:layoutFingerprint(input,layout)};
+ }
+ async function apply(raw,layoutDigest){
+  const {projectId,pageId,operationId,previewDigest}=raw;
+  const batch=layoutDigest!==undefined;
+  if(!validId(projectId)||!validId(operationId)||!(batch?isDigest(layoutDigest):raw.position!==undefined||isDigest(previewDigest)))
    throw invalid('请先预览布局并确认采用。',400);
   return service.candidateOperation(projectId,async()=>{
    const current=service.current(projectId),prior=current.canvasAssemblyOperations?.find(item=>item.operationId===operationId);
+   const input=group(batch?{...raw,revision:current.revision}:raw);
    if(prior){
-    if(!isDeepStrictEqual(prior.input,input)||prior.previewDigest!==previewDigest)throw invalid('采用操作已属于另一组组件或画布位置。');
+    const comparable=batch?{...input,revision:prior.input.revision}:input;
+    if(!isDeepStrictEqual(prior.input,comparable)||prior.previewDigest!==previewDigest||prior.layoutDigest!==layoutDigest)
+     throw invalid('采用操作已属于另一组组件或画布位置。');
     return {project:structuredClone(current),instanceIds:prior.instanceIds};
    }
-   const {project,preview,deliveries}=await plan(input);
-   if(input.position===undefined&&previewDigest!==preview.digest)throw invalid('合格素材或观察布局已变化，请重新预览。');
+   const layout=await plan(input),{project,preview,deliveries}=layout;
+   const stale=batch?layoutFingerprint(input,layout)!==layoutDigest:input.position===undefined&&previewDigest!==preview.digest;
+   if(stale)throw invalid('界面图层、合格素材或观察布局已变化，请重新预览。');
+   if(batch&&preview.pending.length)throw invalid('部分组件的位置待确认，请手动放置后重新预览。');
    if(!deliveries.length)throw invalid('所选组件的位置待确认，请手动放置。');
    const assetDir=join(service.directory(projectId),'assets');
    await mkdir(assetDir,{recursive:true});
@@ -103,7 +119,7 @@ export function createCanvasAssembly(service,observation,production){
     }
     const instanceIds=changes.map(item=>item.instance.id);
     assertCurrent(input,project);
-    const operation={operationId,input,instanceIds,...(previewDigest===undefined?{}:{previewDigest})};
+    const operation={operationId,input,instanceIds,...(batch?{layoutDigest}:previewDigest===undefined?{}:{previewDigest})};
     const saved=await service.save(projectId,{canvasAssembly:{pageId,changes,operation},validate:()=>assertCurrent(input,project)},input.revision);
     return {project:saved,instanceIds};
    }catch(error){
@@ -112,5 +128,5 @@ export function createCanvasAssembly(service,observation,production){
    }
   });
  }
- return {preview,apply};
+ return {preview,apply,previewLayout,applyLayout:(raw,layoutDigest)=>apply(raw,layoutDigest)};
 }

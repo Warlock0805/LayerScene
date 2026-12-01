@@ -1,0 +1,183 @@
+import {execFile} from 'node:child_process';
+import {createHash,randomUUID} from 'node:crypto';
+import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
+import {homedir} from 'node:os';
+import {join,relative,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {isDeepStrictEqual,promisify} from 'node:util';
+import {imageLimit,readSource,sourceDirectory,validId} from './canvas-sources.js';
+
+const exec=promisify(execFile);
+const adapter=fileURLToPath(new URL('./canvas-component-production.py',import.meta.url));
+const installedSkill=()=>resolve(process.env.CODEX_HOME??join(homedir(),'.codex'),'skills','black-white-pair-ui-assets');
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const samePath=(left,right)=>typeof left==='string'&&typeof right==='string'&&relative(left,right)==='';
+const rowFields={name:'组件名称',description:'组件描述',outputType:'输出类型',englishName:'组件英文名'};
+const messages={
+ call_reserved:'结果待核对，请沿原调用核对返回。',
+ dispatched:'待恢复保存，请使用同一份原返回。',
+ saved:'候选已保存，等待单件审核。',
+ reviewed:'已审核，等待提交原 PNG。',
+ committed:'原 PNG 已提交，等待交付。',
+ deferred_timeout:'本次调用已登记超时，按原账本核对。',
+ artifact_missing:'原文件暂时不可用，请核对原记录。'
+};
+
+function memberState(member,summary,paused){
+ const latest=member.stages.at(-1),id=member.row['组件编号'];
+ if(member.qualification==='qualified')return {status:'qualified',reason:member.reason};
+ if(summary.failed?.includes(id)||summary.blocked?.some(item=>item.component_id===id)||
+  ['call_reserved','dispatched','rejected_content','deferred_timeout','artifact_missing'].includes(latest?.status))
+  return {status:'needs-attention',reason:latest?.reason??messages[latest?.status]??'请核对原制作记录。'};
+ if(summary.pending_delivery?.includes(id))return {status:'in-progress',reason:'已审核，等待原 PNG 交付。'};
+ if(paused)return {status:'needs-attention',reason:'原制作已暂停。'};
+ if(summary.stop_reason==='approved_call_limit'||summary.stop_reason==='timeout_circuit')
+  return {status:'needs-attention',reason:summary.stop_reason==='approved_call_limit'?'已达原批准调用上限。':'原工作流已暂停新增派发，请核对超时记录。'};
+ if(member.qualification==='pending'||member.qualification==='rejected')
+  return {status:'needs-attention',reason:member.reason};
+ if(latest&&!['pending','prepared'].includes(latest.status))
+  return {status:'in-progress',reason:messages[latest.status]??null};
+ return {status:'pending',reason:null};
+}
+
+export function createCanvasComponentProduction(service,observation,skillDirectory=installedSkill()){
+ const base='/api/canvas/component-production';
+ const directory=()=>join(service.root,'.canvas-component-production');
+ const operations=new Map();
+ const unavailable=message=>service.editError(message,409);
+ async function records(){
+  return (await readdir(directory()).catch(error=>{if(error.code==='ENOENT')return [];throw error;}))
+   .filter(name=>/^[a-f0-9-]{36}_[a-f0-9-]{36}_[a-f0-9]{64}\.json$/.test(name));
+ }
+ async function readRecord(name){
+  return JSON.parse(await readFile(join(directory(),name),'utf8'));
+ }
+ async function locate(id){
+  if(!/^[a-f0-9]{64}$/.test(id??''))throw service.editError('请提供原组件制作请求标识');
+  return (await records()).find(name=>name.endsWith(`_${id}.json`))??null;
+ }
+ async function exclusive(id,action){
+  const earlier=operations.get(id)??Promise.resolve(),current=earlier.catch(()=>{}).then(action);
+  operations.set(id,current);
+  try{return await current;}finally{if(operations.get(id)===current)operations.delete(id);}
+ }
+ async function persist(name,record){
+  await mkdir(directory(),{recursive:true});
+  const temp=join(directory(),`${randomUUID()}.tmp`);
+  try{
+   await writeFile(temp,JSON.stringify(record),{flag:'wx'});
+   await rename(temp,join(directory(),name));
+  }finally{await rm(temp,{force:true});}
+ }
+ async function readAuthority(outputDirectory){
+  try{
+   const python=await service.workflowRuntime.imagePython();
+   const {stdout}=await exec(python,['-B',adapter,skillDirectory,outputDirectory],{timeout:35000,windowsHide:true,maxBuffer:8*1024*1024,
+    encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+   return JSON.parse(stdout);
+  }catch(error){
+   let detail;
+   try{detail=JSON.parse(error.stdout).error;}catch{}
+   throw unavailable(`原组件制作记录待核对：${detail??(error.code==='ENOENT'?'当前 Python 或原 skill 不可用。':'请核对原 skill 安装和原账本目录。')}`);
+  }
+ }
+ async function prepare(input){
+  const prepared=await observation.prepare(input),{source,list,target}=prepared;
+  if(prepared.listFileStatus!=='verified'||!list?.rows.length)
+   throw service.editError('请先在选定图片版本登记并核对原 skill 的权威组件清单',409);
+  const componentIds=input.componentIds??(target.componentId?[target.componentId]:list.rows.map(row=>row.id));
+  if(!Array.isArray(componentIds)||!componentIds.length||new Set(componentIds).size!==componentIds.length||
+   componentIds.some(id=>!list.rows.some(row=>row.id===id)))
+   throw service.editError('请核对本次制作所选的清单成员',409);
+  const members=list.rows.filter(row=>componentIds.includes(row.id)).map(row=>({...row,
+   observation:list.observations.find(item=>item.componentId===row.id)??null
+  }));
+  const {projectId,pageId,sourceVersionId,sourceSha256,filePath}=target;
+  return {source,members,target:{projectId,pageId,sourceVersionId,sourceSha256,filePath,
+   revisionId:list.id,listPath:list.filePath,listSha256:list.listSha256,listVersion:list.version,componentIds:members.map(row=>row.id)
+  }};
+ }
+ function projectAuthority(authority,target,members,requestId){
+  const original=authority.confirmation.entries.some(entry=>samePath(entry.component_list_path,target.listPath)&&
+   entry.component_list_sha256===target.listSha256&&entry.revision===target.listVersion);
+  const sameList=samePath(authority.listPath,target.listPath);
+  if(!samePath(authority.sourcePath,target.filePath)||authority.sourceSha256!==target.sourceSha256||
+   !original||authority.listVersion!==target.listVersion||sameList&&authority.listSha256!==target.listSha256||
+   authority.members.length!==members.length)
+   throw unavailable('原 skill 的源图、确认清单、修订或制作范围与发起目标不符。');
+  const {summary,paused}=authority;
+  const projected=authority.members.map((member,index)=>{
+   const row=members[index],stageComponentId=member.row['组件编号'];
+   if(sameList&&stageComponentId!==row.id||Object.entries(rowFields).some(([key,column])=>row[key]!==member.row[column]))
+    throw unavailable('原 skill 制作成员与冻结清单不符，请核对五列原文及成员顺序。');
+   const artifacts=member.assets.map(item=>{
+    const id=sha(JSON.stringify([item.kind,item.phase,item.attemptId,item.path,item.sha256]));
+    return {...item,id,imageUrl:`${base}/image?${new URLSearchParams({requestId,artifactId:id})}`};
+   });
+   return {componentId:row.id,stageComponentId,row,...memberState(member,summary,paused),stages:member.stages,artifacts};
+  });
+  return {summary,paused,members:projected};
+ }
+ async function start({target,outputDirectory}){
+  if(!target||!validId(target.revisionId)||!Array.isArray(target.componentIds))
+   throw service.editError('请沿用准备时冻结的图片版本、清单修订和成员。');
+  const path=await sourceDirectory(service,outputDirectory);
+  const requestId=sha(process.platform==='win32'?path.toLowerCase():path);
+  return exclusive(requestId,async()=>{
+   const previous=await locate(requestId);
+   if(previous){
+    const record=await readRecord(previous);
+    if(!isDeepStrictEqual(target,record.target))throw unavailable('原制作目录已属于另一冻结目标，请沿用原请求。');
+    return record;
+   }
+   const ready=await prepare({...target,componentRevision:target.revisionId});
+   if(!isDeepStrictEqual(ready.target,target))throw unavailable('制作发起时的源图、清单或修订已变化，请核对后再继续。');
+   const authority=await readAuthority(path);
+   if(authority.summary.reserved_calls!==0)throw unavailable('该目录已有调用记录，请恢复原请求或从已有成果入口查看。');
+   const members=ready.members.map(({observation,...row})=>row);
+   const production=projectAuthority(authority,target,members,requestId);
+   const record={requestId,target,outputDirectory:path,contractPath:join(path,'two-stage-contract.json'),
+    contractSha256:authority.contractSha256,route:authority.route,confirmation:authority.confirmation,
+    ...production,registeredAt:new Date().toISOString()};
+   await persist(`${target.projectId}_${target.pageId}_${requestId}.json`,record);
+   return record;
+  });
+ }
+ async function sync({requestId}){
+  return exclusive(requestId,async()=>{
+   const name=await locate(requestId);
+   if(!name)throw service.editError('找不到原组件制作请求，请核对聊天中的请求标识。',404);
+   const record=await readRecord(name);
+   let current;
+   try{
+    const authority=await readAuthority(record.outputDirectory);
+    if(record.contractSha256!==authority.contractSha256||record.summary.reserved_calls>authority.summary.reserved_calls)
+     throw unavailable('原契约或调用历史发生变化，请沿原工作目录核对。');
+    current={...record,...projectAuthority(authority,record.target,record.members.map(item=>item.row),requestId),authorityError:null};
+   }catch(error){
+    if(!error.status)throw error;
+    current={...record,authorityError:error.message};
+   }
+   if(!isDeepStrictEqual(current,record))await persist(name,current);
+   return current;
+  });
+ }
+ async function state({projectId,pageId,sourceVersionId,componentRevision}){
+  if(![projectId,pageId,sourceVersionId,componentRevision].every(validId))
+   throw service.editError('请核对正在查看的工程、界面、图版和清单修订。');
+  const files=(await records()).filter(name=>name.startsWith(`${projectId}_${pageId}_`));
+  const all=await Promise.all(files.map(readRecord));
+  return {runs:all.filter(item=>item.target.sourceVersionId===sourceVersionId&&item.target.revisionId===componentRevision)
+   .sort((a,b)=>a.registeredAt.localeCompare(b.registeredAt))};
+ }
+ async function image({requestId,artifactId}){
+  const name=await locate(requestId);
+  const record=name&&await readRecord(name);
+  const artifact=record?.members.flatMap(member=>member.artifacts).find(item=>item.id===artifactId);
+  if(!artifact)throw service.editError('未找到原请求的 PNG 记录。',404);
+  const bytes=await readSource(service,artifact.path,imageLimit,record.outputDirectory);
+  if(sha(bytes)!==artifact.sha256)throw unavailable('PNG 原字节已变化，请沿原制作记录核对。');
+  return bytes;
+ }
+ return {prepare,start,sync,state,image};
+}

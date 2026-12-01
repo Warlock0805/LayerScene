@@ -27,6 +27,13 @@ description: 用户在 Codex 聊天中选中 @叠境，打开叠境工程或界�
 4. 用 `action:"publish"` 传入原 `target`、实际 `listPath`、清单原字节的 `listSha256`、`observations`、`ordinaryTexts` 和 `artworkTexts`。已登记清单的字节变化时一并传 `backupPath`。观察条目包含 `componentId`、`referenceBBox`、`includes`、`excludes`、`evidence`、`status:"observed"` 与 `observationMethod:"actual-image-review"`。需要给该修订提供画布地址时，可附发起时的 `canvasUrl` 获取完整地址。右侧正在查看同一图片版本的当前清单时会刷新。用户已切换时由原目标接收结果。
 5. 用户只要求识别并交付文件时，沿原 skill 保存并交付实际 `listPath`。需要预览时，用 `action:"preview"` 传实际源图 `filePath`、其原字节的 `sourceSha256`、已校验的 `listPath`、`listSha256` 和同样的观察及文字结果。可附当前 `canvasUrl`，使用首次打开的方式在右侧打开返回地址。预览可以下载原清单，返回时继续原画布。清单修订、制作范围确认和预算沿用原 skill。
 
+## 制作组件并查看结果
+
+1. 根据当前右侧画布或用户给出的完整组件定位调用 `layerscene_component_production` 的 `action:"prepare"`。默认采用点选组件或所选清单的全部成员。仅在用户明确限定范围时传 `componentIds`。核对返回的具体图片、权威清单修订和成员。
+2. 按 `black-white-pair-ui-assets` 核对局部、输出类型、制作方法和停止条件，沿原 skill 校验清单、确认实际范围和预算、冻结具体局部参考与单件规格。整份清单可以直接作为运行清单。只制作部分成员时按已确认范围冻结派生五列清单，保持实际字段与顺序，仅按需重编号。原 skill 的确认回执须绑定权威清单与实际运行清单的路径、摘要和同一修订。
+3. 确认后使用原 skill 初始化图级切图目录。首次预留前调用 `action:"start"`，传入 `prepare` 的原 `target` 和实际 `outputDirectory`。保留返回的 `requestId`。可附原 `canvasUrl` 获取 `originalPageUrl`，用于回到具体图版、清单和成员。
+4. 实际派发、原返回保存、单件审核、交付及恢复沿用原 skill。原状态变化后用 `action:"sync"` 和 `requestId` 回接。返回未知或保存中断时，保存现有完整返回对象，沿同一 attempt 核对或恢复。右侧「组件观察」可看制作状态、候选、失败原因、备用中间图和经审核交付的原 PNG，也可点「刷新制作记录」。在其他界面继续时，结果仍回原界面的具体图版和清单修订。
+
 ## 从整批图片开始
 
 1. 沿用单图的交付和工程目标判断。用户明确用整批图片从空画布开始时，在准备范围时传 `createProject:true`。已有工程时使用核对后的完整 `canvasUrl`。

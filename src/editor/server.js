@@ -54,6 +54,7 @@ import {createHostDiagnostics} from './host-diagnostics.js';
 import {createCurrentSession} from './current-session.js';
 import {canvasSourceContext,createCanvasFilePreviews,importSingleCanvasImage,rememberCanvasMaterialsDirectory,saveCanvasAttachment} from './canvas-sources.js';
 import {createCanvasComponentObservation} from './canvas-component-observation.js';
+import {createCanvasComponentProduction} from './canvas-component-production.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
@@ -67,9 +68,10 @@ import { approvedStyleBase, stylePageForApproval } from './batch-visual-style.js
 import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
-export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},generatedImagesRoot,visualStyleSkillDirectory } = {}) {
+export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},generatedImagesRoot,visualStyleSkillDirectory,componentProductionSkillDirectory } = {}) {
   const canvasFilePreviews=createCanvasFilePreviews(service);
   const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews);
+  const canvasComponentProduction=createCanvasComponentProduction(service,canvasComponents,componentProductionSkillDirectory);
   const canvasBatchImages=createCanvasBatchImages(service);
   const canvasRestyles=createCanvasRestyles(service,canvasFilePreviews);
   root=service.root;
@@ -1535,6 +1537,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/canvas/materials-directory'&&req.method==='POST')return send(200,await rememberCanvasMaterialsDirectory(service,body));
       if(url.pathname==='/api/canvas/preview'&&req.method==='POST')return send(200,await canvasFilePreviews.create(body));
       const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview)$/);
+      const componentProduction=url.pathname.match(/^\/api\/canvas\/component-production\/(prepare|start|sync|state|image)$/);
+      if(componentProduction){
+        const action=componentProduction[1],input=Object.fromEntries(url.searchParams);
+        if(req.method==='POST'&&['prepare','start','sync'].includes(action))return send(200,await canvasComponentProduction[action](body));
+        if(req.method==='GET'&&action==='state')return send(200,await canvasComponentProduction.state(input));
+        if(req.method==='GET'&&action==='image')return send(200,await canvasComponentProduction.image(input),'image/png');
+      }
       if(componentObservation){
         const [,action]=componentObservation,input=Object.fromEntries(url.searchParams);
         if(req.method==='GET'&&action==='state')return send(200,await canvasComponents.state(input));

@@ -1,5 +1,51 @@
 const sourceKindLabels={original:'原图','selected-visual':'已选用视觉稿',candidate:'视觉候选',revision:'返修稿'};
 const textTypeLabels={fixed:'固定',variable:'可变',uncertain:'待核对'};
+const productionLabels={pending:'待生成','in-progress':'制作中',qualified:'合格','needs-attention':'需处理'};
+const artifactLabels={candidate:'待审候选','reviewed-candidate':'已审候选',rejected:'失败候选',intermediate:'备用中间图',qualified:'合格 PNG'};
+
+function renderProduction(root,list,runs){
+ for(const row of list?.rows??[]){
+  const card=root.querySelector(`#canvas-observation-row-${row.id}`);
+  if(!card)continue;
+  card.querySelector('.canvas-production-members')?.remove();
+  const entries=runs.flatMap(run=>run.members.filter(member=>member.componentId===row.id).map(member=>({run,member})));
+  const production=document.createElement('section');production.className='canvas-production-members';
+  const status=(value,reason)=>{
+   const label=document.createElement('p');label.className='canvas-production-status';label.dataset.status=value;
+   label.textContent=productionLabels[value];production.append(label);
+   if(reason){const detail=document.createElement('p');detail.textContent=reason;production.append(detail);}
+  };
+  if(!entries.length)status('pending');
+  for(const {run,member} of entries.toReversed()){
+   status(run.authorityError?'needs-attention':member.status,run.authorityError??member.reason);
+   const details=document.createElement('details'),summary=document.createElement('summary');
+   summary.textContent='原制作记录';details.append(summary);
+   const budget=document.createElement('p');
+   budget.textContent=`已预留 ${run.summary.reserved_calls} / ${run.summary.call_limit} · 已记录返回 ${run.summary.call_evidence.recorded_return_receipts}`;
+   details.append(budget);
+   const ledger=document.createElement('p');ledger.textContent=run.contractPath;details.append(ledger);
+   for(const stage of member.stages){
+    const record=document.createElement('p');record.textContent=`${stage.phase} · ${stage.recordPath}`;
+    details.append(record);
+   }
+   production.append(details);
+   for(const artifact of member.artifacts){
+    if(artifact.kind==='reviewed-candidate'&&member.artifacts.some(item=>item.sha256===artifact.sha256&&
+     item.attemptId===artifact.attemptId&&['qualified','intermediate'].includes(item.kind)))continue;
+    const preview=document.createElement('details'),label=document.createElement('summary'),image=document.createElement('img');
+    label.textContent=run.authorityError&&artifact.kind==='qualified'?'原交付 PNG · 待核对':artifactLabels[artifact.kind];
+    preview.append(label);
+    if(artifact.reason){const reason=document.createElement('p');reason.textContent=artifact.reason;preview.append(reason);}
+    image.alt=`${row.name} · ${label.textContent}`;image.loading='lazy';
+    image.onerror=()=>{image.hidden=true;label.textContent=`${artifactLabels[artifact.kind]} · 文件待核对`;};
+    image.setAttribute('src',artifact.imageUrl);
+    const file=document.createElement('p');file.textContent=artifact.path;
+    preview.append(image,file);production.append(preview);
+   }
+  }
+  card.append(production);
+ }
+}
 
 export function renderComponentObservation(root,{source,list,componentId,onSelect,onImageError}){
  const find=id=>root.querySelector('#'+id),image=find(root.id+'-image'),boxes=find(root.id+'-boxes');
@@ -67,8 +113,10 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
  const get=id=>document.getElementById(id),root=get('canvas-component-review'),trigger=get('canvas-component-observations');
  const workspace=get('workspace-images'),sourceChoice=get('canvas-observation-source'),revisionChoice=get('canvas-observation-revision');
  const status=get('canvas-observation-status'),listPath=get('canvas-observation-path'),addressField=get('canvas-observation-address');
- const close=get('canvas-observation-close'),copy=get('canvas-observation-copy');
+ const close=get('canvas-observation-close'),copy=get('canvas-observation-copy'),refreshButton=get('canvas-production-refresh');
+ const productionStatus=get('canvas-production-status'),observation=get('canvas-observation');
  let owner,state,reading,selectionUpdater,shownRevision;
+ let productionScope,productionRuns=[],productionReading,productionUpdating=false;
  const query=()=>address.searchParams;
  const getSource=()=>state?.sources.find(source=>source.id===(query().get('componentSource')??state.defaultSourceId));
  const getList=source=>source?.lists.find(list=>list.id===query().get('componentRevision'))??source?.lists.at(-1);
@@ -91,6 +139,25 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
   }
   element.value=value??'';
  }
+ function refreshProduction(source=getSource(),list=getList(source)){
+  const target=projectPage(),key=target&&source&&list?`${target.projectId}:${target.pageId}:${source.id}:${list.id}`:null;
+  if(key!==productionScope){
+   productionScope=key;productionRuns=[];productionReading=null;productionStatus.textContent='';
+   refreshButton.disabled=true;
+   renderProduction(observation,list,productionRuns);
+  }
+  if(!key||root.hidden||productionReading)return productionReading;
+  const input={...target,sourceVersionId:source.id,componentRevision:list.id};
+  const read=api('/api/canvas/component-production/state?'+new URLSearchParams(input)).then(({runs})=>{
+   if(key!==productionScope||root.hidden)return;
+   if(JSON.stringify(runs)!==JSON.stringify(productionRuns)){
+    productionRuns=runs;renderProduction(observation,list,runs);
+   }
+   refreshButton.disabled=productionUpdating||!runs.length;
+  }).catch(error=>{if(key===productionScope&&!root.hidden)productionStatus.textContent=error.message;})
+   .finally(()=>{if(productionReading===read)productionReading=null;});
+  productionReading=read;return read;
+ }
  function renderReview(){
   const source=getSource(),list=getList(source),selected=query().get('componentId');
   const current=source?.lists.at(-1),selectedId=list?.rows.some(row=>row.id===selected)?selected:null;
@@ -104,8 +171,10 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
   status.textContent=source?(list?(list.rows.length?'':'这份组件清单没有独立制作项。'):'在聊天中使用组件分析，登记后会在此显示。'):
    sources.length?'请选择用于组件分析的图片版本。':'当前界面暂无可观察图片。';
   addressField.value=address.href;
-  selectionUpdater=renderComponentObservation(get('canvas-observation'),{source,list,componentId:selectedId,
+  selectionUpdater=renderComponentObservation(observation,{source,list,componentId:selectedId,
    onSelect:id=>select(source,list,id),onImageError:()=>{status.textContent='源图暂时无法显示，请核对工程内的原图文件。';}});
+  renderProduction(observation,list,productionRuns);
+  return refreshProduction(source,list);
  }
  function refresh(){
   const target=projectPage();
@@ -113,7 +182,8 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
   const key=owner,params=new URLSearchParams(target);
   if(shownRevision!==null&&shownRevision!==undefined)params.set('projectRevision',shownRevision);
   const read=api('/api/canvas/component-observation/state?'+params).then(value=>{
-   if(key!==owner||root.hidden||value.unchanged)return;
+   if(key!==owner||root.hidden)return;
+   if(value.unchanged)return refreshProduction();
    const previousSource=getSource(),previousList=getList(previousSource),oldId=query().get('componentId');
    state=value;shownRevision=value.projectRevision;
    const nextSource=getSource(),latest=nextSource?.lists.at(-1);
@@ -126,9 +196,10 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
    const missingRevision=revision&&nextSource&&!nextSource.lists.some(list=>list.id===revision);
    if(missingSource)setAddress({});
    else if(missingRevision)setAddress({componentSource:nextSource.id});
-   renderReview();
+   const production=renderReview();
    if(missingSource)status.textContent='原定位的历史图片版本已不可用，请重新选择。';
    else if(missingRevision)status.textContent='原定位的清单修订已不可用，现显示所选图片的当前清单。';
+   return production;
   }).catch(error=>{if(key===owner&&!root.hidden)status.textContent=error.message;})
    .finally(()=>{if(reading===read)reading=null;});
   reading=read;return read;
@@ -139,6 +210,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
  }
  function hide(){
   root.hidden=true;workspace.hidden=false;trigger.setAttribute('aria-expanded','false');
+  productionScope=null;productionReading=null;productionRuns=[];
  }
  trigger.onclick=()=>root.hidden?open():(hide(),trigger.focus());
  close.onclick=()=>{hide();trigger.focus();};
@@ -147,6 +219,17 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
  };
  revisionChoice.onchange=()=>{
   setAddress({componentSource:sourceChoice.value,componentRevision:revisionChoice.value});renderReview();
+ };
+ refreshButton.onclick=async()=>{
+  const key=productionScope,runs=productionRuns;
+  productionUpdating=true;refreshButton.disabled=true;productionStatus.textContent='正在核对原制作记录…';
+  try{
+   await productionReading;
+   for(const {requestId} of runs)await api('/api/canvas/component-production/sync',{requestId});
+   await refreshProduction();
+   if(key===productionScope)productionStatus.textContent='';
+  }catch(error){if(key===productionScope)productionStatus.textContent=error.message;}
+  finally{productionUpdating=false;refreshButton.disabled=!productionRuns.length;}
  };
  copy.onclick=async()=>{
   addressField.value=address.href;

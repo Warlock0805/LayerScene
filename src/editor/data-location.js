@@ -1,5 +1,6 @@
 import * as filesystem from 'node:fs/promises';
 import {homedir} from 'node:os';
+import {editorPrivateDirectory} from '../../plugins/layerscene/editor-launch.mjs';
 import {join,resolve,isAbsolute,dirname,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID,createHash} from 'node:crypto';
@@ -167,11 +168,9 @@ async function assertSourceSafe(fs,directory,service,privateDirectory,selectedDi
  await assertSafe(fs,exists?directory:null,service,privateDirectory,[directory,selectedDirectory].filter(Boolean));
 }
 
-// 用户配置独立于程序与工程目录；只检查明确配置的位置及当前安装的历史位置。
-export function editorPrivateDirectory({env=process.env,platform=process.platform,userHome=homedir()}={}){
- return platform==='win32'?join(env.LOCALAPPDATA||join(userHome,'AppData','Local'),'LayerScene'):platform==='darwin'?join(userHome,'Library','Application Support','LayerScene'):join(env.XDG_DATA_HOME||join(userHome,'.local','share'),'LayerScene');
-}
+export {editorPrivateDirectory};
 
+// 用户配置独立于程序与工程目录；只检查明确配置的位置及当前安装的历史位置。
 export async function openDataLocation({env=process.env,platform=process.platform,userHome=homedir(),installationRoot=installation,fs=filesystem}={}){
  const privateDirectory=editorPrivateDirectory({env,platform,userHome});
  const configFile=join(privateDirectory,'data-location.json'),defaultRoot=join(privateDirectory,'projects');

@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {once} from 'node:events';
 import {createHash,randomUUID} from 'node:crypto';
 import {crc32,deflateSync} from 'node:zlib';
 import {tmpdir} from 'node:os';
@@ -8,6 +9,8 @@ import {join,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {createServer,request as httpRequest} from 'node:http';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
 import {createEditorServer} from '../../src/editor/server.js';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {startTestServer} from '../../test-support/test-server.js';
@@ -27,8 +30,9 @@ async function fixture(t,{routing=false,allowSubmit=true,role='component-product
  return {...running,root,p,scope,call,envelopes,...plugin(t,scopePath)};
 }
 
-function plugin(t,scopePath,{timeoutMs=5000}={}){
- const child=spawn(process.execPath,[resolve('plugins/layerscene/server.mjs'),'--scope',scopePath],{stdio:['pipe','pipe','pipe'],windowsHide:true}),pending=new Map();let id=0,stderr='';
+function plugin(t,scopePath,{timeoutMs=5000,script=resolve('plugins/layerscene/server.mjs'),env=process.env}={}){
+ const args=scopePath?['--scope',scopePath]:[];
+ const child=spawn(process.execPath,[script,...args],{env,stdio:['pipe','pipe','pipe'],windowsHide:true}),pending=new Map();let id=0,stderr='';
  child.stderr.on('data',b=>stderr+=b);const lines=createInterface({input:child.stdout});lines.on('line',line=>{const value=JSON.parse(line);pending.get(value.id)?.(value);pending.delete(value.id);});child.on('close',code=>{for(const done of pending.values())done({error:{message:`适配进程退出 ${code}: ${stderr}`}});pending.clear();});
  t.after(()=>{lines.close();child.kill();});
  const rpc=(method,params={})=>new Promise((done,reject)=>{const current=++id;const timeout=setTimeout(()=>reject(new Error(`等待 ${method} 超时: ${stderr}`)),timeoutMs);pending.set(current,value=>{clearTimeout(timeout);done(value);});child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:current,method,params})+'\n');});
@@ -42,6 +46,89 @@ test('MCP 入口读取限定工程与同一文字目标，并准确报告宿主�
  assert.deepEqual(result.structuredContent.page,{id:f.p.pages[0].id,width:128,height:128});
  const tools=await f.rpc('tools/list');assert.deepEqual(tools.result.tools[0]._meta['openai/ui'].entrypoints,[{type:'thread'},{type:'global'}]);
  const resource=await f.rpc('resources/read',{uri:'ui://layerscene/canvas-v1.html'});assert.equal(resource.result.contents[0].mimeType,'text/html;profile=mcp-app');assert.match(resource.result.contents[0].text,/tools\/call/);
+});
+
+test('画布打开工具为同一编辑器提供独立的完整画布地址',async t=>{
+ const f=await fixture(t);
+ const tools=await f.rpc('tools/list');
+ assert.ok(tools.result.tools.some(tool=>tool.name==='layerscene_open_canvas'));
+ const blank=await f.tool('layerscene_open_canvas');
+ const selected=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:f.p.pages[0].id});
+ for(const result of [blank,selected])assert.equal(result.isError,undefined,JSON.stringify(result));
+ const chooser=new URL(blank.structuredContent.url),target=new URL(selected.structuredContent.url);
+ assert.equal(chooser.origin,f.origin);
+ assert.equal(chooser.pathname,'/');
+ assert.ok(chooser.searchParams.get('canvas'));
+ assert.equal(chooser.searchParams.has('projectId'),false);
+ assert.notEqual(target.searchParams.get('canvas'),chooser.searchParams.get('canvas'));
+ assert.equal(target.searchParams.get('projectId'),f.p.id);
+ assert.equal(target.searchParams.get('pageId'),f.p.pages[0].id);
+ assert.equal((await f.tool('layerscene_open_canvas',{pageId:f.p.pages[0].id})).isError,true);
+ assert.equal((await f.tool('layerscene_open_canvas',{threadId:'another-thread'})).isError,true);
+ assert.equal(f.envelopes.length,0);
+});
+
+test('缓存中的画布入口复用运行中的编辑器并按上次显式数据位置冷启动',async t=>{
+ const temp=await mkdtemp(join(tmpdir(),'ls-plugin-canvas-cold-'));
+ const privateBase=join(temp,'local'),coldPid=join(temp,'cold-pid'),root=join(temp,'existing-projects');
+ const privateDirectory=process.platform==='darwin'?join(privateBase,'Library','Application Support','LayerScene'):join(privateBase,'LayerScene');
+ const entry=fileURLToPath(new URL('../../src/editor/start.js',import.meta.url));
+ let original;
+ t.after(async()=>{
+  if(original?.exitCode===null&&original.signalCode===null){
+   const exited=once(original,'exit');original.kill();await exited;
+  }
+  const pid=Number(await readFile(coldPid,'utf8').catch(()=>0));
+  if(pid>0)try{process.kill(pid);}catch(error){if(error.code!=='ESRCH')throw error;}
+  await rm(temp,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+ });
+ await mkdir(root);
+ const service=new ProjectService(root);
+ const project=await service.create({name:'原位置中的工程',width:160,height:120});
+ await service.addText(project.id,{content:'原位置中的已保存文字'});
+ await service.save(project.id);
+
+ const reservation=await startTestServer(()=>createServer());
+ await new Promise(resolve=>reservation.server.close(resolve));
+ const {origin}=reservation,port=new URL(origin).port;
+ const env={...process.env,LOCALAPPDATA:privateBase,XDG_DATA_HOME:privateBase,HOME:privateBase,LAYERSCENE_EDITOR_PORT:port,LAYERSCENE_EDITOR_ROOT:root};
+ original=spawn(process.execPath,[entry],{env,windowsHide:true,stdio:['ignore','pipe','pipe']});
+ let output='';
+ for(const stream of [original.stdout,original.stderr])stream.on('data',chunk=>output+=chunk);
+ for(let attempt=0;attempt<100&&!output.includes('LayerScene 编辑器');attempt++)await delay(30);
+ assert.match(output,/LayerScene 编辑器/);
+
+ const copiedPlugin=join(temp,'cached-plugin'),scopePath=join(temp,'scope.json'),hook=join(temp,'cold-observer.mjs');
+ await cp(new URL('../../plugins/layerscene/',import.meta.url),copiedPlugin,{recursive:true});
+ await writeFile(scopePath,JSON.stringify({origin,projectId:project.id,pageId:project.pages[0].id,instanceId:randomUUID(),targetThreadId:'original-thread',role:'interface-design'}));
+ const code=`import {writeFileSync} from 'node:fs';import {resolve} from 'node:path';if(process.argv[1]&&resolve(process.argv[1])===${JSON.stringify(entry)})writeFileSync(${JSON.stringify(coldPid)},String(process.pid));`;
+ await writeFile(hook,code);
+ const client=plugin(t,scopePath,{script:join(copiedPlugin,'server.mjs'),timeoutMs:16000,env:{...env,LAYERSCENE_EDITOR_ROOT:'',NODE_OPTIONS:`--import=${pathToFileURL(hook).href}`}});
+ const warm=await client.tool('layerscene_open_canvas');
+ assert.equal(warm.isError,undefined,JSON.stringify(warm));
+ await assert.rejects(readFile(coldPid),{code:'ENOENT'});
+ const originalExit=once(original,'exit');original.kill();await originalExit;
+
+ const occupied=createServer((_request,response)=>{response.writeHead(503);response.end();});
+ await new Promise((resolve,reject)=>{occupied.once('error',reject);occupied.listen(Number(port),'127.0.0.1',resolve);});
+ try{
+  const rejected=await client.tool('layerscene_open_canvas');
+  assert.equal(rejected.isError,true);
+  assert.match(rejected.content[0].text,/未提供叠境画布入口（HTTP 503）/);
+  await assert.rejects(readFile(coldPid),{code:'ENOENT'});
+ }finally{await new Promise(resolve=>occupied.close(resolve));}
+
+ const cold=await client.tool('layerscene_open_canvas',{projectId:project.id,pageId:project.pages[0].id});
+ assert.equal(cold.isError,undefined,JSON.stringify(cold));
+ assert.ok(Number(await readFile(coldPid,'utf8'))>0);
+ const page=await fetch(cold.structuredContent.url);
+ const token=(await page.text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const reopened=await fetch(origin+'/api/projects/'+project.id+'/open',{method:'POST',headers:{'content-type':'application/json','x-layerscene-token':token},body:'{"onlyIfClosed":true}'});
+ assert.equal(reopened.ok,true,await reopened.clone().text());
+ const saved=await reopened.json();
+ assert.equal(saved.pages[0].instances[0].content,'原位置中的已保存文字');
+ assert.equal((await fetch(origin+'/api/data-location',{headers:{'x-layerscene-token':token}}).then(response=>response.json())).currentDirectory,root);
+ assert.equal((await readFile(join(privateDirectory,`editor-launch-${port}.json`),'utf8').then(JSON.parse)).dataRoot,root);
 });
 
 test('文字面板只在明确许可的组件制作范围开放提交',async t=>{

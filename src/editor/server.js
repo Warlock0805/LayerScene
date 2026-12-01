@@ -1240,6 +1240,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(req.method==='GET'&&url.pathname==='/') {
         const html=(await readFile(new URL('../../public/editor/index.html',import.meta.url),'utf8')).replace('__TOKEN__',token);
+        res.setHeader('X-LayerScene-Canvas','1');
         res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
         return send(200,html,'text/html; charset=utf-8');
       }

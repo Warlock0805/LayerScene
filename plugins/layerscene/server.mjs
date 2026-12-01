@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {createInterface} from 'node:readline';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
+import {canvasOpenTool,openCanvas} from './canvas-open.mjs';
 
 const scopeIndex=process.argv.indexOf('--scope');
 const scopePath=scopeIndex<0?process.env.LAYERSCENE_PLUGIN_SCOPE:process.argv[scopeIndex+1];
@@ -360,6 +361,7 @@ async function requestState(requestId){
 }
 async function call(name,args={}){
  if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须为对象');
+ if(name===canvasOpenTool.name)return openCanvas(origin,args);
  if(existingAssets){
   if(name==='layerscene_read_workflow'){
    if(Object.keys(args).length)throw new Error('已有素材入口不接受范围覆盖');
@@ -412,9 +414,9 @@ async function panelResource(){
 }
 async function dispatch(method,params={}){
  switch(method){
-  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.3'}};
+  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.4'}};
   case 'ping':return {};
-  case 'tools/list':return {tools:existingAssets?workflowDefinitions:definitions};
+  case 'tools/list':return {tools:[...(existingAssets?workflowDefinitions:definitions),canvasOpenTool]};
   case 'tools/call':try{const value=await call(params.name,params.arguments);return {content:[{type:'text',text:params.name==='layerscene_delivery_asset'?'已读取冻结原图分段':JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}
   case 'resources/list':return {resources:[{uri:panelUri,name:existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
   case 'resources/read':if(params.uri!==panelUri)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};

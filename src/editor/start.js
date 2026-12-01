@@ -1,5 +1,6 @@
 import {createDesktopMainChat} from './desktop-main-chat.js';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { createLocalCodexIdentity } from './local-codex-identity.js';
 import { createConnection } from 'node:net';
@@ -7,6 +8,7 @@ import { createEditorServer } from './server.js';
 import { openDataLocation } from './data-location.js';
 import { createQueueTransport } from '../bridge/queue-transport.js';
 import { configureEditorProxy } from './proxy-env.js';
+import { recordEditorLaunch } from '../../plugins/layerscene/editor-launch.mjs';
 const port=Number(process.env.LAYERSCENE_EDITOR_PORT||4325);
 if(!Number.isInteger(port)||port<1||port>65535)throw new Error('编辑器端口配置不正确。');
 // 先核对正在运行的服务，避免重复启动在端口绑定失败前发布待启用的数据位置。
@@ -25,4 +27,11 @@ const visualStyleSkillDirectory=join(desktop.codexHome,'skills','change-ui-style
 const createMainThread=createDesktopMainChat({...desktop,verifyCaller:nativeIdentity.inspectInheritedCaller,readProjectCatalog:nativeIdentity.readProjectCatalog,inspectThreadProject:nativeIdentity.inspectThreadProject});
 const server=createEditorServer({root,dataLocation,visualStyleSkillDirectory,currentSessionOptions:{directory:currentSessionDirectory},bindingOptions:{verifyIdentity:nativeIdentity.verifyIdentity},componentOptions:{runtimeOptions:{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}},codex:{routing:true,createMainThread,moveCreatedMainThread:createMainThread?.moveCreatedThread,inspectThread:nativeIdentity.inspectThread,inspectThreadProject:nativeIdentity.inspectThreadProject,readProjectCatalog:nativeIdentity.readProjectCatalog,readProjectThreads:nativeIdentity.readProjectThreads,verifyCurrentSession:nativeIdentity.verifyCurrentSession,verifyCurrentSessionContinuity:nativeIdentity.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:nativeIdentity.recoverCurrentSessionIdentity,verifyAvailability:nativeIdentity.verifyAvailability,verifyTaskRecovery:nativeIdentity.verifyTaskRecovery,verifyVisualExecutorExit:nativeIdentity.verifyVisualExecutorExit,verifyHostProbe:nativeIdentity.verifyProbe,verifyDiagnosticDenial:nativeIdentity.verifyDiagnosticDenial,timeoutMs:Number(process.env.LAYERSCENE_RESPONSE_TIMEOUT_MS||120000),transport:createQueueTransport({executable:process.env.LAYERSCENE_CODEX_EXECUTABLE||'codex',messageDirectory})}});
 server.on('error',error=>{console.error(error.code==='EADDRINUSE'?`编辑器端口 ${port} 已被占用。请由主代理核对现有服务，保存工程后在同一地址重启。`:error.message);process.exitCode=1;});
-server.listen(port,'127.0.0.1',()=>console.log(`LayerScene 编辑器：http://127.0.0.1:${port}\n工程目录：${root}`));
+server.listen(port,'127.0.0.1',async()=>{
+ try{
+  await recordEditorLaunch(dataLocation.privateDirectory,{
+   port,entryPath:fileURLToPath(import.meta.url),dataRoot:dataLocation.state().source==='environment'?root:undefined
+  });
+ }catch(error){console.error(`叠境启动配置保存失败（${error.code??error.message}）。`);}
+ console.log(`LayerScene 编辑器：http://127.0.0.1:${port}\n工程目录：${root}`);
+});

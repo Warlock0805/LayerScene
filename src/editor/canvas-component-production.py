@@ -3,10 +3,14 @@ import json
 import sys
 from pathlib import Path
 
+from canvas_skill_file_scope import restrict_reads
+
 
 def main():
     sys.path.insert(0, sys.argv[1])
     from scripts import delivery_qualification as dq, two_stage_workflow as t, workflow_guard as g
+    if len(sys.argv) > 3:
+        restrict_reads(sys.argv[3], sys.argv[1])
 
     @g.validation_snapshot.operation(g.GuardError)
     def read():

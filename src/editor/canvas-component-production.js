@@ -69,10 +69,10 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    await rename(temp,join(directory(),name));
   }finally{await rm(temp,{force:true});}
  }
- async function readAuthority(outputDirectory){
+ async function readAuthority(outputDirectory,materialsRoot){
   try{
    const python=await service.workflowRuntime.imagePython();
-   const {stdout}=await exec(python,['-B',adapter,skillDirectory,outputDirectory],{timeout:35000,windowsHide:true,maxBuffer:8*1024*1024,
+   const {stdout}=await exec(python,['-B',adapter,skillDirectory,outputDirectory,...(materialsRoot?[materialsRoot]:[])],{timeout:35000,windowsHide:true,maxBuffer:8*1024*1024,
     encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
    return JSON.parse(stdout);
   }catch(error){
@@ -152,7 +152,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    const record=await readRecord(name);
    let current;
    try{
-    const authority=await readAuthority(record.outputDirectory);
+    const authority=await readAuthority(record.outputDirectory,record.materialsRoot);
     if(record.contractSha256!==authority.contractSha256||record.summary.reserved_calls>authority.summary.reserved_calls)
      throw unavailable('原契约或调用历史发生变化，请沿原工作目录核对。');
     current={...record,...projectAuthority(authority,record.target,record.members.map(item=>item.row),requestId),authorityError:null};
@@ -162,6 +162,23 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    }
    if(!isDeepStrictEqual(current,record))await persist(name,current);
    return current;
+  });
+ }
+ async function registerHistorical({target,list,outputDirectory,materialsRoot}){
+  const authority=await readAuthority(outputDirectory,materialsRoot);
+  const members=authority.members.map(member=>list.rows.find(row=>row.englishName===member.row['组件英文名']));
+  if(members.some(row=>!row))throw unavailable('原制作成员与登记的历史清单不符。');
+  const frozen={...target,revisionId:list.id,listPath:list.filePath,listSha256:list.listSha256,
+   listVersion:authority.listVersion,componentIds:members.map(row=>row.id)};
+  const requestId=sha(JSON.stringify(['historical',frozen.projectId,frozen.pageId,frozen.sourceVersionId,frozen.revisionId,outputDirectory,authority.contractSha256]));
+  const record={requestId,target:frozen,outputDirectory,materialsRoot,contractPath:join(outputDirectory,'two-stage-contract.json'),
+   contractSha256:authority.contractSha256,route:authority.route,confirmation:authority.confirmation,
+   ...projectAuthority(authority,frozen,members,requestId),registeredAt:new Date().toISOString()};
+  return exclusive(requestId,async()=>{
+   const previous=await locate(requestId),name=`${frozen.projectId}_${frozen.pageId}_${requestId}.json`;
+   if(previous)record.registeredAt=(await readRecord(previous)).registeredAt;
+   await persist(name,record);
+   return record;
   });
  }
  async function state({projectId,pageId,sourceVersionId,componentRevision}){
@@ -177,7 +194,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
   const record=name&&await readRecord(name);
   const artifact=record?.members.flatMap(member=>member.artifacts).find(item=>item.id===artifactId);
   if(!artifact)throw service.editError('未找到原请求的 PNG 记录。',404);
-  const bytes=await readSource(service,artifact.path,imageLimit,record.outputDirectory);
+  const bytes=await readSource(service,artifact.path,imageLimit,record.materialsRoot??record.outputDirectory);
   if(sha(bytes)!==artifact.sha256)throw unavailable('PNG 原字节已变化，请沿原制作记录核对。');
   return bytes;
  }
@@ -199,5 +216,5 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    sourceSha256:target.sourceSha256,listSha256:target.listSha256,contractSha256:record.contractSha256,
    requestId,artifactId,path:artifact.path,recordPath:artifact.recordPath,phase:artifact.phase,attemptId:artifact.attemptId,sha256:artifact.sha256}};
  }
- return {prepare,start,sync,state,image,delivery};
+ return {prepare,start,sync,state,image,delivery,readAuthority,registerHistorical};
 }

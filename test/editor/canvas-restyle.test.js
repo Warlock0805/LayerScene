@@ -173,6 +173,14 @@ test('原界面可查看失败和正式候选，跨界面迟到与重复回写�
  const adopted=(await f.call(base)).value.visualDrafts.pageSelections[target.pageId];
  assert.equal(adopted.candidateId,old.id);
  assert.deepEqual((await f.call(`${base}/references/${adopted.referenceId}`)).value,oldBytes);
+ const analysis='/api/canvas/component-observation';
+ const pictures=(await f.call(`${analysis}/state?${new URLSearchParams(target)}`)).value;
+ assert.ok(pictures.sources.some(source=>source.kind==='original'&&source.sha256===w.source.sha256));
+ const prepared=await f.call(`${analysis}/prepare`,target);
+ assert.equal(prepared.status,200,JSON.stringify(prepared.value));
+ assert.equal(prepared.value.target.sourceVersionId,old.id);
+ assert.equal(prepared.value.target.sourceSha256,hash(oldBytes));
+ assert.deepEqual(await readFile(prepared.value.filePath),oldBytes);
 
  w.item.requirement_version='v2';w.item.status='prompt_ready';w.item.active_call=null;
  await w.save();

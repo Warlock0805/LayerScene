@@ -36,6 +36,17 @@
   <p id="canvas-file-preview-status" role="status"></p>
   <img id="canvas-file-preview-image" alt="" hidden>
   <pre id="canvas-file-preview-text" tabindex="0" hidden></pre>
+  <div id="canvas-file-observation" class="canvas-observation-content" hidden>
+   <p id="canvas-file-observation-path" class="canvas-observation-path"></p>
+   <a id="canvas-file-observation-download" class="button" download>下载组件清单</a>
+   <div id="canvas-file-observation-picture" class="canvas-observation-picture" hidden>
+    <img id="canvas-file-observation-image" alt="" draggable="false">
+    <div id="canvas-file-observation-boxes" class="canvas-observation-boxes"></div>
+   </div>
+   <div id="canvas-file-observation-rows" class="canvas-observation-rows"></div>
+   <section id="canvas-file-observation-ordinary-section" hidden><h3>普通文字</h3><ul id="canvas-file-observation-ordinary"></ul></section>
+   <section id="canvas-file-observation-artwork-section" hidden><h3>艺术字</h3><ul id="canvas-file-observation-artwork"></ul></section>
+  </div>
   <div class="modal-actions"><button id="canvas-file-preview-close" type="button">返回画布</button></div>
  </section>
 </div>
@@ -70,7 +81,35 @@
     <div id="layer-list"></div>
     </div>
   </aside>
-  <section class="workspace"><div class="canvas-toolbar"><span id="page-size"></span><button id="page-resize-button" type="button">调整画布尺寸</button><button id="zoom-out" aria-label="缩小画布">−</button><span id="zoom-label" title="在画布内滚动鼠标滚轮可缩放"></span><button id="zoom-in" aria-label="放大画布">＋</button><button id="fit-button">适合窗口</button></div><section id="page-source-tools" aria-label="当前界面图片"><span id="page-source-summary"></span><button id="page-import-image" type="button">添加图片图层</button><button id="page-source-choose" type="button">设置原图</button><input id="page-source-file" type="file" accept="image/png,.png" hidden></section><div id="workspace-images"><section id="workflow-preview" aria-label="当前界面视觉稿版本" hidden></section><div id="workflow-preview-resize" role="separator" aria-orientation="horizontal" aria-label="调整版本预览与画布高度" aria-controls="workflow-preview viewport" tabindex="0" title="按住分隔线，上下拖动调整高度"></div><div id="viewport"><div id="stage-area"><div id="stage"><div id="empty-stage">添加文字或导入 PNG 图片</div></div></div></div></div></section>
+  <section class="workspace"><div class="canvas-toolbar"><span id="page-size"></span><button id="page-resize-button" type="button">调整画布尺寸</button><button id="zoom-out" aria-label="缩小画布">−</button><span id="zoom-label" title="在画布内滚动鼠标滚轮可缩放"></span><button id="zoom-in" aria-label="放大画布">＋</button><button id="fit-button">适合窗口</button></div>
+    <section id="page-source-tools" aria-label="当前界面图片"><span id="page-source-summary"></span><button id="page-import-image" type="button">添加图片图层</button><button id="page-source-choose" type="button">设置原图</button><input id="page-source-file" type="file" accept="image/png,.png" hidden>
+      <button id="canvas-component-observations" type="button" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
+    </section>
+    <section id="canvas-component-review" aria-label="组件观察" hidden>
+      <div class="canvas-observation-controls">
+        <label>图片版本<select id="canvas-observation-source"></select></label>
+        <label>清单修订<select id="canvas-observation-revision"></select></label>
+        <button id="canvas-observation-close" type="button">返回编辑画布</button>
+      </div>
+      <p id="canvas-observation-status" role="status"></p>
+      <div class="canvas-observation-controls">
+        <label>聊天定位<input id="canvas-observation-address" type="text" readonly></label>
+        <button id="canvas-observation-copy" type="button">复制定位</button>
+      </div>
+      <p id="canvas-observation-copy-status" role="status"></p>
+      <p id="canvas-observation-path" class="canvas-observation-path"></p>
+      <div id="canvas-observation" class="canvas-observation-content">
+        <div id="canvas-observation-picture" class="canvas-observation-picture" hidden>
+          <img id="canvas-observation-image" alt="" draggable="false">
+          <div id="canvas-observation-boxes" class="canvas-observation-boxes"></div>
+        </div>
+        <div id="canvas-observation-rows" class="canvas-observation-rows"></div>
+        <section id="canvas-observation-ordinary-section" hidden><h3>普通文字</h3><ul id="canvas-observation-ordinary"></ul></section>
+        <section id="canvas-observation-artwork-section" hidden><h3>艺术字</h3><ul id="canvas-observation-artwork"></ul></section>
+      </div>
+    </section>
+    <div id="workspace-images"><section id="workflow-preview" aria-label="当前界面视觉稿版本" hidden></section><div id="workflow-preview-resize" role="separator" aria-orientation="horizontal" aria-label="调整版本预览与画布高度" aria-controls="workflow-preview viewport" tabindex="0" title="按住分隔线，上下拖动调整高度"></div><div id="viewport"><div id="stage-area"><div id="stage"><div id="empty-stage">添加文字或导入 PNG 图片</div></div></div></div></div>
+  </section>
   <aside id="layer-properties" class="properties"><h2>图层属性</h2><p id="selection-empty" class="muted">在画布或图层列表中选择图层</p>
     <form id="text-form" hidden>
       <label>图层名称<input name="name" maxlength="120" required></label>

@@ -517,6 +517,7 @@ export class ProjectService {
     if(before.referencePlanning)p.referencePlanning=copy(before.referencePlanning);
     if(before.imageImport)p.imageImport=copy(before.imageImport);
     if(before.canvasMaterialsDirectory)p.canvasMaterialsDirectory=before.canvasMaterialsDirectory;
+    if(before.canvasComponentLists)p.canvasComponentLists=copy(before.canvasComponentLists);
     if(before.batchComponentProduction)p.batchComponentProduction=copy(before.batchComponentProduction);
     if(before.componentBatchScheduling)p.componentBatchScheduling=copy(before.componentBatchScheduling);
     if(before.batchVisualCreation)p.batchVisualCreation=copy(before.batchVisualCreation);
@@ -615,6 +616,7 @@ export class ProjectService {
     const suitePlanning=projectDialogue&&bindingChange.suitePlanning;
     const taskContinuation=projectDialogue&&bindingChange.taskContinuation;
     const componentList=bindingChange?.componentList;
+    const canvasComponentLists=bindingChange?.canvasComponentLists;
     const applyComponentList=componentList&&(project=>{
       project.referencePlanning=componentList.referencePlanning;
       if(componentList.continuousCreation)project.continuousCreation=componentList.continuousCreation;
@@ -643,6 +645,7 @@ export class ProjectService {
       if(taskContinuation)p.taskContinuation=copy(taskContinuation);
     }
     else if(componentList)applyComponentList(p);
+    else if(canvasComponentLists)p.canvasComponentLists=copy(canvasComponentLists);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined&&!bindingChange;
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
@@ -676,6 +679,7 @@ export class ProjectService {
               if(taskContinuation)current.taskContinuation=p.taskContinuation;
             }
             else if(componentList)applyComponentList(current);
+            else if(canvasComponentLists)current.canvasComponentLists=p.canvasComponentLists;
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;
           }else if(verify){assertCurrent();renameSync(temp,destination);}

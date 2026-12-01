@@ -1,6 +1,6 @@
 ---
 name: open-canvas
-description: 用户在 Codex 聊天中选中 @叠境，从一张原图开始、打开叠境工程或界面、核对当前画布和素材目录、查看图片或清单时，在当前聊天右侧使用叠境画布。
+description: 用户在 Codex 聊天中选中 @叠境，从原图开始、打开工程或界面、给当前页换风格、查看图片或清单时，在当前聊天右侧使用叠境画布。
 ---
 
 # 打开叠境画布
@@ -18,3 +18,10 @@ description: 用户在 Codex 聊天中选中 @叠境，从一张原图开始、�
 3. 本机已有文件使用 `filePath`，原文件已在可读取位置即可继续。聊天附件使用宿主实际提供且能读取的原件路径（例如可用的 `localImage.path`），并指定 `sourceKind:"attachment"`。拿到的是聊天中的可视图片时，请用户将附件原件保存到本地并提供路径，从已保存的文件继续。可以读取原件时，先告知用户将使用的素材目录，确认或更换后传 `materialsDirectory`。宿主同时提供可核对的原文件名时可传 `fileName`。仅需保存附件交给 skill 时用 `action:"save-attachment"`，从返回的 `filePath` 开始制作。工程目录可在画布左栏「素材目录与原始来源」核对和更换。
 4. 用 `layerscene_single_image` 的 `action:"import"` 传入已核对的 `canvasUrl`、本机 `filePath` 和为本次操作生成的 UUID `operationId`。如读取或保存失败，修复后沿用原操作标识重试。按 `status` 报告新建或复用，按首次打开的方法在当前聊天右侧打开返回的完整 `url`。文件保存与后续制作沿用返回的实际 `filePath`。
 5. 用 `layerscene_single_image` 的 `action:"preview"` 查看已交付的本机图片或文本清单，打开返回的完整 `url`。已核对当前画布时传其 `canvasUrl`，用户点「返回画布」后继续原页面。文件目标明确而当前工程未知时，可以省略画布地址。
+
+## 换风格并查看单张视觉稿
+
+1. 用原 `change-ui-style` skill 从本轮指令核对原图、风格参考、外观要求和交付方式。用户仅提出换风格或输出 PNG 时交付文件。用户明确指定当前页或其他工程界面为成果目标时，先按实际 `canvasUrl` 调用 `layerscene_canvas_context`，核对 `page.id` 和 `page.restyleSource`。已保存本地原件时可用 `restyleSource.originalPath` 并核对 `originalSha256`，也可以用工程保存的 `restyleSource.path` 和 `sha256`。用户指定既有候选或历史原图时明确核对其标识、实际路径和摘要，并将标识作为 `sourceVersionId`。用户明确要求建页时先走单图原图导入，取得相应界面再登记。目标会影响工程且尚无法核对时，先确认工程和界面。
+2. 读取 `change-ui-style` 的单图准备、提示词、看图验收和额度规则。在用户确认的素材位置按 skill 原目录约定初始化 schema-5 图片清单，准备本页的同名提示词。尚无明确风格参考时，按原 skill 处理风格依据。清单与输入、提示词和风格参考核对后，在原 skill 首次 `begin` 前调用 `layerscene_single_restyle` 的 `action:"start"`，传 `manifestPath`、`stem`、`sourcePath`、`styleReferencePath`、`instructions`。指定界面时传 `delivery:"page"` 与核对后的完整 `canvasUrl`。在聊天中保留返回的 `requestId`，用于原任务所有回接和续跑。
+3. 通过原 skill 的 `begin`、`return-result`、`review`、`sync-components` 和 `mark accepted` 管理调用、候选、审查、同名 `.components.json` 与正式 PNG。按原 skill 解决失败或未知结果，并保留原调用记录。其间可以用 `action:"sync"` 与原 `requestId` 回接待审稿及实际失败原因。按原权威记录报告状态。再次收到或者恢复同一结果时沿原请求核对。
+4. 正式晋级后再次 `sync`。文件交付可传当前核对过的 `canvasUrl`，在聊天交付 `files.formal.path`，用返回的 `url` 在右侧查看临时预览。界面交付用「界面换风格候选」中的「刷新候选」查看原页结果。若用户已在其他界面，将原页和 `originalPageUrl` 作为返回入口，按用户要求打开原页。在右侧打开原图、核对后由用户点「采用为视觉依据」。

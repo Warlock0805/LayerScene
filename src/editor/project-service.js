@@ -577,6 +577,15 @@ export class ProjectService {
     });
     const visualDetailFork=bindingChange?.visualDetailFork;
     const visualPlacement=bindingChange?.visualPlacement;
+    const canvasRestyle=bindingChange?.canvasRestyle;
+    const applyCanvasRestyle=canvasRestyle&&(project=>{
+      project.visualDrafts=canvasRestyle.visualDrafts;
+      if(canvasRestyle.referencePlanning)project.referencePlanning=canvasRestyle.referencePlanning;
+      if(canvasRestyle.targets){
+        if(project===current)this.bumpTargets(id,canvasRestyle.targets);
+        else for(const instanceId of canvasRestyle.targets){const versions=(project.targetVersions??={});versions[instanceId]=(versions[instanceId]??0)+1;}
+      }
+    });
     const applyVisualPlacement=visualPlacement&&(project=>{
       project.components.push(visualPlacement.component);project.versions.push(visualPlacement.version);
       this.pageFor(project,visualPlacement.pageId).instances.push(visualPlacement.instance);
@@ -602,7 +611,8 @@ export class ProjectService {
     });
     if(stopping&&(!Array.isArray(bindingChange.executionStops)||bindingChange.executionStops.length!==(current.executionStops?.length??0)+1||!isDeepStrictEqual(bindingChange.executionStops.slice(0,-1),current.executionStops??[])))throw new ProjectError('停止记录只能在原历史后追加一次，不得覆盖原停止范围',409);
     const p=bindingChange?{...copy(current),revision:revision+1}:current;
-    if(visualPlacement)applyVisualPlacement(p);
+    if(canvasRestyle)applyCanvasRestyle(p);
+    else if(visualPlacement)applyVisualPlacement(p);
     else if(pageSourceEdit)applyPageSource(p);
     else if(applyPageRename)applyPageRename(p);
     else if(applyPageResize)applyPageResize(p);
@@ -615,9 +625,9 @@ export class ProjectService {
     }
     else if(componentList)applyComponentList(p);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
-    const verify=expectedRevision!==undefined;
+    const verify=expectedRevision!==undefined&&!bindingChange;
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
-    if(verify&&revision!==expectedRevision)throw changed();
+    if(expectedRevision!==undefined&&revision!==expectedRevision)throw changed();
     const snapshot=verify?copy(p):p,serialized=()=>JSON.stringify(snapshot,null,2);
     const assertCurrent=()=>{if(this.current(id)!==current||current.revision!==revision||!isDeepStrictEqual(current,snapshot))throw changed();};
     const dir = this.directory(id);
@@ -634,7 +644,8 @@ export class ProjectService {
             if(this.current(id)!==current||current.revision!==revision||visualDetailFork&&JSON.stringify(current)!==visualDetailBase)throw new ProjectError(visualDetailFork?'保存独立页面期间工程已有新编辑，请核对后重试':stopping?'工程在保存停止记录期间已变化，请重新核对原批次':'工程在保存候选绑定期间已编辑，请重新核对后仅保存原结果',409);
             // 原子替换与内存发布在同一同步窗口。
             renameSync(temp,destination);
-            if(visualPlacement){this.history.record(current);applyVisualPlacement(current);}
+            if(canvasRestyle)applyCanvasRestyle(current);
+            else if(visualPlacement){this.history.record(current);applyVisualPlacement(current);}
             else if(pageSourceEdit){this.history.record(current);applyPageSource(current);}
             else if(applyPageRename){this.history.record(current);applyPageRename(current);}
             else if(applyPageResize){this.history.record(current);applyPageResize(current);}

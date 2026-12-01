@@ -1,0 +1,286 @@
+import {createHash,randomUUID} from 'node:crypto';
+import {mkdir,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
+import {join,resolve,extname,relative,isAbsolute} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {canvasRestyleSource,localPath,readSource} from './canvas-sources.js';
+import {decodeImportImage} from './import-image-decode.js';
+import {visualPageState} from './page-state.js';
+
+const idPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const hashPattern=/^[0-9a-f]{64}$/;
+const imageLimit=25*1024*1024,jsonLimit=8*1024*1024;
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+const stableId=parts=>digest(JSON.stringify(parts)).slice(0,32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');
+const text=(value,max)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
+
+async function readJSON(service,path){
+ const bytes=await readSource(service,path,jsonLimit);
+ try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+ catch{throw service.editError(`无法读取权威 JSON「${path}」`);}
+}
+
+async function readJob(service,path,stem){
+ const job=await readJSON(service,path);
+ if(job?.schema_version!==5||!['image','project'].includes(job.decisions?.delivery)||!Array.isArray(job.items)||!Array.isArray(job.calls))
+  throw service.editError('换风格回接需要 change-ui-style 的 schema-5 图片或工程制作清单');
+ if(!text(stem,300)||stem.split('/').some(part=>!part||part==='.'||part==='..'||/[\\:\x00-\x1f]/.test(part)))
+  throw service.editError('请提供原 skill 清单中唯一的页面 stem');
+ const matches=job.items.filter(item=>item?.stem===stem);
+ if(matches.length!==1||!text(matches[0].requirement_version,128))throw service.editError('在原 skill 清单中找不到唯一页面及需求版本');
+ return {job,item:matches[0]};
+}
+
+async function imageEvidence(service,path){
+ path=localPath(service,path);
+ const bytes=await readSource(service,path,imageLimit),extension=extname(path).slice(1).toLowerCase();
+ if(!['png','jpeg','jpg','webp'].includes(extension))throw service.editError('请选择本机可读的 PNG、JPG/JPEG 或 WebP 图片');
+ const {width,height}=await decodeImportImage(service,bytes,extension);
+ return {path:await realpath(path),sha256:digest(bytes),width,height};
+}
+
+async function checkInputRecord(service,record,input){
+ if(!record?.path||await realpath(localPath(service,record.path)).catch(()=>null)!==input.path||record.sha256!==input.sha256)
+  throw service.editError('原 skill 清单中的原图或风格参考与本次目标不符',409);
+}
+
+function within(directory,path){
+ const child=relative(directory,path);
+ return !!child&&!isAbsolute(child)&&!/^\.\.(?:[\\/]|$)/.test(child);
+}
+
+async function matchedArtifact(service,artifact,{path,directory,limit=jsonLimit,label}){
+ if(!artifact||!hashPattern.test(artifact.sha256??''))throw service.editError(`原 skill 未登记${label}的完整证据`,409);
+ const actual=localPath(service,artifact.path);
+ if(path&&relative(path,actual)||directory&&!within(directory,actual))throw service.editError(`${label}与原 skill 路径不符`,409);
+ const bytes=await readSource(service,actual,limit);
+ if(digest(bytes)!==artifact.sha256)throw service.editError(`${label}的文件摘要与原 skill 记录不符`,409);
+ return bytes;
+}
+
+function decodeJSON(service,bytes,label){
+ try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+ catch{throw service.editError(`无法读取原 skill 记录中的${label}`,409);}
+}
+
+async function readCandidate(service,request,call){
+ if(!/^[0-9a-f]{32}$/.test(call.id??''))throw service.editError('原 skill 调用标识无效',409);
+ const folder=join(request.directories.candidate,'calls',call.id);
+ const snapshot=decodeJSON(service,await matchedArtifact(service,call.snapshot,{path:join(folder,'inputs.json'),label:'调用快照'}),'调用快照');
+ if(snapshot?.id!==call.id||snapshot?.item_id!==request.stem||snapshot.version!==request.requirementVersion||snapshot.method!==call.method||
+  !isDeepStrictEqual(snapshot.inputs,call.inputs)||snapshot.inputs?.source?.sha256!==request.source.sha256||
+  snapshot.inputs?.style_ref?.sha256!==request.styleReference.sha256||
+  !hashPattern.test(snapshot.inputs?.contract_sha256??'')||
+  relative(request.source.recordedPath,localPath(service,snapshot.inputs.source.path))||
+  relative(request.styleReference.recordedPath,localPath(service,snapshot.inputs.style_ref.path)))
+  throw service.editError('候选的原调用快照与已冻结的换风格请求不符',409);
+ const bytes=await matchedArtifact(service,call.result,{path:join(folder,'raw.png'),limit:imageLimit,label:'候选 PNG'});
+ return {bytes,...await decodeImportImage(service,bytes,'png')};
+}
+
+async function readFormal(service,request,job,item,call){
+ const fail=()=>{throw service.editError('正式 PNG、原调用、审查报告和同名组件记录不匹配，请用 change-ui-style 核对原晋级',409);};
+ if(call?.status!=='accepted'||call.review?.outcome!=='passed'||call.result?.sha256!==item.output?.sha256||
+  !isDeepStrictEqual(call.inputs?.source,item.source)||!isDeepStrictEqual(call.inputs?.prompt,item.prompt)||
+  !isDeepStrictEqual(call.inputs?.style_ref,job.style_ref))fail();
+ const raw=await readCandidate(service,request,call);
+ const path=join(request.directories.output,`${request.stem}.png`),sameName=join(request.directories.output,`${request.stem}.components.json`);
+ const [formal,componentBytes,promoted,reviewed]=await Promise.all([
+  matchedArtifact(service,item.output,{path,limit:imageLimit,label:'正式 PNG'}),
+  matchedArtifact(service,item.components,{path:sameName,label:'正式组件清单'}),
+  matchedArtifact(service,item.verification,{directory:request.directories.candidate,label:'晋级报告'}),
+  matchedArtifact(service,call.verification,{directory:request.directories.candidate,label:'候选审查报告'}),
+  matchedArtifact(service,item.prompt,{label:'原提示词'}),
+ ]);
+ const report=decodeJSON(service,promoted,'晋级报告'),review=decodeJSON(service,reviewed,'候选审查报告'),components=decodeJSON(service,componentBytes,'正式组件清单');
+ const copy=call.method==='exact_copy';
+ const validReview=evidence=>evidence?.verification_schema_version===7&&evidence.ok===true&&evidence.machine_checks?.status==='passed'&&
+  evidence.input_sha256===item.output.sha256&&evidence.method===call.method&&evidence.review_inputs?.source?.sha256===request.source.sha256&&
+  evidence.review_inputs?.contract_sha256===call.inputs.contract_sha256&&
+  hashPattern.test(evidence.review_inputs?.spec_sha256??'')&&
+  (copy||evidence.visual_review?.status==='passed'&&evidence.review_inputs.prompt?.sha256===item.prompt.sha256&&
+   evidence.review_inputs.manifest?.stem===request.stem&&evidence.review_inputs.manifest?.path===request.manifestPath);
+ if(!formal.equals(raw.bytes)||!validReview(report)||!validReview(review)||report.input!==item.output.path||review.input!==call.result.path||
+  report.promoted_from?.input!==call.result.path||report.promoted_from?.verification_report!==call.verification.path||
+  report.promoted_from?.verification_sha256!==call.verification.sha256||report.components_sha256!==item.components.sha256||
+  components?.schema_version!==1||components.item_id!==request.stem||components.image_sha256!==item.output.sha256||
+  components.source_sha256!==request.source.sha256||components.spec_sha256!==review.review_inputs.spec_sha256||
+  components.coordinate_space!=='source'||!isDeepStrictEqual(components.canvas_size,[request.source.width,request.source.height])||
+  !Array.isArray(components.components)||!components.components.length)fail();
+ return {path,components:item.components,componentBytes,verification:item.verification,bytes:formal,width:raw.width,height:raw.height};
+}
+
+async function keepProjectFile(service,projectId,file,bytes){
+ const path=join(service.directory(projectId),file),directory=resolve(path,'..');
+ const previous=await readFile(path).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
+ if(previous){if(!previous.equals(bytes))throw service.editError('工程内已有不同字节的同一版本，请核对原候选',409);return;}
+ await mkdir(directory,{recursive:true});
+ const temporary=join(directory,`${randomUUID()}.tmp`);
+ try{await writeFile(temporary,bytes,{flag:'wx'});await rename(temporary,path);}
+ finally{await rm(temporary,{force:true});}
+}
+
+function newVisualState(){return {input:null,approvals:[],attempts:[],requests:[],candidates:[],selection:null};}
+
+async function savePageResult(service,request,response,results){
+ const {projectId,pageId,requestId}=request;
+ return service.protectHistoryDuring(projectId,async()=>{
+  if(!service.projects.has(projectId))await service.open(projectId,{onlyIfClosed:true});
+  const project=service.current(projectId);
+  service.pageFor(project,pageId);
+  const revision=project.revision,visualDrafts=structuredClone(project.visualDrafts??newVisualState());
+  const operations=visualDrafts.canvasRestyleRequests??=[];
+  const summary={id:requestId,pageId,sourceVersionId:request.sourceVersionId,manifestPath:request.manifestPath,stem:request.stem,
+   requirementVersion:request.requirementVersion,status:response.status,reason:response.reason,calls:response.calls};
+  const index=operations.findIndex(item=>item.id===requestId);
+  if(index<0)operations.push(summary);
+  else if(operations[index].status!=='accepted'||summary.status!=='historical')operations[index]=summary;
+  const candidates=[];
+  for(const {call,image,formal} of results){
+   const id=stableId([requestId,call.id]),previous=visualDrafts.candidates.find(item=>item.id===id);
+   if(previous?.sha256&&previous.sha256!==call.result.sha256)throw service.editError('原调用已关联不同字节，需按原候选核对',409);
+   if(previous?.skillStatus==='accepted'&&!formal){candidates.push(previous);continue;}
+   const file=`visual-drafts/${id}/original.png`,sourceFilePath=formal?.path??call.result.path;
+   await keepProjectFile(service,projectId,file,image.bytes);
+   const skill={kind:'change-ui-style',requestId,callId:call.id,stem:request.stem,manifestPath:request.manifestPath,
+    sourceVersionId:request.sourceVersionId,sourceSha256:request.source.sha256,styleReference:request.styleReference};
+   if(formal){
+    skill.componentsPath=formal.components.path;skill.componentsSha256=formal.components.sha256;
+    skill.componentsFile=`visual-drafts/${id}/original.components.json`;
+    skill.verification=formal.verification;
+    await keepProjectFile(service,projectId,skill.componentsFile,formal.componentBytes);
+   }
+   const candidate={id,pageId,file,requestId,sourceFilePath,skill,skillStatus:formal?'accepted':call.historical_return?'historical':call.status,
+    status:previous?.status??'candidate',reason:call.review?.note??call.resolution_note??null,sha256:call.result.sha256,width:image.width,height:image.height,
+    createdAt:previous?.createdAt??call.returned_at??new Date().toISOString()};
+   if(previous)visualDrafts.candidates[visualDrafts.candidates.indexOf(previous)]=candidate;
+   else visualDrafts.candidates.push(candidate);
+   candidates.push(candidate);
+  }
+  if(!isDeepStrictEqual(visualDrafts,project.visualDrafts))await service.save(projectId,{canvasRestyle:{visualDrafts}},revision);
+  return candidates;
+ });
+}
+
+function pageSource(service,project,pageId,versionId){
+ const current=canvasRestyleSource(service,project,pageId);
+ if(!versionId||current?.id===versionId)return current;
+ const candidate=visualPageState(project,pageId).candidates.find(item=>item.id===versionId&&item.sha256);
+ if(candidate)return {id:candidate.id,sha256:candidate.sha256,path:join(service.directory(project.id),candidate.file),originalPath:candidate.sourceFilePath};
+ const imported=project.imageImport?.batches.flatMap(batch=>batch.items).find(item=>item.referenceId===versionId&&item.pageId===pageId);
+ const reference=project.referencePlanning?.references.find(item=>item.id===versionId&&!item.deletedAt&&(imported||item.source?.pageId===pageId));
+ return reference?{id:reference.id,sha256:reference.sha256,originalSha256:imported?.source?.sha256}:null;
+}
+
+export function createCanvasRestyles(service,previews){
+ const operations=new Map();
+ const requestPath=id=>join(service.root,'.canvas-restyle',`${id}.json`);
+ async function load(id){
+  if(typeof id!=='string'||!idPattern.test(id))throw service.editError('请提供原换风格请求标识');
+  try{return JSON.parse(await readFile(requestPath(id),'utf8'));}
+  catch(error){if(error.code==='ENOENT')return null;throw error;}
+ }
+ async function exclusive(id,action){
+  const prior=operations.get(id)??Promise.resolve(),operation=prior.catch(()=>{}).then(action);
+  operations.set(id,operation);
+  try{return await operation;}finally{if(operations.get(id)===operation)operations.delete(id);}
+ }
+ async function persist(record){
+  const destination=requestPath(record.requestId),directory=join(service.root,'.canvas-restyle'),temporary=join(directory,`${randomUUID()}.tmp`);
+  await mkdir(directory,{recursive:true});
+  try{await writeFile(temporary,JSON.stringify(record),{flag:'wx'});await rename(temporary,destination);}
+  finally{await rm(temporary,{force:true});}
+ }
+ async function start({manifestPath,stem,sourcePath,styleReferencePath,instructions,projectId=null,pageId=null,sourceVersionId}){
+  if((projectId!=null||pageId!=null)&&(!idPattern.test(projectId??'')||!idPattern.test(pageId??''))||
+   sourceVersionId!==undefined&&(!projectId||!idPattern.test(sourceVersionId))||!text(instructions,10000))
+   throw service.editError('请提供明确的换风格指令及已核对的工程和界面目标');
+  const path=localPath(service,manifestPath),{job,item}=await readJob(service,path,stem);
+  const [source,styleReference]=await Promise.all([imageEvidence(service,sourcePath),imageEvidence(service,styleReferencePath)]);
+  await Promise.all([checkInputRecord(service,item.source,source),checkInputRecord(service,job.style_ref,styleReference)]);
+  source.recordedPath=localPath(service,item.source.path);
+  styleReference.recordedPath=localPath(service,job.style_ref.path);
+  const actualManifest=await realpath(path),requestId=stableId([actualManifest,stem,item.requirement_version]);
+  return exclusive(requestId,async()=>{
+   const delivery=projectId?'page':'file',old=await load(requestId);
+   const binding={requestId,manifestPath:actualManifest,stem,requirementVersion:item.requirement_version,source,styleReference,instructions,
+    projectId,pageId,requestedSourceVersionId:sourceVersionId??null,delivery,directories:{candidate:localPath(service,job.candidate_dir),
+     output:localPath(service,job.output_dir),prompt:localPath(service,job.prompt_dir)}};
+   if(old){
+    const {sourceVersionId:previousVersion,...previous}=old;
+    if(!isDeepStrictEqual(previous,binding))throw service.editError('同一份制作清单的这个页面与需求版本已有原请求，请沿原请求继续',409);
+    return {...old,status:item.status};
+   }
+   const calls=job.calls.filter(call=>call?.item_id===stem&&call.version===item.requirement_version);
+   if(calls.length)throw service.editError('该版本已有登记的制作调用，请沿原请求继续，或使用已有素材入口查看成果',409);
+   if(projectId){
+    const project=await service.readCanvasProject(projectId);
+    service.pageFor(project,pageId);
+    const frozen=pageSource(service,project,pageId,sourceVersionId);
+    if(!frozen||source.sha256!==frozen.sha256&&source.sha256!==frozen.originalSha256)
+     throw service.editError('这张图片与指定界面的源图版本不符，请核对原图或要换风格的界面',409);
+    binding.sourceVersionId=frozen.candidateId??frozen.id;
+   }
+   await persist(binding);
+   return {...binding,status:item.status};
+  });
+ }
+ async function sync({requestId}){
+  const request=await load(requestId);
+  if(!request)throw service.editError('找不到原换风格请求，请核对聊天中的请求标识',404);
+  return exclusive(requestId,async()=>{
+   const {job,item}=await readJob(service,request.manifestPath,request.stem);
+   const current=item.requirement_version===request.requirementVersion;
+   const calls=job.calls.filter(call=>call?.item_id===request.stem&&call.version===request.requirementVersion);
+   const active=current?calls.find(call=>call.id===item.active_call):null;
+   const output=current&&item.status==='accepted'?await readFormal(service,request,job,item,active):null;
+   const response={...request,status:current?item.status:'historical',reason:current?(active?.review?.note??active?.resolution_note??item.blocked_reason??null):null,
+    files:{prompt:current?item.prompt:null,formal:output?item.output:null,components:output?.components??null,verification:output?.verification??null},
+    calls:calls.map(call=>({id:call.id,status:call.status,path:call.result?.path??null,reason:call.review?.note??call.resolution_note??null}))};
+   if(output&&request.delivery==='file'){
+    const {previewId}=await previews.create({filePath:output.path},item.output.sha256);
+    response.previewId=previewId;
+   }
+   if(request.delivery==='page'){
+    const results=[];
+    for(const [index,call] of calls.entries()){
+     if(!call.result)continue;
+     const formal=call===active?output:null;
+     try{results.push({call,image:formal??await readCandidate(service,request,call),formal});}
+     catch(error){response.calls[index].reason=[response.calls[index].reason,error.message].filter(Boolean).join('。');}
+    }
+    response.candidates=await savePageResult(service,request,response,results);
+   }
+   return response;
+  });
+ }
+ async function adopt({projectId,pageId,candidateId,expectedSelectionId}){
+  if(![projectId,pageId,candidateId].every(id=>typeof id==='string'&&idPattern.test(id))||
+   expectedSelectionId!==null&&!idPattern.test(expectedSelectionId??''))throw service.editError('请核对工程、界面及已查看的视觉稿版本');
+  return service.protectHistoryDuring(projectId,async()=>{
+   const project=service.current(projectId),page=service.pageFor(project,pageId),state=visualPageState(project,pageId),revision=project.revision;
+   const candidate=state.candidates.find(item=>item.id===candidateId&&item.skill?.kind==='change-ui-style');
+   if(!candidate||candidate.skillStatus!=='accepted'||project.visualSourceTrash?.includes(candidate.id))throw service.editError('该界面只能采用原 skill 已验收晋级且可用的正式视觉稿',409);
+   if(state.selection?.candidateId===candidateId)return structuredClone(project);
+   if((state.selection?.candidateId??null)!==expectedSelectionId)throw service.editError('当前已采用视觉稿发生变化，请刷新、核对后再采用',409);
+   const bytes=await matchedArtifact(service,{path:join(service.directory(projectId),candidate.file),sha256:candidate.sha256},{limit:imageLimit,label:'已归档的视觉稿 PNG'});
+   const referenceId=stableId([projectId,candidateId,'structure']),file=`references/${referenceId}.png`;
+   await keepProjectFile(service,projectId,file,bytes);
+   const visualDrafts=structuredClone(project.visualDrafts),plan=structuredClone(project.referencePlanning??{references:[],requests:[],versions:[],approvals:[],draft:null});
+   const confirmedAt=new Date().toISOString(),existing=plan.references.find(ref=>ref.id===referenceId);
+   if(existing?.deletedAt)throw service.editError('视觉稿引用已删除，请先恢复该参考图',409);
+   if(!existing)plan.references.push({id:referenceId,name:`${candidate.skill.stem.split('/').at(-1).slice(0,105)}-视觉稿.png`,role:'structure',
+    file,path:join(service.directory(projectId),file),width:candidate.width,height:candidate.height,sha256:candidate.sha256,
+    source:{kind:'visual-draft',candidateId,pageId,originalSha256:candidate.sha256,skill:'change-ui-style',requestId:candidate.requestId,
+     sourceFilePath:candidate.sourceFilePath,componentsPath:candidate.skill.componentsPath,componentsSha256:candidate.skill.componentsSha256}});
+   visualDrafts.pageSelections??={};
+   const old=visualDrafts.selection;
+   if(old?.pageId)visualDrafts.pageSelections[old.pageId]??=old;
+   visualDrafts.selection=visualDrafts.pageSelections[pageId]={pageId,candidateId,referenceId,target:{width:page.width,height:page.height},actor:'user',
+    confirmationEvidence:'用户在界面换风格候选中明确采用该视觉稿',confirmedAt};
+   visualDrafts.candidates.find(item=>item.id===candidateId).status='user-confirmed';
+   plan.draft=[...plan.versions].reverse().find(draft=>draft.basis?.pageId===pageId&&draft.basis?.visualBasis?.referenceId===referenceId)??null;
+   return service.save(projectId,{canvasRestyle:{visualDrafts,referencePlanning:plan,targets:page.instances.map(layer=>layer.id)}},revision);
+  });
+ }
+ return {start,sync,adopt};
+}

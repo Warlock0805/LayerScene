@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,open,realpath,rm,stat} from 'node:fs/promises';
-import {basename,extname,isAbsolute,join,normalize} from 'node:path';
-import {canvasPageInputPath} from './page-state.js';
+import {basename,extname,isAbsolute,join,normalize,resolve} from 'node:path';
+import {canvasPageInputPath,pageSourceImage} from './page-state.js';
 import {decodeImportImage} from './import-image-decode.js';
 
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -10,14 +10,14 @@ const imageLimit=25*1024*1024;
 const textLimit=1024*1024;
 const validId=value=>typeof value==='string'&&uuid.test(value);
 
-function localPath(service,value){
+export function localPath(service,value){
  if(typeof value!=='string'||value.length>4096||!isAbsolute(value)||/^[\\/]{2}|[\x00-\x1f]/.test(value)||
   process.platform==='win32'&&!/^[a-z]:[\\/][^:]*$/i.test(value))
   throw service.editError('请提供可读取的本机文件或目录的完整绝对路径');
  return normalize(value);
 }
 
-async function readSource(service,path,limit){
+export async function readSource(service,path,limit){
  let file;
  try{
   const actual=localPath(service,await realpath(path));
@@ -85,13 +85,23 @@ function checkContext(service,projectId,pageId){
   throw service.editError('请核对画布上的工程及界面目标');
 }
 
+export function canvasRestyleSource(service,project,pageId){
+ const image=pageSourceImage(project,pageId);
+ if(!image)return null;
+ if(image.kind==='asset')return {...image,path:join(service.directory(project.id),'assets',`${image.id}.png`)};
+ const reference=project.referencePlanning.references.find(item=>item.id===image.id);
+ const imported=project.imageImport?.batches.flatMap(batch=>batch.items).find(item=>item.referenceId===image.id);
+ return {...image,path:resolve(service.directory(project.id),reference.file),candidateId:reference.source?.candidateId??null,
+  originalPath:reference.source?.sourceFilePath??imported?.source?.localPath??null,originalSha256:imported?.source?.sha256??image.sha256};
+}
+
 export async function canvasSourceContext(service,{projectId,pageId}){
  checkContext(service,projectId,pageId);
  if(!projectId)return {projectId:null,page:null,materialsDirectory:null};
  const project=await service.readCanvasProject(projectId);
  const page=pageId?service.pageFor(project,pageId):null;
  return {projectId,projectName:project.name,materialsDirectory:project.canvasMaterialsDirectory??null,
-  page:page?{id:page.id,name:page.name,width:page.width,height:page.height,sourcePath:canvasPageInputPath(project,page.id)}:null};
+  page:page?{id:page.id,name:page.name,width:page.width,height:page.height,sourcePath:canvasPageInputPath(project,page.id),restyleSource:canvasRestyleSource(service,project,page.id)}:null};
 }
 
 export async function rememberCanvasMaterialsDirectory(service,{projectId,pageId,directory}){
@@ -147,10 +157,11 @@ export function createCanvasFilePreviews(service){
   return entry;
  }
  return {
-  async create({filePath}){
+  async create({filePath},expectedSha256){
    const path=localPath(service,filePath),name=basename(path),isImage=imageName.test(name);
    if(!isImage&&!/\.(txt|md|csv|json)$/i.test(name))throw service.editError('临时预览支持 PNG、JPG/JPEG、WebP 及 UTF-8 的 TXT、Markdown、CSV、JSON 文件');
    const bytes=await readSource(service,path,isImage?imageLimit:textLimit);
+   if(expectedSha256&&createHash('sha256').update(bytes).digest('hex')!==expectedSha256)throw service.editError('预览时文件摘要已变化，请重新核对正式文件',409);
    let imageType,text;
    if(isImage)imageType=(await decodeImportImage(service,bytes,extname(name).slice(1).toLowerCase())).mime;
    else try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw service.editError('清单须为 UTF-8 文本，请转换编码后重新预览');}

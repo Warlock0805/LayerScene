@@ -471,7 +471,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   };
   if(!i||(i.savedStyleId??'')!==savedStyle.value||i.sourceCandidate?.id!==v.sourceCandidateId||savedStructure!==v.structureReferenceId||JSON.stringify(i.detailTarget?{kind:i.detailTarget.kind,description:i.detailTarget.description,...(i.detailTarget.kind==='region'?{region:i.detailTarget.region}:{}),...(i.detailTarget.source.kind==='candidate'?{sourceCandidateId:i.detailTarget.source.id}:{})}:null)!==JSON.stringify(v.detailTarget??null)||Object.keys(v).filter(k=>k!=='detailTarget').some(k=>JSON.stringify(savedValue(k))!==JSON.stringify(v[k])))throw new Error('创作需求存在未保存修改，请先保存后审阅范围与预算');return i;}
  const batchResult=()=>resultContext?.range?.kind==='batch';
- function candidateState(project,id){const state=visualPageState(project,id);return batchResult()?{...state,candidates:state.candidates.filter(c=>c.approvalId===resultContext.range.approvalId)}:state;}
+ function candidateState(project,id){const state=visualPageState(project,id);return {...state,candidates:state.candidates.filter(c=>!c.skill&&(!batchResult()||c.approvalId===resultContext.range.approvalId))};}
  function resultCandidate(state){
   const requestId=active??originalRequest?.requestId;
   return quickFlow()?state.candidates.findLast(item=>item.requestId===requestId)??state.candidates.at(-1):
@@ -767,7 +767,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   detail.render([
    ...(ref?[{...referenceImageOption(ref,base()),key:'reference:'+ref.id,label:'原界面：'+ref.name}]:[]),
    ...(branchSource?[detailOption(branchSource,'独立局部修改原图 · '+branchSource.interfaceVersionId)]:[]),
-   ...candidates.filter(c=>!p.visualSourceTrash?.includes(c.id)).map(c=>detailOption(c,'视觉稿版本 '+visualVersionNumber(state.candidates,c.id)))
+   ...candidates.filter(c=>!c.skill&&!p.visualSourceTrash?.includes(c.id)).map(c=>detailOption(c,'视觉稿版本 '+visualVersionNumber(state.candidates,c.id)))
   ]);
  }
  function renderFormalPreview(){const style=getProject().styleLibrary?.versions.find(s=>s.id===formalStyle.value);savedStyleSummary.textContent=style?`正式风格“${style.name}” v${style.number} · 配色：${style.rules.palette}；造型：${style.rules.shape}；材质：${style.rules.material}。仅适用的具体合格版本可复用，独立新页仍须核对内容与布局。`:'当前工程尚无可用正式风格，请在风格管理核对组件、布局并定稿。已保存风格可在整体视觉稿模式作为视觉方向选用。';savedStylePreview.replaceChildren();for(const ref of style?.references??[]){const img=el('img');img.src=`${base()}/style-reference/${style.id}?referenceId=${ref.id}`;img.alt=`正式风格参考：${ref.name}`;savedStylePreview.append(img);}}

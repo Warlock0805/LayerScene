@@ -36,6 +36,7 @@ import { initReferencePlanning } from './reference-planning.js';
 import { initTaskRecovery } from './task-recovery.js';
 import { initComponentGeneration } from './component-generation.js';
 import { initVisualDrafts } from './visual-drafts.js';
+import { initCanvasRestyleCandidates } from './canvas-restyle.js';
 import { renderTextContent } from './text-renderer.js';
 import { readPngBase64 } from './scoped-references.js';
 import { createWorkspaceNavigation } from './workspace-navigation.js';
@@ -88,13 +89,16 @@ const layerControls=createLayerControls({getProject:()=>project,getPage:currentP
 function notice(message,kind=''){ $('#notice').textContent=message;$('#notice').className=kind; }
 async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges});return data;}
 const canvasPreview=$('#canvas-file-preview'),canvasPreviewClose=$('#canvas-file-preview-close');
+let canvasPreviewFocus=null;
 function closeCanvasFilePreview(){
  canvasPreview.hidden=true;
  for(const element of [$('#home'),$('#editor'),document.querySelector('header')])element.inert=false;
  canvasAddress.searchParams.delete('canvasPreview');
  history.replaceState(null,'',canvasAddress.href);
  $('#canvas-file-preview-image').src='';
- ($('#editor').hidden?$('.brand'):$('#fit-button')).focus();
+ const fallback=$('#editor').hidden?$('.brand'):$('#fit-button');
+ (canvasPreviewFocus?.isConnected&&canvasPreviewFocus!==document.body?canvasPreviewFocus:fallback).focus();
+ canvasPreviewFocus=null;
 }
 canvasPreviewClose.onclick=closeCanvasFilePreview;
 canvasPreview.onkeydown=event=>{
@@ -106,13 +110,17 @@ canvasPreview.onkeydown=event=>{
   else if(!event.shiftKey&&document.activeElement===canvasPreviewClose){event.preventDefault();text.focus();}
  }
 };
-async function openCanvasFilePreview(id){
+function openCanvasFilePreview(id){
+ return showCanvasFilePreview(()=>rawApi('/api/canvas/preview/'+id),()=>canvasAddress.searchParams.get('canvasPreview')===id);
+}
+async function showCanvasFilePreview(load,current=()=>!canvasPreview.hidden){
  const title=$('#canvas-file-preview-title'),status=$('#canvas-file-preview-status'),image=$('#canvas-file-preview-image'),text=$('#canvas-file-preview-text');
- const current=()=>canvasAddress.searchParams.get('canvasPreview')===id;
+ canvasPreviewFocus=document.activeElement;
  for(const element of [$('#home'),$('#editor'),document.querySelector('header')])element.inert=true;
+ image.hidden=text.hidden=true;title.textContent='文件预览';$('#canvas-file-preview-path').textContent='';
  canvasPreview.hidden=false;canvasPreviewClose.focus();status.textContent='正在读取文件预览…';
  try{
-  const preview=await rawApi('/api/canvas/preview/'+id);
+  const preview=await load();
   if(!current())return;
   title.textContent=preview.name;$('#canvas-file-preview-path').textContent=preview.filePath;status.textContent='';
   if(preview.imageUrl){
@@ -460,6 +468,7 @@ function render(){
   if(pageRename&&(pageRename.projectId!==project.id||pageRename.pageId!==page.id))closePageRename();
   const source=pageSourceImage(project,page.id),choosing=imageEntry?.projectId===project.id&&imageEntry.pageId===page.id;
   renderCanvasMaterials(page);
+  canvasRestyleCandidates.render();
   $('#page-source-tools').hidden=false;
   $('#page-source-summary').textContent=source?`${page.instances.length?'当前原图':'原图预览'} · ${source.name}${page.instances.length?'':' · 可继续修改或分析组件'}`:`${choosing?entryNames[imageEntry.mode]+' · ':''}选择一张 PNG 图片，在主工作区预览后继续。`;
   $('#page-source-choose').textContent=source?'更换原图':'设置原图';
@@ -1162,6 +1171,11 @@ const visualPanel=initVisualDrafts({styleCatalog,recoveryApi:rawApi,onBinding:op
 },onDetailSource:sourcePageId=>{
  closePanel();if(project.pages.some(page=>page.id===sourcePageId))showStylePage(sourcePageId);
 },onSaveAsStyle:openStyleFromResult});
+const canvasRestyleCandidates=initCanvasRestyleCandidates({root:$('#canvas-restyle'),api:rawApi,acceptProject,
+ getTarget:()=>canvasAddress&&project&&!$('#editor').hidden?{project,page:currentPage()}:null,
+ onPreview:preview=>showCanvasFilePreview(()=>preview),
+ onLegacy:candidateId=>openPanel('visual-drafts',visualPanel,$('#visual-button'),{results:true,candidateId}),
+});
 
 let experienceProductionContext=null;
 const experiencePanel=initProductionExperience({root:$('#production-experience'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:()=>openPanel('component-generation',generationPanel,$('#generation-button'),experienceProductionContext?.projectId===project.id&&experienceProductionContext.pageId===currentPage().id?experienceProductionContext.options:{})});

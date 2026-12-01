@@ -1,0 +1,213 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {createHash,randomUUID} from 'node:crypto';
+import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
+import {createEditorServer} from '../../src/editor/server.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const runFile=promisify(execFile);
+
+async function fixture(t){
+ const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-style-'))),materials=join(root,'素材');
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects')}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});});
+ await mkdir(materials);
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const call=async(path,body)=>{
+  const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token},body:body===undefined?undefined:JSON.stringify(body)});
+  const value=response.headers.get('content-type')?.startsWith('image/')?Buffer.from(await response.arrayBuffer()):await response.json();
+  return {status:response.status,value};
+ };
+ return {materials,origin,call};
+}
+
+async function work(f){
+ const manifestPath=join(f.materials,'ui-style-job.json'),stem='首页',candidateDir=join(f.materials,'candidate'),
+  outputDir=join(f.materials,'ai生成'),promptDir=join(f.materials,'提示词');
+ const artifact=async(path,bytes)=>{await writeFile(path,bytes);return {path,sha256:hash(await readFile(path))};};
+ await Promise.all([candidateDir,outputDir,promptDir].map(path=>mkdir(path)));
+ const source=await artifact(join(f.materials,`${stem}.png`),solidPng(33,21)),style=await artifact(join(f.materials,'风格.png'),solidPng(16,12));
+ const prompt=await artifact(join(promptDir,`${stem}.md`),'# 重绘首页\n参考彩色积木风格。');
+ const item={stem,source,prompt,requirement_version:'v1',status:'prompt_ready',active_call:null};
+ const manifest={schema_version:5,source_dir:f.materials,candidate_dir:candidateDir,output_dir:outputDir,prompt_dir:promptDir,style_ref:style,
+  decisions:{delivery:'image',target:'keep',layout:'in_place',language:'original',style:'彩色积木'},items:[item],calls:[]};
+ const save=()=>writeFile(manifestPath,JSON.stringify(manifest));
+ await save();
+ return {manifestPath,stem,source,style,item,manifest,save,artifact};
+}
+
+const begin=(f,w,options={})=>f.call('/api/canvas/restyle/start',{manifestPath:w.manifestPath,stem:w.stem,
+ sourcePath:w.source.path,styleReferencePath:w.style.path,instructions:'把这张图改为彩色积木风格',...options});
+
+async function recordCandidate(w,bytes,{status='returned',note}={}){
+ const id=randomUUID().replaceAll('-',''),folder=join(w.manifest.candidate_dir,'calls',id);
+ await mkdir(folder,{recursive:true});
+ const method='full_screen_generate',contract='3'.repeat(64);
+ const snapshot={id,item_id:w.stem,version:w.item.requirement_version,method,
+  inputs:{source:w.source,prompt:w.item.prompt,style_ref:w.style,decisions:w.manifest.decisions,contract_sha256:contract}};
+ const call={...snapshot,status,snapshot:await w.artifact(join(folder,'inputs.json'),JSON.stringify(snapshot)),
+  result:await w.artifact(join(folder,'raw.png'),bytes),...(note?{review:{note,outcome:'no_improvement'}}:{})};
+ w.manifest.calls.push(call);
+ Object.assign(w.item,{active_call:id,status,output:call.result});
+ await w.save();
+ return call;
+}
+
+async function recordFormal(w,call,bytes){
+ const output=await w.artifact(join(w.manifest.output_dir,`${w.stem}.png`),bytes),spec='7'.repeat(64);
+ const components=await w.artifact(join(w.manifest.output_dir,`${w.stem}.components.json`),JSON.stringify({schema_version:1,
+  item_id:w.stem,image_sha256:output.sha256,source_sha256:w.source.sha256,spec_sha256:spec,coordinate_space:'source',canvas_size:[33,21],
+  components:[{id:'C01',name:'返回',role:'button',bounds:[0,0,10,10]}],review_note:'已实际对照返回按钮'}));
+ const report={verification_schema_version:7,ok:true,input:call.result.path,input_sha256:output.sha256,method:call.method,
+  machine_checks:{status:'passed'},visual_review:{status:'passed'},review_inputs:{source:w.source,prompt:w.item.prompt,
+   manifest:{path:w.manifestPath,stem:w.stem},spec_sha256:spec,contract_sha256:call.inputs.contract_sha256}};
+ call.status='accepted';call.review={outcome:'passed'};
+ call.verification=await w.artifact(join(w.manifest.candidate_dir,`${call.id}-verification.json`),JSON.stringify(report));
+ const verification=await w.artifact(join(w.manifest.candidate_dir,`${call.id}-formal.json`),JSON.stringify({...report,input:output.path,
+  components_sha256:components.sha256,promoted_from:{input:call.result.path,verification_report:call.verification.path,verification_sha256:call.verification.sha256}}));
+ Object.assign(w.item,{status:'accepted',output,components,verification});
+ await w.save();
+ return {output,components};
+}
+
+test('文件交付登记原图片、风格依据和原 skill，并保持当前工程界面',async t=>{
+ const f=await fixture(t),w=await work(f);
+ const before=(await f.call('/api/projects')).value;
+ const body={manifestPath:w.manifestPath,stem:w.stem,sourcePath:w.source.path,styleReferencePath:w.style.path,instructions:'把这张图改为彩色积木风格，只交付 PNG'};
+ const started=await f.call('/api/canvas/restyle/start',body);
+ assert.equal(started.status,200,JSON.stringify(started.value));
+ assert.equal(started.value.delivery,'file');
+ assert.equal(started.value.projectId,null);
+ assert.equal(started.value.source.sha256,w.source.sha256);
+ assert.equal(started.value.styleReference.sha256,w.style.sha256);
+ assert.equal(started.value.status,'prompt_ready');
+ assert.equal((await f.call('/api/canvas/restyle/start',body)).value.requestId,started.value.requestId);
+ assert.equal((await f.call('/api/canvas/restyle/start',{...body,instructions:'覆盖本次任务'})).status,409);
+ assert.deepEqual((await f.call('/api/projects')).value,before);
+});
+
+test('聊天换风格默认交付文件，在已有画布预览并返回同一工程界面',async t=>{
+ const f=await fixture(t),w=await work(f);
+ const {value:project}=await f.call('/api/projects',{name:'保留的工程',width:80,height:40}),pageId=project.pages[0].id;
+ const scope=join(f.materials,'test-scope.json'),canvas=new URL(f.origin);
+ canvas.searchParams.set('canvas',randomUUID());canvas.searchParams.set('projectId',project.id);canvas.searchParams.set('pageId',pageId);
+ await writeFile(scope,JSON.stringify({origin:f.origin,projectId:project.id,pageId,instanceId:'fixture-instance',targetThreadId:'fixture-thread',role:'interface-design'}));
+ const plugin=async args=>{
+  const script=fileURLToPath(new URL('../../plugins/layerscene/server.mjs',import.meta.url));
+  const {stdout}=await runFile(process.execPath,[script,'--scope',scope,'--call',JSON.stringify({name:'layerscene_single_restyle',arguments:args})],{windowsHide:true});
+  return JSON.parse(stdout);
+ };
+ const start=await plugin({action:'start',canvasUrl:canvas.href,manifestPath:w.manifestPath,stem:w.stem,
+  sourcePath:w.source.path,styleReferencePath:w.style.path,instructions:'把这张截图改为彩色积木风格'});
+ assert.equal(start.delivery,'file');
+ assert.equal(start.projectId,null);
+ const bytes=solidPng(29,17,[61,35,49,255]);
+ await recordFormal(w,await recordCandidate(w,bytes),bytes);
+ const result=await plugin({action:'sync',canvasUrl:canvas.href,requestId:start.requestId});
+ const view=await openEditorPage({origin:result.url});t.after(()=>view.dispose());
+ assert.equal(view.$('#canvas-file-preview').hidden,false);
+ await view.click('#canvas-file-preview-close');
+ assert.equal(view.location.searchParams.get('pageId'),pageId);
+ assert.equal(view.$('#canvas-file-preview').hidden,true);
+ assert.equal((await f.call(`/api/projects/${project.id}`)).value.visualDrafts,undefined);
+});
+
+test('仅正式晋级且原文件可核对的换风格结果可在画布临时打开',async t=>{
+ const f=await fixture(t),w=await work(f),{value:request}=await begin(f,w),sync=()=>f.call('/api/canvas/restyle/sync',{requestId:request.requestId});
+ const bytes=solidPng(33,21,[55,72,98,255]),call=await recordCandidate(w,bytes);
+ const returned=await sync();
+ assert.equal(returned.status,200,JSON.stringify(returned.value));
+ assert.equal(returned.value.status,'returned');
+ assert.equal(returned.value.previewId,undefined);
+ const {output,components}=await recordFormal(w,call,bytes);
+ const accepted=await sync();
+ assert.equal(accepted.status,200,JSON.stringify(accepted.value));
+ assert.equal(accepted.value.status,'accepted');
+ assert.equal(accepted.value.files.formal.path,output.path);
+ assert.equal(accepted.value.files.components.path,components.path);
+ const preview=(await f.call(`/api/canvas/preview/${accepted.value.previewId}`)).value;
+ assert.equal(preview.filePath,output.path);
+ assert.deepEqual((await f.call(preview.imageUrl)).value,bytes);
+ assert.deepEqual((await f.call('/api/projects')).value,[]);
+ await writeFile(output.path,solidPng(14,15));
+ const changed=await sync();
+ assert.equal(changed.status,409);
+ assert.match(changed.value.error,/摘要|字节/);
+});
+
+test('原界面可查看失败和正式候选，跨界面迟到与重复回写保留已采用旧稿',async t=>{
+ const f=await fixture(t),w=await work(f);
+ const {value:imported}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ const target={projectId:imported.projectId,pageId:imported.pageId};
+ const pageB=await f.call(`/api/projects/${target.projectId}/pages`,{name:'另一个界面',width:80,height:60,operationId:randomUUID()});
+ const other=pageB.value.pages.at(-1).id;
+ const opening=await begin(f,w,target);
+ assert.equal(opening.status,200,JSON.stringify(opening.value));
+ const sync=request=>f.call('/api/canvas/restyle/sync',{requestId:request.requestId});
+ const {value:first}=opening,oldBytes=solidPng(41,21,[57,70,81,255]);
+ const firstCall=await recordCandidate(w,oldBytes);
+ await recordFormal(w,firstCall,oldBytes);
+ const linked=await sync(first);
+ assert.equal(linked.status,200,JSON.stringify(linked.value));
+ assert.equal(linked.value.pageId,target.pageId);
+ const old=linked.value.candidates[0];
+ const canvas=new URL(f.origin);canvas.searchParams.set('canvas',randomUUID());canvas.searchParams.set('projectId',target.projectId);canvas.searchParams.set('pageId',target.pageId);
+ const view=await openEditorPage({origin:canvas.href});t.after(()=>view.dispose());
+ assert.ok(view.$(`#canvas-restyle-select-${old.id}`));
+ await view.click(`#canvas-restyle-preview-${old.id}`);
+ assert.equal(view.$('#canvas-file-preview-image').hidden,false);
+ assert.deepEqual((await f.call(view.$('#canvas-file-preview-image').src)).value,oldBytes);
+ await view.click('#canvas-file-preview-close');
+ assert.equal(view.location.searchParams.get('pageId'),target.pageId);
+ await view.click(`#canvas-restyle-select-${old.id}`);
+ assert.match(view.$('#canvas-restyle-feedback').textContent,/已采用/);
+ const base=`/api/projects/${target.projectId}`;
+ const adopted=(await f.call(base)).value.visualDrafts.pageSelections[target.pageId];
+ assert.equal(adopted.candidateId,old.id);
+ assert.deepEqual((await f.call(`${base}/references/${adopted.referenceId}`)).value,oldBytes);
+
+ w.item.requirement_version='v2';w.item.status='prompt_ready';w.item.active_call=null;
+ await w.save();
+ const nextRequest=await begin(f,w,{...target,sourceVersionId:first.sourceVersionId,instructions:'保留原界面，另做新稿'});
+ assert.equal(nextRequest.status,200,JSON.stringify(nextRequest.value));
+ const badBytes=solidPng(45,24,[14,30,20,255]),nextBytes=solidPng(60,32,[75,16,19,255]);
+ await recordCandidate(w,badBytes,{status:'needs_repair',note:'返回控制与原图不符'});
+ const failure=await sync(nextRequest.value);
+ assert.equal(failure.value.status,'needs_repair');
+ assert.equal(failure.value.reason,'返回控制与原图不符');
+ assert.equal(failure.value.candidates[0].skillStatus,'needs_repair');
+ const rejected=await f.call('/api/canvas/restyle/adopt',{...target,candidateId:failure.value.candidates[0].id,expectedSelectionId:old.id});
+ assert.equal(rejected.status,409);
+
+ const nextCall=await recordCandidate(w,nextBytes);
+ await rm(join(w.manifest.output_dir,`${w.stem}.png`));
+ await rm(join(w.manifest.output_dir,`${w.stem}.components.json`));
+ await recordFormal(w,nextCall,nextBytes);
+ const atOther=new URL(canvas);atOther.searchParams.set('pageId',other);
+ const otherView=await openEditorPage({origin:atOther.href});t.after(()=>otherView.dispose());
+ const [late,duplicate]=await Promise.all([sync(nextRequest.value),sync(nextRequest.value)]);
+ assert.equal(late.status,200,JSON.stringify(late.value));
+ assert.deepEqual(late.value.candidates,duplicate.value.candidates);
+ assert.equal(otherView.location.searchParams.get('pageId'),other);
+ const after=(await f.call(base)).value;
+ assert.equal(after.visualDrafts.pageSelections[target.pageId].candidateId,old.id);
+ assert.equal(after.visualDrafts.pageSelections[other],undefined);
+ assert.equal(after.visualDrafts.candidates.length,3);
+ assert.deepEqual((await f.call(`${base}/visual-original-images/${old.id}`)).value,oldBytes);
+ await view.click('#canvas-restyle-refresh');
+ const next=late.value.candidates.find(candidate=>candidate.skillStatus==='accepted');
+ assert.deepEqual((await f.call(`${base}/visual-original-images/${next.id}`)).value,nextBytes);
+ await view.click(`#canvas-restyle-select-${next.id}`);
+ assert.match(view.$('#canvas-restyle-feedback').textContent,/已采用/);
+ const reopened=await openEditorPage({origin:canvas.href});t.after(()=>reopened.dispose());
+ assert.match(reopened.$(`#canvas-restyle-select-${next.id}`).textContent,/已采用/);
+ assert.equal((await f.call('/api/canvas/restyle/adopt',{...target,candidateId:old.id,expectedSelectionId:old.id})).status,409);
+});

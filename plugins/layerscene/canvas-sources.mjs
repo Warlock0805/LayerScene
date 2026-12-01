@@ -28,7 +28,7 @@ export const singleImageTool={
  annotations:{readOnlyHint:false,destructiveHint:false}
 };
 
-function canvasTarget(origin,canvasUrl){
+export function canvasTarget(origin,canvasUrl){
  let url;
  try{url=new URL(canvasUrl);}catch{throw new Error('请核对当前右侧叠境画布的完整地址。');}
  if(url.origin!==origin.origin||url.pathname!=='/'||url.username||url.password||url.hash)

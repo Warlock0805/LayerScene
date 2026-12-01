@@ -1,0 +1,34 @@
+{
+  "sourceSha256": "bf1d5342905ab1187149db787325419ec40f649343cb52f444429fce504746da",
+  "ordinaryTexts": [{"content": "确认", "classification": "fixed"}],
+  "artworkTexts": [{"content": "签到", "componentId": "C02"}],
+  "observations": [
+    {
+      "componentId": "C01",
+      "referenceBBox": [73, 45, 568, 316],
+      "includes": "连续浅蓝灰细边和深蓝灰底板",
+      "excludes": "外部深色背景，签到艺术字和投影，独立蓝色按钮和确认文字",
+      "evidence": "对照 640 × 360 原图，浅蓝灰连续边缘从左上到右下围合弹窗，深蓝灰填充延伸到外框内沿。",
+      "observationMethod": "actual-image-review",
+      "status": "observed"
+    },
+    {
+      "componentId": "C02",
+      "referenceBBox": [252, 77, 394, 151],
+      "includes": "签到浅金粗字、金色描边、右下棕色投影和右侧金色圆点",
+      "excludes": "弹窗底板和边框",
+      "evidence": "在上方标题区将浅金字面、金边、右下窄棕色影及紧邻右侧圆点一并圈入。",
+      "observationMethod": "actual-image-review",
+      "status": "observed"
+    },
+    {
+      "componentId": "C03",
+      "referenceBBox": [218, 230, 423, 287],
+      "includes": "蓝色矩形、最上端的细浅蓝高光及紧贴底边的暗蓝细线",
+      "excludes": "白色确认普通文字和按钮外的弹窗蓝灰底板",
+      "evidence": "按钮蓝色直边和底边暗蓝像素可在原图中央下方独立定位，普通文字显示边界为 294、244 至 346、271。",
+      "observationMethod": "actual-image-review",
+      "status": "observed"
+    }
+  ]
+}

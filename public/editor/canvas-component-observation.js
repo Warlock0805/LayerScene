@@ -242,6 +242,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
   }
  };
  return {
+  openAt(sourceVersionId,revisionId){setAddress({componentSource:sourceVersionId,componentRevision:revisionId});return open();},
   render(){
    const target=visible()&&projectPage();
    trigger.hidden=!target;

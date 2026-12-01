@@ -94,6 +94,30 @@ test('文件交付登记原图片、风格依据和原 skill，并保持当前�
  assert.deepEqual((await f.call('/api/projects')).value,before);
 });
 
+test('历史正式视觉稿从原目录进入同一视觉采用入口，并在摘要变化后要求核对',async t=>{
+ const f=await fixture(t),w=await work(f),bytes=solidPng(36,21,[57,70,81,255]);
+ const call=await recordCandidate(w,bytes),{output,components}=await recordFormal(w,call,bytes);
+ const {value:target}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ const {status,value:archive}=await f.call('/api/canvas/skill-results',{projectId:target.projectId,pageId:target.pageId,directory:f.materials});
+ assert.equal(status,200,JSON.stringify(archive));
+ const [entry]=archive.entries;
+ assert.deepEqual(entry.files.map(file=>[file.kind,file.status]),[['formal','qualified'],['candidate','candidate']]);
+ assert.equal(entry.list.path,components.path);
+ const linked=await f.call('/api/canvas/skill-results/link',{projectId:target.projectId,pageId:target.pageId,registrationId:archive.registrationId,entryId:entry.id});
+ assert.equal(linked.status,200,JSON.stringify(linked.value));
+ assert.equal(linked.value.pageId,target.pageId);
+ const parcel={projectId:target.projectId,pageId:target.pageId,candidateId:linked.value.candidateId,expectedSelectionId:null};
+ const stored=await f.call(`/api/projects/${target.projectId}`);
+ const candidate=stored.value.visualDrafts.candidates.find(item=>item.id===parcel.candidateId);
+ assert.equal(candidate.sourceFilePath,output.path);
+ assert.equal(candidate.skillStatus,'accepted');
+ assert.equal((await f.call('/api/canvas/restyle/adopt',parcel)).status,200);
+ await writeFile(output.path,solidPng(36,23));
+ const changed=await f.call(`/api/canvas/skill-results?${new URLSearchParams({projectId:target.projectId,registrationId:archive.registrationId})}`);
+ assert.equal(changed.value.entries[0].files[0].status,'needs-review');
+ assert.equal((await f.call('/api/canvas/restyle/adopt',{...parcel,expectedSelectionId:parcel.candidateId})).status,409);
+});
+
 test('聊天换风格默认交付文件，在已有画布预览并返回同一工程界面',async t=>{
  const f=await fixture(t),w=await work(f);
  const {value:project}=await f.call('/api/projects',{name:'保留的工程',width:80,height:40}),pageId=project.pages[0].id;

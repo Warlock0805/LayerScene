@@ -54,6 +54,7 @@ import {createHostDiagnostics} from './host-diagnostics.js';
 import {createCurrentSession} from './current-session.js';
 import {canvasSourceContext,createCanvasFilePreviews,importSingleCanvasImage,rememberCanvasMaterialsDirectory,saveCanvasAttachment} from './canvas-sources.js';
 import {createCanvasComponentObservation} from './canvas-component-observation.js';
+import {createCanvasSkillResults} from './canvas-skill-results.js';
 import {createCanvasComponentProduction} from './canvas-component-production.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
@@ -75,6 +76,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasComponentProduction=createCanvasComponentProduction(service,canvasComponents,componentProductionSkillDirectory);
   const canvasBatchImages=createCanvasBatchImages(service);
   const canvasRestyles=createCanvasRestyles(service,canvasFilePreviews);
+  const canvasSkillResults=createCanvasSkillResults(service,canvasComponents,canvasComponentProduction,canvasRestyles);
   const canvasBatchRestyles=createCanvasBatchRestyles(service,canvasRestyles,canvasBatchImages);
   root=service.root;
   if(dataLocation){
@@ -1272,6 +1274,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/batch-task-management.js']='batch-task-management.js';
       staticFiles['/global-style-library.js']='global-style-library.js';
       staticFiles['/canvas-component-observation.js']='canvas-component-observation.js';
+      staticFiles['/canvas-skill-results.js']='canvas-skill-results.js';
       staticFiles['/canvas-batch-overview.js']='canvas-batch-overview.js';
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
@@ -1543,6 +1546,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname==='/api/canvas/save-attachment'&&req.method==='POST')return send(200,await saveCanvasAttachment(service,body));
       if(url.pathname==='/api/canvas/context'&&req.method==='GET')return send(200,await canvasSourceContext(service,{projectId:url.searchParams.get('projectId'),pageId:url.searchParams.get('pageId')}));
+      if(url.pathname==='/api/canvas/skill-results'){
+        if(req.method==='POST')return send(200,await canvasSkillResults.register(body));
+        if(req.method==='GET')return send(200,await canvasSkillResults.state(Object.fromEntries(url.searchParams)));
+      }
+      if(url.pathname==='/api/canvas/skill-results/file'&&req.method==='GET'){
+        const {bytes,mime}=await canvasSkillResults.file(Object.fromEntries(url.searchParams));
+        return send(200,bytes,mime);
+      }
+      if(url.pathname==='/api/canvas/skill-results/link'&&req.method==='POST')return send(200,await canvasSkillResults.link(body));
       if(url.pathname==='/api/canvas/materials-directory'&&req.method==='POST')return send(200,await rememberCanvasMaterialsDirectory(service,body));
       if(url.pathname==='/api/canvas/preview'&&req.method==='POST')return send(200,await canvasFilePreviews.create(body));
       const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview)$/);

@@ -1,7 +1,10 @@
+import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {join,resolve,extname,relative,isAbsolute} from 'node:path';
-import {isDeepStrictEqual} from 'node:util';
+import {isDeepStrictEqual,promisify} from 'node:util';
+import {homedir} from 'node:os';
+import {fileURLToPath} from 'node:url';
 import {canvasRestyleSource,localPath,readSource} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {visualPageState} from './page-state.js';
@@ -10,6 +13,8 @@ const idPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const hashPattern=/^[0-9a-f]{64}$/;
 const imageLimit=25*1024*1024,jsonLimit=8*1024*1024;
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+const exec=promisify(execFile);
+const legacyReview=fileURLToPath(new URL('./canvas-skill-restyle-review.py',import.meta.url));
 export const restyleId=parts=>digest(JSON.stringify(parts)).slice(0,32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');
 const text=(value,max)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
 
@@ -40,9 +45,9 @@ function jobMember(service,job,stem){
  return {job,item:matches[0]};
 }
 
-async function imageEvidence(service,path){
+async function imageEvidence(service,path,root){
  path=localPath(service,path);
- const bytes=await readSource(service,path,imageLimit),extension=extname(path).slice(1).toLowerCase();
+ const bytes=await readSource(service,path,imageLimit,root),extension=extname(path).slice(1).toLowerCase();
  if(!['png','jpeg','jpg','webp'].includes(extension))throw service.editError('请选择本机可读的 PNG、JPG/JPEG 或 WebP 图片');
  const {width,height}=await decodeImportImage(service,bytes,extension);
  return {path:await realpath(path),sha256:digest(bytes),width,height};
@@ -58,11 +63,11 @@ function within(directory,path){
  return !!child&&!isAbsolute(child)&&!/^\.\.(?:[\\/]|$)/.test(child);
 }
 
-async function matchedArtifact(service,artifact,{path,directory,limit=jsonLimit,label}){
+async function matchedArtifact(service,artifact,{path,directory,limit=jsonLimit,label,root}){
  if(!artifact||!hashPattern.test(artifact.sha256??''))throw service.editError(`原 skill 未登记${label}的完整证据`,409);
  const actual=localPath(service,artifact.path);
  if(path&&relative(path,actual)||directory&&!within(directory,actual))throw service.editError(`${label}与原 skill 路径不符`,409);
- const bytes=await readSource(service,actual,limit);
+ const bytes=await readSource(service,actual,limit,root);
  if(digest(bytes)!==artifact.sha256)throw service.editError(`${label}的文件摘要与原 skill 记录不符`,409);
  return bytes;
 }
@@ -75,7 +80,8 @@ function decodeJSON(service,bytes,label){
 async function readCandidate(service,request,call){
  if(!/^[0-9a-f]{32}$/.test(call.id??''))throw service.editError('原 skill 调用标识无效',409);
  const folder=join(request.directories.candidate,'calls',call.id);
- const snapshot=decodeJSON(service,await matchedArtifact(service,call.snapshot,{path:join(folder,'inputs.json'),label:'调用快照'}),'调用快照');
+ const root=request.materialsRoot;
+ const snapshot=decodeJSON(service,await matchedArtifact(service,call.snapshot,{path:join(folder,'inputs.json'),label:'调用快照',root}),'调用快照');
  if(snapshot?.id!==call.id||snapshot?.item_id!==request.stem||snapshot.version!==request.requirementVersion||snapshot.method!==call.method||
   !isDeepStrictEqual(snapshot.inputs,call.inputs)||snapshot.inputs?.source?.sha256!==request.source.sha256||
   snapshot.inputs?.style_ref?.sha256!==request.styleReference.sha256||
@@ -83,11 +89,12 @@ async function readCandidate(service,request,call){
   relative(request.source.recordedPath,localPath(service,snapshot.inputs.source.path))||
   relative(request.styleReference.recordedPath,localPath(service,snapshot.inputs.style_ref.path)))
   throw service.editError('候选的原调用快照与已冻结的换风格请求不符',409);
- const bytes=await matchedArtifact(service,call.result,{path:join(folder,'raw.png'),limit:imageLimit,label:'候选 PNG'});
+ const bytes=await matchedArtifact(service,call.result,{path:join(folder,'raw.png'),limit:imageLimit,label:'候选 PNG',root});
  return {bytes,...await decodeImportImage(service,bytes,'png')};
 }
 
 async function readFormal(service,request,job,item,call){
+ const root=request.materialsRoot;
  const fail=()=>{throw service.editError('正式 PNG、原调用、审查报告和同名组件记录不匹配，请用 change-ui-style 核对原晋级',409);};
  if(call?.status!=='accepted'||call.review?.outcome!=='passed'||call.result?.sha256!==item.output?.sha256||
   !isDeepStrictEqual(call.inputs?.source,item.source)||!isDeepStrictEqual(call.inputs?.prompt,item.prompt)||
@@ -97,18 +104,18 @@ async function readFormal(service,request,job,item,call){
   const base=job.items.find(entry=>entry.stem?.toLowerCase()===stem),record=dependencies.get(stem);
   if(base?.status!=='accepted'||!isDeepStrictEqual(base.output,record))
    throw service.editError(`底图或依赖「${base?.stem??stem}」的原晋级记录已变化，请用 change-ui-style 核对`,409);
-  await matchedArtifact(service,record,{path:join(request.directories.output,`${base.stem}.png`),limit:imageLimit,label:`依赖正式 PNG「${base.stem}」`});
+  await matchedArtifact(service,record,{path:join(request.directories.output,`${base.stem}.png`),limit:imageLimit,label:`依赖正式 PNG「${base.stem}」`,root});
   dependencies.delete(stem);
  }
  if(dependencies.size)throw service.editError('原调用的依赖记录与当前清单不符，请用 change-ui-style 核对',409);
  const raw=await readCandidate(service,request,call);
  const path=join(request.directories.output,`${request.stem}.png`),sameName=join(request.directories.output,`${request.stem}.components.json`);
  const [formal,componentBytes,promoted,reviewed]=await Promise.all([
-  matchedArtifact(service,item.output,{path,limit:imageLimit,label:'正式 PNG'}),
-  matchedArtifact(service,item.components,{path:sameName,label:'正式组件清单'}),
-  matchedArtifact(service,item.verification,{directory:request.directories.candidate,label:'晋级报告'}),
-  matchedArtifact(service,call.verification,{directory:request.directories.candidate,label:'候选审查报告'}),
-  matchedArtifact(service,item.prompt,{label:'原提示词'}),
+  matchedArtifact(service,item.output,{path,limit:imageLimit,label:'正式 PNG',root}),
+  matchedArtifact(service,item.components,{path:sameName,label:'正式组件清单',root}),
+  matchedArtifact(service,item.verification,{directory:request.directories.candidate,label:'晋级报告',root}),
+  matchedArtifact(service,call.verification,{directory:request.directories.candidate,label:'候选审查报告',root}),
+  matchedArtifact(service,item.prompt,{label:'原提示词',root}),
  ]);
  const report=decodeJSON(service,promoted,'晋级报告'),review=decodeJSON(service,reviewed,'候选审查报告'),components=decodeJSON(service,componentBytes,'正式组件清单');
  const copy=call.method==='exact_copy';
@@ -163,10 +170,11 @@ async function savePageResult(service,request,response,results){
    await keepProjectFile(service,projectId,file,image.bytes);
    const skill={kind:'change-ui-style',requestId,callId:call.id,stem:request.stem,manifestPath:request.manifestPath,
     sourceVersionId:request.sourceVersionId,sourceSha256:request.source.sha256,styleReference:request.styleReference};
-   if(formal){
+   if(request.materialsRoot)skill.materialsRoot=request.materialsRoot;
+   if(formal)skill.verification=formal.verification;
+   if(formal?.components){
     skill.componentsPath=formal.components.path;skill.componentsSha256=formal.components.sha256;
     skill.componentsFile=`visual-drafts/${id}/original.components.json`;
-    skill.verification=formal.verification;
     await keepProjectFile(service,projectId,skill.componentsFile,formal.componentBytes);
    }
    const skillStatus=formal?'accepted':call.historical_return||call.status==='accepted'?'historical':call.status;
@@ -297,6 +305,13 @@ export function createCanvasRestyles(service,previews){
    const project=service.current(projectId),page=service.pageFor(project,pageId),state=visualPageState(project,pageId),revision=project.revision;
    const candidate=state.candidates.find(item=>item.id===candidateId&&item.skill?.kind==='change-ui-style');
    if(!candidate||candidate.skillStatus!=='accepted'||project.visualSourceTrash?.includes(candidate.id))throw service.editError('该界面只能采用原 skill 已验收晋级且可用的正式视觉稿',409);
+   if(candidate.skill.materialsRoot){
+    const {manifestPath,stem,materialsRoot}=candidate.skill;
+    const job=await historicalJob(manifestPath,materialsRoot),item=job.items.find(item=>item?.stem===stem);
+    if(item?.status!=='accepted'||item.output?.sha256!==candidate.sha256)
+     throw service.editError('原正式视觉稿记录已变化，请刷新已有成果。',409);
+    await verifyHistorical({recordPath:manifestPath,job,item,root:materialsRoot});
+   }
    if(state.selection?.candidateId===candidateId)return structuredClone(project);
    if((state.selection?.candidateId??null)!==expectedSelectionId)throw service.editError('当前已采用视觉稿发生变化，请刷新、核对后再采用',409);
    const bytes=await matchedArtifact(service,{path:join(service.directory(projectId),candidate.file),sha256:candidate.sha256},{limit:imageLimit,label:'已归档的视觉稿 PNG'});
@@ -320,5 +335,50 @@ export function createCanvasRestyles(service,previews){
    return service.save(projectId,{canvasRestyle:{visualDrafts,referencePlanning:plan,targets:page.instances.map(layer=>layer.id)}},revision);
   });
  }
- return {start,sync,adopt,batchImage,styleEvidence:path=>imageEvidence(service,path)};
+ async function historicalJob(path,root){
+  const job=decodeJSON(service,await readSource(service,path,jsonLimit,root),'历史制作清单');
+  if(!Array.isArray(job?.items))throw service.editError('原换风格清单缺少来源成员。',409);
+  return job;
+ }
+ async function verifyHistorical({recordPath,job,item,root}){
+  if(job.schema_version!==5){
+   try{
+    const python=await service.workflowRuntime.imagePython();
+    const skill=resolve(process.env.CODEX_HOME??join(homedir(),'.codex'),'skills','change-ui-style');
+    await exec(python,['-B',legacyReview,skill,root,recordPath,item.stem],{timeout:35000,windowsHide:true,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+    const bytes=await matchedArtifact(service,item.output,{limit:imageLimit,label:'正式 PNG',root});
+    return {bytes,path:item.output.path,verification:item.verification,...await decodeImportImage(service,bytes,'png')};
+   }catch(error){
+    let detail;
+    try{detail=JSON.parse(error.stdout).error;}catch{}
+    throw service.editError(`原换风格审核待核对：${detail??'原 skill 或审查报告暂不可用。'}`,409);
+   }
+  }
+  jobMember(service,job,item.stem);
+  const directories={output:localPath(service,job.output_dir),candidate:localPath(service,job.candidate_dir)};
+  const [source,styleReference]=await Promise.all([imageEvidence(service,item.source?.path,root),imageEvidence(service,job.style_ref?.path,root)]);
+  await Promise.all([checkInputRecord(service,item.source,source),checkInputRecord(service,job.style_ref,styleReference)]);
+  source.recordedPath=localPath(service,item.source.path);
+  styleReference.recordedPath=localPath(service,job.style_ref.path);
+  const request={manifestPath:recordPath,stem:item.stem,requirementVersion:item.requirement_version,directories,source,styleReference,materialsRoot:root};
+  const active=job.calls?.filter(call=>call?.id===item.active_call&&call.item_id===item.stem&&call.version===item.requirement_version)??[];
+  return readFormal(service,request,job,item,active.length===1?active[0]:null);
+ }
+ async function registerHistorical({target,recordPath,stem,root}){
+  const job=await historicalJob(recordPath,root),item=job.items.find(entry=>entry?.stem===stem);
+  if(item?.status!=='accepted'||item.source?.sha256!==target.sourceSha256)
+   throw service.editError('原正式视觉稿与所选源图不匹配。',409);
+  const formal=await verifyHistorical({recordPath,job,item,root});
+  const version=item.requirement_version??String(job.schema_version);
+  const requestId=restyleId(['historical-restyle',target.projectId,target.pageId,target.sourceVersionId,recordPath,stem,version,item.output.sha256]);
+  const request={...target,requestId,manifestPath:recordPath,stem,requirementVersion:version,source:item.source,styleReference:job.style_ref,materialsRoot:root};
+  const call=job.calls?.find(call=>call?.id===item.active_call&&call.item_id===stem&&call.version===version)??
+   {id:restyleId([recordPath,stem,version,item.output.sha256]),status:'accepted',result:item.output};
+  const response={status:'accepted',reason:call.review?.note??null,calls:[{id:call.id,status:'accepted',path:call.result.path}]};
+  return exclusive(requestId,async()=>{
+   const [candidate]=await savePageResult(service,request,response,[{call,image:formal,formal}]);
+   return {projectId:target.projectId,pageId:target.pageId,candidateId:candidate.id};
+  });
+ }
+ return {start,sync,adopt,batchImage,verifyHistorical,registerHistorical,styleEvidence:path=>imageEvidence(service,path)};
 }

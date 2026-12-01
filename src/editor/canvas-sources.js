@@ -1,0 +1,173 @@
+import {createHash,randomUUID} from 'node:crypto';
+import {lstat,open,realpath,rm,stat} from 'node:fs/promises';
+import {basename,extname,isAbsolute,join,normalize} from 'node:path';
+import {canvasPageInputPath} from './page-state.js';
+import {decodeImportImage} from './import-image-decode.js';
+
+const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const imageName=/\.(png|jpe?g|webp)$/i;
+const imageLimit=25*1024*1024;
+const textLimit=1024*1024;
+const validId=value=>typeof value==='string'&&uuid.test(value);
+
+function localPath(service,value){
+ if(typeof value!=='string'||value.length>4096||!isAbsolute(value)||/^[\\/]{2}|[\x00-\x1f]/.test(value)||
+  process.platform==='win32'&&!/^[a-z]:[\\/][^:]*$/i.test(value))
+  throw service.editError('请提供可读取的本机文件或目录的完整绝对路径');
+ return normalize(value);
+}
+
+async function readSource(service,path,limit){
+ let file;
+ try{
+  const actual=localPath(service,await realpath(path));
+  if(!(await stat(actual)).isFile())throw service.editError('请选择可读取的原始文件');
+  file=await open(actual,'r');
+  const attributes=await file.stat();
+  if(!attributes.isFile())throw service.editError('请选择可读取的原始文件');
+  if(!attributes.size||attributes.size>limit)throw service.editError('文件为空或超出大小限制');
+  const bytes=Buffer.alloc(attributes.size+1);
+  let length=0;
+  while(length<bytes.length){
+   const {bytesRead}=await file.read(bytes,length,bytes.length-length,length);
+   if(!bytesRead)break;
+   length+=bytesRead;
+  }
+  if(length!==attributes.size||(await file.stat()).mtimeMs!==attributes.mtimeMs)throw service.editError('读取时文件发生变化，请核对原文件后重试',409);
+  return bytes.subarray(0,length);
+ }catch(error){
+  if(error.status)throw error;
+  throw service.editError(`无法读取原文件「${path}」：${error.code??error.message}。核对后可按原请求重试。`,400);
+ }finally{await file?.close();}
+}
+
+async function sourceDirectory(service,value){
+ if(!value)throw service.editError('请先核对并确认附件的素材目录');
+ const path=localPath(service,value);
+ try{
+  const actual=localPath(service,await realpath(path));
+  if(!(await stat(actual)).isDirectory())throw service.editError('素材目录须是本机已有目录');
+  return actual;
+ }catch(error){
+  if(error.status)throw error;
+  throw service.editError(`无法访问素材目录「${path}」：${error.code??error.message}。换目录或修复后按原请求重试。`);
+ }
+}
+
+async function saveAttachment(service,directory,name,bytes){
+ const extension=extname(name),stem=name.slice(0,-extension.length);
+ for(let index=1;index<=1000;index++){
+  const path=join(directory,index===1?name:`${stem.slice(0,220)}-${index}${extension}`);
+  let file;
+  try{file=await open(path,'wx');}
+  catch(error){
+   if(error.code==='EEXIST'){
+    const occupied=await lstat(path).catch(()=>null);
+    if(occupied?.isFile()&&occupied.size===bytes.length){
+     const existing=await readSource(service,path,imageLimit).catch(()=>null);
+     if(existing?.equals(bytes))return path;
+    }
+    continue;
+   }
+   throw service.editError(`附件保存失败「${path}」：${error.code??error.message}。换目录或修复后按原请求重试。`);
+  }
+  try{await file.writeFile(bytes);await file.close();return path;}
+  catch(error){
+   await file.close().catch(()=>{});await rm(path,{force:true}).catch(()=>{});
+   throw service.editError(`附件保存失败「${path}」：${error.code??error.message}。换目录或修复后按原请求重试。`);
+  }
+ }
+ throw service.editError('素材目录中存在过多同名文件，请更换目录后重试',409);
+}
+
+function checkContext(service,projectId,pageId){
+ if(projectId!=null&&!validId(projectId)||pageId!=null&&(!validId(pageId)||!projectId))
+  throw service.editError('请核对画布上的工程及界面目标');
+}
+
+export async function canvasSourceContext(service,{projectId,pageId}){
+ checkContext(service,projectId,pageId);
+ if(!projectId)return {projectId:null,page:null,materialsDirectory:null};
+ const project=await service.readCanvasProject(projectId);
+ const page=pageId?service.pageFor(project,pageId):null;
+ return {projectId,projectName:project.name,materialsDirectory:project.canvasMaterialsDirectory??null,
+  page:page?{id:page.id,name:page.name,width:page.width,height:page.height,sourcePath:canvasPageInputPath(project,page.id)}:null};
+}
+
+export async function rememberCanvasMaterialsDirectory(service,{projectId,pageId,directory}){
+ checkContext(service,projectId,pageId);
+ if(!projectId)throw service.editError('请先打开要记忆素材目录的工程');
+ directory=await sourceDirectory(service,directory);
+ return (await service.saveCanvasMaterialsDirectory(projectId,{pageId,directory})).project;
+}
+
+async function imageInput(service,input){
+ const {filePath,sourceKind='file',materialsDirectory}=input;
+ if(!['file','attachment'].includes(sourceKind)||sourceKind==='file'&&(materialsDirectory!==undefined||input.fileName!==undefined))throw service.editError('请选择明确的本机原图或已确认保存目录的附件');
+ const path=localPath(service,filePath),name=input.fileName??basename(path);
+ if(typeof name!=='string'||!imageName.test(name)||name.length>240||/[<>:"/\\|?*\x00-\x1f]/.test(name)||!name.replace(imageName,'').trim()||
+  /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name))throw service.editError('请选择文件名有效的 PNG、JPG/JPEG 或 WebP 图片');
+ const directory=sourceKind==='attachment'?await sourceDirectory(service,materialsDirectory):null;
+ const bytes=await readSource(service,path,imageLimit);
+ return {path,name,bytes,directory};
+}
+
+export async function importSingleCanvasImage(service,input){
+ const {projectId,pageId,createProject,operationId}=input;
+ checkContext(service,projectId,pageId);
+ if(!validId(operationId)||
+  (projectId?createProject===true:createProject!==true))throw service.editError('请核对要导入的工程，或明确确认从空画布建立新工程');
+ const {path,name,bytes,directory}=await imageInput(service,input);
+ // 首次建工程沿用操作标识，重试可在重启后定位同一份工程。
+ const id=projectId??operationId;
+ const materialize=directory?()=>saveAttachment(service,directory,name,bytes):undefined;
+ return {projectId:id,...await service.importCanvasImage(id,{operationId,name,sourcePath:path,bytes,pageId,materialsDirectory:directory,materialize},{createProject})};
+}
+
+export async function saveCanvasAttachment(service,input){
+ const {projectId,pageId}=input;
+ checkContext(service,projectId,pageId);
+ if(input.sourceKind!=='attachment')throw service.editError('请提供可读取的聊天附件原文件路径及已确认的素材目录');
+ const {name,bytes,directory}=await imageInput(service,input);
+ await decodeImportImage(service,bytes,extname(name).slice(1).toLowerCase());
+ const materialize=()=>saveAttachment(service,directory,name,bytes);
+ const filePath=projectId?(await service.saveCanvasMaterialsDirectory(projectId,{pageId,directory,materialize})).filePath:await materialize();
+ return {status:'saved',projectId:projectId??null,filePath,materialsDirectory:directory,sha256:createHash('sha256').update(bytes).digest('hex')};
+}
+
+export function createCanvasFilePreviews(service){
+ const entries=new Map(),byteBudget=64*1024*1024,lifetime=30*60*1000;
+ let totalBytes=0;
+ const deleteEntry=id=>{totalBytes-=entries.get(id).bytes.length;entries.delete(id);};
+ function lookup(id) {
+  if(!validId(id))throw service.editError('临时预览标识无效');
+  const entry=entries.get(id);
+  if(entry&&entry.expiresAt<=Date.now())deleteEntry(id);
+  if(!entries.has(id))throw service.editError('临时预览已失效，请在聊天中重新打开原文件',404);
+  return entry;
+ }
+ return {
+  async create({filePath}){
+   const path=localPath(service,filePath),name=basename(path),isImage=imageName.test(name);
+   if(!isImage&&!/\.(txt|md|csv|json)$/i.test(name))throw service.editError('临时预览支持 PNG、JPG/JPEG、WebP 及 UTF-8 的 TXT、Markdown、CSV、JSON 文件');
+   const bytes=await readSource(service,path,isImage?imageLimit:textLimit);
+   let imageType,text;
+   if(isImage)imageType=(await decodeImportImage(service,bytes,extname(name).slice(1).toLowerCase())).mime;
+   else try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw service.editError('清单须为 UTF-8 文本，请转换编码后重新预览');}
+   const now=Date.now(),id=randomUUID();
+   for(const [old,entry] of entries)if(entry.expiresAt<=now||totalBytes+bytes.length>byteBudget||entries.size>=24)deleteEntry(old);
+   entries.set(id,{name,filePath:path,bytes,imageType,text,expiresAt:now+lifetime});
+   totalBytes+=bytes.length;
+   return {status:'preview',previewId:id,filePath:path};
+  },
+  state(id){
+   const {name,filePath,imageType,text}=lookup(id);
+   return {name,filePath,imageUrl:imageType?`/api/canvas/preview/${id}/image`:null,text:text??null};
+  },
+  image(id){
+   const {bytes,imageType}=lookup(id);
+   if(!imageType)throw service.editError('临时结果是文本清单',404);
+   return {bytes,mime:imageType};
+  }
+ };
+}

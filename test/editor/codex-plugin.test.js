@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cp,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,readdir,realpath,rm,writeFile} from 'node:fs/promises';
 import {once} from 'node:events';
 import {createHash,randomUUID} from 'node:crypto';
 import {crc32,deflateSync} from 'node:zlib';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {createServer,request as httpRequest} from 'node:http';
@@ -18,13 +18,15 @@ import {formalStyleFixture} from '../../test-support/formal-style-fixture.js';
 import {createReferencePlanning} from '../../src/editor/reference-planning.js';
 import {createComponentGeneration} from '../../src/editor/component-generation.js';
 import {fixtureProductionReview} from '../../test-support/production-review.js';
+import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
 
-async function fixture(t,{routing=false,allowSubmit=true,role='component-production',receipt={receipt:'受控宿主已接收'}}={}){
+async function fixture(t,{routing=false,allowSubmit=true,role='component-production',receipt={receipt:'受控宿主已接收'},projectFileIO}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-plugin-')),envelopes=[],threadId='00000000-0000-0000-0000-000000000092';
- const running=await startTestServer(()=>createEditorServer({root,codex:{routing,threadId,timeoutMs:80,transport:{async submit(envelope){envelopes.push(envelope);return receipt;}}}}));
+ const running=await startTestServer(()=>createEditorServer({root,service:new ProjectService(root,{projectFileIO}),codex:{routing,threadId,timeoutMs:80,transport:{async submit(envelope){envelopes.push(envelope);return receipt;}}}}));
  t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true});});
  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
- const call=async(path,body)=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token},body:body===undefined?undefined:JSON.stringify(body)});return r.json();};
+ const call=async(path,body)=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token},body:body===undefined?undefined:JSON.stringify(body)});return r.headers.get('content-type')?.startsWith('image/')?Buffer.from(await r.arrayBuffer()):r.json();};
  let p=await call('/api/projects',{name:'入口能力验收',width:128,height:128});p=await call(`/api/projects/${p.id}/text`,{content:'原始文字'});
  const scope={origin:running.origin,projectId:p.id,pageId:p.pages[0].id,instanceId:p.pages[0].instances[0].id,targetThreadId:threadId,role,allowSubmit},scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify(scope));
  return {...running,root,p,scope,call,envelopes,...plugin(t,scopePath)};
@@ -66,6 +68,161 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
  assert.equal((await f.tool('layerscene_open_canvas',{pageId:f.p.pages[0].id})).isError,true);
  assert.equal((await f.tool('layerscene_open_canvas',{threadId:'another-thread'})).isError,true);
  assert.equal(f.envelopes.length,0);
+});
+
+test('从空画布以指定单图开始，直接打开按原尺寸建立的唯一可编辑界面',async t=>{
+ const f=await fixture(t),path=join(f.root,'开场.png'),bytes=solidPng(243,137);
+ await writeFile(path,bytes);
+ const {structuredContent:blank}=await f.tool('layerscene_open_canvas');
+ const args={action:'import',canvasUrl:blank.url,createProject:true,filePath:path,operationId:randomUUID()};
+ const result=await f.tool('layerscene_single_image',args);
+ assert.equal(result.isError,undefined,JSON.stringify(result));
+ const {projectId,pageId,url,status}=result.structuredContent;
+ assert.equal(status,'imported');
+ const project=await f.call('/api/projects/'+projectId);
+ assert.deepEqual(project.pages.map(({id,width,height})=>[id,width,height]),[[pageId,243,137]]);
+ assert.equal(project.pages[0].instances.length,1);
+ const page=await openEditorPage({origin:url});t.after(()=>page.dispose());
+ assert.equal(page.$('#editor').hidden,false);
+ assert.match(page.$('#page-size').textContent,/243 × 137/);
+ assert.equal(page.$('#add-text').disabled,false);
+ await f.call('/api/projects/'+projectId+'/open',{});
+ const retry=await f.tool('layerscene_single_image',args);
+ assert.equal(retry.structuredContent.projectId,projectId);
+ assert.equal((await f.call('/api/projects')).length,2);
+});
+
+test('现有工程按完整原字节复用改名图，同名异图保留独立界面和原文件',async t=>{
+ const f=await fixture(t),first=join(f.root,'界面.png'),renamed=join(f.root,'改名.png'),secondDir=join(f.root,'另一个目录');
+ const original=solidPng(49,21),different=solidPng(33,17);
+ await mkdir(secondDir);
+ const second=join(secondDir,'界面.png');
+ await Promise.all([writeFile(first,original),writeFile(renamed,original),writeFile(second,different)]);
+ const {structuredContent:target}=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:f.p.pages[0].id});
+ const upload=async filePath=>{
+  const result=await f.tool('layerscene_single_image',{action:'import',canvasUrl:target.url,filePath,operationId:randomUUID()});
+  assert.equal(result.isError,undefined,JSON.stringify(result));
+  return result.structuredContent;
+ };
+ const imported=await upload(first),reused=await upload(renamed),independent=await upload(second);
+ assert.equal(reused.status,'reused');
+ assert.equal(reused.pageId,imported.pageId);
+ assert.equal(new URL(reused.url).searchParams.get('pageId'),imported.pageId);
+ assert.equal(independent.status,'imported');
+ assert.notEqual(independent.pageId,imported.pageId);
+ const base='/api/projects/'+f.p.id,project=await f.call(base);
+ assert.deepEqual(project.pages.map(({width,height})=>[width,height]),[[128,128],[49,21],[33,17]]);
+ for(const [item,path,bytes] of [[imported,first,original],[independent,second,different]]){
+  assert.equal(item.source.localPath,path);
+  assert.deepEqual(await f.call(`${base}/image-import-source/${item.batchId}?itemId=${item.itemId}`),bytes);
+ }
+});
+
+test('可读附件按确认位置保存原字节，其他聊天可核对素材目录和原保存位置',async t=>{
+ const f=await fixture(t),attachment=join(f.root,'附件.png'),directory=join(f.root,'素材'),nextDirectory=join(f.root,'后续素材');
+ const bytes=solidPng(40,31),occupied=solidPng(12,13);
+ await Promise.all([mkdir(directory),mkdir(nextDirectory),writeFile(attachment,bytes)]);
+ await writeFile(join(directory,'附件.png'),occupied);
+ const {structuredContent:target}=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:f.p.pages[0].id});
+ const options={action:'import',sourceKind:'attachment',canvasUrl:target.url,filePath:attachment,operationId:randomUUID()};
+ const unresolved=await f.tool('layerscene_single_image',options);
+ assert.equal(unresolved.isError,true);
+ assert.match(unresolved.content[0].text,/素材目录/);
+ assert.equal((await f.call('/api/projects/'+f.p.id)).pages.length,1);
+ const result=await f.tool('layerscene_single_image',{...options,materialsDirectory:directory});
+ assert.equal(result.isError,undefined,JSON.stringify(result));
+ const imported=result.structuredContent;
+ assert.notEqual(imported.filePath,join(await realpath(directory),'附件.png'));
+ assert.equal(imported.source.localPath,imported.filePath);
+ assert.deepEqual(await readFile(imported.filePath),bytes);
+ assert.deepEqual(await readFile(join(directory,'附件.png')),occupied);
+ const followup=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:imported.pageId});
+ const context=await f.tool('layerscene_canvas_context',{canvasUrl:followup.structuredContent.url});
+ assert.equal(context.structuredContent.materialsDirectory,await realpath(directory));
+ assert.equal(context.structuredContent.page.sourcePath,imported.filePath);
+ const page=await openEditorPage({origin:followup.structuredContent.url});t.after(()=>page.dispose());
+ assert.equal(page.$('#canvas-materials').hidden,false);
+ assert.equal(page.$('#canvas-materials-directory').value,await realpath(directory));
+ assert.equal(page.$('#canvas-materials-source').textContent,imported.filePath);
+ page.$('#canvas-materials-directory').value=nextDirectory;
+ await page.click('#canvas-materials-save');
+ assert.match(page.$('#canvas-materials-feedback').textContent,/已保存/);
+ const after=await f.tool('layerscene_canvas_context',{canvasUrl:followup.structuredContent.url});
+ assert.equal(after.structuredContent.materialsDirectory,await realpath(nextDirectory));
+ assert.equal(after.structuredContent.page.sourcePath,imported.filePath);
+ assert.deepEqual(await readFile(imported.filePath),bytes);
+});
+
+test('只查看 PNG 或组件清单时可预览文件并返回原画布，工程页数保持原状',async t=>{
+ const f=await fixture(t),image=join(f.root,'交付.png'),list=join(f.root,'组件清单.md'),bytes=solidPng(51,25);
+ await Promise.all([writeFile(image,bytes),writeFile(list,'# 组件清单\n- 确认按钮')]);
+ const {structuredContent:target}=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:f.p.pages[0].id});
+ const preview=async filePath=>{
+  const result=await f.tool('layerscene_single_image',{action:'preview',canvasUrl:target.url,filePath});
+  assert.equal(result.isError,undefined,JSON.stringify(result));
+  const page=await openEditorPage({origin:result.structuredContent.url});t.after(()=>page.dispose());
+  assert.equal(page.$('#canvas-file-preview').hidden,false);
+  assert.equal(result.structuredContent.filePath,filePath);
+  return page;
+ };
+ const picture=await preview(image);
+ assert.equal(picture.$('#canvas-file-preview-image').hidden,false);
+ const assetUrl=new URL(picture.$('#canvas-file-preview-image').src,picture.location);
+ assert.deepEqual(await f.call(assetUrl.pathname),bytes);
+ await picture.click('#canvas-file-preview-close');
+ assert.equal(picture.$('#canvas-file-preview').hidden,true);
+ assert.equal(picture.$('#editor').hidden,false);
+ assert.equal(picture.location.searchParams.get('pageId'),f.p.pages[0].id);
+ assert.equal(picture.location.searchParams.has('canvasPreview'),false);
+ const markdown=await preview(list);
+ assert.equal(markdown.$('#canvas-file-preview-text').textContent,'# 组件清单\n- 确认按钮');
+ assert.equal((await f.call('/api/projects/'+f.p.id)).pages.length,1);
+ assert.equal((await f.call('/api/projects')).length,1);
+});
+
+test('仅保存附件供聊天使用时，沿可读原件与确认目录交付文件而不新建工程',async t=>{
+ const f=await fixture(t),path=join(f.root,'宿主文件.data'),directory=join(f.root,'已确认素材目录'),bytes=solidPng(41,21);
+ await Promise.all([writeFile(path,bytes),mkdir(directory)]);
+ const args={action:'save-attachment',sourceKind:'attachment',filePath:path,fileName:'聊天原件.png',materialsDirectory:directory};
+ const result=await f.tool('layerscene_single_image',args);
+ assert.equal(result.isError,undefined,JSON.stringify(result));
+ assert.equal(result.structuredContent.status,'saved');
+ assert.equal(result.structuredContent.filePath,join(await realpath(directory),'聊天原件.png'));
+ assert.deepEqual(await readFile(result.structuredContent.filePath),bytes);
+ assert.equal((await f.call('/api/projects')).length,1);
+});
+
+test('导入目标、原图或保存遇阻时保留工程，修复后可重试同一导入',async t=>{
+ const operationId=randomUUID();let failWrite=false;
+ const f=await fixture(t,{projectFileIO:{async writeFile(path,content){
+  await writeFile(path,content);
+  if(failWrite&&dirname(path)===join(f.root,operationId))throw Object.assign(new Error('模拟保存失败'),{code:'EIO'});
+ }}});
+ const path=join(f.root,'起步.png'),bytes=solidPng(43,29);
+ const {structuredContent:blank}=await f.tool('layerscene_open_canvas');
+ const args={action:'import',canvasUrl:blank.url,filePath:path,operationId};
+ const ambiguous=await f.tool('layerscene_single_image',args);
+ assert.equal(ambiguous.isError,true);
+ assert.match(ambiguous.content[0].text,/核对.*工程/);
+ const importImage=()=>f.tool('layerscene_single_image',{...args,createProject:true});
+ const missing=await importImage();assert.equal(missing.isError,true);assert.match(missing.content[0].text,/无法读取原文件/);
+ await writeFile(path,'坏图片');
+ const invalid=await importImage();assert.equal(invalid.isError,true);assert.match(invalid.content[0].text,/可解码的 PNG/);
+ assert.equal((await f.call('/api/projects')).length,1);
+ await writeFile(path,bytes);failWrite=true;
+ const failed=await importImage();assert.equal(failed.isError,true);assert.match(failed.content[0].text,/保存失败/);
+ assert.equal((await f.call('/api/projects')).length,1);
+ assert.deepEqual(await readFile(path),bytes);
+ const directory=join(f.root,operationId);
+ assert.deepEqual(await readdir(join(directory,'references')),[]);
+ assert.deepEqual(await readdir(join(directory,'assets')),[]);
+ assert.deepEqual((await readdir(directory)).sort(),['assets','references']);
+ failWrite=false;
+ const recovered=await importImage();
+ assert.equal(recovered.isError,undefined,JSON.stringify(recovered));
+ assert.equal(recovered.structuredContent.projectId,operationId);
+ const result=await f.call('/api/projects/'+operationId);
+ assert.deepEqual(result.pages.map(({width,height})=>[width,height]),[[43,29]]);
 });
 
 test('缓存中的画布入口复用运行中的编辑器并按上次显式数据位置冷启动',async t=>{

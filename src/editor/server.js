@@ -52,6 +52,7 @@ import {assertPriorProductionPreservation,matchesProductionContract,matchesProdu
 import {canRecheckVisualPreflight,createPendingDrafts,inlineDraftPreflight} from './pending-drafts.js';
 import {createHostDiagnostics} from './host-diagnostics.js';
 import {createCurrentSession} from './current-session.js';
+import {canvasSourceContext,createCanvasFilePreviews,importSingleCanvasImage,rememberCanvasMaterialsDirectory,saveCanvasAttachment} from './canvas-sources.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
@@ -64,6 +65,7 @@ import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
 export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},generatedImagesRoot,visualStyleSkillDirectory } = {}) {
+  const canvasFilePreviews=createCanvasFilePreviews(service);
   root=service.root;
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
@@ -1508,6 +1510,17 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         }
       }
       const imageImport=url.pathname.match(/^\/api\/projects\/([^/]+)\/(image-import-batches|image-import-items|image-import-source|image-import-decoder)(?:\/([^/]+))?$/);
+      if(url.pathname==='/api/canvas/single-image'&&req.method==='POST')return send(200,await importSingleCanvasImage(service,body));
+      if(url.pathname==='/api/canvas/save-attachment'&&req.method==='POST')return send(200,await saveCanvasAttachment(service,body));
+      if(url.pathname==='/api/canvas/context'&&req.method==='GET')return send(200,await canvasSourceContext(service,{projectId:url.searchParams.get('projectId'),pageId:url.searchParams.get('pageId')}));
+      if(url.pathname==='/api/canvas/materials-directory'&&req.method==='POST')return send(200,await rememberCanvasMaterialsDirectory(service,body));
+      if(url.pathname==='/api/canvas/preview'&&req.method==='POST')return send(200,await canvasFilePreviews.create(body));
+      const canvasPreview=url.pathname.match(/^\/api\/canvas\/preview\/([^/]+)(\/image)?$/);
+      if(canvasPreview&&req.method==='GET'){
+        if(!canvasPreview[2])return send(200,canvasFilePreviews.state(canvasPreview[1]));
+        const {bytes,mime}=canvasFilePreviews.image(canvasPreview[1]);
+        return send(200,bytes,mime);
+      }
       if(imageImport){
         const [,id,action,batchId]=imageImport;
         if(action==='image-import-batches'&&req.method==='GET')return send(200,service.imageImportState(id));

@@ -11,7 +11,7 @@ import { initRuntimeSettings } from './runtime-settings.js';
 import { initBatchComponentProduction } from './batch-component-production.js';
 import { initBatchVisualCreation } from './batch-visual-creation.js';
 import { initBatchTaskManagement } from './batch-task-management.js';
-import { canvasLayerName, latestCanvasVisual, visualPageState, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
+import { canvasLayerName, canvasPageInputPath, latestCanvasVisual, visualPageState, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
 import { createBatchResourceDeletion } from './batch-resource-deletion.js';
 import {createBatchReadinessWorkbench} from './batch-readiness.js';
 import { createConversationWorkbench } from './conversation-workbench.js';
@@ -65,13 +65,13 @@ function updateCanvasAddress(projectId,pageId){
 }
 function canvasOpenTarget(){
  const query=canvasAddress.searchParams;
- for(const key of ['canvas','projectId','pageId']){
+ for(const key of ['canvas','projectId','pageId','canvasPreview']){
   const values=query.getAll(key);
   if(values.length&&(values.length!==1||!canvasIdPattern.test(values[0])))throw new Error('画布目标地址无效。可从工程列表重新选择。');
  }
  const projectId=query.get('projectId'),pageId=query.get('pageId');
  if(pageId&&!projectId)throw new Error('画布目标缺少界面所属工程。可从工程列表重新选择。');
- return {projectId,pageId};
+ return {projectId,pageId,previewId:query.get('canvasPreview')};
 }
 function rememberActivePage(){
  if(!canvasAddress)localStorage.setItem(`layerscene-page-${project.id}`,currentPage().id);
@@ -87,6 +87,41 @@ const missing=new Set(), selectedIds=new Set();
 const layerControls=createLayerControls({getProject:()=>project,getPage:currentPage,getSelection:()=>[...selectedIds],select,mutate:layerCommand,history:historyCommand});
 function notice(message,kind=''){ $('#notice').textContent=message;$('#notice').className=kind; }
 async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges});return data;}
+const canvasPreview=$('#canvas-file-preview'),canvasPreviewClose=$('#canvas-file-preview-close');
+function closeCanvasFilePreview(){
+ canvasPreview.hidden=true;
+ for(const element of [$('#home'),$('#editor'),document.querySelector('header')])element.inert=false;
+ canvasAddress.searchParams.delete('canvasPreview');
+ history.replaceState(null,'',canvasAddress.href);
+ $('#canvas-file-preview-image').src='';
+ ($('#editor').hidden?$('.brand'):$('#fit-button')).focus();
+}
+canvasPreviewClose.onclick=closeCanvasFilePreview;
+canvasPreview.onkeydown=event=>{
+ if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeCanvasFilePreview();}
+ if(event.key==='Tab'){
+  const text=$('#canvas-file-preview-text');
+  if(text.hidden){event.preventDefault();canvasPreviewClose.focus();}
+  else if(event.shiftKey&&document.activeElement===text){event.preventDefault();canvasPreviewClose.focus();}
+  else if(!event.shiftKey&&document.activeElement===canvasPreviewClose){event.preventDefault();text.focus();}
+ }
+};
+async function openCanvasFilePreview(id){
+ const title=$('#canvas-file-preview-title'),status=$('#canvas-file-preview-status'),image=$('#canvas-file-preview-image'),text=$('#canvas-file-preview-text');
+ const current=()=>canvasAddress.searchParams.get('canvasPreview')===id;
+ for(const element of [$('#home'),$('#editor'),document.querySelector('header')])element.inert=true;
+ canvasPreview.hidden=false;canvasPreviewClose.focus();status.textContent='正在读取文件预览…';
+ try{
+  const preview=await rawApi('/api/canvas/preview/'+id);
+  if(!current())return;
+  title.textContent=preview.name;$('#canvas-file-preview-path').textContent=preview.filePath;status.textContent='';
+  if(preview.imageUrl){
+   image.alt=preview.name;
+   image.onerror=()=>{if(current())status.textContent='图片暂时无法显示，可在聊天中重新打开原文件。';};
+   image.src=preview.imageUrl;image.hidden=false;
+  }else{text.textContent=preview.text;text.hidden=false;}
+ }catch(error){if(current())status.textContent=error.message;}
+}
 async function api(path,body){
  if(body!==undefined&&body.enabled!==false&&pendingDraftWorkbench&&/^\/api\/projects\/[^/]+\/(?:continuous-analysis|continuous-create|suite-request|advance-assembly|advance-scene-visuals|(?:style|restyle)-page-(?:analysis|create)|batch-components\/(?:analyze|advance)|batch-visual\/advance)$/.test(path)){
   const role=componentAnalysisOperation(path)||/(?:create|assembly|scene-visuals|batch-components\/advance)$/.test(path)?'editing':'planning';
@@ -395,12 +430,36 @@ function editInline(layer,node){
   const rect=node.getBoundingClientRect(),viewport=$('#viewport').getBoundingClientRect();box.style.left=`${Math.max(viewport.left,Math.min(rect.left,viewport.right-340))}px`;box.style.top=`${Math.max(viewport.top,Math.min(rect.top,viewport.bottom-190))}px`;
   box.append(input,apply,cancel);$('#viewport').append(box);input.focus();input.select();
 }
+let materialsProjectId,shownMaterialsDirectory;
+function renderCanvasMaterials(page){
+ if(!canvasAddress)return;
+ const settings=$('#canvas-materials'),input=$('#canvas-materials-directory'),directory=project.canvasMaterialsDirectory??'';
+ settings.hidden=false;
+ if(materialsProjectId!==project.id||shownMaterialsDirectory!==directory){
+  if(materialsProjectId!==project.id){settings.open=false;$('#canvas-materials-feedback').textContent='';}
+  materialsProjectId=project.id;shownMaterialsDirectory=directory;input.value=directory;
+ }
+ $('#canvas-materials-source').textContent=canvasPageInputPath(project,page.id)??'暂无本机文件记录';
+}
+$('#canvas-materials-save').onclick=async()=>{
+ const button=$('#canvas-materials-save'),feedback=$('#canvas-materials-feedback'),input=$('#canvas-materials-directory');
+ if(button.disabled||!canvasAddress||$('#editor').hidden)return;
+ const {id:projectId}=project,pageId=currentPage().id;
+ const stillOpen=()=>project?.id===projectId&&!$('#editor').hidden;
+ button.disabled=true;feedback.textContent='';
+ try{
+  const result=await rawApi('/api/canvas/materials-directory',{projectId,pageId,directory:input.value.trim()});
+  if(stillOpen()){acceptProject(result);input.value=result.canvasMaterialsDirectory;feedback.textContent='素材目录已保存。';}
+ }catch(error){if(stillOpen())feedback.textContent=error.message;}
+ finally{button.disabled=false;}
+};
 function render(){
   inlineEditor?.preserve();
   renderNavigation();renderLibrary();
   const page=currentPage(),stage=$('#stage');stage.style.width=`${page.width}px`;stage.style.height=`${page.height}px`;applyZoom();$('#page-size').textContent=`${page.name} · ${page.width} × ${page.height} 像素`;stage.replaceChildren();$('#layer-list').replaceChildren();
   if(pageRename&&(pageRename.projectId!==project.id||pageRename.pageId!==page.id))closePageRename();
   const source=pageSourceImage(project,page.id),choosing=imageEntry?.projectId===project.id&&imageEntry.pageId===page.id;
+  renderCanvasMaterials(page);
   $('#page-source-tools').hidden=false;
   $('#page-source-summary').textContent=source?`${page.instances.length?'当前原图':'原图预览'} · ${source.name}${page.instances.length?'':' · 可继续修改或分析组件'}`:`${choosing?entryNames[imageEntry.mode]+' · ':''}选择一张 PNG 图片，在主工作区预览后继续。`;
   $('#page-source-choose').textContent=source?'更换原图':'设置原图';
@@ -1226,11 +1285,12 @@ $('#reference-button').onclick=()=>openComponentScope('analysis');
 run(async()=>{
  await list();
  if(canvasAddress){
-  const {projectId,pageId}=canvasOpenTarget();
+  const {projectId,pageId,previewId}=canvasOpenTarget();
   if(projectId){
    try{await open(projectId,pageId);}
    catch(error){notice(`画布未能打开指定工程：${error.message}`,'error');}
   }
+  if(previewId)await openCanvasFilePreview(previewId);
   return;
  }
  const id=localStorage.getItem('layerscene-last-project');

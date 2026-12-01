@@ -23,12 +23,16 @@ import { EditHistory } from './edit-history.js';
 import { batchImageLayerVersions, cancelledBatchVisualApproval, directionReplacementFor, visualCanvasFit, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { layerTarget, assertEditable, editLayers, validateLayerOrganization, changedLayerIds } from './layer-operations.js';
 import { ensureConversationBindings, conversationState, selectCodexProject, beginConversationCreation, finishConversationCreation, bindConversation } from './conversation-bindings.js';
-import { startImageImport, uploadImageImportItem, imageImportState, imageImportSource } from './batch-image-import.js';
+import { startImageImport, uploadImageImportItem, imageImportState, imageImportSource, importCanvasImage } from './batch-image-import.js';
 
 export class ProjectError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 const copy = value => structuredClone(value);
+function initialProject(id,name) {
+  if (typeof name !== 'string' || !name.trim() || name.length > 120) throw new ProjectError('请输入 1 至 120 字的工程名称');
+  return {schemaVersion:1,id,name:name.trim(),revision:0,pages:[],components:[],versions:[]};
+}
 function validateText(changes) {
   if (!changes || typeof changes !== 'object' || Array.isArray(changes) || Object.keys(changes).some(key => !['name','content','role','style'].includes(key))) throw new ProjectError('文字属性无效');
   if ('name' in changes && (typeof changes.name !== 'string' || !changes.name.trim() || changes.name.length > 120)) throw new ProjectError('文字图层名称须为 1 至 120 字');
@@ -66,6 +70,49 @@ export class ProjectService {
   uploadImageImportItem(id,input) { return this.candidateOperation(id,()=>uploadImageImportItem(this,id,input)); }
   imageImportState(id) { return imageImportState(this,id); }
   imageImportSource(id,batchId,itemId) { return imageImportSource(this,id,batchId,itemId); }
+  async readCanvasProject(id) {
+    if(this.projects.has(id))return this.current(id);
+    if((await projectPresence(this,id)).deleted)throw new ProjectError('该工程已删除，请在画布中重新选择',409);
+    try{return JSON.parse(await readFile(join(this.directory(id),'project.json'),'utf8'));}
+    catch(error){if(error.code==='ENOENT')throw new ProjectError('未找到指定工程，请在画布中重新选择',404);throw error;}
+  }
+  saveCanvasMaterialsDirectory(id,{pageId,directory,materialize}) {
+    return this.protectHistoryDuring(id,async()=>{
+      if(!this.projects.has(id))await this.open(id,{onlyIfClosed:true});
+      const project=this.current(id);
+      if(pageId)this.pageFor(project,pageId);
+      const filePath=await materialize?.(),previous=project.canvasMaterialsDirectory;
+      if(directory!==previous){
+        project.canvasMaterialsDirectory=directory;project.revision++;
+        try{await this.save(id);}catch(error){
+          if(previous)project.canvasMaterialsDirectory=previous;else delete project.canvasMaterialsDirectory;
+          project.revision--;throw error;
+        }
+      }
+      return {project:copy(project),filePath};
+    });
+  }
+  importCanvasImage(id,input,{createProject=false}={}) {
+    return this.protectHistoryDuring(id,async()=>{
+      let project,creating=false;
+      if(!this.projects.has(id)){
+        try{await this.open(id,{onlyIfClosed:true});}catch(error){if(!createProject||error.code!=='ENOENT')throw error;creating=true;}
+      }
+      if(creating){
+        project=initialProject(id,input.name.replace(/\.[^.]+$/,'').trim().slice(0,120)||'图片工程');
+      }else{
+        project=this.current(id);
+        if(createProject&&!project.imageImport?.batches.some(batch=>batch.operationId===input.operationId))throw new ProjectError('原操作标识已对应其他工程，请核对目标',409);
+        if(input.pageId)this.pageFor(project,input.pageId);
+      }
+      try{
+        return await importCanvasImage(this,project,input,()=>{
+          if(creating)this.projects.set(id,project);
+          return this.save(id);
+        });
+      }catch(error){if(creating)this.projects.delete(id);throw error;}
+    });
+  }
   conversationState(id,input) { return conversationState(this,id,input); }
   selectCodexProject(id,input) { return selectCodexProject(this,id,input); }
   beginConversationCreation(id,input) { return beginConversationCreation(this,id,input); }
@@ -189,9 +236,8 @@ export class ProjectService {
     p.revision++;await this.save(id);return copy(p);
   }); }
   async create({ name, width, height }) {
-    if (typeof name !== 'string' || !name.trim() || name.length > 120) throw new ProjectError('请输入 1 至 120 字的工程名称');
-    if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 8192)) throw new ProjectError('页面尺寸须为 1 至 8192 的整数');
-    const project = { schemaVersion: 1, id: randomUUID(), name: name.trim(), revision: 0, pages: [{ id: randomUUID(), name: '页面 1', width, height, instances: [], createdAt:new Date().toISOString() }], components: [], versions: [] };
+    const project=initialProject(randomUUID(),name);
+    this.appendPage(project,{name:'页面 1',width,height});
     this.projects.set(project.id, project);
     await this.save(project.id);
     return copy(project);
@@ -451,6 +497,7 @@ export class ProjectService {
     if(before.targetVersions)p.targetVersions=copy(before.targetVersions);
     if(before.referencePlanning)p.referencePlanning=copy(before.referencePlanning);
     if(before.imageImport)p.imageImport=copy(before.imageImport);
+    if(before.canvasMaterialsDirectory)p.canvasMaterialsDirectory=before.canvasMaterialsDirectory;
     if(before.batchComponentProduction)p.batchComponentProduction=copy(before.batchComponentProduction);
     if(before.componentBatchScheduling)p.componentBatchScheduling=copy(before.componentBatchScheduling);
     if(before.batchVisualCreation)p.batchVisualCreation=copy(before.batchVisualCreation);
@@ -619,7 +666,7 @@ export class ProjectService {
       }
     }
     catch (error) {
-      if(verify||visualDetailFork||projectDialogue||componentList||pageSourceEdit||applyPageRename)await rm(temp,{force:true}).catch(()=>{});
+      await rm(temp,{force:true}).catch(()=>{});
       if(error instanceof ProjectError)throw error;
       throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500);
     }

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, open, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -24,6 +24,12 @@ export async function startImageImport(s,id,input) {
  const p=s.current(id);if(!/^[\w-]{1,100}$/.test(input.operationId??''))fail(s,'需要稳定的批量导入标识');
  const prior=batches(p).find(b=>b.operationId===input.operationId);
  if(prior){if(!isDeepStrictEqual(prior.input,input))fail(s,'该导入标识已有其他内容',409);await s.save(id);return {project:clone(p),batch:clone(prior)};}
+ const batch=buildImageImport(s,input);
+ (p.imageImport??={batches:[]}).batches.push(batch);p.revision++;
+ try{await s.save(id);}catch(error){p.imageImport.batches=p.imageImport.batches.filter(b=>b!==batch);p.revision--;throw error;}
+ return {project:clone(p),batch:clone(batch)};
+}
+function buildImageImport(s,input) {
  if(!['files','folder'].includes(input.sourceKind)||!Array.isArray(input.entries)||!input.entries.length||input.entries.length>500)fail(s,'请选择 1 至 500 个文件');
  const placement=input.placement,validSize=size=>[size?.width,size?.height].every(n=>Number.isInteger(n)&&n>=1&&n<=8192);
  if(placement!==undefined){
@@ -36,20 +42,22 @@ export async function startImageImport(s,id,input) {
   if(!/^[\w-]{1,100}$/.test(e.id??'')||ids.has(e.id)||typeof e.name!=='string'||!e.name.trim()||e.name.length>240||/[\/\\:\x00-\x1f]/.test(e.name)||!safeSource(e.relativePath)||e.relativePath.split('/').at(-1)!==e.name||!Number.isSafeInteger(e.size)||e.size<0)fail(s,'图片名称、来源或身份无效');
   ids.add(e.id);return {id:e.id,name:e.name,relativePath:e.relativePath,size:e.size,status:'pending',sourceId:randomUUID(),referenceId:randomUUID()};
  });
- const batch={id:randomUUID(),operationId:input.operationId,input:clone(input),sourceKind:input.sourceKind,createdAt:new Date().toISOString(),items};
- (p.imageImport??={batches:[]}).batches.push(batch);p.revision++;
- try{await s.save(id);}catch(error){p.imageImport.batches=p.imageImport.batches.filter(b=>b!==batch);p.revision--;throw error;}
- return {project:clone(p),batch:clone(batch)};
+ return {id:randomUUID(),operationId:input.operationId,input:clone(input),sourceKind:input.sourceKind,createdAt:new Date().toISOString(),items};
 }
 async function exclusiveFile(file,bytes) {
- try{await writeFile(file,bytes,{flag:'wx'});}catch(error){if(error.code!=='EEXIST')throw error;if(!Buffer.from(await readFile(file)).equals(bytes))throw new Error('原文件已存在但内容不符，请保留工程并核对');}
+ let handle;
+ try{handle=await open(file,'wx');}
+ catch(error){if(error.code!=='EEXIST')throw error;if(!(await readFile(file)).equals(bytes))throw new Error('原文件已存在但内容不符，请保留工程并核对');return false;}
+ try{await handle.writeFile(bytes);await handle.close();}
+ catch(error){await handle.close().catch(()=>{});await rm(file,{force:true}).catch(()=>{});throw error;}
+ return true;
 }
 function duplicateImport(project,batch,sha256) {
  const pages=new Map(project.pages.map(page=>[page.id,page]));
  const matches=item=>item.status==='imported'&&item.source?.sha256===sha256;
  const batchResult=(origin,item)=>({batchId:origin.id,itemId:item.id,relativePath:item.relativePath,pageId:item.pageId,
   pageName:pages.get(item.pageId)?.name??item.name.replace(/\.[^.]+$/,'').slice(0,120).trim()});
- const first=batch.items.find(matches);
+ const first=batch?.items.find(matches);
  if(first)return batchResult(batch,first);
  for(const page of project.pages){
   const reference=latestPageSourceReference(project,page.id);
@@ -68,14 +76,93 @@ async function prepareImport(s,p,batch,item,input) {
   fail(s,input.readError);
  }
  if(!validBase64(input.base64))fail(s,'请选择 25 MB 以内的完整图片');
- const bytes=Buffer.from(input.base64,'base64'),sha256=digest(bytes);
+ return prepareImportBytes(s,p,batch,item.name,Buffer.from(input.base64,'base64'));
+}
+async function prepareImportBytes(s,p,batch,name,bytes) {
+ const sha256=digest(bytes);
  if(bytes.length>25*1024*1024)fail(s,'请选择 25 MB 以内的图片');
  const duplicateOf=duplicateImport(p,batch,sha256);
  if(duplicateOf)return {sha256,duplicateOf};
- const extension=/\.(png|jpe?g|webp)$/i.exec(item.name)?.[1]?.toLowerCase();
+ const extension=/\.(png|jpe?g|webp)$/i.exec(name)?.[1]?.toLowerCase();
  if(!extension)fail(s,'支持 PNG、JPG/JPEG、WebP 图片');
  const {png:working,mime,width,height}=await decodeImportImage(s,bytes,extension);
  return {bytes,sha256,extension,working,mime,size:{width,height}};
+}
+async function appendImportedImage(s,p,batch,item,prepared,changes,localPath) {
+ const {bytes,sha256,extension,working,mime,size}=prepared;
+ const projectDirectory=s.directory(p.id);
+ const sourceFile=`references/${item.sourceId}.${extension}`,workingFile=`references/${item.referenceId}.png`;
+ await mkdir(join(projectDirectory,'references'),{recursive:true});
+ changes.files=[];
+ for(const [file,data] of [[sourceFile,bytes],[workingFile,working]]){
+  const path=join(projectDirectory,file);
+  if(await exclusiveFile(path,data))changes.files.push(path);
+ }
+ const source={name:item.name,relativePath:item.relativePath,file:sourceFile,sha256,size:bytes.length,mime,...size,...(localPath?{localPath}:{})};
+ const work={file:workingFile,sha256:digest(working),mime:'image/png',sourceSha256:sha256,...size};
+ const reference={id:item.referenceId,name:item.name.replace(/\.[^.]+$/,'').slice(0,120),role:'structure',...size,sha256:work.sha256,file:workingFile,path:resolve(projectDirectory,workingFile),source:{batchId:batch.id,itemId:item.id,...clone(source)}};
+ const placement=batch.input?.placement,canvas=placement?.canvasSize??size;
+ let layer;
+ if(placement){
+  const layerSize=placement.mode==='custom'?placement:placement.mode==='fit'?fitImageSize(size,canvas):size;
+  layer=imageLayer(reference.name,size,reference.sha256,reference.id);
+  layer.version.batchImageLayer=true;
+  Object.assign(layer.instance,{width:layerSize.width,height:layerSize.height});
+  await mkdir(join(projectDirectory,'assets'),{recursive:true});
+  const assetFile=join(projectDirectory,layer.version.originalFile);
+  if(await exclusiveFile(assetFile,working))changes.files.push(assetFile);
+ }
+ const page=s.appendPage(p,{name:reference.name,width:canvas.width,height:canvas.height});
+ changes.page=page;
+ if(placement?.canvasSize)page.canvasSizeOverride={width:canvas.width,height:canvas.height};
+ (p.referencePlanning??={references:[],requests:[],versions:[],approvals:[],draft:null}).references.push(reference);
+ changes.reference=reference;
+ if(layer){p.components.push(layer.component);p.versions.push(layer.version);page.instances.push(layer.instance);changes.layer=layer;}
+ Object.assign(item,{status:'imported',pageId:page.id,source,working:work,importedAt:new Date().toISOString()});
+}
+async function rollbackImportedImage(p,{page,reference,layer,files=[]}) {
+ if(page)p.pages=p.pages.filter(v=>v.id!==page.id);
+ if(page&&p.conversationBindings)p.conversationBindings.interfaces=p.conversationBindings.interfaces.filter(v=>!v.pageIds.includes(page.id));
+ if(reference&&p.referencePlanning)p.referencePlanning.references=p.referencePlanning.references.filter(v=>v.id!==reference.id);
+ if(layer){p.components=p.components.filter(v=>v.id!==layer.component.id);p.versions=p.versions.filter(v=>v.id!==layer.version.id);}
+ for(const path of files)await rm(path,{force:true}).catch(()=>{});
+}
+export async function importCanvasImage(s,p,{operationId,name,sourcePath,bytes,materialsDirectory=null,materialize},save) {
+ const sha256=digest(bytes),prior=batches(p).find(b=>b.operationId===operationId),itemId=operationId;
+ if(prior){
+  const previous=prior.items.find(item=>item.id===itemId&&item.status==='imported'&&item.source?.localPath);
+  if(previous?.source.sha256!==sha256||!isDeepStrictEqual(prior.input.canvasSource,{name,sourcePath,materialsDirectory}))fail(s,'该导入标识已有其他内容',409);
+  if(!p.pages.some(page=>page.id===previous.pageId))fail(s,'原界面已移除，请核对工程后重新导入',409);
+  return {status:'reused',pageId:previous.pageId,source:clone(previous.source),filePath:previous.source.localPath};
+ }
+ const prepared=await prepareImportBytes(s,p,null,name,bytes),changes={};
+ const localPath=materialize?await materialize():sourcePath,previousDirectory=p.canvasMaterialsDirectory;
+ const duplicate=prepared.duplicateOf;
+ if(duplicate){
+  if(materialsDirectory&&materialsDirectory!==previousDirectory){
+   p.canvasMaterialsDirectory=materialsDirectory;p.revision++;
+   try{await save();}catch(error){
+    if(previousDirectory)p.canvasMaterialsDirectory=previousDirectory;else delete p.canvasMaterialsDirectory;
+    p.revision--;throw error;
+   }
+  }
+  return {status:'reused',pageId:duplicate.pageId,duplicateOf:duplicate,filePath:localPath};
+ }
+ const batch=buildImageImport(s,{operationId,sourceKind:'files',entries:[{id:itemId,name,relativePath:name,size:bytes.length}],placement:{mode:'original'},canvasSource:{name,sourcePath,materialsDirectory}});
+ const item=batch.items[0];
+ let revisionPublished=false;
+ try{
+  await appendImportedImage(s,p,batch,item,prepared,changes,localPath);
+  (p.imageImport??={batches:[]}).batches.push(batch);
+  if(materialsDirectory)p.canvasMaterialsDirectory=materialsDirectory;
+  p.revision++;revisionPublished=true;await save();
+ }catch(error){
+  await rollbackImportedImage(p,changes);
+  if(p.imageImport)p.imageImport.batches=p.imageImport.batches.filter(b=>b!==batch);
+  if(previousDirectory)p.canvasMaterialsDirectory=previousDirectory;else delete p.canvasMaterialsDirectory;
+  if(revisionPublished)p.revision--;throw error;
+ }
+ return {status:'imported',pageId:item.pageId,batchId:batch.id,itemId:item.id,source:clone(item.source),filePath:localPath};
 }
 export async function uploadImageImportItem(s,id,input) {
  let p=s.current(id),{batch,item}=find(s,id,input.batchId,input.itemId);
@@ -89,45 +176,18 @@ export async function uploadImageImportItem(s,id,input) {
  // 解码时仍可撤销。开始写入前在最新工程重新判断，保存或回滚期间保护页面归属。
  return s.withHistoryBarrier(id,async()=>{
   p=s.current(id);({batch,item}=find(s,id,input.batchId,input.itemId));
-  const before=clone(item);let page,reference,layer,assetFile,revisionPublished=false;
+  const before=clone(item),changes={};let revisionPublished=false;
   try{
    if(preparationError)throw preparationError;
    const {sha256}=prepared;
    const duplicateOf=prepared.duplicateOf??duplicateImport(p,batch,sha256);
    if(duplicateOf)Object.assign(item,{status:'skipped-duplicate',sha256,duplicateOf});
-   else{
-    const {bytes,extension,working,mime,size}=prepared;
-    const sourceFile=`references/${item.sourceId}.${extension}`,workingFile=`references/${item.referenceId}.png`;
-    await mkdir(join(s.directory(id),'references'),{recursive:true});
-    await exclusiveFile(join(s.directory(id),sourceFile),bytes);await exclusiveFile(join(s.directory(id),workingFile),working);
-    const source={name:item.name,relativePath:item.relativePath,file:sourceFile,sha256,size:bytes.length,mime,...size};
-    const work={file:workingFile,sha256:digest(working),mime:'image/png',sourceSha256:sha256,...size};
-    reference={id:item.referenceId,name:item.name.replace(/\.[^.]+$/,'').slice(0,120),role:'structure',...size,sha256:work.sha256,file:workingFile,path:resolve(s.directory(id),workingFile),source:{batchId:batch.id,itemId:item.id,...clone(source)}};
-    const placement=batch.input?.placement,canvas=placement?.canvasSize??size;
-    if(placement){
-     const layerSize=placement.mode==='custom'?placement:placement.mode==='fit'?fitImageSize(size,canvas):size;
-     layer=imageLayer(reference.name,size,reference.sha256,reference.id);
-     layer.version.batchImageLayer=true;
-     Object.assign(layer.instance,{width:layerSize.width,height:layerSize.height});
-     await mkdir(join(s.directory(id),'assets'),{recursive:true});
-     assetFile=join(s.directory(id),layer.version.originalFile);
-     await exclusiveFile(assetFile,working);
-    }
-    page=s.appendPage(p,{name:reference.name,width:canvas.width,height:canvas.height});
-    if(placement?.canvasSize)page.canvasSizeOverride={width:canvas.width,height:canvas.height};
-    (p.referencePlanning??={references:[],requests:[],versions:[],approvals:[],draft:null}).references.push(reference);
-    if(layer){p.components.push(layer.component);p.versions.push(layer.version);page.instances.push(layer.instance);}
-    Object.assign(item,{status:'imported',pageId:page.id,source,working:work,importedAt:new Date().toISOString()});
-   }
+   else await appendImportedImage(s,p,batch,item,prepared,changes);
    delete item.error;
    p.revision++;revisionPublished=true;await s.save(id);
   }catch(error){
-   if(page)p.pages=p.pages.filter(v=>v.id!==page.id);
+   await rollbackImportedImage(p,changes);
    if(revisionPublished)p.revision--;
-   if(page&&p.conversationBindings)p.conversationBindings.interfaces=p.conversationBindings.interfaces.filter(v=>!v.pageIds.includes(page.id));
-   if(reference&&p.referencePlanning)p.referencePlanning.references=p.referencePlanning.references.filter(v=>v.id!==reference.id);
-   if(layer){p.components=p.components.filter(v=>v.id!==layer.component.id);p.versions=p.versions.filter(v=>v.id!==layer.version.id);}
-   if(assetFile)await rm(assetFile,{force:true}).catch(()=>{});
    for(const key of Object.keys(item))delete item[key];Object.assign(item,before,{status:'failed',error:error.message});
    try{await s.save(id);}catch(saveError){throw s.editError(`导入失败，失败记录尚未保存：${saveError.message}；原错误：${error.message}`,500);}
   }

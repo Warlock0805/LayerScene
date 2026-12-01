@@ -370,6 +370,13 @@ export function latestPageSourceReference(project,pageId) {
   (!ref.source.canvasLayer||page?.instances.some(layer=>layer.sourceImage?.referenceId===ref.id||
    layer.type==='image'&&layer.versionId===ref.source.versionId&&(!ref.source.layerId||layer.id===ref.source.layerId))));
 }
+export function canvasPageInputPath(project,pageId) {
+ for(const batch of project.imageImport?.batches??[]){
+  const item=batch.items.find(item=>item.status==='imported'&&item.pageId===pageId&&item.source?.localPath);
+  if(item)return item.source.localPath;
+ }
+ return null;
+}
 export function pageSourceImage(project,pageId) {
  const page=project.pages.find(p=>p.id===pageId);if(!page)return null;
  const plan=project.referencePlanning??{},refs=(plan.references??[]).filter(r=>!r.deletedAt),visual=visualPageState(project,pageId);

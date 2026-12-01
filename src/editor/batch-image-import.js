@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { decodeImportImage } from './import-image-decode.js';
-import { latestPageSourceReference } from './page-state.js';
+import { latestPageSourceReference, pageSourceImage } from './page-state.js';
 import { fitImageSize, imageLayer } from './page-source-layer.js';
 
 const clone=v=>structuredClone(v);
@@ -63,6 +63,8 @@ function duplicateImport(project,batch,sha256) {
  for(const page of project.pages){
   const reference=latestPageSourceReference(project,page.id);
   if(reference&&(reference.source?.sha256??reference.sha256)===sha256)return {pageId:page.id,pageName:page.name,referenceId:reference.id,relativePath:reference.name};
+  const source=!reference&&pageSourceImage(project,page.id);
+  if(source?.kind==='asset'&&source.sha256===sha256)return {pageId:page.id,pageName:page.name,relativePath:source.name};
  }
  for(const origin of batches(project)){
   if(origin===batch)continue;

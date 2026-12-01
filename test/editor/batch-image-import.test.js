@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rm, rename, mkdir, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,6 +28,24 @@ async function fixture(t,componentOptions={},size={width:1280,height:720}) {
  const project=await call('/api/projects',{name:'批量测试',...size});
  return {call,project,root,origin,envelopes,base:`/api/projects/${project.id}`,png:await readFile(new URL('../fixtures/panel.png',import.meta.url))};
 }
+
+test('旧素材库单图作为原图时，改名的单图和整批导入复用同一个界面',async t=>{
+ const f=await fixture(t),pageId=f.project.pages[0].id;
+ await f.call(f.base+'/import',{pageId,name:'原图',png:f.png.toString('base64')});
+ await f.call(f.base+'/save',{});
+ await f.call(f.base+'/open',{});
+ const directory=join(f.root,'sources');await mkdir(directory);
+ const filePath=join(directory,'改名后的原图.png');await writeFile(filePath,f.png);
+ const single=await f.call('/api/canvas/single-image',{projectId:f.project.id,operationId:randomUUID(),filePath});
+ assert.equal(single.pageId,pageId);
+ assert.equal(single.status,'reused');
+ const base='/api/canvas/image-batches';
+ const operationId=randomUUID();
+ await f.call(base+'/prepare',{projectId:f.project.id,operationId,directory});
+ const batch=await f.call(base+'/'+operationId+'/start',{projectId:f.project.id});
+ assert.deepEqual(batch.items.map(item=>[item.status,item.pageId]),[['reused',pageId]]);
+ assert.deepEqual((await f.call(f.base)).pages.map(page=>page.id),[pageId]);
+});
 
 test('导入竖图时独立设置图层与横版画布，生图使用画布尺寸和原始 PNG',async t=>{
  const f=await fixture(t,{}, {width:720,height:1280}),png=solidPng(600,900);

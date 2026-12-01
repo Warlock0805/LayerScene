@@ -116,6 +116,14 @@ const canvasObservation=canvasAddress&&initCanvasComponentObservation({address:c
  projectPage:()=>project&&currentPage()?{projectId:project.id,pageId:currentPage().id}:null,assembly:canvasAssembly});
 const canvasComponentBatchesButton=$('#canvas-component-batches-button');
 const canvasComponentBatches=canvasAddress&&initCanvasComponentBatches({address:canvasAddress,api:rawApi,
+ async applyLayout(action){
+  if(pending||dragging||inlineEditor||candidatePreview)
+   throw Object.assign(new Error('请完成当前编辑或候选比较后再采用布局。'),{status:409});
+  let result;
+  await run(async()=>{result=await action();},{propagate:true});
+  return result;
+ },
+ async onApplied(projectId){acceptProject(await rawApi('/api/projects/'+projectId));},
  async onPage({projectId,pageId,sourceVersionId,revisionId,componentId,batchId}){
   if(!leave())return false;
   if(project?.id===projectId&&!$('#editor').hidden){closePanel(false);showStylePage(pageId);}

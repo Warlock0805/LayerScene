@@ -1,3 +1,5 @@
+import {createCanvasBatchLayoutView} from './canvas-batch-layout.js';
+
 const canvasComponentBatchBase='/api/canvas/component-batches';
 const batchComponentStatuses={
  reused:'复用同页', 'needs-analysis':'待分析', 'needs-attention':'需处理', empty:'清单无独立制作项',
@@ -8,7 +10,7 @@ const batchComponentSourceKinds={original:'原图','selected-visual':'已选用�
 const batchComponentArtifacts={candidate:'待审候选','reviewed-candidate':'已审候选',rejected:'失败候选',
  intermediate:'备用中间图',qualified:'合格 PNG'};
 
-export function initCanvasComponentBatches({address,api,onPage}){
+export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApplied}){
  const $=selector=>document.querySelector(selector);
  const root=$('#canvas-component-batches'),heading=$('#canvas-component-batches-title'),items=$('#canvas-component-batch-items');
  const feedback=$('#canvas-component-batch-feedback'),approval=$('#canvas-component-batch-approval');
@@ -25,6 +27,9 @@ export function initCanvasComponentBatches({address,api,onPage}){
   const node=element(parent,'button',label);
   node.id=id;node.type='button';node.onclick=action;return node;
  }
+ const layout=createCanvasBatchLayoutView({api,root,items,feedback,element,button,withBusy,applyLayout,onApplied,
+  openPage:(member,componentId)=>openPage({...member,source:member.sourceVersionId&&{id:member.sourceVersionId}},member.revisionId,componentId),
+  refresh:()=>load(false)});
  function updateAddress(batchId){
   if(batchId)address.searchParams.set('canvasComponentBatch',batchId);
   else address.searchParams.delete('canvasComponentBatch');
@@ -37,9 +42,21 @@ export function initCanvasComponentBatches({address,api,onPage}){
  }
  close.onclick=()=>hide();
  root.onkeydown=event=>{
-  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(!busy)hide();}
+  if(event.key==='Escape'){
+   event.preventDefault();event.stopPropagation();
+   if(!busy){if(layout.isPreview())layout.returnToOverview();else hide();}
+  }
   if(event.key==='Tab'){
-   const controls=[...items.querySelectorAll('button'),...items.querySelectorAll('a'),back,refresh,close].filter(node=>!node.disabled&&!node.hidden);
+   const usable=node=>!node.disabled&&!node.hidden&&(node===root||!node.parentElement||usable(node.parentElement));
+   const controls=[];
+   function visit(parent){
+    for(const node of parent.children){
+     if(!usable(node))continue;
+     if(['BUTTON','INPUT','A','SUMMARY'].includes(node.tagName))controls.push(node);
+     if(node.tagName!=='DETAILS'||node.open)visit(node);
+    }
+   }
+   visit(root);
    const first=controls[0],last=controls.at(-1);
    if(event.shiftKey&&document.activeElement===first||!event.shiftKey&&document.activeElement===last){
     event.preventDefault();(event.shiftKey?last:first)?.focus();
@@ -122,6 +139,7 @@ export function initCanvasComponentBatches({address,api,onPage}){
     }
    }
    if(member.pageId)button(row,'canvas-component-batch-page-'+member.id,member.source?'查看源图与清单':'打开界面',()=>openPage(member,member.list?.id));
+   layout.renderRow(row,member.id);
    if(member.list&&!member.runs.length){
     for(const item of member.list.rows){
      const observed=member.list.observations.some(observation=>observation.componentId===item.id);
@@ -135,32 +153,39 @@ export function initCanvasComponentBatches({address,api,onPage}){
  }
  function setBusy(value){
   busy=value;root.setAttribute('aria-busy',String(value));
-  for(const node of [close,refresh,back,...items.querySelectorAll('button')])node.disabled=value;
+  for(const node of [...root.querySelectorAll('button'),...root.querySelectorAll('input')])node.disabled=value;
+  layout.sync(value);
  }
- async function read(sync=false){
-  const request=active;
-  if(!request||busy)return;
-  setBusy(true);feedback.textContent=sync?'正在核对原制作记录…':'正在读取组件批次…';
-  try{
-   const result=sync?await api(canvasComponentBatchBase+'/sync',request):
-    await api(canvasComponentBatchBase+'/state?'+new URLSearchParams(request));
-   if(request.batchId)renderBatch(result);
-   else renderList(result);
-   feedback.textContent='';
-  }catch(error){feedback.textContent=error.message;}
+ async function withBusy(action){
+  if(busy)return;
+  setBusy(true);feedback.textContent='';
+  try{await action();}catch(error){feedback.textContent=error.message;}
   finally{setBusy(false);}
  }
+ async function load(sync){
+  const request=active;
+  feedback.textContent=sync?'正在核对原制作记录…':'正在读取组件批次…';
+  const result=sync?await api(canvasComponentBatchBase+'/sync',request):
+   await api(canvasComponentBatchBase+'/state?'+new URLSearchParams(request));
+  if(!request.batchId){renderList(result);feedback.textContent='';return;}
+  let layoutData,message='';
+  try{
+   layoutData=await layout.load(request);
+  }catch(error){message=error.message;}
+  layout.setBatch(request,layoutData);renderBatch(result);feedback.textContent=message;
+ }
  back.onclick=()=>open(active.projectId);
- refresh.onclick=()=>read(!!active?.batchId);
+ refresh.onclick=()=>withBusy(()=>load(!!active?.batchId));
  async function open(projectId,batchId){
   if(busy)return;
   if(root.hidden)returnFocus=document.activeElement;
   active=batchId?{projectId,batchId}:{projectId};
+  layout.setBatch(active);
   root.hidden=false;updateAddress(batchId);
   for(const node of behind)node.inert=true;
   heading.textContent=batchId?'批量组件总览':'组件批次';items.replaceChildren();approval.textContent='';
   back.hidden=!batchId;close.focus();
-  await read();
+  await withBusy(()=>load(false));
   close.focus();
  }
  return {open};

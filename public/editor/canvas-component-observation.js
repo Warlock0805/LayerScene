@@ -187,7 +187,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
    const previousSource=getSource(),previousList=getList(previousSource),oldId=query().get('componentId');
    state=value;shownRevision=value.projectRevision;
    const nextSource=getSource(),latest=nextSource?.lists.at(-1);
-   if(oldId&&previousList&&previousList.id===previousSource?.lists.at(-1)?.id&&latest&&previousList.id!==latest.id){
+   if(!query().has('canvasComponentBatchFrom')&&oldId&&previousList&&previousList.id===previousSource?.lists.at(-1)?.id&&latest&&previousList.id!==latest.id){
     const old=previousList.rows.find(row=>row.id===oldId);
     const next=old&&latest.rows.find(row=>row.englishName===old.englishName);
     setAddress({componentSource:nextSource.id,componentRevision:next?latest.id:null,componentId:next?.id});
@@ -242,6 +242,10 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
   }
  };
  return {
+  openAt(sourceVersionId,revisionId,componentId){
+   setAddress({componentSource:sourceVersionId,componentRevision:revisionId,componentId});
+   return open();
+  },
   render(){
    const target=visible()&&projectPage();
    trigger.hidden=!target;

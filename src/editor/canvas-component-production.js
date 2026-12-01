@@ -181,5 +181,23 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
   if(sha(bytes)!==artifact.sha256)throw unavailable('PNG 原字节已变化，请沿原制作记录核对。');
   return bytes;
  }
- return {prepare,start,sync,state,image};
+ async function delivery({projectId,pageId,sourceVersionId,revisionId,requestId,artifactId},checked){
+  if(!checked.has(requestId))checked.set(requestId,sync({requestId}));
+  const record=await checked.get(requestId),target=record.target;
+  if(record.authorityError)throw unavailable(record.authorityError);
+  if(target.projectId!==projectId||target.pageId!==pageId||target.sourceVersionId!==sourceVersionId||target.revisionId!==revisionId)
+   throw unavailable('该组件交付属于其他界面、图片版本或清单修订。');
+  const member=record.members.find(item=>item.status==='qualified'&&item.artifacts.some(asset=>asset.id===artifactId&&asset.kind==='qualified'));
+  if(!member)throw unavailable('所选组件尚未通过原审核并交付。');
+  const artifact=member.artifacts.find(asset=>asset.id===artifactId);
+  const readBytes=async()=>{
+   const bytes=await image({requestId,artifactId});
+   if(sha(bytes)!==artifact.sha256)throw unavailable('PNG 原字节已变化，请沿原制作记录核对。');
+   return bytes;
+  };
+  return {readBytes,row:member.row,imageUrl:artifact.imageUrl,source:{projectId,pageId,sourceVersionId,revisionId,
+   sourceSha256:target.sourceSha256,listSha256:target.listSha256,contractSha256:record.contractSha256,
+   requestId,artifactId,path:artifact.path,recordPath:artifact.recordPath,phase:artifact.phase,attemptId:artifact.attemptId,sha256:artifact.sha256}};
+ }
+ return {prepare,start,sync,state,image,delivery};
 }

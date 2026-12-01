@@ -99,7 +99,7 @@ test('画布显示真观察框和待补充成员，点框后聊天定位可还�
  const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
  await page.click('#canvas-component-observations');
  assert.equal(page.$('#canvas-component-review').hidden,false);
- assert.equal(page.$('#workspace-images').hidden,true);
+ assert.equal(page.$('#workspace-images').hidden,false);
  const boxes=page.document.querySelectorAll('.canvas-observation-box');
  assert.equal(boxes.length,1);
  assert.equal(boxes[0].style.left,'5%');

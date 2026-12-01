@@ -118,6 +118,12 @@
         <button id="canvas-production-refresh" type="button" disabled>刷新制作记录</button>
       </div>
       <p id="canvas-observation-copy-status" role="status"></p>
+      <div id="canvas-assembly-tools" class="canvas-observation-controls" hidden>
+        <button id="canvas-assembly-preview" type="button" disabled>预览初排</button>
+        <button id="canvas-assembly-apply" class="primary" type="button" hidden>采用预览布局</button>
+        <button id="canvas-assembly-cancel" type="button" hidden>取消摆放</button>
+      </div>
+      <p id="canvas-assembly-status" role="status"></p>
       <p id="canvas-production-status" role="status"></p>
       <p id="canvas-observation-path" class="canvas-observation-path"></p>
       <div id="canvas-observation" class="canvas-observation-content">
@@ -151,7 +157,7 @@
       </details>
       <button class="primary" type="submit">应用文字</button><p class="muted">数值按文本独立编辑。文字框限定显示范围；内容换行与对齐跟随文字框。</p>
     </form>
-    <form id="properties-form" hidden><strong id="selected-name"></strong><p id="original-size" class="muted"></p><div class="property-grid"><label>X<input name="x" type="number" step="any" required></label><label>Y<input name="y" type="number" step="any" required></label><label>显示宽度<input name="width" type="number" min="0.01" step="any" required></label><label>显示高度<input name="height" type="number" min="0.01" step="any" required></label><label>旋转角度<input name="rotation" type="number" step="any" required></label></div><button class="primary" type="submit">应用布局</button><p class="muted">拖动画布中的图层可调整位置。</p><details><summary>内容归属</summary><p id="version-info"></p></details></form>
+    <form id="properties-form" hidden><strong id="selected-name"></strong><label id="image-layer-name" hidden>图层名称<input name="name" maxlength="120" required></label><p id="original-size" class="muted"></p><div class="property-grid"><label>X<input name="x" type="number" step="any" required></label><label>Y<input name="y" type="number" step="any" required></label><label>显示宽度<input name="width" type="number" min="0.01" step="any" required></label><label>显示高度<input name="height" type="number" min="0.01" step="any" required></label><label>旋转角度<input name="rotation" type="number" step="any" required></label></div><button class="primary" type="submit">应用布局</button><p class="muted">拖动画布中的图层可调整位置。</p><details><summary>内容归属</summary><p id="version-info"></p></details></form>
     <button id="export-layer" type="button" hidden>导出此图层为 PNG</button>
     <p id="conversation-summary" class="muted" aria-live="polite"></p>
   </aside>

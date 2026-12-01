@@ -14,10 +14,11 @@ action, root, source, listing, output = sys.argv[2:7]
 root, source, listing, output = map(Path, (root, source, listing, output))
 owner, run_id = 'canvas-test', 'fixture-run'
 progress_path = output / 'stages/C01/direct/component-progress.json'
-raw = root / 'fixture-raw-result.json'
-png = root / 'fixture-return.png'
+variant = '-revision' if '返修' in output.name else ''
+raw = root / f'fixture-raw-result{variant}.json'
+png = root / f'fixture-return{variant}.png'
 if action == 'initialize':
-    identity = ci.make_reference(source, root / 'fixture-reference.png', [4, 3, 34, 25])
+    identity = ci.make_reference(source, root / f'fixture-reference{variant}.png', [4, 3, 34, 25])
     identity.update(observation=dict(status='observed', location='受控局部矩形', reference_sha256=identity['reference_sha256']),
                     visual_spec=dict(subject='独立底板', geometry='连续四边闭合的矩形',
                                      appearance='浅色主体', details='受控夹具边框',
@@ -39,7 +40,8 @@ else:
         attempt = component['attempt_id']
         if action == 'interrupt-save':
             image = Image.new('RGBA', (36, 28))
-            ImageDraw.Draw(image).rectangle([3, 3, 32, 24], fill=(75, 129, 191, 255))
+            fill = (115, 152, 206, 255) if variant else (75, 129, 191, 255)
+            ImageDraw.Draw(image).rectangle([3, 3, 32, 24], fill=fill)
             image.save(png)
             tool_result = {'image_url': 'data:image/png;base64,' + base64.b64encode(png.read_bytes()).decode('ascii')}
             raw.write_text(json.dumps(tool_result), encoding='utf-8')

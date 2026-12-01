@@ -3,7 +3,11 @@ const textTypeLabels={fixed:'固定',variable:'可变',uncertain:'待核对'};
 const productionLabels={pending:'待生成','in-progress':'制作中',qualified:'合格','needs-attention':'需处理'};
 const artifactLabels={candidate:'待审候选','reviewed-candidate':'已审候选',rejected:'失败候选',intermediate:'备用中间图',qualified:'合格 PNG'};
 
-function renderProduction(root,list,runs){
+function renderProduction(root,list,runs,assembly){
+ const handoff=(run,artifact)=>({requestId:run.requestId,artifactId:artifact.id});
+ const eligible=(run,member,artifact)=>!run.authorityError&&member.status==='qualified'&&artifact.kind==='qualified';
+ assembly?.updateAvailable(runs.flatMap(run=>run.members.flatMap(member=>member.artifacts
+  .filter(artifact=>eligible(run,member,artifact)).map(artifact=>handoff(run,artifact)))));
  for(const row of list?.rows??[]){
   const card=root.querySelector(`#canvas-observation-row-${row.id}`);
   if(!card)continue;
@@ -41,6 +45,7 @@ function renderProduction(root,list,runs){
     image.setAttribute('src',artifact.imageUrl);
     const file=document.createElement('p');file.textContent=artifact.path;
     preview.append(image,file);production.append(preview);
+    if(assembly&&eligible(run,member,artifact))production.append(assembly.card(handoff(run,artifact),row));
    }
   }
   card.append(production);
@@ -109,9 +114,9 @@ export function renderComponentObservation(root,{source,list,componentId,onSelec
 
 export const canvasObservationParams=['componentSource','componentRevision','componentId'];
 
-export function initCanvasComponentObservation({address,api,visible,projectPage}){
+export function initCanvasComponentObservation({address,api,visible,projectPage,assembly}){
  const get=id=>document.getElementById(id),root=get('canvas-component-review'),trigger=get('canvas-component-observations');
- const workspace=get('workspace-images'),sourceChoice=get('canvas-observation-source'),revisionChoice=get('canvas-observation-revision');
+ const sourceChoice=get('canvas-observation-source'),revisionChoice=get('canvas-observation-revision');
  const status=get('canvas-observation-status'),listPath=get('canvas-observation-path'),addressField=get('canvas-observation-address');
  const close=get('canvas-observation-close'),copy=get('canvas-observation-copy'),refreshButton=get('canvas-production-refresh');
  const productionStatus=get('canvas-production-status'),observation=get('canvas-observation');
@@ -144,14 +149,15 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
   if(key!==productionScope){
    productionScope=key;productionRuns=[];productionReading=null;productionStatus.textContent='';
    refreshButton.disabled=true;
-   renderProduction(observation,list,productionRuns);
+   assembly?.setScope(key?{...target,sourceVersionId:source.id,revisionId:list.id}:null);
+   renderProduction(observation,list,productionRuns,assembly);
   }
   if(!key||root.hidden||productionReading)return productionReading;
   const input={...target,sourceVersionId:source.id,componentRevision:list.id};
   const read=api('/api/canvas/component-production/state?'+new URLSearchParams(input)).then(({runs})=>{
    if(key!==productionScope||root.hidden)return;
    if(JSON.stringify(runs)!==JSON.stringify(productionRuns)){
-    productionRuns=runs;renderProduction(observation,list,runs);
+    productionRuns=runs;renderProduction(observation,list,runs,assembly);
    }
    refreshButton.disabled=productionUpdating||!runs.length;
   }).catch(error=>{if(key===productionScope&&!root.hidden)productionStatus.textContent=error.message;})
@@ -173,7 +179,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
   addressField.value=address.href;
   selectionUpdater=renderComponentObservation(observation,{source,list,componentId:selectedId,
    onSelect:id=>select(source,list,id),onImageError:()=>{status.textContent='源图暂时无法显示，请核对工程内的原图文件。';}});
-  renderProduction(observation,list,productionRuns);
+  renderProduction(observation,list,productionRuns,assembly);
   return refreshProduction(source,list);
  }
  function refresh(){
@@ -205,11 +211,12 @@ export function initCanvasComponentObservation({address,api,visible,projectPage}
   reading=read;return read;
  }
  function open(){
-  root.hidden=false;workspace.hidden=true;trigger.setAttribute('aria-expanded','true');shownRevision=null;
+  root.hidden=false;trigger.setAttribute('aria-expanded','true');shownRevision=null;
   trigger.focus();status.textContent='正在读取图片版本与组件清单…';return refresh();
  }
  function hide(){
-  root.hidden=true;workspace.hidden=false;trigger.setAttribute('aria-expanded','false');
+  root.hidden=true;trigger.setAttribute('aria-expanded','false');
+  assembly?.setScope(null);
   productionScope=null;productionReading=null;productionRuns=[];
  }
  trigger.onclick=()=>root.hidden?open():(hide(),trigger.focus());

@@ -11,7 +11,7 @@ import { executionStopped } from './unstarted-batch-retirement.js';
 const hash=value=>createHash('sha256').update(Buffer.isBuffer(value)?value:JSON.stringify(value)).digest('hex');
 const clone=value=>structuredClone(value);
 const exportIdPattern=/^[0-9a-f-]{36}$/;
-const exportPathPattern=/^(layout|manifest)\.json$|^project\.layerscene\.json$|^preview\.png$|^components\.md$|^assets\/[0-9a-f-]{36}\.png$/;
+const exportPathPattern=/^(?:(?:layout|manifest)\.json|project\.layerscene\.json|preview\.png|components\.md|assets\/[a-z0-9]+(?:-[a-z0-9]+)*\.png)$/;
 const exportDirectory=(service,id,exportId)=>join(service.directory(id),'exports',exportId);
 const matchesDeliveryScope=(stored,expected)=>stored?.operationId===expected.operationId&&stored?.scopeDigest===expected.scopeDigest;
 function assertDeliveryScope(service,{operationId,scopeDigest}){
@@ -62,6 +62,25 @@ function coversReviewedPage(project,state,page){
   return member?.status==='placed'&&member.instanceId===layer.id&&member.versionId===layer.versionId&&(item.instanceId??batch.imageBindings?.[item.componentId])===layer.id&&(item.versionId??batch.imageVersions?.[item.componentId])===layer.versionId;
  }):layer.type==='text'&&plan.texts.some(item=>state.texts.some(text=>text.textRef===item.textRef&&text.status==='placed'&&text.instanceId===layer.id)&&(item.instanceId??batch.textBindings?.[item.textRef])===layer.id));
 }
+function assetPaths(page,project){
+ const ids=new Set(page.instances.filter(layer=>layer.type==='image').map(layer=>layer.versionId));
+ const names=new Set(ids),paths=new Map([...ids].map(id=>[id,`assets/${id}.png`])),repeated=[];
+ for(const {id,canvasDelivery} of project.versions){
+  const slug=canvasDelivery?.row?.englishName;
+  if(!ids.has(id)||typeof slug!=='string'||slug.length>251||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))continue;
+  if(names.has(slug)||/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(slug)){repeated.push({id,slug});continue;}
+  names.add(slug);paths.set(id,`assets/${slug}.png`);
+ }
+ for(const {id,slug} of repeated){
+  let suffix=2,name;
+  do{
+   const tail=`-${suffix++}`;
+   name=slug.slice(0,251-tail.length).replace(/-$/,'')+tail;
+  }while(names.has(name));
+  names.add(name);paths.set(id,`assets/${name}.png`);
+ }
+ return paths;
+}
 export async function preparePageExport(service,id,input){
  let prior;
  if(input.existingAssets!==undefined){
@@ -84,7 +103,7 @@ export async function preparePageExport(service,id,input){
   existingAssets={operationId,batchId,scopeDigest};
  }
  const projectDigest=fingerprint(project,page.id),exportId=randomUUID(),issues=[],files=new Map(),assets=[],qualifications=new Map();
- const plan=project.referencePlanning,listing=pageDraft(project,page.id);
+ const plan=project.referencePlanning,listing=pageDraft(project,page.id),paths=assetPaths(page,project);
  const layout={schemaVersion:1,projectId:id,projectName:project.name,revision:project.revision,pageId:page.id,pageName:page.name,pageDigest:hash(page),width:page.width,height:page.height,
   coordinates:{origin:'top-left',unit:'px',rotation:'clockwise-degrees',rotationOrigin:'object-center',order:'back-to-front'},groups:clone(page.groups??[]),layers:[]};
  for(const [z,layer] of page.instances.entries()){
@@ -92,9 +111,9 @@ export async function preparePageExport(service,id,input){
   if(layer.type==='image'){
    const version=project.versions.find(v=>v.id===layer.versionId&&v.componentId===layer.componentId),component=project.components.find(c=>c.id===layer.componentId);
    const sourceList=(plan?.versions??[]).find(v=>v.digest===version?.generation?.listDigest)??project.componentGeneration?.revisionApprovals?.find(a=>a.digest===version?.generation?.listDigest)?.draft;
-   item.outputType=sourceList?.rows?.find(r=>r.id===version?.generation?.componentId)?.outputType??null;
+   item.outputType=version?.canvasDelivery?.row?.outputType??sourceList?.rows?.find(r=>r.id===version?.generation?.componentId)?.outputType??null;
    item.artworkText=component?.textTreatment?.kind==='artwork'?component.textTreatment.content:sourceList?.artworkTexts?.filter(t=>t.componentId===version?.generation?.componentId).map(t=>t.content).join('\n')||null;
-   item.asset=`assets/${layer.versionId}.png`;item.assetStatus='available';item.quality='unreviewed';item.version=clone(version??null);
+   item.asset=paths.get(layer.versionId);item.assetStatus='available';item.quality=version?.canvasDelivery?'qualified':'unreviewed';item.version=clone(version??null);
    if(version?.generation){
     if(!qualifications.has(version.id))qualifications.set(version.id,checkedQualifiedVersion(service,id,layer.componentId,version.id).then(()=>null,error=>error.message));
     const error=await qualifications.get(version.id);

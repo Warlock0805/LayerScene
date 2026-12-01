@@ -1,0 +1,116 @@
+import {createHash,randomUUID} from 'node:crypto';
+import {mkdir,open,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {validId} from './canvas-sources.js';
+import {pngSize} from './png.js';
+
+const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const isDigest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+const round=value=>Math.round(value*100)/100;
+
+export function createCanvasAssembly(service,observation,production){
+ const invalid=(message,status=409)=>service.editError(message,status);
+ function group(input){
+  const {projectId,pageId,sourceVersionId,revisionId,revision,selected,position}=input;
+  if(![projectId,pageId,sourceVersionId,revisionId].every(validId)||!Number.isSafeInteger(revision)||
+   !Array.isArray(selected)||!selected.length||selected.length>200||
+   selected.some(item=>!isDigest(item?.requestId)||!isDigest(item?.artifactId))||
+   new Set(selected.map(item=>item.requestId+item.artifactId)).size!==selected.length)
+   throw invalid('请核对当前界面、清单修订和所选合格组件。',400);
+  if(position!==undefined&&(selected.length!==1||!['x','y'].every(key=>Number.isFinite(position?.[key]))))
+   throw invalid('请为单件组件指定有效的画布位置。',400);
+  return {projectId,pageId,sourceVersionId,revisionId,revision,
+   selected:selected.map(({requestId,artifactId})=>({requestId,artifactId})),
+   ...(position===undefined?{}:{position:{x:round(position.x),y:round(position.y)}})};
+ }
+ function assertCurrent({projectId,revision},project){
+  if(service.current(projectId)!==project||project.revision!==revision)
+   throw invalid('预览后工程已更新，请重新核对当前界面并预览。');
+ }
+ async function plan(input){
+  const {projectId,pageId,sourceVersionId,revisionId,position}=input;
+  const project=service.current(projectId),page=service.pageFor(project,pageId);
+  assertCurrent(input,project);
+  const {sources}=await observation.state({projectId,pageId});
+  const source=sources.find(item=>item.id===sourceVersionId),list=source?.lists.find(item=>item.id===revisionId);
+  if(!list)throw invalid('所选清单修订已不可用，请重新选择。');
+  if(position&&(position.x<0||position.y<0||position.x>=page.width||position.y>=page.height))
+   throw invalid('请将组件放到实际画布范围。',400);
+  const checked=new Map(),deliveries=[],pending=[];
+  for(const selected of input.selected){
+   const value=await production.delivery({...input,...selected},checked);
+   const {row,imageUrl,readBytes}=value,size=pngSize(await readBytes());
+   const box=list.observations.find(item=>item.componentId===row.id)?.referenceBBox;
+   if(!position&&!box){pending.push({...selected,name:row.name});continue;}
+   const scale=Math.min(page.width/source.width,page.height/source.height);
+   const manualScale=Math.min(1,page.width/size.width,page.height/size.height);
+   const bounds=position?{...position,width:size.width*manualScale,height:size.height*manualScale}:{
+    x:(page.width-source.width*scale)/2+box[0]*scale,y:(page.height-source.height*scale)/2+box[1]*scale,
+    width:(box[2]-box[0])*scale,height:(box[3]-box[1])*scale};
+   const entry={...selected,name:row.name,imageUrl,x:round(bounds.x),y:round(bounds.y),
+    width:Math.max(.01,round(bounds.width)),height:Math.max(.01,round(bounds.height)),rotation:0,
+    ...(position?{}:{referenceBBox:box})};
+   deliveries.push({...value,size,entry});
+  }
+  assertCurrent(input,project);
+  const entries=deliveries.map(item=>item.entry);
+  const preview={projectId,pageId,revision:input.revision,entries,pending,
+   digest:digest({input,entries,pending,sources:deliveries.map(item=>item.source)})};
+  return {project,preview,deliveries};
+ }
+ async function preview(input){
+  return (await plan(group(input))).preview;
+ }
+ async function apply(raw){
+  const input=group(raw),{projectId,pageId}=input,{operationId,previewDigest}=raw;
+  if(!validId(operationId)||input.position===undefined&&!isDigest(previewDigest))
+   throw invalid('请先预览布局并确认采用。',400);
+  return service.candidateOperation(projectId,async()=>{
+   const current=service.current(projectId),prior=current.canvasAssemblyOperations?.find(item=>item.operationId===operationId);
+   if(prior){
+    if(!isDeepStrictEqual(prior.input,input)||prior.previewDigest!==previewDigest)throw invalid('采用操作已属于另一组组件或画布位置。');
+    return {project:structuredClone(current),instanceIds:prior.instanceIds};
+   }
+   const {project,preview,deliveries}=await plan(input);
+   if(input.position===undefined&&previewDigest!==preview.digest)throw invalid('合格素材或观察布局已变化，请重新预览。');
+   if(!deliveries.length)throw invalid('所选组件的位置待确认，请手动放置。');
+   const assetDir=join(service.directory(projectId),'assets');
+   await mkdir(assetDir,{recursive:true});
+   const changes=[],createdFiles=[];
+   try{
+    for(const {row,source,readBytes,size,entry} of deliveries){
+     const versions=[...project.versions,...changes.flatMap(change=>change.version?[change.version]:[])];
+     const available=versions.filter(item=>item.canvasDelivery&&!project.libraryTrash?.includes(item.id));
+     const previous=available.find(item=>item.canvasDelivery.requestId===source.requestId&&item.canvasDelivery.artifactId===source.artifactId);
+     const sameComponent=available.find(item=>item.canvasDelivery.pageId===pageId&&item.canvasDelivery.revisionId===source.revisionId&&item.canvasDelivery.row.id===row.id);
+     const componentId=(previous??sameComponent)?.componentId??randomUUID();
+     const component=previous||sameComponent?null:{id:componentId,name:row.name};
+     const versionId=previous?.id??randomUUID();
+     const version=previous?null:{id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',
+      sha256:source.sha256,...size,originalFile:`assets/${versionId}.png`,canvasDelivery:{...source,row}};
+     const bytes=await readBytes();
+     if(version){
+      const file=join(assetDir,`${version.id}.png`),handle=await open(file,'wx');
+      createdFiles.push(file);
+      try{await handle.writeFile(bytes);}finally{await handle.close();}
+     }else if(!bytes.equals(await service.asset(projectId,versionId)))
+      throw invalid('工程内原 PNG 摘要不符，请恢复原素材后重试。');
+     const {x,y,width,height,rotation,referenceBBox}=entry;
+     const instance={id:randomUUID(),type:'image',name:row.name,componentId,versionId,x,y,width,height,rotation,
+      ...(referenceBBox?{canvasPlacement:{referenceBBox,sourceVersionId:source.sourceVersionId}}:{})};
+     changes.push({component,version,instance});
+    }
+    const instanceIds=changes.map(item=>item.instance.id);
+    assertCurrent(input,project);
+    const operation={operationId,input,instanceIds,...(previewDigest===undefined?{}:{previewDigest})};
+    const saved=await service.save(projectId,{canvasAssembly:{pageId,changes,operation},validate:()=>assertCurrent(input,project)},input.revision);
+    return {project:saved,instanceIds};
+   }catch(error){
+    await Promise.allSettled(createdFiles.map(file=>rm(file,{force:true})));
+    throw error;
+   }
+  });
+ }
+ return {preview,apply};
+}

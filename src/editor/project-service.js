@@ -429,9 +429,13 @@ export class ProjectService {
   }
   async transform(id, instanceId, changes, pageId) {
     const p=this.current(id), page=this.pageFor(p,pageId,instanceId), target=layerTarget(page,instanceId,ProjectError), instance=target.layer;
-    const allowed=['x','y','width','height','rotation'];
+    const allowed=['x','y','width','height','rotation',...(instance?.type==='image'?['name']:[])];
     if (!changes || Object.keys(changes).some(key=>!allowed.includes(key))) throw new ProjectError('布局属性无效');
     for(const [key,value] of Object.entries(changes)) {
+      if(key==='name'){
+        if(typeof value!=='string'||!value.trim()||value.trim().length>120)throw new ProjectError('图层名称须为 1 至 120 个字符');
+        continue;
+      }
       if(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>100000||(['width','height'].includes(key)&&value<=0)) throw new ProjectError('位置与旋转须为有限数字，显示尺寸须大于零');
     }
     assertEditable(page,target.members,ProjectError);
@@ -441,7 +445,10 @@ export class ProjectService {
       if(target.members.some(n=>Math.abs(n.x+(changes.x??x)-x)>100000||Math.abs(n.y+(changes.y??y)-y)>100000))throw new ProjectError('位置须在有效范围内，组成员超出范围');
       this.history.record(p);
       for (const member of target.members) { member.x+=(changes.x??x)-x; member.y+=(changes.y??y)-y; }
-    } else { this.history.record(p); Object.assign(instance,changes); }
+    } else {
+      this.history.record(p);Object.assign(instance,changes);
+      if(changes.name!==undefined)instance.name=changes.name.trim();
+    }
     p.revision++; this.bumpTargets(id,target.members.map(member=>member.id)); return copy(p);
   }
   async addText(id, { name = '普通文字', content = '文字', role = 'ordinary', pageId } = {}) {
@@ -518,6 +525,7 @@ export class ProjectService {
     if(before.imageImport)p.imageImport=copy(before.imageImport);
     if(before.canvasMaterialsDirectory)p.canvasMaterialsDirectory=before.canvasMaterialsDirectory;
     if(before.canvasComponentLists)p.canvasComponentLists=copy(before.canvasComponentLists);
+    if(before.canvasAssemblyOperations)p.canvasAssemblyOperations=copy(before.canvasAssemblyOperations);
     if(before.batchComponentProduction)p.batchComponentProduction=copy(before.batchComponentProduction);
     if(before.componentBatchScheduling)p.componentBatchScheduling=copy(before.componentBatchScheduling);
     if(before.batchVisualCreation)p.batchVisualCreation=copy(before.batchVisualCreation);
@@ -617,6 +625,16 @@ export class ProjectService {
     const taskContinuation=projectDialogue&&bindingChange.taskContinuation;
     const componentList=bindingChange?.componentList;
     const canvasComponentLists=bindingChange?.canvasComponentLists;
+    const canvasAssembly=bindingChange?.canvasAssembly;
+    const applyCanvasAssembly=canvasAssembly&&(project=>{
+      const {pageId,changes,operation}=canvasAssembly,page=this.pageFor(project,pageId);
+      for(const {component,version,instance} of changes){
+        if(component)project.components.push(component);
+        if(version)project.versions.push(version);
+        page.instances.push(instance);
+      }
+      (project.canvasAssemblyOperations??=[]).push(operation);
+    });
     const applyComponentList=componentList&&(project=>{
       project.referencePlanning=componentList.referencePlanning;
       if(componentList.continuousCreation)project.continuousCreation=componentList.continuousCreation;
@@ -646,6 +664,7 @@ export class ProjectService {
     }
     else if(componentList)applyComponentList(p);
     else if(canvasComponentLists)p.canvasComponentLists=copy(canvasComponentLists);
+    else if(applyCanvasAssembly)applyCanvasAssembly(p);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined&&!bindingChange;
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
@@ -680,6 +699,7 @@ export class ProjectService {
             }
             else if(componentList)applyComponentList(current);
             else if(canvasComponentLists)current.canvasComponentLists=p.canvasComponentLists;
+            else if(applyCanvasAssembly){this.history.record(current);applyCanvasAssembly(current);}
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;
           }else if(verify){assertCurrent();renameSync(temp,destination);}

@@ -19,8 +19,9 @@ const observation={componentId:'C01',referenceBBox:[4,3,34,25],includes:'连续�
  evidence:'受控夹具的原图区域',status:'observed',observationMethod:'actual-image-review'};
 const workspaceSkill=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
 const skill=process.env.LAYERSCENE_TEST_CANVAS_COMPONENT_SKILL??workspaceSkill;
+const qualifiedActions=['reserve','interrupt-save','accept','approve'];
 
-async function fixture(t){
+async function fixture(t,{observations=[observation]}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-production-')));
  const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentProductionSkillDirectory:skill}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
@@ -38,7 +39,7 @@ async function fixture(t){
  await writeFile(filePath,bytes);await writeFile(listPath,list);
  const {projectId,pageId}=await ok('/api/canvas/single-image',{operationId:randomUUID(),filePath,createProject:true});
  const prepared=await ok('/api/canvas/component-observation/prepare',{projectId,pageId});
- const {revisionId}=await ok('/api/canvas/component-observation/publish',{target:prepared.target,listPath,listSha256:sha(list),observations:[observation]});
+ const {revisionId}=await ok('/api/canvas/component-observation/publish',{target:prepared.target,listPath,listSha256:sha(list),observations});
  const canvas=new URL(origin);
  for(const [key,value] of Object.entries({canvas:randomUUID(),projectId,pageId,componentSource:prepared.target.sourceVersionId,componentRevision:revisionId,componentId:'C01'}))
   canvas.searchParams.set(key,value);
@@ -47,12 +48,12 @@ async function fixture(t){
  const plugin=async args=>JSON.parse((await run(process.execPath,[serverScript,'--scope',scope,'--call',
   JSON.stringify({name:'layerscene_component_production',arguments:args})],{windowsHide:true})).stdout);
  const outputDirectory=join(root,'签到切图'),script=fileURLToPath(new URL('../../test-support/canvas-production-fixture.py',import.meta.url));
- const workflow=action=>run(process.env.LAYERSCENE_PYTHON??'python',['-B',script,skill,action,root,filePath,listPath,outputDirectory],
+ const workflow=(action,output=outputDirectory)=>run(process.env.LAYERSCENE_PYTHON??'python',['-B',script,skill,action,root,filePath,listPath,output],
   {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
- async function start(){
+ async function start(output=outputDirectory){
   const {target}=await plugin({action:'prepare',canvasUrl:canvas.href});
-  await workflow('initialize');
-  return plugin({action:'start',target,outputDirectory,canvasUrl:canvas.href});
+  await workflow('initialize',output);
+  return plugin({action:'start',target,outputDirectory:output,canvasUrl:canvas.href});
  }
  return {root,origin,call,ok,canvas,plugin,projectId,pageId,revisionId,filePath,listPath,bytes,workflow,start,outputDirectory};
 }
@@ -131,4 +132,155 @@ test('原 skill 的失败候选保留观察原因和 PNG',async t=>{
  assert.equal(member.artifacts[0].kind,'rejected');
  assert.match(member.artifacts[0].reason,/底部连续边框断开/);
  assert.deepEqual(await f.ok(member.artifacts[0].imageUrl),await readFile(join(f.root,'fixture-return.png')));
+ const scope={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.canvas.searchParams.get('componentSource'),revisionId:f.revisionId};
+ const before=await f.ok('/api/projects/'+f.projectId),position={x:10,y:10};
+ const attempt=await f.call('/api/canvas/assembly/apply',{...scope,revision:before.revision,position,operationId:randomUUID(),
+  selected:[{requestId,artifactId:member.artifacts[0].id}]});
+ assert.equal(attempt.status,409);
+ assert.match(attempt.value.error,/尚未通过原审核并交付/);
+ assert.deepEqual(await f.ok('/api/projects/'+f.projectId),before);
+});
+
+test('合格卡按实际观察预览后才写入原界面，保存的原 PNG 可独立导出',async t=>{
+ const f=await fixture(t),{requestId}=await f.start(),base='/api/projects/'+f.projectId;
+ for(const action of qualifiedActions)await f.workflow(action);
+ const {members:[member]}=await f.plugin({action:'sync',requestId});
+ const artifact=member.artifacts.find(item=>item.kind==='qualified'),bytes=await readFile(artifact.path);
+ const scope={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.canvas.searchParams.get('componentSource'),revisionId:f.revisionId};
+ const initial=await f.ok(base),input={...scope,revision:initial.revision,selected:[{requestId,artifactId:artifact.id}]};
+ const preview=await f.ok('/api/canvas/assembly/preview',input);
+ assert.deepEqual(preview.entries.map(({name,x,y,width,height})=>({name,x,y,width,height})),[{name:'签到底板',x:4,y:3,width:30,height:22}]);
+ assert.deepEqual(preview.pending,[]);
+ assert.deepEqual((await f.ok(base)).pages[0].instances,initial.pages[0].instances);
+ const apply={...input,previewDigest:preview.digest,operationId:randomUUID()};
+ const placed=await f.ok('/api/canvas/assembly/apply',apply);
+ const layer=placed.project.pages[0].instances.at(-1);
+ assert.deepEqual(placed.instanceIds,[layer.id]);
+ assert.deepEqual((await f.ok('/api/canvas/assembly/apply',apply)).instanceIds,[layer.id]);
+ const version=placed.project.versions.find(value=>value.id===layer.versionId);
+ assert.equal(version.canvasDelivery.sourceVersionId,scope.sourceVersionId);
+ assert.equal(version.canvasDelivery.attemptId,artifact.attemptId);
+ assert.equal(version.sha256,sha(bytes));
+ await rm(f.outputDirectory,{recursive:true});
+ const reopened=await f.ok(base+'/open',{});
+ assert.deepEqual(await f.ok(base+'/assets/'+layer.versionId),bytes);
+ const snapshot=await f.ok(base+'/prepare-export',{pageId:f.pageId,revision:reopened.revision});
+ assert.equal(snapshot.layout.layers.at(-1).asset,'assets/sign-in-panel.png');
+ assert.equal(snapshot.layout.layers.at(-1).quality,'qualified');
+ const exported=await f.ok(base+'/finish-export',{exportId:snapshot.id,png:f.bytes.toString('base64'),fonts:[]});
+ assert.deepEqual(await f.ok(base+'/exports/'+exported.id+'/assets/sign-in-panel.png'),bytes);
+ assert.equal((await f.ok(base+'/exports/'+exported.id+'/layout.json')).layers.at(-1).versionId,layer.versionId);
+});
+
+test('右侧合格卡可预览、确认和手动拖放，再从正常入口编辑、保存和导出',async t=>{
+ const f=await fixture(t),{requestId}=await f.start(),base='/api/projects/'+f.projectId;
+ for(const action of qualifiedActions)await f.workflow(action);
+ const {members:[member]}=await f.plugin({action:'sync',requestId});
+ const [{id:artifactId}]=member.artifacts;
+ const page=await openEditorPage({origin:f.canvas.href,previewPng:f.bytes.toString('base64')});t.after(()=>page.dispose());
+ const {$}=page;
+ const initial=await f.ok(base),originalId=initial.pages[0].instances[0].id;
+ const stageLayer=id=>`.instance[data-id="${id}"]`;
+ const layerCommand=label=>page.document.querySelectorAll('.layer-tools')[0].querySelectorAll('button').find(item=>item.textContent===label);
+ await page.click(stageLayer(originalId));
+ await layerCommand('显示 / 隐藏').onclick();await page.idle();
+ assert.equal($(stageLayer(originalId)).hidden,true);
+ const check=await page.waitFor(()=>$('#canvas-assembly-select-'+artifactId),'合格卡的初排勾选');
+ assert.equal($('#workspace-images').hidden,false);
+ check.checked=true;check.onchange();
+ await page.click('#canvas-assembly-preview');
+ assert.equal($('#canvas-assembly-overlay').children[0].style.left,'4px');
+ assert.equal((await f.ok(base)).pages[0].instances.length,1);
+ await page.click('#add-text');
+ await $('#history-actions').querySelectorAll('button')[0].onclick();await page.idle();
+ await page.click('#canvas-assembly-apply');
+ assert.match($('#canvas-assembly-status').textContent,/采用失败.*预览后工程已更新/);
+ assert.equal((await f.ok(base)).pages[0].instances.length,1);
+ await page.click('#canvas-assembly-preview');
+ await page.click('#canvas-assembly-apply');
+ const first=(await f.ok(base)).pages[0].instances.at(-1);
+ assert.equal(first.x,4);
+ assert.equal($('#canvas-assembly-overlay'),null);
+ const transfer={effectAllowed:'',types:[],values:new Map(),
+  setData(type,value){this.values.set(type,value);this.types.push(type);},getData(type){return this.values.get(type);}};
+ $('#canvas-assembly-place-'+artifactId).ondragstart({dataTransfer:transfer});
+ const gate=page.delayNextResponse({path:'/api/canvas/assembly/apply'});
+ const drop=$('#stage').ondrop({dataTransfer:transfer,clientX:122,clientY:168,preventDefault(){}});
+ await gate.arrived;gate.disconnect();await drop;
+ assert.match($('#canvas-assembly-status').textContent,/采用失败/);
+ assert.equal($('#canvas-assembly-apply').textContent,'重试本次采用');
+ await page.click('#canvas-assembly-apply');
+ await page.idle();
+ const afterDrop=await f.ok(base),dropped=afterDrop.pages[0].instances.at(-1);
+ assert.equal(afterDrop.pages[0].instances.length,3);
+ assert.notEqual(dropped.id,first.id);
+ assert.equal(dropped.versionId,first.versionId);
+ assert.deepEqual([dropped.x,dropped.y],[22,18]);
+ await page.click('#canvas-observation-close');
+ const properties=$('#properties-form');
+ properties.elements.name.value='签到底板 · 显示名';
+ properties.elements.width.value='25';properties.elements.x.value='15';
+ properties.onsubmit({target:properties,preventDefault(){}});
+ await page.idle();
+ await page.click('#add-text');
+ const form=$('#text-form');form.elements.content.value='第 3 天';
+ await form.onsubmit({target:form,preventDefault(){}});
+ await layerCommand('下移').onclick();await page.idle();
+ await page.click('#save-button');
+ const reopened=await f.ok(base+'/open',{});
+ assert.deepEqual(reopened.pages[0].instances.slice(-2).map(({name,x,width,content})=>({name,x,width,content})),[
+  {name:'普通文字',x:24,width:240,content:'第 3 天'},
+  {name:'签到底板 · 显示名',x:15,width:25,content:undefined}]);
+ await page.click('#export-button');
+ await page.click('#export-generate');
+ assert.match($('#export-status').textContent,/导出已完成/);
+ const links=$('#export-files').querySelectorAll('a');
+ const layout=await f.ok(links.find(link=>link.download==='layout.json').href);
+ assert.equal(layout.pageId,f.pageId);
+ assert.equal(layout.layers[0].effectiveVisible,false);
+ assert.equal(layout.layers.at(-2).content,'第 3 天');
+ assert.equal(layout.layers.at(-1).name,'签到底板 · 显示名');
+ assert.equal(layout.layers.at(-1).asset,'assets/sign-in-panel.png');
+ assert.equal(links.filter(link=>link.download==='sign-in-panel.png').length,1);
+ await page.click('#export-back');assert.equal($('#page-export').hidden,true);
+ await page.click('#assets-button');
+ assert.match($('#library-version-'+dropped.versionId).querySelector('.library-usage').textContent,/已采用合格 PNG/);
+});
+
+test('缺少观察位置的合格卡待手动放置，两个同名版本分别导出原 PNG',async t=>{
+ const f=await fixture(t,{observations:[]}),base='/api/projects/'+f.projectId;
+ const versions=[];
+ for(const output of [f.outputDirectory,join(f.root,'签到返修切图')]){
+  const {requestId}=await f.start(output);
+  for(const action of qualifiedActions)await f.workflow(action,output);
+  const {members:[member]}=await f.plugin({action:'sync',requestId});
+  const artifact=member.artifacts.find(item=>item.kind==='qualified');
+  versions.push({requestId,artifactId:artifact.id,bytes:await readFile(artifact.path)});
+ }
+ assert.notDeepEqual(versions[0].bytes,versions[1].bytes);
+ const scope={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.canvas.searchParams.get('componentSource'),revisionId:f.revisionId};
+ const getRevision=async()=>(await f.ok(base)).revision;
+ const selected=versions.map(({requestId,artifactId})=>({requestId,artifactId}));
+ const input={...scope,revision:await getRevision(),selected};
+ const preview=await f.ok('/api/canvas/assembly/preview',input);
+ assert.deepEqual(preview.entries,[]);assert.deepEqual(preview.pending.map(item=>item.artifactId),selected.map(item=>item.artifactId));
+ assert.equal((await f.call('/api/canvas/assembly/apply',{...input,operationId:randomUUID(),previewDigest:preview.digest})).status,409);
+ const first={...input,selected:selected.slice(0,1),position:{x:7,y:10},operationId:randomUUID()};
+ const firstResult=await f.ok('/api/canvas/assembly/apply',first);
+ const stale=await f.call('/api/canvas/assembly/apply',{...first,selected:selected.slice(1),operationId:randomUUID()});
+ assert.equal(stale.status,409);assert.match(stale.value.error,/预览后工程已更新/);
+ assert.deepEqual((await f.ok(base)).pages,firstResult.project.pages);
+ const {project}=await f.ok('/api/canvas/assembly/apply',{...input,revision:await getRevision(),selected:selected.slice(1),position:{x:11,y:21},operationId:randomUUID()});
+ const snapshot=await f.ok(base+'/prepare-export',{pageId:f.pageId,revision:project.revision});
+ const layers=snapshot.layout.layers.slice(-2);
+ assert.deepEqual(layers.map(({asset,x,y})=>[asset,x,y]),[['assets/sign-in-panel.png',7,10],['assets/sign-in-panel-2.png',11,21]]);
+ assert.notEqual(layers[0].versionId,layers[1].versionId);
+ assert.equal(layers[0].componentId,layers[1].componentId);
+ assert.deepEqual(snapshot.assets.slice(-2).map(asset=>Buffer.from(asset.png,'base64')),versions.map(value=>value.bytes));
+ const reordered=await f.ok(base+'/layers',{action:'lower',pageId:f.pageId,ids:[layers[1].id]});
+ const next=await f.ok(base+'/prepare-export',{pageId:f.pageId,revision:reordered.revision});
+ assert.deepEqual(next.layout.layers.slice(-2).map(layer=>layer.asset),['assets/sign-in-panel-2.png','assets/sign-in-panel.png']);
+ const {id}=await f.ok(base+'/finish-export',{exportId:next.id,png:f.bytes.toString('base64'),fonts:[]});
+ for(const [index,path] of ['sign-in-panel.png','sign-in-panel-2.png'].entries())
+  assert.deepEqual(await f.ok(base+'/exports/'+id+'/assets/'+path),versions[index].bytes);
 });

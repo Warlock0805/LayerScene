@@ -4,6 +4,7 @@ import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename,dirname,join} from 'node:path';
 import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {createCanvasAssembly} from '../../src/editor/canvas-assembly.js';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
@@ -11,13 +12,13 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 import {labeledPng} from '../../test-support/labeled-png.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
-async function fixture(t){
+async function fixture(t,{projectFileIO}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-canvas-batch-export-')),projects=join(root,'projects'),directory=join(root,'sources');
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const opened=[];
  let server,origin,token,service;
  async function launch(){
-  service=new ProjectService(projects);
+  service=new ProjectService(projects,{projectFileIO});
   ({server,origin}=await startTestServer(()=>createEditorServer({service,openDirectory:async path=>opened.push(path)})));
   token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  }
@@ -166,4 +167,32 @@ test('上一交付在单页写入失败或已暂存页面变化后仍完整，�
   assert.deepEqual(await readFile(join(path,'preview.png')),f.png);
   assert.equal(JSON.parse(await readFile(join(path,'layout.json'),'utf8')).pageName,'同名界面');
  }
+});
+
+test('最终发布等待工程在途保存并核对其间发生的所选页面编辑',async t=>{
+ const entered=Promise.withResolvers(),release=Promise.withResolvers();
+ let block=false;
+ const f=await fixture(t,{projectFileIO:{async writeFile(path,content){
+  if(block){entered.resolve();await release.promise;}
+  await writeFile(path,content);
+ }}});
+ const pageId=f.pages[0],pageIds=[pageId];
+ const {exportId}=await f.ok('start',{operationId:f.operationId,pageIds,revision:f.project.revision});
+ await f.ok('prepare-page',{exportId,pageId});
+ await f.ok('write-page',{exportId,pageId,png:f.png.toString('base64'),fonts:[]});
+ block=true;
+ const save=f.projectPost('save',{});
+ await entered.promise;
+ const finish=f.call('finish',{exportId});
+ try{
+  assert.equal(await Promise.race([finish.then(()=> 'published'),delay(200,'waiting')]),'waiting');
+  await f.projectPost('text',{pageId,content:'发布前新增文字'});
+ }finally{block=false;release.resolve();await save;}
+ const result=await finish;
+ assert.equal(result.status,409);
+ assert.deepEqual(result.value.batchExportPages.map(page=>page.pageId),pageIds);
+ assert.equal((await f.call('open',{exportId})).status,404);
+ await f.projectPost('save',{});
+ const reopened=await f.projectPost('open',{});
+ assert.equal(reopened.pages[0].instances.at(-1).content,'发布前新增文字');
 });

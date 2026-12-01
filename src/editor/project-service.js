@@ -564,8 +564,11 @@ export class ProjectService {
   }
   async save(id, bindingChange, expectedRevision) {
     if(expectedRevision!==undefined&&!Number.isSafeInteger(expectedRevision))throw new ProjectError('需要已核对的工程版本');
+    return this.projectWriteOperation(id,()=>this.writeProject(id,bindingChange,expectedRevision));
+  }
+  async projectWriteOperation(id,write) {
     const prior=this.saving.get(id)??Promise.resolve();
-    const operation=prior.catch(()=>{}).then(()=>this.writeProject(id,bindingChange,expectedRevision));
+    const operation=prior.catch(()=>{}).then(write);
     this.saving.set(id,operation);
     try{return await operation;}finally{if(this.saving.get(id)===operation)this.saving.delete(id);}
   }

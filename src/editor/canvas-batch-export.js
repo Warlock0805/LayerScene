@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {lstat,mkdir,mkdtemp,readFile,rename,rm,writeFile} from 'node:fs/promises';
+import {renameSync} from 'node:fs';
+import {lstat,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {validId} from './canvas-sources.js';
 import {buildPageExportFiles,capturePageExport,pageExportFingerprint,writePageExportFiles} from './page-export.js';
@@ -94,8 +95,11 @@ export function createCanvasBatchExports(service,openDirectory){
     await writeFile(join(batch.temp,'manifest.json'),JSON.stringify(manifest,null,2),{flag:'wx'});
     const occupied=await lstat(directory).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
     if(occupied)throw failure('交付目标已被占用，已有交付可继续查看。',409,batch.pages);
-    assertPages(service.current(id),batch.pages);
-    await rename(batch.temp,directory);
+    await service.projectWriteOperation(id,()=>{
+     // 与在途保存串行，界面指纹核对和原子发布之间不让出执行。
+     assertPages(service.current(id),batch.pages);
+     renameSync(batch.temp,directory);
+    });
     pending.delete(exportId);
     return {...manifest,directory};
    }

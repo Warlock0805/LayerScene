@@ -1,12 +1,12 @@
 {
   "name": "layerscene",
-  "version": "0.1.6",
-  "description": "在当前 Codex 聊天右侧打开叠境画布，导入原图、查看换风格候选和组件观察。",
+  "version": "0.1.7",
+  "description": "在 Codex 聊天旁打开叠境画布，管理单图和批量原图、组件与交付。",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "叠境",
     "shortDescription": "在当前聊天旁打开叠境画布",
-    "longDescription": "用单张原图打开可编辑界面，查看图片或清单，并编辑、保存和导出本机工程。",
+    "longDescription": "从聊天调用原 skill，在右侧查看识别结果、装配并导出单页或整批界面。",
     "developerName": "LayerScene",
     "category": "Productivity",
     "capabilities": ["Read", "Write"]

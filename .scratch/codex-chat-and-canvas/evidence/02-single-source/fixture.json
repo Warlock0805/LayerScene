@@ -1,0 +1,24 @@
+[
+  {
+    "path": "原始/设置.png",
+    "width": 160,
+    "height": 96,
+    "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4"
+  },
+  {
+    "path": "原始/设置副本.png",
+    "width": 160,
+    "height": 96,
+    "sha256": "ce028a06b681d2f508b54b332f4136d19d9499c6abbb501d6d15a028a38a17e4"
+  },
+  {
+    "path": "异图/设置.png",
+    "width": 28,
+    "height": 17,
+    "sha256": "fe911aadca1c4e867f57b5235021a148fbfdac85853855634d9d7b0e4a85d756"
+  },
+  {
+    "path": "原始/坏图.png",
+    "sha256": "bf02ab4b5c7b8ad09ce1a094147f17c13929ee1f63732ef5d810ff4e4eee9f91"
+  }
+]

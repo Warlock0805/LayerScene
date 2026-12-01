@@ -474,6 +474,15 @@ export class ProjectService {
     this.bumpTargets?.(id,changedLayerIds(page,next));
     this.history.record(p); p.pages[p.pages.indexOf(page)]=next; p.revision++; return copy(p);
   }
+  renameComponent(id,{componentId,displayName}) { return this.candidateOperation(id,async()=>{
+    if(typeof displayName!=='string'||!displayName.trim()||displayName.trim().length>120)
+      throw new ProjectError('组件显示名须为 1 至 120 字');
+    const project=this.current(id),component=project.components.find(item=>item.id===componentId);
+    if(!component)throw new ProjectError('未找到组件',404);
+    const name=displayName.trim();
+    if((component.displayName??component.name)===name)return this.save(id,undefined,project.revision);
+    return this.save(id,{componentRename:{componentId,displayName:name}});
+  }); }
   async library(id, { versionId, deleted }) {
     const p=this.current(id);
     if(p.resourceBatchOperations?.some(r=>r.state==='removing'&&r.input.kind==='version'&&r.input.resourceIds.includes(versionId)))throw new ProjectError('此组件有尚未完成的批量清理，请先按原范围重试',409);
@@ -603,6 +612,10 @@ export class ProjectService {
       const {pageId,name}=bindingChange.pageRename,page=this.pageFor(project,pageId);
       page.name=name;page.nameAutomatic=false;
     });
+    const applyComponentRename=bindingChange?.componentRename&&(project=>{
+      const {componentId,displayName}=bindingChange.componentRename;
+      project.components.find(item=>item.id===componentId).displayName=displayName;
+    });
     const applyPageResize=bindingChange?.pageResize&&(project=>{
       const {pageId,width,height}=bindingChange.pageResize,page=this.pageFor(project,pageId);
       Object.assign(page,{width,height,canvasSizeOverride:{width,height}});
@@ -663,6 +676,7 @@ export class ProjectService {
     else if(visualPlacement)applyVisualPlacement(p);
     else if(pageSourceEdit)applyPageSource(p);
     else if(applyPageRename)applyPageRename(p);
+    else if(applyComponentRename)applyComponentRename(p);
     else if(applyPageResize)applyPageResize(p);
     else if(visualDetailFork)applyVisualDetailFork(p);
     else if(stopping)p.executionStops=copy(bindingChange.executionStops);
@@ -699,6 +713,7 @@ export class ProjectService {
             else if(visualPlacement){this.history.record(current);applyVisualPlacement(current);}
             else if(pageSourceEdit){this.history.record(current);applyPageSource(current);}
             else if(applyPageRename){this.history.record(current);applyPageRename(current);}
+            else if(applyComponentRename){this.history.record(current);applyComponentRename(current);}
             else if(applyPageResize){this.history.record(current);applyPageResize(current);}
             else if(visualDetailFork){this.history.record(current);applyVisualDetailFork(current);}
             else if(stopping)current.executionStops=p.executionStops;

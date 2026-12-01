@@ -219,3 +219,30 @@ test('已有页面的组件批次总览可勾选并交付页面，范围外页�
  const rejected=await f.call('start',{operationId:batchId,batchKind:'component',pageIds:[outside],revision:f.project.revision});
  assert.equal(rejected.status,409);
 });
+
+test('素材与参考可保存组件显示名，原组件、实例和导出英文文件名保持关联',async t=>{
+ const f=await fixture(t),pageId=f.pages[0],instance=f.project.pages[0].instances[1];
+ const version=f.project.versions.find(v=>v.id===instance.versionId),componentId=version.componentId;
+ const {exportId}=await f.ok('start',{operationId:f.operationId,pageIds:[pageId],revision:f.project.revision});
+ const url=new URL(f.origin());
+ for(const [key,value] of Object.entries({canvas:randomUUID(),projectId:f.projectId,pageId}))url.searchParams.set(key,value);
+ const editor=await openEditorPage({origin:url.href}),{$}=editor;
+ t.after(()=>editor.dispose());
+ await editor.click('#assets-button');
+ const name='#library-display-name-'+componentId,save='#library-save-name-'+componentId;
+ assert.equal($(name)?.value,'关闭按钮');
+ $(name).value=' ';await editor.click(save);
+ assert.match($('#assets-status').textContent,/1 至 120 字/);
+ $(name).value='右上关闭';await editor.click(save);
+ assert.match($('#assets-status').textContent,/已保存组件显示名/);
+ assert.match($('#library-version-'+version.id).querySelector('span').textContent,/右上关闭/);
+ await editor.click('#assets-back');
+ const persisted=await f.projectPost('open',{});
+ assert.equal(persisted.components.find(c=>c.id===componentId).displayName,'右上关闭');
+ assert.equal(persisted.components.find(c=>c.id===componentId).name,'关闭按钮');
+ assert.deepEqual(persisted.pages[0].instances[1],instance);
+ assert.deepEqual(persisted.versions.find(v=>v.id===version.id),version);
+ const snapshot=await f.ok('prepare-page',{exportId,pageId});
+ assert.equal(snapshot.layout.layers[1].asset,'assets/close-button.png');
+ await f.ok('cancel',{exportId});
+});

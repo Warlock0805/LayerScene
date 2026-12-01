@@ -2013,6 +2013,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='text'){const {pageId,...changes}=body;return send(200,assetId ? await service.updateText(id,assetId,changes,pageId) : await service.addText(id,body));}
         if(req.method==='POST'&&action==='transform')return send(200,await service.transform(id,body.instanceId,body.changes,body.pageId));
         if(req.method==='POST'&&action==='layers')return send(200,await service.layers(id,body));
+        if(req.method==='POST'&&action==='library'&&body.action==='rename')return send(200,await service.renameComponent(id,body));
         if(req.method==='POST'&&action==='library')return send(200,await service.library(id,body));
         if(req.method==='POST'&&action==='undo')return send(200,await service.undo(id));
         if(req.method==='POST'&&action==='redo')return send(200,await service.redo(id));

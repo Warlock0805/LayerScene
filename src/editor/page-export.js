@@ -40,7 +40,7 @@ async function writeDeliveryIndex(service,id,existingAssets,exportId,finished=fa
 export function pageExportFingerprint(project,pageId){
  const page=project.pages.find(p=>p.id===pageId),ids=new Set(page?.instances.filter(l=>l.type==='image').map(l=>l.versionId));
  const batches=(project.sceneAssembly?.batches??[]).filter(b=>b.pageId===pageId);
- return hash({projectName:project.name,page,versions:project.versions.filter(v=>ids.has(v.id)),components:project.components.filter(c=>page?.instances.some(l=>l.componentId===c.id)),
+ return hash({projectName:project.name,page,versions:project.versions.filter(v=>ids.has(v.id)),components:project.components.filter(c=>page?.instances.some(l=>l.componentId===c.id)).map(({displayName,...component})=>component),
   lists:(project.referencePlanning?.versions??[]).filter(v=>v.basis?.pageId===pageId),draft:project.referencePlanning?.draft?.basis?.pageId===pageId?project.referencePlanning.draft:null,listDigest:pageDraft(project,pageId)?.digest??null,
   batches,stoppedBatchIds:batches.filter(batch=>executionStopped(project,'batch',batch.id)).map(batch=>batch.id),
   tasks:(project.componentGeneration?.tasks??[]).filter(t=>t.pageId===pageId)});

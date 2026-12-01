@@ -53,6 +53,7 @@ import {canRecheckVisualPreflight,createPendingDrafts,inlineDraftPreflight} from
 import {createHostDiagnostics} from './host-diagnostics.js';
 import {createCurrentSession} from './current-session.js';
 import {canvasSourceContext,createCanvasFilePreviews,importSingleCanvasImage,rememberCanvasMaterialsDirectory,saveCanvasAttachment} from './canvas-sources.js';
+import {createCanvasBatchImages} from './canvas-batch-images.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
 import { routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
@@ -66,6 +67,7 @@ import {productionExperienceState,recordProductionFeedback,verifyProductionExper
 
 export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},generatedImagesRoot,visualStyleSkillDirectory } = {}) {
   const canvasFilePreviews=createCanvasFilePreviews(service);
+  const canvasBatchImages=createCanvasBatchImages(service);
   root=service.root;
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
@@ -1261,6 +1263,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/preflight-actions.js']='preflight-actions.js';
       staticFiles['/batch-task-management.js']='batch-task-management.js';
       staticFiles['/global-style-library.js']='global-style-library.js';
+      staticFiles['/canvas-batch-overview.js']='canvas-batch-overview.js';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
       if(!same(req.headers['x-layerscene-token'])&&!same(cookie)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
@@ -1511,6 +1514,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const imageImport=url.pathname.match(/^\/api\/projects\/([^/]+)\/(image-import-batches|image-import-items|image-import-source|image-import-decoder)(?:\/([^/]+))?$/);
       if(url.pathname==='/api/canvas/single-image'&&req.method==='POST')return send(200,await importSingleCanvasImage(service,body));
+      if(url.pathname==='/api/canvas/image-batches/prepare'&&req.method==='POST')return send(200,await canvasBatchImages.prepare(body));
+      const canvasBatchEntry=url.pathname.match(/^\/api\/canvas\/image-batches\/([^/]+)(?:\/(start|retry))?$/);
+      if(canvasBatchEntry){
+        const [,operationId,action]=canvasBatchEntry;
+        if(!action&&req.method==='GET')return send(200,await canvasBatchImages.state({operationId,projectId:url.searchParams.get('projectId')}));
+        if(action&&req.method==='POST')return send(200,await canvasBatchImages[action]({...body,operationId}));
+      }
       if(url.pathname==='/api/canvas/save-attachment'&&req.method==='POST')return send(200,await saveCanvasAttachment(service,body));
       if(url.pathname==='/api/canvas/context'&&req.method==='GET')return send(200,await canvasSourceContext(service,{projectId:url.searchParams.get('projectId'),pageId:url.searchParams.get('pageId')}));
       if(url.pathname==='/api/canvas/materials-directory'&&req.method==='POST')return send(200,await rememberCanvasMaterialsDirectory(service,body));

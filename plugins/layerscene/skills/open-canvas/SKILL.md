@@ -1,6 +1,6 @@
 ---
 name: open-canvas
-description: 用户在 Codex 聊天中选中 @叠境，从一张原图开始、打开叠境工程或界面、核对当前画布和素材目录、查看图片或清单时，在当前聊天右侧使用叠境画布。
+description: 用户在 Codex 聊天中选中 @叠境，打开叠境工程或界面、从单张或整批原图开始、核对素材目录或查看图片和清单时，在当前聊天右侧使用叠境画布。
 ---
 
 # 打开叠境画布
@@ -18,3 +18,10 @@ description: 用户在 Codex 聊天中选中 @叠境，从一张原图开始、�
 3. 本机已有文件使用 `filePath`，原文件已在可读取位置即可继续。聊天附件使用宿主实际提供且能读取的原件路径（例如可用的 `localImage.path`），并指定 `sourceKind:"attachment"`。拿到的是聊天中的可视图片时，请用户将附件原件保存到本地并提供路径，从已保存的文件继续。可以读取原件时，先告知用户将使用的素材目录，确认或更换后传 `materialsDirectory`。宿主同时提供可核对的原文件名时可传 `fileName`。仅需保存附件交给 skill 时用 `action:"save-attachment"`，从返回的 `filePath` 开始制作。工程目录可在画布左栏「素材目录与原始来源」核对和更换。
 4. 用 `layerscene_single_image` 的 `action:"import"` 传入已核对的 `canvasUrl`、本机 `filePath` 和为本次操作生成的 UUID `operationId`。如读取或保存失败，修复后沿用原操作标识重试。按 `status` 报告新建或复用，按首次打开的方法在当前聊天右侧打开返回的完整 `url`。文件保存与后续制作沿用返回的实际 `filePath`。
 5. 用 `layerscene_single_image` 的 `action:"preview"` 查看已交付的本机图片或文本清单，打开返回的完整 `url`。已核对当前画布时传其 `canvasUrl`，用户点「返回画布」后继续原页面。文件目标明确而当前工程未知时，可以省略画布地址。
+
+## 从整批图片开始
+
+1. 沿用单图的交付和工程目标判断。用户明确用整批图片从空画布开始时，在准备范围时传 `createProject:true`。已有工程时使用核对后的完整 `canvasUrl`。
+2. 用 `layerscene_batch_images` 的 `action:"prepare"` 传入本次批次 UUID `operationId`。文件夹使用用户指定的完整 `directory`，仅在用户明确包含子目录时传 `recursive:true`。多张聊天附件使用 `attachments`，每项提供可读取的 `filePath`，已有原名称时同时传 `fileName`。先确认附件的保存目录，再传 `materialsDirectory`。已记忆的目录可从 `layerscene_canvas_context` 核对。
+3. 展示实际成员和目录范围，在当前聊天右侧打开返回的完整 `url`。用户可在总览点「开始导入」。用户已明确要求立即导入时，先展示实际成员，再调用同一工具的 `action:"start"`，沿用原 `operationId` 和画布目标，并在右侧打开返回的完整 `url`。
+4. 按批次总览报告每项的新建、复用或需处理情况。重试沿用原批次和成员，用户可在总览点「重试此项」，或通过工具传 `action:"retry"` 和对应 `itemId`。需要核对进度时使用 `action:"state"`。后续制作从成功项返回的 `filePath` 开始，同一界面的重复原图在本次任务中处理一次。

@@ -113,6 +113,25 @@ export class ProjectService {
       }catch(error){if(creating)this.projects.delete(id);throw error;}
     });
   }
+  operateCanvasImageBatch(id,projectName,operation) {
+    return this.protectHistoryDuring(id,async()=>{
+      let creating=false;
+      if(!this.projects.has(id)){
+        try{await this.open(id,{onlyIfClosed:true});}
+        catch(error){
+          if(!projectName||error.code!=='ENOENT')throw error;
+          this.projects.set(id,initialProject(id,projectName));
+          creating=true;
+        }
+      }
+      const project=this.current(id);
+      try{return await operation(project,creating);}
+      catch(error){
+        if(creating&&!project.imageImport?.batches.length)this.projects.delete(id);
+        throw error;
+      }
+    });
+  }
   conversationState(id,input) { return conversationState(this,id,input); }
   selectCodexProject(id,input) { return selectCodexProject(this,id,input); }
   beginConversationCreation(id,input) { return beginConversationCreation(this,id,input); }

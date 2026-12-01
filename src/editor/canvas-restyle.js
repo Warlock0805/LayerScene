@@ -149,7 +149,8 @@ async function savePageResult(service,request,response,results){
     skill.verification=formal.verification;
     await keepProjectFile(service,projectId,skill.componentsFile,formal.componentBytes);
    }
-   const candidate={id,pageId,file,requestId,sourceFilePath,skill,skillStatus:formal?'accepted':call.historical_return?'historical':call.status,
+   const skillStatus=formal?'accepted':call.historical_return||call.status==='accepted'?'historical':call.status;
+   const candidate={id,pageId,file,requestId,sourceFilePath,skill,skillStatus,
     status:previous?.status??'candidate',reason:call.review?.note??call.resolution_note??null,sha256:call.result.sha256,width:image.width,height:image.height,
     createdAt:previous?.createdAt??call.returned_at??new Date().toISOString()};
    if(previous)visualDrafts.candidates[visualDrafts.candidates.indexOf(previous)]=candidate;
@@ -274,7 +275,8 @@ export function createCanvasRestyles(service,previews){
      sourceFilePath:candidate.sourceFilePath,componentsPath:candidate.skill.componentsPath,componentsSha256:candidate.skill.componentsSha256}});
    visualDrafts.pageSelections??={};
    const old=visualDrafts.selection;
-   if(old?.pageId)visualDrafts.pageSelections[old.pageId]??=old;
+   const oldPage=old&&(old.pageId??project.pages.find(item=>visualPageState(project,item.id).selection?.candidateId===old.candidateId)?.id);
+   if(oldPage)visualDrafts.pageSelections[oldPage]??=old;
    visualDrafts.selection=visualDrafts.pageSelections[pageId]={pageId,candidateId,referenceId,target:{width:page.width,height:page.height},actor:'user',
     confirmationEvidence:'用户在界面换风格候选中明确采用该视觉稿',confirmedAt};
    visualDrafts.candidates.find(item=>item.id===candidateId).status='user-confirmed';

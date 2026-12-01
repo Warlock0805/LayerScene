@@ -211,3 +211,20 @@ test('原界面可查看失败和正式候选，跨界面迟到与重复回写�
  assert.match(reopened.$(`#canvas-restyle-select-${next.id}`).textContent,/已采用/);
  assert.equal((await f.call('/api/canvas/restyle/adopt',{...target,candidateId:old.id,expectedSelectionId:old.id})).status,409);
 });
+
+test('迟到的历史稿需要完整晋级证据才可采用',async t=>{
+ const f=await fixture(t),w=await work(f);
+ const {value:page}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ const target={projectId:page.projectId,pageId:page.pageId},{value:old}=await begin(f,w,target);
+ const bytes=solidPng(34,22,[61,49,36,255]);
+ await recordFormal(w,await recordCandidate(w,bytes),bytes);
+ w.item.requirement_version='v2';w.item.status='prompt_ready';w.item.active_call=null;
+ await w.save();
+ const late=await f.call('/api/canvas/restyle/sync',{requestId:old.requestId});
+ assert.equal(late.status,200,JSON.stringify(late.value));
+ assert.equal(late.value.status,'historical');
+ const [candidate]=late.value.candidates;
+ assert.equal(candidate.skillStatus,'historical');
+ const adopt=await f.call('/api/canvas/restyle/adopt',{...target,candidateId:candidate.id,expectedSelectionId:null});
+ assert.equal(adopt.status,409);
+});

@@ -20,7 +20,8 @@ function safeSource(value) {
  return typeof value==='string'&&value.length>0&&value.length<=600&&!/[\\:\x00-\x1f]/.test(value)&&!value.split('/').some(p=>!p||p==='.'||p==='..');
 }
 export function imageImportState(s,id) {return {batches:clone(batches(s.current(id)))};}
-export async function startImageImport(s,id,input) {
+export async function startImageImport(s,id,input,{canvas=false}={}) {
+ if(input.canvasIntake!==undefined&&!canvas)fail(s,'聊天来源请通过画布批次总览导入',409);
  const p=s.current(id);if(!/^[\w-]{1,100}$/.test(input.operationId??''))fail(s,'需要稳定的批量导入标识');
  const prior=batches(p).find(b=>b.operationId===input.operationId);
  if(prior){if(!isDeepStrictEqual(prior.input,input))fail(s,'该导入标识已有其他内容',409);await s.save(id);return {project:clone(p),batch:clone(prior)};}
@@ -57,11 +58,11 @@ function duplicateImport(project,batch,sha256) {
  const matches=item=>item.status==='imported'&&item.source?.sha256===sha256;
  const batchResult=(origin,item)=>({batchId:origin.id,itemId:item.id,relativePath:item.relativePath,pageId:item.pageId,
   pageName:pages.get(item.pageId)?.name??item.name.replace(/\.[^.]+$/,'').slice(0,120).trim()});
- const first=batch?.items.find(matches);
+ const first=batch?.items.find(item=>matches(item)&&pages.has(item.pageId));
  if(first)return batchResult(batch,first);
  for(const page of project.pages){
   const reference=latestPageSourceReference(project,page.id);
-  if(reference?.sha256===sha256)return {pageId:page.id,pageName:page.name,referenceId:reference.id,relativePath:reference.name};
+  if(reference&&(reference.source?.sha256??reference.sha256)===sha256)return {pageId:page.id,pageName:page.name,referenceId:reference.id,relativePath:reference.name};
  }
  for(const origin of batches(project)){
   if(origin===batch)continue;
@@ -166,6 +167,7 @@ export async function importCanvasImage(s,p,{operationId,name,sourcePath,bytes,m
 }
 export async function uploadImageImportItem(s,id,input) {
  let p=s.current(id),{batch,item}=find(s,id,input.batchId,input.itemId);
+ if(batch.input.canvasIntake)fail(s,'请在聊天导入批次总览中重试原项',409);
  if(item.status==='imported'||item.status==='skipped-duplicate'){
   const previousSha=item.status==='imported'?item.source.sha256:item.sha256;
   if(!validBase64(input.base64)||previousSha!==digest(Buffer.from(input.base64,'base64')))fail(s,'该项已处理，请按原文件重传或建立新批次',409);
@@ -176,23 +178,47 @@ export async function uploadImageImportItem(s,id,input) {
  // 解码时仍可撤销。开始写入前在最新工程重新判断，保存或回滚期间保护页面归属。
  return s.withHistoryBarrier(id,async()=>{
   p=s.current(id);({batch,item}=find(s,id,input.batchId,input.itemId));
-  const before=clone(item),changes={};let revisionPublished=false;
-  try{
+  await persistImportItem(s,p,batch,item,()=>{
    if(preparationError)throw preparationError;
-   const {sha256}=prepared;
-   const duplicateOf=prepared.duplicateOf??duplicateImport(p,batch,sha256);
-   if(duplicateOf)Object.assign(item,{status:'skipped-duplicate',sha256,duplicateOf});
-   else await appendImportedImage(s,p,batch,item,prepared,changes);
-   delete item.error;
-   p.revision++;revisionPublished=true;await s.save(id);
-  }catch(error){
-   await rollbackImportedImage(p,changes);
-   if(revisionPublished)p.revision--;
-   for(const key of Object.keys(item))delete item[key];Object.assign(item,before,{status:'failed',error:error.message});
-   try{await s.save(id);}catch(saveError){throw s.editError(`导入失败，失败记录尚未保存：${saveError.message}；原错误：${error.message}`,500);}
-  }
+   return {prepared};
+  });
   return {project:clone(p),batch:clone(batch),item:clone(item)};
  });
+}
+
+export async function processCanvasImageImportItem(s,id,batch,entry,load){
+ const p=s.current(id),item=batch.items.find(item=>item.id===entry.id);
+ if(item.status==='imported'||item.status==='skipped-duplicate')return;
+ await persistImportItem(s,p,batch,item,async()=>{
+  const {bytes,path,materialsDirectory,materialize}=await load();
+  const prepared=await prepareImportBytes(s,p,batch,item.name,bytes);
+  return {prepared,materialsDirectory,localPath:materialize?await materialize():path};
+ });
+}
+
+async function persistImportItem(s,p,batch,item,resolveInput){
+ const before=clone(item),changes={},previousDirectory=p.canvasMaterialsDirectory;
+ const restoreItem=()=>{for(const key of Object.keys(item))delete item[key];Object.assign(item,before);};
+ let revisionPublished=false;
+ try{
+  const {prepared,localPath,materialsDirectory}=await resolveInput(),{sha256}=prepared;
+  const duplicateOf=prepared.duplicateOf??duplicateImport(p,batch,sha256);
+  if(duplicateOf)Object.assign(item,{status:'skipped-duplicate',sha256,duplicateOf,...(localPath?{filePath:localPath}:{})});
+  else await appendImportedImage(s,p,batch,item,prepared,changes,localPath);
+  if(materialsDirectory)p.canvasMaterialsDirectory=materialsDirectory;
+  delete item.error;
+  p.revision++;revisionPublished=true;await s.save(p.id);
+ }catch(error){
+  await rollbackImportedImage(p,changes);
+  if(revisionPublished)p.revision--;
+  if(previousDirectory===undefined)delete p.canvasMaterialsDirectory;else p.canvasMaterialsDirectory=previousDirectory;
+  restoreItem();
+  Object.assign(item,{status:'failed',error:error.message});
+  if(batch.input.canvasIntake)p.revision++;
+  try{await s.save(p.id);}catch(saveError){
+   throw s.editError(`导入失败，失败记录尚未保存：${saveError.message}；原错误：${error.message}`,500);
+  }
+ }
 }
 export async function imageImportSource(s,id,batchId,itemId) {
  const {item}=find(s,id,batchId,itemId);if(item.status!=='imported')fail(s,'图片尚未成功导入',409);

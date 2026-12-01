@@ -1,4 +1,4 @@
-export function initBatchImageImport({root,api,getProject,getPage,acceptProject,onBack,onPage,onGenerate,save,onDependencies}) {
+export function initBatchImageImport({root,api,getProject,getPage,acceptProject,onBack,onPage,onGenerate,save,onDependencies,onCanvasBatch}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id='batch-import-'+id;return n;};
  const drafts=new Map();let projectId;
  const draft=()=>{
@@ -113,6 +113,11 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
   overview.replaceChildren();
   for(const batch of [...state()].reverse()){
    const card=el('section');card.className='card';card.append(el('h4',`${batch.sourceKind==='folder'?'文件夹':'多选文件'} · ${batch.items.length} 项 · ${new Date(batch.createdAt).toLocaleString()}`),el('p',`${batch.items.filter(i=>i.status==='imported').length} 项成功，${batch.items.filter(i=>i.status==='failed').length} 项失败，${batch.items.filter(i=>i.status==='pending').length} 项等待上传`));
+   if(batch.input?.canvasIntake&&onCanvasBatch){
+    const open=el('button','打开聊天导入总览','canvas-'+batch.id);
+    open.onclick=()=>{if(own(projectId))return onCanvasBatch(batch.operationId);};
+    card.append(open);
+   }
    if(batch.items.some(i=>i.status==='imported')){
     const generate=el('button','批量生图','generate-'+batch.id);
     generate.disabled=draft().busy;
@@ -138,7 +143,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
      preview.src=url;preview.alt=`源图：${item.name}`;preview.style.maxWidth='100%';source.href=url;source.target='_blank';source.rel='noopener';
      const id=projectId;open.onclick=()=>{if(getProject()?.id!==id)return;try{onPage(item.pageId);onBack();}catch(error){draft().message=error.message;renderSelection();}};
      const detail=el('details');detail.append(el('summary','查看原文件与工作副本来源'),el('p',`原文件 SHA-256：${item.source.sha256}`),el('p',`PNG 工作副本 SHA-256：${item.working.sha256}；来源 SHA-256：${item.working.sourceSha256}`));row.append(preview,source,open,detail);
-    }else{
+    }else if(!batch.input?.canvasIntake){
      const replacement=el('input',null,'retry-'+item.id);replacement.type='file';replacement.accept=files.accept;replacement.disabled=draft().busy;
      replacement.onchange=()=>{const file=replacement.files?.[0];if(!file)return;return guard(async(id,d)=>{
       const result=await importItem(id,batch,item,file);

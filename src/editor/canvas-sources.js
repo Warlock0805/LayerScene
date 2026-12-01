@@ -1,14 +1,14 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,open,realpath,rm,stat} from 'node:fs/promises';
-import {basename,extname,isAbsolute,join,normalize,resolve} from 'node:path';
+import {basename,extname,isAbsolute,join,normalize,relative,resolve,sep} from 'node:path';
 import {canvasPageInputPath,pageSourceImage} from './page-state.js';
 import {decodeImportImage} from './import-image-decode.js';
 
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const imageName=/\.(png|jpe?g|webp)$/i;
+export const imageName=/\.(png|jpe?g|webp)$/i;
 const imageLimit=25*1024*1024;
 const textLimit=1024*1024;
-const validId=value=>typeof value==='string'&&uuid.test(value);
+export const validId=value=>typeof value==='string'&&uuid.test(value);
 
 export function localPath(service,value){
  if(typeof value!=='string'||value.length>4096||!isAbsolute(value)||/^[\\/]{2}|[\x00-\x1f]/.test(value)||
@@ -17,10 +17,15 @@ export function localPath(service,value){
  return normalize(value);
 }
 
-export async function readSource(service,path,limit){
+export async function readSource(service,path,limit,sourceRoot){
  let file;
  try{
   const actual=localPath(service,await realpath(path));
+  if(sourceRoot){
+   const inside=relative(sourceRoot,actual);
+   if(!inside||inside==='..'||inside.startsWith('..'+sep)||isAbsolute(inside))
+    throw service.editError('原文件已移出本次确认的素材目录，请恢复原文件后重试');
+  }
   if(!(await stat(actual)).isFile())throw service.editError('请选择可读取的原始文件');
   file=await open(actual,'r');
   const attributes=await file.stat();
@@ -41,7 +46,7 @@ export async function readSource(service,path,limit){
  }finally{await file?.close();}
 }
 
-async function sourceDirectory(service,value){
+export async function sourceDirectory(service,value){
  if(!value)throw service.editError('请先核对并确认附件的素材目录');
  const path=localPath(service,value);
  try{
@@ -54,7 +59,7 @@ async function sourceDirectory(service,value){
  }
 }
 
-async function saveAttachment(service,directory,name,bytes){
+export async function saveAttachment(service,directory,name,bytes){
  const extension=extname(name),stem=name.slice(0,-extension.length);
  for(let index=1;index<=1000;index++){
   const path=join(directory,index===1?name:`${stem.slice(0,220)}-${index}${extension}`);
@@ -80,7 +85,7 @@ async function saveAttachment(service,directory,name,bytes){
  throw service.editError('素材目录中存在过多同名文件，请更换目录后重试',409);
 }
 
-function checkContext(service,projectId,pageId){
+export function checkContext(service,projectId,pageId){
  if(projectId!=null&&!validId(projectId)||pageId!=null&&(!validId(pageId)||!projectId))
   throw service.editError('请核对画布上的工程及界面目标');
 }
@@ -111,14 +116,18 @@ export async function rememberCanvasMaterialsDirectory(service,{projectId,pageId
  return (await service.saveCanvasMaterialsDirectory(projectId,{pageId,directory})).project;
 }
 
-async function imageInput(service,input){
+export function validateCanvasImageName(service,name){
+ if(typeof name!=='string'||!imageName.test(name)||name.length>240||/[<>:"/\\|?*\x00-\x1f]/.test(name)||!name.replace(imageName,'').trim()||
+  /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name))throw service.editError('请选择文件名有效的 PNG、JPG/JPEG 或 WebP 图片');
+}
+
+export async function imageInput(service,input,sourceRoot){
  const {filePath,sourceKind='file',materialsDirectory}=input;
  if(!['file','attachment'].includes(sourceKind)||sourceKind==='file'&&(materialsDirectory!==undefined||input.fileName!==undefined))throw service.editError('请选择明确的本机原图或已确认保存目录的附件');
  const path=localPath(service,filePath),name=input.fileName??basename(path);
- if(typeof name!=='string'||!imageName.test(name)||name.length>240||/[<>:"/\\|?*\x00-\x1f]/.test(name)||!name.replace(imageName,'').trim()||
-  /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name))throw service.editError('请选择文件名有效的 PNG、JPG/JPEG 或 WebP 图片');
+ validateCanvasImageName(service,name);
  const directory=sourceKind==='attachment'?await sourceDirectory(service,materialsDirectory):null;
- const bytes=await readSource(service,path,imageLimit);
+ const bytes=await readSource(service,path,imageLimit,sourceRoot);
  return {path,name,bytes,directory};
 }
 

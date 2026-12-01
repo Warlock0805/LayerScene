@@ -1,4 +1,4 @@
-import {canvasTarget} from './canvas-sources.mjs';
+import {canvasTarget,clearCanvasComponentLocation} from './canvas-sources.mjs';
 import {ensureCanvasEditor} from './editor-launch.mjs';
 
 const uuid='^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',isId=new RegExp(uuid);
@@ -41,6 +41,7 @@ export async function useCanvasBatchImages(origin,args,api){
  else result=await api(path+'/'+action,{projectId,itemId,materialsDirectory},{},signal);
  url.searchParams.delete('canvasPreview');
  url.searchParams.set('canvasBatch',operationId);
+ clearCanvasComponentLocation(url,result.projectId??projectId,result.pageId??null);
  if(result.projectId)url.searchParams.set('projectId',result.projectId);
  if(result.pageId)url.searchParams.set('pageId',result.pageId);
  else url.searchParams.delete('pageId');

@@ -53,6 +53,7 @@ import {canRecheckVisualPreflight,createPendingDrafts,inlineDraftPreflight} from
 import {createHostDiagnostics} from './host-diagnostics.js';
 import {createCurrentSession} from './current-session.js';
 import {canvasSourceContext,createCanvasFilePreviews,importSingleCanvasImage,rememberCanvasMaterialsDirectory,saveCanvasAttachment} from './canvas-sources.js';
+import {createCanvasComponentObservation} from './canvas-component-observation.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
 import { routedRequestStore } from './routed-request-store.js';
@@ -67,6 +68,7 @@ import {productionExperienceState,recordProductionFeedback,verifyProductionExper
 
 export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},generatedImagesRoot,visualStyleSkillDirectory } = {}) {
   const canvasFilePreviews=createCanvasFilePreviews(service);
+  const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews);
   const canvasBatchImages=createCanvasBatchImages(service);
   root=service.root;
   if(dataLocation){
@@ -1263,6 +1265,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/preflight-actions.js']='preflight-actions.js';
       staticFiles['/batch-task-management.js']='batch-task-management.js';
       staticFiles['/global-style-library.js']='global-style-library.js';
+      staticFiles['/canvas-component-observation.js']='canvas-component-observation.js';
       staticFiles['/canvas-batch-overview.js']='canvas-batch-overview.js';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
@@ -1525,9 +1528,21 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/canvas/context'&&req.method==='GET')return send(200,await canvasSourceContext(service,{projectId:url.searchParams.get('projectId'),pageId:url.searchParams.get('pageId')}));
       if(url.pathname==='/api/canvas/materials-directory'&&req.method==='POST')return send(200,await rememberCanvasMaterialsDirectory(service,body));
       if(url.pathname==='/api/canvas/preview'&&req.method==='POST')return send(200,await canvasFilePreviews.create(body));
-      const canvasPreview=url.pathname.match(/^\/api\/canvas\/preview\/([^/]+)(\/image)?$/);
+      const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview)$/);
+      if(componentObservation){
+        const [,action]=componentObservation,input=Object.fromEntries(url.searchParams);
+        if(req.method==='GET'&&action==='state')return send(200,await canvasComponents.state(input));
+        if(req.method==='GET'&&action==='image'){const {bytes,mime}=await canvasComponents.image(input);return send(200,bytes,mime);}
+        if(req.method==='POST'&&['prepare','publish','preview'].includes(action))return send(200,await canvasComponents[action](body));
+      }
+      const canvasPreview=url.pathname.match(/^\/api\/canvas\/preview\/([^/]+)(?:\/(image|list))?$/);
       if(canvasPreview&&req.method==='GET'){
         if(!canvasPreview[2])return send(200,canvasFilePreviews.state(canvasPreview[1]));
+        if(canvasPreview[2]==='list'){
+          const {bytes,name}=canvasFilePreviews.list(canvasPreview[1]);
+          res.setHeader('Content-Disposition',`attachment; filename="components.md"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g,char=>'%'+char.charCodeAt(0).toString(16))}`);
+          return send(200,bytes,'text/markdown; charset=utf-8');
+        }
         const {bytes,mime}=canvasFilePreviews.image(canvasPreview[1]);
         return send(200,bytes,mime);
       }

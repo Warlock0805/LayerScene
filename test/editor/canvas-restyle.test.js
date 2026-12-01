@@ -123,10 +123,10 @@ test('聊天换风格默认交付文件，在已有画布预览并返回同一�
  const {value:project}=await f.call('/api/projects',{name:'保留的工程',width:80,height:40}),pageId=project.pages[0].id;
  const scope=join(f.materials,'test-scope.json'),canvas=new URL(f.origin);
  canvas.searchParams.set('canvas',randomUUID());canvas.searchParams.set('projectId',project.id);canvas.searchParams.set('pageId',pageId);
- await writeFile(scope,JSON.stringify({origin:f.origin,projectId:project.id,pageId,instanceId:'fixture-instance',targetThreadId:'fixture-thread',role:'interface-design'}));
+ await writeFile(scope,JSON.stringify({origin:f.origin,mode:'canvas'}));
  const plugin=async args=>{
   const script=fileURLToPath(new URL('../../plugins/layerscene/server.mjs',import.meta.url));
-  const {stdout}=await runFile(process.execPath,[script,'--scope',scope,'--call',JSON.stringify({name:'layerscene_single_restyle',arguments:args})],{windowsHide:true});
+  const {stdout}=await runFile(process.execPath,[script,'--canvas-config',scope,'--call',JSON.stringify({name:'layerscene_single_restyle',arguments:args})],{windowsHide:true});
   return JSON.parse(stdout);
  };
  const start=await plugin({action:'start',canvasUrl:canvas.href,manifestPath:w.manifestPath,stem:w.stem,

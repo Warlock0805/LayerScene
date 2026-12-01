@@ -44,19 +44,14 @@ export function createCanvasComponentBatches(service,observations,production,imp
   if(item.id!==item.workItemId)return {...item,status:item.workItemId?'reused':'needs-attention'};
   if(!item.source)return {...item,status:'needs-attention'};
   try{
-   const {target:analysisTarget,list,listFileStatus}=await observations.prepare({
-    projectId:record.projectId,pageId:item.pageId,sourceVersionId:item.source.id
-   });
+   const prepared=await observations.prepare({projectId:record.projectId,pageId:item.pageId,sourceVersionId:item.source.id});
+   const {target:analysisTarget,list,listFileStatus}=prepared;
    const filePath=analysisTarget.filePath;
    if(filePath!==item.filePath||analysisTarget.sourceSha256!==item.source.sha256)
     throw invalid('原请求绑定的源图路径或摘要已变化，请核对原文件',409);
    const status=!list?'needs-analysis':listFileStatus!=='verified'?'needs-attention':!list.rows.length?'empty':'ready';
    const reason=status==='needs-attention'?'原权威清单文件已变化或暂不可用，请先在原聊天核对。':null;
-   const productionTarget=status==='ready'?{
-    projectId:record.projectId,pageId:item.pageId,sourceVersionId:item.source.id,
-    sourceSha256:item.source.sha256,filePath,revisionId:list.id,listPath:list.filePath,
-    listSha256:list.listSha256,listVersion:list.version,componentIds:list.rows.map(row=>row.id)
-   }:null;
+   const productionTarget=status==='ready'?(await production.prepareFromObservation(prepared)).target:null;
    return {...item,analysisTarget,list,listFileStatus,status,reason,productionTarget};
   }catch(error){
    if(!error.status)throw error;
@@ -114,7 +109,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
      const current=member&&await analysisView(record,member),target=current?.productionTarget;
      if(!target||!isDeepStrictEqual(target,entry.target))
       throw invalid('制作范围须使用本批次已核对的来源和原权威清单，请重新核对整批范围',409);
-     const key=process.platform==='win32'?target.listPath.toLowerCase():target.listPath;
+     const key=process.platform==='win32'?target.authorityListPath.toLowerCase():target.authorityListPath;
      if(paths.has(key))throw invalid('整批确认中同一份权威清单只能登记一次',409);
      paths.add(key);
     }
@@ -124,7 +119,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
    for(const entry of record.productionItems){
     if(entry.requestId)continue;
     try{
-     const {requestId}=await production.start(entry,{checkConfirmation:value=>checkApproval(record,value)});
+     const {requestId}=await production.start(entry,{allowLegacyListPath:true,checkConfirmation:value=>checkApproval(record,value)});
      entry.requestId=requestId;delete entry.error;
     }catch(error){
      if(!error.status)throw error;

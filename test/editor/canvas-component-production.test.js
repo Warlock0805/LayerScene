@@ -4,7 +4,7 @@ import {execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {createEditorServer} from '../../src/editor/server.js';
@@ -44,15 +44,15 @@ async function fixture(t,{observations=[observation]}={}){
  for(const [key,value] of Object.entries({canvas:randomUUID(),projectId,pageId,componentSource:prepared.target.sourceVersionId,componentRevision:revisionId,componentId:'C01'}))
   canvas.searchParams.set(key,value);
  const scope=join(root,'scope.json'),serverScript=fileURLToPath(new URL('../../plugins/layerscene/server.mjs',import.meta.url));
- await writeFile(scope,JSON.stringify({origin,projectId,pageId,instanceId:'fixture-instance',targetThreadId:'fixture-thread',role:'component-production'}));
- const plugin=async args=>JSON.parse((await run(process.execPath,[serverScript,'--scope',scope,'--call',
+ await writeFile(scope,JSON.stringify({origin,mode:'canvas'}));
+ const plugin=async args=>JSON.parse((await run(process.execPath,[serverScript,'--canvas-config',scope,'--call',
   JSON.stringify({name:'layerscene_component_production',arguments:args})],{windowsHide:true})).stdout);
  const outputDirectory=join(root,'签到切图'),script=fileURLToPath(new URL('../../test-support/canvas-production-fixture.py',import.meta.url));
- const workflow=(action,output=outputDirectory)=>run(process.env.LAYERSCENE_PYTHON??'python',['-B',script,skill,action,root,filePath,listPath,output],
+ const workflow=(action,output=outputDirectory,runList=listPath)=>run(process.env.LAYERSCENE_PYTHON??'python',['-B',script,skill,action,root,filePath,runList,output],
   {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
  async function start(output=outputDirectory){
   const {target}=await plugin({action:'prepare',canvasUrl:canvas.href});
-  await workflow('initialize',output);
+  await workflow('initialize',output,target.listPath);
   return plugin({action:'start',target,outputDirectory:output,canvasUrl:canvas.href});
  }
  return {root,origin,call,ok,canvas,plugin,projectId,pageId,revisionId,filePath,listPath,bytes,workflow,start,outputDirectory};
@@ -62,10 +62,82 @@ test('制作聊天定位冻结选定图版、清单修订和组件，不生成�
  const f=await fixture(t);
  const result=await f.plugin({action:'prepare',canvasUrl:f.canvas.href});
  assert.deepEqual(result.target,{projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.canvas.searchParams.get('componentSource'),
-  sourceSha256:sha(f.bytes),filePath:f.filePath,revisionId:f.revisionId,listPath:f.listPath,listSha256:sha(list),
+  sourceSha256:sha(f.bytes),filePath:f.filePath,revisionId:f.revisionId,authorityListPath:f.listPath,listPath:result.target.listPath,listSha256:sha(list),
   listVersion:1,componentIds:['C01']});
+ assert.equal(dirname(result.target.listPath),join(dirname(f.listPath),'.layerscene-component-lists'));
+ assert.equal(await readFile(result.target.listPath,'utf8'),list);
+ const repeated=await f.plugin({action:'prepare',canvasUrl:f.canvas.href});
+ assert.equal(repeated.target.listPath,result.target.listPath);
  assert.deepEqual(result.members.map(member=>[member.id,member.englishName,member.observation.referenceBBox]),[['C01','sign-in-panel',[4,3,34,25]]]);
  assert.deepEqual((await f.ok('/api/projects/'+f.projectId)).versions.length,1);
+});
+
+test('原 skill 在同级权威清单修订后仍沿原图片、确认和清单修订续跑',async t=>{
+ const f=await fixture(t),started=await f.start(),{requestId}=started;
+ const input=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId:f.pageId});
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md');
+ await writeFile(backupPath,list);
+ const revised=list.replace('排除数字','排除数字与水印');
+ await writeFile(f.listPath,revised);
+ const next=await f.ok('/api/canvas/component-observation/publish',{target:input.target,listPath:f.listPath,
+  listSha256:sha(revised),backupPath});
+ await f.workflow('reserve');
+ const resumed=await f.plugin({action:'sync',requestId});
+ assert.equal(resumed.authorityError,null);
+ assert.equal(resumed.requestId,requestId);
+ assert.equal(resumed.target.revisionId,f.revisionId);
+ assert.equal(resumed.summary.reserved_calls,1);
+ assert.deepEqual(resumed.confirmation,started.confirmation);
+ assert.equal(resumed.target.filePath,f.filePath);
+ assert.notEqual(next.revisionId,resumed.target.revisionId);
+ assert.equal(await readFile(f.listPath,'utf8'),revised);
+ assert.equal(await readFile(backupPath,'utf8'),list);
+ for(const action of ['interrupt-save','accept','approve'])await f.workflow(action);
+ const archive=await f.ok('/api/canvas/skill-results',{projectId:f.projectId,pageId:f.pageId,directory:f.root});
+ const entry=archive.entries.find(entry=>entry.directory===f.outputDirectory);
+ assert.equal(entry.canLink,true,JSON.stringify(entry));
+ assert.equal(entry.originalList.path,started.target.listPath);
+ assert.equal(entry.members[0].status,'qualified');
+ const linked=await f.ok('/api/canvas/skill-results/link',{projectId:f.projectId,pageId:f.pageId,
+  registrationId:archive.registrationId,entryId:entry.id});
+ const run=await f.ok('/api/canvas/component-production/sync',{requestId:linked.requestId});
+ const artifact=run.members[0].artifacts.find(item=>item.kind==='qualified');
+ assert.equal(run.authorityError,null);
+ const project=await f.ok('/api/projects/'+f.projectId);
+ const assembled=await f.ok('/api/canvas/assembly/apply',{projectId:f.projectId,pageId:f.pageId,sourceVersionId:linked.sourceVersionId,
+  revisionId:linked.revisionId,revision:project.revision,operationId:randomUUID(),position:{x:7,y:8},selected:[{requestId:run.requestId,artifactId:artifact.id}]});
+ const versionId=assembled.project.pages[0].instances.at(-1).versionId;
+ assert.deepEqual(await f.ok('/api/projects/'+f.projectId+'/assets/'+versionId),await readFile(artifact.path));
+});
+
+test('旧确认路径被修订后，回接保留原契约并仅报告同一修订的可信备份',async t=>{
+ const f=await fixture(t);
+ await f.workflow('initialize');
+ await f.workflow('reserve');
+ const archive=await f.ok('/api/canvas/skill-results',{projectId:f.projectId,pageId:f.pageId,directory:f.root});
+ const entry=archive.entries.find(entry=>entry.directory===f.outputDirectory);
+ assert.equal(entry.canLink,true,JSON.stringify(entry));
+ const linked=await f.ok('/api/canvas/skill-results/link',{projectId:f.projectId,pageId:f.pageId,
+  registrationId:archive.registrationId,entryId:entry.id});
+ const sync=()=>f.ok('/api/canvas/component-production/sync',{requestId:linked.requestId});
+ const prior=await sync();
+ assert.equal(prior.authorityError,null);
+ const contractPath=join(f.outputDirectory,'two-stage-contract.json'),contract=await readFile(contractPath);
+ const input=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId:f.pageId});
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md'),revised=list.replace('排除数字','排除数字与水印');
+ await writeFile(backupPath,list);await writeFile(f.listPath,revised);
+ await f.ok('/api/canvas/component-observation/publish',{target:input.target,listPath:f.listPath,listSha256:sha(revised),backupPath});
+ const blocked=await sync();
+ assert.match(blocked.authorityError,/已核对同一修订的原字节备份/);
+ assert.ok(blocked.authorityError.includes(backupPath));
+ assert.equal(blocked.requestId,prior.requestId);
+ assert.deepEqual(blocked.confirmation,prior.confirmation);
+ assert.deepEqual(blocked.summary,prior.summary);
+ assert.deepEqual(await readFile(contractPath),contract);
+ assert.equal(await readFile(f.listPath,'utf8'),revised);
+ await writeFile(backupPath,'无法匹配的副本');
+ const unverified=await sync();
+ assert.doesNotMatch(unverified.authorityError,/已核对同一修订的原字节备份/);
 });
 
 test('原账本的未知、保存恢复、待审和合格 PNG 按一次调用回接右侧原清单',async t=>{

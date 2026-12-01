@@ -1,11 +1,12 @@
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
+import {link,lstat,mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {join,relative,resolve} from 'node:path';
+import {dirname,join,relative,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual,promisify} from 'node:util';
-import {imageLimit,readSource,sourceDirectory,validId} from './canvas-sources.js';
+import {componentProductionListPath} from './canvas-component-observation.js';
+import {imageLimit,readSource,sourceDirectory,textLimit,validId} from './canvas-sources.js';
 
 const exec=promisify(execFile);
 const adapter=fileURLToPath(new URL('./canvas-component-production.py',import.meta.url));
@@ -81,11 +82,38 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    throw unavailable(`原组件制作记录待核对：${detail??(error.code==='ENOENT'?'当前 Python 或原 skill 不可用。':'请核对原 skill 安装和原账本目录。')}`);
   }
  }
+ async function frozenListPath(list,authorityListPath){
+  const path=componentProductionListPath(authorityListPath,list.id),folder=dirname(path);
+  try{
+   await mkdir(folder,{recursive:true});
+   const actual=await sourceDirectory(service,folder);
+   if(!samePath(actual,folder))throw unavailable('冻结制作清单须位于权威清单目录中的实际文件夹。');
+   const exists=()=>lstat(path).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
+   if(!await exists()){
+    const bytes=await readSource(service,list.filePath,textLimit);
+    if(sha(bytes)!==list.listSha256)throw unavailable('冻结制作清单时，原清单字节已变化，请重新核对。');
+    const temporary=join(folder,randomUUID()+'.tmp');
+    try{
+     await writeFile(temporary,bytes,{flag:'wx'});
+     await link(temporary,path).catch(error=>{if(error.code!=='EEXIST')throw error;});
+    }finally{await rm(temporary,{force:true});}
+   }
+   if(!(await exists())?.isFile()||sha(await readSource(service,path,textLimit,folder))!==list.listSha256)
+    throw unavailable('原冻结制作清单已变化，请核对对应修订和已确认的文件。');
+  }catch(error){
+   if(error.status)throw error;
+   throw unavailable(`无法保存制作清单修订「${path}」（${error.code??error.message}），请核对素材目录。`);
+  }
+  return path;
+ }
  async function prepare(input){
-  const prepared=await observation.prepare(input),{source,list,target}=prepared;
+  return prepareFromObservation(await observation.prepare(input),input.componentIds);
+ }
+ async function prepareFromObservation(prepared,selectedIds,{legacy=false}={}){
+  const {source,list,target,authorityListPath}=prepared;
   if(prepared.listFileStatus!=='verified'||!list?.rows.length)
    throw service.editError('请先在选定图片版本登记并核对原 skill 的权威组件清单',409);
-  const componentIds=input.componentIds??(target.componentId?[target.componentId]:list.rows.map(row=>row.id));
+  const componentIds=selectedIds??(target.componentId?[target.componentId]:list.rows.map(row=>row.id));
   if(!Array.isArray(componentIds)||!componentIds.length||new Set(componentIds).size!==componentIds.length||
    componentIds.some(id=>!list.rows.some(row=>row.id===id)))
    throw service.editError('请核对本次制作所选的清单成员',409);
@@ -94,7 +122,8 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
   }));
   const {projectId,pageId,sourceVersionId,sourceSha256,filePath}=target;
   return {source,members,target:{projectId,pageId,sourceVersionId,sourceSha256,filePath,
-   revisionId:list.id,listPath:list.filePath,listSha256:list.listSha256,listVersion:list.version,componentIds:members.map(row=>row.id)
+   revisionId:list.id,...(!legacy?{authorityListPath}:{}),listPath:legacy?list.filePath:await frozenListPath(list,authorityListPath),
+   listSha256:list.listSha256,listVersion:list.version,componentIds:members.map(row=>row.id)
   }};
  }
  function projectAuthority(authority,target,members,requestId){
@@ -118,7 +147,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
   });
   return {summary,paused,members:projected};
  }
- async function start({target,outputDirectory},{checkConfirmation}={}){
+ async function start({target,outputDirectory},{checkConfirmation,allowLegacyListPath=false}={}){
   if(!target||!validId(target.revisionId)||!Array.isArray(target.componentIds))
    throw service.editError('请沿用准备时冻结的图片版本、清单修订和成员。');
   const path=await sourceDirectory(service,outputDirectory);
@@ -131,7 +160,8 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
     await checkConfirmation?.(record.confirmation);
     return record;
    }
-   const ready=await prepare({...target,componentRevision:target.revisionId});
+   const prepared=await observation.prepare({...target,componentRevision:target.revisionId});
+   const ready=await prepareFromObservation(prepared,target.componentIds,{legacy:allowLegacyListPath&&!target.authorityListPath});
    if(!isDeepStrictEqual(ready.target,target))throw unavailable('制作发起时的源图、清单或修订已变化，请核对后再继续。');
    const authority=await readAuthority(path);
    if(authority.summary.reserved_calls!==0)throw unavailable('该目录已有调用记录，请恢复原请求或从已有成果入口查看。');
@@ -158,7 +188,9 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
     current={...record,...projectAuthority(authority,record.target,record.members.map(item=>item.row),requestId),authorityError:null};
    }catch(error){
     if(!error.status)throw error;
-    current={...record,authorityError:error.message};
+    const backup=!record.target.authorityListPath&&await observation.verifiedPreviousList(record.target).catch(()=>null);
+    const recovery=backup?` 原确认仍绑定原清单路径「${record.target.listPath}」。已核对同一修订的原字节备份「${backup}」，可用于核对原确认路径；原 skill 仍须校验该路径上的原字节。`:'';
+    current={...record,authorityError:error.message+recovery};
    }
    if(!isDeepStrictEqual(current,record))await persist(name,current);
    return current;
@@ -216,5 +248,5 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    sourceSha256:target.sourceSha256,listSha256:target.listSha256,contractSha256:record.contractSha256,
    requestId,artifactId,path:artifact.path,recordPath:artifact.recordPath,phase:artifact.phase,attemptId:artifact.attemptId,sha256:artifact.sha256}};
  }
- return {prepare,start,sync,state,image,delivery,readAuthority,registerHistorical};
+ return {prepare,prepareFromObservation,start,sync,state,image,delivery,readAuthority,registerHistorical};
 }

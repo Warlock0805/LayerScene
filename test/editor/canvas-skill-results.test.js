@@ -38,8 +38,8 @@ async function fixture(t){
    const result=await call(path,body);assert.equal(result.status,200,JSON.stringify(result.value));return result.value;
   };
   const scope=join(root,'scope.json');
-  await writeFile(scope,JSON.stringify({origin,projectId:randomUUID(),pageId:randomUUID(),instanceId:'archive-fixture',targetThreadId:'archive-thread',role:'interface-design'}));
-  const plugin=async args=>JSON.parse((await run(process.execPath,[pluginScript,'--scope',scope,'--call',
+  await writeFile(scope,JSON.stringify({origin,mode:'canvas'}));
+  const plugin=async args=>JSON.parse((await run(process.execPath,[pluginScript,'--canvas-config',scope,'--call',
    JSON.stringify({name:'layerscene_open_skill_results',arguments:args})],{windowsHide:true})).stdout);
   return {origin,call,ok,plugin,close};
  }

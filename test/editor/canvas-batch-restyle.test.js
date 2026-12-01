@@ -27,9 +27,9 @@ async function fixture(t,{recursive=true}={}){
  }
  const canvas=new URL(origin);canvas.searchParams.set('canvas',randomUUID());
  const scope=join(root,'test-scope.json');
- await writeFile(scope,JSON.stringify({origin,projectId:randomUUID(),pageId:randomUUID(),instanceId:'fixture-instance',targetThreadId:'fixture-thread',role:'interface-design'}));
+ await writeFile(scope,JSON.stringify({origin,mode:'canvas'}));
  async function plugin(args,name='layerscene_batch_restyle'){
-  const {stdout}=await runFile(process.execPath,[script,'--scope',scope,'--call',JSON.stringify({name,arguments:args})],{windowsHide:true});
+  const {stdout}=await runFile(process.execPath,[script,'--canvas-config',scope,'--call',JSON.stringify({name,arguments:args})],{windowsHide:true});
   return JSON.parse(stdout);
  }
  const artifact=async(path,bytes)=>{await mkdir(dirname(path),{recursive:true});await writeFile(path,bytes);return {path,sha256:sha256(await readFile(path))};};

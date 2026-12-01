@@ -3,7 +3,7 @@ import {readdir} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,join,relative,sep} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {restyleId,validRestyleStem} from './canvas-restyle.js';
-import {readRows} from './canvas-component-observation.js';
+import {isComponentProductionList,readRows} from './canvas-component-observation.js';
 import {imageLimit,imageName,localPath,readSource,sourceDirectory,textLimit,validId,validateCanvasImageName} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
 
@@ -154,8 +154,11 @@ export function createCanvasSkillResults(service,observation,componentProduction
   const canonicalNames=fileStem?[`${fileStem}(组件列表).md`,`${fileStem}-${extension}(组件列表).md`,
    `${fileStem}-${extension}-${source.sha256?.slice(0,12)}(组件列表).md`]:[];
   const confirmedLists=authority?.confirmation.entries.filter(item=>item.revision===authority.listVersion)??[];
-  const confirmedList=confirmedLists.find(item=>source&&equalPath(dirname(item.component_list_path),dirname(source.path))&&
-   canonicalNames.includes(basename(item.component_list_path)))??confirmedLists.find(item=>equalPath(item.component_list_path,authority.listPath));
+  const matchingFrozen=source&&confirmedLists.filter(item=>canonicalNames.some(name=>
+   isComponentProductionList(join(dirname(source.path),name),item.component_list_path)));
+  const confirmedList=matchingFrozen?.find(item=>equalPath(item.component_list_path,authority.listPath))??
+   (matchingFrozen?.length===1?matchingFrozen[0]:null)??confirmedLists.find(item=>source&&equalPath(dirname(item.component_list_path),dirname(source.path))&&
+    canonicalNames.includes(basename(item.component_list_path)))??confirmedLists.find(item=>equalPath(item.component_list_path,authority.listPath));
   const originalList=confirmedList?await file('list',{path:confirmedList.component_list_path,sha256:confirmedList.component_list_sha256},'available'):null;
   const canLink=!!(source?.status==='available'&&originalList?.status==='available'&&authority);
   return {id:restyleId(['components',recordPath??directory,list?.path]),skill:'black-white-pair-ui-assets',title:source?basename(source.path):basename(directory),

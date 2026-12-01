@@ -29,10 +29,10 @@ description: 用户在 Codex 聊天中选中 @叠境，打开叠境工程或界�
 
 ## 制作组件并查看结果
 
-1. 根据当前右侧画布或用户给出的完整组件定位调用 `layerscene_component_production` 的 `action:"prepare"`。默认采用点选组件或所选清单的全部成员。仅在用户明确限定范围时传 `componentIds`。核对返回的具体图片、权威清单修订和成员。
-2. 按 `black-white-pair-ui-assets` 核对局部、输出类型、制作方法和停止条件，沿原 skill 校验清单、确认实际范围和预算、冻结具体局部参考与单件规格。整份清单可以直接作为运行清单。只制作部分成员时按已确认范围冻结派生五列清单，保持实际字段与顺序，仅按需重编号。原 skill 的确认回执须绑定权威清单与实际运行清单的路径、摘要和同一修订。
+1. 根据当前右侧画布或用户给出的完整组件定位调用 `layerscene_component_production` 的 `action:"prepare"`。默认采用点选组件或所选清单的全部成员。仅在用户明确限定范围时传 `componentIds`。核对返回的具体图片、权威清单修订和成员。`target.authorityListPath` 是源图同级的权威清单，用于画布观察与后续修订。`target.listPath` 是权威清单目录下 `.layerscene-component-lists` 中按原字节冻结的本修订清单，用于原 skill 的确认与执行。
+2. 按 `black-white-pair-ui-assets` 核对局部、输出类型、制作方法和停止条件，沿原 skill 校验清单、确认实际范围和预算、冻结具体局部参考与单件规格。按整份清单制作时，用 `target.listPath` 生成原 skill 的确认回执并初始化。只制作部分成员时按已确认范围冻结派生五列清单，保持实际字段与顺序，仅按需重编号；确认回执包含 `target.listPath` 与实际运行清单的路径、摘要和同一修订。
 3. 确认后使用原 skill 初始化图级切图目录。首次预留前调用 `action:"start"`，传入 `prepare` 的原 `target` 和实际 `outputDirectory`。保留返回的 `requestId`。可附原 `canvasUrl` 获取 `originalPageUrl`，用于回到具体图版、清单和成员。
-4. 实际派发、原返回保存、单件审核、交付及恢复沿用原 skill。原状态变化后用 `action:"sync"` 和 `requestId` 回接。返回未知或保存中断时，保存现有完整返回对象，沿同一 attempt 核对或恢复。右侧「组件观察」可看制作状态、候选、失败原因、备用中间图和经审核交付的原 PNG，也可点「刷新制作记录」。在其他界面继续时，结果仍回原界面的具体图版和清单修订。
+4. 实际派发、原返回保存、单件审核、交付及恢复沿用原 skill。原状态变化后用 `action:"sync"` 和 `requestId` 回接。返回未知或保存中断时，保存现有完整返回对象，沿同一 attempt 核对或恢复。旧请求继续使用原确认的路径。若原 skill 报该路径上的清单已变，可在 `sync` 查看能与该修订匹配的旧字节备份；核对原确认与当前素材后才能在原路径恢复续跑。右侧「组件观察」可看制作状态、候选、失败原因、备用中间图和经审核交付的原 PNG，也可点「刷新制作记录」。在其他界面继续时，结果仍回原界面的具体图版和清单修订。
 
 ## 打开已有 skill 成果
 
@@ -66,6 +66,6 @@ description: 用户在 Codex 聊天中选中 @叠境，打开叠境工程或界�
 
 1. 核对本轮要分析的整批范围。使用右侧已完成导入的「图片导入总览」完整 URL，也可明确提供导入操作的 `importOperationId` 或列出工程中实际选择的各个 `pageId`。调用 `layerscene_batch_component_production` 的 `action:"prepare"`，传 `canvasUrl` 和本次新的 UUID `batchId`。默认逐图使用其当前选版。用户明确要求用原图、返修稿或其他已保存版本时，用 `selections` 指定对应 `pageId` 和 `sourceVersionId`。打开返回的完整 `url`，核对 `items` 的实际成员、同页复用、来源版本和缺失原因。
 2. 加载 `black-white-pair-ui-assets`，对 `workItems` 中有 `analysisTarget` 的独立图逐一检查实际源图。按原 skill 保存五列权威清单、核对真实观察和文字，完成整批识别、系列排序和去重后使用原 `validate-series`。各图通过 `layerscene_component_observation` 的 `publish` 传该图的 `analysisTarget`、清单和实际观察。总览可以打开各页的源图、清单和具体组件。修订时使用对应卡片的「复制定位」，沿原单页清单修订步骤。
-3. `state` 读取当前的 `productionTarget`。从中核对本次实际制作的各图权威清单、修订、成员和方法，通过原 skill 核对依赖、路线、逐件与整批额度和停止条件，按其规则取得用户整批确认。用同一份原 skill 确认回执初始化实际图级切图目录。首次预留前使用 `start` 传原 `batchId` 和整批实际制作的 `items`。每项传 `memberId`、该图的完整 `productionTarget` 作为 `target`、以及经原 skill 初始化的 `outputDirectory`。只识别清单的请求做到第二步。现有批次确认按原记录继续。
+3. `state` 读取当前的 `productionTarget`。从中核对本次实际制作的各图权威清单、修订、成员和方法。通过原 skill 核对依赖、路线、逐件与整批额度和停止条件，按其规则取得用户整批确认。使用各图 `productionTarget.listPath` 的冻结清单生成原 skill 整批确认回执。用同一份原 skill 确认回执初始化实际图级切图目录。首次预留前使用 `start` 传原 `batchId` 和整批实际制作的 `items`。每项传 `memberId`、该图的完整 `productionTarget` 作为 `target`、以及经原 skill 初始化的 `outputDirectory`。只识别清单的请求做到第二步。现有批次确认按原记录继续。
 4. 按原 skill 执行、审核及交付。某个目录暂不可用时核对该项，符合原依赖和预算条件的独立项可以继续。沿同一 `batchId` 和原 `items` 恢复登记；遇到结果未知，使用该项原 `requestId` 和原 attempt 核对。用 `sync` 或总览的「核对原批次」读取原记录，也可用 `sync` 提供 `memberId` 只核对一图。总览可查看候选、失败、备用图和经审核交付的原 PNG，点击组件定位到原界面的具体图版、清单修订和卡片。
 5. 从该页的「返回组件批次」回到同一总览。换聊天或重开工程后，从「组件批次」列表或原总览 URL 恢复，继续沿用已冻结的 `batchId`、各图 `requestId` 和原确认范围。新选用的视觉稿使用新的组件分析批次，已有结果保持原图版归属。

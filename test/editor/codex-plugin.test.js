@@ -70,6 +70,12 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
  const tools=await f.rpc('tools/list');
  assert.ok(tools.result.tools.some(tool=>tool.name==='layerscene_open_canvas'));
  assert.equal(tools.result.tools.some(tool=>tool.name==='layerscene_read_target'),false);
+ const production=tools.result.tools.find(tool=>tool.name==='layerscene_component_production');
+ const batch=tools.result.tools.find(tool=>tool.name==='layerscene_batch_component_production');
+ const targetSchema=production.inputSchema.properties.target;
+ assert.equal(targetSchema.properties.authorityListPath.type,'string');
+ assert.equal(targetSchema.required.includes('authorityListPath'),false);
+ assert.deepEqual(batch.inputSchema.properties.items.items.properties.target,targetSchema);
  assert.equal((await f.tool('layerscene_read_target')).isError,true);
  for(const entry of ['.mcp.json','mcp.json']){
   const base=new URL('../../plugins/layerscene/',import.meta.url);

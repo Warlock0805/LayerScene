@@ -61,9 +61,9 @@ async function fixture(t,{additionalPage=false,projectFileIO}={}){
   const canvas=new URL(current.origin),scope=join(root,'scope.json');
   const {projectId,pageId}=imported;
   for(const [key,value] of Object.entries({canvas:randomUUID(),projectId,pageId,canvasBatch:importOperationId}))canvas.searchParams.set(key,value);
-  await writeFile(scope,JSON.stringify({origin:current.origin,projectId,pageId,instanceId:'fixture-instance',targetThreadId:'fixture-thread',role:'component-production'}));
+  await writeFile(scope,JSON.stringify({origin:current.origin,mode:'canvas'}));
   const args={name:'layerscene_batch_component_production',arguments:{action,canvasUrl:canvas.href,batchId,...fields}};
-  return JSON.parse((await runFile(process.execPath,[pluginServer,'--scope',scope,'--call',JSON.stringify(args)],{windowsHide:true})).stdout);
+  return JSON.parse((await runFile(process.execPath,[pluginServer,'--canvas-config',scope,'--call',JSON.stringify(args)],{windowsHide:true})).stdout);
  }
  return {root,directory,imported,base,request,call,ok,first,second,plugin,async restart(){await close();await launch();},origin:()=>current.origin,
   prepare:()=>ok(endpoint+'/prepare',{...base,importOperationId}),state:()=>ok(endpoint+'/state?'+new URLSearchParams(base))};
@@ -81,12 +81,12 @@ async function layoutFixture(t,{missingPosition=false,thirdPage=true,thirdPageQu
    includes:'连续边框',excludes:'数字',evidence:'受控源图的矩形区域',status:'observed',observationMethod:'actual-image-review'}];
   await f.ok('/api/canvas/component-observation/publish',{target:item.analysisTarget,listPath,listSha256:sha(listing),observations});
   const fixtureDirectory=join(f.root,'layout-workflow-'+index);await mkdir(fixtureDirectory);
-  outputs.push({fixtureDirectory,outputDirectory:join(fixtureDirectory,index===1?'返修切图':'切图'),listPath,filePath:item.analysisTarget.filePath});
+  outputs.push({fixtureDirectory,outputDirectory:join(fixtureDirectory,index===1?'返修切图':'切图'),filePath:item.analysisTarget.filePath});
  }
  async function skillAction(index,action){
-  const {fixtureDirectory,outputDirectory,listPath,filePath}=outputs[index];
+  const {fixtureDirectory,outputDirectory,filePath}=outputs[index],{listPath}=ready[index].productionTarget;
   return runFile(process.env.LAYERSCENE_PYTHON??'python',['-B',workflow,skill,action,fixtureDirectory,filePath,listPath,outputDirectory,
-   ...outputs.filter((_,other)=>other!==index).map(output=>output.listPath)],{windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+   ...ready.filter((_,other)=>other!==index).map(item=>item.productionTarget.listPath)],{windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
  }
  const ready=(await f.state()).workItems;
  for(const index of outputs.keys())await skillAction(index,'initialize');
@@ -246,13 +246,13 @@ test('各图使用同一份整批确认，目录故障独立恢复，合格 PNG 
   await writeFile(listPath,list);
   await f.ok('/api/canvas/component-observation/publish',{target:item.analysisTarget,listPath,listSha256:sha(list)});
   const fixtureDirectory=join(f.root,'workflow-'+index);await mkdir(fixtureDirectory);
-  outputs.push({fixtureDirectory,outputDirectory:join(fixtureDirectory,'切图'),listPath});
+  outputs.push({fixtureDirectory,outputDirectory:join(fixtureDirectory,'切图')});
  }
  const ready=(await f.state()).workItems;
  function skillAction(index,action,wholeBatch=true){
-  const {fixtureDirectory,outputDirectory,listPath}=outputs[index],{filePath}=ready[index].productionTarget;
+  const {fixtureDirectory,outputDirectory}=outputs[index],{filePath,listPath}=ready[index].productionTarget;
   return runFile(process.env.LAYERSCENE_PYTHON??'python',['-B',workflow,skill,action,fixtureDirectory,filePath,listPath,outputDirectory,
-   ...(wholeBatch?[outputs[1-index].listPath]:[])],{windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+   ...(wholeBatch?[ready[1-index].productionTarget.listPath]:[])],{windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
  }
  const items=ready.map((item,index)=>({memberId:item.id,target:item.productionTarget,outputDirectory:outputs[index].outputDirectory}));
  const start=()=>f.ok(endpoint+'/start',{...f.base,items});
@@ -284,6 +284,12 @@ test('各图使用同一份整批确认，目录故障独立恢复，合格 PNG 
   target:synced.workItems[0].analysisTarget,listPath:prior.filePath,listSha256:sha(revised),backupPath
  });
  await f.restart();
+ const refreshed=await f.ok(endpoint+'/sync',f.base);
+ assert.deepEqual(refreshed.workItems.map(item=>item.runs[0].authorityError),[null,null]);
+ assert.deepEqual(refreshed.workItems.map(item=>item.runs[0].requestId),ids);
+ assert.deepEqual(refreshed.approval,registered.approval);
+ assert.equal(await readFile(ready[0].productionTarget.listPath,'utf8'),list);
+ assert.equal(await readFile(prior.filePath,'utf8'),revised);
  const restored=await f.plugin('state');
  assert.deepEqual(restored.workItems.map(item=>item.runs[0].requestId),ids);
  assert.equal(restored.workItems[0].list.id,next.revisionId);

@@ -97,6 +97,15 @@ function listState(project,pageId,source){
  return (project.canvasComponentLists??[]).filter(record=>record.pageId===pageId&&record.sourceVersionId===source.id&&record.sourceSha256===source.sha256);
 }
 
+export function componentProductionListPath(authorityPath,revisionId){
+ const name=basename(authorityPath),key=digest(process.platform==='win32'?name.toLowerCase():name).slice(0,16);
+ return join(dirname(authorityPath),'.layerscene-component-lists',`${key}.${revisionId}.md`);
+}
+export function isComponentProductionList(authorityPath,path){
+ const revisionId=basename(path,'.md').split('.').at(-1);
+ return idPattern.test(revisionId)&&samePath(componentProductionListPath(authorityPath,revisionId),path);
+}
+
 function visibleList(record){
  if(!record)return null;
  const {id,version,listSha256,listPath,backupPath,rows,observations,ordinaryTexts,artworkTexts}=record;
@@ -195,10 +204,23 @@ export function createCanvasComponentObservation(service,previews){
    const list=visibleList(selected);
    const listStatus=selected?(selected===latest?'current':'historical'):'not-registered';
    const listFileStatus=list?await readSource(service,list.filePath,textLimit).then(bytes=>digest(bytes)===list.listSha256?'verified':'changed').catch(()=>'unavailable'):null;
-   return {filePath,source:describe(project.id,page.id,source),list,listStatus,listFileStatus,
+   return {filePath,source:describe(project.id,page.id,source),list,listStatus,listFileStatus,authorityListPath:selected?.listPath??null,
     component:component?{...component,observation:selected.observations.find(value=>value.componentId===component.id)??null}:null,
     target:{projectId:project.id,pageId:page.id,sourceVersionId:source.id,sourceSha256:source.sha256,filePath,
      baseRevisionId:selected?.id??null,baseListSha256:selected?.listSha256??null,componentId:component?.id??null}};
+  },
+  async verifiedPreviousList(target){
+   const {projectId,pageId,sourceVersionId,sourceSha256,revisionId,listPath,listVersion,listSha256}=target;
+   const project=await service.readCanvasProject(projectId);
+   const record=listState(project,pageId,{id:sourceVersionId,sha256:sourceSha256}).find(record=>
+    record.id===revisionId&&record.version===listVersion&&record.listSha256===listSha256&&samePath(record.listPath,listPath));
+   if(!record?.backupPath)return null;
+   const current=await readSource(service,listPath,textLimit).catch(()=>null);
+   if(current&&digest(current)===listSha256)return null;
+   await sourceBytes(target.filePath,sourceSha256);
+   const backup=await realpath(record.backupPath);
+   if(!samePath(backup,record.backupPath)||digest(await readSource(service,backup,textLimit))!==listSha256)return null;
+   return backup;
   },
   async registerHistorical({projectId,pageId,sourceVersionId,sourcePath,sourceSha256,listPath,listSha256,listVersion,materialsRoot}){
    return service.protectHistoryDuring(projectId,async()=>{

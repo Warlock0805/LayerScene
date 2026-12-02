@@ -1,17 +1,21 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
 import {createEditorServer} from '../../src/editor/server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const exec=promisify(execFile);
 const skill=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
+const pluginEntry=fileURLToPath(new URL('../../plugins/layerscene/server.mjs',import.meta.url));
 const list='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n'+
  '| C01 | 设置图标 | 包含方形底板，排除相邻文字。 | 透明PNG | settings-icon |\n'+
  '| C02 | 返回图标 | 包含箭头底板，排除箭头文字。 | 透明PNG | return-icon |\n'+
@@ -58,7 +62,12 @@ test('只有制作确认可领取，同一确认的重复点击只形成一个�
  entry=await f.approve(entry,'production',['C02','C03'],1);
  const [one,two]=await Promise.all([f.ok(`${f.production}/dispatch`,ref()),f.ok(`${f.production}/dispatch`,ref())]);
  assert.deepEqual(one.dispatch,two.dispatch);
- const claims=await Promise.all([f.ok(`${f.production}/claim`,ref()),f.ok(`${f.production}/claim`,ref())]);
+ const config=join(f.root,'plugin.json');
+ await writeFile(config,JSON.stringify({origin:f.origin,mode:'canvas'}));
+ const arguments_={batchId:f.batch.id,action:'claim',...ref()};
+ const mcp=exec(process.execPath,[pluginEntry,'--canvas-config',config,'--call',
+  JSON.stringify({name:'layerscene_batch_component_assets',arguments:arguments_})]).then(({stdout})=>JSON.parse(stdout));
+ const claims=await Promise.all([f.ok(`${f.production}/claim`,ref()),mcp]);
  assert.equal(claims.filter(result=>result.mayStart).length,1);
  assert.deepEqual(claims[0].scope.componentIds,['C02','C03']);
  assert.equal(claims[0].scope.callLimit,1);

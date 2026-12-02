@@ -10,7 +10,7 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
-const workbenchModules=['canvas-component-observation','batch-workbench-list-review','batch-workbench-style','batch-workbench-resume','batch-workbench'];
+const workbenchModules=['canvas-component-observation','batch-workbench-list-review','batch-workbench-host','batch-workbench-style','batch-workbench-resume','batch-workbench'];
 const markdown=[
  '| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |',
  '| --- | --- | --- | --- | --- |',

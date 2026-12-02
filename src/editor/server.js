@@ -61,6 +61,7 @@ import {createCanvasAssembly} from './canvas-assembly.js';
 import {createCanvasBatchLayout} from './canvas-batch-layout.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
 import {createBatchWorkbench} from './batch-workbench.js';
+import {createBatchWorkbenchExecution} from './batch-workbench-execution.js';
 import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
 import {createCanvasBatchExports} from './canvas-batch-export.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
@@ -91,6 +92,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasBatchLayout=createCanvasBatchLayout(service,canvasComponentBatches,canvasComponentProduction,canvasAssembly);
   root=service.root;
   const batchWorkbench=createBatchWorkbench(service,join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.batch-workbench'));
+  const batchWorkbenchExecution=createBatchWorkbenchExecution(service,batchWorkbench);
   const batchWorkbenchStyle=createBatchWorkbenchStyle(service,batchWorkbench,canvasRestyles);
   const batchWorkbenchResume=createBatchWorkbenchResume(service,batchWorkbench,canvasRestyles,canvasComponentProduction);
   if(dataLocation){
@@ -1302,6 +1304,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
       staticFiles['/batch-workbench-style.js']='batch-workbench-style.js';
       staticFiles['/batch-workbench.js']='batch-workbench.js';
+      staticFiles['/batch-workbench-host.js']='batch-workbench-host.js';
       staticFiles['/batch-workbench-resume.js']='batch-workbench-resume.js';
       staticFiles['/batch-workbench-list-review.js']='batch-workbench-list-review.js';
       staticFiles['/batch-workbench.css']='batch-workbench.css';
@@ -1567,6 +1570,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(workbenchImage&&req.method==='GET'){
         const {bytes,mime}=await batchWorkbench.image(workbenchImage[1],workbenchImage[2]);
         return send(200,bytes,mime);
+      }
+      const workbenchExecution=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/chat-execution(?:\/(claim|host|receipt))?$/);
+      if(workbenchExecution){
+        const [,id,action]=workbenchExecution;
+        if(!action&&req.method==='GET')return send(200,await batchWorkbenchExecution.read(id));
+        if(action&&req.method==='POST')return send(200,await batchWorkbenchExecution[action](id,body));
       }
       const workbenchResume=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/resume(?:\/([^/]+)\/(image|list))?$/);
       if(workbenchResume){

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>叠境批次工作台</title>
+<style>
+ :root{color-scheme:light dark;font-family:system-ui,sans-serif}
+ body{margin:0;min-height:100vh;display:flex;flex-direction:column}
+ #workbench{flex:1;border:0;width:100%;min-height:75vh}
+ #panel-message{padding:8px 14px;font-size:13px}
+ #panel-message a{margin-inline-start:10px}
+</style>
+<body>
+ <div id="panel-message"><span id="panel-status" role="status">正在连接工作台…</span><a id="standalone" target="_blank" rel="noopener">打开工作台</a></div>
+ <iframe id="workbench" title="叠境批次工作台" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"></iframe>
+ <script>
+ const origin=/* 本机编辑器地址 */ null;
+ const frame=document.getElementById('workbench'),status=document.getElementById('panel-status'),fallback=document.getElementById('standalone');
+ const pending=new Map(),running=new Set();
+ const idPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ let id=0,canSend=false,frameReady=false,activeUrl,startTimer;
+
+ function post(data){window.parent.postMessage({jsonrpc:'2.0',...data},'*');}
+ function request(method,params){
+  const next=++id;
+  return new Promise((resolve,reject)=>{
+   const timeout=setTimeout(()=>{pending.delete(next);reject(new Error('宿主响应超时'));},10000);
+   pending.set(next,{resolve,reject,timeout});
+   post({id:next,method,params});
+  });
+ }
+ async function tool(name,args){
+  const result=await request('tools/call',{name,arguments:args});
+  if(result?.isError||!result?.structuredContent)throw new Error(result?.content?.[0]?.text||'原批次请求待核对');
+  return result.structuredContent;
+ }
+ function show(message){
+  status.textContent=message;
+  fallback.hidden=!message;
+  document.getElementById('panel-message').hidden=!message;
+ }
+ function open(value){
+  const address=new URL(value?.url??'/batch-workbench',origin);
+  if(address.origin!==origin||address.pathname!=='/batch-workbench'||address.username||address.password)return;
+  if(address.href===activeUrl)return;
+  activeUrl=address.href;
+  frameReady=false;
+  fallback.href=activeUrl;
+  clearTimeout(startTimer);
+  startTimer=setTimeout(()=>show('当前宿主未显示嵌入的工作台。'),4000);
+  frame.src=activeUrl;
+ }
+ function recognizeFrame(){
+  if(!frameReady)return;
+  if(!canSend){show('当前宿主未提供原生聊天消息能力。');return;}
+  show('');
+  frame.contentWindow.postMessage({type:'layerscene/workbench-native-ready'},origin);
+ }
+ async function confirm({batchId,kind,approvalId}){
+  if(!canSend||kind!=='sample'||!idPattern.test(batchId)||!idPattern.test(approvalId)||running.has(approvalId))return;
+  running.add(approvalId);
+  show('正在提交已确认任务…');
+  try{
+   const {dispatch}=await tool('layerscene_claim_batch_execution',{batchId,kind,approvalId});
+   if(!dispatch){show('这项确认已有请求，请核对原工作记录。');return;}
+   let stage='unknown';
+   try{
+    const outcome=await request('ui/message',{role:'user',content:[{type:'text',text:dispatch.prompt}],
+     _meta:{'openai/message':{target:'active',send:true}}});
+    if(outcome&&typeof outcome==='object'&&!Array.isArray(outcome)){
+     if(outcome.isError===true)stage='rejected';
+     else if(outcome.isError===undefined||outcome.isError===false)stage='accepted';
+    }
+   }catch{}
+   const saved=await tool('layerscene_note_batch_execution',{batchId,requestId:dispatch.requestId,authorization:dispatch.authorization,stage});
+   const entry=saved.requests.find(item=>item.requestId===dispatch.requestId);
+   if(!entry)throw new Error('找不到原请求回执');
+   show(({accepted:'宿主已接受请求，等待原聊天回执。',rejected:'宿主拒绝发送，请查看原请求。',unknown:'原请求发送结果待核对。'})[entry.sendState]);
+  }catch(error){show(error.message);}
+  finally{running.delete(approvalId);}
+ }
+ window.addEventListener('message',event=>{
+  const message=event.data;
+  if(event.source===frame.contentWindow&&event.origin===origin){
+   if(message?.type==='layerscene/workbench-ready'){
+    clearTimeout(startTimer);
+    frameReady=true;
+    recognizeFrame();
+   }else if(message?.type==='layerscene/workbench-confirm'&&typeof message.approvalId==='string')confirm(message);
+   return;
+  }
+  if(event.source!==window.parent||message?.jsonrpc!=='2.0')return;
+  if(message.method==='ui/notifications/tool-result'){
+   open(message.params?.structuredContent??message.params?.result?.structuredContent);
+   return;
+  }
+  if(message.method==='ui/resource-teardown'){
+   clearTimeout(startTimer);
+   for(const {timeout,reject} of pending.values()){clearTimeout(timeout);reject(new Error('工作台已关闭'));}
+   pending.clear();
+   post({id:message.id,result:{}});
+   return;
+  }
+  const waiting=pending.get(message.id);
+  if(!waiting)return;
+  pending.delete(message.id);
+  clearTimeout(waiting.timeout);
+  if(message.error)waiting.reject(new Error(message.error.message));
+  else waiting.resolve(message.result);
+ });
+
+ request('ui/initialize',{appInfo:{name:'layerscene-batch-workbench',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
+  canSend=result?.hostCapabilities?.message?.text!=null;
+  post({method:'ui/notifications/initialized',params:{}});
+  if(!activeUrl)open();
+  else recognizeFrame();
+ }).catch(error=>{show(error.message);if(!activeUrl)open();});
+ </script>
+</body>
+</html>

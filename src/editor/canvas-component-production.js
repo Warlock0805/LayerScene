@@ -82,6 +82,15 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    throw unavailable(`原组件制作记录待核对：${detail??(error.code==='ENOENT'?'当前 Python 或原 skill 不可用。':'请核对原 skill 安装和原账本目录。')}`);
   }
  }
+ async function validateList(path){
+  try{
+   const python=await service.workflowRuntime.imagePython();
+   await exec(python,['-B',join(skillDirectory,'scripts','workflow_guard.py'),'validate-list',path],
+    {timeout:35000,windowsHide:true,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+  }catch(error){
+   throw service.editError('原 skill 无法校验五列清单：'+(error.stderr?.trim()||'请核对原 skill 与 Python 运行环境。'),409);
+  }
+ }
  async function frozenListPath(list,authorityListPath){
   const path=componentProductionListPath(authorityListPath,list.id),folder=dirname(path);
   try{
@@ -248,5 +257,5 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    sourceSha256:target.sourceSha256,listSha256:target.listSha256,contractSha256:record.contractSha256,
    requestId,artifactId,path:artifact.path,recordPath:artifact.recordPath,phase:artifact.phase,attemptId:artifact.attemptId,sha256:artifact.sha256}};
  }
- return {prepare,prepareFromObservation,start,sync,state,image,delivery,readAuthority,registerHistorical};
+ return {prepare,prepareFromObservation,start,sync,state,image,delivery,readAuthority,validateList,registerHistorical};
 }

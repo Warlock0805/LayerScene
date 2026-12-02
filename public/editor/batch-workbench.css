@@ -76,6 +76,35 @@
 .batch-member details { margin-top: 8px; }
 .batch-source-list { list-style: none; padding: 0; margin: 8px 0 0; }
 .batch-source-list li { padding: 8px 0; border-top: 1px solid #3b445d; }
+.batch-observation { margin-top: 16px; }
+.batch-observation .canvas-observation-picture { margin: 12px auto; }
+#batch-resume-version .batch-observation .canvas-observation-box {
+  margin: 0;
+  touch-action: none;
+}
+.batch-observation .canvas-observation-box[aria-pressed=true] { cursor: move; }
+.batch-observation .canvas-observation-box[aria-pressed=true]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  border: solid #fff6af;
+  border-width: 0 2px 2px 0;
+  cursor: nwse-resize;
+}
+.batch-observation .canvas-observation-box[data-status=pending] { border-style: dashed; }
+.batch-observation-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 0 12px;
+}
+.batch-observation-edit, #batch-observation-plan, #batch-observation-text-editor {
+  border-top: 1px solid #3b445d;
+  margin-top: 14px;
+  padding-top: 12px;
+}
 #batch-style { margin-bottom: 18px; }
 .batch-style-content { display: grid; gap: 16px; }
 .batch-style-content input:not([type=checkbox]) { display: block; margin: 7px 0 14px; }

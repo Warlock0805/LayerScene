@@ -6,6 +6,8 @@ import {isAuthorityListPath,readRows} from './canvas-component-observation.js';
 import {imageLimit,imageName,localPath,readSource,sourceDirectory,textLimit,validId} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {visualPageState} from './page-state.js';
+import {confirmListReview,describeReviewRow,listReview,prepareBoundaryRevision,registeredReview,replaceAuthorityList,reviewVersion,
+ saveListObservation,saveListTexts,validateAuthorityRevision} from './batch-workbench-list-review.js';
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const jsonLimit=32*1024*1024;
@@ -16,22 +18,18 @@ const imageVersionPattern=/^(?:references[/\\][0-9a-f-]+\.(?:png|jpe?g|webp)|vis
 const listKey=(itemId,basisId)=>`${itemId}:${basisId??'original'}`;
 const rowFields={name:'组件名称',description:'组件描述',outputType:'输出类型',englishName:'组件英文名'};
 
-function describeRow(row){
- const boundary=/不包含|不包括|不含|不纳入|排除|包含|包括/g;
- const clauses=[...row.description.matchAll(boundary)];
- const scope={includes:[],excludes:[]};
- for(const [index,match] of clauses.entries()){
-  const text=row.description.slice(match.index+match[0].length,clauses[index+1]?.index).split(/[。；;\n]/,1)[0]
-   .replace(/^[：:\s]+|[，,、。\s]+$/g,'');
-  if(text)scope[['包含','包括'].includes(match[0])?'includes':'excludes'].push(text);
- }
- return {...row,includes:scope.includes.join('；')||null,excludes:scope.excludes.join('；')||null};
-}
-
 export function createBatchWorkbenchResume(service,workbench,canvasRestyles,production){
  const fail=(message,status=400)=>service.editError(message,status);
  const path=value=>localPath(service,value);
  const entryOf=(batch,id)=>batch.resume?.entries.find(entry=>entry.id===id);
+ const revisions=new Map();
+
+ async function exclusiveRevision(path,action){
+  const key=process.platform==='win32'?path.toLowerCase():path;
+  const current=(revisions.get(key)??Promise.resolve()).catch(()=>{}).then(action);
+  revisions.set(key,current);
+  try{return await current;}finally{if(revisions.get(key)===current)revisions.delete(key);}
+ }
 
  async function file(value,limit,root){
   const filePath=path(value),bytes=await readSource(service,filePath,limit,root);
@@ -117,16 +115,23 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    Object.entries(rowFields).every(([field,column])=>row[field]===member.row[column]))?.id);
   if(!componentIds.length||componentIds.some(id=>!id)||new Set(componentIds).size!==componentIds.length)
    throw fail('原制作契约的成员与五列清单待核对。',409);
+  const positions=authority.members.flatMap(({position},index)=>{
+   const box=position?.referenceBBox;
+   return usableText(position?.evidence)&&Array.isArray(box)&&box.length===4&&box.every(Number.isInteger)&&
+    box[0]>=0&&box[1]>=0&&box[0]<box[2]&&box[1]<box[3]&&box[2]<=basis.width&&box[3]<=basis.height?
+    [{componentId:componentIds[index],...position}]:[];
+  });
   let confirmationRecord;
   if(evidence.confirmationPath){
    const source=await readJson(evidence.confirmationPath,root);
    if(!isDeepStrictEqual(receipt,source.value))throw fail('原确认回执与制作契约中的回执不一致。',409);
    confirmationRecord=source.record;
   }
-  return {...evidence,record,...(confirmationRecord?{confirmationRecord}:{}),revision:authority.listVersion,
+  return {...evidence,record,...(confirmationRecord?{confirmationRecord}:{}),revision:authority.listVersion,positions,
    contractSha256:authority.contractSha256,sourcePath:authority.sourcePath,listPath:authority.listPath,productionListSha256:authority.listSha256,
    confirmation:{actor:receipt.actor,evidence:receipt.evidence_ref,confirmedAt:new Date(receipt.confirmed_at*1000).toISOString(),
-    confirmationId:receipt.confirmation_id,componentIds,callLimit:authority.summary.call_limit}};
+    confirmationId:receipt.confirmation_id,componentIds,callLimit:authority.summary.call_limit,
+    phaseCallLimits:authority.summary.phase_call_limits,routingPolicy:authority.route}};
  }
 
  function visualEvidence(input){
@@ -180,24 +185,30 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
  async function showList(batch,entry,visual){
   if(!await matches(entry.original,imageLimit,batch.scope.sourceRoot))return changed(entry,'批次原图的登记版本已变化或暂不可读。');
   if(!await matches(entry.basis,imageLimit))return changed(entry,'该清单的登记依据图已变化或暂不可读。');
-  if(!await matches(entry.artifact,textLimit))return changed(entry,'登记清单的原文件已变化或暂不可读，请核对当前版本。');
+  if(!await matches({...entry.artifact,path:entry.backupPath??entry.artifact.path},textLimit))
+   return changed(entry,'登记清单的原文件已变化或暂不可读，请核对当前版本。');
   if(visual&&visual.status!=='adopted')return changed(entry,'请先核对并采用这份清单所对应的效果图。');
   if(!entry.canonical)return changed(entry,'请核对原 skill 在所选依据图同级保存的权威组件清单。');
   const current=batch.resume.lists[listKey(entry.itemId,entry.basisId)]===entry.id;
-  if(entry.confirmation)return {...entry,status:'confirmed',current,canConfirm:!current};
+  if(entry.confirmation)return {...entry,status:'confirmed',current,canConfirm:!current&&!entry.backupPath};
   if(entry.provenance?.confirmation){
    const {record,confirmationRecord,confirmation,sourcePath,listPath}=entry.provenance;
    if(await matches(record,jsonLimit)&&(!confirmationRecord||await matches(confirmationRecord,jsonLimit))&&
-    await matches({...entry.basis,path:sourcePath},imageLimit)&&await matches({path:listPath,sha256:entry.provenance.productionListSha256},textLimit))
-    return {...entry,confirmation,status:'confirmed',current,canConfirm:!current};
-   return {...entry,status:'pending',proofStatus:'changed',reason:'原 skill 的清单确认凭据已变化，请核对登记范围。',canConfirm:true};
+    await matches({...entry.basis,path:sourcePath},imageLimit)&&
+    await matches({path:pathEqual(listPath,entry.artifact.path)?entry.backupPath??listPath:listPath,sha256:entry.provenance.productionListSha256},textLimit))
+    return {...entry,confirmation,status:'confirmed',current,canConfirm:!current&&!entry.backupPath};
+   return {...entry,status:'pending',proofStatus:'changed',reason:'原 skill 的清单确认凭据已变化，请核对登记范围。',canConfirm:!entry.backupPath};
   }
-  return {...entry,status:'pending',canConfirm:true};
+  return {...entry,status:'pending',canConfirm:!entry.backupPath};
  }
  async function inspect(batch){
   const saved=batch.resume?.entries??[],visuals=new Map();
   await Promise.all(saved.filter(entry=>entry.kind==='visual').map(async entry=>visuals.set(entry.id,await showVisual(batch,entry))));
-  const entries=await Promise.all(saved.map(entry=>entry.kind==='visual'?visuals.get(entry.id):showList(batch,entry,visuals.get(entry.basisId))));
+  const entries=await Promise.all(saved.map(async entry=>{
+   if(entry.kind==='visual')return visuals.get(entry.id);
+   const result=await showList(batch,entry,visuals.get(entry.basisId));
+   return {...result,review:listReview(entry)};
+  }));
   const items=batch.items.map(item=>{
    const basisId=batch.resume?.visuals[item.id]??null,active=visuals.get(basisId);
    const candidates=entries.filter(entry=>entry.itemId===item.id);
@@ -246,18 +257,26 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    throw fail('请从同一素材的登记版本中选择清单依据图。',409);
   const basis=selected?.artifact??original,evidence=listEvidence(input.evidence);
   const {file:artifact,bytes}=await file(input.filePath,textLimit);
+  if(pathEqual(resume.pendingListRevision?.entry.artifact.path,artifact.path))
+   throw fail('这份权威清单有待恢复的修订，请先重试原修订。',409);
   const previous=resume.entries.find(entry=>entry.itemId===item.id&&entry.kind==='list'&&entry.basisId===basisId&&pathEqual(entry.artifact.path,artifact.path)&&
    entry.artifact.sha256===artifact.sha256);
-  if(previous&&!evidence)return false;
-  const rows=readRows(service,bytes).map(describeRow);
+  if(previous&&!evidence&&input.observations===undefined&&input.ordinaryTexts===undefined)return false;
+  const rows=readRows(service,bytes).map(describeReviewRow);
   const canonical=isAuthorityListPath(basis.path,artifact.path)&&
    pathEqual(join(await realpath(dirname(artifact.path)),basename(artifact.path)),await realpath(artifact.path));
-  const entry={id:previous?.id??randomUUID(),kind:'list',itemId:item.id,original,basisId,basis,artifact,evidence,rows,canonical,
+  const entry={...previous,id:previous?.id??randomUUID(),kind:'list',itemId:item.id,original,basisId,basis,artifact,evidence,rows,canonical,
    ...(previous?.confirmation?{confirmation:previous.confirmation}:{})};
   if(canonical&&evidence){
    try{entry.provenance=await productionProof(evidence,basis,artifact,rows);}
    catch(error){entry.reason=error.status?error.message:'原组件清单确认凭据暂不可核对。';}
-  }else entry.reason=canonical?'缺少原清单确认凭据，请核对成员和拆分范围。':'该清单与所选依据图的同级文件关联待核对。';
+  }else if(!previous)entry.reason=canonical?'缺少原清单确认凭据，请核对成员和拆分范围。':'该清单与所选依据图的同级文件关联待核对。';
+  if(selected){
+   const adopted=await showVisual(record,selected);
+   if((input.observations!==undefined||input.ordinaryTexts!==undefined)&&adopted.status!=='adopted')
+    throw fail('请先采用要观察的确切图版。',409);
+  }
+  registeredReview(service,entry,input);
   if(previous){
    if(isDeepStrictEqual(previous,entry)||previous.provenance?.confirmation&&!entry.provenance?.confirmation)return false;
    resume.entries[resume.entries.indexOf(previous)]=entry;
@@ -267,6 +286,9 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
   return true;
  }
  async function confirmList(record,entry,input){
+  if(entry.backupPath)throw fail('请打开本图版的当前清单进行确认。',409);
+  if(record.resume.pendingListRevision?.entry.parentListId===entry.id)
+   throw fail('此图版已有待恢复的清单修订，请先重试原修订。',409);
   const visual=entry.basisId?await showVisual(record,entryOf(record,entry.basisId)):null;
   const current=await showList(record,entry,visual);
   const ids=input.componentIds;
@@ -293,6 +315,67 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
   record.resume.visuals[entry.itemId]=entry.id;
   return true;
  }
+ async function reviewTarget(record,input){
+  const entry=entryOf(record,input.entryId);
+  if(entry?.kind!=='list')throw fail('请选择此批次所登记的五列清单。',404);
+  if(input.sha256!==entry.artifact.sha256||input.sourceSha256!==entry.basis.sha256||input.reviewVersion!==reviewVersion(entry))
+   throw fail('图版、清单版本或观察记录已有变化，请重新打开后核对。',409);
+  if(record.resume.pendingListRevision?.entry.parentListId===entry.id)
+   throw fail('此图版已有待恢复的清单修订，请先重试原修订。',409);
+  const visual=entry.basisId?await showVisual(record,entryOf(record,entry.basisId)):null;
+  const current=await showList(record,entry,visual);
+  if(current.status!=='confirmed'&&!current.canConfirm)throw fail(current.reason,409);
+  if(record.resume.entries.some(value=>value.parentListId===entry.id))
+   throw fail('这份清单已有后续修订，请打开同一图版的当前清单。',409);
+  return entry;
+ }
+ async function saveObservation(record,input){
+  return saveListObservation(service,await reviewTarget(record,input),input);
+ }
+ async function saveTexts(record,input){
+  return saveListTexts(service,await reviewTarget(record,input),input.ordinaryTexts);
+ }
+ async function approveReview(record,input){
+  const entry=await reviewTarget(record,input);
+  if(!confirmListReview(service,entry,input))return false;
+  record.resume.lists[listKey(entry.itemId,entry.basisId)]=entry.id;
+  return true;
+ }
+ async function finishBoundary(record,recoverOnly){
+  const prepared=record.resume?.pendingListRevision;
+  if(!prepared)return false;
+  const entry=entryOf(record,prepared.entry.parentListId);
+  const written=await replaceAuthorityList(service,entry,prepared,recoverOnly).catch(error=>{if(!recoverOnly)throw error;return false;});
+  if(!written)return false;
+  entry.backupPath=prepared.backupPath;
+  record.resume.entries.push(prepared.entry);
+  record.resume.lists[listKey(entry.itemId,entry.basisId)]=prepared.entry.id;
+  delete record.resume.pendingListRevision;
+  return true;
+ }
+ async function reviseBoundaries(id,input){
+  const batch=await workbench.read(id),entry=entryOf(batch,input.entryId);
+  if(entry?.kind!=='list')throw fail('请选择本批次所登记的五列清单。',404);
+  return exclusiveRevision(entry.artifact.path,async()=>{
+   const requestDigest=digest(JSON.stringify([input.entryId,input.sha256,input.sourceSha256,input.reviewVersion,
+    input.componentId,input.includes,input.excludes]));
+   const prepared=await workbench.updateWorkflow(id,async record=>{
+    if(record.resume.entries.some(value=>value.parentListId===input.entryId&&value.revisionRequestDigest===requestDigest))return false;
+    if(record.resume.pendingListRevision){
+     if(record.resume.pendingListRevision.requestDigest===requestDigest)return false;
+     throw fail('已有待恢复的清单修订，请先重试原修订。',409);
+    }
+    const target=await reviewTarget(record,input);
+    const revision=await prepareBoundaryRevision(service,target,input);
+    if(!revision)return false;
+    await validateAuthorityRevision(service,revision,production.validateList);
+    revision.entry.revisionRequestDigest=requestDigest;
+    record.resume.pendingListRevision={...revision,requestDigest};
+    return true;
+   });
+   return inspect(prepared.resume.pendingListRevision?await workbench.updateWorkflow(id,record=>finishBoundary(record,false)):prepared);
+  });
+ }
  return {
   adoptVerifiedVisual(record,visual){
    const resume=record.resume??={entries:[],visuals:{},lists:{}};
@@ -302,16 +385,23 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    resume.visuals[visual.itemId]=entry.id;
    return entry;
   },
-  async read(id){return inspect(await workbench.read(id));},
+  async read(id){
+   const batch=await workbench.read(id),pending=batch.resume?.pendingListRevision;
+   if(!pending)return inspect(batch);
+   return exclusiveRevision(pending.entry.artifact.path,async()=>
+    inspect(await workbench.updateWorkflow(id,record=>finishBoundary(record,true))));
+  },
   async update(id,input){
-   const operation=input?.action==='register'?register:input?.action==='confirm'?confirm:null;
+   if(input?.action==='revise-boundaries')return reviseBoundaries(id,input);
+   const operation=new Map([['register',register],['confirm',confirm],['save-observation',saveObservation],
+    ['save-texts',saveTexts],['confirm-review',approveReview]]).get(input?.action);
    if(!operation)throw fail('请选择登记成果或确认登记版本。');
    return inspect(await workbench.updateWorkflow(id,record=>operation(record,input)));
   },
   async artifact(id,entryId,kind){
    const batch=await workbench.read(id),entry=entryOf(batch,entryId);
    if(!entry||entry.kind!==kind)throw fail('该成果不在此批次的登记范围。',404);
-   const visual=kind==='visual',result=await file(entry.artifact.path,visual?imageLimit:textLimit);
+   const visual=kind==='visual',result=await file(entry.backupPath??entry.artifact.path,visual?imageLimit:textLimit);
    if(result.file.sha256!==entry.artifact.sha256)throw fail('登记成果的原文件已变化。',409);
    return {bytes:result.bytes,mime:visual?entry.artifact.mime:'text/plain; charset=utf-8'};
   }

@@ -243,7 +243,7 @@ test('工作台核对正式图与同名组件，并沿同一采用稿进入组�
  const scoped=await f.ok(f.restyle+'/select',{referenceId,operationId:randomUUID(),itemIds:[f.baseItem.id],finishAtVisuals:true});
  assert.equal(scoped.stage,'visuals-complete');
  const pageUI=await openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}#batch-restyle-${f.baseItem.id}-${replacement.callId}`,
-  modules:['batch-workbench-style','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
+  modules:['canvas-component-observation','batch-workbench-list-review','batch-workbench-style','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
  t.after(()=>pageUI.dispose());
  const candidate=await pageUI.waitFor(()=>pageUI.$(`#batch-restyle-${f.baseItem.id}-${replacement.callId}`));
  assert.deepEqual(candidate.querySelectorAll('img').map(img=>img.alt),['原图','候选','采用版']);

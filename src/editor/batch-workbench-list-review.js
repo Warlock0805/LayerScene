@@ -1,0 +1,240 @@
+import {createHash,randomUUID} from 'node:crypto';
+import {lstat,realpath,rename,rm,writeFile} from 'node:fs/promises';
+import {basename,dirname,join,relative} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {validateAnnotations,validateObservations} from './component-observations.js';
+import {readRows} from './canvas-component-observation.js';
+import {readSource,textLimit} from './canvas-sources.js';
+
+const boundary=/不包含|不包括|不含|不纳入|排除|包含|包括/g;
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+export function describeReviewRow(row){
+ const clauses=[...row.description.matchAll(boundary)];
+ const scope={includes:[],excludes:[]};
+ for(const [index,match] of clauses.entries()){
+  const text=row.description.slice(match.index+match[0].length,clauses[index+1]?.index).split(/[。；;\n]/,1)[0]
+   .replace(/^[：:\s]+|[，,、。\s]+$/g,'');
+  if(text)scope[['包含','包括'].includes(match[0])?'includes':'excludes'].push(text);
+ }
+ return {...row,includes:scope.includes.join('；')||null,excludes:scope.excludes.join('；')||null};
+}
+
+export const reviewListVersion=entry=>entry.listRevision??entry.provenance?.revision??1;
+export const reviewVersion=entry=>entry.review?.version??0;
+const reviewSource=entry=>({...entry.basis,id:entry.basisId??entry.original.id});
+const reviewDraft=entry=>({rows:entry.rows,version:reviewListVersion(entry),
+ basis:{pageId:entry.itemId,inputDigest:entry.artifact.sha256}});
+const usableText=(value,max=1000)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
+const validBox=([width,height],box)=>Array.isArray(box)&&box.length===4&&box.every(Number.isInteger)&&
+ box[0]>=0&&box[1]>=0&&box[0]<box[2]&&box[1]<box[3]&&box[2]<=width&&box[3]<=height;
+
+function reviewItems(entry,positions){
+ const source=reviewSource(entry),draft=reviewDraft(entry);
+ const values=positions.map(position=>{
+  const row=entry.rows.find(row=>row.id===position.componentId);
+  return {...position,sourceReferenceId:source.id,sourceSha256:source.sha256,
+   includes:row.includes??'',excludes:row.excludes??''};
+ });
+ const complete=value=>value.includes&&value.excludes&&usableText(value.evidence);
+ const observations=validateObservations({observations:values.filter(complete).map(value=>({...value,
+  status:'observed',observationMethod:'actual-image-review'}))},draft,source);
+ const pending=values.filter(value=>!complete(value));
+ const annotations=validateAnnotations({annotations:pending},draft,source).map((value,index)=>({...value,evidence:pending[index].evidence??null}));
+ return {observations,annotations};
+}
+
+export function listReview(entry){
+ const version=reviewVersion(entry),ordinaryTexts=entry.review?.ordinaryTexts??[];
+ const positions=entry.review?.positions??entry.provenance?.positions??[];
+ const {observations,annotations}=reviewItems(entry,positions);
+ const pending=entry.rows.map(row=>({componentId:row.id,
+  position:!positions.some(value=>value.componentId===row.id&&usableText(value.evidence)),
+  boundary:!row.includes||!row.excludes})).filter(value=>value.position||value.boundary);
+ return {version,listVersion:reviewListVersion(entry),observations,annotations,ordinaryTexts,pending,
+  approval:entry.review?.approval??null};
+}
+
+export function saveListObservation(service,entry,input){
+ if(!entry.rows.some(row=>row.id===input.componentId))throw service.editError('请选择当前五列清单中的组件。',409);
+ const prior=entry.review?.positions??entry.provenance?.positions??[];
+ const previous=prior.find(value=>value.componentId===input.componentId);
+ if(input.evidence!=null&&!usableText(input.evidence))throw service.editError('请填写在此图版上的实际位置观察依据。');
+ const next={componentId:input.componentId,referenceBBox:input.referenceBBox,
+  evidence:input.evidence===null?null:input.evidence?.trim()??previous?.evidence??null};
+ if(isDeepStrictEqual(previous,next))return false;
+ const positions=entry.rows.map(row=>row.id===next.componentId?next:prior.find(value=>value.componentId===row.id)).filter(Boolean);
+ reviewItems(entry,positions);
+ entry.review={...entry.review,version:reviewVersion(entry)+1,positions};
+ return true;
+}
+
+function textObservations(service,entry,values){
+ if(!Array.isArray(values)||values.length>200)throw service.editError('普通文字观察须为独立列表。');
+ const {width,height,sha256}=entry.basis;
+ return values.map(value=>{
+  const {content,classification,purpose,referenceBBox,style,evidence,z}=value??{};
+  if(!usableText(content)||!['fixed','variable','uncertain'].includes(classification)||!usableText(purpose,250)||
+   !usableText(evidence)||!validBox([width,height],referenceBBox)||z!==undefined&&(!Number.isInteger(z)||Math.abs(z)>10000)||
+   style!=null&&(typeof style!=='object'||Array.isArray(style)||!usableText(style.appearance,300)||
+    Object.keys(style).some(key=>!['appearance','fontFamily','fontSize','color','textAlign','fontWeight'].includes(key)))||
+   style==null&&classification!=='uncertain'||style?.fontFamily!==undefined&&!usableText(style.fontFamily,200)||
+   style?.fontSize!==undefined&&(!Number.isFinite(style.fontSize)||style.fontSize<1||style.fontSize>1000)||
+   style?.color!==undefined&&!/^#[\da-f]{6}$/i.test(style.color)||
+   style?.textAlign!==undefined&&!['left','center','right'].includes(style.textAlign)||
+   style?.fontWeight!==undefined&&(!Number.isInteger(style.fontWeight)||style.fontWeight<100||style.fontWeight>900))
+   throw service.editError('请核对普通文字的显示内容、原图坐标、用途、可辨认样式及实际观察依据。');
+  return {content,classification,purpose,referenceBBox,style:style??null,evidence,...(z!==undefined?{z}:{}),sourceSha256:sha256};
+ });
+}
+
+export function saveListTexts(service,entry,values){
+ const ordinaryTexts=textObservations(service,entry,values);
+ if(isDeepStrictEqual(ordinaryTexts,entry.review?.ordinaryTexts??[]))return false;
+ entry.review={...entry.review,version:reviewVersion(entry)+1,ordinaryTexts};
+ return true;
+}
+
+export function registeredReview(service,entry,input){
+ if(input.observations===undefined&&input.ordinaryTexts===undefined)return;
+ if(!entry.canonical||input.sha256!==entry.artifact.sha256||input.sourceSha256!==entry.basis.sha256)
+  throw service.editError('登记观察时须核对同级权威清单及实际依据图的原字节。',409);
+ const next={...entry.review,version:reviewVersion(entry)+1};
+ if(input.observations!==undefined){
+  if(!Array.isArray(input.observations)||input.observations.length>entry.rows.length||input.observations.some(value=>
+   !entry.rows.some(row=>row.id===value?.componentId)||!usableText(value.evidence)||
+   value.observationMethod!=='actual-image-review'||value.status!=='observed'))
+   throw service.editError('请提交与当前清单成员对应的实际图版观察。');
+  const positions=input.observations.map(({componentId,referenceBBox,evidence})=>({componentId,referenceBBox,evidence}));
+  const prior=entry.review?.positions??entry.provenance?.positions??[];
+  next.positions=[...prior.filter(value=>!positions.some(position=>value.componentId===position.componentId)),...positions];
+  reviewItems(entry,next.positions);
+ }
+ if(input.ordinaryTexts!==undefined)next.ordinaryTexts=textObservations(service,entry,input.ordinaryTexts);
+ const {version,...content}=next,{version:priorVersion,...prior}=entry.review??{};
+ if(!isDeepStrictEqual(content,prior))entry.review=next;
+}
+
+export function confirmListReview(service,entry,input){
+ const {componentIds,callLimit,attemptPolicy,intent}=input;
+ const listOnly=intent==='list-only';
+ if(!['list-only','production'].includes(intent)||!Array.isArray(componentIds)||
+  new Set(componentIds).size!==componentIds.length||componentIds.some(id=>!entry.rows.some(row=>row.id===id))||
+  !componentIds.length&&(entry.rows.length||!listOnly))
+  throw service.editError('请明确选择当前图版这份清单的成员与交付阶段。',409);
+ const chosen=entry.rows.filter(row=>componentIds.includes(row.id)),review=listReview(entry);
+ const first=attemptPolicy==='stop-on-first-failure';
+ if(!listOnly&&(review.pending.some(row=>componentIds.includes(row.componentId))||
+  chosen.some(row=>!['透明PNG','单图'].includes(row.outputType))))
+  throw service.editError('制作范围中的组件位置、边界和输出类型须先逐项核对。',409);
+ const componentCallLimits=listOnly?{}:Object.fromEntries(chosen.map(row=>[row.id,first?1:row.outputType==='单图'?4:6]));
+ const maximum=Object.values(componentCallLimits).reduce((total,value)=>total+value,0);
+ if(listOnly?(callLimit!=null&&callLimit!==0||attemptPolicy!=null):
+  !(first||attemptPolicy==='within-approved-retries')||!Number.isInteger(callLimit)||callLimit<1||callLimit>maximum)
+  throw service.editError('请核对制作调用上限与停止条件。',409);
+ const stopConditions=listOnly?['list-reviewed']:['scope-complete','call-limit','unknown-result',...(first?['first-failure']:['original-skill-stop'])];
+ const phaseCallLimits=listOnly?{}:{
+  ...(chosen.some(row=>row.outputType==='透明PNG')?{direct:1,solid:first?1:2,alpha:first?1:2}:{}),
+  ...(chosen.some(row=>row.outputType==='单图')?{single:first?1:3,recovery:first?0:1}:{})
+ };
+ const authorization={actor:'user',intent,sourcePath:entry.basis.path,sourceSha256:entry.basis.sha256,sourceVersionId:reviewSource(entry).id,
+  listPath:entry.artifact.path,listSha256:entry.artifact.sha256,listVersion:review.listVersion,listEntryId:entry.id,
+  componentIds:chosen.map(row=>row.id),componentCallLimits,callLimit:listOnly?0:callLimit,phaseCallLimits,stopConditions,
+  ...(listOnly?{}:{routingPolicy:'transparent-first-v3',attemptPolicy,
+   members:chosen.map(row=>({row,observation:review.observations.find(item=>item.componentId===row.id)}))})};
+ const {id,confirmedAt,observationVersion,...prior}=review.approval??{};
+ if(isDeepStrictEqual(prior,authorization)&&observationVersion===review.version-1)return false;
+ const approval={...authorization,id:randomUUID(),confirmedAt:new Date().toISOString(),observationVersion:review.version};
+ const approvals=[...(entry.review?.approvals??[]),approval];
+ entry.review={...entry.review,version:reviewVersion(entry)+1,approval,approvals};
+ entry.confirmation={actor:approval.actor,confirmedAt:approval.confirmedAt,componentIds:approval.componentIds,
+  evidence:listOnly?'用户在图版上确认所选清单范围':'用户在图版上确认所选组件、制作调用上限和停止条件'};
+ return true;
+}
+
+function revisedDescription(description,includes,excludes){
+ const sentences=description.match(/[^。；;]+[。；;]?/gu)??[];
+ let added=false;
+ const updated=sentences.map(sentence=>{
+  const index=sentence.search(boundary);
+  if(index<0)return sentence;
+  const prefix=sentence.slice(0,index);
+  if(added)return prefix;
+  added=true;
+  return prefix+'包含'+includes+'，排除'+excludes+'。';
+ }).join('');
+ if(added)return updated;
+ return updated+(/[。；;]$/u.test(updated)?'':'。')+'包含'+includes+'，排除'+excludes+'。';
+}
+
+export async function prepareBoundaryRevision(service,entry,input){
+ const row=entry.rows.find(row=>row.id===input.componentId);
+ if(!row)throw service.editError('请选择当前五列清单中的组件。',409);
+ const terms=['includes','excludes'].map(key=>typeof input[key]==='string'?input[key].trim():null);
+ if(terms.some(value=>!usableText(value,450)||/[\r\n。；;]|\p{Cf}/u.test(value)||value.search(boundary)>=0))
+  throw service.editError('请分别填写单行的包含和排除内容。可使用逗号连接各项。');
+ const [includes,excludes]=terms;
+ if(includes===row.includes&&excludes===row.excludes)return null;
+ const nextDescription=revisedDescription(row.description,includes,excludes);
+ const {path,sha256}=entry.artifact;
+ const bytes=await readSource(service,path,textLimit);
+ if(digest(bytes)!==sha256)throw service.editError('权威清单已变化，请核对原文件后重试。',409);
+ const source=bytes.toString('utf8');
+ const next=source.split(/(\r?\n)/).map(line=>{
+  const cells=line.split(/(?<!\\)\|/u);
+  if(cells.length!==7||cells[1].trim()!==row.id)return line;
+  cells[3]=cells[3].replace(/^(\s*).+?(\s*)$/su,(_match,before,after)=>before+nextDescription.replaceAll('|','\\|')+after);
+  return cells.join('|');
+ }).join('');
+ const revisedBytes=Buffer.from(next,'utf8'),nextSha=digest(revisedBytes),rows=readRows(service,revisedBytes).map(describeReviewRow);
+ const nextRow=rows.find(item=>item.id===row.id);
+ if(nextRow.includes!==includes||nextRow.excludes!==excludes||nextSha===sha256)
+  throw service.editError('修订后的包含和排除内容无法与五列清单对应，请核对用词和分隔。');
+ const listRevision=reviewListVersion(entry)+1;
+ const nextEntry={id:randomUUID(),kind:'list',itemId:entry.itemId,original:entry.original,basisId:entry.basisId,basis:entry.basis,
+  artifact:{path,sha256:nextSha,byteLength:revisedBytes.length},rows,canonical:true,evidence:null,parentListId:entry.id,listRevision,
+  review:{version:reviewVersion(entry)+1,positions:entry.review?.positions??entry.provenance?.positions??[],
+   ordinaryTexts:entry.review?.ordinaryTexts??[]},
+  reason:'拆分范围已修订，请核对新的五列清单和制作范围。'};
+ listReview(nextEntry);
+ return {entry:nextEntry,markdown:next,backupPath:path.slice(0,-3)+'.rev-'+reviewListVersion(entry)+'.md'};
+}
+
+export async function validateAuthorityRevision(service,revision,validateList){
+ const temporary=revision.entry.artifact.path+'.'+randomUUID()+'.tmp.md';
+ try{
+  await writeFile(temporary,revision.markdown,{flag:'wx'});
+  await validateList(temporary);
+ }catch(error){
+  if(error.status)throw error;
+  throw service.editError('无法在源图同级校验权威清单，请核对目录的写入权限。',409);
+ }finally{await rm(temporary,{force:true}).catch(()=>{});}
+}
+
+export async function replaceAuthorityList(service,previous,revision,recoverOnly=false){
+ const {path,sha256}=previous.artifact;
+ const actualFile=async()=>relative(join(await realpath(dirname(path)),basename(path)),await realpath(path))==='';
+ const current=await readSource(service,path,textLimit);
+ const currentDigest=digest(current);
+ if(currentDigest===revision.entry.artifact.sha256){
+  if(digest(await readSource(service,revision.backupPath,textLimit))!==sha256)
+   throw service.editError('原清单修订备份的字节已变化，请核对。',409);
+  return true;
+ }
+ if(recoverOnly)return false;
+ if(currentDigest!==sha256||!await actualFile())
+  throw service.editError('同级权威清单已变化，请核对当前文件后重新登记。',409);
+ const temporary=path+'.'+randomUUID()+'.tmp.md';
+ try{
+  await writeFile(temporary,revision.markdown,{flag:'wx'});
+  await writeFile(revision.backupPath,current,{flag:'wx'}).catch(error=>{if(error.code!=='EEXIST')throw error;});
+  if(!(await lstat(revision.backupPath)).isFile()||digest(await readSource(service,revision.backupPath,textLimit))!==sha256)
+   throw service.editError('原清单修订备份已被其他内容占用，请核对该版本。',409);
+  if(digest(await readSource(service,path,textLimit))!==sha256||!await actualFile())
+   throw service.editError('保存期间权威清单已变化，请重新核对。',409);
+  await rename(temporary,path);
+  return true;
+ }catch(error){
+  if(error.status)throw error;
+  throw service.editError('无法保存同级权威清单，请核对文件写入权限和当前版本。',409);
+ }finally{await rm(temporary,{force:true}).catch(()=>{});}
+}

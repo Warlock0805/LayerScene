@@ -68,6 +68,32 @@ test('MCP 可在已保存批次登记单项既有成果并直达指定待核对�
  assert.equal(f.envelopes.length,0);
 });
 
+test('样图 MCP 读取原批次，取得同一次无参考探索的唯一调用许可',async t=>{
+ const f=await fixture(t,{canvas:true});
+ const source=join(f.root,'原图.png'),promptPath=join(f.root,'样图提示词.md');
+ await Promise.all([writeFile(source,solidPng(7,6,[10,20,30,255]),'base64'),writeFile(promptPath,'保留文案和交互，使用深色铜边。')]);
+ const opened=await f.tool('layerscene_batch_workbench',{operationId:randomUUID(),files:[{filePath:source}]});
+ const {id:batchId}=opened.structuredContent.batch;
+ const request=async input=>f.tool('layerscene_batch_style',{batchId,...input});
+ const initial=await request({action:'read'});
+ assert.equal(initial.isError,undefined,initial.content[0].text);
+ assert.equal(new URL(initial.structuredContent.url).searchParams.get('batchId'),batchId);
+ const {recommendation}=initial.structuredContent,explorationId=randomUUID(),operationId=randomUUID();
+ const route=`/api/batch-workbench/${batchId}/style`;
+ await f.call(`${route}/propose`,{operationId:explorationId,selection:'recommended',itemId:recommendation.itemId,sourceId:recommendation.sourceId,
+  instructions:'深色铜边',limit:1});
+ const call={action:'begin',explorationId,operationId,promptPath,scope:'只重绘所选样图'};
+ assert.equal((await request(call)).isError,true);
+ await f.call(`${route}/approve`,{explorationId});
+ const first=await request(call),duplicate=await request(call);
+ assert.equal(first.isError,undefined,first.content[0].text);
+ assert.deepEqual(first.structuredContent.dispatch,{callId:operationId,maySubmit:true});
+ assert.deepEqual(duplicate.structuredContent.dispatch,{callId:operationId,maySubmit:false});
+ assert.equal(duplicate.structuredContent.current.approval.source.sha256,opened.structuredContent.batch.items[0].version.sha256);
+ assert.equal(duplicate.structuredContent.current.calls.length,1);
+ assert.equal(f.envelopes.length,0);
+});
+
 test('MCP 入口读取限定工程与同一文字目标，并准确报告宿主身份尚未核验',async t=>{
  const f=await fixture(t);const init=await f.rpc('initialize',{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'controlled-test',version:'1'}});assert.equal(init.result.serverInfo.name,'layerscene');
  const result=await f.tool('layerscene_read_target');assert.equal(result.structuredContent.projectId,f.p.id);assert.equal(result.structuredContent.target.content,'原始文字');assert.equal(result.structuredContent.hostIdentity,'unverified');assert.equal(result.structuredContent.role,'component-production');assert.equal(f.envelopes.length,0);

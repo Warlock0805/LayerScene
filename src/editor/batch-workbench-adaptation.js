@@ -43,11 +43,11 @@ export function createBatchWorkbenchAdaptation(service,workbench,layout){
   return draft(record,entry,version);
  }
 
- function acceptedPreviews(entry,review,values){
-  if(!Array.isArray(values)||values.length!==review.viewports.length||new Set(values.map(value=>value?.viewportId)).size!==values.length)
+ function acceptedPreviews(entry,review,values,viewports=review.viewports){
+  if(!Array.isArray(values)||values.length!==viewports.length||new Set(values.map(value=>value?.viewportId)).size!==values.length)
    throw error('请重新合成所选页面的全部画幅。',400);
   const draft=entry.adaptationDraftPreviews;
-  return review.viewports.map(({id})=>{
+  return viewports.map(({id})=>{
    const accepted=draft?.images.find(image=>image.viewportId===id);
    if(draft?.reviewDigest!==review.reviewDigest||!accepted||accepted.sha256!==values.find(value=>value?.viewportId===id)?.sha256)
     throw error('实际合成图已变化，请重新核对所选页面。');
@@ -122,5 +122,15 @@ export function createBatchWorkbenchAdaptation(service,workbench,layout){
   return {bytes:await layout.storedBytes(record,{mime,sha256:image.sha256}),mime};
  }
 
- return {read,rules,prepare,confirm,approved,preview};
+ async function staged(id,itemId,versionId,reviewDigest,proofs){
+  const record=await workbench.read(id),{entry,version}=lookup(record,itemId,versionId);
+  const review=buildAdaptationReview(record,entry,version);
+  if(entry.currentVersionId!==versionId||review.reviewDigest!==reviewDigest)
+   throw error('此次预览的还原版本或适配规则已变化，请重新核对。');
+  const renderable=review.viewports.filter(viewport=>viewport.safeBounds.width>0&&viewport.safeBounds.height>0);
+  const previews=acceptedPreviews(entry,review,proofs,renderable);
+  return {review:{...review,previews},readPreview:({sha256})=>layout.storedBytes(record,{mime:'image/png',sha256})};
+ }
+
+ return {read,rules,prepare,confirm,approved,preview,staged};
 }

@@ -66,6 +66,7 @@ import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
 import {createBatchWorkbenchComponentAssets} from './batch-workbench-component-assets.js';
 import {createBatchWorkbenchLayout} from './batch-workbench-layout.js';
 import {createBatchWorkbenchAdaptation} from './batch-workbench-adaptation.js';
+import {createBatchWorkbenchProgramDelivery} from './batch-workbench-program-delivery.js';
 import {createCanvasBatchExports} from './canvas-batch-export.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createBatchWorkbenchStyle} from './batch-workbench-style.js';
@@ -101,6 +102,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const workbenchComponentAssets=createBatchWorkbenchComponentAssets(service,batchWorkbench,batchWorkbenchResume,canvasComponentProduction);
   const workbenchLayout=createBatchWorkbenchLayout(service,batchWorkbench,batchWorkbenchResume,workbenchComponentAssets);
   const workbenchAdaptation=createBatchWorkbenchAdaptation(service,batchWorkbench,workbenchLayout);
+  const workbenchProgramDelivery=createBatchWorkbenchProgramDelivery(service,batchWorkbench,workbenchLayout,workbenchAdaptation);
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
   const batchWorkbenchExecution=createBatchWorkbenchExecution(service,batchWorkbench,{restyle:batchWorkbenchRestyle,componentAssets:workbenchComponentAssets});
   if(dataLocation){
@@ -1613,6 +1615,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,result);
         }
         if(action&&req.method==='POST')return send(200,await workbenchComponentAssets[action](id,body));
+      }
+      const programDelivery=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/program-delivery$/);
+      if(programDelivery){
+        const [,id]=programDelivery;
+        if(req.method==='GET')return send(200,await workbenchProgramDelivery.review(id));
+        if(req.method==='POST')return send(200,await workbenchProgramDelivery.deliver(id,body));
       }
       const adaptation=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/layout\/([^/]+)\/versions\/([^/]+)\/adaptation(?:\/([^/]+)\/([^/]+)\.png)?$/);
       if(adaptation&&req.method==='GET'){

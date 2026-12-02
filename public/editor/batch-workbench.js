@@ -2,6 +2,7 @@ import {loadBatchStyle} from './batch-workbench-style.js';
 import {createBatchResumePanel} from './batch-workbench-resume.js';
 import {createBatchRestylePanel} from './batch-workbench-restyle.js';
 import {createBatchLayoutPanel} from './batch-workbench-layout.js';
+import {createBatchArtDeliveryPanel} from './batch-workbench-art-delivery.js';
 
 const $=id=>document.getElementById(id);
 const endpoint='/api/batch-workbench';
@@ -49,7 +50,8 @@ async function request(path='',body){
 }
 
 const batchUrl=id=>`${workbench}?batchId=${encodeURIComponent(id)}`;
-const layoutPanel=createBatchLayoutPanel({request,element,projects:()=>request('/api/projects')});
+const artDeliveryPanel=createBatchArtDeliveryPanel({request,element});
+const layoutPanel=createBatchLayoutPanel({request,element,projects:()=>request('/api/projects'),onChange:artDeliveryPanel.review});
 const resumePanel=createBatchResumePanel({request,element,onChange:()=>layoutPanel.show()});
 const restylePanel=createBatchRestylePanel({request,element,onAdopt:batch=>Promise.all([resumePanel.show(batch),layoutPanel.show(batch)])});
 let firstResumeEntry=address.searchParams.get('resumeEntryId');
@@ -211,7 +213,7 @@ async function renderBatch(batch){
  $('batch-members').replaceChildren(...batch.items.map(item=>renderMember(batch,item)));
  renderPending(batch);
  detail.hidden=false;
- await Promise.all([style,resumePanel.show(batch,requested),restylePanel.show(batch),layoutPanel.show(batch)]);
+ await Promise.all([style,resumePanel.show(batch,requested),restylePanel.show(batch),layoutPanel.show(batch),artDeliveryPanel.show(batch)]);
  firstResumeEntry=null;
 }
 

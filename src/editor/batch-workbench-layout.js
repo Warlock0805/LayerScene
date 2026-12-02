@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,mkdir,rename,rm,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
-import {imageLimit,localPath,readSource,validId} from './canvas-sources.js';
+import {imageLimit,localPath,readSource,textLimit,validId} from './canvas-sources.js';
 import {observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {describePageLayout} from './page-export.js';
 import {pngSize} from './png.js';
@@ -18,7 +18,7 @@ const versionSummary=({id,fingerprint,createdAt,layout,sourceProject})=>({id,fin
 const sourceFrom=page=>({versionId:page.sourceVersionId,...page.source});
 const rootFor=record=>join(dirname(record.recordPath),'layout-assets');
 const baseFor=id=>`/api/batch-workbench/${id}/layout`;
-const extension={ 'image/png':'png','image/jpeg':'jpg','image/webp':'webp' };
+const extension={ 'image/png':'png','image/jpeg':'jpg','image/webp':'webp','text/markdown':'md' };
 const rowFields=['id','name','description','outputType','englishName'];
 const memberEvidence=member=>({id:member.id,name:member.name,key:member.englishName,
  rowDigest:digest(rowFields.filter(key=>key!=='id').map(key=>member[key])),box:member.observation?.referenceBBox??null,
@@ -52,23 +52,30 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   const ext=extension[mime];
   if(!ext||!(/^[a-f0-9]{64}$/).test(sha256))throw error('原图的格式或摘要待核对。');
   const directory=rootFor(record),target=join(directory,`${sha256}.${ext}`);
-  if(provided&&sha(provided)!==sha256)throw error('素材摘要不符，无法保存还原版本。');
+  if(Buffer.isBuffer(provided)&&sha(provided)!==sha256)throw error('素材摘要不符，无法保存还原版本。');
   const exists=await lstat(target).catch(cause=>{
    if(cause.code!=='ENOENT')throw cause;
    return null;
   });
-  let current=exists?await readSource(service,target,imageLimit,directory):null;
+  const limit=mime==='text/markdown'?textLimit:imageLimit;
+  let current=exists?await readSource(service,target,limit,directory):null;
   if(!current&&provided){
+   const bytes=typeof provided==='function'?await provided():provided;
+   if(typeof provided==='function'&&sha(bytes)!==sha256)throw error('素材摘要不符，无法保存还原版本。');
    await mkdir(directory,{recursive:true});
    const temporary=join(directory,randomUUID()+'.tmp');
    try{
-    await writeFile(temporary,provided,{flag:'wx'});
+    await writeFile(temporary,bytes,{flag:'wx'});
     await rename(temporary,target);
-    current=provided;
+    current=bytes;
    }finally{await rm(temporary,{force:true});}
   }
   if(!current||sha(current)!==sha256)throw error('保存版本的原素材缺失或摘要不符。');
   return current;
+ }
+
+ async function listBytes(record,list){
+  return storedBytes(record,{...list,mime:'text/markdown'},()=>readSource(service,list.path,textLimit));
  }
 
  async function plan(id,page,context){
@@ -142,6 +149,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
    assets.push(asset);
   }
   const {source,listEntryId,listVersion,list,members,texts,sourceProject,upstreamMissing}=context;
+  if(list)await listBytes(record,list).catch(cause=>{if(!cause.status||cause.status>=500)throw cause;});
   const designSize=dimensions(layout),effectiveConversion=sourceToCanvas(designSize,source);
   const missing=[...upstreamMissing];
   for(const member of members.filter(member=>member.assetSha256&&member.box)){
@@ -404,5 +412,11 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   return {bytes:await storedBytes(record,asset),mime:asset.mime};
  }
 
- return {read,snapshot,image,save,confirm,projectPages,attach};
+ async function list(id,itemId,versionId){
+  const {record,version}=await lookup(id,itemId,versionId);
+  if(!version.list)throw error('所选还原版本缺少对应的五列组件清单。',404);
+  return listBytes(record,version.list);
+ }
+
+ return {read,snapshot,image,list,save,confirm,projectPages,attach};
 }

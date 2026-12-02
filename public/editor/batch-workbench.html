@@ -103,6 +103,22 @@
     <button id="batch-layout-confirm" class="primary" type="button" disabled>确认所选页面</button>
     <div id="batch-layout-preview"></div>
    </section>
+   <details id="batch-art-delivery" class="card">
+    <summary>美术交付</summary>
+    <p id="batch-art-status" role="status" aria-live="polite"></p>
+    <form id="batch-art-form">
+     <label>交付范围<select id="batch-art-mode">
+      <option value="all">整批齐备后交付</option>
+      <option value="partial">选择已确认页交付</option>
+      <option value="draft">选择待补稿</option>
+     </select></label>
+     <button id="batch-art-refresh" type="button">核对最新保存版本</button>
+     <div id="batch-art-pages"></div>
+     <label>交付目录绝对路径<input id="batch-art-directory" required spellcheck="false" placeholder="输入本机已有目录，交付会保存到新建子目录"></label>
+     <button id="batch-art-submit" class="primary" type="submit" disabled>生成美术交付</button>
+    </form>
+    <div id="batch-art-result"></div>
+   </details>
    <section aria-labelledby="batch-members-title"><h2 id="batch-members-title">已登记素材</h2><div id="batch-members" class="batch-member-grid"></div></section>
   </div>
  </main>

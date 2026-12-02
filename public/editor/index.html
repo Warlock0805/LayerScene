@@ -137,7 +137,13 @@
   <section class="workspace"><div class="canvas-toolbar"><span id="page-size"></span><button id="page-resize-button" type="button">调整画布尺寸</button><button id="zoom-out" aria-label="缩小画布">−</button><span id="zoom-label" title="在画布内滚动鼠标滚轮可缩放"></span><button id="zoom-in" aria-label="放大画布">＋</button><button id="fit-button">适合窗口</button></div>
     <section id="page-source-tools" aria-label="当前界面图片"><span id="page-source-summary"></span><button id="page-import-image" type="button">添加图片图层</button><button id="page-source-choose" type="button">设置原图</button><input id="page-source-file" type="file" accept="image/png,.png" hidden>
       <button id="canvas-component-observations" type="button" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
+      <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
+    <dialog id="art-delivery-dialog" class="card" aria-labelledby="art-delivery-title">
+      <h2 id="art-delivery-title">交付定稿</h2>
+      <img id="art-delivery-reference" alt="与可编辑还原稿对应的定稿图版">
+      <form method="dialog"><button type="submit">返回编辑</button></form>
+    </dialog>
     <section id="canvas-component-review" aria-label="组件观察" hidden>
       <div class="canvas-observation-controls">
         <label>图片版本<select id="canvas-observation-source"></select></label>

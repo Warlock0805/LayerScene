@@ -5,7 +5,7 @@ export function initPortableProject({root,api,getProject,onBack,save,fontAvailab
  const download=el('a','下载完整工程备份','portable-download');download.className='button';download.hidden=true;
  const create=el('button','保存并准备完整备份','portable-create'),back=el('button','返回画布','portable-back'),source=el('button','打开原工程核对历史任务','portable-original');
  const details=el('details'),evidence=el('pre');details.append(el('summary','查看迁移来源与依赖'),evidence);
- const importLabel=el('label','导入完整工程备份'),input=el('input',null,'project-archive-file');input.type='file';input.accept='.json,.layerscene.json,application/json';importLabel.append(input);
+ const importLabel=el('label','选择工程备份或美术交付稿'),input=el('input',null,'project-archive-file');input.type='file';input.accept='.json,.layerscene.json,application/json';importLabel.append(input);
  root.append(el('h2','工程备份与恢复'),back,summary,create,download,status,importLabel,el('p','导入为独立副本，恢复页面、原始素材、文字、布局、版本、风格和任务来源。原工程及聊天归属保持独立。页面资源交付请使用顶部“导出”。'),issues,tasks,source,details);
  let session=0,id,url,busy=false,focusEpoch=0;
  document.addEventListener?.('focusin',event=>{if(event.target!==document.body)focusEpoch++;},true);

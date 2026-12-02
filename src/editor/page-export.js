@@ -199,11 +199,16 @@ export async function finishPageExport(service,id,input){
  if(record.existingAssets)await writeDeliveryIndex(service,id,record.existingAssets,record.id,true);
  return clone(record.result);
 }
+export function checkedPagePreview(service,layout,input){
+ const png=Buffer.from(typeof input.png==='string'?input.png:'','base64'),size=pngSize(png);
+ if(size.width!==layout.width||size.height!==layout.height)throw service.editError('预览尺寸与冻结页面不一致');
+ const textLayers=layout.layers.filter(l=>l.type==='text');
+ if(!Array.isArray(input.fonts)||input.fonts.length!==textLayers.length||textLayers.some(l=>!input.fonts.some(f=>f?.instanceId===l.id&&f.fontFamily===l.style.fontFamily&&typeof f.available==='boolean')))throw service.editError('字体依赖核对不完整，请重新导出');
+ return png;
+}
+
 export async function buildPageExportFiles(service,id,record,input){
- const png=Buffer.from(input.png??'','base64'),size=pngSize(png);
- if(size.width!==record.layout.width||size.height!==record.layout.height)throw service.editError('预览尺寸与冻结页面不一致');
- const textLayers=record.layout.layers.filter(l=>l.type==='text');
- if(!Array.isArray(input.fonts)||input.fonts.length!==textLayers.length||textLayers.some(l=>!input.fonts.some(f=>f.instanceId===l.id&&f.fontFamily===l.style.fontFamily&&typeof f.available==='boolean')))throw service.editError('字体依赖核对不完整，请重新导出');
+ const png=checkedPagePreview(service,record.layout,input);
  if(record.existingAssets){
   if(input.includeProjectBackup!==true)throw service.editError('已有素材交付需要本次确认的完整工程备份',409);
   const attempt=hash({png:hash(png),fonts:input.fonts});

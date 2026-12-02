@@ -65,6 +65,7 @@ import {createBatchWorkbenchExecution} from './batch-workbench-execution.js';
 import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
 import {createBatchWorkbenchComponentAssets} from './batch-workbench-component-assets.js';
 import {createBatchWorkbenchLayout} from './batch-workbench-layout.js';
+import {createBatchWorkbenchArtDelivery} from './batch-workbench-art-delivery.js';
 import {createCanvasBatchExports} from './canvas-batch-export.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createBatchWorkbenchStyle} from './batch-workbench-style.js';
@@ -99,6 +100,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const batchWorkbenchResume=createBatchWorkbenchResume(service,batchWorkbench,canvasRestyles,canvasComponentProduction);
   const workbenchComponentAssets=createBatchWorkbenchComponentAssets(service,batchWorkbench,batchWorkbenchResume,canvasComponentProduction);
   const workbenchLayout=createBatchWorkbenchLayout(service,batchWorkbench,batchWorkbenchResume,workbenchComponentAssets);
+  const workbenchArtDelivery=createBatchWorkbenchArtDelivery(service,batchWorkbench,workbenchLayout);
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
   const batchWorkbenchExecution=createBatchWorkbenchExecution(service,batchWorkbench,{restyle:batchWorkbenchRestyle,componentAssets:workbenchComponentAssets});
   if(dataLocation){
@@ -1316,6 +1318,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/batch-workbench-list-review.js']='batch-workbench-list-review.js';
       staticFiles['/batch-workbench-component-assets.js']='batch-workbench-component-assets.js';
       staticFiles['/batch-workbench-layout.js']='batch-workbench-layout.js';
+      staticFiles['/batch-workbench-art-delivery.js']='batch-workbench-art-delivery.js';
       staticFiles['/batch-workbench.css']='batch-workbench.css';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
@@ -1609,6 +1612,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,result);
         }
         if(action&&req.method==='POST')return send(200,await workbenchComponentAssets[action](id,body));
+      }
+      const artDelivery=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/art-delivery(?:\/(prepare|([a-f0-9-]{36})\/(page|finish|cancel)))?$/);
+      if(artDelivery){
+        const [,id,step,deliveryId,action]=artDelivery;
+        if(req.method==='GET'&&!step)return send(200,await workbenchArtDelivery.review(id));
+        if(req.method==='POST'&&step==='prepare')return send(200,await workbenchArtDelivery.prepare(id,body));
+        if(req.method==='POST'&&action)return send(200,await workbenchArtDelivery.advance(id,deliveryId,action,body));
       }
       const restoration=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/layout(?:\/([^/]+)\/versions\/([^/]+)(?:\/(source|assets\/([^/]+)))?)?$/);
       if(restoration&&req.method==='GET'){
@@ -2125,7 +2135,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
          return send(200,!dialogueList&&project.stylePages?.creations.some(c=>c.pageId===body.pageId)?(await stylePages.revisePlan(id,body)).project:await planning.revise(id,body));
         }
         if(req.method==='POST'&&action==='approve-plan')return send(200,await planning.approve(id,body));
-        if(req.method==='GET'&&action==='references'&&assetId)return send(200,await planning.image(id,assetId),'image/png');
+        if(req.method==='GET'&&action==='references'&&assetId){
+          const project=service.current(id);
+          const ref=project.artDelivery?.referenceId===assetId&&project.referencePlanning?.references.find(item=>item.id===assetId);
+          return send(200,await planning.image(id,assetId),['image/jpeg','image/webp'].includes(ref?.mime)?ref.mime:'image/png');
+        }
         if(req.method==='POST'&&action==='place-page-source')return send(200,await placePageSource(service,planning,id,body));
         if(req.method==='POST'&&action==='import')return send(200,await service.importPng(id,{name:body.name,bytes:Buffer.from(body.png||'','base64'),artworkText:body.artworkText,pageId:body.pageId}));
         if(req.method==='POST'&&action==='text'){const {pageId,...changes}=body;return send(200,assetId ? await service.updateText(id,assetId,changes,pageId) : await service.addText(id,body));}

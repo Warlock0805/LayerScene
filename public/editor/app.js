@@ -39,7 +39,7 @@ import { initTaskRecovery } from './task-recovery.js';
 import { initComponentGeneration } from './component-generation.js';
 import { initVisualDrafts } from './visual-drafts.js';
 import { initCanvasRestyleBatch,initCanvasRestyleCandidates } from './canvas-restyle.js';
-import { renderTextContent } from './text-renderer.js';
+import { fontAvailable, renderTextContent } from './text-renderer.js';
 import { readPngBase64 } from './scoped-references.js';
 import { createWorkspaceNavigation } from './workspace-navigation.js';
 import { canvasObservationParams,initCanvasComponentObservation,renderComponentObservation } from './canvas-component-observation.js';
@@ -455,17 +455,6 @@ function properties(){
   }
   const draft=drafts.get(draftKey());if(draft)for(const [id,values]of Object.entries(draft))for(const [name,value]of Object.entries(values))$('#'+id).elements[name].value=value;
 }
-const genericFonts=new Set(['serif','sans-serif','monospace','cursive','fantasy','system-ui','ui-serif','ui-sans-serif','ui-monospace','ui-rounded']);
-function fontName(name){return genericFonts.has(name)?name:JSON.stringify(name);}
-function fontAvailable(name){
-  if(genericFonts.has(name))return true;
-  const context=document.createElement('canvas').getContext('2d');
-  const sample='mmmmmmmmlliWW0123456789 游戏界面';
-  return ['monospace','serif','sans-serif'].some(fallback=>{
-    context.font=`72px ${fallback}`;const baseline=context.measureText(sample).width;
-    context.font=`72px ${fontName(name)},${fallback}`;return context.measureText(sample).width!==baseline;
-  });
-}
 function fontWarnings(){
   const region=$('#dependency-warning');region.replaceChildren();
   for(const layer of currentPage().instances.filter(n=>n.type==='text')){
@@ -611,6 +600,7 @@ function render(){
   canvasRestyleCandidates.render();
   canvasObservation?.render();
   $('#page-source-tools').hidden=false;
+  $('#art-delivery-compare').hidden=project.artDelivery?.pageId!==page.id;
   $('#page-source-summary').textContent=source?`${page.instances.length?'当前原图':'原图预览'} · ${source.name}${page.instances.length?'':' · 可继续修改或分析组件'}`:`${choosing?entryNames[imageEntry.mode]+' · ':''}选择一张 PNG 图片，在主工作区预览后继续。`;
   $('#page-source-choose').textContent=source?'更换原图':'设置原图';
 
@@ -1565,6 +1555,12 @@ for(const id of ['workspace-import-image','page-import-image']){
  button.onclick=()=>{imageImportTrigger=button;pageSourceFile.dataset.destination='append';pageSourceFile.click?.();};
 }
 $('#page-source-choose').onclick=()=>{imageImportTrigger=null;pageSourceFile.dataset.destination='replace';pageSourceFile.click?.();};
+$('#art-delivery-compare').onclick=()=>{
+ const delivery=project?.artDelivery;
+ if(!delivery||delivery.pageId!==currentPage().id)return;
+ $('#art-delivery-reference').src=`${base()}/references/${delivery.referenceId}`;
+ $('#art-delivery-dialog').showModal();
+};
 pageSourceFile.onchange=()=>{
  const file=pageSourceFile.files?.[0],destination=pageSourceFile.dataset.destination,trigger=imageImportTrigger;
  pageSourceFile.value='';delete pageSourceFile.dataset.destination;imageImportTrigger=null;if(!file)return;

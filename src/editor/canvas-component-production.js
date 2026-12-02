@@ -10,6 +10,7 @@ import {imageLimit,readSource,sourceDirectory,textLimit,validId} from './canvas-
 
 const exec=promisify(execFile);
 const adapter=fileURLToPath(new URL('./canvas-component-production.py',import.meta.url));
+const workbenchAdapter=fileURLToPath(new URL('./batch-workbench-component-skill.py',import.meta.url));
 const installedSkill=()=>resolve(process.env.CODEX_HOME??join(homedir(),'.codex'),'skills','black-white-pair-ui-assets');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const samePath=(left,right)=>typeof left==='string'&&typeof right==='string'&&relative(left,right)==='';
@@ -89,6 +90,23 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
     {timeout:35000,windowsHide:true,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
   }catch(error){
    throw service.editError('原 skill 无法校验五列清单：'+(error.stderr?.trim()||'请核对原 skill 与 Python 运行环境。'),409);
+  }
+ }
+ async function workbenchOperation(action,input){
+  const python=await service.workflowRuntime.imagePython();
+  try{
+   const {stdout}=await new Promise((resolve,reject)=>{
+    const child=execFile(python,['-B',workbenchAdapter,skillDirectory,action],{timeout:45000,windowsHide:true,
+     maxBuffer:8*1024*1024,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}},
+    (error,stdout)=>error?reject(error):resolve({stdout}));
+    child.stdin.on('error',()=>{});
+    child.stdin.end(JSON.stringify(input),'utf8');
+   });
+   return JSON.parse(stdout);
+  }catch(error){
+   let detail;
+   try{detail=JSON.parse(error.stdout).error;}catch{}
+   throw unavailable(`原组件制作需核对：${detail??'请检查原工作目录和原 skill 运行环境。'}`);
   }
  }
  async function frozenListPath(list,authorityListPath){
@@ -257,5 +275,5 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    sourceSha256:target.sourceSha256,listSha256:target.listSha256,contractSha256:record.contractSha256,
    requestId,artifactId,path:artifact.path,recordPath:artifact.recordPath,phase:artifact.phase,attemptId:artifact.attemptId,sha256:artifact.sha256}};
  }
- return {prepare,prepareFromObservation,start,sync,state,image,delivery,readAuthority,validateList,registerHistorical};
+ return {prepare,prepareFromObservation,start,sync,state,image,delivery,readAuthority,validateList,registerHistorical,workbenchOperation};
 }

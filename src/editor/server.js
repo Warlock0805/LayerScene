@@ -62,6 +62,7 @@ import {createCanvasBatchLayout} from './canvas-batch-layout.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
 import {createBatchWorkbench} from './batch-workbench.js';
 import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
+import {createBatchWorkbenchComponentAssets} from './batch-workbench-component-assets.js';
 import {createCanvasBatchExports} from './canvas-batch-export.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createBatchWorkbenchStyle} from './batch-workbench-style.js';
@@ -93,6 +94,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const batchWorkbench=createBatchWorkbench(service,join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.batch-workbench'));
   const batchWorkbenchStyle=createBatchWorkbenchStyle(service,batchWorkbench,canvasRestyles);
   const batchWorkbenchResume=createBatchWorkbenchResume(service,batchWorkbench,canvasRestyles,canvasComponentProduction);
+  const workbenchComponentAssets=createBatchWorkbenchComponentAssets(service,batchWorkbench,batchWorkbenchResume,canvasComponentProduction);
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
     service.globalStyles=createGlobalStyles(service,join(dataLocation.privateDirectory,'.global-styles'));
@@ -1577,6 +1579,17 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           const {bytes,mime}=await batchWorkbenchResume.artifact(id,entryId,kind==='image'?'visual':'list');
           return send(200,bytes,mime);
         }
+      }
+      const workbenchProduction=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/production(?:\/(dispatch|claim|initialize|advance|sync|resume|accept|commit|reject|review))?$/);
+      if(workbenchProduction){
+        const [,id,action]=workbenchProduction;
+        if(!action&&req.method==='GET')return send(200,await workbenchComponentAssets.read(id,Object.fromEntries(url.searchParams)));
+        if(action&&req.method==='POST')return send(200,await workbenchComponentAssets[action](id,body));
+      }
+      const workbenchComponentImage=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/production\/([^/]+)\/image\/([a-f0-9]{64})$/);
+      if(workbenchComponentImage&&req.method==='GET'){
+        const [,id,listEntryId,artifactId]=workbenchComponentImage;
+        return send(200,await workbenchComponentAssets.image(id,{listEntryId,artifactId}),'image/png');
       }
       if(url.pathname==='/api/canvas/single-image'&&req.method==='POST')return send(200,await importSingleCanvasImage(service,body));
       if(url.pathname==='/api/canvas/image-batches/prepare'&&req.method==='POST')return send(200,await canvasBatchImages.prepare(body));

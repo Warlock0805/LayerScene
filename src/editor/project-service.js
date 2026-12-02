@@ -289,11 +289,11 @@ export class ProjectService {
       }
     });
   }
-  async extendRestorationProject({id,pageId,expectedRevision,instances,components,versions,assets}) {
+  async extendRestorationProject({id,pageId,expectedRevision,instances,components,versions,assets,reboundInstances=[]}) {
     return this.candidateOperation(id,async()=>{
       await this.open(id,{onlyIfClosed:true});
       const project=this.current(id);
-      if(project.revision!==expectedRevision)throw new ProjectError('当前还原稿有编辑，请保存后核对新增合格组件。',409);
+      if(project.revision!==expectedRevision)throw new ProjectError('当前还原稿有编辑，请保存后重新核对组件和实例。',409);
       const directory=join(this.directory(id),'assets');
       await mkdir(directory,{recursive:true});
       for(const [versionId,bytes] of assets){
@@ -304,7 +304,7 @@ export class ProjectService {
           await rename(temporary,target);
         }finally{await rm(temporary,{force:true});}
       }
-      return this.save(id,{restorationAdditions:{pageId,instances,components,versions}},expectedRevision);
+      return this.save(id,{restorationAdditions:{pageId,instances,components,versions,reboundInstances}},expectedRevision);
     });
   }
   previewResourcePurge(id,input) { return this.candidateOperation(id,()=>previewResourcePurge(this,id,input)); }
@@ -700,11 +700,16 @@ export class ProjectService {
     });
     const restorationAdditions=bindingChange?.restorationAdditions;
     const applyRestoration=restorationAdditions&&(project=>{
-      const {pageId,components,versions,instances}=restorationAdditions,page=this.pageFor(project,pageId);
+      const {pageId,components,versions,instances,reboundInstances}=restorationAdditions,page=this.pageFor(project,pageId);
       project.components.push(...components);
       project.versions.push(...versions);
       page.instances=copy(instances);
       validateLayerOrganization(page,ProjectError);
+      if(project===current)this.bumpTargets(id,reboundInstances);
+      else for(const instanceId of reboundInstances){
+        const targets=(project.targetVersions??={});
+        targets[instanceId]=(targets[instanceId]??0)+1;
+      }
     });
     const canvasSkillResults=bindingChange?.canvasSkillResults;
     const applyCanvasSkillResults=project=>{

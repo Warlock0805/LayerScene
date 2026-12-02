@@ -6,6 +6,7 @@ import {observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {describePageLayout} from './page-export.js';
 import {pngSize} from './png.js';
 import {adaptationBasis} from './adaptation-layout.js';
+import {createArtRevisions} from './batch-workbench-art-revisions.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>sha(JSON.stringify(value));
@@ -133,12 +134,13 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
    const size=pngSize(bytes),sha256=sha(bytes);
    if(version.sha256&&version.sha256!==sha256||version.width!==size.width||version.height!==size.height)
     throw error(`原图层「${layer.name}」的 PNG 尺寸或摘要已变化。`);
-   const {mime='image/png',canvasDelivery}=version;
+   const {mime='image/png',canvasDelivery,artRevision}=version;
+   const row=artRevision?.componentDefinition??canvasDelivery?.row;
    layer.version={...version,sha256};
-   layer.outputType=canvasDelivery?.row?.outputType??null;
+   layer.outputType=row?.outputType??null;
    if(assets.some(asset=>asset.versionId===version.id))continue;
    const asset={versionId:version.id,componentId:version.componentId,mime,sha256,...size,
-    englishName:canvasDelivery?.row?.englishName??null};
+    englishName:row?.englishName??null};
    await storedBytes(record,asset,bytes);
    assets.push(asset);
   }
@@ -413,5 +415,6 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   return {bytes:await storedBytes(record,asset),mime:asset.mime};
  }
 
- return {read,snapshot,image,save,confirm,projectPages,attach,storedBytes};
+ const artRevisions=createArtRevisions({service,workbench,storedBytes,savedProject,freeze,selectVersion,stableId,view,baseFor});
+ return {read,snapshot,image,save,confirm,projectPages,attach,storedBytes,artRevisions};
 }

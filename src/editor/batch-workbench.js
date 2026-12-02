@@ -123,7 +123,8 @@ export function createBatchWorkbench(service,registry){
   index??=await readJson(indexPath(id));
   if(!index)throw error('未找到已保存的批次，请核对原批次标识。',404);
   const record=await readRecord(index.recordPath).catch(()=>null);
-  if(record?.id!==id||record.schemaVersion!==1)throw error(`无法在原记录位置「${index.recordPath}」读取批次。`,409);
+  if(record?.id!==id||record.schemaVersion!==1||record.recordPath!==index.recordPath)
+   throw error(`无法在原记录位置「${index.recordPath}」读取批次。`,409);
   return record;
  }
 
@@ -232,7 +233,8 @@ export function createBatchWorkbench(service,registry){
      record={schemaVersion:1,id,name:directory?basename(directory)||directory:items[0].name,request,scope,
       workingDirectory:location,recordPath,updatedAt:new Date().toISOString(),items};
     }
-    if(record.id!==id||!isDeepStrictEqual(record.request,request))throw error(`批次记录位置已被占用「${recordPath}」。`,409);
+    if(record.id!==id||record.schemaVersion!==1||record.recordPath!==recordPath||!isDeepStrictEqual(record.request,request))
+     throw error(`批次记录位置已被占用「${recordPath}」。`,409);
     await saveNew(record);
     return view(record);
    });

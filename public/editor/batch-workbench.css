@@ -64,3 +64,12 @@
 .batch-member details { margin-top: 8px; }
 .batch-source-list { list-style: none; padding: 0; margin: 8px 0 0; }
 .batch-source-list li { padding: 8px 0; border-top: 1px solid #3b445d; }
+#batch-style { margin-bottom: 18px; }
+.batch-style-content { display: grid; gap: 16px; }
+.batch-style-content input:not([type=checkbox]) { display: block; margin: 7px 0 14px; }
+.batch-style-content details { margin-top: 8px; }
+.batch-style-content pre { white-space: pre-wrap; }
+.batch-style-content fieldset { margin: 0 0 14px; border: 1px solid #414c67; border-radius: 6px; }
+.batch-style-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 12px; }
+.batch-style-photo img { display: block; width: 100%; max-height: 240px; object-fit: contain; background: #131925; border-radius: 6px; }
+.batch-style-candidate, .batch-style-decision { border-top: 1px solid #3b445d; margin-top: 10px; padding-top: 10px; }

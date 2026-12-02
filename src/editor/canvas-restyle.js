@@ -77,7 +77,7 @@ function decodeJSON(service,bytes,label){
  catch{throw service.editError(`无法读取原 skill 记录中的${label}`,409);}
 }
 
-async function readCandidate(service,request,call){
+async function readCallSnapshot(service,request,call){
  if(!/^[0-9a-f]{32}$/.test(call.id??''))throw service.editError('原 skill 调用标识无效',409);
  const folder=join(request.directories.candidate,'calls',call.id);
  const root=request.materialsRoot;
@@ -89,8 +89,14 @@ async function readCandidate(service,request,call){
   relative(request.source.recordedPath,localPath(service,snapshot.inputs.source.path))||
   relative(request.styleReference.recordedPath,localPath(service,snapshot.inputs.style_ref.path)))
   throw service.editError('候选的原调用快照与已冻结的换风格请求不符',409);
- const bytes=await matchedArtifact(service,call.result,{path:join(folder,'raw.png'),limit:imageLimit,label:'候选 PNG',root});
- return {bytes,...await decodeImportImage(service,bytes,'png')};
+ return snapshot;
+}
+
+async function readCandidate(service,request,call){
+ const snapshot=await readCallSnapshot(service,request,call);
+ const bytes=await matchedArtifact(service,call.result,{path:join(request.directories.candidate,'calls',call.id,'raw.png'),
+  limit:imageLimit,label:'候选 PNG',root:request.materialsRoot});
+ return {bytes,snapshot,...await decodeImportImage(service,bytes,'png')};
 }
 
 async function readFormal(service,request,job,item,call){
@@ -364,6 +370,46 @@ export function createCanvasRestyles(service,previews){
   const active=job.calls?.filter(call=>call?.id===item.active_call&&call.item_id===item.stem&&call.version===item.requirement_version)??[];
   return readFormal(service,request,job,item,active.length===1?active[0]:null);
  }
+ async function sampleEvidence({recordPath,stem,sourceSha256}){
+  recordPath=await realpath(localPath(service,recordPath)).catch(()=>null);
+  if(!recordPath)throw service.editError('请核对可读取的原换风格清单。',409);
+  const {job,item}=jobMember(service,await readRestyleJob(service,recordPath),stem);
+  const [source,reference]=await Promise.all([imageEvidence(service,item.source?.path),imageEvidence(service,job.style_ref?.path)]);
+  await Promise.all([checkInputRecord(service,item.source,source),checkInputRecord(service,job.style_ref,reference)]);
+  if(source.sha256!==sourceSha256)throw service.editError('原换风格清单的源图与已确认样图版本不符。',409);
+  const directories={candidate:localPath(service,job.candidate_dir)};
+  const calls=[];
+  const selected=job.calls.filter(call=>call?.item_id===stem&&call.inputs?.source?.sha256===source.sha256);
+  if(new Set(selected.map(call=>call.id)).size!==selected.length)throw service.editError('原样图清单含重复调用标识。',409);
+  for(const call of selected){
+   const evidence={id:call.id,version:call.version,status:call.status,sequence:call.sequence,review:call.review??null,
+    reason:call.review?.note??call.resolution_note??null,createdAt:call.created_at??null,returnedAt:call.returned_at??null};
+   try{
+    const request={stem,requirementVersion:call.version,directories,source:{sha256:source.sha256,recordedPath:localPath(service,call.inputs.source.path)},
+     styleReference:{sha256:call.inputs.style_ref?.sha256,recordedPath:localPath(service,call.inputs.style_ref?.path)}};
+    const raw=call.result?await readCandidate(service,request,call):null;
+    const snapshot=raw?.snapshot??await readCallSnapshot(service,request,call);
+    if(!text(snapshot.plan?.scope,10000)||snapshot.plan.method!==call.method||!isDeepStrictEqual(snapshot.plan,call.plan)||snapshot.prompt_text!==call.prompt_text||
+     !text(snapshot.prompt_text,1024*1024)||digest(snapshot.prompt_text)!==call.inputs?.prompt?.sha256)
+     throw service.editError('原调用计划与提示词快照不匹配。',409);
+    evidence.plan={...snapshot.plan,prompt:call.inputs.prompt,promptText:snapshot.prompt_text};
+    evidence.snapshot=call.snapshot;
+    evidence.styleReference=call.inputs.style_ref;
+    if(raw){
+     evidence.image={...call.result,width:raw.width,height:raw.height,mime:raw.mime};
+     if(item.status==='accepted'&&item.active_call===call.id&&item.requirement_version===call.version){
+      const formal=await verifyHistorical({recordPath,job,item});
+      evidence.image={...item.output,width:formal.width,height:formal.height,mime:raw.mime};
+      evidence.files={raw:call.result,formal:item.output,components:formal.components,review:call.verification,promotion:formal.verification};
+     }
+    }
+   }catch(cause){evidence.issue=cause.message;}
+   calls.push(evidence);
+  }
+  return {recordPath,source,reference,stem,version:item.requirement_version,status:item.status,direction:job.decisions.style,
+   decisions:job.decisions,prompt:item.prompt,callCount:job.calls.length,itemCount:job.items.length,budget:job.budget,
+   pageLimit:item.versions?.[item.requirement_version]?.limit,activeCall:item.active_call,calls};
+ }
  async function registerHistorical({target,recordPath,stem,root}){
   const job=await historicalJob(recordPath,root),item=job.items.find(entry=>entry?.stem===stem);
   if(item?.status!=='accepted'||item.source?.sha256!==target.sourceSha256)
@@ -380,5 +426,5 @@ export function createCanvasRestyles(service,previews){
    return {projectId:target.projectId,pageId:target.pageId,candidateId:candidate.id};
   });
  }
- return {start,sync,adopt,batchImage,verifyHistorical,registerHistorical,styleEvidence:path=>imageEvidence(service,path)};
+ return {start,sync,adopt,batchImage,verifyHistorical,registerHistorical,sampleEvidence,styleEvidence:path=>imageEvidence(service,path)};
 }

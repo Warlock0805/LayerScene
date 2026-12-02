@@ -1,3 +1,5 @@
+import {loadBatchStyle} from './batch-workbench-style.js';
+
 const $=id=>document.getElementById(id);
 const endpoint='/api/batch-workbench';
 const workbench='/batch-workbench';
@@ -193,9 +195,11 @@ function renderBatch(batch){
  summaryLine('已保存',`${batch.items.length} 个处理项 · ${count} 处来源`);
  summaryLine('批次记录',batch.recordPath);
  if(batch.scopeError)summaryLine('目录核对',batch.scopeError);
+ const style=loadBatchStyle(batch,{request,feedback});
  $('batch-members').replaceChildren(...batch.items.map(item=>renderMember(batch,item)));
  renderPending(batch);
  detail.hidden=false;
+ return style;
 }
 
 $('batch-create').onsubmit=event=>{
@@ -207,14 +211,14 @@ $('batch-create').onsubmit=event=>{
    {files:syncFileStates()};
   const batch=await request('',{operationId,...scope,...(workingDirectory?{workingDirectory}:{})});
   operationId=crypto.randomUUID();
-  renderBatch(batch);
+  await renderBatch(batch);
   feedback('已保存批次。');
  });
 };
 
 async function showBatch(){
  const batch=await request(`/${encodeURIComponent(batchId)}`);
- renderBatch(batch);
+ await renderBatch(batch);
  feedback('已核对已保存批次与当前素材。');
 }
 
@@ -224,7 +228,7 @@ include.onclick=()=>run(async()=>{
   ...(state.value.trim()?{businessState:state.value.trim()}:{})}));
  if(!files.length){feedback('请先选择要纳入的图片。',true);return;}
  const batch=await request(`/${encodeURIComponent(batchId)}/include`,{files});
- renderBatch(batch);
+ await renderBatch(batch);
  feedback('已更新并保存批次范围。');
 });
 

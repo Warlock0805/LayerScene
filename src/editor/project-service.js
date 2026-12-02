@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { placeVersion, placeImportedVersion } from './version-reuse.js';
-import { backupProject, importProject, recoveryStatus, archivedQualification, assertRequestExecution } from './portable-project.js';
+import { backupProject, importProject, recoveryStatus, archivedQualification } from './portable-project.js';
 import { previewVersionSync, applyVersionSync } from './version-sync.js';
 import { pngSize } from './png.js';
 import { EditHistory } from './edit-history.js';
@@ -142,7 +142,7 @@ export class ProjectService {
   suiteState(id) { return suiteState(this,id); }
   reviseSuitePlan(id,input) { return this.candidateOperation(id,()=>reviseSuitePlan(this,id,input)); }
   exportSuitePlan(id) { return exportSuitePlan(this,id); }
-  suiteRequest(id,input,submit) { return this.suitePlanner.request(id,input,value=>{assertRequestExecution(this,id,value.requestId);return submit(value);}); }
+  suiteRequest(id,input,submit) { return this.suitePlanner.request(id,input,submit); }
   constructor(root, { styleAdapter, reuseAdapter, projectFileIO, requestFileIO, globalStyleDirectory=join(root,'.global-styles') } = {}) { this.projectFileIO=projectFileIO??{writeFile};this.requestFileIO=requestFileIO??{rename};this.root = root; this.deletedProjects=new Set(); this.styleAdapter = styleAdapter; this.reuseAdapter = reuseAdapter; this.projects = new Map(); this.targetEpochs = new Map(); this.history = new EditHistory(); this.saving = new Map(); this.candidateLocks=new Map(); this.suitePlanner=createSuitePlanning(this);this.globalStyles=createGlobalStyles(this,globalStyleDirectory); }
   backupProject(id) { return this.candidateOperation(id,()=>backupProject(this,id)); }
   importProject(input) { return importProject(this,input); }

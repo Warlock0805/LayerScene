@@ -216,8 +216,26 @@ export async function backupProject(s,id) {
  archive.digest=digest(JSON.stringify(archive));return archive;
 }
 
+export function packageArtDeliveryProject(s,project,assets) {
+ const files=[];
+ let total=0;
+ for(const [path,bytes] of [['project.json',Buffer.from(JSON.stringify(project))],...assets]){
+  safePath(s,path);noCredentials(s,path,bytes);
+  total+=bytes.length;
+  if(total>PORTABLE_LIMIT||files.length>=10000)fail(s,'此页可编辑交付超过 256 MB 或 10000 文件限制。');
+  files.push({path,sha256:digest(bytes),size:bytes.length,base64:bytes.toString('base64'),aliases:[]});
+ }
+ const archive={format:'layerscene-editable-project',version:1,id:randomUUID(),createdAt:new Date().toISOString(),
+  source:{kind:'art-delivery',projectId:project.id,versionId:project.artDelivery.versionId},files,qualifications:[],omitted:[]};
+ archive.digest=digest(JSON.stringify(archive));return archive;
+}
+
 function decodeArchive(s,archive) {
- if(!archive||archive.format!=='layerscene-editable-project'||archive.version!==1||!/^[0-9a-f-]{36}$/.test(archive.id)||!Array.isArray(archive.files)||archive.files.length>10000||!Array.isArray(archive.qualifications)||!archive.source||typeof archive.source.directory!=='string'||!isAbsolute(archive.source.directory)||!/^[0-9a-f-]{36}$/.test(archive.source.projectId))fail(s,'不支持的工程备份格式',400);
+ const artDelivery=archive?.source?.kind==='art-delivery';
+ if(!archive||archive.format!=='layerscene-editable-project'||archive.version!==1||!/^[0-9a-f-]{36}$/.test(archive.id)||!Array.isArray(archive.files)||archive.files.length>10000||!Array.isArray(archive.qualifications)||!archive.source||
+  !(artDelivery?archive.source.directory===undefined&&/^[0-9a-f-]{36}$/.test(archive.source.versionId):
+   typeof archive.source.directory==='string'&&isAbsolute(archive.source.directory))||
+  !/^[0-9a-f-]{36}$/.test(archive.source.projectId))fail(s,'不支持的工程备份格式',400);
  const {digest:expected,...body}=archive;
  if(digest(JSON.stringify(body))!==expected)fail(s,'备份清单摘要不符；原工程保持，请重新选择完整备份',400);
  const paths=new Set(),decoded=[];let total=0;
@@ -225,7 +243,10 @@ function decodeArchive(s,archive) {
   if(!f||typeof f!=='object'||Array.isArray(f))fail(s,'备份文件记录损坏',400);
   const path=safePath(s,f.path),key=path.toLowerCase(),mutation=legacyMutation(path);
   if(key!=='project.json'&&!['assets','references','generation','visual-drafts','exports','.portable'].includes(key.split('/')[0]))fail(s,`文件不属于工程登记目录：${path}`,400);
-  if(blocked(path,mutation)||key==='.portable/index.json'||paths.has(key)||!Array.isArray(f.aliases)||!f.aliases.length||f.aliases.some(a=>typeof a!=='string'||!isAbsolute(a)))fail(s,`备份路径冲突或含本机执行文件：${path}`,400);
+  if(blocked(path,mutation)||key==='.portable/index.json'||paths.has(key)||!Array.isArray(f.aliases)||
+   (artDelivery?f.aliases.length!==0:!f.aliases.length||f.aliases.some(a=>typeof a!=='string'||!isAbsolute(a))))fail(s,`备份路径冲突或含本机执行文件：${path}`,400);
+  if(artDelivery&&key!=='project.json'&&!['assets','references'].includes(key.split('/')[0]))
+   fail(s,`文件不属于可编辑美术稿：${path}`,400);
   paths.add(key);
   if(typeof f.base64!=='string'||f.base64.length>PORTABLE_LIMIT*1.4||!Number.isSafeInteger(f.size)||f.size<0||f.size>PORTABLE_LIMIT)fail(s,`文件编码无效：${path}`,400);
   const bytes=Buffer.from(f.base64,'base64');total+=bytes.length;
@@ -237,6 +258,8 @@ function decodeArchive(s,archive) {
  const source=decoded.find(f=>f.path==='project.json');if(!source)fail(s,'备份缺少 project.json',400);
  let project;try{project=JSON.parse(source.bytes.toString('utf8'));}catch{fail(s,'工程记录损坏：project.json',400);}
  if(project.schemaVersion!==1||typeof project.name!=='string'||!project.name.trim()||project.id!==archive.source.projectId||!Array.isArray(project.pages)||!project.pages.length||!Array.isArray(project.versions)||!Array.isArray(project.components))fail(s,'工程结构或备份来源不符',400);
+ if(artDelivery&&(project.pages.length!==1||project.artDelivery?.versionId!==archive.source.versionId||archive.qualifications.length))
+  fail(s,'美术交付与所含还原版本不符。',400);
  const activeFile=(value,prefix)=>{if(typeof value!=='string')return;safePath(s,value);if(!value.startsWith(prefix+'/'))fail(s,`工程引用路径不属于 ${prefix}：${value}`,400);};
  for(const ref of rows(project.referencePlanning?.references))if(ref)activeFile(ref.file,'references');
  for(const batch of rows(project.imageImport?.batches))for(const item of rows(batch?.items)){
@@ -253,7 +276,7 @@ export async function importProject(s,input) {
  const archive=input?.archive;
  const {decoded,project}=decodeArchive(s,archive),id=randomUUID(),root=s.directory(id);
  const {purgeReceipt}=await import('./project-purge.js');
- if(pathKey(archive.source.directory)===pathKey(s.directory(archive.source.projectId))&&(await purgeReceipt(s,archive.source.projectId))?.retired)fail(s,'备份来源工程已退役，不能恢复为可操作工程');
+ if(archive.source.directory&&pathKey(archive.source.directory)===pathKey(s.directory(archive.source.projectId))&&(await purgeReceipt(s,archive.source.projectId))?.retired)fail(s,'备份来源工程已退役，不能恢复为可操作工程');
  await noLinks(s,s.root);await mkdir(s.root,{recursive:true});
  // 目录身份由服务生成；独占建立，任何已有目录均不能覆盖。
  await mkdir(root);
@@ -270,7 +293,7 @@ export async function importProject(s,input) {
   copyConversationSources(project,archive.id);
   delete project.onboarding;
   rebindProductionExperienceImages(project,archive.source.projectId,id);
-  project.id=id;project.name=`${project.name} · 恢复副本`;
+  project.id=id;project.name=`${project.name} · ${archive.source.kind==='art-delivery'?'美术编辑':'恢复副本'}`;
   project.portableRecovery={archiveId:archive.id,sourceProjectId:archive.source.projectId,sourceDirectory:archive.source.directory,indexSha256:digest(indexBytes),taskIds:rows(project.componentGeneration?.tasks).filter(t=>t&&typeof t.id==='string').map(t=>t.id),approvalIds:[...rows(project.referencePlanning?.approvals),...rows(project.componentGeneration?.revisionApprovals),...rows(project.visualDrafts?.approvals)].filter(a=>a&&typeof a.id==='string').map(a=>a.id),requestIds:historicalRequestIds(project)};
   await writeFile(join(root,'project.json'),JSON.stringify(project,null,2),{flag:'wx'});
   const result=await s.open(id);published=true;

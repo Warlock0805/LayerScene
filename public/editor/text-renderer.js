@@ -2,6 +2,15 @@ const textXml=value=>String(value).replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;'
 const textGenericFonts=new Set(['serif','sans-serif','monospace','cursive','fantasy','system-ui','ui-serif','ui-sans-serif','ui-monospace','ui-rounded']);
 // Escape a single font name as a CSS string, including backslashes and quotes.
 const textFont=name=>textGenericFonts.has(name)?name:`"${name.replace(/\\/g,'\\\\').replace(/"/g,'\\"')}"`;
+export function fontAvailable(name){
+  if(textGenericFonts.has(name))return true;
+  const context=document.createElement('canvas').getContext('2d');
+  const sample='mmmmmmmmlliWW0123456789 游戏界面';
+  return ['monospace','serif','sans-serif'].some(fallback=>{
+    context.font=`72px ${fallback}`;const baseline=context.measureText(sample).width;
+    context.font=`72px ${textFont(name)},${fallback}`;return context.measureText(sample).width!==baseline;
+  });
+}
 function textPresentation(layer){
   const s=layer.style;
   const container={display:'block',position:'relative',width:'100%',height:'100%',whiteSpace:'pre-wrap',overflowWrap:'anywhere',overflow:s.gradient||s.stroke?.width||s.shadow?'visible':'hidden',pointerEvents:'none',fontFamily:textFont(s.fontFamily),fontSize:`${s.fontSize}px`,textAlign:s.textAlign,fontWeight:s.fontWeight,lineHeight:s.lineHeight};

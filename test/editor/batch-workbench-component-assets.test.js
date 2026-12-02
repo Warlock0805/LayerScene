@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -136,6 +136,154 @@ test('成组授权使用同一原契约和真实预留额度，未知结果重�
 });
 
 const archive=process.env.LAYERSCENE_TEST_COMPONENT_ARCHIVE;
+test('美术交付从真实批次导出确认页和待补稿，独立打开后可以保存图层与文字', {
+ skip:!archive||process.env.LAYERSCENE_TEST_ART_DELIVERY_BROWSER!=='1',
+},async t=>{
+ const names=['settings-confirm','settings'],f=await fixture(t,names.map(name=>join(archive,name+'.png')));
+ const directory=join(f.root,'交付'),destination=join(f.root,'独立交付'),consumerRoot=join(f.root,'独立工程库');
+ await mkdir(directory);
+ const layout=`/api/batch-workbench/${f.batch.id}/layout`;
+ for(const name of names){
+  const item=f.batch.items.find(value=>value.sources[0].path===join(archive,name+'.png'));
+  const entry=await f.register(item,join(archive,name+'(组件列表).md'),
+   {outputDirectory:join(archive,name+'切图'),materialsRoot:archive,confirmationPath:join(archive,'batch-confirmation.json')});
+  const confirmed=await f.approve(entry,'production',entry.rows.map(row=>row.id),1,'layout');
+  await f.ok(f.production+'/dispatch',{listEntryId:confirmed.id,approvalId:confirmed.review.approval.id});
+ }
+ const [first]= (await f.ok(f.production)).pages,[member]=first.members;
+ const asset=member.artifacts.find(candidate=>candidate.kind==='qualified');
+ await f.ok(f.production+'/review',{listEntryId:first.listEntryId,decisions:[{componentId:member.id,artifactId:asset.id,
+  verdict:'adopt',note:'实际对照保存按钮底板后采用。'}]});
+ const ready=(await f.ok(layout)).pages.find(page=>page.itemId===first.itemId),project=`/api/projects/${ready.projectId}`;
+ const snapshot=await f.ok(`${layout}/${ready.itemId}/versions/${ready.currentVersionId}`);
+ const bitmap=snapshot.layout.layers[0];
+ await f.ok(project+'/open',{});
+ const withText=await f.ok(project+'/text',{pageId:ready.pageId,name:'保存说明',content:'保存设置',role:'ordinary'});
+ const text=withText.pages[0].instances.at(-1);
+ const edited=await f.ok(project+'/text/'+text.id,{pageId:ready.pageId,style:{fontFamily:'serif',fontSize:26,color:'#00ff00'}});
+ async function confirm(saved){
+  const next=(await f.ok(layout+'/save',{itemId:ready.itemId,projectId:ready.projectId,pageId:ready.pageId,revision:saved.revision}))
+   .pages.find(page=>page.itemId===ready.itemId);
+  await f.ok(layout+'/confirm',{selected:[{itemId:ready.itemId,versionId:next.currentVersionId}]});
+  return next.currentVersionId;
+ }
+ const confirmedVersion=await confirm(edited);
+ const b=await f.openBrowser();if(!b)return;
+ await b.call('Page.navigate',{url:`${f.origin}/batch-workbench?batchId=${f.batch.id}`});
+ await b.wait("!document.querySelector('#batch-detail')?.hidden");
+ await b.evaluate("document.querySelector('#batch-art-delivery summary').click()");
+ await b.wait("document.querySelector('#batch-art-pages').innerText.includes('已确认')");
+ assert.equal(await b.evaluate("document.querySelector('#batch-art-submit').disabled"),true,'整批等待缺件页');
+ async function deliver(mode){
+  await b.evaluate(`(()=>{const mode=document.querySelector('#batch-art-mode');mode.value=${JSON.stringify(mode)};mode.dispatchEvent(new Event('change'));
+   if(mode.value!=='all')document.querySelector('#batch-art-pages input').click();document.querySelector('#batch-art-directory').value=${JSON.stringify(directory)};
+   document.querySelector('#batch-art-submit').click();})()`);
+  await b.wait("!!document.querySelector('#batch-art-result input')");
+  const folder=await b.evaluate("document.querySelector('#batch-art-result input').value");
+  return {folder,manifest:JSON.parse(await readFile(join(folder,'manifest.json'),'utf8'))};
+ }
+ const formal=await deliver('partial'),[formalPage]=formal.manifest.pages;
+ assert.equal(formal.manifest.mode,'partial');
+ assert.equal(formalPage.versionId,confirmedVersion);
+ assert.ok(formalPage.confirmation?.confirmedAt);
+ assert.equal(formal.manifest.excluded.length,1);
+ assert.equal(formal.manifest.excluded[0].name,'settings.png');
+ assert.match(formal.manifest.excluded[0].issues.join(' '),/返回按钮底板.*透空环/);
+ const one=join(formal.folder,formalPage.directory),manifest=JSON.parse(await readFile(join(one,'manifest.json'),'utf8'));
+ assert.ok(manifest.list.path.includes('(组件列表).md'));
+ assert.deepEqual(await readFile(join(one,manifest.list.path)),await readFile(join(archive,'settings-confirm(组件列表).md')));
+ assert.deepEqual(await readFile(join(one,manifest.comparison.path)),await readFile(join(archive,'settings-confirm.png')));
+ assert.equal(await readFile(join(one,manifest.assets[0].path)).then(sha),'8d31e0081af3883f8041a29cf1a30c8258f8febb2cdd3dc70a05701d419bcb77');
+ assert.equal(manifest.fonts[0].fontFamily,'serif');
+ assert.equal(manifest.fonts[0].available,true);
+ for(const file of manifest.files)assert.equal(await readFile(join(one,file.path)).then(sha),file.sha256);
+ const pixels=png=>b.evaluate(`(async()=>{const img=new Image();img.src='data:image/png;base64,${png.toString('base64')}';await img.decode();
+  const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+  const alpha=(x,y)=>ctx.getImageData(x,y,1,1).data[3];let green=0;const data=ctx.getImageData(20,20,110,60).data;
+  for(let i=0;i<data.length;i+=4)if(data[i]===0&&data[i+1]>=200&&data[i+2]===0&&data[i+3]>0)green++;
+  return {width:img.width,height:img.height,original:alpha(400,207),moved:alpha(90,182),green};})()`);
+ const previousPreview=await readFile(join(one,'preview.png')),firstPixels=await pixels(previousPreview);
+ assert.deepEqual([firstPixels.width,firstPixels.height],[640,360]);
+ assert.ok(firstPixels.original>0&&firstPixels.moved===0&&firstPixels.green>0,JSON.stringify(firstPixels));
+ const draft=await deliver('draft');
+ assert.equal(draft.manifest.mode,'draft');
+ assert.equal(draft.manifest.pages[0].name,'settings.png');
+ assert.match(draft.manifest.pages[0].issues.join(' '),/返回按钮底板.*透空环/);
+ const revision=await f.ok(project+'/transform',{instanceId:bitmap.id,pageId:ready.pageId,changes:{x:18,y:160}});
+ const successor=await confirm(revision);
+ await b.evaluate("document.querySelector('#batch-art-refresh').click()");
+ await b.wait(`document.querySelector('#batch-art-pages').innerText.includes('${successor}')`);
+ const newer=await deliver('partial');
+ const newerPixels=await pixels(await readFile(join(newer.folder,newer.manifest.pages[0].directory,'preview.png')));
+ assert.notEqual(newer.folder,formal.folder);
+ assert.equal(newer.manifest.pages[0].versionId,successor);
+ assert.ok(newerPixels.original===0&&newerPixels.moved>0&&newerPixels.green>0,JSON.stringify(newerPixels));
+ assert.deepEqual(await readFile(join(one,'preview.png')),previousPreview);
+ await cp(formal.folder,destination,{recursive:true});
+ const {origin:consumer,server}=await startTestServer(()=>createEditorServer({root:consumerRoot}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
+ await b.call('Page.navigate',{url:consumer});
+ await b.wait("!!document.querySelector('#backup-button')?.onclick");
+ await b.evaluate("document.querySelector('#backup-button').click()");
+ await b.wait("!document.querySelector('#portable-home').hidden");
+ const {root:doc}=await b.call('DOM.getDocument');
+ const {nodeId}=await b.call('DOM.querySelector',{nodeId:doc.nodeId,selector:'#project-archive-file'});
+ await b.call('DOM.setFileInputFiles',{nodeId,files:[join(destination,formalPage.projectPath)]});
+ await b.wait("document.querySelector('#art-delivery-compare')?.hidden===false");
+ await b.evaluate("document.querySelector('#art-delivery-compare').click()");
+ await b.wait("document.querySelector('#art-delivery-dialog').open&&document.querySelector('#art-delivery-reference').naturalWidth===640");
+ await b.evaluate("document.querySelector('#art-delivery-dialog button').click()");
+ await b.wait("!document.querySelector('#art-delivery-dialog').open");
+ const imageSelector=`.instance[data-id="${bitmap.id}"]`,textSelector=`.instance[data-id="${text.id}"]`;
+ await b.evaluate(`(()=>{document.querySelector(${JSON.stringify(imageSelector)}).click();const f=document.querySelector('#properties-form');
+  f.elements.x.value='135';f.elements.y.value='108';f.requestSubmit();})()`);
+ await b.wait("document.querySelector('#notice').textContent.includes('布局已更新')");
+ await b.evaluate(`(()=>{document.querySelector(${JSON.stringify(textSelector)}).click();const f=document.querySelector('#text-form');
+  f.elements.content.value='保存修改';f.requestSubmit();})()`);
+ await b.wait("document.querySelector('#notice').textContent.includes('文字已更新')");
+ await b.evaluate("document.querySelector('#save-button').click()");
+ await b.wait("document.querySelector('#save-state').textContent.includes('已保存')");
+ const imported=await b.evaluate("localStorage.getItem('layerscene-last-project')");
+ await b.evaluate('location.reload()');
+ await b.wait(`document.querySelector(${JSON.stringify(textSelector)})?.textContent.includes('保存修改')`);
+ const saved=JSON.parse(await readFile(join(consumerRoot,imported,'project.json'),'utf8'));
+ assert.equal(saved.artDelivery.versionId,confirmedVersion);
+ assert.equal(saved.pages[0].instances.find(layer=>layer.id===bitmap.id).x,135);
+ assert.equal(saved.pages[0].instances.find(layer=>layer.id===text.id).content,'保存修改');
+ assert.equal(await readFile(join(consumerRoot,imported,manifest.assets[0].path)).then(sha),manifest.assets[0].sha256);
+ const sole=await fixture(t,[join(archive,names[0]+'.png')]),[soleItem]=sole.batch.items;
+ const soleEntry=await sole.register(soleItem,join(archive,names[0]+'(组件列表).md'),
+  {outputDirectory:join(archive,names[0]+'切图'),materialsRoot:archive,confirmationPath:join(archive,'batch-confirmation.json')});
+ const soleConfirmation=await sole.approve(soleEntry,'production',soleEntry.rows.map(row=>row.id),1,'layout');
+ await sole.ok(sole.production+'/dispatch',{listEntryId:soleEntry.id,approvalId:soleConfirmation.review.approval.id});
+ const [soleProduction]=(await sole.ok(sole.production)).pages,[soleMember]=soleProduction.members;
+ const soleAsset=soleMember.artifacts.find(candidate=>candidate.kind==='qualified'&&candidate.sha256===asset.sha256);
+ await sole.ok(sole.production+'/review',{listEntryId:soleEntry.id,decisions:[{componentId:soleMember.id,artifactId:soleAsset.id,
+  verdict:'adopt',note:'确认原件适用于本页。'}]});
+ const soleLayout=`/api/batch-workbench/${sole.batch.id}/layout`,[solePage]=(await sole.ok(soleLayout)).pages;
+ await sole.ok(soleLayout+'/confirm',{selected:[{itemId:solePage.itemId,versionId:solePage.currentVersionId}]});
+ await b.call('Page.navigate',{url:`${sole.origin}/batch-workbench?batchId=${sole.batch.id}`});
+ await b.wait("!document.querySelector('#batch-detail')?.hidden&&!!document.querySelector('#batch-art-delivery')?.ontoggle");
+ await b.evaluate("document.querySelector('#batch-art-delivery summary').click()");
+ await b.wait("document.querySelector('#batch-art-submit')?.disabled===false");
+ assert.equal(await b.evaluate("document.querySelector('#batch-art-mode').value"),'all');
+ const whole=await deliver('all');
+ assert.equal(whole.manifest.mode,'all');
+ assert.deepEqual(whole.manifest.excluded,[]);
+ assert.equal(whole.manifest.pages[0].versionId,solePage.currentVersionId);
+ const evidence=process.env.LAYERSCENE_TEST_ART_DELIVERY_EVIDENCE;
+ if(evidence){
+  await mkdir(evidence,{recursive:true});
+  await cp(destination,join(evidence,'已确认交付'),{recursive:true});
+  await cp(draft.folder,join(evidence,'待补稿'),{recursive:true});
+  await cp(newer.folder,join(evidence,'更新后的交付'),{recursive:true});
+  await cp(whole.folder,join(evidence,'整批交付'),{recursive:true});
+  await cp(join(consumerRoot,imported),join(evidence,'独立编辑保存工程'),{recursive:true});
+  await writeFile(join(evidence,'核验.json'),JSON.stringify({confirmedVersion,successor,firstPixels,newerPixels,
+   originalPngSha256:manifest.assets[0].sha256,artifactDigest:manifest.project.digest},null,2));
+ }
+});
+
 test('正式原 PNG 按页生成独立还原稿，另一页保留具体缺件', {skip:!archive}, async t=>{
  const names=['settings-confirm','settings'];
  const f=await fixture(t,names.map(name=>join(archive,name+'.png')));

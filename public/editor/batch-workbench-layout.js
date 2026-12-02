@@ -4,7 +4,7 @@ import {createArtRevisionPanel} from './batch-workbench-art-revisions.js';
 
 const pageStates={ready:'待核对还原与适配',confirmed:'待核对适配',partial:'待补件','needs-review':'定稿返修待复核'};
 
-export function createBatchLayoutPanel({request,projects,element}){
+export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}}){
  const el=id=>document.getElementById(`batch-layout-${id}`);
  const root=document.getElementById('batch-layout'),list=el('pages'),preview=el('preview'),message=el('status');
  const group=el('confirm'),attachForm=el('attach-form'),targets=el('attach-target'),projectChoice=el('attach-project');
@@ -244,6 +244,7 @@ export function createBatchLayoutPanel({request,projects,element}){
   selected.clear();
   await render();
   note('已确认所选页面的还原与适配。');
+  void onChange();
  });
  el('attach-toggle').onclick=()=>run(async()=>{
   attachForm.hidden=!attachForm.hidden;
@@ -275,6 +276,7 @@ export function createBatchLayoutPanel({request,projects,element}){
    el('attach-toggle').setAttribute('aria-expanded','false');
    await render();
    note('已从原保存版本创建可编辑副本。');
+   void onChange();
   });
  };
  return {async show(current=batch){

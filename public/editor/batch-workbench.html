@@ -46,6 +46,40 @@
     <div id="batch-pending-list"></div>
     <button class="primary" id="batch-include" type="button" disabled>纳入选中的图片</button>
    </section>
+   <section id="batch-resume" class="card" aria-labelledby="batch-resume-title">
+    <div class="batch-title"><h2 id="batch-resume-title">接续已有成果</h2><button id="batch-resume-toggle" type="button" aria-controls="batch-resume-form" aria-expanded="false">登记效果图或清单</button></div>
+    <p id="batch-resume-status" role="status" hidden></p>
+    <form id="batch-resume-form" hidden>
+     <label>批次素材<select id="batch-resume-item"></select></label>
+     <label>成果类型<select id="batch-resume-kind"><option value="visual">效果图</option><option value="list">五列组件清单</option></select></label>
+     <label id="batch-resume-basis-field" hidden>清单依据图<select id="batch-resume-basis"></select></label>
+     <label>成果文件绝对路径<input id="batch-resume-file" spellcheck="false" required></label>
+     <details id="batch-resume-evidence"><summary>登记已有确认凭据</summary>
+      <div id="batch-resume-visual-fields">
+       <label>原记录类型<select id="batch-resume-record-type"><option value="">稍后核对</option><option value="project">叠境工程</option><option value="restyle">换风格 skill</option></select></label>
+       <label id="batch-resume-record-field" hidden>原记录 JSON 绝对路径<input id="batch-resume-record" spellcheck="false"></label>
+       <div id="batch-resume-project-fields" hidden>
+        <label>原页面 ID<input id="batch-resume-page-id" spellcheck="false"></label>
+        <label>候选版本 ID<input id="batch-resume-candidate-id" spellcheck="false"></label>
+       </div>
+       <div id="batch-resume-restyle-fields" hidden>
+        <label>原换风格清单的页面 stem<input id="batch-resume-stem" spellcheck="false"></label>
+       </div>
+      </div>
+      <div id="batch-resume-list-fields" hidden>
+       <label>原组件制作目录绝对路径<input id="batch-resume-output" spellcheck="false"></label>
+       <label>原确认回执 JSON 绝对路径（可选）<input id="batch-resume-receipt" spellcheck="false"></label>
+      </div>
+      <label id="batch-resume-root-field" hidden>原素材目录绝对路径<input id="batch-resume-root" spellcheck="false"></label>
+     </details>
+     <button id="batch-resume-register" class="primary" type="submit">登记并核对</button>
+    </form>
+    <div id="batch-resume-overview"></div>
+    <section id="batch-resume-inspector" aria-labelledby="batch-resume-detail-title" hidden>
+     <div class="batch-title"><h3 id="batch-resume-detail-title" tabindex="-1"></h3><button id="batch-resume-back" type="button">返回接续总览</button></div>
+     <div id="batch-resume-version"></div>
+    </section>
+   </section>
    <section aria-labelledby="batch-members-title"><h2 id="batch-members-title">已登记素材</h2><div id="batch-members" class="batch-member-grid"></div></section>
   </div>
  </main>

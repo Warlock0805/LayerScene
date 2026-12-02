@@ -233,6 +233,7 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
     throw error('该授权已绑定另一原制作记录，请保留已有调用并在工作台确认新探索。');
    const charged=evidence.calls.filter(call=>!['exact_copy','deterministic_geometry'].includes(call.plan?.method)).length;
    if(input.mode==='current'){
+    if(!active.original&&evidence.callCount)throw error('本次试做须在原清单首个调用前绑定，已有结果可按原记录接续。');
     const budget=[evidence.budget?.batch_limit,evidence.budget?.page_limit,evidence.pageLimit];
     if(!approval.reference||approval.instructions!==evidence.direction||evidence.decisions.layout!=='in_place'||
      evidence.decisions.target!=='keep'||evidence.decisions.language!=='original'||evidence.itemCount!==1||evidence.callCount!==evidence.calls.length||

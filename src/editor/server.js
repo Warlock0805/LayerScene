@@ -61,6 +61,7 @@ import {createCanvasAssembly} from './canvas-assembly.js';
 import {createCanvasBatchLayout} from './canvas-batch-layout.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
 import {createBatchWorkbench} from './batch-workbench.js';
+import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
 import {createCanvasBatchExports} from './canvas-batch-export.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createBatchWorkbenchStyle} from './batch-workbench-style.js';
@@ -91,6 +92,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   root=service.root;
   const batchWorkbench=createBatchWorkbench(service,join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.batch-workbench'));
   const batchWorkbenchStyle=createBatchWorkbenchStyle(service,batchWorkbench,canvasRestyles);
+  const batchWorkbenchResume=createBatchWorkbenchResume(service,batchWorkbench,canvasRestyles,canvasComponentProduction);
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
     service.globalStyles=createGlobalStyles(service,join(dataLocation.privateDirectory,'.global-styles'));
@@ -1300,6 +1302,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
       staticFiles['/batch-workbench-style.js']='batch-workbench-style.js';
       staticFiles['/batch-workbench.js']='batch-workbench.js';
+      staticFiles['/batch-workbench-resume.js']='batch-workbench-resume.js';
       staticFiles['/batch-workbench.css']='batch-workbench.css';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
@@ -1563,6 +1566,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(workbenchImage&&req.method==='GET'){
         const {bytes,mime}=await batchWorkbench.image(workbenchImage[1],workbenchImage[2]);
         return send(200,bytes,mime);
+      }
+      const workbenchResume=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/resume(?:\/([^/]+)\/(image|list))?$/);
+      if(workbenchResume){
+        const [,id,entryId,kind]=workbenchResume;
+        if(!entryId&&req.method==='GET')return send(200,await batchWorkbenchResume.read(id));
+        if(!entryId&&req.method==='POST')return send(200,await batchWorkbenchResume.update(id,body));
+        if(entryId&&req.method==='GET'){
+          const {bytes,mime}=await batchWorkbenchResume.artifact(id,entryId,kind==='image'?'visual':'list');
+          return send(200,bytes,mime);
+        }
       }
       if(url.pathname==='/api/canvas/single-image'&&req.method==='POST')return send(200,await importSingleCanvasImage(service,body));
       if(url.pathname==='/api/canvas/image-batches/prepare'&&req.method==='POST')return send(200,await canvasBatchImages.prepare(body));

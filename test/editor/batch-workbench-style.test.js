@@ -100,7 +100,6 @@ test('指定样图沿用有参考的原清单，候选可对照且只能采用�
  await f.ok(`${f.base}/propose`,{operationId,selection:'manual',itemId:source.id,sourceId:source.sources[0].id,instructions,referencePath,limit:2});
  await f.ok(`${f.base}/approve`,{explorationId:operationId});
  const sync={explorationId:operationId,manifestPath,stem,mode:'current'};
- assert.equal((await f.ok(`${f.base}/sync`,sync)).current.original.manifestPath,manifestPath);
  const recordCall=async(index,status)=>{
   const id=randomUUID().replaceAll('-',''),dir=join(candidateDir,'calls',id);
   await mkdir(dir,{recursive:true});
@@ -113,6 +112,17 @@ test('指定样图沿用有参考的原清单，候选可对照且只能采用�
   job.calls.push(call);
   return call;
  };
+ await recordCall(1,'needs_repair');
+ await writeJob();
+ const late=await f.call(`${f.base}/sync`,sync);
+ assert.equal(late.status,409);
+ assert.match(late.value.error,/首个调用前/);
+ job.calls.length=0;
+ await writeJob();
+ assert.equal((await f.ok(`${f.base}/sync`,sync)).current.original.manifestPath,manifestPath);
+ const competingPath=join(f.root,'另一份-ui-style-job.json');
+ await writeFile(competingPath,JSON.stringify(job));
+ assert.equal((await f.call(`${f.base}/sync`,{...sync,manifestPath:competingPath})).status,409);
  const old=await recordCall(1,'needs_repair');
  const accepted=await recordCall(2,'accepted'),bytes=await readFile(accepted.result.path),spec='7'.repeat(64);
  const output=await artifact(join(outputDir,`${stem}.png`),bytes);
@@ -153,7 +163,7 @@ test('指定样图沿用有参考的原清单，候选可对照且只能采用�
 
 test('工作台可核对推荐页、授权、对照和锁定后的样图交付',async t=>{
  const f=await fixture(t);
- const page=await openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}`,modules:['batch-workbench-style','batch-workbench']});
+ const page=await openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}`,modules:['batch-workbench-style','batch-workbench-resume','batch-workbench']});
  t.after(()=>page.dispose());
  await page.waitFor(()=>page.$('#batch-style-propose'));
  page.$('#batch-style-instructions').value='雾蓝玻璃与白字';

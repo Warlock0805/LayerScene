@@ -129,6 +129,8 @@ export async function loadBatchStyle(batch,{request,feedback}){
   details.append(styleElement('summary',original?'核对原换风格记录':'接入原换风格记录'));
   if(original){
    details.append(styleElement('p',`${original.direction} · 需求版本 ${original.version}`),styleElement('code',original.reference.path));
+  }else if(current.approval.reference){
+   details.append(styleElement('p','本轮试做在首个调用前绑定原清单。','muted'));
   }
   const manifest=styleInput(details,'原 ui-style-job.json 绝对路径',{value:original?.manifestPath}),stem=styleInput(details,'原清单页面 stem',{value:original?.stem});
   const mode=styleInput(details,'制作来源',{type:'select'});

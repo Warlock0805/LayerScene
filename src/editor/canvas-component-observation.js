@@ -97,6 +97,13 @@ function listState(project,pageId,source){
  return (project.canvasComponentLists??[]).filter(record=>record.pageId===pageId&&record.sourceVersionId===source.id&&record.sourceSha256===source.sha256);
 }
 
+export function isAuthorityListPath(filePath,listPath){
+ const extension=extname(filePath).slice(1).toLowerCase(),stem=basename(filePath,extname(filePath));
+ const name=basename(listPath),legalNames=[`${stem}(组件列表).md`,`${stem}-${extension}(组件列表).md`];
+ return imageName.test(filePath)&&samePath(dirname(filePath),dirname(listPath))&&
+  (legalNames.some(value=>samePath(value,name))||new RegExp(`^${escapePattern(stem)}-${extension}-[a-f0-9]{12}\\(组件列表\\)\\.md$`,'i').test(name));
+}
+
 export function componentProductionListPath(authorityPath,revisionId){
  const name=basename(authorityPath),key=digest(process.platform==='win32'?name.toLowerCase():name).slice(0,16);
  return join(dirname(authorityPath),'.layerscene-component-lists',`${key}.${revisionId}.md`);
@@ -151,11 +158,7 @@ export function createCanvasComponentObservation(service,previews){
  }
  async function snapshot(input,source,materialsRoot){
   const {listSha256}=input,filePath=localPath(service,input.filePath),listPath=localPath(service,input.listPath);
-  const extension=extname(filePath).slice(1).toLowerCase(),stem=basename(filePath,extname(filePath));
-  const canonicalName=basename(listPath),legalNames=[`${stem}(组件列表).md`,`${stem}-${extension}(组件列表).md`];
-  if(!materialsRoot&&(!imageName.test(filePath)||!samePath(dirname(filePath),dirname(listPath))||
-   !legalNames.some(name=>samePath(name,canonicalName))&&!new RegExp(`^${escapePattern(stem)}-${extension}-[a-f0-9]{12}\\(组件列表\\)\\.md$`,'i').test(canonicalName))
-  )
+  if(!materialsRoot&&!isAuthorityListPath(filePath,listPath))
    throw invalid('请提供所选源图同级由原 skill 保存的权威组件清单');
   const resolved=await realpath(listPath).catch(()=>null);
   if(!resolved||!samePath(resolved,listPath))throw invalid('权威组件清单须为源图同级实际文件');

@@ -21,8 +21,14 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或接续界面创�
 
 1. 在工作台「样图与批次风格」核对代表界面、风格方向、可选参考、调用次数和停止条件。用户确认后，用 `layerscene_batch_style` 的 `action:"read"` 和原 `batchId` 读取 `current.approval`。原图用该授权记录中的路径与 SHA-256。查看已有调用、候选及调整意见，再决定当前可进行的步骤。
 2. 加载 `change-ui-style`。只有文字方向时，沿其最小单图探索流程，先实际核对原图、范围及提示词。用 `action:"begin"` 登记同一次调用的 `operationId`、`explorationId`、`promptPath` 和实际操作 `scope`。仅收到 `dispatch.maySubmit:true` 才提交一次实际图片调用。随后用 `action:"return"` 按同一标识回接原始 PNG 或已核实的工具失败，只登记实际存在的工具句柄。遇到待返回或结果未知时先核对原调用。
-3. 有参考的试做沿 `change-ui-style` 原清单登记并验收，范围限已确认的一页。用 `action:"sync"` 带 `mode:"current"`、原 `manifestPath` 与 `stem` 回接计划和候选。有确切制作出处的已有实物用 `mode:"reuse"` 核对原记录，保留原方向、参考、调用和实际验收文件。
+3. 有参考的试做沿 `change-ui-style` 原清单登记并验收，范围限已确认的一页。先初始化原清单，再用 `action:"sync"` 带 `mode:"current"`、原 `manifestPath` 与 `stem` 在首个调用前绑定。确认返回的 `current.original` 后，在已绑定的原清单中按 skill 登记调用，继续用 `sync` 回接计划和候选。重开时读取同一绑定。有确切制作出处的已有实物用 `mode:"reuse"` 核对原记录，保留原方向、参考、调用和实际验收文件。
 4. 用户在工作台对照原图与候选，确认采用的版本及余图范围、额度和停止条件。「仅交付样图」时在样图阶段收尾。要改用其他图版或改变余图授权时，呈现新的待确认事项。
+
+## 从已有定稿或组件清单接续
+
+1. 用户要求接续已有成果时，在原批次核对对应的素材及业务状态。手头已有原图且尚无批次时，按本机素材起步建立批次。用 `layerscene_batch_resume` 传 `batchId` 和 `input.action:"register"`，以 `itemId`、`kind`、成果绝对路径 `filePath` 指定本次阶段。只整理定稿时登记 `kind:"visual"`，只整理既有五列清单时登记 `kind:"list"`。
+2. 视觉稿可附 `evidence`。工程采用记录使用 `kind:"project"`、原工程 JSON 的 `recordPath`、`pageId` 与 `candidateId`。换风格记录使用 `kind:"restyle"`、清单 `recordPath`、页面 `stem`、原素材 `materialsRoot`。核对所选原图、版本及来源后，已采用效果图可以从工作台打开「组件分析」。
+3. 清单用 `basisId` 指定已登记效果图，或传 `null` 指定原图。有原制作凭据时在 `evidence.outputDirectory` 提供图级切图目录，可附实际的 `confirmationPath` 和 `materialsRoot`。打开返回的完整 `url`，在当前图版核对五列原文、包含项、排除项、已确认范围与原路径。记录不足的成果逐项留在待核对，用户可在面板选择版本和清单范围。制作授权及调用额度沿用原 skill 的确认规则。
 
 ## 向分层工程导入指定单图
 

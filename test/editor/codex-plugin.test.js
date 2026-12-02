@@ -49,6 +49,25 @@ function plugin(t,scopePath,{canvas=false,timeoutMs=5000,script=resolve('plugins
  return {rpc,tool,close};
 }
 
+test('MCP 可在已保存批次登记单项既有成果并直达指定待核对版本',async t=>{
+ const f=await fixture(t,{canvas:true});
+ const source=join(f.root,'原图.png'),visual=join(f.root,'待核对效果图.png');
+ await Promise.all([writeFile(source,solidPng(7,6,[10,20,30,255]),'base64'),writeFile(visual,solidPng(7,6,[11,21,31,255]),'base64')]);
+ const created=await f.tool('layerscene_batch_workbench',{operationId:randomUUID(),files:[{filePath:source}]});
+ const {id:batchId,items:[{id:itemId}]}=created.structuredContent.batch;
+ const input={action:'register',kind:'visual',itemId,filePath:visual};
+ const outcome=await f.tool('layerscene_batch_resume',{batchId,input});
+ assert.equal(outcome.isError,undefined,outcome.content[0].text);
+ const {url,workflow}=outcome.structuredContent;
+ const address=new URL(url),[entry]=workflow.entries;
+ assert.equal(entry.status,'pending');
+ assert.equal(address.pathname,'/batch-workbench');
+ assert.equal(address.searchParams.get('batchId'),batchId);
+ assert.equal(address.searchParams.get('resumeEntryId'),entry.id);
+ assert.deepEqual((await f.tool('layerscene_batch_resume',{batchId})).structuredContent.workflow,workflow);
+ assert.equal(f.envelopes.length,0);
+});
+
 test('MCP 入口读取限定工程与同一文字目标，并准确报告宿主身份尚未核验',async t=>{
  const f=await fixture(t);const init=await f.rpc('initialize',{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'controlled-test',version:'1'}});assert.equal(init.result.serverInfo.name,'layerscene');
  const result=await f.tool('layerscene_read_target');assert.equal(result.structuredContent.projectId,f.p.id);assert.equal(result.structuredContent.target.content,'原始文字');assert.equal(result.structuredContent.hostIdentity,'unverified');assert.equal(result.structuredContent.role,'component-production');assert.equal(f.envelopes.length,0);
@@ -234,7 +253,7 @@ test('右侧工作台保存目录、选择待纳入成员，且能打开原工�
  await mkdir(directory);
  await writeFile(join(directory,'原图.png'),solidPng(2,2));
  const initial=(await f.tool('layerscene_batch_workbench')).structuredContent.url;
- const page=await openEditorPage({origin:initial,modules:['batch-workbench-style','batch-workbench']});
+ const page=await openEditorPage({origin:initial,modules:['batch-workbench-style','batch-workbench-resume','batch-workbench']});
  t.after(()=>page.dispose());
  page.$('#batch-source-mode').value='directory';
  page.$('#batch-source-mode').onchange();
@@ -257,7 +276,7 @@ test('右侧工作台保存目录、选择待纳入成员，且能打开原工�
  await page.click('#batch-include');
  assert.match(page.$('#batch-status').textContent,/已更新并保存批次范围/);
  assert.equal(page.$('#batch-members').querySelectorAll('article').length,2);
- const second=await openEditorPage({origin:initial,modules:['batch-workbench-style','batch-workbench']});
+ const second=await openEditorPage({origin:initial,modules:['batch-workbench-style','batch-workbench-resume','batch-workbench']});
  t.after(()=>second.dispose());
  const saved=second.$('#batch-saved-list').querySelector('a');
  assert.equal(new URL(saved.href,initial).href,page.location.href);

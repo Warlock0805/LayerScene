@@ -94,6 +94,80 @@ test('样图 MCP 读取原批次，取得同一次无参考探索的唯一调用
  assert.equal(f.envelopes.length,0);
 });
 
+test('批次工作台的原生面板把同一确认交给当前聊天并核对实际候选回执',async t=>{
+ const f=await fixture(t,{canvas:true});
+ const filePath=join(f.root,'首页.png'),promptPath=join(f.root,'样图.md'),resultPath=join(f.root,'候选.png');
+ await Promise.all([writeFile(filePath,solidPng(7,6),'base64'),writeFile(promptPath,'保留界面内容，使用暖纸和铜边。'),
+  writeFile(resultPath,solidPng(8,7,[45,60,30,255]),'base64')]);
+ const toolName='layerscene_batch_workbench';
+ const {result:{tools}}=await f.rpc('tools/list');
+ const entry=tools.find(tool=>tool.name===toolName);
+ assert.deepEqual(entry._meta['openai/ui'].entrypoints,[{type:'thread'}]);
+ const {result:{contents:[pane]}}=await f.rpc('resources/read',{uri:entry._meta.ui.resourceUri});
+ assert.deepEqual(pane._meta.ui.csp.frameDomains,[f.origin]);
+ const {structuredContent:opened}=await f.tool(toolName,{operationId:randomUUID(),files:[{filePath}]});
+ const {id:batchId,items:[item]}=opened.batch,explorationId=randomUUID();
+ const base=`/api/batch-workbench/${batchId}`;
+ await f.call(`${base}/style/propose`,{operationId:explorationId,selection:'manual',itemId:item.id,sourceId:item.sources[0].id,
+  instructions:'暖纸和铜边',limit:1});
+ await f.call(`${base}/style/approve`,{explorationId});
+ const sent=[],frameMessages=[],errors=[];
+ const child={postMessage:(message,origin)=>frameMessages.push({message,origin})};
+ const frame={contentWindow:child},status={},fallback={},container={};
+ const elements=new Map([['workbench',frame],['panel-status',status],['standalone',fallback],['panel-message',container]]);
+ let listen;
+ const receive=(data,source=parent,origin='https://codex.test')=>listen({data,source,origin});
+ const parent={postMessage(message){
+  if(!message.id)return;
+  (async()=>{
+   let result={};
+   if(message.method==='ui/initialize')result={hostCapabilities:{message:{text:{}}}};
+   if(message.method==='tools/call')result=await f.tool(message.params.name,message.params.arguments);
+   if(message.method==='ui/message')sent.push(message.params);
+   receive({jsonrpc:'2.0',id:message.id,result});
+  })().catch(error=>errors.push(error));
+ }};
+ t.after(()=>receive({jsonrpc:'2.0',id:99,method:'ui/resource-teardown'}));
+ vm.runInNewContext(pane.text.match(/<script>([\s\S]*)<\/script>/)[1],{URL,setTimeout,clearTimeout,
+  document:{getElementById:id=>elements.get(id)},window:{parent,addEventListener:(_event,fn)=>{listen=fn;}}});
+ receive({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{structuredContent:opened}});
+ assert.equal(frame.src,opened.url);
+ const waitFor=async predicate=>{
+  for(let attempt=0;attempt<200;attempt++){
+   if(errors.length)throw errors[0];
+   if(predicate())return;
+   await delay(15);
+  }
+  assert.fail('未收到工作台面板状态');
+ };
+ receive({type:'layerscene/workbench-ready'},child,f.origin);
+ await waitFor(()=>frameMessages.length===1);
+ assert.equal(frameMessages[0].origin,f.origin);
+ const request={type:'layerscene/workbench-confirm',batchId,approvalId:explorationId,kind:'sample'};
+ receive(request,child,'https://foreign.test');
+ assert.equal(sent.length,0);
+ receive(request,child,f.origin);
+ receive(request,child,f.origin);
+ await waitFor(()=>status.textContent.includes('宿主已接受请求'));
+ assert.equal(sent.length,1);
+ assert.deepEqual(JSON.parse(JSON.stringify(sent[0]._meta)),{'openai/message':{target:'active',send:true}});
+ const given=sent[0].content[0].text.match(/参数 (\{.+?\})。/)[1],receipt=JSON.parse(given);
+ const again=await f.tool('layerscene_claim_batch_execution',{batchId,approvalId:explorationId,kind:'sample'});
+ assert.equal(again.structuredContent.dispatch,undefined);
+ assert.equal((await f.tool('layerscene_return_batch_execution',{...receipt,authorization:'0'.repeat(64)})).isError,true);
+ const started=await f.tool('layerscene_return_batch_execution',receipt);
+ assert.equal(started.structuredContent.requests[0].status,'running');
+ assert.equal((await f.tool('layerscene_return_batch_execution',{...receipt,stage:'completed'})).isError,true);
+ const operationId=randomUUID();
+ const work=await f.tool('layerscene_batch_style',{action:'begin',batchId,explorationId,operationId,promptPath,scope:'仅制作首页样图'});
+ assert.equal(work.structuredContent.dispatch.maySubmit,true);
+ await f.tool('layerscene_batch_style',{action:'return',batchId,explorationId,operationId,resultPath});
+ const completed=await f.tool('layerscene_return_batch_execution',{...receipt,stage:'completed'});
+ assert.equal(completed.structuredContent.requests[0].status,'completed');
+ assert.equal((await f.call(`${base}/style`)).current.execution.requestId,receipt.requestId);
+ assert.equal(f.envelopes.length,0);
+});
+
 test('MCP 入口读取限定工程与同一文字目标，并准确报告宿主身份尚未核验',async t=>{
  const f=await fixture(t);const init=await f.rpc('initialize',{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'controlled-test',version:'1'}});assert.equal(init.result.serverInfo.name,'layerscene');
  const result=await f.tool('layerscene_read_target');assert.equal(result.structuredContent.projectId,f.p.id);assert.equal(result.structuredContent.target.content,'原始文字');assert.equal(result.structuredContent.hostIdentity,'unverified');assert.equal(result.structuredContent.role,'component-production');assert.equal(f.envelopes.length,0);
@@ -123,7 +197,7 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
  assert.ok(tools.result.tools.some(tool=>tool.name==='layerscene_open_canvas'));
  assert.equal(tools.result.tools.some(tool=>tool.name==='layerscene_read_target'),false);
  assert.equal(tools.result.tools.some(tool=>tool.name==='layerscene_open_confirm_continue'),false);
- assert.deepEqual((await f.rpc('resources/list')).result.resources,[]);
+ assert.deepEqual((await f.rpc('resources/list')).result.resources.map(resource=>resource.uri),['ui://layerscene/batch-workbench-v1.html']);
  const production=tools.result.tools.find(tool=>tool.name==='layerscene_component_production');
  const batch=tools.result.tools.find(tool=>tool.name==='layerscene_batch_component_production');
  const targetSchema=production.inputSchema.properties.target;
@@ -279,7 +353,7 @@ test('右侧工作台保存目录、选择待纳入成员，且能打开原工�
  await mkdir(directory);
  await writeFile(join(directory,'原图.png'),solidPng(2,2));
  const initial=(await f.tool('layerscene_batch_workbench')).structuredContent.url;
- const page=await openEditorPage({origin:initial,modules:['canvas-component-observation','batch-workbench-list-review','batch-workbench-style','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
+ const page=await openEditorPage({origin:initial,modules:['canvas-component-observation','batch-workbench-list-review','batch-workbench-host','batch-workbench-style','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
  t.after(()=>page.dispose());
  page.$('#batch-source-mode').value='directory';
  page.$('#batch-source-mode').onchange();
@@ -302,7 +376,7 @@ test('右侧工作台保存目录、选择待纳入成员，且能打开原工�
  await page.click('#batch-include');
  assert.match(page.$('#batch-status').textContent,/已更新并保存批次范围/);
  assert.equal(page.$('#batch-members').querySelectorAll('article').length,2);
- const second=await openEditorPage({origin:initial,modules:['canvas-component-observation','batch-workbench-list-review','batch-workbench-style','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
+ const second=await openEditorPage({origin:initial,modules:['canvas-component-observation','batch-workbench-list-review','batch-workbench-host','batch-workbench-style','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
  t.after(()=>second.dispose());
  const saved=second.$('#batch-saved-list').querySelector('a');
  assert.equal(new URL(saved.href,initial).href,page.location.href);

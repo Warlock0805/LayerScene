@@ -463,8 +463,8 @@ async function panelResource(){
   // 仅执行此插件版本核对过的正式渲染代码，其他页面与版本只保留业务面板。
   const digest=value=>createHash('sha256').update(value).digest('hex');
   if(digest(textRenderer)!=='9e5382822ea366c6058429c5c1667f35f53153948a06d7f9ae50842669de2268'||
-   digest(previewRenderer)!=='fa493f692f3be68f528b03e20ecc52074b4131b30b005e715feef649c9607771')return view;
-  const rendering=(textRenderer+'\n'+previewRenderer).replace(/^export function /gm,'function ');
+   digest(previewRenderer)!=='d8f43de70cfcdf633ec335c02a252db7bda373294ab17caae5abd1b2905d24be')return view;
+  const rendering=(textRenderer+'\n'+previewRenderer).replace(/^export (?=(?:async )?function )/gm,'');
   return view.replace('/* 正式整屏渲染资源 */',()=>rendering);
  }catch{return view;}
 }

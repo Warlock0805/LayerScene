@@ -215,9 +215,10 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    if(run===active)production=result;
    else history.push(result);
   }
-  const request=record.chatExecution?.find(value=>value.kind==='visuals'&&value.approvalId===reference?.id);
-  const execution=request?{status:request.status,requestId:request.requestId,reason:request.reason}:null;
-  return {batchId:record.id,reference,production,history,execution,workingDirectory:record.workingDirectory,
+  const request=record.chatExecution?.findLast(value=>value.kind==='visuals'&&value.approvalId===reference?.id);
+  const execution=request?{status:request.status,requestId:request.requestId,reason:request.reason,afterAdoptionId:request.afterAdoptionId}:null;
+  const nextAfterAdoptionId=production?.adoptions?.findLast(adoption=>readyAfterAdoption(production,adoption).length)?.id??null;
+  return {batchId:record.id,reference,production,history,execution,nextAfterAdoptionId,workingDirectory:record.workingDirectory,
    shares:record.visualProduction?.shares??[],stage:reference&&!reference.remaining.items.length?'sample-complete':
     production?.selection.finishAtVisuals&&production.selection.itemIds.every(id=>production.rows.some(row=>row.source.itemId===id&&
      row.adopted?.adoption?.runId===production.id&&row.adopted.adoption.callId===row.activeCall))?'visuals-complete':'visual-review'};
@@ -578,17 +579,41 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    return true;
   }));
  }
- async function executionEvidence(record,approvalId){
+ function readyAfterAdoption(run,adoption){
+  const bases=run.rows.filter(row=>adoption.choices.some(choice=>choice.itemId===row.source.itemId)&&row.adopted?.adoption?.operationId===adoption.id);
+  return run.rows.filter(row=>run.selection.itemIds.includes(row.source.itemId)&&['generate','write_prompt'].includes(row.ready)&&
+   row.dependencies.some(dependency=>bases.some(base=>base.stem===dependency))).map(row=>row.source);
+ }
+
+ async function executionGrant(record,approvalId,afterAdoptionId){
+  const reference=latestReference(record);
+  if(reference?.id!==approvalId||!reference.remaining.items.length)return null;
+  let {items}=reference.remaining;
+  const run=currentRun(record);
+  if(afterAdoptionId){
+   const adoption=run?.adoptions?.find(value=>value.id===afterAdoptionId);
+   if(!adoption)return null;
+   const {production}=await inspect(record);
+   items=readyAfterAdoption(production,adoption);
+   if(!items.length)return null;
+  }
+  const job=run&&await useManifest(record,run);
+  return {reference:{path:reference.pinnedPath,sha256:reference.image.sha256},items,limit:reference.remaining.limit,
+   stop:reference.remaining.stop,priorCallIds:job?job.calls.filter(call=>call.result?.sha256).map(call=>call.id):[]};
+ }
+
+ async function executionEvidence(record,approvalId,scope){
   const run=runs(record).find(value=>value.id===approvalId&&value.reference);
   if(!run)return false;
   const job=await useManifest(record,run);
   for(const item of run.rows){
-   if(!job.items.some(row=>row.stem===item.stem&&row.active_call))continue;
+   if(scope&&!scope.items.some(row=>row.itemId===item.source.itemId))continue;
+   if(!job.items.some(row=>row.stem===item.stem&&row.active_call&&!scope?.priorCallIds?.includes(row.active_call)))continue;
    const row=await pageResult(record,item,run,job,[]);
    if(row.activeCall&&row.candidates.some(candidate=>candidate.callId===row.activeCall&&candidate.image?.sha256))return true;
   }
   return false;
  }
 
- return {read:async id=>inspect(await workbench.read(id)),bind,select,begin,recover,issue,adopt,image,reuseBase,resolveIssue,share,executionEvidence};
+ return {read:async id=>inspect(await workbench.read(id)),bind,select,begin,recover,issue,adopt,image,reuseBase,resolveIssue,share,executionGrant,executionEvidence};
 }

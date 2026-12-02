@@ -11,6 +11,7 @@ import {canvasBatchImagesTool,useCanvasBatchImages} from './canvas-batch-images.
 import {singleRestyleTool,useSingleRestyle} from './canvas-restyle.mjs';
 import {batchRestyleTool,useBatchRestyle} from './canvas-batch-restyle.mjs';
 import {batchComponentProductionTool,useBatchComponentProduction} from './canvas-component-batches.mjs';
+import {createConfirmationFixture} from './confirmation-fixture.mjs';
 
 const scopeIndex=process.argv.indexOf('--scope'),canvasIndex=process.argv.indexOf('--canvas-config');
 const scopePath=scopeIndex<0?process.env.LAYERSCENE_PLUGIN_SCOPE:process.argv[scopeIndex+1];
@@ -19,7 +20,7 @@ if(scopeIndex>=0&&!scopePath||canvasIndex>=0&&!canvasPath||!scopePath&&!canvasPa
  throw new Error('请明确选择画布配置 --canvas-config 或已批准的单工程范围 --scope / LAYERSCENE_PLUGIN_SCOPE');
 const globalCanvas=Boolean(canvasPath);
 const config=JSON.parse(await readFile(canvasPath??scopePath,'utf8'));
-if(globalCanvas&&(config?.mode!=='canvas'||Object.keys(config).some(key=>key!=='mode'&&key!=='origin')))
+if(globalCanvas&&(config?.mode!=='canvas'||Object.keys(config).some(key=>!['mode','origin','confirmationFixtureState'].includes(key))))
  throw new Error('全局画布配置须明确声明 canvas 模式及本机入口');
 const scope=globalCanvas?{}:config,origin=new URL(config.origin??'http://127.0.0.1:4325/');
 if(origin.protocol!=='http:'||origin.hostname!=='127.0.0.1'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)throw new Error('入口必须为本机 127.0.0.1 HTTP 服务');
@@ -59,6 +60,8 @@ if(existingAssets){
   !validWorkflowLayout(workflow.layout,members,productionReview))throw new Error('已有素材范围须冻结双职责、原清单、两件具体原版、三条普通文字及七层原布局');
 }
 const panelUri=globalCanvas?'ui://layerscene/confirm-continue-v1.html':existingAssets?'ui://layerscene/existing-assets-v1.html':'ui://layerscene/canvas-v1.html';
+const confirmationFixture=globalCanvas&&Object.hasOwn(config,'confirmationFixtureState')
+ ?await createConfirmationFixture(config.confirmationFixtureState,panelUri):[];
 const metadata={ui:{resourceUri:panelUri},'openai/ui':{entrypoints:[{type:'thread'},{type:'global'}]}};
 const identity={projectId:scope.projectId,pageId:scope.pageId,instanceId:scope.instanceId,role:scope.role,targetThreadId:scope.targetThreadId,hostIdentity:'unverified',localEntry:origin.href};
 const base=`/api/projects/${scope.projectId}`;
@@ -367,9 +370,12 @@ const canvasTools=[
  [canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[singleImageTool,useSingleImage],
  [canvasBatchImagesTool,useCanvasBatchImages],[singleRestyleTool,useSingleRestyle],[batchRestyleTool,useBatchRestyle],
  [componentObservationTool,useComponentObservation],[componentProductionTool,useComponentProduction],
- [batchComponentProductionTool,useBatchComponentProduction],[openSkillResultsTool,openSkillResults],
- [confirmContinueTool,()=>({message:'请在当前聊天右侧打开「确认并继续」并核对任务。'})]
+ [batchComponentProductionTool,useBatchComponentProduction],[openSkillResultsTool,openSkillResults]
 ];
+if(confirmationFixture.length)canvasTools.push(
+ [confirmContinueTool,()=>({message:'请在当前聊天右侧打开「确认并继续」并核对任务。'})],
+ ...confirmationFixture
+);
 const tools=globalCanvas?canvasTools.map(([tool])=>tool):existingAssets?workflowDefinitions.filter(({name})=>{
  if(name==='layerscene_read_workflow'||name==='layerscene_open_workflow')return true;
  if(name==='layerscene_delivery_state')return scope.allowProjectBackup===true;
@@ -396,10 +402,10 @@ async function requestState(requestId){
  }catch{}
  return value;
 }
-async function call(name,args={}){
+async function call(name,args={},meta){
  if(!args||typeof args!=='object'||Array.isArray(args))throw new Error('工具参数必须为对象');
  if(!tools.some(tool=>tool.name===name))throw new Error('当前插件范围不提供此工具');
- if(globalCanvas)return canvasTools.find(([tool])=>tool.name===name)[1](origin,args,api);
+ if(globalCanvas)return canvasTools.find(([tool])=>tool.name===name)[1](origin,args,api,meta);
  if(existingAssets){
   if(name==='layerscene_read_workflow'){
    if(Object.keys(args).length)throw new Error('已有素材入口不接受范围覆盖');
@@ -456,9 +462,9 @@ async function dispatch(method,params={}){
   case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.7'}};
   case 'ping':return {};
   case 'tools/list':return {tools};
-  case 'tools/call':try{const value=await call(params.name,params.arguments);return {content:[{type:'text',text:params.name==='layerscene_delivery_asset'?'已读取冻结原图分段':JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}
-  case 'resources/list':return {resources:[{uri:panelUri,name:globalCanvas?'叠境确认并继续':existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
-  case 'resources/read':if(params.uri!==panelUri)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};
+  case 'tools/call':try{const value=await call(params.name,params.arguments,params._meta);return {content:[{type:'text',text:params.name==='layerscene_delivery_asset'?'已读取冻结原图分段':JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}
+  case 'resources/list':return {resources:globalCanvas&&!confirmationFixture.length?[]:[{uri:panelUri,name:globalCanvas?'叠境确认并继续':existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
+  case 'resources/read':if(params.uri!==panelUri||globalCanvas&&!confirmationFixture.length)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};
   default:throw new Error('不支持此方法');
  }
 }

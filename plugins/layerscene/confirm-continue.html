@@ -9,18 +9,27 @@
  main { max-width: 34rem; }
  h1 { font-size: 1.3rem; }
  button { font: inherit; padding: .4rem .9rem; }
+ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 </style>
 <main>
  <h1>确认并继续</h1>
- <p>向当前聊天发送一次验收任务。任务内容为复核 17 × 29 的结果，生图额度为 0。</p>
+ <pre id="scope"></pre>
  <button type="button" id="confirm" disabled>确认并继续</button>
- <p id="status" role="status">正在连接 Codex 聊天</p>
+ <button type="button" id="refresh" disabled>刷新状态</button>
+ <pre id="status" role="status">正在连接 Codex 聊天</pre>
 </main>
 <script>
 const confirm = document.getElementById('confirm');
+const refreshButton = document.getElementById('refresh');
+const scope = document.getElementById('scope');
 const status = document.getElementById('status');
 const pending = new Map();
 let nextId = 0;
+let canSend = false;
+let currentBatch;
+let sending = false;
+let reading = false;
+let polling;
 
 function post(value) {
  window.parent.postMessage({jsonrpc:'2.0', ...value}, '*');
@@ -41,6 +50,11 @@ function request(method, params) {
 window.addEventListener('message', event => {
  const message = event.data;
  if (event.source !== window.parent || message?.jsonrpc !== '2.0') return;
+ if (message.method === 'ui/resource-teardown') {
+  clearInterval(polling);
+  post({id:message.id, result:{}});
+  return;
+ }
  const waiting = pending.get(message.id);
  if (!waiting) return;
  pending.delete(message.id);
@@ -49,34 +63,103 @@ window.addEventListener('message', event => {
  else waiting.resolve(message.result);
 });
 
+async function tool(name, args = {}) {
+ const result = await request('tools/call', {name, arguments:args});
+ if (result?.isError || !result?.structuredContent) {
+  throw new Error(result?.content?.[0]?.text || '未能读取原验收记录');
+ }
+ return result.structuredContent;
+}
+
+function buttons() {
+ confirm.disabled = !canSend || !currentBatch?.nextTaskId || sending || reading;
+ refreshButton.disabled = sending || reading;
+ const hasRequest = currentBatch?.tasks.some(task => task.requestId);
+ confirm.textContent = hasRequest && currentBatch.nextTaskId ? '接续下一项' : '确认并继续';
+}
+
+function render(batch) {
+ currentBatch = batch;
+ const fingerprint = value => value ? value.slice(0, 12) : '宿主未提供会话标识';
+ const lines = [
+  `批次 ${batch.batchId}`,
+  `版本 ${batch.batchVersion}`,
+  `当前会话 ${fingerprint(batch.session)} · 生图额度 ${batch.maxImageCalls}`,
+  ...batch.tasks.map(task => `${task.id === batch.nextTaskId ? '本次确认 ' : ''}${task.file} · ${task.numbers.join(' × ')}\n文件版本 ${task.version}`)
+ ];
+ const scopeText = lines.join('\n');
+ if (scope.textContent !== scopeText) scope.textContent = scopeText;
+ const labels = {ready:'待确认',waiting:'等待宿主处理',running:'执行中',completed:'已完成',unknown:'执行结果待核对'};
+ const receiptLines = batch.tasks.map(task => {
+  const detail = [];
+  if (task.sendState === 'accepted') detail.push('宿主已接受发送请求');
+  if (task.sendState === 'rejected') detail.push('宿主拒绝发送');
+  if (task.requestId) detail.push(`请求 ${task.requestId}`, `确认会话 ${fingerprint(task.confirmedSession)}`);
+  if (task.startedAt) {
+   detail.push(`执行会话 ${fingerprint(task.receivedSession)}`);
+   detail.push(task.identity === 'same-session' ? '宿主会话标识一致' : '已关联原请求凭证，会话匹配待核对');
+  }
+  if (task.state === 'completed') detail.push(`结果 ${task.result}`);
+  return [`${task.file} · ${labels[task.state]}`, ...detail].join('\n');
+ });
+ if (!canSend) receiptLines.unshift('当前宿主未提供原生文本消息能力');
+ const statusText = receiptLines.join('\n\n');
+ if (status.textContent !== statusText) status.textContent = statusText;
+ buttons();
+}
+
+async function refresh() {
+ if (reading || sending) return;
+ reading = true;
+ buttons();
+ try {
+  render(await tool('layerscene_read_confirmation'));
+ } catch (error) {
+  currentBatch = undefined;
+  status.textContent = `验收记录待核对。${error.message}`;
+ } finally {
+  reading = false;
+  buttons();
+ }
+}
+
+refreshButton.onclick = refresh;
 confirm.onclick = async () => {
  if (confirm.disabled) return;
- confirm.disabled = true;
- const requestId = crypto.randomUUID();
- status.textContent = `正在请求当前聊天继续（${requestId}）`;
+ sending = true;
+ const {nextTaskId:taskId, batchVersion} = currentBatch;
+ buttons();
  try {
-  const result = await request('ui/message', {
-   role: 'user',
-   content: [{type:'text', text:`叠境当前聊天续接验证 ${requestId}\n请计算 17 × 29，在收到这条消息的当前聊天中回复该请求标识及计算结果。不要调用图像工具。`}],
-   _meta: {'openai/message':{target:'active', send:true}}
-  });
-  status.textContent = result?.isError
-   ? `宿主拒绝发送（${requestId}）`
-   : `宿主已接受发送请求，等待当前聊天执行（${requestId}）`;
+  const {state, dispatch} = await tool('layerscene_claim_confirmation', {taskId, batchVersion});
+  render(state);
+  if (!dispatch) return;
+  const {requestId, nonce, prompt} = dispatch;
+  let sendState = 'unknown';
+  try {
+   const result = await request('ui/message', {
+    role:'user', content:[{type:'text', text:prompt}],
+    _meta:{'openai/message':{target:'active', send:true}}
+   });
+   if (result && typeof result === 'object' && !Array.isArray(result)) {
+    if (result.isError === true) sendState = 'rejected';
+    else if (result.isError === undefined || result.isError === false) sendState = 'accepted';
+   }
+  } catch {}
+  render(await tool('layerscene_note_confirmation_send', {requestId, nonce, batchVersion, sendState}));
  } catch (error) {
-  status.textContent = `发送结果待核对（${requestId}）。${error.message}`;
+  currentBatch = undefined;
+  status.textContent = `操作回执待核对。${error.message}`;
+ } finally {
+  sending = false;
+  buttons();
  }
 };
 
-request('ui/initialize', {appInfo:{name:'layerscene-confirm-continue',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result => {
+request('ui/initialize', {appInfo:{name:'layerscene-confirm-continue',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(async result => {
  post({method:'ui/notifications/initialized',params:{}});
- const capabilities = result?.hostCapabilities;
- const canSend = capabilities?.message?.text != null;
- const hasExtension = capabilities?.experimental?.['openai/message'] != null;
- confirm.disabled = !canSend;
- status.textContent = canSend
-  ? (hasExtension ? '当前聊天可以接收并立即发送' : '当前宿主支持基础聊天消息')
-  : '当前宿主未提供原生文本消息能力';
+ canSend = result?.hostCapabilities?.message?.text != null;
+ await refresh();
+ polling = setInterval(() => { if (!document.hidden) refresh(); }, 2500);
 }).catch(error => {
  status.textContent = `Codex 聊天连接失败。${error.message}`;
 });

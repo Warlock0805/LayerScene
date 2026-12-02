@@ -39,8 +39,14 @@ function plugin(t,scopePath,{canvas=false,timeoutMs=5000,script=resolve('plugins
  child.stderr.on('data',b=>stderr+=b);const lines=createInterface({input:child.stdout});lines.on('line',line=>{const value=JSON.parse(line);pending.get(value.id)?.(value);pending.delete(value.id);});child.on('close',code=>{for(const done of pending.values())done({error:{message:`适配进程退出 ${code}: ${stderr}`}});pending.clear();});
  t.after(()=>{lines.close();child.kill();});
  const rpc=(method,params={})=>new Promise((done,reject)=>{const current=++id;const timeout=setTimeout(()=>reject(new Error(`等待 ${method} 超时: ${stderr}`)),timeoutMs);pending.set(current,value=>{clearTimeout(timeout);done(value);});child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:current,method,params})+'\n');});
- const tool=async(name,args={})=>{const value=await rpc('tools/call',{name,arguments:args});assert.equal(value.error,undefined,JSON.stringify(value.error));return value.result;};
- return {rpc,tool};
+ const tool=async(name,args={},_meta)=>{const value=await rpc('tools/call',{name,arguments:args,_meta});assert.equal(value.error,undefined,JSON.stringify(value.error));return value.result;};
+ const close=async()=>{
+  if(child.exitCode!==null||child.signalCode!==null)return;
+  const finished=once(child,'close');
+  child.kill();
+  await finished;
+ };
+ return {rpc,tool,close};
 }
 
 test('MCP 入口读取限定工程与同一文字目标，并准确报告宿主身份尚未核验',async t=>{
@@ -71,6 +77,8 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
  const tools=await f.rpc('tools/list');
  assert.ok(tools.result.tools.some(tool=>tool.name==='layerscene_open_canvas'));
  assert.equal(tools.result.tools.some(tool=>tool.name==='layerscene_read_target'),false);
+ assert.equal(tools.result.tools.some(tool=>tool.name==='layerscene_open_confirm_continue'),false);
+ assert.deepEqual((await f.rpc('resources/list')).result.resources,[]);
  const production=tools.result.tools.find(tool=>tool.name==='layerscene_component_production');
  const batch=tools.result.tools.find(tool=>tool.name==='layerscene_batch_component_production');
  const targetSchema=production.inputSchema.properties.target;
@@ -101,7 +109,11 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
 });
 
 async function confirmationPanel(t){
- const f=plugin(t,resolve('plugins/layerscene/canvas.json'),{canvas:true});
+ const root=await mkdtemp(join(tmpdir(),'ls-confirmation-panel-'));
+ const config=join(root,'canvas.json');
+ await writeFile(config,JSON.stringify({mode:'canvas',confirmationFixtureState:join(root,'batch.sqlite')}));
+ const f=plugin(t,config,{canvas:true});
+ t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
  const {result:{tools}}=await f.rpc('tools/list');
  const entry=tools.find(tool=>tool.name==='layerscene_open_confirm_continue');
  assert.ok(entry,'需发布独立的当前聊天确认入口');
@@ -121,38 +133,58 @@ async function confirmationPanel(t){
  const window={parent,addEventListener:(type,handler)=>{if(type==='message')receive=handler;}};
  vm.runInNewContext(script,{
   window,document:{getElementById:id=>elements.get(id)},crypto:{randomUUID:()=> 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'},
-  setTimeout:()=>0,clearTimeout:()=>{}
+  setTimeout:()=>0,clearTimeout:()=>{},setInterval:()=>0
  });
  const reply=(message,result)=>receive({source:parent,data:{jsonrpc:'2.0',id:message.id,result}});
- return {confirm:elements.get('confirm'),status:elements.get('status'),messages,reply};
+ const answerTool=async()=>{
+  const pending=messages.at(-1);
+  assert.equal(pending.method,'tools/call');
+  const result=await f.tool(pending.params.name,pending.params.arguments,{'openai/session':'panel-chat'});
+  assert.equal(result.isError,undefined,JSON.stringify(result));
+  reply(pending,result);
+  await new Promise(resolve=>setImmediate(resolve));
+  return result.structuredContent;
+ };
+ const init=async hostCapabilities=>{
+  reply(messages[0],{hostCapabilities});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(messages.at(-1).params.name,'layerscene_read_confirmation');
+  return answerTool();
+ };
+ return {confirm:elements.get('confirm'),status:elements.get('status'),scope:elements.get('scope'),messages,reply,answerTool,init};
 }
 
 test('当前聊天的确认面板从受支持宿主发送一次零生图任务',async t=>{
- const {confirm,status,messages,reply}=await confirmationPanel(t);
+ const {confirm,status,scope,messages,reply,answerTool,init}=await confirmationPanel(t);
  assert.equal(confirm.disabled,true);
  assert.equal(messages[0].method,'ui/initialize');
- reply(messages[0],{hostCapabilities:{message:{text:{}},experimental:{'openai/message':{}}}});
- await new Promise(resolve=>setImmediate(resolve));
+ const batch=await init({message:{text:{}},experimental:{'openai/message':{}}});
  assert.equal(confirm.disabled,false);
+ assert.match(scope.textContent,new RegExp(batch.tasks[0].version));
+ assert.match(scope.textContent,/本次确认 confirmation-a\.txt/);
  const clicked=confirm.onclick();
  await confirm.onclick();
+ assert.equal(messages.at(-1).params.name,'layerscene_claim_confirmation');
+ const claim=await answerTool();
  const prompts=messages.filter(message=>message.method==='ui/message');
  assert.equal(prompts.length,1);
  const request=prompts[0];
  assert.equal(request.params.role,'user');
  assert.deepEqual(JSON.parse(JSON.stringify(request.params._meta)),{'openai/message':{target:'active',send:true}});
- assert.match(request.params.content[0].text,/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/);
- assert.match(request.params.content[0].text,/不要调用图像工具/);
+ assert.match(request.params.content[0].text,new RegExp(claim.dispatch.requestId));
+ assert.match(request.params.content[0].text,/生图额度为 0/);
  reply(request,{});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(messages.at(-1).params.name,'layerscene_note_confirmation_send');
+ await answerTool();
  await clicked;
  assert.match(status.textContent,/宿主已接受发送请求/);
  assert.equal(confirm.disabled,true);
 });
 
 test('当前聊天宿主缺少文本消息能力时，确认面板保留发送按钮禁用状态',async t=>{
- const {confirm,status,messages,reply}=await confirmationPanel(t);
- reply(messages[0],{hostCapabilities:{}});
- await new Promise(resolve=>setImmediate(resolve));
+ const {confirm,status,messages,init}=await confirmationPanel(t);
+ await init({});
  assert.equal(confirm.disabled,true);
  await confirm.onclick();
  assert.equal(messages.some(message=>message.method==='ui/message'),false);
@@ -160,14 +192,110 @@ test('当前聊天宿主缺少文本消息能力时，确认面板保留发送�
 });
 
 test('当前聊天宿主拒绝发送时，确认面板显示拒绝并保留这次请求标识',async t=>{
- const {confirm,status,messages,reply}=await confirmationPanel(t);
- reply(messages[0],{hostCapabilities:{message:{text:{}}}});
- await new Promise(resolve=>setImmediate(resolve));
+ const {confirm,status,messages,reply,answerTool,init}=await confirmationPanel(t);
+ await init({message:{text:{}}});
  const clicked=confirm.onclick();
+ const claim=await answerTool();
  reply(messages.at(-1),{isError:true});
+ await new Promise(resolve=>setImmediate(resolve));
+ await answerTool();
  await clicked;
- assert.match(status.textContent,/^宿主拒绝发送（aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa）/);
- assert.equal(confirm.disabled,true);
+ assert.match(status.textContent,/宿主拒绝发送/);
+ assert.match(status.textContent,new RegExp(claim.dispatch.requestId));
+ assert.equal(confirm.textContent,'接续下一项');
+});
+
+test('两个插件进程只领取一次已确认的同一批次文件，并从原请求收回可核验的结果',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-confirmation-'));
+ const config=join(root,'canvas.json');
+ await writeFile(config,JSON.stringify({mode:'canvas',confirmationFixtureState:join(root,'batch.sqlite')}));
+ const left=plugin(t,config,{canvas:true}),right=plugin(t,config,{canvas:true});
+ t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+ const chatA={'openai/session':'Chat-A'},chatB={'openai/session':'Chat-B'};
+ const result=async(peer,name,args,meta)=>{
+  const response=await peer.tool(name,args,meta);
+  assert.equal(response.isError,undefined,JSON.stringify(response));
+  return response.structuredContent;
+ };
+ const [before,other]=await Promise.all([
+  result(left,'layerscene_read_confirmation',{},chatA),result(right,'layerscene_read_confirmation',{},chatB)
+ ]);
+ assert.equal(before.batchId,'confirm-continue-01');
+ assert.equal(other.batchVersion,before.batchVersion);
+ assert.equal(before.maxImageCalls,0);
+ assert.equal(before.tasks[0].file,'confirmation-a.txt');
+ assert.match(before.tasks[0].version,/^[a-f0-9]{64}$/);
+ const approved={taskId:before.nextTaskId,batchVersion:before.batchVersion};
+ const claims=await Promise.all([
+  result(left,'layerscene_claim_confirmation',approved,chatA),result(right,'layerscene_claim_confirmation',approved,chatB)
+ ]);
+ const dispatches=claims.flatMap((claim,index)=>claim.dispatch?[{...claim.dispatch,owner:index}]:[]);
+ assert.equal(dispatches.length,1);
+ const [{requestId,nonce,prompt,owner}]=dispatches;
+ assert.match(prompt,/confirmation-a\.txt/);
+ assert.match(prompt,/17[\s\S]*29/);
+ assert.match(prompt,new RegExp(before.tasks[0].version));
+ const originalChat=owner===0?chatA:chatB;
+ const otherChat=owner===0?chatB:chatA;
+ const receipt={requestId,nonce,batchVersion:before.batchVersion};
+ assert.equal((await result(right,'layerscene_read_confirmation',{},chatB)).tasks[0].state,'waiting');
+ assert.equal((await right.tool('layerscene_return_confirmation',{...receipt,stage:'started'},otherChat)).isError,true);
+ await result(right,'layerscene_return_confirmation',{...receipt,stage:'started'},originalChat);
+ assert.equal((await result(left,'layerscene_read_confirmation',{},chatA)).tasks[0].state,'running');
+ assert.equal((await right.tool('layerscene_return_confirmation',{...receipt,stage:'completed',result:492},originalChat)).isError,true);
+ await result(right,'layerscene_return_confirmation',{...receipt,stage:'completed',result:493},originalChat);
+ const completed=await result(left,'layerscene_read_confirmation',{},chatA);
+ assert.equal(completed.tasks[0].state,'completed');
+ assert.equal(completed.tasks[0].result,493);
+ assert.equal(completed.tasks[0].requestId,requestId);
+ assert.equal(completed.tasks[0].identity,'same-session');
+ assert.equal(completed.nextTaskId,'b');
+ assert.equal(JSON.stringify(completed).includes(nonce),false);
+});
+
+test('面板中断和插件重开后只推进下一文件，原聊天迟到回执仍归原请求',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-confirmation-reopen-'));
+ const config=join(root,'canvas.json');
+ await writeFile(config,JSON.stringify({mode:'canvas',confirmationFixtureState:join(root,'batch.sqlite')}));
+ const original=plugin(t,config,{canvas:true});
+ t.after(()=>rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+ const call=async(peer,name,args,meta)=>{
+  const response=await peer.tool(name,args,meta);
+  assert.equal(response.isError,undefined,JSON.stringify(response));
+  return response.structuredContent;
+ };
+ const initial=await call(original,'layerscene_read_confirmation');
+ const {batchVersion}=initial;
+ const originalClaim=await call(original,'layerscene_claim_confirmation',{batchVersion,taskId:'a'});
+ const {requestId,nonce}=originalClaim.dispatch;
+ const proof={batchVersion,requestId,nonce};
+ const waiting=originalClaim.state;
+ assert.equal(waiting.tasks[0].state,'waiting');
+ assert.equal(waiting.nextTaskId,null);
+ assert.equal((await call(original,'layerscene_claim_confirmation',{batchVersion,taskId:'b'})).dispatch,undefined);
+ await original.close();
+ const reopened=plugin(t,config,{canvas:true});
+ const inFlight=await call(reopened,'layerscene_read_confirmation');
+ assert.equal(inFlight.tasks[0].requestId,requestId);
+ assert.equal(inFlight.tasks[0].state,'waiting');
+ const unknown=await call(reopened,'layerscene_note_confirmation_send',{...proof,sendState:'unknown'});
+ assert.equal(unknown.tasks[0].state,'unknown');
+ assert.equal((await call(reopened,'layerscene_claim_confirmation',{batchVersion,taskId:'a'})).dispatch,undefined);
+ const next=await call(reopened,'layerscene_claim_confirmation',{batchVersion,taskId:'b'},{'openai/session':'Chat-B'});
+ assert.notEqual(next.dispatch.requestId,requestId);
+ assert.match(next.dispatch.prompt,/confirmation-b\.txt/);
+ assert.equal((await reopened.tool('layerscene_return_confirmation',{...proof,nonce:next.dispatch.nonce,stage:'started'})).isError,true);
+ await call(reopened,'layerscene_return_confirmation',{...proof,stage:'started'});
+ const completed=await call(reopened,'layerscene_return_confirmation',{...proof,stage:'completed',result:493});
+ assert.equal(completed.identity,'nonce-linked');
+ assert.equal(completed.completedSession,null);
+ const recovered=await call(reopened,'layerscene_read_confirmation');
+ assert.equal(recovered.tasks[0].result,493);
+ assert.equal(recovered.tasks[0].requestId,requestId);
+ assert.equal(recovered.tasks[1].requestId,next.dispatch.requestId);
+ assert.equal(recovered.tasks[1].state,'waiting');
+ assert.equal(recovered.nextTaskId,null);
+ await reopened.close();
 });
 
 test('聊天组件观察工具从画布定位冻结源图，登记清单并读取当前所选成员',async t=>{

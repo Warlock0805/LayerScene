@@ -96,8 +96,8 @@ test('样图 MCP 读取原批次，取得同一次无参考探索的唯一调用
 
 test('批次工作台的原生面板把同一确认交给当前聊天并核对实际候选回执',async t=>{
  const f=await fixture(t,{canvas:true});
- const filePath=join(f.root,'首页.png'),promptPath=join(f.root,'样图.md'),resultPath=join(f.root,'候选.png');
- await Promise.all([writeFile(filePath,solidPng(7,6),'base64'),writeFile(promptPath,'保留界面内容，使用暖纸和铜边。'),
+ const filePath=join(f.root,'首页.png'),secondPath=join(f.root,'余图.png'),promptPath=join(f.root,'样图.md'),resultPath=join(f.root,'候选.png');
+ await Promise.all([writeFile(filePath,solidPng(7,6),'base64'),writeFile(secondPath,solidPng(9,9),'base64'),writeFile(promptPath,'保留界面内容，使用暖纸和铜边。'),
   writeFile(resultPath,solidPng(8,7,[45,60,30,255]),'base64')]);
  const toolName='layerscene_batch_workbench';
  const {result:{tools}}=await f.rpc('tools/list');
@@ -105,8 +105,8 @@ test('批次工作台的原生面板把同一确认交给当前聊天并核对�
  assert.deepEqual(entry._meta['openai/ui'].entrypoints,[{type:'thread'}]);
  const {result:{contents:[pane]}}=await f.rpc('resources/read',{uri:entry._meta.ui.resourceUri});
  assert.deepEqual(pane._meta.ui.csp.frameDomains,[f.origin]);
- const {structuredContent:opened}=await f.tool(toolName,{operationId:randomUUID(),files:[{filePath}]});
- const {id:batchId,items:[item]}=opened.batch,explorationId=randomUUID();
+ const {structuredContent:opened}=await f.tool(toolName,{operationId:randomUUID(),files:[{filePath},{filePath:secondPath}]});
+ const {id:batchId,items:[item,second]}=opened.batch,explorationId=randomUUID();
  const base=`/api/batch-workbench/${batchId}`;
  await f.call(`${base}/style/propose`,{operationId:explorationId,selection:'manual',itemId:item.id,sourceId:item.sources[0].id,
   instructions:'暖纸和铜边',limit:1});
@@ -164,7 +164,17 @@ test('批次工作台的原生面板把同一确认交给当前聊天并核对�
  await f.tool('layerscene_batch_style',{action:'return',batchId,explorationId,operationId,resultPath});
  const completed=await f.tool('layerscene_return_batch_execution',{...receipt,stage:'completed'});
  assert.equal(completed.structuredContent.requests[0].status,'completed');
- assert.equal((await f.call(`${base}/style`)).current.execution.requestId,receipt.requestId);
+ const {current}=await f.call(`${base}/style`);
+ assert.equal(current.execution.requestId,receipt.requestId);
+ const decisionId=randomUUID();
+ await f.call(`${base}/style/review`,{operationId:decisionId,candidateId:current.candidates[0].id,remainingItemIds:[second.id],limit:1});
+ await f.call(`${base}/style/lock`,{decisionId});
+ receive({type:'layerscene/workbench-confirm',batchId,approvalId:decisionId,kind:'visuals'},child,f.origin);
+ await waitFor(()=>sent.length===2&&status.textContent.includes('宿主已接受请求'));
+ const requests=(await f.call(`${base}/chat-execution`)).requests;
+ assert.equal(requests[1].kind,'visuals');
+ assert.equal(requests[1].scope.items[0].sha256,second.version.sha256);
+ assert.equal(requests[1].scope.reference.sha256,current.candidates[0].image.sha256);
  assert.equal(f.envelopes.length,0);
 });
 

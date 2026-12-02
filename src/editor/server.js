@@ -93,10 +93,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasBatchLayout=createCanvasBatchLayout(service,canvasComponentBatches,canvasComponentProduction,canvasAssembly);
   root=service.root;
   const batchWorkbench=createBatchWorkbench(service,join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.batch-workbench'));
-  const batchWorkbenchExecution=createBatchWorkbenchExecution(service,batchWorkbench);
   const batchWorkbenchStyle=createBatchWorkbenchStyle(service,batchWorkbench,canvasRestyles);
   const batchWorkbenchResume=createBatchWorkbenchResume(service,batchWorkbench,canvasRestyles,canvasComponentProduction);
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
+  const batchWorkbenchExecution=createBatchWorkbenchExecution(service,batchWorkbench,{restyle:batchWorkbenchRestyle});
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
     service.globalStyles=createGlobalStyles(service,join(dataLocation.privateDirectory,'.global-styles'));

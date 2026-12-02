@@ -13,6 +13,13 @@ if(parentWindow&&parentWindow!==window){
 
 export function nativeWorkbenchAvailable(){return nativeWorkbenchOrigin!==undefined;}
 
+const executionLabels={
+ sending:'等待宿主确认发送结果',accepted:'宿主已接收，等待原聊天回执',running:'原聊天正在处理',
+ completed:'原聊天已回接阶段结果',failed:'原聊天登记失败',rejected:'宿主拒绝发送',unknown:'请核对原发送结果'
+};
+
+export function executionLabel(execution){return `${executionLabels[execution.status]} · ${execution.requestId}`;}
+
 export function continueInCurrentChat(action){
  if(!nativeWorkbenchAvailable())return false;
  parentWindow.postMessage({type:'layerscene/workbench-confirm',...action},nativeWorkbenchOrigin==='null'?'*':nativeWorkbenchOrigin);

@@ -18,10 +18,27 @@ function sampleResult(batch,id){
  return exploration?.candidates.length>0;
 }
 
-export function createBatchWorkbenchExecution(service,workbench){
+function visualGrant(batch,id){
+ const reference=batch.sampleStyle?.references.at(-1);
+ if(reference?.id!==id||!reference.remaining.items.length)return null;
+ const {items,limit,stop}=reference.remaining;
+ return {reference:{path:reference.pinnedPath,sha256:reference.image.sha256},items,limit,stop};
+}
+
+export function createBatchWorkbenchExecution(service,workbench,{restyle}){
  const fail=(message,status=409)=>service.editError(message,status);
  const items=batch=>batch.chatExecution??[];
  const summarize=batch=>({batchId:batch.id,requests:items(batch).map(({authorizationHash,...entry})=>entry)});
+ const stages={
+  sample:{
+   grant:sampleGrant,result:sampleResult,title:'样图探索',
+   use:'读取该批次的 layerscene_batch_style 及同一授权，沿 change-ui-style 完成这一次已确认范围。'
+  },
+  visuals:{
+   grant:visualGrant,result:restyle.executionEvidence,title:'按依赖换风格',
+   use:'调用 layerscene_batch_visuals 的 read，核对当前 reference.id 与本次授权。沿 change-ui-style 建立或读取唯一原清单，先绑定再领取调用。按原准备顺序处理范围内的独立页，依赖页等待实际底图通过。'
+  }
+ };
 
  function fields(input,allowed){
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!allowed.includes(key)))
@@ -31,20 +48,21 @@ export function createBatchWorkbenchExecution(service,workbench){
  async function claim(id,input){
   fields(input,['kind','approvalId']);
   const {kind,approvalId}=input;
-  if(kind!=='sample'||!validId(approvalId))throw fail('请核对已确认的工作阶段及授权版本。',400);
+  if(!Object.hasOwn(stages,kind)||!validId(approvalId))throw fail('请核对已确认的工作阶段及授权版本。',400);
+  const stage=stages[kind];
   let dispatch;
   const updated=await workbench.updateWorkflow(id,batch=>{
    if(items(batch).some(entry=>entry.kind===kind&&entry.approvalId===approvalId))return false;
    if(items(batch).some(entry=>!terminal.has(entry.status)))throw fail('批次已有在途任务，请先核对原请求。');
-   const scope=sampleGrant(batch,approvalId);
-   if(!scope)throw fail('样图授权或任务状态已变化，请核对实际版本。');
+   const scope=stage.grant(batch,approvalId);
+   if(!scope)throw fail('阶段授权或任务状态已变化，请核对实际版本。');
    const requestId=randomUUID(),authorization=randomBytes(32).toString('hex');
    const args={batchId:id,requestId,authorization};
    const prompt=[
-    '叠境工作台已确认当前批次的样图探索。',
+    `叠境工作台已确认当前批次的${stage.title}。`,
     `批次 ${id}，授权 ${approvalId}，请求 ${requestId}。`,
     `先调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'started'})}。`,
-    '开始回执通过后，读取该批次的 layerscene_batch_style 及同一授权，沿 change-ui-style 完成这一次已确认范围。',
+    `开始回执通过后，${stage.use}`,
     '按原调用路径登记并回接结果。出现失败或结果不明时，保留原请求，按原记录核对。',
     `实际有可审候选后调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'completed'})}。`,
     '实际发生确定失败时，在同一回执工具登记 failed 和具体原因。'
@@ -63,7 +81,7 @@ export function createBatchWorkbenchExecution(service,workbench){
   if(!validId(requestId)||typeof authorization!=='string'||!/^[a-f0-9]{64}$/.test(authorization)||!states.includes(stage)||
    (stage==='failed'?typeof reason!=='string'||!reason.trim()||reason.length>2000:reason!==undefined))
    throw fail('请沿原请求提交有效的状态回执。',400);
-  const updated=await workbench.updateWorkflow(id,batch=>{
+  const updated=await workbench.updateWorkflow(id,async batch=>{
    const entry=items(batch).find(value=>value.requestId===requestId);
    if(!entry||entry.authorizationHash!==digest(authorization))throw fail('回执与原批次请求不一致。',404);
    if(source==='host'){
@@ -74,13 +92,13 @@ export function createBatchWorkbenchExecution(service,workbench){
    }
    if(stage==='started'){
     if(entry.startedAt)return false;
-    if(entry.sendState==='rejected'||!sampleGrant(batch,entry.approvalId))throw fail('原授权无法用于当前任务，请核对原请求。');
+    if(entry.sendState==='rejected'||!stages[entry.kind].grant(batch,entry.approvalId))throw fail('原授权无法用于当前任务，请核对原请求。');
     Object.assign(entry,{status:'running',startedAt:now()});
     return true;
    }
    if(entry.status===stage)return false;
    if(!entry.startedAt||terminal.has(entry.status))throw fail('任务须沿同一原请求登记开始并回接。');
-   if(stage==='completed'&&!sampleResult(batch,entry.approvalId))throw fail('原样图记录尚无可核对的候选。');
+   if(stage==='completed'&&!await stages[entry.kind].result(batch,entry.approvalId))throw fail('原工作记录尚无可核对的候选。');
    Object.assign(entry,{status:stage,finishedAt:now(),...(reason?{reason:reason.trim()}:{})});
    return true;
   });

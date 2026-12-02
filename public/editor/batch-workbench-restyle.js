@@ -1,3 +1,5 @@
+import {continueInCurrentChat,executionLabel,nativeWorkbenchAvailable} from './batch-workbench-host.js';
+
 export function createBatchRestylePanel({request,element,onAdopt}){
  const labels={
  pending:'待写原提示词',prompt_ready:'已有原提示词',generating:'调用待回接',returned:'候选待审',
@@ -189,9 +191,14 @@ export function createBatchRestylePanel({request,element,onAdopt}){
   status=element('p','');
   status.setAttribute('role','status');
   panel.replaceChildren(element('h2','整图制作与采用'),status);
-  const {reference,production,history}=state;
+  const {reference,production,history,execution}=state;
   if(reference?.remaining.items.length){
    panel.append(element('p',`锁定样图 · ${reference.source.name} · ${reference.image.sha256.slice(0,12)}`));
+   if(execution){
+    panel.append(element('p',executionLabel(execution)));
+    if(execution.reason)panel.append(element('p',execution.reason,'batch-warning'));
+   }else if(nativeWorkbenchAvailable()&&!production)panel.append(button('接续已确认余图',
+    ()=>continueInCurrentChat({batchId:batch.id,kind:'visuals',approvalId:reference.id})));
    if(production)renderRun(panel,production,true);
    else bindForm(panel,reference,'current');
   }

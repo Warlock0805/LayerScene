@@ -1,4 +1,4 @@
-import {continueInCurrentChat,nativeWorkbenchAvailable} from './batch-workbench-host.js';
+import {continueInCurrentChat,executionLabel,nativeWorkbenchAvailable} from './batch-workbench-host.js';
 
 const styleElement=(tag,value,className)=>{
  const node=document.createElement(tag);
@@ -68,7 +68,12 @@ export async function loadBatchStyle(batch,{request,feedback,onLock}){
    state=await request(`${base}/${action}`,body);
    if(action==='approve')continueInCurrentChat({batchId:batch.id,kind:'sample',approvalId:body.explorationId});
    render();feedback(message);
-   if(action==='lock')await onLock?.();
+   if(action==='lock'){
+    const reference=state.reference;
+    if(reference?.id===body.decisionId&&reference.remaining.items.length)
+     continueInCurrentChat({batchId:batch.id,kind:'visuals',approvalId:reference.id});
+    await onLock?.();
+   }
   }
   catch(error){for(const button of buttons)button.disabled=false;feedback(error.message,true);}
   finally{busy=false;}
@@ -124,9 +129,7 @@ export async function loadBatchStyle(batch,{request,feedback,onLock}){
    if(currentCall?.reason)box.append(styleElement('p',currentCall.reason,'batch-warning'));
    if(!state.references.some(reference=>reference.explorationId===current.id)){
     if(current.execution){
-     const names={sending:'等待宿主确认发送结果',accepted:'宿主已接收，等待原聊天回执',running:'原聊天正在处理',
-      completed:'原聊天已回接候选',failed:'原聊天登记失败',rejected:'宿主拒绝发送',unknown:'请核对原发送结果'};
-     box.append(styleElement('p',`${names[current.execution.status]} · ${current.execution.requestId}`));
+     box.append(styleElement('p',executionLabel(current.execution)));
      if(current.execution.reason)box.append(styleElement('p',current.execution.reason,'batch-warning'));
     }else if(nativeWorkbenchAvailable()&&!current.calls.length)box.append(styleButton('接续已确认任务','batch-style-continue',
      ()=>continueInCurrentChat({batchId:batch.id,kind:'sample',approvalId:current.id})));
@@ -231,7 +234,8 @@ export async function loadBatchStyle(batch,{request,feedback,onLock}){
     const changed=state.reference.candidateId!==candidateId?'替换参考版本':'变更余图授权';
     box.append(styleElement('p',`待确认 · ${changed}`,'batch-warning'));
    }
-   box.append(styleButton('确认采用并锁定','batch-style-lock',()=>send('lock',{decisionId:value.id},'已锁定所选样图版本及余图授权。')));
+   box.append(styleButton(nativeWorkbenchAvailable()&&value.remaining.items.length?'确认并继续':'确认采用并锁定','batch-style-lock',
+    ()=>send('lock',{decisionId:value.id},'已锁定所选样图版本及余图授权。')));
   }
   parent.append(box);
  }

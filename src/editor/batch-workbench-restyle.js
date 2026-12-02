@@ -215,7 +215,9 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    if(run===active)production=result;
    else history.push(result);
   }
-  return {batchId:record.id,reference,production,history,workingDirectory:record.workingDirectory,
+  const request=record.chatExecution?.find(value=>value.kind==='visuals'&&value.approvalId===reference?.id);
+  const execution=request?{status:request.status,requestId:request.requestId,reason:request.reason}:null;
+  return {batchId:record.id,reference,production,history,execution,workingDirectory:record.workingDirectory,
    shares:record.visualProduction?.shares??[],stage:reference&&!reference.remaining.items.length?'sample-complete':
     production?.selection.finishAtVisuals&&production.selection.itemIds.every(id=>production.rows.some(row=>row.source.itemId===id&&
      row.adopted?.adoption?.runId===production.id&&row.adopted.adoption.callId===row.activeCall))?'visuals-complete':'visual-review'};
@@ -576,5 +578,17 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    return true;
   }));
  }
- return {read:async id=>inspect(await workbench.read(id)),bind,select,begin,recover,issue,adopt,image,reuseBase,resolveIssue,share};
+ async function executionEvidence(record,approvalId){
+  const run=currentRun(record);
+  if(run?.id!==approvalId)return false;
+  const job=await useManifest(record,run);
+  for(const item of run.rows){
+   if(!job.items.some(row=>row.stem===item.stem&&row.active_call))continue;
+   const row=await pageResult(record,item,run,job,[]);
+   if(row.activeCall&&row.candidates.some(candidate=>candidate.callId===row.activeCall&&candidate.image?.sha256))return true;
+  }
+  return false;
+ }
+
+ return {read:async id=>inspect(await workbench.read(id)),bind,select,begin,recover,issue,adopt,image,reuseBase,resolveIssue,share,executionEvidence};
 }

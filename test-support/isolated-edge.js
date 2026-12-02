@@ -21,5 +21,12 @@ export async function openIsolatedEdge(t,root){
  await once(socket,'open');
  const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
  const evaluate=async expression=>{const result=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description??result.exceptionDetails.text);return result.result.value;};
- return {call,evaluate,async wait(expression){for(let n=0;n<200;n++){if(await evaluate(expression))return;await delay(30);}throw new Error('浏览器等待失败：'+expression+'；可见内容：'+await evaluate(`document.body.innerText.slice(-3500)`));},async close(){try{await Promise.race([call('Browser.close'),delay(1000)]);}catch{}socket.close();child.kill();}};
+ async function wait(expression,polls=200){
+  for(let attempt=0;attempt<polls;attempt++){
+   if(await evaluate(expression))return;
+   await delay(30);
+  }
+  throw new Error('浏览器等待失败：'+expression+'；可见内容：'+await evaluate(`document.body.innerText.slice(-3500)`));
+ }
+ return {call,evaluate,wait,async close(){try{await Promise.race([call('Browser.close'),delay(1000)]);}catch{}socket.close();child.kill();}};
 }

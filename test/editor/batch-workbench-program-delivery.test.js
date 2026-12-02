@@ -307,10 +307,16 @@ test('工作台使用官职实图交付正式与预览范围，迁移目录可�
  for(const {id} of f.batch.items)await click(`input[data-program-select="${id}"]`);
  await field('#batch-program-directory',join(f.root,'没有这个目录'));
  await click('#batch-program-submit');
- await browser.wait("document.querySelector('#batch-program-status').getAttribute('role')==='alert'");
+ const deliveryStatus="document.querySelector('#batch-program-status')";
+ const deliveryFailed=`${deliveryStatus}.getAttribute('role')==='alert'`;
+ const deliveryPath="document.querySelector('#batch-program-result input')?.value";
+ const deliveryReady=`${deliveryPath}.includes('叠境程序交付')`;
+ // 两页适配图各有三张 PNG，并行回归时要等待实际写盘结果。
+ await browser.wait(deliveryFailed,1000);
  await field('#batch-program-directory',f.destination);
  await click('#batch-program-submit');
- await browser.wait("document.querySelector('#batch-program-result input')?.value.includes('叠境程序交付')");
+ await browser.wait(`${deliveryReady}||${deliveryFailed}`,1000);
+ assert.equal(await browser.evaluate(deliveryFailed),false,await browser.evaluate(`${deliveryStatus}.textContent`));
  const firstDir=await browser.evaluate("document.querySelector('#batch-program-result input').value");
  const first=await load(firstDir,'manifest.json');
  assert.deepEqual(first.pages.map(page=>page.status),['confirmed','preview']);
@@ -322,7 +328,8 @@ test('工作台使用官职实图交付正式与预览范围，迁移目录可�
  await click('#batch-program-refresh');
  await browser.wait("document.querySelector('#batch-program-submit').disabled===false");
  await click('#batch-program-submit');
- await browser.wait("document.querySelector('#batch-program-status').textContent.includes('程序还原包已生成')");
+ await browser.wait(`${deliveryStatus}.textContent.includes('程序还原包已生成')||${deliveryFailed}`,1000);
+ assert.equal(await browser.evaluate(deliveryFailed),false,await browser.evaluate(`${deliveryStatus}.textContent`));
  const fullDir=await browser.evaluate("document.querySelector('#batch-program-result input').value");
  assert.notEqual(fullDir,firstDir);
  await click('#batch-program-delivery summary');

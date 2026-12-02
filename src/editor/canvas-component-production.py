@@ -62,7 +62,13 @@ def main():
                     'standalone-acceptance.json' if contract.get('routing_policy') else 'delivery-qualification.json'))
                 assets.insert(0, dict(kind='qualified', phase=phase, attemptId=stage['attemptId'] if stage else None,
                                       path=str(path), sha256=g.sha256_file(path), recordPath=record, reason=final['reason']))
-            members.append(dict(row=row, assets=assets, stages=stages, qualification=final['status'], reason=final['reason']))
+            identity = contract.get('component_identities', {}).get(cid, {})
+            observation = identity.get('observation', {})
+            position = None
+            if observation.get('status') == 'observed' and identity.get('source_sha256') == contract['source_sha256']:
+                position = dict(referenceBBox=identity.get('bbox'), evidence=observation.get('location'))
+            members.append(dict(row=row, assets=assets, stages=stages, qualification=final['status'],
+                                reason=final['reason'], position=position))
         keys = ('reserved_calls', 'actual_calls', 'call_limit', 'phase_call_limits', 'next', 'next_action',
                 'stop_reason', 'can_finish', 'workflow_ended', 'all_components_delivered', 'all_preferred_format',
                 'pending_delivery', 'failed', 'blocked')

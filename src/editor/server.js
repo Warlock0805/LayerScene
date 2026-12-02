@@ -1300,6 +1300,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
       staticFiles['/batch-workbench.js']='batch-workbench.js';
       staticFiles['/batch-workbench-resume.js']='batch-workbench-resume.js';
+      staticFiles['/batch-workbench-list-review.js']='batch-workbench-list-review.js';
       staticFiles['/batch-workbench.css']='batch-workbench.css';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);

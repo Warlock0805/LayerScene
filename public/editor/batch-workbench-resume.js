@@ -1,3 +1,5 @@
+import {renderBatchListReview} from './batch-workbench-list-review.js';
+
 const resumeStage={
  'visual-review':'效果图待核对','component-analysis':'组件分析','component-list-review':'组件清单待核对','component-list':'组件清单'
 };
@@ -8,7 +10,7 @@ export function createBatchResumePanel({request,element}){
  const el=id=>document.getElementById(`batch-resume-${id}`);
  const status=el('status'),overview=el('overview'),inspector=el('inspector'),title=el('detail-title');
  const form=el('form'),kind=el('kind'),item=el('item'),basis=el('basis'),toggle=el('toggle');
- let batchId=null,state=null,focusEntryId=null,working=false;
+ let batchId=null,state=null,focusEntryId=null,focusedComponent=null,working=false;
  const value=id=>el(id).value.trim().replace(/^"(.*)"$/,'$1');
  const route=()=>`/${batchId}/resume`;
  function note(message='',failed=false){
@@ -86,33 +88,6 @@ export function createBatchResumePanel({request,element}){
   if(proof.confirmationEvidence)details.append(labelValue('采用依据',proof.confirmationEvidence));
   return details;
  }
- function listReview(entry,section){
-  const raw=element('a','查看五列清单原件');
-  raw.href=`/api/batch-workbench${route()}/${entry.id}/list`;
-  raw.target='_blank';
-  raw.rel='noopener';
-  section.append(raw);
-  const scope=entry.confirmation?.componentIds;
-  if(scope)section.append(labelValue('已确认范围',scope.join('、')||'空差异清单'));
-  const selected=[];
-  for(const row of entry.rows){
-   const member=element('div',undefined,'batch-resume-row');
-   const name=element('label',undefined,'batch-check');
-   if(entry.canConfirm){
-    const checkbox=element('input');
-    checkbox.type='checkbox';
-    checkbox.checked=scope?scope.includes(row.id):true;
-    checkbox.id=`batch-resume-component-${row.id}`;
-    name.append(checkbox);
-    selected.push({id:row.id,checkbox});
-   }
-   name.append(element('strong',`${row.id} ${row.name}`),element('span',`${row.outputType} · ${row.englishName}`));
-   member.append(name,element('p',row.description));
-   member.append(labelValue('包含',row.includes??'待核对'),labelValue('排除',row.excludes??'待核对'));
-   section.append(member);
-  }
-  return selected;
- }
  function inspect(entry){
   const section=el('version');
   section.replaceChildren();
@@ -124,7 +99,8 @@ export function createBatchResumePanel({request,element}){
   images.append(preview('原图',`/api/batch-workbench/${batchId}/sources/${original.id}/image`,'batch-resume-original'));
   const visualId=entry.kind==='visual'?entry.id:entry.basisId;
   if(visualId)images.append(preview('效果图',`/api/batch-workbench${route()}/${visualId}/image`,'batch-resume-visual'));
-  section.append(images,labelValue('原图位置',original.path),labelValue('依据图',base.path),
+  if(entry.kind==='visual')section.append(images);
+  section.append(labelValue('原图位置',original.path),labelValue('依据图',base.path),
    labelValue('依据图 SHA-256',base.sha256),labelValue(entry.kind==='visual'?'效果图尺寸':'依据图尺寸',`${base.width} × ${base.height}`));
   if(entry.designSize)section.append(labelValue('采用画幅',`${entry.designSize.width} × ${entry.designSize.height}`));
   if(entry.kind==='list')section.append(labelValue('清单位置',entry.artifact.path),labelValue('清单 SHA-256',entry.artifact.sha256));
@@ -132,19 +108,28 @@ export function createBatchResumePanel({request,element}){
   if(proof)section.append(proof);
   if(entry.confirmation)section.append(labelValue('确认依据',entry.confirmation.evidence));
   if(entry.reason&&entry.status==='pending')section.append(element('p',entry.reason,'batch-warning'));
-  const choices=entry.kind==='list'?listReview(entry,section):[];
-  if(entry.canConfirm){
-   const button=element('button',entry.kind==='visual'?'采用此版效果图':'确认所选清单范围','primary');
+  if(entry.kind==='list')renderBatchListReview({entry,section,element,selectedId:focusedComponent,
+   sourceUrl:visualId?`/api/batch-workbench${route()}/${visualId}/image`:`/api/batch-workbench/${batchId}/sources/${original.id}/image`,
+   rawUrl:`/api/batch-workbench${route()}/${entry.id}/list`,
+   onSelect:id=>{focusedComponent=id;},
+   onSave:(input,selected)=>run(async()=>{
+    state=await request(route(),{...input,entryId:entry.id,sha256:entry.artifact.sha256,sourceSha256:base.sha256,reviewVersion:entry.review.version});
+    focusedComponent=selected;
+    const next=state.entries.findLast(value=>value.parentListId===entry.id);
+    chooseEntry(next?.id??entry.id);
+    const messages={'save-observation':'已保存图版观察框。','save-texts':'已保存文字观察。','revise-boundaries':'已保存五列清单的新修订。',
+     'confirm-review':input.intent==='production'?'已确认所选组件的制作范围、额度和停止条件。':'已确认并保存组件清单。'};
+    note(messages[input.action]);
+   })});
+  if(entry.kind==='visual'&&entry.canConfirm){
+   const button=element('button','采用此版效果图','primary');
    button.type='button';
    button.id='batch-resume-approve';
    button.onclick=()=>run(async()=>{
     button.disabled=true;
     try{
-     const selected=choices.filter(row=>row.checkbox.checked).map(row=>row.id);
-     const isVisual=entry.kind==='visual';
      state=await request(route(),{action:'confirm',entryId:entry.id,sha256:entry.artifact.sha256,sourceSha256:(entry.basis??entry.original).sha256,
-      evidence:isVisual?'用户在批次续接工作台采用此版效果图':'用户在批次续接工作台确认当前依据图和所选清单成员',
-      ...(!isVisual?{componentIds:selected}:{})});
+      evidence:'用户在批次续接工作台采用此版效果图'});
      chooseEntry(entry.id);
      note('已保存所选版本及范围。');
     }finally{button.disabled=false;}

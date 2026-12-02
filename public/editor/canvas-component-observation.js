@@ -52,7 +52,7 @@ function renderProduction(root,list,runs,assembly){
  }
 }
 
-export function renderComponentObservation(root,{source,list,componentId,onSelect,onImageError}){
+export function renderComponentObservation(root,{source,list,componentId,onSelect,onImageError,onRow,onBox}){
  const find=id=>root.querySelector('#'+id),image=find(root.id+'-image'),boxes=find(root.id+'-boxes');
  const rows=find(root.id+'-rows'),ordinary=find(root.id+'-ordinary'),artwork=find(root.id+'-artwork');
  const picture=find(root.id+'-picture'),ordinarySection=find(root.id+'-ordinary-section'),artworkSection=find(root.id+'-artwork-section');
@@ -73,8 +73,10 @@ export function renderComponentObservation(root,{source,list,componentId,onSelec
   const card=document.createElement('article'),button=document.createElement('button'),description=document.createElement('p'),output=document.createElement('p');
   const observation=observations.get(row.id),label=`${row.id} ${row.name}`;
   card.id=root.id+'-row-'+row.id;
-  button.type='button';button.textContent=observation?label:`${label} · 位置待补充`;
+  const positioned=observation||list.annotations?.some(value=>value.componentId===row.id);
+  button.type='button';button.textContent=positioned?label:`${label} · 位置待补充`;
   button.onclick=()=>onSelect(row.id,button);
+  if(onRow)button.id=root.id+'-select-'+row.id;
   description.textContent=row.description;
   output.className='muted';output.textContent=`${row.outputType} · ${row.englishName}`;
   card.append(button,description,output);rows.append(card);
@@ -84,17 +86,21 @@ export function renderComponentObservation(root,{source,list,componentId,onSelec
     const boundary=document.createElement('p');boundary.textContent=`${name}　${value}`;card.append(boundary);
    }
   }
+  onRow?.(row,card,observation);
  }
  const area=([x1,y1,x2,y2])=>(x2-x1)*(y2-y1);
- for(const observation of [...list.observations].sort((a,b)=>area(b.referenceBBox)-area(a.referenceBBox))){
+ for(const observation of [...list.observations,...(list.annotations??[])].sort((a,b)=>area(b.referenceBBox)-area(a.referenceBBox))){
   const {componentId:id,referenceBBox:[x1,y1,x2,y2]}=observation,row=list.rows.find(item=>item.id===id);
   const box=document.createElement('button');
   box.type='button';box.className='canvas-observation-box';box.textContent=id;
+  if(onBox)box.id=root.id+'-box-'+id;
+  if(observation.status==='pending')box.dataset.status='pending';
   box.setAttribute('aria-label',`${id} ${row.name}`);
   Object.assign(box.style,{left:`${100*x1/source.width}%`,top:`${100*y1/source.height}%`,
    width:`${100*(x2-x1)/source.width}%`,height:`${100*(y2-y1)/source.height}%`});
   box.onclick=()=>onSelect(id,box);
   boxes.append(box);buttons.get(id).box=box;
+  onBox?.(observation,box);
  }
  for(const item of list.ordinaryTexts){
   const entry=document.createElement('li');entry.textContent=`${item.content}（${textTypeLabels[item.classification]}）`;ordinary.append(entry);

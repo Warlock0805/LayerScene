@@ -579,8 +579,8 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   }));
  }
  async function executionEvidence(record,approvalId){
-  const run=currentRun(record);
-  if(run?.id!==approvalId)return false;
+  const run=runs(record).find(value=>value.id===approvalId&&value.reference);
+  if(!run)return false;
   const job=await useManifest(record,run);
   for(const item of run.rows){
    if(!job.items.some(row=>row.stem===item.stem&&row.active_call))continue;

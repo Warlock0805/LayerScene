@@ -58,10 +58,17 @@ test('只有制作确认可领取，同一确认的重复点击只形成一个�
  let entry=await f.register(f.batch.items[0],f.listPath,undefined,positions);
  entry=await f.approve(entry,'list-only',['C01'],0);
  const ref=()=>({listEntryId:entry.id,approvalId:entry.review.approval.id});
+ const chat=`/api/batch-workbench/${f.batch.id}/chat-execution`;
+ const native=()=>({kind:'component-production',...ref()});
  assert.equal((await f.api(`${f.production}/dispatch`,ref())).status,409);
+ assert.equal((await f.api(`${chat}/claim`,native())).status,409);
  entry=await f.approve(entry,'production',['C02','C03'],1);
  const [one,two]=await Promise.all([f.ok(`${f.production}/dispatch`,ref()),f.ok(`${f.production}/dispatch`,ref())]);
  assert.deepEqual(one.dispatch,two.dispatch);
+ const hostAttempts=await Promise.all([f.ok(`${chat}/claim`,native()),f.ok(`${chat}/claim`,native())]);
+ assert.equal(hostAttempts.filter(value=>value.dispatch).length,1);
+ const {requestId,authorization}=hostAttempts.find(value=>value.dispatch).dispatch;
+ await f.ok(`${chat}/receipt`,{requestId,authorization,stage:'started'});
  const config=join(f.root,'plugin.json');
  await writeFile(config,JSON.stringify({origin:f.origin,mode:'canvas'}));
  const arguments_={batchId:f.batch.id,action:'claim',...ref()};
@@ -71,6 +78,7 @@ test('只有制作确认可领取，同一确认的重复点击只形成一个�
  assert.equal(claims.filter(result=>result.mayStart).length,1);
  assert.deepEqual(claims[0].scope.componentIds,['C02','C03']);
  assert.equal(claims[0].scope.callLimit,1);
+ assert.equal((await f.api(`${chat}/receipt`,{requestId,authorization,stage:'completed'})).status,409);
  const [page]=(await f.ok(f.production)).pages;
  assert.equal(page.listEntryId,entry.id);
  assert.deepEqual(page.members.map(({id,status})=>[id,status]),[['C01','out-of-scope'],['C02','queued'],['C03','queued']]);
@@ -175,4 +183,15 @@ test('实物旧成果保留正式 PNG 原字节、原审核归属和失败候选
  const wrong=await f.api(f.production+'/review',{listEntryId:page.listEntryId,decisions:[{componentId:member.id,artifactId:candidate.id,
   verdict:'adopt',note:'跨页错误引用，受控测试。'}]});
  assert.equal(wrong.status,409);
+ const confirmed=await f.approve(entryByName.get('settings-confirm'),'production',['C01'],1);
+ const reference={listEntryId:confirmed.id,approvalId:confirmed.review.approval.id};
+ const chat=`/api/batch-workbench/${f.batch.id}/chat-execution`;
+ await f.ok(f.production+'/dispatch',reference);
+ const {dispatch}=await f.ok(chat+'/claim',{kind:'component-production',...reference});
+ const receipt={requestId:dispatch.requestId,authorization:dispatch.authorization};
+ await f.ok(chat+'/receipt',{...receipt,stage:'started'});
+ const reused=await f.ok(f.production+'/claim',reference);
+ assert.equal(reused.reusable[0].sha256,formal.sha256);
+ const saved=await f.ok(chat+'/receipt',{...receipt,stage:'completed'});
+ assert.equal(saved.requests[0].status,'completed');
 });

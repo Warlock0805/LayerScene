@@ -81,6 +81,28 @@
      <div id="batch-resume-version"></div>
     </section>
    </section>
+   <section id="batch-layout" class="card" aria-labelledby="batch-layout-title" hidden>
+    <div class="batch-title">
+     <h2 id="batch-layout-title">界面还原</h2>
+     <button id="batch-layout-attach-toggle" type="button" aria-expanded="false" aria-controls="batch-layout-attach-form">接入已有分层稿</button>
+    </div>
+    <p id="batch-layout-status" role="status" aria-live="polite"></p>
+    <form id="batch-layout-attach-form" hidden>
+     <label>批次页面<select id="batch-layout-attach-target"></select></label>
+     <label>已有工程<select id="batch-layout-attach-project"></select></label>
+     <label>工程 JSON 绝对路径（可选）<input id="batch-layout-attach-file" spellcheck="false"></label>
+     <button id="batch-layout-inspect-project" type="button">核对保存版本</button>
+     <div id="batch-layout-attach-detail" hidden>
+      <p id="batch-layout-attach-proof"></p>
+      <label>原工程页面<select id="batch-layout-attach-page"></select></label>
+      <button class="primary" type="submit">接入此保存版本</button>
+     </div>
+    </form>
+    <p id="batch-layout-empty" class="muted">获得组件制作的还原授权后，逐页显示还原进度。也可从已有分层稿接续。</p>
+    <div id="batch-layout-pages"></div>
+    <button id="batch-layout-confirm" class="primary" type="button" disabled>确认所选页面</button>
+    <div id="batch-layout-preview"></div>
+   </section>
    <section aria-labelledby="batch-members-title"><h2 id="batch-members-title">已登记素材</h2><div id="batch-members" class="batch-member-grid"></div></section>
   </div>
  </main>

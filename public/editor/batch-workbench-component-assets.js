@@ -10,7 +10,7 @@ export async function continueBatchComponentAssets(request,batchId,entry){
  return continueInCurrentChat(dispatch)?'已保存组件制作确认，等待原生宿主回执。':'已保存组件制作确认，可在 Codex 接续原请求。';
 }
 
-export function renderBatchComponentAssets({entry,section,batchId,element,request}){
+export function renderBatchComponentAssets({entry,section,batchId,element,request,onChange}){
  if(entry.review.approval?.intent!=='production'&&!entry.evidence)return;
  const root=element('section',undefined,'batch-component-review'),base=`/${batchId}/production`;
  root.id='batch-component-review';
@@ -60,6 +60,7 @@ export function renderBatchComponentAssets({entry,section,batchId,element,reques
    group.clear();
    await load();
    message.textContent='审核意见已保存。';
+   await onChange?.();
   });
  }
  function render(){

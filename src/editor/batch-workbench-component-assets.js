@@ -290,9 +290,9 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
   return readAssetBytes(asset);
  }
 
- async function delivery(id,{listEntryId,componentId,artifactId}){
-  const {pages}=await read(id);
-  const asset=pages.find(page=>page.listEntryId===listEntryId)?.members.find(member=>member.id===componentId)?.adopted;
+ async function delivery(id,{listEntryId,componentId,artifactId},{verifiedPage}={}){
+  const page=verifiedPage??(await read(id)).pages.find(page=>page.listEntryId===listEntryId);
+  const asset=page?.listEntryId===listEntryId&&page.members.find(member=>member.id===componentId)?.adopted;
   if(!asset||asset.id!==artifactId)throw error('请沿用当前图版和清单成员已采用的 PNG。');
   return {asset,bytes:await readAssetBytes(asset)};
  }

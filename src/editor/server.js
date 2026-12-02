@@ -64,6 +64,7 @@ import {createBatchWorkbench} from './batch-workbench.js';
 import {createBatchWorkbenchExecution} from './batch-workbench-execution.js';
 import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
 import {createBatchWorkbenchComponentAssets} from './batch-workbench-component-assets.js';
+import {createBatchWorkbenchLayout} from './batch-workbench-layout.js';
 import {createCanvasBatchExports} from './canvas-batch-export.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createBatchWorkbenchStyle} from './batch-workbench-style.js';
@@ -97,6 +98,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const batchWorkbenchStyle=createBatchWorkbenchStyle(service,batchWorkbench,canvasRestyles);
   const batchWorkbenchResume=createBatchWorkbenchResume(service,batchWorkbench,canvasRestyles,canvasComponentProduction);
   const workbenchComponentAssets=createBatchWorkbenchComponentAssets(service,batchWorkbench,batchWorkbenchResume,canvasComponentProduction);
+  const workbenchLayout=createBatchWorkbenchLayout(service,batchWorkbench,batchWorkbenchResume,workbenchComponentAssets);
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
   const batchWorkbenchExecution=createBatchWorkbenchExecution(service,batchWorkbench,{restyle:batchWorkbenchRestyle,componentAssets:workbenchComponentAssets});
   if(dataLocation){
@@ -1313,6 +1315,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/batch-workbench-resume.js']='batch-workbench-resume.js';
       staticFiles['/batch-workbench-list-review.js']='batch-workbench-list-review.js';
       staticFiles['/batch-workbench-component-assets.js']='batch-workbench-component-assets.js';
+      staticFiles['/batch-workbench-layout.js']='batch-workbench-layout.js';
       staticFiles['/batch-workbench.css']='batch-workbench.css';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
@@ -1597,7 +1600,28 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(workbenchProduction){
         const [,id,action]=workbenchProduction;
         if(!action&&req.method==='GET')return send(200,await workbenchComponentAssets.read(id,Object.fromEntries(url.searchParams)));
+        if(action==='review'&&req.method==='POST'){
+          const result=await workbenchComponentAssets.review(id,body);
+          if(result.pages.some(page=>page.endAt==='layout')){
+            try{result.restoration=await workbenchLayout.read(id);}
+            catch(error){result.restorationIssue=error.message;}
+          }
+          return send(200,result);
+        }
         if(action&&req.method==='POST')return send(200,await workbenchComponentAssets[action](id,body));
+      }
+      const restoration=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/layout(?:\/([^/]+)\/versions\/([^/]+)(?:\/(source|assets\/([^/]+)))?)?$/);
+      if(restoration&&req.method==='GET'){
+        const [,id,itemId,versionId,resource,assetId]=restoration;
+        if(!itemId)return send(200,await workbenchLayout.read(id));
+        if(!resource)return send(200,await workbenchLayout.snapshot(id,itemId,versionId));
+        const {bytes,mime}=await workbenchLayout.image(id,itemId,versionId,assetId);
+        return send(200,bytes,mime);
+      }
+      const restorationAction=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/layout\/(save|confirm|attach|project-pages)$/);
+      if(restorationAction&&req.method==='POST'){
+        const [,id,action]=restorationAction;
+        return send(200,await workbenchLayout[action==='project-pages'?'projectPages':action](id,body));
       }
       const workbenchComponentImage=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/production\/([^/]+)\/image\/([a-f0-9]{64})$/);
       if(workbenchComponentImage&&req.method==='GET'){

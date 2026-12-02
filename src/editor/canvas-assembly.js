@@ -9,6 +9,16 @@ const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('h
 const isDigest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const round=value=>Math.round(value*100)/100;
 
+export function sourceToCanvas(canvas,source){
+ const scale=Math.min(canvas.width/source.width,canvas.height/source.height);
+ return {scale,offsetX:(canvas.width-source.width*scale)/2,offsetY:(canvas.height-source.height*scale)/2};
+}
+
+export function observedPlacement(box,{scale,offsetX,offsetY}){
+ return {x:round(offsetX+box[0]*scale),y:round(offsetY+box[1]*scale),
+  width:Math.max(.01,round((box[2]-box[0])*scale)),height:Math.max(.01,round((box[3]-box[1])*scale)),rotation:0};
+}
+
 export function createCanvasAssembly(service,observation,production){
  const invalid=(message,status=409)=>service.editError(message,status);
  function group(input){
@@ -43,13 +53,10 @@ export function createCanvasAssembly(service,observation,production){
    const {row,imageUrl,readBytes}=value,size=pngSize(await readBytes());
    const box=list.observations.find(item=>item.componentId===row.id)?.referenceBBox;
    if(!position&&!box){pending.push({...selected,name:row.name});continue;}
-   const scale=Math.min(page.width/source.width,page.height/source.height);
    const manualScale=Math.min(1,page.width/size.width,page.height/size.height);
-   const bounds=position?{...position,width:size.width*manualScale,height:size.height*manualScale}:{
-    x:(page.width-source.width*scale)/2+box[0]*scale,y:(page.height-source.height*scale)/2+box[1]*scale,
-    width:(box[2]-box[0])*scale,height:(box[3]-box[1])*scale};
-   const entry={...selected,name:row.name,imageUrl,x:round(bounds.x),y:round(bounds.y),
-    width:Math.max(.01,round(bounds.width)),height:Math.max(.01,round(bounds.height)),rotation:0,
+   const bounds=position?{x:position.x,y:position.y,width:Math.max(.01,round(size.width*manualScale)),
+    height:Math.max(.01,round(size.height*manualScale)),rotation:0}:observedPlacement(box,sourceToCanvas(page,source));
+   const entry={...selected,name:row.name,imageUrl,...bounds,
     ...(position?{}:{referenceBBox:box})};
    deliveries.push({...value,size,entry});
   }

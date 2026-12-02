@@ -220,6 +220,24 @@ test('桃园乱斗已采用图版恢复四个真实组件框和普通文字与�
  await page.waitFor(()=>page.$('#batch-observation-box-C04'),'桃园官职首行四个观察框已载入');
  assert.equal(page.$('#batch-observation-image').getAttribute('src'),route+'/'+visual.id+'/image');
  assert.equal(page.$('#batch-observation-boxes').childElementCount,4);
+ const approved=(await f.call(route,{action:'confirm-review',entryId:current.id,sha256:sourceHashes[1],
+  sourceSha256:sourceHashes[2],reviewVersion:current.review.version,intent:'production',componentIds:['C02'],
+  callLimit:1,attemptPolicy:'stop-on-first-failure',endAt:'layout'})).entries.find(entry=>entry.id===current.id);
+ const production=`/api/batch-workbench/${batch.id}/production`;
+ await f.call(production+'/dispatch',{listEntryId:approved.id,approvalId:approved.review.approval.id});
+ const restoration=`/api/batch-workbench/${batch.id}/layout`;
+ const [partial]=(await f.call(restoration)).pages;
+ assert.equal(partial.status,'partial');
+ assert.deepEqual(partial.designSize,{width:1280,height:720});
+ assert.deepEqual([partial.source.width,partial.source.height],[1672,941]);
+ assert.ok(Math.abs(partial.conversion.scale-0.765143)<0.000001);
+ assert.equal(partial.textIssues.length,2);
+ const snapshot=await f.call(`${restoration}/${itemId}/versions/${partial.currentVersionId}`);
+ assert.deepEqual(snapshot.layout.layers.map(({content,role,x,y,z})=>({content,role,x,y,z})),[
+  {content:'视频领取',role:'ordinary',x:950.65,y:299.17,z:0},
+  {content:'100',role:'value',x:650.71,y:321.36,z:1}
+ ]);
+ assert.ok(snapshot.layout.layers.every(layer=>layer.type==='text'&&layer.purpose));
  await page.click('#batch-observation-box-C02');
  assert.equal(page.document.activeElement.id,'batch-observation-select-C02');
  assert.deepEqual(page.$('#batch-observation-ordinary').children.map(item=>item.textContent),['视频领取（固定）','100（可变）']);

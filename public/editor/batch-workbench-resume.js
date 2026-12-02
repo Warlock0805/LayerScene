@@ -7,7 +7,7 @@ const resumeStage={
 const resumeValue={visual:{pending:'效果图待核对',adopted:'组件分析'},list:{pending:'组件清单待核对',confirmed:'组件清单'}};
 const resumeNames={project:'叠境工程',restyle:'change-ui-style','component-production':'black-white-pair-ui-assets'};
 
-export function createBatchResumePanel({request,element}){
+export function createBatchResumePanel({request,element,onChange}){
  const el=id=>document.getElementById(`batch-resume-${id}`);
  const status=el('status'),overview=el('overview'),inspector=el('inspector'),title=el('detail-title');
  const form=el('form'),kind=el('kind'),item=el('item'),basis=el('basis'),toggle=el('toggle');
@@ -124,8 +124,9 @@ export function createBatchResumePanel({request,element}){
      const approved=state.entries.find(value=>value.id===entry.id);
      note(await continueBatchComponentAssets(request,batchId,approved));
     }else note(messages[input.action]);
+    await onChange?.();
    })});
-  if(entry.kind==='list')renderBatchComponentAssets({entry,section,batchId,request,element});
+  if(entry.kind==='list')renderBatchComponentAssets({entry,section,batchId,request,element,onChange});
   if(entry.kind==='visual'&&entry.canConfirm){
    const button=element('button','采用此版效果图','primary');
    button.type='button';
@@ -137,6 +138,7 @@ export function createBatchResumePanel({request,element}){
       evidence:'用户在批次续接工作台采用此版效果图'});
      chooseEntry(entry.id);
      note('已保存所选版本及范围。');
+     await onChange?.();
     }finally{button.disabled=false;}
    });
    section.append(button);

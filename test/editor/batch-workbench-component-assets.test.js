@@ -11,6 +11,7 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
+import {delay,openIsolatedEdge} from '../../test-support/isolated-edge.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const exec=promisify(execFile);
@@ -27,7 +28,9 @@ async function fixture(t,files){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-batch-component-assets-')));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),
   componentProductionSkillDirectory:process.env.LAYERSCENE_COMPONENT_SKILL??skill}));
- t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});});
+ let browser;
+ t.after(async()=>{if(browser){await browser.close();await delay(300);}
+  server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
  const token=(await(await fetch(`${origin}/batch-workbench`)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const api=async(route,input)=>{
   const result=await fetch(`${origin}${route}`,{method:input===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},
@@ -45,12 +48,13 @@ async function fixture(t,files){
    ...(observations?{sha256:sha(await readFile(listPath)),sourceSha256:item.version.sha256}:{})});
   return value.entries.find(entry=>entry.itemId===item.id);
  }
- async function approve(entry,intent,componentIds,callLimit){
+ async function approve(entry,intent,componentIds,callLimit,endAt){
   const result=await ok(resume,{action:'confirm-review',entryId:entry.id,sha256:entry.artifact.sha256,sourceSha256:entry.basis.sha256,
-   reviewVersion:entry.review.version,componentIds,intent,callLimit,...(intent==='production'?{attemptPolicy:'stop-on-first-failure'}:{})});
+   reviewVersion:entry.review.version,componentIds,intent,callLimit,...(intent==='production'?{attemptPolicy:'stop-on-first-failure',endAt}:{})});
   return result.entries.find(item=>item.id===entry.id);
  }
- return {root,origin,batch,api,ok,resume,production,filePath,listPath,register,approve};
+ return {root,origin,batch,api,ok,resume,production,filePath,listPath,register,approve,
+  async openBrowser(){return browser=await openIsolatedEdge(t,root);}};
 }
 
 test('只有制作确认可领取，同一确认的重复点击只形成一个冻结请求',async t=>{
@@ -132,6 +136,125 @@ test('成组授权使用同一原契约和真实预留额度，未知结果重�
 });
 
 const archive=process.env.LAYERSCENE_TEST_COMPONENT_ARCHIVE;
+test('正式原 PNG 按页生成独立还原稿，另一页保留具体缺件', {skip:!archive}, async t=>{
+ const names=['settings-confirm','settings'];
+ const f=await fixture(t,names.map(name=>join(archive,name+'.png')));
+ const layout=`/api/batch-workbench/${f.batch.id}/layout`;
+ const entries=[];
+ for(const name of names){
+  const item=f.batch.items.find(value=>value.sources[0].path===join(archive,name+'.png'));
+  const entry=await f.register(item,join(archive,name+'(组件列表).md'),
+   {outputDirectory:join(archive,name+'切图'),materialsRoot:archive,confirmationPath:join(archive,'batch-confirmation.json')});
+  const confirmed=await f.approve(entry,'production',entry.rows.map(row=>row.id),1,'layout');
+  await f.ok(f.production+'/dispatch',{listEntryId:confirmed.id,approvalId:confirmed.review.approval.id});
+  entries.push(confirmed);
+ }
+ const [available,missing]=(await f.ok(f.production)).pages;
+ assert.equal(available.listEntryId,entries[0].id);
+ assert.equal(missing.listEntryId,entries[1].id);
+ const [member]=available.members;
+ const asset=member.artifacts.find(item=>item.kind==='qualified');
+ const before=(await f.ok(layout)).pages.find(page=>page.itemId===available.itemId);
+ assert.equal(before.status,'partial');
+ await f.ok(f.production+'/review',{listEntryId:available.listEntryId,decisions:[{componentId:member.id,artifactId:asset.id,
+  verdict:'adopt',note:'对照源图采用原保存按钮。'}]});
+ const {pages}=await f.ok(layout);
+ const ready=pages.find(page=>page.itemId===available.itemId),partial=pages.find(page=>page.itemId===missing.itemId);
+ assert.equal(ready.status,'ready');
+ assert.equal(partial.status,'partial');
+ assert.ok(partial.missing.some(issue=>issue.componentId===missing.members[0].id));
+ const snapshot=await f.ok(`${layout}/${ready.itemId}/versions/${ready.currentVersionId}`);
+ assert.equal(snapshot.layout.layers.length,1);
+ assert.equal(snapshot.layout.layers[0].name,member.name);
+ assert.equal(sha(await f.ok(snapshot.assets[0].url)),'8d31e0081af3883f8041a29cf1a30c8258f8febb2cdd3dc70a05701d419bcb77');
+ let browser;
+ if(process.env.LAYERSCENE_TEST_LAYOUT_BROWSER==='1'){
+  browser=await f.openBrowser();
+  await browser?.call('Page.navigate',{url:`${f.origin}/batch-workbench?batchId=${f.batch.id}`});
+  await browser?.wait(`document.querySelector('#batch-layout-image')?.naturalWidth===640`);
+  const pixel=await browser?.evaluate(`(()=>{const img=document.querySelector('#batch-layout-image');const c=document.createElement('canvas');
+   c.width=img.naturalWidth;c.height=img.naturalHeight;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+   return [...ctx.getImageData(400,207,1,1).data,...ctx.getImageData(10,10,1,1).data];})()`);
+  if(browser)assert.ok(pixel[3]>0&&pixel[7]===0,JSON.stringify(pixel));
+  await browser?.evaluate(`document.querySelector('#batch-layout-source').click()`);
+  await browser?.wait(`document.querySelector('#batch-layout-image')?.src.endsWith('/source')&&document.querySelector('#batch-layout-image').complete`);
+  await browser?.evaluate(`document.querySelector('#batch-layout-edit').click()`);
+  await browser?.wait(`!document.querySelector('#batch-layout-return')?.hidden&&document.querySelector('#save-button')?.disabled===false`);
+ }
+ const {projectId,pageId}=ready;
+ const projectRoute=`/api/projects/${projectId}`;
+ await f.ok(projectRoute+'/open',{});
+ const bitmap=snapshot.layout.layers[0];
+ await f.ok(projectRoute+'/transform',{instanceId:bitmap.id,pageId,changes:{x:18.25,y:28.5}});
+ const withText=await f.ok(projectRoute+'/text',{pageId,name:'校对文字',content:'保存设置',role:'ordinary'});
+ const textId=withText.pages[0].instances.at(-1).id;
+ await f.ok(projectRoute+'/transform',{instanceId:textId,pageId,changes:{x:37,y:42}});
+ const edited=await f.ok(projectRoute+'/text/'+textId,{pageId,content:'保存选项',style:{fontSize:26,color:'#f8c62a'}});
+ let updated;
+ if(browser){
+  await browser.evaluate(`location.reload()`);
+  await browser.wait(`!document.querySelector('#batch-layout-return')?.hidden&&document.querySelector('#save-button')?.disabled===false`);
+  await browser.evaluate(`document.querySelector('#save-button').click()`);
+  await browser.wait(`document.querySelector('#notice').textContent.includes('还原版本已保存')`);
+  await browser.evaluate(`document.querySelector('#batch-layout-return').click()`);
+  await browser.wait(`location.hash==='#batch-layout'&&document.querySelector('#batch-layout-image')?.naturalWidth===640`);
+  const pixel=await browser.evaluate(`(()=>{const img=document.querySelector('#batch-layout-image');const c=document.createElement('canvas');
+   c.width=640;c.height=360;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+   return [...ctx.getImageData(70,46,1,1).data,...ctx.getImageData(400,207,1,1).data];})()`);
+  assert.ok(pixel[3]>0&&pixel[7]===0,JSON.stringify(pixel));
+  updated=await f.ok(layout);
+ }else updated=await f.ok(layout+'/save',{itemId:ready.itemId,projectId,pageId,revision:edited.revision});
+ const saved=updated.pages.find(page=>page.itemId===ready.itemId);
+ assert.notEqual(saved.currentVersionId,ready.currentVersionId);
+ const restored=await f.ok(projectRoute+'/open',{});
+ assert.deepEqual(restored.pages[0].instances.map(({id,x,y})=>({id,x,y})),
+  [{id:bitmap.id,x:18.25,y:28.5},{id:textId,x:37,y:42}]);
+ const current=await f.ok(`${layout}/${ready.itemId}/versions/${saved.currentVersionId}`);
+ assert.deepEqual(current.layout.layers.map(({type,z})=>({type,z})),[{type:'image',z:0},{type:'text',z:1}]);
+ assert.equal(current.layout.layers[1].content,'保存选项');
+ assert.equal(current.layout.layers[1].style.color,'#f8c62a');
+ const previous=await f.ok(`${layout}/${ready.itemId}/versions/${ready.currentVersionId}`);
+ assert.deepEqual(previous.layout.layers,snapshot.layout.layers);
+ const verified=await f.ok(layout+'/confirm',{selected:[{itemId:ready.itemId,versionId:saved.currentVersionId}]});
+ assert.equal(verified.pages.find(page=>page.itemId===ready.itemId).confirmedVersionId,saved.currentVersionId);
+ const originalRecord=join(f.root,'projects',projectId,'project.json');
+ const originalDigest=await readFile(originalRecord).then(sha);
+ const old=await f.ok(layout+'/project-pages',{projectId});
+ const attached=await f.ok(layout+'/attach',{itemId:partial.itemId,sourceProjectId:projectId,sourcePageId:pageId,sha256:old.sha256});
+ const copy=attached.pages.find(page=>page.itemId===partial.itemId);
+ assert.notEqual(copy.projectId,projectId);
+ const copyRoute=`/api/projects/${copy.projectId}`;
+ await f.ok(copyRoute+'/open',{});
+ const changed=await f.ok(copyRoute+'/transform',{instanceId:textId,pageId,changes:{x:177,y:79}});
+ const newVersion=await f.ok(layout+'/save',{itemId:copy.itemId,projectId:copy.projectId,pageId,revision:changed.revision});
+ assert.notEqual(newVersion.pages.find(page=>page.itemId===copy.itemId).currentVersionId,copy.currentVersionId);
+ assert.equal(await readFile(originalRecord).then(sha),originalDigest);
+ assert.equal((await f.ok(projectRoute+'/open',{})).pages[0].instances.at(-1).x,37);
+ await f.ok(f.resume,{action:'save-observation',entryId:available.listEntryId,sha256:available.list.sha256,
+  sourceSha256:available.source.sha256,reviewVersion:entries[0].review.version,componentId:member.id,
+  referenceBBox:[330,185,481,228],evidence:'实图核对后向右收一像素以排除左边界。'});
+ const revised=(await f.ok(layout)).pages.find(page=>page.itemId===ready.itemId);
+ assert.equal(revised.status,'needs-review');
+ assert.deepEqual(revised.impacts.map(({componentId,instanceId})=>({componentId,instanceId})),[{componentId:member.id,instanceId:bitmap.id}]);
+ assert.equal(revised.confirmedVersionId,saved.currentVersionId);
+ assert.equal((await f.ok(`${layout}/${ready.itemId}/versions/${saved.currentVersionId}`)).layout.layers[1].x,37);
+ const newVisualPath=join(archive,'settings.png');
+ const registered=await f.ok(f.resume,{action:'register',kind:'visual',itemId:available.itemId,filePath:newVisualPath});
+ const newVisual=registered.entries.find(entry=>entry.kind==='visual'&&entry.itemId===available.itemId);
+ assert.notEqual(newVisual.artifact.sha256,available.source.sha256);
+ await f.ok(f.resume,{action:'confirm',entryId:newVisual.id,sha256:newVisual.artifact.sha256,sourceSha256:available.source.sha256,
+  evidence:'核对实际设置页图版，本次选择新版本校对原保存按钮与布局。'});
+ const comparison=(await f.ok(layout)).pages;
+ assert.equal(comparison.find(page=>page.itemId===copy.itemId).currentVersionId,
+  newVersion.pages.find(page=>page.itemId===copy.itemId).currentVersionId);
+ const changedVisual=comparison.find(page=>page.itemId===ready.itemId);
+ assert.ok(changedVisual.impacts.some(issue=>issue.instanceId===bitmap.id));
+ assert.ok(changedVisual.impacts.every(issue=>issue.instanceId!==textId),'人工文字保持原位和可编辑状态');
+ assert.equal(changedVisual.confirmedVersionId,saved.currentVersionId);
+ const confirmedSnapshot=await f.ok(`${layout}/${ready.itemId}/versions/${saved.currentVersionId}`);
+ assert.equal(sha(await f.ok(confirmedSnapshot.source.url)),available.source.sha256);
+});
+
 test('实物旧成果保留正式 PNG 原字节、原审核归属和失败候选，采用可重开', {skip:!archive}, async t=>{
  const sourceNames=['settings-confirm','settings'];
  const f=await fixture(t,sourceNames.map(name=>join(archive,name+'.png')));

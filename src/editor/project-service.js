@@ -9,7 +9,7 @@ import { saveStyle, savedStyles, savedStyleImage, savedStyleSources, savedStyleS
 import { createGlobalStyles } from './global-styles.js';
 import { finalizeStyle, styleVersions, selectStyleVersion, styleReference } from './style-versions.js';
 import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, restoreVersion } from './instance-candidates.js';
-import { mkdir, readFile, writeFile, rename, readdir, stat, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rename, readdir, stat, rm } from 'node:fs/promises';
 import { renameSync, existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
@@ -260,6 +260,52 @@ export class ProjectService {
     this.projects.set(project.id, project);
     await this.save(project.id);
     return copy(project);
+  }
+  async createRestorationProject({id,name,page,components,versions,assets,origin}) {
+    return this.candidateOperation(id,async()=>{
+      const destination=this.directory(id);
+      const prior=await readFile(join(destination,'project.json'),'utf8').then(JSON.parse,error=>{
+        if(error.code!=='ENOENT')throw error;
+        return null;
+      });
+      if(prior){
+        if(!isDeepStrictEqual(prior.restorationOrigin,origin))throw new ProjectError('还原工程位置已被使用',409);
+        return prior;
+      }
+      const project={...initialProject(id,name),pages:[page],components,versions,restorationOrigin:origin};
+      validateLayerOrganization(page,ProjectError);
+      ensureConversationBindings(project);
+      await mkdir(this.root,{recursive:true});
+      const staging=await mkdtemp(join(this.root,'.pending-restoration-'));
+      try {
+        if(assets.size)await mkdir(join(staging,'assets'));
+        for(const [versionId,bytes] of assets)
+          await writeFile(join(staging,'assets',checkedId(versionId)+'.png'),bytes,{flag:'wx'});
+        await writeFile(join(staging,'project.json'),JSON.stringify(project,null,2),{flag:'wx'});
+        await rename(staging,destination);
+        return copy(project);
+      } finally {
+        await rm(staging,{recursive:true,force:true});
+      }
+    });
+  }
+  async extendRestorationProject({id,pageId,expectedRevision,instances,components,versions,assets}) {
+    return this.candidateOperation(id,async()=>{
+      await this.open(id,{onlyIfClosed:true});
+      const project=this.current(id);
+      if(project.revision!==expectedRevision)throw new ProjectError('当前还原稿有编辑，请保存后核对新增合格组件。',409);
+      const directory=join(this.directory(id),'assets');
+      await mkdir(directory,{recursive:true});
+      for(const [versionId,bytes] of assets){
+        const target=join(directory,checkedId(versionId)+'.png');
+        const temporary=join(directory,randomUUID()+'.tmp');
+        try{
+          await writeFile(temporary,bytes,{flag:'wx'});
+          await rename(temporary,target);
+        }finally{await rm(temporary,{force:true});}
+      }
+      return this.save(id,{restorationAdditions:{pageId,instances,components,versions}},expectedRevision);
+    });
   }
   previewResourcePurge(id,input) { return this.candidateOperation(id,()=>previewResourcePurge(this,id,input)); }
   previewResourceBatch(id,input) { return this.candidateOperation(id,()=>previewResourceBatch(this,id,input)); }
@@ -652,6 +698,14 @@ export class ProjectService {
       }
       (project.canvasAssemblyOperations??=[]).push(operation);
     });
+    const restorationAdditions=bindingChange?.restorationAdditions;
+    const applyRestoration=restorationAdditions&&(project=>{
+      const {pageId,components,versions,instances}=restorationAdditions,page=this.pageFor(project,pageId);
+      project.components.push(...components);
+      project.versions.push(...versions);
+      page.instances=copy(instances);
+      validateLayerOrganization(page,ProjectError);
+    });
     const canvasSkillResults=bindingChange?.canvasSkillResults;
     const applyCanvasSkillResults=project=>{
       project.canvasSkillResults=copy(canvasSkillResults);
@@ -688,6 +742,7 @@ export class ProjectService {
     else if(componentList)applyComponentList(p);
     else if(canvasComponentLists)p.canvasComponentLists=copy(canvasComponentLists);
     else if(applyCanvasAssembly)applyCanvasAssembly(p);
+    else if(applyRestoration)applyRestoration(p);
     else if(canvasSkillResults)applyCanvasSkillResults(p);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined&&!bindingChange;
@@ -725,6 +780,7 @@ export class ProjectService {
             else if(componentList)applyComponentList(current);
             else if(canvasComponentLists)current.canvasComponentLists=p.canvasComponentLists;
             else if(applyCanvasAssembly){this.history.record(current);applyCanvasAssembly(current);}
+            else if(applyRestoration){this.history.record(current);applyRestoration(current);}
             else if(canvasSkillResults)applyCanvasSkillResults(current);
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;

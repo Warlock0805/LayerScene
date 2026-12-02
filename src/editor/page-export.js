@@ -114,14 +114,21 @@ export async function preparePageExport(service,id,input){
  while(pending.size>=16)pending.delete(pending.keys().next().value);pending.set(record.id,record);
  return snapshot;
 }
+export function describePageLayout(project,page,revision=project.revision){
+ const layers=page.instances.map((layer,z)=>{
+  const group=page.groups?.find(g=>g.id===layer.groupId);
+  return {...clone(layer),z,visible:layer.visible!==false,locked:layer.locked===true,effectiveVisible:layer.visible!==false&&group?.visible!==false,effectiveLocked:layer.locked===true||group?.locked===true};
+ });
+ return {schemaVersion:1,projectId:project.id,projectName:project.name,revision,pageId:page.id,pageName:page.name,pageDigest:hash(page),width:page.width,height:page.height,
+  coordinates:{origin:'top-left',unit:'px',rotation:'clockwise-degrees',rotationOrigin:'object-center',order:'back-to-front'},groups:clone(page.groups??[]),layers};
+}
 export async function capturePageExport(service,id,project,page,{existingAssets,revision=project.revision}={}){
  const projectDigest=pageExportFingerprint(project,page.id),exportId=randomUUID(),issues=[],files=new Map(),assets=[],qualifications=new Map();
  const plan=project.referencePlanning,listing=pageDraft(project,page.id),paths=assetPaths(page,project);
- const layout={schemaVersion:1,projectId:id,projectName:project.name,revision,pageId:page.id,pageName:page.name,pageDigest:hash(page),width:page.width,height:page.height,
-  coordinates:{origin:'top-left',unit:'px',rotation:'clockwise-degrees',rotationOrigin:'object-center',order:'back-to-front'},groups:clone(page.groups??[]),layers:[]};
- for(const [z,layer] of page.instances.entries()){
-  const group=page.groups?.find(g=>g.id===layer.groupId),item={...clone(layer),z,visible:layer.visible!==false,locked:layer.locked===true,effectiveVisible:layer.visible!==false&&group?.visible!==false,effectiveLocked:layer.locked===true||group?.locked===true};
-  if(layer.type==='image'){
+ const layout=describePageLayout(project,page,revision);
+ for(const item of layout.layers){
+  if(item.type==='image'){
+   const layer=item;
    const version=project.versions.find(v=>v.id===layer.versionId&&v.componentId===layer.componentId),component=project.components.find(c=>c.id===layer.componentId);
    const sourceList=(plan?.versions??[]).find(v=>v.digest===version?.generation?.listDigest)??project.componentGeneration?.revisionApprovals?.find(a=>a.digest===version?.generation?.listDigest)?.draft;
    item.outputType=version?.canvasDelivery?.row?.outputType??sourceList?.rows?.find(r=>r.id===version?.generation?.componentId)?.outputType??null;
@@ -142,7 +149,6 @@ export async function capturePageExport(service,id,project,page,{existingAssets,
    }
    if(!files.has(item.asset))item.assetStatus='missing-or-invalid';
   }
-  layout.layers.push(item);
  }
  const assembly=(project.sceneAssembly?.batches??[]).filter(b=>b.pageId===page.id).map(b=>service.assemblyState(id,b.id));
  const applicable=assembly.filter(s=>project.sceneAssembly.batches.find(b=>b.id===s.batchId)?.listDigest===listing?.digest);

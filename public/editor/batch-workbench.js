@@ -1,6 +1,7 @@
 import {loadBatchStyle} from './batch-workbench-style.js';
 import {createBatchResumePanel} from './batch-workbench-resume.js';
 import {createBatchRestylePanel} from './batch-workbench-restyle.js';
+import {createBatchLayoutPanel} from './batch-workbench-layout.js';
 
 const $=id=>document.getElementById(id);
 const endpoint='/api/batch-workbench';
@@ -39,7 +40,7 @@ function feedback(message='',failed=false){
 }
 
 async function request(path='',body){
- const response=await fetch(`${endpoint}${path}`,{method:body?'POST':'GET',headers:{
+ const response=await fetch(path.startsWith('/api/')?path:`${endpoint}${path}`,{method:body?'POST':'GET',headers:{
   'Content-Type':'application/json','X-LayerScene-Token':token
  },...(body?{body:JSON.stringify(body)}:{})});
  const value=await response.json();
@@ -48,8 +49,9 @@ async function request(path='',body){
 }
 
 const batchUrl=id=>`${workbench}?batchId=${encodeURIComponent(id)}`;
-const resumePanel=createBatchResumePanel({request,element});
-const restylePanel=createBatchRestylePanel({request,element,onAdopt:batch=>resumePanel.show(batch)});
+const layoutPanel=createBatchLayoutPanel({request,element,projects:()=>request('/api/projects')});
+const resumePanel=createBatchResumePanel({request,element,onChange:()=>layoutPanel.show()});
+const restylePanel=createBatchRestylePanel({request,element,onAdopt:batch=>Promise.all([resumePanel.show(batch),layoutPanel.show(batch)])});
 let firstResumeEntry=address.searchParams.get('resumeEntryId');
 const selectedPending=()=>pendingInputs.filter(input=>input.checkbox.checked);
 
@@ -190,8 +192,9 @@ async function renderBatch(batch){
  const requested=address.searchParams.get('batchId')===batch.id&&firstResumeEntry;
  const current=new URL(location.href);
  const keepEntry=current.searchParams.get('batchId')===batch.id&&current.searchParams.get('resumeEntryId');
- const hash=current.hash==='#batch-resume'||/^#batch-restyle-[a-f0-9-]+$/.test(current.hash)?current.hash:'';
- history.replaceState(null,'',`${batchUrl(batch.id)}${keepEntry?`&resumeEntryId=${encodeURIComponent(keepEntry)}`:''}${hash}`);
+ const hash=['#batch-resume','#batch-layout'].includes(current.hash)||/^#batch-restyle-[a-f0-9-]+$/.test(current.hash)?current.hash:'';
+ const restoreItem=current.searchParams.get('batchId')===batch.id&&current.searchParams.get('restoreItem');
+ history.replaceState(null,'',`${batchUrl(batch.id)}${keepEntry?`&resumeEntryId=${encodeURIComponent(keepEntry)}`:''}${restoreItem?`&restoreItem=${encodeURIComponent(restoreItem)}`:''}${hash}`);
  $('batch-home').hidden=true;
  $('batch-back').hidden=false;
  $('batch-name').textContent=batch.name;
@@ -208,7 +211,7 @@ async function renderBatch(batch){
  $('batch-members').replaceChildren(...batch.items.map(item=>renderMember(batch,item)));
  renderPending(batch);
  detail.hidden=false;
- await Promise.all([style,resumePanel.show(batch,requested),restylePanel.show(batch)]);
+ await Promise.all([style,resumePanel.show(batch,requested),restylePanel.show(batch),layoutPanel.show(batch)]);
  firstResumeEntry=null;
 }
 

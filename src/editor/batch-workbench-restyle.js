@@ -100,6 +100,8 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   const style=job.style_ref;
   if(!samePath(style?.path,reference.pinnedPath)||style.sha256!==reference.image.sha256)
    throw fail('原清单须引用实际锁定的样图文件和 SHA-256。');
+  if(job.decisions.target!=='keep'||job.decisions.layout!=='in_place'||job.decisions.language!=='original')
+   throw fail('本次换风格授权使用原图画幅、结构和语言，请核对原清单制作决策。');
   const limit=job.budget?.batch_limit,pageLimit=job.budget?.page_limit;
   const charged=job.calls.filter(call=>imageMethods.has(call.method));
   if(!Number.isInteger(limit)||limit<1||limit>reference.remaining.limit||
@@ -294,13 +296,14 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   }
  }
  async function begin(id,input){
-  fields(input,['referenceId','selectionId','itemId','operationId','plan','inFlightCallIds']);
-  const {operationId,plan,inFlightCallIds=[]}=input;
+  fields(input,['referenceId','selectionId','itemId','operationId','plan','inFlightCallIds','coordinatorLease']);
+  const {operationId,plan,inFlightCallIds=[],coordinatorLease}=input;
   const planKeys=['route','method','tool','edit_object','scope','base_compatibility','diagnosis','substantive_change'];
   if(!validId(operationId)||!validId(input.itemId)||!plan||Array.isArray(plan)||
    Object.keys(plan).some(key=>!planKeys.includes(key))||!imageMethods.has(plan.method)||
    planKeys.slice(0,6).some(key=>!text(plan[key],key==='edit_object'?4096:10000))||
-   !Array.isArray(inFlightCallIds)||new Set(inFlightCallIds).size!==inFlightCallIds.length||inFlightCallIds.some(id=>!reviewCallId.test(id)))
+   !Array.isArray(inFlightCallIds)||new Set(inFlightCallIds).size!==inFlightCallIds.length||inFlightCallIds.some(id=>!reviewCallId.test(id))||
+   coordinatorLease!==undefined&&!validId(coordinatorLease))
    throw fail('请按原 skill 提供本页唯一编辑对象、路线、范围和调用标识。',400);
   let dispatch;
   const record=await workbench.updateWorkflow(id,async record=>{
@@ -319,7 +322,10 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
     throw fail('本页未纳入当前单页或整批制作范围。');
    const submitted=job.calls.filter(call=>call.status==='submitted');
    const owned=live.get(run.manifestPath);
-   const allowed=(call)=>inFlightCallIds.includes(call.id)&&owned?.get(call.id)===input.selectionId;
+   const allowed=call=>{
+    const claim=owned?.get(call.id);
+    return coordinatorLease&&inFlightCallIds.includes(call.id)&&claim?.coordinatorLease===coordinatorLease&&claim.selectionId===input.selectionId;
+   };
    if(submitted.some(call=>!allowed(call)))
     throw fail('旧调用尚未回接。请根据原清单和调用 ID 先核对工具结果。');
    for(const oldRun of runs(record).filter(oldRun=>oldRun!==run&&oldRun.reference)){
@@ -357,9 +363,10 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    const updated=await useManifest(record,run);
    await originalCall(run,updated,call.id);
    if(!live.has(run.manifestPath))live.set(run.manifestPath,new Map());
-   live.get(run.manifestPath).set(call.id,input.selectionId);
+   const lease=submitted.length?coordinatorLease:randomUUID();
+   live.get(run.manifestPath).set(call.id,{selectionId:input.selectionId,coordinatorLease:lease});
    dispatch={callId:call.id,maySubmit:true,stem:call.item_id,snapshot:call.snapshot,images:call.images,
-    plan:call.plan,promptText:call.prompt_text};
+    plan:call.plan,promptText:call.prompt_text,coordinatorLease:lease};
    return false;
   });
   return {...await inspect(record),dispatch};
@@ -376,6 +383,8 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    const {call,row}=await originalCall(run,job,callId);
    if(!run.reference&&(resultPath!==undefined||handle!==undefined||resolution!==undefined||note!==undefined))
     throw fail('已有制作沿原 skill 处理回执，工作台可核对原调用。');
+   if(run.reference&&!samePath(call.raw_path,join(run.contract.candidateDirectory,'calls',callId,'raw.png')))
+    throw fail('原调用的返回文件位置已变化，请核对原清单。');
    const args=['--call-id',callId];
    if(resultPath!==undefined)args.push('--result',localPath(service,resultPath));
    if(handle!==undefined)args.push('--handle',handle);

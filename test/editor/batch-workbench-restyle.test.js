@@ -150,9 +150,11 @@ test('先核对未知原调用，复核具体缺陷后使用原额度返修，�
  assert.equal(next.production.used,2);
  assert.notEqual(next.dispatch.callId,callId);
  assert.deepEqual(await readFile(join(f.job.candidate_dir,'calls',callId,'raw.png')),await readFile(firstPng.path));
- const live=await f.ok(f.restyle+'/begin',begin(f.baseItem,'office',{inFlightCallIds:[next.dispatch.callId]}));
+ assert.equal((await f.call(f.restyle+'/begin',begin(f.baseItem,'office',{inFlightCallIds:[next.dispatch.callId]}))).status,409);
+ const coordinatorLease=next.dispatch.coordinatorLease;
+ const live=await f.ok(f.restyle+'/begin',begin(f.baseItem,'office',{coordinatorLease,inFlightCallIds:[next.dispatch.callId]}));
  assert.equal(live.production.used,3);
- assert.equal((await f.call(f.restyle+'/begin',begin(f.popupItem,'claim',{inFlightCallIds:[next.dispatch.callId,live.dispatch.callId]}))).status,409);
+ assert.equal((await f.call(f.restyle+'/begin',begin(f.popupItem,'claim',{coordinatorLease,inFlightCallIds:[next.dispatch.callId,live.dispatch.callId]}))).status,409);
 });
 
 async function qualify(f,skill,item,stem,plan,selectionId,bytes,originalDispatch){

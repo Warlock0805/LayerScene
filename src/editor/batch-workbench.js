@@ -146,6 +146,13 @@ export function createBatchWorkbench(service,registry){
   }catch(cause){throw error(`批次记录已保存于「${record.recordPath}」，登记到工作台失败（${cause.code??cause.message}）。请按原操作重试。`,409);}
  }
 
+ async function saveUpdate(record){
+  record.updatedAt=new Date().toISOString();
+  await atomicJson(record.recordPath,record).catch(cause=>{
+   throw error(`无法更新原批次记录「${record.recordPath}」（${cause.code??cause.message}）。请恢复该位置的写入权限后重试。`,409);
+  });
+ }
+
  async function view({request,schemaVersion,...record}){
   const {scope}=record,checked=new Map();
   const lookup=async(path,sourceRoot)=>{
@@ -196,6 +203,13 @@ export function createBatchWorkbench(service,registry){
    return {batches:batches.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))};
   },
   async read(id){return view(await load(id));},
+  async updateWorkflow(id,update){
+   return serial(id,async()=>{
+    const record=await load(id);
+    if(await update(record))await saveUpdate(record);
+    return view(record);
+   });
+  },
   async image(id,sourceId){
    const record=await load(id);
    for(const item of record.items){
@@ -264,10 +278,7 @@ export function createBatchWorkbench(service,registry){
     }
     if(pending.length){
      await materialize(items,pending,{sourceRoot});
-     record.updatedAt=new Date().toISOString();
-     await atomicJson(record.recordPath,record).catch(cause=>{
-      throw error(`无法更新原批次记录「${record.recordPath}」（${cause.code??cause.message}）。请恢复该位置的写入权限后重试。`,409);
-     });
+     await saveUpdate(record);
     }
     return view(record);
    });

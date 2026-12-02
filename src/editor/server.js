@@ -1316,6 +1316,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/batch-workbench-list-review.js']='batch-workbench-list-review.js';
       staticFiles['/batch-workbench-component-assets.js']='batch-workbench-component-assets.js';
       staticFiles['/batch-workbench-layout.js']='batch-workbench-layout.js';
+      staticFiles['/batch-workbench-art-revisions.js']='batch-workbench-art-revisions.js';
       staticFiles['/batch-workbench.css']='batch-workbench.css';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
@@ -1622,6 +1623,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(restorationAction&&req.method==='POST'){
         const [,id,action]=restorationAction;
         return send(200,await workbenchLayout[action==='project-pages'?'projectPages':action](id,body));
+      }
+      const artRevision=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/layout\/art-revisions(?:\/([^/]+)\/(image|adopt))?$/);
+      if(artRevision){
+        const [,id,candidateId,action]=artRevision,art=workbenchLayout.artRevisions;
+        if(!action&&req.method==='POST')return send(200,await art.inspect(id,body));
+        if(action==='image'&&req.method==='GET')return send(200,await art.image(id,candidateId),'image/png');
+        if(action==='adopt'&&req.method==='POST')return send(200,await art.adopt(id,candidateId,body));
       }
       const workbenchComponentImage=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/production\/([^/]+)\/image\/([a-f0-9]{64})$/);
       if(workbenchComponentImage&&req.method==='GET'){

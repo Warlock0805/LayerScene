@@ -135,3 +135,15 @@
 .batch-layout-issues{margin:.6rem 0;color:#ffcc91}
 #batch-layout-status:empty{display:none}
 #batch-layout-preview{margin-top:1rem}
+.batch-art-revision{margin:.65rem 0;padding:.75rem;border:1px solid #3b445d;border-radius:8px}
+.batch-art-revision-controls,.batch-art-revision-row{display:flex;align-items:end;gap:.6rem;flex-wrap:wrap;margin:.65rem 0}
+.batch-art-revision-controls label{flex:1 1 12rem;min-width:0}
+.batch-art-revision-feedback:empty{display:none}
+.batch-art-revision-feedback[role=alert]{color:#ffcc91}
+.batch-art-revision-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.batch-art-revision-comparison figure{margin:0;min-width:0}
+.batch-art-revision-comparison img{display:block;width:100%;height:130px;object-fit:contain;background:repeating-conic-gradient(#485268 0 25%,#283146 0 50%) 0 / 16px 16px}
+.batch-art-revision-row .batch-check{margin:0}
+.batch-art-revision-proof{overflow-wrap:anywhere;font-size:.85em}
+.batch-art-revision-row .batch-art-revision-proof{flex-basis:100%}
+.batch-art-revision fieldset{margin:.7rem 0;padding:.65rem;min-width:0;border:1px solid #3b445d}

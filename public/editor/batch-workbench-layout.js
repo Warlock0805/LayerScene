@@ -1,4 +1,5 @@
 import {renderPagePreview} from './export-panel.js';
+import {createArtRevisionPanel} from './batch-workbench-art-revisions.js';
 
 const pageStates={ready:'待确认还原',confirmed:'还原已确认',partial:'待补件','needs-review':'定稿返修待复核'};
 
@@ -125,6 +126,22 @@ export function createBatchLayoutPanel({request,projects,element}){
   try{
    const snapshot=await request(`${route()}/${page.itemId}/versions/${versionId}`);
    if(job!==previewTurn)return;
+   if(versionId===page.currentVersionId){
+    const batchId=batch.id;
+    const art=createArtRevisionPanel({page,snapshot,route:`${route()}/art-revisions`,request,element,
+     updated:async(result,itemId)=>{
+      if(batch.id!==batchId)return;
+      state=result;
+      if(job===previewTurn){
+       if(result.pages.find(value=>value.itemId===pickedItem).currentVersionId===page.currentVersionId)pickedItem=itemId;
+       versionId=result.pages.find(value=>value.itemId===pickedItem).currentVersionId;
+       tone='composite';
+      }
+      await render();
+      note('已保存选中实例的新还原版本。');
+     }});
+    if(art)stage.before(art);
+   }
    const {layout,version}=snapshot,latest=tone==='latest-source',showSource=tone!=='composite';
    const visual=latest?page.nextSource:snapshot.source;
    const scale=latest?Math.min(layout.width/visual.width,layout.height/visual.height):version.conversion.scale;

@@ -1,3 +1,5 @@
+import {continueInCurrentChat,nativeWorkbenchAvailable} from './batch-workbench-host.js';
+
 const styleElement=(tag,value,className)=>{
  const node=document.createElement(tag);
  if(value!==undefined)node.textContent=value;
@@ -62,7 +64,11 @@ export async function loadBatchStyle(batch,{request,feedback}){
   busy=true;
   const buttons=container.querySelectorAll('button');
   for(const button of buttons)button.disabled=true;
-  try{state=await request(`${base}/${action}`,body);render();feedback(message);}
+  try{
+   state=await request(`${base}/${action}`,body);
+   if(action==='approve')continueInCurrentChat({batchId:batch.id,kind:'sample',approvalId:body.explorationId});
+   render();feedback(message);
+  }
   catch(error){for(const button of buttons)button.disabled=false;feedback(error.message,true);}
   finally{busy=false;}
  }
@@ -107,15 +113,24 @@ export async function loadBatchStyle(batch,{request,feedback}){
   photos.append(stylePhoto(sourceURL(source.sourceId),'选定原图'));
   if(reference)photos.append(stylePhoto(`${styleURL}/explorations/${current.id}/reference`,'选定参考图'));
   box.append(photos);styleStops(box,stop);
-  if(!current.approval)box.append(styleButton('确认样图探索','batch-style-approve',()=>send('approve',{explorationId:current.id},'已确认本轮样图探索。')));
+  if(!current.approval)box.append(styleButton(nativeWorkbenchAvailable()?'确认并继续':'确认样图探索','batch-style-approve',
+   ()=>send('approve',{explorationId:current.id},'已确认本轮样图探索。')));
   else{
    const currentCall=current.calls.at(-1);
    const status=currentCall?.status==='awaiting-result'?'已有原调用，等待核对返回':currentCall?.status==='failed'?'原调用失败，等待处理':
     current.candidates.length?'已有样图候选可对照':'等待本轮原 skill 记录';
    box.append(styleElement('p',`${status} · 本轮已登记 ${current.used} / ${current.original?.limit??limit} 次`));
    if(currentCall?.reason)box.append(styleElement('p',currentCall.reason,'batch-warning'));
-   if(!state.references.some(reference=>reference.explorationId===current.id))box.append(styleElement('p',
-    '在当前聊天使用 change-ui-style 与叠境样图工具读取已确认范围。','muted'));
+   if(!state.references.some(reference=>reference.explorationId===current.id)){
+    if(current.execution){
+     const names={sending:'等待宿主确认发送结果',accepted:'宿主已接收，等待原聊天回执',running:'原聊天正在处理',
+      completed:'原聊天已回接候选',failed:'原聊天登记失败',rejected:'宿主拒绝发送',unknown:'请核对原发送结果'};
+     box.append(styleElement('p',`${names[current.execution.status]} · ${current.execution.requestId}`));
+     if(current.execution.reason)box.append(styleElement('p',current.execution.reason,'batch-warning'));
+    }else if(nativeWorkbenchAvailable()&&!current.calls.length)box.append(styleButton('接续已确认任务','batch-style-continue',
+     ()=>continueInCurrentChat({batchId:batch.id,kind:'sample',approvalId:current.id})));
+    else if(!nativeWorkbenchAvailable())box.append(styleElement('p','在当前聊天按已确认范围接续样图探索。','muted'));
+   }
    const key=styleElement('p','批次及探索标识','muted');
    key.append(styleElement('code',` ${batch.id} / ${current.id}`));box.append(key);
    originalForm(box,current);

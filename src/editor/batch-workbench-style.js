@@ -30,7 +30,10 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
 
  function view(batch){
   const {explorations,references,pendingReference}=state(batch);
-  return {batchId:batch.id,workingDirectory:batch.workingDirectory,recommendation:recommendation(batch),current:explorations.at(-1)??null,explorations,
+  const active=explorations.at(-1)??null;
+  const execution=batch.chatExecution?.find(value=>value.kind==='sample'&&value.approvalId===active?.id);
+  const current=execution?{...active,execution:{status:execution.status,requestId:execution.requestId,reason:execution.reason}}:active;
+  return {batchId:batch.id,workingDirectory:batch.workingDirectory,recommendation:recommendation(batch),current,explorations,
    reference:references.at(-1)??null,references,pendingReference};
  }
 

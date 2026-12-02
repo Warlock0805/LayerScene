@@ -103,7 +103,7 @@ test('整理已有五列清单可核对实际边界并确认部分范围，原�
 
 test('工作台可登记候选、采用该字节版本、打开组件分析并返回批次',async t=>{
  const f=await setup(t);
- const page=await openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}`,modules:['batch-workbench-style','batch-workbench-resume','batch-workbench']});
+ const page=await openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}`,modules:['batch-workbench-host','batch-workbench-style','batch-workbench-resume','batch-workbench']});
  t.after(()=>page.dispose());
  await page.waitFor(()=>page.$('#batch-resume-toggle'),'接续入口可见');
  await page.click('#batch-resume-toggle');

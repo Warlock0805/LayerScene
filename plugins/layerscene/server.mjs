@@ -4,6 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {canvasOpenTool,openCanvas} from './canvas-open.mjs';
 import {batchWorkbenchTool,useBatchWorkbench} from './batch-workbench.mjs';
+import {batchWorkbenchExecutionTools,batchWorkbenchPanel,batchWorkbenchPanelMetadata,readBatchWorkbenchPanel} from './batch-workbench-panel.mjs';
 import {batchResumeTool,useBatchResume} from './batch-workbench-resume.mjs';
 import {canvasContextTool,readCanvasContext,singleImageTool,useSingleImage} from './canvas-sources.mjs';
 import {componentObservationTool,useComponentObservation} from './component-observation.mjs';
@@ -370,7 +371,8 @@ const confirmContinueTool={
  _meta:{ui:{resourceUri:panelUri},'openai/ui':{entrypoints:[{type:'thread'}]}}
 };
 const canvasTools=[
- [batchWorkbenchTool,useBatchWorkbench],[canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[singleImageTool,useSingleImage],
+ [{...batchWorkbenchTool,_meta:batchWorkbenchPanelMetadata},useBatchWorkbench],...batchWorkbenchExecutionTools,
+ [canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[singleImageTool,useSingleImage],
  [batchResumeTool,useBatchResume],
  [canvasBatchImagesTool,useCanvasBatchImages],[singleRestyleTool,useSingleRestyle],[batchRestyleTool,useBatchRestyle],
  [batchWorkbenchStyleTool,useBatchWorkbenchStyle],
@@ -468,8 +470,14 @@ async function dispatch(method,params={}){
   case 'ping':return {};
   case 'tools/list':return {tools};
   case 'tools/call':try{const value=await call(params.name,params.arguments,params._meta);return {content:[{type:'text',text:params.name==='layerscene_delivery_asset'?'已读取冻结原图分段':JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}
-  case 'resources/list':return {resources:globalCanvas&&!confirmationFixture.length?[]:[{uri:panelUri,name:globalCanvas?'叠境确认并继续':existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
-  case 'resources/read':if(params.uri!==panelUri||globalCanvas&&!confirmationFixture.length)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};
+  case 'resources/list':{
+   const oldPanel={uri:panelUri,name:globalCanvas?'叠境确认并继续':existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'};
+   return {resources:globalCanvas?[batchWorkbenchPanel,...(confirmationFixture.length?[oldPanel]:[])]:[oldPanel]};
+  }
+  case 'resources/read':
+   if(globalCanvas&&params.uri===batchWorkbenchPanel.uri)return {contents:[await readBatchWorkbenchPanel(origin)]};
+   if(params.uri!==panelUri||globalCanvas&&!confirmationFixture.length)throw new Error('未知资源');
+   return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};
   default:throw new Error('不支持此方法');
  }
 }

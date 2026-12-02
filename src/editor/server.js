@@ -104,8 +104,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const workbenchLayout=createBatchWorkbenchLayout(service,batchWorkbench,batchWorkbenchResume,workbenchComponentAssets);
   const workbenchArtDelivery=createBatchWorkbenchArtDelivery(service,batchWorkbench,workbenchLayout);
   const workbenchAdaptation=createBatchWorkbenchAdaptation(service,batchWorkbench,workbenchLayout);
-  const workbenchProgramDelivery=createBatchWorkbenchProgramDelivery(service,batchWorkbench,workbenchLayout,workbenchAdaptation);
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
+  const workbenchProgramDelivery=createBatchWorkbenchProgramDelivery(service,batchWorkbench,workbenchLayout,workbenchAdaptation,batchWorkbenchRestyle);
   const batchWorkbenchExecution=createBatchWorkbenchExecution(service,batchWorkbench,{restyle:batchWorkbenchRestyle,componentAssets:workbenchComponentAssets});
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
@@ -1324,6 +1324,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/batch-workbench-layout.js']='batch-workbench-layout.js';
       staticFiles['/batch-workbench-art-delivery.js']='batch-workbench-art-delivery.js';
       staticFiles['/batch-workbench-adaptation.js']='batch-workbench-adaptation.js';
+      staticFiles['/batch-workbench-program-delivery.js']='batch-workbench-program-delivery.js';
       staticFiles['/batch-workbench-art-revisions.js']='batch-workbench-art-revisions.js';
       staticFiles['/batch-workbench.css']='batch-workbench.css';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');

@@ -9,7 +9,7 @@ function scaleProperties(record,fields,scale){
  return {...record,...Object.fromEntries(fields.map(key=>[key,record[key]*scale]))};
 }
 
-function layoutFor(snapshot,viewport){
+export function adaptedLayoutSnapshot(snapshot,viewport){
  const {width,height}=viewport;
  const placements=new Map(viewport.layers.map(layer=>[layer.instanceId,layer]));
  const layers=snapshot.layout.layers.map(layer=>{
@@ -84,7 +84,7 @@ export function createBatchAdaptationPanel({request,element,assetData,renderPage
    assets??=await Promise.all(snapshot.assets.map(assetData));
    const previews=[];
    for(const viewport of review.viewports){
-    const png=await renderPagePreview(layoutFor({...snapshot,assets},viewport));
+    const png=await renderPagePreview(adaptedLayoutSnapshot({...snapshot,assets},viewport));
     previews.push({viewportId:viewport.id,png});
     images.set(viewport.id,`data:image/png;base64,${png}`);
    }

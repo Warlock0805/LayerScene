@@ -119,6 +119,21 @@
     </form>
     <div id="batch-art-result"></div>
    </details>
+   <details id="batch-program-delivery" class="card">
+    <summary>程序交付</summary>
+    <p id="batch-program-status" role="status" aria-live="polite"></p>
+    <form id="batch-program-form">
+     <label>交付范围<select id="batch-program-mode">
+      <option value="all">整批确认后交付</option>
+      <option value="partial">选择部分页面，待确认页按联调预览交付</option>
+     </select></label>
+     <button id="batch-program-refresh" type="button">核对最新确认版本</button>
+     <div id="batch-program-pages"></div>
+     <label>交付目录绝对路径<input id="batch-program-directory" required spellcheck="false" placeholder="输入本机已有目录，程序还原包会保存到新建子目录"></label>
+     <button id="batch-program-submit" class="primary" type="submit" disabled>生成整批程序还原包</button>
+    </form>
+    <div id="batch-program-result"></div>
+   </details>
    <section aria-labelledby="batch-members-title"><h2 id="batch-members-title">已登记素材</h2><div id="batch-members" class="batch-member-grid"></div></section>
   </div>
  </main>

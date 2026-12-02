@@ -4,6 +4,18 @@ import {createArtRevisionPanel} from './batch-workbench-art-revisions.js';
 
 const pageStates={ready:'待核对还原与适配',confirmed:'待核对适配',partial:'待补件','needs-review':'定稿返修待复核'};
 
+export function loadBatchLayoutAsset(asset){
+ return fetch(asset.url).then(response=>{
+  if(!response.ok)throw new Error('保存版本的组件 PNG 暂不可读。');
+  return response.blob();
+ }).then(blob=>new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve({...asset,png:reader.result.split(',')[1]});
+  reader.onerror=()=>reject(new Error('无法读取保存版本的组件 PNG。'));
+  reader.readAsDataURL(blob);
+ }));
+}
+
 export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}}){
  const el=id=>document.getElementById(`batch-layout-${id}`);
  const root=document.getElementById('batch-layout'),list=el('pages'),preview=el('preview'),message=el('status');
@@ -12,7 +24,7 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
  let batch,state,pickedItem=new URL(location.href).searchParams.get('restoreItem'),versionId,tone='composite';
  let inspectedProject,attachmentSource,turn=0,previewTurn=0,working=false;
  const selected=new Map(),prepared=new Map(),reviewIssues=new Map();
- const adaptation=createBatchAdaptationPanel({request,element,assetData,renderPagePreview});
+ const adaptation=createBatchAdaptationPanel({request,element,assetData:loadBatchLayoutAsset,renderPagePreview});
  const route=()=>`/${batch.id}/layout`;
  const button=(label,action)=>{
   const node=element('button',label);
@@ -85,17 +97,6 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
    return row;
   }));
  }
- function assetData(asset){
-  return fetch(asset.url).then(response=>{
-   if(!response.ok)throw new Error('保存版本的组件 PNG 暂不可读。');
-   return response.blob();
-  }).then(blob=>new Promise((resolve,reject)=>{
-   const reader=new FileReader();
-   reader.onload=()=>resolve({...asset,png:reader.result.split(',')[1]});
-   reader.onerror=()=>reject(new Error('无法读取保存版本的组件 PNG。'));
-   reader.readAsDataURL(blob);
-  }));
- }
  async function showPreview(){
   const job=++previewTurn,page=state.pages.find(page=>page.itemId===pickedItem);
   preview.replaceChildren();
@@ -158,6 +159,7 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
      if(job!==previewTurn)return;
      state=updated;
      renderPages();
+     void onChange();
     }});
    }
    preview.append(caption,stage);
@@ -174,6 +176,7 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
       }
       await render();
       note('已保存选中实例的新还原版本。');
+      void onChange();
      }});
     if(art)stage.before(art);
    }
@@ -203,7 +206,7 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
     image.src=visual.url;
     image.onerror=()=>note('保存版本的定稿暂不可读。',true);
    }else{
-    const assets=await Promise.all(snapshot.assets.map(assetData));
+    const assets=await Promise.all(snapshot.assets.map(loadBatchLayoutAsset));
     if(job!==previewTurn)return;
     const png=await renderPagePreview({...snapshot,assets});
     if(job!==previewTurn)return;

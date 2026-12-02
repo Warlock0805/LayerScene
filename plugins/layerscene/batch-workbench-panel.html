@@ -56,13 +56,15 @@
   show('');
   frame.contentWindow.postMessage({type:'layerscene/workbench-native-ready'},origin);
  }
- async function confirm({batchId,kind,approvalId,listEntryId}){
+ async function confirm({batchId,kind,approvalId,listEntryId,afterAdoptionId}){
   if(!canSend||!['sample','visuals','component-production'].includes(kind)||!idPattern.test(batchId)||!idPattern.test(approvalId)||
-   (kind==='component-production'?!idPattern.test(listEntryId):listEntryId!==undefined)||running.has(approvalId))return;
+   (kind==='component-production'?!idPattern.test(listEntryId):listEntryId!==undefined)||
+   afterAdoptionId!==undefined&&(kind!=='visuals'||!idPattern.test(afterAdoptionId))||running.has(approvalId))return;
   running.add(approvalId);
   show('正在提交已确认任务…');
   try{
-   const {dispatch}=await tool('layerscene_claim_batch_execution',{batchId,kind,approvalId,...(listEntryId?{listEntryId}:{})});
+   const {dispatch}=await tool('layerscene_claim_batch_execution',{batchId,kind,approvalId,...(listEntryId?{listEntryId}:{}),
+    ...(afterAdoptionId?{afterAdoptionId}:{})});
    if(!dispatch){show('这项确认已有请求，请核对原工作记录。');return;}
    let stage='unknown';
    try{

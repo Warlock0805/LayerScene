@@ -20,8 +20,9 @@ const executionLabels={
 
 export function executionLabel(execution){return `${executionLabels[execution.status]} · ${execution.requestId}`;}
 
-export function continueInCurrentChat(action){
+export function continueInCurrentChat({batchId,kind,approvalId,listEntryId,afterAdoptionId}){
  if(!nativeWorkbenchAvailable())return false;
- parentWindow.postMessage({type:'layerscene/workbench-confirm',...action},nativeWorkbenchOrigin==='null'?'*':nativeWorkbenchOrigin);
+ parentWindow.postMessage({type:'layerscene/workbench-confirm',batchId,kind,approvalId,
+  ...(listEntryId?{listEntryId}:{}),...(afterAdoptionId?{afterAdoptionId}:{})},nativeWorkbenchOrigin==='null'?'*':nativeWorkbenchOrigin);
  return true;
 }

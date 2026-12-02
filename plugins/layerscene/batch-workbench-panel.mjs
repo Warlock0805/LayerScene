@@ -22,7 +22,7 @@ const app={ui:{resourceUri:batchWorkbenchPanelUri,visibility:['app']}};
 const tool=(name,description,inputSchema,meta)=>({name,description,inputSchema,
  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true},...(meta?{_meta:meta}:{})});
 
-const claim=schema({batchId:uuid,kind:{type:'string',enum:['sample','visuals','component-production']},approvalId:uuid,listEntryId:uuid},
+const claim=schema({batchId:uuid,kind:{type:'string',enum:['sample','visuals','component-production']},approvalId:uuid,listEntryId:uuid,afterAdoptionId:uuid},
  ['batchId','kind','approvalId']);
 const host=schema({batchId:uuid,...credential,stage:{type:'string',enum:['accepted','rejected','unknown']}},['batchId','requestId','authorization','stage']);
 const receipt=schema({batchId:uuid,...credential,stage:{type:'string',enum:['started','completed','failed']},reason:{type:'string',maxLength:2000}},

@@ -189,11 +189,16 @@ async function qualify(f,skill,item,stem,plan,selectionId,bytes,originalDispatch
 test('工作台核对正式图与同名组件，并沿同一采用稿进入组件分析',{skip:skillMissing},async t=>{
  const f=await fixture(t),skill=await prepareSkill(f),referenceId=f.reference.id;
  const bound=await f.ok(f.restyle+'/bind',{referenceId,manifestPath:skill.manifestPath});
+ const chat=f.prefix+'/chat-execution',authorization={kind:'visuals',approvalId:referenceId};
+ const first=(await f.ok(chat+'/claim',authorization)).dispatch;
+ const reply=({requestId,authorization},stage)=>f.ok(chat+'/receipt',{requestId,authorization,stage});
+ await reply(first,'started');
  const plan={route:'first_redraw',method:'full_screen_generate',edit_object:join(skill.sourceDir,'office.png'),
   tool:'image_gen',scope:'整屏可见内容',base_compatibility:'已核对页面和样图'};
  const bytes=solidPng(36,24),selectionId=bound.production.selection.id;
  const base=await qualify(f,skill,f.baseItem,'office',plan,selectionId,bytes);
  const loading=await qualify(f,skill,f.loadingItem,'loading',{...plan,edit_object:join(skill.sourceDir,'loading.png')},selectionId,solidPng(39,24));
+ assert.equal((await reply(first,'completed')).requests[0].status,'completed');
  const {production}=await f.ok(f.restyle),page=production.rows.find(row=>row.source.itemId===f.baseItem.id);
  assert.ok(page.candidates[0].files,page.candidates[0].warning);
  assert.equal(page.candidates[0].files.formal.path,base.output.path);
@@ -207,6 +212,14 @@ test('工作台核对正式图与同名组件，并沿同一采用稿进入组�
  const pick=({itemId,callId,sha256,expectedAdoptionId})=>({itemId,callId,sha256,expectedAdoptionId});
  const adopt={runId:referenceId,operationId:randomUUID(),choices:[pick(base),pick(loading)]};
  const result=await f.ok(f.restyle+'/adopt',adopt);
+ assert.equal(result.nextAfterAdoptionId,adopt.operationId);
+ const afterAdoptionId=adopt.operationId;
+ const next=await f.ok(chat+'/claim',{...authorization,afterAdoptionId});
+ const continuation=next.dispatch;
+ assert.deepEqual(next.requests[1].scope.items.map(item=>item.itemId),[f.popupItem.id]);
+ assert.equal((await f.ok(chat+'/claim',{...authorization,afterAdoptionId})).dispatch,undefined);
+ await reply(continuation,'started');
+ assert.equal((await f.call(chat+'/receipt',{requestId:continuation.requestId,authorization:continuation.authorization,stage:'completed'})).status,409);
  const entry=result.adoption.entries[0];
  assert.equal(entry.artifact.sha256,base.sha256);
  assert.equal(entry.provenance.components.sha256,base.components.sha256);
@@ -225,6 +238,7 @@ test('工作台核对正式图与同名组件，并沿同一采用稿进入组�
  const variantFile=join(f.root,'controlled-variant.png');
  await skill.paint(base.output.path,variantFile);
  const variant=await qualify(f,skill,f.popupItem,'claim',claim.plan,selectionId,await readFile(variantFile),dispatch);
+ assert.equal((await reply(continuation,'completed')).requests[1].status,'completed');
  const variantAdoption=(await f.ok(f.restyle+'/adopt',{runId:referenceId,operationId:randomUUID(),choices:[pick(variant)]})).adoption.entries[0];
  assert.deepEqual(variantAdoption.adoption.dependencies.map(dependency=>dependency.adoptionId),[entry.id]);
  const shared=await f.ok(f.restyle+'/share',{operationId:randomUUID(),name:'官职',itemIds:[f.baseItem.id,f.popupItem.id],parts:['相同的底图']});

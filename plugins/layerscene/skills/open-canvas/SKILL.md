@@ -17,6 +17,12 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或接续界面创�
 2. 聊天附件使用宿主确实提供且本机可读取的原件路径，例如实际可用的 `localImage.path`。原件路径和可核对的文件名分别使用 `attachments` 每项的 `filePath` 和 `fileName`。调用前核对用户明确确认的原件保存目录 `materialsDirectory`。宿主只有可视图片时，请用户先将附件原件另存本地，再用该实际文件开始。原工作目录无法保存时，使用用户另选的可写目录 `workingDirectory`，重试同一次操作沿用 `operationId`。
 3. 打开工具返回的完整 `url`。工作台显示实际处理项、各来源、登记 SHA-256 和原记录位置。目录新增项在「待纳入的目录图片」逐项选择后保存。已登记文件发生变化或缺失时，在对应来源核对原路径和登记版本。换聊天或重开 Codex 时，沿原 `batchId`、工作台链接或「已保存批次」继续。
 
+## 从已有定稿或组件清单接续
+
+1. 用户要求接续已有成果时，在原批次核对对应的素材及业务状态。手头已有原图且尚无批次时，按本机素材起步建立批次。用 `layerscene_batch_resume` 传 `batchId` 和 `input.action:"register"`，以 `itemId`、`kind`、成果绝对路径 `filePath` 指定本次阶段。只整理定稿时登记 `kind:"visual"`，只整理既有五列清单时登记 `kind:"list"`。
+2. 视觉稿可附 `evidence`。工程采用记录使用 `kind:"project"`、原工程 JSON 的 `recordPath`、`pageId` 与 `candidateId`。换风格记录使用 `kind:"restyle"`、清单 `recordPath`、页面 `stem`、原素材 `materialsRoot`。核对所选原图、版本及来源后，已采用效果图可以从工作台打开「组件分析」。
+3. 清单用 `basisId` 指定已登记效果图，或传 `null` 指定原图。有原制作凭据时在 `evidence.outputDirectory` 提供图级切图目录，可附实际的 `confirmationPath` 和 `materialsRoot`。打开返回的完整 `url`，在当前图版核对五列原文、包含项、排除项、已确认范围与原路径。记录不足的成果逐项留在待核对，用户可在面板选择版本和清单范围。制作授权及调用额度沿用原 skill 的确认规则。
+
 ## 向分层工程导入指定单图
 
 1. 用户明确要求「将这张图导入已有分层工程」或「为这张图片新建分层工程」时走工程导入。用户只要求换风格、输出 PNG 或识别清单时，沿原适用 skill 制作和交付文件，有需要时在右侧临时预览成品。只要求查看时，直接预览已明确的本机文件。

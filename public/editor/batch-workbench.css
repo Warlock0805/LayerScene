@@ -47,6 +47,18 @@
 #batch-status { background: #252e47; border-radius: 8px; padding: 10px 12px; }
 #batch-status[role=alert], .batch-warning { color: #ffd1a7; }
 .batch-summary, #batch-pending { margin-bottom: 18px; }
+#batch-resume { margin-bottom: 18px; }
+#batch-resume .batch-title:last-child { margin-bottom: 0; }
+#batch-resume-status[role=alert] { color: #ffd1a7; }
+#batch-resume-overview button, #batch-resume-version button { margin: 4px 6px 4px 0; }
+#batch-resume-inspector { border-top: 1px solid #3b445d; margin-top: 12px; padding-top: 12px; }
+.batch-resume-row { border-top: 1px solid #3b445d; padding: 10px 0; }
+.batch-resume-row > strong { display: block; }
+.batch-resume-row p, #batch-resume-version p { margin: 6px 0; }
+.batch-resume-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+.batch-resume-images figure { margin: 0; min-width: 0; }
+.batch-resume-images figcaption { margin-bottom: 6px; color: #b3bfdc; }
+.batch-resume-images img { width: 100%; height: clamp(160px, 36vh, 360px); object-fit: contain; background: #131925; border-radius: 6px; }
 #batch-record { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin-bottom: 0; }
 #batch-record dt { color: #b3bfdc; }
 #batch-record dd { margin: 0; min-width: 0; }

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { createSuiteRequestStore } from './suite-request-store.js';
-import { requestArtifact } from './portable-project.js';
+import { assertRequestExecution, requestArtifact } from './portable-project.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { createReferencePlanning } from './reference-planning.js';
 import { checkScopedReference, scopedReferenceInput, scopedReferencePrompt, scopedReferencePurposeLabels } from './scoped-references.js';
@@ -447,6 +447,7 @@ export function createSuitePlanning(service) {
   const store = createSuiteRequestStore(service);
   const planning = createReferencePlanning(service);
   async function submitEntry(id,entry,submit){
+    assertRequestExecution(service,id,entry.requestId);
     try{
       return await submit({requestId:entry.requestId,text:entry.text,context:{projectId:id,requestKey:entry.key}});
     }catch(error){

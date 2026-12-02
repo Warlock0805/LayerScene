@@ -1,7 +1,8 @@
 import {renderPagePreview} from './export-panel.js';
+import {createBatchAdaptationPanel} from './batch-workbench-adaptation.js';
 import {createArtRevisionPanel} from './batch-workbench-art-revisions.js';
 
-const pageStates={ready:'待确认还原',confirmed:'还原已确认',partial:'待补件','needs-review':'定稿返修待复核'};
+const pageStates={ready:'待核对还原与适配',confirmed:'待核对适配',partial:'待补件','needs-review':'定稿返修待复核'};
 
 export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}}){
  const el=id=>document.getElementById(`batch-layout-${id}`);
@@ -10,7 +11,8 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
  const projectPage=el('attach-page'),filePath=el('attach-file');
  let batch,state,pickedItem=new URL(location.href).searchParams.get('restoreItem'),versionId,tone='composite';
  let inspectedProject,attachmentSource,turn=0,previewTurn=0,working=false;
- const selected=new Map();
+ const selected=new Map(),prepared=new Map(),reviewIssues=new Map();
+ const adaptation=createBatchAdaptationPanel({request,element,assetData,renderPagePreview});
  const route=()=>`/${batch.id}/layout`;
  const button=(label,action)=>{
   const node=element('button',label);
@@ -44,10 +46,17 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
   return link;
  }
  function renderPages(){
+  for(const [itemId,proof] of prepared){
+   if(!state.pages.some(page=>page.itemId===itemId&&page.currentVersionId===proof.versionId&&
+    ['ready','confirmed'].includes(page.status)&&page.adaptation.reviewDigest===proof.reviewDigest&&page.adaptation.status!=='confirmed')){
+    prepared.delete(itemId);selected.delete(itemId);
+   }
+  }
   group.disabled=!selected.size;
   list.replaceChildren(...state.pages.map(page=>{
    const row=element('article',undefined,'batch-layout-row');
-   const choice=button(page.name,()=>{
+   const itemName=batch.items.find(item=>item.id===page.itemId)?.name;
+   const choice=button(itemName&&itemName.replace(/\.[^.]+$/,'')!==page.name&&itemName!==page.name?`${itemName} · ${page.name}`:page.name,()=>{
     pickedItem=page.itemId;
     versionId=page.currentVersionId;
     renderPages();
@@ -55,13 +64,18 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
    });
    choice.id=`batch-layout-page-${page.itemId}`;
    choice.setAttribute('aria-pressed',String(pickedItem===page.itemId));
-   row.append(choice,element('span',pageStates[page.status]??page.status,'muted'));
-   if(page.status==='ready'){
+   const reviewable=['ready','confirmed'].includes(page.status),confirmed=reviewable&&page.adaptation.status==='confirmed';
+   const hasIssues=reviewIssues.get(page.itemId)===page.adaptation.reviewDigest;
+   const pageState=confirmed?'还原与适配已确认':reviewable&&hasIssues?'适配问题待处理':pageStates[page.status]??page.status;
+   row.append(choice,element('span',pageState,'muted'));
+   if(reviewable&&!confirmed){
     const label=element('label',undefined,'batch-check'),checkbox=element('input'),checked=selected.get(page.itemId);
     checkbox.type='checkbox';
-    checkbox.checked=checked===page.currentVersionId;
+    checkbox.dataset.adaptationSelect=page.itemId;
+    checkbox.disabled=!prepared.has(page.itemId);
+    checkbox.checked=checked===page.adaptation.reviewDigest;
     checkbox.onchange=()=>{
-     if(checkbox.checked)selected.set(page.itemId,page.currentVersionId);
+     if(checkbox.checked)selected.set(page.itemId,page.adaptation.reviewDigest);
      else selected.delete(page.itemId);
      group.disabled=!selected.size;
     };
@@ -100,11 +114,14 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
   versionLabel.append(versions);
   const composite=button('实际图层合成',()=>{tone='composite';return showPreview();});
   const source=button('定稿对照',()=>{tone='source';return showPreview();});
+  const viewports=button('画幅与安全区',()=>{tone='adaptation';return showPreview();});
   composite.id='batch-layout-composite';source.id='batch-layout-source';
+  viewports.id='batch-layout-adaptation';
   composite.setAttribute('aria-pressed',String(tone==='composite'));
   source.setAttribute('aria-pressed',String(tone==='source'));
+  viewports.setAttribute('aria-pressed',String(tone==='adaptation'));
   const commands=element('div',undefined,'batch-layout-controls');
-  commands.append(versionLabel,composite,source);
+  commands.append(versionLabel,composite,source,viewports);
   if(page.nextSource){
    const latest=button('新版定稿对照',()=>{tone='latest-source';return showPreview();});
    latest.id='batch-layout-latest-source';
@@ -122,10 +139,28 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
   }
   const stage=element('figure',undefined,'batch-layout-stage');
   const caption=element('p',undefined,'muted');
-  preview.append(caption,stage);
   try{
    const snapshot=await request(`${route()}/${page.itemId}/versions/${versionId}`);
    if(job!==previewTurn)return;
+   if(tone==='adaptation'){
+    const panel=element('div');
+    preview.append(panel);
+    return await adaptation.render(panel,{route:route(),page,snapshot,onReviewed(proof,issueCount){
+     if(job!==previewTurn||versionId!==page.currentVersionId)return;
+     const current=state.pages.find(item=>item.itemId===page.itemId);
+     if(issueCount&&current)reviewIssues.set(page.itemId,current.adaptation.reviewDigest);
+     else reviewIssues.delete(page.itemId);
+     if(proof)prepared.set(page.itemId,proof);
+     else{prepared.delete(page.itemId);selected.delete(page.itemId);}
+     renderPages();
+    },async onSaved(){
+     const updated=await request(route());
+     if(job!==previewTurn)return;
+     state=updated;
+     renderPages();
+    }});
+   }
+   preview.append(caption,stage);
    if(versionId===page.currentVersionId){
     const batchId=batch.id;
     const art=createArtRevisionPanel({page,snapshot,route:`${route()}/art-revisions`,request,element,
@@ -179,7 +214,6 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
   }catch(error){if(job===previewTurn)note(error.message,true);}
  }
  function render(){
-  for(const [id,version] of selected)if(!state.pages.some(page=>page.itemId===id&&page.currentVersionId===version&&page.status==='ready'))selected.delete(id);
   if(!state.pages.some(page=>page.itemId===pickedItem))pickedItem=state.pages.find(page=>page.status==='ready')?.itemId??state.pages[0]?.itemId;
   if(batch.items.length){
    const previous=targets.value;
@@ -193,10 +227,23 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
   return showPreview();
  }
  group.onclick=()=>run(async()=>{
-  state=await request(`${route()}/confirm`,{selected:[...selected].map(([itemId,versionId])=>({itemId,versionId}))});
+  const endpoint=route()+'/adaptation',proofs=[...selected.keys()].map(itemId=>prepared.get(itemId));
+  const selectedPreviews=[];
+  group.disabled=true;
+  note('正在保存所选页面的实际合成图…');
+  try{
+   for(const {previews,...proof} of proofs){
+    const results=[];
+    for(const view of previews)results.push(await request(endpoint+'/preview',{...proof,...view}));
+    selectedPreviews.push({...proof,previews:results});
+   }
+   state=await request(endpoint+'/confirm',{selected:selectedPreviews});
+  }finally{
+   group.disabled=!selected.size;
+  }
   selected.clear();
   await render();
-  note('已确认所选页面的保存版本。');
+  note('已确认所选页面的还原与适配。');
   void onChange();
  });
  el('attach-toggle').onclick=()=>run(async()=>{
@@ -234,7 +281,7 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
  };
  return {async show(current=batch){
   if(!current)return;
-  if(batch?.id!==current.id){selected.clear();versionId=null;}
+  if(batch?.id!==current.id){selected.clear();prepared.clear();reviewIssues.clear();versionId=null;}
   batch=current;
   const requested=++turn;
   try{

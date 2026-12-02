@@ -5,6 +5,7 @@ import {imageLimit,localPath,readSource,validId} from './canvas-sources.js';
 import {observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {describePageLayout} from './page-export.js';
 import {pngSize} from './png.js';
+import {adaptationBasis} from './adaptation-layout.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>sha(JSON.stringify(value));
@@ -268,8 +269,15 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
    const {versions,...data}=entry;
    const current=versions.find(version=>version.id===entry.currentVersionId);
    const {missing,source,designSize,conversion,layout}=current;
+   const {reviewDigest}=adaptationBasis(record,entry,current),latestAdaptation=entry.adaptationConfirmations?.at(-1);
+   const confirmedAdaptation=entry.confirmedVersionId===current.id&&latestAdaptation?.reviewDigest===reviewDigest;
+   const adaptation={reviewDigest,confirmationId:confirmedAdaptation?latestAdaptation.id:null,
+    status:confirmedAdaptation?'confirmed':latestAdaptation?'needs-review':'pending'};
+   delete data.adaptationConfirmations;
+   delete data.adaptationRules;
+   delete data.adaptationDraftPreviews;
    return {...data,name:layout.pageName,status:missing.length?'partial':entry.impacts?.length?'needs-review':
-    entry.confirmedVersionId===current.id?'confirmed':'ready',source,designSize,conversion,missing,
+    entry.confirmedVersionId===current.id?'confirmed':'ready',source,designSize,conversion,missing,adaptation,
     textIssues:layout.layers.filter(layer=>layer.restorationText&&
      (layer.restorationText.classification==='uncertain'||layer.restorationText.missingStyle.length))
      .map(layer=>({instanceId:layer.id,name:layer.name,...layer.restorationText})),
@@ -296,7 +304,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   }).then(view);
  }
 
- async function confirm(id,{selected}){
+ async function confirm(id,{selected},beforeConfirm){
   if(!Array.isArray(selected)||!selected.length||selected.length>200||
    selected.some(item=>!validId(item?.itemId)||!validId(item?.versionId))||
    new Set(selected.map(item=>item.itemId)).size!==selected.length)
@@ -310,9 +318,10 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
      throw error(`「${current.layout.pageName}」有新版、缺件或待复核项，请核对后再确认。`);
     return entry;
    });
-   const changed=entries.filter(entry=>entry.currentVersionId!==entry.confirmedVersionId);
-   if(!changed.length)return synchronized;
    const confirmation={id:randomUUID(),confirmedAt:new Date().toISOString(),actor:'user'};
+   const adapted=beforeConfirm?await beforeConfirm(record,entries,confirmation):new Set();
+   const changed=entries.filter(entry=>entry.currentVersionId!==entry.confirmedVersionId||adapted.has(entry.itemId));
+   if(!changed.length)return synchronized;
    for(const entry of changed){
     entry.confirmedVersionId=entry.currentVersionId;
     (entry.confirmations??=[]).push({...confirmation,versionId:entry.confirmedVersionId});
@@ -404,5 +413,5 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   return {bytes:await storedBytes(record,asset),mime:asset.mime};
  }
 
- return {read,snapshot,image,save,confirm,projectPages,attach};
+ return {read,snapshot,image,save,confirm,projectPages,attach,storedBytes};
 }

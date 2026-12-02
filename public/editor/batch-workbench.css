@@ -132,6 +132,12 @@
 .batch-layout-row button[aria-pressed=true],.batch-layout-controls button[aria-pressed=true]{border-color:#68a0ed}
 .batch-layout-stage{position:relative;aspect-ratio:var(--page-ratio);margin:.7rem 0;overflow:hidden;background:repeating-conic-gradient(#293248 0 25%,#20283a 0 50%) 0 / 16px 16px}
 .batch-layout-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+.batch-adaptation-stage{border:1px solid #58677d}
+.batch-adaptation-safe,.batch-adaptation-highlight{position:absolute;pointer-events:none;box-sizing:border-box}
+.batch-adaptation-safe{border:2px dashed #71dbbe;box-shadow:0 0 0 100vmax #0a162c66}
+.batch-adaptation-highlight{border:3px solid #ffcc67;background:#ffcc6722}
+.batch-adaptation-settings{display:grid;gap:.75rem;margin-top:.75rem}
+.batch-adaptation-settings input[type="number"]{width:7ch}
 .batch-layout-issues{margin:.6rem 0;color:#ffcc91}
 #batch-layout-status:empty{display:none}
 #batch-layout-preview{margin-top:1rem}

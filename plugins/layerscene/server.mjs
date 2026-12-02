@@ -3,6 +3,7 @@ import {createInterface} from 'node:readline';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {canvasOpenTool,openCanvas} from './canvas-open.mjs';
+import {batchWorkbenchTool,useBatchWorkbench} from './batch-workbench.mjs';
 import {canvasContextTool,readCanvasContext,singleImageTool,useSingleImage} from './canvas-sources.mjs';
 import {componentObservationTool,useComponentObservation} from './component-observation.mjs';
 import {componentProductionTool,useComponentProduction} from './component-production.mjs';
@@ -91,7 +92,7 @@ async function api(path,body,headers={},signal){
  if(!token)token=await entryToken(signal);
  const request=()=>fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:signal??AbortSignal.timeout(10000)});
  let response=await request();
- if((body===undefined||path.startsWith('/api/canvas/'))&&response.status===403){
+ if((body===undefined||path.startsWith('/api/canvas/')||path==='/api/batch-workbench')&&response.status===403){
   const fresh=await entryToken(signal);
   if(fresh!==token){token=fresh;response=await request();}
  }
@@ -367,7 +368,7 @@ const confirmContinueTool={
  _meta:{ui:{resourceUri:panelUri},'openai/ui':{entrypoints:[{type:'thread'}]}}
 };
 const canvasTools=[
- [canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[singleImageTool,useSingleImage],
+ [batchWorkbenchTool,useBatchWorkbench],[canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[singleImageTool,useSingleImage],
  [canvasBatchImagesTool,useCanvasBatchImages],[singleRestyleTool,useSingleRestyle],[batchRestyleTool,useBatchRestyle],
  [componentObservationTool,useComponentObservation],[componentProductionTool,useComponentProduction],
  [batchComponentProductionTool,useBatchComponentProduction],[openSkillResultsTool,openSkillResults]

@@ -108,6 +108,171 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
  assert.equal(f.envelopes.length,0);
 });
 
+test('叠境批次工作台从单张本机图片开始，另一聊天和重开的服务可读取原批次',async t=>{
+ const f=await fixture(t,{canvas:true});
+ const pluginConfig=join(f.root,'scope.json');
+ const other=plugin(t,pluginConfig,{canvas:true});
+ const open=async(peer,args={})=>{
+  const response=await peer.tool('layerscene_batch_workbench',args);
+  assert.equal(response.isError,undefined,JSON.stringify(response));
+  return response.structuredContent;
+ };
+ const entry=await open(f);
+ const entryUrl=new URL(entry.url),html=await(await fetch(entryUrl)).text();
+ assert.equal(entryUrl.pathname,'/batch-workbench');
+ assert.match(html,/界面创作批次/);
+ assert.match(html,/打开已有工程/);
+ const source=join(f.root,'单图.png'),bytes=solidPng(2,2);
+ await writeFile(source,bytes);
+ const input={operationId:randomUUID(),files:[{filePath:source}]};
+ const created=await open(f,input);
+ assert.equal(created.batch.status,'saved');
+ assert.equal(created.batch.items.length,1);
+ assert.equal(created.batch.items[0].sources[0].path,source);
+ assert.equal(created.batch.items[0].version.sha256,createHash('sha256').update(bytes).digest('hex'));
+ assert.equal(created.batch.workingDirectory,await realpath(f.root));
+ assert.equal((await open(f,input)).batch.id,created.batch.id);
+ const recovered=await open(other,{batchId:created.batch.id});
+ assert.equal(recovered.url,created.url);
+ assert.deepEqual(recovered.batch,created.batch);
+ assert.deepEqual((await f.call('/api/batch-workbench')).batches.map(batch=>batch.id),[created.batch.id]);
+ assert.deepEqual((await f.call('/api/projects')).map(project=>project.id),[f.p.id]);
+ assert.equal(f.envelopes.length,0);
+ const reopened=await startTestServer(()=>createEditorServer({root:f.root,codex:{routing:false,threadId:f.scope.targetThreadId}}));
+ t.after(async()=>{reopened.server.closeAllConnections();await new Promise(resolve=>reopened.server.close(resolve));});
+ await writeFile(join(f.root,'reopened.json'),JSON.stringify({mode:'canvas',origin:reopened.origin}));
+ const afterRestart=await open(plugin(t,join(f.root,'reopened.json'),{canvas:true}),{batchId:created.batch.id});
+ assert.deepEqual(afterRestart.batch,created.batch);
+});
+
+test('多张本机素材保留同字节来源、同名异图和已指定的业务状态',async t=>{
+ const f=await fixture(t,{canvas:true});
+ const left=join(f.root,'左'),right=join(f.root,'右');
+ await Promise.all([mkdir(left),mkdir(right)]);
+ const sameA=join(left,'官职.png'),sameB=join(right,'官职副本.png'),different=join(right,'官职.png');
+ const identical=solidPng(2,2),another=solidPng(3,2);
+ await Promise.all([writeFile(sameA,identical),writeFile(sameB,identical),writeFile(different,another)]);
+ const response=await f.tool('layerscene_batch_workbench',{operationId:randomUUID(),files:[
+  {filePath:sameA,businessState:'未领取'},{filePath:sameB,businessState:'未领取'},
+  {filePath:sameA,businessState:'已领取'},{filePath:different,businessState:'未领取'}
+ ]});
+ assert.equal(response.isError,undefined,JSON.stringify(response));
+ const {batch}=response.structuredContent;
+ assert.deepEqual(batch.items.map(item=>[item.name,item.businessState,item.sources.map(source=>source.path)]),[
+  ['官职.png','未领取',[sameA,sameB]],['官职.png','已领取',[sameA]],['官职.png','未领取',[different]]
+ ]);
+ assert.equal(new Set(batch.items.map(item=>item.id)).size,3);
+ assert.equal(batch.items[0].version.sha256,batch.items[1].version.sha256);
+ assert.notEqual(batch.items[0].version.sha256,batch.items[2].version.sha256);
+});
+
+test('聊天附件保存到用户确认的素材位置并能核对原路径、保存路径和原字节',async t=>{
+ const f=await fixture(t,{canvas:true});
+ const source=join(f.root,'宿主原件.bin'),materialsDirectory=join(f.root,'素材');
+ const bytes=solidPng(2,2);
+ await Promise.all([writeFile(source,bytes),mkdir(materialsDirectory)]);
+ const input={operationId:randomUUID(),attachments:[{filePath:source,fileName:'附件.png',businessState:'领取前'}]};
+ const missingChoice=await f.tool('layerscene_batch_workbench',input);
+ assert.equal(missingChoice.isError,true);
+ assert.match(missingChoice.content[0].text,/确认.*素材目录/);
+ assert.deepEqual(await readdir(materialsDirectory),[]);
+ const saved=await f.tool('layerscene_batch_workbench',{...input,materialsDirectory});
+ assert.equal(saved.isError,undefined,JSON.stringify(saved));
+ const {batch}=saved.structuredContent,stored=join(await realpath(materialsDirectory),'附件.png');
+ const item=batch.items[0];
+ assert.equal(item.businessState,'领取前');
+ assert.equal(item.sources[0].kind,'attachment');
+ assert.equal(item.sources[0].originalPath,source);
+ assert.equal(item.sources[0].path,stored);
+ assert.deepEqual(await readFile(stored),bytes);
+ assert.equal(item.version.sha256,createHash('sha256').update(bytes).digest('hex'));
+ assert.equal((await f.tool('layerscene_batch_workbench',{...input,materialsDirectory})).structuredContent.batch.id,batch.id);
+ assert.deepEqual((await readdir(materialsDirectory)).sort(),['.layerscene-batches','附件.png']);
+});
+
+test('目录工作位置可另选，新增成员需明确纳入，并保留变更或缺失素材的登记版本',async t=>{
+ const f=await fixture(t,{canvas:true});
+ const directory=join(f.root,'原素材'),output=join(f.root,'可写记录目录');
+ await Promise.all([mkdir(directory),mkdir(output)]);
+ // 固定制造原位置无法保存记录的故障，不依赖运行账户的访问权限。
+ const changed=join(directory,'修改.png'),missing=join(directory,'缺失.png'),added=join(directory,'新增.png');
+ const original=solidPng(2,2),replacement=solidPng(3,2);
+ await Promise.all([writeFile(changed,original),writeFile(missing,replacement),writeFile(join(directory,'.layerscene-batches'),'原有文件')]);
+ const open={operationId:randomUUID(),directory};
+ const unavailable=await f.tool('layerscene_batch_workbench',open);
+ assert.equal(unavailable.isError,true);
+ assert.match(unavailable.content[0].text,/请选择可写工作目录/);
+ const created=await f.tool('layerscene_batch_workbench',{...open,workingDirectory:output});
+ assert.equal(created.isError,undefined,JSON.stringify(created));
+ const {batch}=created.structuredContent,endpoint=`/api/batch-workbench/${batch.id}`;
+ assert.equal(batch.scope.directory,directory);
+ assert.equal(batch.workingDirectory,await realpath(output));
+ const changedItem=batch.items.find(item=>item.name==='修改.png');
+ assert.equal(batch.items.length,2);
+ await Promise.all([writeFile(changed,replacement),rm(missing),writeFile(added,original)]);
+ const read=await f.call(endpoint);
+ const nowChanged=read.items.find(item=>item.name==='修改.png'),nowMissing=read.items.find(item=>item.name==='缺失.png');
+ assert.equal(nowChanged.id,changedItem.id);
+ assert.equal(nowChanged.version.sha256,changedItem.version.sha256);
+ assert.equal(nowChanged.sources[0].availability,'changed');
+ assert.equal(nowChanged.sources[0].currentSha256,nowMissing.version.sha256);
+ assert.equal(nowMissing.sources[0].availability,'missing');
+ assert.equal(nowMissing.sources[0].path,missing);
+ assert.deepEqual(read.pending.map(item=>item.relativePath),['新增.png']);
+ assert.equal(read.items.length,2);
+ const stale=await f.call(`${endpoint}/include`,{files:[{relativePath:'新增.png',sha256:'0'.repeat(64)}]});
+ assert.match(stale.error,/版本已变化/);
+ const updated=await f.call(`${endpoint}/include`,{files:[{relativePath:'新增.png',sha256:read.pending[0].sha256,businessState:'领取后'}]});
+ assert.deepEqual(updated.pending,[]);
+ assert.equal(updated.items.find(item=>item.name==='新增.png').businessState,'领取后');
+ assert.equal((await f.call(endpoint)).items.length,3);
+});
+
+test('右侧工作台保存目录、选择待纳入成员，且能打开原工程和已有图层',async t=>{
+ const f=await fixture(t,{canvas:true});
+ const directory=join(f.root,'工作台素材');
+ await mkdir(directory);
+ await writeFile(join(directory,'原图.png'),solidPng(2,2));
+ const initial=(await f.tool('layerscene_batch_workbench')).structuredContent.url;
+ const page=await openEditorPage({origin:initial,modules:['batch-workbench']});
+ t.after(()=>page.dispose());
+ page.$('#batch-source-mode').value='directory';
+ page.$('#batch-source-mode').onchange();
+ page.$('#batch-directory').value=directory;
+ await page.$('#batch-create').onsubmit({preventDefault(){}});
+ assert.match(page.$('#batch-status').textContent,/已保存/);
+ assert.equal(page.$('#batch-name').textContent,'工作台素材');
+ assert.ok(page.location.searchParams.get('batchId'));
+ const thumbnail=page.$('#batch-members').querySelector('img');
+ const token=(await(await fetch(initial)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const image=await fetch(new URL(thumbnail.src,initial),{headers:{'x-layerscene-token':token}});
+ assert.equal(image.headers.get('content-type'),'image/png');
+ assert.deepEqual(Buffer.from(await image.arrayBuffer()),solidPng(2,2));
+ await writeFile(join(directory,'待纳入.png'),solidPng(3,2));
+ await page.click('#batch-refresh');
+ const added=page.$('#batch-pending-list').querySelector('input');
+ assert.equal(added.checked,false);
+ added.checked=true;
+ added.onchange();
+ await page.click('#batch-include');
+ assert.match(page.$('#batch-status').textContent,/已更新并保存批次范围/);
+ assert.equal(page.$('#batch-members').querySelectorAll('article').length,2);
+ const second=await openEditorPage({origin:initial,modules:['batch-workbench']});
+ t.after(()=>second.dispose());
+ const saved=second.$('#batch-saved-list').querySelector('a');
+ assert.equal(new URL(saved.href,initial).href,page.location.href);
+ const legacyUrl=new URL(page.$('#batch-open-project').href,initial);
+ assert.ok(legacyUrl.searchParams.get('canvas'));
+ assert.equal(legacyUrl.pathname,'/');
+ const legacy=await openEditorPage({origin:legacyUrl.href});
+ t.after(()=>legacy.dispose());
+ const link=legacy.$('#projects').querySelector('button');
+ await link.onclick();
+ await legacy.waitFor(()=>!legacy.$('#editor').hidden,'打开原分层工程');
+ assert.equal(legacy.$('#project-title').textContent,f.p.name);
+ assert.equal(legacy.$('.layer-row').dataset.id,f.p.pages[0].instances[0].id);
+});
+
 async function confirmationPanel(t){
  const root=await mkdtemp(join(tmpdir(),'ls-confirmation-panel-'));
  const config=join(root,'canvas.json');

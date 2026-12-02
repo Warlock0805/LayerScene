@@ -60,6 +60,7 @@ import {createCanvasComponentBatches} from './canvas-component-batches.js';
 import {createCanvasAssembly} from './canvas-assembly.js';
 import {createCanvasBatchLayout} from './canvas-batch-layout.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
+import {createBatchWorkbench} from './batch-workbench.js';
 import {createCanvasBatchExports} from './canvas-batch-export.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createCanvasBatchRestyles} from './canvas-batch-restyle.js';
@@ -87,6 +88,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasBatchExports=createCanvasBatchExports(service,openDirectory,canvasComponentBatches);
   const canvasBatchLayout=createCanvasBatchLayout(service,canvasComponentBatches,canvasComponentProduction,canvasAssembly);
   root=service.root;
+  const batchWorkbench=createBatchWorkbench(service,join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.batch-workbench'));
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
     service.globalStyles=createGlobalStyles(service,join(dataLocation.privateDirectory,'.global-styles'));
@@ -1266,6 +1268,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
         return send(200,html,'text/html; charset=utf-8');
       }
+      if(req.method==='GET'&&url.pathname==='/batch-workbench'){
+        const html=(await readFile(new URL('../../public/editor/batch-workbench.html',import.meta.url),'utf8')).replace('__TOKEN__',token);
+        res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
+        return send(200,html,'text/html; charset=utf-8');
+      }
       if(req.method==='GET'&&url.pathname==='/page-state.js')return send(200,await readFile(new URL('./page-state.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/detail-target.js')return send(200,await readFile(new URL('../../public/editor/detail-target.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/subscription-settings.js')return send(200,await readFile(new URL('../../public/editor/subscription-settings.js',import.meta.url)),'text/javascript; charset=utf-8');
@@ -1289,6 +1296,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/canvas-batch-export.js']='canvas-batch-export.js';
       staticFiles['/canvas-batch-overview.js']='canvas-batch-overview.js';
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
+      staticFiles['/batch-workbench.js']='batch-workbench.js';
+      staticFiles['/batch-workbench.css']='batch-workbench.css';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
       if(!same(req.headers['x-layerscene-token'])&&!same(cookie)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
@@ -1538,6 +1547,20 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         }
       }
       const imageImport=url.pathname.match(/^\/api\/projects\/([^/]+)\/(image-import-batches|image-import-items|image-import-source|image-import-decoder)(?:\/([^/]+))?$/);
+      if(url.pathname==='/api/batch-workbench'){
+        if(req.method==='GET')return send(200,await batchWorkbench.list());
+        if(req.method==='POST')return send(200,await batchWorkbench.create(body));
+      }
+      const workbenchBatch=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)(\/include)?$/);
+      if(workbenchBatch){
+        if(!workbenchBatch[2]&&req.method==='GET')return send(200,await batchWorkbench.read(workbenchBatch[1]));
+        if(workbenchBatch[2]&&req.method==='POST')return send(200,await batchWorkbench.include(workbenchBatch[1],body));
+      }
+      const workbenchImage=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/sources\/([^/]+)\/image$/);
+      if(workbenchImage&&req.method==='GET'){
+        const {bytes,mime}=await batchWorkbench.image(workbenchImage[1],workbenchImage[2]);
+        return send(200,bytes,mime);
+      }
       if(url.pathname==='/api/canvas/single-image'&&req.method==='POST')return send(200,await importSingleCanvasImage(service,body));
       if(url.pathname==='/api/canvas/image-batches/prepare'&&req.method==='POST')return send(200,await canvasBatchImages.prepare(body));
       const canvasBatchEntry=url.pathname.match(/^\/api\/canvas\/image-batches\/([^/]+)(?:\/(start|retry))?$/);

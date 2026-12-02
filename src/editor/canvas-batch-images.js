@@ -35,7 +35,7 @@ function requestedScope(service,{projectId,pageId,createProject,attachments,dire
  return {...target,source:{kind:'attachments',materialsDirectory:localPath(service,materialsDirectory)},files};
 }
 
-async function folderImages(service,path,recursive){
+export async function folderImages(service,path,recursive,{allowEmpty=false}={}){
  const directory=await sourceDirectory(service,path),locations=[directory],files=[];
  for(const location of locations){
   let entries;
@@ -50,7 +50,7 @@ async function folderImages(service,path,recursive){
    if(files.length>maxFiles)throw service.editError('本次范围内有超过 500 张图片，请缩小范围后重试');
   }
  }
- if(!files.length)throw service.editError('本次范围内没有 PNG、JPG/JPEG 或 WebP 图片');
+ if(!allowEmpty&&!files.length)throw service.editError('本次范围内没有 PNG、JPG/JPEG 或 WebP 图片');
  return {directory,files};
 }
 

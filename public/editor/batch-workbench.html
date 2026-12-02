@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+ <meta charset="utf-8">
+ <meta name="editor-token" content="__TOKEN__">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>叠境 · 界面创作批次</title>
+ <link rel="stylesheet" href="/style.css">
+ <link rel="stylesheet" href="/batch-workbench.css">
+</head>
+<body>
+ <header class="batch-header">
+  <a class="brand" href="/batch-workbench">叠境</a>
+  <nav aria-label="工作台导航"><a class="button" id="batch-open-project" href="/">打开已有工程</a></nav>
+ </header>
+ <main class="batch-workbench">
+  <div class="batch-title"><h1>界面创作批次</h1><a id="batch-back" class="button" href="/batch-workbench" hidden>返回批次列表</a></div>
+  <p id="batch-status" role="status" aria-live="polite" hidden></p>
+  <div id="batch-home" class="batch-home" hidden>
+   <section class="card" aria-labelledby="batch-create-title">
+    <h2 id="batch-create-title">从本机素材开始</h2>
+    <form id="batch-create">
+     <label>素材范围<select id="batch-source-mode"><option value="files">一张或多张图片</option><option value="directory">素材目录</option></select></label>
+     <div id="batch-files-input">
+      <label>图片绝对路径<textarea id="batch-files" rows="3" placeholder="每行一张，可粘贴文件资源管理器复制的路径" spellcheck="false"></textarea></label>
+      <details id="batch-file-labels"><summary>指定业务状态（可选）</summary><div id="batch-file-states"></div></details>
+     </div>
+     <div id="batch-directory-input" hidden>
+      <label>素材目录绝对路径<input id="batch-directory" spellcheck="false"></label>
+      <label class="batch-check"><input id="batch-recursive" type="checkbox">包含子目录</label>
+     </div>
+     <label>工作目录绝对路径（可选）<input id="batch-working-directory" placeholder="默认与素材同目录，原位置不可写时可另选" spellcheck="false"></label>
+     <button class="primary" id="batch-save" type="submit">建立并保存批次</button>
+    </form>
+   </section>
+   <section class="card" aria-labelledby="batch-saved-title"><h2 id="batch-saved-title">已保存批次</h2><div id="batch-saved-list"></div></section>
+  </div>
+  <div id="batch-detail" hidden>
+   <section class="card batch-summary" aria-labelledby="batch-name">
+    <div class="batch-title"><h2 id="batch-name"></h2><button id="batch-refresh" type="button">核对最新素材</button></div>
+    <dl id="batch-record"></dl>
+   </section>
+   <section id="batch-pending" class="card" aria-labelledby="batch-pending-title" hidden>
+    <h2 id="batch-pending-title">待纳入的目录图片</h2>
+    <div id="batch-pending-list"></div>
+    <button class="primary" id="batch-include" type="button" disabled>纳入选中的图片</button>
+   </section>
+   <section aria-labelledby="batch-members-title"><h2 id="batch-members-title">已登记素材</h2><div id="batch-members" class="batch-member-grid"></div></section>
+  </div>
+ </main>
+ <script type="module" src="/batch-workbench.js"></script>
+</body>
+</html>

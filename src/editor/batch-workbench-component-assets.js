@@ -4,6 +4,7 @@ import {basename,dirname,extname,join,relative} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,readSource,sourceDirectory,textLimit,validId} from './canvas-sources.js';
 import {pngSize} from './png.js';
+import {listReview} from './batch-workbench-list-review.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const samePath=(left,right)=>typeof left==='string'&&typeof right==='string'&&relative(left,right)==='';
@@ -44,8 +45,7 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
    if(scope?.id!==input.approvalId||scope.intent!=='production'||!currentRecord(record,entry))
     throw error('只有当前图版已确认的组件制作范围可以继续。');
    if(requestFor(record,input))return false;
-   const endAt=input.endAt??'components';
-   if(!['components','layout'].includes(endAt))throw error('请选择组件制作后的交付阶段。',400);
+   const endAt=scope.endAt??'components';
    if(scope.observationVersion!==(entry.review.version??0)-1)
     throw error('组件观察已有修订，请重新核对制作范围。');
    const name=basename(scope.sourcePath,extname(scope.sourcePath));
@@ -60,18 +60,20 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
 
  async function claim(id,input){
   let mayStart=false;
-  const batch=await workbench.updateWorkflow(id,record=>{
+  const batch=await workbench.updateWorkflow(id,async record=>{
    const request=requestFor(record,input);
    if(!request)throw error('找不到右侧已提交的原组件制作请求。',404);
    if(request.claimedAt)return false;
-   const entry=selectedList(record,input);
-   if(!entry||!currentRecord(record,entry)||entry.review.approval?.id!==input.approvalId)
+   if(!await executionGrant(record,input.approvalId,input.listEntryId))
     throw error('当前图版或清单已切换，请核对原制作请求。');
    request.claimedAt=new Date().toISOString();
    return mayStart=true;
   });
   const request=requestFor(batch,input);
-  return {request,scope:request.scope,mayStart};
+  const verified=await pageView(batch,{...selectedList(batch,input),review:listReview(selectedList(batch,input)),status:'confirmed'});
+  const reusable=verified.members.filter(member=>request.scope.componentIds.includes(member.id)).flatMap(member=>
+   member.artifacts.filter(asset=>asset.kind==='qualified'&&!member.decisions.some(decision=>decision.artifactId===asset.id&&decision.verdict==='reject')));
+  return {request,scope:request.scope,mayStart,reusable};
  }
 
  async function activeAuthority(request){
@@ -123,7 +125,8 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
     return true;
    }
    if(!authority)throw error('请先按冻结确认初始化原 skill 契约。',404);
-   if(action==='advance'&&!current)throw error('该授权已被后续版本替换，仍可核对原在途结果。');
+   if(action==='advance'&&!await executionGrant(record,input.approvalId,input.listEntryId))
+    throw error('该授权已被后续版本替换，仍可核对原在途结果。');
    const args={...input.arguments};
    if(Object.keys(args).some(key=>!skillArguments[action].includes(key)))throw error('请提供原制作事务对应的参数。',400);
    if(args.component_id){
@@ -131,6 +134,9 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
     if(index===-1)throw error('该组件不在原授权范围。');
     args.component_id=skillId(index);
    }
+   if(action==='commit'&&stored(record).reviews.some(review=>review.requestId===request.approvalId&&
+    review.attemptId===args.attempt_id&&review.verdict==='reject'))
+    throw error('用户已退回此候选，请沿同一 attempt 提交真实缺陷审核。');
    step=await production.workbenchOperation(action,{...operation,arguments:args});
    const stageId=step.prepared?.component_id??step.component_id;
    if(stageId)step.componentId=scope.componentIds.find((_,index)=>skillId(index)===stageId);
@@ -195,7 +201,7 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
    const decisions=artifacts.map(asset=>recorded.findLast(decision=>decision.artifactId===asset.id)).filter(Boolean);
    const adoptedReview=recorded.findLast(review=>review.verdict==='adopt'&&decisions.includes(review));
    const adopted=adoptedReview?{...artifacts.find(asset=>asset.id===adoptedReview.artifactId),review:adoptedReview}:null;
-   const pending=artifacts.some(asset=>['qualified','candidate','reviewed-candidate'].includes(asset.kind)&&
+   const pending=artifacts.some(asset=>['qualified','candidate'].includes(asset.kind)&&
     !decisions.some(decision=>decision.artifactId===asset.id));
    let status='missing',reason=latest?.reason??history.at(-1)?.component.reason??null;
    if(approval?.intent==='production')status=inScope?(request?'queued':'authorized'):'out-of-scope';
@@ -214,10 +220,12 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
     observation:entry.review.observations.find(item=>item.componentId===row.id)??null};
   });
   const adopted=members.filter(member=>member.adopted);
+  const execution=batch.chatExecution?.find(value=>value.kind==='component-production'&&value.approvalId===approval?.id);
   return {itemId:entry.itemId,name,listEntryId:entry.id,basisId:entry.basisId,source:entry.basis,
    sourceVersionId:entry.basisId??entry.original.id,list:entry.artifact,listVersion:entry.review.listVersion,
    sourceImageUrl:`/api/batch-workbench/${batch.id}/${entry.basisId?`resume/${entry.basisId}`:`sources/${entry.original.id}`}/image`,
    approval,request:request??null,issues,members,endAt:request?.endAt??'components',
+   ...(execution?{execution:{status:execution.status,requestId:execution.requestId,reason:execution.reason}}:{}),
    ordinaryTexts:entry.review.ordinaryTexts,
    requiredReady:members.length>0&&adopted.length===members.length,
    componentDeliveryComplete:approval?.intent==='production'?approval.componentIds.every(id=>adopted.some(member=>member.id===id)):
@@ -289,6 +297,48 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
   return {asset,bytes:await readAssetBytes(asset)};
  }
 
- return {dispatch,claim,read,sync:read,review,image,delivery,
+ async function executionEvidence(batch,approvalId){
+  const request=stored(batch).requests.find(record=>record.approvalId===approvalId);
+  if(!request?.claimedAt)return null;
+  const authority=await activeAuthority(request);
+  if(authority){
+   const artifacts=authority.members.flatMap(({assets})=>assets)
+    .filter(asset=>['candidate','reviewed-candidate','qualified','rejected'].includes(asset.kind));
+   if(artifacts.length){
+    await Promise.all(artifacts.map(asset=>readAssetBytes({...asset,materialsRoot:request.outputDirectory})));
+    return {kind:'original-component-production',contractSha256:authority.contractSha256,
+     recordedReturns:authority.summary.call_evidence.recorded_return_receipts,assetSha256:artifacts.map(asset=>asset.sha256)};
+   }
+  }
+  const entry=selectedList(batch,request);
+  const page=await pageView(batch,{...entry,review:listReview(entry),status:'confirmed'});
+  const verified=request.scope.componentIds.map(id=>{
+   const member=page.members.find(member=>member.id===id);
+   return member?.artifacts.find(asset=>asset.kind==='qualified'&&!member.decisions.some(decision=>
+    decision.artifactId===asset.id&&decision.verdict==='reject'));
+  });
+  if(verified.some(asset=>!asset))return null;
+  await Promise.all(verified.map(readAssetBytes));
+  return {kind:'reused-component-png',assetSha256:verified.map(asset=>asset.sha256)};
+ }
+
+ async function executionGrant(batch,approvalId,listEntryId){
+  const request=requestFor(batch,{listEntryId,approvalId}),entry=selectedList(batch,{listEntryId});
+  const scope=entry?.review?.approval;
+  if(!request||scope?.id!==approvalId||scope.intent!=='production'||!currentRecord(batch,entry)||
+   scope.observationVersion!==entry.review.version-1||batch.resume.pendingListRevision?.entry.parentListId===listEntryId||
+   !isDeepStrictEqual(scope,request.scope))return null;
+  const values=await Promise.all([[scope.sourcePath,imageLimit,scope.sourceSha256],[scope.listPath,textLimit,scope.listSha256]]
+   .map(async ([path,limit,digest])=>sha(await readSource(service,path,limit))===digest)).catch(()=>[]);
+  return values.length===2&&values.every(Boolean)?scope:null;
+ }
+
+ async function sync(id,input){
+  if(input.approvalId&&!requestFor(await workbench.read(id),input))
+   throw error('该确认没有可回接的原制作请求。',404);
+  return read(id,input);
+ }
+
+ return {dispatch,claim,read,sync,review,image,delivery,executionEvidence,executionGrant,
   ...Object.fromEntries(['initialize',...Object.keys(skillArguments)].map(action=>[action,(id,input)=>workflows(id,input,action)]))};
 }

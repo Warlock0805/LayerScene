@@ -4,11 +4,14 @@ import {createHash,randomUUID} from 'node:crypto';
 import {mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {createEditorServer} from '../../src/editor/server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const skill=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
 const list='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n'+
  '| C01 | 设置图标 | 包含方形底板，排除相邻文字。 | 透明PNG | settings-icon |\n'+
  '| C02 | 返回图标 | 包含箭头底板，排除箭头文字。 | 透明PNG | return-icon |\n'+
@@ -19,7 +22,7 @@ const positions=['C01','C02','C03'].map((componentId,index)=>({componentId,refer
 async function fixture(t,files){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-batch-component-assets-')));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),
-  componentProductionSkillDirectory:process.env.LAYERSCENE_COMPONENT_SKILL}));
+  componentProductionSkillDirectory:process.env.LAYERSCENE_COMPONENT_SKILL??skill}));
  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});});
  const token=(await(await fetch(`${origin}/batch-workbench`)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const api=async(route,input)=>{
@@ -95,6 +98,20 @@ test('成组授权使用同一原契约和真实预留额度，未知结果重�
  assert.equal(page.members.find(row=>row.id==='C02').status,'in-flight');
  assert.equal(page.members.find(row=>row.id==='C02').stages[0].attemptId,first.step.prepared.attempt_id);
  assert.equal(page.members.find(row=>row.id==='C01').status,'out-of-scope');
+ const png=Buffer.from(solidPng(22,12,[85,120,150,255]));
+ const resultObj={image_url:'data:image/png;base64,'+png.toString('base64')};
+ const raw=join(request.inputDirectory,'returns','controlled-return.json');
+ await writeFile(raw,JSON.stringify(resultObj));
+ const attempt={component_id:'C02',phase:'direct',attempt_id:first.step.prepared.attempt_id};
+ await operate('accept',{arguments:{...attempt,result_json_path:raw,expected_result_fingerprint:sha(JSON.stringify(resultObj)),
+  expected_image_sha256:sha(png),forwarded:true}});
+ await operate('reject',{arguments:{...attempt,candidate_sha256:sha(png),reason:'受控检查发现实心边框缺口',
+  review:{content_status:'fail',details:'受控测试只验证实际原账本驳回事务'}}});
+ assert.equal((await operate('advance')).step.boundary,'first-failure');
+ const [stopped]=(await f.ok(f.production)).pages;
+ assert.equal(stopped.originalCalls.reserved,1);
+ assert.equal(stopped.members.find(row=>row.id==='C02').status,'failed');
+ assert.equal(stopped.members.find(row=>row.id==='C03').status,'missing');
 });
 
 const archive=process.env.LAYERSCENE_TEST_COMPONENT_ARCHIVE;
@@ -119,12 +136,28 @@ test('实物旧成果保留正式 PNG 原字节、原审核归属和失败候选
  const bytes=await f.ok(formal.imageUrl);
  assert.equal(sha(bytes),formal.sha256);
  assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20),bytes[25]],[2164,726,6]);
- await f.ok(f.production+'/review',{listEntryId:page.listEntryId,decisions:[{componentId:member.id,artifactId:formal.id,
-  verdict:'adopt',note:'对照保存确认页源图，蓝色主体完整且外围透明。'}]});
+ const modules=['canvas-component-observation','batch-workbench-list-review','batch-workbench-host','batch-workbench-style',
+  'batch-workbench-component-assets','batch-workbench-resume','batch-workbench'];
+ const open=()=>openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}&resumeEntryId=${page.listEntryId}`,modules});
+ const reviewPage=await open();
+ t.after(()=>reviewPage.dispose());
+ await reviewPage.click('#batch-component-C01');
+ assert.match(reviewPage.$('#batch-component-png-surface').className,/preview-light/);
+ assert.equal(reviewPage.$('#batch-component-png-surface').querySelector('img').src,formal.imageUrl);
+ await reviewPage.click('#batch-component-dark');
+ assert.match(reviewPage.$('#batch-component-png-surface').className,/preview-dark/);
+ reviewPage.$('#batch-component-review-note').value='对照保存确认页源图，蓝色主体完整且外围透明。';
+ await reviewPage.click('#batch-component-adopt');
+ await reviewPage.waitFor(()=>reviewPage.$('#batch-component-C01')?.textContent.includes('已通过'),'审核采用回到对应清单成员');
  const reopened=(await f.ok(f.production)).pages.find(value=>value.listEntryId===page.listEntryId);
  assert.equal(reopened.requiredReady,true);
  assert.equal(reopened.members[0].adopted.sha256,formal.sha256);
  assert.equal(reopened.members[0].adopted.recordPath,formal.recordPath);
+ const reopenedPanel=await open();
+ t.after(()=>reopenedPanel.dispose());
+ await reopenedPanel.waitFor(()=>reopenedPanel.$('#batch-component-C01')?.textContent.includes('已通过'),'画布重开后恢复已通过状态');
+ await reopenedPanel.click('#batch-resume-back');
+ assert.equal(reopenedPanel.$('#batch-resume-inspector').hidden,true);
  const failed=pages.find(value=>value.listEntryId===entryByName.get('settings').id).members[0];
  assert.equal(failed.status,'failed');
  const candidate=failed.artifacts.find(item=>item.kind==='rejected');

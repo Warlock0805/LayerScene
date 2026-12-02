@@ -1,4 +1,5 @@
 import {renderBatchListReview} from './batch-workbench-list-review.js';
+import {continueBatchComponentAssets,renderBatchComponentAssets} from './batch-workbench-component-assets.js';
 
 const resumeStage={
  'visual-review':'效果图待核对','component-analysis':'组件分析','component-list-review':'组件清单待核对','component-list':'组件清单'
@@ -119,8 +120,12 @@ export function createBatchResumePanel({request,element}){
     chooseEntry(next?.id??entry.id);
     const messages={'save-observation':'已保存图版观察框。','save-texts':'已保存文字观察。','revise-boundaries':'已保存五列清单的新修订。',
      'confirm-review':input.intent==='production'?'已确认所选组件的制作范围、额度和停止条件。':'已确认并保存组件清单。'};
-    note(messages[input.action]);
+    if(input.action==='confirm-review'&&input.intent==='production'){
+     const approved=state.entries.find(value=>value.id===entry.id);
+     note(await continueBatchComponentAssets(request,batchId,approved));
+    }else note(messages[input.action]);
    })});
+  if(entry.kind==='list')renderBatchComponentAssets({entry,section,batchId,request,element});
   if(entry.kind==='visual'&&entry.canConfirm){
    const button=element('button','采用此版效果图','primary');
    button.type='button';

@@ -115,7 +115,7 @@ export function registeredReview(service,entry,input){
 }
 
 export function confirmListReview(service,entry,input){
- const {componentIds,callLimit,attemptPolicy,intent}=input;
+ const {componentIds,callLimit,attemptPolicy,intent,endAt='components'}=input;
  const listOnly=intent==='list-only';
  if(!['list-only','production'].includes(intent)||!Array.isArray(componentIds)||
   new Set(componentIds).size!==componentIds.length||componentIds.some(id=>!entry.rows.some(row=>row.id===id))||
@@ -128,8 +128,8 @@ export function confirmListReview(service,entry,input){
   throw service.editError('制作范围中的组件位置、边界和输出类型须先逐项核对。',409);
  const componentCallLimits=listOnly?{}:Object.fromEntries(chosen.map(row=>[row.id,first?1:row.outputType==='单图'?4:6]));
  const maximum=Object.values(componentCallLimits).reduce((total,value)=>total+value,0);
- if(listOnly?(callLimit!=null&&callLimit!==0||attemptPolicy!=null):
-  !(first||attemptPolicy==='within-approved-retries')||!Number.isInteger(callLimit)||callLimit<1||callLimit>maximum)
+ if(listOnly?(callLimit!=null&&callLimit!==0||attemptPolicy!=null||input.endAt!==undefined):
+  !['components','layout'].includes(endAt)||!(first||attemptPolicy==='within-approved-retries')||!Number.isInteger(callLimit)||callLimit<1||callLimit>maximum)
   throw service.editError('请核对制作调用上限与停止条件。',409);
  const stopConditions=listOnly?['list-reviewed']:['scope-complete','call-limit','unknown-result',...(first?['first-failure']:['original-skill-stop'])];
  const phaseCallLimits=listOnly?{}:{
@@ -139,7 +139,7 @@ export function confirmListReview(service,entry,input){
  const authorization={actor:'user',intent,sourcePath:entry.basis.path,sourceSha256:entry.basis.sha256,sourceVersionId:reviewSource(entry).id,
   listPath:entry.artifact.path,listSha256:entry.artifact.sha256,listVersion:review.listVersion,listEntryId:entry.id,
   componentIds:chosen.map(row=>row.id),componentCallLimits,callLimit:listOnly?0:callLimit,phaseCallLimits,stopConditions,
-  ...(listOnly?{}:{routingPolicy:'transparent-first-v3',attemptPolicy,
+  ...(listOnly?{}:{routingPolicy:'transparent-first-v3',attemptPolicy,endAt,
    members:chosen.map(row=>({row,observation:review.observations.find(item=>item.componentId===row.id)}))})};
  const {id,confirmedAt,observationVersion,...prior}=review.approval??{};
  if(isDeepStrictEqual(prior,authorization)&&observationVersion===review.version-1)return false;

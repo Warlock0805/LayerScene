@@ -1,0 +1,34 @@
+const uuid={type:'string',pattern:'^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'};
+const actionFields={read:['listEntryId'],claim:['listEntryId','approvalId'],sync:['listEntryId','approvalId'],
+ initialize:['listEntryId','approvalId','specs'],advance:['listEntryId','approvalId','arguments'],resume:['listEntryId','approvalId','arguments'],
+ accept:['listEntryId','approvalId','arguments'],commit:['listEntryId','approvalId','arguments'],reject:['listEntryId','approvalId','arguments']};
+
+export const batchWorkbenchComponentAssetsTool={
+ name:'layerscene_batch_component_assets',title:'接续组件制作与 PNG 审核',
+ description:'按右侧图版和五列清单的制作确认执行 black-white-pair-ui-assets。先 claim 领取；read 或 sync 核对原结果及可复用正式件。initialize 仅使用实际看图后提供的视觉规格，按原技能初始化一次。保存链路和执行者就绪后才 advance；仅 generate 边界授权一次冻结的 image_gen 请求，alpha 由全新隔离执行者执行。收到真实返回后显示并保全完整返回到原 inputDirectory/returns，再以原 attempt accept。实际审核后 commit 或 reject，最后 sync 回接同一批次。reconcile 时只恢复原调用，resume 必须先确认旧执行者已结束。',
+ inputSchema:{type:'object',required:['action','batchId'],additionalProperties:false,properties:{
+  action:{type:'string',enum:Object.keys(actionFields)},batchId:uuid,listEntryId:uuid,approvalId:uuid,
+  specs:{type:'array',description:'逐件实际观察的视觉规格及透明组件的回退选色',items:{
+   type:'object',required:['componentId','effectsKind','visualSpec'],additionalProperties:false,properties:{
+    componentId:{type:'string',pattern:'^C[0-9]{2,3}$'},location:{type:'string'},effectsKind:{type:'string',enum:['none','present']},
+    visualSpec:{type:'object',required:['subject','geometry','appearance','details','exclusions','completion','effects'],additionalProperties:false,
+     properties:Object.fromEntries(['subject','geometry','appearance','details','exclusions','completion','effects'].map(key=>[key,{type:'string'}]))},
+    fallback:{type:'object',required:['background','reason'],additionalProperties:false,
+     properties:{background:{type:'string',enum:['black','white']},reason:{type:'string'}}}
+   }}},
+  arguments:{type:'object',description:'原 skill 事务参数。advance 可选 retry_check，resume 可选 circuit_reset_reason。accept 提交 component_id（工作台清单编号）、phase、attempt_id、result_json_path、expected_result_fingerprint、expected_image_sha256、forwarded。commit 提交相同身份和 review_note，reject 提交相同身份、candidate_sha256、reason、review。'}
+ }},
+ annotations:{readOnlyHint:false,destructiveHint:false}
+};
+
+export async function useBatchWorkbenchComponentAssets(_origin,args,api){
+ const {action,batchId,...input}=args;
+ const fields=actionFields[action],isId=value=>typeof value==='string'&&new RegExp(uuid.pattern).test(value);
+ if(!Object.hasOwn(actionFields,action)||!isId(batchId)||Object.keys(input).some(field=>!fields.includes(field))||
+  input.listEntryId!==undefined&&!isId(input.listEntryId)||
+  !['read','sync'].includes(action)&&(!isId(input.listEntryId)||!isId(input.approvalId)))
+  throw new Error('请沿用右侧已保存批次、权威清单和制作确认。');
+ const base=`/api/batch-workbench/${batchId}/production`;
+ if(action==='read')return api(input.listEntryId?`${base}?listEntryId=${input.listEntryId}`:base,undefined,{},AbortSignal.timeout(60000));
+ return api(`${base}/${action}`,input,{},AbortSignal.timeout(60000));
+}

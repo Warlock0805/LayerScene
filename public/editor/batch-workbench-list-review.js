@@ -193,7 +193,8 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
   if(approved.callLimit!==undefined)confirmed.append(summary('调用上限',approved.callLimit+' 次'));
   if(approved.intent==='list-only')confirmed.append(summary('停止条件','交付五列清单'));
   if(approved.intent==='production')confirmed.append(summary('停止条件',
-   '选定成员完成、额度用完、调用结果待核对'+(approved.attemptPolicy==='stop-on-first-failure'?'，或首次制作失败':'，或原 skill 暂停')));
+   '选定成员完成、额度用完、调用结果待核对'+(approved.attemptPolicy==='stop-on-first-failure'?'，或首次制作失败':'，或原 skill 暂停')),
+   summary('交付阶段',approved.endAt==='layout'?'组件齐备后进入还原':'组件 PNG'));
   else if(!approved.intent)confirmed.append(summary('原确认依据',approved.evidence));
   root.append(confirmed);
  }
@@ -201,7 +202,7 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
   const plan=make('section','plan'),fields=make('div','plan-fields','batch-observation-fields');
   const count=make('p','selected-scope'),details=make('div','production-fields');
   const intent=field('确认后达到的阶段','intent',fields,{tag:'select',value:'list-only',
-   options:[['list-only','交付组件清单'],['production','进入组件制作']]});
+   options:[['list-only','交付组件清单'],['production','交付组件 PNG'],['layout','制作组件并还原界面']]});
   const limit=field('本次制作调用上限','call-limit',details,{type:'number'});
   limit.min='1';limit.step='1';
   const attempts=field('制作停止条件','attempt-policy',details,{tag:'select',value:'stop-on-first-failure',
@@ -209,15 +210,16 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
   const perMember=make('p','member-limits','muted');
   details.append(perMember,element('p','选定成员完成、额度用完或调用结果待核对时停止。','muted'));
   const members=()=>choices.filter(row=>row.checkbox.checked).map(row=>row.id);
-  const approve=newButton('确认所选清单范围','approve',()=>save({action:'confirm-review',componentIds:members(),intent:intent.value,
-   ...(intent.value==='production'?{callLimit:Number(limit.value),attemptPolicy:attempts.value}:{})}),'primary');
+  const approve=newButton('确认所选清单范围','approve',()=>save({action:'confirm-review',componentIds:members(),
+   intent:intent.value==='list-only'?'list-only':'production',
+   ...(intent.value!=='list-only'?{endAt:intent.value==='layout'?'layout':'components',callLimit:Number(limit.value),attemptPolicy:attempts.value}:{})}),'primary');
   function refreshPlan(){
-   const production=intent.value==='production',ids=members();
+   const production=intent.value!=='list-only',ids=members();
    details.hidden=!production;
    const selected=entry.rows.filter(row=>ids.includes(row.id));
    count.textContent='本次确认成员 · '+(selected.map(row=>row.id+' '+row.name).join('、')||'无');
    perMember.textContent=attempts.value==='stop-on-first-failure'?'每件最多 1 次。':'透明组件每件最多 6 次，单图每件最多 4 次。';
-   approve.textContent=production?'确认所选组件制作范围':'确认所选清单范围';
+   approve.textContent=production?'确认并继续':'确认所选清单范围';
    approve.disabled=(!!entry.rows.length&&!ids.length)||production&&(!ids.length||ids.some(id=>notes.has(id)));
   }
   for(const {checkbox} of choices)checkbox.onchange=refreshPlan;

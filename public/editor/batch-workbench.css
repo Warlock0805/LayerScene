@@ -59,6 +59,17 @@
 .batch-resume-images figure { margin: 0; min-width: 0; }
 .batch-resume-images figcaption { margin-bottom: 6px; color: #b3bfdc; }
 .batch-resume-images img { width: 100%; height: clamp(160px, 36vh, 360px); object-fit: contain; background: #131925; border-radius: 6px; }
+.batch-component-review { border-top: 1px solid #3b445d; margin-top: 16px; padding-top: 12px; }
+.batch-component-member { border-top: 1px solid #3b445d; padding: 6px 0; }
+.batch-component-member label { display: inline-flex; align-items: center; gap: 6px; }
+.batch-component-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 252px), 1fr)); gap: 12px; }
+.batch-component-pair figure { margin: 4px 0; min-width: 0; }
+.batch-component-pair figcaption { margin-bottom: 6px; }
+.batch-component-source img { display: block; max-width: 100%; max-height: 440px; object-fit: contain; }
+.batch-component-preview { overflow: auto; width: 100%; max-height: 60vh; min-height: 72px; }
+.batch-component-preview img { display: block; width: auto; height: auto; max-width: none; max-height: none; }
+.batch-component-preview-light { background: #f6f4ed; }
+.batch-component-preview-dark { background: #1c2128; }
 #batch-record { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin-bottom: 0; }
 #batch-record dt { color: #b3bfdc; }
 #batch-record dd { margin: 0; min-width: 0; }

@@ -57,7 +57,7 @@
   frame.contentWindow.postMessage({type:'layerscene/workbench-native-ready'},origin);
  }
  async function confirm({batchId,kind,approvalId}){
-  if(!canSend||kind!=='sample'||!idPattern.test(batchId)||!idPattern.test(approvalId)||running.has(approvalId))return;
+  if(!canSend||!['sample','visuals'].includes(kind)||!idPattern.test(batchId)||!idPattern.test(approvalId)||running.has(approvalId))return;
   running.add(approvalId);
   show('正在提交已确认任务…');
   try{

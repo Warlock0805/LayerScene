@@ -377,6 +377,14 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
   });
  }
  return {
+  adoptVerifiedVisual(record,visual){
+   const resume=record.resume??={entries:[],visuals:{},lists:{}};
+   const prior=resume.entries.find(entry=>entry.id===visual.id);
+   const entry=prior??{...visual,kind:'visual',confirmation:{actor:'user',evidence:'用户在整图工作台采用已验收的整体视觉稿',confirmedAt:new Date().toISOString()}};
+   if(!prior)resume.entries.push(entry);
+   resume.visuals[visual.itemId]=entry.id;
+   return entry;
+  },
   async read(id){
    const batch=await workbench.read(id),pending=batch.resume?.pendingListRevision;
    if(!pending)return inspect(batch);

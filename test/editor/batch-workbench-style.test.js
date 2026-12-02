@@ -163,7 +163,7 @@ test('指定样图沿用有参考的原清单，候选可对照且只能采用�
 
 test('工作台可核对推荐页、授权、对照和锁定后的样图交付',async t=>{
  const f=await fixture(t);
- const page=await openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}`,modules:['batch-workbench-host','batch-workbench-style','batch-workbench-resume','batch-workbench']});
+ const page=await openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}`,modules:['canvas-component-observation','batch-workbench-list-review','batch-workbench-host','batch-workbench-style','batch-workbench-component-assets','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
  t.after(()=>page.dispose());
  await page.waitFor(()=>page.$('#batch-style-propose'));
  page.$('#batch-style-instructions').value='雾蓝玻璃与白字';

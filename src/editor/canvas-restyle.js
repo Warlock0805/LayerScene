@@ -116,15 +116,15 @@ async function readFormal(service,request,job,item,call){
  if(dependencies.size)throw service.editError('原调用的依赖记录与当前清单不符，请用 change-ui-style 核对',409);
  const raw=await readCandidate(service,request,call);
  const path=join(request.directories.output,`${request.stem}.png`),sameName=join(request.directories.output,`${request.stem}.components.json`);
+ const copy=call.method==='exact_copy';
  const [formal,componentBytes,promoted,reviewed]=await Promise.all([
   matchedArtifact(service,item.output,{path,limit:imageLimit,label:'正式 PNG',root}),
   matchedArtifact(service,item.components,{path:sameName,label:'正式组件清单',root}),
   matchedArtifact(service,item.verification,{directory:request.directories.candidate,label:'晋级报告',root}),
   matchedArtifact(service,call.verification,{directory:request.directories.candidate,label:'候选审查报告',root}),
-  matchedArtifact(service,item.prompt,{label:'原提示词',root}),
+  ...(!copy||item.prompt?.sha256?[matchedArtifact(service,item.prompt,{label:'原提示词',root})]:[]),
  ]);
  const report=decodeJSON(service,promoted,'晋级报告'),review=decodeJSON(service,reviewed,'候选审查报告'),components=decodeJSON(service,componentBytes,'正式组件清单');
- const copy=call.method==='exact_copy';
  const validReview=evidence=>evidence?.verification_schema_version===7&&evidence.ok===true&&evidence.machine_checks?.status==='passed'&&
   evidence.input_sha256===item.output.sha256&&evidence.method===call.method&&evidence.review_inputs?.source?.sha256===request.source.sha256&&
   evidence.review_inputs?.contract_sha256===call.inputs.contract_sha256&&
@@ -370,10 +370,10 @@ export function createCanvasRestyles(service,previews){
   const active=job.calls?.filter(call=>call?.id===item.active_call&&call.item_id===item.stem&&call.version===item.requirement_version)??[];
   return readFormal(service,request,job,item,active.length===1?active[0]:null);
  }
- async function sampleEvidence({recordPath,stem,sourceSha256}){
+ async function sampleEvidence({recordPath,stem,sourceSha256,loaded}){
   recordPath=await realpath(localPath(service,recordPath)).catch(()=>null);
   if(!recordPath)throw service.editError('请核对可读取的原换风格清单。',409);
-  const {job,item}=jobMember(service,await readRestyleJob(service,recordPath),stem);
+  const {job,item}=jobMember(service,loaded??await readRestyleJob(service,recordPath),stem);
   const [source,reference]=await Promise.all([imageEvidence(service,item.source?.path),imageEvidence(service,job.style_ref?.path)]);
   await Promise.all([checkInputRecord(service,item.source,source),checkInputRecord(service,job.style_ref,reference)]);
   if(source.sha256!==sourceSha256)throw service.editError('原换风格清单的源图与已确认样图版本不符。',409);
@@ -389,8 +389,9 @@ export function createCanvasRestyles(service,previews){
      styleReference:{sha256:call.inputs.style_ref?.sha256,recordedPath:localPath(service,call.inputs.style_ref?.path)}};
     const raw=call.result?await readCandidate(service,request,call):null;
     const snapshot=raw?.snapshot??await readCallSnapshot(service,request,call);
-    if(!text(snapshot.plan?.scope,10000)||snapshot.plan.method!==call.method||!isDeepStrictEqual(snapshot.plan,call.plan)||snapshot.prompt_text!==call.prompt_text||
-     !text(snapshot.prompt_text,1024*1024)||digest(snapshot.prompt_text)!==call.inputs?.prompt?.sha256)
+    const validPrompt=call.method==='exact_copy'&&!call.inputs?.prompt?.sha256&&snapshot.prompt_text==null||
+     text(snapshot.prompt_text,1024*1024)&&digest(snapshot.prompt_text)===call.inputs?.prompt?.sha256;
+    if(!text(snapshot.plan?.scope,10000)||snapshot.plan.method!==call.method||!isDeepStrictEqual(snapshot.plan,call.plan)||snapshot.prompt_text!==call.prompt_text||!validPrompt)
      throw service.editError('原调用计划与提示词快照不匹配。',409);
     evidence.plan={...snapshot.plan,prompt:call.inputs.prompt,promptText:snapshot.prompt_text};
     evidence.snapshot=call.snapshot;
@@ -426,5 +427,9 @@ export function createCanvasRestyles(service,previews){
    return {projectId:target.projectId,pageId:target.pageId,candidateId:candidate.id};
   });
  }
- return {start,sync,adopt,batchImage,verifyHistorical,registerHistorical,sampleEvidence,styleEvidence:path=>imageEvidence(service,path)};
+ const callSnapshot=({call,stem,version,source,reference,candidateDirectory})=>readCallSnapshot(service,{
+  stem,requirementVersion:version,directories:{candidate:localPath(service,candidateDirectory)},
+  source:{...source,recordedPath:localPath(service,source.path)},styleReference:{...reference,recordedPath:localPath(service,reference?.path)}
+ },call);
+ return {start,sync,adopt,batchImage,verifyHistorical,registerHistorical,sampleEvidence,callSnapshot,styleEvidence:path=>imageEvidence(service,path)};
 }

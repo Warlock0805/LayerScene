@@ -9,7 +9,7 @@ import {visualPageState} from './page-state.js';
 const hashPattern=/^[a-f0-9]{64}$/;
 const key=stem=>stem.toLowerCase();
 
-function manifestMembers(service,job,directory){
+export function manifestMembers(service,job,directory){
  const stems=new Set();
  if(!job.items.length||job.items.length>500)throw service.editError('请选择原制作清单中的 1 至 500 张图片');
  return job.items.map(item=>{

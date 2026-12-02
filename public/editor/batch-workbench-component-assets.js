@@ -1,4 +1,4 @@
-import {continueInCurrentChat,nativeWorkbenchAvailable} from './batch-workbench-host.js';
+import {continueInCurrentChat,executionLabel,nativeWorkbenchAvailable} from './batch-workbench-host.js';
 
 const memberStates={authorized:'已确认制作范围',queued:'待原聊天处理','out-of-scope':'本次范围外',
  missing:'缺件',unverified:'待核对','in-flight':'在途或原返回待核对','pending-review':'待审核',failed:'需处理',adopted:'已通过'};
@@ -78,7 +78,10 @@ export function renderBatchComponentAssets({entry,section,batchId,element,reques
    if(stopReason==='approved_call_limit')header.append(element('p','原批准调用额度已用完。','batch-warning'));
   }
   for(const issue of page.issues)header.append(element('p',issue,'batch-warning'));
-  if(page.approval?.intent==='production'){
+  if(page.execution){
+   header.append(element('p',executionLabel(page.execution)));
+   if(page.execution.reason)header.append(element('p',page.execution.reason,'batch-warning'));
+  }else if(page.approval?.intent==='production'){
    if(nativeWorkbenchAvailable()&&!page.request?.claimedAt)header.append(control('接续此项制作','batch-component-continue',()=>update(async()=>{
     message.textContent=await continueBatchComponentAssets(request,batchId,entry);
     await load();

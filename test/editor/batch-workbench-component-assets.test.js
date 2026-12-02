@@ -137,7 +137,7 @@ test('实物旧成果保留正式 PNG 原字节、原审核归属和失败候选
  assert.equal(sha(bytes),formal.sha256);
  assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20),bytes[25]],[2164,726,6]);
  const modules=['canvas-component-observation','batch-workbench-list-review','batch-workbench-host','batch-workbench-style',
-  'batch-workbench-component-assets','batch-workbench-resume','batch-workbench'];
+  'batch-workbench-component-assets','batch-workbench-resume','batch-workbench-restyle','batch-workbench'];
  const open=()=>openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}&resumeEntryId=${page.listEntryId}`,modules});
  const reviewPage=await open();
  t.after(()=>reviewPage.dispose());

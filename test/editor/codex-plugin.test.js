@@ -1310,7 +1310,9 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  }
  const before=service.current(id).componentGeneration.tasks.length;
  const resource=await p.rpc('resources/read',{uri:'ui://layerscene/existing-assets-v1.html'});
- assert.match(resource.result.contents[0].text,/const workflowMode=true;[\s\S]*function renderPagePreview/);
+ const workflowPanel=resource.result.contents[0].text;
+ assert.match(workflowPanel,/const workflowMode=true;[\s\S]*function renderPagePreview/);
+ assert.doesNotThrow(()=>new vm.Script(workflowPanel.match(/<script>([\s\S]*?)<\/script>/)[1]));
  assert.equal((await run('layerscene_read_workflow')).workflowSubmissionAllowed,true);
  const old=await service.suiteRequest(id,{phase:'design-advice',pageId,instructions:scope.workflow.designInstructions},async request=>{
   const prepared=await service.suitePlanner.hooks.prepareRequest(request);

@@ -65,6 +65,7 @@ import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
 import {createCanvasBatchExports} from './canvas-batch-export.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createBatchWorkbenchStyle} from './batch-workbench-style.js';
+import {createBatchWorkbenchRestyle} from './batch-workbench-restyle.js';
 import {createCanvasBatchRestyles} from './canvas-batch-restyle.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
 import { routedRequestStore } from './routed-request-store.js';
@@ -93,6 +94,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const batchWorkbench=createBatchWorkbench(service,join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.batch-workbench'));
   const batchWorkbenchStyle=createBatchWorkbenchStyle(service,batchWorkbench,canvasRestyles);
   const batchWorkbenchResume=createBatchWorkbenchResume(service,batchWorkbench,canvasRestyles,canvasComponentProduction);
+  const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
     service.globalStyles=createGlobalStyles(service,join(dataLocation.privateDirectory,'.global-styles'));
@@ -1301,6 +1303,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/canvas-batch-overview.js']='canvas-batch-overview.js';
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
       staticFiles['/batch-workbench-style.js']='batch-workbench-style.js';
+      staticFiles['/batch-workbench-restyle.js']='batch-workbench-restyle.js';
       staticFiles['/batch-workbench.js']='batch-workbench.js';
       staticFiles['/batch-workbench-resume.js']='batch-workbench-resume.js';
       staticFiles['/batch-workbench.css']='batch-workbench.css';
@@ -1586,6 +1589,17 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(action&&req.method==='POST')return send(200,await canvasBatchImages[action]({...body,operationId}));
       }
       const workbenchStyle=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/style(?:\/(propose|approve|begin|return|revise|review|lock|sync))?$/);
+      const workbenchRestyle=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/restyle(?:\/(bind|select|begin|recover|issue|adopt|reuseBase|resolveIssue|share))?$/);
+      if(workbenchRestyle){
+        const [,id,action]=workbenchRestyle;
+        if(!action&&req.method==='GET')return send(200,await batchWorkbenchRestyle.read(id));
+        if(action&&req.method==='POST')return send(200,await batchWorkbenchRestyle[action](id,body));
+      }
+      const workbenchRestyleImage=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/restyle\/([^/]+)\/images\/([a-f0-9]{32})$/);
+      if(workbenchRestyleImage&&req.method==='GET'){
+        const {bytes,mime}=await batchWorkbenchRestyle.image(...workbenchRestyleImage.slice(1));
+        return send(200,bytes,mime);
+      }
       if(workbenchStyle){
         const [,id,action]=workbenchStyle;
         if(!action&&req.method==='GET')return send(200,await batchWorkbenchStyle.read(id));

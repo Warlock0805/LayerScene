@@ -253,7 +253,7 @@ test('右侧工作台保存目录、选择待纳入成员，且能打开原工�
  await mkdir(directory);
  await writeFile(join(directory,'原图.png'),solidPng(2,2));
  const initial=(await f.tool('layerscene_batch_workbench')).structuredContent.url;
- const page=await openEditorPage({origin:initial,modules:['batch-workbench-style','batch-workbench-resume','batch-workbench']});
+ const page=await openEditorPage({origin:initial,modules:['batch-workbench-style','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
  t.after(()=>page.dispose());
  page.$('#batch-source-mode').value='directory';
  page.$('#batch-source-mode').onchange();
@@ -276,7 +276,7 @@ test('右侧工作台保存目录、选择待纳入成员，且能打开原工�
  await page.click('#batch-include');
  assert.match(page.$('#batch-status').textContent,/已更新并保存批次范围/);
  assert.equal(page.$('#batch-members').querySelectorAll('article').length,2);
- const second=await openEditorPage({origin:initial,modules:['batch-workbench-style','batch-workbench-resume','batch-workbench']});
+ const second=await openEditorPage({origin:initial,modules:['batch-workbench-style','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
  t.after(()=>second.dispose());
  const saved=second.$('#batch-saved-list').querySelector('a');
  assert.equal(new URL(saved.href,initial).href,page.location.href);

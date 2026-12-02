@@ -12,6 +12,7 @@ import {openSkillResults,openSkillResultsTool} from './canvas-skill-results.mjs'
 import {canvasBatchImagesTool,useCanvasBatchImages} from './canvas-batch-images.mjs';
 import {singleRestyleTool,useSingleRestyle} from './canvas-restyle.mjs';
 import {batchWorkbenchStyleTool,useBatchWorkbenchStyle} from './batch-workbench-style.mjs';
+import {batchWorkbenchRestyleTool,useBatchWorkbenchRestyle} from './batch-workbench-restyle.mjs';
 import {batchRestyleTool,useBatchRestyle} from './canvas-batch-restyle.mjs';
 import {batchComponentProductionTool,useBatchComponentProduction} from './canvas-component-batches.mjs';
 import {createConfirmationFixture} from './confirmation-fixture.mjs';
@@ -374,6 +375,7 @@ const canvasTools=[
  [batchResumeTool,useBatchResume],
  [canvasBatchImagesTool,useCanvasBatchImages],[singleRestyleTool,useSingleRestyle],[batchRestyleTool,useBatchRestyle],
  [batchWorkbenchStyleTool,useBatchWorkbenchStyle],
+ [batchWorkbenchRestyleTool,useBatchWorkbenchRestyle],
  [componentObservationTool,useComponentObservation],[componentProductionTool,useComponentProduction],
  [batchComponentProductionTool,useBatchComponentProduction],[openSkillResultsTool,openSkillResults]
 ];

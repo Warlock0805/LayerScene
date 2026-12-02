@@ -1,5 +1,6 @@
 import {loadBatchStyle} from './batch-workbench-style.js';
 import {createBatchResumePanel} from './batch-workbench-resume.js';
+import {createBatchRestylePanel} from './batch-workbench-restyle.js';
 
 const $=id=>document.getElementById(id);
 const endpoint='/api/batch-workbench';
@@ -48,6 +49,7 @@ async function request(path='',body){
 
 const batchUrl=id=>`${workbench}?batchId=${encodeURIComponent(id)}`;
 const resumePanel=createBatchResumePanel({request,element});
+const restylePanel=createBatchRestylePanel({request,element,onAdopt:batch=>resumePanel.show(batch)});
 let firstResumeEntry=address.searchParams.get('resumeEntryId');
 const selectedPending=()=>pendingInputs.filter(input=>input.checkbox.checked);
 
@@ -188,7 +190,8 @@ async function renderBatch(batch){
  const requested=address.searchParams.get('batchId')===batch.id&&firstResumeEntry;
  const current=new URL(location.href);
  const keepEntry=current.searchParams.get('batchId')===batch.id&&current.searchParams.get('resumeEntryId');
- history.replaceState(null,'',`${batchUrl(batch.id)}${keepEntry?`&resumeEntryId=${encodeURIComponent(keepEntry)}`:''}${current.hash==='#batch-resume'?current.hash:''}`);
+ const hash=current.hash==='#batch-resume'||/^#batch-restyle-[a-f0-9-]+$/.test(current.hash)?current.hash:'';
+ history.replaceState(null,'',`${batchUrl(batch.id)}${keepEntry?`&resumeEntryId=${encodeURIComponent(keepEntry)}`:''}${hash}`);
  $('batch-home').hidden=true;
  $('batch-back').hidden=false;
  $('batch-name').textContent=batch.name;
@@ -201,11 +204,11 @@ async function renderBatch(batch){
  summaryLine('已保存',`${batch.items.length} 个处理项 · ${count} 处来源`);
  summaryLine('批次记录',batch.recordPath);
  if(batch.scopeError)summaryLine('目录核对',batch.scopeError);
- const style=loadBatchStyle(batch,{request,feedback});
+ const style=loadBatchStyle(batch,{request,feedback,onLock:()=>restylePanel.show(batch)});
  $('batch-members').replaceChildren(...batch.items.map(item=>renderMember(batch,item)));
  renderPending(batch);
  detail.hidden=false;
- await Promise.all([style,resumePanel.show(batch,requested)]);
+ await Promise.all([style,resumePanel.show(batch,requested),restylePanel.show(batch)]);
  firstResumeEntry=null;
 }
 

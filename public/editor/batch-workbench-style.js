@@ -52,7 +52,7 @@ function reviewDetails(candidate,call){
  return details;
 }
 
-export async function loadBatchStyle(batch,{request,feedback}){
+export async function loadBatchStyle(batch,{request,feedback,onLock}){
  const container=document.getElementById('batch-style');
  const base=`/${batch.id}/style`,styleURL=`/api/batch-workbench${base}`;
  const sourceURL=sourceId=>`/api/batch-workbench/${batch.id}/sources/${sourceId}/image`;
@@ -62,7 +62,7 @@ export async function loadBatchStyle(batch,{request,feedback}){
   busy=true;
   const buttons=container.querySelectorAll('button');
   for(const button of buttons)button.disabled=true;
-  try{state=await request(`${base}/${action}`,body);render();feedback(message);}
+  try{state=await request(`${base}/${action}`,body);render();feedback(message);if(action==='lock')await onLock?.();}
   catch(error){for(const button of buttons)button.disabled=false;feedback(error.message,true);}
   finally{busy=false;}
  }

@@ -58,7 +58,7 @@ if(existingAssets){
   productionReview.textDependencies.some((item,index)=>item?.textIndex!==index||typeof item.content!=='string'||!item.content.trim())||
   !validWorkflowLayout(workflow.layout,members,productionReview))throw new Error('已有素材范围须冻结双职责、原清单、两件具体原版、三条普通文字及七层原布局');
 }
-const panelUri=existingAssets?'ui://layerscene/existing-assets-v1.html':'ui://layerscene/canvas-v1.html';
+const panelUri=globalCanvas?'ui://layerscene/confirm-continue-v1.html':existingAssets?'ui://layerscene/existing-assets-v1.html':'ui://layerscene/canvas-v1.html';
 const metadata={ui:{resourceUri:panelUri},'openai/ui':{entrypoints:[{type:'thread'},{type:'global'}]}};
 const identity={projectId:scope.projectId,pageId:scope.pageId,instanceId:scope.instanceId,role:scope.role,targetThreadId:scope.targetThreadId,hostIdentity:'unverified',localEntry:origin.href};
 const base=`/api/projects/${scope.projectId}`;
@@ -356,11 +356,19 @@ const deliveryTools=[
  ['layerscene_delivery_state','按原标识查询已生成的正式交付',{exportId:{type:'string'}},true,({exportId})=>deliveryState(exportId)]
 ];
 for(const [name,description,properties,readOnlyHint] of deliveryTools)workflowDefinitions.push({name,description,inputSchema:{type:'object',properties,required:Object.keys(properties),additionalProperties:false},annotations:{readOnlyHint},_meta:{ui:{resourceUri:panelUri,visibility:['app']}}});
+const confirmContinueTool={
+ name:'layerscene_open_confirm_continue',title:'确认并继续',
+ description:'在当前聊天旁打开叠境的零生图确认面板，由用户在面板确认后继续。',
+ inputSchema:{type:'object',properties:{},additionalProperties:false},
+ annotations:{readOnlyHint:true},
+ _meta:{ui:{resourceUri:panelUri},'openai/ui':{entrypoints:[{type:'thread'}]}}
+};
 const canvasTools=[
  [canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[singleImageTool,useSingleImage],
  [canvasBatchImagesTool,useCanvasBatchImages],[singleRestyleTool,useSingleRestyle],[batchRestyleTool,useBatchRestyle],
  [componentObservationTool,useComponentObservation],[componentProductionTool,useComponentProduction],
- [batchComponentProductionTool,useBatchComponentProduction],[openSkillResultsTool,openSkillResults]
+ [batchComponentProductionTool,useBatchComponentProduction],[openSkillResultsTool,openSkillResults],
+ [confirmContinueTool,()=>({message:'请在当前聊天右侧打开「确认并继续」并核对任务。'})]
 ];
 const tools=globalCanvas?canvasTools.map(([tool])=>tool):existingAssets?workflowDefinitions.filter(({name})=>{
  if(name==='layerscene_read_workflow'||name==='layerscene_open_workflow')return true;
@@ -424,6 +432,7 @@ async function call(name,args={}){
 }
 const panel=await readFile(new URL('./entry.html',import.meta.url),'utf8');
 async function panelResource(){
+ if(globalCanvas)return readFile(new URL('./confirm-continue.html',import.meta.url),'utf8');
  if(!existingAssets)return panel;
  const view=panel.replace('const workflowMode=false;','const workflowMode=true;').replace("'http://127.0.0.1:4325/'",JSON.stringify(origin.href));
  const source=async name=>{
@@ -448,8 +457,8 @@ async function dispatch(method,params={}){
   case 'ping':return {};
   case 'tools/list':return {tools};
   case 'tools/call':try{const value=await call(params.name,params.arguments);return {content:[{type:'text',text:params.name==='layerscene_delivery_asset'?'已读取冻结原图分段':JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}
-  case 'resources/list':return {resources:globalCanvas?[]:[{uri:panelUri,name:existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
-  case 'resources/read':if(globalCanvas||params.uri!==panelUri)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};
+  case 'resources/list':return {resources:[{uri:panelUri,name:globalCanvas?'叠境确认并继续':existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'}]};
+  case 'resources/read':if(params.uri!==panelUri)throw new Error('未知资源');return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};
   default:throw new Error('不支持此方法');
  }
 }

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>确认并继续</title>
+<style>
+ :root { color-scheme: light dark; font: 15px/1.6 system-ui, sans-serif; }
+ body { margin: 24px; }
+ main { max-width: 34rem; }
+ h1 { font-size: 1.3rem; }
+ button { font: inherit; padding: .4rem .9rem; }
+</style>
+<main>
+ <h1>确认并继续</h1>
+ <p>向当前聊天发送一次验收任务。任务内容为复核 17 × 29 的结果，生图额度为 0。</p>
+ <button type="button" id="confirm" disabled>确认并继续</button>
+ <p id="status" role="status">正在连接 Codex 聊天</p>
+</main>
+<script>
+const confirm = document.getElementById('confirm');
+const status = document.getElementById('status');
+const pending = new Map();
+let nextId = 0;
+
+function post(value) {
+ window.parent.postMessage({jsonrpc:'2.0', ...value}, '*');
+}
+
+function request(method, params) {
+ const id = ++nextId;
+ return new Promise((resolve, reject) => {
+  const timeout = setTimeout(() => {
+   pending.delete(id);
+   reject(new Error('宿主响应超时'));
+  }, 10000);
+  pending.set(id, {resolve, reject, timeout});
+  post({id, method, params});
+ });
+}
+
+window.addEventListener('message', event => {
+ const message = event.data;
+ if (event.source !== window.parent || message?.jsonrpc !== '2.0') return;
+ const waiting = pending.get(message.id);
+ if (!waiting) return;
+ pending.delete(message.id);
+ clearTimeout(waiting.timeout);
+ if (message.error) waiting.reject(new Error(message.error.message));
+ else waiting.resolve(message.result);
+});
+
+confirm.onclick = async () => {
+ if (confirm.disabled) return;
+ confirm.disabled = true;
+ const requestId = crypto.randomUUID();
+ status.textContent = `正在请求当前聊天继续（${requestId}）`;
+ try {
+  const result = await request('ui/message', {
+   role: 'user',
+   content: [{type:'text', text:`叠境当前聊天续接验证 ${requestId}\n请计算 17 × 29，在收到这条消息的当前聊天中回复该请求标识及计算结果。不要调用图像工具。`}],
+   _meta: {'openai/message':{target:'active', send:true}}
+  });
+  status.textContent = result?.isError
+   ? `宿主拒绝发送（${requestId}）`
+   : `宿主已接受发送请求，等待当前聊天执行（${requestId}）`;
+ } catch (error) {
+  status.textContent = `发送结果待核对（${requestId}）。${error.message}`;
+ }
+};
+
+request('ui/initialize', {appInfo:{name:'layerscene-confirm-continue',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result => {
+ post({method:'ui/notifications/initialized',params:{}});
+ const capabilities = result?.hostCapabilities;
+ const canSend = capabilities?.message?.text != null;
+ const hasExtension = capabilities?.experimental?.['openai/message'] != null;
+ confirm.disabled = !canSend;
+ status.textContent = canSend
+  ? (hasExtension ? '当前聊天可以接收并立即发送' : '当前宿主支持基础聊天消息')
+  : '当前宿主未提供原生文本消息能力';
+}).catch(error => {
+ status.textContent = `Codex 聊天连接失败。${error.message}`;
+});
+</script>
+</html>

@@ -11,6 +11,7 @@ import {createInterface} from 'node:readline';
 import {createServer,request as httpRequest} from 'node:http';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
+import vm from 'node:vm';
 import {createEditorServer} from '../../src/editor/server.js';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {startTestServer} from '../../test-support/test-server.js';
@@ -97,6 +98,76 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
  assert.equal((await f.tool('layerscene_open_canvas',{pageId:f.p.pages[0].id})).isError,true);
  assert.equal((await f.tool('layerscene_open_canvas',{threadId:'another-thread'})).isError,true);
  assert.equal(f.envelopes.length,0);
+});
+
+async function confirmationPanel(t){
+ const f=plugin(t,resolve('plugins/layerscene/canvas.json'),{canvas:true});
+ const {result:{tools}}=await f.rpc('tools/list');
+ const entry=tools.find(tool=>tool.name==='layerscene_open_confirm_continue');
+ assert.ok(entry,'需发布独立的当前聊天确认入口');
+ assert.deepEqual(entry._meta['openai/ui'].entrypoints,[{type:'thread'}]);
+ const uri=entry._meta.ui.resourceUri;
+ const {result:{resources}}=await f.rpc('resources/list');
+ assert.equal(resources.find(resource=>resource.uri===uri).mimeType,'text/html;profile=mcp-app');
+ const {result:{contents:[{text}]}}=await f.rpc('resources/read',{uri});
+ const script=text.match(/<script>([\s\S]*)<\/script>/)[1];
+ const tool=await f.tool(entry.name);
+ assert.equal(tool.isError,undefined);
+
+ const elements=new Map([...text.matchAll(/\bid="([^"]+)"([^>]*)>/g)].map(([,id,tail])=>[id,{textContent:'',disabled:/\bdisabled\b/.test(tail)}]));
+ const messages=[];
+ const parent={postMessage:message=>messages.push(message)};
+ let receive;
+ const window={parent,addEventListener:(type,handler)=>{if(type==='message')receive=handler;}};
+ vm.runInNewContext(script,{
+  window,document:{getElementById:id=>elements.get(id)},crypto:{randomUUID:()=> 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'},
+  setTimeout:()=>0,clearTimeout:()=>{}
+ });
+ const reply=(message,result)=>receive({source:parent,data:{jsonrpc:'2.0',id:message.id,result}});
+ return {confirm:elements.get('confirm'),status:elements.get('status'),messages,reply};
+}
+
+test('当前聊天的确认面板从受支持宿主发送一次零生图任务',async t=>{
+ const {confirm,status,messages,reply}=await confirmationPanel(t);
+ assert.equal(confirm.disabled,true);
+ assert.equal(messages[0].method,'ui/initialize');
+ reply(messages[0],{hostCapabilities:{message:{text:{}},experimental:{'openai/message':{}}}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(confirm.disabled,false);
+ const clicked=confirm.onclick();
+ await confirm.onclick();
+ const prompts=messages.filter(message=>message.method==='ui/message');
+ assert.equal(prompts.length,1);
+ const request=prompts[0];
+ assert.equal(request.params.role,'user');
+ assert.deepEqual(JSON.parse(JSON.stringify(request.params._meta)),{'openai/message':{target:'active',send:true}});
+ assert.match(request.params.content[0].text,/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/);
+ assert.match(request.params.content[0].text,/不要调用图像工具/);
+ reply(request,{});
+ await clicked;
+ assert.match(status.textContent,/宿主已接受发送请求/);
+ assert.equal(confirm.disabled,true);
+});
+
+test('当前聊天宿主缺少文本消息能力时，确认面板保留发送按钮禁用状态',async t=>{
+ const {confirm,status,messages,reply}=await confirmationPanel(t);
+ reply(messages[0],{hostCapabilities:{}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(confirm.disabled,true);
+ await confirm.onclick();
+ assert.equal(messages.some(message=>message.method==='ui/message'),false);
+ assert.match(status.textContent,/当前宿主未提供原生文本消息能力/);
+});
+
+test('当前聊天宿主拒绝发送时，确认面板显示拒绝并保留这次请求标识',async t=>{
+ const {confirm,status,messages,reply}=await confirmationPanel(t);
+ reply(messages[0],{hostCapabilities:{message:{text:{}}}});
+ await new Promise(resolve=>setImmediate(resolve));
+ const clicked=confirm.onclick();
+ reply(messages.at(-1),{isError:true});
+ await clicked;
+ assert.match(status.textContent,/^宿主拒绝发送（aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa）/);
+ assert.equal(confirm.disabled,true);
 });
 
 test('聊天组件观察工具从画布定位冻结源图，登记清单并读取当前所选成员',async t=>{

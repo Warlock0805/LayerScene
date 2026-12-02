@@ -1,3 +1,4 @@
+import {loadBatchStyle} from './batch-workbench-style.js';
 import {createBatchResumePanel} from './batch-workbench-resume.js';
 
 const $=id=>document.getElementById(id);
@@ -200,10 +201,11 @@ async function renderBatch(batch){
  summaryLine('已保存',`${batch.items.length} 个处理项 · ${count} 处来源`);
  summaryLine('批次记录',batch.recordPath);
  if(batch.scopeError)summaryLine('目录核对',batch.scopeError);
+ const style=loadBatchStyle(batch,{request,feedback});
  $('batch-members').replaceChildren(...batch.items.map(item=>renderMember(batch,item)));
  renderPending(batch);
  detail.hidden=false;
- await resumePanel.show(batch,requested);
+ await Promise.all([style,resumePanel.show(batch,requested)]);
  firstResumeEntry=null;
 }
 

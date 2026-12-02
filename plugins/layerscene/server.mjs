@@ -11,6 +11,7 @@ import {componentProductionTool,useComponentProduction} from './component-produc
 import {openSkillResults,openSkillResultsTool} from './canvas-skill-results.mjs';
 import {canvasBatchImagesTool,useCanvasBatchImages} from './canvas-batch-images.mjs';
 import {singleRestyleTool,useSingleRestyle} from './canvas-restyle.mjs';
+import {batchWorkbenchStyleTool,useBatchWorkbenchStyle} from './batch-workbench-style.mjs';
 import {batchRestyleTool,useBatchRestyle} from './canvas-batch-restyle.mjs';
 import {batchComponentProductionTool,useBatchComponentProduction} from './canvas-component-batches.mjs';
 import {createConfirmationFixture} from './confirmation-fixture.mjs';
@@ -93,8 +94,7 @@ async function api(path,body,headers={},signal){
  if(!token)token=await entryToken(signal);
  const request=()=>fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:signal??AbortSignal.timeout(10000)});
  let response=await request();
- if((body===undefined||path.startsWith('/api/canvas/')||path==='/api/batch-workbench'||path.endsWith('/resume')&&
-  path.startsWith('/api/batch-workbench/'))&&response.status===403){
+ if((body===undefined||path.startsWith('/api/canvas/')||path==='/api/batch-workbench'||path.startsWith('/api/batch-workbench/'))&&response.status===403){
   const fresh=await entryToken(signal);
   if(fresh!==token){token=fresh;response=await request();}
  }
@@ -373,6 +373,7 @@ const canvasTools=[
  [batchWorkbenchTool,useBatchWorkbench],[canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[singleImageTool,useSingleImage],
  [batchResumeTool,useBatchResume],
  [canvasBatchImagesTool,useCanvasBatchImages],[singleRestyleTool,useSingleRestyle],[batchRestyleTool,useBatchRestyle],
+ [batchWorkbenchStyleTool,useBatchWorkbenchStyle],
  [componentObservationTool,useComponentObservation],[componentProductionTool,useComponentProduction],
  [batchComponentProductionTool,useBatchComponentProduction],[openSkillResultsTool,openSkillResults]
 ];

@@ -10,6 +10,7 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const workbenchModules=['canvas-component-observation','batch-workbench-list-review','batch-workbench-style','batch-workbench-resume','batch-workbench'];
 const markdown=[
  '| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |',
  '| --- | --- | --- | --- | --- |',
@@ -117,7 +118,7 @@ test('真正的工作台脚本把编号框放到确切图版，清单与框可�
  const f=await setup(t);
  await f.call(f.route,{action:'save-observation',...f.target,componentId:'C01',referenceBBox:[3,5,17,13],evidence:'查看奖励箱'});
  const url=f.origin+'/batch-workbench?batchId='+f.batch.id+'&resumeEntryId='+f.target.entryId;
- const modules=['canvas-component-observation','batch-workbench-list-review','batch-workbench-resume','batch-workbench'];
+ const modules=workbenchModules;
  const page=await openEditorPage({origin:url,modules});
  t.after(()=>page.dispose());
  await page.waitFor(()=>page.$('#batch-observation-box-C01'),'实际图版的 C01');
@@ -163,7 +164,7 @@ test('实物原确认契约带回 C01 的依据图和观察框，边界修订只
  assert.deepEqual(listEntry.review.observations[0].referenceBBox,[329,185,481,228]);
  assert.match(listEntry.review.observations[0].evidence,/保存按钮/);
  assert.match(listEntry.review.observations[0].excludes,/SAVE/);
- const modules=['canvas-component-observation','batch-workbench-list-review','batch-workbench-resume','batch-workbench'];
+ const modules=workbenchModules;
  const page=await openEditorPage({origin:f.origin+'/batch-workbench?batchId='+batch.id+'&resumeEntryId='+listEntry.id,modules});
  t.after(()=>page.dispose());
  await page.waitFor(()=>page.$('#batch-observation-box-C01'),'真实确认图版内的 C01');
@@ -213,7 +214,7 @@ test('桃园乱斗已采用图版恢复四个真实组件框和普通文字与�
  assert.deepEqual(current.review.observations[1].referenceBBox,[1179,385,1372,435]);
  assert.deepEqual(current.review.ordinaryTexts.map(({sourceSha256,...text})=>text),ordinaryTexts);
  const page=await openEditorPage({origin:f.origin+'/batch-workbench?batchId='+batch.id+'&resumeEntryId='+current.id,
-  modules:['canvas-component-observation','batch-workbench-list-review','batch-workbench-resume','batch-workbench']});
+  modules:workbenchModules});
  t.after(()=>page.dispose());
  await page.waitFor(()=>page.$('#batch-observation-box-C04'),'桃园官职首行四个观察框已载入');
  assert.equal(page.$('#batch-observation-image').getAttribute('src'),route+'/'+visual.id+'/image');

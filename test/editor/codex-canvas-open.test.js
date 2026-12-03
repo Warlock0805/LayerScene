@@ -105,12 +105,12 @@ test('工程画布首页可进入素材，工程内可查看阶段、审核并�
  });
  const $=page.$;
  const materials=new URL($('#home-materials').href,origin);
- assert.equal(materials.pathname,'/batch-workbench');
+ assert.equal(materials.pathname,'/');
  assert.equal(materials.searchParams.get('canvas'),url.searchParams.get('canvas'));
- const sourcePage=await openEditorPage({origin:materials.href,modules:batchModules});
- t.after(()=>sourcePage.dispose());
- assert.equal(sourcePage.$('#batch-home').hidden,false);
- assert.equal(new URL(sourcePage.$('#batch-open-project').href).href,url.href);
+ await page.click('#home-materials');
+ assert.equal($('#canvas-batch-source-form').hidden,false);
+ await page.click('#canvas-batch-close');
+ assert.equal($('#home').hidden,false);
 
  await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();
  await page.idle();

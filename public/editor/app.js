@@ -13,7 +13,7 @@ import { initRuntimeSettings } from './runtime-settings.js';
 import { initBatchComponentProduction } from './batch-component-production.js';
 import { initBatchVisualCreation } from './batch-visual-creation.js';
 import { initBatchTaskManagement } from './batch-task-management.js';
-import { canvasLayerName, canvasPageInputPath, latestCanvasVisual, visualPageState, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
+import { canvasLayerName, canvasPageInputPath, canvasPageSources, latestCanvasVisual, visualPageState, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
 import { createBatchResourceDeletion } from './batch-resource-deletion.js';
 import {createBatchReadinessWorkbench} from './batch-readiness.js';
 import { createConversationWorkbench } from './conversation-workbench.js';
@@ -126,7 +126,6 @@ function batchWorkbenchAddress({fromPage=false,restoration}={}){
  }
  return url.href;
 }
-$('#home-materials').href=batchWorkbenchAddress();
 const projectAdaptation=$('#project-adaptation'),projectAdaptationButton=$('#project-adaptation-button');
 let adaptationLookup;
 function closeProjectAdaptation(){
@@ -293,6 +292,12 @@ const canvasBatchOverview=canvasAddress&&initCanvasBatchOverview({address:canvas
  }
 });
 canvasBatchButton.onclick=()=>canvasBatchOverview.open(canvasBatchOverview.returnBatch(project.id)??latestCanvasBatch(project).operationId,project.id);
+const homeMaterials=$('#home-materials'),materialsImport=$('#canvas-materials-import');
+const materialsHome=new URL('/',location.href);
+materialsHome.searchParams.set('canvas',canvasAddress?.searchParams.get('canvas')??crypto.randomUUID());
+materialsHome.hash='materials';homeMaterials.href=materialsHome.href;
+homeMaterials.onclick=event=>{if(canvasBatchOverview){event?.preventDefault();canvasBatchOverview.openSource();}};
+materialsImport.onclick=()=>{if(leave())canvasBatchOverview.openSource(project.id,currentPage().id);};
 const canvasSkillResultsButton=$('#canvas-skill-results-button');
 const canvasSkillResults=canvasAddress&&initCanvasSkillResults({address:canvasAddress,api:rawApi,
  onPreview:(load,onClose)=>showCanvasFilePreview(load,undefined,onClose,'返回已有成果'),canOpenPage:leave,
@@ -632,8 +637,9 @@ function pageProgress(page){
  if(pageSourceImage(project,page.id))return '原图就绪';
  return '选择创作起点';
 }
+const pageListTitle=page=>[page.name,page.businessState,pageProgress(page)].filter(Boolean).join(' · ');
 function refreshPageProgress(){
- for(const button of $('#page-list').children){const page=project.pages.find(page=>page.id===button.dataset.pageId);if(page)button.textContent=page.name+' · '+pageProgress(page);}
+ for(const button of $('#page-list').children){const page=project.pages.find(page=>page.id===button.dataset.pageId);if(page)button.textContent=pageListTitle(page);}
 }
 async function pollPlanningProgress(){
  const id=project?.id;
@@ -653,7 +659,8 @@ function renderNavigation(){
   if(!project.pages.some(p=>p.id===activePageId)){activePageId=project.pages[0].id;rememberActivePage();selectedIds.clear();selectedId=null;}
   if(!$('#editor').hidden)updateCanvasAddress(project.id,activePageId);
   canvasBatchButton.hidden=!canvasBatchOverview||!latestCanvasBatch(project);
-  canvasBatchButton.textContent=canvasBatchOverview?.returnBatch(project.id)?'返回图片导入批次':'聊天导入批次';
+  canvasBatchButton.textContent=canvasBatchOverview?.returnBatch(project.id)?'返回图片导入批次':'图片导入批次';
+  materialsImport.hidden=!canvasBatchOverview;
   canvasSkillResultsButton.hidden=!canvasSkillResults||!project.canvasSkillResults?.length;
   canvasComponentBatchesButton.hidden=!canvasComponentBatches;
   canvasComponentBatchesButton.textContent=canvasAddress?.searchParams.has('canvasComponentBatchFrom')?'返回组件批次':'组件批次';
@@ -664,7 +671,7 @@ function renderNavigation(){
   }
   const list=$('#page-list');list.replaceChildren();
   for(const page of orderedPages(project,sortMode)){
-    const button=document.createElement('button');button.dataset.pageId=page.id;button.textContent=page.name+' · '+pageProgress(page);button.title=`${page.width} × ${page.height} 像素 · ${page.instances.length} 个对象`;button.setAttribute('aria-current',String(page.id===currentPage().id));
+    const button=document.createElement('button');button.dataset.pageId=page.id;button.textContent=pageListTitle(page);button.title=`${page.width} × ${page.height} 像素 · ${page.instances.length} 个对象`;button.setAttribute('aria-current',String(page.id===currentPage().id));
     button.onclick=()=>{if(pending||dragging||inlineEditor||page.id===currentPage().id)return;
       closePanel(false);rememberPageView();
       activePageId=page.id;rememberActivePage();selectedIds.clear();selectedId=null;
@@ -704,6 +711,13 @@ function renderCanvasMaterials(page){
   materialsProjectId=project.id;shownMaterialsDirectory=directory;input.value=directory;
  }
  $('#canvas-materials-source').textContent=canvasPageInputPath(project,page.id)??'暂无本机文件记录';
+ const state=$('#canvas-materials-business-state'),sources=$('#canvas-materials-sources');
+ state.hidden=!page.businessState;state.textContent=page.businessState?`业务状态 · ${page.businessState}`:'';
+ const paths=canvasPageSources(project,page.id);
+ sources.hidden=!paths.length;
+ sources.replaceChildren(...paths.map(({filePath,sourcePath,sha256})=>{
+  const item=document.createElement('li');item.textContent=`${filePath}${sourcePath===filePath?'':`（聊天原件 ${sourcePath}）`} · SHA-256 ${sha256}`;return item;
+ }));
 }
 $('#canvas-materials-save').onclick=async()=>{
  const button=$('#canvas-materials-save'),feedback=$('#canvas-materials-feedback'),input=$('#canvas-materials-directory');
@@ -1588,6 +1602,9 @@ run(async()=>{
   else if(restyleBatchId)await canvasRestyleBatch.open(restyleBatchId);
   else if(batchId)await canvasBatchOverview.open(batchId,projectId);
   else if(skillResultsId&&projectId)await canvasSkillResults.open(projectId,skillResultsId);
+  else if(canvasAddress.hash==='#materials'){
+   canvasAddress.hash='';history.replaceState(null,'',canvasAddress.href);canvasBatchOverview.openSource();
+  }
   return;
  }
  const id=localStorage.getItem('layerscene-last-project');

@@ -377,6 +377,20 @@ export function canvasPageInputPath(project,pageId) {
  }
  return null;
 }
+export function canvasPageSources(project,pageId) {
+ const sources=new Map();
+ for(const batch of project.imageImport?.batches??[]){
+  for(const item of batch.items){
+   if((item.pageId??item.duplicateOf?.pageId)!==pageId)continue;
+   const filePath=item.source?.localPath??item.filePath;
+   if(!filePath)continue;
+   const sourcePath=batch.input?.canvasIntake?.entries.find(entry=>entry.id===item.id)?.sourcePath??batch.input?.canvasSource?.sourcePath??filePath;
+   const sha256=item.source?.sha256??item.sha256;
+   sources.set(JSON.stringify([sourcePath,filePath,sha256]),{name:item.name,sourcePath,filePath,sha256});
+  }
+ }
+ return [...sources.values()];
+}
 export function pageSourceImage(project,pageId) {
  const page=project.pages.find(p=>p.id===pageId);if(!page)return null;
  const plan=project.referencePlanning??{},refs=(plan.references??[]).filter(r=>!r.deletedAt),visual=visualPageState(project,pageId);

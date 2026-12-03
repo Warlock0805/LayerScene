@@ -4,6 +4,7 @@ import {ensureCanvasEditor} from './editor-launch.mjs';
 const uuid='^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$';
 const isId=new RegExp(uuid);
 const canvasUrlProperty={type:'string',description:'已从当前右侧画布或本次明确目标核对的完整叠境画布地址'};
+export const businessState={type:'string',minLength:1,maxLength:120,description:'用户已明确指定的业务状态'};
 
 export const canvasContextTool={
  name:'layerscene_canvas_context',
@@ -23,6 +24,7 @@ export const singleImageTool={
   sourceKind:{type:'string',enum:['file','attachment'],description:'本机已有文件用 file，真实可读取的聊天附件用 attachment'},
   fileName:{type:'string',description:'附件原文件名。仅在宿主同时提供可核对的原名称时传入'},
   materialsDirectory:{type:'string',description:'用户已经核对并确认的附件保存目录的绝对路径'},
+  businessState,
   operationId:{type:'string',pattern:uuid,description:'同一次导入生成一个 UUID，重试沿用'},
  },required:['action','filePath'],additionalProperties:false},
  annotations:{readOnlyHint:false,destructiveHint:false}
@@ -56,7 +58,7 @@ export async function readCanvasContext(origin,args,api){
 }
 
 export async function useSingleImage(origin,args,api){
- const {action,canvasUrl,createProject,filePath,operationId,sourceKind,fileName,materialsDirectory}=args;
+ const {action,canvasUrl,createProject,filePath,operationId,sourceKind,fileName,materialsDirectory,businessState}=args;
  if(Object.keys(args).some(key=>!Object.hasOwn(singleImageTool.inputSchema.properties,key))||
   !['import','preview','save-attachment'].includes(action)||typeof filePath!=='string')throw new Error('请提供明确的单图操作和本机原文件绝对路径。');
  const target=canvasUrl===undefined&&action!=='import'?null:canvasTarget(origin,canvasUrl);
@@ -66,7 +68,7 @@ export async function useSingleImage(origin,args,api){
   if(typeof operationId!=='string'||!isId.test(operationId)||createProject!==undefined&&typeof createProject!=='boolean')
    throw new Error('导入需要稳定的操作标识及明确的叠境工程目标。');
   if(projectId?createProject===true:createProject!==true)throw new Error('请核对要导入的工程，或明确确认从空画布建立新工程。');
- }else if(createProject!==undefined||operationId!==undefined)throw new Error('预览或保存附件只需要本次明确的文件与保存位置。');
+ }else if(createProject!==undefined||operationId!==undefined||businessState!==undefined)throw new Error('预览或保存附件只需要本次明确的文件与保存位置。');
  if((action==='save-attachment'||sourceKind==='attachment')&&!materialsDirectory)throw new Error('请先核对并确认附件的素材目录。');
  await ensureCanvasEditor(origin);
  const signal=AbortSignal.timeout(45000);
@@ -79,7 +81,7 @@ export async function useSingleImage(origin,args,api){
   return {...result,url:url.href};
  }
  if(action==='save-attachment')return api('/api/canvas/save-attachment',{filePath,projectId,pageId,sourceKind,fileName,materialsDirectory},{},signal);
- const result=await api('/api/canvas/single-image',{filePath,operationId,projectId,pageId,createProject,sourceKind,fileName,materialsDirectory},{},signal);
+ const result=await api('/api/canvas/single-image',{filePath,operationId,projectId,pageId,createProject,sourceKind,fileName,materialsDirectory,businessState},{},signal);
  url.searchParams.delete('canvasPreview');
  url.searchParams.delete('canvasBatch');
  url.searchParams.delete('canvasRestyleBatch');

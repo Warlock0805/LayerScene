@@ -19,11 +19,12 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复分层工�
 3. 收到原生按钮送来的执行消息后，沿其中的参数调用 `layerscene_return_batch_execution` 登记 `started`，再用消息给出的 `requestId`、`authorization` 和原范围参数调用 `layerscene_batch_component_assets` 的 `claim`。原审核 PNG 复用成功后登记 `completed`。有可核实的实际失败时登记 `failed` 和原因。此操作调用额度为 0，只执行原 PNG 复用与回执。
 4. 刷新、关闭重开或另一聊天打开同一工程界面后，可从原生面板或工程「复用确认」刷新原回执。看到等待、执行中或发送结果待核对时，沿原请求编号读取状态。切换页面后，回执仍在原界面原图版。
 
-## 从素材建立或接续批次
+## 从素材打开工程画布
 
-1. 用户说「用这张图开始」「用这些图开始」或从指定素材目录开始时，建立界面创作批次。为本次操作生成 UUID `operationId`，把一张或多张本机图片原绝对路径作为 `files` 每项的 `filePath`。选择目录时用 `directory`，只有明确包含子目录时才传 `recursive:true`。已知业务状态按用户原意传 `businessState`，目录成员使用 `directoryStates` 指定 `relativePath` 与 `businessState`。尚未给出具体素材路径时，打开工作台供用户选择。
-2. 聊天附件使用宿主确实提供且本机可读取的原件路径，例如实际可用的 `localImage.path`。原件路径和可核对的文件名分别使用 `attachments` 每项的 `filePath` 和 `fileName`。调用前核对用户明确确认的原件保存目录 `materialsDirectory`。宿主只有可视图片时，请用户先将附件原件另存本地，再用该实际文件开始。原工作目录无法保存时，使用用户另选的可写目录 `workingDirectory`，重试同一次操作沿用 `operationId`。
-3. 使用工具在当前聊天右侧打开的叠境工作台。宿主只显示浏览器入口时，打开返回的完整 `url`。工作台显示实际处理项、各来源、登记 SHA-256 和原记录位置。目录新增项在「待纳入的目录图片」逐项选择后保存。已登记文件发生变化或缺失时，在对应来源核对原路径和登记版本。换聊天或重开 Codex 时，沿原 `batchId`、工作台链接或「已保存批次」继续。
+1. 用户通过 `@叠境` 指定一张图、多张图或素材目录开始界面创作时，在当前聊天右侧打开叠境工程画布。优先使用明确指定的工程或可以核实对应关系的原工程。当前没有可核实的目标且用户从明确素材起步时，从空画布传 `createProject:true` 按素材建立工程。图源尚未给出时，打开工程首页，由用户从「从本机素材开始」选择本机图片或目录。
+2. 新工程单图可直接走单图导入。多图、目录或任何已有工程的导入先在「图片导入总览」核对本次图片、原始 SHA-256、业务状态、已有界面和拟新建界面。目录默认仅本级，用户明确包含子目录时才传 `recursive:true`。同工程中的同字节同状态来源复用同一界面，各来源在画布左栏「素材目录与原始来源」可核对。
+3. 用户明确只交付 PNG 或组件清单时，使用对应的原 skill 交付文件。附件原件可用 `layerscene_single_image` 的 `action:"save-attachment"` 保存到已确认位置。成品和清单可在右侧临时预览及返回当前画布。
+4. 用户明确要建立界面创作批次时，使用 `layerscene_batch_workbench` 或原批次 `batchId` 接续已登记的样图、范围和执行记录。批次需要写入工作记录时，使用素材位置或用户选定的可写 `workingDirectory`，本机原图沿原路径读用。
 
 ## 接续样图探索
 
@@ -42,10 +43,10 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复分层工�
 
 ## 向分层工程导入指定单图
 
-1. 用户明确要求「将这张图导入已有分层工程」或「为这张图片新建分层工程」时走工程导入。用户只要求换风格、输出 PNG 或识别清单时，沿原适用 skill 制作和交付文件，有需要时在右侧临时预览成品。只要求查看时，直接预览已明确的本机文件。
+1. 从单图在空画布建立工程时可直接导入。已有工程中的单图使用整批导入的准备步骤核对本次唯一成员及目标界面。只要求查看时，直接预览已明确的本机文件。
 2. 导入前核对当前聊天右侧实际叠境画布的完整 URL，或由用户明确给出工程与界面。能从宿主读到当前聊天右侧浏览器时使用它实际显示的地址，也可以由用户复制完整画布 URL。调用 `layerscene_canvas_context` 核对工程、界面和上次选定的素材目录。「识别当前页」等指令用该读取结果定位。确认右侧尚无工程且用户明确要求以原图起步时，可用 `layerscene_open_canvas` 的空画布地址并传 `createProject:true`。若将写入的工程无法核对，只暂停导入，先请用户选择或确认工程。
-3. 本机已有文件使用 `filePath`，原文件已在可读取位置即可继续。聊天附件使用宿主实际提供且能读取的原件路径（例如可用的 `localImage.path`），并指定 `sourceKind:"attachment"`。拿到的是聊天中的可视图片时，请用户将附件原件保存到本地并提供路径，从已保存的文件继续。可以读取原件时，先告知用户将使用的素材目录，确认或更换后传 `materialsDirectory`。宿主同时提供可核对的原文件名时可传 `fileName`。仅需保存附件交给 skill 时用 `action:"save-attachment"`，从返回的 `filePath` 开始制作。工程目录可在画布左栏「素材目录与原始来源」核对和更换。
-4. 用 `layerscene_single_image` 的 `action:"import"` 传入已核对的 `canvasUrl`、本机 `filePath` 和为本次操作生成的 UUID `operationId`。如读取或保存失败，修复后沿用原操作标识重试。按 `status` 报告新建或复用，按首次打开的方法在当前聊天右侧打开返回的完整 `url`。文件保存与后续制作沿用返回的实际 `filePath`。
+3. 本机已有文件使用 `filePath`，原文件在可读取的位置即可继续。聊天附件使用宿主实际提供且能读取的原件路径（例如可用的 `localImage.path`），并指定 `sourceKind:"attachment"`。宿主只提供可视图片时，从用户另存的实际附件原件开始。传用户确认的 `materialsDirectory`。原位置无法写入时支持用户选择另一可写目录。宿主同时提供可核对的原文件名时可传 `fileName`。工程内可在「素材目录与原始来源」核对保存位置。
+4. 用 `layerscene_single_image` 的 `action:"import"` 传入已核对的 `canvasUrl`、本机 `filePath` 和为本次操作生成的 UUID `operationId`。按用户明确的业务状态传 `businessState`。读取或保存失败后沿用原操作标识重试。按 `status` 报告新建或复用，在当前聊天右侧打开返回的完整 `url`。后续制作沿用返回的实际 `filePath`。
 5. 用 `layerscene_single_image` 的 `action:"preview"` 查看已交付的本机图片或文本清单，打开返回的完整 `url`。已核对当前画布时传其 `canvasUrl`，用户点「返回画布」后继续原页面。文件目标明确而当前工程未知时，可以省略画布地址。
 
 ## 观察组件和修订清单
@@ -71,14 +72,14 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复分层工�
 
 ## 向分层工程导入整批图片
 
-1. 沿用单图的工程目标判断。用户明确为整批图片建立分层工程时，在准备范围时传 `createProject:true`。已有工程时使用核对后的完整 `canvasUrl`。
-2. 用 `layerscene_batch_images` 的 `action:"prepare"` 传入本次批次 UUID `operationId`。文件夹使用用户指定的完整 `directory`，仅在用户明确包含子目录时传 `recursive:true`。多张聊天附件使用 `attachments`，每项提供可读取的 `filePath`，已有原名称时同时传 `fileName`。先确认附件的保存目录，再传 `materialsDirectory`。已记忆的目录可从 `layerscene_canvas_context` 核对。
+1. 已有工程使用核对后的完整 `canvasUrl`。从明确素材起步且尚无对应工程时，用 `layerscene_open_canvas` 获取空画布地址，准备范围时传 `createProject:true`。
+2. 用 `layerscene_batch_images` 的 `action:"prepare"` 传入本次批次 UUID `operationId`。本机图片用 `files`，每项传 `filePath` 及已知 `businessState`。目录用 `directory`，业务状态用 `directoryStates` 的 `relativePath` 和 `businessState` 传入。聊天附件用 `attachments`，每项提供能读取的 `filePath`，已知原名称和状态时传 `fileName`、`businessState`，并传用户确认的保存目录 `materialsDirectory`。
 3. 展示实际成员和目录范围，在当前聊天右侧打开返回的完整 `url`。用户可在总览点「开始导入」。用户已明确要求立即导入时，先展示实际成员，再调用同一工具的 `action:"start"`，沿用原 `operationId` 和画布目标，并在右侧打开返回的完整 `url`。
-4. 按批次总览报告每项的新建、复用或需处理情况。重试沿用原批次和成员，用户可在总览点「重试此项」，或通过工具传 `action:"retry"` 和对应 `itemId`。需要核对进度时使用 `action:"state"`。后续制作从成功项返回的 `filePath` 开始，同一界面的重复原图在本次任务中处理一次。
+4. 用 `action:"state"` 或工程内「图片导入批次」重开核对本次范围。新增来源显示在「待纳入的目录图片」，可点该图片的「核对导入」准备下一次范围。变更图版也先核对实际文件及新范围。原项重试沿用原 `operationId` 与 `itemId`，附件可在总览选择可写位置后点「重试此项」。后续制作从成功项返回的 `filePath` 开始。
 
 ## 换风格并查看单张视觉稿
 
-1. 用原 `change-ui-style` skill 从本轮指令核对原图、风格参考、外观要求和交付方式。用户仅提出换风格或输出 PNG 时交付文件。用户明确指定当前页或其他工程界面为成果目标时，先按实际 `canvasUrl` 调用 `layerscene_canvas_context`，核对 `page.id` 和 `page.restyleSource`。已保存本地原件时可用 `restyleSource.originalPath` 并核对 `originalSha256`，也可以用工程保存的 `restyleSource.path` 和 `sha256`。用户指定既有候选或历史原图时明确核对其标识、实际路径和摘要，并将标识作为 `sourceVersionId`。用户明确要求建页时先走单图原图导入，取得相应界面再登记。目标会影响工程且尚无法核对时，先确认工程和界面。
+1. 用原 `change-ui-style` skill 从本轮指令核对原图、风格参考、外观要求和交付方式。通过 `@叠境` 对明确原图发起换风格时，按素材导入步骤建立或复用对应界面，供用户在工程画布对照候选。明确仅输出文件时沿原 skill 交付。用实际 `canvasUrl` 调用 `layerscene_canvas_context`，核对 `page.id` 和 `page.restyleSource`。已保存本地原件时可用 `restyleSource.originalPath` 并核对 `originalSha256`，也可以用工程保存的 `restyleSource.path` 和 `sha256`。用户指定既有候选或历史原图时核对其标识、实际路径和摘要，并将标识作为 `sourceVersionId`。
 2. 读取 `change-ui-style` 的单图准备、提示词、看图验收和额度规则。在用户确认的素材位置按 skill 原目录约定初始化 schema-5 图片清单，准备本页的同名提示词。尚无明确风格参考时，按原 skill 处理风格依据。清单与输入、提示词和风格参考核对后，在原 skill 首次 `begin` 前调用 `layerscene_single_restyle` 的 `action:"start"`，传 `manifestPath`、`stem`、`sourcePath`、`styleReferencePath`、`instructions`。指定界面时传 `delivery:"page"` 与核对后的完整 `canvasUrl`。在聊天中保留返回的 `requestId`，用于原任务所有回接和续跑。
 3. 通过原 skill 的 `begin`、`return-result`、`review`、`sync-components` 和 `mark accepted` 管理调用、候选、审查、同名 `.components.json` 与正式 PNG。按原 skill 解决失败或未知结果，并保留原调用记录。其间可以用 `action:"sync"` 与原 `requestId` 回接待审稿及实际失败原因。按原权威记录报告状态。再次收到或者恢复同一结果时沿原请求核对。
 4. 正式晋级后再次 `sync`。文件交付可传当前核对过的 `canvasUrl`，在聊天交付 `files.formal.path`，用返回的 `url` 在右侧查看临时预览。界面交付用「界面换风格候选」中的「刷新候选」查看原页结果。若用户已在其他界面，将原页和 `originalPageUrl` 作为返回入口，按用户要求打开原页。在右侧打开原图、核对后由用户点「采用为视觉依据」。
@@ -86,7 +87,7 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复分层工�
 ## 整批换风格
 
 1. 加载 `change-ui-style`，按本轮要求核对实际源图、取图范围、风格参考和用户批准的调用额度。在已确认素材目录使用原脚本建立一份 schema-5 图片制作清单。包含子目录时使用原脚本的 `--recursive`。同一界面族的底图、变体、弹窗和差异按原 skill 登记。聊天附件先在确认的位置保存原字节，再交给原 skill。
-2. 按指令确定交付。单纯换风格或只出 PNG 时采用默认文件交付。明确要在工程中接收候选时，先用已确认的原图导入批次建立或复用界面，或核对每个指定的已有页面和源图版本。在首次 `begin` 前调用 `layerscene_batch_restyle` 的 `action:"start"`，传 `manifestPath` 和本轮 `instructions`。界面交付再传 `delivery:"page"`、实际 `canvasUrl`，以及原导入 `importOperationId` 或逐图 `targets`。逐图对象使用原 `stem`、`pageId` 和可选的 `sourceVersionId`。目标待核对时先确认具体工程和界面。
+2. 通过 `@叠境` 对明确原图发起整批换风格时，先用已确认的导入范围建立或复用界面，或核对各指定界面和源图版本。明确仅出 PNG 时沿原 skill 交付文件。在首次 `begin` 前调用 `layerscene_batch_restyle` 的 `action:"start"`，传 `manifestPath` 和本轮 `instructions`。界面交付再传 `delivery:"page"`、实际 `canvasUrl`，以及原导入 `importOperationId` 或逐图 `targets`。逐图对象使用原 `stem`、`pageId` 和可选的 `sourceVersionId`。
 3. 保留返回的 `batchId`。向用户核对 `scope`、`items` 和 `workItems`，可用返回的 `url` 在当前聊天右侧打开总览。同字节图片对应 `workItems` 中的一项，`items` 中的 `workStem` 指向该项。若原清单包含同字节副本，按原 skill 将依赖统一到实际制作的 `stem`。正式交付按制作项核对，重复来源沿 `workStem` 查看相同结果。
 4. 使用原脚本的 `check`、`summary`、`ready` 续跑，核对 `workItems` 中的 `stem` 和 `requirementVersion`。先查询未决调用及审查已有候选，再按实际底图依赖和用户批准提交。原脚本负责 `begin`、`return-result`、`review`、`sync-components`、正式晋级及失败处理。`duplicateCalls` 有记录时，先用原 skill 核对该来源的调用归属。
 5. 使用 `action:"sync"` 传原 `batchId`，或在右侧点「核对原批次」。聊天按各项返回的 `files.formal.path` 和 `files.components.path` 交付正式目录本级或子目录中的文件。右侧可逐来源查看候选和正式稿、返回总览及打开关联界面。由用户在原界面的「界面换风格候选」选用正式稿，再通过「查看原换风格批次」核对采用版本。切换界面后沿原 `batchId` 回接，`canvasUrl` 提供总览返回时的画布背景。

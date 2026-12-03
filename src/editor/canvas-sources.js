@@ -1,8 +1,9 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,open,realpath,rm,stat} from 'node:fs/promises';
 import {basename,extname,isAbsolute,join,normalize,relative,resolve,sep} from 'node:path';
-import {canvasPageInputPath,pageSourceImage} from './page-state.js';
+import {canvasPageInputPath,canvasPageSources,pageSourceImage} from './page-state.js';
 import {decodeImportImage} from './import-image-decode.js';
+import {checkedBusinessState} from './batch-image-import.js';
 
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const imageName=/\.(png|jpe?g|webp)$/i;
@@ -44,6 +45,15 @@ export async function readSource(service,path,limit,sourceRoot){
   if(error.status)throw error;
   throw service.editError(`无法读取原文件「${path}」：${error.code??error.message}。核对后可按原请求重试。`,400);
  }finally{await file?.close();}
+}
+
+export async function availableSourceBytes(service,path,sourceRoot){
+ try{
+  if(!(await stat(path)).isFile())return {availability:'unreadable'};
+  return {bytes:await readSource(service,path,imageLimit,sourceRoot)};
+ }catch(error){
+  return {availability:['ENOENT','ENOTDIR'].includes(error.code)?'missing':'unreadable'};
+ }
 }
 
 export async function sourceDirectory(service,value){
@@ -114,7 +124,8 @@ export async function canvasSourceContext(service,{projectId,pageId,pageName}){
   page=matches[0];
  }
  return {projectId,projectName:project.name,materialsDirectory:project.canvasMaterialsDirectory??null,
-  page:page?{id:page.id,name:page.name,width:page.width,height:page.height,sourcePath:canvasPageInputPath(project,page.id),restyleSource:canvasRestyleSource(service,project,page.id)}:null};
+  page:page?{id:page.id,name:page.name,width:page.width,height:page.height,businessState:page.businessState??null,
+   sourcePath:canvasPageInputPath(project,page.id),sources:canvasPageSources(project,page.id),restyleSource:canvasRestyleSource(service,project,page.id)}:null};
 }
 
 export async function rememberCanvasMaterialsDirectory(service,{projectId,pageId,directory}){
@@ -144,11 +155,12 @@ export async function importSingleCanvasImage(service,input){
  checkContext(service,projectId,pageId);
  if(!validId(operationId)||
   (projectId?createProject===true:createProject!==true))throw service.editError('请核对要导入的工程，或明确确认从空画布建立新工程');
+ const businessState=checkedBusinessState(service,input.businessState);
  const {path,name,bytes,directory}=await imageInput(service,input);
  // 首次建工程沿用操作标识，重试可在重启后定位同一份工程。
  const id=projectId??operationId;
  const materialize=directory?()=>saveAttachment(service,directory,name,bytes):undefined;
- return {projectId:id,...await service.importCanvasImage(id,{operationId,name,sourcePath:path,bytes,pageId,materialsDirectory:directory,materialize},{createProject})};
+ return {projectId:id,...await service.importCanvasImage(id,{operationId,name,sourcePath:path,bytes,pageId,businessState,materialsDirectory:directory,materialize},{createProject})};
 }
 
 export async function saveCanvasAttachment(service,input){

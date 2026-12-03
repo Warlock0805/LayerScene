@@ -63,6 +63,7 @@ import {createCanvasBatchImages} from './canvas-batch-images.js';
 import {createBatchWorkbench} from './batch-workbench.js';
 import {createBatchWorkbenchExecution} from './batch-workbench-execution.js';
 import {createProjectCanvasReuse} from './project-canvas-reuse.js';
+import {createProjectBatchAttachments} from './project-batch-attachments.js';
 import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
 import {createBatchWorkbenchComponentAssets} from './batch-workbench-component-assets.js';
 import {createBatchWorkbenchLayout} from './batch-workbench-layout.js';
@@ -103,6 +104,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const batchWorkbenchResume=createBatchWorkbenchResume(service,batchWorkbench,canvasRestyles,canvasComponentProduction);
   const workbenchComponentAssets=createBatchWorkbenchComponentAssets(service,batchWorkbench,batchWorkbenchResume,canvasComponentProduction);
   const workbenchLayout=createBatchWorkbenchLayout(service,batchWorkbench,batchWorkbenchResume,workbenchComponentAssets);
+  const projectBatchAttachments=createProjectBatchAttachments(service,batchWorkbench,batchWorkbenchResume,workbenchLayout);
   const workbenchArtDelivery=createBatchWorkbenchArtDelivery(service,batchWorkbench,workbenchLayout);
   const workbenchAdaptation=createBatchWorkbenchAdaptation(service,batchWorkbench,workbenchLayout);
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
@@ -1654,11 +1656,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const [,id,action]=adaptationAction;
         return send(200,await workbenchAdaptation[action==='preview'?'prepare':action](id,body));
       }
-      const restoration=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/layout(?:\/([^/]+)\/versions\/([^/]+)(?:\/(source|assets\/([^/]+)))?)?$/);
+      const restoration=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/layout(?:\/([^/]+)\/versions\/([^/]+)(?:\/(source|list|assets\/([^/]+)))?)?$/);
       if(restoration&&req.method==='GET'){
         const [,id,itemId,versionId,resource,assetId]=restoration;
         if(!itemId)return send(200,await workbenchLayout.read(id));
         if(!resource)return send(200,await workbenchLayout.snapshot(id,itemId,versionId));
+        if(resource==='list')return send(200,await workbenchLayout.list(id,itemId,versionId),'text/markdown; charset=utf-8');
         const {bytes,mime}=await workbenchLayout.image(id,itemId,versionId,assetId);
         return send(200,bytes,mime);
       }
@@ -1787,6 +1790,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/local-folders/open'&&req.method==='POST')return send(200,await openLocalFolder(service.root,body,openDirectory));
       if(url.pathname==='/api/projects'&&req.method==='GET') return send(200,await service.list({includeDeleted:url.searchParams.get('includeDeleted')==='1'}));
       if(url.pathname==='/api/projects'&&req.method==='POST') return send(201,await service.create(body));
+      const batchAttachment=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-attachments(?:\/(preview|apply|select-layout))?$/);
+      if(batchAttachment){
+        const [,id,action]=batchAttachment;
+        if(!action&&req.method==='GET')return send(200,await projectBatchAttachments.list(id));
+        if(action&&req.method==='POST')return send(200,await projectBatchAttachments[action==='select-layout'?'selectLayout':action](id,body));
+      }
       const closeAnalysis=url.pathname.match(/^\/api\/projects\/([^/]+)\/close-analysis$/);
       if(closeAnalysis&&req.method==='POST'){
         const id=closeAnalysis[1];

@@ -1,5 +1,6 @@
 import { initAssetsManagement } from './assets-management.js';
 import { initCanvasBatchOverview } from './canvas-batch-overview.js';
+import { initProjectBatchAttachment } from './project-batch-attachment.js';
 import { initCanvasComponentBatches } from './canvas-component-batches.js';
 import { initDataLocationSettings } from './data-location-settings.js';
 import { initProductionExperience } from './production-experience.js';
@@ -422,6 +423,18 @@ function openImageDeletion(kind,id,refresh){
 for(const [id,kind,mode] of [['batch-delete-pages','page','delete'],['batch-purge-pages','page','purge'],['batch-restore-pages','page','restore'],['batch-delete-components','version','delete']])$('#'+id).onclick=()=>run(async()=>{if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');await batchDeleter.open(kind,mode);});
 function base(){return `/api/projects/${project.id}`;}
 function markDirty(value){dirty=value;$('#save-state').textContent=value?'有未保存的修改':'已保存';}
+const projectBatchAttachment=initProjectBatchAttachment({api:rawApi,getProject:()=>project,getPage:currentPage,
+ canOpen:()=>{
+  if(pending||dragging||inlineEditor){notice('请完成当前画布编辑后再打开旧批次。','error');return false;}
+  return true;
+ },
+ onSaved:(saved,{layout=false}={})=>{
+  if(project?.id!==saved.id||saved.revision<project.revision)return;
+  project=saved;markDirty(!!saved.editorDirty);
+  if(layout){selectedId=null;selectedIds.clear();}
+  render();
+  if(layout){canvasObservation?.close();fit();notice('已切换并保存当前分层版本。','success');}
+ }});
 const dataLocationSettings=initDataLocationSettings({root:$('#data-location-settings'),api:rawApi,canSelect:()=>{
  if(dirty||inlineEditor||[...drafts.values()].some(value=>Object.keys(value).length))throw new Error('当前工程有未保存的修改或正在编辑的内容，请先保存并完成编辑。');
  if(pending||dragging)throw new Error('请等待当前操作完成后选择数据目录。');
@@ -736,6 +749,7 @@ function render(){
   renderNavigation();renderLibrary();
   const page=currentPage(),stage=$('#stage');stage.style.width=`${page.width}px`;stage.style.height=`${page.height}px`;applyZoom();$('#page-size').textContent=`${page.name} · ${page.width} × ${page.height} 像素`;stage.replaceChildren();$('#layer-list').replaceChildren();
   projectReuseButton.hidden=!canvasAddress;
+  projectBatchAttachment.render();
   if(projectReuseLocation&&(projectReuseLocation.projectId!==project.id||projectReuseLocation.pageId!==page.id))closeProjectReuse();
   if(pageRename&&(pageRename.projectId!==project.id||pageRename.pageId!==page.id))closePageRename();
   const source=pageSourceImage(project,page.id),choosing=imageEntry?.projectId===project.id&&imageEntry.pageId===page.id;

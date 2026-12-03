@@ -127,6 +127,19 @@
   <div class="modal-actions"><button id="canvas-skill-results-close" type="button">返回画布</button><button id="canvas-skill-results-refresh" type="button">核对原文件</button></div>
  </section>
 </div>
+<dialog id="project-batch-attachment" class="card modal-card" aria-labelledby="project-batch-attachment-title">
+  <h2 id="project-batch-attachment-title">接回旧批次</h2>
+  <form id="project-batch-attachment-search">
+    <label>旧批次<select id="project-batch-attachment-choice" required></select></label>
+    <button type="submit">预览对应关系</button>
+  </form>
+  <p id="project-batch-attachment-status" role="status" aria-live="polite"></p>
+  <div id="project-batch-attachment-rows"></div>
+  <div class="modal-actions">
+    <button id="project-batch-attachment-close" type="button">返回画布</button>
+    <button id="project-batch-attachment-apply" class="primary" type="button" hidden>应用对应关系</button>
+  </div>
+</dialog>
 <main id="editor" hidden>
   <aside class="layers">
     <nav id="workflow-navigation" aria-label="主工作区"><h2>工作区</h2><button id="visual-button" aria-label="界面设计" disabled>界面设计</button><button id="generation-button" aria-label="组件制作" disabled>组件制作</button></nav>
@@ -135,6 +148,7 @@
     <h2>界面与进度</h2><label class="page-sort-control">页面排序<select id="page-sort"><option value="created">按页面创建时间</option><option value="name">按页面名称</option></select></label><nav id="page-list" aria-label="工程页面"></nav>
     <button id="canvas-batch-button" type="button" hidden>图片导入批次</button>
     <button id="canvas-materials-import" type="button" hidden>从本机路径导入</button>
+    <button id="project-batch-attachment-open" type="button" aria-haspopup="dialog">接回旧批次</button>
     <button id="canvas-skill-results-button" type="button" hidden>已有 skill 成果</button>
     <button id="canvas-component-batches-button" type="button" hidden>组件批次</button>
     <details id="canvas-materials" hidden><summary>素材目录与原始来源</summary><label>工程素材目录<input id="canvas-materials-directory" type="text" placeholder="已有本机目录的完整路径"></label><button id="canvas-materials-save" type="button">保存素材目录</button><p>界面原始来源 <span id="canvas-materials-source"></span></p><p id="canvas-materials-business-state" hidden></p><ul id="canvas-materials-sources" hidden></ul><p id="canvas-materials-feedback" role="status"></p></details>
@@ -156,6 +170,7 @@
       <button id="canvas-component-observations" type="button" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
       <button id="project-adaptation-button" type="button" aria-expanded="false" aria-controls="project-adaptation">画幅与安全区</button>
       <button id="project-canvas-reuse-button" type="button" aria-expanded="false" aria-controls="project-canvas-reuse" hidden>复用确认</button>
+      <button id="project-batch-results-open" type="button" aria-haspopup="dialog" hidden>旧批次成果与分层版本</button>
       <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
     <section id="project-adaptation" aria-label="画幅与安全区" hidden>

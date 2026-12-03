@@ -406,8 +406,8 @@ export function pageSourceImage(project,pageId) {
  const standalones=refs.filter(r=>r.role==='structure'&&!r.source?.canvasLayer);
  const reference=ids.map(id=>refs.find(r=>r.id===id)).find(Boolean)??(project.pages.length===1&&standalones.length===1?standalones[0]:null);
  if(reference)return {kind:'reference',id:reference.id,name:reference.name,width:reference.width,height:reference.height,sha256:reference.sha256};
- const layer=page.instances[0];
- if(page.instances.length===1&&layer.type==='image'&&!visual.candidates.some(c=>project.visualSourceTrash?.includes(c.id)&&c.canvasPlacement?.instanceId===layer.id&&c.canvasPlacement.versionId===layer.versionId)){
+ const sourceLayers=page.canvasLayoutVersions?.parked.manual?.instances??page.instances,layer=sourceLayers[0];
+ if(sourceLayers.length===1&&layer.type==='image'&&!visual.candidates.some(c=>project.visualSourceTrash?.includes(c.id)&&c.canvasPlacement?.instanceId===layer.id&&c.canvasPlacement.versionId===layer.versionId)){
   const version=project.versions.find(v=>v.id===layer.versionId);
   if(version)return {kind:'asset',id:version.id,name:layer.name,width:version.width,height:version.height,sha256:version.sha256};
  }

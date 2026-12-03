@@ -50,7 +50,7 @@ export function readRows(service,bytes){
  });
 }
 
-function sourceVersions(project,pageId){
+export function sourceVersions(project,pageId){
  const references=(project.referencePlanning?.references??[]).filter(ref=>!ref.deletedAt);
  const imported=(project.imageImport?.batches??[]).flatMap(batch=>batch.items).find(item=>item.status==='imported'&&item.pageId===pageId);
  const original=latestPageSourceReference(project,pageId);

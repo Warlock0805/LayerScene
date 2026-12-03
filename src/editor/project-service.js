@@ -581,6 +581,7 @@ export class ProjectService {
     if(before.canvasMaterialsDirectory)p.canvasMaterialsDirectory=before.canvasMaterialsDirectory;
     if(before.canvasComponentLists)p.canvasComponentLists=copy(before.canvasComponentLists);
     if(before.canvasAssemblyOperations)p.canvasAssemblyOperations=copy(before.canvasAssemblyOperations);
+    if(before.canvasBatchAttachments)p.canvasBatchAttachments=copy(before.canvasBatchAttachments);
     if(before.canvasSkillResults)p.canvasSkillResults=copy(before.canvasSkillResults);
     if(before.batchComponentProduction)p.batchComponentProduction=copy(before.batchComponentProduction);
     if(before.componentBatchScheduling)p.componentBatchScheduling=copy(before.componentBatchScheduling);
@@ -711,6 +712,24 @@ export class ProjectService {
         targets[instanceId]=(targets[instanceId]??0)+1;
       }
     });
+    const pageLayoutSelection=bindingChange?.pageLayoutSelection;
+    const applyPageLayout=pageLayoutSelection&&(project=>{
+      const {pageId,layout,choices,components,versions,changedInstances}=pageLayoutSelection;
+      const page=this.pageFor(project,pageId),{canvasSizeOverride,groups,...surface}=layout;
+      Object.assign(page,copy(surface),{canvasLayoutVersions:copy(choices)});
+      if(canvasSizeOverride)page.canvasSizeOverride=copy(canvasSizeOverride);
+      else delete page.canvasSizeOverride;
+      if(groups)page.groups=copy(groups);
+      else delete page.groups;
+      validateLayerOrganization(page,ProjectError);
+      project.components.push(...components);
+      project.versions.push(...versions);
+      if(project===current)this.bumpTargets(id,changedInstances);
+      else for(const instanceId of changedInstances){
+        const targets=(project.targetVersions??={});
+        targets[instanceId]=(targets[instanceId]??0)+1;
+      }
+    });
     const canvasSkillResults=bindingChange?.canvasSkillResults;
     const applyCanvasSkillResults=project=>{
       project.canvasSkillResults=copy(canvasSkillResults);
@@ -748,6 +767,8 @@ export class ProjectService {
     else if(canvasComponentLists)p.canvasComponentLists=copy(canvasComponentLists);
     else if(applyCanvasAssembly)applyCanvasAssembly(p);
     else if(applyRestoration)applyRestoration(p);
+    else if(applyPageLayout)applyPageLayout(p);
+    else if(bindingChange?.canvasBatchAttachments)p.canvasBatchAttachments=copy(bindingChange.canvasBatchAttachments);
     else if(canvasSkillResults)applyCanvasSkillResults(p);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined&&!bindingChange;
@@ -786,6 +807,8 @@ export class ProjectService {
             else if(canvasComponentLists)current.canvasComponentLists=p.canvasComponentLists;
             else if(applyCanvasAssembly){this.history.record(current);applyCanvasAssembly(current);}
             else if(applyRestoration){this.history.record(current);applyRestoration(current);}
+            else if(applyPageLayout){this.history.record(current);applyPageLayout(current);}
+            else if(bindingChange.canvasBatchAttachments)current.canvasBatchAttachments=p.canvasBatchAttachments;
             else if(canvasSkillResults)applyCanvasSkillResults(current);
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;

@@ -126,10 +126,18 @@ export function createProjectCanvasReuse(service,workbench,{resume,components,ob
 
  function locate(batch,{projectId,pageId,reuseId}){
   verifyLocation({projectId,pageId});
-  const record=reuseId?batch.projectCanvasReuses?.find(value=>value.id===reuseId):batch.projectCanvasReuse;
-  if(record?.target.projectId!==projectId||record.target.pageId!==pageId)
-   throw error('当前工程界面没有这一条已登记的复用范围。',404);
-  return record;
+  const samePage=record=>record?.target?.projectId===projectId&&record.target.pageId===pageId;
+  const records=batch.projectCanvasReuses??[];
+  if(reuseId!==undefined){
+   const match=records.find(record=>record.id===reuseId&&samePage(record));
+   if(match)return match;
+  }else{
+   if(samePage(batch.projectCanvasReuse))return batch.projectCanvasReuse;
+   const matches=records.filter(samePage);
+   if(matches.length===1)return matches[0];
+   if(matches.length>1)throw error('此界面有多个复用范围，请从原确认打开具体范围。');
+  }
+  throw error('当前工程界面没有这一条已登记的复用范围。',404);
  }
 
  function receipt({requestId,approvalId,status,reason,evidence,sendState,startedAt,finishedAt}){

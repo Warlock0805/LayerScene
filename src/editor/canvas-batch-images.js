@@ -1,9 +1,10 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {readdir} from 'node:fs/promises';
-import {basename,join,relative,sep} from 'node:path';
+import {basename,relative} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {checkedBusinessState,duplicateImport,processCanvasImageImportItem,startImageImport} from './batch-image-import.js';
-import {availableSourceBytes,canvasSourceContext,checkContext,imageInput,imageName,localPath,saveAttachment,sourceDirectory,validId,validateCanvasImageName} from './canvas-sources.js';
+import {canvasSourceContext,checkContext,folderImages,imageInput,imageName,localPath,saveAttachment,sourceDirectory,validId,validateCanvasImageName} from './canvas-sources.js';
+import {canvasBatchFolders,canvasFolderScope,checkedMaterialFile,materialPathKey} from './canvas-material-relocation.js';
+import {canvasMaterialRelocation,canvasRelocatedSource} from './page-state.js';
 
 const maxFiles=500;
 const batchFor=(project,operationId)=>project?.imageImport?.batches.find(batch=>batch.operationId===operationId);
@@ -15,7 +16,7 @@ function batchTarget(service,{projectId,pageId,operationId}){
  return projectId??operationId;
 }
 
-function requestedScope(service,{projectId,pageId,createProject,attachments,files,directory,recursive,materialsDirectory,directoryStates}){
+function requestedScope(service,{projectId,pageId,createProject,attachments,files,directory,recursive,materialsDirectory,directoryStates,selectedFiles}){
  if(typeof createProject!=='boolean'&&createProject!==undefined||(projectId?createProject===true:createProject!==true))
   throw service.editError('请核对要导入的工程，或明确确认从空画布建立新工程');
  const target={projectId:projectId??null,pageId:pageId??null};
@@ -26,10 +27,19 @@ function requestedScope(service,{projectId,pageId,createProject,attachments,file
   if(!Array.isArray(states)||states.length>maxFiles||states.some(entry=>typeof entry?.relativePath!=='string'||typeof entry.businessState!=='string')||
    new Set(states.map(entry=>entry.relativePath)).size!==states.length)throw service.editError('请为每个目录内文件提供一个已确认的业务状态');
   const labels=states.map(({relativePath,businessState})=>({relativePath,businessState:checkedBusinessState(service,businessState)}));
-  return {...target,source:{kind:'folder',directory:localPath(service,directory),recursive:recursive===true},...(labels.length?{directoryStates:labels}:{})};
+  let selection;
+  if(selectedFiles!==undefined){
+   if(!projectId||labels.length||!Array.isArray(selectedFiles)||!selectedFiles.length||selectedFiles.length>maxFiles||
+    selectedFiles.some(file=>typeof file?.relativePath!=='string'||typeof file.sha256!=='string'||!/^[a-f0-9]{64}$/.test(file.sha256))||
+    new Set(selectedFiles.map(file=>materialPathKey(file.relativePath))).size!==selectedFiles.length)
+    throw service.editError('请选择要纳入原工程的目录图片及核对时的文件摘要');
+   selection=selectedFiles.map(({relativePath,sha256,businessState})=>({relativePath,sha256,businessState:checkedBusinessState(service,businessState)}));
+  }
+  return {...target,source:{kind:'folder',directory:localPath(service,directory),recursive:recursive===true},
+   ...(labels.length?{directoryStates:labels}:{}),...(selection?{selectedFiles:selection}:{})};
  }
  const localFiles=files??[],attachedFiles=attachments??[];
- if(!Array.isArray(localFiles)||!Array.isArray(attachedFiles)||!(localFiles.length+attachedFiles.length)||localFiles.length+attachedFiles.length>maxFiles||recursive!==undefined||directoryStates!==undefined)
+ if(!Array.isArray(localFiles)||!Array.isArray(attachedFiles)||!(localFiles.length+attachedFiles.length)||localFiles.length+attachedFiles.length>maxFiles||recursive!==undefined||directoryStates!==undefined||selectedFiles!==undefined)
   throw service.editError('请选择 1 至 500 个可读取的本机原图或聊天附件');
  if(attachedFiles.length&&!materialsDirectory)throw service.editError('请先核对并确认附件的素材目录');
  if(!attachedFiles.length&&materialsDirectory!==undefined)throw service.editError('素材保存目录用于本次确认的聊天附件。');
@@ -45,26 +55,7 @@ function requestedScope(service,{projectId,pageId,createProject,attachments,file
  return {...target,source,files:[...localFiles.map(file=>member(file,false)),...attachedFiles.map(file=>member(file,true))]};
 }
 
-export async function folderImages(service,path,recursive,{allowEmpty=false}={}){
- const directory=await sourceDirectory(service,path),locations=[directory],files=[];
- for(const location of locations){
-  let entries;
-  try{entries=await readdir(location,{withFileTypes:true});}
-  catch(error){throw service.editError(`无法读取素材目录「${location}」：${error.code??error.message}`);}
-  entries.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'));
-  for(const entry of entries){
-   const filePath=join(location,entry.name);
-   if(recursive&&entry.isDirectory())locations.push(filePath);
-   if(!entry.isFile()||!imageName.test(entry.name))continue;
-   files.push({filePath,name:entry.name,relativePath:relative(directory,filePath).split(sep).join('/')});
-   if(files.length>maxFiles)throw service.editError('本次范围内有超过 500 张图片，请缩小范围后重试');
-  }
- }
- if(!allowEmpty&&!files.length)throw service.editError('本次范围内没有 PNG、JPG/JPEG 或 WebP 图片');
- return {directory,files};
-}
-
-function batchView(operationId,plan,project,batch,{pending=[],differences=new Map(),scopeError}={}){
+function batchView(operationId,plan,project,batch,{pending=[],differences=new Map(),scopeError,relocation,scopeRecursive}={}){
  const pages=new Map(project?.pages.map(page=>[page.id,page]));
  const planned=new Map();
  const items=plan.entries.map((entry,index)=>{
@@ -79,16 +70,21 @@ function batchView(operationId,plan,project,batch,{pending=[],differences=new Ma
    else if(planned.has(identity))proposed={kind:'reuse-in-batch',name:planned.get(identity)};
    else{planned.set(identity,entry.relativePath);proposed={kind:'create'};}
   }
-  return {...entry,status,...(proposed?{proposed}:{}),...differences.get(entry.relativePath), ...(item?.error?{error:item.error}:{}),
+  const moved=batch&&relocation&&canvasRelocatedSource(project,batch.id,entry.id);
+  return {...entry,status,...(proposed?{proposed}:{}), ...(item?.error?{error:item.error}:{}),
    ...(pageId?{pageId,pageName:page?.name??item.duplicateOf?.pageName??entry.name,pageAvailable:!!page}:{}),
    ...(item?.filePath||item?.source?.localPath?{filePath:item.filePath??item.source.localPath}:{}),
-   ...(item?.source?.sha256||item?.sha256?{sha256:item.source?.sha256??item.sha256}:{})};
+   ...(item?.source?.sha256||item?.sha256?{sha256:item.source?.sha256??item.sha256}:{}),
+   ...(moved?{filePath:moved.verifiedPath??null,originalSourcePath:entry.sourcePath,
+    candidatePath:moved.candidatePath,availability:moved.availability}:{}),...differences.get(entry.relativePath)};
  });
  const pageId=pages.get(plan.request.pageId)?.id??items.find(item=>item.pageAvailable)?.pageId??project?.pages[0]?.id??null;
  return {operationId,projectId:project?.id??plan.request.projectId,pageId,
-  projectName:project?.name??null,source:plan.source,
+  projectName:project?.name??null,source:relocation?{...plan.source,directory:relocation.directory}:plan.source,
   status:batch?(items.some(item=>item.status==='pending')?'pending':'completed'):'preview',
-  batchId:batch?.id??null,items,pending,...(scopeError?{scopeError}:{})};
+  batchId:batch?.id??null,items,pending,...(scopeError?{scopeError}:{}),
+  ...(batch?{folders:canvasBatchFolders(project)}:{}),...(relocation?{relocationId:relocation.id}:{}),
+  ...(scopeRecursive!==undefined?{scopeRecursive}:{})};
 }
 
 export function createCanvasBatchImages(service){
@@ -104,45 +100,56 @@ export function createCanvasBatchImages(service){
   try{return await service.readCanvasProject(id);}
   catch(error){if(error.status!==404)throw error;return null;}
  };
- async function checkedFile(filePath,sourceRoot){
-  const {bytes,availability}=await availableSourceBytes(service,filePath,sourceRoot);
-  return bytes?{sha256:digest(bytes)}:{availability};
- }
- async function directoryUpdates(plan){
+ async function directoryUpdates(plan,project,batch){
   if(plan.source.kind!=='folder')return {};
+  const relocation=batch&&canvasMaterialRelocation(project,batch.id),root=relocation?.directory??plan.source.directory;
   try{
-   const {directory,files}=await folderImages(service,plan.source.directory,plan.source.recursive,{allowEmpty:true});
-   if(relative(plan.source.directory,directory))throw service.editError('素材目录位置已变化，请恢复原目录后核对范围。',409);
-   const registered=new Map(plan.entries.map(entry=>[entry.relativePath,entry]));
+   const group=batch?canvasFolderScope(project,root):[],recursive=plan.source.recursive||group.some(batch=>batch.input.canvasIntake.source.recursive);
+   const {directory,files}=await folderImages(service,root,recursive,{allowEmpty:true});
+   if(relative(root,directory))throw service.editError('素材目录位置已变化，请重新定位素材目录。',409);
+   const registered=new Map(plan.entries.map(entry=>[materialPathKey(entry.relativePath),entry]));
+   const groupPaths=new Set(group.flatMap(batch=>batch.input.canvasIntake.entries.map(entry=>materialPathKey(entry.relativePath))));
    const pending=[],differences=new Map();
    for(const file of files){
-    const entry=registered.get(file.relativePath),current=await checkedFile(file.filePath,directory);
-    registered.delete(file.relativePath);
-    if(!entry)pending.push({...file,...current});
-    else if(current.availability)differences.set(file.relativePath,current);
-    else if(entry.sha256&&current.sha256!==entry.sha256)differences.set(file.relativePath,{availability:'changed',currentSha256:current.sha256});
-    else differences.set(file.relativePath,{availability:'available'});
+    const key=materialPathKey(file.relativePath),entry=registered.get(key);
+    if(!entry&&groupPaths.has(key))continue;
+    const current=await checkedMaterialFile(service,file.filePath,directory);
+    registered.delete(key);
+    if(!entry){pending.push({...file,...current});continue;}
+    const moved=batch&&relocation&&canvasRelocatedSource(project,batch.id,entry.id);
+    const sha256=moved?.sha256??entry.sha256;
+    const availability=current.availability??(moved&&!sha256?'unverified':sha256&&current.sha256!==sha256?'changed':'available');
+    differences.set(entry.relativePath,{availability,...(availability==='changed'?{currentSha256:current.sha256}:{}),
+     ...(moved?{filePath:availability==='available'?file.filePath:null,candidatePath:file.filePath}:{})});
    }
-   for(const path of registered.keys())differences.set(path,{availability:'missing'});
-   return {pending,differences};
-  }catch(error){return {scopeError:error.message};}
+   for(const entry of registered.values())differences.set(entry.relativePath,{availability:'missing',...(relocation?{filePath:null}:{})});
+   return {pending,differences,relocation,scopeRecursive:recursive};
+  }catch(error){
+   const differences=new Map(relocation?plan.entries.map(entry=>[entry.relativePath,{availability:'unreadable',filePath:null}]):[]);
+   return {scopeError:error.message,relocation,differences};
+  }
  }
  async function view(operationId,plan,project,batch){
-  return batchView(operationId,plan,project,batch,await directoryUpdates(plan));
+  return batchView(operationId,plan,project,batch,await directoryUpdates(plan,project,batch));
  }
- async function readEntry(plan,entry,materialsDirectory){
+ async function readEntry(plan,entry,materialsDirectory,moved,relocation){
   if(plan.source.kind==='folder'){
-   const {path,bytes}=await imageInput(service,{filePath:entry.sourcePath},plan.source.directory);
-   return {path,bytes,materialsDirectory:plan.source.directory};
+   const directory=relocation?.directory??plan.source.directory;
+   if(moved&&!moved.sha256)throw service.editError('原文件缺少可核对摘要，请核对后作为新图片导入',409);
+   if(relocation&&relative(directory,await sourceDirectory(service,directory)))throw service.editError('素材目录位置已变化，请重新定位',409);
+   const {path,bytes}=await imageInput(service,{filePath:moved?.candidatePath??entry.sourcePath},directory);
+   return {path,bytes,materialsDirectory:relocation||plan.request.selectedFiles?undefined:directory};
   }
   if(plan.source.kind!=='attachments'&&!entry.attachment)return imageInput(service,{filePath:entry.sourcePath});
   const {path,bytes,directory,name}=await imageInput(service,{filePath:entry.sourcePath,fileName:entry.name,
    sourceKind:'attachment',materialsDirectory:materialsDirectory??plan.source.materialsDirectory});
   return {path,bytes,materialsDirectory:directory,materialize:()=>saveAttachment(service,directory,name,bytes)};
  }
- async function loadEntry(plan,entry,materialsDirectory){
-  const input=await readEntry(plan,entry,materialsDirectory);
-  if(entry.sha256&&digest(input.bytes)!==entry.sha256)throw service.editError('原文件与确认时的摘要不同，请恢复该图版或重新核对导入范围。',409);
+ async function loadEntry(plan,entry,project,batch,materialsDirectory){
+  const relocation=canvasMaterialRelocation(project,batch.id),moved=canvasRelocatedSource(project,batch.id,entry.id);
+  const input=await readEntry(plan,entry,materialsDirectory,moved,relocation);
+  const sha256=moved?.sha256??entry.sha256;
+  if(sha256&&digest(input.bytes)!==sha256)throw service.editError('原文件与确认时的摘要不同，请恢复该图版或重新核对导入范围。',409);
   return input;
  }
  return {
@@ -160,11 +167,23 @@ export function createCanvasBatchImages(service){
    const {directory,files}=source.kind==='folder'?await folderImages(service,source.directory,source.recursive):{files:request.files};
    const labels=new Map(request.directoryStates?.map(({relativePath,businessState})=>[relativePath,businessState]));
    if([...labels.keys()].some(path=>!files.some(file=>file.relativePath===path)))throw service.editError('请核对业务状态对应的目录内文件和已选子目录范围');
+   const selected=request.selectedFiles&&new Map(request.selectedFiles.map(file=>[materialPathKey(file.relativePath),file]));
+   if(selected){
+    const group=canvasFolderScope(project,directory);
+    if(!group.length)throw service.editError('请从工程原素材目录的待纳入列表选择图片',409);
+    if(group.some(batch=>batch.input.canvasIntake.entries.some(entry=>selected.has(materialPathKey(entry.relativePath)))))
+     throw service.editError('所选图片已在原范围，请刷新后选择待纳入图片',409);
+   }
    const entries=[];
    for(const {filePath,...file} of files){
-    const businessState=labels.get(file.relativePath)??file.businessState;
-    entries.push({id:randomUUID(),sourcePath:filePath,filePath,...file,...(businessState?{businessState}:{}),...await checkedFile(filePath,directory)});
+    const chosen=selected?.get(materialPathKey(file.relativePath));
+    if(selected&&!chosen)continue;
+    const businessState=chosen?.businessState??labels.get(file.relativePath)??file.businessState;
+    const observed=await checkedMaterialFile(service,filePath,directory);
+    if(chosen&&chosen.sha256!==observed.sha256)throw service.editError('所选文件版本已变化，请刷新待纳入图片后重新核对',409);
+    entries.push({id:randomUUID(),sourcePath:filePath,filePath,...file,...(businessState?{businessState}:{}),...observed});
    }
+   if(selected&&entries.length!==selected.size)throw service.editError('所选文件已移出原范围，请刷新后重新核对',409);
    const latestProject=await readProject(id),latestBatch=batchFor(latestProject,operationId);
    const latest=latestBatch?.input.canvasIntake??previews.get(idKey);
    if(latest&&(latestBatch||latest.expiresAt>Date.now())){
@@ -192,6 +211,11 @@ export function createCanvasBatchImages(service){
     if(!batch){
      if(!projectId&&!creating)throw service.editError('原操作标识已对应其他工程，请重新核对',409);
      if(preview.request.pageId)service.pageFor(project,preview.request.pageId);
+     if(preview.request.selectedFiles){
+      const group=canvasFolderScope(project,preview.source.directory),selected=new Set(preview.entries.map(entry=>materialPathKey(entry.relativePath)));
+      if(!group.length||group.some(batch=>batch.input.canvasIntake.entries.some(entry=>selected.has(materialPathKey(entry.relativePath)))))
+       throw service.editError('素材目录或已登记的范围已变化，请刷新后重新选择待纳入图片',409);
+     }
      const {expiresAt,...plan}=preview;
      const sourceKind=plan.source.kind==='folder'?'folder':'files';
      const entries=plan.entries.map(({id,name,relativePath,businessState})=>({id,name,relativePath,size:0,...(businessState?{businessState}:{})}));
@@ -204,7 +228,7 @@ export function createCanvasBatchImages(service){
     let saveError;
     for(const [index,entry] of plan.entries.entries()){
      if(batch.items[index].status!=='pending')continue;
-     try{await processCanvasImageImportItem(service,id,batch,entry,()=>loadEntry(plan,entry));saveError=null;}
+     try{await processCanvasImageImportItem(service,id,batch,entry,()=>loadEntry(plan,entry,project,batch));saveError=null;}
      catch(error){saveError=error;}
     }
     if(saveError)throw saveError;
@@ -219,7 +243,7 @@ export function createCanvasBatchImages(service){
     const batch=batchFor(project,operationId),plan=batch?.input.canvasIntake,entry=plan?.entries.find(entry=>entry.id===itemId);
     if(!entry)throw service.editError('未找到原批次成员',404);
     if(materialsDirectory!==undefined&&plan.source.kind!=='attachments'&&!entry.attachment)throw service.editError('本机原图按原文件位置重试');
-    await processCanvasImageImportItem(service,id,batch,entry,()=>loadEntry(plan,entry,materialsDirectory));
+    await processCanvasImageImportItem(service,id,batch,entry,()=>loadEntry(plan,entry,project,batch,materialsDirectory));
     return {plan,project,batch};
    });
    return view(operationId,result.plan,result.project,result.batch);

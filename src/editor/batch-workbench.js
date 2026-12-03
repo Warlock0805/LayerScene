@@ -2,9 +2,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import {lstat,mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,extname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {availableSourceBytes,imageInput,localPath,saveAttachment,sourceDirectory,validId,validateCanvasImageName} from './canvas-sources.js';
+import {availableSourceBytes,folderImages,imageInput,localPath,saveAttachment,sourceDirectory,validId,validateCanvasImageName} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
-import {folderImages} from './canvas-batch-images.js';
 import {checkedBusinessState} from './batch-image-import.js';
 
 const recordDirectory='.layerscene-batches';

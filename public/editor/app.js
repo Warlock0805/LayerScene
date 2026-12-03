@@ -1,6 +1,7 @@
 import { initAssetsManagement } from './assets-management.js';
 import { initCanvasBatchOverview } from './canvas-batch-overview.js';
 import { initProjectBatchAttachment } from './project-batch-attachment.js';
+import { initProjectStyleSample } from './project-style-sample.js';
 import { initCanvasComponentBatches } from './canvas-component-batches.js';
 import { initDataLocationSettings } from './data-location-settings.js';
 import { initProductionExperience } from './production-experience.js';
@@ -433,6 +434,7 @@ function openImageDeletion(kind,id,refresh){
 for(const [id,kind,mode] of [['batch-delete-pages','page','delete'],['batch-purge-pages','page','purge'],['batch-restore-pages','page','restore'],['batch-delete-components','version','delete']])$('#'+id).onclick=()=>run(async()=>{if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');await batchDeleter.open(kind,mode);});
 function base(){return `/api/projects/${project.id}`;}
 function markDirty(value){dirty=value;$('#save-state').textContent=value?'有未保存的修改':'已保存';}
+const projectStyleSample=initProjectStyleSample({api:rawApi,getProject:()=>project,getPage:currentPage});
 const projectBatchAttachment=initProjectBatchAttachment({api:rawApi,getProject:()=>project,getPage:currentPage,
  canOpen:()=>{
   if(pending||dragging||inlineEditor){notice('请完成当前画布编辑后再打开旧批次。','error');return false;}
@@ -738,8 +740,12 @@ function renderCanvasMaterials(page){
  state.hidden=!page.businessState;state.textContent=page.businessState?`业务状态 · ${page.businessState}`:'';
  const paths=canvasPageSources(project,page.id);
  sources.hidden=!paths.length;
- sources.replaceChildren(...paths.map(({filePath,sourcePath,sha256})=>{
-  const item=document.createElement('li');item.textContent=`${filePath}${sourcePath===filePath?'':`（聊天原件 ${sourcePath}）`} · SHA-256 ${sha256}`;return item;
+ sources.replaceChildren(...paths.map(({filePath,sourcePath,sha256,originalPath,candidatePath,availability})=>{
+  const item=document.createElement('li');
+  const status={missing:'原文件缺失',changed:'原文件已变化',unreadable:'原文件无法读取',unverified:'缺少原文件摘要'};
+  item.textContent=originalPath?`${filePath??candidatePath}（${status[availability]??'迁移时摘要一致'} · 原登记 ${originalPath}） · SHA-256 ${sha256}`:
+   `${filePath}${sourcePath===filePath?'':`（聊天原件 ${sourcePath}）`} · SHA-256 ${sha256}`;
+  return item;
  }));
 }
 $('#canvas-materials-save').onclick=async()=>{
@@ -760,6 +766,7 @@ function render(){
   const page=currentPage(),stage=$('#stage');stage.style.width=`${page.width}px`;stage.style.height=`${page.height}px`;applyZoom();$('#page-size').textContent=`${page.name} · ${page.width} × ${page.height} 像素`;stage.replaceChildren();$('#layer-list').replaceChildren();
   projectReuseButton.hidden=!canvasAddress;
   projectBatchAttachment.render();
+  projectStyleSample.render();
   if(projectReuseLocation&&(projectReuseLocation.projectId!==project.id||projectReuseLocation.pageId!==page.id))closeProjectReuse();
   if(pageRename&&(pageRename.projectId!==project.id||pageRename.pageId!==page.id))closePageRename();
   const source=pageSourceImage(project,page.id),choosing=imageEntry?.projectId===project.id&&imageEntry.pageId===page.id;

@@ -60,11 +60,13 @@ import {createCanvasComponentBatches} from './canvas-component-batches.js';
 import {createCanvasAssembly} from './canvas-assembly.js';
 import {createCanvasBatchLayout} from './canvas-batch-layout.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
+import {createCanvasMaterialRelocation} from './canvas-material-relocation.js';
 import {createBatchWorkbench} from './batch-workbench.js';
 import {createBatchWorkbenchExecution} from './batch-workbench-execution.js';
 import {createProjectCanvasReuse} from './project-canvas-reuse.js';
 import {createProjectBatchAttachments} from './project-batch-attachments.js';
 import {createProjectComponentRestoration} from './project-component-restoration.js';
+import {createProjectStyleSample} from './project-style-sample.js';
 import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
 import {createBatchWorkbenchComponentAssets} from './batch-workbench-component-assets.js';
 import {createBatchWorkbenchLayout} from './batch-workbench-layout.js';
@@ -93,6 +95,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasComponentProduction=createCanvasComponentProduction(service,canvasComponents,componentProductionSkillDirectory);
   const canvasAssembly=createCanvasAssembly(service,canvasComponents,canvasComponentProduction);
   const canvasBatchImages=createCanvasBatchImages(service);
+  const canvasMaterialRelocation=createCanvasMaterialRelocation(service);
   const canvasRestyles=createCanvasRestyles(service,canvasFilePreviews);
   const canvasSkillResults=createCanvasSkillResults(service,canvasComponents,canvasComponentProduction,canvasRestyles);
   const canvasBatchRestyles=createCanvasBatchRestyles(service,canvasRestyles,canvasBatchImages);
@@ -102,6 +105,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   root=service.root;
   const batchWorkbench=createBatchWorkbench(service,join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.batch-workbench'));
   const batchWorkbenchStyle=createBatchWorkbenchStyle(service,batchWorkbench,canvasRestyles);
+  const projectStyleSample=createProjectStyleSample(service,batchWorkbench);
   const batchWorkbenchResume=createBatchWorkbenchResume(service,batchWorkbench,canvasRestyles,canvasComponentProduction);
   const workbenchComponentAssets=createBatchWorkbenchComponentAssets(service,batchWorkbench,batchWorkbenchResume,canvasComponentProduction);
   const workbenchLayout=createBatchWorkbenchLayout(service,batchWorkbench,batchWorkbenchResume,workbenchComponentAssets);
@@ -1323,6 +1327,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/canvas-batch-export.js']='canvas-batch-export.js';
       staticFiles['/canvas-batch-overview.js']='canvas-batch-overview.js';
       staticFiles['/project-batch-attachment.js']='project-batch-attachment.js';
+      staticFiles['/project-style-sample.js']='project-style-sample.js';
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
       staticFiles['/batch-workbench-style.js']='batch-workbench-style.js';
       staticFiles['/batch-workbench-restyle.js']='batch-workbench-restyle.js';
@@ -1689,13 +1694,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname==='/api/canvas/single-image'&&req.method==='POST')return send(200,await importSingleCanvasImage(service,body));
       if(url.pathname==='/api/canvas/image-batches/prepare'&&req.method==='POST')return send(200,await canvasBatchImages.prepare(body));
-      const canvasBatchEntry=url.pathname.match(/^\/api\/canvas\/image-batches\/([^/]+)(?:\/(start|retry))?$/);
+      const canvasBatchEntry=url.pathname.match(/^\/api\/canvas\/image-batches\/([^/]+)(?:\/(start|retry|relocate-preview|relocate))?$/);
       if(canvasBatchEntry){
         const [,operationId,action]=canvasBatchEntry;
         if(!action&&req.method==='GET')return send(200,await canvasBatchImages.state({operationId,projectId:url.searchParams.get('projectId')}));
+        if(action==='relocate-preview'&&req.method==='POST')return send(200,await canvasMaterialRelocation.preview({...body,operationId}));
+        if(action==='relocate'&&req.method==='POST')return send(200,await canvasMaterialRelocation.relocate({...body,operationId}));
         if(action&&req.method==='POST')return send(200,await canvasBatchImages[action]({...body,operationId}));
       }
-      const workbenchStyle=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/style(?:\/(propose|approve|begin|return|revise|review|lock|sync))?$/);
+      const workbenchStyle=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/style(?:\/(propose|approve|begin|return|revise|review|lock|sync|reuse))?$/);
       const workbenchRestyle=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/restyle(?:\/(bind|select|begin|recover|issue|adopt|reuseBase|resolveIssue|share))?$/);
       if(workbenchRestyle){
         const [,id,action]=workbenchRestyle;
@@ -1812,6 +1819,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/local-folders/open'&&req.method==='POST')return send(200,await openLocalFolder(service.root,body,openDirectory));
       if(url.pathname==='/api/projects'&&req.method==='GET') return send(200,await service.list({includeDeleted:url.searchParams.get('includeDeleted')==='1'}));
       if(url.pathname==='/api/projects'&&req.method==='POST') return send(201,await service.create(body));
+      const projectSample=url.pathname.match(/^\/api\/projects\/([^/]+)\/style-sample$/);
+      if(projectSample){
+        if(req.method==='GET')return send(200,await projectStyleSample.read(projectSample[1],url.searchParams.get('pageId')));
+        if(req.method==='POST')return send(200,await projectStyleSample.create(projectSample[1],body));
+      }
       const batchAttachment=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-attachments(?:\/(preview|apply|select-layout))?$/);
       if(batchAttachment){
         const [,id,action]=batchAttachment;

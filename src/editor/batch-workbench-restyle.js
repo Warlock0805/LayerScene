@@ -234,6 +234,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   return inspect(await workbench.updateWorkflow(id,async record=>{
    const reference=mode==='current'?referenceFor(record,referenceId):null;
    if(reference&&!reference.remaining.items.length)throw fail('本次授权在样图阶段交付。');
+   if(reference&&reference.remaining.limit===0)throw fail('本次风格范围的新增生图额度为零。请选择采用已有审核成果。');
    const existing=runs(record).find(run=>reference?run.reference?.id===reference.id:!run.reference&&samePath(run.manifestPath,manifestPath));
    if(existing){
     if(!samePath(existing.manifestPath,manifestPath))throw fail('该余图授权已绑定另一份原清单，请沿原记录继续。');
@@ -587,7 +588,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
 
  async function executionGrant(record,approvalId,afterAdoptionId){
   const reference=latestReference(record);
-  if(reference?.id!==approvalId||!reference.remaining.items.length)return null;
+  if(reference?.id!==approvalId||!reference.remaining.items.length||reference.remaining.limit===0)return null;
   let {items}=reference.remaining;
   const run=currentRun(record);
   if(afterAdoptionId){

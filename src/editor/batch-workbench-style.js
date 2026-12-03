@@ -219,53 +219,87 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
   });
  }
 
+ async function syncEvidence(record,active,input){
+  const approval=requireApproval(active);
+  if(!active.original&&active.calls.length)throw error('请沿原单图探索记录回接已登记的调用。');
+  await readBound(approval.source,imageLimit,record.scope.sourceRoot);
+  if(approval.reference)await readBound(approval.reference,imageLimit);
+  const evidence=await restyles.sampleEvidence({recordPath:input.manifestPath,stem:input.stem,sourceSha256:approval.source.sha256});
+  const original={kind:'change-ui-style',manifestPath:evidence.recordPath,stem:evidence.stem,mode:input.mode,version:evidence.version,
+   direction:evidence.direction,reference:evidence.reference,prompt:evidence.prompt,status:evidence.status};
+  if(approval.reference&&approval.reference.sha256!==original.reference.sha256)
+   throw error('原清单的风格参考与本次已确认的参考图版不符。');
+  if(active.original&&['manifestPath','stem','mode','version'].some(key=>active.original[key]!==original[key]))
+   throw error('该授权已绑定另一原制作记录，请保留已有调用并在工作台确认新探索。');
+  const charged=evidence.calls.filter(call=>!['exact_copy','deterministic_geometry'].includes(call.plan?.method)).length;
+  if(input.mode==='current'){
+   if(!active.original&&evidence.callCount)throw error('本次试做须在原清单首个调用前绑定，已有结果可按原记录接续。');
+   const budget=[evidence.budget?.batch_limit,evidence.budget?.page_limit,evidence.pageLimit];
+   if(!approval.reference||approval.instructions!==evidence.direction||evidence.decisions.layout!=='in_place'||
+    evidence.decisions.target!=='keep'||evidence.decisions.language!=='original'||evidence.itemCount!==1||evidence.callCount!==evidence.calls.length||
+    budget.some(limit=>!Number.isInteger(limit)||limit<1||limit>approval.limit)||charged>Math.min(...budget)||
+    evidence.calls.some(call=>call.version!==evidence.version||!(Date.parse(call.createdAt)>=Date.parse(approval.confirmedAt))||
+     call.styleReference&&call.styleReference.sha256!==approval.reference.sha256))
+    throw error('原清单的样图、方向、需求版本、调用时间或额度超出本次授权，请沿原记录核对。');
+   original.limit=Math.min(...budget);
+  }else if(!evidence.calls.some(call=>call.image))throw error('已有清单缺少可核对的样图候选。');
+  if(active.calls.some(prior=>!evidence.calls.some(call=>call.id===prior.id)))throw error('原清单缺少已经登记的调用，请核对原记录。');
+  const calls=evidence.calls.map(call=>({...call,skillStatus:call.status,
+   status:['submitted','generating'].includes(call.status)?'awaiting-result':call.status}));
+  const candidates=evidence.calls.filter(call=>call.image).map(call=>({
+   id:restyleId([active.id,original.manifestPath,original.stem,call.id]),callId:call.id,image:call.image,
+   origin:original.kind,status:call.files?'qualified':call.issue?'needs-review':call.status,
+   ...(call.files?{files:call.files}:{}),...(call.issue?{issue:call.issue}:{})
+  }));
+  if(record.projectStyleSample)for(const candidate of candidates){
+   const prior=active.candidates.find(row=>row.id===candidate.id&&row.image.sha256===candidate.image.sha256);
+   candidate.pinnedPath=prior?.pinnedPath??await keepImage(record,await candidateBytes(record,candidate),candidate.image.sha256);
+  }
+  const used=input.mode==='current'?charged:0;
+  if(isDeepStrictEqual({original,calls,candidates,used},{original:active.original,calls:active.calls,candidates:active.candidates,used:active.used}))return false;
+  Object.assign(active,{original,calls,candidates,used});
+  return true;
+ }
+
  async function sync(id,input){
   fields(input,['explorationId','manifestPath','stem','mode']);
   if(!['current','reuse'].includes(input.mode))throw bad('请选择本次制作或已有成果，并核对原清单与页面。');
+  return mutate(id,record=>syncEvidence(record,requireCurrent(record,input.explorationId),input));
+ }
+
+ async function reuse(id,input){
+  fields(input,['operationId','itemId','sourceId','manifestPath','stem']);
+  const {operationId,itemId,sourceId,stem}=input;
+  if(!validId(operationId)||!validId(itemId)||!validId(sourceId))throw bad('请选择代表界面及原换风格清单。');
+  const manifestPath=localPath(service,input.manifestPath);
   return mutate(id,async record=>{
-   const active=requireCurrent(record,input.explorationId),approval=requireApproval(active);
-   if(!active.original&&active.calls.length)throw error('请沿原单图探索记录回接已登记的调用。');
-   await readBound(approval.source,imageLimit,record.scope.sourceRoot);
-   if(approval.reference)await readBound(approval.reference,imageLimit);
-   const evidence=await restyles.sampleEvidence({recordPath:input.manifestPath,stem:input.stem,sourceSha256:approval.source.sha256});
-   const original={kind:'change-ui-style',manifestPath:evidence.recordPath,stem:evidence.stem,mode:input.mode,version:evidence.version,
-    direction:evidence.direction,reference:evidence.reference,prompt:evidence.prompt,status:evidence.status};
-   if(approval.reference&&approval.reference.sha256!==original.reference.sha256)
-    throw error('原清单的风格参考与本次已确认的参考图版不符。');
-   if(active.original&&['manifestPath','stem','mode','version'].some(key=>active.original[key]!==original[key]))
-    throw error('该授权已绑定另一原制作记录，请保留已有调用并在工作台确认新探索。');
-   const charged=evidence.calls.filter(call=>!['exact_copy','deterministic_geometry'].includes(call.plan?.method)).length;
-   if(input.mode==='current'){
-    if(!active.original&&evidence.callCount)throw error('本次试做须在原清单首个调用前绑定，已有结果可按原记录接续。');
-    const budget=[evidence.budget?.batch_limit,evidence.budget?.page_limit,evidence.pageLimit];
-    if(!approval.reference||approval.instructions!==evidence.direction||evidence.decisions.layout!=='in_place'||
-     evidence.decisions.target!=='keep'||evidence.decisions.language!=='original'||evidence.itemCount!==1||evidence.callCount!==evidence.calls.length||
-     budget.some(limit=>!Number.isInteger(limit)||limit<1||limit>approval.limit)||charged>Math.min(...budget)||
-     evidence.calls.some(call=>call.version!==evidence.version||!(Date.parse(call.createdAt)>=Date.parse(approval.confirmedAt))||
-      call.styleReference&&call.styleReference.sha256!==approval.reference.sha256))
-     throw error('原清单的样图、方向、需求版本、调用时间或额度超出本次授权，请沿原记录核对。');
-    original.limit=Math.min(...budget);
-   }else if(!evidence.calls.some(call=>call.image))throw error('已有清单缺少可核对的样图候选。');
-   if(active.calls.some(prior=>!evidence.calls.some(call=>call.id===prior.id)))throw error('原清单缺少已经登记的调用，请核对原记录。');
-   const calls=evidence.calls.map(call=>({...call,skillStatus:call.status,
-    status:['submitted','generating'].includes(call.status)?'awaiting-result':call.status}));
-   const candidates=evidence.calls.filter(call=>call.image).map(call=>({
-    id:restyleId([active.id,original.manifestPath,original.stem,call.id]),callId:call.id,image:call.image,
-    origin:original.kind,status:call.files?'qualified':call.issue?'needs-review':call.status,
-    ...(call.files?{files:call.files}:{}),...(call.issue?{issue:call.issue}:{})
-   }));
-   const used=input.mode==='current'?charged:0;
-   if(isDeepStrictEqual({original,calls,candidates,used},{original:active.original,calls:active.calls,candidates:active.candidates,used:active.used}))return false;
-   Object.assign(active,{original,calls,candidates,used});
+   const section=state(record),prior=section.explorations.find(row=>row.id===operationId);
+   if(prior){
+    const originalPath=prior.original?.manifestPath;
+    if(prior.original?.mode!=='reuse'||prior.approval.source.itemId!==itemId||prior.approval.source.sourceId!==sourceId||
+     prior.original.stem!==stem||originalPath!==manifestPath&&originalPath!==await realpath(manifestPath).catch(()=>null))
+     throw error('该操作标识已关联另一原制作记录。');
+    return false;
+   }
+   if(hasOpenCall(current(record)))throw error('仍有样图调用等待核对，请先回接原请求。');
+   const source=await sourceFor(record,itemId,sourceId);
+   const proposal={selection:'manual',source,reference:null,instructions:'沿用已登记的换风格成果',limit:0,stop:['核对原候选后采用']};
+   const active={id:operationId,proposal,approval:{...proposal,confirmedAt:now()},used:0,calls:[],candidates:[],revisions:[]};
+   await syncEvidence(record,active,{manifestPath,stem,mode:'reuse'});
+   active.proposal.instructions=active.approval.instructions=active.original.direction;
+   (record.sampleStyle??=section).explorations.push(active);
+   section.pendingReference=null;
    return true;
   });
  }
 
  async function remainingFor(record,sampleId,remainingItemIds,limit){
+  const reuseOnly=Boolean(record.projectStyleSample)&&limit===0;
   if(!Array.isArray(remainingItemIds)||remainingItemIds.length>record.items.length||remainingItemIds.some(id=>!validId(id)||id===sampleId)||
    new Set(remainingItemIds).size!==remainingItemIds.length||!Number.isSafeInteger(limit)||limit<0||
-   !remainingItemIds.length&&limit!==0||remainingItemIds.length&&limit<remainingItemIds.length)
-   throw bad('请核对余图范围。仅交付样图时余图为零，选择余图时至少为每页确认一次调用。');
+   !remainingItemIds.length&&limit!==0||!reuseOnly&&remainingItemIds.length&&limit<remainingItemIds.length)
+   throw bad(record.projectStyleSample?'请核对余图范围。采用已有审核成果时额度为零，开展制作时至少为每页确认一次调用。':
+    '请核对余图范围。仅交付样图时余图为零，选择余图时至少为每页确认一次调用。');
   const items=[];
   for(const itemId of remainingItemIds){
    const item=record.items.find(row=>row.id===itemId);
@@ -278,7 +312,8 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
    if(!ready)throw error(`余图「${item.name}」需要核对已登记文件版本。`);
    items.push(ready);
   }
-  return {items,limit,stop:items.length?remainingStop:['已采用样图后交付']};
+  const stop=!items.length?['已采用样图后交付']:reuseOnly?['采用已有审核成果，需生图时另行确认额度']:remainingStop;
+  return {items,limit,stop};
  }
 
  async function candidateBytes(record,candidate){
@@ -337,7 +372,7 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
   });
  }
 
- return {read:async id=>view(await workbench.read(id)),propose,approve,begin,return:returned,revise,sync,review,lock,
+ return {read:async id=>view(await workbench.read(id)),propose,approve,begin,return:returned,revise,sync,reuse,review,lock,
   async inputReference(id,explorationId){
    const batch=await workbench.read(id),reference=state(batch).explorations.find(row=>row.id===explorationId)?.proposal.reference;
    if(!reference)throw error('未找到该提案已登记的参考图。',404);

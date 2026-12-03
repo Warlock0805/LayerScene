@@ -12,7 +12,7 @@ import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, rest
 import { mkdir, mkdtemp, readFile, writeFile, rename, readdir, stat, rm } from 'node:fs/promises';
 import { renameSync, existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { placeVersion, placeImportedVersion } from './version-reuse.js';
@@ -735,6 +735,12 @@ export class ProjectService {
       project.canvasSkillResults=copy(canvasSkillResults);
       project.canvasMaterialsDirectory=bindingChange.canvasMaterialsDirectory;
     };
+    const canvasMaterialRelocation=bindingChange?.canvasMaterialRelocation;
+    const applyMaterialRelocation=canvasMaterialRelocation&&(project=>{
+      (project.imageImport.materialRelocations??=[]).push(copy(canvasMaterialRelocation));
+      if(!project.canvasMaterialsDirectory||!relative(project.canvasMaterialsDirectory,canvasMaterialRelocation.fromDirectory))
+        project.canvasMaterialsDirectory=canvasMaterialRelocation.directory;
+    });
     const applyComponentList=componentList&&(project=>{
       project.referencePlanning=componentList.referencePlanning;
       if(componentList.continuousCreation)project.continuousCreation=componentList.continuousCreation;
@@ -770,6 +776,7 @@ export class ProjectService {
     else if(applyPageLayout)applyPageLayout(p);
     else if(bindingChange?.canvasBatchAttachments)p.canvasBatchAttachments=copy(bindingChange.canvasBatchAttachments);
     else if(canvasSkillResults)applyCanvasSkillResults(p);
+    else if(applyMaterialRelocation)applyMaterialRelocation(p);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
     const verify=expectedRevision!==undefined&&!bindingChange;
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
@@ -810,6 +817,7 @@ export class ProjectService {
             else if(applyPageLayout){this.history.record(current);applyPageLayout(current);}
             else if(bindingChange.canvasBatchAttachments)current.canvasBatchAttachments=p.canvasBatchAttachments;
             else if(canvasSkillResults)applyCanvasSkillResults(current);
+            else if(applyMaterialRelocation)applyMaterialRelocation(current);
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;
           }else if(verify){assertCurrent();renameSync(temp,destination);}

@@ -10,7 +10,7 @@ import {createArtRevisions} from './batch-workbench-art-revisions.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>sha(JSON.stringify(value));
-function stableId(...parts){
+export function stableId(...parts){
  const hash=digest(parts);
  return `${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-8${hash.slice(17,20)}-${hash.slice(20,32)}`;
 }
@@ -416,6 +416,11 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   return {version:metadata,layout,source:{...source,url:`${url}/source`},assets:assets.map(asset=>({...asset,url:`${url}/assets/${asset.versionId}`}))};
  }
 
+ async function readEditableVersion(id,itemId,versionId){
+  const {record,version}=await lookup(id,itemId,versionId);
+  return {version,assetBytes:asset=>storedBytes(record,asset)};
+ }
+
  async function image(id,itemId,versionId,assetId){
   const {record,version}=await lookup(id,itemId,versionId);
   const asset=assetId?version.assets.find(asset=>asset.versionId===assetId):version.source;
@@ -430,5 +435,5 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
  }
 
  const artRevisions=createArtRevisions({service,workbench,storedBytes,savedProject,freeze,selectVersion,stableId,view,baseFor});
- return {read,snapshot,image,list,save,confirm,projectPages,attach,storedBytes,artRevisions};
+ return {read,snapshot,image,list,save,confirm,projectPages,attach,storedBytes,artRevisions,readEditableVersion};
 }

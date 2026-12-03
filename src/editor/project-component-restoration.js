@@ -1,0 +1,286 @@
+import {createHash} from 'node:crypto';
+import {readdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import {imageLimit,readSource,textLimit,validId} from './canvas-sources.js';
+import {selectedProjectLayout,storeVerifiedProjectFile} from './project-batch-attachments.js';
+import {restorationTextLayer,stableId} from './batch-workbench-layout.js';
+import {observedPlacement,sourceToCanvas} from './canvas-assembly.js';
+import {pngSize} from './png.js';
+
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const pngDigest=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
+const base='/api/canvas/component-restoration';
+
+export function createProjectComponentRestoration(service,observations,reuse,components,{production,attachments}){
+ const error=(message,status=409)=>service.editError(message,status);
+ function scope({projectId,pageId,sourceVersionId,componentRevision}){
+  if(![projectId,pageId,sourceVersionId,componentRevision].every(validId))throw error('请选择当前界面、图版和清单修订。',400);
+  return {projectId,pageId,sourceVersionId,componentRevision};
+ }
+ const directory=({projectId,pageId,sourceVersionId,componentRevision})=>
+  join(service.directory(projectId),'reviewed-components',pageId,sourceVersionId,componentRevision);
+ const query=input=>new URLSearchParams(input);
+ async function assetBytes(target,digest){
+  const path=directory(target);
+  const bytes=await readSource(service,join(path,digest+'.png'),imageLimit,path);
+  if(sha(bytes)!==digest)throw error('工程内已采用的 PNG 摘要已变化，请核对原复用回执。');
+  return bytes;
+ }
+ async function recorded(target){
+  const path=directory(target);
+  const names=await readdir(path).catch(cause=>{if(cause.code!=='ENOENT')throw cause;return [];});
+  const records=await Promise.all(names.filter(name=>name.endsWith('.json')&&validId(name.slice(0,-5))).map(async name=>
+   JSON.parse(await readSource(service,join(path,name),textLimit,path))));
+  return records.sort((a,b)=>a.claimedAt.localeCompare(b.claimedAt)||a.requestId.localeCompare(b.requestId));
+ }
+
+ async function reconnect(batchId,requestId,{request,reused}){
+  if(!reused||!request.projectTarget?.revisionId)return;
+  const {projectTarget,listEntryId,claimedAt}=request;
+  const target=scope({...projectTarget,componentRevision:projectTarget.revisionId});
+  const path=directory(target);
+  return service.candidateOperation(target.projectId,async()=>{
+   await reuse.projectSource(projectTarget);
+   const previous=(await recorded(target)).find(record=>record.requestId===requestId);
+   if(previous){
+    for(const asset of previous.assets)await assetBytes(target,asset.sha256);
+    return previous;
+   }
+   const {pages:[page]}=await components.read(batchId,{listEntryId});
+   const assets=[];
+   for(const {componentId,artifactId,sha256} of reused){
+    const {asset,bytes}=await components.delivery(batchId,{listEntryId,componentId,artifactId},{verifiedPage:page});
+    if(sha(bytes)!==sha256)throw error(`${componentId} 原审核 PNG 的摘要已变化。`);
+    pngSize(bytes);
+    await storeVerifiedProjectFile(service,path,sha256+'.png',bytes);
+    assets.push({componentId,artifactId,sha256,path:asset.path,recordPath:asset.recordPath,review:asset.review,
+     originalRequestId:asset.requestId,attemptId:asset.attemptId});
+   }
+   const record={batchId,itemId:request.itemId,listEntryId,requestId,approvalId:request.approvalId,claimedAt,
+    sourceSha256:projectTarget.sourceSha256,listSha256:projectTarget.listSha256,assets};
+   await storeVerifiedProjectFile(service,path,requestId+'.json',Buffer.from(JSON.stringify(record)));
+   return record;
+  });
+ }
+
+ async function image(input){
+  const target=scope(input),{sha256}=input;
+  if(!pngDigest(sha256))throw error('请选择原界面已采用的 PNG。',400);
+  service.pageFor(await service.readCanvasProject(target.projectId),target.pageId);
+  if(!(await recorded(target)).some(record=>record.assets.some(asset=>asset.sha256===sha256)))
+   throw error('此 PNG 暂未回接到所选界面和清单。',404);
+  return assetBytes(target,sha256);
+ }
+
+ async function inspect(input){
+  const target=scope(input),prepared=await observations.prepare(target),{source,list,listFileStatus}=prepared;
+  const originals=listFileStatus==='verified'?await reuse.sourcePages(prepared):[];
+  const saved=(await recorded(target)).filter(record=>record.sourceSha256===source.sha256&&record.listSha256===list.listSha256);
+  const executions=new Map(originals.flatMap(({record})=>(record.chatExecution??[]).filter(entry=>{
+   const frozen=entry.scope?.projectTarget;
+   return frozen?.projectId===target.projectId&&frozen.pageId===target.pageId&&frozen.sourceVersionId===source.id&&
+    frozen.revisionId===list.id;
+  }).map(entry=>[entry.requestId,entry])));
+  const verified=new Map();
+  const members=await Promise.all(list.rows.map(async row=>{
+   const origin=originals.flatMap(({record,page})=>{
+    const found=page.members.find(member=>member.id===row.id);
+    if(!found)return [];
+    return [{batchId:record.id,itemId:page.itemId,listEntryId:page.listEntryId,name:record.name,
+     status:found.status,reason:found.reason,artifacts:found.artifacts.map(asset=>{
+      const decision=found.decisions.find(value=>value.artifactId===asset.id);
+      return {id:asset.id,kind:asset.kind,path:asset.path,recordPath:asset.recordPath,reason:asset.reason,
+       sha256:asset.sha256,imageUrl:asset.imageUrl,decision};
+     })}];
+   });
+   const history=saved.flatMap(({assets,...record})=>assets.filter(asset=>asset.componentId===row.id).map(asset=>{
+    const receipt=executions.get(record.requestId);
+    return {...record,...asset,receiptStatus:receipt?.status,imageUrl:`${base}/image?${query({...target,sha256:asset.sha256})}` };
+   }));
+   const adopted=history.at(-1);
+   const failed=[...executions.values()].findLast(entry=>entry.scope.componentIds.includes(row.id)&&['failed','rejected'].includes(entry.status));
+   let reason=failed?.reason??(failed?.status==='rejected'?'宿主拒绝发送原复用请求。':null)??origin.find(value=>value.reason)?.reason??null;
+   const reviewed=origin.some(value=>['pending-review','adopted'].includes(value.status)&&
+    value.artifacts.some(asset=>asset.kind==='qualified'&&asset.decision?.verdict!=='reject'));
+   let status=reviewed?'reviewed':
+    origin.some(value=>value.status==='pending-review')?'candidate':
+    origin.some(value=>value.status==='unverified')?'invalid':
+    origin.some(value=>value.status==='failed')?'needs-attention':'pending';
+   if(failed)status='needs-attention';
+   if(listFileStatus!=='verified'){status='invalid';reason='当前清单原字节待核对。';}
+   if(adopted){
+    if(!verified.has(adopted.sha256))verified.set(adopted.sha256,assetBytes(target,adopted.sha256).then(()=>null,cause=>cause.message));
+    const failure=await verified.get(adopted.sha256);
+    status=failure?'invalid':'adopted';
+    reason=failure??reason;
+   }
+   return {id:row.id,name:row.name,status,reason,adopted,history,origin};
+  }));
+  return {target,prepared,originals,members};
+ }
+
+ function savedLayout({originals,target,prepared:{list,source}},selected){
+  for(const {record,itemId} of originals){
+   const page=record.pageRestorations?.find(item=>item.itemId===itemId);
+   const version=page?.versions.find(value=>value.id===page.confirmedVersionId);
+   if(version?.source.sha256!==source.sha256||version.list?.sha256!==list.listSha256||version.missing?.length||
+    !selected.every(item=>version.members?.some(member=>member.id===item.row.id&&member.assetSha256===item.sha256)))continue;
+   return {version,batchId:record.id,itemId,pageId:target.pageId};
+  }
+  return null;
+ }
+
+ async function proposal(inspected){
+  const {target,members,originals,prepared:{source,list,listStatus,listFileStatus}}=inspected;
+  const project=await service.readCanvasProject(target.projectId),page=service.pageFor(project,target.pageId);
+  const choices=structuredClone(page.canvasLayoutVersions??{current:'manual',parked:{}});
+  const {width,height}=choices.parked.manual??page,design={width,height};
+  const {runs}=await production.state(target),missing=[],selected=[];
+  const boxFor=id=>list.observations.find(observation=>observation.componentId===id)?.referenceBBox;
+  for(const [index,row] of list.rows.entries()){
+   const member=members[index],local=member.status==='adopted'?member.adopted:null;
+   const direct=runs.flatMap(run=>run.authorityError?[]:run.members.filter(value=>value.componentId===row.id&&value.status==='qualified')
+    .flatMap(value=>value.artifacts.filter(asset=>asset.kind==='qualified').map(asset=>({...asset,requestId:run.requestId})))).at(-1);
+   const asset=local??direct;
+   const referenceBBox=boxFor(row.id);
+   if(!asset){
+    missing.push({componentId:row.id,name:row.name,reason:member.reason??(member.status==='reviewed'?
+     '原审核 PNG 可用，请先在此界面确认复用范围。':'等待必要组件通过原审核。')});
+    continue;
+   }
+   selected.push({row,referenceBBox,sha256:asset.sha256,artifactId:local?.artifactId??direct.id,requestId:asset.requestId,local,index});
+  }
+  const saved=missing.length?null:savedLayout(inspected,selected);
+  if(!saved){
+   for(const {row,referenceBBox} of selected){
+    if(!referenceBBox)missing.push({componentId:row.id,name:row.name,reason:'请在原图上核对并保存摆放位置。'});
+   }
+  }
+  if(listFileStatus!=='verified'||!list.rows.length)
+   missing.push({name:'组件清单',reason:listFileStatus==='verified'?'此清单没有需要装配的独立组件。':'当前清单原字节待核对。'});
+  if(listStatus!=='current')missing.push({name:'组件清单',reason:'此处显示历史修订，请打开当前修订生成还原稿。'});
+  const sourceTexts=originals.find(({page})=>page.ordinaryTexts.length)?.page.ordinaryTexts??[];
+  const texts=list.ordinaryTexts.length?list.ordinaryTexts.map((item,index)=>{
+   const old=sourceTexts[index],matches=old?.content===item.content&&old.classification===item.classification;
+   return matches?{...old,...item}:item;
+  }):sourceTexts;
+  const issues=[...missing];
+  if(!saved){
+   issues.push({name:'图层顺序',reason:'初排按清单顺序放置图片，请在画布核对层序。'});
+   for(const [index,item] of texts.entries()){
+    const name=item.content||'待识别文字';
+    if(!item.referenceBBox||!item.content)issues.push({textIndex:index,name,reason:'文字内容或位置待核对。'});
+    else if(item.classification==='uncertain'||!item.purpose||!item.evidence||
+     restorationTextLayer(target.projectId,item,index,sourceToCanvas(design,source)).restorationText.missingStyle.length)
+     issues.push({textIndex:index,name,reason:'请在可编辑文字层核对用途及样式。'});
+   }
+  }else{
+   for(const layer of saved.version.layout.layers){
+    if(layer.restorationText&&(layer.restorationText.classification==='uncertain'||layer.restorationText.missingStyle?.length))
+     issues.push({name:layer.name,reason:'请在可编辑文字层核对用途及样式。'});
+   }
+  }
+  const versionId=missing.length?null:stableId('component-restoration',target,source.sha256,list.listSha256,design,
+   selected.map(({row,referenceBBox,artifactId,sha256})=>[row.id,referenceBBox,artifactId,sha256]),texts,saved?.version.fingerprint);
+  const versions=Object.values(choices.restorations??{}).filter(version=>version.sourceVersionId===target.sourceVersionId&&
+   version.revisionId===target.componentRevision).map(version=>({...version,current:choices.current===layoutKey(version.id)}));
+  return {project,page,choices,design,selected,source,saved,texts,restoration:{versionId,
+   status:versionId?(versions.some(version=>version.id===versionId)?'generated':'ready'):'missing',issues,versions,
+   canReturnToOriginal:choices.current!=='manual'&&!!choices.parked.manual}};
+ }
+
+ async function state(input){
+  const inspected=await inspect(input),{restoration}=await proposal(inspected);
+  return {members:inspected.members,restoration};
+ }
+
+ const layoutKey=versionId=>`component-restoration:${versionId}`;
+ async function makeLayout(target,plan,versionId){
+  const {project,source,design,selected,saved,texts}=plan;
+  if(saved){
+   const {version,...basis}=saved;
+   const result=await attachments.copyLayout(project,{...basis,versionId:version.id,fingerprint:version.fingerprint,versionKey:versionId});
+   const conversion=sourceToCanvas(result.layout,source);
+   for(const {row,referenceBBox} of selected){
+    const recorded=version.members.find(member=>member.id===row.id);
+    if(!referenceBBox||JSON.stringify(referenceBBox)===JSON.stringify(recorded.box))continue;
+    const layer=result.layout.instances.find(layer=>layer.restorationMember?.key===row.englishName);
+    if(layer)Object.assign(layer,observedPlacement(referenceBBox,conversion),
+     {canvasPlacement:{referenceBBox,sourceVersionId:source.id}});
+   }
+   return result;
+  }
+  const components=[],versions=[],ordered=[],fileIds=new Set(),checked=new Map();
+  const conversion=sourceToCanvas(design,source),directory=join(service.directory(project.id),'assets');
+  for(const {row,referenceBBox,sha256,artifactId,requestId,local,index} of selected){
+   const delivery=local?null:await production.delivery({...target,revisionId:target.componentRevision,requestId,artifactId},checked);
+   const bytes=local?await assetBytes(target,sha256):await delivery.readBytes();
+   if(sha(bytes)!==sha256)throw error(`${row.id} 原审核 PNG 的摘要已变化。`);
+   const id=stableId(project.id,'batch-png',sha256),componentId=stableId(id,'component');
+   const existing=project.versions.find(value=>value.id===id);
+   if(existing&&(existing.sha256!==sha256||existing.componentId!==componentId||project.libraryTrash?.includes(id)))
+    throw error(`「${row.name}」的工程素材版本待核对。`);
+   if(!fileIds.has(id)){
+    await storeVerifiedProjectFile(service,directory,id+'.png',bytes);
+    if(!existing){
+     components.push({id:componentId,name:row.name});
+     versions.push({id,componentId,mime:'image/png',sha256,...pngSize(bytes),createdAt:local?.claimedAt??new Date().toISOString(),
+      originalFile:`assets/${id}.png`,canvasDelivery:{...(local??delivery.source),row,pageId:target.pageId,
+       sourceVersionId:source.id,revisionId:target.componentRevision}});
+    }
+    fileIds.add(id);
+   }
+   ordered.push({z:index,layer:{id:stableId(versionId,'image',row.id),type:'image',name:row.name,versionId:id,componentId,
+    ...observedPlacement(referenceBBox,conversion),canvasPlacement:{sourceVersionId:source.id,referenceBBox},
+    restorationMember:{id:row.id,key:row.englishName},restorationRank:index}});
+  }
+  for(const [index,text] of texts.entries()){
+   if(!text.content||!text.referenceBBox)continue;
+   ordered.push({z:text.z??selected.length+index,layer:restorationTextLayer(versionId,text,index,conversion)});
+  }
+  ordered.sort((a,b)=>a.z-b.z);
+  return {layout:{...design,instances:ordered.map(item=>item.layer),groups:[],canvasSizeOverride:design},components,versions};
+ }
+
+ async function generate(input){
+  const target=scope(input),{projectId,pageId}=target,{revision,versionId}=input;
+  if(!Number.isSafeInteger(revision)||!validId(versionId))throw error('请先核对当前还原范围。',400);
+  return service.candidateOperation(projectId,async()=>{
+   await service.open(projectId,{onlyIfClosed:true});
+   const project=service.current(projectId),page=service.pageFor(project,pageId),key=layoutKey(versionId);
+   const prior=page.canvasLayoutVersions?.restorations?.[key];
+   if(prior?.sourceVersionId===target.sourceVersionId&&prior.revisionId===target.componentRevision)
+    return {project:structuredClone(project),version:prior};
+   if(project.revision!==revision)throw error('工程已有新编辑，请刷新并重新核对还原范围。');
+   const plan=await proposal(await inspect(target));
+   if(plan.restoration.versionId!==versionId)throw error(plan.restoration.issues[0]?.reason??'原审核 PNG 或观察已变化，请重新核对。');
+   const {choices}=plan,{layout,components,versions}=await makeLayout(target,plan,versionId);
+   const version={id:versionId,sourceVersionId:target.sourceVersionId,revisionId:target.componentRevision,
+    sourceSha256:plan.source.sha256,createdAt:new Date().toISOString(),layerCount:layout.instances.length,
+    ...(plan.saved?{originalLayout:{batchId:plan.saved.batchId,itemId:plan.saved.itemId,id:plan.saved.version.id}}:{}),
+    assets:plan.selected.map(({row,local,artifactId,requestId,sha256})=>({componentId:row.id,artifactId,requestId,sha256,
+     ...(local?{batchId:local.batchId,listEntryId:local.listEntryId}:{})})),issues:plan.restoration.issues};
+   (choices.restorations??={})[key]=version;
+   const updated=await service.save(projectId,selectedProjectLayout(page,key,layout,choices,components,versions),revision);
+   return {project:updated,version};
+  });
+ }
+
+ async function select(input){
+  const target=scope(input),{projectId,pageId}=target,{revision,versionId}=input;
+  if(!Number.isSafeInteger(revision)||versionId!=='manual'&&!validId(versionId))throw error('请选择要打开的分层版本。',400);
+  return service.candidateOperation(projectId,async()=>{
+   await service.open(projectId,{onlyIfClosed:true});
+   const project=service.current(projectId),page=service.pageFor(project,pageId),choices=structuredClone(page.canvasLayoutVersions);
+   const key=versionId==='manual'?'manual':layoutKey(versionId),version=choices?.restorations?.[key];
+   if(!choices||key!=='manual'&&(version?.sourceVersionId!==target.sourceVersionId||version.revisionId!==target.componentRevision))
+    throw error('该分层版本不属于当前界面和清单。');
+   if(choices.current===key)return {project:structuredClone(project)};
+   if(!choices.parked[key])throw error('此界面的保存分层版本待恢复。');
+   if(project.revision!==revision)throw error('工程已有新编辑，请刷新后再打开分层版本。');
+   return {project:await service.save(projectId,selectedProjectLayout(page,key,choices.parked[key],choices),revision)};
+  });
+ }
+
+ return {reconnect,image,state,generate,select};
+}

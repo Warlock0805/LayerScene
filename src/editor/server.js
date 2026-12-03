@@ -64,6 +64,7 @@ import {createBatchWorkbench} from './batch-workbench.js';
 import {createBatchWorkbenchExecution} from './batch-workbench-execution.js';
 import {createProjectCanvasReuse} from './project-canvas-reuse.js';
 import {createProjectBatchAttachments} from './project-batch-attachments.js';
+import {createProjectComponentRestoration} from './project-component-restoration.js';
 import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
 import {createBatchWorkbenchComponentAssets} from './batch-workbench-component-assets.js';
 import {createBatchWorkbenchLayout} from './batch-workbench-layout.js';
@@ -113,6 +114,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const projectCanvasReuse=createProjectCanvasReuse(service,batchWorkbench,{
     resume:batchWorkbenchResume,components:workbenchComponentAssets,observations:canvasComponents,execution:batchWorkbenchExecution
   });
+  const projectComponentRestoration=createProjectComponentRestoration(service,canvasComponents,projectCanvasReuse,workbenchComponentAssets,
+    {production:canvasComponentProduction,attachments:projectBatchAttachments});
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
     service.globalStyles=createGlobalStyles(service,join(dataLocation.privateDirectory,'.global-styles'));
@@ -1624,6 +1627,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(!action&&req.method==='GET')return send(200,await workbenchComponentAssets.read(id,Object.fromEntries(url.searchParams)));
         if(['review','claim'].includes(action)&&req.method==='POST'){
           const result=await workbenchComponentAssets[action](id,body);
+          if(action==='claim')await projectComponentRestoration.reconnect(id,body.requestId,result);
           if(result.pages?.some(page=>page.endAt==='layout')||result.reused&&result.scope.endAt==='layout'){
             try{result.restoration=await workbenchLayout.read(id);}
             catch(error){result.restorationIssue=error.message;}
@@ -1732,6 +1736,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/canvas/save-attachment'&&req.method==='POST')return send(200,await saveCanvasAttachment(service,body));
       if(url.pathname==='/api/canvas/context'&&req.method==='GET')return send(200,await canvasSourceContext(service,{projectId:url.searchParams.get('projectId'),pageId:url.searchParams.get('pageId'),pageName:url.searchParams.get('pageName')}));
       if(url.pathname==='/api/canvas/project-reuse'&&req.method==='GET')return send(200,await projectCanvasReuse.list(Object.fromEntries(url.searchParams)));
+      const componentRestoration=url.pathname.match(/^\/api\/canvas\/component-restoration\/(state|image|generate|select)$/);
+      if(componentRestoration){
+        const [,action]=componentRestoration;
+        const input=Object.fromEntries(url.searchParams);
+        if(req.method==='GET'&&action==='image')return send(200,await projectComponentRestoration.image(input),'image/png');
+        if(req.method==='GET'&&action==='state')return send(200,await projectComponentRestoration.state(input));
+        if(req.method==='POST'&&['generate','select'].includes(action))return send(200,await projectComponentRestoration[action](body));
+      }
       if(url.pathname==='/api/canvas/skill-results'){
         if(req.method==='POST')return send(200,await canvasSkillResults.register(body));
         if(req.method==='GET')return send(200,await canvasSkillResults.state(Object.fromEntries(url.searchParams)));

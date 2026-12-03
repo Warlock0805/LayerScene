@@ -209,6 +209,22 @@
       </div>
       <p id="canvas-assembly-status" role="status"></p>
       <p id="canvas-production-status" role="status"></p>
+      <section id="canvas-component-restoration" aria-label="组件 PNG 审核与还原" hidden>
+        <div class="canvas-observation-controls">
+          <label>透明 PNG 底色<select id="canvas-component-backdrop">
+            <option value="dark">深色</option>
+            <option value="light">浅色</option>
+          </select></label>
+          <button id="canvas-restoration-generate" type="button" class="primary" hidden>生成分层还原稿</button>
+          <button id="canvas-restoration-original" type="button" hidden>切回原工程分层</button>
+        </div>
+        <p id="canvas-restoration-status" role="status"></p>
+        <div id="canvas-restoration-versions"></div>
+        <details id="canvas-restoration-issues" hidden>
+          <summary>查看待处理项</summary>
+          <ul id="canvas-restoration-issues-list"></ul>
+        </details>
+      </section>
       <p id="canvas-observation-path" class="canvas-observation-path"></p>
       <a id="canvas-observation-download" hidden>下载五列清单</a>
       <fieldset id="canvas-observation-edit" hidden>

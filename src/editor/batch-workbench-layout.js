@@ -32,7 +32,7 @@ const layoutContext=(page,visual)=>{
 };
 const same=(first,second)=>digest(first??null)===digest(second??null);
 
-function textLayer(projectId,text,index,conversion){
+export function restorationTextLayer(projectId,text,index,conversion){
  const {style={},classification,content,purpose,evidence,referenceBBox}=text;
  const observed=style??{};
  const placement=observedPlacement(referenceBBox,conversion);
@@ -114,7 +114,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
     restorationMember:{id:member.id,key:member.englishName},restorationRank:index}});
   }
   for(const [index,text] of page.ordinaryTexts.entries())
-   ordered.push({z:text.z??page.members.length+index,layer:textLayer(projectId,text,index,conversion)});
+   ordered.push({z:text.z??page.members.length+index,layer:restorationTextLayer(projectId,text,index,conversion)});
   for(const item of ordered)item.layer.restorationRank=item.z;
   const instances=ordered.sort((a,b)=>a.z-b.z).map(({layer})=>layer);
   return {projectId,pageId,components,versions,assets,instances,context:{...context,upstreamMissing:missing}};

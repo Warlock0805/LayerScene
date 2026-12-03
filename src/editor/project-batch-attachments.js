@@ -15,6 +15,29 @@ const workbenchHref=(id,itemId)=>`/batch-workbench?batchId=${id}&restoreItem=${i
 const validDigest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const layoutOf=({width,height,instances,groups,canvasSizeOverride})=>({width,height,instances,groups,canvasSizeOverride});
 
+export async function storeVerifiedProjectFile(service,directory,filename,bytes){
+ const target=join(directory,filename),temporary=join(directory,randomUUID()+'.tmp');
+ const verify=async()=>{
+  if(!(await readSource(service,target,imageLimit,directory)).equals(bytes))
+   throw service.editError('工程内同一文件的字节已变化，请核对工程素材。',409);
+ };
+ const existing=await lstat(target).catch(cause=>{if(cause.code!=='ENOENT')throw cause;return null;});
+ if(existing)return verify();
+ await mkdir(directory,{recursive:true});
+ try{
+  await writeFile(temporary,bytes,{flag:'wx'});
+  await link(temporary,target).catch(cause=>{if(cause.code!=='EEXIST')throw cause;return verify();});
+ }finally{await rm(temporary,{force:true});}
+}
+
+export function selectedProjectLayout(page,key,layout,choices,components=[],versions=[]){
+ choices.parked[choices.current]=layoutOf(page);
+ delete choices.parked[key];
+ choices.current=key;
+ const changedInstances=[...new Set([...page.instances,...layout.instances].map(instance=>instance.id))];
+ return {pageLayoutSelection:{pageId:page.id,layout,choices,components,versions,changedInstances}};
+}
+
 function originalSources(project,pageId){
  const visual=visualPageState(project,pageId);
  const structureIds=new Set([visual.input?.structureReferenceId,...visual.attempts.map(entry=>entry.context?.input?.structureReferenceId),
@@ -136,7 +159,7 @@ export function createProjectBatchAttachments(service,workbench,resume,layouts){
   });
  }
 
- async function copyLayout(project,{pageId,batchId,itemId,versionId,fingerprint}){
+ async function copyLayout(project,{pageId,batchId,itemId,versionId,fingerprint,versionKey=versionId}){
   const {version:frozen,assetBytes}=await layouts.readEditableVersion(batchId,itemId,versionId);
   const {width,height,layers,groups}=frozen.layout;
   if(frozen.fingerprint!==fingerprint||![width,height].every(value=>Number.isInteger(value)&&value>=1&&value<=8192))
@@ -149,7 +172,7 @@ export function createProjectBatchAttachments(service,workbench,resume,layouts){
    if(sha(bytes)!==sha256||size.width!==width||size.height!==height)throw error('还原稿的 PNG 摘要或尺寸已变化。');
    const id=stableId(project.id,'batch-png',sha256),componentId=stableId(id,'component');
    const existing=project.versions.find(version=>version.id===id);
-   if(existing&&(existing.sha256!==sha256||existing.componentId!==componentId))
+   if(existing&&(existing.sha256!==sha256||existing.componentId!==componentId||project.libraryTrash?.includes(id)))
     throw error('工程已有另一项占用此 PNG 版本，请核对工程素材。');
    remapped.set(asset.versionId,{versionId:id,componentId});
    if(!files.has(id)){
@@ -162,7 +185,7 @@ export function createProjectBatchAttachments(service,workbench,resume,layouts){
     }
    }
   }
-  const layerId=id=>stableId(project.id,pageId,batchId,itemId,versionId,id);
+  const layerId=id=>stableId(project.id,pageId,batchId,itemId,versionKey,id);
   const instances=layers.map(({z,effectiveVisible,effectiveLocked,version,outputType,sourceImage,...layer})=>{
    const placed={...layer,id:layerId(layer.id),...(layer.groupId?{groupId:layerId(layer.groupId)}:{})};
    if(layer.type!=='image')return placed;
@@ -170,23 +193,7 @@ export function createProjectBatchAttachments(service,workbench,resume,layouts){
    if(!asset)throw error('还原图层缺少原审核 PNG。');
    return {...placed,...asset};
   });
-  if(files.size)await mkdir(directory,{recursive:true});
-  for(const [id,bytes] of files){
-   const target=join(directory,id+'.png'),temporary=join(directory,randomUUID()+'.tmp');
-   const exists=await lstat(target).catch(cause=>{if(cause.code!=='ENOENT')throw cause;return null;});
-   const verify=async()=>{
-    if(!(await readSource(service,target,imageLimit,directory)).equals(bytes))
-     throw error('工程内同一 PNG 的文件摘要已变化，请核对工程素材。');
-   };
-   if(exists){
-    await verify();
-    continue;
-   }
-   try{
-    await writeFile(temporary,bytes,{flag:'wx'});
-    await link(temporary,target).catch(cause=>{if(cause.code!=='EEXIST')throw cause;return verify();});
-   }finally{await rm(temporary,{force:true});}
-  }
+  for(const [id,bytes] of files)await storeVerifiedProjectFile(service,directory,id+'.png',bytes);
   return {layout:{width,height,instances,groups:groups.map(group=>({...group,id:layerId(group.id)})),canvasSizeOverride:{width,height}},
    components,versions};
  }
@@ -205,16 +212,12 @@ export function createProjectBatchAttachments(service,workbench,resume,layouts){
    const attached=project.canvasBatchAttachments?.find(record=>record.pageId===pageId&&record.batchId===batchId&&record.itemId===itemId);
    const old=attached?.restorations.find(version=>version.id===versionId);
    if(!manual&&(!old||old.status==='partial'))throw error('此装配尚未齐备或没有接回当前界面。');
-   choices.parked[choices.current]=layoutOf(page);
    const saved=choices.parked[key];
    const {layout,components,versions}=saved?{layout:saved,components:[],versions:[]}:
     await copyLayout(project,{pageId,batchId,itemId,versionId,fingerprint:old.fingerprint});
-   delete choices.parked[key];
-   choices.current=key;
-   const changedInstances=[...new Set([...page.instances,...layout.instances].map(instance=>instance.id))];
-   return service.save(id,{pageLayoutSelection:{pageId,layout,choices,components,versions,changedInstances}},revision);
+   return service.save(id,selectedProjectLayout(page,key,layout,choices,components,versions),revision);
   });
  }
 
- return {list,preview,apply,selectLayout};
+ return {list,preview,apply,selectLayout,copyLayout};
 }

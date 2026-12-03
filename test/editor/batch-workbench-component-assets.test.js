@@ -142,21 +142,21 @@ test('成组授权使用同一原契约和真实预留额度，未知结果重�
 test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成一次零额复用',async t=>{
  const f=await fixture(t),item=f.batch.items[0];
  let entry=await f.register(item,f.listPath,undefined,positions);
- const componentIds=['C02','C03'];
- entry=await f.approve(entry,'production',componentIds,2);
+ const componentIds=['C02','C03'],productionIds=['C01',...componentIds];
+ entry=await f.approve(entry,'production',productionIds,3);
  const approval={listEntryId:entry.id,approvalId:entry.review.approval.id};
  const operate=(action,input={})=>f.ok(`${f.production}/${action}`,{...approval,...input});
  await operate('dispatch');
  const {request}=await operate('claim');
  const fields=['subject','geometry','appearance','details','exclusions','completion','effects'];
- await operate('initialize',{specs:componentIds.map(componentId=>({componentId,effectsKind:'none',
+ await operate('initialize',{specs:productionIds.map(componentId=>({componentId,effectsKind:'none',
   visualSpec:Object.fromEntries(fields.map(key=>[key,'受控夹具观察 · '+key])),
   fallback:{background:'black',reason:'用于受控夹具的底色'}}))});
  const normalize=value=>Array.isArray(value)?value.map(normalize):value&&typeof value==='object'?
   Object.fromEntries(Object.keys(value).sort().map(key=>[key,normalize(value[key])])):value;
  const contract=JSON.parse(await readFile(join(request.outputDirectory,'two-stage-contract.json'),'utf8'));
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- for(const [index,componentId] of componentIds.entries()){
+ for(const [index,componentId] of productionIds.entries()){
   const {step}=await operate('advance');
   assert.equal(step.componentId,componentId);
   const original={image_url:'data:image/png;base64,'+png.toString('base64')};
@@ -175,7 +175,12 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  const canvas=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:f.filePath,createProject:true});
  const {projectId,pageId}=canvas,observation='/api/canvas/component-observation';
  const prepared=await f.ok(observation+'/prepare',{projectId,pageId});
- const {revisionId}=await f.ok(observation+'/publish',{target:prepared.target,listPath:f.listPath,listSha256:sha(list)});
+ const ordinaryTexts=[
+  {content:'正在载入',classification:'fixed',purpose:'进度提示',referenceBBox:[4,32,33,42],evidence:'夹具文字观察'},
+  {content:'37%',classification:'variable',purpose:'载入进度动态值',referenceBBox:[40,32,62,42],evidence:'夹具数值观察'}
+ ];
+ const {revisionId}=await f.ok(observation+'/publish',{target:prepared.target,listPath:f.listPath,listSha256:sha(list),
+  observations:positions.map(box=>({...box,includes:'图标底板',excludes:'相邻图标'})),ordinaryTexts});
  const legacy=`/api/batch-workbench/${f.batch.id}/project-canvas-reuse`;
  const {target:{sourceVersionId}}=prepared;
  await f.ok(legacy,{projectId,pageId,sourceVersionId,listEntryId:entry.id,componentIds:['C02']});
@@ -221,6 +226,62 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(reopened.receipt.status,'completed');
  assert.equal(reopened.callLimit,0);
  assert.deepEqual(reopened.receipt.evidence.assetSha256,[sha(png),sha(png)]);
+ const target={projectId,pageId,sourceVersionId,componentRevision:revisionId};
+ const restoration='/api/canvas/component-restoration',reviewUrl=restoration+'/state?'+new URLSearchParams(target);
+ const {members}=await f.ok(reviewUrl);
+ assert.equal(members.find(member=>member.id==='C01').status,'reviewed');
+ for(const id of componentIds){
+  const member=members.find(member=>member.id===id);
+  assert.equal(member.status,'adopted');
+  assert.equal(member.adopted.requestId,requestId);
+  assert.equal(member.adopted.sha256,sha(png));
+  assert.deepEqual(await f.ok(member.adopted.imageUrl),png);
+ }
+ assert.match((await f.ok(reviewUrl)).restoration.issues.find(issue=>issue.componentId==='C01').reason,/复用/);
+ await editor.click('#canvas-production-refresh');
+ const pngCard=editor.$('#canvas-observation-row-C02');
+ assert.equal(pngCard.querySelector('.canvas-production-status').textContent,'已审核 · 本页已采用');
+ assert.ok(pngCard.querySelector('.canvas-asset-original img')||pngCard.querySelector('.canvas-asset-original')?.querySelector('img'));
+ const backdrop=editor.$('#canvas-component-backdrop');
+ backdrop.value='light';backdrop.onchange();
+ assert.equal(editor.$('#canvas-component-review').dataset.backdrop,'light');
+
+ const remaining=await f.ok(observation+'/prepare',target);
+ const {choices:[choice]}=await f.ok(observation+'/reuse-choices?'+new URLSearchParams(target));
+ await f.ok(observation+'/confirm',{...target,sourceSha256:remaining.source.sha256,
+  listSha256:remaining.list.listSha256,observationVersion:remaining.list.observationVersion,
+  componentIds:['C01'],intent:'reuse',reuse:choice,callLimit:0});
+ const {list:{approvals}}=await f.ok(observation+'/prepare',target);
+ const secondScope={...scope,reuseId:approvals.at(-1).reuseId};
+ const second=await f.ok(legacy+'/confirm',secondScope);
+ const {requestId:secondRequestId,authorization:secondAuthorization}=second.dispatch;
+ const secondReceipt={requestId:secondRequestId,authorization:secondAuthorization};
+ await f.ok(chat+'/receipt',{...secondReceipt,stage:'started'});
+ await f.ok(f.production+'/claim',{...secondReceipt,listEntryId:entry.id,approvalId:second.receipt.approvalId});
+ await f.ok(chat+'/receipt',{...secondReceipt,stage:'completed'});
+ const {restoration:proposal}=await f.ok(reviewUrl);
+ assert.equal(proposal.status,'ready');
+ const projectPath='/api/projects/'+projectId,original=await f.ok(projectPath);
+ const input={...target,revision:original.revision,versionId:proposal.versionId};
+ await editor.click('#canvas-production-refresh');
+ assert.equal(editor.$('#canvas-restoration-generate').hidden,false);
+ await Promise.all([editor.click('#canvas-restoration-generate'),f.ok(restoration+'/generate',input)]);
+ assert.equal(editor.$('#canvas-component-review').hidden,true);
+ const generated=await f.ok(projectPath);
+ const replayed=await f.ok(restoration+'/generate',input);
+ assert.equal(generated.revision,replayed.project.revision);
+ const generatedPage=generated.pages.find(page=>page.id===pageId);
+ assert.deepEqual(generatedPage.instances.map(layer=>[layer.name,layer.type,layer.role,layer.x]),[
+  ['设置图标','image',undefined,0],['返回图标','image',undefined,10],['确认图标','image',undefined,20],
+  ['正在载入','text','ordinary',4],['37%','text','value',40]
+ ]);
+ assert.deepEqual(replayed.project.pages.find(page=>page.id===pageId).instances,generatedPage.instances);
+ assert.equal((await f.ok(reviewUrl)).restoration.versions.length,1);
+ assert.deepEqual(await f.ok(projectPath+'/assets/'+generatedPage.instances[0].versionId),png);
+ const manual=await f.ok(restoration+'/select',{...input,revision:generated.revision,versionId:'manual'});
+ assert.deepEqual(manual.project.pages.find(page=>page.id===pageId).instances,original.pages.find(page=>page.id===pageId).instances);
+ const reselection=await f.ok(restoration+'/select',{...input,revision:manual.project.revision});
+ assert.deepEqual(reselection.project.pages.find(page=>page.id===pageId).instances,generatedPage.instances);
 });
 
 const archive=process.env.LAYERSCENE_TEST_COMPONENT_ARCHIVE;

@@ -66,23 +66,31 @@ export function createProjectCanvasReuse(service,workbench,{resume,components,ob
   return view(batch,batch.projectCanvasReuse);
  }
 
- async function choices(input){
-  const {source,list,listStatus,listFileStatus}=await observations.prepare(input);
-  if(listStatus!=='current'||listFileStatus!=='verified')return {choices:[]};
+ async function sourcePages({source,list}){
   const matches=[];
   for await(const {record} of workbench.registeredBatches()){
    const entries=record?.resume?.entries?.filter(entry=>entry.kind==='list'&&entry.basis.sha256===source.sha256&&
     entry.artifact.sha256===list.listSha256);
    if(!entries?.length)continue;
-   for(const {id:listEntryId} of entries){
+   for(const {id:listEntryId,itemId} of entries){
+    const {pages:[page]}=await components.read(record.id,{listEntryId});
+    if(page)matches.push({record,itemId,listEntryId,page});
+   }
+  }
+  return matches;
+ }
+
+ async function choices(input){
+  const prepared=await observations.prepare(input);
+  if(prepared.listStatus!=='current'||prepared.listFileStatus!=='verified')return {choices:[]};
+  const matches=[];
+  for(const {record,listEntryId,itemId,page} of await sourcePages(prepared)){
     const {entry,item}=await confirmedEntry(record,listEntryId);
     if(!item)continue;
-    const {pages:[page]}=await components.read(record.id,{listEntryId});
     const ids=page?.members.filter(member=>member.reusable).map(member=>member.id)??[];
     if(!ids.length)continue;
     const assets=await components.resolveReuse(record,entry,ids).catch(error=>{if(error.status===409)return [];throw error;});
-    if(assets.length)matches.push({batchId:record.id,listEntryId,itemId:item.id,name:item.name,assets});
-   }
+    if(assets.length)matches.push({batchId:record.id,listEntryId,itemId,name:item.name,assets});
   }
   return {choices:matches};
  }
@@ -177,5 +185,5 @@ export function createProjectCanvasReuse(service,workbench,{resume,components,ob
   return {...view(batch,locate(batch,input)),...(dispatch?{dispatch}:{})};
  }
 
- return {register,read,list,confirm,choices,reserve};
+ return {register,read,list,confirm,choices,reserve,sourcePages,projectSource};
 }

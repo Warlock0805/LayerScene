@@ -243,7 +243,17 @@ const canvasAssembly=canvasAddress&&initCanvasAssembly({api:rawApi,stage:$('#sta
  }});
 const canvasObservation=canvasAddress&&initCanvasComponentObservation({address:canvasAddress,api:rawApi,
  visible:()=>!$('#editor').hidden,
- projectPage:()=>project&&currentPage()?{projectId:project.id,pageId:currentPage().id}:null,assembly:canvasAssembly});
+ projectPage:()=>project&&currentPage()?{projectId:project.id,pageId:currentPage().id}:null,assembly:canvasAssembly,
+ async applyRestoration(action,input){
+  if(pending||dragging||inlineEditor||candidatePreview)throw new Error('请完成当前画布编辑后再打开分层稿。');
+  await run(async()=>{
+   const {revision}=await rawApi('/api/projects/'+input.projectId);
+   const {project:updated}=await rawApi('/api/canvas/component-restoration/'+action,{...input,revision});
+   if(project.id!==input.projectId||currentPage().id!==input.pageId)return;
+   project=updated;select(null);markDirty(false);render();fit();
+   notice(action==='generate'?'分层还原稿已生成并保存。':'已打开所选分层版本。','success');
+  },{propagate:true});
+ }});
 const canvasExportOptions={
  fontAvailable,
  async getExportRevision(projectId){

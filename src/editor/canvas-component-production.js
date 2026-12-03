@@ -134,23 +134,27 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
   return path;
  }
  async function prepare(input){
-  return prepareFromObservation(await observation.prepare(input),input.componentIds);
+  return prepareFromObservation(await observation.prepare(input),input.componentIds,{approvalId:input.componentApproval});
  }
- async function prepareFromObservation(prepared,selectedIds,{legacy=false}={}){
+ async function prepareFromObservation(prepared,selectedIds,{legacy=false,approvalId}={}){
   const {source,list,target,authorityListPath}=prepared;
   if(prepared.listFileStatus!=='verified'||!list?.rows.length)
    throw service.editError('请先在选定图片版本登记并核对原 skill 的权威组件清单',409);
-  const componentIds=selectedIds??(target.componentId?[target.componentId]:list.rows.map(row=>row.id));
+  const approval=approvalId&&list.approvals.find(value=>value.id===approvalId&&value.intent==='production');
+  if(approvalId&&(!approval||selectedIds&&!isDeepStrictEqual(selectedIds,approval.componentIds)))
+   throw unavailable('请沿用画布冻结的制作确认及其实际成员。');
+  const componentIds=approval?.componentIds??selectedIds??(target.componentId?[target.componentId]:list.rows.map(row=>row.id));
   if(!Array.isArray(componentIds)||!componentIds.length||new Set(componentIds).size!==componentIds.length||
    componentIds.some(id=>!list.rows.some(row=>row.id===id)))
    throw service.editError('请核对本次制作所选的清单成员',409);
   const members=list.rows.filter(row=>componentIds.includes(row.id)).map(row=>({...row,
-   observation:list.observations.find(item=>item.componentId===row.id)??null
+   observation:approval?approval.members.find(item=>item.row.id===row.id).observation:
+    list.observations.find(item=>item.componentId===row.id)??null
   }));
   const {projectId,pageId,sourceVersionId,sourceSha256,filePath}=target;
-  return {source,members,target:{projectId,pageId,sourceVersionId,sourceSha256,filePath,
+  return {source,members,...(approval?{approval}:{}),target:{projectId,pageId,sourceVersionId,sourceSha256,filePath,
    revisionId:list.id,...(!legacy?{authorityListPath}:{}),listPath:legacy?list.filePath:await frozenListPath(list,authorityListPath),
-   listSha256:list.listSha256,listVersion:list.version,componentIds:members.map(row=>row.id)
+   listSha256:list.listSha256,listVersion:list.version,componentIds:members.map(row=>row.id),...(approval?{approvalId:approval.id}:{})
   }};
  }
  function projectAuthority(authority,target,members,requestId){
@@ -179,7 +183,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    throw service.editError('请沿用准备时冻结的图片版本、清单修订和成员。');
   const path=await sourceDirectory(service,outputDirectory);
   const requestId=sha(process.platform==='win32'?path.toLowerCase():path);
-  return exclusive(requestId,async()=>{
+  return exclusive(target.approvalId??requestId,async()=>{
    const previous=await locate(requestId);
    if(previous){
     const record=await readRecord(previous);
@@ -187,11 +191,26 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
     await checkConfirmation?.(record.confirmation);
     return record;
    }
+   if(target.approvalId){
+    const prefix=`${target.projectId}_${target.pageId}_`;
+    for(const name of (await records()).filter(name=>name.startsWith(prefix))){
+     const original=await readRecord(name);
+     if(original.target.approvalId===target.approvalId)
+      throw unavailable(`这份制作确认已对应原请求 ${original.requestId}，请沿原切图目录继续。`);
+    }
+   }
    const prepared=await observation.prepare({...target,componentRevision:target.revisionId});
-   const ready=await prepareFromObservation(prepared,target.componentIds,{legacy:allowLegacyListPath&&!target.authorityListPath});
+   const ready=await prepareFromObservation(prepared,target.componentIds,{legacy:allowLegacyListPath&&!target.authorityListPath,approvalId:target.approvalId});
    if(!isDeepStrictEqual(ready.target,target))throw unavailable('制作发起时的源图、清单或修订已变化，请核对后再继续。');
    const authority=await readAuthority(path);
    if(authority.summary.reserved_calls!==0)throw unavailable('该目录已有调用记录，请恢复原请求或从已有成果入口查看。');
+   if(ready.approval){
+    const {approval}=ready;
+    if(authority.confirmation.confirmation_id!==approval.id||authority.route!==approval.routingPolicy||
+     authority.summary.call_limit!==approval.callLimit||!isDeepStrictEqual(authority.summary.phase_call_limits,approval.phaseCallLimits)||
+     authority.members.some(({position},index)=>!isDeepStrictEqual(position?.referenceBBox,ready.members[index]?.observation.referenceBBox)))
+     throw unavailable('原 skill 契约与画布冻结的制作确认不一致，请核对确认标识、成员观察、路线与额度。');
+   }
    const members=ready.members.map(({observation,...row})=>row);
    const production=projectAuthority(authority,target,members,requestId);
    await checkConfirmation?.(authority.confirmation);

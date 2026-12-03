@@ -3,11 +3,18 @@ import {lstat,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,relative} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {validateAnnotations,validateObservations} from './component-observations.js';
-import {readRows} from './canvas-component-observation.js';
+import {readRows} from './component-list-file.js';
 import {readSource,textLimit} from './canvas-sources.js';
 
 const boundary=/不包含|不包括|不含|不纳入|排除|包含|包括/g;
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+const revisions=new Map();
+export async function exclusiveRevision(path,action){
+ const key=process.platform==='win32'?path.toLowerCase():path;
+ const current=(revisions.get(key)??Promise.resolve()).catch(()=>{}).then(action);
+ revisions.set(key,current);
+ try{return await current;}finally{if(revisions.get(key)===current)revisions.delete(key);}
+}
 export function describeReviewRow(row){
  const clauses=[...row.description.matchAll(boundary)];
  const scope={includes:[],excludes:[]};
@@ -114,7 +121,7 @@ export function registeredReview(service,entry,input){
  if(!isDeepStrictEqual(content,prior))entry.review=next;
 }
 
-export async function confirmListReview(service,entry,input,resolveReuse){
+export async function confirmListReview(service,entry,input,resolveReuse,projectReuseId){
  const {componentIds,callLimit,attemptPolicy,intent,endAt='components'}=input;
  const listOnly=intent==='list-only',reuseOnly=intent==='reuse';
  if(!['list-only','reuse','production'].includes(intent)||!Array.isArray(componentIds)||
@@ -144,7 +151,7 @@ export async function confirmListReview(service,entry,input,resolveReuse){
  const authorization={actor:'user',intent,sourcePath:entry.basis.path,sourceSha256:entry.basis.sha256,sourceVersionId:reviewSource(entry).id,
   listPath:entry.artifact.path,listSha256:entry.artifact.sha256,listVersion:review.listVersion,listEntryId:entry.id,
   componentIds:chosen.map(row=>row.id),componentCallLimits,callLimit:listOnly?0:callLimit,phaseCallLimits,stopConditions,
-  ...(reuseOnly?{endAt,assets}:{}),
+  ...(reuseOnly?{endAt,assets,...(projectReuseId?{projectReuseId}:{})}:{}),
   ...(intent!=='production'?{}:{routingPolicy:'transparent-first-v3',attemptPolicy,endAt,
    members:chosen.map(row=>({row,observation:review.observations.find(item=>item.componentId===row.id)}))})};
  const {id,confirmedAt,observationVersion,...prior}=review.approval??{};

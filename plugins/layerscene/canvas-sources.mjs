@@ -37,7 +37,7 @@ export function canvasTarget(origin,canvasUrl,{allowResume=false}={}){
   throw new Error('请提供当前本机叠境服务的完整画布地址。');
  for(const [key,value] of url.searchParams){
   const valid=key==='componentId'?/^C\d{2,3}$/.test(value):key==='resume'?value==='1':isId.test(value);
-  if(!['canvas','projectId','pageId','canvasPreview','canvasBatch','canvasRestyleBatch','canvasComponentBatch','canvasComponentBatchFrom','canvasSkillResults','componentSource','componentRevision','componentId','resume','restorationBatch','restorationItem'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
+  if(!['canvas','projectId','pageId','canvasPreview','canvasBatch','canvasRestyleBatch','canvasComponentBatch','canvasComponentBatchFrom','canvasSkillResults','componentSource','componentRevision','componentId','componentApproval','resume','restorationBatch','restorationItem'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
    throw new Error('叠境画布地址的工程或界面定位无效，请重新核对。');
  }
  const projectId=url.searchParams.get('projectId'),pageId=url.searchParams.get('pageId');
@@ -45,7 +45,8 @@ export function canvasTarget(origin,canvasUrl,{allowResume=false}={}){
  if(url.searchParams.has('resume')&&!allowResume)throw new Error('请等待画布恢复后，使用当前显示的完整工程界面地址。');
  if(url.searchParams.has('restorationBatch')!==url.searchParams.has('restorationItem')||url.searchParams.has('restorationBatch')&&!pageId)throw new Error('请核对还原稿的原批次和界面。');
  if((url.searchParams.has('componentSource')&&!pageId)||(url.searchParams.has('componentRevision')&&!url.searchParams.has('componentSource'))||
-  (url.searchParams.has('componentId')&&!url.searchParams.has('componentRevision')))throw new Error('请核对组件选中项所属的界面、图片版本和清单修订。');
+  ((url.searchParams.has('componentId')||url.searchParams.has('componentApproval'))&&!url.searchParams.has('componentRevision')))
+  throw new Error('请核对组件选中项所属的界面、图片版本和清单修订。');
  return {url,projectId,pageId};
 }
 
@@ -93,5 +94,5 @@ export async function useSingleImage(origin,args,api){
 
 export function clearCanvasComponentLocation(url,projectId,pageId){
  if(url.searchParams.get('projectId')===(projectId??null)&&url.searchParams.get('pageId')===(pageId??null))return;
- for(const key of ['componentSource','componentRevision','componentId'])url.searchParams.delete(key);
+ for(const key of ['componentSource','componentRevision','componentId','componentApproval'])url.searchParams.delete(key);
 }

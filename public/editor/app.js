@@ -181,7 +181,7 @@ async function refreshProjectReuse(){
   const {records}=await rawApi('/api/canvas/project-reuse?'+new URLSearchParams({projectId:scope.projectId,pageId:scope.pageId}));
   if(projectReuseLocation!==scope)return;
   projectReuseResults.textContent=records.length?'':'当前界面暂无已登记的复用范围。';
-  for(const {target,assets,receipt,busy,callLimit} of records){
+  for(const {target,assets,receipt,busy,callLimit,reuseId} of records){
    const row=document.createElement('p'),copy=document.createElement('button');
    const names=assets.map(asset=>asset.componentId+' '+asset.name).join('、');
    const progress=receipt?`${reuseReceiptLabels[receipt.status]} · ${receipt.requestId}`:
@@ -190,7 +190,7 @@ async function refreshProjectReuse(){
    copy.type='button';
    copy.textContent='复制打开指令';
    copy.onclick=async()=>{
-    const instruction=`@叠境 打开此界面的复用确认。工程画布 ${canvasAddress.href} 批次 ${target.batchId}`;
+    const instruction=`@叠境 打开此界面的复用确认。工程画布 ${canvasAddress.href} 批次 ${target.batchId}${reuseId?' 复用范围 '+reuseId:''}`;
     try{
      await navigator.clipboard.writeText(instruction);
      copy.textContent='已复制到剪贴板';

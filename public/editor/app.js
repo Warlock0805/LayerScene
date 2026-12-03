@@ -2,6 +2,7 @@ import { initAssetsManagement } from './assets-management.js';
 import { initCanvasBatchOverview } from './canvas-batch-overview.js';
 import { initProjectBatchAttachment } from './project-batch-attachment.js';
 import { initProjectStyleSample } from './project-style-sample.js';
+import { initProjectScreenReview } from './project-screen-review.js';
 import { initCanvasComponentBatches } from './canvas-component-batches.js';
 import { initDataLocationSettings } from './data-location-settings.js';
 import { initProductionExperience } from './production-experience.js';
@@ -78,6 +79,8 @@ function updateCanvasAddress(projectId,pageId){
  }
  if(canvasAddress.searchParams.get('projectId')!==(projectId??null)||canvasAddress.searchParams.get('pageId')!==(pageId??null)){
   for(const key of canvasObservationParams)canvasAddress.searchParams.delete(key);
+  canvasAddress.searchParams.delete('screenReview');
+  canvasAddress.searchParams.delete('screenReviewBatch');
   canvasObservation?.close();
  }
  for(const [key,value] of [['projectId',projectId],['pageId',pageId]]){
@@ -435,6 +438,17 @@ for(const [id,kind,mode] of [['batch-delete-pages','page','delete'],['batch-purg
 function base(){return `/api/projects/${project.id}`;}
 function markDirty(value){dirty=value;$('#save-state').textContent=value?'有未保存的修改':'已保存';}
 const projectStyleSample=initProjectStyleSample({api:rawApi,getProject:()=>project,getPage:currentPage});
+const projectScreenReview=initProjectScreenReview({api:rawApi,address:canvasAddress,getProject:()=>project,getPage:currentPage,
+ isVisible:()=>!$('#editor').hidden,canLeave:leave,onProgress:refreshPageProgress,
+ async onChange(id){if(project?.id===id){const updated=await rawApi('/api/projects/'+id);acceptProject(updated);}},
+ onPage(id){
+  if(pending||dragging||inlineEditor)return false;
+  closePanel(false);showStylePage(id);return true;
+ },
+ onAnalysis(sourceId){
+  if(canvasObservation)return canvasObservation.openAt(sourceId);
+  return $('#reference-button').onclick();
+ }});
 const projectBatchAttachment=initProjectBatchAttachment({api:rawApi,getProject:()=>project,getPage:currentPage,
  canOpen:()=>{
   if(pending||dragging||inlineEditor){notice('请完成当前画布编辑后再打开旧批次。','error');return false;}
@@ -554,6 +568,7 @@ function showProject(p,pageId){
  $('#project-title').textContent=p.name;
  if(!canvasAddress)localStorage.setItem('layerscene-last-project',p.id);
  markDirty(!!p.editorDirty);restorePageSelection();render();requestAnimationFrame(restorePageView);
+ void projectScreenReview.restore();
  void conversations?.resume(p.id);
  if(canvasAddress)projectOnboarding.close(false);
  else void projectOnboarding.open();
@@ -650,6 +665,8 @@ function pageProgress(page){
  if(active)return active.status==='queued'&&active.execution?.queueReason?'排队中 · '+active.execution.queueReason:labels[active.status]??'处理中';
  if(requests.at(-1)?.status==='stopped')return '已停止';
  if(requests.at(-1)?.status==='failed')return '需要处理';
+ const screen=projectScreenReview.label(page.id);
+ if(screen&&screen!=='整图已采用')return screen;
  const analysis=project.referencePlanning?.requests.filter(r=>r.context?.pageId===page.id&&belongsToCurrentVersion(project,page.id,r.context)).at(-1),issue=analysisResultIssue(analysis);
  if(issue)return issue;
  const draft=pageDraft(project,page.id),visual=visualPageState(project,page.id);
@@ -665,6 +682,7 @@ function pageProgress(page){
 const pageListTitle=page=>[page.name,page.businessState,pageProgress(page)].filter(Boolean).join(' · ');
 function refreshPageProgress(){
  for(const button of $('#page-list').children){const page=project.pages.find(page=>page.id===button.dataset.pageId);if(page)button.textContent=pageListTitle(page);}
+ projectScreenReview.refreshFilter();
 }
 async function pollPlanningProgress(){
  const id=project?.id;
@@ -767,6 +785,7 @@ function render(){
   projectReuseButton.hidden=!canvasAddress;
   projectBatchAttachment.render();
   projectStyleSample.render();
+  projectScreenReview.render();
   if(projectReuseLocation&&(projectReuseLocation.projectId!==project.id||projectReuseLocation.pageId!==page.id))closeProjectReuse();
   if(pageRename&&(pageRename.projectId!==project.id||pageRename.pageId!==page.id))closePageRename();
   const source=pageSourceImage(project,page.id),choosing=imageEntry?.projectId===project.id&&imageEntry.pageId===page.id;

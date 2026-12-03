@@ -382,6 +382,11 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
    const batch=await workbench.read(id),{candidate}=matchCandidate(batch,candidateId);
    return {bytes:await candidateBytes(batch,candidate),mime:candidate.image.mime};
   },
+  async reviewedImage(id,candidateId){
+   const batch=await workbench.read(id),{candidate,exploration}=matchCandidate(batch,candidateId);
+   if(candidate.status!=='qualified')throw error('请先核对样图的原审核记录。');
+   return {bytes:await verifyCandidate(batch,exploration,candidate),mime:candidate.image.mime};
+  },
   async referenceImage(id,referenceId){
    const batch=await workbench.read(id),reference=state(batch).references.find(row=>row.id===referenceId);
    if(!reference)throw error('未找到该已锁定的风格参考。',404);

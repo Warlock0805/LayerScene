@@ -21,11 +21,16 @@ if(canvas){
  editorPosition.set('canvas',canvas);
  if(projectId)editorPosition.set('projectId',projectId);
  if(projectId&&pageId)editorPosition.set('pageId',pageId);
+ if(projectId&&pageId&&address.searchParams.get('screenReview')==='1'){
+  editorPosition.set('screenReview','1');
+  const batch=positionId('batchId');
+  if(batch)editorPosition.set('screenReviewBatch',batch);
+ }
 }
 oldEditor.search=editorPosition.toString();
 if(!canvas)oldEditor.searchParams.set('canvas',crypto.randomUUID());
 $('batch-open-project').href=oldEditor.href;
-if(projectId&&canvas)$('batch-open-project').textContent='返回工程画布';
+ if(projectId&&canvas)$('batch-open-project').textContent=editorPosition.has('screenReview')?'返回原页整图审核':'返回工程画布';
 const savedBatchesUrl=editorPosition.size?`${workbench}?${editorPosition}`:workbench;
 $('batch-back').href=savedBatchesUrl;
 document.querySelector('.brand').href=savedBatchesUrl;
@@ -213,7 +218,7 @@ async function renderBatch(batch){
  const requested=address.searchParams.get('batchId')===batch.id&&firstResumeEntry;
  const current=new URL(location.href);
  const keepEntry=current.searchParams.get('batchId')===batch.id&&current.searchParams.get('resumeEntryId');
- const hash=['#batch-resume','#batch-layout'].includes(current.hash)||/^#batch-restyle-[a-f0-9-]+$/.test(current.hash)?current.hash:'';
+ const hash=['#batch-resume','#batch-layout','#batch-restyle'].includes(current.hash)||/^#batch-restyle-[a-f0-9-]+$/.test(current.hash)?current.hash:'';
  const restoreItem=current.searchParams.get('batchId')===batch.id&&current.searchParams.get('restoreItem');
  const layoutView=restoreItem&&current.searchParams.get('layoutView')==='adaptation'?'&layoutView=adaptation':'';
  history.replaceState(null,'',`${batchUrl(batch.id)}${keepEntry?`&resumeEntryId=${encodeURIComponent(keepEntry)}`:''}${restoreItem?`&restoreItem=${encodeURIComponent(restoreItem)}`:''}${layoutView}${hash}`);

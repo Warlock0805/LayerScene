@@ -30,7 +30,7 @@ async function fixture(t){
  const {projectId,pageId}=await makeProject();
  const {pageId:otherPageId}=await ok(intake,{operationId:randomUUID(),projectId,filePath:otherPath,businessState:'可领取'});
  const route=`/api/projects/${projectId}/style-sample`;
- return {root,projects,origin,ok,call,route,source,sourcePath,projectId,pageId,otherPageId,makeProject};
+ return {root,projects,origin,ok,call,route,source,sourcePath,other,otherPath,projectId,pageId,otherPageId,makeProject};
 }
 
 async function savedSkillSample(f,{name='原样图',direction='青铜边框与暖白纸面',candidateWidth=45}={}){
@@ -68,8 +68,129 @@ async function savedSkillSample(f,{name='原样图',direction='青铜边框与�
  const item={stem,source,prompt,requirement_version:'v1',status:'accepted',active_call:accepted.id,versions:{v1:{limit:2}},output,components,verification};
  await writeFile(manifestPath,JSON.stringify({schema_version:5,source_dir:f.root,output_dir:outputDir,candidate_dir:candidateDir,prompt_dir:promptDir,
   style_ref:reference,budget:{page_limit:2,batch_limit:2},decisions,items:[item],calls}));
- return {manifestPath,stem,bytes,output};
+ return {manifestPath,stem,bytes,output,failedCallId:calls[0].id};
 }
+
+test('工程从原批次审核正式图和失败候选，重开后继续所采用图版的组件分析',async t=>{
+ const f=await fixture(t),saved=await savedSkillSample(f);
+ const batch=await f.ok('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.root,files:[{filePath:f.sourcePath}]});
+ const batchPath=`/api/batch-workbench/${batch.id}`,base=`/api/projects/${f.projectId}`;
+ await f.ok(batchPath+'/restyle/bind',{mode:'reuse',manifestPath:saved.manifestPath});
+ const attachment=await f.ok(base+'/batch-attachments/preview',{batchId:batch.id});
+ await f.ok(base+'/batch-attachments/apply',{batchId:batch.id,previewDigest:attachment.previewDigest,
+  selections:[{itemId:batch.items[0].id,pageId:f.pageId}]});
+ const route=base+'/screen-review',scope={kind:'page',pageId:f.pageId};
+ const {pages:[page]}=await f.ok(`${route}?batchId=${batch.id}`);
+ assert.equal(page.stage,'visual-review');
+ assert.equal(page.source.sha256,sha256(f.source));
+ assert.deepEqual(page.candidates.map(candidate=>candidate.status),['needs_repair','formal']);
+ const [failed,formal]=page.candidates;
+ assert.equal(failed.callId,saved.failedCallId);
+ assert.equal(failed.reason,'按钮字重需要调整');
+ assert.equal(formal.sha256,saved.output.sha256);
+ const operationId=randomUUID(),note='保留弹窗遮挡，标题加粗';
+ await f.ok(route,{action:'repair',operationId,batchId:batch.id,pageId:f.pageId,candidateId:failed.id,note});
+ const input={action:'preview',batchId:batch.id,scope,choices:[{pageId:f.pageId,candidateId:formal.id}]};
+ const preview=await f.ok(route,input);
+ assert.equal(preview.pageCount,1);
+ assert.equal(preview.newImageCalls,0);
+ const commit={...input,action:'adopt',operationId:randomUUID(),digest:preview.digest};
+ const adopted=await f.ok(route,commit);
+ assert.deepEqual(await f.ok(route,commit),adopted);
+ assert.deepEqual(adopted.pages.map(page=>page.pageId),[f.pageId]);
+ await f.ok(base+'/open',{});
+ const {pages:[reopened]}=await f.ok(`${route}?batchId=${batch.id}`);
+ assert.equal(reopened.selection.sha256,saved.output.sha256);
+ assert.equal(reopened.candidates.find(candidate=>candidate.id===failed.id).repair.note,note);
+ assert.equal(reopened.candidates.find(candidate=>candidate.id===failed.id).repair.callId,saved.failedCallId);
+ assert.match(reopened.workbenchHref,/#batch-restyle-/);
+ const next=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId:f.pageId,sourceVersionId:reopened.selection.id});
+ assert.equal(next.target.sourceSha256,saved.output.sha256);
+ assert.deepEqual((await f.ok(batchPath+'/chat-execution')).requests,[]);
+});
+
+test('工程筛出待确认页并只采用实际勾选的两个正式图版',async t=>{
+ const f=await fixture(t),thirdPath=join(f.root,'独立设置.png');
+ await writeFile(thirdPath,solidPng(54,32));
+ const {pageId:thirdPageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),projectId:f.projectId,filePath:thirdPath});
+ const originals=[{filePath:f.sourcePath},{filePath:f.otherPath,businessState:'可领取'},{filePath:thirdPath}];
+ const batch=await f.ok('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.root,files:originals});
+ const batchPath=`/api/batch-workbench/${batch.id}`,base=`/api/projects/${f.projectId}`,route=base+'/screen-review';
+ for(const [index,item] of batch.items.entries()){
+  const filePath=join(f.root,`已确认 ${index}.png`),bytes=solidPng(80+index,40);
+  await writeFile(filePath,bytes);
+  const {entries}=await f.ok(batchPath+'/resume',{action:'register',kind:'visual',itemId:item.id,filePath});
+  const entry=entries.find(row=>row.itemId===item.id);
+  await f.ok(batchPath+'/resume',{action:'confirm',entryId:entry.id,sha256:sha256(bytes),sourceSha256:item.version.sha256,evidence:'对照原图后明确采用'});
+ }
+ const attachment=await f.ok(base+'/batch-attachments/preview',{batchId:batch.id});
+ await f.ok(base+'/batch-attachments/apply',{batchId:batch.id,previewDigest:attachment.previewDigest,
+  selections:attachment.rows.map(({itemId,suggestedPageId})=>({itemId,pageId:suggestedPageId}))});
+ const data=await f.ok(route),open=()=>openEditorPage({origin:`${f.origin}/?canvas=${randomUUID()}&projectId=${f.projectId}&pageId=${f.pageId}`,projectId:f.projectId});
+ const editor=await open();
+ t.after(()=>editor.dispose());
+ assert.equal((await fetch(f.origin+'/project-screen-review.js')).status,200);
+ assert.ok(editor.$('#page-list').children.every(row=>row.textContent.includes('整图待确认')));
+ await editor.click('#project-screen-review-selected');
+ editor.$('#project-screen-review-batch').value=batch.id;
+ editor.$('#project-screen-review-batch').onchange();
+ for(const pageId of [f.pageId,f.otherPageId]){
+  const checkbox=editor.$('#project-screen-review-check-'+pageId);
+  checkbox.checked=true;checkbox.onchange();
+  const candidate=data.pages.find(page=>page.pageId===pageId).candidates[0];
+  editor.$('#project-screen-review-pick-'+candidate.id).onchange();
+ }
+ await editor.click('#project-screen-review-preview');
+ assert.equal(editor.$('#project-screen-review-confirmation').querySelector('h3').textContent,'核对 2 页');
+ assert.match(editor.$('#project-screen-review-confirmation').querySelector('p').textContent,/新增生图 0 次/);
+ await editor.click('#project-screen-review-apply');
+ assert.match(editor.$('#project-screen-review-status').textContent,/已采用 2 页/);
+ await editor.click('#project-screen-review-close');
+ const filter=editor.$('#project-screen-review-filter');
+ filter.checked=true;filter.onchange();
+ assert.deepEqual(editor.$('#page-list').children.filter(row=>!row.hidden).map(row=>row.dataset.pageId),[thirdPageId]);
+ const original=await f.ok(route);
+ assert.deepEqual(original.pages.filter(page=>page.selection).map(page=>page.pageId).sort(),[f.pageId,f.otherPageId].sort());
+ const reopened=await open();
+ t.after(()=>reopened.dispose());
+ await reopened.click('#project-screen-review-page');
+ await reopened.click('#project-screen-review-analysis-'+f.pageId);
+ assert.equal(reopened.$('#project-screen-review').open,false);
+ assert.equal(reopened.location.searchParams.get('componentSource'),original.pages.find(page=>page.pageId===f.pageId).selection.id);
+});
+
+test('工程准备换风格时冻结实际选页与样图版本，原工作台按该范围领取',async t=>{
+ const f=await fixture(t),saved=await savedSkillSample(f),thirdPath=join(f.root,'设置.png');
+ await writeFile(thirdPath,solidPng(30,51));
+ const {pageId:thirdPageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),projectId:f.projectId,filePath:thirdPath});
+ const batch=await f.ok(f.route,{pageIds:[f.pageId,f.otherPageId,thirdPageId]});
+ const batchPath=`/api/batch-workbench/${batch.id}`,style=batchPath+'/style',route=`/api/projects/${f.projectId}/screen-review`;
+ const sampleItemId=batch.projectStyleSample.pages.find(page=>page.pageId===f.pageId).itemId;
+ const scopeItemId=batch.projectStyleSample.pages.find(page=>page.pageId===f.otherPageId).itemId;
+ const sample=batch.items.find(item=>item.id===sampleItemId);
+ const {current}=await f.ok(style+'/reuse',{operationId:randomUUID(),itemId:sampleItemId,sourceId:sample.sources[0].id,
+  manifestPath:saved.manifestPath,stem:saved.stem});
+ const referenceId=randomUUID();
+ await f.ok(style+'/review',{operationId:referenceId,candidateId:current.candidates.find(row=>row.status==='qualified').id,
+  remainingItemIds:batch.items.filter(item=>item.id!==sampleItemId).map(item=>item.id),limit:2});
+ await f.ok(style+'/lock',{decisionId:referenceId});
+ const input={action:'schedule-preview',batchId:batch.id,scope:{kind:'selected',pageIds:[f.otherPageId]}};
+ const reviewed=await f.ok(route,input);
+ assert.equal(reviewed.pageCount,1);
+ assert.equal(reviewed.reference.sha256,saved.output.sha256);
+ assert.equal(reviewed.newImageCalls,2);
+ const operationId=randomUUID(),commit={...input,action:'schedule',operationId,digest:reviewed.digest};
+ assert.equal((await f.call(route,{...commit,scope:{kind:'batch'}})).status,409);
+ const receipt=await f.ok(route,commit);
+ assert.deepEqual(receipt.pages.map(page=>page.pageId),[f.otherPageId]);
+ assert.deepEqual(await f.ok(route,commit),receipt);
+ const {selection}=await f.ok(batchPath+'/restyle');
+ assert.deepEqual(selection.itemIds,[scopeItemId]);
+ const {requests}=await f.ok(batchPath+'/chat-execution/claim',{kind:'visuals',approvalId:referenceId});
+ assert.deepEqual(requests[0].scope.items.map(item=>item.itemId),[scopeItemId]);
+ assert.equal(requests[0].scope.selectionId,operationId);
+ assert.equal((await f.ok(batchPath+'/chat-execution/claim',{kind:'visuals',approvalId:referenceId})).requests.length,1);
+});
 
 test('工程样图从已有原清单以零调用接回两版并采用通过审核的确切版本',async t=>{
  const f=await fixture(t),saved=await savedSkillSample(f),{pageId,otherPageId}=f;

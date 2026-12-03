@@ -8,8 +8,8 @@ export const businessState={type:'string',minLength:1,maxLength:120,description:
 
 export const canvasContextTool={
  name:'layerscene_canvas_context',
- description:'读取已核对叠境画布地址的工程、界面、素材目录及单图来源。',
- inputSchema:{type:'object',properties:{canvasUrl:canvasUrlProperty},required:['canvasUrl'],additionalProperties:false},
+ description:'读取已核对叠境画布地址的工程、界面、素材目录及单图来源。指定 screenReview 读取当前原页的整图图版、返修意见和原批次。',
+ inputSchema:{type:'object',properties:{canvasUrl:canvasUrlProperty,screenReview:{type:'boolean'}},required:['canvasUrl'],additionalProperties:false},
  annotations:{readOnlyHint:true}
 };
 
@@ -36,14 +36,15 @@ export function canvasTarget(origin,canvasUrl,{allowResume=false}={}){
  if(url.origin!==origin.origin||url.pathname!=='/'||url.username||url.password||url.hash)
   throw new Error('请提供当前本机叠境服务的完整画布地址。');
  for(const [key,value] of url.searchParams){
-  const valid=key==='componentId'?/^C\d{2,3}$/.test(value):key==='resume'?value==='1':isId.test(value);
-  if(!['canvas','projectId','pageId','canvasPreview','canvasBatch','canvasRestyleBatch','canvasComponentBatch','canvasComponentBatchFrom','canvasSkillResults','componentSource','componentRevision','componentId','componentApproval','resume','restorationBatch','restorationItem'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
+  const valid=key==='componentId'?/^C\d{2,3}$/.test(value):['resume','screenReview'].includes(key)?value==='1':isId.test(value);
+  if(!['canvas','projectId','pageId','canvasPreview','canvasBatch','canvasRestyleBatch','canvasComponentBatch','canvasComponentBatchFrom','canvasSkillResults','componentSource','componentRevision','componentId','componentApproval','resume','restorationBatch','restorationItem','screenReview','screenReviewBatch'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
    throw new Error('叠境画布地址的工程或界面定位无效，请重新核对。');
  }
  const projectId=url.searchParams.get('projectId'),pageId=url.searchParams.get('pageId');
  if(!url.searchParams.has('canvas')||pageId&&!projectId)throw new Error('请核对本次操作对应的画布、工程和界面。');
  if(url.searchParams.has('resume')&&!allowResume)throw new Error('请等待画布恢复后，使用当前显示的完整工程界面地址。');
  if(url.searchParams.has('restorationBatch')!==url.searchParams.has('restorationItem')||url.searchParams.has('restorationBatch')&&!pageId)throw new Error('请核对还原稿的原批次和界面。');
+ if(url.searchParams.has('screenReview')&&!pageId||url.searchParams.has('screenReviewBatch')&&!url.searchParams.has('screenReview'))throw new Error('请核对整图审核的原界面。');
  if((url.searchParams.has('componentSource')&&!pageId)||(url.searchParams.has('componentRevision')&&!url.searchParams.has('componentSource'))||
   ((url.searchParams.has('componentId')||url.searchParams.has('componentApproval'))&&!url.searchParams.has('componentRevision')))
   throw new Error('请核对组件选中项所属的界面、图片版本和清单修订。');
@@ -51,11 +52,16 @@ export function canvasTarget(origin,canvasUrl,{allowResume=false}={}){
 }
 
 export async function readCanvasContext(origin,args,api){
- if(Object.keys(args).some(key=>key!=='canvasUrl'))throw new Error('画布识别只接受已核对的完整画布地址。');
- const {projectId,pageId}=canvasTarget(origin,args.canvasUrl),query=new URLSearchParams();
+ if(Object.keys(args).some(key=>!['canvasUrl','screenReview'].includes(key))||args.screenReview!==undefined&&typeof args.screenReview!=='boolean')
+  throw new Error('请提供已核对的完整画布地址和需要读取的阶段。');
+ const {projectId,pageId,url}=canvasTarget(origin,args.canvasUrl),query=new URLSearchParams();
  if(projectId)query.set('projectId',projectId);
  if(pageId)query.set('pageId',pageId);
- return api('/api/canvas/context?'+query);
+ if(!args.screenReview||!pageId)return api('/api/canvas/context?'+query);
+ query.set('screenReview','1');
+ const result=await api('/api/canvas/context?'+query);
+ url.searchParams.set('screenReview','1');
+ return {...result,screenReviewUrl:url.href};
 }
 
 export async function useSingleImage(origin,args,api){
@@ -94,5 +100,5 @@ export async function useSingleImage(origin,args,api){
 
 export function clearCanvasComponentLocation(url,projectId,pageId){
  if(url.searchParams.get('projectId')===(projectId??null)&&url.searchParams.get('pageId')===(pageId??null))return;
- for(const key of ['componentSource','componentRevision','componentId','componentApproval'])url.searchParams.delete(key);
+ for(const key of ['componentSource','componentRevision','componentId','componentApproval','screenReview','screenReviewBatch'])url.searchParams.delete(key);
 }

@@ -58,11 +58,13 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
  }
 
  async function claimInBatch(batch,{kind,approvalId,listEntryId,afterAdoptionId},projectTarget){
-  if(items(batch).some(entry=>entry.kind===kind&&entry.approvalId===approvalId&&entry.listEntryId===listEntryId&&
-   entry.afterAdoptionId===afterAdoptionId))return;
-  if(inFlight(batch))throw fail('批次已有在途任务，请先核对原请求。');
+  const existing=items(batch).filter(entry=>entry.kind===kind&&entry.approvalId===approvalId&&entry.listEntryId===listEntryId&&
+   entry.afterAdoptionId===afterAdoptionId);
+  if(existing.length&&kind!=='visuals')return;
   const stage=stages[kind],id=batch.id;
   const scope=await stage.grant(batch,approvalId,listEntryId??afterAdoptionId);
+  if(existing.some(entry=>entry.scope.selectionId===scope?.selectionId))return;
+  if(inFlight(batch))throw fail('批次已有在途任务，请先核对原请求。');
   if(!scope)throw fail('阶段授权或任务状态已变化，请核对实际版本。');
   const requestId=randomUUID(),authorization=randomBytes(32).toString('hex');
   const args={batchId:id,requestId,authorization};
@@ -75,6 +77,7 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
    `批次 ${id}，授权 ${approvalId}${listEntryId?`，listEntryId ${listEntryId}`:''}，请求 ${requestId}。`,
    ...(projectTarget?[`原工程 ${projectTarget.projectId}，界面 ${projectTarget.pageId}，图版 ${projectTarget.sourceVersionId}，清单 SHA-256 ${projectTarget.listSha256}。`]:[]),
    ...(afterAdoptionId?[`本次从采用记录 ${afterAdoptionId} 继续，范围为界面 ${scope.items.map(item=>item.itemId).join('、')}。`]:[]),
+   ...(scope.selectionId?[`工程确认范围 ${scope.selectionId}，界面 ${scope.items.map(item=>item.itemId).join('、')}。`]:[]),
    `先调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'started'})}。`,
    `开始回执通过后，${use}`,
    ...(reuse?[]:['按原调用路径登记并回接结果。出现失败或结果不明时，保留原请求，按原记录核对。']),
@@ -104,7 +107,8 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
    }
    if(stage==='started'){
     if(entry.startedAt)return false;
-    if(entry.sendState==='rejected'||!await stages[entry.kind].grant(batch,entry.approvalId,entry.listEntryId??entry.afterAdoptionId))
+    const current=await stages[entry.kind].grant(batch,entry.approvalId,entry.listEntryId??entry.afterAdoptionId);
+    if(entry.sendState==='rejected'||!current||entry.scope.selectionId!==current.selectionId)
      throw fail('原授权无法用于当前任务，请核对原请求。');
     Object.assign(entry,{status:'running',startedAt:now()});
     return true;

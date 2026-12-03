@@ -15,6 +15,7 @@ const now=()=>new Date().toISOString();
 const latestReference=record=>record.sampleStyle?.references.at(-1)??null;
 const runs=record=>record.visualProduction?.runs??[];
 const currentRun=record=>runs(record).find(run=>run.reference&&run.reference.id===latestReference(record)?.id)??null;
+const pendingSelection=(record,referenceId)=>record.visualProduction?.pendingSelections?.[referenceId]?.at(-1);
 const reviewCallId=/^[a-f0-9]{32}$/;
 const hashPattern=/^[a-f0-9]{64}$/;
 const currentIssue=(run,callId)=>run.issues?.filter(issue=>issue.callId===callId).at(-1)??null;
@@ -190,6 +191,8 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
     const issue=currentIssue(run,call.id);
     return {callId:call.id,sha256:call.image.sha256,image:call.image,sequence:call.sequence,status:call.status,reason:call.reason,
      issue,warning:call.issue??null,files:call.files??null,
+     dependencies:Object.entries(call.dependencies??{}).map(([stem,file])=>({stem,sha256:file.sha256,
+      itemId:run.rows.find(base=>base.stem.toLowerCase()===stem.toLowerCase())?.source.itemId})),
      imageUrl:`/api/batch-workbench/${record.id}/restyle/${run.id}/images/${call.id}`,
      canAdopt:!!call.files&&!['taste','authorization'].includes(issue?.kind),
      ...(call.files?{impact:affectedResults(record,row.source.itemId,call.image.sha256)}:{})};
@@ -216,9 +219,11 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    else history.push(result);
   }
   const request=record.chatExecution?.findLast(value=>value.kind==='visuals'&&value.approvalId===reference?.id);
-  const execution=request?{status:request.status,requestId:request.requestId,reason:request.reason,afterAdoptionId:request.afterAdoptionId}:null;
+  const execution=request?{status:request.status,requestId:request.requestId,reason:request.reason,afterAdoptionId:request.afterAdoptionId,
+   selectionId:request.scope?.selectionId}:null;
   const nextAfterAdoptionId=production?.adoptions?.findLast(adoption=>readyAfterAdoption(production,adoption).length)?.id??null;
   return {batchId:record.id,reference,production,history,execution,nextAfterAdoptionId,workingDirectory:record.workingDirectory,
+   selection:production?.selection??pendingSelection(record,reference?.id)??null,
    shares:record.visualProduction?.shares??[],stage:reference&&!reference.remaining.items.length?'sample-complete':
     production?.selection.finishAtVisuals&&production.selection.itemIds.every(id=>production.rows.some(row=>row.source.itemId===id&&
      row.adopted?.adoption?.runId===production.id&&row.adopted.adoption.callId===row.activeCall))?'visuals-complete':'visual-review'};
@@ -245,29 +250,48 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    if(reference&&job.calls.length)throw fail('本次余图须在原清单首个调用前绑定。已有结果可按原记录接续。');
    const rows=await members(record,job,reference,targets);
    const run={id:reference?.id??restyleId(['restyle-reuse',record.id,manifestPath]),reference,manifestPath,rows,boundAt:now(),
-    ...(reference?{contract:contract(job),selection:{id:reference.id,itemIds:reference.remaining.items.map(item=>item.itemId),finishAtVisuals:false}}:{})};
+    ...(reference?{contract:contract(job),selection:pendingSelection(record,reference.id)?{
+     ...pendingSelection(record,reference.id)
+    }:{id:reference.id,itemIds:reference.remaining.items.map(item=>item.itemId),finishAtVisuals:false}}:{})};
    if(reference)await useManifest(record,run);
    (record.visualProduction??={runs:[],shares:[]}).runs.push(run);
    return true;
   }));
  }
  async function select(id,input){
-  fields(input,['referenceId','operationId','itemIds','finishAtVisuals']);
+  fields(input,['referenceId','operationId','itemIds','finishAtVisuals','projectId']);
   const {operationId,finishAtVisuals=false}=input;
   if(!validId(operationId)||typeof finishAtVisuals!=='boolean')throw fail('请确认单页或整批的交付范围。',400);
-  return inspect(await workbench.updateWorkflow(id,record=>{
-   const run=activeRun(record,input.referenceId),allowed=run.reference.remaining.items.map(item=>item.itemId);
+  return inspect(await workbench.updateWorkflow(id,async record=>{
+   const projectInput=input.projectId!==undefined;
+   if(projectInput&&record.projectStyleSample?.projectId!==input.projectId)throw fail('仅可由原工程保存此批次的整图范围。');
+   const reference=referenceFor(record,input.referenceId);
+   const run=projectInput?currentRun(record):activeRun(record,input.referenceId),allowed=reference.remaining.items.map(item=>item.itemId);
    const itemIds=input.itemIds??allowed;
    if(!Array.isArray(itemIds)||!itemIds.length||new Set(itemIds).size!==itemIds.length||itemIds.some(id=>!allowed.includes(id)))
     throw fail('只能选择余图授权中已冻结的页面。');
-   const selection={id:operationId,itemIds,finishAtVisuals};
-   const previous=run.selections?.find(row=>row.id===operationId)??(run.selection.id===operationId?run.selection:null);
+   const selection={id:operationId,itemIds,finishAtVisuals,...(projectInput?{projectId:input.projectId}:{})};
+   const previous=[...(record.visualProduction?.pendingSelections?.[reference.id]??[]),...(run?.selections??[])]
+    .find(row=>row.id===operationId)??(run?.selection.id===operationId?run.selection:null);
    if(previous){
     if(!isDeepStrictEqual(selection,previous))throw fail('同一选择标识已对应另一范围。');
     return false;
    }
-   (run.selections??=[]).push(selection);
-   run.selection=selection;
+   if(projectInput&&!reference.remaining.limit)throw fail('此样图范围已确认零调用，请选择采用已有正式稿。');
+   if(projectInput||run?.selection.projectId){
+    if(record.chatExecution?.some(request=>request.approvalId===reference.id&&['sending','accepted','running','unknown'].includes(request.status)))
+     throw fail('已有原请求正在执行或等待核对，请继续原请求。');
+    if(run&&(await useManifest(record,run)).calls.some(call=>call.status==='submitted'))
+     throw fail('请先核对原调用，再更换整图制作范围。');
+   }
+   if(run){
+    (run.selections??=[]).push(selection);
+    run.selection=selection;
+   }else{
+    const store=record.visualProduction??={runs:[],shares:[]};
+    const pending=(store.pendingSelections??={});
+    (pending[reference.id]??=[]).push(selection);
+   }
    return true;
   }));
  }
@@ -525,12 +549,14 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   });
   return {...await inspect(record),adoption};
  }
- async function image(id,runId,callId){
+ async function image(id,runId,callId,{requireFormal=false}={}){
   const record=await workbench.read(id),run=runFor(record,runId),job=await readRestyleJob(service,run.manifestPath);
   const {row}=await originalCall(run,job,callId);
-  const candidate=(await evidence(row,run,job)).calls.find(call=>call.id===callId)?.image;
-  if(!candidate)throw fail('该原调用没有可核对的候选图。',404);
-  return {bytes:await verified(candidate),mime:candidate.mime};
+  const call=(await evidence(row,run,job)).calls.find(call=>call.id===callId);
+  if(!call?.image)throw fail('该原调用没有可核对的候选图。',404);
+  const issue=currentIssue(run,callId);
+  if(requireFormal&&(!call.files||['taste','authorization'].includes(issue?.kind)))throw fail('该图版的原晋级或审核证据已变化。');
+  return {bytes:await verified(call.image),mime:call.image.mime};
  }
  async function resolveIssue(id,input){
   fields(input,['runId','callId','decision','note']);
@@ -591,6 +617,8 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   if(reference?.id!==approvalId||!reference.remaining.items.length||reference.remaining.limit===0)return null;
   let {items}=reference.remaining;
   const run=currentRun(record);
+  const selection=run?.selection??pendingSelection(record,reference.id);
+  if(selection?.projectId)items=items.filter(item=>selection.itemIds.includes(item.itemId));
   if(afterAdoptionId){
    const adoption=run?.adoptions?.find(value=>value.id===afterAdoptionId);
    if(!adoption)return null;
@@ -600,6 +628,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   }
   const job=run&&await useManifest(record,run);
   return {reference:{path:reference.pinnedPath,sha256:reference.image.sha256},items,limit:reference.remaining.limit,
+   ...(selection?.projectId?{selectionId:selection.id}:{}),
    stop:reference.remaining.stop,priorCallIds:job?job.calls.filter(call=>call.result?.sha256).map(call=>call.id):[]};
  }
 
@@ -616,5 +645,5 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   return false;
  }
 
- return {read:async id=>inspect(await workbench.read(id)),bind,select,begin,recover,issue,adopt,image,reuseBase,resolveIssue,share,executionGrant,executionEvidence};
+ return {read:async id=>inspect(await workbench.read(id)),inspect,bind,select,begin,recover,issue,adopt,image,reuseBase,resolveIssue,share,executionGrant,executionEvidence};
 }

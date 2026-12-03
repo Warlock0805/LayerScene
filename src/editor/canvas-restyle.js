@@ -153,6 +153,53 @@ async function keepProjectFile(service,projectId,file,bytes){
 
 function newVisualState(){return {input:null,approvals:[],attempts:[],requests:[],candidates:[],selection:null};}
 
+async function selectRestyle(service,project,page,candidate,visualDrafts,plan,bytes,confirmationEvidence,confirmedAt){
+ const {id:projectId}=project,{id:pageId}=page;
+ const referenceId=restyleId([projectId,candidate.id,'structure']),file=`references/${referenceId}.png`;
+ const existing=plan.references.find(ref=>ref.id===referenceId);
+ if(existing?.deletedAt)throw service.editError('视觉稿引用已删除，请先恢复该参考图',409);
+ await keepProjectFile(service,projectId,file,bytes);
+ if(!existing)plan.references.push({id:referenceId,name:`${(candidate.skill?.stem??page.name).split('/').at(-1).slice(0,105)}-视觉稿.png`,role:'structure',
+  file,path:join(service.directory(projectId),file),width:candidate.width,height:candidate.height,sha256:candidate.sha256,
+  source:{kind:'visual-draft',candidateId:candidate.id,pageId,originalSha256:candidate.sha256,
+   ...(candidate.skill?{skill:'change-ui-style',requestId:candidate.requestId,componentsPath:candidate.skill.componentsPath,componentsSha256:candidate.skill.componentsSha256}:{}),
+   sourceFilePath:candidate.sourceFilePath}});
+ visualDrafts.pageSelections??={};
+ const old=visualDrafts.selection;
+ const oldPage=old&&(old.pageId??project.pages.find(item=>visualPageState(project,item.id).selection?.candidateId===old.candidateId)?.id);
+ if(oldPage)visualDrafts.pageSelections[oldPage]??=old;
+ visualDrafts.selection=visualDrafts.pageSelections[pageId]={pageId,candidateId:candidate.id,referenceId,target:{width:page.width,height:page.height},
+  actor:'user',confirmationEvidence,confirmedAt};
+ candidate.status='user-confirmed';
+ plan.draft=[...plan.versions].reverse().find(draft=>draft.basis?.pageId===pageId&&draft.basis?.visualBasis?.referenceId===referenceId)??null;
+}
+
+export async function saveScreenReview(service,project,receipt,results){
+ const revision=project.revision,visualDrafts=structuredClone(project.visualDrafts??newVisualState());
+ const plan=structuredClone(project.referencePlanning??{references:[],requests:[],versions:[],approvals:[],draft:null});
+ const targets=[];
+ for(const {pageId,id,sourceFilePath,sha256,bytes,origin,local} of results){
+  const page=service.pageFor(project,pageId);
+  let candidate=visualDrafts.candidates.find(item=>item.id===id);
+  if(project.visualSourceTrash?.includes(id))throw service.editError('该图版已移入回收区，请先恢复。',409);
+  if(!local){
+   if(digest(bytes)!==sha256)throw service.editError('正式稿的图版摘要已变化，请刷新核对。',409);
+   const file=`visual-drafts/${id}/original.png`,{width,height}=await decodeImportImage(service,bytes,'png');
+   await keepProjectFile(service,project.id,file,bytes);
+   if(!candidate){
+    candidate={id,pageId,file,sourceFilePath,sha256,width,height,screenReview:origin,createdAt:receipt.confirmedAt};
+    visualDrafts.candidates.push(candidate);
+   }
+  }
+  const contents=bytes??await matchedArtifact(service,{path:join(service.directory(project.id),candidate.file),sha256},{limit:imageLimit,label:'已归档的视觉稿 PNG'});
+  await selectRestyle(service,project,page,candidate,visualDrafts,plan,contents,'用户在工程整图审核中采用该图版',receipt.confirmedAt);
+  targets.push(...page.instances.map(layer=>layer.id));
+ }
+ (visualDrafts.screenReviews??=[]).push(receipt);
+ await service.save(project.id,{canvasRestyle:{visualDrafts,...(results.length?{referencePlanning:plan,targets}:{})}},revision);
+ return receipt;
+}
+
 async function savePageResult(service,request,response,results){
  const {projectId,pageId,requestId}=request;
  return service.protectHistoryDuring(projectId,async()=>{
@@ -321,23 +368,9 @@ export function createCanvasRestyles(service,previews){
    if(state.selection?.candidateId===candidateId)return structuredClone(project);
    if((state.selection?.candidateId??null)!==expectedSelectionId)throw service.editError('当前已采用视觉稿发生变化，请刷新、核对后再采用',409);
    const bytes=await matchedArtifact(service,{path:join(service.directory(projectId),candidate.file),sha256:candidate.sha256},{limit:imageLimit,label:'已归档的视觉稿 PNG'});
-   const referenceId=restyleId([projectId,candidateId,'structure']),file=`references/${referenceId}.png`;
-   await keepProjectFile(service,projectId,file,bytes);
    const visualDrafts=structuredClone(project.visualDrafts),plan=structuredClone(project.referencePlanning??{references:[],requests:[],versions:[],approvals:[],draft:null});
-   const confirmedAt=new Date().toISOString(),existing=plan.references.find(ref=>ref.id===referenceId);
-   if(existing?.deletedAt)throw service.editError('视觉稿引用已删除，请先恢复该参考图',409);
-   if(!existing)plan.references.push({id:referenceId,name:`${candidate.skill.stem.split('/').at(-1).slice(0,105)}-视觉稿.png`,role:'structure',
-    file,path:join(service.directory(projectId),file),width:candidate.width,height:candidate.height,sha256:candidate.sha256,
-    source:{kind:'visual-draft',candidateId,pageId,originalSha256:candidate.sha256,skill:'change-ui-style',requestId:candidate.requestId,
-     sourceFilePath:candidate.sourceFilePath,componentsPath:candidate.skill.componentsPath,componentsSha256:candidate.skill.componentsSha256}});
-   visualDrafts.pageSelections??={};
-   const old=visualDrafts.selection;
-   const oldPage=old&&(old.pageId??project.pages.find(item=>visualPageState(project,item.id).selection?.candidateId===old.candidateId)?.id);
-   if(oldPage)visualDrafts.pageSelections[oldPage]??=old;
-   visualDrafts.selection=visualDrafts.pageSelections[pageId]={pageId,candidateId,referenceId,target:{width:page.width,height:page.height},actor:'user',
-    confirmationEvidence:'用户在界面换风格候选中明确采用该视觉稿',confirmedAt};
-   visualDrafts.candidates.find(item=>item.id===candidateId).status='user-confirmed';
-   plan.draft=[...plan.versions].reverse().find(draft=>draft.basis?.pageId===pageId&&draft.basis?.visualBasis?.referenceId===referenceId)??null;
+   await selectRestyle(service,project,page,visualDrafts.candidates.find(item=>item.id===candidate.id),visualDrafts,plan,bytes,
+    '用户在界面换风格候选中明确采用该视觉稿',new Date().toISOString());
    return service.save(projectId,{canvasRestyle:{visualDrafts,referencePlanning:plan,targets:page.instances.map(layer=>layer.id)}},revision);
   });
  }
@@ -396,6 +429,7 @@ export function createCanvasRestyles(service,previews){
     evidence.plan={...snapshot.plan,prompt:call.inputs.prompt,promptText:snapshot.prompt_text};
     evidence.snapshot=call.snapshot;
     evidence.styleReference=call.inputs.style_ref;
+    evidence.dependencies=call.inputs.dependencies??{};
     if(raw){
      evidence.image={...call.result,width:raw.width,height:raw.height,mime:raw.mime};
      if(item.status==='accepted'&&item.active_call===call.id&&item.requirement_version===call.version){

@@ -172,7 +172,11 @@
     <nav id="workflow-navigation" aria-label="主工作区"><h2>工作区</h2><button id="visual-button" aria-label="界面设计" disabled>界面设计</button><button id="generation-button" aria-label="组件制作" disabled>组件制作</button></nav>
     <nav id="workspace-context-tools" aria-label="当前画布工具"><button id="workspace-import-image" type="button">添加图片图层</button><button id="reference-button" aria-label="组件分析" disabled>组件分析</button><button id="style-button" aria-label="风格管理" disabled>风格</button><button id="assets-button" aria-label="素材管理" disabled>素材与参考</button><button id="task-recovery-button" aria-label="任务中心" disabled>任务</button><button id="batch-tasks-button" type="button" aria-controls="batch-task-management">批量任务</button><button id="workspace-chat" type="button" hidden>组件制作聊天</button></nav>
     <div class="sidebar-tools" role="region" aria-label="页面与图层" tabindex="0">
-    <h2>界面与进度</h2><label class="page-sort-control">页面排序<select id="page-sort"><option value="created">按页面创建时间</option><option value="name">按页面名称</option></select></label><nav id="page-list" aria-label="工程页面"></nav>
+    <h2>界面与进度</h2><label class="page-sort-control">页面排序<select id="page-sort"><option value="created">按页面创建时间</option><option value="name">按页面名称</option></select></label>
+    <label class="page-sort-control"><input id="project-screen-review-filter" type="checkbox">只看待确认及需处理</label>
+    <button id="project-screen-review-selected" type="button" aria-haspopup="dialog">审核多页整图</button>
+    <nav id="page-list" aria-label="工程页面"></nav>
+    <p id="project-screen-review-filter-status" role="status" hidden></p>
     <button id="canvas-batch-button" type="button" hidden>图片导入批次</button>
     <button id="canvas-materials-import" type="button" hidden>从本机路径导入</button>
     <button id="project-batch-attachment-open" type="button" aria-haspopup="dialog">接回旧批次</button>
@@ -199,8 +203,24 @@
       <button id="project-canvas-reuse-button" type="button" aria-expanded="false" aria-controls="project-canvas-reuse" hidden>复用确认</button>
       <button id="project-batch-results-open" type="button" aria-haspopup="dialog" hidden>旧批次成果与分层版本</button>
       <button id="project-style-sample-open" type="button" aria-haspopup="dialog">风格样图</button>
+      <button id="project-screen-review-page" type="button" aria-haspopup="dialog">整图审核</button>
       <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
+    <dialog id="project-screen-review" class="card modal-card" aria-labelledby="project-screen-review-title">
+      <h2 id="project-screen-review-title">整图审核</h2>
+      <label id="project-screen-review-batches">批次<select id="project-screen-review-batch"></select></label>
+      <fieldset id="project-screen-review-choices"></fieldset>
+      <div class="modal-actions">
+        <button id="project-screen-review-preview" type="button">核对采用范围</button>
+        <button id="project-screen-review-entire" type="button">核对所选整批</button>
+        <button id="project-screen-review-plan" type="button">核对换风格范围</button>
+        <button id="project-screen-review-refresh" type="button">刷新</button>
+        <button id="project-screen-review-close" type="button">返回画布</button>
+      </div>
+      <p id="project-screen-review-status" role="status"></p>
+      <section id="project-screen-review-confirmation" aria-label="本次范围与下一步"></section>
+      <div id="project-screen-review-cards"></div>
+    </dialog>
     <section id="project-adaptation" aria-label="画幅与安全区" hidden>
       <p id="project-adaptation-status" role="status"></p>
       <a id="project-adaptation-open" class="button" href="/batch-workbench">打开批次</a>

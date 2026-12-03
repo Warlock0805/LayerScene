@@ -201,7 +201,10 @@ export function createBatchRestylePanel({request,element,onAdopt}){
    if(execution){
     panel.append(element('p',executionLabel(execution)));
     if(execution.reason)panel.append(element('p',execution.reason,'batch-warning'));
-   }else if(nativeWorkbenchAvailable()&&!production)panel.append(button('接续已确认余图',
+   }
+   const scheduled=state.selection?.projectId;
+   const alreadyIssued=execution&&(!scheduled||execution.selectionId===state.selection.id);
+   if(nativeWorkbenchAvailable()&&!alreadyIssued&&(!production||scheduled)&&reference.remaining.limit>0)panel.append(button('接续已确认余图',
     ()=>continueInCurrentChat({batchId:batch.id,kind:'visuals',approvalId:reference.id})));
    if(nativeWorkbenchAvailable()&&nextAfterAdoptionId&&execution?.afterAdoptionId!==nextAfterAdoptionId)
     panel.append(button('继续已确认范围内的变体',()=>continueAfter(nextAfterAdoptionId)));

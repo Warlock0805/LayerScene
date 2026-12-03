@@ -44,7 +44,8 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
   const imagePath=path(value);
   if(!imageName.test(imagePath))throw fail('请选择 PNG、JPG、JPEG 或 WebP 文件。');
   const result=await file(imagePath,imageLimit);
-  return {...result,artifact:{...result.file,...await decodeImportImage(service,result.bytes,extname(imagePath).slice(1).toLowerCase())}};
+  const {mime,width,height}=await decodeImportImage(service,result.bytes,extname(imagePath).slice(1).toLowerCase());
+  return {...result,artifact:{...result.file,mime,width,height}};
  }
  async function matches(record,limit,root){
   try{return (await file(record.path,limit,root)).file.sha256===record.sha256;}

@@ -29,6 +29,22 @@ async function atomicJson(path,value){
  }finally{await rm(temporary,{force:true}).catch(()=>{});}
 }
 
+function normalizeLegacyImageMetadata(record){
+ const dropDecodedPng=image=>{
+  if(image?.png?.type==='Buffer'&&Array.isArray(image.png.data))delete image.png;
+ };
+ const resume=record.resume;
+ for(const entry of [...resume?.entries??[],resume?.pendingListRevision?.entry]){
+  dropDecodedPng(entry?.artifact);
+  dropDecodedPng(entry?.basis);
+ }
+ for(const page of record.pageRestorations??[]){
+  dropDecodedPng(page.nextSource);
+  for(const version of page.versions??[])dropDecodedPng(version.source);
+  for(const confirmation of page.adaptationConfirmations??[])dropDecodedPng(confirmation.source);
+ }
+}
+
 export function createBatchWorkbench(service,registry){
  const active=new Map();
  const error=(message,status)=>service.editError(message,status);
@@ -125,6 +141,7 @@ export function createBatchWorkbench(service,registry){
   const record=await readRecord(index.recordPath).catch(()=>null);
   if(record?.id!==id||record.schemaVersion!==1||record.recordPath!==index.recordPath)
    throw error(`无法在原记录位置「${index.recordPath}」读取批次。`,409);
+  normalizeLegacyImageMetadata(record);
   return record;
  }
 

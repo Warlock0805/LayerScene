@@ -67,6 +67,32 @@ test('已有采用凭据将确切效果图带入组件分析，登记后重开�
  assert.deepEqual(await f.call('/api/projects'),[]);
 });
 
+test('批次只保存图版元数据，旧记录的重复 PNG 在下次保存时移除',async t=>{
+ const f=await setup(t);
+ const pending={action:'register',kind:'visual',itemId:f.itemId,filePath:f.visualPath};
+ const [visual]=(await f.call(f.route,pending)).entries;
+ const path=f.batch.recordPath;
+ const raw=JSON.parse(await readFile(path,'utf8'));
+ assert.equal(raw.resume.entries[0].artifact.png,undefined);
+ raw.resume.entries[0].artifact.png=f.visual.toJSON();
+ raw.pageRestorations=[{versions:[{source:{...raw.resume.entries[0].artifact,versionId:visual.id}}]}];
+ await writeFile(path,JSON.stringify(raw));
+ await f.call(f.route,{action:'confirm',entryId:visual.id,sha256:sha(f.visual),sourceSha256:sha(f.original),evidence:'用户确认采用视觉稿'});
+ const listPath=join(f.root,'官职效果图(组件列表).md');
+ await writeFile(listPath,'| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 奖励箱 | 保留绿铜箱体，去掉周围背景。 | 透明PNG | chest |\n');
+ await f.call(f.route,{action:'register',kind:'list',itemId:f.itemId,basisId:visual.id,filePath:listPath});
+ const migrated=JSON.parse(await readFile(path,'utf8'));
+ const [effect,list]=migrated.resume.entries;
+ assert.equal(effect.artifact.png,undefined);
+ assert.equal(list.basis.png,undefined);
+ assert.deepEqual(migrated.pageRestorations[0].versions[0].source,{...effect.artifact,versionId:visual.id});
+ assert.equal(migrated.resume.visuals[f.itemId],visual.id);
+ assert.equal(effect.artifact.sha256,sha(f.visual));
+ const response=await f.request(`${f.route}/${visual.id}/image`);
+ assert.equal(response.status,200);
+ assert.deepEqual(Buffer.from(await response.arrayBuffer()),f.visual);
+});
+
 test('整理已有五列清单可核对实际边界并确认部分范围，原文件换版后回到待核对',async t=>{
  const f=await setup(t),filePath=join(f.root,'官职原图(组件列表).md');
  const markdown=[

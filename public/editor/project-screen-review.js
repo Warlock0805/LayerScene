@@ -62,6 +62,8 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   for(const run of page.runs){
    if(run.reason)node(card,'p',run.reason).className='batch-warning';
    if(run.waitingFor.length)node(card,'p','等待底图 · '+run.waitingFor.map(base=>base.stem).join('、'));
+   for(const call of run.calls)node(card,'p','原调用 '+call.id+' · '+call.reason).className='batch-warning';
+   for(const request of run.executions)node(card,'p','原请求 '+request.requestId+(request.reason?' · '+request.reason:''));
   }
   for(const request of page.requests){
    if(request.reason)node(card,'p',request.reason).className='batch-warning';

@@ -97,12 +97,17 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
      const row=run.rows.find(row=>row.source.itemId===item.id);
      if(!row)continue;
      const origin={batchId:record.id,itemId:item.id,runId:run.id,recordPath:run.manifestPath,stem:row.stem,sourceVersionId:source.id,sourceSha256:source.sha256};
+     const executions=(record.chatExecution??[]).filter(request=>request.kind==='visuals'&&request.approvalId===run.reference?.id&&
+      request.scope?.items?.some(member=>member.itemId===item.id));
      (page.runs??=[]).push({...origin,active:run.id===production?.id,status:row.status,ready:row.ready,
-      reason:run.error??row.reason??null,waitingFor:(row.waitingFor??[]).map(base=>({...base,pageId:mapping.find(page=>page.itemId===base.itemId)?.pageId??null}))});
+      reason:run.error??row.reason??null,executions:executions.map(({requestId,status,reason})=>({requestId,status,reason})),
+      calls:(row.calls??[]).filter(call=>call.reason&&!(row.candidates??[]).some(candidate=>candidate.callId===call.id))
+       .map(({id,status,reason})=>({id,status,reason})),
+      waitingFor:(row.waitingFor??[]).map(base=>({...base,pageId:mapping.find(page=>page.itemId===base.itemId)?.pageId??null}))});
      for(const candidate of row.candidates??[]){
       const id=restyleId([project.id,page.pageId,record.id,run.id,candidate.callId,candidate.sha256]);
       if(project.visualSourceTrash?.includes(id))continue;
-      page.candidates.push({id,...origin,callId:candidate.callId,requestId:execution?.requestId??null,sha256:candidate.sha256,
+      page.candidates.push({id,...origin,callId:candidate.callId,sha256:candidate.sha256,
        imageUrl:candidate.imageUrl,sourceFilePath:candidate.image.path,reason:candidate.issue?.note??candidate.reason??candidate.warning??null,
        status:candidate.canAdopt?'formal':candidate.status==='needs_repair'?'needs_repair':'candidate',referenceSha256:run.originalStyle?.sha256??null,
        active:run.id===production?.id,batchAdoptionId:row.adopted?.id??null,batchAdopted:row.adopted?.adoption?.callId===candidate.callId,

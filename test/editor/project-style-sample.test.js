@@ -113,6 +113,57 @@ test('工程从原批次审核正式图和失败候选，重开后继续所采�
  assert.deepEqual((await f.ok(batchPath+'/chat-execution')).requests,[]);
 });
 
+test('原工程重新采用同一批次登记图版后保留已确认清单，同字节的另一登记不能继承',async t=>{
+ const f=await fixture(t),saved=await savedSkillSample(f),base=`/api/projects/${f.projectId}`;
+ const location={projectId:f.projectId,pageId:f.pageId},skillResults='/api/canvas/skill-results';
+ const archive=await f.ok(skillResults,{...location,directory:f.root});
+ const {candidateId}=await f.ok(skillResults+'/link',{...location,registrationId:archive.registrationId,entryId:archive.entries[0].id});
+ await f.ok('/api/canvas/restyle/adopt',{...location,candidateId,expectedSelectionId:null});
+ const batch=await f.ok('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.root,files:[{filePath:f.sourcePath}]});
+ const itemId=batch.items[0].id,resume=`/api/batch-workbench/${batch.id}/resume`;
+ const {entries:[original]}=await f.ok(resume,{action:'register',kind:'visual',itemId,filePath:saved.output.path,
+  evidence:{kind:'project',recordPath:join(f.projects,f.projectId,'project.json'),pageId:f.pageId,candidateId}});
+ assert.equal(original.status,'adopted',original.reason);
+ const listPath=join(dirname(saved.output.path),'Loading(组件列表).md');
+ await writeFile(listPath,'| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 返回底板 | 只含返回底板 | 透明PNG | back-panel |\n');
+ const {entries:[,list]}=await f.ok(resume,{action:'register',kind:'list',itemId,basisId:original.id,filePath:listPath});
+ await f.ok(resume,{action:'confirm',entryId:list.id,sha256:list.artifact.sha256,sourceSha256:original.artifact.sha256,
+  componentIds:['C01'],evidence:'用户核对并确认原清单'});
+ const attachment=await f.ok(base+'/batch-attachments/preview',{batchId:batch.id});
+ await f.ok(base+'/batch-attachments/apply',{batchId:batch.id,previewDigest:attachment.previewDigest,selections:[{itemId,pageId:f.pageId}]});
+ const route=base+'/screen-review';
+ async function adoptEntry(entryId){
+  const {pages:[page]}=await f.ok(`${route}?batchId=${batch.id}`);
+  const candidate=page.candidates.find(row=>row.entryId===entryId);
+  assert.equal(candidate.status,'formal',candidate.reason);
+  const input={batchId:batch.id,scope:{kind:'page',pageId:f.pageId},choices:[{pageId:f.pageId,candidateId:candidate.id}]};
+  const preview=await f.ok(route,{...input,action:'preview'});
+  assert.equal(preview.newImageCalls,0);
+  const adopted=await f.ok(route,{...input,action:'adopt',digest:preview.digest,operationId:randomUUID()});
+  assert.equal(adopted.pages[0].entryId,entryId);
+  assert.equal(adopted.pages[0].sha256,original.artifact.sha256);
+ }
+ await adoptEntry(original.id);
+ await f.ok(base+'/open',{});
+ const {entries:reopened,items:[reopenedItem]}=await f.ok(resume);
+ const confirmed=reopened.find(entry=>entry.id===original.id);
+ assert.equal(confirmed.status,'adopted',confirmed.reason);
+ assert.equal(confirmed.provenance.referenceId,original.provenance.referenceId);
+ assert.equal(confirmed.provenance.confirmedAt,original.provenance.confirmedAt);
+ assert.deepEqual(reopenedItem.stage,{kind:'component-list',basisId:original.id,listId:list.id});
+
+ const alternatePath=join(f.root,'另一个登记.png');
+ await writeFile(alternatePath,saved.bytes);
+ const {entries}=await f.ok(resume,{action:'register',kind:'visual',itemId,filePath:alternatePath});
+ const alternate=entries.find(entry=>entry.artifact.path===alternatePath);
+ await f.ok(resume,{action:'confirm',entryId:alternate.id,sha256:alternate.artifact.sha256,sourceSha256:original.original.sha256,
+  evidence:'用户另行确认相同字节的独立登记'});
+ await adoptEntry(alternate.id);
+ const {entries:changed}=await f.ok(resume);
+ assert.equal(changed.find(entry=>entry.id===original.id).status,'pending');
+ assert.equal(changed.find(entry=>entry.id===list.id).status,'pending');
+});
+
 test('工程筛出待确认页并只采用实际勾选的两个正式图版',async t=>{
  const f=await fixture(t),thirdPath=join(f.root,'独立设置.png');
  await writeFile(thirdPath,solidPng(54,32));

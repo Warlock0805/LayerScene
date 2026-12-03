@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {realpath} from 'node:fs/promises';
 import {basename,dirname,extname,join,relative} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {isAuthorityListPath,readRows} from './canvas-component-observation.js';
+import {isAuthorityListPath,readRows,sourceVersions} from './canvas-component-observation.js';
 import {imageLimit,imageName,localPath,readSource,sourceDirectory,textLimit,validId} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {visualPageState} from './page-state.js';
@@ -14,6 +14,10 @@ const jsonLimit=32*1024*1024;
 const pathEqual=(a,b)=>typeof a==='string'&&typeof b==='string'&&relative(a,b)==='';
 const usableText=value=>typeof value==='string'&&value.trim().length>0&&value.length<=2000;
 const timeRecorded=value=>typeof value==='string'&&Number.isFinite(Date.parse(value));
+const userSelected=(selection,candidate)=>candidate?.status==='user-confirmed'&&selection?.candidateId===candidate.id&&
+ selection.actor==='user'&&usableText(selection.confirmationEvidence)&&timeRecorded(selection.confirmedAt)&&
+ (!selection.inputDigest||selection.inputDigest===candidate.inputDigest);
+const visualReference=(reference,candidateId)=>reference?.source?.kind==='visual-draft'&&reference.source.candidateId===candidateId;
 const imageVersionPattern=/^(?:references[/\\][0-9a-f-]+\.(?:png|jpe?g|webp)|visual-drafts[/\\][0-9a-f-]+[/\\](?:original|composed)\.png)$/i;
 const listKey=(itemId,basisId)=>`${itemId}:${basisId??'original'}`;
 const rowFields={name:'组件名称',description:'组件描述',outputType:'输出类型',englishName:'组件英文名'};
@@ -48,7 +52,30 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
   const {file:artifact}=await file(join(root,imageRecord.file),imageLimit,root);
   if(artifact.sha256!==sha256)throw fail('原工程中登记的图像字节已变化。',409);
  }
- async function projectProof(evidence,original,artifact){
+ async function preservesProjectSelection(project,root,visual,entry,batchId){
+  const {provenance,evidence,original,artifact}=entry,{pageId}=evidence,{selection}=visual;
+  const selected=visual.candidates.find(candidate=>candidate.id===selection?.candidateId);
+  const origin=selected?.screenReview;
+  if(project.id!==provenance.projectId||!userSelected(selection,selected)||project.visualSourceTrash?.includes(selected.id)||
+   selected.sha256!==artifact.sha256||origin?.batchId!==batchId||origin.itemId!==entry.itemId||origin.entryId!==entry.id||
+   origin.sourceSha256!==original.sha256||!pathEqual(origin.recordPath,evidence.recordPath))return false;
+  const confirmed=project.visualDrafts?.screenReviews?.some(receipt=>receipt.action==='adopt'&&receipt.confirmedAt===selection.confirmedAt&&
+   receipt.pages.some(row=>row.pageId===pageId&&row.id===selected.id&&row.batchId===batchId&&row.itemId===entry.itemId&&row.entryId===entry.id&&
+    row.sourceVersionId===origin.sourceVersionId&&row.sourceSha256===original.sha256&&row.sha256===artifact.sha256));
+  if(!confirmed)return false;
+  const source=sourceVersions(project,pageId).sources.find(row=>row.kind==='original'&&row.id===origin.sourceVersionId&&row.sha256===original.sha256);
+  if(!source||!await matches({...source,path:join(root,source.file)},imageLimit,root))return false;
+  const refs=project.referencePlanning?.references??[];
+  const originalReference=refs.find(ref=>ref.id===provenance.referenceId&&!ref.deletedAt);
+  const selectedReference=refs.find(ref=>ref.id===selection.referenceId&&!ref.deletedAt);
+  if(!visualReference(originalReference,evidence.candidateId)||!visualReference(selectedReference,selected.id))return false;
+  await verifiedProjectImage(root,originalReference,artifact.sha256);
+  await verifiedProjectImage(root,selected.effective??selected,artifact.sha256);
+  await verifiedProjectImage(root,selectedReference,artifact.sha256);
+  return true;
+ }
+
+ async function projectProof(evidence,original,artifact,registered){
   const {record,value:project}=await readJson(evidence.recordPath),root=await sourceDirectory(service,dirname(record.path));
   const {pageId,candidateId}=evidence;
   const page=project.pages?.find(page=>page.id===pageId);
@@ -65,12 +92,16 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
   await verifiedProjectImage(root,candidate.effective??candidate,artifact.sha256);
   await verifiedProjectImage(root,reference,original.sha256);
   const provenance={...evidence,projectId:project.id,pageName:page.name,projectRevision:project.revision,record};
-  if(candidate.status!=='user-confirmed'||selection?.candidateId!==candidateId||selection.actor!=='user'||!usableText(selection.confirmationEvidence)||
-   !timeRecorded(selection.confirmedAt)||selection.inputDigest&&selection.inputDigest!==candidate.inputDigest)
+  if(!userSelected(selection,candidate)){
+   if(candidate.status==='user-confirmed'&&registered&&await preservesProjectSelection(project,root,visual,registered.entry,registered.batchId)){
+    const {referenceId,confirmationEvidence,confirmedAt}=registered.entry.provenance;
+    return {provenance:{...provenance,referenceId,confirmationEvidence,confirmedAt},designSize:registered.entry.designSize,verified:true};
+   }
    return {provenance,reason:'原工程记录中的此版效果图待用户采用。'};
+  }
   const chosen=findReference(selection.referenceId),{width,height}=selection.target??{};
-  if(chosen?.source?.kind!=='visual-draft'||chosen.source.candidateId!==candidateId||
-   ![width,height].every(size=>Number.isInteger(size)&&size>0))throw fail('原采用记录的版面或设计画幅待核对。',409);
+  if(!visualReference(chosen,candidateId)||![width,height].every(size=>Number.isInteger(size)&&size>0))
+   throw fail('原采用记录的版面或设计画幅待核对。',409);
   await verifiedProjectImage(root,chosen,artifact.sha256);
   return {provenance:{...provenance,confirmationEvidence:selection.confirmationEvidence,confirmedAt:selection.confirmedAt,
    referenceId:chosen.id},designSize:{width,height},verified:true};
@@ -158,7 +189,7 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
   if(entry.confirmation)return {...entry,status:'adopted',current:active,canConfirm:!active};
   if(entry.provenance?.verified){
    try{
-    const proof=await projectProof(entry.evidence,entry.original,entry.artifact);
+    const proof=await projectProof(entry.evidence,entry.original,entry.artifact,{entry,batchId:batch.id});
     if(proof.verified&&proof.provenance.referenceId===entry.provenance.referenceId&&
      proof.provenance.confirmedAt===entry.provenance.confirmedAt)
      return {...entry,status:'adopted',current:active,canConfirm:!active};

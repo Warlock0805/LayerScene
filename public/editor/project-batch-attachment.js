@@ -130,7 +130,7 @@ export function initProjectBatchAttachment({api,getProject,getPage,canOpen,onSav
   const scope=owner,project=getProject();
   if(scope.pageId!==getPage()?.id)return;
   busy=true;
-  const buttons=[...rows.querySelectorAll('button:not(:disabled)')];
+  const buttons=[...rows.querySelectorAll('button')].filter(node=>!node.disabled);
   for(const node of buttons)node.disabled=true;
   close.disabled=true;status.textContent='正在保存并切换分层版本…';
   try{

@@ -7,6 +7,7 @@ import {test} from 'node:test';
 import {createEditorServer} from '../../src/editor/server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
 
 const sha256=buffer=>createHash('sha256').update(buffer).digest('hex');
 
@@ -36,7 +37,7 @@ async function fixture(t){
  const {pages}=await ok(base+'/pages',{operationId:randomUUID(),name:'官职',width:80,height:60});
  await importPage(pages[1].id,different);
  await ok(base+'/save',{});
- return {ok,call,root,filePath,base,batch,batchBase:'/api/batch-workbench/'+batch.id,
+ return {ok,call,origin,projectId:project.id,root,filePath,base,batch,batchBase:'/api/batch-workbench/'+batch.id,
   route:base+'/batch-attachments',pageId,otherPageId:pages[1].id,original,different};
 }
 
@@ -133,4 +134,43 @@ test('相同原图的两个业务状态分别接回，采用后共用同一审�
  assert.equal(first.instances[1].content,'可领取');
  assert.equal(second.instances[1].content,'已领取');
  assert.deepEqual(await ok(base+'/assets/'+first.instances[0].versionId),different);
+});
+
+test('从编辑器接回和采用版本后，画布仍定位已登记的原图并可切回原版',async t=>{
+ const {ok,origin,projectId,base,batch,batchBase,pageId,original,different}=await fixture(t);
+ await ok(base+'/references',{pageId,name:'官职原图.png',role:'structure',canvasAction:'replace',png:original.toString('base64')});
+ await ok(base+'/text',{pageId,name:'手工手记',content:'手工排版'});
+ await ok(base+'/save',{});
+ const old=await ok('/api/projects',{name:'旧批次分层',width:80,height:60},201);
+ const oldBase='/api/projects/'+old.id,oldPageId=old.pages[0].id;
+ await ok(oldBase+'/import',{name:'底板',pageId:oldPageId,png:different.toString('base64')});
+ await ok(oldBase+'/text',{pageId:oldPageId,name:'动态值',role:'value',content:'35%'});
+ await ok(oldBase+'/save',{});
+ const {sha256}=await ok(batchBase+'/layout/project-pages',{projectId:old.id});
+ await ok(batchBase+'/layout/attach',{itemId:batch.items[0].id,sourceProjectId:old.id,sourcePageId:oldPageId,sha256});
+
+ const editor=await openEditorPage({origin,projectId});
+ t.after(()=>editor.dispose());
+ await editor.click('#project-batch-attachment-open');
+ assert.equal(editor.$('#project-batch-attachment').open,true);
+ editor.$('#project-batch-attachment-choice').value=batch.id;
+ await editor.$('#project-batch-attachment-search').onsubmit({preventDefault(){}});
+ assert.equal(editor.$('#project-batch-attachment-apply').disabled,true);
+ const mapping=editor.$('#project-batch-attachment-rows').querySelector('select');
+ mapping.value=pageId;mapping.onchange();
+ await editor.click('#project-batch-attachment-apply');
+ assert.match(editor.$('#project-batch-attachment-status').textContent,/已接回 1 个界面/);
+ await editor.click('#project-batch-attachment-close');
+ await editor.click('#project-batch-results-open');
+ const activate=editor.$('#project-batch-attachment-rows').querySelectorAll('button').find(button=>button.textContent==='采用此分层版本');
+ assert.ok(activate);
+ await activate.onclick();
+ assert.equal(editor.$('#project-batch-attachment').open,false);
+ assert.match(editor.$('#page-source-summary').textContent,/官职原图\.png/);
+ assert.ok(editor.$('#stage').querySelectorAll('.text-content').some(node=>node.children.some(run=>run.textContent==='35%')));
+ await editor.click('#project-batch-results-open');
+ const restore=editor.$('#project-batch-attachment-rows').querySelectorAll('button').find(button=>button.textContent==='切回原工程分层');
+ assert.ok(restore);
+ await restore.onclick();
+ assert.ok(editor.$('#stage').querySelectorAll('.text-content').some(node=>node.children.some(run=>run.textContent==='手工排版')));
 });

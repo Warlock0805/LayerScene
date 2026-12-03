@@ -1319,6 +1319,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/canvas-batch-layout.js']='canvas-batch-layout.js';
       staticFiles['/canvas-batch-export.js']='canvas-batch-export.js';
       staticFiles['/canvas-batch-overview.js']='canvas-batch-overview.js';
+      staticFiles['/project-batch-attachment.js']='project-batch-attachment.js';
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
       staticFiles['/batch-workbench-style.js']='batch-workbench-style.js';
       staticFiles['/batch-workbench-restyle.js']='batch-workbench-restyle.js';

@@ -149,6 +149,15 @@ test('从编辑器接回和采用版本后，画布仍定位已登记的原图�
  const {sha256}=await ok(batchBase+'/layout/project-pages',{projectId:old.id});
  await ok(batchBase+'/layout/attach',{itemId:batch.items[0].id,sourceProjectId:old.id,sourcePageId:oldPageId,sha256});
 
+ const entry=await fetch(new URL('/app.js',origin));
+ assert.equal(entry.status,200);
+ const source=await entry.text();
+ const attachmentModule=source.match(/^import \{\s*initProjectBatchAttachment\s*\} from ['"]([^'"]+)['"]/m)?.[1];
+ assert.ok(attachmentModule,'编辑器入口需要导入旧批次操作模块');
+ const module=await fetch(new URL(attachmentModule,entry.url));
+ assert.equal(module.status,200,'浏览器能够通过编辑器 HTTP 服务加载旧批次操作模块');
+ assert.match(module.headers.get('content-type'),/^text\/javascript\b/);
+
  const editor=await openEditorPage({origin,projectId});
  t.after(()=>editor.dispose());
  await editor.click('#project-batch-attachment-open');

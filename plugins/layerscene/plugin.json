@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "layerscene",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "在 Codex 聊天旁打开叠境画布，管理单图和批量原图、组件与交付。",
   "author": { "name": "LayerScene" },
   "extensions": {

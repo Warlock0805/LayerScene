@@ -21,7 +21,7 @@ const mediaType=extension=>extension==='png'?'image/png':extension==='webp'?'ima
 const validTextBox=(box,{width,height})=>Array.isArray(box)&&box.length===4&&box.every(Number.isInteger)&&
  box[0]>=0&&box[1]>=0&&box[2]>box[0]&&box[3]>box[1]&&box[2]<=width&&box[3]<=height;
 
-function sourceVersions(project,pageId){
+export function sourceVersions(project,pageId){
  const references=(project.referencePlanning?.references??[]).filter(ref=>!ref.deletedAt);
  const imported=(project.imageImport?.batches??[]).flatMap(batch=>batch.items).find(item=>item.status==='imported'&&item.pageId===pageId);
  const original=latestPageSourceReference(project,pageId);

@@ -1043,6 +1043,54 @@ test('文件夹批次分别预览本级与子目录，沿冻结的成员导入�
  assert.equal(project.canvasMaterialsDirectory,await realpath(directory));
 });
 
+test('已有工程导入目录前冻结指定状态和图版，新增目录图片留在待纳入范围',async t=>{
+ const f=await fixture(t,{canvas:true}),directory=join(f.root,'界面目录'),nested=join(directory,'子目录');
+ await mkdir(nested,{recursive:true});
+ const copy=join(directory,'同页副本.png'),top=join(directory,'商店.png'),changed=join(directory,'变化.png');
+ const bytes=solidPng(31,19),replacement=solidPng(31,20),bytesHash=createHash('sha256').update(bytes).digest('hex');
+ await Promise.all([copy,top,changed,join(nested,'商店.png')].map(path=>writeFile(path,bytes)));
+ const {structuredContent:{url:canvasUrl}}=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:f.p.pages[0].id});
+ const operationId=randomUUID(),name='layerscene_batch_images';
+ const args={canvasUrl,operationId};
+ const result=await f.tool(name,{...args,action:'prepare',directory,recursive:true,directoryStates:[
+  {relativePath:'商店.png',businessState:'可领取'},{relativePath:'同页副本.png',businessState:'可领取'},
+  {relativePath:'子目录/商店.png',businessState:'已领取'}
+ ]});
+ assert.equal(result.isError,undefined,JSON.stringify(result));
+ assert.equal(result.structuredContent.items.length,4);
+ assert.ok(result.structuredContent.items.every(item=>item.sha256===bytesHash));
+ const page=await openEditorPage({origin:result.structuredContent.url});t.after(()=>page.dispose());
+ assert.equal(page.$('#canvas-batch-overview').hidden,false);
+ assert.match(page.$('#canvas-batch-summary').textContent,/确认.*4/);
+ const late=join(directory,'后加.png');
+ await Promise.all([writeFile(late,replacement),writeFile(changed,replacement)]);
+ await page.click('#canvas-batch-start');
+ const started=await f.tool(name,{...args,action:'state'});
+ assert.equal(started.isError,undefined,JSON.stringify(started));
+ const {items,pending}=started.structuredContent,byPath=new Map(items.map(item=>[item.relativePath,item]));
+ assert.equal(byPath.get('商店.png').pageId,byPath.get('同页副本.png').pageId);
+ assert.notEqual(byPath.get('商店.png').pageId,byPath.get('子目录/商店.png').pageId);
+ assert.equal(byPath.get('变化.png').status,'failed');
+ assert.equal(byPath.get('变化.png').sha256,bytesHash);
+ assert.equal(byPath.get('变化.png').availability,'changed');
+ assert.deepEqual(pending.map(item=>item.relativePath),['后加.png']);
+ assert.equal((await f.call('/api/projects/'+f.p.id)).pages.length,3);
+ assert.equal(page.$('#canvas-batch-pending').hidden,false);
+ assert.ok([...page.$('#canvas-batch-pending-items').children].some(item=>item.textContent.includes('后加.png')));
+ await page.click('#canvas-batch-close');
+ await page.click('#canvas-batch-button');
+ assert.equal(page.$('#canvas-batch-pending').hidden,false);
+ await page.click('#canvas-batch-pending-import-0');
+ assert.equal(page.$('#canvas-batch-source-paths').value,await realpath(late));
+ page.$('#canvas-batch-source-business-state').value='新成员';
+ await page.$('#canvas-batch-source-form').onsubmit({preventDefault(){}});
+ assert.match(page.$('#canvas-batch-summary').textContent,/确认.*1/);
+ await page.click('#canvas-batch-start');
+ assert.match(page.$('#canvas-batch-summary').textContent,/新建 1/);
+ assert.equal((await f.call('/api/projects/'+f.p.id)).pages.length,4);
+ assert.equal(f.envelopes.length,0);
+});
+
 test('工程保存失败的原项独立重试，重复开始和回执保持原批次、界面与来源数量',async t=>{
  let rejectOnce=true;
  const f=await fixture(t,{canvas:true,projectFileIO:{async writeFile(path,content){
@@ -1115,6 +1163,27 @@ test('从磁盘重开全部受阻的空画布批次，改正附件保存位置�
  assert.match(overview.$('#page-size').textContent,/24 × 39/);
 });
 
+test('从工程首页选择本机原图，核对范围后建立工程并返回可编辑画布',async t=>{
+ const f=await fixture(t,{canvas:true}),filePath=join(f.root,'开场.png'),original=solidPng(72,54);
+ await writeFile(filePath,original);
+ const {structuredContent:{url}}=await f.tool('layerscene_open_canvas');
+ const page=await openEditorPage({origin:url});t.after(()=>page.dispose());
+ await page.click('#home-materials');
+ assert.equal(page.$('#canvas-batch-source-form').hidden,false);
+ page.$('#canvas-batch-source-paths').value=filePath;
+ await page.$('#canvas-batch-source-form').onsubmit({preventDefault(){}});
+ assert.match(page.$('#canvas-batch-summary').textContent,/确认.*1/);
+ assert.equal((await f.call('/api/projects')).length,1);
+ await page.click('#canvas-batch-start');
+ assert.match(page.$('#canvas-batch-summary').textContent,/新建 1/);
+ await page.click('#canvas-batch-close');
+ assert.equal(page.$('#editor').hidden,false);
+ assert.match(page.$('#page-size').textContent,/72 × 54/);
+ assert.equal(page.$('#add-text').disabled,false);
+ assert.equal((await f.call('/api/projects')).length,2);
+ assert.deepEqual(await readFile(filePath),original);
+});
+
 test('从空画布以指定单图开始，直接打开按原尺寸建立的唯一可编辑界面',async t=>{
  const f=await fixture(t,{canvas:true}),path=join(f.root,'开场.png'),bytes=solidPng(243,137);
  await writeFile(path,bytes);
@@ -1161,6 +1230,43 @@ test('现有工程按完整原字节复用改名图，同名异图保留独立�
   assert.equal(item.source.localPath,path);
   assert.deepEqual(await f.call(`${base}/image-import-source/${item.batchId}?itemId=${item.itemId}`),bytes);
  }
+});
+
+test('同一工程按原字节和业务状态复用界面，重开能核对单图和多图的各个来源',async t=>{
+ const f=await fixture(t,{canvas:true}),first=join(f.root,'官职.png'),alias=join(f.root,'原图副本.png'),claimed=join(f.root,'领取后.png');
+ const bytes=solidPng(49,21);
+ await Promise.all([first,alias,claimed].map(path=>writeFile(path,bytes)));
+ const {structuredContent:{url:canvasUrl}}=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:f.p.pages[0].id});
+ const call=async (name,args)=>{
+  const result=await f.tool(name,{canvasUrl,...args});
+  assert.equal(result.isError,undefined,JSON.stringify(result));
+  return result.structuredContent;
+ };
+ const imported=await call('layerscene_single_image',{action:'import',operationId:randomUUID(),filePath:first,businessState:'可领取'});
+ const operationId=randomUUID(),files=[{filePath:alias,businessState:'可领取'},{filePath:claimed,businessState:'已领取'}];
+ const prepared=await call('layerscene_batch_images',{action:'prepare',operationId,files});
+ assert.deepEqual(prepared.items.map(item=>[item.sourcePath,item.businessState]),[[alias,'可领取'],[claimed,'已领取']]);
+ assert.equal((await f.call('/api/projects/'+f.p.id)).pages.length,2);
+ const started=await call('layerscene_batch_images',{action:'start',operationId});
+ const [firstItem,secondItem]=started.items;
+ assert.equal(firstItem.pageId,imported.pageId);
+ assert.equal(firstItem.status,'reused');
+ assert.equal(secondItem.status,'imported');
+ assert.notEqual(secondItem.pageId,imported.pageId);
+ assert.deepEqual((await call('layerscene_batch_images',{action:'start',operationId})).items,started.items);
+ const retryId=randomUUID();
+ const duplicate=await call('layerscene_single_image',{action:'import',operationId:retryId,filePath:alias,businessState:'可领取'});
+ assert.equal((await call('layerscene_single_image',{action:'import',operationId:retryId,filePath:alias,businessState:'可领取'})).pageId,duplicate.pageId);
+ assert.equal((await f.call('/api/projects/'+f.p.id)).pages.length,3);
+ const {structuredContent:{url}}=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:imported.pageId});
+ const {structuredContent:{page}}=await f.tool('layerscene_canvas_context',{canvasUrl:url});
+ assert.equal(page.businessState,'可领取');
+ assert.deepEqual(page.sources.map(source=>source.filePath),[first,alias]);
+ assert.deepEqual(await f.call(`/api/projects/${f.p.id}/image-import-source/${imported.batchId}?itemId=${imported.itemId}`),bytes);
+ const reopened=await openEditorPage({origin:url});t.after(()=>reopened.dispose());
+ assert.match(reopened.$('#canvas-materials-business-state').textContent,/可领取/);
+ assert.ok([...reopened.$('#canvas-materials-sources').children].some(item=>/原图副本\.png/.test(item.textContent)));
+ assert.equal(f.envelopes.length,0);
 });
 
 test('可读附件按确认位置保存原字节，其他聊天可核对素材目录和原保存位置',async t=>{

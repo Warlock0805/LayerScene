@@ -1,10 +1,11 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {lstat,mkdir,readFile,readdir,rename,rm,stat,writeFile} from 'node:fs/promises';
+import {lstat,mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,extname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {imageInput,imageLimit,localPath,readSource,saveAttachment,sourceDirectory,validId,validateCanvasImageName} from './canvas-sources.js';
+import {availableSourceBytes,imageInput,localPath,saveAttachment,sourceDirectory,validId,validateCanvasImageName} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {folderImages} from './canvas-batch-images.js';
+import {checkedBusinessState} from './batch-image-import.js';
 
 const recordDirectory='.layerscene-batches';
 const maxFiles=500;
@@ -50,11 +51,7 @@ export function createBatchWorkbench(service,registry){
  const error=(message,status)=>service.editError(message,status);
  const indexPath=id=>join(registry,`${id}.json`);
 
- function checkedState(value){
-  if(value===undefined||value===null)return null;
-  if(typeof value!=='string'||!value.trim()||value.length>120||/[\x00-\x1f]/.test(value))throw error('业务状态须为 1 至 120 字的单行文字。');
-  return value.trim();
- }
+ const checkedState=value=>checkedBusinessState(service,value);
 
  function fileInput(file,sourceKind='file'){
   if(!file||typeof file!=='object'||Array.isArray(file)||Object.keys(file).some(key=>
@@ -112,14 +109,7 @@ export function createBatchWorkbench(service,registry){
    filePath:join(directory,...file.relativePath.split('/')),sourceKind:'file',businessState:null}))};
  }
 
- async function availableBytes(path,sourceRoot){
-  try{
-   if(!(await stat(path)).isFile())return {availability:'unreadable'};
-   return {bytes:await readSource(service,path,imageLimit,sourceRoot)};
-  }catch(cause){
-   return {availability:['ENOENT','ENOTDIR'].includes(cause.code)?'missing':'unreadable'};
-  }
- }
+ const availableBytes=(path,sourceRoot)=>availableSourceBytes(service,path,sourceRoot);
 
  function serial(id,action){
   const current=(active.get(id)??Promise.resolve()).catch(()=>{}).then(action);

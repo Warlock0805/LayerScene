@@ -9,7 +9,7 @@
 </nav></header>
 <div id="notice" role="status" aria-live="polite">创建或打开工程，在工作台选择功能继续制作。</div>
 <a class="button" id="batch-layout-return" href="/batch-workbench" hidden>返回批次还原</a>
-<main id="home"><section class="welcome"><h1>叠境工程</h1><a id="home-materials" class="button" href="/batch-workbench">从本机素材开始</a></section><div class="home-grid"><section class="card"><h2>新建工程</h2><form id="create-form"><label>工程名称<input name="name" value="我的界面" required maxlength="120"></label><div class="dimensions"><label>目标宽度<input name="width" type="number" min="1" max="8192" value="1280" required></label><span>×</span><label>目标高度<input name="height" type="number" min="1" max="8192" value="720" required></label></div><p class="muted">单位为像素；页面采用固定目标尺寸。</p><button class="primary" type="submit">创建并打开</button></form></section><section class="card"><div class="project-list-heading"><h2>打开本地工程</h2><div class="project-folder-actions"><button id="open-projects-folder">打开工程文件夹</button><button id="open-backups-folder">打开备份文件夹</button></div></div><div id="projects">正在读取…</div><details id="deleted-projects" hidden><summary>已删除工程</summary><div id="deleted-project-list"></div></details><button id="refresh-list">刷新列表</button></section></div></main>
+<main id="home"><section class="welcome"><h1>叠境工程</h1><a id="home-materials" class="button" href="#materials">从本机素材开始</a></section><div class="home-grid"><section class="card"><h2>新建工程</h2><form id="create-form"><label>工程名称<input name="name" value="我的界面" required maxlength="120"></label><div class="dimensions"><label>目标宽度<input name="width" type="number" min="1" max="8192" value="1280" required></label><span>×</span><label>目标高度<input name="height" type="number" min="1" max="8192" value="720" required></label></div><p class="muted">单位为像素；页面采用固定目标尺寸。</p><button class="primary" type="submit">创建并打开</button></form></section><section class="card"><div class="project-list-heading"><h2>打开本地工程</h2><div class="project-folder-actions"><button id="open-projects-folder">打开工程文件夹</button><button id="open-backups-folder">打开备份文件夹</button></div></div><div id="projects">正在读取…</div><details id="deleted-projects" hidden><summary>已删除工程</summary><div id="deleted-project-list"></div></details><button id="refresh-list">刷新列表</button></section></div></main>
 <div id="subscription-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="ChatGPT 订阅" hidden></div><div id="client-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Codex连接设置" hidden></div><div id="runtime-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="图片与组件依赖" hidden></div><div id="global-style-library" class="modal-overlay" role="dialog" aria-modal="true" hidden></div><main id="portable-home" hidden></main>
 <div id="data-location-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="data-location-title" hidden><section class="card modal-card"><h2 id="data-location-title">设置 · 数据位置</h2><p>工程与备份存放在数据目录，运行依赖和本机私有配置独立保存。</p><dl><dt>当前工程目录</dt><dd id="data-current-directory"></dd><dt>当前备份目录</dt><dd id="data-backup-directory"></dd><dt>本机私有配置</dt><dd id="data-private-directory"></dd><dt>工具运行数据</dt><dd id="data-runtime-directory"></dd><dt>下次启动待核对目录</dt><dd id="data-pending-directory"></dd></dl><label>既有工程目录（完整绝对路径）<input id="data-existing-directory" type="text" placeholder="选择包含原工程子目录的数据位置"></label><p>接入前请保存工程并完成在途任务核对。目录选择保存后，当前服务继续使用原位置；下次启动再次核对并启用。</p><section aria-labelledby="data-migration-title"><h3 id="data-migration-title">迁移当前工程与备份</h3><label>新数据目录（独立空目录的完整绝对路径）<input id="data-migration-directory" type="text" placeholder="输入新的数据位置"></label><p>先保存所有工程并完成原请求核对。确认后复制并校验，当前服务继续使用原目录；下次启动再次核对后启用，原目录保留。复制期间暂停新编辑和回写；复制后继续编辑会要求重新迁移。</p><button id="data-migration-inspect">核对迁移范围</button><button id="data-migration-check">核对未完成迁移</button><p id="data-migration-summary" role="status" aria-live="polite" hidden></p><button id="data-migration-confirm" hidden>确认复制并校验，下次启动启用</button><button id="data-migration-cancel" hidden>取消本次确认</button></section><p id="data-location-feedback" role="status" aria-live="polite"></p><div class="modal-actions"><button id="data-location-select">选择既有目录，下次启动启用</button><button id="data-location-back">返回原界面</button></div></section></div>
 <div id="analysis-close-confirm" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="analysis-close-title" hidden><section class="card modal-card"><h2 id="analysis-close-title">结束此次分析等待</h2><p id="analysis-close-summary"></p><p>保留原请求、投递回执及超时记录，解除此次分析对删除和后续明确新分析的占用。此操作不会取消宿主执行；迟到结果不会自动应用，也不会重新发送或调用图片。</p><p id="analysis-close-error" role="alert" hidden></p><div class="modal-actions"><button id="analysis-close-cancel">取消</button><button id="analysis-close-apply">确认结束等待</button></div></section></div>
@@ -60,11 +60,20 @@
 <div id="canvas-batch-overview" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="canvas-batch-title" hidden>
  <section class="card modal-card">
   <h2 id="canvas-batch-title">图片导入总览</h2>
+  <form id="canvas-batch-source-form" hidden>
+   <label>素材来源<select id="canvas-batch-source-kind"><option value="files">本机图片</option><option value="folder">本机目录</option></select></label>
+   <label id="canvas-batch-source-files">图片绝对路径（每行一张）<textarea id="canvas-batch-source-paths" rows="3"></textarea></label>
+   <label id="canvas-batch-source-state" hidden>这些图片的业务状态（可选）<input id="canvas-batch-source-business-state" type="text" maxlength="120"></label>
+   <label id="canvas-batch-source-folder" hidden>目录绝对路径<input id="canvas-batch-source-directory" type="text"></label>
+   <label id="canvas-batch-source-recurse" hidden><input id="canvas-batch-source-recursive" type="checkbox">包含子目录</label>
+   <button id="canvas-batch-prepare" class="primary" type="submit">核对导入范围</button>
+  </form>
   <p id="canvas-batch-scope"></p>
   <p id="canvas-batch-summary"></p>
   <p id="canvas-batch-feedback" role="status"></p>
   <label id="canvas-batch-retry-location" hidden>重试使用的附件目录<input id="canvas-batch-retry-directory" type="text" placeholder="留空使用批次的原目录"></label>
   <ol id="canvas-batch-items"></ol>
+  <section id="canvas-batch-pending" hidden><h3>待纳入的目录图片</h3><ul id="canvas-batch-pending-items"></ul></section>
   <section id="canvas-batch-export" aria-label="批量导出" hidden>
    <div class="modal-actions">
     <button id="canvas-batch-export-all" type="button">全选可用界面</button>
@@ -118,16 +127,31 @@
   <div class="modal-actions"><button id="canvas-skill-results-close" type="button">返回画布</button><button id="canvas-skill-results-refresh" type="button">核对原文件</button></div>
  </section>
 </div>
+<dialog id="project-batch-attachment" class="card modal-card" aria-labelledby="project-batch-attachment-title">
+  <h2 id="project-batch-attachment-title">接回旧批次</h2>
+  <form id="project-batch-attachment-search">
+    <label>旧批次<select id="project-batch-attachment-choice" required></select></label>
+    <button type="submit">预览对应关系</button>
+  </form>
+  <p id="project-batch-attachment-status" role="status" aria-live="polite"></p>
+  <div id="project-batch-attachment-rows"></div>
+  <div class="modal-actions">
+    <button id="project-batch-attachment-close" type="button">返回画布</button>
+    <button id="project-batch-attachment-apply" class="primary" type="button" hidden>应用对应关系</button>
+  </div>
+</dialog>
 <main id="editor" hidden>
   <aside class="layers">
     <nav id="workflow-navigation" aria-label="主工作区"><h2>工作区</h2><button id="visual-button" aria-label="界面设计" disabled>界面设计</button><button id="generation-button" aria-label="组件制作" disabled>组件制作</button></nav>
     <nav id="workspace-context-tools" aria-label="当前画布工具"><button id="workspace-import-image" type="button">添加图片图层</button><button id="reference-button" aria-label="组件分析" disabled>组件分析</button><button id="style-button" aria-label="风格管理" disabled>风格</button><button id="assets-button" aria-label="素材管理" disabled>素材与参考</button><button id="task-recovery-button" aria-label="任务中心" disabled>任务</button><button id="batch-tasks-button" type="button" aria-controls="batch-task-management">批量任务</button><button id="workspace-chat" type="button" hidden>组件制作聊天</button></nav>
     <div class="sidebar-tools" role="region" aria-label="页面与图层" tabindex="0">
     <h2>界面与进度</h2><label class="page-sort-control">页面排序<select id="page-sort"><option value="created">按页面创建时间</option><option value="name">按页面名称</option></select></label><nav id="page-list" aria-label="工程页面"></nav>
-    <button id="canvas-batch-button" type="button" hidden>聊天导入批次</button>
+    <button id="canvas-batch-button" type="button" hidden>图片导入批次</button>
+    <button id="canvas-materials-import" type="button" hidden>从本机路径导入</button>
+    <button id="project-batch-attachment-open" type="button" aria-haspopup="dialog">接回旧批次</button>
     <button id="canvas-skill-results-button" type="button" hidden>已有 skill 成果</button>
     <button id="canvas-component-batches-button" type="button" hidden>组件批次</button>
-    <details id="canvas-materials" hidden><summary>素材目录与原始来源</summary><label>工程素材目录<input id="canvas-materials-directory" type="text" placeholder="已有本机目录的完整路径"></label><button id="canvas-materials-save" type="button">保存素材目录</button><p>界面原始来源 <span id="canvas-materials-source"></span></p><p id="canvas-materials-feedback" role="status"></p></details>
+    <details id="canvas-materials" hidden><summary>素材目录与原始来源</summary><label>工程素材目录<input id="canvas-materials-directory" type="text" placeholder="已有本机目录的完整路径"></label><button id="canvas-materials-save" type="button">保存素材目录</button><p>界面原始来源 <span id="canvas-materials-source"></span></p><p id="canvas-materials-business-state" hidden></p><ul id="canvas-materials-sources" hidden></ul><p id="canvas-materials-feedback" role="status"></p></details>
     <details id="canvas-restyle" hidden><summary>界面换风格候选</summary><button id="canvas-restyle-refresh" type="button">刷新候选</button><p id="canvas-restyle-feedback" role="status"></p><div id="canvas-restyle-candidates"></div></details>
     <div class="page-actions"><button id="batch-import-button" aria-expanded="false">批量导入为新界面</button><button id="new-page-button">新建页面</button><button id="batch-delete-pages">删除页面</button></div>
     <button id="rename-page-button" type="button">重命名当前界面</button>
@@ -146,6 +170,7 @@
       <button id="canvas-component-observations" type="button" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
       <button id="project-adaptation-button" type="button" aria-expanded="false" aria-controls="project-adaptation">画幅与安全区</button>
       <button id="project-canvas-reuse-button" type="button" aria-expanded="false" aria-controls="project-canvas-reuse" hidden>复用确认</button>
+      <button id="project-batch-results-open" type="button" aria-haspopup="dialog" hidden>旧批次成果与分层版本</button>
       <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
     <section id="project-adaptation" aria-label="画幅与安全区" hidden>

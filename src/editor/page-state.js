@@ -366,8 +366,9 @@ export function visualPageItems(project){
 // 当前界面的源图只用于预览和新任务输入，不作为已拆分组件或已审核图层。
 export function latestPageSourceReference(project,pageId) {
  const page=project.pages.find(p=>p.id===pageId);
+ const layers=[...page?.instances??[],...page?.canvasLayoutVersions?.parked.manual?.instances??[]];
  return (project.referencePlanning?.references??[]).findLast(ref=>!ref.deletedAt&&ref.source?.kind==='page-source'&&ref.source.pageId===pageId&&
-  (!ref.source.canvasLayer||page?.instances.some(layer=>layer.sourceImage?.referenceId===ref.id||
+  (!ref.source.canvasLayer||layers.some(layer=>layer.sourceImage?.referenceId===ref.id||
    layer.type==='image'&&layer.versionId===ref.source.versionId&&(!ref.source.layerId||layer.id===ref.source.layerId))));
 }
 export function canvasPageInputPath(project,pageId) {
@@ -376,6 +377,20 @@ export function canvasPageInputPath(project,pageId) {
   if(item)return item.source.localPath;
  }
  return null;
+}
+export function canvasPageSources(project,pageId) {
+ const sources=new Map();
+ for(const batch of project.imageImport?.batches??[]){
+  for(const item of batch.items){
+   if((item.pageId??item.duplicateOf?.pageId)!==pageId)continue;
+   const filePath=item.source?.localPath??item.filePath;
+   if(!filePath)continue;
+   const sourcePath=batch.input?.canvasIntake?.entries.find(entry=>entry.id===item.id)?.sourcePath??batch.input?.canvasSource?.sourcePath??filePath;
+   const sha256=item.source?.sha256??item.sha256;
+   sources.set(JSON.stringify([sourcePath,filePath,sha256]),{name:item.name,sourcePath,filePath,sha256});
+  }
+ }
+ return [...sources.values()];
 }
 export function pageSourceImage(project,pageId) {
  const page=project.pages.find(p=>p.id===pageId);if(!page)return null;
@@ -392,8 +407,8 @@ export function pageSourceImage(project,pageId) {
  const standalones=refs.filter(r=>r.role==='structure'&&!r.source?.canvasLayer);
  const reference=ids.map(id=>refs.find(r=>r.id===id)).find(Boolean)??(project.pages.length===1&&standalones.length===1?standalones[0]:null);
  if(reference)return {kind:'reference',id:reference.id,name:reference.name,width:reference.width,height:reference.height,sha256:reference.sha256};
- const layer=page.instances[0];
- if(page.instances.length===1&&layer.type==='image'&&!visual.candidates.some(c=>project.visualSourceTrash?.includes(c.id)&&c.canvasPlacement?.instanceId===layer.id&&c.canvasPlacement.versionId===layer.versionId)){
+ const sourceLayers=page.canvasLayoutVersions?.parked.manual?.instances??page.instances,layer=sourceLayers[0];
+ if(sourceLayers.length===1&&layer.type==='image'&&!visual.candidates.some(c=>project.visualSourceTrash?.includes(c.id)&&c.canvasPlacement?.instanceId===layer.id&&c.canvasPlacement.versionId===layer.versionId)){
   const version=project.versions.find(v=>v.id===layer.versionId);
   if(version)return {kind:'asset',id:version.id,name:layer.name,width:version.width,height:version.height,sha256:version.sha256};
  }

@@ -58,6 +58,7 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
  const includes=field('包含内容','includes',boundaries);
  const excludes=field('排除内容','excludes',boundaries);
  let selection=null,updateSelection,working=false;
+ let refreshPlan,reusableIds=null;
  const notes=new Map(review.pending.map(value=>[value.componentId,value]));
  const choices=[];
  async function save(input){
@@ -192,6 +193,8 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
   confirmed.append(element('h4','已确认范围'),summary('成员',approved.componentIds.join('、')||'空差异清单'));
   if(approved.callLimit!==undefined)confirmed.append(summary('调用上限',approved.callLimit+' 次'));
   if(approved.intent==='list-only')confirmed.append(summary('停止条件','交付五列清单'));
+  if(approved.intent==='reuse')confirmed.append(summary('复用已审核 PNG',`${approved.assets.length} 件`),
+   summary('交付阶段',approved.endAt==='layout'?'组件齐备后进入还原':'组件 PNG'));
   if(approved.intent==='production')confirmed.append(summary('停止条件',
    '选定成员完成、额度用完、调用结果待核对'+(approved.attemptPolicy==='stop-on-first-failure'?'，或首次制作失败':'，或原 skill 暂停')),
    summary('交付阶段',approved.endAt==='layout'?'组件齐备后进入还原':'组件 PNG'));
@@ -200,7 +203,7 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
  }
  if(editable){
   const plan=make('section','plan'),fields=make('div','plan-fields','batch-observation-fields');
-  const count=make('p','selected-scope'),details=make('div','production-fields');
+  const count=make('p','selected-scope'),details=make('div','production-fields'),reuseNote=make('p','reuse-status');
   const intent=field('确认后达到的阶段','intent',fields,{tag:'select',value:'list-only',
    options:[['list-only','交付组件清单'],['production','交付组件 PNG'],['layout','制作组件并还原界面']]});
   const limit=field('本次制作调用上限','call-limit',details,{type:'number'});
@@ -210,23 +213,32 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
   const perMember=make('p','member-limits','muted');
   details.append(perMember,element('p','选定成员完成、额度用完或调用结果待核对时停止。','muted'));
   const members=()=>choices.filter(row=>row.checkbox.checked).map(row=>row.id);
-  const approve=newButton('确认所选清单范围','approve',()=>save({action:'confirm-review',componentIds:members(),
-   intent:intent.value==='list-only'?'list-only':'production',
-   ...(intent.value!=='list-only'?{endAt:intent.value==='layout'?'layout':'components',callLimit:Number(limit.value),attemptPolicy:attempts.value}:{})}),'primary');
-  function refreshPlan(){
-   const production=intent.value!=='list-only',ids=members();
-   details.hidden=!production;
+  const canReuse=ids=>ids.length>0&&ids.every(id=>reusableIds?.has(id));
+  const approve=newButton('确认所选清单范围','approve',()=>{
+   const componentIds=members(),listOnly=intent.value==='list-only',reuse=!listOnly&&canReuse(componentIds);
+   const endAt=intent.value==='layout'?'layout':'components';
+   return save({action:'confirm-review',componentIds,intent:listOnly?'list-only':reuse?'reuse':'production',
+    ...(listOnly?{}:reuse?{endAt,callLimit:0}:{endAt,callLimit:Number(limit.value),attemptPolicy:attempts.value})});
+  },'primary');
+  refreshPlan=()=>{
+   const continueWork=intent.value!=='list-only',ids=members();
+   const reuse=continueWork&&canReuse(ids);
+   details.hidden=!continueWork||reusableIds===null||reuse;
+   reuseNote.hidden=!continueWork||(!reuse&&reusableIds!==null);
+   reuseNote.textContent=reuse?`复用 ${ids.length} 件审核通过的 PNG，新增生图 0 次。`:'正在核对已有审核 PNG…';
    const selected=entry.rows.filter(row=>ids.includes(row.id));
    count.textContent='本次确认成员 · '+(selected.map(row=>row.id+' '+row.name).join('、')||'无');
    perMember.textContent=attempts.value==='stop-on-first-failure'?'每件最多 1 次。':'透明组件每件最多 6 次，单图每件最多 4 次。';
-   approve.textContent=production?'确认并继续':'确认所选清单范围';
-   approve.disabled=(!!entry.rows.length&&!ids.length)||production&&(!ids.length||ids.some(id=>notes.has(id)));
-  }
+   approve.textContent=continueWork?'确认并继续':'确认所选清单范围';
+   approve.disabled=(!!entry.rows.length&&!ids.length)||continueWork&&(!ids.length||reusableIds===null||
+    (!reuse||intent.value==='layout')&&ids.some(id=>notes.has(id)));
+  };
   for(const {checkbox} of choices)checkbox.onchange=refreshPlan;
   intent.onchange=attempts.onchange=refreshPlan;refreshPlan();
   plan.append(element('h4','确认图版与组件清单'),summary('确认图版',basis.path),
    summary('图版 SHA-256',basis.sha256),summary('五列清单修订',String(review.listVersion)),
-   summary('清单 SHA-256',artifact.sha256),count,fields,details,approve);
+   summary('清单 SHA-256',artifact.sha256),count,fields,reuseNote,details,approve);
   root.append(plan);
  }
+ return ids=>{reusableIds=new Set(ids);refreshPlan?.();};
 }

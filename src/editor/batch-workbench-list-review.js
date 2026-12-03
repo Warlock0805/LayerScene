@@ -114,32 +114,35 @@ export function registeredReview(service,entry,input){
  if(!isDeepStrictEqual(content,prior))entry.review=next;
 }
 
-export function confirmListReview(service,entry,input){
+export async function confirmListReview(service,entry,input,resolveReuse){
  const {componentIds,callLimit,attemptPolicy,intent,endAt='components'}=input;
- const listOnly=intent==='list-only';
- if(!['list-only','production'].includes(intent)||!Array.isArray(componentIds)||
+ const listOnly=intent==='list-only',reuseOnly=intent==='reuse';
+ if(!['list-only','reuse','production'].includes(intent)||!Array.isArray(componentIds)||
   new Set(componentIds).size!==componentIds.length||componentIds.some(id=>!entry.rows.some(row=>row.id===id))||
   !componentIds.length&&(entry.rows.length||!listOnly))
   throw service.editError('请明确选择当前图版这份清单的成员与交付阶段。',409);
  const chosen=entry.rows.filter(row=>componentIds.includes(row.id)),review=listReview(entry);
  const first=attemptPolicy==='stop-on-first-failure';
- if(!listOnly&&(review.pending.some(row=>componentIds.includes(row.componentId))||
+ if(!listOnly&&(!reuseOnly||endAt==='layout')&&(review.pending.some(row=>componentIds.includes(row.componentId))||
   chosen.some(row=>!['透明PNG','单图'].includes(row.outputType))))
   throw service.editError('制作范围中的组件位置、边界和输出类型须先逐项核对。',409);
- const componentCallLimits=listOnly?{}:Object.fromEntries(chosen.map(row=>[row.id,first?1:row.outputType==='单图'?4:6]));
+ const componentCallLimits=intent==='production'?Object.fromEntries(chosen.map(row=>[row.id,first?1:row.outputType==='单图'?4:6])):{};
  const maximum=Object.values(componentCallLimits).reduce((total,value)=>total+value,0);
  if(listOnly?(callLimit!=null&&callLimit!==0||attemptPolicy!=null||input.endAt!==undefined):
-  !['components','layout'].includes(endAt)||!(first||attemptPolicy==='within-approved-retries')||!Number.isInteger(callLimit)||callLimit<1||callLimit>maximum)
+  !['components','layout'].includes(endAt)||(reuseOnly?callLimit!==0||attemptPolicy!=null:
+   !(first||attemptPolicy==='within-approved-retries')||!Number.isInteger(callLimit)||callLimit<1||callLimit>maximum))
   throw service.editError('请核对制作调用上限与停止条件。',409);
- const stopConditions=listOnly?['list-reviewed']:['scope-complete','call-limit','unknown-result',...(first?['first-failure']:['original-skill-stop'])];
- const phaseCallLimits=listOnly?{}:{
+ const stopConditions=listOnly?['list-reviewed']:reuseOnly?['scope-complete','reuse-unavailable']:
+  ['scope-complete','call-limit','unknown-result',...(first?['first-failure']:['original-skill-stop'])];
+ const phaseCallLimits=intent!=='production'?{}:{
   ...(chosen.some(row=>row.outputType==='透明PNG')?{direct:1,solid:first?1:2,alpha:first?1:2}:{}),
   ...(chosen.some(row=>row.outputType==='单图')?{single:first?1:3,recovery:first?0:1}:{})
  };
  const authorization={actor:'user',intent,sourcePath:entry.basis.path,sourceSha256:entry.basis.sha256,sourceVersionId:reviewSource(entry).id,
   listPath:entry.artifact.path,listSha256:entry.artifact.sha256,listVersion:review.listVersion,listEntryId:entry.id,
   componentIds:chosen.map(row=>row.id),componentCallLimits,callLimit:listOnly?0:callLimit,phaseCallLimits,stopConditions,
-  ...(listOnly?{}:{routingPolicy:'transparent-first-v3',attemptPolicy,endAt,
+  ...(reuseOnly?{endAt,assets:await resolveReuse(chosen.map(row=>row.id))}:{}),
+  ...(intent!=='production'?{}:{routingPolicy:'transparent-first-v3',attemptPolicy,endAt,
    members:chosen.map(row=>({row,observation:review.observations.find(item=>item.componentId===row.id)}))})};
  const {id,confirmedAt,observationVersion,...prior}=review.approval??{};
  if(isDeepStrictEqual(prior,authorization)&&observationVersion===review.version-1)return false;
@@ -147,7 +150,8 @@ export function confirmListReview(service,entry,input){
  const approvals=[...(entry.review?.approvals??[]),approval];
  entry.review={...entry.review,version:reviewVersion(entry)+1,approval,approvals};
  entry.confirmation={actor:approval.actor,confirmedAt:approval.confirmedAt,componentIds:approval.componentIds,
-  evidence:listOnly?'用户在图版上确认所选清单范围':'用户在图版上确认所选组件、制作调用上限和停止条件'};
+  evidence:listOnly?'用户在图版上确认所选清单范围':reuseOnly?'用户确认复用所选组件已审核的 PNG':
+   '用户在图版上确认所选组件、制作调用上限和停止条件'};
  return true;
 }
 

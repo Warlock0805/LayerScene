@@ -66,6 +66,10 @@ test('只有制作确认可领取，同一确认的重复点击只形成一个�
  const native=()=>({kind:'component-production',...ref()});
  assert.equal((await f.api(`${f.production}/dispatch`,ref())).status,409);
  assert.equal((await f.api(`${chat}/claim`,native())).status,409);
+ const missing=await f.api(f.resume,{action:'confirm-review',entryId:entry.id,sha256:entry.artifact.sha256,
+  sourceSha256:entry.basis.sha256,reviewVersion:entry.review.version,componentIds:['C01'],intent:'reuse',callLimit:0});
+ assert.equal(missing.status,409);
+ assert.equal((await f.ok(f.resume)).entries[0].review.approval.id,ref().approvalId);
  entry=await f.approve(entry,'production',['C02','C03'],1);
  const [one,two]=await Promise.all([f.ok(`${f.production}/dispatch`,ref()),f.ok(`${f.production}/dispatch`,ref())]);
  assert.deepEqual(one.dispatch,two.dispatch);
@@ -465,4 +469,59 @@ test('实物旧成果保留正式 PNG 原字节、原审核归属和失败候选
  assert.equal(reused.reusable[0].sha256,formal.sha256);
  const saved=await f.ok(chat+'/receipt',{...receipt,stage:'completed'});
  assert.equal(saved.requests[0].status,'completed');
+});
+
+test('已有合格 PNG 可零额度确认并回接一次，冻结原文件和回执可重开', {skip:!archive}, async t=>{
+ const name='settings-confirm',source=join(archive,name+'.png');
+ const f=await fixture(t,[source]);
+ const originalList=join(archive,name+'(组件列表).md');
+ const entry=await f.register(f.batch.items[0],originalList,
+  {outputDirectory:join(archive,name+'切图'),materialsRoot:archive,confirmationPath:join(archive,'batch-confirmation.json')});
+ const before=(await f.ok(f.production)).pages[0],original=before.members[0].artifacts.find(asset=>asset.kind==='qualified');
+ assert.equal(before.members[0].reusable,true);
+ const confirmInput={action:'confirm-review',entryId:entry.id,sha256:entry.artifact.sha256,sourceSha256:entry.basis.sha256,
+  reviewVersion:entry.review.version,componentIds:['C01'],intent:'reuse',callLimit:0,endAt:'components'};
+ assert.equal((await f.api(f.resume,{...confirmInput,callLimit:1})).status,409);
+ const approved=(await f.ok(f.resume,confirmInput)).entries[0];
+ const reference={listEntryId:entry.id,approvalId:approved.review.approval.id};
+ const chat=`/api/batch-workbench/${f.batch.id}/chat-execution`;
+ const native={kind:'component-production',...reference};
+ assert.deepEqual(approved.review.approval.assets,[{componentId:'C01',artifactId:original.id,sha256:original.sha256}]);
+ await f.ok(f.production+'/dispatch',reference);
+ const clicks=await Promise.all([f.ok(chat+'/claim',native),f.ok(chat+'/claim',native)]);
+ const submitted=clicks.filter(value=>value.dispatch);
+ assert.equal(submitted.length,1);
+ assert.match(submitted[0].dispatch.prompt,/调用额度为 0/);
+ const {requestId,authorization}=submitted[0].dispatch,receipt={requestId,authorization};
+ await f.ok(chat+'/receipt',{...receipt,stage:'started'});
+ assert.equal((await f.api(chat+'/receipt',{...receipt,stage:'completed'})).status,409);
+ const attempts=await Promise.all([f.ok(f.production+'/claim',reference),f.ok(f.production+'/claim',reference)]);
+ assert.equal(attempts.filter(value=>value.mayStart).length,1);
+ assert.equal(attempts[0].scope.callLimit,0);
+ assert.equal(attempts[0].reused[0].sha256,original.sha256);
+ assert.equal((await f.api(f.production+'/initialize',{...reference,specs:[]})).status,409);
+ assert.equal((await f.api(f.production+'/advance',reference)).status,409);
+ await f.ok(chat+'/receipt',{...receipt,stage:'completed'});
+ await f.ok(chat+'/receipt',{...receipt,stage:'completed'});
+ const modules=['canvas-component-observation','batch-workbench-list-review','batch-workbench-host','batch-workbench-style',
+  'batch-workbench-component-assets','batch-workbench-resume','batch-workbench-restyle','batch-workbench'];
+ const open=()=>openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}&resumeEntryId=${entry.id}`,modules});
+ const page=await open();
+ t.after(()=>page.dispose());
+ const intent=page.$('#batch-observation-intent');
+ intent.value='production';intent.onchange();
+ await page.waitFor(()=>page.$('#batch-observation-reuse-status')?.textContent.includes('新增生图 0 次'),'已审核 PNG 自动走零额度复用');
+ assert.equal(page.$('#batch-observation-production-fields').hidden,true);
+ assert.equal(page.$('#batch-observation-approve').textContent,'确认并继续');
+ const reopened=await open();
+ t.after(()=>reopened.dispose());
+ await reopened.waitFor(()=>reopened.$('#batch-component-C01')?.textContent.includes('已通过'),'右侧重开恢复原审核组件');
+ assert.deepEqual((await f.ok(chat)).requests.map(value=>[value.requestId,value.status]),[[requestId,'completed']]);
+ const after=(await f.ok(f.production)).pages[0];
+ assert.equal(after.execution.requestId,requestId);
+ assert.equal(after.request.outputDirectory,undefined);
+ assert.equal(after.originalCalls,null);
+ assert.equal(after.members[0].decisions.length,1);
+ assert.equal(after.members[0].adopted.sha256,original.sha256);
+ assert.equal(sha(await readFile(originalList)),entry.artifact.sha256);
 });

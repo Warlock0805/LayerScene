@@ -335,9 +335,9 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
  async function saveTexts(record,input){
   return saveListTexts(service,await reviewTarget(record,input),input.ordinaryTexts);
  }
- async function approveReview(record,input){
+ async function approveReview(record,input,resolveReuse){
   const entry=await reviewTarget(record,input);
-  if(!confirmListReview(service,entry,input))return false;
+  if(!await confirmListReview(service,entry,input,ids=>resolveReuse(record,entry,ids)))return false;
   record.resume.lists[listKey(entry.itemId,entry.basisId)]=entry.id;
   return true;
  }
@@ -391,12 +391,12 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    return exclusiveRevision(pending.entry.artifact.path,async()=>
     inspect(await workbench.updateWorkflow(id,record=>finishBoundary(record,true))));
   },
-  async update(id,input){
+  async update(id,input,resolveReuse){
    if(input?.action==='revise-boundaries')return reviseBoundaries(id,input);
    const operation=new Map([['register',register],['confirm',confirm],['save-observation',saveObservation],
     ['save-texts',saveTexts],['confirm-review',approveReview]]).get(input?.action);
    if(!operation)throw fail('请选择登记成果或确认登记版本。');
-   return inspect(await workbench.updateWorkflow(id,record=>operation(record,input)));
+   return inspect(await workbench.updateWorkflow(id,record=>operation(record,input,resolveReuse)));
   },
   async artifact(id,entryId,kind){
    const batch=await workbench.read(id),entry=entryOf(batch,entryId);

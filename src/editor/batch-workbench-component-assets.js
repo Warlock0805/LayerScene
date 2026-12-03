@@ -25,6 +25,18 @@ const skillArguments={
  reject:['component_id','phase','attempt_id','candidate_sha256','reason','review']
 };
 
+const isReusable=(member,asset)=>asset.kind==='qualified'&&!member.decisions.some(decision=>
+ decision.artifactId===asset.id&&decision.verdict==='reject');
+function reusableAsset(member){
+ const qualified=member.artifacts.filter(asset=>isReusable(member,asset));
+ return member.adopted??(qualified.length===1?qualified[0]:null);
+}
+function reviewRecord(asset,verdict,note){
+ return {artifactId:asset.id,componentId:asset.componentId,listEntryId:asset.listEntryId,verdict,note,actor:'user',
+  reviewedAt:new Date().toISOString(),sourceVersionId:asset.sourceVersionId,listSha256:asset.listSha256,
+  pngSha256:asset.sha256,requestId:asset.requestId,attemptId:asset.attemptId,originalRecord:asset.recordPath};
+}
+
 export function createBatchWorkbenchComponentAssets(service,workbench,resume,production){
  const error=(message,status=409)=>service.editError(message,status);
  const stored=batch=>batch.componentProduction??{requests:[],reviews:[]};
@@ -40,19 +52,20 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
   const inspected=state.entries.find(entry=>entry.id===input.listEntryId);
   if(inspected?.status!=='confirmed'||inspected.review?.approval?.id!==input.approvalId)
    throw error('图版、清单或制作确认有变化，请核对当前范围。');
-  const batch=await workbench.updateWorkflow(id,record=>{
+  const batch=await workbench.updateWorkflow(id,async record=>{
    const entry=selectedList(record,input),scope=entry?.review?.approval;
-   if(scope?.id!==input.approvalId||scope.intent!=='production'||!currentRecord(record,entry))
+   if(scope?.id!==input.approvalId||!['reuse','production'].includes(scope.intent)||!currentRecord(record,entry))
     throw error('只有当前图版已确认的组件制作范围可以继续。');
    if(requestFor(record,input))return false;
    const endAt=scope.endAt??'components';
    if(scope.observationVersion!==(entry.review.version??0)-1)
     throw error('组件观察已有修订，请重新核对制作范围。');
-   const name=basename(scope.sourcePath,extname(scope.sourcePath));
-   const outputDirectory=join(record.workingDirectory,`${name}切图-${scope.id}`);
-   const inputDirectory=join(dirname(record.recordPath),'component-inputs',scope.id);
+   const directories=scope.intent==='reuse'?{}:{
+    outputDirectory:join(record.workingDirectory,`${basename(scope.sourcePath,extname(scope.sourcePath))}切图-${scope.id}`),
+    inputDirectory:join(dirname(record.recordPath),'component-inputs',scope.id)};
+   if(scope.intent==='reuse')await reuseAssets(record,entry,scope.componentIds,scope.assets);
    (record.componentProduction??=stored(record)).requests.push({listEntryId:entry.id,approvalId:scope.id,itemId:entry.itemId,
-    scope,endAt,outputDirectory,inputDirectory,queuedAt:new Date().toISOString()});
+    scope,endAt,...directories,queuedAt:new Date().toISOString()});
    return true;
   });
   return {dispatch:reference(batch,requestFor(batch,input))};
@@ -66,17 +79,25 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
    if(request.claimedAt)return false;
    if(!await executionGrant(record,input.approvalId,input.listEntryId))
     throw error('当前图版或清单已切换，请核对原制作请求。');
+   if(request.scope.intent==='reuse'){
+    const assets=await reuseAssets(record,selectedList(record,input),request.scope.componentIds,request.scope.assets);
+    for(const {member,asset} of assets)
+     if(member.adopted?.id!==asset.id)stored(record).reviews.push(reviewRecord(asset,'adopt','按已确认范围复用原审核通过的 PNG。'));
+    request.reused=request.scope.assets;
+   }
    request.claimedAt=new Date().toISOString();
    return mayStart=true;
   });
   const request=requestFor(batch,input);
+  if(request.scope.intent==='reuse')return {request,scope:request.scope,mayStart,reused:request.reused};
   const verified=await pageView(batch,{...selectedList(batch,input),review:listReview(selectedList(batch,input)),status:'confirmed'});
   const reusable=verified.members.filter(member=>request.scope.componentIds.includes(member.id)).flatMap(member=>
-   member.artifacts.filter(asset=>asset.kind==='qualified'&&!member.decisions.some(decision=>decision.artifactId===asset.id&&decision.verdict==='reject')));
+   member.artifacts.filter(asset=>isReusable(member,asset)));
   return {request,scope:request.scope,mayStart,reusable};
  }
 
  async function activeAuthority(request){
+  if(request.scope.intent==='reuse')return null;
   const {scope,outputDirectory}=request;
   if(!await hasFile(join(outputDirectory,'two-stage-contract.json')))return null;
   const authority=await production.readAuthority(outputDirectory);
@@ -99,6 +120,7 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
   return workbench.updateWorkflow(id,async record=>{
    const request=requestFor(record,input);
    if(!request?.claimedAt)throw error('请先领取右侧已确认的原组件制作请求。',404);
+   if(request.scope.intent==='reuse')throw error('本次确认仅复用已审核的 PNG，调用额度为 0。');
    const {scope,inputDirectory,outputDirectory}=request;
    const authority=await activeAuthority(request);
    const entry=selectedList(record,input);
@@ -216,8 +238,9 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
    if(pending)status='pending-review';
    if(adopted)status='adopted';
    if(entry.status!=='confirmed'){status='unverified';reason=entry.reason;}
-   return {...row,status,reason,stages,artifacts,decisions,adopted:entry.status==='confirmed'?adopted:null,
+   const verifiedMember={...row,status,reason,stages,artifacts,decisions,adopted:entry.status==='confirmed'?adopted:null,
     observation:entry.review.observations.find(item=>item.componentId===row.id)??null};
+   return {...verifiedMember,reusable:entry.status==='confirmed'&&!!reusableAsset(verifiedMember)};
   });
   const adopted=members.filter(member=>member.adopted);
   const execution=batch.chatExecution?.find(value=>value.kind==='component-production'&&value.approvalId===approval?.id);
@@ -228,7 +251,7 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
    ...(execution?{execution:{status:execution.status,requestId:execution.requestId,reason:execution.reason}}:{}),
    ordinaryTexts:entry.review.ordinaryTexts,
    requiredReady:members.length>0&&adopted.length===members.length,
-   componentDeliveryComplete:approval?.intent==='production'?approval.componentIds.every(id=>adopted.some(member=>member.id===id)):
+   componentDeliveryComplete:['reuse','production'].includes(approval?.intent)?approval.componentIds.every(id=>adopted.some(member=>member.id===id)):
     members.length>0&&adopted.length===members.length,
    originalCalls:authority?{reserved:authority.summary.reserved_calls,actual:authority.summary.actual_calls,
     limit:authority.summary.call_limit,nextAction:authority.summary.next_action,stopReason:firstFailure?'first-failure':authority.summary.stop_reason}:null};
@@ -247,6 +270,23 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
   const bytes=await readSource(service,asset.path,imageLimit,asset.materialsRoot);
   if(sha(bytes)!==asset.sha256)throw error('组件 PNG 的原字节已变化，请沿原任务核对。');
   return bytes;
+ }
+
+ async function reuseAssets(batch,entry,ids,frozen){
+  const page=await pageView(batch,{...entry,review:listReview(entry),status:'confirmed'});
+  return Promise.all(ids.map(async id=>{
+   const member=page.members.find(value=>value.id===id),expected=frozen?.find(value=>value.componentId===id);
+   const asset=frozen?member?.artifacts.find(value=>value.id===expected?.artifactId&&value.sha256===expected.sha256&&isReusable(member,value)):
+    member&&reusableAsset(member);
+   if(!asset)throw error(`${id} 需要核对并选定原审核通过的 PNG，复用已暂停。`);
+   pngSize(await readAssetBytes(asset));
+   return {member,asset};
+  }));
+ }
+
+ async function resolveReuse(batch,entry,ids){
+  if(!currentRecord(batch,entry))throw error('请在当前图版和清单中确认复用。');
+  return (await reuseAssets(batch,entry,ids)).map(({asset})=>({componentId:asset.componentId,artifactId:asset.id,sha256:asset.sha256}));
  }
 
  async function review(id,input){
@@ -269,12 +309,10 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
     if(!asset||decision.verdict==='adopt'&&asset.kind!=='qualified')
      throw error('采用件须对应当前清单成员和原 skill 已审核交付的 PNG。');
     pngSize(await readAssetBytes(asset));
-    const {artifactId,componentId,verdict}=decision,note=decision.note.trim();
-    const latest=member.decisions.find(review=>review.artifactId===artifactId);
+    const {verdict}=decision,note=decision.note.trim();
+    const latest=member.decisions.find(review=>review.artifactId===asset.id);
     if(latest?.verdict===verdict&&latest.note===note)return null;
-    return {artifactId,componentId,listEntryId,verdict,note,actor:'user',reviewedAt:new Date().toISOString(),
-     sourceVersionId:asset.sourceVersionId,listSha256:asset.listSha256,pngSha256:asset.sha256,
-     requestId:asset.requestId,attemptId:asset.attemptId,originalRecord:asset.recordPath};
+    return reviewRecord(asset,verdict,note);
    }));
    const changes=verified.filter(Boolean);
    if(changes.length)(batch.componentProduction??=stored(batch)).reviews.push(...changes);
@@ -300,6 +338,12 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
  async function executionEvidence(batch,approvalId){
   const request=stored(batch).requests.find(record=>record.approvalId===approvalId);
   if(!request?.claimedAt)return null;
+  if(request.scope.intent==='reuse'){
+   if(!request.reused||!await executionGrant(batch,approvalId,request.listEntryId))return null;
+   const verified=await reuseAssets(batch,selectedList(batch,request),request.scope.componentIds,request.reused);
+   if(verified.some(({member,asset})=>member.adopted?.id!==asset.id))return null;
+   return {kind:'reused-component-png',assetSha256:verified.map(({asset})=>asset.sha256)};
+  }
   const authority=await activeAuthority(request);
   if(authority){
    const artifacts=authority.members.flatMap(({assets})=>assets)
@@ -314,8 +358,7 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
   const page=await pageView(batch,{...entry,review:listReview(entry),status:'confirmed'});
   const verified=request.scope.componentIds.map(id=>{
    const member=page.members.find(member=>member.id===id);
-   return member?.artifacts.find(asset=>asset.kind==='qualified'&&!member.decisions.some(decision=>
-    decision.artifactId===asset.id&&decision.verdict==='reject'));
+   return member?.artifacts.find(asset=>isReusable(member,asset));
   });
   if(verified.some(asset=>!asset))return null;
   await Promise.all(verified.map(readAssetBytes));
@@ -325,7 +368,7 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
  async function executionGrant(batch,approvalId,listEntryId){
   const request=requestFor(batch,{listEntryId,approvalId}),entry=selectedList(batch,{listEntryId});
   const scope=entry?.review?.approval;
-  if(!request||scope?.id!==approvalId||scope.intent!=='production'||!currentRecord(batch,entry)||
+  if(!request||scope?.id!==approvalId||!['reuse','production'].includes(scope.intent)||!currentRecord(batch,entry)||
    scope.observationVersion!==entry.review.version-1||batch.resume.pendingListRevision?.entry.parentListId===listEntryId||
    !isDeepStrictEqual(scope,request.scope))return null;
   const values=await Promise.all([[scope.sourcePath,imageLimit,scope.sourceSha256],[scope.listPath,textLimit,scope.listSha256]]
@@ -339,6 +382,6 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
   return read(id,input);
  }
 
- return {dispatch,claim,read,sync,review,image,delivery,executionEvidence,executionGrant,
+ return {dispatch,claim,read,sync,review,image,delivery,executionEvidence,executionGrant,resolveReuse,
   ...Object.fromEntries(['initialize',...Object.keys(skillArguments)].map(action=>[action,(id,input)=>workflows(id,input,action)]))};
 }

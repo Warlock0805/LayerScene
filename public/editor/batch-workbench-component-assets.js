@@ -6,12 +6,20 @@ const artifactNames={qualified:'原审核通过的 PNG',candidate:'待审候选'
  rejected:'失败候选',intermediate:'中间图'};
 
 export async function continueBatchComponentAssets(request,batchId,entry){
- const {dispatch}=await request(`/${batchId}/production/dispatch`,{listEntryId:entry.id,approvalId:entry.review.approval.id});
+ const base=`/${batchId}/production`,approval=entry.review.approval;
+ const reference={listEntryId:entry.id,approvalId:approval.id};
+ const {dispatch}=await request(`${base}/dispatch`,reference);
+ if(approval.intent==='reuse'){
+  if(continueInCurrentChat(dispatch))return '已确认零额度复用，等待原聊天回执。';
+  const result=await request(`${base}/claim`,reference);
+  return `已复用 ${result.reused.length} 件审核通过的 PNG，新增生图 0 次。`;
+ }
  return continueInCurrentChat(dispatch)?'已保存组件制作确认，等待原生宿主回执。':'已保存组件制作确认，可在 Codex 接续原请求。';
 }
 
-export function renderBatchComponentAssets({entry,section,batchId,element,request,onChange}){
- if(entry.review.approval?.intent!=='production'&&!entry.evidence)return;
+export function renderBatchComponentAssets({entry,section,batchId,element,request,onChange,onAvailability}){
+ const showAssets=entry.evidence||['reuse','production'].includes(entry.review.approval?.intent);
+ if(!showAssets&&entry.status!=='confirmed'){onAvailability?.([]);return;}
  const root=element('section',undefined,'batch-component-review'),base=`/${batchId}/production`;
  root.id='batch-component-review';
  section.append(root);
@@ -37,7 +45,11 @@ export function renderBatchComponentAssets({entry,section,batchId,element,reques
  async function load(){
   const data=await request(`${base}?listEntryId=${entry.id}`);
   page=data.pages[0];
-  if(root.isConnected&&page)render();
+  if(root.isConnected&&page){
+   onAvailability?.(page.members.filter(member=>member.reusable).map(member=>member.id));
+   root.hidden=!showAssets&&!page.members.some(member=>member.artifacts.length);
+   render();
+  }
  }
  function photo(url,label,native=false){
   const figure=element('figure');
@@ -82,6 +94,13 @@ export function renderBatchComponentAssets({entry,section,batchId,element,reques
   if(page.execution){
    header.append(element('p',executionLabel(page.execution)));
    if(page.execution.reason)header.append(element('p',page.execution.reason,'batch-warning'));
+  }else if(page.approval?.intent==='reuse'){
+   if(page.request?.reused)header.append(element('p',`已复用 ${page.request.reused.length} 件审核通过的 PNG，新增生图 0 次。`));
+   else header.append(control('接续已确认的复用','batch-component-continue',()=>update(async()=>{
+    message.textContent=await continueBatchComponentAssets(request,batchId,entry);
+    await load();
+    await onChange?.();
+   })));
   }else if(page.approval?.intent==='production'){
    if(nativeWorkbenchAvailable()&&!page.request?.claimedAt)header.append(control('接续此项制作','batch-component-continue',()=>update(async()=>{
     message.textContent=await continueBatchComponentAssets(request,batchId,entry);

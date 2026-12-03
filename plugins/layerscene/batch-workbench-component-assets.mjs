@@ -5,7 +5,7 @@ const actionFields={read:['listEntryId'],claim:['listEntryId','approvalId'],sync
 
 export const batchWorkbenchComponentAssetsTool={
  name:'layerscene_batch_component_assets',title:'接续组件制作与 PNG 审核',
- description:'按右侧图版和五列清单的制作确认执行 black-white-pair-ui-assets。先 claim 领取；read 或 sync 核对原结果及可复用正式件。initialize 仅使用实际看图后提供的视觉规格，按原技能初始化一次。保存链路和执行者就绪后才 advance；仅 generate 边界授权一次冻结的 image_gen 请求，alpha 由全新隔离执行者执行。收到真实返回后显示并保全完整返回到原 inputDirectory/returns，再以原 attempt accept。实际审核后 commit 或 reject，最后 sync 回接同一批次。reconcile 时只恢复原调用，resume 必须先确认旧执行者已结束。',
+ description:'先 claim 领取右侧确认。scope.intent 为 reuse 时，claim 已回接冻结的审核 PNG，调用额度为 0，继续登记同一请求回执。制作确认按 black-white-pair-ui-assets 执行；read 或 sync 核对原结果及可复用正式件。initialize 使用实际观察的视觉规格初始化一次。保存链路和执行者就绪后才 advance；仅 generate 边界授权一次冻结的 image_gen 请求，alpha 由全新隔离执行者执行。收到真实返回后保全完整返回到原 inputDirectory/returns，以原 attempt accept。实际审核后 commit 或 reject，最后 sync 回接同一批次。reconcile 只恢复原调用，resume 须确认旧执行者已结束。',
  inputSchema:{type:'object',required:['action','batchId'],additionalProperties:false,properties:{
   action:{type:'string',enum:Object.keys(actionFields)},batchId:uuid,listEntryId:uuid,approvalId:uuid,
   specs:{type:'array',description:'逐件实际观察的视觉规格及透明组件的回退选色',items:{

@@ -58,14 +58,18 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
    if(!scope)throw fail('阶段授权或任务状态已变化，请核对实际版本。');
    const requestId=randomUUID(),authorization=randomBytes(32).toString('hex');
    const args={batchId:id,requestId,authorization};
+   const reuse=kind==='component-production'&&scope.intent==='reuse';
+   const stageTitle=reuse?'已审核组件 PNG 复用':stage.title;
+   const use=reuse?`本次调用额度为 0。调用 layerscene_batch_component_assets，参数 ${JSON.stringify({
+    action:'claim',batchId:id,listEntryId,approvalId})}。工具会复用并保存已冻结的原审核 PNG。只执行这一项复用和回执；不调用生图或制作工具。`:stage.use;
    const prompt=[
-    `叠境工作台已确认当前批次的${stage.title}。`,
+    `叠境工作台已确认当前批次的${stageTitle}。`,
     `批次 ${id}，授权 ${approvalId}${listEntryId?`，listEntryId ${listEntryId}`:''}，请求 ${requestId}。`,
     ...(afterAdoptionId?[`本次从采用记录 ${afterAdoptionId} 继续，范围为界面 ${scope.items.map(item=>item.itemId).join('、')}。`]:[]),
     `先调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'started'})}。`,
-    `开始回执通过后，${stage.use}`,
-    '按原调用路径登记并回接结果。出现失败或结果不明时，保留原请求，按原记录核对。',
-    `实际有可审候选后调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'completed'})}。`,
+    `开始回执通过后，${use}`,
+    ...(reuse?[]:['按原调用路径登记并回接结果。出现失败或结果不明时，保留原请求，按原记录核对。']),
+    `${reuse?'复用工具确认结果后':'实际有可审候选后'}调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'completed'})}。`,
     '实际发生确定失败时，在同一回执工具登记 failed 和具体原因。'
    ].join('\n');
    (batch.chatExecution??=[]).push({requestId,kind,approvalId,...(listEntryId?{listEntryId}:{}),...(afterAdoptionId?{afterAdoptionId}:{}),

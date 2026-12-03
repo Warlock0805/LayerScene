@@ -1600,7 +1600,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(workbenchResume){
         const [,id,entryId,kind]=workbenchResume;
         if(!entryId&&req.method==='GET')return send(200,await batchWorkbenchResume.read(id));
-        if(!entryId&&req.method==='POST')return send(200,await batchWorkbenchResume.update(id,body));
+        if(!entryId&&req.method==='POST')return send(200,await batchWorkbenchResume.update(id,body,workbenchComponentAssets.resolveReuse));
         if(entryId&&req.method==='GET'){
           const {bytes,mime}=await batchWorkbenchResume.artifact(id,entryId,kind==='image'?'visual':'list');
           return send(200,bytes,mime);
@@ -1610,9 +1610,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(workbenchProduction){
         const [,id,action]=workbenchProduction;
         if(!action&&req.method==='GET')return send(200,await workbenchComponentAssets.read(id,Object.fromEntries(url.searchParams)));
-        if(action==='review'&&req.method==='POST'){
-          const result=await workbenchComponentAssets.review(id,body);
-          if(result.pages.some(page=>page.endAt==='layout')){
+        if(['review','claim'].includes(action)&&req.method==='POST'){
+          const result=await workbenchComponentAssets[action](id,body);
+          if(result.pages?.some(page=>page.endAt==='layout')||result.reused&&result.scope.endAt==='layout'){
             try{result.restoration=await workbenchLayout.read(id);}
             catch(error){result.restorationIssue=error.message;}
           }

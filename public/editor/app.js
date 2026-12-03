@@ -671,6 +671,20 @@ function pageProgress(page){
  if(issue)return issue;
  const draft=pageDraft(project,page.id),visual=visualPageState(project,page.id);
  if(draft){const assembly=currentAssemblyProgress(page);if(assembly)return assembly;if(!project.referencePlanning.approvals.some(a=>a.digest===draft.digest&&a.pageId===page.id&&belongsToCurrentVersion(project,page.id,a)))return '清单待确认';}
+ if(screen==='整图已采用'&&visual.selection){
+  const candidate=visual.candidates.find(item=>item.id===visual.selection.candidateId);
+  const reference=project.referencePlanning?.references.find(item=>item.id===visual.selection.referenceId);
+  const list=(project.canvasComponentLists??[]).findLast(item=>item.pageId===page.id&&
+   (candidate&&item.sourceVersionId===candidate.id&&item.sourceSha256===candidate.sha256||
+    reference&&item.sourceVersionId===reference.id&&item.sourceSha256===reference.sha256));
+  const layout=page.canvasLayoutVersions,key=layout?.current,restored=layout?.restorations?.[key];
+  const attached=project.canvasBatchAttachments?.some(record=>record.pageId===page.id&&record.restorations.some(version=>
+   key===`${record.batchId}:${record.itemId}:${version.id}`&&version.sourceSha256===(reference??candidate)?.sha256));
+  if(attached||restored&&list&&restored.revisionId===list.id&&restored.sourceSha256===list.sourceSha256)return '画布可编辑';
+  if(list)return list.approvals?.length?'组件制作':'清单待确认';
+  if(draft)return '组件制作';
+  return screen;
+ }
  if(page.instances.length)return '画布可编辑';
  if(draft)return '组件制作';
  if(visual.selection)return '可分析组件';

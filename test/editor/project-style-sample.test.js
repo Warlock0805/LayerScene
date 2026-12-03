@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {basename,dirname,join} from 'node:path';
 import {test} from 'node:test';
 import {createEditorServer} from '../../src/editor/server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
@@ -120,6 +120,7 @@ test('工程筛出待确认页并只采用实际勾选的两个正式图版',asy
  const originals=[{filePath:f.sourcePath},{filePath:f.otherPath,businessState:'可领取'},{filePath:thirdPath}];
  const batch=await f.ok('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.root,files:originals});
  const batchPath=`/api/batch-workbench/${batch.id}`,base=`/api/projects/${f.projectId}`,route=base+'/screen-review';
+ await f.ok(base+'/text',{pageId:f.pageId,name:'手工排版',content:'保持已有文字图层'});
  for(const [index,item] of batch.items.entries()){
   const filePath=join(f.root,`已确认 ${index}.png`),bytes=solidPng(80+index,40);
   await writeFile(filePath,bytes);
@@ -157,10 +158,24 @@ test('工程筛出待确认页并只采用实际勾选的两个正式图版',asy
  assert.deepEqual(original.pages.filter(page=>page.selection).map(page=>page.pageId).sort(),[f.pageId,f.otherPageId].sort());
  const reopened=await open();
  t.after(()=>reopened.dispose());
+ const stage=(view,id)=>view.$('#page-list').children.find(row=>row.dataset.pageId===id).textContent;
+ assert.match(stage(reopened,f.pageId),/整图已采用/);
+ assert.ok((await f.ok(base)).pages.find(page=>page.id===f.pageId).instances.some(layer=>layer.content==='保持已有文字图层'));
  await reopened.click('#project-screen-review-page');
  await reopened.click('#project-screen-review-analysis-'+f.pageId);
  assert.equal(reopened.$('#project-screen-review').open,false);
- assert.equal(reopened.location.searchParams.get('componentSource'),original.pages.find(page=>page.pageId===f.pageId).selection.id);
+ const adopted=original.pages.find(page=>page.pageId===f.pageId).selection;
+ assert.equal(reopened.location.searchParams.get('componentSource'),adopted.id);
+ const observation='/api/canvas/component-observation';
+ const {filePath,target}=await f.ok(observation+'/prepare',{projectId:f.projectId,pageId:f.pageId,sourceVersionId:adopted.id});
+ const listPath=join(dirname(filePath),basename(filePath,'.png')+'(组件列表).md');
+ const markdown='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 加载底板 | 独立底板 | 透明PNG | loading-panel |\n';
+ await writeFile(listPath,markdown);
+ await f.ok(observation+'/publish',{target,listPath,listSha256:sha256(markdown)});
+ const withList=await open();
+ t.after(()=>withList.dispose());
+ assert.match(stage(withList,f.pageId),/清单待确认/);
+ assert.match(stage(withList,f.otherPageId),/整图已采用/);
 });
 
 test('工程准备换风格时冻结实际选页与样图版本，原工作台按该范围领取',async t=>{

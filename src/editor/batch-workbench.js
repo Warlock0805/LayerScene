@@ -206,15 +206,21 @@ export function createBatchWorkbench(service,registry){
   return {...record,items,pending,...(scopeError?{scopeError}:{}),status:'saved'};
  }
 
+ async function* registeredBatches(){
+  const entries=await readdir(registry,{withFileTypes:true}).catch(cause=>{if(cause.code==='ENOENT')return [];throw cause;});
+  for(const entry of entries){
+   if(!entry.isFile()||!entry.name.endsWith('.json')||!validId(entry.name.slice(0,-5)))continue;
+   const id=entry.name.slice(0,-5),index=await readJson(indexPath(id)).catch(()=>null);
+   if(index?.id!==id||typeof index.updatedAt!=='string')continue;
+   yield {index,record:await load(id,index).catch(()=>null)};
+  }
+ }
+
  return {
+  registeredBatches,
   async list(){
-   const entries=await readdir(registry,{withFileTypes:true}).catch(cause=>{if(cause.code==='ENOENT')return [];throw cause;});
    const batches=[];
-   for(const entry of entries){
-    if(!entry.isFile()||!entry.name.endsWith('.json')||!validId(entry.name.slice(0,-5)))continue;
-    const id=entry.name.slice(0,-5),index=await readJson(indexPath(id)).catch(()=>null);
-    if(index?.id!==id||typeof index.updatedAt!=='string')continue;
-    const record=await load(id,index).catch(()=>null);
+   for await(const {index,record} of registeredBatches()){
     batches.push({...summary(record??index),recordPath:index.recordPath,status:record?'saved':'unavailable'});
    }
    return {batches:batches.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))};

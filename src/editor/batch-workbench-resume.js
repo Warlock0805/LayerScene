@@ -378,6 +378,8 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
   });
  }
  return {
+  inspect,
+  approveReview,
   adoptVerifiedVisual(record,visual){
    const resume=record.resume??={entries:[],visuals:{},lists:{}};
    const prior=resume.entries.find(entry=>entry.id===visual.id);

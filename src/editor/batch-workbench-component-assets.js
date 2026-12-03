@@ -46,28 +46,30 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
  const currentRecord=(record,entry)=>record.resume?.lists[`${entry.itemId}:${entry.basisId??'original'}`]===entry.id&&
   (record.resume.visuals[entry.itemId]??null)===entry.basisId;
 
+ async function enqueue(record,input,projectTarget){
+  const entry=selectedList(record,input),scope=entry?.review?.approval;
+  if(scope?.id!==input.approvalId||!['reuse','production'].includes(scope.intent)||!currentRecord(record,entry))
+   throw error('只有当前图版已确认的组件制作范围可以继续。');
+  if(requestFor(record,input))return false;
+  const endAt=scope.endAt??'components';
+  if(scope.observationVersion!==(entry.review.version??0)-1)
+   throw error('组件观察已有修订，请重新核对制作范围。');
+  const directories=scope.intent==='reuse'?{}:{
+   outputDirectory:join(record.workingDirectory,`${basename(scope.sourcePath,extname(scope.sourcePath))}切图-${scope.id}`),
+   inputDirectory:join(dirname(record.recordPath),'component-inputs',scope.id)};
+  if(scope.intent==='reuse')await reuseAssets(record,entry,scope.componentIds,scope.assets);
+  (record.componentProduction??=stored(record)).requests.push({listEntryId:entry.id,approvalId:scope.id,itemId:entry.itemId,
+   scope,endAt,...directories,...(projectTarget?{projectTarget}:{}),queuedAt:new Date().toISOString()});
+  return true;
+ }
+
  async function dispatch(id,input){
   if(!keys.every(key=>validId(input?.[key])))throw error('请选择已确认的组件制作范围。',400);
   const state=await resume.read(id);
   const inspected=state.entries.find(entry=>entry.id===input.listEntryId);
   if(inspected?.status!=='confirmed'||inspected.review?.approval?.id!==input.approvalId)
    throw error('图版、清单或制作确认有变化，请核对当前范围。');
-  const batch=await workbench.updateWorkflow(id,async record=>{
-   const entry=selectedList(record,input),scope=entry?.review?.approval;
-   if(scope?.id!==input.approvalId||!['reuse','production'].includes(scope.intent)||!currentRecord(record,entry))
-    throw error('只有当前图版已确认的组件制作范围可以继续。');
-   if(requestFor(record,input))return false;
-   const endAt=scope.endAt??'components';
-   if(scope.observationVersion!==(entry.review.version??0)-1)
-    throw error('组件观察已有修订，请重新核对制作范围。');
-   const directories=scope.intent==='reuse'?{}:{
-    outputDirectory:join(record.workingDirectory,`${basename(scope.sourcePath,extname(scope.sourcePath))}切图-${scope.id}`),
-    inputDirectory:join(dirname(record.recordPath),'component-inputs',scope.id)};
-   if(scope.intent==='reuse')await reuseAssets(record,entry,scope.componentIds,scope.assets);
-   (record.componentProduction??=stored(record)).requests.push({listEntryId:entry.id,approvalId:scope.id,itemId:entry.itemId,
-    scope,endAt,...directories,queuedAt:new Date().toISOString()});
-   return true;
-  });
+  const batch=await workbench.updateWorkflow(id,record=>enqueue(record,input));
   return {dispatch:reference(batch,requestFor(batch,input))};
  }
 
@@ -76,6 +78,13 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
   const batch=await workbench.updateWorkflow(id,async record=>{
    const request=requestFor(record,input);
    if(!request)throw error('找不到右侧已提交的原组件制作请求。',404);
+   if(request.projectTarget){
+    const original=record.chatExecution?.find(entry=>entry.requestId===input.requestId&&entry.approvalId===request.approvalId&&
+     entry.listEntryId===request.listEntryId);
+    if(!original?.startedAt||['failed','rejected'].includes(original.status)||
+     typeof input.authorization!=='string'||original.authorizationHash!==sha(input.authorization))
+     throw error('请从收到工程画布确认的原请求领取复用。',403);
+   }
    if(request.claimedAt)return false;
    if(!await executionGrant(record,input.approvalId,input.listEntryId))
     throw error('当前图版或清单已切换，请核对原制作请求。');
@@ -382,6 +391,6 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
   return read(id,input);
  }
 
- return {dispatch,claim,read,sync,review,image,delivery,executionEvidence,executionGrant,resolveReuse,
+ return {dispatch,enqueue,claim,read,sync,review,image,delivery,executionEvidence,executionGrant,resolveReuse,
   ...Object.fromEntries(['initialize',...Object.keys(skillArguments)].map(action=>[action,(id,input)=>workflows(id,input,action)]))};
 }

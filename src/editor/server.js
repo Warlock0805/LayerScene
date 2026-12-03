@@ -62,6 +62,7 @@ import {createCanvasBatchLayout} from './canvas-batch-layout.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
 import {createBatchWorkbench} from './batch-workbench.js';
 import {createBatchWorkbenchExecution} from './batch-workbench-execution.js';
+import {createProjectCanvasReuse} from './project-canvas-reuse.js';
 import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
 import {createBatchWorkbenchComponentAssets} from './batch-workbench-component-assets.js';
 import {createBatchWorkbenchLayout} from './batch-workbench-layout.js';
@@ -107,6 +108,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
   const workbenchProgramDelivery=createBatchWorkbenchProgramDelivery(service,batchWorkbench,workbenchLayout,workbenchAdaptation,batchWorkbenchRestyle);
   const batchWorkbenchExecution=createBatchWorkbenchExecution(service,batchWorkbench,{restyle:batchWorkbenchRestyle,componentAssets:workbenchComponentAssets});
+  const projectCanvasReuse=createProjectCanvasReuse(service,batchWorkbench,{
+    resume:batchWorkbenchResume,components:workbenchComponentAssets,observations:canvasComponents,execution:batchWorkbenchExecution
+  });
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
     service.globalStyles=createGlobalStyles(service,join(dataLocation.privateDirectory,'.global-styles'));
@@ -1590,6 +1594,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const {bytes,mime}=await batchWorkbench.image(workbenchImage[1],workbenchImage[2]);
         return send(200,bytes,mime);
       }
+      const canvasReuse=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/project-canvas-reuse(?:\/(confirm))?$/);
+      if(canvasReuse){
+        if(req.method==='POST')return send(200,await projectCanvasReuse[canvasReuse[2]??'register'](canvasReuse[1],body));
+        if(req.method==='GET'&&!canvasReuse[2])return send(200,await projectCanvasReuse.read(canvasReuse[1],Object.fromEntries(url.searchParams)));
+      }
       const workbenchExecution=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/chat-execution(?:\/(claim|host|receipt))?$/);
       if(workbenchExecution){
         const [,id,action]=workbenchExecution;
@@ -1718,6 +1727,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname==='/api/canvas/save-attachment'&&req.method==='POST')return send(200,await saveCanvasAttachment(service,body));
       if(url.pathname==='/api/canvas/context'&&req.method==='GET')return send(200,await canvasSourceContext(service,{projectId:url.searchParams.get('projectId'),pageId:url.searchParams.get('pageId'),pageName:url.searchParams.get('pageName')}));
+      if(url.pathname==='/api/canvas/project-reuse'&&req.method==='GET')return send(200,await projectCanvasReuse.list(Object.fromEntries(url.searchParams)));
       if(url.pathname==='/api/canvas/skill-results'){
         if(req.method==='POST')return send(200,await canvasSkillResults.register(body));
         if(req.method==='GET')return send(200,await canvasSkillResults.state(Object.fromEntries(url.searchParams)));

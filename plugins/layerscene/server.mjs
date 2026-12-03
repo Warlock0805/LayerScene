@@ -4,7 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {canvasOpenTool,openCanvas} from './canvas-open.mjs';
 import {batchWorkbenchTool,useBatchWorkbench} from './batch-workbench.mjs';
-import {batchWorkbenchExecutionTools,batchWorkbenchPanel,batchWorkbenchPanelMetadata,readBatchWorkbenchPanel} from './batch-workbench-panel.mjs';
+import {batchWorkbenchExecutionTools,batchWorkbenchPanel,batchWorkbenchPanelMetadata,projectCanvasReusePanel,readBatchWorkbenchPanel} from './batch-workbench-panel.mjs';
 import {batchResumeTool,useBatchResume} from './batch-workbench-resume.mjs';
 import {canvasContextTool,readCanvasContext,singleImageTool,useSingleImage} from './canvas-sources.mjs';
 import {componentObservationTool,useComponentObservation} from './component-observation.mjs';
@@ -471,16 +471,18 @@ async function panelResource(){
 }
 async function dispatch(method,params={}){
  switch(method){
-  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.13'}};
+  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.14'}};
   case 'ping':return {};
   case 'tools/list':return {tools};
   case 'tools/call':try{const value=await call(params.name,params.arguments,params._meta);return {content:[{type:'text',text:params.name==='layerscene_delivery_asset'?'已读取冻结原图分段':JSON.stringify(value)}],structuredContent:value};}catch(error){return {isError:true,content:[{type:'text',text:error.message}]};}
   case 'resources/list':{
    const oldPanel={uri:panelUri,name:globalCanvas?'叠境确认并继续':existingAssets?'叠境已有素材交付':'叠境工程入口',mimeType:'text/html;profile=mcp-app'};
-   return {resources:globalCanvas?[batchWorkbenchPanel,...(confirmationFixture.length?[oldPanel]:[])]:[oldPanel]};
+   return {resources:globalCanvas?[batchWorkbenchPanel,projectCanvasReusePanel,...(confirmationFixture.length?[oldPanel]:[])]:[oldPanel]};
   }
   case 'resources/read':
    if(workbenchPanel&&params.uri===workbenchPanel.uri)return {contents:[workbenchPanel]};
+   if(workbenchPanel&&params.uri===projectCanvasReusePanel.uri)return {contents:[{...workbenchPanel,...projectCanvasReusePanel,
+    text:workbenchPanel.text.replace('/* 工程原生面板 */ false','true')}]};
    if(params.uri!==panelUri||globalCanvas&&!confirmationFixture.length)throw new Error('未知资源');
    return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};
   default:throw new Error('不支持此方法');

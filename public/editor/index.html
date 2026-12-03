@@ -145,12 +145,18 @@
     <section id="page-source-tools" aria-label="当前界面图片"><span id="page-source-summary"></span><button id="page-import-image" type="button">添加图片图层</button><button id="page-source-choose" type="button">设置原图</button><input id="page-source-file" type="file" accept="image/png,.png" hidden>
       <button id="canvas-component-observations" type="button" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
       <button id="project-adaptation-button" type="button" aria-expanded="false" aria-controls="project-adaptation">画幅与安全区</button>
+      <button id="project-canvas-reuse-button" type="button" aria-expanded="false" aria-controls="project-canvas-reuse" hidden>复用确认</button>
       <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
     <section id="project-adaptation" aria-label="画幅与安全区" hidden>
       <p id="project-adaptation-status" role="status"></p>
       <a id="project-adaptation-open" class="button" href="/batch-workbench">打开批次</a>
       <button id="project-adaptation-back" type="button">返回画布</button>
+    </section>
+    <section id="project-canvas-reuse" aria-label="工程界面复用确认" hidden>
+      <div id="project-canvas-reuse-results" role="status"></div>
+      <button id="project-canvas-reuse-refresh" type="button">刷新回执</button>
+      <button id="project-canvas-reuse-close" type="button">返回画布</button>
     </section>
     <dialog id="art-delivery-dialog" class="card" aria-labelledby="art-delivery-title">
       <h2 id="art-delivery-title">交付定稿</h2>

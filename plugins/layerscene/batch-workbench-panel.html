@@ -21,11 +21,12 @@
  <iframe id="workbench" title="叠境批次工作台" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"></iframe>
  <script>
  const origin=/* 本机编辑器地址 */ null;
+ const projectMode=/* 工程原生面板 */ false;
  const frame=document.getElementById('workbench'),status=document.getElementById('panel-status'),fallback=document.getElementById('standalone');
  const reuse=document.getElementById('reuse'),reuseBusy=new Set();
  const pending=new Map(),running=new Set();
  const idPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
- let id=0,canSend=false,frameReady=false,activeUrl,startTimer,activeBatchId;
+ let id=0,canSend=false,frameReady=false,activeUrl,startTimer,activeBatchId,activeProject;
 
  function post(data){window.parent.postMessage({jsonrpc:'2.0',...data},'*');}
  function request(method,params){
@@ -43,13 +44,16 @@
  }
  function show(message){
   status.textContent=message;
-  fallback.hidden=!message;
+  fallback.hidden=!message||projectMode||!!activeProject;
   document.getElementById('panel-message').hidden=!message;
  }
  function open(value){
+  if(value?.projectReuse){openProjectReuse(value);return;}
+  if(projectMode)return;
   const address=new URL(value?.url??'/batch-workbench',origin);
   if(address.origin!==origin||address.pathname!=='/batch-workbench'||address.username||address.password)return;
-  if(address.href===activeUrl)return;
+  if(address.href===activeUrl&&!activeProject)return;
+  activeProject=null;
   activeUrl=address.href;
   activeBatchId=address.searchParams.get('batchId');
   frameReady=false;
@@ -81,6 +85,73 @@
   sending:'等待宿主确认',accepted:'等待原聊天回执',running:'原聊天正在处理',completed:'原聊天已回接阶段结果',
   failed:'原聊天登记失败',rejected:'宿主拒绝发送',unknown:'请核对原发送结果'
  };
+ function openProjectReuse({url,projectReuse:view}){
+  const address=new URL(url,origin),{batchId,projectId,pageId}=view.target;
+  if(address.origin!==origin||address.pathname!=='/'||address.username||address.password||
+   ![batchId,projectId,pageId].every(id=>idPattern.test(id))||
+   address.searchParams.get('projectId')!==projectId||address.searchParams.get('pageId')!==pageId)return;
+  clearTimeout(startTimer);
+  frame.hidden=true;
+  activeUrl=address.href;
+  activeProject={scope:{batchId,projectId,pageId},view,confirming:false,reading:false};
+  show('');
+  renderProjectReuse(activeProject);
+ }
+ function renderProjectReuse(project){
+  if(activeProject!==project)return;
+  const {target,assets,nextStep,callLimit,receipt,busy}=project.view;
+  const group=element('fieldset');
+  group.append(element('legend',`${target.projectName} · ${target.pageName}`),
+   element('p',`图版 ${target.sourceName} · 清单第 ${target.listVersion} 版`),
+   element('code',`图版 SHA-256 ${target.sourceSha256} · 清单 SHA-256 ${target.listSha256}`));
+  const list=element('ul');
+  for(const asset of assets){
+   const row=element('li',`${asset.componentId} ${asset.name} `);
+   row.append(element('code',asset.sha256));
+   list.append(row);
+  }
+  group.append(list,element('p',`下一步 ${nextStep} · ${assets.length} 件 · 新增生图 ${callLimit} 次。`));
+  if(receipt){
+   group.append(element('p',`${receiptLabels[receipt.status]} · ${receipt.requestId}`));
+   if(receipt.evidence)group.append(element('p',`已复用 ${receipt.evidence.assetSha256.length} 件审核通过的 PNG。`));
+   if(receipt.reason)group.append(element('p',receipt.reason));
+  }else if(busy){
+   group.append(element('p',`批次正在处理原请求 · ${receiptLabels[busy.status]} · ${busy.requestId}`));
+  }else{
+   const button=element('button','确认并继续');
+   button.disabled=!canSend||project.confirming||project.reading;
+   button.onclick=async()=>{
+    if(activeProject!==project||button.disabled||project.confirming||project.view.receipt)return;
+    project.confirming=true;
+    renderProjectReuse(project);
+    try{
+     const {dispatch,...view}=await tool('layerscene_confirm_project_canvas_reuse',project.scope);
+     project.view=view;
+     renderProjectReuse(project);
+     if(dispatch)await sendDispatch(dispatch,'layerscene_note_project_canvas_reuse');
+     await refreshProjectReuse(project);
+    }catch(error){if(activeProject===project)show(error.message);}
+    finally{project.confirming=false;renderProjectReuse(project);}
+   };
+   group.append(button);
+   if(!canSend)group.append(element('p','当前宿主未提供原生聊天消息能力。'));
+  }
+  const refresh=element('button','刷新回执');
+  refresh.disabled=project.confirming||project.reading;
+  refresh.onclick=()=>{if(!project.confirming)return refreshProjectReuse(project);};
+  reuse.hidden=false;
+  reuse.replaceChildren(element('h2','工程界面复用确认'),group,refresh);
+ }
+ async function refreshProjectReuse(project){
+  if(project.reading||activeProject!==project)return;
+  project.reading=true;
+  renderProjectReuse(project);
+  try{
+   project.view=await tool('layerscene_read_project_canvas_reuse',project.scope);
+   if(activeProject===project)show('');
+  }catch(error){if(activeProject===project)show(error.message);}
+  finally{project.reading=false;renderProjectReuse(project);}
+ }
  async function loadReuse(){
   const batchId=activeBatchId;
   if(!idPattern.test(batchId??''))return;
@@ -137,6 +208,22 @@
    }
   }catch(error){body.textContent=error.message;}
  }
+ async function sendDispatch(dispatch,noteTool='layerscene_note_batch_execution'){
+  let stage='unknown';
+  try{
+   const outcome=await request('ui/message',{role:'user',content:[{type:'text',text:dispatch.prompt}],
+    _meta:{'openai/message':{target:'active',send:true}}});
+   if(outcome&&typeof outcome==='object'&&!Array.isArray(outcome)){
+    if(outcome.isError===true)stage='rejected';
+    else if(outcome.isError===undefined||outcome.isError===false)stage='accepted';
+   }
+  }catch{}
+  const {batchId,requestId,authorization}=dispatch;
+  const {requests}=await tool(noteTool,{batchId,requestId,authorization,stage});
+  const entry=requests.find(item=>item.requestId===requestId);
+  if(!entry)throw new Error('找不到原请求回执');
+  return entry;
+ }
  async function confirm({batchId,kind,approvalId,listEntryId,afterAdoptionId}){
   if(!canSend||!['sample','visuals','component-production'].includes(kind)||!idPattern.test(batchId)||!idPattern.test(approvalId)||
    (kind==='component-production'?!idPattern.test(listEntryId):listEntryId!==undefined)||
@@ -147,18 +234,7 @@
    const {dispatch}=await tool('layerscene_claim_batch_execution',{batchId,kind,approvalId,...(listEntryId?{listEntryId}:{}),
     ...(afterAdoptionId?{afterAdoptionId}:{})});
    if(!dispatch){show('这项确认已有请求，请核对原工作记录。');return;}
-   let stage='unknown';
-   try{
-    const outcome=await request('ui/message',{role:'user',content:[{type:'text',text:dispatch.prompt}],
-     _meta:{'openai/message':{target:'active',send:true}}});
-    if(outcome&&typeof outcome==='object'&&!Array.isArray(outcome)){
-     if(outcome.isError===true)stage='rejected';
-     else if(outcome.isError===undefined||outcome.isError===false)stage='accepted';
-    }
-   }catch{}
-   const saved=await tool('layerscene_note_batch_execution',{batchId,requestId:dispatch.requestId,authorization:dispatch.authorization,stage});
-   const entry=saved.requests.find(item=>item.requestId===dispatch.requestId);
-   if(!entry)throw new Error('找不到原请求回执');
+   const entry=await sendDispatch(dispatch);
    show(({accepted:'宿主已接受请求，等待原聊天回执。',rejected:'宿主拒绝发送，请查看原请求。',unknown:'原请求发送结果待核对。'})[entry.sendState]);
   }catch(error){show(error.message);}
   finally{running.delete(approvalId);}
@@ -166,6 +242,7 @@
  window.addEventListener('message',event=>{
   const message=event.data;
   if(event.source===frame.contentWindow&&event.origin===origin){
+   if(activeProject)return;
    if(message?.type==='layerscene/workbench-ready'){
     clearTimeout(startTimer);
     frameReady=true;
@@ -196,9 +273,14 @@
  request('ui/initialize',{appInfo:{name:'layerscene-batch-workbench',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
   canSend=result?.hostCapabilities?.message?.text!=null;
   post({method:'ui/notifications/initialized',params:{}});
-  if(!activeUrl)open();
+  if(!activeUrl){
+   if(projectMode)show('从当前工程界面的复用确认打开此面板。');
+   else open();
+  }
+  else if(activeProject)renderProjectReuse(activeProject);
   else recognizeFrame();
  }).catch(error=>{show(error.message);if(!activeUrl)open();});
+ if(projectMode)frame.hidden=true;
  </script>
 </body>
 </html>

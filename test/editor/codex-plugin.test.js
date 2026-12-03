@@ -197,7 +197,7 @@ test('批次工作台的原生面板把同一确认交给当前聊天并核对�
 });
 
 const nativeReuseArchive=process.env.LAYERSCENE_TEST_COMPONENT_ARCHIVE;
-test('跨站画布不可嵌入时，原生面板仍可零额度确认、只派发一次并重读回执',{skip:!nativeReuseArchive},async t=>{
+async function projectReuseFixture(t){
  const f=await fixture(t,{canvas:true});
  const filePath=join(nativeReuseArchive,'settings-confirm.png');
  const opened=(await f.tool('layerscene_batch_workbench',{operationId:randomUUID(),files:[{filePath}],workingDirectory:f.root})).structuredContent;
@@ -207,9 +207,105 @@ test('跨站画布不可嵌入时，原生面板仍可零额度确认、只派�
    outputDirectory:join(nativeReuseArchive,'settings-confirm切图'),confirmationPath:join(nativeReuseArchive,'batch-confirmation.json')}}});
  assert.equal(registration.isError,undefined,JSON.stringify(registration.content));
  const [{id:listEntryId}]=registration.structuredContent.workflow.entries;
- const blocked=await fetch(opened.url,{headers:{'sec-fetch-site':'cross-site','sec-fetch-dest':'iframe'}});
- assert.equal(blocked.status,403);
- const {result:{contents:[resource]}}=await f.rpc('resources/read',{uri:'ui://layerscene/batch-workbench-v1.html'});
+ const {structuredContent:{url}}=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:f.p.pages[0].id});
+ const imported=await f.tool('layerscene_single_image',{action:'import',canvasUrl:url,filePath,operationId:randomUUID()});
+ assert.equal(imported.isError,undefined,JSON.stringify(imported.content));
+ const {projectId,pageId,url:canvasUrl}=imported.structuredContent;
+ const {defaultSourceId:sourceVersionId}=await f.call(`/api/canvas/component-observation/state?projectId=${projectId}&pageId=${pageId}`);
+ assert.ok(sourceVersionId);
+ const route=`/api/batch-workbench/${batchId}/project-canvas-reuse`;
+ const target={projectId,pageId,sourceVersionId,listEntryId,componentIds:['C01']};
+ const registered=await f.call(route,target);
+ assert.equal(registered.target?.pageId,pageId,JSON.stringify(registered));
+ return {f,opened,canvasUrl,url,route,registered,batchId,itemId,target};
+}
+
+test('从工程画布打开已登记的审核 PNG 复用范围',{skip:!nativeReuseArchive},async t=>{
+ const {f,canvasUrl,url,batchId,itemId,target:{projectId,pageId,sourceVersionId,listEntryId}}=await projectReuseFixture(t);
+ const entry=await f.tool('layerscene_open_project_canvas_reuse',{canvasUrl,batchId});
+ assert.equal(entry.isError,undefined,JSON.stringify(entry.content));
+ const {projectReuse}=entry.structuredContent;
+ assert.equal(projectReuse.target.projectId,projectId);
+ assert.equal(projectReuse.target.pageId,pageId);
+ assert.equal(projectReuse.target.sourceVersionId,sourceVersionId);
+ assert.equal(projectReuse.target.itemId,itemId);
+ assert.equal(projectReuse.target.listEntryId,listEntryId);
+ assert.equal(projectReuse.target.projectName,f.p.name);
+ assert.equal(projectReuse.assets[0].name,'保存按钮底板');
+ assert.equal(projectReuse.assets[0].sha256,'8d31e0081af3883f8041a29cf1a30c8258f8febb2cdd3dc70a05701d419bcb77');
+ assert.equal(projectReuse.callLimit,0);
+ assert.equal((await f.tool('layerscene_open_project_canvas_reuse',{canvasUrl:url.replace(f.p.id,randomUUID()),batchId})).isError,true);
+ assert.equal((await f.call(`/api/batch-workbench/${batchId}/chat-execution`)).requests.length,0);
+});
+
+test('工程画布重复确认和迟到回执沿同一原请求复用 PNG',{skip:!nativeReuseArchive},async t=>{
+ const {f,canvasUrl,batchId,target:{projectId,pageId,listEntryId,sourceVersionId}}=await projectReuseFixture(t);
+ const open=async(client=f)=>client.tool('layerscene_open_project_canvas_reuse',{batchId,canvasUrl});
+ const scope={batchId,projectId,pageId};
+ const confirm=()=>f.tool('layerscene_confirm_project_canvas_reuse',scope);
+ const confirmations=await Promise.all([confirm(),confirm()]);
+ assert.ok(confirmations.every(result=>!result.isError),JSON.stringify(confirmations.map(result=>result.content)));
+ const results=confirmations.map(result=>result.structuredContent);
+ const [issued]=results.filter(value=>value.dispatch);
+ assert.equal(results.filter(value=>value.dispatch).length,1);
+ const {requestId,authorization}=issued.dispatch;
+ assert.equal(results[0].receipt.requestId,requestId);
+ assert.equal(results[1].receipt.requestId,requestId);
+ const credentials={requestId,authorization};
+ const claim={action:'claim',batchId,listEntryId,approvalId:issued.receipt.approvalId};
+ const reply=(stage)=>f.tool('layerscene_return_batch_execution',{batchId,...credentials,stage});
+ const host=(stage)=>f.tool('layerscene_note_batch_execution',{batchId,...credentials,stage});
+ assert.equal((await f.tool('layerscene_batch_component_assets',claim)).isError,true);
+ assert.equal((await host('unknown')).structuredContent.requests[0].status,'unknown');
+ assert.equal((await open()).structuredContent.projectReuse.receipt.status,'unknown');
+ assert.equal((await confirm()).structuredContent.dispatch,undefined);
+ assert.equal((await reply('started')).structuredContent.requests[0].status,'running');
+ assert.equal((await f.tool('layerscene_batch_component_assets',{...claim,requestId,authorization:'0'.repeat(64)})).isError,true);
+ assert.equal((await reply('completed')).isError,true);
+ const adopted=await f.tool('layerscene_batch_component_assets',{...claim,...credentials});
+ assert.equal(adopted.isError,undefined,JSON.stringify(adopted.content));
+ assert.equal(adopted.structuredContent.mayStart,true);
+ assert.equal(adopted.structuredContent.reused[0].sha256,'8d31e0081af3883f8041a29cf1a30c8258f8febb2cdd3dc70a05701d419bcb77');
+ const {artifactId}=adopted.structuredContent.reused[0];
+ assert.deepEqual(await f.call(`/api/batch-workbench/${batchId}/production/${listEntryId}/image/${artifactId}`),
+  await readFile(join(nativeReuseArchive,'settings-confirm切图','settings-save-button.png')));
+ assert.equal((await f.tool('layerscene_batch_component_assets',{...claim,...credentials})).structuredContent.mayStart,false);
+ assert.equal((await reply('completed')).structuredContent.requests[0].status,'completed');
+ assert.equal((await host('accepted')).structuredContent.requests[0].status,'completed');
+ const secondConfig=join(f.root,'second-chat.json');
+ await writeFile(secondConfig,JSON.stringify({mode:'canvas',origin:f.origin}));
+ const second=plugin(t,secondConfig,{canvas:true});
+ const otherCanvas=(await second.tool('layerscene_open_canvas',{projectId,pageId})).structuredContent.url;
+ const other=await second.tool('layerscene_open_project_canvas_reuse',{batchId,canvasUrl:otherCanvas});
+ assert.deepEqual(other.structuredContent.projectReuse.receipt,(await open()).structuredContent.projectReuse.receipt);
+ assert.equal(other.structuredContent.projectReuse.receipt.requestId,requestId);
+ assert.equal(other.structuredContent.projectReuse.receipt.status,'completed');
+ assert.equal(other.structuredContent.projectReuse.target.sourceVersionId,sourceVersionId);
+ assert.equal(other.structuredContent.projectReuse.callLimit,0);
+ assert.equal(f.envelopes.length,0);
+});
+
+test('工程画布在批次忙时显示该批次的原请求，结束后可确认原范围',{skip:!nativeReuseArchive},async t=>{
+ const {f,opened,canvasUrl,batchId,target:{projectId,pageId}}=await projectReuseFixture(t);
+ const [item]=opened.batch.items,approvalId=randomUUID(),base=`/api/batch-workbench/${batchId}`;
+ await f.call(base+'/style/propose',{operationId:approvalId,selection:'manual',itemId:item.id,sourceId:item.sources[0].id,
+  instructions:'验证等待原请求',limit:1});
+ await f.call(base+'/style/approve',{explorationId:approvalId});
+ const {structuredContent:{dispatch:{requestId,authorization}}}=await f.tool('layerscene_claim_batch_execution',
+  {batchId,approvalId,kind:'sample'});
+ const busy=await f.tool('layerscene_open_project_canvas_reuse',{canvasUrl,batchId});
+ assert.deepEqual(busy.structuredContent.projectReuse.busy,{requestId,status:'sending'});
+ const blocked=await f.tool('layerscene_confirm_project_canvas_reuse',{batchId,projectId,pageId});
+ assert.equal(blocked.structuredContent.busy.requestId,requestId);
+ assert.equal(blocked.structuredContent.dispatch,undefined);
+ assert.equal((await f.call(base+'/chat-execution')).requests.length,1);
+ await f.tool('layerscene_note_batch_execution',{batchId,requestId,authorization,stage:'rejected'});
+ const ready=await f.tool('layerscene_open_project_canvas_reuse',{canvasUrl,batchId});
+ assert.equal(ready.structuredContent.projectReuse.busy,undefined);
+ assert.equal(ready.structuredContent.projectReuse.receipt,undefined);
+});
+
+function nativeWorkbench(resource){
  const sent=[],errors=[];
  class Node{
   constructor(tag,text=''){this.tag=tag;this.textContent=text;this.children=[];this.isConnected=true;}
@@ -225,7 +321,7 @@ test('跨站画布不可嵌入时，原生面板仍可零额度确认、只派�
   }
   assert.fail('等待原生面板显示复用或回执超时');
  };
- function openPanel(){
+ function openPanel(client,opened,{sendResult={}}={}){
   const nodes=Object.fromEntries(['workbench','panel-status','standalone','panel-message','reuse'].map(id=>[id,new Node('div')]));
   let listener,fallbackTimer;
   const receive=(data)=>listener({data,source:parent,origin:'https://codex.test'});
@@ -234,8 +330,8 @@ test('跨站画布不可嵌入时，原生面板仍可零额度确认、只派�
    (async()=>{
     let result={};
     if(message.method==='ui/initialize')result={hostCapabilities:{message:{text:{}}}};
-    if(message.method==='tools/call')result=await f.tool(message.params.name,message.params.arguments);
-    if(message.method==='ui/message')sent.push(message.params);
+    if(message.method==='tools/call')result=await client.tool(message.params.name,message.params.arguments);
+    if(message.method==='ui/message'){sent.push(message.params);result=sendResult;}
     receive({jsonrpc:'2.0',id:message.id,result});
    })().catch(error=>errors.push(error));
   }};
@@ -247,12 +343,94 @@ test('跨站画布不可嵌入时，原生面板仍可零额度确认、只派�
   receive({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{structuredContent:opened}});
   return {nodes,showFallback:()=>fallbackTimer()};
  }
+ return {openPanel,sent,wait};
+}
+
+test('工程画布原生面板显示冻结范围，连续确认并刷新原回执',{skip:!nativeReuseArchive},async t=>{
+ const {f,canvasUrl,batchId,target:{projectId,pageId,listEntryId}}=await projectReuseFixture(t);
+ const {result:{tools}}=await f.rpc('tools/list');
+ const {resourceUri}=tools.find(tool=>tool.name==='layerscene_open_project_canvas_reuse')._meta.ui;
+ assert.equal(resourceUri,'ui://layerscene/project-canvas-reuse-v1.html');
+ assert.equal(tools.find(tool=>tool.name==='layerscene_note_project_canvas_reuse')._meta.ui.resourceUri,resourceUri);
+ const {result:{contents:[resource]}}=await f.rpc('resources/read',{uri:resourceUri});
+ const opened=(await f.tool('layerscene_open_project_canvas_reuse',{canvasUrl,batchId})).structuredContent;
+ const ui=nativeWorkbench(resource);
+ const {nodes}=ui.openPanel(f,opened,{sendResult:null}),panel=nodes.reuse;
+ const button=await ui.wait(()=>panel.find(node=>node.tag==='button'&&node.textContent==='确认并继续'&&!node.disabled));
+ assert.equal(nodes.workbench.hidden,true);
+ assert.ok(panel.find(node=>node.textContent.includes(opened.projectReuse.target.projectName)));
+ assert.ok(panel.find(node=>node.textContent.includes(opened.projectReuse.target.pageName)));
+ assert.ok(panel.find(node=>node.textContent.includes('C01 保存按钮底板')));
+ assert.ok(panel.find(node=>node.textContent.includes('下一步')&&node.textContent.includes('新增生图 0 次')));
+ await Promise.all([button.onclick(),button.onclick()]);
+ assert.equal(ui.sent.length,1);
+ const prompt=ui.sent[0].content[0].text;
+ const credentials=JSON.parse(prompt.match(/参数 (\{.+?\})。/)[1]);
+ await ui.wait(()=>panel.find(node=>node.textContent===`请核对原发送结果 · ${credentials.requestId}`));
+ const claim=JSON.parse(prompt.match(/layerscene_batch_component_assets，参数 (\{.+?\})。/)[1]);
+ assert.equal(claim.listEntryId,listEntryId);
+ await f.tool('layerscene_return_batch_execution',credentials);
+ await f.tool('layerscene_batch_component_assets',claim);
+ await f.tool('layerscene_return_batch_execution',{...credentials,stage:'completed'});
+ const refresh=panel.find(node=>node.tag==='button'&&node.textContent==='刷新回执');
+ await refresh.onclick();
+ await ui.wait(()=>panel.find(node=>node.textContent===`原聊天已回接阶段结果 · ${credentials.requestId}`));
+ assert.equal((await f.tool('layerscene_open_project_canvas_reuse',{batchId,canvasUrl:canvasUrl.replace(pageId,projectId)})).isError,true);
+ const reopened=(await f.tool('layerscene_open_project_canvas_reuse',{canvasUrl,batchId})).structuredContent;
+ const second=ui.openPanel(f,reopened);
+ await ui.wait(()=>second.nodes.reuse.find(node=>node.textContent===`原聊天已回接阶段结果 · ${credentials.requestId}`));
+ assert.equal(ui.sent.length,1);
+});
+
+test('工程原页面可查找已登记范围，切页后迟到回执仍归原页面',{skip:!nativeReuseArchive},async t=>{
+ const {f,canvasUrl,batchId,target:{projectId,pageId,listEntryId}}=await projectReuseFixture(t);
+ const changed=await f.call(`/api/projects/${projectId}/pages`,{operationId:'other-page',name:'另一界面',width:128,height:128});
+ const {id:otherPageId}=changed.pages.at(-1);
+ const editor=await openEditorPage({origin:canvasUrl});
+ t.after(()=>editor.dispose());
+ await editor.waitFor(()=>editor.$('#editor').hidden===false,'工程画布');
+ const button=editor.$('#project-canvas-reuse-button');
+ assert.equal(button?.hidden,false);
+ await editor.click('#project-canvas-reuse-button');
+ assert.match(editor.$('#project-canvas-reuse-results').children[0].textContent,/待确认/);
+ const opened=await f.tool('layerscene_open_project_canvas_reuse',{canvasUrl});
+ assert.equal(opened.structuredContent.projectReuse.target.batchId,batchId);
+ const {structuredContent:{dispatch:{requestId,authorization},receipt:{approvalId}}}=await f.tool('layerscene_confirm_project_canvas_reuse',
+  {batchId,projectId,pageId});
+ const credentials={batchId,requestId,authorization};
+ const started=await f.tool('layerscene_return_batch_execution',{...credentials,stage:'started'});
+ assert.equal(started.structuredContent.requests[0].status,'running');
+ const other=editor.$('#page-list').children.find(node=>node.dataset.pageId===otherPageId);
+ await other.onclick();
+ assert.equal(editor.$('#project-canvas-reuse').hidden,true);
+ await editor.click('#project-canvas-reuse-button');
+ assert.match(editor.$('#project-canvas-reuse-results').textContent,/当前界面暂无已登记的复用范围/);
+ assert.equal((await f.tool('layerscene_open_project_canvas_reuse',{canvasUrl:editor.location.href,batchId})).isError,true);
+ assert.notEqual(editor.location.searchParams.get('pageId'),pageId);
+ const claim=await f.tool('layerscene_batch_component_assets',{action:'claim',...credentials,listEntryId,approvalId});
+ assert.equal(claim.structuredContent.mayStart,true);
+ const completed=await f.tool('layerscene_return_batch_execution',{...credentials,stage:'completed'});
+ assert.equal(completed.structuredContent.requests[0].status,'completed');
+ const original=editor.$('#page-list').children.find(node=>node.dataset.pageId===pageId);
+ await original.onclick();
+ await editor.click('#project-canvas-reuse-button');
+ const result=editor.$('#project-canvas-reuse-results').children[0].textContent;
+ assert.ok(result.includes('已复用'));
+ assert.ok(result.includes(requestId));
+});
+
+test('跨站画布不可嵌入时，原生面板仍可零额度确认、只派发一次并重读回执',{skip:!nativeReuseArchive},async t=>{
+ const {f,opened,batchId,target:{listEntryId}}=await projectReuseFixture(t);
+ const blocked=await fetch(opened.url,{headers:{'sec-fetch-site':'cross-site','sec-fetch-dest':'iframe'}});
+ assert.equal(blocked.status,403);
+ const {result:{contents:[resource]}}=await f.rpc('resources/read',{uri:'ui://layerscene/batch-workbench-v1.html'});
+ const {openPanel,wait,sent}=nativeWorkbench(resource);
  const read=await f.tool('layerscene_read_native_batch_reuse',{batchId});
  const [{assets:[{name,...asset}]}]=read.structuredContent.pages;
  assert.equal(name,'保存按钮底板');
  const changed=await f.tool('layerscene_prepare_native_batch_reuse',{batchId,listEntryId,assets:[{...asset,sha256:'0'.repeat(64)}]});
  assert.equal(changed.isError,true);
- const panel=openPanel();
+ const panel=openPanel(f,opened);
  await delay(0);
  panel.showFallback();
  const button=await wait(()=>panel.nodes.reuse.find(node=>node.tag==='button'&&node.textContent==='确认并继续'));
@@ -271,7 +449,7 @@ test('跨站画布不可嵌入时，原生面板仍可零额度确认、只派�
  assert.equal(reused.structuredContent.reused[0].sha256,asset.sha256);
  const completed=await f.tool('layerscene_return_batch_execution',{...receipt,stage:'completed'});
  assert.equal(completed.structuredContent.requests.length,1);
- const reopened=openPanel();
+ const reopened=openPanel(f,opened);
  await delay(0);
  reopened.showFallback();
  await wait(()=>reopened.nodes.reuse.find(node=>node.textContent===`原聊天已回接阶段结果 · ${receipt.requestId}`));
@@ -308,7 +486,9 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
  assert.ok(tools.result.tools.some(tool=>tool.name==='layerscene_open_canvas'));
  assert.equal(tools.result.tools.some(tool=>tool.name==='layerscene_read_target'),false);
  assert.equal(tools.result.tools.some(tool=>tool.name==='layerscene_open_confirm_continue'),false);
- assert.deepEqual((await f.rpc('resources/list')).result.resources.map(resource=>resource.uri),['ui://layerscene/batch-workbench-v1.html']);
+ assert.deepEqual((await f.rpc('resources/list')).result.resources.map(resource=>resource.uri),[
+  'ui://layerscene/batch-workbench-v1.html','ui://layerscene/project-canvas-reuse-v1.html'
+ ]);
  const production=tools.result.tools.find(tool=>tool.name==='layerscene_component_production');
  const batch=tools.result.tools.find(tool=>tool.name==='layerscene_batch_component_production');
  const targetSchema=production.inputSchema.properties.target;

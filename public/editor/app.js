@@ -157,6 +157,66 @@ projectAdaptationButton.onclick=async()=>{
 };
 $('#project-adaptation-back').onclick=()=>{closeProjectAdaptation();projectAdaptationButton.focus();};
 $('#project-adaptation-open').onclick=event=>{if(!leave())event.preventDefault();};
+const projectReusePanel=$('#project-canvas-reuse'),projectReuseButton=$('#project-canvas-reuse-button');
+const projectReuseResults=$('#project-canvas-reuse-results'),projectReuseRefresh=$('#project-canvas-reuse-refresh');
+const reuseReceiptLabels={
+ sending:'等待宿主确认',accepted:'等待原聊天回执',running:'原聊天正在处理',completed:'已复用',
+ failed:'原聊天登记失败',rejected:'宿主拒绝发送',unknown:'请核对原发送结果'
+};
+let projectReuseLocation;
+function closeProjectReuse(){
+ projectReuseLocation=null;
+ projectReusePanel.hidden=true;
+ projectReuseButton.setAttribute('aria-expanded','false');
+}
+async function refreshProjectReuse(){
+ const scope=projectReuseLocation;
+ if(!scope||scope.reading)return;
+ scope.reading=true;
+ projectReuseRefresh.disabled=true;
+ projectReuseResults.replaceChildren();
+ projectReuseResults.textContent='正在读取当前界面的复用确认…';
+ try{
+  const {records}=await rawApi('/api/canvas/project-reuse?'+new URLSearchParams({projectId:scope.projectId,pageId:scope.pageId}));
+  if(projectReuseLocation!==scope)return;
+  projectReuseResults.textContent=records.length?'':'当前界面暂无已登记的复用范围。';
+  for(const {target,assets,receipt,busy,callLimit} of records){
+   const row=document.createElement('p'),copy=document.createElement('button');
+   const names=assets.map(asset=>asset.componentId+' '+asset.name).join('、');
+   const progress=receipt?`${reuseReceiptLabels[receipt.status]} · ${receipt.requestId}`:
+    busy?`批次正在处理原请求 · ${busy.requestId}`:'待确认';
+   row.textContent=`${target.sourceName} · 清单第 ${target.listVersion} 版 · ${names} · 新增生图 ${callLimit} 次 · ${progress} `;
+   copy.type='button';
+   copy.textContent='复制打开指令';
+   copy.onclick=async()=>{
+    const instruction=`@叠境 打开此界面的复用确认。工程画布 ${canvasAddress.href} 批次 ${target.batchId}`;
+    try{
+     await navigator.clipboard.writeText(instruction);
+     copy.textContent='已复制到剪贴板';
+    }catch{
+     const field=document.createElement('input');
+     field.value=instruction;field.readOnly=true;field.setAttribute('aria-label','在当前聊天发送的打开指令');
+     row.append(field);field.select();
+    }
+   };
+   row.append(copy);
+   projectReuseResults.append(row);
+  }
+ }catch(error){if(projectReuseLocation===scope)projectReuseResults.textContent=error.message;}
+ finally{
+  scope.reading=false;
+  if(projectReuseLocation===scope)projectReuseRefresh.disabled=false;
+ }
+}
+projectReuseButton.onclick=()=>{
+ if(projectReuseLocation){closeProjectReuse();return;}
+ projectReuseLocation={projectId:project.id,pageId:currentPage().id};
+ projectReusePanel.hidden=false;
+ projectReuseButton.setAttribute('aria-expanded','true');
+ return refreshProjectReuse();
+};
+projectReuseRefresh.onclick=refreshProjectReuse;
+$('#project-canvas-reuse-close').onclick=()=>{closeProjectReuse();projectReuseButton.focus();};
 function rememberActivePage(){
  if(!canvasAddress)localStorage.setItem(`layerscene-page-${project.id}`,currentPage().id);
 }
@@ -661,6 +721,8 @@ function render(){
   inlineEditor?.preserve();
   renderNavigation();renderLibrary();
   const page=currentPage(),stage=$('#stage');stage.style.width=`${page.width}px`;stage.style.height=`${page.height}px`;applyZoom();$('#page-size').textContent=`${page.name} · ${page.width} × ${page.height} 像素`;stage.replaceChildren();$('#layer-list').replaceChildren();
+  projectReuseButton.hidden=!canvasAddress;
+  if(projectReuseLocation&&(projectReuseLocation.projectId!==project.id||projectReuseLocation.pageId!==page.id))closeProjectReuse();
   if(pageRename&&(pageRename.projectId!==project.id||pageRename.pageId!==page.id))closePageRename();
   const source=pageSourceImage(project,page.id),choosing=imageEntry?.projectId===project.id&&imageEntry.pageId===page.id;
   renderCanvasMaterials(page);
@@ -1157,6 +1219,7 @@ if(window.ResizeObserver){
 paintPreviewHeight(previewHeight);
 function closePanel(restore=true){
   closeProjectAdaptation();
+  closeProjectReuse();
   restoreWorkflowPanel();clearWorkflowFeedback();
   activePanelContext=null;contextReturn=null;
   preparationReturn=null;

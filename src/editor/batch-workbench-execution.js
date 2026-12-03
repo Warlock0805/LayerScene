@@ -22,6 +22,7 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
  const fail=(message,status=409)=>service.editError(message,status);
  const items=batch=>batch.chatExecution??[];
  const summarize=batch=>({batchId:batch.id,requests:items(batch).map(({authorizationHash,...entry})=>entry)});
+ const inFlight=batch=>items(batch).find(entry=>!terminal.has(entry.status));
  const stages={
   sample:{
    grant:sampleGrant,result:sampleResult,title:'样图探索',
@@ -48,36 +49,41 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
   if(!Object.hasOwn(stages,kind)||!validId(approvalId)||(kind==='component-production'?!validId(listEntryId):listEntryId!==undefined)||
    afterAdoptionId!==undefined&&(kind!=='visuals'||!validId(afterAdoptionId)))
    throw fail('请核对已确认的工作阶段及授权版本。',400);
-  const stage=stages[kind];
   let dispatch;
   const updated=await workbench.updateWorkflow(id,async batch=>{
-   if(items(batch).some(entry=>entry.kind===kind&&entry.approvalId===approvalId&&entry.listEntryId===listEntryId&&
-    entry.afterAdoptionId===afterAdoptionId))return false;
-   if(items(batch).some(entry=>!terminal.has(entry.status)))throw fail('批次已有在途任务，请先核对原请求。');
-   const scope=await stage.grant(batch,approvalId,listEntryId??afterAdoptionId);
-   if(!scope)throw fail('阶段授权或任务状态已变化，请核对实际版本。');
-   const requestId=randomUUID(),authorization=randomBytes(32).toString('hex');
-   const args={batchId:id,requestId,authorization};
-   const reuse=kind==='component-production'&&scope.intent==='reuse';
-   const stageTitle=reuse?'已审核组件 PNG 复用':stage.title;
-   const use=reuse?`本次调用额度为 0。调用 layerscene_batch_component_assets，参数 ${JSON.stringify({
-    action:'claim',batchId:id,listEntryId,approvalId})}。工具会复用并保存已冻结的原审核 PNG。只执行这一项复用和回执；不调用生图或制作工具。`:stage.use;
-   const prompt=[
-    `叠境工作台已确认当前批次的${stageTitle}。`,
-    `批次 ${id}，授权 ${approvalId}${listEntryId?`，listEntryId ${listEntryId}`:''}，请求 ${requestId}。`,
-    ...(afterAdoptionId?[`本次从采用记录 ${afterAdoptionId} 继续，范围为界面 ${scope.items.map(item=>item.itemId).join('、')}。`]:[]),
-    `先调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'started'})}。`,
-    `开始回执通过后，${use}`,
-    ...(reuse?[]:['按原调用路径登记并回接结果。出现失败或结果不明时，保留原请求，按原记录核对。']),
-    `${reuse?'复用工具确认结果后':'实际有可审候选后'}调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'completed'})}。`,
-    '实际发生确定失败时，在同一回执工具登记 failed 和具体原因。'
-   ].join('\n');
-   (batch.chatExecution??=[]).push({requestId,kind,approvalId,...(listEntryId?{listEntryId}:{}),...(afterAdoptionId?{afterAdoptionId}:{}),
-    authorizationHash:digest(authorization),scope,status:'sending',requestedAt:now()});
-   dispatch={...args,prompt};
-   return true;
+   dispatch=await claimInBatch(batch,input);
+   return !!dispatch;
   });
   return {...summarize(updated),...(dispatch?{dispatch}:{})};
+ }
+
+ async function claimInBatch(batch,{kind,approvalId,listEntryId,afterAdoptionId},projectTarget){
+  if(items(batch).some(entry=>entry.kind===kind&&entry.approvalId===approvalId&&entry.listEntryId===listEntryId&&
+   entry.afterAdoptionId===afterAdoptionId))return;
+  if(inFlight(batch))throw fail('批次已有在途任务，请先核对原请求。');
+  const stage=stages[kind],id=batch.id;
+  const scope=await stage.grant(batch,approvalId,listEntryId??afterAdoptionId);
+  if(!scope)throw fail('阶段授权或任务状态已变化，请核对实际版本。');
+  const requestId=randomUUID(),authorization=randomBytes(32).toString('hex');
+  const args={batchId:id,requestId,authorization};
+  const reuse=kind==='component-production'&&scope.intent==='reuse';
+  const stageTitle=reuse?'已审核组件 PNG 复用':stage.title;
+  const use=reuse?`本次调用额度为 0。调用 layerscene_batch_component_assets，参数 ${JSON.stringify({
+   action:'claim',batchId:id,listEntryId,approvalId,...(projectTarget?{requestId,authorization}:{})})}。工具会复用并保存已冻结的原审核 PNG。只执行这一项复用和回执；不调用生图或制作工具。`:stage.use;
+  const prompt=[
+   `${projectTarget?'叠境工程画布':'叠境工作台'}已确认当前批次的${stageTitle}。`,
+   `批次 ${id}，授权 ${approvalId}${listEntryId?`，listEntryId ${listEntryId}`:''}，请求 ${requestId}。`,
+   ...(projectTarget?[`原工程 ${projectTarget.projectId}，界面 ${projectTarget.pageId}，图版 ${projectTarget.sourceVersionId}，清单 SHA-256 ${projectTarget.listSha256}。`]:[]),
+   ...(afterAdoptionId?[`本次从采用记录 ${afterAdoptionId} 继续，范围为界面 ${scope.items.map(item=>item.itemId).join('、')}。`]:[]),
+   `先调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'started'})}。`,
+   `开始回执通过后，${use}`,
+   ...(reuse?[]:['按原调用路径登记并回接结果。出现失败或结果不明时，保留原请求，按原记录核对。']),
+   `${reuse?'复用工具确认结果后':'实际有可审候选后'}调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'completed'})}。`,
+   '实际发生确定失败时，在同一回执工具登记 failed 和具体原因。'
+  ].join('\n');
+  (batch.chatExecution??=[]).push({requestId,kind,approvalId,...(listEntryId?{listEntryId}:{}),...(afterAdoptionId?{afterAdoptionId}:{}),
+   authorizationHash:digest(authorization),scope:projectTarget?{...scope,projectTarget}:scope,status:'sending',requestedAt:now()});
+  return {...args,prompt};
  }
 
  async function recordResponse(id,input,source){
@@ -105,9 +111,10 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
    }
    if(entry.status===stage)return false;
    if(!entry.startedAt||terminal.has(entry.status))throw fail('任务须沿同一原请求登记开始并回接。');
-   if(stage==='completed'&&!await stages[entry.kind].result(batch,entry.approvalId,entry.scope))
-    throw fail('本次原工作记录尚无可核对的候选。');
+   const evidence=stage==='completed'?await stages[entry.kind].result(batch,entry.approvalId,entry.scope):null;
+   if(stage==='completed'&&!evidence)throw fail('本次原工作记录尚无可核对的候选。');
    Object.assign(entry,{status:stage,finishedAt:now(),...(reason?{reason:reason.trim()}:{})});
+   if(evidence&&entry.scope.projectTarget)entry.evidence=evidence;
    return true;
   });
   return summarize(updated);
@@ -116,6 +123,8 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
  return {
   read:async id=>summarize(await workbench.read(id)),
   claim,
+  claimInBatch,
+  inFlight,
   host:(id,input)=>recordResponse(id,input,'host'),
   receipt:(id,input)=>recordResponse(id,input,'chat')
  };

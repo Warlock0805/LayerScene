@@ -46,7 +46,7 @@ function stateLayer({layers,groups,assets},layer){
   group:group&&{name:group.name,visible:group.visible!==false,locked:group.locked===true,
    members:layers.filter(member=>member.groupId===groupId).map(stateLayerKey)}};
  return type==='image'?{...placement,imageFit:layer.imageFit??'stretch',outputType:layer.outputType,
-  sha256:assets.find(asset=>asset.versionId===layer.versionId).sha256}:
+  sha256:assets.find(asset=>asset.versionId===layer.versionId)?.sha256}:
   {...placement,content:layer.content,role:layer.role,purpose:layer.purpose,style:layer.style};
 }
 
@@ -94,50 +94,26 @@ function stateFamilies(shares,pages){
  });
 }
 
-export function createBatchWorkbenchProgramDelivery(service,workbench,restorations,adaptation,restyle){
- const error=(message,status=409)=>service.editError(message,status);
-
- async function review(id){
-  const restoration=await restorations.read(id),batch=await workbench.read(id);
-  const pages=batch.items.map(({id:itemId,name,businessState})=>{
-   const page=restoration.pages.find(page=>page.itemId===itemId);
-   if(!page)return {itemId,name,businessState,status:'unavailable',versionId:null,reviewDigest:null,confirmationId:null,
-    issues:[restoration.issues.find(issue=>issue.itemId===itemId)?.reason??'尚未生成可编辑还原稿。']};
-   const {currentVersionId:versionId,confirmedVersionId}=page;
-   const issues=[...page.missing,...(page.impacts??[])].map(issue=>`${issue.name} · ${issue.reason}`);
-   const {reviewDigest,confirmationId}=page.adaptation;
-   if(confirmedVersionId!==versionId)issues.push('当前保存的还原版本待确认。');
-   if(!confirmationId)issues.push('当前保存版本的分区适配待确认。');
-   return {itemId,name,businessState,versionId,reviewDigest,confirmationId:issues.length?null:confirmationId,
-    status:issues.length?'preview':'confirmed',issues};
-  });
-  const pending=batch.pending.map(({name,relativePath})=>({name,relativePath,issues:['尚未纳入素材批次。']}));
-  const {shares}=await restyle.read(id);
-  return {batchId:id,batchName:batch.name,pages,pending,shares};
- }
-
- async function writePage(id,staging,selected,index,proofs){
-  const {itemId,versionId,confirmationId,reviewDigest,status}=selected;
-  const {version,layout,assets,source}=await restorations.snapshot(id,itemId,versionId);
-  const {review:adapted,readPreview}=status==='preview'?await adaptation.staged(id,itemId,versionId,reviewDigest,proofs):{
-   review:await adaptation.approved(id,itemId,versionId,confirmationId),
-   readPreview:async ({viewportId})=>(await adaptation.preview(id,itemId,versionId,confirmationId,viewportId)).bytes
-  };
+export async function writeProgramDeliveryPage(service,staging,selected,index,{
+ snapshot:{version,layout,assets,source},review:adapted,readPreview,sourceBytes,assetBytes}){
+  const {versionId,confirmationId,reviewDigest,status}=selected;
   if(adapted.reviewDigest!==reviewDigest||adapted.source.sha256!==source.sha256||adapted.source.versionId!==source.versionId)
-   throw error('适配资料与此页的还原版本不符。');
+   throw service.editError('适配资料与此页的还原版本不符。',409);
   const directory=`pages/${String(index+1).padStart(3,'0')}`,files=new Map();
-  const comparison={versionId:source.versionId,path:`source.${extensions[source.mime]}`,mime:source.mime,
-   sha256:source.sha256,width:source.width,height:source.height};
-  files.set(comparison.path,(await restorations.image(id,itemId,versionId)).bytes);
+  const originalSource=await sourceBytes();
+  const comparison=originalSource?{versionId:source.versionId,path:`source.${extensions[source.mime]}`,mime:source.mime,
+   sha256:source.sha256,width:source.width,height:source.height}:null;
+  if(originalSource)files.set(comparison.path,originalSource);
   const originals=[];
-  for(const {url,...asset} of assets){
+  for(const asset of assets){
+   const {url,...metadata}=asset;
    const path=`assets/${asset.versionId}.png`;
-   const {bytes}=await restorations.image(id,itemId,versionId,asset.versionId);
+   const bytes=await assetBytes(asset);
    files.set(path,bytes);
-   originals.push({...asset,path,provenance:provenance(layout.layers.find(layer=>layer.versionId===asset.versionId).version)});
+   originals.push({...metadata,path,provenance:provenance(layout.layers.find(layer=>layer.versionId===asset.versionId).version)});
   }
   const layers=layout.layers.map(({version,sourceImage,...layer})=>layer.type==='image'?
-   {...layer,asset:originals.find(asset=>asset.versionId===layer.versionId).path}:layer);
+   {...layer,asset:originals.find(asset=>asset.versionId===layer.versionId)?.path}:layer);
   const fonts=layers.filter(layer=>layer.type==='text').map(({id,name,style})=>({
    instanceId:id,name,fontFamily:style.fontFamily,fontWeight:style.fontWeight,
   }));
@@ -171,6 +147,54 @@ export function createBatchWorkbenchProgramDelivery(service,workbench,restoratio
    files:[...files].map(([path,bytes])=>fileInfo(`${directory}/${path}`,bytes))};
  }
 
+export async function writeProgramDeliveryManifest(staging,{deliveryId,batchId,batchName,mode,writtenPages,excluded,shares,...metadata}){
+   const instructions=Buffer.from(guide),instructionsPath='还原说明.md';
+   const families=stateFamilies(shares,writtenPages),familiesPath='state-families.json';
+   const familiesBytes=json({schemaVersion:1,families}),familyFile=fileInfo(familiesPath,familiesBytes);
+   const pages=writtenPages.map(written=>written.page);
+   const manifest={schemaVersion:1,kind:'layerscene-program-delivery',deliveryId,batchId,batchName,mode,
+    createdAt:new Date().toISOString(),pages,excluded,...metadata,guide:instructionsPath,stateFamilies:familyFile,
+    files:[fileInfo(instructionsPath,instructions),familyFile,...writtenPages.flatMap(page=>page.files)]};
+   await writeFile(join(staging,instructionsPath),instructions,{flag:'wx'});
+   await writeFile(join(staging,familiesPath),familiesBytes,{flag:'wx'});
+   await writeFile(join(staging,'manifest.json'),json(manifest),{flag:'wx'});
+ return manifest;
+}
+
+export function createBatchWorkbenchProgramDelivery(service,workbench,restorations,adaptation,restyle){
+ const error=(message,status=409)=>service.editError(message,status);
+
+ async function review(id){
+  const restoration=await restorations.read(id),batch=await workbench.read(id);
+  const pages=batch.items.map(({id:itemId,name,businessState})=>{
+   const page=restoration.pages.find(page=>page.itemId===itemId);
+   if(!page)return {itemId,name,businessState,status:'unavailable',versionId:null,reviewDigest:null,confirmationId:null,
+    issues:[restoration.issues.find(issue=>issue.itemId===itemId)?.reason??'尚未生成可编辑还原稿。']};
+   const {currentVersionId:versionId,confirmedVersionId}=page;
+   const issues=[...page.missing,...(page.impacts??[])].map(issue=>`${issue.name} · ${issue.reason}`);
+   const {reviewDigest,confirmationId}=page.adaptation;
+   if(confirmedVersionId!==versionId)issues.push('当前保存的还原版本待确认。');
+   if(!confirmationId)issues.push('当前保存版本的分区适配待确认。');
+   return {itemId,name,businessState,versionId,reviewDigest,confirmationId:issues.length?null:confirmationId,
+    status:issues.length?'preview':'confirmed',issues};
+  });
+  const pending=batch.pending.map(({name,relativePath})=>({name,relativePath,issues:['尚未纳入素材批次。']}));
+  const {shares}=await restyle.read(id);
+  return {batchId:id,batchName:batch.name,pages,pending,shares};
+ }
+
+ async function writePage(id,staging,selected,index,proofs){
+  const {itemId,versionId,confirmationId,reviewDigest,status}=selected;
+  const {version,layout,assets,source}=await restorations.snapshot(id,itemId,versionId);
+  const {review:adapted,readPreview}=status==='preview'?await adaptation.staged(id,itemId,versionId,reviewDigest,proofs):{
+   review:await adaptation.approved(id,itemId,versionId,confirmationId),
+   readPreview:async ({viewportId})=>(await adaptation.preview(id,itemId,versionId,confirmationId,viewportId)).bytes
+  };
+  return writeProgramDeliveryPage(service,staging,selected,index,{snapshot:{version,layout,assets,source},review:adapted,readPreview,
+   sourceBytes:async ()=>(await restorations.image(id,itemId,versionId)).bytes,
+   assetBytes:async asset=>(await restorations.image(id,itemId,versionId,asset.versionId)).bytes});
+ }
+
  async function deliver(id,input){
   const {mode='all',selected}=input;
   if(!['all','partial'].includes(mode))throw error('请选择整批或部分交付。',400);
@@ -194,22 +218,11 @@ export function createBatchWorkbenchProgramDelivery(service,workbench,restoratio
   let staging;
   try{
    staging=await mkdtemp(join(parent,`.pending-program-${deliveryId}-`));
-   const writtenPages=[],files=[];
-   for(const [index,page] of included.entries()){
-    const written=await writePage(id,staging,page,index,selectedByItem.get(page.itemId).previews);
-    writtenPages.push(written);
-    files.push(...written.files);
-   }
-   const instructions=Buffer.from(guide),instructionsPath='还原说明.md';
-   const families=stateFamilies(plan.shares,writtenPages),familiesPath='state-families.json';
-   const familiesBytes=json({schemaVersion:1,families}),familyFile=fileInfo(familiesPath,familiesBytes);
-   const pages=writtenPages.map(written=>written.page);
-   const manifest={schemaVersion:1,kind:'layerscene-program-delivery',deliveryId,batchId:id,batchName:plan.batchName,mode,
-    createdAt:new Date().toISOString(),pages,excluded,guide:instructionsPath,stateFamilies:familyFile,
-    files:[fileInfo(instructionsPath,instructions),familyFile,...files]};
-   await writeFile(join(staging,instructionsPath),instructions,{flag:'wx'});
-   await writeFile(join(staging,familiesPath),familiesBytes,{flag:'wx'});
-   await writeFile(join(staging,'manifest.json'),json(manifest),{flag:'wx'});
+   const writtenPages=[];
+   for(const [index,page] of included.entries())
+    writtenPages.push(await writePage(id,staging,page,index,selectedByItem.get(page.itemId).previews));
+   const manifest=await writeProgramDeliveryManifest(staging,{deliveryId,batchId:id,batchName:plan.batchName,mode,
+    writtenPages,excluded,shares:plan.shares});
    if(!isDeepStrictEqual(plan,await review(id)))throw error('交付期间的页面、确认版本或批次范围已变化，请重新核对。');
    const occupied=await lstat(directory).catch(cause=>{if(cause.code!=='ENOENT')throw cause;return null;});
    if(occupied)throw error('交付目录已被占用，请重新导出。');

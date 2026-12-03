@@ -278,6 +278,13 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 #project-restoration-review .batch-art-revision-proof{overflow-wrap:anywhere}
 #project-restoration-review details{margin:10px 0}
 #project-restoration-review details a{display:inline-block;margin:6px 12px 0 0}
+#project-delivery-pages{list-style:none;padding:0;max-height:42vh;overflow:auto}
+#project-delivery-pages li{padding:8px 4px;border-bottom:1px solid #485268}
+#project-delivery-pages label,#project-delivery-result>div{display:flex;gap:8px;align-items:center}
+#project-delivery-pages input{width:auto;margin:0}
+#project-delivery-pages small{display:block;margin:4px 0 0 22px}
+#project-delivery-result>div{margin:8px 0}
+#project-delivery-result button{white-space:nowrap}
 #project-canvas-reuse{max-height:40%;overflow:auto}
 #project-canvas-reuse-results p{margin:0 0 8px;overflow-wrap:anywhere}
 #project-adaptation-status{margin:0 0 8px}

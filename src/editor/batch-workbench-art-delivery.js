@@ -29,6 +29,84 @@ function assetProvenance(version){
  return {kind:'saved-project'};
 }
 
+export async function writeArtDeliveryPage(service,staging,selected,index,input,{batchId,mode,draft=mode==='draft',
+ snapshot:{version,layout,source,assets},assetBytes,sourceBytes,listBytes}){
+  const {itemId,versionId}=selected;
+  const preview=checkedPagePreview(service,layout,input);
+  const files=new Map([['preview.png',preview]]);
+  const fonts=layout.layers.filter(layer=>layer.type==='text').map(layer=>({
+   instanceId:layer.id,name:layer.name,fontFamily:layer.style.fontFamily,fontSize:layer.style.fontSize,
+   fontWeight:layer.style.fontWeight,available:input.fonts.find(font=>font?.instanceId===layer.id).available,
+  }));
+  const originalSource=await sourceBytes();
+  const referencePath=originalSource?`定稿.${sourceExtension[source.mime]}`:null;
+  const portableReference=originalSource?`references/${referencePath}`:null;
+  if(originalSource)files.set(referencePath,originalSource);
+  const listPath='定稿(组件列表).md';
+  let list=null;
+  if(version.list){
+   try{
+    files.set(listPath,await listBytes());
+    list={path:listPath,entryId:version.listEntryId,version:version.listVersion,sha256:version.list.sha256};
+   }catch(cause){
+    if(!draft||!cause.status||cause.status>=500)throw cause;
+   }
+  }
+  const versions=[],components=new Map(),packaged=[],paths=new Map(),archiveFiles=new Map();
+  if(originalSource)archiveFiles.set(portableReference,originalSource);
+  for(const asset of assets){
+   const {versionId:assetId,componentId,mime,sha256,width,height,englishName}=asset;
+   const layer=layout.layers.find(layer=>layer.versionId===assetId);
+   const path=`assets/${assetId}.png`,provenance=assetProvenance(layer.version);
+   const bytes=await assetBytes(asset);
+   files.set(path,bytes);archiveFiles.set(path,bytes);paths.set(assetId,path);
+   versions.push({id:assetId,componentId,mime,sha256,width,height,createdAt:layer.version.createdAt,originalFile:path,
+    artDeliveryProvenance:provenance});
+   if(!components.has(componentId))components.set(componentId,{id:componentId,name:layer.name});
+   packaged.push({versionId:assetId,componentId,englishName,path,mime,sha256,width,height,provenance});
+  }
+  const instances=layout.layers.filter(layer=>layer.type==='text'||paths.has(layer.versionId)).map(({z,effectiveVisible,effectiveLocked,version,outputType,sourceImage,...layer})=>layer);
+  const comparison=originalSource?{path:referencePath,mime:source.mime,versionId:source.versionId,sha256:source.sha256,width:source.width,height:source.height}:null;
+  const revision={batchId,itemId,versionId,fingerprint:version.fingerprint,createdAt:version.createdAt,confirmation:selected.confirmation,
+   sourceVersionId:source.versionId,listVersion:version.listVersion??null,originProject:version.sourceProject?
+    {projectId:version.sourceProject.projectId,pageId:version.sourceProject.pageId,revision:version.sourceProject.revision,
+     sha256:version.sourceProject.sha256}:null,mode};
+  const reference=originalSource?{id:source.versionId,file:portableReference,name:referencePath,role:'structure',mime:source.mime,
+   width:source.width,height:source.height,sha256:source.sha256}:null;
+  const project={schemaVersion:1,id:layout.projectId,name:layout.pageName,revision:layout.revision,
+   pages:[{id:layout.pageId,name:layout.pageName,createdAt:version.createdAt,width:layout.width,height:layout.height,instances,groups:layout.groups}],
+   components:[...components.values()],versions,
+   referencePlanning:{references:reference?[reference]:[],requests:[],versions:[],approvals:[],draft:null},
+   artDelivery:{...revision,pageId:layout.pageId,referenceId:reference?.id??null,fonts}};
+  const archive=packageArtDeliveryProject(service,project,archiveFiles),projectPath='project.layerscene.json';
+  files.set(projectPath,Buffer.from(JSON.stringify(archive)));
+  files.set('layout.json',json({...layout,layers:layout.layers.map(({version,sourceImage,...layer})=>({...layer,
+   effectiveVisible:layer.effectiveVisible,effectiveLocked:layer.effectiveLocked,...(layer.type==='image'?
+    {asset:paths.get(layer.versionId),outputType:layer.outputType}:{})})),
+   revisionEvidence:revision,comparison,conversion:version.conversion}));
+  const issues=[...selected.issues];
+  if(!list&&!issues.some(issue=>issue.includes('五列组件清单')))issues.push('该还原版本的五列组件清单待补齐。');
+  for(const font of fonts.filter(font=>!font.available))issues.push(`「${font.name}」需要字体 ${font.fontFamily}。导出预览使用浏览器替代字体。`);
+  const manifest={schemaVersion:1,kind:'layerscene-art-page',name:selected.name,version:revision,issues,
+   project:{path:projectPath,archiveId:archive.id,digest:archive.digest},preview:{path:'preview.png',kind:'browser-composite'},
+   comparison,list,assets:packaged,fonts,files:inventory(files)};
+  files.set('manifest.json',json(manifest));
+  const directory=pageDirectory(selected.name,index);
+  await writePageExportFiles(join(staging,directory),files);
+  return {itemId,versionId,confirmation:selected.confirmation,name:selected.name,directory,issues,
+   ...(selected.status?{status:selected.status}:{}),
+   manifest:{path:`${directory}/manifest.json`,sha256:sha(files.get('manifest.json'))},projectPath:`${directory}/${projectPath}`};
+}
+
+export async function writeArtDeliveryManifest(staging,{deliveryId,batchId,batchName,mode,pages,excluded,...metadata}){
+  const guide=Buffer.from('# 打开美术交付\n\n在叠境的「备份与恢复」中选择对应页面目录的 `project.layerscene.json`。叠境将打开独立的可编辑工程，可调整图层与文字并保存。\n\n在编辑器选择「查看交付定稿」对照原图版。页面目录还可直接查看 `preview.png`、定稿与五列组件清单。页内 `manifest.json` 记录还原版本、素材、字体及待核对事项。\n');
+  const manifest={schemaVersion:1,kind:'layerscene-art-delivery',deliveryId,batchId,batchName,mode,createdAt:new Date().toISOString(),
+   pages,excluded,...metadata,files:inventory(new Map([['打开说明.md',guide]]))};
+  await writeFile(join(staging,'打开说明.md'),guide,{flag:'wx'});
+  await writeFile(join(staging,'manifest.json'),json(manifest),{flag:'wx'});
+  return manifest;
+}
+
 export function createBatchWorkbenchArtDelivery(service,workbench,restorations){
  const error=(message,status=409)=>service.editError(message,status);
  const deliveries=new Map();
@@ -102,68 +180,14 @@ export function createBatchWorkbenchArtDelivery(service,workbench,restorations){
   const selected=delivery.pages.find(page=>page.itemId===itemId&&page.versionId===versionId);
   if(!selected)throw error('该版本不属于本次交付范围。');
   if(delivery.completedPages.has(itemId))return delivery.completedPages.get(itemId);
-  const {version,layout,source,assets}=await restorations.snapshot(batchId,itemId,versionId);
-  const preview=checkedPagePreview(service,layout,input);
-  const files=new Map([['preview.png',preview]]);
-  const fonts=layout.layers.filter(layer=>layer.type==='text').map(layer=>({
-   instanceId:layer.id,name:layer.name,fontFamily:layer.style.fontFamily,fontSize:layer.style.fontSize,
-   fontWeight:layer.style.fontWeight,available:input.fonts.find(font=>font?.instanceId===layer.id).available,
-  }));
-  const referencePath=`定稿.${sourceExtension[source.mime]}`,portableReference=`references/${referencePath}`;
-  const originalSource=(await restorations.image(batchId,itemId,versionId)).bytes;
-  files.set(referencePath,originalSource);
-  const listPath='定稿(组件列表).md';
-  let list=null;
-  if(version.list){
-   try{
-    files.set(listPath,await restorations.list(batchId,itemId,versionId));
-    list={path:listPath,entryId:version.listEntryId,version:version.listVersion,sha256:version.list.sha256};
-   }catch(cause){
-    if(mode!=='draft'||!cause.status||cause.status>=500)throw cause;
-   }
-  }
-  const versions=[],components=new Map(),packaged=[],paths=new Map(),archiveFiles=new Map([[portableReference,originalSource]]);
-  for(const {versionId:assetId,componentId,mime,sha256,width,height,englishName} of assets){
-   const layer=layout.layers.find(layer=>layer.versionId===assetId);
-   const path=`assets/${assetId}.png`,provenance=assetProvenance(layer.version);
-   const {bytes}=await restorations.image(batchId,itemId,versionId,assetId);
-   files.set(path,bytes);archiveFiles.set(path,bytes);paths.set(assetId,path);
-   versions.push({id:assetId,componentId,mime,sha256,width,height,createdAt:layer.version.createdAt,originalFile:path,
-    artDeliveryProvenance:provenance});
-   if(!components.has(componentId))components.set(componentId,{id:componentId,name:layer.name});
-   packaged.push({versionId:assetId,componentId,englishName,path,mime,sha256,width,height,provenance});
-  }
-  const instances=layout.layers.map(({z,effectiveVisible,effectiveLocked,version,outputType,sourceImage,...layer})=>layer);
-  const comparison={path:referencePath,mime:source.mime,versionId:source.versionId,sha256:source.sha256,width:source.width,height:source.height};
-  const revision={batchId,itemId,versionId,fingerprint:version.fingerprint,createdAt:version.createdAt,confirmation:selected.confirmation,
-   sourceVersionId:source.versionId,listVersion:version.listVersion??null,originProject:version.sourceProject?
-    {projectId:version.sourceProject.projectId,pageId:version.sourceProject.pageId,revision:version.sourceProject.revision,
-     sha256:version.sourceProject.sha256}:null,mode};
-  const reference={id:source.versionId,file:portableReference,name:referencePath,role:'structure',mime:source.mime,
-   width:source.width,height:source.height,sha256:source.sha256};
-  const project={schemaVersion:1,id:layout.projectId,name:layout.pageName,revision:layout.revision,
-   pages:[{id:layout.pageId,name:layout.pageName,createdAt:version.createdAt,width:layout.width,height:layout.height,instances,groups:layout.groups}],
-   components:[...components.values()],versions,
-   referencePlanning:{references:[reference],requests:[],versions:[],approvals:[],draft:null},
-   artDelivery:{...revision,pageId:layout.pageId,referenceId:reference.id,fonts}};
-  const archive=packageArtDeliveryProject(service,project,archiveFiles),projectPath='project.layerscene.json';
-  files.set(projectPath,Buffer.from(JSON.stringify(archive)));
-  files.set('layout.json',json({...layout,layers:layout.layers.map((layer,index)=>({...instances[index],z:layer.z,
-   effectiveVisible:layer.effectiveVisible,effectiveLocked:layer.effectiveLocked,...(layer.type==='image'?
-    {asset:paths.get(layer.versionId),outputType:layer.outputType}:{})})),
-   revisionEvidence:revision,comparison,conversion:version.conversion}));
-  const issues=[...selected.issues];
-  if(!list&&!issues.some(issue=>issue.includes('五列组件清单')))issues.push('该还原版本的五列组件清单待补齐。');
-  for(const font of fonts.filter(font=>!font.available))issues.push(`「${font.name}」需要字体 ${font.fontFamily}。导出预览使用浏览器替代字体。`);
-  const manifest={schemaVersion:1,kind:'layerscene-art-page',name:selected.name,version:revision,issues,
-   project:{path:projectPath,archiveId:archive.id,digest:archive.digest},preview:{path:'preview.png',kind:'browser-composite'},
-   comparison,list,assets:packaged,fonts,files:inventory(files)};
-  files.set('manifest.json',json(manifest));
-  const directory=pageDirectory(selected.name,delivery.pages.indexOf(selected));
-  delivery.staging??=await mkdtemp(join(dirname(delivery.directory),`.pending-art-${delivery.deliveryId}-`));
-  await writePageExportFiles(join(delivery.staging,directory),files);
-  const result={itemId,versionId,confirmation:selected.confirmation,name:selected.name,directory,issues,
-   manifest:{path:`${directory}/manifest.json`,sha256:sha(files.get('manifest.json'))},projectPath:`${directory}/${projectPath}`};
+  const snapshot=await restorations.snapshot(batchId,itemId,versionId);
+  checkedPagePreview(service,snapshot.layout,input);
+  delivery.staging??=await mkdtemp(join(dirname(delivery.directory),'.pending-art-'+delivery.deliveryId+'-'));
+  const result=await writeArtDeliveryPage(service,delivery.staging,selected,delivery.pages.indexOf(selected),input,{
+   batchId,mode,snapshot,assetBytes:async asset=>(await restorations.image(batchId,itemId,versionId,asset.versionId)).bytes,
+   sourceBytes:async ()=>(await restorations.image(batchId,itemId,versionId)).bytes,
+   listBytes:()=>restorations.list(batchId,itemId,versionId),
+  });
   delivery.completedPages.set(itemId,result);
   return result;
  }
@@ -173,13 +197,9 @@ export function createBatchWorkbenchArtDelivery(service,workbench,restorations){
   if(delivery.completedPages.size!==delivery.pages.length)throw error('仍有页面等待合成预览，请完成后再交付。');
   const {deliveryId,batchId,batchName,mode,directory,excluded}=delivery;
   const pages=delivery.pages.map(page=>delivery.completedPages.get(page.itemId));
-  const guide=Buffer.from('# 打开美术交付\n\n在叠境的「备份与恢复」中选择对应页面目录的 `project.layerscene.json`。叠境将打开独立的可编辑工程，可调整图层与文字并保存。\n\n在编辑器选择「查看交付定稿」对照原图版。页面目录还可直接查看 `preview.png`、定稿与五列组件清单。页内 `manifest.json` 记录还原版本、素材、字体及待核对事项。\n');
-  const manifest={schemaVersion:1,kind:'layerscene-art-delivery',deliveryId,batchId,batchName,mode,createdAt:new Date().toISOString(),
-   pages,excluded,files:inventory(new Map([['打开说明.md',guide]]))};
   const occupied=await lstat(directory).catch(cause=>{if(cause.code!=='ENOENT')throw cause;return null;});
   if(occupied)throw error('交付目录已被占用，请重新生成一份交付。');
-  await writeFile(join(delivery.staging,'打开说明.md'),guide,{flag:'wx'});
-  await writeFile(join(delivery.staging,'manifest.json'),json(manifest),{flag:'wx'});
+  const manifest=await writeArtDeliveryManifest(delivery.staging,{deliveryId,batchId,batchName,mode,pages,excluded});
   await rename(delivery.staging,directory);
   delete delivery.staging;
   return delivery.result={...manifest,directory};

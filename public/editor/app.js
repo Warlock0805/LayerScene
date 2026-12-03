@@ -2,6 +2,7 @@ import { initAssetsManagement } from './assets-management.js';
 import { initCanvasBatchOverview } from './canvas-batch-overview.js';
 import { initProjectBatchAttachment } from './project-batch-attachment.js';
 import { initProjectRestorationReview } from './project-restoration-review.js';
+import { initProjectDelivery } from './project-delivery.js';
 import { initProjectStyleSample } from './project-style-sample.js';
 import { initProjectScreenReview } from './project-screen-review.js';
 import { initCanvasComponentBatches } from './canvas-component-batches.js';
@@ -133,6 +134,11 @@ function batchWorkbenchAddress({fromPage=false,restoration}={}){
  return url.href;
 }
 const projectAdaptation=$('#project-adaptation'),projectAdaptationButton=$('#project-adaptation-button');
+initProjectDelivery({dialog:$('#project-delivery'),trigger:$('#project-delivery-open'),request:rawApi,token,
+ getProject:()=>project,getPage:currentPage,canOpen:()=>{
+  if(pending||dragging||inlineEditor){notice('请先完成当前画布编辑。','error');return false;}
+  return !!project;
+ }});
 const projectRestorationReview=initProjectRestorationReview({root:$('#project-restoration-review'),request:rawApi,token,
  getProject:()=>project,getPage:currentPage,onSaved:(saved,{layout})=>{
   if(project?.id!==saved.id||saved.revision<project.revision)return;
@@ -821,7 +827,7 @@ function render(){
   canvasRestyleCandidates.render();
   canvasObservation?.render();
   $('#page-source-tools').hidden=false;
-  $('#art-delivery-compare').hidden=project.artDelivery?.pageId!==page.id;
+  $('#art-delivery-compare').hidden=project.artDelivery?.pageId!==page.id||!project.artDelivery.referenceId;
   $('#page-source-summary').textContent=source?`${page.instances.length?'当前原图':'原图预览'} · ${source.name}${page.instances.length?'':' · 可继续修改或分析组件'}`:`${choosing?entryNames[imageEntry.mode]+' · ':''}选择一张 PNG 图片，在主工作区预览后继续。`;
   $('#page-source-choose').textContent=source?'更换原图':'设置原图';
 

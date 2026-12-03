@@ -200,12 +200,27 @@
     <section id="page-source-tools" aria-label="当前界面图片"><span id="page-source-summary"></span><button id="page-import-image" type="button">添加图片图层</button><button id="page-source-choose" type="button">设置原图</button><input id="page-source-file" type="file" accept="image/png,.png" hidden>
       <button id="canvas-component-observations" type="button" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
       <button id="project-adaptation-button" type="button" aria-expanded="false" aria-controls="project-adaptation">画幅与安全区</button>
+      <button id="project-delivery-open" type="button" aria-haspopup="dialog">美术与程序交付</button>
       <button id="project-canvas-reuse-button" type="button" aria-expanded="false" aria-controls="project-canvas-reuse" hidden>复用确认</button>
       <button id="project-batch-results-open" type="button" aria-haspopup="dialog" hidden>旧批次成果与分层版本</button>
       <button id="project-style-sample-open" type="button" aria-haspopup="dialog">风格样图</button>
       <button id="project-screen-review-page" type="button" aria-haspopup="dialog">整图审核</button>
       <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
+    <dialog id="project-delivery" class="card modal-card" aria-labelledby="project-delivery-title">
+      <h2 id="project-delivery-title">美术与程序交付</h2>
+      <label>交付范围<select id="project-delivery-mode"><option value="all">整批正式交付</option><option value="partial">选页交付</option></select></label>
+      <p id="project-delivery-summary"></p>
+      <ul id="project-delivery-pages" aria-label="工程界面及确认版次"></ul>
+      <label>交付位置<input id="project-delivery-directory" type="text" placeholder="本机已有目录的完整路径"></label>
+      <div class="modal-actions">
+        <button id="project-delivery-submit" class="primary" type="button" disabled>生成美术包和程序包</button>
+        <button id="project-delivery-refresh" type="button">刷新版次</button>
+        <button id="project-delivery-close" type="button">返回画布</button>
+      </div>
+      <p id="project-delivery-status" role="status"></p>
+      <div id="project-delivery-result"></div>
+    </dialog>
     <dialog id="project-screen-review" class="card modal-card" aria-labelledby="project-screen-review-title">
       <h2 id="project-screen-review-title">整图审核</h2>
       <label id="project-screen-review-batches">批次<select id="project-screen-review-batch"></select></label>

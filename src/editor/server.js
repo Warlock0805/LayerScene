@@ -67,6 +67,7 @@ import {createProjectCanvasReuse} from './project-canvas-reuse.js';
 import {createProjectBatchAttachments} from './project-batch-attachments.js';
 import {createProjectComponentRestoration} from './project-component-restoration.js';
 import {createProjectRestorationReview} from './project-restoration-review.js';
+import {createProjectDelivery} from './project-delivery.js';
 import {createProjectStyleSample} from './project-style-sample.js';
 import {createProjectScreenReview} from './project-screen-review.js';
 import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
@@ -117,6 +118,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation});
   service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
+  const projectDelivery=createProjectDelivery(service,projectRestoration,batchWorkbenchRestyle,{workbenchLayout,openDirectory});
   const projectScreenReview=createProjectScreenReview(service,batchWorkbench,batchWorkbenchRestyle,batchWorkbenchResume,batchWorkbenchStyle,canvasRestyles);
   const workbenchProgramDelivery=createBatchWorkbenchProgramDelivery(service,batchWorkbench,workbenchLayout,workbenchAdaptation,batchWorkbenchRestyle);
   const batchWorkbenchExecution=createBatchWorkbenchExecution(service,batchWorkbench,{restyle:batchWorkbenchRestyle,componentAssets:workbenchComponentAssets});
@@ -1333,6 +1335,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/canvas-batch-overview.js']='canvas-batch-overview.js';
       staticFiles['/project-batch-attachment.js']='project-batch-attachment.js';
       staticFiles['/project-restoration-review.js']='project-restoration-review.js';
+      staticFiles['/project-delivery.js']='project-delivery.js';
       staticFiles['/project-style-sample.js']='project-style-sample.js';
       staticFiles['/project-screen-review.js']='project-screen-review.js';
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
@@ -1843,6 +1846,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(screenReview){
         if(req.method==='GET')return send(200,await projectScreenReview.read(screenReview[1],url.searchParams.get('batchId')));
         if(req.method==='POST')return send(200,await projectScreenReview.update(screenReview[1],body));
+      }
+      const projectDeliveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/delivery(?:\/(open))?$/);
+      if(projectDeliveryRoute){
+        const [,id,action]=projectDeliveryRoute;
+        if(req.method==='GET'&&!action)return send(200,await projectDelivery.review(id));
+        if(req.method==='POST')return send(200,await projectDelivery[action??'deliver'](id,body));
       }
       const projectRestorationRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/restoration(?:\/(select)|\/versions\/([^/]+)(?:\/assets\/([^/]+))?)?$/);
       if(projectRestorationRoute){

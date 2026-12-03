@@ -173,6 +173,41 @@ test('经确认的两种业务状态提供稳定层、替换、增删和各自�
  assert.deepEqual(right.delta.removed.map(id=>layer(leftLayout,id)),['红点']);
  assert.deepEqual(right.delta.added.map(id=>layer(rightLayout,id)),['已领标记']);
  assert.deepEqual(right.delta.order,rightLayout.layers.map(layer=>layer.id));
+
+ const project=await f.ok('/api/projects',{name:'原界面工程',width:1280,height:720}),projectPath='/api/projects/'+project.id;
+ const expanded=await f.ok(projectPath+'/pages',{operationId:randomUUID(),name:'另一个界面版本',width:1280,height:720});
+ const pageIds=expanded.pages.map(page=>page.id);
+ await f.ok(projectPath+'/import',{name:'原始素材 A',pageId:pageIds[0],png:before.toString('base64')});
+ await f.ok(projectPath+'/import',{name:'原始素材 B',pageId:pageIds[1],png:after.toString('base64')});
+ await f.ok(projectPath+'/save',{});
+ const batchId=f.batch.id,attachments=projectPath+'/batch-attachments';
+ const preview=await f.ok(attachments+'/preview',{batchId});
+ await f.ok(attachments+'/apply',{batchId,previewDigest:preview.previewDigest,
+  selections:[{itemId:baseItem.id,pageId:pageIds[0]},{itemId:otherItem.id,pageId:pageIds[1]}]});
+ const projectProofs=[];
+ for(const [index,page] of [base,other].entries()){
+  const pageId=pageIds[index],{itemId,currentVersionId:oldVersionId}=page;
+  const {revision}=await f.ok(projectPath+'/open',{});
+  const saved=await f.ok(attachments+'/select-layout',{pageId,batchId,itemId,versionId:oldVersionId,revision});
+  assert.equal(saved.pages[index].businessState,undefined);
+  const route=projectPath+'/pages/'+pageId+'/restoration',{currentVersionId:versionId}=await f.ok(route);
+  const review=await f.ok(route+'/versions/'+versionId+'/adaptation'),previews=[];
+  for(const view of review.viewports)previews.push(await f.ok(route+'/adaptation/preview',{
+   versionId,reviewDigest:review.reviewDigest,viewportId:view.id,png:solidPng(view.width,view.height).toString('base64')}));
+  const receipt=await f.ok(route+'/adaptation/confirm',{versionId,reviewDigest:review.reviewDigest,previews});
+  const fonts=saved.pages[index].instances.filter(layer=>layer.type==='text').map(({id,style:{fontFamily}})=>({
+   instanceId:id,fontFamily,available:true}));
+  projectProofs.push({itemId:pageId,versionId,reviewDigest:review.reviewDigest,confirmationId:receipt.id,fonts});
+ }
+ const plan=await f.ok(projectPath+'/delivery');
+ const packageResult=await f.ok(projectPath+'/delivery',{directory:f.destination,mode:'partial',planDigest:plan.planDigest,selected:projectProofs});
+ const delivered=await load(packageResult.program.directory,'manifest.json');
+ const {families:[projectFamily]}=await load(packageResult.program.directory,delivered.stateFamilies.path);
+ assert.equal(projectFamily.baseItemId,pageIds[0]);
+ assert.deepEqual(projectFamily.states.map(({itemId,businessState})=>[itemId,businessState]),
+  [[pageIds[0],'可领取'],[pageIds[1],'已领取']]);
+ assert.equal(projectFamily.states[1].delta.shared.length,2);
+ assert.equal(projectFamily.states[1].delta.replaced.length,1);
 });
 
 test('显式部分交付区分确认、预览与未纳入，适配定稿另存并保留旧包',async t=>{

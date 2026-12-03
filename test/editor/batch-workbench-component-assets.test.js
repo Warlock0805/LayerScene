@@ -297,6 +297,42 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.deepEqual(generatedReview.layout.layers.filter(layer=>layer.type==='text').map(layer=>[layer.content,layer.role]),
   [['正在载入','ordinary'],['37%','value']]);
  assert.deepEqual(await f.ok(generatedReview.assets[0].url),png);
+ const adaptation=await f.ok(projectReview+'/versions/'+currentVersionId+'/adaptation'),previews=[];
+ for(const view of adaptation.viewports)previews.push(await f.ok(projectReview+'/adaptation/preview',{
+  versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,viewportId:view.id,
+  png:solidPng(view.width,view.height,12).toString('base64')}));
+ const confirmation=await f.ok(projectReview+'/adaptation/confirm',{versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,previews});
+ const delivery=projectPath+'/delivery',plan=await f.ok(delivery),directory=join(f.root,'工程正式交付');
+ await mkdir(directory);
+ const fonts=generatedReview.layout.layers.filter(layer=>layer.type==='text').map(({id,style:{fontFamily}})=>({
+  instanceId:id,fontFamily,available:true}));
+ const shipment=await f.ok(delivery,{directory,mode:'all',planDigest:plan.planDigest,selected:[{
+  itemId:pageId,versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,confirmationId:confirmation.id,fonts}]});
+ const moved=join(f.root,'独立收件目录');
+ await cp(shipment.directory,moved,{recursive:true});
+ const readJson=async(path)=>JSON.parse(await readFile(join(moved,path),'utf8'));
+ const art=await readJson(shipment.art.path),program=await readJson(shipment.program.path);
+ assert.equal(art.mode,'all');
+ assert.equal(program.mode,'all');
+ assert.deepEqual(art.excluded,[]);
+ assert.equal(art.pages[0].versionId,program.pages[0].versionId);
+ assert.equal(art.pages[0].confirmation.id,program.pages[0].confirmationId);
+ const artRoot=join(moved,'美术交付'),programRoot=join(moved,'程序交付');
+ const artPage=JSON.parse(await readFile(join(artRoot,art.pages[0].manifest.path),'utf8'));
+ const artPageRoot=join(artRoot,art.pages[0].directory);
+ assert.equal(await readFile(join(artPageRoot,artPage.list.path),'utf8'),list);
+ for(const [root,files] of [[artPageRoot,artPage.files],[programRoot,program.files]])
+  for(const {path,sha256} of files)assert.equal(sha(await readFile(join(root,path))),sha256);
+ const {project:editable}=await f.api('/api/project-import',{archive:JSON.parse(
+  await readFile(join(artRoot,art.pages[0].projectPath),'utf8'))}).then(({status,value})=>{assert.equal(status,201);return value;});
+ const edit='/api/projects/'+editable.id,[picture,,,ordinary,dynamic]=editable.pages[0].instances;
+ await f.ok(edit+'/transform',{pageId,instanceId:picture.id,changes:{x:12}});
+ await f.ok(edit+'/text/'+ordinary.id,{pageId,content:'载入中的界面'});
+ await f.ok(edit+'/text/'+dynamic.id,{pageId,content:'64%'});
+ await f.ok(edit+'/save',{});
+ const reopenedPage=(await f.ok(edit+'/open',{})).pages[0];
+ assert.deepEqual([reopenedPage.instances[0].x,reopenedPage.instances[3].content,reopenedPage.instances[4].content],
+  [12,'载入中的界面','64%']);
  const manual=await f.ok(restoration+'/select',{...input,revision:generated.revision,versionId:'manual'});
  assert.deepEqual(manual.project.pages.find(page=>page.id===pageId).instances,original.pages.find(page=>page.id===pageId).instances);
  const reselection=await f.ok(restoration+'/select',{...input,revision:manual.project.revision});

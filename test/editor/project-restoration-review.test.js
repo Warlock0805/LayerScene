@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdtemp,realpath,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,readdir,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -55,8 +55,76 @@ async function fixture(t){
  const before=await ok(base+'/open',{});
  const project=await ok(base+'/batch-attachments/select-layout',{pageId,batchId:batch.id,itemId:item.id,versionId:legacyId,revision:before.revision});
  const route=`${base}/pages/${pageId}/restoration`;
- return {origin,call,ok,base,route,pageId,project,legacyId,batchBase,item,oldPng};
+ return {root,origin,call,ok,base,route,pageId,project,legacyId,batchBase,item,oldPng};
 }
+
+test('从原工程选择待补页，失败后仍能按原范围一次生成美术稿和程序联调包',async t=>{
+ const {root,ok,call,base,route,pageId}=await fixture(t);
+ const directory=join(root,'交付'),deliveryRoute=base+'/delivery';
+ await mkdir(directory);
+ const extra=await ok(base+'/pages',{operationId:randomUUID(),name:'空白待做',width:1280,height:720});
+ const excludedId=extra.pages[1].id;
+ const plan=await ok(deliveryRoute);
+ assert.deepEqual(plan.pages.map(({itemId,status})=>[itemId,status]),[[pageId,'preview'],[excludedId,'unavailable']]);
+ const {versionId,reviewDigest}=plan.pages[0],review=await ok(route+'/versions/'+versionId+'/adaptation');
+ const previews=[];
+ for(const view of review.viewports)previews.push(await ok(route+'/adaptation/preview',{
+  versionId,reviewDigest,viewportId:view.id,png:solidPng(view.width,view.height).toString('base64')}));
+ const snapshot=await ok(route+'/versions/'+versionId);
+ const fonts=snapshot.layout.layers.filter(layer=>layer.type==='text').map(layer=>({
+  instanceId:layer.id,fontFamily:layer.style.fontFamily,available:true}));
+ const input={directory,mode:'partial',planDigest:plan.planDigest,selected:[{itemId:pageId,versionId,reviewDigest,previews,fonts}]};
+ assert.equal((await call(deliveryRoute,{...input,mode:'all'})).status,409);
+ assert.equal((await call(deliveryRoute,{...input,selected:[{...input.selected[0],fonts:[]}]})).status,400);
+ assert.deepEqual(await readdir(directory),[]);
+ const [shipment,repeat]=await Promise.all([ok(deliveryRoute,input),ok(deliveryRoute,input)]);
+ assert.deepEqual(repeat,shipment);
+ assert.equal((await readdir(directory)).length,1);
+ const [art,program]=await Promise.all([shipment.art.directory,shipment.program.directory].map(async path=>
+  JSON.parse(await readFile(join(path,'manifest.json'),'utf8'))));
+ assert.equal(art.mode,'draft');
+ assert.equal(art.pages[0].versionId,versionId);
+ assert.equal(program.mode,'partial');
+ assert.equal(program.pages[0].versionId,versionId);
+ assert.equal(program.pages[0].status,'preview');
+ assert.equal(program.pages[0].confirmationId,null);
+ assert.equal(art.excluded[0].itemId,excludedId);
+ assert.equal(program.excluded[0].itemId,excludedId);
+ const adaptation=JSON.parse(await readFile(join(shipment.program.directory,program.pages[0].adaptation.path),'utf8'));
+ assert.deepEqual(adaptation.previews.map(({sha256})=>sha256),previews.map(({sha256})=>sha256));
+});
+
+test('从原画布打开双交付，整批缺口可核对，选页写入后可以返回画布',async t=>{
+ const {root,origin,ok,base,route,pageId,project}=await fixture(t);
+ const directory=join(root,'交付');
+ await mkdir(directory);
+ for(const layer of project.pages[0].instances.filter(layer=>layer.type==='text'))
+  await ok(base+'/text/'+layer.id,{pageId,style:{fontFamily:'serif'}});
+ await ok(base+'/save',{});
+ const {currentVersionId}=await ok(route),adaptation=await ok(route+'/versions/'+currentVersionId+'/adaptation'),previews=[];
+ for(const view of adaptation.viewports)previews.push(await ok(route+'/adaptation/preview',{
+  versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,viewportId:view.id,
+  png:solidPng(view.width,view.height).toString('base64')}));
+ await ok(route+'/adaptation/confirm',{versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,previews});
+ const address=new URL(origin);
+ address.search=new URLSearchParams({canvas:randomUUID(),projectId:project.id,pageId});
+ const editor=await openEditorPage({origin:address.href,projectId:project.id});
+ t.after(()=>editor.dispose());
+ await editor.click('#project-delivery-open');
+ assert.equal(editor.$('#project-delivery').open,true);
+ assert.equal(editor.$('#project-delivery-submit').disabled,true);
+ const mode=editor.$('#project-delivery-mode');
+ mode.value='partial';mode.onchange();
+ const path=editor.$('#project-delivery-directory');
+ path.value=directory;path.oninput();
+ assert.equal(editor.$('#project-delivery-submit').disabled,false);
+ await editor.click('#project-delivery-submit');
+ assert.match(editor.$('#project-delivery-status').textContent,/双交付已生成/);
+ assert.equal(await readdir(directory).then(paths=>paths.length),1);
+ await editor.click('#project-delivery-close');
+ assert.equal(editor.$('#project-delivery').open,false);
+ assert.equal(editor.document.activeElement,editor.$('#project-delivery-open'));
+});
 
 test('原工程保存图片位置和两种独立文字后仍可比较和打开原还原稿',async t=>{
  const {ok,base,route,pageId,project}=await fixture(t);

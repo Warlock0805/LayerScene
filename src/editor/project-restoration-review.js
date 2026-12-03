@@ -265,9 +265,9 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
   if(version.list)await storedBytes(id,{mime:'text/markdown',sha256:version.list.sha256},await listBytes(id,version));
  }
  const adaptation=createProjectRestorationAdaptation(service,{directory,routeFor,json,lookup,saved,storedBytes,freezeAssets,legacyReview});
- async function reviewForDelivery(id,pageId,{versionId,confirmationId}){
+ async function reviewForDelivery(id,pageId,{versionId,confirmationId,previews}){
   const {version}=await lookup(id,pageId,versionId);
-  const review=await adaptation.delivery(id,pageId,{versionId,confirmationId});
+  const review=await adaptation.delivery(id,pageId,{versionId,confirmationId,previews});
   return {version,review,assetBytes:asset=>assetBytes(id,asset),sourceBytes:()=>sourceBytes(id,version),
    listBytes:()=>listBytes(id,version),previewBytes:({sha256})=>storedBytes(id,{mime:'image/png',sha256})};
  }

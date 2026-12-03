@@ -47,6 +47,17 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
   if(checked.needsSave||checked.version.id!==checked.current.id)
    throw error('当前还原稿已有变化，请保存后核对新版。');
  }
+ function stagedPreviews(document,review,previews){
+  if(!Array.isArray(previews)||previews.length!==review.viewports.length||
+   new Set(previews.map(value=>value?.viewportId)).size!==previews.length)
+   throw error('请提交全部画幅的实际图层合成。',400);
+  return review.viewports.map(({id})=>{
+   const image=document.draft?.images.find(value=>value.viewportId===id);
+   if(document.draft?.reviewDigest!==review.reviewDigest||!image||image.sha256!==previews.find(value=>value?.viewportId===id)?.sha256)
+    throw error('合成图凭据已变化，请重新核对当前画幅。');
+   return image;
+  });
+ }
  async function read(id,pageId,versionId,confirmationId){
   const {document,current,needsSave,review,legacy}=await scoped(id,pageId,versionId);
   if(confirmationId)return visibleConfirmation(routeFor(id,pageId),approval(document,versionId,confirmationId));
@@ -109,15 +120,7 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
     accepted=legacy.previews.map(({url,...image})=>image);
     for(const image of accepted)await storedBytes(id,{mime:png,...image},await legacy.readPreview(image.viewportId));
    }else{
-    if(!Array.isArray(previews)||previews.length!==review.viewports.length||
-     new Set(previews.map(value=>value?.viewportId)).size!==previews.length)
-     throw error('请提交全部画幅的实际图层合成。',400);
-    accepted=review.viewports.map(({id})=>{
-     const image=document.draft?.images.find(value=>value.viewportId===id);
-     if(document.draft?.reviewDigest!==reviewDigest||!image||image.sha256!==previews.find(value=>value?.viewportId===id)?.sha256)
-      throw error('合成图凭据已变化，请重新核对当前画幅。');
-     return image;
-    });
+    accepted=stagedPreviews(document,review,previews);
     for(const image of accepted)await storedBytes(id,{mime:png,...image});
    }
    await freezeAssets(id,version);
@@ -145,16 +148,16 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
    previous:previous?summarize(previous):null,previousVersionId:previous?.versionId??null,legacyConfirmation:legacy?.receipt??null,
    reviewDigest:review.reviewDigest};
  }
- async function delivery(id,pageId,{versionId,confirmationId}){
-  const checked=await scoped(id,pageId,versionId),{document,review,version}=checked;
+ async function delivery(id,pageId,{versionId,confirmationId,previews}){
+  const checked=await scoped(id,pageId,versionId),{document,review}=checked;
+  if(previews!==undefined||confirmationId)liveVersion(checked);
   if(confirmationId){
-   liveVersion(checked);
    const value=approval(document,versionId,confirmationId);
    if(value.reviewDigest!==review.reviewDigest||latest(document)?.id!==confirmationId)
     throw error('交付范围中的适配确认已变化，请重新核对。');
    return value;
   }
-  return review;
+  return previews===undefined?review:{...review,previews:stagedPreviews(document,review,previews)};
  }
  return {read,rules,prepare,confirm,preview,status,delivery};
 }

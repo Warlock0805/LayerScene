@@ -366,8 +366,9 @@ export function visualPageItems(project){
 // 当前界面的源图只用于预览和新任务输入，不作为已拆分组件或已审核图层。
 export function latestPageSourceReference(project,pageId) {
  const page=project.pages.find(p=>p.id===pageId);
+ const layers=[...page?.instances??[],...page?.canvasLayoutVersions?.parked.manual?.instances??[]];
  return (project.referencePlanning?.references??[]).findLast(ref=>!ref.deletedAt&&ref.source?.kind==='page-source'&&ref.source.pageId===pageId&&
-  (!ref.source.canvasLayer||page?.instances.some(layer=>layer.sourceImage?.referenceId===ref.id||
+  (!ref.source.canvasLayer||layers.some(layer=>layer.sourceImage?.referenceId===ref.id||
    layer.type==='image'&&layer.versionId===ref.source.versionId&&(!ref.source.layerId||layer.id===ref.source.layerId))));
 }
 export function canvasPageInputPath(project,pageId) {

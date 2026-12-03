@@ -155,6 +155,18 @@
     <button id="project-batch-attachment-apply" class="primary" type="button" hidden>应用对应关系</button>
   </div>
 </dialog>
+<dialog id="project-style-sample" class="card modal-card" aria-labelledby="project-style-sample-title">
+  <h2 id="project-style-sample-title">风格样图</h2>
+  <label id="project-style-sample-history" hidden>已有样图范围<select id="project-style-sample-choice"></select></label>
+  <details id="project-style-sample-setup" hidden>
+    <summary>另选界面范围</summary>
+    <fieldset id="project-style-sample-pages"></fieldset>
+    <button id="project-style-sample-create" type="button">准备样图</button>
+  </details>
+  <p id="project-style-sample-status" role="status" aria-live="polite"></p>
+  <div id="project-style-sample-content"></div>
+  <div class="modal-actions"><button id="project-style-sample-refresh" type="button">刷新审核与候选</button><button id="project-style-sample-close" type="button">返回画布</button></div>
+</dialog>
 <main id="editor" hidden>
   <aside class="layers">
     <nav id="workflow-navigation" aria-label="主工作区"><h2>工作区</h2><button id="visual-button" aria-label="界面设计" disabled>界面设计</button><button id="generation-button" aria-label="组件制作" disabled>组件制作</button></nav>
@@ -186,6 +198,7 @@
       <button id="project-adaptation-button" type="button" aria-expanded="false" aria-controls="project-adaptation">画幅与安全区</button>
       <button id="project-canvas-reuse-button" type="button" aria-expanded="false" aria-controls="project-canvas-reuse" hidden>复用确认</button>
       <button id="project-batch-results-open" type="button" aria-haspopup="dialog" hidden>旧批次成果与分层版本</button>
+      <button id="project-style-sample-open" type="button" aria-haspopup="dialog">风格样图</button>
       <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
     <section id="project-adaptation" aria-label="画幅与安全区" hidden>

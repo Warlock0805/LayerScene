@@ -66,6 +66,7 @@ import {createBatchWorkbenchExecution} from './batch-workbench-execution.js';
 import {createProjectCanvasReuse} from './project-canvas-reuse.js';
 import {createProjectBatchAttachments} from './project-batch-attachments.js';
 import {createProjectComponentRestoration} from './project-component-restoration.js';
+import {createProjectRestorationReview} from './project-restoration-review.js';
 import {createProjectStyleSample} from './project-style-sample.js';
 import {createProjectScreenReview} from './project-screen-review.js';
 import {createBatchWorkbenchResume} from './batch-workbench-resume.js';
@@ -113,6 +114,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const projectBatchAttachments=createProjectBatchAttachments(service,batchWorkbench,batchWorkbenchResume,workbenchLayout);
   const workbenchArtDelivery=createBatchWorkbenchArtDelivery(service,batchWorkbench,workbenchLayout);
   const workbenchAdaptation=createBatchWorkbenchAdaptation(service,batchWorkbench,workbenchLayout);
+  const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation});
+  service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
   const projectScreenReview=createProjectScreenReview(service,batchWorkbench,batchWorkbenchRestyle,batchWorkbenchResume,batchWorkbenchStyle,canvasRestyles);
   const workbenchProgramDelivery=createBatchWorkbenchProgramDelivery(service,batchWorkbench,workbenchLayout,workbenchAdaptation,batchWorkbenchRestyle);
@@ -1329,6 +1332,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/canvas-batch-export.js']='canvas-batch-export.js';
       staticFiles['/canvas-batch-overview.js']='canvas-batch-overview.js';
       staticFiles['/project-batch-attachment.js']='project-batch-attachment.js';
+      staticFiles['/project-restoration-review.js']='project-restoration-review.js';
       staticFiles['/project-style-sample.js']='project-style-sample.js';
       staticFiles['/project-screen-review.js']='project-screen-review.js';
       staticFiles['/canvas-restyle.js']='canvas-restyle.js';
@@ -1839,6 +1843,35 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(screenReview){
         if(req.method==='GET')return send(200,await projectScreenReview.read(screenReview[1],url.searchParams.get('batchId')));
         if(req.method==='POST')return send(200,await projectScreenReview.update(screenReview[1],body));
+      }
+      const projectRestorationRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/restoration(?:\/(select)|\/versions\/([^/]+)(?:\/assets\/([^/]+))?)?$/);
+      if(projectRestorationRoute){
+        const [,id,pageId,action,versionId,assetId]=projectRestorationRoute;
+        if(req.method==='GET'&&!action){
+          releaseMutation=await beginMutation();
+          if(assetId)return send(200,await projectRestoration.image(id,pageId,versionId,assetId),'image/png');
+          return send(200,versionId?await projectRestoration.snapshot(id,pageId,versionId):await projectRestoration.state(id,pageId));
+        }
+        if(req.method==='POST'&&action==='select')return send(200,await projectRestoration.select(id,pageId,body));
+      }
+      const projectRestorationArt=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/restoration\/art-revisions(?:\/([^/]+)\/(image|adopt))?$/);
+      if(projectRestorationArt){
+        const [,id,pageId,candidateId,action]=projectRestorationArt,art=projectRestoration.art;
+        if(req.method==='GET'&&action==='image')return send(200,await art.image(id,pageId,candidateId),'image/png');
+        if(req.method==='POST'&&!action)return send(200,await art.inspect(id,pageId,body));
+        if(req.method==='POST'&&action==='adopt')return send(200,await art.adopt(id,pageId,candidateId,body));
+      }
+      const projectAdaptationRead=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/restoration\/versions\/([^/]+)\/adaptation(?:\/([^/]+)\/([^/]+)\.png)?$/);
+      if(projectAdaptationRead&&req.method==='GET'){
+        releaseMutation=await beginMutation();
+        const [,id,pageId,versionId,confirmationId,viewportId]=projectAdaptationRead,adaptation=projectRestoration.adaptation;
+        if(confirmationId)return send(200,await adaptation.preview(id,pageId,versionId,confirmationId,viewportId),'image/png');
+        return send(200,await adaptation.read(id,pageId,versionId,url.searchParams.get('confirmationId')));
+      }
+      const projectAdaptationAction=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/restoration\/adaptation\/(rules|preview|confirm)$/);
+      if(projectAdaptationAction&&req.method==='POST'){
+        const [,id,pageId,action]=projectAdaptationAction;
+        return send(200,await projectRestoration.adaptation[action==='preview'?'prepare':action](id,pageId,body));
       }
       const batchAttachment=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-attachments(?:\/(preview|apply|select-layout))?$/);
       if(batchAttachment){

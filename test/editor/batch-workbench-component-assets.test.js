@@ -289,6 +289,14 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.deepEqual(replayed.project.pages.find(page=>page.id===pageId).instances,generatedPage.instances);
  assert.equal((await f.ok(reviewUrl)).restoration.versions.length,1);
  assert.deepEqual(await f.ok(projectPath+'/assets/'+generatedPage.instances[0].versionId),png);
+ const projectReview=projectPath+'/pages/'+pageId+'/restoration';
+ const {currentVersionId}=await f.ok(projectReview);
+ const generatedReview=await f.ok(projectReview+'/versions/'+currentVersionId);
+ assert.equal(generatedReview.version.generated.id,proposal.versionId);
+ assert.deepEqual(generatedReview.version.missing,[]);
+ assert.deepEqual(generatedReview.layout.layers.filter(layer=>layer.type==='text').map(layer=>[layer.content,layer.role]),
+  [['正在载入','ordinary'],['37%','value']]);
+ assert.deepEqual(await f.ok(generatedReview.assets[0].url),png);
  const manual=await f.ok(restoration+'/select',{...input,revision:generated.revision,versionId:'manual'});
  assert.deepEqual(manual.project.pages.find(page=>page.id===pageId).instances,original.pages.find(page=>page.id===pageId).instances);
  const reselection=await f.ok(restoration+'/select',{...input,revision:manual.project.revision});

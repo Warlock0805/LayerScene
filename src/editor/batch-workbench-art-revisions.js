@@ -13,7 +13,7 @@ const pixelSize=image=>image.width+' × '+image.height;
 const boundsText=({alphaBounds})=>alphaBounds?
   alphaBounds.slice(0,2).join(', ')+' 至 '+alphaBounds.slice(2).join(', ')+' px':'完全透明';
 
-function compare(before,after){
+export function compareArtPng(before,after){
  const warnings=[];
  if(before.width*after.height!==after.width*before.height)
   warnings.push({kind:'aspect-ratio',message:'PNG 比例变化（'+pixelSize(before)+' → '+pixelSize(after)+' px），请复核合成的显示比例。'});
@@ -22,6 +22,22 @@ function compare(before,after){
  const changed=before.alphaBounds?.some((edge,index)=>edge*nextAxis[index]!==after.alphaBounds[index]*axis[index])??true;
  if(changed)warnings.push({kind:'alpha-bounds',message:'可见像素边界变化（'+boundsText(before)+' → '+boundsText(after)+'），请复核留白与对齐。'});
  return warnings;
+}
+
+export async function readExternalArtPng(service,{filePath,fileName,png}){
+ const error=message=>service.editError(message,400);
+ if(filePath!==undefined&&(fileName!==undefined||png!==undefined))throw error('请选择一个外部 PNG 来源。');
+ const path=filePath===undefined?null:localPath(service,filePath);
+ const name=path?basename(path):fileName;
+ validateCanvasImageName(service,name);
+ if(!/\.png$/i.test(name))throw error('请选择外部美术稿的 PNG 文件。');
+ if(!path&&(typeof png!=='string'||!png.length||png.length>Math.ceil(imageLimit/3)*4||
+   !/^(?:[A-Za-z0-9+/]+={0,2})$/.test(png)||png.length%4))
+  throw error('请上传有效且不超过 25 MB 的 PNG 文件。');
+ const bytes=path?await readSource(service,path,imageLimit):Buffer.from(png,'base64');
+ const after=pngCoverage(bytes);
+ if(!after.alphaBounds)throw error('改件完全透明，请检查 PNG 中是否包含可见内容。');
+ return {bytes,source:{kind:'external-png',name,...(path?{path}:{}),sha256:sha(bytes),mime:'image/png',...after}};
 }
 
 export function createArtRevisions({service,workbench,storedBytes,savedProject,freeze,selectVersion,stableId,view,baseFor}){
@@ -36,18 +52,8 @@ export function createArtRevisions({service,workbench,storedBytes,savedProject,f
 
  async function inspect(id,{itemId,versionId,instanceId,filePath,fileName,png}){
   if(![itemId,versionId,instanceId].every(validId))throw error('请选择当前还原稿里的图片组件。',400);
-  if(filePath!==undefined&&(fileName!==undefined||png!==undefined))throw error('请选择一个外部 PNG 来源。',400);
-  const path=filePath===undefined?null:localPath(service,filePath);
-  const name=path?basename(path):fileName;
-  validateCanvasImageName(service,name);
-  if(!/\.png$/i.test(name))throw error('请选择外部美术稿的 PNG 文件。',400);
-  if(!path&&(typeof png!=='string'||!png.length||png.length>Math.ceil(imageLimit/3)*4||
-    !/^(?:[A-Za-z0-9+/]+={0,2})$/.test(png)||png.length%4))
-   throw error('请上传有效且不超过 25 MB 的 PNG 文件。',400);
-  const bytes=path?await readSource(service,path,imageLimit):Buffer.from(png,'base64');
-  const after=pngCoverage(bytes);
-  if(!after.alphaBounds)throw error('改件完全透明，请检查 PNG 中是否包含可见内容。',400);
-  const source={kind:'external-png',name,...(path?{path}:{}),sha256:sha(bytes),mime:'image/png',...after};
+  const {bytes,source}=await readExternalArtPng(service,{filePath,fileName,png});
+  const {width,height,alphaBounds}=source,after={width,height,alphaBounds};
   const candidateId=randomUUID(),imageUrl=base(id)+'/'+candidateId+'/image';
   let result;
   await workbench.updateWorkflow(id,async record=>{
@@ -64,7 +70,7 @@ export function createArtRevisions({service,workbench,storedBytes,savedProject,f
      let comparison=comparisons.find(value=>value.oldSha256===asset.sha256);
      if(!comparison){
       const before=pngCoverage(await storedBytes(record,asset));
-      comparison={oldSha256:asset.sha256,before,after,warnings:compare(before,after),
+      comparison={oldSha256:asset.sha256,before,after,warnings:compareArtPng(before,after),
        imageUrl:imagePath(baseFor(id),entry.itemId,version.id,asset.versionId)};
       comparisons.push(comparison);
      }

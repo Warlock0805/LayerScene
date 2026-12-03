@@ -260,6 +260,24 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 .project-more-actions{position:absolute;z-index:22;inset-inline-end:0;top:calc(100% + 6px);display:grid;min-width:max-content;gap:4px;padding:8px;background:#1c2232;border:1px solid #41495f;border-radius:7px;box-shadow:0 8px 20px #0007}
 .project-more-actions button{text-align:start}
 #project-adaptation,#project-canvas-reuse{padding:8px 14px;border-bottom:1px solid #41495f}
+#project-adaptation{max-height:min(72vh,760px);overflow:auto;flex-shrink:0}
+#project-restoration-review{min-width:0}
+#project-restoration-review .batch-layout-controls,#project-restoration-review .batch-art-revision-controls,#project-restoration-review .batch-art-revision-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+#project-restoration-review button[aria-pressed=true]{border-color:#68a0ed}
+#project-restoration-review .batch-layout-stage{position:relative;aspect-ratio:var(--page-ratio);margin:8px 0;overflow:hidden;border:1px solid #58677d;background:repeating-conic-gradient(#293248 0 25%,#20283a 0 50%) 0 / 16px 16px}
+#project-restoration-review .batch-layout-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+#project-restoration-review .batch-adaptation-safe,#project-restoration-review .batch-adaptation-highlight{position:absolute;pointer-events:none}
+#project-restoration-review .batch-adaptation-safe{border:2px dashed #71dbbe;box-shadow:0 0 0 100vmax #0a162c66}
+#project-restoration-review .batch-adaptation-highlight{border:3px solid #ffcc67;background:#ffcc6722}
+#project-restoration-review .batch-adaptation-settings input[type="number"]{width:7ch}
+#project-restoration-review input[type="checkbox"]{width:auto;margin:0 5px}
+#project-restoration-review .batch-layout-issues,#project-restoration-review [role="alert"]{color:#ffcc91}
+#project-restoration-review .batch-art-revision-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#project-restoration-review .batch-art-revision-comparison figure{margin:0;min-width:0}
+#project-restoration-review .batch-art-revision-comparison img{display:block;width:100%;height:fit-content;max-height:240px;object-fit:contain;background:repeating-conic-gradient(#485268 0 25%,#283146 0 50%) 0 / 16px 16px}
+#project-restoration-review .batch-art-revision-proof{overflow-wrap:anywhere}
+#project-restoration-review details{margin:10px 0}
+#project-restoration-review details a{display:inline-block;margin:6px 12px 0 0}
 #project-canvas-reuse{max-height:40%;overflow:auto}
 #project-canvas-reuse-results p{margin:0 0 8px;overflow-wrap:anywhere}
 #project-adaptation-status{margin:0 0 8px}

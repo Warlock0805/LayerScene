@@ -4,8 +4,8 @@ import {createArtRevisionPanel} from './batch-workbench-art-revisions.js';
 
 const pageStates={ready:'待核对还原与适配',confirmed:'待核对适配',partial:'待补件','needs-review':'定稿返修待复核'};
 
-export function loadBatchLayoutAsset(asset){
- return fetch(asset.url).then(response=>{
+export function loadBatchLayoutAsset(asset,options){
+ return fetch(asset.url,options?.headers?{headers:options.headers}:undefined).then(response=>{
   if(!response.ok)throw new Error('保存版本的组件 PNG 暂不可读。');
   return response.blob();
  }).then(blob=>new Promise((resolve,reject)=>{

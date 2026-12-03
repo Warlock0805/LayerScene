@@ -1,0 +1,276 @@
+import {createHash} from 'node:crypto';
+import {readFile,readdir,stat} from 'node:fs/promises';
+import {extname,join} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {stableId} from './batch-workbench-layout.js';
+import {sourceVersions} from './canvas-component-observation.js';
+import {sourceToCanvas} from './canvas-assembly.js';
+import {imageLimit,readSource,textLimit,validId} from './canvas-sources.js';
+import {describePageLayout} from './page-export.js';
+import {selectedProjectLayout,storeVerifiedProjectFile} from './project-batch-attachments.js';
+import {createProjectRestorationArt} from './project-restoration-art.js';
+import {createProjectRestorationAdaptation} from './project-restoration-adaptation.js';
+
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const digest=value=>sha(JSON.stringify(value));
+const routeFor=(id,pageId)=>"/api/projects/"+id+"/pages/"+pageId+"/restoration";
+async function json(file){
+ return JSON.parse(await readFile(file,'utf8').catch(error=>{if(error.code!=='ENOENT')throw error;return 'null';}));
+}
+const layoutKey=page=>page.canvasLayoutVersions?.current??'manual';
+const surface=({width,height,instances,groups,canvasSizeOverride})=>({width,height,instances,groups,canvasSizeOverride});
+const summary=({id,layoutKey,createdAt,designSize})=>({id,layoutKey,createdAt,designSize});
+const suffixes={'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp','text/markdown':'.md'};
+const mediaType=file=>({'.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'}[extname(file).toLowerCase()]??'image/png');
+const visualLayer=({id,versionId,version,componentId,componentDefinition,outputType,sourceImage,...layer},groupId,sha256)=>
+ ({...layer,groupId:groupId??undefined,sha256});
+
+export function createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation}){
+ const error=(message,status=409)=>service.editError(message,status);
+ const root=id=>join(service.directory(id),'restoration-review');
+ const directory=(id,pageId)=>join(root(id),pageId);
+ const versionFile=(id,pageId,versionId)=>join(directory(id,pageId),versionId+'.json');
+ const originalFile=id=>join(service.directory(id),'project.json');
+ const context=(project,page)=>{
+  const key=layoutKey(page),generated=page.canvasLayoutVersions?.restorations?.[key];
+  const [batchId,itemId,versionId]=key.split(':');
+  const legacy=[batchId,itemId,versionId].every(validId)?{batchId,itemId,versionId}:null;
+  const {sources,defaultSourceId}=sourceVersions(project,page.id);
+  const source=sources.find(value=>value.id===(generated?.sourceVersionId??defaultSourceId));
+  return {key,generated,legacy,source};
+ };
+ function identify(project,page){
+  const {key,generated,legacy,source}=context(project,page);
+  const ids=[...new Set(page.instances.filter(layer=>layer.type==='image').map(layer=>layer.versionId))];
+  const versions=ids.map(id=>project.versions.find(version=>version.id===id)).filter(Boolean);
+  const fingerprint=digest([key,page.name,surface(page),legacy??[source?.id,source?.sha256,generated?.revisionId],
+   versions.map(({id,sha256,width,height})=>[id,sha256,width,height])]);
+  return {fingerprint,id:stableId(project.id,page.id,fingerprint),versions,key,legacy,generated,source};
+ }
+ async function storedBytes(id,asset,provided){
+  const suffix=suffixes[asset.mime];
+  if(!suffix||!/^[a-f0-9]{64}$/.test(asset.sha256))throw error('保存版次缺少可核对的素材摘要。');
+  if(provided&&sha(provided)!==asset.sha256)throw error('保存版次的文件内容与摘要不一致。');
+  const path=join(root(id),'files'),file=asset.sha256+suffix;
+  if(provided)await storeVerifiedProjectFile(service,path,file,provided);
+  const bytes=provided??await readSource(service,join(path,file),suffix==='.md'?textLimit:imageLimit,path);
+  if(sha(bytes)!==asset.sha256)throw error('保存版次的文件摘要已变化，请核对工程文件。');
+  return bytes;
+ }
+ async function assetBytes(id,asset){
+  if(await stat(join(root(id),'files',asset.sha256+'.png')).catch(cause=>{if(cause.code!=='ENOENT')throw cause;}))
+   return storedBytes(id,asset);
+  const bytes=await readSource(service,join(service.directory(id),'assets',asset.versionId+'.png'),imageLimit,service.directory(id));
+  if(sha(bytes)!==asset.sha256)throw error('工程组件的 PNG 摘要已变化，请核对保存版次。');
+  return bytes;
+ }
+ async function frozen(project,page,createdAt){
+  const details=identify(project,page),{id,fingerprint,key,versions,legacy,generated}=details;
+  const existing=await json(versionFile(project.id,page.id,id));
+  if(existing)return existing;
+  const layout=describePageLayout(project,page),designSize={width:page.width,height:page.height};
+  layout.pageDigest=fingerprint;
+  const old=legacy?await workbenchLayout.readEditableVersion(legacy.batchId,legacy.itemId,legacy.versionId)
+   .then(({version})=>version).catch(cause=>{if(!cause.status||cause.status>=500)throw cause;return null;}):null;
+  const originalLayout=legacy??(generated?.originalLayout&&{...generated.originalLayout,versionId:generated.originalLayout.id});
+  const original=details.source;
+  const source=old?.source??{...designSize,versionId:original?.id??generated?.sourceVersionId??null,
+   sha256:original?.sha256??generated?.sourceSha256??null,...(original?{width:original.width,height:original.height,
+    file:original.file,mime:mediaType(original.file)}:{})};
+  const observed=generated&&project.canvasComponentLists?.find(record=>record.id===generated.revisionId);
+  const list=old?.list??(observed&&{...observed,sha256:observed.listSha256,path:observed.filePath??observed.listPath});
+  const attached=legacy&&project.canvasBatchAttachments?.find(record=>record.pageId===page.id&&
+   record.batchId===legacy.batchId&&record.itemId===legacy.itemId);
+  const rows=new Map((observed?.rows??[]).map(row=>[row.englishName,row]));
+  const oldLayer=layer=>old?.layout.layers.find(item=>stableId(project.id,page.id,legacy.batchId,legacy.itemId,legacy.versionId,item.id)===layer.id);
+  const definition=layer=>layer?.version?.artRevision?.componentDefinition??layer?.version?.canvasDelivery?.row;
+  const assets=versions.map(version=>{
+   const {id:versionId,componentId,mime='image/png',sha256,width,height,artRevision,canvasDelivery}=version;
+   const row=artRevision?.componentDefinition??canvasDelivery?.row;
+   const layer=layout.layers.find(layer=>layer.versionId===versionId);
+   return {versionId,componentId,mime,sha256,width,height,englishName:row?.englishName??layer?.restorationMember?.key??null};
+  });
+  for(const layer of layout.layers.filter(layer=>layer.type==='image')){
+   layer.version=versions.find(version=>version.id===layer.versionId);
+   const previous=oldLayer(layer);
+   const row=definition(layer)??rows.get(layer.restorationMember?.key)??definition(previous);
+   layer.componentDefinition=row??null;
+   layer.outputType=row?.outputType??previous?.outputType??null;
+  }
+  const missing=layout.layers.filter(layer=>layer.type==='image'&&!assets.some(asset=>asset.versionId===layer.versionId&&asset.sha256))
+   .map(layer=>({instanceId:layer.id,name:layer.name,reason:'图片图层缺少已保存的 PNG。'}));
+  if(legacy&&!old)missing.push({name:'原批次还原版次',reason:'请恢复原批次定稿和装配记录后核对。'});
+  for(const member of old?.members??generated?.assets??[]){
+   if(!layout.layers.some(layer=>layer.restorationMember?.key===member.key&&member.key||
+    layer.restorationMember?.id===(member.id??member.componentId)||
+    layer.restorationMember?.key&&layer.version?.sha256===member.sha256))
+    missing.push({componentId:member.id??member.componentId,name:member.name??member.componentId,reason:'保存版待补上此必要组件。'});
+  }
+  const snapshot={id,fingerprint,createdAt,layoutKey:key,layout,surface:surface(page),designSize,source,
+   conversion:sourceToCanvas(designSize,source),legacy,originalLayout,generated,assets,missing,businessState:page.businessState??attached?.businessState??null,
+   list,listEntryId:old?.listEntryId??observed?.id,listVersion:old?.listVersion??observed?.version,
+   members:old?.members??[],texts:old?.texts??observed?.ordinaryTexts??[]};
+  try{
+   await storeVerifiedProjectFile(service,directory(project.id,page.id),id+'.json',Buffer.from(JSON.stringify(snapshot)));
+   return snapshot;
+  }catch(cause){
+   const published=await json(versionFile(project.id,page.id,id));
+   if(published?.fingerprint===fingerprint)return published;
+   throw cause;
+  }
+ }
+ async function readSaved(id){
+  const file=originalFile(id),project=await json(file);
+  if(!project)throw error('未找到保存的工程，请先保存工程。',404);
+  return {project,createdAt:(await stat(file)).mtime.toISOString()};
+ }
+ async function preserveBeforeSave(next){
+  const pages=next.pages.filter(page=>page.canvasLayoutVersions);
+  if(!pages.length)return;
+  const project=await json(originalFile(next.id));
+  if(!project)return;
+  const createdAt=(await stat(originalFile(next.id))).mtime.toISOString();
+  const currentById=new Map(pages.map(page=>[page.id,page]));
+  for(const page of project.pages){
+   if(layoutKey(page)==='manual')continue;
+   const current=currentById.get(page.id);
+   if(!current||identify(project,page).id!==identify(next,current).id)await frozen(project,page,createdAt);
+  }
+ }
+ async function saved(id,pageId){
+  if(![id,pageId].every(validId))throw error('请选择已保存的工程界面。',400);
+  const live=await service.readCanvasProject(id),{project,createdAt}=await readSaved(id);
+  const page=service.pageFor(project,pageId),active=service.pageFor(live,pageId);
+  const version=await frozen(project,page,createdAt);
+  return {project,live,page,version,createdAt,needsSave:identify(live,active).id!==version.id};
+ }
+ async function history(id,pageId){
+  const names=await readdir(directory(id,pageId));
+  const entries=await Promise.all(names.filter(name=>name.endsWith('.json')&&validId(name.slice(0,-5)))
+   .map(name=>json(join(directory(id,pageId),name))));
+  return entries.sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+ }
+ async function state(id,pageId){
+  const {version,needsSave,live}=await saved(id,pageId),status=await adaptation.status(id,pageId,version,needsSave);
+  const priorId=status.previousVersionId,impacts=[];
+  if(status.status==='needs-review'){
+   const prior=priorId&&await json(versionFile(id,pageId,priorId));
+   const current=needsSave?describePageLayout(live,service.pageFor(live,pageId)):version.layout;
+   const affectedLayers=prior?changedLayers(prior.layout,current):[];
+   if(needsSave||prior&&prior.id!==version.id)impacts.push({stage:'restoration',affectedLayers});
+   impacts.push({stage:'adaptation',affectedLayers},{stage:'delivery',affectedLayers});
+  }
+  return {currentVersionId:version.id,needsSave,versions:(await history(id,pageId)).map(summary),impacts,adaptation:status};
+ }
+ function changedLayers(before,after){
+  const difference=(first,second)=>first.layers.filter(layer=>{
+   const counterpart=second.layers.find(item=>item.id===layer.id);
+   if(!counterpart)return true;
+   const {version,outputType,...surface}=layer;
+   const {version:other,outputType:otherType,...otherSurface}=counterpart;
+   return !isDeepStrictEqual(surface,otherSurface);
+  });
+  return [...new Map([...difference(before,after),...difference(after,before)]
+   .map(({id,name})=>[id,{instanceId:id,name}])).values()];
+ }
+ async function lookup(id,pageId,versionId){
+  const current=await saved(id,pageId);
+  if(!validId(versionId))throw error('请选择此界面的保存版次。',400);
+  const version=versionId===current.version.id?current.version:await json(versionFile(id,pageId,versionId));
+  if(!version)throw error('此界面没有指定的还原保存版次。',404);
+  return {...current,current:current.version,version};
+ }
+ async function snapshot(id,pageId,versionId){
+  const {version}=await lookup(id,pageId,versionId),base=routeFor(id,pageId)+'/versions/'+versionId;
+  const {layout,assets,surface,...metadata}=version;
+  return {version:metadata,layout,assets:assets.map(asset=>({...asset,url:base+'/assets/'+asset.versionId}))};
+ }
+ async function image(id,pageId,versionId,assetId){
+  const {version}=await lookup(id,pageId,versionId),asset=version.assets.find(value=>value.versionId===assetId);
+  if(!asset)throw error('该组件不属于此还原保存版次。',404);
+  return assetBytes(id,asset);
+ }
+ async function select(id,pageId,{versionId,revision}){
+  return service.candidateOperation(id,async()=>{
+   await service.open(id,{onlyIfClosed:true});
+   const {version,current,live,project,needsSave}=await lookup(id,pageId,versionId);
+   if(needsSave||!Number.isSafeInteger(revision)||live.revision!==revision||project.revision!==revision)
+    throw error('工程已有新编辑，请保存后重新打开还原版次。');
+   if(current.id===version.id)return {project:structuredClone(live)};
+   for(const asset of version.assets)await assetBytes(id,asset);
+   const page=service.pageFor(live,pageId),choices=structuredClone(page.canvasLayoutVersions??{current:'manual',parked:{}});
+   return {project:await service.save(id,selectedProjectLayout(page,version.layoutKey,version.surface,choices),revision)};
+  });
+ }
+ async function legacyReview(id,pageId,version){
+  const {legacy}=version;
+  if(!legacy)return null;
+  const {batchId,itemId,versionId}=legacy;
+  try{
+   const draft=await workbenchAdaptation.read(batchId,itemId,versionId);
+   const history=draft.confirmations.at(-1);
+   if(!history)return null;
+   const approved=await workbenchAdaptation.read(batchId,itemId,versionId,history.id);
+   const {version:original}=await workbenchLayout.readEditableVersion(batchId,itemId,versionId);
+   const remap=layerId=>layerId?stableId(id,pageId,batchId,itemId,versionId,layerId):undefined;
+   const page=structuredClone(approved.configuration.page);
+   if(page.assignments)page.assignments=Object.fromEntries(Object.entries(page.assignments).map(([id,value])=>[remap(id),value]));
+   const sameGroup=original.layout.groups.every((group,index)=>
+    isDeepStrictEqual({...group,id:remap(group.id)},version.layout.groups[index]));
+   const sameLayer=original.layout.layers.every((layer,index)=>{
+    const adopted=version.layout.layers[index];
+    return adopted?.id===remap(layer.id)&&isDeepStrictEqual(
+     visualLayer(layer,remap(layer.groupId),original.assets.find(asset=>asset.versionId===layer.versionId)?.sha256),
+     visualLayer(adopted,adopted.groupId,version.assets.find(asset=>asset.versionId===adopted.versionId)?.sha256));
+   });
+   const eligible=original.layout.layers.length===version.layout.layers.length&&sameLayer&&
+    original.layout.groups.length===version.layout.groups.length&&sameGroup&&isDeepStrictEqual(approved.designSize,version.designSize);
+   const matches=review=>isDeepStrictEqual(review.rules,approved.rules)&&isDeepStrictEqual(review.viewports,
+    approved.viewports.map(view=>({...view,layers:view.layers.map(layer=>({...layer,instanceId:remap(layer.instanceId)}))})));
+   const url='/batch-workbench?batchId='+batchId+'&restoreItem='+itemId+'&layoutView=adaptation#batch-layout';
+   return {configuration:{batch:approved.configuration.batch,page},eligible,matches,previews:approved.previews,
+    receipt:{...history,batchId,itemId,versionId,url,previews:approved.previews},
+    readPreview:async viewportId=>(await workbenchAdaptation.preview(batchId,itemId,versionId,history.id,viewportId)).bytes};
+  }catch(cause){if(!cause.status||cause.status>=500)throw cause;return null;}
+ }
+ async function sourceBytes(id,version){
+  const {source,originalLayout}=version;
+  if(!source.sha256||!source.mime)throw error('此保存版没有可核对的定稿图。',404);
+  let bytes;
+  if(await available(id,source))return storedBytes(id,source);
+  if(source.file)bytes=await readSource(service,join(service.directory(id),source.file),imageLimit,service.directory(id));
+  else if(originalLayout){
+   const {batchId,itemId,versionId}=originalLayout;
+   bytes=(await workbenchLayout.image(batchId,itemId,versionId)).bytes;
+  }
+  if(!bytes||sha(bytes)!==source.sha256)throw error('原定稿图的字节与保存版摘要不符。');
+  return bytes;
+ }
+ async function listBytes(id,version){
+  const {list,originalLayout}=version,asset={mime:'text/markdown',sha256:list?.sha256};
+  if(!list)throw error('此保存版没有对应的五列组件清单。',404);
+  if(await available(id,asset))return storedBytes(id,asset);
+  const bytes=originalLayout&&!version.generated?
+   await workbenchLayout.list(originalLayout.batchId,originalLayout.itemId,originalLayout.versionId):
+   await readSource(service,list.path,textLimit);
+  if(sha(bytes)!==asset.sha256)throw error('原组件清单的字节与保存版摘要不符。');
+  return bytes;
+ }
+ async function available(id,asset){
+  return stat(join(root(id),'files',asset.sha256+suffixes[asset.mime])).then(()=>true,cause=>{if(cause.code!=='ENOENT')throw cause;return false;});
+ }
+ async function freezeAssets(id,version){
+  for(const asset of version.assets)await storedBytes(id,asset,await assetBytes(id,asset));
+  if(version.source.sha256&&version.source.mime)await storedBytes(id,version.source,await sourceBytes(id,version));
+  if(version.list)await storedBytes(id,{mime:'text/markdown',sha256:version.list.sha256},await listBytes(id,version));
+ }
+ const adaptation=createProjectRestorationAdaptation(service,{directory,routeFor,json,lookup,saved,storedBytes,freezeAssets,legacyReview});
+ async function reviewForDelivery(id,pageId,{versionId,confirmationId}){
+  const {version}=await lookup(id,pageId,versionId);
+  const review=await adaptation.delivery(id,pageId,{versionId,confirmationId});
+  return {version,review,assetBytes:asset=>assetBytes(id,asset),sourceBytes:()=>sourceBytes(id,version),
+   listBytes:()=>listBytes(id,version),previewBytes:({sha256})=>storedBytes(id,{mime:'image/png',sha256})};
+ }
+ const art=createProjectRestorationArt(service,{saved,frozen,lookup,directory,routeFor,json,storedBytes,assetBytes});
+ return {preserveBeforeSave,state,snapshot,image,select,art,adaptation,reviewForDelivery};
+}

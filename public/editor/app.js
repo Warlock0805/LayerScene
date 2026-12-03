@@ -1,6 +1,7 @@
 import { initAssetsManagement } from './assets-management.js';
 import { initCanvasBatchOverview } from './canvas-batch-overview.js';
 import { initProjectBatchAttachment } from './project-batch-attachment.js';
+import { initProjectRestorationReview } from './project-restoration-review.js';
 import { initProjectStyleSample } from './project-style-sample.js';
 import { initProjectScreenReview } from './project-screen-review.js';
 import { initCanvasComponentBatches } from './canvas-component-batches.js';
@@ -132,21 +133,34 @@ function batchWorkbenchAddress({fromPage=false,restoration}={}){
  return url.href;
 }
 const projectAdaptation=$('#project-adaptation'),projectAdaptationButton=$('#project-adaptation-button');
+const projectRestorationReview=initProjectRestorationReview({root:$('#project-restoration-review'),request:rawApi,token,
+ getProject:()=>project,getPage:currentPage,onSaved:(saved,{layout})=>{
+  if(project?.id!==saved.id||saved.revision<project.revision)return;
+  project=saved;markDirty(false);
+  if(layout){selectedId=null;selectedIds.clear();}
+  render();
+  if(layout)fit();
+ },onLocate:id=>{closeProjectAdaptation();select(id);}});
 let adaptationLookup;
 function closeProjectAdaptation(){
  adaptationLookup=null;
+ projectRestorationReview.close();
  projectAdaptation.hidden=true;
  projectAdaptationButton.setAttribute('aria-expanded','false');
 }
 projectAdaptationButton.onclick=async()=>{
  if(!projectAdaptation.hidden){closeProjectAdaptation();return;}
+ if(pending||dragging||inlineEditor){notice('请先完成当前画布编辑。','error');return;}
  const {id:projectId,restorationOrigin}=project,page=currentPage();
  const feedback=$('#project-adaptation-status'),link=$('#project-adaptation-open');
+ const adopted=!!page.canvasLayoutVersions;
+ feedback.hidden=link.hidden=!!adopted;
+ projectAdaptation.hidden=false;
+ projectAdaptationButton.setAttribute('aria-expanded','true');
+ if(adopted){$('#project-adaptation-back').focus();return projectRestorationReview.open();}
  link.href=batchWorkbenchAddress({fromPage:true});
  link.textContent='选择已有还原的批次';
  feedback.textContent='可在已有还原的批次中选择对应界面，核对画幅和安全区。';
- projectAdaptation.hidden=false;
- projectAdaptationButton.setAttribute('aria-expanded','true');
  link.focus();
  const {batchId,itemId}=restorationOrigin??{};
  if(!canvasIdPattern.test(batchId)||!canvasIdPattern.test(itemId))return;
@@ -951,7 +965,8 @@ $('#save-button').onclick=()=>run(async()=>{
    pageId:project.pages[0].id,revision:project.revision});
   markDirty(false);notice('还原版本已保存，可回到批次核对。','success');return;
  }
- await api(`${base()}/save`,{});markDirty(false);notice('工程已保存，刷新或重开可继续编辑。','success');
+ await api(`${base()}/save`,{expectedRevision:project.revision});markDirty(false);notice('工程已保存，刷新或重开可继续编辑。','success');
+ if(!projectAdaptation.hidden&&currentPage().canvasLayoutVersions)await projectRestorationReview.open();
 });
 $('#home-button').onclick=()=>run(async()=>{if(!leave())return;inlineEditor?.preserve();rememberPageView();closePanel(false);updateCanvasAddress();$('#editor').hidden=true;$('#reference-planning').hidden=true;$('#component-generation').hidden=true;$('#visual-drafts').hidden=true;$('#home').hidden=false;$('#save-button').disabled=true;$('#backup-button').disabled=false;$('#assets-button').disabled=true;$('#style-button').disabled=true;$('#reference-button').disabled=true;$('#generation-button').disabled=true;$('#experience-button').disabled=true;$('#task-recovery-button').disabled=true;$('#visual-button').disabled=true;$('#export-button').disabled=true;$('#project-dialogue-button').disabled=true;$('#conversation-button').disabled=true;codexPanel.selectionChanged();$('#project-title').textContent='本地界面工程';$('#save-state').textContent='尚未打开工程';for(const button of $('#history-actions').querySelectorAll('button'))button.disabled=true;notice('正在读取工程列表，完成后可从顶部导入备份。');await list();notice('从列表打开工程，或创建新的固定尺寸页面。');});
 $('#refresh-list').onclick=()=>run(list);$('#fit-button').onclick=fit;window.addEventListener('resize',()=>{if(project)applyZoom();});window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});

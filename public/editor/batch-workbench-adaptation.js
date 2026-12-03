@@ -27,7 +27,7 @@ export function adaptedLayoutSnapshot(snapshot,viewport){
  return {...snapshot,layout:{...snapshot.layout,width,height,layers}};
 }
 
-export function createBatchAdaptationPanel({request,element,assetData,renderPagePreview}){
+export function createBatchAdaptationPanel({request,element,assetData,renderPagePreview,allowBatchRules=true}){
  const button=(id,label,action)=>{
   const node=element('button',label);
   node.id=id;node.type='button';node.onclick=action;
@@ -59,10 +59,10 @@ export function createBatchAdaptationPanel({request,element,assetData,renderPage
   return node;
  };
 
- return {async render(root,{route,page,snapshot,onReviewed,onSaved}){
+ return {async render(root,{route,page,snapshot,onReviewed,onSaved,versionPath,initialConfirmationId}){
   const versionId=snapshot.version.id,itemId=page.itemId;
-  const current=versionId===page.currentVersionId,path=`${route}/${itemId}/versions/${versionId}/adaptation`;
-  let draft=await request(path),review=draft,archived=draft.confirmationId??(!current?draft.confirmations.at(-1)?.id:null);
+  const current=versionId===page.currentVersionId,path=versionPath??`${route}/${itemId}/versions/${versionId}/adaptation`;
+  let draft=await request(path),review=draft,archived=initialConfirmationId??draft.confirmationId??(!current?draft.confirmations.at(-1)?.id:null);
   let viewportId='design',region='background',scope='page',pickedLayer,marked,showSafe=true,images=new Map(),assets;
   const controls=element('div'),feedback=element('p',undefined,'muted');
   feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
@@ -171,12 +171,13 @@ export function createBatchAdaptationPanel({request,element,assetData,renderPage
    const anchorY=select('adaptation-anchor-y',vertical,configured.anchorY);
    const safe=input('adaptation-safe-use','checkbox',configured.safeArea);
    const overflow=select('adaptation-overflow',overflowModes,configured.overflow);
-   form.append(label('规则范围',chooseScope),label('区块',chooseRegion),label('缩放',scale),label('水平锚点',anchorX),
+   if(allowBatchRules)form.append(label('规则范围',chooseScope));
+   form.append(label('区块',chooseRegion),label('缩放',scale),label('水平锚点',anchorX),
     label('垂直锚点',anchorY),label('使用安全区',safe),label('溢出',overflow),
     button('adaptation-save-rule','保存区块规则',()=>save({rules:{[region]:
      {scale:scale.value,anchorX:anchorX.value,anchorY:anchorY.value,safeArea:safe.checked,overflow:overflow.value}}})));
    if(draft.configuration[scope].rules?.[region])
-    form.append(button('adaptation-reset-rule',scope==='page'?'沿用批次规则':'恢复拟定规则',()=>save({rules:{[region]:null}})));
+    form.append(button('adaptation-reset-rule',scope==='page'&&allowBatchRules?'沿用批次规则':'恢复拟定规则',()=>save({rules:{[region]:null}})));
    return form;
   }
   function viewportForm(viewport){
@@ -190,7 +191,7 @@ export function createBatchAdaptationPanel({request,element,assetData,renderPage
       return save({safeAreas:{[viewport.id]:Object.fromEntries(fields.map(([key,field])=>[key,Number(field.value)]))}});
     }));
    if(draft.configuration[scope].safeAreas?.[viewport.id])
-    form.append(button('adaptation-reset-safe',scope==='page'?'沿用批次边距':'恢复初始边距',()=>save({safeAreas:{[viewport.id]:null}})));
+    form.append(button('adaptation-reset-safe',scope==='page'&&allowBatchRules?'沿用批次边距':'恢复初始边距',()=>save({safeAreas:{[viewport.id]:null}})));
    if(scope==='page'&&viewport.id!=='design'){
     const width=input('adaptation-width','number',viewport.width),height=input('adaptation-height','number',viewport.height);
     width.min=height.min=1;

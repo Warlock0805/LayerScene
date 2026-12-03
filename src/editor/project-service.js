@@ -701,15 +701,18 @@ export class ProjectService {
     });
     const restorationAdditions=bindingChange?.restorationAdditions;
     const applyRestoration=restorationAdditions&&(project=>{
-      const {pageId,components,versions,instances,reboundInstances}=restorationAdditions,page=this.pageFor(project,pageId);
+      const {components,versions,pages=[restorationAdditions]}=restorationAdditions;
       project.components.push(...components);
       project.versions.push(...versions);
-      page.instances=copy(instances);
-      validateLayerOrganization(page,ProjectError);
-      if(project===current)this.bumpTargets(id,reboundInstances);
-      else for(const instanceId of reboundInstances){
-        const targets=(project.targetVersions??={});
-        targets[instanceId]=(targets[instanceId]??0)+1;
+      for(const {pageId,instances,reboundInstances} of pages){
+        const page=this.pageFor(project,pageId);
+        page.instances=copy(instances);
+        validateLayerOrganization(page,ProjectError);
+        if(project===current)this.bumpTargets(id,reboundInstances);
+        else for(const instanceId of reboundInstances){
+          const targets=(project.targetVersions??={});
+          targets[instanceId]=(targets[instanceId]??0)+1;
+        }
       }
     });
     const pageLayoutSelection=bindingChange?.pageLayoutSelection;
@@ -787,6 +790,7 @@ export class ProjectService {
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `${randomUUID()}.tmp`);
     try {
+      if(this.preserveCanvasRestorations)await this.preserveCanvasRestorations(snapshot);
       await this.projectFileIO.writeFile(temp, serialized());
       const destination=join(dir,'project.json'),waits=[20,40,80,160,200];
       for(let attempt=0;;attempt++){

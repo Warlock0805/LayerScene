@@ -81,6 +81,11 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
    const title=(candidate.status==='formal'?'正式稿':candidate.status==='needs_repair'?'需返修':'候选')+' '+(index+1);
    const figure=photo(images,candidate,title);
    if(!figure)continue;
+   if(candidate.sourceVersionId&&candidate.sourceSha256&&candidate.sourceSha256!==page.source?.sha256){
+    const source=node(figure,'a','本版原图 · '+candidate.sourceSha256.slice(0,12));
+    source.href='/api/canvas/component-observation/image?'+new URLSearchParams({projectId:scope.projectId,pageId:page.pageId,sourceVersionId:candidate.sourceVersionId});
+    source.target='_blank';source.rel='noopener';
+   }
    if(candidate.reason)node(figure,'p',candidate.reason).className='batch-warning';
    if(candidate.repair)node(figure,'p','返修意见 · '+candidate.repair.note).className='batch-warning';
    if(candidate.callId||candidate.requestId)node(figure,'code',candidate.callId??candidate.requestId);
@@ -172,9 +177,11 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
    node(confirmation,'h3','核对 '+result.pageCount+' 页');
    const reference=result.reference;
    if(reference)node(confirmation,'p','样图版本 · '+reference.name+' · '+reference.sha256);
+   for(const reference of result.references??[])node(confirmation,'p',reference.name+' · '+reference.sha256);
    node(confirmation,'p',result.next+' · 新增生图'+(result.newImageCalls?'上限':'')+' '+result.newImageCalls+' 次');
    const list=node(confirmation,'ul');
-   for(const page of result.pages)node(list,'li',page.name+' · '+(page.reason??(page.candidate?.sha256?.slice(0,12)??'就绪')));
+   for(const page of result.pages)node(list,'li',page.name+' · '+(page.reason??(page.candidate?.sha256?.slice(0,12)??'就绪'))+
+    (page.candidate?.sha256&&page.source?.sha256?' · 原图 '+page.source.sha256.slice(0,12):''));
    if(result.pages.some(page=>!page.reason)){
     const operationId=crypto.randomUUID();
     button(confirmation,schedule?'确认所选换风格范围':'采用就绪正式稿',()=>run(scope,async()=>{

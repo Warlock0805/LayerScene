@@ -358,13 +358,7 @@ export function createCanvasRestyles(service,previews){
    const project=service.current(projectId),page=service.pageFor(project,pageId),state=visualPageState(project,pageId),revision=project.revision;
    const candidate=state.candidates.find(item=>item.id===candidateId&&item.skill?.kind==='change-ui-style');
    if(!candidate||candidate.skillStatus!=='accepted'||project.visualSourceTrash?.includes(candidate.id))throw service.editError('该界面只能采用原 skill 已验收晋级且可用的正式视觉稿',409);
-   if(candidate.skill.materialsRoot){
-    const {manifestPath,stem,materialsRoot}=candidate.skill;
-    const job=await historicalJob(manifestPath,materialsRoot),item=job.items.find(item=>item?.stem===stem);
-    if(item?.status!=='accepted'||item.output?.sha256!==candidate.sha256)
-     throw service.editError('原正式视觉稿记录已变化，请刷新已有成果。',409);
-    await verifyHistorical({recordPath:manifestPath,job,item,root:materialsRoot});
-   }
+   await verifyAdoptedFile(candidate);
    if(state.selection?.candidateId===candidateId)return structuredClone(project);
    if((state.selection?.candidateId??null)!==expectedSelectionId)throw service.editError('当前已采用视觉稿发生变化，请刷新、核对后再采用',409);
    const bytes=await matchedArtifact(service,{path:join(service.directory(projectId),candidate.file),sha256:candidate.sha256},{limit:imageLimit,label:'已归档的视觉稿 PNG'});
@@ -373,6 +367,14 @@ export function createCanvasRestyles(service,previews){
     '用户在界面换风格候选中明确采用该视觉稿',new Date().toISOString());
    return service.save(projectId,{canvasRestyle:{visualDrafts,referencePlanning:plan,targets:page.instances.map(layer=>layer.id)}},revision);
   });
+ }
+ async function verifyAdoptedFile(candidate){
+  if(!candidate.skill?.materialsRoot)return;
+  const {manifestPath,stem,materialsRoot}=candidate.skill;
+  const job=await historicalJob(manifestPath,materialsRoot),item=job.items.find(item=>item?.stem===stem);
+  if(item?.status!=='accepted'||item.output?.sha256!==candidate.sha256)
+   throw service.editError('原正式视觉稿记录已变化，请刷新已有成果。',409);
+  await verifyHistorical({recordPath:manifestPath,job,item,root:materialsRoot});
  }
  async function historicalJob(path,root){
   const job=decodeJSON(service,await readSource(service,path,jsonLimit,root),'历史制作清单');
@@ -465,5 +467,5 @@ export function createCanvasRestyles(service,previews){
   stem,requirementVersion:version,directories:{candidate:localPath(service,candidateDirectory)},
   source:{...source,recordedPath:localPath(service,source.path)},styleReference:{...reference,recordedPath:localPath(service,reference?.path)}
  },call);
- return {start,sync,adopt,batchImage,verifyHistorical,registerHistorical,sampleEvidence,callSnapshot,styleEvidence:path=>imageEvidence(service,path)};
+ return {start,sync,adopt,batchImage,verifyHistorical,registerHistorical,sampleEvidence,callSnapshot,verifyAdoptedFile,styleEvidence:path=>imageEvidence(service,path)};
 }

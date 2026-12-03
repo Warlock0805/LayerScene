@@ -94,6 +94,7 @@ test('工程从原批次审核正式图和失败候选，重开后继续所采�
  const preview=await f.ok(route,input);
  assert.equal(preview.pageCount,1);
  assert.equal(preview.newImageCalls,0);
+ assert.equal(preview.references.length,1);
  const commit={...input,action:'adopt',operationId:randomUUID(),digest:preview.digest};
  const adopted=await f.ok(route,commit);
  assert.deepEqual(await f.ok(route,commit),adopted);
@@ -104,6 +105,9 @@ test('工程从原批次审核正式图和失败候选，重开后继续所采�
  assert.equal(reopened.candidates.find(candidate=>candidate.id===failed.id).repair.note,note);
  assert.equal(reopened.candidates.find(candidate=>candidate.id===failed.id).repair.callId,saved.failedCallId);
  assert.match(reopened.workbenchHref,/#batch-restyle-/);
+ const context=await f.ok('/api/canvas/context?'+new URLSearchParams({projectId:f.projectId,pageId:f.pageId,screenReview:'1'}));
+ assert.equal(context.screenReview.page.selection.id,reopened.selection.id);
+ assert.equal(context.screenReview.receipts.find(receipt=>receipt.id===operationId).pages[0].note,note);
  const next=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId:f.pageId,sourceVersionId:reopened.selection.id});
  assert.equal(next.target.sourceSha256,saved.output.sha256);
  assert.deepEqual((await f.ok(batchPath+'/chat-execution')).requests,[]);

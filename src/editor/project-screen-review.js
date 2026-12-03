@@ -11,7 +11,7 @@ const observationUrl=(projectId,pageId,sourceVersionId)=>'/api/canvas/component-
 const workbenchHref=(batchId,itemId,entryId)=>'/batch-workbench?'+new URLSearchParams({batchId,...(entryId?{resumeEntryId:entryId}:{})})+
  (entryId?'#batch-resume':itemId?'#batch-restyle-'+itemId:'#batch-restyle');
 
-export function createProjectScreenReview(service,workbench,restyle,resume,style){
+export function createProjectScreenReview(service,workbench,restyle,resume,style,canvasRestyle){
  const error=(message,status=409)=>service.editError(message,status);
 
  function describeProjectPage(project,page){
@@ -22,6 +22,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   const candidates=visual.candidates.filter(candidate=>!candidate.screenReview&&!project.visualSourceTrash?.includes(candidate.id))
    .filter(candidate=>candidate.skill||candidate.id===selected?.id||candidate.canvasReview)
    .map(candidate=>({...describe(candidate),local:true,callId:candidate.skill?.callId??null,
+    sourceVersionId:candidate.skill?.sourceVersionId??null,sourceSha256:candidate.skill?.sourceSha256??null,
     requestId:candidate.skill?.requestId??candidate.requestId??null,recordPath:candidate.skill?.manifestPath??null,
     stem:candidate.skill?.stem??null,sourceFilePath:candidate.sourceFilePath??null,
     reason:candidate.reason??candidate.canvasReview?.reason??null,
@@ -75,7 +76,6 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
      (page.issues??=[]).push('原批次的原图或业务状态与此界面不一致，请核对已有对应关系。');
      continue;
     }
-    page.source={id:source.id,sha256:source.sha256,imageUrl:observationUrl(project.id,page.pageId,source.id)};
     for(const exploration of record.sampleStyle?.explorations??[]){
      if(exploration.approval?.source.itemId!==item.id||exploration.approval.source.sha256!==source.sha256)continue;
      for(const candidate of exploration.candidates){
@@ -167,7 +167,8 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
    const candidate=page.candidates.find(candidate=>candidate.id===picked?.candidateId&&(!input.batchId||candidate.batchId===input.batchId||candidate.local));
    const reason=!picked?'请选择要审核的正式图版。':!candidate?'该页没有所选图版，请刷新核对。':
     candidate.status!=='formal'?'等待原候选通过审核并正式晋级。':candidate.repair?'该图版已提出返修，请核对后续版本。':null;
-   return {pageId,name:page.name,source:page.source,selection:page.selection,candidate,reason};
+   return {pageId,name:page.name,source:candidate?.sourceVersionId?{id:candidate.sourceVersionId,sha256:candidate.sourceSha256}:page.source,
+    selection:page.selection,candidate,reason};
   });
   let changed;
   do{
@@ -183,12 +184,19 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
    }
   }while(changed);
   const reference=batch?.reference??null;
+  const references=[...new Map(pages.flatMap(({candidate})=>{
+   if(!candidate?.referenceSha256||candidate.referenceSha256===reference?.sha256)return [];
+   const locked=current.scopes.find(scope=>scope.batchId===candidate.batchId)?.reference;
+   return [[candidate.referenceSha256,{sha256:candidate.referenceSha256,
+    name:locked?.sha256===candidate.referenceSha256?locked.name:'原清单风格参考'}]];
+  })).values()];
   const review={pageCount:pages.length,reference,newImageCalls:0,next:'采用正式图，继续组件分析',
+   references,
    pages:pages.map(({pageId,name,source,selection,candidate,reason})=>({pageId,name,source,
     expectedSelectionId:selection?.id??null,candidate:candidate??null,reason}))};
   const frozen=review.pages.map(({candidate,...page})=>({...page,candidate:candidate&&{
    id:candidate.id,sha256:candidate.sha256,sourceVersionId:candidate.sourceVersionId,referenceSha256:candidate.referenceSha256,
-   dependencies:candidate.dependencies,status:candidate.status,repair:candidate.repair}}));
+   dependencies:candidate.dependencies?.map(({stem,itemId,pageId,sha256})=>({stem,itemId,pageId,sha256})),status:candidate.status,repair:candidate.repair}}));
   return {...review,digest:hash(JSON.stringify({...review,pages:frozen}))};
  }
 
@@ -258,6 +266,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
      const bytes=source&&await readSource(service,join(service.directory(projectId),source.file),imageLimit);
      if(!bytes||hash(bytes)!==sourceSha256)throw error('工程原图摘要已变化，请刷新核对。');
     }
+    if(local)await canvasRestyle.verifyAdoptedFile(visualPageState(project,pageId).candidates.find(row=>row.id===id));
     const origin={batchId,itemId,runId,callId,entryId,sampleCandidateId,referenceId,sourceVersionId,sourceSha256,recordPath:candidate.recordPath,stem:candidate.stem,referenceSha256:candidate.referenceSha256};
     let artifact;
     if(entryId)artifact=await resume.artifact(batchId,entryId,'visual');

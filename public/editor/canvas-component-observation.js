@@ -83,7 +83,7 @@ function renderProduction(root,source,list,runs,reviews,assembly){
     details.append(archivedPng(source,box,asset,row,label));
    }
    const original=document.createElement('a');
-   original.href=`/batch-workbench?batchId=${origin.batchId}&restoreItem=${origin.itemId}#batch-production`;
+   original.href=`/batch-workbench?batchId=${origin.batchId}&restoreItem=${origin.itemId}#batch-component-review`;
    original.target='_blank';original.textContent='查看原审核记录';details.append(original);
    production.append(details);
   }

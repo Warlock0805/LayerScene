@@ -183,7 +183,6 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
   observations:positions.map(box=>({...box,includes:'图标底板',excludes:'相邻图标'})),ordinaryTexts});
  const legacy=`/api/batch-workbench/${f.batch.id}/project-canvas-reuse`;
  const {target:{sourceVersionId}}=prepared;
- await f.ok(legacy,{projectId,pageId,sourceVersionId,listEntryId:entry.id,componentIds:['C02']});
  const url=new URL(f.origin);
  url.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId});
  const editor=await openEditorPage({origin:url.href});t.after(()=>editor.dispose());
@@ -203,7 +202,8 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(frozen.listEntryId,revisionId);
  const chat=`/api/batch-workbench/${f.batch.id}/chat-execution`;
  assert.equal((await f.ok(chat)).requests.length,0);
- const scope={projectId,pageId,reuseId};
+ const oldClientScope={projectId,pageId},scope={...oldClientScope,reuseId};
+ const oldClientUrl=legacy+'?'+new URLSearchParams(oldClientScope);
  const view=await f.ok(legacy+'?'+new URLSearchParams(scope));
  assert.deepEqual(view.assets.map(({componentId,sha256})=>[componentId,sha256]),componentIds.map(id=>[id,sha(png)]));
  assert.equal(view.target.revisionId,revisionId);
@@ -213,8 +213,10 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
   name:'layerscene_open_project_canvas_reuse',arguments:{canvasUrl:url.href,batchId:f.batch.id,reuseId}
  })],{windowsHide:true});
  assert.deepEqual(JSON.parse(stdout).projectReuse,view);
- assert.equal((await f.ok(legacy+'?'+new URLSearchParams({projectId,pageId}))).assets.length,1);
- const results=await Promise.all([f.ok(legacy+'/confirm',scope),f.ok(legacy+'/confirm',scope)]);
+ assert.deepEqual(await f.ok(oldClientUrl),view);
+ assert.equal((await f.api(legacy+'/confirm',{...scope,reuseId:randomUUID()})).status,404);
+ assert.equal((await f.api(legacy+'/confirm',{...scope,pageId:randomUUID()})).status,404);
+ const results=await Promise.all([f.ok(legacy+'/confirm',oldClientScope),f.ok(legacy+'/confirm',oldClientScope)]);
  assert.equal(results.filter(result=>result.dispatch).length,1);
  const issued=results.find(result=>result.dispatch);
  const {requestId,authorization}=issued.dispatch;
@@ -226,6 +228,7 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(reopened.receipt.status,'completed');
  assert.equal(reopened.callLimit,0);
  assert.deepEqual(reopened.receipt.evidence.assetSha256,[sha(png),sha(png)]);
+ assert.deepEqual(await f.ok(oldClientUrl),reopened);
  const target={projectId,pageId,sourceVersionId,componentRevision:revisionId};
  const restoration='/api/canvas/component-restoration',reviewUrl=restoration+'/state?'+new URLSearchParams(target);
  const {members}=await f.ok(reviewUrl);
@@ -253,6 +256,14 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
   componentIds:['C01'],intent:'reuse',reuse:choice,callLimit:0});
  const {list:{approvals}}=await f.ok(observation+'/prepare',target);
  const secondScope={...scope,reuseId:approvals.at(-1).reuseId};
+ assert.equal((await f.api(oldClientUrl)).status,409);
+ const ambiguous=await f.api(legacy+'/confirm',oldClientScope);
+ assert.equal(ambiguous.status,409);
+ assert.match(ambiguous.value.error,/多个.*范围/);
+ assert.equal((await f.ok(chat)).requests.length,1);
+ const originalRegistration=await f.ok(legacy,{projectId,pageId,sourceVersionId,listEntryId:entry.id,componentIds:['C02']});
+ assert.deepEqual((await f.ok(oldClientUrl)).assets,originalRegistration.assets);
+ assert.equal((await f.ok(oldClientUrl)).reuseId,undefined);
  const second=await f.ok(legacy+'/confirm',secondScope);
  const {requestId:secondRequestId,authorization:secondAuthorization}=second.dispatch;
  const secondReceipt={requestId:secondRequestId,authorization:secondAuthorization};
@@ -282,6 +293,9 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.deepEqual(manual.project.pages.find(page=>page.id===pageId).instances,original.pages.find(page=>page.id===pageId).instances);
  const reselection=await f.ok(restoration+'/select',{...input,revision:manual.project.revision});
  assert.deepEqual(reselection.project.pages.find(page=>page.id===pageId).instances,generatedPage.instances);
+ const originalConfirmation=await f.ok(legacy+'/confirm',oldClientScope);
+ assert.ok(originalConfirmation.dispatch);
+ assert.deepEqual(originalConfirmation.assets.map(asset=>asset.componentId),['C02']);
 });
 
 const archive=process.env.LAYERSCENE_TEST_COMPONENT_ARCHIVE;

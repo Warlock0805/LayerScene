@@ -11,8 +11,24 @@ const workbench='/batch-workbench';
 const address=new URL(location.href);
 const token=document.querySelector('meta[name="editor-token"]').content;
 const oldEditor=new URL('/',address);
-oldEditor.searchParams.set('canvas',crypto.randomUUID());
+const editorPosition=new URLSearchParams();
+const positionId=key=>{
+ const value=address.searchParams.get(key);
+ return address.searchParams.getAll(key).length===1&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)?value:null;
+};
+const canvas=positionId('canvas'),projectId=positionId('projectId'),pageId=positionId('pageId');
+if(canvas){
+ editorPosition.set('canvas',canvas);
+ if(projectId)editorPosition.set('projectId',projectId);
+ if(projectId&&pageId)editorPosition.set('pageId',pageId);
+}
+oldEditor.search=editorPosition.toString();
+if(!canvas)oldEditor.searchParams.set('canvas',crypto.randomUUID());
 $('batch-open-project').href=oldEditor.href;
+if(projectId&&canvas)$('batch-open-project').textContent='返回工程画布';
+const savedBatchesUrl=editorPosition.size?`${workbench}?${editorPosition}`:workbench;
+$('batch-back').href=savedBatchesUrl;
+document.querySelector('.brand').href=savedBatchesUrl;
 
 const mode=$('batch-source-mode');
 const paths=$('batch-files');
@@ -50,7 +66,7 @@ async function request(path='',body){
  return value;
 }
 
-const batchUrl=id=>`${workbench}?batchId=${encodeURIComponent(id)}`;
+const batchUrl=id=>`${workbench}?batchId=${encodeURIComponent(id)}${editorPosition.size?'&'+editorPosition:''}`;
 const artDeliveryPanel=createBatchArtDeliveryPanel({request,element});
 const programDeliveryPanel=createBatchProgramDeliveryPanel({request,element});
 const layoutPanel=createBatchLayoutPanel({request,element,projects:()=>request('/api/projects'),
@@ -199,7 +215,8 @@ async function renderBatch(batch){
  const keepEntry=current.searchParams.get('batchId')===batch.id&&current.searchParams.get('resumeEntryId');
  const hash=['#batch-resume','#batch-layout'].includes(current.hash)||/^#batch-restyle-[a-f0-9-]+$/.test(current.hash)?current.hash:'';
  const restoreItem=current.searchParams.get('batchId')===batch.id&&current.searchParams.get('restoreItem');
- history.replaceState(null,'',`${batchUrl(batch.id)}${keepEntry?`&resumeEntryId=${encodeURIComponent(keepEntry)}`:''}${restoreItem?`&restoreItem=${encodeURIComponent(restoreItem)}`:''}${hash}`);
+ const layoutView=restoreItem&&current.searchParams.get('layoutView')==='adaptation'?'&layoutView=adaptation':'';
+ history.replaceState(null,'',`${batchUrl(batch.id)}${keepEntry?`&resumeEntryId=${encodeURIComponent(keepEntry)}`:''}${restoreItem?`&restoreItem=${encodeURIComponent(restoreItem)}`:''}${layoutView}${hash}`);
  $('batch-home').hidden=true;
  $('batch-back').hidden=false;
  $('batch-name').textContent=batch.name;

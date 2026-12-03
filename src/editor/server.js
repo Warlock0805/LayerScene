@@ -1717,7 +1717,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,bytes,'image/png');
       }
       if(url.pathname==='/api/canvas/save-attachment'&&req.method==='POST')return send(200,await saveCanvasAttachment(service,body));
-      if(url.pathname==='/api/canvas/context'&&req.method==='GET')return send(200,await canvasSourceContext(service,{projectId:url.searchParams.get('projectId'),pageId:url.searchParams.get('pageId')}));
+      if(url.pathname==='/api/canvas/context'&&req.method==='GET')return send(200,await canvasSourceContext(service,{projectId:url.searchParams.get('projectId'),pageId:url.searchParams.get('pageId'),pageName:url.searchParams.get('pageName')}));
       if(url.pathname==='/api/canvas/skill-results'){
         if(req.method==='POST')return send(200,await canvasSkillResults.register(body));
         if(req.method==='GET')return send(200,await canvasSkillResults.state(Object.fromEntries(url.searchParams)));

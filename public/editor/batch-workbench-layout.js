@@ -21,7 +21,8 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
  const root=document.getElementById('batch-layout'),list=el('pages'),preview=el('preview'),message=el('status');
  const group=el('confirm'),attachForm=el('attach-form'),targets=el('attach-target'),projectChoice=el('attach-project');
  const projectPage=el('attach-page'),filePath=el('attach-file');
- let batch,state,pickedItem=new URL(location.href).searchParams.get('restoreItem'),versionId,tone='composite';
+ const address=new URL(location.href);
+ let batch,state,pickedItem=address.searchParams.get('restoreItem'),versionId,tone=address.searchParams.get('layoutView')==='adaptation'?'adaptation':'composite';
  let inspectedProject,attachmentSource,turn=0,previewTurn=0,working=false;
  const selected=new Map(),prepared=new Map(),reviewIssues=new Map();
  const adaptation=createBatchAdaptationPanel({request,element,assetData:loadBatchLayoutAsset,renderPagePreview});

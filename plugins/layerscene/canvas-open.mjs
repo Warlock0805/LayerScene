@@ -1,30 +1,61 @@
 import {randomUUID} from 'node:crypto';
+import {canvasTarget} from './canvas-sources.mjs';
 import {ensureCanvasEditor} from './editor-launch.mjs';
 
 const idPattern='^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$';
 const idExpression=new RegExp(idPattern);
 const validId=value=>typeof value==='string'&&idExpression.test(value);
+const validName=value=>typeof value==='string'&&value.trim().length>0&&value.length<=120;
 
 export const canvasOpenTool={
  name:'layerscene_open_canvas',
- description:'为当前 Codex 聊天准备完整叠境编辑器的本机地址。无参数时打开工程列表。返回成功后请在当前聊天右侧打开返回的 url。',
+ description:'为当前 Codex 聊天打开完整叠境工程画布，可按明确的工程和界面名称或标识定位。返回成功后请在当前聊天右侧打开返回的 url。',
  inputSchema:{type:'object',properties:{
   projectId:{type:'string',pattern:idPattern,description:'用户明确指定的叠境工程标识'},
-  pageId:{type:'string',pattern:idPattern,description:'该工程内用户明确指定的界面标识'}
+  projectName:{type:'string',minLength:1,maxLength:120,description:'用户明确指定的完整叠境工程名称'},
+  pageId:{type:'string',pattern:idPattern,description:'该工程内用户明确指定的界面标识'},
+  pageName:{type:'string',minLength:1,maxLength:120,description:'该工程内用户明确指定的完整界面名称'},
+  currentCanvasUrl:{type:'string',description:'宿主实际显示的当前聊天右侧叠境画布完整地址'},
+  recentCanvasUrl:{type:'string',description:'可从当前聊天的实际打开记录核实的最近叠境画布完整地址'}
  },additionalProperties:false},
  annotations:{readOnlyHint:false,destructiveHint:false}
 };
 
-export async function openCanvas(origin,args){
- const {projectId,pageId}=args;
- if(Object.keys(args).some(key=>key!=='projectId'&&key!=='pageId')||
-  projectId!==undefined&&!validId(projectId)||pageId!==undefined&&(!validId(pageId)||!projectId)){
-  throw new Error('请提供明确的叠境工程及其界面标识。打开工程列表时请省略参数。');
+function verifiedAddress(origin,value,allowResume=false){
+ if(typeof value!=='string')return null;
+ try{return canvasTarget(origin,value,{allowResume}).url;}catch{return null;}
+}
+
+export async function openCanvas(origin,args,api){
+ const {projectId,projectName,pageId,pageName,currentCanvasUrl,recentCanvasUrl}=args;
+ if(Object.keys(args).some(key=>!Object.hasOwn(canvasOpenTool.inputSchema.properties,key))||
+  [projectId,pageId].some(value=>value!==undefined&&!validId(value))||
+  [projectName,pageName].some(value=>value!==undefined&&!validName(value))||
+  projectId&&projectName||pageId&&pageName||(pageId||pageName)&&!(projectId||projectName)){
+  throw new Error('请提供明确的叠境工程及其界面。每项请选择标识或完整名称。');
  }
  await ensureCanvasEditor(origin);
+ const current=verifiedAddress(origin,currentCanvasUrl),recent=verifiedAddress(origin,recentCanvasUrl,true);
+ if(!(projectId||projectName)&&current)return {url:current.href};
  const url=new URL(origin);
- url.searchParams.set('canvas',randomUUID());
- if(projectId)url.searchParams.set('projectId',projectId);
- if(pageId)url.searchParams.set('pageId',pageId);
+ url.searchParams.set('canvas',(current??recent)?.searchParams.get('canvas')??randomUUID());
+ if(projectId||projectName){
+  let id=projectId;
+  if(projectName){
+   const matches=(await api('/api/projects')).filter(project=>project.name===projectName.trim());
+   if(matches.length!==1)throw new Error(matches.length?'找到多个同名工程，请从工程列表核对后指定工程标识。':'未找到指定工程，请核对完整工程名称。');
+   id=matches[0].id;
+  }
+  const query=new URLSearchParams({projectId:id});
+  if(pageId)query.set('pageId',pageId);
+  if(pageName)query.set('pageName',pageName.trim());
+  const target=await api('/api/canvas/context?'+query);
+  url.searchParams.set('projectId',id);
+  if(target.page)url.searchParams.set('pageId',target.page.id);
+ }else if(recent?.searchParams.has('projectId')){
+  url.searchParams.set('resume','1');
+  url.searchParams.set('projectId',recent.searchParams.get('projectId'));
+  if(recent.searchParams.has('pageId'))url.searchParams.set('pageId',recent.searchParams.get('pageId'));
+ }
  return {url:url.href};
 }

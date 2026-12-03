@@ -1,13 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createEditorServer} from '../../src/editor/server.js';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
+
+const batchModules=['batch-workbench-style','batch-workbench-resume','batch-workbench-restyle','batch-workbench'];
 
 test('两份画布独立选择和恢复工程界面，同工程可在另一画布打开',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-codex-canvas-'));
@@ -84,4 +87,106 @@ test('两份画布独立选择和恢复工程界面，同工程可在另一画�
  const legacy=await open(origin);
  await legacy.waitFor(()=>!legacy.$('#project-onboarding').hidden,'传统入口的工程主聊天引导可见');
  assert.equal(legacy.$('#project-title').textContent,second.name);
+});
+
+test('工程画布首页可进入素材，工程内可查看阶段、审核并打开交付与旧管理入口',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-project-canvas-'));
+ const service=new ProjectService(root);
+ const p=await service.create({name:'官职分层工程',width:1280,height:720});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service}));
+ const url=new URL(origin);
+ url.searchParams.set('canvas',randomUUID());
+ const page=await openEditorPage({origin:url.href});
+ t.after(async()=>{
+  page.dispose();
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+  await rm(root,{recursive:true,force:true});
+ });
+ const $=page.$;
+ const materials=new URL($('#home-materials').href,origin);
+ assert.equal(materials.pathname,'/batch-workbench');
+ assert.equal(materials.searchParams.get('canvas'),url.searchParams.get('canvas'));
+ const sourcePage=await openEditorPage({origin:materials.href,modules:batchModules});
+ t.after(()=>sourcePage.dispose());
+ assert.equal(sourcePage.$('#batch-home').hidden,false);
+ assert.equal(new URL(sourcePage.$('#batch-open-project').href).href,url.href);
+
+ await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();
+ await page.idle();
+ assert.equal($('#editor').hidden,false);
+ assert.equal($('#page-list').children[0].getAttribute('aria-current'),'true');
+ assert.match($('#page-list').children[0].textContent,/选择创作起点/);
+ await page.click('#add-text');
+ assert.equal(page.document.querySelectorAll('.instance').length,1);
+ await page.click('#visual-button');
+ assert.equal($('#visual-drafts').hidden,false);
+ await page.click('#visual-back');
+ await page.click('#export-button');
+ assert.equal($('#page-export').hidden,false);
+ await page.click('#export-back');
+ await page.click('#project-adaptation-button');
+ assert.equal($('#project-adaptation').hidden,false);
+ assert.match($('#project-adaptation-status').textContent,/已有还原/);
+ await page.click('#project-adaptation-back');
+ assert.equal($('#project-adaptation').hidden,true);
+
+ const more=$('#project-more');
+ assert.equal(more.querySelector('summary').id,'project-more-toggle');
+ for(const id of ['project-dialogue-button','conversation-button','subscription-settings-button','client-settings-button'])assert.ok(more.contains($('#'+id)));
+ more.open=true;
+ await page.click('#conversation-button');
+ assert.equal($('#conversation-workbench').hidden,false);
+ await page.click('#conversation-back');
+ assert.equal($('#editor').hidden,false);
+});
+
+test('从已接回的分层界面打开该界面的画幅审批并能返回同一画布',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-project-canvas-adapt-'));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects')}));
+ t.after(async()=>{
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+  await rm(root,{recursive:true,force:true});
+ });
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const request=async (path,body)=>{
+  const response=await fetch(origin+path,{method:body?'POST':'GET',headers:{'x-layerscene-token':token,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+  assert.ok(response.ok,await response.clone().text());
+  return response.json();
+ };
+ const original=await request('/api/projects',{name:'官职分层工程',width:1280,height:720});
+ const projectRoute=`/api/projects/${original.id}`;
+ await request(projectRoute+'/text',{content:'官职标题'});
+ await request(projectRoute+'/save',{});
+ const source=join(root,'官职.png'),png=solidPng(8,5);
+ await writeFile(source,png,'base64');
+ const batch=await request('/api/batch-workbench',{operationId:randomUUID(),files:[{filePath:source}],workingDirectory:root});
+ const layout=`/api/batch-workbench/${batch.id}/layout`,itemId=batch.items[0].id;
+ const {sha256}=await request(layout+'/project-pages',{projectId:original.id});
+ const {pages:[restored]}=await request(layout+'/attach',{itemId,sourcePageId:original.pages[0].id,sourceProjectId:original.id,sha256});
+ const address=new URL(origin);
+ for(const [key,value] of Object.entries({canvas:randomUUID(),projectId:restored.projectId,pageId:restored.pageId}))address.searchParams.set(key,value);
+ const projectPage=await openEditorPage({origin:address.href});
+ t.after(()=>projectPage.dispose());
+ await projectPage.click('#project-adaptation-button');
+ const href=projectPage.$('#project-adaptation-open').href;
+ const workbench=await openEditorPage({origin:href,previewPng:png,modules:batchModules});
+ t.after(()=>workbench.dispose());
+ assert.equal(workbench.$('#batch-layout-adaptation').getAttribute('aria-pressed'),'true');
+ assert.equal(workbench.$('#batch-layout-page-'+itemId).getAttribute('aria-pressed'),'true');
+ assert.equal(workbench.$('#batch-open-project').href,address.href);
+ const returned=await openEditorPage({origin:workbench.$('#batch-open-project').href});
+ t.after(()=>returned.dispose());
+ assert.equal(returned.$('#page-list').children[0].dataset.pageId,restored.pageId);
+ assert.equal(returned.document.querySelectorAll('.instance').length,1);
+
+ const restoredRoute=`/api/projects/${restored.projectId}`;
+ const expanded=await request(restoredRoute+'/pages',{operationId:'another-page',name:'活动说明',width:1280,height:720});
+ await request(restoredRoute+'/delete-page',{operationId:'delete-restoration',revision:expanded.revision,pageId:restored.pageId});
+ address.searchParams.set('pageId',expanded.pages.at(-1).id);
+ const unrelated=await openEditorPage({origin:address.href});
+ t.after(()=>unrelated.dispose());
+ await unrelated.click('#project-adaptation-button');
+ assert.equal(new URL(unrelated.$('#project-adaptation-open').href).searchParams.has('restoreItem'),false);
 });

@@ -50,6 +50,7 @@ const token=$('meta[name="editor-token"]').content;
 const entryAddress=new URL(location.href);
 const canvasAddress=entryAddress.searchParams.has('canvas')?entryAddress:null;
 const canvasIdPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const canvasPositionKey=id=>`layerscene-canvas-position-${id}`;
 const restorationBatch=entryAddress.searchParams.get('restorationBatch'),restorationItem=entryAddress.searchParams.get('restorationItem');
 const restorationTarget=project=>canvasIdPattern.test(restorationBatch)&&canvasIdPattern.test(restorationItem)&&
  project?.restorationOrigin?.batchId===restorationBatch&&project?.restorationOrigin?.itemId===restorationItem;
@@ -64,11 +65,14 @@ const entryNames={screenshot:'当前原图创作',text:'文字创作',analysis:'
 const currentPage=()=>project?.pages.find(p=>p.id===activePageId)??project?.pages[0];
 function updateCanvasAddress(projectId,pageId){
  if(!canvasAddress)return;
+ canvasAddress.searchParams.delete('resume');
  const ids=canvasAddress.searchParams.getAll('canvas');
  if(ids.length!==1||!canvasIdPattern.test(ids[0]))canvasAddress.searchParams.set('canvas',crypto.randomUUID());
  if(canvasAddress.searchParams.get('projectId')!==(projectId??null)){
   canvasAddress.searchParams.delete('canvasComponentBatch');
   canvasAddress.searchParams.delete('canvasComponentBatchFrom');
+  canvasAddress.searchParams.delete('restorationBatch');
+  canvasAddress.searchParams.delete('restorationItem');
  }
  if(canvasAddress.searchParams.get('projectId')!==(projectId??null)||canvasAddress.searchParams.get('pageId')!==(pageId??null)){
   for(const key of canvasObservationParams)canvasAddress.searchParams.delete(key);
@@ -79,6 +83,20 @@ function updateCanvasAddress(projectId,pageId){
   else canvasAddress.searchParams.delete(key);
  }
  if(location.href!==canvasAddress.href)history.replaceState(null,'',canvasAddress.href);
+ try{
+  const key=canvasPositionKey(canvasAddress.searchParams.get('canvas'));
+  if(projectId&&pageId)localStorage.setItem(key,JSON.stringify({projectId,pageId}));
+  if(!projectId)localStorage.setItem(key,'null');
+ }catch{}
+}
+function recentCanvasPosition(id){
+ try{
+  const raw=localStorage.getItem(canvasPositionKey(id));
+  if(raw==='null')return {projectId:null,pageId:null};
+  const position=JSON.parse(raw);
+  if(canvasIdPattern.test(position?.projectId)&&canvasIdPattern.test(position?.pageId))return position;
+ }catch{}
+ return null;
 }
 function canvasOpenTarget(){
  const query=canvasAddress.searchParams;
@@ -86,10 +104,59 @@ function canvasOpenTarget(){
   const values=query.getAll(key);
   if(values.length&&(values.length!==1||!canvasIdPattern.test(values[0])))throw new Error('画布目标地址无效。可从工程列表重新选择。');
  }
- const projectId=query.get('projectId'),pageId=query.get('pageId');
+ const resume=query.get('resume')==='1';
+ const recent=resume||query.size===1?recentCanvasPosition(query.get('canvas')):null;
+ const {projectId,pageId}=recent??{projectId:query.get('projectId'),pageId:query.get('pageId')};
  if(pageId&&!projectId)throw new Error('画布目标缺少界面所属工程。可从工程列表重新选择。');
- return {projectId,pageId,previewId:query.get('canvasPreview'),batchId:query.get('canvasBatch'),restyleBatchId:query.get('canvasRestyleBatch'),componentBatchId:query.get('canvasComponentBatch'),skillResultsId:query.get('canvasSkillResults')};
+ return {projectId,pageId,resume:resume||!!recent,previewId:query.get('canvasPreview'),batchId:query.get('canvasBatch'),restyleBatchId:query.get('canvasRestyleBatch'),componentBatchId:query.get('canvasComponentBatch'),skillResultsId:query.get('canvasSkillResults')};
 }
+function batchWorkbenchAddress({fromPage=false,restoration}={}){
+ const url=new URL('/batch-workbench',location.href);
+ if(canvasAddress){
+  for(const key of fromPage?['canvas','projectId','pageId']:['canvas']){
+   const id=canvasAddress.searchParams.get(key);
+   if(canvasIdPattern.test(id))url.searchParams.set(key,id);
+  }
+ }
+ if(restoration){
+  url.searchParams.set('batchId',restoration.batchId);
+  url.searchParams.set('restoreItem',restoration.itemId);
+  url.searchParams.set('layoutView','adaptation');
+  url.hash='batch-layout';
+ }
+ return url.href;
+}
+$('#home-materials').href=batchWorkbenchAddress();
+const projectAdaptation=$('#project-adaptation'),projectAdaptationButton=$('#project-adaptation-button');
+let adaptationLookup;
+function closeProjectAdaptation(){
+ adaptationLookup=null;
+ projectAdaptation.hidden=true;
+ projectAdaptationButton.setAttribute('aria-expanded','false');
+}
+projectAdaptationButton.onclick=async()=>{
+ if(!projectAdaptation.hidden){closeProjectAdaptation();return;}
+ const {id:projectId,restorationOrigin}=project,page=currentPage();
+ const feedback=$('#project-adaptation-status'),link=$('#project-adaptation-open');
+ link.href=batchWorkbenchAddress({fromPage:true});
+ link.textContent='选择已有还原的批次';
+ feedback.textContent='可在已有还原的批次中选择对应界面，核对画幅和安全区。';
+ projectAdaptation.hidden=false;
+ projectAdaptationButton.setAttribute('aria-expanded','true');
+ link.focus();
+ const {batchId,itemId}=restorationOrigin??{};
+ if(!canvasIdPattern.test(batchId)||!canvasIdPattern.test(itemId))return;
+ const lookup=adaptationLookup=Symbol();
+ try{
+  const layout=await rawApi(`/api/batch-workbench/${batchId}/layout`);
+  if(adaptationLookup!==lookup||!layout.pages.some(entry=>entry.itemId===itemId&&entry.projectId===projectId&&entry.pageId===page.id))return;
+  link.href=batchWorkbenchAddress({fromPage:true,restoration:{batchId,itemId}});
+  link.textContent='打开此界面的适配';
+  feedback.textContent=`${page.name} · 核对原还原版本的画幅和安全区。`;
+ }catch(error){if(adaptationLookup===lookup)feedback.textContent=`原还原批次暂不可用：${error.message}`;}
+};
+$('#project-adaptation-back').onclick=()=>{closeProjectAdaptation();projectAdaptationButton.focus();};
+$('#project-adaptation-open').onclick=event=>{if(!leave())event.preventDefault();};
 function rememberActivePage(){
  if(!canvasAddress)localStorage.setItem(`layerscene-page-${project.id}`,currentPage().id);
 }
@@ -1089,6 +1156,7 @@ if(window.ResizeObserver){
 }
 paintPreviewHeight(previewHeight);
 function closePanel(restore=true){
+  closeProjectAdaptation();
   restoreWorkflowPanel();clearWorkflowFeedback();
   activePanelContext=null;contextReturn=null;
   preparationReturn=null;
@@ -1444,11 +1512,14 @@ $('#reference-button').onclick=()=>openComponentScope('analysis');
 run(async()=>{
  await list();
  if(canvasAddress){
-  const {projectId,pageId,previewId,batchId,restyleBatchId,componentBatchId,skillResultsId}=canvasOpenTarget();
+  const {projectId,pageId,resume,previewId,batchId,restyleBatchId,componentBatchId,skillResultsId}=canvasOpenTarget();
   if(projectId){
    try{await open(projectId,pageId);}
-   catch(error){notice(`画布未能打开指定工程：${error.message}`,'error');}
-  }
+   catch(error){
+    if(resume)updateCanvasAddress();
+    notice(`画布未能打开指定工程：${error.message}`,'error');
+   }
+  }else if(resume)updateCanvasAddress();
   if(previewId)await openCanvasFilePreview(previewId);
   else if(componentBatchId&&projectId)await canvasComponentBatches.open(projectId,componentBatchId);
   else if(restyleBatchId)await canvasRestyleBatch.open(restyleBatchId);

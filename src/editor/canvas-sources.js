@@ -100,11 +100,19 @@ export function canvasRestyleSource(service,project,pageId){
   originalPath:reference.source?.sourceFilePath??imported?.source?.localPath??null,originalSha256:imported?.source?.sha256??image.sha256};
 }
 
-export async function canvasSourceContext(service,{projectId,pageId}){
+export async function canvasSourceContext(service,{projectId,pageId,pageName}){
  checkContext(service,projectId,pageId);
+ if(pageName!==undefined&&pageName!==null&&(!projectId||pageId||typeof pageName!=='string'||!pageName.trim()||pageName.length>120))
+  throw service.editError('请指定工程和完整界面名称。');
  if(!projectId)return {projectId:null,page:null,materialsDirectory:null};
  const project=await service.readCanvasProject(projectId);
- const page=pageId?service.pageFor(project,pageId):null;
+ let page=pageId?project.pages.find(item=>item.id===pageId):null;
+ if(pageId&&!page)throw service.editError('界面不属于指定工程，或该界面已不存在。',404);
+ if(pageName){
+  const matches=project.pages.filter(item=>item.name===pageName.trim());
+  if(matches.length!==1)throw service.editError(matches.length?'指定工程有多个同名界面，请指定界面标识。':'指定工程中未找到该界面，请核对完整界面名称。',matches.length?409:404);
+  page=matches[0];
+ }
  return {projectId,projectName:project.name,materialsDirectory:project.canvasMaterialsDirectory??null,
   page:page?{id:page.id,name:page.name,width:page.width,height:page.height,sourcePath:canvasPageInputPath(project,page.id),restyleSource:canvasRestyleSource(service,project,page.id)}:null};
 }

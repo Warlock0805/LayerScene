@@ -333,9 +333,72 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
  assert.notEqual(target.searchParams.get('canvas'),chooser.searchParams.get('canvas'));
  assert.equal(target.searchParams.get('projectId'),f.p.id);
  assert.equal(target.searchParams.get('pageId'),f.p.pages[0].id);
+ const embedded=await fetch(target,{headers:{'sec-fetch-site':'cross-site','sec-fetch-dest':'iframe'}});
+ assert.equal(embedded.status,403);
  assert.equal((await f.tool('layerscene_open_canvas',{pageId:f.p.pages[0].id})).isError,true);
  assert.equal((await f.tool('layerscene_open_canvas',{threadId:'another-thread'})).isError,true);
  assert.equal(f.envelopes.length,0);
+});
+
+test('正式画布入口按名称打开指定工程界面并拒绝其他工程的界面标识',async t=>{
+ const f=await fixture(t,{canvas:true});
+ const other=await f.call('/api/projects',{name:'另一个工程',width:128,height:128});
+ const named=await f.tool('layerscene_open_canvas',{projectName:f.p.name,pageName:f.p.pages[0].name});
+ assert.equal(named.isError,undefined,JSON.stringify(named));
+ const address=new URL(named.structuredContent.url);
+ assert.equal(address.searchParams.get('projectId'),f.p.id);
+ assert.equal(address.searchParams.get('pageId'),f.p.pages[0].id);
+ const mismatched=await f.tool('layerscene_open_canvas',{projectId:f.p.id,pageId:other.pages[0].id});
+ assert.equal(mismatched.isError,true);
+ assert.match(mismatched.content[0].text,/界面不属于指定工程/);
+ const duplicate=await f.call('/api/projects',{name:f.p.name,width:128,height:128});
+ assert.notEqual(duplicate.id,f.p.id);
+ const ambiguous=await f.tool('layerscene_open_canvas',{projectName:f.p.name});
+ assert.equal(ambiguous.isError,true);
+ assert.match(ambiguous.content[0].text,/多个同名工程/);
+});
+
+test('正式画布入口仅凭当前聊天提供的画布位置复用或恢复界面',async t=>{
+ const left=await fixture(t,{canvas:true});
+ const right=plugin(t,join(left.root,'scope.json'),{canvas:true});
+ const secondProject=await left.call('/api/projects',{name:'另一聊天的工程',width:128,height:128});
+ const detail=(await left.call(`/api/projects/${left.p.id}/pages`,{operationId:'detail',name:'第二个界面',width:128,height:128})).pages.at(-1);
+ const storage=new Map([['layerscene-last-project',secondProject.id]]);
+ const open=async url=>{
+  const editor=await openEditorPage({origin:url,storage});
+  t.after(()=>editor.dispose());
+  return editor;
+ };
+ const launch=async (peer,args={})=>{
+  const result=await peer.tool('layerscene_open_canvas',args);
+  assert.equal(result.isError,undefined,JSON.stringify(result));
+  return result.structuredContent.url;
+ };
+ const original=await launch(left,{projectId:left.p.id,pageId:left.p.pages[0].id});
+ const editor=await open(original);
+ await editor.$('#page-list').children.find(item=>item.dataset.pageId===detail.id).onclick();
+ assert.equal(new URL(editor.location.href).searchParams.get('pageId'),detail.id);
+ const rightUrl=await launch(right,{projectId:secondProject.id,pageId:secondProject.pages[0].id});
+ assert.equal((await open(rightUrl)).$('#project-title').textContent,secondProject.name);
+ assert.equal(await launch(left,{currentCanvasUrl:editor.location.href,recentCanvasUrl:rightUrl}),editor.location.href);
+ editor.dispose();
+ const restoredAddress=await launch(left,{recentCanvasUrl:original});
+ const unresolved=await left.tool('layerscene_canvas_context',{canvasUrl:restoredAddress});
+ assert.equal(unresolved.isError,true);
+ assert.match(unresolved.content[0].text,/等待画布恢复/);
+ const recoveredWithoutBrowserStorage=await openEditorPage({origin:restoredAddress});
+ t.after(()=>recoveredWithoutBrowserStorage.dispose());
+ assert.equal(recoveredWithoutBrowserStorage.location.searchParams.get('pageId'),left.p.pages[0].id);
+ const reopened=await open(await launch(left,{recentCanvasUrl:original}));
+ assert.equal(reopened.$('#project-title').textContent,left.p.name);
+ assert.equal(reopened.location.searchParams.get('pageId'),detail.id);
+ assert.equal((await open(await launch(right,{recentCanvasUrl:rightUrl}))).$('#project-title').textContent,secondProject.name);
+ assert.equal((await open(await launch(right))).$('#editor').hidden,true);
+ assert.equal((await open(await launch(right,{recentCanvasUrl:'http://example.test/?canvas='+randomUUID()}))).$('#editor').hidden,true);
+ const explicit=await launch(left,{projectId:secondProject.id,currentCanvasUrl:reopened.location.href});
+ assert.equal(new URL(explicit).searchParams.get('projectId'),secondProject.id);
+ await reopened.click('#home-button');
+ assert.equal((await open(await launch(left,{recentCanvasUrl:original}))).$('#editor').hidden,true);
 });
 
 test('叠境批次工作台从单张本机图片开始，另一聊天和重开的服务可读取原批次',async t=>{

@@ -113,8 +113,8 @@ test('批次工作台的原生面板把同一确认交给当前聊天并核对�
  await f.call(`${base}/style/approve`,{explorationId});
  const sent=[],frameMessages=[],errors=[];
  const child={postMessage:(message,origin)=>frameMessages.push({message,origin})};
- const frame={contentWindow:child},status={},fallback={},container={};
- const elements=new Map([['workbench',frame],['panel-status',status],['standalone',fallback],['panel-message',container]]);
+ const frame={contentWindow:child},status={},fallback={},container={},reuse={};
+ const elements=new Map([['workbench',frame],['panel-status',status],['standalone',fallback],['panel-message',container],['reuse',reuse]]);
  let listen;
  const receive=(data,source=parent,origin='https://codex.test')=>listen({data,source,origin});
  const parent={postMessage(message){
@@ -175,6 +175,89 @@ test('批次工作台的原生面板把同一确认交给当前聊天并核对�
  assert.equal(requests[1].kind,'visuals');
  assert.equal(requests[1].scope.items[0].sha256,second.version.sha256);
  assert.equal(requests[1].scope.reference.sha256,current.candidates[0].image.sha256);
+ assert.equal(f.envelopes.length,0);
+});
+
+const nativeReuseArchive=process.env.LAYERSCENE_TEST_COMPONENT_ARCHIVE;
+test('跨站画布不可嵌入时，原生面板仍可零额度确认、只派发一次并重读回执',{skip:!nativeReuseArchive},async t=>{
+ const f=await fixture(t,{canvas:true});
+ const filePath=join(nativeReuseArchive,'settings-confirm.png');
+ const opened=(await f.tool('layerscene_batch_workbench',{operationId:randomUUID(),files:[{filePath}],workingDirectory:f.root})).structuredContent;
+ const {id:batchId,items:[{id:itemId}]}=opened.batch;
+ const registration=await f.tool('layerscene_batch_resume',{batchId,input:{action:'register',kind:'list',itemId,
+  filePath:join(nativeReuseArchive,'settings-confirm(组件列表).md'),evidence:{materialsRoot:nativeReuseArchive,
+   outputDirectory:join(nativeReuseArchive,'settings-confirm切图'),confirmationPath:join(nativeReuseArchive,'batch-confirmation.json')}}});
+ assert.equal(registration.isError,undefined,JSON.stringify(registration.content));
+ const [{id:listEntryId}]=registration.structuredContent.workflow.entries;
+ const blocked=await fetch(opened.url,{headers:{'sec-fetch-site':'cross-site','sec-fetch-dest':'iframe'}});
+ assert.equal(blocked.status,403);
+ const {result:{contents:[resource]}}=await f.rpc('resources/read',{uri:'ui://layerscene/batch-workbench-v1.html'});
+ const sent=[],errors=[];
+ class Node{
+  constructor(tag,text=''){this.tag=tag;this.textContent=text;this.children=[];this.isConnected=true;}
+  append(...items){this.children.push(...items);}
+  replaceChildren(...items){for(const child of this.children)child.isConnected=false;this.children=items;}
+  find(match){return match(this)?this:this.children.map(child=>child.find(match)).find(Boolean);}
+ }
+ const wait=async predicate=>{
+  for(let attempt=0;attempt<400;attempt++){
+   if(errors.length)throw errors[0];
+   const result=predicate();if(result)return result;
+   await delay(15);
+  }
+  assert.fail('等待原生面板显示复用或回执超时');
+ };
+ function openPanel(){
+  const nodes=Object.fromEntries(['workbench','panel-status','standalone','panel-message','reuse'].map(id=>[id,new Node('div')]));
+  let listener,fallbackTimer;
+  const receive=(data)=>listener({data,source:parent,origin:'https://codex.test'});
+  const parent={postMessage(message){
+   if(!message.id)return;
+   (async()=>{
+    let result={};
+    if(message.method==='ui/initialize')result={hostCapabilities:{message:{text:{}}}};
+    if(message.method==='tools/call')result=await f.tool(message.params.name,message.params.arguments);
+    if(message.method==='ui/message')sent.push(message.params);
+    receive({jsonrpc:'2.0',id:message.id,result});
+   })().catch(error=>errors.push(error));
+  }};
+  vm.runInNewContext(resource.text.match(/<script>([\s\S]*)<\/script>/)[1],{
+   URL,clearTimeout,setTimeout(fn,ms){if(ms===4000){fallbackTimer=fn;return 0;}return setTimeout(fn,ms);},
+   window:{parent,addEventListener(_event,fn){listener=fn;}},
+   document:{getElementById:id=>nodes[id],createElement:tag=>new Node(tag)}
+  });
+  receive({jsonrpc:'2.0',method:'ui/notifications/tool-result',params:{structuredContent:opened}});
+  return {nodes,showFallback:()=>fallbackTimer()};
+ }
+ const read=await f.tool('layerscene_read_native_batch_reuse',{batchId});
+ const [{assets:[{name,...asset}]}]=read.structuredContent.pages;
+ assert.equal(name,'保存按钮底板');
+ const changed=await f.tool('layerscene_prepare_native_batch_reuse',{batchId,listEntryId,assets:[{...asset,sha256:'0'.repeat(64)}]});
+ assert.equal(changed.isError,true);
+ const panel=openPanel();
+ await delay(0);
+ panel.showFallback();
+ const button=await wait(()=>panel.nodes.reuse.find(node=>node.tag==='button'&&node.textContent==='确认并继续'));
+ assert.equal(button.disabled,false);
+ assert.equal(panel.nodes.workbench.hidden,true);
+ assert.ok(panel.nodes.reuse.find(node=>node.textContent.includes('新增生图 0 次')));
+ await Promise.all([button.onclick(),button.onclick()]);
+ assert.equal(sent.length,1);
+ assert.deepEqual(JSON.parse(JSON.stringify(sent[0]._meta)),{'openai/message':{target:'active',send:true}});
+ const receipt=JSON.parse(sent[0].content[0].text.match(/参数 (\{.+?\})。/)[1]);
+ await f.tool('layerscene_return_batch_execution',receipt);
+ const route=`/api/batch-workbench/${batchId}`;
+ const [request]=(await f.call(route+'/chat-execution')).requests;
+ assert.equal(request.scope.callLimit,0);
+ const reused=await f.tool('layerscene_batch_component_assets',{action:'claim',batchId,listEntryId,approvalId:request.approvalId});
+ assert.equal(reused.structuredContent.reused[0].sha256,asset.sha256);
+ const completed=await f.tool('layerscene_return_batch_execution',{...receipt,stage:'completed'});
+ assert.equal(completed.structuredContent.requests.length,1);
+ const reopened=openPanel();
+ await delay(0);
+ reopened.showFallback();
+ await wait(()=>reopened.nodes.reuse.find(node=>node.textContent===`原聊天已回接阶段结果 · ${receipt.requestId}`));
+ assert.equal(sent.length,1);
  assert.equal(f.envelopes.length,0);
 });
 

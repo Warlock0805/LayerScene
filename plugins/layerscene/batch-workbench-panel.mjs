@@ -5,7 +5,8 @@ export const batchWorkbenchPanelMetadata={ui:{resourceUri:batchWorkbenchPanelUri
 export const batchWorkbenchPanel={uri:batchWorkbenchPanelUri,name:'叠境批次工作台',mimeType:'text/html;profile=mcp-app'};
 
 const uuid={type:'string',pattern:'^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$'};
-const credential={requestId:uuid,authorization:{type:'string',pattern:'^[a-f0-9]{64}$'}};
+const digest={type:'string',pattern:'^[a-f0-9]{64}$'};
+const credential={requestId:uuid,authorization:digest};
 const schema=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
 
 function validate(args,input){
@@ -28,7 +29,14 @@ const host=schema({batchId:uuid,...credential,stage:{type:'string',enum:['accept
 const receipt=schema({batchId:uuid,...credential,stage:{type:'string',enum:['started','completed','failed']},reason:{type:'string',maxLength:2000}},
  ['batchId','requestId','authorization','stage']);
 
-export const batchWorkbenchExecutionTools=[
+const reuseRead=schema({batchId:uuid},['batchId']);
+const reuseTarget=schema({batchId:uuid,listEntryId:uuid},['batchId','listEntryId']);
+const reuseAsset=schema({componentId:{type:'string',pattern:'^C[0-9]{2,3}$'},artifactId:digest,sha256:digest},
+ ['componentId','artifactId','sha256']);
+const reusePrepare=schema({...reuseTarget.properties,assets:{type:'array',minItems:1,maxItems:200,items:reuseAsset}},
+ [...reuseTarget.required,'assets']);
+
+const executionTools=[
  [tool('layerscene_claim_batch_execution','从工作台确认领取一次任务。',claim,app),'claim'],
  [tool('layerscene_note_batch_execution','登记同一工作台任务的实际宿主结果。',host,app),'host'],
  [tool('layerscene_return_batch_execution','仅沿当前聊天收到的原工作台请求登记开始、实际完成或具体失败。',receipt),'receipt']
@@ -37,6 +45,40 @@ export const batchWorkbenchExecutionTools=[
  const {batchId,...body}=args;
  return api(`/api/batch-workbench/${batchId}/chat-execution/${action}`,body);
 }]);
+
+async function readReuse(_origin,args,api){
+ validate(args,reuseRead);
+ const {pages}=await api(`/api/batch-workbench/${args.batchId}/production`);
+ return {pages:pages.map(({name,listEntryId,members,execution,request})=>({
+  name,listEntryId,execution,reused:request?.reused?.length??0,
+  assets:members.filter(member=>member.reusable).map(member=>{
+   const asset=member.adopted??member.artifacts.find(asset=>asset.kind==='qualified'&&!member.decisions.some(decision=>
+    decision.artifactId===asset.id&&decision.verdict==='reject'));
+   return {componentId:member.id,name:member.name,artifactId:asset.id,sha256:asset.sha256};
+  })
+ })).filter(page=>page.assets.length||page.execution)};
+}
+
+async function prepareReuse(_origin,{batchId,listEntryId,assets,...extra},api){
+ validate({batchId,listEntryId,...extra},reuseTarget);
+ if(!Array.isArray(assets)||!assets.length||assets.length>200)throw new Error('请勾选要复用的审核 PNG。');
+ for(const asset of assets)validate(asset,reuseAsset);
+ const base=`/api/batch-workbench/${batchId}`;
+ const {entries}=await api(base+'/resume');
+ const entry=entries.find(entry=>entry.id===listEntryId&&entry.current&&entry.status==='confirmed');
+ if(!entry)throw new Error('请核对当前图版与组件清单。');
+ const {entries:updated}=await api(base+'/resume',{action:'confirm-review',entryId:listEntryId,
+  sha256:entry.artifact.sha256,sourceSha256:entry.basis.sha256,reviewVersion:entry.review.version,
+  componentIds:assets.map(asset=>asset.componentId),expectedAssets:assets,intent:'reuse',callLimit:0});
+ const approvalId=updated.find(entry=>entry.id===listEntryId).review.approval.id;
+ return api(base+'/production/dispatch',{listEntryId,approvalId});
+}
+
+export const batchWorkbenchExecutionTools=[...executionTools,
+ [{...tool('layerscene_read_native_batch_reuse','读取当前批次已审核的 PNG 和原生回执。',reuseRead,app),
+  annotations:{readOnlyHint:true}},readReuse],
+ [tool('layerscene_prepare_native_batch_reuse','确认复用所选审核 PNG，调用额度为 0。',reusePrepare,app),prepareReuse]
+];
 
 export async function readBatchWorkbenchPanel(origin){
  const html=await readFile(new URL('./batch-workbench-panel.html',import.meta.url),'utf8');

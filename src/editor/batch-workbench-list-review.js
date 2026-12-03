@@ -132,6 +132,9 @@ export async function confirmListReview(service,entry,input,resolveReuse){
   !['components','layout'].includes(endAt)||(reuseOnly?callLimit!==0||attemptPolicy!=null:
    !(first||attemptPolicy==='within-approved-retries')||!Number.isInteger(callLimit)||callLimit<1||callLimit>maximum))
   throw service.editError('请核对制作调用上限与停止条件。',409);
+ const assets=reuseOnly?await resolveReuse(chosen.map(row=>row.id)):undefined;
+ if(input.expectedAssets!==undefined&&(!reuseOnly||!isDeepStrictEqual(input.expectedAssets,assets)))
+  throw service.editError('原审核 PNG 已变化，请刷新并核对所选组件。',409);
  const stopConditions=listOnly?['list-reviewed']:reuseOnly?['scope-complete','reuse-unavailable']:
   ['scope-complete','call-limit','unknown-result',...(first?['first-failure']:['original-skill-stop'])];
  const phaseCallLimits=intent!=='production'?{}:{
@@ -141,7 +144,7 @@ export async function confirmListReview(service,entry,input,resolveReuse){
  const authorization={actor:'user',intent,sourcePath:entry.basis.path,sourceSha256:entry.basis.sha256,sourceVersionId:reviewSource(entry).id,
   listPath:entry.artifact.path,listSha256:entry.artifact.sha256,listVersion:review.listVersion,listEntryId:entry.id,
   componentIds:chosen.map(row=>row.id),componentCallLimits,callLimit:listOnly?0:callLimit,phaseCallLimits,stopConditions,
-  ...(reuseOnly?{endAt,assets:await resolveReuse(chosen.map(row=>row.id))}:{}),
+  ...(reuseOnly?{endAt,assets}:{}),
   ...(intent!=='production'?{}:{routingPolicy:'transparent-first-v3',attemptPolicy,endAt,
    members:chosen.map(row=>({row,observation:review.observations.find(item=>item.componentId===row.id)}))})};
  const {id,confirmedAt,observationVersion,...prior}=review.approval??{};

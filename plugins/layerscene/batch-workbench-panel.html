@@ -9,16 +9,23 @@
  #workbench{flex:1;border:0;width:100%;min-height:75vh}
  #panel-message{padding:8px 14px;font-size:13px}
  #panel-message a{margin-inline-start:10px}
+ #reuse{padding:0 14px 16px}
+ #reuse fieldset{margin-block:12px;border:1px solid GrayText}
+ #reuse label{display:block;margin:8px 0}
+ #reuse code{overflow-wrap:anywhere;font-size:11px}
+ #reuse button{margin:5px 8px 5px 0}
 </style>
 <body>
  <div id="panel-message"><span id="panel-status" role="status">正在连接工作台…</span><a id="standalone" target="_blank" rel="noopener">打开工作台</a></div>
+ <section id="reuse" hidden aria-label="复用已审核组件"></section>
  <iframe id="workbench" title="叠境批次工作台" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"></iframe>
  <script>
  const origin=/* 本机编辑器地址 */ null;
  const frame=document.getElementById('workbench'),status=document.getElementById('panel-status'),fallback=document.getElementById('standalone');
+ const reuse=document.getElementById('reuse'),reuseBusy=new Set();
  const pending=new Map(),running=new Set();
  const idPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
- let id=0,canSend=false,frameReady=false,activeUrl,startTimer;
+ let id=0,canSend=false,frameReady=false,activeUrl,startTimer,activeBatchId;
 
  function post(data){window.parent.postMessage({jsonrpc:'2.0',...data},'*');}
  function request(method,params){
@@ -44,17 +51,91 @@
   if(address.origin!==origin||address.pathname!=='/batch-workbench'||address.username||address.password)return;
   if(address.href===activeUrl)return;
   activeUrl=address.href;
+  activeBatchId=address.searchParams.get('batchId');
   frameReady=false;
+  reuse.hidden=true;
+  frame.hidden=false;
   fallback.href=activeUrl;
   clearTimeout(startTimer);
-  startTimer=setTimeout(()=>show('当前宿主未显示嵌入的工作台。'),4000);
+  startTimer=setTimeout(()=>{
+   frame.hidden=true;
+   show('可在这里复用已审核 PNG，打开工作台可查看完整批次。');
+   loadReuse();
+  },4000);
   frame.src=activeUrl;
  }
  function recognizeFrame(){
   if(!frameReady)return;
   if(!canSend){show('当前宿主未提供原生聊天消息能力。');return;}
   show('');
+  frame.hidden=false;
+  reuse.hidden=true;
   frame.contentWindow.postMessage({type:'layerscene/workbench-native-ready'},origin);
+ }
+ function element(tag,text){
+  const node=document.createElement(tag);
+  if(text)node.textContent=text;
+  return node;
+ }
+ const receiptLabels={
+  sending:'等待宿主确认',accepted:'等待原聊天回执',running:'原聊天正在处理',completed:'原聊天已回接阶段结果',
+  failed:'原聊天登记失败',rejected:'宿主拒绝发送',unknown:'请核对原发送结果'
+ };
+ async function loadReuse(){
+  const batchId=activeBatchId;
+  if(!idPattern.test(batchId??''))return;
+  reuse.hidden=false;
+  const refresh=element('button','刷新回执'),body=element('div');
+  refresh.onclick=loadReuse;
+  reuse.replaceChildren(element('h2','复用已审核组件'),refresh,body);
+  body.textContent='正在核对原审核 PNG…';
+  try{
+   const {pages}=await tool('layerscene_read_native_batch_reuse',{batchId});
+   if(batchId!==activeBatchId||!body.isConnected)return;
+   body.textContent='';
+   if(!pages.length)body.append(element('p','当前批次没有可直接复用的组件。'));
+   for(const page of pages){
+    const group=element('fieldset');
+    group.append(element('legend',page.name));
+    if(page.execution){
+     const {status,requestId,reason}=page.execution;
+     group.append(element('p',`${receiptLabels[status]} · ${requestId}`));
+     if(page.reused)group.append(element('p',`已复用 ${page.reused} 件审核通过的 PNG，新增生图 0 次。`));
+     if(reason)group.append(element('p',reason));
+    }else{
+     const summary=element('p'),confirmButton=element('button','确认并继续');
+     const choices=page.assets.map(({name,...asset})=>{
+      const checkbox=element('input'),label=element('label');
+      checkbox.type='checkbox';checkbox.checked=true;
+      label.append(checkbox,element('span',` ${asset.componentId} ${name} `),element('code',asset.sha256));
+      group.append(label);
+      return {checkbox,asset};
+     });
+     const selected=()=>choices.filter(({checkbox})=>checkbox.checked).map(({asset})=>asset);
+     function update(){
+      const count=selected().length;
+      summary.textContent=`复用 ${count} 件审核通过的 PNG，新增生图 0 次。`;
+      confirmButton.disabled=!canSend||!count;
+     }
+     for(const {checkbox} of choices)checkbox.onchange=update;
+     confirmButton.onclick=async()=>{
+      if(reuseBusy.has(page.listEntryId)||!canSend)return;
+      const assets=selected();
+      if(!assets.length)return;
+      reuseBusy.add(page.listEntryId);
+      try{
+       const {dispatch}=await tool('layerscene_prepare_native_batch_reuse',{batchId,listEntryId:page.listEntryId,assets});
+       await confirm(dispatch);
+       await loadReuse();
+      }catch(error){show(error.message);}
+      finally{reuseBusy.delete(page.listEntryId);}
+     };
+     update();
+     group.append(summary,confirmButton);
+    }
+    body.append(group);
+   }
+  }catch(error){body.textContent=error.message;}
  }
  async function confirm({batchId,kind,approvalId,listEntryId,afterAdoptionId}){
   if(!canSend||!['sample','visuals','component-production'].includes(kind)||!idPattern.test(batchId)||!idPattern.test(approvalId)||

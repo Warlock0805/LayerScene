@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cp,mkdir,mkdtemp,readFile,readdir,realpath,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,readdir,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {once} from 'node:events';
 import {createHash,randomUUID} from 'node:crypto';
 import {crc32,deflateSync} from 'node:zlib';
@@ -48,6 +48,24 @@ function plugin(t,scopePath,{canvas=false,timeoutMs=5000,script=resolve('plugins
  };
  return {rpc,tool,close};
 }
+
+test('插件缓存切换后，在运行的 MCP 进程仍可返回启动时的工作台面板',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-plugin-panel-cache-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const cached=join(root,'layerscene'),config=join(root,'canvas.json');
+ await cp(resolve('plugins/layerscene'),cached,{recursive:true});
+ await writeFile(config,JSON.stringify({mode:'canvas',origin:'http://127.0.0.1:4325/'}));
+ const connection=plugin(t,config,{canvas:true,script:join(cached,'server.mjs')});
+ const {result:{tools}}=await connection.rpc('tools/list');
+ const workbench=tools.find(tool=>tool.name==='layerscene_batch_workbench');
+ const panelFile=join(cached,'batch-workbench-panel.html');
+ await rename(panelFile,join(root,'previous-workbench-panel.html'));
+ const resource=await connection.rpc('resources/read',{uri:workbench._meta.ui.resourceUri});
+ assert.equal(resource.error,undefined,JSON.stringify(resource.error));
+ assert.match(resource.result.contents[0].text,/复用已审核组件/);
+ assert.deepEqual(resource.result.contents[0]._meta.ui.csp.frameDomains,['http://127.0.0.1:4325']);
+ await connection.close();
+});
 
 test('MCP 可在已保存批次登记单项既有成果并直达指定待核对版本',async t=>{
  const f=await fixture(t,{canvas:true});

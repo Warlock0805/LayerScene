@@ -448,6 +448,7 @@ async function call(name,args={},meta){
  return cleanRequest(value);
 }
 const panel=await readFile(new URL('./entry.html',import.meta.url),'utf8');
+const workbenchPanel=globalCanvas?await readBatchWorkbenchPanel(origin):null;
 async function panelResource(){
  if(globalCanvas)return readFile(new URL('./confirm-continue.html',import.meta.url),'utf8');
  if(!existingAssets)return panel;
@@ -479,7 +480,7 @@ async function dispatch(method,params={}){
    return {resources:globalCanvas?[batchWorkbenchPanel,...(confirmationFixture.length?[oldPanel]:[])]:[oldPanel]};
   }
   case 'resources/read':
-   if(globalCanvas&&params.uri===batchWorkbenchPanel.uri)return {contents:[await readBatchWorkbenchPanel(origin)]};
+   if(workbenchPanel&&params.uri===workbenchPanel.uri)return {contents:[workbenchPanel]};
    if(params.uri!==panelUri||globalCanvas&&!confirmationFixture.length)throw new Error('未知资源');
    return {contents:[{uri:panelUri,mimeType:'text/html;profile=mcp-app',text:await panelResource()}]};
   default:throw new Error('不支持此方法');

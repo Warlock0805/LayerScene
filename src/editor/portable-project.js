@@ -102,7 +102,10 @@ async function archiveIndex(s,id) {
 async function entryBytes(s,id,index,path,expected) {
  const key=pathKey(path), found=index.files.filter(f=>f.aliases?.some(a=>pathKey(a)===key));
  if(found.length!==1)fail(s,`历史依赖未保全或归属不唯一：${path}`);
- const f=found[0],local=join(s.directory(id),safePath(s,f.path));await noLinks(s,local);
+ return storedEntryBytes(s,id,found[0],expected);
+}
+async function storedEntryBytes(s,id,f,expected) {
+ const local=join(s.directory(id),safePath(s,f.path));await noLinks(s,local);
  const bytes=await readFile(local);
  if(digest(bytes)!==f.sha256 || expected && f.sha256!==expected)fail(s,`历史依赖摘要不符：${f.path}`);
  return bytes;
@@ -319,7 +322,7 @@ export async function recoveryStatus(s,id) {
  if(p.portableRecovery) {
   try {
    const index=await archiveIndex(s,id);
-   for(const f of index.files)try{await entryBytes(s,id,index,f.aliases[0],f.sha256);}catch(e){issues.push({kind:'dependency',path:f.path,message:e.message});}
+   for(const f of index.files)try{await storedEntryBytes(s,id,f);}catch(e){issues.push({kind:'dependency',path:f.path,message:e.message});}
    for(const q of index.qualifications)if(q.error)issues.push({kind:'qualification',versionId:q.versionId,message:q.error});
   }catch(e){issues.push({kind:'archive',message:e.message});}
  }

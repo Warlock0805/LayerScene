@@ -83,7 +83,8 @@ test('单独交付待补稿，迁移目录后用独立工程库打开、编辑�
  assert.equal(manifest.fonts[0].fontFamily,'serif');
  const archive=JSON.parse(await readFile(join(moved,delivered.directory,manifest.project.path),'utf8'));
  assert.equal(archive.source.directory,undefined);
- const {project:editable}=await consumer.ok('/api/project-import',{archive},201);
+ const {project:editable,recovery}=await consumer.ok('/api/project-import',{archive},201);
+ assert.deepEqual(recovery.issues,[]);
  const editableRoute=`/api/projects/${editable.id}`;
  const [image,text]=editable.pages[0].instances;
  assert.deepEqual(await consumer.ok(editableRoute+'/assets/'+image.versionId),original);
@@ -94,4 +95,10 @@ test('单独交付待补稿，迁移目录后用独立工程库打开、编辑�
  const reopened=await consumer.ok(editableRoute+'/open',{});
  assert.equal(reopened.pages[0].instances[0].x,20);
  assert.equal(reopened.pages[0].instances[1].content,'设置已编辑');
+ const referencePath=editable.referencePlanning.references[0].file;
+ await writeFile(join(root,'consumer-projects',editable.id,referencePath),solidPng(8,8));
+ const damaged=await consumer.ok(editableRoute+'/recovery-status');
+ assert.equal(damaged.issues.length,1);
+ assert.equal(damaged.issues[0].path,referencePath);
+ assert.match(damaged.issues[0].message,/摘要不符/);
 });

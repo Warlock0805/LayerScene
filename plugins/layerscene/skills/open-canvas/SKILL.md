@@ -50,16 +50,16 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复分层工�
 
 ## 观察组件和修订清单
 
-1. 用户要求识别当前页或修订右侧选中的组件时，获取右侧叠境画布的完整地址。用户可在「组件观察」选择原图、已选用视觉稿或返修稿，点观察框或组件列表，再点「复制定位」并将定位与修改意见发到聊天。没有核对到工程或组件时，根据用户给出的明确信息先定位，仍有歧义时请用户提供该定位。
+1. 用户要求识别当前页或修订右侧选中的组件时，获取右侧叠境画布的完整地址。在「组件观察」选择原图、已选用视觉稿或返修稿。点组件框可以定位清单行，点清单行可以返回对应框。选定图版后可用「复制组件分析指令」发到当前聊天。需要在聊天中说明单件问题时，可点选组件后「复制定位」。
 2. 用 `layerscene_component_observation` 的 `action:"prepare"` 和 `canvasUrl` 取得具体源图 `filePath` 和冻结 `target`。用户在聊天明确指定其他图片版本时，可附该版 `sourceVersionId`。修订已有清单前核对返回的 `list` 与 `component`，使用 `listStatus:"current"` 且 `listFileStatus:"verified"` 的当前清单。历史修订可查看。文件有外部改动时，先核对原任务与现有文件再处理。
-3. 加载 `black-white-pair-ui-assets`，直接核对返回的源图和实际局部。按原 skill 保存并校验源图同级的五列权威清单。修订同一份清单时，按原 skill 的实际旧修订序号保留原字节副本 `{清单文件名去掉扩展名}.rev-{旧修订序号}.md`，再保存新清单并校验。新清单首次修订的备份后缀为 `.rev-1.md`。填写真实观察框的原图像素坐标 `[左, 上, 右, 下]`、包含、排除和可核对的图像证据。位置待确认的成员保留在清单中，等观察后再登记坐标。普通文字分类为 `fixed`、`variable` 或 `uncertain`，艺术字绑定所属图片组件的编号。
+3. 加载 `black-white-pair-ui-assets`，直接核对返回的源图和实际局部。按原 skill 保存并校验源图同级的五列权威清单。画布「保存观察框」记录选定版本上的位置证据，「保存拆分修订」写入独立的五列清单修订。聊天修订五列内容时，按原 skill 的实际旧修订序号保留原字节副本 `{清单文件名去掉扩展名}.rev-{旧修订序号}.md`，再保存新清单并校验。填写实际核对的原图像素坐标 `[左, 上, 右, 下]`、包含、排除和图像证据。普通文字分类为 `fixed`、动态值为 `variable`、用途待核对为 `uncertain`，艺术字绑定图片组件编号。文字可提交实际查证的 `purpose`、`referenceBBox` 和 `evidence`。看不清的内容可用 `content:null` 标出。
 4. 用 `action:"publish"` 传入原 `target`、实际 `listPath`、清单原字节的 `listSha256`、`observations`、`ordinaryTexts` 和 `artworkTexts`。已登记清单的字节变化时一并传 `backupPath`。观察条目包含 `componentId`、`referenceBBox`、`includes`、`excludes`、`evidence`、`status:"observed"` 与 `observationMethod:"actual-image-review"`。需要给该修订提供画布地址时，可附发起时的 `canvasUrl` 获取完整地址。右侧正在查看同一图片版本的当前清单时会刷新。用户已切换时由原目标接收结果。
-5. 用户只要求识别并交付文件时，沿原 skill 保存并交付实际 `listPath`。需要预览时，用 `action:"preview"` 传实际源图 `filePath`、其原字节的 `sourceSha256`、已校验的 `listPath`、`listSha256` 和同样的观察及文字结果。可附当前 `canvasUrl`，使用首次打开的方式在右侧打开返回地址。预览可以下载原清单，返回时继续原画布。清单修订、制作范围确认和预算沿用原 skill。
+5. 工程页的清单可以选择「交付组件清单」确认，并下载所见修订原件。用户只要求识别并交付文件时，沿原 skill 保存并交付实际 `listPath`。需要预览时，用 `action:"preview"` 传实际源图 `filePath`、其原字节的 `sourceSha256`、已校验的 `listPath`、`listSha256` 和同样的观察及文字结果。可附当前 `canvasUrl`，使用首次打开的方式在右侧打开返回地址。预览可以下载原清单，返回后继续原画布。
 
 ## 制作组件并查看结果
 
-1. 根据当前右侧画布或用户给出的完整组件定位调用 `layerscene_component_production` 的 `action:"prepare"`。默认采用点选组件或所选清单的全部成员。仅在用户明确限定范围时传 `componentIds`。核对返回的具体图片、权威清单修订和成员。`target.authorityListPath` 是源图同级的权威清单，用于画布观察与后续修订。`target.listPath` 是权威清单目录下 `.layerscene-component-lists` 中按原字节冻结的本修订清单，用于原 skill 的确认与执行。
-2. 按 `black-white-pair-ui-assets` 核对局部、输出类型、制作方法和停止条件，沿原 skill 校验清单、确认实际范围和预算、冻结具体局部参考与单件规格。按整份清单制作时，用 `target.listPath` 生成原 skill 的确认回执并初始化。只制作部分成员时按已确认范围冻结派生五列清单，保持实际字段与顺序，仅按需重编号；确认回执包含 `target.listPath` 与实际运行清单的路径、摘要和同一修订。
+1. 工程页勾选一个或多个清单成员，在同页核对图版、清单修订、成员、制作范围和额度后冻结。「复用已审核 PNG」选定原批次，新增生图额度为零。用户发送对应继续指令后，调用 `layerscene_open_project_canvas_reuse`，传 `canvasUrl`、`batchId` 及本次 `reuseId`，在同一聊天展示原生确认。用户点击「确认并继续」后，沿原请求复用及回接。已有单范围继续指令可只提供 `canvasUrl` 和 `batchId`。
+2. 「制作组件 PNG」的继续指令带 `componentApproval` 定位。用原地址调用 `layerscene_component_production` 的 `action:"prepare"`，沿 `approval` 返回的成员、原观察、调用预算和停止条件执行。普通组件定位可使用点选项，或按用户明确限定的 `componentIds` 定位。`target.authorityListPath` 是同级权威清单，`target.listPath` 是 `.layerscene-component-lists` 中冻结原字节的本修订。制作时按 `black-white-pair-ui-assets` 核对实际局部、输出类型、单件视觉规格。冻结确认使用 `approval.id` 作为原 skill 的 `confirmation_id`，按 `approval.routingPolicy`、`callLimit`、`phaseCallLimits`、`componentCallLimits` 和 `stopConditions` 推进。只制作部分成员时冻结派生五列清单，保持实际字段与顺序，仅按需重编号。确认回执包含 `target.listPath` 与实际运行清单的路径、摘要和同一修订。
 3. 确认后使用原 skill 初始化图级切图目录。首次预留前调用 `action:"start"`，传入 `prepare` 的原 `target` 和实际 `outputDirectory`。保留返回的 `requestId`。可附原 `canvasUrl` 获取 `originalPageUrl`，用于回到具体图版、清单和成员。
 4. 实际派发、原返回保存、单件审核、交付及恢复沿用原 skill。原状态变化后用 `action:"sync"` 和 `requestId` 回接。返回未知或保存中断时，保存现有完整返回对象，沿同一 attempt 核对或恢复。旧请求继续使用原确认的路径。若原 skill 报该路径上的清单已变，可在 `sync` 查看能与该修订匹配的旧字节备份；核对原确认与当前素材后才能在原路径恢复续跑。右侧「组件观察」可看制作状态、候选、失败原因、备用中间图和经审核交付的原 PNG，也可点「刷新制作记录」。在其他界面继续时，结果仍回原界面的具体图版和清单修订。
 

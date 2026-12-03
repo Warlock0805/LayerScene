@@ -9,8 +9,11 @@ const componentId={type:'string',pattern:'^C[0-9]{2,3}$'};
 const nullable=schema=>({anyOf:[schema,{type:'null'}]});
 const path={type:'string',description:'本机文件的完整绝对路径'};
 const object=(properties,required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false});
-const target=object({projectId:id,pageId:id,sourceVersionId:id,sourceSha256:sha256,filePath:path,
- baseRevisionId:nullable(id),baseListSha256:nullable(sha256),componentId:nullable(componentId)});
+const targetFields={projectId:id,pageId:id,sourceVersionId:id,sourceSha256:sha256,filePath:path,
+ baseRevisionId:nullable(id),baseListSha256:nullable(sha256),componentId:nullable(componentId)};
+const target=object({...targetFields,baseObservationVersion:{type:'integer',minimum:0}},Object.keys(targetFields));
+const referenceBBox={type:'array',minItems:4,maxItems:4,items:{type:'integer'},description:'实际观察框的原图像素坐标 [左,上,右,下]，右下边界可等于原图尺寸'};
+const textObservation={content:nullable({type:'string'}),purpose:{type:'string'},referenceBBox,evidence:{type:'string'}};
 
 export const componentObservationTool={
  name:'layerscene_component_observation',
@@ -26,12 +29,12 @@ export const componentObservationTool={
   listSha256:{...sha256,description:'五列权威清单原字节 SHA-256'},
   backupPath:{...path,description:'原 skill 修订权威清单后保存的旧修订原字节备份路径'},
   observations:{type:'array',items:object({componentId,
-   referenceBBox:{type:'array',minItems:4,maxItems:4,items:{type:'integer'},description:'实际观察框的原图像素坐标 [左,上,右,下]，右下边界可等于原图尺寸'},
+   referenceBBox,
    includes:{type:'string'},excludes:{type:'string'},evidence:{type:'string',description:'实际查看原图得到的可核对观察依据'},
    observationMethod:{type:'string',const:'actual-image-review'},status:{type:'string',const:'observed'},
   }),description:'仅提交已核对位置的实际观察，尚无证据的清单成员不填观察'},
-  ordinaryTexts:{type:'array',items:object({content:{type:'string'},classification:{type:'string',enum:['fixed','variable','uncertain']}})},
-  artworkTexts:{type:'array',items:object({content:{type:'string'},componentId})}
+  ordinaryTexts:{type:'array',items:object({...textObservation,classification:{type:'string',enum:['fixed','variable','uncertain']}},['content','classification'])},
+  artworkTexts:{type:'array',items:object({...textObservation,componentId},['content','componentId'])}
  },['action']),
  annotations:{readOnlyHint:false,destructiveHint:false}
 };

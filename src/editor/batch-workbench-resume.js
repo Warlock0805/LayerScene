@@ -6,7 +6,7 @@ import {isAuthorityListPath,readRows} from './canvas-component-observation.js';
 import {imageLimit,imageName,localPath,readSource,sourceDirectory,textLimit,validId} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {visualPageState} from './page-state.js';
-import {confirmListReview,describeReviewRow,listReview,prepareBoundaryRevision,registeredReview,replaceAuthorityList,reviewVersion,
+import {confirmListReview,describeReviewRow,exclusiveRevision,listReview,prepareBoundaryRevision,registeredReview,replaceAuthorityList,reviewVersion,
  saveListObservation,saveListTexts,validateAuthorityRevision} from './batch-workbench-list-review.js';
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -22,15 +22,6 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
  const fail=(message,status=400)=>service.editError(message,status);
  const path=value=>localPath(service,value);
  const entryOf=(batch,id)=>batch.resume?.entries.find(entry=>entry.id===id);
- const revisions=new Map();
-
- async function exclusiveRevision(path,action){
-  const key=process.platform==='win32'?path.toLowerCase():path;
-  const current=(revisions.get(key)??Promise.resolve()).catch(()=>{}).then(action);
-  revisions.set(key,current);
-  try{return await current;}finally{if(revisions.get(key)===current)revisions.delete(key);}
- }
-
  async function file(value,limit,root){
   const filePath=path(value),bytes=await readSource(service,filePath,limit,root);
   return {file:{path:filePath,sha256:digest(bytes),byteLength:bytes.length},bytes};
@@ -336,9 +327,9 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
  async function saveTexts(record,input){
   return saveListTexts(service,await reviewTarget(record,input),input.ordinaryTexts);
  }
- async function approveReview(record,input,resolveReuse){
+ async function approveReview(record,input,resolveReuse,projectReuseId){
   const entry=await reviewTarget(record,input);
-  if(!await confirmListReview(service,entry,input,ids=>resolveReuse(record,entry,ids)))return false;
+  if(!await confirmListReview(service,entry,input,ids=>resolveReuse(record,entry,ids),projectReuseId))return false;
   record.resume.lists[listKey(entry.itemId,entry.basisId)]=entry.id;
   return true;
  }

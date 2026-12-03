@@ -72,6 +72,26 @@ test('制作聊天定位冻结选定图版、清单修订和组件，不生成�
  assert.deepEqual((await f.ok('/api/projects/'+f.projectId)).versions.length,1);
 });
 
+test('画布冻结的制作确认随原成员和额度传给制作聊天',async t=>{
+ const f=await fixture(t),sourceVersionId=f.canvas.searchParams.get('componentSource');
+ const {list,source}=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId:f.pageId,sourceVersionId});
+ await f.ok('/api/canvas/component-observation/confirm',{projectId:f.projectId,pageId:f.pageId,sourceVersionId,
+  sourceSha256:source.sha256,componentRevision:list.id,listSha256:list.listSha256,observationVersion:list.observationVersion,
+  componentIds:['C01'],intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure'});
+ const prepared=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId:f.pageId,sourceVersionId});
+ const [approval]=prepared.list.approvals;
+ f.canvas.searchParams.set('componentApproval',approval.id);
+ const ready=await f.plugin({action:'prepare',canvasUrl:f.canvas.href});
+ assert.equal(ready.target.approvalId,approval.id);
+ assert.deepEqual(ready.target.componentIds,['C01']);
+ assert.equal(ready.approval.callLimit,1);
+ assert.deepEqual(ready.approval.stopConditions,['scope-complete','call-limit','unknown-result','first-failure']);
+ await f.workflow('initialize',f.outputDirectory,ready.target.listPath);
+ const mismatch=await f.call('/api/canvas/component-production/start',{target:ready.target,outputDirectory:f.outputDirectory});
+ assert.equal(mismatch.status,409);
+ assert.match(mismatch.value.error,/冻结的制作确认/);
+});
+
 test('原 skill 在同级权威清单修订后仍沿原图片、确认和清单修订续跑',async t=>{
  const f=await fixture(t),started=await f.start(),{requestId}=started;
  const input=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId:f.pageId});

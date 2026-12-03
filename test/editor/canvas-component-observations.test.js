@@ -106,9 +106,12 @@ test('画布显示真观察框和待补充成员，点框后聊天定位可还�
  assert.equal(boxes[0].style.top,'5.625%');
  assert.equal(boxes[0].getAttribute('aria-label'),'C01 签到底板');
  assert.match(page.$('#canvas-observation-row-C02').children[0].textContent,/位置待补充/);
- assert.equal(page.$('#canvas-observation-ordinary').children[0].textContent,'1/7（可变）');
- assert.equal(page.$('#canvas-observation-artwork').children[0].textContent,'每日签到（C02）');
+ assert.match(page.$('#canvas-observation-ordinary').children[0].textContent,/1\/7（动态值）.*位置待核对/);
+ assert.match(page.$('#canvas-observation-artwork').children[0].textContent,/每日签到（艺术字，C02）.*边界待核对/);
  await boxes[0].onclick();
+ assert.equal(page.document.activeElement.id,'canvas-observation-select-C01');
+ await page.click('#canvas-observation-select-C01');
+ assert.equal(page.document.activeElement.id,'canvas-observation-box-C01');
  assert.equal(page.location.searchParams.get('componentSource'),prepared.target.sourceVersionId);
  assert.equal(page.location.searchParams.get('componentRevision'),publication.revisionId);
  assert.equal(page.location.searchParams.get('componentId'),'C01');
@@ -129,6 +132,110 @@ test('画布显示真观察框和待补充成员，点框后聊天定位可还�
  const revisionChoice=reopened.$('#canvas-observation-revision');
  revisionChoice.value=publication.revisionId;revisionChoice.onchange();
  assert.equal(reopened.document.querySelectorAll('.canvas-observation-box')[0].style.left,'5%');
+});
+
+test('工程页移动观察框后保留同一张图的五列清单及修订',async t=>{
+ const f=await fixture(t),prepared=await f.prepare();
+ const initial=await f.publish({target:prepared.target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[panels]});
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({canvas:randomUUID(),projectId:f.projectId,pageId:f.pageId});
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ await page.click('#canvas-component-observations');
+ await page.click('#canvas-observation-box-C01');
+ const box=page.$('#canvas-observation-box-C01');
+ box.onpointerdown({button:0,pointerId:1,clientX:120,clientY:160});
+ box.onpointermove({pointerId:1,clientX:210,clientY:160});
+ box.onpointerup();
+ assert.equal(page.$('#canvas-observation-left').value,'36');
+ await page.click('#canvas-observation-save-position');
+ assert.equal(page.$('#canvas-observation-box-C01').style.left,'15%');
+ const {list}=await f.prepare();
+ assert.equal(list.id,initial.revisionId);
+ assert.equal(list.version,1);
+ assert.deepEqual(list.observations[0].referenceBBox,[36,9,124,86]);
+ assert.deepEqual(await readFile(f.listPath,'utf8'),f.markdown);
+ const correction=await f.prepare();
+ const result=await f.publish({target:correction.target,listPath:f.listPath,listSha256:sha256(f.markdown),
+  observations:[{...panels,referenceBBox:[42,9,130,86]}]});
+ assert.equal(result.revisionId,initial.revisionId);
+ assert.deepEqual((await f.prepare()).list.observations[0].referenceBBox,[42,9,130,86]);
+});
+
+test('工程页修改拆分边界后采用新修订，原清单和旧观察仍可查看',async t=>{
+ const f=await fixture(t),prepared=await f.prepare();
+ const initial=await f.publish({target:prepared.target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[panels],...texts});
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({canvas:randomUUID(),projectId:f.projectId,pageId:f.pageId});
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ await page.click('#canvas-component-observations');
+ await page.click('#canvas-observation-box-C01');
+ page.$('#canvas-observation-includes').value='底板、边框、底边纹样';
+ page.$('#canvas-observation-excludes').value='数字和独立标题';
+ await page.click('#canvas-observation-save-boundaries');
+ const current=await f.prepare();
+ assert.equal(current.list.version,2,page.$('#canvas-observation-edit-status').textContent);
+ assert.notEqual(current.list.id,initial.revisionId);
+ assert.equal(page.location.searchParams.get('componentRevision'),current.list.id);
+ assert.match(page.$('#canvas-observation-includes').value,/底边纹样/);
+ assert.deepEqual(current.list.observations[0].referenceBBox,[12,9,100,86]);
+ assert.equal(current.list.observations[0].includes,'底板、边框、底边纹样');
+ assert.match(await readFile(f.listPath,'utf8'),/包含底板、边框、底边纹样，排除数字和独立标题/);
+ const older=await f.prepare({componentRevision:initial.revisionId});
+ assert.equal(older.listStatus,'historical');
+ assert.deepEqual(await readFile(older.list.filePath,'utf8'),f.markdown);
+ assert.equal(older.list.observations[0].includes,'底板和连续边框');
+ const choice=page.$('#canvas-observation-revision');
+ choice.value=initial.revisionId;choice.onchange();
+ assert.equal(page.$('#canvas-observation-edit').hidden,true);
+});
+
+test('工程页保留字样用途并指出缺失的文字证据',async t=>{
+ const f=await fixture(t),prepared=await f.prepare();
+ const labelled={ordinaryTexts:[
+  {content:'领取',classification:'fixed',purpose:'按钮文案',referenceBBox:[30,60,100,85],evidence:'实际按钮文字'},
+  {content:'1/7',classification:'variable',purpose:'签到进度'},
+  {content:null,classification:'uncertain'}
+ ],artworkTexts:[{content:'每日签到',componentId:'C02',purpose:'装饰标题'}]};
+ await f.publish({target:prepared.target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[panels],...labelled});
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({canvas:randomUUID(),projectId:f.projectId,pageId:f.pageId});
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ await page.click('#canvas-component-observations');
+ const [fixed,dynamic,missing]=page.$('#canvas-observation-ordinary').children;
+ assert.match(fixed.textContent,/领取（普通文字）.*按钮文案/);
+ assert.doesNotMatch(fixed.textContent,/待核对/);
+ assert.match(dynamic.textContent,/1\/7（动态值）.*签到进度.*位置待核对/);
+ assert.match(missing.textContent,/内容待核对/);
+ assert.match(page.$('#canvas-observation-artwork').children[0].textContent,/每日签到（艺术字，C02）.*装饰标题.*边界待核对/);
+});
+
+test('工程页逐件冻结实际成员，清单交付可以下载原文件且无需生图',async t=>{
+ const f=await fixture(t),prepared=await f.prepare();
+ const initial=await f.publish({target:prepared.target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[panels]});
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({canvas:randomUUID(),projectId:f.projectId,pageId:f.pageId});
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ await page.click('#canvas-component-observations');
+ const choice=page.$('#canvas-observation-member-C02');
+ assert.ok(choice);
+ choice.checked=false;choice.onchange();
+ const scope=page.$('#canvas-observation-scope');
+ assert.match(scope.textContent,/C01 签到底板/);
+ assert.doesNotMatch(scope.textContent,/C02/);
+ await page.click('#canvas-observation-confirm');
+ assert.match(page.$('#canvas-observation-confirm-status').textContent,/已确认.*组件清单.*新增生图 0 次/);
+ const download=page.$('#canvas-observation-download').href;
+ assert.deepEqual(await f.call(download),Buffer.from(f.markdown));
+ const review=await f.prepare();
+ assert.equal(review.list.id,initial.revisionId);
+ assert.equal(review.list.approvals[0].intent,'list-only');
+ assert.deepEqual(review.list.approvals[0].componentIds,['C01']);
+ assert.equal(review.list.approvals[0].callLimit,0);
+ await page.click('#canvas-observation-confirm');
+ assert.equal((await f.prepare()).list.approvals.length,1);
+ const reopened=await openEditorPage({origin:page.location.href});t.after(()=>reopened.dispose());
+ if(reopened.$('#canvas-component-review').hidden)await reopened.click('#canvas-component-observations');
+ assert.match(reopened.$('#canvas-observation-approvals').children[0].textContent,/清单第 1 版.*C01 签到底板.*新增生图 0 次/);
 });
 
 test('文件任务临时预览源图与实际观察并下载原清单，返回既有界面',async t=>{

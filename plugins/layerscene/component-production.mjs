@@ -15,7 +15,7 @@ export const componentProductionTool={
   canvasUrl:{type:'string',description:'从当前右侧组件观察复制的完整定位'},
   componentIds:{...componentIds,description:'仅在用户明确指定范围时填写，默认使用画布点选成员或所选修订全部成员'},
   target:{type:'object',additionalProperties:false,required:Object.keys(scopeFields),properties:{...scopeFields,
-   authorityListPath:{...path,description:'画布观察与后续修订使用的源图同级权威清单路径'}},description:'prepare 返回的原目标'},
+   authorityListPath:{...path,description:'画布观察与后续修订使用的源图同级权威清单路径'},approvalId:id},description:'prepare 返回的原目标'},
   outputDirectory:{...path,description:'经原 skill 初始化的图级切图目录，包含 two-stage-contract.json'},
   requestId:{...sha256,description:'start 返回的原请求标识'}
  }},
@@ -31,8 +31,9 @@ export async function useComponentProduction(origin,{action,canvasUrl,...input},
   const {url,projectId,pageId}=canvas;
   if(!projectId||!pageId||url.searchParams.has('canvasPreview'))
    throw new Error('请定位当前右侧画布中用于制作的工程和界面。');
-  Object.assign(input,{projectId,pageId,sourceVersionId:url.searchParams.get('componentSource'),
-   componentRevision:url.searchParams.get('componentRevision'),componentId:input.componentIds===undefined?url.searchParams.get('componentId'):null});
+  const componentApproval=url.searchParams.get('componentApproval');
+  Object.assign(input,{projectId,pageId,sourceVersionId:url.searchParams.get('componentSource'),componentApproval,
+   componentRevision:url.searchParams.get('componentRevision'),componentId:!componentApproval&&input.componentIds===undefined?url.searchParams.get('componentId'):null});
  }
  await ensureCanvasEditor(origin);
  const result=await api('/api/canvas/component-production/'+action,input,{},AbortSignal.timeout(45000));
@@ -40,7 +41,7 @@ export async function useComponentProduction(origin,{action,canvasUrl,...input},
  const {target}=result,url=new URL(origin);
  const selectors={canvas:canvas.url.searchParams.get('canvas'),projectId:target.projectId,pageId:target.pageId,
   componentSource:target.sourceVersionId,componentRevision:target.revisionId,
-  componentId:target.componentIds.length===1?target.componentIds[0]:null};
+  componentId:target.componentIds.length===1?target.componentIds[0]:null,componentApproval:target.approvalId};
  for(const [key,value] of Object.entries(selectors))if(value)url.searchParams.set(key,value);
  return {...result,originalPageUrl:url.href};
 }

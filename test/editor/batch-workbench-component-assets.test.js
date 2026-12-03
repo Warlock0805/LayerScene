@@ -139,6 +139,90 @@ test('成组授权使用同一原契约和真实预留额度，未知结果重�
  assert.equal(stopped.members.find(row=>row.id==='C03').status,'missing');
 });
 
+test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成一次零额复用',async t=>{
+ const f=await fixture(t),item=f.batch.items[0];
+ let entry=await f.register(item,f.listPath,undefined,positions);
+ const componentIds=['C02','C03'];
+ entry=await f.approve(entry,'production',componentIds,2);
+ const approval={listEntryId:entry.id,approvalId:entry.review.approval.id};
+ const operate=(action,input={})=>f.ok(`${f.production}/${action}`,{...approval,...input});
+ await operate('dispatch');
+ const {request}=await operate('claim');
+ const fields=['subject','geometry','appearance','details','exclusions','completion','effects'];
+ await operate('initialize',{specs:componentIds.map(componentId=>({componentId,effectsKind:'none',
+  visualSpec:Object.fromEntries(fields.map(key=>[key,'受控夹具观察 · '+key])),
+  fallback:{background:'black',reason:'用于受控夹具的底色'}}))});
+ const normalize=value=>Array.isArray(value)?value.map(normalize):value&&typeof value==='object'?
+  Object.fromEntries(Object.keys(value).sort().map(key=>[key,normalize(value[key])])):value;
+ const contract=JSON.parse(await readFile(join(request.outputDirectory,'two-stage-contract.json'),'utf8'));
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ for(const [index,componentId] of componentIds.entries()){
+  const {step}=await operate('advance');
+  assert.equal(step.componentId,componentId);
+  const original={image_url:'data:image/png;base64,'+png.toString('base64')};
+  const raw=join(request.inputDirectory,'returns',componentId+'.json');
+  await writeFile(raw,JSON.stringify(original));
+  const attempt={component_id:componentId,phase:'direct',attempt_id:step.prepared.attempt_id};
+  await operate('accept',{arguments:{...attempt,result_json_path:raw,expected_result_fingerprint:sha(JSON.stringify(original)),
+   expected_image_sha256:sha(png),forwarded:true}});
+  const identity=contract.component_identities[`C0${index+1}`];
+  const checks=keys=>Object.fromEntries(keys.map(key=>[key,{status:'pass',observed:'受控夹具只验原账本回接'}]));
+  await operate('commit',{arguments:{...attempt,review_note:{schema:'single-component-review-v1',
+   identity_review:{status:'pass',reviewer:'受控回归夹具',candidate_sha256:sha(png),identity_sha256:sha(JSON.stringify(normalize(identity))),
+    checks:checks(fields),transparency:checks(['light_background','dark_background','holes_edges'])},
+   output:{mode:'透明PNG',status:'pass',details:'受控夹具透明边缘'}}}});
+ }
+ const canvas=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:f.filePath,createProject:true});
+ const {projectId,pageId}=canvas,observation='/api/canvas/component-observation';
+ const prepared=await f.ok(observation+'/prepare',{projectId,pageId});
+ const {revisionId}=await f.ok(observation+'/publish',{target:prepared.target,listPath:f.listPath,listSha256:sha(list)});
+ const legacy=`/api/batch-workbench/${f.batch.id}/project-canvas-reuse`;
+ const {target:{sourceVersionId}}=prepared;
+ await f.ok(legacy,{projectId,pageId,sourceVersionId,listEntryId:entry.id,componentIds:['C02']});
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId});
+ const editor=await openEditorPage({origin:url.href});t.after(()=>editor.dispose());
+ await editor.click('#canvas-component-observations');
+ const unselected=editor.$('#canvas-observation-member-C01');unselected.checked=false;unselected.onchange();
+ const intent=editor.$('#canvas-observation-intent');intent.value='reuse';await intent.onchange();
+ assert.match(editor.$('#canvas-observation-scope').textContent,/C02 返回图标.*C03 确认图标.*新增生图 0 次/);
+ assert.equal(editor.$('#canvas-observation-confirm').disabled,false,editor.$('#canvas-observation-confirm-status').textContent);
+ await editor.click('#canvas-observation-confirm');
+ const {list:updated}=await f.ok(observation+'/prepare',{projectId,pageId});
+ const [frozen]=updated.approvals;
+ assert.ok(frozen,editor.$('#canvas-observation-confirm-status').textContent);
+ const {reuseId}=frozen;
+ assert.ok(reuseId,editor.$('#canvas-observation-confirm-status').textContent);
+ assert.deepEqual(frozen.componentIds,componentIds);
+ assert.equal(frozen.callLimit,0);
+ assert.equal(frozen.listEntryId,revisionId);
+ const chat=`/api/batch-workbench/${f.batch.id}/chat-execution`;
+ assert.equal((await f.ok(chat)).requests.length,0);
+ const scope={projectId,pageId,reuseId};
+ const view=await f.ok(legacy+'?'+new URLSearchParams(scope));
+ assert.deepEqual(view.assets.map(({componentId,sha256})=>[componentId,sha256]),componentIds.map(id=>[id,sha(png)]));
+ assert.equal(view.target.revisionId,revisionId);
+ const config=join(f.root,'project-reuse-plugin.json');
+ await writeFile(config,JSON.stringify({origin:f.origin,mode:'canvas'}));
+ const {stdout}=await exec(process.execPath,[pluginEntry,'--canvas-config',config,'--call',JSON.stringify({
+  name:'layerscene_open_project_canvas_reuse',arguments:{canvasUrl:url.href,batchId:f.batch.id,reuseId}
+ })],{windowsHide:true});
+ assert.deepEqual(JSON.parse(stdout).projectReuse,view);
+ assert.equal((await f.ok(legacy+'?'+new URLSearchParams({projectId,pageId}))).assets.length,1);
+ const results=await Promise.all([f.ok(legacy+'/confirm',scope),f.ok(legacy+'/confirm',scope)]);
+ assert.equal(results.filter(result=>result.dispatch).length,1);
+ const issued=results.find(result=>result.dispatch);
+ const {requestId,authorization}=issued.dispatch;
+ await f.ok(chat+'/receipt',{requestId,authorization,stage:'started'});
+ const adoption=await f.ok(f.production+'/claim',{listEntryId:entry.id,approvalId:issued.receipt.approvalId,requestId,authorization});
+ assert.deepEqual(adoption.reused.map(({sha256})=>sha256),[sha(png),sha(png)]);
+ await f.ok(chat+'/receipt',{requestId,authorization,stage:'completed'});
+ const reopened=await f.ok(legacy+'?'+new URLSearchParams(scope));
+ assert.equal(reopened.receipt.status,'completed');
+ assert.equal(reopened.callLimit,0);
+ assert.deepEqual(reopened.receipt.evidence.assetSha256,[sha(png),sha(png)]);
+});
+
 const archive=process.env.LAYERSCENE_TEST_COMPONENT_ARCHIVE;
 test('美术交付从真实批次导出确认页和待补稿，独立打开后可以保存图层与文字', {
  skip:!archive||process.env.LAYERSCENE_TEST_ART_DELIVERY_BROWSER!=='1',

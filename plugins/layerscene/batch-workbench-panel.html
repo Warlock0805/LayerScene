@@ -93,7 +93,7 @@
   clearTimeout(startTimer);
   frame.hidden=true;
   activeUrl=address.href;
-  activeProject={scope:{batchId,projectId,pageId},view,confirming:false,reading:false};
+  activeProject={scope:{batchId,projectId,pageId,...(idPattern.test(view.reuseId)?{reuseId:view.reuseId}:{})},view,confirming:false,reading:false};
   show('');
   renderProjectReuse(activeProject);
  }

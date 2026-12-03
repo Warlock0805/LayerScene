@@ -34,8 +34,8 @@ const receipt=schema({batchId:uuid,...credential,stage:{type:'string',enum:['sta
  ['batchId','requestId','authorization','stage']);
 
 const reuseRead=schema({batchId:uuid},['batchId']);
-const projectReuseOpen=schema({batchId:uuid,canvasUrl:{type:'string'}},['canvasUrl']);
-const projectReuseTarget=schema({batchId:uuid,projectId:uuid,pageId:uuid},['batchId','projectId','pageId']);
+const projectReuseOpen=schema({batchId:uuid,reuseId:uuid,canvasUrl:{type:'string'}},['canvasUrl']);
+const projectReuseTarget=schema({batchId:uuid,projectId:uuid,pageId:uuid,reuseId:uuid},['batchId','projectId','pageId']);
 const reuseTarget=schema({batchId:uuid,listEntryId:uuid},['batchId','listEntryId']);
 const reuseAsset=schema({componentId:{type:'string',pattern:'^C[0-9]{2,3}$'},artifactId:digest,sha256:digest},
  ['componentId','artifactId','sha256']);
@@ -71,8 +71,8 @@ async function readReuse(_origin,args,api){
 
 async function readProjectReuse(_origin,args,api){
  validate(args,projectReuseTarget);
- const {batchId,projectId,pageId}=args;
- return api(`/api/batch-workbench/${batchId}/project-canvas-reuse?`+new URLSearchParams({projectId,pageId}));
+ const {batchId,...target}=args;
+ return api(`/api/batch-workbench/${batchId}/project-canvas-reuse?`+new URLSearchParams(target));
 }
 
 async function openProjectReuse(origin,args,api){
@@ -80,11 +80,12 @@ async function openProjectReuse(origin,args,api){
  const {url,projectId,pageId}=canvasTarget(origin,args.canvasUrl);
  if(url.searchParams.has('canvasPreview')||!projectId||!pageId)throw new Error('请先在右侧叠境画布确定原工程界面。');
  let projectReuse;
- if(args.batchId)projectReuse=await readProjectReuse(origin,{batchId:args.batchId,projectId,pageId},api);
+ if(args.batchId)projectReuse=await readProjectReuse(origin,{batchId:args.batchId,projectId,pageId,...(args.reuseId?{reuseId:args.reuseId}:{})},api);
  else{
   const {records}=await api('/api/canvas/project-reuse?'+new URLSearchParams({projectId,pageId}));
-  if(records.length!==1)throw new Error(records.length?'当前界面有多条登记，请在画布选择要打开的批次。':'当前界面暂无已登记的复用范围。');
-  [projectReuse]=records;
+  const matching=args.reuseId?records.filter(value=>value.reuseId===args.reuseId):records;
+  if(matching.length!==1)throw new Error(matching.length?'当前界面有多条登记，请在画布选择要打开的范围。':'当前界面暂无已登记的复用范围。');
+  [projectReuse]=matching;
  }
  return {url:url.href,projectReuse};
 }

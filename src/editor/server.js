@@ -1739,7 +1739,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/canvas/skill-results/link'&&req.method==='POST')return send(200,await canvasSkillResults.link(body));
       if(url.pathname==='/api/canvas/materials-directory'&&req.method==='POST')return send(200,await rememberCanvasMaterialsDirectory(service,body));
       if(url.pathname==='/api/canvas/preview'&&req.method==='POST')return send(200,await canvasFilePreviews.create(body));
-      const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview)$/);
+      const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview|save-position|revise-boundaries|confirm|download|reuse-choices)$/);
       const componentBatches=url.pathname.match(/^\/api\/canvas\/component-batches\/(state|prepare|start|sync)$/);
       if(componentBatches&&req.method==='GET'&&componentBatches[1]==='state')
         return send(200,await canvasComponentBatches.state(Object.fromEntries(url.searchParams)));
@@ -1763,6 +1763,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const [,action]=componentObservation,input=Object.fromEntries(url.searchParams);
         if(req.method==='GET'&&action==='state')return send(200,await canvasComponents.state(input));
         if(req.method==='GET'&&action==='image'){const {bytes,mime}=await canvasComponents.image(input);return send(200,bytes,mime);}
+        if(req.method==='GET'&&action==='download'){
+          const {bytes,name}=await canvasComponents.download(input);
+          res.setHeader('Content-Disposition',`attachment; filename="components.md"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g,char=>'%'+char.charCodeAt(0).toString(16))}`);
+          return send(200,bytes,'text/markdown; charset=utf-8');
+        }
+        if(req.method==='GET'&&action==='reuse-choices')return send(200,await projectCanvasReuse.choices(input));
+        if(req.method==='POST'&&action==='save-position')return send(200,await canvasComponents.savePosition(body));
+        if(req.method==='POST'&&action==='revise-boundaries')return send(200,await canvasComponents.reviseBoundaries(body,canvasComponentProduction.validateList));
+        if(req.method==='POST'&&action==='confirm')return send(200,await canvasComponents.confirm(body,projectCanvasReuse.reserve));
         if(req.method==='POST'&&['prepare','publish','preview'].includes(action))return send(200,await canvasComponents[action](body));
       }
       const canvasPreview=url.pathname.match(/^\/api\/canvas\/preview\/([^/]+)(?:\/(image|list))?$/);

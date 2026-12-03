@@ -173,6 +173,7 @@
       <div class="canvas-observation-controls">
         <label>聊天定位<input id="canvas-observation-address" type="text" readonly></label>
         <button id="canvas-observation-copy" type="button">复制定位</button>
+        <button id="canvas-observation-analyze" type="button" hidden>复制组件分析指令</button>
         <button id="canvas-production-refresh" type="button" disabled>刷新制作记录</button>
       </div>
       <p id="canvas-observation-copy-status" role="status"></p>
@@ -184,6 +185,26 @@
       <p id="canvas-assembly-status" role="status"></p>
       <p id="canvas-production-status" role="status"></p>
       <p id="canvas-observation-path" class="canvas-observation-path"></p>
+      <a id="canvas-observation-download" hidden>下载五列清单</a>
+      <fieldset id="canvas-observation-edit" hidden>
+        <legend id="canvas-observation-edit-title">观察框</legend>
+        <div class="canvas-observation-controls">
+          <label>左（原图 px）<input id="canvas-observation-left" type="number" min="0" step="1"></label>
+          <label>上（原图 px）<input id="canvas-observation-top" type="number" min="0" step="1"></label>
+          <label>宽（原图 px）<input id="canvas-observation-width" type="number" min="1" step="1"></label>
+          <label>高（原图 px）<input id="canvas-observation-height" type="number" min="1" step="1"></label>
+        </div>
+        <div class="canvas-observation-controls">
+          <label>位置观察依据<input id="canvas-observation-evidence" type="text" maxlength="1000"></label>
+          <button id="canvas-observation-save-position" type="button">保存观察框</button>
+        </div>
+        <div class="canvas-observation-controls">
+          <label>拆分包含<input id="canvas-observation-includes" type="text" maxlength="450"></label>
+          <label>拆分排除<input id="canvas-observation-excludes" type="text" maxlength="450"></label>
+          <button id="canvas-observation-save-boundaries" type="button">保存拆分修订</button>
+        </div>
+        <p id="canvas-observation-edit-status" role="status"></p>
+      </fieldset>
       <div id="canvas-observation" class="canvas-observation-content">
         <div id="canvas-observation-picture" class="canvas-observation-picture" hidden>
           <img id="canvas-observation-image" alt="" draggable="false">
@@ -193,6 +214,24 @@
         <section id="canvas-observation-ordinary-section" hidden><h3>普通文字</h3><ul id="canvas-observation-ordinary"></ul></section>
         <section id="canvas-observation-artwork-section" hidden><h3>艺术字</h3><ul id="canvas-observation-artwork"></ul></section>
       </div>
+      <section id="canvas-observation-confirmation" hidden>
+        <h3>确认组件清单范围</h3>
+        <p id="canvas-observation-confirm-basis" class="canvas-observation-path"></p>
+        <p id="canvas-observation-scope"></p>
+        <div id="canvas-observation-confirm-controls" class="canvas-observation-controls">
+          <label>确认后继续<select id="canvas-observation-intent">
+            <option value="list-only">交付组件清单</option><option value="reuse">复用已审核 PNG</option><option value="production">制作组件 PNG</option>
+          </select></label>
+          <label id="canvas-observation-reuse-field" hidden>原批次与审核范围<select id="canvas-observation-reuse-choice"></select></label>
+          <label id="canvas-observation-limit-field" hidden>新增生图上限<input id="canvas-observation-limit" type="number" min="1" step="1" value="1"></label>
+          <label id="canvas-observation-stop-field" hidden>停止条件<select id="canvas-observation-stop">
+            <option value="stop-on-first-failure">首次制作失败即停</option><option value="within-approved-retries">额度内按原技能处理失败</option>
+          </select></label>
+          <button id="canvas-observation-confirm" type="button">确认范围</button>
+        </div>
+        <p id="canvas-observation-confirm-status" role="status"></p>
+        <div id="canvas-observation-approvals"></div>
+      </section>
     </section>
     <div id="workspace-images"><section id="workflow-preview" aria-label="当前界面视觉稿版本" hidden></section><div id="workflow-preview-resize" role="separator" aria-orientation="horizontal" aria-label="调整版本预览与画布高度" aria-controls="workflow-preview viewport" tabindex="0" title="按住分隔线，上下拖动调整高度"></div><div id="viewport"><div id="stage-area"><div id="stage"><div id="empty-stage">添加文字或导入 PNG 图片</div></div></div></div></div>
   </section>

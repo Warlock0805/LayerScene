@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {lstat,open,realpath,rm,stat} from 'node:fs/promises';
+import {lstat,open,readdir,realpath,rm,stat} from 'node:fs/promises';
 import {basename,extname,isAbsolute,join,normalize,relative,resolve,sep} from 'node:path';
-import {canvasPageInputPath,canvasPageSources,pageSourceImage} from './page-state.js';
+import {canvasPageInputPath,canvasPageSources,canvasRelocatedSource,pageSourceImage} from './page-state.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {checkedBusinessState} from './batch-image-import.js';
 
@@ -69,6 +69,25 @@ export async function sourceDirectory(service,value){
  }
 }
 
+export async function folderImages(service,path,recursive,{allowEmpty=false}={}){
+ const directory=await sourceDirectory(service,path),locations=[directory],files=[];
+ for(const location of locations){
+  let entries;
+  try{entries=await readdir(location,{withFileTypes:true});}
+  catch(error){throw service.editError(`无法读取素材目录「${location}」：${error.code??error.message}`);}
+  entries.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'));
+  for(const entry of entries){
+   const filePath=join(location,entry.name);
+   if(recursive&&entry.isDirectory())locations.push(filePath);
+   if(!entry.isFile()||!imageName.test(entry.name))continue;
+   files.push({filePath,name:entry.name,relativePath:relative(directory,filePath).split(sep).join('/')});
+   if(files.length>500)throw service.editError('本次范围内有超过 500 张图片，请缩小范围后重试');
+  }
+ }
+ if(!allowEmpty&&!files.length)throw service.editError('本次范围内没有 PNG、JPG/JPEG 或 WebP 图片');
+ return {directory,files};
+}
+
 export async function saveAttachment(service,directory,name,bytes){
  const extension=extname(name),stem=name.slice(0,-extension.length);
  for(let index=1;index<=1000;index++){
@@ -105,9 +124,12 @@ export function canvasRestyleSource(service,project,pageId){
  if(!image)return null;
  if(image.kind==='asset')return {...image,path:join(service.directory(project.id),'assets',`${image.id}.png`)};
  const reference=project.referencePlanning.references.find(item=>item.id===image.id);
- const imported=project.imageImport?.batches.flatMap(batch=>batch.items).find(item=>item.referenceId===image.id);
+ const batch=project.imageImport?.batches.find(batch=>batch.items.some(item=>item.referenceId===image.id));
+ const imported=batch?.items.find(item=>item.referenceId===image.id);
+ const relocated=imported&&canvasRelocatedSource(project,batch.id,imported.id);
  return {...image,path:resolve(service.directory(project.id),reference.file),candidateId:reference.source?.candidateId??null,
-  originalPath:reference.source?.sourceFilePath??imported?.source?.localPath??null,originalSha256:imported?.source?.sha256??image.sha256};
+  originalPath:relocated?relocated.verifiedPath??null:reference.source?.sourceFilePath??imported?.source?.localPath??null,
+  originalSha256:imported?.source?.sha256??image.sha256};
 }
 
 export async function canvasSourceContext(service,{projectId,pageId,pageName}){

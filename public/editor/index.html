@@ -71,9 +71,24 @@
   <p id="canvas-batch-scope"></p>
   <p id="canvas-batch-summary"></p>
   <p id="canvas-batch-feedback" role="status"></p>
+  <label id="canvas-batch-folder-ranges" hidden>素材目录导入记录<select id="canvas-batch-folder-history"></select></label>
+  <section id="canvas-batch-relocation" aria-label="素材目录迁移" hidden>
+   <button id="canvas-batch-relocate-toggle" type="button" aria-expanded="false" aria-controls="canvas-batch-relocate-fields">重新定位素材目录</button>
+   <div id="canvas-batch-relocate-fields" hidden>
+    <label>新素材目录绝对路径<input id="canvas-batch-relocate-directory" type="text"></label>
+    <button id="canvas-batch-relocate-preview" type="button">核对新目录</button>
+    <p id="canvas-batch-relocate-summary" role="status"></p>
+    <ul id="canvas-batch-relocate-items"></ul>
+    <button id="canvas-batch-relocate-confirm" type="button" class="primary" hidden>确认新目录</button>
+   </div>
+  </section>
   <label id="canvas-batch-retry-location" hidden>重试使用的附件目录<input id="canvas-batch-retry-directory" type="text" placeholder="留空使用批次的原目录"></label>
   <ol id="canvas-batch-items"></ol>
-  <section id="canvas-batch-pending" hidden><h3>待纳入的目录图片</h3><ul id="canvas-batch-pending-items"></ul></section>
+  <section id="canvas-batch-pending" hidden>
+   <h3>待纳入的目录图片</h3>
+   <ul id="canvas-batch-pending-items"></ul>
+   <button id="canvas-batch-include-selected" type="button" hidden>核对所选新增图片</button>
+  </section>
   <section id="canvas-batch-export" aria-label="批量导出" hidden>
    <div class="modal-actions">
     <button id="canvas-batch-export-all" type="button">全选可用界面</button>

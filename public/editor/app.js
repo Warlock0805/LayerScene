@@ -728,8 +728,12 @@ function renderCanvasMaterials(page){
  state.hidden=!page.businessState;state.textContent=page.businessState?`业务状态 · ${page.businessState}`:'';
  const paths=canvasPageSources(project,page.id);
  sources.hidden=!paths.length;
- sources.replaceChildren(...paths.map(({filePath,sourcePath,sha256})=>{
-  const item=document.createElement('li');item.textContent=`${filePath}${sourcePath===filePath?'':`（聊天原件 ${sourcePath}）`} · SHA-256 ${sha256}`;return item;
+ sources.replaceChildren(...paths.map(({filePath,sourcePath,sha256,originalPath,candidatePath,availability})=>{
+  const item=document.createElement('li');
+  const status={missing:'原文件缺失',changed:'原文件已变化',unreadable:'原文件无法读取',unverified:'缺少原文件摘要'};
+  item.textContent=originalPath?`${filePath??candidatePath}（${status[availability]??'迁移时摘要一致'} · 原登记 ${originalPath}） · SHA-256 ${sha256}`:
+   `${filePath}${sourcePath===filePath?'':`（聊天原件 ${sourcePath}）`} · SHA-256 ${sha256}`;
+  return item;
  }));
 }
 $('#canvas-materials-save').onclick=async()=>{

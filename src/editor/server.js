@@ -60,6 +60,7 @@ import {createCanvasComponentBatches} from './canvas-component-batches.js';
 import {createCanvasAssembly} from './canvas-assembly.js';
 import {createCanvasBatchLayout} from './canvas-batch-layout.js';
 import {createCanvasBatchImages} from './canvas-batch-images.js';
+import {createCanvasMaterialRelocation} from './canvas-material-relocation.js';
 import {createBatchWorkbench} from './batch-workbench.js';
 import {createBatchWorkbenchExecution} from './batch-workbench-execution.js';
 import {createProjectCanvasReuse} from './project-canvas-reuse.js';
@@ -92,6 +93,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasComponentProduction=createCanvasComponentProduction(service,canvasComponents,componentProductionSkillDirectory);
   const canvasAssembly=createCanvasAssembly(service,canvasComponents,canvasComponentProduction);
   const canvasBatchImages=createCanvasBatchImages(service);
+  const canvasMaterialRelocation=createCanvasMaterialRelocation(service);
   const canvasRestyles=createCanvasRestyles(service,canvasFilePreviews);
   const canvasSkillResults=createCanvasSkillResults(service,canvasComponents,canvasComponentProduction,canvasRestyles);
   const canvasBatchRestyles=createCanvasBatchRestyles(service,canvasRestyles,canvasBatchImages);
@@ -1685,10 +1687,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname==='/api/canvas/single-image'&&req.method==='POST')return send(200,await importSingleCanvasImage(service,body));
       if(url.pathname==='/api/canvas/image-batches/prepare'&&req.method==='POST')return send(200,await canvasBatchImages.prepare(body));
-      const canvasBatchEntry=url.pathname.match(/^\/api\/canvas\/image-batches\/([^/]+)(?:\/(start|retry))?$/);
+      const canvasBatchEntry=url.pathname.match(/^\/api\/canvas\/image-batches\/([^/]+)(?:\/(start|retry|relocate-preview|relocate))?$/);
       if(canvasBatchEntry){
         const [,operationId,action]=canvasBatchEntry;
         if(!action&&req.method==='GET')return send(200,await canvasBatchImages.state({operationId,projectId:url.searchParams.get('projectId')}));
+        if(action==='relocate-preview'&&req.method==='POST')return send(200,await canvasMaterialRelocation.preview({...body,operationId}));
+        if(action==='relocate'&&req.method==='POST')return send(200,await canvasMaterialRelocation.relocate({...body,operationId}));
         if(action&&req.method==='POST')return send(200,await canvasBatchImages[action]({...body,operationId}));
       }
       const workbenchStyle=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/style(?:\/(propose|approve|begin|return|revise|review|lock|sync))?$/);

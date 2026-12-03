@@ -371,23 +371,38 @@ export function latestPageSourceReference(project,pageId) {
   (!ref.source.canvasLayer||layers.some(layer=>layer.sourceImage?.referenceId===ref.id||
    layer.type==='image'&&layer.versionId===ref.source.versionId&&(!ref.source.layerId||layer.id===ref.source.layerId))));
 }
+export function canvasMaterialRelocation(project,batchId) {
+ return project.imageImport?.materialRelocations?.findLast(record=>record.batchIds.includes(batchId));
+}
+export function canvasRelocatedSource(project,batchId,itemId) {
+ return canvasMaterialRelocation(project,batchId)?.items.find(item=>item.batchId===batchId&&item.id===itemId);
+}
 export function canvasPageInputPath(project,pageId) {
+ let alternative=null;
  for(const batch of project.imageImport?.batches??[]){
-  const item=batch.items.find(item=>item.status==='imported'&&item.pageId===pageId&&item.source?.localPath);
-  if(item)return item.source.localPath;
+  for(const item of batch.items){
+   if((item.pageId??item.duplicateOf?.pageId)!==pageId)continue;
+   const relocated=canvasRelocatedSource(project,batch.id,item.id);
+   const path=relocated?relocated.verifiedPath:item.source?.localPath;
+   if(path&&item.status==='imported')return path;
+   alternative??=relocated?.verifiedPath;
+  }
  }
- return null;
+ return alternative??null;
 }
 export function canvasPageSources(project,pageId) {
  const sources=new Map();
  for(const batch of project.imageImport?.batches??[]){
   for(const item of batch.items){
    if((item.pageId??item.duplicateOf?.pageId)!==pageId)continue;
-   const filePath=item.source?.localPath??item.filePath;
-   if(!filePath)continue;
-   const sourcePath=batch.input?.canvasIntake?.entries.find(entry=>entry.id===item.id)?.sourcePath??batch.input?.canvasSource?.sourcePath??filePath;
+   const originalPath=item.source?.localPath??item.filePath;
+   if(!originalPath)continue;
+   const relocated=canvasRelocatedSource(project,batch.id,item.id);
+   const filePath=relocated?relocated.verifiedPath??null:originalPath;
+   const sourcePath=batch.input?.canvasIntake?.entries.find(entry=>entry.id===item.id)?.sourcePath??batch.input?.canvasSource?.sourcePath??originalPath;
    const sha256=item.source?.sha256??item.sha256;
-   sources.set(JSON.stringify([sourcePath,filePath,sha256]),{name:item.name,sourcePath,filePath,sha256});
+   sources.set(JSON.stringify([sourcePath,filePath,sha256]),{name:item.name,sourcePath,filePath,sha256,
+    ...(relocated?{originalPath,candidatePath:relocated.candidatePath,availability:relocated.availability,relocationId:relocated.relocationId}:{})});
   }
  }
  return [...sources.values()];

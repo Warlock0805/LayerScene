@@ -6,7 +6,7 @@ import {imageLimit,imageName,localPath,readSource,textLimit} from './canvas-sour
 import {rebaseObservations,validateAnnotations,validateObservations} from './component-observations.js';
 import {confirmListReview,describeReviewRow,exclusiveRevision,prepareBoundaryRevision,replaceAuthorityList,validateAuthorityRevision,validLayerOrder,validObservedTextStyle} from './batch-workbench-list-review.js';
 import {decodeImportImage} from './import-image-decode.js';
-import {canvasPageInputPath,latestPageSourceReference,pageSourceImage,visualPageState} from './page-state.js';
+import {canvasPageInputPath,canvasVerifiedInputHistory,latestPageSourceReference,pageSourceImage,visualPageState} from './page-state.js';
 
 import {readRows} from './component-list-file.js';
 export {readRows} from './component-list-file.js';
@@ -118,8 +118,10 @@ export function createCanvasComponentObservation(service,previews){
   if(digest(bytes)!==sourceSha256)throw invalid('源图内容已经变化，请核对原图片版本后重试',409);
   return bytes;
  }
- async function sourceInput(projectId,source,requested){
-  const paths=new Set([source.external,requested&&source.originalExternal,join(service.directory(projectId),source.file)].filter(Boolean));
+ async function sourceInput(project,pageId,source,requested){
+  const previousPaths=requested&&source.originalExternal?
+   [source.originalExternal,...canvasVerifiedInputHistory(project,pageId,source.sha256)]:[];
+  const paths=new Set([source.external,join(service.directory(project.id),source.file),...previousPaths].filter(Boolean));
   let failure;
   for(const path of paths){
    try{
@@ -185,7 +187,7 @@ export function createCanvasComponentObservation(service,previews){
    if(!current||source.sha256!==sourceSha256||current.id!==componentRevision||current.listSha256!==listSha256||
     (current.observationVersion??0)!==observationVersion)
     throw invalid('图片版本、清单或观察记录已变化，请重新打开当前修订核对。',409);
-   const filePath=await sourceInput(projectId,source);
+   const filePath=await sourceInput(project,page.id,source);
    if(current.pendingBoundary&&current.pendingBoundary.request!==boundaryRequest)
     throw invalid('这份清单已有待恢复的拆分修订，请先重试原修订。',409);
    if(!current.pendingBoundary&&digest(await readSource(service,current.listPath,textLimit))!==listSha256)
@@ -332,7 +334,7 @@ export function createCanvasComponentObservation(service,previews){
    if(input.componentRevision&&!selected)throw invalid('这份清单修订不属于所选图片版本',409);
    const component=selected?.rows.find(row=>row.id===input.componentId)??null;
    if(input.componentId&&!component)throw invalid('选中组件已变化，请核对画布中的具体清单和成员',409);
-   const filePath=await sourceInput(project.id,source);
+   const filePath=await sourceInput(project,page.id,source);
    const list=visibleList(selected);
    const listStatus=selected?(selected===latest?'current':'historical'):'not-registered';
    const listFileStatus=list?await readSource(service,list.filePath,textLimit).then(bytes=>digest(bytes)===list.listSha256?'verified':'changed').catch(()=>'unavailable'):null;
@@ -381,7 +383,7 @@ export function createCanvasComponentObservation(service,previews){
     await service.open(projectId,{onlyIfClosed:true});
     const {project,source}=await scope(target);
     if(source.id!==sourceVersionId||source.sha256!==sourceSha256)throw invalid('源图已变化，请核对原图片版本',409);
-    const filePath=await sourceInput(projectId,source,localPath(service,target.filePath));
+    const filePath=await sourceInput(project,pageId,source,localPath(service,target.filePath));
     const records=listState(project,pageId,source),latest=records.at(-1)??null;
     const previous=baseRevisionId?records.find(record=>record.id===baseRevisionId&&record.listSha256===baseListSha256):null;
     if(baseRevisionId&&!previous||target.componentId&&!previous?.rows.some(row=>row.id===target.componentId))throw invalid('修订发起时的清单或组件不属于该图片版本',409);

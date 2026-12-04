@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -121,6 +121,14 @@ test('搬移后新的组件分析在已核实的原图同级发布清单，旧�
  const continued=await f.ok(base+'/prepare',target);
  assert.equal(continued.authorityListPath,listPath);
  assert.equal(continued.listFileStatus,'verified');
+ const secondDirectory=f.destination+'再次登记';
+ await cp(f.destination,secondDirectory,{recursive:true});
+ const again=await f.ok(f.batch+'/relocate-preview',{projectId:f.projectId,directory:secondDirectory});
+ await f.ok(f.batch+'/relocate',{projectId:f.projectId,relocationId:again.id});
+ assert.equal((await f.ok(base+'/prepare',target)).filePath,join(secondDirectory,'原图.png'));
+ const originalReceipt=await f.ok(base+'/publish',{target:continued.target,listPath,listSha256});
+ assert.equal(originalReceipt.revisionId,result.revisionId);
+ assert.equal(originalReceipt.filePath,listPath);
 });
 
 test('画布核对目录变化并仅导入勾选的新增图，原批次仍可逐页定位',async t=>{

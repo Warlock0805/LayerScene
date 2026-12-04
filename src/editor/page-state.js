@@ -377,6 +377,11 @@ export function canvasMaterialRelocation(project,batchId) {
 export function canvasRelocatedSource(project,batchId,itemId) {
  return canvasMaterialRelocation(project,batchId)?.items.find(item=>item.batchId===batchId&&item.id===itemId);
 }
+export function canvasVerifiedInputHistory(project,pageId,sha256) {
+ return (project.imageImport?.materialRelocations??[]).flatMap(record=>record.items)
+  .filter(item=>item.pageId===pageId&&item.sha256===sha256&&item.verifiedPath)
+  .map(item=>item.verifiedPath);
+}
 export function canvasPageInputPath(project,pageId) {
  let alternative=null;
  for(const batch of project.imageImport?.batches??[]){

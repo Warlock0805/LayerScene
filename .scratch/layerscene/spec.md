@@ -4,7 +4,7 @@ Status: ready-for-agent
 
 Resolution: completed
 
-唯一功能入口、统一界面和明确提交的增量要求以[唯一入口与统一界面规格](../workspace-unification/spec.md)为准，该增量待实施。与旧入口组织、首页起点及自动衔接描述冲突时采用新规格，既有能力与数据保护继续有效。
+唯一功能入口、统一界面和明确提交的增量已验收，实施依据和完成记录见[唯一入口与统一界面规格及任务](../workspace-unification/README.md)。原工程画布的打开、审核和双交付见[工程画布工作流](../spec-ticket-applicability.md#工程画布工作流)。
 
 工作流与组件自动化的增量要求以[工作流与组件自动化规格](../workflow-alignment/spec.md)为准，覆盖创作入口、步骤组织、提前保存风格、随附组件工作流、任务并发与制作经验复用。其他既有行为继续遵循本文。
 

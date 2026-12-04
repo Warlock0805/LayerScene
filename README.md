@@ -6,16 +6,17 @@
 
 - [产品规格](.scratch/layerscene/spec.md)：问题、解决方案、用户故事、实现决策及测试边界。
 - [规格与任务适用关系](.scratch/spec-ticket-applicability.md)：当前需求、被替代任务、待验收范围及执行前沿。
-- [产品与实施计划](docs/product-plan.md)：目标、已确认边界、工作流与实施顺序。
+- [工程画布使用手册](docs/editor.md#工程画布中的审核返修和交付)：从原工程完成复用确认、审核、适配和双交付。
+- [叠境 Codex 插件](plugins/layerscene/README.md)：打开原工程画布、导入本机素材及恢复回执。
 - [验收清单](docs/acceptance.md)：消息接入、生成、编辑、复用、导出及恢复的预期行为。
-- [需求决策树](docs/decision-tree.md)：已确认决策、技术验证项和分支归属。
 - [领域术语](CONTEXT.md)：组件、实例、风格与参考的统一含义。
-- [网页输入接入验证](docs/integration-validation.md)：提交至 Codex 聊天的候选路径与实测要求。
 - [文字与美术分离](docs/adr/0001-editable-ui-text.md)。
 - [组件实例绑定素材版本](docs/adr/0002-component-instance-versions.md)。
 - [修改整体外观](docs/scene-visuals.md)：保留当前页面内容与布局，审阅所选素材的新增范围、比较采用并恢复版本。
 - [连续分层创作](docs/continuous-creation.md)：采用视觉依据、实际组件卡片、原批准复用及基于真实交付观察的自动装配。
 - [重新设计界面](docs/scene-redesign.md)：冻结原内容、独立探索、确认布局与清单、采用及恢复分层版本。
+
+历史资料包括[初版产品与实施计划](docs/product-plan.md)、[需求决策树](docs/decision-tree.md)和[早期网页输入接入验证](docs/integration-validation.md)。
 
 ## 当前能力
 
@@ -23,7 +24,7 @@
 
 支持原始组件、整屏预览和布局导出，以及完整本地工程备份与恢复。组件制作规则及执行资源随工具提供，可在组件面板检查和准备运行依赖，用户无需另行安装组件 skill。Codex 业务按工程及规划、界面编辑角色路由，图片制作使用内置能力；真实调用须按明确范围及预算执行。详见[组件制作](docs/component-generation.md)。
 
-顶部提供“连接设置”和工程内“项目与聊天”。未绑定工程可选择“稍后绑定，先本地编辑”；使用 Codex 时由一个工程主聊天协调界面设计与组件制作。可以接入当前聊天，或从编辑器准备新主聊天、选择已有聊天，经原生身份核验并保存后承接已确认任务。空闲唤醒、关闭视图后继续及宿主重开后的原任务恢复分别核对，图片调用仍须明确范围和预算。使用方式及真实验收见[当前聊天接入](docs/current-session.md)与[专项矩阵](.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)。原分职责聊天及手动预填连接作为兼容路径保留，其独立验收状态见[用户连接与独立使用](.scratch/portable-codex-connection/README.md)。
+在 Codex 聊天中选中「@叠境」打开原工程画布。审核、装配、画幅适配与正式双交付在对应工程界面完成。顶部「更多」提供「Codex 连接设置」和「项目与聊天」。未绑定工程可选择「稍后绑定，先本地编辑」。每个工程通过一个主聊天协调界面设计与组件制作，核验身份并保存绑定后承接已确认任务。使用方式及真实验收见[当前聊天接入](docs/current-session.md)与[专项矩阵](.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)。兼容路径见[用户连接与独立使用](.scratch/portable-codex-connection/README.md)。
 
 仓库包含源码、文档和测试。本地 UI 工程、生成素材、运行数据及认证配置保存在本机，不随源码仓库交付；需要迁移创作成果时，使用编辑器的完整工程备份功能。
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -97,6 +97,30 @@ test('迁移前确认摘要和业务状态，迁移后重开同一界面和工�
  await f.restart();
  const continued=await f.ok(f.projectPath+'/open',{});
  assert.equal(continued.pages.find(page=>page.id===raw.pageId).instances.find(layer=>layer.id===textLayer.id).content,'重开后继续编辑');
+});
+
+test('搬移后新的组件分析在已核实的原图同级发布清单，旧请求继续核对冻结路径',async t=>{
+ const f=await fixture(t),base='/api/canvas/component-observation';
+ const target={projectId:f.projectId,pageId:f.members['原图.png'].pageId};
+ const original=await f.ok(base+'/prepare',target);
+ const markdown='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 底板 | 活动底板 | 透明PNG | panel |\n';
+ const listSha256=createHash('sha256').update(markdown).digest('hex');
+ await f.move();
+ const preview=await f.ok(f.batch+'/relocate-preview',{projectId:f.projectId,directory:f.destination});
+ await f.ok(f.batch+'/relocate',{projectId:f.projectId,relocationId:preview.id});
+ await f.restart();
+ const listPath=join(f.destination,'原图(组件列表).md');
+ await writeFile(listPath,markdown);
+ assert.equal((await f.request(base+'/publish',{target:original.target,listPath,listSha256})).status,409);
+ const fresh=await f.ok(base+'/prepare',target);
+ assert.equal(fresh.filePath,join(f.destination,'原图.png'));
+ assert.equal(fresh.source.id,original.source.id);
+ assert.equal(fresh.source.sha256,original.source.sha256);
+ const result=await f.ok(base+'/publish',{target:fresh.target,listPath,listSha256});
+ assert.equal(result.filePath,listPath);
+ const continued=await f.ok(base+'/prepare',target);
+ assert.equal(continued.authorityListPath,listPath);
+ assert.equal(continued.listFileStatus,'verified');
 });
 
 test('画布核对目录变化并仅导入勾选的新增图，原批次仍可逐页定位',async t=>{

@@ -208,6 +208,11 @@ test('经确认的两种业务状态提供稳定层、替换、增删和各自�
   [[pageIds[0],'可领取'],[pageIds[1],'已领取']]);
  assert.equal(projectFamily.states[1].delta.shared.length,2);
  assert.equal(projectFamily.states[1].delta.replaced.length,1);
+ const copiedLayout=await load(packageResult.program.directory,projectFamily.states[0].layout);
+ assert.deepEqual(copiedLayout.layers.map(layer=>layer.name),['返回','官阶','宝箱','红点']);
+ const rewardLayer=copiedLayout.layers.find(layer=>layer.name==='宝箱'),marker=copiedLayout.layers.find(layer=>layer.name==='红点');
+ assert.ok(marker.x<rewardLayer.x+rewardLayer.width&&marker.y<rewardLayer.y+rewardLayer.height);
+ assert.ok(marker.z>rewardLayer.z);
 });
 
 test('显式部分交付区分确认、预览与未纳入，适配定稿另存并保留旧包',async t=>{

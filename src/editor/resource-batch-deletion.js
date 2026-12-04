@@ -5,6 +5,7 @@ import {unlink} from 'node:fs/promises';
 import {checkedPurgeFile, purgeResourceDetails, purgeDependencies} from './resource-purge.js';
 import {pendingResourceWork} from './resource-presence.js';
 import {visualSourceName} from './page-state.js';
+import {restorationResourceReferences} from './project-restoration-review.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const clone=value=>structuredClone(value);
@@ -23,6 +24,7 @@ export async function previewResourceBatch(s,id,input){
  selection(s,input);const p=s.current(id),{kind,mode,resourceIds}=input;
  if(input.revision!==p.revision)throw s.editError('工程已更新，请重新打开批量删除并核对范围',409);
  const blockers=[],warnings=[],members=[],files=[];
+ const history=mode==='purge'&&kind!=='page'&&await restorationResourceReferences(s,p);
  const retry=pending(p,kind,resourceIds);
  const sameRetry=retry&&retry.input.mode===mode&&isDeepStrictEqual(retry.input.resourceIds,resourceIds);
  if(retry&&!sameRetry)blockers.push('所选条目有尚未完成的批量清理，请先按原范围重试');
@@ -42,7 +44,7 @@ export async function previewResourceBatch(s,id,input){
   if(mode==='delete'&&kind==='page'){const reason=pageDeletionBlocker(p,resourceId);if(reason)blockers.push('“'+name+'”：'+reason);}
   if(mode==='purge'){
    if(p.resourcePurges?.some(r=>r.kind===kind&&r.resourceId===resourceId&&r.state==='removing'))blockers.push('“'+name+'”：单项清理尚未完成，请先按原范围重试');
-   const deps=purgeDependencies(p,kind,resourceId,file,file?resolve(s.directory(id),file):null);
+   const deps=purgeDependencies(p,kind,resourceId,file,file?resolve(s.directory(id),file):null,history);
    blockers.push(...deps.blockers.map(message=>'“'+name+'”：'+message));warnings.push(...deps.warnings.map(message=>'“'+name+'”：'+message));
    if(file){const result=await checkedPurgeFile(s,id,file);if(result&&!files.some(f=>f.file===file))files.push({file,sha256:result.sha256});}
   }
@@ -88,11 +90,12 @@ export async function deleteResourceBatch(s,id,input){
  await s.save(id);
  try{
   const revision=p.revision;
+  const restorations=kind!=='page'&&await restorationResourceReferences(s,p);
   const unchanged=()=>{if(s.current(id)!==p||p.revision!==revision)throw s.editError('清理期间工程已更新，请核对原范围后重试',409);};
   for(const member of record.members){
    const {item,file}=purgeResourceDetails(s,p,kind,member.resourceId);
    if(file!==member.file||hash(item)!==member.itemDigest)throw s.editError('“'+member.name+'”已变化，停止清理',409);
-   const deps=purgeDependencies(p,kind,member.resourceId,file,file?resolve(s.directory(id),file):null);
+   const deps=purgeDependencies(p,kind,member.resourceId,file,file?resolve(s.directory(id),file):null,restorations);
    if(deps.blockers.length)throw s.editError('“'+member.name+'”：'+deps.blockers.join('；'),409);
   }
   for(const entry of record.files){const current=await checkedPurgeFile(s,id,entry.file);if(current&&current.sha256!==entry.sha256)throw s.editError('原图已变化，保留文件并停止清理',409);}

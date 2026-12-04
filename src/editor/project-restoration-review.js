@@ -24,11 +24,34 @@ const suffixes={'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp','tex
 const mediaType=file=>({'.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'}[extname(file).toLowerCase()]??'image/png');
 const visualLayer=({id,versionId,version,componentId,componentDefinition,outputType,sourceImage,...layer},groupId,sha256)=>
  ({...layer,groupId:groupId??undefined,sha256});
+const reviewRoot=(service,id)=>join(service.directory(id),'restoration-review');
+const reviewDirectory=(service,id,pageId)=>join(reviewRoot(service,id),pageId);
+
+async function readHistory(directory){
+ const entries=await readdir(directory,{withFileTypes:true}).catch(error=>{if(error.code!=='ENOENT')throw error;return [];});
+ return (await Promise.all(entries.filter(entry=>entry.isFile()&&entry.name.endsWith('.json')&&validId(entry.name.slice(0,-5)))
+  .map(entry=>json(join(directory,entry.name))))).filter(Boolean);
+}
+
+export async function restorationResourceReferences(service,project){
+ const references=new Map();
+ const pages=[...project.pages,...(project.deletedPages??[]).map(record=>record.page)];
+ for(const page of pages){
+  if(!validId(page.id))continue;
+  for(const {assets,source} of await readHistory(reviewDirectory(service,project.id,page.id))){
+   for(const key of [...(assets??[]).map(asset=>asset.versionId),source?.file].filter(Boolean)){
+    if(!references.has(key))references.set(key,new Set());
+    references.get(key).add(page.name);
+   }
+  }
+ }
+ return references;
+}
 
 export function createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation}){
  const error=(message,status=409)=>service.editError(message,status);
- const root=id=>join(service.directory(id),'restoration-review');
- const directory=(id,pageId)=>join(root(id),pageId);
+ const root=id=>reviewRoot(service,id);
+ const directory=(id,pageId)=>reviewDirectory(service,id,pageId);
  const versionFile=(id,pageId,versionId)=>join(directory(id,pageId),versionId+'.json');
  const originalFile=id=>join(service.directory(id),'project.json');
  const context=(project,page)=>{
@@ -145,9 +168,7 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
   return {project,live,page,version,createdAt,needsSave:identify(live,active).id!==version.id};
  }
  async function history(id,pageId){
-  const names=await readdir(directory(id,pageId));
-  const entries=await Promise.all(names.filter(name=>name.endsWith('.json')&&validId(name.slice(0,-5)))
-   .map(name=>json(join(directory(id,pageId),name))));
+  const entries=await readHistory(directory(id,pageId));
   return entries.sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
  }
  async function state(id,pageId){

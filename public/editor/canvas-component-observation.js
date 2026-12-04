@@ -319,6 +319,7 @@ function observationEditor(get){
  const root=get('canvas-observation-edit'),title=get('canvas-observation-edit-title');
  const fields=['left','top','width','height'].map(key=>get('canvas-observation-'+key));
  const evidence=get('canvas-observation-evidence'),feedback=get('canvas-observation-edit-status');
+ const order=get('canvas-observation-layer-order');
  const includes=get('canvas-observation-includes'),excludes=get('canvas-observation-excludes');
  const save=get('canvas-observation-save-position'),split=get('canvas-observation-save-boundaries');
  const coordinates=()=>{
@@ -339,7 +340,7 @@ function observationEditor(get){
   const observed=list.observations.find(value=>value.componentId===row.id)??list.annotations?.find(value=>value.componentId===row.id);
   const boundary=list.boundaries.find(value=>value.componentId===row.id);
   title.textContent=`观察框 · ${row.id} ${row.name}`;
-  putBox(observed?.referenceBBox);evidence.value=observed?.evidence??'';feedback.textContent='';
+  putBox(observed?.referenceBBox);evidence.value=observed?.evidence??'';order.value=observed?.z??'';feedback.textContent='';
   includes.value=boundary?.includes??'';excludes.value=boundary?.excludes??'';
   const box=get('canvas-observation-box-'+row.id);
   for(const field of fields)field.oninput=()=>{
@@ -356,7 +357,9 @@ function observationEditor(get){
   save.onclick=()=>{
    const referenceBBox=coordinates();
    if(!valid(source,referenceBBox)){feedback.textContent='请填写原图边界内有效的像素位置与尺寸。';return;}
-   return submit('save-position',{referenceBBox,evidence:evidence.value.trim()||null},'已保存观察框。');
+   const z=order.value.trim()?Number(order.value):null;
+   if(z!==null&&(!Number.isInteger(z)||Math.abs(z)>10000)){feedback.textContent='请填写有效的整数层序。';return;}
+   return submit('save-position',{referenceBBox,evidence:evidence.value.trim()||null,z},'已保存观察框。');
   };
   split.onclick=()=>submit('revise-boundaries',{includes:includes.value.trim(),excludes:excludes.value.trim()},'已保存拆分修订。');
  }
@@ -485,6 +488,20 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
    if(issue.textIndex!==undefined){
     const locate=document.createElement('button');locate.type='button';locate.textContent='查看文字观察';
     locate.onclick=()=>get('canvas-observation-ordinary').scrollIntoView({block:'nearest'});line.append(locate);
+    const text=list?.ordinaryTexts[issue.textIndex],source=getSource();
+    if(issue.layerOrder&&text?.referenceBBox&&list.id===source?.lists.at(-1)?.id){
+     const label=document.createElement('label'),field=document.createElement('input'),save=document.createElement('button');
+     label.textContent='层序（数字小的在底层）';field.type='number';field.min='-10000';field.max='10000';field.step='1';
+     field.value=text.z??'';label.append(field);
+     save.type='button';save.textContent='保存文字层序';
+     save.onclick=async()=>{
+      const z=field.value.trim()?Number(field.value):NaN;
+      if(!Number.isInteger(z)||Math.abs(z)>10000){restoreStatus.textContent='请填写有效的整数层序。';return;}
+      try{await saveReview(source,list,'save-position',{textIndex:issue.textIndex,z});}
+      catch(error){restoreStatus.textContent=error.message;}
+     };
+     line.append(label,save);
+    }
    }
    issueList.append(line);
   }

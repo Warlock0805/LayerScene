@@ -971,7 +971,7 @@ $('#save-button').onclick=()=>run(async()=>{
    pageId:project.pages[0].id,revision:project.revision});
   markDirty(false);notice('还原版本已保存，可回到批次核对。','success');return;
  }
- await api(`${base()}/save`,{expectedRevision:project.revision});markDirty(false);notice('工程已保存，刷新或重开可继续编辑。','success');
+ await api(`${base()}/save`,{});markDirty(false);notice('工程已保存，刷新或重开可继续编辑。','success');
  if(!projectAdaptation.hidden&&currentPage().canvasLayoutVersions)await projectRestorationReview.open();
 });
 $('#home-button').onclick=()=>run(async()=>{if(!leave())return;inlineEditor?.preserve();rememberPageView();closePanel(false);updateCanvasAddress();$('#editor').hidden=true;$('#reference-planning').hidden=true;$('#component-generation').hidden=true;$('#visual-drafts').hidden=true;$('#home').hidden=false;$('#save-button').disabled=true;$('#backup-button').disabled=false;$('#assets-button').disabled=true;$('#style-button').disabled=true;$('#reference-button').disabled=true;$('#generation-button').disabled=true;$('#experience-button').disabled=true;$('#task-recovery-button').disabled=true;$('#visual-button').disabled=true;$('#export-button').disabled=true;$('#project-dialogue-button').disabled=true;$('#conversation-button').disabled=true;codexPanel.selectionChanged();$('#project-title').textContent='本地界面工程';$('#save-state').textContent='尚未打开工程';for(const button of $('#history-actions').querySelectorAll('button'))button.disabled=true;notice('正在读取工程列表，完成后可从顶部导入备份。');await list();notice('从列表打开工程，或创建新的固定尺寸页面。');});

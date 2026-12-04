@@ -176,11 +176,14 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  const {projectId,pageId}=canvas,observation='/api/canvas/component-observation';
  const prepared=await f.ok(observation+'/prepare',{projectId,pageId});
  const ordinaryTexts=[
-  {content:'正在载入',classification:'fixed',purpose:'进度提示',referenceBBox:[4,32,33,42],evidence:'夹具文字观察'},
-  {content:'37%',classification:'variable',purpose:'载入进度动态值',referenceBBox:[40,32,62,42],evidence:'夹具数值观察'}
+  {content:'正在载入',classification:'fixed',purpose:'进度提示',referenceBBox:[4,32,33,42],evidence:'夹具文字观察',z:3,
+   style:{fontFamily:'serif',fontSize:12,color:'#a45124',textAlign:'center',fontWeight:700}},
+  {content:'37%',classification:'variable',purpose:'载入进度动态值',referenceBBox:[40,32,62,42],evidence:'夹具数值观察',z:4,
+   style:{fontFamily:'monospace',fontSize:14,color:'#174526',textAlign:'right',fontWeight:900}}
  ];
+ const overlapping=[{...positions[0],z:1},{...positions[1],referenceBBox:[2,4,18,17]},{...positions[2],z:2}];
  const {revisionId}=await f.ok(observation+'/publish',{target:prepared.target,listPath:f.listPath,listSha256:sha(list),
-  observations:positions.map(box=>({...box,includes:'图标底板',excludes:'相邻图标'})),ordinaryTexts});
+  observations:overlapping.map(box=>({...box,includes:'图标底板',excludes:'相邻图标'})),ordinaryTexts});
  const legacy=`/api/batch-workbench/${f.batch.id}/project-canvas-reuse`;
  const {target:{sourceVersionId}}=prepared;
  const url=new URL(f.origin);
@@ -270,6 +273,12 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  await f.ok(chat+'/receipt',{...secondReceipt,stage:'started'});
  await f.ok(f.production+'/claim',{...secondReceipt,listEntryId:entry.id,approvalId:second.receipt.approvalId});
  await f.ok(chat+'/receipt',{...secondReceipt,stage:'completed'});
+ const pending=await f.ok(reviewUrl);
+ assert.equal(pending.restoration.status,'missing');
+ assert.match(pending.restoration.issues.find(issue=>issue.componentId==='C02')?.reason??'',/层序待核对/);
+ await editor.click('#canvas-observation-select-C02');
+ editor.$('#canvas-observation-layer-order').value='0';
+ await editor.click('#canvas-observation-save-position');
  const {restoration:proposal}=await f.ok(reviewUrl);
  assert.equal(proposal.status,'ready');
  const projectPath='/api/projects/'+projectId,original=await f.ok(projectPath);
@@ -283,7 +292,7 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(generated.revision,replayed.project.revision);
  const generatedPage=generated.pages.find(page=>page.id===pageId);
  assert.deepEqual(generatedPage.instances.map(layer=>[layer.name,layer.type,layer.role,layer.x]),[
-  ['设置图标','image',undefined,0],['返回图标','image',undefined,10],['确认图标','image',undefined,20],
+  ['返回图标','image',undefined,2],['设置图标','image',undefined,0],['确认图标','image',undefined,20],
   ['正在载入','text','ordinary',4],['37%','text','value',40]
  ]);
  assert.deepEqual(replayed.project.pages.find(page=>page.id===pageId).instances,generatedPage.instances);
@@ -296,6 +305,10 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.deepEqual(generatedReview.version.missing,[]);
  assert.deepEqual(generatedReview.layout.layers.filter(layer=>layer.type==='text').map(layer=>[layer.content,layer.role]),
   [['正在载入','ordinary'],['37%','value']]);
+ assert.deepEqual(generatedReview.layout.layers.filter(layer=>layer.type==='text').map(layer=>
+  [layer.z,layer.style.fontFamily,layer.style.fontSize,layer.style.color,layer.style.textAlign,layer.style.fontWeight]),[
+  [3,'serif',12,'#a45124','center',700],[4,'monospace',14,'#174526','right',900]
+ ]);
  assert.deepEqual(await f.ok(generatedReview.assets[0].url),png);
  const adaptation=await f.ok(projectReview+'/versions/'+currentVersionId+'/adaptation'),previews=[];
  for(const view of adaptation.viewports)previews.push(await f.ok(projectReview+'/adaptation/preview',{

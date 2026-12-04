@@ -10,6 +10,24 @@ import {pngSize} from './png.js';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const pngDigest=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
 const base='/api/canvas/component-restoration';
+const overlaps=([al,at,ar,ab],[bl,bt,br,bb])=>al<br&&bl<ar&&at<bb&&bt<ab;
+
+function stackingIssues(selected,texts){
+ const layers=[...selected.map(({row,referenceBBox,z})=>({name:row.name,componentId:row.id,referenceBBox,z})),
+  ...texts.flatMap(({content,referenceBBox,z},textIndex)=>content?[{name:content,textIndex,referenceBBox,z}]:[])]
+  .filter(layer=>layer.referenceBBox);
+ const issues=new Map();
+ for(const [index,first] of layers.entries())for(const second of layers.slice(index+1)){
+  if(!overlaps(first.referenceBBox,second.referenceBBox))continue;
+  for(const [layer,other] of [[first,second],[second,first]]){
+   if(layer.z!==undefined&&layer.z!==other.z)continue;
+   const {name,componentId,textIndex}=layer;
+   if(!issues.has(layer))issues.set(layer,{name,componentId,textIndex,layerOrder:true,
+    reason:'与「'+other.name+'」重叠，层序待核对。请按原图填写从底层到顶层的顺序。'});
+  }
+ }
+ return [...issues.values()];
+}
 
 export function createProjectComponentRestoration(service,observations,reuse,components,{production,attachments}){
  const error=(message,status=409)=>service.editError(message,status);
@@ -136,19 +154,18 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const choices=structuredClone(page.canvasLayoutVersions??{current:'manual',parked:{}});
   const {width,height}=choices.parked.manual??page,design={width,height};
   const {runs}=await production.state(target),missing=[],selected=[];
-  const boxFor=id=>list.observations.find(observation=>observation.componentId===id)?.referenceBBox;
   for(const [index,row] of list.rows.entries()){
    const member=members[index],local=member.status==='adopted'?member.adopted:null;
    const direct=runs.flatMap(run=>run.authorityError?[]:run.members.filter(value=>value.componentId===row.id&&value.status==='qualified')
     .flatMap(value=>value.artifacts.filter(asset=>asset.kind==='qualified').map(asset=>({...asset,requestId:run.requestId})))).at(-1);
    const asset=local??direct;
-   const referenceBBox=boxFor(row.id);
+   const {referenceBBox,z}=list.observations.find(observation=>observation.componentId===row.id)??{};
    if(!asset){
     missing.push({componentId:row.id,name:row.name,reason:member.reason??(member.status==='reviewed'?
      '原审核 PNG 可用，请先在此界面确认复用范围。':'等待必要组件通过原审核。')});
     continue;
    }
-   selected.push({row,referenceBBox,sha256:asset.sha256,artifactId:local?.artifactId??direct.id,requestId:asset.requestId,local,index});
+   selected.push({row,referenceBBox,z,sha256:asset.sha256,artifactId:local?.artifactId??direct.id,requestId:asset.requestId,local,index});
   }
   const saved=missing.length?null:savedLayout(inspected,selected);
   if(!saved){
@@ -164,9 +181,9 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const old=sourceTexts[index],matches=old?.content===item.content&&old.classification===item.classification;
    return matches?{...old,...item}:item;
   }):sourceTexts;
+  if(!saved)missing.push(...stackingIssues(selected,texts));
   const issues=[...missing];
   if(!saved){
-   issues.push({name:'图层顺序',reason:'初排按清单顺序放置图片，请在画布核对层序。'});
    for(const [index,item] of texts.entries()){
     const name=item.content||'待识别文字';
     if(!item.referenceBBox||!item.content)issues.push({textIndex:index,name,reason:'文字内容或位置待核对。'});
@@ -181,7 +198,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    }
   }
   const versionId=missing.length?null:stableId('component-restoration',target,source.sha256,list.listSha256,design,
-   selected.map(({row,referenceBBox,artifactId,sha256})=>[row.id,referenceBBox,artifactId,sha256]),texts,saved?.version.fingerprint);
+   selected.map(({row,referenceBBox,artifactId,sha256,z})=>[row.id,referenceBBox,artifactId,sha256,...(z===undefined||saved?[]:[z])]),texts,saved?.version.fingerprint);
   const versions=Object.values(choices.restorations??{}).filter(version=>version.sourceVersionId===target.sourceVersionId&&
    version.revisionId===target.componentRevision).map(version=>({...version,current:choices.current===layoutKey(version.id)}));
   return {project,page,choices,design,selected,source,saved,texts,restoration:{versionId,
@@ -212,7 +229,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   }
   const components=[],versions=[],ordered=[],fileIds=new Set(),checked=new Map();
   const conversion=sourceToCanvas(design,source),directory=join(service.directory(project.id),'assets');
-  for(const {row,referenceBBox,sha256,artifactId,requestId,local,index} of selected){
+  for(const {row,referenceBBox,sha256,artifactId,requestId,local,index,z} of selected){
    const delivery=local?null:await production.delivery({...target,revisionId:target.componentRevision,requestId,artifactId},checked);
    const bytes=local?await assetBytes(target,sha256):await delivery.readBytes();
    if(sha(bytes)!==sha256)throw error(`${row.id} 原审核 PNG 的摘要已变化。`);
@@ -230,15 +247,15 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     }
     fileIds.add(id);
    }
-   ordered.push({z:index,layer:{id:stableId(versionId,'image',row.id),type:'image',name:row.name,versionId:id,componentId,
+   ordered.push({z,layer:{id:stableId(versionId,'image',row.id),type:'image',name:row.name,versionId:id,componentId,
     ...observedPlacement(referenceBBox,conversion),canvasPlacement:{sourceVersionId:source.id,referenceBBox},
     restorationMember:{id:row.id,key:row.englishName},restorationRank:index}});
   }
   for(const [index,text] of texts.entries()){
    if(!text.content||!text.referenceBBox)continue;
-   ordered.push({z:text.z??selected.length+index,layer:restorationTextLayer(versionId,text,index,conversion)});
+   ordered.push({z:text.z,layer:restorationTextLayer(versionId,text,index,conversion)});
   }
-  ordered.sort((a,b)=>a.z-b.z);
+  ordered.sort((a,b)=>(a.z??Infinity)-(b.z??Infinity));
   return {layout:{...design,instances:ordered.map(item=>item.layer),groups:[],canvasSizeOverride:design},components,versions};
  }
 

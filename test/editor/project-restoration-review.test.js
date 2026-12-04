@@ -204,6 +204,42 @@ test('同一布局映射允许从原页认领旧确认，后续编辑继续保�
  assert.deepEqual(await ok(path+'?confirmationId='+confirmation.id),confirmation);
 });
 
+test('外部改件后永久清理保留旧还原稿独有的素材，未使用素材仍可清理',async t=>{
+ const {call,ok,base,route,pageId,project,oldPng}=await fixture(t);
+ const [image]=project.pages[0].instances;
+ const {currentVersionId:versionId}=await ok(route);
+ const replacement=solidPng(23,19);
+ const candidate=await ok(route+'/art-revisions',{versionId,instanceId:image.id,fileName:'新版返回.png',png:replacement.toString('base64')});
+ await ok(route+'/art-revisions/'+candidate.id+'/adopt',{selected:[{pageId,instanceId:image.id}]});
+ const expanded=await ok(base+'/import',{name:'临时素材.png',pageId,png:solidPng(11,17).toString('base64')});
+ const unused=expanded.pages[0].instances.at(-1);
+ const current=await ok(base+'/layers',{action:'delete',ids:[unused.id],pageId});
+ const kind='version',resourceIds=[image.versionId,unused.versionId];
+ const remove={kind,resourceIds,mode:'delete',revision:current.revision};
+ const plan=await ok(base+'/preview-resource-batch',remove);
+ const removed=await ok(base+'/delete-resource-batch',{...remove,previewDigest:plan.digest,confirmed:true,operationId:randomUUID()});
+ const single=await ok(base+'/preview-resource-purge',{kind,resourceId:image.versionId});
+ assert.match(single.blockers.join(''),/还原保存版次/);
+ const purgeInput={kind,resourceId:image.versionId,revision:removed.revision,previewDigest:single.digest,confirmed:true,operationId:randomUUID()};
+ assert.equal((await call(base+'/purge-resource',purgeInput)).status,409);
+ const batch={kind,mode:'purge',resourceIds,revision:removed.revision};
+ const batchPreview=await ok(base+'/preview-resource-batch',batch);
+ assert.equal(batchPreview.blockers.length,1);
+ assert.match(batchPreview.blockers[0],/还原保存版次/);
+ assert.equal((await call(base+'/delete-resource-batch',{...batch,previewDigest:batchPreview.digest,confirmed:true,operationId:randomUUID()})).status,409);
+ const unbind={...batch,resourceIds:[unused.versionId]};
+ const unbindPreview=await ok(base+'/preview-resource-batch',unbind);
+ assert.deepEqual(unbindPreview.blockers,[]);
+ await ok(base+'/delete-resource-batch',{...unbind,previewDigest:unbindPreview.digest,confirmed:true,operationId:randomUUID()});
+ assert.equal((await call(base+'/assets/'+unused.versionId)).status,404);
+ const snapshot=await ok(route+'/versions/'+versionId);
+ assert.deepEqual(await ok(snapshot.assets[0].url),oldPng);
+ const saved=await ok(base+'/open',{});
+ await ok(base+'/save',{expectedRevision:saved.revision});
+ const restored=await ok(route+'/select',{versionId,revision:saved.revision});
+ assert.equal(restored.project.pages[0].instances[0].versionId,image.versionId);
+});
+
 test('采用还原稿的工程原页直接显示画幅切换、外部改件和返回画布',async t=>{
  const {origin,pageId,project}=await fixture(t),address=new URL(origin);
  address.search=new URLSearchParams({canvas:randomUUID(),projectId:project.id,pageId});

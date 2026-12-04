@@ -2,6 +2,7 @@ import {readFile,lstat,realpath,unlink} from 'node:fs/promises';
 import {join,resolve,relative,isAbsolute} from 'node:path';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
+import {restorationResourceReferences} from './project-restoration-review.js';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const mentions=(value,keys)=>typeof value==='string'?keys.has(value):!!value&&typeof value==='object'&&Object.values(value).some(v=>mentions(v,keys));
@@ -28,11 +29,13 @@ function resource(s,p,kind,resourceId){
  if(!item)throw s.editError('未找到待永久删除的'+labels[kind],404);
  return {item,file};
 }
-function dependencies(p,kind,resourceId,file,absolute){
+function dependencies(p,kind,resourceId,file,absolute,restorations){
  const keys=new Set([resourceId,...(file?[file]:[]),...(absolute?[absolute,absolute.replaceAll('\\','/'),absolute.replaceAll('/','\\')]:[])]),blockers=[],warnings=[];
  if(kind!=='page')for(const page of [...p.pages,...(p.deletedPages??[]).map(r=>r.page)])if(mentions(page,keys))blockers.push('页面“'+page.name+'”仍在使用此素材，请先移除对应图层'+(p.deletedPages?.some(r=>r.page.id===page.id)?'或永久删除该页面':''));
  for(const style of p.styleLibrary?.versions??[])if(mentions(style,keys))blockers.push('正式风格“'+(style.name??style.id??'项目风格')+'”仍引用此资源，请保留该版本或处理对应风格依赖');
  if(kind!=='page'){
+  const historicalPages=new Set([...(restorations?.get(resourceId)??[]),...(restorations?.get(file)??[])]);
+  for(const name of historicalPages)blockers.push('页面“'+name+'”的还原保存版次仍在使用此素材');
   const fileKeys=new Set([...keys].filter(key=>key!==resourceId));
   if((p.referencePlanning?.references??[]).some(r=>r.id!==resourceId&&mentions(r,fileKeys)))blockers.push('其他参考图仍共用此原图文件');
   if(p.versions.some(v=>v.id!==resourceId&&mentions(v,fileKeys)))blockers.push('其他组件版本仍共用此原图文件');
@@ -43,7 +46,9 @@ function dependencies(p,kind,resourceId,file,absolute){
  return {blockers,warnings};
 }
 export async function previewResourcePurge(s,id,input){
- const p=s.current(id),{kind,resourceId}=input,{item,file}=resource(s,p,kind,resourceId),deps=dependencies(p,kind,resourceId,file,file?resolve(s.directory(id),file):null);
+ const p=s.current(id),{kind,resourceId}=input,{item,file}=resource(s,p,kind,resourceId);
+ const history=kind!=='page'&&await restorationResourceReferences(s,p);
+ const deps=dependencies(p,kind,resourceId,file,file?resolve(s.directory(id),file):null,history);
  const pending=(p.resourcePurges??[]).find(r=>r.kind===kind&&r.resourceId===resourceId&&r.state==='removing');
  if(p.resourceBatchOperations?.some(r=>r.state==='removing'&&r.input.kind===kind&&r.input.resourceIds.includes(resourceId)))deps.blockers.push('此资源有尚未完成的批量清理，请按原批量范围重试');
  const files=[];if(file){const result=await checkedFile(s,id,file);if(result)files.push({file,sha256:result.sha256});}
@@ -67,8 +72,10 @@ export async function purgeResource(s,id,input){
   (p.resourcePurges??=[]).push(record);p.revision++;await s.save(id);
  }
  try{
-  const {file}=resource(s,p,kind,resourceId),deps=dependencies(p,kind,resourceId,file,file?resolve(s.directory(id),file):null);if(deps.blockers.length)throw s.editError(deps.blockers.join('；'),409);
   const cleanupRevision=p.revision;
+  const {file}=resource(s,p,kind,resourceId),restorations=kind!=='page'&&await restorationResourceReferences(s,p);
+  const deps=dependencies(p,kind,resourceId,file,file?resolve(s.directory(id),file):null,restorations);
+  if(deps.blockers.length)throw s.editError(deps.blockers.join('；'),409);
   for(const entry of record.files){const current=await checkedFile(s,id,entry.file);if(current&&current.sha256!==entry.sha256)throw s.editError('原图已变化，保留文件并停止清理',409);}
   for(const entry of record.files){const current=await checkedFile(s,id,entry.file);if(s.current(id)!==p||p.revision!==cleanupRevision)throw s.editError('清理期间工程已更新，请核对原范围后重试',409);if(current){if(current.sha256!==entry.sha256)throw s.editError('原图已变化，停止清理',409);await unlink(current.path);}}
   if(s.current(id)!==p||p.revision!==cleanupRevision)throw s.editError('清理期间工程已更新，请核对原范围后重试',409);

@@ -4,9 +4,9 @@ import {basename,dirname,extname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,imageName,localPath,readSource,textLimit} from './canvas-sources.js';
 import {rebaseObservations,validateAnnotations,validateObservations} from './component-observations.js';
-import {confirmListReview,describeReviewRow,exclusiveRevision,prepareBoundaryRevision,replaceAuthorityList,validateAuthorityRevision} from './batch-workbench-list-review.js';
+import {confirmListReview,describeReviewRow,exclusiveRevision,prepareBoundaryRevision,replaceAuthorityList,validateAuthorityRevision,validLayerOrder,validObservedTextStyle} from './batch-workbench-list-review.js';
 import {decodeImportImage} from './import-image-decode.js';
-import {latestPageSourceReference,pageSourceImage,visualPageState} from './page-state.js';
+import {canvasPageInputPath,latestPageSourceReference,pageSourceImage,visualPageState} from './page-state.js';
 
 import {readRows} from './component-list-file.js';
 export {readRows} from './component-list-file.js';
@@ -28,13 +28,14 @@ export function sourceVersions(project,pageId){
  const visual=visualPageState(project,pageId),candidates=visual.candidates.filter(candidate=>!project.visualSourceTrash?.includes(candidate.id));
  const selectedReference=references.find(ref=>ref.id===visual.selection?.referenceId);
  const sources=[];
- function add(source,kind,name,external,referenceAlias){
+ function add(source,kind,name,external,referenceAlias,originalExternal){
   if(!source||!idPattern.test(source.id)||!shaPattern.test(source.sha256)||!projectImage.test(source.file)||sources.some(item=>item.id===source.id)||
    ![source.width,source.height].every(value=>Number.isInteger(value)&&value>0))return;
   const {id,width,height,sha256,file}=source;
-  sources.push({id,kind,name,width,height,sha256,file,external,referenceAlias});
+  sources.push({id,kind,name,width,height,sha256,file,external,referenceAlias,originalExternal});
  }
- if(imported)add({...imported.source,id:imported.referenceId},'original',imported.source.name,imported.source.localPath);
+ if(imported)add({...imported.source,id:imported.referenceId},'original',imported.source.name,
+  canvasPageInputPath(project,pageId),undefined,imported.source.localPath);
  if(original)add(original,'original',original.name,original.source?.localPath);
  if(!sources.length){
   const fallback=pageSourceImage(project,pageId);
@@ -112,14 +113,13 @@ export function createCanvasComponentObservation(service,previews){
   const {id,kind,name,width,height,sha256}=source;
   return {id,kind,name,width,height,sha256,imageUrl:imageUrl(projectId,pageId,source)};
  }
- const sourcePaths=(projectId,source)=>[source.external,join(service.directory(projectId),source.file)].filter(Boolean);
  async function sourceBytes(filePath,sourceSha256){
   const bytes=await readSource(service,filePath,imageLimit);
   if(digest(bytes)!==sourceSha256)throw invalid('源图内容已经变化，请核对原图片版本后重试',409);
   return bytes;
  }
  async function sourceInput(projectId,source,requested){
-  const paths=sourcePaths(projectId,source);
+  const paths=new Set([source.external,requested&&source.originalExternal,join(service.directory(projectId),source.file)].filter(Boolean));
   let failure;
   for(const path of paths){
    try{
@@ -144,23 +144,35 @@ export function createCanvasComponentObservation(service,previews){
   const {ordinaryTexts=[],artworkTexts=[],observations=[]}=input;
   const validText=item=>item&&(item.content===null||text(item.content))&&(item.purpose===undefined||text(item.purpose,250))&&
    (item.evidence===undefined||text(item.evidence))&&(item.referenceBBox===undefined||validTextBox(item.referenceBBox,source));
-  if(!Array.isArray(ordinaryTexts)||ordinaryTexts.length>200||ordinaryTexts.some(item=>!validText(item)||!['fixed','variable','uncertain'].includes(item.classification))||
+  if(!Array.isArray(ordinaryTexts)||ordinaryTexts.length>200||ordinaryTexts.some(item=>!validText(item)||!['fixed','variable','uncertain'].includes(item.classification)||
+   item.z!==undefined&&!validLayerOrder(item.z)||item.style!=null&&!validObservedTextStyle(item.style))||
    !Array.isArray(artworkTexts)||artworkTexts.length>200||artworkTexts.some(item=>!validText(item)||!rows.some(row=>row.id===item.componentId))||
-   !Array.isArray(observations)||observations.length>rows.length)
+   !Array.isArray(observations)||observations.length>rows.length||observations.some(item=>item?.z!==undefined&&!validLayerOrder(item.z)))
    throw invalid('请核对普通文字、艺术字及实际组件观察和清单成员');
   const fields=({content,purpose,referenceBBox,evidence})=>Object.fromEntries(Object.entries({content,purpose,referenceBBox,evidence})
    .filter(([,value])=>value!==undefined));
   return {
    listPath,listSha256,bytes,rows,
-   ordinaryTexts:ordinaryTexts.map(item=>({...fields(item),classification:item.classification})),
+   ordinaryTexts:ordinaryTexts.map(({classification,style,z,...item})=>({...fields(item),classification,
+    ...(style!==undefined?{style}:{}),...(z!==undefined?{z}:{})})),
    artworkTexts:artworkTexts.map(item=>({...fields(item),componentId:item.componentId})),
    observations:observations.map(value=>({...value,sourceReferenceId:value?.sourceReferenceId??source.id,sourceSha256:value?.sourceSha256??source.sha256}))
   };
  }
  function bindObservations(result,source,{id,version,pageId,previous}){
   const values=result.observations;
-  const retained=previous?rebaseObservations(previous,result.rows).filter(item=>!values.some(value=>value.componentId===item.componentId)).map(({componentId,referenceBBox,includes,excludes,evidence,observationMethod,status})=>({componentId,referenceBBox,includes,excludes,evidence,observationMethod,status,sourceReferenceId:source.id,sourceSha256:source.sha256})):[];
-  return validateObservations({observations:[...retained,...values]},{rows:result.rows,version,basis:{pageId,inputDigest:id}},source);
+  const retained=previous?rebaseObservations(previous,result.rows).filter(item=>!values.some(value=>value.componentId===item.componentId))
+   .map(({componentId,referenceBBox,includes,excludes,evidence,observationMethod,status,z})=>({componentId,referenceBBox,includes,excludes,
+    evidence,observationMethod,status,z,sourceReferenceId:source.id,sourceSha256:source.sha256})):[];
+  return positionedObservations([...retained,...values],{rows:result.rows,version,basis:{pageId,inputDigest:id}},source);
+ }
+ function positionedObservations(values,draft,source){
+  const orders=new Map(values.map(({componentId,z})=>[componentId,z]));
+  return validateObservations({observations:values},draft,source)
+   .map(value=>{
+    const z=orders.get(value.componentId);
+    return z===undefined?value:{...value,z};
+   });
  }
  async function editReview(input,edit,boundaryRequest){
   const {projectId,componentRevision,listSha256,sourceSha256,observationVersion}=input;
@@ -240,18 +252,27 @@ export function createCanvasComponentObservation(service,previews){
   },
   savePosition(input){
    return editReview(input,({source,current,page})=>{
-    const {componentId,referenceBBox,evidence}=input;
+    const {componentId,referenceBBox,evidence,textIndex,z}=input;
+    if(z!=null&&!validLayerOrder(z))throw invalid('请填写从底层到顶层的观察层序。');
+    if(textIndex!==undefined){
+     const text=current.ordinaryTexts?.[textIndex];
+     if(!Number.isInteger(textIndex)||componentId||!text?.content||!text.referenceBBox||!validLayerOrder(z))
+      throw invalid('请选择已核对内容与位置的文字。');
+     if(text.z===z)return null;
+     const ordinaryTexts=current.ordinaryTexts.map((item,index)=>index===textIndex?{...item,z}:item);
+     return {...current,ordinaryTexts,observationVersion:(current.observationVersion??0)+1};
+    }
     const row=current.rows.find(row=>row.id===componentId);
     if(!row||evidence!=null&&!text(evidence))throw invalid('请选择当前清单成员并核对位置观察依据。');
     const existing=current.observations.find(value=>value.componentId===componentId);
     const {includes,excludes}=existing??describeReviewRow(row);
-    const value={componentId,referenceBBox,includes:includes??'',excludes:excludes??'',evidence,
+    const value={componentId,referenceBBox,includes:includes??'',excludes:excludes??'',evidence,z:z===null?undefined:z??existing?.z,
      observationMethod:'actual-image-review',status:'observed',sourceReferenceId:source.id,sourceSha256:source.sha256};
     const draft={rows:current.rows,version:current.version,basis:{pageId:page.id,inputDigest:current.id}};
     const observations=current.observations.filter(item=>item.componentId!==componentId);
     const annotations=(current.annotations??[]).filter(item=>item.componentId!==componentId);
     if(includes&&excludes&&evidence){
-     const [next]=validateObservations({observations:[value]},draft,source);
+     const [next]=positionedObservations([value],draft,source);
      if(isDeepStrictEqual(existing,next))return null;
      observations.push(next);
     }else{
@@ -281,7 +302,7 @@ export function createCanvasComponentObservation(service,previews){
     const rows=readRows(service,Buffer.from(revision.markdown)),{id,listRevision:version,artifact}=revision.entry;
     const selected=current.observations.find(value=>value.componentId===input.componentId)??
      current.annotations?.find(value=>value.componentId===input.componentId);
-    const candidates=selected?.evidence?[{componentId:selected.componentId,referenceBBox:selected.referenceBBox,evidence:selected.evidence,
+    const candidates=selected?.evidence?[{componentId:selected.componentId,referenceBBox:selected.referenceBBox,evidence:selected.evidence,z:selected.z,
      includes:input.includes.trim(),excludes:input.excludes.trim(),sourceReferenceId:source.id,sourceSha256:source.sha256,
      status:'observed',observationMethod:'actual-image-review'}]:[];
     const {pendingBoundary,approvals,observationVersion,...previous}=current;

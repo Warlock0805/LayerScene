@@ -14,6 +14,10 @@ const targetFields={projectId:id,pageId:id,sourceVersionId:id,sourceSha256:sha25
 const target=object({...targetFields,baseObservationVersion:{type:'integer',minimum:0}},Object.keys(targetFields));
 const referenceBBox={type:'array',minItems:4,maxItems:4,items:{type:'integer'},description:'实际观察框的原图像素坐标 [左,上,右,下]，右下边界可等于原图尺寸'};
 const textObservation={content:nullable({type:'string'}),purpose:{type:'string'},referenceBBox,evidence:{type:'string'}};
+const z={type:'integer',minimum:-10000,maximum:10000,description:'已实际核对的图层顺序，数字小的在底层'};
+const style=object({appearance:{type:'string',maxLength:300},fontFamily:{type:'string',maxLength:200},
+ fontSize:{type:'number',minimum:1,maximum:1000},color:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'},
+ textAlign:{type:'string',enum:['left','center','right']},fontWeight:{type:'integer',minimum:100,maximum:900}},[]);
 
 export const componentObservationTool={
  name:'layerscene_component_observation',
@@ -31,9 +35,9 @@ export const componentObservationTool={
   observations:{type:'array',items:object({componentId,
    referenceBBox,
    includes:{type:'string'},excludes:{type:'string'},evidence:{type:'string',description:'实际查看原图得到的可核对观察依据'},
-   observationMethod:{type:'string',const:'actual-image-review'},status:{type:'string',const:'observed'},
-  }),description:'仅提交已核对位置的实际观察，尚无证据的清单成员不填观察'},
-  ordinaryTexts:{type:'array',items:object({...textObservation,classification:{type:'string',enum:['fixed','variable','uncertain']}},['content','classification'])},
+   observationMethod:{type:'string',const:'actual-image-review'},status:{type:'string',const:'observed'},z,
+  },['componentId','referenceBBox','includes','excludes','evidence','observationMethod','status']),description:'仅提交已核对位置的实际观察，尚无证据的清单成员不填观察'},
+  ordinaryTexts:{type:'array',items:object({...textObservation,classification:{type:'string',enum:['fixed','variable','uncertain']},z,style:nullable(style)},['content','classification'])},
   artworkTexts:{type:'array',items:object({...textObservation,componentId},['content','componentId'])}
  },['action']),
  annotations:{readOnlyHint:false,destructiveHint:false}

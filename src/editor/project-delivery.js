@@ -16,7 +16,7 @@ const scopeOf=({itemId,versionId,reviewDigest,confirmationId=null})=>({itemId,ve
 const pageOrigin=({originalLayout})=>originalLayout&&{batchId:originalLayout.batchId,itemId:originalLayout.itemId,
  versionId:originalLayout.versionId};
 
-export function createProjectDelivery(service,restorations,restyle,{workbenchLayout,openDirectory}){
+export function createProjectDelivery(service,restorations,restyle,{workbench,workbenchLayout,openDirectory}){
  const error=(message,status=409)=>service.editError(message,status);
 
  async function available(read){
@@ -43,14 +43,32 @@ export function createProjectDelivery(service,restorations,restyle,{workbenchLay
    source,originalLayout:pageOrigin(version)??null,viewports:review.viewports.map(({id,width,height})=>({id,width,height}))};
  }
 
- async function projectShares(pages,selected){
+ async function projectShares(project,pages,selected){
   const batches=new Map();
-  for(const page of pages){
-   const origin=page.originalLayout;
-   if(!origin)continue;
+  function addPage(page,origin){
    const byItem=batches.get(origin.batchId)??new Map();
    const matching=byItem.get(origin.itemId)??[];
-   byItem.set(origin.itemId,[...matching,page]);batches.set(origin.batchId,byItem);
+   byItem.set(origin.itemId,[...matching,{page,origin}]);batches.set(origin.batchId,byItem);
+  }
+  for(const page of pages)if(page.originalLayout)addPage(page,page.originalLayout);
+  const generated=new Map(pages.filter(page=>!page.originalLayout&&page.source).map(page=>[page.itemId,page]));
+  if(generated.size){
+   for await(const {record} of workbench.registeredBatches()){
+    if(record?.projectStyleSample?.projectId!==project.id||!record.visualProduction?.shares?.length)continue;
+    for(const member of record.projectStyleSample.pages){
+     const page=generated.get(member.pageId);
+     if(!page||page.businessState!==member.businessState)continue;
+     const candidate=project.visualDrafts?.candidates.find(item=>
+      item.pageId===member.pageId&&item.id===page.source.versionId&&item.sha256===page.source.sha256);
+     const origin=candidate?.screenReview;
+     if(origin?.batchId!==record.id||origin.itemId!==member.itemId||origin.sourceSha256!==member.sourceSha256||
+      origin.sourceVersionId!==member.sourceVersionId)continue;
+     const adoptionIds=(record.resume?.entries??[]).filter(entry=>entry.kind==='visual'&&entry.itemId===member.itemId&&
+      entry.artifact.sha256===page.source.sha256&&(origin.entryId===entry.id||
+      origin.runId&&entry.adoption?.runId===origin.runId&&entry.adoption.callId===origin.callId)).map(entry=>entry.id);
+     if(adoptionIds.length)addPage(page,{...origin,adoptionIds,sourceSha256:member.sourceSha256});
+    }
+   }
   }
   const shares=[];
   for(const [batchId,byItem] of batches){
@@ -58,18 +76,19 @@ export function createProjectDelivery(service,restorations,restyle,{workbenchLay
    for(const share of historical?.shares??[]){
     let matched=false;
     const states=await Promise.all(share.states.map(async state=>{
-     const {itemId,adoptionId,sha256,businessState}=state;
+     const {itemId,adoptionId,sha256,businessState,sourceSha256}=state;
      const candidates=byItem.get(itemId)??[];
-     const exact=(await Promise.all(candidates.map(async page=>{
+     const exact=(await Promise.all(candidates.map(async ({page,origin})=>{
       if(page.source?.sha256!==sha256)return null;
+      if(origin.adoptionIds)return origin.sourceSha256===sourceSha256&&origin.adoptionIds.includes(adoptionId)?page:null;
       if(page.source.versionId===adoptionId)return page;
-      const {versionId}=page.originalLayout;
+      const {versionId}=origin;
       const saved=await available(()=>workbenchLayout.readEditableVersion(batchId,itemId,versionId));
       return saved?.version.source.versionId===adoptionId&&saved.version.source.sha256===sha256?page:null;
      }))).filter(Boolean);
      const included=selected?exact.filter(page=>selected.has(page.itemId)):[];
      const verified=included.length===1?included[0]:exact.length===1?exact[0]:null;
-     const page=verified??(candidates.length===1?candidates[0]:null);
+     const page=verified??(candidates.length===1&&candidates[0].page.originalLayout?candidates[0].page:null);
      if(!page)return state;
      matched=true;
      if(verified&&page.businessState===null)page.businessState=businessState;
@@ -87,7 +106,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbenchLay
   const project=structuredClone(await service.readCanvasProject(id));
   const pages=[];
   for(const page of project.pages)pages.push(await reviewPage(id,page));
-  const shares=await projectShares(pages);
+  const shares=await projectShares(project,pages);
   const plan={projectId:id,projectName:project.name,pages,shares};
   return {...plan,planDigest:digest(plan)};
  }
@@ -123,7 +142,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbenchLay
   const deliveryId=digest([id,mode,planDigest,selectedIds]).slice(0,32);
   const directory=join(parent,'叠境工程交付-'+deliveryId);
   return service.candidateOperation(id,async()=>{
-   await service.readCanvasProject(id);
+   const project=await service.readCanvasProject(id);
    const prior=await resultAt(directory,deliveryId,id);
    if(prior)return prior;
    const plan=await review(id);
@@ -172,7 +191,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbenchLay
     }
     const common={deliveryId,batchId:id,batchName:plan.projectName,projectId:id,planDigest,excluded};
     await writeArtDeliveryManifest(artPath,{...common,mode:artMode,pages:artPages});
-    const shares=await projectShares(plan.pages,submitted);
+    const shares=await projectShares(project,plan.pages,submitted);
     await writeProgramDeliveryManifest(programPath,{...common,mode,writtenPages,shares});
     const manifests={};
     for(const [key,name] of Object.entries(folder))manifests[key]={path:name+'/manifest.json',

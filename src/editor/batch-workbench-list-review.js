@@ -75,20 +75,26 @@ export function saveListObservation(service,entry,input){
  return true;
 }
 
+export const validLayerOrder=value=>Number.isInteger(value)&&Math.abs(value)<=10000;
+export function validObservedTextStyle(style){
+ return !!style&&typeof style==='object'&&!Array.isArray(style)&&
+  Object.keys(style).every(key=>['appearance','fontFamily','fontSize','color','textAlign','fontWeight'].includes(key))&&
+  (style.appearance===undefined||usableText(style.appearance,300))&&
+  (style.fontFamily===undefined||usableText(style.fontFamily,200))&&
+  (style.fontSize===undefined||Number.isFinite(style.fontSize)&&style.fontSize>=1&&style.fontSize<=1000)&&
+  (style.color===undefined||typeof style.color==='string'&&/^#[\da-f]{6}$/i.test(style.color))&&
+  (style.textAlign===undefined||['left','center','right'].includes(style.textAlign))&&
+  (style.fontWeight===undefined||Number.isInteger(style.fontWeight)&&style.fontWeight>=100&&style.fontWeight<=900);
+}
+
 function textObservations(service,entry,values){
  if(!Array.isArray(values)||values.length>200)throw service.editError('普通文字观察须为独立列表。');
  const {width,height,sha256}=entry.basis;
  return values.map(value=>{
   const {content,classification,purpose,referenceBBox,style,evidence,z}=value??{};
   if(!usableText(content)||!['fixed','variable','uncertain'].includes(classification)||!usableText(purpose,250)||
-   !usableText(evidence)||!validBox([width,height],referenceBBox)||z!==undefined&&(!Number.isInteger(z)||Math.abs(z)>10000)||
-   style!=null&&(typeof style!=='object'||Array.isArray(style)||!usableText(style.appearance,300)||
-    Object.keys(style).some(key=>!['appearance','fontFamily','fontSize','color','textAlign','fontWeight'].includes(key)))||
-   style==null&&classification!=='uncertain'||style?.fontFamily!==undefined&&!usableText(style.fontFamily,200)||
-   style?.fontSize!==undefined&&(!Number.isFinite(style.fontSize)||style.fontSize<1||style.fontSize>1000)||
-   style?.color!==undefined&&!/^#[\da-f]{6}$/i.test(style.color)||
-   style?.textAlign!==undefined&&!['left','center','right'].includes(style.textAlign)||
-   style?.fontWeight!==undefined&&(!Number.isInteger(style.fontWeight)||style.fontWeight<100||style.fontWeight>900))
+   !usableText(evidence)||!validBox([width,height],referenceBBox)||z!==undefined&&!validLayerOrder(z)||
+   (style==null?classification!=='uncertain':!validObservedTextStyle(style)||!usableText(style.appearance,300)))
    throw service.editError('请核对普通文字的显示内容、原图坐标、用途、可辨认样式及实际观察依据。');
   return {content,classification,purpose,referenceBBox,style:style??null,evidence,...(z!==undefined?{z}:{}),sourceSha256:sha256};
  });

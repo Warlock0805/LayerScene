@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
-import {mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {promisify} from 'node:util';
@@ -21,7 +21,7 @@ const workspaceSkill=fileURLToPath(new URL('../../resources/component-workflow/b
 const skill=process.env.LAYERSCENE_TEST_CANVAS_COMPONENT_SKILL??workspaceSkill;
 const qualifiedActions=['reserve','interrupt-save','accept','approve'];
 
-async function fixture(t,{observations=[observation]}={}){
+async function fixture(t,{observations=[observation],businessState}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-production-')));
  const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentProductionSkillDirectory:skill}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
@@ -37,7 +37,7 @@ async function fixture(t,{observations=[observation]}={}){
  }
  const filePath=join(root,'签到.png'),listPath=join(root,'签到(组件列表).md'),bytes=solidPng(80,60);
  await writeFile(filePath,bytes);await writeFile(listPath,list);
- const {projectId,pageId}=await ok('/api/canvas/single-image',{operationId:randomUUID(),filePath,createProject:true});
+ const {projectId,pageId}=await ok('/api/canvas/single-image',{operationId:randomUUID(),filePath,createProject:true,businessState});
  const prepared=await ok('/api/canvas/component-observation/prepare',{projectId,pageId});
  const {revisionId}=await ok('/api/canvas/component-observation/publish',{target:prepared.target,listPath,listSha256:sha(list),observations});
  const canvas=new URL(origin);
@@ -48,7 +48,8 @@ async function fixture(t,{observations=[observation]}={}){
  const plugin=async args=>JSON.parse((await run(process.execPath,[serverScript,'--canvas-config',scope,'--call',
   JSON.stringify({name:'layerscene_component_production',arguments:args})],{windowsHide:true})).stdout);
  const outputDirectory=join(root,'签到切图'),script=fileURLToPath(new URL('../../test-support/canvas-production-fixture.py',import.meta.url));
- const workflow=(action,output=outputDirectory,runList=listPath)=>run(process.env.LAYERSCENE_PYTHON??'python',['-B',script,skill,action,root,filePath,runList,output],
+ const workflow=(action,output=outputDirectory,runList=listPath,sourcePath=filePath)=>run(process.env.LAYERSCENE_PYTHON??'python',
+  ['-B',script,skill,action,dirname(sourcePath),sourcePath,runList,output],
   {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
  async function start(output=outputDirectory){
   const {target}=await plugin({action:'prepare',canvasUrl:canvas.href});
@@ -57,6 +58,83 @@ async function fixture(t,{observations=[observation]}={}){
  }
  return {root,origin,call,ok,canvas,plugin,projectId,pageId,revisionId,filePath,listPath,bytes,workflow,start,outputDirectory};
 }
+
+test('原工程生成的两种业务状态正式交付时沿用已登记的共享关系',async t=>{
+ const f=await fixture(t,{businessState:'可领取'}),projectPath='/api/projects/'+f.projectId;
+ const other=join(f.root,'领取后.png');
+ await writeFile(other,solidPng(80,60,20));
+ const {pageId:otherId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:other,projectId:f.projectId,businessState:'已领取'});
+ const pageIds=[f.pageId,otherId];
+ const batch=await f.ok(projectPath+'/style-sample',{pageIds});
+ const batchPath='/api/batch-workbench/'+batch.id,screenPath=projectPath+'/screen-review';
+ const ordered=pageIds.map(pageId=>batch.projectStyleSample.pages.find(page=>page.pageId===pageId));
+ const finalFiles=[];
+ for(const [index,member] of ordered.entries()){
+  const directory=join(f.root,'状态-'+index),file=join(directory,'定稿.png');
+  await mkdir(directory);
+  await writeFile(file,solidPng(90,64,30+index));
+  const {entries}=await f.ok(batchPath+'/resume',{action:'register',kind:'visual',itemId:member.itemId,filePath:file});
+  const entry=entries.at(-1);
+  await f.ok(batchPath+'/resume',{action:'confirm',entryId:entry.id,sha256:entry.artifact.sha256,
+   sourceSha256:entry.original.sha256,evidence:'已核对界面的正式状态'});
+  finalFiles.push(file);
+ }
+ const {shares:[share]}=await f.ok(batchPath+'/restyle/share',{operationId:randomUUID(),name:'签到',
+  itemIds:ordered.map(page=>page.itemId),parts:['签到底板']});
+ const {pages}=await f.ok(screenPath+'?batchId='+batch.id);
+ const scope={kind:'batch'},choices=pages.map(({pageId,candidates})=>({pageId,candidateId:candidates[0].id}));
+ const reviewInput={scope,choices,batchId:batch.id};
+ const review=await f.ok(screenPath,{...reviewInput,action:'preview'});
+ await f.ok(screenPath,{...reviewInput,action:'adopt',operationId:randomUUID(),digest:review.digest});
+ const selected=[];
+ for(const [index,pageId] of pageIds.entries()){
+  const finalFile=finalFiles[index],listPath=join(dirname(finalFile),'定稿(组件列表).md');
+  await writeFile(listPath,list);
+  const prepared=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId});
+  const {revisionId}=await f.ok('/api/canvas/component-observation/publish',{target:prepared.target,listPath,listSha256:sha(list),observations:[observation]});
+  const canvas=new URL(f.canvas);
+  const {sourceVersionId}=prepared.target;
+  canvas.searchParams.set('pageId',pageId);
+  canvas.searchParams.set('componentSource',sourceVersionId);
+  canvas.searchParams.set('componentRevision',revisionId);
+  const production=await f.plugin({action:'prepare',canvasUrl:canvas.href}),outputDirectory=join(f.root,'切图-'+index);
+  await f.workflow('initialize',outputDirectory,production.target.listPath,finalFile);
+  const {requestId}=await f.plugin({action:'start',target:production.target,outputDirectory,canvasUrl:canvas.href});
+  for(const action of qualifiedActions)await f.workflow(action,outputDirectory,production.target.listPath,finalFile);
+  const finished=await f.plugin({action:'sync',requestId});
+  assert.equal(finished.members[0].status,'qualified',JSON.stringify(finished.members[0]));
+  const target={projectId:f.projectId,pageId,sourceVersionId,componentRevision:revisionId};
+  const rest='/api/canvas/component-restoration';
+  const {restoration}=await f.ok(rest+'/state?'+new URLSearchParams(target));
+  assert.equal(restoration.status,'ready',JSON.stringify(restoration.issues));
+  const project=await f.ok(projectPath);
+  const generated=await f.ok(rest+'/generate',{...target,versionId:restoration.versionId,revision:project.revision});
+  assert.equal(generated.version.originalLayout,undefined);
+  const path=projectPath+'/pages/'+pageId+'/restoration';
+  const {currentVersionId:versionId}=await f.ok(path);
+  const {reviewDigest,viewports}=await f.ok(path+'/versions/'+versionId+'/adaptation');
+  const previews=[];
+  for(const view of viewports)previews.push(await f.ok(path+'/adaptation/preview',{versionId,reviewDigest,viewportId:view.id,
+   png:solidPng(view.width,view.height).toString('base64')}));
+  const {id:confirmationId}=await f.ok(path+'/adaptation/confirm',{versionId,reviewDigest,previews});
+  selected.push({itemId:pageId,versionId,reviewDigest,confirmationId,fonts:[]});
+ }
+ const delivery=projectPath+'/delivery',directory=join(f.root,'交付');
+ await mkdir(directory);
+ const {planDigest}=await f.ok(delivery);
+ const output=await f.ok(delivery,{directory,mode:'all',planDigest,selected});
+ const families=JSON.parse(await readFile(join(output.program.directory,'state-families.json'),'utf8')).families;
+ assert.equal(families.length,1);
+ assert.equal(families[0].confirmationId,share.id);
+ assert.equal(families[0].baseItemId,f.pageId);
+ assert.deepEqual(families[0].states.map(({itemId,businessState,status,issues})=>[itemId,businessState,status,issues]),
+  [[f.pageId,'可领取','confirmed',[]],[otherId,'已领取','confirmed',[]]]);
+ assert.deepEqual(families[0].states[1].delta.shared.length,1);
+ const partial=await f.ok(delivery,{directory,mode:'partial',planDigest,selected:selected.slice(0,1)});
+ const subset=JSON.parse(await readFile(join(partial.program.directory,'state-families.json'),'utf8')).families[0];
+ assert.equal(subset.states[1].status,'excluded');
+ assert.equal(subset.states[1].layout,null);
+});
 
 test('制作聊天定位冻结选定图版、清单修订和组件，不生成项目组件版本',async t=>{
  const f=await fixture(t);

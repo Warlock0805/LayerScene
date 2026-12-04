@@ -27,9 +27,13 @@ export function createProjectRestorationArt(service,{saved,frozen,lookup,directo
    if(needsSave||versionId!==current.id||!selected)throw error('请保存当前还原稿，再重新选择图片图层。');
    const {width,height,alphaBounds}=source,after={width,height,alphaBounds};
    const candidateId=randomUUID(),comparisons=[],references=[];
-   for(const page of project.pages.filter(page=>page.instances.some(layer=>layer.type==='image'&&layer.componentId===selected.componentId))){
+   const legacyShared=project.versions.some(asset=>asset.componentId===selected.componentId&&
+    asset.componentId===stableId(stableId(id,'batch-png',asset.sha256),'component'));
+   const matches=layer=>layer.type==='image'&&layer.componentId===selected.componentId&&
+    (!legacyShared||layer.restorationMember?.key===selected.restorationMember?.key);
+   for(const page of project.pages.filter(page=>page.instances.some(matches))){
     const savedVersion=page.id===pageId?version:await frozen(project,page,createdAt);
-    for(const layer of savedVersion.layout.layers.filter(layer=>layer.type==='image'&&layer.componentId===selected.componentId)){
+    for(const layer of savedVersion.layout.layers.filter(matches)){
      const asset=savedVersion.assets.find(asset=>asset.versionId===layer.versionId);
      if(!asset?.sha256)throw error('「'+layer.name+'」的原 PNG 待核对。');
      if(!comparisons.some(comparison=>comparison.oldSha256===asset.sha256)){
@@ -80,7 +84,9 @@ export function createProjectRestorationArt(service,{saved,frozen,lookup,directo
      if(!reference)return instance;
      const previous=version.layout.layers.find(layer=>layer.id===instance.id);
      const versionId=stableId(id,candidateId,reference.versionId);
-     const componentDefinition=previous.componentDefinition;
+     const key=previous.restorationMember?.key,definition=previous.componentDefinition;
+     const componentDefinition=!key||definition?.englishName===key?definition:
+      version.list?.rows?.find(row=>row.englishName===key)??null;
      versions.set(versionId,{id:versionId,componentId:reference.componentId,createdAt,mime:source.mime,width:source.width,
       height:source.height,sha256:source.sha256,originalFile:'assets/'+versionId+'.png',
       artRevision:{candidateId,importedAt:candidate.importedAt,source,componentDefinition,adoption,

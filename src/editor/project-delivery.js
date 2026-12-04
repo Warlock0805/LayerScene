@@ -33,7 +33,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   const versionId=state.currentVersionId,{confirmationId,reviewDigest}=state.adaptation;
   const evidence=await restorations.reviewForDelivery(id,itemId,{versionId,confirmationId});
   const {version,review}=evidence;
-  const issues=version.missing.map(({name,reason})=>name+' · '+reason);
+  const issues=[...state.dependencies,...version.missing.map(({name,reason})=>name+' · '+reason)];
   const source=version.source.sha256&&version.source.mime?{versionId:version.source.versionId,sha256:version.source.sha256}:null;
   if(!source)issues.push('此保存版没有可核对的定稿图。');
   if(!confirmationId)issues.push('当前保存版的还原与三画幅适配待确认。');

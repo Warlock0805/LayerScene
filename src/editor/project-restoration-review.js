@@ -4,12 +4,14 @@ import {extname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {stableId} from './batch-workbench-layout.js';
 import {sourceVersions} from './canvas-component-observation.js';
+import {restyleId} from './canvas-restyle.js';
 import {sourceToCanvas} from './canvas-assembly.js';
 import {imageLimit,readSource,textLimit,validId} from './canvas-sources.js';
 import {describePageLayout} from './page-export.js';
 import {selectedProjectLayout,storeVerifiedProjectFile} from './project-batch-attachments.js';
 import {createProjectRestorationArt} from './project-restoration-art.js';
 import {createProjectRestorationAdaptation} from './project-restoration-adaptation.js';
+import {visualPageState} from './page-state.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>sha(JSON.stringify(value));
@@ -48,12 +50,36 @@ export async function restorationResourceReferences(service,project){
  return references;
 }
 
-export function createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation}){
+export function createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations}){
  const error=(message,status=409)=>service.editError(message,status);
  const root=id=>reviewRoot(service,id);
  const directory=(id,pageId)=>reviewDirectory(service,id,pageId);
  const versionFile=(id,pageId,versionId)=>join(directory(id,pageId),versionId+'.json');
  const originalFile=id=>join(service.directory(id),'project.json');
+ function dependencyIssues(project,pageId,version){
+  const {source,list,originalLayout}=version;
+  const {sources,defaultSourceId}=sourceVersions(project,pageId);
+  const active=sources.find(item=>item.id===defaultSourceId);
+  const visual=visualPageState(project,pageId);
+  const selected=visual.candidates.find(item=>item.id===visual.selection?.candidateId);
+  const origin=selected?.screenReview;
+  const attached=originalLayout&&project.canvasBatchAttachments?.find(record=>record.pageId===pageId&&
+   record.batchId===originalLayout.batchId&&record.itemId===originalLayout.itemId&&
+   record.restorations.some(restoration=>restoration.id===originalLayout.versionId&&restoration.sourceSha256===source.sha256));
+  const adoptedId=origin?.entryId??(origin?.runId&&origin?.callId?
+   restyleId([origin.batchId,origin.runId,origin.itemId,origin.callId,active?.sha256]):null);
+  const held=origin&&(project.visualDrafts?.screenReviews??[]).some(receipt=>receipt.action==='repair-schedule'&&
+   receipt.request.batchId===origin.batchId&&receipt.dependents?.length&&
+   (receipt.request.candidateId===active?.id||adoptedId&&receipt.dependents.some(dependent=>dependent.adoptionId===adoptedId)));
+  if(held)return ['正式整图需要沿已确认的底图返修范围重新采用，然后复核还原与适配。'];
+  const legacyEquivalent=attached&&(active?.kind==='original'&&attached.sourceSha256===source.sha256||
+   active?.kind==='selected-visual'&&origin?.batchId===attached.batchId&&origin.itemId===attached.itemId&&adoptedId===source.versionId);
+  if(source.sha256&&(active?active.sha256!==source.sha256||active.id!==source.versionId&&!legacyEquivalent:!attached||visual.selection))
+   return ['当前采用的定稿图版已变化，请按新图版复核组件并生成还原稿。'];
+  const currentList=active&&(project.canvasComponentLists??[]).findLast(item=>item.pageId===pageId&&
+   item.sourceVersionId===active.id&&item.sourceSha256===active.sha256);
+  return currentList&&currentList.listSha256!==list?.sha256?['当前图版的组件清单已变化，请按新清单复核组件并生成还原稿。']:[];
+ }
  const context=(project,page)=>{
   const key=layoutKey(page),generated=page.canvasLayoutVersions?.restorations?.[key];
   const [batchId,itemId,versionId]=key.split(':');
@@ -107,26 +133,25 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
   const rows=new Map((observed?.rows??[]).map(row=>[row.englishName,row]));
   const oldLayer=layer=>old?.layout.layers.find(item=>stableId(project.id,page.id,legacy.batchId,legacy.itemId,legacy.versionId,item.id)===layer.id);
   const definition=layer=>layer?.version?.artRevision?.componentDefinition??layer?.version?.canvasDelivery?.row;
+  for(const layer of layout.layers.filter(layer=>layer.type==='image')){
+   layer.version=versions.find(version=>version.id===layer.versionId);
+   const previous=oldLayer(layer),memberKey=layer.restorationMember?.key;
+   const row=[definition(layer),rows.get(memberKey),definition(previous)].find(value=>value&&(!memberKey||value.englishName===memberKey));
+   layer.componentDefinition=row??null;
+   layer.outputType=row?.outputType??previous?.outputType??null;
+  }
   const assets=versions.map(version=>{
    const {id:versionId,componentId,mime='image/png',sha256,width,height,artRevision,canvasDelivery}=version;
    const row=artRevision?.componentDefinition??canvasDelivery?.row;
    const layer=layout.layers.find(layer=>layer.versionId===versionId);
-   return {versionId,componentId,mime,sha256,width,height,englishName:row?.englishName??layer?.restorationMember?.key??null};
+   return {versionId,componentId,mime,sha256,width,height,englishName:layer?.restorationMember?.key??row?.englishName??null};
   });
-  for(const layer of layout.layers.filter(layer=>layer.type==='image')){
-   layer.version=versions.find(version=>version.id===layer.versionId);
-   const previous=oldLayer(layer);
-   const row=definition(layer)??rows.get(layer.restorationMember?.key)??definition(previous);
-   layer.componentDefinition=row??null;
-   layer.outputType=row?.outputType??previous?.outputType??null;
-  }
   const missing=layout.layers.filter(layer=>layer.type==='image'&&!assets.some(asset=>asset.versionId===layer.versionId&&asset.sha256))
    .map(layer=>({instanceId:layer.id,name:layer.name,reason:'图片图层缺少已保存的 PNG。'}));
   if(legacy&&!old)missing.push({name:'原批次还原版次',reason:'请恢复原批次定稿和装配记录后核对。'});
   for(const member of old?.members??generated?.assets??[]){
-   if(!layout.layers.some(layer=>layer.restorationMember?.key===member.key&&member.key||
-    layer.restorationMember?.id===(member.id??member.componentId)||
-    layer.restorationMember?.key&&layer.version?.sha256===member.sha256))
+   if(!layout.layers.some(layer=>member.key?layer.restorationMember?.key===member.key:
+    layer.restorationMember?.id===(member.id??member.componentId)))
     missing.push({componentId:member.id??member.componentId,name:member.name??member.componentId,reason:'保存版待补上此必要组件。'});
   }
   const snapshot={id,fingerprint,createdAt,layoutKey:key,layout,surface:surface(page),designSize,source,
@@ -172,16 +197,18 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
   return entries.sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
  }
  async function state(id,pageId){
-  const {version,needsSave,live}=await saved(id,pageId),status=await adaptation.status(id,pageId,version,needsSave);
+  const {version,needsSave,live}=await saved(id,pageId),dependencies=dependencyIssues(live,pageId,version);
+  const status=await adaptation.status(id,pageId,version,needsSave||dependencies.length>0);
+  if(dependencies.length)status.status='needs-review';
   const priorId=status.previousVersionId,impacts=[];
   if(status.status==='needs-review'){
    const prior=priorId&&await json(versionFile(id,pageId,priorId));
    const current=needsSave?describePageLayout(live,service.pageFor(live,pageId)):version.layout;
    const affectedLayers=prior?changedLayers(prior.layout,current):[];
-   if(needsSave||prior&&prior.id!==version.id)impacts.push({stage:'restoration',affectedLayers});
+   if(dependencies.length||needsSave||prior&&prior.id!==version.id)impacts.push({stage:'restoration',affectedLayers});
    impacts.push({stage:'adaptation',affectedLayers},{stage:'delivery',affectedLayers});
   }
-  return {currentVersionId:version.id,needsSave,versions:(await history(id,pageId)).map(summary),impacts,adaptation:status};
+  return {currentVersionId:version.id,needsSave,versions:(await history(id,pageId)).map(summary),impacts,dependencies,adaptation:status};
  }
  function changedLayers(before,after){
   const difference=(first,second)=>first.layers.filter(layer=>{
@@ -271,9 +298,12 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
   const {list,originalLayout}=version,asset={mime:'text/markdown',sha256:list?.sha256};
   if(!list)throw error('此保存版没有对应的五列组件清单。',404);
   if(await available(id,asset))return storedBytes(id,asset);
+  const verified=version.generated&&await observations.prepare({projectId:id,pageId:version.layout.pageId,
+   sourceVersionId:version.generated.sourceVersionId,componentRevision:version.generated.revisionId})
+   .catch(cause=>{if(!cause.status||cause.status>=500)throw cause;return null;});
   const bytes=originalLayout&&!version.generated?
    await workbenchLayout.list(originalLayout.batchId,originalLayout.itemId,originalLayout.versionId):
-   await readSource(service,list.path,textLimit);
+   await readSource(service,verified?.listFileStatus==='verified'&&verified.list.listSha256===asset.sha256?verified.list.filePath:list.path,textLimit);
   if(sha(bytes)!==asset.sha256)throw error('原组件清单的字节与保存版摘要不符。');
   return bytes;
  }
@@ -285,7 +315,7 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
   if(version.source.sha256&&version.source.mime)await storedBytes(id,version.source,await sourceBytes(id,version));
   if(version.list)await storedBytes(id,{mime:'text/markdown',sha256:version.list.sha256},await listBytes(id,version));
  }
- const adaptation=createProjectRestorationAdaptation(service,{directory,routeFor,json,lookup,saved,storedBytes,freezeAssets,legacyReview});
+ const adaptation=createProjectRestorationAdaptation(service,{directory,routeFor,json,lookup,saved,storedBytes,freezeAssets,legacyReview,dependencyIssues});
  async function reviewForDelivery(id,pageId,{versionId,confirmationId,previews}){
   const {version}=await lookup(id,pageId,versionId);
   const review=await adaptation.delivery(id,pageId,{versionId,confirmationId,previews});

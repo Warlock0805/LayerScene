@@ -85,14 +85,14 @@ export function isComponentProductionList(authorityPath,path){
  return idPattern.test(revisionId)&&samePath(componentProductionListPath(authorityPath,revisionId),path);
 }
 
-function visibleList(record){
+function visibleList(record,filePath=record?.backupPath??record?.listPath){
  if(!record)return null;
- const {id,version,listSha256,listPath,backupPath,rows,observations,ordinaryTexts,artworkTexts}=record;
+ const {id,version,listSha256,rows,observations,ordinaryTexts,artworkTexts}=record;
  const boundaries=rows.map(row=>{
   const {includes,excludes}=observations.find(item=>item.componentId===row.id)??describeReviewRow(row);
   return {componentId:row.id,includes,excludes};
  });
- return {id,version,listSha256,filePath:backupPath??listPath,rows,observations,ordinaryTexts,artworkTexts,
+ return {id,version,listSha256,filePath,rows,observations,ordinaryTexts,artworkTexts,
   boundaries,annotations:record.annotations??[],observationVersion:record.observationVersion??0,approvals:record.approvals??[]};
 }
 
@@ -133,6 +133,22 @@ export function createCanvasComponentObservation(service,previews){
   }
   if(requested)throw invalid('原请求绑定的图片文件已变化或暂不可读，请恢复相同原图后重试',409);
   throw invalid(`图片版本暂不可读，请检查原图或工程中的副本${failure?.message?`（${failure.message}）`:''}`,409);
+ }
+ function listPaths(project,pageId,source,filePath,record){
+  const {listPath,backupPath}=record;
+  // 只有同一已登记素材核对过的地址可以解释清单目录变化。
+  const locations=source.originalExternal?[source.originalExternal,...(project.imageImport?.materialRelocations??[])
+   .flatMap(relocation=>relocation.items).filter(item=>item.pageId===pageId&&item.sha256===source.sha256&&
+    item.originalPath&&samePath(item.originalPath,source.originalExternal)&&item.verifiedPath).map(item=>item.verifiedPath)]:[];
+  const authority=join(dirname(filePath),basename(listPath));
+  if(!locations.some(path=>samePath(path,filePath))||!isAuthorityListPath(filePath,authority)||
+   !locations.some(path=>isAuthorityListPath(path,listPath)))return {listPath,backupPath};
+  return {listPath:authority,backupPath:backupPath&&samePath(dirname(backupPath),dirname(listPath))?
+   join(dirname(authority),basename(backupPath)):backupPath};
+ }
+ async function listStatus(path,sha256){
+  return !path?'unavailable':await realpath(path).then(async actual=>samePath(actual,path)?
+   digest(await readSource(service,path,textLimit))===sha256?'verified':'changed':'unavailable').catch(()=>'unavailable');
  }
  async function snapshot(input,source,materialsRoot){
   const {listSha256}=input,filePath=localPath(service,input.filePath),listPath=localPath(service,input.listPath);
@@ -182,7 +198,7 @@ export function createCanvasComponentObservation(service,previews){
   return service.protectHistoryDuring(projectId,async()=>{
    await service.open(projectId,{onlyIfClosed:true});
    const {project,page,source}=await scope(input);
-   const current=source&&listState(project,page.id,source).at(-1);
+   let current=source&&listState(project,page.id,source).at(-1);
    if(boundaryRequest&&current?.boundaryRequest===boundaryRequest)return {revisionId:current.id};
    if(!current||source.sha256!==sourceSha256||current.id!==componentRevision||current.listSha256!==listSha256||
     (current.observationVersion??0)!==observationVersion)
@@ -190,8 +206,16 @@ export function createCanvasComponentObservation(service,previews){
    const filePath=await sourceInput(project,page.id,source);
    if(current.pendingBoundary&&current.pendingBoundary.request!==boundaryRequest)
     throw invalid('这份清单已有待恢复的拆分修订，请先重试原修订。',409);
-   if(!current.pendingBoundary&&digest(await readSource(service,current.listPath,textLimit))!==listSha256)
+   const paths=listPaths(project,page.id,source,filePath,current);
+   if(!current.pendingBoundary&&await listStatus(paths.listPath,listSha256)!=='verified')
     throw invalid('权威清单字节已变化，请核对当前文件。',409);
+   if(current.pendingBoundary&&!samePath(current.listPath,paths.listPath)){
+    const {request,revision}=current.pendingBoundary;
+    current={...current,pendingBoundary:{request,revision:{...revision,
+     entry:{...revision.entry,artifact:{...revision.entry.artifact,path:paths.listPath}},
+     backupPath:join(dirname(paths.listPath),basename(revision.backupPath))}}};
+   }
+   current={...current,...paths};
    const saveRecords=(previous,next)=>{
     const original=project.canvasComponentLists;
     return service.save(projectId,{canvasComponentLists:original.flatMap(item=>item.id===current.id?
@@ -318,7 +342,16 @@ export function createCanvasComponentObservation(service,previews){
    const {project,page,sources,defaultSourceId}=await scope(input);
    const projectRevision=project.revision;
    if(input.projectRevision===String(projectRevision))return {unchanged:true,projectRevision};
-   return {projectRevision,defaultSourceId,sources:sources.map(source=>({...describe(project.id,page.id,source),lists:listState(project,page.id,source).map(visibleList)}))};
+   return {projectRevision,defaultSourceId,sources:await Promise.all(sources.map(async source=>{
+    const records=listState(project,page.id,source);
+    const moved=source.originalExternal&&source.external&&records.some(record=>!samePath(dirname(record.listPath),dirname(source.external)));
+    const filePath=moved&&await sourceInput(project,page.id,source).catch(()=>null);
+    const lists=records.map(record=>{
+     const {listPath,backupPath}=filePath?listPaths(project,page.id,source,filePath,record):record;
+     return visibleList(record,backupPath??listPath);
+    });
+    return {...describe(project.id,page.id,source),lists};
+   }))};
   },
   async image(input){
    const {project,source}=await scope(input);
@@ -326,7 +359,7 @@ export function createCanvasComponentObservation(service,previews){
    const path=join(service.directory(project.id),source.file);
    return {bytes:await sourceBytes(path,source.sha256),mime:mediaType(extname(path).slice(1).toLowerCase())};
   },
-  async prepare(input){
+  async prepare(input,requested){
    const {project,page,source}=await scope(input);
    if(!source)throw invalid('当前界面暂无可观察图片，请设置原图或明确选择视觉稿',404);
    const records=listState(project,page.id,source),latest=records.at(-1)??null;
@@ -334,11 +367,12 @@ export function createCanvasComponentObservation(service,previews){
    if(input.componentRevision&&!selected)throw invalid('这份清单修订不属于所选图片版本',409);
    const component=selected?.rows.find(row=>row.id===input.componentId)??null;
    if(input.componentId&&!component)throw invalid('选中组件已变化，请核对画布中的具体清单和成员',409);
-   const filePath=await sourceInput(project,page.id,source);
-   const list=visibleList(selected);
-   const listStatus=selected?(selected===latest?'current':'historical'):'not-registered';
-   const listFileStatus=list?await readSource(service,list.filePath,textLimit).then(bytes=>digest(bytes)===list.listSha256?'verified':'changed').catch(()=>'unavailable'):null;
-   return {filePath,source:describe(project.id,page.id,source),list,listStatus,listFileStatus,authorityListPath:selected?.listPath??null,
+   const filePath=await sourceInput(project,page.id,source,requested);
+   const paths=selected&&listPaths(project,page.id,source,filePath,selected);
+   const list=visibleList(selected,paths?.backupPath??paths?.listPath);
+   const listFileStatus=list?await listStatus(list.filePath,list.listSha256):null;
+   return {filePath,source:describe(project.id,page.id,source),list,listStatus:selected?(selected===latest?'current':'historical'):'not-registered',
+    listFileStatus,authorityListPath:paths?.listPath??null,
     component:component?{...component,observation:selected.observations.find(value=>value.componentId===component.id)??null}:null,
     target:{projectId:project.id,pageId:page.id,sourceVersionId:source.id,sourceSha256:source.sha256,filePath,
      baseRevisionId:selected?.id??null,baseListSha256:selected?.listSha256??null,componentId:component?.id??null,
@@ -346,16 +380,19 @@ export function createCanvasComponentObservation(service,previews){
   },
   async verifiedPreviousList(target){
    const {projectId,pageId,sourceVersionId,sourceSha256,revisionId,listPath,listVersion,listSha256}=target;
-   const project=await service.readCanvasProject(projectId);
-   const record=listState(project,pageId,{id:sourceVersionId,sha256:sourceSha256}).find(record=>
-    record.id===revisionId&&record.version===listVersion&&record.listSha256===listSha256&&samePath(record.listPath,listPath));
-   if(!record?.backupPath)return null;
-   const current=await readSource(service,listPath,textLimit).catch(()=>null);
-   if(current&&digest(current)===listSha256)return null;
-   await sourceBytes(target.filePath,sourceSha256);
-   const backup=await realpath(record.backupPath);
-   if(!samePath(backup,record.backupPath)||digest(await readSource(service,backup,textLimit))!==listSha256)return null;
-   return backup;
+   const {project,source}=await scope({projectId,pageId,sourceVersionId});
+   if(source.sha256!==sourceSha256)return null;
+   const filePath=await sourceInput(project,pageId,source,target.filePath);
+   const record=listState(project,pageId,source).find(record=>
+    record.id===revisionId&&record.version===listVersion&&record.listSha256===listSha256);
+   if(!record?.backupPath||!samePath(listPaths(project,pageId,source,filePath,record).listPath,listPath)||
+    await listStatus(listPath,listSha256)==='verified')return null;
+   const active=await sourceInput(project,pageId,source);
+   for(const path of [listPaths(project,pageId,source,filePath,record).backupPath,
+    listPaths(project,pageId,source,active,record).backupPath]){
+    if(await listStatus(path,listSha256)==='verified')return path;
+   }
+   return null;
   },
   async registerHistorical({projectId,pageId,sourceVersionId,sourcePath,sourceSha256,listPath,listSha256,listVersion,materialsRoot}){
    return service.protectHistoryDuring(projectId,async()=>{
@@ -388,7 +425,8 @@ export function createCanvasComponentObservation(service,previews){
     const previous=baseRevisionId?records.find(record=>record.id===baseRevisionId&&record.listSha256===baseListSha256):null;
     if(baseRevisionId&&!previous||target.componentId&&!previous?.rows.some(row=>row.id===target.componentId))throw invalid('修订发起时的清单或组件不属于该图片版本',409);
     const result=await snapshot({...input,filePath},source);
-    if(previous&&!samePath(previous.listPath,result.listPath))throw invalid('请修订原 skill 的同一份权威组件清单',409);
+    const authorityPath=previous&&listPaths(project,pageId,source,filePath,previous).listPath;
+    if(previous&&!samePath(authorityPath,result.listPath))throw invalid('请修订原 skill 的同一份权威组件清单',409);
     if(previous===latest&&previous?.listSha256===result.listSha256){
      if(previous.pendingBoundary)throw invalid('这份清单已有待恢复的拆分修订，请先重试原修订。',409);
      for(const value of result.observations){
@@ -399,7 +437,7 @@ export function createCanvasComponentObservation(service,previews){
      const observations=bindObservations(result,source,{id:previous.id,version:previous.version,pageId,previous});
      const ordinaryTexts=input.ordinaryTexts===undefined?previous.ordinaryTexts:result.ordinaryTexts;
      const artworkTexts=input.artworkTexts===undefined?previous.artworkTexts:result.artworkTexts;
-     const receipt={projectId,pageId,sourceVersionId,revisionId:previous.id,listSha256:previous.listSha256,filePath:previous.listPath};
+     const receipt={projectId,pageId,sourceVersionId,revisionId:previous.id,listSha256:previous.listSha256,filePath:result.listPath};
      if(isDeepStrictEqual(previous.observations,observations)&&isDeepStrictEqual(previous.ordinaryTexts,ordinaryTexts)&&
       isDeepStrictEqual(previous.artworkTexts,artworkTexts))return receipt;
      if(target.baseObservationVersion!==undefined&&target.baseObservationVersion!==(previous.observationVersion??0))
@@ -409,21 +447,24 @@ export function createCanvasComponentObservation(service,previews){
      await service.save(projectId,{canvasComponentLists:project.canvasComponentLists.map(item=>item.id===previous.id?next:item)});
      return receipt;
     }
-    const priorCommit=records.find(record=>record.baseRevisionId===baseRevisionId&&record.listSha256===result.listSha256&&samePath(record.listPath,result.listPath));
+    const priorCommit=records.find(record=>record.baseRevisionId===baseRevisionId&&record.listSha256===result.listSha256&&
+     samePath(listPaths(project,pageId,source,filePath,record).listPath,result.listPath));
     const id=priorCommit?.id??randomUUID(),version=priorCommit?.version??((latest?.version??0)+1);
     const record={id,version,pageId,sourceVersionId,sourceSha256,baseRevisionId,listPath:result.listPath,listSha256:result.listSha256,
      rows:result.rows,ordinaryTexts:result.ordinaryTexts,artworkTexts:result.artworkTexts,observations:bindObservations(result,source,{id,version,pageId,previous})};
     if(priorCommit){
-     const {backupPath,...existing}=priorCommit;
-     if(isDeepStrictEqual(existing,record))return {projectId,pageId,sourceVersionId,revisionId:id,listSha256:record.listSha256,filePath:backupPath??record.listPath};
+     const {backupPath,listPath}=listPaths(project,pageId,source,filePath,priorCommit);
+     const {backupPath:ignored,...existing}=priorCommit;
+     if(isDeepStrictEqual({...existing,listPath},record))
+      return {projectId,pageId,sourceVersionId,revisionId:id,listSha256:record.listSha256,filePath:backupPath??listPath};
     }
     if((latest?.id??null)!==baseRevisionId)throw invalid('该图片版本已有新清单修订，请从画布重新核对最新清单后继续',409);
     if(previous?.pendingBoundary)throw invalid('这份清单已有待恢复的拆分修订，请先重试原修订。',409);
     let backupPath;
     if(previous&&previous.listSha256!==record.listSha256){
      backupPath=input.backupPath?localPath(service,input.backupPath):null;
-     const prefix=basename(previous.listPath,'.md');
-     if(!backupPath||!samePath(dirname(backupPath),dirname(previous.listPath))||
+     const prefix=basename(authorityPath,'.md');
+     if(!backupPath||!samePath(dirname(backupPath),dirname(authorityPath))||
       !new RegExp(`^${escapePattern(prefix)}\\.rev-[1-9]\\d*\\.md$`,'i').test(basename(backupPath))||
       !(await realpath(backupPath).then(path=>samePath(path,backupPath)).catch(()=>false))||
       digest(await readSource(service,backupPath,textLimit))!==previous.listSha256)
@@ -431,7 +472,7 @@ export function createCanvasComponentObservation(service,previews){
     }
     const existing=project.canvasComponentLists??[],next=existing.map(item=>backupPath&&!item.backupPath&&item.pageId===pageId&&
      item.sourceVersionId===sourceVersionId&&item.sourceSha256===sourceSha256&&item.listSha256===previous.listSha256&&samePath(item.listPath,previous.listPath)?
-     {...item,backupPath}:item);
+     {...item,listPath:authorityPath,backupPath}:item);
     await service.save(projectId,{canvasComponentLists:[...next,record],validate:()=>{
      const current=service.current(projectId),active=sourceVersions(current,pageId).sources.find(value=>value.id===sourceVersionId);
      if(!current.pages.some(page=>page.id===pageId)||active?.sha256!==sourceSha256||(current.canvasComponentLists??existing)!==existing)

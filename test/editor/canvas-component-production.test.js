@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
-import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
+import {cp, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {promisify} from 'node:util';
@@ -21,7 +21,7 @@ const workspaceSkill=fileURLToPath(new URL('../../resources/component-workflow/b
 const skill=process.env.LAYERSCENE_TEST_CANVAS_COMPONENT_SKILL??workspaceSkill;
 const qualifiedActions=['reserve','interrupt-save','accept','approve'];
 
-async function fixture(t,{observations=[observation],businessState}={}){
+async function fixture(t,{observations=[observation],businessState,relocatable=false}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-production-')));
  const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentProductionSkillDirectory:skill}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
@@ -35,9 +35,17 @@ async function fixture(t,{observations=[observation],businessState}={}){
  async function ok(path,body){
   const result=await call(path,body);assert.equal(result.status,200,JSON.stringify(result.value));return result.value;
  }
- const filePath=join(root,'签到.png'),listPath=join(root,'签到(组件列表).md'),bytes=solidPng(80,60);
+ const materials=relocatable?join(root,'素材'):root,operationId=randomUUID(),intake='/api/canvas/image-batches';
+ await mkdir(materials,{recursive:true});
+ const filePath=join(materials,'签到.png'),listPath=join(materials,'签到(组件列表).md'),bytes=solidPng(80,60);
  await writeFile(filePath,bytes);await writeFile(listPath,list);
- const {projectId,pageId}=await ok('/api/canvas/single-image',{operationId:randomUUID(),filePath,createProject:true,businessState});
+ let projectId,pageId;
+ if(relocatable){
+  await ok(intake+'/prepare',{operationId,createProject:true,directory:materials});
+  const imported=await ok(intake+'/'+operationId+'/start',{});
+  projectId=imported.projectId;
+  pageId=imported.items[0].pageId;
+ }else ({projectId,pageId}=await ok('/api/canvas/single-image',{operationId,filePath,createProject:true,businessState}));
  const prepared=await ok('/api/canvas/component-observation/prepare',{projectId,pageId});
  const {revisionId}=await ok('/api/canvas/component-observation/publish',{target:prepared.target,listPath,listSha256:sha(list),observations});
  const canvas=new URL(origin);
@@ -56,8 +64,34 @@ async function fixture(t,{observations=[observation],businessState}={}){
   await workflow('initialize',output,target.listPath);
   return plugin({action:'start',target,outputDirectory:output,canvasUrl:canvas.href});
  }
- return {root,origin,call,ok,canvas,plugin,projectId,pageId,revisionId,filePath,listPath,bytes,workflow,start,outputDirectory};
+ return {root,origin,call,ok,canvas,plugin,projectId,pageId,revisionId,filePath,listPath,bytes,workflow,start,outputDirectory,
+  materials,intake:intake+'/'+operationId};
 }
+
+test('目录移动后新制作冻结在新位置，旧在途调用沿原文件与契约恢复',async t=>{
+ const f=await fixture(t,{relocatable:true}),prepared=await f.plugin({action:'prepare',canvasUrl:f.canvas.href});
+ await f.workflow('initialize',f.outputDirectory,prepared.target.listPath);
+ const original=await f.plugin({action:'start',target:prepared.target,outputDirectory:f.outputDirectory,canvasUrl:f.canvas.href});
+ await f.workflow('reserve',f.outputDirectory,prepared.target.listPath);
+ const moved=join(f.root,'搬移后');
+ await rename(f.materials,moved);
+ const preview=await f.ok(f.intake+'/relocate-preview',{projectId:f.projectId,directory:moved});
+ await f.ok(f.intake+'/relocate',{projectId:f.projectId,relocationId:preview.id});
+ const fresh=await f.plugin({action:'prepare',canvasUrl:f.canvas.href});
+ assert.equal(fresh.target.filePath,join(moved,'签到.png'));
+ assert.notEqual(fresh.target.listPath,prepared.target.listPath);
+ assert.equal(sha(await readFile(fresh.target.listPath)),prepared.target.listSha256);
+ const paused=await f.plugin({action:'sync',requestId:original.requestId});
+ assert.ok(paused.authorityError);
+ assert.deepEqual(paused.target,prepared.target);
+ await cp(moved,f.materials,{recursive:true});
+ for(const action of qualifiedActions.slice(1))await f.workflow(action,f.outputDirectory,prepared.target.listPath);
+ const resumed=await f.plugin({action:'sync',requestId:original.requestId});
+ assert.equal(resumed.authorityError,null);
+ assert.deepEqual(resumed.target,prepared.target);
+ assert.equal(resumed.members[0].status,'qualified');
+ assert.equal(resumed.summary.reserved_calls,1);
+});
 
 test('原工程生成的两种业务状态正式交付时沿用已登记的共享关系',async t=>{
  const f=await fixture(t,{businessState:'可领取'}),projectPath='/api/projects/'+f.projectId;
@@ -87,8 +121,8 @@ test('原工程生成的两种业务状态正式交付时沿用已登记的共�
  const review=await f.ok(screenPath,{...reviewInput,action:'preview'});
  await f.ok(screenPath,{...reviewInput,action:'adopt',operationId:randomUUID(),digest:review.digest});
  const selected=[];
- for(const [index,pageId] of pageIds.entries()){
-  const finalFile=finalFiles[index],listPath=join(dirname(finalFile),'定稿(组件列表).md');
+ async function restore(pageId,finalFile,outputDirectory){
+  const listPath=join(dirname(finalFile),'定稿(组件列表).md');
   await writeFile(listPath,list);
   const prepared=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId});
   const {revisionId}=await f.ok('/api/canvas/component-observation/publish',{target:prepared.target,listPath,listSha256:sha(list),observations:[observation]});
@@ -97,7 +131,7 @@ test('原工程生成的两种业务状态正式交付时沿用已登记的共�
   canvas.searchParams.set('pageId',pageId);
   canvas.searchParams.set('componentSource',sourceVersionId);
   canvas.searchParams.set('componentRevision',revisionId);
-  const production=await f.plugin({action:'prepare',canvasUrl:canvas.href}),outputDirectory=join(f.root,'切图-'+index);
+  const production=await f.plugin({action:'prepare',canvasUrl:canvas.href});
   await f.workflow('initialize',outputDirectory,production.target.listPath,finalFile);
   const {requestId}=await f.plugin({action:'start',target:production.target,outputDirectory,canvasUrl:canvas.href});
   for(const action of qualifiedActions)await f.workflow(action,outputDirectory,production.target.listPath,finalFile);
@@ -117,8 +151,9 @@ test('原工程生成的两种业务状态正式交付时沿用已登记的共�
   for(const view of viewports)previews.push(await f.ok(path+'/adaptation/preview',{versionId,reviewDigest,viewportId:view.id,
    png:solidPng(view.width,view.height).toString('base64')}));
   const {id:confirmationId}=await f.ok(path+'/adaptation/confirm',{versionId,reviewDigest,previews});
-  selected.push({itemId:pageId,versionId,reviewDigest,confirmationId,fonts:[]});
+  return {itemId:pageId,versionId,reviewDigest,confirmationId,fonts:[]};
  }
+ for(const [index,pageId] of pageIds.entries())selected.push(await restore(pageId,finalFiles[index],join(f.root,'切图-'+index)));
  const delivery=projectPath+'/delivery',directory=join(f.root,'交付');
  await mkdir(directory);
  const {planDigest}=await f.ok(delivery);
@@ -134,6 +169,53 @@ test('原工程生成的两种业务状态正式交付时沿用已登记的共�
  const subset=JSON.parse(await readFile(join(partial.program.directory,'state-families.json'),'utf8')).families[0];
  assert.equal(subset.states[1].status,'excluded');
  assert.equal(subset.states[1].layout,null);
+
+ await t.test('采用不同整图后旧确认只留在历史，新还原可以重新正式交付',async()=>{
+  const pageId=f.pageId,route=projectPath+'/pages/'+pageId+'/restoration';
+  const revisedDirectory=join(f.root,'改稿'),finalFile=join(revisedDirectory,'定稿.png');
+  await mkdir(revisedDirectory);
+  await writeFile(finalFile,solidPng(96,64,71));
+  const {entries}=await f.ok(batchPath+'/resume',{action:'register',kind:'visual',itemId:ordered[0].itemId,filePath:finalFile});
+  const entry=entries.find(entry=>entry.artifact.path===finalFile);
+  await f.ok(batchPath+'/resume',{action:'confirm',entryId:entry.id,sha256:entry.artifact.sha256,
+   sourceSha256:entry.original.sha256,evidence:'已核对新正式稿'});
+  const {pages}=await f.ok(screenPath+'?batchId='+batch.id);
+  const replacement=pages.find(page=>page.pageId===pageId).candidates.find(candidate=>candidate.entryId===entry.id);
+  const input={batchId:batch.id,scope:{kind:'page',pageId},choices:[{pageId,candidateId:replacement.id}]};
+  const preview=await f.ok(screenPath,{...input,action:'preview'});
+  await f.ok(screenPath,{...input,action:'adopt',operationId:randomUUID(),digest:preview.digest});
+  const state=await f.ok(route),stale=await f.ok(delivery);
+  assert.equal(state.adaptation.confirmationId,null);
+  assert.match(stale.pages[0].issues.join(' '),/定稿图版已变化/);
+  assert.equal(stale.pages[0].status,'preview');
+  assert.equal(stale.pages[1].status,'confirmed');
+  assert.equal((await f.call(delivery,{directory,mode:'all',planDigest:stale.planDigest,selected})).status,409);
+  const old=selected[0],history=await f.ok(route+'/versions/'+old.versionId+'/adaptation?confirmationId='+old.confirmationId);
+  assert.equal(history.id,old.confirmationId);
+  assert.equal(JSON.parse(await readFile(join(output.program.directory,'manifest.json'),'utf8')).pages[0].confirmationId,old.confirmationId);
+  selected[0]=await restore(pageId,finalFile,join(revisedDirectory,'切图'));
+  assert.notEqual(selected[0].confirmationId,old.confirmationId);
+  const recovered=await f.ok(delivery);
+  assert.deepEqual(recovered.pages.map(page=>page.status),['confirmed','confirmed']);
+  const renewed=await f.ok(delivery,{directory,mode:'all',planDigest:recovered.planDigest,selected});
+  assert.notEqual(renewed.directory,output.directory);
+ });
+
+ await t.test('只改五列清单时同图旧确认停留在历史，另一页保持正式',async()=>{
+  const pageId=otherId,route=projectPath+'/pages/'+pageId+'/restoration',observationRoute='/api/canvas/component-observation';
+  const prepared=await f.ok(observationRoute+'/prepare',{projectId:f.projectId,pageId});
+  const revised=list.replace('连续边框','连续边框与角标'),backupPath=join(dirname(finalFiles[1]),'定稿(组件列表).rev-1.md');
+  await writeFile(backupPath,list);
+  await writeFile(prepared.authorityListPath,revised);
+  await f.ok(observationRoute+'/publish',{target:prepared.target,listPath:prepared.authorityListPath,listSha256:sha(revised),backupPath});
+  const state=await f.ok(route),stale=await f.ok(delivery);
+  assert.equal(state.adaptation.confirmationId,null);
+  assert.match(stale.pages[1].issues.join(' '),/组件清单已变化/);
+  assert.equal(stale.pages[0].status,'confirmed');
+  const old=selected[1],history=await f.ok(route+'/versions/'+old.versionId+'/adaptation?confirmationId='+old.confirmationId);
+  assert.equal(history.id,old.confirmationId);
+  assert.equal((await f.call(delivery,{directory,mode:'all',planDigest:stale.planDigest,selected})).status,409);
+ });
 });
 
 test('制作聊天定位冻结选定图版、清单修订和组件，不生成项目组件版本',async t=>{

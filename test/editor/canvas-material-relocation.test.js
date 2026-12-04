@@ -131,6 +131,64 @@ test('搬移后新的组件分析在已核实的原图同级发布清单，旧�
  assert.equal(originalReceipt.filePath,listPath);
 });
 
+test('原目录移走后已登记清单在经核对位置继续观察、封存和修订',async t=>{
+ const f=await fixture(t),base='/api/canvas/component-observation',production='/api/canvas/component-production';
+ const context={projectId:f.projectId,pageId:f.members['原图.png'].pageId};
+ const prepare=input=>f.ok(base+'/prepare',{...context,...input});
+ const relocate=async directory=>{
+  const preview=await f.ok(f.batch+'/relocate-preview',{projectId:f.projectId,directory});
+  await f.ok(f.batch+'/relocate',{projectId:f.projectId,relocationId:preview.id});
+ };
+ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+ const authority='原图(组件列表).md',markdown='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 底板 | 包含底板，不包含标题 | 透明PNG | panel |\n';
+ const original=await prepare();
+ const listSha256=sha(markdown),originalList=join(f.original,authority);
+ await writeFile(originalList,markdown);
+ const published=await f.ok(base+'/publish',{target:original.target,listPath:originalList,listSha256});
+ const frozen=await f.ok(production+'/prepare',context);
+ await f.move();
+ await relocate(f.destination);
+ const movedList=join(f.destination,authority);
+ await writeFile(movedList,markdown.replace('包含底板','包含边框'));
+ const mismatch=await prepare();
+ assert.equal(mismatch.listFileStatus,'changed');
+ assert.equal((await f.request(production+'/prepare',context)).status,409);
+ await writeFile(movedList,markdown);
+ const current=await prepare();
+ assert.equal(current.list.id,published.revisionId);
+ assert.equal(current.authorityListPath,movedList);
+ assert.equal(current.listFileStatus,'verified');
+ assert.equal((await f.request(base+'/publish',{target:{...original.target,baseRevisionId:published.revisionId,baseListSha256:listSha256},
+  listPath:movedList,listSha256})).status,409);
+ await f.ok(base+'/save-position',{...context,sourceVersionId:current.source.id,sourceSha256:current.source.sha256,
+  componentRevision:current.list.id,listSha256,observationVersion:current.list.observationVersion,
+  componentId:'C01',referenceBBox:[0,0,3,3],evidence:'在迁移后的原图核对了底板位置'});
+ const nextFrozen=await f.ok(production+'/prepare',context);
+ assert.notEqual(nextFrozen.target.listPath,frozen.target.listPath);
+ assert.equal(nextFrozen.target.authorityListPath,movedList);
+ assert.equal(sha(await readFile(nextFrozen.target.listPath)),listSha256);
+ assert.equal((await f.request(base+'/publish',{target:current.target,listPath:movedList,listSha256,observations:[{
+  componentId:'C01',referenceBBox:[1,1,4,4],evidence:'早于新观察的记录',includes:'底板',excludes:'标题',
+  status:'observed',observationMethod:'actual-image-review'
+ }]})).status,409);
+ const revision=await prepare(),backup='原图(组件列表).rev-1.md';
+ const revisedMarkdown=markdown.replace('包含底板','包含底板和边框');
+ await writeFile(join(f.destination,backup),markdown);
+ await writeFile(movedList,revisedMarkdown);
+ const revised=await f.ok(base+'/publish',{target:revision.target,listPath:movedList,listSha256:sha(revisedMarkdown),
+  backupPath:join(f.destination,backup)});
+ const second=f.destination+'再次迁移';
+ await rename(f.destination,second);
+ await relocate(second);
+ const latest=await prepare(),history=await prepare({componentRevision:published.revisionId});
+ assert.equal(latest.list.id,revised.revisionId);
+ assert.equal(latest.authorityListPath,join(second,authority));
+ assert.equal(latest.listFileStatus,'verified');
+ assert.equal(history.list.filePath,join(second,backup));
+ assert.equal(history.listFileStatus,'verified');
+ assert.equal(sha(await readFile(join(second,'.layerscene-component-lists',frozen.target.listPath.split(/[\\/]/).at(-1)))),listSha256);
+});
+
 test('画布核对目录变化并仅导入勾选的新增图，原批次仍可逐页定位',async t=>{
  const f=await fixture(t);
  await f.move();

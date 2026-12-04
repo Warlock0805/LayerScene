@@ -167,7 +167,17 @@ export function createBatchRestylePanel({request,element,onAdopt}){
    if(isCurrent&&row.sampleBase&&!row.calls.length){
     const note=inputNote(page,'与目标状态及未变化区域的对照结果');
     page.append(button('确认原样复用锁定样图作为底图',()=>submit('reuseBase',{referenceId:run.id,confirmed:true,note:note.value})));
-   }else if(isCurrent&&!row.sampleBase)page.append(button('仅安排此页',()=>selectRun(run,[itemId],finish.checked)));
+   }else if(isCurrent&&!row.sampleBase){
+    const repair=run.repairs?.findLast(repair=>repair.completed&&repair.itemId===itemId&&
+     (row.version==='repair-'+repair.id||row.activeCall===repair.callId&&row.status==='needs_repair'));
+    if(repair){
+     page.append(element('p',`已确认返修 · 生图上限 ${repair.callLimit} 次`));
+     if(repair.dependents?.length)page.append(element('p','等待新底图的界面 · '+repair.dependents.map(dependent=>itemName(dependent.itemId)).join('、')));
+     if(run.selection.id!==repair.id)page.append(button('恢复已确认返修',()=>submit('select',{
+      referenceId:run.id,operationId:repair.id,itemIds:[itemId],finishAtVisuals:false,projectId:repair.projectId
+     })));
+    }else page.append(button('仅安排此页',()=>selectRun(run,[itemId],finish.checked)));
+   }
    for(const call of row.calls.filter(call=>call.status==='submitted')){
     page.append(element('p',`等待核对原调用 · ${call.id}`,'batch-warning'));
     if(isCurrent)page.append(button('核对原调用',()=>submit('recover',{runId:run.id,callId:call.id})));

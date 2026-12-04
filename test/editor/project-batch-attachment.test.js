@@ -67,7 +67,9 @@ test('旧装配可在原界面显式采用，两个可编辑版本与历史版�
  const original=await ok(base+'/text',{pageId,name:'手工文字',content:'手工保存版'});
  const old=await ok('/api/projects',{name:'历史还原稿',width:100,height:65},201);
  const oldBase='/api/projects/'+old.id,oldPageId=old.pages[0].id;
- await ok(oldBase+'/import',{name:'底板',pageId:oldPageId,png:different.toString('base64')});
+ const sameBytes=await ok(oldBase+'/import',{name:'底板',pageId:oldPageId,png:different.toString('base64')});
+ const twoMembers=await ok(oldBase+'/import',{name:'角标',pageId:oldPageId,png:different.toString('base64')});
+ assert.notEqual(sameBytes.pages[0].instances[0].componentId,twoMembers.pages[0].instances[1].componentId);
  await ok(oldBase+'/text',{pageId:oldPageId,name:'动态值',role:'value',content:'35%'});
  await ok(oldBase+'/save',{});
  const {sha256}=await ok(batchBase+'/layout/project-pages',{projectId:old.id});
@@ -84,17 +86,20 @@ test('旧装配可在原界面显式采用，两个可编辑版本与历史版�
  const select=(versionId,revision)=>ok(route+'/select-layout',{pageId,batchId:batch.id,itemId,versionId,revision});
  const adopted=await select(versionId,before.revision),{instances,width}=target(adopted);
  assert.equal(width,100);
- assert.equal(instances[1].role,'value');
- assert.equal(instances[1].content,'35%');
+ assert.notEqual(instances[0].componentId,instances[1].componentId);
+ assert.notEqual(instances[0].versionId,instances[1].versionId);
+ assert.equal(instances[2].role,'value');
+ assert.equal(instances[2].content,'35%');
  assert.deepEqual(await ok(base+'/assets/'+instances[0].versionId),different);
- const edited=await ok(base+'/text/'+instances[1].id,{pageId,content:'47%'});
+ assert.deepEqual(await ok(base+'/assets/'+instances[1].versionId),different);
+ const edited=await ok(base+'/text/'+instances[2].id,{pageId,content:'47%'});
  await ok(base+'/save',{});
  const manual=await select('manual',edited.revision);
  assert.deepEqual(target(manual).instances,target(original).instances);
  const reopened=await ok(base+'/open',{});
  assert.equal(target(reopened).width,80);
  const resumed=await select(versionId,reopened.revision);
- assert.equal(target(resumed).instances[1].content,'47%');
+ assert.equal(target(resumed).instances[2].content,'47%');
  assert.deepEqual(await ok(historicalUrl),historical);
 });
 

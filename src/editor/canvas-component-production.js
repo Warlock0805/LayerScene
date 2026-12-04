@@ -199,7 +199,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
       throw unavailable(`这份制作确认已对应原请求 ${original.requestId}，请沿原切图目录继续。`);
     }
    }
-   const prepared=await observation.prepare({...target,componentRevision:target.revisionId});
+   const prepared=await observation.prepare({...target,componentRevision:target.revisionId},target.filePath);
    const ready=await prepareFromObservation(prepared,target.componentIds,{legacy:allowLegacyListPath&&!target.authorityListPath,approvalId:target.approvalId});
    if(!isDeepStrictEqual(ready.target,target))throw unavailable('制作发起时的源图、清单或修订已变化，请核对后再继续。');
    const authority=await readAuthority(path);

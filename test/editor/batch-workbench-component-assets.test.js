@@ -296,6 +296,9 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
   ['正在载入','text','ordinary',4],['37%','text','value',40]
  ]);
  assert.deepEqual(replayed.project.pages.find(page=>page.id===pageId).instances,generatedPage.instances);
+ const imageLayers=generatedPage.instances.filter(layer=>layer.type==='image');
+ assert.equal(new Set(imageLayers.map(layer=>layer.componentId)).size,3);
+ assert.equal(new Set(imageLayers.map(layer=>layer.versionId)).size,3);
  assert.equal((await f.ok(reviewUrl)).restoration.versions.length,1);
  assert.deepEqual(await f.ok(projectPath+'/assets/'+generatedPage.instances[0].versionId),png);
  const projectReview=projectPath+'/pages/'+pageId+'/restoration';
@@ -303,6 +306,13 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  const generatedReview=await f.ok(projectReview+'/versions/'+currentVersionId);
  assert.equal(generatedReview.version.generated.id,proposal.versionId);
  assert.deepEqual(generatedReview.version.missing,[]);
+ assert.deepEqual(generatedReview.layout.layers.filter(layer=>layer.type==='image').map(layer=>
+  [layer.restorationMember.key,layer.componentDefinition.englishName]),[
+   ['return-icon','return-icon'],['settings-icon','settings-icon'],['confirm-icon','confirm-icon']
+  ]);
+ const artCandidate=await f.ok(projectReview+'/art-revisions',{versionId:currentVersionId,instanceId:imageLayers[0].id,
+  fileName:'返回图标改稿.png',png:solidPng(16,12,19).toString('base64')});
+ assert.deepEqual(artCandidate.references.map(reference=>reference.instanceId),[imageLayers[0].id]);
  assert.deepEqual(generatedReview.layout.layers.filter(layer=>layer.type==='text').map(layer=>[layer.content,layer.role]),
   [['正在载入','ordinary'],['37%','value']]);
  assert.deepEqual(generatedReview.layout.layers.filter(layer=>layer.type==='text').map(layer=>
@@ -331,6 +341,11 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(art.pages[0].versionId,program.pages[0].versionId);
  assert.equal(art.pages[0].confirmation.id,program.pages[0].confirmationId);
  const artRoot=join(moved,'美术交付'),programRoot=join(moved,'程序交付');
+ const programLayout=JSON.parse(await readFile(join(programRoot,program.pages[0].layout.path),'utf8'));
+ assert.deepEqual(programLayout.layers.filter(layer=>layer.type==='image').map(layer=>
+  [layer.restorationMember.key,layer.componentDefinition.englishName]),[
+   ['return-icon','return-icon'],['settings-icon','settings-icon'],['confirm-icon','confirm-icon']
+  ]);
  const artPage=JSON.parse(await readFile(join(artRoot,art.pages[0].manifest.path),'utf8'));
  const artPageRoot=join(artRoot,art.pages[0].directory);
  assert.equal(await readFile(join(artPageRoot,artPage.list.path),'utf8'),list);

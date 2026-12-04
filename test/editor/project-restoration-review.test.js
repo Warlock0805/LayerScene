@@ -9,7 +9,7 @@ import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
-async function fixture(t){
+async function fixture(t,{legacyVisual=false}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-project-restoration-')));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects')}));
  t.after(async()=>{
@@ -31,6 +31,14 @@ async function fixture(t){
  await writeFile(filePath,original);
  const batch=await ok('/api/batch-workbench',{operationId:randomUUID(),files:[{filePath}],workingDirectory:root});
  const [item]=batch.items,batchBase=`/api/batch-workbench/${batch.id}/layout`;
+ let legacyEntry;
+ if(legacyVisual){
+  const adoptedFile=join(root,'历史定稿.png'),resume=batchBase.replace('/layout','/resume');
+  await writeFile(adoptedFile,solidPng(166,92,17));
+  ({entries:[legacyEntry]}=await ok(resume,{action:'register',kind:'visual',itemId:item.id,filePath:adoptedFile}));
+  await ok(resume,{itemId:item.id,action:'confirm',entryId:legacyEntry.id,sha256:legacyEntry.artifact.sha256,
+   sourceSha256:legacyEntry.original.sha256,evidence:'已核对历史工作台采用的定稿'});
+ }
  const source=await ok('/api/projects',{name:'历史装配',width:1280,height:720});
  const sourceBase='/api/projects/'+source.id,sourcePageId=source.pages[0].id;
  const oldPng=solidPng(16,12);
@@ -49,13 +57,21 @@ async function fixture(t){
  const originalProject=await ok('/api/projects',{name:'原工程',width:1280,height:720});
  const base='/api/projects/'+originalProject.id,pageId=originalProject.pages[0].id;
  await ok(base+'/import',{name:'官职.png',pageId,png:original.toString('base64')});
+ if(legacyVisual)await ok(base+'/references',{pageId,role:'structure',canvasAction:'replace',name:'官职原图.png',png:original.toString('base64')});
  await ok(base+'/save',{});
  const association=await ok(base+'/batch-attachments/preview',{batchId:batch.id});
  await ok(base+'/batch-attachments/apply',{batchId:batch.id,previewDigest:association.previewDigest,selections:[{itemId:item.id,pageId}]});
  const before=await ok(base+'/open',{});
  const project=await ok(base+'/batch-attachments/select-layout',{pageId,batchId:batch.id,itemId:item.id,versionId:legacyId,revision:before.revision});
  const route=`${base}/pages/${pageId}/restoration`;
- return {root,origin,call,ok,base,route,pageId,project,legacyId,batchBase,item,oldPng};
+ async function adoptLegacyVisual(){
+  const screen=base+'/screen-review',{pages:[page]}=await ok(screen+'?batchId='+batch.id);
+  const candidate=page.candidates.find(candidate=>candidate.entryId===legacyEntry.id);
+  const review={batchId:batch.id,scope:{kind:'page',pageId},choices:[{pageId,candidateId:candidate.id}]};
+  const {digest}=await ok(screen,{...review,action:'preview'});
+  return (await ok(screen,{...review,action:'adopt',operationId:randomUUID(),digest})).pages[0];
+ }
+ return {root,origin,call,ok,base,route,pageId,project,legacyId,batchBase,item,oldPng,legacyEntry,adoptLegacyVisual};
 }
 
 test('从原工程选择待补页，失败后仍能按原范围一次生成美术稿和程序联调包',async t=>{
@@ -181,7 +197,7 @@ test('回接外部 PNG 前显示透明边界与尺寸，采用新版本保留位
 });
 
 test('同一布局映射允许从原页认领旧确认，后续编辑继续保留历史合成',async t=>{
- const {ok,route,legacyId,batchBase,item,base,pageId,project}=await fixture(t);
+ const {ok,route,legacyId,batchBase,item,base,pageId,project,legacyEntry,adoptLegacyVisual}=await fixture(t,{legacyVisual:true});
  const legacyPath=batchBase+'/'+item.id+'/versions/'+legacyId+'/adaptation';
  const old=await ok(legacyPath),previews=[];
  for(const viewport of old.viewports)previews.push(await ok(batchBase+'/adaptation/preview',{
@@ -189,6 +205,9 @@ test('同一布局映射允许从原页认领旧确认，后续编辑继续保�
   png:solidPng(viewport.width,viewport.height).toString('base64')}));
  const legacy=await ok(batchBase+'/adaptation/confirm',{selected:[{itemId:item.id,versionId:legacyId,reviewDigest:old.reviewDigest,previews}]});
  const receiptId=legacy.pages[0].adaptation.confirmationId;
+ const adopted=await adoptLegacyVisual();
+ assert.notEqual(adopted.id,legacyEntry.id);
+ assert.equal(adopted.entryId,legacyEntry.id);
  const {currentVersionId:versionId}=await ok(route),path=route+'/versions/'+versionId+'/adaptation';
  const draft=await ok(path);
  assert.equal(draft.legacyConfirmation.id,receiptId);
@@ -196,6 +215,9 @@ test('同一布局映射允许从原页认领旧确认，后续编辑继续保�
  const confirmation=await ok(route+'/adaptation/confirm',{versionId,reviewDigest:draft.reviewDigest,legacyConfirmationId:receiptId});
  assert.equal(confirmation.legacyConfirmation.id,receiptId);
  assert.deepEqual(confirmation.previews.map(({sha256})=>sha256),previews.map(({sha256})=>sha256));
+ const repeated=await adoptLegacyVisual();
+ assert.equal(repeated.id,adopted.id);
+ assert.equal((await ok(route)).adaptation.confirmationId,confirmation.id);
  const change=await ok(base+'/transform',{pageId,instanceId:project.pages[0].instances[0].id,changes:{x:41}});
  await ok(base+'/save',{expectedRevision:change.revision});
  const saved=await ok(route),revised=await ok(route+'/versions/'+saved.currentVersionId+'/adaptation');

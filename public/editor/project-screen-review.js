@@ -70,7 +70,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
    node(card,'code',request.id);
   }
   if(page.workbenchHref)returnLink(card,page.workbenchHref,'打开原工作台与回执',page.pageId);
-  if(page.selection&&!page.selection.needsRepair)button(card,'用已采用图版分析组件',()=>{
+  if(page.selection&&!page.selection.needsRepair&&!page.selection.needsRebuild&&page.stage!=='awaiting-base')button(card,'用已采用图版分析组件',()=>{
    if(!onPage(page.pageId))return;
    dialog.close();
    return onAnalysis(page.selection.id);
@@ -104,6 +104,18 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
      node(confirmation,'p','样图版本 · '+review.reference.name+' · '+review.reference.sha256.slice(0,12));
      node(confirmation,'p',review.note);
      node(confirmation,'p','新增生图上限 '+review.newImageCalls+' 次');
+     if(review.dependents.length){
+      node(confirmation,'h4','依赖界面将在新底图采用后继续');
+      const list=node(confirmation,'ul');
+      for(const dependent of review.dependents){
+       const name=dependent.businessState?dependent.name+' · '+dependent.businessState:dependent.name;
+       node(list,'li',name+(dependent.outputSha256?' · 保留原正式稿 '+dependent.outputSha256.slice(0,12):' · 等待新底图'));
+      }
+     }
+     if(review.impact){
+      const {pages,lists,shares,restorations}=review.impact;
+      node(confirmation,'p',`保留历史凭据 · 已采用依赖稿 ${pages.length} 份 · 组件清单 ${lists.length} 份 · 还原稿 ${restorations.length} 份 · 共享关系 ${shares.length} 项`);
+     }
      const operationId=crypto.randomUUID();
      button(confirmation,'确认本页返修',()=>run(scope,async()=>{
       const receipt=await api(path(scope.projectId),{...input,action:'repair-schedule',digest:review.digest,operationId});

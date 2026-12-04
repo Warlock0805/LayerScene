@@ -16,6 +16,12 @@ const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const exec=promisify(execFile);
 const legacyReview=fileURLToPath(new URL('./canvas-skill-restyle-review.py',import.meta.url));
 export const restyleId=parts=>digest(JSON.stringify(parts)).slice(0,32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');
+export function repairHoldingVisual(record,entryId){
+ if(!entryId)return null;
+ return record.visualProduction?.runs?.flatMap(run=>run.repairs??[]).findLast(repair=>
+  repair.impact?.previousAdoptionId===entryId||repair.impact?.pages.some(page=>page.id===entryId)||
+  repair.dependents?.some(page=>page.adoptionId===entryId))??null;
+}
 const text=(value,max)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
 
 async function readJSON(service,path){

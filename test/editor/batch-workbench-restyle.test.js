@@ -238,12 +238,29 @@ test('原工程确认正式稿的单页返修，原工作台仅在新限额内�
  assert.equal(ready.production.rows.find(row=>row.source.itemId===f.baseItem.id).activeCall,other.callId);
  assert.equal(ready.production.used,2);
  assert.deepEqual(await f.ok(f.prefix+'/resume/'+archive.adoption.entries[0].id+'/image'),solidPng(36,24));
+ const switchInput={referenceId,operationId:randomUUID(),itemIds:[f.baseItem.id],finishAtVisuals:false};
+ const resumeInput={referenceId,operationId:receipt.id,itemIds:[f.loadingItem.id],finishAtVisuals:false,projectId};
+ await f.ok(f.restyle+'/select',switchInput);
+ const resumed=await f.ok(f.restyle+'/select',resumeInput);
+ assert.equal(resumed.selection.id,receipt.id);
+ assert.equal(resumed.production.used,2);
+ assert.deepEqual((await f.ok(f.prefix+'/chat-execution')).requests,[]);
+ await f.ok(f.restyle+'/select',{...switchInput,operationId:randomUUID()});
+ const workbenchUI=await openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${batchId}#batch-restyle-${f.loadingItem.id}`,
+  modules:['canvas-component-observation','batch-workbench-list-review','batch-workbench-host','batch-workbench-style','batch-workbench-component-assets','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
+ t.after(()=>workbenchUI.dispose());
+ const resume=await workbenchUI.waitFor(()=>workbenchUI.$('#batch-restyle-'+f.loadingItem.id)?.querySelectorAll('button')
+  .find(button=>button.textContent==='恢复已确认返修'));
+ await resume.onclick();
+ assert.equal((await f.ok(f.restyle)).selection.id,receipt.id);
  const chat=f.prefix+'/chat-execution',claimed=await f.ok(chat+'/claim',{kind:'visuals',approvalId:referenceId});
  assert.deepEqual(claimed.requests[0].scope.items.map(({itemId})=>itemId),[f.loadingItem.id]);
  assert.equal(claimed.requests[0].scope.limit,1);
  assert.ok(claimed.dispatch.prompt.includes(note));
  const {requestId,authorization}=claimed.dispatch;
  await f.ok(chat+'/receipt',{requestId,authorization,stage:'started'});
+ assert.equal((await f.call(f.restyle+'/select',{...switchInput,operationId:randomUUID()})).status,409);
+ assert.equal((await f.ok(f.restyle)).selection.id,receipt.id);
  const ref=ready.production.rows.find(row=>row.source.itemId===f.loadingItem.id).candidates.find(row=>row.callId===accepted.callId);
  const before={referenceId,selectionId:receipt.id,itemId:f.loadingItem.id,operationId:randomUUID(),plan:{...originalPlan,
   route:'semantic_repair',method:'full_canvas_edit',scope:note,edit_object:ref.image.path}};
@@ -268,6 +285,7 @@ test('原工程确认正式稿的单页返修，原工作台仅在新限额内�
 
 test('工作台核对正式图与同名组件，并沿同一采用稿进入组件分析',{skip:skillMissing},async t=>{
  const f=await fixture(t),skill=await prepareSkill(f),referenceId=f.reference.id;
+ await skill.command('configure',skill.manifestPath,'--stem','office','--semantic-changed-region','2,2,14,10');
  const bound=await f.ok(f.restyle+'/bind',{referenceId,manifestPath:skill.manifestPath});
  const chat=f.prefix+'/chat-execution',authorization={kind:'visuals',approvalId:referenceId};
  const first=(await f.ok(chat+'/claim',authorization)).dispatch;
@@ -277,7 +295,6 @@ test('工作台核对正式图与同名组件，并沿同一采用稿进入组�
   tool:'image_gen',scope:'整屏可见内容',base_compatibility:'已核对页面和样图'};
  const bytes=solidPng(36,24),selectionId=bound.production.selection.id;
  const base=await qualify(f,skill,f.baseItem,'office',plan,selectionId,bytes);
- const loading=await qualify(f,skill,f.loadingItem,'loading',{...plan,edit_object:join(skill.sourceDir,'loading.png')},selectionId,solidPng(39,24));
  assert.equal((await reply(first,'completed')).requests[0].status,'completed');
  const {production}=await f.ok(f.restyle),page=production.rows.find(row=>row.source.itemId===f.baseItem.id);
  assert.ok(page.candidates[0].files,page.candidates[0].warning);
@@ -290,7 +307,7 @@ test('工作台核对正式图与同名组件，并沿同一采用稿进入组�
  assert.equal(waiting.status,409);
  assert.match(waiting.value.error,/正式晋级和采用/);
  const pick=({itemId,callId,sha256,expectedAdoptionId})=>({itemId,callId,sha256,expectedAdoptionId});
- const adopt={runId:referenceId,operationId:randomUUID(),choices:[pick(base),pick(loading)]};
+ const adopt={runId:referenceId,operationId:randomUUID(),choices:[pick(base)]};
  const result=await f.ok(f.restyle+'/adopt',adopt);
  assert.equal(result.nextAfterAdoptionId,adopt.operationId);
  const afterAdoptionId=adopt.operationId;
@@ -324,8 +341,57 @@ test('工作台核对正式图与同名组件，并沿同一采用稿进入组�
  const shared=await f.ok(f.restyle+'/share',{operationId:randomUUID(),name:'官职',itemIds:[f.baseItem.id,f.popupItem.id],parts:['相同的底图']});
  assert.deepEqual(shared.shares[0].states.map(state=>state.businessState),['可领取','已领取']);
  assert.deepEqual(shared.shares[0].states.map(state=>state.adoptionId),[entry.id,variantAdoption.id]);
- await skill.command('reopen',skill.manifestPath,'--stem','office','--cascade');
- const replacement=await qualify(f,skill,f.baseItem,'office',plan,selectionId,solidPng(48,32));
+ const {projectId,pageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),createProject:true,
+  filePath:f.job.items[0].source.path,businessState:f.baseItem.businessState});
+ const {pageId:variantPageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),projectId,
+  filePath:f.job.items[1].source.path,businessState:f.popupItem.businessState});
+ const batchId=f.batch.id,project='/api/projects/'+projectId,screen=project+'/screen-review';
+ const attachment=await f.ok(project+'/batch-attachments/preview',{batchId});
+ await f.ok(project+'/batch-attachments/apply',{batchId,previewDigest:attachment.previewDigest,
+  selections:attachment.rows.map(({itemId})=>({itemId,pageId:itemId===f.baseItem.id?pageId:itemId===f.popupItem.id?variantPageId:null}))});
+ const {pages}=await f.ok(screen+'?batchId='+batchId);
+ const candidateId=pages.find(page=>page.pageId===pageId).candidates.find(candidate=>candidate.callId===base.callId).id;
+ const note='仅修整底图外框，弹窗继续核对同一底图。';
+ await f.ok(screen,{action:'repair',batchId,pageId,candidateId,note,operationId:randomUUID()});
+ const input={batchId,pageId,candidateId,callLimit:1};
+ const preview=await f.ok(screen,{...input,action:'repair-preview'});
+ assert.deepEqual(preview.dependents.map(({itemId,pageId})=>[itemId,pageId]),[[f.popupItem.id,variantPageId]]);
+ assert.deepEqual(preview.impact.lists.map(list=>list.id),[listId]);
+ assert.deepEqual(preview.impact.shares.map(share=>share.id),[shared.shares[0].id]);
+ assert.equal((await f.ok(f.restyle)).production.rows.find(row=>row.stem==='claim').status,'accepted');
+ assert.equal((await f.call(screen,{...input,action:'repair-schedule',digest:'0'.repeat(64),operationId:randomUUID()})).status,409);
+ const projectUI=await openEditorPage({origin:`${f.origin}/?canvas=${randomUUID()}&projectId=${projectId}&pageId=${pageId}&screenReview=1`});
+ t.after(()=>projectUI.dispose());
+ await projectUI.click('#project-screen-review-preview-repair-'+candidateId);
+ const confirmation=projectUI.$('#project-screen-review-confirmation');
+ assert.ok(confirmation.querySelectorAll('h4').some(node=>node.textContent.includes('依赖界面')));
+ assert.ok(confirmation.querySelectorAll('li').some(node=>node.textContent.includes('已领取')));
+ assert.ok(confirmation.querySelectorAll('p').some(node=>/组件清单.*共享关系/.test(node.textContent)));
+ await projectUI.click('#project-screen-review-confirm-repair');
+ const receipt=(await f.ok(screen+'?batchId='+batchId)).receipts.find(row=>row.action==='repair-schedule');
+ assert.ok(receipt,projectUI.$('#project-screen-review-status').textContent);
+ const reopened=await f.ok(f.restyle);
+ assert.equal(reopened.production.used,2);
+ assert.deepEqual(reopened.selection.itemIds,[f.baseItem.id]);
+ assert.deepEqual(reopened.production.rows.find(row=>row.stem==='claim').waitingFor.map(row=>row.itemId),[f.baseItem.id]);
+ assert.equal(reopened.production.rows.find(row=>row.stem==='loading').ready,'generate');
+ const held=await f.ok(f.prefix+'/resume');
+ assert.equal(held.items.find(row=>row.id===f.popupItem.id).stage.kind,'visual-review');
+ assert.equal(held.entries.find(row=>row.id===variantAdoption.id).current,false);
+ assert.equal(held.entries.find(row=>row.id===listId).current,false);
+ assert.deepEqual(await f.ok(f.prefix+'/resume/'+entry.id+'/image'),bytes);
+ assert.equal(hash(await f.ok(f.prefix+'/resume/'+variantAdoption.id+'/image')),variant.sha256);
+ const independent=await f.ok(f.restyle+'/select',{referenceId,operationId:randomUUID(),itemIds:[f.loadingItem.id]});
+ const loading=await qualify(f,skill,f.loadingItem,'loading',{...plan,edit_object:join(skill.sourceDir,'loading.png')},
+  independent.selection.id,solidPng(39,24));
+ const loadingEntry=(await f.ok(f.restyle+'/adopt',{runId:referenceId,operationId:randomUUID(),choices:[pick(loading)]})).adoption.entries[0];
+ const resumedRepair=await f.ok(f.restyle+'/select',{referenceId,operationId:receipt.id,itemIds:[f.baseItem.id],projectId});
+ assert.equal(resumedRepair.production.used,3);
+ const oldImage=reopened.production.rows.find(row=>row.stem==='office').candidates.find(row=>row.callId===base.callId).image;
+ const replacementFile=join(f.root,'corrected-base.png');
+ await skill.paint(oldImage.path,replacementFile);
+ const replacement=await qualify(f,skill,f.baseItem,'office',{...plan,route:'semantic_repair',method:'full_canvas_edit',
+  edit_object:oldImage.path,scope:note},receipt.id,await readFile(replacementFile));
  const change={...pick(replacement),expectedAdoptionId:entry.id};
  const result2=await f.ok(f.restyle+'/adopt',{runId:referenceId,operationId:randomUUID(),choices:[change]});
  const impact=result2.adoption.impacts[0];
@@ -333,7 +399,7 @@ test('工作台核对正式图与同名组件，并沿同一采用稿进入组�
  assert.deepEqual(impact.lists.map(list=>list.id),[listId]);
  assert.equal(impact.shares[0].id,shared.shares[0].id);
  const retained=await f.ok(f.prefix+'/resume');
- assert.equal(retained.items.find(item=>item.id===f.loadingItem.id).stage.basisId,result.adoption.entries[1].id);
+ assert.equal(retained.items.find(item=>item.id===f.loadingItem.id).stage.basisId,loadingEntry.id);
  assert.equal(retained.entries.find(visual=>visual.id===entry.id).status,'adopted');
  assert.deepEqual(await f.ok(f.prefix+'/resume/'+entry.id+'/image'),bytes);
  const scoped=await f.ok(f.restyle+'/select',{referenceId,operationId:randomUUID(),itemIds:[f.baseItem.id],finishAtVisuals:true});

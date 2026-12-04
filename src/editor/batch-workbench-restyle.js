@@ -4,7 +4,7 @@ import {basename,dirname,join,relative} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,localPath,readSource,validId} from './canvas-sources.js';
 import {manifestMembers} from './canvas-batch-restyle.js';
-import {readRestyleJob,restyleDependencies,restyleId} from './canvas-restyle.js';
+import {readRestyleJob,repairHoldingVisual,restyleDependencies,restyleId} from './canvas-restyle.js';
 import {runRestyleSkill} from './batch-restyle-skill.js';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -163,7 +163,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
     if(entry.kind==='list'&&entry.basisId===basisId)
      lists.push({id:entry.id,itemId:entry.itemId,basisId,sha256:entry.artifact.sha256});
     if(entry.kind!=='visual'||visited.has(entry.id)||!selected.includes(entry.id)||
-     !entry.adoption?.dependencies.some(dependency=>dependency.adoptionId===basisId))continue;
+     !entry.adoption?.dependencies?.some(dependency=>dependency.adoptionId===basisId))continue;
     visited.add(entry.id);queue.push(entry.id);
     pages.push({id:entry.id,itemId:entry.itemId,basisId,sha256:entry.artifact.sha256});
    }
@@ -173,6 +173,24 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    if(states.length)shares.push({id:share.id,states});
   }
   return {previousAdoptionId:previous.id,pages,lists,shares};
+ }
+ function repairImpact(record,run,job,row){
+  const closure=new Set([row.stem.toLowerCase()]);
+  for(const stem of closure)for(const dependent of run.rows){
+   if(dependent.dependencies.includes(stem))closure.add(dependent.stem.toLowerCase());
+  }
+  const dependents=run.rows.filter(other=>other!==row&&closure.has(other.stem.toLowerCase())).map(other=>{
+   const {status,active_call,output}=job.items.find(item=>item.stem===other.stem);
+   const {itemId,name,businessState}=other.source;
+   const adopted=currentAdoption(record,itemId);
+   return {itemId,name,businessState,stem:other.stem,status,activeCall:active_call??null,
+    outputSha256:output?.sha256??null,adoptionId:adopted?.id??null};
+  });
+  const impact=affectedResults(record,row.source.itemId,null);
+  const origins=new Set([impact.previousAdoptionId,...impact.pages.map(page=>page.id),...dependents.map(page=>page.adoptionId)].filter(Boolean));
+  const restorations=(record.pageRestorations??[]).flatMap(page=>page.versions.filter(version=>origins.has(version.source.versionId))
+   .map(version=>({itemId:page.itemId,id:version.id,confirmed:page.confirmedVersionId===version.id})));
+  return {dependents,impact:{...impact,restorations}};
  }
  async function evidence(row,run,job){
   return restyles.sampleEvidence({recordPath:run.manifestPath,stem:row.stem,sourceSha256:row.sourceSha256,loaded:job});
@@ -184,7 +202,8 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   const waitingFor=row.dependencies.flatMap(stem=>{
    const base=run.rows.find(row=>row.stem.toLowerCase()===stem);
    const current=job.items.find(item=>item.stem===base.stem);
-   return current?.status==='accepted'&&current.output?.sha256===currentAdoption(record,base.source.itemId)?.artifact.sha256?[]:
+   const adopted=currentAdoption(record,base.source.itemId);
+   return current?.status==='accepted'&&adopted&&current.output?.sha256===adopted.artifact.sha256&&!repairHoldingVisual(record,adopted.id)?[]:
     [{itemId:base.source.itemId,stem:base.stem}];
   });
   let candidates=[],calls=[],error;
@@ -268,7 +287,6 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   if(!validId(operationId)||typeof finishAtVisuals!=='boolean')throw fail('请确认单页或整批的交付范围。',400);
   return inspect(await workbench.updateWorkflow(id,async record=>{
    const projectInput=input.projectId!==undefined;
-   if(projectInput&&record.projectStyleSample?.projectId!==input.projectId)throw fail('仅可由原工程保存此批次的整图范围。');
    const reference=referenceFor(record,input.referenceId);
    const run=projectInput?currentRun(record):activeRun(record,input.referenceId),allowed=reference.remaining.items.map(item=>item.itemId);
    if(run?.repairs?.some(repair=>!repair.completed))throw fail('有尚未保存完成的单页返修确认，请恢复原确认。');
@@ -278,9 +296,11 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    const selection={id:operationId,itemIds,finishAtVisuals,...(projectInput?{projectId:input.projectId}:{})};
    const previous=[...(record.visualProduction?.pendingSelections?.[reference.id]??[]),...(run?.selections??[])]
     .find(row=>row.id===operationId)??(run?.selection.id===operationId?run.selection:null);
+   const resumeRepair=previous&&run?.repairs?.some(repair=>repair.id===previous.id&&repair.completed);
+   if(projectInput&&record.projectStyleSample?.projectId!==input.projectId&&!resumeRepair)throw fail('仅可由原工程保存此批次的整图范围。');
    if(previous){
     if(!isDeepStrictEqual(selection,previous))throw fail('同一选择标识已对应另一范围。');
-    return false;
+    if(!resumeRepair||run.selection.id===operationId)return false;
    }
    if(projectInput&&!reference.remaining.limit)throw fail('此样图范围已确认零调用，请选择采用已有正式稿。');
    if(projectInput||run?.selection.projectId){
@@ -290,8 +310,8 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
      throw fail('请先核对原调用，再更换整图制作范围。');
    }
    if(run){
-    (run.selections??=[]).push(selection);
-    run.selection=selection;
+    if(!previous)(run.selections??=[]).push(selection);
+    run.selection=previous??selection;
    }else{
     const store=record.visualProduction??={runs:[],shares:[]};
     const pending=(store.pendingSelections??={});
@@ -322,7 +342,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   for(const base of dependencies){
    const member=run.rows.find(item=>item.stem===base.stem);
    const activeId=record.resume?.visuals[member.source.itemId],entry=record.resume?.entries.find(entry=>entry.id===activeId);
-   if(base.status!=='accepted'||!base.output||!entry||entry.artifact.sha256!==base.output.sha256)
+   if(base.status!=='accepted'||!base.output||!entry||entry.artifact.sha256!==base.output.sha256||repairHoldingVisual(record,entry.id))
     throw fail(`「${row.stem}」等待实际底图「${base.stem}」正式晋级和采用。`);
    await restyles.verifyHistorical({recordPath:run.manifestPath,job,item:base});
    await verified(entry.artifact);
@@ -432,8 +452,6 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    !formal&&(call.status!=='needs_repair'||!text(call.review?.defect,200)))
    throw fail('请核对本页当前正式稿或已有具体失败审查的候选。');
   if(job.calls.some(call=>call.status==='submitted'))throw fail('请先核对原调用结果。');
-  if(formal&&run.rows.some(other=>other.dependencies.includes(row.stem.toLowerCase())))
-   throw fail('此图是其他界面的底图，请先在原工作台核对依赖范围。');
   const totalLeft=job.budget.batch_limit-job.calls.filter(call=>imageMethods.has(call.method)).length;
   const pageLeft=formal?job.budget.page_limit:item.versions[row.version].limit-
    job.calls.filter(call=>call.item_id===row.stem&&call.version===row.version&&imageMethods.has(call.method)).length;
@@ -444,7 +462,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   const {path,sha256:imageSha}=call.result;
   return {runId,itemId,callId,sha256,stem:row.stem,previousVersion:row.version,formal,
    image:{path,sha256:imageSha},reference:{id:run.reference.id,sha256:run.reference.image.sha256,name:run.reference.source.name},
-   ...(formal?{}:{defect:call.review.defect})};
+   ...(formal?repairImpact(record,run,job,row):{defect:call.review.defect})};
  }
 
  async function repair(id,input,expected){
@@ -467,7 +485,11 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
      if(item.requirement_version!==repair.previousVersion)throw fail('返修处理中原清单的需求版本已变化。');
      if(item.status==='accepted'){
       if(item.active_call!==repair.callId||item.output?.sha256!==repair.sha256)throw fail('原正式稿已变化，请重新核对。');
-      await runRestyleSkill(service,'reopen',manifestPath,'--stem',row.stem);
+      const {dependents,impact}=repairImpact(record,run,job,row);
+      if(job.calls.some(call=>call.status==='submitted')||
+       !isDeepStrictEqual(dependents,repair.dependents??[])||repair.impact&&!isDeepStrictEqual(impact,repair.impact))
+       throw fail('底图的依赖或旧成果已变化，请重新核对当前范围。');
+      await runRestyleSkill(service,'reopen',manifestPath,'--stem',row.stem,...(dependents.length?['--cascade']:[]));
      }else if(item.status!=='prompt_ready'||item.active_call||item.output?.sha256){
       throw fail('原清单未处于本次返修可恢复的状态。');
      }

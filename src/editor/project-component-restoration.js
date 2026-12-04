@@ -197,8 +197,10 @@ export function createProjectComponentRestoration(service,observations,reuse,com
      issues.push({name:layer.name,reason:'请在可编辑文字层核对用途及样式。'});
    }
   }
+  const sameBytes=new Set(selected.map(item=>item.sha256)).size<selected.length;
   const versionId=missing.length?null:stableId('component-restoration',target,source.sha256,list.listSha256,design,
-   selected.map(({row,referenceBBox,artifactId,sha256,z})=>[row.id,referenceBBox,artifactId,sha256,...(z===undefined||saved?[]:[z])]),texts,saved?.version.fingerprint);
+   selected.map(({row,referenceBBox,artifactId,sha256,z})=>[row.id,referenceBBox,artifactId,sha256,...(z===undefined||saved?[]:[z])]),
+   texts,saved?.version.fingerprint,...(sameBytes?['separate-members']:[]));
   const versions=Object.values(choices.restorations??{}).filter(version=>version.sourceVersionId===target.sourceVersionId&&
    version.revisionId===target.componentRevision).map(version=>({...version,current:choices.current===layoutKey(version.id)}));
   return {project,page,choices,design,selected,source,saved,texts,restoration:{versionId,
@@ -227,25 +229,23 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    }
    return result;
   }
-  const components=[],versions=[],ordered=[],fileIds=new Set(),checked=new Map();
+  const components=[],versions=[],ordered=[],checked=new Map();
   const conversion=sourceToCanvas(design,source),directory=join(service.directory(project.id),'assets');
   for(const {row,referenceBBox,sha256,artifactId,requestId,local,index,z} of selected){
    const delivery=local?null:await production.delivery({...target,revisionId:target.componentRevision,requestId,artifactId},checked);
    const bytes=local?await assetBytes(target,sha256):await delivery.readBytes();
    if(sha(bytes)!==sha256)throw error(`${row.id} 原审核 PNG 的摘要已变化。`);
-   const id=stableId(project.id,'batch-png',sha256),componentId=stableId(id,'component');
+   const componentId=stableId(project.id,'canvas-component',target.pageId,source.id,row.englishName);
+   const id=stableId(componentId,target.componentRevision,artifactId,sha256);
    const existing=project.versions.find(value=>value.id===id);
    if(existing&&(existing.sha256!==sha256||existing.componentId!==componentId||project.libraryTrash?.includes(id)))
     throw error(`「${row.name}」的工程素材版本待核对。`);
-   if(!fileIds.has(id)){
-    await storeVerifiedProjectFile(service,directory,id+'.png',bytes);
-    if(!existing){
-     components.push({id:componentId,name:row.name});
-     versions.push({id,componentId,mime:'image/png',sha256,...pngSize(bytes),createdAt:local?.claimedAt??new Date().toISOString(),
-      originalFile:`assets/${id}.png`,canvasDelivery:{...(local??delivery.source),row,pageId:target.pageId,
-       sourceVersionId:source.id,revisionId:target.componentRevision}});
-    }
-    fileIds.add(id);
+   await storeVerifiedProjectFile(service,directory,id+'.png',bytes);
+   if(!existing){
+    if(!project.components.some(component=>component.id===componentId))components.push({id:componentId,name:row.name});
+    versions.push({id,componentId,mime:'image/png',sha256,...pngSize(bytes),createdAt:local?.claimedAt??new Date().toISOString(),
+     originalFile:`assets/${id}.png`,canvasDelivery:{...(local??delivery.source),row,pageId:target.pageId,
+      sourceVersionId:source.id,revisionId:target.componentRevision}});
    }
    ordered.push({z,layer:{id:stableId(versionId,'image',row.id),type:'image',name:row.name,versionId:id,componentId,
     ...observedPlacement(referenceBBox,conversion),canvasPlacement:{sourceVersionId:source.id,referenceBBox},

@@ -3,6 +3,7 @@ import {realpath} from 'node:fs/promises';
 import {basename,dirname,extname,join,relative} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {isAuthorityListPath,readRows,sourceVersions} from './canvas-component-observation.js';
+import {repairHoldingVisual} from './canvas-restyle.js';
 import {imageLimit,imageName,localPath,readSource,sourceDirectory,textLimit,validId} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {visualPageState} from './page-state.js';
@@ -186,6 +187,8 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
   if(!await matches(entry.original,imageLimit,batch.scope.sourceRoot))return changed(entry,'批次原图的登记版本已变化或暂不可读。');
   if(!await matches(entry.artifact,imageLimit))return changed(entry,'登记效果图的原文件已变化或暂不可读。');
   const active=batch.resume.visuals[entry.itemId]===entry.id;
+  if(repairHoldingVisual(batch,entry.id))return {...entry,status:'adopted',current:false,canConfirm:false,repairPending:true,
+   reason:'该图版保留原确认，等新底图与对应正式稿采用后继续。'};
   if(entry.confirmation)return {...entry,status:'adopted',current:active,canConfirm:!active};
   if(entry.provenance?.verified){
    try{
@@ -212,6 +215,8 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    return changed(entry,'登记清单的原文件已变化或暂不可读，请核对当前版本。');
   if(visual&&visual.status!=='adopted')return changed(entry,'请先核对并采用这份清单所对应的效果图。');
   if(!entry.canonical)return changed(entry,'请核对原 skill 在所选依据图同级保存的权威组件清单。');
+  if(visual?.repairPending)return {...entry,status:entry.confirmation?'confirmed':'pending',current:false,canConfirm:false,
+   repairPending:true,reason:visual.reason};
   const current=batch.resume.lists[listKey(entry.itemId,entry.basisId)]===entry.id;
   if(entry.confirmation)return {...entry,status:'confirmed',current,canConfirm:!current&&!entry.backupPath};
   if(entry.provenance?.confirmation){
@@ -237,7 +242,7 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    const candidates=entries.filter(entry=>entry.itemId===item.id);
    const scoped=candidates.filter(entry=>entry.kind==='list'&&entry.basisId===basisId);
    const list=scoped.find(entry=>entry.id===batch.resume.lists[listKey(item.id,basisId)])??scoped.at(-1);
-   const stage=list?{kind:list.status==='confirmed'?'component-list':'component-list-review',basisId,listId:list.id}:
+   const stage=active?.repairPending?{kind:'visual-review',basisId}:list?{kind:list.status==='confirmed'?'component-list':'component-list-review',basisId,listId:list.id}:
     active?.status==='adopted'?{kind:'component-analysis',basisId}:
     candidates.some(entry=>entry.kind==='visual')?{kind:'visual-review',basisId}:{kind:'materials'};
    return {id:item.id,name:item.name,businessState:item.businessState,stage};
@@ -314,6 +319,7 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    throw fail('此图版已有待恢复的清单修订，请先重试原修订。',409);
   const visual=entry.basisId?await showVisual(record,entryOf(record,entry.basisId)):null;
   const current=await showList(record,entry,visual);
+  if(current.repairPending)throw fail(current.reason,409);
   const ids=input.componentIds;
   if(!Array.isArray(ids)||new Set(ids).size!==ids.length||ids.some(id=>!entry.rows.some(row=>row.id===id))||!ids.length&&entry.rows.length)
    throw fail('请明确选择同一份五列清单中的成员范围。',409);
@@ -332,6 +338,7 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    throw fail('请明确确认原图与采用版本，并登记实际确认依据。',409);
   if(entry.kind==='list')return confirmList(record,entry,input);
   const current=await showVisual(record,entry);
+  if(current.repairPending)throw fail(current.reason,409);
   if(current.status!=='adopted'&&!current.canConfirm)throw fail(current.reason,409);
   if(current.status==='adopted'&&record.resume.visuals[entry.itemId]===entry.id)return false;
   entry.confirmation={actor:'user',evidence:input.evidence.trim(),confirmedAt:new Date().toISOString()};
@@ -347,6 +354,7 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    throw fail('此图版已有待恢复的清单修订，请先重试原修订。',409);
   const visual=entry.basisId?await showVisual(record,entryOf(record,entry.basisId)):null;
   const current=await showList(record,entry,visual);
+  if(current.repairPending)throw fail(current.reason,409);
   if(current.status!=='confirmed'&&!current.canConfirm)throw fail(current.reason,409);
   if(record.resume.entries.some(value=>value.parentListId===entry.id))
    throw fail('这份清单已有后续修订，请打开同一图版的当前清单。',409);

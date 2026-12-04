@@ -71,6 +71,14 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
     scope.pageIds.push(page.pageId);
     page.workbenchHref=workbenchHref(record.id,item.id);
     const sources=sourceVersions(project,page.pageId).sources;
+    const selectedOrigin=project.visualDrafts?.candidates.find(candidate=>candidate.id===page.selection?.id)?.screenReview;
+    const retained=selectedOrigin?.batchId===record.id&&resumed.entries.find(entry=>entry.itemId===item.id&&entry.repairPending&&
+     (selectedOrigin.entryId===entry.id||selectedOrigin.runId&&selectedOrigin.runId===entry.adoption?.runId&&
+      selectedOrigin.callId===entry.adoption?.callId));
+    if(retained){
+     page.selection.needsRebuild=true;
+     (page.issues??=[]).push(retained.reason);
+    }
     const source=sources.find(source=>source.kind==='original'&&source.id===target.sourceVersionId)??sources.find(source=>source.kind==='original'&&source.sha256===target.sourceSha256);
     if(!source||source.sha256!==target.sourceSha256||source.sha256!==item.version.sha256||page.businessState&&page.businessState!==item.businessState){
      (page.issues??=[]).push('原批次的原图或业务状态与此界面不一致，请核对已有对应关系。');
@@ -120,7 +128,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
      const id=restyleId([project.id,page.pageId,record.id,entry.id,entry.artifact.sha256]);
      if(project.visualSourceTrash?.includes(id))continue;
      page.candidates.push({id,batchId:record.id,itemId:item.id,entryId:entry.id,sourceVersionId:source.id,sourceSha256:source.sha256,
-      sha256:entry.artifact.sha256,status:entry.status==='adopted'&&entry.artifact.mime==='image/png'?'formal':'candidate',
+      sha256:entry.artifact.sha256,status:entry.status==='adopted'&&!entry.repairPending&&entry.artifact.mime==='image/png'?'formal':'candidate',
       reason:entry.reason??(entry.artifact.mime!=='image/png'?'组件分析使用正式 PNG，请核对原保存版本。':null),
       sourceFilePath:entry.artifact.path,recordPath:entry.evidence?.recordPath??null,stem:entry.evidence?.stem??null,
       referenceSha256:entry.adoption?.styleReference?.sha256??null,
@@ -144,9 +152,12 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
    if(page.selection)page.selection.needsRepair=selectionRepair;
    const repair=page.candidates.some(candidate=>(candidate.status==='needs_repair'||candidate.repair)&&candidate.id!==page.selection?.id);
    const formal=page.candidates.some(candidate=>candidate.status==='formal'&&!candidate.repair&&candidate.sha256!==page.selection?.sha256&&(!page.selection||candidate.active));
-   const waiting=page.runs.flatMap(row=>row.waitingFor);
-   page.stage=formal?'visual-review':selectionRepair||repair&&!page.selection?'needs-repair':page.selection?'component-analysis':
-    page.issues.length||page.runs.some(row=>row.status==='blocked')||page.requests.at(-1)?.status==='blocked'?'blocked':waiting.length?'awaiting-base':
+   const selectedOrigin=project.visualDrafts?.candidates.find(candidate=>candidate.id===page.selection?.id)?.screenReview;
+   const waiting=page.runs.filter(row=>row.active&&(!page.selection||
+    row.batchId===selectedOrigin?.batchId&&row.itemId===selectedOrigin?.itemId)).flatMap(row=>row.waitingFor);
+   page.stage=waiting.length?'awaiting-base':formal?'visual-review':selectionRepair||repair&&!page.selection?'needs-repair':
+    page.selection?.needsRebuild?'visual-production':page.selection?'component-analysis':
+    page.issues.length||page.runs.some(row=>row.status==='blocked')||page.requests.at(-1)?.status==='blocked'?'blocked':
     page.candidates.length?'visual-review':page.runs.length||page.requests.length?'visual-production':page.source?'original':null;
    page.needsReview=['visual-review','needs-repair','blocked','awaiting-base'].includes(page.stage);
   }
@@ -233,9 +244,11 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   const {itemId,runId,callId,sha256}=candidate;
   const approval={projectId:project.id,itemId,runId,callId,sha256,callLimit,note:candidate.repair.note};
   const plan=await restyle.previewRepair(batchId,operationId?{...approval,operationId}:approval);
+  const membership=projectMembership(project,await workbench.read(batchId));
+  const dependents=(plan.dependents??[]).map(row=>({...row,pageId:membership.find(item=>item.itemId===row.itemId)?.pageId??null}));
   const review={pageCount:1,newImageCalls:callLimit,reference:plan.reference,
    next:'从原候选定向返修',candidate:{id:candidateId,sha256,callId},note:approval.note,
-   pages:[{pageId,itemId,name:page.name}]};
+   pages:[{pageId,itemId,name:page.name}],dependents,impact:plan.impact??null};
   return {review:{...review,digest:hash(JSON.stringify([review,plan]))},plan,approval};
  }
 
@@ -266,7 +279,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
     if(request.digest!==review.digest)throw error('原返修范围或本次额度已变化，请重新核对。');
     await restyle.repair(request.batchId,{...approval,operationId},plan);
     return saveScreenReview(service,project,{...receipt,pages:review.pages,reference:review.reference,newImageCalls:review.newImageCalls,
-     workbenchHref:workbenchHref(request.batchId,approval.itemId)},[]);
+     dependents:review.dependents,impact:review.impact,workbenchHref:workbenchHref(request.batchId,approval.itemId)},[]);
    }
    if(action==='schedule'){
     const review=schedulePlan(current,input);

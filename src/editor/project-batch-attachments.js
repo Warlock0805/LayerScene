@@ -164,34 +164,39 @@ export function createProjectBatchAttachments(service,workbench,resume,layouts){
   const {width,height,layers,groups}=frozen.layout;
   if(frozen.fingerprint!==fingerprint||![width,height].every(value=>Number.isInteger(value)&&value>=1&&value<=8192))
    throw error('旧批次的还原版次或画幅已变化，请重新预览。');
-  const directory=join(service.directory(project.id),'assets'),components=[],versions=[],remapped=new Map(),files=new Map();
+  const directory=join(service.directory(project.id),'assets'),components=[],versions=[],assets=new Map(),files=new Map();
+  const sourceProjectId=frozen.sourceProject?.projectId??frozen.layout.projectId;
   for(const asset of frozen.assets){
    const {sha256,width,height}=asset;
    if(asset.mime!=='image/png'||!validDigest(sha256))throw error('还原稿中有需要核对的 PNG 素材。');
    const bytes=await assetBytes(asset),size=pngSize(bytes);
    if(sha(bytes)!==sha256||size.width!==width||size.height!==height)throw error('还原稿的 PNG 摘要或尺寸已变化。');
-   const id=stableId(project.id,'batch-png',sha256),componentId=stableId(id,'component');
-   const existing=project.versions.find(version=>version.id===id);
-   if(existing&&(existing.sha256!==sha256||existing.componentId!==componentId||project.libraryTrash?.includes(id)))
-    throw error('工程已有另一项占用此 PNG 版本，请核对工程素材。');
-   remapped.set(asset.versionId,{versionId:id,componentId});
-   if(!files.has(id)){
-    files.set(id,bytes);
-    if(!existing){
-     const layer=layers.find(layer=>layer.versionId===asset.versionId);
-     components.push({id:componentId,name:layer.name});
-     versions.push({id,componentId,mime:'image/png',sha256,width,height,createdAt:frozen.createdAt,
-      originalFile:`assets/${id}.png`});
-    }
-   }
+   assets.set(asset.versionId,{asset,bytes});
   }
   const layerId=id=>stableId(project.id,pageId,batchId,itemId,versionKey,id);
   const instances=layers.map(({z,effectiveVisible,effectiveLocked,version,outputType,sourceImage,...layer})=>{
    const placed={...layer,id:layerId(layer.id),...(layer.groupId?{groupId:layerId(layer.groupId)}:{})};
    if(layer.type!=='image')return placed;
-   const asset=remapped.get(layer.versionId);
-   if(!asset)throw error('还原图层缺少原审核 PNG。');
-   return {...placed,...asset};
+   const source=assets.get(layer.versionId);
+   if(!source)throw error('还原图层缺少原审核 PNG。');
+   const {asset:{sha256,width,height},bytes}=source;
+   const legacyShared=layer.componentId===stableId(stableId(sourceProjectId,'batch-png',sha256),'component');
+   const distinct=legacyShared?[layer.restorationMember?.key??null]:[];
+   const componentId=stableId(project.id,'restored-component',sourceProjectId,layer.componentId,...distinct);
+   const versionId=stableId(componentId,layer.versionId,sha256);
+   const existing=project.versions.find(value=>value.id===versionId);
+   if(existing&&(existing.sha256!==sha256||existing.componentId!==componentId||project.libraryTrash?.includes(versionId)))
+    throw error('工程已有另一项占用此 PNG 版本，请核对工程素材。');
+   if(!files.has(versionId)){
+    files.set(versionId,bytes);
+    if(!existing){
+     if(!project.components.some(component=>component.id===componentId)&&!components.some(component=>component.id===componentId))
+      components.push({id:componentId,name:layer.name});
+     versions.push({id:versionId,componentId,mime:'image/png',sha256,width,height,createdAt:frozen.createdAt,
+      originalFile:`assets/${versionId}.png`});
+    }
+   }
+   return {...placed,componentId,versionId};
   });
   for(const [id,bytes] of files)await storeVerifiedProjectFile(service,directory,id+'.png',bytes);
   return {layout:{width,height,instances,groups:groups.map(group=>({...group,id:layerId(group.id)})),canvasSizeOverride:{width,height}},

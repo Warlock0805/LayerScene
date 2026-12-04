@@ -37,7 +37,7 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
    const snapshot=await snapshotFor(selectedId);
    if(!current())return;
    if(!announcement)report(state.needsSave?'请先保存当前编辑，再确认还原与适配。':
-    isCurrent?state.adaptation.status==='confirmed'?'当前保存版的还原与适配已确认。':'请在三个实际合成画幅中核对图层与安全区。':
+    isCurrent?state.dependencies[0]??(state.adaptation.status==='confirmed'?'当前保存版的还原与适配已确认。':'请在三个实际合成画幅中核对图层与安全区。'):
     '正在查看历史保存稿。');
    if(!snapshot.layout.layers.length){
     report('保存稿中还没有图层。请在画布上完成还原后再核对画幅。');return;
@@ -111,7 +111,7 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
     root.append(history);
    }
    let proof,working=false;
-   const blocked=state.needsSave||!isCurrent||snapshot.version.missing.length>0;
+   const blocked=state.needsSave||!isCurrent||snapshot.version.missing.length>0||state.dependencies.length>0;
    const confirm=button('确认此版还原与三种画幅',()=>submit());
    confirm.id='project-restoration-confirm';confirm.className='primary';confirm.disabled=true;
    const claim=button('采用已核对的原批次适配',()=>submit(draft.legacyConfirmation.id));

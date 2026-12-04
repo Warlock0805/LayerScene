@@ -11,7 +11,7 @@ const latest=frozen=>frozen.confirmations.at(-1);
 const summarize=({id,confirmedAt,reviewDigest})=>({id,confirmedAt,reviewDigest});
 const route=(base,versionId)=>base+'/versions/'+versionId+'/adaptation';
 
-export function createProjectRestorationAdaptation(service,{directory,routeFor,json,lookup,saved,storedBytes,freezeAssets,legacyReview}){
+export function createProjectRestorationAdaptation(service,{directory,routeFor,json,lookup,saved,storedBytes,freezeAssets,legacyReview,dependencyIssues}){
  const error=(message,status=409)=>service.editError(message,status);
  async function load(id,pageId){
   return await json(join(directory(id,pageId),'adaptation.json'))??{entries:{},confirmations:[]};
@@ -47,6 +47,10 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
   if(checked.needsSave||checked.version.id!==checked.current.id)
    throw error('当前还原稿已有变化，请保存后核对新版。');
  }
+ function assertDependencies(pageId,checked){
+  const issue=dependencyIssues(checked.live,pageId,checked.version)[0];
+  if(issue)throw error(issue);
+ }
  function stagedPreviews(document,review,previews){
   if(!Array.isArray(previews)||previews.length!==review.viewports.length||
    new Set(previews.map(value=>value?.viewportId)).size!==previews.length)
@@ -59,13 +63,14 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
   });
  }
  async function read(id,pageId,versionId,confirmationId){
-  const {document,current,needsSave,review,legacy}=await scoped(id,pageId,versionId);
+  const {document,current,needsSave,review,legacy,live}=await scoped(id,pageId,versionId);
   if(confirmationId)return visibleConfirmation(routeFor(id,pageId),approval(document,versionId,confirmationId));
   const confirmations=document.confirmations.filter(value=>value.versionId===versionId);
   const previous=confirmations.at(-1);
-  const confirmed=!needsSave&&current.id===versionId&&previous?.id===latest(document)?.id&&previous?.reviewDigest===review.reviewDigest;
+  const applicable=current.id===versionId&&!dependencyIssues(live,pageId,current).length;
+  const confirmed=!needsSave&&applicable&&previous?.id===latest(document)?.id&&previous?.reviewDigest===review.reviewDigest;
   return {...review,confirmationId:confirmed?previous.id:null,confirmations:confirmations.map(summarize),
-   legacyConfirmation:legacy?.receipt??null,canClaimLegacy:!!legacy?.eligible&&legacy.matches(review),needsSave};
+   legacyConfirmation:legacy?.receipt??null,canClaimLegacy:applicable&&!!legacy?.eligible&&legacy.matches(review),needsSave};
  }
  async function rules(id,pageId,{versionId,configurationDigest,scope,patch}){
   if(scope!=='page')throw error('请选择当前界面的适配规则。',400);
@@ -108,6 +113,7 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
   return service.candidateOperation(id,async()=>{
    const checked=await scoped(id,pageId,versionId);
    liveVersion(checked);
+   assertDependencies(pageId,checked);
    const {review,document,version,legacy}=checked,base=routeFor(id,pageId),previous=latest(document);
    if(review.reviewDigest!==reviewDigest)throw error('当前界面的适配规则已变化，请重新预览。');
    if(version.missing.length||review.viewports.some(viewport=>viewport.issues.length))
@@ -126,6 +132,7 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
    await freezeAssets(id,version);
    const current=await saved(id,pageId);
    if(current.needsSave||current.version.id!==versionId)throw error('确认期间还原稿已变化，请重新核对。');
+   assertDependencies(pageId,current);
    const approved={...review,id:randomUUID(),confirmedAt:new Date().toISOString(),actor:'user',previews:accepted,
     ...(legacyConfirmationId?{legacyConfirmation:legacy.receipt}:{})};
    document.confirmations.push(approved);
@@ -152,6 +159,7 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
   const checked=await scoped(id,pageId,versionId),{document,review}=checked;
   if(previews!==undefined||confirmationId)liveVersion(checked);
   if(confirmationId){
+   assertDependencies(pageId,checked);
    const value=approval(document,versionId,confirmationId);
    if(value.reviewDigest!==review.reviewDigest||latest(document)?.id!==confirmationId)
     throw error('交付范围中的适配确认已变化，请重新核对。');

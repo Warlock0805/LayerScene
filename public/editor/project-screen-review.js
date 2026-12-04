@@ -90,6 +90,32 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
    }
    if(candidate.reason)node(figure,'p',candidate.reason).className='batch-warning';
    if(candidate.repair)node(figure,'p','返修意见 · '+candidate.repair.note).className='batch-warning';
+   if(candidate.repairSchedule)returnLink(figure,candidate.repairSchedule.workbenchHref,'在原工作台接续本页返修',page.pageId);
+   else if(candidate.repair&&candidate.active&&candidate.callId){
+    const label=node(figure,'label','本页返修生图上限'),limit=node(label,'input');
+    limit.type='number';limit.min='1';limit.max='3';limit.step='1';limit.value='1';
+    button(figure,'核对本页返修',()=>run(scope,async()=>{
+     const input={batchId:candidate.batchId,pageId:page.pageId,candidateId:candidate.id,callLimit:Number(limit.value)};
+     const review=await api(path(scope.projectId),{...input,action:'repair-preview'});
+     if(!current(scope))return;
+     confirmation.replaceChildren();say('');
+     node(confirmation,'h3','核对 1 页返修');
+     node(confirmation,'p',pageNamed(page)+' · 原候选 '+review.candidate.sha256.slice(0,12));
+     node(confirmation,'p','样图版本 · '+review.reference.name+' · '+review.reference.sha256.slice(0,12));
+     node(confirmation,'p',review.note);
+     node(confirmation,'p','新增生图上限 '+review.newImageCalls+' 次');
+     const operationId=crypto.randomUUID();
+     button(confirmation,'确认本页返修',()=>run(scope,async()=>{
+      const receipt=await api(path(scope.projectId),{...input,action:'repair-schedule',digest:review.digest,operationId});
+      if(!current(scope))return;
+      await onChange(scope.projectId);
+      await load(scope,batch());
+      if(!current(scope))return;
+      returnLink(confirmation,receipt.workbenchHref,'在原工作台接续本页返修',page.pageId);
+      say('本页返修范围已确认');
+     }),'project-screen-review-confirm-repair');
+    }),'project-screen-review-preview-repair-'+candidate.id);
+   }
    if(candidate.callId||candidate.requestId)node(figure,'code',candidate.callId??candidate.requestId);
    if(candidate.status==='formal'&&!candidate.repair&&candidate.id!==page.selection?.id){
     const label=node(figure,'label','采用此版'),choice=node(label,'input');

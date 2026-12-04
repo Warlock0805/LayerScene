@@ -19,6 +19,9 @@ const pendingSelection=(record,referenceId)=>record.visualProduction?.pendingSel
 const reviewCallId=/^[a-f0-9]{32}$/;
 const hashPattern=/^[a-f0-9]{64}$/;
 const currentIssue=(run,callId)=>run.issues?.filter(issue=>issue.callId===callId).at(-1)??null;
+const knownVersion=(run,row,version)=>version===row.version||
+ run.repairs?.some(repair=>repair.stem===row.stem&&repair.previousVersion===version);
+const activeRepair=run=>run?.repairs?.find(repair=>repair.id===run.selection.id);
 
 export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
  const fail=(message,status=409)=>service.editError(message,status);
@@ -47,6 +50,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   referenceFor(record,referenceId);
   const run=currentRun(record);
   if(!run)throw fail('请在开始调用前绑定唯一的原 change-ui-style 清单。');
+  if(run.repairs?.some(repair=>!repair.completed))throw fail('有尚未保存完成的单页返修确认，请恢复原确认。');
   return run;
  }
 
@@ -114,14 +118,14 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    if(!row||row.version!==item.requirement_version||row.sourceSha256!==item.source?.sha256||!samePath(row.sourcePath,item.source.path)||
     row.baseStem!==(item.base_stem??null)||row.kind!==(item.kind??null)||row.family!==(item.family??null)||
     !isDeepStrictEqual(row.dependencies,restyleDependencies(item))||!Number.isInteger(versionLimit)||versionLimit<1||versionLimit>pageLimit||
-    charged.filter(call=>call.item_id===row.stem).length>versionLimit)
+    charged.filter(call=>call.item_id===row.stem&&call.version===row.version).length>versionLimit)
     throw fail(`原清单「${item.stem}」的范围、需求版本、依赖或额度已变化，请核对原授权。`);
   }
   if(job.items.length!==rows.length||new Set(job.items.map(item=>item.stem)).size!==rows.length||
    new Set(job.calls.map(call=>call.id)).size!==job.calls.length||
    job.calls.some(call=>{
     const row=byStem.get(call.item_id);
-    return !row||!reviewCallId.test(call.id??'')||call.version!==row.version||
+    return !row||!reviewCallId.test(call.id??'')||!knownVersion(run,row,call.version)||
      (row.sampleBase?(call.method!=='exact_copy'||call.images?.edit_object?.sha256!==reference.image.sha256||
       !samePath(call.images?.edit_object?.path,reference.pinnedPath)):!imageMethods.has(call.method))||
      !(Date.parse(call.created_at)>=Math.max(Date.parse(reference.confirmedAt),Date.parse(run.boundAt)))||
@@ -267,6 +271,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    if(projectInput&&record.projectStyleSample?.projectId!==input.projectId)throw fail('仅可由原工程保存此批次的整图范围。');
    const reference=referenceFor(record,input.referenceId);
    const run=projectInput?currentRun(record):activeRun(record,input.referenceId),allowed=reference.remaining.items.map(item=>item.itemId);
+   if(run?.repairs?.some(repair=>!repair.completed))throw fail('有尚未保存完成的单页返修确认，请恢复原确认。');
    const itemIds=input.itemIds??allowed;
    if(!Array.isArray(itemIds)||!itemIds.length||new Set(itemIds).size!==itemIds.length||itemIds.some(id=>!allowed.includes(id)))
     throw fail('只能选择余图授权中已冻结的页面。');
@@ -299,13 +304,13 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   if(!reviewCallId.test(callId??''))throw fail('请提供原清单中的调用 ID。',400);
   const matches=job.calls.filter(call=>call.id===callId);
   const call=matches[0],row=run.rows.find(row=>row.stem===call?.item_id);
-  if(matches.length!==1||!row||call.version!==row.version||call.inputs?.source?.sha256!==row.sourceSha256||
+  if(matches.length!==1||!row||!knownVersion(run,row,call.version)||call.inputs?.source?.sha256!==row.sourceSha256||
    !samePath(call.inputs?.source?.path,row.sourcePath)||
    run.reference&&(call.inputs?.style_ref?.sha256!==run.reference.image.sha256||!samePath(call.inputs?.style_ref?.path,run.reference.pinnedPath)))
    throw fail('请先核对该结果所属的原清单、页面、需求版本与调用。');
   const candidateDirectory=run.contract?.candidateDirectory??job.candidate_dir;
   if(!samePath(candidateDirectory,job.candidate_dir))throw fail('原清单的候选目录已变化。');
-  await restyles.callSnapshot({call,stem:row.stem,version:row.version,source:call.inputs.source,
+  await restyles.callSnapshot({call,stem:row.stem,version:call.version,source:call.inputs.source,
    reference:call.inputs.style_ref,candidateDirectory});
   return {call,row};
  }
@@ -348,6 +353,11 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    }
    if(run.selection.id!==input.selectionId||!run.selection.itemIds.includes(input.itemId))
     throw fail('本页未纳入当前单页或整批制作范围。');
+   const repair=activeRepair(run);
+   if(run.repairs?.some(value=>value.formal&&value.stem===row.stem&&row.version==='repair-'+value.id)&&!repair)
+    throw fail('请恢复此页已经确认的原返修范围。');
+   if(repair&&job.calls.filter(call=>call.plan?.layerscene_selection_id===repair.id).length>=repair.callLimit)
+    throw fail('本页已达到本次确认的返修额度。');
    const submitted=job.calls.filter(call=>call.status==='submitted');
    const owned=live.get(run.manifestPath);
    const allowed=call=>{
@@ -380,6 +390,10 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
      !['semantic_repair','geometric_fix'].includes(plan.route)||!samePath(plan.edit_object,active.result?.path))
      throw fail('请先核对原候选和可定向修复的实际缺陷，审美和额度问题待明确处理。');
     await verified(active.result);
+   }else if(repair?.formal){
+    if(!['semantic_repair','geometric_fix'].includes(plan.route)||!samePath(plan.edit_object,repair.image.path))
+     throw fail('请按本页返修确认使用该版原候选和定向返修路线。');
+    await verified(repair.image);
    }else if(['semantic_repair','geometric_fix'].includes(plan.route))throw fail('定向返修须关联已复核的原候选。');
    const directory=dirname(record.recordPath),path=join(directory,`${operationId}-restyle-plan.json`);
    let raw;
@@ -398,6 +412,88 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    return false;
   });
   return {...await inspect(record),dispatch};
+ }
+ async function repairPlan(record,input){
+  const {runId,itemId,callId,sha256,callLimit}=input,run=currentRun(record);
+  if(!run||run.id!==runId)throw fail('请在已有制作授权的工作台核对当前候选。');
+  const pending=run.repairs?.find(repair=>repair.id===input.operationId);
+  if(pending){
+   if(!isDeepStrictEqual(pending.input,input))throw fail('此返修确认已对应另一图版、页面或额度。');
+   return pending.plan;
+  }
+  if(run.repairs?.some(repair=>!repair.completed)||
+   record.chatExecution?.some(entry=>entry.kind==='visuals'&&entry.approvalId===run.id&&['sending','accepted','running','unknown'].includes(entry.status)))
+   throw fail('请先核对原在途请求，再确认本页返修。');
+  const job=await useManifest(record,run);
+  const {call,row}=await originalCall(run,job,callId);
+  const item=job.items.find(item=>item.stem===row.stem),formal=item.status==='accepted'&&call.status==='accepted';
+  if(row.source.itemId!==itemId||row.sampleBase||!run.reference.remaining.items.some(item=>item.itemId===itemId)||
+   call.id!==item.active_call||call.result?.sha256!==sha256||
+   !formal&&(call.status!=='needs_repair'||!text(call.review?.defect,200)))
+   throw fail('请核对本页当前正式稿或已有具体失败审查的候选。');
+  if(job.calls.some(call=>call.status==='submitted'))throw fail('请先核对原调用结果。');
+  if(formal&&run.rows.some(other=>other.dependencies.includes(row.stem.toLowerCase())))
+   throw fail('此图是其他界面的底图，请先在原工作台核对依赖范围。');
+  const totalLeft=job.budget.batch_limit-job.calls.filter(call=>imageMethods.has(call.method)).length;
+  const pageLeft=formal?job.budget.page_limit:item.versions[row.version].limit-
+   job.calls.filter(call=>call.item_id===row.stem&&call.version===row.version&&imageMethods.has(call.method)).length;
+  if(!Number.isInteger(callLimit)||callLimit<1||callLimit>Math.min(totalLeft,pageLeft))
+   throw fail('本页返修次数须在仍可用的原授权额度内。');
+  const review=(await evidence(row,run,job)).calls.find(value=>value.id===callId);
+  if(!review?.image||formal&&!review.files)throw fail('原候选或正式晋级证据待核对。');
+  const {path,sha256:imageSha}=call.result;
+  return {runId,itemId,callId,sha256,stem:row.stem,previousVersion:row.version,formal,
+   image:{path,sha256:imageSha},reference:{id:run.reference.id,sha256:run.reference.image.sha256,name:run.reference.source.name},
+   ...(formal?{}:{defect:call.review.defect})};
+ }
+
+ async function repair(id,input,expected){
+  await workbench.updateWorkflow(id,async record=>{
+   const plan=await repairPlan(record,input),run=runFor(record,plan.runId);
+   if(!isDeepStrictEqual(plan,expected))throw fail('原候选、图版或额度已变化，请重新核对。');
+   if(run.repairs?.some(repair=>repair.id===input.operationId))return false;
+   const {callLimit,note,operationId,projectId}=input;
+   (run.repairs??=[]).push({...plan,input,plan,id:operationId,callLimit,note,projectId});
+   return true;
+  });
+  return workbench.updateWorkflow(id,async record=>{
+   const run=runFor(record,expected.runId),repair=run.repairs.find(repair=>repair.id===input.operationId);
+   if(repair.completed)return false;
+   const row=run.rows.find(row=>row.stem===repair.stem),{manifestPath}=run;
+   if(repair.formal){
+    let job=await readRestyleJob(service,manifestPath),item=job.items.find(item=>item.stem===row.stem);
+    const version='repair-'+repair.id;
+    if(item.requirement_version!==version){
+     if(item.requirement_version!==repair.previousVersion)throw fail('返修处理中原清单的需求版本已变化。');
+     if(item.status==='accepted'){
+      if(item.active_call!==repair.callId||item.output?.sha256!==repair.sha256)throw fail('原正式稿已变化，请重新核对。');
+      await runRestyleSkill(service,'reopen',manifestPath,'--stem',row.stem);
+     }else if(item.status!=='prompt_ready'||item.active_call||item.output?.sha256){
+      throw fail('原清单未处于本次返修可恢复的状态。');
+     }
+     await runRestyleSkill(service,'new-version',manifestPath,'--stem',row.stem,'--version',version,
+      '--limit',String(repair.callLimit),'--authorization',repair.note);
+     job=await readRestyleJob(service,manifestPath);
+     item=job.items.find(item=>item.stem===row.stem);
+    }
+    if(item.requirement_version!==version||item.versions[version]?.limit!==repair.callLimit)
+     throw fail('原清单未保存本次已确认的返修版次。');
+    row.version=version;
+    await useManifest(record,run);
+   }else{
+    const job=await useManifest(record,run);
+    const {call}=await originalCall(run,job,repair.callId);
+    if(call.status!=='needs_repair'||call.review.defect!==repair.defect||
+     job.items.find(item=>item.stem===row.stem)?.active_call!==call.id)
+     throw fail('已核对的失败候选状态已变化，请重新确认。');
+    (run.issues??=[]).push({kind:'specific',callId:repair.callId,defect:repair.defect,note:repair.note,actor:'user',recordedAt:now()});
+   }
+   const selection={id:repair.id,itemIds:[repair.itemId],finishAtVisuals:false,projectId:repair.projectId};
+   (run.selections??=[]).push(selection);
+   run.selection=selection;
+   repair.completed=true;
+   return true;
+  });
  }
  async function recover(id,input){
   fields(input,['runId','callId','resultPath','handle','resolution','note']);
@@ -627,7 +723,9 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    if(!items.length)return null;
   }
   const job=run&&await useManifest(record,run);
-  return {reference:{path:reference.pinnedPath,sha256:reference.image.sha256},items,limit:reference.remaining.limit,
+  const repair=activeRepair(run);
+  return {reference:{path:reference.pinnedPath,sha256:reference.image.sha256},items,limit:repair?.callLimit??reference.remaining.limit,
+   ...(repair?{repair:{callId:repair.callId,image:repair.image,note:repair.note,stem:repair.stem}}:{}),
    ...(selection?.projectId?{selectionId:selection.id}:{}),
    stop:reference.remaining.stop,priorCallIds:job?job.calls.filter(call=>call.result?.sha256).map(call=>call.id):[]};
  }
@@ -645,5 +743,6 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   return false;
  }
 
- return {read:async id=>inspect(await workbench.read(id)),inspect,bind,select,begin,recover,issue,adopt,image,reuseBase,resolveIssue,share,executionGrant,executionEvidence};
+ return {read:async id=>inspect(await workbench.read(id)),inspect,bind,select,begin,recover,issue,adopt,image,reuseBase,resolveIssue,share,
+  previewRepair:async(id,input)=>repairPlan(await workbench.read(id),input),repair,executionGrant,executionEvidence};
 }

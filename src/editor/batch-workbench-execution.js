@@ -78,6 +78,7 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
    ...(projectTarget?[`原工程 ${projectTarget.projectId}，界面 ${projectTarget.pageId}，图版 ${projectTarget.sourceVersionId}，清单 SHA-256 ${projectTarget.listSha256}。`]:[]),
    ...(afterAdoptionId?[`本次从采用记录 ${afterAdoptionId} 继续，范围为界面 ${scope.items.map(item=>item.itemId).join('、')}。`]:[]),
    ...(scope.selectionId?[`工程确认范围 ${scope.selectionId}，界面 ${scope.items.map(item=>item.itemId).join('、')}。`]:[]),
+   ...(scope.repair?[`按已确认范围仅返修本页原候选 ${scope.repair.callId}，编辑对象 ${scope.repair.image.path}，SHA-256 ${scope.repair.image.sha256}。新增生图上限 ${scope.limit} 次。返修意见 ${scope.repair.note}`]:[]),
    `先调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'started'})}。`,
    `开始回执通过后，${use}`,
    ...(reuse?[]:['按原调用路径登记并回接结果。出现失败或结果不明时，保留原请求，按原记录核对。']),

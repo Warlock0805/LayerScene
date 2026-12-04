@@ -186,6 +186,86 @@ async function qualify(f,skill,item,stem,plan,selectionId,bytes,originalDispatch
  return {itemId:item.id,callId,sha256:output.sha256,expectedAdoptionId:null,output,components};
 }
 
+test('原工程确认正式稿的单页返修，原工作台仅在新限额内编辑原候选',{skip:skillMissing},async t=>{
+ const f=await fixture(t),skill=await prepareSkill(f),referenceId=f.reference.id;
+ await skill.command('configure',skill.manifestPath,'--stem','loading','--semantic-changed-region','2,2,14,10');
+ const bound=await f.ok(f.restyle+'/bind',{referenceId,manifestPath:skill.manifestPath});
+ const originalPlan={route:'first_redraw',method:'full_screen_generate',tool:'image_gen',
+  scope:'整屏可见内容',base_compatibility:'已核对页面和样图'};
+ const accepted=await qualify(f,skill,f.loadingItem,'loading',{...originalPlan,edit_object:join(skill.sourceDir,'loading.png')},
+  bound.selection.id,solidPng(36,24));
+ const other=await qualify(f,skill,f.baseItem,'office',{...originalPlan,edit_object:join(skill.sourceDir,'office.png')},
+  bound.selection.id,solidPng(37,24));
+ const {output,components,...choice}=accepted;
+ const archive=await f.ok(f.restyle+'/adopt',{runId:referenceId,operationId:randomUUID(),choices:[choice]});
+ const {projectId,pageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),createProject:true,
+  filePath:f.job.items.find(item=>item.stem==='loading').source.path});
+ const project='/api/projects/'+projectId,route=project+'/screen-review',batchId=f.batch.id;
+ const attachment=await f.ok(project+'/batch-attachments/preview',{batchId});
+ const selections=attachment.rows.map(({itemId})=>({itemId,pageId:itemId===f.loadingItem.id?pageId:null}));
+ await f.ok(project+'/batch-attachments/apply',{batchId,previewDigest:attachment.previewDigest,selections});
+ const {pages:[page]}=await f.ok(route+'?batchId='+batchId);
+ const candidate=page.candidates.find(candidate=>candidate.callId===accepted.callId),candidateId=candidate.id;
+ const scope={kind:'page',pageId},choices=[{pageId,candidateId}];
+ const adopted=await f.ok(route,{action:'preview',batchId,scope,choices});
+ await f.ok(route,{action:'adopt',batchId,scope,choices,digest:adopted.digest,operationId:randomUUID()});
+ const note='核对进度框后，仅调整进度框边缘。';
+ await f.ok(route,{action:'repair',batchId,pageId,candidateId,note,operationId:randomUUID()});
+ const request={batchId,pageId,candidateId,callLimit:1};
+ const preview=await f.ok(route,{...request,action:'repair-preview'});
+ assert.deepEqual([preview.pageCount,preview.newImageCalls,preview.candidate.sha256],[1,1,accepted.sha256]);
+ const previewCommit={...request,action:'repair-schedule',digest:preview.digest};
+ assert.equal((await f.call(route,{...previewCommit,callLimit:2,operationId:randomUUID()})).status,409);
+ const address=new URL(f.origin);
+ address.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId,screenReview:'1'});
+ const ui=await openEditorPage({origin:address.href});t.after(()=>ui.dispose());
+ await ui.click('#project-screen-review-preview-repair-'+candidateId);
+ assert.match(ui.$('#project-screen-review-confirmation').children.map(node=>node.textContent).join(' '),/核对 1 页返修.*新增生图上限 1 次/,
+  JSON.stringify({open:ui.$('#project-screen-review').open,status:ui.$('#project-screen-review-status').textContent}));
+ await ui.click('#project-screen-review-confirm-repair');
+ const screen=await f.ok(route+'?batchId='+batchId);
+ const receipt=screen.receipts.find(receipt=>receipt.action==='repair-schedule');
+ assert.ok(receipt,ui.$('#project-screen-review-status').textContent);
+ const link=ui.$('#project-screen-review-confirmation').querySelector('a');
+ assert.equal(new URL(link.href).searchParams.get('pageId'),pageId);
+ const input={...previewCommit,operationId:receipt.id};
+ assert.deepEqual(await f.ok(route,input),receipt);
+ assert.deepEqual(receipt.pages.map(({itemId})=>itemId),[f.loadingItem.id]);
+ assert.match(receipt.workbenchHref,/#batch-restyle-/);
+ const ready=await f.ok(f.restyle);
+ assert.deepEqual(ready.selection.itemIds,[f.loadingItem.id]);
+ assert.notEqual(ready.production.rows.find(row=>row.source.itemId===f.loadingItem.id).version,'v1');
+ assert.equal(ready.production.rows.find(row=>row.source.itemId===f.baseItem.id).activeCall,other.callId);
+ assert.equal(ready.production.used,2);
+ assert.deepEqual(await f.ok(f.prefix+'/resume/'+archive.adoption.entries[0].id+'/image'),solidPng(36,24));
+ const chat=f.prefix+'/chat-execution',claimed=await f.ok(chat+'/claim',{kind:'visuals',approvalId:referenceId});
+ assert.deepEqual(claimed.requests[0].scope.items.map(({itemId})=>itemId),[f.loadingItem.id]);
+ assert.equal(claimed.requests[0].scope.limit,1);
+ assert.ok(claimed.dispatch.prompt.includes(note));
+ const {requestId,authorization}=claimed.dispatch;
+ await f.ok(chat+'/receipt',{requestId,authorization,stage:'started'});
+ const ref=ready.production.rows.find(row=>row.source.itemId===f.loadingItem.id).candidates.find(row=>row.callId===accepted.callId);
+ const before={referenceId,selectionId:receipt.id,itemId:f.loadingItem.id,operationId:randomUUID(),plan:{...originalPlan,
+  route:'semantic_repair',method:'full_canvas_edit',scope:note,edit_object:ref.image.path}};
+ assert.equal((await f.call(f.restyle+'/begin',{...before,itemId:f.baseItem.id})).status,409);
+ const dispatch=await f.ok(f.restyle+'/begin',before);
+ assert.equal(dispatch.dispatch.maySubmit,true);
+ assert.equal(dispatch.dispatch.images.edit_object.sha256,accepted.sha256);
+ const replacementPath=join(f.root,'返修图.png');
+ await skill.paint(ref.image.path,replacementPath);
+ const updated=await qualify(f,skill,f.loadingItem,'loading',before.plan,receipt.id,await readFile(replacementPath),dispatch.dispatch);
+ await f.ok(chat+'/receipt',{requestId,authorization,stage:'completed'});
+ assert.equal((await f.call(f.restyle+'/begin',{...before,operationId:randomUUID()})).status,409);
+ const {pages:[repaired]}=await f.ok(route+'?batchId='+batchId);
+ assert.equal(repaired.selection.sha256,accepted.sha256);
+ const selected=repaired.candidates.find(candidate=>candidate.callId===updated.callId);
+ const adoptInput={batchId,scope,choices:[{pageId,candidateId:selected.id}]};
+ const next=await f.ok(route,{action:'preview',...adoptInput});
+ await f.ok(route,{action:'adopt',...adoptInput,digest:next.digest,operationId:randomUUID()});
+ assert.equal((await f.ok(route+'?batchId='+batchId)).pages[0].selection.sha256,updated.sha256);
+ assert.equal((await f.ok(f.restyle)).production.rows.find(row=>row.source.itemId===f.baseItem.id).activeCall,other.callId);
+});
+
 test('工作台核对正式图与同名组件，并沿同一采用稿进入组件分析',{skip:skillMissing},async t=>{
  const f=await fixture(t),skill=await prepareSkill(f),referenceId=f.reference.id;
  const bound=await f.ok(f.restyle+'/bind',{referenceId,manifestPath:skill.manifestPath});

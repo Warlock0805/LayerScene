@@ -137,6 +137,8 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
    page.runs??=[];
    for(const candidate of page.candidates){
     candidate.repair=receipts.findLast(receipt=>receipt.action==='repair'&&receipt.pages.some(row=>row.pageId===page.pageId&&row.id===candidate.id))?.pages[0]??null;
+    if(candidate.repair)candidate.repairSchedule=receipts.findLast(receipt=>receipt.action==='repair-schedule'&&
+     receipt.request.pageId===page.pageId&&receipt.request.candidateId===candidate.id)??null;
    }
    const selectionRepair=page.candidates.some(candidate=>candidate.id===page.selection?.id&&candidate.repair);
    if(page.selection)page.selection.needsRepair=selectionRepair;
@@ -223,16 +225,35 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   return {...review,digest:hash(JSON.stringify(review))};
  }
 
+ async function repairPlan(project,current,request,operationId){
+  const {pageId,candidateId,batchId,callLimit}=request;
+  const page=current.pages.find(page=>page.pageId===pageId);
+  const candidate=page?.candidates.find(candidate=>candidate.id===candidateId&&candidate.batchId===batchId);
+  if(!candidate?.repair||!candidate.runId||!candidate.callId)throw error('请先为此页原候选保存具体返修意见。');
+  const {itemId,runId,callId,sha256}=candidate;
+  const approval={projectId:project.id,itemId,runId,callId,sha256,callLimit,note:candidate.repair.note};
+  const plan=await restyle.previewRepair(batchId,operationId?{...approval,operationId}:approval);
+  const review={pageCount:1,newImageCalls:callLimit,reference:plan.reference,
+   next:'从原候选定向返修',candidate:{id:candidateId,sha256,callId},note:approval.note,
+   pages:[{pageId,itemId,name:page.name}]};
+  return {review:{...review,digest:hash(JSON.stringify([review,plan]))},plan,approval};
+ }
+
  async function update(projectId,input){
-  if(!input||!['preview','adopt','repair','schedule-preview','schedule'].includes(input.action))throw error('请选择整图审核操作。',400);
+  if(!input||!['preview','adopt','repair','repair-preview','repair-schedule','schedule-preview','schedule'].includes(input.action))throw error('请选择整图审核操作。',400);
   if(input.action==='preview')return plan(await state(await service.readCanvasProject(projectId),input.batchId),input);
   if(input.action==='schedule-preview')return schedulePlan(await state(await service.readCanvasProject(projectId),input.batchId),input);
+  if(input.action==='repair-preview'){
+   const project=await service.readCanvasProject(projectId);
+   return (await repairPlan(project,await state(project,input.batchId),input)).review;
+  }
   const {action,operationId}=input;
   if(!validId(operationId))throw error('请提供本次整图确认记录。',400);
   return service.protectHistoryDuring(projectId,async()=>{
    if(!service.projects.has(projectId))await service.open(projectId,{onlyIfClosed:true});
    const project=service.current(projectId);
    const request=action==='repair'?{pageId:input.pageId,candidateId:input.candidateId,batchId:input.batchId??null,note:typeof input.note==='string'?input.note.trim():null}:
+    action==='repair-schedule'?{pageId:input.pageId,candidateId:input.candidateId,batchId:input.batchId,callLimit:input.callLimit,digest:input.digest}:
     {digest:input.digest,scope:input.scope,batchId:input.batchId??null,choices:input.choices};
    const prior=project.visualDrafts?.screenReviews?.find(receipt=>receipt.id===operationId);
    if(prior){
@@ -240,6 +261,13 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
     return prior;
    }
    const current=await state(project,request.batchId),receipt={id:operationId,action,request,confirmedAt:new Date().toISOString(),newImageCalls:0,pages:[]};
+   if(action==='repair-schedule'){
+    const {review,plan,approval}=await repairPlan(project,current,request,operationId);
+    if(request.digest!==review.digest)throw error('原返修范围或本次额度已变化，请重新核对。');
+    await restyle.repair(request.batchId,{...approval,operationId},plan);
+    return saveScreenReview(service,project,{...receipt,pages:review.pages,reference:review.reference,newImageCalls:review.newImageCalls,
+     workbenchHref:workbenchHref(request.batchId,approval.itemId)},[]);
+   }
    if(action==='schedule'){
     const review=schedulePlan(current,input);
     if(review.digest!==input.digest)throw error('原范围、依赖或剩余额度已变化，请重新核对。');

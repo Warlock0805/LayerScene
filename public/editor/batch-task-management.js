@@ -1,15 +1,14 @@
 export function batchRecoveryAction(recovery){
- if(!recovery)return null;
- const {retry,checks,fallback,continueQueue}=recovery,reasons=[];
+ if(!recovery||recovery.paused)return null;
+ const {retry,checks,continueQueue}=recovery,reasons=[];
  if(retry)reasons.push(`${retry} 项超时，已确认未生图`);
  if(checks)reasons.push(`${checks} 项修订的主聊天检查已超时`);
- if(fallback)reasons.push(`${fallback} 项缺少可用底图，可用本页原图独立生图`);
  if(continueQueue)reasons.push('原队列有图项等待继续');
  return reasons.length?{label:'恢复批量任务',reason:reasons.join('。')+'。'}:null;
 }
 
-export function batchRecoveryMessage({retried,checks,fallback=0,issues,continuing}){
- const accepted=retried+checks+fallback;
+export function batchRecoveryMessage({retried,checks,issues,continuing}){
+ const accepted=retried+checks;
  return [accepted?`已登记 ${accepted} 项，沿用原设置和剩余次数。`:continuing?'已请求继续，叠境会按主聊天和原请求的状态派发。':'当前没有可自动恢复的图项。',
   issues.length?`另有 ${issues.length} 项需要处理，原因见下方。`:''].join('');
 }
@@ -38,7 +37,7 @@ export function batchRecoveryIssues(current=[],rejected=[]){
 export function initBatchTaskManagement({root,api,getProject,onBack,onView,onEdit}){
  const labels={
   checking:'正在检查主聊天',planning:'正在逐页规划',running:'处理中',scheduled:'在叠境排队',ready:'已确认，等待提交',unconfirmed:'待确认',
-  'needs-attention':'需要处理',completed:'已完成',cancelled:'已取消',continued:'已进入后续阶段'
+  'needs-attention':'需要处理',paused:'已暂停派发',completed:'已完成',cancelled:'已取消',continued:'已进入后续阶段'
  };
  const element=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
  const button=(label,id,action)=>{
@@ -87,6 +86,10 @@ export function initBatchTaskManagement({root,api,getProject,onBack,onView,onEdi
      button(editing?'确认取消并修改':'确认取消','batch-task-confirm-'+id,()=>cancel(review,editing)),
      button('返回','batch-task-keep-'+id,()=>{confirmation=null;paint(true);document.getElementById('batch-task-view-'+id)?.focus();}));
    }else{
+    if(review.canPause||review.status==='paused'){
+     const paused=review.status==='paused';
+     actions.append(button(paused?'继续派发':'暂停派发','batch-task-dispatch-'+id,()=>setDispatchPaused(review,!paused)));
+    }
     if(review.canCancel)actions.append(button('取消批次','batch-task-cancel-'+id,()=>confirm(review,false)));
     actions.append(button(review.canCancel?'取消并修改':'修改后新建','batch-task-edit-'+id,
      ()=>review.canCancel?confirm(review,true):onEdit(review)));
@@ -140,6 +143,19 @@ export function initBatchTaskManagement({root,api,getProject,onBack,onView,onEdi
    (document.getElementById('batch-task-recover-'+review.id)??document.getElementById('batch-task-view-'+review.id))?.focus();
   }catch(error){if(current(token,id))status.textContent=error.message;}
   finally{if(current(token,id)){busy=false;control.disabled=false;}}
+ }
+ async function setDispatchPaused(review,paused){
+  if(busy)return;
+  const token=session,id=projectId;busy=true;
+  status.textContent=paused?'正在暂停派发…':'正在继续派发…';
+  try{
+   const value=await api(url(id)+'/dispatch-pause',{batchId:review.batchId,reviewId:review.id,paused});
+   if(!current(token,id))return;
+   reviews=value.reviews;paint(true);
+   status.textContent=paused?'已暂停派发。已派发的任务仍可回传，待处理图项保留在原批次。':'原批次已继续派发。';
+   (document.getElementById('batch-task-dispatch-'+review.id)??document.getElementById('batch-task-view-'+review.id))?.focus();
+  }catch(error){if(current(token,id))status.textContent=error.message;}
+  finally{if(current(token,id))busy=false;}
  }
  function poll(token,id){
   timer=setTimeout(async()=>{await load(false);if(current(token,id))poll(token,id);},2000);

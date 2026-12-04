@@ -79,9 +79,11 @@ export function createPlanningScheduling(service,{verifyVisualExecutorExit}={}) 
   if(e.reservedAt)return {requestStatus:e.startedAt?'running':'queued',executionGranted:false,status:'already-claimed',message:'原名额已领取；重复回执不授予再次执行'};
   if(record.context.kind==='visual-draft')assertProductionDispatch(service,'visual',record);
   if(!Number.isInteger(r.capacity)||r.capacity<1||r.capacity>2)fail('请报告当前宿主实际可用的并发容量，范围为1至2');
+  const capacity=await hostImageCapacity(service,{excludePlanningRequestId:record.requestId});
   const active=(await records()).filter(other=>{
    const project=service.projects.get(other.context.projectId);
    return other.execution?.reservedAt&&!other.execution.endedAt&&host(other)===host(record)&&
+    !capacity.endedVisualExecutors.some(exit=>exit.projectId===other.context.projectId&&exit.id===other.requestId)&&
     !visualReservationExpiredBeforeStart(other,project)&&
     !(other.context.kind==='visual-draft'&&project&&visualStoppedBeforeExecution(project,other.requestId));
   });
@@ -92,7 +94,6 @@ export function createPlanningScheduling(service,{verifyVisualExecutorExit}={}) 
   const coordinated=active.filter(other=>other.targetThreadId===record.targetThreadId);
   if(coordinated.some(other=>other.execution.executorId===r.executorId))fail('同一执行者已有在途任务，请核对原任务');
   e.capacity=r.capacity;e.capacityEvidence=r.evidence;e.capacityReportedAt=new Date().toISOString();
-  const capacity=await hostImageCapacity(service,{excludePlanningRequestId:record.requestId});
   const reservedAt=executionTime(record);
   const queueReason=dependent?'同一界面的原任务尚未结束':
    coordinated.length>=r.capacity?'当前主聊天的临时执行容量已满':

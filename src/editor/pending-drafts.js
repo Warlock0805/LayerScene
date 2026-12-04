@@ -68,7 +68,7 @@ export function createPendingDrafts({service,validate,validateRepairMaterials,va
  async function read(id,draftId){await project(id);try{const value=JSON.parse(await readFile(file(id,draftId),'utf8'));if(value.projectId!==id||value.id!==draftId)throw new Error('identity');if(!value.requestId){try{const intent=JSON.parse(await readFile(join(directory(id),checked(draftId)+'.intent'),'utf8'));if(!intent.requestId)throw new Error('intent');value.requestId=intent.requestId;value.intent=intent;value.stage='unknown';}catch(error){if(error.code!=='ENOENT')throw error;}}return value;}catch(error){if(error.code==='ENOENT')throw new ProjectError('未找到原草稿',404);if(error instanceof ProjectError)throw error;throw new ProjectError('原草稿记录无法读取，请保留工程并核对本地文件',409);}}
  function basis(p,scope,operation){
   const state=service.conversationState(p.id),body=operation.input;
-  const repair=operation.path===visualOperation&&body.context?.autoRepairOf;
+  const repair=operation.path===visualOperation&&(body.context?.autoRepairOf||body.context?.dialogueBatchRepair);
   const batch=/\/batch-visual\/advance$/.test(operation.path)&&p.batchVisualCreation?.batches.find(b=>b.batchId===body.batchId)?.reviews.find(r=>r.id===body.reviewId);
   const visualInputs=operation.path===visualOperation?[body.context]:(batch?.members??[]).filter(m=>!m.priorRequestId)
    .map(m=>({pageId:m.source.pageId,inputDigest:m.input.digest,approvalId:m.approvalId}));
@@ -120,7 +120,8 @@ export function createPendingDrafts({service,validate,validateRepairMaterials,va
   }
   if(!submittingId){
    const original=matches.find(draft=>!draft.requestId&&!terminal.has(draft.stage)&&
-    (value.operation.path===visualOperation||isDeepStrictEqual(draft.scope,value.scope)));
+    (value.operation.path===visualOperation||isDeepStrictEqual(draft.scope,value.scope))&&
+    !(draft.operation.input.context?.dialogueBatchRepair&&draft.stage==='ready'&&['expired','failed','blocked'].includes(draft.preparation?.status)));
    if(original)return optIn(id,await read(id,original.id),value.inlinePreflight);
   }
  }
@@ -171,7 +172,7 @@ export function createPendingDrafts({service,validate,validateRepairMaterials,va
    try{original=await openDraft(id,value);}catch(error){if(error.status===500)throw draftSaveError(error);throw error;}
    if(original)return {draft:clone(original)};
   }
-  if(operation.path===visualOperation&&!body.context?.autoRepairOf){
+  if(operation.path===visualOperation&&!body.context?.autoRepairOf&&!body.context?.dialogueBatchRepair){
    const visual=visualPageState(p,body.context?.pageId).input;
    if(visual?.digest===body.context?.inputDigest)await service.globalStyles.checkNewUse(id,visual);
   }
@@ -490,5 +491,5 @@ export function createPendingDrafts({service,validate,validateRepairMaterials,va
   if(draft.stage==='cancelled')throw new ProjectError('原草稿已取消，请在当前功能重新确认。',409);
   return draft;
  }
- return {list,save,review,cancel:(id,draftId)=>cancel(id,draftId),stopVisualPreflight:cancel,inspect,submit,prepareStart,retryPreflight,resume,registerRequest,readForPreflight};
+ return {list,save,read,review,cancel:(id,draftId)=>cancel(id,draftId),stopVisualPreflight:cancel,inspect,submit,prepareStart,retryPreflight,resume,registerRequest,readForPreflight};
 }

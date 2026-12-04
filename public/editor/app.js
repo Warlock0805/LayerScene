@@ -678,19 +678,27 @@ function pageProgress(page){
  const labels={submitting:'正在提交',queued:'排队中',running:'制作中',dispatched:'等待原返回',unknown:'结果待核实',failed:'需要处理',closed:'分析已结束'};
  const retired=t=>(project.executionStops??[]).some(stop=>stop.kind==='unstarted-batch'&&(stop.members.some(m=>m.taskId===t.id||m.requestId===t.requestId)||stop.approvals.some(a=>a.approvalId===t.approval?.id)));
  const componentRequests=(project.componentGeneration?.tasks??[]).map(t=>({...t.request,requestId:t.requestId??t.request?.requestId,pageId:t.pageId,status:retired(t)?'stopped':t.requestStatus??t.request?.status,execution:['waiting','ready'].includes(t.scheduling?.state)?t.scheduling:t.request?.execution}));
- const pageRequests=[...(project.visualDrafts?.requests??[]),...(project.referencePlanning?.requests??[]),...componentRequests].filter(r=>(r.pageId??r.context?.pageId)===page.id).sort((a,b)=>String(a.createdAt??'').localeCompare(String(b.createdAt??'')));
+ const placedVisual=latestCanvasVisual(project,page.id);
+ let visualRequests=project.visualDrafts?.requests??[];
+ if(placedVisual){
+  const placedRequest=placedVisual.requestId&&visualRequests.find(r=>r.requestId===placedVisual.requestId);
+  const placedAt=Date.parse(placedRequest?.createdAt??placedVisual.createdAt);
+  visualRequests=visualRequests.filter(r=>r!==placedRequest&&!(Date.parse(r.createdAt)<placedAt));
+ }
+ const pageRequests=[...visualRequests,...(project.referencePlanning?.requests??[]),...componentRequests].filter(r=>(r.pageId??r.context?.pageId)===page.id).sort((a,b)=>String(a.createdAt??'').localeCompare(String(b.createdAt??'')));
  const requests=pageRequests.filter(r=>!project.portableRecovery?.requestIds?.includes(r.requestId));
- if(!requests.length&&pageRequests.length)return '历史记录';
+ if(!placedVisual&&!requests.length&&pageRequests.length)return '历史记录';
  const active=requests.filter(r=>!['completed','failed','closed','stopped'].includes(r.status)).at(-1);
  if(active)return active.status==='queued'&&active.execution?.queueReason?'排队中 · '+active.execution.queueReason:labels[active.status]??'处理中';
  if(requests.at(-1)?.status==='stopped')return '已停止';
  if(requests.at(-1)?.status==='failed')return '需要处理';
  const screen=projectScreenReview.label(page.id);
- if(screen&&screen!=='整图已采用')return screen;
+ if(!placedVisual&&screen&&screen!=='整图已采用')return screen;
  const analysis=project.referencePlanning?.requests.filter(r=>r.context?.pageId===page.id&&belongsToCurrentVersion(project,page.id,r.context)).at(-1),issue=analysisResultIssue(analysis);
  if(issue)return issue;
  const draft=pageDraft(project,page.id),visual=visualPageState(project,page.id);
  if(draft){const assembly=currentAssemblyProgress(page);if(assembly)return assembly;if(!project.referencePlanning.approvals.some(a=>a.digest===draft.digest&&a.pageId===page.id&&belongsToCurrentVersion(project,page.id,a)))return '清单待确认';}
+ if(placedVisual)return '已入画布';
  if(screen==='整图已采用'&&visual.selection){
   const candidate=visual.candidates.find(item=>item.id===visual.selection.candidateId);
   const reference=project.referencePlanning?.references.find(item=>item.id===visual.selection.referenceId);
@@ -1466,6 +1474,7 @@ function dialogueHandoffOptions(path,body){
  return matches[intent.kind]===path?{id:intent.id,projectId:project.id}:null;
 }
 const projectDialogue=initProjectDialogue({root:$('#project-dialogue'),api:rawApi,getProject:()=>project,getPage:currentPage,onBack:closePanel,onDeleteSource:openImageDeletion,
+ onRepairBatch:(batchId,reviewId)=>restoreBatchVisual(batchId,reviewId,returnToProjectDialogue),
  onSuite:()=>{
   const versionId=project.suitePlanning?.scope?.styleVersionId??project.styleLibrary?.selectedVersionId;
   return versionId?openPanel('suite-plan',suitePanel,$('#style-button'),{versionId,fromDialogue:true}):

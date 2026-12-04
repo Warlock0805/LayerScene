@@ -28,6 +28,7 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
  const {batch}=await call(base+'/image-import-batches',{operationId:'overview',sourceKind:'files',entries:Object.entries(files).map(([id,bytes])=>({id,name:names[id],relativePath:names[id],size:bytes.length}))});
  for(const [id,bytes] of Object.entries(files))await call(base+'/image-import-items',{batchId:batch.id,itemId:id,base64:bytes.toString('base64')});
  const first=await openEditorPage({origin,projectId:project.id});
+ let frozen;
  try{
   await first.click('#batch-import-button');first.$('#batch-import-sort').value='name';await first.$('#batch-import-sort').onchange();
   assert.deepEqual(first.$('#batch-import-overview').querySelectorAll('strong').map(n=>n.textContent),['1.png','2.png','10.png']);
@@ -41,7 +42,7 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
   assert.deepEqual(first.$('#batch-visual-items').children.map(n=>n.children[0].textContent),['1.png','2.png','10.png']);
   await first.click('#batch-visual-edit-shared');first.$('#visual-requirements').value='水彩暖色';await first.click('#visual-settings-apply');first.$('#batch-visual-item-c').checked=false;
   first.$('#batch-visual-mode').value='direct';await first.$('#batch-visual-mode').onchange();await first.click('#batch-visual-review');assert.match(first.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：10/);
-  const frozen=(await(await fetch(origin+base+'/batch-visual',{headers:{'x-layerscene-token':token}})).json()).batches[0].reviews[0];
+  frozen=(await(await fetch(origin+base+'/batch-visual',{headers:{'x-layerscene-token':token}})).json()).batches[0].reviews[0];
   first.$('#batch-visual-sort').value='created';await first.$('#batch-visual-sort').onchange();
   const sorted=(await(await fetch(origin+base+'/batch-visual',{headers:{'x-layerscene-token':token}})).json()).batches[0].reviews[0];
   assert.equal(sorted.digest,frozen.digest);assert.deepEqual(sorted.members.map(m=>m.itemId),frozen.members.map(m=>m.itemId));
@@ -56,10 +57,36 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
  await reopened.click('#batch-visual-step-approval');assert.equal(shown(reopened.$('#batch-visual-approve')),true);
  assert.equal(reopened.$('#batch-visual-approve').disabled,false);assert.equal(reopened.$('#batch-visual-advance').disabled,true);
  await reopened.click('#batch-visual-approve');assert.equal(reopened.$('#batch-visual-advance').disabled,false);assert.equal(reopened.$('#batch-visual-select').disabled,true);
+ assert.equal(reopened.$('#batch-visual-result-tab-progress').textContent,'排队与执行 2');
+ assert.equal(reopened.$('#batch-visual-result-tab-progress').getAttribute('aria-current'),'true');
  assert.equal(shown(reopened.$('#batch-visual-approve')),false);assert.equal(shown(reopened.$('#batch-visual-advance')),true);assert.equal(shown(reopened.$('#batch-visual-select')),true);
  await reopened.click('#batch-visual-advance');assert.equal(envelopes.length,2);
- const e=envelopes[0];await call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status:'unknown',error:'受控外部结果未知'},{authorization:`Bearer ${e.callback.token}`});
- await reopened.advanceTimers(1500);assert.equal(reopened.$('#batch-visual-advance').disabled,true);assert.equal(reopened.$('#batch-visual-select').disabled,true);
+ const candidatePicker=reopened.$('#batch-visual-candidate-a');
+ candidatePicker.focus();
+ await reopened.advanceTimers(1500);
+ assert.equal(reopened.$('#batch-visual-candidate-a')===candidatePicker,true,'轮询不应替换正打开的候选下拉框');
+ for(const request of envelopes){
+  const item=frozen.members.find(member=>member.source.pageId===request.context.pageId);
+  const message=item.itemId==='a'?'当前图项的结果待核对':'另一图项的结果待核对';
+  await call(`/api/visual-codex/callback/${request.requestId}`,{requestId:request.requestId,targetThreadId:request.targetThreadId,status:'unknown',error:message},{authorization:`Bearer ${request.callback.token}`});
+ }
+ await reopened.advanceTimers(1500);
+ assert.equal(reopened.$('#batch-visual-candidate-a')===candidatePicker,true,'状态变化也不能让正在选择的下拉框收起');
+ assert.equal(shown(candidatePicker),true,'自动重新分类时保留正在操作的下拉框');
+ assert.equal(reopened.$('#batch-visual-result-tab-attention').textContent,'需处理 2');
+ const cardText=picker=>Array.from(picker.parentElement.parentElement.children,child=>child.textContent).join('\n');
+ assert.match(cardText(reopened.$('#batch-visual-candidate-b')),/另一图项的结果待核对/);
+ assert.doesNotMatch(cardText(candidatePicker),/当前图项的结果待核对/);
+ reopened.$('#batch-visual-back').focus();
+ await reopened.advanceTimers(1500);
+ assert.match(cardText(reopened.$('#batch-visual-candidate-a')),/当前图项的结果待核对/);
+ assert.equal(reopened.$('#batch-visual-result-tab-attention').getAttribute('aria-current'),'true');
+ assert.equal(shown(reopened.$('#batch-visual-candidate-a')),true);
+ await reopened.click('#batch-visual-result-tab-available');
+ assert.equal(shown(reopened.$('#batch-visual-empty-results')),true);
+ await reopened.advanceTimers(1500);
+ assert.equal(reopened.$('#batch-visual-result-tab-available').getAttribute('aria-current'),'true','手动分页不随轮询切走');
+ assert.equal(reopened.$('#batch-visual-advance').disabled,true);assert.equal(reopened.$('#batch-visual-select').disabled,true);
  assert.match(reopened.$('#batch-visual-next-step').textContent,/核对原请求/);
  await reopened.click('#batch-visual-advance');assert.equal(envelopes.length,2);
  await reopened.click('#batch-visual-back');assert.equal(reopened.$('#workflow-panel').hidden,true);

@@ -293,6 +293,10 @@ export function cancelledBatchVisualApproval(project,approvalId){
  return !!approvalId&&(project.batchVisualCreation?.batches??[]).some(batch=>
   batch.reviews.some(review=>review.cancelledAt&&review.members.some(member=>member.approvalId===approvalId)));
 }
+export function pausedBatchVisualApproval(project,approvalId){
+ return !!approvalId&&(project.batchVisualCreation?.batches??[]).some(batch=>
+  batch.reviews.some(review=>review.dispatchQueue?.pausedAt&&review.members.some(member=>member.approvalId===approvalId)));
+}
 export function batchVisualRetryControls(project,approvalId){
  return (project.projectDialogue?.controls??[]).filter(control=>control.stage==='visual'&&control.state==='stopped'&&
   control.batchRetry?.approvalId===approvalId&&control.batchRetry?.requestId);

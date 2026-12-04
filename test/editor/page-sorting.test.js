@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {ProjectService} from '../../src/editor/project-service.js';
@@ -71,4 +71,25 @@ test('真实新建页面自然排序后刷新任务进度，名称与点击目�
  assert.match(button.textContent,/结果待核实/);await button.onclick();await ui.idle();
  assert.match(ui.$('#page-size').textContent,/2-主页/);
  assert.deepEqual(ui.$('#page-list').children.map(b=>b.textContent.split(' · ')[0]),['1-登录','2-主页','10-奖励','页面 1']);
+});
+
+test('左侧界面进度以已入画布的结果为准，同时显示更新的待核对请求',async t=>{
+ const f=await fixture(t),id=f.p.id,pageId=f.p.pages[0].id;
+ const bytes=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const {instances:[layer]}=(await f.service.importPng(id,{name:'已采用视觉稿',pageId,bytes})).pages[0];
+ const p=f.service.current(id),request=(requestId,status,day)=>({
+  requestId,status,createdAt:`2026-11-${day}T04:00:00.000Z`,context:{pageId},executionContract:{}
+ });
+ const old=request('previous-visual','unknown',25),completed=request('applied-visual','completed',26);
+ const candidate={id:layer.versionId,pageId,requestId:completed.requestId,createdAt:'2026-11-26T04:10:00.000Z',
+  canvasPlacement:{pageId,instanceId:layer.id,versionId:layer.versionId}};
+ p.visualDrafts={candidates:[candidate],pageSelections:{[pageId]:{candidateId:candidate.id,pageId}},requests:[old,completed]};
+ await f.service.save(id);
+ const ui=await openEditorPage({origin:f.origin,projectId:id});t.after(()=>ui.dispose());
+ const progress=()=>ui.$('#page-list').children.find(button=>button.dataset.pageId===pageId).textContent;
+ assert.match(progress(),/已入画布$/);
+ f.service.current(id).visualDrafts.requests.push(request('new-visual','unknown',27));
+ await ui.advanceTimers(1500);
+ assert.match(progress(),/结果待核实$/);
+ assert.equal(f.service.current(id).visualDrafts.requests.find(r=>r.requestId===old.requestId).status,'unknown');
 });

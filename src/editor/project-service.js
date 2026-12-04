@@ -432,7 +432,7 @@ export class ProjectService {
       return this.save(id,{visualPlacement,validate});
     });
   }
-  async placeVisualPng(id,candidateId,bytes,expectedSize) {
+  async placeVisualPng(id,candidateId,bytes,expectedSize,{useEffective=false}={}) {
     return this.candidateOperation(id,async()=>{
       const p=this.current(id),candidate=p.visualDrafts?.candidates.find(item=>item.id===candidateId);
       if(!candidate)throw new ProjectError('未找到要放入画布的视觉稿',404);
@@ -450,8 +450,9 @@ export class ProjectService {
           !cancelledBatchVisualApproval(p,candidate.approvalId);
       };
       if(!stillCurrent())return null;
+      const artifactSha=()=>useEffective?(candidate.effective?.sha256??candidate.sha256):candidate.sha256;
       const page=this.pageFor(p,candidate.pageId),size=pngSize(bytes),sha256=createHash('sha256').update(bytes).digest('hex');
-      if(sha256!==candidate.sha256)throw new ProjectError('待放入画布的视觉稿摘要已变化',409);
+      if(sha256!==artifactSha())throw new ProjectError('待放入画布的视觉稿摘要已变化',409);
       const versionId=candidate.id,componentId=randomUUID(),instanceId=randomUUID(),name='生成的视觉稿';
       const directory=join(this.directory(id),'assets'),file=join(directory,versionId+'.png');
       await mkdir(directory,{recursive:true});
@@ -460,7 +461,7 @@ export class ProjectService {
       }
       const validate=()=>{
         if(this.current(id)!==p||!p.pages.includes(page)||!p.visualDrafts.candidates.includes(candidate)||
-           candidate.canvasPlacement||!stillCurrent()||p.versions.some(version=>version.id===versionId))
+           candidate.canvasPlacement||!stillCurrent()||sha256!==artifactSha()||p.versions.some(version=>version.id===versionId))
           throw new ProjectError('画布或视觉稿已变化，请恢复保存原结果',409);
       };
       validate();

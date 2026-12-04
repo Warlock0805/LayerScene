@@ -59,12 +59,24 @@ export function quickVisualUsesFrozenImage(input,approval){
 }
 export function assertVisualSource(service,id,input,{candidate,approval}={}){
  const preservation=input?.preservation;if(!preservation)return;
- const page=service.current(id).pages.find(p=>p.id===preservation.sourcePage.id);
+ const project=service.current(id),page=project.pages.find(p=>p.id===preservation.sourcePage.id);
  if(quickVisualUsesFrozenImage(input,approval)){
   if(!page||page.width!==input.width||page.height!==input.height)throw service.editError('目标页面或画布尺寸已变化，请按当前尺寸重新生图',409);
   return;
  }
- if(!page||(preservation.source||preservation.layers.length)&&digest(page)!==preservation.sourcePage.digest||preservation.layers.some(({instance,targetVersion})=>{const n=page.instances.find(n=>n.id===instance.id);return !isDeepStrictEqual(n,instance)||service.targetVersion(id,n)!==(candidate?.acceptedSourceTargets?.[instance.id]??targetVersion);}))throw service.editError('保留源图层或页面版本已变化，请重新保存并审阅范围；原结果保留',409);
+ let sourcePage=page;
+ if(page&&digest(page)!==preservation.sourcePage.digest){
+  const approvalId=approval?.id??candidate?.approvalId;
+  const batchApproval=project.visualDrafts?.approvals.find(item=>item.id===approvalId&&item.batch&&!item.canvasLayer);
+  if(batchApproval&&preservation.sourcePage.snapshot){
+   // 同一批次批准内可继续修订已采用的候选。既有画布内容仍须匹配冻结快照。
+   const originalLayers=new Set(preservation.sourcePage.snapshot.instances.map(layer=>layer.id));
+   const placedImages=new Map(project.visualDrafts.candidates.filter(item=>item.approvalId===approvalId&&item.pageId===page.id&&
+    item.inputDigest===input.digest&&item.canvasPlacement).map(item=>[item.canvasPlacement.instanceId,item.canvasPlacement.versionId]));
+   sourcePage={...page,instances:page.instances.filter(layer=>originalLayers.has(layer.id)||placedImages.get(layer.id)!==layer.versionId)};
+  }
+ }
+ if(!page||(preservation.source||preservation.layers.length)&&digest(sourcePage)!==preservation.sourcePage.digest||preservation.layers.some(({instance,targetVersion})=>{const n=page.instances.find(n=>n.id===instance.id);return !isDeepStrictEqual(n,instance)||service.targetVersion(id,n)!==(candidate?.acceptedSourceTargets?.[instance.id]??targetVersion);}))throw service.editError('保留源图层或页面版本已变化，请重新保存并审阅范围；原结果保留',409);
 }
 export function assertVisualCandidateReviewed(service,id,candidate){
  if(!candidate)return;

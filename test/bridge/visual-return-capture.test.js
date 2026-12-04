@@ -36,6 +36,7 @@ test('固定执行代码只读取参数并生图，原 PNG 用于审核且服务
  const instructions=currentSessionVisualExecutionInstructions({context:{parameters,attemptId:'capture-1',storage,canvasReview:{}}});
  assert.ok(instructions.some(line=>line.includes('独立审核者')&&line.includes('png.sha256')));
  assert.ok(instructions.some(line=>line.includes('application.reviewTask.message')&&line.includes('首条任务消息')&&line.includes('fork_turns="none"')));
+ assert.match(instructions.join('\n'),/准备并退出。随后用 followup_task 或 send_input 向同一审核者原样发送 application\.reviewTask\.message/);
  const code=instructions[instructions.indexOf('LAYERSCENE_VISUAL_CAPTURE_CODE')+1];assert.ok(code);
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  await writeFile(path,png,{flag:'wx'});

@@ -78,7 +78,8 @@ function visualDraftInstructions(callbackInterface = 'codex queue + authenticate
     ]:[]),
     `完成回写={requestId,targetThreadId,status:"completed",response:"实际执行说明",source:{host:"实际宿主",interface:"${callbackInterface}",responseId:"实际回复标识"},result:{projectId:context.projectId,pageId:context.pageId,inputDigest:context.inputDigest,requestDigest:context.requestDigest,attemptId:context.attemptId,rawResultPath:context.storage.rawResultPath,rawResultSha256:"完整原JSON字节SHA-256",png${nativeCapture?',generatedReturn':''}${canvasReview?',canvasReview?':''}}}。`,
     ...(canvasReview?['最终审核沿同一 callback、原图摘要和原来源发送完成回写，移除 operation 字段，附上独立审核结论。审核不可用时可直接回写最终状态并说明原因，叠境保留原候选。']:[]),
-    '确定调用失败回写status="failed",error=实际原因；返回未知回写status="unknown",error=核对原因。接收错误只修复同一返回的保存与归属，不重新生图。组件制作预算独立，取得返回后停止本次探索；视觉稿须用户实际查看选择，不能代用户审核或确认。',
+    '确定调用失败回写status="failed",error=实际原因；返回未知回写status="unknown",error=核对原因。接收错误只修复同一返回的保存与归属，不重新生图。'+
+    (canvasReview?'叠境按冻结流程处理审核通过后的入画布或候选选用。实际执行者在原回执中提交独立审核结论。':'视觉稿由叠境按冻结流程提供候选选用。'),
     '凭据只用于信封指定本地回写地址，不写入工程、不向用户展示、不向其他地址发送。',
     ...(captureCode?['LAYERSCENE_VISUAL_CAPTURE_CODE',captureCode]:[]),
   ];
@@ -338,7 +339,8 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
             ...(wake?['通知指针中的 requestId、targetThreadId 应分别与唤醒信封顶层的 requestId、targetThreadId 一致。currentSessionClaim.requestId 是被唤醒的原请求编号，用于状态查询、领取和核对交接，通常与顶层通知编号不同。']:[]),
             ...(wakeClaimCode?['使用下方 LAYERSCENE_WAKE_CLAIM_CODE 的公开 functions.exec 代码原样执行一次。固定脚本经平台审批，用原通知完成限定的状态查询及至多一次领取。整体视觉稿由脚本核对交接文件并确认接收，成功时返回 handoffConfirmation。审批拒绝或未取得回执时报告原状态并停止。']:[]),
             ...(wakeClaimCode&&visualHandoff?[
-              '收到 handoffConfirmation 后立即选择一条交接路径。当前聊天具有 collaboration.spawn_agent 和 collaboration.followup_task 时，直接使用 visualDelegation.native.spawn 调用创建工具。收到真实 task_name 后，立即用 visualDelegation.native.followup 调用投递工具，把 task_name 和 message 内的 ACTUAL_EXECUTOR_ID 换为该原 task_name。无需等待准备回合或另行读取、拆解交接代码。任务文件由实际执行者核对。',
+              '本回合只负责领取和派发。确认任务已投递给实际执行者后，立即简短回复并结束回合；由执行者自行回写进度和结果。不要调用 wait_agent，也不要等待生图、归档或审核。创建执行者的回执只表示准备完成。',
+              '收到 handoffConfirmation 后立即选择一条交接路径。当前聊天具有 collaboration.spawn_agent 和 collaboration.followup_task 时，直接使用 visualDelegation.native.spawn 调用创建工具。收到真实 task_name 后，立即用 visualDelegation.native.followup 调用投递工具，把 task_name 和 message 内的 ACTUAL_EXECUTOR_ID 换为该原 task_name。任务文件由实际执行者核对。',
               '没有上述两个原生协作工具时，原样执行一次 visualDelegation.code。若返回 native-tools-required 且当前也无法创建和投递，只调用一次 queueUnavailableCode 回写等待原因。确认投递后执行者很快结束时，可把 verifyExitCode 中 ACTUAL_EXECUTOR_ID 换成原 task_name 并调用一次核对业务退出。创建或投递结果未知时只核对原请求。',
             ]:[]),
             '文件包含冻结上下文与本地回写凭据，仅用于此原请求。凭据不展示、不写入工程或备份、不发往其他地址。'+

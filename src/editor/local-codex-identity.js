@@ -457,5 +457,34 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    return delivered;
   }catch{return false;}finally{state?.close();history?.close();}
  }
- return {inspectThread,inspectThreadProject,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,verifyProbe,verifyDiagnosticDenial,verifyTaskRecovery,verifyVisualExecutorExit};
+ // 已归档的原生执行者仍可证明原回合已经结束。此查询只用于计算并发容量。
+ async function verifyArchivedVisualExecutorExit({targetThreadId,executorId,receivedAt,startedAt}){
+  if(!/^\/root\/[\w-]{1,150}$/.test(executorId)||!Number.isFinite(receivedAt)||!Number.isFinite(startedAt)||receivedAt>startedAt)return null;
+  const time=value=>Number.isSafeInteger(value)?value*(value<1e12?1000:1):NaN;
+  const terminal=['completed','failed','interrupted'];
+  let state,history;
+  try{
+   state=await openIndex(join(codexHome,'state_5.sqlite'));
+   const parent=state.prepare('SELECT id,cwd,project_id,archived FROM threads WHERE id = ?').get(targetThreadId);
+   if(parent?.archived!==1||!pathKey(parent.cwd))return null;
+   const children=state.prepare(`SELECT id,cwd,project_id,archived FROM threads WHERE json_valid(source)
+    AND json_extract(source,'$.subagent.thread_spawn.parent_thread_id') = ?
+    AND json_extract(source,'$.subagent.thread_spawn.depth') = 1
+    AND json_extract(source,'$.subagent.thread_spawn.agent_path') = ? LIMIT 2`).all(parent.id,executorId);
+   const child=children[0];
+   if(children.length!==1||child.archived!==1||pathKey(child.cwd)!==pathKey(parent.cwd)||
+    child.project_id!==null&&child.project_id!==parent.project_id)return null;
+   if(state.prepare(`SELECT id FROM threads WHERE json_valid(source)
+    AND json_extract(source,'$.subagent.thread_spawn.parent_thread_id') = ? LIMIT 1`).get(child.id))return null;
+   history=await openIndex(join(codexHome,'thread_history_1.sqlite'));
+   const own=history.prepare('SELECT * FROM thread_turns WHERE thread_id = ? ORDER BY rollout_ordinal DESC LIMIT 1').get(child.id);
+   if(!own?.root_turn_id||!terminal.includes(own.status))return null;
+   const root=history.prepare('SELECT status,started_at,completed_at FROM thread_turns WHERE thread_id = ? AND turn_id = ?').get(parent.id,own.root_turn_id);
+   const start=time(own.started_at),end=time(own.completed_at),rootStart=time(root?.started_at),rootEnd=time(root?.completed_at);
+   if(!terminal.includes(root?.status)||![start,end,rootStart,rootEnd].every(Number.isFinite)||rootStart>receivedAt||
+    start+999<receivedAt||start>startedAt||startedAt>end+999||receivedAt>rootEnd+999||end>now())return null;
+   return {endedAt:new Date(Math.max(end,startedAt)).toISOString(),threadId:child.id,turnId:own.turn_id,status:own.status};
+  }catch{return null;}finally{state?.close();history?.close();}
+ }
+ return {inspectThread,inspectThreadProject,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,verifyProbe,verifyDiagnosticDenial,verifyTaskRecovery,verifyVisualExecutorExit,verifyArchivedVisualExecutorExit};
 }

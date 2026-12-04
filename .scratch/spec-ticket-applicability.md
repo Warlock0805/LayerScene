@@ -6,15 +6,19 @@
 
 2026-12-04，使用桃园的 Loading、官职可领取及官职已领取三个已有界面完成实机验收。连续确认只执行一次，两个聊天以及刷新、关闭后重开均可读取同一回执。三份美术工程独立重开编辑，程序包仅用交付文件在独立 Canvas 2D 还原三个界面的三种画幅。验收复用已审核 PNG，新增生图为 0。
 
-## 既有规格与任务记录
+开发从 `codex/codex-workflow-redesign` 的 `d6309d8c` 开始，基线工作树为 `.scratch/worktrees/workflow-redesign-development`。本地规格与逐票验收见[工程画布工作流规格](project-canvas-workflow/spec.md)、[01 日常入口](project-canvas-workflow/issues/01-open-project-canvas.md)、[02 零生图确认与回执](project-canvas-workflow/issues/02-confirm-from-project-canvas.md)及[12 桃园三页实机验收](project-canvas-workflow/issues/12-accept-taoyuan-project-workflow.md)。工单关闭规则见[本地任务跟踪](../docs/agents/issue-tracker.md)。
 
-订阅协作 11 张新票、全库当前统计及旧任务暂停边界统一见[新旧任务状态总览](subscription-workflow-plan/task-status.md)。下文保留原 138 票适用关系与历史核对范围。
+上一轮的[甲乙零生图回执](codex-workflow-redesign/acceptance/13-real-batch/desktop-zero-0.1.12/验收记录.md#刷新与重开)用于核对前置链路。[桃园三页的正式双交付及独立消费证据](codex-workflow-redesign/acceptance/13-real-batch/taoyuan-live/验收记录.md#三页正式制作与验收)提供本轮复用的已审核素材及布局版次。
+
+## 2026-11-10 历史适用关系
+
+订阅协作 11 张工单及当时统计见[新旧任务状态总览](subscription-workflow-plan/task-status.md)。下文保留原 138 票适用关系与当时的核对范围。
 
 核对日期：2026-11-10。需求依据为已确认的[工程主聊天规格](unified-project-coordination/spec.md)、[方案确认](unified-project-coordination/design-review.md)及[ADR-0008](../docs/adr/0008-current-chat-coordination.md)。本索引只组织跨规格关系，不另行定义产品行为。
 
 上一轮索引整理的任务计数、历史评论保护及本地链接结果见[原验证记录](spec-ticket-applicability-check.json)。20项方案已经用户确认并发布，见[发布方案](spec-ticket-revision/review-plan.md)与[发布核验](spec-ticket-revision/publication-validation.json)。[定义核验](spec-ticket-revision/verification.json)保留发布前状态。原范围共138张票，126张completed、3张wontfix、9张开放；发布时115/3/20保留为历史快照。
 
-## 当前使用规则
+### 当前使用规则
 
 - 每个工程使用一个主聊天，界面设计与组件制作是内部业务职责；新任务不再要求每个界面建立长期编辑聊天。
 - 当前聊天接入、编辑器准备主聊天并开始、选择已有主聊天及明确接续，以工程主聊天规格为准。被动打开、仅核验身份或恢复连接不授予新的业务及图片许可。
@@ -22,7 +26,7 @@
 - 身份核验、跨工程隔离、原请求唯一性、未知结果核对、预算保护、暂停和方向替换、独立副本执行权隔离继续有效。
 - 组件制作、装配和多图调度复用已合入实现。已有受控、真实宿主、浏览器和图片证据按具体条件映射；不同来源、版本、创作起点或并发条件不得互相冒充。
 
-## 本轮任务的当前处置
+### 本轮任务的当前处置
 
 “验收复核”表示已有实现记录，需要核对当前适用范围及证据；不保证所有原条件已满足。发现具体行为缺口后才安排对应修复。“被替代”采用现有 `wontfix` 标签，不填写 `Resolution: completed`。
 
@@ -52,7 +56,7 @@
 | [批次与界面收尾](workflow-reliability/ticket-plan.md) | [07](workflow-reliability/issues/07-plugin-entry-comparison.md) | 独立插件比较 | 画布02已完成，承接完整同任务比较、插件采用收益及对应最终文档；能力不足仍保留未验。 |
 | 同上 | [08](workflow-reliability/issues/08-implementation-acceptance-docs.md) | completed | 独立交付当前核心流程及分类证据文档；准确记录插件待比较，不等待07最终采用结论。 |
 
-## 执行顺序与统计
+### 执行顺序与统计
 
 1. 先核对主聊天与奖励交付的既有证据及旧票的实际差项，复用已有实现；需要新现场操作时另行确定具体范围，不继承旧样本调用许可。
 2. 客户端设置、项目更换、聊天可用性、资料访问、草稿及引导可以分别复核；代表批次和单实例同步按各自业务前置推进。
@@ -69,7 +73,7 @@
 
 基础功能44项、工作区统一21项、工作流对齐23项、工程主聊天10项、奖励透明续作2项的既有完成记录保持。旧验收中的历史失败、未勾条件和具体样本均保留，不由本索引改写。
 
-## 核对边界
+### 核对边界
 
 | 事实面 | 本轮状态 |
 | --- | --- |

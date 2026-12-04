@@ -8,7 +8,7 @@ import {diagnosticProtocol} from '../bridge/diagnostic-loader.js';
 const hash=value=>createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
 const clone=value=>structuredClone(value);
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
-const claimWindowMs=3*60*1000,executionWindowMs=5*60*1000;
+const claimWindowMs=3*60*1000,executionWindowMs=5*60*1000,batchExecutionWindowMs=20*60*1000;
 const terminalStates=['verified','cancelled','expired','blocked','failed'];
 const diagnosticRoute=r=>({requestId:r.operationId,scope:{projectId:r.workspaceId,bindingId:r.binding.id,threadId:r.binding.threadId,hostId:r.binding.host,role:r.role}});
 
@@ -74,7 +74,7 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
   const claimedAt=wake?.claimedAt;
   const claimed=wake?.claimed&&Number.isSafeInteger(claimedAt)&&claimedAt>=r.createdAt&&claimedAt<r.claimBy;
   if(claimed)r.claimedAt=claimedAt;
-  return {wake,deadline:Math.min(r.expiresAt,claimed?claimedAt+executionWindowMs:r.claimBy)};
+  return {wake,deadline:Math.min(r.expiresAt,claimed?claimedAt+(r.executionWindowMs??executionWindowMs):r.claimBy)};
  }
  async function finalize(r){
   if(!r)return r;
@@ -180,7 +180,8 @@ export function createHostDiagnostics({service,transport,verifyProbe,verifyDiagn
    return {operation:view(scoped)};
   }
   const createdAt=now(),callbackToken=randomBytes(32).toString('hex'),claimBy=automaticVisual?createdAt+claimWindowMs:null;
-  const r={operationId:key,scope,workspaceId:id,role:input.role,binding:clone(binding),codexProject:clone(codexProject),connectionGeneration,files:files.map(f=>({path:f.path,sha256:f.sha256})),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path),createdAt,expiresAt:claimBy?claimBy+executionWindowMs:createdAt+30*60*1000,state:'prepared',tokenDigest:hash(callbackToken),...(draftIntent?{draftIntent}:{}),...(automaticVisual?{automaticVisual:true,claimBy}:{})};
+  const executionWindow=batchContexts?.length>1?batchExecutionWindowMs:executionWindowMs;
+  const r={operationId:key,scope,workspaceId:id,role:input.role,binding:clone(binding),codexProject:clone(codexProject),connectionGeneration,files:files.map(f=>({path:f.path,sha256:f.sha256})),images:files.filter(f=>/\.(?:png|webp|jpe?g)$/i.test(f.path)).map(f=>f.path),createdAt,expiresAt:claimBy?claimBy+executionWindow:createdAt+30*60*1000,state:'prepared',tokenDigest:hash(callbackToken),...(draftIntent?{draftIntent}:{}),...(automaticVisual?{automaticVisual:true,claimBy,executionWindowMs:executionWindow}:{})};
   r.digest=hash({operationId:key,workspaceId:id,role:r.role,binding:r.binding,connectionGeneration,files:r.files,createdAt});
   const callbackUrl=origin+`/api/host/diagnostics/${key}/result`;
   await save(r);await save({schemaVersion:1,kind:'host-diagnostic-scope',operationId:'scope-'+scope,scope,workspaceId:id,role:r.role,bindingId:binding.id,connectionGeneration,currentOperationId:key});r.state='submitting';await save(r);

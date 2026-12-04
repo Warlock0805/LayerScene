@@ -1,5 +1,5 @@
 import {initDialogueHandoff} from './project-dialogue-handoff.js';
-import {dialogueProductionChoices, productionIntentKind, renderDialogueProduction} from './dialogue-production.js';
+import {batchRepairCommand, dialogueProductionChoices, productionIntentKind, renderDialogueProduction} from './dialogue-production.js';
 import {createLayoutStyleDialogue} from './dialogue-layout-style.js';
 import {renderTaskControls,workflowControlLabels} from './task-recovery.js';
 import {analysisEffortLabels,bindSubscriptionAnalysisChoices} from './subscription-settings.js';
@@ -38,9 +38,10 @@ function resultList(title,items) {
  return [heading,list];
 }
 
-export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,onProduction,onProductionDraft,onProductionTask,onProductionBatch,onProductionChat,onComponentList,onDeleteSource}) {
+export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,onProduction,onProductionDraft,onProductionTask,onProductionBatch,onProductionChat,onComponentList,onDeleteSource,onRepairBatch}) {
  const find=id=>root.querySelector('#project-dialogue-'+id);
  const input=find('input'),submit=find('submit'),feedback=find('feedback'),history=find('history');
+ const repairStatus=find('repair-status'),repairBatch=find('repair-batch');
  const analysisControls=find('analysis-options');
  const analysisChoices=bindSubscriptionAnalysisChoices({modelSelect:find('analysis-model'),effortSelect:find('reasoning-effort'),
   onChange:()=>{if(scope)updateButtons(scope);}});
@@ -348,7 +349,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
   source.textContent=(image?imageLabel(image):'')+(stale?' · 原图已变化，请返回组件分析核对图片。':'');
   if(image&&current.context)preview.src='/api/projects/'+current.context.projectId+'/references/'+image.id;
   else preview.removeAttribute?.('src');
-  find('input-label').textContent=isLayout(current)?'本轮布局与风格分析要求':current.imageReferenceId?'本轮图片分析要求':current.suite?'本轮整套规划要求':'本轮文字分析要求';
+  find('input-label').textContent=isLayout(current)?'本轮布局与风格分析要求':current.imageReferenceId?'本轮图片分析要求':current.suite?'本轮整套规划要求':'本轮要求';
   updateButtons(current);
  }
  function showSource(current) {
@@ -415,14 +416,17 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
  function updateButtons(current) {
   const layout=isLayout(current),image=!!current?.imageReferenceId;
   const pending=current&&pendingSubmission(current);
+  const repair=!!(current?.initialKind==='text-analysis'&&batchRepairCommand(pending?.payload.text??input.value));
   const production=!!productionIntentKind(input.value);
-  submit.disabled=!current?.context||current.submitting||!pending&&!production&&(current.invalidReferences||layout&&!layoutStyle.ready(current)||
+  submit.disabled=!current?.context||current.submitting||!pending&&!production&&!repair&&(current.invalidReferences||layout&&!layoutStyle.ready(current)||
    image&&!sameImage(current.imageSource,current.latestImageSource));
-  analysisControls.hidden=!!pending||production;
+  find('repair-help').hidden=current?.initialKind!=='text-analysis';
+  find('references').hidden=repair;
+  analysisControls.hidden=!!pending||production||repair;
   analysisChoices.setDisabled(!!current?.submitting);
-  usageLink.hidden=!current?.usage;
+  usageLink.hidden=!current?.usage||repair;
   if(current?.usage)usageLink.href=current.usage.link;
-  submit.textContent=pending?(current.checkedSubmission===pending.operationId?'再次提交原分析':'核对原分析提交'):production?'保存制作要求':analysisChoices.selection().model===''?'核对订阅设置':current?.usage?'核对用量后提交一次新分析':layout?'提交布局与风格分析':image?'提交看图分析':current?.suite?'提交整套 UI 分析':'提交文字分析';
+  submit.textContent=repair?(pending&&current.checkedSubmission!==pending.operationId?'核对原修图':'提交修图'):pending?(current.checkedSubmission===pending.operationId?'再次提交原分析':'核对原分析提交'):production?'保存制作要求':analysisChoices.selection().model===''?'核对订阅设置':current?.usage?'核对用量后提交一次新分析':layout?'提交布局与风格分析':image?'提交看图分析':current?.suite?'提交整套 UI 分析':'提交文字分析';
   layoutStyle.show(layout,!!current?.submitting);
   input.disabled=find('references').disabled=!!current?.submitting;
   readSource.disabled=!current?.context||current.submitting||current.readingSource||!sources.value;
@@ -535,7 +539,8 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
     (current.suite.phase==='pages'?current.suitePreview.description:current.suitePreview.pages.map(page=>page.name+' '+page.width+' × '+page.height).join('、')):
     contextLabel(state.context));
    render(current,state);
-   if(state.tasks.some(isActive)||state.production?.some(entry=>entry.draft?.stage==='preparing'||entry.tasks.some(task=>['queued','running','reserved','stopping'].includes(task.state))))poll(current);
+   const watching=await refreshRepair(current);
+   if(scope===current&&current.refreshId===read&&(watching||state.tasks.some(isActive)||state.production?.some(entry=>entry.draft?.stage==='preparing'||entry.tasks.some(task=>['queued','running','reserved','stopping'].includes(task.state)))))poll(current);
   }catch(error){if(scope===current&&current.refreshId===read)feedback.textContent=error.message;}
   finally{if(scope===current&&current.refreshId===read)updateButtons(current);}
  }
@@ -562,6 +567,69 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    if(pendingSubmission(current)?.operationId===pending.operationId)localStorage.removeItem(submissionKey(current));
   });
  }
+ const repairKey=current=>'layerscene-dialogue-repair:'+current.projectId;
+ const repairPath=current=>current.path+'/batch-repair';
+ function showRepair(current,result){
+  if(scope!==current)return;
+  repairStatus.hidden=false;
+  repairStatus.textContent=`${result.pageName} · ${result.message}`;
+  repairBatch.hidden=!result.reviewId;
+  repairBatch.onclick=()=>onRepairBatch?.(result.batchId,result.reviewId);
+ }
+ async function refreshRepair(current){
+  if(current.initialKind!=='text-analysis')return false;
+  const id=localStorage.getItem(repairKey(current));
+  if(!id)return false;
+  try{
+   const result=await api(repairPath(current)+'?id='+encodeURIComponent(id));
+   if(localStorage.getItem(repairKey(current))!==id)return false;
+   showRepair(current,result);
+   return result.waiting;
+  }catch(error){
+   if(localStorage.getItem(repairKey(current))!==id)return false;
+   if(error.status===404)localStorage.removeItem(repairKey(current));
+   else if(scope===current){repairStatus.hidden=false;repairStatus.textContent='暂时无法读取原修图进度。重新打开工程对话可以核对。';}
+   return false;
+  }
+ }
+ async function sendRepair(current,text,observed){
+  saveDraft(current);
+  current.submitting=true;
+  updateButtons(current);
+  let pending,posting=false;
+  try{
+   const attempt=await withSubmissionLock(current,()=>{
+    const original=pendingSubmission(current)??observed;
+    if(original)return {pending:original,check:current.checkedSubmission!==original.operationId};
+    const created={operationId:crypto.randomUUID(),payload:{text}};
+    localStorage.setItem(submissionKey(current),JSON.stringify(created));
+    return {pending:created};
+   });
+   pending=attempt.pending;
+   const path=repairPath(current);
+   let result;
+   if(attempt.check){
+    try{result=await api(path+'?id='+encodeURIComponent('chat-repair-'+pending.operationId));}
+    catch(error){
+     if(error.status!==404)throw error;
+     current.checkedSubmission=pending.operationId;
+     if(scope===current)feedback.textContent='未找到原修图登记。再次点击可用同一编号提交。';
+     return;
+    }
+   }else{
+    current.checkedSubmission=null;
+    if(scope===current)feedback.textContent='正在核对原批次并提交修图…';
+    posting=true;
+    result=await api(path,{operationId:pending.operationId,text:pending.payload.text});
+   }
+   localStorage.setItem(repairKey(current),result.id);
+   showRepair(current,result);
+   await finishSubmission(current,pending);
+  }catch(error){
+   if(posting&&error.status>=400&&error.status<500)await clearSubmission(current,pending);
+   if(scope===current)feedback.textContent=error.status?error.message:'修图提交未收到确认，请先核对原修图。';
+  }finally{current.submitting=false;if(scope===current)updateButtons(current);}
+ }
  async function finishSubmission(current,pending,feedbackText='') {
   await clearSubmission(current,pending);
   if(drafts.get(current.key)?.text.trim()===pending.payload.text)drafts.delete(current.key);
@@ -583,6 +651,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
   if(!current?.context||current.submitting)return;
   const observed=pendingSubmission(current);
   if(!observed&&!text){input.focus();return;}
+  if(current.initialKind==='text-analysis'&&batchRepairCommand(observed?.payload.text??text))return sendRepair(current,text,observed);
   const kind=productionIntentKind(text);
   if(!observed&&kind){
    if(current.suite){
@@ -704,6 +773,7 @@ export function initProjectDialogue({root,api,getProject,getPage,onBack,onSuite,
    find('reference-options').replaceChildren();
    find('reference-count').textContent='';
    feedback.textContent='';
+   repairStatus.hidden=repairBatch.hidden=true;
    analysisChoices.setOptions();
    updateButtons(scope);
    return Promise.all([refresh(scope),loadSources(scope,project.id)]);

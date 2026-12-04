@@ -2,6 +2,17 @@ import {renderTaskControls,workflowControlLabels} from './task-recovery.js';
 
 const dialogueProductionCaptions={visual:'制作整体视觉稿',components:'制作组件',instance:'修改所选图片'};
 
+export function batchRepairCommand(value){
+ const prefix=/^(?:请\s*)?修图(?=\s|[:：]|$)\s*[:：]?\s*/u;
+ if(typeof value!=='string')return null;
+ const source=value.trim();
+ const explicit=prefix.test(source),natural=/^(?:请\s*)?(?:修复|修改|修订)\s+/u;
+ if(!explicit&&!natural.test(source))return null;
+ const match=/^([^：:\n]+?)\s*[：:]\s*(\S[\s\S]*)$/u.exec(source.replace(explicit?prefix:natural,''));
+ if(!match&&!explicit)return null;
+ return match?{pageName:match[1].trim(),requirements:match[2].trim()}:{};
+}
+
 export function productionIntentKind(value) {
  if(typeof value!=='string')return null;
  const match=/^(?:请)?按(?:照)?(?:这版|这个|此|该)?方案(?:开始)?((?:制作|生成)(?:整体视觉稿|组件)?|修改所选图片)[。！!]?$/.exec(value.trim());

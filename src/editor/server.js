@@ -5,13 +5,13 @@ import {createProjectDialogue} from './project-dialogue.js';
 import {analysisStage,assertProductionDispatch,earlierAnalysisWait,linkedProduction,productionControl,productionControlActions,productionNotClaimed,productionRecords,productionRestartRequired,rememberProductionExecution,saveTaskControl,taskControlFor,taskControlInput,withWorkflowAdmission} from './workflow-task-control.js';
 import {saveDialogueHistoryNote} from './project-dialogue-history.js';
 import {dialogueProductionArchive, dialogueProductionReview, freezeDialogueProduction, readDialogueProduction, recordDialogueProduction, validateDialogueProduction} from './dialogue-production.js';
-import {productionIntentKind} from '../../public/editor/dialogue-production.js';
+import {batchRepairCommand,productionIntentKind} from '../../public/editor/dialogue-production.js';
 import {callbackPath} from './subscription-provider.js';
 import {placePageSource,uploadPageSourceLayer} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
-import { batchVisualRepairIssues, batchVisualRepairPolicy, belongsToCurrentVersion, canvasReviewHasUnconfirmedRequirements, componentPageItems, pageDraft, visualCanvasReviewPending, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
+import { batchVisualRepairIssues, batchVisualRepairPolicy, belongsToCurrentVersion, canvasReviewHasUnconfirmedRequirements, componentPageItems, pageDraft, pausedBatchVisualApproval, visualCanvasReviewPending, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
 import { createPageCloseout } from './page-closeout.js';
@@ -106,6 +106,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasBatchExports=createCanvasBatchExports(service,openDirectory,canvasComponentBatches);
   const canvasBatchLayout=createCanvasBatchLayout(service,canvasComponentBatches,canvasComponentProduction,canvasAssembly);
   root=service.root;
+  service.verifyArchivedVisualExecutorExit=codex.verifyArchivedVisualExecutorExit;
   const batchWorkbench=createBatchWorkbench(service,join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.batch-workbench'));
   const batchWorkbenchStyle=createBatchWorkbenchStyle(service,batchWorkbench,canvasRestyles);
   const projectStyleSample=createProjectStyleSample(service,batchWorkbench);
@@ -380,6 +381,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           const attempt=visual.state(projectId,pageId).attempts.find(item=>item.requestId===input.requestId);
           if(attempt)await visual.discardUndeliveredAttempt(attempt.context,input.requestId);
           const project=service.current(projectId),candidate=project.visualDrafts?.candidates.find(item=>item.requestId===original);
+          if(pausedBatchVisualApproval(project,record.context.approvalId))return;
           if(candidate){candidate.autoRepairFailure=`自动修订尚未提交。${error.message}`;project.revision++;await service.save(projectId);}
         }catch{}
       }finally{release?.();visualRepairJobs.delete(original);wakeBatchVisuals(projectId);}
@@ -970,6 +972,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const repair=visual.automaticRepairInput(draft.projectId,input.context.pageId,{allowPreflightFailure});
         if(repair?.requestId!==input.requestId||!isDeepStrictEqual(repair.context,input.context))throw new ProjectError('原审核或修订范围已变化，自动修订尚未提交。',409);
       }
+      if(input.context?.dialogueBatchRepair)visual.validateDialogueRepair(input);
       if(draft.operation.path==='/api/codex/requests')validateEditingInput(input);
       if(draft.operation.path===`/api/projects/${draft.projectId}/suite-request`&&input.phase==='design-advice'&&input.existingAssets!==undefined){
         const project=service.current(draft.projectId);
@@ -1058,11 +1061,71 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   service.readDialogueProductionArchive=async id=>dialogueProductionArchive(service.current(id),(await pendingDrafts.list(id,{includeCancelled:true})).drafts);
   const preparationTimers=new Map();let preparationClosed=false;
   const preparationInProgress=draft=>draft.stage==='preparing'&&!['blocked','failed','unknown','cancelled','expired','identity-rejected','open-failed'].includes(draft.preparation?.status);
+  const dialogueRepairSubmissions=new Set();
+  function dialogueRepairStatus(draft){
+    const input=draft.operation.input,command=input.context.dialogueBatchRepair;
+    const project=service.current(draft.projectId),request=project.visualDrafts?.requests.find(item=>item.requestId===input.requestId);
+    const candidate=project.visualDrafts?.candidates.find(item=>item.requestId===input.requestId);
+    const stage=request?.status??(draft.stage==='submitted'?'unknown':draft.stage);
+    const message=stage==='completed'&&candidate?.canvasPlacement?'修订稿已放入画布。':
+      stage==='completed'&&candidate?.canvasReview?.status==='pass'?'修订稿已通过审核，可在原批次选用。':
+      stage==='completed'&&candidate?.canvasReview?.status==='failed'?'修订稿审核未通过，可在原批次查看具体问题。':
+      stage==='completed'?'修订稿已保存，请在原批次查看审核。':
+      stage==='unknown'?'原修图结果待核对，请在原批次核对原请求。':
+      stage==='running'&&candidate?'图片已保存，正在独立审核。':stage==='running'?'正在修图。':
+      stage==='queued'||stage==='submitting'?'修图已提交，正在等待执行。':
+      stage==='preparing'?draft.preparation?.message??'正在检查主聊天，通过后会直接提交修图。':
+      request?.error||draft.preparation?.message||draft.message||'修图尚未提交。请查看原批次或再次发送修改要求。';
+    const batch=project.batchVisualCreation?.batches.find(item=>item.reviews.some(review=>review.members.some(member=>member.approvalId===input.context.approvalId)));
+    const review=batch?.reviews.find(item=>item.members.some(member=>member.approvalId===input.context.approvalId));
+    return {id:draft.id,pageName:command.pageName,batchId:batch?.batchId,reviewId:review?.id,message,waiting:['queued','submitting','running'].includes(stage)||preparationInProgress(draft)};
+  }
+  async function readDialogueRepair(id,draftId){
+    if(!/^chat-repair-[0-9a-f-]{36}$/i.test(draftId??''))throw new ProjectError('未找到原修图请求。',404);
+    const draft=await pendingDrafts.read(id,draftId);
+    if(!draft.operation.input.context?.dialogueBatchRepair||draft.operation.input.requestId!==draftId)throw new ProjectError('未找到原修图请求。',404);
+    if(draft.requestId)await visualBridge.inspectRequest(draft.requestId);
+    if(preparationInProgress(draft))wakePreparations(id);
+    return dialogueRepairStatus(draft);
+  }
+  async function submitDialogueRepair(id,body){
+    if(typeof body.operationId!=='string'||!/^[0-9a-f-]{36}$/i.test(body.operationId))throw new ProjectError('修图请求编号无效。');
+    const requestId=`chat-repair-${body.operationId}`,command=batchRepairCommand(body.text);
+    if(!command?.pageName)throw new ProjectError('请输入“修图 页面名：具体修改要求”。');
+    const key=JSON.stringify([id,command.pageName]);
+    if(dialogueRepairSubmissions.has(key))throw new ProjectError('正在登记此页的修图，请稍候核对原请求。',503);
+    dialogueRepairSubmissions.add(key);
+    try{
+      const {drafts}=await pendingDrafts.list(id,{includeCancelled:true});
+      const recorded=drafts.find(item=>item.id===requestId);
+      if(recorded){
+        if(recorded.operation.input.context?.dialogueBatchRepair?.pageName!==command.pageName||recorded.operation.input.context.revisionMessage!==command.requirements)
+          throw new ProjectError('原修图编号已用于其他输入。',409);
+        return dialogueRepairStatus(recorded);
+      }
+      const visualRequests=service.current(id).visualDrafts?.requests??[];
+      if(drafts.some(item=>item.operation.input.context?.dialogueBatchRepair?.pageName===command.pageName&&
+         (preparationInProgress(item)||item.stage==='unknown'&&!visualRequests.some(record=>record.requestId===item.requestId&&['completed','failed','closed'].includes(record.status)))))
+        throw new ProjectError('这页已有修图正在检查主聊天或结果待核对。请先查看原修图进度。',409);
+      const input=visual.dialogueRepairInput(id,{...command,requestId,targetThreadId:hostOperations?null:codex.threadId});
+      const {draft}=await pendingDrafts.save(id,{id:requestId,operation:{path:'/api/visual-codex/requests',input},inlinePreflight:true});
+      if(draft.stage==='preparing'){wakePreparations(id);return dialogueRepairStatus(draft);}
+      if(['submitted','unknown','cancelled','rejected'].includes(draft.stage))return dialogueRepairStatus(draft);
+      const reviewed=await pendingDrafts.review(id,draft.id,{});
+      if(!reviewed.canStart)throw new ProjectError(reviewed.changes[0]??'原修图范围需要重新核对。',409);
+      const confirmed=await pendingDrafts.review(id,draft.id,{confirmed:true,reviewProof:reviewed.reviewProof});
+      const result=await pendingDrafts.submit(id,draft.id,{confirmed:true,revision:confirmed.draft.revision,autoCheckBoundChat:true});
+      if(result.draft.stage==='preparing')wakePreparations(id);
+      if(result.notDispatched)throw new ProjectError(result.error??'修图尚未提交。请在原批次核对。',409);
+      return dialogueRepairStatus(result.draft);
+    }finally{dialogueRepairSubmissions.delete(key);}
+  }
   function wakePreparations(id,attempt=0){
     if(preparationClosed||preparationTimers.has(id)||attempt>=1500)return;
     const timer=setTimeout(async()=>{let waiting=false,release;try{release=await beginMutation();
       const value=await pendingDrafts.list(id);
       for(const draft of value.drafts.filter(item=>item.stage==='preparing')){
+        if(!draft.operation.input.context?.dialogueBatchRepair&&pausedBatchVisualApproval(service.current(id),draft.operation.input.context?.approvalId))continue;
         try{
           const next=await pendingDrafts.resume(id,draft.id);
           if(preparationInProgress(next.draft))waiting=true;
@@ -1363,9 +1426,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
         if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
-      const dialogueRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/project-dialogue(?:\/(recover|references|revise|production|component-list|history|open-history-chat))?$/);
+      const dialogueRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/project-dialogue(?:\/(recover|references|revise|production|component-list|history|open-history-chat|batch-repair))?$/);
       if(dialogueRoute){
         const id=dialogueRoute[1];
+        if(dialogueRoute[2]==='batch-repair'){
+          if(req.method==='POST')return send(200,await submitDialogueRepair(id,body));
+          if(req.method==='GET')return send(200,await readDialogueRepair(id,url.searchParams.get('id')));
+        }
         if(req.method==='POST'&&dialogueRoute[2]==='revise')return send(200,await projectDialogue.revise(id,body));
         if(req.method==='POST'&&dialogueRoute[2]==='history')return send(200,await saveDialogueHistoryNote(service,id,body));
         if(req.method==='POST'&&dialogueRoute[2]==='open-history-chat'){
@@ -1506,7 +1573,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const styleReferencePlacement=url.pathname.match(/^\/api\/projects\/([^/]+)\/place-style-reference$/);
       if(req.method==='POST'&&styleReferencePlacement)return send(200,await service.placeStyleReference(styleReferencePlacement[1],body));
-      const batchVisualRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-visual(?:\/(settings|review|adopt|approve|advance|select|management|cancel|retry|resume|recover|supplement-review))?$/);
+      const batchVisualRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-visual(?:\/(settings|review|adopt|approve|advance|select|management|cancel|retry|resume|recover|dispatch-pause|supplement-review))?$/);
       if(batchVisualRoute){
         const [,id,action]=batchVisualRoute;
         if(req.method==='GET'&&!action){
@@ -1524,6 +1591,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,{status:result.status,candidateId:scope.candidateId});
         }
         if(req.method==='GET'&&action==='management')return send(200,batchVisual.management(id,(await pendingDrafts.list(id)).drafts));
+        if(req.method==='POST'&&action==='dispatch-pause'){
+          await batchVisual.setDispatchPaused(id,body);
+          if(body.paused===false){wakePreparations(id);wakeBatchVisuals(id,{restore:true});}
+          return send(200,batchVisual.management(id,(await pendingDrafts.list(id)).drafts));
+        }
         if(req.method==='POST'&&action==='recover'){
           const {drafts}=await pendingDrafts.list(id),plan=batchVisual.planRecovery(id,body,drafts);
           const rejected=[];
@@ -1534,9 +1606,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
               retried++;
             }catch(error){rejected.push({itemId,name,message:error.message});}
           }
-          const {checks,fallback}=await batchVisual.queueRecovery(id,body,drafts);
+          const {checks}=await batchVisual.queueRecovery(id,body,drafts);
           wakeBatchVisuals(id);
-          return send(200,{retried,checks,fallback,issues:[...plan.issues,...rejected],rejected,continuing:plan.continueQueue,
+          return send(200,{retried,checks,issues:[...plan.issues,...rejected],rejected,continuing:plan.continueQueue,
             management:batchVisual.management(id,(await pendingDrafts.list(id)).drafts)});
         }
         if(req.method==='POST'&&action==='resume'){

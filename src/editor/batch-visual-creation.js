@@ -6,7 +6,7 @@ import { assertVisualCandidateReviewed, visualArtifact } from './visual-preserva
 import { saveTaskControl, taskControlFor, withWorkflowAdmission } from './workflow-task-control.js';
 import { requestArtifact } from './portable-project.js';
 import { frozenVisualStyleReferences } from './visual-drafts.js';
-import { approvedStyleBase, batchStylePlanInstructions, effectiveBatchStylePage, readBatchStyleSkill, validateBatchStylePlan } from './batch-visual-style.js';
+import { approvedStyleBase, batchStylePage, batchStylePlanInstructions, readBatchStyleSkill, validateBatchStylePlan } from './batch-visual-style.js';
 
 const copy=v=>structuredClone(v);
 const now=()=>new Date().toISOString();
@@ -55,8 +55,8 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
  const blocksNewBatch=(project,attempt)=>!terminal.has(attempt.status)&&!cancelledBatchVisualApproval(project,attempt.approvalId)&&
   !visualStoppedBeforeExecution(project,attempt.requestId);
  function styleDependency(project,review,member){
-  const spec=effectiveBatchStylePage(review,member.source.pageId);
-  if(spec?.blockedReason)return {status:'blocked',message:spec.blockedReason};
+  const spec=batchStylePage(review,member.source.pageId);
+  if(spec?.blockedReason)return {status:'blocked',message:`缺少同状态底图。本图尚未生图。${spec.blockedReason}`};
   if(!spec?.basePageId||approvedStyleBase(project,review,spec))return null;
   const base=review.members.find(item=>item.source.pageId===spec.basePageId),name=base?.name??project.pages.find(page=>page.id===spec.basePageId)?.name??spec.basePageId;
   const lastBase=base&&project.visualDrafts?.candidates.findLast(item=>item.approvalId===base.approvalId&&item.pageId===spec.basePageId);
@@ -68,7 +68,8 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   if(m.priorRequestId)return {...copy(m),status:'blocked',error:'此图已有任务，先查看原请求。',candidates:[]};
   const p=service.current(id),s=p.visualDrafts??{};
   const primaryId=currentRequestId(p,m),retired=new Set(batchVisualRetryControls(p,m.approvalId).map(control=>control.requestId));
-  const attempt=autoRepair&&m.approvalId?s.attempts?.findLast(a=>a.approvalId===m.approvalId&&!retired.has(a.requestId)):s.attempts?.find(a=>a.requestId===primaryId);
+  const revision=m.approvalId?s.attempts?.findLast(a=>a.approvalId===m.approvalId&&!retired.has(a.requestId)&&(autoRepair||a.context?.dialogueBatchRepair)):null;
+  const attempt=autoRepair&&m.approvalId?revision:revision??s.attempts?.find(a=>a.requestId===primaryId);
   const requestId=attempt?.requestId??primaryId,request=s.requests?.find(r=>r.requestId===requestId);
   const submittedAt=requestId===m.requestId?m.submittedAt:request?.createdAt;
   const canvas=p.pages.find(page=>page.id===m.source.pageId);
@@ -96,8 +97,8 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    request?(request.error??(request.application?.status==='auto-repair-scope-changed'?request.application.message:null)):(styleWait?.message??attempt?.error??m.dispatchError??null);
   const waitingForReceipt=status==='queued'&&request?.responseWait?.directHandoff&&request?.directHandoffTiming&&!request.responseWait.handoffReceived;
   const repairPending=autoRepair&&request?.application?.status==='review-failed'&&visual.automaticRepairInput(id,m.source.pageId)?.context.autoRepairOf===requestId;
-  const canRetry=scheduled&&!cancelledAt&&!dispatchQueue.error&&!dispatchQueue.sendingId&&requestId===primaryId&&(status==='unknown'||timeoutSkipped)&&
-   !superseded(id,{id:reviewId})&&canEndWaiting?.(p,m.source.pageId,request);
+  const canRetry=scheduled&&!cancelledAt&&!dispatchQueue.pausedAt&&!dispatchQueue.error&&!dispatchQueue.sendingId&&requestId===primaryId&&(status==='unknown'||timeoutSkipped)&&
+   !superseded(id,{id:reviewId})&&!styleDependency(p,review,m)&&canEndWaiting?.(p,m.source.pageId,request);
   const callsUsed=(s.attempts??[]).filter(a=>a.approvalId===m.approvalId&&a.dispatchedAt).length;
   const candidate=candidates.find(item=>item.requestId===requestId),check=candidate?.canvasReview;
   let repairMessage;
@@ -107,7 +108,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    else if(canvasReviewHasUnconfirmedRequirements(check,attempt?.context))repairMessage='有关键审核项待核实，自动修订已停止。';
    else if(!batchVisualRepairIssues(check).length)repairMessage='没有明确可修复项，自动修订已停止。';
   }
-  return {...copy(m),requestId,submittedAt,selection:candidates.some(c=>c.id===selection?.candidateId)?copy(selection):undefined,status,...(dispatchQueue?.independentPageIds?.includes(m.source.pageId)?{independentSource:true}:{}),...(canRetry?{canRetry:true}:{}),...(timeoutSkipped?{timeoutSkipped:true}:{}),...(repairPending?{repairPending}:{}),...(repairMessage?{repairMessage}:{}),...(waitingForReceipt?{waitingForReceipt:true}:{}),...(request?.execution?{execution:copy(request.execution)}:{}),...(request?.targetThreadId?{targetThreadId:request.targetThreadId}:{}),error,candidates:copy(candidates),callsUsed};
+  return {...copy(m),requestId,submittedAt,selection:candidates.some(c=>c.id===selection?.candidateId)?copy(selection):undefined,status,...(attempt?.context?.batchStyle?.independentSource?{independentSource:true}:{}),...(canRetry?{canRetry:true}:{}),...(timeoutSkipped?{timeoutSkipped:true}:{}),...(repairPending?{repairPending}:{}),...(repairMessage?{repairMessage}:{}),...(waitingForReceipt?{waitingForReceipt:true}:{}),...(request?.execution?{execution:copy(request.execution)}:{}),...(request?.targetThreadId?{targetThreadId:request.targetThreadId}:{}),error,candidates:copy(candidates),callsUsed};
  }
  const viewReview=(id,r)=>({...copy(r),members:r.members.map(m=>memberState(id,m,r))});
  const state=id=>({batches:all(id).map(b=>({...copy(b),reviews:b.reviews.map(r=>viewReview(id,r))}))});
@@ -116,24 +117,9 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
  const isActive=member=>member.repairPending||['submitting','queued','running','dispatched'].includes(member.status);
  const canCancel=(r,members)=>!r.cancelledAt&&(members.some(m=>isActive(m)||['review','approved','scheduled','planning','awaiting-base','blocked','unknown'].includes(m.status)||m.status==='failed'&&!m.submittedAt)||
   r.phase==='representative'&&!r.adoption&&members.some(m=>m.candidates.length));
- function sourceFallbacks(id,r,members){
-  if(r.stylePlan?.status!=='ready'||r.dispatchQueue.error)return [];
-  const byPage=new Map(members.map(member=>[member.source.pageId,member]));
-  return members.filter(member=>{
-   const pageId=member.source.pageId;
-   if(!r.dispatchQueue.pageIds.includes(pageId)||!['blocked','awaiting-base'].includes(member.status)||member.priorRequestId||hasRequest(id,member))return false;
-   const spec=effectiveBatchStylePage(r,pageId);
-   if(spec?.blockedReason)return true;
-   if(!spec?.basePageId)return false;
-   const base=byPage.get(spec.basePageId);
-   return !base||!base.repairPending&&!base.candidates.some(candidate=>candidate.awaitingCanvasReview)&&
-    ['blocked','completed','failed','closed','result-rejected'].includes(base.status);
-  }).map(member=>member.source.pageId);
- }
  function recoveryPlan(id,r,drafts,members=r.members.map(m=>memberState(id,m,r))){
   const q=r.dispatchQueue,retries=[],checks=[],issues=[];
-  if(!q||r.cancelledAt||superseded(id,r))return {retries,checks,issues,fallbacks:[],continueQueue:false};
-  const fallbacks=sourceFallbacks(id,r,members);
+  if(!q||r.cancelledAt||superseded(id,r))return {retries,checks,issues,continueQueue:false};
   const scheduled=members.some(m=>m.status==='scheduled'),recoveringReads=scheduled&&canRecoverPageReads(q);
   const repairs=new Map(drafts.filter(d=>d.operation.path==='/api/visual-codex/requests'&&d.operation.input.context?.autoRepairOf)
    .map(d=>[d.operation.input.context.autoRepairOf,d]));
@@ -150,20 +136,19 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
     checks.push({itemId:member.itemId,requestId:member.requestId,name:member.name,draftId:draft.id,diagnosticId:diagnostic.operationId});
     if(q.recoveryIssues?.[member.itemId]==='原草稿需要重新审阅：原图或参考图已变化')continue;
    }
-   if(fallbacks.includes(member.source.pageId))continue;
    const issue=q.recoveryIssues?.[member.itemId]??(member.repairPending&&draft?.stage==='ready'&&!checkExpired?
-    draft.preparation?.message:['blocked','unknown','failed'].includes(member.status)&&!member.canRetry?
+    draft.preparation?.message:['blocked','awaiting-base','unknown','failed'].includes(member.status)&&!member.canRetry?
      member.error??'请核对原请求和本图设置。':member.repairMessage);
    if(issue)issues.push({itemId:member.itemId,name:member.name,message:issue});
   }
   const continueQueue=!!q.interruption||recoveringReads||scheduled&&
    !q.checkPendingPages&&!q.error&&!q.sendingId&&!members.some(m=>isActive(m)||m.status==='unknown'&&!m.canRetry);
-  return {retries,checks,issues,fallbacks,continueQueue};
+  return {retries,checks,issues,continueQueue};
  }
  function management(id,drafts){
   return {reviews:all(id).flatMap(b=>b.reviews.map(r=>{
    const members=r.members.map(m=>memberState(id,m,r)),draft=drafts.find(d=>matchesDraft(d,b.batchId,r.id));
-   const plan=recoveryPlan(id,r,drafts,members),recovery={retry:plan.retries.length,checks:plan.checks.length,fallback:plan.fallbacks.length,
+   const paused=!!r.dispatchQueue?.pausedAt,plan=recoveryPlan(id,r,drafts,members),recovery={retry:plan.retries.length,checks:plan.checks.length,paused,
     queued:r.dispatchQueue?.recoveryChecks?.length??0,continueQueue:plan.continueQueue,issues:plan.issues,
     expiredRepairItemIds:plan.checks.map(check=>check.itemId)};
    const pausedRepairs=new Set([...plan.checks,...plan.issues].map(item=>item.itemId));
@@ -178,11 +163,12 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
     r.dispatchQueue?.retryReadCheck?.message??r.dispatchQueue?.hostWait??r.dispatchQueue?.capacityWait??
     (unknown&&scheduled?'有已发出的图项需要核对。其余图项保留在队列。':members.find(m=>m.status==='awaiting-base')?.error??draft?.preparation?.message??draft?.message));
    const checking=draft?.stage==='preparing'&&!['blocked','unknown','failed'].includes(draft.preparation?.status);
-   const status=r.cancelledAt?'cancelled':superseded(id,r)||r.adoption?'continued':styleStatus==='planning'?'planning':styleStatus==='blocked'?'needs-attention':checking?'checking':
+   const status=r.cancelledAt?'cancelled':superseded(id,r)||r.adoption?'continued':paused?'paused':styleStatus==='planning'?'planning':styleStatus==='blocked'?'needs-attention':checking?'checking':
     unknown||r.dispatchQueue?.error||r.dispatchQueue?.interruption?'needs-attention':active?'running':
-    plan.checks.length||plan.retries.length||plan.fallbacks.length||!scheduled&&(plan.issues.length||waiting&&reason)?'needs-attention':
+    plan.checks.length||plan.retries.length||!scheduled&&(plan.issues.length||waiting&&reason)?'needs-attention':
     !r.confirmedAt?'unconfirmed':scheduled?'scheduled':members.some(m=>m.status==='awaiting-base')?'needs-attention':waiting?'ready':failed||r.canvasOperationId&&placed<members.length?'needs-attention':'completed';
-   return {id:r.id,batchId:b.batchId,createdAt:r.createdAt,phase:r.phase,quick:!!r.canvasOperationId,status,canCancel:canCancel(r,members),recovery,
+   return {id:r.id,batchId:b.batchId,createdAt:r.createdAt,phase:r.phase,quick:!!r.canvasOperationId,status,canCancel:canCancel(r,members),
+    canPause:!!r.dispatchQueue&&!paused&&canCancel(r,members)&&!superseded(id,r)&&!r.adoption,recovery,
     counts:{total:members.length,active,placed,waiting,results,failed},plannedCount:r.plannedItemIds.length,totalMaxCalls:r.totalMaxCalls,
     callsUsed:members.reduce((total,m)=>total+(m.callsUsed??0),0),...(reason&&(waiting||r.dispatchQueue?.error||styleStatus==='blocked')&&!r.cancelledAt?{reason}:{})};
   })).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))};
@@ -385,11 +371,9 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   const reusedPages=new Set(event.result?.pages?.map?.(page=>page?.basePageId)??[]);
   if(r.cancelledAt||superseded(id,r)||!sameInputs||c.reusableBases.some(base=>reusedPages.has(base.pageId)&&!actual.reusableBases.some(other=>digest(other)===digest(base))))
    fail('原批次、原图、风格、底图或 Skill 已更改，请重新审阅批次。',409);
-  const pages=validateBatchStylePlan(c,event.result),previous=r.stylePlan,q=r.dispatchQueue,previousIndependent=q.independentPageIds;
+  const pages=validateBatchStylePlan(c,event.result),previous=r.stylePlan;
   r.stylePlan={status:'ready',requestId:record.requestId,digest:c.planDigest,pages,reusableBases:c.reusableBases,skillDigest:digest(c.skillFiles)};
-  const independent=pages.filter(page=>page.blockedReason).map(page=>page.pageId);
-  if(independent.length)q.independentPageIds=independent;
-  try{await save(id);}catch(error){r.stylePlan=previous;q.independentPageIds=previousIndependent;throw error;}
+  try{await save(id);}catch(error){r.stylePlan=previous;throw error;}
   return {status:'style-plan-ready',pages:pages.length};
  });}
  const hasQueuedApproval=(id,approvalId)=>dispatchReviews(id).some(r=>r.members.some(m=>m.approvalId===approvalId&&r.dispatchQueue.pageIds.includes(m.source.pageId)));
@@ -403,7 +387,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
  const isPendingDispatch=(id,r,m)=>r.dispatchQueue.pageIds.includes(m.source.pageId)&&!m.dispatchError&&!hasRequest(id,m);
  function orderedDispatchMembers(id,project,review){
   const pending=review.members.filter(m=>isPendingDispatch(id,review,m));
-  const parents=new Map((review.stylePlan?.pages??[]).map(page=>[page.pageId,effectiveBatchStylePage(review,page.pageId).basePageId]));
+  const parents=new Map((review.stylePlan?.pages??[]).map(page=>[page.pageId,batchStylePage(review,page.pageId).basePageId]));
   const unlocks=new Map();
   for(const member of pending){
    const seen=new Set([member.source.pageId]);
@@ -421,7 +405,8 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   // The shared admission ledger still accounts for every live permit, including unknown results.
   return !permitted.has(view.requestId);
  }
- const hasDispatchQueue=id=>dispatchReviews(id).some(r=>r.dispatchQueue.sendingId||r.dispatchQueue.recoveryChecks?.length||stylePlanPending(r)||
+ const hasDispatchQueue=id=>dispatchReviews(id).some(r=>r.dispatchQueue.pausedAt?
+  r.members.some(m=>isActive(memberState(id,m,r))):r.dispatchQueue.sendingId||r.dispatchQueue.recoveryChecks?.length||stylePlanPending(r)||
   (!r.dispatchQueue.error||recoverReadCheck(id,r))&&r.members.some(m=>{
    if(!r.dispatchQueue.pageIds.includes(m.source.pageId))return false;
    if(!hasRequest(id,m))return !m.dispatchError&&r.stylePlan?.status!=='blocked'&&!styleDependency(service.current(id),r,m);
@@ -436,32 +421,33 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
  function planRecovery(id,input,drafts){
   const r=reviewFor(id,input);
   if(input.confirmed!==true||!r.dispatchQueue||r.cancelledAt||superseded(id,r))fail('请在当前批次继续原任务。',409);
+  if(r.dispatchQueue.pausedAt)fail('本批已暂停派发，请先继续派发。',409);
   return recoveryPlan(id,r,drafts);
  }
  async function queueRecovery(id,input,drafts){return locked(id,async()=>{
-  const {checks,fallbacks,continueQueue}=planRecovery(id,input,drafts),q=reviewFor(id,input).dispatchQueue;
-  const previousChecks=q.recoveryChecks,previousIndependent=q.independentPageIds;
+  const {checks,continueQueue}=planRecovery(id,input,drafts),q=reviewFor(id,input).dispatchQueue;
+  const previousChecks=q.recoveryChecks;
   const previousError=q.error,previousPageChecks=q.checkPendingPages;
-  const checkPages=continueQueue||checks.length>0||fallbacks.length>0;
+  const checkPages=continueQueue||checks.length>0;
   if(checks.length)q.recoveryChecks=[...previousChecks??[],...checks];
-  if(fallbacks.length)q.independentPageIds=[...previousIndependent??[],...fallbacks];
   if(checkPages){
    q.checkPendingPages=true;
    if(canRecoverPageReads(q))delete q.error;
   }
   try{if(checkPages)await save(id);}
-  catch(error){q.recoveryChecks=previousChecks;q.independentPageIds=previousIndependent;q.error=previousError;q.checkPendingPages=previousPageChecks;throw error;}
-  return {checks:checks.length,fallback:fallbacks.length};
+  catch(error){q.recoveryChecks=previousChecks;q.error=previousError;q.checkPendingPages=previousPageChecks;throw error;}
+  return {checks:checks.length};
  });}
  function nextRecoveryCheck(id){
   for(const review of dispatchReviews(id)){
+   if(review.dispatchQueue.pausedAt)continue;
    const check=review.dispatchQueue.recoveryChecks?.[0];
    if(check)return {...check,reviewId:review.id,binding:copy(review.dispatchQueue.binding)};
   }
  }
  async function finishRecoveryCheck(id,entry,issue){return locked(id,async()=>{
   const review=dispatchReviews(id).find(r=>r.id===entry.reviewId),q=review?.dispatchQueue;
-  if(q?.recoveryChecks?.[0]?.diagnosticId!==entry.diagnosticId)return;
+  if(q?.pausedAt||q?.recoveryChecks?.[0]?.diagnosticId!==entry.diagnosticId)return;
   const previous=q.recoveryChecks,issues=q.recoveryIssues;
   q.recoveryChecks=previous.slice(1);
   q.recoveryIssues={...issues};
@@ -492,7 +478,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    else q.error='上一图项的派发结果待核对，剩余图项在叠境等待。';
    await save(id);
   }
-  for(const r of reviews.filter(review=>review.workflowVersion===batchWorkflowVersion)){
+  for(const r of reviews.filter(review=>review.workflowVersion===batchWorkflowVersion&&!review.dispatchQueue.pausedAt)){
    for(const m of r.members){
     const view=memberState(id,m,r);
     if(!r.cancelledAt&&view.status==='unknown'&&r.dispatchQueue.pageIds.includes(m.source.pageId))
@@ -511,7 +497,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    }
   }
   const activePages=new Set(active.map(m=>m.source.pageId));
-  const ready=reviews.filter(r=>(!r.dispatchQueue.error||recoverReadCheck(id,r))&&r.stylePlan?.status!=='blocked').sort((a,b)=>a.dispatchQueue.authorizedAt.localeCompare(b.dispatchQueue.authorizedAt));
+  const ready=reviews.filter(r=>!r.dispatchQueue.pausedAt&&(!r.dispatchQueue.error||recoverReadCheck(id,r))&&r.stylePlan?.status!=='blocked').sort((a,b)=>a.dispatchQueue.authorizedAt.localeCompare(b.dispatchQueue.authorizedAt));
   for(const r of ready){
    const q=r.dispatchQueue,recovery=recoverReadCheck(id,r);
    const pending=recovery?[recovery]:orderedDispatchMembers(id,project,r);
@@ -612,9 +598,27 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    return;
   }
  });}
+ async function setDispatchPaused(id,input){return locked(id,async()=>{
+  const r=reviewFor(id,input),q=r.dispatchQueue;
+  if(typeof input.paused!=='boolean'||!q||r.cancelledAt||superseded(id,r)||r.adoption)
+   fail('当前批次无法调整派发状态，请刷新详情。',409);
+  if(!!q.pausedAt===input.paused)return;
+  const {pausedAt,resumeTurnId}=q,revision=service.current(id).revision;
+  if(input.paused)q.pausedAt=now();
+  else{
+   delete q.pausedAt;
+   if(q.interruption&&!q.error)q.resumeTurnId=q.interruption.turnId;
+  }
+  try{await save(id);}catch(error){
+   if(pausedAt)q.pausedAt=pausedAt;else delete q.pausedAt;
+   if(resumeTurnId)q.resumeTurnId=resumeTurnId;else delete q.resumeTurnId;
+   if(service.current(id).revision===revision+1)service.current(id).revision=revision;
+   throw error;
+  }
+ });}
  async function resume(id,input){return locked(id,async()=>{
   const r=reviewFor(id,input),q=r.dispatchQueue;
-  if(input.confirmed!==true||r.cancelledAt||superseded(id,r)||!q?.interruption||q.error)
+  if(input.confirmed!==true||r.cancelledAt||superseded(id,r)||!q?.interruption||q.error||q.pausedAt)
    fail('当前批次没有等待恢复的主聊天队列，请刷新详情。',409);
   if(q.resumeTurnId===q.interruption.turnId)return result(id,input.batchId,r);
   q.resumeTurnId=q.interruption.turnId;
@@ -623,7 +627,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
  });}
  async function retry(id,input,validate,{fromBatchRecovery=false}={}){return locked(id,()=>withWorkflowAdmission(service,id,async()=>{
   const r=reviewFor(id,input),project=service.current(id),member=r.members.find(m=>m.itemId===input.itemId),q=r.dispatchQueue;
-  if(input.confirmed!==true||typeof input.requestId!=='string'||!member?.approvalId||!q?.pageIds.includes(member.source.pageId)||r.cancelledAt||superseded(id,r))
+  if(input.confirmed!==true||typeof input.requestId!=='string'||!member?.approvalId||!q?.pageIds.includes(member.source.pageId)||q.pausedAt||r.cancelledAt||superseded(id,r))
    fail('请在原批次确认要重试的图项。',409);
   const retries=batchVisualRetryControls(project,member.approvalId);
   if(retries.some(control=>control.requestId===input.requestId))return result(id,input.batchId,r);
@@ -666,16 +670,28 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
  async function select(id,input) {return queued(id,async()=>{
   const r=reviewFor(id,input),choices=input.selections;
   if(input.confirmed!==true||!Array.isArray(choices)||!choices.length||new Set(choices.map(c=>c.itemId)).size!==choices.length||typeof input.confirmationEvidence!=='string'||!input.confirmationEvidence.trim())fail('请明确选择各图候选并一次确认选用');
-  const pairs=choices.map(c=>{const m=r.members.find(m=>m.itemId===c.itemId),candidate=m&&memberState(id,m).candidates.find(v=>v.id===c.candidateId);if(!candidate)fail('候选必须属于总览中的对应图项',409);checkSource(id,m.source);return {m,candidate};});
-  for(const {m,candidate} of pairs){
+  const pairs=choices.map(c=>{
+   const m=r.members.find(m=>m.itemId===c.itemId),view=m&&memberState(id,m,r),candidate=view?.candidates.find(v=>v.id===c.candidateId);
+   if(!candidate)fail('候选必须属于总览中的对应图项',409);
+   const alreadySelected=view.selection?.candidateId===candidate.id;
+   if(!view.selection)checkSource(id,m.source);
+   if(candidate.canvasPlacement&&!candidate.onCanvas)fail(`「${m.name}」已采用的图层已移出画布，请核对原图层记录。`,409);
+   return {m,candidate,alreadyPlaced:alreadySelected&&candidate.onCanvas};
+  });
+  for(const {m,candidate,alreadyPlaced} of pairs){
+   if(alreadyPlaced)continue;
    assertVisualCandidateReviewed(service,id,candidate);
    const project=service.current(id);
    if(project.visualDrafts.attempts.some(a=>a.context?.pageId===m.source.pageId&&a.inputDigest!==m.input.digest&&blocksNewBatch(project,a)))fail('该图另有在途或未知请求，请先核对原调用再选用历史候选',409);
    await visual.image(id,candidate.id);
   }
-  for(const {m,candidate} of pairs){
-   if(visualPageState(service.current(id),m.source.pageId).input?.digest!==m.input.digest)await visual.restoreInput(id,{pageId:m.source.pageId,candidateId:candidate.id});
-   await visual.select(id,{pageId:m.source.pageId,candidateId:candidate.id,inputDigest:m.input.digest,actor:'user',confirmationEvidence:input.confirmationEvidence});
+  for(const {m,candidate,alreadyPlaced} of pairs){
+   if(alreadyPlaced)continue;
+   if(visualPageState(service.current(id),m.source.pageId).input?.digest!==candidate.inputDigest)await visual.restoreInput(id,{pageId:m.source.pageId,candidateId:candidate.id});
+   await visual.select(id,{pageId:m.source.pageId,candidateId:candidate.id,inputDigest:candidate.inputDigest,actor:'user',confirmationEvidence:input.confirmationEvidence});
+   const bytes=await visual.image(id,candidate.id);
+   const placement=await service.placeVisualPng(id,candidate.id,bytes,{width:m.input.width,height:m.input.height},{useEffective:true});
+   if(!placement)fail(`「${m.name}」已选用，但画布或原需求已有变化，图层尚未放入。`,409);
    m.selection=copy(visualPageState(service.current(id),m.source.pageId).selection);await save(id);
   }
   return result(id,input.batchId,r);
@@ -688,7 +704,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   return {projectId:id,pageId:member.source.pageId,candidateId:input.candidateId};
  }
  const activeStyleRequest=(id,context,requestId)=>dispatchReviews(id).some(review=>review.id===context.reviewId&&styleRequestId(review)===requestId&&stylePlanPending(review));
- return {state,management,cancel,matchesDraft,settings,review,adopt,approve,advance,select,queueDispatch,dispatchNext,dispatchRequests,hasDispatchQueue,hasQueuedApproval,retry,resume,
+ return {state,management,cancel,matchesDraft,settings,review,adopt,approve,advance,select,queueDispatch,dispatchNext,dispatchRequests,hasDispatchQueue,hasQueuedApproval,retry,resume,setDispatchPaused,
   planRecovery,queueRecovery,nextRecoveryCheck,finishRecoveryCheck,
   hasStyleWorkflow,archivedCandidateScope,activeStyleRequest,prepareStylePlan,acceptStylePlan};
 }

@@ -68,7 +68,18 @@ async function stoppedBeforeImageDispatch(project,image,tasks,requests){
  }catch{return false;}
 }
 
-// 许可和未知在途占用安全容量，只有真实开始/结束记录用于并发结论。
+async function archivedVisualExit(service,record,project){
+ const {execution,context,conversation,responseWait,application}=record;
+ if(!project||context.kind!=='visual-draft'||conversation?.hostId!=='local'||conversation.targetThreadId!==record.targetThreadId||
+  conversation.workspaceId!==project.id||record.status!=='unknown'||record.reasonCode!=='response-timeout'||record.lastConfirmedStatus!=='running'||
+  !responseWait?.directHandoff||responseWait.status!=='expired'||responseWait.phase!=='visual-return'||
+  !execution?.reservedAt||!execution.startedAt||execution.endedAt||execution.coordinatorThreadId!==record.targetThreadId||
+  application?.dispatchGranted!==true||application.attemptId!==context.attemptId||!context.attemptId)return null;
+ return service.verifyArchivedVisualExecutorExit?.({targetThreadId:record.targetThreadId,executorId:execution.executorId,
+  receivedAt:Date.parse(responseWait.handoffReceived?.receivedAt),startedAt:Date.parse(execution.startedAt)});
+}
+
+// 未知回执保留原用量。已独立核验原生执行者终态时，可释放宿主并发容量。
 export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,excludeVisualId,excludePlanningRequestId}={}){
  const projects=[...service.projects.values()];
  for(const entry of await readdir(service.root,{withFileTypes:true})){
@@ -82,12 +93,14 @@ export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,ex
  }
  for(const p of projects)for(const r of [...p.referencePlanning?.requests??[],...p.visualDrafts?.requests??[]])if(!p.portableRecovery?.requestIds?.includes(r.requestId)&&r.executionContract?.protocol==='planning-execution-v1')remember(r);
  for(const [,r]of planningRecords.get(service)??[])remember(r);
- const projectById=new Map(projects.map(project=>[project.id,project]));
+ const projectById=new Map(projects.map(project=>[project.id,project])),endedVisualExecutors=[];
  for(const r of planning.values()){
   const project=projectById.get(r.context.projectId);
   if(r.context.kind==='visual-draft'&&project&&visualStoppedBeforeExecution(project,r.requestId))continue;
   if(visualReservationExpiredBeforeStart(r,project))continue;
-  if(r.execution?.startedAt)intervals.push({kind:'planning',projectId:r.context.projectId,id:r.requestId,startedAt:r.execution.startedAt,endedAt:r.execution.endedAt??null,evidence:r.execution.startEvidence});
+  const exited=await archivedVisualExit(service,r,project);
+  if(r.execution?.startedAt)intervals.push({kind:'planning',projectId:r.context.projectId,id:r.requestId,startedAt:r.execution.startedAt,endedAt:r.execution.endedAt??exited?.endedAt??null,evidence:r.execution.startEvidence});
+  if(exited){endedVisualExecutors.push({projectId:project.id,id:r.requestId,...exited});continue;}
   if(r.requestId!==excludePlanningRequestId&&r.execution?.reservedAt&&!r.execution.endedAt)occupied.push({kind:'planning',projectId:r.context.projectId,id:r.requestId,state:r.execution.startedAt?'running':'reserved_or_unknown'});
  }
  for(const p of projects){
@@ -112,8 +125,10 @@ export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,ex
   for(const attempt of p.visualDrafts?.attempts??[]){
    if(historicalRequest(attempt.requestId))continue;
    if(attempt.startedAt)intervals.push({kind:'visual',projectId:p.id,id:attempt.id,startedAt:attempt.startedAt,endedAt:attempt.completedAt??null,evidence:attempt.startEvidence});
-   if(attempt.id!==excludeVisualId&&attempt.dispatchedAt&&!['completed','failed','result-rejected'].includes(attempt.status)&&!occupied.some(v=>v.kind==='planning'&&v.id===attempt.requestId))occupied.push({kind:'visual',projectId:p.id,id:attempt.id,state:attempt.startedAt?'running':'reserved_or_unknown'});
+   if(attempt.id!==excludeVisualId&&attempt.dispatchedAt&&!['completed','failed','result-rejected'].includes(attempt.status)&&
+    !occupied.some(v=>v.kind==='planning'&&v.id===attempt.requestId)&&!endedVisualExecutors.some(v=>v.projectId===p.id&&v.id===attempt.requestId))
+    occupied.push({kind:'visual',projectId:p.id,id:attempt.id,state:attempt.startedAt?'running':'reserved_or_unknown'});
   }
  }
- return {limit:2,occupied,available:Math.max(0,2-occupied.length),intervals,dispatchGranted:false};
+ return {limit:2,occupied,available:Math.max(0,2-occupied.length),intervals,endedVisualExecutors,dispatchGranted:false};
 }

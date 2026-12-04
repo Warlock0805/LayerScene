@@ -117,6 +117,41 @@ async function quickBatch(f,{itemIds=['a','b'],maxCalls=3,requirements='按暗�
  return review;
 }
 
+test('工程对话单次提交非当前页的原批次修图并使用原额度和候选',async t=>{
+ const f=await fixture(t),{call,base,batchId}=f;
+ const review=await quickBatch(f,{advance:true});
+ const original=[...f.envelopes];
+ await completeAndReviewBatch(f,{review:false});
+ const project=await call(base),candidate=project.visualDrafts.candidates.find(item=>item.pageId===original[1].context.pageId);
+ const page=project.pages.find(item=>item.id===candidate.pageId);
+ const ui=await openEditorPage({origin:f.origin,projectId:project.id});t.after(()=>ui.dispose());
+ await ui.click('#project-dialogue-button');
+ const command=`修图 ${page.name}：保留布局，只修复背包图标`;
+ const input=ui.$('#project-dialogue-input');input.value=command;input.oninput();
+ assert.equal(ui.$('#project-dialogue-submit').textContent,'提交修图');
+ assert.equal(ui.$('#project-dialogue-analysis-options').hidden,true);
+ await ui.click('#project-dialogue-submit');
+ assert.match(ui.$('#project-dialogue-repair-status').textContent,/修图已提交/);
+ assert.equal(f.envelopes.length,3);
+ const [latest]=f.envelopes.slice(-1),c=latest.context;
+ assert.equal(c.approvalId,original[1].context.approvalId);
+ assert.equal((await call(base+'/project-dialogue/batch-repair?id='+latest.requestId)).reviewId,review.id);
+ assert.equal(c.approval.maxCalls,3);
+ assert.equal(c.pageId,page.id);
+ assert.equal(c.parentCandidateId,candidate.id);
+ assert.equal(c.parameters.referenced_image_paths[0],candidate.path);
+ assert.match(c.parameters.prompt,/本次修改要求：保留布局，只修复背包图标/);
+ assert.match(c.canvasReview.checks.find(item=>item.id==='requirements').requirement,/修复背包图标/);
+ const path=base+'/project-dialogue/batch-repair',operationId=latest.requestId.replace(/^chat-repair-/,'');
+ const repeat=await call(path,{operationId,text:command});assert.equal(repeat.id,latest.requestId);
+ await assert.rejects(call(path,{operationId,text:command+'，加入宝箱'}),/编号已用于其他输入/);
+ await assert.rejects(call(path,{operationId:randomUUID(),text:command}),/原请求仍在处理/);
+ await assert.rejects(call(path,{operationId:randomUUID(),text:'修图 不存在：去掉背景'}),/找不到界面/);
+ assert.equal(f.envelopes.length,3);
+ await ui.click('#project-dialogue-repair-batch');
+ assert.equal(ui.$('#batch-visual-creation').hidden,false);
+});
+
 test('分步批量调整布局逐页保护原图内容，参考串入须通过不了独立审核及选用',async t=>{
  const f=await fixture(t),{call,base,batchId}=f;
  const project=await call(base+'/references',{name:'风格界面.png',role:'style',png:labeledPng(f.png,'style').toString('base64')});
@@ -333,9 +368,12 @@ test('批量生图从导入批次选择处理方式后一次点击，逐张放�
  await completeAndReviewBatch({...f,envelopes:f.envelopes.slice(0,1)},{review:false,host:binding.host});
  await page.poll();
  assert.match(page.$('#batch-visual-next-step').textContent,/已放入画布 1\/2 张/);
+ assert.equal(page.$('#batch-visual-result-tab-adopted').textContent,'已选用 / 已入画布 1');
+ assert.equal(page.$('#batch-visual-result-tab-progress').textContent,'排队与执行 1');
  await completeAndReviewBatch(f,{review:false,host:binding.host});
  await page.poll();
  assert.match(page.$('#batch-visual-next-step').textContent,/已放入画布 2\/2 张/);
+ assert.equal(page.$('#batch-visual-result-tab-adopted').getAttribute('aria-current'),'true');
  await page.click('#batch-visual-page-b');
  assert.equal(page.$('#batch-visual-creation').hidden,true);
  const expectedPage=before.imageImport.batches[0].items.find(item=>item.id==='b').pageId;
@@ -931,11 +969,17 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  const review=(await call(base+'/batch-visual/review',{mode:'direct',batchId,itemIds:['a','b']})).review;
  await call(base+'/batch-visual/approve',{batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控外部返回测试，两项各一次'});
  await call(base+'/batch-visual/advance',{batchId,reviewId:review.id});await new Promise(r=>setImmediate(r));
- await completeAndReviewBatch(f);
+ await completeAndReviewBatch(f,{review:false});
  let state=await call(base+'/batch-visual'),members=state.batches[0].reviews[0].members;
  assert.equal(members[0].status,'completed');assert.equal(members[0].selection,undefined);assert.equal(members[1].selection,undefined);
+ assert.ok(members.every(m=>m.candidates[0].canvasReview.status==='pass'&&!m.candidates[0].preservationReview));
  const choices=members.map(m=>({itemId:m.itemId,candidateId:m.candidates[0].id}));
  await assert.rejects(call(base+'/batch-visual/select',{batchId,reviewId:review.id,selections:[{itemId:'a',candidateId:choices[1].candidateId}],confirmed:true,confirmationEvidence:'错误归属'}),{status:409});
+ const stored=f.service.current(f.project.id).visualDrafts.candidates.find(candidate=>candidate.id===choices[0].candidateId);
+ const reviewedSha=stored.canvasReview.candidateSha256;
+ stored.canvasReview.candidateSha256='0'.repeat(64);
+ try{await assert.rejects(call(base+'/batch-visual/select',{batchId,reviewId:review.id,selections:[choices[0]],confirmed:true,confirmationEvidence:'核对审核依据与原图不一致'}),{status:409});}
+ finally{stored.canvasReview.candidateSha256=reviewedSha;}
  await call(base+'/approve-visual',{pageId:members[0].source.pageId,inputDigest:members[0].input.digest,scope:'单项另行批准的不同探索范围',maxCalls:3,stopCondition:'单项新范围返回后停止',actor:'user',purpose:'production',authorizationEvidence:'受控测试，另行明确批准单项范围'});
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id,nativeFocus:true});t.after(()=>page.dispose());const {$}=page;
  const deadline=Date.now()+5000;
@@ -943,6 +987,24 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  assert.equal($('#project-title').textContent,f.project.name,'工程实际打开后再进入批次');
  await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');
  for(const c of choices)assert.equal($('#batch-visual-candidate-'+c.itemId).value,'','未采用的候选保持暂不选用');
+ assert.equal($('#batch-visual-result-tab-available').getAttribute('aria-current'),'true');
+ assert.equal($('#batch-visual-result-tab-available').textContent,'审核通过待选用 2');
+ assert.equal($('#batch-visual-result-tab-adopted').textContent,'已选用 / 已入画布 0');
+ assert.equal($('#batch-visual-select').textContent,'采用所选');
+ await page.click('#batch-visual-select');
+ assert.match($('#batch-visual-adoption-feedback').textContent,/请先在图片下方选择/);
+ const preview=$('#batch-visual-image-preview'),originalPreview='#batch-visual-preview-source-'+choices[0].itemId;
+ await page.click(originalPreview);
+ assert.equal(preview.hidden,false);assert.equal(preview.getAttribute('role'),'dialog');
+ assert.equal($('#batch-visual-image-preview-content').src,$(originalPreview).children[0].src);
+ await page.click('#batch-visual-image-preview-close');
+ assert.equal(preview.hidden,true);assert.equal(page.document.activeElement.id,$(originalPreview).id);
+ const candidatePreview='#batch-visual-preview-candidate-'+choices[0].candidateId;
+ await page.click(candidatePreview);
+ assert.equal(preview.hidden,false);
+ assert.equal($('#batch-visual-image-preview-content').src,base+'/visual-images/'+choices[0].candidateId);
+ preview.onkeydown({key:'Escape',stopPropagation(){},preventDefault(){}});
+ assert.equal(preview.hidden,true);assert.equal(page.document.activeElement.id,$(candidatePreview).id);
  const candidateLabel=$('#batch-visual-candidate-'+choices[0].itemId).children[1].textContent;
  assert.match(candidateLabel,/版本 1/);assert.doesNotMatch(candidateLabel,new RegExp(choices[0].candidateId));
  assert.ok($('#batch-visual-results').querySelectorAll('details').some(d=>d.querySelectorAll('p').some(p=>p.textContent.includes(choices[0].candidateId))),'高级来源保留完整候选标识');
@@ -961,20 +1023,43 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  assert.equal($('#batch-visual-next-step').textContent,'下一步：预览各图候选，选择后一次明确选用。');
  if(process.env.LAYERSCENE_BATCH_CANDIDATES_BACKUP)await writeFile(process.env.LAYERSCENE_BATCH_CANDIDATES_BACKUP,JSON.stringify(await call(base+'/backup',{}),null,2));
  for(const c of choices){$('#batch-visual-candidate-'+c.itemId).value=c.candidateId;await $('#batch-visual-candidate-'+c.itemId).onchange();}
+ await page.click('#batch-visual-result-tab-attention');
+ assert.equal($('#batch-visual-candidate-a').parentElement.parentElement.hidden,true,'卡片按分页隐藏，保留本批待选');
  const projectFile=join(f.root,f.project.id,'project.json'),savedFile=projectFile+'.candidate-adoption-saved';
  await rename(projectFile,savedFile);await mkdir(projectFile);
- try{await page.click('#batch-visual-select');assert.match($('#batch-visual-status').textContent,/设置与已有结果保留/);assert.doesNotMatch($('#batch-visual-status').textContent,/所选视觉稿已采用并保存/);}
+ try{await page.click('#batch-visual-select');assert.match($('#batch-visual-status').textContent,/设置与已有结果保留/);assert.doesNotMatch($('#batch-visual-status').textContent,/所选视觉稿已采用并保存/);assert.match($('#batch-visual-adoption-feedback').textContent,/采用未完成/);}
  finally{await rm(projectFile,{recursive:true});await rename(savedFile,projectFile);}
  for(const c of choices)assert.equal($('#batch-visual-candidate-'+c.itemId).value,c.candidateId,'采用保存受阻仍保留待选草稿');
  assert.ok((await call(base+'/batch-visual')).batches[0].reviews[0].members.every(m=>!m.selection),'采用保存失败没有发布已选状态');
  await page.click('#batch-visual-back');await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');
  for(const c of choices)assert.equal($('#batch-visual-candidate-'+c.itemId).value,c.candidateId,'返回批次恢复同一冻结总览的待选草稿');
  assert.equal((await call(base+'/batch-visual')).batches[0].reviews[0].id,review.id);assert.equal(f.envelopes.length,2);
+ const legacy=staged.batches[0].reviews[0].members[0];
+ await call(base+'/select-visual',{pageId:legacy.source.pageId,candidateId:choices[0].candidateId,inputDigest:legacy.candidates[0].inputDigest,actor:'user',confirmationEvidence:'已确认选用的历史候选'});
+ await page.advanceTimers(1500);
+ assert.match(cardStatus(0),/已选用，待放入画布/);
+ assert.equal($('#batch-visual-result-tab-available').textContent,'审核通过待选用 2');
+ assert.equal($('#batch-visual-result-tab-adopted').textContent,'已选用 / 已入画布 0');
  await page.click('#batch-visual-select');assert.match($('#batch-visual-status').textContent,/已采用/);
- for(const i of [0,1])assert.equal(cardStatus(i),'已采用，可供后续分析');
+ const immediatelySaved=await call(base);
+ for(const [i,choice] of choices.entries()){
+  const pageId=staged.batches[0].reviews[0].members[i].source.pageId;
+  assert.equal(immediatelySaved.pages.find(p=>p.id===pageId).instances.filter(layer=>layer.versionId===choice.candidateId).length,1,'点击采用后立即在对应画布新增图层');
+  assert.match($('#page-list').children.find(button=>button.dataset.pageId===pageId).textContent,/已入画布$/);
+ }
+ assert.equal($('#batch-visual-adoption-feedback').textContent,'已采用 2 张图片并放入画布。');
+ assert.equal($('#batch-visual-result-tab-adopted').getAttribute('aria-current'),'true');
+ assert.equal($('#batch-visual-result-tab-available').textContent,'审核通过待选用 0');
+ assert.equal($('#batch-visual-result-tab-adopted').textContent,'已选用 / 已入画布 2');
+ await page.click('#batch-visual-result-tab-adopted');
+ assert.equal($('#batch-visual-candidate-a').parentElement.parentElement.hidden,false);
+ for(const i of [0,1])assert.equal(cardStatus(i),'已放入画布，可供后续分析');
  assert.equal($('#batch-visual-next-step').textContent,'所选各图的采用结果已保存，可从组件制作明确开始分析。');
- await page.click('#batch-visual-back');await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');
- for(const i of [0,1])assert.equal(cardStatus(i),'已采用，可供后续分析');
+ await page.click('#batch-visual-page-a');
+ const placedA=immediatelySaved.pages.find(p=>p.id===legacy.source.pageId).instances.find(layer=>layer.versionId===choices[0].candidateId);
+ assert.ok($(`.instance[data-id="${placedA.id}"]`),'当前网页打开对应画布就显示已采用的图层');
+ await page.click('#batch-import-button');await page.click('#visual-button');page.$('#visual-range').value='batch';await page.$('#visual-range').onchange();page.$('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');
+ for(const i of [0,1])assert.equal(cardStatus(i),'已放入画布，可供后续分析');
  assert.equal($('#batch-visual-next-step').textContent,'所选各图的采用结果已保存，可从组件制作明确开始分析。');
  const cold=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>cold.dispose());
  await cold.click('#batch-import-button');await cold.click('#visual-button');cold.$('#visual-range').value='batch';await cold.$('#visual-range').onchange();cold.$('#visual-import-batch').value=batchId;await cold.click('#visual-open-batch');
@@ -988,6 +1073,10 @@ test('批量受控返回保持候选，明确多项选用形成独立分析来�
  assert.equal(members[0].selection.candidateId,choices[0].candidateId);assert.equal(members[1].selection.candidateId,choices[1].candidateId);assert.notEqual(members[0].selection.referenceId,members[1].selection.referenceId);
  await call(base+'/batch-visual/select',{batchId,reviewId:review.id,selections:choices,confirmed:true,confirmationEvidence:'重复确认同一候选'});
  const opened=await call(base+'/open',{});assert.equal(opened.visualDrafts.candidates.length,2);assert.equal(opened.referencePlanning.references.length,4);
+ for(const [i,choice] of choices.entries()){
+  const persisted=opened.pages.find(p=>p.id===members[i].source.pageId);
+  assert.equal(persisted.instances.filter(layer=>layer.versionId===choice.candidateId).length,1,'重复采用和重新打开保留同一图层');
+ }
  const archive=await call(base+'/backup',{}),restored=await call('/api/project-import',{archive}),restoredId=(restored.project??restored).id;
  const copied=await call(`/api/projects/${restoredId}/batch-visual`);assert.deepEqual(copied.batches[0].reviews[0].members.map(m=>m.selection.candidateId),choices.map(c=>c.candidateId));
  assert.equal(copied.batches[0].reviews[0].members[0].callsUsed,1);

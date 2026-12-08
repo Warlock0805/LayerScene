@@ -494,6 +494,9 @@ export class ProjectService {
       for (const member of target.members) { member.x+=(changes.x??x)-x; member.y+=(changes.y??y)-y; }
     } else {
       this.history.record(p);Object.assign(instance,changes);
+      const version=instance.type==='image'?p.versions.find(item=>item.id===instance.versionId):null;
+      if(instance.canvasPlacement||instance.restorationMember||version?.canvasDelivery||version?.generation)
+        for(const key of ['width','height'])if(changes[key]!==undefined)instance[key]=Math.max(1,Math.round(changes[key]));
       if(changes.name!==undefined)instance.name=changes.name.trim();
     }
     p.revision++; this.bumpTargets(id,target.members.map(member=>member.id)); return copy(p);

@@ -4,7 +4,7 @@ import {dirname,join} from 'node:path';
 import {imageLimit,localPath,readSource,textLimit,validId} from './canvas-sources.js';
 import {observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {describePageLayout} from './page-export.js';
-import {pngSize} from './png.js';
+import {componentPng,pngSize} from './png.js';
 import {adaptationBasis} from './adaptation-layout.js';
 import {createArtRevisions} from './batch-workbench-art-revisions.js';
 
@@ -100,17 +100,19 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
     missing.push({...issue,reason:cause.message});
     continue;
    }
-   const {bytes,asset}=delivery,componentId=stableId(projectId,member.englishName),versionId=stableId(componentId,asset.id);
+   const {asset}=delivery,{bytes,sha256,width,height}=componentPng(delivery.bytes,asset.sha256);
+   const componentId=stableId(projectId,member.englishName);
+   const versionId=stableId(componentId,asset.id,...(sha256===asset.sha256?[]:[sha256]));
    const row=Object.fromEntries(rowFields.map(key=>[key,member[key]]));
    const {artifactId=asset.id,recordPath,requestId,attemptId,sourceVersionId,sourceSha256,listSha256}=asset;
    components.push({id:componentId,name:member.name});
-   versions.push({id:versionId,componentId,createdAt:adopted.review.reviewedAt,mime:'image/png',sha256:asset.sha256,
-    ...pngSize(bytes),originalFile:`assets/${versionId}.png`,canvasDelivery:{pageId,revisionId:page.listEntryId,
+   versions.push({id:versionId,componentId,createdAt:adopted.review.reviewedAt,mime:'image/png',sha256,
+    width,height,originalFile:`assets/${versionId}.png`,canvasDelivery:{pageId,revisionId:page.listEntryId,
      row,artifactId,recordPath,requestId,attemptId,sourceVersionId,sourceSha256,listSha256,sha256:asset.sha256}});
    assets.set(versionId,bytes);
    const referenceBBox=observation.referenceBBox;
    ordered.push({z:index,layer:{id:stableId(projectId,'image',member.englishName),name:member.name,type:'image',componentId,versionId,
-    ...observedPlacement(referenceBBox,conversion),canvasPlacement:{referenceBBox,sourceVersionId},
+    ...observedPlacement(referenceBBox,conversion,{integerSize:true}),canvasPlacement:{referenceBBox,sourceVersionId},
     restorationMember:{id:member.id,key:member.englishName},restorationRank:index}});
   }
   for(const [index,text] of page.ordinaryTexts.entries())

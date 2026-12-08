@@ -101,7 +101,12 @@ export async function planAssembly(service,id,input){
  if(input.sourceReferenceId!==b.source.id||input.sourceSha256!==b.source.sha256||typeof input.evidence!=='string'||!input.evidence.trim())fail(service,'布局必须指向冻结视觉依据并记录观察来源');
  if(!Array.isArray(input.images)||!Array.isArray(input.texts))fail(service,'布局须分别列出图片和普通文字');
  const keys=new Set();
- const images=input.images.map(m=>{if(!b.members.some(n=>n.componentId===m.componentId)||keys.has(m.componentId))fail(service,'布局图片归属无效');keys.add(m.componentId);return {...copy(m),placement:bounds(service,m.placement)};});
+ const images=input.images.map(m=>{
+  if(!b.members.some(n=>n.componentId===m.componentId)||keys.has(m.componentId))fail(service,'布局图片归属无效');
+  keys.add(m.componentId);
+  const placement=bounds(service,m.placement);
+  return {...copy(m),placement:{...placement,width:Math.max(1,Math.round(placement.width)),height:Math.max(1,Math.round(placement.height))}};
+ });
  const texts=input.texts.map(m=>{const text=b.texts.find(n=>n.textRef===m.textRef);if(!text||keys.has(m.textRef))fail(service,'文字须使用本清单稳定归属');keys.add(m.textRef);service.validateText({content:text.content,role:text.classification==='variable'?'value':'ordinary',style:m.style});return {...copy(m),placement:bounds(service,m.placement)};});
  assertIndependentTexts(service,textAssociations(b,page,texts));
  for(const m of [...images,...texts])if(!Number.isFinite(m.z)||typeof m.evidence!=='string'||!m.evidence.trim())fail(service,'每个布局成员须记录层级和观察依据');

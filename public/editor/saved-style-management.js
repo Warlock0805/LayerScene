@@ -106,7 +106,8 @@ export function initSavedStyleManagement({ root, getProject, getPage, api, catal
   catalog.onChange(()=>{if(opened)renderChoices();});
   return {
     pages: {save: create, library},
-    async open({candidateId: requestedId} = {}) {
+    async open({candidateId: requestedId,useLabel} = {}) {
+      use.textContent = useLabel ?? '在界面创作中选用此风格';
       const project = getProject(), page = getPage(), state = visualPageState(project, page.id);
       session++; opened = true; projectId = project.id; pageId = page.id; resultId = requestedId;
       notice.textContent = ''; selection.replaceChildren();

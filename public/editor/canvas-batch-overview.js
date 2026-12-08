@@ -156,18 +156,20 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,getExpo
   pendingItems.replaceChildren();
   selectedPending=[];
   for(const [index,item] of pending.entries()){
-   const row=message(pendingItems,'li',`${item.relativePath}${item.sha256?` · SHA-256 ${item.sha256}`:` · ${availabilityLabels[item.availability]}`}`);
+   const caption=`${item.relativePath}${item.sha256?` · SHA-256 ${item.sha256}`:` · ${availabilityLabels[item.availability]}`}`;
+   const row=message(pendingItems,'li');
    row.dataset.relativePath=item.relativePath;
-   if(result.projectId&&status==='completed'&&item.sha256){
-    if(source.kind==='folder'){
-     const check=document.createElement('input');check.type='checkbox';check.checked=false;check.setAttribute('aria-label','纳入 '+item.relativePath);
-     const state=document.createElement('input');state.type='text';state.maxLength=120;state.placeholder='业务状态（可选）';state.setAttribute('aria-label',item.relativePath+' 的业务状态');
-     check.onchange=refreshPending;row.append(check,state);selectedPending.push({item,check,state});
-    }
-    if(!result.relocationId){
-     const button=message(row,'button','核对导入');button.type='button';button.id='canvas-batch-pending-import-'+index;
-     button.onclick=()=>openSource(result.projectId,result.pageId,item.filePath,{item,directory:source.directory,recursive:result.scopeRecursive??source.recursive});
-    }
+   const available=result.projectId&&status==='completed'&&item.sha256;
+   if(available&&source.kind==='folder'){
+    const label=message(row,'label'),check=message(label,'input');
+    check.type='checkbox';check.checked=false;check.setAttribute('aria-label','纳入 '+item.relativePath);check.onchange=refreshPending;
+    message(label,'span',caption);
+    const state=message(row,'input');state.type='text';state.maxLength=120;state.placeholder='业务状态（可选）';state.setAttribute('aria-label',item.relativePath+' 的业务状态');
+    selectedPending.push({item,check,state});
+   }else row.textContent=caption;
+   if(available&&!result.relocationId){
+    const button=message(row,'button','核对导入');button.type='button';button.id='canvas-batch-pending-import-'+index;
+    button.onclick=()=>openSource(result.projectId,result.pageId,item.filePath,{item,directory:source.directory,recursive:result.scopeRecursive??source.recursive});
    }
   }
   includeSelected.hidden=!selectedPending.length;

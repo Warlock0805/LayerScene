@@ -217,6 +217,21 @@ test('工程筛出待确认页并只采用实际勾选的两个正式图版',asy
  assert.equal(reopened.$('#project-screen-review').open,false);
  const adopted=original.pages.find(page=>page.pageId===f.pageId).selection;
  assert.equal(reopened.location.searchParams.get('componentSource'),adopted.id);
+
+ const originalPage=(await f.ok(base)).pages.find(page=>page.id===f.otherPageId);
+ const otherAdopted=original.pages.find(page=>page.pageId===f.otherPageId).selection;
+ const otherView=await openEditorPage({origin:`${f.origin}/?canvas=${randomUUID()}&projectId=${f.projectId}&pageId=${f.otherPageId}`,projectId:f.projectId});
+ t.after(()=>otherView.dispose());
+ const adoptedPreview=otherView.$('#page-adopted-preview');
+ assert.ok(adoptedPreview,'只有原图的已采用界面应在画布直接显示采用版');
+ assert.match(otherView.$('#page-source-summary').textContent,/已采用整图预览/);
+ assert.equal(sha256(await f.ok(adoptedPreview.src)),otherAdopted.sha256);
+ await otherView.click('#page-adopted-preview-toggle');
+ assert.equal(otherView.$('#page-adopted-preview'),null);
+ assert.ok(otherView.$('#page-source-preview')||otherView.$('#stage').querySelector('.instance'));
+ await otherView.click('#page-adopted-preview-toggle');
+ assert.ok(otherView.$('#page-adopted-preview'));
+ assert.deepEqual((await f.ok(base)).pages.find(page=>page.id===f.otherPageId),originalPage);
  const observation='/api/canvas/component-observation';
  const {filePath,target}=await f.ok(observation+'/prepare',{projectId:f.projectId,pageId:f.pageId,sourceVersionId:adopted.id});
  const listPath=join(dirname(filePath),basename(filePath,'.png')+'(组件列表).md');

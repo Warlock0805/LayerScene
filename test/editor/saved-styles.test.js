@@ -49,6 +49,96 @@ async function selected(f){
 }
 const rules={palette:'暖金与木棕',shape:'圆角厚边框',material:'木材磨砂'};
 
+test('换风格入口用已保存风格核对所选文件夹，生成总览前后都不自动派发',async t=>{
+ const f=await fixture(t),source=await selected(f),candidate=source.visualDrafts.candidates[0];
+ const {value:{style}}=await f.call(f.base+'/save-style',{operationId:'folder-style',pageId:source.pages[0].id,candidateId:candidate.id,name:'已保存的木质风格',rules});
+ const target=(await f.call('/api/projects',{name:'待换风格的工程',width:512,height:512})).value,base='/api/projects/'+target.id;
+ const page=await openEditorPage({origin:f.origin,projectId:target.id}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#project-restyle-button');
+ $('#batch-import-folder').files=[['首页.png',f.png],['设置.png',labeledPng(f.png,'settings')]].map(([name,png])=>({name,size:png.length,png:png.toString('base64'),webkitRelativePath:'界面/'+name}));
+ await $('#batch-import-folder').onchange();await page.click('#batch-import-submit');
+ assert.equal($('#batch-visual-review').disabled,true);
+ await page.click('#batch-visual-restyle-saved-option');
+ const dialog=$('#batch-visual-restyle-source-dialog');
+ assert.equal(dialog.open,true,'点击用已保存风格后，选择界面仍在弹窗内');
+ assert.equal(dialog.getAttribute('aria-labelledby'),'batch-visual-restyle-saved-title');
+ const picker=$('#batch-visual-restyle-saved-style'),apply=$('#batch-visual-restyle-saved-apply');
+ assert.equal(page.document.activeElement,picker);
+ assert.equal(apply.disabled,true);
+ picker.value=style.id;await picker.onchange();
+ assert.equal(apply.disabled,false);
+ assert.equal($('#batch-visual-review').disabled,true);
+ assert.ok($('#batch-visual-restyle-saved-preview').querySelector('img'));
+ await page.click('#batch-visual-restyle-saved-back');
+ assert.equal(dialog.getAttribute('aria-labelledby'),'batch-visual-restyle-source-title');
+ await page.click('#batch-visual-restyle-saved-option');
+ assert.equal(picker.value,'');
+ picker.value=style.id;await picker.onchange();
+ await page.click('#batch-visual-restyle-saved-apply');
+ assert.equal(dialog.open,false);
+ assert.equal($('#batch-visual-saved-style').value,style.id);
+ assert.equal($('#batch-visual-review').disabled,false);
+ await page.click('#batch-visual-review');
+ const {batchVisualCreation:{batches:[batch]}}=(await f.call(base)).value;
+ const [review]=batch.reviews;
+ assert.equal(review.phase,'saved-style');assert.equal(review.members.length,2);
+ assert.ok(review.members.every(item=>item.input.savedStyleId===style.id));
+ assert.equal(review.confirmedAt,undefined);assert.equal(f.envelopes.length,1);
+});
+
+test('文字试样使用独立页面，保存的风格可返回原文件夹批次',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#project-restyle-button');
+ $('#batch-import-folder').files=[['首页.png',f.png],['设置.png',labeledPng(f.png,'settings')]].map(([name,png])=>({name,size:png.length,png:png.toString('base64'),webkitRelativePath:'界面/'+name}));
+ await $('#batch-import-folder').onchange();await page.click('#batch-import-submit');
+ await page.click('#batch-visual-restyle-saved-option');
+ assert.equal($('#batch-visual-restyle-saved-apply').disabled,true);
+ assert.match($('#batch-visual-restyle-saved-empty').textContent,/暂无可用/);
+ await page.click('#batch-visual-restyle-saved-back');
+ await page.click('#batch-visual-restyle-text-option');
+ assert.equal($('#batch-visual-restyle-source-dialog').open,false);
+ assert.equal($('#visual-drafts').hidden,false);
+ assert.equal($('#visual-source-mode').value,'text');
+ assert.equal($('#visual-back').textContent,'返回换风格批次');
+ assert.match($('#visual-functions').value,/主次按钮/);
+ const project=(await f.call(f.base)).value,batch=project.imageImport.batches[0],sample=project.pages.find(page=>page.name==='风格试样');
+ assert.ok(sample);assert.ok(!batch.items.some(item=>item.pageId===sample.id));
+ assert.equal(f.envelopes.length,0);
+ await page.click('#visual-back');
+ assert.equal($('#batch-visual-creation').hidden,false);
+ await page.click('#batch-visual-restyle-source');await page.click('#batch-visual-restyle-text-option');
+ assert.deepEqual((await f.call(f.base)).value.pages.filter(page=>page.name==='风格试样').map(page=>page.id),[sample.id]);
+ assert.equal(f.envelopes.length,0);
+
+ const e=await submit(f,sample.id,{width:sample.width,height:sample.height,functions:'标题、面板与按钮',visualRequirements:'暖色木质风格'});
+ await claim(f,e);
+ const raw=Buffer.from(JSON.stringify({png:f.png.toString('base64')})),c=e.context;
+ await writeFile(c.storage.rawResultPath,raw);
+ assert.equal((await callback(f,e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/png',encoding:'base64',sha256:hash(f.png)}})).status,200);
+ const {visualDrafts}= (await f.call(f.base)).value;
+ const candidate=visualDrafts.candidates.find(candidate=>candidate.requestId===e.requestId);
+ assert.ok(candidate);
+ assert.equal((await f.call(f.base+'/select-visual',{pageId:sample.id,candidateId:candidate.id,review:comparisonReview(candidate),inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'受控用户明确选择'})).status,200);
+ await page.poll();await page.click('#visual-step-execution');
+ assert.equal($('#visual-save-as-style').hidden,false);
+ await page.click('#visual-save-as-style');
+ $('#saved-style-name').value='暖色木质试样';
+ for(const [key,value] of Object.entries(rules))$('#saved-style-'+key).value=value;
+ await page.click('#saved-style-save');
+ const {styles:[style]}=(await f.call('/api/global-styles')).value;
+ assert.equal(style.source.pageId,sample.id);
+ assert.equal($('#saved-style-use').textContent,'将所选风格用于这批界面');
+ await page.click('#saved-style-use');
+ assert.equal($('#batch-visual-creation').hidden,false);
+ assert.equal($('#batch-visual-saved-style').value,style.id);
+ await page.click('#batch-visual-review');
+ const [review]=(await f.call(f.base)).value.batchVisualCreation.batches.find(b=>b.batchId===batch.id).reviews;
+ assert.deepEqual(review.plannedItemIds,batch.items.map(item=>item.id));
+ assert.ok(review.members.every(member=>member.input.savedStyleId===style.id));
+ assert.equal(review.confirmedAt,undefined);assert.equal(f.envelopes.length,1);
+});
+
 test('风格名称沿用修订链中的风格依据，优先采用更明确的当前风格',()=>{
  const initial={id:'initial',attemptId:'initial',requestId:'first-request'},next={id:'next',attemptId:'next',requestId:'second-request'};
  const current={id:'current',attemptId:'current'},styleRef=name=>({purpose:'style',reference:{name}});

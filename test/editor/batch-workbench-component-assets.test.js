@@ -12,6 +12,7 @@ import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {delay,openIsolatedEdge} from '../../test-support/isolated-edge.js';
+import {pngCoverage} from '../../src/editor/png.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const exec=promisify(execFile);
@@ -300,7 +301,9 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(new Set(imageLayers.map(layer=>layer.componentId)).size,3);
  assert.equal(new Set(imageLayers.map(layer=>layer.versionId)).size,3);
  assert.equal((await f.ok(reviewUrl)).restoration.versions.length,1);
- assert.deepEqual(await f.ok(projectPath+'/assets/'+generatedPage.instances[0].versionId),png);
+ const savedComponent=await f.ok(projectPath+'/assets/'+generatedPage.instances[0].versionId);
+ assert.deepEqual(pngCoverage(savedComponent),{width:144,height:80,alphaBounds:[0,0,144,80]});
+ assert.ok(imageLayers.every(layer=>Number.isInteger(layer.width)&&Number.isInteger(layer.height)));
  const projectReview=projectPath+'/pages/'+pageId+'/restoration';
  const {currentVersionId}=await f.ok(projectReview);
  const generatedReview=await f.ok(projectReview+'/versions/'+currentVersionId);
@@ -319,7 +322,7 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
   [layer.z,layer.style.fontFamily,layer.style.fontSize,layer.style.color,layer.style.textAlign,layer.style.fontWeight]),[
   [3,'serif',12,'#a45124','center',700],[4,'monospace',14,'#174526','right',900]
  ]);
- assert.deepEqual(await f.ok(generatedReview.assets[0].url),png);
+ assert.deepEqual(await f.ok(generatedReview.assets[0].url),savedComponent);
  const adaptation=await f.ok(projectReview+'/versions/'+currentVersionId+'/adaptation'),previews=[];
  for(const view of adaptation.viewports)previews.push(await f.ok(projectReview+'/adaptation/preview',{
   versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,viewportId:view.id,

@@ -1076,7 +1076,10 @@ test('已有工程导入目录前冻结指定状态和图版，新增目录图�
  assert.deepEqual(pending.map(item=>item.relativePath),['后加.png']);
  assert.equal((await f.call('/api/projects/'+f.p.id)).pages.length,3);
  assert.equal(page.$('#canvas-batch-pending').hidden,false);
- assert.ok([...page.$('#canvas-batch-pending-items').children].some(item=>item.textContent.includes('后加.png')));
+ const lateRow=[...page.$('#canvas-batch-pending-items').children].find(item=>item.dataset.relativePath==='后加.png');
+ const lateChoice=lateRow.querySelector('label');
+ assert.equal(lateChoice.children[0].type,'checkbox');
+ assert.match(lateChoice.children[1].textContent,/后加\.png/);
  await page.click('#canvas-batch-close');
  await page.click('#canvas-batch-button');
  assert.equal(page.$('#canvas-batch-pending').hidden,false);

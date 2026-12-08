@@ -6,6 +6,7 @@ import {dirname,join,relative,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual,promisify} from 'node:util';
 import {componentProductionListPath} from './canvas-component-observation.js';
+import {componentPng} from './png.js';
 import {imageLimit,readSource,sourceDirectory,textLimit,validId} from './canvas-sources.js';
 
 const exec=promisify(execFile);
@@ -267,14 +268,14 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
   return {runs:all.filter(item=>item.target.sourceVersionId===sourceVersionId&&item.target.revisionId===componentRevision)
    .sort((a,b)=>a.registeredAt.localeCompare(b.registeredAt))};
  }
- async function image({requestId,artifactId}){
+ async function image({requestId,artifactId,trim}){
   const name=await locate(requestId);
   const record=name&&await readRecord(name);
   const artifact=record?.members.flatMap(member=>member.artifacts).find(item=>item.id===artifactId);
   if(!artifact)throw service.editError('未找到原请求的 PNG 记录。',404);
   const bytes=await readSource(service,artifact.path,imageLimit,record.materialsRoot??record.outputDirectory);
   if(sha(bytes)!==artifact.sha256)throw unavailable('PNG 原字节已变化，请沿原制作记录核对。');
-  return bytes;
+  return trim==='1'&&artifact.kind==='qualified'?componentPng(bytes,artifact.sha256).bytes:bytes;
  }
  async function delivery({projectId,pageId,sourceVersionId,revisionId,requestId,artifactId},checked){
   if(!checked.has(requestId))checked.set(requestId,sync({requestId}));

@@ -11,6 +11,7 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
+import {pngCoverage} from '../../src/editor/png.js';
 
 const run=promisify(execFile);
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -287,7 +288,9 @@ test('原 skill 在同级权威清单修订后仍沿原图片、确认和清单�
  const assembled=await f.ok('/api/canvas/assembly/apply',{projectId:f.projectId,pageId:f.pageId,sourceVersionId:linked.sourceVersionId,
   revisionId:linked.revisionId,revision:project.revision,operationId:randomUUID(),position:{x:7,y:8},selected:[{requestId:run.requestId,artifactId:artifact.id}]});
  const versionId=assembled.project.pages[0].instances.at(-1).versionId;
- assert.deepEqual(await f.ok('/api/projects/'+f.projectId+'/assets/'+versionId),await readFile(artifact.path));
+ const delivered=await f.ok('/api/projects/'+f.projectId+'/assets/'+versionId);
+ assert.deepEqual(pngCoverage(delivered),{width:30,height:22,alphaBounds:[0,0,30,22]});
+ assert.equal(assembled.project.versions.find(version=>version.id===versionId).canvasDelivery.sha256,sha(await readFile(artifact.path)));
 });
 
 test('旧确认路径被修订后，回接保留原契约并仅报告同一修订的可信备份',async t=>{
@@ -393,15 +396,20 @@ test('原 skill 的失败候选保留观察原因和 PNG',async t=>{
  assert.deepEqual(await f.ok('/api/projects/'+f.projectId),before);
 });
 
-test('合格卡按实际观察预览后才写入原界面，保存的原 PNG 可独立导出',async t=>{
+test('合格组件按有效像素裁边并以整数宽高装配，原审核 PNG 可追溯',async t=>{
  const f=await fixture(t),{requestId}=await f.start(),base='/api/projects/'+f.projectId;
  for(const action of qualifiedActions)await f.workflow(action);
  const {members:[member]}=await f.plugin({action:'sync',requestId});
  const artifact=member.artifacts.find(item=>item.kind==='qualified'),bytes=await readFile(artifact.path);
  const scope={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.canvas.searchParams.get('componentSource'),revisionId:f.revisionId};
- const initial=await f.ok(base),input={...scope,revision:initial.revision,selected:[{requestId,artifactId:artifact.id}]};
+ const before=await f.ok(base);
+ const initial=await f.ok(base+'/resize-page',{pageId:f.pageId,width:83,height:77,expectedRevision:before.revision});
+ const input={...scope,revision:initial.revision,selected:[{requestId,artifactId:artifact.id}]};
  const preview=await f.ok('/api/canvas/assembly/preview',input);
- assert.deepEqual(preview.entries.map(({name,x,y,width,height})=>({name,x,y,width,height})),[{name:'签到底板',x:4,y:3,width:30,height:22}]);
+ assert.deepEqual(preview.entries.map(({name,x,y,width,height})=>({name,x,y,width,height})),[{name:'签到底板',x:4.15,y:10.49,width:31,height:23}]);
+ const tight=await f.ok(preview.entries[0].imageUrl);
+ assert.deepEqual(pngCoverage(tight),{width:30,height:22,alphaBounds:[0,0,30,22]});
+ assert.deepEqual(await f.ok(artifact.imageUrl),bytes);
  assert.deepEqual(preview.pending,[]);
  assert.deepEqual((await f.ok(base)).pages[0].instances,initial.pages[0].instances);
  const apply={...input,previewDigest:preview.digest,operationId:randomUUID()};
@@ -412,15 +420,17 @@ test('合格卡按实际观察预览后才写入原界面，保存的原 PNG 可
  const version=placed.project.versions.find(value=>value.id===layer.versionId);
  assert.equal(version.canvasDelivery.sourceVersionId,scope.sourceVersionId);
  assert.equal(version.canvasDelivery.attemptId,artifact.attemptId);
- assert.equal(version.sha256,sha(bytes));
+ assert.equal(version.canvasDelivery.sha256,sha(bytes));
+ assert.equal(version.sha256,sha(tight));
+ assert.deepEqual([layer.width,layer.height],[31,23]);
  await rm(f.outputDirectory,{recursive:true});
  const reopened=await f.ok(base+'/open',{});
- assert.deepEqual(await f.ok(base+'/assets/'+layer.versionId),bytes);
+ assert.deepEqual(await f.ok(base+'/assets/'+layer.versionId),tight);
  const snapshot=await f.ok(base+'/prepare-export',{pageId:f.pageId,revision:reopened.revision});
  assert.equal(snapshot.layout.layers.at(-1).asset,'assets/sign-in-panel.png');
  assert.equal(snapshot.layout.layers.at(-1).quality,'qualified');
- const exported=await f.ok(base+'/finish-export',{exportId:snapshot.id,png:f.bytes.toString('base64'),fonts:[]});
- assert.deepEqual(await f.ok(base+'/exports/'+exported.id+'/assets/sign-in-panel.png'),bytes);
+ const exported=await f.ok(base+'/finish-export',{exportId:snapshot.id,png:solidPng(83,77).toString('base64'),fonts:[]});
+ assert.deepEqual(await f.ok(base+'/exports/'+exported.id+'/assets/sign-in-panel.png'),tight);
  assert.equal((await f.ok(base+'/exports/'+exported.id+'/layout.json')).layers.at(-1).versionId,layer.versionId);
 });
 
@@ -471,7 +481,7 @@ test('右侧合格卡可预览、确认和手动拖放，再从正常入口编�
  await page.click('#canvas-observation-close');
  const properties=$('#properties-form');
  properties.elements.name.value='签到底板 · 显示名';
- properties.elements.width.value='25';properties.elements.x.value='15';
+ properties.elements.width.value='25.4';properties.elements.x.value='15';
  properties.onsubmit({target:properties,preventDefault(){}});
  await page.idle();
  await page.click('#add-text');
@@ -499,7 +509,7 @@ test('右侧合格卡可预览、确认和手动拖放，再从正常入口编�
  assert.match($('#library-version-'+dropped.versionId).querySelector('.library-usage').textContent,/已采用合格 PNG/);
 });
 
-test('缺少观察位置的合格卡待手动放置，两个同名版本分别导出原 PNG',async t=>{
+test('缺少观察位置的合格卡待手动放置，两个同名版本分别导出裁边 PNG',async t=>{
  const f=await fixture(t,{observations:[]}),base='/api/projects/'+f.projectId;
  const versions=[];
  for(const output of [f.outputDirectory,join(f.root,'签到返修切图')]){
@@ -528,11 +538,19 @@ test('缺少观察位置的合格卡待手动放置，两个同名版本分别�
  assert.deepEqual(layers.map(({asset,x,y})=>[asset,x,y]),[['assets/sign-in-panel.png',7,10],['assets/sign-in-panel-2.png',11,21]]);
  assert.notEqual(layers[0].versionId,layers[1].versionId);
  assert.equal(layers[0].componentId,layers[1].componentId);
- assert.deepEqual(snapshot.assets.slice(-2).map(asset=>Buffer.from(asset.png,'base64')),versions.map(value=>value.bytes));
+ const assets=snapshot.assets.slice(-2).map(asset=>Buffer.from(asset.png,'base64'));
+ assert.notDeepEqual(assets[0],assets[1]);
+ for(const [index,bytes] of assets.entries()){
+  assert.deepEqual(pngCoverage(bytes),{width:30,height:22,alphaBounds:[0,0,30,22]});
+  const version=project.versions.find(record=>record.id===layers[index].versionId);
+  assert.equal(version.canvasDelivery.sha256,sha(versions[index].bytes));
+  assert.equal(version.sha256,sha(bytes));
+ }
+ assert.deepEqual(layers.map(({width,height})=>[width,height]),[[30,22],[30,22]]);
  const reordered=await f.ok(base+'/layers',{action:'lower',pageId:f.pageId,ids:[layers[1].id]});
  const next=await f.ok(base+'/prepare-export',{pageId:f.pageId,revision:reordered.revision});
  assert.deepEqual(next.layout.layers.slice(-2).map(layer=>layer.asset),['assets/sign-in-panel-2.png','assets/sign-in-panel.png']);
  const {id}=await f.ok(base+'/finish-export',{exportId:next.id,png:f.bytes.toString('base64'),fonts:[]});
  for(const [index,path] of ['sign-in-panel.png','sign-in-panel-2.png'].entries())
-  assert.deepEqual(await f.ok(base+'/exports/'+id+'/assets/'+path),versions[index].bytes);
+  assert.deepEqual(await f.ok(base+'/exports/'+id+'/assets/'+path),assets[index]);
 });

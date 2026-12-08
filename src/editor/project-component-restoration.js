@@ -5,7 +5,7 @@ import {imageLimit,readSource,textLimit,validId} from './canvas-sources.js';
 import {selectedProjectLayout,storeVerifiedProjectFile} from './project-batch-attachments.js';
 import {restorationTextLayer,stableId} from './batch-workbench-layout.js';
 import {observedPlacement,sourceToCanvas} from './canvas-assembly.js';
-import {pngSize} from './png.js';
+import {componentPng,pngSize} from './png.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const pngDigest=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
@@ -224,7 +224,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     const recorded=version.members.find(member=>member.id===row.id);
     if(!referenceBBox||JSON.stringify(referenceBBox)===JSON.stringify(recorded.box))continue;
     const layer=result.layout.instances.find(layer=>layer.restorationMember?.key===row.englishName);
-    if(layer)Object.assign(layer,observedPlacement(referenceBBox,conversion),
+    if(layer)Object.assign(layer,observedPlacement(referenceBBox,conversion,{integerSize:true}),
      {canvasPlacement:{referenceBBox,sourceVersionId:source.id}});
    }
    return result;
@@ -233,22 +233,23 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const conversion=sourceToCanvas(design,source),directory=join(service.directory(project.id),'assets');
   for(const {row,referenceBBox,sha256,artifactId,requestId,local,index,z} of selected){
    const delivery=local?null:await production.delivery({...target,revisionId:target.componentRevision,requestId,artifactId},checked);
-   const bytes=local?await assetBytes(target,sha256):await delivery.readBytes();
-   if(sha(bytes)!==sha256)throw error(`${row.id} 原审核 PNG 的摘要已变化。`);
+   const original=local?await assetBytes(target,sha256):await delivery.readBytes();
+   if(sha(original)!==sha256)throw error(`${row.id} 原审核 PNG 的摘要已变化。`);
+   const {bytes,width,height,sha256:assetSha256}=componentPng(original,sha256);
    const componentId=stableId(project.id,'canvas-component',target.pageId,source.id,row.englishName);
-   const id=stableId(componentId,target.componentRevision,artifactId,sha256);
+   const id=stableId(componentId,target.componentRevision,artifactId,sha256,...(assetSha256===sha256?[]:[assetSha256]));
    const existing=project.versions.find(value=>value.id===id);
-   if(existing&&(existing.sha256!==sha256||existing.componentId!==componentId||project.libraryTrash?.includes(id)))
+   if(existing&&(existing.sha256!==assetSha256||existing.componentId!==componentId||project.libraryTrash?.includes(id)))
     throw error(`「${row.name}」的工程素材版本待核对。`);
    await storeVerifiedProjectFile(service,directory,id+'.png',bytes);
    if(!existing){
     if(!project.components.some(component=>component.id===componentId))components.push({id:componentId,name:row.name});
-    versions.push({id,componentId,mime:'image/png',sha256,...pngSize(bytes),createdAt:local?.claimedAt??new Date().toISOString(),
-     originalFile:`assets/${id}.png`,canvasDelivery:{...(local??delivery.source),row,pageId:target.pageId,
+    versions.push({id,componentId,mime:'image/png',sha256:assetSha256,width,height,createdAt:local?.claimedAt??new Date().toISOString(),
+     originalFile:`assets/${id}.png`,canvasDelivery:{...(local??delivery.source),row,sha256,pageId:target.pageId,
       sourceVersionId:source.id,revisionId:target.componentRevision}});
    }
    ordered.push({z,layer:{id:stableId(versionId,'image',row.id),type:'image',name:row.name,versionId:id,componentId,
-    ...observedPlacement(referenceBBox,conversion),canvasPlacement:{sourceVersionId:source.id,referenceBBox},
+    ...observedPlacement(referenceBBox,conversion,{integerSize:true}),canvasPlacement:{sourceVersionId:source.id,referenceBBox},
     restorationMember:{id:row.id,key:row.englishName},restorationRank:index}});
   }
   for(const [index,text] of texts.entries()){

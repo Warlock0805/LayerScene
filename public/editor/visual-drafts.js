@@ -1142,6 +1142,10 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
    active=localStorage.getItem(key()+'-original-request');
    if(!batchResult()&&!options.productionIntent)try{resumedDraft=JSON.parse(localStorage.getItem(key()+'-resumed-draft')||'null');}catch{}
   }
-  message(batchResult()?'比较本图候选并保存待选版本，返回批量总览后一次明确选用。':getPage().visualDetailBranch?'独立局部修改页面已保存，请核对原视觉版本、修改范围和本页预算。':quickFlow()?'':entryMode==='screenshot'?'沿用主工作区的当前图片，填写本次风格、布局或细节修改要求。':'填写页面功能与外观，审阅整体视觉稿范围和独立预算。');await poll();
+  if(options.textStyleSample){
+   if(!previousInput&&!functions.value.trim())functions.value='展示标题、内容面板、主次按钮、图标与数字标签，用于核对配色、材质、边框和文字。';
+   requirements.placeholder='例如：暖色木质搭配圆角厚边框，突出按钮层级';
+  }else requirements.placeholder='例如：改成暖色木质，保留布局和文字；或设计包含奖励与领取按钮的新界面';
+  message(options.textStyleSample?'填写风格描述，核对样图后可保存为风格，并用于这批界面。':batchResult()?'比较本图候选并保存待选版本，返回批量总览后一次明确选用。':getPage().visualDetailBranch?'独立局部修改页面已保存，请核对原视觉版本、修改范围和本页预算。':quickFlow()?'':entryMode==='screenshot'?'沿用主工作区的当前图片，填写本次风格、布局或细节修改要求。':'填写页面功能与外观，审阅整体视觉稿范围和独立预算。');await poll();
  }};
 }

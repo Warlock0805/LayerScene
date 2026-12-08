@@ -3,7 +3,7 @@ import {mkdir,open,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {validId} from './canvas-sources.js';
-import {pngSize} from './png.js';
+import {componentPng,pngCoverage} from './png.js';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const isDigest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
@@ -14,9 +14,12 @@ export function sourceToCanvas(canvas,source){
  return {scale,offsetX:(canvas.width-source.width*scale)/2,offsetY:(canvas.height-source.height*scale)/2};
 }
 
-export function observedPlacement(box,{scale,offsetX,offsetY}){
- return {x:round(offsetX+box[0]*scale),y:round(offsetY+box[1]*scale),
-  width:Math.max(.01,round((box[2]-box[0])*scale)),height:Math.max(.01,round((box[3]-box[1])*scale)),rotation:0};
+const componentPixelSize=(width,height)=>({width:Math.max(1,Math.round(width)),height:Math.max(1,Math.round(height))});
+
+export function observedPlacement(box,{scale,offsetX,offsetY},{integerSize=false}={}){
+ const width=(box[2]-box[0])*scale,height=(box[3]-box[1])*scale;
+ const size=integerSize?componentPixelSize(width,height):{width:Math.max(.01,round(width)),height:Math.max(.01,round(height))};
+ return {x:round(offsetX+box[0]*scale),y:round(offsetY+box[1]*scale),...size,rotation:0};
 }
 
 export function createCanvasAssembly(service,observation,production){
@@ -50,15 +53,18 @@ export function createCanvasAssembly(service,observation,production){
   const checked=new Map(),deliveries=[],pending=[];
   for(const selected of input.selected){
    const value=await production.delivery({...input,...selected},checked);
-   const {row,imageUrl,readBytes}=value,size=pngSize(await readBytes());
+   const {row,imageUrl,readBytes}=value;
    const box=list.observations.find(item=>item.componentId===row.id)?.referenceBBox;
    if(!position&&!box){pending.push({...selected,name:row.name});continue;}
-   const manualScale=Math.min(1,page.width/size.width,page.height/size.height);
-   const bounds=position?{x:position.x,y:position.y,width:Math.max(.01,round(size.width*manualScale)),
-    height:Math.max(.01,round(size.height*manualScale)),rotation:0}:observedPlacement(box,sourceToCanvas(page,source));
-   const entry={...selected,name:row.name,imageUrl,...bounds,
+   const {width,height,alphaBounds}=pngCoverage(await readBytes());
+   if(!alphaBounds)throw invalid(`「${row.name}」的组件 PNG 完全透明，请核对原审核素材。`);
+   const [left,top,right,bottom]=alphaBounds,visibleWidth=right-left,visibleHeight=bottom-top;
+   const manualScale=Math.min(1,page.width/visibleWidth,page.height/visibleHeight);
+   const bounds=position?{...position,...componentPixelSize(visibleWidth*manualScale,visibleHeight*manualScale),rotation:0}:
+    observedPlacement(box,sourceToCanvas(page,source),{integerSize:true});
+   const entry={...selected,name:row.name,imageUrl:visibleWidth===width&&visibleHeight===height?imageUrl:imageUrl+'&trim=1',...bounds,
     ...(position?{}:{referenceBBox:box})};
-   deliveries.push({...value,size,entry});
+   deliveries.push({...value,entry});
   }
   assertCurrent(input,project);
   const entries=deliveries.map(item=>item.entry);
@@ -102,17 +108,17 @@ export function createCanvasAssembly(service,observation,production){
    await mkdir(assetDir,{recursive:true});
    const changes=[],createdFiles=[];
    try{
-    for(const {row,source,readBytes,size,entry} of deliveries){
+    for(const {row,source,readBytes,entry} of deliveries){
+     const {bytes,sha256,width:assetWidth,height:assetHeight}=componentPng(await readBytes(),source.sha256);
      const versions=[...project.versions,...changes.flatMap(change=>change.version?[change.version]:[])];
      const available=versions.filter(item=>item.canvasDelivery&&!project.libraryTrash?.includes(item.id));
-     const previous=available.find(item=>item.canvasDelivery.requestId===source.requestId&&item.canvasDelivery.artifactId===source.artifactId);
+     const previous=available.find(item=>item.canvasDelivery.requestId===source.requestId&&item.canvasDelivery.artifactId===source.artifactId&&item.sha256===sha256);
      const sameComponent=available.find(item=>item.canvasDelivery.pageId===pageId&&item.canvasDelivery.revisionId===source.revisionId&&item.canvasDelivery.row.id===row.id);
      const componentId=(previous??sameComponent)?.componentId??randomUUID();
      const component=previous||sameComponent?null:{id:componentId,name:row.name};
      const versionId=previous?.id??randomUUID();
      const version=previous?null:{id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',
-      sha256:source.sha256,...size,originalFile:`assets/${versionId}.png`,canvasDelivery:{...source,row}};
-     const bytes=await readBytes();
+      sha256,width:assetWidth,height:assetHeight,originalFile:`assets/${versionId}.png`,canvasDelivery:{...source,row}};
      if(version){
       const file=join(assetDir,`${version.id}.png`),handle=await open(file,'wx');
       createdFiles.push(file);

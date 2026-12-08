@@ -12,6 +12,7 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
+import {pngCoverage} from '../../src/editor/png.js';
 
 const endpoint='/api/canvas/component-batches';
 const runFile=promisify(execFile);
@@ -109,12 +110,13 @@ test('批次逐页预览实际合格 PNG，一次采用勾选界面并保存具�
  const overview=await f.layoutState();
  assert.deepEqual(overview.members.map(({status})=>status),['ready','ready','needs-attention']);
  assert.match(overview.members[2].issues[0].message,/结果待核对/);
- const previews=await Promise.all([f.preview(first),f.preview(second)]);
+ const previews=await Promise.all([f.preview(first),f.preview(second)]),previewPngs=[];
  for(const [index,preview] of previews.entries()){
   assert.equal(preview.status,'ready');
   assert.deepEqual(preview.entries.map(({x,y,width,height})=>[x,y,width,height]),[[4+index,3,30,22]]);
-  const bytes=await readFile(join(f.outputs[index].outputDirectory,'panel.png'));
-  assert.deepEqual(Buffer.from(await (await f.request(preview.entries[0].imageUrl)).arrayBuffer()),bytes);
+  const png=Buffer.from(await (await f.request(preview.entries[0].imageUrl)).arrayBuffer());
+  assert.deepEqual(pngCoverage(png),{width:30,height:22,alphaBounds:[0,0,30,22]});
+  previewPngs.push(png);
  }
  const {receipt}=await f.apply(previews);
  assert.deepEqual(receipt.members.map(({status})=>status),['adopted','adopted']);
@@ -130,7 +132,9 @@ test('批次逐页预览实际合格 PNG，一次采用勾选界面并保存具�
   assert.equal(asset.canvasDelivery.artifactId,previews[index].entries[0].artifactId);
   assert.equal(asset.canvasDelivery.pageId,member.pageId);
   const bytes=await readFile(join(f.outputs[index].outputDirectory,'panel.png'));
-  assert.deepEqual(Buffer.from(await (await f.request(path+'/assets/'+asset.id)).arrayBuffer()),bytes);
+  assert.equal(asset.canvasDelivery.sha256,sha(bytes));
+  assert.equal(asset.sha256,sha(previewPngs[index]));
+  assert.deepEqual(Buffer.from(await (await f.request(path+'/assets/'+asset.id)).arrayBuffer()),previewPngs[index]);
  }
 });
 

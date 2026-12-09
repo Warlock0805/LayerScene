@@ -2,6 +2,7 @@ import {mkdir,open,writeFile,rm} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {pageSourceImage} from './page-state.js';
+import {sourceVersions} from './canvas-component-observation.js';
 import {pngSize} from './png.js';
 import {assertVisualCandidateReviewed} from './visual-preservation.js';
 import {assertEditable} from './layer-operations.js';
@@ -49,6 +50,15 @@ export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canva
    ??page.instances.find(layer=>layer.sourceImage)
    ??page.instances.find(layer=>layer.type==='image'&&layer.versionId===(sourceRef?.source?.versionId??(source?.kind==='asset'?source.id:undefined)));
   const replacing=canvasAction==='replace',existing=replacing?original:undefined;
+  let previousOriginal;
+  if(replacing){
+   const {originalSourceId,sources}=sourceVersions(project,pageId);
+   const previous=sources.find(item=>item.id===originalSourceId);
+   if(previous){
+    const {id,name,sha256}=previous;
+    previousOriginal={id,name,sha256};
+   }
+  }
   const pageName=!source&&(page.nameAutomatic??/^页面\s*\d+$/.test(page.name))?name.replace(/\.png$/i,'').trim():undefined;
   if(existing)assertEditable(page,[existing],service.errorClass);
   const legacyPreview=!replacing&&!page.instances.length&&sourceRef;
@@ -92,7 +102,7 @@ export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canva
    }
    await write(join(service.directory(id),incoming.version.originalFile),bytes);changes.push(incoming);
    validate();
-   const next=await service.save(id,{pageSourceEdit:{pageId,reference,replacement,changes,replaceId:existing?.id,asBackground:replacing&&!existing,pageName,canvasSize},validate});
+   const next=await service.save(id,{pageSourceEdit:{pageId,reference,replacement,previousOriginal,changes,replaceId:existing?.id,asBackground:replacing&&!existing,pageName,canvasSize},validate});
    return {project:next,referenceId:reference?.id??sourceRef?.id,instanceId:incoming.instance.id};
   }catch(error){
    await Promise.all(files.map(file=>rm(file,{force:true}).catch(()=>{})));throw error;

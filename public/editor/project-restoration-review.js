@@ -2,7 +2,15 @@ import {createBatchAdaptationPanel} from './batch-workbench-adaptation.js';
 import {createArtRevisionPanel} from './batch-workbench-art-revisions.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
-import {observePageFonts} from './text-renderer.js';
+import {fontAvailable} from './text-renderer.js';
+
+export async function observePageFonts(layout){
+ await document.fonts?.ready;
+ return layout.layers.filter(layer=>layer.type==='text').map(({id,style:{fontFamily}})=>({
+  instanceId:id,fontFamily,available:fontAvailable(fontFamily),
+ }));
+}
+
 
 export function initProjectRestorationReview({root,request,token,getProject,getPage,onSaved,onLocate,onStatus}){
  const element=(tag,text,className)=>{

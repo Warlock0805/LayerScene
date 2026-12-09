@@ -1,7 +1,7 @@
 import {adaptedLayoutSnapshot} from './batch-workbench-adaptation.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
-import {observePageFonts} from './text-renderer.js';
+import {observePageFonts} from './project-restoration-review.js';
 
 export function initProjectDelivery({dialog,trigger,request,token,getProject,getPage,canOpen,onDelivered}){
  const field=name=>dialog.querySelector('#project-delivery-'+name);

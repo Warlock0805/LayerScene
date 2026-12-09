@@ -2,8 +2,10 @@ import { renderTextMarkup } from './text-renderer.js';
 
 // SVG foreignObject delegates text shaping, wrapping and image transforms to the browser.
 // Embedded source PNGs belong to the frozen snapshot, not the live canvas or comparison view.
-async function drawExportCanvas(snapshot){
+async function drawExportCanvas(snapshot,{maxEdge}={}){
  const {layout,assets}=snapshot;
+ const scale=maxEdge?Math.min(1,maxEdge/Math.max(layout.width,layout.height)):1;
+ const width=Math.max(1,Math.round(layout.width*scale)),height=Math.max(1,Math.round(layout.height*scale));
  await document.fonts?.ready;
  const layers=layout.layers.filter(l=>l.effectiveVisible).map(layer=>{
   const clip=layer.clip?`clip-path:inset(${layer.clip.y}px ${layer.width-layer.clip.x-layer.clip.width}px ${layer.height-layer.clip.y-layer.clip.height}px ${layer.clip.x}px);`:'';
@@ -15,15 +17,15 @@ async function drawExportCanvas(snapshot){
   }
   return `<div style="${position}">${renderTextMarkup(layer)}</div>`;
  }).join('');
- const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${layout.width}px;height:${layout.height}px;overflow:hidden;color-scheme:normal">${layers}</div></foreignObject></svg>`;
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${layout.width} ${layout.height}" preserveAspectRatio="none"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${layout.width}px;height:${layout.height}px;overflow:hidden;color-scheme:normal">${layers}</div></foreignObject></svg>`;
  const image=new Image();image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await image.decode();
- const canvas=document.createElement('canvas');canvas.width=layout.width;canvas.height=layout.height;
+ const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
  const context=canvas.getContext('2d');if(!context)throw new Error('浏览器无法绘制导出图片，请重新打开编辑器后重试。');
  context.drawImage(image,0,0);return canvas;
 }
 
-export async function renderPagePreview(snapshot){
- const canvas=await drawExportCanvas(snapshot);
+export async function renderPagePreview(snapshot,options){
+ const canvas=await drawExportCanvas(snapshot,options);
  return canvas.toDataURL('image/png').split(',')[1];
 }
 

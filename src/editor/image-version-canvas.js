@@ -57,9 +57,10 @@ export function imageVersionCanvas(project,pageId){
   }
  }
 
+ const recordedSources=new Map(nodes);
  for(const node of stored?.nodes??[])nodes.set(node.id,{...node});
  for(const [id,input] of recordedInputs){
-  const node=nodes.get(id),parent=nodes.get(aliases.get(input?.id)??input?.id);
+  const node=nodes.get(id),parent=recordedSources.get(aliases.get(input?.id)??input?.id);
   if(parent&&parent.id!==id&&!node.parent&&(!input.sha256||input.sha256===parent.preview.sha256)){
    node.parent={nodeId:parent.id,versionId:parent.versionId,sha256:parent.preview.sha256};
   }
@@ -67,5 +68,31 @@ export function imageVersionCanvas(project,pageId){
  const requests=(project.visualDrafts?.imageVersionEdits??[]).filter(item=>item.source.pageId===pageId)
   .map(({requestId,source,instructions,callLimit,mode,region,status,reason,attempts,createdAt})=>
    ({requestId,source,instructions,callLimit,mode,region,status,reason,attemptCount:attempts.length,createdAt}));
- return {nodes:[...nodes.values()],currentOriginalId,adoptedNodeId,requests};
+ return {nodes:[...nodes.values()],currentOriginalId,adoptedNodeId,requests,
+  layout:project.imageVersionLayouts?.[pageId]??{}};
+}
+
+export function saveImageVersionLayout(service,projectId,pageId,input){
+ return service.protectHistoryDuring(projectId,async()=>{
+  const project=await service.open(projectId,{onlyIfClosed:true});
+  service.pageFor(project,pageId);
+  const {nodeId,position,collapsed}=input??{};
+  if(!imageVersionCanvas(project,pageId).nodes.some(node=>node.id===nodeId)){
+   throw service.editError('图版已不可用，请刷新画布后重试',404);
+  }
+  const changes={};
+  if(position!==undefined){
+   if(!position||![position.x,position.y].every(value=>Number.isFinite(value)&&Math.abs(value)<=1000000)){
+    throw service.editError('图版位置无效');
+   }
+   changes.position={x:position.x,y:position.y};
+  }
+  if(collapsed!==undefined){
+   if(typeof collapsed!=='boolean')throw service.editError('图版折叠状态无效');
+   changes.collapsed=collapsed;
+  }
+  if(!Object.keys(changes).length)throw service.editError('缺少图版排列修改');
+  const saved=await service.save(projectId,{imageVersionLayout:{pageId,nodeId,changes}},project.revision);
+  return {node:saved.imageVersionLayouts[pageId][nodeId]};
+ });
 }

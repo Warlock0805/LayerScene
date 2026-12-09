@@ -33,10 +33,9 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   const adoption=imageVersionAdoption(page);
   const summary={itemId,name,businessState,versionId:adoption?.versionId??null,reviewDigest:null,confirmationId:null,
    status:'unavailable',issues:[],artIssues:[],...(adoption?{adoptedName:adoption.name}:{})};
-  if(adoption&&adoption.kind!=='layered')
-   return {...summary,issues:['已采用整图。请生成分层还原稿并明确采用。']};
-  if(!adoption&&(!instances.length||!canvasLayoutVersions?.current||canvasLayoutVersions.current==='manual'))
-   return {...summary,issues:['尚未采用可编辑还原稿。']};
+  const legacyLayout=instances.length&&canvasLayoutVersions?.current&&canvasLayoutVersions.current!=='manual';
+  if(adoption?.kind!=='layered'&&!legacyLayout)
+   return {...summary,issues:[adoption?'已采用整图。请生成分层还原稿并明确采用。':'尚未采用可编辑还原稿。']};
   const state=await available(()=>restorations.state(id,itemId));
   if(!state||state.needsSave)return {...summary,issues:['请先保存当前界面编辑。']};
   const versionId=state.currentVersionId,{confirmationId,reviewDigest}=state.adaptation;

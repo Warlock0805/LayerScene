@@ -231,8 +231,8 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
    return {project,live,page,version,createdAt:version.createdAt,needsSave:false};
   }
   const version=await frozen(project,page,createdAt);
-  const preservesLayout=version.layoutKey!=='manual'&&adoption?.componentSource?.sha256===version.source.sha256&&!!version.source.sha256;
-  return {project,live,page,version,createdAt,needsSave:!!adoption&&!preservesLayout||identify(live,active).id!==version.id};
+  const needsSave=!!adoption&&version.layoutKey==='manual'||identify(live,active).id!==version.id;
+  return {project,live,page,version,createdAt,needsSave};
  }
  async function history(id,pageId){
   const entries=await readHistory(directory(id,pageId));

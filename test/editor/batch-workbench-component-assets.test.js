@@ -359,6 +359,9 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.deepEqual(f.openedDirectories,[shipment.art.directory,shipment.program.directory,shipment.directory]);
  await originalPage.click('#project-delivery-close');
  assert.equal(originalPage.document.activeElement,originalPage.$('#canvas-delivery-receipts'));
+ await originalPage.click('#canvas-version-delivery');
+ assert.equal(originalPage.$('#canvas-version').textContent,'交付定稿 · '+confirmation.id.slice(0,8));
+ assert.equal(sha(await f.ok(originalPage.$('#canvas-version-preview').src)),previews.find(view=>view.viewportId==='design').sha256);
  const moved=join(f.root,'独立收件目录');
  await cp(shipment.directory,moved,{recursive:true});
  const readJson=async(path)=>JSON.parse(await readFile(join(moved,path),'utf8'));

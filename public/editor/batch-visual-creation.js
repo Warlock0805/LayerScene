@@ -280,7 +280,9 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   const defaultOption=el('option',placeholder);defaultOption.value='';
   select.replaceChildren(defaultOption);
   for(const style of styles){
-   const option=el('option',`${styleCatalog.optionLabel(style)} · 第 ${style.number} 版 · ${style.available?'可用':'参考图待恢复'}`);
+   const version=restyle?` · 第 ${style.number} 版`:'';
+   const availability=style.available?(restyle?' · 可用':''):' · 参考图待恢复';
+   const option=el('option',styleCatalog.optionLabel(style)+version+availability);
    option.value=style.id;option.disabled=!style.available;select.append(option);
   }
   if(id&&!selected){

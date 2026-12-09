@@ -1776,10 +1776,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname==='/api/canvas/single-image'&&req.method==='POST')return send(200,await importSingleCanvasImage(service,body));
       if(url.pathname==='/api/canvas/image-batches/prepare'&&req.method==='POST')return send(200,await canvasBatchImages.prepare(body));
-      const canvasBatchEntry=url.pathname.match(/^\/api\/canvas\/image-batches\/([^/]+)(?:\/(start|retry|relocate-preview|relocate))?$/);
+      const canvasBatchEntry=url.pathname.match(/^\/api\/canvas\/image-batches\/([^/]+)(?:\/(start|retry|progress|relocate-preview|relocate))?$/);
       if(canvasBatchEntry){
         const [,operationId,action]=canvasBatchEntry;
         if(!action&&req.method==='GET')return send(200,await canvasBatchImages.state({operationId,projectId:url.searchParams.get('projectId')}));
+        if(action==='progress'&&req.method==='GET')return send(200,canvasBatchImages.progress({operationId,projectId:url.searchParams.get('projectId')}));
+        if(action==='progress')return send(405,{error:'导入进度只支持读取'});
         if(action==='relocate-preview'&&req.method==='POST')return send(200,await canvasMaterialRelocation.preview({...body,operationId}));
         if(action==='relocate'&&req.method==='POST')return send(200,await canvasMaterialRelocation.relocate({...body,operationId}));
         if(action&&req.method==='POST')return send(200,await canvasBatchImages[action]({...body,operationId}));

@@ -305,8 +305,8 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 label:has(>input[type=checkbox]){display:flex;align-items:center;gap:8px;cursor:pointer}
 label:has(>input[type=checkbox])>input[type=checkbox]{order:-1;width:auto;margin:0;flex:none}
 .continuous-component>label:first-child:has(>input[type=checkbox]){justify-content:flex-start}
-#batch-image-import .batch-import-checkbox{width:fit-content;max-width:100%;margin:8px 0}
-#batch-image-import .batch-import-checkbox span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#batch-image-import .batch-import-checkbox,#canvas-batch-overview .batch-import-checkbox{width:fit-content;max-width:100%;margin:8px 0}
+#batch-image-import .batch-import-checkbox span,#canvas-batch-overview .batch-import-checkbox span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #batch-import-progress-box{margin:14px 0}
 #batch-import-progress{width:100%;accent-color:#a5afff}
 #batch-import-progress-label{margin:6px 0;overflow-wrap:anywhere}
@@ -315,6 +315,7 @@ label:has(>input[type=checkbox])>input[type=checkbox]{order:-1;width:auto;margin
 #batch-visual-restyle-source-status{color:#ffb6bf}
 #page-adopted-preview,#canvas-version-preview{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#18202e;user-select:none}
 .batch-import-folder-dialog>#batch-image-import{width:auto;max-height:none;overflow:visible}
+.batch-import-folder-dialog #batch-image-import>button{margin:4px 6px 4px 0}
 
 /* 工程画布 */
 #canvas-header{position:relative;z-index:23;min-height:0;gap:8px;padding:9px 12px}

@@ -182,20 +182,22 @@ test('工程筛出待确认页并只采用实际勾选的两个正式图版',asy
  const attachment=await f.ok(base+'/batch-attachments/preview',{batchId:batch.id});
  await f.ok(base+'/batch-attachments/apply',{batchId:batch.id,previewDigest:attachment.previewDigest,
   selections:attachment.rows.map(({itemId,suggestedPageId})=>({itemId,pageId:suggestedPageId}))});
- const data=await f.ok(route),open=()=>openEditorPage({origin:`${f.origin}/?canvas=${randomUUID()}&projectId=${f.projectId}&pageId=${f.pageId}`,projectId:f.projectId});
+ const open=()=>openEditorPage({origin:`${f.origin}/?canvas=${randomUUID()}&projectId=${f.projectId}&pageId=${f.pageId}`,projectId:f.projectId});
  const editor=await open();
  t.after(()=>editor.dispose());
  assert.equal((await fetch(f.origin+'/project-screen-review.js')).status,200);
  assert.ok(editor.$('#page-list').children.every(row=>row.textContent.includes('整图待确认')));
- await editor.click('#project-screen-review-selected');
- editor.$('#project-screen-review-batch').value=batch.id;
- editor.$('#project-screen-review-batch').onchange();
- for(const pageId of [f.pageId,f.otherPageId]){
-  const checkbox=editor.$('#project-screen-review-check-'+pageId);
+ const select=id=>{
+  const checkbox=editor.$('#canvas-review-select-'+id);
   checkbox.checked=true;checkbox.onchange();
-  const candidate=data.pages.find(page=>page.pageId===pageId).candidates[0];
-  editor.$('#project-screen-review-pick-'+candidate.id).onchange();
- }
+ };
+ assert.equal(editor.$('#project-screen-review-selected').hidden,true);
+ select(f.pageId);
+ assert.equal(editor.$('#project-screen-review-selected').hidden,true);
+ select(f.otherPageId);
+ assert.equal(editor.$('#project-screen-review-selected').hidden,false);
+ await editor.click('#project-screen-review-selected');
+ assert.equal(editor.$('#project-screen-review-check-'+thirdPageId),null);
  await editor.click('#project-screen-review-preview');
  assert.equal(editor.$('#project-screen-review-confirmation').querySelector('h3').textContent,'核对 2 页');
  assert.match(editor.$('#project-screen-review-confirmation').querySelector('p').textContent,/新增生图 0 次/);
@@ -406,4 +408,86 @@ test('在画布确认文字方向后可给确切候选留下返修意见并重�
  const resumed=await f.ok(style+'/begin',{explorationId,operationId:randomUUID(),promptPath:revisionPath,scope:'只调整标题字重'});
  assert.equal(resumed.current.calls.at(-1).plan.inputs.editObject.sha256,sha256(result));
  assert.equal(resumed.current.calls.at(-1).plan.inputs.revision.note,'保留石面，只加粗标题文字');
+});
+test('待审图先在原页查看，进入审核后只提交所见图版并留在采用版',async t=>{
+ const f=await fixture(t),saved=await savedSkillSample(f);
+ const batch=await f.ok('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.root,files:[{filePath:f.sourcePath}]});
+ const batchPath='/api/batch-workbench/'+batch.id,base='/api/projects/'+f.projectId,route=base+'/screen-review';
+ await f.ok(batchPath+'/restyle/bind',{mode:'reuse',manifestPath:saved.manifestPath});
+ const attachment=await f.ok(base+'/batch-attachments/preview',{batchId:batch.id});
+ await f.ok(base+'/batch-attachments/apply',{batchId:batch.id,previewDigest:attachment.previewDigest,
+  selections:[{itemId:batch.items[0].id,pageId:f.pageId}]});
+ const page=(await f.ok(route)).pages.find(row=>row.pageId===f.pageId);
+ const candidate=page.candidates.find(row=>row.sha256===saved.output.sha256);
+ const editor=await openEditorPage({origin:f.origin+'/?projectId='+f.projectId+'&pageId='+f.pageId+'&canvas='+randomUUID()});
+ t.after(()=>editor.dispose());
+ assert.equal(editor.$('#canvas-version').textContent,'原图');
+ await editor.click('#canvas-current-action');
+ assert.equal(Boolean(editor.$('#project-screen-review').open),false);
+ assert.match(editor.$('#canvas-version').textContent,/候选/);
+ assert.equal(sha256(await f.ok(editor.$('#canvas-version-preview').src)),saved.output.sha256);
+ assert.equal(editor.$('#canvas-current-action').textContent,'审核这版');
+ await editor.click('#canvas-current-action');
+ assert.equal(editor.$('#project-screen-review').open,true);
+ assert.equal(editor.$('#project-screen-review-pick-'+candidate.id).checked,true);
+ assert.equal(editor.$('#project-screen-review-note-'+page.candidates[0].id),null);
+ await editor.click('#project-screen-review-preview');
+ await editor.click('#project-screen-review-apply');
+ await editor.click('#project-screen-review-close');
+ assert.match(editor.$('#canvas-version').textContent,/已采用整图/);
+ assert.equal(sha256(await f.ok(editor.$('#page-adopted-preview').src)),saved.output.sha256);
+ const reviewed=await f.ok(route);
+ assert.equal(reviewed.pages.find(row=>row.pageId===f.pageId).selection.id,candidate.id);
+ assert.equal(reviewed.receipts.filter(row=>row.action==='adopt').length,1);
+ assert.equal(editor.$('#canvas-current-action').textContent,'拆分组件');
+ assert.match(editor.$('#canvas-stage').textContent,/分层还原稿待生成/);
+});
+
+test('多版待审从采用版先选确切图版，重开仍可按该图版返修',async t=>{
+ const f=await fixture(t),base='/api/projects/'+f.projectId,route=base+'/screen-review';
+ async function addVersion(n){
+  const bytes=solidPng(70+n,32),filePath=join(f.root,'已审核'+n+'.png');
+  await writeFile(filePath,bytes);
+  const batch=await f.ok('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.root,files:[{filePath:f.sourcePath}]});
+  const item=batch.items[0],batchPath='/api/batch-workbench/'+batch.id;
+  const {entries:[entry]}=await f.ok(batchPath+'/resume',{action:'register',kind:'visual',itemId:item.id,filePath});
+  await f.ok(batchPath+'/resume',{action:'confirm',entryId:entry.id,sha256:sha256(bytes),sourceSha256:item.version.sha256,evidence:'对照原图确认此稿'});
+  const attachment=await f.ok(base+'/batch-attachments/preview',{batchId:batch.id});
+  await f.ok(base+'/batch-attachments/apply',{batchId:batch.id,previewDigest:attachment.previewDigest,selections:[{itemId:item.id,pageId:f.pageId}]});
+  return (await f.ok(route)).pages.find(page=>page.pageId===f.pageId).candidates.find(candidate=>candidate.sha256===sha256(bytes));
+ }
+ const adopted=await addVersion(1),input={scope:{kind:'page',pageId:f.pageId},choices:[{pageId:f.pageId,candidateId:adopted.id}]};
+ const {digest}=await f.ok(route,{...input,action:'preview'});
+ await f.ok(route,{...input,action:'adopt',digest,operationId:randomUUID()});
+ const second=await addVersion(2),third=await addVersion(3),storage=new Map();
+ const origin=f.origin+'/?projectId='+f.projectId+'&pageId='+f.pageId+'&canvas='+randomUUID();
+ const editor=await openEditorPage({origin,storage});
+ t.after(()=>editor.dispose());
+ assert.equal(sha256(await f.ok(editor.$('#page-adopted-preview').src)),adopted.sha256);
+ await editor.click('#canvas-current-action');
+ assert.equal(editor.$('#canvas-version-list').open,true);
+ assert.equal(editor.$('#canvas-version-list-title').textContent,'选择待审核图版');
+ assert.deepEqual(editor.$('#canvas-version-list-items').querySelectorAll('button').map(button=>button.id).sort(),
+  [second,third].map(candidate=>'canvas-version-pick-'+candidate.id).sort());
+ assert.doesNotMatch(editor.$('#canvas-version-pick-'+second.id).textContent,/时间未登记/);
+ await editor.click('#canvas-version-pick-'+second.id);
+ assert.equal(sha256(await f.ok(editor.$('#canvas-version-preview').src)),second.sha256);
+ const reopened=await openEditorPage({origin,storage});
+ t.after(()=>reopened.dispose());
+ assert.equal(sha256(await f.ok(reopened.$('#canvas-version-preview').src)),second.sha256);
+ assert.equal(reopened.$('#canvas-current-action').textContent,'审核这版');
+ await reopened.click('#canvas-current-action');
+ const note='头部标题保持原来字号';
+ reopened.$('#project-screen-review-note-'+second.id).value=note;
+ await reopened.click('#project-screen-review-repair-'+second.id);
+ const state=await f.ok(route),page=state.pages.find(page=>page.pageId===f.pageId);
+ assert.equal(page.selection.id,adopted.id);
+ assert.equal(page.candidates.find(candidate=>candidate.id===second.id).repair.note,note);
+ assert.equal(page.candidates.find(candidate=>candidate.id===third.id).repair,null);
+ assert.match(reopened.$('#project-screen-review-status').textContent,/返修意见已保存/);
+ await reopened.click('#project-screen-review-close');
+ await reopened.click('#canvas-version-original');
+ assert.equal(sha256(await f.ok((reopened.$('#canvas-version-preview')??reopened.$('#page-source-preview')).src)),sha256(f.source));
+ await reopened.click('#canvas-version-adopted');
+ assert.equal(sha256(await f.ok(reopened.$('#page-adopted-preview').src)),adopted.sha256);
 });

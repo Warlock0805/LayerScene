@@ -55,10 +55,10 @@ async function fixture(t,sample){
  }}));
  server=opened.server;
  const {origin}=opened;
- const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const token=(await(await fetch(origin,{signal:AbortSignal.timeout(8000)})).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  async function call(path,body){
   const result=await fetch(origin+path,{method:body===undefined?'GET':'POST',
-   headers:{'content-type':'application/json','x-layerscene-token':token},body:JSON.stringify(body)});
+   headers:{'content-type':'application/json','x-layerscene-token':token},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)});
   if(!result.ok)assert.fail(JSON.stringify({path,status:result.status,response:await result.text()}));
   return result;
  }
@@ -117,7 +117,7 @@ async function fixture(t,sample){
 }
 
 function observePage(){
- const measurements={requests:[],frames:[],thumbnailLoads:{}};
+ const measurements={requests:[],frames:[],thumbnailLoads:{},saveResult:null};
  window.imageVersionPerformance=measurements;
  document.addEventListener('load',event=>{
   const image=event.target;
@@ -154,65 +154,79 @@ function monitorFrames(){
  requestAnimationFrame(frame);
 }
 
-async function measureSave(text){
- const input=document.querySelector('#node-layer-text'),status=document.querySelector('#node-layer-status');
+function clickSaveAndRecordFeedback(){
+ const data=window.imageVersionPerformance,status=document.querySelector('#node-layer-status');
  const save=document.querySelector('#node-layer-save');
- if(input.disabled||save.disabled)throw new Error('分层编辑尚不可保存');
- input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));
+ if(save.disabled)throw new Error('分层编辑尚不可保存');
  const startedAt=performance.now();
- const milliseconds=await new Promise((resolve,reject)=>{
-  const watcher=new MutationObserver(()=>{
-   if(status.textContent==='图层已保存。'){
-    disconnect();
-    resolve(performance.now()-startedAt);
-   }else if(status.textContent.startsWith('保存失败')){
-    disconnect();
-    reject(new Error(status.textContent));
-   }
-  });
-  const timeout=setTimeout(()=>{disconnect();reject(new Error('分层保存反馈超时'));},25000);
-  function disconnect(){clearTimeout(timeout);watcher.disconnect();}
-  watcher.observe(status,{subtree:true,childList:true,characterData:true});
-  save.click();
+ data.saveResult=null;
+ const watcher=new MutationObserver(()=>{
+  const message=status.textContent;
+  if(message==='图层已保存。'||message.startsWith('保存失败')){
+   watcher.disconnect();
+   clearTimeout(timeout);
+   data.saveResult={startedAt,feedbackMs:performance.now()-startedAt,message};
+  }
  });
- return {text,startedAt,feedbackMs:milliseconds};
+ const timeout=setTimeout(()=>watcher.disconnect(),12000);
+ watcher.observe(status,{subtree:true,childList:true,characterData:true});
+ save.click();
 }
 
-async function imageReady(selector,expectedPath){
- const startedAt=performance.now();
- return new Promise((resolve,reject)=>{
-  function ready(now){
-   const image=document.querySelector(selector);
-   if(image?.complete&&image.naturalWidth&&(!expectedPath||new URL(image.src).pathname===expectedPath)){
-    const loadedAt=expectedPath&&window.imageVersionPerformance.thumbnailLoads[expectedPath];
-    resolve({readyAt:loadedAt??now,width:image.naturalWidth,height:image.naturalHeight});
-   }else if(now-startedAt>45000){
-    reject(new Error('等待预览解码超时 '+selector+' '+(image?.src??'')));
-   }else requestAnimationFrame(ready);
-  }
-  requestAnimationFrame(ready);
+function currentImage(selector,expectedPath){
+ const image=document.querySelector(selector);
+ if(!image?.complete||!image.naturalWidth||image.hidden)return null;
+ if(expectedPath&&new URL(image.currentSrc||image.src).pathname!==expectedPath)return null;
+ const loadedAt=expectedPath?window.imageVersionPerformance.thumbnailLoads[expectedPath]:null;
+ return {readyAt:loadedAt??performance.now(),width:image.naturalWidth,height:image.naturalHeight};
+}
+
+function browserState(){
+ const status=id=>document.getElementById(id)?.textContent;
+ const box=id=>{
+  const node=document.getElementById(id);
+  if(!node)return null;
+  const {x,y,width,height}=node.getBoundingClientRect();
+  return {x,y,width,height,open:node.open,hidden:node.hidden};
+ };
+ const picture=image=>({
+  path:image.currentSrc?.startsWith('blob:')?'blob':image.currentSrc?new URL(image.currentSrc).pathname.slice(-76):null,
+  complete:image.complete,width:image.naturalWidth,hidden:image.hidden,
  });
+ const requestSummary=(window.imageVersionPerformance?.requests??[]).slice(-10).map(request=>({
+  method:request.method,endpoint:request.path.split('/').at(-1),status:request.status,
+ }));
+ return {document:document.readyState,visibility:document.visibilityState,viewport:[innerWidth,innerHeight],
+  cards:document.querySelectorAll('.image-version-node').length,
+  graph:box('image-version-canvas'),editor:box('node-layer-editor'),compare:box('image-version-compare-dialog'),
+  saveStatus:status('node-layer-status'),compareStatus:[status('image-version-compare-left-status'),status('image-version-compare-right-status')],
+  pictures:[...document.querySelectorAll('#image-version-compare-images img,.image-version-node[aria-pressed="true"] img')].map(picture),
+  requests:requestSummary};
 }
 
 function samplePixels(selector){
  const image=document.querySelector(selector),canvas=document.createElement('canvas');
- canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+ const xs=x=>Math.floor(x*image.naturalWidth/640),ys=y=>Math.floor(y*image.naturalHeight/360);
  const context=canvas.getContext('2d',{willReadFrequently:true});
- context.drawImage(image,0,0);
- const xs=x=>Math.floor(x*canvas.width/640),ys=y=>Math.floor(y*canvas.height/360);
- const point=(x,y)=>Array.from(context.getImageData(xs(x),ys(y),1,1).data);
+ function read(x,y,width,height){
+  canvas.width=width;
+  canvas.height=height;
+  context.drawImage(image,x,y,width,height,0,0,width,height);
+  return context.getImageData(0,0,width,height);
+ }
+ const point=(x,y)=>Array.from(read(xs(x),ys(y),1,1).data);
  const evidence={
   marker:point(40,40),rotated:point(260,46),rotationOutside:point(213,92),hidden:point(470,122),
   transparent:point(44,158),translucent:point(64,158),opaque:point(105,158),
  };
- const region=context.getImageData(xs(375),ys(24),xs(245),ys(74)),columns=Array(region.width).fill(false);
+ const region=read(xs(375),ys(24),xs(245),ys(74)),columns=Array(region.width).fill(false);
  for(let x=0;x<region.width;x++)for(let y=0;y<region.height;y++){
   const offset=(y*region.width+x)*4;
   if(region.data[offset]<68&&region.data[offset+1]>152&&region.data[offset+2]<68&&region.data[offset+3]>128)columns[x]=true;
  }
  let glyphs=0;
  for(let index=0;index<columns.length;index++)if(columns[index]&&!columns[index-1])glyphs++;
- return {size:[canvas.width,canvas.height],glyphs,...evidence};
+ return {size:[image.naturalWidth,image.naturalHeight],glyphs,...evidence};
 }
 
 function assertPixels(evidence,width,height){
@@ -244,9 +258,15 @@ function setupGestureProbe(){
  function measure(type,name){
   viewport.addEventListener(type,()=>{
    const before=surface.style.transform,startedAt=performance.now();
+   const record=data.gestures[name]={};
    requestAnimationFrame(now=>{
-    data.gestures[name]={ms:now-startedAt,changed:surface.style.transform!==before};
+    record.nextFrameMs=now-startedAt;
+    record.changed=surface.style.transform!==before;
    });
+   setTimeout(()=>{
+    record.eventToStyleMs=performance.now()-startedAt;
+    record.changed=surface.style.transform!==before;
+   },0);
   },{once:true,capture:true});
  }
  measure('pointermove','pan');
@@ -254,10 +274,76 @@ function setupGestureProbe(){
  return point;
 }
 
-const within=(browser,fn,...args)=>browser.evaluate('('+fn.toString()+')('+args.map(value=>JSON.stringify(value)).join(',')+')');
-const click=(browser,selector,userGesture=false)=>browser.call('Runtime.evaluate',{
- expression:'document.querySelector('+JSON.stringify(selector)+').click()',userGesture,
-}).then(result=>{if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description??result.exceptionDetails.text);});
+function bounded(label,run,limit=6000){
+ let timer;
+ const expiry=new Promise((_,reject)=>{
+  timer=setTimeout(()=>reject(new Error(label+' 等待超过 '+limit+' ms')),limit);
+ });
+ return Promise.race([Promise.resolve().then(run),expiry]).finally(()=>clearTimeout(timer));
+}
+
+function browserProbe(browser){
+ const call=(method,params)=>bounded('CDP '+method,()=>browser.call(method,params));
+ const evaluate=(expression,label='读取页面状态')=>bounded('CDP Runtime.evaluate / '+label,()=>browser.evaluate(expression));
+ const within=(fn,...args)=>evaluate('('+fn.toString()+')('+args.map(value=>JSON.stringify(value)).join(',')+')',fn.name);
+ async function poll(label,probe,limit=10000){
+  const deadline=Date.now()+limit;
+  do{
+   const result=await probe();
+   if(result)return result;
+   await delay(40);
+  }while(Date.now()<deadline);
+  throw new Error(label+' 等待超过 '+limit+' ms');
+ }
+ const wait=(label,expression,limit)=>poll(label,()=>evaluate(expression,label),limit);
+ const image=(selector,path)=>poll('图像已解码 '+selector,()=>within(currentImage,selector,path??null),18000);
+ return {call,evaluate,within,poll,wait,image};
+}
+
+function hitPoint(selector){
+ const element=document.querySelector(selector);
+ if(!element||element.disabled)return null;
+ const bounds=element.getBoundingClientRect();
+ const viewport=element.matches('.image-version-node')?
+  document.getElementById('image-version-viewport').getBoundingClientRect():{left:0,top:0,right:innerWidth,bottom:innerHeight};
+ const left=Math.max(bounds.left,viewport.left,0),top=Math.max(bounds.top,viewport.top,0),
+  right=Math.min(bounds.right,viewport.right,innerWidth),bottom=Math.min(bounds.bottom,viewport.bottom,innerHeight);
+ if(left>=right||top>=bottom)return null;
+ for(const row of [.5,.2,.8])for(const column of [.5,.2,.8]){
+  const x=left+(right-left)*column,y=top+(bottom-top)*row;
+  if(element.contains(document.elementFromPoint(x,y)))return {x,y};
+ }
+ return null;
+}
+
+async function press(browser,selector){
+ const point=await browser.within(hitPoint,selector);
+ assert.ok(point,'控件应有可点击区域 '+selector);
+ await browser.call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',buttons:1,clickCount:1});
+ await browser.call('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',buttons:0,clickCount:1});
+}
+
+function setText(text){
+ const input=document.querySelector('#node-layer-text');
+ if(input.disabled)throw new Error('分层文字输入不可操作');
+ input.value=text;
+ input.dispatchEvent(new Event('input',{bubbles:true}));
+}
+
+function stageTrace(sample){
+ let current;
+ return {
+  get current(){return current;},
+  async step(label,run,limit){
+   current=label;
+   const startedAt=performance.now();
+   process.stderr.write('[图版性能] '+sample+' 开始 '+label+'\n');
+   const result=await bounded(label,run,limit);
+   process.stderr.write('[图版性能] '+sample+' 完成 '+label+' '+rounded(performance.now()-startedAt)+' ms\n');
+   return result;
+  },
+ };
+}
 const card=nodeId=>'#image-version-node-'+nodeId;
 const visible=selector=>'Boolean(document.querySelector('+JSON.stringify(selector)+')?.getClientRects().length)';
 const rounded=value=>Math.round(10*value)/10;
@@ -287,101 +373,149 @@ for(const sample of cases){
   skip:mode!=='browser'?'设置 LAYERSCENE_IMAGE_VERSION_PERF=browser 进行隔离 Edge 验收':false,
   timeout:180000,
  },async t=>{
-  const f=await fixture(t,sample),browser=await f.openBrowser();
-  if(!browser)return;
-  const version=await browser.call('Browser.getVersion');
-  const width=1440,height=920,main=card(f.nodeId),thumbnail=main+' img';
-  await browser.call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-  await browser.call('Page.addScriptToEvaluateOnNewDocument',{source:'('+observePage.toString()+')()'});
-  await browser.call('Page.navigate',{url:addressFor(f)});
-  await browser.wait(visible(main));
-  await click(browser,'#image-version-locate-original');
-  const initialThumbnail=f.path(f.nodeId,f.node.versionId)+'/thumbnail';
-  const cold=await within(browser,imageReady,thumbnail,initialThumbnail);
-  const coldRequests=await browser.evaluate('window.imageVersionPerformance.requests');
-  const coldPath=coldRequests.find(item=>item.path===initialThumbnail&&item.method==='POST');
-  assert.ok(coldPath?.status===200,'冷缩略图应经过真实合成并写入缓存');
+  const trace=stageTrace(sample.name),step=trace.step;
+  let browser;
+  try{
+   const f=await step('布置本机工程',()=>fixture(t,sample),15000);
+   const native=await step('启动独立 Edge',f.openBrowser,16000);
+   if(!native)return;
+   browser=browserProbe(native);
+   const version=await step('读取 Edge 版本',()=>browser.call('Browser.getVersion'));
+   const width=1440,height=920,main=card(f.nodeId),thumbnail=main+' img';
+   await step('配置窗口及计时监听',async()=>{
+    await browser.call('Page.bringToFront');
+    await browser.call('Emulation.setDeviceMetricsOverride',{width,height,screenWidth:width,screenHeight:height,deviceScaleFactor:1,mobile:false});
+    await browser.call('Page.addScriptToEvaluateOnNewDocument',{source:'('+observePage.toString()+')()'});
+   });
+   async function openCanvas(label){
+    const url=addressFor(f);
+    await step(label,async()=>{
+     const result=await browser.call('Page.navigate',{url});
+     assert.equal(result.errorText,undefined);
+     await browser.wait('目标地址的图版可见','location.href==='+JSON.stringify(url)+'&&'+visible(main));
+     await press(browser,'#image-version-locate-original');
+    },18000);
+   }
+   await openCanvas('打开并定位当前分层图版');
+   const initialThumbnail=f.path(f.nodeId,f.node.versionId)+'/thumbnail';
+   const cold=await step('冷缩略图完成解码',()=>browser.image(thumbnail,initialThumbnail),20000);
+   const coldRequests=await browser.evaluate('window.imageVersionPerformance.requests');
+   const coldPath=coldRequests.find(item=>item.path===initialThumbnail&&item.method==='POST');
+   assert.ok(coldPath?.status===200,'冷缩略图应经过真实合成并写入缓存');
 
-  await click(browser,'#image-version-edit-layers');
-  await browser.wait('document.querySelector("#node-layer-editor").open&&!document.querySelector("#node-layer-save").disabled');
-  assert.equal(await browser.evaluate('document.querySelector("#node-layer-text").value'),'I');
-  await within(browser,monitorFrames);
-  const saves=[];
-  for(const text of ['II','III','IIII']){
-   saves.push(await within(browser,measureSave,text));
-   await browser.wait('!document.querySelector("#node-layer-save").disabled');
+   await step('从顶部进入分层编辑',async()=>{
+    await press(browser,'#image-version-edit-layers');
+    await browser.wait('分层编辑按钮可用','document.querySelector("#node-layer-editor").open&&!document.querySelector("#node-layer-save").disabled');
+    assert.equal(await browser.evaluate('document.querySelector("#node-layer-text").value'),'I');
+    await browser.within(monitorFrames);
+   },18000);
+   const saves=[];
+   for(const text of ['II','III','IIII']){
+    saves.push(await step('普通保存 '+text,async()=>{
+     await browser.within(setText,text);
+     await browser.within(clickSaveAndRecordFeedback);
+     const feedback=await browser.poll('分层保存反馈',()=>browser.evaluate('imageVersionPerformance.saveResult','读取分层保存反馈'));
+     assert.equal(feedback.message,'图层已保存。');
+     await browser.wait('保存按钮恢复操作','!document.querySelector("#node-layer-save").disabled');
+     return feedback;
+    },18000));
+   }
+   await step('返回图版画布',async()=>{
+    await press(browser,'#node-layer-return');
+    await browser.wait('分层编辑已关闭','!document.querySelector("#node-layer-editor").open');
+   },18000);
+
+   const last=saves.at(-1),{nodes}=await f.ok(f.route);
+   const latest=nodes.find(node=>node.id===f.nodeId),latestRoute=f.path(f.nodeId,latest.versionId);
+   assert.notEqual(latest.versionId,f.node.versionId);
+   assert.equal(nodes.length,sample.branches+2);
+   const after=await f.ok(latestRoute+'/layers');
+   assert.equal(after.layout.layers.at(-1).content,'IIII');
+   const pendingAtGesture=await browser.evaluate(
+    '!document.querySelector('+JSON.stringify(thumbnail)+')?.complete||document.querySelector('+JSON.stringify(thumbnail)+')?.naturalWidth===0',
+   );
+   const gestures=await step('拖移与缩放图版画布',async()=>{
+    const point=await browser.within(setupGestureProbe);
+    await browser.call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',buttons:1,clickCount:1});
+    await browser.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x+36,y:point.y+28,button:'left',buttons:1});
+    await browser.call('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x+36,y:point.y+28,button:'left',buttons:0,clickCount:1});
+    await browser.call('Input.dispatchMouseEvent',{type:'mouseWheel',...point,deltaX:0,deltaY:-116});
+    const response=await browser.poll('拖移及缩放反馈',()=>browser.evaluate('(()=>{const {pan,zoom}=imageVersionPerformance.gestures;return pan?.changed!==undefined&&zoom?.changed!==undefined?{pan,zoom}:null})()'));
+    assert.equal(response.pan.changed,true,'拖移应改变图版视口');
+    assert.equal(response.zoom.changed,true,'滚轮应改变图版视口');
+    return response;
+   },18000);
+
+   const sourcePath=latestRoute+'/thumbnail';
+   const latestPreview=await step('最新版缩略图解码及像素核对',async()=>{
+    await press(browser,'#image-version-locate-original');
+    const painted=await browser.image(thumbnail,sourcePath);
+    const pixels=await browser.within(samplePixels,thumbnail);
+    assertPixels(pixels,320,180);
+    const measurements=await browser.evaluate('imageVersionPerformance.recordFrames=false;imageVersionPerformance');
+    return {painted,pixels,measurements};
+   },24000);
+   const {painted,pixels:thumbEvidence,measurements:browserData}=latestPreview;
+
+   await step('从图版详情选择全屏对照',async()=>{
+    await press(browser,main);
+    await browser.wait('图版详情可发起对比',visible('#image-version-compare-start'));
+    await press(browser,'#image-version-compare-start');
+    await browser.wait('对比选图提示已出现','!document.querySelector("#image-version-compare-choose").hidden');
+    await press(browser,'#image-version-fit');
+    await press(browser,card(f.referenceId));
+    await browser.wait('全屏对比已打开','document.querySelector("#image-version-compare-dialog")?.open===true');
+   },20000);
+   const fullEvidence=await step('全屏覆盖与两侧图像解码',async()=>{
+    await Promise.all([browser.image('#image-version-compare-left-image'),browser.image('#image-version-compare-right-image')]);
+    const frame=await browser.evaluate('(()=>{const r=document.querySelector("#image-version-compare-dialog").getBoundingClientRect();return {width:r.width,height:r.height,innerWidth,innerHeight};})()');
+    assert.ok(Math.abs(frame.width-frame.innerWidth)<=2&&Math.abs(frame.height-frame.innerHeight)<=2,JSON.stringify(frame));
+    assert.equal(await browser.evaluate('document.querySelector("#image-version-compare-left-version").textContent'),'图版 '+latest.versionId);
+    const pixels=await browser.within(samplePixels,'#image-version-compare-left-image');
+    assertPixels(pixels,sample.width,sample.height);
+    return pixels;
+   },25000);
+   await step('关闭对比并恢复原节点',async()=>{
+    await press(browser,'#image-version-compare-close');
+    await browser.wait('已回到图版画布','!document.querySelector("#image-version-compare-dialog").open');
+    assert.equal(await browser.evaluate('document.querySelector('+JSON.stringify(main)+').getAttribute("aria-pressed")'),'true');
+   },18000);
+
+   await openCanvas('新地址重开同一工程');
+   const cache=await step('读取落盘缩略图缓存',()=>browser.image(thumbnail,sourcePath),20000);
+   const cacheRead=await browser.evaluate('imageVersionPerformance.requests');
+   assert.equal(cacheRead.some(item=>item.path===sourcePath&&item.method==='POST'),false,'重开应读取已存缩略图');
+   assert.equal(cacheRead.some(item=>item.path===latestRoute+'/layers'),false,'读取已存缩略图无需打开布局');
+   const visibleAssets=new Set(f.snapshot.assets.map(asset=>asset.url));
+   const assetReads=requests=>new Set(requests.filter(item=>visibleAssets.has(item.path)).map(item=>item.path)).size;
+   const coldLayout=coldRequests.find(item=>item.path===f.path(f.nodeId,f.node.versionId)+'/layers');
+   const savesSent=browserData.requests.filter(item=>item.method==='POST'&&item.path.endsWith('/save')&&item.status===200);
+   assert.equal(savesSent.length,saves.length,'三次按顺序点击应分别保存并返回成功反馈');
+   const writes=browserData.requests.filter(item=>item.startedAt>=saves[0].startedAt&&item.method==='POST'&&
+    item.path.startsWith(f.route+'/nodes/'+f.nodeId+'/')&&item.path.endsWith('/thumbnail'));
+   const gestureTiming=record=>({eventToStyleMs:rounded(record.eventToStyleMs??record.nextFrameMs),
+    nextFrameMs:record.nextFrameMs===undefined?null:rounded(record.nextFrameMs)});
+   const report={
+    sample:sample.name,editor:[width,height],layout:[sample.width,sample.height],nodes:nodes.length,
+    layers:after.layout.layers.length,distinctAssets:visibleAssets.size,browser:version.product,
+    cpu:cpus()[0]?.model,availableParallelism:availableParallelism(),
+    saved:saves.map((save,index)=>({feedbackMs:rounded(save.feedbackMs),...(index?{afterPreviousSaveMs:rounded(save.startedAt-saves[index-1].startedAt)}:{})})),
+    latestThumbnailAfterSaveMs:rounded(painted.readyAt-last.startedAt),
+    cachedThumbnailAfterNavigationMs:rounded(cache.readyAt),
+    coldThumbnailAfterLayoutRequestMs:coldLayout?rounded(cold.readyAt-coldLayout.startedAt):null,
+    initialAssetReads:assetReads(coldRequests),cachedAssetReads:assetReads(cacheRead),
+    postSaveThumbnailWrites:writes.map(item=>({status:item.status,latest:item.path===sourcePath})),
+    gestures:{pan:gestureTiming(gestures.pan),zoom:gestureTiming(gestures.zoom),previewPendingAtGesture:pendingAtGesture},
+    frameGaps:{maximumMs:rounded(Math.max(0,...browserData.frames)),over50Ms:browserData.frames.filter(ms=>ms>50).length},
+    thumbnailPixels:thumbEvidence,fullscreenPixels:fullEvidence,
+   };
+   t.diagnostic(JSON.stringify(report));
+  }catch(error){
+   const state=await bounded('收集失败时浏览器状态',()=>browser?.within(browserState),1800).catch(()=>null);
+   const detail=JSON.stringify({sample:sample.name,stage:trace.current,message:error.message,state});
+   process.stderr.write('[图版性能] 失败 '+detail+'\n');
+   throw new Error(detail,{cause:error});
   }
-  await click(browser,'#node-layer-return');
-  await browser.wait('!document.querySelector("#node-layer-editor").open');
 
-  const last=saves.at(-1),{nodes}=await f.ok(f.route);
-  const latest=nodes.find(node=>node.id===f.nodeId),latestRoute=f.path(f.nodeId,latest.versionId);
-  assert.notEqual(latest.versionId,f.node.versionId);
-  assert.equal(nodes.length,sample.branches+2);
-  const after=await f.ok(latestRoute+'/layers');
-  assert.equal(after.layout.layers.at(-1).content,'IIII');
-  const pendingAtGesture=await browser.evaluate(
-   '!document.querySelector('+JSON.stringify(thumbnail)+')?.complete||document.querySelector('+JSON.stringify(thumbnail)+')?.naturalWidth===0',
-  );
-  const point=await within(browser,setupGestureProbe);
-  await browser.call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',buttons:1,clickCount:1});
-  await browser.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x+36,y:point.y+28,button:'left',buttons:1});
-  await browser.call('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x+36,y:point.y+28,button:'left',buttons:0,clickCount:1});
-  await browser.call('Input.dispatchMouseEvent',{type:'mouseWheel',...point,deltaX:0,deltaY:-116});
-  await browser.wait('imageVersionPerformance.gestures.pan&&imageVersionPerformance.gestures.zoom');
-  const gestures=await browser.evaluate('imageVersionPerformance.gestures');
-  assert.equal(gestures.pan.changed,true,'拖移应在下一帧改变图版视口');
-  assert.equal(gestures.zoom.changed,true,'滚轮应在下一帧改变图版视口');
-
-  const sourcePath=latestRoute+'/thumbnail';
-  const painted=await within(browser,imageReady,thumbnail,sourcePath);
-  const browserData=await browser.evaluate('imageVersionPerformance.recordFrames=false;imageVersionPerformance');
-  const thumbEvidence=await within(browser,samplePixels,thumbnail);
-  assertPixels(thumbEvidence,320,180);
-
-  await click(browser,main);
-  await browser.wait(visible('#image-version-compare-start'));
-  await click(browser,'#image-version-compare-start',true);
-  await click(browser,card(f.referenceId),true);
-  await browser.wait('document.querySelector("#image-version-compare-dialog")?.open===true');
-  await within(browser,imageReady,'#image-version-compare-left-image');
-  await within(browser,imageReady,'#image-version-compare-right-image');
-  assert.equal(await browser.evaluate('document.querySelector("#image-version-compare-left-version").textContent'),'图版 '+latest.versionId);
-  const fullEvidence=await within(browser,samplePixels,'#image-version-compare-left-image');
-  assertPixels(fullEvidence,sample.width,sample.height);
-  const fullscreen=await browser.evaluate('document.fullscreenElement?"浏览器全屏":"对比对话框"');
-  await click(browser,'#image-version-compare-close');
-  await browser.wait('!document.querySelector("#image-version-compare-dialog").open');
-  assert.equal(await browser.evaluate('document.querySelector('+JSON.stringify(main)+').getAttribute("aria-pressed")'),'true');
-
-  await browser.call('Page.navigate',{url:addressFor(f)});
-  await browser.wait(visible(main));
-  await click(browser,'#image-version-locate-original');
-  const cache=await within(browser,imageReady,thumbnail,sourcePath);
-  const cacheRead=await browser.evaluate('imageVersionPerformance.requests');
-  assert.equal(cacheRead.some(item=>item.path===sourcePath&&item.method==='POST'),false,'重开应读取已存缩略图');
-  assert.equal(cacheRead.some(item=>item.path===latestRoute+'/layers'),false,'读取已存缩略图无需打开布局');
-  const visibleAssets=new Set(f.snapshot.assets.map(asset=>asset.url));
-  const assetReads=requests=>new Set(requests.filter(item=>visibleAssets.has(item.path)).map(item=>item.path)).size;
-  const coldLayout=coldRequests.find(item=>item.path===f.path(f.nodeId,f.node.versionId)+'/layers');
-  const savesSent=browserData.requests.filter(item=>item.method==='POST'&&item.path.endsWith('/save')&&item.status===200);
-  assert.equal(savesSent.length,saves.length,'三次按顺序点击应分别保存并返回成功反馈');
-  const writes=browserData.requests.filter(item=>item.startedAt>=saves[0].startedAt&&item.method==='POST'&&
-   item.path.startsWith(f.route+'/nodes/'+f.nodeId+'/')&&item.path.endsWith('/thumbnail'));
-  const report={
-   sample:sample.name,editor:[width,height],layout:[sample.width,sample.height],nodes:nodes.length,
-   layers:after.layout.layers.length,distinctAssets:visibleAssets.size,browser:version.product,
-   cpu:cpus()[0]?.model,availableParallelism:availableParallelism(),
-   saved:saves.map((save,index)=>({feedbackMs:rounded(save.feedbackMs),...(index?{afterPreviousSaveMs:rounded(save.startedAt-saves[index-1].startedAt)}:{})})),
-   latestThumbnailAfterSaveMs:rounded(painted.readyAt-last.startedAt),
-   cachedThumbnailAfterNavigationMs:rounded(cache.readyAt),
-   coldThumbnailAfterLayoutRequestMs:coldLayout?rounded(cold.readyAt-coldLayout.startedAt):null,
-   initialAssetReads:assetReads(coldRequests),cachedAssetReads:assetReads(cacheRead),
-   postSaveThumbnailWrites:writes.map(item=>({status:item.status,latest:item.path===sourcePath})),
-   gestures:{panNextFrameMs:rounded(gestures.pan.ms),zoomNextFrameMs:rounded(gestures.zoom.ms),previewPendingAtGesture:pendingAtGesture},
-   frameGaps:{maximumMs:rounded(Math.max(0,...browserData.frames)),over50Ms:browserData.frames.filter(ms=>ms>50).length},
-   fullscreen,thumbnailPixels:thumbEvidence,fullscreenPixels:fullEvidence,
-  };
-  t.diagnostic(JSON.stringify(report));
  });
 }

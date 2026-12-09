@@ -4,7 +4,7 @@ import { initProjectBatchAttachment } from './project-batch-attachment.js';
 import { initProjectRestorationReview } from './project-restoration-review.js';
 import { initProjectDelivery } from './project-delivery.js';
 import { initProjectStyleSample } from './project-style-sample.js';
-import { initProjectScreenReview } from './project-screen-review.js';
+import { initProjectScreenReview, screenVersionName } from './project-screen-review.js';
 import { initCanvasComponentBatches } from './canvas-component-batches.js';
 import { initDataLocationSettings } from './data-location-settings.js';
 import { initProductionExperience } from './production-experience.js';
@@ -18,7 +18,7 @@ import { initRuntimeSettings } from './runtime-settings.js';
 import { initBatchComponentProduction } from './batch-component-production.js';
 import { initBatchVisualCreation } from './batch-visual-creation.js';
 import { initBatchTaskManagement } from './batch-task-management.js';
-import { canvasLayerName, canvasPageInputPath, canvasPageSources, latestCanvasVisual, visualPageState, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
+import { canvasLayerName, canvasPageInputPath, canvasPageSources, latestCanvasVisual, latestPageSourceReference, visualPageState, visualVersionNumber, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
 import { createBatchResourceDeletion } from './batch-resource-deletion.js';
 import {createBatchReadinessWorkbench} from './batch-readiness.js';
 import { createConversationWorkbench } from './conversation-workbench.js';
@@ -63,7 +63,7 @@ const restorationTarget=project=>canvasIdPattern.test(restorationBatch)&&canvasI
  project?.restorationOrigin?.batchId===restorationBatch&&project?.restorationOrigin?.itemId===restorationItem;
 let project=null, selectedId=null, activePageId=null, dirty=false, zoom=1, pending=false, dragging=false, deferredProject=null, inlineEditor=null;
 let candidatePreview=null,conversations=null,pendingDraftWorkbench=null,batchReadinessWorkbench=null;
-let adoptedScreenView=null,canvasEditing=false,saveError=null;
+let canvasVersionView=null,canvasEditing=false,saveError=null;
 const drafts=new Map(), pageViews=new Map();
 const assemblyProgress=new Map();
 let pageCreation=null;
@@ -479,13 +479,27 @@ function markDirty(value){dirty=value;renderSaveState();}
 const projectStyleSample=initProjectStyleSample({api:rawApi,getProject:()=>project,getPage:currentPage});
 const projectScreenReview=initProjectScreenReview({api:rawApi,address:workspaceAddress,getProject:()=>project,getPage:currentPage,
  isVisible:()=>!$('#editor').hidden,canLeave:leave,onProgress:refreshPageProgress,
- async onChange(id){if(project?.id===id){const updated=await rawApi('/api/projects/'+id);acceptProject(updated);}},
+ async onChange(id,receipt,returnPageId){
+  if(project?.id!==id)return;
+  const updated=await rawApi('/api/projects/'+id);
+  if(project?.id!==id)return;
+  const adopted=receipt?.action==='adopt'&&returnPageId===currentPage().id&&receipt.pages.some(row=>row.pageId===returnPageId);
+  if(adopted){
+   canvasVersionView={kind:'adopted'};canvasEditing=false;
+   saveCanvasVersionView();
+  }
+  acceptProject(updated);
+  if(adopted)render();
+ },
  onPage(id){
   if(pending||dragging||inlineEditor)return false;
   closePanel(false);showStylePage(id);return true;
  },
  onAnalysis(sourceId){
-  if(canvasObservation)return canvasObservation.openAt(sourceId);
+  if(canvasObservation){
+   setCanvasVersion({kind:'adopted'});
+   return canvasObservation.openAt(sourceId);
+  }
   return $('#reference-button').onclick();
  }});
 const projectBatchAttachment=initProjectBatchAttachment({api:rawApi,getProject:()=>project,getPage:currentPage,
@@ -632,8 +646,25 @@ async function open(id,pageId,{allowMissingPage=false,onboarding}={}){
  showProject(p,pageId,{onboarding});
  notice('工程已打开。','success');
 }
-function rememberPageView(){if(project&&!$('#editor').hidden)pageViews.set(`${project.id}:${currentPage().id}`,{zoom,left:$('#viewport').scrollLeft,top:$('#viewport').scrollTop,ids:[...selectedIds],candidatePreview,canvasEditing});}
-function restorePageSelection(){const view=pageViews.get(`${project.id}:${currentPage().id}`);selectedIds.clear();for(const id of view?.ids??[])selectedIds.add(id);selectedId=[...selectedIds].at(-1)??null;candidatePreview=view?.candidatePreview??null;canvasEditing=view?.canvasEditing??false;return view;}
+function pageVersionViewKey(){return ['layerscene-version-view',canvasAddress?.searchParams.get('canvas')??'browser',project.id,currentPage().id].join(':');}
+function saveCanvasVersionView(){
+ try{localStorage.setItem(pageVersionViewKey(),JSON.stringify({canvasVersionView,canvasEditing}));}catch{}
+}
+function rememberPageView(){
+ if(!project||$('#editor').hidden)return;
+ pageViews.set(project.id+':'+currentPage().id,{zoom,left:$('#viewport').scrollLeft,top:$('#viewport').scrollTop,
+  ids:[...selectedIds],candidatePreview});
+ saveCanvasVersionView();
+}
+function restorePageSelection(){
+ const view=pageViews.get(project.id+':'+currentPage().id);
+ let saved;
+ try{saved=JSON.parse(localStorage.getItem(pageVersionViewKey()));}catch{}
+ selectedIds.clear();for(const id of view?.ids??[])selectedIds.add(id);
+ selectedId=[...selectedIds].at(-1)??null;candidatePreview=view?.candidatePreview??null;
+ canvasVersionView=saved?.canvasVersionView??null;canvasEditing=saved?.canvasEditing===true;
+ return view;
+}
 function restorePageView(){const view=pageViews.get(`${project.id}:${currentPage().id}`);if(view){zoom=view.zoom;applyZoom();$('#viewport').scrollTo(view.left,view.top);}else fit();}
 function showProject(p,pageId,{onboarding=!canvasAddress}={}){
  rememberPageView();
@@ -810,7 +841,8 @@ function paintPageListEntry(button,page){
 }
 function refreshPageProgress(){
  if(!project||$('#editor').hidden)return;
- renderCanvasStep(currentPage());
+ if(canvasVersionView?.kind==='candidate'&&projectScreenReview.page(currentPage().id)&&!$('#canvas-version-preview'))render();
+ else renderCanvasStep(currentPage());
  for(const button of $('#page-list').children){const page=project.pages.find(page=>page.id===button.dataset.pageId);if(page)paintPageListEntry(button,page);}
  projectScreenReview.refreshFilter();
 }
@@ -912,35 +944,89 @@ $('#canvas-materials-save').onclick=async()=>{
  }catch(error){if(stillOpen())feedback.textContent=error.message;}
  finally{button.disabled=false;}
 };
-function renderAdoptedScreenPreview(page,stage){
- const control=$('#page-adopted-preview-toggle'),visual=visualPageState(project,page.id);
- const selected=visual.selection;
- const reviewed=selected&&visual.screenReviews?.some(receipt=>receipt.action==='adopt'&&receipt.pages.some(record=>record.pageId===page.id&&record.id===selected.candidateId));
- const candidate=reviewed&&visual.candidates.find(item=>item.id===selected.candidateId&&!project.visualSourceTrash?.includes(item.id));
- const placement=candidate?.canvasPlacement;
- const placed=placement&&page.instances.some(layer=>layer.id===placement.instanceId&&layer.versionId===placement.versionId);
- control.hidden=!candidate||!!placed;
- if(control.hidden)return false;
-
- const key=`${project.id}:${page.id}:${candidate.id}`;
- const onlyOriginal=!page.canvasLayoutVersions?.current&&
-  (!page.instances.length||page.instances.length===1&&!!page.instances[0].sourceImage);
- const showing=!canvasEditing&&(adoptedScreenView?.key===key?adoptedScreenView.showing:onlyOriginal);
- control.textContent=showing?'显示图层画布':'预览已采用整图';
- control.onclick=()=>{adoptedScreenView={key,showing:!showing};render();};
- if(!showing)return false;
-
- const reference=project.referencePlanning?.references.find(ref=>ref.id===selected.referenceId&&!ref.deletedAt);
+function adoptedCanvasVersion(page){
+ const visual=visualPageState(project,page.id),selection=visual.selection;
+ const candidate=visual.candidates.find(item=>item.id===selection?.candidateId&&!project.visualSourceTrash?.includes(item.id));
+ if(!candidate)return null;
+ const reference=project.referencePlanning?.references.find(item=>item.id===selection.referenceId&&!item.deletedAt);
+ const id=candidate.id;
+ return {id,versionNumber:candidate.screenReview?null:visualVersionNumber(visual.candidates,id),
+  imageUrl:reference?base()+'/references/'+reference.id:base()+'/visual-images/'+id,
+  sha256:reference?.sha256??candidate.effective?.sha256??candidate.sha256,
+  sourceId:projectScreenReview.page(page.id)?.selection?.id??id};
+}
+function canvasDeliveryPreview(page){
+ const delivery=project.artDelivery;
+ if(delivery?.pageId!==page.id||delivery.mode==='draft'||!delivery.confirmation||!delivery.referenceId)return null;
+ return {label:delivery.confirmation.id?.slice(0,8),imageUrl:base()+'/references/'+delivery.referenceId};
+}
+function originalCanvasVersion(page){
+ const review=projectScreenReview.page(page.id);
+ if(review)return review.source;
+ const original=latestPageSourceReference(project,page.id),source=original??pageSourceImage(project,page.id);
+ if(!source)return null;
+ const ref=original||source.kind==='reference';
+ return {imageUrl:base()+'/'+(ref?'references':'assets')+'/'+source.id};
+}
+function canvasVersionState(page){
+ const adopted=adoptedCanvasVersion(page),source=originalCanvasVersion(page);
+ const restoration=!!page.canvasLayoutVersions?.current&&page.canvasLayoutVersions.current!=='manual';
+ const deliveryPreview=canvasDeliveryPreview(page);
+ const defaultView=restoration?'restoration':deliveryPreview?'delivery':
+  adopted&&(!page.instances.length||page.instances.length===1&&!!page.instances[0].sourceImage)?'adopted':
+   page.instances.some(layer=>!layer.sourceImage)?'layers':source?'original':'layers';
+ const view=canvasVersionView?.kind;
+ const candidate=visibleScreenCandidate(page);
+ const available={adopted,original:source,restoration,delivery:deliveryPreview,layers:true,candidate};
+ const kind=canvasEditing?restoration?'restoration':'layers':available[view]?view:defaultView;
+ return {kind,adopted,source,restoration,deliveryPreview,candidate:kind==='candidate'?candidate:null};
+}
+function visibleScreenCandidate(page){
+ const view=canvasVersionView;
+ return view?.kind==='candidate'&&projectScreenReview.page(page.id)?.candidates.find(candidate=>candidate.id===view.id&&candidate.sha256===view.sha256);
+}
+function setCanvasVersion(view){
+ if(pending||dragging||inlineEditor)return;
+ canvasVersionView=view;canvasEditing=false;
+ saveCanvasVersionView();
+ render();
+}
+function showCanvasVersionList(candidates,title){
+ const dialog=$('#canvas-version-list'),list=$('#canvas-version-list-items');
+ $('#canvas-version-list-title').textContent=title;
+ list.replaceChildren();
+ for(const candidate of candidates.slice().sort((a,b)=>String(b.createdAt??'').localeCompare(a.createdAt??'')||a.id.localeCompare(b.id))){
+  const item=document.createElement('li'),button=document.createElement('button');
+  button.type='button';button.id='canvas-version-pick-'+candidate.id;
+  button.textContent=[screenVersionName(candidate),candidate.createdAt?new Date(candidate.createdAt).toLocaleString('zh-CN'):'时间未登记',
+   candidate.pendingReview?'待审核':candidate.repair||candidate.status==='needs_repair'?'需返修':null,candidate.sha256.slice(0,12)].filter(Boolean).join(' · ');
+  button.onclick=()=>{dialog.close();setCanvasVersion({kind:'candidate',id:candidate.id,sha256:candidate.sha256});};
+  item.append(button);list.append(item);
+ }
+ dialog.showModal();
+}
+$('#canvas-version-list-close').onclick=()=>$('#canvas-version-list').close();
+function renderCanvasVersion(page,stage){
+ const {kind,adopted,source,deliveryPreview,candidate}=canvasVersionState(page);
+ const toggle=$('#page-adopted-preview-toggle');
+ toggle.hidden=!adopted;
+ toggle.textContent=kind==='adopted'?'显示图层画布':'预览已采用整图';
+ toggle.onclick=()=>setCanvasVersion({kind:kind==='adopted'?'layers':'adopted'});
+ const preview=kind==='adopted'?adopted:kind==='candidate'?candidate:kind==='delivery'?deliveryPreview:
+  kind==='original'&&canvasVersionView?.kind==='original'?source:null;
+ if(!preview)return kind;
  const image=document.createElement('img');
- image.id='page-adopted-preview';image.alt='已采用整图：'+page.name;image.draggable=false;
- image.src=reference?`${base()}/references/${reference.id}`:`${base()}/visual-images/${candidate.id}`;
+ image.id=kind==='adopted'?'page-adopted-preview':'canvas-version-preview';
+ const imageLabel={adopted:'已采用整图',original:'原图',delivery:'交付定稿'};
+ image.alt=(candidate?'候选 '+screenVersionName(candidate):imageLabel[kind])+' · '+page.name;
+ image.draggable=false;image.src=preview.imageUrl;
  image.onerror=()=>{
-  if($('#page-adopted-preview')!==image)return;
-  adoptedScreenView={key,showing:false};render();
-  notice('已采用整图暂时无法显示，已返回图层画布。可在「整图审核」核对采用版。','error');
+  if(document.getElementById(image.id)!==image)return;
+  image.hidden=true;
+  notice('当前图版无法显示，请核对原文件。','error');
  };
  stage.append(image);
- return true;
+ return kind;
 }
 function renderCanvasEditing(){
  $('#canvas-layer-tools').hidden=!canvasEditing;
@@ -951,7 +1037,7 @@ function renderCanvasEditing(){
 function setCanvasEditing(editing){
  if(editing===canvasEditing)return;
  const viewport=$('#viewport'),left=viewport.scrollLeft,top=viewport.scrollTop;
- canvasEditing=editing;
+ canvasEditing=editing;saveCanvasVersionView();
  $('#canvas-page-menu').open=false;$('#project-more').open=false;
  render();
  requestAnimationFrame(()=>viewport.scrollTo(left,top));
@@ -963,34 +1049,61 @@ $('#canvas-edit-return').onclick=()=>setCanvasEditing(false);
 $('#project-title').onclick=()=>$('#home-button').onclick();
 
 function renderCanvasStep(page){
- const phase=pageProgress(page),source=pageSourceImage(project,page.id);
- const reviewing=projectScreenReview.label(page.id);
- const observing=!$('#canvas-component-observations').hidden;
- const adopted=!!$('#page-adopted-preview');
- const restoration=!!page.canvasLayoutVersions?.current;
- $('#canvas-version').textContent=adopted?'已采用整图':restoration?'分层还原稿':
-  page.instances.some(layer=>!layer.sourceImage)?'图层画布':source?'原图':'空白画布';
- $('#canvas-stage').textContent=phase;
+ const phase=pageProgress(page);
+ const {kind,adopted,source,restoration,deliveryPreview,candidate}=canvasVersionState(page);
+ const review=projectScreenReview.page(page.id),candidates=review?.candidates??[];
+ const pendingVersions=candidates.filter(item=>item.pendingReview);
+ const history=candidates.filter(item=>item.id!==adopted?.id);
+ const labels={original:'原图',adopted:'已采用整图',candidate:'候选',restoration:'分层还原稿',delivery:'交付定稿',
+  layers:page.instances.length?'图层画布':source?'原图':'空白画布'};
+ const marker=kind==='adopted'?screenVersionName(adopted):candidate?screenVersionName(candidate):
+  kind==='delivery'?deliveryPreview.label:null;
+ const option=(key,available,show)=>{
+  const button=$('#canvas-version-'+key);
+  button.hidden=!available;button.setAttribute('aria-pressed',String(key==='history'?kind==='candidate':key===kind));button.onclick=show;
+ };
+ option('original',source,()=>setCanvasVersion({kind:'original'}));
+ option('adopted',adopted,()=>setCanvasVersion({kind:'adopted'}));
+ option('history',history.length,()=>showCanvasVersionList(history,'候选历史'));
+ option('restoration',restoration,()=>setCanvasVersion({kind:'restoration'}));
+ option('delivery',deliveryPreview,()=>setCanvasVersion({kind:'delivery'}));
+ const reviewHistory=$('#canvas-version-review-history');
+ reviewHistory.hidden=!candidate?.repair;
+ reviewHistory.onclick=()=>projectScreenReview.openCandidate(candidate);
+ $('#canvas-version').textContent=[labels[kind],marker].filter(Boolean).join(' · ');
+ $('#canvas-stage').textContent=adopted&&!restoration&&!deliveryPreview?phase+' · 分层还原稿待生成':phase;
  const action=$('#canvas-current-action');
  action.hidden=canvasEditing;
- let id,label;
- if(reviewing==='整图待确认'||reviewing==='整图需返修'){
-  id='project-screen-review-page';label='查看待审核图版';
+ let label,runAction;
+ if(candidate?.pendingReview){
+  label='审核这版';runAction=()=>projectScreenReview.openCandidate(candidate);
+ }else if(pendingVersions.length){
+  label='查看待审核图版';runAction=()=>{
+   if(pendingVersions.length===1){
+    const {id,sha256}=pendingVersions[0];setCanvasVersion({kind:'candidate',id,sha256});
+   }else showCanvasVersionList(pendingVersions,'选择待审核图版');
+  };
+ }else if(review?.stage==='needs-repair'){
+  label='查看返修';runAction=()=>$('#project-screen-review-page').onclick();
  }else if(restoration){
-  id='project-adaptation-button';label='检查画幅';
- }else if(reviewing==='整图已采用'||adopted||observing){
-  id=observing?'canvas-component-observations':'reference-button';label='拆分组件';
+  label='检查画幅';runAction=()=>$('#project-adaptation-button').onclick();
+ }else if(adopted){
+  label='拆分组件';runAction=()=>{
+   setCanvasVersion({kind:'adopted'});
+   return canvasObservation.openAt(adopted.sourceId);
+  };
+ }else if(!$('#canvas-component-observations').hidden){
+  label='拆分组件';runAction=()=>$('#canvas-component-observations').onclick();
  }else if(/^(正在提交|排队中|制作中|等待原返回|结果待核实|需要处理|处理中)/.test(phase)){
-  id='task-recovery-button';label='任务记录';
+  label='任务记录';runAction=()=>$('#task-recovery-button').onclick();
  }else if(source&&!page.instances.some(layer=>!layer.sourceImage)){
-  id='visual-button';label='界面设计';
+  label='界面设计';runAction=()=>$('#visual-button').onclick();
  }else if(page.instances.length){
-  id='canvas-edit-toggle';label='编辑分层';
+  label='编辑分层';runAction=()=>$('#canvas-edit-toggle').onclick();
  }else{
-  id='project-restyle-button';label='选择素材';
+  label='选择素材';runAction=()=>$('#project-restyle-button').onclick();
  }
- action.textContent=label;
- action.onclick=event=>$('#'+id).onclick?.(event);
+ action.textContent=label;action.onclick=runAction;
 }
 function render(){
   inlineEditor?.preserve();
@@ -1010,14 +1123,15 @@ function render(){
   $('#art-delivery-compare').hidden=project.artDelivery?.pageId!==page.id||!project.artDelivery.referenceId;
   $('#page-source-summary').textContent=source?`${page.instances.length?'当前原图':'原图预览'} · ${source.name}${page.instances.length?'':' · 可继续修改或分析组件'}`:`${choosing?entryNames[imageEntry.mode]+' · ':''}选择一张 PNG 图片，在主工作区预览后继续。`;
   $('#page-source-choose').textContent=source?'更换原图':'设置原图';
-  const showingAdopted=renderAdoptedScreenPreview(page,stage);
-  if(showingAdopted)$('#page-source-summary').textContent='已采用整图预览 · '+page.name;
+  const canvasKind=renderCanvasVersion(page,stage);
+  const showingPreview=!!stage.querySelector('#page-adopted-preview')||!!stage.querySelector('#canvas-version-preview');
+  if(canvasKind==='adopted')$('#page-source-summary').textContent='已采用整图预览 · '+page.name;
 
-  if(!showingAdopted&&!page.instances.length){
+  if(!showingPreview&&!page.instances.length){
     if(source){const image=document.createElement('img');image.id='page-source-preview';image.alt='当前界面原图：'+source.name;image.src=`${base()}/${source.kind==='reference'?'references':'assets'}/${source.id}`;image.draggable=false;image.tabIndex=0;image.setAttribute('role','button');image.setAttribute('aria-label','选择原图：'+source.name);image.onclick=event=>{event.stopPropagation();return selectPageSource(source);};image.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();return selectPageSource(source);}};const owner=project.id;image.onerror=()=>{if(project?.id===owner&&currentPage().id===page.id)notice('当前原图无法显示，请核对工程原文件，或使用“更换原图”重新选择。','error');};stage.append(image);}
     else{const empty=document.createElement('div');empty.id='empty-stage';empty.textContent=choosing?'点击上方“设置原图”开始':'添加文字或导入 PNG 图片';stage.append(empty);}
   }
-  for(const layer of showingAdopted?[]:page.instances){
+  for(const layer of showingPreview?[]:page.instances){
     const name=canvasLayerName(project,page.id,layer);
     const node=document.createElement('div');node.className='instance';node.dataset.id=layer.id;node.setAttribute('role','button');node.setAttribute('aria-label',name);node.tabIndex=0;place(node,layer);node.hidden=!isVisible(page,layer);node.classList.toggle('locked',isLocked(page,layer));
     if(layer.type==='text'){
@@ -1028,7 +1142,7 @@ function render(){
     }
     node.onpointerdown=event=>beginDrag(event,layer,node);node.onclick=event=>{event.stopPropagation();select(layer.groupId&&!event.altKey?layer.groupId:layer.id,event.shiftKey);};node.ondblclick=event=>{event.stopPropagation();select(layer.id);if(layer.type==='text')editInline(layer,node);};node.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();select(layer.groupId||layer.id,event.shiftKey);}};stage.append(node);
   }
-  if(!showingAdopted)canvasAssembly?.paint();
+  if(!showingPreview)canvasAssembly?.paint();
   for(const id of selectedIds)if(!targetFor(page,id))selectedIds.delete(id);
   if(selectedId&&!selectedIds.size&&targetFor(page,selectedId))selectedIds.add(selectedId);
   layerControls.render();if(source&&!page.instances.length){const row=document.createElement('button');row.className='layer-row';row.id='page-source-layer';row.textContent='原图 · '+source.name;row.onclick=()=>selectPageSource(source);$('#layer-list').append(row);}layerControls.sync();

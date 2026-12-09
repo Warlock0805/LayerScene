@@ -3,11 +3,15 @@ const screenStages={
  'awaiting-base':'等待底图','visual-production':'整图制作','blocked':'整图需处理'
 };
 
+export const screenVersionName=({id,versionNumber})=>versionNumber?'第 '+versionNumber+' 版':'图版 '+id.slice(0,8);
+
 export function initProjectScreenReview({api,address,getProject,getPage,isVisible,onChange,onProgress,onPage,onAnalysis,canLeave}){
  const byId=name=>document.getElementById('project-screen-review'+(name?'-'+name:''));
  const dialog=byId(),filter=byId('filter'),status=byId('status'),cards=byId('cards'),choices=byId('choices');
  const batchSelect=byId('batch'),confirmation=byId('confirmation');
- let cache,owner,sequence=0;
+ const pageChoices=document.getElementById('canvas-review-page-choices');
+ let cache,owner,sequence=0,selectionProject,selectionSignature;
+ const selectedPages=new Set();
 
  function node(parent,tag,text){
   const item=document.createElement(tag);
@@ -78,9 +82,11 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   const images=node(card,'div');images.className='screen-review-images';
   photo(images,page.source,'原图');
   photo(images,page.selection,'当前采用版');
-  const candidates=page.candidates.filter(candidate=>!batch()||candidate.batchId===batch()||candidate.local);
-  for(const [index,candidate] of candidates.entries()){
-   const title=(candidate.status==='formal'?'正式稿':candidate.status==='needs_repair'?'需返修':'候选')+' '+(index+1);
+  const candidates=page.candidates.filter(candidate=>scope.candidate?
+   candidate.id===scope.candidate.id&&candidate.sha256===scope.candidate.sha256:
+   !batch()||candidate.batchId===batch()||candidate.local);
+  for(const candidate of candidates){
+   const title=screenVersionName(candidate)+(candidate.createdAt?' · '+new Date(candidate.createdAt).toLocaleString('zh-CN'):'');
    const figure=photo(images,candidate,title);
    if(!figure)continue;
    if(candidate.sourceVersionId&&candidate.sourceSha256&&candidate.sourceSha256!==page.source?.sha256){
@@ -129,7 +135,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
     }),'project-screen-review-preview-repair-'+candidate.id);
    }
    if(candidate.callId||candidate.requestId)node(figure,'code',candidate.callId??candidate.requestId);
-   if(candidate.status==='formal'&&!candidate.repair&&candidate.id!==page.selection?.id){
+   if(candidate.status==='formal'&&!candidate.repair&&candidate.id!==page.selection?.candidateId){
     const label=node(figure,'label','采用此版'),choice=node(label,'input');
     choice.type='radio';choice.name='review-'+page.pageId;choice.checked=scope.picks.get(page.pageId)===candidate.id;
     choice.id='project-screen-review-pick-'+candidate.id;
@@ -148,7 +154,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
      scope.repairId=null;
      await onChange(scope.projectId);
      await load(scope,batch());
-     say('返修意见已保存到原候选 · 新增生图 0 次');
+     if(current(scope))say('返修意见已保存到原候选 · 新增生图 0 次');
     }),'project-screen-review-repair-'+candidate.id);
    }
   }
@@ -156,22 +162,31 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
 
  function render(scope){
   confirmation.replaceChildren();cards.replaceChildren();choices.replaceChildren();
-  node(choices,'legend',scope.kind==='page'?'当前界面':'勾选实际参与审核的界面');
+  node(choices,'legend',scope.kind==='page'?'当前界面':'已选审核界面');
   const available=batch()?scope.state.scopes.find(item=>item.batchId===batch())?.pageIds??[]:scope.state.pages.map(page=>page.pageId);
-  const pages=scope.state.pages.filter(page=>scope.kind==='page'?page.pageId===scope.pageId:available.includes(page.pageId));
+  const pages=scope.state.pages.filter(page=>scope.kind==='page'?page.pageId===scope.pageId:
+   available.includes(page.pageId)&&scope.selected.has(page.pageId));
   for(const page of pages){
    const label=node(choices,'label'),check=node(label,'input');
    check.type='checkbox';check.checked=scope.kind==='page'||scope.selected.has(page.pageId);
-   check.disabled=scope.kind==='page';check.id='project-screen-review-check-'+page.pageId;
+   check.disabled=true;check.id='project-screen-review-check-'+page.pageId;
    node(label,'span',pageNamed(page));
-   check.onchange=()=>{
-    if(check.checked)scope.selected.add(page.pageId);else scope.selected.delete(page.pageId);
-    confirmation.replaceChildren();
-   };
    renderPage(scope,page);
   }
-  byId('entire').hidden=scope.kind==='page'||!batch();
-  byId('plan').hidden=!scope.state.scopes.some(item=>item.batchId===batch()&&item.reference);
+  byId('preview').hidden=!!scope.candidate&&!pages.some(page=>
+   page.candidates.some(candidate=>candidate.id===scope.candidate.id&&candidate.sha256===scope.candidate.sha256&&candidate.pendingReview));
+  byId('plan').hidden=!!scope.candidate||scope.kind==='selected'||!scope.state.scopes.some(item=>item.batchId===batch()&&item.reference);
+  const history=scope.state.receipts.filter(receipt=>receipt.pages.some(row=>pages.some(page=>page.pageId===row.pageId)&&
+   (!scope.candidate||row.id===scope.candidate.id&&row.sha256===scope.candidate.sha256)));
+  if(history.length){
+   const detail=node(cards,'details');node(detail,'summary','审核历史');
+   for(const receipt of history.slice().reverse()){
+    const action={adopt:'采用',repair:'返修',schedule:'确认换风格','repair-schedule':'确认返修范围'}[receipt.action];
+    for(const row of receipt.pages.filter(row=>pages.some(page=>page.pageId===row.pageId)&&(!scope.candidate||row.id===scope.candidate.id))){
+     node(detail,'p',[action,new Date(receipt.confirmedAt).toLocaleString('zh-CN'),row.sha256?.slice(0,12),row.note].filter(Boolean).join(' · '));
+    }
+   }
+  }
   if(!pages.length)say('此批次没有当前界面的对应记录。');
  }
 
@@ -185,7 +200,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   const all=node(batchSelect,'option',scope.kind==='page'?'此页所有来源':'所有工程界面');all.value='';
   for(const batch of options)node(batchSelect,'option',batch.name).value=batch.batchId;
   batchSelect.value=options.some(item=>item.batchId===preferred)?preferred??'':'';
-  byId('batches').hidden=!options.length;
+  byId('batches').hidden=!!scope.candidate||scope.kind==='selected'||!options.length;
   say('');render(scope);
  }
 
@@ -197,22 +212,22 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   finally{scope.busy=false;}
  }
 
- function selection(scope,entire=false){
-  if(entire)return {kind:'batch'};
+ function selection(scope){
   if(scope.kind==='page')return {kind:'page',pageId:scope.pageId};
   const available=scope.state.scopes.find(item=>item.batchId===batch())?.pageIds;
   return {kind:'selected',pageIds:[...scope.selected].filter(id=>!available||available.includes(id))};
  }
 
- async function preview(entire=false,schedule=false){
+ async function preview(schedule=false){
   const scope=owner;
   return run(scope,async()=>{
-   const pick=selection(scope,entire);
-   const included=pick.kind==='batch'?scope.state.scopes.find(item=>item.batchId===batch())?.pageIds??[]:pick.pageIds??[pick.pageId];
+   const pick=selection(scope),included=pick.pageIds??[pick.pageId];
    const input={batchId:batch(),scope:pick,choices:[...scope.picks].filter(([id])=>included.includes(id))
     .map(([pageId,candidateId])=>({pageId,candidateId}))};
    const result=await api(path(scope.projectId),{action:schedule?'schedule-preview':'preview',...input});
    if(!current(scope))return;
+   if(scope.candidate&&!result.pages.some(page=>page.candidate?.id===scope.candidate.id&&page.candidate.sha256===scope.candidate.sha256))
+    throw new Error('所见图版已变化，请返回画布重新核对。');
    confirmation.replaceChildren();say('');
    node(confirmation,'h3','核对 '+result.pageCount+' 页');
    const reference=result.reference;
@@ -220,15 +235,16 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
    for(const reference of result.references??[])node(confirmation,'p',reference.name+' · '+reference.sha256);
    node(confirmation,'p',result.next+' · 新增生图'+(result.newImageCalls?'上限':'')+' '+result.newImageCalls+' 次');
    const list=node(confirmation,'ul');
-   for(const page of result.pages)node(list,'li',page.name+' · '+(page.reason??(page.candidate?.sha256?.slice(0,12)??'就绪'))+
-    (page.candidate?.sha256&&page.source?.sha256?' · 原图 '+page.source.sha256.slice(0,12):''));
+   for(const page of result.pages)node(list,'li',[page.name,page.candidate&&screenVersionName(page.candidate),page.candidate?.sha256?.slice(0,12),
+    page.reason,page.source?.sha256&&'原图 '+page.source.sha256.slice(0,12)].filter(Boolean).join(' · '));
    if(result.pages.some(page=>!page.reason)){
     const operationId=crypto.randomUUID();
     button(confirmation,schedule?'确认所选换风格范围':'采用就绪正式稿',()=>run(scope,async()=>{
      const receipt=await api(path(scope.projectId),{action:schedule?'schedule':'adopt',...input,digest:result.digest,operationId});
+     await onChange(scope.projectId,receipt,current(scope)?scope.pageId:null);
      if(!current(scope))return;
-     await onChange(scope.projectId);
      await load(scope,batch());
+     if(!current(scope))return;
      say(schedule?'已保存原制作范围 · '+receipt.pages.length+' 页':'已采用 '+receipt.pages.length+' 页 · 新增生图 0 次');
      if(receipt.workbenchHref)returnLink(confirmation,receipt.workbenchHref,'到原工作台继续',scope.pageId);
     }),'project-screen-review-apply');
@@ -236,11 +252,17 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   });
  }
 
- async function open(kind,preferred){
+ async function open(kind,preferred,candidate){
   const project=getProject(),page=getPage();
-  if(!project||!page)return;
-  const scope=owner={kind,pageId:page.id,projectId:project.id,picks:new Map(),selected:new Set()};
-  byId('title').textContent=kind==='page'?'整图审核 · '+page.name:'审核多页整图';
+  if(!project||!page||kind==='selected'&&selectedPages.size<2)return;
+  const selected=new Set(selectedPages),picks=new Map();
+  if(candidate)picks.set(page.id,candidate.id);
+  if(kind==='selected')for(const id of selected){
+   const available=cache?.data.pages.find(item=>item.pageId===id)?.candidates.filter(item=>item.pendingReview)??[];
+   if(available.length===1)picks.set(id,available[0].id);
+  }
+  const scope=owner={kind,pageId:page.id,projectId:project.id,picks,selected,candidate};
+  byId('title').textContent=kind==='page'?['整图审核',page.name,candidate&&screenVersionName(candidate)].filter(Boolean).join(' · '):'审核多页整图';
   cards.replaceChildren();choices.replaceChildren();confirmation.replaceChildren();
   dialog.showModal();say('正在读取原图和批次回执…');
   return run(scope,()=>load(scope,preferred));
@@ -250,6 +272,24 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   const empty=byId('filter-status'),project=getProject();
   if(!project||!isVisible())return;
   const statuses=cache?.id===project.id?cache.data.pages:[];
+  if(selectionProject!==project.id){selectionProject=project.id;selectedPages.clear();selectionSignature=null;}
+  const eligible=project.pages.flatMap(({id})=>statuses.filter(page=>page.pageId===id&&page.candidates.some(item=>item.pendingReview)));
+  for(const id of selectedPages)if(!eligible.some(page=>page.pageId===id))selectedPages.delete(id);
+  const signature=JSON.stringify(eligible.map(page=>[page.pageId,pageNamed(page)]));
+  if(signature!==selectionSignature){
+   selectionSignature=signature;pageChoices.replaceChildren();
+   for(const page of eligible){
+    const label=node(pageChoices,'label'),check=node(label,'input');
+    check.id='canvas-review-select-'+page.pageId;check.type='checkbox';check.checked=selectedPages.has(page.pageId);
+    node(label,'span',pageNamed(page));
+    check.onchange=()=>{
+     if(check.checked)selectedPages.add(page.pageId);else selectedPages.delete(page.pageId);
+     byId('selected').hidden=selectedPages.size<2;
+    };
+   }
+  }
+  document.getElementById('canvas-review-pages').hidden=eligible.length<2;
+  byId('selected').hidden=selectedPages.size<2;
   let count=0;
   for(const button of document.getElementById('page-list').children){
    const page=statuses.find(item=>item.pageId===button.dataset.pageId);
@@ -265,13 +305,14 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
  byId('selected').onclick=()=>open('selected');
  byId('close').onclick=()=>dialog.close();
  byId('preview').onclick=()=>preview();
- byId('entire').onclick=()=>preview(true);
- byId('plan').onclick=()=>preview(false,true);
+ byId('plan').onclick=()=>preview(true);
  byId('refresh').onclick=()=>run(owner,()=>load(owner,batch()));
  filter.onchange=onChangeFilter;
  batchSelect.onchange=()=>{if(owner)render(owner);};
- dialog.onclose=()=>{owner=null;};
+ dialog.onclose=()=>{if(!dialog.open)owner=null;};
  return {
+  openCandidate(candidate){return open('page',candidate.batchId,candidate);},
+  page(pageId){return cache?.id===getProject()?.id?cache.data.pages.find(page=>page.pageId===pageId):undefined;},
   label(pageId){
    const row=cache?.id===getProject()?.id&&cache.data.pages.find(page=>page.pageId===pageId);
    return row&&screenStages[row.stage];

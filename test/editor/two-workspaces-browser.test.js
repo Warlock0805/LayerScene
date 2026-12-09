@@ -62,9 +62,10 @@ test('窄栏从分层编辑保存和重做，返回工具详情后保留画布�
  await click('batch-import-back');
  assert.equal(await visible('add-text'),false);
  assert.equal(await visible('save-button'),false);
- for(const id of ['canvas-version','save-state','project-more-toggle','fit-button','canvas-current-action'])assert.equal(await visible(id),true,id);
+ for(const id of ['canvas-version','save-state','project-more-toggle','image-version-fit','canvas-current-action'])assert.equal(await visible(id),true,id);
  await click('canvas-page-menu-toggle');
  await click('canvas-edit-toggle');
+ assert.equal(await visible('fit-button'),true);
  assert.equal(await visible('add-text'),true);
  assert.equal(await visible('save-button'),true);
  await click('add-text');
@@ -158,6 +159,8 @@ test('真实浏览器连续导入独立图层并原位更换原图，保存重�
  await browser.wait(`document.querySelector('#project-onboarding')?.hidden===false`);
  await browser.evaluate(`document.querySelector('#project-onboarding-later').click()`);
  await browser.wait(`document.querySelector('#project-onboarding').hidden`);
+ await browser.evaluate(`document.querySelector('#canvas-page-menu-toggle').click();document.querySelector('#canvas-edit-toggle').click();`);
+ await browser.wait(`document.querySelector('#viewport').getClientRects().length>0`);
  const upload=(name,width,height)=>browser.evaluate(`(async()=>{
   const canvas=document.createElement('canvas');canvas.width=${width};canvas.height=${height};
   const context=canvas.getContext('2d');context.fillStyle='#8ec8be';context.fillRect(0,0,canvas.width,canvas.height);
@@ -230,6 +233,9 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  const splitVisible=`document.querySelector('#workflow-preview-resize').getClientRects().length>0`;
  await click('project-onboarding-later');await browser.wait(`document.querySelector('#project-onboarding').hidden`);
  assert.equal(await browser.evaluate(splitVisible),false);
+ const graphHeight=()=>browser.evaluate(`document.querySelector('#image-version-canvas').getBoundingClientRect().height`);
+ const initialGraphHeight=await graphHeight();
+ assert.ok(initialGraphHeight>0);
  await click('visual-button');
  await browser.wait(`document.querySelector('#visual-generate-one')?.getClientRects().length>0 && !document.querySelector('#visual-generate-one').disabled`);
  await browser.evaluate(`document.querySelector('#visual-advanced').open=true`);
@@ -340,6 +346,7 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  assert.match(await browser.evaluate(`document.querySelector('#visual-source-summary').textContent`),/当前原图.png/);
  await chooseImage('auto');await click('visual-view-progress');
  await click('visual-compare-versions');await browser.wait(splitVisible);
+ assert.equal(await graphHeight(),0);
  assert.match(await browser.evaluate(`document.querySelector('#visual-review-finish').innerText`),/实际显示尺寸.*图标辨识度、光效层级和材质一致性.*具体位置和原因/);
  const heights=()=>browser.evaluate(`['#workflow-preview','#viewport'].map(selector=>document.querySelector(selector).getBoundingClientRect().height)`);
  const original=await heights(),start=await browser.evaluate(`(()=>{const r=document.querySelector('#workflow-preview-resize').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
@@ -358,7 +365,9 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  await viewport(900);await browser.wait(`document.querySelector('#workflow-preview').getBoundingClientRect().height===${resized[0]}`);
  await click('visual-return-quick');
  await click('visual-back');await browser.wait(`!(${splitVisible})`);
- assert.ok((await heights())[1]>resized[1]);
+ const restoredGraphHeight=await graphHeight();
+ assert.ok(restoredGraphHeight>resized[1]);
+ assert.ok(Math.abs(restoredGraphHeight-initialGraphHeight)<1);
 
  const savedProject=service.current(project.id),candidate=savedProject.visualDrafts.candidates[0],referenceId=c.structureReference.id;
  const candidateOption='visual-image-option-'+candidate.id,preview='#visual-image-source-preview';

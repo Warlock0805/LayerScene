@@ -1,5 +1,5 @@
-.workspace:has(#image-version-canvas:not([hidden])) > #workspace-images,
-.workspace:has(#image-version-canvas:not([hidden])) > .canvas-toolbar {
+.workspace:has(> #image-version-canvas:not([hidden])):not(:has(#workflow-preview:not([hidden]))) > #workspace-images,
+.workspace:has(> #image-version-canvas:not([hidden])):not(:has(#workflow-preview:not([hidden]))) > .canvas-toolbar {
   display: none;
 }
 
@@ -12,7 +12,7 @@
   background: #151b29;
 }
 
-.workspace:has(> #project-adaptation:not([hidden]), > #canvas-component-review:not([hidden]), > #project-canvas-reuse:not([hidden])) > #image-version-canvas {
+.workspace:has(#workflow-preview:not([hidden]), > #project-adaptation:not([hidden]), > #canvas-component-review:not([hidden]), > #project-canvas-reuse:not([hidden])) > #image-version-canvas {
   display: none;
 }
 

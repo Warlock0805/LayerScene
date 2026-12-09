@@ -375,6 +375,8 @@ test('真实浏览器从顶部导出，原快照可重试且保留透明、图�
  assert.equal(await browserPage.evaluate(`document.querySelector('#project-onboarding').hidden`),false,'新工程引导加载完成后再选择本地编辑');
  await browserPage.evaluate(`document.querySelector('#project-onboarding-later').onclick()`);
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#project-onboarding').hidden`))break;await delay(30);}
+ await browserPage.evaluate(`document.querySelector('#canvas-page-menu-toggle').click();document.querySelector('#canvas-edit-toggle').click();`);
+ await browserPage.wait(`document.querySelector('#viewport .instance')?.getClientRects().length>0`);
  await browserPage.evaluate(`(() => {
   const request=window.fetch.bind(window);
   window.fetch=async (path,options)=>{

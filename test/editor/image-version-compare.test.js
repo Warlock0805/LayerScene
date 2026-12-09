@@ -206,19 +206,18 @@ test('对比开始后普通保存分层节点，当前组保留旧版并能重�
  assert.deepEqual(await imageInfo(fresh),{version:'图版 '+latest.versionId,bytes:latestPng});
 });
 
-test('允许原生全屏的独立网页退出后恢复画布',async t=>{
+test('独立网页在视口内对比，并按 Esc 恢复画布',async t=>{
  const {tab,left,right,card}=await comparisonFixture(t);
- const target={async requestFullscreen(){tab.document.fullscreenElement=this;}};
- tab.document.documentElement=target;
+ let fullscreenRequests=0;
+ tab.document.documentElement={async requestFullscreen(){fullscreenRequests++;}};
  tab.document.fullscreenEnabled=true;
- tab.document.exitFullscreen=async()=>{tab.document.fullscreenElement=null;};
  await tab.click(card(left));
  await tab.click('#image-version-compare-start');
  await tab.click(card(right));
- await tab.waitFor(()=>tab.$('#image-version-compare-right-image')?.src,'全屏中的右侧图已读取');
- assert.ok(tab.document.fullscreenElement===target);
+ await tab.waitFor(()=>tab.$('#image-version-compare-right-image')?.src,'网页内对比中的右侧图已读取');
+ assert.equal(tab.$('#image-version-compare-dialog').open,true);
+ assert.equal(fullscreenRequests,0);
  await tab.key('Escape');
- assert.equal(tab.document.fullscreenElement,null);
  assert.equal(tab.$('#image-version-compare-dialog').open,false);
  assert.equal(tab.document.activeElement?.id,'image-version-compare-start');
 });

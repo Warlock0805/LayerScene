@@ -1,3 +1,4 @@
+import {registerImageVersionEdits} from './image-version-edits.js';
 import {initImageVersionCanvas} from './image-version-canvas.js';
 import { initAssetsManagement } from './assets-management.js';
 import { initCanvasBatchOverview } from './canvas-batch-overview.js';
@@ -1283,6 +1284,7 @@ function openLayerVersionEditor(){
 }
 const imageVersions=initImageVersionCanvas({root:$('#image-version-canvas'),api:rawApi,
  scope:canvasAddress?.searchParams.get('canvas')??'browser'});
+registerImageVersionEdits(imageVersions,{api:rawApi,address:workspaceAddress});
 function openImageVersionView(){
  if(pending||dragging||inlineEditor)return;
  rememberLayerView();

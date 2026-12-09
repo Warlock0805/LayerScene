@@ -647,7 +647,7 @@ export class ProjectService {
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
     const pageSourceEdit=bindingChange?.pageSourceEdit;
     const applyPageSource=pageSourceEdit&&(project=>{
-      const {pageId,reference,replacement,changes,replaceId,asBackground,pageName,canvasSize}=pageSourceEdit,page=this.pageFor(project,pageId);
+      const {pageId,reference,replacement,previousOriginal,changes,replaceId,asBackground,pageName,canvasSize}=pageSourceEdit,page=this.pageFor(project,pageId);
       if(canvasSize&&(canvasSize.width!==page.width||canvasSize.height!==page.height)){
         const {width,height}=canvasSize;
         Object.assign(page,{width,height,canvasSizeOverride:{width,height}});
@@ -664,6 +664,11 @@ export class ProjectService {
         else page.instances.push(instance);
       }
       if(replacement)page.sourceImageReplacement=replacement;
+      if(previousOriginal){
+        const canvas=page.imageVersionCanvas??={};
+        const historicalOriginals=canvas.historicalOriginals??=[];
+        if(!historicalOriginals.some(source=>source.id===previousOriginal.id))historicalOriginals.push(previousOriginal);
+      }
       if(replaceId){
         if(project===current)this.bumpTargets(id,[replaceId]);
         else{const versions=(project.targetVersions??={});versions[replaceId]=(versions[replaceId]??0)+1;}

@@ -214,3 +214,41 @@
     max-height: 30vh;
   }
 }
+
+.image-version-edit-form,
+.image-version-node-actions > details {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #3b4661;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.image-version-edit-form h3 {
+  margin: 0 0 8px;
+}
+
+.image-version-edit-form img {
+  display: block;
+  width: 100%;
+  max-height: 34vh;
+  object-fit: contain;
+  background: #151b29;
+}
+
+.image-version-edit-form label {
+  display: block;
+  margin: 8px 0;
+}
+
+.image-version-edit-form :is(textarea, input),
+.image-version-node-actions > details textarea {
+  display: block;
+  width: 100%;
+}
+
+.image-version-edit-form button,
+.image-version-node-actions > details :is(a, button) {
+  margin-right: 6px;
+}

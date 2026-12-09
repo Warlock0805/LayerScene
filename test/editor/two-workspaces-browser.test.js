@@ -558,47 +558,86 @@ test('真实窄窗用键盘切换两个工作区、返回和继续输入，当�
  await wait(`!document.querySelector('#project-onboarding').hidden`);
  await b.evaluate(`document.querySelector('#project-onboarding-later').click()`);
  await wait(`document.querySelector('#project-onboarding').hidden`);
+ const active=()=>b.evaluate('document.activeElement.id');
  const selection=()=>b.evaluate(`['#visual-button','#generation-button'].map(id=>document.querySelector(id).getAttribute('aria-current'))`);
+ async function press(key,backwards=false){
+  const keyCodes={Tab:9,Enter:13,Escape:27,ArrowDown:40};
+  const params={key,code:key,windowsVirtualKeyCode:keyCodes[key],modifiers:backwards?8:0};
+  await b.call('Input.dispatchKeyEvent',{type:'keyDown',...params,...(key==='Enter'?{text:'\r'}:{})});
+  await b.call('Input.dispatchKeyEvent',{type:'keyUp',...params});
+ }
+ async function tabTo(id,backwards=false){
+  for(let attempt=0;attempt<45;attempt++){
+   if(await active()===id)return;
+   await press('Tab',backwards);
+  }
+  assert.equal(await active(),id,'应能用 Tab 键到达 '+id);
+ }
+ async function openMore(){
+  await tabTo('project-more-toggle',true);
+  await press('Enter');
+  await wait(`document.querySelector('#project-more').open`);
+ }
+ async function openTool(id){
+  await openMore();
+  await tabTo(id);
+  await press('Enter');
+ }
  assert.equal(await b.evaluate(`document.querySelector('#workflow-panel').hidden`),true);
  assert.deepEqual(await selection(),['false','false']);
- await b.evaluate(`document.querySelector('#add-text').click()`);await wait(`document.querySelector('.instance.selected')`);
- await b.evaluate(`document.querySelector('#visual-button').click()`);await wait(`!document.querySelector('#visual-drafts').hidden`);
+ await tabTo('canvas-page-menu-toggle',true);
+ await press('Enter');
+ await tabTo('canvas-edit-toggle');
+ await press('Enter');
+ await tabTo('add-text');
+ await press('Enter');
+ await wait(`document.querySelector('.instance.selected')`);
+ await openTool('visual-button');
+ await wait(`!document.querySelector('#visual-drafts').hidden`);
  assert.deepEqual(await selection(),['true','false']);
- await b.evaluate(`const input=document.querySelector('#visual-requirements');input.value='暖色木质，保留奖励与领取';input.dispatchEvent(new Event('input'));document.querySelector('#visual-button').focus()`);
- await b.call('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
- assert.equal(await b.evaluate(`document.activeElement.id`),'generation-button');
- await b.call('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowDown',code:'ArrowDown'});
- await b.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
- await b.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+ await tabTo('visual-requirements');
+ await b.call('Input.insertText',{text:'暖色木质，保留奖励与领取'});
+ await openMore();
+ await press('Escape');
+ assert.equal(await b.evaluate(`document.querySelector('#project-more').open`),false);
+ assert.equal(await b.evaluate(`document.querySelector('#visual-drafts').hidden`),false);
+ assert.equal(await active(),'project-more-toggle');
+ await openMore();
+ await tabTo('visual-button');
+ await press('ArrowDown');
+ assert.equal(await active(),'generation-button');
+ await press('Enter');
  await wait(`!document.querySelector('#component-generation').hidden`);
  assert.deepEqual(await selection(),['false','true']);
  assert.equal(await b.evaluate(`document.querySelector('#workspace-chat').textContent`),'组件制作聊天');
- await b.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});await wait(`document.querySelector('#workflow-panel').hidden`);
+ await press('Escape');
+ await wait(`document.querySelector('#workflow-panel').hidden`);
  assert.deepEqual(await selection(),['false','false']);
- assert.equal(await b.evaluate(`document.activeElement.id`),'generation-button');
- await b.evaluate(`document.querySelector('#visual-button').click()`);await wait(`!document.querySelector('#visual-drafts').hidden`);
+ assert.equal(await active(),'project-more-toggle');
+ await openTool('visual-button');
+ await wait(`!document.querySelector('#visual-drafts').hidden`);
  assert.equal(await b.evaluate(`document.querySelector('#visual-requirements').value`),'暖色木质，保留奖励与领取');
  assert.equal(await b.evaluate(`document.querySelector('#visual-advanced').open`),false);
  assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('#visual-steps')).display`),'none');
  assert.equal(await b.evaluate(`document.querySelector('#visual-generate-one').getClientRects().length>0`),true);
  assert.equal(await b.evaluate(`document.querySelector('#visual-input-step h2').textContent`),'图片与创作要求');
- await b.evaluate(`document.querySelector('#assets-button').click()`);await wait(`!document.querySelector('#assets-management').hidden`);
+ await openTool('assets-button');await wait(`!document.querySelector('#assets-management').hidden`);
  assert.equal(await b.evaluate(`document.querySelector('#assets-back').textContent`),'返回界面设计');
- await b.evaluate(`document.querySelector('#style-button').click()`);await wait(`!document.querySelector('#style-versions').hidden`);
+ await openTool('style-button');await wait(`!document.querySelector('#style-versions').hidden`);
  assert.equal(await b.evaluate(`document.querySelector('#style-back').textContent`),'返回界面设计');
- await b.evaluate(`document.querySelector('#style-back').click()`);await wait(`!document.querySelector('#visual-drafts').hidden`);
+ await tabTo('style-back');await press('Enter');await wait(`!document.querySelector('#visual-drafts').hidden`);
  assert.equal(await b.evaluate(`document.querySelector('#visual-requirements').value`),'暖色木质，保留奖励与领取');
  assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('#workspace-chat')).display`),'none');
  assert.equal(await b.evaluate(`document.querySelector('#workspace-import-image').getClientRects().length>0`),true);
  const visible=await b.evaluate(`(()=>{const panel=document.querySelector('#workflow-panel').getBoundingClientRect(),nav=document.querySelector('#workflow-navigation').getBoundingClientRect();return {panelLeft:panel.left,panelRight:panel.right,panelBottom:panel.bottom,panelHeight:panel.height,navRight:nav.right,width:innerWidth,height:innerHeight,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
  assert.equal(visible.overflow,false,JSON.stringify(visible));assert.ok(visible.panelRight<=460&&visible.panelBottom<=900&&visible.panelHeight>200,JSON.stringify(visible));
- await b.evaluate(`document.querySelector('#visual-back').click()`);await wait(`document.querySelector('#workflow-panel').hidden`);
+ await tabTo('visual-back',true);await press('Enter');await wait(`document.querySelector('#workflow-panel').hidden`);
  assert.equal(await b.evaluate(`!!document.querySelector('.instance.selected')`),true);assert.equal(envelopes.length,0);
  assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('.properties')).display!=='none'`),true);
  await b.evaluate(`const form=document.querySelector('#text-form');form.elements.content.value='窄窗返回后继续编辑';form.requestSubmit()`);
  await wait(`document.querySelector('#notice').textContent.includes('已更新')`);
  assert.equal(service.current(p.id).pages[0].instances[0].content,'窄窗返回后继续编辑');
- await b.evaluate(`document.querySelector('#visual-button').click()`);await wait(`!document.querySelector('#visual-drafts').hidden`);
+ await openTool('visual-button');await wait(`!document.querySelector('#visual-drafts').hidden`);
  await b.evaluate(`document.querySelector('#visual-advanced summary').click()`);
  await wait(`document.querySelector('#visual-reference-upload').getClientRects().length>0`);
  const {root:documentNode}=await b.call('DOM.getDocument');
@@ -637,8 +676,14 @@ test('真实浏览器修订并采用设计建议，编辑后才提交生图',bro
  const requirements=`document.getElementById('visual-requirements')`;
  const writeField=(id,value)=>browser.evaluate(`(()=>{const field=document.getElementById(${JSON.stringify(id)});field.value=${JSON.stringify(value)};field.dispatchEvent(new Event('input'));})()`);
  const writeRequirements=value=>writeField('visual-requirements',value);
+ async function openVisual(){
+  await click('project-more-toggle');
+  await browser.wait(shown('visual-button'));
+  await click('visual-button');
+  await browser.wait(shown('visual-requirements'));
+ }
  await browser.wait(shown('project-onboarding-later'));await click('project-onboarding-later');
- await click('visual-button');await browser.wait(shown('visual-generate-one'));
+ await openVisual();await browser.wait(shown('visual-generate-one'));
  assert.equal(await browser.evaluate(shown('visual-request-advice')),false);
  await browser.evaluate(`document.querySelector('#visual-advanced summary').click()`);
  await browser.wait(shown('visual-reference-upload'));
@@ -675,8 +720,8 @@ test('真实浏览器修订并采用设计建议，编辑后才提交生图',bro
  assert.equal(await browser.evaluate(`document.getElementById('visual-revise-advice').disabled`),true);
  const revisionNotes='保留标题，把按钮移到左下角。';
  await writeField('visual-advice-revision',revisionNotes);
- await click('visual-back');await click('visual-button');
- await browser.wait(shown('visual-requirements'));
+ await click('visual-back');
+ await openVisual();
  await browser.evaluate(`document.getElementById('visual-advanced').open=true;document.getElementById('visual-advice').open=true;`);
  assert.equal(await browser.evaluate(`document.getElementById('visual-advice-revision').value`),revisionNotes);
  assert.equal(envelopes.length,1);
@@ -696,8 +741,10 @@ test('真实浏览器修订并采用设计建议，编辑后才提交生图',bro
  assert.equal(await browser.evaluate('document.activeElement.id'),'visual-requirements');
  await click('visual-apply-advice');assert.equal(await browser.evaluate(`${requirements}.value`),adopted);
  assert.equal(envelopes.length,2);
- await browser.evaluate('location.reload()');await browser.wait(`document.querySelector('#visual-button')?.disabled===false`);
- await click('visual-button');await browser.wait(shown('visual-requirements'));
+ await browser.evaluate('window.beforeAdviceReload=true');
+ await browser.call('Page.reload');
+ await browser.wait(`!window.beforeAdviceReload && document.querySelector('#visual-button')?.disabled===false`);
+ await openVisual();
  assert.equal(await browser.evaluate(`${requirements}.value`),adopted);
  const edited=adopted.replace('保留标题。','保留标题并加粗。');await writeRequirements(edited);
  await browser.wait(`${shown('visual-generate-one')} && !document.querySelector('#visual-generate-one').disabled`);

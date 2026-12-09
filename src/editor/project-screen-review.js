@@ -4,7 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {readSource,imageLimit,validId} from './canvas-sources.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {restyleId,saveScreenReview} from './canvas-restyle.js';
-import {visualPageState} from './page-state.js';
+import {visualPageState,visualVersionNumber} from './page-state.js';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const observationUrl=(projectId,pageId,sourceVersionId)=>'/api/canvas/component-observation/image?'+new URLSearchParams({projectId,pageId,sourceVersionId});
@@ -18,15 +18,17 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   const {sources,defaultSourceId}=sourceVersions(project,page.id),visual=visualPageState(project,page.id);
   const original=sources.find(source=>source.kind==='original'),selected=sources.find(source=>source.id===defaultSourceId&&source.kind==='selected-visual');
   const describe=({id,sha256})=>({id,sha256,imageUrl:observationUrl(project.id,page.id,id)});
-  const source=original?describe(original):null,selection=selected?describe(selected):null;
-  const candidates=visual.candidates.filter(candidate=>!candidate.screenReview&&!project.visualSourceTrash?.includes(candidate.id))
-   .filter(candidate=>candidate.skill||candidate.id===selected?.id||candidate.canvasReview)
-   .map(candidate=>({...describe(candidate),local:true,callId:candidate.skill?.callId??null,
+  const source=original?describe(original):null;
+  const selection=selected?{...describe(selected),candidateId:visual.selection.candidateId,confirmedAt:visual.selection.confirmedAt}:null;
+  const candidates=visual.candidates.filter(candidate=>!candidate.screenReview&&!project.visualSourceTrash?.includes(candidate.id)&&
+    sources.some(source=>source.id===candidate.id))
+   .map(candidate=>({...describe(sources.find(source=>source.id===candidate.id)),local:true,callId:candidate.skill?.callId??null,
+    versionNumber:visualVersionNumber(visual.candidates,candidate.id),createdAt:candidate.createdAt??null,
     sourceVersionId:candidate.skill?.sourceVersionId??null,sourceSha256:candidate.skill?.sourceSha256??null,
     requestId:candidate.skill?.requestId??candidate.requestId??null,recordPath:candidate.skill?.manifestPath??null,
     stem:candidate.skill?.stem??null,sourceFilePath:candidate.sourceFilePath??null,
     reason:candidate.reason??candidate.canvasReview?.reason??null,
-    status:candidate.skillStatus==='accepted'||candidate.id===selected?.id?'formal':
+    status:candidate.skillStatus==='accepted'||candidate.id===selection?.candidateId?'formal':
      candidate.skillStatus==='needs_repair'||candidate.canvasReview?.status==='failed'?'needs_repair':'candidate'}));
   const requests=project.visualDrafts?.canvasRestyleRequests?.filter(request=>request.pageId===page.id)??[];
   return {pageId:page.id,name:page.name,businessState:page.businessState??null,source,selection,candidates,requests};
@@ -93,7 +95,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
       const confirmed=record.sampleStyle.references?.find(reference=>reference.candidateId===candidate.id);
       const request=record.chatExecution?.find(value=>value.kind==='sample'&&value.approvalId===exploration.id);
       page.candidates.push({id,batchId:record.id,itemId:item.id,sampleCandidateId:candidate.id,referenceId:confirmed?.id,
-       sourceVersionId:source.id,sourceSha256:source.sha256,sha256:candidate.image.sha256,
+       sourceVersionId:source.id,sourceSha256:source.sha256,sha256:candidate.image.sha256,createdAt:candidate.createdAt??call?.createdAt??null,
        status:confirmed||candidate.status==='qualified'?'formal':candidate.status==='needs_repair'?'needs_repair':'candidate',
        callId:candidate.callId,requestId:request?.requestId??null,reason:call?.reason??candidate.issue??null,
        recordPath:exploration.original?.manifestPath??null,stem:exploration.original?.stem??null,sourceFilePath:candidate.image.path,
@@ -115,7 +117,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
      for(const candidate of row.candidates??[]){
       const id=restyleId([project.id,page.pageId,record.id,run.id,candidate.callId,candidate.sha256]);
       if(project.visualSourceTrash?.includes(id))continue;
-      page.candidates.push({id,...origin,callId:candidate.callId,sha256:candidate.sha256,
+      page.candidates.push({id,...origin,callId:candidate.callId,sha256:candidate.sha256,createdAt:candidate.createdAt??null,
        imageUrl:candidate.imageUrl,sourceFilePath:candidate.image.path,reason:candidate.issue?.note??candidate.reason??candidate.warning??null,
        status:candidate.canAdopt?'formal':candidate.status==='needs_repair'?'needs_repair':'candidate',referenceSha256:run.originalStyle?.sha256??null,
        active:run.id===production?.id,batchAdoptionId:row.adopted?.id??null,batchAdopted:row.adopted?.adoption?.callId===candidate.callId,
@@ -128,7 +130,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
      const id=restyleId([project.id,page.pageId,record.id,entry.id,entry.artifact.sha256]);
      if(project.visualSourceTrash?.includes(id))continue;
      page.candidates.push({id,batchId:record.id,itemId:item.id,entryId:entry.id,sourceVersionId:source.id,sourceSha256:source.sha256,
-      sha256:entry.artifact.sha256,status:entry.status==='adopted'&&!entry.repairPending&&entry.artifact.mime==='image/png'?'formal':'candidate',
+      createdAt:entry.adoption?.createdAt??entry.createdAt??entry.confirmation?.confirmedAt??null,sha256:entry.artifact.sha256,status:entry.status==='adopted'&&!entry.repairPending&&entry.artifact.mime==='image/png'?'formal':'candidate',
       reason:entry.reason??(entry.artifact.mime!=='image/png'?'组件分析使用正式 PNG，请核对原保存版本。':null),
       sourceFilePath:entry.artifact.path,recordPath:entry.evidence?.recordPath??null,stem:entry.evidence?.stem??null,
       referenceSha256:entry.adoption?.styleReference?.sha256??null,
@@ -143,15 +145,31 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   for(const page of pages){
    page.issues??=[];
    page.runs??=[];
+   const savedVersions=visualPageState(project,page.pageId).candidates;
+   const present=new Set(page.candidates.map(candidate=>candidate.id));
+   for(const candidate of savedVersions){
+    if(!candidate.screenReview||present.has(candidate.id)||project.visualSourceTrash?.includes(candidate.id)||
+       batchId&&candidate.screenReview.batchId!==batchId)continue;
+    page.candidates.push({id:candidate.id,sha256:candidate.sha256,createdAt:candidate.createdAt??null,
+     imageUrl:observationUrl(project.id,page.pageId,candidate.id),status:'candidate',batchId:candidate.screenReview.batchId});
+   }
    for(const candidate of page.candidates){
     candidate.repair=receipts.findLast(receipt=>receipt.action==='repair'&&receipt.pages.some(row=>row.pageId===page.pageId&&row.id===candidate.id))?.pages[0]??null;
     if(candidate.repair)candidate.repairSchedule=receipts.findLast(receipt=>receipt.action==='repair-schedule'&&
      receipt.request.pageId===page.pageId&&receipt.request.candidateId===candidate.id)??null;
    }
-   const selectionRepair=page.candidates.some(candidate=>candidate.id===page.selection?.id&&candidate.repair);
+   const selectionRepair=page.candidates.some(candidate=>candidate.id===page.selection?.candidateId&&candidate.repair);
    if(page.selection)page.selection.needsRepair=selectionRepair;
-   const repair=page.candidates.some(candidate=>(candidate.status==='needs_repair'||candidate.repair)&&candidate.id!==page.selection?.id);
-   const formal=page.candidates.some(candidate=>candidate.status==='formal'&&!candidate.repair&&candidate.sha256!==page.selection?.sha256&&(!page.selection||candidate.active));
+   const repair=page.candidates.some(candidate=>(candidate.status==='needs_repair'||candidate.repair)&&candidate.id!==page.selection?.candidateId);
+   const adopted=new Set(receipts.filter(receipt=>receipt.action==='adopt').flatMap(receipt=>
+    receipt.pages.filter(row=>row.pageId===page.pageId).map(row=>row.id)));
+   for(const candidate of page.candidates){
+    candidate.pendingReview=candidate.status==='formal'&&!candidate.repair&&candidate.id!==page.selection?.candidateId&&
+     candidate.sha256!==page.selection?.sha256&&!adopted.has(candidate.id)&&(!page.selection||candidate.active!==false);
+   }
+   const selectedCandidate=page.candidates.find(candidate=>candidate.id===page.selection?.candidateId);
+   if(page.selection&&selectedCandidate)page.selection.versionNumber=selectedCandidate.versionNumber;
+   const formal=page.candidates.some(candidate=>candidate.pendingReview);
    const selectedOrigin=project.visualDrafts?.candidates.find(candidate=>candidate.id===page.selection?.id)?.screenReview;
    const waiting=page.runs.filter(row=>row.active&&(!page.selection||
     row.batchId===selectedOrigin?.batchId&&row.itemId===selectedOrigin?.itemId)).flatMap(row=>row.waitingFor);

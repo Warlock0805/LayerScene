@@ -313,7 +313,7 @@ label:has(>input[type=checkbox])>input[type=checkbox]{order:-1;width:auto;margin
 .restyle-source-dialog button{margin:4px 6px 4px 0}
 #batch-visual-restyle-saved-preview img{display:block;width:100%;max-height:260px;object-fit:contain;background:#131925;border-radius:6px;margin:12px 0}
 #batch-visual-restyle-source-status{color:#ffb6bf}
-#page-adopted-preview{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#18202e;user-select:none}
+#page-adopted-preview,#canvas-version-preview{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#18202e;user-select:none}
 .batch-import-folder-dialog>#batch-image-import{width:auto;max-height:none;overflow:visible}
 
 /* 工程画布 */
@@ -344,7 +344,16 @@ label:has(>input[type=checkbox])>input[type=checkbox]{order:-1;width:auto;margin
 #editor:has(>#workflow-panel:not([hidden]))>#right-sidebar-resize{grid-area:auto;inset-inline:auto calc(min(var(--right-sidebar-width,360px),100%) - 6px)}
 #editor:not(:has(>#layer-properties:not([hidden]),>#workflow-panel:not([hidden])))>#right-sidebar-resize{display:none}
 .canvas-version-bar,.canvas-next-step{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;padding:8px 12px;background:#191f2d}
-.canvas-version-bar{border-bottom:1px solid #353d53}
+.canvas-version-bar{border-bottom:1px solid #353d53;flex-wrap:wrap}
+#canvas-version-options{display:flex;flex-wrap:wrap;gap:5px}
+#canvas-version-options button{font-size:12px;padding:4px 8px}
+#canvas-version-options [aria-pressed="true"]{background:#394777;border-color:#98a6ff}
+#canvas-version-list{width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 32px);margin:auto}
+#canvas-version-list li+li{margin-top:8px}
+#canvas-version-list-items button{text-align:left}
+#canvas-review-pages{margin-bottom:10px}
+#canvas-review-page-choices label{display:flex;align-items:center;gap:6px;margin-block:6px}
+#canvas-review-page-choices input{width:auto}
 #canvas-version{font-weight:600}
 #page-size{color:#aab6d2;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .canvas-next-step{border-top:1px solid #353d53;flex-wrap:wrap}

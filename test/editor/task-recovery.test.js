@@ -140,6 +140,16 @@ test('草稿关联遵循原请求阶段，同名的其他职责请求保留各�
  await f.call(f.base+'/pending-drafts',{id:'visual-only-draft',operation:{path:'/api/visual-codex/requests',input:{requestId:e.requestId,context:{projectId:p.id,pageId:e.context.pageId}}}});
  await f.seed({componentGeneration:{tasks:[{id:'same-named-component',requestId:e.requestId,pageId:e.context.pageId,maxCalls:2,approval:{id:'component-only-approval'},status:'queued',requestStatus:'queued',events:[],request:{requestId:e.requestId,status:'queued',context:{projectId:p.id,pageId:e.context.pageId}}}]}});
  const summaries=(await f.call(f.base+'/task-recovery')).value.summaries;assert.equal(summaries.find(s=>s.tasks.some(t=>t.stage==='visual')).drafts.length,1);assert.equal(summaries.find(s=>s.tasks.some(t=>t.stage==='component')).drafts.length,0);assert.equal(f.envelopes.length,1);
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),ui=await openEditorPage({origin:f.origin,projectId:p.id});
+ t.after(()=>ui.dispose());
+ await ui.click('#task-recovery-button');
+ const scope=ui.$('#task-recovery-scope'),batch=ui.$('#task-recovery-batch');
+ scope.value='batch';await scope.onchange();
+ batch.value=summaries.find(summary=>summary.tasks.some(task=>task.stage==='visual')).batchId;
+ await batch.onchange();
+ const rendered=content(ui.$('#task-recovery-current-records'));
+ assert.match(rendered,/整体视觉稿/);
+ assert.doesNotMatch(rendered,/组件制作/);
 });
 
 test('尚未派发的原草稿从界面摘要进入既有审阅入口，保留输入且不开始业务',async t=>{

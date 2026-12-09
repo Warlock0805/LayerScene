@@ -228,7 +228,11 @@
     <details id="deleted-pages" hidden><summary id="deleted-pages-title">已删除页面</summary><button id="batch-restore-pages">恢复页面</button><button id="batch-purge-pages" class="danger">永久删除页面</button><div id="deleted-page-list"></div></details>
     <form id="page-create-form" hidden><label>页面名称<input name="name" maxlength="120" required></label><label>目标宽度<input name="width" type="number" min="1" max="8192" required></label><label>目标高度<input name="height" type="number" min="1" max="8192" required></label><button type="submit">创建并切换</button><button id="page-create-cancel" type="button">返回画布</button></form></details>
     <label class="page-sort-control"><input id="project-screen-review-filter" type="checkbox">只看待确认及需处理</label>
-    <button id="project-screen-review-selected" type="button" aria-haspopup="dialog">审核多页整图</button>
+    <details id="canvas-review-pages" hidden>
+      <summary>选择审核界面</summary>
+      <div id="canvas-review-page-choices" role="group" aria-label="批量审核范围"></div>
+      <button id="project-screen-review-selected" type="button" aria-haspopup="dialog" hidden>审核多页整图</button>
+    </details>
     <nav id="page-list" aria-label="工程页面"></nav>
     <p id="project-screen-review-filter-status" role="status" hidden></p></section>
     <section id="canvas-layer-tools" aria-label="图层" hidden>
@@ -240,7 +244,22 @@
     </div>
   </aside>
   <section class="workspace">
-    <div class="canvas-version-bar"><span id="canvas-version"></span><span id="page-size"></span></div>
+    <div class="canvas-version-bar">
+      <nav id="canvas-version-options" aria-label="图版">
+        <button id="canvas-version-original" type="button" hidden>原图</button>
+        <button id="canvas-version-adopted" type="button" hidden>已采用整图</button>
+        <button id="canvas-version-history" type="button" aria-haspopup="dialog" hidden>候选历史</button>
+        <button id="canvas-version-restoration" type="button" hidden>分层还原稿</button>
+        <button id="canvas-version-delivery" type="button" hidden>交付定稿</button>
+        <button id="canvas-version-review-history" type="button" aria-haspopup="dialog" hidden>审核历史</button>
+      </nav>
+      <span id="canvas-version"></span><span id="page-size"></span>
+    </div>
+    <dialog id="canvas-version-list" class="card modal-card" aria-labelledby="canvas-version-list-title">
+      <h2 id="canvas-version-list-title"></h2>
+      <ul id="canvas-version-list-items"></ul>
+      <button id="canvas-version-list-close" type="button">返回画布</button>
+    </dialog>
     <dialog id="project-delivery" class="card modal-card" aria-labelledby="project-delivery-title">
       <h2 id="project-delivery-title">美术与程序交付</h2>
       <label>交付范围<select id="project-delivery-mode"><option value="all">整批正式交付</option><option value="partial">选页交付</option></select></label>
@@ -261,7 +280,6 @@
       <fieldset id="project-screen-review-choices"></fieldset>
       <div class="modal-actions">
         <button id="project-screen-review-preview" type="button">核对采用范围</button>
-        <button id="project-screen-review-entire" type="button">核对所选整批</button>
         <button id="project-screen-review-plan" type="button">核对换风格范围</button>
         <button id="project-screen-review-refresh" type="button">刷新</button>
         <button id="project-screen-review-close" type="button">返回画布</button>

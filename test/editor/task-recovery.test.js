@@ -313,12 +313,21 @@ test('视觉稿返回保存受阻时重开可辨认原返回，恢复保存不�
 
 test('任务恢复面板区分排队与未知调用，可核对原任务并返回画布',async t=>{
  const f=await fixture(t),{envelope:e}=await f.visual();
- const {default:vm}=await import('node:vm');const elements=new Map();const node=()=>{const n={children:[],hidden:false,textContent:'',append(...v){this.children.push(...v);},replaceChildren(...v){this.children=v;},setAttribute(){}};Object.defineProperty(n,'id',{set(id){elements.set(id,n);}});return n;};
- const root=node(),context=vm.createContext({document:{createElement:node}});
- const source=await f.source('/task-recovery.js');assert.equal(source.status,200);vm.runInContext(source.text.replace(/^export (?=(?:function|const) )/gm,'')+';globalThis.init=initTaskRecovery',context);
- let back=false;const panel=context.init({root,getProject:()=>({id:e.context.projectId,pages:[{id:e.context.pageId,name:'奖励页'}]}),api:async(path,body)=>{const r=await f.call(path,body);if(r.status!==200)throw new Error(r.value.error);return r.value;},onBack:()=>{back=true;},onTask(){}});await panel.open();
- const text=n=>[n.textContent,...n.children.map(text)].join(' ');assert.match(text(root),/排队.*尚未开始/);assert.match(text(root),/剩余 1 次/);
- await f.callback(e,'unknown',undefined,{error:'受控原调用响应待核对'});await elements.get('task-recovery-refresh').onclick();assert.match(text(root),/结果未知/);assert.match(text(root),/核对原调用/);assert.equal(f.envelopes.length,1);await elements.get('task-recovery-back').onclick();assert.equal(back,true);
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.origin,projectId:e.context.projectId});
+ t.after(()=>page.dispose());
+ await page.click('#task-recovery-button');
+ const root=page.$('#task-recovery');
+ assert.match(content(root),/排队.*尚未开始/);
+ assert.match(content(root),/剩余 1 次/);
+ await f.callback(e,'unknown',undefined,{error:'受控原调用响应待核对'});
+ await page.click('#task-recovery-refresh');
+ assert.match(content(root),/结果未知/);
+ assert.match(content(root),/核对原调用/);
+ assert.equal(f.envelopes.length,1);
+ await page.click('#task-recovery-back');
+ assert.equal(page.$('#workflow-panel').hidden,true);
+ assert.equal(page.document.activeElement,page.$('#task-recovery-button'));
 });
 
 test('组件分析的未知请求重启后接收原返回，保存失败恢复沿原清单与聊天且重复不新增版本',async t=>{

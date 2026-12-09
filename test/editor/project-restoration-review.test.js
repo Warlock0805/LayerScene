@@ -20,7 +20,7 @@ async function fixture(t,{legacyVisual=false}={}){
  async function call(path,input){
   const response=await fetch(origin+path,{method:input===undefined?'GET':'POST',
    headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify(input)});
-  const value=response.headers.get('content-type')?.startsWith('image/')?Buffer.from(await response.arrayBuffer()):await response.json();
+  const value=response.headers.get('content-type')?.includes('application/json')?await response.json():Buffer.from(await response.arrayBuffer());
   return {status:response.status,value};
  }
  async function ok(path,input){
@@ -71,7 +71,7 @@ async function fixture(t,{legacyVisual=false}={}){
   const {digest}=await ok(screen,{...review,action:'preview'});
   return (await ok(screen,{...review,action:'adopt',operationId:randomUUID(),digest})).pages[0];
  }
- return {root,origin,call,ok,base,route,pageId,project,legacyId,batchBase,item,oldPng,legacyEntry,adoptLegacyVisual};
+ return {root,origin,call,ok,base,route,pageId,project,legacyId,batchBase,batch,item,oldPng,legacyEntry,adoptLegacyVisual};
 }
 
 test('备份包含未打开的回接整图和分层稿，原批次离线后副本仍能预览和编辑',async t=>{
@@ -103,10 +103,54 @@ test('备份包含未打开的回接整图和分层稿，原批次离线后副�
 });
 
 
-test('原批次已不可读时备份记录待核对图版，仍可恢复工程',async t=>{
- const {root,ok,call,base,pageId,legacyId,legacyEntry}=await fixture(t,{legacyVisual:true});
- await rename(join(root,'projects','.batch-workbench'),join(root,'原批次离线'));
+test('旧实现已缓存的回接分层稿在恢复副本中首次采用时能核对源图和清单',async t=>{
+ const {root,ok,call,base,pageId,project,legacyId,batchBase,batch,item,legacyEntry}=await fixture(t,{legacyVisual:true});
+ const list=Buffer.from('| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n'+
+  '| --- | --- | --- | --- | --- |\n| C01 | 底板 | 保留原图轮廓 | 透明PNG | panel |\n');
+ const sha256=createHash('sha256').update(list).digest('hex');
+ const listPath=join(root,'原还原稿(组件列表).md');
+ await writeFile(listPath,list);
+ const record=JSON.parse(await readFile(batch.recordPath,'utf8'));
+ const saved=record.pageRestorations[0].versions.find(version=>version.id===legacyId);
+ Object.assign(saved,{list:{path:listPath,sha256},listEntryId:randomUUID(),listVersion:1});
+ await writeFile(batch.recordPath,JSON.stringify(record));
+
+ const originalVersion=batchBase+'/'+item.id+'/versions/'+legacyId;
+ const {layout,assets}=await ok(originalVersion);
+ const cache=join(root,'projects',project.id,'image-version-canvas');
+ const directory=join(cache,pageId,legacyId,legacyId);
+ await Promise.all([mkdir(join(cache,'assets'),{recursive:true}),mkdir(directory,{recursive:true})]);
+ for(const asset of assets)await writeFile(join(cache,'assets',asset.sha256+'.png'),await ok(asset.url));
+ const oldSnapshot={layout,assets:assets.map(({url,...asset})=>asset),
+  restoration:{batchId:batch.id,itemId:item.id,versionId:legacyId}};
+ await writeFile(join(directory,'layout.json'),JSON.stringify(oldSnapshot));
+ const oldLayers=base+'/pages/'+pageId+'/image-version-canvas/nodes/'+legacyId+'/versions/'+legacyId+'/layers';
+ assert.equal((await ok(oldLayers)).layout.layers.at(-1).content,'100');
+
  const archive=await ok(base+'/backup',{});
+ const {project:copy}=await ok('/api/project-import',{archive});
+ await rename(join(root,'projects','.batch-workbench'),join(root,'原批次离线'));
+ assert.equal((await call(originalVersion)).status,404);
+ const route='/api/projects/'+copy.id+'/pages/'+pageId+'/image-version-canvas/nodes/'+legacyId+'/versions/'+legacyId;
+ const adoption=await ok(route+'/adopt',{});
+ assert.equal(adoption.componentSource.sha256,legacyEntry.artifact.sha256);
+ assert.equal(adoption.componentSource.listId,saved.listEntryId);
+ assert.equal(adoption.attachedRestoration.source.versionId,legacyEntry.id);
+ assert.deepEqual(await ok(route+'/component-list'),list);
+ assert.deepEqual(JSON.parse(await readFile(join(directory,'layout.json'),'utf8')),oldSnapshot);
+});
+
+
+test('原批次已不可读时备份记录待核对图版，仍可恢复工程',async t=>{
+ const {root,origin,ok,call,base,pageId,legacyId,legacyEntry}=await fixture(t,{legacyVisual:true});
+ await rename(join(root,'projects','.batch-workbench'),join(root,'原批次离线'));
+ const url=new URL(origin);url.search=new URLSearchParams({projectId:base.split('/').at(-1),pageId});
+ const editor=await openEditorPage({origin:url.href});t.after(()=>editor.dispose());
+ await editor.click('#backup-button');
+ await editor.click('#portable-create');
+ const archive=await ok(base+'/backup',{});
+ assert.match(editor.$('#portable-status').textContent,/2 项回接图版证据待核对/);
+ assert.equal(editor.$('#portable-download').hidden,false);
  assert.equal(archive.omitted.filter(item=>item.path.includes('/versions/'+legacyId)).length,2);
  const {project:copy}=await ok('/api/project-import',{archive});
  const {nodes}=await ok('/api/projects/'+copy.id+'/pages/'+pageId+'/image-version-canvas');

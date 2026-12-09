@@ -96,6 +96,11 @@ test('从原工程选择待补页，失败后仍能按原范围一次生成美�
  const [shipment,repeat]=await Promise.all([ok(deliveryRoute,input),ok(deliveryRoute,input)]);
  assert.deepEqual(repeat,shipment);
  assert.equal((await readdir(directory)).length,1);
+ const {receipts:[receipt]}=await ok(deliveryRoute+'/receipts?pageId='+pageId);
+ assert.equal(receipt.deliveryId,shipment.deliveryId);
+ assert.equal(receipt.formal,false);
+ assert.deepEqual(await ok(deliveryRoute+'/receipts?pageId='+excludedId),{receipts:[]});
+ assert.equal((await call(deliveryRoute,{...input,formalOnly:true})).status,409);
  const [art,program]=await Promise.all([shipment.art.directory,shipment.program.directory].map(async path=>
   JSON.parse(await readFile(join(path,'manifest.json'),'utf8'))));
  assert.equal(art.mode,'draft');
@@ -133,9 +138,12 @@ test('从原画布打开双交付，整批缺口可核对，选页写入后可�
  mode.value='partial';mode.onchange();
  const path=editor.$('#project-delivery-directory');
  path.value=directory;path.oninput();
+ assert.equal(editor.$('#project-delivery-submit').disabled,true,'待补稿不可使用选页正式交付');
+ mode.value='preview';mode.onchange();
  assert.equal(editor.$('#project-delivery-submit').disabled,false);
+ assert.equal(editor.$('#project-delivery-submit').textContent,'生成美术稿和程序联调包');
  await editor.click('#project-delivery-submit');
- assert.match(editor.$('#project-delivery-status').textContent,/双交付已生成/);
+ assert.match(editor.$('#project-delivery-status').textContent,/联调包已生成/);
  assert.equal(await readdir(directory).then(paths=>paths.length),1);
  await editor.click('#project-delivery-close');
  assert.equal(editor.$('#project-delivery').open,false);

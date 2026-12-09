@@ -263,15 +263,17 @@
     </dialog>
     <dialog id="project-delivery" class="card modal-card" aria-labelledby="project-delivery-title">
       <h2 id="project-delivery-title">美术与程序交付</h2>
-      <label>交付范围<select id="project-delivery-mode"><option value="all">整批正式交付</option><option value="partial">选页交付</option></select></label>
+      <div id="project-delivery-plan">
+      <label>交付范围<select id="project-delivery-mode"><option value="all">整批正式交付</option><option value="partial">选页正式交付</option><option value="preview">选页联调预览</option></select></label>
       <p id="project-delivery-summary"></p>
       <ul id="project-delivery-pages" aria-label="工程界面及确认版次"></ul>
       <label>交付位置<input id="project-delivery-directory" type="text" placeholder="本机已有目录的完整路径"></label>
       <div class="modal-actions">
         <button id="project-delivery-submit" class="primary" type="button" disabled>生成美术包和程序包</button>
         <button id="project-delivery-refresh" type="button">刷新版次</button>
-        <button id="project-delivery-close" type="button">返回画布</button>
       </div>
+      </div>
+      <button id="project-delivery-close" type="button">返回画布</button>
       <p id="project-delivery-status" role="status"></p>
       <div id="project-delivery-result"></div>
     </dialog>
@@ -394,7 +396,7 @@
     </section>
     <div id="workspace-images"><section id="workflow-preview" aria-label="当前界面视觉稿版本" hidden></section><div id="workflow-preview-resize" role="separator" aria-orientation="horizontal" aria-label="调整版本预览与画布高度" aria-controls="workflow-preview viewport" tabindex="0" title="按住分隔线，上下拖动调整高度"></div><div id="viewport"><div id="stage-area"><div id="stage"><div id="empty-stage">添加文字或导入 PNG 图片</div></div></div></div></div>
     <div class="canvas-toolbar" aria-label="画布缩放"><button id="zoom-out" aria-label="缩小画布">−</button><span id="zoom-label" title="在画布内滚动鼠标滚轮可缩放"></span><button id="zoom-in" aria-label="放大画布">＋</button><button id="fit-button">适合窗口</button></div>
-    <div class="canvas-next-step"><span id="canvas-stage" role="status"></span><button id="canvas-current-action" type="button" class="primary"></button></div>
+    <div class="canvas-next-step"><span id="canvas-stage" role="status"></span><div class="canvas-delivery-actions"><button id="canvas-adaptation-recheck" type="button" hidden>检查画幅</button><button id="canvas-delivery-receipts" type="button" hidden>查看交付回执</button><button id="canvas-current-action" type="button" class="primary"></button></div></div>
   </section>
   <aside id="layer-properties" class="properties" hidden><h2>图层属性</h2><p id="selection-empty" class="muted">在画布或图层列表中选择图层</p>
     <form id="text-form" hidden>

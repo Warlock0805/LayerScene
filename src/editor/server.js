@@ -1919,10 +1919,20 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET')return send(200,await projectScreenReview.read(screenReview[1],url.searchParams.get('batchId')));
         if(req.method==='POST')return send(200,await projectScreenReview.update(screenReview[1],body));
       }
+      const projectDeliveryReceipt=url.pathname.match(/^\/api\/projects\/([^/]+)\/delivery\/receipts(?:\/([^/]+))?$/);
+      if(projectDeliveryReceipt&&req.method==='GET'){
+        const [,id,deliveryId]=projectDeliveryReceipt;
+        return send(200,deliveryId?await projectDelivery.readReceipt(id,deliveryId,{details:true}):
+          await projectDelivery.receipts(id,url.searchParams.get('pageId')));
+      }
       const projectDeliveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/delivery(?:\/(open))?$/);
       if(projectDeliveryRoute){
         const [,id,action]=projectDeliveryRoute;
-        if(req.method==='GET'&&!action)return send(200,await projectDelivery.review(id));
+        if(req.method==='GET'&&!action){
+          releaseMutation=await beginMutation();
+          const pageId=url.searchParams.get('pageId');
+          return send(200,pageId?await projectDelivery.page(id,pageId):await projectDelivery.review(id));
+        }
         if(req.method==='POST')return send(200,await projectDelivery[action??'deliver'](id,body));
       }
       const projectRestorationRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/restoration(?:\/(select)|\/versions\/([^/]+)(?:\/assets\/([^/]+))?)?$/);

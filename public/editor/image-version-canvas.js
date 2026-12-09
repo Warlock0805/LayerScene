@@ -2,31 +2,94 @@ import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
 
 const svgNamespace='http://www.w3.org/2000/svg';
-const imageVersionCardWidth=188,imageVersionColumnStep=246,imageVersionRowStep=204;
 
-function placeImageVersionNodes(nodes){
- const positions=new Map(),children=new Map(),roots=[],ids=new Set(nodes.map(node=>node.id));
+const imageVersionCardWidth=188,imageVersionCardHeight=172,imageVersionColumnStep=246,imageVersionRowStep=204;
+const imageVersionMinimumScale=.0001,imageVersionMaximumScale=3,imageVersionCoordinateLimit=1000000;
+const imageVersionBoundScale=value=>Math.min(imageVersionMaximumScale,Math.max(imageVersionMinimumScale,value));
+const imageVersionDefaultView={x:0,y:0,scale:1};
+
+function placeImageVersionNodes(nodes,layout){
+ const positions=new Map(),children=new Map(),bins=new Map();
+ const ids=new Set(nodes.map(node=>node.id));
  for(const node of nodes){
   const parent=node.parent?.nodeId;
-  if(!ids.has(parent)){roots.push(node);continue;}
-  if(!children.has(parent))children.set(parent,[]);
-  children.get(parent).push(node);
- }
- let row=0,columns=0;
- for(const root of [...roots,...nodes]){
-  if(positions.has(root.id))continue;
-  const pending=[{node:root,depth:0}];
-  while(pending.length){
-   const {node,depth}=pending.pop();
-   if(positions.has(node.id))continue;
-   positions.set(node.id,{x:24+depth*imageVersionColumnStep,y:24+row*imageVersionRowStep});
-   columns=Math.max(columns,depth+1);
-   const next=(children.get(node.id)??[]).filter(child=>!positions.has(child.id));
-   for(const child of next.toReversed())pending.push({node:child,depth:depth+1});
-   if(!next.length)row++;
+  if(parent!==node.id&&ids.has(parent)){
+   if(!children.has(parent))children.set(parent,[]);
+   children.get(parent).push(node);
   }
  }
- return {positions,width:columns*imageVersionColumnStep+24,height:row*imageVersionRowStep+24};
+ function reserve(id,position){
+  positions.set(id,position);
+  const col=Math.floor(position.x/imageVersionColumnStep),row=Math.floor(position.y/imageVersionRowStep);
+  const key=col+','+row;
+  if(!bins.has(key))bins.set(key,[]);
+  bins.get(key).push(position);
+ }
+ for(const node of nodes){
+  const position=layout[node.id]?.position;
+  if(position&&[position.x,position.y].every(Number.isFinite))reserve(node.id,position);
+ }
+
+ function freeRow(x,y){
+  const col=Math.floor(x/imageVersionColumnStep),row=Math.floor(y/imageVersionRowStep);
+  let next=y;
+  for(let nearCol=col-1;nearCol<=col+1;nearCol++){
+   for(let nearRow=row-1;nearRow<=row+1;nearRow++){
+    for(const position of bins.get(nearCol+','+nearRow)??[]){
+     if(Math.abs(position.x-x)<imageVersionColumnStep&&Math.abs(position.y-y)<imageVersionRowStep){
+      next=Math.max(next,position.y+imageVersionRowStep);
+     }
+    }
+   }
+  }
+  return next;
+ }
+
+ const placed=new Set(),waiting=new Map(),siblingRows=new Map();
+ function place(first){
+  const pending=[first];
+  while(pending.length){
+   const node=pending.pop();
+   if(placed.has(node.id))continue;
+   const parent=placed.has(node.parent?.nodeId)?node.parent.nodeId:null;
+   const base=positions.get(parent);
+   const x=base?base.x+imageVersionColumnStep:24;
+   if(!positions.has(node.id)){
+    let y=siblingRows.get(parent)??base?.y??24;
+    for(let next=freeRow(x,y);next!==y;next=freeRow(x,y))y=next;
+    reserve(node.id,{x,y});
+    siblingRows.set(parent,y+imageVersionRowStep);
+   }
+   placed.add(node.id);
+   const blocked=waiting.get(node.id);
+   if(blocked)for(const child of blocked.toReversed())pending.push(child);
+  }
+ }
+ for(const node of nodes){
+  const parent=node.parent?.nodeId;
+  if(parent!==node.id&&ids.has(parent)&&!placed.has(parent)){
+   if(!waiting.has(parent))waiting.set(parent,[]);
+   waiting.get(parent).push(node);
+  }else place(node);
+ }
+ // 旧记录可能包含环，仍为剩余的图版保留可浏览位置。
+ for(const node of nodes)if(!placed.has(node.id))place(node);
+ return {positions,children};
+}
+
+function collapsedDescendants(children,layout,revealed){
+ const hidden=new Set();
+ for(const [id,entry] of Object.entries(layout)){
+  if(!entry.collapsed||revealed.has(id)||hidden.has(id))continue;
+  const pending=[...(children.get(id)??[])];
+  while(pending.length){
+   const node=pending.pop();
+   if(node.id===id||hidden.has(node.id))continue;
+   hidden.add(node.id);
+   for(const child of children.get(node.id)??[])pending.push(child);
+  }
+ }
+ return hidden;
 }
 
 function imageVersionElement(tag,className,text){
@@ -42,9 +105,20 @@ export function initImageVersionCanvas({root,api,scope}){
  const details=root.querySelector('#image-version-detail');
  const empty=root.querySelector('#image-version-empty');
  const status=root.querySelector('#image-version-status');
- const actions=[];
+ const actions=[],selectionHandlers=[];
+ const zoomIn=root.querySelector('#image-version-zoom-in');
+ const zoomOut=root.querySelector('#image-version-zoom-out');
+ const zoomValue=root.querySelector('#image-version-zoom-value');
+ const fitButton=root.querySelector('#image-version-fit');
+ const locateOriginal=root.querySelector('#image-version-locate-original');
+ const locateAdopted=root.querySelector('#image-version-locate-adopted');
  let owner=null,graph=null,selectedId=null,detailOpen=false,request=0,position=null;
- let cards=new Map(),updateTimer;
+ let view={...imageVersionDefaultView},revealed=new Set();
+ let cards=new Map(),branches=new Map(),positions=new Map(),edges=new Map(),drag=null;
+ const suppressClick=new Set();
+ const queuedLayouts=[];
+ let layoutWrite=Promise.resolve(),layoutChange=0;
+ let updateTimer;
  const previewCache=new Map();
  const visiblePreviews=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
   for(const entry of entries){
@@ -70,12 +144,96 @@ export function initImageVersionCanvas({root,api,scope}){
   previewCache.get(layoutUrl).then(src=>{image.src=src;},()=>missing?.());
  }
 
+ function captureViewport(){
+  return {key:owner?.key,selectedId,detailOpen,view:{...view},revealed:[...revealed]};
+ }
+
  function remember(){
   if(!owner||!graph)return;
-  try{
-   localStorage.setItem(owner.key,JSON.stringify({selectedId,detailOpen,left:viewport.scrollLeft,top:viewport.scrollTop}));
-  }catch{}
+  try{localStorage.setItem(owner.key,JSON.stringify(captureViewport()));}catch{}
  }
+
+ function applyView(){
+  surface.style.transform='translate('+view.x+'px, '+view.y+'px) scale('+view.scale+')';
+  const spacing=Math.max(12,Math.min(32,20*view.scale));
+  viewport.style.backgroundSize=spacing+'px '+spacing+'px';
+  viewport.style.backgroundPosition=(view.x%spacing)+'px '+(view.y%spacing)+'px';
+  const label=Math.max(.01,Math.round(view.scale*1000)/10)+'%';
+  if(zoomValue.textContent!==label)zoomValue.textContent=label;
+  zoomIn.disabled=!cards.size||view.scale>=imageVersionMaximumScale;
+  zoomOut.disabled=!cards.size||view.scale<=imageVersionMinimumScale;
+  fitButton.disabled=!cards.size;
+ }
+
+ function setView(next){
+  view=next;applyView();remember();
+ }
+
+ function viewportSize(){
+  const bounds=viewport.getBoundingClientRect();
+  const detailBounds=details.getBoundingClientRect();
+  const overlap=!details.hidden&&detailBounds.left<bounds.right&&detailBounds.top>bounds.top&&detailBounds.top<bounds.bottom
+   ?bounds.bottom-detailBounds.top:0;
+  return {width:Math.max(1,viewport.clientWidth),height:Math.max(1,viewport.clientHeight-overlap)};
+ }
+
+ function zoomBy(factor,anchor){
+  if(!cards.size)return;
+  const {width,height}=viewportSize();
+  const {x,y}=anchor??{x:width/2,y:height/2};
+  const scale=imageVersionBoundScale(view.scale*factor);
+  const ratio=scale/view.scale;
+  setView({x:x+(view.x-x)*ratio,y:y+(view.y-y)*ratio,scale});
+ }
+
+ function fit(){
+  if(!cards.size)return;
+  let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+  for(const id of cards.keys()){
+   const {x,y}=positions.get(id);
+   left=Math.min(left,x);right=Math.max(right,x+imageVersionCardWidth);
+   top=Math.min(top,y);bottom=Math.max(bottom,y+imageVersionCardHeight);
+  }
+  const {width,height}=viewportSize(),margin=24;
+  const scale=Math.max(imageVersionMinimumScale,Math.min(1,
+   (width-margin*2)/(right-left),(height-margin*2)/(bottom-top)));
+  setView({x:(width-(left+right)*scale)/2,y:(height-(top+bottom)*scale)/2,scale});
+ }
+
+ function centerOn(nodeId){
+  const {x,y}=positions.get(nodeId),{width,height}=viewportSize();
+  setView({x:width/2-(x+imageVersionCardWidth/2)*view.scale,
+   y:height/2-(y+imageVersionCardHeight/2)*view.scale,scale:view.scale});
+ }
+
+ function locateVersion(nodeId,{openDetail=false,focus=true}={}){
+  if(!select(nodeId,{openDetail}))return false;
+  centerOn(nodeId);
+  if(focus)cards.get(nodeId).focus({preventScroll:true});
+  return true;
+ }
+
+ zoomIn.onclick=()=>zoomBy(1.25);
+ zoomOut.onclick=()=>zoomBy(.8);
+ fitButton.onclick=fit;
+ locateOriginal.onclick=()=>locateVersion(graph?.currentOriginalId);
+ locateAdopted.onclick=()=>locateVersion(graph?.adoptedNodeId);
+ viewport.onwheel=event=>{
+  if(!cards.size||!event.deltaY||drag||event.target&&empty.contains(event.target))return;
+  event.preventDefault();
+  const rect=viewport.getBoundingClientRect();
+  const unit=event.deltaMode===1?16:event.deltaMode===2?viewport.clientHeight:1;
+  const steps=Math.max(-3,Math.min(3,-event.deltaY*unit/100));
+  zoomBy(1.25**steps,{x:event.clientX-rect.left,y:event.clientY-rect.top});
+ };
+ viewport.onkeydown=event=>{
+  if(event.target!==viewport||!cards.size)return;
+  const shift=event.shiftKey?120:48;
+  const offset={ArrowLeft:[shift,0],ArrowRight:[-shift,0],ArrowUp:[0,shift],ArrowDown:[0,-shift]}[event.key];
+  if(!offset)return;
+  event.preventDefault();
+  setView({...view,x:view.x+offset[0],y:view.y+offset[1]});
+ };
 
  function showDetail(){
   const node=graph?.nodes.find(item=>item.id===selectedId);
@@ -112,7 +270,7 @@ export function initImageVersionCanvas({root,api,scope}){
    if(parent){
     const locate=imageVersionElement('button',null,'定位来源');
     locate.type='button';
-    locate.onclick=()=>{select(parent.id);cards.get(parent.id)?.focus();};
+    locate.onclick=()=>locateVersion(parent.id,{openDetail:true});
     source.append(locate);
    }
    details.append(source);
@@ -124,7 +282,17 @@ export function initImageVersionCanvas({root,api,scope}){
  }
 
  function select(nodeId,{openDetail=true}={}){
-  if(!cards.has(nodeId))return false;
+  if(!cards.has(nodeId)){
+   const byId=new Map((graph?.nodes??[]).map(node=>[node.id,node]));
+   if(!byId.has(nodeId))return false;
+   const seen=new Set([nodeId]);
+   for(let parent=byId.get(nodeId).parent?.nodeId;byId.has(parent)&&!seen.has(parent);parent=byId.get(parent).parent?.nodeId){
+    seen.add(parent);
+    revealed.add(parent);
+   }
+   draw();
+   if(!cards.has(nodeId))return false;
+  }
   cards.get(selectedId)?.setAttribute('aria-pressed','false');
   selectedId=nodeId;
   cards.get(nodeId).setAttribute('aria-pressed','true');
@@ -132,27 +300,164 @@ export function initImageVersionCanvas({root,api,scope}){
   return true;
  }
 
+ function updateEdge(edge){
+  const parent=positions.get(edge.dataset.parentId),child=positions.get(edge.dataset.childId);
+  const fromX=parent.x+imageVersionCardWidth,fromY=parent.y+86,toY=child.y+86;
+  const middle=(fromX+child.x)/2;
+  edge.setAttribute('d','M '+fromX+' '+fromY+' C '+middle+' '+fromY+' '+middle+' '+toY+' '+child.x+' '+toY);
+ }
+
+ function moveCard(nodeId,next){
+  positions.set(nodeId,next);
+  const card=cards.get(nodeId);
+  card.style.left=next.x+'px';card.style.top=next.y+'px';
+  const branch=branches.get(nodeId);
+  if(branch){
+   branch.style.left=(next.x+110)+'px';
+   branch.style.top=(next.y+96)+'px';
+  }
+  for(const edge of edges.get(nodeId)??[])updateEdge(edge);
+ }
+
+ function pinchGeometry(points){
+  const [first,second]=points.values(),bounds=viewport.getBoundingClientRect();
+  return {x:(first.x+second.x)/2-bounds.left,y:(first.y+second.y)/2-bounds.top,
+   distance:Math.hypot(first.x-second.x,first.y-second.y)};
+ }
+
+ function startDrag(event,nodeId,element){
+  if(event.button!==0||!cards.size)return;
+  const {pointerId,pointerType,clientX:x,clientY:y}=event,point={x,y};
+  if(drag){
+   if(drag.pinch||drag.pointerId===pointerId||drag.pointerType!=='touch'||pointerType!=='touch')return;
+   const points=new Map([[drag.pointerId,drag.point],[pointerId,point]]);
+   if(drag.nodeId){
+    if(drag.moved)moveCard(drag.nodeId,drag.start);
+    suppressClick.add(drag.nodeId);
+   }
+   drag={...drag,nodeId:null,start:view,pinch:{points,origin:pinchGeometry(points)},moved:true};
+   if(nodeId)suppressClick.add(nodeId);
+  }else{
+   suppressClick.clear();
+   drag={pointerId,pointerType,nodeId,owner,start:nodeId?positions.get(nodeId):view,point,x,y,moved:false};
+  }
+  element.setPointerCapture(pointerId);
+ }
+
+ viewport.onpointerdown=event=>{
+  if(event.target!==viewport&&event.target!==surface)return;
+  startDrag(event,null,viewport);
+ };
+
+ viewport.onpointermove=event=>{
+  if(!drag||drag.owner!==owner)return;
+  const {pointerId,clientX:x,clientY:y}=event,point={x,y};
+  if(drag.pinch){
+   const {points,origin}=drag.pinch;
+   if(!points.has(pointerId))return;
+   points.set(pointerId,point);
+   const current=pinchGeometry(points);
+   const scale=imageVersionBoundScale(drag.start.scale*current.distance/Math.max(1,origin.distance));
+   const ratio=scale/drag.start.scale;
+   view={x:current.x+(drag.start.x-origin.x)*ratio,y:current.y+(drag.start.y-origin.y)*ratio,scale};
+   viewport.dataset.dragging='true';event.preventDefault();applyView();
+   return;
+  }
+  if(pointerId!==drag.pointerId)return;
+  drag.point=point;
+  const dx=x-drag.x,dy=y-drag.y;
+  if(!drag.moved&&Math.hypot(dx,dy)<4)return;
+  drag.moved=true;viewport.dataset.dragging='true';
+  event.preventDefault();
+  if(drag.nodeId){
+   const bounded=value=>Math.max(-imageVersionCoordinateLimit,Math.min(imageVersionCoordinateLimit,value));
+   moveCard(drag.nodeId,{x:bounded(drag.start.x+dx/view.scale),y:bounded(drag.start.y+dy/view.scale)});
+  }else{
+   view={...drag.start,x:drag.start.x+dx,y:drag.start.y+dy};applyView();
+  }
+ };
+
+ function finishDrag(event,save){
+  if(!drag||!(drag.pinch?drag.pinch.points.has(event.pointerId):drag.pointerId===event.pointerId))return;
+  const current=drag;drag=null;delete viewport.dataset.dragging;
+  if(current.owner!==owner)return;
+  if(owner.refreshAfterDrag){owner.refreshAfterDrag=false;void refresh();}
+  if(!current.moved)return;
+  if(!current.nodeId){
+   if(!save){view=current.start;applyView();}
+   else remember();
+   return;
+  }
+  if(!save){moveCard(current.nodeId,current.start);return;}
+  suppressClick.add(current.nodeId);
+  const saved=saveLayout(current.nodeId,{position:positions.get(current.nodeId)});
+  draw();
+  return saved;
+ }
+
+ viewport.onpointerup=event=>finishDrag(event,true);
+ viewport.onpointercancel=event=>finishDrag(event,false);
+ viewport.onlostpointercapture=viewport.onpointercancel;
+
+ function visibleLayout(){
+  const layout={...graph.layout};
+  for(const write of queuedLayouts){
+   if(write.key===owner.key)layout[write.nodeId]={...layout[write.nodeId],...write.changes};
+  }
+  return layout;
+ }
+
+ function saveLayout(nodeId,changes){
+  const {key,projectId,pageId}=owner;
+  const write={key,nodeId,changes};
+  queuedLayouts.push(write);
+  const path='/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas/layout';
+  layoutWrite=layoutWrite.then(async()=>{
+   let failure;
+   try{
+    const {node}=await api(path,{nodeId,...changes});
+    if(key===owner.key&&graph){
+     graph.layout={...graph.layout,[nodeId]:node};
+     layoutChange++;
+    }
+   }catch(error){failure=error;}
+   finally{queuedLayouts.splice(queuedLayouts.indexOf(write),1);}
+   if(failure&&key===owner.key&&graph){
+    draw();
+    status.hidden=false;status.textContent='无法保存图版排列。'+failure.message;
+   }
+  });
+  return layoutWrite;
+ }
+
  function draw(){
-  const previouslyFocused=cards.get(selectedId)===document.activeElement;
-  cards=new Map();
+  const focusedCard=document.activeElement?.dataset?.nodeId;
+  const focusedBranch=document.activeElement?.dataset?.versionBranchId;
+  cards=new Map();branches=new Map();edges=new Map();
   visiblePreviews?.disconnect();
   surface.replaceChildren();
   empty.hidden=!!graph.nodes.length;
-  const {positions,width,height}=placeImageVersionNodes(graph.nodes);
-  surface.style.width=width+'px';surface.style.height=height+'px';
+  const layout=visibleLayout(),placement=placeImageVersionNodes(graph.nodes,layout);
+  positions=placement.positions;
+  const hidden=collapsedDescendants(placement.children,layout,revealed);
+  if(hidden.has(selectedId)){selectedId=null;detailOpen=false;remember();}
   const links=document.createElementNS(svgNamespace,'svg');
   links.setAttribute('class','image-version-links');
   links.setAttribute('aria-hidden','true');
-  links.setAttribute('width',String(width));links.setAttribute('height',String(height));
+  links.setAttribute('width','1');links.setAttribute('height','1');
   surface.append(links);
   for(const node of graph.nodes){
+   if(hidden.has(node.id))continue;
    const {x,y}=positions.get(node.id),parent=positions.get(node.parent?.nodeId);
-   if(parent){
-    const fromX=parent.x+imageVersionCardWidth,fromY=parent.y+86,toY=y+86;
-    const middle=(fromX+x)/2,path=document.createElementNS(svgNamespace,'path');
+   if(parent&&!hidden.has(node.parent.nodeId)){
+    const path=document.createElementNS(svgNamespace,'path');
     path.setAttribute('class','image-version-edge');
-    path.setAttribute('d','M '+fromX+' '+fromY+' C '+middle+' '+fromY+' '+middle+' '+toY+' '+x+' '+toY);
     path.dataset.parentId=node.parent.nodeId;path.dataset.childId=node.id;
+    updateEdge(path);
+    for(const id of [path.dataset.parentId,path.dataset.childId]){
+     if(!edges.has(id))edges.set(id,[]);
+     edges.get(id).push(path);
+    }
     links.append(path);
    }
    const card=imageVersionElement('button','image-version-node');
@@ -167,22 +472,55 @@ export function initImageVersionCanvas({root,api,scope}){
    const name=imageVersionElement('strong','image-version-node-name',node.name);
    const label=imageVersionElement('span','image-version-node-status',node.status);
    card.append(image,name,label);
-   card.onclick=()=>select(node.id);
+   card.onpointerdown=event=>{
+    event.stopPropagation();
+    startDrag(event,node.id,card);
+   };
+   card.onclick=event=>{
+    if(event.detail&&suppressClick.delete(node.id))return;
+    const selection={node,graph,projectId:owner.projectId,pageId:owner.pageId,event};
+    if(!selectionHandlers.some(handler=>handler(selection)))select(node.id);
+   };
    cards.set(node.id,card);surface.append(card);
+   if(placement.children.get(node.id)?.length){
+    const collapsed=!!layout[node.id]?.collapsed&&!revealed.has(node.id);
+    const branch=imageVersionElement('button','image-version-branch-toggle',collapsed?'展开分支':'折叠分支');
+    branch.type='button';branch.id='image-version-branch-'+node.id;
+    branch.dataset.versionBranchId=node.id;
+    branch.style.left=(x+110)+'px';branch.style.top=(y+96)+'px';
+    branch.setAttribute('aria-expanded',String(!collapsed));
+    branch.setAttribute('aria-label',branch.textContent+' · '+node.name);
+    branch.onpointerdown=event=>event.stopPropagation();
+    branch.onclick=()=>{
+     revealed.delete(node.id);
+     const saved=saveLayout(node.id,{collapsed:!collapsed});
+     draw();
+     return saved;
+    };
+    branches.set(node.id,branch);surface.append(branch);
+   }
    if(visiblePreviews&&node.preview.layoutUrl&&!node.preview.thumbnailUrl)visiblePreviews.observe(image);
    else image.loadImageVersion();
   }
-  if(previouslyFocused)cards.get(selectedId)?.focus();
-  showDetail();
+  if(focusedCard)cards.get(focusedCard)?.focus({preventScroll:true});
+  else if(focusedBranch)branches.get(focusedBranch)?.focus({preventScroll:true});
+  locateOriginal.disabled=!positions.has(graph.currentOriginalId);
+  locateAdopted.disabled=!positions.has(graph.adoptedNodeId);
+  showDetail();applyView();
  }
 
- function restore(data){
-  const old=position;
-  position=null;
-  if(old&&data.nodes.some(node=>node.id===old.selectedId)){
-   selectedId=old.selectedId;detailOpen=old.detailOpen;
-  }
-  return old;
+ function restoreView(snapshot){
+  view=snapshot.view??{x:-(snapshot.left??0),y:-(snapshot.top??0),scale:1};
+  if(![view.x,view.y,view.scale].every(Number.isFinite)||view.scale<=0)view={...imageVersionDefaultView};
+  revealed=new Set(Array.isArray(snapshot.revealed)?snapshot.revealed:[]);
+  selectedId=snapshot.selectedId??null;
+  detailOpen=snapshot.detailOpen===true;
+ }
+
+ function restoreViewport(snapshot){
+  if(!graph||snapshot?.key!==owner?.key)return false;
+  restoreView(snapshot);draw();remember();
+  return true;
  }
 
  function scheduleUpdates(){
@@ -198,19 +536,22 @@ export function initImageVersionCanvas({root,api,scope}){
   const current=++request;
   if(!graph){status.hidden=false;status.textContent='正在读取这个界面的图版…';}
   try{
-   const value=await api('/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas');
+   await layoutWrite;
    if(current!==request)return;
+   const change=layoutChange;
+   const value=await api('/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas');
+   if(current!==request||root.hidden)return;
+   if(drag?.nodeId){owner.refreshAfterDrag=true;return;}
+   if(change!==layoutChange&&graph)value.layout=graph.layout;
    if(background&&JSON.stringify(value)===JSON.stringify(graph))return;
    graph=value;
-   const old=restore(value);
-   if(nodeId&&graph.nodes.some(node=>node.id===nodeId)){
-    if(selectedId!==nodeId){selectedId=nodeId;detailOpen=true;}
-    owner.nodeId=null;
-   }
+   if(position){restoreView(position);position=null;}
+   const intended=nodeId&&owner.nodeId===nodeId&&graph.nodes.some(node=>node.id===nodeId)?nodeId:null;
+   if(intended)owner.nodeId=null;
    if(!graph.nodes.some(node=>node.id===selectedId)){selectedId=null;detailOpen=false;}
    draw();
    status.hidden=true;
-   if(old)viewport.scrollTo(old.left??0,old.top??0);
+   if(intended&&selectedId!==intended)locateVersion(intended,{openDetail:true,focus:false});
   }catch(error){
    if(current!==request||background)return;
    owner.revision=null;
@@ -221,16 +562,28 @@ export function initImageVersionCanvas({root,api,scope}){
  }
 
  function render(project,page,{visible,nodeId}){
-  if(!visible){root.hidden=true;clearTimeout(updateTimer);return;}
+  if(!visible){
+   if(!root.hidden&&owner){
+    drag=null;delete viewport.dataset.dragging;
+    owner.revision=null;request++;
+   }
+   root.hidden=true;clearTimeout(updateTimer);return;
+  }
   const key=['layerscene-image-version-view',scope,project.id,page.id].join(':');
   if(owner?.key!==key){
    remember();
-   owner={key,projectId:project.id,pageId:page.id,nodeId,revision:null};
+   owner={key,projectId:project.id,pageId:page.id,nodeId,routeNodeId:nodeId,revision:null};
    try{position=JSON.parse(localStorage.getItem(key));}catch{position=null;}
-   graph=null;selectedId=null;detailOpen=false;
+   graph=null;selectedId=null;detailOpen=false;drag=null;
+   view={...imageVersionDefaultView};revealed=new Set();
    cards=new Map();
    surface.replaceChildren();details.hidden=true;empty.hidden=true;
-   viewport.scrollTo(0,0);
+   locateOriginal.disabled=true;locateAdopted.disabled=true;
+   delete viewport.dataset.dragging;
+   applyView();
+  }else if(owner.routeNodeId!==nodeId){
+   owner.routeNodeId=nodeId;owner.nodeId=nodeId;
+   if(nodeId&&graph&&root.hidden===false&&locateVersion(nodeId,{openDetail:true,focus:false}))owner.nodeId=null;
   }
   root.hidden=false;
   if(owner.revision!==project.revision){
@@ -239,6 +592,8 @@ export function initImageVersionCanvas({root,api,scope}){
   }else scheduleUpdates();
  }
 
- viewport.onscroll=remember;
- return {render,refresh,select,registerNodeAction(action){actions.push(action);}};
+ return {render,refresh,select,captureViewport,restoreViewport,
+  registerNodeAction(action){actions.push(action);},
+  registerNodeSelection(handler){selectionHandlers.push(handler);},
+ };
 }

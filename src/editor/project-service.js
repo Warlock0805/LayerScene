@@ -573,6 +573,7 @@ export class ProjectService {
     // 候选与生成协调独立于编辑历史，保留运行记录以接收在途回执。
     if(before.sceneAssembly)p.sceneAssembly=before.sceneAssembly;
     if(before.pageOperations)p.pageOperations=before.pageOperations;
+    if(before.imageVersionLayouts)p.imageVersionLayouts=before.imageVersionLayouts;
     if(before.reuseOperations)p.reuseOperations=before.reuseOperations;
     if(before.versionSync)p.versionSync=before.versionSync;
     if(before.sceneVisuals)p.sceneVisuals=before.sceneVisuals;
@@ -636,6 +637,13 @@ export class ProjectService {
   }
   async writeProject(id,bindingChange,expectedRevision) {
     const current=this.current(id),revision=current.revision;
+    const imageVersionLayout=bindingChange?.imageVersionLayout;
+    const applyImageVersionLayout=imageVersionLayout&&(project=>{
+      const {pageId,nodeId,changes}=imageVersionLayout;
+      const pages=project.imageVersionLayouts??{};
+      const nodes=pages[pageId]??{};
+      project.imageVersionLayouts={...pages,[pageId]:{...nodes,[nodeId]:{...nodes[nodeId],...changes}}};
+    });
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
     const pageSourceEdit=bindingChange?.pageSourceEdit;
     const applyPageSource=pageSourceEdit&&(project=>{
@@ -769,8 +777,10 @@ export class ProjectService {
       project.conversationBindings.interfaces.find(v=>v.id===interfaceId).pageIds.push(page.id);
     });
     if(stopping&&(!Array.isArray(bindingChange.executionStops)||bindingChange.executionStops.length!==(current.executionStops?.length??0)+1||!isDeepStrictEqual(bindingChange.executionStops.slice(0,-1),current.executionStops??[])))throw new ProjectError('停止记录只能在原历史后追加一次，不得覆盖原停止范围',409);
-    const p=bindingChange?{...copy(current),revision:revision+1}:current;
-    if(canvasRestyle)applyCanvasRestyle(p);
+    // 图卡排列属于浏览状态，沿用原子写入并保留分层版本的 revision。
+    const p=bindingChange?{...copy(current),revision:imageVersionLayout?revision:revision+1}:current;
+    if(applyImageVersionLayout)applyImageVersionLayout(p);
+    else if(canvasRestyle)applyCanvasRestyle(p);
     else if(visualPlacement)applyVisualPlacement(p);
     else if(pageSourceEdit)applyPageSource(p);
     else if(applyPageRename)applyPageRename(p);
@@ -812,7 +822,8 @@ export class ProjectService {
             if(this.current(id)!==current||current.revision!==revision||visualDetailFork&&JSON.stringify(current)!==visualDetailBase)throw new ProjectError(visualDetailFork?'保存独立页面期间工程已有新编辑，请核对后重试':stopping?'工程在保存停止记录期间已变化，请重新核对原批次':'工程在保存候选绑定期间已编辑，请重新核对后仅保存原结果',409);
             // 原子替换与内存发布在同一同步窗口。
             renameSync(temp,destination);
-            if(canvasRestyle)applyCanvasRestyle(current);
+            if(applyImageVersionLayout)applyImageVersionLayout(current);
+            else if(canvasRestyle)applyCanvasRestyle(current);
             else if(visualPlacement){this.history.record(current);applyVisualPlacement(current);}
             else if(pageSourceEdit){this.history.record(current);applyPageSource(current);}
             else if(applyPageRename){this.history.record(current);applyPageRename(current);}

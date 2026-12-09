@@ -14,8 +14,19 @@ async function openEditorPage(options){
  return page;
 }
 
+async function openPageManagement(ui,{trash=false}={}){
+ if(ui.$('#canvas-page-list').hidden)await ui.click('#canvas-page-select');
+ assert.equal(ui.$('#canvas-page-list').hidden,false);
+ ui.$('#page-list-menu').open=true;
+ if(trash){
+  assert.equal(ui.$('#deleted-pages').hidden,false);
+  ui.$('#deleted-pages').open=true;
+ }
+}
+
 async function chooseResource(ui,kind,mode,resourceId){
  const entries={page:{delete:'batch-delete-pages',restore:'batch-restore-pages',purge:'batch-purge-pages'},version:{delete:'batch-delete-components',restore:'batch-restore-components',purge:'batch-purge-components'},reference:{delete:'batch-delete-references',restore:'batch-restore-references',purge:'batch-purge-references'}};
+ if(kind==='page')await openPageManagement(ui,{trash:mode!=='delete'});
  await ui.click('#'+entries[kind][mode]);const checkbox=ui.$('#batch-delete-item-'+resourceId);assert.ok(checkbox,'统一选择器包含目标条目');checkbox.checked=true;checkbox.onchange();await ui.idle();
 }
 
@@ -39,7 +50,7 @@ async function select(page,id){const input=page.$('#batch-delete-item-'+id);asse
 
 test('恢复最后一条已删页面后返回仍可见的页面操作区',async t=>{
  const f=await fixture(t),ids=await pages(f);await apply(f,'page','delete',[ids[0]]);
- const ui=await openEditorPage({origin:f.origin,projectId:f.p.id});ui.$('#deleted-pages').open=true;
+ const ui=await openEditorPage({origin:f.origin,projectId:f.p.id});
  await chooseResource(ui,'page','restore',ids[0]);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
  assert.equal(ui.$('#deleted-pages').hidden,true);assert.equal(ui.document.activeElement.id,'batch-delete-pages');assert.equal(ui.document.activeElement.disabled,false);
 });
@@ -50,14 +61,14 @@ for(const kind of ['page','version','reference'])for(const mode of ['restore','p
   if(kind==='page')id=(await pages(f))[0];
   else if(kind==='version'){const p=await f.service.importPng(f.p.id,{name:'最后组件',bytes:f.png});id=p.versions[0].id;await f.service.layers(p.id,{action:'delete',pageId:p.pages[0].id,ids:p.pages[0].instances.map(i=>i.id)});}
   else id=(await f.call(f.base+'/references',{name:'最后参考.png',role:'style',png:f.png.toString('base64')})).value.referencePlanning.references[0].id;
-  await apply(f,kind,'delete',[id]);const ui=await openEditorPage({origin:f.origin,projectId:f.p.id});if(kind!=='page')await ui.click('#assets-button');ui.$(kind==='page'?'#deleted-pages':'#assets-trash').open=true;
+  await apply(f,kind,'delete',[id]);const ui=await openEditorPage({origin:f.origin,projectId:f.p.id});if(kind!=='page'){await ui.click('#assets-button');ui.$('#assets-trash').open=true;}
   const group=kind==='page'?'pages':kind==='version'?'components':'references',entry='batch-'+(mode==='restore'?'restore':'purge')+'-'+group;
   await chooseResource(ui,kind,mode,id);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-cancel');assert.equal(ui.document.activeElement.id,entry);assert.equal(ui.document.activeElement.isConnected,true);
   await chooseResource(ui,kind,mode,id);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
   const expected=kind==='page'?'batch-delete-pages':kind==='reference'?'batch-delete-references':mode==='restore'?'batch-delete-components':'assets-back';
   assert.equal(ui.$('#batch-delete-dialog').hidden,true);assert.equal(ui.document.activeElement.id,expected);assert.equal(ui.document.activeElement.isConnected,true);assert.equal(ui.document.activeElement.disabled,false);
   for(let node=ui.document.activeElement;node;node=node.parentElement)assert.equal(!!node.hidden,false);
-  const observer=ui.$('#page-sort');observer.focus();await ui.poll();assert.equal(ui.document.activeElement,observer);
+  const observer=ui.document.activeElement;await ui.poll();assert.equal(ui.document.activeElement,observer);
  });
 }
 
@@ -73,12 +84,13 @@ test('页面、组件和参考图各只有列表统一操作区，一项与多�
  const ui=await openEditorPage({origin:f.origin,projectId:f.p.id});
  assert.equal(!!ui.$('#delete-page-button'),false);
  for(const [kind,ids,remove,restore,purge,row] of [['page',pageIds,'batch-delete-pages','batch-restore-pages','batch-purge-pages','deleted-page-'],['version',versionIds,'batch-delete-components','batch-restore-components','batch-purge-components','library-version-'],['reference',referenceIds,'batch-delete-references','batch-restore-references','batch-purge-references','reference-']]){
-  if(kind!=='page')await ui.click('#assets-button');
+  if(kind==='page')await openPageManagement(ui);else await ui.click('#assets-button');
   for(const selected of [[ids[0]],ids.slice(0,2)]){
    assert.equal(ui.document.querySelectorAll('#'+remove).length,1);
    assert.equal(ui.document.querySelectorAll('button').filter(b=>/^(delete-library-|restore-library-|purge-library-|delete-reference-|restore-reference-|purge-reference-|restore-page-|purge-page-)/.test(b.id)).length,0);
    await ui.click('#'+remove);for(const id of selected)await select(ui,id);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
    const deleted=ui.$('#'+row+ids[0]);assert.ok(deleted);assert.match((kind==='page'?deleted:deleted.querySelector(kind==='reference'?'p':'span')).textContent,/已删除/);assert.equal(ui.document.querySelectorAll('#'+restore).length,1);assert.equal(ui.document.querySelectorAll('#'+purge).length,1);assert.equal(ui.$('#save-state').textContent,'已保存');
+   if(kind==='page')await openPageManagement(ui,{trash:true});
    await ui.click('#'+restore);for(const id of selected)await select(ui,id);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
   }
  }
@@ -87,7 +99,7 @@ test('页面、组件和参考图各只有列表统一操作区，一项与多�
 
 test('删除范围核对切换确认阶段后聚焦取消，键盘保留在弹窗并返回原入口',async t=>{
  const f=await fixture(t),ids=await pages(f),ui=await openEditorPage({origin:f.origin,projectId:f.p.id});
- await ui.click('#batch-delete-pages');await select(ui,ids[0]);ui.$('#batch-delete-sort').value='name';await ui.$('#batch-delete-sort').onchange();
+ await openPageManagement(ui);await ui.click('#batch-delete-pages');await select(ui,ids[0]);ui.$('#batch-delete-sort').value='name';await ui.$('#batch-delete-sort').onchange();
  await ui.click('#batch-delete-preview');assert.equal(ui.document.activeElement,ui.$('#batch-delete-cancel'));assert.equal(ui.document.activeElement.disabled,false);
  const modal=ui.$('#batch-delete-dialog'),key=(key,shiftKey=false)=>modal.onkeydown({key,shiftKey,target:ui.document.activeElement,preventDefault(){},stopPropagation(){}});
  ui.$('#batch-delete-sort').focus();key('Tab',true);assert.equal(ui.document.activeElement,ui.$('#batch-delete-apply'));key('Tab');assert.equal(ui.document.activeElement,ui.$('#batch-delete-sort'));
@@ -99,7 +111,7 @@ for(const mode of ['delete','restore','purge'])for(const stale of [false,true]){
  test(`${mode} 核对${stale?'HTTP失败':'成功'}后焦点位于安全取消，Escape返回原触发按钮且不执行操作`,async t=>{
   const f=await fixture(t),ids=await pages(f);if(mode!=='delete')await apply(f,'page','delete',[ids[0]]);
   const ui=await openEditorPage({origin:f.origin,projectId:f.p.id}),entry=mode==='delete'?'batch-delete-pages':mode==='restore'?'batch-restore-pages':'batch-purge-pages';
-  if(mode!=='delete')ui.$('#deleted-pages').open=true;await ui.click('#'+entry);await select(ui,ids[0]);if(stale)await f.service.addText(f.p.id,{content:'核对前的新编辑'});
+  await openPageManagement(ui,{trash:mode!=='delete'});await ui.click('#'+entry);await select(ui,ids[0]);if(stale)await f.service.addText(f.p.id,{content:'核对前的新编辑'});
   const before=structuredClone((await f.call(f.base)).value);await ui.click('#batch-delete-preview');
   assert.equal(ui.document.activeElement.id,'batch-delete-cancel');assert.equal(ui.document.activeElement.hidden,false);assert.equal(ui.document.activeElement.disabled,false);assert.equal(ui.$('#editor').inert,true);
   if(stale)assert.match(ui.$('#batch-delete-error').textContent,/已更新/);else assert.equal(ui.$('#batch-delete-preview').hidden,true);
@@ -110,7 +122,7 @@ for(const mode of ['delete','restore','purge'])for(const stale of [false,true]){
 }
 
 test('核对存在阻塞时聚焦取消，Tab跳过禁用确认且Escape返回原入口',async t=>{
- const f=await fixture(t);await pages(f);const ui=await openEditorPage({origin:f.origin,projectId:f.p.id});await ui.click('#batch-delete-pages');await ui.click('#batch-delete-all');await ui.click('#batch-delete-preview');
+ const f=await fixture(t);await pages(f);const ui=await openEditorPage({origin:f.origin,projectId:f.p.id});await openPageManagement(ui);await ui.click('#batch-delete-pages');await ui.click('#batch-delete-all');await ui.click('#batch-delete-preview');
  assert.equal(ui.$('#batch-delete-apply').disabled,true);assert.equal(ui.document.activeElement.id,'batch-delete-cancel');
  const modal=ui.$('#batch-delete-dialog');ui.$('#batch-delete-sort').focus();modal.onkeydown({key:'Tab',shiftKey:true,preventDefault(){},stopPropagation(){}});assert.equal(ui.document.activeElement.id,'batch-delete-back');
  modal.onkeydown({key:'Escape',target:ui.document.activeElement,preventDefault(){},stopPropagation(){}});assert.equal(modal.hidden,true);assert.equal(ui.document.activeElement.id,'batch-delete-pages');assert.equal(f.service.current(f.p.id).pages.length,3);

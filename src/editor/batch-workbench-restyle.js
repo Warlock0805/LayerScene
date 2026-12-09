@@ -212,7 +212,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    calls=info.calls.map(({plan,...call})=>call);
    candidates=calls.filter(call=>call.image).map(call=>{
     const issue=currentIssue(run,call.id);
-    return {callId:call.id,sha256:call.image.sha256,image:call.image,sequence:call.sequence,status:call.status,reason:call.reason,
+    return {callId:call.id,sha256:call.image.sha256,image:call.image,sequence:call.sequence,createdAt:call.createdAt??null,status:call.status,reason:call.reason,
      issue,warning:call.issue??null,files:call.files??null,
      dependencies:Object.entries(call.dependencies??{}).map(([stem,file])=>({stem,sha256:file.sha256,
       itemId:run.rows.find(base=>base.stem.toLowerCase()===stem.toLowerCase())?.source.itemId})),

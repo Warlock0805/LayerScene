@@ -263,7 +263,35 @@ test('折叠分支保留入口，重新打开工程并展开后恢复原位和�
  assert.ok(Number.parseFloat(first[0])>Number.parseFloat(position(page,originalId)[0]));
  assert.equal(first[0],second[0]);
  assert.notEqual(first[1],second[1]);
+ const branchPosition=tab=>[tab.$(branch).style.left,tab.$(branch).style.top].map(Number.parseFloat);
+ const lines=tab=>tab.document.querySelectorAll('.image-version-edge').map(edge=>edge.getAttribute('d'));
+ const edgeStarts=tab=>lines(tab).map(line=>line.split(' ').slice(1,3).map(Number));
+ const start=branchPosition(page);
+ assert.deepEqual(edgeStarts(page),[start,start]);
+ assert.equal(page.$(branch).textContent,'−');
+ assert.equal(page.$(branch).getAttribute('aria-label'),'折叠分支 · 原图');
+ assert.equal(page.$(branch).getAttribute('aria-expanded'),'true');
+ assert.equal(page.document.querySelectorAll('.image-version-branch-toggle').length,1);
+
+ const viewport=page.$('#image-version-viewport');
+ const pointer=(clientX,clientY)=>({pointerId:1,pointerType:'mouse',button:0,clientX,clientY,
+  preventDefault(){},stopPropagation(){}});
+ page.$(node(originalId)).onpointerdown(pointer(115,180));
+ viewport.onpointermove(pointer(150,218));
+ const moved=branchPosition(page);
+ assert.deepEqual(moved,[start[0]+35,start[1]+38]);
+ assert.deepEqual(edgeStarts(page),[moved,moved]);
+ await viewport.onpointerup(pointer(150,218));
+ const expandedLines=lines(page),expandedPositions=[position(page,firstId),position(page,secondId)];
+
+ await page.click('#image-version-zoom-out');
+ assert.deepEqual(branchPosition(page),moved);
+ assert.equal(page.$(branch).parentElement,page.$('.image-version-edge').parentElement.parentElement);
  await page.click(branch);
+ assert.equal(page.document.activeElement,page.$(branch));
+ assert.deepEqual(branchPosition(page),moved);
+ assert.equal(page.$(branch).textContent,'+');
+ assert.equal(page.$(branch).getAttribute('aria-label'),'展开分支 · 原图');
  assert.ok(page.$(node(originalId)));
  assert.equal(page.$(node(firstId)),null);
  assert.equal(page.$(node(secondId)),null);
@@ -272,11 +300,14 @@ test('折叠分支保留入口，重新打开工程并展开后恢复原位和�
  const reopened=await open({projectId,pageId,canvas:randomUUID(),view:'versions'});
  await reopened.waitFor(()=>reopened.$(node(originalId)),'同一分支入口已重开');
  assert.equal(reopened.$(node(secondId)),null);
- await reopened.click(branch);
+ assert.equal(reopened.$(branch).textContent,'+');
+ assert.deepEqual(branchPosition(reopened),moved);
+ await reopened.click(branch,{detail:0});
  assert.equal(reopened.$(branch).getAttribute('aria-expanded'),'true');
- assert.deepEqual(position(reopened,firstId),first);
- assert.deepEqual(position(reopened,secondId),second);
- assert.equal(reopened.document.querySelectorAll('.image-version-edge').length,2);
+ assert.equal(reopened.$(branch).textContent,'−');
+ assert.deepEqual(branchPosition(reopened),moved);
+ assert.deepEqual([position(reopened,firstId),position(reopened,secondId)],expandedPositions);
+ assert.deepEqual(lines(reopened),expandedLines);
  await reopened.click(node(secondId));
  assert.match(reopened.$('.image-version-direct-source').textContent,/直接来源 · 原图/);
 });

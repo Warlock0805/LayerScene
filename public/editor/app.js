@@ -40,7 +40,7 @@ import { initStylePages } from './style-pages.js';
 import { createLayerControls, targetFor, isLocked, isVisible } from './layer-controls.js';
 import { initCodexPanel } from './codex-panel.js';
 import { initReferencePlanning } from './reference-planning.js';
-import { initTaskRecovery } from './task-recovery.js';
+import { initTaskRecovery, reuseReceiptLabels } from './task-recovery.js';
 import { initComponentGeneration } from './component-generation.js';
 import { initVisualDrafts } from './visual-drafts.js';
 import { initCanvasRestyleBatch,initCanvasRestyleCandidates } from './canvas-restyle.js';
@@ -211,10 +211,6 @@ $('#project-adaptation-back').onclick=()=>{
 $('#project-adaptation-open').onclick=event=>{if(!leave())event.preventDefault();};
 const projectReusePanel=$('#project-canvas-reuse'),projectReuseButton=$('#project-canvas-reuse-button');
 const projectReuseResults=$('#project-canvas-reuse-results'),projectReuseRefresh=$('#project-canvas-reuse-refresh');
-const reuseReceiptLabels={
- sending:'等待宿主确认',accepted:'等待原聊天回执',running:'原聊天正在处理',completed:'已复用',
- failed:'原聊天登记失败',rejected:'宿主拒绝发送',unknown:'请核对原发送结果'
-};
 let projectReuseLocation;
 function closeProjectReuse(){
  projectReuseLocation=null;
@@ -233,11 +229,13 @@ async function refreshProjectReuse(){
   if(projectReuseLocation!==scope)return;
   projectReuseResults.textContent=records.length?'':'当前界面暂无已登记的复用范围。';
   for(const {target,assets,receipt,busy,callLimit,reuseId} of records){
+   if(scope.requestId&&receipt?.requestId!==scope.requestId||scope.reuseId&&reuseId!==scope.reuseId||
+     scope.batchId&&target.batchId!==scope.batchId)continue;
    const row=document.createElement('p'),copy=document.createElement('button');
    const names=assets.map(asset=>asset.componentId+' '+asset.name).join('、');
    const progress=receipt?`${reuseReceiptLabels[receipt.status]} · ${receipt.requestId}`:
     busy?`批次正在处理原请求 · ${busy.requestId}`:'待确认';
-   row.textContent=`${target.sourceName} · 清单第 ${target.listVersion} 版 · ${names} · 新增生图 ${callLimit} 次 · ${progress} `;
+   row.textContent=`${target.sourceName} · 清单第 ${target.listVersion} 版 · ${names} · 新增生图 ${callLimit} 次 · ${progress}${receipt?.reason?' · '+receipt.reason:''} `;
    copy.type='button';
    copy.textContent='复制打开指令';
    copy.onclick=async()=>{
@@ -860,6 +858,37 @@ function paintPageListEntry(button,page){
  button.dataset.stage=stage;
  button.textContent=[page.name,page.businessState,stage].filter(Boolean).join(' · ');
 }
+let canvasTaskRead;
+function refreshCanvasTaskStatus(page,{poll=false}={}){
+ const root=$('#canvas-task-status'),message=$('#canvas-task-message'),openRecord=$('#canvas-task-open'),projectId=project.id;
+ const previous=canvasTaskRead;
+ const samePage=previous?.projectId===projectId&&previous.pageId===page.id;
+ if(!samePage)root.hidden=true;
+ const now=Date.now();
+ if(samePage&&(previous.loading||previous.revision===project.revision&&
+   (!poll||!previous.active&&now-previous.checkedAt<15000)))return;
+ const request={projectId,pageId:page.id,revision:project.revision,checkedAt:now,loading:true};
+ canvasTaskRead=request;
+ rawApi(`/api/projects/${projectId}/task-recovery?`+new URLSearchParams({pageId:page.id})).then(value=>{
+  if(canvasTaskRead!==request||project?.id!==projectId||currentPage()?.id!==page.id||$('#editor').hidden)return;
+  const terminal=['completed','failed','quality_failed','closed','stopped'];
+  request.active=value.tasks.some(task=>!terminal.includes(task.state))||value.analysisTasks.some(task=>!terminal.includes(task.status))||
+   value.reuseRecords.some(record=>!record.receipt||!['completed','failed','rejected'].includes(record.receipt.status));
+  const task=[...value.tasks].sort((a,b)=>String(a.updatedAt??a.createdAt??'').localeCompare(String(b.updatedAt??b.createdAt??''))).at(-1);
+  const reuse=value.reuseRecords.at(-1),importBatch=value.imageImports.at(-1),analysis=value.analysisTasks.at(-1);
+  const state={unknown:'结果待核实',interrupted:'等待继续',failed:'原请求失败',quality_failed:'原候选审核未通过',
+   save_failed:'原结果待补存',awaiting_review:'待审核原候选',candidate_ready:'候选待比较采用',
+   revision_required:'需要复核原稿',result_unverified:'成果归属待核对',completed:'原成果已保存',closed:'分析已结束',
+   stopped:'已停止',paused:'已暂停',queued:'排队中',running:'执行中',reserved:'已领取许可',stopping:'等待原调用收尾'};
+  const labels={visual:'整图',analysis:'组件分析',component:'组件制作'};
+  if(task)message.textContent=[labels[task.stage],state[task.state]??task.result??task.state,task.requestId,task.reason].filter(Boolean).join(' · ');
+  else if(analysis)message.textContent=['订阅分析',state[analysis.status]??analysis.status,analysis.requestId,analysis.message].filter(Boolean).join(' · ');
+  else if(reuse)message.textContent=['复用确认',reuse.receipt?reuseReceiptLabels[reuse.receipt.status]:'待确认',reuse.receipt?.requestId,reuse.receipt?.reason].filter(Boolean).join(' · ');
+  else if(importBatch)message.textContent=`图片导入 · 已处理 ${importBatch.items.filter(item=>item.status!=='pending').length}/${importBatch.items.length} 项${importBatch.items.some(item=>item.status==='failed')?' · 有失败项':''}`;
+  root.hidden=!(task||analysis||reuse||importBatch);
+  openRecord.onclick=()=>openTaskRecords({scope:'page'});
+ }).catch(()=>{if(canvasTaskRead===request)canvasTaskRead=null;}).finally(()=>{request.loading=false;});
+}
 function refreshPageProgress(){
  if(!project||$('#editor').hidden)return;
  if(canvasVersionView?.kind==='candidate'&&projectScreenReview.page(currentPage().id)&&!$('#canvas-version-preview'))render();
@@ -871,6 +900,7 @@ async function pollPlanningProgress(){
  const id=project?.id;
  const active=[...(project?.visualDrafts?.requests??[]),...(project?.referencePlanning?.requests??[]),...(project?.componentGeneration?.tasks??[]).map(t=>t.request)].some(r=>r?.executionContract&&!['completed','failed','closed'].includes(r.status));
  try{if(id&&active&&!$('#editor').hidden){const p=await rawApi('/api/projects/'+id);if(project?.id===id)acceptProject(p);}}catch{}
+ if(project?.id===id&&id&&!$('#editor').hidden)refreshCanvasTaskStatus(currentPage(),{poll:true});
  void canvasObservation?.poll();
  setTimeout(pollPlanningProgress,1500);
 }
@@ -888,7 +918,7 @@ function renderNavigation(){
    rememberRecentProject(project.id,activePageId);
   }
   pageSelect.hidden=false;pageSelect.textContent=currentPage().name;pageSelect.title=currentPage().name;
-  for(const id of ['project-title','canvas-page-menu','canvas-project-tools','canvas-copy-link'])$('#'+id).hidden=false;
+  for(const id of ['project-title','canvas-page-menu','canvas-project-tools','canvas-copy-link','task-recovery-button'])$('#'+id).hidden=false;
   updatePageListVisibility();
   canvasBatchButton.hidden=!canvasBatchOverview||!latestCanvasBatch(project);
   canvasBatchButton.textContent=canvasBatchOverview?.returnBatch(project.id)?'返回图片导入批次':'图片导入批次';
@@ -945,12 +975,36 @@ function renderCanvasMaterials(page){
  const state=$('#canvas-materials-business-state'),sources=$('#canvas-materials-sources');
  state.hidden=!page.businessState;state.textContent=page.businessState?`业务状态 · ${page.businessState}`:'';
  const paths=canvasPageSources(project,page.id);
+ const status={missing:'原文件缺失',changed:'原文件已变化',unreadable:'原文件无法读取',unverified:'缺少原文件摘要'};
+ const relocate=$('#canvas-materials-relocate'),review=$('#canvas-source-review'),openReview=$('#canvas-source-review-open');
+ const operationId=paths.find(source=>status[source.availability]&&source.importOperationId)?.importOperationId??
+  paths.find(source=>source.importOperationId)?.importOperationId??latestCanvasBatch(project)?.operationId;
+ const flagged=paths.filter(source=>status[source.availability]);
+ relocate.hidden=!operationId;
+ relocate.onclick=async()=>{
+  await canvasBatchOverview.open(operationId,project.id);
+  if($('#canvas-batch-relocate-fields').hidden)$('#canvas-batch-relocate-toggle').onclick();
+ };
+ review.hidden=!flagged.length;
+ $('#canvas-source-review-message').textContent=flagged.map(source=>source.name+' · '+status[source.availability]).join('，');
+ openReview.onclick=()=>{
+  $('#project-more').open=true;
+  settings.open=true;
+  (relocate.hidden?input:relocate).focus();
+ };
  sources.hidden=!paths.length;
- sources.replaceChildren(...paths.map(({filePath,sourcePath,sha256,originalPath,candidatePath,availability})=>{
+ sources.replaceChildren(...paths.map(({name,filePath,sourcePath,sha256,originalPath,candidatePath,availability,originalFile})=>{
   const item=document.createElement('li');
-  const status={missing:'原文件缺失',changed:'原文件已变化',unreadable:'原文件无法读取',unverified:'缺少原文件摘要'};
-  item.textContent=originalPath?`${filePath??candidatePath}（${status[availability]??'迁移时摘要一致'} · 原登记 ${originalPath}） · SHA-256 ${sha256}`:
-   `${filePath}${sourcePath===filePath?'':`（聊天原件 ${sourcePath}）`} · SHA-256 ${sha256}`;
+  item.textContent=originalPath?`${filePath??candidatePath??name}（${status[availability]??'迁移时摘要一致'} · 原登记 ${originalPath}）`:
+   `${filePath??name}${sourcePath&&sourcePath!==filePath?`（聊天原件 ${sourcePath}）`:''}`;
+  if(sha256)item.textContent+=' · SHA-256 '+sha256;
+  if(originalFile){
+   const original=document.createElement('a');
+   original.textContent='打开原文件';
+   original.href=`/api/projects/${project.id}/image-import-source/${originalFile.batchId}?itemId=${encodeURIComponent(originalFile.itemId)}`;
+   original.target='_blank';original.rel='noopener';
+   item.append(original);
+  }
   return item;
  }));
 }
@@ -1072,6 +1126,25 @@ $('#canvas-edit-toggle').onclick=()=>setCanvasEditing(true);
 $('#canvas-edit-return').onclick=()=>setCanvasEditing(false);
 $('#project-title').onclick=()=>$('#home-button').onclick();
 
+let canvasLayoutRead;
+function refreshCanvasLayoutReview(page){
+ const root=$('#canvas-layout-review'),projectId=project.id;
+ const key=`${projectId}:${page.id}:${project.revision}`;
+ if(canvasLayoutRead===key)return;
+ canvasLayoutRead=key;root.hidden=true;
+ if(!page.canvasLayoutVersions?.current||page.canvasLayoutVersions.current==='manual')return;
+ rawApi(`/api/projects/${projectId}/pages/${page.id}/restoration`).then(state=>{
+  if(canvasLayoutRead!==key||project?.id!==projectId||currentPage()?.id!==page.id||$('#editor').hidden)return;
+  if(state.adaptation.status!=='needs-review')return;
+  const reasons=state.dependencies.length?state.dependencies:state.needsSave?['分层稿有未保存的编辑，保存后复核画幅及交付。']:
+   ['当前分层版次的布局、素材或适配依据已变化，请复核画幅与正式交付。'];
+   const layers=[...new Set(state.impacts.flatMap(impact=>impact.affectedLayers.map(layer=>layer.name)))];
+  $('#canvas-layout-review-message').textContent=[...reasons,...(layers.length?[layers.join('、')]:[])].join(' ');
+  root.hidden=false;
+ }).catch(()=>{});
+}
+$('#canvas-layout-review-open').onclick=()=>$('#project-adaptation-button').onclick();
+
 function renderCanvasStep(page){
  const phase=pageProgress(page);
  const {kind,adopted,source,restoration,deliveryPreview,candidate}=canvasVersionState(page);
@@ -1100,6 +1173,8 @@ function renderCanvasStep(page){
  $('#canvas-version').textContent=[labels[kind],marker].filter(Boolean).join(' · ');
  $('#canvas-stage').textContent=delivery?.ready&&restoration&&!pendingVersions.length&&review?.stage!=='needs-repair'?'已确认三种画幅':
   adopted&&!restoration&&!deliveryPreview?phase+' · 分层还原稿待生成':phase;
+ refreshCanvasTaskStatus(page);
+ refreshCanvasLayoutReview(page);
  const action=$('#canvas-current-action');
  action.hidden=canvasEditing;
  canvasDeliveryReceipts.hidden=canvasEditing||!delivery?.receipts;
@@ -1128,7 +1203,7 @@ function renderCanvasStep(page){
  }else if(!$('#canvas-component-observations').hidden){
   label='拆分组件';runAction=()=>$('#canvas-component-observations').onclick();
  }else if(/^(正在提交|排队中|制作中|等待原返回|结果待核实|需要处理|处理中)/.test(phase)){
-  label='任务记录';runAction=()=>$('#task-recovery-button').onclick();
+  label='任务记录';runAction=()=>openTaskRecords({scope:'page'});
  }else if(source&&!page.instances.some(layer=>!layer.sourceImage)){
   label='界面设计';runAction=()=>$('#visual-button').onclick();
  }else if(page.instances.length){
@@ -1313,7 +1388,7 @@ $('#save-button').onclick=()=>run(async()=>{
  notice('工程已保存，刷新或重开可继续编辑。','success');
  if(!projectAdaptation.hidden&&currentPage().canvasLayoutVersions)await projectRestorationReview.open();
 });
-$('#home-button').onclick=()=>run(async()=>{if(!leave())return;inlineEditor?.preserve();rememberPageView();closePanel(false);updateCanvasAddress();pageSelect.hidden=true;$('#project-more').open=false;$('#canvas-page-menu').open=false;$('#canvas-link-fallback').hidden=true;$('#save-button').hidden=$('#history-actions').hidden=true;for(const id of ['project-title','canvas-page-menu','canvas-project-tools','canvas-copy-link'])$('#'+id).hidden=true;$('#editor').hidden=true;$('#reference-planning').hidden=true;$('#component-generation').hidden=true;$('#visual-drafts').hidden=true;$('#home').hidden=false;$('#save-button').disabled=true;$('#backup-button').disabled=false;$('#assets-button').disabled=true;$('#style-button').disabled=true;$('#reference-button').disabled=true;$('#generation-button').disabled=true;$('#experience-button').disabled=true;$('#task-recovery-button').disabled=true;$('#visual-button').disabled=true;$('#export-button').disabled=true;$('#project-dialogue-button').disabled=true;$('#conversation-button').disabled=true;codexPanel.selectionChanged();$('#project-title').textContent='本地界面工程';$('#save-state').textContent='尚未打开工程';for(const button of $('#history-actions').querySelectorAll('button'))button.disabled=true;notice('正在读取工程列表，完成后可从顶部导入备份。');await list();notice('从列表打开工程，或创建新的固定尺寸页面。');});
+$('#home-button').onclick=()=>run(async()=>{if(!leave())return;inlineEditor?.preserve();rememberPageView();closePanel(false);updateCanvasAddress();pageSelect.hidden=true;$('#project-more').open=false;$('#canvas-page-menu').open=false;$('#canvas-link-fallback').hidden=true;$('#save-button').hidden=$('#history-actions').hidden=true;for(const id of ['project-title','canvas-page-menu','canvas-project-tools','canvas-copy-link','task-recovery-button'])$('#'+id).hidden=true;$('#editor').hidden=true;$('#reference-planning').hidden=true;$('#component-generation').hidden=true;$('#visual-drafts').hidden=true;$('#home').hidden=false;$('#save-button').disabled=true;$('#backup-button').disabled=false;$('#assets-button').disabled=true;$('#style-button').disabled=true;$('#reference-button').disabled=true;$('#generation-button').disabled=true;$('#experience-button').disabled=true;$('#task-recovery-button').disabled=true;$('#visual-button').disabled=true;$('#export-button').disabled=true;$('#project-dialogue-button').disabled=true;$('#conversation-button').disabled=true;codexPanel.selectionChanged();$('#project-title').textContent='本地界面工程';$('#save-state').textContent='尚未打开工程';for(const button of $('#history-actions').querySelectorAll('button'))button.disabled=true;notice('正在读取工程列表，完成后可从顶部导入备份。');await list();notice('从列表打开工程，或创建新的固定尺寸页面。');});
 $('#refresh-list').onclick=()=>run(list);$('#fit-button').onclick=fit;window.addEventListener('resize',()=>{if(project)applyZoom();});window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 if(canvasAddress)$('.brand').onclick=event=>{event.preventDefault();return $('#home-button').onclick();};
 let redesignStageObserver=()=>{};
@@ -1332,7 +1407,13 @@ function acceptProject(p){
     conversations?.render();refreshPageProgress();redesignStageObserver();return;
   }
   if(pending||dragging||inlineEditor){if(!deferredProject||p.revision>deferredProject.revision)deferredProject=p;return;}
-  project=p;redesignStageObserver();if(typeof p.editorDirty==='boolean')markDirty(p.editorDirty);render();
+  const focused=document.activeElement,pageId=focused?.dataset?.pageId,layerId=focused?.dataset?.id,focusId=focused?.id;
+ project=p;redesignStageObserver();if(typeof p.editorDirty==='boolean')markDirty(p.editorDirty);render();
+ if(focused&&!focused.isConnected){
+  const next=pageId?Array.from($('#page-list').querySelectorAll('button')).find(button=>button.dataset.pageId===pageId):
+   layerId?Array.from($('#stage').querySelectorAll('.instance')).find(node=>node.dataset.id===layerId):focusId?document.getElementById(focusId):null;
+  if(next&&shown(next)&&!next.disabled)next.focus();
+ }
 }
 function flushProject(){if(!pending&&!dragging&&!inlineEditor&&deferredProject){const p=deferredProject;deferredProject=null;acceptProject(p);}}
 let panelTrigger=null,activePanelId=null,activePanelContext=null,contextReturn=null,preparationReturn=null,workflowBinding=null,workflowFeedback=null;
@@ -1698,7 +1779,7 @@ function openPanel(id,panel,trigger,options){
   $('#workflow-panel').scrollTop=view?.scrollTop??0;return opening;
 }
 function openContextPanel(id,panel,trigger,options){
-  const names={'visual-drafts':'界面设计','reference-planning':'组件分析','component-generation':'组件制作','production-experience':'制作经验','task-recovery':'任务中心','batch-visual-creation':'批量界面设计','batch-component-production':'批量组件工作'};
+  const names={'visual-drafts':'界面设计','reference-planning':'组件分析','component-generation':'组件制作','production-experience':'制作经验','task-recovery':'任务记录','batch-visual-creation':'批量界面设计','batch-component-production':'批量组件工作'};
   const returning=contextReturn??(names[activePanelId]?activePanelContext:null);
   const opening=openPanel(id,panel,trigger,options);contextReturn=returning;
   $(id==='style-versions'?'#style-back':'#assets-back').textContent=returning?'返回'+names[returning.id]:'返回画布';
@@ -1919,8 +2000,34 @@ let experienceProductionContext=null;
 const experiencePanel=initProductionExperience({root:$('#production-experience'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:()=>openPanel('component-generation',generationPanel,$('#generation-button'),experienceProductionContext?.projectId===project.id&&experienceProductionContext.pageId===currentPage().id?experienceProductionContext.options:{})});
 
 $('#experience-button').onclick=()=>openPanel('production-experience',experiencePanel,$('#experience-button'));
-const recoveryPanel=initTaskRecovery({root:$('#task-recovery'),api,getProject:()=>project,getPage:currentPage,acceptProject,onCloseAnalysis:askAnalysisClose,onBack:closePanel,onDraft:draft=>pendingDraftWorkbench.review(draft.id),onTask:task=>{if(task.pageId&&project.pages.some(p=>p.id===task.pageId)){activePageId=task.pageId;rememberActivePage();selectedId=null;selectedIds.clear();render();}return task.stage==='visual'?openPanel('visual-drafts',visualPanel,$('#task-recovery-button'),task):task.stage==='analysis'?openPanel('reference-planning',planningPanel,$('#task-recovery-button'),task):openPanel('component-generation',generationPanel,$('#task-recovery-button'),task);}});
-$('#task-recovery-button').onclick=()=>openPanel('task-recovery',recoveryPanel,$('#task-recovery-button'));
+const taskRecordsButton=$('#task-recovery-button');
+const recoveryPanel=initTaskRecovery({
+ root:$('#task-recovery'),api,getProject:()=>project,getPage:currentPage,acceptProject,onCloseAnalysis:askAnalysisClose,
+ onBack:closePanel,onDraft:draft=>pendingDraftWorkbench.review(draft.id),
+ onImport:batch=>{
+  if(batch.input?.canvasIntake&&canvasBatchOverview)return canvasBatchOverview.open(batch.operationId,project.id);
+  return openPanel('batch-image-import',batchImportPanel,taskRecordsButton,{batchId:batch.id});
+ },
+ onReuse:record=>{
+  const {target,receipt,reuseId}=record;
+  if(!project.pages.some(page=>page.id===target.pageId))return;
+  showStylePage(target.pageId);
+  closePanel(false);
+  projectReuseLocation={projectId:project.id,pageId:target.pageId,batchId:target.batchId,requestId:receipt?.requestId,reuseId};
+  projectReusePanel.hidden=false;
+  projectReuseButton.setAttribute('aria-expanded','true');
+  projectReuseRefresh.focus();
+  return refreshProjectReuse();
+ },
+ onTask:task=>{
+  if(task.pageId&&project.pages.some(page=>page.id===task.pageId))showStylePage(task.pageId);
+  if(task.stage==='visual')return openPanel('visual-drafts',visualPanel,taskRecordsButton,task);
+  if(task.stage==='analysis')return openPanel('reference-planning',planningPanel,taskRecordsButton,task);
+  return openPanel('component-generation',generationPanel,taskRecordsButton,task);
+ }
+});
+const openTaskRecords=options=>openPanel('task-recovery',recoveryPanel,taskRecordsButton,options);
+taskRecordsButton.onclick=()=>openTaskRecords();
 const singleGenerationPanel=initComponentGeneration({onDependencies:openRuntimeSettings,root:$('#component-generation'),api,conversations,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closePanel});
 $('#component-generation').querySelector('.planning-heading').after(productionReviewRoot);
 productionReviewRoot.before(revisionRoot);

@@ -102,7 +102,7 @@ test('界面任务摘要关联原草稿和视觉请求，重开保持同一批�
 test('空白当前界面明确显示本页无任务，其他界面摘要分区保留原任务入口',async t=>{
  const f=await fixture(t),{envelope:e}=await f.visual(),created=await f.call(f.base+'/pages',{operationId:'empty-summary-page',name:'空白奖励页',width:512,height:512}),p=created.value,other=p.pages.find(v=>v.id!==e.context.pageId);
  assert.equal(created.status,200);const storage=new Map([[`layerscene-page-${p.id}`,other.id]]),{openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:p.id,storage});t.after(()=>page.dispose());
- await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-current-summaries')),/空白奖励页.*本页暂无任务/);assert.doesNotMatch(content(page.$('#task-recovery-current-summaries')),/页面 1/);assert.match(content(page.$('#task-recovery-other-summaries')),/其他界面：页面 1/);
+ await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-current-summaries')),/空白奖励页.*本页暂无任务/);assert.doesNotMatch(content(page.$('#task-recovery-current-summaries')),/页面 1/);page.$('#task-recovery-scope').value='project';await page.$('#task-recovery-scope').onchange();assert.match(content(page.$('#task-recovery-other-summaries')),/其他界面：页面 1/);
  const summary=(await f.call(f.base+'/task-recovery')).value.summaries.find(s=>s.requestIds.includes(e.requestId));page.$('#task-recovery-other-summaries').open=true;await page.click('#task-summary-next-'+summary.id);assert.equal(page.$('#visual-drafts').hidden,false);await page.click('#visual-back');await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-current-summaries')),/当前界面：页面 1/);assert.equal(f.envelopes.length,1);
 });
 
@@ -140,6 +140,16 @@ test('草稿关联遵循原请求阶段，同名的其他职责请求保留各�
  await f.call(f.base+'/pending-drafts',{id:'visual-only-draft',operation:{path:'/api/visual-codex/requests',input:{requestId:e.requestId,context:{projectId:p.id,pageId:e.context.pageId}}}});
  await f.seed({componentGeneration:{tasks:[{id:'same-named-component',requestId:e.requestId,pageId:e.context.pageId,maxCalls:2,approval:{id:'component-only-approval'},status:'queued',requestStatus:'queued',events:[],request:{requestId:e.requestId,status:'queued',context:{projectId:p.id,pageId:e.context.pageId}}}]}});
  const summaries=(await f.call(f.base+'/task-recovery')).value.summaries;assert.equal(summaries.find(s=>s.tasks.some(t=>t.stage==='visual')).drafts.length,1);assert.equal(summaries.find(s=>s.tasks.some(t=>t.stage==='component')).drafts.length,0);assert.equal(f.envelopes.length,1);
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),ui=await openEditorPage({origin:f.origin,projectId:p.id});
+ t.after(()=>ui.dispose());
+ await ui.click('#task-recovery-button');
+ const scope=ui.$('#task-recovery-scope'),batch=ui.$('#task-recovery-batch');
+ scope.value='batch';await scope.onchange();
+ batch.value=summaries.find(summary=>summary.tasks.some(task=>task.stage==='visual')).batchId;
+ await batch.onchange();
+ const rendered=content(ui.$('#task-recovery-current-records'));
+ assert.match(rendered,/整体视觉稿/);
+ assert.doesNotMatch(rendered,/组件制作/);
 });
 
 test('尚未派发的原草稿从界面摘要进入既有审阅入口，保留输入且不开始业务',async t=>{
@@ -303,12 +313,21 @@ test('视觉稿返回保存受阻时重开可辨认原返回，恢复保存不�
 
 test('任务恢复面板区分排队与未知调用，可核对原任务并返回画布',async t=>{
  const f=await fixture(t),{envelope:e}=await f.visual();
- const {default:vm}=await import('node:vm');const elements=new Map();const node=()=>{const n={children:[],hidden:false,textContent:'',append(...v){this.children.push(...v);},replaceChildren(...v){this.children=v;},setAttribute(){}};Object.defineProperty(n,'id',{set(id){elements.set(id,n);}});return n;};
- const root=node(),context=vm.createContext({document:{createElement:node}});
- const source=await f.source('/task-recovery.js');assert.equal(source.status,200);vm.runInContext(source.text.replace(/^export (?=(?:function|const) )/gm,'')+';globalThis.init=initTaskRecovery',context);
- let back=false;const panel=context.init({root,getProject:()=>({id:e.context.projectId,pages:[{id:e.context.pageId,name:'奖励页'}]}),api:async(path,body)=>{const r=await f.call(path,body);if(r.status!==200)throw new Error(r.value.error);return r.value;},onBack:()=>{back=true;},onTask(){}});await panel.open();
- const text=n=>[n.textContent,...n.children.map(text)].join(' ');assert.match(text(root),/排队.*尚未开始/);assert.match(text(root),/剩余 1 次/);
- await f.callback(e,'unknown',undefined,{error:'受控原调用响应待核对'});await elements.get('task-recovery-refresh').onclick();assert.match(text(root),/结果未知/);assert.match(text(root),/核对原调用/);assert.equal(f.envelopes.length,1);await elements.get('task-recovery-back').onclick();assert.equal(back,true);
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.origin,projectId:e.context.projectId});
+ t.after(()=>page.dispose());
+ await page.click('#task-recovery-button');
+ const root=page.$('#task-recovery');
+ assert.match(content(root),/排队.*尚未开始/);
+ assert.match(content(root),/剩余 1 次/);
+ await f.callback(e,'unknown',undefined,{error:'受控原调用响应待核对'});
+ await page.click('#task-recovery-refresh');
+ assert.match(content(root),/结果未知/);
+ assert.match(content(root),/核对原调用/);
+ assert.equal(f.envelopes.length,1);
+ await page.click('#task-recovery-back');
+ assert.equal(page.$('#workflow-panel').hidden,true);
+ assert.equal(page.document.activeElement,page.$('#task-recovery-button'));
 });
 
 test('组件分析的未知请求重启后接收原返回，保存失败恢复沿原清单与聊天且重复不新增版本',async t=>{
@@ -481,4 +500,66 @@ test('新方向经变化范围与新增批准后取得自己的许可，旧批�
  const e=f.envelopes.find(v=>v.requestId===requestId);assert.ok(e);
  const claim=await f.callback(e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters});assert.equal(claim.value.application.dispatchGranted,true,JSON.stringify(claim.value));
  const current=(await f.call(f.base)).value;assert.equal(current.visualDrafts.approvals.length,2);assert.equal(current.visualDrafts.approvals[0].id,old.context.approvalId);assert.equal(current.visualDrafts.attempts.find(a=>a.requestId===old.requestId).dispatchedAt,undefined);assert.equal(current.directionReplacements.records[0].newDirection.budgetGranted,false);
+});
+
+test('任务记录以原导入批次核对失败项与原文件，并可筛选当前界面或整个工程',async t=>{
+ const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const started=await f.call(f.base+'/image-import-batches',{
+  operationId:'original-import',sourceKind:'files',entries:[
+   {id:'good',name:'奖励.png',relativePath:'奖励.png',size:png.length},
+   {id:'bad',name:'商店.png',relativePath:'商店.png',size:4}
+  ]
+ });
+ assert.equal(started.status,200);
+ const {batch}=started.value;
+ assert.equal((await f.call(f.base+'/image-import-items',{batchId:batch.id,itemId:'good',base64:png.toString('base64')})).status,200);
+ assert.equal((await f.call(f.base+'/image-import-items',{batchId:batch.id,itemId:'bad',readError:'商店原文件读取失败'})).status,200);
+ const p=(await f.call(f.base)).value,imported=p.imageImport.batches[0].items.find(item=>item.id==='good');
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),ui=await openEditorPage({origin:f.origin,projectId:p.id});
+ t.after(()=>ui.dispose());
+ await ui.click('#task-recovery-button');
+ assert.match(content(ui.$('#task-recovery')),/任务记录/);
+ assert.equal(ui.$('#task-recovery-scope').value,'page');
+ assert.equal(!!ui.$('#task-recovery-import-'+batch.id),false);
+ ui.$('#task-recovery-scope').value='project';
+ await ui.$('#task-recovery-scope').onchange();
+ assert.match(content(ui.$('#task-recovery-import-'+batch.id)),/奖励\.png.*商店\.png.*商店原文件读取失败/);
+ ui.$('#task-recovery-scope').value='batch';
+ await ui.$('#task-recovery-scope').onchange();
+ ui.$('#task-recovery-batch').value=batch.id;
+ await ui.$('#task-recovery-batch').onchange();
+ await ui.click('#task-recovery-open-import-'+batch.id);
+ assert.equal(ui.$('#batch-image-import').hidden,false);
+ assert.equal(ui.$('#batch-import-'+batch.id).open,true);
+ assert.match(content(ui.$('#batch-import-'+batch.id)),/商店原文件读取失败/);
+ await ui.click('#batch-import-page-'+imported.id);
+ assert.match(ui.$('#page-size').textContent,/奖励/);
+ assert.equal(f.envelopes.length,0);
+});
+
+test('迟到的原任务失败归回发起界面，切页时焦点保留并可从原页核对同一回执',async t=>{
+ const f=await fixture(t),{envelope:e}=await f.visual(),target=e.context.pageId;
+ const created=await f.call(f.base+'/pages',{operationId:'other-canvas-page',name:'正在查看的商店页',width:512,height:512});
+ const {id, pages}=created.value,other=pages.find(page=>page.id!==target);
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const ui=await openEditorPage({origin:f.origin,projectId:id});
+ t.after(()=>ui.dispose());
+ const switchTo=async pageId=>{const entry=ui.$('#page-list').children.find(button=>button.dataset.pageId===pageId);await entry.onclick();await ui.idle();};
+ await switchTo(other.id);
+ await ui.click('#canvas-page-select');
+ const focused=ui.document.activeElement;
+ assert.equal((await f.callback(e,'failed',null,{error:'原图服务已拒绝原请求'})).status,200);
+ await ui.poll();
+ assert.match(ui.$('#page-size').textContent,/正在查看的商店页/);
+ assert.equal(ui.document.activeElement,focused);
+ assert.equal(ui.$('#canvas-task-status').hidden,true);
+ await switchTo(target);
+ await ui.waitFor(()=>!ui.$('#canvas-task-status').hidden,'原页展示原请求状态');
+ assert.match(ui.$('#canvas-task-message').textContent,/原图服务已拒绝原请求/);
+ await ui.click('#canvas-task-open');
+ assert.equal(ui.$('#task-recovery').hidden,false);
+ assert.match(content(ui.$('#task-recovery-current-records')),new RegExp(e.requestId));
+ await ui.click('#task-recovery-open-'+e.requestId);
+ assert.equal(ui.$('#visual-request-'+e.requestId).open,true);
+ assert.equal(f.envelopes.length,1);
 });

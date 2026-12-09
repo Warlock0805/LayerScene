@@ -234,6 +234,17 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(reopened.callLimit,0);
  assert.deepEqual(reopened.receipt.evidence.assetSha256,[sha(png),sha(png)]);
  assert.deepEqual(await f.ok(oldClientUrl),reopened);
+ const secondCanvas=new URL(url);secondCanvas.searchParams.set('canvas',randomUUID());
+ const newEditor=await openEditorPage({origin:secondCanvas.href});
+ t.after(()=>newEditor.dispose());
+ await newEditor.click('#task-recovery-button');
+ const receiptLink=newEditor.$('#task-recovery-reuse-'+requestId);
+ assert.ok(receiptLink,'另一画布能从当前界面的任务记录打开同一复用回执');
+ await newEditor.click('#task-recovery-reuse-'+requestId);
+ const receiptText=newEditor.$('#project-canvas-reuse-results').children[0].textContent;
+ assert.ok(receiptText.includes(requestId));
+ assert.match(receiptText,/新增生图 0 次.*已复用/);
+ assert.equal((await f.ok(chat)).requests.length,1);
  const target={projectId,pageId,sourceVersionId,componentRevision:revisionId};
  const restoration='/api/canvas/component-restoration',reviewUrl=restoration+'/state?'+new URLSearchParams(target);
  const {members}=await f.ok(reviewUrl);

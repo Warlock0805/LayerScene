@@ -860,7 +860,7 @@ test('批次打开及共享与单图设置应用或取消返回后聚焦可见�
 
 test('生成总览和步骤切换聚焦当前标题，明确确认前保留冻结范围且键盘返回不派发',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
- await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
+ $('#project-more').open=true;await page.click('#visual-button');$('#visual-range').value='batch';await $('#visual-range').onchange();$('#visual-import-batch').value=f.batchId;await page.click('#visual-open-batch');
  await useStepped(page);await page.click('#batch-visual-edit-shared');$('#visual-requirements').value='水彩暖色';await page.click('#visual-settings-apply');
  const focusTitle=id=>{assert.equal(page.document.activeElement.id,id);assert.equal(page.document.activeElement.tabIndex,-1);for(let node=page.document.activeElement;node;node=node.parentElement)assert.equal(node.hidden,false);};
  await useStepped(page);await page.click('#batch-visual-edit-b');await page.click('#visual-settings-apply');await page.click('#batch-visual-reset-b');focusTitle('batch-visual-settings-title');
@@ -872,7 +872,8 @@ test('生成总览和步骤切换聚焦当前标题，明确确认前保留冻�
  await page.click('#batch-visual-step-approval');focusTitle('batch-visual-stage-title');assert.equal((await f.call(f.base+'/batch-visual')).batches[0].reviews.at(-1).digest,frozen.digest);
  await page.click('#batch-visual-approve');focusTitle('batch-visual-stage-title');assert.match($('#batch-visual-stage-title').textContent,/制作与结果/);assert.equal(f.envelopes.length,0);
  await page.click('#batch-visual-step-execution');assert.equal(page.document.activeElement.id,'batch-visual-step-execution');
- await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'visual-button');assert.equal(f.envelopes.length,0);
+ await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'project-more-toggle');
+ assert.equal($('#project-more').open,false);assert.equal(f.envelopes.length,0);
 });
 
 test('未批准且无候选的总览明确说明前置条件，候选查看与单项结果动作均不可执行',async t=>{

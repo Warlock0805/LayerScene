@@ -796,21 +796,27 @@ test('两个主工作区共享当前画布，风格素材任务与聊天持续�
  assert.deepEqual(primarySelection(),['false','false']);
  const labels=['界面设计','组件制作'];
  assert.deepEqual(Array.from($('#workflow-navigation').querySelectorAll('button'),n=>n.getAttribute('aria-label')),labels);
- assert.equal($('.layers').children[0],$('#workflow-navigation'));
- for(const selector of ['#page-list','#page-sort','#new-page-button','#project-restyle-button','#batch-delete-pages','#page-create-form','#deleted-pages','#layer-list'])assert.equal($('.sidebar-tools').querySelector(selector),$(selector),selector);
+ const more=$('#project-more');
+ assert.equal(more.querySelector('#workflow-navigation')?.id,'workflow-navigation');
+ assert.equal(more.querySelector('#project-restyle-button')?.id,'project-restyle-button');
+ for(const selector of ['#page-list','#page-sort','#new-page-button','#batch-delete-pages','#page-create-form','#deleted-pages','#layer-list'])
+  assert.equal($('.sidebar-tools').querySelector(selector)?.id,$(selector).id,selector);
  assert.equal($('#home-start-text'),null);assert.equal($('#new-start-analysis'),null);
- await page.click('#home-button');const form=$('#create-form');form.elements.name.value='统一工作台工程';
+ more.open=true;await page.click('#home-button');const form=$('#create-form');form.elements.name.value='统一工作台工程';
  await form.onsubmit({preventDefault(){},target:form});await page.idle();await page.click('#batch-import-back');
  assert.equal($('#editor').hidden,false);assert.equal($('#workflow-panel').hidden,true);
- await page.click('#new-page-button');const create=$('#page-create-form');create.elements.name.value='奖励页';
+ $('#page-list-menu').open=true;await page.click('#new-page-button');const create=$('#page-create-form');create.elements.name.value='奖励页';
  await create.onsubmit({preventDefault(){},target:create});await page.idle();
  const id=(await service.list()).find(p=>p.name==='统一工作台工程').id,before=await readFile(join(service.directory(id),'project.json'),'utf8'),stateBefore=structuredClone(service.current(id));
  for(const entry of ['visual-button','reference-button','generation-button','style-button','assets-button','task-recovery-button']){
+  const fromMore=!!more.querySelector('#'+entry);
+  if(fromMore)more.open=true;
   await page.click('#'+entry);assert.equal($('#workflow-panel').hidden,false,entry);
   assert.equal($('#'+entry).getAttribute('aria-expanded'),'true');
   assert.deepEqual(primarySelection(),[String(entry==='visual-button'),String(entry==='generation-button')]);
   assert.match($('#workspace-context').textContent,/统一工作台工程.*奖励页/);
-  await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement,$('#'+entry));
+  await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);
+  assert.equal(page.document.activeElement?.id,fromMore?'project-more-toggle':entry);
   assert.deepEqual(primarySelection(),['false','false']);
  }
  assert.equal(await readFile(join(service.directory(id),'project.json'),'utf8'),before);assert.equal(envelopes.length,0);
@@ -884,17 +890,18 @@ test('已有原图页面选择文字来源后，切换功能及重开仍恢复�
 
 test('同一创作入口承接文字及原图模式，缺少原图时保留设置与选图指引',async t=>{
  const {page,service,project}=await fixture(t),{$}=page;t.after(()=>page.dispose());
- await page.click('#visual-button');
+ const openTool=id=>{$('#project-more').open=true;return page.click(id);};
+ await openTool('#visual-button');
  $('#visual-functions').value='奖励展示与领取按钮';$('#visual-functions').oninput();
  $('#visual-requirements').value='暖色木质';$('#visual-requirements').oninput();
  await page.click('#visual-save-input');
  assert.equal(service.current(project.id).visualDrafts.input.functions,'奖励展示与领取按钮');
- await page.click('#reference-button');assert.equal($('#reference-planning').hidden,false);
+ await openTool('#reference-button');assert.equal($('#reference-planning').hidden,false);
  assert.equal($('#page-source-tools').hidden,false);assert.match($('#workspace-context').textContent,/尚未选择原图/);
- await page.click('#visual-button');assert.equal($('#visual-functions').value,'奖励展示与领取按钮');
- await page.click('#visual-button');await changeSource(page,'screenshot');assert.equal($('#visual-drafts').hidden,false);assert.equal($('#visual-source').hidden,false);
+ await openTool('#visual-button');assert.equal($('#visual-functions').value,'奖励展示与领取按钮');
+ await openTool('#visual-button');await changeSource(page,'screenshot');assert.equal($('#visual-drafts').hidden,false);assert.equal($('#visual-source').hidden,false);
  assert.match($('#notice').textContent,/主工作区选择图片/);
- await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement?.id,'visual-button');
+ await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement?.id,'project-more-toggle');
 });
 
 test('空白工程从截图上传后按原图和明确需求提交视觉稿，实际请求携带可核对的原图',async t=>{
@@ -959,8 +966,10 @@ test('主工作区选择一次原图，截图修改及默认组件分析沿用�
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const picker=$('#page-source-file'),importButton=$('#workspace-import-image');
  let opened=0;picker.click=()=>{opened++;};
- assert.equal($('#workspace-context-tools').querySelector('#workspace-import-image'),importButton);
- assert.equal(importButton.hidden,false);assert.equal($('#workspace-chat').hidden,true);
+ assert.equal($('#canvas-layer-tools').querySelector('#workspace-import-image')?.id,importButton.id);
+ assert.equal($('#canvas-layer-tools').hidden,true);assert.equal($('#workspace-chat').hidden,true);
+ $('#canvas-page-menu').open=true;await page.click('#canvas-edit-toggle');
+ assert.equal($('#canvas-layer-tools').hidden,false);
  await page.click('#workspace-import-image');
  assert.equal(opened,1);assert.equal($('#workflow-panel').hidden,true);
  picker.files=[{name:'当前原图.png',size:png.length,png:png.toString('base64')}];
@@ -969,13 +978,13 @@ test('主工作区选择一次原图，截图修改及默认组件分析沿用�
  const reference=service.current(project.id).referencePlanning.references[0];
  const original=service.current(project.id).pages[0].instances[0];
  assert.equal(reference.source.pageId,project.pages[0].id);assert.equal(original.sourceImage.referenceId,reference.id);assert.ok($('.instance'));
- await page.click('#reference-button');
+ $('#project-more').open=true;await page.click('#reference-button');
  assert.match($('#analysis-source-summary').textContent,/当前原图/);assert.notEqual($('#analysis-extra-options').open,true);
  assert.equal($('#planning-instruction').value,'');assert.equal(envelopes.length,0);
  await page.click('#continuous-adopt');
  assert.equal(envelopes.length,1);assert.equal(envelopes[0].context.visualBasis.referenceId,reference.id);
  assert.match(envelopes[0].context.instructions,/识别图片组件与独立普通文字/);
- await page.click('#visual-button');await changeSource(page,'screenshot');
+ $('#project-more').open=true;await page.click('#visual-button');await changeSource(page,'screenshot');
  assert.equal($('#visual-source').hidden,false);assert.match($('#visual-source-summary').textContent,new RegExp(reference.name));
  $('#visual-requirements').value='改为暖木风格';await page.click('#visual-save-input');
  assert.equal(service.current(project.id).visualDrafts.pageInputs[project.pages[0].id].structureReferenceId,reference.id);
@@ -1034,18 +1043,21 @@ test('文字创作逐步审阅范围与预算，明确点击形成确认记录�
 });
 
 test('切换制作面板后恢复当前步骤、编辑焦点与未提交修改，进度轮询保持原输入节点',async t=>{
- const {page}=await fixture(t),{$}=page;
- await page.click('#visual-button');$('#visual-functions').value='领取奖励';$('#visual-requirements').value='木质';
+ const {page}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const openTool=id=>{$('#project-more').open=true;return page.click(id);};
+ await openTool('#visual-button');$('#visual-advanced').open=true;
+ $('#visual-functions').value='领取奖励';$('#visual-requirements').value='木质';
  await page.click('#visual-save-input');
  $('#visual-stop').value='保留的停止条件草稿';$('#visual-stop').oninput();$('#visual-stop').focus();
- await page.click('#reference-button');await page.click('#visual-button');
+ await openTool('#reference-button');await openTool('#visual-button');
  assert.equal($('#visual-approval-step').hidden,false);
  assert.equal(page.document.activeElement?.id,'visual-stop');
  assert.equal($('#visual-stop').value,'保留的停止条件草稿');
  const node=$('#visual-stop');await page.poll();assert.equal($('#visual-stop'),node);assert.equal(page.document.activeElement?.id,'visual-stop');
- await page.click('#visual-step-input');$('#visual-functions').focus();
- await page.click('#reference-button');await page.click('#visual-button');
- assert.equal($('#visual-input-step').hidden,false);assert.equal(page.document.activeElement?.id,'visual-functions');
+ await page.click('#visual-step-input');assert.equal($('#visual-advanced').open,true);$('#visual-functions').focus();
+ await openTool('#reference-button');await openTool('#visual-button');
+ assert.equal($('#visual-input-step').hidden,false);assert.equal($('#visual-advanced').open,true);
+ assert.equal(page.document.activeElement?.id,'visual-functions');
 });
 
 test('创作中查看素材与风格后直接返回原步骤，画布选择和未提交要求保持',async t=>{

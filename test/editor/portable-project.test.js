@@ -186,13 +186,16 @@ test('无工程从顶部唯一备份入口导入独立副本，失败保留文�
  const page=await openEditorPage({origin});t.after(()=>page.dispose());
  assert.equal(page.$('#backup-button').disabled,false);
  assert.equal(page.$('#home').querySelector('#project-archive-file'),null);
+ page.$('#project-more').open=true;
  await page.click('#backup-button');assert.equal(page.$('#portable-project').hidden,false);assert.equal(page.$('#portable-home').hidden,false);
- await page.click('#backup-button');assert.equal(page.$('#portable-home').hidden,false);assert.equal(page.$('#portable-home').querySelector('#portable-project'),page.$('#portable-project'));
+ page.$('#project-more').open=true;
+ await page.click('#backup-button');assert.equal(page.$('#portable-home').hidden,false);assert.equal(page.$('#portable-home').querySelector('#portable-project')?.id,'portable-project');
  assert.match(page.$('#portable-status').textContent,/打开工程.*备份|导入.*副本/);assert.equal(page.$('#portable-create').disabled,true);
  const input=page.$('#project-archive-file');assert.equal(page.$('#portable-project').querySelector('#project-archive-file'),input);
  input.files=[{text:async()=>'{broken'}];input.value='损坏.layerscene.json';await input.onchange();await page.idle();
  assert.match(page.$('#notice').textContent,/备份|JSON/);assert.equal(input.value,'损坏.layerscene.json');assert.equal(page.$('#portable-project').hidden,false);
- await page.click('#portable-back');assert.equal(page.$('#home').hidden,false);assert.equal(page.$('#portable-home').hidden,true);assert.equal(page.document.activeElement,page.$('#backup-button'));
+ await page.click('#portable-back');assert.equal(page.$('#home').hidden,false);assert.equal(page.$('#portable-home').hidden,true);assert.equal(page.document.activeElement?.id,'project-more-toggle');
+ page.$('#project-more').open=true;
  await page.click('#backup-button');input.files=[{text:async()=>JSON.stringify(archive)}];await input.onchange();await page.idle();
  assert.equal(page.$('#editor').hidden,false);assert.equal(page.$('#portable-home').hidden,true);assert.match(page.$('#project-title').textContent,/恢复副本/);
  assert.deepEqual(service.current(p.id),original);assert.equal((await service.list()).length,2);assert.equal(envelopes.length,0);
@@ -249,12 +252,13 @@ test('完整备份完成及保存失败恢复操作焦点，主动移焦和返�
  const {service,p}=await fixture(t),sent=[],{server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){sent.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:p.id,nativeFocus:true}),{$}=page;t.after(()=>page.dispose());
- await page.click('#backup-button');await page.click('#portable-create');assert.match($('#portable-status').textContent,/备份已保存/);assert.equal($('#portable-download').hidden,false);assert.equal(page.document.activeElement?.id,'portable-create');
+ const openBackup=()=>{$('#project-more').open=true;return page.click('#backup-button');};
+ await openBackup();await page.click('#portable-create');assert.match($('#portable-status').textContent,/备份已保存/);assert.equal($('#portable-download').hidden,false);assert.equal(page.document.activeElement?.id,'portable-create');
  let gate=page.delayNextResponse({path:`/api/projects/${p.id}/backup`}),running=page.click('#portable-create');await gate.arrived;
  $('#portable-back').focus();gate.release();await running;assert.equal(page.document.activeElement?.id,'portable-back');
  gate=page.delayNextResponse({path:`/api/projects/${p.id}/backup`});running=page.click('#portable-create');await gate.arrived;await page.click('#portable-back');gate.release();await running;
- assert.equal(page.document.activeElement?.id,'backup-button');assert.equal($('#workflow-panel').hidden,true);
- await page.click('#backup-button');const file=join(service.directory(p.id),'project.json'),saved=file+'.focus-test-saved';await rename(file,saved);await mkdir(file);
+ assert.equal(page.document.activeElement?.id,'project-more-toggle');assert.equal($('#workflow-panel').hidden,true);
+ await openBackup();const file=join(service.directory(p.id),'project.json'),saved=file+'.focus-test-saved';await rename(file,saved);await mkdir(file);
  try{await page.click('#portable-create');assert.match($('#portable-status').textContent,/备份失败/);assert.equal(page.document.activeElement?.id,'portable-create');assert.equal($('#portable-create').disabled,false);}
  finally{await rm(file,{recursive:true});await rename(saved,file);}
  assert.equal(sent.length,0);

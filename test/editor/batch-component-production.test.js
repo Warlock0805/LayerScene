@@ -252,9 +252,12 @@ test('制作批次按真实清单显示前置条件，无清单禁用总览，�
 test('批次范围异步打开完成后聚焦可见返回，分析制作轮询均保留当前控件焦点',async t=>{
  const f=await fixture(t),page=await editor(f);t.after(()=>page.dispose());
  for(const [feature,navigation]of [['analysis','reference'],['production','generation']]){
+  page.$('#project-more').open=true;
   await page.click('#'+navigation+'-button');const select=page.$('#'+feature+'-scope');select.value=f.batchId;select.focus();const gate=page.delayNextResponse({path:f.base+'/batch-components',method:'GET'}),opening=select.onchange();await gate.arrived;
   page.document.body.focus();gate.release();await opening;await page.idle();assert.equal(page.document.activeElement?.id,'batch-component-back');for(let n=page.document.activeElement;n;n=n.parentElement)assert.equal(n.hidden,false,'焦点须位于可见返回动作');
-  page.$('#batch-component-sort').focus();await page.advanceTimers(1500);assert.equal(page.document.activeElement?.id,'batch-component-sort','轮询保留用户当前焦点');await page.key('Escape');assert.equal(page.document.activeElement?.id,navigation+'-button');
+  page.$('#batch-component-sort').focus();await page.advanceTimers(1500);assert.equal(page.document.activeElement?.id,'batch-component-sort','轮询保留用户当前焦点');
+  await page.key('Escape');assert.equal(page.document.activeElement?.id,'project-more-toggle');
+  assert.equal(page.$('#project-more').open,false);
  }
  assert.equal(f.sent.length,0);assert.equal((await f.call(f.base+'/batch-components')).batches.length,0);
 });
@@ -453,7 +456,8 @@ async function ready(f,itemIds=['a','b']){
 test('批量制作逐图使用完整单项成员预算界面，保存设置不批准，分析与制作按唯一导航分开',async t=>{
  const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);
  await saveReviewedSettings(f,{batchId:f.batchId,settings:{stopCondition:'合格即停'}});
- const page=await editor(f);t.after(()=>page.dispose());await batchScope(page,f.batchId,'production');
+ const page=await editor(f);t.after(()=>page.dispose());
+ page.$('#project-more').open=true;await batchScope(page,f.batchId,'production');
  assert.equal(page.$('#generation-button').getAttribute('aria-current'),'true');assert.equal(page.$('#reference-button').getAttribute('aria-current'),'false');
  assert.equal(page.$('#batch-component-analysis-stage').hidden,true,'制作不复制分析提交');
  await page.click('#batch-component-production-b');assert.equal(page.$('#component-generation').hidden,false);
@@ -466,7 +470,8 @@ test('批量制作逐图使用完整单项成员预算界面，保存设置不�
  await page.click('#continuous-create');assert.equal((await f.call(f.base)).referencePlanning.approvals.length,0);assert.equal(f.sent.length,2);
  assert.equal(page.$('#batch-component-production').hidden,false);await page.click('#batch-component-review');assert.match(page.$('#batch-component-summary').textContent,/新增调用上限：4/);
  await page.click('#batch-component-approve');await page.click('#batch-component-advance');assert.equal((await f.call(f.base)).referencePlanning.approvals.length,2);
- await page.click('#batch-component-back');assert.equal(page.document.activeElement?.id,'generation-button');
+ await page.click('#batch-component-back');assert.equal(page.document.activeElement?.id,'project-more-toggle');
+ assert.equal(page.$('#project-more').open,false);
 });
 test('逐图制作未保存草稿在返回批次后继续，保存迟到不切回已离开的图项',async t=>{
  const f=await fixture(t);await f.call(f.base+'/batch-components/analyze',{batchId:f.batchId,mode:'original',itemIds:['a','b']});for(const e of [...f.sent])await analyzed(f,e);const page=await editor(f);t.after(()=>page.dispose());

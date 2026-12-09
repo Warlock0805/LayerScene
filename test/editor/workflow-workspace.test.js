@@ -800,7 +800,7 @@ test('两个主工作区共享当前画布，风格素材任务与聊天持续�
  for(const selector of ['#page-list','#page-sort','#new-page-button','#batch-import-button','#batch-delete-pages','#page-create-form','#deleted-pages','#layer-list'])assert.equal($('.sidebar-tools').querySelector(selector),$(selector),selector);
  assert.equal($('#home-start-text'),null);assert.equal($('#new-start-analysis'),null);
  await page.click('#home-button');const form=$('#create-form');form.elements.name.value='统一工作台工程';
- await form.onsubmit({preventDefault(){},target:form});await page.idle();if(!$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await form.onsubmit({preventDefault(){},target:form});await page.idle();await page.click('#batch-import-back');
  assert.equal($('#editor').hidden,false);assert.equal($('#workflow-panel').hidden,true);
  await page.click('#new-page-button');const create=$('#page-create-form');create.elements.name.value='奖励页';
  await create.onsubmit({preventDefault(){},target:create});await page.idle();
@@ -925,7 +925,7 @@ test('空白工程从截图上传后按原图和明确需求提交视觉稿，�
 test('首页创建工程与新建页面仅确定属性，随后从主导航创作当前页面',async t=>{
  const {page,service}=await fixture(t),{$}=page;t.after(()=>page.dispose());
  await page.click('#home-button');const create=$('#create-form');create.elements.name.value='新建工程';
- await create.onsubmit({preventDefault(){},target:create});await page.idle();if(!$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ await create.onsubmit({preventDefault(){},target:create});await page.idle();await page.click('#batch-import-back');
  assert.equal($('#workflow-panel').hidden,true);assert.equal($('#page-source-tools').hidden,false);
  await page.click('#new-page-button');const form=$('#page-create-form');form.elements.name.value='商店界面';
  await form.onsubmit({preventDefault(){},target:form});await page.idle();

@@ -15,6 +15,7 @@ export const canvasOpenTool={
   projectName:{type:'string',minLength:1,maxLength:120,description:'用户明确指定的完整叠境工程名称'},
   pageId:{type:'string',pattern:idPattern,description:'该工程内用户明确指定的界面标识'},
   pageName:{type:'string',minLength:1,maxLength:120,description:'该工程内用户明确指定的完整界面名称'},
+  materialPurpose:{type:'string',enum:['import','restyle'],description:'聊天已明确用途但尚未选素材路径时，直接进入素材选择'},
   currentCanvasUrl:{type:'string',description:'宿主实际显示的当前聊天右侧叠境画布完整地址'},
   recentCanvasUrl:{type:'string',description:'可从当前聊天的实际打开记录核实的最近叠境画布完整地址'}
  },additionalProperties:false},
@@ -27,8 +28,9 @@ function verifiedAddress(origin,value,allowResume=false){
 }
 
 export async function openCanvas(origin,args,api){
- const {projectId,projectName,pageId,pageName,currentCanvasUrl,recentCanvasUrl}=args;
+ const {projectId,projectName,pageId,pageName,currentCanvasUrl,recentCanvasUrl,materialPurpose}=args;
  if(Object.keys(args).some(key=>!Object.hasOwn(canvasOpenTool.inputSchema.properties,key))||
+  materialPurpose!==undefined&&!canvasOpenTool.inputSchema.properties.materialPurpose.enum.includes(materialPurpose)||
   [projectId,pageId].some(value=>value!==undefined&&!validId(value))||
   [projectName,pageName].some(value=>value!==undefined&&!validName(value))||
   projectId&&projectName||pageId&&pageName||(pageId||pageName)&&!(projectId||projectName)){
@@ -36,7 +38,7 @@ export async function openCanvas(origin,args,api){
  }
  await ensureCanvasEditor(origin);
  const current=verifiedAddress(origin,currentCanvasUrl),recent=verifiedAddress(origin,recentCanvasUrl,true);
- if(!(projectId||projectName)&&current)return {url:current.href};
+ if(!(projectId||projectName)&&current&&!materialPurpose)return {url:current.href};
  const url=new URL(origin);
  url.searchParams.set('canvas',(current??recent)?.searchParams.get('canvas')??randomUUID());
  if(projectId||projectName){
@@ -52,10 +54,14 @@ export async function openCanvas(origin,args,api){
   const target=await api('/api/canvas/context?'+query);
   url.searchParams.set('projectId',id);
   if(target.page)url.searchParams.set('pageId',target.page.id);
+ }else if(current?.searchParams.has('projectId')){
+  url.searchParams.set('projectId',current.searchParams.get('projectId'));
+  if(current.searchParams.has('pageId'))url.searchParams.set('pageId',current.searchParams.get('pageId'));
  }else if(recent?.searchParams.has('projectId')){
   url.searchParams.set('resume','1');
   url.searchParams.set('projectId',recent.searchParams.get('projectId'));
   if(recent.searchParams.has('pageId'))url.searchParams.set('pageId',recent.searchParams.get('pageId'));
  }
+ if(materialPurpose)url.searchParams.set('materialPurpose',materialPurpose);
  return {url:url.href};
 }

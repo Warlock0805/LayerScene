@@ -103,7 +103,7 @@ test('备份包含未打开的回接整图和分层稿，原批次离线后副�
 });
 
 
-test('旧实现已缓存的回接分层稿在恢复副本中首次采用时能核对源图和清单',async t=>{
+test('旧回接稿及其后续分层编辑在恢复副本中可采用并读取同一原始证据',async t=>{
  const {root,ok,call,base,pageId,project,legacyId,batchBase,batch,item,legacyEntry}=await fixture(t,{legacyVisual:true});
  const list=Buffer.from('| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n'+
   '| --- | --- | --- | --- | --- |\n| C01 | 底板 | 保留原图轮廓 | 透明PNG | panel |\n');
@@ -125,7 +125,13 @@ test('旧实现已缓存的回接分层稿在恢复副本中首次采用时能�
   restoration:{batchId:batch.id,itemId:item.id,versionId:legacyId}};
  await writeFile(join(directory,'layout.json'),JSON.stringify(oldSnapshot));
  const oldLayers=base+'/pages/'+pageId+'/image-version-canvas/nodes/'+legacyId+'/versions/'+legacyId+'/layers';
- assert.equal((await ok(oldLayers)).layout.layers.at(-1).content,'100');
+ const opened=await ok(oldLayers);
+ assert.equal(opened.layout.layers.at(-1).content,'100');
+ const {node:branch}=await ok(oldLayers.replace('/layers','/branch'),{operationId:randomUUID(),
+  layers:opened.layout.layers.map(layer=>layer.content==='100'?{...layer,content:'120'}:layer)});
+ const editedRoute=oldLayers.replace(legacyId+'/versions/'+legacyId,branch.id+'/versions/'+branch.versionId);
+ const {node:edited}=await ok(editedRoute.replace('/layers','/save'),{operationId:randomUUID(),
+  layers:(await ok(editedRoute)).layout.layers.map(layer=>layer.content==='120'?{...layer,content:'150'}:layer)});
 
  const archive=await ok(base+'/backup',{});
  const {project:copy}=await ok('/api/project-import',{archive});
@@ -137,6 +143,12 @@ test('旧实现已缓存的回接分层稿在恢复副本中首次采用时能�
  assert.equal(adoption.componentSource.listId,saved.listEntryId);
  assert.equal(adoption.attachedRestoration.source.versionId,legacyEntry.id);
  assert.deepEqual(await ok(route+'/component-list'),list);
+ const branchRoute=route.replace(legacyId+'/versions/'+legacyId,edited.id+'/versions/'+edited.versionId);
+ const updated=await ok(branchRoute+'/adopt',{});
+ assert.equal(updated.versionId,edited.versionId);
+ assert.equal(updated.componentSource.sha256,legacyEntry.artifact.sha256);
+ assert.deepEqual(await ok(branchRoute+'/component-list'),list);
+ assert.equal((await ok(branchRoute+'/layers')).layout.layers.at(-1).content,'150');
  assert.deepEqual(JSON.parse(await readFile(join(directory,'layout.json'),'utf8')),oldSnapshot);
 });
 

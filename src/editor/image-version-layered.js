@@ -107,7 +107,16 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
  async function archivedRestoration(ref,snapshot){
   const previous=snapshot.restoration;
   if(!previous?.batchId)return null;
-  const saved=await readSnapshot(versionRoot(service,ref),'restoration.json');
+  let saved=await readSnapshot(versionRoot(service,ref),'restoration.json');
+  const originalId=previous.versionId;
+  if(!saved&&validId(originalId)&&(ref.nodeId!==originalId||ref.versionId!==originalId)){
+   const directory=versionRoot(service,{...ref,nodeId:originalId,versionId:originalId});
+   saved=await readSnapshot(directory,'restoration.json');
+   if(!saved){
+    const original=(await readSnapshot(directory))?.restoration;
+    if(original?.originalLayout)saved=original;
+   }
+  }
   if(saved&&['batchId','itemId','versionId'].some(field=>saved.originalLayout?.[field]!==previous[field]))
    throw error('回接分层依据与原保存版次不一致。');
   return saved;

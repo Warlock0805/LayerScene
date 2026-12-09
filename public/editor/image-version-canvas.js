@@ -478,9 +478,12 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
    image.loading='lazy';image.alt=node.name;image.draggable=false;
    image.onerror=()=>{image.hidden=true;};
    const name=imageVersionElement('strong','image-version-node-name',node.name);
-   const label=imageVersionElement('span','image-version-node-status',node.preview.status==='pending'?'预览更新中':node.status);
-   image.loadImageVersion=()=>assignPreview(image,node,{thumbnail:true,onReady:()=>{label.textContent=node.status;},missing:()=>{
-    if(node.preview.status==='pending')label.textContent='预览待重试';
+   const adoption=graph.adoption;
+   const adoptionLabel=adoption?.nodeId===node.id?
+    (adoption.versionId===node.versionId?' · 已采用':' · 已采用较早保存版'):'';
+   const label=imageVersionElement('span','image-version-node-status',(node.preview.status==='pending'?'预览更新中':node.status)+adoptionLabel);
+   image.loadImageVersion=()=>assignPreview(image,node,{thumbnail:true,onReady:()=>{label.textContent=node.status+adoptionLabel;},missing:()=>{
+    if(node.preview.status==='pending')label.textContent='预览待重试'+adoptionLabel;
     else image.onerror();
    }});
    card.append(image,name,label);

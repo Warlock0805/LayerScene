@@ -223,10 +223,12 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    node.componentRestoration?.revisionId===target.componentRevision).map(node=>({...node.componentRestoration,nodeId:node.id}));
  }
 
- function requireSource(canvas,parent,source){
-  if(!canvas.nodes.some(node=>node.id===parent.nodeId&&node.versionId===parent.versionId&&
-   node.kind!=='layered'&&node.preview.sha256===source.sha256))
-   throw error('整图图版已变化，请重新打开要还原的版本。');
+ function requireSource(canvas,page,parent,source){
+  const frozen=page.imageVersionCanvas?.adoptions?.some(item=>item.kind!=='layered'&&item.nodeId===parent.nodeId&&
+   item.versionId===parent.versionId&&item.componentSource?.sha256===source.sha256);
+  const current=canvas.nodes.some(node=>node.id===parent.nodeId&&node.versionId===parent.versionId&&
+   node.kind!=='layered'&&node.preview.sha256===source.sha256);
+  if(!current&&!frozen)throw error('整图图版已变化，请重新打开要还原的版本。');
  }
 
  async function state(input){
@@ -234,7 +236,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   if(input.nodeId!==undefined||input.imageVersionId!==undefined){
    const parent=nodeScope(input,inspected.target),canvas=imageVersionCanvas(plan.project,plan.page.id);
    const versions=nodeVersions(canvas,parent,inspected.target);
-   if(!versions.length)requireSource(canvas,parent,plan.source);
+   if(!versions.length)requireSource(canvas,plan.page,parent,plan.source);
    return {members:inspected.members,restoration:{...restoration,versions,canReturnToOriginal:false,
     status:restoration.versionId?(versions.some(version=>version.id===restoration.versionId)?'generated':'ready'):'missing'}};
   }
@@ -307,7 +309,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    if(prior)return {nodeId:prior.nodeId,revision:project.revision};
    if(project.revision!==revision)throw error('工程已有新编辑，请刷新并重新核对还原范围。');
    const inspected=await inspect(target),plan=await proposal(inspected);
-   requireSource(canvas,parent,plan.source);
+   requireSource(canvas,page,parent,plan.source);
    if(plan.restoration.versionId!==versionId)throw error(plan.restoration.issues[0]?.reason??'原审核 PNG 或观察已变化，请重新核对。');
    const {list,source}=plan,nodeId=stableId('分层还原稿',parent.nodeId,parent.versionId,versionId);
    const {layout,assets}=await makeLayout(target,plan,versionId,{detached:true});

@@ -5,6 +5,7 @@ import {readSource,sourceDirectory,validId} from './canvas-sources.js';
 import {writeArtDeliveryManifest,writeArtDeliveryPage} from './batch-workbench-art-delivery.js';
 import {writeProgramDeliveryManifest,writeProgramDeliveryPage} from './batch-workbench-program-delivery.js';
 import {archivedProjectDeliveryReceipts} from './portable-project.js';
+import {imageVersionAdoption} from './image-version-layered.js';
 import {deliveryDigestPattern as digestPattern,deliveryFolders as folder,deliveryIdPattern as deliveryPattern,
  deliveryReceiptRoot,projectDeliveryId,validProjectDeliveryRecord} from './project-delivery-record.js';
 
@@ -27,9 +28,14 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   catch(cause){if(!cause.status||cause.status>=500)throw cause;return null;}
  }
 
- async function reviewPage(id,{id:itemId,name,instances,canvasLayoutVersions,businessState=null}){
-  const summary={itemId,name,businessState,versionId:null,reviewDigest:null,confirmationId:null,status:'unavailable',issues:[],artIssues:[]};
-  if(!instances.length||!canvasLayoutVersions?.current||canvasLayoutVersions.current==='manual')
+ async function reviewPage(id,page){
+  const {id:itemId,name,instances,canvasLayoutVersions,businessState=null}=page;
+  const adoption=imageVersionAdoption(page);
+  const summary={itemId,name,businessState,versionId:adoption?.versionId??null,reviewDigest:null,confirmationId:null,
+   status:'unavailable',issues:[],artIssues:[],...(adoption?{adoptedName:adoption.name}:{})};
+  if(adoption&&adoption.kind!=='layered')
+   return {...summary,issues:['已采用整图。请生成分层还原稿并明确采用。']};
+  if(!adoption&&(!instances.length||!canvasLayoutVersions?.current||canvasLayoutVersions.current==='manual'))
    return {...summary,issues:['尚未采用可编辑还原稿。']};
   const state=await available(()=>restorations.state(id,itemId));
   if(!state||state.needsSave)return {...summary,issues:['请先保存当前界面编辑。']};
@@ -38,7 +44,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   const {version,review}=evidence;
   const issues=[...state.dependencies,...version.missing.map(({name,reason})=>name+' · '+reason)];
   const source=version.source.sha256&&version.source.mime?{versionId:version.source.versionId,sha256:version.source.sha256}:null;
-  if(!source)issues.push('此保存版没有可核对的定稿图。');
+  if(!source||adoption&&!await available(evidence.sourceBytes))issues.push('此保存版没有可核对的定稿图。');
   if(!confirmationId)issues.push('当前保存版的还原与三画幅适配待确认。');
   const artIssues=await available(evidence.listBytes)?[]:[listIssue];
   return {...summary,versionId,reviewDigest,confirmationId,

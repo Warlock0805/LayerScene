@@ -37,7 +37,8 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
    input.disabled=busy||mode.value==='all'||page.status==='unavailable'||(mode.value==='partial'&&!formal(page));
    input.onchange=()=>{if(input.checked)selection.add(page.itemId);else selection.delete(page.itemId);draw();cards.children[plan.pages.indexOf(page)]?.querySelector('input').focus();};
    const included=input.checked?' · 本次纳入':' · 本次未纳入';
-   const detail=page.versionId?' · 还原 '+page.versionId+(page.confirmationId?' · 确认 '+page.confirmationId:''):'';
+   const versionLabel=page.adoptedName?' · 已采用 '+page.adoptedName+' · ':' · 还原 ';
+   const detail=page.versionId?versionLabel+page.versionId+(page.confirmationId?' · 确认 '+page.confirmationId:''):'';
    label.append(input,element('span',page.name+' · '+labels[page.status]+
     (page.artIssues.length&&page.status==='confirmed'?' · 美术待补稿':'')+included+detail));
    const row=element('li');
@@ -128,14 +129,15 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  }
  trigger.onclick=()=>open();
  async function refreshPage(project,page,notify,{force=false,poll=false}={}){
-  const key=[project.id,page.id,project.revision,page.canvasLayoutVersions?.current].join(':');
+  const adoption=page.imageVersionCanvas?.adoptions?.at(-1),layout=page.canvasLayoutVersions?.current;
+  const key=[project.id,page.id,project.revision,adoption?.versionId??layout].join(':');
   const refresh=force||context?.key!==key;
   if(!refresh&&(!poll||context.reading))return;
   const active=refresh?(context={key,ready:false,receipts:false}):context;
   active.reading=true;
   const url='/api/projects/'+project.id+'/delivery',query='?pageId='+page.id;
   const [readiness,history]=await Promise.allSettled([
-   refresh&&page.canvasLayoutVersions?.current&&page.canvasLayoutVersions.current!=='manual'?request(url+query):null,
+   refresh&&(adoption?adoption.kind==='layered':layout&&layout!=='manual')?request(url+query):null,
    request(url+'/receipts'+query+'&summary=1'),
   ]);
   if(context!==active)return;

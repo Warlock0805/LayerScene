@@ -340,7 +340,7 @@ const homeMaterials=$('#home-materials');
 const materialsHome=new URL('/',location.href);
 materialsHome.searchParams.set('canvas',workspaceAddress.searchParams.get('canvas'));
 materialsHome.hash='materials';homeMaterials.href=materialsHome.href;
-homeMaterials.onclick=event=>{if(canvasBatchOverview){event?.preventDefault();canvasBatchOverview.openSource();}};
+homeMaterials.onclick=event=>{if(canvasBatchOverview){event?.preventDefault();canvasBatchOverview.openSource(undefined,undefined,'',undefined,materialPurpose());}};
 const canvasSkillResultsButton=$('#canvas-skill-results-button');
 const canvasSkillResults=initCanvasSkillResults({address:workspaceAddress,api:rawApi,
  onPreview:(load,onClose)=>showCanvasFilePreview(load,undefined,onClose,'返回已有成果'),canOpenPage:leave,
@@ -1878,19 +1878,32 @@ const batchImportPanel=initBatchImageImport({onDependencies:openRuntimeSettings,
 $('#batch-import-button').onclick=()=>openPanel('batch-image-import',batchImportPanel,$('#batch-import-button'));
 function openImportedStyle(batch,importSummary,pageIds){
  if(!pageIds.length)return;
+ clearMaterialPurpose();
  const trigger=$('#project-restyle-button'),options={sourceImportBatchId:batch.id,restyle:true,chooseStyleSource:true,importSummary};
  const newItems=batch.items.filter(item=>item.status==='imported'&&pageIds.includes(item.pageId));
  if(newItems.length===pageIds.length)return openPanel('batch-visual-creation',batchVisualPanel,trigger,{...options,batchId:batch.id,itemIds:newItems.map(item=>item.id)});
  return openPanel('batch-visual-creation',batchVisualPanel,trigger,{...options,batchId:COMPONENT_PAGE_SCOPE,itemIds:pageIds});
 }
-function openProjectRestyle(){return openPanel('batch-image-import',batchImportPanel,$('#project-restyle-button'),{materials:true});}
+function materialPurpose(){
+ const values=workspaceAddress.searchParams.getAll('materialPurpose');
+ return values.length===1&&['import','restyle'].includes(values[0])?values[0]:undefined;
+}
+function clearMaterialPurpose(){
+ if(workspaceAddress.searchParams.has('materialPurpose')){
+  workspaceAddress.searchParams.delete('materialPurpose');history.replaceState(null,'',workspaceAddress.href);
+ }
+}
+function openProjectRestyle(){return openPanel('batch-image-import',batchImportPanel,$('#project-restyle-button'),{materials:true,purpose:materialPurpose()});}
 const restyleDismissalKey=id=>`layerscene-restyle-folder-dialog-dismissed-${id}`;
 function closeProjectImageImport(){
+ clearMaterialPurpose();
  if(activePanelContext?.options?.materials&&project){try{sessionStorage.setItem(restyleDismissalKey(project.id),'1');}catch{}}
  closePanel();
 }
 function offerProjectRestyle(projectId){
- if(project?.id!==projectId||$('#editor').hidden||project.pages.length!==1)return;
+ if(project?.id!==projectId||$('#editor').hidden)return;
+ if(materialPurpose())return openProjectRestyle();
+ if(project.pages.length!==1)return;
  const page=currentPage();
  if(page.instances.length||project.components?.length||project.versions?.length||project.imageImport?.batches?.length||
   project.referencePlanning?.references?.some(reference=>!reference.deletedAt)||visualPageState(project,page.id).input)return;
@@ -1954,6 +1967,7 @@ run(async()=>{
    canvasAddress.hash='';history.replaceState(null,'',canvasAddress.href);canvasBatchOverview.openSource();
   }
   else if(projectId)await offerProjectRestyle(projectId);
+  else if(materialPurpose())notice('请打开已有工程或新建工程，再选择要导入的文件夹或图片。');
   return;
  }
  const id=localStorage.getItem('layerscene-last-project');

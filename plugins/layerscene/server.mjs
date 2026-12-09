@@ -13,6 +13,7 @@ import {componentProductionTool,useComponentProduction} from './component-produc
 import {openSkillResults,openSkillResultsTool} from './canvas-skill-results.mjs';
 import {canvasBatchImagesTool,useCanvasBatchImages} from './canvas-batch-images.mjs';
 import {singleRestyleTool,useSingleRestyle} from './canvas-restyle.mjs';
+import {imageVersionEditTool,useImageVersionEdit} from './image-version-edits.mjs';
 import {batchWorkbenchStyleTool,useBatchWorkbenchStyle} from './batch-workbench-style.mjs';
 import {batchWorkbenchComponentAssetsTool,useBatchWorkbenchComponentAssets} from './batch-workbench-component-assets.mjs';
 import {batchWorkbenchRestyleTool,useBatchWorkbenchRestyle} from './batch-workbench-restyle.mjs';
@@ -378,7 +379,7 @@ const canvasTools=[
  [{...batchWorkbenchTool,_meta:batchWorkbenchPanelMetadata},useBatchWorkbench],...batchWorkbenchExecutionTools,
  [canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[adoptScreenTool,adoptScreen],[singleImageTool,useSingleImage],
  [batchResumeTool,useBatchResume],
- [canvasBatchImagesTool,useCanvasBatchImages],[singleRestyleTool,useSingleRestyle],[batchRestyleTool,useBatchRestyle],
+ [canvasBatchImagesTool,useCanvasBatchImages],[singleRestyleTool,useSingleRestyle],[imageVersionEditTool,useImageVersionEdit],[batchRestyleTool,useBatchRestyle],
  [batchWorkbenchStyleTool,useBatchWorkbenchStyle],
  [batchWorkbenchComponentAssetsTool,useBatchWorkbenchComponentAssets],
  [batchWorkbenchRestyleTool,useBatchWorkbenchRestyle],

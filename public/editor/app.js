@@ -1,3 +1,4 @@
+import {registerImageVersionEdits} from './image-version-edits.js';
 import {initImageVersionCanvas} from './image-version-canvas.js';
 import {initImageVersionCompare} from './image-version-compare.js';
 import { initAssetsManagement } from './assets-management.js';
@@ -1259,6 +1260,7 @@ const imageVersions=initImageVersionCanvas({root:$('#image-version-canvas'),api:
 const comparisonId=entryAddress.searchParams.get('comparison');
 const imageVersionCompare=initImageVersionCompare({canvas:imageVersions,root:$('#image-version-canvas'),api:rawApi,token,
  onCloseLink(){workspaceAddress.searchParams.delete('comparison');updateCanvasAddress(project?.id,currentPage()?.id);}});
+registerImageVersionEdits(imageVersions,{api:rawApi,address:workspaceAddress});
 function openImageVersionView(){
  if(pending||dragging||inlineEditor)return;
  canvasEditing=false;showImageVersions=true;returnToImageVersions=false;

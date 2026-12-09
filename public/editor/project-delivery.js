@@ -8,7 +8,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  const mode=field('mode'),directory=field('directory'),status=field('status'),submit=field('submit');
  const planPanel=field('plan'),title=field('title');
  const cards=field('pages'),summary=field('summary'),result=field('result'),refresh=field('refresh'),close=field('close');
- let turn=0,busy=false,plan=null,selection=new Set(),context,receiptsOnly=false,focusBack;
+ let turn=0,busy=false,plan=null,selection=new Set(),context,receiptsOnly=false,receiptId,focusBack;
  const labels={confirmed:'已确认',preview:'程序联调预览',unavailable:'待准备'};
  const element=(tag,text)=>{
   const node=document.createElement(tag);
@@ -103,8 +103,9 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
    if(receiptsOnly){
     const {receipts}=await request(url+'/receipts?pageId='+pageId);
     if(turn!==run)return;
-    for(const receipt of receipts)drawReceipt(receipt,url);
-    report(receipts.length?'已读取当前界面的交付回执。':'当前界面尚无交付回执。');
+    const shown=receiptId?receipts.filter(receipt=>receipt.deliveryId===receiptId):receipts;
+    for(const receipt of shown)drawReceipt(receipt,url);
+    report(shown.length?'已读取当前界面的交付回执。':receiptId?'当前界面尚未查到指定的交付回执。':'当前界面尚无交付回执。');
    }else{
     const value=await request(url);
     if(turn!==run)return;
@@ -116,9 +117,9 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   }catch(error){if(turn===run)report(error.message,true);}
   finally{if(turn===run){busy=false;draw();}}
  }
- async function open({receipt=false,origin=trigger}={}){
+ async function open({receipt=false,deliveryId,origin=trigger}={}){
   if(!canOpen()||dialog.open)return;
-  receiptsOnly=receipt;focusBack=origin;planPanel.hidden=receipt;
+  receiptsOnly=receipt;receiptId=deliveryId;focusBack=origin;planPanel.hidden=receipt;
   title.textContent=receipt?'当前界面交付回执':'美术与程序交付';
   mode.value='all';
   dialog.showModal();

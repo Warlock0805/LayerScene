@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {createHash,randomUUID} from 'node:crypto';
 import {cp,mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -18,6 +19,22 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const exec=promisify(execFile);
 const skill=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
 const pluginEntry=fileURLToPath(new URL('../../plugins/layerscene/server.mjs',import.meta.url));
+async function projectDeliveryTool(config,args){
+ const child=spawn(process.execPath,[pluginEntry,'--canvas-config',config],{stdio:['pipe','pipe','pipe'],
+  windowsHide:true,signal:AbortSignal.timeout(20000)});
+ let stdout='',stderr='';
+ child.stdout.on('data',part=>stdout+=part);
+ child.stderr.on('data',part=>stderr+=part);
+ const closed=once(child,'close');
+ child.stdin.end(JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',
+  params:{name:'layerscene_project_delivery',arguments:args}})+'\n');
+ const [status]=await closed;
+ assert.equal(status,0,stderr);
+ const {result,error}=JSON.parse(stdout);
+ assert.equal(error,undefined,JSON.stringify(error));
+ assert.equal(result.isError,undefined,result.content[0].text);
+ return result.structuredContent;
+}
 const list='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n'+
  '| C01 | 设置图标 | 包含方形底板，排除相邻文字。 | 透明PNG | settings-icon |\n'+
  '| C02 | 返回图标 | 包含箭头底板，排除箭头文字。 | 透明PNG | return-icon |\n'+
@@ -59,6 +76,24 @@ async function fixture(t,files){
   async openBrowser(){return browser=await openIsolatedEdge(t,root);}};
 }
 
+test('聊天读取原工程待交付页，明确部分范围后逐页显示未就绪原因',async t=>{
+ const f=await fixture(t);
+ const {value:project}=await f.api('/api/projects',{name:'交付核对',width:100,height:80});
+ const [page]=project.pages;
+ const address=new URL(f.origin);address.search=new URLSearchParams({canvas:randomUUID(),projectId:project.id,pageId:page.id});
+ const config=join(f.root,'delivery-plugin.json');
+ await writeFile(config,JSON.stringify({mode:'canvas',origin:f.origin}));
+ const pending=await projectDeliveryTool(config,{action:'prepare',canvasUrl:address.href,mode:'partial',pageIds:[page.id]});
+ assert.equal(pending.status,'pending');
+ assert.equal(pending.originalPageUrl,address.href);
+ assert.equal(pending.items[0].itemId,page.id);
+ assert.match(pending.items[0].issues.join(''),/尚未采用可编辑还原稿/);
+ assert.equal(pending.scope,undefined);
+ const missingId=randomUUID();
+ const missing=await projectDeliveryTool(config,{action:'prepare',canvasUrl:address.href,mode:'partial',pageIds:[page.id,missingId]});
+ assert.deepEqual(missing.missingPageIds,[missingId]);
+ assert.equal(missing.scope,undefined);
+});
 test('只有制作确认可领取，同一确认的重复点击只形成一个冻结请求',async t=>{
  const f=await fixture(t);
  let entry=await f.register(f.batch.items[0],f.listPath,undefined,positions);
@@ -330,12 +365,42 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
   png:solidPng(view.width,view.height,12).toString('base64')}));
  const fonts=generatedReview.layout.layers.filter(layer=>layer.type==='text').map(({id,style:{fontFamily}})=>({
   instanceId:id,fontFamily,available:true}));
- const confirmation=await f.ok(projectReview+'/adaptation/confirm',{versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,previews,fonts});
+ const confirmInput={versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,previews};
+ const confirmation=await f.ok(projectReview+'/adaptation/confirm',confirmInput);
  const delivery=projectPath+'/delivery',plan=await f.ok(delivery),directory=join(f.root,'工程正式交付');
  await mkdir(directory);
  const deliveryRequest={directory,mode:'all',formalOnly:true,planDigest:plan.planDigest,selected:[{
   itemId:pageId,versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,confirmationId:confirmation.id}]};
+ const address=new URL(f.origin);address.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId});
+ const deliveryConfig=join(f.root,'delivery-plugin.json');
+ await writeFile(deliveryConfig,JSON.stringify({origin:f.origin,mode:'canvas'}));
+ const chatDelivery=(action,args={})=>projectDeliveryTool(deliveryConfig,{action,canvasUrl:address.href,...args});
+ const pendingScope=await chatDelivery('prepare');
+ assert.equal(pendingScope.status,'pending');
+ assert.equal(pendingScope.items[0].name,generatedPage.name);
+ assert.equal(pendingScope.originalPageUrl,address.href);
+ const pendingFont=await chatDelivery('prepare',{mode:'all'});
+ assert.equal(pendingFont.status,'pending');
+ assert.match(pendingFont.items[0].issues.join(''),/字体/);
+ assert.equal(pendingFont.scope,undefined);
+ assert.equal((await f.ok(projectReview+'/adaptation/confirm',{...confirmInput,fonts})).id,confirmation.id);
+ const preparedDelivery=await chatDelivery('prepare',{mode:'all'});
+ assert.equal(preparedDelivery.status,'ready');
+ assert.equal(preparedDelivery.scope.planDigest,plan.planDigest);
+ assert.deepEqual(preparedDelivery.scope.selected,deliveryRequest.selected);
+ const shipped=await chatDelivery('submit',{scope:preparedDelivery.scope,directory,confirmed:true});
+ assert.equal(shipped.status,'completed');
+ assert.equal(shipped.deliveryId,preparedDelivery.scope.deliveryId);
  const shipment=await f.ok(delivery,deliveryRequest);
+ assert.equal(shipment.deliveryId,shipped.deliveryId);
+ assert.equal(shipment.art.sha256,shipped.receipt.art.sha256);
+ assert.equal(shipment.program.sha256,shipped.receipt.program.sha256);
+ assert.deepEqual((await chatDelivery('state',{deliveryId:shipped.deliveryId})).receipt,shipped.receipt);
+ const fromAnotherChat=new URL(address);
+ fromAnotherChat.searchParams.set('canvas',randomUUID());
+ const repeated=await projectDeliveryTool(deliveryConfig,{action:'submit',canvasUrl:fromAnotherChat.href,
+  directory:f.root,scope:preparedDelivery.scope,confirmed:true});
+ assert.deepEqual(repeated.receipt,shipped.receipt);
  assert.deepEqual(await f.ok(delivery,{...deliveryRequest,directory:f.root}),shipment);
  const {receipts:[reopenedReceipt]}=await f.ok(delivery+'/receipts?pageId='+pageId);
  assert.equal(reopenedReceipt.deliveryId,shipment.deliveryId);
@@ -346,12 +411,12 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(fullReceipt.program.sha256,shipment.program.sha256);
  assert.ok(fullReceipt.art.files.some(file=>file.path.endsWith('/project.layerscene.json')));
  assert.ok(fullReceipt.program.files.some(file=>file.path.endsWith('/adaptation.json')));
- const address=new URL(f.origin);address.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId});
- const originalPage=await openEditorPage({origin:address.href,projectId});
+ const originalPage=await openEditorPage({origin:shipped.url,projectId});
  t.after(()=>originalPage.dispose());
  await originalPage.waitFor(()=>originalPage.$('#canvas-current-action').textContent==='生成美术包和程序包','正式双包当前步骤');
  assert.equal(originalPage.$('#canvas-adaptation-recheck').hidden,false);
- await originalPage.click('#canvas-delivery-receipts');
+ await originalPage.waitFor(()=>originalPage.$('#project-delivery-result').querySelector('h3'),'原页交付回执直达');
+ assert.equal(originalPage.$('#project-delivery').open,true);
  assert.equal(originalPage.$('#project-delivery-title').textContent,'当前界面交付回执');
  assert.match(originalPage.$('#project-delivery-result').querySelector('h3').textContent,new RegExp(shipment.deliveryId));
  const actions=originalPage.$('#project-delivery-result').querySelector('.delivery-package-actions').children;
@@ -392,7 +457,22 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  const reopenedPage=(await f.ok(edit+'/open',{})).pages[0];
  assert.deepEqual([reopenedPage.instances[0].x,reopenedPage.instances[3].content,reopenedPage.instances[4].content],
   [12,'载入中的界面','64%']);
- const manual=await f.ok(restoration+'/select',{...input,revision:generated.revision,versionId:'manual'});
+ const partialBefore=await chatDelivery('prepare',{mode:'partial',pageIds:[pageId]});
+ assert.equal(partialBefore.status,'ready');
+ const withExtra=await f.ok(projectPath+'/pages',{operationId:randomUUID(),name:'新增待完成页',width:144,height:80});
+ const extraId=withExtra.pages.at(-1).id;
+ const unready=await chatDelivery('prepare',{mode:'partial',pageIds:[pageId,extraId]});
+ assert.equal(unready.status,'pending');
+ assert.equal(unready.items.find(item=>item.itemId===extraId).included,true);
+ assert.equal(unready.scope,undefined);
+ const staleScope=await chatDelivery('submit',{scope:partialBefore.scope,directory,confirmed:true});
+ assert.equal(staleScope.status,'pending');
+ assert.match(staleScope.message,/已变化/);
+ assert.equal((await chatDelivery('state',{deliveryId:partialBefore.scope.deliveryId})).status,'unknown');
+ const partialNow=await chatDelivery('prepare',{mode:'partial',pageIds:[pageId]});
+ assert.equal(partialNow.status,'ready');
+ assert.deepEqual(partialNow.items.map(({itemId,included})=>[itemId,included]),[[pageId,true],[extraId,false]]);
+ const manual=await f.ok(restoration+'/select',{...input,revision:withExtra.revision,versionId:'manual'});
  assert.deepEqual(manual.project.pages.find(page=>page.id===pageId).instances,original.pages.find(page=>page.id===pageId).instances);
  const reselection=await f.ok(restoration+'/select',{...input,revision:manual.project.revision});
  assert.deepEqual(reselection.project.pages.find(page=>page.id===pageId).instances,generatedPage.instances);

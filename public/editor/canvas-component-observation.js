@@ -395,7 +395,7 @@ function observationEditor(get){
  return {show,bindDrag};
 }
 
-export function initCanvasComponentObservation({address,api,visible,projectPage,assembly,labelVersion,showVersion,onReuse,onReviewScope,applyRestoration}){
+export function initCanvasComponentObservation({address,api,visible,projectPage,assembly,labelVersion,showVersion,onReuse,onReviewScope,applyRestoration,onRestorationApplied}){
  const get=id=>document.getElementById(id),root=get('canvas-component-review'),trigger=get('canvas-component-observations');
  const sourceChoice=get('canvas-observation-source'),revisionChoice=get('canvas-observation-revision');
  const status=get('canvas-observation-status'),listPath=get('canvas-observation-path'),addressField=get('canvas-observation-address');
@@ -462,7 +462,8 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
    try{
     await applyRestoration(action,{...input,versionId});
     if(key!==productionScope)return;
-    hide();trigger.focus();
+    returnToCanvas();
+    onRestorationApplied();
    }catch(error){if(key===productionScope)restoreStatus.textContent=error.message;}
   }
   generate.onclick=()=>apply('generate',restoration.versionId);
@@ -637,6 +638,10 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   productionScope=null;productionReading=null;productionRuns=[];reviewedMembers=[];restoration=null;
   confirmation.show(null,null);
  }
+ function returnToCanvas(){
+  if(!root.hidden)hide();
+  if(canvasObservationParams.some(key=>query().has(key)))setAddress({});
+ }
  trigger.onclick=()=>root.hidden?open(trigger):(hide(),trigger.focus());
  close.onclick=()=>{hide();(opener??get('canvas-current-action')).focus();};
  sourceChoice.onchange=()=>{
@@ -680,6 +685,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
    if(target&&query().has('componentSource'))void open();
   },
   poll:refresh,
-  close:hide
+  close:hide,
+  returnToCanvas
  };
 }

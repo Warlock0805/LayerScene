@@ -458,8 +458,11 @@ test('右侧合格卡可预览、确认和手动拖放，再从正常入口编�
  await page.click('#canvas-assembly-apply');
  assert.match($('#canvas-assembly-status').textContent,/采用失败.*预览后工程已更新/);
  assert.equal((await f.ok(base)).pages[0].instances.length,1);
+ await page.click('#canvas-version-original');
+ assert.equal($('#canvas-version').textContent,'原图');
  await page.click('#canvas-assembly-preview');
  await page.click('#canvas-assembly-apply');
+ assert.equal($('#canvas-version').textContent,'图层画布');
  const first=(await f.ok(base)).pages[0].instances.at(-1);
  assert.equal(first.x,4);
  assert.equal($('#canvas-assembly-overlay'),null);
@@ -479,6 +482,16 @@ test('右侧合格卡可预览、确认和手动拖放，再从正常入口编�
  assert.equal(dropped.versionId,first.versionId);
  assert.deepEqual([dropped.x,dropped.y],[22,18]);
  await page.click('#canvas-observation-close');
+ assert.equal($('#canvas-current-action').textContent,'编辑分层');
+ await page.click('#canvas-current-action');
+ assert.equal($('#layer-properties').hidden,false);
+ assert.equal($('#layer-material-versions').hidden,false);
+ await page.click('#layer-material-versions');
+ const bound=$('#version-preview-'+dropped.versionId);
+ assert.match(bound.parentElement.querySelector('span').textContent,/当前绑定/);
+ assert.equal(page.document.activeElement,bound);
+ await page.click('#generation-back');
+ assert.equal(page.document.activeElement.id,'layer-material-versions');
  const properties=$('#properties-form');
  properties.elements.name.value='签到底板 · 显示名';
  properties.elements.width.value='25.4';properties.elements.x.value='15';

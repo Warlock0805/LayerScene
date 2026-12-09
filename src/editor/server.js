@@ -2032,7 +2032,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail'),'image/png');
         }
         if(req.method==='POST'){
-          if(action==='adopt')return send(200,await layeredImageVersions.adopt(ref));
+          if(action==='adopt')return send(200,await projectScreenReview.adoptImageVersion(ref)??await layeredImageVersions.adopt(ref));
           if(action==='save'||action==='branch')return send(200,await layeredImageVersions.save(ref,body,action==='branch'));
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail',body));
         }

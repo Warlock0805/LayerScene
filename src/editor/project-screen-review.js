@@ -1,10 +1,11 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {readSource,imageLimit,validId} from './canvas-sources.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {restyleId,saveScreenReview} from './canvas-restyle.js';
 import {visualPageState,visualVersionNumber} from './page-state.js';
+import {imageVersionCanvas} from './image-version-canvas.js';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const observationUrl=(projectId,pageId,sourceVersionId)=>'/api/canvas/component-observation/image?'+new URLSearchParams({projectId,pageId,sourceVersionId});
@@ -19,7 +20,9 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   const original=sources.find(source=>source.id===originalSourceId),selected=sources.find(source=>source.id===defaultSourceId&&source.kind==='selected-visual');
   const describe=({id,sha256})=>({id,sha256,imageUrl:observationUrl(project.id,page.id,id)});
   const source=original?describe(original):null;
-  const selection=selected?{...describe(selected),candidateId:visual.selection.candidateId,confirmedAt:visual.selection.confirmedAt}:null;
+  const adopted=page.imageVersionCanvas?.adoptions?.at(-1);
+  const selection=selected&&visual.selection&&(!adopted||adopted.kind==='candidate')?
+   {...describe(selected),candidateId:visual.selection.candidateId,confirmedAt:visual.selection.confirmedAt}:null;
   const candidates=visual.candidates.filter(candidate=>!candidate.screenReview&&!project.visualSourceTrash?.includes(candidate.id)&&
     sources.some(source=>source.id===candidate.id))
    .map(candidate=>({...describe(sources.find(source=>source.id===candidate.id)),local:true,callId:candidate.skill?.callId??null,
@@ -366,8 +369,29 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   });
  }
 
+ async function adoptImageVersion({projectId,pageId,nodeId,versionId}){
+  if(![projectId,pageId,nodeId,versionId].every(validId))return null;
+  const project=await service.readCanvasProject(projectId),page=service.pageFor(project,pageId);
+  const graph=imageVersionCanvas(project,pageId);
+  const node=graph.nodes.find(node=>node.id===nodeId&&node.versionId===versionId);
+  if(node?.kind!=='candidate'||!node.preview.sha256)return null;
+  const current=await state(project),reviewed=current.pages.find(row=>row.pageId===pageId);
+  const candidate=reviewed.candidates.find(row=>row.id===nodeId&&row.sha256===node.preview.sha256);
+  if(candidate?.status!=='formal')return null;
+  const adopted=page.imageVersionCanvas?.adoptions?.at(-1);
+  if(adopted?.nodeId===nodeId&&adopted.versionId===versionId&&reviewed.selection?.candidateId===nodeId&&
+   current.receipts.some(receipt=>receipt.action==='adopt'&&receipt.pages.some(row=>row.pageId===pageId&&row.id===nodeId&&row.sha256===candidate.sha256)))
+   return adopted;
+  const selection={scope:{kind:'page',pageId},choices:[{pageId,candidateId:nodeId}]};
+  const preview=plan(current,selection);
+  await update(projectId,{...selection,action:'adopt',digest:preview.digest,operationId:randomUUID()});
+  const saved=service.pageFor(await service.readCanvasProject(projectId),pageId);
+  return saved.imageVersionCanvas?.adoptions?.find(item=>item.nodeId===nodeId&&item.versionId===versionId)??null;
+ }
+
  return {
   read:async (projectId,batchId)=>state(await service.readCanvasProject(projectId),batchId),
+  adoptImageVersion,
   async latestAdoption(projectId){
    const project=await service.readCanvasProject(projectId);
    return {receiptId:project.visualDrafts?.screenReviews?.findLast(receipt=>receipt.action==='adopt')?.id??null};

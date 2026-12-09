@@ -46,7 +46,7 @@ export function imageVersionCanvas(project,pageId){
  for(const source of sources){
   const {id,kind,name,width,height,sha256}=source;
   const query=new URLSearchParams({projectId:project.id,pageId,sourceVersionId:id});
-  const status=kind==='selected-visual'?'已采用整图':kind==='original'?(id===currentOriginalId?'当前原图':'历史原图'):'整图候选';
+  const status=kind==='original'?(id===currentOriginalId?'当前原图':'历史原图'):id===adoptedNodeId?'已采用整图':'整图候选';
   nodes.set(id,{id,versionId:id,kind:kind==='original'?'original':'candidate',name,status,
    preview:{url:'/api/canvas/component-observation/image?'+query,width,height,sha256},parent:null});
   if(source.referenceAlias)aliases.set(source.referenceAlias,id);

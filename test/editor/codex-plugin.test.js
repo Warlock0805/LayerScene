@@ -24,13 +24,14 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 
 async function fixture(t,{canvas=false,routing=false,allowSubmit=true,role='component-production',receipt={receipt:'受控宿主已接收'},projectFileIO}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-plugin-')),envelopes=[],threadId='00000000-0000-0000-0000-000000000092';
- const running=await startTestServer(()=>createEditorServer({root,service:new ProjectService(root,{projectFileIO}),codex:{routing,threadId,timeoutMs:80,transport:{async submit(envelope){envelopes.push(envelope);return receipt;}}}}));
+ const service=new ProjectService(root,{projectFileIO});
+ const running=await startTestServer(()=>createEditorServer({root,service,codex:{routing,threadId,timeoutMs:80,transport:{async submit(envelope){envelopes.push(envelope);return receipt;}}}}));
  t.after(async()=>{running.server.closeAllConnections();await new Promise(r=>running.server.close(r));await rm(root,{recursive:true,force:true});});
  const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body)=>{const r=await fetch(running.origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token},body:body===undefined?undefined:JSON.stringify(body)});return r.headers.get('content-type')?.startsWith('image/')?Buffer.from(await r.arrayBuffer()):r.json();};
  let p=await call('/api/projects',{name:'入口能力验收',width:128,height:128});p=await call(`/api/projects/${p.id}/text`,{content:'原始文字'});
  const scope={origin:running.origin,projectId:p.id,pageId:p.pages[0].id,instanceId:p.pages[0].instances[0].id,targetThreadId:threadId,role,allowSubmit},scopePath=join(root,'scope.json');await writeFile(scopePath,JSON.stringify(canvas?{mode:'canvas',origin:running.origin}:scope));
- return {...running,root,p,scope,call,envelopes,...plugin(t,scopePath,{canvas})};
+ return {...running,root,p,scope,call,envelopes,service,...plugin(t,scopePath,{canvas})};
 }
 
 
@@ -107,6 +108,38 @@ test('图版、整图审核与聊天依次采用时，交付审核指向同一�
  assert.equal(called.structuredContent.status,'adopted');
  await expectAdoption(candidate.id,candidate.id);
  assert.deepEqual((await f.call(route)).receipts[0],reviewed);
+});
+
+
+test('图版采用正式另稿后，整图审核与聊天读取同次确认回执',async t=>{
+ const f=await screenAdoptionFixture(t);
+ const {projectId,pageId,route,canvasUrl,candidate}=f;
+ const scope={kind:'page',pageId},choices=[{pageId,candidateId:candidate.id}];
+ const preview=await f.call(route,{action:'preview',scope,choices});
+ const old=await f.call(route,{action:'adopt',scope,choices,digest:preview.digest,operationId:randomUUID()});
+
+ const nextId=randomUUID(),file='visual-drafts/'+nextId+'/original.png',png=solidPng(19,12,103);
+ const sha256=createHash('sha256').update(png).digest('hex');
+ await mkdir(dirname(join(f.service.directory(projectId),file)),{recursive:true});
+ await writeFile(join(f.service.directory(projectId),file),png);
+ const {visualDrafts}=f.service.current(projectId);
+ const verified={id:nextId,pageId,file,sha256,width:19,height:12,skillStatus:'accepted'};
+ await f.service.save(projectId,{canvasRestyle:{visualDrafts:{...visualDrafts,candidates:[...visualDrafts.candidates,verified]}}});
+ const graphPath='/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas';
+ const adoptionPath=graphPath+'/nodes/'+nextId+'/versions/'+nextId+'/adopt';
+ const adopted=await f.call(adoptionPath,{});
+ assert.equal(adopted.versionId,nextId);
+ const {pages,receipts}=await f.call(route);
+ const reviewed=pages.find(page=>page.pageId===pageId);
+ assert.equal(reviewed.selection?.candidateId,nextId);
+ assert.equal(reviewed.candidates.find(candidate=>candidate.id===nextId).pendingReview,false);
+ assert.deepEqual(receipts[0],old);
+ const shared=receipts.at(-1);
+ assert.equal(shared.pages[0].sha256,sha256);
+ const called=await f.tool('layerscene_adopt_screen',{canvasUrl,operationId:randomUUID(),candidateId:nextId,sha256});
+ assert.deepEqual(called.structuredContent.receipt,shared);
+ assert.deepEqual(await f.call(adoptionPath,{}),adopted);
+ assert.deepEqual((await f.call(route)).receipts,[old,shared]);
 });
 
 

@@ -186,7 +186,8 @@ test('工程筛出待确认页并只采用实际勾选的两个正式图版',asy
  const editor=await open();
  t.after(()=>editor.dispose());
  assert.equal((await fetch(f.origin+'/project-screen-review.js')).status,200);
- assert.ok(editor.$('#page-list').children.every(row=>row.textContent.includes('整图待确认')));
+ await editor.waitFor(()=>editor.$('#page-list').children.length===3&&
+  editor.$('#page-list').children.every(row=>row.textContent.includes('整图待确认')),'工程页面审核状态');
  const select=id=>{
   const checkbox=editor.$('#canvas-review-select-'+id);
   checkbox.checked=true;checkbox.onchange();
@@ -422,6 +423,7 @@ test('待审图先在原页查看，进入审核后只提交所见图版并留�
  const editor=await openEditorPage({origin:f.origin+'/?projectId='+f.projectId+'&pageId='+f.pageId+'&canvas='+randomUUID()});
  t.after(()=>editor.dispose());
  assert.equal(editor.$('#canvas-version').textContent,'原图');
+ await editor.waitFor(()=>editor.$('#canvas-current-action').textContent==='查看待审核图版','原页候选审核入口');
  await editor.click('#canvas-current-action');
  assert.equal(Boolean(editor.$('#project-screen-review').open),false);
  assert.match(editor.$('#canvas-version').textContent,/候选/);
@@ -441,6 +443,11 @@ test('待审图先在原页查看，进入审核后只提交所见图版并留�
  assert.equal(reviewed.receipts.filter(row=>row.action==='adopt').length,1);
  assert.equal(editor.$('#canvas-current-action').textContent,'拆分组件');
  assert.match(editor.$('#canvas-stage').textContent,/分层还原稿待生成/);
+ assert.equal(editor.$('#canvas-version-review-history').hidden,false);
+ await editor.click('#canvas-version-review-history');
+ const history=editor.$('#project-screen-review-cards').querySelectorAll('summary').find(node=>node.textContent==='审核历史');
+ assert.ok(history.parentElement.querySelectorAll('p').some(node=>node.textContent.includes(saved.output.sha256.slice(0,12))));
+ await editor.click('#project-screen-review-close');
 
  const {selection,candidates}=reviewed.pages.find(row=>row.pageId===f.pageId);
  const historical=candidates.find(row=>row.status==='needs_repair');
@@ -488,6 +495,7 @@ test('多版待审从采用版先选确切图版，重开仍可按该图版返�
  const editor=await openEditorPage({origin,storage});
  t.after(()=>editor.dispose());
  assert.equal(sha256(await f.ok(editor.$('#page-adopted-preview').src)),adopted.sha256);
+ await editor.waitFor(()=>editor.$('#canvas-current-action').textContent==='查看待审核图版','多版审核入口');
  await editor.click('#canvas-current-action');
  assert.equal(editor.$('#canvas-version-list').open,true);
  assert.equal(editor.$('#canvas-version-list-title').textContent,'选择待审核图版');
@@ -498,7 +506,8 @@ test('多版待审从采用版先选确切图版，重开仍可按该图版返�
  assert.equal(sha256(await f.ok(editor.$('#canvas-version-preview').src)),second.sha256);
  const reopened=await openEditorPage({origin,storage});
  t.after(()=>reopened.dispose());
- assert.equal(sha256(await f.ok(reopened.$('#canvas-version-preview').src)),second.sha256);
+ const reopenedPreview=await reopened.waitFor(()=>reopened.$('#canvas-version-preview'),'恢复已查看的候选图');
+ assert.equal(sha256(await f.ok(reopenedPreview.src)),second.sha256);
  assert.equal(reopened.$('#canvas-current-action').textContent,'审核这版');
  await reopened.click('#canvas-current-action');
  const note='头部标题保持原来字号';

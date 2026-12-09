@@ -156,13 +156,15 @@ export function createProjectCanvasReuse(service,workbench,{resume,components,ob
   return view(batch,locate(batch,input));
  }
 
- async function list({projectId,pageId}){
-  verifyLocation({projectId,pageId});
-  service.pageFor(await service.readCanvasProject(projectId),pageId);
+ async function list({projectId,pageId},{projectWide=false}={}){
+  if(!projectWide){
+   verifyLocation({projectId,pageId});
+   service.pageFor(await service.readCanvasProject(projectId),pageId);
+  }
   const records=[];
   for await(const {record} of workbench.registeredBatches()){
    for(const reuse of [record?.projectCanvasReuse,...(record?.projectCanvasReuses??[])]){
-    if(reuse?.target.projectId===projectId&&reuse.target.pageId===pageId)records.push(view(record,reuse));
+    if(reuse?.target.projectId===projectId&&(!pageId||reuse.target.pageId===pageId))records.push(view(record,reuse));
    }
   }
   return {records};

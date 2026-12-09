@@ -22,10 +22,11 @@
   <span id="save-state" role="status">尚未打开工程</span>
   <div id="history-actions" aria-label="编辑历史" hidden></div>
   <button id="save-button" type="button" disabled hidden>保存工程</button>
+  <button id="task-recovery-button" type="button" aria-controls="task-recovery" disabled hidden>任务记录</button>
   <details id="project-more"><summary class="button" id="project-more-toggle">更多</summary><div class="canvas-menu-actions project-more-actions">
    <section id="canvas-project-tools" aria-label="创作工具" hidden>
     <nav id="workflow-navigation" aria-label="主工作区"><button id="visual-button" aria-label="界面设计" disabled>界面设计</button><button id="generation-button" aria-label="组件制作" disabled>组件制作</button></nav>
-    <nav id="workspace-context-tools" aria-label="当前画布工具"><button id="reference-button" aria-label="组件分析" disabled>组件分析</button><button id="style-button" aria-label="风格管理" disabled>风格</button><button id="assets-button" aria-label="素材管理" disabled>素材与参考</button><button id="task-recovery-button" aria-label="任务记录" disabled>任务记录</button><button id="batch-tasks-button" type="button" aria-controls="batch-task-management">批量任务</button><button id="workspace-chat" type="button" hidden>组件制作聊天</button></nav>
+    <nav id="workspace-context-tools" aria-label="当前画布工具"><button id="reference-button" aria-label="组件分析" disabled>组件分析</button><button id="style-button" aria-label="风格管理" disabled>风格</button><button id="assets-button" aria-label="素材管理" disabled>素材与参考</button><button id="workspace-chat" type="button" hidden>组件制作聊天</button></nav>
 
     <button id="project-restyle-button" type="button" aria-expanded="false">更换界面风格</button><button id="batch-import-button" aria-expanded="false">批量导入为新界面</button>
     <section id="page-source-tools" aria-label="当前界面图片"><span id="page-source-summary"></span>
@@ -40,12 +41,10 @@
       <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
     <details id="canvas-restyle" hidden><summary>界面换风格候选</summary><button id="canvas-restyle-refresh" type="button">刷新候选</button><p id="canvas-restyle-feedback" role="status"></p><div id="canvas-restyle-candidates"></div></details>
-    <button id="canvas-batch-button" type="button" hidden>图片导入批次</button>
     <button id="canvas-materials-import" type="button" hidden>从本机路径导入</button>
     <button id="project-batch-attachment-open" type="button" aria-haspopup="dialog">接回旧批次</button>
     <button id="canvas-skill-results-button" type="button" hidden>已有 skill 成果</button>
-    <button id="canvas-component-batches-button" type="button" hidden>组件批次</button>
-    <details id="canvas-materials" hidden><summary>素材目录与原始来源</summary><label>工程素材目录<input id="canvas-materials-directory" type="text" placeholder="已有本机目录的完整路径"></label><button id="canvas-materials-save" type="button">保存素材目录</button><p>界面原始来源 <span id="canvas-materials-source"></span></p><p id="canvas-materials-business-state" hidden></p><ul id="canvas-materials-sources" hidden></ul><p id="canvas-materials-feedback" role="status"></p></details>
+    <details id="canvas-materials" hidden><summary>素材目录与原始来源</summary><label>工程素材目录<input id="canvas-materials-directory" type="text" placeholder="已有本机目录的完整路径"></label><button id="canvas-materials-save" type="button">保存素材目录</button><button id="canvas-materials-relocate" type="button" hidden>重新定位素材目录</button><p>界面原始来源 <span id="canvas-materials-source"></span></p><p id="canvas-materials-business-state" hidden></p><ul id="canvas-materials-sources" hidden></ul><p id="canvas-materials-feedback" role="status"></p></details>
    </section>
    <button id="home-button" type="button">工程列表</button>
    <button id="canvas-copy-link" type="button" hidden>复制画布地址</button>
@@ -263,15 +262,17 @@
     </dialog>
     <dialog id="project-delivery" class="card modal-card" aria-labelledby="project-delivery-title">
       <h2 id="project-delivery-title">美术与程序交付</h2>
-      <label>交付范围<select id="project-delivery-mode"><option value="all">整批正式交付</option><option value="partial">选页交付</option></select></label>
+      <div id="project-delivery-plan">
+      <label>交付范围<select id="project-delivery-mode"><option value="all">整批正式交付</option><option value="partial">选页正式交付</option><option value="preview">选页联调预览</option></select></label>
       <p id="project-delivery-summary"></p>
       <ul id="project-delivery-pages" aria-label="工程界面及确认版次"></ul>
       <label>交付位置<input id="project-delivery-directory" type="text" placeholder="本机已有目录的完整路径"></label>
       <div class="modal-actions">
         <button id="project-delivery-submit" class="primary" type="button" disabled>生成美术包和程序包</button>
         <button id="project-delivery-refresh" type="button">刷新版次</button>
-        <button id="project-delivery-close" type="button">返回画布</button>
       </div>
+      </div>
+      <button id="project-delivery-close" type="button">返回画布</button>
       <p id="project-delivery-status" role="status"></p>
       <div id="project-delivery-result"></div>
     </dialog>
@@ -394,7 +395,10 @@
     </section>
     <div id="workspace-images"><section id="workflow-preview" aria-label="当前界面视觉稿版本" hidden></section><div id="workflow-preview-resize" role="separator" aria-orientation="horizontal" aria-label="调整版本预览与画布高度" aria-controls="workflow-preview viewport" tabindex="0" title="按住分隔线，上下拖动调整高度"></div><div id="viewport"><div id="stage-area"><div id="stage"><div id="empty-stage">添加文字或导入 PNG 图片</div></div></div></div></div>
     <div class="canvas-toolbar" aria-label="画布缩放"><button id="zoom-out" aria-label="缩小画布">−</button><span id="zoom-label" title="在画布内滚动鼠标滚轮可缩放"></span><button id="zoom-in" aria-label="放大画布">＋</button><button id="fit-button">适合窗口</button></div>
-    <div class="canvas-next-step"><span id="canvas-stage" role="status"></span><button id="canvas-current-action" type="button" class="primary"></button></div>
+    <div class="canvas-next-step"><span id="canvas-stage" role="status"></span><div class="canvas-delivery-actions"><button id="canvas-adaptation-recheck" type="button" hidden>检查画幅</button><button id="canvas-delivery-receipts" type="button" hidden>查看交付回执</button><button id="canvas-current-action" type="button" class="primary"></button></div></div>
+    <div class="canvas-record-cue" id="canvas-task-status" hidden><span id="canvas-task-message" role="status"></span><button id="canvas-task-open" type="button">查看原任务</button></div>
+    <div class="canvas-record-cue" id="canvas-source-review" hidden><span id="canvas-source-review-message" role="status"></span><button id="canvas-source-review-open" type="button">核对来源</button></div>
+    <div class="canvas-record-cue" id="canvas-layout-review" hidden><span id="canvas-layout-review-message" role="status"></span><button id="canvas-layout-review-open" type="button">复核还原与画幅</button></div>
   </section>
   <aside id="layer-properties" class="properties" hidden><h2>图层属性</h2><p id="selection-empty" class="muted">在画布或图层列表中选择图层</p>
     <form id="text-form" hidden>
@@ -483,4 +487,4 @@
       <p class="muted">艺术字以图片展示并记录文字归属。相同文案无需再添加文字层。</p>
       <label class="button">选择 PNG<input id="import-file" type="file" accept="image/png,.png" hidden></label>
       <p class="muted">保留原图与像素尺寸。</p>
-    </details><section class="component-library"><h2>组件库</h2><button id="batch-delete-components">删除组件</button><div id="component-library"></div></section></section><section id="reference-planning" hidden></section><section id="component-generation" hidden></section><section id="production-experience" hidden></section><section id="task-recovery" hidden></section><section id="visual-drafts" hidden></section><section id="scene-redesign" hidden></section><section id="page-export" hidden></section><section id="portable-project" hidden></section><section id="style-versions" hidden></section><section id="suite-plan" hidden></section></aside></main><script type="module" src="/app.js"></script></body></html>
+    </details><section class="component-library"><h2>组件库</h2><button id="batch-delete-components">删除组件</button><div id="component-library"></div></section></section><section id="reference-planning" hidden></section><section id="component-generation" hidden></section><section id="production-experience" hidden></section><section id="task-recovery" hidden><div id="task-record-tools"><button id="batch-tasks-button" type="button" aria-controls="batch-task-management">管理批量任务</button><button id="canvas-batch-button" type="button" hidden>图片导入批次</button><button id="canvas-component-batches-button" type="button" hidden>组件批次</button></div></section><section id="visual-drafts" hidden></section><section id="scene-redesign" hidden></section><section id="page-export" hidden></section><section id="portable-project" hidden></section><section id="style-versions" hidden></section><section id="suite-plan" hidden></section></aside></main><script type="module" src="/app.js"></script></body></html>

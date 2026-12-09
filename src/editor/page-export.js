@@ -199,11 +199,20 @@ export async function finishPageExport(service,id,input){
  if(record.existingAssets)await writeDeliveryIndex(service,id,record.existingAssets,record.id,true);
  return clone(record.result);
 }
+export function checkedPageFonts(service,layout,fonts){
+ const textLayers=layout.layers.filter(layer=>layer.type==='text');
+ if(!Array.isArray(fonts)||fonts.length!==textLayers.length)throw service.editError('字体依赖核对不完整，请重新导出');
+ return textLayers.map(({id,style:{fontFamily}})=>{
+  const font=fonts.find(value=>value?.instanceId===id&&value.fontFamily===fontFamily&&typeof value.available==='boolean');
+  if(!font)throw service.editError('字体依赖核对不完整，请重新导出');
+  return {instanceId:id,fontFamily,available:font.available};
+ });
+}
+
 export function checkedPagePreview(service,layout,input){
  const png=Buffer.from(typeof input.png==='string'?input.png:'','base64'),size=pngSize(png);
  if(size.width!==layout.width||size.height!==layout.height)throw service.editError('预览尺寸与冻结页面不一致');
- const textLayers=layout.layers.filter(l=>l.type==='text');
- if(!Array.isArray(input.fonts)||input.fonts.length!==textLayers.length||textLayers.some(l=>!input.fonts.some(f=>f?.instanceId===l.id&&f.fontFamily===l.style.fontFamily&&typeof f.available==='boolean')))throw service.editError('字体依赖核对不完整，请重新导出');
+ checkedPageFonts(service,layout,input.fonts);
  return png;
 }
 

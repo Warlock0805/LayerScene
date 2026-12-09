@@ -1,6 +1,6 @@
 export function initBatchImageImport({root,api,getProject,getPage,acceptProject,onBack,onPage,onGenerate,onRestyle,save,onDependencies,onCanvasBatch}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id='batch-import-'+id;return n;};
- const drafts=new Map();let projectId,restyle=false;
+ const drafts=new Map();let projectId,targetBatchId,restyle=false;
  const draft=()=>{
   const key=restyle?`${projectId}:restyle`:projectId;
   if(!drafts.has(key)){
@@ -154,8 +154,10 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  function renderOverview() {
   overview.replaceChildren();
   const batches=state();overview.hidden=historyHeading.hidden=restyle&&!batches.length;
-  for(const batch of [...batches].reverse()){
-   const card=el('section');card.className='card';card.append(el('h4',`${batch.sourceKind==='folder'?'文件夹':'多选文件'} · ${batch.items.length} 项 · ${new Date(batch.createdAt).toLocaleString()}`),el('p',`${batch.items.filter(i=>i.status==='imported').length} 项成功，${batch.items.filter(i=>i.status==='failed').length} 项失败，${batch.items.filter(i=>i.status==='pending').length} 项等待上传`));
+  for(const batch of [...batches].reverse().filter(batch=>!targetBatchId||batch.id===targetBatchId)){
+   const card=el('details',null,batch.id);
+   card.className='card';card.open=true;
+   card.append(el('summary',`${batch.sourceKind==='folder'?'文件夹':'多选文件'} · ${batch.items.length} 项 · ${new Date(batch.createdAt).toLocaleString()}`),el('p',`${batch.items.filter(i=>i.status==='imported').length} 项成功，${batch.items.filter(i=>i.status==='failed').length} 项失败，${batch.items.filter(i=>i.status==='pending').length} 项等待上传`));
    if(batch.input?.canvasIntake&&onCanvasBatch){
     const open=el('button','打开聊天导入总览','canvas-'+batch.id);
     open.onclick=()=>{if(own(projectId))return onCanvasBatch(batch.operationId);};
@@ -203,7 +205,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  }
  if(onDependencies){decoder.textContent='图片与组件依赖设置';decoder.onclick=onDependencies;}else decoder.onclick=()=>guard(async(id,d)=>{d.message='正在准备图片解码依赖…';status.textContent=d.message;const result=await api(`/api/projects/${id}/image-import-decoder`,{});d.message=result.ready?'图片解码依赖已就绪，可以重试 JPEG/WebP 导入':result.error;});
  return {async open(options={}){
-  projectId=getProject().id;restyle=options.restyle===true;
+  projectId=getProject().id;targetBatchId=options.batchId;restyle=options.restyle===true;
   heading.textContent=restyle?'选择待换风格的界面文件夹':'批量导入界面图片';
   intro.textContent=restyle?'支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。':'多选文件或选择文件夹。每张新图建立独立界面，遇到内容完全相同的文件或现有界面的原图时会跳过。支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。';
   fileField.hidden=folderField.hidden=decoder.hidden=restyle;chooseFolder.hidden=recursiveField.hidden=!restyle;

@@ -129,7 +129,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     if(snapshot)return workbenchLayout.image(...snapshot.slice(1));
     return null;
   }
-  const layeredImageVersions=createLayeredImageVersions(service,{workbenchLayout,observations:canvasComponents,readArchive:readImageVersionArchive});
+  const layeredImageVersions=createLayeredImageVersions(service,{workbenchLayout,observations:canvasComponents,readArchive:readImageVersionArchive,
+    readLegacyLayout:(...args)=>projectRestoration.legacyImageVersion(...args)});
   const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations:canvasComponents,layeredImageVersions});
   service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
   const imageVersionEdits=createImageVersionEdits(service,{

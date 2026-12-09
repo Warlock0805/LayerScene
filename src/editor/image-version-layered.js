@@ -86,7 +86,7 @@ export async function writeLayeredImageVersionSnapshot(service,ref,{layout,asset
  return snapshot;
 }
 
-export function createLayeredImageVersions(service,{workbenchLayout,observations,readArchive}){
+export function createLayeredImageVersions(service,{workbenchLayout,observations,readArchive,readLegacyLayout}){
  const error=(message,status=409)=>service.editError(message,status);
  const refFor=(project,page,node)=>({projectId:project.id,pageId:page.id,nodeId:node.id,versionId:node.versionId});
  const graph=(project,page)=>imageVersionCanvas(project,page.id);
@@ -99,6 +99,10 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
  async function snapshotFor(project,page,ref,node){
   const saved=await readSnapshot(versionRoot(service,ref));
   if(saved)return saved;
+  if(node?.legacyLayoutKey){
+   const legacy=await readLegacyLayout(project,page,node.legacyLayoutKey);
+   return writeLayeredImageVersionSnapshot(service,ref,legacy);
+  }
   const attached=project.canvasBatchAttachments?.find(item=>item.pageId===page.id&&item.restorations?.some(value=>value.id===ref.versionId));
   if(node?.kind==='layered'&&attached){
    const {version,assetBytes}=await workbenchLayout.readEditableVersion(attached.batchId,attached.itemId,ref.versionId);
@@ -210,7 +214,8 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const {width,height,groups}=snapshot.layout;
    const nextSnapshot={...snapshot,layout:describePageLayout(project,{id:page.id,name:page.name,width,height,groups,instances},revision+1),
     assets:nextAssets.filter(asset=>instances.some(layer=>layer.versionId===asset.versionId))};
-   const node={...(branch?{}:source),id:nodeId,versionId,kind:'layered',layeredSnapshot:true,status:'分层稿',
+   const {legacyLayoutKey,...sourceMetadata}=source;
+   const node={...(branch?{}:sourceMetadata),id:nodeId,versionId,kind:'layered',layeredSnapshot:true,status:'分层稿',
     name:branch?source.name+' · 分层分支':source.name,
     parent:branch?{nodeId:ref.nodeId,versionId:ref.versionId,sha256:source.preview.sha256}:source.parent,
     preview:{width,height}};

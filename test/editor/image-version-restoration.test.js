@@ -111,7 +111,8 @@ test('明确生成分层还原后得到独立可编辑后继，原清单和采�
  assert.equal(page.$('#canvas-restoration-generate').hidden,false);
  await page.click('#canvas-restoration-generate');
  assert.equal(page.$('#canvas-component-review').hidden,true);
- const graph=await f.ok(f.route),child=graph.nodes.find(node=>node.parent?.nodeId===f.source.id&&node.kind==='layered');
+ const priorIds=new Set(oldGraph.nodes.map(node=>node.id));
+ const graph=await f.ok(f.route),child=graph.nodes.find(node=>!priorIds.has(node.id)&&node.parent?.nodeId===f.source.id&&node.kind==='layered');
  assert.ok(child);
  assert.equal(graph.nodes.length,oldGraph.nodes.length+1);
  assert.equal(graph.adoptedNodeId,oldGraph.adoptedNodeId);
@@ -156,6 +157,46 @@ test('明确生成分层还原后得到独立可编辑后继，原清单和采�
  const copyGraph=await f.ok(f.route.replace(f.projectId,copy.id));
  const copyNode=copyGraph.nodes.find(item=>item.id===child.id);
  assert.equal((await f.ok(copyNode.preview.layoutUrl)).layout.layers.at(-1).content,'签到奖励');
+});
+
+
+test('旧工程停放的本地还原稿可在图版画布预览、编辑和继续改图，并随备份恢复',async t=>{
+ const f=await fixture(t),restoration='/api/canvas/component-restoration';
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ await qualifyRestorationComponent({ok:f.ok,...target,directory:f.root});
+ const state=await f.ok(restoration+'/state?'+new URLSearchParams(target));
+ const {revision}=await f.ok(f.projectPath);
+ const {project:generated}=await f.ok(restoration+'/generate',{...target,versionId:state.restoration.versionId,revision});
+ const current=(await f.ok(f.route)).nodes.find(node=>node.kind==='layered');
+ const {project:parked}=await f.ok(restoration+'/select',{...target,versionId:'manual',revision:generated.revision});
+ const graph=await f.ok(f.route),node=graph.nodes.find(item=>item.kind==='layered');
+ assert.ok(node,'停放的旧还原稿显示为图版');
+ assert.equal(node.id,current.id);
+ assert.equal(node.versionId,current.versionId);
+ assert.deepEqual(node.parent,{nodeId:f.source.id,versionId:f.source.versionId,sha256:sha(f.sourceBytes)});
+ assert.equal(graph.adoptedNodeId,null);
+
+ const {layout,assets}=await f.ok(node.preview.layoutUrl);
+ assert.equal(layout.layers.at(-1).content,'每日签到');
+ const [asset]=assets,[existing]=generated.pages[0].instances;
+ assert.equal(asset.versionId,existing.versionId);
+ assert.deepEqual(await f.ok(asset.url),await f.ok(f.projectPath+'/assets/'+existing.versionId));
+ const preview=solidPng(layout.width,layout.height,101);
+ const page=await openEditorPage({origin:f.url.href,previewPng:preview.toString('base64')});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+node.id);
+ await page.click('#image-version-open-layered-node');
+ assert.equal(page.$('#node-layer-text').value,'每日签到');
+ await page.click('#node-layer-return');
+ await page.click('#image-version-edit-whole');
+ assert.deepEqual(await f.ok(page.$('#image-version-edit-source').src),preview);
+ await page.click('#image-version-edit-cancel');
+
+ const archive=await f.ok(f.projectPath+'/backup',{});
+ const {project:copy}=await f.ok('/api/project-import',{archive},201);
+ const copied=(await f.ok(f.route.replace(f.projectId,copy.id))).nodes.find(item=>item.id===node.id);
+ assert.equal(copied.versionId,node.versionId);
+ assert.equal((await f.ok(copied.preview.layoutUrl)).layout.layers.at(-1).content,'每日签到');
+ assert.deepEqual((await f.ok(f.projectPath)).pages[0].canvasLayoutVersions,parked.pages[0].canvasLayoutVersions);
 });
 
 

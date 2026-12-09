@@ -13,6 +13,7 @@ import {createProjectRestorationArt} from './project-restoration-art.js';
 import {createProjectRestorationAdaptation} from './project-restoration-adaptation.js';
 import {visualPageState} from './page-state.js';
 import {imageVersionAdoption,readLayeredImageVersionEvidence} from './image-version-layered.js';
+import {legacyImageVersionLayout} from './image-version-canvas.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>sha(JSON.stringify(value));
@@ -89,7 +90,8 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
   const [batchId,itemId,versionId]=key.split(':');
   const legacy=[batchId,itemId,versionId].every(validId)?{batchId,itemId,versionId}:null;
   const {sources,defaultSourceId}=sourceVersions(project,page.id);
-  const source=sources.find(value=>value.id===(generated?.sourceVersionId??defaultSourceId));
+  const source=sources.find(value=>value.id===(generated?.sourceVersionId??defaultSourceId)&&
+   (!generated?.sourceSha256||value.sha256===generated.sourceSha256));
   return {key,generated,legacy,source};
  };
  function identify(project,page){
@@ -229,7 +231,8 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
    return {project,live,page,version,createdAt:version.createdAt,needsSave:false};
   }
   const version=await frozen(project,page,createdAt);
-  return {project,live,page,version,createdAt,needsSave:!!adoption||identify(live,active).id!==version.id};
+  const preservesLayout=version.layoutKey!=='manual'&&adoption?.componentSource?.sha256===version.source.sha256&&!!version.source.sha256;
+  return {project,live,page,version,createdAt,needsSave:!!adoption&&!preservesLayout||identify(live,active).id!==version.id};
  }
  async function history(id,pageId){
   const entries=await readHistory(directory(id,pageId));
@@ -361,6 +364,25 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
  async function available(id,asset){
   return stat(join(root(id),'files',asset.sha256+suffixes[asset.mime])).then(()=>true,cause=>{if(cause.code!=='ENOENT')throw cause;return false;});
  }
+ async function legacyImageVersion(project,page,key){
+  const layout=legacyImageVersionLayout(page,key),choices=page.canvasLayoutVersions;
+  if(!layout)throw error('此旧分层还原稿暂不可读。',404);
+  const version=await frozen(project,{...page,...layout,canvasLayoutVersions:{...choices,current:key}},
+   choices.restorations[key].createdAt??page.createdAt??new Date(0).toISOString());
+  const assets=await Promise.all(version.assets.map(async asset=>({...asset,bytes:await assetBytes(project.id,asset)})));
+  const evidence=[];
+  async function keep(item,read){
+   if(!item?.sha256||!item.mime)return;
+   try{evidence.push({...item,bytes:await read(project.id,version)});}
+   catch(cause){if(!cause.status||cause.status>=500)throw cause;}
+  }
+  await keep(version.source,sourceBytes);
+  await keep(version.list&&{...version.list,mime:'text/markdown'},listBytes);
+  const {source,list,generated,members,originalLayout,listEntryId,listVersion}=version;
+  return {layout:version.layout,assets,evidence,restoration:{source,generated,members,originalLayout,
+   list:list?{id:listEntryId,sha256:list.sha256,version:listVersion}:null}};
+ }
+
  async function freezeAssets(id,version){
   for(const asset of version.assets)await storedBytes(id,asset,await versionAssetBytes(id,version,asset));
   if(version.source.sha256&&version.source.mime)await storedBytes(id,version.source,await sourceBytes(id,version));
@@ -374,5 +396,5 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
    listBytes:()=>listBytes(id,version),previewBytes:({sha256})=>storedBytes(id,{mime:'image/png',sha256})};
  }
  const art=createProjectRestorationArt(service,{saved,frozen,lookup,directory,routeFor,json,storedBytes,assetBytes});
- return {preserveBeforeSave,state,snapshot,image,select,art,adaptation,reviewForDelivery};
+ return {preserveBeforeSave,state,snapshot,image,select,art,adaptation,reviewForDelivery,legacyImageVersion};
 }

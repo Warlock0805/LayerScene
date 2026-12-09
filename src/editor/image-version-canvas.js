@@ -1,5 +1,6 @@
 import {sourceVersions} from './canvas-component-observation.js';
 import {visualPageState} from './page-state.js';
+import {stableId} from './batch-workbench-layout.js';
 
 function candidateInput(candidate,context){
  const recorded=candidate.skill??candidate.screenReview;
@@ -18,6 +19,14 @@ export function withImageVersionAdoption(stored,adoption){
  const {nodeId,versionId}=adoption;
  const earlier=(stored?.adoptions??[]).filter(item=>item.nodeId!==nodeId||item.versionId!==versionId);
  return {...stored,adoptions:[...earlier,adoption],adoptedNodeId:nodeId,adoptedVersionId:versionId};
+}
+
+export function legacyImageVersionLayout(page,key){
+ const choices=page.canvasLayoutVersions;
+ const saved=choices?.current===key?page:choices?.parked?.[key];
+ if(!saved||!Array.isArray(saved.instances))return null;
+ const {width,height,instances,groups,canvasSizeOverride}=saved;
+ return {width,height,instances,groups,canvasSizeOverride};
 }
 
 export function imageVersionCanvas(project,pageId){
@@ -68,6 +77,19 @@ export function imageVersionCanvas(project,pageId){
     status:'已接回',preview:{layoutUrl:version.url,width:version.width,height:version.height},parent:null});
    if(version.sourceVersionId&&version.sourceSha256)recordedInputs.set(version.id,{id:version.sourceVersionId,sha256:version.sourceSha256});
   }
+ }
+
+ for(const [key,restoration] of Object.entries(page.canvasLayoutVersions?.restorations??{})){
+  const layout=legacyImageVersionLayout(page,key);
+  if(!layout)continue;
+  const {width,height,instances}=layout,{sourceVersionId,sourceSha256,revisionId}=restoration;
+  const id=stableId('工程分层还原稿',pageId,key);
+  const versionIds=new Set(instances.filter(layer=>layer.type==='image').map(layer=>layer.versionId));
+  const assetDigests=project.versions.filter(asset=>versionIds.has(asset.id)).map(asset=>asset.sha256);
+  const versionId=stableId(id,layout,assetDigests,sourceVersionId,sourceSha256,revisionId);
+  nodes.set(id,{id,versionId,kind:'layered',legacyLayoutKey:key,layeredSnapshot:true,name:page.name+' · 分层还原稿',
+   status:'工程分层稿',preview:{width,height},parent:null});
+  if(sourceVersionId&&sourceSha256)recordedInputs.set(id,{id:sourceVersionId,sha256:sourceSha256});
  }
 
  const recordedSources=new Map(nodes);

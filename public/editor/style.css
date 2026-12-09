@@ -290,6 +290,9 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 #project-delivery-pages li{padding:8px 4px;border-bottom:1px solid #485268}
 #project-delivery-pages label,#project-delivery-result>div{display:flex;gap:8px;align-items:center}
 #project-delivery-pages input{width:auto;margin:0}
+#project-delivery-result{overflow-wrap:anywhere}
+#project-delivery-result article+article{margin-block-start:1rem;border-top:1px solid #485268;padding-top:1rem}
+#project-delivery-result .delivery-package-actions{display:flex;gap:8px;flex-wrap:wrap}
 #project-delivery-pages small{display:block;margin:4px 0 0 22px}
 #project-delivery-result>div{margin:8px 0}
 #project-delivery-result button{white-space:nowrap}
@@ -344,7 +347,8 @@ label:has(>input[type=checkbox])>input[type=checkbox]{order:-1;width:auto;margin
 .canvas-version-bar{border-bottom:1px solid #353d53}
 #canvas-version{font-weight:600}
 #page-size{color:#aab6d2;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.canvas-next-step{border-top:1px solid #353d53}
+.canvas-next-step{border-top:1px solid #353d53;flex-wrap:wrap}
+.canvas-delivery-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #canvas-stage{font-size:12px;color:#c4cee6}
 .canvas-toolbar{justify-content:flex-end;gap:6px;min-height:40px;height:auto;padding:4px 10px}
 .canvas-toolbar #fit-button{margin:0}

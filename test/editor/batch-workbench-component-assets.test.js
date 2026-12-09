@@ -27,8 +27,9 @@ const positions=['C01','C02','C03'].map((componentId,index)=>({componentId,refer
 
 async function fixture(t,files){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-batch-component-assets-')));
+ const openedDirectories=[];
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),
-  componentProductionSkillDirectory:process.env.LAYERSCENE_COMPONENT_SKILL??skill}));
+  openDirectory:path=>openedDirectories.push(path),componentProductionSkillDirectory:process.env.LAYERSCENE_COMPONENT_SKILL??skill}));
  let browser;
  t.after(async()=>{if(browser){await browser.close();await delay(300);}
   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
@@ -54,7 +55,7 @@ async function fixture(t,files){
    reviewVersion:entry.review.version,componentIds,intent,callLimit,...(intent==='production'?{attemptPolicy:'stop-on-first-failure',endAt}:{})});
   return result.entries.find(item=>item.id===entry.id);
  }
- return {root,origin,batch,api,ok,resume,production,filePath,listPath,register,approve,
+ return {root,origin,batch,api,ok,resume,production,filePath,listPath,register,approve,openedDirectories,
   async openBrowser(){return browser=await openIsolatedEdge(t,root);}};
 }
 
@@ -327,13 +328,37 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  for(const view of adaptation.viewports)previews.push(await f.ok(projectReview+'/adaptation/preview',{
   versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,viewportId:view.id,
   png:solidPng(view.width,view.height,12).toString('base64')}));
- const confirmation=await f.ok(projectReview+'/adaptation/confirm',{versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,previews});
- const delivery=projectPath+'/delivery',plan=await f.ok(delivery),directory=join(f.root,'工程正式交付');
- await mkdir(directory);
  const fonts=generatedReview.layout.layers.filter(layer=>layer.type==='text').map(({id,style:{fontFamily}})=>({
   instanceId:id,fontFamily,available:true}));
- const shipment=await f.ok(delivery,{directory,mode:'all',planDigest:plan.planDigest,selected:[{
-  itemId:pageId,versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,confirmationId:confirmation.id,fonts}]});
+ const confirmation=await f.ok(projectReview+'/adaptation/confirm',{versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,previews,fonts});
+ const delivery=projectPath+'/delivery',plan=await f.ok(delivery),directory=join(f.root,'工程正式交付');
+ await mkdir(directory);
+ const deliveryRequest={directory,mode:'all',formalOnly:true,planDigest:plan.planDigest,selected:[{
+  itemId:pageId,versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,confirmationId:confirmation.id}]};
+ const shipment=await f.ok(delivery,deliveryRequest);
+ assert.deepEqual(await f.ok(delivery,{...deliveryRequest,directory:f.root}),shipment);
+ const {receipts:[reopenedReceipt]}=await f.ok(delivery+'/receipts?pageId='+pageId);
+ assert.equal(reopenedReceipt.deliveryId,shipment.deliveryId);
+ assert.equal(reopenedReceipt.formal,true);
+ assert.equal(reopenedReceipt.pages[0].confirmationId,confirmation.id);
+ const fullReceipt=await f.ok(delivery+'/receipts/'+shipment.deliveryId);
+ assert.equal(fullReceipt.art.sha256,shipment.art.sha256);
+ assert.equal(fullReceipt.program.sha256,shipment.program.sha256);
+ assert.ok(fullReceipt.art.files.some(file=>file.path.endsWith('/project.layerscene.json')));
+ assert.ok(fullReceipt.program.files.some(file=>file.path.endsWith('/adaptation.json')));
+ const address=new URL(f.origin);address.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId});
+ const originalPage=await openEditorPage({origin:address.href,projectId});
+ t.after(()=>originalPage.dispose());
+ await originalPage.waitFor(()=>originalPage.$('#canvas-current-action').textContent==='生成美术包和程序包','正式双包当前步骤');
+ assert.equal(originalPage.$('#canvas-adaptation-recheck').hidden,false);
+ await originalPage.click('#canvas-delivery-receipts');
+ assert.equal(originalPage.$('#project-delivery-title').textContent,'当前界面交付回执');
+ assert.match(originalPage.$('#project-delivery-result').querySelector('h3').textContent,new RegExp(shipment.deliveryId));
+ const actions=originalPage.$('#project-delivery-result').querySelector('.delivery-package-actions').children;
+ for(const action of actions)await action.onclick();
+ assert.deepEqual(f.openedDirectories,[shipment.art.directory,shipment.program.directory,shipment.directory]);
+ await originalPage.click('#project-delivery-close');
+ assert.equal(originalPage.document.activeElement,originalPage.$('#canvas-delivery-receipts'));
  const moved=join(f.root,'独立收件目录');
  await cp(shipment.directory,moved,{recursive:true});
  const readJson=async(path)=>JSON.parse(await readFile(join(moved,path),'utf8'));

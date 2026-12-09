@@ -2,8 +2,9 @@ import {createBatchAdaptationPanel} from './batch-workbench-adaptation.js';
 import {createArtRevisionPanel} from './batch-workbench-art-revisions.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
+import {observePageFonts} from './text-renderer.js';
 
-export function initProjectRestorationReview({root,request,token,getProject,getPage,onSaved,onLocate}){
+export function initProjectRestorationReview({root,request,token,getProject,getPage,onSaved,onLocate,onStatus}){
  const element=(tag,text,className)=>{
   const node=document.createElement(tag);
   if(text!==undefined)node.textContent=text;
@@ -124,8 +125,12 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
      const {versionId,reviewDigest}=proof??draft,previews=[];
      if(!legacyConfirmationId)for(const {viewportId,png} of proof.previews)
       previews.push(await request(route+'/adaptation/preview',{versionId,reviewDigest,viewportId,png}));
-     const approval=await request(route+'/adaptation/confirm',{versionId,reviewDigest,previews,legacyConfirmationId});
-     if(current())await open({versionId,confirmationId:approval.id,announcement:'已确认还原与适配 · '+approval.id});
+     const fonts=await observePageFonts(snapshot.layout);
+     const approval=await request(route+'/adaptation/confirm',{versionId,reviewDigest,previews,legacyConfirmationId,fonts});
+     if(current()){
+      onStatus?.();
+      await open({versionId,confirmationId:approval.id,announcement:'已确认还原与适配 · '+approval.id});
+     }
     }catch(error){report(error.message,true);}
     finally{working=false;confirm.disabled=!proof||blocked;claim.disabled=false;}
    }
@@ -143,7 +148,7 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
    await adaptation.render(stage,{route,page:{itemId:page.id,name:page.name,currentVersionId:state.needsSave?null:state.currentVersionId},
     snapshot,versionPath:reviewPath,initialConfirmationId:confirmationId,
     onReviewed(value){proof=value;confirm.disabled=blocked||!value;},
-    onSaved(){claim.hidden=true;report('适配规则已更新，确认前请重新核对三种画幅。');}});
+    onSaved(){claim.hidden=true;onStatus?.();report('适配规则已更新，确认前请重新核对三种画幅。');}});
   }catch(error){report(error.message,true);}
  }
  return {open,close};

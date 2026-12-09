@@ -1,13 +1,14 @@
 import {adaptedLayoutSnapshot} from './batch-workbench-adaptation.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
-import {fontAvailable} from './text-renderer.js';
+import {observePageFonts} from './text-renderer.js';
 
-export function initProjectDelivery({dialog,trigger,request,token,getProject,getPage,canOpen}){
+export function initProjectDelivery({dialog,trigger,request,token,getProject,getPage,canOpen,onDelivered}){
  const field=name=>dialog.querySelector('#project-delivery-'+name);
  const mode=field('mode'),directory=field('directory'),status=field('status'),submit=field('submit');
+ const planPanel=field('plan'),title=field('title');
  const cards=field('pages'),summary=field('summary'),result=field('result'),refresh=field('refresh'),close=field('close');
- let turn=0,busy=false,plan=null,selection=new Set();
+ let turn=0,busy=false,plan=null,selection=new Set(),context,receiptsOnly=false,focusBack;
  const labels={confirmed:'已确认',preview:'程序联调预览',unavailable:'待准备'};
  const element=(tag,text)=>{
   const node=document.createElement(tag);
@@ -21,10 +22,11 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   status.textContent=message;status.setAttribute('role',failure?'alert':'status');
  }
  function update(){
-  const pages=selected(),unready=pages.filter(page=>!formal(page)).length;
+  const pages=selected(),unready=pages.filter(page=>!formal(page)).length,preview=mode.value==='preview';
   summary.textContent=plan?('本次纳入 '+pages.length+' 页 · 未纳入 '+(plan.pages.length-pages.length)+' 页'+
-   (mode.value==='all'&&unready?' · '+unready+' 页待齐备':unready?' · '+unready+' 页含美术待补稿或程序联调预览':'')):'';
-  submit.disabled=busy||!pages.length||!directory.value.trim()||mode.value==='all'&&unready>0;
+   (unready?' · '+unready+' 页待齐备':'')):'';
+  submit.textContent=preview?'生成美术稿和程序联调包':'生成美术包和程序包';
+  submit.disabled=busy||!pages.length||!directory.value.trim()||(!preview&&unready>0);
   mode.disabled=directory.disabled=refresh.disabled=busy;
  }
  function draw(){
@@ -32,11 +34,12 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   for(const page of plan?.pages??[]){
    const label=element('label'),input=element('input');
    input.type='checkbox';input.checked=mode.value==='all'||selection.has(page.itemId);
-   input.disabled=busy||mode.value==='all'||page.status==='unavailable';
-   input.onchange=()=>{if(input.checked)selection.add(page.itemId);else selection.delete(page.itemId);update();};
-   const detail=page.versionId?' · 还原 '+page.versionId.slice(0,8)+(page.confirmationId?' · 确认 '+page.confirmationId.slice(0,8):''):'';
+   input.disabled=busy||mode.value==='all'||page.status==='unavailable'||(mode.value==='partial'&&!formal(page));
+   input.onchange=()=>{if(input.checked)selection.add(page.itemId);else selection.delete(page.itemId);draw();cards.children[plan.pages.indexOf(page)]?.querySelector('input').focus();};
+   const included=input.checked?' · 本次纳入':' · 本次未纳入';
+   const detail=page.versionId?' · 还原 '+page.versionId+(page.confirmationId?' · 确认 '+page.confirmationId:''):'';
    label.append(input,element('span',page.name+' · '+labels[page.status]+
-    (page.artIssues.length&&page.status==='confirmed'?' · 美术待补稿':'')+detail));
+    (page.artIssues.length&&page.status==='confirmed'?' · 美术待补稿':'')+included+detail));
    const row=element('li');
    row.append(label);
    for(const issue of [...page.issues,...page.artIssues])row.append(element('small',issue));
@@ -44,39 +47,116 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   }
   update();
  }
+ function drawReceipt(shipped,url){
+  const article=element('article');
+  const label=shipped.formal?'正式双包':'美术稿和程序联调包';
+  article.append(element('h3',label+' · '+shipped.deliveryId));
+  if(shipped.issue)article.append(element('p',shipped.issue));
+  const scope=element('ul');
+  for(const page of shipped.pages){
+   const name=shipped.pageNames[page.itemId]??page.itemId;
+   scope.append(element('li',name+' · 还原 '+page.versionId+(page.confirmationId?' · 适配确认 '+page.confirmationId:' · 适配待确认')));
+  }
+  article.append(scope);
+  if(shipped.excluded.length){
+   const excluded=element('details'),list=element('ul');
+   excluded.append(element('summary','未纳入 '+shipped.excluded.length+' 页'),list);
+   for(const page of shipped.excluded)list.append(element('li',page.name+' · '+page.issues.join('；')));
+   article.append(excluded);
+  }
+  article.append(element('p',shipped.directory));
+  const actions=element('div');actions.className='delivery-package-actions';
+  for(const [key,name] of [['art','打开美术包'],['program','打开程序包'],['directory','打开交付目录']]){
+   const button=element('button',name);button.type='button';button.disabled=shipped.availability!=='available';
+   button.onclick=async()=>{
+    try{await request(url+'/open',{deliveryId:shipped.deliveryId,package:key});}
+    catch(error){if(dialog.open)report(error.message,true);}
+   };
+   actions.append(button);
+  }
+  article.append(actions);
+  for(const [key,name] of [['art','美术包'],['program','程序包']])
+   article.append(element('p',name+'清单 '+shipped[key].path+' · SHA-256 '+shipped[key].sha256));
+  const inventory=element('details'),files=element('div');
+  inventory.append(element('summary','核对两个包的文件清单'),files);
+  inventory.ontoggle=async()=>{
+   if(!inventory.open||files.children.length)return;
+   try{
+    const detail=await request(url+'/receipts/'+shipped.deliveryId);
+    if(detail.availability!=='available')throw new Error(detail.issue);
+    for(const [key,name] of [['art','美术包'],['program','程序包']]){
+     const list=element('ul');
+     for(const file of detail[key].files)list.append(element('li',file.path+' · SHA-256 '+file.sha256));
+     files.append(element('h4',name+' · '+detail[key].files.length+' 个文件'),list);
+    }
+   }catch(error){if(dialog.open)report(error.message,true);}
+  };
+  article.append(inventory);
+  result.append(article);
+ }
+
  async function load(){
-  const run=++turn,url=route();
+  const run=++turn,url=route(),pageId=getPage()?.id;
   busy=true;plan=null;selection.clear();result.replaceChildren();draw();
   report('正在核对工程界面和保存版次…');
   try{
-   const value=await request(url);
-   if(turn!==run)return;
-   plan=value;
-   const page=value.pages.find(page=>page.itemId===getPage()?.id&&page.status!=='unavailable');
-   if(page)selection.add(page.itemId);
-   report(value.pages.length?'可检查纳入范围与交付版次。':'请先在工程中准备可交付界面。');
+   if(receiptsOnly){
+    const {receipts}=await request(url+'/receipts?pageId='+pageId);
+    if(turn!==run)return;
+    for(const receipt of receipts)drawReceipt(receipt,url);
+    report(receipts.length?'已读取当前界面的交付回执。':'当前界面尚无交付回执。');
+   }else{
+    const value=await request(url);
+    if(turn!==run)return;
+    plan=value;
+    const page=value.pages.find(page=>page.itemId===pageId&&page.status!=='unavailable');
+    if(page)selection.add(page.itemId);
+    report(value.pages.length?'请核对纳入范围与交付版次。':'请先在工程中准备可交付界面。');
+   }
   }catch(error){if(turn===run)report(error.message,true);}
   finally{if(turn===run){busy=false;draw();}}
  }
- trigger.onclick=async()=>{
-  if(!canOpen())return;
+ async function open({receipt=false,origin=trigger}={}){
+  if(!canOpen()||dialog.open)return;
+  receiptsOnly=receipt;focusBack=origin;planPanel.hidden=receipt;
+  title.textContent=receipt?'当前界面交付回执':'美术与程序交付';
   mode.value='all';
   dialog.showModal();
   await load();
- };
+ }
+ trigger.onclick=()=>open();
+ async function refreshPage(project,page,notify,{force=false}={}){
+  const key=[project.id,page.id,project.revision,page.canvasLayoutVersions?.current].join(':');
+  if(!force&&context?.key===key)return;
+  const active=context={key,ready:false,receipts:false};
+  const url='/api/projects/'+project.id+'/delivery',query='?pageId='+page.id;
+  const [readiness,history]=await Promise.allSettled([
+   page.canvasLayoutVersions?.current&&page.canvasLayoutVersions.current!=='manual'?request(url+query):null,
+   request(url+'/receipts'+query),
+  ]);
+  if(context!==active)return;
+  active.ready=readiness.status==='fulfilled'&&!!readiness.value&&formal(readiness.value);
+  const receipts=history.status==='fulfilled'?history.value.receipts:[];
+  active.receipts=receipts.length>0;
+  active.formalPage=receipts.find(receipt=>receipt.formal)?.pages.find(scope=>scope.itemId===page.id);
+  notify(active);
+ }
  refresh.onclick=()=>load();
- mode.onchange=()=>{result.replaceChildren();draw();};
+ mode.onchange=()=>{
+  selection.clear();
+  const page=plan?.pages.find(page=>page.itemId===getPage()?.id);
+  if(page&&(mode.value==='preview'?page.status!=='unavailable':formal(page)))selection.add(page.itemId);
+  result.replaceChildren();draw();
+ };
  directory.oninput=()=>{result.replaceChildren();update();};
  close.onclick=()=>dialog.close();
- dialog.onclose=()=>{turn++;busy=false;trigger.focus();};
+ dialog.onclose=()=>{turn++;busy=false;focusBack?.focus();};
 
  async function pageProof(page,base){
   const {itemId,versionId,reviewDigest,confirmationId}=page;
   const route=base+'/pages/'+itemId+'/restoration';
   const snapshot=await request(route+'/versions/'+versionId);
-  await document.fonts?.ready;
-  const fonts=snapshot.layout.layers.filter(layer=>layer.type==='text').map(({id,style:{fontFamily}})=>({
-   instanceId:id,fontFamily,available:fontAvailable(fontFamily)}));
+  const fonts=await observePageFonts(snapshot.layout);
   const scope={itemId,versionId,reviewDigest,confirmationId,fonts};
   if(confirmationId)return scope;
   const review=await request(route+'/versions/'+versionId+'/adaptation');
@@ -95,7 +175,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  submit.onclick=async()=>{
   if(submit.disabled||busy)return;
   const run=turn,url=route(),base=url.slice(0,-'/delivery'.length),output=directory.value.trim(),pages=selected();
-  const planDigest=plan.planDigest,deliveryMode=mode.value;
+  const planDigest=plan.planDigest,formalOnly=mode.value!=='preview',deliveryMode=mode.value==='all'?'all':'partial';
   busy=true;result.replaceChildren();draw();
   try{
    const proofs=[];
@@ -105,19 +185,13 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
     if(turn!==run)return;
    }
    report('正在写入美术交付与程序还原包…');
-   const shipped=await request(url,{mode:deliveryMode,planDigest,directory:output,selected:proofs});
+   const shipped=await request(url,{mode:deliveryMode,formalOnly,planDigest,directory:output,selected:proofs});
+   onDelivered?.();
    if(turn!==run)return;
-   report('双交付已生成 · '+shipped.pages.length+' 页。');
-   for(const [key,name] of [['art','打开美术包'],['program','打开程序包']]){
-    const path=element('input'),button=element('button',name),row=element('div');
-    path.readOnly=true;path.value=shipped[key].directory;path.setAttribute('aria-label',name+'目录');
-    button.type='button';button.onclick=async()=>{
-     try{await request(url+'/open',{directory:output,deliveryId:shipped.deliveryId,package:key});}
-     catch(error){if(turn===run)report(error.message,true);}
-    };
-    row.append(path,button);result.append(row);
-   }
+   report((shipped.formal?'正式双包已生成':'美术稿和程序联调包已生成')+' · '+shipped.pages.length+' 页。');
+   drawReceipt(shipped,url);
   }catch(error){if(turn===run)report(error.message,true);}
   finally{if(turn===run){busy=false;draw();}}
  };
+ return {open,refreshPage,resetPage(){context=null;}};
 }

@@ -135,8 +135,8 @@ function batchWorkbenchAddress({fromPage=false,restoration}={}){
  return url.href;
 }
 const projectAdaptation=$('#project-adaptation'),projectAdaptationButton=$('#project-adaptation-button');
-initProjectDelivery({dialog:$('#project-delivery'),trigger:$('#project-delivery-open'),request:rawApi,token,
- getProject:()=>project,getPage:currentPage,canOpen:()=>{
+const projectDelivery=initProjectDelivery({dialog:$('#project-delivery'),trigger:$('#project-delivery-open'),request:rawApi,token,
+ getProject:()=>project,getPage:currentPage,onDelivered:()=>refreshProjectDelivery(true),canOpen:()=>{
   if(pending||dragging||inlineEditor){notice('请先完成当前画布编辑。','error');return false;}
   return !!project;
  }});
@@ -147,17 +147,39 @@ const projectRestorationReview=initProjectRestorationReview({root:$('#project-re
   if(layout){selectedId=null;selectedIds.clear();}
   render();
   if(layout)fit();
- },onLocate:id=>{closeProjectAdaptation();select(id);}});
-let adaptationLookup;
+ },onLocate:id=>{closeProjectAdaptation();select(id);},onStatus:()=>refreshProjectDelivery(true)});
+let adaptationLookup,adaptationOrigin,projectDeliveryState;
+const canvasAdaptationRecheck=$('#canvas-adaptation-recheck'),canvasDeliveryReceipts=$('#canvas-delivery-receipts');
+function currentDeliveryPreview(page){
+ const scope=projectDeliveryState?.key===deliveryContextKey(project,page)?projectDeliveryState.formalPage:null;
+ if(!scope)return null;
+ return {id:scope.confirmationId,versionId:scope.versionId,confirmationId:scope.confirmationId,
+  label:'交付定稿 · '+scope.confirmationId.slice(0,8),
+  imageUrl:base()+'/pages/'+page.id+'/restoration/versions/'+scope.versionId+'/adaptation/'+scope.confirmationId+'/design.png'};
+}
+
+const deliveryContextKey=(project,page)=>[project.id,page.id,project.revision,page.canvasLayoutVersions?.current].join(':');
+function refreshProjectDelivery(force=false){
+ if(!project||$('#editor').hidden)return;
+ const page=currentPage(),key=deliveryContextKey(project,page);
+ return projectDelivery.refreshPage(project,page,state=>{
+  if($('#editor').hidden||!project||deliveryContextKey(project,currentPage())!==key)return;
+  projectDeliveryState={...state,key};
+  renderCanvasStep(currentPage());
+ },{force});
+}
+canvasAdaptationRecheck.onclick=event=>projectAdaptationButton.onclick(event);
+canvasDeliveryReceipts.onclick=()=>projectDelivery.open({receipt:true,origin:canvasDeliveryReceipts});
 function closeProjectAdaptation(){
  adaptationLookup=null;
  projectRestorationReview.close();
  projectAdaptation.hidden=true;
  projectAdaptationButton.setAttribute('aria-expanded','false');
 }
-projectAdaptationButton.onclick=async()=>{
+projectAdaptationButton.onclick=async event=>{
  if(!projectAdaptation.hidden){closeProjectAdaptation();return;}
  if(pending||dragging||inlineEditor){notice('请先完成当前画布编辑。','error');return;}
+ adaptationOrigin=event?.currentTarget??event?.target??projectAdaptationButton;
  const {id:projectId,restorationOrigin}=project,page=currentPage();
  const feedback=$('#project-adaptation-status'),link=$('#project-adaptation-open');
  const adopted=!!page.canvasLayoutVersions;
@@ -180,7 +202,10 @@ projectAdaptationButton.onclick=async()=>{
   feedback.textContent=`${page.name} · 核对原还原版本的画幅和安全区。`;
  }catch(error){if(adaptationLookup===lookup)feedback.textContent=`原还原批次暂不可用：${error.message}`;}
 };
-$('#project-adaptation-back').onclick=()=>{closeProjectAdaptation();projectAdaptationButton.focus();};
+$('#project-adaptation-back').onclick=()=>{
+ closeProjectAdaptation();
+ (adaptationOrigin&&!adaptationOrigin.hidden?adaptationOrigin:$('#canvas-current-action')).focus();
+};
 $('#project-adaptation-open').onclick=event=>{if(!leave())event.preventDefault();};
 const projectReusePanel=$('#project-canvas-reuse'),projectReuseButton=$('#project-canvas-reuse-button');
 const projectReuseResults=$('#project-canvas-reuse-results'),projectReuseRefresh=$('#project-canvas-reuse-refresh');
@@ -647,6 +672,7 @@ function showProject(p,pageId,{onboarding=!canvasAddress}={}){
  $('#project-title').textContent=p.name;
  $('#project-title').setAttribute('aria-label',p.name+'，切换工程');
  if(!canvasAddress)localStorage.setItem('layerscene-last-project',p.id);
+ projectDelivery.resetPage();projectDeliveryState=null;
  markDirty(!!p.editorDirty);restorePageSelection();render();requestAnimationFrame(restorePageView);
  void projectScreenReview.restore();
  void conversations?.resume(p.id);
@@ -962,14 +988,21 @@ function renderCanvasStep(page){
  const observing=!$('#canvas-component-observations').hidden;
  const adopted=!!$('#page-adopted-preview');
  const restoration=!!page.canvasLayoutVersions?.current;
+ const delivery=projectDeliveryState?.key===deliveryContextKey(project,page)?projectDeliveryState:null;
+ void refreshProjectDelivery();
  $('#canvas-version').textContent=adopted?'已采用整图':restoration?'分层还原稿':
   page.instances.some(layer=>!layer.sourceImage)?'图层画布':source?'原图':'空白画布';
- $('#canvas-stage').textContent=phase;
+ $('#canvas-stage').textContent=delivery?.ready&&restoration?'已确认三种画幅':phase;
  const action=$('#canvas-current-action');
  action.hidden=canvasEditing;
+ canvasDeliveryReceipts.hidden=canvasEditing||!delivery?.receipts;
+ canvasAdaptationRecheck.hidden=true;
  let id,label;
  if(reviewing==='整图待确认'||reviewing==='整图需返修'){
   id='project-screen-review-page';label='查看待审核图版';
+ }else if(restoration&&delivery?.ready){
+  id='project-delivery-open';label='生成美术包和程序包';
+  canvasAdaptationRecheck.hidden=canvasEditing;
  }else if(restoration){
   id='project-adaptation-button';label='检查画幅';
  }else if(reviewing==='整图已采用'||adopted||observing){
@@ -984,7 +1017,7 @@ function renderCanvasStep(page){
   id='project-restyle-button';label='选择素材';
  }
  action.textContent=label;
- action.onclick=event=>$('#'+id).onclick?.(event);
+ action.onclick=event=>id==='project-delivery-open'?projectDelivery.open({origin:action}):$('#'+id).onclick?.(event);
 }
 function render(){
   inlineEditor?.preserve();

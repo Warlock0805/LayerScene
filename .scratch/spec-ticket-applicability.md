@@ -1,14 +1,16 @@
 # 规格与任务适用关系
 
+## 工程画布的日常入口与按需操作
+
+[日常入口与按需操作规格](project-canvas-navigation/spec.md)规定 Codex 右侧和独立网页的共用精简布局、具体按钮归属、聊天采用与正式双交付入口及验收。界面数据、批次确认、已有成果回接和交付条件沿用下方的工程画布工作流。[ADR 0014](../docs/adr/0014-project-canvas-entry-and-confirmation.md)记录共用布局与确认边界。[本轮 9 张工单](project-canvas-navigation/issues)均已验收关闭，聊天采用和正式双包的实机证据见[工单 08](project-canvas-navigation/issues/08-adopt-screen-from-chat.md)和[工单 09](project-canvas-navigation/issues/09-deliver-packages-from-chat.md)。
+
 ## 工程画布工作流
 
 工程画布工作流的 12 张工单已完成。正式「@叠境」默认打开原工程画布，原界面承接素材接回、整图与组件审核、还原装配、画幅适配和正式双交付。批次工作台可从聊天明确打开。当前入口和操作见[叠境 Codex 插件](../plugins/layerscene/README.md)及[工程画布使用手册](../docs/editor.md#工程画布中的审核返修和交付)。
 
 2026-12-04，使用桃园的 Loading、官职可领取及官职已领取三个已有界面完成实机验收。连续确认只执行一次，两个聊天以及刷新、关闭后重开均可读取同一回执。三份美术工程独立重开编辑，程序包仅用交付文件在独立 Canvas 2D 还原三个界面的三种画幅。验收复用已审核 PNG，新增生图为 0。
 
-开发从 `codex/codex-workflow-redesign` 的 `d6309d8c` 开始，基线工作树为 `.scratch/worktrees/workflow-redesign-development`。本地规格与逐票验收见[工程画布工作流规格](project-canvas-workflow/spec.md)、[01 日常入口](project-canvas-workflow/issues/01-open-project-canvas.md)、[02 零生图确认与回执](project-canvas-workflow/issues/02-confirm-from-project-canvas.md)及[12 桃园三页实机验收](project-canvas-workflow/issues/12-accept-taoyuan-project-workflow.md)。工单关闭规则见[本地任务跟踪](../docs/agents/issue-tracker.md)。
-
-上一轮的[甲乙零生图回执](codex-workflow-redesign/acceptance/13-real-batch/desktop-zero-0.1.12/验收记录.md#刷新与重开)用于核对前置链路。[桃园三页的正式双交付及独立消费证据](codex-workflow-redesign/acceptance/13-real-batch/taoyuan-live/验收记录.md#三页正式制作与验收)提供本轮复用的已审核素材及布局版次。
+工程入口、零生图确认及双交付以[工程画布工作流规格](project-canvas-workflow/spec.md)为准。原逐票验收保存在本机 `.scratch/project-canvas-workflow/issues/`，甲乙零生图回执和桃园三页正式交付的既有记录位于本机 `.scratch/codex-workflow-redesign/acceptance/13-real-batch/`。工单关闭规则见[本地任务跟踪](../docs/agents/issue-tracker.md)。
 
 ## 2026-11-10 历史适用关系
 

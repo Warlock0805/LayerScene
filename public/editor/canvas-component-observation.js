@@ -395,7 +395,7 @@ function observationEditor(get){
  return {show,bindDrag};
 }
 
-export function initCanvasComponentObservation({address,api,visible,projectPage,assembly,applyRestoration}){
+export function initCanvasComponentObservation({address,api,visible,projectPage,assembly,labelVersion,showVersion,applyRestoration}){
  const get=id=>document.getElementById(id),root=get('canvas-component-review'),trigger=get('canvas-component-observations');
  const sourceChoice=get('canvas-observation-source'),revisionChoice=get('canvas-observation-revision');
  const status=get('canvas-observation-status'),listPath=get('canvas-observation-path'),addressField=get('canvas-observation-address');
@@ -408,7 +408,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
  backdrop.onchange=()=>{root.dataset.backdrop=backdrop.value;};
  const editor=observationEditor(get);
  const confirmation=canvasListConfirmation(get,api,address),analyze=get('canvas-observation-analyze');
- let owner,state,reading,selectionUpdater,shownRevision;
+ let owner,state,reading,selectionUpdater,shownRevision,opener;
  let productionScope,productionRuns=[],reviewedMembers=[],restoration,productionReading,productionUpdating=false,reviewReadAt=0;
  const query=()=>address.searchParams;
  const getSource=()=>state?.sources.find(source=>source.id===(query().get('componentSource')??state.defaultSourceId));
@@ -541,7 +541,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
  function renderReview(){
   const source=getSource(),list=getList(source),selected=query().get('componentId');
   const current=source?.lists.at(-1),selectedId=list?.rows.some(row=>row.id===selected)?selected:null;
-  const sources=state.sources.map(item=>[item.id,`${sourceKindLabels[item.kind]} · ${item.name}`]);
+  const sources=state.sources.map(item=>[item.id,`${labelVersion(item)??sourceKindLabels[item.kind]} · ${item.name}`]);
   if(sources.length&&!state.defaultSourceId)sources.unshift(['','选择图片版本']);
   options(sourceChoice,sources,source?.id);
   sourceChoice.disabled=!state.sources.length;
@@ -555,8 +555,12 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
    setAddress({componentSource:source.id,componentRevision:list?.id,componentId:selectedId});
    return confirmation.copyText(get('canvas-observation-copy-status'),`@叠境 识别此图版的组件，并将清单登记到本工程页。工程画布 ${address.href}`,analyze);
   };
-  status.textContent=source?(list?(list.rows.length?'':'这份组件清单没有独立制作项。'):'在聊天中使用组件分析，登记后会在此显示。'):
-   sources.length?'请选择用于组件分析的图片版本。':'当前界面暂无可观察图片。';
+  if(!source)status.textContent=sources.length?'请选择用于组件分析的图片版本。':'当前界面暂无可观察图片。';
+  else if(!list)status.textContent='清单待登记 · 复制组件分析指令，在聊天中提交。';
+  else{
+   const revision=list.id===current.id?'当前清单':`历史清单 · 当前为第 ${current.version} 版，继续前请复核`;
+   status.textContent=`清单第 ${list.version} 版 · ${list.rows.length} 项 · ${revision}`;
+  }
   addressField.value=address.href;
   const editable=list&&list.id===current?.id;
   const save=editable?(action,input)=>saveReview(source,list,action,input):null;
@@ -609,9 +613,15 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
    .finally(()=>{if(reading===read)reading=null;});
   reading=read;return read;
  }
- function open(){
+ async function open(from){
+  opener=from;
   root.hidden=false;trigger.setAttribute('aria-expanded','true');shownRevision=null;
-  trigger.focus();status.textContent='正在读取图片版本与组件清单…';return refresh();
+  close.focus();status.textContent='正在读取图片版本与组件清单…';
+  const key=owner;
+  await refresh();
+  if(key!==owner||root.hidden)return;
+  const source=getSource();
+  if(source&&query().has('componentSource'))showVersion(source);
  }
  function hide(){
   root.hidden=true;trigger.setAttribute('aria-expanded','false');
@@ -619,8 +629,8 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   productionScope=null;productionReading=null;productionRuns=[];reviewedMembers=[];restoration=null;
   confirmation.show(null,null);
  }
- trigger.onclick=()=>root.hidden?open():(hide(),trigger.focus());
- close.onclick=()=>{hide();trigger.focus();};
+ trigger.onclick=()=>root.hidden?open(trigger):(hide(),trigger.focus());
+ close.onclick=()=>{hide();(opener??get('canvas-current-action')).focus();};
  sourceChoice.onchange=()=>{
   setAddress({componentSource:sourceChoice.value});renderReview();
  };
@@ -649,9 +659,9 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   }
  };
  return {
-  openAt(sourceVersionId,revisionId,componentId){
+  openAt(sourceVersionId,revisionId,componentId,from){
    setAddress({componentSource:sourceVersionId,componentRevision:revisionId,componentId});
-   return open();
+   return open(from);
   },
   render(){
    const target=visible()&&projectPage();

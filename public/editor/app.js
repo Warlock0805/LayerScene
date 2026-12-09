@@ -269,6 +269,17 @@ const canvasAssembly=initCanvasAssembly({api:rawApi,stage:$('#stage'),
 const canvasObservation=initCanvasComponentObservation({address:workspaceAddress,api:rawApi,
  visible:()=>!$('#editor').hidden,
  projectPage:()=>project&&currentPage()?{projectId:project.id,pageId:currentPage().id}:null,assembly:canvasAssembly,
+ labelVersion(source){
+  const adopted=adoptedCanvasVersion(currentPage());
+  if(adopted?.sourceId===source.id&&adopted.sha256===source.sha256)return '已采用整图 · '+screenVersionName(adopted);
+  const candidate=projectScreenReview.page(currentPage().id)?.candidates.find(item=>item.id===source.id&&item.sha256===source.sha256);
+  if(candidate)return '候选 · '+screenVersionName(candidate);
+ },
+ showVersion(source){
+  const adopted=adoptedCanvasVersion(currentPage());
+  if(adopted?.sourceId===source.id&&adopted.sha256===source.sha256&&canvasVersionState(currentPage()).kind!=='adopted')
+   setCanvasVersion({kind:'adopted'});
+ },
  async applyRestoration(action,input){
   if(pending||dragging||inlineEditor||candidatePreview)throw new Error('请完成当前画布编辑后再打开分层稿。');
   await run(async()=>{
@@ -944,10 +955,11 @@ function adoptedCanvasVersion(page){
  if(!candidate)return null;
  const reference=project.referencePlanning?.references.find(item=>item.id===selection.referenceId&&!item.deletedAt);
  const id=candidate.id;
- return {id,versionNumber:candidate.screenReview?null:visualVersionNumber(visual.candidates,id),
+ const reviewSelection=projectScreenReview.page(page.id)?.selection;
+ return {id,versionNumber:reviewSelection?.versionNumber??(candidate.screenReview?null:visualVersionNumber(visual.candidates,id)),
   imageUrl:reference?base()+'/references/'+reference.id:base()+'/visual-images/'+id,
   sha256:reference?.sha256??candidate.effective?.sha256??candidate.sha256,
-  sourceId:projectScreenReview.page(page.id)?.selection?.id??id};
+  sourceId:reference&&reference.sha256!==candidate.sha256?reference.id:id};
 }
 function canvasDeliveryPreview(page){
  const delivery=project.artDelivery;
@@ -1084,10 +1096,8 @@ function renderCanvasStep(page){
  }else if(adopted){
   label='拆分组件';runAction=()=>{
    setCanvasVersion({kind:'adopted'});
-   return canvasObservation.openAt(adopted.sourceId);
+   return canvasObservation.openAt(adopted.sourceId,undefined,undefined,action);
   };
- }else if(!$('#canvas-component-observations').hidden){
-  label='拆分组件';runAction=()=>$('#canvas-component-observations').onclick();
  }else if(/^(正在提交|排队中|制作中|等待原返回|结果待核实|需要处理|处理中)/.test(phase)){
   label='任务记录';runAction=()=>$('#task-recovery-button').onclick();
  }else if(source&&!page.instances.some(layer=>!layer.sourceImage)){

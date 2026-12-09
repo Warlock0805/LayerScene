@@ -441,6 +441,30 @@ test('待审图先在原页查看，进入审核后只提交所见图版并留�
  assert.equal(reviewed.receipts.filter(row=>row.action==='adopt').length,1);
  assert.equal(editor.$('#canvas-current-action').textContent,'拆分组件');
  assert.match(editor.$('#canvas-stage').textContent,/分层还原稿待生成/);
+
+ const {selection,candidates}=reviewed.pages.find(row=>row.pageId===f.pageId);
+ const historical=candidates.find(row=>row.status==='needs_repair');
+ await editor.click('#canvas-version-history');
+ await editor.click('#canvas-version-pick-'+historical.id);
+ assert.match(editor.$('#canvas-version').textContent,/候选/);
+ await editor.click('#canvas-current-action');
+ assert.equal(editor.$('#canvas-component-review').hidden,false);
+ assert.match(editor.$('#canvas-version').textContent,/已采用整图/);
+ assert.equal(editor.location.searchParams.get('pageId'),f.pageId);
+ assert.equal(editor.location.searchParams.get('componentSource'),selection.id);
+ assert.equal(sha256(await f.ok(editor.$('#canvas-observation-image').getAttribute('src'))),saved.output.sha256);
+ const option=editor.$('#canvas-observation-source').querySelectorAll('option').find(item=>item.value===selection.id);
+ assert.ok(option.textContent.startsWith(editor.$('#canvas-version').textContent+' · '),option.textContent);
+ assert.match(editor.$('#canvas-observation-status').textContent,/清单待登记/);
+ assert.equal(editor.document.activeElement.id,'canvas-observation-close');
+ await editor.click('#canvas-observation-analyze');
+ const command=editor.$('#canvas-observation-copy-status').querySelector('input').value;
+ assert.match(command,/识别此图版的组件/);
+ assert.equal(new URL(command.split(' ').at(-1)).searchParams.get('componentSource'),selection.id);
+ await editor.click('#canvas-observation-close');
+ assert.equal(editor.$('#canvas-component-review').hidden,true);
+ assert.equal(editor.document.activeElement.id,'canvas-current-action');
+ assert.equal(sha256(await f.ok(editor.$('#page-adopted-preview').src)),saved.output.sha256);
 });
 
 test('多版待审从采用版先选确切图版，重开仍可按该图版返修',async t=>{

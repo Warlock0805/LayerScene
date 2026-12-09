@@ -320,6 +320,15 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
     return saveScreenReview(service,project,receipt,[]);
    }
    const review=plan(current,input);
+   if(request.scope?.kind==='page'&&review.pages.length===1){
+    const [{pageId,candidate}]=review.pages;
+    const selection=current.pages.find(page=>page.pageId===pageId)?.selection;
+    if(candidate&&selection?.candidateId===candidate.id&&selection.sha256===candidate.sha256){
+     const recorded=current.receipts.findLast(receipt=>receipt.action==='adopt'&&receipt.confirmedAt===selection.confirmedAt&&
+      isDeepStrictEqual(receipt.request,request)&&receipt.pages.some(page=>page.pageId===pageId&&page.id===candidate.id&&page.sha256===candidate.sha256));
+     if(recorded)return recorded;
+    }
+   }
    if(review.digest!==input.digest)throw error('图版、原范围或采用状态已变化，请重新预览核对。');
    const ready=review.pages.filter(page=>!page.reason);
    if(!ready.length)throw error('当前范围尚无可以采用的正式图。');
@@ -357,5 +366,12 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   });
  }
 
- return {read:async (projectId,batchId)=>state(await service.readCanvasProject(projectId),batchId),update};
+ return {
+  read:async (projectId,batchId)=>state(await service.readCanvasProject(projectId),batchId),
+  async latestAdoption(projectId){
+   const project=await service.readCanvasProject(projectId);
+   return {receiptId:project.visualDrafts?.screenReviews?.findLast(receipt=>receipt.action==='adopt')?.id??null};
+  },
+  update
+ };
 }

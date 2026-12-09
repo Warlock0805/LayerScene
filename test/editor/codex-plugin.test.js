@@ -33,6 +33,127 @@ async function fixture(t,{canvas=false,routing=false,allowSubmit=true,role='comp
  return {...running,root,p,scope,call,envelopes,...plugin(t,scopePath,{canvas})};
 }
 
+
+async function screenAdoptionFixture(t,options){
+ const f=await fixture(t,{canvas:true,...options});
+ const sourcePath=join(f.root,'目标界面.png'),visualPath=join(f.root,'已审核整图.png');
+ const bytes=Buffer.from(solidPng(19,12,[41,52,63,255]),'base64'),sha256=createHash('sha256').update(bytes).digest('hex');
+ await Promise.all([writeFile(sourcePath,solidPng(16,10,[10,20,30,255]),'base64'),writeFile(visualPath,bytes)]);
+ const projectId=f.p.id,base='/api/projects/'+projectId,route=base+'/screen-review';
+ const {pageId}=await f.call('/api/canvas/single-image',{projectId,operationId:randomUUID(),filePath:sourcePath});
+ const batch=await f.call('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.root,files:[{filePath:sourcePath}]});
+ const item=batch.items[0],batchPath='/api/batch-workbench/'+batch.id;
+ const {entries:[entry]}=await f.call(batchPath+'/resume',{action:'register',kind:'visual',itemId:item.id,filePath:visualPath});
+ await f.call(batchPath+'/resume',{action:'confirm',entryId:entry.id,sha256,sourceSha256:item.version.sha256,evidence:'已与原图对照并确认'});
+ const attachment=await f.call(base+'/batch-attachments/preview',{batchId:batch.id});
+ await f.call(base+'/batch-attachments/apply',{batchId:batch.id,previewDigest:attachment.previewDigest,selections:[{itemId:item.id,pageId}]});
+ const {structuredContent:{url:canvasUrl}}=await f.tool('layerscene_open_canvas',{projectId,pageId});
+ const {structuredContent:{screenReview:{page}}}=await f.tool('layerscene_canvas_context',{canvasUrl,screenReview:true});
+ const candidate=page.candidates.find(row=>row.sha256===sha256);
+ assert.ok(candidate.pendingReview);
+ return {...f,projectId,pageId,route,canvasUrl,candidate,sha256,visualPath};
+}
+
+test('聊天采用已核对整图，画布和其他聊天读到同一份原回执',async t=>{
+ const f=await screenAdoptionFixture(t);
+ const {projectId,pageId,route,canvasUrl,candidate,sha256}=f;
+ const operationId=randomUUID(),input={canvasUrl,operationId,candidateId:candidate.id,sha256};
+ const called=await f.tool('layerscene_adopt_screen',input);
+ assert.equal(called.isError,undefined,called.content[0].text);
+ const {status,receipt}=called.structuredContent;
+ assert.equal(status,'adopted');
+ assert.equal(receipt.id,operationId);
+ assert.deepEqual(receipt.pages.map(row=>[row.pageId,row.id,row.sha256]),[[pageId,candidate.id,sha256]]);
+ assert.equal(receipt.newImageCalls,0);
+ const state=await f.call(route);
+ assert.equal(state.pages.find(row=>row.pageId===pageId).selection.candidateId,candidate.id);
+ assert.equal(state.pages.find(row=>row.pageId===f.p.pages[0].id).selection,null);
+ assert.deepEqual(state.receipts,[receipt]);
+ assert.deepEqual((await f.tool('layerscene_adopt_screen',input)).structuredContent.receipt,receipt);
+ const second=plugin(t,join(f.root,'scope.json'),{canvas:true});
+ const {structuredContent:{url:otherCanvasUrl}}=await second.tool('layerscene_open_canvas',{projectId,pageId});
+ assert.deepEqual((await second.tool('layerscene_adopt_screen',{...input,canvasUrl:otherCanvasUrl,operationId:randomUUID()})).structuredContent.receipt,receipt);
+ assert.deepEqual((await f.call(route)).receipts,[receipt]);
+ assert.equal(f.envelopes.length,0);
+});
+
+test('原页可继续画布同一采用请求，另一页在聊天结果返回后保留当前视图',async t=>{
+ let waitForCommit;
+ const f=await screenAdoptionFixture(t,{projectFileIO:{async writeFile(file,text){
+  if(waitForCommit&&JSON.parse(text).visualDrafts?.screenReviews?.some(receipt=>receipt.action==='adopt')){
+   const gate=waitForCommit;
+   waitForCommit=null;
+   gate.arrive();
+   await gate.release;
+  }
+  return writeFile(file,text);
+ }}});
+ const {projectId,pageId,route,canvasUrl,candidate,sha256}=f,otherPageId=f.p.pages[0].id;
+ const reviewing=await openEditorPage({origin:canvasUrl}),browsing=await openEditorPage({origin:canvasUrl});
+ t.after(()=>{reviewing.dispose();browsing.dispose();});
+ await reviewing.click('#canvas-current-action');
+ await reviewing.click('#canvas-current-action');
+ await reviewing.click('#project-screen-review-copy-'+candidate.id);
+ const copied=reviewing.$('#project-screen-review-copy-field-'+candidate.id).value;
+ assert.ok(copied.includes(canvasUrl));
+ assert.ok(copied.includes(candidate.id)&&copied.includes(sha256));
+ await reviewing.click('#project-screen-review-preview');
+ assert.ok(reviewing.$('#project-screen-review-apply'));
+
+ const arrival=Promise.withResolvers(),release=Promise.withResolvers();
+ waitForCommit={arrive:arrival.resolve,release:release.promise};
+ const adoption=f.tool('layerscene_adopt_screen',{canvasUrl,operationId:randomUUID(),candidateId:candidate.id,sha256});
+ try{
+  await Promise.race([arrival.promise,adoption]);
+  assert.equal(waitForCommit,null);
+  const otherPageButton=browsing.$('#page-list').children.find(button=>button.dataset.pageId===otherPageId);
+  await otherPageButton.onclick();
+  assert.equal(browsing.location.searchParams.get('pageId'),otherPageId);
+ }finally{release.resolve();}
+ const adopted=await adoption;
+ assert.equal(adopted.isError,undefined,adopted.content[0].text);
+ const {receipt,screenReviewUrl}=adopted.structuredContent;
+ await reviewing.click('#project-screen-review-apply');
+ assert.match(reviewing.$('#project-screen-review-status').textContent,/已采用 1 页/);
+ assert.deepEqual((await f.call(route)).receipts,[receipt]);
+ await browsing.advanceTimers(1500);
+ assert.equal(browsing.location.searchParams.get('pageId'),otherPageId);
+ assert.equal(browsing.$('#canvas-page-select').textContent,f.p.pages[0].name);
+ await browsing.$('#page-list').children.find(button=>button.dataset.pageId===pageId).onclick();
+ await browsing.idle();
+ assert.match(browsing.$('#canvas-version').textContent,/已采用整图/);
+
+ const reopened=await openEditorPage({origin:screenReviewUrl});
+ t.after(()=>reopened.dispose());
+ assert.equal(reopened.location.searchParams.get('projectId'),projectId);
+ assert.equal(reopened.location.searchParams.get('pageId'),pageId);
+ await reopened.waitFor(()=>reopened.$('#project-screen-review-cards').querySelectorAll('code').some(node=>node.textContent===receipt.id),'原页显示同一采用回执编号');
+});
+
+test('聊天要求第 2 版或证据与原界面不符时保留待核对状态',async t=>{
+ const f=await screenAdoptionFixture(t);
+ const {projectId,pageId,route,canvasUrl,candidate,sha256,visualPath}=f;
+ const request=async(args)=>{
+  const result=await f.tool('layerscene_adopt_screen',{canvasUrl,operationId:randomUUID(),...args});
+  assert.equal(result.isError,undefined,result.content[0].text);
+  return result.structuredContent;
+ };
+ const numberOnly=await request({versionNumber:2});
+ assert.equal(numberOnly.status,'pending-confirmation');
+ assert.match(numberOnly.reason,/第 2 版/);
+ assert.equal(new URL(numberOnly.screenReviewUrl).searchParams.get('pageId'),pageId);
+ assert.equal((await request({candidateId:candidate.id,versionNumber:2})).status,'pending-confirmation');
+ assert.equal((await request({candidateId:candidate.id,sha256:'0'.repeat(64)})).status,'pending-confirmation');
+ const otherCanvasUrl=(await f.tool('layerscene_open_canvas',{projectId,pageId:f.p.pages[0].id})).structuredContent.url;
+ assert.equal((await request({canvasUrl:otherCanvasUrl,sha256})).status,'pending-confirmation');
+ assert.deepEqual((await f.call(route)).receipts,[]);
+ const operationId=randomUUID();
+ const adopted=await request({operationId,sourceFilePath:visualPath});
+ assert.equal(adopted.receipt.pages[0].id,candidate.id);
+ assert.deepEqual((await request({operationId,sourceFilePath:visualPath})).receipt,adopted.receipt);
+ assert.deepEqual((await f.call(route)).receipts,[adopted.receipt]);
+});
+
 function plugin(t,scopePath,{canvas=false,timeoutMs=5000,script=resolve('plugins/layerscene/server.mjs'),env=process.env}={}){
  const args=scopePath?[canvas?'--canvas-config':'--scope',scopePath]:[];
  const child=spawn(process.execPath,[script,...args],{env,stdio:['pipe','pipe','pipe'],windowsHide:true}),pending=new Map();let id=0,stderr='';

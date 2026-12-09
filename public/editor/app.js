@@ -948,7 +948,28 @@ function refreshPageProgress(){
 async function pollPlanningProgress(){
  const id=project?.id;
  const active=[...(project?.visualDrafts?.requests??[]),...(project?.referencePlanning?.requests??[]),...(project?.componentGeneration?.tasks??[]).map(t=>t.request)].some(r=>r?.executionContract&&!['completed','failed','closed'].includes(r.status));
- try{if(id&&active&&!$('#editor').hidden){const p=await rawApi('/api/projects/'+id);if(project?.id===id)acceptProject(p);}}catch{}
+ try{
+  if(id&&!$('#editor').hidden){
+   const lastReceipt=p=>p?.visualDrafts?.screenReviews?.findLast(receipt=>receipt.action==='adopt');
+   const route='/api/projects/'+id;
+   const knownReceiptId=lastReceipt(project)?.id??null;
+   const adoptionChanged=!active&&(await rawApi(route+'/screen-review?latestAdoption=1')).receiptId!==knownReceiptId;
+   if(project?.id===id&&(active||adoptionChanged)){
+    const updated=await rawApi(route);
+    if(project?.id===id&&!$('#editor').hidden&&updated.revision>=project.revision){
+     const pageId=currentPage()?.id,view=canvasVersionView;
+     const selection=visualPageState(updated,pageId).selection;
+     if(!pending&&!dragging&&!inlineEditor&&!canvasEditing&&view?.kind==='candidate'&&selection?.candidateId===view.id&&
+        visualPageState(project,pageId).selection?.candidateId!==view.id&&
+        updated.visualDrafts?.screenReviews?.some(receipt=>receipt.action==='adopt'&&receipt.confirmedAt===selection.confirmedAt&&
+         receipt.pages.some(row=>row.pageId===pageId&&row.id===view.id&&row.sha256===view.sha256))){
+      canvasVersionView={kind:'adopted'};saveCanvasVersionView();
+     }
+     acceptProject(updated);
+    }
+   }
+  }
+ }catch{}
  if(project?.id===id&&id&&!$('#editor').hidden)refreshCanvasTaskStatus(currentPage(),{poll:true});
  void canvasObservation?.poll();
  setTimeout(pollPlanningProgress,1500);

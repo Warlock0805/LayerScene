@@ -3,6 +3,7 @@ import {createInterface} from 'node:readline';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {canvasOpenTool,openCanvas} from './canvas-open.mjs';
+import {adoptScreenTool,adoptScreen} from './canvas-screen-review.mjs';
 import {batchWorkbenchTool,useBatchWorkbench} from './batch-workbench.mjs';
 import {batchWorkbenchExecutionTools,batchWorkbenchPanel,batchWorkbenchPanelMetadata,projectCanvasReusePanel,readBatchWorkbenchPanel} from './batch-workbench-panel.mjs';
 import {batchResumeTool,useBatchResume} from './batch-workbench-resume.mjs';
@@ -374,7 +375,7 @@ const confirmContinueTool={
 };
 const canvasTools=[
  [{...batchWorkbenchTool,_meta:batchWorkbenchPanelMetadata},useBatchWorkbench],...batchWorkbenchExecutionTools,
- [canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[singleImageTool,useSingleImage],
+ [canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[adoptScreenTool,adoptScreen],[singleImageTool,useSingleImage],
  [batchResumeTool,useBatchResume],
  [canvasBatchImagesTool,useCanvasBatchImages],[singleRestyleTool,useSingleRestyle],[batchRestyleTool,useBatchRestyle],
  [batchWorkbenchStyleTool,useBatchWorkbenchStyle],

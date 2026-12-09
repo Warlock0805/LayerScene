@@ -14,6 +14,8 @@ const clone = v => structuredClone(v);
 const fail = (s, message, status = 409) => { throw s.editError(message, status); };
 const legacyMutation = path => /^(?:\.portable\/history\/[0-9a-f-]{36}\/)?generation\/(?:[^/]+\/)+\.workflow(?:-operation)?\.lock\.mutation$/i.test(path);
 const blocked = (path,allowMutation=false) => path.toLowerCase().split('/').some((n,i,parts) => n.endsWith('.lock') || n.endsWith('.lock.mutation') && !(allowMutation&&i===parts.length-1&&/^\.workflow(?:-operation)?\.lock\.mutation$/.test(n)) || n === '.component-requests' || n === '.env' || n.endsWith('.tmp') || n.startsWith('.pending-'));
+const restorationAdaptationPath=/^restoration-review\/[a-f0-9-]{36}\/adaptation\.json$/;
+const archivedAdaptationPath=/^\.portable\/history\/[a-f0-9-]{36}\/(restoration-review\/[a-f0-9-]{36}\/adaptation\.json)$/;
 const rows=v=>Array.isArray(v)?v:[];
 function noCredentials(s,path,bytes) {
  if(!path.toLowerCase().endsWith('.json'))return;
@@ -188,6 +190,11 @@ export async function backupProject(s,id) {
   for(const item of (await readdir(dir,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))) {
    const path=prefix+item.name;safePath(s,path);
    if(path==='project.json'||path==='.portable/index.json')continue;
+   const activeAdaptation=path.match(archivedAdaptationPath)?.[1];
+   if(activeAdaptation&&await lstat(join(root,activeAdaptation)).then(info=>info.isFile(),error=>{
+    if(error.code!=='ENOENT')throw error;
+    return false;
+   }))continue;
    if(!prefix&&!['assets','references','generation','visual-drafts','exports','.portable','image-version-canvas',restorationReviewRoot,deliveryReceiptRoot].includes(item.name)){if(!verifyOnly)omitted.push({path,reason:'不属于可编辑工程的登记目录'});continue;}
    if(prefix.startsWith(deliveryReceiptRoot+'/')&&!deliveryReceiptPath.test(path)){if(!verifyOnly)omitted.push({path,reason:'不属于工程交付回执'});continue;}
    if(blocked(path)){if(!verifyOnly)omitted.push({path,reason:'本机执行锁、临时文件或服务认证记录'});continue;}
@@ -323,10 +330,14 @@ export async function importProject(s,input) {
  await mkdir(root);
  let published=false;
  try {
-  const storedPath=path=>path.toLowerCase().startsWith('generation/')||deliveryReceiptPath.test(path)?
+  const storedPath=path=>path.toLowerCase().startsWith('generation/')||deliveryReceiptPath.test(path)||restorationAdaptationPath.test(path)?
    `.portable/history/${archive.id}/${path}`:path;
   for(const f of decoded.filter(f=>f.path!=='project.json')) {
-   const target=join(root,storedPath(f.path));await mkdir(dirname(target),{recursive:true});await noLinks(s,target);await writeFile(target,f.bytes,{flag:'wx'});
+   const archived=storedPath(f.path);
+   const destinations=restorationAdaptationPath.test(f.path)?[archived,f.path]:[archived];
+   for(const path of destinations){
+    const target=join(root,path);await mkdir(dirname(target),{recursive:true});await noLinks(s,target);await writeFile(target,f.bytes,{flag:'wx'});
+   }
   }
   const index={archiveId:archive.id,source:clone(archive.source),files:decoded.filter(f=>f.path!=='project.json').map(({bytes,base64,...f})=>({...f,path:storedPath(f.path)})),qualifications:clone(archive.qualifications).map(q=>({...q,...(Array.isArray(q.dependencies)?{dependencies:q.dependencies.map(storedPath)}:{})}))};
   const indexBytes=Buffer.from(JSON.stringify(index));await mkdir(join(root,'.portable'),{recursive:true});

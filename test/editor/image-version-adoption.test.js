@@ -219,4 +219,20 @@ test('普通保存及另存保留历次交付，恢复副本可查看两版原�
  const copiedPlan=await f.ok(rebind(delivery));
  assert.equal(copiedPlan.pages[0].confirmationId,updated.pages[0].confirmationId);
  assert.equal(copiedPlan.pages[0].status,'confirmed');
+
+ const copiedRestoration=rebind(restoration),versionId=newest.versionId;
+ const {configurationDigest}=await f.ok(copiedRestoration+'/versions/'+versionId+'/adaptation');
+ const revised=await f.ok(copiedRestoration+'/adaptation/rules',{versionId,configurationDigest,scope:'page',
+  patch:{safeAreas:{'typical-1':{top:1,right:0,bottom:0,left:0}}}});
+ assert.equal(revised.confirmationId,null);
+ const {issues}=await f.ok(rebind(f.projectPath)+'/recovery-status');
+ assert.deepEqual(issues.filter(issue=>issue.path?.endsWith('/adaptation.json')),[]);
+ const duplicateArchive=await f.ok(rebind(f.projectPath)+'/backup',{});
+ const {project:duplicate}=await f.ok('/api/project-import',{archive:duplicateArchive},201);
+ const duplicateRestoration=restoration.replace(f.projectId,duplicate.id);
+ for(const {suffix,confirmation} of approved){
+  const restored=await f.ok(duplicateRestoration+suffix);
+  assert.equal(restored.id,confirmation.id);
+  assert.deepEqual(restored.previews.map(({sha256})=>sha256),confirmation.previews.map(({sha256})=>sha256));
+ }
 });

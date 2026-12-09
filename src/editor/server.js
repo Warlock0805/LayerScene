@@ -2027,8 +2027,24 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(recoveryRoute){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('编辑器连接已失效，请刷新后重试。',403);
         const id=recoveryRoute[1],p=service.current(id),bridges={visual:visualBridge,analysis:planningBridge,component:componentBridge};
-        const recoverySummary=async()=>{const current=service.current(id);return {...await taskRecovery(current,bridges,{service,drafts:(await pendingDrafts.list(id)).drafts,assemblies:(current.sceneAssembly?.batches??[]).map(b=>service.assemblyState(id,b.id))}),analysisTasks:await projectDialogue.taskStates(id)};};
-        if(req.method==='GET'&&recoveryRoute[2]==='task-recovery')return send(200,await recoverySummary());
+        const recoverySummary=async(pageId)=>{
+          const current=service.current(id);
+          if(pageId)service.pageFor(current,pageId);
+          const [drafts,analysisTasks,projectReuse]=await Promise.all([
+            pendingDrafts.list(id),projectDialogue.taskStates(id),projectCanvasReuse.list({projectId:id,pageId},{projectWide:true})
+          ]);
+          const assemblies=(current.sceneAssembly?.batches??[]).map(batch=>service.assemblyState(id,batch.id));
+          const value={...await taskRecovery(current,bridges,{service,drafts:drafts.drafts,assemblies}),analysisTasks,
+            imageImports:service.imageImportState(id).batches,reuseRecords:projectReuse.records};
+          if(pageId){
+            value.tasks=value.tasks.filter(task=>task.pageId===pageId);
+            value.analysisTasks=value.analysisTasks.filter(task=>task.context.pageId===pageId);
+            value.summaries=value.summaries.filter(summary=>summary.pageId===pageId);
+            value.imageImports=value.imageImports.filter(batch=>batch.items.some(item=>(item.pageId??item.duplicateOf?.pageId)===pageId));
+          }
+          return value;
+        };
+        if(req.method==='GET'&&recoveryRoute[2]==='task-recovery')return send(200,await recoverySummary(url.searchParams.get('pageId')));
         if(req.method==='POST'&&recoveryRoute[2]==='task-control'){
           const input=taskControlInput(service,body);
           if(input.stage===analysisStage)return send(200,await projectDialogue.control(id,input));

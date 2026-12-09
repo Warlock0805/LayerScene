@@ -346,6 +346,9 @@ label:has(>input[type=checkbox])>input[type=checkbox]{order:-1;width:auto;margin
 #page-size{color:#aab6d2;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .canvas-next-step{border-top:1px solid #353d53}
 #canvas-stage{font-size:12px;color:#c4cee6}
+.canvas-record-cue{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 12px;background:#191f2d;color:#c4cee6;font-size:12px}
+.canvas-record-cue span{min-width:0;overflow-wrap:anywhere}
+.canvas-record-cue button{flex:none}
 .canvas-toolbar{justify-content:flex-end;gap:6px;min-height:40px;height:auto;padding:4px 10px}
 .canvas-toolbar #fit-button{margin:0}
 #page-list-menu{margin:0 0 12px}

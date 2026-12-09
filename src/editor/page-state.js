@@ -405,12 +405,17 @@ export function canvasPageSources(project,pageId) {
   for(const item of batch.items){
    if((item.pageId??item.duplicateOf?.pageId)!==pageId)continue;
    const originalPath=item.source?.localPath??item.filePath;
-   if(!originalPath)continue;
+   if(!originalPath&&item.status!=='imported')continue;
    const relocated=canvasRelocatedSource(project,batch.id,item.id);
-   const filePath=relocated?relocated.verifiedPath??null:originalPath;
+   const filePath=relocated?relocated.verifiedPath??null:originalPath??null;
    const sourcePath=batch.input?.canvasIntake?.entries.find(entry=>entry.id===item.id)?.sourcePath??batch.input?.canvasSource?.sourcePath??originalPath;
    const sha256=item.source?.sha256??item.sha256;
-   sources.set(JSON.stringify([sourcePath,filePath,sha256]),{name:item.name,sourcePath,filePath,sha256,
+   const key=JSON.stringify([sourcePath,filePath,sha256]);
+   const saved=sources.get(key)?.originalFile;
+   const originalFile=item.status==='imported'?{batchId:batch.id,itemId:item.id}:saved;
+   sources.set(key,{name:item.name,sourcePath,filePath,sha256,
+    ...(originalFile?{originalFile}:{}),
+    ...(batch.input?.canvasIntake?{importOperationId:batch.operationId}:{}),
     ...(relocated?{originalPath,candidatePath:relocated.candidatePath,availability:relocated.availability,relocationId:relocated.relocationId}:{})});
   }
  }

@@ -253,7 +253,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   let count=0;
   for(const button of document.getElementById('page-list').children){
    const page=statuses.find(item=>item.pageId===button.dataset.pageId);
-   const needsReview=page?.needsReview||/待确认|待选择|需处理|需调整|需要处理|未通过/.test(button.textContent);
+   const needsReview=page?.needsReview||/待确认|待选择|需处理|需调整|需要处理|未通过/.test(button.dataset.stage);
    button.hidden=filter.checked&&!needsReview;
    if(needsReview)count++;
   }

@@ -92,15 +92,16 @@ test('已导入界面可单独调整画布，自定义追加图层时可取消�
  assert.equal($('#image-import-options').hidden,true);
  const picker=$('#page-source-file');picker.click=()=>{};
  const choose=async()=>{
-  assert.equal($('#page-import-image').hidden,false);
-  await page.click('#page-import-image');
+  if($('#canvas-layer-tools').hidden)await page.click('#canvas-edit-toggle');
+  assert.equal($('#canvas-layer-tools').hidden,false);
+  await page.click('#workspace-import-image');
   picker.files=[{name:'素材.png',size:f.png.length,png:f.png.toString('base64')}];await picker.onchange();
   assert.equal($('#image-size-title').textContent,'导入图片图层');
   assert.match($('#image-size-source').textContent,/原图 · 素材.png/);
  };
  await choose();await page.key('Escape');
  assert.equal($('#image-import-options').hidden,true);
- assert.equal(page.document.activeElement?.id,'page-import-image');
+ assert.equal(page.document.activeElement?.id,'workspace-import-image');
  assert.equal((await f.call(f.base)).pages[0].instances.length,1);
  await choose();
  $('#image-size-layer-mode').value='custom';$('#image-size-layer-mode').onchange();

@@ -89,6 +89,46 @@ test('两份画布独立选择和恢复工程界面，同工程可在另一画�
  assert.equal(legacy.$('#project-title').textContent,second.name);
 });
 
+test('独立网页复制当前工程和界面的画布地址，无聊天位置时从最近工程开始',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-shared-canvas-address-'));
+ const service=new ProjectService(root);
+ const project=await service.create({name:'导航测试',width:320,height:240});
+ const updated=await service.createPage(project.id,{operationId:'detail',name:'独立网页详情',width:320,height:240});
+ const detail=updated.pages.at(-1);
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service}));
+ const pages=[],storage=new Map();
+ t.after(async()=>{
+  for(const page of pages)page.dispose();
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+  await rm(root,{recursive:true,force:true});
+ });
+ const open=async url=>{
+  const page=await openEditorPage({origin:url,storage});
+  pages.push(page);return page;
+ };
+ const browser=await open(origin);
+ const row=browser.$('#projects').children.find(item=>item.children[0].textContent===project.name);
+ await row.children[1].onclick();
+ await browser.idle();
+ await browser.click('#batch-import-back');
+ browser.$('#page-list').children.find(item=>item.dataset.pageId===detail.id).onclick();
+ await browser.click('#canvas-copy-link');
+ const address=new URL(browser.$('#canvas-link-field').value);
+ assert.match(address.searchParams.get('canvas'),/^[0-9a-f-]{36}$/);
+ assert.equal(address.searchParams.get('projectId'),project.id);
+ assert.equal(address.searchParams.get('pageId'),detail.id);
+ const shared=await open(address.href);
+ assert.equal(shared.$('#canvas-page-select').textContent,detail.name);
+ for(const id of ['project-more','save-state','fit-button','canvas-version'])assert.equal(shared.$('#'+id).hidden,browser.$('#'+id).hidden);
+ const home=await open(origin+'?canvas='+randomUUID());
+ assert.equal(home.$('#home').hidden,false);
+ const recent=home.$('#recent-projects').children.find(button=>button.textContent===project.name);
+ assert.ok(recent);
+ await recent.onclick();
+ assert.equal(home.$('#canvas-page-select').textContent,detail.name);
+});
+
 test('工程画布首页可进入素材，工程内可查看阶段、审核并打开交付与旧管理入口',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-project-canvas-'));
  const service=new ProjectService(root);

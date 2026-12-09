@@ -123,6 +123,71 @@ test('原请求执行失败后接续，迟到和并发回写保留准确分支�
 });
 
 
+test('参考图读完前不可提交，重选、移除和读取失败只影响当前改图表单',async t=>{
+ const f=await fixture(t),address=new URL(f.origin);
+ address.search=new URLSearchParams({...f.target,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});
+ t.after(()=>editor.dispose());
+ const form='#image-version-edit-form';
+ const field=()=>editor.$('#image-version-edit-reference');
+ const submit=()=>editor.$('#image-version-edit-submit');
+ const status=()=>editor.$('#image-version-edit-status').textContent;
+ const file=(name,png)=>({name,size:png.length,png:png.toString('base64')});
+ const select=entry=>{field().files=[entry];return field().onchange();};
+ const open=()=>editor.click('#image-version-edit-whole');
+ await editor.waitFor(()=>editor.$('#image-version-edit-whole'),'所选图版有改图入口');
+
+ const source=editor.delayNextResponse({path:f.route+'/preview?'+new URLSearchParams(f.target),method:'GET'});
+ const opening=editor.$('#image-version-edit-whole').onclick();
+ await source.arrived;
+ const pending=editor.delayNextFileRead();
+ const first=select(file('旧参考.png',f.reference));
+ await pending.arrived;
+ try{
+  source.release();
+  await opening;
+  assert.equal(submit().disabled,true);
+ }finally{
+  source.release();
+  pending.release();
+  await first;
+ }
+
+ const stale=editor.delayNextFileRead();
+ const displaced=select(file('被换掉的参考.png',f.reference));
+ await stale.arrived;
+ const last=solidPng(17,13,97);
+ try{await select(file('最终参考.png',last));}
+ finally{stale.release();await displaced;}
+ assert.equal(editor.$('#image-version-edit-reference-preview').alt,'最终参考.png');
+ editor.$('#image-version-edit-instructions').value='保留最终选择的参考';
+ await editor.click('#image-version-edit-submit');
+ const [{requestId}]=(await f.graph()).requests;
+ assert.deepEqual(await f.ok((await f.ok(f.route+'/'+requestId)).reference.url),last);
+
+ await open();
+ await select({name:'读取失败.png',size:1,arrayBuffer:async()=>{throw Error('无法读取');}});
+ assert.equal(submit().disabled,true);
+ assert.match(status(),/读取失败/);
+ await editor.click('#image-version-edit-remove-reference');
+ assert.equal(submit().disabled,false);
+
+ const prior=editor.delayNextFileRead();
+ const closed=select(file('原表单参考.png',f.reference));
+ await prior.arrived;
+ try{
+  await editor.click('#image-version-edit-cancel');
+  assert.equal(editor.$(form),null);
+  await open();
+ }finally{prior.release();await closed;}
+ assert.equal(editor.$('#image-version-edit-reference-preview').hidden,true);
+ editor.$('#image-version-edit-instructions').value='新表单使用原图';
+ await editor.click('#image-version-edit-submit');
+ const task=(await f.graph()).requests.find(item=>item.instructions==='新表单使用原图');
+ assert.equal((await f.ok(f.route+'/'+task.requestId)).reference,null);
+});
+
+
 test('从图版详情提交整图后可切页，冷重开仍可核对原任务及迟到结果',async t=>{
  const f=await fixture(t);
  const other=await f.ok('/api/projects/'+f.target.projectId+'/pages',{

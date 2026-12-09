@@ -136,54 +136,76 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
   const instructions=editElement('textarea','image-version-edit-instructions');instructions.maxLength=10000;instructions.required=true;
   const reference=editElement('input','image-version-edit-reference');reference.type='file';reference.accept='image/png,.png';
   const referencePreview=editElement('img','image-version-edit-reference-preview');referencePreview.hidden=true;
+  const removeReference=editButton('image-version-edit-remove-reference','移除参考图');removeReference.hidden=true;
   const limit=editElement('input','image-version-edit-limit');Object.assign(limit,{type:'number',min:1,max:20,step:1,value:'1'});
   const status=editElement('p','image-version-edit-status','正在核对实际底图…');status.setAttribute('role','status');
   const submit=editButton('image-version-edit-submit','确认范围和额度，登记原请求');
   const cancel=editButton('image-version-edit-cancel','取消',()=>{root.remove();form=null;});
   submit.disabled=true;
-  root.append(title,source,scope,editField('修改要求',instructions),editField('参考 PNG（可选）',reference),referencePreview,
+  root.append(title,source,scope,editField('修改要求',instructions),editField('参考 PNG（可选）',reference),referencePreview,removeReference,
    editField('新增图片调用上限',limit),status,submit,cancel);
   container.append(root);
-  let selectedReference=null,referenceRead=0;
-  reference.onchange=async()=>{
-   const current=++referenceRead,file=reference.files?.[0];
+  let selectedReference=null,referenceRead=0,readingReference=false,referenceError=null;
+  let sourceReady=false,submitting=false,message=status.textContent;
+  function updateReadiness(){
+   submit.disabled=!sourceReady||readingReference||!!referenceError||submitting;
+   reference.disabled=removeReference.disabled=cancel.disabled=submitting;
+   status.textContent=referenceError??(readingReference?'正在读取参考图…':message);
+  }
+  async function selectReference(file){
+   const current=++referenceRead;
    selectedReference=null;
+   referenceError=null;
    referencePreview.hidden=true;
+   removeReference.hidden=!file;
+   readingReference=!!file;
+   updateReadiness();
    if(!file)return;
-   submit.disabled=true;
    try{
     const png=await readEditorPng(file);
     if(current!==referenceRead||form!==state)return;
     selectedReference={name:file.name,png};
     referencePreview.alt=file.name;referencePreview.src='data:image/png;base64,'+png;referencePreview.hidden=false;
-    status.textContent='';
    }catch(error){
     if(current!==referenceRead||form!==state)return;
-    reference.value='';status.textContent=error.message;
+    reference.value='';referenceError=error.message;
    }
-   if(current===referenceRead&&form===state)submit.disabled=!state.preview;
-  };
+   readingReference=false;
+   updateReadiness();
+  }
+  reference.onchange=()=>selectReference(reference.files?.[0]);
+  removeReference.onclick=()=>{reference.value='';return selectReference(null);};
   try{
    if(node.kind==='layered')await loadLayered?.(api,target,node);
    const preview=await api(path+'/preview?'+new URLSearchParams(target));
    if(form!==state)return;
    state.preview=preview;
+   sourceReady=true;
+   message='合格图片返回后创建后继图版。';
+   source.onerror=()=>{
+    sourceReady=false;
+    message='底图已无法读取，请重新打开改图。';
+    updateReadiness();
+   };
    source.src=preview.url;
-   source.onerror=()=>{submit.disabled=true;status.textContent='底图已无法读取，请重新打开改图。';};
    scope.textContent+=` · ${preview.width} × ${preview.height} 像素`;
    if(mode==='region')state.selection=regionalEdit.select({source,scope,preview,root});
-   status.textContent='合格图片返回后创建后继图版。';
-   submit.disabled=false;
+   updateReadiness();
    instructions.focus();
   }catch(error){
-   if(form===state)status.textContent='无法核对底图。'+error.message;
+   if(form===state){
+    sourceReady=false;
+    message='无法核对底图。'+error.message;
+    updateReadiness();
+   }
    return;
   }
   submit.onclick=async()=>{
    if(form!==state||submit.disabled)return;
    const text=instructions.value.trim(),callLimit=Number(limit.value);
    if(!text||!Number.isInteger(callLimit)||callLimit<1||callLimit>20){status.textContent='请填写修改要求和 1 至 20 次图片调用上限。';return;}
-   submit.disabled=true;cancel.disabled=true;
+   submitting=true;
+   updateReadiness();
    try{
     const region=state.selection?.read();
     await api(path,{...target,requestId,mode,region,sha256:state.preview.sha256,instructions:text,callLimit,reference:selectedReference});
@@ -193,8 +215,9 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
     if(task)task.open=true;
    }catch(error){
     if(form!==state)return;
-    status.textContent='未登记制作请求。'+error.message;
-    submit.disabled=false;cancel.disabled=false;
+    message='未登记制作请求。'+error.message;
+    submitting=false;
+    updateReadiness();
    }
   };
  }

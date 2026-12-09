@@ -12,6 +12,7 @@ import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
 import {createLayeredImageVersions,readLayeredImageVersionPng} from './image-version-layered.js';
+import {saveImageVersionLayout} from './image-version-canvas.js';
 import {createImageVersionEdits} from './image-version-edits.js';
 import { batchVisualRepairIssues, batchVisualRepairPolicy, belongsToCurrentVersion, canvasReviewHasUnconfirmedRequirements, componentPageItems, pageDraft, pausedBatchVisualApproval, visualCanvasReviewPending, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
@@ -1953,6 +1954,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         }
         if(req.method==='POST')return send(200,await projectDelivery[action??'deliver'](id,body));
       }
+      const imageVersionLayoutRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/layout$/);
+      if(imageVersionLayoutRoute&&req.method==='POST'){
+        const [,projectId,pageId]=imageVersionLayoutRoute;
+        return send(200,await saveImageVersionLayout(service,projectId,pageId,body));
+      }
       const imageEditReturn=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-edits\/([^/]+)\/([^/]+)\/(returned|reviewed)$/);
       if(imageEditReturn&&req.method==='GET'){
         const [,projectId,pageId,requestId,attemptId,kind]=imageEditReturn;
@@ -1976,6 +1982,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const imageVersionCanvasRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas$/);
       if(imageVersionCanvasRoute&&req.method==='GET'){
+        releaseMutation=await beginMutation();
         const [,projectId,pageId]=imageVersionCanvasRoute;
         const project=await service.readCanvasProject(projectId);
         return send(200,await layeredImageVersions.decorateCanvas(project,service.pageFor(project,pageId)));

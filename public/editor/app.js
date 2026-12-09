@@ -738,18 +738,40 @@ function pageVersionViewKey(){return ['layerscene-version-view',canvasAddress?.s
 function saveCanvasVersionView(){
  try{localStorage.setItem(pageVersionViewKey(),JSON.stringify({canvasVersionView,canvasEditing,showImageVersions,returnToImageVersions}));}catch{}
 }
+function storedLayerView(){
+ const view=pageViews.get(project.id+':'+currentPage().id);
+ if(view)return view;
+ try{
+  const saved=JSON.parse(localStorage.getItem(pageVersionViewKey()+':layers'));
+  if(saved?.zoom>0&&[saved.zoom,saved.left,saved.top].every(Number.isFinite))return saved;
+ }catch{}
+ return null;
+}
+function rememberLayerView(){
+ if(!project||showImageVersions||$('#editor').hidden)return;
+ const viewport=$('#viewport');
+ if(!viewport.clientWidth||!viewport.clientHeight)return;
+ const view={zoom,left:viewport.scrollLeft,top:viewport.scrollTop,ids:[...selectedIds]};
+ pageViews.set(project.id+':'+currentPage().id,{...view,candidatePreview});
+ try{localStorage.setItem(pageVersionViewKey()+':layers',JSON.stringify(view));}catch{}
+}
 function rememberPageView(){
  if(!project||$('#editor').hidden)return;
- pageViews.set(project.id+':'+currentPage().id,{zoom,left:$('#viewport').scrollLeft,top:$('#viewport').scrollTop,
-  ids:[...selectedIds],candidatePreview});
+ rememberLayerView();
  saveCanvasVersionView();
 }
+function restoreLayerSelection(view){
+ const page=currentPage();
+ selectedIds.clear();
+ for(const id of Array.isArray(view?.ids)?view.ids:[])if(targetFor(page,id))selectedIds.add(id);
+ selectedId=[...selectedIds].at(-1)??null;
+ candidatePreview=view?.candidatePreview??null;
+}
 function restorePageSelection({continueImageVersions=false}={}){
- const view=pageViews.get(project.id+':'+currentPage().id);
+ const view=storedLayerView();
  let saved;
  try{saved=JSON.parse(localStorage.getItem(pageVersionViewKey()));}catch{}
- selectedIds.clear();for(const id of view?.ids??[])selectedIds.add(id);
- selectedId=[...selectedIds].at(-1)??null;candidatePreview=view?.candidatePreview??null;
+ restoreLayerSelection(view);
  const query=workspaceAddress.searchParams;
  const targetMatches=query.get('projectId')===project.id&&(!query.has('pageId')||query.get('pageId')===currentPage().id);
  const layerTarget=(targetMatches&&query.get('view')==='layers'&&!query.has('nodeId'))||restorationTarget(project);
@@ -761,9 +783,12 @@ function restorePageSelection({continueImageVersions=false}={}){
  if(!canvasEditing&&matchesAdoptedCanvasView(project,currentPage().id,canvasVersionView)){
   canvasVersionView={kind:'adopted'};saveCanvasVersionView();
  }else if(showImageVersions&&saved?.showImageVersions!==true)saveCanvasVersionView();
- return view;
 }
-function restorePageView(){const view=pageViews.get(`${project.id}:${currentPage().id}`);if(view){zoom=view.zoom;applyZoom();$('#viewport').scrollTo(view.left,view.top);}else fit();}
+function restorePageView(){
+ if(showImageVersions)return;
+ const view=storedLayerView();
+ if(view){zoom=view.zoom;applyZoom();$('#viewport').scrollTo(view.left,view.top);}else fit();
+}
 function showProject(p,pageId,{onboarding=!canvasAddress}={}){
  rememberPageView();
  $('#page-create-form').hidden=true;pageCreation=null;
@@ -799,6 +824,7 @@ function select(id,additive=false){
   selectedId=[...selectedIds].at(-1)||null;
   const page=currentPage();
   document.querySelectorAll('.instance').forEach(n=>{const layer=page.instances.find(l=>l.id===n.dataset.id);n.classList.toggle('selected',selectedIds.has(n.dataset.id)||selectedIds.has(layer?.groupId));});
+  rememberLayerView();
   layerControls.sync();properties();renderCanvasEditing();codexPanel.selectionChanged();conversations?.render();flushProject();workspaceNavigation?.refresh();
 }
 function selectPageSource(source){if(readOnlyCanvasPreview())return;const own={projectId:project.id,pageId:currentPage().id};return run(async()=>{
@@ -1038,8 +1064,7 @@ function renderNavigation(){
     button.onclick=()=>{if(pending||dragging||inlineEditor||page.id===currentPage().id)return;
       closePanel(false);rememberPageView();
       activePageId=page.id;rememberActivePage();selectedIds.clear();selectedId=null;
-      const view=restorePageSelection({continueImageVersions:showImageVersions});render();
-      if(view){zoom=view.zoom;applyZoom();$('#viewport').scrollTo(view.left,view.top);}else fit();
+      restorePageSelection({continueImageVersions:showImageVersions});render();restorePageView();
     };list.append(button);
   }
 }
@@ -1247,12 +1272,15 @@ function openLayerVersionEditor(){
  const viewport=$('#viewport'),left=viewport.scrollLeft,top=viewport.scrollTop;
  canvasObservation.returnToCanvas();
  returnToImageVersions=showImageVersions;
+ if(returnToImageVersions)restoreLayerSelection(storedLayerView());
  canvasEditing=true;showImageVersions=false;
  workspaceAddress.searchParams.set('view','layers');
  saveCanvasVersionView();
  $('#canvas-page-menu').open=false;$('#project-more').open=false;
  render();
- requestAnimationFrame(()=>{if(zoom<=.001)fit();else viewport.scrollTo(left,top);});
+ requestAnimationFrame(()=>{
+  if(returnToImageVersions)restorePageView();else if(zoom<=.001)fit();else viewport.scrollTo(left,top);
+ });
  $('#canvas-edit-return').focus();
 }
 const imageVersions=initImageVersionCanvas({root:$('#image-version-canvas'),api:rawApi,
@@ -1260,19 +1288,21 @@ const imageVersions=initImageVersionCanvas({root:$('#image-version-canvas'),api:
 const layeredImageEditor=initLayeredImageEditor({api:rawApi,async onSaved(result,branch){
  await imageVersions.refresh();
  if(branch){
-  imageVersions.select(result.node.id);
-  document.getElementById('image-version-node-'+result.node.id)?.focus();
+  imageVersions.locateVersion(result.node.id,{openDetail:true,focus:true});
  }
 }});
 imageVersions.registerNodeAction(target=>{
  const button=document.createElement('button');
  button.type='button';button.id='image-version-open-layered-node';button.textContent='编辑分层';
+ button.setAttribute('aria-haspopup','dialog');
+ button.setAttribute('aria-controls','node-layer-editor');
  button.onclick=()=>layeredImageEditor.open(target);
  target.container.append(button);
 });
 registerImageVersionEdits(imageVersions,{api:rawApi,address:workspaceAddress,loadLayered:loadImageVersionPreview});
 function openImageVersionView(){
  if(pending||dragging||inlineEditor)return;
+ rememberLayerView();
  canvasEditing=false;showImageVersions=true;returnToImageVersions=false;
  workspaceAddress.searchParams.set('view','versions');
  saveCanvasVersionView();
@@ -1280,8 +1310,9 @@ function openImageVersionView(){
  $('#image-version-canvas-open').focus();
 }
 canvasVersionEdit.onclick=$('#canvas-edit-toggle').onclick=openLayerVersionEditor;
-$('#image-version-edit-layers').onclick=()=>{
- const target=imageVersions.nodeTarget();
+$('#image-version-edit-layers').onclick=async()=>{
+ let target=imageVersions.nodeTarget();
+ if(!target){await imageVersions.refresh();target=imageVersions.nodeTarget();}
  if(target)return layeredImageEditor.open(target);
  return openLayerVersionEditor();
 };
@@ -1477,7 +1508,9 @@ function changeZoom(factor,anchor){
  viewport.scrollTo(viewport.scrollLeft+after.left+(anchor.clientX-before.left)*ratio-anchor.clientX,
   viewport.scrollTop+after.top+(anchor.clientY-before.top)*ratio-anchor.clientY);
 }
-$('#zoom-in').onclick=()=>changeZoom(1.25);$('#zoom-out').onclick=()=>changeZoom(.8);
+$('#zoom-in').onclick=()=>{changeZoom(1.25);rememberLayerView();};
+$('#zoom-out').onclick=()=>{changeZoom(.8);rememberLayerView();};
+$('#viewport').onscroll=rememberLayerView;
 $('#viewport').onwheel=event=>{
  if(!project||dragging||inlineEditor||!event.deltaY)return;
  event.preventDefault();
@@ -2260,8 +2293,7 @@ function showStylePage(pageId){
   if(pageId===currentPage().id)return;
   rememberPageView();
   activePageId=pageId;rememberActivePage();selectedIds.clear();selectedId=null;
-  const view=restorePageSelection();render();
-  if(view){zoom=view.zoom;applyZoom();$('#viewport').scrollTo(view.left,view.top);}else fit();
+  restorePageSelection();render();restorePageView();
 }
 const styleAnalysisRoot=document.createElement('section'),restyleAnalysisRoot=document.createElement('section'),styleProductionRoot=document.createElement('section'),restyleProductionRoot=document.createElement('section');
 styleAnalysisRoot.id='style-pages';restyleAnalysisRoot.id='restyle-pages';$('#reference-planning').append(styleAnalysisRoot,restyleAnalysisRoot);$('#component-generation').append(styleProductionRoot,restyleProductionRoot);

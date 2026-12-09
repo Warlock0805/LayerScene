@@ -160,3 +160,36 @@ test('从分层节点发起改图，普通保存后迟到结果仍使用冻结�
  assert.deepEqual(await ok(task+'/source'),frozenPng);
  assert.equal((await ok(path(latest)+'/layers')).layout.layers.at(-1).content,'后续保存');
 });
+
+test('分层编辑快捷键和自动保存都更新同一个节点，缩略图稍后生成',async t=>{
+ const {ok,path,route,source,origin}=await layeredFixture(t);
+ const address=new URL(origin);
+ const projectId=route.split('/')[3],pageId=route.split('/')[5],png=solidPng(80,40,66);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:source.id,view:'layers'});
+ const editor=await openEditorPage({origin:address.href,previewPng:png.toString('base64')});
+ t.after(()=>editor.dispose());
+ await editor.waitFor(()=>editor.$('#node-layer-editor').open&&editor.$('#node-layer-add-text').disabled===false,'指定节点链接进入分层');
+ await editor.click('#node-layer-add-text');
+ const input=editor.$('#node-layer-text');
+ input.value='快捷键已保存';
+ input.oninput();
+ let handled=false;
+ await editor.$('#node-layer-editor').onkeydown({key:'s',ctrlKey:true,preventDefault(){handled=true;},stopPropagation(){}});
+ assert.equal(handled,true);
+ const {nodes:[first]}=await ok(route);
+ assert.equal((await ok(path(first)+'/layers')).layout.layers.at(-1).content,'快捷键已保存');
+ assert.equal(first.preview.status,'pending');
+ input.value='自动保存结果';
+ input.oninput();
+ await editor.advanceTimers(2400);
+ await editor.waitFor(()=>editor.$('#node-layer-status').textContent==='图层已保存。','看到自动保存反馈');
+ const {nodes}=await ok(route);
+ assert.equal(nodes.length,1);
+ assert.equal(nodes[0].id,source.id);
+ assert.notEqual(nodes[0].versionId,first.versionId);
+ assert.equal((await ok(path(nodes[0])+'/layers')).layout.layers.at(-1).content,'自动保存结果');
+ await editor.advanceTimers(120);
+ const card=editor.$('#image-version-node-'+source.id);
+ await editor.waitFor(()=>card.querySelector('img').src?.endsWith('/thumbnail'),'最新保存版缩略图就绪');
+ assert.deepEqual(await ok(card.querySelector('img').src),png);
+});

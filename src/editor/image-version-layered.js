@@ -94,7 +94,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   if(digest(bytes)!==node.preview.sha256)throw error('整图与所选图版的摘要不符。');
   const {png,width,height}=await decodeImportImage(service,bytes,{'image/jpeg':'jpeg','image/webp':'webp'}[mime]??'png');
   const versionId=stableId(ref.versionId,'底图素材'),componentId=stableId(versionId,'底图组件');
-  const instances=[{id:stableId(ref.versionId,'底图图层'),type:'image',name:node.name,componentId,versionId,
+  const instances=[{id:stableId(ref.versionId,'底图图层'),type:'image',name:node.name.slice(0,120),componentId,versionId,
    x:0,y:0,width,height,rotation:0,visible:true,locked:true}];
   const asset=await storeAsset(project.id,png,versionId,componentId);
   return {layout:describePageLayout(project,{id:page.id,name:page.name,width,height,groups:[],instances}),assets:[asset]};

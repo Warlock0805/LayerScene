@@ -246,7 +246,7 @@
   <section class="workspace">
     <div class="canvas-version-bar">
       <button id="image-version-canvas-open" type="button" aria-controls="image-version-canvas">图版画布</button>
-      <button id="image-version-edit-layers" type="button" aria-controls="canvas-layer-tools" hidden>编辑分层</button>
+      <button id="image-version-edit-layers" type="button" aria-haspopup="dialog" aria-controls="node-layer-editor" hidden>编辑分层</button>
       <nav id="canvas-version-options" aria-label="图版">
         <button id="canvas-version-original" type="button" hidden>原图</button>
         <button id="canvas-version-adopted" type="button" hidden>已采用整图</button>
@@ -398,10 +398,22 @@
       </section>
     </section>
     <section id="image-version-canvas" aria-label="图版画布" hidden>
-      <p id="image-version-status" role="status" hidden></p>
-      <div id="image-version-empty" hidden><p>为这个界面设置原图，开始图版创作。</p><button id="image-version-set-source" type="button">设置原图</button></div>
       <div class="image-version-body">
-        <div id="image-version-viewport" aria-label="图版节点" tabindex="0"><div id="image-version-nodes"></div></div>
+        <div class="image-version-main">
+          <div class="image-version-toolbar" role="group" aria-label="图版视口">
+            <button id="image-version-zoom-out" type="button" aria-label="缩小图版画布" disabled>−</button>
+            <span id="image-version-zoom-value" title="在画布内滚动鼠标滚轮可缩放">100%</span>
+            <button id="image-version-zoom-in" type="button" aria-label="放大图版画布" disabled>＋</button>
+            <button id="image-version-fit" type="button" disabled>适合窗口</button>
+            <button id="image-version-locate-original" type="button" disabled>定位原图</button>
+            <button id="image-version-locate-adopted" type="button" disabled>定位采用版</button>
+          </div>
+          <div id="image-version-viewport" aria-label="图版节点" tabindex="0">
+            <div id="image-version-nodes"></div>
+            <div id="image-version-empty" hidden><p>为这个界面设置原图，开始图版创作。</p><button id="image-version-set-source" type="button">设置原图</button></div>
+            <p id="image-version-status" role="status" hidden></p>
+          </div>
+        </div>
         <aside id="image-version-detail" aria-label="图版详情" hidden></aside>
       </div>
     </section>

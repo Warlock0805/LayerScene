@@ -161,14 +161,16 @@ test('批量导入界面分别保存图版选中状态和浏览位置，关闭�
  await page.waitFor(()=>!page.$('#image-version-detail').hidden,'明确指定图版的详情已打开');
  const cardId=item=>'#image-version-node-'+item.referenceId;
  const view=page.$('#image-version-viewport');
- view.scrollTo(30,48);view.onscroll();
+ const pan=(x,y)=>({pointerId:1,button:0,target:view,clientX:x,clientY:y,preventDefault(){}});
+ view.onpointerdown(pan(140,200));view.onpointermove(pan(170,248));view.onpointerup(pan(170,248));
+ const transform=page.$('#image-version-nodes').style.transform;
  await page.click('#image-version-detail-close');
  assert.equal(page.$('#image-version-detail').hidden,true);
  const reloaded=await open(Object.fromEntries(page.location.searchParams),storage);
  await reloaded.waitFor(()=>reloaded.$(cardId(first)),'冷重开同一个原图');
  assert.equal(reloaded.$('#image-version-detail').hidden,true);
  assert.equal(reloaded.$(cardId(first)).getAttribute('aria-pressed'),'true');
- assert.deepEqual([reloaded.$('#image-version-viewport').scrollLeft,reloaded.$('#image-version-viewport').scrollTop],[30,48]);
+ assert.equal(reloaded.$('#image-version-nodes').style.transform,transform);
  const pick=async (tab,item)=>{
   const button=tab.$('#page-list').children.find(row=>row.dataset.pageId===item.pageId);
   await button.onclick();
@@ -182,5 +184,190 @@ test('批量导入界面分别保存图版选中状态和浏览位置，关闭�
  assert.equal(reloaded.$(cardId(second)),null);
  assert.equal(reloaded.$(cardId(first)).getAttribute('aria-pressed'),'true');
  assert.equal(reloaded.$('#image-version-detail').hidden,true);
- assert.deepEqual([reloaded.$('#image-version-viewport').scrollLeft,reloaded.$('#image-version-viewport').scrollTop],[30,48]);
+ assert.equal(reloaded.$('#image-version-nodes').style.transform,transform);
+});
+
+test('拖动图版时连线跟随，另一个入口重开工程后保留卡片位置',async t=>{
+ const {root,open,call}=await imageCanvasFixture(t);
+ const projectId=randomUUID(),pageId=randomUUID(),originalId=randomUUID(),childId=randomUUID();
+ const directory=join(root,projectId);
+ await mkdir(directory,{recursive:true});
+ const nodes=[
+  {id:originalId,versionId:originalId,kind:'original',name:'原图',status:'当前原图',preview:{url:'/original.png'}},
+  {id:childId,versionId:childId,kind:'candidate',name:'改图',status:'整图候选',
+   parent:{nodeId:originalId,versionId:originalId},preview:{url:'/child.png'}},
+ ];
+ await writeFile(join(directory,'project.json'),JSON.stringify({
+  schemaVersion:1,id:projectId,name:'排列图版',revision:1,components:[],versions:[],
+  pages:[{id:pageId,name:'界面',width:30,height:20,groups:[],instances:[],imageVersionCanvas:{nodes,currentOriginalId:originalId}}],
+ }));
+ const cardId='#image-version-node-'+childId;
+ const edge=page=>page.$('.image-version-edge');
+ const page=await open({projectId,pageId,view:'versions'});
+ const card=await page.waitFor(()=>page.$(cardId),'出现可移动的派生图版');
+ const start={left:card.style.left,top:card.style.top,d:edge(page).getAttribute('d')};
+ const viewport=page.$('#image-version-viewport');
+ const pointer=(x,y)=>({pointerId:1,pointerType:'mouse',button:0,clientX:x,clientY:y,
+  preventDefault(){},stopPropagation(){}});
+ card.onpointerdown(pointer(320,190));
+ viewport.onpointermove(pointer(565,253));
+ assert.equal(card.style.left,Number.parseFloat(start.left)+245+'px');
+ assert.equal(card.style.top,Number.parseFloat(start.top)+63+'px');
+ const moved=edge(page).getAttribute('d');
+ assert.notEqual(moved,start.d);
+ await viewport.onpointerup(pointer(565,253));
+ await page.idle();
+ assert.equal(page.$('#image-version-detail').hidden,true);
+
+ const reopened=await open({projectId,pageId,canvas:randomUUID(),view:'versions'});
+ const saved=await reopened.waitFor(()=>reopened.$(cardId),'Codex 侧栏出现同一图版');
+ assert.equal(saved.style.left,card.style.left);
+ assert.equal(saved.style.top,card.style.top);
+ assert.equal(edge(reopened).getAttribute('d'),moved);
+
+ const savedProject=await call('/api/projects/'+projectId);
+ const resultId=randomUUID();
+ savedProject.pages[0].imageVersionCanvas.nodes.push({
+  id:resultId,versionId:resultId,kind:'candidate',name:'下一轮结果',status:'整图候选',
+  parent:{nodeId:childId,versionId:childId},preview:{url:'/result.png'},
+ });
+ savedProject.revision++;
+ await writeFile(join(directory,'project.json'),JSON.stringify(savedProject));
+ await call('/api/projects/'+projectId+'/open',{});
+ const withResult=await open({projectId,pageId,view:'versions'});
+ const result=await withResult.waitFor(()=>withResult.$('#image-version-node-'+resultId),'出现迟到结果');
+ assert.equal(withResult.$(cardId).style.left,saved.style.left);
+ assert.equal(withResult.$(cardId).style.top,saved.style.top);
+ assert.ok(Number.parseFloat(result.style.left)>=Number.parseFloat(saved.style.left)+188);
+});
+
+test('折叠分支保留入口，重新打开工程并展开后恢复原位和直接来源',async t=>{
+ const {root,open}=await imageCanvasFixture(t);
+ const projectId=randomUUID(),pageId=randomUUID(),originalId=randomUUID(),firstId=randomUUID(),secondId=randomUUID();
+ const directory=join(root,projectId);
+ await mkdir(directory,{recursive:true});
+ const nodes=[originalId,firstId,secondId].map((id,index)=>({
+  id,versionId:id,kind:index?'candidate':'original',name:['原图','第一分支','第二分支'][index],
+  status:index?'整图候选':'当前原图',preview:{url:'/test.png'},
+  parent:index?{nodeId:originalId,versionId:originalId}:null,
+ }));
+ await writeFile(join(directory,'project.json'),JSON.stringify({
+  schemaVersion:1,id:projectId,name:'折叠分支',revision:1,components:[],versions:[],
+  pages:[{id:pageId,name:'界面',width:30,height:20,groups:[],instances:[],imageVersionCanvas:{nodes,currentOriginalId:originalId}}],
+ }));
+ const node=id=>'#image-version-node-'+id,branch='#image-version-branch-'+originalId;
+ const page=await open({projectId,pageId,view:'versions'});
+ await page.waitFor(()=>page.$(node(secondId)),'同来源的两个分支已显示');
+ const position=(tab,id)=>[tab.$(node(id)).style.left,tab.$(node(id)).style.top];
+ const first=position(page,firstId),second=position(page,secondId);
+ assert.ok(Number.parseFloat(first[0])>Number.parseFloat(position(page,originalId)[0]));
+ assert.equal(first[0],second[0]);
+ assert.notEqual(first[1],second[1]);
+ await page.click(branch);
+ assert.ok(page.$(node(originalId)));
+ assert.equal(page.$(node(firstId)),null);
+ assert.equal(page.$(node(secondId)),null);
+ assert.equal(page.$('.image-version-edge'),null);
+ assert.equal(page.$(branch).getAttribute('aria-expanded'),'false');
+ const reopened=await open({projectId,pageId,canvas:randomUUID(),view:'versions'});
+ await reopened.waitFor(()=>reopened.$(node(originalId)),'同一分支入口已重开');
+ assert.equal(reopened.$(node(secondId)),null);
+ await reopened.click(branch);
+ assert.equal(reopened.$(branch).getAttribute('aria-expanded'),'true');
+ assert.deepEqual(position(reopened,firstId),first);
+ assert.deepEqual(position(reopened,secondId),second);
+ assert.equal(reopened.document.querySelectorAll('.image-version-edge').length,2);
+ await reopened.click(node(secondId));
+ assert.match(reopened.$('.image-version-direct-source').textContent,/直接来源 · 原图/);
+});
+
+test('窄侧栏使用视口工具找到已折叠的采用版，并恢复图版视口和所选卡片',async t=>{
+ const {root,open}=await imageCanvasFixture(t);
+ const projectId=randomUUID(),pageId=randomUUID(),originalId=randomUUID(),adoptedId=randomUUID();
+ const directory=join(root,projectId);
+ await mkdir(directory,{recursive:true});
+ const nodes=[
+  {id:originalId,versionId:originalId,kind:'original',name:'当前原图',status:'当前原图',preview:{url:'/test.png'}},
+  {id:adoptedId,versionId:adoptedId,kind:'candidate',name:'采用版',status:'已采用整图',preview:{url:'/test.png'},
+   parent:{nodeId:originalId,versionId:originalId}},
+ ];
+ await writeFile(join(directory,'project.json'),JSON.stringify({
+  schemaVersion:1,id:projectId,name:'窄侧栏图版',revision:1,components:[],versions:[],
+  pages:[{id:pageId,name:'界面',width:30,height:20,groups:[],instances:[],
+   imageVersionCanvas:{nodes,currentOriginalId:originalId,adoptedNodeId:adoptedId}}],
+ }));
+ const context={projectId,pageId,canvas:randomUUID(),view:'versions'},storage=new Map();
+ const page=await open(context,storage),viewport=page.$('#image-version-viewport');
+ viewport.clientWidth=310;viewport.clientHeight=380;
+ const node=id=>'#image-version-node-'+id,branch='#image-version-branch-'+originalId;
+ await page.waitFor(()=>page.$(node(adoptedId)),'可审核采用版');
+ const surface=tab=>tab.$('#image-version-nodes').style.transform;
+ assert.ok(page.$('#image-version-fit'),'适合窗口入口可操作');
+ await page.click('#image-version-fit');
+ const fitted=Number.parseFloat(page.$('#image-version-zoom-value').textContent);
+ assert.ok(fitted>0&&fitted<70,'窄侧栏能显示同列两张卡片');
+ await page.click(branch);
+ assert.equal(page.$(node(adoptedId)),null);
+ await page.click('#image-version-locate-adopted');
+ assert.equal(page.$(node(adoptedId)).getAttribute('aria-pressed'),'true');
+ const start=surface(page);
+ const pointer=(x,y,pointerId=1)=>({pointerId,pointerType:'touch',button:0,clientX:x,clientY:y,target:viewport,
+  preventDefault(){},stopPropagation(){}});
+ viewport.onpointerdown(pointer(320,190));
+ viewport.onpointermove(pointer(365,253));
+ viewport.onpointerup(pointer(365,253));
+ assert.notEqual(surface(page),start);
+ const panned=surface(page);
+ viewport.onwheel({deltaY:-100,deltaMode:0,clientX:215,clientY:260,preventDefault(){}});
+ assert.notEqual(surface(page),panned);
+ const beforePinch=Number.parseFloat(page.$('#image-version-zoom-value').textContent);
+ viewport.onpointerdown(pointer(150,240));
+ viewport.onpointerdown(pointer(230,240,2));
+ viewport.onpointermove(pointer(280,240,2));
+ viewport.onpointerup(pointer(280,240,2));
+ viewport.onpointerup(pointer(150,240));
+ assert.ok(Number.parseFloat(page.$('#image-version-zoom-value').textContent)>beforePinch);
+ const finalView=surface(page);
+
+ const reopened=await open(context,storage);
+ await reopened.waitFor(()=>reopened.$(node(adoptedId)),'恢复定位的采用版');
+ assert.equal(reopened.$(node(adoptedId)).getAttribute('aria-pressed'),'true');
+ assert.equal(surface(reopened),finalView);
+ await reopened.click('#image-version-locate-original');
+ assert.equal(reopened.$(node(originalId)).getAttribute('aria-pressed'),'true');
+ assert.notEqual(surface(reopened),finalView);
+});
+
+test('图版画布和分层编辑各自恢复位置与选中对象',async t=>{
+ const {call,open}=await imageCanvasFixture(t);
+ const project=await call('/api/projects',{name:'双视图恢复',width:1200,height:850});
+ const projectId=project.id,pageId=project.pages[0].id,base='/api/projects/'+projectId;
+ await call(base+'/references',{pageId,name:'原图.png',role:'structure',png:solidPng(30,20),canvasAction:'append'});
+ const updated=await call(base+'/text',{pageId,name:'继续文字',content:'继续'});
+ await call(base+'/save',{expectedRevision:updated.revision});
+ const layerId=updated.pages[0].instances.at(-1).id;
+ const storage=new Map(),context={projectId,pageId,canvas:randomUUID()};
+ const page=await open({...context,view:'layers'},storage);
+ const layer='.instance[data-id="'+layerId+'"]';
+ await page.click(layer);
+ await page.click('#zoom-in');
+ const layerZoom=page.$('#zoom-label').textContent;
+ const layerViewport=page.$('#viewport');
+ layerViewport.scrollTo(65,84);layerViewport.onscroll?.();
+ await page.click('#image-version-canvas-open');
+ const graphCard=await page.waitFor(()=>page.$('.image-version-node'),'图版卡片已显示');
+ await page.click('#'+graphCard.id);
+ await page.click('#image-version-zoom-out');
+ const graphView=page.$('#image-version-nodes').style.transform;
+
+ const reopened=await open({...context,view:'versions'},storage);
+ await reopened.waitFor(()=>reopened.$('#'+graphCard.id),'图版重开后可操作');
+ assert.equal(reopened.$('#'+graphCard.id).getAttribute('aria-pressed'),'true');
+ assert.equal(reopened.$('#image-version-nodes').style.transform,graphView);
+ await reopened.click('#canvas-edit-toggle');
+ assert.match(reopened.$(layer).className,/selected/);
+ assert.equal(reopened.$('#zoom-label').textContent,layerZoom);
+ assert.deepEqual([reopened.$('#viewport').scrollLeft,reopened.$('#viewport').scrollTop],[65,84]);
+ await reopened.click('#canvas-edit-return');
+ assert.equal(reopened.$('#image-version-nodes').style.transform,graphView);
 });

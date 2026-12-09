@@ -395,11 +395,12 @@ function observationEditor(get){
  return {show,bindDrag};
 }
 
-export function initCanvasComponentObservation({address,api,visible,projectPage,assembly,labelVersion,showVersion,applyRestoration}){
+export function initCanvasComponentObservation({address,api,visible,projectPage,assembly,labelVersion,showVersion,onReuse,onReviewScope,applyRestoration}){
  const get=id=>document.getElementById(id),root=get('canvas-component-review'),trigger=get('canvas-component-observations');
  const sourceChoice=get('canvas-observation-source'),revisionChoice=get('canvas-observation-revision');
  const status=get('canvas-observation-status'),listPath=get('canvas-observation-path'),addressField=get('canvas-observation-address');
  const close=get('canvas-observation-close'),copy=get('canvas-observation-copy'),refreshButton=get('canvas-production-refresh');
+ const reuseButton=get('canvas-observation-reuse');
  const productionStatus=get('canvas-production-status'),observation=get('canvas-observation');
  const restorePanel=get('canvas-component-restoration'),restoreStatus=get('canvas-restoration-status');
  const generate=get('canvas-restoration-generate'),original=get('canvas-restoration-original');
@@ -547,6 +548,9 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   sourceChoice.disabled=!state.sources.length;
   options(revisionChoice,source?.lists.length?[['','当前修订'],...source.lists.toReversed().map(record=>[record.id,`修订 ${record.version}${record.id===current?.id?'（当前）':''}`])]:[],query().get('componentRevision'));
   revisionChoice.disabled=!source?.lists.length;
+  onReviewScope(source,list);
+  reuseButton.hidden=!source;
+  reuseButton.onclick=()=>onReuse(source,list,reuseButton);
   listPath.textContent=list?.filePath??'';
   get('canvas-observation-download').hidden=!list;
   analyze.hidden=!source;
@@ -615,9 +619,12 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
  }
  async function open(from){
   opener=from;
-  root.hidden=false;trigger.setAttribute('aria-expanded','true');shownRevision=null;
+  root.hidden=false;trigger.setAttribute('aria-expanded','true');
   close.focus();status.textContent='正在读取图片版本与组件清单…';
   const key=owner;
+  if(reading)await reading;
+  if(key!==owner||root.hidden)return;
+  shownRevision=null;
   await refresh();
   if(key!==owner||root.hidden)return;
   const source=getSource();
@@ -625,6 +632,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
  }
  function hide(){
   root.hidden=true;trigger.setAttribute('aria-expanded','false');
+  reuseButton.hidden=true;reuseButton.onclick=null;onReviewScope();
   assembly?.setScope(null);
   productionScope=null;productionReading=null;productionRuns=[];reviewedMembers=[];restoration=null;
   confirmation.show(null,null);

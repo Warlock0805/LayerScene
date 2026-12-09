@@ -211,11 +211,12 @@ $('#project-adaptation-back').onclick=()=>{
 $('#project-adaptation-open').onclick=event=>{if(!leave())event.preventDefault();};
 const projectReusePanel=$('#project-canvas-reuse'),projectReuseButton=$('#project-canvas-reuse-button');
 const projectReuseResults=$('#project-canvas-reuse-results'),projectReuseRefresh=$('#project-canvas-reuse-refresh');
+const projectReuseReturn=$('#project-canvas-reuse-close');
 let projectReuseLocation;
 function closeProjectReuse(){
+ projectReuseLocation?.opener?.setAttribute('aria-expanded','false');
  projectReuseLocation=null;
  projectReusePanel.hidden=true;
- projectReuseButton.setAttribute('aria-expanded','false');
 }
 async function refreshProjectReuse(){
  const scope=projectReuseLocation;
@@ -227,10 +228,13 @@ async function refreshProjectReuse(){
  try{
   const {records}=await rawApi('/api/canvas/project-reuse?'+new URLSearchParams({projectId:scope.projectId,pageId:scope.pageId}));
   if(projectReuseLocation!==scope)return;
-  projectReuseResults.textContent=records.length?'':'当前界面暂无已登记的复用范围。';
-  for(const {target,assets,receipt,busy,callLimit,reuseId} of records){
-   if(scope.requestId&&receipt?.requestId!==scope.requestId||scope.reuseId&&reuseId!==scope.reuseId||
-     scope.batchId&&target.batchId!==scope.batchId)continue;
+  const matching=records.filter(({target,receipt,reuseId})=>
+   (!scope.requestId||receipt?.requestId===scope.requestId)&&(!scope.reuseId||reuseId===scope.reuseId)&&
+   (!scope.batchId||target.batchId===scope.batchId)&&(!scope.sourceVersionId||
+    target.sourceVersionId===scope.sourceVersionId&&target.sourceSha256===scope.sourceSha256&&
+    (!target.revisionId||target.revisionId===scope.revisionId)&&(!scope.listSha256||target.listSha256===scope.listSha256)));
+  projectReuseResults.textContent=matching.length?'':scope.sourceVersionId?'所选图版和清单暂无已登记的复用范围。':'当前界面暂无已登记的复用范围。';
+  for(const {target,assets,receipt,busy,callLimit,reuseId} of matching){
    const row=document.createElement('p'),copy=document.createElement('button');
    const names=assets.map(asset=>asset.componentId+' '+asset.name).join('、');
    const progress=receipt?`${reuseReceiptLabels[receipt.status]} · ${receipt.requestId}`:
@@ -239,7 +243,11 @@ async function refreshProjectReuse(){
    copy.type='button';
    copy.textContent='复制打开指令';
    copy.onclick=async()=>{
-    const instruction=`@叠境 打开此界面的复用确认。工程画布 ${workspaceAddress.href} 批次 ${target.batchId}${reuseId?' 复用范围 '+reuseId:''}`;
+    const url=new URL(workspaceAddress);
+    for(const key of canvasObservationParams)url.searchParams.delete(key);
+    url.searchParams.set('componentSource',target.sourceVersionId);
+    if(target.revisionId)url.searchParams.set('componentRevision',target.revisionId);
+    const instruction=`@叠境 打开此界面的复用确认。工程画布 ${url.href} 批次 ${target.batchId}${reuseId?' 复用范围 '+reuseId:''}`;
     try{
      await navigator.clipboard.writeText(instruction);
      copy.textContent='已复制到剪贴板';
@@ -250,7 +258,15 @@ async function refreshProjectReuse(){
     }
    };
    row.append(copy);
-   projectReuseResults.append(row);
+   const details=document.createElement('details'),summary=document.createElement('summary'),basis=document.createElement('p'),list=document.createElement('ul');
+   summary.textContent='来源和摘要';
+   basis.textContent=`原批次 ${target.batchId} · 原清单 ${target.listEntryId}`;
+   for(const [label,sha256] of [['图版',target.sourceSha256],['清单',target.listSha256],...assets.map(asset=>[`${asset.componentId} ${asset.name}`,asset.sha256])]){
+    const item=document.createElement('li'),value=document.createElement('code');
+    item.textContent=label+' ';value.textContent=sha256;item.append(value);list.append(item);
+   }
+   details.append(summary,basis,list);
+   projectReuseResults.append(row,details);
   }
  }catch(error){if(projectReuseLocation===scope)projectReuseResults.textContent=error.message;}
  finally{
@@ -258,15 +274,22 @@ async function refreshProjectReuse(){
   if(projectReuseLocation===scope)projectReuseRefresh.disabled=false;
  }
 }
-projectReuseButton.onclick=()=>{
- if(projectReuseLocation){closeProjectReuse();return;}
- projectReuseLocation={projectId:project.id,pageId:currentPage().id};
+function openProjectReuse(scope,opener){
+ if(projectReuseLocation?.opener===opener&&opener){closeProjectReuse();return;}
+ closeProjectReuse();
+ projectReuseLocation={projectId:project.id,pageId:currentPage().id,...scope,opener};
  projectReusePanel.hidden=false;
- projectReuseButton.setAttribute('aria-expanded','true');
+ opener?.setAttribute('aria-expanded','true');
+ projectReuseReturn.textContent=scope.sourceVersionId?'返回组件观察':'返回画布';
+ projectReuseReturn.focus();
  return refreshProjectReuse();
-};
+}
+projectReuseButton.onclick=()=>openProjectReuse({},projectReuseButton);
 projectReuseRefresh.onclick=refreshProjectReuse;
-$('#project-canvas-reuse-close').onclick=()=>{closeProjectReuse();projectReuseButton.focus();};
+projectReuseReturn.onclick=()=>{
+ const opener=projectReuseLocation?.opener??$('#canvas-current-action');
+ closeProjectReuse();opener.focus();
+};
 function rememberActivePage(){
  if(!canvasAddress)localStorage.setItem(`layerscene-page-${project.id}`,currentPage().id);
 }
@@ -302,8 +325,16 @@ const canvasObservation=initCanvasComponentObservation({address:workspaceAddress
  },
  showVersion(source){
   const adopted=adoptedCanvasVersion(currentPage());
-  if(adopted?.sourceId===source.id&&adopted.sha256===source.sha256&&canvasVersionState(currentPage()).kind!=='adopted')
+  if(adopted?.sourceId===source.id&&adopted.sha256===source.sha256&&(canvasVersionView?.kind!=='adopted'||canvasEditing))
    setCanvasVersion({kind:'adopted'});
+ },
+ onReuse(source,list,opener){
+  return openProjectReuse({sourceVersionId:source.id,sourceSha256:source.sha256,revisionId:list?.id,listSha256:list?.listSha256},opener);
+ },
+ onReviewScope(source,list){
+  const scope=projectReuseLocation;
+  if(scope?.sourceVersionId&&(source?.id!==scope.sourceVersionId||source?.sha256!==scope.sourceSha256||
+    list?.id!==scope.revisionId||list?.listSha256!==scope.listSha256))closeProjectReuse();
  },
  async applyRestoration(action,input){
   if(pending||dragging||inlineEditor||candidatePreview)throw new Error('请完成当前画布编辑后再打开分层稿。');
@@ -1194,7 +1225,7 @@ function renderCanvasStep(page){
  let label,runAction;
  if(candidate?.pendingReview){
   label='审核这版';runAction=()=>projectScreenReview.openCandidate(candidate);
- }else if(pendingVersions.length){
+ }else if(pendingVersions.length&&!(adopted&&candidate)){
   label='查看待审核图版';runAction=()=>{
    if(pendingVersions.length===1){
     const {id,sha256}=pendingVersions[0];setCanvasVersion({kind:'candidate',id,sha256});
@@ -2023,11 +2054,7 @@ const recoveryPanel=initTaskRecovery({
   if(!project.pages.some(page=>page.id===target.pageId))return;
   showStylePage(target.pageId);
   closePanel(false);
-  projectReuseLocation={projectId:project.id,pageId:target.pageId,batchId:target.batchId,requestId:receipt?.requestId,reuseId};
-  projectReusePanel.hidden=false;
-  projectReuseButton.setAttribute('aria-expanded','true');
-  projectReuseRefresh.focus();
-  return refreshProjectReuse();
+  return openProjectReuse({batchId:target.batchId,requestId:receipt?.requestId,reuseId});
  },
  onTask:task=>{
   if(task.pageId&&project.pages.some(page=>page.id===task.pageId))showStylePage(task.pageId);

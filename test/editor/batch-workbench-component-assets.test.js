@@ -212,6 +212,20 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  const view=await f.ok(legacy+'?'+new URLSearchParams(scope));
  assert.deepEqual(view.assets.map(({componentId,sha256})=>[componentId,sha256]),componentIds.map(id=>[id,sha(png)]));
  assert.equal(view.target.revisionId,revisionId);
+ assert.equal(editor.$('#canvas-observation-reuse').hidden,false);
+ await editor.click('#canvas-observation-reuse');
+ const pendingView=editor.$('#project-canvas-reuse-results');
+ assert.match(pendingView.children[0].textContent,/C02 返回图标.*C03 确认图标.*新增生图 0 次.*待确认/);
+ assert.ok(pendingView.querySelectorAll('code').some(node=>node.textContent.includes(sha(png))));
+ assert.ok(pendingView.querySelectorAll('code').some(node=>node.textContent.includes(sha(list))));
+ assert.ok(pendingView.querySelectorAll('code').some(node=>node.textContent.includes(prepared.source.sha256)));
+ const copy=pendingView.querySelectorAll('button').find(button=>button.textContent==='复制打开指令');
+ await copy.onclick();
+ const instruction=pendingView.querySelector('input').value;
+ assert.ok(instruction.includes(reuseId));
+ assert.equal(new URL(instruction.split(' ')[2]).searchParams.get('componentRevision'),revisionId);
+ await editor.click('#project-canvas-reuse-close');
+ assert.equal(editor.document.activeElement.id,'canvas-observation-reuse');
  const config=join(f.root,'project-reuse-plugin.json');
  await writeFile(config,JSON.stringify({origin:f.origin,mode:'canvas'}));
  const {stdout}=await exec(process.execPath,[pluginEntry,'--canvas-config',config,'--call',JSON.stringify({
@@ -244,6 +258,12 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  const receiptText=newEditor.$('#project-canvas-reuse-results').children[0].textContent;
  assert.ok(receiptText.includes(requestId));
  assert.match(receiptText,/新增生图 0 次.*已复用/);
+ await newEditor.click('#project-canvas-reuse-close');
+ await newEditor.click('#canvas-component-observations');
+ await newEditor.click('#canvas-observation-reuse');
+ assert.equal(newEditor.$('#project-canvas-reuse-results').children[0].textContent,receiptText);
+ await newEditor.click('#project-canvas-reuse-refresh');
+ assert.equal(newEditor.$('#project-canvas-reuse-results').children[0].textContent,receiptText);
  assert.equal((await f.ok(chat)).requests.length,1);
  const target={projectId,pageId,sourceVersionId,componentRevision:revisionId};
  const restoration='/api/canvas/component-restoration',reviewUrl=restoration+'/state?'+new URLSearchParams(target);

@@ -101,7 +101,7 @@ test('已导入界面可单独调整画布，自定义追加图层时可取消�
  };
  await choose();await page.key('Escape');
  assert.equal($('#image-import-options').hidden,true);
- assert.equal(page.document.activeElement?.id,'page-import-image');
+ assert.equal(page.document.activeElement?.id,'workspace-import-image');
  assert.equal((await f.call(f.base)).pages[0].instances.length,1);
  await choose();
  $('#image-size-layer-mode').value='custom';$('#image-size-layer-mode').onchange();

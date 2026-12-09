@@ -117,7 +117,9 @@ async function fixture(t,sample){
 }
 
 function observePage(){
- const measurements={requests:[],frames:[],thumbnailLoads:{},saveResult:null};
+ if(window.imageVersionPerformance)return;
+ performance.setResourceTimingBufferSize(2048);
+ const measurements={requests:[],frames:[],thumbnailLoads:{},saveResult:null,installedAt:performance.now()};
  window.imageVersionPerformance=measurements;
  document.addEventListener('load',event=>{
   const image=event.target;
@@ -138,6 +140,20 @@ function observePage(){
    return response;
   });
  };
+}
+
+function readBrowserMeasurements(){
+ const measurements=window.imageVersionPerformance;
+ if(!measurements)throw new Error('当前文档的图版性能探针尚未初始化');
+ const archived=performance.getEntriesByType('resource').filter(entry=>entry.initiatorType==='fetch'&&
+  entry.startTime<measurements.installedAt&&entry.name.startsWith(location.origin+'/api/')).flatMap(entry=>{
+  const path=new URL(entry.name).pathname;
+  if(!path.includes('/image-version-canvas'))return [];
+  // 早于探针的缩略图合成请求来自 fetch，卡片的缩略图 GET 由 img 加载。
+  const method=path.endsWith('/thumbnail')?'POST':'GET';
+  return [{path,method,status:entry.responseStatus||undefined,startedAt:entry.startTime,headersAt:entry.responseStart}];
+ });
+ return {...measurements,requests:[...archived,...measurements.requests]};
 }
 
 function monitorFrames(){
@@ -177,8 +193,9 @@ function currentImage(selector,expectedPath){
  const image=document.querySelector(selector);
  if(!image?.complete||!image.naturalWidth||image.hidden)return null;
  if(expectedPath&&new URL(image.currentSrc||image.src).pathname!==expectedPath)return null;
- const loadedAt=expectedPath?window.imageVersionPerformance.thumbnailLoads[expectedPath]:null;
- return {readyAt:loadedAt??performance.now(),width:image.naturalWidth,height:image.naturalHeight};
+ const loadedAt=expectedPath?window.imageVersionPerformance?.thumbnailLoads[expectedPath]:null;
+ return {readyAt:loadedAt??performance.now(),clock:loadedAt===undefined||loadedAt===null?'DOM 就绪轮询':'图片加载事件',
+  width:image.naturalWidth,height:image.naturalHeight};
 }
 
 function browserState(){
@@ -383,25 +400,32 @@ for(const sample of cases){
    const version=await step('读取 Edge 版本',()=>browser.call('Browser.getVersion'));
    const width=1440,height=920,main=card(f.nodeId),thumbnail=main+' img';
    await step('配置窗口及计时监听',async()=>{
+    await browser.call('Page.enable');
     await browser.call('Page.bringToFront');
     await browser.call('Emulation.setDeviceMetricsOverride',{width,height,screenWidth:width,screenHeight:height,deviceScaleFactor:1,mobile:false});
-    await browser.call('Page.addScriptToEvaluateOnNewDocument',{source:'('+observePage.toString()+')()'});
+    const probe=await browser.call('Page.addScriptToEvaluateOnNewDocument',{source:'('+observePage.toString()+')()'});
+    assert.ok(probe.identifier,'Edge 应登记新文档计时探针');
    });
    async function openCanvas(label){
     const url=addressFor(f);
     await step(label,async()=>{
      const result=await browser.call('Page.navigate',{url});
      assert.equal(result.errorText,undefined);
-     await browser.wait('目标地址的图版可见','location.href==='+JSON.stringify(url)+'&&'+visible(main));
+     const address='location.href==='+JSON.stringify(url);
+     await browser.wait('目标文档已加载',address+'&&document.readyState!=="loading"');
+     await browser.within(observePage);
+     await browser.wait('目标地址的图版可见',address+'&&'+visible(main));
      await press(browser,'#image-version-locate-original');
     },18000);
    }
    await openCanvas('打开并定位当前分层图版');
    const initialThumbnail=f.path(f.nodeId,f.node.versionId)+'/thumbnail';
    const cold=await step('冷缩略图完成解码',()=>browser.image(thumbnail,initialThumbnail),20000);
-   const coldRequests=await browser.evaluate('window.imageVersionPerformance.requests');
+   const {requests:coldRequests}=await browser.within(readBrowserMeasurements);
    const coldPath=coldRequests.find(item=>item.path===initialThumbnail&&item.method==='POST');
-   assert.ok(coldPath?.status===200,'冷缩略图应经过真实合成并写入缓存');
+   assert.ok(coldPath&&(coldPath.status===undefined||coldPath.status===200),'冷缩略图应经过真实合成');
+   const initial=(await f.ok(f.route)).nodes.find(node=>node.id===f.nodeId);
+   assert.equal(initial.preview.thumbnailUrl,initialThumbnail,'冷缩略图已落盘供工程重开');
 
    await step('从顶部进入分层编辑',async()=>{
     await press(browser,'#image-version-edit-layers');
@@ -452,7 +476,8 @@ for(const sample of cases){
     const painted=await browser.image(thumbnail,sourcePath);
     const pixels=await browser.within(samplePixels,thumbnail);
     assertPixels(pixels,320,180);
-    const measurements=await browser.evaluate('imageVersionPerformance.recordFrames=false;imageVersionPerformance');
+    await browser.evaluate('imageVersionPerformance.recordFrames=false');
+    const measurements=await browser.within(readBrowserMeasurements);
     return {painted,pixels,measurements};
    },24000);
    const {painted,pixels:thumbEvidence,measurements:browserData}=latestPreview;
@@ -483,7 +508,7 @@ for(const sample of cases){
 
    await openCanvas('新地址重开同一工程');
    const cache=await step('读取落盘缩略图缓存',()=>browser.image(thumbnail,sourcePath),20000);
-   const cacheRead=await browser.evaluate('imageVersionPerformance.requests');
+   const {requests:cacheRead}=await browser.within(readBrowserMeasurements);
    assert.equal(cacheRead.some(item=>item.path===sourcePath&&item.method==='POST'),false,'重开应读取已存缩略图');
    assert.equal(cacheRead.some(item=>item.path===latestRoute+'/layers'),false,'读取已存缩略图无需打开布局');
    const visibleAssets=new Set(f.snapshot.assets.map(asset=>asset.url));
@@ -503,6 +528,7 @@ for(const sample of cases){
     latestThumbnailAfterSaveMs:rounded(painted.readyAt-last.startedAt),
     cachedThumbnailAfterNavigationMs:rounded(cache.readyAt),
     coldThumbnailAfterLayoutRequestMs:coldLayout?rounded(cold.readyAt-coldLayout.startedAt):null,
+    thumbnailReadinessClocks:{cold:cold.clock,latest:painted.clock,cached:cache.clock},
     initialAssetReads:assetReads(coldRequests),cachedAssetReads:assetReads(cacheRead),
     postSaveThumbnailWrites:writes.map(item=>({status:item.status,latest:item.path===sourcePath})),
     gestures:{pan:gestureTiming(gestures.pan),zoom:gestureTiming(gestures.zoom),previewPendingAtGesture:pendingAtGesture},

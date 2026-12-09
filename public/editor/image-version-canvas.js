@@ -566,7 +566,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
    if(!graph.nodes.some(node=>node.id===selectedId)){selectedId=null;detailOpen=false;}
    draw();
    status.hidden=true;
-   if(intended&&selectedId!==intended)locateVersion(intended,{openDetail:true,focus:false});
+   if(intended&&(selectedId!==intended||owner.expandNodeDetail&&!detailOpen))locateVersion(intended,{openDetail:true,focus:false});
    if(owner.editNode&&nodeId){
     owner.editNode=false;
     const target=nodeTarget(nodeId);
@@ -581,7 +581,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
   }
  }
 
- function render(project,page,{visible,nodeId,editNode}){
+ function render(project,page,{visible,nodeId,editNode,expandNodeDetail}){
   if(!visible){
    if(!root.hidden&&owner){
     drag=null;delete viewport.dataset.dragging;
@@ -592,7 +592,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
   const key=['layerscene-image-version-view',scope,project.id,page.id].join(':');
   if(owner?.key!==key){
    remember();
-   owner={key,projectId:project.id,pageId:page.id,nodeId,routeNodeId:nodeId,editNode,revision:null};
+   owner={key,projectId:project.id,pageId:page.id,nodeId,routeNodeId:nodeId,editNode,expandNodeDetail,revision:null};
    try{position=JSON.parse(localStorage.getItem(key));}catch{position=null;}
    graph=null;selectedId=null;detailOpen=false;drag=null;
    view={...imageVersionDefaultView};revealed=new Set();

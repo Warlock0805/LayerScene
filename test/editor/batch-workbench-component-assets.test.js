@@ -603,11 +603,11 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  t.after(()=>reopenedEditor.dispose());
  assert.equal(reopenedEditor.$('#canvas-version').textContent,'分层还原稿');
  assert.equal(reopenedEditor.$('#canvas-layer-tools').hidden,false);
- assert.equal(reopenedEditor.$('#layer-properties').hidden,true);
+ assert.equal(reopenedEditor.$('#layer-properties').hidden,false);
+ assert.match(reopenedEditor.$('.instance[data-id="'+ordinaryId+'"]').className,/\bselected\b/);
  const reopenedImage=reopenedEditor.$('.instance[data-id="'+imageLayers[0].id+'"]');
  assert.equal(reopenedImage.style.left,'7px');
  assert.equal(reopenedImage.style.width,'12px');
- await reopenedEditor.click('.instance[data-id="'+ordinaryId+'"]');
  assert.equal(reopenedEditor.$('#text-form').elements.content.value,'准备进入战斗');
  const originalConfirmation=await f.ok(legacy+'/confirm',oldClientScope);
  assert.ok(originalConfirmation.dispatch);

@@ -15,6 +15,8 @@ export const canvasOpenTool={
   projectName:{type:'string',minLength:1,maxLength:120,description:'用户明确指定的完整叠境工程名称'},
   pageId:{type:'string',pattern:idPattern,description:'该工程内用户明确指定的界面标识'},
   pageName:{type:'string',minLength:1,maxLength:120,description:'该工程内用户明确指定的完整界面名称'},
+  view:{type:'string',enum:['layers','versions'],description:'用户明确要求编辑分层或查看图版时指定'},
+  nodeId:{type:'string',pattern:idPattern,description:'已核对并明确指定的图版节点标识'},
   materialPurpose:{type:'string',enum:['import','restyle'],description:'聊天已明确用途但尚未选素材路径时，直接进入素材选择'},
   currentCanvasUrl:{type:'string',description:'宿主实际显示的当前聊天右侧叠境画布完整地址'},
   recentCanvasUrl:{type:'string',description:'可从当前聊天的实际打开记录核实的最近叠境画布完整地址'}
@@ -28,20 +30,27 @@ function verifiedAddress(origin,value,allowResume=false){
 }
 
 export async function openCanvas(origin,args,api){
- const {projectId,projectName,pageId,pageName,currentCanvasUrl,recentCanvasUrl,materialPurpose}=args;
+ const {projectId,projectName,pageId,pageName,currentCanvasUrl,recentCanvasUrl,materialPurpose,view,nodeId}=args;
+ const explicitProject=projectId||projectName,explicitView=view!==undefined||nodeId!==undefined;
  if(Object.keys(args).some(key=>!Object.hasOwn(canvasOpenTool.inputSchema.properties,key))||
   materialPurpose!==undefined&&!canvasOpenTool.inputSchema.properties.materialPurpose.enum.includes(materialPurpose)||
-  [projectId,pageId].some(value=>value!==undefined&&!validId(value))||
+  view!==undefined&&!canvasOpenTool.inputSchema.properties.view.enum.includes(view)||
+  [projectId,pageId,nodeId].some(value=>value!==undefined&&!validId(value))||
   [projectName,pageName].some(value=>value!==undefined&&!validName(value))||
   projectId&&projectName||pageId&&pageName||(pageId||pageName)&&!(projectId||projectName)){
   throw new Error('请提供明确的叠境工程及其界面。每项请选择标识或完整名称。');
  }
  await ensureCanvasEditor(origin);
  const current=verifiedAddress(origin,currentCanvasUrl),recent=verifiedAddress(origin,recentCanvasUrl,true);
- if(!(projectId||projectName)&&current&&!materialPurpose)return {url:current.href};
+ if(!explicitProject&&!materialPurpose&&!explicitView){
+  if(current)return {url:current.href};
+  const focused=recent?.searchParams.get('view')==='layers'||
+   ['nodeId','componentSource','deliveryReceipt','restorationItem','screenReview'].some(key=>recent?.searchParams.has(key));
+  if(focused)return {url:recent.href};
+ }
  const url=new URL(origin);
  url.searchParams.set('canvas',(current??recent)?.searchParams.get('canvas')??randomUUID());
- if(projectId||projectName){
+ if(explicitProject){
   let id=projectId;
   if(projectName){
    const matches=(await api('/api/projects')).filter(project=>project.name===projectName.trim());
@@ -58,9 +67,20 @@ export async function openCanvas(origin,args,api){
   url.searchParams.set('projectId',current.searchParams.get('projectId'));
   if(current.searchParams.has('pageId'))url.searchParams.set('pageId',current.searchParams.get('pageId'));
  }else if(recent?.searchParams.has('projectId')){
-  url.searchParams.set('resume','1');
+  if(!explicitView)url.searchParams.set('resume','1');
   url.searchParams.set('projectId',recent.searchParams.get('projectId'));
   if(recent.searchParams.has('pageId'))url.searchParams.set('pageId',recent.searchParams.get('pageId'));
+ }
+ if(explicitView){
+  const id=url.searchParams.get('projectId'),page=url.searchParams.get('pageId');
+  const selected=nodeId??(!explicitProject?(current??recent)?.searchParams.get('nodeId'):null);
+  if(!id||selected&&!page)throw new Error('请先核对指定图版或分层所属的工程界面。');
+  if(selected){
+   const graph=await api('/api/projects/'+id+'/pages/'+page+'/image-version-canvas');
+   if(!graph.nodes.some(node=>node.id===selected))throw new Error('在该界面中找不到指定图版。');
+   url.searchParams.set('nodeId',selected);
+  }
+  if(view)url.searchParams.set('view',view);
  }
  if(materialPurpose)url.searchParams.set('materialPurpose',materialPurpose);
  return {url:url.href};

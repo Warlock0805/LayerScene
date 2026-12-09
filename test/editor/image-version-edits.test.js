@@ -168,17 +168,102 @@ test('从图版详情提交整图后可切页，冷重开仍可核对原任务�
 });
 
 
+test('从默认图版画布连续改图、局部重绘和另存分层，备份副本保留各自的来源和回执',async t=>{
+ const f=await fixture(t),{projectId,pageId,nodeId:originalId}=f.target;
+ const address=new URL(f.origin);
+ address.search=new URLSearchParams({projectId,pageId});
+ const layeredPng=solidPng(30,20,98);
+ const editor=await openEditorPage({origin:address.href,previewPng:layeredPng.toString('base64')});
+ t.after(()=>editor.dispose());
+ const card=id=>'#image-version-node-'+id;
+ const select=id=>editor.click(card(id));
+ const submit=async(id,mode,instructions,expected)=>{
+  await editor.waitFor(()=>editor.$(card(id)),'来源节点已显示');
+  await select(id);
+  await editor.click('#image-version-edit-'+mode);
+  const image=editor.$('#image-version-edit-source');
+  assert.deepEqual(await f.ok(image.src),expected);
+  if(mode==='region'){
+   const map=editor.$('#image-version-edit-region-map');
+   image.getBoundingClientRect=()=>({left:0,top:0,width:30,height:20});
+   const point=(clientX,clientY)=>({clientX,clientY,button:0,pointerId:1,preventDefault(){}});
+   map.onpointerdown(point(2,3));map.onpointermove(point(11,15));map.onpointerup(point(11,15));
+  }
+  editor.$('#image-version-edit-instructions').value=instructions;
+  await editor.click('#image-version-edit-submit');
+  const {requestId}=(await f.graph()).requests.find(task=>task.instructions===instructions);
+  const route=f.route+'/'+requestId,attemptId=randomUUID();
+  const request=await f.ok(route);
+  assert.deepEqual(await f.ok(request.input.url),expected);
+  assert.equal(request.source.nodeId,id);
+  return {request,route,attemptId};
+ };
+ const finish=async({route,attemptId},bytes,name)=>{
+  const resultPath=join(f.root,name);
+  await writeFile(resultPath,bytes);
+  await f.ok(route+'/begin',{attemptId});
+  const {attempts}=await f.ok(route+'/sync',{attemptId,status:'completed',resultPath});
+  const id=attempts[0].result.nodeId;
+  await editor.poll();
+  await editor.waitFor(()=>editor.$(card(id)),'图版画布收到同一任务的结果');
+  return id;
+ };
+ const full=await submit(originalId,'whole','更换宝箱色调',f.png);
+ const fullPng=solidPng(30,20,64);
+ const fullId=await finish(full,fullPng,'整图修改.png');
+ const local=await submit(fullId,'region','调整边框内的装饰',fullPng);
+ assert.deepEqual(local.request.region,{x:2,y:3,width:9,height:12});
+ const localId=await finish(local,solidPng(30,20,172),'局部重绘.png');
+ await select(localId);
+ await editor.click('#image-version-open-layered-node');
+ await editor.waitFor(()=>!editor.$('#node-layer-add-text').disabled,'局部重绘后继可编辑分层');
+ await editor.click('#node-layer-add-text');
+ const input=editor.$('#node-layer-text');
+ input.value='阶段成果';input.oninput();
+ await editor.click('#node-layer-branch');
+ const branch=(await f.graph()).nodes.find(node=>node.kind==='layered'&&node.parent?.nodeId===localId);
+ assert.ok(branch);
+ assert.equal(editor.$(card(branch.id)).getAttribute('aria-pressed'),'true');
+ const fromLayers=await submit(branch.id,'whole','按阶段分层稿继续改图',layeredPng);
+ assert.equal(fromLayers.request.source.versionId,branch.versionId);
+ await finish(fromLayers,solidPng(30,20,203),'分层预览的后继.png');
+ await f.ok(f.base+'/image-version-canvas/layout',{nodeId:branch.id,position:{x:840,y:160}});
+
+ const archive=await f.ok('/api/projects/'+projectId+'/backup',{});
+ const {project}=await f.ok('/api/project-import',{archive});
+ assert.notEqual(project.id,projectId);
+ const copiedAddress=new URL(f.origin);
+ copiedAddress.search=new URLSearchParams({projectId:project.id,pageId});
+ const reopened=await openEditorPage({origin:copiedAddress.href});
+ t.after(()=>reopened.dispose());
+ await reopened.waitFor(()=>reopened.$(card(branch.id)),'备份副本默认打开同一图版及位置');
+ const copyRoute='/api/projects/'+project.id+'/pages/'+pageId;
+ const graph=await f.ok(copyRoute+'/image-version-canvas');
+ assert.deepEqual(graph.layout[branch.id].position,{x:840,y:160});
+ for(const [parent,child] of [[originalId,fullId],[fullId,localId],[localId,branch.id]]){
+  assert.equal(graph.nodes.find(node=>node.id===child).parent.nodeId,parent);
+  assert.ok(reopened.document.querySelectorAll('.image-version-edge').some(edge=>edge.dataset.parentId===parent&&edge.dataset.childId===child));
+ }
+ const restored=await f.ok(copyRoute+'/image-edits/'+fromLayers.request.requestId);
+ assert.equal(restored.archived,true);
+ assert.deepEqual(await f.ok(restored.input.url),layeredPng);
+ await reopened.click(card(branch.id));
+ await reopened.click('#image-version-open-layered-node');
+ await reopened.waitFor(()=>reopened.$('#node-layer-text').value==='阶段成果','恢复副本可编辑原分层稿文字');
+});
+
 test('Codex 工具沿画布原请求读取同一图版并产生可核对的原执行回执',async t=>{
  const f=await fixture(t),request=await f.ok(f.route,f.request);
  const canvas=new URL(f.origin),config=join(f.root,'codex-canvas.json');
  canvas.search=new URLSearchParams({canvas:randomUUID(),...f.target,view:'versions'});
  await writeFile(config,JSON.stringify({origin:f.origin,mode:'canvas'}));
- const plugin=async args=>{
+ const invoke=async (name,args)=>{
   const script=fileURLToPath(new URL('../../plugins/layerscene/server.mjs',import.meta.url));
   const {stdout}=await runFile(process.execPath,[script,'--canvas-config',config,'--call',
-   JSON.stringify({name:'layerscene_image_version_edit',arguments:{canvasUrl:canvas.href,requestId:request.requestId,...args}})],{windowsHide:true});
+   JSON.stringify({name,arguments:args})],{windowsHide:true});
   return JSON.parse(stdout);
  };
+ const plugin=args=>invoke('layerscene_image_version_edit',{canvasUrl:canvas.href,requestId:request.requestId,...args});
  const read=await plugin({action:'read'});
  assert.deepEqual(read.source,request.source);
  assert.equal(read.instructions,f.request.instructions);
@@ -194,6 +279,28 @@ test('Codex 工具沿画布原请求读取同一图版并产生可核对的原�
  assert.equal(synced.status,'completed');
  assert.deepEqual(await f.ok(synced.attempts[0].result.raw.url),result);
  assert.equal(new URL(synced.originalTaskUrl).searchParams.get('imageEdit'),request.requestId);
+ const continued=await invoke('layerscene_open_canvas',{currentCanvasUrl:synced.originalTaskUrl});
+ assert.equal(continued.url,synced.originalTaskUrl);
+ const recovered=await invoke('layerscene_open_canvas',{recentCanvasUrl:synced.originalTaskUrl});
+ assert.equal(recovered.url,synced.originalTaskUrl);
+ const editor=await openEditorPage({origin:continued.url});
+ t.after(()=>editor.dispose());
+ const task=await editor.waitFor(()=>editor.$('#image-version-edit-task-'+request.requestId),'来源节点显示指定的原请求');
+ assert.equal(task.open,true);
+ await editor.click('#image-version-edit-read-'+request.requestId);
+ assert.ok(editor.$('#image-version-edit-task-'+request.requestId)
+  .querySelectorAll('p').some(p=>p.textContent.includes(request.source.versionId)));
+ const explicit=await invoke('layerscene_open_canvas',{
+  projectId:f.target.projectId,pageId:f.target.pageId,nodeId:f.target.nodeId,view:'layers',
+ });
+ const layers=await openEditorPage({origin:explicit.url});
+ t.after(()=>layers.dispose());
+ await layers.waitFor(()=>layers.$('#node-layer-editor').open&&layers.$('#node-layer-add-text').disabled===false,
+  'Codex 直达指定节点的分层编辑');
+ assert.match(layers.$('#node-layer-title').textContent,/奖励原图/);
+ await assert.rejects(invoke('layerscene_open_canvas',{
+  projectId:f.target.projectId,pageId:f.target.pageId,nodeId:randomUUID(),
+ }),/在该界面中找不到/);
 });
 
 test('局部重绘原请求冻结已确认的原图像素选区',async t=>{

@@ -50,17 +50,12 @@ test('独立网页和 Codex 画布都打开指定界面的原图，可进入分�
  });
 
  for(const context of [{},{canvas:randomUUID()}]){
-  const storage=new Map();
+  const oldModeKey=['layerscene-version-view',context.canvas??'browser',projectId,pageId].join(':');
+  const storage=new Map([[oldModeKey,JSON.stringify({showImageVersions:false,canvasEditing:false,canvasVersionView:null})]]);
   const page=await open({projectId,pageId,...context},storage);
   await page.waitFor(()=>!page.$('#editor').hidden,'工程已打开');
-  assert.equal(page.$('#image-version-canvas').hidden,true);
-  assert.equal(page.$('#image-version-canvas-open').hidden,false);
-  await page.click('#canvas-edit-toggle');
-  assert.equal(page.$('#canvas-layer-tools').hidden,false);
-  await page.click('#canvas-edit-return');
+  assert.equal(page.$('#image-version-canvas').hidden,false);
   assert.equal(page.$('#canvas-layer-tools').hidden,true);
-  assert.equal(page.$('#image-version-canvas').hidden,true);
-  await page.click('#image-version-canvas-open');
   await page.waitFor(()=>page.$('#image-version-nodes').querySelector('.image-version-node'), '出现已登记的原图');
   assert.equal(page.$('#project-title').textContent,project.name);
   assert.equal(page.$('#image-version-canvas').hidden,false);
@@ -80,6 +75,20 @@ test('独立网页和 Codex 画布都打开指定界面的原图，可进入分�
   await reopened.waitFor(()=>reopened.$('#'+original.id),'重开恢复已选图版视图');
   assert.equal(reopened.$('#image-version-canvas').hidden,false);
   assert.equal(reopened.$('#'+original.id).getAttribute('aria-pressed'),'true');
+
+  const layers=await open({projectId,pageId,...context,view:'layers'},storage);
+  assert.equal(layers.$('#image-version-canvas').hidden,true);
+  assert.equal(layers.$('#canvas-layer-tools').hidden,false);
+  await layers.click('#canvas-edit-return');
+  assert.equal(layers.$('#image-version-canvas').hidden,false);
+
+  const nodeEditor=await open({projectId,pageId,...context,view:'layers',nodeId:original.dataset.nodeId},storage);
+  await nodeEditor.waitFor(()=>nodeEditor.$('#node-layer-add-text').disabled===false&&nodeEditor.$('#node-layer-editor').open,
+   '直接编辑指定原图的分层');
+  await nodeEditor.click('#node-layer-return');
+  assert.equal(nodeEditor.$('#image-version-canvas').hidden,false);
+  assert.equal(nodeEditor.location.searchParams.has('view'),false);
+  assert.equal(nodeEditor.$('#'+original.id).getAttribute('aria-pressed'),'true');
  }
 });
 
@@ -125,7 +134,6 @@ test('在空白画布设置一张图后可以审核原图节点',async t=>{
  const {call,open,readImage}=await imageCanvasFixture(t);
  const project=await call('/api/projects',{name:'空白工程',width:30,height:20});
  const page=await open({projectId:project.id,pageId:project.pages[0].id});
- await page.click('#image-version-canvas-open');
  await page.waitFor(()=>!page.$('#image-version-empty').hidden,'设置原图入口已就绪');
  let opened=false;
  const picker=page.$('#page-source-file');

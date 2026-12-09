@@ -271,7 +271,7 @@ test('外部改件后永久清理保留旧还原稿独有的素材，未使用�
 });
 
 test('采用还原稿的工程原页直接显示画幅切换、外部改件和返回画布',async t=>{
- const {origin,pageId,project}=await fixture(t),address=new URL(origin);
+ const {origin,pageId,project,ok,base}=await fixture(t),address=new URL(origin);
  address.search=new URLSearchParams({canvas:randomUUID(),projectId:project.id,pageId});
  const page=await openEditorPage({origin:address.href,projectId:project.id,previewPng:solidPng(8,8).toString('base64')});
  t.after(()=>page.dispose());
@@ -286,6 +286,19 @@ test('采用还原稿的工程原页直接显示画幅切换、外部改件和�
  await page.click('#project-adaptation-back');
  assert.equal(page.$('#project-adaptation').hidden,true);
  assert.equal(page.document.querySelectorAll('.instance').length,3);
+ await page.click('#canvas-version-edit');
+ const layer=project.pages[0].instances[0];
+ await page.click('.instance[data-id="'+layer.id+'"]');
+ const form=page.$('#properties-form');
+ form.elements.width.value='57.6';
+ form.elements.height.value='50.4';
+ await form.onsubmit({target:form,preventDefault(){}});
+ await page.idle();
+ assert.equal(page.$('.instance[data-id="'+layer.id+'"]').style.width,'58px');
+ assert.equal(page.$('.instance[data-id="'+layer.id+'"]').style.height,'50px');
+ await page.click('#save-button');
+ const reopened=(await ok(base+'/open',{})).pages[0].instances.find(instance=>instance.id===layer.id);
+ assert.deepEqual([reopened.x,reopened.y,reopened.width,reopened.height],[25,15,58,50]);
 });
 
 test('三画幅实际合成凭据绑定保存版次和安全区，编辑后旧确认仍可打开',async t=>{

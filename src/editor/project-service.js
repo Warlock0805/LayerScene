@@ -734,6 +734,10 @@ export class ProjectService {
         }
       }
     });
+    const applyImageVersionCanvas=bindingChange?.imageVersionCanvas&&(project=>{
+      const {pageId,graph}=bindingChange.imageVersionCanvas;
+      this.pageFor(project,pageId).imageVersionCanvas=copy(graph);
+    });
     const pageLayoutSelection=bindingChange?.pageLayoutSelection;
     const applyPageLayout=pageLayoutSelection&&(project=>{
       const {pageId,layout,choices,components,versions,changedInstances}=pageLayoutSelection;
@@ -798,6 +802,7 @@ export class ProjectService {
     else if(applyCanvasAssembly)applyCanvasAssembly(p);
     else if(applyRestoration)applyRestoration(p);
     else if(applyPageLayout)applyPageLayout(p);
+    else if(applyImageVersionCanvas)applyImageVersionCanvas(p);
     else if(bindingChange?.canvasBatchAttachments)p.canvasBatchAttachments=copy(bindingChange.canvasBatchAttachments);
     else if(canvasSkillResults)applyCanvasSkillResults(p);
     else if(applyMaterialRelocation)applyMaterialRelocation(p);
@@ -841,6 +846,7 @@ export class ProjectService {
             else if(applyCanvasAssembly){this.history.record(current);applyCanvasAssembly(current);}
             else if(applyRestoration){this.history.record(current);applyRestoration(current);}
             else if(applyPageLayout){this.history.record(current);applyPageLayout(current);}
+            else if(applyImageVersionCanvas)applyImageVersionCanvas(current);
             else if(bindingChange.canvasBatchAttachments)current.canvasBatchAttachments=p.canvasBatchAttachments;
             else if(canvasSkillResults)applyCanvasSkillResults(current);
             else if(applyMaterialRelocation)applyMaterialRelocation(current);

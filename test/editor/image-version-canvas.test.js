@@ -70,10 +70,9 @@ test('独立网页和 Codex 画布都打开指定界面的原图，可进入分�
   assert.equal(page.$('#image-version-detail').hidden,false);
   assert.match(page.$('#image-version-detail').querySelector('.image-version-dimensions').textContent,/30 × 20/);
   await page.click('#image-version-edit-layers');
-  assert.equal(page.$('#image-version-canvas').hidden,true);
-  assert.equal(page.$('#canvas-layer-tools').hidden,false);
-  assert.equal(page.$('#image-version-canvas-open').hidden,false);
-  await page.click('#canvas-edit-return');
+  assert.equal(page.$('#node-layer-editor').open,true);
+  await page.waitFor(()=>page.$('#node-layer-add-text').disabled===false,'所选原图分层已打开');
+  await page.click('#node-layer-return');
   assert.equal(page.$('#image-version-canvas').hidden,false);
   assert.equal(page.$('#canvas-layer-tools').hidden,true);
   assert.equal(original.getAttribute('aria-pressed'),'true');
@@ -365,7 +364,7 @@ test('图版画布和分层编辑各自恢复位置与选中对象',async t=>{
  await reopened.waitFor(()=>reopened.$('#'+graphCard.id),'图版重开后可操作');
  assert.equal(reopened.$('#'+graphCard.id).getAttribute('aria-pressed'),'true');
  assert.equal(reopened.$('#image-version-nodes').style.transform,graphView);
- await reopened.click('#image-version-edit-layers');
+ await reopened.click('#canvas-edit-toggle');
  assert.match(reopened.$(layer).className,/selected/);
  assert.equal(reopened.$('#zoom-label').textContent,layerZoom);
  assert.deepEqual([reopened.$('#viewport').scrollLeft,reopened.$('#viewport').scrollTop],[65,84]);

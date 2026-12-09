@@ -215,6 +215,128 @@
   }
 }
 
+#node-layer-editor {
+  width: min(1050px, calc(100% - 24px));
+  max-height: 92vh;
+  padding: 16px;
+  overflow: auto;
+}
+
+#node-layer-title {
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+
+#node-layer-actions,
+#node-layer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+#node-layer-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(210px, 260px);
+  gap: 12px;
+  align-items: start;
+}
+
+#node-layer-stage {
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px #51607c;
+  background: repeating-conic-gradient(#293248 0 25%, #20283a 0 50%) 0 / 16px 16px;
+}
+
+#node-layer-design {
+  position: absolute;
+  transform-origin: top left;
+  overflow: hidden;
+}
+
+#node-layer-design button {
+  position: absolute;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: initial;
+}
+
+#node-layer-design button[aria-pressed="true"] {
+  outline: 2px solid #90a3ff;
+  outline-offset: -2px;
+}
+
+#node-layer-design img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+}
+
+#node-layer-list {
+  display: grid;
+  gap: 4px;
+  max-height: 200px;
+  overflow: auto;
+  margin-bottom: 8px;
+}
+
+#node-layer-list button {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+#node-layer-list button[aria-pressed="true"] {
+  border-color: #90a3ff;
+}
+
+#node-layer-fields {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#node-layer-fields label {
+  display: flex;
+  flex: 1 1 96px;
+  flex-direction: column;
+  min-width: 0;
+}
+
+#node-layer-fields label:has(textarea),
+#node-layer-fields label:has(input[type="text"]) {
+  flex-basis: 100%;
+}
+
+#node-layer-fields input,
+#node-layer-fields textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+#node-layer-fields input[type="checkbox"] {
+  width: auto;
+  align-self: start;
+}
+
+#node-layer-fields label[hidden],
+#node-layer-fields[hidden] {
+  display: none;
+}
+
+@media (max-width: 680px) {
+  #node-layer-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .image-version-edit-form,
 .image-version-node-actions > details {
   width: 100%;

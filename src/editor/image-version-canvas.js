@@ -57,9 +57,10 @@ export function imageVersionCanvas(project,pageId){
   }
  }
 
+ const recordedSources=new Map(nodes);
  for(const node of stored?.nodes??[])nodes.set(node.id,{...node});
  for(const [id,input] of recordedInputs){
-  const node=nodes.get(id),parent=nodes.get(aliases.get(input?.id)??input?.id);
+  const node=nodes.get(id),parent=recordedSources.get(aliases.get(input?.id)??input?.id);
   if(parent&&parent.id!==id&&!node.parent&&(!input.sha256||input.sha256===parent.preview.sha256)){
    node.parent={nodeId:parent.id,versionId:parent.versionId,sha256:parent.preview.sha256};
   }

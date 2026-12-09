@@ -1,5 +1,4 @@
-import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
-import {renderPagePreview} from './export-panel.js';
+import {renderLayeredImageVersion,updateLayeredImageThumbnail} from './image-version-layered.js';
 
 const svgNamespace='http://www.w3.org/2000/svg';
 
@@ -99,7 +98,7 @@ function imageVersionElement(tag,className,text){
  return element;
 }
 
-export function initImageVersionCanvas({root,api,scope}){
+export function initImageVersionCanvas({root,api,scope,onEdit}){
  const viewport=root.querySelector('#image-version-viewport');
  const surface=root.querySelector('#image-version-nodes');
  const details=root.querySelector('#image-version-detail');
@@ -128,20 +127,24 @@ export function initImageVersionCanvas({root,api,scope}){
   }
  },{root:viewport}):null;
 
- function assignPreview(image,node,{thumbnail=false,missing}={}){
+ function assignPreview(image,node,{thumbnail=false,missing,onReady}={}){
   const {url,thumbnailUrl,layoutUrl}=node.preview;
-  if(url){image.src=(thumbnail&&thumbnailUrl)||url;return;}
-  if(!layoutUrl){image.onerror?.();return;}
-  if(!previewCache.has(layoutUrl)){
-   const preview=api(layoutUrl).then(async snapshot=>{
-    const assets=await Promise.all(snapshot.assets.map(asset=>loadBatchLayoutAsset(asset)));
-    return 'data:image/png;base64,'+await renderPagePreview({layout:snapshot.layout,assets});
-   });
-   if(previewCache.size>=24)previewCache.delete(previewCache.keys().next().value);
-   previewCache.set(layoutUrl,preview);
-   preview.catch(()=>{if(previewCache.get(layoutUrl)===preview)previewCache.delete(layoutUrl);});
+  const known=thumbnail?thumbnailUrl??(!layoutUrl?url:null):url;
+  if(known){image.src=known;onReady?.();return;}
+  if(!layoutUrl){missing?.();return;}
+  const key=(thumbnail?'thumbnail:':'detail:')+layoutUrl;
+  if(!previewCache.has(key)){
+   const preview=thumbnail?
+    new Promise((resolve,reject)=>setTimeout(()=>{
+     if(!image.isConnected){reject(new Error('图版已刷新。'));return;}
+     updateLayeredImageThumbnail(api,layoutUrl).then(value=>resolve(value.url),reject);
+    },120)):
+    renderLayeredImageVersion(api,layoutUrl).then(png=>'data:image/png;base64,'+png);
+   if(previewCache.size>=32)previewCache.delete(previewCache.keys().next().value);
+   previewCache.set(key,preview);
+   preview.catch(()=>{if(previewCache.get(key)===preview)previewCache.delete(key);});
   }
-  previewCache.get(layoutUrl).then(src=>{image.src=src;},()=>missing?.());
+  previewCache.get(key).then(src=>{image.src=src;onReady?.();},()=>missing?.());
  }
 
  function captureViewport(){
@@ -468,9 +471,12 @@ export function initImageVersionCanvas({root,api,scope}){
    const image=imageVersionElement('img');
    image.loading='lazy';image.alt=node.name;image.draggable=false;
    image.onerror=()=>{image.hidden=true;};
-   image.loadImageVersion=()=>assignPreview(image,node,{thumbnail:true,missing:image.onerror});
    const name=imageVersionElement('strong','image-version-node-name',node.name);
-   const label=imageVersionElement('span','image-version-node-status',node.status);
+   const label=imageVersionElement('span','image-version-node-status',node.preview.status==='pending'?'预览更新中':node.status);
+   image.loadImageVersion=()=>assignPreview(image,node,{thumbnail:true,onReady:()=>{label.textContent=node.status;},missing:()=>{
+    if(node.preview.status==='pending')label.textContent='预览待重试';
+    else image.onerror();
+   }});
    card.append(image,name,label);
    card.onpointerdown=event=>{
     event.stopPropagation();
@@ -552,6 +558,11 @@ export function initImageVersionCanvas({root,api,scope}){
    draw();
    status.hidden=true;
    if(intended&&selectedId!==intended)locateVersion(intended,{openDetail:true,focus:false});
+   if(owner.editNode&&nodeId){
+    owner.editNode=false;
+    const target=nodeTarget(nodeId);
+    if(target)void onEdit?.(target);
+   }
   }catch(error){
    if(current!==request||background)return;
    owner.revision=null;
@@ -561,7 +572,7 @@ export function initImageVersionCanvas({root,api,scope}){
   }
  }
 
- function render(project,page,{visible,nodeId}){
+ function render(project,page,{visible,nodeId,editNode}){
   if(!visible){
    if(!root.hidden&&owner){
     drag=null;delete viewport.dataset.dragging;
@@ -572,7 +583,7 @@ export function initImageVersionCanvas({root,api,scope}){
   const key=['layerscene-image-version-view',scope,project.id,page.id].join(':');
   if(owner?.key!==key){
    remember();
-   owner={key,projectId:project.id,pageId:page.id,nodeId,routeNodeId:nodeId,revision:null};
+   owner={key,projectId:project.id,pageId:page.id,nodeId,routeNodeId:nodeId,editNode,revision:null};
    try{position=JSON.parse(localStorage.getItem(key));}catch{position=null;}
    graph=null;selectedId=null;detailOpen=false;drag=null;
    view={...imageVersionDefaultView};revealed=new Set();
@@ -592,7 +603,12 @@ export function initImageVersionCanvas({root,api,scope}){
   }else scheduleUpdates();
  }
 
- return {render,refresh,select,captureViewport,restoreViewport,
+ function nodeTarget(id=selectedId??graph?.currentOriginalId){
+  const node=graph?.nodes.find(item=>item.id===id);
+  return node?{node,projectId:owner.projectId,pageId:owner.pageId}:null;
+ }
+
+ return {render,refresh,select,nodeTarget,locateVersion,captureViewport,restoreViewport,
   registerNodeAction(action){actions.push(action);},
   registerNodeSelection(handler){selectionHandlers.push(handler);},
  };

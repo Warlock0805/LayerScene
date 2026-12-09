@@ -6,13 +6,14 @@ import {analysisStage,assertProductionDispatch,earlierAnalysisWait,linkedProduct
 import {saveDialogueHistoryNote} from './project-dialogue-history.js';
 import {dialogueProductionArchive, dialogueProductionReview, freezeDialogueProduction, readDialogueProduction, recordDialogueProduction, validateDialogueProduction} from './dialogue-production.js';
 import {batchRepairCommand,productionIntentKind} from '../../public/editor/dialogue-production.js';
-import {callbackPath} from './subscription-provider.js';
+import {callbackPath,openSubscriptionBrowser} from './subscription-provider.js';
 import {placePageSource,uploadPageSourceLayer} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
 import {createLayeredImageVersions,readLayeredImageVersionPng} from './image-version-layered.js';
 import {saveImageVersionLayout} from './image-version-canvas.js';
+import {createImageVersionComparisons} from './image-version-comparisons.js';
 import {createImageVersionEdits} from './image-version-edits.js';
 import {freezePixelRectangle} from './detail-target.js';
 import {composePngRegion} from './png.js';
@@ -97,7 +98,7 @@ import { approvedStyleBase, stylePageForApproval } from './batch-visual-style.js
 import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
-export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},generatedImagesRoot,visualStyleSkillDirectory,componentProductionSkillDirectory } = {}) {
+export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,visualStyleSkillDirectory,componentProductionSkillDirectory } = {}) {
   const canvasFilePreviews=createCanvasFilePreviews(service);
   const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews);
   const canvasComponentProduction=createCanvasComponentProduction(service,canvasComponents,componentProductionSkillDirectory);
@@ -1269,6 +1270,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
     });
   }
+  const imageComparisons=createImageVersionComparisons({service,layeredImageVersions,openBrowser:openComparisonBrowser});
   const server=createServer(async(req,res)=>{
     const send=(status,body,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end(type.startsWith('application/json')?JSON.stringify(body):body);};
     let releaseMutation;
@@ -1408,6 +1410,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/global-style-library.js']='global-style-library.js';
       staticFiles['/image-version-edits.js']='image-version-edits.js';
       staticFiles['/image-version-canvas.js']='image-version-canvas.js';
+      staticFiles['/image-version-compare.js']='image-version-compare.js';
+      staticFiles['/image-version-compare.css']='image-version-compare.css';
       staticFiles['/image-version-canvas.css']='image-version-canvas.css';
       staticFiles['/image-version-layered.js']='image-version-layered.js';
       staticFiles['/canvas-component-observation.js']='canvas-component-observation.js';
@@ -1439,6 +1443,18 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
       if(!same(req.headers['x-layerscene-token'])&&!same(cookie)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
+      const comparison=url.pathname.match(/^\/api\/image-version-comparisons\/([0-9a-f-]{36})(?:\/(left|right|open))?$/);
+      if(comparison){
+        const [,id,action]=comparison;
+        if(req.method==='GET'&&!action)return send(200,imageComparisons.read(id));
+        if(req.method==='GET'&&(action==='left'||action==='right')){
+          const {bytes,mime}=imageComparisons.image(id,action);
+          return send(200,bytes,mime);
+        }
+        if(!same(req.headers['x-layerscene-token']))throw new ProjectError('提交凭据已失效，请刷新编辑器',403);
+        if(req.method==='PUT'&&(action==='left'||action==='right'))return send(200,await imageComparisons.capture(id,action,req));
+        if(req.method==='POST'&&action==='open')return send(200,await imageComparisons.open(id,'http://'+host));
+      }
       let body={};
       if(req.method==='POST') {
         if(!same(req.headers['x-layerscene-token'])) throw new ProjectError('提交凭据已失效，请刷新编辑器',403);
@@ -1959,6 +1975,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         }
         if(req.method==='POST')return send(200,await projectDelivery[action??'deliver'](id,body));
       }
+      const comparisonStart=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-comparisons$/);
+      if(comparisonStart&&req.method==='POST')return send(200,await imageComparisons.create(comparisonStart[1],comparisonStart[2],body));
       const imageVersionLayoutRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/layout$/);
       if(imageVersionLayoutRoute&&req.method==='POST'){
         const [,projectId,pageId]=imageVersionLayoutRoute;

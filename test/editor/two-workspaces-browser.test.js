@@ -234,15 +234,17 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  await click('project-onboarding-later');await browser.wait(`document.querySelector('#project-onboarding').hidden`);
  assert.equal(await browser.evaluate(splitVisible),false);
  const graphHeight=()=>browser.evaluate(`document.querySelector('#image-version-canvas').getBoundingClientRect().height`);
- const initialGraphHeight=await graphHeight();
- assert.ok(initialGraphHeight>0);
+ assert.ok((await graphHeight())>0);
+ const graphPosition=()=>browser.evaluate(`document.querySelector('#image-version-nodes').style.transform`);
  await click('visual-button');
  await browser.wait(`document.querySelector('#visual-generate-one')?.getClientRects().length>0 && !document.querySelector('#visual-generate-one').disabled`);
  await browser.evaluate(`document.querySelector('#visual-advanced').open=true`);
  assert.equal(await browser.evaluate(`document.querySelector('#visual-functions').getClientRects().length>0`),true);
  await click('visual-back');
  await browser.evaluate(`(()=>{const file=document.querySelector('#page-source-file'),data=new DataTransfer();data.items.add(new File([Uint8Array.from(atob(${JSON.stringify(png.toString('base64'))}),c=>c.charCodeAt(0))],'当前原图.png',{type:'image/png'}));file.files=data.files;file.dispatchEvent(new Event('change',{bubbles:true}));})()`);
- await browser.wait(`document.querySelector('#page-source-tools').textContent.includes('当前原图.png')`);
+ await browser.wait(`document.querySelector('#page-source-tools').textContent.includes('当前原图.png') && !document.querySelector('#image-version-zoom-in').disabled`);
+ await click('image-version-zoom-in');
+ const beforePreviewPosition=await graphPosition();
  await click('visual-button');
  await browser.wait(`document.querySelector('#visual-source-mode').getClientRects().length>0`);
  await browser.evaluate(`(()=>{const source=document.querySelector('#visual-source-mode');source.value='screenshot';source.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -367,7 +369,7 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  await click('visual-back');await browser.wait(`!(${splitVisible})`);
  const restoredGraphHeight=await graphHeight();
  assert.ok(restoredGraphHeight>resized[1]);
- assert.ok(Math.abs(restoredGraphHeight-initialGraphHeight)<1);
+ assert.equal(await graphPosition(),beforePreviewPosition);
 
  const savedProject=service.current(project.id),candidate=savedProject.visualDrafts.candidates[0],referenceId=c.structureReference.id;
  const candidateOption='visual-image-option-'+candidate.id,preview='#visual-image-source-preview';

@@ -367,6 +367,7 @@ test('真实浏览器从顶部导出，原快照可重试且保留透明、图�
  p=await service.importPng(p.id,{name:'隐藏图片',bytes:blue});const hidden=p.pages[0].instances[3];await service.transform(p.id,hidden.id,{width:160,height:96});await service.layers(p.id,{action:'visibility',ids:[hidden.id],visible:false});await service.save(p.id);
  const {server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){return {};}}}}));t.after(()=>new Promise(r=>server.close(r)));
  const origin=`http://127.0.0.1:${server.address().port}`;browserPage=await openIsolatedEdge(t,root);if(!browserPage)return;
+ await browserPage.call('Emulation.setDeviceMetricsOverride',{width:1500,height:900,deviceScaleFactor:1,mobile:false});
  await browserPage.call('Page.navigate',{url:origin});
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`!!document.querySelector('#create-form')`))break;await delay(30);}
  await browserPage.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload();`);
@@ -414,7 +415,8 @@ test('真实浏览器从顶部导出，原快照可重试且保留透明、图�
  const pixels=await browserPage.evaluate(`(async()=>{const img=document.querySelector('#export-files img');await img.decode();const c=document.createElement('canvas');c.width=160;c.height=96;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);const pixel=(x,y)=>Array.from(ctx.getImageData(x,y,1,1).data);let green=0,minX=1000,maxX=-1;const data=ctx.getImageData(80,10,70,40).data;for(let i=0;i<data.length;i+=4)if(data[i+1]>150&&data[i]<30&&data[i+2]<30&&data[i+3]>150){green++;const x=(i/4)%70;minX=Math.min(minX,x);maxX=Math.max(maxX,x);}return {empty:pixel(0,0),red:pixel(25,25),blueOverRed:pixel(45,35),rotated:pixel(50,25),outside:pixel(65,45),green,greenWidth:maxX-minX+1,links:Array.from(document.querySelectorAll('#export-files a'),a=>a.href)};})()`);
  assert.deepEqual(pixels.empty,[0,0,0,0]);assert.deepEqual(pixels.red,[255,0,0,255]);assert.deepEqual(pixels.blueOverRed,[0,0,255,255]);assert.deepEqual(pixels.rotated,[0,0,255,255]);assert.deepEqual(pixels.outside,[0,0,0,0]);assert.ok(pixels.green>25,'普通文字应在独立文字框中实际绘制为绿色');assert.ok(pixels.greenWidth>=35&&pixels.greenWidth<=48,'20px等宽字体的iiii应按四个约12px字格排列');
  // 独立预期来自真实编辑器 DOM 的浏览器截图，不从导出布局重算字形。
- await browserPage.evaluate(`document.querySelector('#export-back').click()`);
+ await browserPage.evaluate(`document.querySelector('#export-back').click();document.querySelector('#fit-button').click();`);
+ await browserPage.wait(`document.querySelector('#stage')?.getBoundingClientRect().width===160`);
  const clip=await browserPage.evaluate(`(()=>{const r=document.querySelector('#stage').getBoundingClientRect();return {x:r.x+80,y:r.y+10,width:70,height:40,scale:1};})()`);
  const screenshot=await browserPage.call('Page.captureScreenshot',{format:'png',clip,captureBeyondViewport:true});
  const liveText=await browserPage.evaluate(`(async()=>{const img=new Image();img.src='data:image/png;base64,${screenshot.data}';await img.decode();const c=document.createElement('canvas');c.width=70;c.height=40;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);const data=ctx.getImageData(0,0,70,40).data;let minX=1000,maxX=-1,green=0;for(let i=0;i<data.length;i+=4)if(data[i+1]>150&&data[i]<30&&data[i+2]<30){green++;const x=(i/4)%70;minX=Math.min(minX,x);maxX=Math.max(maxX,x);}return {width:maxX-minX+1,green,imageWidth:img.width,imageHeight:img.height,dpr:devicePixelRatio,stageTransform:getComputedStyle(document.querySelector('#stage')).transform};})()`);

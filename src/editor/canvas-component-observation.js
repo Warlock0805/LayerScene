@@ -61,6 +61,13 @@ export function sourceVersions(project,pageId){
   add(candidate,adopted&&!distinct?'selected-visual':kind,name,sourcePath,distinct?undefined:reference?.id);
  }
  const originalSourceId=sources.find(item=>item.id===original?.id)?.id??sources.find(item=>item.kind==='original')?.id??null;
+ const recorded=project.pages.find(page=>page.id===pageId)?.imageVersionCanvas?.historicalOriginals??[];
+ for(const {id,name,sha256} of recorded){
+  const reference=references.find(item=>item.id===id&&item.sha256===sha256);
+  if(reference){add(reference,'original',name,reference.source?.localPath);continue;}
+  const asset=project.versions.find(item=>item.id===id&&item.sha256===sha256);
+  if(asset)add({...asset,file:'assets/'+id+'.png'},'original',name);
+ }
  const defaultSourceId=sources.find(item=>item.kind==='selected-visual')?.id??originalSourceId;
  return {sources,defaultSourceId,originalSourceId};
 }

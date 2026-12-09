@@ -11,7 +11,8 @@ import {placePageSource,uploadPageSourceLayer} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
-import {createLayeredImageVersions} from './image-version-layered.js';
+import {createLayeredImageVersions,readLayeredImageVersionPng} from './image-version-layered.js';
+import {createImageVersionEdits} from './image-version-edits.js';
 import { batchVisualRepairIssues, batchVisualRepairPolicy, belongsToCurrentVersion, canvasReviewHasUnconfirmedRequirements, componentPageItems, pageDraft, pausedBatchVisualApproval, visualCanvasReviewPending, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
@@ -119,7 +120,15 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const workbenchAdaptation=createBatchWorkbenchAdaptation(service,batchWorkbench,workbenchLayout);
   const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations:canvasComponents});
   service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
-  const layeredImageVersions=createLayeredImageVersions(service,{workbenchLayout,observations:canvasComponents});
+  const readImageVersionArchive=async path=>{
+    const resume=path?.match(/^\/api\/batch-workbench\/([^/]+)\/resume\/([^/]+)\/image$/);
+    if(resume)return batchWorkbenchResume.artifact(resume[1],resume[2],'visual');
+    const snapshot=path?.match(/^\/api\/batch-workbench\/([^/]+)\/layout\/([^/]+)\/versions\/([^/]+)\/source$/);
+    if(snapshot)return workbenchLayout.image(...snapshot.slice(1));
+    return null;
+  };
+  const layeredImageVersions=createLayeredImageVersions(service,{workbenchLayout,observations:canvasComponents,readArchive:readImageVersionArchive});
+  const imageVersionEdits=createImageVersionEdits(service,{readArchive:readImageVersionArchive,readLayered:readLayeredImageVersionPng});
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
   const projectDelivery=createProjectDelivery(service,projectRestoration,batchWorkbenchRestyle,{workbench:batchWorkbench,workbenchLayout,openDirectory});
   const projectScreenReview=createProjectScreenReview(service,batchWorkbench,batchWorkbenchRestyle,batchWorkbenchResume,batchWorkbenchStyle,canvasRestyles);
@@ -1391,6 +1400,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/preflight-actions.js']='preflight-actions.js';
       staticFiles['/batch-task-management.js']='batch-task-management.js';
       staticFiles['/global-style-library.js']='global-style-library.js';
+      staticFiles['/image-version-edits.js']='image-version-edits.js';
       staticFiles['/image-version-canvas.js']='image-version-canvas.js';
       staticFiles['/image-version-canvas.css']='image-version-canvas.css';
       staticFiles['/image-version-layered.js']='image-version-layered.js';
@@ -1943,11 +1953,31 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         }
         if(req.method==='POST')return send(200,await projectDelivery[action??'deliver'](id,body));
       }
+      const imageEditReturn=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-edits\/([^/]+)\/([^/]+)\/(returned|reviewed)$/);
+      if(imageEditReturn&&req.method==='GET'){
+        const [,projectId,pageId,requestId,attemptId,kind]=imageEditReturn;
+        return send(200,await imageVersionEdits.returnedImage({projectId,pageId,requestId},attemptId,kind),'image/png');
+      }
+      const imageEditRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-edits(?:\/(preview|preview\.png)|\/([^/]+)(?:\/(source|reference|begin|sync))?)?$/);
+      if(imageEditRoute){
+        const [,projectId,pageId,preview,requestId,asset]=imageEditRoute;
+        const target={projectId,pageId,requestId};
+        if(req.method==='GET'&&preview){
+          const exact={...Object.fromEntries(url.searchParams),projectId,pageId};
+          const png=preview==='preview.png';
+          return send(200,await imageVersionEdits.preview(exact,png),png?'image/png':undefined);
+        }
+        if(req.method==='POST'&&requestId&&['begin','sync'].includes(asset))
+          return send(200,await imageVersionEdits[asset](target,body));
+        if(req.method==='GET'&&requestId&&!['begin','sync'].includes(asset))return asset?
+          send(200,await imageVersionEdits.frozenImage(target,asset),'image/png'):
+          send(200,await imageVersionEdits.read(target));
+        if(req.method==='POST'&&!preview&&!requestId)return send(200,await imageVersionEdits.start(target,body));
+      }
       const imageVersionCanvasRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas$/);
       if(imageVersionCanvasRoute&&req.method==='GET'){
         const [,projectId,pageId]=imageVersionCanvasRoute;
         const project=await service.readCanvasProject(projectId);
-        service.pageFor(project,pageId);
         return send(200,await layeredImageVersions.decorateCanvas(project,service.pageFor(project,pageId)));
       }
       const versionAssetRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/image-version-canvas\/assets\/([a-f0-9]{64})\.png$/);

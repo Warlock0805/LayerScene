@@ -43,7 +43,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
  const status=root.querySelector('#image-version-status');
  const actions=[];
  let owner=null,graph=null,selectedId=null,detailOpen=false,request=0,position=null;
- let cards=new Map();
+ let cards=new Map(),updateTimer;
  const previewCache=new Map();
  const visiblePreviews=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
   for(const entry of entries){
@@ -191,7 +191,14 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
   return old;
  }
 
- async function refresh(){
+ function scheduleUpdates(){
+  clearTimeout(updateTimer);
+  if(!root.hidden&&graph?.requests?.some(item=>item.status==='queued'||item.status==='running'||
+   item.status==='failed'&&item.attemptCount<item.callLimit))
+   updateTimer=setTimeout(()=>refresh({background:true}),2500);
+ }
+
+ async function refresh({background=false}={}){
   if(!owner||root.hidden)return;
   const {projectId,pageId,nodeId}=owner;
   const current=++request;
@@ -199,6 +206,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
   try{
    const value=await api('/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas');
    if(current!==request)return;
+   if(background&&JSON.stringify(value)===JSON.stringify(graph))return;
    graph=value;
    const old=restore(value);
    if(nodeId&&graph.nodes.some(node=>node.id===nodeId)){
@@ -215,14 +223,16 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
     if(target)void onEdit?.(target);
    }
   }catch(error){
-   if(current!==request)return;
+   if(current!==request||background)return;
    owner.revision=null;
    status.hidden=false;status.textContent='无法读取图版。'+error.message;
+  }finally{
+   if(current===request)scheduleUpdates();
   }
  }
 
  function render(project,page,{visible,nodeId,editNode}){
-  if(!visible){root.hidden=true;return;}
+  if(!visible){root.hidden=true;clearTimeout(updateTimer);return;}
   const key=['layerscene-image-version-view',scope,project.id,page.id].join(':');
   if(owner?.key!==key){
    remember();
@@ -237,7 +247,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
   if(owner.revision!==project.revision){
    owner.revision=project.revision;
    void refresh();
-  }
+  }else scheduleUpdates();
  }
 
  function nodeTarget(id=selectedId??graph?.currentOriginalId){

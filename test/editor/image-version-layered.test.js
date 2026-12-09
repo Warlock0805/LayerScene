@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdtemp,realpath,rm} from 'node:fs/promises';
+import {mkdtemp,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createEditorServer} from '../../src/editor/server.js';
@@ -129,4 +129,34 @@ test('从节点进入固定画幅编辑，保存文字后继续编辑并另存�
  assert.equal(card.getAttribute('aria-pressed'),'true');
  assert.equal(editor.$('#node-layer-editor').open,false);
  assert.equal((await ok(path(branch)+'/layers')).layout.layers.at(-1).content,'独立节日分支');
+});
+
+test('从分层节点发起改图，普通保存后迟到结果仍使用冻结的父版 PNG',async t=>{
+ const {ok,path,route,source,origin,root}=await layeredFixture(t);
+ const {layout}=await ok(path()+'/layers');
+ const {node:parent}=await ok(path()+'/save',{operationId:randomUUID(),layers:[...layout.layers,textLayer('改图输入')]});
+ const [projectId,pageId]=[route.split('/')[3],route.split('/')[5]];
+ const address=new URL(origin),frozenPng=solidPng(80,40,120);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:parent.id,view:'versions'});
+ const editor=await openEditorPage({origin:address.href,previewPng:frozenPng.toString('base64')});
+ t.after(()=>editor.dispose());
+ await editor.click('#image-version-edit-whole');
+ await editor.waitFor(()=>editor.$('#image-version-edit-source')?.src,'改图使用分层节点合成件');
+ assert.deepEqual(await ok(editor.$('#image-version-edit-source').src),frozenPng);
+ editor.$('#image-version-edit-instructions').value='调整标题配色';
+ editor.$('#image-version-edit-limit').value='1';
+ await editor.click('#image-version-edit-submit');
+ const [request]=(await ok(route)).requests;
+ assert.equal(request.source.versionId,parent.versionId);
+ const task=route.replace('/image-version-canvas','/image-edits')+'/'+request.requestId;
+ const attemptId=randomUUID();
+ await ok(task+'/begin',{attemptId});
+ const {node:latest}=await ok(path(parent)+'/save',{operationId:randomUUID(),layers:[...layout.layers,textLayer('后续保存')]});
+ const resultPath=join(root,'迟到的候选.png'),returned=solidPng(80,40,237);
+ await writeFile(resultPath,returned);
+ const {attempts}=await ok(task+'/sync',{attemptId,status:'completed',resultPath});
+ const child=(await ok(route)).nodes.find(node=>node.id===attempts[0].result.nodeId);
+ assert.deepEqual(child.parent,{nodeId:parent.id,versionId:parent.versionId,sha256:request.source.sha256});
+ assert.deepEqual(await ok(task+'/source'),frozenPng);
+ assert.equal((await ok(path(latest)+'/layers')).layout.layers.at(-1).content,'后续保存');
 });

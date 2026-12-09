@@ -1,5 +1,6 @@
+import {registerImageVersionEdits} from './image-version-edits.js';
 import {initImageVersionCanvas} from './image-version-canvas.js';
-import {initLayeredImageEditor} from './image-version-layered.js';
+import {initLayeredImageEditor,loadImageVersionPreview} from './image-version-layered.js';
 import { initAssetsManagement } from './assets-management.js';
 import { initCanvasBatchOverview } from './canvas-batch-overview.js';
 import { initProjectBatchAttachment } from './project-batch-attachment.js';
@@ -1269,6 +1270,7 @@ imageVersions.registerNodeAction(target=>{
  button.onclick=()=>layeredImageEditor.open(target);
  target.container.append(button);
 });
+registerImageVersionEdits(imageVersions,{api:rawApi,address:workspaceAddress,loadLayered:loadImageVersionPreview});
 function openImageVersionView(){
  if(pending||dragging||inlineEditor)return;
  canvasEditing=false;showImageVersions=true;returnToImageVersions=false;

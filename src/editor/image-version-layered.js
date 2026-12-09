@@ -40,24 +40,36 @@ export async function readLayeredImageVersionPng(service,ref){
  return {bytes,sha256:digest(bytes),...pngSize(bytes),path};
 }
 
-export function createLayeredImageVersions(service,{workbenchLayout,observations}){
+async function storeLayeredFile(service,directory,name,bytes){
+ await mkdir(directory,{recursive:true});
+ await storeVerifiedProjectFile(service,await realpath(directory),name,bytes);
+}
+
+async function storeLayeredAsset(service,id,bytes,versionId,componentId,expected){
+ const sha256=digest(bytes),size=pngSize(bytes);
+ if(expected&&sha256!==expected)throw service.editError('图层素材摘要已变化，请核对原始素材。',409);
+ await storeLayeredFile(service,assetsRoot(service,id),sha256+'.png',bytes);
+ return {versionId,componentId,sha256,mime:'image/png',...size};
+}
+
+export async function writeLayeredImageVersionSnapshot(service,ref,{layout,assets,restoration}){
+ if(!ownedRef(ref))throw service.editError('请选择此界面的有效图版。',400);
+ const frozen=await Promise.all(assets.map(({bytes,versionId,componentId,sha256})=>
+  storeLayeredAsset(service,ref.projectId,bytes,versionId,componentId,sha256)));
+ const snapshot={layout,assets:frozen,...(restoration?{restoration}:{})};
+ await storeLayeredFile(service,versionRoot(service,ref),'layout.json',Buffer.from(JSON.stringify(snapshot)));
+ return snapshot;
+}
+
+export function createLayeredImageVersions(service,{workbenchLayout,observations,readArchive}){
  const error=(message,status=409)=>service.editError(message,status);
  const refFor=(project,page,node)=>({projectId:project.id,pageId:page.id,nodeId:node.id,versionId:node.versionId});
  const graph=(project,page)=>imageVersionCanvas(project,page.id);
  const storedGraph=page=>page.imageVersionCanvas??{};
  const requireRef=ref=>{if(!ownedRef(ref))throw error('请选择此界面的有效图版。',400);};
 
- async function store(directory,name,bytes){
-  await mkdir(directory,{recursive:true});
-  await storeVerifiedProjectFile(service,await realpath(directory),name,bytes);
- }
-
- async function storeAsset(id,bytes,versionId,componentId,expected){
-  const sha256=digest(bytes),size=pngSize(bytes);
-  if(expected&&sha256!==expected)throw error('图层素材摘要已变化，请核对原始素材。');
-  await store(assetsRoot(service,id),sha256+'.png',bytes);
-  return {versionId,componentId,sha256,mime:'image/png',...size};
- }
+ const store=(directory,name,bytes)=>storeLayeredFile(service,directory,name,bytes);
+ const storeAsset=(...args)=>storeLayeredAsset(service,...args);
 
  async function snapshotFor(project,page,ref,node){
   const saved=await readSnapshot(versionRoot(service,ref));
@@ -75,10 +87,9 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   if(node.preview.url.startsWith('/api/canvas/component-observation/image?')){
    ({bytes,mime}=await observations.image({projectId:project.id,pageId:page.id,sourceVersionId:node.id}));
   }else{
-   const attachment=project.canvasBatchAttachments?.find(item=>item.pageId===page.id&&item.visual?.id===node.id);
-   const restoration=attachment?.restorations?.find(item=>item.sourceVersionId===node.id&&item.sourceSha256===node.preview.sha256);
-   if(!restoration)throw error('回接整图的原始素材暂不可读。',404);
-   ({bytes,mime}=await workbenchLayout.image(attachment.batchId,attachment.itemId,restoration.id));
+   const archive=await readArchive?.(node.preview.url);
+   if(!archive)throw error('回接整图的原始素材暂不可读。',404);
+   ({bytes,mime}=archive);
   }
   if(digest(bytes)!==node.preview.sha256)throw error('整图与所选图版的摘要不符。');
   const {png,width,height}=await decodeImportImage(service,bytes,{'image/jpeg':'jpeg','image/webp':'webp'}[mime]??'png');
@@ -173,7 +184,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const {width,height,groups}=snapshot.layout;
    const nextSnapshot={...snapshot,layout:describePageLayout(project,{id:page.id,name:page.name,width,height,groups,instances},revision+1),
     assets:nextAssets.filter(asset=>instances.some(layer=>layer.versionId===asset.versionId))};
-   const node={...source,id:nodeId,versionId,kind:'layered',layeredSnapshot:true,status:'分层稿',
+   const node={...(branch?{}:source),id:nodeId,versionId,kind:'layered',layeredSnapshot:true,status:'分层稿',
     name:branch?source.name+' · 分层分支':source.name,
     parent:branch?{nodeId:ref.nodeId,versionId:ref.versionId,sha256:source.preview.sha256}:source.parent,
     preview:{width,height}};

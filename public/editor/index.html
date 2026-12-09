@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="editor-token" content="__TOKEN__"><title>叠境 · 本地界面工程</title><link rel="stylesheet" href="/style.css"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="editor-token" content="__TOKEN__"><title>叠境 · 本地界面工程</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/image-version-canvas.css"></head>
 <body><header id="canvas-header">
  <a class="brand" href="/">叠境 <small>LayerScene</small></a>
  <div id="canvas-identity">
@@ -245,6 +245,8 @@
   </aside>
   <section class="workspace">
     <div class="canvas-version-bar">
+      <button id="image-version-canvas-open" type="button" aria-controls="image-version-canvas">图版画布</button>
+      <button id="image-version-edit-layers" type="button" aria-controls="canvas-layer-tools" hidden>编辑分层</button>
       <nav id="canvas-version-options" aria-label="图版">
         <button id="canvas-version-original" type="button" hidden>原图</button>
         <button id="canvas-version-adopted" type="button" hidden>已采用整图</button>
@@ -394,6 +396,14 @@
         <p id="canvas-observation-confirm-status" role="status"></p>
         <div id="canvas-observation-approvals"></div>
       </section>
+    </section>
+    <section id="image-version-canvas" aria-label="图版画布" hidden>
+      <p id="image-version-status" role="status" hidden></p>
+      <div id="image-version-empty" hidden><p>为这个界面设置原图，开始图版创作。</p><button id="image-version-set-source" type="button">设置原图</button></div>
+      <div class="image-version-body">
+        <div id="image-version-viewport" aria-label="图版节点" tabindex="0"><div id="image-version-nodes"></div></div>
+        <aside id="image-version-detail" aria-label="图版详情" hidden></aside>
+      </div>
     </section>
     <div id="workspace-images"><section id="workflow-preview" aria-label="当前界面视觉稿版本" hidden></section><div id="workflow-preview-resize" role="separator" aria-orientation="horizontal" aria-label="调整版本预览与画布高度" aria-controls="workflow-preview viewport" tabindex="0" title="按住分隔线，上下拖动调整高度"></div><div id="viewport"><div id="stage-area"><div id="stage"><div id="empty-stage">添加文字或导入 PNG 图片</div></div></div></div></div>
     <div class="canvas-toolbar" aria-label="画布缩放"><button id="zoom-out" aria-label="缩小画布">−</button><span id="zoom-label" title="在画布内滚动鼠标滚轮可缩放"></span><button id="zoom-in" aria-label="放大画布">＋</button><button id="fit-button">适合窗口</button></div>

@@ -56,7 +56,8 @@ function savedResults(batch,inspected,item){
  const listEntry=entries.find(entry=>entry.id===stage.listId&&entry.kind==='list');
  const versionPath=versionId=>`${base}/layout/${item.id}/versions/${versionId}`;
  const visual=selected&&selected.source.versionId!==item.sources[0]?.id?
-  {id:selected.source.versionId,sha256:selected.source.sha256,url:versionPath(selected.id)+'/source',status:'saved'}:
+  {id:selected.source.versionId,sha256:selected.source.sha256,width:selected.source.width,height:selected.source.height,
+   url:versionPath(selected.id)+'/source',status:'saved'}:
   visualEntry?{id:visualEntry.id,sha256:visualEntry.artifact.sha256,url:`${base}/resume/${visualEntry.id}/image`,status:visualEntry.status}:null;
  const list=listEntry?{id:listEntry.id,sha256:listEntry.artifact.sha256,sourceSha256:listEntry.basis.sha256,
   version:listEntry.review.listVersion,status:listEntry.status,url:`${base}/resume/${listEntry.id}/list`,
@@ -65,7 +66,7 @@ function savedResults(batch,inspected,item){
   id:version.id,fingerprint:version.fingerprint,width:version.layout.width,height:version.layout.height,
   layerCount:version.layout.layers.length,current:version.id===page.currentVersionId,
   status:version.id===page.confirmedVersionId?'confirmed':version.missing?.length?'partial':'saved',
-  sourceSha256:version.source.sha256,listEntryId:version.listEntryId??null,listSha256:version.list?.sha256??null,
+  sourceVersionId:version.source.versionId,sourceSha256:version.source.sha256,listEntryId:version.listEntryId??null,listSha256:version.list?.sha256??null,
   assetCount:version.assets.length,url:versionPath(version.id)
  }));
  return {visual,list,restorations};

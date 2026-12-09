@@ -1,0 +1,62 @@
+import {sourceVersions} from './canvas-component-observation.js';
+import {visualPageState} from './page-state.js';
+
+function candidateInput(candidate,context){
+ const recorded=candidate.skill??candidate.screenReview;
+ if(recorded?.sourceVersionId)return {id:recorded.sourceVersionId,sha256:recorded.sourceSha256};
+ if(context?.dialogueBatchRepair?.useFamilyBase)return context.batchStyle?.base;
+ return context?.parentCandidate??context?.creationSourceCandidate??context?.structureReference??
+  (candidate.parentCandidateId?{id:candidate.parentCandidateId}:null);
+}
+
+export function imageVersionCanvas(project,pageId){
+ const page=project.pages.find(item=>item.id===pageId);
+ const stored=page.imageVersionCanvas;
+ const {sources,originalSourceId,defaultSourceId}=sourceVersions(project,pageId);
+ const {candidates,attempts}=visualPageState(project,pageId);
+ const candidateById=new Map(candidates.map(candidate=>[candidate.id,candidate]));
+ const attemptById=new Map(attempts.map(attempt=>[attempt.id,attempt.context]));
+ const refById=new Map((project.referencePlanning?.references??[]).map(ref=>[ref.id,ref]));
+ const nodes=new Map(),aliases=new Map(),recordedInputs=new Map();
+ const currentOriginalId=stored?.currentOriginalId??originalSourceId;
+ const adoptedNodeId=stored?.adoptedNodeId??(defaultSourceId===originalSourceId?null:defaultSourceId);
+
+ for(const source of sources){
+  const {id,kind,name,width,height,sha256}=source;
+  const query=new URLSearchParams({projectId:project.id,pageId,sourceVersionId:id});
+  const status=kind==='selected-visual'?'已采用整图':kind==='original'?(id===currentOriginalId?'当前原图':'历史原图'):'整图候选';
+  nodes.set(id,{id,versionId:id,kind:kind==='original'?'original':'candidate',name,status,
+   preview:{url:'/api/canvas/component-observation/image?'+query,width,height,sha256},parent:null});
+  if(source.referenceAlias)aliases.set(source.referenceAlias,id);
+  const candidate=candidateById.get(id);
+  if(candidate)recordedInputs.set(id,candidateInput(candidate,attemptById.get(candidate.attemptId)));
+  else if(kind!=='original'){
+   const review=refById.get(id)?.source;
+   if(review?.candidateId&&review.originalSha256)recordedInputs.set(id,{id:review.candidateId,sha256:review.originalSha256});
+  }
+ }
+
+ for(const attachment of project.canvasBatchAttachments??[]){
+  if(attachment.pageId!==pageId)continue;
+  const {visual}=attachment;
+  if(visual?.url&&!nodes.has(visual.id)){
+   nodes.set(visual.id,{id:visual.id,versionId:visual.id,kind:'candidate',name:attachment.name+' · 回接整图',
+    status:'已接回',preview:{url:visual.url,width:visual.width,height:visual.height,sha256:visual.sha256},parent:null});
+  }
+  for(const version of attachment.restorations??[]){
+   if(version.status==='partial'||!version.url||nodes.has(version.id))continue;
+   nodes.set(version.id,{id:version.id,versionId:version.id,kind:'layered',name:attachment.name+' · 分层还原稿',
+    status:'已接回',preview:{layoutUrl:version.url,width:version.width,height:version.height},parent:null});
+   if(version.sourceVersionId&&version.sourceSha256)recordedInputs.set(version.id,{id:version.sourceVersionId,sha256:version.sourceSha256});
+  }
+ }
+
+ for(const node of stored?.nodes??[])nodes.set(node.id,{...node});
+ for(const [id,input] of recordedInputs){
+  const node=nodes.get(id),parent=nodes.get(aliases.get(input?.id)??input?.id);
+  if(parent&&parent.id!==id&&!node.parent&&(!input.sha256||input.sha256===parent.preview.sha256)){
+   node.parent={nodeId:parent.id,versionId:parent.versionId,sha256:parent.preview.sha256};
+  }
+ }
+ return {nodes:[...nodes.values()],currentOriginalId,adoptedNodeId};
+}

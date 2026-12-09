@@ -11,6 +11,7 @@ import {placePageSource,uploadPageSourceLayer} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
+import {imageVersionCanvas} from './image-version-canvas.js';
 import { batchVisualRepairIssues, batchVisualRepairPolicy, belongsToCurrentVersion, canvasReviewHasUnconfirmedRequirements, componentPageItems, pageDraft, pausedBatchVisualApproval, visualCanvasReviewPending, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
@@ -1389,6 +1390,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/preflight-actions.js']='preflight-actions.js';
       staticFiles['/batch-task-management.js']='batch-task-management.js';
       staticFiles['/global-style-library.js']='global-style-library.js';
+      staticFiles['/image-version-canvas.js']='image-version-canvas.js';
+      staticFiles['/image-version-canvas.css']='image-version-canvas.css';
       staticFiles['/canvas-component-observation.js']='canvas-component-observation.js';
       staticFiles['/canvas-skill-results.js']='canvas-skill-results.js';
       staticFiles['/canvas-component-batches.js']='canvas-component-batches.js';
@@ -1937,6 +1940,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,pageId?await projectDelivery.page(id,pageId):await projectDelivery.review(id));
         }
         if(req.method==='POST')return send(200,await projectDelivery[action??'deliver'](id,body));
+      }
+      const imageVersionCanvasRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas$/);
+      if(imageVersionCanvasRoute&&req.method==='GET'){
+        const [,projectId,pageId]=imageVersionCanvasRoute;
+        const project=await service.readCanvasProject(projectId);
+        service.pageFor(project,pageId);
+        return send(200,imageVersionCanvas(project,pageId));
       }
       const projectRestorationRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/restoration(?:\/(select)|\/versions\/([^/]+)(?:\/assets\/([^/]+))?)?$/);
       if(projectRestorationRoute){

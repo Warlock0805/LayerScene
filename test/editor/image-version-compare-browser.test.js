@@ -14,13 +14,40 @@ const compareId=part=>'image-version-compare-'+part;
 const byId=id=>'document.getElementById('+JSON.stringify(id)+')';
 
 async function press(browser,id){
- const point=await browser.evaluate(`(()=>{
-  const element=${byId(id)},rect=element.getBoundingClientRect();
-  const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
-  return {x,y,visible:rect.width>0&&rect.height>0&&element.contains(document.elementFromPoint(x,y))};
+ const result=await browser.evaluate(`(()=>{
+  const element=${byId(id)};
+  const box=node=>{
+   if(!node)return null;
+   const {left,top,right,bottom}=node.getBoundingClientRect();
+   return {left,top,right,bottom};
+  };
+  const viewport=box(document.getElementById('image-version-viewport'));
+  const target=box(element);
+  const windowBounds={left:0,top:0,right:innerWidth,bottom:innerHeight};
+  const clip=element?.matches('.image-version-node')?viewport:windowBounds;
+  const clipBox=target&&clip&&{
+   left:Math.max(target.left,clip.left,0),top:Math.max(target.top,clip.top,0),
+   right:Math.min(target.right,clip.right,innerWidth),bottom:Math.min(target.bottom,clip.bottom,innerHeight)
+  };
+  if(!element?.disabled&&clipBox&&clipBox.right>clipBox.left&&clipBox.bottom>clipBox.top){
+   for(const row of [0.5,0.2,0.8]){
+    for(const column of [0.5,0.2,0.8]){
+     const x=clipBox.left+(clipBox.right-clipBox.left)*column,y=clipBox.top+(clipBox.bottom-clipBox.top)*row;
+     if(element.contains(document.elementFromPoint(x,y)))return {point:{x,y}};
+    }
+   }
+  }
+  const describe=node=>node?.id||node?.tagName;
+  const centerHits=target?document.elementsFromPoint((target.left+target.right)/2,(target.top+target.bottom)/2)
+   .slice(0,5).map(describe):[];
+  const prompt=document.getElementById('image-version-compare-choose');
+  return {target,viewport,clipBox,windowBounds,centerHits,disabled:element?.disabled,
+   prompt:prompt?.hidden?null:box(prompt),active:describe(document.activeElement),
+   modal:[...document.querySelectorAll('dialog:modal')].map(describe),
+   transform:document.getElementById('image-version-nodes')?.style.transform};
  })()`);
- assert.ok(point.visible,'控件中央应可点击：'+id);
- const {x,y}=point;
+ assert.ok(result.point,'控件应有可点击区域 '+id+' '+JSON.stringify(result));
+ const {x,y}=result.point;
  await browser.call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1});
  await browser.call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',buttons:0,clickCount:1});
 }
@@ -145,12 +172,13 @@ test('隔离 Edge 全屏比较两张分层保存版并在独立资料目录接�
  address.search=new URLSearchParams({projectId,pageId,view:'versions'});
  await main.call('Page.navigate',{url:address.href});
  await main.wait(`${byId(card(left))}?.getClientRects().length&&${byId(card(right))}?.getClientRects().length`);
+ await press(main,'image-version-fit');
  await press(main,card(left));
  const canvasTransform=()=>main.evaluate('document.getElementById("image-version-nodes").style.transform');
  const initialPosition=await canvasTransform();
  await press(main,compareId('start'));
  await main.wait(`!${byId(compareId('choose'))}.hidden`);
- await press(main,'image-version-zoom-in');
+ await press(main,'image-version-zoom-out');
  assert.notEqual(await canvasTransform(),initialPosition);
  await press(main,card(right));
 

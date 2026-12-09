@@ -27,14 +27,17 @@ async function fixture(t){
   active=await startTestServer(()=>createEditorServer({root}));
   const {origin}=active,html=await(await fetch(origin)).text();
   const token=html.match(/name="editor-token" content="([^"]+)"/)[1];
-  const request=async path=>{
-   const response=await fetch(new URL(path,origin),{headers:{'x-layerscene-token':token}});
+  const request=async(path,body)=>{
+   const response=await fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',
+    headers:{'x-layerscene-token':token,'content-type':'application/json'},body:JSON.stringify(body)});
    assert.ok(response.ok,await response.clone().text());
    return response;
   };
+  const json=async(path,body)=>(await request(path,body)).json();
   return {
-   graph:async(projectId,pageId)=>(await request('/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas')).json(),
+   graph:async(projectId,pageId)=>json('/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas'),
    image:async path=>Buffer.from(await(await request(path)).arrayBuffer()),
+   json,
    open:async(projectId,pageId)=>{
     const params=new URLSearchParams({projectId,pageId,view:'versions'});
     const page=await openEditorPage({origin:origin+'?'+params,projectId});
@@ -114,7 +117,7 @@ test('从既有入口更换旧工程的原图，冷重开后旧原图和分支�
  }
 });
 
-test('更换为独立原图后，已采用整图和来源待核对的旧素材仍可查阅',async t=>{
+for(const saveLayers of [false,true])test('另存分层后更换原图并保留采用与来源：'+(saveLayers?'先普通保存':'直接另存'),async t=>{
  const {seed,start}=await fixture(t);
  const projectId=randomUUID(),pageId=randomUUID(),originalId=randomUUID(),adoptedId=randomUUID();
  const reviewedId=randomUUID(),uncertainId=randomUUID();
@@ -134,16 +137,48 @@ test('更换为独立原图后，已采用整图和来源待核对的旧素材�
    pageSelections:{[pageId]:{pageId,candidateId:adoptedId,referenceId:reviewedId,confirmedAt:'2025-01-01T01:00:00.000Z'}}},
  },[[original.file,originalPng],[reviewed.file,adoptedPng],[adopted.file,adoptedPng],[uncertain.file,uncertainPng]]);
  const first=await start(),page=await first.open(projectId,pageId);
- await replaceOriginal(page,solidPng(36,24));
+ const route='/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas';
+ const version=node=>route+'/nodes/'+node.id+'/versions/'+node.versionId;
+ const initial=(await first.graph(projectId,pageId)).nodes.find(node=>node.id===originalId);
+ const {layout}=await first.json(version(initial)+'/layers');
+ const text={id:randomUUID(),type:'text',name:'标题',content:'独立分层',x:3,y:5,width:20,height:12,rotation:0};
+ const originalVersion=saveLayers?(await first.json(version(initial)+'/save',{
+  operationId:randomUUID(),layers:[...layout.layers,{...text,content:'普通保存'}],
+ })).node:initial;
+ const {node:branch}=await first.json(version(originalVersion)+'/branch',{
+  operationId:randomUUID(),layers:[...layout.layers,text],
+ });
+ const newPng=solidPng(36,24);
+ await replaceOriginal(page,newPng);
+ const live=await first.graph(projectId,pageId);
+ assert.notEqual(live.currentOriginalId,originalId);
+ assert.equal(live.nodes.find(node=>node.id===live.currentOriginalId).status,'当前原图');
  page.dispose();
 
  const reopened=await start(),graph=await reopened.graph(projectId,pageId);
+ assert.equal(graph.currentOriginalId,live.currentOriginalId);
  assert.equal(graph.adoptedNodeId,adoptedId);
+ assert.equal(graph.adoptedVersionId,adoptedId);
+ const current=graph.nodes.find(node=>node.id===graph.currentOriginalId);
+ assert.equal(current.parent,null);
+ assert.deepEqual(await reopened.image(current.preview.url),newPng);
+ assert.deepEqual(await reopened.image(initial.preview.url),originalPng);
  const retained=graph.nodes.find(node=>node.id===graph.adoptedNodeId);
- assert.equal(retained.parent.nodeId,originalId);
+ assert.deepEqual(retained.parent,{nodeId:originalId,versionId:originalId,sha256:digest(originalPng)});
  assert.deepEqual(await reopened.image(retained.preview.url),adoptedPng);
+ const old=graph.nodes.find(node=>node.id===originalId);
+ assert.equal(old.versionId,originalVersion.versionId);
+ assert.equal(old.status,saveLayers?'分层稿':'历史原图');
+ assert.deepEqual(graph.nodes.find(node=>node.id===branch.id).parent,branch.parent);
+ assert.equal(branch.parent.versionId,originalVersion.versionId);
+ const branchLayout=await reopened.json(version(branch)+'/layers');
+ assert.equal(branchLayout.layout.layers.at(-1).content,'独立分层');
+ assert.deepEqual(await reopened.image(branchLayout.assets[0].url),originalPng);
  assert.ok(!graph.nodes.some(node=>node.id===uncertainId));
  const coldPage=await reopened.open(projectId,pageId);
+ await coldPage.waitFor(()=>!coldPage.$('#image-version-locate-original').disabled,'重开后可定位原图');
+ await coldPage.click('#image-version-locate-original');
+ assert.equal(coldPage.$('#image-version-node-'+current.id).getAttribute('aria-pressed'),'true');
  await coldPage.click('#assets-button');
  const unclassified=coldPage.$('#reference-'+uncertainId);
  assert.match(unclassified.querySelector('p').textContent,/来源待核对\.png/);

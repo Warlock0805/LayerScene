@@ -12,6 +12,13 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复分层工�
 
 打开工程后从画布左栏查看界面与阶段、添加图层或文字。图版与组件观察、「画幅与安全区」和「美术与程序交付」在原编辑器可达。「更多」包含工程对话、项目与聊天、ChatGPT 订阅和 Codex 连接设置。编辑器地址随实际选择更新，刷新恢复该页。
 
+## 在 Codex 聊天采用指定整图
+
+1. 用户通过 `@叠境` 明确要求采用某页已核对的具体整图时，使用准确的工程和界面。先按「打开叠境」核对明确指定的工程与界面，或沿已核实的当前聊天画布地址和原请求定位。调用 `layerscene_canvas_context` 并传 `screenReview:true`，核对 `screenReview.page.candidates` 及现有回执。
+2. 调用 `layerscene_adopt_screen`，传该界面的完整 `canvasUrl` 和本次采用的 UUID `operationId`。图版证据使用用户所见并确认的实际 `candidateId`、完整 `sha256` 或原候选 `sourceFilePath`。可随证据传用户指定的 `versionNumber`，以档案中的真实版号核对。画布的「复制聊天采用指令」包含当前所见图版的定位。只有「第 2 版」等数字时，按待确认处理，给出原页审核入口供用户核对。
+3. `status:"adopted"` 时，向用户呈现工程、界面、实际图版、`receipt.id` 和 `screenReviewUrl`。这是原页「审核历史」中的同一回执。当前右侧已在原界面时可以继续使用画布，已切换界面时保留当前位置并提供原页链接。用户要求打开回执时，在当前聊天右侧打开返回的完整 `screenReviewUrl`。
+4. `status:"pending-confirmation"` 时，报告具体原因和 `screenReviewUrl`，等用户核对实际版本。返回待核实结果时沿同一 `operationId` 和原页重查回执。已明确核对且可用的整图直接采用，新增生图和已审核 PNG 复用走各自的确认入口。
+
 ## 在工程界面确认复用审核 PNG
 
 1. 用户要求打开工程中的「复用确认」时，从当前聊天的右侧叠境画布或用户复制的打开指令取得完整 `canvasUrl`。调用 `layerscene_open_project_canvas_reuse`。若用户已指定批次或当前界面有多条登记，传原 `batchId`。登记取自该工程原界面。用户可点画布内的「复用确认」和「复制打开指令」核对。

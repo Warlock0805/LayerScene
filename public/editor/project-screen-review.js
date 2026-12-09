@@ -53,6 +53,23 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   return figure;
  }
 
+ function copyAdoption(parent,scope,page,candidate){
+  const target=new URL('/',location.href);
+  target.search=new URLSearchParams({canvas:address?.searchParams.get('canvas')??crypto.randomUUID(),
+   projectId:scope.projectId,pageId:page.pageId});
+  const {id:candidateId,sha256,versionNumber}=candidate;
+  const text='@叠境 请采用这个已核对的整图 '+JSON.stringify({canvasUrl:target.href,candidateId,sha256,versionNumber});
+  let field;
+  const copy=button(parent,'复制聊天采用指令',async()=>{
+   try{await navigator.clipboard.writeText(text);copy.textContent='已复制';}
+   catch{
+    field??=node(parent,'input');
+    field.id='project-screen-review-copy-field-'+candidateId;
+    field.value=text;field.readOnly=true;field.setAttribute('aria-label','聊天采用指令');field.select();
+   }
+  },'project-screen-review-copy-'+candidateId);
+ }
+
  function renderPage(scope,page){
   const card=node(cards,'article'),heading=node(card,'h3',pageNamed(page));
   heading.id='project-screen-review-heading-'+page.pageId;
@@ -89,6 +106,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
    const title=screenVersionName(candidate)+(candidate.createdAt?' · '+new Date(candidate.createdAt).toLocaleString('zh-CN'):'');
    const figure=photo(images,candidate,title);
    if(!figure)continue;
+   if(candidate.status==='formal'&&!candidate.repair)copyAdoption(figure,scope,page,candidate);
    if(candidate.sourceVersionId&&candidate.sourceSha256&&candidate.sourceSha256!==page.source?.sha256){
     const source=node(figure,'a','本版原图 · '+candidate.sourceSha256.slice(0,12));
     source.href='/api/canvas/component-observation/image?'+new URLSearchParams({projectId:scope.projectId,pageId:page.pageId,sourceVersionId:candidate.sourceVersionId});
@@ -183,7 +201,11 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
    for(const receipt of history.slice().reverse()){
     const action={adopt:'采用',repair:'返修',schedule:'确认换风格','repair-schedule':'确认返修范围'}[receipt.action];
     for(const row of receipt.pages.filter(row=>pages.some(page=>page.pageId===row.pageId)&&(!scope.candidate||row.id===scope.candidate.id))){
-     node(detail,'p',[action,new Date(receipt.confirmedAt).toLocaleString('zh-CN'),row.sha256?.slice(0,12),row.note].filter(Boolean).join(' · '));
+     const entry=node(detail,'p',[action,new Date(receipt.confirmedAt).toLocaleString('zh-CN'),row.sha256?.slice(0,12),row.note].filter(Boolean).join(' · '));
+     if(receipt.action==='adopt'){
+      node(entry,'span',' · 回执 ');
+      node(entry,'code',receipt.id);
+     }
     }
    }
   }

@@ -1916,6 +1916,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const screenReview=url.pathname.match(/^\/api\/projects\/([^/]+)\/screen-review$/);
       if(screenReview){
+        if(req.method==='GET'&&url.searchParams.get('latestAdoption')==='1')return send(200,await projectScreenReview.latestAdoption(screenReview[1]));
         if(req.method==='GET')return send(200,await projectScreenReview.read(screenReview[1],url.searchParams.get('batchId')));
         if(req.method==='POST')return send(200,await projectScreenReview.update(screenReview[1],body));
       }

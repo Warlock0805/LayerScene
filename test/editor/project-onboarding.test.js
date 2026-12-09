@@ -52,7 +52,7 @@ test('首次打开展示引导，稍后返回画布并跨重开记忆，主动�
  const f=await setup(t),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id,nativeFocus:true});t.after(()=>page.dispose());
  await page.waitFor(()=>page.$('#project-onboarding')&&!page.$('#project-onboarding').hidden,'工程开始引导');
  assert.equal(f.opened.length,0);assert.equal(page.document.activeElement.id,'project-onboarding-later');
- await page.click('#project-onboarding-later');assert.equal(page.$('#project-onboarding').hidden,true);assert.equal(page.document.activeElement.id,'conversation-button');
+ await page.click('#project-onboarding-later');assert.equal(page.$('#project-onboarding').hidden,true);assert.equal(page.document.activeElement.id,'project-more-toggle');
  const reopened=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>reopened.dispose());
  assert.equal(reopened.$('#project-onboarding').hidden,true);
  await reopened.click('#conversation-button');await reopened.click('#conversation-bind-project');assert.equal(f.opened.length,0);
@@ -103,11 +103,23 @@ test('新建与备份导入的真实界面入口均展示工程引导',async t=>
  assert.equal(page.$('#project-onboarding').hidden,false);assert.match(page.$('#project-title').textContent,/恢复副本/);assert.equal(f.opened.length,0);
 });
 test('工程切换后的旧稍后保存响应不覆盖新工程提示与输入',async t=>{
- const f=await setup(t),other=await f.service.create({name:'另一工程',width:320,height:320}),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ const f=await setup(t),other=await f.service.create({name:'另一工程',width:320,height:320});
+ await f.service.addText(other.id,{content:'另一工程已有文字'});await f.service.save(other.id);
+ const s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());
  const delayed=page.delayNextResponse({path:f.path}),saving=page.click('#project-onboarding-later');await delayed.arrived;
- await page.click('#home-button');const row=page.$('#projects').children.find(n=>n.querySelector('span')?.textContent===other.name);await row.querySelector('button').onclick();await page.idle();
- page.$('#codex-instruction').value='另一工程的原输入';assert.equal(page.$('#project-onboarding').hidden,false);delayed.release();await saving;
- assert.equal(page.$('#project-title').textContent,other.name);assert.equal(page.$('#project-onboarding').hidden,false);assert.equal(page.$('#codex-instruction').value,'另一工程的原输入');
+ try{
+  await page.click('#project-title');
+  const row=page.$('#projects').children.find(n=>n.querySelector('span')?.textContent===other.name);
+  await row.querySelector('button').onclick();await page.idle();
+  assert.equal(page.$('#project-onboarding').hidden,true);
+  page.$('#project-more').open=true;await page.click('#conversation-button');
+  page.$('#codex-instruction').value='另一工程的原输入';
+  assert.equal(page.$('#conversation-workbench').hidden,false);
+ }finally{delayed.release();await saving;}
+ assert.equal(page.$('#project-title').textContent,other.name);
+ assert.equal(page.$('#project-onboarding').hidden,true);
+ assert.equal(page.$('#conversation-workbench').hidden,false);
+ assert.equal(page.$('#codex-instruction').value,'另一工程的原输入');
  assert.equal((await s.call(`/api/projects/${other.id}/onboarding`)).deferred,false);assert.equal((await s.call(f.path)).deferred,true);assert.equal(f.opened.length,0);
 });
 
@@ -134,10 +146,24 @@ test('稍后绑定仍可本机导入88张图，规划与界面聊天按需保持
  const p=await s.call(base);assert.equal(p.pages.length,89);assert.equal(p.conversationBindings.planning.current,null);assert.equal(p.conversationBindings.editing.current,null);assert.equal(p.conversationBindings.editing.creations.length,0);assert.equal(p.referencePlanning.approvals.length,0);assert.equal(f.opened.length,0);
 });
 test('旧工程稍后保存等待时，新工程仍可独立选择稍后',async t=>{
- const f=await setup(t),other=await f.service.create({name:'独立选择工程',width:320,height:320}),s=await f.start(),page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());
+ const f=await setup(t),other=await f.service.create({name:'独立选择工程',width:320,height:320});
+ const archive=await f.service.backupProject(other.id),s=await f.start();
+ const page=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>page.dispose());
  const delayed=page.delayNextResponse({path:f.path}),saving=page.click('#project-onboarding-later');await delayed.arrived;
- await page.click('#home-button');await page.$('#projects').children.find(n=>n.querySelector('span')?.textContent===other.name).querySelector('button').onclick();await page.idle();
- try{await page.click('#project-onboarding-later');assert.equal((await s.call(`/api/projects/${other.id}/onboarding`)).deferred,true);}finally{delayed.release();await saving;}
+ try{
+  await page.click('#project-title');
+  page.$('#project-more').open=true;await page.click('#backup-button');
+  const file=page.$('#project-archive-file');file.files=[{text:async()=>JSON.stringify(archive)}];
+  await file.onchange();
+  await page.waitFor(()=>!page.$('#project-onboarding').hidden&&page.$('#project-title').textContent.includes('恢复副本'),'恢复的工程可独立打开引导');
+  const {status,...rows}=await s.call('/api/projects');assert.equal(status,200);
+  const restored=Object.values(rows).find(project=>project.name===page.$('#project-title').textContent);
+  assert.ok(restored);
+  await page.click('#project-onboarding-later');
+  assert.equal(page.$('#project-onboarding').hidden,true);
+  assert.equal((await s.call(`/api/projects/${restored.id}/onboarding`)).deferred,true);
+ }finally{delayed.release();await saving;}
+ assert.equal((await s.call(f.path)).deferred,true);
 });
 
 test('稍后选择后首次文字修改保留草稿，独立绑定后返回原输入且不派发业务',async t=>{
@@ -220,9 +246,13 @@ test('真实稍后选择后立即批量删除及恢复有效，当前输入保�
  await page.click('#project-onboarding-later');assert.equal(page.$('#codex-instruction').value,'尚未提交的原输入');assert.equal(page.$('#viewport').scrollLeft,28);assert.equal(page.$('#viewport').scrollTop,46);
  const target=(await s.call(`/api/projects/${f.project.id}`)).pages.find(p=>p.name==='待删除页面').id;
  const choose=async action=>{await page.click(action);const checkbox=page.$('#batch-delete-item-'+target);checkbox.checked=true;checkbox.onchange();await page.click('#batch-delete-preview');};
+ assert.equal(page.$('#canvas-page-list').hidden,false);
+ page.$('#page-list-menu').open=true;
  await choose('#batch-delete-pages');assert.equal(page.$('#batch-delete-preview').hidden,true,page.$('#batch-delete-error').textContent);await page.click('#batch-delete-apply');assert.equal(page.$('#batch-delete-dialog').hidden,true);
  assert.equal((await s.call(`/api/projects/${f.project.id}`)).pages.some(p=>p.id===target),false);
- await choose('#batch-restore-pages');await page.click('#batch-delete-apply');assert.equal(page.$('#batch-delete-dialog').hidden,true);assert.equal(page.document.activeElement.id,'batch-delete-pages');
+ page.$('#deleted-pages').open=true;
+ await choose('#batch-restore-pages');page.$('#page-list-menu').open=false;
+ await page.click('#batch-delete-apply');assert.equal(page.$('#batch-delete-dialog').hidden,true);assert.equal(page.document.activeElement.id,'canvas-page-select');
  await page.click('#save-button');const cold=new ProjectService(f.root),opened=await cold.open(f.project.id);assert.equal(opened.onboarding.deferred,true);assert.ok(opened.pages.some(p=>p.id===target));
  const next=await f.start(cold),reopened=await openEditorPage({origin:next.origin,projectId:f.project.id});t.after(()=>reopened.dispose());assert.equal(reopened.$('#project-onboarding').hidden,true);assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
 });

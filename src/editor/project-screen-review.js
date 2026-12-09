@@ -15,8 +15,8 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
  const error=(message,status=409)=>service.editError(message,status);
 
  function describeProjectPage(project,page){
-  const {sources,defaultSourceId}=sourceVersions(project,page.id),visual=visualPageState(project,page.id);
-  const original=sources.find(source=>source.kind==='original'),selected=sources.find(source=>source.id===defaultSourceId&&source.kind==='selected-visual');
+  const {sources,defaultSourceId,originalSourceId}=sourceVersions(project,page.id),visual=visualPageState(project,page.id);
+  const original=sources.find(source=>source.id===originalSourceId),selected=sources.find(source=>source.id===defaultSourceId&&source.kind==='selected-visual');
   const describe=({id,sha256})=>({id,sha256,imageUrl:observationUrl(project.id,page.id,id)});
   const source=original?describe(original):null;
   const selection=selected?{...describe(selected),candidateId:visual.selection.candidateId,confirmedAt:visual.selection.confirmedAt}:null;

@@ -52,6 +52,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   const label=shipped.formal?'正式双包':'美术稿和程序联调包';
   article.append(element('h3',label+' · '+shipped.deliveryId));
   if(shipped.issue)article.append(element('p',shipped.issue));
+  if(shipped.sourceProjectId)article.append(element('p','原工程 '+shipped.sourceProjectId));
   const scope=element('ul');
   for(const page of shipped.pages){
    const name=shipped.pageNames[page.itemId]??page.itemId;
@@ -91,7 +92,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
     }
    }catch(error){if(dialog.open)report(error.message,true);}
   };
-  article.append(inventory);
+  if(shipped.availability==='available')article.append(inventory);
   result.append(article);
  }
 
@@ -126,21 +127,27 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   await load();
  }
  trigger.onclick=()=>open();
- async function refreshPage(project,page,notify,{force=false}={}){
+ async function refreshPage(project,page,notify,{force=false,poll=false}={}){
   const key=[project.id,page.id,project.revision,page.canvasLayoutVersions?.current].join(':');
-  if(!force&&context?.key===key)return;
-  const active=context={key,ready:false,receipts:false};
+  const refresh=force||context?.key!==key;
+  if(!refresh&&(!poll||context.reading))return;
+  const active=refresh?(context={key,ready:false,receipts:false}):context;
+  active.reading=true;
   const url='/api/projects/'+project.id+'/delivery',query='?pageId='+page.id;
   const [readiness,history]=await Promise.allSettled([
-   page.canvasLayoutVersions?.current&&page.canvasLayoutVersions.current!=='manual'?request(url+query):null,
-   request(url+'/receipts'+query),
+   refresh&&page.canvasLayoutVersions?.current&&page.canvasLayoutVersions.current!=='manual'?request(url+query):null,
+   request(url+'/receipts'+query+'&summary=1'),
   ]);
   if(context!==active)return;
-  active.ready=readiness.status==='fulfilled'&&!!readiness.value&&formal(readiness.value);
-  const receipts=history.status==='fulfilled'?history.value.receipts:[];
-  active.receipts=receipts.length>0;
-  active.formalPage=receipts.find(receipt=>receipt.formal)?.pages.find(scope=>scope.itemId===page.id);
-  notify(active);
+  active.reading=false;
+  if(refresh)active.ready=readiness.status==='fulfilled'&&!!readiness.value&&formal(readiness.value);
+  const previousReceipts=active.receipts,previousConfirmation=active.formalPage?.confirmationId;
+  if(history.status==='fulfilled'){
+   const {receipts}=history.value;
+   active.receipts=receipts.length>0;
+   active.formalPage=receipts.find(receipt=>receipt.formal&&receipt.availability!=='archived')?.pages.find(scope=>scope.itemId===page.id);
+  }
+  if(refresh||active.receipts!==previousReceipts||active.formalPage?.confirmationId!==previousConfirmation)notify(active);
  }
  refresh.onclick=()=>load();
  mode.onchange=()=>{

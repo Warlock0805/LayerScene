@@ -1926,9 +1926,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(projectDeliveryReceipt&&req.method==='GET'){
         const [,id,deliveryId]=projectDeliveryReceipt;
         return send(200,deliveryId?await projectDelivery.readReceipt(id,deliveryId,{details:true}):
-          await projectDelivery.receipts(id,url.searchParams.get('pageId')));
+          await projectDelivery.receipts(id,url.searchParams.get('pageId'),{summaryOnly:url.searchParams.get('summary')==='1'}));
       }
-      const projectDeliveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/delivery(?:\/(open))?$/);
+      const projectDeliveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/delivery(?:\/(open|scope))?$/);
       if(projectDeliveryRoute){
         const [,id,action]=projectDeliveryRoute;
         if(req.method==='GET'&&!action){

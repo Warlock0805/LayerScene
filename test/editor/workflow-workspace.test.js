@@ -797,7 +797,7 @@ test('两个主工作区共享当前画布，风格素材任务与聊天持续�
  const labels=['界面设计','组件制作'];
  assert.deepEqual(Array.from($('#workflow-navigation').querySelectorAll('button'),n=>n.getAttribute('aria-label')),labels);
  assert.equal($('.layers').children[0],$('#workflow-navigation'));
- for(const selector of ['#page-list','#page-sort','#new-page-button','#batch-import-button','#batch-delete-pages','#page-create-form','#deleted-pages','#layer-list'])assert.equal($('.sidebar-tools').querySelector(selector),$(selector),selector);
+ for(const selector of ['#page-list','#page-sort','#new-page-button','#project-restyle-button','#batch-delete-pages','#page-create-form','#deleted-pages','#layer-list'])assert.equal($('.sidebar-tools').querySelector(selector),$(selector),selector);
  assert.equal($('#home-start-text'),null);assert.equal($('#new-start-analysis'),null);
  await page.click('#home-button');const form=$('#create-form');form.elements.name.value='统一工作台工程';
  await form.onsubmit({preventDefault(){},target:form});await page.idle();await page.click('#batch-import-back');

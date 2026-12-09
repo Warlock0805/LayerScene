@@ -62,7 +62,8 @@ test('两个准备请求共享一次安装，页面展示下载进度且失败�
 test('批量导入和组件面板进入同一依赖设置，返回后保留原面板和待导入选择',async t=>{
  const f=await fixture(t),{value:project}=await f.call('/api/projects',{name:'图片环境入口',width:128,height:128});
  const page=await openEditorPage({origin:f.origin,projectId:project.id});t.after(()=>page.dispose());
- await page.click('#batch-import-button');const input=page.$('#batch-import-files');input.files=[{name:'待导入.jpg',size:100}];input.onchange();
+ await page.click('#project-restyle-button');const input=page.$('#batch-import-files');input.files=[{name:'待导入.jpg',size:100}];input.onchange();
+ page.$('#batch-import-settings').open=true;
  await page.click('#batch-import-decoder');assert.equal(page.$('#runtime-settings').hidden,false);assert.match(page.$('#runtime-settings-checks').children.map(n=>n.textContent).join(' '),/JPEG.*透明合成.*随附组件规则/);
  await page.click('#runtime-settings-back');assert.equal(page.$('#batch-image-import').hidden,false);assert.match(page.$('#batch-import-selection').textContent,/已选择 1 \/ 1/);
  await page.click('#batch-import-back');await page.click('#generation-button');

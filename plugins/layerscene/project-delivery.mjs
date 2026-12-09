@@ -1,4 +1,3 @@
-import {createHash} from 'node:crypto';
 import {canvasTarget} from './canvas-sources.mjs';
 import {ensureCanvasEditor} from './editor-launch.mjs';
 
@@ -15,10 +14,6 @@ const sameKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(valu
 const scopeFields=['mode','planDigest','selected','deliveryId'];
 const pageFields=Object.keys(revision);
 const pageScope=({itemId,versionId,confirmationId,reviewDigest})=>({itemId,versionId,confirmationId,reviewDigest});
-
-// Same stable ID as the project delivery route, shared by the canvas and all chats.
-const receiptId=(projectId,mode,planDigest,pageIds)=>createHash('sha256').update(
- JSON.stringify([projectId,mode,planDigest,[...pageIds].sort()])).digest('hex').slice(0,32);
 
 export const projectDeliveryTool={
  name:'layerscene_project_delivery',
@@ -44,13 +39,13 @@ function uniqueIds(values){
   new Set(values).size===values.length;
 }
 
-function checkedScope(projectId,scope){
+function checkedScope(scope){
  if(!sameKeys(scope,scopeFields)||!mode.enum.includes(scope.mode)||!matches(digestPattern,scope.planDigest)||
   !Array.isArray(scope.selected)||!scope.selected.every(page=>sameKeys(page,pageFields)&&
    pageFields.every(key=>matches(revision[key].pattern,page[key]))))
   throw new Error('请使用原交付范围、页面版次和适配确认。');
  const ids=scope.selected.map(page=>page.itemId);
- if(!uniqueIds(ids)||scope.deliveryId!==receiptId(projectId,scope.mode,scope.planDigest,ids))
+ if(!uniqueIds(ids)||!matches(receiptPattern,scope.deliveryId))
   throw new Error('请求编号与原工程的交付范围不一致，请核对原请求。');
  return scope;
 }
@@ -66,10 +61,11 @@ export async function useProjectDelivery(origin,args,api){
   throw new Error('请核对正式交付操作、原请求和明确的提交范围。');
  const {url,projectId,pageId}=canvasTarget(origin,canvasUrl);
  if(!projectId)throw new Error('请先核对正式交付所属的原工程。');
- const request=action==='submit'?checkedScope(projectId,scope):null;
+ const request=action==='submit'?checkedScope(scope):null;
  const base='/api/projects/'+projectId,delivery=base+'/delivery';
  const signal=AbortSignal.timeout(90000);
  const get=path=>api(path,undefined,{},signal);
+ const canonicalScope=({mode,planDigest,selected})=>api(delivery+'/scope',{mode,planDigest,selected},{},signal);
  function pageUrl(itemId,receipt){
   const address=new URL(origin);
   address.searchParams.set('canvas',url.searchParams.get('canvas'));
@@ -114,8 +110,7 @@ export async function useProjectDelivery(origin,args,api){
   if(missingPageIds.length)return pending('所选页面已不在此工程，请在原工程重新核对交付范围。',{...details,missingPageIds});
   if(included.some(item=>item.status!=='confirmed'||item.issues.length))
    return pending('请完成所选页面的待处理项，再核对正式交付。',details);
-  const scope={mode,planDigest:plan.planDigest,selected:included.map(pageScope),
-   deliveryId:receiptId(projectId,mode,plan.planDigest,selected)};
+  const scope=await canonicalScope({mode,planDigest:plan.planDigest,selected:included.map(pageScope)});
   const saved=await receipt(scope.deliveryId,scope);
   if(saved?.receipt)return saved;
   for(const item of included){
@@ -138,7 +133,10 @@ export async function useProjectDelivery(origin,args,api){
   try{return await receipt(deliveryId)??unknown(deliveryId);}
   catch(error){if(!error.status||error.status>=500)return unknown(deliveryId);throw error;}
  }
- const id=request.deliveryId,saved=await receipt(id,request);
+ const id=request.deliveryId;
+ if((await canonicalScope(request)).deliveryId!==id)
+  throw new Error('请求编号与原工程的交付范围不一致，请核对原请求。');
+ const saved=await receipt(id,request);
  if(saved)return saved;
  try{
   const {mode,planDigest,selected}=request;

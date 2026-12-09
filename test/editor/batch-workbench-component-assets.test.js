@@ -428,9 +428,28 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(preparedDelivery.status,'ready');
  assert.equal(preparedDelivery.scope.planDigest,plan.planDigest);
  assert.deepEqual(preparedDelivery.scope.selected,deliveryRequest.selected);
+ await t.test('原工程签发的交付范围沿用同一聊天交付编号',async()=>{
+  const {mode,planDigest,selected}=preparedDelivery.scope;
+  const scope=await f.ok(delivery+'/scope',{mode,planDigest,selected});
+  assert.deepEqual(scope,preparedDelivery.scope);
+ });
+ const liveReceiptPage=await openEditorPage({origin:address.href,projectId});
+ t.after(()=>liveReceiptPage.dispose());
+ await liveReceiptPage.waitFor(()=>liveReceiptPage.$('#canvas-current-action').textContent==='生成美术包和程序包','交付前画布已核对');
+ assert.equal(liveReceiptPage.$('#canvas-delivery-receipts').hidden,true);
+ await liveReceiptPage.click('#fit-button');
+ const beforeChat=(await f.ok(projectPath)).revision;
  const shipped=await chatDelivery('submit',{scope:preparedDelivery.scope,directory,confirmed:true});
  assert.equal(shipped.status,'completed');
  assert.equal(shipped.deliveryId,preparedDelivery.scope.deliveryId);
+ await t.test('已打开的原页收到聊天交付回执，并保持焦点和工程版本',async()=>{
+  await liveReceiptPage.poll();
+  assert.equal(liveReceiptPage.$('#canvas-delivery-receipts').hidden,false);
+  assert.equal(liveReceiptPage.document.activeElement?.id,'fit-button');
+  assert.equal((await f.ok(projectPath)).revision,beforeChat);
+  await liveReceiptPage.click('#canvas-delivery-receipts');
+  assert.match(liveReceiptPage.$('#project-delivery-result').querySelector('h3').textContent,new RegExp(shipped.deliveryId));
+ });
  const shipment=await f.ok(delivery,deliveryRequest);
  assert.equal(shipment.deliveryId,shipped.deliveryId);
  assert.equal(shipment.art.sha256,shipped.receipt.art.sha256);
@@ -456,6 +475,42 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(fullReceipt.program.sha256,shipment.program.sha256);
  assert.ok(fullReceipt.art.files.some(file=>file.path.endsWith('/project.layerscene.json')));
  assert.ok(fullReceipt.program.files.some(file=>file.path.endsWith('/adaptation.json')));
+ await t.test('备份和恢复副本保全正式回执及清单摘要，原目录的双包单独核对',async()=>{
+  const archive=await f.ok(projectPath+'/backup',{});
+  const receiptPath='.project-deliveries/'+shipment.deliveryId+'.json';
+  assert.ok(archive.files.some(file=>file.path===receiptPath),'完整备份保留原交付回执');
+  assert.ok(!archive.files.some(file=>file.aliases.includes(join(shipment.directory,'manifest.json'))),'外部交付文件需单独保全');
+  const forged=structuredClone(archive),record=forged.files.find(file=>file.path===receiptPath);
+  const wrongOwner={...JSON.parse(Buffer.from(record.base64,'base64')),projectId:randomUUID()};
+  const wrongBytes=Buffer.from(JSON.stringify(wrongOwner));
+  Object.assign(record,{base64:wrongBytes.toString('base64'),sha256:sha(wrongBytes),size:wrongBytes.length});
+  delete forged.digest;forged.digest=sha(JSON.stringify(forged));
+  const rejected=await f.api('/api/project-import',{archive:forged});
+  assert.equal(rejected.status,400);
+  assert.match(rejected.value.error,/交付回执的原工程/);
+  const {status,value}=await f.api('/api/project-import',{archive});
+  assert.equal(status,201,JSON.stringify(value));
+  const copy='/api/projects/'+value.project.id+'/delivery';
+  const {receipts}=await f.ok(copy+'/receipts?pageId='+pageId);
+  const [restored]=receipts;
+  assert.equal(restored.projectId,value.project.id);
+  assert.equal(restored.sourceProjectId,projectId);
+  assert.equal(restored.deliveryId,shipment.deliveryId);
+  assert.equal(restored.availability,'archived');
+  assert.match(restored.issue,/原交付目录/);
+  assert.deepEqual(restored.pages,shipment.pages);
+  assert.deepEqual([restored.art.sha256,restored.program.sha256],[shipment.art.sha256,shipment.program.sha256]);
+  assert.deepEqual(await f.ok(copy+'/receipts/'+shipment.deliveryId),restored);
+  assert.equal((await f.api(copy+'/open',{deliveryId:restored.deliveryId,package:'directory'})).status,409);
+  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(f.root,'projects')}));
+  try{
+   const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+   const response=await fetch(origin+copy+'/receipts/'+shipment.deliveryId,{headers:{'X-LayerScene-Token':token}});
+   const reopened=await response.json();
+   assert.equal(response.status,200,JSON.stringify(reopened));
+   assert.deepEqual(reopened,restored);
+  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+ });
  const originalPage=await openEditorPage({origin:shipped.url,projectId});
  t.after(()=>originalPage.dispose());
  await originalPage.waitFor(()=>originalPage.$('#canvas-current-action').textContent==='生成美术包和程序包','正式双包当前步骤');

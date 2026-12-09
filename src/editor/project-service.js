@@ -1,3 +1,4 @@
+import {withImageVersionAdoption} from './image-version-canvas.js';
 import { purgeProject, purgeReceipt, pendingPurges, retireProject, previewProjectRetirement } from './project-purge.js';
 import { previewResourcePurge, purgeResource } from './resource-purge.js';
 import { previewResourceBatch, deleteResourceBatch, pageDeletionBlocker } from './resource-batch-deletion.js';
@@ -701,6 +702,10 @@ export class ProjectService {
     const applyCanvasRestyle=canvasRestyle&&(project=>{
       project.visualDrafts=canvasRestyle.visualDrafts;
       if(canvasRestyle.referencePlanning)project.referencePlanning=canvasRestyle.referencePlanning;
+      for(const {pageId,adoption} of canvasRestyle.adoptions??[]){
+        const page=this.pageFor(project,pageId);
+        page.imageVersionCanvas=withImageVersionAdoption(page.imageVersionCanvas,adoption);
+      }
       if(canvasRestyle.targets){
         if(project===current)this.bumpTargets(id,canvasRestyle.targets);
         else for(const instanceId of canvasRestyle.targets){const versions=(project.targetVersions??={});versions[instanceId]=(versions[instanceId]??0)+1;}

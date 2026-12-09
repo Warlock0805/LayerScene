@@ -14,6 +14,12 @@ export function imageVersionEditLocation(project,{requestId,source}){
  return {source:{...source,projectId:project.id},archived,...(archived?{sourceProjectId:source.projectId}:{})};
 }
 
+export function withImageVersionAdoption(stored,adoption){
+ const {nodeId,versionId}=adoption;
+ const earlier=(stored?.adoptions??[]).filter(item=>item.nodeId!==nodeId||item.versionId!==versionId);
+ return {...stored,adoptions:[...earlier,adoption],adoptedNodeId:nodeId,adoptedVersionId:versionId};
+}
+
 export function imageVersionCanvas(project,pageId){
  const page=project.pages.find(item=>item.id===pageId);
  const stored=page.imageVersionCanvas;

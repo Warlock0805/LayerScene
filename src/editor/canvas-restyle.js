@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
-import {join,resolve,extname,relative,isAbsolute} from 'node:path';
+import {basename,join,resolve,extname,relative,isAbsolute} from 'node:path';
 import {isDeepStrictEqual,promisify} from 'node:util';
 import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -178,12 +178,17 @@ async function selectRestyle(service,project,page,candidate,visualDrafts,plan,by
   actor:'user',confirmationEvidence,confirmedAt};
  candidate.status='user-confirmed';
  plan.draft=[...plan.versions].reverse().find(draft=>draft.basis?.pageId===pageId&&draft.basis?.visualBasis?.referenceId===referenceId)??null;
+ const {id:versionId,width,height,sha256}=candidate,name=basename(candidate.sourceFilePath??candidate.file);
+ const evidenceFile='image-version-canvas/evidence/'+sha256+'.png';
+ await keepProjectFile(service,projectId,evidenceFile,bytes);
+ return {nodeId:versionId,versionId,kind:'candidate',name,adoptedAt:confirmedAt,
+  componentSource:{versionId,name,width,height,sha256,file:evidenceFile,mime:'image/png'}};
 }
 
 export async function saveScreenReview(service,project,receipt,results){
  const revision=project.revision,visualDrafts=structuredClone(project.visualDrafts??newVisualState());
  const plan=structuredClone(project.referencePlanning??{references:[],requests:[],versions:[],approvals:[],draft:null});
- const targets=[];
+ const targets=[],adoptions=[];
  for(const {pageId,id,sourceFilePath,sha256,bytes,origin,local} of results){
   const page=service.pageFor(project,pageId);
   let candidate=visualDrafts.candidates.find(item=>item.id===id);
@@ -198,11 +203,12 @@ export async function saveScreenReview(service,project,receipt,results){
    }
   }
   const contents=bytes??await matchedArtifact(service,{path:join(service.directory(project.id),candidate.file),sha256},{limit:imageLimit,label:'已归档的视觉稿 PNG'});
-  await selectRestyle(service,project,page,candidate,visualDrafts,plan,contents,'用户在工程整图审核中采用该图版',receipt.confirmedAt);
+  const adoption=await selectRestyle(service,project,page,candidate,visualDrafts,plan,contents,'用户在工程整图审核中采用该图版',receipt.confirmedAt);
+  adoptions.push({pageId,adoption});
   targets.push(...page.instances.map(layer=>layer.id));
  }
  (visualDrafts.screenReviews??=[]).push(receipt);
- await service.save(project.id,{canvasRestyle:{visualDrafts,...(results.length?{referencePlanning:plan,targets}:{})}},revision);
+ await service.save(project.id,{canvasRestyle:{visualDrafts,...(results.length?{referencePlanning:plan,targets,adoptions}:{})}},revision);
  return receipt;
 }
 
@@ -365,13 +371,15 @@ export function createCanvasRestyles(service,previews){
    const candidate=state.candidates.find(item=>item.id===candidateId&&item.skill?.kind==='change-ui-style');
    if(!candidate||candidate.skillStatus!=='accepted'||project.visualSourceTrash?.includes(candidate.id))throw service.editError('该界面只能采用原 skill 已验收晋级且可用的正式视觉稿',409);
    await verifyAdoptedFile(candidate);
-   if(state.selection?.candidateId===candidateId)return structuredClone(project);
+   const adopted=page.imageVersionCanvas?.adoptions?.at(-1);
+   if(state.selection?.candidateId===candidateId&&(!adopted||adopted.versionId===candidateId))return structuredClone(project);
    if((state.selection?.candidateId??null)!==expectedSelectionId)throw service.editError('当前已采用视觉稿发生变化，请刷新、核对后再采用',409);
    const bytes=await matchedArtifact(service,{path:join(service.directory(projectId),candidate.file),sha256:candidate.sha256},{limit:imageLimit,label:'已归档的视觉稿 PNG'});
    const visualDrafts=structuredClone(project.visualDrafts),plan=structuredClone(project.referencePlanning??{references:[],requests:[],versions:[],approvals:[],draft:null});
-   await selectRestyle(service,project,page,visualDrafts.candidates.find(item=>item.id===candidate.id),visualDrafts,plan,bytes,
+   const adoption=await selectRestyle(service,project,page,visualDrafts.candidates.find(item=>item.id===candidate.id),visualDrafts,plan,bytes,
     '用户在界面换风格候选中明确采用该视觉稿',new Date().toISOString());
-   return service.save(projectId,{canvasRestyle:{visualDrafts,referencePlanning:plan,targets:page.instances.map(layer=>layer.id)}},revision);
+   return service.save(projectId,{canvasRestyle:{visualDrafts,referencePlanning:plan,adoptions:[{pageId,adoption}],
+    targets:page.instances.map(layer=>layer.id)}},revision);
   });
  }
  async function verifyAdoptedFile(candidate){

@@ -77,6 +77,39 @@ test('聊天采用已核对整图，画布和其他聊天读到同一份原回�
  assert.equal(f.envelopes.length,0);
 });
 
+test('图版、整图审核与聊天依次采用时，交付审核指向同一确切版本',async t=>{
+ const f=await screenAdoptionFixture(t);
+ const {projectId,pageId,route,canvasUrl,candidate,sha256}=f;
+ const pagePath='/api/projects/'+projectId+'/pages/'+pageId;
+ const graphPath=pagePath+'/image-version-canvas',delivery='/api/projects/'+projectId+'/delivery';
+ const graph=await f.call(graphPath),original=graph.nodes.find(node=>node.id===graph.currentOriginalId);
+ const adoptOriginal=()=>f.call(graphPath+'/nodes/'+original.id+'/versions/'+original.versionId+'/adopt',{});
+ async function expectAdoption(nodeId,versionId){
+  const [canvas,plan]=await Promise.all([f.call(graphPath),f.call(delivery)]);
+  assert.deepEqual(canvas.adoption,{nodeId,versionId});
+  const page=plan.pages.find(page=>page.itemId===pageId);
+  assert.equal(page.versionId,versionId);
+  assert.equal(page.status,'unavailable');
+ }
+
+ await adoptOriginal();
+ await expectAdoption(original.id,original.versionId);
+ const scope={kind:'page',pageId},choices=[{pageId,candidateId:candidate.id}];
+ const preview=await f.call(route,{action:'preview',scope,choices});
+ const reviewed=await f.call(route,{action:'adopt',scope,choices,digest:preview.digest,operationId:randomUUID()});
+ assert.equal(reviewed.pages[0].id,candidate.id);
+ await expectAdoption(candidate.id,candidate.id);
+
+ await adoptOriginal();
+ await expectAdoption(original.id,original.versionId);
+ const called=await f.tool('layerscene_adopt_screen',{canvasUrl,operationId:randomUUID(),candidateId:candidate.id,sha256});
+ assert.equal(called.isError,undefined,called.content[0].text);
+ assert.equal(called.structuredContent.status,'adopted');
+ await expectAdoption(candidate.id,candidate.id);
+ assert.deepEqual((await f.call(route)).receipts[0],reviewed);
+});
+
+
 test('原页可继续画布同一采用请求，另一页在聊天结果返回后保留当前视图',async t=>{
  let waitForCommit;
  const f=await screenAdoptionFixture(t,{projectFileIO:{async writeFile(file,text){

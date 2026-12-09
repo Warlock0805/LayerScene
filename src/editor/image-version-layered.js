@@ -3,7 +3,7 @@ import {mkdir,readFile,realpath,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {stableId} from './batch-workbench-layout.js';
 import {imageLimit,readSource,textLimit,validId} from './canvas-sources.js';
-import {imageVersionCanvas} from './image-version-canvas.js';
+import {imageVersionCanvas,withImageVersionAdoption} from './image-version-canvas.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {describePageLayout} from './page-export.js';
 import {pngSize} from './png.js';
@@ -306,9 +306,8 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    }
    const adoption=saved??{nodeId:ref.nodeId,versionId:ref.versionId,name,kind,adoptedAt:new Date().toISOString(),componentSource,
     ...(designSize?{designSize}:{}),...(attachedRestoration?{attachedRestoration}:{})};
-   const adoptions=[...(stored.adoptions??[]).filter(item=>item!==saved),adoption];
-   await service.save(project.id,{imageVersionCanvas:{pageId:page.id,graph:{...stored,adoptions,
-    adoptedNodeId:ref.nodeId,adoptedVersionId:ref.versionId}}},revision);
+   const nextGraph=withImageVersionAdoption(stored,adoption);
+   await service.save(project.id,{imageVersionCanvas:{pageId:page.id,graph:nextGraph}},revision);
    return adoption;
   });
  }

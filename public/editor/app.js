@@ -1685,6 +1685,15 @@ document.addEventListener('keydown',event=>{
     if(event.key==='Escape'){event.preventDefault();$('#image-size-cancel').onclick();}
     return;
   }
+  if(event.key==='Escape'){
+    for(const id of ['project-more','canvas-page-menu']){
+      const menu=$('#'+id);
+      if(!menu.open||!within(event.target??document.activeElement,menu))continue;
+      event.preventDefault();
+      menu.open=false;menu.querySelector('summary').focus();
+      return;
+    }
+  }
   if(event.key==='Escape'&&!$('#portable-home').hidden){event.preventDefault();closePanel();return;}
   if(event.key==='Escape'&&!$('#workflow-panel').hidden){event.preventDefault();if(workflowBinding)return returnFromWorkflowBinding();closePanel();return;}
   const target=event.target??document.activeElement;

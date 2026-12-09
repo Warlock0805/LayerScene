@@ -27,7 +27,9 @@ const suffixes={'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp','tex
 const mediaType=file=>({'.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'}[extname(file).toLowerCase()]??'image/png');
 const visualLayer=({id,versionId,version,componentId,componentDefinition,outputType,sourceImage,...layer},groupId,sha256)=>
  ({...layer,groupId:groupId??undefined,sha256});
-const reviewRoot=(service,id)=>join(service.directory(id),'restoration-review');
+export const restorationReviewRoot='restoration-review';
+export const restorationReviewFilePattern=/^restoration-review\/(?:files\/[a-f0-9]{64}\.(?:png|jpg|webp|md)|[a-f0-9-]{36}\/(?:adaptation|[a-f0-9-]{36})\.json)$/;
+const reviewRoot=(service,id)=>join(service.directory(id),restorationReviewRoot);
 const reviewDirectory=(service,id,pageId)=>join(reviewRoot(service,id),pageId);
 
 async function readHistory(directory){

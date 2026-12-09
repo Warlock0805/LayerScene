@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,readFile,realpath,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,realpath,rename,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -117,11 +117,11 @@ test('采用分层保存版后用同一版完成三画幅确认，并消费正�
  assert.equal(adaptation.viewports.length,3);
 });
 
-async function confirmRestoration(f,route,versionId){
+async function confirmRestoration(f,route,versionId,tone=91){
  const {reviewDigest,viewports}=await f.ok(route+'/versions/'+versionId+'/adaptation');
  const previews=[];
  for(const {id,width,height} of viewports)previews.push(await f.ok(route+'/adaptation/preview',{
-  versionId,reviewDigest,viewportId:id,png:solidPng(width,height,91).toString('base64')}));
+  versionId,reviewDigest,viewportId:id,png:solidPng(width,height,tone).toString('base64')}));
  const {layout}=await f.ok(route+'/versions/'+versionId);
  const fonts=layout.layers.filter(layer=>layer.type==='text').map(layer=>({
   instanceId:layer.id,fontFamily:layer.style.fontFamily,available:true
@@ -130,13 +130,13 @@ async function confirmRestoration(f,route,versionId){
  return {itemId:f.pageId,versionId,reviewDigest,confirmationId};
 }
 
-test('另存和普通保存保留已采用交付，明确采用新版后原回执可打开原双包',async t=>{
+test('普通保存及另存保留历次交付，恢复副本可查看两版原确认和回执',async t=>{
  const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
  const editor=await openEditorPage({origin:f.url.href});t.after(()=>editor.dispose());
  const restoration=f.projectPath+'/pages/'+f.pageId+'/restoration',delivery=f.projectPath+'/delivery';
  const directory=join(f.root,'交付版次');await mkdir(directory);
- async function ship(versionId){
-  const scope=await confirmRestoration(f,restoration,versionId),{planDigest}=await f.ok(delivery);
+ async function ship(versionId,tone){
+  const scope=await confirmRestoration(f,restoration,versionId,tone),{planDigest}=await f.ok(delivery);
   return f.ok(delivery,{directory,planDigest,formalOnly:true,selected:[scope]});
  }
  await editor.click('#image-version-node-'+node.id);
@@ -166,7 +166,7 @@ test('另存和普通保存保留已采用交付，明确采用新版后原回�
  assert.equal((await f.ok(delivery)).pages[0].confirmationId,original.pages[0].confirmationId);
  await editor.click('#image-version-node-'+node.id);
  await editor.click('#image-version-adopt');
- const updated=await ship(newest.versionId);
+ const updated=await ship(newest.versionId,33);
  assert.notEqual(updated.deliveryId,original.deliveryId);
  assert.equal(updated.pages[0].versionId,newest.versionId);
  assert.equal((await f.ok(restoration+'/versions/'+node.versionId)).layout.layers.at(-1).content,'每日签到');
@@ -183,4 +183,40 @@ test('另存和普通保存保留已采用交付，明确采用新版后原回�
  const old=await f.ok(delivery+'/receipts/'+original.deliveryId);
  assert.deepEqual(old.pages,original.pages);
  for(const key of ['art','program'])assert.equal(old[key].sha256,original[key].sha256);
+
+ const approved=[];
+ for(const [shipment,tone] of [[original,91],[updated,33]]){
+  const [scope]=shipment.pages;
+  const suffix='/versions/'+scope.versionId+'/adaptation?confirmationId='+scope.confirmationId;
+  const confirmation=await f.ok(restoration+suffix);
+  assert.equal(confirmation.previews.length,3);
+  approved.push({shipment,tone,suffix,confirmation});
+ }
+ const archive=await f.ok(f.projectPath+'/backup',{});
+ const {project:copy}=await f.ok('/api/project-import',{archive},201);
+ assert.notEqual(copy.id,f.projectId);
+ await rename(join(f.root,'projects',f.projectId),join(f.root,'原工程离线'));
+ await rename(directory,join(f.root,'外部交付目录离线'));
+ const rebind=url=>url.replace(f.projectId,copy.id);
+ const copiedGraph=await f.ok(rebind(f.route));
+ assert.equal(copiedGraph.adoptedNodeId,node.id);
+ assert.equal(copiedGraph.adoptedVersionId,newest.versionId);
+ for(const {shipment,tone,suffix,confirmation} of approved){
+  const archived=await f.ok(rebind(delivery)+'/receipts/'+shipment.deliveryId);
+  assert.equal(archived.availability,'archived');
+  assert.equal(archived.sourceProjectId,f.projectId);
+  assert.equal(archived.projectId,copy.id);
+  assert.deepEqual(archived.pages,shipment.pages);
+  assert.equal(archived.directory,shipment.directory);
+  assert.equal(archived.art.sha256,shipment.art.sha256);
+  assert.equal(archived.program.sha256,shipment.program.sha256);
+  const restored=await f.ok(rebind(restoration)+suffix);
+  const previews=confirmation.previews.map(image=>({...image,url:rebind(image.url)}));
+  assert.deepEqual(restored,{...confirmation,previews});
+  for(const {url,width,height} of previews)
+   assert.deepEqual(await f.ok(url),solidPng(width,height,tone));
+ }
+ const copiedPlan=await f.ok(rebind(delivery));
+ assert.equal(copiedPlan.pages[0].confirmationId,updated.pages[0].confirmationId);
+ assert.equal(copiedPlan.pages[0].status,'confirmed');
 });

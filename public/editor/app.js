@@ -1,5 +1,6 @@
-import {registerImageVersionEdits} from './image-version-edits.js';
+import {registerImageVersionEdits,selectImageVersionRegion} from './image-version-edits.js';
 import {initImageVersionCanvas} from './image-version-canvas.js';
+import {initImageVersionCompare} from './image-version-compare.js';
 import {initLayeredImageEditor,loadImageVersionPreview} from './image-version-layered.js';
 import { initAssetsManagement } from './assets-management.js';
 import { initCanvasBatchOverview } from './canvas-batch-overview.js';
@@ -1334,7 +1335,11 @@ imageVersions.registerNodeAction(({node,projectId,pageId,container})=>{
  });
  container.append(button);
 });
-registerImageVersionEdits(imageVersions,{api:rawApi,address:workspaceAddress,loadLayered:loadImageVersionPreview});
+registerImageVersionEdits(imageVersions,{api:rawApi,address:workspaceAddress,loadLayered:loadImageVersionPreview,regionalEdit:{select:selectImageVersionRegion}});
+const comparisonParam=entryAddress.searchParams.get('comparison');
+const comparisonId=canvasIdPattern.test(comparisonParam)?comparisonParam:null;
+const imageVersionCompare=initImageVersionCompare({canvas:imageVersions,root:$('#image-version-canvas'),api:rawApi,token,
+ onCloseLink(){workspaceAddress.searchParams.delete('comparison');updateCanvasAddress(project?.id,currentPage()?.id);}});
 function openImageVersionView(){
  if(pending||dragging||inlineEditor)return;
  rememberLayerView();
@@ -1457,6 +1462,7 @@ function render(){
   renderNavigation();renderLibrary();
   $('#image-version-canvas-open').setAttribute('aria-pressed',String(showImageVersions));
   $('#image-version-edit-layers').hidden=!showImageVersions;
+  imageVersionCompare.scope(showImageVersions?project.id:null,currentPage()?.id);
   imageVersions.render(project,currentPage(),{visible:showImageVersions,nodeId:workspaceAddress.searchParams.get('nodeId'),
    editNode:workspaceAddress.searchParams.get('view')==='layers'});
   const page=currentPage(),stage=$('#stage');stage.style.width=`${page.width}px`;stage.style.height=`${page.height}px`;applyZoom();$('#page-size').textContent=`${page.name} · ${page.width} × ${page.height} 像素`;stage.replaceChildren();$('#layer-list').replaceChildren();
@@ -1635,7 +1641,7 @@ $('#save-button').onclick=()=>run(async()=>{
  if(isRestoration(page)){refreshCanvasLayoutReview(page);void refreshProjectDelivery(true);}
  if(!projectAdaptation.hidden&&page.canvasLayoutVersions)await projectRestorationReview.open();
 });
-$('#home-button').onclick=()=>run(async()=>{if(!leave())return;inlineEditor?.preserve();rememberPageView();closePanel(false);updateCanvasAddress();pageSelect.hidden=true;$('#project-more').open=false;$('#canvas-page-menu').open=false;$('#canvas-link-fallback').hidden=true;$('#save-button').hidden=$('#history-actions').hidden=true;for(const id of ['project-title','canvas-page-menu','canvas-project-tools','canvas-copy-link','task-recovery-button'])$('#'+id).hidden=true;$('#editor').hidden=true;$('#reference-planning').hidden=true;$('#component-generation').hidden=true;$('#visual-drafts').hidden=true;$('#home').hidden=false;$('#save-button').disabled=true;$('#backup-button').disabled=false;$('#assets-button').disabled=true;$('#style-button').disabled=true;$('#reference-button').disabled=true;$('#generation-button').disabled=true;$('#experience-button').disabled=true;$('#task-recovery-button').disabled=true;$('#visual-button').disabled=true;$('#export-button').disabled=true;$('#project-dialogue-button').disabled=true;$('#conversation-button').disabled=true;codexPanel.selectionChanged();$('#project-title').textContent='本地界面工程';$('#save-state').textContent='尚未打开工程';for(const button of $('#history-actions').querySelectorAll('button'))button.disabled=true;notice('正在读取工程列表，完成后可从顶部导入备份。');await list();notice('从列表打开工程，或创建新的固定尺寸页面。');});
+$('#home-button').onclick=()=>run(async()=>{if(!leave())return;inlineEditor?.preserve();rememberPageView();closePanel(false);imageVersionCompare.scope();updateCanvasAddress();pageSelect.hidden=true;$('#project-more').open=false;$('#canvas-page-menu').open=false;$('#canvas-link-fallback').hidden=true;$('#save-button').hidden=$('#history-actions').hidden=true;for(const id of ['project-title','canvas-page-menu','canvas-project-tools','canvas-copy-link','task-recovery-button'])$('#'+id).hidden=true;$('#editor').hidden=true;$('#reference-planning').hidden=true;$('#component-generation').hidden=true;$('#visual-drafts').hidden=true;$('#home').hidden=false;$('#save-button').disabled=true;$('#backup-button').disabled=false;$('#assets-button').disabled=true;$('#style-button').disabled=true;$('#reference-button').disabled=true;$('#generation-button').disabled=true;$('#experience-button').disabled=true;$('#task-recovery-button').disabled=true;$('#visual-button').disabled=true;$('#export-button').disabled=true;$('#project-dialogue-button').disabled=true;$('#conversation-button').disabled=true;codexPanel.selectionChanged();$('#project-title').textContent='本地界面工程';$('#save-state').textContent='尚未打开工程';for(const button of $('#history-actions').querySelectorAll('button'))button.disabled=true;notice('正在读取工程列表，完成后可从顶部导入备份。');await list();notice('从列表打开工程，或创建新的固定尺寸页面。');});
 $('#refresh-list').onclick=()=>run(list);$('#fit-button').onclick=fit;window.addEventListener('resize',()=>{if(project)applyZoom();});window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 if(canvasAddress)$('.brand').onclick=event=>{event.preventDefault();return $('#home-button').onclick();};
 let redesignStageObserver=()=>{};
@@ -2045,6 +2051,7 @@ function returnFromContext(){
   return closePanel();
 }
 document.addEventListener('keydown',event=>{
+  if(imageVersionCompare.escape(event))return;
   if(!$('#global-style-library').hidden){if(event.key==='Escape'){event.preventDefault();globalStyleLibrary.close();}return;}
   if($('#project-onboarding')&&!$('#project-onboarding').hidden)return;
   if($('#batch-import-folder-dialog')?.open||$('#batch-visual-restyle-source-dialog')?.open)return;
@@ -2463,12 +2470,14 @@ run(async()=>{
  if(canvasAddress||entryAddress.searchParams.has('projectId')){
   const {projectId,pageId,resume,previewId,batchId,restyleBatchId,componentBatchId,skillResultsId,deliveryReceipt}=canvasOpenTarget(entryAddress);
   if(projectId){
-   try{await open(projectId,pageId);}
+   try{await open(projectId,pageId,{onboarding:comparisonId?false:undefined});}
    catch(error){
     if(resume)updateCanvasAddress();
     notice(`画布未能打开指定工程：${error.message}`,'error');
    }
   }else if(resume)updateCanvasAddress();
+  if(comparisonId&&project?.id===projectId&&currentPage()?.id===pageId)
+   return imageVersionCompare.resume(comparisonId,{projectId,pageId});
   if(deliveryReceipt)return;
   if(previewId)await openCanvasFilePreview(previewId);
   else if(componentBatchId&&projectId)await canvasComponentBatches.open(projectId,componentBatchId);

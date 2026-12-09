@@ -4,7 +4,7 @@ function paeth(left,up,corner){
  return a<=b&&a<=c?left:b<=c?up:corner;
 }
 
-function visitPngRows({width,height,depth,channels,raw,passes},visit){
+export function visitPngRows({width,height,depth,channels,raw,passes},visit){
  let offset=0;
  const pixelBytes=Math.ceil(channels*depth/8);
  for(const [x,y,dx,dy] of passes){
@@ -26,15 +26,17 @@ function visitPngRows({width,height,depth,channels,raw,passes},visit){
  }
 }
 
+export function pngRowSample(depth,row,index){
+ if(depth===16)return row.readUInt16BE(index*2);
+ if(depth===8)return row[index];
+ const bit=index*depth;
+ return (row[bit>>3]>>(8-depth-(bit&7)))&((1<<depth)-1);
+}
+
 export function pngAlphaBounds(format){
  const {width,height,depth,color,channels,transparency}=format;
  if(!transparency&&color!==4&&color!==6)return [0,0,width,height];
- const sample=(row,index)=>{
-  if(depth===16)return row.readUInt16BE(index*2);
-  if(depth===8)return row[index];
-  const bit=index*depth;
-  return (row[bit>>3]>>(8-depth-(bit&7)))&((1<<depth)-1);
- };
+ const sample=(row,index)=>pngRowSample(depth,row,index);
  const transparent=color===0?[transparency.readUInt16BE(0)]:
   color===2?[transparency.readUInt16BE(0),transparency.readUInt16BE(2),transparency.readUInt16BE(4)]:null;
  const pixelVisible=(row,x)=>{

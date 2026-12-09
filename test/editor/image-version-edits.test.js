@@ -191,3 +191,120 @@ test('Codex 工具沿画布原请求读取同一图版并产生可核对的原�
  assert.deepEqual(await f.ok(synced.attempts[0].result.raw.url),result);
  assert.equal(new URL(synced.originalTaskUrl).searchParams.get('imageEdit'),request.requestId);
 });
+
+test('局部重绘原请求冻结已确认的原图像素选区',async t=>{
+ const f=await fixture(t),region={x:2,y:3,width:9,height:12};
+ const input={...f.request,mode:'region',region};
+ const invalid=await f.call(f.route,{...input,region:{...region,x:29}});
+ assert.equal(invalid.status,400);
+ assert.match(invalid.value.error,/原图范围/);
+ const request=await f.ok(f.route,input);
+ assert.deepEqual(request.region,region);
+ assert.equal(request.mode,'region');
+ assert.deepEqual(await f.ok(request.input.url),f.png);
+ assert.deepEqual((await f.ok(f.route,input)).region,region);
+ assert.equal((await f.call(f.route,{...input,region:{...region,x:1}})).status,409);
+});
+
+test('两处局部重绘各自连回底图并保存原回执，后继的实际输入是同尺寸合成件',async t=>{
+ const f=await fixture(t);
+ const raw=solidPng(30,20,112),review=solidPng(30,20,211);
+ const resultPath=join(f.root,'局部修改返回.png'),reviewPath=join(f.root,'局部修改审核.png');
+ await Promise.all([writeFile(resultPath,raw),writeFile(reviewPath,review)]);
+ const regions=[{x:2,y:3,width:9,height:12},{x:16,y:5,width:14,height:7}];
+ const outputs=[];
+ for(const region of regions){
+  const request=await f.ok(f.route,{...f.request,requestId:randomUUID(),mode:'region',region});
+  const route=f.route+'/'+request.requestId,attemptId=randomUUID();
+  await f.ok(route+'/begin',{attemptId});
+  const receipt={attemptId,status:'completed',resultPath,reviewPath};
+  const completed=await f.ok(route+'/sync',receipt);
+  assert.deepEqual((await f.ok(route+'/sync',receipt)).attempts,completed.attempts);
+  assert.equal(completed.status,'completed');
+  const result=completed.attempts[0].result,node=(await f.graph()).nodes.find(node=>node.id===result.nodeId);
+  assert.deepEqual(node.parent,{nodeId:f.target.nodeId,versionId:f.target.versionId,sha256:sha256(f.png)});
+  assert.deepEqual(node.imageVersionEdit.region,region);
+  assert.deepEqual([node.preview.width,node.preview.height],[30,20]);
+  assert.deepEqual(await f.ok(result.raw.url),raw);
+  assert.deepEqual(await f.ok(result.review.url),review);
+  const composite=await f.ok(node.preview.url);
+  assert.notEqual(sha256(composite),sha256(review));
+  assert.notEqual(sha256(composite),sha256(f.png));
+  outputs.push({node,composite});
+ }
+ assert.notEqual(sha256(outputs[0].composite),sha256(outputs[1].composite));
+ assert.equal((await f.graph()).nodes.length,3);
+ const {node,composite}=outputs[0],target={...f.target,nodeId:node.id,versionId:node.versionId};
+ const preview=await f.ok(f.route+'/preview?'+new URLSearchParams(target));
+ assert.deepEqual(await f.ok(preview.url),composite);
+ const next=await f.ok(f.route,{...f.request,...target,requestId:randomUUID(),sha256:preview.sha256});
+ assert.deepEqual(await f.ok(next.input.url),composite);
+ assert.deepEqual(await readFile(next.input.path),composite);
+ const route=f.route+'/'+next.requestId,attemptId=randomUUID();
+ await f.ok(route+'/begin',{attemptId});
+ const failed=await f.ok(route+'/sync',{attemptId,status:'failed',reason:'选区细节未达到要求'});
+ assert.equal(failed.reason,'选区细节未达到要求');
+ assert.equal((await f.graph()).requests.find(task=>task.requestId===next.requestId).source.nodeId,node.id);
+ assert.equal((await f.graph()).nodes.length,3);
+});
+
+test('图版详情按缩放后的预览圈选，登记范围和额度，失败时回到来源节点查看原任务',async t=>{
+ const f=await fixture(t),address=new URL(f.origin);
+ address.search=new URLSearchParams({...f.target,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});
+ t.after(()=>editor.dispose());
+ await editor.waitFor(()=>editor.$('#image-version-edit-region'),'图版的局部重绘入口');
+ const choose=async({left,top,width,height,points,instructions})=>{
+  await editor.click('#image-version-edit-region');
+  const image=editor.$('#image-version-edit-source'),map=editor.$('#image-version-edit-region-map');
+  assert.deepEqual(await f.ok(image.src),f.png);
+  image.getBoundingClientRect=()=>({left,top,width,height});
+  editor.$('#image-version-edit-instructions').value=instructions;
+  editor.$('#image-version-edit-submit').onclick();
+  assert.match(editor.$('#image-version-edit-status').textContent,/框选/);
+  const event=([clientX,clientY])=>({clientX,clientY,button:0,pointerId:1,preventDefault(){}});
+  map.onpointerdown(event(points[0]));
+  map.onpointermove(event(points[1]));
+  map.onpointerup(event(points[1]));
+  const scope=editor.$('#image-version-edit-scope').textContent;
+  await editor.click('#image-version-edit-submit');
+  const task=(await f.graph()).requests.find(task=>task.instructions===instructions);
+  assert.equal(task.callLimit,1);
+  return {scope,task};
+ };
+ const first=await choose({left:80,top:24,width:150,height:100,points:[[130,64],[95,39]],instructions:'第一处改蓝'});
+ assert.match(first.scope,/x=3，y=3，宽=7，高=5/);
+ assert.deepEqual(first.task.region,{x:3,y:3,width:7,height:5});
+ const second=await choose({left:20,top:30,width:60,height:40,points:[[52,42],[90,76]],instructions:'第二处改绿'});
+ assert.deepEqual(second.task.region,{x:16,y:6,width:14,height:14});
+
+ const attemptId=randomUUID(),route=f.route+'/'+second.task.requestId;
+ await f.ok(route+'/begin',{attemptId});
+ await f.ok(route+'/sync',{attemptId,status:'failed',reason:'第二处未通过审核'});
+ await editor.click('#image-version-detail-close');
+ await editor.poll();
+ await editor.click('#image-version-node-'+f.target.nodeId);
+ const row=editor.$('#image-version-edit-task-'+second.task.requestId);
+ assert.match(row.querySelector('summary').textContent,/制作失败 · 第二处改绿/);
+ await editor.click('#image-version-edit-read-'+second.task.requestId);
+ assert.ok(row.querySelectorAll('p').some(p=>p.textContent.includes('第二处未通过审核')));
+ assert.ok(row.querySelectorAll('p').some(p=>p.textContent.includes('x=16，y=6，宽=14，高=14')));
+});
+
+test('局部返回尺寸与底图不同时保存失败原因和原 PNG，沿剩余额度接续原请求',async t=>{
+ const f=await fixture(t);
+ const request=await f.ok(f.route,{...f.request,mode:'region',region:{x:0,y:0,width:6,height:9}});
+ const route=f.route+'/'+request.requestId,attemptId=randomUUID();
+ const raw=solidPng(12,18,112),resultPath=join(f.root,'返回异尺寸.png');
+ await writeFile(resultPath,raw);
+ await f.ok(route+'/begin',{attemptId});
+ const receipt={attemptId,status:'completed',resultPath};
+ const failed=await f.ok(route+'/sync',receipt);
+ assert.equal(failed.status,'failed');
+ assert.match(failed.reason,/尺寸不同/);
+ assert.deepEqual((await f.ok(route+'/sync',receipt)).attempts,failed.attempts);
+ const {result}=(await f.ok(route)).attempts[0];
+ assert.deepEqual(await f.ok(result.raw.url),raw);
+ assert.equal((await f.graph()).nodes.length,1);
+ assert.equal((await f.ok(route+'/begin',{attemptId:randomUUID()})).dispatchGranted,true);
+});

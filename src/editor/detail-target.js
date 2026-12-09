@@ -1,16 +1,21 @@
 import { ProjectError } from './project-service.js';
 import { visualPageState } from './page-state.js';
 
+export function freezePixelRectangle(region, source) {
+ if(!region||!['x','y','width','height'].every(key=>Number.isInteger(region[key])))
+  throw new ProjectError('圈选区域须位于原图范围内，使用原图像素的有效整数坐标');
+ const {x,y,width,height}=region;
+ if(x<0||y<0||width<1||height<1||x+width>source.width||y+height>source.height)
+  throw new ProjectError('圈选区域须位于原图范围内，使用原图像素的有效整数坐标');
+ return {x,y,width,height};
+}
+
 export function freezeDetailTarget(value, source) {
  if(!value||!['description','region'].includes(value.kind))throw new ProjectError('请选择文字描述或图片圈选作为细节目标');
  if(typeof value.description!=='string'||!value.description.trim()||value.description.length>4000)throw new ProjectError('请填写4000字以内的细节目标与修改意见');
  if(!source)throw new ProjectError('细节修改需要原界面截图或本界面的视觉稿版本');
  const target={kind:value.kind,description:value.description.trim(),source:structuredClone(source),preserveOutside:{content:true,layout:true,style:true}};
- if(value.kind==='region'){
-  const r=value.region;
-  if(!r||!['x','y','width','height'].every(k=>Number.isInteger(r[k]))||r.x<0||r.y<0||r.width<1||r.height<1||r.x+r.width>source.width||r.y+r.height>source.height)throw new ProjectError('圈选区域须位于原图范围内，使用原图像素的有效整数坐标');
-  target.region={x:r.x,y:r.y,width:r.width,height:r.height};
- }
+ if(value.kind==='region')target.region=freezePixelRectangle(value.region,source);
  return target;
 }
 

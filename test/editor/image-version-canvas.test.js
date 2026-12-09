@@ -70,10 +70,9 @@ test('独立网页和 Codex 画布都打开指定界面的原图，可进入分�
   assert.equal(page.$('#image-version-detail').hidden,false);
   assert.match(page.$('#image-version-detail').querySelector('.image-version-dimensions').textContent,/30 × 20/);
   await page.click('#image-version-edit-layers');
-  assert.equal(page.$('#image-version-canvas').hidden,true);
-  assert.equal(page.$('#canvas-layer-tools').hidden,false);
-  assert.equal(page.$('#image-version-canvas-open').hidden,false);
-  await page.click('#canvas-edit-return');
+  assert.equal(page.$('#node-layer-editor').open,true);
+  await page.waitFor(()=>page.$('#node-layer-add-text').disabled===false,'所选原图分层已打开');
+  await page.click('#node-layer-return');
   assert.equal(page.$('#image-version-canvas').hidden,false);
   assert.equal(page.$('#canvas-layer-tools').hidden,true);
   assert.equal(original.getAttribute('aria-pressed'),'true');

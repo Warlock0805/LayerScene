@@ -1,4 +1,5 @@
 import {initImageVersionCanvas} from './image-version-canvas.js';
+import {initLayeredImageEditor} from './image-version-layered.js';
 import { initAssetsManagement } from './assets-management.js';
 import { initCanvasBatchOverview } from './canvas-batch-overview.js';
 import { initProjectBatchAttachment } from './project-batch-attachment.js';
@@ -750,7 +751,7 @@ function restorePageSelection({continueImageVersions=false}={}){
  selectedId=[...selectedIds].at(-1)??null;candidatePreview=view?.candidatePreview??null;
  const query=workspaceAddress.searchParams;
  const targetMatches=query.get('projectId')===project.id&&(!query.has('pageId')||query.get('pageId')===currentPage().id);
- const layerTarget=(targetMatches&&query.get('view')==='layers')||restorationTarget(project);
+ const layerTarget=(targetMatches&&query.get('view')==='layers'&&!query.has('nodeId'))||restorationTarget(project);
  const graphTarget=targetMatches&&(query.get('view')==='versions'||query.has('nodeId'));
  showImageVersions=!layerTarget&&(graphTarget||(saved?.showImageVersions??continueImageVersions));
  canvasVersionView=saved?.canvasVersionView??null;
@@ -788,7 +789,7 @@ function showProject(p,pageId,{onboarding=!canvasAddress}={}){
  if(onboarding)void projectOnboarding.open();
  else projectOnboarding.close(false);
 }
-function fit(){if(!project)return;const p=currentPage(),viewport=$('#viewport');zoom=Math.max(.001,Math.min((viewport.clientWidth-64)/p.width,(viewport.clientHeight-64)/p.height,1));applyZoom();viewport.scrollTo(0,0);}
+function fit(){if(!project)return;const p=currentPage(),viewport=$('#viewport');if(viewport.clientWidth<=64||viewport.clientHeight<=64)return;zoom=Math.max(.001,Math.min((viewport.clientWidth-64)/p.width,(viewport.clientHeight-64)/p.height,1));applyZoom();viewport.scrollTo(0,0);}
 function select(id,additive=false){
   if(inlineEditor&&id!==selectedId)inlineEditor.preserve();
   if(id&&!targetFor(currentPage(),id))id=null;
@@ -1250,11 +1251,24 @@ function openLayerVersionEditor(){
  saveCanvasVersionView();
  $('#canvas-page-menu').open=false;$('#project-more').open=false;
  render();
- requestAnimationFrame(()=>viewport.scrollTo(left,top));
+ requestAnimationFrame(()=>{if(zoom<=.001)fit();else viewport.scrollTo(left,top);});
  $('#canvas-edit-return').focus();
 }
 const imageVersions=initImageVersionCanvas({root:$('#image-version-canvas'),api:rawApi,
- scope:canvasAddress?.searchParams.get('canvas')??'browser'});
+ scope:canvasAddress?.searchParams.get('canvas')??'browser',onEdit:target=>layeredImageEditor.open(target)});
+const layeredImageEditor=initLayeredImageEditor({api:rawApi,async onSaved(result,branch){
+ await imageVersions.refresh();
+ if(branch){
+  imageVersions.select(result.node.id);
+  document.getElementById('image-version-node-'+result.node.id)?.focus();
+ }
+}});
+imageVersions.registerNodeAction(target=>{
+ const button=document.createElement('button');
+ button.type='button';button.id='image-version-open-layered-node';button.textContent='编辑分层';
+ button.onclick=()=>layeredImageEditor.open(target);
+ target.container.append(button);
+});
 function openImageVersionView(){
  if(pending||dragging||inlineEditor)return;
  canvasEditing=false;showImageVersions=true;returnToImageVersions=false;
@@ -1263,7 +1277,12 @@ function openImageVersionView(){
  render();
  $('#image-version-canvas-open').focus();
 }
-canvasVersionEdit.onclick=$('#canvas-edit-toggle').onclick=$('#image-version-edit-layers').onclick=openLayerVersionEditor;
+canvasVersionEdit.onclick=$('#canvas-edit-toggle').onclick=openLayerVersionEditor;
+$('#image-version-edit-layers').onclick=()=>{
+ const target=imageVersions.nodeTarget();
+ if(target)return layeredImageEditor.open(target);
+ return openLayerVersionEditor();
+};
 $('#image-version-canvas-open').onclick=openImageVersionView;
 $('#canvas-edit-return').onclick=()=>{
  if(returnToImageVersions)return openImageVersionView();
@@ -1370,7 +1389,8 @@ function render(){
   renderNavigation();renderLibrary();
   $('#image-version-canvas-open').setAttribute('aria-pressed',String(showImageVersions));
   $('#image-version-edit-layers').hidden=!showImageVersions;
-  imageVersions.render(project,currentPage(),{visible:showImageVersions,nodeId:workspaceAddress.searchParams.get('nodeId')});
+  imageVersions.render(project,currentPage(),{visible:showImageVersions,nodeId:workspaceAddress.searchParams.get('nodeId'),
+   editNode:workspaceAddress.searchParams.get('view')==='layers'});
   const page=currentPage(),stage=$('#stage');stage.style.width=`${page.width}px`;stage.style.height=`${page.height}px`;applyZoom();$('#page-size').textContent=`${page.name} · ${page.width} × ${page.height} 像素`;stage.replaceChildren();$('#layer-list').replaceChildren();
   projectReuseButton.hidden=false;
   projectBatchAttachment.render();

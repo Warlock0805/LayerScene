@@ -11,7 +11,7 @@ import {placePageSource,uploadPageSourceLayer} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
-import {imageVersionCanvas} from './image-version-canvas.js';
+import {createLayeredImageVersions} from './image-version-layered.js';
 import { batchVisualRepairIssues, batchVisualRepairPolicy, belongsToCurrentVersion, canvasReviewHasUnconfirmedRequirements, componentPageItems, pageDraft, pausedBatchVisualApproval, visualCanvasReviewPending, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
@@ -119,6 +119,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const workbenchAdaptation=createBatchWorkbenchAdaptation(service,batchWorkbench,workbenchLayout);
   const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations:canvasComponents});
   service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
+  const layeredImageVersions=createLayeredImageVersions(service,{workbenchLayout,observations:canvasComponents});
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
   const projectDelivery=createProjectDelivery(service,projectRestoration,batchWorkbenchRestyle,{workbench:batchWorkbench,workbenchLayout,openDirectory});
   const projectScreenReview=createProjectScreenReview(service,batchWorkbench,batchWorkbenchRestyle,batchWorkbenchResume,batchWorkbenchStyle,canvasRestyles);
@@ -1392,6 +1393,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/global-style-library.js']='global-style-library.js';
       staticFiles['/image-version-canvas.js']='image-version-canvas.js';
       staticFiles['/image-version-canvas.css']='image-version-canvas.css';
+      staticFiles['/image-version-layered.js']='image-version-layered.js';
       staticFiles['/canvas-component-observation.js']='canvas-component-observation.js';
       staticFiles['/canvas-skill-results.js']='canvas-skill-results.js';
       staticFiles['/canvas-component-batches.js']='canvas-component-batches.js';
@@ -1946,7 +1948,27 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const [,projectId,pageId]=imageVersionCanvasRoute;
         const project=await service.readCanvasProject(projectId);
         service.pageFor(project,pageId);
-        return send(200,imageVersionCanvas(project,pageId));
+        return send(200,await layeredImageVersions.decorateCanvas(project,service.pageFor(project,pageId)));
+      }
+      const versionAssetRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/image-version-canvas\/assets\/([a-f0-9]{64})\.png$/);
+      if(versionAssetRoute&&req.method==='GET'){
+        releaseMutation=await beginMutation();
+        return send(200,await layeredImageVersions.asset(...versionAssetRoute.slice(1)),'image/png');
+      }
+      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|save|branch|preview|preview-info|thumbnail)$/);
+      if(imageVersionLayeredRoute){
+        const [,projectId,pageId,nodeId,versionId,action]=imageVersionLayeredRoute;
+        const ref={projectId,pageId,nodeId,versionId};
+        if(req.method==='GET'){
+          releaseMutation=await beginMutation();
+          if(action==='preview-info')return send(200,await layeredImageVersions.previewInfo(ref));
+          if(action==='layers')return send(200,await layeredImageVersions.layers(ref));
+          if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail'),'image/png');
+        }
+        if(req.method==='POST'){
+          if(action==='save'||action==='branch')return send(200,await layeredImageVersions.save(ref,body,action==='branch'));
+          if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail',body));
+        }
       }
       const projectRestorationRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/restoration(?:\/(select)|\/versions\/([^/]+)(?:\/assets\/([^/]+))?)?$/);
       if(projectRestorationRoute){

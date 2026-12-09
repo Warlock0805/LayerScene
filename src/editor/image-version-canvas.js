@@ -25,7 +25,7 @@ export function imageVersionCanvas(project,pageId){
  const attemptById=new Map(attempts.map(attempt=>[attempt.id,attempt.context]));
  const refById=new Map((project.referencePlanning?.references??[]).map(ref=>[ref.id,ref]));
  const nodes=new Map(),aliases=new Map(),recordedInputs=new Map();
- const currentOriginalId=stored?.currentOriginalId??originalSourceId;
+ const currentOriginalId=originalSourceId??stored?.currentOriginalId??null;
  const adoptedNodeId=stored?.adoptedNodeId??(defaultSourceId===originalSourceId?null:defaultSourceId);
 
  for(const source of sources){

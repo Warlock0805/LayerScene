@@ -427,7 +427,8 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   const {record,version}=await lookup(id,itemId,versionId);
   const asset=assetId?version.assets.find(asset=>asset.versionId===assetId):version.source;
   if(!asset)throw error('该素材不属于所选还原版本。',404);
-  return {bytes:await storedBytes(record,asset),mime:asset.mime};
+  const {mime,width,height,sha256}=asset;
+  return {bytes:await storedBytes(record,asset),mime,width,height,filePath:join(rootFor(record),sha256+'.'+extension[mime])};
  }
 
  async function list(id,itemId,versionId){

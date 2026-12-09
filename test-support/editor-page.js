@@ -27,6 +27,7 @@ export async function openEditorPage({origin, projectId, previewPng, storage=new
     select(){this.focus();}
     showModal(){this.open=true;}
     close(){this.open=false;this.onclose?.();}
+    async decode(){}
     scrollTo(x,y){this.scrollLeft=x;this.scrollTop=y;}
     scrollIntoView(){}
     getBoundingClientRect(){return {left:100,top:150,right:1000,bottom:850};}

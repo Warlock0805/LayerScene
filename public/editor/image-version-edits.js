@@ -179,15 +179,12 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
    if(node.kind==='layered')await loadLayered?.(api,target,node);
    const preview=await api(path+'/preview?'+new URLSearchParams(target));
    if(form!==state)return;
+   source.src=preview.url;
+   await source.decode().catch(()=>{throw new Error('请重新打开改图以读取实际底图。');});
+   if(form!==state)return;
    state.preview=preview;
    sourceReady=true;
    message='合格图片返回后创建后继图版。';
-   source.onerror=()=>{
-    sourceReady=false;
-    message='底图已无法读取，请重新打开改图。';
-    updateReadiness();
-   };
-   source.src=preview.url;
    scope.textContent+=` · ${preview.width} × ${preview.height} 像素`;
    if(mode==='region')state.selection=regionalEdit.select({source,scope,preview,root});
    updateReadiness();

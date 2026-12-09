@@ -188,6 +188,44 @@ test('参考图读完前不可提交，重选、移除和读取失败只影响�
 });
 
 
+test('底图像素解码前无法登记改图，解码失败后可重新打开',async t=>{
+ const f=await fixture(t),address=new URL(f.origin);
+ address.search=new URLSearchParams({...f.target,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});t.after(()=>editor.dispose());
+ const entry='#image-version-edit-whole',submit='#image-version-edit-submit';
+ await editor.waitFor(()=>editor.$(entry),'所选图版有改图入口');
+ async function openPending(){
+  const response=editor.delayNextResponse({path:f.route+'/preview?'+new URLSearchParams(f.target),method:'GET'});
+  const opening=editor.$(entry).onclick();
+  await response.arrived;
+  const source=editor.$('#image-version-edit-source'),decoded=Promise.withResolvers();
+  source.decode=()=>decoded.promise;
+  response.release();
+  await editor.waitFor(()=>source.src,'底图 URL 已返回');
+  return {opening,decoded,source};
+ }
+
+ const loading=await openPending();
+ try{
+  assert.equal(editor.$(submit).disabled,true);
+  editor.$('#image-version-edit-instructions').value='确认底图后再改';
+  await editor.$(submit).onclick?.();
+  assert.deepEqual((await f.graph()).requests,[]);
+ }finally{loading.decoded.resolve();await loading.opening;}
+ assert.equal(editor.$(submit).disabled,false);
+ await editor.click('#image-version-edit-cancel');
+
+ const failed=await openPending();
+ failed.decoded.reject(new Error('图片解码失败'));
+ await failed.opening;
+ assert.equal(editor.$(submit).disabled,true);
+ assert.match(editor.$('#image-version-edit-status').textContent,/重新打开改图/);
+ await editor.click(entry);
+ assert.equal(editor.$(submit).disabled,false);
+ assert.deepEqual(await f.ok(editor.$('#image-version-edit-source').src),f.png);
+});
+
+
 test('从图版详情提交整图后可切页，冷重开仍可核对原任务及迟到结果',async t=>{
  const f=await fixture(t);
  const other=await f.ok('/api/projects/'+f.target.projectId+'/pages',{

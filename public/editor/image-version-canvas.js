@@ -303,9 +303,18 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
   return true;
  }
 
+ function outgoingAnchor(position){
+  return {x:position.x+imageVersionCardWidth,y:position.y+imageVersionCardHeight/2};
+ }
+
+ function placeBranchButton(button,position){
+  const {x,y}=outgoingAnchor(position);
+  button.style.left=x+'px';button.style.top=y+'px';
+ }
+
  function updateEdge(edge){
   const parent=positions.get(edge.dataset.parentId),child=positions.get(edge.dataset.childId);
-  const fromX=parent.x+imageVersionCardWidth,fromY=parent.y+86,toY=child.y+86;
+  const {x:fromX,y:fromY}=outgoingAnchor(parent),toY=child.y+imageVersionCardHeight/2;
   const middle=(fromX+child.x)/2;
   edge.setAttribute('d','M '+fromX+' '+fromY+' C '+middle+' '+fromY+' '+middle+' '+toY+' '+child.x+' '+toY);
  }
@@ -315,10 +324,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
   const card=cards.get(nodeId);
   card.style.left=next.x+'px';card.style.top=next.y+'px';
   const branch=branches.get(nodeId);
-  if(branch){
-   branch.style.left=(next.x+110)+'px';
-   branch.style.top=(next.y+96)+'px';
-  }
+  if(branch)placeBranchButton(branch,next);
   for(const edge of edges.get(nodeId)??[])updateEdge(edge);
  }
 
@@ -490,12 +496,12 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
    cards.set(node.id,card);surface.append(card);
    if(placement.children.get(node.id)?.length){
     const collapsed=!!layout[node.id]?.collapsed&&!revealed.has(node.id);
-    const branch=imageVersionElement('button','image-version-branch-toggle',collapsed?'展开分支':'折叠分支');
+    const branch=imageVersionElement('button','image-version-branch-toggle',collapsed?'+':'−');
     branch.type='button';branch.id='image-version-branch-'+node.id;
     branch.dataset.versionBranchId=node.id;
-    branch.style.left=(x+110)+'px';branch.style.top=(y+96)+'px';
+    placeBranchButton(branch,{x,y});
     branch.setAttribute('aria-expanded',String(!collapsed));
-    branch.setAttribute('aria-label',branch.textContent+' · '+node.name);
+    branch.setAttribute('aria-label',(collapsed?'展开分支':'折叠分支')+' · '+node.name);
     branch.onpointerdown=event=>event.stopPropagation();
     branch.onclick=()=>{
      revealed.delete(node.id);

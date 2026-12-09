@@ -43,11 +43,18 @@ test('真实浏览器下载单个图片和文字图层，滚轮跟随指针，�
  await b.wait(`!!document.querySelector('#create-form')`);
  await b.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload()`);
  const node=id=>`.instance[data-id="${id}"]`;
- const select=async id=>{await b.evaluate(`document.querySelector(${JSON.stringify(node(id))}).click()`);await b.wait(`!document.querySelector('#export-layer').hidden`);};
+ const select=async id=>{
+  await b.evaluate(`document.querySelector(${JSON.stringify(node(id))}).click()`);
+  await b.wait(`document.querySelector('#export-layer').getClientRects().length>0`);
+ };
  await b.wait(`document.querySelector('#project-onboarding')?.hidden===false`);
  await b.evaluate(`document.querySelector('#project-onboarding-later').click()`);
  await b.wait(`document.querySelector('#project-onboarding').hidden`);
  assert.equal(await b.evaluate(`document.querySelector('#export-layer').hidden`),true);
+ await b.evaluate(`document.querySelector('#canvas-page-menu-toggle').click()`);
+ await b.wait(`document.querySelector('#canvas-page-menu').open`);
+ await b.evaluate(`document.querySelector('#canvas-edit-toggle').click()`);
+ await b.wait(`document.querySelector('#canvas-layer-tools').getClientRects().length>0`);
  const download=async(name)=>{
   await b.evaluate(`document.querySelector('#export-layer').click()`);
   await b.wait(`/已开始下载此图层/.test(document.querySelector('#notice').textContent)`);
@@ -101,6 +108,7 @@ test('真实浏览器下载单个图片和文字图层，滚轮跟随指针，�
  await select(textLayer.id);
  const revision=service.current(p.id).revision;
  await b.evaluate(`const field=document.querySelector('#text-form textarea[name="content"]');field.focus();field.setSelectionRange(field.value.length,field.value.length)`);
+ assert.equal(await b.evaluate(`document.activeElement===document.querySelector('#text-form textarea[name="content"]')`),true);
  await b.call('Input.insertText',{text:'X'});
  await b.wait(`document.querySelector('#text-form textarea[name="content"]').value==='TESTX'`);
  await key('z',2);

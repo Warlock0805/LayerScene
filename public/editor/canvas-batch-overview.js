@@ -3,10 +3,13 @@ import {createCanvasBatchExportView} from './canvas-batch-export.js';
 const labels={pending:'待导入',imported:'新建',reused:'复用',failed:'需处理'};
 const availabilityLabels={available:'摘要一致',changed:'原文件已变化',missing:'原文件缺失',unreadable:'原文件无法读取',unverified:'缺少原文件摘要'};
 
-export function initCanvasBatchOverview({address,api,onImported,onSelect,getExportRevision,onSaved,fontAvailable}){
+export function initCanvasBatchOverview({address,api,onImported,onSelect,onRestyle,getExportRevision,onSaved,fontAvailable}){
  const $=selector=>document.querySelector(selector);
  const root=$('#canvas-batch-overview'),scope=$('#canvas-batch-scope'),summary=$('#canvas-batch-summary'),items=$('#canvas-batch-items');
  const closeButton=$('#canvas-batch-close'),startButton=$('#canvas-batch-start'),feedback=$('#canvas-batch-feedback');
+ const onlyButton=$('#canvas-batch-only'),retryAllButton=$('#canvas-batch-retry-all'),continueStyleButton=$('#canvas-batch-continue-style');
+ const resultActions=[startButton,onlyButton,retryAllButton,continueStyleButton];
+ const confirmRecurse=$('#canvas-batch-confirm-recurse'),confirmRecursive=$('#canvas-batch-confirm-recursive');
  const directory=$('#canvas-batch-retry-directory'),directoryLabel=$('#canvas-batch-retry-location');
  const sourceForm=$('#canvas-batch-source-form'),sourceKind=$('#canvas-batch-source-kind'),sourcePaths=$('#canvas-batch-source-paths');
  const sourceDirectory=$('#canvas-batch-source-directory'),sourceRecursive=$('#canvas-batch-source-recursive');
@@ -17,7 +20,11 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,getExpo
  const relocateDirectory=$('#canvas-batch-relocate-directory'),relocatePreview=$('#canvas-batch-relocate-preview'),relocateConfirm=$('#canvas-batch-relocate-confirm');
  const relocateSummary=$('#canvas-batch-relocate-summary'),relocateItems=$('#canvas-batch-relocate-items');
  const behind=[document.querySelector('header'),$('#home'),$('#editor'),$('#workflow-panel')];
- let active,returnFocus,busy=false,relocationPreview,selectedPending=[];
+ let active,returnFocus,busy=false,relocationPreview,selectedPending=[],previewChoices=[];
+ const checkedIds=()=>previewChoices.filter(check=>check.checked).map(check=>check.value);
+ function updateChoices(){
+  startButton.disabled=onlyButton.disabled=busy||previewChoices.length>0&&!checkedIds().length;
+ }
  const exports=createCanvasBatchExportView({root,items,prefix:'canvas-batch',address,api,onSelect:selectPage,
   getExportRevision,onSaved,fontAvailable,isBusy:()=>busy,setBusy});
  const returnKey=projectId=>`layerscene-canvas-batch-return:${address.searchParams.get('canvas')}:${projectId}`;
@@ -43,7 +50,7 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,getExpo
    const rangeControls=folderRanges.hidden?[]:[folderHistory];
    const relocationControls=relocation.hidden?[]:[relocateToggle,...(relocateFields.hidden?[]:[relocateDirectory,relocatePreview,...relocateItems.querySelectorAll('button'),relocateConfirm])];
    const pendingControls=pendingSection.hidden?[]:[...pendingItems.querySelectorAll('input'),...pendingItems.querySelectorAll('button'),includeSelected];
-   const controls=[...sourceControls,...rangeControls,...relocationControls,directory,...items.querySelectorAll('input'),...items.querySelectorAll('button'),...pendingControls,...exports.controls(),closeButton,startButton]
+   const controls=[...sourceControls,...(confirmRecurse.hidden?[]:[confirmRecursive]),...rangeControls,...relocationControls,directory,...items.querySelectorAll('input'),...items.querySelectorAll('button'),...pendingControls,...exports.controls(),closeButton,...resultActions]
     .filter(control=>!control.disabled&&!control.hidden&&(control!==directory||!directoryLabel.hidden));
    if(controls.length===0||event.shiftKey&&document.activeElement===controls[0]||!event.shiftKey&&document.activeElement===controls.at(-1)){
     event.preventDefault();(event.shiftKey?controls.at(-1):controls[0])?.focus();
@@ -52,9 +59,9 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,getExpo
  };
  function setBusy(value){
   busy=value;
-  for(const control of [startButton,closeButton,prepareButton,folderHistory,relocateToggle,relocateDirectory,relocatePreview,relocateConfirm,
-    directory,...items.querySelectorAll('button'),...relocateItems.querySelectorAll('button'),...pendingItems.querySelectorAll('button')])control.disabled=value;
-  refreshPending();
+  for(const control of [...resultActions,closeButton,prepareButton,confirmRecursive,folderHistory,relocateToggle,relocateDirectory,relocatePreview,relocateConfirm,
+    directory,...items.querySelectorAll('input'),...items.querySelectorAll('button'),...relocateItems.querySelectorAll('button'),...pendingItems.querySelectorAll('button')])control.disabled=value;
+  updateChoices();refreshPending();
   exports.refreshExportControls();
   root.setAttribute('aria-busy',String(value));
  }
@@ -127,8 +134,14 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,getExpo
   }catch(error){feedback.textContent=error.message;}
   finally{setBusy(false);}
  }
+ const usablePages=result=>[...new Set(result.items.filter(item=>item.pageAvailable&&['imported','reused'].includes(item.status)).map(item=>item.pageId))];
+ const allUsable=result=>result.items.every(item=>item.pageAvailable&&['imported','reused'].includes(item.status));
+ function continueWithStyle(result){
+  const pageIds=usablePages(result);if(!pageIds.length)return;
+  close(true);return onRestyle?.(result,pageIds);
+ }
  function render(result){
-  const {source,items:members,status,pending=[],scopeError,folders=[]}=result;
+  const {source,items:members,status,purpose,pending=[],scopeError,folders=[]}=result;
   const awaiting=status==='preview';
   scope.textContent=source.kind==='folder'?`${source.recursive?'包含子目录':'当前目录'} · ${source.directory}`:
    source.kind==='files'?'所选本机原图':`${source.kind==='mixed'?'本机原图与聊天附件':'聊天附件'} · 附件保存到 ${source.materialsDirectory}`;
@@ -137,7 +150,24 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,getExpo
    `共 ${members.length} 张 · 新建 ${count('imported')} · 复用 ${count('reused')} · 需处理 ${count('failed')}${count('pending')?` · 待导入 ${count('pending')}`:''}`;
   if(awaiting)summary.textContent+=result.projectName?` · 工程 ${result.projectName}`:' · 将建立工程';
   startButton.hidden=status==='completed';
-  startButton.textContent=awaiting?'开始导入':'继续导入';
+  startButton.textContent=awaiting?(purpose==='restyle'?'导入并选风格':'仅导入'):'继续导入';
+  startButton.className=awaiting&&!purpose?'':'primary';
+  startButton.onclick=()=>mutate('start',awaiting?{purpose:purpose??'import',itemIds:checkedIds()}:{});
+  onlyButton.hidden=!awaiting||!!purpose;
+  onlyButton.onclick=()=>mutate('start',{purpose:'restyle',itemIds:checkedIds()});
+  retryAllButton.hidden=awaiting||!count('failed');
+  retryAllButton.onclick=()=>mutate('start',{retryFailed:true});
+  const pageIds=usablePages(result);
+  continueStyleButton.hidden=awaiting||purpose!=='restyle'||!pageIds.length;
+  continueStyleButton.textContent=`用这 ${pageIds.length} 页选风格`;
+  continueStyleButton.onclick=()=>continueWithStyle(result);
+  confirmRecurse.hidden=!result.canChangeRecursion;
+  confirmRecursive.checked=!!source.recursive;
+  confirmRecursive.onchange=()=>{
+   const directoryStates=members.filter(member=>member.businessState&&(confirmRecursive.checked||!member.relativePath.includes('/')))
+    .map(({relativePath,businessState})=>({relativePath,businessState}));
+   return prepare(result.projectId,result.pageId,{directory:source.directory,recursive:confirmRecursive.checked,directoryStates,...(purpose?{purpose}:{})});
+  };
   const canChangeDirectory=!awaiting&&members.some(item=>item.status==='failed'&&(source.kind==='attachments'||item.attachment));
   directoryLabel.hidden=!canChangeDirectory;
   folderRanges.hidden=awaiting||!(folders.length>(source.kind==='folder'?1:0));
@@ -182,11 +212,15 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,getExpo
   if(scopeError){message(pendingItems,'li',scopeError);pendingSection.hidden=false;}
   active.projectId=result.projectId;
   exports.setBatch(active);
-  items.replaceChildren();
+  items.replaceChildren();previewChoices=[];
   for(const item of members){
    const row=document.createElement('li');
-   message(row,'strong',item.name);
-   if(!awaiting)message(row,'span',labels[item.status]);
+   if(awaiting){
+    const label=message(row,'label'),check=message(label,'input');label.className='batch-import-checkbox';
+    check.type='checkbox';check.value=item.id;check.checked=true;check.id='canvas-batch-choice-'+item.id;
+    check.onchange=()=>{updateChoices();summary.textContent=`确认本次纳入的 ${checkedIds().length} / ${members.length} 张图片`;};
+    message(label,'span',item.relativePath);previewChoices.push(check);
+   }else{message(row,'strong',item.name);message(row,'span',labels[item.status]);}
    const proposed=item.proposed;
    if(proposed?.kind==='reuse')message(row,'p',`拟复用界面 · ${proposed.pageName}`);
    if(proposed?.kind==='reuse-in-batch')message(row,'p',`拟与同批来源共用界面 · ${proposed.name}`);
@@ -215,20 +249,40 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,getExpo
    }
    items.append(row);
   }
-  exports.render();
+  exports.render();updateChoices();
  }
  async function mutate(action,fields={}){
   if(!active||busy)return;
-  setBusy(true);feedback.textContent=action==='start'?'正在导入图片…':'正在重试该图片…';
+  if(fields.itemIds&&!fields.itemIds.length)return;
+  setBusy(true);feedback.textContent='正在准备导入…';
+  const running=active,path=endpoint(),query=running.projectId?'?'+new URLSearchParams({projectId:running.projectId}):'';
+  let polling=true,timer,lastProgress;
+  const poll=async()=>{
+   try{
+    const {progress}=await api(path+'/progress'+query);
+    if(polling&&active===running&&progress){
+     lastProgress=progress;
+     feedback.textContent=`正在${progress.phase==='reading'?'读取':'写入'} ${progress.file??''}（已处理 ${progress.done} / ${progress.total} 张）`;
+    }
+   }catch{}
+   if(polling)timer=setTimeout(poll,120);
+  };
+  const request=api(path+'/'+action,{projectId:running.projectId,...fields});
+  timer=setTimeout(poll,0);
   try{
-   const result=await api(endpoint()+'/'+action,{projectId:active.projectId,...fields});
-   active.projectId=result.projectId;
+   const result=await request;
+   polling=false;
+   running.projectId=result.projectId;
    await onImported(result);
-   render(result);feedback.textContent='';
+   render(result);
+   feedback.textContent=lastProgress?`已处理 ${lastProgress.total} / ${lastProgress.total} 张`:'';
+   if(result.purpose==='restyle'&&allUsable(result))await continueWithStyle(result);
   }catch(error){feedback.textContent=error.message;}
-  finally{setBusy(false);closeButton.focus();}
+  finally{
+   polling=false;clearTimeout(timer);setBusy(false);
+   if(!root.hidden)(retryAllButton.hidden?closeButton:retryAllButton).focus();
+  }
  }
- startButton.onclick=()=>mutate('start');
  function show(operationId){
   returnFocus=root.hidden?document.activeElement:returnFocus;
   root.hidden=false;setAddress(operationId);
@@ -236,7 +290,9 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,getExpo
   scope.textContent='';summary.textContent='';items.replaceChildren();
   pendingItems.replaceChildren();pendingSection.hidden=true;
   folderRanges.hidden=relocation.hidden=true;relocateDirectory.value='';clearRelocationPreview();showRelocationFields(false);
-  exports.setBatch(null);startButton.hidden=directoryLabel.hidden=true;directory.value='';
+  exports.setBatch(null);
+  for(const control of [...resultActions,confirmRecurse,directoryLabel])control.hidden=true;
+  previewChoices=[];directory.value='';
   feedback.textContent='';
  }
  sourceKind.onchange=()=>{
@@ -244,16 +300,16 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,getExpo
   $('#canvas-batch-source-files').hidden=$('#canvas-batch-source-state').hidden=folder;
   $('#canvas-batch-source-folder').hidden=$('#canvas-batch-source-recurse').hidden=!folder;
  };
- function openSource(projectId=null,pageId=null,filePath='',pendingSource){
+ function openSource(projectId=null,pageId=null,filePath='',pendingSource,purpose){
   if(busy)return;
-  active={projectId,pageId,pendingSource};show();sourceForm.hidden=false;
+  active={projectId,pageId,pendingSource,purpose};show();sourceForm.hidden=false;
   sourceKind.value='files';sourcePaths.value=filePath;sourceDirectory.value=sourceState.value='';sourceRecursive.checked=false;
   sourceKind.onchange();sourcePaths.focus();
  }
  async function prepare(projectId,pageId,selection){
   if(busy)return;
   const operationId=crypto.randomUUID();
-  setBusy(true);feedback.textContent='正在核对图片范围…';
+  setBusy(true);feedback.textContent='正在扫描素材并核对图片范围…';
   try{
    const result=await api('/api/canvas/image-batches/prepare',{projectId,pageId,operationId,createProject:!projectId,...selection});
    active={operationId,projectId};sourceForm.hidden=true;setAddress(operationId);
@@ -263,14 +319,14 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,getExpo
  }
  sourceForm.onsubmit=event=>{
   event.preventDefault();
-  const {projectId,pageId,pendingSource}=active,businessState=sourceState.value.trim();
+  const {projectId,pageId,pendingSource,purpose}=active,businessState=sourceState.value.trim();
   if(sourceKind.value==='files'&&pendingSource&&sourcePaths.value.trim()===pendingSource.item.filePath){
    const {directory,recursive,item}=pendingSource;
    return prepare(projectId,pageId,{directory,recursive,selectedFiles:[{relativePath:item.relativePath,sha256:item.sha256,businessState:businessState||null}]});
   }
   const selection=sourceKind.value==='folder'?{directory:sourceDirectory.value.trim(),recursive:sourceRecursive.checked}:
    {files:sourcePaths.value.split(/\r?\n/).map(path=>path.trim()).filter(Boolean).map(filePath=>({filePath,...(businessState?{businessState}:{})}))};
-  return prepare(projectId,pageId,selection);
+  return prepare(projectId,pageId,{...selection,...(purpose?{purpose}:{})});
  };
  async function open(operationId,projectId){
   if(busy)return;

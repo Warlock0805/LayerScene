@@ -64,6 +64,8 @@ test('换风格入口用已保存风格核对所选文件夹，生成总览前�
  assert.equal(dialog.getAttribute('aria-labelledby'),'batch-visual-restyle-saved-title');
  const picker=$('#batch-visual-restyle-saved-style'),apply=$('#batch-visual-restyle-saved-apply');
  assert.equal(page.document.activeElement,picker);
+ const available=picker.children.find(option=>option.value===style.id);
+ assert.match(available.textContent,/第 1 版 · 可用/);
  assert.equal(apply.disabled,true);
  picker.value=style.id;await picker.onchange();
  assert.equal(apply.disabled,false);
@@ -82,7 +84,7 @@ test('换风格入口用已保存风格核对所选文件夹，生成总览前�
  const {batchVisualCreation:{batches:[batch]}}=(await f.call(base)).value;
  const [review]=batch.reviews;
  assert.equal(review.phase,'saved-style');assert.equal(review.members.length,2);
- assert.ok(review.members.every(item=>item.input.savedStyleId===style.id));
+ assert.ok(review.members.every(item=>item.input.savedStyleId===style.id&&item.input.savedStyle.number===1));
  assert.equal(review.confirmedAt,undefined);assert.equal(f.envelopes.length,1);
 });
 

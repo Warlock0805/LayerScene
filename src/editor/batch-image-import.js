@@ -35,7 +35,12 @@ export async function startImageImport(s,id,input,{canvas=false}={}) {
  try{await s.save(id);}catch(error){p.imageImport.batches=p.imageImport.batches.filter(b=>b!==batch);p.revision--;throw error;}
  return {project:clone(p),batch:clone(batch)};
 }
+export function checkedImportPurpose(s,purpose){
+ if(purpose!==undefined&&!['import','restyle'].includes(purpose))fail(s,'请选择导入用途');
+ return purpose;
+}
 function buildImageImport(s,input) {
+ checkedImportPurpose(s,input.purpose);
  if(!['files','folder'].includes(input.sourceKind)||!Array.isArray(input.entries)||!input.entries.length||input.entries.length>500)fail(s,'请选择 1 至 500 个文件');
  const placement=input.placement,validSize=size=>[size?.width,size?.height].every(n=>Number.isInteger(n)&&n>=1&&n<=8192);
  if(placement!==undefined){
@@ -192,12 +197,13 @@ export async function uploadImageImportItem(s,id,input) {
  });
 }
 
-export async function processCanvasImageImportItem(s,id,batch,entry,load){
+export async function processCanvasImageImportItem(s,id,batch,entry,load,onWrite){
  const p=s.current(id),item=batch.items.find(item=>item.id===entry.id);
  if(item.status==='imported'||item.status==='skipped-duplicate')return;
  await persistImportItem(s,p,batch,item,async()=>{
   const {bytes,path,materialsDirectory,materialize}=await load();
   const prepared=await prepareImportBytes(s,p,batch,item,bytes);
+  onWrite?.();
   return {prepared,materialsDirectory,localPath:materialize?await materialize():path};
  });
 }

@@ -242,10 +242,10 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
   return true;
  }
  async function openSelection(own,selection,right){
-  const {projectId,pageId,nodeId}=selection;
+  const {projectId,pageId,nodeId,versionId}=selection;
   const path='/api/projects/'+projectId+'/pages/'+pageId+'/image-version-comparisons';
   try{
-   const group=await api(path,{left:nodeId,right});
+   const group=await api(path,{left:{nodeId,versionId},right});
    if(comparison!==own)return;
    groupDisplay(own,group);
    const outcomes=await Promise.all(comparisonSideKeys.map(async side=>{
@@ -273,7 +273,12 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
   }
  }
 
- cancel.onclick=closeButton.onclick=chooseAgain.onclick=close;
+ cancel.onclick=closeButton.onclick=close;
+ chooseAgain.onclick=async()=>{
+  const own=comparison;
+  await canvas.refresh({background:true});
+  if(comparison===own)close();
+ };
  dialog.oncancel=event=>{event.preventDefault();close();};
  linked.onclick=()=>{comparison.linkChanged=true;setLinked(!comparison.linked);};
  fit.onclick=()=>{
@@ -293,7 +298,7 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
   if(!canCompare(node))return;
   const start=comparisonElement('button','image-version-compare-start','对比');
   start.onclick=()=>{
-   origin={projectId,pageId,nodeId:node.id,viewport:canvas.captureViewport()};
+   origin={projectId,pageId,nodeId:node.id,versionId:node.versionId,viewport:canvas.captureViewport()};
    status.textContent='请选择另一张图版与「'+node.name+'」对比。';
    choosing.hidden=false;
    canvas.select(node.id,{openDetail:false});
@@ -307,7 +312,7 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
    status.textContent='请选择另一张可用图版。';
    return true;
   }
-  void openSelection(show(),origin,node.id);
+  void openSelection(show(),origin,{nodeId:node.id,versionId:node.versionId});
   return true;
  });
  return {

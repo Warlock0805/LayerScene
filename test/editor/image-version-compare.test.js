@@ -134,7 +134,7 @@ test('同画幅联动、异画幅独立，手动切换并适合窗口',async t=>
  const transforms=()=>['left','right'].map(side=>tab.$('#image-version-compare-'+side+'-image').style.transform);
  await compare(right);
  assert.equal(linked(),'true');
- await tab.click('#image-version-compare-left-zoom-in');
+ tab.$('#image-version-compare-left-viewport').onkeydown({key:'+',preventDefault(){}});
  assert.deepEqual(transforms(),['translate(0%, 0%) scale(1.25)','translate(0%, 0%) scale(1.25)']);
  const view=tab.$('#image-version-compare-left-viewport');
  view.onpointerdown({pointerId:1,button:0,clientX:110,clientY:170});
@@ -144,7 +144,7 @@ test('同画幅联动、异画幅独立，手动切换并适合窗口',async t=>
  await tab.click('#image-version-compare-close');
  await compare(wide);
  assert.equal(linked(),'false');
- await tab.click('#image-version-compare-left-zoom-in');
+ tab.$('#image-version-compare-left-viewport').onkeydown({key:'+',preventDefault(){}});
  assert.notEqual(...transforms());
  await tab.click('#image-version-compare-linked');
  assert.deepEqual(transforms(),['translate(0%, 0%) scale(1.25)','translate(0%, 0%) scale(1.25)']);
@@ -167,6 +167,34 @@ test('右侧缺图时保留可读的一侧并能退出后重新选图',async t=>
  await tab.waitFor(()=>tab.$('#image-version-compare-right-image')?.src,'替代节点图片已读到');
  assert.equal(tab.$('#image-version-compare-right-status').hidden,true);
 });
+
+test('选定左侧后普通保存替换其版次，画布提示重新选择已显示的图版',async t=>{
+ const {left,right,card,open,ok,projectId,pageId}=await comparisonFixture(t);
+ const versionPath=versionId=>'/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas/nodes/'+left.id+'/versions/'+versionId;
+ const {layout}=await ok(versionPath(left.id)+'/layers');
+ const text={id:randomUUID(),type:'text',name:'标题',content:'选图前版次',x:2,y:3,width:20,height:9,rotation:0};
+ const {node:old}=await ok(versionPath(left.id)+'/save',{operationId:randomUUID(),layers:[...layout.layers,text]});
+ const page=await open(undefined,{previewPng:solidPng(30,20,37)});
+ await page.waitFor(()=>page.$(card(left)),'初次保存的分层图版可见');
+ await page.click(card(left));
+ await page.click('#image-version-compare-start');
+
+ const {node:latest}=await ok(versionPath(old.versionId)+'/save',{operationId:randomUUID(),
+  layers:[...layout.layers,{...text,content:'并发保存的新版'}]});
+ await page.click(card(right));
+ const outcome=await page.waitFor(()=>page.$('#image-version-compare-result').textContent||
+  page.$('#image-version-compare-left-version')?.textContent,'对比已确认版次或要求重新选择');
+ assert.match(outcome,/左侧.*重新选图/);
+ await page.click('#image-version-compare-reselect');
+ assert.equal(page.$(card(left)).getAttribute('aria-pressed'),'true');
+
+ assert.equal(page.document.activeElement?.id,'image-version-compare-start');
+ await page.click('#image-version-compare-start');
+ await page.click(card(right));
+ await page.waitFor(()=>page.$('#image-version-compare-left-image')?.src,'最新版次对比已打开');
+ assert.equal(page.$('#image-version-compare-left-version').textContent,'图版 '+latest.versionId);
+});
+
 
 test('对比开始后普通保存分层节点，当前组保留旧版并能重新发起最新版',async t=>{
  const {left,right,card,open,read,ok,call,projectId,pageId}=await comparisonFixture(t);

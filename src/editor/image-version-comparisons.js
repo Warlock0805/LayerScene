@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {ProjectError} from './project-service.js';
+import {validId} from './canvas-sources.js';
 
 const sides=['left','right'];
 const lifetime=4*60*60*1000;
@@ -49,20 +50,25 @@ export function createImageVersionComparisons({service,layeredImageVersions,open
 
  async function create(projectId,pageId,input){
   const {left,right}=input??{};
-  if(typeof left!=='string'||typeof right!=='string'||left===right)throw new ProjectError('请选择同一界面的两个图版节点。');
+  const chosen=[left,right];
+  if(!chosen.every(side=>validId(side?.nodeId)&&validId(side.versionId))||left.nodeId===right.nodeId)
+   throw new ProjectError('请选择同一界面的两个确切图版。');
   return service.candidateOperation(projectId,async()=>{
    const project=await service.readCanvasProject(projectId),page=service.pageFor(project,pageId);
    const graph=await layeredImageVersions.decorateCanvas(project,page);
-   const selected=[left,right].map(id=>graph.nodes.find(node=>node.id===id));
-   if(!selected.every(availability))throw new ProjectError('选中的图版已更新，请返回画布重新选图。',409);
-   const nodes=await Promise.all(selected.map(async node=>{
-    const {preview}=node;
-    if(preview.url)return node;
-    const ref={projectId,pageId,nodeId:node.id,versionId:node.versionId};
+   const nodes=await Promise.all(chosen.map(async ({nodeId,versionId},index)=>{
+    const node=graph.nodes.find(candidate=>candidate.id===nodeId);
+    const stale=()=>new ProjectError((index===0?'左侧':'右侧')+'所选保存版暂不可核对，请返回画布重新选图。',409);
+    if(!availability(node))throw stale();
+    const latest=node.versionId===versionId,{preview}=node;
+    if(latest&&preview.url)return node;
+    if(!latest&&node.kind!=='layered')throw stale();
     try{
-     const snapshot=await layeredImageVersions.layers(ref);
-     return {...node,preview:{...preview,snapshot}};
+     const snapshot=await layeredImageVersions.layers({projectId,pageId,nodeId,versionId});
+     const {width,height}=snapshot.layout;
+     return {...node,versionId,preview:{width,height,snapshot}};
     }catch(error){
+     if(!latest)throw stale();
      const message=error instanceof ProjectError?error.message:'图版分层内容暂不可读。';
      return {...node,preview:{...preview,error:message}};
     }

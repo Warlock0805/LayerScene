@@ -676,8 +676,14 @@ test('真实浏览器修订并采用设计建议，编辑后才提交生图',bro
  const requirements=`document.getElementById('visual-requirements')`;
  const writeField=(id,value)=>browser.evaluate(`(()=>{const field=document.getElementById(${JSON.stringify(id)});field.value=${JSON.stringify(value)};field.dispatchEvent(new Event('input'));})()`);
  const writeRequirements=value=>writeField('visual-requirements',value);
+ async function openVisual(){
+  await click('project-more-toggle');
+  await browser.wait(shown('visual-button'));
+  await click('visual-button');
+  await browser.wait(shown('visual-requirements'));
+ }
  await browser.wait(shown('project-onboarding-later'));await click('project-onboarding-later');
- await click('visual-button');await browser.wait(shown('visual-generate-one'));
+ await openVisual();await browser.wait(shown('visual-generate-one'));
  assert.equal(await browser.evaluate(shown('visual-request-advice')),false);
  await browser.evaluate(`document.querySelector('#visual-advanced summary').click()`);
  await browser.wait(shown('visual-reference-upload'));
@@ -714,8 +720,8 @@ test('真实浏览器修订并采用设计建议，编辑后才提交生图',bro
  assert.equal(await browser.evaluate(`document.getElementById('visual-revise-advice').disabled`),true);
  const revisionNotes='保留标题，把按钮移到左下角。';
  await writeField('visual-advice-revision',revisionNotes);
- await click('visual-back');await click('visual-button');
- await browser.wait(shown('visual-requirements'));
+ await click('visual-back');
+ await openVisual();
  await browser.evaluate(`document.getElementById('visual-advanced').open=true;document.getElementById('visual-advice').open=true;`);
  assert.equal(await browser.evaluate(`document.getElementById('visual-advice-revision').value`),revisionNotes);
  assert.equal(envelopes.length,1);
@@ -735,8 +741,10 @@ test('真实浏览器修订并采用设计建议，编辑后才提交生图',bro
  assert.equal(await browser.evaluate('document.activeElement.id'),'visual-requirements');
  await click('visual-apply-advice');assert.equal(await browser.evaluate(`${requirements}.value`),adopted);
  assert.equal(envelopes.length,2);
- await browser.evaluate('location.reload()');await browser.wait(`document.querySelector('#visual-button')?.disabled===false`);
- await click('visual-button');await browser.wait(shown('visual-requirements'));
+ await browser.evaluate('window.beforeAdviceReload=true');
+ await browser.call('Page.reload');
+ await browser.wait(`!window.beforeAdviceReload && document.querySelector('#visual-button')?.disabled===false`);
+ await openVisual();
  assert.equal(await browser.evaluate(`${requirements}.value`),adopted);
  const edited=adopted.replace('保留标题。','保留标题并加粗。');await writeRequirements(edited);
  await browser.wait(`${shown('visual-generate-one')} && !document.querySelector('#visual-generate-one').disabled`);

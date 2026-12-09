@@ -145,7 +145,6 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
   origin=null;
   choosing.hidden=true;
   if(dialog.open)dialog.close();
-  if(closed?.fullscreen&&document.fullscreenElement===closed.fullscreen)void document.exitFullscreen().catch(()=>{});
   if(closed?.resumed)onCloseLink();
   if((previous&&canvas.restoreViewport(previous.viewport))||closed?.resumed){
    const target=root.querySelector('#image-version-compare-start')??
@@ -171,7 +170,7 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
   images.hidden=true;
   chooseAgain.hidden=false;
  }
- function show({resumed=false,fullscreen=false}={}){
+ function show({resumed=false}={}){
   const own={resumed,linked:false,linkChanged:false,lastSide:'left',panes:{},dimensions:{},group:null};
   comparison=own;
   choosing.hidden=true;
@@ -191,23 +190,8 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
    images.append(pane.panel);
   }
   setLinked(false);
-  const reveal=()=>{
-   if(comparison!==own)return;
-   dialog.showModal();
-   closeButton.focus();
-  };
-  const target=document.documentElement;
-  if(fullscreen&&target?.requestFullscreen&&document.fullscreenEnabled&&!document.fullscreenElement){
-   own.fullscreen=target;
-   void target.requestFullscreen().then(()=>{
-    if(comparison!==own){
-     if(document.fullscreenElement===target)return document.exitFullscreen();
-     return;
-    }
-    own.enteredFullscreen=document.fullscreenElement===target;
-    reveal();
-   }).catch(reveal);
-  }else reveal();
+  dialog.showModal();
+  closeButton.focus();
   return own;
  }
  function measure(own,side,dimensions){
@@ -291,9 +275,6 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
 
  cancel.onclick=closeButton.onclick=chooseAgain.onclick=close;
  dialog.oncancel=event=>{event.preventDefault();close();};
- document.addEventListener('fullscreenchange',()=>{
-  if(comparison?.enteredFullscreen&&document.fullscreenElement!==comparison.fullscreen)close();
- });
  linked.onclick=()=>{comparison.linkChanged=true;setLinked(!comparison.linked);};
  fit.onclick=()=>{
   for(const side of comparisonSideKeys)comparison.panes[side].setView(fittedComparisonView());
@@ -326,7 +307,7 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
    status.textContent='请选择另一张可用图版。';
    return true;
   }
-  void openSelection(show({fullscreen:true}),origin,node.id);
+  void openSelection(show(),origin,node.id);
   return true;
  });
  return {

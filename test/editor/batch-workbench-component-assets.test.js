@@ -19,7 +19,7 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const exec=promisify(execFile);
 const skill=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
 const pluginEntry=fileURLToPath(new URL('../../plugins/layerscene/server.mjs',import.meta.url));
-async function projectDeliveryTool(config,args){
+async function canvasTool(config,args,name='layerscene_project_delivery'){
  const child=spawn(process.execPath,[pluginEntry,'--canvas-config',config],{stdio:['pipe','pipe','pipe'],
   windowsHide:true,signal:AbortSignal.timeout(20000)});
  let stdout='',stderr='';
@@ -27,7 +27,7 @@ async function projectDeliveryTool(config,args){
  child.stderr.on('data',part=>stderr+=part);
  const closed=once(child,'close');
  child.stdin.end(JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',
-  params:{name:'layerscene_project_delivery',arguments:args}})+'\n');
+  params:{name,arguments:args}})+'\n');
  const [status]=await closed;
  assert.equal(status,0,stderr);
  const {result,error}=JSON.parse(stdout);
@@ -83,14 +83,14 @@ test('聊天读取原工程待交付页，明确部分范围后逐页显示未�
  const address=new URL(f.origin);address.search=new URLSearchParams({canvas:randomUUID(),projectId:project.id,pageId:page.id});
  const config=join(f.root,'delivery-plugin.json');
  await writeFile(config,JSON.stringify({mode:'canvas',origin:f.origin}));
- const pending=await projectDeliveryTool(config,{action:'prepare',canvasUrl:address.href,mode:'partial',pageIds:[page.id]});
+ const pending=await canvasTool(config,{action:'prepare',canvasUrl:address.href,mode:'partial',pageIds:[page.id]});
  assert.equal(pending.status,'pending');
  assert.equal(pending.originalPageUrl,address.href);
  assert.equal(pending.items[0].itemId,page.id);
  assert.match(pending.items[0].issues.join(''),/尚未采用可编辑还原稿/);
  assert.equal(pending.scope,undefined);
  const missingId=randomUUID();
- const missing=await projectDeliveryTool(config,{action:'prepare',canvasUrl:address.href,mode:'partial',pageIds:[page.id,missingId]});
+ const missing=await canvasTool(config,{action:'prepare',canvasUrl:address.href,mode:'partial',pageIds:[page.id,missingId]});
  assert.deepEqual(missing.missingPageIds,[missingId]);
  assert.equal(missing.scope,undefined);
 });
@@ -405,7 +405,7 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  const address=new URL(f.origin);address.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId});
  const deliveryConfig=join(f.root,'delivery-plugin.json');
  await writeFile(deliveryConfig,JSON.stringify({origin:f.origin,mode:'canvas'}));
- const chatDelivery=(action,args={})=>projectDeliveryTool(deliveryConfig,{action,canvasUrl:address.href,...args});
+ const chatDelivery=(action,args={})=>canvasTool(deliveryConfig,{action,canvasUrl:address.href,...args});
  const pendingScope=await chatDelivery('prepare');
  assert.equal(pendingScope.status,'pending');
  assert.equal(pendingScope.items[0].name,generatedPage.name);
@@ -429,9 +429,14 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.deepEqual((await chatDelivery('state',{deliveryId:shipped.deliveryId})).receipt,shipped.receipt);
  const fromAnotherChat=new URL(address);
  fromAnotherChat.searchParams.set('canvas',randomUUID());
- const repeated=await projectDeliveryTool(deliveryConfig,{action:'submit',canvasUrl:fromAnotherChat.href,
+ const repeated=await canvasTool(deliveryConfig,{action:'submit',canvasUrl:fromAnotherChat.href,
   directory:f.root,scope:preparedDelivery.scope,confirmed:true});
  assert.deepEqual(repeated.receipt,shipped.receipt);
+ const reviewFromReceipt=await canvasTool(deliveryConfig,{canvasUrl:shipped.url,screenReview:true},'layerscene_canvas_context');
+ const reviewAddress=new URL(reviewFromReceipt.screenReviewUrl);
+ assert.equal(reviewAddress.searchParams.get('pageId'),pageId);
+ assert.equal(reviewAddress.searchParams.has('deliveryReceipt'),false);
+ assert.equal(reviewAddress.searchParams.get('screenReview'),'1');
  assert.deepEqual(await f.ok(delivery,{...deliveryRequest,directory:f.root}),shipment);
  const {receipts:[reopenedReceipt]}=await f.ok(delivery+'/receipts?pageId='+pageId);
  assert.equal(reopenedReceipt.deliveryId,shipment.deliveryId);

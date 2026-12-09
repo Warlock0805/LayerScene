@@ -24,7 +24,7 @@ export const canvasOpenTool={
 
 function verifiedAddress(origin,value,allowResume=false){
  if(typeof value!=='string')return null;
- try{return canvasTarget(origin,value,{allowResume}).url;}catch{return null;}
+ try{return canvasTarget(origin,value,{allowResume,keepDeliveryReceipt:true}).url;}catch{return null;}
 }
 
 export async function openCanvas(origin,args,api){

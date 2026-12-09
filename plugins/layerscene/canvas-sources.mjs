@@ -30,7 +30,7 @@ export const singleImageTool={
  annotations:{readOnlyHint:false,destructiveHint:false}
 };
 
-export function canvasTarget(origin,canvasUrl,{allowResume=false}={}){
+export function canvasTarget(origin,canvasUrl,{allowResume=false,keepDeliveryReceipt=false}={}){
  let url;
  try{url=new URL(canvasUrl);}catch{throw new Error('请核对当前右侧叠境画布的完整地址。');}
  if(url.origin!==origin.origin||url.pathname!=='/'||url.username||url.password||url.hash)
@@ -51,6 +51,7 @@ export function canvasTarget(origin,canvasUrl,{allowResume=false}={}){
  if((url.searchParams.has('componentSource')&&!pageId)||(url.searchParams.has('componentRevision')&&!url.searchParams.has('componentSource'))||
   ((url.searchParams.has('componentId')||url.searchParams.has('componentApproval'))&&!url.searchParams.has('componentRevision')))
   throw new Error('请核对组件选中项所属的界面、图片版本和清单修订。');
+ if(!keepDeliveryReceipt)url.searchParams.delete('deliveryReceipt');
  return {url,projectId,pageId};
 }
 

@@ -1,0 +1,177 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash,randomUUID} from 'node:crypto';
+import {mkdtemp,realpath,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createEditorServer} from '../../src/editor/server.js';
+import {openEditorPage} from '../../test-support/editor-page.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
+import {qualifyRestorationComponent} from '../../test-support/image-version-restoration-fixture.js';
+
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const observation='/api/canvas/component-observation';
+const list='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n'+
+ '| --- | --- | --- | --- | --- |\n'+
+ '| C01 | 签到底板 | 包含连续边框，排除数字 | 透明PNG | sign-in-panel |\n';
+const panel={componentId:'C01',referenceBBox:[4,3,34,25],z:0,includes:'连续边框',excludes:'数字',
+ evidence:'核对底板在所选图版上的位置',status:'observed',observationMethod:'actual-image-review'};
+
+async function fixture(t){
+ const root=await realpath(await mkdtemp(join(tmpdir(),'ls-image-version-restoration-')));
+ const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),
+  componentProductionSkillDirectory:fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url))}));
+ t.after(async()=>{
+  server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+  await rm(root,{recursive:true,force:true});
+ });
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ async function call(path,body){
+  const response=await fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',
+   headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify(body)});
+  const value=response.headers.get('content-type')?.includes('application/json')?await response.json():Buffer.from(await response.arrayBuffer());
+  return {status:response.status,value};
+ }
+ async function ok(path,body,expected=200){
+  const {status,value}=await call(path,body);
+  assert.equal(status,expected,JSON.stringify(value));
+  return value;
+ }
+ const filePath=join(root,'签到.png'),listPath=join(root,'签到(组件列表).md'),sourceBytes=solidPng(80,60,20);
+ await Promise.all([writeFile(filePath,sourceBytes),writeFile(listPath,list)]);
+ const {projectId,pageId}=await ok('/api/canvas/single-image',{operationId:randomUUID(),filePath,createProject:true});
+ const projectPath='/api/projects/'+projectId,route=projectPath+'/pages/'+pageId+'/image-version-canvas';
+ const {nodes:[source]}=await ok(route);
+ const prepared=await ok(observation+'/prepare',{projectId,pageId,sourceVersionId:source.id});
+ const {revisionId}=await ok(observation+'/publish',{target:prepared.target,listPath,listSha256:sha(list),observations:[panel],ordinaryTexts:[
+  {content:'每日签到',classification:'fixed',purpose:'标题',referenceBBox:[4,34,36,46],evidence:'核对标题位置',z:2,
+   style:{fontFamily:'sans-serif',fontSize:12,color:'#a45124',textAlign:'center',fontWeight:700}}]});
+ const url=new URL(origin);url.search=new URLSearchParams({projectId,pageId,view:'versions'});
+ return {root,origin,call,ok,filePath,listPath,sourceBytes,source,projectId,pageId,revisionId,projectPath,route,url};
+}
+
+async function attachVisual(f){
+ const visualBytes=solidPng(84,64,89),filePath=join(f.root,'已审阅视觉稿.png');
+ await writeFile(filePath,visualBytes);
+ const batch=await f.ok('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.root,files:[{filePath:f.filePath}]});
+ const [item]=batch.items,resume='/api/batch-workbench/'+batch.id+'/resume';
+ const {entries:[entry]}=await f.ok(resume,{action:'register',kind:'visual',itemId:item.id,filePath});
+ await f.ok(resume,{action:'confirm',entryId:entry.id,sha256:sha(visualBytes),sourceSha256:item.version.sha256,evidence:'已对照源图并确认'});
+ const attachments=f.projectPath+'/batch-attachments';
+ const {previewDigest}=await f.ok(attachments+'/preview',{batchId:batch.id});
+ await f.ok(attachments+'/apply',{batchId:batch.id,previewDigest,selections:[{itemId:item.id,pageId:f.pageId}]});
+ return {visualBytes,filePath,batchId:batch.id,nodeId:entry.id};
+}
+
+test('从历史整图节点打开对应组件观察与清单，关闭后焦点回到原图版',async t=>{
+ const f=await fixture(t);
+ await f.ok(f.projectPath+'/references',{pageId:f.pageId,name:'新原图.png',role:'structure',
+  canvasAction:'append',png:solidPng(96,72,50).toString('base64')});
+ assert.notEqual((await f.ok(f.route)).currentOriginalId,f.source.id);
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ assert.equal(page.location.searchParams.get('componentSource'),f.source.id);
+ assert.equal(page.location.searchParams.get('componentRevision'),f.revisionId);
+ assert.equal(page.$('#canvas-observation-source').disabled,true);
+ assert.equal(page.$('#canvas-component-review').hidden,false);
+ assert.equal(page.$('#canvas-observation-box-C01').style.left,'5%');
+ assert.deepEqual(await f.ok(page.$('#canvas-observation-image').getAttribute('src')),f.sourceBytes);
+ assert.deepEqual(await f.ok(page.$('#canvas-observation-download').href),Buffer.from(list));
+ await page.click('#canvas-observation-close');
+ assert.equal(page.$('#canvas-component-review').hidden,true);
+ assert.equal(page.$('#image-version-node-'+f.source.id).getAttribute('aria-pressed'),'true');
+ assert.equal(page.document.activeElement.id,'image-version-component-observation');
+});
+
+test('明确生成分层还原后得到独立可编辑后继，原清单和采用布局可继续核对',async t=>{
+ const f=await fixture(t),restoration='/api/canvas/component-restoration';
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const artifact=await qualifyRestorationComponent({ok:f.ok,...target,directory:f.root});
+ const state=await f.ok(restoration+'/state?'+new URLSearchParams(target));
+ assert.equal(state.restoration.status,'ready',JSON.stringify(state.restoration.issues));
+ const saved=await f.ok(f.projectPath);
+ const before=await f.ok(restoration+'/generate',{...target,versionId:state.restoration.versionId,revision:saved.revision});
+ const {batchId}=await attachVisual(f);
+ const reviewPath=f.projectPath+'/screen-review';
+ const {pages}=await f.ok(reviewPath+'?batchId='+batchId);
+ const candidate=pages.find(row=>row.pageId===f.pageId).candidates[0];
+ const selection={batchId,scope:{kind:'page',pageId:f.pageId},choices:[{pageId:f.pageId,candidateId:candidate.id}]};
+ const {digest}=await f.ok(reviewPath,{...selection,action:'preview'});
+ const adoption=await f.ok(reviewPath,{...selection,action:'adopt',operationId:randomUUID(),digest});
+ const oldGraph=await f.ok(f.route);
+ assert.equal(oldGraph.adoptedNodeId,adoption.pages[0].id);
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ const png=page.$('#canvas-observation-row-C01').querySelector('.canvas-reviewed-png');
+ assert.deepEqual(await f.ok(png.getAttribute('src')),await f.ok(artifact.imageUrl));
+ assert.equal(page.$('#canvas-restoration-generate').hidden,false);
+ await page.click('#canvas-restoration-generate');
+ assert.equal(page.$('#canvas-component-review').hidden,true);
+ const graph=await f.ok(f.route),child=graph.nodes.find(node=>node.parent?.nodeId===f.source.id&&node.kind==='layered');
+ assert.ok(child);
+ assert.equal(graph.nodes.length,oldGraph.nodes.length+1);
+ assert.equal(graph.adoptedNodeId,oldGraph.adoptedNodeId);
+ assert.equal(graph.adoptedVersionId,oldGraph.adoptedVersionId);
+ assert.deepEqual(child.parent,{nodeId:f.source.id,versionId:f.source.versionId,sha256:sha(f.sourceBytes)});
+ assert.equal(page.$('#image-version-node-'+child.id).getAttribute('aria-pressed'),'true');
+ const {layout,assets,restoration:proof}=await f.ok(child.preview.layoutUrl);
+ assert.deepEqual(layout.layers.map(layer=>[layer.type,layer.name,layer.content,layer.x]),[
+  ['image','签到底板',undefined,4],['text','每日签到','每日签到',4]
+ ]);
+ assert.equal(proof.list.sha256,sha(list));
+ assert.equal(proof.generated.assets[0].sha256,artifact.sha256);
+ assert.deepEqual(assets.map(asset=>[asset.width,asset.height]),[[30,22]]);
+ const request={...target,nodeId:f.source.id,imageVersionId:f.source.versionId,versionId:state.restoration.versionId,revision:saved.revision};
+ const replay=await f.ok(restoration+'/generate-node',request);
+ assert.equal(replay.nodeId,child.id);
+ await page.click('#image-version-open-layered-node');
+ assert.equal(page.$('#node-layer-text').value,'每日签到');
+ const field=page.$('#node-layer-text');
+ field.value='签到奖励';field.oninput();
+ await page.click('#node-layer-save');
+ await page.click('#node-layer-return');
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ const prior=page.$('#canvas-restoration-versions').querySelector('button');
+ assert.equal(prior.textContent,'打开此还原稿');
+ await prior.onclick();
+ const after=await f.ok(f.route),edited=after.nodes.find(node=>node.id===child.id);
+ assert.equal(after.nodes.length,graph.nodes.length);
+ assert.equal(page.$('#image-version-node-'+child.id).getAttribute('aria-pressed'),'true');
+ assert.notEqual(edited.versionId,child.versionId);
+ assert.equal((await f.ok(edited.preview.layoutUrl)).layout.layers.at(-1).content,'签到奖励');
+ assert.deepEqual((await f.ok(f.projectPath)).pages[0].canvasLayoutVersions,before.project.pages[0].canvasLayoutVersions);
+ assert.deepEqual((await f.ok(reviewPath)).receipts.filter(item=>item.action==='adopt'),[adoption]);
+ const archive=await f.ok(f.projectPath+'/backup',{});
+ for(const [hash,ext,bytes] of [[proof.source.sha256,'png',f.sourceBytes],[proof.list.sha256,'md',Buffer.from(list)]]){
+  const savedFile=archive.files.find(file=>file.path==='image-version-canvas/evidence/'+hash+'.'+ext);
+  assert.ok(savedFile,savedFile?.path??hash);
+  assert.deepEqual(Buffer.from(savedFile.base64,'base64'),bytes);
+ }
+ const {project:copy}=await f.ok('/api/project-import',{archive},201);
+ const copyGraph=await f.ok(f.route.replace(f.projectId,copy.id));
+ const copyNode=copyGraph.nodes.find(item=>item.id===child.id);
+ assert.equal((await f.ok(copyNode.preview.layoutUrl)).layout.layers.at(-1).content,'签到奖励');
+});
+
+
+test('回接的历史整图节点用原审核图片打开组件观察',async t=>{
+ const f=await fixture(t),visual=await attachVisual(f);
+ const {nodes}=await f.ok(f.route),node=nodes.find(item=>item.id===visual.nodeId);
+ assert.ok(node);
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:node.id};
+ const {target:prepared}=await f.ok(observation+'/prepare',target);
+ const listPath=join(f.root,'已审阅视觉稿(组件列表).md');
+ await writeFile(listPath,list);
+ const {revisionId}=await f.ok(observation+'/publish',{target:prepared,listPath,listSha256:sha(list),observations:[panel]});
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+node.id);
+ await page.click('#image-version-component-observation');
+ assert.equal(page.location.searchParams.get('componentRevision'),revisionId);
+ assert.deepEqual(await f.ok(page.$('#canvas-observation-image').getAttribute('src')),visual.visualBytes);
+ assert.deepEqual(await f.ok(page.$('#canvas-observation-download').href),Buffer.from(list));
+});

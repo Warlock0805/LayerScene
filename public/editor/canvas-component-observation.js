@@ -191,7 +191,7 @@ export function renderComponentObservation(root,{source,list,componentId,onSelec
  return updateSelection;
 }
 
-export const canvasObservationParams=['componentSource','componentRevision','componentId','componentApproval'];
+export const canvasObservationParams=['componentSource','componentRevision','componentId','componentApproval','componentNode','componentNodeVersion'];
 
 function canvasListConfirmation(get,api,address){
  const find=suffix=>get('canvas-observation-'+suffix);
@@ -395,7 +395,7 @@ function observationEditor(get){
  return {show,bindDrag};
 }
 
-export function initCanvasComponentObservation({address,api,visible,projectPage,assembly,labelVersion,showVersion,onReuse,onReviewScope,applyRestoration,onRestorationApplied}){
+export function initCanvasComponentObservation({address,api,visible,projectPage,assembly,labelVersion,showVersion,onReuse,onReviewScope,applyRestoration,onRestorationApplied,onReturnToNode}){
  const get=id=>document.getElementById(id),root=get('canvas-component-review'),trigger=get('canvas-component-observations');
  const sourceChoice=get('canvas-observation-source'),revisionChoice=get('canvas-observation-revision');
  const status=get('canvas-observation-status'),listPath=get('canvas-observation-path'),addressField=get('canvas-observation-address');
@@ -414,7 +414,12 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
  const query=()=>address.searchParams;
  const getSource=()=>state?.sources.find(source=>source.id===(query().get('componentSource')??state.defaultSourceId));
  const getList=source=>source?.lists.find(list=>list.id===query().get('componentRevision'))??source?.lists.at(-1);
- function setAddress(values){
+ const imageVersion=()=>{
+  const nodeId=query().get('componentNode'),versionId=query().get('componentNodeVersion');
+  return nodeId&&versionId?{nodeId,versionId}:null;
+ };
+ function setAddress(values,ref=imageVersion()){
+  values={...values,componentNode:ref?.nodeId,componentNodeVersion:ref?.versionId};
   for(const key of canvasObservationParams){
    if(values[key])query().set(key,values[key]);else query().delete(key);
   }
@@ -460,10 +465,10 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
    const key=productionScope;
    restoreStatus.textContent='正在保存分层版本…';
    try{
-    await applyRestoration(action,{...input,versionId});
+    const result=await applyRestoration(action,{...input,versionId});
     if(key!==productionScope)return;
     returnToCanvas();
-    onRestorationApplied();
+    await onRestorationApplied(result);
    }catch(error){if(key===productionScope)restoreStatus.textContent=error.message;}
   }
   generate.onclick=()=>apply('generate',restoration.versionId);
@@ -473,7 +478,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
    line.textContent=`还原稿 ${version.id} · ${version.layerCount} 层${version.current?' · 当前采用':''}`;
    if(!version.current){
     const button=document.createElement('button');
-    button.type='button';button.textContent='打开此还原稿';button.onclick=()=>apply('select',version.id);line.append(button);
+    button.type='button';button.textContent='打开此还原稿';button.onclick=()=>apply('select',version.nodeId??version.id);line.append(button);
    }
    versions.append(line);
   }
@@ -509,15 +514,17 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   }
  }
  function refreshProduction(source=getSource(),list=getList(source)){
-  const target=projectPage(),key=target&&source&&list?`${target.projectId}:${target.pageId}:${source.id}:${list.id}`:null;
-  const input={...target,sourceVersionId:source?.id,componentRevision:list?.id};
+  const target=projectPage(),parent=imageVersion();
+  const key=target&&source&&list?`${target.projectId}:${target.pageId}:${source.id}:${list.id}:${parent?.nodeId??''}:${parent?.versionId??''}`:null;
+  const input={...target,sourceVersionId:source?.id,componentRevision:list?.id,
+   ...(parent?{nodeId:parent.nodeId,imageVersionId:parent.versionId}:{})};
   if(key!==productionScope){
    productionScope=key;productionRuns=[];reviewedMembers=[];restoration=null;productionReading=null;
    reviewReadAt=0;
    productionStatus.textContent=restoreStatus.textContent='';
    refreshButton.disabled=true;
-   assembly?.setScope(key?{...target,sourceVersionId:source.id,revisionId:list.id}:null);
-   renderProduction(observation,source,list,productionRuns,reviewedMembers,assembly);
+   assembly?.setScope(key&&!parent?{...target,sourceVersionId:source.id,revisionId:list.id}:null);
+   renderProduction(observation,source,list,productionRuns,reviewedMembers,parent?null:assembly);
    renderRestoration(list,input);
   }
   if(!key||root.hidden||productionReading)return productionReading;
@@ -529,7 +536,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
    if(key!==productionScope||root.hidden)return;
    const runs=production.value?.runs??[],members=review.value?.members??reviewedMembers;
    if(JSON.stringify(runs)!==JSON.stringify(productionRuns)||JSON.stringify(members)!==JSON.stringify(reviewedMembers)){
-    productionRuns=runs;reviewedMembers=members;renderProduction(observation,source,list,runs,members,assembly);
+    productionRuns=runs;reviewedMembers=members;renderProduction(observation,source,list,runs,members,parent?null:assembly);
    }
    if(review.value&&JSON.stringify(restoration)!==JSON.stringify(review.value.restoration)){
     restoration=review.value?.restoration;renderRestoration(list,input);
@@ -546,7 +553,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   const sources=state.sources.map(item=>[item.id,`${labelVersion(item)??sourceKindLabels[item.kind]} · ${item.name}`]);
   if(sources.length&&!state.defaultSourceId)sources.unshift(['','选择图片版本']);
   options(sourceChoice,sources,source?.id);
-  sourceChoice.disabled=!state.sources.length;
+  sourceChoice.disabled=!!imageVersion()||!state.sources.length;
   options(revisionChoice,source?.lists.length?[['','当前修订'],...source.lists.toReversed().map(record=>[record.id,`修订 ${record.version}${record.id===current?.id?'（当前）':''}`])]:[],query().get('componentRevision'));
   revisionChoice.disabled=!source?.lists.length;
   onReviewScope(source,list);
@@ -584,7 +591,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
     if(editable)editor.bindDrag(source,get('canvas-observation-picture'),box,value,pick);
    },onImageError:()=>{status.textContent='源图暂时无法显示，请核对工程内的原图文件。';}});
   editor.show(source,list,selectedId,save);
-  renderProduction(observation,source,list,productionRuns,reviewedMembers,assembly);
+  renderProduction(observation,source,list,productionRuns,reviewedMembers,imageVersion()?null:assembly);
   reviewReadAt=0;
   return refreshProduction(source,list);
  }
@@ -592,6 +599,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   const target=projectPage();
   if(!visible()||root.hidden||!target||reading)return reading;
   const key=owner,params=new URLSearchParams(target);
+  if(imageVersion()&&query().has('componentSource'))params.set('sourceVersionId',query().get('componentSource'));
   if(shownRevision!==null&&shownRevision!==undefined)params.set('projectRevision',shownRevision);
   const read=api('/api/canvas/component-observation/state?'+params).then(value=>{
    if(key!==owner||root.hidden)return;
@@ -608,7 +616,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
    }
    const missingSource=query().has('componentSource')&&!nextSource,revision=query().get('componentRevision');
    const missingRevision=revision&&nextSource&&!nextSource.lists.some(list=>list.id===revision);
-   if(missingSource)setAddress({});
+   if(missingSource&&!imageVersion())setAddress({});
    else if(missingRevision)setAddress({componentSource:nextSource.id});
    const production=renderReview();
    if(missingSource)status.textContent='原定位的历史图片版本已不可用，请重新选择。';
@@ -629,7 +637,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   await refresh();
   if(key!==owner||root.hidden)return;
   const source=getSource();
-  if(source&&query().has('componentSource'))showVersion(source);
+  if(source&&query().has('componentSource')&&!imageVersion())showVersion(source);
  }
  function hide(){
   root.hidden=true;trigger.setAttribute('aria-expanded','false');
@@ -640,11 +648,22 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
  }
  function returnToCanvas(){
   if(!root.hidden)hide();
-  if(canvasObservationParams.some(key=>query().has(key)))setAddress({});
+  if(canvasObservationParams.some(key=>query().has(key)))setAddress({},null);
  }
  trigger.onclick=()=>root.hidden?open(trigger):(hide(),trigger.focus());
- close.onclick=()=>{hide();(opener??get('canvas-current-action')).focus();};
+ close.onclick=()=>{
+  const ref=imageVersion();
+  if(ref){
+   returnToCanvas();
+   if(opener?.isConnected)opener.focus();
+   else onReturnToNode?.(ref.nodeId);
+   return;
+  }
+  hide();
+  (opener??get('canvas-current-action')).focus();
+ };
  sourceChoice.onchange=()=>{
+  if(imageVersion())return;
   setAddress({componentSource:sourceChoice.value});renderReview();
  };
  revisionChoice.onchange=()=>{
@@ -672,8 +691,8 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   }
  };
  return {
-  openAt(sourceVersionId,revisionId,componentId,from){
-   setAddress({componentSource:sourceVersionId,componentRevision:revisionId,componentId});
+  openAt(sourceVersionId,revisionId,componentId,from,ref){
+   setAddress({componentSource:sourceVersionId,componentRevision:revisionId,componentId},ref??null);
    return open(from);
   },
   render(){

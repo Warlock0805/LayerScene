@@ -97,7 +97,7 @@ import {productionExperienceState,recordProductionFeedback,verifyProductionExper
 
 export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},generatedImagesRoot,visualStyleSkillDirectory,componentProductionSkillDirectory } = {}) {
   const canvasFilePreviews=createCanvasFilePreviews(service);
-  const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews);
+  const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews,{readArchive:readImageVersionArchive});
   const canvasComponentProduction=createCanvasComponentProduction(service,canvasComponents,componentProductionSkillDirectory);
   const canvasAssembly=createCanvasAssembly(service,canvasComponents,canvasComponentProduction);
   const canvasBatchImages=createCanvasBatchImages(service);
@@ -121,13 +121,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const workbenchAdaptation=createBatchWorkbenchAdaptation(service,batchWorkbench,workbenchLayout);
   const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations:canvasComponents});
   service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
-  const readImageVersionArchive=async path=>{
+  async function readImageVersionArchive(path){
     const resume=path?.match(/^\/api\/batch-workbench\/([^/]+)\/resume\/([^/]+)\/image$/);
     if(resume)return batchWorkbenchResume.artifact(resume[1],resume[2],'visual');
     const snapshot=path?.match(/^\/api\/batch-workbench\/([^/]+)\/layout\/([^/]+)\/versions\/([^/]+)\/source$/);
     if(snapshot)return workbenchLayout.image(...snapshot.slice(1));
     return null;
-  };
+  }
   const layeredImageVersions=createLayeredImageVersions(service,{workbenchLayout,observations:canvasComponents,readArchive:readImageVersionArchive});
   const imageVersionEdits=createImageVersionEdits(service,{readArchive:readImageVersionArchive,readLayered:readLayeredImageVersionPng});
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
@@ -1851,12 +1851,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,context);
       }
       if(url.pathname==='/api/canvas/project-reuse'&&req.method==='GET')return send(200,await projectCanvasReuse.list(Object.fromEntries(url.searchParams)));
-      const componentRestoration=url.pathname.match(/^\/api\/canvas\/component-restoration\/(state|image|generate|select)$/);
+      const componentRestoration=url.pathname.match(/^\/api\/canvas\/component-restoration\/(state|image|generate|generate-node|select)$/);
       if(componentRestoration){
         const [,action]=componentRestoration;
         const input=Object.fromEntries(url.searchParams);
         if(req.method==='GET'&&action==='image')return send(200,await projectComponentRestoration.image(input),'image/png');
         if(req.method==='GET'&&action==='state')return send(200,await projectComponentRestoration.state(input));
+        if(req.method==='POST'&&action==='generate-node')return send(200,await projectComponentRestoration.generateNode(body));
         if(req.method==='POST'&&['generate','select'].includes(action))return send(200,await projectComponentRestoration[action](body));
       }
       if(url.pathname==='/api/canvas/skill-results'){

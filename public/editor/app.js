@@ -1062,8 +1062,9 @@ function renderCanvasStep(page){
  option('restoration',restoration,()=>setCanvasVersion({kind:'restoration'}));
  option('delivery',deliveryPreview,()=>setCanvasVersion({kind:'delivery'}));
  const reviewHistory=$('#canvas-version-review-history');
- reviewHistory.hidden=!candidate?.repair;
- reviewHistory.onclick=()=>projectScreenReview.openCandidate(candidate);
+ const historyVersion=kind==='adopted'?candidates.find(item=>item.id===adopted.id):candidate;
+ reviewHistory.hidden=!historyVersion||historyVersion.pendingReview;
+ reviewHistory.onclick=()=>projectScreenReview.openCandidate(historyVersion);
  $('#canvas-version').textContent=[labels[kind],marker].filter(Boolean).join(' · ');
  $('#canvas-stage').textContent=adopted&&!restoration&&!deliveryPreview?phase+' · 分层还原稿待生成':phase;
  const action=$('#canvas-current-action');

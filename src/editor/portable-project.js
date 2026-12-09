@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile, readdir, lstat, rm } from 'node:fs/promises
 import { resolve, join, isAbsolute, dirname } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import {imageVersionFilePattern} from './image-version-layered.js';
+import {restorationReviewFilePattern,restorationReviewRoot} from './project-restoration-review.js';
 import { copyConversationSources } from './conversation-bindings.js';
 import { rebindProductionExperienceImages } from './production-experience.js';
 import { archivedDeliveryReceiptPath, deliveryReceiptPath, deliveryReceiptRoot, validProjectDeliveryRecord } from './project-delivery-record.js';
@@ -13,6 +14,8 @@ const clone = v => structuredClone(v);
 const fail = (s, message, status = 409) => { throw s.editError(message, status); };
 const legacyMutation = path => /^(?:\.portable\/history\/[0-9a-f-]{36}\/)?generation\/(?:[^/]+\/)+\.workflow(?:-operation)?\.lock\.mutation$/i.test(path);
 const blocked = (path,allowMutation=false) => path.toLowerCase().split('/').some((n,i,parts) => n.endsWith('.lock') || n.endsWith('.lock.mutation') && !(allowMutation&&i===parts.length-1&&/^\.workflow(?:-operation)?\.lock\.mutation$/.test(n)) || n === '.component-requests' || n === '.env' || n.endsWith('.tmp') || n.startsWith('.pending-'));
+const restorationAdaptationPath=/^restoration-review\/[a-f0-9-]{36}\/adaptation\.json$/;
+const archivedAdaptationPath=/^\.portable\/history\/[a-f0-9-]{36}\/(restoration-review\/[a-f0-9-]{36}\/adaptation\.json)$/;
 const rows=v=>Array.isArray(v)?v:[];
 function noCredentials(s,path,bytes) {
  if(!path.toLowerCase().endsWith('.json'))return;
@@ -187,13 +190,19 @@ export async function backupProject(s,id) {
   for(const item of (await readdir(dir,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))) {
    const path=prefix+item.name;safePath(s,path);
    if(path==='project.json'||path==='.portable/index.json')continue;
-   if(!prefix&&!['assets','references','generation','visual-drafts','exports','.portable','image-version-canvas',deliveryReceiptRoot].includes(item.name)){if(!verifyOnly)omitted.push({path,reason:'不属于可编辑工程的登记目录'});continue;}
+   const activeAdaptation=path.match(archivedAdaptationPath)?.[1];
+   if(activeAdaptation&&await lstat(join(root,activeAdaptation)).then(info=>info.isFile(),error=>{
+    if(error.code!=='ENOENT')throw error;
+    return false;
+   }))continue;
+   if(!prefix&&!['assets','references','generation','visual-drafts','exports','.portable','image-version-canvas',restorationReviewRoot,deliveryReceiptRoot].includes(item.name)){if(!verifyOnly)omitted.push({path,reason:'不属于可编辑工程的登记目录'});continue;}
    if(prefix.startsWith(deliveryReceiptRoot+'/')&&!deliveryReceiptPath.test(path)){if(!verifyOnly)omitted.push({path,reason:'不属于工程交付回执'});continue;}
    if(blocked(path)){if(!verifyOnly)omitted.push({path,reason:'本机执行锁、临时文件或服务认证记录'});continue;}
    if(/^exports\/[0-9a-f-]{36}\/project\.layerscene\.json$/i.test(path)){if(!verifyOnly)omitted.push({path,reason:'完整工程交付副本由本次工程快照重新生成'});continue;}
    const source=join(root,path);await noLinks(s,source);
    if(item.isDirectory()){await visit(source,path+'/',verifyOnly,inventory);continue;}
    if(path.startsWith('image-version-canvas/')&&!imageVersionFilePattern.test(path))continue;
+   if(path.startsWith(restorationReviewRoot+'/')&&!restorationReviewFilePattern.test(path))continue;
    if(!item.isFile())fail(s,`无法保全工程文件：${path}`);
    inventory.push(path);
    if(verifyOnly)continue;
@@ -274,7 +283,7 @@ function decodeArchive(s,archive) {
  for(const f of archive.files) {
   if(!f||typeof f!=='object'||Array.isArray(f))fail(s,'备份文件记录损坏',400);
   const path=safePath(s,f.path),key=path.toLowerCase(),mutation=legacyMutation(path);
-  if(key!=='project.json'&&!deliveryReceiptPath.test(path)&&!imageVersionFilePattern.test(path)&&!['assets','references','generation','visual-drafts','exports','.portable'].includes(key.split('/')[0]))fail(s,`文件不属于工程登记目录：${path}`,400);
+  if(key!=='project.json'&&!deliveryReceiptPath.test(path)&&!imageVersionFilePattern.test(path)&&!restorationReviewFilePattern.test(path)&&!['assets','references','generation','visual-drafts','exports','.portable'].includes(key.split('/')[0]))fail(s,`文件不属于工程登记目录：${path}`,400);
   if(blocked(path,mutation)||key==='.portable/index.json'||paths.has(key)||!Array.isArray(f.aliases)||
    (artDelivery?f.aliases.length!==0:!f.aliases.length||f.aliases.some(a=>typeof a!=='string'||!isAbsolute(a))))fail(s,`备份路径冲突或含本机执行文件：${path}`,400);
   if(artDelivery&&key!=='project.json'&&!['assets','references'].includes(key.split('/')[0]))
@@ -321,10 +330,14 @@ export async function importProject(s,input) {
  await mkdir(root);
  let published=false;
  try {
-  const storedPath=path=>path.toLowerCase().startsWith('generation/')||deliveryReceiptPath.test(path)?
+  const storedPath=path=>path.toLowerCase().startsWith('generation/')||deliveryReceiptPath.test(path)||restorationAdaptationPath.test(path)?
    `.portable/history/${archive.id}/${path}`:path;
   for(const f of decoded.filter(f=>f.path!=='project.json')) {
-   const target=join(root,storedPath(f.path));await mkdir(dirname(target),{recursive:true});await noLinks(s,target);await writeFile(target,f.bytes,{flag:'wx'});
+   const archived=storedPath(f.path);
+   const destinations=restorationAdaptationPath.test(f.path)?[archived,f.path]:[archived];
+   for(const path of destinations){
+    const target=join(root,path);await mkdir(dirname(target),{recursive:true});await noLinks(s,target);await writeFile(target,f.bytes,{flag:'wx'});
+   }
   }
   const index={archiveId:archive.id,source:clone(archive.source),files:decoded.filter(f=>f.path!=='project.json').map(({bytes,base64,...f})=>({...f,path:storedPath(f.path)})),qualifications:clone(archive.qualifications).map(q=>({...q,...(Array.isArray(q.dependencies)?{dependencies:q.dependencies.map(storedPath)}:{})}))};
   const indexBytes=Buffer.from(JSON.stringify(index));await mkdir(join(root,'.portable'),{recursive:true});

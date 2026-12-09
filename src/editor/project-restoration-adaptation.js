@@ -64,8 +64,11 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
   });
  }
  async function read(id,pageId,versionId,confirmationId){
+  if(confirmationId){
+   await lookup(id,pageId,versionId);
+   return visibleConfirmation(routeFor(id,pageId),approval(await load(id,pageId),versionId,confirmationId));
+  }
   const {document,current,needsSave,review,legacy,live}=await scoped(id,pageId,versionId);
-  if(confirmationId)return visibleConfirmation(routeFor(id,pageId),approval(document,versionId,confirmationId));
   const confirmations=document.confirmations.filter(value=>value.versionId===versionId);
   const previous=confirmations.at(-1);
   const applicable=current.id===versionId&&!dependencyIssues(live,pageId,current).length;

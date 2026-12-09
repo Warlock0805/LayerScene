@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,readdir,realpath,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,readdir,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -73,6 +73,49 @@ async function fixture(t,{legacyVisual=false}={}){
  }
  return {root,origin,call,ok,base,route,pageId,project,legacyId,batchBase,item,oldPng,legacyEntry,adoptLegacyVisual};
 }
+
+test('备份包含未打开的回接整图和分层稿，原批次离线后副本仍能预览和编辑',async t=>{
+ const f=await fixture(t,{legacyVisual:true});
+ const {root,ok,call,base,pageId,project,legacyId,oldPng,legacyEntry}=f;
+ const path=base+'/pages/'+pageId+'/image-version-canvas';
+ const {nodes}=await ok(path);
+ const image=nodes.find(node=>node.id===legacyEntry.id),layers=nodes.find(node=>node.id===legacyId);
+ assert.ok(image&&layers,'回接整图和分层稿分别登记在画布');
+ const archive=await ok(base+'/backup',{});
+ const {project:copy}=await ok('/api/project-import',{archive});
+ await rename(join(root,'projects','.batch-workbench'),join(root,'原批次离线'));
+ assert.equal((await call(f.batchBase+'/'+f.item.id+'/versions/'+legacyId)).status,404);
+
+ const copyBase='/api/projects/'+copy.id+'/pages/'+pageId;
+ const graph=await ok(copyBase+'/image-version-canvas');
+ const copiedImage=graph.nodes.find(node=>node.id===image.id),copiedLayers=graph.nodes.find(node=>node.id===layers.id);
+ const bytes=solidPng(166,92,17);
+ assert.deepEqual(await ok(copiedImage.preview.url),bytes);
+ const imagePreview=await ok(copyBase+'/image-edits/preview?'+new URLSearchParams({
+  nodeId:copiedImage.id,versionId:copiedImage.versionId,
+ }));
+ assert.deepEqual(await ok(imagePreview.url),bytes);
+ const {layout,assets}=await ok(copiedLayers.preview.layoutUrl);
+ assert.deepEqual(layout.layers.map(layer=>layer.content??layer.x),[25,'官职','100']);
+ assert.deepEqual(await ok(assets[0].url),oldPng);
+ assert.equal(layout.projectId,copy.id);
+ assert.equal((await ok(base)).revision,project.revision);
+});
+
+
+test('原批次已不可读时备份记录待核对图版，仍可恢复工程',async t=>{
+ const {root,ok,call,base,pageId,legacyId,legacyEntry}=await fixture(t,{legacyVisual:true});
+ await rename(join(root,'projects','.batch-workbench'),join(root,'原批次离线'));
+ const archive=await ok(base+'/backup',{});
+ assert.equal(archive.omitted.filter(item=>item.path.includes('/versions/'+legacyId)).length,2);
+ const {project:copy}=await ok('/api/project-import',{archive});
+ const {nodes}=await ok('/api/projects/'+copy.id+'/pages/'+pageId+'/image-version-canvas');
+ const image=nodes.find(node=>node.id===legacyEntry.id),layers=nodes.find(node=>node.id===legacyId);
+ assert.ok(image&&layers);
+ assert.equal((await call(image.preview.url)).status,404);
+ assert.equal((await call(layers.preview.layoutUrl)).status,404);
+});
+
 
 test('从原工程选择待补页，失败后仍能按原范围一次生成美术稿和程序联调包',async t=>{
  const {root,ok,call,base,route,pageId}=await fixture(t);

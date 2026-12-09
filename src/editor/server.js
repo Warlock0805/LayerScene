@@ -100,7 +100,9 @@ import {productionExperienceState,recordProductionFeedback,verifyProductionExper
 
 export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,visualStyleSkillDirectory,componentProductionSkillDirectory } = {}) {
   const canvasFilePreviews=createCanvasFilePreviews(service);
-  const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews,{readArchive:readImageVersionArchive});
+  const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews,{
+    readArchive:(...args)=>layeredImageVersions.readAttachedVisual(...args),
+  });
   const canvasComponentProduction=createCanvasComponentProduction(service,canvasComponents,componentProductionSkillDirectory);
   const canvasAssembly=createCanvasAssembly(service,canvasComponents,canvasComponentProduction);
   const canvasBatchImages=createCanvasBatchImages(service);
@@ -133,8 +135,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     readLegacyLayout:(...args)=>projectRestoration.legacyImageVersion(...args)});
   const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations:canvasComponents,layeredImageVersions});
   service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
+  service.preserveImageVersionAttachments=layeredImageVersions.preserveAttachments;
   const imageVersionEdits=createImageVersionEdits(service,{
-    readArchive:readImageVersionArchive,readLayered:readLayeredImageVersionPng,
+    readObservedImage:canvasComponents.image,readLayered:readLayeredImageVersionPng,
     regionalEdit:{freeze:({region},source)=>freezePixelRectangle(region,source),compose:composePngRegion},
   });
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);

@@ -58,7 +58,8 @@ function savedResults(batch,inspected,item){
  const visual=selected&&selected.source.versionId!==item.sources[0]?.id?
   {id:selected.source.versionId,sha256:selected.source.sha256,width:selected.source.width,height:selected.source.height,
    url:versionPath(selected.id)+'/source',status:'saved'}:
-  visualEntry?{id:visualEntry.id,sha256:visualEntry.artifact.sha256,url:`${base}/resume/${visualEntry.id}/image`,status:visualEntry.status}:null;
+  visualEntry?{id:visualEntry.id,sha256:visualEntry.artifact.sha256,width:visualEntry.artifact.width,height:visualEntry.artifact.height,
+   url:`${base}/resume/${visualEntry.id}/image`,status:visualEntry.status}:null;
  const list=listEntry?{id:listEntry.id,sha256:listEntry.artifact.sha256,sourceSha256:listEntry.basis.sha256,
   version:listEntry.review.listVersion,status:listEntry.status,url:`${base}/resume/${listEntry.id}/list`,
   componentCount:listEntry.rows.length}:null;

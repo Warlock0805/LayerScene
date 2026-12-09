@@ -19,7 +19,7 @@ const records=project=>project.visualDrafts?.imageVersionEdits??[];
 const pendingVisualDrafts=()=>({input:null,approvals:[],attempts:[],requests:[],candidates:[],selection:null});
 const dimensions=({width,height})=>({width,height});
 
-export function createImageVersionEdits(service,{readArchive,readLayered,regionalEdit}={}){
+export function createImageVersionEdits(service,{readObservedImage,readLayered,regionalEdit}={}){
  const error=(message,status)=>service.editError(message,status);
  async function sourcePng(project,target){
   const {projectId,pageId,nodeId,versionId}=target;
@@ -39,7 +39,7 @@ export function createImageVersionEdits(service,{readArchive,readLayered,regiona
    if(digest(bytes)!==source.sha256)throw error('图版图片已变化，请核对工程素材。',409);
    mime=extname(source.file).slice(1).toLowerCase();
   }else{
-   const archive=await readArchive?.(node.preview.url);
+   const archive=await readObservedImage?.({projectId,pageId,sourceVersionId:nodeId});
    if(!archive?.bytes||digest(archive.bytes)!==node.preview.sha256)throw error('回接图版图片暂不可用，请核对原批次。',409);
    bytes=archive.bytes;
    mime=archive.mime?.split('/')[1];

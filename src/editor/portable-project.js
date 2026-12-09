@@ -184,6 +184,8 @@ export async function archivedQualification(s,id,version) {
 export async function backupProject(s,id) {
  const project=s.current(id),frozen=JSON.stringify(project),root=s.directory(id),files=[],omitted=[];
  await noLinks(s,root);
+ const missingAttachments=await s.preserveImageVersionAttachments?.(project);
+ if(missingAttachments)omitted.push(...missingAttachments);
  const oldIndex=portable(s,id)?await archiveIndex(s,id):null;
  let total=0;
  async function visit(dir,prefix='',verifyOnly=false,inventory=[]) {

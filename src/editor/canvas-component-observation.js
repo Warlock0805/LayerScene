@@ -131,7 +131,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   if(sourceVersionId&&!source&&readArchive){
    const attachment=attachedImage(project,pageId,sourceVersionId);
    if(attachment){
-    const {visual}=attachment,archive=await readArchive(visual.url);
+    const {visual}=attachment,archive=await readArchive(project.id,visual);
     if(!archive?.filePath||digest(archive.bytes)!==visual.sha256)
      throw invalid('回接整图的原文件暂不可用，请核对原批次。',409);
     source={id:visual.id,kind:'candidate',name:attachment.name+' · 回接整图',sha256:visual.sha256,

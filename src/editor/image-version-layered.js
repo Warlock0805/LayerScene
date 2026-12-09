@@ -105,11 +105,15 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   }
   const attached=project.canvasBatchAttachments?.find(item=>item.pageId===page.id&&item.restorations?.some(value=>value.id===ref.versionId));
   if(node?.kind==='layered'&&attached){
-   const {version,assetBytes}=await workbenchLayout.readEditableVersion(attached.batchId,attached.itemId,ref.versionId);
+   const originalLayout={batchId:attached.batchId,itemId:attached.itemId,versionId:ref.versionId};
+   const {version,assetBytes}=await workbenchLayout.readEditableVersion(originalLayout.batchId,originalLayout.itemId,originalLayout.versionId);
+   const registered=attached.restorations.find(value=>value.id===ref.versionId);
+   if(version.fingerprint!==registered.fingerprint||version.source.sha256!==registered.sourceSha256)
+    throw error('回接分层稿与原登记版次不一致。');
    const assets=await Promise.all(version.assets.map(async asset=>({
     ...asset,...await storeAsset(project.id,await assetBytes(asset),asset.versionId,asset.componentId,asset.sha256),
    })));
-   return {layout:version.layout,assets,restoration:{batchId:attached.batchId,itemId:attached.itemId,versionId:version.id}};
+   return {layout:version.layout,assets,restoration:await freezeAttachedRestoration(project.id,originalLayout,version)};
   }
   if(!node?.preview.url||!node.preview.sha256)throw error('这个图版的分层内容暂不可读。',404);
   let bytes,mime;
@@ -259,9 +263,9 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   });
  }
 
- async function freezeAttachedRestoration(projectId,originalLayout){
+ async function freezeAttachedRestoration(projectId,originalLayout,saved){
   const {batchId,itemId,versionId}=originalLayout,scope=[batchId,itemId,versionId];
-  const {version}=await workbenchLayout.readEditableVersion(...scope);
+  const version=saved??(await workbenchLayout.readEditableVersion(...scope)).version;
   const {source,list,members}=version;
   const available=read=>read().catch(cause=>{
    if(!cause.status||cause.status>=500)throw cause;
@@ -279,6 +283,51 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   }
   const listReady=list&&await storeEvidence({mime:'text/markdown',sha256:list.sha256},await available(()=>workbenchLayout.list(...scope)));
   return {source,members,originalLayout,list:listReady?{...list,id:version.listEntryId,version:version.listVersion}:null};
+ }
+
+ async function readAttachedVisual(projectId,visual,{preserve=false}={}){
+  const {sha256,width,height}=visual;
+  if(!validHash(sha256))throw error('回接整图缺少可核对的摘要。');
+  const directory=evidenceRoot(service,projectId);
+  for(const mime of ['image/png','image/jpeg','image/webp']){
+   const filePath=join(directory,evidenceFile(service,{mime,sha256}));
+   if(!await present(filePath))continue;
+   const bytes=await readLayeredImageVersionEvidence(service,projectId,{mime,sha256});
+   const size=width&&height?{width,height}:mime==='image/png'?pngSize(bytes):
+    await decodeImportImage(service,bytes,mime==='image/webp'?'webp':'jpeg');
+   return {bytes,mime,width:size.width,height:size.height,filePath};
+  }
+  const original=await readArchive(visual.url);
+  if(!original||digest(original.bytes)!==sha256)throw error('回接整图与原登记摘要不一致。');
+  if(preserve)await store(directory,evidenceFile(service,{mime:original.mime,sha256}),original.bytes);
+  return original;
+ }
+
+ async function preserveAttachments(project){
+  const omitted=[];
+  const pages=new Map([...project.pages,...(project.deletedPages??[]).map(record=>record.page)].map(page=>[page.id,page]));
+  async function preserve(path,read){
+   try{await read();}
+   catch(cause){
+    if(!cause.status||cause.status>=500)throw cause;
+    omitted.push({path,reason:cause.message});
+   }
+  }
+  for(const {pageId,visual,restorations} of project.canvasBatchAttachments??[]){
+   const page=pages.get(pageId);
+   if(!page)continue;
+   if(visual?.url)await preserve(visual.url,()=>readAttachedVisual(project.id,visual,{preserve:true}));
+   for(const restoration of restorations??[]){
+    if(restoration.status==='partial'||!restoration.url)continue;
+    const ref={projectId:project.id,pageId,nodeId:restoration.id,versionId:restoration.id};
+    await preserve(restoration.url,async()=>{
+     requireRef(ref);
+     const snapshot=await snapshotFor(project,page,ref,{kind:'layered'});
+     await publishSnapshot(ref,snapshot);
+    });
+   }
+  }
+  return omitted;
  }
 
  async function adopt(ref){
@@ -326,7 +375,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return bytes;
  }
 
- return {decorateCanvas,adopt,asset,image,save,async componentList(ref){
+ return {decorateCanvas,adopt,asset,image,save,readAttachedVisual,preserveAttachments,async componentList(ref){
   const {snapshot,page}=await load(ref);
   const adoption=storedGraph(page).adoptions?.find(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId);
   const list=(adoption?.attachedRestoration??snapshot.restoration)?.list;

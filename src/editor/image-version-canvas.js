@@ -68,8 +68,9 @@ export function imageVersionCanvas(project,pageId){
   if(attachment.pageId!==pageId)continue;
   const {visual}=attachment;
   if(visual?.url&&!nodes.has(visual.id)){
+   const query=new URLSearchParams({projectId:project.id,pageId,sourceVersionId:visual.id});
    nodes.set(visual.id,{id:visual.id,versionId:visual.id,kind:'candidate',name:attachment.name+' · 回接整图',
-    status:'已接回',preview:{url:visual.url,width:visual.width,height:visual.height,sha256:visual.sha256},parent:null});
+    status:'已接回',preview:{url:'/api/canvas/component-observation/image?'+query,width:visual.width,height:visual.height,sha256:visual.sha256},parent:null});
   }
   for(const version of attachment.restorations??[]){
    if(version.status==='partial'||!version.url||nodes.has(version.id))continue;

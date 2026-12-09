@@ -19,6 +19,7 @@ import {batchWorkbenchRestyleTool,useBatchWorkbenchRestyle} from './batch-workbe
 import {batchRestyleTool,useBatchRestyle} from './canvas-batch-restyle.mjs';
 import {batchComponentProductionTool,useBatchComponentProduction} from './canvas-component-batches.mjs';
 import {createConfirmationFixture} from './confirmation-fixture.mjs';
+import {projectDeliveryTool,useProjectDelivery} from './project-delivery.mjs';
 
 const scopeIndex=process.argv.indexOf('--scope'),canvasIndex=process.argv.indexOf('--canvas-config');
 const scopePath=scopeIndex<0?process.env.LAYERSCENE_PLUGIN_SCOPE:process.argv[scopeIndex+1];
@@ -382,7 +383,8 @@ const canvasTools=[
  [batchWorkbenchComponentAssetsTool,useBatchWorkbenchComponentAssets],
  [batchWorkbenchRestyleTool,useBatchWorkbenchRestyle],
  [componentObservationTool,useComponentObservation],[componentProductionTool,useComponentProduction],
- [batchComponentProductionTool,useBatchComponentProduction],[openSkillResultsTool,openSkillResults]
+ [batchComponentProductionTool,useBatchComponentProduction],[openSkillResultsTool,openSkillResults],
+ [projectDeliveryTool,useProjectDelivery]
 ];
 if(confirmationFixture.length)canvasTools.push(
  [confirmContinueTool,()=>({message:'请在当前聊天右侧打开「确认并继续」并核对任务。'})],

@@ -83,6 +83,7 @@ function updateCanvasAddress(projectId,pageId){
  }
  if(workspaceAddress.searchParams.get('projectId')!==(projectId??null)||workspaceAddress.searchParams.get('pageId')!==(pageId??null)){
   for(const key of canvasObservationParams)workspaceAddress.searchParams.delete(key);
+  workspaceAddress.searchParams.delete('deliveryReceipt');
   workspaceAddress.searchParams.delete('screenReview');
   workspaceAddress.searchParams.delete('screenReviewBatch');
   canvasObservation?.close();
@@ -118,7 +119,10 @@ function canvasOpenTarget(){
  const recent=resume||query.size===1?recentCanvasPosition(query.get('canvas')):null;
  const {projectId,pageId}=recent??{projectId:query.get('projectId'),pageId:query.get('pageId')};
  if(pageId&&!projectId)throw new Error('画布目标缺少界面所属工程。可从工程列表重新选择。');
- return {projectId,pageId,resume:resume||!!recent,previewId:query.get('canvasPreview'),batchId:query.get('canvasBatch'),restyleBatchId:query.get('canvasRestyleBatch'),componentBatchId:query.get('canvasComponentBatch'),skillResultsId:query.get('canvasSkillResults')};
+ const receipts=query.getAll('deliveryReceipt'),deliveryReceipt=receipts[0];
+ if(receipts.length&&(receipts.length!==1||!pageId||!/^[a-f0-9]{32}$/.test(deliveryReceipt)))
+  throw new Error('请核对正式交付回执所属的界面。');
+ return {projectId,pageId,deliveryReceipt,resume:resume||!!recent,previewId:query.get('canvasPreview'),batchId:query.get('canvasBatch'),restyleBatchId:query.get('canvasRestyleBatch'),componentBatchId:query.get('canvasComponentBatch'),skillResultsId:query.get('canvasSkillResults')};
 }
 function batchWorkbenchAddress({fromPage=false,restoration}={}){
  const url=new URL('/batch-workbench',location.href);
@@ -2277,7 +2281,7 @@ $('#reference-button').onclick=()=>openComponentScope('analysis');
 run(async()=>{
  await list();
  if(canvasAddress){
-  const {projectId,pageId,resume,previewId,batchId,restyleBatchId,componentBatchId,skillResultsId}=canvasOpenTarget();
+  const {projectId,pageId,resume,previewId,batchId,restyleBatchId,componentBatchId,skillResultsId,deliveryReceipt}=canvasOpenTarget();
   if(projectId){
    try{await open(projectId,pageId);}
    catch(error){
@@ -2285,6 +2289,7 @@ run(async()=>{
     notice(`画布未能打开指定工程：${error.message}`,'error');
    }
   }else if(resume)updateCanvasAddress();
+  if(deliveryReceipt)return;
   if(previewId)await openCanvasFilePreview(previewId);
   else if(componentBatchId&&projectId)await canvasComponentBatches.open(projectId,componentBatchId);
   else if(restyleBatchId)await canvasRestyleBatch.open(restyleBatchId);
@@ -2299,6 +2304,10 @@ run(async()=>{
  }
  const id=localStorage.getItem('layerscene-last-project');
  if(id){try{await open(id);}catch(error){notice(`上次工程未能打开：${error.message}。可从工程列表重新选择。`,'error');}}
+}).then(()=>{
+ const deliveryId=canvasAddress?.searchParams.get('deliveryReceipt');
+ if(deliveryId&&project?.id===canvasAddress.searchParams.get('projectId')&&currentPage()?.id===canvasAddress.searchParams.get('pageId'))
+  return projectDelivery.open({receipt:true,deliveryId,origin:canvasDeliveryReceipts});
 });
 
 async function startEntry(mode,trigger){

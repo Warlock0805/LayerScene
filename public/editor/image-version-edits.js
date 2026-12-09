@@ -1,0 +1,187 @@
+import {readEditorPng} from './scoped-references.js';
+
+const editStates={queued:'等待 Codex 接续',running:'制作中',failed:'制作失败',completed:'已返回图版'};
+const editPath=({projectId,pageId})=>`/api/projects/${projectId}/pages/${pageId}/image-edits`;
+
+function editElement(tag,id,text){
+ const node=document.createElement(tag);
+ if(id)node.id=id;
+ if(text)node.textContent=text;
+ return node;
+}
+
+function editButton(id,text,onclick){
+ const node=editElement('button',id,text);
+ node.type='button';
+ node.onclick=onclick;
+ return node;
+}
+
+function editField(label,control){
+ const row=editElement('label',null,label);
+ row.append(control);
+ return row;
+}
+
+function editLink(text,href){
+ const link=editElement('a',null,text);
+ Object.assign(link,{href,target:'_blank',rel:'noopener'});
+ return link;
+}
+
+export function registerImageVersionEdits(canvas,{api,address,loadLayered,regionalEdit}){
+ let form=null;
+ function taskUrl(source,requestId){
+  const url=new URL(address.href);
+  for(const name of [...url.searchParams.keys()])if(name!=='canvas')url.searchParams.delete(name);
+  for(const [name,value] of Object.entries({projectId:source.projectId,pageId:source.pageId,nodeId:source.nodeId,view:'versions',imageEdit:requestId}))
+   url.searchParams.set(name,value);
+  return url.href;
+ }
+ function showTask(task,context){
+  const {requestId,source,status,instructions,reason,callLimit,attemptCount}=task;
+  const taskId='image-version-edit-task-'+requestId;
+  const taskRow=editElement('details',taskId);
+  const summary=editElement('summary',null,editStates[status]+' · '+instructions);
+  const basis=editElement('p',null,`原请求 ${requestId} · 已登记 ${attemptCount} / ${callLimit} 次`);
+  taskRow.append(summary,basis);
+  if(reason)taskRow.append(editElement('p',null,reason));
+  const report=editElement('div');
+  const read=editButton('image-version-edit-read-'+requestId,'查看原任务',async()=>{
+   report.textContent='正在读取原请求…';
+   try{
+    const record=await api(editPath(source)+'/'+requestId);
+    report.textContent='';
+    const inputs=[editElement('p',null,`底图 ${record.sourceName} · ${source.versionId} · ${source.sha256}`),
+     editLink('查看冻结底图',record.input.url)];
+    if(record.reference)inputs.push(editLink('查看参考图 · '+record.reference.name,record.reference.url));
+    report.replaceChildren(...inputs);
+    for(const attempt of record.attempts){
+     const receipt=editElement('p',null,editStates[attempt.status]+(attempt.reason?' · '+attempt.reason:''));
+     report.append(receipt);
+     if(attempt.result){
+      const {nodeId,raw,review}=attempt.result;
+      receipt.append(editButton(null,'定位结果',()=>context.select(nodeId)),
+       editLink('原返回 PNG',raw.url));
+      if(review)receipt.append(editLink('审核 PNG',review.url));
+      receipt.setAttribute('title',review?`${raw.sha256} → ${review.sha256}`:raw.sha256);
+     }
+    }
+   }catch(error){report.textContent='无法读取原请求。'+error.message;}
+  });
+  taskRow.append(read,report);
+  if(status!=='completed'&&(status!=='failed'||attemptCount<callLimit)){
+   const text=`@叠境 从已冻结的图版继续${task.mode==='region'?'局部重绘':'整图改图'}。画布 ${taskUrl(source,requestId)}，原请求 ${requestId}。用 layerscene_image_version_edit 的 read 读取实际底图、已选参考图、修改要求和原额度，沿原请求登记执行及回写。`;
+   const args=JSON.stringify({name:'layerscene_image_version_edit',arguments:{action:'read',canvasUrl:taskUrl(source,requestId),requestId}});
+   const fallback=`如果当前插件未注册该工具，在 LayerScene 仓库根目录执行 node plugins/layerscene/server.mjs --canvas-config plugins/layerscene/canvas.json --call '${args}'。执行登记和回写继续使用同一 --call 入口，action 分别为 begin 和 sync。`;
+   const copy=editButton('image-version-edit-continue-'+requestId,'复制 Codex 接续指令',async()=>{
+    try{await navigator.clipboard.writeText(text+"\n"+fallback);copy.textContent='已复制接续指令';}
+    catch{
+     if(taskRow.querySelector('textarea'))return;
+     const field=editElement('textarea');field.value=text+"\n"+fallback;field.readOnly=true;field.setAttribute('aria-label','Codex 接续指令');
+     taskRow.append(field);field.select();
+    }
+   });
+   taskRow.append(copy);
+  }
+  return taskRow;
+ }
+
+ async function openForm(context,mode){
+  const {node,projectId,pageId,container,refresh}=context;
+  form?.root.remove();
+  const target={projectId,pageId,nodeId:node.id,versionId:node.versionId};
+  const path=editPath(target),root=editElement('section','image-version-edit-form'),requestId=crypto.randomUUID();
+  const state={root,...target};
+  form=state;
+  root.className='image-version-edit-form';
+  const title=editElement('h3',null,mode==='region'?'局部重绘':'整图改图');
+  const source=editElement('img','image-version-edit-source');source.alt=node.name;source.draggable=false;
+  const scope=editElement('p','image-version-edit-scope',mode==='region'?'在实际底图中选择局部范围。':'制作范围 · 整张界面');
+  const instructions=editElement('textarea','image-version-edit-instructions');instructions.maxLength=10000;instructions.required=true;
+  const reference=editElement('input','image-version-edit-reference');reference.type='file';reference.accept='image/png,.png';
+  const referencePreview=editElement('img','image-version-edit-reference-preview');referencePreview.hidden=true;
+  const limit=editElement('input','image-version-edit-limit');Object.assign(limit,{type:'number',min:1,max:20,step:1,value:'1'});
+  const status=editElement('p','image-version-edit-status','正在核对实际底图…');status.setAttribute('role','status');
+  const submit=editButton('image-version-edit-submit','确认范围和额度，登记原请求');
+  const cancel=editButton('image-version-edit-cancel','取消',()=>{root.remove();form=null;});
+  submit.disabled=true;
+  root.append(title,source,scope,editField('修改要求',instructions),editField('参考 PNG（可选）',reference),referencePreview,
+   editField('新增图片调用上限',limit),status,submit,cancel);
+  container.append(root);
+  let selectedReference=null,referenceRead=0;
+  reference.onchange=async()=>{
+   const current=++referenceRead,file=reference.files?.[0];
+   selectedReference=null;
+   referencePreview.hidden=true;
+   if(!file)return;
+   submit.disabled=true;
+   try{
+    const png=await readEditorPng(file);
+    if(current!==referenceRead||form!==state)return;
+    selectedReference={name:file.name,png};
+    referencePreview.alt=file.name;referencePreview.src='data:image/png;base64,'+png;referencePreview.hidden=false;
+    status.textContent='';
+   }catch(error){
+    if(current!==referenceRead||form!==state)return;
+    reference.value='';status.textContent=error.message;
+   }
+   if(current===referenceRead&&form===state)submit.disabled=!state.preview;
+  };
+  try{
+   if(node.kind==='layered')await loadLayered?.(api,target,node);
+   const preview=await api(path+'/preview?'+new URLSearchParams(target));
+   if(form!==state)return;
+   state.preview=preview;
+   source.src=preview.url;
+   source.onerror=()=>{submit.disabled=true;status.textContent='底图已无法读取，请重新打开改图。';};
+   scope.textContent+=` · ${preview.width} × ${preview.height} 像素`;
+   if(mode==='region')state.selection=regionalEdit.select({source,scope,preview,root});
+   status.textContent='合格图片返回后创建后继图版。';
+   submit.disabled=false;
+   instructions.focus();
+  }catch(error){
+   if(form===state)status.textContent='无法核对底图。'+error.message;
+   return;
+  }
+  submit.onclick=async()=>{
+   if(form!==state||submit.disabled)return;
+   const text=instructions.value.trim(),callLimit=Number(limit.value);
+   if(!text||!Number.isInteger(callLimit)||callLimit<1||callLimit>20){status.textContent='请填写修改要求和 1 至 20 次图片调用上限。';return;}
+   submit.disabled=true;cancel.disabled=true;
+   try{
+    const region=state.selection?.read();
+    await api(path,{...target,requestId,mode,region,sha256:state.preview.sha256,instructions:text,callLimit,reference:selectedReference});
+    if(form===state){form=null;root.remove();}
+    await refresh();
+    const task=document.getElementById('image-version-edit-task-'+requestId);
+    if(task)task.open=true;
+   }catch(error){
+    if(form!==state)return;
+    status.textContent='未登记制作请求。'+error.message;
+    submit.disabled=false;cancel.disabled=false;
+   }
+  };
+ }
+
+ canvas.registerNodeAction(context=>{
+  const {node,projectId,pageId,container,graph}=context;
+  if(node.preview.url||node.preview.layoutUrl){
+   container.append(editButton('image-version-edit-whole','修改整图',()=>openForm(context,'whole')));
+   if(regionalEdit)container.append(editButton('image-version-edit-region','局部重绘',()=>openForm(context,'region')));
+  }
+  if(node.imageVersionEdit){
+   const {requestId,source,instructions}=node.imageVersionEdit;
+   const origin=editElement('p','image-version-edit-origin',instructions+' ');
+   origin.append(editLink('原请求',taskUrl(source,requestId)));
+   container.append(origin);
+  }
+  if(form?.projectId===projectId&&form.pageId===pageId&&form.nodeId===node.id&&form.versionId===node.versionId)
+   container.append(form.root);
+  for(const task of (graph.requests??[]).filter(task=>task.source.nodeId===node.id).toReversed()){
+   const row=showTask(task,context);
+   if(new URL(address.href).searchParams.get('imageEdit')===task.requestId)row.open=true;
+   container.append(row);
+  }
+ });
+}

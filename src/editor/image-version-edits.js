@@ -5,7 +5,8 @@ import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,localPath,readSource,validId} from './canvas-sources.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {restyleId} from './canvas-restyle.js';
-import {imageVersionCanvas} from './image-version-canvas.js';
+import {imageVersionCanvas,imageVersionEditLocation} from './image-version-canvas.js';
+import {assertRequestExecution} from './portable-project.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {pngSize} from './png.js';
 import {ProjectError} from './project-service.js';
@@ -47,12 +48,13 @@ export function createImageVersionEdits(service,{readArchive,readLayered,regiona
   return {bytes:image.png,sha256:digest(image.png),...dimensions(image),name:node.name};
  }
  const requestFolder=(id,requestId)=>join(service.directory(id),'visual-drafts','image-edits',requestId);
- function describe(record){
-  const {requestId,source}=record,folder=requestFolder(source.projectId,requestId);
+ function describe(project,record){
+  const {requestId}=record,location=imageVersionEditLocation(project,record),{source}=location;
+  const folder=requestFolder(project.id,requestId);
   const withUrl=(image,attempt,kind)=>image&&{...image,url:`${editUrl(source)}/${requestId}/${attempt.id}/${kind}`};
   const attempts=record.attempts.map(attempt=>attempt.result?{...attempt,result:{...attempt.result,
    raw:withUrl(attempt.result.raw,attempt,'returned'),review:withUrl(attempt.result.review,attempt,'reviewed')}}:attempt);
-  return {...record,attempts,input:{...record.input,path:join(folder,'source.png'),url:`${editUrl(source)}/${requestId}/source`},
+  return {...record,...location,attempts,input:{...record.input,path:join(folder,'source.png'),url:`${editUrl(source)}/${requestId}/source`},
    reference:record.reference&&{...record.reference,path:join(folder,'reference.png'),url:`${editUrl(source)}/${requestId}/reference`}};
  }
  const scope=async({projectId,pageId})=>{
@@ -85,7 +87,8 @@ export function createImageVersionEdits(service,{readArchive,readLayered,regiona
   return record;
  }
  async function read(target){
-  return describe(findRequest(await scope(target),target));
+  const project=await scope(target);
+  return describe(project,findRequest(project,target));
  }
  async function frozenImage(target,asset){
   const record=await read(target);
@@ -124,7 +127,7 @@ export function createImageVersionEdits(service,{readArchive,readLayered,regiona
    if(prior){
     if(mode==='region')approval.region=regionalEdit.freeze(input,prior.input);
     if(Object.keys(approval).some(key=>!isDeepStrictEqual(approval[key],prior[key])))throw error('原请求的确认内容已冻结。',409);
-    return describe(prior);
+    return describe(project,prior);
    }
    const image=await sourcePng(project,source);
    if(image.sha256!==sha256)throw error('实际底图与已核对的图版摘要不同，请重新预览。',409);
@@ -137,7 +140,7 @@ export function createImageVersionEdits(service,{readArchive,readLayered,regiona
    const visualDrafts=structuredClone(project.visualDrafts??pendingVisualDrafts());
    (visualDrafts.imageVersionEdits??=[]).push(record);
    await service.save(projectId,{canvasRestyle:{visualDrafts}},revision);
-   return describe(record);
+   return describe(project,record);
   });
  }
  async function update(target,attemptId,change,{beginning=false}={}){
@@ -148,12 +151,14 @@ export function createImageVersionEdits(service,{readArchive,readLayered,regiona
    const project=service.current(projectId),revision=project.revision;
    service.pageFor(project,pageId);
    const prior=findRequest(project,target);
+   assertRequestExecution(service,projectId,prior.requestId);
+   if(imageVersionEditLocation(project,prior).archived)throw error('该历史请求的制作范围和额度归原工程。',409);
    const visualDrafts=structuredClone(project.visualDrafts);
    const record=visualDrafts.imageVersionEdits.find(item=>item.requestId===prior.requestId);
    const changed=await change(record,record.attempts.find(item=>item.id===attemptId),visualDrafts);
    if(changed)
     await service.save(projectId,{canvasRestyle:{visualDrafts}},revision);
-   return {...describe(record),...(beginning?{dispatchGranted:changed}:{})};
+   return {...describe(project,record),...(beginning?{dispatchGranted:changed}:{})};
   });
  }
  async function begin(target,{attemptId}){

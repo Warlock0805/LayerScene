@@ -7,6 +7,7 @@ const properties={
  action:{type:'string',enum:['prepare','start','retry','state']},
  operationId:{type:'string',pattern:uuid,description:'为本次批次生成一个 UUID，后续操作沿用'},
  canvasUrl:{type:'string',description:'当前右侧叠境画布的完整地址，或已核对目标工程的画布地址'},
+ purpose:{type:'string',enum:['import','restyle'],description:'仅在聊天已经明确仅导入或换风格时，在 prepare 传入相应用途'},
  createProject:{type:'boolean',description:'用户明确要求用本批图片从空画布建立工程时，准备范围传 true'},
  files:{type:'array',minItems:1,maxItems:500,description:'用户选定的本机原图',items:{
   type:'object',properties:{filePath:localPath,businessState},required:['filePath'],additionalProperties:false}},
@@ -27,11 +28,12 @@ export const canvasBatchImagesTool={
 };
 
 export async function useCanvasBatchImages(origin,args,api){
- const {action,operationId,canvasUrl,createProject,files,attachments,directory,recursive,directoryStates,materialsDirectory,itemId}=args;
+ const {action,operationId,canvasUrl,createProject,purpose,files,attachments,directory,recursive,directoryStates,materialsDirectory,itemId}=args;
  if(Object.keys(args).some(key=>!Object.hasOwn(properties,key))||!properties.action.enum.includes(action)||
   typeof operationId!=='string'||!isId.test(operationId))
   throw new Error('请提供明确的整批导入操作和本次批次标识。');
- if(action!=='prepare'&&[createProject,files,attachments,directory,recursive,directoryStates].some(value=>value!==undefined)||
+ if(purpose!==undefined&&!properties.purpose.enum.includes(purpose)||
+  action!=='prepare'&&[createProject,purpose,files,attachments,directory,recursive,directoryStates].some(value=>value!==undefined)||
   action!=='prepare'&&action!=='retry'&&materialsDirectory!==undefined||
   (action==='retry'?typeof itemId!=='string'||!isId.test(itemId):itemId!==undefined))
   throw new Error('后续操作沿用已经核对的批次范围，重试时请指定原批次成员。');
@@ -40,7 +42,7 @@ export async function useCanvasBatchImages(origin,args,api){
  const base='/api/canvas/image-batches',path=base+'/'+operationId;
  const signal=AbortSignal.timeout(action==='start'?180000:45000);
  let result;
- if(action==='prepare')result=await api(base+'/prepare',{projectId,pageId,operationId,createProject,files,attachments,directory,recursive,directoryStates,materialsDirectory},{},signal);
+ if(action==='prepare')result=await api(base+'/prepare',{projectId,pageId,operationId,createProject,purpose,files,attachments,directory,recursive,directoryStates,materialsDirectory},{},signal);
  else if(action==='state')result=await api(path+(projectId?'?'+new URLSearchParams({projectId}):''),undefined,{},signal);
  else result=await api(path+'/'+action,{projectId,itemId,materialsDirectory},{},signal);
  url.searchParams.delete('canvasPreview');

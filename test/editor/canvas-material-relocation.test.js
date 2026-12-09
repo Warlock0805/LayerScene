@@ -197,8 +197,16 @@ test('画布核对目录变化并仅导入勾选的新增图，原批次仍可�
  url.searchParams.set('pageId',f.members['原图.png'].pageId);
  const editor=await openEditorPage({origin:url.href}),{$}=editor;
  t.after(()=>editor.dispose());
- await editor.click('#canvas-batch-button');
- await editor.click('#canvas-batch-relocate-toggle');
+ assert.ok($('#project-more').contains($('#canvas-materials')));
+ $('#project-more').open=true;
+ $('#canvas-materials').open=true;
+ const originalLink=$('#canvas-materials-sources').querySelector('a');
+ assert.equal(originalLink.textContent,'打开原文件');
+ const asset=await f.request(originalLink.href);
+ assert.equal(asset.status,200);
+ assert.deepEqual(Buffer.from(await asset.arrayBuffer()),f.bytes('same'));
+ await editor.click('#canvas-materials-relocate');
+ assert.equal($('#canvas-batch-relocate-fields').hidden,false);
  $('#canvas-batch-relocate-directory').value=f.destination;
  await editor.click('#canvas-batch-relocate-preview');
  assert.match($('#canvas-batch-relocate-summary').textContent,/一致 2.*变更 1.*缺失 1.*待纳入 2/);

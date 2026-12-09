@@ -9,8 +9,23 @@ export function initProjectOnboarding({api,getProject,getPage,isActive=()=>true,
  card.append(title,scope,description,status,bind,later,retry);overlay.append(card);document.body.append(overlay);
  let context=null;
  const current=own=>own===context&&own.projectId===getProject()?.id&&own.pageId===getPage()?.id&&isActive();
- const visible=n=>{if(!n?.isConnected||n.disabled)return false;for(let p=n;p;p=p.parentElement)if(p.hidden||p.inert)return false;return true;};
- function close(restore=true){const own=context;if(!own)return;context=null;overlay.hidden=true;for(const [n,inert]of own.inert)n.inert=inert;if(restore&&own.projectId===getProject()?.id&&isActive())[own.focus===document.body?null:own.focus,document.querySelector('#conversation-button')].find(visible)?.focus();}
+ const visible=node=>{
+  if(!node?.isConnected||node.disabled)return false;
+  for(let entry=node;entry;entry=entry.parentElement){
+   if(entry.hidden||entry.inert)return false;
+   const container=entry.parentElement;
+   if(container?.tagName==='DETAILS'&&!container.open&&entry!==container.querySelector('summary'))return false;
+  }
+  return true;
+ };
+ function close(restore=true){
+  const own=context;if(!own)return;
+  context=null;overlay.hidden=true;
+  for(const [n,inert]of own.inert)n.inert=inert;
+  if(!restore||own.projectId!==getProject()?.id||!isActive())return;
+  const previous=own.focus===document.body?null:own.focus;
+  [previous,document.querySelector('#conversation-button'),document.querySelector('#project-more-toggle')].find(visible)?.focus();
+ }
  function show(own){
   if(!current(own)||!overlay.hidden)return;
   own.focus=document.activeElement;own.inert=[...document.body.children].filter(n=>n!==overlay).map(n=>[n,n.inert]);for(const [n]of own.inert)n.inert=true;

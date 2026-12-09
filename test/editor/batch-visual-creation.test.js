@@ -188,14 +188,15 @@ test('分步批量调整布局逐页保护原图内容，参考串入须通过�
  assert.equal((await select(members[1])).review.members[1].selection.candidateId,members[1].candidates[0].id);
 });
 
-test('左侧批量任务可打开原批次、取消并修改、返回列表和提交新批次',async t=>{
+test('任务记录可管理、打开和修改原批次并返回列表',async t=>{
  const f=await fixture(t),older=await quickBatch(f),newer=await quickBatch(f,{itemIds:['b'],maxCalls:2,requirements:'浅绿铜器'});
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#task-recovery-button');
+ assert.equal($('#task-recovery').hidden,false);
+ assert.ok($('#task-recovery').contains($('#batch-tasks-button')));
  await page.click('#batch-tasks-button');
  assert.equal($('#batch-task-management').hidden,false);
  assert.equal($('#batch-tasks-button').getAttribute('aria-current'),'true');
- const nav=$('#task-recovery-button').parentElement.children;
- assert.equal(nav[nav.indexOf($('#task-recovery-button'))+1].id,'batch-tasks-button');
  assert.equal($('#batch-task-list').children.length,2);
  await page.click('#batch-task-view-'+older.id);
  assert.equal($('#batch-visual-overview-stage').hidden,false);

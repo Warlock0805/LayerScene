@@ -1166,6 +1166,23 @@ test('从磁盘重开全部受阻的空画布批次，改正附件保存位置�
  assert.match(overview.$('#page-size').textContent,/24 × 39/);
 });
 
+test('聊天已明确换风格但还未选路径时，画布直接显示该工程的选材入口',async t=>{
+ const f=await fixture(t,{canvas:true});
+ const result=await f.tool('layerscene_open_canvas',{projectId:f.p.id,materialPurpose:'restyle'});
+ assert.equal(result.isError,undefined,JSON.stringify(result));
+ const page=await openEditorPage({origin:result.structuredContent.url}),{$}=page;t.after(()=>page.dispose());
+ assert.equal($('#batch-import-folder-dialog').open,true);
+ assert.equal($('#batch-import-choose-folder').textContent,'选择文件夹');
+ const bytes=solidPng(72,54),folder=$('#batch-import-folder');
+ folder.files=[{name:'开场.png',size:bytes.length,png:bytes.toString('base64'),webkitRelativePath:'界面/开场.png'}];
+ await folder.onchange();
+ assert.equal($('#batch-import-only').hidden,true);
+ assert.equal($('#batch-import-submit').textContent,'导入并选风格');
+ await page.click('#batch-import-back');
+ assert.equal(page.location.searchParams.has('materialPurpose'),false);
+ assert.equal(f.envelopes.length,0);
+});
+
 test('从工程首页选择本机原图，核对范围后建立工程并返回可编辑画布',async t=>{
  const f=await fixture(t,{canvas:true}),filePath=join(f.root,'开场.png'),original=solidPng(72,54);
  await writeFile(filePath,original);

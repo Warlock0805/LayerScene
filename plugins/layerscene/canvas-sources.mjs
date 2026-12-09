@@ -36,8 +36,10 @@ export function canvasTarget(origin,canvasUrl,{allowResume=false}={}){
  if(url.origin!==origin.origin||url.pathname!=='/'||url.username||url.password||url.hash)
   throw new Error('请提供当前本机叠境服务的完整画布地址。');
  for(const [key,value] of url.searchParams){
-  const valid=key==='deliveryReceipt'?/^[a-f0-9]{32}$/.test(value):key==='componentId'?/^C\d{2,3}$/.test(value):['resume','screenReview'].includes(key)?value==='1':isId.test(value);
-  if(!['canvas','projectId','pageId','canvasPreview','canvasBatch','canvasRestyleBatch','canvasComponentBatch','canvasComponentBatchFrom','canvasSkillResults','componentSource','componentRevision','componentId','componentApproval','resume','restorationBatch','restorationItem','screenReview','screenReviewBatch','deliveryReceipt'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
+  const valid=key==='deliveryReceipt'?/^[a-f0-9]{32}$/.test(value):
+   key==='materialPurpose'?['import','restyle'].includes(value):key==='componentId'?/^C\d{2,3}$/.test(value):
+   ['resume','screenReview'].includes(key)?value==='1':isId.test(value);
+  if(!['canvas','projectId','pageId','canvasPreview','canvasBatch','canvasRestyleBatch','canvasComponentBatch','canvasComponentBatchFrom','canvasSkillResults','componentSource','componentRevision','componentId','componentApproval','resume','restorationBatch','restorationItem','screenReview','screenReviewBatch','materialPurpose','deliveryReceipt'].includes(key)||url.searchParams.getAll(key).length!==1||!valid)
    throw new Error('叠境画布地址的工程或界面定位无效，请重新核对。');
  }
  const projectId=url.searchParams.get('projectId'),pageId=url.searchParams.get('pageId');

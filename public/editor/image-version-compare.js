@@ -25,10 +25,7 @@ function createComparisonPane(side,{update,fail,measure}){
  heading.className='image-version-compare-heading';
  const title=comparisonElement('h3',base+'-title',label);
  const version=comparisonElement('p',base+'-version');
- const zoomOut=comparisonElement('button',base+'-zoom-out','−');
- const zoomIn=comparisonElement('button',base+'-zoom-in','+');
- for(const [button,action] of [[zoomOut,'缩小'],[zoomIn,'放大']])button.setAttribute('aria-label',action+label+'图版');
- heading.append(title,version,zoomOut,zoomIn);
+ heading.append(title,version);
  const viewport=comparisonElement('div',base+'-viewport');
  viewport.className='image-version-compare-view';
  viewport.tabIndex=0;
@@ -53,8 +50,6 @@ function createComparisonPane(side,{update,fail,measure}){
  }
  function pan(x,y){update(side,{...view,x:view.x+x,y:view.y+y});}
 
- zoomOut.onclick=()=>resize(1/1.25);
- zoomIn.onclick=()=>resize(1.25);
  viewport.onwheel=event=>{
   if(!ready||!event.deltaY)return;
   event.preventDefault();
@@ -87,7 +82,6 @@ function createComparisonPane(side,{update,fail,measure}){
  function showError(error){
   ready=false;
   image.hidden=true;
-  zoomOut.disabled=zoomIn.disabled=true;
   message.hidden=false;
   message.textContent=label+'图片无法读取。'+(error??'请重新选图。');
   fail();
@@ -101,13 +95,11 @@ function createComparisonPane(side,{update,fail,measure}){
   if(info.url){
    ready=true;
    image.hidden=false;
-   zoomOut.disabled=zoomIn.disabled=false;
    message.hidden=true;
    image.src=info.url;
   }
  }
  image.hidden=true;
- zoomOut.disabled=zoomIn.disabled=true;
  return {panel,setSource,setView,showError,get view(){return view;}};
 }
 
@@ -130,7 +122,9 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
  const fit=comparisonElement('button','image-version-compare-fit','适合窗口');
  const browser=comparisonElement('a','image-version-compare-browser','在独立浏览器打开');
  browser.className='button';browser.target='_blank';browser.rel='noopener';
- const closeButton=comparisonElement('button','image-version-compare-close','返回画布');
+ const closeButton=comparisonElement('button','image-version-compare-close','×');
+ closeButton.setAttribute('aria-label','关闭对比');
+ closeButton.title='关闭对比';
  const result=comparisonElement('p','image-version-compare-result');
  result.setAttribute('role','status');
  const chooseAgain=comparisonElement('button','image-version-compare-reselect','返回画布重新选图');

@@ -52,6 +52,18 @@ async function press(browser,id){
  await browser.call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',buttons:0,clickCount:1});
 }
 
+async function wheelZoom(browser,side){
+ const point=await browser.evaluate(`(()=>{
+  const viewport=${byId(compareId(side+'-viewport'))};
+  const bounds=viewport.getBoundingClientRect();
+  const x=bounds.left+bounds.width/2,y=bounds.top+bounds.height/2;
+  return {x,y,hits:viewport.contains(document.elementFromPoint(x,y))};
+ })()`);
+ assert.ok(point.hits,'对比图版应可通过滚轮缩放 '+side);
+ const {x,y}=point;
+ await browser.call('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:-120});
+}
+
 async function waitForPair(browser){
  await browser.wait(`document.getElementById('${compareId('dialog')}')?.matches(':modal')&&
   ${JSON.stringify(sides)}.every(side=>{
@@ -226,16 +238,34 @@ test('隔离 Edge 在网页内半透明对比两张分层保存版并独立接�
  assertBackdropPixel(before[0][5],after[0][5],backdrop);
  assert.deepEqual(after[1][5],[123,123,123,255],'不透明图片继续按原像素绘制');
 
+ const header=await main.evaluate(`(()=>{
+  const toolbar=${byId(compareId('toolbar'))};
+  const headings=[...document.querySelectorAll('.image-version-compare-heading')];
+  const close=${byId(compareId('close'))};
+  return {
+   backgrounds:[toolbar,...headings].map(element=>getComputedStyle(element).backgroundColor),
+   zoomButtons:headings.flatMap(heading=>[...heading.querySelectorAll('button')]).length,
+   close:[close.textContent,close.getAttribute('aria-label')]
+  };
+ })()`);
+ assert.deepEqual(header.backgrounds,Array(3).fill('rgba(0, 0, 0, 0)'));
+ assert.equal(header.zoomButtons,0);
+ assert.deepEqual(header.close,['×','关闭对比']);
+
  const linked=()=>main.evaluate(`${byId(compareId('linked'))}.getAttribute('aria-pressed')`);
- const scales=()=>main.evaluate(`${JSON.stringify(sides)}.map(side=>
-  new DOMMatrix(getComputedStyle(document.getElementById('image-version-compare-'+side+'-image')).transform).a)`);
+ const scaleExpression=`${JSON.stringify(sides)}.map(side=>
+  new DOMMatrix(getComputedStyle(document.getElementById('image-version-compare-'+side+'-image')).transform).a)`;
+ const scales=()=>main.evaluate(scaleExpression);
  assert.equal(await linked(),'true');
- await press(main,compareId('left-zoom-in'));
- assert.deepEqual(await scales(),[1.25,1.25]);
+ await wheelZoom(main,'left');
+ await main.wait(`(${scaleExpression})[0]>1`);
+ const [zoomedLeft,zoomedRight]=await scales();
+ assert.equal(zoomedLeft,zoomedRight);
  await press(main,compareId('linked'));
  assert.equal(await linked(),'false');
- await press(main,compareId('right-zoom-in'));
- assert.deepEqual(await scales(),[1.25,1.5625]);
+ await wheelZoom(main,'right');
+ await main.wait(`(${scaleExpression})[1]>${zoomedRight}`);
+ assert.equal((await scales())[0],zoomedLeft);
  await press(main,compareId('fit'));
  assert.deepEqual(await scales(),[1,1]);
 
@@ -252,6 +282,8 @@ test('隔离 Edge 在网页内半透明对比两张分层保存版并独立接�
  assert.deepEqual(await waitForPair(independent),firstPair);
  assert.equal(await independent.evaluate(`document.fullscreenElement===null&&
   ${byId(compareId('dialog'))}.getBoundingClientRect().height===innerHeight`),true);
+ await press(independent,compareId('close'));
+ await independent.wait(`!${byId(compareId('dialog'))}.open`);
 
  const escape={code:'Escape',key:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27};
  await main.call('Input.dispatchKeyEvent',{type:'rawKeyDown',...escape});

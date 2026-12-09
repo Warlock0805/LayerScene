@@ -60,9 +60,9 @@ export function sourceVersions(project,pageId){
   if(distinct)add(reference,adopted?'selected-visual':kind,`${name}（审核稿）`,reference.source?.sourceFilePath);
   add(candidate,adopted&&!distinct?'selected-visual':kind,name,sourcePath,distinct?undefined:reference?.id);
  }
- const defaultSourceId=sources.find(item=>item.kind==='selected-visual')?.id??
-  sources.find(item=>item.id===original?.id)?.id??sources.find(item=>item.kind==='original')?.id??null;
- return {sources,defaultSourceId};
+ const originalSourceId=sources.find(item=>item.id===original?.id)?.id??sources.find(item=>item.kind==='original')?.id??null;
+ const defaultSourceId=sources.find(item=>item.kind==='selected-visual')?.id??originalSourceId;
+ return {sources,defaultSourceId,originalSourceId};
 }
 
 function listState(project,pageId,source){

@@ -1,0 +1,30 @@
+import {createHash} from 'node:crypto';
+import {posix,win32} from 'node:path';
+import {validId} from './canvas-sources.js';
+
+export const deliveryReceiptRoot='.project-deliveries';
+export const deliveryReceiptPath=/^\.project-deliveries\/([a-f0-9]{32})\.json$/;
+export const archivedDeliveryReceiptPath=/^\.portable\/history\/[0-9a-f-]{36}\/\.project-deliveries\/([a-f0-9]{32})\.json$/;
+export const deliveryDigestPattern=/^[a-f0-9]{64}$/;
+export const deliveryIdPattern=/^[a-f0-9]{32}$/;
+export const deliveryFolders={art:'美术交付',program:'程序交付'};
+
+export function projectDeliveryId(projectId,mode,planDigest,pageIds){
+ return createHash('sha256').update(JSON.stringify([projectId,mode,planDigest,[...pageIds].sort()])).digest('hex').slice(0,32);
+}
+
+const absolute=path=>typeof path==='string'&&(win32.isAbsolute(path)||posix.isAbsolute(path));
+const validDigest=value=>typeof value==='string'&&deliveryDigestPattern.test(value);
+export function validProjectDeliveryRecord(record,deliveryId,projectId=record?.projectId){
+ if(record?.schemaVersion!==1||record.kind!=='layerscene-project-delivery'||!validId(projectId)||record.projectId!==projectId||
+  record.deliveryId!==deliveryId||!['all','partial'].includes(record.mode)||!validDigest(record.planDigest)||
+  !absolute(record.directory)||typeof record.formal!=='boolean'||typeof record.createdAt!=='string'||!Number.isFinite(Date.parse(record.createdAt))||
+  !record.pageNames||typeof record.pageNames!=='object'||!Array.isArray(record.excluded)||
+  !record.excluded.every(page=>typeof page?.name==='string'&&Array.isArray(page.issues)&&page.issues.every(issue=>typeof issue==='string'))||
+  !Array.isArray(record.pages)||!record.pages.length||!record.pages.every(page=>validId(page?.itemId)&&validId(page.versionId)&&
+   validDigest(page.reviewDigest)&&(page.confirmationId===null&&!record.formal||validId(page.confirmationId))))return false;
+ const pageIds=record.pages.map(page=>page.itemId);
+ return new Set(pageIds).size===pageIds.length&&projectDeliveryId(projectId,record.mode,record.planDigest,pageIds)===deliveryId&&
+  Object.entries(deliveryFolders).every(([key,folder])=>record[key]?.path===folder+'/manifest.json'&&
+   validDigest(record[key].sha256)&&absolute(record[key].directory));
+}

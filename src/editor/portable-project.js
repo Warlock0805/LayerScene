@@ -3,6 +3,7 @@ import { resolve, join, isAbsolute, dirname } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { copyConversationSources } from './conversation-bindings.js';
 import { rebindProductionExperienceImages } from './production-experience.js';
+import { archivedDeliveryReceiptPath, deliveryReceiptPath, deliveryReceiptRoot, validProjectDeliveryRecord } from './project-delivery-record.js';
 import { executionStopped, retainObservedExecution, retainUnsettledRequest } from './unstarted-batch-retirement.js';
 
 export const PORTABLE_LIMIT = 256 * 1024 * 1024;
@@ -92,12 +93,31 @@ function historicalRequestIds(project) {
  return [...ids];
 }
 
-async function archiveIndex(s,id) {
- const p=portable(s,id); if(!p) return null;
+async function archiveIndex(s,id,p=portable(s,id)) {
+ if(!p) return null;
  const path=join(s.directory(id),'.portable','index.json');await noLinks(s,path);
  const bytes=await readFile(path);
  if(digest(bytes)!==p.indexSha256)fail(s,'迁移依赖索引损坏，请恢复本副本的原始备份索引');
  return JSON.parse(bytes);
+}
+function decodeDeliveryReceipt(s,bytes,deliveryId,projectId){
+ let record;
+ try{record=JSON.parse(bytes.toString('utf8'));}catch{}
+ if(!validProjectDeliveryRecord(record,deliveryId,projectId))fail(s,'交付回执的原工程、版次或清单摘要无效。',400);
+ return record;
+}
+export async function archivedProjectDeliveryReceipts(s,{id,portableRecovery},deliveryId){
+ if(!portableRecovery)return [];
+ const index=await archiveIndex(s,id,portableRecovery);
+ const files=(index?.files??[]).flatMap(file=>{
+  const recordId=file.path.match(archivedDeliveryReceiptPath)?.[1];
+  return recordId&&(!deliveryId||recordId===deliveryId)?[{file,recordId}]:[];
+ });
+ return Promise.all(files.map(async({file,recordId})=>{
+  const record=decodeDeliveryReceipt(s,await storedEntryBytes(s,id,file,file.sha256),recordId);
+  return {...record,projectId:id,sourceProjectId:record.projectId,availability:'archived',
+   issue:'交付回执已随工程恢复。双包文件需在原交付目录核对。'};
+ }));
 }
 async function entryBytes(s,id,index,path,expected) {
  const key=pathKey(path), found=index.files.filter(f=>f.aliases?.some(a=>pathKey(a)===key));
@@ -166,7 +186,8 @@ export async function backupProject(s,id) {
   for(const item of (await readdir(dir,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))) {
    const path=prefix+item.name;safePath(s,path);
    if(path==='project.json'||path==='.portable/index.json')continue;
-   if(!prefix&&!['assets','references','generation','visual-drafts','exports','.portable'].includes(item.name)){if(!verifyOnly)omitted.push({path,reason:'不属于可编辑工程的登记目录'});continue;}
+   if(!prefix&&!['assets','references','generation','visual-drafts','exports','.portable',deliveryReceiptRoot].includes(item.name)){if(!verifyOnly)omitted.push({path,reason:'不属于可编辑工程的登记目录'});continue;}
+   if(prefix.startsWith(deliveryReceiptRoot+'/')&&!deliveryReceiptPath.test(path)){if(!verifyOnly)omitted.push({path,reason:'不属于工程交付回执'});continue;}
    if(blocked(path)){if(!verifyOnly)omitted.push({path,reason:'本机执行锁、临时文件或服务认证记录'});continue;}
    if(/^exports\/[0-9a-f-]{36}\/project\.layerscene\.json$/i.test(path)){if(!verifyOnly)omitted.push({path,reason:'完整工程交付副本由本次工程快照重新生成'});continue;}
    const source=join(root,path);await noLinks(s,source);
@@ -177,6 +198,12 @@ export async function backupProject(s,id) {
    const bytes=await readFile(source);noCredentials(s,path,bytes);total+=bytes.length;
    if(total>PORTABLE_LIMIT||files.length>=10000)fail(s,'工程备份超过 256 MB 或 10000 文件限制，请分开管理工程');
    const prior=oldIndex?.files.find(f=>f.path===path);
+   const activeDeliveryId=path.match(deliveryReceiptPath)?.[1],archivedDeliveryId=path.match(archivedDeliveryReceiptPath)?.[1];
+   if(activeDeliveryId)decodeDeliveryReceipt(s,bytes,activeDeliveryId,id);
+   if(archivedDeliveryId){
+    if(prior?.sha256!==digest(bytes))fail(s,'历史交付回执与恢复档案的摘要不符。');
+    decodeDeliveryReceipt(s,bytes,archivedDeliveryId);
+   }
    files.push({path,sha256:digest(bytes),size:bytes.length,base64:bytes.toString('base64'),aliases:[...new Set([resolve(source),...(prior?.aliases??[])])]});
   }
   return inventory;
@@ -241,11 +268,11 @@ function decodeArchive(s,archive) {
   !/^[0-9a-f-]{36}$/.test(archive.source.projectId))fail(s,'不支持的工程备份格式',400);
  const {digest:expected,...body}=archive;
  if(digest(JSON.stringify(body))!==expected)fail(s,'备份清单摘要不符；原工程保持，请重新选择完整备份',400);
- const paths=new Set(),decoded=[];let total=0;
+ const paths=new Set(),receiptIds=new Set(),decoded=[];let total=0;
  for(const f of archive.files) {
   if(!f||typeof f!=='object'||Array.isArray(f))fail(s,'备份文件记录损坏',400);
   const path=safePath(s,f.path),key=path.toLowerCase(),mutation=legacyMutation(path);
-  if(key!=='project.json'&&!['assets','references','generation','visual-drafts','exports','.portable'].includes(key.split('/')[0]))fail(s,`文件不属于工程登记目录：${path}`,400);
+  if(key!=='project.json'&&!deliveryReceiptPath.test(path)&&!['assets','references','generation','visual-drafts','exports','.portable'].includes(key.split('/')[0]))fail(s,`文件不属于工程登记目录：${path}`,400);
   if(blocked(path,mutation)||key==='.portable/index.json'||paths.has(key)||!Array.isArray(f.aliases)||
    (artDelivery?f.aliases.length!==0:!f.aliases.length||f.aliases.some(a=>typeof a!=='string'||!isAbsolute(a))))fail(s,`备份路径冲突或含本机执行文件：${path}`,400);
   if(artDelivery&&key!=='project.json'&&!['assets','references'].includes(key.split('/')[0]))
@@ -255,6 +282,13 @@ function decodeArchive(s,archive) {
   const bytes=Buffer.from(f.base64,'base64');total+=bytes.length;
   if(total>PORTABLE_LIMIT||bytes.length!==f.size||bytes.toString('base64')!==f.base64||digest(bytes)!==f.sha256)fail(s,`备份文件损坏：${path}`,400);
   if(mutation&&!bytes.equals(Buffer.from('0')))fail(s,`历史mutation锁标记损坏：${path}`,400);
+  const activeDeliveryId=path.match(deliveryReceiptPath)?.[1],archivedDeliveryId=path.match(archivedDeliveryReceiptPath)?.[1];
+  const receiptId=activeDeliveryId??archivedDeliveryId;
+  if(receiptId){
+   if(receiptIds.has(receiptId))fail(s,'备份含重复的交付回执编号。',400);
+   receiptIds.add(receiptId);
+   decodeDeliveryReceipt(s,bytes,receiptId,activeDeliveryId?archive.source.projectId:undefined);
+  }
   noCredentials(s,path,bytes);decoded.push({...f,bytes});
  }
  for(const path of paths){const parts=path.split('/');while(parts.length>1){parts.pop();if(paths.has(parts.join('/')))fail(s,`备份中文件与目录冲突：${path}`,400);}}
@@ -285,7 +319,8 @@ export async function importProject(s,input) {
  await mkdir(root);
  let published=false;
  try {
-  const storedPath=path=>path.toLowerCase().startsWith('generation/')?`.portable/history/${archive.id}/${path}`:path;
+  const storedPath=path=>path.toLowerCase().startsWith('generation/')||deliveryReceiptPath.test(path)?
+   `.portable/history/${archive.id}/${path}`:path;
   for(const f of decoded.filter(f=>f.path!=='project.json')) {
    const target=join(root,storedPath(f.path));await mkdir(dirname(target),{recursive:true});await noLinks(s,target);await writeFile(target,f.bytes,{flag:'wx'});
   }

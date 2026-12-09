@@ -4,13 +4,14 @@ import {join} from 'node:path';
 import {readSource,sourceDirectory,validId} from './canvas-sources.js';
 import {writeArtDeliveryManifest,writeArtDeliveryPage} from './batch-workbench-art-delivery.js';
 import {writeProgramDeliveryManifest,writeProgramDeliveryPage} from './batch-workbench-program-delivery.js';
+import {archivedProjectDeliveryReceipts} from './portable-project.js';
+import {deliveryDigestPattern as digestPattern,deliveryFolders as folder,deliveryIdPattern as deliveryPattern,
+ deliveryReceiptRoot,projectDeliveryId,validProjectDeliveryRecord} from './project-delivery-record.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>sha(JSON.stringify(value));
 const json=value=>Buffer.from(JSON.stringify(value,null,2)+'\n');
-const digestPattern=/^[a-f0-9]{64}$/;
-const deliveryPattern=/^[a-f0-9]{32}$/;
-const folder={art:'美术交付',program:'程序交付'};
+
 const listIssue='该还原版本的五列组件清单待补齐。';
 const excludedIssue='本次未选入。';
 const isFormal=page=>page.status==='confirmed'&&!page.artIssues.length;
@@ -119,11 +120,14 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   return reviewPage(id,service.pageFor(project,pageId));
  }
 
- const receiptRoot=id=>join(service.directory(id),'.project-deliveries');
+ const receiptRoot=id=>join(service.directory(id),deliveryReceiptRoot);
  const receiptPath=(id,deliveryId)=>join(receiptRoot(id),deliveryId+'.json');
  async function storedReceipt(id,deliveryId){
-  try{return JSON.parse(await readFile(receiptPath(id,deliveryId),'utf8'));}
-  catch(cause){if(cause.code!=='ENOENT')throw cause;return null;}
+  try{
+   const record=JSON.parse(await readFile(receiptPath(id,deliveryId),'utf8'));
+   if(!validProjectDeliveryRecord(record,deliveryId,id))throw error('交付回执的原工程、版次或清单摘要无效。');
+   return record;
+  }catch(cause){if(cause.code!=='ENOENT')throw cause;return null;}
  }
  async function remember(result){
   const {projectId,deliveryId}=result;
@@ -181,9 +185,13 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
 
  async function readReceipt(id,deliveryId,{details=false}={}){
   if(!validId(id)||!deliveryPattern.test(deliveryId))throw error('请选择已生成的交付。',400);
-  await service.readCanvasProject(id);
+  const project=await service.readCanvasProject(id);
   const saved=await storedReceipt(id,deliveryId);
-  if(!saved)throw error('此工程没有指定的交付回执。',404);
+  if(!saved){
+   const [archived]=await archivedProjectDeliveryReceipts(service,project,deliveryId);
+   if(archived)return archived;
+   throw error('此工程没有指定的交付回执。',404);
+  }
   try{
    const result=await resultAt(saved.directory,deliveryId,id,{details});
    if(result&&Object.keys(folder).every(key=>result[key].sha256===saved[key].sha256))return result;
@@ -195,29 +203,39 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   }
  }
 
- async function receipts(id,pageId){
+ async function receipts(id,pageId,{summaryOnly=false}={}){
   if(!validId(id)||pageId&&!validId(pageId))throw error('请选择当前工程界面。',400);
-  await service.readCanvasProject(id);
+  const project=await service.readCanvasProject(id);
   const entries=await readdir(receiptRoot(id)).catch(cause=>{if(cause.code!=='ENOENT')throw cause;return [];});
-  const receipts=[];
+  const records=new Map();
   for(const name of entries){
    const deliveryId=name.slice(0,-5);
    if(!name.endsWith('.json')||!deliveryPattern.test(deliveryId))continue;
    const record=await storedReceipt(id,deliveryId);
    if(record&&(!pageId||record.pages.some(page=>page.itemId===pageId)))
-    receipts.push(await readReceipt(id,deliveryId));
+    records.set(deliveryId,summaryOnly?record:await readReceipt(id,deliveryId));
   }
-  return {receipts:receipts.sort((a,b)=>b.createdAt.localeCompare(a.createdAt))};
+  for(const record of await archivedProjectDeliveryReceipts(service,project))
+   if(!records.has(record.deliveryId)&&(!pageId||record.pages.some(page=>page.itemId===pageId)))
+    records.set(record.deliveryId,record);
+  return {receipts:[...records.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))};
  }
 
- async function deliver(id,input){
-  const {mode='all',planDigest,selected,formalOnly=false}=input;
-  if(!validId(id)||!['all','partial'].includes(mode)||!digestPattern.test(planDigest)||
+ function deliveryScope(id,{mode='all',planDigest,selected}){
+  if(!validId(id)||!['all','partial'].includes(mode)||typeof planDigest!=='string'||!digestPattern.test(planDigest)||
    !Array.isArray(selected)||!selected.length||selected.some(page=>!validId(page?.itemId))||
    new Set(selected.map(page=>page.itemId)).size!==selected.length)
    throw error('请核对本次交付的范围和版次。',400);
-  const selectedIds=selected.map(page=>page.itemId).sort();
-  const deliveryId=digest([id,mode,planDigest,selectedIds]).slice(0,32);
+  return {mode,planDigest,selected:selected.map(scopeOf),
+   deliveryId:projectDeliveryId(id,mode,planDigest,selected.map(page=>page.itemId))};
+ }
+ async function scope(id,input){
+  const checked=deliveryScope(id,input);
+  await service.readCanvasProject(id);
+  return checked;
+ }
+ async function deliver(id,input){
+  const {mode,planDigest,deliveryId}=deliveryScope(id,input),{selected,formalOnly=false}=input;
   return service.candidateOperation(id,async()=>{
    const project=await service.readCanvasProject(id);
    const saved=await storedReceipt(id,deliveryId);
@@ -329,5 +347,5 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   return {directory:target};
  }
 
- return {review,page,deliver,open,receipts,readReceipt};
+ return {review,page,scope,deliver,open,receipts,readReceipt};
 }

@@ -163,7 +163,7 @@ function currentDeliveryPreview(page){
 }
 
 const deliveryContextKey=(project,page)=>[project.id,page.id,project.revision,page.canvasLayoutVersions?.current].join(':');
-function refreshProjectDelivery(force=false){
+function refreshProjectDelivery(force=false,poll=false){
  if(!project||$('#editor').hidden)return;
  const page=currentPage(),key=deliveryContextKey(project,page);
  return projectDelivery.refreshPage(project,page,state=>{
@@ -172,7 +172,7 @@ function refreshProjectDelivery(force=false){
   projectDeliveryState={...state,key};
   if(canvasVersionView?.kind==='delivery'&&previous!==state.formalPage?.confirmationId)render();
   else renderCanvasStep(currentPage());
- },{force});
+ },{force,poll});
 }
 canvasAdaptationRecheck.onclick=event=>projectAdaptationButton.onclick(event);
 canvasDeliveryReceipts.onclick=()=>projectDelivery.open({receipt:true,origin:canvasDeliveryReceipts});
@@ -737,6 +737,9 @@ function restorePageSelection(){
  selectedIds.clear();for(const id of view?.ids??[])selectedIds.add(id);
  selectedId=[...selectedIds].at(-1)??null;candidatePreview=view?.candidatePreview??null;
  canvasVersionView=saved?.canvasVersionView??null;canvasEditing=saved?.canvasEditing===true;
+ if(!canvasEditing&&matchesAdoptedCanvasView(project,currentPage().id,canvasVersionView)){
+  canvasVersionView={kind:'adopted'};saveCanvasVersionView();
+ }
  return view;
 }
 function restorePageView(){const view=pageViews.get(`${project.id}:${currentPage().id}`);if(view){zoom=view.zoom;applyZoom();$('#viewport').scrollTo(view.left,view.top);}else fit();}
@@ -777,11 +780,11 @@ function select(id,additive=false){
   document.querySelectorAll('.instance').forEach(n=>{const layer=page.instances.find(l=>l.id===n.dataset.id);n.classList.toggle('selected',selectedIds.has(n.dataset.id)||selectedIds.has(layer?.groupId));});
   layerControls.sync();properties();renderCanvasEditing();codexPanel.selectionChanged();conversations?.render();flushProject();workspaceNavigation?.refresh();
 }
-function selectPageSource(source){const own={projectId:project.id,pageId:currentPage().id};return run(async()=>{
+function selectPageSource(source){if(readOnlyCanvasPreview())return;const own={projectId:project.id,pageId:currentPage().id};return run(async()=>{
  const result=await api(`/api/projects/${own.projectId}/place-page-source`,{pageId:own.pageId,referenceId:source.id,sourceSha256:source.sha256});
  if(project?.id!==own.projectId)return;project=result.project;markDirty(true);render();if(currentPage().id===own.pageId)select(result.instanceId);notice('已选中原图，可移动、缩放和旋转；原始文件保留，请保存工程。','success');
 });}
-async function layerCommand(command,message){return run(async()=>{
+async function layerCommand(command,message){if(readOnlyCanvasPreview())return;return run(async()=>{
   if(!command)throw new Error(message);
   if(command.action==='delete'&&inlineEditor)throw new Error('请先完成或取消当前文字编辑');
   project=await api(`${base()}/layers`,{...command,pageId:currentPage().id});
@@ -790,7 +793,7 @@ async function layerCommand(command,message){return run(async()=>{
   if(command.action==='delete')select(null);
   markDirty(true);render();notice(command.action==='delete'?'已删除当前页面选中图层；原素材及其他页面保留，可撤销或保存。':'图层已更新，请保存工程。','success');
 });}
-async function historyCommand(action){if(!project||$('#editor').hidden)return;return run(async()=>{project=await api(`${base()}/${action}`,{});markDirty(true);render();notice(action==='undo'?'已撤销上一步操作。':'已恢复操作。','success');});}
+async function historyCommand(action){if(!project||$('#editor').hidden||readOnlyCanvasPreview())return;return run(async()=>{project=await api(`${base()}/${action}`,{});markDirty(true);render();notice(action==='undo'?'已撤销上一步操作。':'已恢复操作。','success');});}
 function properties(){
   const page=currentPage(),layer=targetFor(page,selectedId);
   $('#selection-empty').hidden=!!layer;$('#properties-form').hidden=!layer;$('#text-form').hidden=layer?.type!=='text';
@@ -966,11 +969,8 @@ async function pollPlanningProgress(){
     const updated=await rawApi(route);
     if(project?.id===id&&!$('#editor').hidden&&updated.revision>=project.revision){
      const pageId=currentPage()?.id,view=canvasVersionView;
-     const selection=visualPageState(updated,pageId).selection;
-     if(!pending&&!dragging&&!inlineEditor&&!canvasEditing&&view?.kind==='candidate'&&selection?.candidateId===view.id&&
-        visualPageState(project,pageId).selection?.candidateId!==view.id&&
-        updated.visualDrafts?.screenReviews?.some(receipt=>receipt.action==='adopt'&&receipt.confirmedAt===selection.confirmedAt&&
-         receipt.pages.some(row=>row.pageId===pageId&&row.id===view.id&&row.sha256===view.sha256))){
+     if(!pending&&!dragging&&!inlineEditor&&!canvasEditing&&matchesAdoptedCanvasView(updated,pageId,view)&&
+        visualPageState(project,pageId).selection?.candidateId!==view.id){
       canvasVersionView={kind:'adopted'};saveCanvasVersionView();
      }
      acceptProject(updated);
@@ -978,7 +978,10 @@ async function pollPlanningProgress(){
    }
   }
  }catch{}
- if(project?.id===id&&id&&!$('#editor').hidden)refreshCanvasTaskStatus(currentPage(),{poll:true});
+ if(project?.id===id&&id&&!$('#editor').hidden){
+  refreshCanvasTaskStatus(currentPage(),{poll:true});
+  void refreshProjectDelivery(false,true);
+ }
  void canvasObservation?.poll();
  setTimeout(pollPlanningProgress,1500);
 }
@@ -1027,6 +1030,7 @@ function applyZoom(){
  $('#stage').style.transform=`scale(${zoom})`;$('#zoom-label').textContent=`${Math.round(zoom*100)}%`;
 }
 function editInline(layer,node){
+  if(readOnlyCanvasPreview())return;
   if(pending||inlineEditor||isLocked(currentPage(),layer)){if(isLocked(currentPage(),layer))notice('图层已锁定，请在图层面板解锁后编辑。');return;}
   const pageId=currentPage().id,key=draftKey(),box=document.createElement('div'),input=document.createElement('textarea'),apply=document.createElement('button'),cancel=document.createElement('button');
   box.className='inline-text-editor';input.id='inline-text-content';input.setAttribute('aria-label','编辑普通文字');input.maxLength=10000;input.value=drafts.get(key)?.['text-form']?.content??layer.content;
@@ -1146,6 +1150,19 @@ function canvasVersionState(page){
  const kind=canvasEditing?restoration?'restoration':'layers':available[view]?view:defaultView;
  return {kind,adopted,source,restoration,deliveryPreview,candidate:kind==='candidate'?candidate:null};
 }
+function readOnlyCanvasPreview(){
+ if(!project||canvasEditing)return false;
+ const {kind}=canvasVersionState(currentPage());
+ return ['adopted','candidate','delivery','restoration'].includes(kind)||
+  kind==='original'&&canvasVersionView?.kind==='original';
+}
+function matchesAdoptedCanvasView(project,pageId,view){
+ if(view?.kind!=='candidate'||view.history)return false;
+ const {selection}=visualPageState(project,pageId);
+ return selection?.candidateId===view.id&&project.visualDrafts?.screenReviews?.some(receipt=>
+  receipt.action==='adopt'&&receipt.confirmedAt===selection.confirmedAt&&
+  receipt.pages.some(row=>row.pageId===pageId&&row.id===view.id&&row.sha256===view.sha256));
+}
 function visibleScreenCandidate(page){
  const view=canvasVersionView;
  return view?.kind==='candidate'&&projectScreenReview.page(page.id)?.candidates.find(candidate=>candidate.id===view.id&&candidate.sha256===view.sha256);
@@ -1165,7 +1182,7 @@ function showCanvasVersionList(candidates,title){
   button.type='button';button.id='canvas-version-pick-'+candidate.id;
   button.textContent=[screenVersionName(candidate),candidate.createdAt?new Date(candidate.createdAt).toLocaleString('zh-CN'):'时间未登记',
    candidate.pendingReview?'待审核':candidate.repair||candidate.status==='needs_repair'?'需返修':null,candidate.sha256.slice(0,12)].filter(Boolean).join(' · ');
-  button.onclick=()=>{dialog.close();setCanvasVersion({kind:'candidate',id:candidate.id,sha256:candidate.sha256});};
+  button.onclick=()=>{dialog.close();setCanvasVersion({kind:'candidate',id:candidate.id,sha256:candidate.sha256,history:!candidate.pendingReview});};
   item.append(button);list.append(item);
  }
  dialog.showModal();
@@ -1362,6 +1379,7 @@ function showCandidate(candidate){
   else if(wasPreviewing&&candidate===null)notice('已返回当前显示，可继续编辑。');
 }
 function beginDrag(event,layer,node){
+  if(readOnlyCanvasPreview())return;
   if(candidatePreview){notice('正在比较候选，请先点击“返回当前显示”再移动对象。');return;}
   if(pending||inlineEditor||event.button!==0||event.shiftKey)return;
   const page=currentPage(),target=targetFor(page,layer.groupId&&selectedId!==layer.id&&!event.altKey?layer.groupId:layer.id);
@@ -1427,8 +1445,8 @@ $('#page-rename-form').onsubmit=event=>{
 };
 $('#page-create-form').oninput=event=>{if(pageCreation){pageCreation.operationId=crypto.randomUUID();if(event.target.name==='name')pageCreation.nameEdited=true;}};
 $('#page-create-form').onsubmit=event=>{event.preventDefault();return run(async()=>{if(!pageCreation||pageCreation.projectId!==project.id)throw new Error('请重新打开新建页面');const f=event.target.elements,before=new Set(project.pages.map(p=>p.id));project=await api(`${base()}/pages`,{operationId:pageCreation.operationId,name:f.name.value,nameAutomatic:!pageCreation.nameEdited&&f.name.value==='页面 '+(project.pages.length+1),width:Number(f.width.value),height:Number(f.height.value)});const page=project.pages.find(p=>!before.has(p.id));if(page){rememberPageView();activePageId=page.id;rememberActivePage();selectedId=null;selectedIds.clear();}$('#page-create-form').hidden=true;pageCreation=null;markDirty(false);render();fit();notice('页面已创建并保存。选择当前步骤继续制作。','success');});};
-$('#add-text').onclick=()=>run(async()=>{project=await api(`${base()}/text`,{name:'普通文字',content:'文字',pageId:currentPage().id});select(currentPage().instances.at(-1).id);markDirty(true);render();notice('文字层已添加。在右侧编辑文案、数值和样式，然后保存工程。','success');$('#text-form').elements.content.focus();});
-$('#text-form').onsubmit=event=>{event.preventDefault();return run(async()=>{
+$('#add-text').onclick=()=>{if(readOnlyCanvasPreview())return;return run(async()=>{project=await api(`${base()}/text`,{name:'普通文字',content:'文字',pageId:currentPage().id});select(currentPage().instances.at(-1).id);markDirty(true);render();notice('文字层已添加。在右侧编辑文案、数值和样式，然后保存工程。','success');$('#text-form').elements.content.focus();});};
+$('#text-form').onsubmit=event=>{event.preventDefault();if(readOnlyCanvasPreview())return;return run(async()=>{
   const f=event.target.elements,key=draftKey();
   const changes={name:f.name.value,content:f.content.value,role:f.role.value,style:{fontFamily:f.fontFamily.value.trim(),fontSize:Number(f.fontSize.value),color:f.color.value,textAlign:f.textAlign.value,fontWeight:Number(f.fontWeight.value),lineHeight:Number(f.lineHeight.value),
     gradient:f.gradientEnabled.value==='on'?{startColor:f.gradientStart.value,endColor:f.gradientEnd.value,angle:Number(f.gradientAngle.value)}:null,
@@ -1436,7 +1454,7 @@ $('#text-form').onsubmit=event=>{event.preventDefault();return run(async()=>{
     shadow:f.shadowEnabled.value==='on'?{offsetX:Number(f.shadowX.value),offsetY:Number(f.shadowY.value),blur:Number(f.shadowBlur.value),color:f.shadowColor.value}:null}};
   project=await api(`${base()}/text/${selectedId}`,{...changes,pageId:currentPage().id});clearDraft('text-form',key);markDirty(true);render();notice('文字已更新，请保存工程。','success');
 });};
-$('#properties-form').onsubmit=event=>{event.preventDefault();return run(async()=>{
+$('#properties-form').onsubmit=event=>{event.preventDefault();if(readOnlyCanvasPreview())return;return run(async()=>{
  const draft=draftKey(),changes={},fields=event.target.elements;
  for(const key of ['x','y','width','height','rotation'])if(!fields[key].disabled)changes[key]=Number(fields[key].value);
  if(!fields.name.disabled)changes.name=fields.name.value;
@@ -1848,7 +1866,7 @@ function closePanel(restore=true){
   for(const id of panelIds)$('#'+id).hidden=true;
   $('#workflow-panel').hidden=true;activePanelId=null;
   if(portableHome){const root=$('#portable-project');root.remove();$('#workflow-panel').append(root);$('#portable-home').hidden=true;$('#home').hidden=false;}
-  for(const id of ['project-dialogue-button','task-recovery-button','batch-import-button','project-restyle-button','conversation-button','backup-button','reference-button','visual-button','generation-button','experience-button','export-button','style-button'])$('#'+id).setAttribute('aria-expanded','false');
+  for(const id of ['project-dialogue-button','task-recovery-button','project-restyle-button','conversation-button','backup-button','reference-button','visual-button','generation-button','experience-button','export-button','style-button'])$('#'+id).setAttribute('aria-expanded','false');
   workspaceNavigation?.close();
   if(restore){
    if(panelTrigger?.isConnected&&shown(panelTrigger))panelTrigger.focus();
@@ -2227,7 +2245,6 @@ const batchVisualPanel=initBatchVisualCreation({
 const batchImportPanel=initBatchImageImport({onDependencies:openRuntimeSettings,onPaths:purpose=>{
  closePanel(false);return canvasBatchOverview.openSource(project.id,currentPage().id,'',undefined,purpose);
 },root:$('#batch-image-import'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:closeProjectImageImport,onPage:showStylePage,onCanvasBatch:canvasBatchOverview?operationId=>canvasBatchOverview.open(operationId,project.id):undefined,onGenerate:(batchId,trigger)=>openPanel('batch-visual-creation',batchVisualPanel,trigger,{batchId,fromImport:true}),onRestyle:openImportedStyle,save:async id=>{if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');await api(`/api/projects/${id}/save`,{});if(project?.id===id)markDirty(false);}});
-$('#batch-import-button').onclick=()=>openPanel('batch-image-import',batchImportPanel,$('#batch-import-button'));
 function openImportedStyle(batch,importSummary,pageIds){
  if(!pageIds.length)return;
  clearMaterialPurpose();
@@ -2428,6 +2445,7 @@ imageSizeApply.onclick=()=>run(async()=>{
 });
 let imageImportTrigger;
 $('#workspace-import-image').onclick=()=>{
+ if(readOnlyCanvasPreview())return;
  imageImportTrigger=$('#workspace-import-image');pageSourceFile.dataset.destination='append';pageSourceFile.click?.();
 };
 $('#page-source-choose').onclick=()=>{imageImportTrigger=null;pageSourceFile.dataset.destination='replace';pageSourceFile.click?.();};

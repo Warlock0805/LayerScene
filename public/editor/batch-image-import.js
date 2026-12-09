@@ -45,7 +45,8 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
   draft().sizing={canvasMode:canvasMode.value,layerMode:layerMode.value,canvas:read('canvas'),layer:read('layer')};
  }
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
- const heading=el('h2','批量导入界面图片','title'),intro=el('p'),fileField=label('多选图片文件',files),folderField=label('选择图片文件夹（包含所选目录的子目录）',folder);
+ const heading=el('h2','导入批次','title'),intro=el('p'),fileField=label('多选图片文件',files),folderField=label('选择图片文件夹',folder);
+ fileField.hidden=folderField.hidden=true;
  const progressBox=el('div',null,'progress-box'),progress=el('progress',null,'progress'),progressLabel=el('p',null,'progress-label');
  progressBox.hidden=true;progress.setAttribute('aria-label','图片导入进度');progressLabel.setAttribute('role','status');progressBox.append(progress,progressLabel);
  const chooseFolder=el('button','选择文件夹','choose-folder'),chooseSingle=el('button','选择单张图片','choose-single');
@@ -62,8 +63,10 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  dialog.oncancel=event=>{event.preventDefault();back.onclick();};
  const recursive=el('input',null,'recursive');recursive.type='checkbox';
  const recursiveField=checkboxLabel('同时导入子目录',recursive,'recursive-field');
- const sortField=label('图项排序',sort),historyHeading=el('h3','导入批次');
- root.append(heading,chooseFolder,chooseSingle,chooseFiles,choosePaths,back,intro,fileField,folderField,recursiveField,sortField,selection,sizeFields,choices,progressBox,submit,only,status,decoder,historyHeading,overview);
+ const sortField=label('图项排序',sort),historyHeading=el('h3','导入结果');
+ const settings=el('details',null,'settings');
+ settings.append(el('summary','导入设置'),sortField,sizeFields,decoder);
+ root.append(heading,chooseFolder,chooseSingle,chooseFiles,choosePaths,back,intro,fileField,folderField,recursiveField,selection,choices,settings,progressBox,submit,only,status,historyHeading,overview);
  back.onclick=()=>{if(!dialog.open||!draft().busy)return onBack();};
  function selectFiles(input,kind) {
   const d=draft();if(d.busy)return;
@@ -73,7 +76,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
    d.unchecked=new Set();
   }
   const source=d.sourceFiles??[];
-  d.files=guided&&kind==='folder'&&!d.recursive?source.filter(entry=>entry.relativePath.split('/').length<=2):source;
+  d.files=kind==='folder'&&!d.recursive?source.filter(entry=>entry.relativePath.split('/').length<=2):source;
   d.selected=new Set(d.files.filter(entry=>!d.unchecked?.has(entry.id)).map(entry=>entry.id));
   d.operationId=crypto.randomUUID();d.batchInput=null;d.sourceKind=kind;d.message='';d.progress=null;renderSelection();
  }
@@ -86,11 +89,12 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
   back.disabled=guided&&d.busy;
   recursiveField.hidden=!guided||d.sourceKind!=='folder'||!d.sourceFiles?.length;
   recursive.checked=!!d.recursive;recursive.disabled=d.busy;
-  sortField.hidden=guided;
-  submit.hidden=guided&&(!d.files.length||!!d.batchInput||purpose==='import');
+  submit.hidden=!guided||!d.files.length||!!d.batchInput||purpose==='import';
   only.hidden=!guided||!d.files.length||!!d.batchInput||purpose==='restyle';
-  selection.hidden=guided&&!d.sourceFiles?.length;
-  sizeFields.hidden=guided||!d.files.length;
+  selection.hidden=!guided||!d.sourceFiles?.length;
+  settings.hidden=guided&&!d.sourceFiles?.length;
+  sizeFields.hidden=!guided||!d.files.length||!!d.batchInput;
+  decoder.hidden=!guided;
   canvasMode.value=d.sizing.canvasMode;layerMode.value=d.sizing.layerMode;
   canvasMode.disabled=layerMode.disabled=d.busy||!!d.batchInput;
   for(const [kind,mode] of [['canvas',canvasMode],['layer',layerMode]]){
@@ -180,7 +184,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
    await uploadItems(id,d,stillOpen,started.batch,started.batch.items.map(item=>({item,file:byItem.get(item.id)})));
   });
  }
- submit.onclick=()=>submitSelection(guided?'restyle':undefined);
+ submit.onclick=()=>submitSelection('restyle');
  only.onclick=()=>submitSelection('import');
  function duplicateReason(batch,item,pages) {
   const original=item.duplicateOf;
@@ -195,9 +199,11 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  }
  function renderOverview() {
   overview.replaceChildren();
-  const batches=state().filter(batch=>!targetBatchId||batch.id===targetBatchId);overview.hidden=historyHeading.hidden=!batches.length;
+  const operationId=draft().batchInput?.operationId;
+  const batches=state().filter(batch=>targetBatchId?batch.id===targetBatchId:batch.operationId===operationId);
+  overview.hidden=historyHeading.hidden=!batches.length;
   for(const batch of [...batches].reverse()){
-   const materialBatch=guided||!!batch.input?.purpose;
+   const materialBatch=!!batch.input?.purpose;
    const {success,skipped,failed}=batchSummary(batch),pageIds=materialBatch?usablePages(batch):[];
    const card=targetBatchId?el('details',null,batch.id):el('section');
    card.className='card';
@@ -240,7 +246,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
     if(item.status==='skipped-duplicate'){
      row.id='batch-import-duplicate-'+item.id;
      row.append(el('p',duplicateReason(batch,item,getProject().pages)));
-     if(guided&&getProject().pages.some(page=>page.id===item.duplicateOf.pageId)){
+     if(materialBatch&&getProject().pages.some(page=>page.id===item.duplicateOf.pageId)){
       const open=el('button','打开复用界面','page-'+item.id);
       open.onclick=()=>{onPage(item.duplicateOf.pageId);onBack();};row.append(open);
      }
@@ -259,7 +265,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
     }else if(!batch.input?.canvasIntake){
      const replacement=el('input',null,'retry-'+item.id);replacement.type='file';replacement.accept=files.accept;replacement.disabled=draft().busy;
      replacement.onchange=()=>{const file=replacement.files?.[0];if(!file)return;return guard(async(id,d,stillOpen)=>{
-      if(guided){retryFiles.get(batch.id)?.set(item.id,file);return uploadItems(id,d,stillOpen,batch,[{item,file}]);}
+      if(materialBatch){retryFiles.get(batch.id)?.set(item.id,file);return uploadItems(id,d,stillOpen,batch,[{item,file}]);}
       const result=await importItem(id,batch,item,file);
       if(result.item.status==='skipped-duplicate')d.message=`${item.name} 已跳过重复。${duplicateReason(result.batch,result.item,result.project.pages)}`;
       else d.message=result.item.status==='imported'?`${item.name} 已导入并保存`:`${item.name} 导入失败：${result.item.error}`;
@@ -275,13 +281,12 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  if(onDependencies){decoder.textContent='图片与组件依赖设置';decoder.onclick=onDependencies;}else decoder.onclick=()=>guard(async(id,d)=>{d.message='正在准备图片解码依赖…';status.textContent=d.message;const result=await api(`/api/projects/${id}/image-import-decoder`,{});d.message=result.ready?'图片解码依赖已就绪，可以重试 JPEG/WebP 导入':result.error;});
  return {async open(options={}){
   projectId=getProject().id;targetBatchId=options.batchId;guided=options.materials===true;purpose=options.purpose;
-  heading.textContent=guided?'选择素材':'批量导入界面图片';
-  intro.textContent=guided?'支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。':'多选文件或选择文件夹。每张新图建立独立界面，遇到内容完全相同的文件或现有界面的原图时会跳过。支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。';
-  fileField.hidden=folderField.hidden=decoder.hidden=guided;
+  heading.textContent=guided?'选择素材':'导入批次';
+  intro.textContent='支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。';intro.hidden=!guided;
   chooseFolder.hidden=chooseSingle.hidden=chooseFiles.hidden=!guided;
   choosePaths.hidden=!guided||!onPaths;
   files.multiple=true;
-  submit.textContent=guided?'导入并选风格':'导入所选图片 · 一图一界面';
+  submit.textContent='导入并选风格';
   sort.value=localStorage.getItem('layerscene-batch-import-sort-'+projectId)??'created';
   renderSelection();renderOverview();const id=projectId;
   if(guided){root.remove();dialog.append(root);dialog.showModal();chooseFolder.focus();}

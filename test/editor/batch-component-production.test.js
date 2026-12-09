@@ -8,7 +8,7 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
 import { assertBindingRoundTrip, assertBoundWorkflowFailure, bindWorkflowChat, blockedWorkflowCapabilities } from '../../test-support/workflow-preflight.js';
-import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide, openImageImportBatch } from '../../test-support/editor-page.js';
 import { comparisonReview } from '../../test-support/visual-review.js';
 import { fixtureProductionReview } from '../../test-support/production-review.js';
 
@@ -224,7 +224,7 @@ test('确认前修改总额须重新核对，失配或超路线逐件分配不�
 
 test('组件制作工作区从分析入口选择导入批次，进入范围不派发且返回保留工作区与焦点',async t=>{
  const f=await fixture(t),page=await editor(f);t.after(()=>page.dispose());
- await page.click('#batch-import-button');assert.equal(page.$('#batch-import-analyze-'+f.batchId),null,'导入总览只提供导入结果');
+ await openImageImportBatch(page,f.batchId);assert.equal(page.$('#batch-import-analyze-'+f.batchId),null,'导入总览只提供导入结果');
  await batchScope(page,f.batchId);
  assert.equal(page.$('#batch-component-production').hidden,false);
  assert.equal(page.$('#generation-button').getAttribute('aria-current'),'true','当前处于组件制作工作区');assert.equal(page.$('#visual-button').getAttribute('aria-current'),'false');

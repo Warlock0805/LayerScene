@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { defaultVisualStyleName } from '../../src/editor/page-state.js';
-import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide, openImageImportBatch } from '../../test-support/editor-page.js';
 import { labeledPng } from '../../test-support/labeled-png.js';
 
 async function openEditorPage(options){
@@ -291,7 +291,7 @@ for(const [title,flow] of [
  const {pages}=f.service.current(target.id);const [appliedPage,generatePage]=pages.slice(-2);
  const originalCounts=[appliedPage.instances.length,generatePage.instances.length];
  const page=await openEditorPage({origin:f.origin,projectId:target.id});t.after(()=>page.dispose());
- await page.click('#batch-import-button');await page.click('#batch-import-generate-'+batch.id);
+ await openImageImportBatch(page,batch.id);await page.click('#batch-import-generate-'+batch.id);
  page.$('#batch-visual-saved-style').value=style.id;await page.$('#batch-visual-saved-style').onchange();
  const stepped=flow!=='quick';
  if(stepped){await page.click('#batch-visual-enter-stepped');await page.click('#batch-visual-edit-item-0');}

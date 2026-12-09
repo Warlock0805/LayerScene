@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEditorServer } from '../../src/editor/server.js';
-import { openEditorPage as openEditorPageWithGuide } from '../../test-support/editor-page.js';
+import { openEditorPage as openEditorPageWithGuide, openImageImportBatch } from '../../test-support/editor-page.js';
 import { labeledPng } from '../../test-support/labeled-png.js';
 import { startTestServer } from '../../test-support/test-server.js';
 
@@ -30,7 +30,7 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
  const first=await openEditorPage({origin,projectId:project.id});
  let frozen;
  try{
-  await first.click('#batch-import-button');first.$('#batch-import-sort').value='name';await first.$('#batch-import-sort').onchange();
+  await openImageImportBatch(first,batch.id);first.$('#batch-import-settings').open=true;first.$('#batch-import-sort').value='name';await first.$('#batch-import-sort').onchange();
   assert.deepEqual(first.$('#batch-import-overview').querySelectorAll('strong').map(n=>n.textContent),['1.png','2.png','10.png']);
   await first.click('#visual-button');first.$('#visual-range').value='batch';await first.$('#visual-range').onchange();first.$('#visual-import-batch').value=batch.id;await first.click('#visual-open-batch');
   await first.click('#batch-visual-enter-stepped');
@@ -50,7 +50,7 @@ test('新批次默认选择全部成功项，冷重开冻结总览时草稿仅�
   assert.equal(first.$('#batch-visual-approve').disabled,false);assert.equal(first.$('#batch-visual-advance').disabled,true);
  }finally{first.dispose();}
  const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
- await reopened.click('#batch-import-button');await reopened.click('#visual-button');reopened.$('#visual-range').value='batch';await reopened.$('#visual-range').onchange();reopened.$('#visual-import-batch').value=batch.id;await reopened.click('#visual-open-batch');
+ await reopened.click('#visual-button');reopened.$('#visual-range').value='batch';await reopened.$('#visual-range').onchange();reopened.$('#visual-import-batch').value=batch.id;await reopened.click('#visual-open-batch');
  assert.match(reopened.$('#batch-visual-review-summary').textContent,/2 张图.*总调用上限：10/);
  assert.equal(reopened.$('#batch-visual-item-a').checked,true);assert.equal(reopened.$('#batch-visual-item-b').checked,true);assert.equal(reopened.$('#batch-visual-item-c').checked,false);
  await reopened.click('#batch-visual-step-settings');assert.equal(shown(reopened.$('#batch-visual-review')),true);

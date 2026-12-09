@@ -563,3 +563,28 @@ test('采用新版后原工程保留较早的正式图作为历史，后来返�
  assert.equal(editor.location.searchParams.get('componentSource'),adoptedId);
  assert.match(editor.$('#canvas-version').textContent,/已采用整图 · 第 2 版/);
 });
+
+test('关闭原画布期间采用所见待审图版，重开显示已采用整图',async t=>{
+ const f=await fixture(t),saved=await savedSkillSample(f);
+ const batch=await f.ok('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.root,files:[{filePath:f.sourcePath}]});
+ const batchPath='/api/batch-workbench/'+batch.id,base='/api/projects/'+f.projectId,route=base+'/screen-review';
+ await f.ok(batchPath+'/restyle/bind',{mode:'reuse',manifestPath:saved.manifestPath});
+ const attachment=await f.ok(base+'/batch-attachments/preview',{batchId:batch.id});
+ await f.ok(base+'/batch-attachments/apply',{batchId:batch.id,previewDigest:attachment.previewDigest,
+  selections:[{itemId:batch.items[0].id,pageId:f.pageId}]});
+ const storage=new Map(),origin=f.origin+'/?projectId='+f.projectId+'&pageId='+f.pageId+'&canvas='+randomUUID();
+ const editor=await openEditorPage({origin,storage});t.after(()=>editor.dispose());
+ await editor.waitFor(()=>editor.$('#canvas-current-action').textContent==='查看待审核图版','原页候选审核入口');
+ await editor.click('#canvas-current-action');
+ assert.equal(editor.$('#canvas-current-action').textContent,'审核这版');
+ editor.dispose();
+ const observed=(await f.ok(route)).pages.find(page=>page.pageId===f.pageId);
+ const candidate=observed.candidates.find(row=>row.sha256===saved.output.sha256);
+ const selection={scope:{kind:'page',pageId:f.pageId},choices:[{pageId:f.pageId,candidateId:candidate.id}]};
+ const preview=await f.ok(route,{...selection,action:'preview'});
+ await f.ok(route,{...selection,action:'adopt',operationId:randomUUID(),digest:preview.digest});
+ const reopened=await openEditorPage({origin,storage});t.after(()=>reopened.dispose());
+ await reopened.waitFor(()=>reopened.$('#canvas-version-preview')||reopened.$('#page-adopted-preview'),'恢复原图版');
+ assert.match(reopened.$('#canvas-version').textContent,/^已采用整图/);
+ assert.equal(sha256(await f.ok(reopened.$('#page-adopted-preview').src)),saved.output.sha256);
+});

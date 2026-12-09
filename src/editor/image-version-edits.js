@@ -8,6 +8,7 @@ import {restyleId} from './canvas-restyle.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {pngSize} from './png.js';
+import {ProjectError} from './project-service.js';
 import {storeVerifiedProjectFile} from './project-batch-attachments.js';
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -188,25 +189,36 @@ export function createImageVersionEdits(service,{readArchive,readLayered,regiona
     if(!isDeepStrictEqual(attempt.receipt,evidence))throw error('该执行已有不同回执，请查看原记录。',409);
     return false;
    }
+   let outcome={status,reason:evidence.reason};
    if(status==='completed'){
     const {source,requestId}=record;
     const folder=join(requestFolder(source.projectId,requestId),attemptId);
     const raw=await resultImage(evidence.resultPath,folder,'returned.png');
     const review=evidence.reviewPath?await resultImage(evidence.reviewPath,folder,'reviewed.png'):null;
-    const selected=review??raw;
-    const output=record.mode==='region'?await regionalEdit.compose(await frozenImage(target,'source'),selected.bytes,record.region):selected.bytes;
-    const id=restyleId(['image-version-edit',requestId,attemptId]),file=`visual-drafts/${id}/original.png`;
-    const sha256=digest(output),size=pngSize(output);
-    await storeVerifiedProjectFile(service,join(service.directory(source.projectId),'visual-drafts',id),'original.png',output);
-    const {nodeId,versionId,sha256:sourceSha256}=source;
-    visualDrafts.candidates.push({id,pageId:source.pageId,file,requestId,createdAt:new Date().toISOString(),
-     status:'candidate',sha256,...size,revisionMessage:record.instructions,
-     imageVersionEdit:{parent:{nodeId,versionId,sha256:sourceSha256},...(record.region?{region:record.region}:{})}});
-    attempt.result={nodeId:id,sha256,raw:raw.image,review:review?.image??null};
+    attempt.result={raw:raw.image,review:review?.image??null};
+    let output=(review??raw).bytes;
+    if(record.mode==='region'){
+     const base=await frozenImage(target,'source');
+     try{output=await regionalEdit.compose(base,output,record.region);}
+     catch(cause){
+      if(!(cause instanceof ProjectError))throw cause;
+      outcome={status:'failed',reason:cause.message};
+      output=null;
+     }
+    }
+    if(output){
+     const id=restyleId(['image-version-edit',requestId,attemptId]),file='visual-drafts/'+id+'/original.png';
+     const sha256=digest(output),size=pngSize(output);
+     await storeVerifiedProjectFile(service,join(service.directory(source.projectId),'visual-drafts',id),'original.png',output);
+     const {nodeId,versionId,sha256:sourceSha256}=source;
+     visualDrafts.candidates.push({id,pageId:source.pageId,file,requestId,createdAt:new Date().toISOString(),
+      status:'candidate',sha256,...size,revisionMessage:record.instructions,
+      imageVersionEdit:{parent:{nodeId,versionId,sha256:sourceSha256},...(record.region?{region:record.region}:{})}});
+     Object.assign(attempt.result,{nodeId:id,sha256});
+    }
    }
-   Object.assign(attempt,{status,reason:evidence.reason,receipt:evidence,finishedAt:new Date().toISOString()});
-   record.status=status;
-   record.reason=evidence.reason;
+   Object.assign(attempt,outcome,{receipt:evidence,finishedAt:new Date().toISOString()});
+   Object.assign(record,outcome);
    return true;
   });
  }

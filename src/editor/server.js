@@ -13,6 +13,8 @@ import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local
 import { advanceAssemblyBatch } from './scene-assembly.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {createImageVersionEdits} from './image-version-edits.js';
+import {freezePixelRectangle} from './detail-target.js';
+import {composePngRegion} from './png.js';
 import { batchVisualRepairIssues, batchVisualRepairPolicy, belongsToCurrentVersion, canvasReviewHasUnconfirmedRequirements, componentPageItems, pageDraft, pausedBatchVisualApproval, visualCanvasReviewPending, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
@@ -120,13 +122,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const workbenchAdaptation=createBatchWorkbenchAdaptation(service,batchWorkbench,workbenchLayout);
   const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations:canvasComponents});
   service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
-  const imageVersionEdits=createImageVersionEdits(service,{readArchive:async path=>{
-    const resume=path?.match(/^\/api\/batch-workbench\/([^/]+)\/resume\/([^/]+)\/image$/);
-    if(resume)return batchWorkbenchResume.artifact(resume[1],resume[2],'visual');
-    const snapshot=path?.match(/^\/api\/batch-workbench\/([^/]+)\/layout\/([^/]+)\/versions\/([^/]+)\/source$/);
-    if(snapshot)return workbenchLayout.image(...snapshot.slice(1));
-    return null;
-  }});
+  const imageVersionEdits=createImageVersionEdits(service,{
+    regionalEdit:{freeze:({region},source)=>freezePixelRectangle(region,source),compose:composePngRegion},
+    async readArchive(path){
+      const resume=path?.match(/^\/api\/batch-workbench\/([^/]+)\/resume\/([^/]+)\/image$/);
+      if(resume)return batchWorkbenchResume.artifact(resume[1],resume[2],'visual');
+      const snapshot=path?.match(/^\/api\/batch-workbench\/([^/]+)\/layout\/([^/]+)\/versions\/([^/]+)\/source$/);
+      if(snapshot)return workbenchLayout.image(...snapshot.slice(1));
+      return null;
+    },
+  });
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
   const projectDelivery=createProjectDelivery(service,projectRestoration,batchWorkbenchRestyle,{workbench:batchWorkbench,workbenchLayout,openDirectory});
   const projectScreenReview=createProjectScreenReview(service,batchWorkbench,batchWorkbenchRestyle,batchWorkbenchResume,batchWorkbenchStyle,canvasRestyles);

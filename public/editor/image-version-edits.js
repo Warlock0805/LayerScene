@@ -1,4 +1,5 @@
 import {readEditorPng} from './scoped-references.js';
+import {bindPixelRectangle} from './detail-target.js';
 
 const editStates={queued:'等待 Codex 接续',running:'制作中',failed:'制作失败',completed:'已返回图版'};
 const editPath=({projectId,pageId})=>`/api/projects/${projectId}/pages/${pageId}/image-edits`;
@@ -29,6 +30,35 @@ function editLink(text,href){
  return link;
 }
 
+const editRegionText=({x,y,width,height})=>'选区 · x='+x+'，y='+y+'，宽='+width+'，高='+height;
+
+export function selectImageVersionRegion({source,scope,preview}){
+ const map=editElement('div','image-version-edit-region-map');
+ const box=editElement('div','image-version-edit-region-box');
+ const reset=editButton('image-version-edit-region-reset','重新圈选',()=>selection.set(null));
+ const guide='在实际底图上拖动框选 · '+preview.width+' × '+preview.height+' 像素';
+ Object.assign(map.style,{position:'relative',touchAction:'none',cursor:'crosshair',
+  maxWidth:'calc(34vh * '+preview.width/preview.height+')',margin:'0 auto'});
+ Object.assign(source.style,{height:'auto',maxHeight:'none',pointerEvents:'none'});
+ Object.assign(box.style,{position:'absolute',boxSizing:'border-box',border:'2px solid #a8bcff',
+  background:'#4058a04d',pointerEvents:'none'});
+ source.before(map);
+ source.remove();
+ map.append(source,box);
+ scope.after(reset);
+ source.setAttribute('aria-describedby',scope.id);
+ const selection=bindPixelRectangle({map,image:source,box,basis:()=>preview,onPreview(region){
+  scope.textContent=region?editRegionText(region)+' 像素 · 底图 '+preview.width+' × '+preview.height:guide;
+  reset.disabled=!region;
+ }});
+ selection.set(null);
+ return {read(){
+  const region=selection.read();
+  if(!region)throw new Error('请在实际底图上拖动框选需要重绘的区域。');
+  return region;
+ }};
+}
+
 export function registerImageVersionEdits(canvas,{api,address,loadLayered,regionalEdit}){
  let form=null;
  function taskUrl(source,requestId){
@@ -54,6 +84,7 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
     report.textContent='';
     const inputs=[editElement('p',null,`底图 ${record.sourceName} · ${source.versionId} · ${source.sha256}`),
      editLink('查看冻结底图',record.input.url)];
+    if(record.region)inputs.push(editElement('p',null,editRegionText(record.region)));
     if(record.reference)inputs.push(editLink('查看参考图 · '+record.reference.name,record.reference.url));
     report.replaceChildren(...inputs);
     for(const attempt of record.attempts){
@@ -61,8 +92,8 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
      report.append(receipt);
      if(attempt.result){
       const {nodeId,raw,review}=attempt.result;
-      receipt.append(editButton(null,'定位结果',()=>context.select(nodeId)),
-       editLink('原返回 PNG',raw.url));
+      if(nodeId)receipt.append(editButton(null,'定位结果',()=>context.select(nodeId)));
+      receipt.append(editLink('原返回 PNG',raw.url));
       if(review)receipt.append(editLink('审核 PNG',review.url));
       receipt.setAttribute('title',review?`${raw.sha256} → ${review.sha256}`:raw.sha256);
      }
@@ -72,13 +103,14 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
   taskRow.append(read,report);
   if(status!=='completed'&&(status!=='failed'||attemptCount<callLimit)){
    const text=`@叠境 从已冻结的图版继续${task.mode==='region'?'局部重绘':'整图改图'}。画布 ${taskUrl(source,requestId)}，原请求 ${requestId}。用 layerscene_image_version_edit 的 read 读取实际底图、已选参考图、修改要求和原额度，沿原请求登记执行及回写。`;
+   const regionalInstruction=task.region?'\n以冻结底图原像素坐标限定修改范围。'+editRegionText(task.region)+'。请返回与底图同尺寸的整张 PNG。':'';
    const args=JSON.stringify({name:'layerscene_image_version_edit',arguments:{action:'read',canvasUrl:taskUrl(source,requestId),requestId}});
    const fallback=`如果当前插件未注册该工具，在 LayerScene 仓库根目录执行 node plugins/layerscene/server.mjs --canvas-config plugins/layerscene/canvas.json --call '${args}'。执行登记和回写继续使用同一 --call 入口，action 分别为 begin 和 sync。`;
    const copy=editButton('image-version-edit-continue-'+requestId,'复制 Codex 接续指令',async()=>{
-    try{await navigator.clipboard.writeText(text+"\n"+fallback);copy.textContent='已复制接续指令';}
+    try{await navigator.clipboard.writeText(text+regionalInstruction+"\n"+fallback);copy.textContent='已复制接续指令';}
     catch{
      if(taskRow.querySelector('textarea'))return;
-     const field=editElement('textarea');field.value=text+"\n"+fallback;field.readOnly=true;field.setAttribute('aria-label','Codex 接续指令');
+     const field=editElement('textarea');field.value=text+regionalInstruction+"\n"+fallback;field.readOnly=true;field.setAttribute('aria-label','Codex 接续指令');
      taskRow.append(field);field.select();
     }
    });
@@ -171,10 +203,11 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
    if(regionalEdit)container.append(editButton('image-version-edit-region','局部重绘',()=>openForm(context,'region')));
   }
   if(node.imageVersionEdit){
-   const {requestId,source,instructions}=node.imageVersionEdit;
+   const {requestId,source,instructions,region}=node.imageVersionEdit;
    const origin=editElement('p','image-version-edit-origin',instructions+' ');
    origin.append(editLink('原请求',taskUrl(source,requestId)));
    container.append(origin);
+   if(region)container.append(editElement('p','image-version-edit-origin-region',editRegionText(region)));
   }
   if(form?.projectId===projectId&&form.pageId===pageId&&form.nodeId===node.id&&form.versionId===node.versionId)
    container.append(form.root);

@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {startTestServer} from '../../test-support/test-server.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,15 +10,20 @@ import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import {browserTestOptions,openIsolatedEdge,delay} from '../../test-support/isolated-edge.js';
 
-function coloredPng(r,g,b,a=255,{width=4,height=4,transparentCorner=true}={}){
+function coloredPng(r,g,b,a=255,{width=4,height=4,transparentCorner=true,indexed=false}={}){
  const crc=bytes=>{let c=0xffffffff;for(const v of bytes){c^=v;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;};
  const chunk=(type,data)=>{const body=Buffer.concat([Buffer.from(type),data]),out=Buffer.alloc(data.length+12);out.writeUInt32BE(data.length);body.copy(out,4);out.writeUInt32BE(crc(body),out.length-4);return out;};
- const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=6;
- const stride=width*4+1,pixels=Buffer.alloc(stride*height);
+ const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=indexed?3:6;
+ const channels=indexed?1:4,stride=width*channels+1,pixels=Buffer.alloc(stride*height);
  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
-  const i=y*stride+1+x*4;pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;pixels[i+3]=transparentCorner&&x===0&&y===0?0:a;
+  const i=y*stride+1+x*channels,transparent=transparentCorner&&x===0&&y===0;
+  if(indexed)pixels[i]=transparent?0:1;
+  else{
+   pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;pixels[i+3]=transparent?0:a;
+  }
  }
- return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
+ const palette=indexed?[chunk('PLTE',Buffer.from([r,g,b,r,g,b])),chunk('tRNS',Buffer.from([0,a]))]:[];
+ return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),...palette,chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
 }
 
 test('真实浏览器下载单个图片和文字图层，滚轮跟随指针，快捷键保留输入框的编辑历史',browserTestOptions,async t=>{
@@ -227,6 +232,97 @@ test('矩形视觉稿真实组合保留外围像素，采用、分析、风格�
  await b.evaluate(`document.querySelector('#export-back').click();document.querySelector('#visual-button').click()`);await wait(`document.querySelector('#visual-detail-review')?.textContent.includes('${candidate.effective.sha256}')`);
  const sourceSummary=await b.evaluate(`document.querySelector('#visual-detail-review').textContent`);assert.ok(sourceSummary.includes(candidate.id));assert.equal(sourceSummary.includes(candidate.sha256),false,'源图摘要应对应已组合的实际图片，而非原始返回');
  assert.equal(p.visualDrafts.input.detailTarget.source.sha256,candidate.effective.sha256);assert.equal(p.visualDrafts.attempts.length,1);
+});
+
+test('图版局部重绘按两处圈选生成独立后继，浏览器显示保留全部外围像素',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-image-version-region-browser-'));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root}));
+ let b;
+ t.after(async()=>{
+  await b?.close();
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+  await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+ });
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const call=async(path,body)=>{
+  const response=await fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',
+   headers:{'x-layerscene-token':token,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+  if(!response.ok)assert.fail(await response.text());
+  return response.headers.get('content-type')?.startsWith('image/')?
+   Buffer.from(await response.arrayBuffer()):response.json();
+ };
+ const width=720,height=450,source=coloredPng(0,0,128,255,{width,height,indexed:true});
+ const project=await call('/api/projects',{name:'图版局部重绘像素验收',width,height});
+ const projectId=project.id,pageId=project.pages[0].id;
+ await call('/api/projects/'+projectId+'/references',{pageId,name:'局部重绘底图.png',role:'structure',png:source.toString('base64'),canvasAction:'append'});
+ const base='/api/projects/'+projectId+'/pages/'+pageId,route=base+'/image-edits',graph=()=>call(base+'/image-version-canvas');
+ const [original]=(await graph()).nodes;
+ const address=new URL(origin);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:original.id,view:'versions'});
+ b=await openIsolatedEdge(t,root);if(!b)return;
+ await b.call('Emulation.setDeviceMetricsOverride',{width:1440,height:950,deviceScaleFactor:1,mobile:false});
+ await b.call('Page.navigate',{url:address.href});
+ const click=async id=>{
+  const selector=JSON.stringify('#'+id);
+  await b.wait('!!document.querySelector('+selector+')');
+  await b.evaluate('document.querySelector('+selector+').click()');
+ };
+ await b.wait('!!document.querySelector("#image-version-edit-region")');
+ await b.evaluate('if(!document.querySelector("#project-onboarding").hidden)document.querySelector("#project-onboarding-later").click()');
+ const cases=[
+  {region:{x:90,y:50,width:110,height:75},pixel:[252,0,0,255],paint:[252,0,0,255],instructions:'左上换红色',reverse:true},
+  {region:{x:440,y:300,width:165,height:90},pixel:[0,128,64,255],paint:[0,255,0,128],instructions:'右下叠半透明绿色',reverse:false},
+ ];
+ const nodes=[];
+ for(const {region,pixel,paint,instructions,reverse} of cases){
+  await click('image-version-edit-region');
+  await b.wait('document.querySelector("#image-version-edit-region-map")&&document.querySelector("#image-version-edit-source").naturalWidth===720');
+  const bounds=await b.evaluate('(()=>{const img=document.querySelector("#image-version-edit-source");img.scrollIntoView({block:"center"});return img.getBoundingClientRect().toJSON();})()');
+  assert.ok(bounds.width>0&&bounds.width<width&&bounds.height<height,'实际框选预览缩放至原图以下');
+  const coordinates=[[region.x,region.y],[region.x+region.width,region.y+region.height]];
+  if(reverse)coordinates.reverse();
+  const [start,end]=coordinates.map(([x,y])=>({x:bounds.left+x*bounds.width/width,y:bounds.top+y*bounds.height/height}));
+  await b.call('Input.dispatchMouseEvent',{type:'mouseMoved',...start});
+  await b.call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...start});
+  await b.call('Input.dispatchMouseEvent',{type:'mouseMoved',buttons:1,...end});
+  await b.call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,...end});
+  await b.evaluate('document.querySelector("#image-version-edit-instructions").value='+JSON.stringify(instructions));
+  await click('image-version-edit-submit');
+  await b.wait('!document.querySelector("#image-version-edit-form")');
+  const request=(await graph()).requests.find(task=>task.instructions===instructions);
+  assert.deepEqual(request.region,region);
+  const taskRoute=route+'/'+request.requestId,attemptId=randomUUID();
+  await call(taskRoute+'/begin',{attemptId});
+  const raw=coloredPng(...paint,{width,height,transparentCorner:false}),resultPath=join(root,attemptId+'.png');
+  await writeFile(resultPath,raw);
+  const result=(await call(taskRoute+'/sync',{attemptId,status:'completed',resultPath})).attempts[0].result;
+  assert.deepEqual(await call(result.raw.url),raw);
+  const node=(await graph()).nodes.find(item=>item.id===result.nodeId);
+  assert.deepEqual(node.parent,{nodeId:original.id,versionId:original.versionId,sha256:original.preview.sha256});
+  nodes.push(node);
+  const nodeButton='image-version-node-'+node.id;
+  await b.wait('!!document.getElementById('+JSON.stringify(nodeButton)+')');
+  await click(nodeButton);
+  const comparison=await b.evaluate('(async(region,pixel,originalUrl)=>{'+
+   'const output=document.querySelector(".image-version-large"),base=new Image();base.src=originalUrl;'+
+   'await Promise.all([output.decode(),base.decode()]);'+
+   'const canvas=document.createElement("canvas");canvas.width=base.naturalWidth;canvas.height=base.naturalHeight;'+
+   'const {width,height}=canvas,ctx=canvas.getContext("2d",{willReadFrequently:true});'+
+   'ctx.drawImage(base,0,0);const before=ctx.getImageData(0,0,width,height).data;'+
+   'ctx.clearRect(0,0,width,height);ctx.drawImage(output,0,0);const after=ctx.getImageData(0,0,width,height).data;'+
+   'let insideDifferences=0,outsideDifferences=0;'+
+   'for(let y=0;y<height;y++)for(let x=0;x<width;x++){const offset=(y*width+x)*4;'+
+   'const inside=x>=region.x&&x<region.x+region.width&&y>=region.y&&y<region.y+region.height;'+
+   'if([0,1,2,3].some(c=>after[offset+c] !== (inside?pixel[c]:before[offset+c]))){'+
+   'if(inside)insideDifferences++;else outsideDifferences++;}}'+
+   'return {width:output.naturalWidth,height:output.naturalHeight,insideDifferences,outsideDifferences};'+
+   '})(...'+JSON.stringify([region,pixel,original.preview.url])+')');
+  assert.deepEqual(comparison,{width,height,insideDifferences:0,outsideDifferences:0});
+  await click('image-version-node-'+original.id);
+ }
+ assert.notEqual(nodes[0].id,nodes[1].id);
+ assert.notEqual(nodes[0].preview.sha256,nodes[1].preview.sha256);
 });
 
 test('选中美术层经真实画布聊天采用后，范围外导出像素、独立文字数值和压暗蒙层精确保留',browserTestOptions,async t=>{

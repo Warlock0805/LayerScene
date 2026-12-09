@@ -3,8 +3,10 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { ProjectError } from './project-service.js';
 function crc32(bytes) { let c=0xffffffff; for(const b of bytes){ c^=b; for(let i=0;i<8;i++) c=(c>>>1)^((c&1)?0xedb88320:0); } return (c^0xffffffff)>>>0; }
 import { cropPngRows, pngAlphaBounds } from './png-alpha-bounds.js';
+import { composePngRows } from './png-region-rows.js';
 
 const pngLimit=25*1024*1024;
+const colorMetadata=new Set(['cHRM','gAMA','iCCP','sBIT','sRGB','cICP','mDCv','cLLi','pHYs']);
 const pixelMetadata=new Set(['PLTE','tRNS','cHRM','gAMA','iCCP','sBIT','sRGB','cICP','mDCv','cLLi','pHYs','bKGD']);
 
 function pngChunk(type,data){
@@ -12,6 +14,21 @@ function pngChunk(type,data){
  chunk.writeUInt32BE(data.length);chunk.write(type,4,'ascii');data.copy(chunk,8);
  chunk.writeUInt32BE(crc32(chunk.subarray(4,-4)),chunk.length-4);
  return chunk;
+}
+
+export function composePngRegion(source,returned,region) {
+ const base=inspectPng(source,'raster'),edit=inspectPng(returned,'raster');
+ if(base.width!==edit.width||base.height!==edit.height)
+  throw new ProjectError('返回图片与底图尺寸不同，无法按原像素选区合成。');
+ const {depth,pixels}=composePngRows(base,edit,region);
+ const header=Buffer.from(source.subarray(16,29));
+ header[8]=depth;
+ header[9]=6;
+ header[12]=0;
+ const png=Buffer.concat([source.subarray(0,8),pngChunk('IHDR',header),...base.retained,
+  pngChunk('IDAT',deflateSync(pixels)),pngChunk('IEND',Buffer.alloc(0))]);
+ if(png.length>pngLimit)throw new ProjectError('合成图片超过 25 MB，请核对底图大小。');
+ return png;
 }
 
 export function pngSize(bytes) { return inspectPng(bytes); }
@@ -23,10 +40,10 @@ export function componentPng(bytes,originalSha256) {
  return {bytes:png,width,height,sha256:png===bytes&&originalSha256?originalSha256:createHash('sha256').update(png).digest('hex')};
 }
 function inspectPng(bytes,mode='size') {
-  const coverage=mode!=='size',crop=mode==='crop',retained=[];
+  const coverage=mode!=='size',crop=mode==='crop',raster=mode==='raster',retained=[];
   const invalid = () => { throw new ProjectError('素材无效：请选择完整、可解码的 PNG 图片'); };
   if (!Buffer.isBuffer(bytes) || bytes.length<45 || bytes.length>pngLimit || bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a') invalid();
-  let offset=8, width, height, depth, color, channels, interlace, transparency, palette=false, ended=false; const compressed=[];
+  let offset=8, width, height, depth, color, channels, interlace, transparency, palette, ended=false; const compressed=[];
   while(offset+12<=bytes.length) {
     const length=bytes.readUInt32BE(offset), type=bytes.toString('ascii',offset+4,offset+8), end=offset+12+length;
     if(end>bytes.length || crc32(bytes.subarray(offset+4,end-4))!==bytes.readUInt32BE(end-4)) invalid();
@@ -39,12 +56,14 @@ function inspectPng(bytes,mode='size') {
       channels={0:1,2:3,3:1,4:2,6:4}[color];
       if(!width||!height||width>8192||height>8192||width*height>32e6||!depths[color]?.includes(depth)||bytes[offset+18]!==0||bytes[offset+19]!==0||interlace>1) invalid();
     }
-    if(type==='PLTE') { if(!length||length%3||length>768) invalid();palette=true; }
+    if(type==='PLTE') { if(!length||length%3||length>768) invalid();palette=bytes.subarray(offset+8,end-4); }
     if(coverage&&type==='tRNS'){
       if(transparency||compressed.length||!(color===0&&length===2||color===2&&length===6||color===3&&palette&&length>0&&length<=768/3))invalid();
       transparency=bytes.subarray(offset+8,end-4);
     }
-    if(crop&&pixelMetadata.has(type))retained.push(bytes.subarray(offset,end));
+    if(crop&&pixelMetadata.has(type)||raster&&colorMetadata.has(type)&&
+     (type!=='sBIT'||color===6)&&(type!=='iCCP'||color!==0&&color!==4))
+      retained.push(bytes.subarray(offset,end));
     if(type==='IDAT') compressed.push(bytes.subarray(offset+8,end-4));
     if(type==='IEND'){ if(length!==0||end!==bytes.length) invalid();ended=true;break; }
     offset=end;
@@ -64,6 +83,7 @@ function inspectPng(bytes,mode='size') {
     if(pos!==raw.length)invalid();
     if(coverage){
       const format={width,height,depth,color,channels,transparency,raw,passes};
+      if(raster)return {...format,palette,retained};
       const alphaBounds=pngAlphaBounds(format);
       if(!crop)return {width,height,alphaBounds};
       if(!alphaBounds||alphaBounds[0]===0&&alphaBounds[1]===0&&alphaBounds[2]===width&&alphaBounds[3]===height)

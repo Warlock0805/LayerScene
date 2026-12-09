@@ -103,3 +103,35 @@ test('网页编组图片与文字、整组移动并撤销恢复文字样式和�
     assert.deepEqual(reopened.pages,p.pages);
   } finally { await new Promise(resolve=>server.close(resolve)); }
 }));
+
+test('分层撤销、恢复及页面软删除保留各页最新保存的图版与采用记录', () => fixture(async (service, p, root) => {
+  const firstId=p.pages[0].id;
+  p=await service.createPage(p.id,{name:'次页',width:720,height:960,operationId:'create-second-page',revision:p.revision});
+  const secondId=p.pages[1].id;
+  const graph=id=>({adoptedNodeId:id,nodes:[{id,versionId:id,kind:'layered'}]});
+  const saveGraph=(pageId,id)=>service.save(p.id,{imageVersionCanvas:{pageId,graph:graph(id)}});
+
+  p=await service.addText(p.id,{pageId:firstId,name:'待撤销文字'});
+  await saveGraph(firstId,'first-adopted');
+  await saveGraph(secondId,'second-adopted');
+  p=await service.undo(p.id);
+  assert.equal(p.pages[0].instances.length,2);
+  assert.deepEqual(p.pages.map(page=>page.imageVersionCanvas),[graph('first-adopted'),graph('second-adopted')]);
+  await service.save(p.id);
+  const reopened=await new ProjectService(root).open(p.id);
+  assert.deepEqual(reopened.pages,p.pages);
+
+  await saveGraph(firstId,'first-updated');
+  p=await service.redo(p.id);
+  assert.equal(p.pages[0].instances.at(-1).name,'待撤销文字');
+  assert.deepEqual(p.pages.map(page=>page.imageVersionCanvas),[graph('first-updated'),graph('second-adopted')]);
+
+  p=await service.deletePage(p.id,{pageId:secondId,operationId:'soft-delete-page',revision:p.revision});
+  p=await service.undo(p.id);
+  await saveGraph(secondId,'second-updated');
+  p=await service.redo(p.id);
+  assert.equal(p.deletedPages[0].page.id,secondId);
+  assert.deepEqual(p.deletedPages[0].page.imageVersionCanvas,graph('second-updated'));
+  p=await service.undo(p.id);
+  assert.deepEqual(p.pages.find(page=>page.id===secondId).imageVersionCanvas,graph('second-updated'));
+}));

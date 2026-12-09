@@ -570,6 +570,15 @@ export class ProjectService {
       if(pending.some(resource=>!isDeepStrictEqual(state(before,resource),state(next,resource))))throw new ProjectError('资源清理尚未完成，请先按原范围继续清理，再撤销或恢复相关编辑',409);
     }
     const p=this.history.restore(before,direction,ProjectError);
+    // 图版保存独立于分层编辑历史，按页面身份保留活动及软删除页面的最新图版。
+    const currentPages=new Map([...before.pages,...(before.deletedPages??[]).map(record=>record.page)]
+      .map(page=>[page.id,page]));
+    for(const page of [...p.pages,...(p.deletedPages??[]).map(record=>record.page)]){
+      const currentPage=currentPages.get(page.id);
+      if(!currentPage)continue;
+      if(currentPage.imageVersionCanvas)page.imageVersionCanvas=currentPage.imageVersionCanvas;
+      else delete page.imageVersionCanvas;
+    }
     // 候选与生成协调独立于编辑历史，保留运行记录以接收在途回执。
     if(before.sceneAssembly)p.sceneAssembly=before.sceneAssembly;
     if(before.pageOperations)p.pageOperations=before.pageOperations;

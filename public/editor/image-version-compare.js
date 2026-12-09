@@ -112,7 +112,7 @@ function createComparisonPane(side,{update,fail,measure}){
 }
 
 export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
- let origin=null,comparison=null,inNativeFullscreen=false;
+ let origin=null,comparison=null;
  const choosing=comparisonElement('div','image-version-compare-choose');
  choosing.hidden=true;
  const status=comparisonElement('span','image-version-compare-instruction');
@@ -140,14 +140,14 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
  document.body.append(dialog);
 
  function close(){
-  const previous=origin,wasResumed=comparison?.resumed;
+  const previous=origin,closed=comparison;
   comparison=null;
   origin=null;
   choosing.hidden=true;
   if(dialog.open)dialog.close();
-  if(document.fullscreenElement===dialog)void document.exitFullscreen().catch(()=>{});
-  if(wasResumed)onCloseLink();
-  if((previous&&canvas.restoreViewport(previous.viewport))||wasResumed){
+  if(closed?.fullscreen&&document.fullscreenElement===closed.fullscreen)void document.exitFullscreen().catch(()=>{});
+  if(closed?.resumed)onCloseLink();
+  if((previous&&canvas.restoreViewport(previous.viewport))||closed?.resumed){
    const target=root.querySelector('#image-version-compare-start')??
     root.querySelector('#image-version-viewport');
    target?.focus({preventScroll:true});
@@ -191,13 +191,23 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
    images.append(pane.panel);
   }
   setLinked(false);
-  dialog.showModal();
-  closeButton.focus();
-  if(fullscreen&&dialog.requestFullscreen&&document.fullscreenEnabled){
-   void dialog.requestFullscreen().then(()=>{
-    if(comparison!==own&&document.fullscreenElement===dialog)return document.exitFullscreen();
-   }).catch(()=>{});
-  }
+  const reveal=()=>{
+   if(comparison!==own)return;
+   dialog.showModal();
+   closeButton.focus();
+  };
+  const target=document.documentElement;
+  if(fullscreen&&target?.requestFullscreen&&document.fullscreenEnabled&&!document.fullscreenElement){
+   own.fullscreen=target;
+   void target.requestFullscreen().then(()=>{
+    if(comparison!==own){
+     if(document.fullscreenElement===target)return document.exitFullscreen();
+     return;
+    }
+    own.enteredFullscreen=document.fullscreenElement===target;
+    reveal();
+   }).catch(reveal);
+  }else reveal();
   return own;
  }
  function measure(own,side,dimensions){
@@ -282,9 +292,7 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
  cancel.onclick=closeButton.onclick=chooseAgain.onclick=close;
  dialog.oncancel=event=>{event.preventDefault();close();};
  document.addEventListener('fullscreenchange',()=>{
-  const wasFullscreen=inNativeFullscreen;
-  inNativeFullscreen=document.fullscreenElement===dialog;
-  if(wasFullscreen&&!inNativeFullscreen&&dialog.open)close();
+  if(comparison?.enteredFullscreen&&document.fullscreenElement!==comparison.fullscreen)close();
  });
  linked.onclick=()=>{comparison.linkChanged=true;setLinked(!comparison.linked);};
  fit.onclick=()=>{

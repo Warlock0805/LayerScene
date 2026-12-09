@@ -161,8 +161,9 @@ function monitorFrames(){
  data.frames=[];
  data.recordFrames=true;
  let last=performance.now();
- function frame(now){
+ function frame(){
   if(!data.recordFrames)return;
+  const now=performance.now();
   data.frames.push(now-last);
   last=now;
   requestAnimationFrame(frame);
@@ -275,10 +276,9 @@ function setupGestureProbe(){
  function measure(type,name){
   viewport.addEventListener(type,()=>{
    const before=surface.style.transform,startedAt=performance.now();
-   const record=data.gestures[name]={};
-   requestAnimationFrame(now=>{
-    record.nextFrameMs=now-startedAt;
-    record.changed=surface.style.transform!==before;
+   const record=data.gestures[name]={nextFrameMs:null};
+   requestAnimationFrame(()=>{
+    record.nextFrameMs=performance.now()-startedAt;
    });
    setTimeout(()=>{
     record.eventToStyleMs=performance.now()-startedAt;
@@ -458,16 +458,15 @@ for(const sample of cases){
    const pendingAtGesture=await browser.evaluate(
     '!document.querySelector('+JSON.stringify(thumbnail)+')?.complete||document.querySelector('+JSON.stringify(thumbnail)+')?.naturalWidth===0',
    );
-   const gestures=await step('拖移与缩放图版画布',async()=>{
+   await step('拖移与缩放图版画布',async()=>{
     const point=await browser.within(setupGestureProbe);
     await browser.call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',buttons:1,clickCount:1});
     await browser.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x+36,y:point.y+28,button:'left',buttons:1});
     await browser.call('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x+36,y:point.y+28,button:'left',buttons:0,clickCount:1});
     await browser.call('Input.dispatchMouseEvent',{type:'mouseWheel',...point,deltaX:0,deltaY:-116});
-    const response=await browser.poll('拖移及缩放反馈',()=>browser.evaluate('(()=>{const {pan,zoom}=imageVersionPerformance.gestures;return pan?.changed!==undefined&&zoom?.changed!==undefined?{pan,zoom}:null})()'));
+    const response=await browser.poll('拖移及缩放反馈',()=>browser.evaluate('(()=>{const {pan,zoom}=imageVersionPerformance.gestures;return Number.isFinite(pan?.eventToStyleMs)&&Number.isFinite(zoom?.eventToStyleMs)?{pan,zoom}:null})()'));
     assert.equal(response.pan.changed,true,'拖移应改变图版视口');
     assert.equal(response.zoom.changed,true,'滚轮应改变图版视口');
-    return response;
    },18000);
 
    const sourcePath=latestRoute+'/thumbnail';
@@ -518,8 +517,9 @@ for(const sample of cases){
    assert.equal(savesSent.length,saves.length,'三次按顺序点击应分别保存并返回成功反馈');
    const writes=browserData.requests.filter(item=>item.startedAt>=saves[0].startedAt&&item.method==='POST'&&
     item.path.startsWith(f.route+'/nodes/'+f.nodeId+'/')&&item.path.endsWith('/thumbnail'));
-   const gestureTiming=record=>({eventToStyleMs:rounded(record.eventToStyleMs??record.nextFrameMs),
-    nextFrameMs:record.nextFrameMs===undefined?null:rounded(record.nextFrameMs)});
+   const {gestures}=browserData;
+   const gestureTiming=record=>({eventToStyleMs:rounded(record.eventToStyleMs),
+    nextFrameMs:Number.isFinite(record.nextFrameMs)?rounded(record.nextFrameMs):null});
    const report={
     sample:sample.name,editor:[width,height],layout:[sample.width,sample.height],nodes:nodes.length,
     layers:after.layout.layers.length,distinctAssets:visibleAssets.size,browser:version.product,

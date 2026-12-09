@@ -531,8 +531,8 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
 
  function scheduleUpdates(){
   clearTimeout(updateTimer);
-  if(!root.hidden&&graph?.requests?.some(item=>item.status==='queued'||item.status==='running'||
-   item.status==='failed'&&item.attemptCount<item.callLimit))
+  if(!root.hidden&&graph?.requests?.some(item=>!item.archived&&(item.status==='queued'||item.status==='running'||
+   item.status==='failed'&&item.attemptCount<item.callLimit)))
    updateTimer=setTimeout(()=>refresh({background:true}),2500);
  }
 

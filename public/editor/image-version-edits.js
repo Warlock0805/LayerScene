@@ -69,12 +69,14 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
   return url.href;
  }
  function showTask(task,context){
-  const {requestId,source,status,instructions,reason,callLimit,attemptCount}=task;
+  const {requestId,source,status,instructions,reason,callLimit,attemptCount,archived}=task;
   const taskId='image-version-edit-task-'+requestId;
   const taskRow=editElement('details',taskId);
-  const summary=editElement('summary',null,editStates[status]+' · '+instructions);
+  const progress=archived&&status==='queued'?'已登记':editStates[status];
+  const summary=editElement('summary',null,(archived?'历史记录 · ':'')+progress+' · '+instructions);
   const basis=editElement('p',null,`原请求 ${requestId} · 已登记 ${attemptCount} / ${callLimit} 次`);
   taskRow.append(summary,basis);
+  if(archived)taskRow.append(editElement('p',null,'制作范围和额度仍归原工程。'));
   if(reason)taskRow.append(editElement('p',null,reason));
   const report=editElement('div');
   const read=editButton('image-version-edit-read-'+requestId,'查看原任务',async()=>{
@@ -84,6 +86,7 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
     report.textContent='';
     const inputs=[editElement('p',null,`底图 ${record.sourceName} · ${source.versionId} · ${source.sha256}`),
      editLink('查看冻结底图',record.input.url)];
+    if(record.archived)inputs.push(editElement('p',null,'原工程 '+record.sourceProjectId));
     if(record.region)inputs.push(editElement('p',null,editRegionText(record.region)));
     if(record.reference)inputs.push(editLink('查看参考图 · '+record.reference.name,record.reference.url));
     report.replaceChildren(...inputs);
@@ -101,7 +104,7 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
    }catch(error){report.textContent='无法读取原请求。'+error.message;}
   });
   taskRow.append(read,report);
-  if(status!=='completed'&&(status!=='failed'||attemptCount<callLimit)){
+  if(!archived&&status!=='completed'&&(status!=='failed'||attemptCount<callLimit)){
    const text=`@叠境 从已冻结的图版继续${task.mode==='region'?'局部重绘':'整图改图'}。画布 ${taskUrl(source,requestId)}，原请求 ${requestId}。用 layerscene_image_version_edit 的 read 读取实际底图、已选参考图、修改要求和原额度，沿原请求登记执行及回写。`;
    const regionalInstruction=task.region?'\n以冻结底图原像素坐标限定修改范围。'+editRegionText(task.region)+'。请返回与底图同尺寸的整张 PNG。':'';
    const args=JSON.stringify({name:'layerscene_image_version_edit',arguments:{action:'read',canvasUrl:taskUrl(source,requestId),requestId}});

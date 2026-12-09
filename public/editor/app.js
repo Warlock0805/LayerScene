@@ -358,6 +358,15 @@ const canvasObservation=initCanvasComponentObservation({address:workspaceAddress
  },
  async applyRestoration(action,input){
   if(pending||dragging||inlineEditor||candidatePreview)throw new Error('请完成当前画布编辑后再打开分层稿。');
+  if(input.nodeId){
+   if(action==='select')return {nodeId:input.versionId,projectId:input.projectId,pageId:input.pageId};
+   let result;
+   await run(async()=>{
+    const {revision}=await rawApi('/api/projects/'+input.projectId);
+    result=await rawApi('/api/canvas/component-restoration/generate-node',{...input,revision});
+   },{propagate:true});
+   return {...result,projectId:input.projectId,pageId:input.pageId};
+  }
   await run(async()=>{
    const {revision}=await rawApi('/api/projects/'+input.projectId);
    const {project:updated}=await rawApi('/api/canvas/component-restoration/'+action,{...input,revision});
@@ -366,7 +375,18 @@ const canvasObservation=initCanvasComponentObservation({address:workspaceAddress
    notice(action==='generate'?'分层还原稿已生成并保存。':'已打开所选分层版本。','success');
   },{propagate:true});
  },
- onRestorationApplied:focusCanvasView
+ onReturnToNode(nodeId){
+  imageVersions.select(nodeId,{openDetail:true});
+  ($('#image-version-component-observation')??$('#image-version-node-'+nodeId))?.focus();
+ },
+ async onRestorationApplied(result){
+  if(!result)return focusCanvasView();
+  const active=()=>project?.id===result.projectId&&currentPage()?.id===result.pageId&&showImageVersions;
+  if(!active())return;
+  await imageVersions.refresh();
+  if(!active())return;
+  if(imageVersions.locateVersion(result.nodeId,{openDetail:true,focus:true}))notice('分层还原稿已就绪，可从图版详情编辑。','success');
+ }
 });
 const canvasExportOptions={
  fontAvailable,
@@ -1299,6 +1319,21 @@ imageVersions.registerNodeAction(target=>{
  button.setAttribute('aria-controls','node-layer-editor');
  button.onclick=()=>layeredImageEditor.open(target);
  target.container.append(button);
+});
+imageVersions.registerNodeAction(({node,projectId,pageId,container})=>{
+ if(node.kind==='layered')return;
+ const button=document.createElement('button');
+ button.type='button';button.id='image-version-component-observation';button.textContent='组件观察';
+ button.setAttribute('aria-controls','canvas-component-review');
+ button.onclick=()=>run(async()=>{
+  const target={projectId,pageId,sourceVersionId:node.versionId};
+  const {source,list}=await rawApi('/api/canvas/component-observation/prepare',target);
+  if(source.id!==node.versionId||source.sha256!==node.preview.sha256)
+   throw new Error('所选图版与组件观察的源图不符，请刷新后重试。');
+  if(project?.id!==projectId||currentPage()?.id!==pageId||!button.isConnected)return;
+  await canvasObservation.openAt(source.id,list?.id,undefined,button,{nodeId:node.id,versionId:node.versionId});
+ });
+ container.append(button);
 });
 registerImageVersionEdits(imageVersions,{api:rawApi,address:workspaceAddress,loadLayered:loadImageVersionPreview,regionalEdit:{select:selectImageVersionRegion}});
 const comparisonParam=entryAddress.searchParams.get('comparison');

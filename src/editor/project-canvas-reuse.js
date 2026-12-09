@@ -15,7 +15,7 @@ export function createProjectCanvasReuse(service,workbench,{resume,components,ob
 
  async function projectSource({projectId,pageId,sourceVersionId,sourceSha256,revisionId,listSha256}){
   const project=await service.readCanvasProject(projectId),page=service.pageFor(project,pageId);
-  const {sources}=await observations.state({projectId,pageId});
+  const {sources}=await observations.state({projectId,pageId,sourceVersionId});
   const source=sources.find(value=>value.id===sourceVersionId&&(revisionId||['original','selected-visual'].includes(value.kind)));
   if(!source||source.sha256!==sourceSha256)
    throw error('工程界面的原图或采用图版与原清单依据图不一致。');

@@ -9,16 +9,23 @@ function candidateInput(candidate,context){
   (candidate.parentCandidateId?{id:candidate.parentCandidateId}:null);
 }
 
+export function imageVersionEditLocation(project,{requestId,source}){
+ const archived=source.projectId!==project.id||project.portableRecovery?.requestIds?.includes(requestId)===true;
+ return {source:{...source,projectId:project.id},archived,...(archived?{sourceProjectId:source.projectId}:{})};
+}
+
 export function imageVersionCanvas(project,pageId){
  const page=project.pages.find(item=>item.id===pageId);
  const stored=page.imageVersionCanvas;
+ const pageRequests=(project.visualDrafts?.imageVersionEdits??[]).filter(item=>item.source.pageId===pageId);
+ const requestById=new Map(pageRequests.map(request=>[request.requestId,request]));
  const {sources,originalSourceId,defaultSourceId}=sourceVersions(project,pageId);
  const {candidates,attempts}=visualPageState(project,pageId);
  const candidateById=new Map(candidates.map(candidate=>[candidate.id,candidate]));
  const attemptById=new Map(attempts.map(attempt=>[attempt.id,attempt.context]));
  const refById=new Map((project.referencePlanning?.references??[]).map(ref=>[ref.id,ref]));
  const nodes=new Map(),aliases=new Map(),recordedInputs=new Map();
- const currentOriginalId=stored?.currentOriginalId??originalSourceId;
+ const currentOriginalId=originalSourceId??stored?.currentOriginalId??null;
  const adoptedNodeId=stored?.adoptedNodeId??(defaultSourceId===originalSourceId?null:defaultSourceId);
 
  for(const source of sources){
@@ -32,9 +39,9 @@ export function imageVersionCanvas(project,pageId){
   if(candidate?.imageVersionEdit){
    const edit=candidate.imageVersionEdit;
    nodes.get(id).parent=edit.parent;
-   const request=project.visualDrafts.imageVersionEdits?.find(item=>item.requestId===candidate.requestId);
+   const request=requestById.get(candidate.requestId);
    if(request)nodes.get(id).imageVersionEdit={requestId:request.requestId,instructions:request.instructions,sourceName:request.sourceName,
-    source:request.source,reference:request.reference,region:request.region};
+    ...imageVersionEditLocation(project,request),reference:request.reference,region:request.region};
   }else if(candidate)recordedInputs.set(id,candidateInput(candidate,attemptById.get(candidate.attemptId)));
   else if(kind!=='original'){
    const review=refById.get(id)?.source;
@@ -65,9 +72,10 @@ export function imageVersionCanvas(project,pageId){
    node.parent={nodeId:parent.id,versionId:parent.versionId,sha256:parent.preview.sha256};
   }
  }
- const requests=(project.visualDrafts?.imageVersionEdits??[]).filter(item=>item.source.pageId===pageId)
-  .map(({requestId,source,instructions,callLimit,mode,region,status,reason,attempts,createdAt})=>
-   ({requestId,source,instructions,callLimit,mode,region,status,reason,attemptCount:attempts.length,createdAt}));
+ const requests=pageRequests.map(request=>{
+  const {requestId,instructions,callLimit,mode,region,status,reason,attempts,createdAt}=request;
+  return {requestId,...imageVersionEditLocation(project,request),instructions,callLimit,mode,region,status,reason,attemptCount:attempts.length,createdAt};
+ });
  return {nodes:[...nodes.values()],currentOriginalId,adoptedNodeId,requests,
   layout:project.imageVersionLayouts?.[pageId]??{}};
 }

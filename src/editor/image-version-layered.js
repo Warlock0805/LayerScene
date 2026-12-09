@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {mkdir,readFile,realpath,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {stableId} from './batch-workbench-layout.js';
-import {imageLimit,readSource,validId} from './canvas-sources.js';
+import {imageLimit,readSource,textLimit,validId} from './canvas-sources.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {describePageLayout} from './page-export.js';
@@ -12,7 +12,7 @@ import {storeVerifiedProjectFile} from './project-batch-attachments.js';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const validHash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const uuid='[a-f0-9-]{36}';
-export const imageVersionFilePattern=new RegExp('^image-version-canvas/(?:assets/[a-f0-9]{64}\\.png|'+uuid+'/'+uuid+'/'+uuid+'/(?:layout\\.json|preview\\.png|thumbnail\\.png))$');
+export const imageVersionFilePattern=new RegExp('^image-version-canvas/(?:assets/[a-f0-9]{64}\\.png|'+uuid+'/'+uuid+'/'+uuid+'/(?:layout\\.json|preview\\.png|thumbnail\\.png)|evidence/[a-f0-9]{64}\\.(?:png|jpg|webp|md))$');
 const base='/api/projects/';
 const canvasRoute=({projectId,pageId})=>base+projectId+'/pages/'+pageId+'/image-version-canvas';
 const versionRoute=ref=>canvasRoute(ref)+'/nodes/'+ref.nodeId+'/versions/'+ref.versionId;
@@ -52,10 +52,33 @@ async function storeLayeredAsset(service,id,bytes,versionId,componentId,expected
  return {versionId,componentId,sha256,mime:'image/png',...size};
 }
 
-export async function writeLayeredImageVersionSnapshot(service,ref,{layout,assets,restoration}){
+const evidenceExtensions={'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp','text/markdown':'.md'};
+const evidenceRoot=(service,id)=>join(root(service,id),'evidence');
+
+function evidenceFile(service,{mime,sha256}){
+ const extension=evidenceExtensions[mime];
+ if(typeof extension!=='string'||!validHash(sha256))throw service.editError('请选择有摘要的图版还原依据。',400);
+ return sha256+extension;
+}
+
+export async function readLayeredImageVersionEvidence(service,projectId,evidence){
+ const file=evidenceFile(service,evidence);
+ if(!validId(projectId))throw service.editError('请选择有效的图版工程。',400);
+ const directory=evidenceRoot(service,projectId);
+ const bytes=await readSource(service,join(directory,file),evidence.mime==='text/markdown'?textLimit:imageLimit,directory);
+ if(digest(bytes)!==evidence.sha256)throw service.editError('图版还原依据的摘要已变化。',409);
+ return bytes;
+}
+
+export async function writeLayeredImageVersionSnapshot(service,ref,{layout,assets,restoration,evidence=[]}){
  if(!ownedRef(ref))throw service.editError('请选择此界面的有效图版。',400);
  const frozen=await Promise.all(assets.map(({bytes,versionId,componentId,sha256})=>
   storeLayeredAsset(service,ref.projectId,bytes,versionId,componentId,sha256)));
+ await Promise.all(evidence.map(async ({bytes,...item})=>{
+  const file=evidenceFile(service,item);
+  if(digest(bytes)!==item.sha256)throw service.editError('图版还原依据的摘要已变化。',409);
+  await storeLayeredFile(service,evidenceRoot(service,ref.projectId),file,bytes);
+ }));
  const snapshot={layout,assets:frozen,...(restoration?{restoration}:{})};
  await storeLayeredFile(service,versionRoot(service,ref),'layout.json',Buffer.from(JSON.stringify(snapshot)));
  return snapshot;

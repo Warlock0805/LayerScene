@@ -47,13 +47,14 @@ async function comparisonFixture(t,{hosted=false}={}){
  await put(sourceFile,sourcePng);
  for(const candidate of candidates.filter(item=>!item.missing))await put(record(candidate).file,candidate.png);
  await put('project.json',JSON.stringify(project));
- async function open(address=new URL('/?'+new URLSearchParams({projectId,pageId,view:'versions'}),origin)){
-  const tab=await openEditorPage({origin:address.href});
+ const defaultAddress=new URL('/?'+new URLSearchParams({projectId,pageId,view:'versions'}),origin);
+ async function open(address=defaultAddress,{previewPng}={}){
+  const tab=await openEditorPage({origin:address.href,previewPng:previewPng?.toString('base64')});
   tabs.push(tab);
   if(!tab.$('#project-onboarding').hidden)await tab.click('#project-onboarding-later');
   return tab;
  }
- const address=new URL('/?'+new URLSearchParams({projectId,pageId,view:'versions'}),origin);
+ const address=new URL(defaultAddress);
  if(hosted)address.searchParams.set('canvas',randomUUID());
  const tab=await open(address);
  const card=candidate=>'#image-version-node-'+candidate.id;
@@ -65,7 +66,17 @@ async function comparisonFixture(t,{hosted=false}={}){
   assert.ok(response.ok,await response.clone().text());
   return Buffer.from(await response.arrayBuffer());
  };
- return {tab,left,right,wide,missing,card,open,record,put,read,external};
+ async function call(path,body){
+  const response=await fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',
+   headers:{'x-layerscene-token':token,'content-type':'application/json'},body:JSON.stringify(body)});
+  return {status:response.status,value:await response.json()};
+ }
+ async function ok(path,body){
+  const {status,value}=await call(path,body);
+  assert.equal(status,200,value.error);
+  return value;
+ }
+ return {tab,left,right,wide,missing,card,open,record,put,read,external,ok,call,projectId,pageId};
 }
 
 test('从非原图节点开启对比选图，按 Esc 恢复发起节点与操作焦点',async t=>{
@@ -155,4 +166,42 @@ test('右侧缺图时保留可读的一侧并能退出后重新选图',async t=>
  await tab.click(card(right));
  await tab.waitFor(()=>tab.$('#image-version-compare-right-image')?.src,'替代节点图片已读到');
  assert.equal(tab.$('#image-version-compare-right-status').hidden,true);
+});
+
+test('对比开始后普通保存分层节点，当前组保留旧版并能重新发起最新版',async t=>{
+ const {left,right,card,open,read,ok,call,projectId,pageId}=await comparisonFixture(t);
+ const pagePath='/api/projects/'+projectId+'/pages/'+pageId;
+ const versionPath=(nodeId,versionId)=>pagePath+'/image-version-canvas/nodes/'+nodeId+'/versions/'+versionId;
+ const source=versionPath(left.id,left.id);
+ const {layout}=await ok(source+'/layers');
+ const text={id:randomUUID(),type:'text',name:'标题',content:'已冻结',x:2,y:3,width:20,height:9,rotation:0};
+ const oldLayers=[...layout.layers,text];
+ const {node:old}=await ok(source+'/save',{operationId:randomUUID(),layers:oldLayers});
+ const oldPath=versionPath(old.id,old.versionId);
+ const initialPng=solidPng(30,20,37),latestPng=solidPng(30,20,201);
+ async function choose(page,wait){
+  await page.waitFor(()=>page.$(card(left)),'分层节点已出现');
+  await page.click(card(left));
+  await page.click('#image-version-compare-start');
+  await page.click(card(right));
+  if(wait)await wait();
+ }
+ const original=await open(undefined,{previewPng:initialPng});
+ const gate=original.delayNextResponse({path:pagePath+'/image-version-comparisons'});
+ let captured=false;
+ void gate.arrived.then(()=>{captured=true;});
+ await choose(original,()=>original.waitFor(()=>captured,'对比固定版次已返回'));
+ let latest;
+ try{
+  ({node:latest}=await ok(oldPath+'/save',{operationId:randomUUID(),layers:[...layout.layers,{...text,content:'新保存版'}]}));
+  assert.equal((await call(oldPath+'/layers')).status,404);
+ }finally{gate.release();}
+ async function imageInfo(page){
+  const image=await page.waitFor(()=>page.$('#image-version-compare-left-image')?.src,'分层图版图片已冻结');
+  return {version:page.$('#image-version-compare-left-version').textContent,bytes:await read(image)};
+ }
+ assert.deepEqual(await imageInfo(original),{version:'图版 '+old.versionId,bytes:initialPng});
+ const fresh=await open(undefined,{previewPng:latestPng});
+ await choose(fresh);
+ assert.deepEqual(await imageInfo(fresh),{version:'图版 '+latest.versionId,bytes:latestPng});
 });

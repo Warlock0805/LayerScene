@@ -167,7 +167,8 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
  }
  function showError(message){
   result.textContent=message;
-  result.hidden=!message;
+  result.hidden=false;
+  images.hidden=true;
   chooseAgain.hidden=false;
  }
  function show({resumed=false,fullscreen=false}={}){
@@ -179,6 +180,7 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
   browser.hidden=true;
   result.hidden=true;
   chooseAgain.hidden=true;
+  images.hidden=false;
   images.replaceChildren();
   for(const side of comparisonSideKeys){
    const pane=createComparisonPane(side,{update:updateSide,
@@ -231,7 +233,7 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
    blob=await response.blob();
   }else{
    if(preview.error)throw new Error(preview.error);
-   const snapshot=preview.snapshot??await api(preview.layoutUrl);
+   const snapshot=preview.snapshot;
    const assets=await Promise.all(snapshot.assets.map(asset=>loadBatchLayoutAsset(asset,{headers:{'X-LayerScene-Token':token}})));
    const png=atob(await renderPagePreview({layout:snapshot.layout,assets}));
    blob=new Blob([Uint8Array.from(png,character=>character.charCodeAt(0))],{type:'image/png'});

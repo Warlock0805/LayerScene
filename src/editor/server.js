@@ -1265,13 +1265,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
     });
   }
-  const imageComparisons=createImageVersionComparisons({openBrowser:openComparisonBrowser,
-    async readNodes(projectId,pageId,ids){
-      const project=await service.readCanvasProject(projectId);
-      const graph=await layeredImageVersions.decorateCanvas(project,service.pageFor(project,pageId));
-      return ids.map(id=>graph.nodes.find(node=>node.id===id));
-    },
-  });
+  const imageComparisons=createImageVersionComparisons({service,layeredImageVersions,openBrowser:openComparisonBrowser});
   const server=createServer(async(req,res)=>{
     const send=(status,body,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end(type.startsWith('application/json')?JSON.stringify(body):body);};
     let releaseMutation;

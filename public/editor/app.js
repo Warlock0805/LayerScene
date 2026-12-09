@@ -1301,7 +1301,8 @@ imageVersions.registerNodeAction(target=>{
  target.container.append(button);
 });
 registerImageVersionEdits(imageVersions,{api:rawApi,address:workspaceAddress,loadLayered:loadImageVersionPreview});
-const comparisonId=entryAddress.searchParams.get('comparison');
+const comparisonParam=entryAddress.searchParams.get('comparison');
+const comparisonId=canvasIdPattern.test(comparisonParam)?comparisonParam:null;
 const imageVersionCompare=initImageVersionCompare({canvas:imageVersions,root:$('#image-version-canvas'),api:rawApi,token,
  onCloseLink(){workspaceAddress.searchParams.delete('comparison');updateCanvasAddress(project?.id,currentPage()?.id);}});
 function openImageVersionView(){
@@ -2440,7 +2441,7 @@ run(async()=>{
     notice(`画布未能打开指定工程：${error.message}`,'error');
    }
   }else if(resume)updateCanvasAddress();
-  if(comparisonId&&canvasIdPattern.test(comparisonId)&&project?.id===projectId&&currentPage()?.id===pageId)
+  if(comparisonId&&project?.id===projectId&&currentPage()?.id===pageId)
    return imageVersionCompare.resume(comparisonId,{projectId,pageId});
   if(deliveryReceipt)return;
   if(previewId)await openCanvasFilePreview(previewId);

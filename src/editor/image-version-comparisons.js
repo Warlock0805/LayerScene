@@ -9,7 +9,7 @@ const groupLimit=12;
 const imageTypes=new Set(['image/png','image/jpeg','image/webp']);
 const availability=node=>node&&(node.preview?.url||node.preview?.layoutUrl);
 
-export function createImageVersionComparisons({readNodes,openBrowser}){
+export function createImageVersionComparisons({service,layeredImageVersions,openBrowser}){
  const groups=new Map();
  let totalBytes=0;
 
@@ -47,16 +47,36 @@ export function createImageVersionComparisons({readNodes,openBrowser}){
   return {id,projectId,pageId,...Object.fromEntries(entries)};
  }
 
- function create(projectId,pageId,input){
+ async function create(projectId,pageId,input){
   const {left,right}=input??{};
   if(typeof left!=='string'||typeof right!=='string'||left===right)throw new ProjectError('请选择同一界面的两个图版节点。');
-  return readNodes(projectId,pageId,[left,right]).then(nodes=>{
-   if(!nodes.every(availability))throw new ProjectError('选中的图版已更新，请返回画布重新选图。',409);
+  return service.candidateOperation(projectId,async()=>{
+   const project=await service.readCanvasProject(projectId),page=service.pageFor(project,pageId);
+   const graph=await layeredImageVersions.decorateCanvas(project,page);
+   const selected=[left,right].map(id=>graph.nodes.find(node=>node.id===id));
+   if(!selected.every(availability))throw new ProjectError('选中的图版已更新，请返回画布重新选图。',409);
+   const nodes=await Promise.all(selected.map(async node=>{
+    const {preview}=node;
+    if(preview.url)return node;
+    const ref={projectId,pageId,nodeId:node.id,versionId:node.versionId};
+    try{
+     const snapshot=await layeredImageVersions.layers(ref);
+     return {...node,preview:{...preview,snapshot}};
+    }catch(error){
+     const message=error instanceof ProjectError?error.message:'图版分层内容暂不可读。';
+     return {...node,preview:{...preview,error:message}};
+    }
+   }));
    const id=randomUUID();
    const group={id,projectId,pageId,nodes,images:{},touched:Date.now()};
+   const response=details(group,{capture:true});
+   group.nodes=nodes.map(({id,versionId,name,preview})=>{
+    const {url,sha256,width,height}=preview;
+    return {id,versionId,name,preview:{url,sha256,width,height}};
+   });
    groups.set(id,group);
    prune();
-   return details(group,{capture:true});
+   return response;
   });
  }
 

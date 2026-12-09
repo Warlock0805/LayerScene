@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,sep} from 'node:path';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
@@ -15,7 +15,7 @@ import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 const runFile=promisify(execFile);
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 
-async function fixture(t){
+async function imageEditClient(t){
  const root=await mkdtemp(join(tmpdir(),'ls-image-version-edit-'));
  const {server,origin}=await startTestServer(()=>createEditorServer({root}));
  t.after(async()=>{
@@ -36,6 +36,10 @@ async function fixture(t){
   assert.ok(status>=200&&status<300,JSON.stringify(value));
   return value;
  };
+ return {root,origin,call,ok};
+}
+async function fixture(t){
+ const {root,origin,call,ok}=await imageEditClient(t);
  const project=await ok('/api/projects',{name:'奖励弹窗',width:30,height:20});
  const projectId=project.id,pageId=project.pages[0].id;
  const png=solidPng(30,20),reference=solidPng(12,18,60);
@@ -307,4 +311,70 @@ test('局部返回尺寸与底图不同时保存失败原因和原 PNG，沿剩�
  assert.deepEqual(await f.ok(result.raw.url),raw);
  assert.equal((await f.graph()).nodes.length,1);
  assert.equal((await f.ok(route+'/begin',{attemptId:randomUUID()})).dispatchGranted,true);
+});
+
+test('备份恢复后在副本内核对历史底图和回执，并用新的确认发起制作',async t=>{
+ const original=await fixture(t),copy=await imageEditClient(t);
+ const originalId=original.target.projectId,{pageId,nodeId,versionId,sha256}=original.request;
+ const complete=await original.ok(original.route,original.request);
+ const attemptId=randomUUID(),requestRoute=original.route+'/'+complete.requestId;
+ await original.ok(requestRoute+'/begin',{attemptId});
+ const raw=solidPng(30,20,55),review=solidPng(30,20,175);
+ const resultPath=join(original.root,'原返回.png'),reviewPath=join(original.root,'审核稿.png');
+ await Promise.all([writeFile(resultPath,raw),writeFile(reviewPath,review)]);
+ const returned={attemptId,status:'completed',resultPath,reviewPath};
+ const outcome=await original.ok(requestRoute+'/sync',returned);
+ const childId=outcome.attempts[0].result.nodeId;
+ const waiting=await original.ok(original.route,{...original.request,requestId:randomUUID()});
+ const archive=await original.ok('/api/projects/'+originalId+'/backup',{});
+ const {project}=await copy.ok('/api/project-import',{archive});
+ assert.notEqual(project.id,originalId);
+ assert.equal((await copy.call('/api/projects/'+originalId)).status,404);
+ const base='/api/projects/'+project.id+'/pages/'+pageId;
+ const route=base+'/image-edits';
+ const historical=await copy.ok(route+'/'+complete.requestId);
+ assert.equal(historical.source.projectId,project.id);
+ assert.equal(historical.sourceProjectId,originalId);
+ assert.equal(historical.archived,true);
+ assert.deepEqual(historical.source,{projectId:project.id,pageId,nodeId,versionId,sha256});
+ const {result}=historical.attempts[0];
+ for(const [artifact,bytes] of [[historical.input,original.png],[historical.reference,original.reference],[result.raw,raw],[result.review,review]]){
+  assert.ok(artifact.url.startsWith(route+'/'),artifact.url);
+  assert.deepEqual(await copy.ok(artifact.url),bytes);
+ }
+ assert.ok(historical.input.path.startsWith(join(copy.root,project.id)+sep));
+ const graph=await copy.ok(base+'/image-version-canvas');
+ const child=graph.nodes.find(node=>node.id===childId);
+ assert.deepEqual(child.parent,{nodeId,versionId,sha256});
+ assert.deepEqual(await copy.ok(child.preview.url),review);
+
+ const address=new URL(copy.origin);
+ address.search=new URLSearchParams({projectId:project.id,pageId,nodeId:childId,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});
+ t.after(()=>editor.dispose());
+ const originalTask=await editor.waitFor(()=>editor.$('#image-version-edit-origin')?.querySelector('a'),'后继有副本内的历史任务链接');
+ const linked=new URL(originalTask.href);
+ assert.equal(linked.searchParams.get('projectId'),project.id);
+ assert.equal(linked.searchParams.get('nodeId'),nodeId);
+ assert.equal(linked.searchParams.get('imageEdit'),complete.requestId);
+ await editor.click('#image-version-node-'+nodeId);
+ const historicTask=await editor.waitFor(()=>editor.$('#image-version-edit-task-'+waiting.requestId),'副本来源节点可查看待接续记录');
+ assert.match(historicTask.querySelector('summary').textContent,/历史记录/);
+ assert.equal(editor.$('#image-version-edit-continue-'+waiting.requestId),null);
+ await editor.click('#image-version-edit-read-'+complete.requestId);
+ const links=editor.$('#image-version-edit-task-'+complete.requestId).querySelectorAll('a');
+ assert.equal(links.length,4);
+ assert.ok(links.every(a=>a.href.startsWith(route+'/')));
+
+ const blocked=await copy.call(route+'/'+waiting.requestId+'/begin',{attemptId:randomUUID()});
+ assert.equal(blocked.status,409);
+ assert.match(blocked.value.error,/历史请求/);
+ const blockedSync=await copy.call(route+'/'+complete.requestId+'/sync',returned);
+ assert.equal(blockedSync.status,409);
+ assert.match(blockedSync.value.error,/历史请求/);
+ assert.equal((await original.ok(original.route+'/'+waiting.requestId)).status,'queued');
+
+ const newRequest=await copy.ok(route,{...original.request,requestId:randomUUID()});
+ assert.equal(newRequest.source.projectId,project.id);
+ assert.equal((await copy.ok(route+'/'+newRequest.requestId+'/begin',{attemptId:randomUUID()})).dispatchGranted,true);
 });

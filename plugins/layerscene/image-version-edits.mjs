@@ -44,5 +44,5 @@ export async function useImageVersionEdit(origin,args,api){
  url.searchParams.set('view','versions');
  url.searchParams.set('nodeId',result.source.nodeId);
  url.searchParams.set('imageEdit',requestId);
- return {...result,originalTaskUrl:url.href,remainingCalls:result.status==='completed'?0:result.callLimit-result.attempts.length};
+ return {...result,originalTaskUrl:url.href,remainingCalls:result.archived||result.status==='completed'?0:result.callLimit-result.attempts.length};
 }

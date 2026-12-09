@@ -163,11 +163,12 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
    const repair=page.candidates.some(candidate=>(candidate.status==='needs_repair'||candidate.repair)&&candidate.id!==page.selection?.candidateId);
    const adopted=new Set(receipts.filter(receipt=>receipt.action==='adopt').flatMap(receipt=>
     receipt.pages.filter(row=>row.pageId===page.pageId).map(row=>row.id)));
-   for(const candidate of page.candidates){
-    candidate.pendingReview=candidate.status==='formal'&&!candidate.repair&&candidate.id!==page.selection?.candidateId&&
-     candidate.sha256!==page.selection?.sha256&&!adopted.has(candidate.id)&&(!page.selection||candidate.active!==false);
-   }
    const selectedCandidate=page.candidates.find(candidate=>candidate.id===page.selection?.candidateId);
+   for(const candidate of page.candidates){
+    const olderLocalVersion=candidate.local&&selectedCandidate?.local&&candidate.versionNumber<selectedCandidate.versionNumber;
+    candidate.pendingReview=candidate.status==='formal'&&!candidate.repair&&candidate.id!==page.selection?.candidateId&&
+     candidate.sha256!==page.selection?.sha256&&!adopted.has(candidate.id)&&!olderLocalVersion&&(!page.selection||candidate.active!==false);
+   }
    if(page.selection&&selectedCandidate)page.selection.versionNumber=selectedCandidate.versionNumber;
    const formal=page.candidates.some(candidate=>candidate.pendingReview);
    const selectedOrigin=project.visualDrafts?.candidates.find(candidate=>candidate.id===page.selection?.id)?.screenReview;

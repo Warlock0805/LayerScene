@@ -431,7 +431,7 @@ test('Codex 已有空白工程刷新后提示选择界面文件夹，返回画�
  const open=async()=>{const page=await openEditorPageWithGuide({origin:address,storage});t.after(()=>page.dispose());return page;};
  const first=await open();
  await first.waitFor(()=>!first.$('#batch-image-import').hidden,'已有空白工程提示界面文件夹');
- assert.equal(first.$('#batch-image-import').querySelector('h2').textContent,'选择待换风格的界面文件夹');
+ assert.equal(first.$('#batch-image-import').querySelector('h2').textContent,'选择素材');
  assert.equal(first.$('#batch-import-folder-dialog').open,true);
  assert.equal(first.$('#batch-image-import').parentElement,first.$('#batch-import-folder-dialog'));
  assert.equal(first.document.activeElement,first.$('#batch-import-choose-folder'));
@@ -456,7 +456,7 @@ test('Codex 新建工程后选择界面文件夹，再核对代表图和风格�
  const form=$('#create-form');form.elements.name.value='文件夹换风格';form.elements.width.value='1280';form.elements.height.value='720';
  form.onsubmit({target:form,preventDefault(){}});
  await page.waitFor(()=>!$('#batch-image-import').hidden,'新工程打开界面文件夹入口');
- assert.equal($('#batch-image-import').querySelector('h2').textContent,'选择待换风格的界面文件夹');
+ assert.equal($('#batch-image-import').querySelector('h2').textContent,'选择素材');
  assert.equal($('#batch-import-files').parentElement.hidden,true);
  const file=(name,bytes,webkitRelativePath)=>({name,size:bytes.length,png:bytes.toString('base64'),webkitRelativePath});
  const other=solidPng(24,20,[40,80,120,255]);
@@ -512,7 +512,83 @@ test('Codex 新建工程后选择界面文件夹，再核对代表图和风格�
  assert.equal(repeated.confirmedAt,undefined);assert.equal(envelopes.length,0);
 });
 
-test('换风格导入显示失败数量，只在已有可用界面时打开风格弹窗',async t=>{
+test('新工程可只导入，部分失败后先重试或明确使用实际可用界面选风格',async t=>{
+ const {origin,png,call,envelopes}=await fixture(t);
+ const page=await openEditorPageWithGuide({origin:`${origin}/?canvas=${randomUUID()}`}),{$}=page;t.after(()=>page.dispose());
+ const form=$('#create-form');form.elements.name.value='素材核对';
+ form.onsubmit({target:form,preventDefault(){}});
+ await page.waitFor(()=>$('#batch-import-folder-dialog').open,'新工程直接打开素材入口');
+ assert.equal($('#batch-import-choose-folder').textContent,'选择文件夹');
+ assert.equal($('#batch-import-choose-single').hidden,false);
+ const file=(name,bytes,webkitRelativePath)=>({name,size:bytes.length,png:bytes.toString('base64'),webkitRelativePath});
+ const first=file('首页.png',png,'素材/首页.png');
+ const nested=file('旧图.png',solidPng(25,15,[10,130,210,255]),'素材/旧稿/旧图.png');
+ const damaged=file('坏图.png',Buffer.from('damaged'),'素材/坏图.png');
+ const folder=$('#batch-import-folder'),include=$('#batch-import-recursive'),style=$('#batch-visual-restyle-source-dialog');
+ folder.files=[first,nested];await folder.onchange();
+ assert.match($('#batch-import-selection').textContent,/1 \/ 1/);
+ assert.equal($('#batch-import-recursive-field').children[0],include);
+ assert.equal($('#batch-import-choices').querySelector('label').children[0].type,'checkbox');
+ await page.click('#batch-import-only');
+ assert.notEqual(style.open,true);
+ assert.equal($('#batch-import-folder-dialog').open,true);
+ const base='/api/projects/'+page.location.searchParams.get('projectId');
+ const previous=(await call(base)).imageImport.batches[0].items[0];
+ assert.equal(previous.name,'首页.png');
+ folder.files=[first,nested,damaged];await folder.onchange();
+ include.checked=true;await include.onchange();
+ assert.match($('#batch-import-selection').textContent,/3 \/ 3/);
+ const reading=page.delayNextFileRead(),writing=page.delayNextResponse({path:base+'/image-import-items'});
+ const importing=page.click('#batch-import-submit');
+ try{
+  await reading.arrived;
+  assert.match($('#batch-import-progress-label').textContent,/读取.*首页.png.*0 \/ 3/);
+  reading.release();await writing.arrived;
+  assert.match($('#batch-import-progress-label').textContent,/写入.*首页.png.*0 \/ 3/);
+ }finally{reading.release();writing.release();await importing;}
+ assert.notEqual(style.open,true);
+ const batch=(await call(base)).imageImport.batches.at(-1),bad=batch.items[2];
+ assert.deepEqual(batch.items.map(item=>item.status),['skipped-duplicate','imported','failed']);
+ assert.equal($('#batch-import-retry-all-'+batch.id).textContent,'重试失败项');
+ assert.ok($('#batch-import-retry-'+bad.id));
+ const continueButton=$('#batch-import-generate-'+batch.id);
+ assert.equal(continueButton.textContent,'用这 2 页选风格');
+ await page.click('#'+continueButton.id);
+ assert.equal(style.open,true);
+ const itemIds=$('#batch-visual-creation').querySelectorAll('input').filter(input=>input.id.startsWith('batch-visual-item-')).map(input=>input.id);
+ assert.deepEqual(itemIds.sort(),[previous.pageId,batch.items[1].pageId].map(id=>'batch-visual-item-'+id).sort());
+ assert.equal(envelopes.length,0);
+});
+test('聊天指定换风格时，按已勾选的本机目录范围导入并进入风格选择',async t=>{
+ const {origin,project,png,call,envelopes,root}=await fixture(t);
+ const source=join(root,'本机素材');await mkdir(join(source,'旧稿'),{recursive:true});
+ await Promise.all([
+  writeFile(join(source,'首页.png'),png),
+  writeFile(join(source,'其他.png'),solidPng(28,16,[10,120,200,255])),
+  writeFile(join(source,'旧稿','旧图.png'),solidPng(25,15,[10,130,210,255]))
+ ]);
+ const operationId=randomUUID(),path='/api/canvas/image-batches',projectId=project.id;
+ const preview=await call(path+'/prepare',{operationId,projectId,directory:source,purpose:'restyle'});
+ assert.equal(preview.purpose,'restyle');
+ assert.deepEqual(preview.items.map(item=>item.name).sort(),['其他.png','首页.png']);
+ const canvas=`${origin}/?canvas=${randomUUID()}&projectId=${projectId}&canvasBatch=${operationId}`;
+ const page=await openEditorPageWithGuide({origin:canvas}),{$}=page;t.after(()=>page.dispose());
+ assert.equal($('#canvas-batch-start').textContent,'导入并选风格');
+ assert.equal($('#canvas-batch-only').hidden,true);
+ const exclude=preview.items.find(item=>item.name==='其他.png');
+ const choice=$('#canvas-batch-choice-'+exclude.id);
+ assert.equal(choice.parentElement.children[0],choice);
+ choice.checked=false;await choice.onchange();
+ await page.click('#canvas-batch-start');
+ assert.equal($('#canvas-batch-overview').hidden,true);
+ assert.equal($('#batch-visual-restyle-source-dialog').open,true);
+ const state=await call(path+'/'+operationId+'?projectId='+projectId);
+ assert.equal(state.purpose,'restyle');
+ assert.deepEqual(state.items.map(item=>[item.name,item.status]),[['首页.png','imported']]);
+ assert.equal(envelopes.length,0);
+});
+
+test('换风格导入可重试失败原项，全部可用后直接打开风格选择',async t=>{
  const {origin,project,png,base,call,envelopes}=await fixture(t);
  const page=await openEditorPage({origin,projectId:project.id}),{$}=page;t.after(()=>page.dispose());
  await page.click('#project-restyle-button');
@@ -525,11 +601,16 @@ test('换风格导入显示失败数量，只在已有可用界面时打开风�
  assert.match($('#batch-import-status').textContent,/0 项成功.*1 项失败/);
  folder.files=[file('首页.png',png),damaged];await folder.onchange();await page.click('#batch-import-submit');
  assert.equal($('#batch-import-progress').value,2);
- assert.equal($('#batch-import-folder-dialog').open,false);assert.equal(styleDialog.open,true);
- assert.match($('#batch-visual-restyle-import-summary').textContent,/已导入 1 张，重复 0 张，失败 1 张/);
+ assert.equal($('#batch-import-folder-dialog').open,true);assert.notEqual(styleDialog.open,true);
  const last=(await call(base)).imageImport.batches.at(-1);
+ await page.click('#batch-import-retry-all-'+last.id);
+ assert.match($('#batch-import-status').textContent,/1 项成功.*1 项失败/);
+ const replacement=$('#batch-import-retry-'+last.items[1].id);
+ replacement.files=[file('坏图.png',solidPng(25,15,[8,9,10,255]))];await replacement.onchange();
+ assert.equal($('#batch-import-folder-dialog').open,false);assert.equal(styleDialog.open,true);
+ assert.match($('#batch-visual-restyle-import-summary').textContent,/已导入 2 张，重复 0 张，失败 0 张/);
  assert.equal($('#batch-visual-item-'+last.items[0].id).checked,true);
- assert.equal($('#batch-visual-item-'+last.items[1].id),null);
+ assert.equal($('#batch-visual-item-'+last.items[1].id).checked,true);
  assert.equal(envelopes.length,0);
 });
 

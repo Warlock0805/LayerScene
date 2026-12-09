@@ -94,11 +94,12 @@ test('引导键盘焦点循环，Escape持久选择稍后并返回可用入口',
  await page.key('Tab');assert.equal(page.document.activeElement.id,'project-onboarding-retry');await page.key('Tab');assert.equal(page.document.activeElement.id,'project-onboarding-bind');
  await page.key('Escape');await page.waitFor(()=>page.$('#project-onboarding').hidden);assert.equal((await s.call(f.path)).deferred,true);assert.equal(page.$('#editor').hidden,false);assert.equal(f.opened.length,0);
 });
-test('新建与备份导入的真实界面入口均展示工程引导',async t=>{
+test('网页新建工程直接进入素材选择，恢复备份后展示工程引导',async t=>{
  const f=await setup(t),s=await f.start(),page=await openEditorPage({origin:s.origin});t.after(()=>page.dispose());
  const form=page.$('#create-form');form.elements.name.value='新建引导';form.elements.width.value='320';form.elements.height.value='480';form.onsubmit({preventDefault(){},target:form});
- await page.waitFor(()=>page.$('#project-onboarding')&&!page.$('#project-onboarding').hidden,'新建工程引导');assert.equal(page.$('#project-title').textContent,'新建引导');
- await page.click('#project-onboarding-later');await page.click('#home-button');await page.click('#backup-button');
+ await page.waitFor(()=>page.$('#batch-import-folder-dialog')?.open,'新建工程的素材选择');assert.equal(page.$('#project-title').textContent,'新建引导');
+ assert.equal(page.$('#batch-import-choose-folder').textContent,'选择文件夹');
+ await page.click('#batch-import-back');await page.click('#home-button');await page.click('#backup-button');
  const archive=await f.service.backupProject(f.project.id),input=page.$('#project-archive-file');input.files=[{text:async()=>JSON.stringify(archive)}];await input.onchange();await page.idle();
  assert.equal(page.$('#project-onboarding').hidden,false);assert.match(page.$('#project-title').textContent,/恢复副本/);assert.equal(f.opened.length,0);
 });

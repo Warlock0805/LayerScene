@@ -1,11 +1,12 @@
-export function initBatchImageImport({root,api,getProject,getPage,acceptProject,onBack,onPage,onGenerate,onRestyle,save,onDependencies,onCanvasBatch}) {
+export function initBatchImageImport({root,api,getProject,getPage,acceptProject,onBack,onPage,onGenerate,onRestyle,save,onDependencies,onCanvasBatch,onPaths}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id='batch-import-'+id;return n;};
- const drafts=new Map();let projectId,restyle=false;
+ const drafts=new Map();let projectId,guided=false,purpose;
+ const retryFiles=new Map();
  const draft=()=>{
-  const key=restyle?`${projectId}:restyle`:projectId;
+  const key=guided?`${projectId}:materials`:projectId;
   if(!drafts.has(key)){
    const {width,height}=getPage();
-   drafts.set(key,{files:[],selected:new Set(),operationId:crypto.randomUUID(),sourceKind:restyle?'folder':'files',batchInput:null,busy:false,message:'',
+   drafts.set(key,{files:[],selected:new Set(),operationId:crypto.randomUUID(),sourceKind:guided?'folder':'files',batchInput:null,busy:false,message:'',
     sizing:{canvasMode:'original',layerMode:'original',canvas:{width,height},layer:{width,height}}});
   }
   return drafts.get(key);
@@ -47,32 +48,49 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  const heading=el('h2','批量导入界面图片','title'),intro=el('p'),fileField=label('多选图片文件',files),folderField=label('选择图片文件夹（包含所选目录的子目录）',folder);
  const progressBox=el('div',null,'progress-box'),progress=el('progress',null,'progress'),progressLabel=el('p',null,'progress-label');
  progressBox.hidden=true;progress.setAttribute('aria-label','图片导入进度');progressLabel.setAttribute('role','status');progressBox.append(progress,progressLabel);
- const chooseFolder=el('button','选择界面文件夹','choose-folder');chooseFolder.type='button';chooseFolder.className='primary';
+ const chooseFolder=el('button','选择文件夹','choose-folder'),chooseSingle=el('button','选择单张图片','choose-single');
+ const chooseFiles=el('button','选择多张图片','choose-files'),choosePaths=el('button','从本机路径导入','choose-paths');
+ const only=el('button','仅导入','only');
+ for(const button of [chooseFolder,chooseSingle,chooseFiles,choosePaths,only])button.type='button';
+ chooseFolder.className='primary';submit.className='primary';
  chooseFolder.onclick=()=>folder.click();
+ function chooseImages(multiple){files.multiple=multiple;files.click();}
+ chooseSingle.onclick=()=>chooseImages(false);chooseFiles.onclick=()=>chooseImages(true);
+ choosePaths.onclick=()=>onPaths?.(purpose);
  const dialog=el('dialog',null,'folder-dialog'),panelParent=root.parentElement;
  dialog.className='card batch-import-folder-dialog';dialog.setAttribute('aria-labelledby',heading.id);document.body.append(dialog);
  dialog.oncancel=event=>{event.preventDefault();back.onclick();};
  const recursive=el('input',null,'recursive');recursive.type='checkbox';
  const recursiveField=checkboxLabel('同时导入子目录',recursive,'recursive-field');
  const sortField=label('图项排序',sort),historyHeading=el('h3','导入批次');
- root.append(heading,back,intro,chooseFolder,fileField,folderField,recursiveField,sortField,selection,sizeFields,choices,progressBox,submit,status,decoder,historyHeading,overview);
+ root.append(heading,chooseFolder,chooseSingle,chooseFiles,choosePaths,back,intro,fileField,folderField,recursiveField,sortField,selection,sizeFields,choices,progressBox,submit,only,status,decoder,historyHeading,overview);
  back.onclick=()=>{if(!dialog.open||!draft().busy)return onBack();};
  function selectFiles(input,kind) {
   const d=draft();if(d.busy)return;
-  const source=input?Array.from(input.files??[]):d.folderFiles??[];
-  if(restyle&&kind==='folder')d.folderFiles=source;
-  const list=restyle&&kind==='folder'&&!d.recursive?source.filter(file=>(file.webkitRelativePath||file.name).split('/').length<=2):source;
-  d.files=list.map(file=>({file,id:crypto.randomUUID(),name:file.name,relativePath:file.webkitRelativePath||file.name,size:file.size}));d.selected=new Set(d.files.map(f=>f.id));d.operationId=crypto.randomUUID();d.batchInput=null;d.sourceKind=kind;d.message='';d.progress=null;renderSelection();
+  if(input){
+   d.sourceFiles=Array.from(input.files??[],file=>({file,id:crypto.randomUUID(),name:file.name,relativePath:file.webkitRelativePath||file.name,size:file.size}));
+   input.value='';
+   d.unchecked=new Set();
+  }
+  const source=d.sourceFiles??[];
+  d.files=guided&&kind==='folder'&&!d.recursive?source.filter(entry=>entry.relativePath.split('/').length<=2):source;
+  d.selected=new Set(d.files.filter(entry=>!d.unchecked?.has(entry.id)).map(entry=>entry.id));
+  d.operationId=crypto.randomUUID();d.batchInput=null;d.sourceKind=kind;d.message='';d.progress=null;renderSelection();
  }
  recursive.onchange=()=>{draft().recursive=recursive.checked;selectFiles(null,'folder');};
  files.onchange=()=>selectFiles(files,'files');folder.onchange=()=>selectFiles(folder,'folder');
  function renderSelection() {
-  const d=draft();files.disabled=folder.disabled=chooseFolder.disabled=submit.disabled=d.busy;
-  back.disabled=restyle&&d.busy;
-  recursive.checked=!!d.recursive;recursive.disabled=d.busy||!!d.batchInput;
-  sortField.hidden=submit.hidden=restyle&&!d.files.length;
-  selection.hidden=restyle&&!d.folderFiles;
-  sizeFields.hidden=!d.files.length;
+  const d=draft();
+  files.disabled=folder.disabled=chooseFolder.disabled=chooseSingle.disabled=chooseFiles.disabled=choosePaths.disabled=d.busy;
+  submit.disabled=only.disabled=d.busy||!d.selected.size||guided&&!!d.batchInput;
+  back.disabled=guided&&d.busy;
+  recursiveField.hidden=!guided||d.sourceKind!=='folder'||!d.sourceFiles?.length;
+  recursive.checked=!!d.recursive;recursive.disabled=d.busy;
+  sortField.hidden=guided;
+  submit.hidden=guided&&(!d.files.length||!!d.batchInput||purpose==='import');
+  only.hidden=!guided||!d.files.length||!!d.batchInput||purpose==='restyle';
+  selection.hidden=guided&&!d.sourceFiles?.length;
+  sizeFields.hidden=guided||!d.files.length;
   canvasMode.value=d.sizing.canvasMode;layerMode.value=d.sizing.layerMode;
   canvasMode.disabled=layerMode.disabled=d.busy||!!d.batchInput;
   for(const [kind,mode] of [['canvas',canvasMode],['layer',layerMode]]){
@@ -82,22 +100,25 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
   }
   selection.textContent=`已选择 ${d.selected.size} / ${d.files.length} 个文件`;
   choices.replaceChildren();
-  for(const entry of ordered(d.files)){const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=d.selected.has(entry.id);checkbox.disabled=d.busy||!!d.batchInput;checkbox.onchange=()=>{if(checkbox.checked)d.selected.add(entry.id);else d.selected.delete(entry.id);renderSelection();};choices.append(checkboxLabel(entry.relativePath,checkbox));}
+  for(const entry of ordered(d.files)){const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=d.selected.has(entry.id);checkbox.disabled=d.busy||!!d.batchInput;checkbox.onchange=()=>{if(checkbox.checked){d.selected.add(entry.id);d.unchecked.delete(entry.id);}else{d.selected.delete(entry.id);d.unchecked.add(entry.id);}renderSelection();};choices.append(checkboxLabel(entry.relativePath,checkbox));}
   status.textContent=d.message;renderProgress(d);
  }
  function renderProgress(d){
   progressBox.hidden=!d.progress;
   if(!d.progress)return;
-  const {total,done,file}=d.progress;
+  const {total,done,file,phase}=d.progress;
   progress.max=total;progress.value=done;
-  progressLabel.textContent=done===total?`已处理 ${done} / ${total} 张`:file?`正在导入 ${file}（已处理 ${done} / ${total} 张）`:`正在准备导入（已处理 ${done} / ${total} 张）`;
+  const count=`已处理 ${done} / ${total} 张`;
+  progressLabel.textContent=done===total?count:`正在${phase}${file?' '+file:''}（${count}）`;
  }
  async function toBase64(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('无法读取文件，请重新选择后重试'));reader.readAsDataURL(file);});}
  function accept(id,p){if(getProject()?.id===id)acceptProject(p);}
  const state=()=>getProject()?.imageImport?.batches??[];
- async function importItem(id,batch,item,file) {
+ async function importItem(id,batch,item,file,progress=()=>{}) {
   let payload;
+  progress('读取');
   try{if(file.size>25*1024*1024)throw new Error('文件超过 25 MB，请缩小后重试');payload={base64:await toBase64(file)};}catch(error){payload={readError:error.message};}
+  progress(payload.readError?'记录读取失败':'写入');
   const result=await api(`/api/projects/${id}/image-import-items`,{batchId:batch.id,itemId:item.id,...payload});accept(id,result.project);return result;
  }
  async function guard(action) {
@@ -113,33 +134,54 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
   if(canvasMode==='original'&&layerMode==='original')return undefined;
   return {mode:layerMode,...(canvasMode==='custom'?{canvasSize:canvas}:{}),...(layerMode==='custom'?layer:{})};
  }
- submit.onclick=()=>{const guided=restyle;cacheSizing();return guard(async(id,d,stillOpen)=>{
-  const selected=d.files.filter(f=>d.selected.has(f.id));if(!selected.length)throw new Error('请先选择要导入的图片');
-  const placement=importPlacement(d.sizing);
-  d.message='';status.textContent='';
-  d.progress={total:selected.length,done:0};renderProgress(d);
-  progressBox.scrollIntoView({block:'nearest'});
-  await save(id);
-  d.batchInput??={operationId:d.operationId,sourceKind:d.sourceKind,entries:selected.map(({file,...entry})=>entry),...(placement?{placement}:{})};
-  const started=await api(`/api/projects/${id}/image-import-batches`,d.batchInput);accept(id,started.project);
-  let success=0,skipped=0,failed=0,lastError='';
-  for(const entry of selected){
-   d.progress.file=entry.name;
-   if(stillOpen())renderProgress(d);
-   try{
-    const {item}=await importItem(id,started.batch,entry,entry.file);
-    if(item.status==='imported')success++;
-    else if(item.status==='skipped-duplicate')skipped++;
-    else failed++;
-   }catch(error){failed++;lastError=` ${entry.name}：${error.message}。请在下方重新选择文件重试。`;}
-   d.progress.done++;
+ function batchSummary(batch){
+  return {
+   success:batch.items.filter(item=>item.status==='imported').length,
+   skipped:batch.items.filter(item=>item.status==='skipped-duplicate').length,
+   failed:batch.items.filter(item=>['failed','pending'].includes(item.status)).length
+  };
+ }
+ function usablePages(batch){
+  const existing=new Set(getProject().pages.map(page=>page.id));
+  return [...new Set(batch.items.flatMap(item=>item.status==='imported'?[item.pageId]:item.status==='skipped-duplicate'?[item.duplicateOf?.pageId]:[]))].filter(id=>existing.has(id));
+ }
+ function readyForStyle(batch){
+  return batch.items.every(item=>item.status==='imported'||item.status==='skipped-duplicate')&&
+   batch.items.every(item=>getProject().pages.some(page=>page.id===(item.pageId??item.duplicateOf?.pageId)));
+ }
+ async function uploadItems(id,d,stillOpen,batch,entries){
+  const progress=d.progress={total:entries.length,done:0};
+  let lastError='';
+  for(const {item,file} of entries){
+   progress.file=item.relativePath===item.name?item.name:item.relativePath;
+   try{await importItem(id,batch,item,file,phase=>{progress.phase=phase;if(stillOpen())renderProgress(d);});}
+   catch(error){lastError=` ${item.name}：${error.message}。`;}
+   progress.done++;
    if(stillOpen())renderProgress(d);
   }
+  const result=state().find(value=>value.id===batch.id);
+  const {success,skipped,failed}=batchSummary(result??batch);
   d.message=`${success} 项成功，已跳过重复 ${skipped} 项，${failed} 项失败。${lastError}`;
-  const batch=state().find(b=>b.id===started.batch.id);
-  if(guided&&stillOpen()&&batch&&canRestyle(batch))await onRestyle(batch,{success,skipped,failed});
- });};
- const canRestyle=batch=>batch.items.some(item=>item.status==='imported'||item.status==='skipped-duplicate'&&getProject().pages.some(page=>page.id===item.duplicateOf?.pageId));
+  if(stillOpen()&&result?.input?.purpose==='restyle'&&readyForStyle(result))await onRestyle(result,batchSummary(result),usablePages(result));
+ }
+ function submitSelection(intent){
+  cacheSizing();
+  return guard(async(id,d,stillOpen)=>{
+   const selected=d.files.filter(f=>d.selected.has(f.id));if(!selected.length)throw new Error('请先选择要导入的图片');
+   const placement=importPlacement(d.sizing);
+   d.message='';status.textContent='';
+   d.progress={total:selected.length,done:0,phase:'扫描'};renderProgress(d);
+   progressBox.scrollIntoView({block:'nearest'});
+   await save(id);
+   d.batchInput??={operationId:d.operationId,sourceKind:d.sourceKind,entries:selected.map(({file,...entry})=>entry),...(placement?{placement}:{}),...(intent?{purpose:intent}:{})};
+   const started=await api(`/api/projects/${id}/image-import-batches`,d.batchInput);accept(id,started.project);
+   const byItem=new Map(selected.map(entry=>[entry.id,entry.file]));
+   retryFiles.set(started.batch.id,byItem);
+   await uploadItems(id,d,stillOpen,started.batch,started.batch.items.map(item=>({item,file:byItem.get(item.id)})));
+  });
+ }
+ submit.onclick=()=>submitSelection(guided?'restyle':undefined);
+ only.onclick=()=>submitSelection('import');
  function duplicateReason(batch,item,pages) {
   const original=item.duplicateOf;
   if(original.batchId===batch.id){
@@ -153,28 +195,52 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  }
  function renderOverview() {
   overview.replaceChildren();
-  const batches=state();overview.hidden=historyHeading.hidden=restyle&&!batches.length;
+  const batches=state();overview.hidden=historyHeading.hidden=!batches.length;
   for(const batch of [...batches].reverse()){
-   const card=el('section');card.className='card';card.append(el('h4',`${batch.sourceKind==='folder'?'文件夹':'多选文件'} · ${batch.items.length} 项 · ${new Date(batch.createdAt).toLocaleString()}`),el('p',`${batch.items.filter(i=>i.status==='imported').length} 项成功，${batch.items.filter(i=>i.status==='failed').length} 项失败，${batch.items.filter(i=>i.status==='pending').length} 项等待上传`));
+   const {success,skipped,failed}=batchSummary(batch),pageIds=guided?usablePages(batch):[];
+   const card=el('section');card.className='card';card.append(el('h4',`${batch.sourceKind==='folder'?'文件夹':'多选文件'} · ${batch.items.length} 项 · ${new Date(batch.createdAt).toLocaleString()}`),el('p',`${success} 项成功，${skipped} 项重复，${failed} 项需处理`));
+   if(guided&&failed&&!batch.input?.canvasIntake){
+    const retry=el('button','重试失败项','retry-all-'+batch.id);
+    const byItem=retryFiles.get(batch.id);
+    const missing=batch.items.filter(item=>['failed','pending'].includes(item.status));
+    const cached=missing.filter(item=>byItem?.has(item.id)).map(item=>({item,file:byItem.get(item.id)}));
+    const picker=el('input');picker.type='file';picker.accept=files.accept;picker.multiple=true;picker.hidden=true;
+    picker.onchange=()=>{
+     const chosen=Array.from(picker.files??[]);picker.value='';
+     const entries=missing.flatMap(item=>{
+      const matches=chosen.filter(file=>file.name===item.name);
+      return matches.length===1&&missing.filter(value=>value.name===item.name).length===1?[{item,file:matches[0]}]:[];
+     });
+     if(!entries.length){draft().message='请重新选择原文件名对应的失败项，或逐项选择替换文件。';renderSelection();return;}
+     return guard((id,d,stillOpen)=>uploadItems(id,d,stillOpen,batch,entries));
+    };
+    retry.className='primary';retry.disabled=draft().busy;
+    retry.onclick=()=>cached.length?guard((id,d,stillOpen)=>uploadItems(id,d,stillOpen,batch,cached)):picker.click();
+    card.append(retry,picker);
+   }
    if(batch.input?.canvasIntake&&onCanvasBatch){
     const open=el('button','打开聊天导入总览','canvas-'+batch.id);
     open.onclick=()=>{if(own(projectId))return onCanvasBatch(batch.operationId);};
     card.append(open);
    }
-   if(restyle?canRestyle(batch):batch.items.some(i=>i.status==='imported')){
-    const generate=el('button',restyle?'继续选择风格':'批量生图','generate-'+batch.id);
+   if(guided?pageIds.length&&batch.input?.purpose!=='import'&&!batch.input?.canvasIntake:success){
+    const generate=el('button',guided?`用这 ${pageIds.length} 页选风格`:'批量生图','generate-'+batch.id);
     generate.disabled=draft().busy;
-    generate.onclick=()=>{if(!generate.disabled&&own(projectId))return restyle?onRestyle(batch):onGenerate(batch.id,generate);};
+    generate.onclick=()=>{if(!generate.disabled&&own(projectId))return guided?onRestyle(batch,batchSummary(batch),usablePages(batch)):onGenerate(batch.id,generate);};
     card.append(generate);
    }
    const duplicates=el('section',null,'duplicates-'+batch.id);
-   const skipped=batch.items.filter(item=>item.status==='skipped-duplicate').length;
    if(skipped)duplicates.append(el('h5',`已跳过重复 · ${skipped} 项`));
    for(const item of ordered(batch.items)){
     const row=el('article');row.className='batch-import-item';row.append(el('strong',item.name),el('p',`来源：${item.relativePath}`));
     if(item.status==='skipped-duplicate'){
      row.id='batch-import-duplicate-'+item.id;
-     row.append(el('p',duplicateReason(batch,item,getProject().pages)));duplicates.append(row);
+     row.append(el('p',duplicateReason(batch,item,getProject().pages)));
+     if(guided&&getProject().pages.some(page=>page.id===item.duplicateOf.pageId)){
+      const open=el('button','打开复用界面','page-'+item.id);
+      open.onclick=()=>{onPage(item.duplicateOf.pageId);onBack();};row.append(open);
+     }
+     duplicates.append(row);
      continue;
     }
     row.append(el('p',item.status==='imported'?`已导入并保存 · ${item.source.width} × ${item.source.height}`:item.status==='failed'?`导入失败：${item.error}`:'等待上传，可重新选择该文件继续'));
@@ -188,7 +254,8 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
      const detail=el('details');detail.append(el('summary','查看原文件与工作副本来源'),el('p',`原文件 SHA-256：${item.source.sha256}`),el('p',`PNG 工作副本 SHA-256：${item.working.sha256}；来源 SHA-256：${item.working.sourceSha256}`));row.append(preview,source,open,detail);
     }else if(!batch.input?.canvasIntake){
      const replacement=el('input',null,'retry-'+item.id);replacement.type='file';replacement.accept=files.accept;replacement.disabled=draft().busy;
-     replacement.onchange=()=>{const file=replacement.files?.[0];if(!file)return;return guard(async(id,d)=>{
+     replacement.onchange=()=>{const file=replacement.files?.[0];if(!file)return;return guard(async(id,d,stillOpen)=>{
+      if(guided){retryFiles.get(batch.id)?.set(item.id,file);return uploadItems(id,d,stillOpen,batch,[{item,file}]);}
       const result=await importItem(id,batch,item,file);
       if(result.item.status==='skipped-duplicate')d.message=`${item.name} 已跳过重复。${duplicateReason(result.batch,result.item,result.project.pages)}`;
       else d.message=result.item.status==='imported'?`${item.name} 已导入并保存`:`${item.name} 导入失败：${result.item.error}`;
@@ -203,14 +270,17 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  }
  if(onDependencies){decoder.textContent='图片与组件依赖设置';decoder.onclick=onDependencies;}else decoder.onclick=()=>guard(async(id,d)=>{d.message='正在准备图片解码依赖…';status.textContent=d.message;const result=await api(`/api/projects/${id}/image-import-decoder`,{});d.message=result.ready?'图片解码依赖已就绪，可以重试 JPEG/WebP 导入':result.error;});
  return {async open(options={}){
-  projectId=getProject().id;restyle=options.restyle===true;
-  heading.textContent=restyle?'选择待换风格的界面文件夹':'批量导入界面图片';
-  intro.textContent=restyle?'支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。':'多选文件或选择文件夹。每张新图建立独立界面，遇到内容完全相同的文件或现有界面的原图时会跳过。支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。';
-  fileField.hidden=folderField.hidden=decoder.hidden=restyle;chooseFolder.hidden=recursiveField.hidden=!restyle;
-  submit.textContent=restyle?'确认界面并选择风格':'导入所选图片 · 一图一界面';
+  projectId=getProject().id;guided=options.materials===true;purpose=options.purpose;
+  heading.textContent=guided?'选择素材':'批量导入界面图片';
+  intro.textContent=guided?'支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。':'多选文件或选择文件夹。每张新图建立独立界面，遇到内容完全相同的文件或现有界面的原图时会跳过。支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。';
+  fileField.hidden=folderField.hidden=decoder.hidden=guided;
+  chooseFolder.hidden=chooseSingle.hidden=chooseFiles.hidden=!guided;
+  choosePaths.hidden=!guided||!onPaths;
+  files.multiple=true;
+  submit.textContent=guided?'导入并选风格':'导入所选图片 · 一图一界面';
   sort.value=localStorage.getItem('layerscene-batch-import-sort-'+projectId)??'created';
   renderSelection();renderOverview();const id=projectId;
-  if(restyle){root.remove();dialog.append(root);dialog.showModal();chooseFolder.focus();}
+  if(guided){root.remove();dialog.append(root);dialog.showModal();chooseFolder.focus();}
   try{const result=await api(`/api/projects/${id}/image-import-batches`);if(own(id)){acceptProject({...getProject(),imageImport:result});renderOverview();}}
   catch(error){if(own(id)){draft().message=error.message;renderSelection();}}
  },close(){if(root.parentElement===dialog){dialog.close();root.remove();panelParent.append(root);}}};

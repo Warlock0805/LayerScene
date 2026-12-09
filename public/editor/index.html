@@ -27,7 +27,7 @@
     <nav id="workflow-navigation" aria-label="主工作区"><button id="visual-button" aria-label="界面设计" disabled>界面设计</button><button id="generation-button" aria-label="组件制作" disabled>组件制作</button></nav>
     <nav id="workspace-context-tools" aria-label="当前画布工具"><button id="reference-button" aria-label="组件分析" disabled>组件分析</button><button id="style-button" aria-label="风格管理" disabled>风格</button><button id="assets-button" aria-label="素材管理" disabled>素材与参考</button><button id="task-recovery-button" aria-label="任务记录" disabled>任务记录</button><button id="batch-tasks-button" type="button" aria-controls="batch-task-management">批量任务</button><button id="workspace-chat" type="button" hidden>组件制作聊天</button></nav>
 
-    <button id="project-restyle-button" type="button" aria-expanded="false">更换界面风格</button><button id="batch-import-button" aria-expanded="false">批量导入为新界面</button>
+    <button id="project-restyle-button" type="button" aria-expanded="false">选择素材</button><button id="batch-import-button" aria-expanded="false">批量导入为新界面</button>
     <section id="page-source-tools" aria-label="当前界面图片"><span id="page-source-summary"></span>
       <button id="canvas-component-observations" type="button" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
       <button id="project-adaptation-button" type="button" aria-expanded="false" aria-controls="project-adaptation">画幅与安全区</button>
@@ -41,7 +41,6 @@
     </section>
     <details id="canvas-restyle" hidden><summary>界面换风格候选</summary><button id="canvas-restyle-refresh" type="button">刷新候选</button><p id="canvas-restyle-feedback" role="status"></p><div id="canvas-restyle-candidates"></div></details>
     <button id="canvas-batch-button" type="button" hidden>图片导入批次</button>
-    <button id="canvas-materials-import" type="button" hidden>从本机路径导入</button>
     <button id="project-batch-attachment-open" type="button" aria-haspopup="dialog">接回旧批次</button>
     <button id="canvas-skill-results-button" type="button" hidden>已有 skill 成果</button>
     <button id="canvas-component-batches-button" type="button" hidden>组件批次</button>
@@ -119,11 +118,12 @@
    <label id="canvas-batch-source-files">图片绝对路径（每行一张）<textarea id="canvas-batch-source-paths" rows="3"></textarea></label>
    <label id="canvas-batch-source-state" hidden>这些图片的业务状态（可选）<input id="canvas-batch-source-business-state" type="text" maxlength="120"></label>
    <label id="canvas-batch-source-folder" hidden>目录绝对路径<input id="canvas-batch-source-directory" type="text"></label>
-   <label id="canvas-batch-source-recurse" hidden><input id="canvas-batch-source-recursive" type="checkbox">包含子目录</label>
+   <label id="canvas-batch-source-recurse" class="batch-import-checkbox" hidden><input id="canvas-batch-source-recursive" type="checkbox"><span>同时导入子目录</span></label>
    <button id="canvas-batch-prepare" class="primary" type="submit">核对导入范围</button>
   </form>
   <p id="canvas-batch-scope"></p>
   <p id="canvas-batch-summary"></p>
+  <label id="canvas-batch-confirm-recurse" class="batch-import-checkbox" hidden><input id="canvas-batch-confirm-recursive" type="checkbox"><span>同时导入子目录</span></label>
   <p id="canvas-batch-feedback" role="status"></p>
   <label id="canvas-batch-folder-ranges" hidden>素材目录导入记录<select id="canvas-batch-folder-history"></select></label>
   <section id="canvas-batch-relocation" aria-label="素材目录迁移" hidden>
@@ -154,7 +154,7 @@
    <p id="canvas-batch-export-directory" hidden></p>
    <button id="canvas-batch-export-open" type="button" hidden>打开交付目录</button>
   </section>
-  <div class="modal-actions"><button id="canvas-batch-close" type="button">返回画布</button><button id="canvas-batch-start" class="primary" type="button" hidden>开始导入</button></div>
+  <div class="modal-actions"><button id="canvas-batch-close" type="button">返回画布</button><button id="canvas-batch-only" class="primary" type="button" hidden>导入并选风格</button><button id="canvas-batch-retry-all" class="primary" type="button" hidden>重试失败项</button><button id="canvas-batch-continue-style" type="button" hidden>选择风格</button><button id="canvas-batch-start" type="button" hidden>仅导入</button></div>
  </section>
 </div>
 <div id="canvas-component-batches" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="canvas-component-batches-title" hidden>

@@ -19,7 +19,7 @@ const batchWorkflowVersion=2;
 const styleBasisFor=input=>digest({savedStyle:input.savedStyle?.digest??null,style:input.creationControls?.style,
  references:(input.referenceBindings??[]).filter(binding=>binding.purpose==='style').map(binding=>[binding.reference.sha256,binding.scope,binding.notes]),
  primary:(input.referenceResolutions??[]).filter(binding=>binding.purpose==='style')});
-const fields=new Set(['width','height','detailTarget','preservation','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','scope','maxCalls','stopCondition']);
+const fields=new Set(['width','height','detailTarget','preservation','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','expectedSavedStyleDigest','scope','maxCalls','stopCondition']);
 export function createBatchVisualCreation(service,visual,planning,canEndWaiting,styleSkillDirectory) {
  const operations=new Map();
  const fail=(message,status=400)=>{throw service.editError(message,status);};

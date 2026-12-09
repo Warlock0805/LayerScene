@@ -23,17 +23,57 @@
   min-height: 0;
 }
 
+.image-version-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.image-version-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 8px;
+  border-bottom: 1px solid #3b4661;
+  background: #20283a;
+}
+
+.image-version-toolbar button {
+  padding: 4px 7px;
+  min-height: 32px;
+}
+
+#image-version-zoom-value {
+  min-width: 40px;
+  text-align: center;
+  color: #b7c2df;
+  font-size: 12px;
+}
+
 #image-version-viewport {
+  position: relative;
   flex: 1;
   min-width: 0;
-  overflow: auto;
-  background: radial-gradient(circle, #414b65 1px, transparent 1px) 0 0 / 20px 20px;
+  min-height: 0;
+  overflow: clip;
+  touch-action: none;
+  cursor: grab;
+  background: radial-gradient(circle, #414b65 1px, transparent 1px);
+}
+
+#image-version-viewport[data-dragging="true"],
+#image-version-viewport[data-dragging="true"] .image-version-node {
+  cursor: grabbing;
+  user-select: none;
 }
 
 #image-version-nodes {
-  position: relative;
-  min-width: 100%;
-  min-height: 100%;
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: 0 0;
 }
 
 .image-version-node {
@@ -45,12 +85,21 @@
   height: 172px;
   padding: 8px;
   text-align: left;
+  cursor: grab;
+}
+
+.image-version-branch-toggle {
+  position: absolute;
+  padding: 2px 5px;
+  font-size: 11px;
+  touch-action: manipulation;
 }
 
 .image-version-links {
   position: absolute;
   inset: 0 auto auto 0;
   pointer-events: none;
+  overflow: visible;
 }
 
 .image-version-edge {
@@ -101,6 +150,7 @@
   border: 1px solid #34405a;
   border-radius: 8px;
   background: #1b2130;
+  cursor: default;
 }
 
 #image-version-empty p {

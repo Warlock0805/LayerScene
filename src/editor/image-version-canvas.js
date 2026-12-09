@@ -58,5 +58,31 @@ export function imageVersionCanvas(project,pageId){
    node.parent={nodeId:parent.id,versionId:parent.versionId,sha256:parent.preview.sha256};
   }
  }
- return {nodes:[...nodes.values()],currentOriginalId,adoptedNodeId};
+ return {nodes:[...nodes.values()],currentOriginalId,adoptedNodeId,
+  layout:project.imageVersionLayouts?.[pageId]??{}};
+}
+
+export function saveImageVersionLayout(service,projectId,pageId,input){
+ return service.protectHistoryDuring(projectId,async()=>{
+  const project=await service.open(projectId,{onlyIfClosed:true});
+  service.pageFor(project,pageId);
+  const {nodeId,position,collapsed}=input??{};
+  if(!imageVersionCanvas(project,pageId).nodes.some(node=>node.id===nodeId)){
+   throw service.editError('图版已不可用，请刷新画布后重试',404);
+  }
+  const changes={};
+  if(position!==undefined){
+   if(!position||![position.x,position.y].every(value=>Number.isFinite(value)&&Math.abs(value)<=1000000)){
+    throw service.editError('图版位置无效');
+   }
+   changes.position={x:position.x,y:position.y};
+  }
+  if(collapsed!==undefined){
+   if(typeof collapsed!=='boolean')throw service.editError('图版折叠状态无效');
+   changes.collapsed=collapsed;
+  }
+  if(!Object.keys(changes).length)throw service.editError('缺少图版排列修改');
+  const saved=await service.save(projectId,{imageVersionLayout:{pageId,nodeId,changes}},project.revision);
+  return {node:saved.imageVersionLayouts[pageId][nodeId]};
+ });
 }

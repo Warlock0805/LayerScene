@@ -11,7 +11,7 @@ import {placePageSource,uploadPageSourceLayer} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
-import {imageVersionCanvas} from './image-version-canvas.js';
+import {imageVersionCanvas,saveImageVersionLayout} from './image-version-canvas.js';
 import { batchVisualRepairIssues, batchVisualRepairPolicy, belongsToCurrentVersion, canvasReviewHasUnconfirmedRequirements, componentPageItems, pageDraft, pausedBatchVisualApproval, visualCanvasReviewPending, visualDispatchWaitExpired, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { assertExistingAssetsScope } from './existing-assets-scope.js';
 import { assertBatchAuthorization } from './batch-authorization.js';
@@ -1940,6 +1940,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,pageId?await projectDelivery.page(id,pageId):await projectDelivery.review(id));
         }
         if(req.method==='POST')return send(200,await projectDelivery[action??'deliver'](id,body));
+      }
+      const imageVersionLayoutRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/layout$/);
+      if(imageVersionLayoutRoute&&req.method==='POST'){
+        const [,projectId,pageId]=imageVersionLayoutRoute;
+        return send(200,await saveImageVersionLayout(service,projectId,pageId,body));
       }
       const imageVersionCanvasRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas$/);
       if(imageVersionCanvasRoute&&req.method==='GET'){

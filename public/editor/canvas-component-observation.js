@@ -413,7 +413,10 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
  let productionScope,productionRuns=[],reviewedMembers=[],restoration,productionReading,productionUpdating=false,reviewReadAt=0;
  const query=()=>address.searchParams;
  const getSource=()=>state?.sources.find(source=>source.id===(query().get('componentSource')??state.defaultSourceId));
- const getList=source=>source?.lists.find(list=>list.id===query().get('componentRevision'))??source?.lists.at(-1);
+ const getList=source=>{
+  const revision=query().get('componentRevision')??(!query().has('componentSource')?state?.defaultComponentRevision:null);
+  return source?.lists.find(list=>list.id===revision)??source?.lists.at(-1);
+ };
  const imageVersion=()=>{
   const nodeId=query().get('componentNode'),versionId=query().get('componentNodeVersion');
   return nodeId&&versionId?{nodeId,versionId}:null;

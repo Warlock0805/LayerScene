@@ -68,7 +68,17 @@ export function sourceVersions(project,pageId){
   const asset=project.versions.find(item=>item.id===id&&item.sha256===sha256);
   if(asset)add({...asset,file:'assets/'+id+'.png'},'original',name);
  }
- const defaultSourceId=sources.find(item=>item.kind==='selected-visual')?.id??originalSourceId;
+ const adoptions=project.pages.find(page=>page.id===pageId)?.imageVersionCanvas?.adoptions??[];
+ for(const adoption of adoptions){
+  const {componentSource:source}=adoption;
+  if(source?.file&&/^image-version-canvas\/evidence\/[a-f0-9]{64}\.(png|jpg|webp)$/.test(source.file)&&
+   !sources.some(item=>item.id===source.versionId)){
+   const {versionId:id,name,sha256,width,height,file}=source;
+   sources.push({id,name,sha256,width,height,file,kind:adoption.kind});
+  }
+ }
+ const defaultSourceId=adoptions.at(-1)?.componentSource?.versionId??
+  sources.find(item=>item.kind==='selected-visual')?.id??originalSourceId;
  return {sources,defaultSourceId,originalSourceId};
 }
 
@@ -366,7 +376,8 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    const {project,page,sources,defaultSourceId,unchanged}=await scope(input,true);
    const projectRevision=project.revision;
    if(unchanged)return {unchanged,projectRevision};
-   return {projectRevision,defaultSourceId,sources:await Promise.all(sources.map(async source=>{
+   const defaultComponentRevision=page.imageVersionCanvas?.adoptions?.at(-1)?.componentSource?.listId;
+   return {projectRevision,defaultSourceId,...(defaultComponentRevision?{defaultComponentRevision}:{}),sources:await Promise.all(sources.map(async source=>{
     const records=listState(project,page.id,source);
     const moved=source.originalExternal&&source.external&&records.some(record=>!samePath(dirname(record.listPath),dirname(source.external)));
     const filePath=moved&&await sourceInput(project,page.id,source).catch(()=>null);
@@ -387,8 +398,9 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    const {project,page,source}=await scope(input);
    if(!source)throw invalid('当前界面暂无可观察图片，请设置原图或明确选择视觉稿',404);
    const records=listState(project,page.id,source),latest=records.at(-1)??null;
-   const selected=input.componentRevision?records.find(record=>record.id===input.componentRevision):latest;
-   if(input.componentRevision&&!selected)throw invalid('这份清单修订不属于所选图片版本',409);
+   const revision=input.componentRevision??(!input.sourceVersionId?page.imageVersionCanvas?.adoptions?.at(-1)?.componentSource?.listId:null);
+   const selected=revision?records.find(record=>record.id===revision):latest;
+   if(revision&&!selected)throw invalid('这份清单修订不属于所选图片版本',409);
    const component=selected?.rows.find(row=>row.id===input.componentId)??null;
    if(input.componentId&&!component)throw invalid('选中组件已变化，请核对画布中的具体清单和成员',409);
    const filePath=await sourceInput(project,page.id,source,requested);

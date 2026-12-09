@@ -408,6 +408,14 @@
             <button id="image-version-locate-original" type="button" disabled>定位原图</button>
             <button id="image-version-locate-adopted" type="button" disabled>定位采用版</button>
           </div>
+          <div class="image-version-toolbar" id="image-version-adoption" hidden>
+            <span id="image-version-adoption-summary" role="status" tabindex="-1"></span>
+            <button id="image-version-adopted-components" type="button" hidden>采用版的组件</button>
+            <a id="image-version-adopted-list" class="button" hidden download="定稿(组件列表).md">组件清单</a>
+            <button id="image-version-adaptation" type="button" aria-controls="project-adaptation" hidden>检查画幅</button>
+            <button id="image-version-delivery" type="button" aria-controls="project-delivery">美术与程序交付</button>
+            <button id="image-version-delivery-receipts" type="button" aria-controls="project-delivery" hidden>查看交付回执</button>
+          </div>
           <div id="image-version-viewport" aria-label="图版节点" tabindex="0">
             <div id="image-version-nodes"></div>
             <div id="image-version-empty" hidden><p>为这个界面设置原图，开始图版创作。</p><button id="image-version-set-source" type="button">设置原图</button></div>

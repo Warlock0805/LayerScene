@@ -24,6 +24,7 @@ export function createProjectRestorationArt(service,{saved,frozen,lookup,directo
   return service.candidateOperation(id,async()=>{
    const {project,current,version,needsSave,createdAt}=await lookup(id,pageId,versionId);
    const selected=version.layout.layers.find(layer=>layer.id===instanceId&&layer.type==='image');
+   if(version.imageVersion)throw error('请从图版画布打开此分层节点后编辑。');
    if(needsSave||versionId!==current.id||!selected)throw error('请保存当前还原稿，再重新选择图片图层。');
    const {width,height,alphaBounds}=source,after={width,height,alphaBounds};
    const candidateId=randomUUID(),comparisons=[],references=[];
@@ -76,7 +77,7 @@ export function createProjectRestorationArt(service,{saved,frozen,lookup,directo
    const versions=new Map(),pages=[];
    for(const [targetPageId,rows] of Map.groupBy(references,reference=>reference.pageId)){
     const {page,version,needsSave}=await saved(id,targetPageId);
-    if(needsSave||rows.some(row=>row.restorationVersionId!==version.id))
+    if(needsSave||version.imageVersion||rows.some(row=>row.restorationVersionId!==version.id))
      throw error('「'+page.name+'」的还原保存版已变化，请重新对照。');
     const selected=new Map(rows.map(row=>[row.instanceId,row]));
     const instances=page.instances.map(instance=>{

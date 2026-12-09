@@ -88,7 +88,12 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
     }catch(error){report(error.message,true);}
     finally{showComparison.disabled=false;}
    });
-   if(!isCurrent){showVersion.disabled=state.needsSave;toolbar.append(showComparison,showVersion);}
+   if(!isCurrent){
+    toolbar.append(showComparison);
+    if(!snapshot.version.imageVersion&&!state.versions.find(version=>version.id===state.currentVersionId)?.imageVersion){
+     showVersion.disabled=state.needsSave;toolbar.append(showVersion);
+    }
+   }
    const impactTitles={restoration:'还原稿',adaptation:'三画幅适配',delivery:'正式交付'};
    if(state.impacts.length){
     const affected=element('details');
@@ -142,7 +147,7 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
     }catch(error){report(error.message,true);}
     finally{working=false;confirm.disabled=!proof||blocked;claim.disabled=false;}
    }
-   if(isCurrent&&!state.needsSave){
+   if(isCurrent&&!state.needsSave&&!snapshot.version.imageVersion){
     const artRequest=(path,input)=>request(path,input?.selected?{...input,selected:input.selected.map(({itemId,instanceId})=>({pageId:itemId,instanceId}))}:input);
     const art=createArtRevisionPanel({page:{itemId:page.id,currentVersionId:selectedId},snapshot,route:route+'/art-revisions',
      request:artRequest,element,updated:async ({project})=>{

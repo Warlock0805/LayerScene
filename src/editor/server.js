@@ -122,8 +122,6 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const projectBatchAttachments=createProjectBatchAttachments(service,batchWorkbench,batchWorkbenchResume,workbenchLayout);
   const workbenchArtDelivery=createBatchWorkbenchArtDelivery(service,batchWorkbench,workbenchLayout);
   const workbenchAdaptation=createBatchWorkbenchAdaptation(service,batchWorkbench,workbenchLayout);
-  const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations:canvasComponents});
-  service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
   async function readImageVersionArchive(path){
     const resume=path?.match(/^\/api\/batch-workbench\/([^/]+)\/resume\/([^/]+)\/image$/);
     if(resume)return batchWorkbenchResume.artifact(resume[1],resume[2],'visual');
@@ -132,6 +130,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     return null;
   }
   const layeredImageVersions=createLayeredImageVersions(service,{workbenchLayout,observations:canvasComponents,readArchive:readImageVersionArchive});
+  const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations:canvasComponents,layeredImageVersions});
+  service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
   const imageVersionEdits=createImageVersionEdits(service,{
     readArchive:readImageVersionArchive,readLayered:readLayeredImageVersionPng,
     regionalEdit:{freeze:({region},source)=>freezePixelRectangle(region,source),compose:composePngRegion},
@@ -2016,7 +2016,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         releaseMutation=await beginMutation();
         return send(200,await layeredImageVersions.asset(...versionAssetRoute.slice(1)),'image/png');
       }
-      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|save|branch|preview|preview-info|thumbnail)$/);
+      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|save|branch|preview|preview-info|thumbnail|adopt|component-list)$/);
       if(imageVersionLayeredRoute){
         const [,projectId,pageId,nodeId,versionId,action]=imageVersionLayeredRoute;
         const ref={projectId,pageId,nodeId,versionId};
@@ -2024,9 +2024,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           releaseMutation=await beginMutation();
           if(action==='preview-info')return send(200,await layeredImageVersions.previewInfo(ref));
           if(action==='layers')return send(200,await layeredImageVersions.layers(ref));
+          if(action==='component-list')return send(200,await layeredImageVersions.componentList(ref),'text/markdown; charset=utf-8');
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail'),'image/png');
         }
         if(req.method==='POST'){
+          if(action==='adopt')return send(200,await layeredImageVersions.adopt(ref));
           if(action==='save'||action==='branch')return send(200,await layeredImageVersions.save(ref,body,action==='branch'));
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail',body));
         }

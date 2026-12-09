@@ -73,13 +73,13 @@ async function waitForPair(browser){
  })))()`);
 }
 
-async function renderedCorners(browser){
+async function comparisonPixels(browser,background){
  const presentation=await browser.evaluate(`(()=>{
   const dialog=document.getElementById('${compareId('dialog')}');
   const frame=dialog.getBoundingClientRect();
   return {
-   fullscreen:document.fullscreenElement===document.documentElement?'原生全屏':
-    document.fullscreenElement?'意外全屏元素':'铺满视口',
+   fullscreen:document.fullscreenElement!==null,
+   backdrop:getComputedStyle(dialog,'::backdrop').backgroundColor,
    fillsViewport:Math.abs(frame.left)<1&&Math.abs(frame.top)<1&&
     Math.abs(frame.width-innerWidth)<1&&Math.abs(frame.height-innerHeight)<1,
    points:${JSON.stringify(sides)}.map(side=>{
@@ -91,29 +91,45 @@ async function renderedCorners(browser){
     const width=160*scale,height=90*scale;
     const x=bounds.x+left+(bounds.width-left-right-width)/2;
     const y=bounds.y+top+(bounds.height-top-bottom-height)/2;
-    return [[x+3,y+3],[x+width-4,y+3],[x+3,y+height-4],[x+width-4,y+height-4],[x+width/2,y-3]];
+    return [[x+3,y+3],[x+width-4,y+3],[x+3,y+height-4],[x+width-4,y+height-4],
+     [x+width/2,y-3],[x+width/2,y+height/2]];
    })
   };
  })()`);
  assert.ok(presentation.fillsViewport,'对比弹窗应撑满当前视口');
- assert.notEqual(presentation.fullscreen,'意外全屏元素');
+ assert.equal(presentation.fullscreen,false,'打开对比时浏览器应留在网页视口内');
  const {data}=await browser.call('Page.captureScreenshot',{format:'png'});
- const pixels=await browser.evaluate(`(async()=>{
-  const bitmap=new Image();
-  bitmap.src='data:image/png;base64,'+${JSON.stringify(data)};
-  await bitmap.decode();
+ return browser.evaluate(`(async()=>{
   const canvas=document.createElement('canvas');
-  canvas.width=bitmap.naturalWidth;
-  canvas.height=bitmap.naturalHeight;
   const context=canvas.getContext('2d');
-  context.drawImage(bitmap,0,0);
-  return ${JSON.stringify(presentation.points)}.map(points=>points.map(([x,y])=>
-   Array.from(context.getImageData(Math.floor(x),Math.floor(y),1,1).data)));
+  const points=${JSON.stringify(presentation.points)};
+  async function screenshotPixels(data){
+   const bitmap=new Image();
+   bitmap.src='data:image/png;base64,'+data;
+   await bitmap.decode();
+   canvas.width=bitmap.naturalWidth;
+   canvas.height=bitmap.naturalHeight;
+   context.drawImage(bitmap,0,0);
+   return points.map(samples=>samples.map(([x,y])=>
+    Array.from(context.getImageData(Math.floor(x),Math.floor(y),1,1).data)));
+  }
+  const before=await screenshotPixels(${JSON.stringify(background)});
+  const after=await screenshotPixels(${JSON.stringify(data)});
+  canvas.width=canvas.height=1;
+  context.fillStyle=${JSON.stringify(presentation.backdrop)};
+  context.fillRect(0,0,1,1);
+  return {before,after,backdrop:Array.from(context.getImageData(0,0,1,1).data)};
  })()`);
- return {mode:presentation.fullscreen,pixels};
 }
 
-test('隔离 Edge 全屏比较两张分层保存版并在独立资料目录接续同组图片',browserTestOptions,async t=>{
+function assertBackdropPixel(background,pixel,backdrop){
+ const alpha=backdrop[3]/255;
+ const expected=background.slice(0,3).map((channel,index)=>Math.round(channel*(1-alpha)+backdrop[index]*alpha));
+ assert.ok(pixel.slice(0,3).every((channel,index)=>Math.abs(channel-expected[index])<=2),
+  '截图应透出遮罩后的画布像素。期望 '+expected+'，实际 '+pixel.slice(0,3));
+}
+
+test('隔离 Edge 在网页内半透明对比两张分层保存版并独立接续同组图片',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-comparison-edge-'));
  const launches=[],browsers=[];
  let server;
@@ -156,15 +172,27 @@ test('隔离 Edge 全屏比较两张分层保存版并在独立资料目录接�
  const projectPath='/api/projects/'+projectId,pageId=page.id;
  const graphPath=projectPath+'/pages/'+pageId+'/image-version-canvas';
  await request(projectPath+'/onboarding',{deferred:true});
- async function layeredBranch(name,color,canvasAction){
-  const png=solidPng(160,90,color).toString('base64');
+ async function layeredBranch(name,color,canvasAction,{transparentCenter=false}={}){
+  let png=solidPng(160,90,color).toString('base64');
+  if(transparentCenter)png=await main.evaluate(`(async()=>{
+   const image=new Image();
+   image.src='data:image/png;base64,'+${JSON.stringify(png)};
+   await image.decode();
+   const canvas=document.createElement('canvas');
+   canvas.width=160;
+   canvas.height=90;
+   const context=canvas.getContext('2d');
+   context.drawImage(image,0,0);
+   context.clearRect(68,33,24,24);
+   return canvas.toDataURL('image/png').split(',')[1];
+  })()`);
   const {referenceId}=await request(projectPath+'/references',{pageId,name,png,canvasAction,role:'structure'});
   const version=graphPath+'/nodes/'+referenceId+'/versions/'+referenceId;
   const {layout}=await request(version+'/layers');
   const {node}=await request(version+'/branch',{operationId:randomUUID(),layers:layout.layers});
   return node;
  }
- const left=await layeredBranch('左侧底图.png',71,'append');
+ const left=await layeredBranch('左侧底图.png',71,'append',{transparentCenter:true});
  const right=await layeredBranch('右侧底图.png',123,'replace');
  const card=node=>'image-version-node-'+node.id;
 
@@ -180,19 +208,23 @@ test('隔离 Edge 全屏比较两张分层保存版并在独立资料目录接�
  await main.wait(`!${byId(compareId('choose'))}.hidden`);
  await press(main,'image-version-zoom-out');
  assert.notEqual(await canvasTransform(),initialPosition);
+ await main.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:2,y:2});
+ const {data:background}=await main.call('Page.captureScreenshot',{format:'png'});
  await press(main,card(right));
 
  const firstPair=await waitForPair(main);
  assert.deepEqual(firstPair.map(entry=>entry.version),['图版 '+left.versionId,'图版 '+right.versionId]);
  assert.ok(firstPair.every(entry=>entry.length>0));
  assert.notEqual(firstPair[0].sha256,firstPair[1].sha256);
- const {mode,pixels}=await renderedCorners(main);
- t.diagnostic('首个独立网页的对比呈现：'+mode);
+ const {before,after,backdrop}=await comparisonPixels(main,background);
+ assert.ok(backdrop[3]>0&&backdrop[3]<255,'遮罩应为半透明');
  for(const [index,gray] of [71,123].entries()){
   const fill=[gray,gray,gray,255];
-  assert.deepEqual(pixels[index].slice(0,4),Array(4).fill(fill),'四角像素均应在首屏显示');
-  assert.notDeepEqual(pixels[index][4],fill,'适合窗口时应保留画幅外的空间');
+  assert.deepEqual(after[index].slice(0,4),Array(4).fill(fill),'四角像素均应清晰完整显示');
+  assertBackdropPixel(before[index][4],after[index][4],backdrop);
  }
+ assertBackdropPixel(before[0][5],after[0][5],backdrop);
+ assert.deepEqual(after[1][5],[123,123,123,255],'不透明图片继续按原像素绘制');
 
  const linked=()=>main.evaluate(`${byId(compareId('linked'))}.getAttribute('aria-pressed')`);
  const scales=()=>main.evaluate(`${JSON.stringify(sides)}.map(side=>

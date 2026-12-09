@@ -29,8 +29,12 @@
   margin: 0;
   padding: 0;
   border: 0;
-  background: #111622;
+  background: transparent;
   color: #e5eaf5;
+}
+
+#image-version-compare-dialog::backdrop {
+  background: rgb(9 13 24 / 60%);
 }
 
 #image-version-compare-toolbar {
@@ -74,10 +78,8 @@
 #image-version-compare-images {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
   flex: 1;
   min-height: 0;
-  background: #404967;
 }
 
 .image-version-compare-pane {
@@ -85,7 +87,10 @@
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  background: #151b29;
+}
+
+.image-version-compare-pane + .image-version-compare-pane {
+  border-left: 1px solid #404967;
 }
 
 .image-version-compare-heading {
@@ -95,6 +100,7 @@
   gap: 3px 6px;
   padding: 8px;
   border-bottom: 1px solid #3a445f;
+  background: rgb(32 40 58 / 85%);
 }
 
 .image-version-compare-heading h3 {

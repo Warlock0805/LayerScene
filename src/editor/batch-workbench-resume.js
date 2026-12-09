@@ -436,7 +436,8 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    if(!entry||entry.kind!==kind)throw fail('该成果不在此批次的登记范围。',404);
    const visual=kind==='visual',result=await file(entry.backupPath??entry.artifact.path,visual?imageLimit:textLimit);
    if(result.file.sha256!==entry.artifact.sha256)throw fail('登记成果的原文件已变化。',409);
-   return {bytes:result.bytes,mime:visual?entry.artifact.mime:'text/plain; charset=utf-8'};
+   return {bytes:result.bytes,...(visual?{mime:entry.artifact.mime,width:entry.artifact.width,height:entry.artifact.height,
+    filePath:result.file.path}:{mime:'text/plain; charset=utf-8'})};
   }
  };
 }

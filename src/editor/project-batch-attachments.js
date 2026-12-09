@@ -160,7 +160,7 @@ export function createProjectBatchAttachments(service,workbench,resume,layouts){
   });
  }
 
- async function copyLayout(project,{pageId,batchId,itemId,versionId,fingerprint,versionKey=versionId}){
+ async function copyLayout(project,{pageId,batchId,itemId,versionId,fingerprint,versionKey=versionId,detached=false}){
   const {version:frozen,assetBytes}=await layouts.readEditableVersion(batchId,itemId,versionId);
   const {width,height,layers,groups}=frozen.layout;
   if(frozen.fingerprint!==fingerprint||![width,height].every(value=>Number.isInteger(value)&&value>=1&&value<=8192))
@@ -189,7 +189,7 @@ export function createProjectBatchAttachments(service,workbench,resume,layouts){
    if(existing&&(existing.sha256!==sha256||existing.componentId!==componentId||project.libraryTrash?.includes(versionId)))
     throw error('工程已有另一项占用此 PNG 版本，请核对工程素材。');
    if(!files.has(versionId)){
-    files.set(versionId,bytes);
+    files.set(versionId,{bytes,sha256,versionId,componentId});
     if(!existing){
      if(!project.components.some(component=>component.id===componentId)&&!components.some(component=>component.id===componentId))
       components.push({id:componentId,name:layer.name});
@@ -199,9 +199,9 @@ export function createProjectBatchAttachments(service,workbench,resume,layouts){
    }
    return {...placed,componentId,versionId};
   });
-  for(const [id,bytes] of files)await storeVerifiedProjectFile(service,directory,id+'.png',bytes);
+  if(!detached)for(const {versionId,bytes} of files.values())await storeVerifiedProjectFile(service,directory,versionId+'.png',bytes);
   return {layout:{width,height,instances,groups:groups.map(group=>({...group,id:layerId(group.id)})),canvasSizeOverride:{width,height}},
-   components,versions};
+   components,versions,...(detached?{assets:[...files.values()]}:{})};
  }
 
  async function selectLayout(id,{pageId,batchId,itemId,versionId,revision}={}){

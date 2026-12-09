@@ -168,6 +168,8 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(value.savedStyleId){
    const style=validateOnly?await service.globalStyles.current(value.savedStyleId,id):await service.globalStyles.freeze(value.savedStyleId,id);
    if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择风格',409);
+   if(value.expectedSavedStyleDigest!==undefined&&value.expectedSavedStyleDigest!==(style.libraryDigest??style.digest))
+    fail('所选风格已更新，请重新预览并选择风格版本',409);
    body.savedStyleId=value.savedStyleId;body.savedStyle=style;
   }
   if(value.detailTarget?.sourceCandidateId){

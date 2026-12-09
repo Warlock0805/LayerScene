@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {adaptationConfiguration,buildAdaptationReview,changeAdaptationConfiguration} from './adaptation-layout.js';
 import {validId} from './canvas-sources.js';
 import {pngSize} from './png.js';
+import {checkedPageFonts} from './page-export.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const png='image/png';
@@ -109,7 +110,7 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
    return image;
   });
  }
- async function confirm(id,pageId,{versionId,reviewDigest,previews,legacyConfirmationId}){
+ async function confirm(id,pageId,{versionId,reviewDigest,previews,legacyConfirmationId,fonts}){
   return service.candidateOperation(id,async()=>{
    const checked=await scoped(id,pageId,versionId);
    liveVersion(checked);
@@ -118,7 +119,14 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
    if(review.reviewDigest!==reviewDigest)throw error('当前界面的适配规则已变化，请重新预览。');
    if(version.missing.length||review.viewports.some(viewport=>viewport.issues.length))
     throw error('仍有还原或适配项待处理，请定位图层完成复核。');
-   if(previous?.reviewDigest===reviewDigest)return visibleConfirmation(base,previous);
+   const observations=fonts===undefined?null:checkedPageFonts(service,version.layout,fonts);
+   if(previous?.reviewDigest===reviewDigest){
+    if(observations&&!previous.fonts){
+     previous.fonts=observations;
+     await save(id,pageId,document);
+    }
+    return visibleConfirmation(base,previous);
+   }
    let accepted;
    if(legacyConfirmationId!==undefined){
     if(legacy?.receipt.id!==legacyConfirmationId||!legacy.eligible||!legacy.matches(review))
@@ -134,7 +142,7 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
    if(current.needsSave||current.version.id!==versionId)throw error('确认期间还原稿已变化，请重新核对。');
    assertDependencies(pageId,current);
    const approved={...review,id:randomUUID(),confirmedAt:new Date().toISOString(),actor:'user',previews:accepted,
-    ...(legacyConfirmationId?{legacyConfirmation:legacy.receipt}:{})};
+    ...(legacyConfirmationId?{legacyConfirmation:legacy.receipt}:{}),...(observations?{fonts:observations}:{})};
    document.confirmations.push(approved);
    delete document.draft;
    await save(id,pageId,document);

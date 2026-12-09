@@ -1776,10 +1776,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname==='/api/canvas/single-image'&&req.method==='POST')return send(200,await importSingleCanvasImage(service,body));
       if(url.pathname==='/api/canvas/image-batches/prepare'&&req.method==='POST')return send(200,await canvasBatchImages.prepare(body));
-      const canvasBatchEntry=url.pathname.match(/^\/api\/canvas\/image-batches\/([^/]+)(?:\/(start|retry|relocate-preview|relocate))?$/);
+      const canvasBatchEntry=url.pathname.match(/^\/api\/canvas\/image-batches\/([^/]+)(?:\/(start|retry|progress|relocate-preview|relocate))?$/);
       if(canvasBatchEntry){
         const [,operationId,action]=canvasBatchEntry;
         if(!action&&req.method==='GET')return send(200,await canvasBatchImages.state({operationId,projectId:url.searchParams.get('projectId')}));
+        if(action==='progress'&&req.method==='GET')return send(200,canvasBatchImages.progress({operationId,projectId:url.searchParams.get('projectId')}));
+        if(action==='progress')return send(405,{error:'导入进度只支持读取'});
         if(action==='relocate-preview'&&req.method==='POST')return send(200,await canvasMaterialRelocation.preview({...body,operationId}));
         if(action==='relocate'&&req.method==='POST')return send(200,await canvasMaterialRelocation.relocate({...body,operationId}));
         if(action&&req.method==='POST')return send(200,await canvasBatchImages[action]({...body,operationId}));
@@ -1920,10 +1922,20 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET')return send(200,await projectScreenReview.read(screenReview[1],url.searchParams.get('batchId')));
         if(req.method==='POST')return send(200,await projectScreenReview.update(screenReview[1],body));
       }
+      const projectDeliveryReceipt=url.pathname.match(/^\/api\/projects\/([^/]+)\/delivery\/receipts(?:\/([^/]+))?$/);
+      if(projectDeliveryReceipt&&req.method==='GET'){
+        const [,id,deliveryId]=projectDeliveryReceipt;
+        return send(200,deliveryId?await projectDelivery.readReceipt(id,deliveryId,{details:true}):
+          await projectDelivery.receipts(id,url.searchParams.get('pageId')));
+      }
       const projectDeliveryRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/delivery(?:\/(open))?$/);
       if(projectDeliveryRoute){
         const [,id,action]=projectDeliveryRoute;
-        if(req.method==='GET'&&!action)return send(200,await projectDelivery.review(id));
+        if(req.method==='GET'&&!action){
+          releaseMutation=await beginMutation();
+          const pageId=url.searchParams.get('pageId');
+          return send(200,pageId?await projectDelivery.page(id,pageId):await projectDelivery.review(id));
+        }
         if(req.method==='POST')return send(200,await projectDelivery[action??'deliver'](id,body));
       }
       const projectRestorationRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/restoration(?:\/(select)|\/versions\/([^/]+)(?:\/assets\/([^/]+))?)?$/);
@@ -2028,8 +2040,24 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(recoveryRoute){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('编辑器连接已失效，请刷新后重试。',403);
         const id=recoveryRoute[1],p=service.current(id),bridges={visual:visualBridge,analysis:planningBridge,component:componentBridge};
-        const recoverySummary=async()=>{const current=service.current(id);return {...await taskRecovery(current,bridges,{service,drafts:(await pendingDrafts.list(id)).drafts,assemblies:(current.sceneAssembly?.batches??[]).map(b=>service.assemblyState(id,b.id))}),analysisTasks:await projectDialogue.taskStates(id)};};
-        if(req.method==='GET'&&recoveryRoute[2]==='task-recovery')return send(200,await recoverySummary());
+        const recoverySummary=async(pageId)=>{
+          const current=service.current(id);
+          if(pageId)service.pageFor(current,pageId);
+          const [drafts,analysisTasks,projectReuse]=await Promise.all([
+            pendingDrafts.list(id),projectDialogue.taskStates(id),projectCanvasReuse.list({projectId:id,pageId},{projectWide:true})
+          ]);
+          const assemblies=(current.sceneAssembly?.batches??[]).map(batch=>service.assemblyState(id,batch.id));
+          const value={...await taskRecovery(current,bridges,{service,drafts:drafts.drafts,assemblies}),analysisTasks,
+            imageImports:service.imageImportState(id).batches,reuseRecords:projectReuse.records};
+          if(pageId){
+            value.tasks=value.tasks.filter(task=>task.pageId===pageId);
+            value.analysisTasks=value.analysisTasks.filter(task=>task.context.pageId===pageId);
+            value.summaries=value.summaries.filter(summary=>summary.pageId===pageId);
+            value.imageImports=value.imageImports.filter(batch=>batch.items.some(item=>(item.pageId??item.duplicateOf?.pageId)===pageId));
+          }
+          return value;
+        };
+        if(req.method==='GET'&&recoveryRoute[2]==='task-recovery')return send(200,await recoverySummary(url.searchParams.get('pageId')));
         if(req.method==='POST'&&recoveryRoute[2]==='task-control'){
           const input=taskControlInput(service,body);
           if(input.stage===analysisStage)return send(200,await projectDialogue.control(id,input));

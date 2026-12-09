@@ -108,7 +108,7 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复分层工�
 ## 整批换风格
 
 1. 加载 `change-ui-style`，按本轮要求核对实际源图、取图范围、风格参考和用户批准的调用额度。在已确认素材目录使用原脚本建立一份 schema-5 图片制作清单。包含子目录时使用原脚本的 `--recursive`。同一界面族的底图、变体、弹窗和差异按原 skill 登记。聊天附件先在确认的位置保存原字节，再交给原 skill。
-2. 通过 `@叠境` 对明确原图发起整批换风格时，先用已确认的导入范围建立或复用界面，或核对各指定界面和源图版本。明确仅出 PNG 时沿原 skill 交付文件。在首次 `begin` 前调用 `layerscene_batch_restyle` 的 `action:"start"`，传 `manifestPath` 和本轮 `instructions`。界面交付再传 `delivery:"page"`、实际 `canvasUrl`，以及原导入 `importOperationId` 或逐图 `targets`。逐图对象使用原 `stem`、`pageId` 和可选的 `sourceVersionId`。
+2. 通过 `@叠境` 对明确原图发起整批换风格时，先用已确认的导入范围建立或复用界面，或核对各指定界面和源图版本。明确仅出 PNG 时沿原 skill 交付文件。尚未选择素材路径时，调用 `layerscene_open_canvas` 并传 `materialPurpose:"restyle"` 打开选材入口。已有明确的本机路径、文件夹或聊天附件时，调用 `layerscene_batch_images` 的 `action:"prepare"` 并传 `purpose:"restyle"`，用返回的 `url` 打开本次素材范围。没有明确指定包含子目录时沿用默认本级。用户明确仅导入时传 `purpose:"import"`。在首次 `begin` 前调用 `layerscene_batch_restyle` 的 `action:"start"`，传 `manifestPath` 和本轮 `instructions`。界面交付再传 `delivery:"page"`、实际 `canvasUrl`，以及原导入 `importOperationId` 或逐图 `targets`。逐图对象使用原 `stem`、`pageId` 和可选的 `sourceVersionId`。
 3. 保留返回的 `batchId`。向用户核对 `scope`、`items` 和 `workItems`，可用返回的 `url` 在当前聊天右侧打开总览。同字节图片对应 `workItems` 中的一项，`items` 中的 `workStem` 指向该项。若原清单包含同字节副本，按原 skill 将依赖统一到实际制作的 `stem`。正式交付按制作项核对，重复来源沿 `workStem` 查看相同结果。
 4. 使用原脚本的 `check`、`summary`、`ready` 续跑，核对 `workItems` 中的 `stem` 和 `requirementVersion`。先查询未决调用及审查已有候选，再按实际底图依赖和用户批准提交。原脚本负责 `begin`、`return-result`、`review`、`sync-components`、正式晋级及失败处理。`duplicateCalls` 有记录时，先用原 skill 核对该来源的调用归属。
 5. 使用 `action:"sync"` 传原 `batchId`，或在右侧点「核对原批次」。聊天按各项返回的 `files.formal.path` 和 `files.components.path` 交付正式目录本级或子目录中的文件。右侧可逐来源查看候选和正式稿、返回总览及打开关联界面。由用户在原界面的「界面换风格候选」选用正式稿，再通过「查看原换风格批次」核对采用版本。切换界面后沿原 `batchId` 回接，`canvasUrl` 提供总览返回时的画布背景。

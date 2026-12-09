@@ -2,6 +2,13 @@ const textXml=value=>String(value).replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;'
 const textGenericFonts=new Set(['serif','sans-serif','monospace','cursive','fantasy','system-ui','ui-serif','ui-sans-serif','ui-monospace','ui-rounded']);
 // Escape a single font name as a CSS string, including backslashes and quotes.
 const textFont=name=>textGenericFonts.has(name)?name:`"${name.replace(/\\/g,'\\\\').replace(/"/g,'\\"')}"`;
+export async function observePageFonts(layout){
+ await document.fonts?.ready;
+ return layout.layers.filter(layer=>layer.type==='text').map(({id,style:{fontFamily}})=>({
+  instanceId:id,fontFamily,available:fontAvailable(fontFamily),
+ }));
+}
+
 export function fontAvailable(name){
   if(textGenericFonts.has(name))return true;
   const context=document.createElement('canvas').getContext('2d');

@@ -50,7 +50,17 @@ test('独立网页和 Codex 画布都打开指定界面的原图，可进入分�
  });
 
  for(const context of [{},{canvas:randomUUID()}]){
-  const page=await open({projectId,pageId,...context});
+  const storage=new Map();
+  const page=await open({projectId,pageId,...context},storage);
+  await page.waitFor(()=>!page.$('#editor').hidden,'工程已打开');
+  assert.equal(page.$('#image-version-canvas').hidden,true);
+  assert.equal(page.$('#image-version-canvas-open').hidden,false);
+  await page.click('#canvas-edit-toggle');
+  assert.equal(page.$('#canvas-layer-tools').hidden,false);
+  await page.click('#canvas-edit-return');
+  assert.equal(page.$('#canvas-layer-tools').hidden,true);
+  assert.equal(page.$('#image-version-canvas').hidden,true);
+  await page.click('#image-version-canvas-open');
   await page.waitFor(()=>page.$('#image-version-nodes').querySelector('.image-version-node'), '出现已登记的原图');
   assert.equal(page.$('#project-title').textContent,project.name);
   assert.equal(page.$('#image-version-canvas').hidden,false);
@@ -63,10 +73,14 @@ test('独立网页和 Codex 画布都打开指定界面的原图，可进入分�
   assert.equal(page.$('#image-version-canvas').hidden,true);
   assert.equal(page.$('#canvas-layer-tools').hidden,false);
   assert.equal(page.$('#image-version-canvas-open').hidden,false);
-  await page.click('#image-version-canvas-open');
+  await page.click('#canvas-edit-return');
   assert.equal(page.$('#image-version-canvas').hidden,false);
   assert.equal(page.$('#canvas-layer-tools').hidden,true);
   assert.equal(original.getAttribute('aria-pressed'),'true');
+  const reopened=await open({projectId,pageId,...context},storage);
+  await reopened.waitFor(()=>reopened.$('#'+original.id),'重开恢复已选图版视图');
+  assert.equal(reopened.$('#image-version-canvas').hidden,false);
+  assert.equal(reopened.$('#'+original.id).getAttribute('aria-pressed'),'true');
  }
 });
 
@@ -95,7 +109,7 @@ test('旧工程按冻结的底图还原分支，来源缺失的图版仍可预�
   await writeFile(path,png);
  }
  await writeFile(join(directory,'project.json'),JSON.stringify(legacy));
- const page=await open({canvas:randomUUID(),projectId,pageId});
+ const page=await open({canvas:randomUUID(),projectId,pageId,view:'versions'});
  const edges=()=>page.$('#image-version-nodes').querySelectorAll('.image-version-edge');
  await page.waitFor(()=>page.$('#image-version-node-'+orphanId),'旧工程候选出现');
  assert.deepEqual(edges().map(edge=>[edge.dataset.parentId,edge.dataset.childId]),
@@ -112,6 +126,7 @@ test('在空白画布设置一张图后可以审核原图节点',async t=>{
  const {call,open,readImage}=await imageCanvasFixture(t);
  const project=await call('/api/projects',{name:'空白工程',width:30,height:20});
  const page=await open({projectId:project.id,pageId:project.pages[0].id});
+ await page.click('#image-version-canvas-open');
  await page.waitFor(()=>!page.$('#image-version-empty').hidden,'设置原图入口已就绪');
  let opened=false;
  const picker=page.$('#page-source-file');

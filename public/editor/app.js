@@ -64,7 +64,7 @@ const restorationTarget=project=>canvasIdPattern.test(restorationBatch)&&canvasI
  project?.restorationOrigin?.batchId===restorationBatch&&project?.restorationOrigin?.itemId===restorationItem;
 let project=null, selectedId=null, activePageId=null, dirty=false, zoom=1, pending=false, dragging=false, deferredProject=null, inlineEditor=null;
 let candidatePreview=null,conversations=null,pendingDraftWorkbench=null,batchReadinessWorkbench=null;
-let canvasVersionView=null,canvasEditing=false,showImageVersions=true,saveError=null;
+let canvasVersionView=null,canvasEditing=false,showImageVersions=false,returnToImageVersions=false,saveError=null;
 const drafts=new Map(), pageViews=new Map();
 const assemblyProgress=new Map();
 let pageCreation=null;
@@ -87,8 +87,10 @@ function updateCanvasAddress(projectId,pageId){
   workspaceAddress.searchParams.delete('deliveryReceipt');
   workspaceAddress.searchParams.delete('screenReview');
   workspaceAddress.searchParams.delete('screenReviewBatch');
-  workspaceAddress.searchParams.delete('nodeId');
-  workspaceAddress.searchParams.delete('view');
+  if(workspaceAddress.searchParams.get('projectId')!==(projectId??null)||workspaceAddress.searchParams.has('pageId')){
+   workspaceAddress.searchParams.delete('nodeId');
+   workspaceAddress.searchParams.delete('view');
+  }
   canvasObservation?.close();
  }
  for(const [key,value] of [['projectId',projectId],['pageId',pageId]]){
@@ -732,7 +734,7 @@ async function open(id,pageId,{allowMissingPage=false,onboarding}={}){
 }
 function pageVersionViewKey(){return ['layerscene-version-view',canvasAddress?.searchParams.get('canvas')??'browser',project.id,currentPage().id].join(':');}
 function saveCanvasVersionView(){
- try{localStorage.setItem(pageVersionViewKey(),JSON.stringify({canvasVersionView,canvasEditing,showImageVersions}));}catch{}
+ try{localStorage.setItem(pageVersionViewKey(),JSON.stringify({canvasVersionView,canvasEditing,showImageVersions,returnToImageVersions}));}catch{}
 }
 function rememberPageView(){
  if(!project||$('#editor').hidden)return;
@@ -740,7 +742,7 @@ function rememberPageView(){
   ids:[...selectedIds],candidatePreview});
  saveCanvasVersionView();
 }
-function restorePageSelection(){
+function restorePageSelection({continueImageVersions=false}={}){
  const view=pageViews.get(project.id+':'+currentPage().id);
  let saved;
  try{saved=JSON.parse(localStorage.getItem(pageVersionViewKey()));}catch{}
@@ -749,13 +751,14 @@ function restorePageSelection(){
  const query=workspaceAddress.searchParams;
  const targetMatches=query.get('projectId')===project.id&&(!query.has('pageId')||query.get('pageId')===currentPage().id);
  const layerTarget=(targetMatches&&query.get('view')==='layers')||restorationTarget(project);
- const graphTarget=targetMatches&&query.has('nodeId')&&!layerTarget;
- showImageVersions=graphTarget||!layerTarget&&saved?.showImageVersions!==false;
+ const graphTarget=targetMatches&&(query.get('view')==='versions'||query.has('nodeId'));
+ showImageVersions=!layerTarget&&(graphTarget||(saved?.showImageVersions??continueImageVersions));
  canvasVersionView=saved?.canvasVersionView??null;
  canvasEditing=!showImageVersions&&(layerTarget||saved?.canvasEditing===true);
+ returnToImageVersions=canvasEditing&&saved?.returnToImageVersions===true;
  if(!canvasEditing&&matchesAdoptedCanvasView(project,currentPage().id,canvasVersionView)){
   canvasVersionView={kind:'adopted'};saveCanvasVersionView();
- }
+ }else if(showImageVersions&&saved?.showImageVersions!==true)saveCanvasVersionView();
  return view;
 }
 function restorePageView(){const view=pageViews.get(`${project.id}:${currentPage().id}`);if(view){zoom=view.zoom;applyZoom();$('#viewport').scrollTo(view.left,view.top);}else fit();}
@@ -1033,7 +1036,7 @@ function renderNavigation(){
     button.onclick=()=>{if(pending||dragging||inlineEditor||page.id===currentPage().id)return;
       closePanel(false);rememberPageView();
       activePageId=page.id;rememberActivePage();selectedIds.clear();selectedId=null;
-      const view=restorePageSelection();render();
+      const view=restorePageSelection({continueImageVersions:showImageVersions});render();
       if(view){zoom=view.zoom;applyZoom();$('#viewport').scrollTo(view.left,view.top);}else fit();
     };list.append(button);
   }
@@ -1185,7 +1188,7 @@ function visibleScreenCandidate(page){
 }
 function setCanvasVersion(view){
  if(pending||dragging||inlineEditor)return;
- canvasVersionView=view;canvasEditing=false;showImageVersions=false;
+ canvasVersionView=view;canvasEditing=false;showImageVersions=false;returnToImageVersions=false;
  workspaceAddress.searchParams.delete('view');
  saveCanvasVersionView();
  render();
@@ -1241,6 +1244,7 @@ function openLayerVersionEditor(){
  if(canvasEditing||pending||dragging||inlineEditor)return;
  const viewport=$('#viewport'),left=viewport.scrollLeft,top=viewport.scrollTop;
  canvasObservation.returnToCanvas();
+ returnToImageVersions=showImageVersions;
  canvasEditing=true;showImageVersions=false;
  workspaceAddress.searchParams.set('view','layers');
  saveCanvasVersionView();
@@ -1253,14 +1257,25 @@ const imageVersions=initImageVersionCanvas({root:$('#image-version-canvas'),api:
  scope:canvasAddress?.searchParams.get('canvas')??'browser'});
 function openImageVersionView(){
  if(pending||dragging||inlineEditor)return;
- canvasEditing=false;showImageVersions=true;
- workspaceAddress.searchParams.delete('view');
+ canvasEditing=false;showImageVersions=true;returnToImageVersions=false;
+ workspaceAddress.searchParams.set('view','versions');
  saveCanvasVersionView();
  render();
  $('#image-version-canvas-open').focus();
 }
 canvasVersionEdit.onclick=$('#canvas-edit-toggle').onclick=$('#image-version-edit-layers').onclick=openLayerVersionEditor;
-$('#canvas-edit-return').onclick=$('#image-version-canvas-open').onclick=openImageVersionView;
+$('#image-version-canvas-open').onclick=openImageVersionView;
+$('#canvas-edit-return').onclick=()=>{
+ if(returnToImageVersions)return openImageVersionView();
+ if(pending||dragging||inlineEditor)return;
+ const viewport=$('#viewport'),left=viewport.scrollLeft,top=viewport.scrollTop;
+ canvasEditing=false;
+ workspaceAddress.searchParams.delete('view');
+ saveCanvasVersionView();
+ render();
+ requestAnimationFrame(()=>viewport.scrollTo(left,top));
+ focusCanvasView();
+};
 $('#image-version-set-source').onclick=()=>$('#page-source-choose').onclick();
 $('#project-title').onclick=()=>$('#home-button').onclick();
 

@@ -387,3 +387,5 @@
 .image-version-node-actions > details :is(a, button) {
   margin-right: 6px;
 }
+
+.image-version-source-version{overflow-wrap:anywhere}

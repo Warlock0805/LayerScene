@@ -1,4 +1,4 @@
-import {renderLayeredImageVersion,updateLayeredImageThumbnail} from './image-version-layered.js';
+import {loadImageVersionPreview,renderLayeredImageVersion,updateLayeredImageThumbnail} from './image-version-layered.js';
 
 const svgNamespace='http://www.w3.org/2000/svg';
 
@@ -269,19 +269,49 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
   details.append(heading,image,available,size);
   const parent=graph.nodes.find(item=>item.id===node.parent?.nodeId);
   if(node.kind!=='original'){
-   const source=imageVersionElement('p','image-version-direct-source',parent?'直接来源 · '+parent.name:'来源待核对');
+   const source=imageVersionElement('p','image-version-direct-source',parent?'直接来源 · '+parent.name:node.parent?'直接来源':'来源待核对');
    if(parent){
     const locate=imageVersionElement('button',null,'定位来源');
+    locate.id='image-version-locate-source';
     locate.type='button';
     locate.onclick=()=>locateVersion(parent.id,{openDetail:true});
     source.append(locate);
    }
    details.append(source);
+   if(node.parent)appendSourceVersion(node,parent);
   }
   const actionContainer=imageVersionElement('div','image-version-node-actions');
   details.append(actionContainer);
   const context={node,graph,projectId:owner.projectId,pageId:owner.pageId,container:actionContainer,refresh,select};
   for(const action of actions)action(context);
+ }
+
+ function appendSourceVersion(node,parent){
+  const {nodeId,versionId}=node.parent,{projectId,pageId}=owner;
+  const section=imageVersionElement('div','image-version-source-version');
+  const label=imageVersionElement('p',null,'来源版次 · '+versionId);
+  label.id='image-version-source-version';
+  const open=imageVersionElement('button',null,'查看当时的输入');
+  open.id='image-version-open-source-version';open.type='button';
+  const preview=imageVersionElement('img','image-version-large');
+  preview.id='image-version-source-preview';preview.alt='此分支使用的输入图版';
+  preview.hidden=true;preview.draggable=false;
+  const feedback=imageVersionElement('p');feedback.setAttribute('role','status');
+  preview.onerror=()=>{preview.hidden=true;feedback.textContent='来源版次的图片暂不可读。';};
+  open.onclick=async()=>{
+   if(!preview.hidden){preview.hidden=true;open.textContent='查看当时的输入';return;}
+   open.disabled=true;feedback.textContent='正在读取来源版次…';
+   try{
+    const edit=node.imageVersionEdit;
+    const input=edit?.source.nodeId===nodeId&&edit.source.versionId===versionId?
+     {url:'/api/projects/'+projectId+'/pages/'+pageId+'/image-edits/'+edit.requestId+'/source'}:
+     await loadImageVersionPreview(api,{projectId,pageId,nodeId,versionId},parent?.versionId===versionId?parent:null);
+    preview.hidden=false;preview.src=input.url;
+    feedback.textContent='';open.textContent='收起当时的输入';
+   }catch(error){feedback.textContent='无法读取来源版次。'+error.message;}
+   finally{open.disabled=false;}
+  };
+  section.append(label,open,feedback,preview);details.append(section);
  }
 
  function select(nodeId,{openDetail=true}={}){

@@ -62,7 +62,7 @@ test('从整图打开底图、保存独立文字并重开当前节点',async t=>
 });
 
 test('独立另存两个分支，并在普通保存后读取已使用的原版预览与布局',async t=>{
- const {ok,call,path,route,source}=await layeredFixture(t);
+ const {ok,call,path,route,source,origin}=await layeredFixture(t);
  const {layout}=await ok(path()+'/layers');
  const text=textLayer('已冻结');
  const {node:parent}=await ok(path()+'/save',{operationId:randomUUID(),layers:[...layout.layers,text]});
@@ -77,6 +77,14 @@ test('独立另存两个分支，并在普通保存后读取已使用的原版�
  const reopened=await Promise.all([left,right,latest,parent].map(node=>ok(path(node)+'/layers')));
  assert.deepEqual(reopened.map(snapshot=>snapshot.layout.layers.at(-1).content),['左分支','右分支','现行版','已冻结']);
  assert.deepEqual(await ok(full.url),firstPng);
+ const address=new URL(origin),[projectId,pageId]=[route.split('/')[3],route.split('/')[5]];
+ address.search=new URLSearchParams({projectId,pageId,nodeId:left.id,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});t.after(()=>editor.dispose());
+ assert.match(editor.$('#image-version-source-version').textContent,new RegExp(parent.versionId));
+ await editor.click('#image-version-open-source-version');
+ assert.deepEqual(await ok(editor.$('#image-version-source-preview').src),firstPng);
+ await editor.click('#image-version-locate-source');
+ assert.equal(editor.$('#image-version-node-'+parent.id).getAttribute('aria-pressed'),'true');
  const {node:newest}=await ok(path(latest)+'/save',{operationId:randomUUID(),layers:[...layout.layers,{...text,content:'快速再次保存'}]});
  assert.equal((await call(path(latest)+'/thumbnail',{png:solidPng(80,40,12).toString('base64')})).status,404);
  const newestPng=solidPng(80,40,95);
@@ -158,6 +166,12 @@ test('从分层节点发起改图，普通保存后迟到结果仍使用冻结�
  const child=(await ok(route)).nodes.find(node=>node.id===attempts[0].result.nodeId);
  assert.deepEqual(child.parent,{nodeId:parent.id,versionId:parent.versionId,sha256:request.source.sha256});
  assert.deepEqual(await ok(task+'/source'),frozenPng);
+ address.searchParams.set('nodeId',child.id);
+ const childEditor=await openEditorPage({origin:address.href});t.after(()=>childEditor.dispose());
+ assert.match(childEditor.$('#image-version-source-version').textContent,new RegExp(parent.versionId));
+ await childEditor.click('#image-version-open-source-version');
+ assert.equal(childEditor.$('#image-version-source-preview').src,task+'/source');
+ assert.deepEqual(await ok(childEditor.$('#image-version-source-preview').src),frozenPng);
  assert.equal((await ok(path(latest)+'/layers')).layout.layers.at(-1).content,'后续保存');
 });
 

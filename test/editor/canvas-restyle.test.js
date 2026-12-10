@@ -425,13 +425,10 @@ test('旧格式正式稿在原工程和恢复副本重新登记时沿用原图�
 test('旧换风格登记摘要相符时按字节核对提示词，重新写入相同清单不影响详情',async t=>{
  const setup=await historicalRestyleFixture(t);
  if(!setup)return;
- const {f,w,promptText,manifest,prompt,save,linked,detail,projectId,registration,archive}=setup;
+ const {f,w,promptText,manifest,prompt,save,linked,detail,projectId,register,archive}=setup;
  const file=archive.files.find(item=>item.path==='project.json');
  const saved=JSON.parse(Buffer.from(file.base64,'base64'));
  delete saved.visualDrafts.candidates.find(candidate=>candidate.id===linked.candidateId).skill.legacyEvidence;
- const recorded=saved.canvasSkillResults.find(item=>item.id===registration.registrationId);
- const manifestEntry=recorded.snapshot.entries.find(entry=>entry.record?.path===w.manifestPath&&entry.title===w.stem);
- recorded.legacyManifestDigests={[manifestEntry.record.path]:manifestEntry.record.sha256};
  const bytes=Buffer.from(JSON.stringify(saved));
  Object.assign(file,{base64:bytes.toString('base64'),sha256:hash(bytes),size:bytes.length});
  delete archive.digest;
@@ -447,7 +444,74 @@ test('旧换风格登记摘要相符时按字节核对提示词，重新写入�
  const {value:rewritten}=await f.call(copiedDetail);
  manifest.items[0].prompt=await w.artifact(prompt.path,'内容已变化的提示词');
  await save();
+ const refresh=await register(imported.value.project.id);
+ assert.equal(refresh.status,200,JSON.stringify(refresh.value));
  const {value:changed}=await f.call(copiedDetail);
  assert.match(changed.issue,/提示词暂待核对/);
  assert.equal(rewritten.prompt,promptText);
+ const record=saved.canvasSkillResults[0].snapshot.entries.find(item=>item.record?.path===w.manifestPath).record;
+ delete record.sha256;
+ const unprovenBytes=Buffer.from(JSON.stringify(saved));
+ Object.assign(file,{base64:unprovenBytes.toString('base64'),sha256:hash(unprovenBytes),size:unprovenBytes.length});
+ delete archive.digest;
+ archive.digest=hash(JSON.stringify(archive));
+ const unproven=await f.call('/api/project-import',{archive});
+ assert.equal(unproven.status,201,JSON.stringify(unproven.value));
+ const unprovenId=unproven.value.project.id;
+ assert.equal((await register(unprovenId)).status,200);
+ const {value:unprovenDetail}=await f.call(detail.replace(projectId,unprovenId));
+ assert.equal(unprovenDetail.prompt,undefined);
+ assert.match(unprovenDetail.issue,/提示词暂待核对/);
+ await writeFile(prompt.path,promptText);
+ await writeFile(w.manifestPath,originalManifest);
+ assert.equal((await f.call(copiedDetail)).value.prompt,promptText);
+});
+
+test('第五版正式稿在恢复后沿用原调用摘要，回接不接受替换的快照正文',async t=>{
+ const f=await fixture(t),w=await work(f);
+ const formalPng=solidPng(33,21,88);
+ const promptText=await readFile(w.item.prompt.path,'utf8');
+ const call=await recordCandidate(w,formalPng);
+ await recordFormal(w,call,formalPng);
+ const {value:{projectId,pageId}}=await f.call('/api/canvas/single-image',
+  {filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ async function registerAndLink(projectId){
+  const {status,value:registration}=await f.call('/api/canvas/skill-results',{projectId,pageId,directory:f.materials});
+  assert.equal(status,200,JSON.stringify(registration));
+  const entry=registration.entries.find(item=>item.title===w.stem&&item.canLink);
+  assert.ok(entry,JSON.stringify(registration));
+  const {status:linkedStatus,value}=await f.call('/api/canvas/skill-results/link',
+   {projectId,pageId,registrationId:registration.registrationId,entryId:entry.id});
+  assert.equal(linkedStatus,200,JSON.stringify(value));
+  return value.candidateId;
+ }
+ async function detail(id,candidateId){
+  const graph='/api/projects/'+id+'/pages/'+pageId+'/image-version-canvas';
+  const node=(await f.call(graph)).value.nodes.find(item=>item.id===candidateId);
+  assert.ok(node,candidateId);
+  return (await f.call(graph+'/nodes/'+node.id+'/versions/'+node.versionId+'/legacy-request')).value;
+ }
+ const candidateId=await registerAndLink(projectId),original=await detail(projectId,candidateId);
+ assert.equal(original.prompt,promptText);
+ const {value:archive}=await f.call('/api/projects/'+projectId+'/backup',{});
+ const imported=await f.call('/api/project-import',{archive});
+ assert.equal(imported.status,201,JSON.stringify(imported.value));
+ const copyId=imported.value.project.id;
+ assert.equal(await registerAndLink(copyId),candidateId);
+ assert.equal((await detail(copyId,candidateId)).prompt,promptText);
+
+ const changedText='# 更新过的调用快照\n与实际制作无关的提示词。';
+ w.item.prompt=await w.artifact(w.item.prompt.path,changedText);
+ call.inputs.prompt=w.item.prompt;
+ const snapshot=JSON.parse(await readFile(call.snapshot.path,'utf8'));
+ call.snapshot=await w.artifact(call.snapshot.path,JSON.stringify({...snapshot,inputs:call.inputs,prompt_text:changedText}));
+ await recordFormal(w,call,formalPng);
+ for(const id of [projectId,copyId]){
+  assert.equal(await registerAndLink(id),candidateId);
+  const changed=await detail(id,candidateId);
+  assert.equal(changed.requestId,original.requestId);
+  assert.equal(changed.callId,original.callId);
+  assert.equal(changed.prompt,undefined);
+  assert.match(changed.issue,/提示词暂待核对/);
+ }
 });

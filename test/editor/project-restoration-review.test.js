@@ -705,12 +705,14 @@ test('恢复后首次采用和正式双交付拒绝同布局中另一份真实�
  const base='/api/projects/'+recovered.id,route=base+version,delivery=base+'/delivery';
  assert.deepEqual(await ok(route+'/component-list'),bytes);
  const evidencePath=restoredListEvidencePath(root,recovered,pageId,legacyId);
- const evidence=JSON.parse(await readFile(evidencePath,'utf8'));
+ const originalEvidence=await readFile(evidencePath,'utf8');
+ const evidence=JSON.parse(originalEvidence);
  const otherBytes=Buffer.from(bytes.toString().replace('回接底板','另一版底板'));
  const otherSha=createHash('sha256').update(otherBytes).digest('hex');
  Object.assign(evidence.list,{id:randomUUID(),sha256:otherSha});
  await writeFile(join(root,'projects',recovered.id,'image-version-canvas','evidence',otherSha+'.md'),otherBytes);
- await writeFile(evidencePath,JSON.stringify(evidence));
+ const wrongEvidence=JSON.stringify(evidence);
+ await writeFile(evidencePath,wrongEvidence);
 
  const download=await call(route+'/component-list');
  const {layout}=await ok(route+'/layers');
@@ -740,6 +742,17 @@ test('恢复后首次采用和正式双交付拒绝同布局中另一份真实�
   formalStatus:result.status,written
  },{downloaded:null,adoptedListId:undefined,formalStatus:409,written:undefined});
  assert.deepEqual(await readdir(directory),[]);
+
+ await writeFile(evidencePath,originalEvidence);
+ assert.equal((await ok(route+'/adopt',{})).componentSource.listId,JSON.parse(originalEvidence).list.id);
+ assert.deepEqual(await ok(route+'/component-list'),bytes);
+ await writeFile(evidencePath,wrongEvidence);
+ assert.match((await call(route+'/adopt',{})).value.error,/清单.*待核对/);
+ const graph=base+'/pages/'+pageId+'/image-version-canvas';
+ const original=(await ok(graph)).nodes.find(node=>node.kind==='original');
+ await ok(graph+'/nodes/'+original.id+'/versions/'+original.versionId+'/adopt',{});
+ assert.match((await call(route+'/adopt',{})).value.error,/清单.*待核对/);
+ assert.equal((await ok(graph)).adoption.nodeId,original.id);
 });
 
 test('已解析却无效的恢复补录只影响清单，分层编辑、另存和普通保存仍可用',async t=>{

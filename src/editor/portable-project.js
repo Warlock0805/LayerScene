@@ -105,9 +105,27 @@ async function archiveIndex(s,id,p=portable(s,id)) {
  if(digest(bytes)!==p.indexSha256)fail(s,'迁移依赖索引损坏，请恢复本副本的原始备份索引');
  return JSON.parse(bytes);
 }
-export async function hasArchivedFile(s,project,path) {
+export async function hasArchivedFile(s,project,path,sha256) {
  const index=await archiveIndex(s,project.id,project.portableRecovery);
- return index?.files.some(file=>file.path===path)===true;
+ return index?.files.some(file=>file.path===path&&(!sha256||file.sha256===sha256))===true;
+}
+
+export async function archivedSourceProject(s,project){
+ const recovery=project.portableRecovery;
+ if(!recovery)return null;
+ const {archiveId,sourceProjectId}=recovery;
+ const index=await archiveIndex(s,project.id,recovery);
+ if(!/^[a-f0-9-]{36}$/.test(archiveId)||index.archiveId!==archiveId||index.source?.projectId!==sourceProjectId)
+  fail(s,'原工程归档身份待核对');
+ const path=join(s.directory(project.id),'.portable','project-'+archiveId+'.json');
+ await noLinks(s,path);
+ const bytes=await readFile(path).catch(error=>{if(error.code!=='ENOENT')throw error;return null;});
+ if(!bytes)return null;
+ if(index.projectSha256&&digest(bytes)!==index.projectSha256)fail(s,'原工程快照摘要待核对');
+ let original;
+ try{original=JSON.parse(bytes.toString('utf8'));}catch{fail(s,'\xe5\x8e\x9f\xe5\xb7\xa5\xe7\xa8\x8b\xe5\xbf\xab\xe7\x85\xa7\xe5\xbe\x85\xe6\xa0\xb8\xe5\xaf\xb9');}
+ if(original?.id!==sourceProjectId)fail(s,'原工程快照身份待核对');
+ return original;
 }
 
 function decodeDeliveryReceipt(s,bytes,deliveryId,projectId){
@@ -365,9 +383,10 @@ export async function importProject(s,input) {
     const target=join(root,path);await mkdir(dirname(target),{recursive:true});await noLinks(s,target);await writeFile(target,f.bytes,{flag:'wx'});
    }
   }
-  const index={archiveId:archive.id,source:clone(archive.source),omitted:recoverableOmissions(archive.omitted),files:decoded.filter(f=>f.path!=='project.json').map(({bytes,base64,...f})=>({...f,path:storedPath(f.path)})),qualifications:clone(archive.qualifications).map(q=>({...q,...(Array.isArray(q.dependencies)?{dependencies:q.dependencies.map(storedPath)}:{})}))};
+  const projectFile=decoded.find(f=>f.path==='project.json');
+  const index={archiveId:archive.id,source:clone(archive.source),projectSha256:projectFile.sha256,omitted:recoverableOmissions(archive.omitted),files:decoded.filter(f=>f.path!=='project.json').map(({bytes,base64,...f})=>({...f,path:storedPath(f.path)})),qualifications:clone(archive.qualifications).map(q=>({...q,...(Array.isArray(q.dependencies)?{dependencies:q.dependencies.map(storedPath)}:{})}))};
   const indexBytes=Buffer.from(JSON.stringify(index));await mkdir(join(root,'.portable'),{recursive:true});
-  const snapshot=join(root,'.portable',`project-${archive.id}.json`);safePath(s,`.portable/project-${archive.id}.json`);await writeFile(snapshot,decoded.find(f=>f.path==='project.json').bytes,{flag:'wx'});
+  const snapshot=join(root,'.portable',`project-${archive.id}.json`);safePath(s,`.portable/project-${archive.id}.json`);await writeFile(snapshot,projectFile.bytes,{flag:'wx'});
   await writeFile(join(root,'.portable','index.json'),indexBytes,{flag:'wx'});
   copyConversationSources(project,archive.id);
   delete project.onboarding;

@@ -350,8 +350,13 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
  async function listBytes(id,version){
   const {list,originalLayout}=version,asset={mime:'text/markdown',sha256:list?.sha256};
   if(!list)throw error('此保存版没有对应的五列组件清单。',404);
+  if(version.imageVersion){
+   const bytes=await layeredImageVersions.componentList({projectId:id,pageId:version.layout.pageId,
+    nodeId:version.imageVersion.nodeId,versionId:version.id});
+   if(sha(bytes)!==list.sha256)throw error('原组件清单的字节与保存版摘要不符。');
+   return bytes;
+  }
   if(await available(id,asset))return storedBytes(id,asset);
-  if(version.imageVersion)return readLayeredImageVersionEvidence(service,id,asset);
   const verified=version.generated&&await observations.prepare({projectId:id,pageId:version.layout.pageId,
    sourceVersionId:version.generated.sourceVersionId,componentRevision:version.generated.revisionId})
    .catch(cause=>{if(!cause.status||cause.status>=500)throw cause;return null;});

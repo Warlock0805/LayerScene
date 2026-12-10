@@ -206,6 +206,12 @@ async function verifyHistoricalListRecovery(t,useRenamedSource){
  const guarded=imported.value.project.id;
  await rm(join(f.root,'projects',guarded,packed.path));
  assert.equal((await f.call(download(guarded))).status,409);
+ if(useRenamedSource){
+  await writeFile(sourcePath,solidPng(80,60,64));
+  assert.equal((await f.call(download(copy.id))).status,409);
+  await writeFile(sourcePath,png);
+  assert.deepEqual(await f.ok(download(copy.id)),Buffer.from(list));
+ }
  await writeFile(listPath,list+'\n');
  assert.equal((await f.call(download(copy.id))).status,409);
 }

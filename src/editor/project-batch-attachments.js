@@ -68,7 +68,7 @@ function savedResults(batch,inspected,item){
   layerCount:version.layout.layers.length,current:version.id===page.currentVersionId,
   status:version.id===page.confirmedVersionId?'confirmed':version.missing?.length?'partial':'saved',
   sourceVersionId:version.source.versionId,sourceSha256:version.source.sha256,listEntryId:version.listEntryId??null,listSha256:version.list?.sha256??null,
-  assetCount:version.assets.length,url:versionPath(version.id)
+  listVersion:version.listVersion??null,assetCount:version.assets.length,url:versionPath(version.id)
  }));
  return {visual,list,restorations};
 }

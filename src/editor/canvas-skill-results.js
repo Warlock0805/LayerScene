@@ -3,7 +3,7 @@ import {readdir} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,join,relative,sep} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {restyleId,validRestyleStem} from './canvas-restyle.js';
-import {isComponentProductionList,readRows} from './canvas-component-observation.js';
+import {frozenListAuthority,isNamedAuthorityList,readRows} from './canvas-component-observation.js';
 import {imageLimit,imageName,localPath,readSource,sourceDirectory,textLimit,validId,validateCanvasImageName} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
 
@@ -150,15 +150,13 @@ export function createCanvasSkillResults(service,observation,componentProduction
    members.push({...row,status:qualified?'qualified':memberFiles.length||reason?'needs-review':'pending',reason:qualified?null:member?.reason??reason??unknownDelivery,
     adoptable:qualified,files:memberFiles});
   }
-  const fileStem=source&&partName(source.path),extension=source&&extname(source.path).slice(1);
-  const canonicalNames=fileStem?[`${fileStem}(组件列表).md`,`${fileStem}-${extension}(组件列表).md`,
-   `${fileStem}-${extension}-${source.sha256?.slice(0,12)}(组件列表).md`]:[];
   const confirmedLists=authority?.confirmation.entries.filter(item=>item.revision===authority.listVersion)??[];
-  const matchingFrozen=source&&confirmedLists.filter(item=>canonicalNames.some(name=>
-   isComponentProductionList(join(dirname(source.path),name),item.component_list_path)));
+  const matchingFrozen=source&&confirmedLists.filter(item=>
+   frozenListAuthority(source.path,item.component_list_path,source.sha256));
   const confirmedList=matchingFrozen?.find(item=>equalPath(item.component_list_path,authority.listPath))??
-   (matchingFrozen?.length===1?matchingFrozen[0]:null)??confirmedLists.find(item=>source&&equalPath(dirname(item.component_list_path),dirname(source.path))&&
-    canonicalNames.includes(basename(item.component_list_path)))??confirmedLists.find(item=>equalPath(item.component_list_path,authority.listPath));
+   (matchingFrozen?.length===1?matchingFrozen[0]:null)??confirmedLists.find(item=>source&&
+    isNamedAuthorityList(source.path,item.component_list_path,source.sha256))??
+   confirmedLists.find(item=>equalPath(item.component_list_path,authority.listPath));
   const originalList=confirmedList?await file('list',{path:confirmedList.component_list_path,sha256:confirmedList.component_list_sha256},'available'):null;
   const canLink=!!(source?.status==='available'&&originalList?.status==='available'&&authority);
   return {id:restyleId(['components',recordPath??directory,list?.path]),skill:'black-white-pair-ui-assets',title:source?basename(source.path):basename(directory),
@@ -274,20 +272,20 @@ export function createCanvasSkillResults(service,observation,componentProduction
    if(!service.projects.has(projectId))await service.open(projectId,{onlyIfClosed:true});
    const current=service.current(projectId);
    const registrations=current.canvasSkillResults??[];
-   const previous=registrations.find(item=>item.id===id);
+   const previous=registrations.find(item=>equalPath(item.directory,directory));
    const result=retainMissing(scanned,previous?.snapshot),record={id,directory,snapshot:result};
    const legacyManifestDigests={...previous?.legacyManifestDigests};
    for(const candidate of current.visualDrafts?.candidates??[]){
     const {skill}=candidate;
-    if(!skill||skill.legacyEvidence||skill.materialsRoot!==directory||legacyManifestDigests[skill.manifestPath])continue;
-    const entry=previous?.snapshot.entries.find(item=>item.skill==='change-ui-style'&&item.title===skill.stem&&
-     item.record?.path===skill.manifestPath&&item.files.some(file=>file.kind==='formal'&&file.sha256===candidate.sha256));
-    if(entry?.record.sha256)legacyManifestDigests[skill.manifestPath]=entry.record.sha256;
+    if(!skill||skill.legacyEvidence||!equalPath(skill.materialsRoot,directory)||
+     Object.hasOwn(legacyManifestDigests,skill.manifestPath))continue;
+    const sha256=await restyles.legacyRegistrationDigest(current,candidate);
+    legacyManifestDigests[skill.manifestPath]=sha256??null;
    }
    if(Object.keys(legacyManifestDigests).length)record.legacyManifestDigests=legacyManifestDigests;
    if(!result.entries.length)throw service.editError('指定目录未发现原 skill 清单、制作记录或约定目录中的交付文件。',404);
    if(current.canvasMaterialsDirectory===directory&&isDeepStrictEqual(record,previous))return result;
-   await service.save(projectId,{canvasSkillResults:[...registrations.filter(item=>item.id!==id),record],canvasMaterialsDirectory:directory},current.revision);
+   await service.save(projectId,{canvasSkillResults:[...registrations.filter(item=>item!==previous),record],canvasMaterialsDirectory:directory},current.revision);
    return result;
   });
  }

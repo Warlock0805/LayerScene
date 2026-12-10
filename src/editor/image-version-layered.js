@@ -11,9 +11,13 @@ import {layerStackUnits,removeDegenerateGroups} from '../../public/editor/layer-
 import {defaultImageVersionTextStyle} from '../../public/editor/text-renderer.js';
 import {pngSize} from './png.js';
 import {storeVerifiedProjectFile} from './project-batch-attachments.js';
+import {hasArchivedFile} from './portable-project.js';
 
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const validHash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+const sameOrigin=(left,right)=>['batchId','itemId','versionId'].every(field=>left?.[field]===right?.[field]);
+const validList=list=>validId(list?.id)&&validHash(list?.sha256)&&Number.isSafeInteger(list.version)&&list.version>0;
+const sameList=(left,right)=>left?.id===right?.id&&left?.sha256===right?.sha256&&left?.version===right?.version;
 const uuid='[a-f0-9-]{36}';
 export const imageVersionAdoption=page=>page?.imageVersionCanvas?.adoptions?.at(-1)??null;
 export const imageVersionFilePattern=new RegExp('^image-version-canvas/(?:assets/[a-f0-9]{64}\\.png|'+uuid+'/'+uuid+'/'+uuid+'/(?:(?:layout|restoration|restoration-evidence)\\.json|preview\\.png|thumbnail\\.png)|evidence/[a-f0-9]{64}\\.(?:png|jpg|webp|md))$');
@@ -111,61 +115,101 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   if(version.fingerprint!==registered.fingerprint||version.source.sha256!==registered.sourceSha256||
    registered.sourceVersionId&&version.source.versionId!==registered.sourceVersionId||
    registered.listEntryId&&version.listEntryId!==registered.listEntryId||
-   registered.listSha256&&version.list?.sha256!==registered.listSha256)
+   registered.listSha256&&version.list?.sha256!==registered.listSha256||
+   registered.listVersion&&version.listVersion!==registered.listVersion)
    throw error('回接分层稿与原登记版次不一致。');
   return result;
  }
 
+ const supplement='restoration-evidence.json';
+ function unverifiedRestoration(message,status=409){
+  return Object.assign(error('回接组件清单证据 '+message+'，待核对原备份或原登记清单。',status),{supplementalRestorationEvidence:true});
+ }
+
  async function archivedRestoration(ref,snapshot){
-  const previous=snapshot.restoration?.originalLayout??snapshot.restoration;
-  if(!previous?.batchId)return null;
-  async function archived(directory){
-   const file='restoration-evidence.json';
-   let supplement;
-   try{supplement=await readSnapshot(directory,file);}
-   catch(cause){
-    if(!(cause instanceof SyntaxError))throw cause;
-    throw Object.assign(error('回接组件清单证据 '+file+' 损坏，待核对原备份或原登记清单。'),{supplementalRestorationEvidence:true});
-   }
-   return supplement??await readSnapshot(directory,'restoration.json');
+  const origin=snapshot.restoration?.originalLayout??snapshot.restoration;
+  if(!origin?.batchId)return null;
+  async function archived(target,file){
+   const directory=versionRoot(service,target),bytes=await readFile(join(directory,file)).catch(cause=>{
+    if(cause.code!=='ENOENT')throw cause;
+    return null;
+   });
+   if(!bytes)return null;
+   let evidence;
+   try{evidence=JSON.parse(bytes.toString('utf8'));}
+   catch(cause){if(file!==supplement||!(cause instanceof SyntaxError))throw cause;}
+   if(file===supplement&&(!sameOrigin(evidence?.originalLayout,origin)||!validId(evidence.source?.versionId)||
+    !validHash(evidence.source?.sha256)||!['image/png','image/jpeg','image/webp'].includes(evidence.source?.mime)||
+    ![evidence.source.width,evidence.source.height].every(value=>Number.isSafeInteger(value)&&value>0)||
+    !Array.isArray(evidence.members)||evidence.members.some(member=>!member||typeof member!=='object'||Array.isArray(member))||
+    !validList(evidence.list)))throw unverifiedRestoration(supplement+' 损坏或与原保存版次不一致');
+   if(evidence&&!sameOrigin(evidence.originalLayout,origin))throw unverifiedRestoration('与原保存版次不一致');
+   const path=['image-version-canvas',target.pageId,target.nodeId,target.versionId,file].join('/');
+   return evidence?{evidence,path,sha256:digest(bytes)}:null;
   }
-  let saved=await archived(versionRoot(service,ref));
-  const originalId=previous.versionId;
+  const readEvidence=async target=>await archived(target,supplement)??await archived(target,'restoration.json');
+  let saved=await readEvidence(ref);
+  const originalId=origin.versionId;
   if(!saved&&validId(originalId)&&(ref.nodeId!==originalId||ref.versionId!==originalId)){
-   const directory=versionRoot(service,{...ref,nodeId:originalId,versionId:originalId});
-   saved=await archived(directory);
+   const target={...ref,nodeId:originalId,versionId:originalId};
+   saved=await readEvidence(target);
    if(!saved){
-    const original=(await readSnapshot(directory))?.restoration;
-    if(original?.originalLayout)saved=original;
+    const original=(await readSnapshot(versionRoot(service,target)))?.restoration;
+    if(original?.originalLayout){
+     if(!sameOrigin(original.originalLayout,origin))throw unverifiedRestoration('与原保存版次不一致');
+     saved={evidence:original};
+    }
    }
   }
-  if(saved&&['batchId','itemId','versionId'].some(field=>saved.originalLayout?.[field]!==previous[field]))
-   throw error('回接分层依据与原保存版次不一致。');
   return saved;
  }
 
- async function resolvedRestoration(project,ref,snapshot,adoption){
-  const frozen=adoption?.attachedRestoration;
-  if(frozen?.list)return frozen;
-  if(!frozen&&snapshot.restoration?.originalLayout&&snapshot.restoration.list)return snapshot.restoration;
-  const archived=await archivedRestoration(ref,snapshot);
-  if(!frozen)return archived??snapshot.restoration;
-  const {list,source,originalLayout}=archived??{};
-  const origin=frozen.originalLayout;
-  if(!list||!source||!origin||['batchId','itemId','versionId'].some(field=>originalLayout?.[field]!==origin[field])||
-   source.sha256!==frozen.source?.sha256||source.versionId!==frozen.source?.versionId||
-   source.sha256!==adoption.componentSource?.sha256||source.versionId!==adoption.componentSource?.versionId)return frozen;
+
+ function registeredRestoration(project,ref,origin){
   const attachment=project.canvasBatchAttachments?.find(item=>item.pageId===ref.pageId&&
    item.batchId===origin.batchId&&item.itemId===origin.itemId);
-  const registered=attachment?.restorations.find(item=>item.id===origin.versionId);
-  const {missingList,...available}=frozen;
-  if(!validHash(list.sha256)||!validId(list.id)||!Number.isInteger(list.version)||list.version<1||
-   registered?.sourceSha256!==source.sha256||registered.sourceVersionId!==source.versionId||
-   registered.listSha256&&registered.listSha256!==list.sha256||registered.listEntryId&&registered.listEntryId!==list.id)
-   return frozen;
-  if(missingList?(missingList.id!==list.id||missingList.sha256!==list.sha256||missingList.version!==list.version):
-   !(registered.listSha256&&registered.listEntryId))return frozen;
-  return {...available,list};
+  return attachment?.restorations.find(item=>item.id===origin.versionId);
+ }
+
+ function verifyAttachedRestoration(registered,origin,value,baseline,componentSource,verifiedArchive){
+  const {source,list,missingList,originalLayout}=value;
+  const matchesSource=expected=>source?.sha256===expected.sha256&&source?.versionId===expected.versionId;
+  if(!sameOrigin(originalLayout,origin)||!registered||registered.sourceSha256!==source?.sha256||
+   registered.sourceVersionId&&registered.sourceVersionId!==source.versionId||
+   baseline?.source&&!matchesSource(baseline.source)||componentSource&&!matchesSource(componentSource))
+   throw unverifiedRestoration('与原登记保存版次不一致',404);
+  const evidence=list??missingList,expected=baseline?.list??baseline?.missingList;
+  if(!evidence)return;
+  if(!validList(evidence)||registered.listSha256&&registered.listSha256!==evidence.sha256||
+   registered.listEntryId&&registered.listEntryId!==evidence.id||registered.listVersion&&registered.listVersion!==evidence.version||
+   expected&&!sameList(evidence,expected)||componentSource?.listId&&evidence.id!==componentSource.listId||
+   list&&!expected&&!verifiedArchive&&!(registered.listEntryId&&registered.listSha256))
+   throw unverifiedRestoration('与原登记组件清单不一致',404);
+ }
+
+ async function resolvedRestoration(project,ref,snapshot,adoption){
+  const original=snapshot.restoration;
+  const frozen=adoption?.attachedRestoration;
+  const origin=original?.originalLayout??original;
+  if(!origin?.batchId||original.generated)return frozen??original;
+  const cached=original.originalLayout?original:null;
+  const stored=await archivedRestoration(ref,snapshot),archived=stored?.evidence;
+  const baseline=frozen??cached,registered=registeredRestoration(project,ref,origin);
+  const needsArchivedBinding=archived?.list&&!baseline?.list&&!baseline?.missingList&&!(registered?.listEntryId&&registered.listSha256);
+  const verifiedArchive=needsArchivedBinding&&stored.path&&
+   await hasArchivedFile(service,project,stored.path,stored.sha256).catch(cause=>{throw unverifiedRestoration(cause.message);});
+  for(const evidence of new Set([cached,frozen,archived].filter(Boolean)))
+   verifyAttachedRestoration(registered,origin,evidence,baseline,adoption?.componentSource,evidence===archived&&verifiedArchive);
+  if(archived?.list&&frozen){
+   const {missingList,...available}=frozen;
+   return {...available,list:archived.list};
+  }
+  return (archived?.list?archived:null)??frozen??archived??original;
+ }
+
+ function withoutUnverifiedList(cause,fallback){
+  if(!cause.supplementalRestorationEvidence)throw cause;
+  return fallback&&{...fallback,list:null};
  }
 
  async function snapshotFor(project,page,ref,node,attachmentArchive){
@@ -231,7 +275,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   const canvas=graph(project,page);
   const nodes=await Promise.all(canvas.nodes.map(node=>decorate(node,refFor(project,page,node),{local:node.layeredSnapshot})));
   const adoption=imageVersionAdoption(page),marker=adoption&&{nodeId:adoption.nodeId,versionId:adoption.versionId};
-  if(adoption?.attachedRestoration&&!adoption.componentSource?.listId){
+  if(adoption?.kind==='layered'){
    const ref={projectId:project.id,pageId:page.id,nodeId:adoption.nodeId,versionId:adoption.versionId};
    requireRef(ref);
    const snapshot=await readSnapshot(versionRoot(service,ref));
@@ -325,11 +369,10 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    }
    removeDegenerateGroups(organization,{preserveState:true});
    validateLayerOrganization(organization,fieldError);
-   const archived=await archivedRestoration(ref,snapshot).catch(cause=>{
-    if(!cause.supplementalRestorationEvidence)throw cause;
-    return null;
-   });
-   const nextSnapshot={...snapshot,...(archived?{restoration:archived}:{}),
+   const priorAdoption=stored.adoptions?.find(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId);
+   const restoration=await resolvedRestoration(project,ref,snapshot,priorAdoption).catch(cause=>
+    withoutUnverifiedList(cause,snapshot.restoration));
+   const nextSnapshot={...snapshot,...(restoration?{restoration}:{}),
     layout:describePageLayout(project,{id:page.id,name:page.name,width,height,groups:organization.groups,instances},revision+1),
     assets:nextAssets.filter(asset=>instances.some(layer=>layer.versionId===asset.versionId))};
    const {legacyLayoutKey,...sourceMetadata}=source;
@@ -488,39 +531,37 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
      const archive={add,omit,resolve,pending,path:restoration.url,
       ...(matchesList?{readList:()=>attachedListBytes(project.id,attachment)}:{})};
      const snapshot=await readSnapshot(versionRoot(service,ref));
+     const components=restoration.url+'/components.md';
+     const keepPending=()=>omit(components,error('原清单已可核对，请重新备份并恢复工程以补齐当前副本的分层清单证据。'),restoration.id);
      if(!snapshot){
       const output=await snapshotFor(project,page,ref,{kind:'layered'},archive);
       add(path+'/layout.json',Buffer.from(JSON.stringify(output)));
+      if(pending&&output.restoration.list)keepPending();
       return;
      }
      const previous=snapshot.restoration,original=previous?.originalLayout??previous;
      if(!original||original.batchId!==batchId||original.itemId!==itemId||original.versionId!==restoration.id)
       throw error('回接分层依据与原登记版次不一致。');
-     const cached=await archivedRestoration(ref,snapshot)??(previous.originalLayout?previous:null);
-     const cachedList=cached?.list??cached?.missingList;
-     if(cached&&(cached.source?.sha256!==restoration.sourceSha256||
-      restoration.sourceVersionId&&cached.source.versionId!==restoration.sourceVersionId||
-      cachedList&&(restoration.listSha256&&cachedList.sha256!==restoration.listSha256||
-       restoration.listEntryId&&cachedList.id!==restoration.listEntryId)))
-      throw error('已保全的回接图层依据与原登记摘要不一致。');
+     const cached=await resolvedRestoration(project,ref,snapshot);
+     const descriptive=cached?.originalLayout?cached:null;
      let version;
-     if(!cached?.list){
+     if(!descriptive?.list){
       try{({version}=await readAttachedVersion(original,restoration));}
-      catch(cause){if(!cached||!cause.status||cause.status>=500)throw cause;}
+      catch(cause){if(!descriptive||!cause.status||cause.status>=500)throw cause;}
      }
      if(!version){
-      const expectedList=cached.list??cached.missingList??(matchesList?{id:list.id,sha256:list.sha256,version:list.version}:null);
+      const expectedList=descriptive.list??descriptive.missingList??(matchesList?{id:list.id,sha256:list.sha256,version:list.version}:null);
       if(!expectedList&&validHash(restoration.listSha256)&&validId(restoration.listEntryId))
        omit(restoration.url+'/components.md',error('此分层保存版已登记组件清单，原清单证据暂不可核对。'),restoration.id);
-      version={source:cached.source,members:cached.members,list:expectedList,listEntryId:expectedList?.id,listVersion:expectedList?.version};
+      version={source:descriptive.source,members:descriptive.members,list:expectedList,listEntryId:expectedList?.id,listVersion:expectedList?.version};
      }
      const archived=await freezeAttachedRestoration(project.id,original,version,archive);
-     if(!cached)add(path+'/restoration.json',Buffer.from(JSON.stringify(archived)));
-     else if(!cached.list&&archived.list){
-      const components=restoration.url+'/components.md';
-      if(pending?.has(components))
-       omit(components,error('原清单已可核对，请重新备份并恢复工程以补齐当前副本的分层清单证据。'),restoration.id);
-      else add(path+'/restoration-evidence.json',Buffer.from(JSON.stringify(archived)));
+     if(!descriptive){
+      add(path+'/restoration.json',Buffer.from(JSON.stringify(archived)));
+      if(pending&&archived.list)keepPending();
+     }else if(!descriptive.list&&archived.list){
+      if(pending)keepPending();
+      else add(path+'/'+supplement,Buffer.from(JSON.stringify(archived)));
      }
     });
    }
@@ -534,22 +575,32 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    await service.open(ref.projectId,{onlyIfClosed:true});
    const project=service.current(ref.projectId),page=service.pageFor(project,ref.pageId),revision=project.revision;
    const canvas=graph(project,page),stored=storedGraph(page),previous=stored.adoptions?.at(-1);
-   if(previous?.nodeId===ref.nodeId&&previous.versionId===ref.versionId)return previous;
+   const repeated=previous?.nodeId===ref.nodeId&&previous.versionId===ref.versionId;
    const node=byVersion(canvas.nodes,ref);
-   if(!node)throw error('该图版已有新保存版，请重新核对后采用。');
+   if(!node&&!repeated)throw error('该图版已有新保存版，请重新核对后采用。');
    const saved=stored.adoptions?.find(item=>item.versionId===ref.versionId&&item.nodeId===ref.nodeId);
-   const {name,kind}=node;
+   const {name,kind}=node??previous;
    let componentSource,attachedRestoration,designSize;
    if(kind==='layered'){
     const snapshot=await snapshotFor(project,page,ref,node);
     await publishSnapshot(ref,snapshot);
-    if(snapshot.restoration?.originalLayout)attachedRestoration=await resolvedRestoration(project,ref,snapshot);
-    else if(snapshot.restoration?.batchId)
-     attachedRestoration=await archivedRestoration(ref,snapshot)??await freezeAttachedRestoration(project.id,snapshot.restoration);
+    const restoration=await resolvedRestoration(project,ref,snapshot,saved);
+    if(restoration?.originalLayout)attachedRestoration=restoration;
+    else if(restoration?.batchId&&!project.portableRecovery){
+     const origin=restoration;
+     const registered=registeredRestoration(project,ref,origin);
+     if(!registered)throw unverifiedRestoration('缺少原保存版次登记');
+     const {version}=await readAttachedVersion(origin,registered);
+     attachedRestoration=await freezeAttachedRestoration(project.id,origin,version);
+    }
+    const evidence=attachedRestoration?.list??restoration?.list;
+    if(evidence)await readLayeredImageVersionEvidence(service,ref.projectId,{mime:'text/markdown',sha256:evidence.sha256});
+    if(repeated)return previous;
     designSize={width:snapshot.layout.width,height:snapshot.layout.height};
     const {source,list}=attachedRestoration??snapshot.restoration??{};
     if(source?.versionId)componentSource={versionId:source.versionId,sha256:source.sha256,listId:list?.id};
    }else{
+    if(repeated)return previous;
     const target={projectId:project.id,pageId:page.id,sourceVersionId:node.versionId};
     const {bytes,mime}=await observations.image(target);
     if(digest(bytes)!==node.preview.sha256)throw error('整图与所选图版的摘要不符。');
@@ -593,10 +644,8 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
  },async layers(ref){
   const {project,page,snapshot}=await load(ref);
   const adoption=storedGraph(page).adoptions?.find(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId);
-  const restoration=await resolvedRestoration(project,ref,snapshot,adoption).catch(cause=>{
-   if(!cause.supplementalRestorationEvidence)throw cause;
-   return adoption?.attachedRestoration??snapshot.restoration;
-  });
+  const restoration=await resolvedRestoration(project,ref,snapshot,adoption).catch(cause=>
+   withoutUnverifiedList(cause,adoption?.attachedRestoration??snapshot.restoration));
   return {...snapshot,...(restoration?{restoration}:{}),
    layout:{...snapshot.layout,projectId:project.id,projectName:project.name,pageId:page.id,pageName:page.name},
    assets:snapshot.assets.map(asset=>({...asset,url:assetRoute(project.id,asset.sha256)}))};

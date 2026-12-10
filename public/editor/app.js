@@ -1343,8 +1343,8 @@ function renderImageVersionAdoption(page){
  const list=$('#image-version-adopted-list');
  const loaded=loadedImageVersionAdoption?.projectId===project.id&&loadedImageVersionAdoption.pageId===page.id?
   loadedImageVersionAdoption.adoption:null;
- const recovered=loaded?.nodeId===adoption.nodeId&&loaded.versionId===adoption.versionId&&loaded.hasList;
- list.hidden=!layered||!(adoption.componentSource?.listId||recovered);
+ const checked=loaded?.nodeId===adoption.nodeId&&loaded.versionId===adoption.versionId;
+ list.hidden=!layered||!(checked?loaded.hasList:adoption.componentSource?.listId);
  if(!list.hidden)list.href=base()+'/pages/'+page.id+'/image-version-canvas/nodes/'+adoption.nodeId+'/versions/'+adoption.versionId+'/component-list';
  const adaptation=$('#image-version-adaptation');
  adaptation.hidden=!layered;

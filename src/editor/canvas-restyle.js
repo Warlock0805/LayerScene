@@ -7,6 +7,7 @@ import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {canvasRestyleSource,localPath,readSource} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
+import {archivedSourceProject} from './portable-project.js';
 import {visualPageState} from './page-state.js';
 
 const idPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -212,7 +213,7 @@ export async function saveScreenReview(service,project,receipt,results){
  return receipt;
 }
 
-async function savePageResult(service,request,response,results){
+async function savePageResult(service,request,response,results,checkHistoricalInputs){
  const {projectId,pageId,requestId}=request;
  return service.protectHistoryDuring(projectId,async()=>{
   if(!service.projects.has(projectId))await service.open(projectId,{onlyIfClosed:true});
@@ -220,7 +221,21 @@ async function savePageResult(service,request,response,results){
   service.pageFor(project,pageId);
   const revision=project.revision,visualDrafts=structuredClone(project.visualDrafts??newVisualState());
   const operations=visualDrafts.canvasRestyleRequests??=[];
- const summary={id:requestId,pageId,sourceVersionId:request.sourceVersionId,manifestPath:request.manifestPath,stem:request.stem,
+  if(checkHistoricalInputs){
+   const [{call,formal}]=results;
+   await checkHistoricalInputs();
+   const prior=visualDrafts.candidates.find(candidate=>{
+    const {skill}=candidate;
+    return candidate.pageId===pageId&&candidate.skillStatus==='accepted'&&candidate.sha256===call.result.sha256&&
+     !relative(candidate.sourceFilePath??'',formal.path)&&skill?.kind==='change-ui-style'&&skill.callId===call.id&&
+     skill.sourceVersionId===request.sourceVersionId&&skill.sourceSha256===request.source.sha256&&skill.stem===request.stem&&
+     skill.manifestPath===request.manifestPath&&operations.some(old=>old.id===skill.requestId&&old.pageId===pageId&&
+      old.sourceVersionId===skill.sourceVersionId&&old.manifestPath===skill.manifestPath&&old.stem===skill.stem&&
+      old.requirementVersion===request.requirementVersion);
+   });
+   if(prior)return [prior];
+  }
+  const summary={id:requestId,pageId,sourceVersionId:request.sourceVersionId,manifestPath:request.manifestPath,stem:request.stem,
    ...(request.batchId?{batchId:request.batchId}:{}),
    requirementVersion:request.requirementVersion,status:response.status,reason:response.reason,calls:response.calls};
   const index=operations.findIndex(item=>item.id===requestId);
@@ -238,6 +253,8 @@ async function savePageResult(service,request,response,results){
    if(request.materialsRoot)skill.materialsRoot=request.materialsRoot;
    const legacyEvidence=previous?previous.skill?.legacyEvidence:request.legacyEvidence;
    if(legacyEvidence)skill.legacyEvidence=legacyEvidence;
+   const callSnapshotSha256=previous?previous.skill?.callSnapshotSha256:call.snapshot?.sha256;
+   if(callSnapshotSha256)skill.callSnapshotSha256=callSnapshotSha256;
    if(formal)skill.verification=formal.verification;
    if(formal?.components){
     skill.componentsPath=formal.components.path;skill.componentsSha256=formal.components.sha256;
@@ -252,6 +269,7 @@ async function savePageResult(service,request,response,results){
    else visualDrafts.candidates.push(candidate);
    candidates.push(candidate);
   }
+  await checkHistoricalInputs?.();
   if(!isDeepStrictEqual(visualDrafts,project.visualDrafts))await service.save(projectId,{canvasRestyle:{visualDrafts}},revision);
   return candidates;
  });
@@ -473,8 +491,6 @@ export function createCanvasRestyles(service,previews){
   const requestId=restyleId(['historical-restyle',target.projectId,target.pageId,target.sourceVersionId,recordPath,stem,version,item.output.sha256]);
   const request={...target,requestId,manifestPath:recordPath,stem,requirementVersion:version,source:item.source,styleReference:job.style_ref,materialsRoot:root};
   if(isLegacySchema(job)){
-   if(digest(await readSource(service,recordPath,jsonLimit,root))!==sha256)
-    throw service.editError('原换风格清单在核对时已变化，请重新登记。',409);
    const prompt=await readLegacyPrompt(job,item,root).then(()=>({
     path:localPath(service,item.prompt.path),sha256:item.prompt.sha256
    })).catch(cause=>{if(cause.status>=500)throw cause;return null;});
@@ -483,8 +499,14 @@ export function createCanvasRestyles(service,previews){
   const call=job.calls?.find(call=>call?.id===item.active_call&&call.item_id===stem&&call.version===version)??
    {id:restyleId([recordPath,stem,version,item.output.sha256]),status:'accepted',result:item.output};
   const response={status:'accepted',reason:call.review?.note??null,calls:[{id:call.id,status:'accepted',path:call.result.path}]};
+  const checkInputs=async()=>{
+   if(digest(await readSource(service,recordPath,jsonLimit,root))!==sha256)
+    throw service.editError('原换风格清单在核对时已变化，请重新登记。',409);
+   if(request.legacyEvidence?.prompt)await readLegacyPrompt(job,item,root);
+   if(call.snapshot)await matchedArtifact(service,call.snapshot,{root,label:'原调用快照'});
+  };
   return exclusive(requestId,async()=>{
-   const [candidate]=await savePageResult(service,request,response,[{call,image:formal,formal}]);
+   const [candidate]=await savePageResult(service,request,response,[{call,image:formal,formal}],checkInputs);
    return {projectId:target.projectId,pageId:target.pageId,candidateId:candidate.id};
   });
  }
@@ -496,15 +518,38 @@ export function createCanvasRestyles(service,previews){
   if(!text(prompt,1024*1024))throw service.editError('原提示词的正文暂待核对。',409);
   return prompt;
  }
- async function matchesLegacyRegistration(project,candidate,sha256){
-  const {manifestPath,materialsRoot,stem}=candidate.skill;
+ function registeredManifest(project,candidate){
+  const {manifestPath,materialsRoot,stem,sourceSha256}=candidate.skill;
   const registration=project.canvasSkillResults?.find(value=>value.directory===materialsRoot);
   const entry=registration?.snapshot?.entries.find(item=>item.skill==='change-ui-style'&&item.title===stem&&
-   item.record?.path===manifestPath&&item.files.some(file=>file.kind==='formal'&&file.sha256===candidate.sha256));
-  const registered=registration?.legacyManifestDigests?.[manifestPath]??entry?.record.sha256;
-  if(registered!==sha256)return false;
-  // Legacy registrations could be refreshed before an immutable prompt digest was available.
-  return Math.floor((await stat(manifestPath)).mtimeMs)<=Date.parse(candidate.createdAt);
+   item.canLink&&item.record?.path===manifestPath&&item.source?.sha256===sourceSha256&&item.files.some(file=>
+    file.kind==='formal'&&file.status==='qualified'&&file.sha256===candidate.sha256&&file.path===candidate.sourceFilePath));
+  if(!entry)return null;
+  return Object.hasOwn(registration.legacyManifestDigests??{},manifestPath)?
+   {sha256:registration.legacyManifestDigests[manifestPath],frozen:true}:{sha256:entry.record.sha256};
+ }
+ async function legacyRegistrationDigest(project,candidate){
+  const registration=registeredManifest(project,candidate);
+  if(registration?.frozen)return registration.sha256;
+  const original=await archivedSourceProject(service,project).catch(cause=>{
+   if(!cause.status||cause.status>=500)throw cause;
+   return null;
+  });
+  const archived=original?.visualDrafts?.candidates?.find(item=>item.id===candidate.id);
+  if(archived?.skill?.kind==='change-ui-style'&&archived.pageId===candidate.pageId&&archived.sha256===candidate.sha256&&
+   archived.sourceFilePath===candidate.sourceFilePath&&archived.skill.callId===candidate.skill.callId&&
+   archived.skill.requestId===candidate.skill.requestId&&archived.skill.sourceVersionId===candidate.skill.sourceVersionId&&
+   archived.skill.sourceSha256===candidate.skill.sourceSha256&&archived.skill.manifestPath===candidate.skill.manifestPath&&
+   archived.skill.materialsRoot===candidate.skill.materialsRoot&&archived.skill.stem===candidate.skill.stem)
+   return registeredManifest(original,archived)?.sha256??null;
+  if(!registration?.sha256||project.portableRecovery?.requestIds?.includes(candidate.skill.requestId))return null;
+  const {manifestPath,materialsRoot}=candidate.skill;
+  // 只有可核对为原登记时的扫描记录才能冻结为旧提示词依据。
+  try{
+   if(Math.floor((await stat(manifestPath)).mtimeMs)<=Date.parse(candidate.createdAt)&&
+    digest(await readSource(service,manifestPath,jsonLimit,materialsRoot))===registration.sha256)return registration.sha256;
+  }catch(cause){if(!cause.status&&cause.code!=='ENOENT'||cause.status>=500)throw cause;}
+  return null;
  }
  async function candidateEvidence({projectId,pageId,versionId},referenceBytes=false){
   if(![projectId,pageId,versionId].every(id=>idPattern.test(id??'')))throw service.editError('请选择已登记的视觉图版。',404);
@@ -548,7 +593,7 @@ export function createCanvasRestyles(service,previews){
     const {legacyEvidence}=skill;
     const prompt=legacyEvidence?.prompt;
     const bound=legacyEvidence?prompt&&prompt.sha256===item.prompt?.sha256&&
-     relative(prompt.path,localPath(service,item.prompt.path))==='':await matchesLegacyRegistration(project,candidate,sha256);
+     relative(prompt.path,localPath(service,item.prompt.path))==='':await legacyRegistrationDigest(project,candidate)===sha256;
     if(!bound)throw service.editError('原提示词缺少可核对的登记摘要。',409);
     result.prompt=await readLegacyPrompt(job,item,materialsRoot);
     return result;
@@ -556,6 +601,8 @@ export function createCanvasRestyles(service,previews){
    const call=job.calls?.find(value=>value.id===callId&&value.item_id===stem&&value.result?.sha256===candidate.sha256&&
     (!result.version||value.version===result.version));
    if(call){
+    if(skill.callSnapshotSha256&&call.snapshot?.sha256!==skill.callSnapshotSha256)
+     throw service.editError('原调用快照摘要已变化。',409);
     const snapshot=await readCallSnapshot(service,{stem,materialsRoot,requirementVersion:call.version,
      directories:{candidate:localPath(service,job.candidate_dir)},
      source:{sha256:sourceSha256,recordedPath:localPath(service,call.inputs?.source?.path)},
@@ -577,5 +624,5 @@ export function createCanvasRestyles(service,previews){
   stem,requirementVersion:version,directories:{candidate:localPath(service,candidateDirectory)},
   source:{...source,recordedPath:localPath(service,source.path)},styleReference:{...reference,recordedPath:localPath(service,reference?.path)}
  },call);
- return {start,sync,adopt,batchImage,candidateEvidence,verifyHistorical,registerHistorical,sampleEvidence,callSnapshot,verifyAdoptedFile,styleEvidence:path=>imageEvidence(service,path)};
+ return {start,sync,adopt,batchImage,candidateEvidence,verifyHistorical,registerHistorical,legacyRegistrationDigest,sampleEvidence,callSnapshot,verifyAdoptedFile,styleEvidence:path=>imageEvidence(service,path)};
 }

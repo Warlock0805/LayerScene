@@ -96,11 +96,18 @@ function authorityListNames(stem,extension,sha256){
   ...(sha256?[`${stem}-${extension}-${sha256.slice(0,12)}(组件列表).md`]:[])];
 }
 
-function frozenListAuthority(image,path,sha256){
+export function frozenListAuthority(image,path,sha256){
  if(!imageName.test(image))return null;
  const extension=extname(image),stem=basename(image,extension);
  return authorityListNames(stem,extension.slice(1).toLowerCase(),sha256)
   .map(name=>join(dirname(image),name)).find(authority=>isComponentProductionList(authority,path))??null;
+}
+
+export function isNamedAuthorityList(image,path,sha256){
+ if(!imageName.test(image)||!samePath(dirname(image),dirname(path)))return false;
+ const extension=extname(image);
+ return authorityListNames(basename(image,extension),extension.slice(1).toLowerCase(),sha256)
+  .some(name=>samePath(name,basename(path)));
 }
 
 export function isAuthorityListPath(filePath,listPath){
@@ -206,6 +213,24 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   if(!reviewedComponentFilePattern.test(path))throw invalid('清单修订与图版登记不一致。',409);
   return join(service.directory(project.id),path);
  }
+ async function historicalListSource(project,record,path){
+  for(const registration of project.canvasSkillResults??[]){
+   for(const entry of registration.snapshot?.entries??[]){
+    const {source,originalList}=entry;
+    if(entry.skill!=='black-white-pair-ui-assets'||!entry.canLink||!entry.contractSha256||
+     source?.sha256!==record.sourceSha256||entry.listVersion!==record.version||
+     originalList?.sha256!==record.listSha256||typeof originalList.path!=='string'||!samePath(originalList.path,path))continue;
+    const image=localPath(service,source.path);
+    if(!isNamedAuthorityList(image,path,source.sha256)&&!frozenListAuthority(image,path,source.sha256))continue;
+    try{
+     if(samePath(await realpath(image),image)&&digest(await readSource(service,image,imageLimit,registration.directory))===record.sourceSha256)
+      return registration.directory;
+    }catch(cause){if(!cause.status&&cause.code!=='ENOENT'||cause.status>=500)throw cause;}
+   }
+  }
+  return null;
+ }
+
  async function readList(project,source,record){
   let path,root;
   if(archivedList(project,record)){
@@ -231,9 +256,9 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
      new RegExp(`^${escapePattern(name)}\\.rev-[1-9]\\d*\\.md$`,'i').test(basename(path));
     const frozen=filePath&&!paths.backupPath&&originals.map(image=>frozenListAuthority(image,path,source.sha256)).find(Boolean);
     const sameLevel=originals.some(image=>isAuthorityListPath(image,authority))&&(!paths.backupPath||revision);
-    if(!filePath||!(sameLevel||frozen)||!(await realpath(path).then(actual=>samePath(actual,path)).catch(()=>false)))
+    root=sameLevel||frozen?dirname(frozen||authority):await historicalListSource(project,record,path);
+    if(!filePath||!root||!(await realpath(path).then(actual=>samePath(actual,path)).catch(()=>false)))
      throw invalid('原登记清单暂不可核对：'+path,409);
-    root=dirname(frozen||authority);
    }
   }
   const bytes=await readSource(service,path,textLimit,root);

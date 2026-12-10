@@ -785,7 +785,7 @@ test('已解析却无效的恢复补录只影响清单，分层编辑、另存�
  }
 });
 
-test('仅保存原布局定位的旧档保留当前恢复副本的清单缺项，重新归档后可下载原字节',async t=>{
+async function restoredBareListFixture(t){
  const {root,ok,call,base,pageId,project,legacyId,batch,item,version,bytes,listPath,batchIndex,omission}=await legacyListFixture(t);
  const {layout,assets}=await ok(base+version+'/layers');
  const file=join(root,'projects',project.id,'image-version-canvas',pageId,legacyId,legacyId,'layout.json');
@@ -806,10 +806,145 @@ test('仅保存原布局定位的旧档保留当前恢复副本的清单缺项�
  const {project:recovered}=await ok('/api/project-import',{archive:second});
  await rename(batchIndex,batchIndex+'.offline');
  await rename(listPath,listPath+'.offline');
+ return {root,ok,call,pageId,legacyId,version,bytes,recovered,omission,registeredLayout,before,download};
+}
+
+test('仅保存原布局定位的旧档保留当前恢复副本的清单缺项，重新归档后可下载原字节',async t=>{
+ const {ok,version,legacyId,bytes,recovered,omission,registeredLayout,before,download}=await restoredBareListFixture(t);
  const after=await ok('/api/projects/'+recovered.id+'/recovery-status');
  assert.deepEqual(await ok('/api/projects/'+recovered.id+version+'/component-list'),bytes);
  assert.equal(download.status,404);
  assert.ok(before.issues.some(issue=>[omission,registeredLayout].includes(issue.path)&&issue.versionId===legacyId&&/重新备份.*恢复/.test(issue.message)),
   JSON.stringify(before.issues));
  assert.ok(!after.issues.some(issue=>[omission,registeredLayout].includes(issue.path)));
+});
+
+test('归档旧附件缺少清单登记时，只用原冻结布局中的清单采用与正式交付',async t=>{
+ const {root,ok,call,base,pageId,legacyId,version,bytes,listPath,batchIndex}=await legacyListFixture(t);
+ const source=base+version;
+ await writeFile(listPath,bytes);
+ await ok(source+'/preview',{png:solidPng(1280,720).toString('base64')});
+ const archive=await ok(base+'/backup',{});
+ const projectFile=archive.files.find(file=>file.path==='project.json');
+ const old=JSON.parse(Buffer.from(projectFile.base64,'base64'));
+ const registration=old.canvasBatchAttachments[0].restorations.find(item=>item.id===legacyId);
+ for(const key of ['listEntryId','listSha256','listVersion'])delete registration[key];
+ const projectBytes=Buffer.from(JSON.stringify(old));
+ Object.assign(projectFile,{base64:projectBytes.toString('base64'),sha256:createHash('sha256').update(projectBytes).digest('hex'),size:projectBytes.length});
+ delete archive.digest;
+ archive.digest=createHash('sha256').update(JSON.stringify(archive)).digest('hex');
+ await rename(batchIndex,batchIndex+'.offline');
+ await rename(listPath,listPath+'.offline');
+ const {project:copy}=await ok('/api/project-import',{archive});
+ const copyBase='/api/projects/'+copy.id,route=copyBase+version,delivery=copyBase+'/delivery';
+ const path=['image-version-canvas',pageId,legacyId,legacyId,'layout.json'].join('/');
+ const file=join(root,'projects',copy.id,path);
+ const snapshot=JSON.parse(await readFile(file,'utf8'));
+ assert.equal(snapshot.restoration.list.sha256,createHash('sha256').update(bytes).digest('hex'));
+ assert.deepEqual(await ok(route+'/component-list'),bytes);
+ assert.ok(!(await ok(copyBase+'/recovery-status')).issues.some(issue=>issue.path===path));
+ const {layout}=await ok(route+'/layers');
+ const fonts=layout.layers.filter(layer=>layer.type==='text').map(layer=>({
+  instanceId:layer.id,fontFamily:layer.style.fontFamily,available:true}));
+ const otherBytes=Buffer.from(bytes.toString().replace('回接底板','错误的正式交付底板'));
+ const otherSha=createHash('sha256').update(otherBytes).digest('hex');
+ Object.assign(snapshot.restoration.list,{id:randomUUID(),sha256:otherSha});
+ await writeFile(join(root,'projects',copy.id,'image-version-canvas','evidence',otherSha+'.md'),otherBytes);
+ await writeFile(file,JSON.stringify(snapshot));
+ assert.ok((await ok(copyBase+'/recovery-status')).issues.some(issue=>issue.path===path&&/摘要/.test(issue.message)));
+
+ const download=await call(route+'/component-list');
+ const adoption=await call(route+'/adopt',{});
+ if(adoption.status===200){
+  const adaptation=copyBase+'/pages/'+pageId+'/restoration';
+  const {viewports,reviewDigest}=await ok(adaptation+'/versions/'+legacyId+'/adaptation');
+  const previews=[];
+  for(const {id,width,height} of viewports)previews.push(await ok(adaptation+'/adaptation/preview',{
+   versionId:legacyId,reviewDigest,viewportId:id,png:solidPng(width,height).toString('base64')}));
+  await ok(adaptation+'/adaptation/confirm',{versionId:legacyId,reviewDigest,previews});
+ }
+ const directory=join(root,'旧附件正式双交付');await mkdir(directory);
+ const {planDigest,pages:[scope]}=await ok(delivery);
+ const result=await call(delivery,{directory,planDigest,mode:'all',selected:[{...scope,fonts}],formalOnly:true});
+ let written;
+ if(result.status===200){
+  const directory=result.value.art.directory;
+  const {pages:[page]}=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8'));
+  written=await readFile(join(directory,page.directory,'定稿(组件列表).md'),'utf8');
+ }
+ assert.deepEqual({download:download.status,adoptedList:adoption.value.componentSource?.listId,
+  formalStatus:result.status,written,generated:(await readdir(directory)).length},
+  {download:409,adoptedList:undefined,formalStatus:409,written:undefined,generated:0});
+ assert.match(download.value.error,/layout\.json.*待核对/);
+ assert.match(adoption.value.error,/layout\.json.*待核对/);
+});
+
+test('已采用分层布局损坏时保留整页图版和其他预览，报告原保存文件',async t=>{
+ const {root,ok,call,pageId,legacyId,version,recovered}=await restoredBeforeFirstAdoption(t);
+ const base='/api/projects/'+recovered.id,graph=base+'/pages/'+pageId+'/image-version-canvas';
+ const adopted=await ok(base+version+'/adopt',{});
+ assert.ok(adopted.componentSource.listId);
+ const before=await ok(graph);
+ assert.equal(before.adoption.hasList,true);
+ const path=['image-version-canvas',pageId,legacyId,legacyId,'layout.json'].join('/');
+ await writeFile(join(root,'projects',recovered.id,path),'{');
+ const [{status,value:canvas},statusReport]=await Promise.all([call(graph),ok(base+'/recovery-status')]);
+ assert.ok(statusReport.issues.some(issue=>issue.path===path&&/摘要/.test(issue.message)));
+ assert.equal(status,200,JSON.stringify(canvas));
+ assert.deepEqual(canvas.nodes,before.nodes);
+ assert.deepEqual(canvas.adoption,{nodeId:legacyId,versionId:legacyId});
+ const original=canvas.nodes.find(node=>node.kind==='original');
+ assert.ok((await ok(original.preview.url)).length);
+});
+
+test('旧恢复附档损坏时仍可编辑、保存和另存，原清单提示待核对',async t=>{
+ for(const [kind,badFile] of [['截断','{'],['缺少清单证据结构','{}']]){
+  await t.test(kind,async t=>{
+   const {root,ok,call,pageId,legacyId,version,bytes,recovered}=await restoredBareListFixture(t);
+   const base='/api/projects/'+recovered.id,route=base+version;
+   const path=['image-version-canvas',pageId,legacyId,legacyId,'restoration.json'].join('/');
+   const {layout}=await ok(route+'/layers');
+   assert.deepEqual(await ok(route+'/component-list'),bytes);
+   await writeFile(join(root,'projects',recovered.id,path),badFile);
+   const layers=layout.layers.map(layer=>layer.content==='100'?{...layer,content:'127'}:layer);
+   const opened=await call(route+'/layers');
+   const branch=await call(route+'/branch',{operationId:randomUUID(),layers});
+   const save=await call(route+'/save',{operationId:randomUUID(),layers});
+   const download=await call(route+'/component-list');
+   assert.ok((await ok(base+'/recovery-status')).issues.some(issue=>issue.path===path));
+   assert.deepEqual([opened.status,branch.status,save.status,download.status],[200,200,200,409]);
+   assert.match(download.value.error,/restoration\.json.*待核对/);
+   for(const {value:{node}} of [branch,save]){
+    const {layout:reopened}=await ok(base+'/pages/'+pageId+'/image-version-canvas/nodes/'+node.id+'/versions/'+node.versionId+'/layers');
+    assert.equal(reopened.layers.find(layer=>layer.name==='官阶数值').content,'127');
+   }
+  });
+ }
+});
+
+test('未冻结回接稿通过原批次读回清单后，恢复状态与原清单下载一致',async t=>{
+ const {root,ok,call,base,pageId,legacyId,version,bytes,listPath,batchIndex,omission}=await legacyListFixture(t);
+ await rename(batchIndex,batchIndex+'.offline');
+ const archive=await ok(base+'/backup',{});
+ const layoutPath=['image-version-canvas',pageId,legacyId,legacyId,'layout.json'].join('/');
+ assert.ok(!archive.files.some(file=>file.path===layoutPath));
+ const {project:copy,recovery}=await ok('/api/project-import',{archive});
+ const copyBase='/api/projects/'+copy.id,versionPath=omission.replace('/components.md','');
+ assert.ok(recovery.issues.some(issue=>issue.path===versionPath));
+ assert.ok(!recovery.issues.some(issue=>issue.path===omission));
+ await rename(batchIndex+'.offline',batchIndex);
+ await writeFile(listPath,bytes);
+ const original=await readFile(listPath);
+ const evidence=join(root,'projects',copy.id,'image-version-canvas','evidence',createHash('sha256').update(bytes).digest('hex')+'.md');
+ const status=await ok(copyBase+'/recovery-status');
+ await assert.rejects(readFile(join(root,'projects',copy.id,layoutPath)),{code:'ENOENT'});
+ await assert.rejects(readFile(evidence),{code:'ENOENT'});
+ assert.deepEqual(await ok(copyBase+version+'/component-list'),bytes);
+ assert.deepEqual(await readFile(listPath),original);
+ assert.equal(status.dispatchGranted,false);
+ assert.deepEqual(status.issues.filter(issue=>issue.path===omission),[]);
+ await assert.rejects(readFile(evidence),{code:'ENOENT'});
+ await rename(batchIndex,batchIndex+'.offline');
+ assert.ok((await ok(copyBase+'/recovery-status')).issues.some(issue=>issue.path===versionPath));
+ assert.equal((await call(copyBase+version+'/component-list')).status,404);
 });

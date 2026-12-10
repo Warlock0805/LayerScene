@@ -467,7 +467,7 @@ test('旧换风格登记摘要相符时按字节核对提示词，重新写入�
  assert.equal((await f.call(copiedDetail)).value.prompt,promptText);
 });
 
-test('第五版正式稿在恢复后沿用原调用摘要，回接不接受替换的快照正文',async t=>{
+async function assertFrozenSchemaFivePrompt(t,{legacy=false}={}){
  const f=await fixture(t),w=await work(f);
  const formalPng=solidPng(33,21,88);
  const promptText=await readFile(w.item.prompt.path,'utf8');
@@ -494,6 +494,18 @@ test('第五版正式稿在恢复后沿用原调用摘要，回接不接受替�
  const candidateId=await registerAndLink(projectId),original=await detail(projectId,candidateId);
  assert.equal(original.prompt,promptText);
  const {value:archive}=await f.call('/api/projects/'+projectId+'/backup',{});
+ if(legacy){
+  const file=archive.files.find(item=>item.path==='project.json');
+  const saved=JSON.parse(Buffer.from(file.base64,'base64'));
+  const candidate=saved.visualDrafts.candidates.find(item=>item.id===candidateId);
+  assert.equal(candidate.skill.callSnapshotSha256,call.snapshot.sha256);
+  assert.equal(candidate.skill.verification.sha256,w.item.verification.sha256);
+  delete candidate.skill.callSnapshotSha256;
+  const projectBytes=Buffer.from(JSON.stringify(saved));
+  Object.assign(file,{base64:projectBytes.toString('base64'),sha256:hash(projectBytes),size:projectBytes.length});
+  delete archive.digest;
+  archive.digest=hash(JSON.stringify(archive));
+ }
  const imported=await f.call('/api/project-import',{archive});
  assert.equal(imported.status,201,JSON.stringify(imported.value));
  const copyId=imported.value.project.id;
@@ -514,4 +526,12 @@ test('第五版正式稿在恢复后沿用原调用摘要，回接不接受替�
   assert.equal(changed.prompt,undefined);
   assert.match(changed.issue,/提示词暂待核对/);
  }
+}
+
+test('第五版正式稿在恢复后沿用原调用摘要，回接不接受替换的快照正文',async t=>{
+ await assertFrozenSchemaFivePrompt(t);
+});
+
+test('早期第五版正式稿在回接后仍按原晋级凭据核对调用提示词',async t=>{
+ await assertFrozenSchemaFivePrompt(t,{legacy:true});
 });

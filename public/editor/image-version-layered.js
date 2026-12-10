@@ -2,7 +2,7 @@ import {layerIsLocked,layerStackUnits,removeDegenerateGroups} from './layer-orga
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
 import {readEditorPng} from './scoped-references.js';
-import {renderTextContent} from './text-renderer.js';
+import {defaultImageVersionTextStyle,renderTextContent} from './text-renderer.js';
 
 function layerVersionRoute({projectId,pageId,nodeId,versionId}){
  return '/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas/nodes/'+nodeId+'/versions/'+versionId;
@@ -30,7 +30,6 @@ export async function updateLayeredImageThumbnail(api,layoutUrl){
  return api(layoutUrl.replace(/\/layers$/,'/thumbnail'),{png});
 }
 
-const layerEditorTextStyle={fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'left',fontWeight:400,lineHeight:1.2};
 const layerEditorAutosaveDelay=2400;
 
 export function initLayeredImageEditor({api,onSaved,onClose}){
@@ -66,7 +65,7 @@ export function initLayeredImageEditor({api,onSaved,onClose}){
  const branchButton=button('node-layer-branch','保存为新节点',()=>save(true));
  const addText=button('node-layer-add-text','添加普通文字',()=>{
   const {width,height}=snapshot.layout;
-  const layer={id:crypto.randomUUID(),type:'text',name:'普通文字',role:'ordinary',content:'文字',style:{...layerEditorTextStyle},
+  const layer={id:crypto.randomUUID(),type:'text',name:'普通文字',role:'ordinary',content:'文字',style:{...defaultImageVersionTextStyle},
    x:Math.round(width/8),y:Math.round(height/8),width:Math.max(1,Math.round(width*0.75)),height:Math.max(1,Math.round(height/4)),
    rotation:0,visible:true,locked:false};
   snapshot.layout.layers.push(layer);select(layer.id);markChanged();textInput.focus();

@@ -8,6 +8,7 @@ import {decodeImportImage} from './import-image-decode.js';
 import {describePageLayout} from './page-export.js';
 import {assertEditable,validateLayerOrganization} from './layer-operations.js';
 import {layerStackUnits,removeDegenerateGroups} from '../../public/editor/layer-organization.js';
+import {defaultImageVersionTextStyle} from '../../public/editor/text-renderer.js';
 import {pngSize} from './png.js';
 import {storeVerifiedProjectFile} from './project-batch-attachments.js';
 
@@ -34,7 +35,6 @@ const byVersion=(nodes,ref)=>nodes.find(node=>node.id===ref.nodeId&&node.version
 const linked=(canvas,ref)=>canvas.adoptions?.some(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId)||
  canvas.nodes?.some(node=>node.parent?.nodeId===ref.nodeId&&node.parent.versionId===ref.versionId)||
  canvas.adoptedNodeId===ref.nodeId&&canvas.adoptedVersionId===ref.versionId;
-const defaultTextStyle={fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'left',fontWeight:400,lineHeight:1.2};
 
 export async function readLayeredImageVersionPng(service,ref){
  if(!ownedRef(ref))return null;
@@ -205,7 +205,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const {id,type,name,x,y,width,height,rotation}=layer;
    const result={...existing,id,type,name,x,y,width,height,rotation,visible:layer.visible!==false,locked:layer.locked===true};
    if(type==='image')return {...result,versionId:asset.versionId,componentId:asset.componentId};
-   const style={...(existing.style??defaultTextStyle)};
+   const style={...(existing.style??defaultImageVersionTextStyle)};
    const fontSize=layer.style?.fontSize??style.fontSize,color=layer.style?.color??style.color;
    if(!numeric(fontSize,1,1000)||typeof color!=='string'||!/^#[a-f0-9]{6}$/i.test(color))throw error('文字字号或颜色无效。',400);
    return {...result,role:existing.role??'ordinary',content:layer.content,style:{...style,fontSize,color}};

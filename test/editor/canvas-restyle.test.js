@@ -288,3 +288,49 @@ test('迟到的历史稿需要完整晋级证据才可采用',async t=>{
  const adopt=await f.call('/api/canvas/restyle/adopt',{...target,candidateId:candidate.id,expectedSelectionId:null});
  assert.equal(adopt.status,409);
 });
+
+test('正式换风格旧清单从图版详情提供可核对的提示词',async t=>{
+ const {access}=await import('node:fs/promises'),{homedir}=await import('node:os');
+ const legacySkill=join(process.env.CODEX_HOME??join(homedir(),'.codex'),'skills','change-ui-style','scripts','ui_style_job.py');
+ if(!await access(legacySkill).then(()=>true,()=>false)){t.skip('本机没有旧版换风格核验脚本');return;}
+ const f=await fixture(t),w=await work(f);
+ const promptText='# 原换风格提示词\n保留签到按钮的原位置，使用青色描边。\n';
+ const prompt=await w.artifact(w.item.prompt.path,promptText);
+ const output=await w.artifact(join(w.manifest.output_dir,w.stem+'.png'),solidPng(33,21,88));
+ const verification=await w.artifact(join(w.manifest.candidate_dir,'verified.json'),JSON.stringify({
+  verification_schema_version:2,ok:true,input:output.path,input_sha256:output.sha256,method:'full_screen_generate'
+ }));
+ const manifest={schema_version:4,source_dir:w.manifest.source_dir,prompt_dir:w.manifest.prompt_dir,output_dir:w.manifest.output_dir,
+  candidate_dir:w.manifest.candidate_dir,style_ref:w.style,decisions:w.manifest.decisions,
+  items:[{stem:w.stem,source:w.source,prompt,status:'accepted',output,verification}]};
+ const save=()=>writeFile(w.manifestPath,JSON.stringify(manifest));
+ await save();
+ const {value:{projectId,pageId}}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ const {value:registration}=await f.call('/api/canvas/skill-results',{projectId,pageId,directory:f.materials});
+ const {value:linked,status}=await f.call('/api/canvas/skill-results/link',{projectId,registrationId:registration.registrationId,
+  entryId:registration.entries[0].id});
+ assert.equal(status,200,JSON.stringify(linked));
+ const address=new URL(f.origin);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:linked.candidateId,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});t.after(()=>editor.dispose());
+ await editor.click('#image-version-read-legacy-request');
+ assert.match(editor.$('#image-version-legacy-request').children.map(node=>node.textContent).join('\n'),/保留签到按钮的原位置/);
+ const graph='/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas';
+ const node=(await f.call(graph)).value.nodes.find(item=>item.id===linked.candidateId);
+ const detail=graph+'/nodes/'+node.id+'/versions/'+node.versionId+'/legacy-request';
+ const {value:original}=await f.call(detail);
+ assert.equal(original.version,'4');
+ assert.equal(original.prompt,promptText);
+ assert.equal(original.instructions,undefined);
+ await writeFile(prompt.path,'已变化的提示词');
+ const {value:changed}=await f.call(detail);
+ assert.equal(changed.prompt,undefined);
+ assert.match(changed.issue,/提示词暂待核对/);
+ await writeFile(prompt.path,promptText);
+ const otherPrompt=await w.artifact(join(w.manifest.output_dir,w.stem+'.md'),promptText);
+ manifest.items[0].prompt=otherPrompt;
+ await save();
+ const {value:moved}=await f.call(detail);
+ assert.equal(moved.prompt,undefined);
+ assert.match(moved.issue,/提示词暂待核对/);
+});

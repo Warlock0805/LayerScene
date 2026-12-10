@@ -503,6 +503,24 @@ export function createCanvasRestyles(service,previews){
     saved.stem===stem&&saved.manifestPath===manifestPath&&saved.source?.sha256===sourceSha256&&
     saved.styleReference?.sha256===reference?.sha256&&text(saved.instructions,10000))result.instructions=saved.instructions;
    const job=await historicalJob(manifestPath,materialsRoot);
+   if([1,2,3,4].includes(job.schema_version)){
+    const items=job.items.filter(item=>item?.stem===stem),[item]=items;
+    if(!materialsRoot||!validRestyleStem(stem)||items.length!==1||item.status!=='accepted'||candidate.skillStatus!=='accepted'||
+     !summary||summary.sourceVersionId!==skill.sourceVersionId||item.source?.sha256!==sourceSha256||
+     (item.requirement_version??String(job.schema_version))!==summary.requirementVersion||
+     item.output?.sha256!==candidate.sha256||job.style_ref?.sha256!==styleReference?.sha256)
+     throw service.editError('旧换风格清单与登记的正式稿不一致。',409);
+    const outputPath=join(localPath(service,job.output_dir),stem+'.png');
+    if(relative(outputPath,localPath(service,candidate.sourceFilePath)))
+     throw service.editError('旧换风格清单的正式稿路径与登记不一致。',409);
+    await matchedArtifact(service,item.output,{path:outputPath,limit:imageLimit,label:'原正式稿',root:materialsRoot});
+    const promptPath=join(localPath(service,job.prompt_dir),stem+'.md');
+    const prompt=new TextDecoder('utf-8',{fatal:true}).decode(await matchedArtifact(service,item.prompt,
+     {path:promptPath,limit:1024*1024,label:'原提示词',root:materialsRoot}));
+    if(!text(prompt,1024*1024))throw service.editError('原提示词的正文暂待核对。',409);
+    result.prompt=prompt;
+    return result;
+   }
    const call=job.calls?.find(value=>value.id===callId&&value.item_id===stem&&value.result?.sha256===candidate.sha256&&
     (!result.version||value.version===result.version));
    if(call){

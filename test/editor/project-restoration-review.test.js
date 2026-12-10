@@ -135,7 +135,14 @@ test('备份包含未打开的回接整图和分层稿，原批次离线后副�
  const {nodes}=await ok(path);
  const image=nodes.find(node=>node.id===legacyEntry.id),layers=nodes.find(node=>node.id===legacyId);
  assert.ok(image&&layers,'回接整图和分层稿分别登记在画布');
+ const directory=join(root,'projects',project.id);
+ async function inventory(){
+  const entries=await readdir(directory,{recursive:true,withFileTypes:true});
+  return Promise.all(entries.map(async entry=>[entry.parentPath,entry.name,entry.isFile()?createHash('sha256').update(await readFile(join(entry.parentPath,entry.name))).digest('hex'):null]));
+ }
+ const before=await inventory();
  const archive=await ok(base+'/backup',{});
+ assert.deepEqual(await inventory(),before,'打包不在源工程写入还原稿缓存或素材');
  const {project:copy}=await ok('/api/project-import',{archive});
  await rename(join(root,'projects','.batch-workbench'),join(root,'原批次离线'));
  assert.equal((await call(f.batchBase+'/'+f.item.id+'/versions/'+legacyId)).status,404);
@@ -206,6 +213,36 @@ test('旧回接稿及其后续分层编辑在恢复副本中可采用并读取�
  assert.deepEqual(JSON.parse(await readFile(join(directory,'layout.json'),'utf8')),oldSnapshot);
 });
 
+
+test('已登记的回接布局仍可恢复，缺失的定稿和清单显示在备份与恢复面板',async t=>{
+ const {root,origin,ok,base,pageId,batch,legacyId}=await fixture(t,{legacyVisual:true});
+ const record=JSON.parse(await readFile(batch.recordPath,'utf8'));
+ const saved=record.pageRestorations[0].versions.find(version=>version.id===legacyId);
+ saved.list={path:join(root,'待恢复(组件列表).md'),sha256:createHash('sha256').update('原始清单').digest('hex')};
+ saved.listEntryId=randomUUID();saved.listVersion=1;
+ await writeFile(batch.recordPath,JSON.stringify(record));
+ // Preserve source identity in the layout while making its registered source bytes unavailable.
+ const paths=await readdir(root,{recursive:true,withFileTypes:true});
+ for(const file of paths.filter(value=>value.isFile()&&value.name===saved.source.sha256+'.png'))
+  await rename(join(file.parentPath,file.name),join(file.parentPath,file.name+'.offline'));
+ const url=new URL(origin);url.search=new URLSearchParams({projectId:base.split('/').at(-1),pageId});
+ const editor=await openEditorPage({origin:url.href});t.after(()=>editor.dispose());
+ await editor.click('#backup-button');await editor.click('#portable-create');
+ const archive=await ok(base+'/backup',{});
+ const missing=archive.omitted.filter(value=>value.path.includes('/versions/'+legacyId));
+ assert.deepEqual(missing.map(value=>value.path.split('/').at(-1)),['source','components.md']);
+ assert.ok(missing.every(value=>value.reason.length>0));
+ assert.match(editor.$('#portable-issues').children.map(row=>row.textContent).join('\n'),/components\.md/);
+ const {project:copy,recovery}=await ok('/api/project-import',{archive});
+ assert.deepEqual(recovery.issues.filter(value=>value.kind==='image-version-attachment').map(value=>value.path),missing.map(value=>value.path));
+ const copyAddress=new URL(url);copyAddress.searchParams.set('projectId',copy.id);
+ const reopened=await openEditorPage({origin:copyAddress.href});t.after(()=>reopened.dispose());
+ await reopened.click('#backup-button');
+ assert.match(reopened.$('#portable-issues').children.map(row=>row.textContent).join('\n'),/components\.md/);
+ const {nodes}=await ok('/api/projects/'+copy.id+'/pages/'+pageId+'/image-version-canvas');
+ const layout=await ok(nodes.find(node=>node.id===legacyId).preview.layoutUrl);
+ assert.equal(layout.layout.layers.at(-1).content,'100');
+});
 
 test('原批次已不可读时备份记录待核对图版，仍可恢复工程',async t=>{
  const {root,origin,ok,call,base,pageId,legacyId,legacyEntry}=await fixture(t,{legacyVisual:true});

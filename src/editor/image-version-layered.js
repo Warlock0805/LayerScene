@@ -50,9 +50,14 @@ async function storeLayeredFile(service,directory,name,bytes){
 }
 
 async function storeLayeredAsset(service,id,bytes,versionId,componentId,expected){
+ const asset=describeLayeredAsset(service,bytes,versionId,componentId,expected);
+ await storeLayeredFile(service,assetsRoot(service,id),asset.sha256+'.png',bytes);
+ return asset;
+}
+
+function describeLayeredAsset(service,bytes,versionId,componentId,expected){
  const sha256=digest(bytes),size=pngSize(bytes);
  if(expected&&sha256!==expected)throw service.editError('图层素材摘要已变化，请核对原始素材。',409);
- await storeLayeredFile(service,assetsRoot(service,id),sha256+'.png',bytes);
  return {versionId,componentId,sha256,mime:'image/png',...size};
 }
 
@@ -125,7 +130,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return saved;
  }
 
- async function snapshotFor(project,page,ref,node){
+ async function snapshotFor(project,page,ref,node,attachmentArchive){
   const saved=await readSnapshot(versionRoot(service,ref));
   if(saved)return saved;
   if(node?.legacyLayoutKey){
@@ -137,10 +142,15 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const originalLayout={batchId:attached.batchId,itemId:attached.itemId,versionId:ref.versionId};
    const registered=attached.restorations.find(value=>value.id===ref.versionId);
    const {version,assetBytes}=await readAttachedVersion(originalLayout,registered);
-   const assets=await Promise.all(version.assets.map(async asset=>({
-    ...asset,...await storeAsset(project.id,await assetBytes(asset),asset.versionId,asset.componentId,asset.sha256),
-   })));
-   return {layout:version.layout,assets,restoration:await freezeAttachedRestoration(project.id,originalLayout,version)};
+   const assets=[];
+   for(const asset of version.assets){
+    const bytes=await assetBytes(asset);
+    const frozen=describeLayeredAsset(service,bytes,asset.versionId,asset.componentId,asset.sha256);
+    if(attachmentArchive)attachmentArchive.add('image-version-canvas/assets/'+frozen.sha256+'.png',bytes);
+    else await store(assetsRoot(service,project.id),frozen.sha256+'.png',bytes);
+    assets.push({...asset,...frozen});
+   }
+   return {layout:version.layout,assets,restoration:await freezeAttachedRestoration(project.id,originalLayout,version,attachmentArchive)};
   }
   if(!node?.preview.url||!node.preview.sha256)throw error('这个图版的分层内容暂不可读。',404);
   let bytes,mime;
@@ -312,29 +322,31 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   });
  }
 
- async function freezeAttachedRestoration(projectId,originalLayout,saved){
+ async function freezeAttachedRestoration(projectId,originalLayout,saved,archive){
   const {batchId,itemId,versionId}=originalLayout,scope=[batchId,itemId,versionId];
   const version=saved??(await workbenchLayout.readEditableVersion(...scope)).version;
   const {source,list,members}=version;
-  const available=read=>read().catch(cause=>{
-   if(!cause.status||cause.status>=500)throw cause;
-   return null;
-  });
-  const storeEvidence=async (item,bytes)=>{
-   if(!bytes)return false;
-   if(digest(bytes)!==item.sha256)throw error('图版还原依据的摘要已变化。');
-   await store(evidenceRoot(service,projectId),evidenceFile(service,item),bytes);
+  async function capture(item,suffix,read){
+   const name=evidenceFile(service,item),directory=evidenceRoot(service,projectId);
+   let bytes;
+   try{
+    bytes=await present(join(directory,name))?await readLayeredImageVersionEvidence(service,projectId,item):await read();
+    if(digest(bytes)!==item.sha256)throw error('图版还原依据的摘要已变化。');
+   }catch(cause){
+    if(!cause.status||cause.status>=500)throw cause;
+    archive?.omit(archive.path+'/'+suffix,cause,versionId);
+    return false;
+   }
+   if(archive)archive.add('image-version-canvas/evidence/'+name,bytes);
+   else await store(directory,name,bytes);
    return true;
-  };
-  if(source.sha256&&source.mime){
-   const image=await available(()=>workbenchLayout.image(...scope));
-   await storeEvidence(source,image?.bytes);
   }
-  const listReady=list&&await storeEvidence({mime:'text/markdown',sha256:list.sha256},await available(()=>workbenchLayout.list(...scope)));
+  if(source.sha256&&source.mime)await capture(source,'source',async()=> (await workbenchLayout.image(...scope)).bytes);
+  const listReady=list&&await capture({mime:'text/markdown',sha256:list.sha256},'components.md',()=>workbenchLayout.list(...scope));
   return {source,members,originalLayout,list:listReady?{...list,id:version.listEntryId,version:version.listVersion}:null};
  }
 
- async function readAttachedVisual(projectId,visual,{preserve=false}={}){
+ async function readAttachedVisual(projectId,visual){
   const {sha256,width,height}=visual;
   if(!validHash(sha256))throw error('回接整图缺少可核对的摘要。');
   const directory=evidenceRoot(service,projectId);
@@ -348,42 +360,51 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   }
   const original=await readArchive(visual.url);
   if(!original||digest(original.bytes)!==sha256)throw error('回接整图与原登记摘要不一致。');
-  if(preserve)await store(directory,evidenceFile(service,{mime:original.mime,sha256}),original.bytes);
   return original;
  }
 
- async function preserveAttachments(project){
-  const omitted=[];
+ async function archiveAttachments(project,add){
+  const omitted=new Map();
   const pages=new Map([...project.pages,...(project.deletedPages??[]).map(record=>record.page)].map(page=>[page.id,page]));
-  async function preserve(path,read){
+  const omit=(path,cause,versionId)=>omitted.set(path,{kind:'image-version-attachment',path,versionId,reason:cause.message});
+  async function collect(path,versionId,read){
    try{await read();}
    catch(cause){
-    if(!cause.status||cause.status>=500)throw cause;
-    omitted.push({kind:'image-version-attachment',path,reason:cause.message});
+    if(cause.backupConflict||!cause.status||cause.status>=500)throw cause;
+    omit(path,cause,versionId);
    }
   }
   for(const {pageId,batchId,itemId,visual,restorations} of project.canvasBatchAttachments??[]){
    const page=pages.get(pageId);
    if(!page)continue;
-   if(visual?.url)await preserve(visual.url,()=>readAttachedVisual(project.id,visual,{preserve:true}));
+   if(visual?.url)await collect(visual.url,visual.id,async()=>{
+    const {mime,bytes}=await readAttachedVisual(project.id,visual);
+    add('image-version-canvas/evidence/'+evidenceFile(service,{mime,sha256:visual.sha256}),bytes);
+   });
    for(const restoration of restorations??[]){
     if(restoration.status==='partial'||!restoration.url)continue;
     const ref={projectId:project.id,pageId,nodeId:restoration.id,versionId:restoration.id};
-    await preserve(restoration.url,async()=>{
+    await collect(restoration.url,restoration.id,async()=>{
      requireRef(ref);
-     const snapshot=await snapshotFor(project,page,ref,{kind:'layered'});
-     await publishSnapshot(ref,snapshot);
-     const previous=snapshot.restoration;
-     if(!previous?.batchId||await archivedRestoration(ref,snapshot))return;
-     if(previous.batchId!==batchId||previous.itemId!==itemId||previous.versionId!==restoration.id)
+     const path=['image-version-canvas',pageId,ref.nodeId,ref.versionId].join('/');
+     const archive={add,omit,path:restoration.url};
+     const snapshot=await readSnapshot(versionRoot(service,ref));
+     if(!snapshot){
+      const output=await snapshotFor(project,page,ref,{kind:'layered'},archive);
+      add(path+'/layout.json',Buffer.from(JSON.stringify(output)));
+      return;
+     }
+     const previous=snapshot.restoration,original=previous?.originalLayout??previous;
+     if(!original?.batchId||previous.originalLayout||await archivedRestoration(ref,snapshot))return;
+     if(original.batchId!==batchId||original.itemId!==itemId||original.versionId!==restoration.id)
       throw error('回接分层依据与原登记版次不一致。');
-     const {version}=await readAttachedVersion(previous,restoration);
-     const archived=await freezeAttachedRestoration(project.id,previous,version);
-     await store(versionRoot(service,ref),'restoration.json',Buffer.from(JSON.stringify(archived)));
+     const {version}=await readAttachedVersion(original,restoration);
+     const archived=await freezeAttachedRestoration(project.id,original,version,archive);
+     add(path+'/restoration.json',Buffer.from(JSON.stringify(archived)));
     });
    }
   }
-  return omitted;
+  return [...omitted.values()];
  }
 
  async function adopt(ref){
@@ -432,7 +453,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return bytes;
  }
 
- return {decorateCanvas,adopt,asset,image,save,readAttachedVisual,preserveAttachments,async componentList(ref){
+ return {decorateCanvas,adopt,asset,image,save,readAttachedVisual,archiveAttachments,async componentList(ref){
   const {snapshot,page}=await load(ref);
   const adoption=storedGraph(page).adoptions?.find(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId);
   const list=(adoption?.attachedRestoration??await archivedRestoration(ref,snapshot)??snapshot.restoration)?.list;

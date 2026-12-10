@@ -29,10 +29,12 @@ export function initPortableProject({root,api,getProject,onBack,save,fontAvailab
    const archive=await api(`/api/projects/${id}/backup`,{});if(!own(key))return;
    url=URL.createObjectURL(new Blob([JSON.stringify(archive)],{type:'application/json'}));download.href=url;download.download=`LayerScene-${archive.id}.layerscene.json`;download.hidden=false;
    const incomplete=archive.qualifications.filter(q=>q.error);
-   const attachedIssues=archive.omitted?.filter(item=>item.kind==='image-version-attachment').length??0;
+   const attachments=archive.omitted?.filter(item=>item.kind==='image-version-attachment')??[];
+   const attachedIssues=attachments.length;
    const attachedStatus=attachedIssues?`${attachedIssues} 项回接图版证据待核对，可在原工程查看对应批次。`:'';
    status.textContent=`备份已保存到本机备份文件夹，也可点击下载另存。${incomplete.length?`${incomplete.length} 个版本的合格来源待核对，已保留可恢复素材和原记录。`:''}${attachedStatus}`;
    await refresh(key);
+   if(own(key))for(const item of attachments)issues.append(el('p',item.path+' · '+item.reason));
   }catch(error){if(own(key))status.textContent=`备份失败：${error.message}。原工程与当前编辑保留，可重试或返回画布。`;}
   finally{if(own(key)){busy=false;create.disabled=false;const active=document.activeElement;if(focused!==null&&focused===focusEpoch&&(!active||active===document.body||active===create||!active.isConnected)){let visible=true;for(let node=root;node;node=node.parentElement)if(node.hidden)visible=false;if(visible)create.focus();}}}
  };

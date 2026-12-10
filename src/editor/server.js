@@ -135,7 +135,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     readLegacyLayout:(...args)=>projectRestoration.legacyImageVersion(...args)});
   const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations:canvasComponents,layeredImageVersions});
   service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
-  service.preserveImageVersionAttachments=layeredImageVersions.preserveAttachments;
+  service.archiveImageVersionAttachments=layeredImageVersions.archiveAttachments;
   const imageVersionEdits=createImageVersionEdits(service,{
     readObservedImage:canvasComponents.image,readLayered:readLayeredImageVersionPng,
     regionalEdit:{freeze:({region},source)=>freezePixelRectangle(region,source),compose:composePngRegion},

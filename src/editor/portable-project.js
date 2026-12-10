@@ -184,8 +184,6 @@ export async function archivedQualification(s,id,version) {
 export async function backupProject(s,id) {
  const project=s.current(id),frozen=JSON.stringify(project),root=s.directory(id),files=[],omitted=[];
  await noLinks(s,root);
- const missingAttachments=await s.preserveImageVersionAttachments?.(project);
- if(missingAttachments)omitted.push(...missingAttachments);
  const oldIndex=portable(s,id)?await archiveIndex(s,id):null;
  let total=0;
  async function visit(dir,prefix='',verifyOnly=false,inventory=[]) {
@@ -222,6 +220,27 @@ export async function backupProject(s,id) {
   return inventory;
  }
  await visit(root);
+ const entries=new Map(files.map(file=>[file.path,file])),archiveOnly=new Set();
+ const addAttachment=(path,bytes)=>{
+  try{
+   safePath(s,path);
+   if(!imageVersionFilePattern.test(path))fail(s,'备份含未登记的图版证据路径。');
+   noCredentials(s,path,bytes);
+   const sha256=digest(bytes),existing=entries.get(path);
+   if(existing){
+    if(existing.sha256!==sha256)fail(s,'已保全的图版证据摘要冲突：'+path);
+    return;
+   }
+   total+=bytes.length;
+   if(total>PORTABLE_LIMIT||files.length>=10000)fail(s,'工程备份超过 256 MB 或 10000 文件限制，请分开管理工程');
+   const file={path,sha256,size:bytes.length,base64:bytes.toString('base64'),aliases:[resolve(root,path)]};
+   archiveOnly.add(path);entries.set(path,file);files.push(file);
+  }catch(error){error.backupConflict=true;throw error;}
+ };
+ const missingAttachments=await s.archiveImageVersionAttachments?.(project,addAttachment)??[];
+ const byPath=new Map(recoverableOmissions(oldIndex?.omitted).map(item=>[item.path,item]));
+ for(const item of missingAttachments)byPath.set(item.path,item);
+ omitted.push(...byPath.values());
  const projection=project.projectDialogue?.productionIntents?.length?await s.readDialogueProductionArchive?.(id):null;
  const snapshot=projection?.length?{...project,projectDialogue:{...project.projectDialogue,productionArchive:projection}}:null;
  const sourceBytes=Buffer.from(snapshot?JSON.stringify(snapshot):frozen);
@@ -247,14 +266,15 @@ export async function backupProject(s,id) {
  }
  // 保存与回写期间的变化不能被包装成一致快照。备份不修改原工程。
  if(s.current(id)!==project||JSON.stringify(project)!==frozen)fail(s,'备份期间工程已变化；当前编辑保留，请保存后重新备份');
- for(const f of files.filter(f=>f.path!=='project.json')) {
+ const sourceFiles=files.filter(f=>f.path!=='project.json'&&!archiveOnly.has(f.path));
+ for(const f of sourceFiles) {
   const path=join(root,f.path);await noLinks(s,path);
   if(digest(await readFile(path))!==f.sha256)fail(s,`备份期间文件已变化：${f.path}，请保全原返回后重试`);
  }
  const inventory=await visit(root,'',true);
  if(projection&&JSON.stringify(projection)!==JSON.stringify(await s.readDialogueProductionArchive(id)))
   fail(s,'备份期间制作交接状态已变化，请核对原请求后重新备份');
- if(JSON.stringify(inventory.sort())!==JSON.stringify(files.filter(f=>f.path!=='project.json').map(f=>f.path).sort())||s.current(id)!==project||JSON.stringify(project)!==frozen)fail(s,'备份期间文件或工程已变化；请保全原返回后重新备份');
+ if(JSON.stringify(inventory.sort())!==JSON.stringify(sourceFiles.map(f=>f.path).sort())||s.current(id)!==project||JSON.stringify(project)!==frozen)fail(s,'备份期间文件或工程已变化；请保全原返回后重新备份');
  const archive={format:'layerscene-editable-project',version:1,id:randomUUID(),createdAt:new Date().toISOString(),source:{projectId:project.id,directory:resolve(root)},files,qualifications,omitted};
  archive.digest=digest(JSON.stringify(archive));return archive;
 }
@@ -341,7 +361,7 @@ export async function importProject(s,input) {
     const target=join(root,path);await mkdir(dirname(target),{recursive:true});await noLinks(s,target);await writeFile(target,f.bytes,{flag:'wx'});
    }
   }
-  const index={archiveId:archive.id,source:clone(archive.source),files:decoded.filter(f=>f.path!=='project.json').map(({bytes,base64,...f})=>({...f,path:storedPath(f.path)})),qualifications:clone(archive.qualifications).map(q=>({...q,...(Array.isArray(q.dependencies)?{dependencies:q.dependencies.map(storedPath)}:{})}))};
+  const index={archiveId:archive.id,source:clone(archive.source),omitted:recoverableOmissions(archive.omitted),files:decoded.filter(f=>f.path!=='project.json').map(({bytes,base64,...f})=>({...f,path:storedPath(f.path)})),qualifications:clone(archive.qualifications).map(q=>({...q,...(Array.isArray(q.dependencies)?{dependencies:q.dependencies.map(storedPath)}:{})}))};
   const indexBytes=Buffer.from(JSON.stringify(index));await mkdir(join(root,'.portable'),{recursive:true});
   const snapshot=join(root,'.portable',`project-${archive.id}.json`);safePath(s,`.portable/project-${archive.id}.json`);await writeFile(snapshot,decoded.find(f=>f.path==='project.json').bytes,{flag:'wx'});
   await writeFile(join(root,'.portable','index.json'),indexBytes,{flag:'wx'});
@@ -359,6 +379,10 @@ export async function importProject(s,input) {
  } finally {if(!published){await noLinks(s,root);await rm(root,{recursive:true,force:true});}}
 }
 
+function recoverableOmissions(omitted){
+ return rows(omitted).filter(item=>item?.kind==='image-version-attachment'&&typeof item.path==='string'&&typeof item.reason==='string');
+}
+
 export async function recoveryStatus(s,id) {
  const p=s.current(id),issues=[];
  const fonts=p.pages.flatMap(page=>page.instances.filter(n=>n.type==='text').map(n=>({pageId:page.id,pageName:page.name,instanceId:n.id,name:n.name,fontFamily:n.style.fontFamily})));
@@ -374,6 +398,7 @@ export async function recoveryStatus(s,id) {
  if(p.portableRecovery) {
   try {
    const index=await archiveIndex(s,id);
+   for(const item of recoverableOmissions(index.omitted))issues.push({kind:item.kind,path:item.path,versionId:item.versionId,message:item.path+' · '+item.reason});
    for(const f of index.files)try{await storedEntryBytes(s,id,f);}catch(e){issues.push({kind:'dependency',path:f.path,message:e.message});}
    for(const q of index.qualifications)if(q.error)issues.push({kind:'qualification',versionId:q.versionId,message:q.error});
   }catch(e){issues.push({kind:'archive',message:e.message});}

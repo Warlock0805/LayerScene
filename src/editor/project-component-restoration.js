@@ -87,15 +87,16 @@ export function createProjectComponentRestoration(service,observations,reuse,com
  async function image(input){
   const target=scope(input),{sha256}=input;
   if(!pngDigest(sha256))throw error('请选择原界面已采用的 PNG。',400);
-  service.pageFor(await service.readCanvasProject(target.projectId),target.pageId);
-  if(!(await recorded(target)).some(record=>record.assets.some(asset=>asset.sha256===sha256)))
+  const {source,list}=await observations.prepare(target);
+  if(!(await recorded(target)).some(record=>record.sourceSha256===source.sha256&&record.listSha256===list.listSha256&&
+   record.assets.some(asset=>asset.sha256===sha256&&list.rows.some(row=>row.id===asset.componentId))))
    throw error('此 PNG 暂未回接到所选界面和清单。',404);
   return assetBytes(target,sha256);
  }
 
  async function inspect(input){
   const target=scope(input),prepared=await observations.prepare(target),{source,list,listFileStatus}=prepared;
-  const originals=listFileStatus==='verified'?await reuse.sourcePages(prepared):[];
+  const originals=listFileStatus==='verified'&&!list.archived?await reuse.sourcePages(prepared):[];
   const saved=(await recorded(target)).filter(record=>record.sourceSha256===source.sha256&&record.listSha256===list.listSha256);
   const executions=new Map(originals.flatMap(({record})=>(record.chatExecution??[]).filter(entry=>{
    const frozen=entry.scope?.projectTarget;
@@ -116,7 +117,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    });
    const history=saved.flatMap(({assets,...record})=>assets.filter(asset=>asset.componentId===row.id).map(asset=>{
     const receipt=executions.get(record.requestId);
-    return {...record,...asset,receiptStatus:receipt?.status,imageUrl:`${base}/image?${query({...target,sha256:asset.sha256})}` };
+    return {...record,...asset,...(list.archived?{archived:true}:{}),receiptStatus:receipt?.status,imageUrl:`${base}/image?${query({...target,sha256:asset.sha256})}` };
    }));
    const adopted=history.at(-1);
    const failed=[...executions.values()].findLast(entry=>entry.scope.componentIds.includes(row.id)&&['failed','rejected'].includes(entry.status));

@@ -255,7 +255,7 @@ function canvasListConfirmation(get,api,address){
    const row=document.createElement('p');
    const names=approval.componentIds.map((id,index)=>`${id} ${approval.componentNames[index]}`).join('、');
    row.textContent=`已确认 · ${source.name} · 清单第 ${approval.listVersion} 版 · ${names||'空差异清单'} · ${reviewIntents[approval.intent]} · 新增生图 ${approval.callLimit} 次`;
-   if(approval.intent!=='list-only'){
+   if(!list.archived&&approval.intent!=='list-only'){
     const button=document.createElement('button');button.type='button';button.textContent='复制继续指令';
     button.onclick=()=>{
      const url=new URL(address.href);
@@ -560,7 +560,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   options(revisionChoice,source?.lists.length?[['','当前修订'],...source.lists.toReversed().map(record=>[record.id,`修订 ${record.version}${record.id===current?.id?'（当前）':''}`])]:[],query().get('componentRevision'));
   revisionChoice.disabled=!source?.lists.length;
   onReviewScope(source,list);
-  reuseButton.hidden=!source;
+  reuseButton.hidden=!source||list?.archived===true;
   reuseButton.onclick=()=>onReuse(source,list,reuseButton);
   listPath.textContent=list?.filePath??'';
   get('canvas-observation-download').hidden=!list;
@@ -573,11 +573,11 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   if(!source)status.textContent=sources.length?'请选择用于组件分析的图片版本。':'当前界面暂无可观察图片。';
   else if(!list)status.textContent='清单待登记 · 复制组件分析指令，在聊天中提交。';
   else{
-   const revision=list.id===current.id?'当前清单':`历史清单 · 当前为第 ${current.version} 版，继续前请复核`;
+   const revision=list.archived?'归档清单':list.id===current.id?'当前清单':`历史清单 · 当前为第 ${current.version} 版，继续前请复核`;
    status.textContent=`清单第 ${list.version} 版 · ${list.rows.length} 项 · ${revision}`;
   }
   addressField.value=address.href;
-  const editable=list&&list.id===current?.id;
+  const editable=list&&!list.archived&&list.id===current?.id;
   const save=editable?(action,input)=>saveReview(source,list,action,input):null;
   confirmation.show(source,list,projectPage(),save);
   function pick(id,from){

@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile, readdir, lstat, rm } from 'node:fs/promises
 import { resolve, join, isAbsolute, dirname } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import {imageVersionFilePattern} from './image-version-layered.js';
+import {reviewedComponentFilePattern} from './canvas-component-observation.js';
 import {restorationReviewFilePattern,restorationReviewRoot} from './project-restoration-review.js';
 import { copyConversationSources } from './conversation-bindings.js';
 import { rebindProductionExperienceImages } from './production-experience.js';
@@ -195,12 +196,13 @@ export async function backupProject(s,id) {
     if(error.code!=='ENOENT')throw error;
     return false;
    }))continue;
-   if(!prefix&&!['assets','references','generation','visual-drafts','exports','.portable','image-version-canvas',restorationReviewRoot,deliveryReceiptRoot].includes(item.name)){if(!verifyOnly)omitted.push({path,reason:'不属于可编辑工程的登记目录'});continue;}
+   if(!prefix&&!['assets','references','generation','visual-drafts','exports','.portable','image-version-canvas','reviewed-components',restorationReviewRoot,deliveryReceiptRoot].includes(item.name)){if(!verifyOnly)omitted.push({path,reason:'不属于可编辑工程的登记目录'});continue;}
    if(prefix.startsWith(deliveryReceiptRoot+'/')&&!deliveryReceiptPath.test(path)){if(!verifyOnly)omitted.push({path,reason:'不属于工程交付回执'});continue;}
    if(blocked(path)){if(!verifyOnly)omitted.push({path,reason:'本机执行锁、临时文件或服务认证记录'});continue;}
    if(/^exports\/[0-9a-f-]{36}\/project\.layerscene\.json$/i.test(path)){if(!verifyOnly)omitted.push({path,reason:'完整工程交付副本由本次工程快照重新生成'});continue;}
    const source=join(root,path);await noLinks(s,source);
    if(item.isDirectory()){await visit(source,path+'/',verifyOnly,inventory);continue;}
+   if(path.startsWith('reviewed-components/')&&!reviewedComponentFilePattern.test(path))continue;
    if(path.startsWith('image-version-canvas/')&&!imageVersionFilePattern.test(path))continue;
    if(path.startsWith(restorationReviewRoot+'/')&&!restorationReviewFilePattern.test(path))continue;
    if(!item.isFile())fail(s,`无法保全工程文件：${path}`);
@@ -224,7 +226,7 @@ export async function backupProject(s,id) {
  const addAttachment=(path,bytes)=>{
   try{
    safePath(s,path);
-   if(!imageVersionFilePattern.test(path))fail(s,'备份含未登记的图版证据路径。');
+   if(!imageVersionFilePattern.test(path)&&!reviewedComponentFilePattern.test(path))fail(s,'备份含未登记的图版证据路径。');
    noCredentials(s,path,bytes);
    const sha256=digest(bytes),existing=entries.get(path);
    if(existing){
@@ -238,6 +240,7 @@ export async function backupProject(s,id) {
   }catch(error){error.backupConflict=true;throw error;}
  };
  const missingAttachments=await s.archiveImageVersionAttachments?.(project,addAttachment)??[];
+ missingAttachments.push(...(await s.archiveCanvasComponentLists?.(project,addAttachment)??[]));
  const byPath=new Map(recoverableOmissions(oldIndex?.omitted).map(item=>[item.path,item]));
  for(const item of missingAttachments)byPath.set(item.path,item);
  omitted.push(...byPath.values());
@@ -305,7 +308,7 @@ function decodeArchive(s,archive) {
  for(const f of archive.files) {
   if(!f||typeof f!=='object'||Array.isArray(f))fail(s,'备份文件记录损坏',400);
   const path=safePath(s,f.path),key=path.toLowerCase(),mutation=legacyMutation(path);
-  if(key!=='project.json'&&!deliveryReceiptPath.test(path)&&!imageVersionFilePattern.test(path)&&!restorationReviewFilePattern.test(path)&&!['assets','references','generation','visual-drafts','exports','.portable'].includes(key.split('/')[0]))fail(s,`文件不属于工程登记目录：${path}`,400);
+  if(key!=='project.json'&&!deliveryReceiptPath.test(path)&&!imageVersionFilePattern.test(path)&&!reviewedComponentFilePattern.test(path)&&!restorationReviewFilePattern.test(path)&&!['assets','references','generation','visual-drafts','exports','.portable'].includes(key.split('/')[0]))fail(s,`文件不属于工程登记目录：${path}`,400);
   if(blocked(path,mutation)||key==='.portable/index.json'||paths.has(key)||!Array.isArray(f.aliases)||
    (artDelivery?f.aliases.length!==0:!f.aliases.length||f.aliases.some(a=>typeof a!=='string'||!isAbsolute(a))))fail(s,`备份路径冲突或含本机执行文件：${path}`,400);
   if(artDelivery&&key!=='project.json'&&!['assets','references'].includes(key.split('/')[0]))
@@ -369,7 +372,8 @@ export async function importProject(s,input) {
   delete project.onboarding;
   rebindProductionExperienceImages(project,archive.source.projectId,id);
   project.id=id;project.name=`${project.name} · ${archive.source.kind==='art-delivery'?'美术编辑':'恢复副本'}`;
-  project.portableRecovery={archiveId:archive.id,sourceProjectId:archive.source.projectId,sourceDirectory:archive.source.directory,indexSha256:digest(indexBytes),taskIds:rows(project.componentGeneration?.tasks).filter(t=>t&&typeof t.id==='string').map(t=>t.id),approvalIds:[...rows(project.referencePlanning?.approvals),...rows(project.componentGeneration?.revisionApprovals),...rows(project.visualDrafts?.approvals)].filter(a=>a&&typeof a.id==='string').map(a=>a.id),requestIds:historicalRequestIds(project)};
+  project.portableRecovery={archiveId:archive.id,sourceProjectId:archive.source.projectId,sourceDirectory:archive.source.directory,indexSha256:digest(indexBytes),taskIds:rows(project.componentGeneration?.tasks).filter(t=>t&&typeof t.id==='string').map(t=>t.id),approvalIds:[...rows(project.referencePlanning?.approvals),...rows(project.componentGeneration?.revisionApprovals),...rows(project.visualDrafts?.approvals)].filter(a=>a&&typeof a.id==='string').map(a=>a.id),requestIds:historicalRequestIds(project),
+   canvasListIds:rows(project.canvasComponentLists).filter(item=>item&&typeof item.id==='string').map(item=>item.id)};
   await writeFile(join(root,'project.json'),JSON.stringify(project,null,2),{flag:'wx'});
   const result=await s.open(id);published=true;
   return {project:result,recovery:await recoveryStatus(s,id)};

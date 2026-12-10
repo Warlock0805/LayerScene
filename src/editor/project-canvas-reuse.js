@@ -21,7 +21,7 @@ export function createProjectCanvasReuse(service,workbench,{resume,components,ob
    throw error('工程界面的原图或采用图版与原清单依据图不一致。');
   if(revisionId){
    const prepared=await observations.prepare({projectId,pageId,sourceVersionId,componentRevision:revisionId});
-   if(prepared.listFileStatus!=='verified'||prepared.list.listSha256!==listSha256)throw error('工程界面的原清单修订暂不可用。');
+   if(prepared.list?.archived||prepared.listFileStatus!=='verified'||prepared.list.listSha256!==listSha256)throw error('工程界面的原清单修订暂不可用。');
   }
   const {bytes}=await observations.image({projectId,pageId,sourceVersionId});
   if(hash(bytes)!==sourceSha256)throw error('工程界面的图版字节已变化。');
@@ -82,7 +82,7 @@ export function createProjectCanvasReuse(service,workbench,{resume,components,ob
 
  async function choices(input){
   const prepared=await observations.prepare(input);
-  if(prepared.listStatus!=='current'||prepared.listFileStatus!=='verified')return {choices:[]};
+  if(prepared.list?.archived||prepared.listStatus!=='current'||prepared.listFileStatus!=='verified')return {choices:[]};
   const matches=[];
   for(const {record,listEntryId,itemId,page} of await sourcePages(prepared)){
     const {entry,item}=await confirmedEntry(record,listEntryId);

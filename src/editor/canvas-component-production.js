@@ -139,6 +139,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
  }
  async function prepareFromObservation(prepared,selectedIds,{legacy=false,approvalId}={}){
   const {source,list,target,authorityListPath}=prepared;
+  if(list?.archived)throw service.editError('归档清单可查看。请在当前工程登记清单并确认制作范围。',409);
   if(prepared.listFileStatus!=='verified'||!list?.rows.length)
    throw service.editError('请先在选定图片版本登记并核对原 skill 的权威组件清单',409);
   const approval=approvalId&&list.approvals.find(value=>value.id===approvalId&&value.intent==='production');

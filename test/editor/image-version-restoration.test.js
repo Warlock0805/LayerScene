@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdtemp,realpath,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -84,6 +84,35 @@ test('从历史整图节点打开对应组件观察与清单，关闭后焦点�
  assert.equal(page.$('#canvas-component-review').hidden,true);
  assert.equal(page.$('#image-version-node-'+f.source.id).getAttribute('aria-pressed'),'true');
  assert.equal(page.document.activeElement.id,'image-version-component-observation');
+});
+
+test('备份恢复后从源节点查看原清单与已回接 PNG，归档修订只供核对',async t=>{
+ const f=await fixture(t),restoration='/api/canvas/component-restoration';
+ const scope={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const requestId=randomUUID(),asset=solidPng(30,22,65),sha256=sha(asset);
+ const receipts=join(f.root,'projects',f.projectId,'reviewed-components',f.pageId,f.source.id,f.revisionId);
+ await mkdir(receipts,{recursive:true});
+ await writeFile(join(receipts,sha256+'.png'),asset);
+ await writeFile(join(receipts,requestId+'.json'),JSON.stringify({requestId,batchId:randomUUID(),itemId:randomUUID(),
+  listEntryId:randomUUID(),approvalId:randomUUID(),claimedAt:'2026-12-10T08:00:00Z',sourceSha256:sha(f.sourceBytes),listSha256:sha(list),
+  assets:[{componentId:'C01',artifactId:sha('原审核记录'),sha256}]}));
+ const real=(await f.ok(restoration+'/state?'+new URLSearchParams(scope))).members[0];
+ assert.equal(real.adopted.requestId,requestId);
+ const archive=await f.ok(f.projectPath+'/backup',{});
+ const {project:copy}=await f.ok('/api/project-import',{archive},201);
+ await Promise.all([rename(f.listPath,f.listPath+'.offline'),rename(f.filePath,f.filePath+'.offline'),
+  rename(receipts,receipts+'.offline')]);
+ const address=new URL(f.url);address.searchParams.set('projectId',copy.id);address.searchParams.set('nodeId',f.source.id);
+ const page=await openEditorPage({origin:address.href});t.after(()=>page.dispose());
+ await page.click('#image-version-component-observation');
+ assert.deepEqual(await f.ok(page.$('#canvas-observation-download').href),Buffer.from(list));
+ const png=page.$('#canvas-observation-row-C01').querySelector('.canvas-reviewed-png');
+ assert.deepEqual(await f.ok(png.getAttribute('src')),asset);
+ const copiedScope={...scope,projectId:copy.id};
+ const restored=(await f.ok(restoration+'/state?'+new URLSearchParams(copiedScope))).members[0];
+ assert.equal(restored.adopted.requestId,requestId);
+ assert.equal(restored.adopted.archived,true);
+ assert.equal((await f.call('/api/canvas/component-production/prepare',copiedScope)).status,409);
 });
 
 test('明确生成分层还原后得到独立可编辑后继，原清单和采用布局可继续核对',async t=>{

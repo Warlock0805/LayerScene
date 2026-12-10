@@ -477,9 +477,55 @@ export function createCanvasRestyles(service,previews){
    return {projectId:target.projectId,pageId:target.pageId,candidateId:candidate.id};
   });
  }
+ async function candidateEvidence({projectId,pageId,versionId},referenceBytes=false){
+  if(![projectId,pageId,versionId].every(id=>idPattern.test(id??'')))throw service.editError('请选择已登记的视觉图版。',404);
+  const project=await service.readCanvasProject(projectId);
+  service.pageFor(project,pageId);
+  const visible=visualPageState(project,pageId);
+  const alias=project.referencePlanning?.references.find(ref=>ref.id===versionId&&!ref.deletedAt&&ref.source?.kind==='visual-draft');
+  const candidate=visible.candidates.find(item=>[versionId,alias?.source.candidateId].includes(item.id)&&
+   item.skill?.kind==='change-ui-style'&&!project.visualSourceTrash?.includes(item.id));
+  if(!candidate)throw service.editError('这个界面没有该图版的原换风格记录。',404);
+  const {skill}=candidate,{requestId,callId,stem,manifestPath,materialsRoot,sourceSha256,styleReference}=skill;
+  const summary=project.visualDrafts.canvasRestyleRequests?.find(row=>row.id===requestId&&row.pageId===pageId&&row.stem===stem&&row.manifestPath===manifestPath);
+  const mime={'png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp'}[extname(styleReference?.path??'').slice(1).toLowerCase()];
+  const reference=mime&&hashPattern.test(styleReference?.sha256??'')?
+   {name:basename(styleReference.path),sha256:styleReference.sha256}:null;
+  if(referenceBytes){
+   if(!reference)throw service.editError('原换风格记录没有登记参考图。',404);
+   return {mime,bytes:await matchedArtifact(service,styleReference,{limit:imageLimit,label:'原调用参考图',root:materialsRoot})};
+  }
+  const result={requestId,callId,stem,version:summary?.requirementVersion,status:candidate.skillStatus,
+   reason:candidate.reason,batchId:summary?.batchId,reference};
+  try{
+   const saved=await load(requestId);
+   if(saved?.requestId===requestId&&saved.pageId===pageId&&[projectId,project.portableRecovery?.sourceProjectId].includes(saved.projectId)&&
+    saved.stem===stem&&saved.manifestPath===manifestPath&&saved.source?.sha256===sourceSha256&&
+    saved.styleReference?.sha256===reference?.sha256&&text(saved.instructions,10000))result.instructions=saved.instructions;
+   const job=await historicalJob(manifestPath,materialsRoot);
+   const call=job.calls?.find(value=>value.id===callId&&value.item_id===stem&&value.result?.sha256===candidate.sha256&&
+    (!result.version||value.version===result.version));
+   if(call){
+    const snapshot=await readCallSnapshot(service,{stem,materialsRoot,requirementVersion:call.version,
+     directories:{candidate:localPath(service,job.candidate_dir)},
+     source:{sha256:sourceSha256,recordedPath:localPath(service,call.inputs?.source?.path)},
+     styleReference:{sha256:reference?.sha256,recordedPath:localPath(service,styleReference.recordedPath??styleReference.path)}},call);
+    result.version=call.version;
+    const prompt=snapshot.inputs?.prompt;
+    if(text(snapshot.prompt_text,1024*1024)&&digest(snapshot.prompt_text)===prompt?.sha256)result.prompt=snapshot.prompt_text;
+    else if(prompt)result.prompt=new TextDecoder('utf-8',{fatal:true}).decode(await matchedArtifact(service,prompt,
+     {limit:1024*1024,label:'原调用提示词',root:materialsRoot}));
+   }
+  }catch(cause){
+   if(cause.status>=500)throw cause;
+   result.issue='原调用记录或提示词暂待核对。';
+  }
+  return result;
+ }
+
  const callSnapshot=({call,stem,version,source,reference,candidateDirectory})=>readCallSnapshot(service,{
   stem,requirementVersion:version,directories:{candidate:localPath(service,candidateDirectory)},
   source:{...source,recordedPath:localPath(service,source.path)},styleReference:{...reference,recordedPath:localPath(service,reference?.path)}
  },call);
- return {start,sync,adopt,batchImage,verifyHistorical,registerHistorical,sampleEvidence,callSnapshot,verifyAdoptedFile,styleEvidence:path=>imageEvidence(service,path)};
+ return {start,sync,adopt,batchImage,candidateEvidence,verifyHistorical,registerHistorical,sampleEvidence,callSnapshot,verifyAdoptedFile,styleEvidence:path=>imageEvidence(service,path)};
 }

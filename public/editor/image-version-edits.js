@@ -219,6 +219,42 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
   };
  }
 
+ function showLegacyRequest({projectId,pageId,node,container}){
+  const path='/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas/nodes/'+node.id+'/versions/'+node.versionId;
+  const report=editElement('div','image-version-legacy-request');
+  const read=editButton('image-version-read-legacy-request','查看原换风格任务',async()=>{
+   read.disabled=true;report.textContent='正在核对原任务…';
+   try{
+    const value=await api(path+'/legacy-request');
+    report.textContent='';
+    report.append(editElement('p',null,'原请求 '+value.requestId+' · '+value.stem+(value.version?' · 需求版 '+value.version:'')));
+    if(value.callId)report.append(editElement('p',null,'原调用 '+value.callId));
+    if(value.reason)report.append(editElement('p',null,value.reason));
+    if(value.instructions)report.append(editElement('p',null,'修改要求 · '+value.instructions));
+    if(value.prompt){
+     const prompt=editElement('pre',null,value.prompt);
+     prompt.style.whiteSpace='pre-wrap';
+     report.append(prompt);
+    }
+    if(value.reference){
+     const href=path+'/legacy-reference';
+     const preview=editElement('img',null);
+     preview.className='image-version-large';preview.alt=value.reference.name;preview.src=href;
+     preview.onerror=()=>{preview.hidden=true;report.append(editElement('p',null,'原调用参考图暂不可读。'));};
+     report.append(editLink('原参考图 · '+value.reference.name,href),preview);
+    }
+    if(value.batchId){
+     const original=new URL(address.href);
+     original.searchParams.set('canvasRestyleBatch',value.batchId);
+     report.append(editLink('打开原换风格批次',original.href));
+    }
+    if(value.issue)report.append(editElement('p',null,value.issue));
+   }catch(error){report.textContent='无法读取原任务。'+error.message;}
+   finally{read.disabled=false;}
+  });
+  container.append(read,report);
+ }
+
  canvas.registerNodeAction(context=>{
   const {node,projectId,pageId,container,graph}=context;
   if(node.preview.url||node.preview.layoutUrl){
@@ -232,6 +268,7 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
    container.append(origin);
    if(region)container.append(editElement('p','image-version-edit-origin-region',editRegionText(region)));
   }
+  if(node.legacyRestyle&&node.kind==='candidate')showLegacyRequest(context);
   if(form?.projectId===projectId&&form.pageId===pageId&&form.nodeId===node.id&&form.versionId===node.versionId)
    container.append(form.root);
   for(const task of (graph.requests??[]).filter(task=>task.source.nodeId===node.id).toReversed()){

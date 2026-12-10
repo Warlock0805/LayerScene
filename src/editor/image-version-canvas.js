@@ -50,7 +50,8 @@ export function imageVersionCanvas(project,pageId){
   nodes.set(id,{id,versionId:id,kind:kind==='original'?'original':'candidate',name,status,
    preview:{url:'/api/canvas/component-observation/image?'+query,width,height,sha256},parent:null});
   if(source.referenceAlias)aliases.set(source.referenceAlias,id);
-  const candidate=candidateById.get(id);
+  const candidate=candidateById.get(id),reviewedCandidate=candidateById.get(refById.get(id)?.source?.candidateId);
+  if((candidate??reviewedCandidate)?.skill?.kind==='change-ui-style')nodes.get(id).legacyRestyle=true;
   if(candidate?.imageVersionEdit){
    const edit=candidate.imageVersionEdit;
    nodes.get(id).parent=edit.parent;

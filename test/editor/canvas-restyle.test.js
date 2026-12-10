@@ -111,6 +111,12 @@ test('历史正式视觉稿从原目录进入同一视觉采用入口，并在�
  const candidate=stored.value.visualDrafts.candidates.find(item=>item.id===parcel.candidateId);
  assert.equal(candidate.sourceFilePath,output.path);
  assert.equal(candidate.skillStatus,'accepted');
+ const candidateRoute='/api/projects/'+target.projectId+'/pages/'+target.pageId+'/image-version-canvas/nodes/'+candidate.id+'/versions/'+candidate.id;
+ const {value:trace}=await f.call(candidateRoute+'/legacy-request');
+ assert.equal(trace.callId,call.id);
+ assert.equal(trace.requestId,candidate.skill.requestId);
+ assert.equal(trace.prompt,'# 重绘首页\n参考彩色积木风格。');
+ assert.deepEqual((await f.call(candidateRoute+'/legacy-reference')).value,await readFile(w.style.path));
  assert.equal((await f.call('/api/canvas/restyle/adopt',parcel)).status,200);
  await writeFile(output.path,solidPng(36,23));
  const changed=await f.call(`/api/canvas/skill-results?${new URLSearchParams({projectId:target.projectId,registrationId:archive.registrationId})}`);
@@ -165,6 +171,28 @@ test('仅正式晋级且原文件可核对的换风格结果可在画布临时�
  const changed=await sync();
  assert.equal(changed.status,409);
  assert.match(changed.value.error,/摘要|字节/);
+});
+
+test('旧整图候选从节点详情查看冻结要求、提示词、参考图与原任务',async t=>{
+ const f=await fixture(t),w=await work(f);
+ const {value:{projectId,pageId}}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ const {value:request}=await begin(f,w,{projectId,pageId});
+ const call=await recordCandidate(w,solidPng(33,21,99));
+ const {value:{candidates:[candidate]}}=await f.call('/api/canvas/restyle/sync',{requestId:request.requestId});
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({projectId,pageId,nodeId:candidate.id,view:'versions'});
+ const editor=await openEditorPage({origin:url.href});t.after(()=>editor.dispose());
+ await editor.click('#image-version-read-legacy-request');
+ const record=editor.$('#image-version-legacy-request');
+ assert.match(record.children.map(node=>node.textContent).join('\n'),/把这张图改为彩色积木风格/);
+ assert.match(record.children.map(node=>node.textContent).join('\n'),/参考彩色积木风格。/);
+ assert.match(record.children.map(node=>node.textContent).join('\n'),new RegExp(request.requestId));
+ assert.match(record.children.map(node=>node.textContent).join('\n'),new RegExp(call.id));
+ const reference=record.querySelector('a');
+ assert.deepEqual((await f.call(reference.href)).value,await readFile(w.style.path));
+ const {value:other}=await f.call('/api/projects/'+projectId+'/pages',{operationId:randomUUID(),name:'其它界面',width:80,height:40});
+ assert.equal((await f.call(reference.href.replace(pageId,other.pages.at(-1).id))).status,404);
+ assert.equal((await f.call('/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas')).value.adoptedNodeId,null);
 });
 
 test('原界面可查看失败和正式候选，跨界面迟到与重复回写保留已采用旧稿',async t=>{

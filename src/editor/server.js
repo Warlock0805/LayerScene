@@ -2022,13 +2022,18 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         releaseMutation=await beginMutation();
         return send(200,await layeredImageVersions.asset(...versionAssetRoute.slice(1)),'image/png');
       }
-      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|save|branch|preview|preview-info|thumbnail|adopt|component-list)$/);
+      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|save|branch|preview|preview-info|thumbnail|adopt|component-list|legacy-request|legacy-reference)$/);
       if(imageVersionLayeredRoute){
         const [,projectId,pageId,nodeId,versionId,action]=imageVersionLayeredRoute;
         const ref={projectId,pageId,nodeId,versionId};
         if(req.method==='GET'){
           releaseMutation=await beginMutation();
           if(action==='preview-info')return send(200,await layeredImageVersions.previewInfo(ref));
+          if(action==='legacy-request'||action==='legacy-reference'){
+            if(nodeId!==versionId)throw service.editError('请选择原换风格图版。',404);
+            const record=await canvasRestyles.candidateEvidence(ref,action==='legacy-reference');
+            return action==='legacy-reference'?send(200,record.bytes,record.mime):send(200,record);
+          }
           if(action==='layers')return send(200,await layeredImageVersions.layers(ref));
           if(action==='component-list')return send(200,await layeredImageVersions.componentList(ref),'text/markdown; charset=utf-8');
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail'),'image/png');

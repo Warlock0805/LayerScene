@@ -1,3 +1,4 @@
+import {layerIsLocked,layerStackUnits,removeDegenerateGroups} from './layer-organization.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
 import {readEditorPng} from './scoped-references.js';
@@ -51,8 +52,9 @@ export function initLayeredImageEditor({api,onSaved,onClose}){
  const fields=make('fieldset','node-layer-fields'),list=make('div','node-layer-list');
  list.setAttribute('aria-label','图层列表');
  const buttons=make('div','node-layer-actions');
- let ref,snapshot,selectedId,changed=false,busy=false,uploading=false,timer,operationId,focus,turn=0;
+ let ref,snapshot,selectedId,changed=false,repairPending=false,busy=false,uploading=false,timer,operationId,focus,turn=0;
  const uploads=new Map(),pictures=new Map();
+ let savedLocks=new Set();
  const button=(id,label,action)=>{
   const item=make('button',id,label);
   item.type='button';
@@ -73,7 +75,8 @@ export function initLayeredImageEditor({api,onSaved,onClose}){
  file.type='file';file.accept='image/png,.png';file.hidden=true;
  const addPicture=button('node-layer-add-image','添加图片图层',()=>file.click());
  const remove=button('node-layer-remove','移除图层',()=>{
-  snapshot.layout.layers=snapshot.layout.layers.filter(layer=>layer.id!==selectedId);
+  if(remove.disabled)return;
+  setOrganization({instances:snapshot.layout.layers.filter(layer=>layer.id!==selectedId),groups:snapshot.layout.groups});
   select(snapshot.layout.layers.at(-1)?.id);markChanged();
  });
  const up=button('node-layer-up','上移',()=>move(1)),down=button('node-layer-down','下移',()=>move(-1));
@@ -168,7 +171,8 @@ export function initLayeredImageEditor({api,onSaved,onClose}){
 
  function select(id){
   selectedId=id;
-  const layers=snapshot.layout.layers,layer=layers.find(layer=>layer.id===id),index=layers.indexOf(layer);
+  const layers=snapshot.layout.layers,layer=layers.find(layer=>layer.id===id);
+  const {units,index}=currentStack();
   fields.hidden=!layer;
   if(layer){
    for(const [key,input] of props){
@@ -176,9 +180,9 @@ export function initLayeredImageEditor({api,onSaved,onClose}){
     input.parentElement.hidden=textOnly&&layer.type!=='text';
     if(input.type==='checkbox')input.checked=key==='locked'?layer.locked===true:layer.visible!==false;
     else input.value=(layer[key]??layer.style?.[key]??'').toString();
-    input.disabled=!!layer.locked&&key!=='locked'&&key!=='visible';
+    input.disabled=layerIsLocked(snapshot.layout,layer)&&key!=='locked'&&key!=='visible';
     input.oninput=()=>{
-     if(busy)return;
+     if(busy||input.disabled)return;
      const value=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;
      if(input.type==='number'&&input.value==='')return;
      if(key==='fontSize'||key==='color')layer.style[key]=value;
@@ -188,17 +192,31 @@ export function initLayeredImageEditor({api,onSaved,onClose}){
      if(key==='locked')select(layer.id);
     };
    }
-   remove.disabled=!!layer.locked;
-   up.disabled=!!layer.locked||index===layers.length-1;
-   down.disabled=!!layer.locked||index===0;
+   remove.disabled=!!layerIsLocked(snapshot.layout,layer)||savedLocks.has(id);
+   remove.title=savedLocks.has(id)&&!layerIsLocked(snapshot.layout,layer)?'保存解锁后可以移除图层。':'';
+   const stackLocked=units[index].layers.some(member=>layerIsLocked(snapshot.layout,member));
+   up.disabled=stackLocked||index===units.length-1;
+   down.disabled=stackLocked||index===0;
   }
   renderList();renderStage();
  }
 
+ function currentStack(){
+  const units=layerStackUnits(snapshot.layout.layers);
+  return {units,index:units.findIndex(unit=>unit.layers.some(layer=>layer.id===selectedId))};
+ }
+
+ function setOrganization(organization){
+  removeDegenerateGroups(organization,{preserveState:true});
+  snapshot.layout.layers=organization.instances;
+  snapshot.layout.groups=organization.groups;
+ }
+
  function move(offset){
-  const layers=snapshot.layout.layers,index=layers.findIndex(layer=>layer.id===selectedId);
-  const [layer]=layers.splice(index,1);
-  layers.splice(index+offset,0,layer);
+  if((offset===1?up:down).disabled)return;
+  const {units,index}=currentStack(),next=index+offset;
+  [units[index],units[next]]=[units[next],units[index]];
+  snapshot.layout.layers=units.flatMap(unit=>unit.layers);
   select(selectedId);markChanged();
  }
 
@@ -236,7 +254,7 @@ export function initLayeredImageEditor({api,onSaved,onClose}){
  async function save(branch){
   if(!snapshot||busy||uploading||!root.open)return false;
   clearTimeout(timer);
-  if(!branch&&!changed)return true;
+  if(!branch&&!changed&&!repairPending)return true;
   const operation=branch?'/branch':'/save';
   if(operationId?.action!==operation)operationId={action:operation,id:crypto.randomUUID()};
   busy=true;changeControls();status.textContent='正在保存图层…';
@@ -245,7 +263,9 @@ export function initLayeredImageEditor({api,onSaved,onClose}){
    const result=await api(layerVersionRoute(ref)+operation,{operationId:operationId.id,layers,
     images:[...uploads.values()].filter(image=>layers.some(layer=>layer.versionId===image.id))});
    ref={...ref,nodeId:result.node.id,versionId:result.node.versionId};
-   uploads.clear();changed=false;operationId=null;
+   uploads.clear();changed=false;repairPending=false;operationId=null;
+   savedLocks=new Set(layers.filter(layer=>layerIsLocked(snapshot.layout,layer)).map(layer=>layer.id));
+   if(!branch)select(selectedId);
    status.textContent='图层已保存。';
    if(branch)root.close();
    await onSaved(result,branch);
@@ -273,7 +293,7 @@ export function initLayeredImageEditor({api,onSaved,onClose}){
   if(root.open)return;
   const current=++turn;
   ref={projectId:target.projectId,pageId:target.pageId,nodeId:target.node.id,versionId:target.node.versionId};
-  snapshot=null;focus=document.activeElement;changed=false;busy=false;uploading=false;operationId=null;
+  snapshot=null;focus=document.activeElement;changed=false;repairPending=false;busy=false;uploading=false;operationId=null;
   pictures.clear();uploads.clear();design.replaceChildren();list.replaceChildren();fields.hidden=true;
   title.textContent=target.node.name+' · 编辑分层';
   status.textContent='正在读取保存的图层…';
@@ -282,9 +302,15 @@ export function initLayeredImageEditor({api,onSaved,onClose}){
    const value=await api(layerVersionRoute(ref)+'/layers');
    if(current!==turn)return;
    snapshot=value;
+   const {layers,groups=[]}=snapshot.layout;
+   savedLocks=new Set(layers.filter(layer=>layerIsLocked(snapshot.layout,layer)).map(layer=>layer.id));
+   // Draft repair for older saves whose groups lost a member or were split by layer moves.
+   const organization={instances:layerStackUnits(layers).flatMap(unit=>unit.layers),groups};
+   setOrganization(organization);
+   repairPending=groups.length!==organization.groups.length||layers.some((layer,index)=>layer!==organization.instances[index]);
    for(const asset of value.assets)pictures.set(asset.versionId,asset.url);
    select(value.layout.layers.at(-1)?.id);
-   status.textContent=value.layout.width+' × '+value.layout.height+' 像素';
+   status.textContent=repairPending?'已整理旧分层稿的分组，保存可应用调整。':value.layout.width+' × '+value.layout.height+' 像素';
   }catch(error){if(current===turn)status.textContent='无法打开此分层稿。'+error.message;}
   finally{if(current===turn)changeControls();}
  }};

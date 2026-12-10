@@ -9,7 +9,7 @@ import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
-async function fixture(t,{legacyVisual=false}={}){
+async function fixture(t,{legacyVisual=false,grouped=false,groupLocked=false}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-project-restoration-')));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects')}));
  t.after(async()=>{
@@ -50,6 +50,11 @@ async function fixture(t,{legacyVisual=false}={}){
   await ok(sourceBase+'/transform',{pageId:sourcePageId,instanceId:assembled.pages[0].instances.at(-1).id,
    changes:{x,y:275,width:120,height:40}});
  }
+ if(grouped){
+  const ids=assembled.pages[0].instances.slice(0,2).map(layer=>layer.id);
+  const result=await ok(sourceBase+'/layers',{pageId:sourcePageId,action:'group',ids});
+  if(groupLocked)await ok(sourceBase+'/layers',{pageId:sourcePageId,action:'lock',ids:[result.pages[0].groups[0].id],locked:true});
+ }
  await ok(sourceBase+'/save',{});
  const {sha256}=await ok(batchBase+'/project-pages',{projectId:source.id});
  const attached=await ok(batchBase+'/attach',{itemId:item.id,sourceProjectId:source.id,sourcePageId,sha256});
@@ -73,6 +78,55 @@ async function fixture(t,{legacyVisual=false}={}){
  }
  return {root,origin,call,ok,base,route,pageId,project,legacyId,batchBase,batch,item,oldPng,legacyEntry,adoptLegacyVisual};
 }
+
+test('分层节点整组移动并在只剩一个组员时解除编组，服务拒绝打散组的保存与另存',async t=>{
+ const {origin,ok,call,base,pageId,legacyId}=await fixture(t,{grouped:true});
+ const graph=base+'/pages/'+pageId+'/image-version-canvas';
+ const version=graph+'/nodes/'+legacyId+'/versions/'+legacyId;
+ const {layout}=await ok(version+'/layers');
+ const [image,title,value]=layout.layers;
+ assert.equal(layout.groups.length,1);
+ const invalid={operationId:randomUUID(),layers:[image,value,title]};
+ for(const action of ['save','branch']){
+  const rejected=await call(version+'/'+action,invalid);
+  assert.equal(rejected.status,400);
+  assert.match(rejected.value.error,/分组/);
+ }
+ const url=new URL(origin);url.search=new URLSearchParams({projectId:base.split('/').at(-1),pageId,nodeId:legacyId,view:'layers'});
+ const editor=await openEditorPage({origin:url.href,previewPng:solidPng(1280,720).toString('base64')});
+ t.after(()=>editor.dispose());
+ await editor.waitFor(()=>editor.$('#node-layer-select-'+title.id),'打开回接分层稿');
+ await editor.click('#node-layer-select-'+title.id);
+ await editor.click('#node-layer-up');
+ await editor.click('#node-layer-save');
+ const latest=(await ok(graph)).nodes.find(node=>node.id===legacyId);
+ const {layout:moved}=await ok(latest.preview.layoutUrl);
+ assert.deepEqual(moved.layers.map(layer=>layer.id),[value.id,image.id,title.id]);
+ assert.deepEqual(moved.groups,layout.groups);
+ await editor.click('#node-layer-remove');
+ await editor.click('#node-layer-branch');
+ const branch=(await ok(graph)).nodes.find(node=>node.parent?.nodeId===legacyId);
+ const {layout:remaining}=await ok(branch.preview.layoutUrl);
+ assert.deepEqual(remaining.groups,[]);
+ assert.deepEqual(remaining.layers.map(layer=>[layer.id,layer.groupId]),[[value.id,undefined],[image.id,undefined]]);
+});
+
+test('分层节点的锁定组阻止组员移动、删除和文案修改',async t=>{
+ const {origin,ok,call,base,pageId,legacyId}=await fixture(t,{grouped:true,groupLocked:true});
+ const version=base+'/pages/'+pageId+'/image-version-canvas/nodes/'+legacyId+'/versions/'+legacyId;
+ const {layout}=await ok(version+'/layers');
+ const [image,title,value]=layout.layers;
+ for(const layers of [[image,value],[image,{...title,content:'修改锁定文字'},value]]){
+  const rejected=await call(version+'/save',{operationId:randomUUID(),layers});
+  assert.equal(rejected.status,400);
+  assert.match(rejected.value.error,/锁定/);
+ }
+ const url=new URL(origin);url.search=new URLSearchParams({projectId:base.split('/').at(-1),pageId,nodeId:legacyId,view:'layers'});
+ const editor=await openEditorPage({origin:url.href});t.after(()=>editor.dispose());
+ await editor.waitFor(()=>editor.$('#node-layer-select-'+title.id),'打开锁定组');
+ await editor.click('#node-layer-select-'+title.id);
+ for(const id of ['up','down','remove','text','x'])assert.equal(editor.$('#node-layer-'+id).disabled,true,id);
+});
 
 test('备份包含未打开的回接整图和分层稿，原批次离线后副本仍能预览和编辑',async t=>{
  const f=await fixture(t,{legacyVisual:true});

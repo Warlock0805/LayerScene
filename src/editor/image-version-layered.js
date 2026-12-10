@@ -6,6 +6,8 @@ import {imageLimit,readSource,textLimit,validId} from './canvas-sources.js';
 import {imageVersionCanvas,withImageVersionAdoption} from './image-version-canvas.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {describePageLayout} from './page-export.js';
+import {assertEditable,validateLayerOrganization} from './layer-operations.js';
+import {layerStackUnits,removeDegenerateGroups} from '../../public/editor/layer-organization.js';
 import {pngSize} from './png.js';
 import {storeVerifiedProjectFile} from './project-batch-attachments.js';
 
@@ -88,6 +90,7 @@ export async function writeLayeredImageVersionSnapshot(service,ref,{layout,asset
 
 export function createLayeredImageVersions(service,{workbenchLayout,observations,readArchive,readLegacyLayout}){
  const error=(message,status=409)=>service.editError(message,status);
+ const fieldError=function(message,status=400){return error(message,status);};
  const refFor=(project,page,node)=>({projectId:project.id,pageId:page.id,nodeId:node.id,versionId:node.versionId});
  const graph=(project,page)=>imageVersionCanvas(project,page.id);
  const storedGraph=page=>page.imageVersionCanvas??{};
@@ -239,10 +242,30 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
     nextAssets.push(asset);
    }
    const instances=checkedLayers(input.layers,snapshot.layout,nextAssets);
-   const {width,height,groups}=snapshot.layout;
+   const {width,height}=snapshot.layout;
+   const previous={instances:snapshot.layout.layers,groups:snapshot.layout.groups};
+   const organization={instances,groups:structuredClone(previous.groups??[])};
+   const next=new Map(instances.map(layer=>[layer.id,layer]));
+   for(const layer of previous.instances){
+    const updated=next.get(layer.id);
+    if(!updated){assertEditable(previous,[layer],fieldError);continue;}
+    // Lock and visibility can be toggled explicitly. Layout and content follow the effective lock.
+    const changed=['name','x','y','width','height','rotation','componentId','versionId','content'].some(key=>updated[key]!==layer[key])||
+     ['fontSize','color'].some(key=>updated.style?.[key]!==layer.style?.[key]);
+    if(changed)assertEditable(previous,[{...layer,locked:layer.locked&&updated.locked}],fieldError);
+   }
+   for(const unit of layerStackUnits(previous.instances)){
+    const members=unit.layers.filter(layer=>next.has(layer.id));
+    if(members.length<2)continue;
+    const order=instances.filter(layer=>layer.groupId===unit.id);
+    if(order.some((layer,index)=>layer.id!==members[index]?.id))
+     assertEditable(previous,members.map(layer=>({...layer,locked:layer.locked&&next.get(layer.id).locked})),fieldError);
+   }
+   removeDegenerateGroups(organization,{preserveState:true});
+   validateLayerOrganization(organization,fieldError);
    const archived=await archivedRestoration(ref,snapshot);
    const nextSnapshot={...snapshot,...(archived?{restoration:archived}:{}),
-    layout:describePageLayout(project,{id:page.id,name:page.name,width,height,groups,instances},revision+1),
+    layout:describePageLayout(project,{id:page.id,name:page.name,width,height,groups:organization.groups,instances},revision+1),
     assets:nextAssets.filter(asset=>instances.some(layer=>layer.versionId===asset.versionId))};
    const {legacyLayoutKey,...sourceMetadata}=source;
    const node={...(branch?{}:sourceMetadata),id:nodeId,versionId,kind:'layered',layeredSnapshot:true,status:'分层稿',

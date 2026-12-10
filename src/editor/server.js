@@ -1418,6 +1418,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/image-version-compare.css']='image-version-compare.css';
       staticFiles['/image-version-canvas.css']='image-version-canvas.css';
       staticFiles['/image-version-layered.js']='image-version-layered.js';
+      staticFiles['/layer-organization.js']='layer-organization.js';
       staticFiles['/canvas-component-observation.js']='canvas-component-observation.js';
       staticFiles['/canvas-skill-results.js']='canvas-skill-results.js';
       staticFiles['/canvas-component-batches.js']='canvas-component-batches.js';

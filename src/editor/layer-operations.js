@@ -1,3 +1,5 @@
+import {layerIsLocked,layerStackUnits,removeDegenerateGroups} from '../../public/editor/layer-organization.js';
+
 export function layerTarget(page, id, ErrorType) {
   const layer = page.instances.find(n => n.id === id);
   const group = page.groups?.find(n => n.id === id);
@@ -7,7 +9,7 @@ export function layerTarget(page, id, ErrorType) {
 }
 
 export function assertEditable(page, members, ErrorType) {
-  if (members.some(n => n.locked || page.groups?.some(g => g.id === n.groupId && g.locked))) throw new ErrorType('图层已锁定，请先解锁');
+  if (members.some(n => layerIsLocked(page,n))) throw new ErrorType('图层已锁定，请先解锁');
 }
 
 export function validateLayerOrganization(page, ErrorType) {
@@ -45,12 +47,7 @@ export function editLayers(page, command, ErrorType, newId) {
   if (command.action === 'delete') {
     const removed = new Set(members.map(layer=>layer.id));
     page.instances = page.instances.filter(layer=>!removed.has(layer.id));
-    if(page.groups)page.groups=page.groups.filter(group=>{
-      const remaining=page.instances.filter(layer=>layer.groupId===group.id);
-      if(remaining.length>=2)return true;
-      for(const layer of remaining)delete layer.groupId;
-      return false;
-    });
+    removeDegenerateGroups(page);
     return;
   }
   if (command.action === 'group') {
@@ -75,13 +72,7 @@ export function editLayers(page, command, ErrorType, newId) {
   }
   if (!['raise', 'lower'].includes(command.action) || targets.length !== 1) throw new ErrorType('图层操作无效');
   const target = targets[0], unitId = target.group?.id || target.layer.groupId || target.layer.id;
-  const units = [];
-  for (const layer of page.instances) {
-    const id = layer.groupId || layer.id;
-    let unit = units.find(n => n.id === id);
-    if (!unit) { unit = { id, layers: [] }; units.push(unit); }
-    unit.layers.push(layer);
-  }
+  const units = layerStackUnits(page.instances);
   const index = units.findIndex(n => n.id === unitId), next = index + (command.action === 'raise' ? 1 : -1);
   if (next < 0 || next >= units.length) throw new ErrorType(command.action === 'raise' ? '图层已在最上方' : '图层已在最下方');
   assertEditable(page, units[index].layers, ErrorType);

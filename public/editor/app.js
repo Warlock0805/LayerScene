@@ -1322,8 +1322,14 @@ function openLayerVersionEditor(){
  });
  $('#canvas-edit-return').focus();
 }
+let loadedImageVersionAdoption;
 const imageVersions=initImageVersionCanvas({root:$('#image-version-canvas'),api:rawApi,
- scope:canvasAddress?.searchParams.get('canvas')??'browser',onEdit:target=>layeredImageEditor.open(target)});
+ scope:canvasAddress?.searchParams.get('canvas')??'browser',onEdit:target=>layeredImageEditor.open(target),
+ onAdoption:state=>{
+  if(project?.id!==state.projectId||currentPage()?.id!==state.pageId)return;
+  loadedImageVersionAdoption=state;
+  renderImageVersionAdoption(currentPage());
+ }});
 const adoptedImageVersion=page=>page?.imageVersionCanvas?.adoptions?.at(-1);
 function renderImageVersionAdoption(page){
  const adoption=adoptedImageVersion(page),bar=$('#image-version-adoption');
@@ -1335,7 +1341,10 @@ function renderImageVersionAdoption(page){
  const components=$('#image-version-adopted-components'),layered=adoption.kind==='layered';
  components.hidden=layered;
  const list=$('#image-version-adopted-list');
- list.hidden=!layered||!adoption.componentSource?.listId;
+ const loaded=loadedImageVersionAdoption?.projectId===project.id&&loadedImageVersionAdoption.pageId===page.id?
+  loadedImageVersionAdoption.adoption:null;
+ const recovered=loaded?.nodeId===adoption.nodeId&&loaded.versionId===adoption.versionId&&loaded.hasList;
+ list.hidden=!layered||!(adoption.componentSource?.listId||recovered);
  if(!list.hidden)list.href=base()+'/pages/'+page.id+'/image-version-canvas/nodes/'+adoption.nodeId+'/versions/'+adoption.versionId+'/component-list';
  const adaptation=$('#image-version-adaptation');
  adaptation.hidden=!layered;

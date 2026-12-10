@@ -128,10 +128,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const resume=path?.match(/^\/api\/batch-workbench\/([^/]+)\/resume\/([^/]+)\/image$/);
     if(resume)return batchWorkbenchResume.artifact(resume[1],resume[2],'visual');
     const snapshot=path?.match(/^\/api\/batch-workbench\/([^/]+)\/layout\/([^/]+)\/versions\/([^/]+)\/source$/);
-    if(snapshot)return workbenchLayout.image(...snapshot.slice(1));
+    if(snapshot)return workbenchLayout.image(...snapshot.slice(1),undefined,{cache:false});
     return null;
   }
   const layeredImageVersions=createLayeredImageVersions(service,{workbenchLayout,observations:canvasComponents,readArchive:readImageVersionArchive,
+    readBatchList:(batchId,listId,expected)=>batchWorkbenchResume.artifact(batchId,listId,'list',expected),
     readLegacyLayout:(...args)=>projectRestoration.legacyImageVersion(...args)});
   const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations:canvasComponents,layeredImageVersions});
   service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
@@ -2073,6 +2074,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const [,id,pageId,action]=projectAdaptationAction;
         return send(200,await projectRestoration.adaptation[action==='preview'?'prepare':action](id,pageId,body));
       }
+      const attachedList=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-attachments\/([^/]+)\/([^/]+)\/lists\/([^/]+)$/);
+      if(attachedList&&req.method==='GET')return send(200,await layeredImageVersions.attachedList(...attachedList.slice(1)),'text/markdown; charset=utf-8');
       const batchAttachment=url.pathname.match(/^\/api\/projects\/([^/]+)\/batch-attachments(?:\/(preview|apply|select-layout))?$/);
       if(batchAttachment){
         const [,id,action]=batchAttachment;

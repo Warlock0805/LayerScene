@@ -245,3 +245,90 @@ test('回接的历史整图节点用原审核图片打开组件观察',async t=>
  assert.deepEqual(await f.ok(page.$('#canvas-observation-image').getAttribute('src')),visual.visualBytes);
  assert.deepEqual(await f.ok(page.$('#canvas-observation-download').href),Buffer.from(list));
 });
+
+test('旧备份未收录清单时可核对原字节，原路径离线或副本损坏会报告具体清单',async t=>{
+ const f=await fixture(t),archive=await f.ok(f.projectPath+'/backup',{});
+ const path=archive.files.find(file=>file.path.startsWith('reviewed-components/')&&file.path.includes('/list-')).path;
+ const {digest,...body}=archive;
+ const legacy={...body,files:archive.files.filter(file=>file.path!==path)};
+ legacy.digest=sha(JSON.stringify(legacy));
+ const {project:copy,recovery}=await f.ok('/api/project-import',{archive:legacy},201);
+ const scope={projectId:copy.id,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const entry=new URL(f.url);entry.searchParams.set('projectId',copy.id);entry.searchParams.set('nodeId',f.source.id);
+ const editor=await openEditorPage({origin:entry.href});t.after(()=>editor.dispose());
+ await editor.click('#image-version-component-observation');
+ const download=editor.$('#canvas-observation-download').href;
+ assert.deepEqual(await f.ok(download),Buffer.from(list));
+ assert.ok(!recovery.issues.some(issue=>issue.path===path));
+ assert.equal((await f.call('/api/canvas/component-production/prepare',scope)).status,409);
+ const backup=await f.ok('/api/projects/'+copy.id+'/backup',{});
+ assert.ok(backup.files.some(file=>file.path===path&&file.sha256===sha(list)));
+ const {project:withList}=await f.ok('/api/project-import',{archive:backup},201);
+ const copiedFile=join(f.root,'projects',withList.id,path);
+ await writeFile(copiedFile,'损坏的副本');
+ const copiedDownload=download.replace(copy.id,withList.id);
+ assert.equal((await f.call(copiedDownload)).status,409);
+ await rm(copiedFile);
+ assert.equal((await f.call(copiedDownload)).status,409);
+ await rename(f.listPath,f.listPath+'.offline');
+ const {issues}=await f.ok('/api/projects/'+copy.id+'/recovery-status');
+ assert.ok(issues.some(issue=>issue.path===path&&issue.versionId===f.source.id&&issue.message));
+});
+
+
+test('旧批次仅回接已确认清单时完整备份可离线下载，原清单暂缺时保留登记信息',async t=>{
+ const f=await fixture(t),batch=await f.ok('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.root,files:[{filePath:f.filePath}]});
+ const [item]=batch.items,resume='/api/batch-workbench/'+batch.id+'/resume',original=list.replace('签到底板','工作台清单底板');
+ await writeFile(f.listPath,original);
+ const {entries:[entry]}=await f.ok(resume,{action:'register',kind:'list',itemId:item.id,filePath:f.listPath});
+ await f.ok(resume,{action:'confirm',entryId:entry.id,sha256:sha(original),sourceSha256:item.version.sha256,
+  evidence:'明确确认工作台五列清单',componentIds:['C01']});
+ const attachments=f.projectPath+'/batch-attachments';
+ const {previewDigest}=await f.ok(attachments+'/preview',{batchId:batch.id});
+ const {attachments:[registered]}=await f.ok(attachments+'/apply',{batchId:batch.id,previewDigest,selections:[{itemId:item.id,pageId:f.pageId}]});
+ assert.equal(registered.list.status,'confirmed');
+ assert.deepEqual(registered.restorations,[]);
+ await f.ok(f.projectPath+'/save',{});
+ const path='image-version-canvas/evidence/'+sha(original)+'.md';
+ const archive=await f.ok(f.projectPath+'/backup',{});
+ assert.ok(archive.files.some(file=>file.path===path&&Buffer.from(file.base64,'base64').equals(Buffer.from(original))));
+ const {project:copy}=await f.ok('/api/project-import',{archive},201);
+ await rename(f.listPath,f.listPath+'.offline');
+ const batchDirectory=join(f.root,'projects','.batch-workbench');
+ await rename(batchDirectory,batchDirectory+'.offline');
+ const url=new URL(f.origin);url.search=new URLSearchParams({projectId:copy.id,pageId:f.pageId});
+ const editor=await openEditorPage({origin:url.href});t.after(()=>editor.dispose());
+ await editor.click('#project-batch-results-open');
+ const link=[...editor.$('#project-batch-attachment-rows').querySelectorAll('a')].find(link=>link.textContent==='查看组件清单');
+ assert.deepEqual(await f.ok(link.href),Buffer.from(original));
+ const missing=await f.ok(f.projectPath+'/backup',{});
+ assert.ok(missing.omitted.some(item=>item.path===registered.list.url&&item.versionId===entry.id&&item.reason));
+ const {recovery}=await f.ok('/api/project-import',{archive:missing},201);
+ assert.ok(recovery.issues.some(issue=>issue.path===registered.list.url&&issue.versionId===entry.id));
+});
+
+
+test('重备份只清除已经按原登记摘要找回的清单缺项',async t=>{
+ const f=await fixture(t),source=await attachVisual(f);
+ await rename(f.listPath,f.listPath+'.offline');
+ await rename(source.filePath,source.filePath+'.offline');
+ const archive=await f.ok(f.projectPath+'/backup',{});
+ const originalList=archive.omitted.find(item=>item.path.startsWith('reviewed-components/'));
+ const originalVisual=archive.omitted.find(item=>item.path.endsWith('/image'));
+ assert.equal(originalList.versionId,f.source.id);
+ assert.equal(originalVisual.versionId,source.nodeId);
+ const {project:copy}=await f.ok('/api/project-import',{archive},201),copyBase='/api/projects/'+copy.id;
+ await rename(f.listPath+'.offline',f.listPath);
+ const newArchive=await f.ok(copyBase+'/backup',{});
+ assert.ok(newArchive.files.some(file=>file.path===originalList.path&&file.sha256===sha(list)));
+ assert.ok(!newArchive.omitted.some(item=>item.path===originalList.path));
+ assert.ok(newArchive.omitted.some(item=>item.path===originalVisual.path));
+ const {recovery}=await f.ok('/api/project-import',{archive:newArchive},201);
+ assert.ok(!recovery.issues.some(issue=>issue.path===originalList.path));
+ assert.ok(recovery.issues.some(issue=>issue.path===originalVisual.path));
+ await rename(source.filePath+'.offline',source.filePath);
+ const recovered=await f.ok(copyBase+'/backup',{});
+ assert.ok(recovered.files.some(file=>file.sha256===sha(source.visualBytes)&&file.path.startsWith('image-version-canvas/evidence/')));
+ assert.ok(!recovered.omitted.some(item=>item.path===originalVisual.path));
+ assert.ok(!(await f.ok(copyBase+'/recovery-status')).issues.some(issue=>issue.path===originalVisual.path));
+});

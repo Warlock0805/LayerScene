@@ -9,7 +9,7 @@ import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
-async function fixture(t,{legacyVisual=false,grouped=false,groupLocked=false}={}){
+async function fixture(t,{legacyVisual=false,grouped=false,groupLocked=false,listEvidence}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-project-restoration-')));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects')}));
  t.after(async()=>{
@@ -59,6 +59,11 @@ async function fixture(t,{legacyVisual=false,grouped=false,groupLocked=false}={}
  const {sha256}=await ok(batchBase+'/project-pages',{projectId:source.id});
  const attached=await ok(batchBase+'/attach',{itemId:item.id,sourceProjectId:source.id,sourcePageId,sha256});
  const legacyId=attached.pages[0].currentVersionId;
+ if(listEvidence){
+  const workbench=JSON.parse(await readFile(batch.recordPath,'utf8'));
+  Object.assign(workbench.pageRestorations[0].versions.find(version=>version.id===legacyId),await listEvidence(root));
+  await writeFile(batch.recordPath,JSON.stringify(workbench));
+ }
  const originalProject=await ok('/api/projects',{name:'原工程',width:1280,height:720});
  const base='/api/projects/'+originalProject.id,pageId=originalProject.pages[0].id;
  await ok(base+'/import',{name:'官职.png',pageId,png:original.toString('base64')});
@@ -542,4 +547,60 @@ test('三画幅实际合成凭据绑定保存版次和安全区，编辑后旧�
  assert.deepEqual(changed.impacts.map(value=>value.stage),['restoration','adaptation','delivery']);
  assert.deepEqual(await ok(path+'?confirmationId='+confirmation.id),confirmation);
  assert.equal((await call(route+'/adaptation/confirm',payload)).status,409);
+});
+
+test('旧分层缓存保留原清单缺项，补齐后采用入口和交付继续指向原保存版',async t=>{
+ const bytes=Buffer.from('| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n'+
+  '| --- | --- | --- | --- | --- |\n| C01 | 回接底板 | 保留原图轮廓 | 透明PNG | panel |\n');
+ const sha256=createHash('sha256').update(bytes).digest('hex'),listEntryId=randomUUID(),listVersion=2;
+ let listPath;
+ const f=await fixture(t,{legacyVisual:true,listEvidence:root=>{
+  listPath=join(root,'同版次组件清单.md');
+  return {list:{path:listPath,sha256},listEntryId,listVersion};
+ }});
+ const {root,origin,ok,call,base,pageId,project,legacyId,batch,item}=f;
+ const version='/pages/'+pageId+'/image-version-canvas/nodes/'+legacyId+'/versions/'+legacyId;
+ const route=base+version,{layout,assets}=await ok(route+'/layers');
+ const file=join(root,'projects',project.id,'image-version-canvas',pageId,legacyId,legacyId,'layout.json');
+ await mkdir(dirname(file),{recursive:true});
+ const originalLayout={batchId:batch.id,itemId:item.id,versionId:legacyId};
+ const snapshot={layout,assets:assets.map(({url,...asset})=>asset),restoration:originalLayout};
+ await writeFile(file,JSON.stringify(snapshot));
+ const adoption=await ok(route+'/adopt',{});
+ assert.equal(adoption.attachedRestoration.list,null);
+ const old={...adoption.attachedRestoration};delete old.missingList;
+ await writeFile(file,JSON.stringify({...snapshot,restoration:old}));
+ const batchIndex=join(root,'projects','.batch-workbench');
+ await rename(batchIndex,batchIndex+'.offline');
+ const first=await ok(base+'/backup',{});
+ const omission='/api/batch-workbench/'+batch.id+'/layout/'+item.id+'/versions/'+legacyId+'/components.md';
+ assert.ok(first.omitted.some(issue=>issue.path===omission&&issue.versionId===legacyId&&issue.reason));
+ const {project:copy,recovery}=await ok('/api/project-import',{archive:first});
+ assert.ok(recovery.issues.some(issue=>issue.path===omission&&issue.versionId===legacyId));
+
+ await rename(batchIndex+'.offline',batchIndex);
+ await writeFile(listPath,bytes);
+ const copyBase='/api/projects/'+copy.id;
+ const second=await ok(copyBase+'/backup',{});
+ assert.ok(!second.omitted.some(issue=>issue.path===omission));
+ assert.ok(second.files.some(entry=>entry.path.endsWith('/restoration-evidence.json')));
+ const {project:recovered}=await ok('/api/project-import',{archive:second});
+ await rename(batchIndex,batchIndex+'.offline');
+ await rename(listPath,listPath+'.offline');
+ const restoredBase='/api/projects/'+recovered.id,restored=restoredBase+version;
+ assert.deepEqual(await ok(restored+'/component-list'),bytes);
+ const address=new URL(origin);address.search=new URLSearchParams({projectId:recovered.id,pageId,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});t.after(()=>editor.dispose());
+ const link=await editor.waitFor(()=>{const node=editor.$('#image-version-adopted-list');return node&&!node.hidden&&node;},'已采用版原组件清单');
+ assert.deepEqual(await ok(link.href),bytes);
+ const {version:detail}=await ok(restoredBase+'/pages/'+pageId+'/restoration/versions/'+legacyId);
+ assert.deepEqual([detail.listEntryId,detail.listVersion,detail.list.sha256],[listEntryId,listVersion,sha256]);
+ const plan=await ok(restoredBase+'/delivery');
+ assert.equal(plan.pages[0].versionId,legacyId);
+ assert.deepEqual(plan.pages[0].artIssues,[]);
+ assert.deepEqual((await ok(restoredBase)).pages[0].imageVersionCanvas.adoptions.at(-1),adoption);
+ const wrong=JSON.parse(await readFile(join(root,'projects',recovered.id,'image-version-canvas',pageId,legacyId,legacyId,'restoration-evidence.json'),'utf8'));
+ wrong.list.id=randomUUID();
+ await writeFile(join(root,'projects',recovered.id,'image-version-canvas',pageId,legacyId,legacyId,'restoration-evidence.json'),JSON.stringify(wrong));
+ assert.equal((await call(restored+'/component-list')).status,404);
 });

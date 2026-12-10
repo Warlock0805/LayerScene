@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {realpath} from 'node:fs/promises';
+import {lstat,realpath} from 'node:fs/promises';
 import {basename,dirname,extname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,imageName,localPath,readSource,textLimit} from './canvas-sources.js';
@@ -9,6 +9,7 @@ import {decodeImportImage} from './import-image-decode.js';
 import {canvasPageInputPath,canvasVerifiedInputHistory,latestPageSourceReference,pageSourceImage,visualPageState} from './page-state.js';
 
 import {readRows} from './component-list-file.js';
+import {hasArchivedFile} from './portable-project.js';
 export {readRows} from './component-list-file.js';
 
 const idPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -193,10 +194,36 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   if(!reviewedComponentFilePattern.test(path))throw invalid('清单修订与图版登记不一致。',409);
   return join(service.directory(project.id),path);
  }
- async function readList(project,record,paths=record){
-  const archived=archivedList(project,record);
-  const path=archived?savedListPath(project,record):paths.backupPath??paths.listPath;
-  const bytes=await readSource(service,path,textLimit,archived?service.directory(project.id):undefined);
+ async function readList(project,source,record){
+  let path,root;
+  if(archivedList(project,record)){
+   const copy=savedListPath(project,record);
+   const local=await lstat(copy).catch(cause=>{if(cause.code!=='ENOENT')throw cause;return null;});
+   if(local){
+    if(!local.isFile()||!samePath(await realpath(copy),copy))throw invalid('副本清单路径已变化，请恢复原备份。',409);
+    path=copy;root=service.directory(project.id);
+   }else if(await hasArchivedFile(service,project,archivedListFile(record))){
+    throw invalid('副本中已归档的清单缺失，请恢复原备份。',409);
+   }
+  }
+  if(!path){
+   const filePath=source&&await sourceInput(project,record.pageId,source).catch(()=>null);
+   const paths=filePath?listPaths(project,record.pageId,source,filePath,record):record;
+   path=localPath(service,paths.backupPath??paths.listPath);
+   if(archivedList(project,record)){
+    const origin=project.portableRecovery.sourceDirectory;
+    const originals=[source?.originalExternal,source?.external,filePath,origin&&source?.file&&join(origin,source.file)].filter(Boolean);
+    const authority=localPath(service,paths.listPath);
+    const name=basename(authority,'.md');
+    const revision=paths.backupPath&&samePath(dirname(path),dirname(authority))&&
+     new RegExp(`^${escapePattern(name)}\\.rev-[1-9]\\d*\\.md$`,'i').test(basename(path));
+    if(!filePath||!originals.some(image=>isAuthorityListPath(image,authority))||
+     paths.backupPath&&!revision||!(await realpath(path).then(actual=>samePath(actual,path)).catch(()=>false)))
+     throw invalid('原登记清单暂不可核对：'+path,409);
+    root=dirname(authority);
+   }
+  }
+  const bytes=await readSource(service,path,textLimit,root);
   if(digest(bytes)!==record.listSha256)throw invalid('权威清单字节已变化，请重新核对。',409);
   return {bytes,name:basename(record.backupPath??record.listPath)};
  }
@@ -323,9 +350,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    const {project,page,source}=await scope(input);
    const record=source&&listState(project,page.id,source).find(value=>value.id===input.componentRevision);
    if(!record)throw invalid('这份组件清单修订暂不可用。',404);
-   if(archivedList(project,record))return readList(project,record);
-   const filePath=await sourceInput(project,page.id,source).catch(()=>null);
-   return readList(project,record,filePath?listPaths(project,page.id,source,filePath,record):record);
+   return readList(project,source,record);
   },
   async archiveLists(project,add){
    const omitted=[];
@@ -335,8 +360,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     let file;
     try{
      const source=sourceVersions(project,record.pageId).sources.find(value=>value.id===record.sourceVersionId&&value.sha256===record.sourceSha256);
-     const filePath=source&&!archivedList(project,record)?await sourceInput(project,record.pageId,source).catch(()=>null):null;
-     file=await readList(project,record,filePath?listPaths(project,record.pageId,source,filePath,record):record);
+     file=await readList(project,source,record);
     }catch(cause){
      if(!cause.status||cause.status>=500)throw cause;
      omitted.push({kind:'image-version-attachment',path,versionId:record.sourceVersionId,reason:cause.message});

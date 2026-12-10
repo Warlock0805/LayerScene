@@ -8,7 +8,7 @@ import {imageLimit,imageName,localPath,readSource,sourceDirectory,textLimit,vali
 import {decodeImportImage} from './import-image-decode.js';
 import {visualPageState} from './page-state.js';
 import {confirmListReview,describeReviewRow,exclusiveRevision,listReview,prepareBoundaryRevision,registeredReview,replaceAuthorityList,reviewVersion,
- saveListObservation,saveListTexts,validateAuthorityRevision} from './batch-workbench-list-review.js';
+ reviewListVersion,saveListObservation,saveListTexts,validateAuthorityRevision} from './batch-workbench-list-review.js';
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const jsonLimit=32*1024*1024;
@@ -431,9 +431,16 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    if(!operation)throw fail('请选择登记成果或确认登记版本。');
    return inspect(await workbench.updateWorkflow(id,record=>operation(record,input,resolveReuse)));
   },
-  async artifact(id,entryId,kind){
+  async artifact(id,entryId,kind,attachedList){
    const batch=await workbench.read(id),entry=entryOf(batch,entryId);
    if(!entry||entry.kind!==kind)throw fail('该成果不在此批次的登记范围。',404);
+   if(attachedList){
+    const {itemId,originalSha256,sourceSha256,sha256,version}=attachedList;
+    if(entry.itemId!==itemId||entry.original.sha256!==originalSha256||entry.basis.sha256!==sourceSha256||
+     entry.artifact.sha256!==sha256||reviewListVersion(entry)!==version||!entry.canonical||
+     !(entry.confirmation??entry.provenance?.confirmation))
+     throw fail('工作台清单与工程中已确认的登记不符。',409);
+   }
    const visual=kind==='visual',result=await file(entry.backupPath??entry.artifact.path,visual?imageLimit:textLimit);
    if(result.file.sha256!==entry.artifact.sha256)throw fail('登记成果的原文件已变化。',409);
    return {bytes:result.bytes,...(visual?{mime:entry.artifact.mime,width:entry.artifact.width,height:entry.artifact.height,

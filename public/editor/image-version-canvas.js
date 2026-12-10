@@ -98,7 +98,7 @@ function imageVersionElement(tag,className,text){
  return element;
 }
 
-export function initImageVersionCanvas({root,api,scope,onEdit}){
+export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
  const viewport=root.querySelector('#image-version-viewport');
  const surface=root.querySelector('#image-version-nodes');
  const details=root.querySelector('#image-version-detail');
@@ -590,6 +590,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit}){
    if(change!==layoutChange&&graph)value.layout=graph.layout;
    if(background&&JSON.stringify(value)===JSON.stringify(graph))return;
    graph=value;
+   onAdoption?.({projectId,pageId,adoption:graph.adoption});
    if(position){restoreView(position);position=null;}
    const intended=nodeId&&owner.nodeId===nodeId&&graph.nodes.some(node=>node.id===nodeId)?nodeId:null;
    if(intended)owner.nodeId=null;

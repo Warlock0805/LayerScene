@@ -421,15 +421,15 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
 
  async function readEditableVersion(id,itemId,versionId){
   const {record,version}=await lookup(id,itemId,versionId);
-  return {version,assetBytes:asset=>storedBytes(record,asset)};
+  return {version,assetBytes:(asset,options)=>storedBytes(record,asset,undefined,options)};
  }
 
- async function image(id,itemId,versionId,assetId){
+ async function image(id,itemId,versionId,assetId,options){
   const {record,version}=await lookup(id,itemId,versionId);
   const asset=assetId?version.assets.find(asset=>asset.versionId===assetId):version.source;
   if(!asset)throw error('该素材不属于所选还原版本。',404);
   const {mime,width,height,sha256}=asset;
-  return {bytes:await storedBytes(record,asset),mime,width,height,filePath:join(rootFor(record),sha256+'.'+extension[mime])};
+  return {bytes:await storedBytes(record,asset,undefined,options),mime,width,height,filePath:join(rootFor(record),sha256+'.'+extension[mime])};
  }
 
  async function list(id,itemId,versionId,options){

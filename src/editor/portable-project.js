@@ -105,6 +105,11 @@ async function archiveIndex(s,id,p=portable(s,id)) {
  if(digest(bytes)!==p.indexSha256)fail(s,'迁移依赖索引损坏，请恢复本副本的原始备份索引');
  return JSON.parse(bytes);
 }
+export async function hasArchivedFile(s,project,path) {
+ const index=await archiveIndex(s,project.id,project.portableRecovery);
+ return index?.files.some(file=>file.path===path)===true;
+}
+
 function decodeDeliveryReceipt(s,bytes,deliveryId,projectId){
  let record;
  try{record=JSON.parse(bytes.toString('utf8'));}catch{}
@@ -239,11 +244,7 @@ export async function backupProject(s,id) {
    archiveOnly.add(path);entries.set(path,file);files.push(file);
   }catch(error){error.backupConflict=true;throw error;}
  };
- const missingAttachments=await s.archiveImageVersionAttachments?.(project,addAttachment)??[];
- missingAttachments.push(...(await s.archiveCanvasComponentLists?.(project,addAttachment)??[]));
- const byPath=new Map(recoverableOmissions(oldIndex?.omitted).map(item=>[item.path,item]));
- for(const item of missingAttachments)byPath.set(item.path,item);
- omitted.push(...byPath.values());
+ omitted.push(...await attachmentOmissions(s,project,oldIndex?.omitted,addAttachment));
  const projection=project.projectDialogue?.productionIntents?.length?await s.readDialogueProductionArchive?.(id):null;
  const snapshot=projection?.length?{...project,projectDialogue:{...project.projectDialogue,productionArchive:projection}}:null;
  const sourceBytes=Buffer.from(snapshot?JSON.stringify(snapshot):frozen);
@@ -387,6 +388,16 @@ function recoverableOmissions(omitted){
  return rows(omitted).filter(item=>item?.kind==='image-version-attachment'&&typeof item.path==='string'&&typeof item.reason==='string');
 }
 
+async function attachmentOmissions(s,project,inherited,add) {
+ const omissions=new Map(recoverableOmissions(inherited).map(item=>[item.path,item]));
+ const resolved=path=>omissions.delete(path);
+ const pending=add?undefined:new Set(omissions.keys());
+ const attachments=await s.archiveImageVersionAttachments?.(project,add??(()=>{}),resolved,pending)??[];
+ const lists=await s.archiveCanvasComponentLists?.(project,(path,bytes)=>{add?.(path,bytes);resolved(path);})??[];
+ for(const item of [...attachments,...lists])omissions.set(item.path,item);
+ return [...omissions.values()];
+}
+
 export async function recoveryStatus(s,id) {
  const p=s.current(id),issues=[];
  const fonts=p.pages.flatMap(page=>page.instances.filter(n=>n.type==='text').map(n=>({pageId:page.id,pageName:page.name,instanceId:n.id,name:n.name,fontFamily:n.style.fontFamily})));
@@ -402,8 +413,12 @@ export async function recoveryStatus(s,id) {
  if(p.portableRecovery) {
   try {
    const index=await archiveIndex(s,id);
-   for(const item of recoverableOmissions(index.omitted))issues.push({kind:item.kind,path:item.path,versionId:item.versionId,message:item.path+' · '+item.reason});
-   for(const f of index.files)try{await storedEntryBytes(s,id,f);}catch(e){issues.push({kind:'dependency',path:f.path,message:e.message});}
+   const omissions=await attachmentOmissions(s,p,index.omitted),missingPaths=new Set();
+   for(const item of omissions){
+    missingPaths.add(item.path);
+    issues.push({kind:item.kind,path:item.path,versionId:item.versionId,message:item.path+' · '+item.reason});
+   }
+   for(const f of index.files)if(!missingPaths.has(f.path))try{await storedEntryBytes(s,id,f);}catch(e){issues.push({kind:'dependency',path:f.path,message:e.message});}
    for(const q of index.qualifications)if(q.error)issues.push({kind:'qualification',versionId:q.versionId,message:q.error});
   }catch(e){issues.push({kind:'archive',message:e.message});}
  }

@@ -218,7 +218,11 @@ export function initProjectBatchAttachment({api,getProject,getPage,canOpen,onSav
    const article=add(rows,'article');
    add(article,'h3',record.batchName+(record.businessState?` · ${record.businessState}`:''));
    if(record.visual)link(article,record.visual.url,record.visual.status==='pending'?'查看登记效果图':'查看定稿');
-   if(record.list)link(article,record.list.url,'查看组件清单');
+   if(record.list){
+    const list=record.list,url=list.status==='confirmed'?
+     `${route(owner.projectId)}/${record.batchId}/${record.itemId}/lists/${list.id}`:list.url;
+    link(article,url,'查看组件清单');
+   }
    link(article,record.workbenchHref+'#batch-resume','查看原批次确认、回执和交付');
    for(const version of record.restorations.toReversed()){
     const versionBox=add(article,'section');

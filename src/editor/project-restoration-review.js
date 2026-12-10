@@ -195,7 +195,7 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
   const {nodeId,versionId,name,adoptedAt:createdAt}=adoption;
   const snapshot=await layeredImageVersions.layers({projectId:id,pageId:page.id,nodeId,versionId});
   const {layout}=snapshot,designSize={width:layout.width,height:layout.height};
-  const restoration=adoption.attachedRestoration??snapshot.restoration;
+  const restoration=snapshot.restoration;
   const {source={...designSize,versionId:null,sha256:null},list,generated,members=[],originalLayout}=restoration??{};
   const assets=snapshot.assets.map(({url,...asset})=>{
    const layer=layout.layers.find(layer=>layer.versionId===asset.versionId);

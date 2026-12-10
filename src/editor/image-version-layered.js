@@ -93,7 +93,7 @@ export async function writeLayeredImageVersionSnapshot(service,ref,{layout,asset
  return snapshot;
 }
 
-export function createLayeredImageVersions(service,{workbenchLayout,observations,readArchive,readLegacyLayout}){
+export function createLayeredImageVersions(service,{workbenchLayout,observations,readArchive,readBatchList,readLegacyLayout}){
  const error=(message,status=409)=>service.editError(message,status);
  const fieldError=function(message,status=400){return error(message,status);};
  const refFor=(project,page,node)=>({projectId:project.id,pageId:page.id,nodeId:node.id,versionId:node.versionId});
@@ -107,7 +107,11 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
  async function readAttachedVersion(originalLayout,registered){
   const {batchId,itemId,versionId}=originalLayout;
   const result=await workbenchLayout.readEditableVersion(batchId,itemId,versionId);
-  if(result.version.fingerprint!==registered.fingerprint||result.version.source.sha256!==registered.sourceSha256)
+  const {version}=result;
+  if(version.fingerprint!==registered.fingerprint||version.source.sha256!==registered.sourceSha256||
+   registered.sourceVersionId&&version.source.versionId!==registered.sourceVersionId||
+   registered.listEntryId&&version.listEntryId!==registered.listEntryId||
+   registered.listSha256&&version.list?.sha256!==registered.listSha256)
    throw error('回接分层稿与原登记版次不一致。');
   return result;
  }
@@ -131,6 +135,29 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return saved;
  }
 
+ async function resolvedRestoration(project,ref,snapshot,adoption){
+  const frozen=adoption?.attachedRestoration;
+  if(frozen?.list)return frozen;
+  const archived=await archivedRestoration(ref,snapshot);
+  if(!frozen)return archived??snapshot.restoration;
+  const {list,source,originalLayout}=archived??{};
+  const origin=frozen.originalLayout;
+  if(!list||!source||!origin||['batchId','itemId','versionId'].some(field=>originalLayout?.[field]!==origin[field])||
+   source.sha256!==frozen.source?.sha256||source.versionId!==frozen.source?.versionId||
+   source.sha256!==adoption.componentSource?.sha256||source.versionId!==adoption.componentSource?.versionId)return frozen;
+  const attachment=project.canvasBatchAttachments?.find(item=>item.pageId===ref.pageId&&
+   item.batchId===origin.batchId&&item.itemId===origin.itemId);
+  const registered=attachment?.restorations.find(item=>item.id===origin.versionId);
+  const {missingList,...available}=frozen;
+  if(!validHash(list.sha256)||!validId(list.id)||!Number.isInteger(list.version)||list.version<1||
+   registered?.sourceSha256!==source.sha256||registered.sourceVersionId!==source.versionId||
+   registered.listSha256&&registered.listSha256!==list.sha256||registered.listEntryId&&registered.listEntryId!==list.id)
+   return frozen;
+  if(missingList?(missingList.id!==list.id||missingList.sha256!==list.sha256||missingList.version!==list.version):
+   !(registered.listSha256&&registered.listEntryId))return frozen;
+  return {...available,list};
+ }
+
  async function snapshotFor(project,page,ref,node,attachmentArchive){
   const saved=await readSnapshot(versionRoot(service,ref));
   if(saved)return saved;
@@ -145,7 +172,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const {version,assetBytes}=await readAttachedVersion(originalLayout,registered);
    const assets=[];
    for(const asset of version.assets){
-    const bytes=await assetBytes(asset);
+    const bytes=await assetBytes(asset,attachmentArchive?{cache:false}:undefined);
     const frozen=describeLayeredAsset(service,bytes,asset.versionId,asset.componentId,asset.sha256);
     if(attachmentArchive)attachmentArchive.add('image-version-canvas/assets/'+frozen.sha256+'.png',bytes);
     else await store(assetsRoot(service,project.id),frozen.sha256+'.png',bytes);
@@ -194,6 +221,20 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   const canvas=graph(project,page);
   const nodes=await Promise.all(canvas.nodes.map(node=>decorate(node,refFor(project,page,node),{local:node.layeredSnapshot})));
   const adoption=imageVersionAdoption(page),marker=adoption&&{nodeId:adoption.nodeId,versionId:adoption.versionId};
+  if(adoption?.attachedRestoration&&!adoption.componentSource?.listId){
+   const ref={projectId:project.id,pageId:page.id,nodeId:adoption.nodeId,versionId:adoption.versionId};
+   requireRef(ref);
+   const snapshot=await readSnapshot(versionRoot(service,ref));
+   if(snapshot){
+    try{
+     const {list}=await resolvedRestoration(project,ref,snapshot,adoption);
+     if(list){
+      await readLayeredImageVersionEvidence(service,ref.projectId,{mime:'text/markdown',sha256:list.sha256});
+      marker.hasList=true;
+     }
+    }catch(cause){if(!cause.status||cause.status>=500)throw cause;}
+   }
+  }
   return {...canvas,nodes,adoption:marker,adoptedVersionId:adoption?.versionId??storedGraph(page).adoptedVersionId??null};
  }
 
@@ -338,12 +379,20 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
     archive?.omit(archive.path+'/'+suffix,cause,versionId);
     return false;
    }
-   if(archive)archive.add('image-version-canvas/evidence/'+name,bytes);
-   else await store(directory,name,bytes);
+   if(archive){
+    archive.add('image-version-canvas/evidence/'+name,bytes);
+    archive.resolve(archive.path+'/'+suffix);
+   }else await store(directory,name,bytes);
    return true;
   }
-  if(source.sha256&&source.mime)await capture(source,'source',async()=> (await workbenchLayout.image(...scope)).bytes);
-  const listReady=list&&await capture({mime:'text/markdown',sha256:list.sha256},'components.md',()=>workbenchLayout.list(...scope,{cache:!archive}));
+  if(source.sha256&&source.mime)await capture(source,'source',async()=> (await workbenchLayout.image(...scope,undefined,{cache:!archive})).bytes);
+  const listReady=list&&await capture({mime:'text/markdown',sha256:list.sha256},'components.md',async()=>{
+   try{return await workbenchLayout.list(...scope,{cache:!archive});}
+   catch(cause){
+    if(!archive?.readList||!cause.status||cause.status>=500)throw cause;
+    return archive.readList();
+   }
+  });
   const listEvidence=list?{...list,id:version.listEntryId,version:version.listVersion}:null;
   return {source,members,originalLayout,list:listReady?listEvidence:null,
    ...(list&&!listReady?{missingList:listEvidence}:{})};
@@ -366,31 +415,61 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return original;
  }
 
- async function archiveAttachments(project,add){
+ async function attachedListBytes(projectId,{batchId,itemId,sourceSha256:originalSha256,list}){
+  const {id,sha256,sourceSha256,version,status,url}=list??{};
+  if(status!=='confirmed'||![batchId,itemId,id].every(validId)||![originalSha256,sourceSha256,sha256].every(validHash)||
+   url!==`/api/batch-workbench/${batchId}/resume/${id}/list`)
+   throw error('回接清单缺少可核对的确认登记。',404);
+  const item={mime:'text/markdown',sha256};
+  if(await present(join(evidenceRoot(service,projectId),evidenceFile(service,item))))
+   return readLayeredImageVersionEvidence(service,projectId,item);
+  const {bytes}=await readBatchList(batchId,id,{itemId,originalSha256,sourceSha256,sha256,version});
+  if(digest(bytes)!==sha256)throw error('回接清单与原登记摘要不一致。');
+  return bytes;
+ }
+
+ async function attachedList(projectId,batchId,itemId,listId){
+  if(![projectId,batchId,itemId,listId].every(validId))throw error('请选择已回接的组件清单。',404);
+  const project=await service.readCanvasProject(projectId),record=project.canvasBatchAttachments?.find(item=>
+   item.batchId===batchId&&item.itemId===itemId&&item.list?.id===listId);
+  if(!record)throw error('此工程没有回接这份组件清单。',404);
+  return attachedListBytes(projectId,record);
+ }
+
+ async function archiveAttachments(project,add,resolve,pending){
   const omitted=new Map();
   const pages=new Map([...project.pages,...(project.deletedPages??[]).map(record=>record.page)].map(page=>[page.id,page]));
   const omit=(path,cause,versionId)=>omitted.set(path,{kind:'image-version-attachment',path,versionId,reason:cause.message});
   async function collect(path,versionId,read){
-   try{await read();}
+   try{await read();resolve(path);}
    catch(cause){
     if(cause.backupConflict||!cause.status||cause.status>=500)throw cause;
     omit(path,cause,versionId);
    }
   }
-  for(const {pageId,batchId,itemId,visual,restorations} of project.canvasBatchAttachments??[]){
+  for(const attachment of project.canvasBatchAttachments??[]){
+   const {pageId,batchId,itemId,list,visual,restorations}=attachment;
    const page=pages.get(pageId);
    if(!page)continue;
-   if(visual?.url)await collect(visual.url,visual.id,async()=>{
+   if(visual?.url&&(!pending||pending.has(visual.url)))await collect(visual.url,visual.id,async()=>{
     const {mime,bytes}=await readAttachedVisual(project.id,visual);
     add('image-version-canvas/evidence/'+evidenceFile(service,{mime,sha256:visual.sha256}),bytes);
    });
+   if(list?.status==='confirmed'&&list.url)await collect(list.url,list.id,async()=>{
+    const bytes=await attachedListBytes(project.id,attachment);
+    add('image-version-canvas/evidence/'+evidenceFile(service,{mime:'text/markdown',sha256:list.sha256}),bytes);
+   });
    for(const restoration of restorations??[]){
     if(restoration.status==='partial'||!restoration.url)continue;
+    if(pending&&![restoration.url,restoration.url+'/source',restoration.url+'/components.md'].some(path=>pending.has(path)))continue;
     const ref={projectId:project.id,pageId,nodeId:restoration.id,versionId:restoration.id};
     await collect(restoration.url,restoration.id,async()=>{
      requireRef(ref);
      const path=['image-version-canvas',pageId,ref.nodeId,ref.versionId].join('/');
-     const archive={add,omit,path:restoration.url};
+     const matchesList=list?.status==='confirmed'&&list.id===restoration.listEntryId&&list.sha256===restoration.listSha256&&
+      list.sourceSha256===restoration.sourceSha256;
+     const archive={add,omit,resolve,path:restoration.url,
+      ...(matchesList?{readList:()=>attachedListBytes(project.id,attachment)}:{})};
      const snapshot=await readSnapshot(versionRoot(service,ref));
      if(!snapshot){
       const output=await snapshotFor(project,page,ref,{kind:'layered'},archive);
@@ -398,17 +477,24 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
       return;
      }
      const previous=snapshot.restoration,original=previous?.originalLayout??previous;
-     if(!original?.batchId)return;
-     if(original.batchId!==batchId||original.itemId!==itemId||original.versionId!==restoration.id)
+     if(!original||original.batchId!==batchId||original.itemId!==itemId||original.versionId!==restoration.id)
       throw error('回接分层依据与原登记版次不一致。');
      const cached=await archivedRestoration(ref,snapshot)??(previous.originalLayout?previous:null);
+     const cachedList=cached?.list??cached?.missingList;
+     if(cached&&(cached.source?.sha256!==restoration.sourceSha256||
+      restoration.sourceVersionId&&cached.source.versionId!==restoration.sourceVersionId||
+      cachedList&&(restoration.listSha256&&cachedList.sha256!==restoration.listSha256||
+       restoration.listEntryId&&cachedList.id!==restoration.listEntryId)))
+      throw error('已保全的回接图层依据与原登记摘要不一致。');
      let version;
      if(!cached?.list){
       try{({version}=await readAttachedVersion(original,restoration));}
       catch(cause){if(!cached||!cause.status||cause.status>=500)throw cause;}
      }
      if(!version){
-      const expectedList=cached.list??cached.missingList;
+      const expectedList=cached.list??cached.missingList??(matchesList?{id:list.id,sha256:list.sha256,version:list.version}:null);
+      if(!expectedList&&validHash(restoration.listSha256)&&validId(restoration.listEntryId))
+       omit(restoration.url+'/components.md',error('此分层保存版已登记组件清单，原清单证据暂不可核对。'),restoration.id);
       version={source:cached.source,members:cached.members,list:expectedList,listEntryId:expectedList?.id,listVersion:expectedList?.version};
      }
      const archived=await freezeAttachedRestoration(project.id,original,version,archive);
@@ -467,10 +553,10 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return bytes;
  }
 
- return {decorateCanvas,adopt,asset,image,save,readAttachedVisual,archiveAttachments,async componentList(ref){
-  const {snapshot,page}=await load(ref);
+ return {decorateCanvas,adopt,asset,image,save,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
+  const {snapshot,page,project}=await load(ref);
   const adoption=storedGraph(page).adoptions?.find(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId);
-  const list=(adoption?.attachedRestoration??await archivedRestoration(ref,snapshot)??snapshot.restoration)?.list;
+  const list=(await resolvedRestoration(project,ref,snapshot,adoption))?.list;
   if(!list)throw error('此分层保存版没有对应的组件清单。',404);
   return readLayeredImageVersionEvidence(service,ref.projectId,{mime:'text/markdown',sha256:list.sha256});
  },async previewInfo(ref){
@@ -482,8 +568,9 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return {sha256,width,height,url:versionRoute(ref)+'/preview'};
  },async layers(ref){
   const {project,page,snapshot}=await load(ref);
-  const archived=await archivedRestoration(ref,snapshot);
-  return {...snapshot,...(archived?{restoration:archived}:{}),
+  const adoption=storedGraph(page).adoptions?.find(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId);
+  const restoration=await resolvedRestoration(project,ref,snapshot,adoption);
+  return {...snapshot,...(restoration?{restoration}:{}),
    layout:{...snapshot.layout,projectId:project.id,projectName:project.name,pageId:page.id,pageName:page.name},
    assets:snapshot.assets.map(asset=>({...asset,url:assetRoute(project.id,asset.sha256)}))};
  }};

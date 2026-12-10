@@ -387,7 +387,7 @@ export function createCanvasRestyles(service,previews){
  async function verifyAdoptedFile(candidate){
   if(!candidate.skill?.materialsRoot)return;
   const {manifestPath,stem,materialsRoot}=candidate.skill;
-  const job=await historicalJob(manifestPath,materialsRoot),item=job.items.find(item=>item?.stem===stem);
+  const {job}=await historicalJob(manifestPath,materialsRoot),item=job.items.find(item=>item?.stem===stem);
   if(item?.status!=='accepted'||item.output?.sha256!==candidate.sha256)
    throw service.editError('原正式视觉稿记录已变化，请刷新已有成果。',409);
   await verifyHistorical({recordPath:manifestPath,job,item,root:materialsRoot});

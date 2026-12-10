@@ -322,6 +322,24 @@ test('正式换风格旧清单从图版详情提供可核对的提示词',async 
  assert.equal(original.version,'4');
  assert.equal(original.prompt,promptText);
  assert.equal(original.instructions,undefined);
+ const {value:archive}=await f.call('/api/projects/'+projectId+'/backup',{});
+ const {value:normalCopy}=await f.call('/api/project-import',{archive});
+ const copiedDetail=detail.replace(projectId,normalCopy.project.id);
+ assert.equal((await f.call(copiedDetail)).value.prompt,promptText);
+
+ // Model a backup written before the historical prompt digest was added.
+ const file=archive.files.find(item=>item.path==='project.json');
+ const saved=JSON.parse(Buffer.from(file.base64,'base64'));
+ delete saved.visualDrafts.candidates.find(candidate=>candidate.id===linked.candidateId).skill.legacyEvidence;
+ const bytes=Buffer.from(JSON.stringify(saved));
+ Object.assign(file,{base64:bytes.toString('base64'),sha256:hash(bytes),size:bytes.length});
+ delete archive.digest;
+ archive.digest=hash(JSON.stringify(archive));
+ const oldCopyImport=await f.call('/api/project-import',{archive});
+ assert.equal(oldCopyImport.status,201,JSON.stringify(oldCopyImport.value));
+ const oldCopy=oldCopyImport.value.project.id,oldDetail=detail.replace(projectId,oldCopy);
+ assert.equal((await f.call(oldDetail)).value.prompt,promptText);
+
  await writeFile(prompt.path,'已变化的提示词');
  const {value:changed}=await f.call(detail);
  assert.equal(changed.prompt,undefined);
@@ -333,4 +351,30 @@ test('正式换风格旧清单从图版详情提供可核对的提示词',async 
  const {value:moved}=await f.call(detail);
  assert.equal(moved.prompt,undefined);
  assert.match(moved.issue,/提示词暂待核对/);
+ manifest.items[0].prompt=await w.artifact(prompt.path,'# 后续版提示词\n调整按钮位置。\n');
+ await save();
+ const {value:rewritten}=await f.call(detail);
+ assert.equal(rewritten.requestId,original.requestId);
+ assert.equal(rewritten.callId,original.callId);
+ assert.equal(rewritten.prompt,undefined);
+ assert.match(rewritten.issue,/提示词暂待核对/);
+ const refreshed=await f.call('/api/canvas/skill-results',{projectId,pageId,directory:f.materials});
+ const entry=refreshed.value.entries.find(item=>item.id===registration.entries[0].id);
+ assert.equal(entry.canLink,true);
+ const relinked=await f.call('/api/canvas/skill-results/link',{projectId,pageId,registrationId:registration.registrationId,entryId:entry.id});
+ assert.equal(relinked.status,200,JSON.stringify(relinked.value));
+ assert.equal(relinked.value.candidateId,linked.candidateId);
+ const {value:reopened}=await f.call(detail);
+ assert.equal(reopened.requestId,original.requestId);
+ assert.equal(reopened.callId,original.callId);
+ assert.equal(reopened.prompt,undefined);
+ assert.match(reopened.issue,/提示词暂待核对/);
+ assert.match((await f.call(copiedDetail)).value.issue,/提示词暂待核对/);
+ const oldRefresh=await f.call('/api/canvas/skill-results',{projectId:oldCopy,pageId,directory:f.materials});
+ assert.equal(oldRefresh.status,200);
+ const {value:oldRequest}=await f.call(oldDetail);
+ assert.equal(oldRequest.requestId,original.requestId);
+ assert.equal(oldRequest.callId,original.callId);
+ assert.equal(oldRequest.prompt,undefined);
+ assert.match(oldRequest.issue,/提示词暂待核对/);
 });

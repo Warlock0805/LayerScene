@@ -549,7 +549,7 @@ test('三画幅实际合成凭据绑定保存版次和安全区，编辑后旧�
  assert.equal((await call(route+'/adaptation/confirm',payload)).status,409);
 });
 
-test('旧分层缓存保留原清单缺项，补齐后采用入口和交付继续指向原保存版',async t=>{
+async function legacyListFixture(t){
  const bytes=Buffer.from('| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n'+
   '| --- | --- | --- | --- | --- |\n| C01 | 回接底板 | 保留原图轮廓 | 透明PNG | panel |\n');
  const sha256=createHash('sha256').update(bytes).digest('hex'),listEntryId=randomUUID(),listVersion=2;
@@ -558,8 +558,16 @@ test('旧分层缓存保留原清单缺项，补齐后采用入口和交付继�
   listPath=join(root,'同版次组件清单.md');
   return {list:{path:listPath,sha256},listEntryId,listVersion};
  }});
- const {root,origin,ok,call,base,pageId,project,legacyId,batch,item}=f;
+ const {pageId,legacyId,batch,item}=f;
  const version='/pages/'+pageId+'/image-version-canvas/nodes/'+legacyId+'/versions/'+legacyId;
+ const omission='/api/batch-workbench/'+batch.id+'/layout/'+item.id+'/versions/'+legacyId+'/components.md';
+ const batchIndex=join(f.root,'projects','.batch-workbench');
+ return {...f,version,bytes,sha256,listEntryId,listVersion,listPath,batchIndex,omission};
+}
+
+async function recoveredLegacyListGap(t){
+ const f=await legacyListFixture(t);
+ const {root,ok,base,pageId,project,legacyId,batch,item,version,bytes,listPath,batchIndex,omission}=f;
  const route=base+version,{layout,assets}=await ok(route+'/layers');
  const file=join(root,'projects',project.id,'image-version-canvas',pageId,legacyId,legacyId,'layout.json');
  await mkdir(dirname(file),{recursive:true});
@@ -570,16 +578,20 @@ test('旧分层缓存保留原清单缺项，补齐后采用入口和交付继�
  assert.equal(adoption.attachedRestoration.list,null);
  const old={...adoption.attachedRestoration};delete old.missingList;
  await writeFile(file,JSON.stringify({...snapshot,restoration:old}));
- const batchIndex=join(root,'projects','.batch-workbench');
  await rename(batchIndex,batchIndex+'.offline');
  const first=await ok(base+'/backup',{});
- const omission='/api/batch-workbench/'+batch.id+'/layout/'+item.id+'/versions/'+legacyId+'/components.md';
  assert.ok(first.omitted.some(issue=>issue.path===omission&&issue.versionId===legacyId&&issue.reason));
  const {project:copy,recovery}=await ok('/api/project-import',{archive:first});
  assert.ok(recovery.issues.some(issue=>issue.path===omission&&issue.versionId===legacyId));
 
  await rename(batchIndex+'.offline',batchIndex);
  await writeFile(listPath,bytes);
+ return {...f,adoption,copy};
+}
+
+async function restoredLegacyList(t){
+ const f=await recoveredLegacyListGap(t);
+ const {ok,copy,batchIndex,listPath,omission}=f;
  const copyBase='/api/projects/'+copy.id;
  const second=await ok(copyBase+'/backup',{});
  assert.ok(!second.omitted.some(issue=>issue.path===omission));
@@ -587,6 +599,11 @@ test('旧分层缓存保留原清单缺项，补齐后采用入口和交付继�
  const {project:recovered}=await ok('/api/project-import',{archive:second});
  await rename(batchIndex,batchIndex+'.offline');
  await rename(listPath,listPath+'.offline');
+ return {...f,recovered};
+}
+
+test('旧分层缓存保留原清单缺项，补齐后采用入口和交付继续指向原保存版',async t=>{
+ const {root,origin,ok,call,pageId,legacyId,adoption,bytes,recovered,version,listEntryId,listVersion,sha256}=await restoredLegacyList(t);
  const restoredBase='/api/projects/'+recovered.id,restored=restoredBase+version;
  assert.deepEqual(await ok(restored+'/component-list'),bytes);
  const address=new URL(origin);address.search=new URLSearchParams({projectId:recovered.id,pageId,view:'versions'});
@@ -603,4 +620,73 @@ test('旧分层缓存保留原清单缺项，补齐后采用入口和交付继�
  wrong.list.id=randomUUID();
  await writeFile(join(root,'projects',recovered.id,'image-version-canvas',pageId,legacyId,legacyId,'restoration-evidence.json'),JSON.stringify(wrong));
  assert.equal((await call(restored+'/component-list')).status,404);
+});
+
+test('恢复副本的补录证据损坏时仍可打开图版和分层编辑',async t=>{
+ const {root,ok,call,pageId,legacyId,recovered,version}=await restoredLegacyList(t);
+ const base='/api/projects/'+recovered.id,graph=base+'/pages/'+pageId+'/image-version-canvas';
+ const evidencePath=['image-version-canvas',pageId,legacyId,legacyId,'restoration-evidence.json'].join('/');
+ const before=await ok(graph);
+ assert.equal(before.adoption.hasList,true);
+ await writeFile(join(root,'projects',recovered.id,evidencePath),'{');
+ const after=await ok(graph);
+ assert.deepEqual(after.nodes,before.nodes);
+ assert.equal(after.adoption.nodeId,legacyId);
+ assert.equal(after.adoption.hasList,undefined);
+ const {layout}=await ok(base+version+'/layers');
+ assert.deepEqual(layout.layers.map(layer=>layer.name),['返回.png','官职标题','官阶数值']);
+ const download=await call(base+version+'/component-list');
+ assert.equal(download.status,409);
+ assert.match(download.value.error,/restoration-evidence\.json.*待核对/);
+ const {issues}=await ok(base+'/recovery-status');
+ assert.ok(issues.some(issue=>issue.path===evidencePath));
+});
+
+test('先预览回接分层稿再离线恢复，首次采用带上补齐的原组件清单',async t=>{
+ const {origin,ok,base,pageId,legacyId,version,bytes,listEntryId,listVersion,sha256,listPath,batchIndex,omission}=await legacyListFixture(t);
+ const route=base+version;
+ const {restoration}=await ok(route+'/layers');
+ assert.equal(restoration.list,null);
+ assert.equal(restoration.originalLayout.versionId,legacyId);
+ await ok(route+'/preview',{png:solidPng(1280,720).toString('base64')});
+ await rename(batchIndex,batchIndex+'.offline');
+ const first=await ok(base+'/backup',{});
+ assert.ok(first.omitted.some(issue=>issue.path===omission));
+ const {project:copy}=await ok('/api/project-import',{archive:first});
+ const copyBase='/api/projects/'+copy.id;
+ await rename(batchIndex+'.offline',batchIndex);
+ await writeFile(listPath,bytes);
+ const second=await ok(copyBase+'/backup',{});
+ await rename(batchIndex,batchIndex+'.offline');
+ await rename(listPath,listPath+'.offline');
+ const {project:recovered}=await ok('/api/project-import',{archive:second});
+ const restoredBase='/api/projects/'+recovered.id,restored=restoredBase+version;
+ assert.deepEqual(await ok(restored+'/component-list'),bytes);
+ const adoption=await ok(restored+'/adopt',{});
+ assert.equal(adoption.versionId,legacyId);
+ assert.equal(adoption.componentSource.listId,listEntryId);
+ assert.deepEqual([adoption.attachedRestoration.list.id,adoption.attachedRestoration.list.version,adoption.attachedRestoration.list.sha256],
+  [listEntryId,listVersion,sha256]);
+ const graph=await ok(restoredBase+'/pages/'+pageId+'/image-version-canvas');
+ assert.equal(graph.adoption.nodeId,legacyId);
+ const address=new URL(origin);address.search=new URLSearchParams({projectId:recovered.id,pageId,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});t.after(()=>editor.dispose());
+ const link=await editor.waitFor(()=>{const node=editor.$('#image-version-adopted-list');return node&&!node.hidden&&node;},'已采用版原组件清单');
+ assert.deepEqual(await ok(link.href),bytes);
+});
+
+test('原清单重新可读后，恢复报告和交付仍提示当前副本缺少分层清单',async t=>{
+ const {root,ok,call,copy,pageId,legacyId,version,omission}=await recoveredLegacyListGap(t);
+ const base='/api/projects/'+copy.id,route=base+version;
+ const graph=base+'/pages/'+pageId+'/image-version-canvas';
+ const directory=join(root,'projects',copy.id,'image-version-canvas',pageId,legacyId,legacyId);
+ const status=await ok(base+'/recovery-status');
+ assert.equal(status.dispatchGranted,false);
+ const issue=status.issues.find(value=>value.path===omission);
+ assert.match(issue?.message??'',/重新备份.*恢复/);
+ assert.equal((await ok(graph)).adoption.hasList,undefined);
+ assert.equal((await call(route+'/component-list')).status,404);
+ const [page]= (await ok(base+'/delivery')).pages;
+ assert.match(page.artIssues.join(''),/清单/);
+ await assert.rejects(readFile(join(directory,'restoration-evidence.json')),{code:'ENOENT'});
 });

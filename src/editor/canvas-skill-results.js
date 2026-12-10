@@ -276,6 +276,15 @@ export function createCanvasSkillResults(service,observation,componentProduction
    const registrations=current.canvasSkillResults??[];
    const previous=registrations.find(item=>item.id===id);
    const result=retainMissing(scanned,previous?.snapshot),record={id,directory,snapshot:result};
+   const legacyManifestDigests={...previous?.legacyManifestDigests};
+   for(const candidate of current.visualDrafts?.candidates??[]){
+    const {skill}=candidate;
+    if(!skill||skill.legacyEvidence||skill.materialsRoot!==directory||legacyManifestDigests[skill.manifestPath])continue;
+    const entry=previous?.snapshot.entries.find(item=>item.skill==='change-ui-style'&&item.title===skill.stem&&
+     item.record?.path===skill.manifestPath&&item.files.some(file=>file.kind==='formal'&&file.sha256===candidate.sha256));
+    if(entry?.record.sha256)legacyManifestDigests[skill.manifestPath]=entry.record.sha256;
+   }
+   if(Object.keys(legacyManifestDigests).length)record.legacyManifestDigests=legacyManifestDigests;
    if(!result.entries.length)throw service.editError('指定目录未发现原 skill 清单、制作记录或约定目录中的交付文件。',404);
    if(current.canvasMaterialsDirectory===directory&&isDeepStrictEqual(record,previous))return result;
    await service.save(projectId,{canvasSkillResults:[...registrations.filter(item=>item.id!==id),record],canvasMaterialsDirectory:directory},current.revision);

@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,realpath,rename,rm,stat,writeFile} from 'node:fs/promises';
 import {basename,join,resolve,extname,relative,isAbsolute} from 'node:path';
 import {isDeepStrictEqual,promisify} from 'node:util';
 import {homedir} from 'node:os';
@@ -236,6 +236,8 @@ async function savePageResult(service,request,response,results){
    const skill={kind:'change-ui-style',requestId,callId:call.id,stem:request.stem,manifestPath:request.manifestPath,
     sourceVersionId:request.sourceVersionId,sourceSha256:request.source.sha256,styleReference:request.styleReference};
    if(request.materialsRoot)skill.materialsRoot=request.materialsRoot;
+   const legacyEvidence=previous?previous.skill?.legacyEvidence:request.legacyEvidence;
+   if(legacyEvidence)skill.legacyEvidence=legacyEvidence;
    if(formal)skill.verification=formal.verification;
    if(formal?.components){
     skill.componentsPath=formal.components.path;skill.componentsSha256=formal.components.sha256;
@@ -391,9 +393,10 @@ export function createCanvasRestyles(service,previews){
   await verifyHistorical({recordPath:manifestPath,job,item,root:materialsRoot});
  }
  async function historicalJob(path,root){
-  const job=decodeJSON(service,await readSource(service,path,jsonLimit,root),'历史制作清单');
+  const bytes=await readSource(service,path,jsonLimit,root);
+  const job=decodeJSON(service,bytes,'历史制作清单');
   if(!Array.isArray(job?.items))throw service.editError('原换风格清单缺少来源成员。',409);
-  return job;
+  return {job,sha256:digest(bytes)};
  }
  async function verifyHistorical({recordPath,job,item,root}){
   if(job.schema_version!==5){
@@ -462,13 +465,21 @@ export function createCanvasRestyles(service,previews){
    pageLimit:item.versions?.[item.requirement_version]?.limit,activeCall:item.active_call,calls};
  }
  async function registerHistorical({target,recordPath,stem,root}){
-  const job=await historicalJob(recordPath,root),item=job.items.find(entry=>entry?.stem===stem);
+  const {job,sha256}=await historicalJob(recordPath,root),item=job.items.find(entry=>entry?.stem===stem);
   if(item?.status!=='accepted'||item.source?.sha256!==target.sourceSha256)
    throw service.editError('原正式视觉稿与所选源图不匹配。',409);
   const formal=await verifyHistorical({recordPath,job,item,root});
   const version=item.requirement_version??String(job.schema_version);
   const requestId=restyleId(['historical-restyle',target.projectId,target.pageId,target.sourceVersionId,recordPath,stem,version,item.output.sha256]);
   const request={...target,requestId,manifestPath:recordPath,stem,requirementVersion:version,source:item.source,styleReference:job.style_ref,materialsRoot:root};
+  if(isLegacySchema(job)){
+   if(digest(await readSource(service,recordPath,jsonLimit,root))!==sha256)
+    throw service.editError('原换风格清单在核对时已变化，请重新登记。',409);
+   const prompt=await readLegacyPrompt(job,item,root).then(()=>({
+    path:localPath(service,item.prompt.path),sha256:item.prompt.sha256
+   })).catch(cause=>{if(cause.status>=500)throw cause;return null;});
+   request.legacyEvidence={schemaVersion:job.schema_version,prompt};
+  }
   const call=job.calls?.find(call=>call?.id===item.active_call&&call.item_id===stem&&call.version===version)??
    {id:restyleId([recordPath,stem,version,item.output.sha256]),status:'accepted',result:item.output};
   const response={status:'accepted',reason:call.review?.note??null,calls:[{id:call.id,status:'accepted',path:call.result.path}]};
@@ -476,6 +487,24 @@ export function createCanvasRestyles(service,previews){
    const [candidate]=await savePageResult(service,request,response,[{call,image:formal,formal}]);
    return {projectId:target.projectId,pageId:target.pageId,candidateId:candidate.id};
   });
+ }
+ const isLegacySchema=job=>[1,2,3,4].includes(job.schema_version);
+ async function readLegacyPrompt(job,item,root){
+  const path=join(localPath(service,job.prompt_dir),item.stem+'.md');
+  const bytes=await matchedArtifact(service,item.prompt,{path,limit:1024*1024,label:'原提示词',root});
+  const prompt=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  if(!text(prompt,1024*1024))throw service.editError('原提示词的正文暂待核对。',409);
+  return prompt;
+ }
+ async function matchesLegacyRegistration(project,candidate,sha256){
+  const {manifestPath,materialsRoot,stem}=candidate.skill;
+  const registration=project.canvasSkillResults?.find(value=>value.directory===materialsRoot);
+  const entry=registration?.snapshot?.entries.find(item=>item.skill==='change-ui-style'&&item.title===stem&&
+   item.record?.path===manifestPath&&item.files.some(file=>file.kind==='formal'&&file.sha256===candidate.sha256));
+  const registered=registration?.legacyManifestDigests?.[manifestPath]??entry?.record.sha256;
+  if(registered!==sha256)return false;
+  // Legacy registrations could be refreshed before an immutable prompt digest was available.
+  return Math.floor((await stat(manifestPath)).mtimeMs)<=Date.parse(candidate.createdAt);
  }
  async function candidateEvidence({projectId,pageId,versionId},referenceBytes=false){
   if(![projectId,pageId,versionId].every(id=>idPattern.test(id??'')))throw service.editError('请选择已登记的视觉图版。',404);
@@ -502,8 +531,10 @@ export function createCanvasRestyles(service,previews){
    if(saved?.requestId===requestId&&saved.pageId===pageId&&[projectId,project.portableRecovery?.sourceProjectId].includes(saved.projectId)&&
     saved.stem===stem&&saved.manifestPath===manifestPath&&saved.source?.sha256===sourceSha256&&
     saved.styleReference?.sha256===reference?.sha256&&text(saved.instructions,10000))result.instructions=saved.instructions;
-   const job=await historicalJob(manifestPath,materialsRoot);
-   if([1,2,3,4].includes(job.schema_version)){
+   const {job,sha256}=await historicalJob(manifestPath,materialsRoot);
+   if(skill.legacyEvidence&&skill.legacyEvidence.schemaVersion!==job.schema_version)
+    throw service.editError('原换风格清单的格式已变化。',409);
+   if(isLegacySchema(job)){
     const items=job.items.filter(item=>item?.stem===stem),[item]=items;
     if(!materialsRoot||!validRestyleStem(stem)||items.length!==1||item.status!=='accepted'||candidate.skillStatus!=='accepted'||
      !summary||summary.sourceVersionId!==skill.sourceVersionId||item.source?.sha256!==sourceSha256||
@@ -514,11 +545,12 @@ export function createCanvasRestyles(service,previews){
     if(relative(outputPath,localPath(service,candidate.sourceFilePath)))
      throw service.editError('旧换风格清单的正式稿路径与登记不一致。',409);
     await matchedArtifact(service,item.output,{path:outputPath,limit:imageLimit,label:'原正式稿',root:materialsRoot});
-    const promptPath=join(localPath(service,job.prompt_dir),stem+'.md');
-    const prompt=new TextDecoder('utf-8',{fatal:true}).decode(await matchedArtifact(service,item.prompt,
-     {path:promptPath,limit:1024*1024,label:'原提示词',root:materialsRoot}));
-    if(!text(prompt,1024*1024))throw service.editError('原提示词的正文暂待核对。',409);
-    result.prompt=prompt;
+    const {legacyEvidence}=skill;
+    const prompt=legacyEvidence?.prompt;
+    const bound=legacyEvidence?prompt&&prompt.sha256===item.prompt?.sha256&&
+     relative(prompt.path,localPath(service,item.prompt.path))==='':await matchesLegacyRegistration(project,candidate,sha256);
+    if(!bound)throw service.editError('原提示词缺少可核对的登记摘要。',409);
+    result.prompt=await readLegacyPrompt(job,item,materialsRoot);
     return result;
    }
    const call=job.calls?.find(value=>value.id===callId&&value.item_id===stem&&value.result?.sha256===candidate.sha256&&

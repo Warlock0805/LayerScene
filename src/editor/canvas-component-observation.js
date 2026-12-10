@@ -91,9 +91,21 @@ function listState(project,pageId,source){
  return (project.canvasComponentLists??[]).filter(record=>record.pageId===pageId&&record.sourceVersionId===source.id&&record.sourceSha256===source.sha256);
 }
 
+function authorityListNames(stem,extension,sha256){
+ return [`${stem}(组件列表).md`,`${stem}-${extension}(组件列表).md`,
+  ...(sha256?[`${stem}-${extension}-${sha256.slice(0,12)}(组件列表).md`]:[])];
+}
+
+function frozenListAuthority(image,path,sha256){
+ if(!imageName.test(image))return null;
+ const extension=extname(image),stem=basename(image,extension);
+ return authorityListNames(stem,extension.slice(1).toLowerCase(),sha256)
+  .map(name=>join(dirname(image),name)).find(authority=>isComponentProductionList(authority,path))??null;
+}
+
 export function isAuthorityListPath(filePath,listPath){
  const extension=extname(filePath).slice(1).toLowerCase(),stem=basename(filePath,extname(filePath));
- const name=basename(listPath),legalNames=[`${stem}(组件列表).md`,`${stem}-${extension}(组件列表).md`];
+ const name=basename(listPath),legalNames=authorityListNames(stem,extension);
  return imageName.test(filePath)&&samePath(dirname(filePath),dirname(listPath))&&
   (legalNames.some(value=>samePath(value,name))||new RegExp(`^${escapePattern(stem)}-${extension}-[a-f0-9]{12}\\(组件列表\\)\\.md$`,'i').test(name));
 }
@@ -217,10 +229,11 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     const name=basename(authority,'.md');
     const revision=paths.backupPath&&samePath(dirname(path),dirname(authority))&&
      new RegExp(`^${escapePattern(name)}\\.rev-[1-9]\\d*\\.md$`,'i').test(basename(path));
-    if(!filePath||!originals.some(image=>isAuthorityListPath(image,authority))||
-     paths.backupPath&&!revision||!(await realpath(path).then(actual=>samePath(actual,path)).catch(()=>false)))
+    const frozen=filePath&&!paths.backupPath&&originals.map(image=>frozenListAuthority(image,path,source.sha256)).find(Boolean);
+    const sameLevel=originals.some(image=>isAuthorityListPath(image,authority))&&(!paths.backupPath||revision);
+    if(!filePath||!(sameLevel||frozen)||!(await realpath(path).then(actual=>samePath(actual,path)).catch(()=>false)))
      throw invalid('原登记清单暂不可核对：'+path,409);
-    root=dirname(authority);
+    root=dirname(frozen||authority);
    }
   }
   const bytes=await readSource(service,path,textLimit,root);

@@ -3,11 +3,12 @@ import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import {createEditorServer} from '../../src/editor/server.js';
+import {componentProductionListPath} from '../../src/editor/canvas-component-observation.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
@@ -164,4 +165,41 @@ test('切图目录的原契约识别内部源图副本，其他同名 PNG 仍可
  assert.equal(listed?.status,'needs-review');
  assert.deepEqual(await f.ok(listed.url),unknownBytes);
  assert.deepEqual(await readFile(sourceCopy),png);
+});
+
+test('旧备份可核对原历史登记的冻结清单，包内已归档清单仍须有效',async t=>{
+ const f=await fixture(t),sourcePath=join(f.materials,'签到.png'),output=join(f.materials,'签到切图');
+ const listPath=componentProductionListPath(join(f.materials,'签到(组件列表).md'),randomUUID());
+ await mkdir(dirname(listPath));
+ await writeFile(sourcePath,png);await writeFile(listPath,list);
+ const script=fileURLToPath(new URL('../../test-support/canvas-production-fixture.py',import.meta.url));
+ for(const action of ['initialize','reserve'])
+  await run(process.env.LAYERSCENE_PYTHON??'python',['-B',script,componentSkill,action,f.materials,sourcePath,listPath,output],
+   {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+ const {projectId,pageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:sourcePath,createProject:true});
+ const registration=await f.ok('/api/canvas/skill-results',{projectId,pageId,directory:f.materials});
+ const entry=registration.entries.find(item=>item.canLink&&item.originalList?.path===listPath);
+ assert.ok(entry);
+ const {sourceVersionId,revisionId:componentRevision}=await f.ok('/api/canvas/skill-results/link',
+  {projectId,pageId,registrationId:registration.registrationId,entryId:entry.id});
+ const download=id=>'/api/canvas/component-observation/download?'+new URLSearchParams({projectId:id,pageId,sourceVersionId,componentRevision});
+ assert.deepEqual(await f.ok(download(projectId)),Buffer.from(list));
+ const archive=await f.ok('/api/projects/'+projectId+'/backup',{});
+ const packed=archive.files.find(file=>file.path.startsWith('reviewed-components/')&&file.sha256===sum(list));
+ assert.ok(packed);
+ const {digest,...legacy}=archive;
+ legacy.files=legacy.files.filter(file=>file.path!==packed.path);
+ legacy.digest=sum(JSON.stringify(legacy));
+ const {status,value:{project:copy,recovery}}=await f.call('/api/project-import',{archive:legacy});
+ assert.equal(status,201);
+ assert.deepEqual(await f.ok(download(copy.id)),Buffer.from(list));
+ assert.equal(recovery.issues.some(issue=>issue.path===packed.path),false);
+ assert.equal(recovery.dispatchGranted,false);
+ const imported=await f.call('/api/project-import',{archive});
+ assert.equal(imported.status,201);
+ const guarded=imported.value.project.id;
+ await rm(join(f.root,'projects',guarded,packed.path));
+ assert.equal((await f.call(download(guarded))).status,409);
+ await writeFile(listPath,list+'\n');
+ assert.equal((await f.call(download(copy.id))).status,409);
 });

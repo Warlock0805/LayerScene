@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,realpath,rm,utimes,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
@@ -289,7 +289,7 @@ test('迟到的历史稿需要完整晋级证据才可采用',async t=>{
  assert.equal(adopt.status,409);
 });
 
-test('正式换风格旧清单从图版详情提供可核对的提示词',async t=>{
+async function historicalRestyleFixture(t,schemaVersion=4){
  const {access}=await import('node:fs/promises'),{homedir}=await import('node:os');
  const legacySkill=join(process.env.CODEX_HOME??join(homedir(),'.codex'),'skills','change-ui-style','scripts','ui_style_job.py');
  if(!await access(legacySkill).then(()=>true,()=>false)){t.skip('本机没有旧版换风格核验脚本');return;}
@@ -300,29 +300,47 @@ test('正式换风格旧清单从图版详情提供可核对的提示词',async 
  const verification=await w.artifact(join(w.manifest.candidate_dir,'verified.json'),JSON.stringify({
   verification_schema_version:2,ok:true,input:output.path,input_sha256:output.sha256,method:'full_screen_generate'
  }));
- const manifest={schema_version:4,source_dir:w.manifest.source_dir,prompt_dir:w.manifest.prompt_dir,output_dir:w.manifest.output_dir,
+ const manifest={schema_version:schemaVersion,source_dir:w.manifest.source_dir,prompt_dir:w.manifest.prompt_dir,output_dir:w.manifest.output_dir,
   candidate_dir:w.manifest.candidate_dir,style_ref:w.style,decisions:w.manifest.decisions,
   items:[{stem:w.stem,source:w.source,prompt,status:'accepted',output,verification}]};
  const save=()=>writeFile(w.manifestPath,JSON.stringify(manifest));
  await save();
+
  const {value:{projectId,pageId}}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
- const {value:registration}=await f.call('/api/canvas/skill-results',{projectId,pageId,directory:f.materials});
- const {value:linked,status}=await f.call('/api/canvas/skill-results/link',{projectId,registrationId:registration.registrationId,
-  entryId:registration.entries[0].id});
+ const register=id=>f.call('/api/canvas/skill-results',{projectId:id,pageId,directory:f.materials});
+ const link=(id,registration)=>{
+  const entry=registration.entries.find(item=>item.title===w.stem&&item.canLink);
+  assert.ok(entry,JSON.stringify(registration));
+  return f.call('/api/canvas/skill-results/link',{projectId:id,pageId,registrationId:registration.registrationId,entryId:entry.id});
+ };
+ const {value:registration}=await register(projectId);
+ const {value:linked,status}=await link(projectId,registration);
  assert.equal(status,200,JSON.stringify(linked));
+ const graph='/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas';
+ async function requestPath(id,candidateId){
+  const route=graph.replace(projectId,id);
+  const node=(await f.call(route)).value.nodes.find(item=>item.id===candidateId);
+  assert.ok(node,candidateId);
+  return route+'/nodes/'+node.id+'/versions/'+node.versionId+'/legacy-request';
+ }
+ const detail=await requestPath(projectId,linked.candidateId);
+ const {value:original}=await f.call(detail);
+ const {value:archive}=await f.call('/api/projects/'+projectId+'/backup',{});
+ return {f,w,prompt,promptText,manifest,save,projectId,pageId,registration,linked,register,link,requestPath,detail,original,archive};
+}
+
+test('正式换风格旧清单从图版详情提供可核对的提示词',async t=>{
+ const setup=await historicalRestyleFixture(t);
+ if(!setup)return;
+ const {f,w,prompt,promptText,manifest,save,projectId,pageId,registration,linked,detail,original,archive}=setup;
  const address=new URL(f.origin);
  address.search=new URLSearchParams({projectId,pageId,nodeId:linked.candidateId,view:'versions'});
  const editor=await openEditorPage({origin:address.href});t.after(()=>editor.dispose());
  await editor.click('#image-version-read-legacy-request');
  assert.match(editor.$('#image-version-legacy-request').children.map(node=>node.textContent).join('\n'),/保留签到按钮的原位置/);
- const graph='/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas';
- const node=(await f.call(graph)).value.nodes.find(item=>item.id===linked.candidateId);
- const detail=graph+'/nodes/'+node.id+'/versions/'+node.versionId+'/legacy-request';
- const {value:original}=await f.call(detail);
  assert.equal(original.version,'4');
  assert.equal(original.prompt,promptText);
  assert.equal(original.instructions,undefined);
- const {value:archive}=await f.call('/api/projects/'+projectId+'/backup',{});
  const {value:normalCopy}=await f.call('/api/project-import',{archive});
  const copiedDetail=detail.replace(projectId,normalCopy.project.id);
  assert.equal((await f.call(copiedDetail)).value.prompt,promptText);
@@ -377,4 +395,59 @@ test('正式换风格旧清单从图版详情提供可核对的提示词',async 
  assert.equal(oldRequest.callId,original.callId);
  assert.equal(oldRequest.prompt,undefined);
  assert.match(oldRequest.issue,/提示词暂待核对/);
+});
+
+test('旧格式正式稿在原工程和恢复副本重新登记时沿用原图版与原调用',async t=>{
+ for(const schemaVersion of [1,2,3,4])await t.test(String(schemaVersion),async t=>{
+  const setup=await historicalRestyleFixture(t,schemaVersion);
+  if(!setup)return;
+  const {f,w,prompt,promptText,manifest,save,projectId,linked,register,link,requestPath,original,archive}=setup;
+  assert.equal(original.prompt,promptText);
+  const copy=await f.call('/api/project-import',{archive});
+  assert.equal(copy.status,201,JSON.stringify(copy.value));
+  assert.equal((await f.call(await requestPath(copy.value.project.id,linked.candidateId))).value.prompt,promptText);
+  manifest.items[0].prompt=await w.artifact(prompt.path,'# 被替换的提示词\n与原出图无关的正文。\n');
+  await save();
+  const results=[];
+  for(const id of [projectId,copy.value.project.id]){
+   const registration=await register(id);
+   assert.equal(registration.status,200,JSON.stringify(registration.value));
+   const linkedAgain=await link(id,registration.value);
+   assert.equal(linkedAgain.status,200,JSON.stringify(linkedAgain.value));
+   const {value:after}=await f.call(await requestPath(id,linkedAgain.value.candidateId));
+   results.push({id:linkedAgain.value.candidateId,requestId:after.requestId,callId:after.callId,prompt:after.prompt,issue:after.issue});
+  }
+  const frozen={id:linked.candidateId,requestId:original.requestId,callId:original.callId,prompt:undefined,issue:'原调用记录或提示词暂待核对。'};
+  assert.deepEqual(results,[frozen,frozen]);
+ });
+});
+
+test('旧换风格登记摘要相符时按字节核对提示词，重新写入相同清单不影响详情',async t=>{
+ const setup=await historicalRestyleFixture(t);
+ if(!setup)return;
+ const {f,w,promptText,manifest,prompt,save,linked,detail,projectId,registration,archive}=setup;
+ const file=archive.files.find(item=>item.path==='project.json');
+ const saved=JSON.parse(Buffer.from(file.base64,'base64'));
+ delete saved.visualDrafts.candidates.find(candidate=>candidate.id===linked.candidateId).skill.legacyEvidence;
+ const recorded=saved.canvasSkillResults.find(item=>item.id===registration.registrationId);
+ const manifestEntry=recorded.snapshot.entries.find(entry=>entry.record?.path===w.manifestPath&&entry.title===w.stem);
+ recorded.legacyManifestDigests={[manifestEntry.record.path]:manifestEntry.record.sha256};
+ const bytes=Buffer.from(JSON.stringify(saved));
+ Object.assign(file,{base64:bytes.toString('base64'),sha256:hash(bytes),size:bytes.length});
+ delete archive.digest;
+ archive.digest=hash(JSON.stringify(archive));
+ const imported=await f.call('/api/project-import',{archive});
+ assert.equal(imported.status,201,JSON.stringify(imported.value));
+ const copiedDetail=detail.replace(projectId,imported.value.project.id);
+ assert.equal((await f.call(copiedDetail)).value.prompt,promptText);
+ const originalManifest=await readFile(w.manifestPath);
+ await writeFile(w.manifestPath,originalManifest);
+ const later=new Date(Date.now()+10000);
+ await utimes(w.manifestPath,later,later);
+ const {value:rewritten}=await f.call(copiedDetail);
+ manifest.items[0].prompt=await w.artifact(prompt.path,'内容已变化的提示词');
+ await save();
+ const {value:changed}=await f.call(copiedDetail);
+ assert.match(changed.issue,/提示词暂待核对/);
+ assert.equal(rewritten.prompt,promptText);
 });

@@ -167,7 +167,7 @@ test('切图目录的原契约识别内部源图副本，其他同名 PNG 仍可
  assert.deepEqual(await readFile(sourceCopy),png);
 });
 
-test('旧备份可核对原历史登记的冻结清单，包内已归档清单仍须有效',async t=>{
+async function verifyHistoricalListRecovery(t,useRenamedSource){
  const f=await fixture(t),sourcePath=join(f.materials,'签到.png'),output=join(f.materials,'签到切图');
  const listPath=componentProductionListPath(join(f.materials,'签到(组件列表).md'),randomUUID());
  await mkdir(dirname(listPath));
@@ -176,7 +176,13 @@ test('旧备份可核对原历史登记的冻结清单，包内已归档清单�
  for(const action of ['initialize','reserve'])
   await run(process.env.LAYERSCENE_PYTHON??'python',['-B',script,componentSkill,action,f.materials,sourcePath,listPath,output],
    {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
- const {projectId,pageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:sourcePath,createProject:true});
+ let importedPath=sourcePath;
+ if(useRenamedSource){
+  await mkdir(join(f.root,'另一个素材目录'));
+  importedPath=join(f.root,'另一个素材目录','异名图版.png');
+  await writeFile(importedPath,png);
+ }
+ const {projectId,pageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:importedPath,createProject:true});
  const registration=await f.ok('/api/canvas/skill-results',{projectId,pageId,directory:f.materials});
  const entry=registration.entries.find(item=>item.canLink&&item.originalList?.path===listPath);
  assert.ok(entry);
@@ -202,4 +208,7 @@ test('旧备份可核对原历史登记的冻结清单，包内已归档清单�
  assert.equal((await f.call(download(guarded))).status,409);
  await writeFile(listPath,list+'\n');
  assert.equal((await f.call(download(copy.id))).status,409);
-});
+}
+test('旧备份可核对原历史登记的冻结清单，包内已归档清单仍须有效',t=>verifyHistoricalListRecovery(t,false));
+
+test('历史清单通过原登记源图名称恢复到已复用异名素材的图版',t=>verifyHistoricalListRecovery(t,true));

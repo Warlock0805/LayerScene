@@ -255,7 +255,8 @@ async function savePageResult(service,request,response,results,checkHistoricalIn
    if(legacyEvidence)skill.legacyEvidence=legacyEvidence;
    const callSnapshotSha256=previous?previous.skill?.callSnapshotSha256:call.snapshot?.sha256;
    if(callSnapshotSha256)skill.callSnapshotSha256=callSnapshotSha256;
-   if(formal)skill.verification=formal.verification;
+   const verification=previous?.skillStatus==='accepted'?previous.skill?.verification:formal?.verification;
+   if(verification)skill.verification=verification;
    if(formal?.components){
     skill.componentsPath=formal.components.path;skill.componentsSha256=formal.components.sha256;
     skill.componentsFile=`visual-drafts/${id}/original.components.json`;
@@ -551,6 +552,21 @@ export function createCanvasRestyles(service,previews){
   }catch(cause){if(!cause.status&&cause.code!=='ENOENT'||cause.status>=500)throw cause;}
   return null;
  }
+ async function verifyFrozenPromotion(candidate,call,prompt,candidateDirectory){
+  const {verification,manifestPath,stem,materialsRoot,sourceSha256,componentsSha256}=candidate.skill;
+  const report=decodeJSON(service,await matchedArtifact(service,verification,{
+   directory:candidateDirectory,label:'原晋级报告',root:materialsRoot}),'原晋级报告');
+  const review=report?.review_inputs,promotion=report?.promoted_from;
+  if(report?.verification_schema_version!==7||report.ok!==true||report.machine_checks?.status!=='passed'||
+   report.input!==candidate.sourceFilePath||report.input_sha256!==candidate.sha256||report.method!==call.method||
+   promotion?.input!==call.result.path||promotion?.verification_sha256!==call.verification?.sha256||
+   componentsSha256&&report.components_sha256!==componentsSha256||
+   review?.source?.sha256!==sourceSha256||review?.manifest?.path!==manifestPath||review?.manifest?.stem!==stem||
+   review?.contract_sha256!==call.inputs.contract_sha256||!hashPattern.test(prompt?.sha256??'')||
+   review?.prompt?.sha256!==prompt.sha256)
+   throw service.editError('原晋级报告与此调用的提示词不一致。',409);
+ }
+
  async function candidateEvidence({projectId,pageId,versionId},referenceBytes=false){
   if(![projectId,pageId,versionId].every(id=>idPattern.test(id??'')))throw service.editError('请选择已登记的视觉图版。',404);
   const project=await service.readCanvasProject(projectId);
@@ -600,19 +616,20 @@ export function createCanvasRestyles(service,previews){
    }
    const call=job.calls?.find(value=>value.id===callId&&value.item_id===stem&&value.result?.sha256===candidate.sha256&&
     (!result.version||value.version===result.version));
-   if(call){
-    if(skill.callSnapshotSha256&&call.snapshot?.sha256!==skill.callSnapshotSha256)
-     throw service.editError('原调用快照摘要已变化。',409);
-    const snapshot=await readCallSnapshot(service,{stem,materialsRoot,requirementVersion:call.version,
-     directories:{candidate:localPath(service,job.candidate_dir)},
-     source:{sha256:sourceSha256,recordedPath:localPath(service,call.inputs?.source?.path)},
-     styleReference:{sha256:reference?.sha256,recordedPath:localPath(service,styleReference.recordedPath??styleReference.path)}},call);
-    result.version=call.version;
-    const prompt=snapshot.inputs?.prompt;
-    if(text(snapshot.prompt_text,1024*1024)&&digest(snapshot.prompt_text)===prompt?.sha256)result.prompt=snapshot.prompt_text;
-    else if(prompt)result.prompt=new TextDecoder('utf-8',{fatal:true}).decode(await matchedArtifact(service,prompt,
-     {limit:1024*1024,label:'原调用提示词',root:materialsRoot}));
-   }
+   if(!call)throw service.editError('未找到匹配的原调用记录。',409);
+   if(skill.callSnapshotSha256&&call.snapshot?.sha256!==skill.callSnapshotSha256)
+    throw service.editError('原调用快照摘要已变化。',409);
+   const candidateDirectory=localPath(service,job.candidate_dir);
+   const snapshot=await readCallSnapshot(service,{stem,materialsRoot,requirementVersion:call.version,
+    directories:{candidate:candidateDirectory},
+    source:{sha256:sourceSha256,recordedPath:localPath(service,call.inputs?.source?.path)},
+    styleReference:{sha256:reference?.sha256,recordedPath:localPath(service,styleReference.recordedPath??styleReference.path)}},call);
+   result.version=call.version;
+   const prompt=snapshot.inputs?.prompt;
+   if(!skill.callSnapshotSha256)await verifyFrozenPromotion(candidate,call,prompt,candidateDirectory);
+   if(text(snapshot.prompt_text,1024*1024)&&digest(snapshot.prompt_text)===prompt?.sha256)result.prompt=snapshot.prompt_text;
+   else if(prompt)result.prompt=new TextDecoder('utf-8',{fatal:true}).decode(await matchedArtifact(service,prompt,
+    {limit:1024*1024,label:'原调用提示词',root:materialsRoot}));
   }catch(cause){
    if(cause.status>=500)throw cause;
    result.issue='原调用记录或提示词暂待核对。';

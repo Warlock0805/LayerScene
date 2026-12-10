@@ -517,6 +517,12 @@ async function assertFrozenSchemaFivePrompt(t,{legacy=false}={}){
  call.inputs.prompt=w.item.prompt;
  const snapshot=JSON.parse(await readFile(call.snapshot.path,'utf8'));
  call.snapshot=await w.artifact(call.snapshot.path,JSON.stringify({...snapshot,inputs:call.inputs,prompt_text:changedText}));
+ if(legacy){
+  await w.save();
+  const conflict=await detail(copyId,candidateId);
+  assert.equal(conflict.prompt,undefined);
+  assert.match(conflict.issue,/提示词暂待核对/);
+ }
  await recordFormal(w,call,formalPng);
  for(const id of [projectId,copyId]){
   assert.equal(await registerAndLink(id),candidateId);

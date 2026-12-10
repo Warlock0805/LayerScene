@@ -105,9 +105,13 @@ async function archiveIndex(s,id,p=portable(s,id)) {
  if(digest(bytes)!==p.indexSha256)fail(s,'迁移依赖索引损坏，请恢复本副本的原始备份索引');
  return JSON.parse(bytes);
 }
-export async function hasArchivedFile(s,project,path,sha256) {
+export async function archivedFileDigest(s,project,path) {
  const index=await archiveIndex(s,project.id,project.portableRecovery);
- return index?.files.some(file=>file.path===path&&(!sha256||file.sha256===sha256))===true;
+ return index?.files.find(file=>file.path===path)?.sha256??null;
+}
+export async function hasArchivedFile(s,project,path,sha256) {
+ const archived=await archivedFileDigest(s,project,path);
+ return !!archived&&(!sha256||sha256===archived);
 }
 
 export async function archivedSourceProject(s,project){
@@ -233,14 +237,16 @@ export async function backupProject(s,id) {
    if(verifyOnly)continue;
    const bytes=await readFile(source);noCredentials(s,path,bytes);total+=bytes.length;
    if(total>PORTABLE_LIMIT||files.length>=10000)fail(s,'工程备份超过 256 MB 或 10000 文件限制，请分开管理工程');
-   const prior=oldIndex?.files.find(f=>f.path===path);
+   const prior=oldIndex?.files.find(f=>f.path===path),sha256=digest(bytes);
+   if(prior&&path.startsWith('image-version-canvas/')&&path.endsWith('/layout.json')&&prior.sha256!==sha256)
+    fail(s,'原归档分层布局摘要不符，请核对或恢复文件：'+path);
    const activeDeliveryId=path.match(deliveryReceiptPath)?.[1],archivedDeliveryId=path.match(archivedDeliveryReceiptPath)?.[1];
    if(activeDeliveryId)decodeDeliveryReceipt(s,bytes,activeDeliveryId,id);
    if(archivedDeliveryId){
-    if(prior?.sha256!==digest(bytes))fail(s,'历史交付回执与恢复档案的摘要不符。');
+    if(prior?.sha256!==sha256)fail(s,'历史交付回执与恢复档案的摘要不符。');
     decodeDeliveryReceipt(s,bytes,archivedDeliveryId);
    }
-   files.push({path,sha256:digest(bytes),size:bytes.length,base64:bytes.toString('base64'),aliases:[...new Set([resolve(source),...(prior?.aliases??[])])]});
+   files.push({path,sha256,size:bytes.length,base64:bytes.toString('base64'),aliases:[...new Set([resolve(source),...(prior?.aliases??[])])]});
   }
   return inventory;
  }

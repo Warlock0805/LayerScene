@@ -843,6 +843,8 @@ test('归档旧附件缺少清单登记时，只用原冻结布局中的清单�
  assert.equal(snapshot.restoration.list.sha256,createHash('sha256').update(bytes).digest('hex'));
  assert.deepEqual(await ok(route+'/component-list'),bytes);
  assert.ok(!(await ok(copyBase+'/recovery-status')).issues.some(issue=>issue.path===path));
+ const cleanBackup=await ok(copyBase+'/backup',{});
+ assert.equal(cleanBackup.files.find(file=>file.path===path).sha256,archive.files.find(file=>file.path===path).sha256);
  const {layout}=await ok(route+'/layers');
  const fonts=layout.layers.filter(layer=>layer.type==='text').map(layer=>({
   instanceId:layer.id,fontFamily:layer.style.fontFamily,available:true}));
@@ -877,6 +879,9 @@ test('归档旧附件缺少清单登记时，只用原冻结布局中的清单�
   {download:409,adoptedList:undefined,formalStatus:409,written:undefined,generated:0});
  assert.match(download.value.error,/layout\.json.*待核对/);
  assert.match(adoption.value.error,/layout\.json.*待核对/);
+ const backup=await call(copyBase+'/backup',{});
+ assert.equal(backup.status,409);
+ assert.match(backup.value.error,/摘要不符.*layout\.json/);
 });
 
 test('已采用分层布局损坏时保留整页图版和其他预览，报告原保存文件',async t=>{

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,readdir,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {test} from 'node:test';
 import {createEditorServer} from '../../src/editor/server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
@@ -216,9 +216,18 @@ test('旧回接稿及其后续分层编辑在恢复副本中可采用并读取�
 
 test('已登记的回接布局仍可恢复，缺失的定稿和清单显示在备份与恢复面板',async t=>{
  const {root,origin,ok,base,pageId,batch,legacyId}=await fixture(t,{legacyVisual:true});
+ const list=Buffer.from('原始清单');
+ const route=base+'/pages/'+pageId+'/image-version-canvas/nodes/'+legacyId+'/versions/'+legacyId;
+ const prior=await ok(route+'/layers');
+ const cache=join(root,'projects',base.split('/').at(-1),'image-version-canvas');
+ const snapshot=join(cache,pageId,legacyId,legacyId);
+ await mkdir(snapshot,{recursive:true});
+ await writeFile(join(snapshot,'layout.json'),JSON.stringify({...prior,assets:prior.assets.map(({url,...asset})=>asset)}));
+ await rename(join(cache,'evidence',prior.restoration.source.sha256+'.png'),
+  join(cache,'evidence',prior.restoration.source.sha256+'.png.offline'));
  const record=JSON.parse(await readFile(batch.recordPath,'utf8'));
  const saved=record.pageRestorations[0].versions.find(version=>version.id===legacyId);
- saved.list={path:join(root,'待恢复(组件列表).md'),sha256:createHash('sha256').update('原始清单').digest('hex')};
+ saved.list={path:join(root,'待恢复(组件列表).md'),sha256:createHash('sha256').update(list).digest('hex')};
  saved.listEntryId=randomUUID();saved.listVersion=1;
  await writeFile(batch.recordPath,JSON.stringify(record));
  // Preserve source identity in the layout while making its registered source bytes unavailable.
@@ -242,6 +251,14 @@ test('已登记的回接布局仍可恢复，缺失的定稿和清单显示在�
  const {nodes}=await ok('/api/projects/'+copy.id+'/pages/'+pageId+'/image-version-canvas');
  const layout=await ok(nodes.find(node=>node.id===legacyId).preview.layoutUrl);
  assert.equal(layout.layout.layers.at(-1).content,'100');
+ await writeFile(saved.list.path,list);
+ const repaired=await ok(base+'/backup',{});
+ assert.equal(repaired.omitted.some(value=>value.path.endsWith('/components.md')),false);
+ assert.ok(!repaired.files.some(value=>value.path.endsWith('layout-assets/'+saved.list.sha256+'.md')));
+ await assert.rejects(readFile(join(dirname(batch.recordPath),'layout-assets',saved.list.sha256+'.md')),{code:'ENOENT'});
+ const imported=await ok('/api/project-import',{archive:repaired});
+ await rename(saved.list.path,saved.list.path+'.offline');
+ assert.deepEqual(await ok(route.replace(base,'/api/projects/'+imported.project.id)+'/component-list'),list);
 });
 
 test('原批次已不可读时备份记录待核对图版，仍可恢复工程',async t=>{

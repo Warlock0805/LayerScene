@@ -16,7 +16,7 @@ const digest=value=>createHash('sha256').update(value).digest('hex');
 const validHash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const uuid='[a-f0-9-]{36}';
 export const imageVersionAdoption=page=>page?.imageVersionCanvas?.adoptions?.at(-1)??null;
-export const imageVersionFilePattern=new RegExp('^image-version-canvas/(?:assets/[a-f0-9]{64}\\.png|'+uuid+'/'+uuid+'/'+uuid+'/(?:(?:layout|restoration)\\.json|preview\\.png|thumbnail\\.png)|evidence/[a-f0-9]{64}\\.(?:png|jpg|webp|md))$');
+export const imageVersionFilePattern=new RegExp('^image-version-canvas/(?:assets/[a-f0-9]{64}\\.png|'+uuid+'/'+uuid+'/'+uuid+'/(?:(?:layout|restoration|restoration-evidence)\\.json|preview\\.png|thumbnail\\.png)|evidence/[a-f0-9]{64}\\.(?:png|jpg|webp|md))$');
 const base='/api/projects/';
 const canvasRoute=({projectId,pageId})=>base+projectId+'/pages/'+pageId+'/image-version-canvas';
 const versionRoute=ref=>canvasRoute(ref)+'/nodes/'+ref.nodeId+'/versions/'+ref.versionId;
@@ -113,13 +113,14 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
  }
 
  async function archivedRestoration(ref,snapshot){
-  const previous=snapshot.restoration;
+  const previous=snapshot.restoration?.originalLayout??snapshot.restoration;
   if(!previous?.batchId)return null;
-  let saved=await readSnapshot(versionRoot(service,ref),'restoration.json');
+  const archived=async directory=>await readSnapshot(directory,'restoration-evidence.json')??await readSnapshot(directory,'restoration.json');
+  let saved=await archived(versionRoot(service,ref));
   const originalId=previous.versionId;
   if(!saved&&validId(originalId)&&(ref.nodeId!==originalId||ref.versionId!==originalId)){
    const directory=versionRoot(service,{...ref,nodeId:originalId,versionId:originalId});
-   saved=await readSnapshot(directory,'restoration.json');
+   saved=await archived(directory);
    if(!saved){
     const original=(await readSnapshot(directory))?.restoration;
     if(original?.originalLayout)saved=original;
@@ -342,8 +343,10 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    return true;
   }
   if(source.sha256&&source.mime)await capture(source,'source',async()=> (await workbenchLayout.image(...scope)).bytes);
-  const listReady=list&&await capture({mime:'text/markdown',sha256:list.sha256},'components.md',()=>workbenchLayout.list(...scope));
-  return {source,members,originalLayout,list:listReady?{...list,id:version.listEntryId,version:version.listVersion}:null};
+  const listReady=list&&await capture({mime:'text/markdown',sha256:list.sha256},'components.md',()=>workbenchLayout.list(...scope,{cache:!archive}));
+  const listEvidence=list?{...list,id:version.listEntryId,version:version.listVersion}:null;
+  return {source,members,originalLayout,list:listReady?listEvidence:null,
+   ...(list&&!listReady?{missingList:listEvidence}:{})};
  }
 
  async function readAttachedVisual(projectId,visual){
@@ -395,12 +398,23 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
       return;
      }
      const previous=snapshot.restoration,original=previous?.originalLayout??previous;
-     if(!original?.batchId||previous.originalLayout||await archivedRestoration(ref,snapshot))return;
+     if(!original?.batchId)return;
      if(original.batchId!==batchId||original.itemId!==itemId||original.versionId!==restoration.id)
       throw error('回接分层依据与原登记版次不一致。');
-     const {version}=await readAttachedVersion(original,restoration);
+     const cached=await archivedRestoration(ref,snapshot)??(previous.originalLayout?previous:null);
+     let version;
+     if(!cached?.list){
+      try{({version}=await readAttachedVersion(original,restoration));}
+      catch(cause){if(!cached||!cause.status||cause.status>=500)throw cause;}
+     }
+     if(!version){
+      const expectedList=cached.list??cached.missingList;
+      version={source:cached.source,members:cached.members,list:expectedList,listEntryId:expectedList?.id,listVersion:expectedList?.version};
+     }
      const archived=await freezeAttachedRestoration(project.id,original,version,archive);
-     add(path+'/restoration.json',Buffer.from(JSON.stringify(archived)));
+     if(!cached)add(path+'/restoration.json',Buffer.from(JSON.stringify(archived)));
+     else if(!cached.list&&archived.list)
+      add(path+'/restoration-evidence.json',Buffer.from(JSON.stringify(archived)));
     });
    }
   }

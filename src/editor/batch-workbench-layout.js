@@ -50,7 +50,7 @@ export function restorationTextLayer(projectId,text,index,conversion){
 export function createBatchWorkbenchLayout(service,workbench,resume,production){
  const error=(message,status=409)=>service.editError(message,status);
 
- async function storedBytes(record,{sha256,mime},provided){
+ async function storedBytes(record,{sha256,mime},provided,{cache=true}={}){
   const ext=extension[mime];
   if(!ext||!(/^[a-f0-9]{64}$/).test(sha256))throw error('原图的格式或摘要待核对。');
   const directory=rootFor(record),target=join(directory,`${sha256}.${ext}`);
@@ -64,6 +64,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   if(!current&&provided){
    const bytes=typeof provided==='function'?await provided():provided;
    if(typeof provided==='function'&&sha(bytes)!==sha256)throw error('素材摘要不符，无法保存还原版本。');
+   if(!cache)return bytes;
    await mkdir(directory,{recursive:true});
    const temporary=join(directory,randomUUID()+'.tmp');
    try{
@@ -76,8 +77,8 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   return current;
  }
 
- async function listBytes(record,list){
-  return storedBytes(record,{...list,mime:'text/markdown'},()=>readSource(service,list.path,textLimit));
+ async function listBytes(record,list,options){
+  return storedBytes(record,{...list,mime:'text/markdown'},()=>readSource(service,list.path,textLimit),options);
  }
 
  async function plan(id,page,context){
@@ -431,10 +432,10 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   return {bytes:await storedBytes(record,asset),mime,width,height,filePath:join(rootFor(record),sha256+'.'+extension[mime])};
  }
 
- async function list(id,itemId,versionId){
+ async function list(id,itemId,versionId,options){
   const {record,version}=await lookup(id,itemId,versionId);
   if(!version.list)throw error('所选还原版本缺少对应的五列组件清单。',404);
-  return listBytes(record,version.list);
+  return listBytes(record,version.list,options);
  }
 
  const artRevisions=createArtRevisions({service,workbench,storedBytes,savedProject,freeze,selectVersion,stableId,view,baseFor});

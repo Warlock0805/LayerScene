@@ -1,0 +1,47 @@
+{
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+  "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+  "adoptedId": "928f1132-afda-8149-6f54-c34557a515e1",
+  "snapshots": [
+    {
+      "nodeId": "d6cc9527-82ae-6a4f-3ce1-9dcf078ed55d",
+      "versionId": "c79ffd43-f723-4221-8403-f918c5088603",
+      "parent": {
+        "nodeId": "928f1132-afda-8149-6f54-c34557a515e1",
+        "versionId": "928f1132-afda-8149-6f54-c34557a515e1",
+        "sha256": "f42a5baec2ab1f54fb27bfc887c5ad68e64dcbbd9cbd5ec769ebe905f23f1fe0"
+      },
+      "content": "常规保存验收"
+    },
+    {
+      "nodeId": "6e905980-7011-42f9-8422-cb71a1c94bc8",
+      "versionId": "0c075759-1b29-4f65-874d-eb2951a31da0",
+      "parent": {
+        "nodeId": "d6cc9527-82ae-6a4f-3ce1-9dcf078ed55d",
+        "versionId": "c79ffd43-f723-4221-8403-f918c5088603"
+      },
+      "content": "分支甲验收文案"
+    },
+    {
+      "nodeId": "e60eb966-1e3d-4b43-8531-b9186f9299dd",
+      "versionId": "65eb760e-93db-4e1d-8554-f9c981e12820",
+      "parent": {
+        "nodeId": "d6cc9527-82ae-6a4f-3ce1-9dcf078ed55d",
+        "versionId": "c79ffd43-f723-4221-8403-f918c5088603"
+      },
+      "content": "分支乙验收文案"
+    }
+  ],
+  "browser": {
+    "width": 640,
+    "height": 360,
+    "saveFeedbackObservedMs": 569,
+    "thumbnail": {
+      "width": 320,
+      "height": 180
+    },
+    "thumbnailPendingObserved": true,
+    "branchesReopened": true
+  }
+}

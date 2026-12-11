@@ -113,17 +113,17 @@ test('真实编辑器脚本通过入口预览两页、勾选同步、恢复旧�
  await page.click('#version-restore-'+f.sourceVersionId);
  assert.match($('#codex-status').textContent,/已恢复并保存/);
  assert.deepEqual(bindings(service.current(id)),[f.sourceVersionId,f.targetVersionId,f.sourceVersionId,f.sourceVersionId]);
- await page.click('#sync-return-origin');assert.match($('#page-size').textContent,/页面 1/);
+ await page.click('#sync-return-origin');assert.match(page.currentPageLabel(),/页面 1/);
  await page.click('#generation-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'generation-button');
  await $('#history-actions').querySelectorAll('button')[0].onclick();await page.idle();assert.equal(bindings(service.current(id))[2],f.targetVersionId);
  await $('#history-actions').querySelectorAll('button')[1].onclick();await page.idle();assert.equal(bindings(service.current(id))[2],f.sourceVersionId);
- await page.click('#save-button');await page.click('#home-button');await $('#projects').children[0].children[1].onclick();await page.idle();
+ await page.click('#save-button');await page.returnToProjects();await $('#projects').children[0].children[1].onclick();await page.idle();
  assert.deepEqual(service.current(id).pages,original.map(p=>({...p,instances:p.instances.map(i=>({...i,...(i.type==='image'?{versionId:i.id===f.instances[1].instanceId?f.targetVersionId:i.versionId}:{})}))})));
  await page.click('#generation-button');assert.match($('#sync-results').querySelector('p').textContent,/成功 2/);
  const cold=await openEditorPage({origin,projectId:id});t.after(()=>cold.dispose());await cold.click('#generation-button');
  await cold.click('#sync-version-'+f.instances[2].instanceId);
  assert.equal(cold.$('#sync-return-origin').hidden,false);
- await cold.click('#sync-return-origin');assert.match(cold.$('#page-size').textContent,/页面 1/);
+ await cold.click('#sync-return-origin');assert.match(cold.currentPageLabel(),/页面 1/);
 });
 
 test('预览后新增实例不进入冻结范围；缺失原图逐项失败，修复后使用新操作同步，锁定对象保留',async t=>{
@@ -185,12 +185,12 @@ test('实际面板显示失败和过期范围且可定位对象；关闭后迟�
  await rm(join(f.root,id,'assets',f.targetVersionId+'.png'));
  await page.click('#sync-apply');assert.match($('#sync-notice').textContent,/成功 0.*冲突 0.*失败 2/);
  assert.match($('#sync-results').children[1].querySelector('p').textContent,/素材缺失/);
- await page.click('#sync-locate-'+f.instances[2].instanceId);assert.equal($('#workflow-panel').hidden,false);assert.match($('#page-size').textContent,/详情页/);assert.match($('#selected-name').textContent,/木牌/);
+ await page.click('#sync-locate-'+f.instances[2].instanceId);assert.equal($('#workflow-panel').hidden,false);assert.match(page.currentPageLabel(),/详情页/);assert.match($('#selected-name').textContent,/木牌/);
  assert.match($('#workspace-context').textContent,/范围同步.*详情页.*已选 1 个对象/);
  await writeFile(join(f.root,id,'assets',f.targetVersionId+'.png'),f.png);
  await page.click('#generation-button');const delayed=page.delayNextResponse({path:`/api/projects/${id}/preview-version-sync`});
  const pending=page.click('#sync-preview');await delayed.arrived;
- await page.click('#generation-back');await page.click('#home-button');
+ await page.click('#generation-back');await page.returnToProjects();
  const row=$('#projects').children.find(n=>n.children[0].textContent===other.name);await row.children[1].onclick();await page.idle();
  delayed.release();await pending;
  assert.equal($('#project-title').textContent,other.name);assert.equal($('#workflow-panel').hidden,true);
@@ -208,9 +208,9 @@ test('制作内同步审阅跨页返回及同标签重开保持实际勾选，�
  const previewId=service.current(id).versionSync.previews.at(-1).id;
  await page.click('#generation-back');
  await page.$('#page-list').children.find(n=>n.dataset.pageId===f.instances[2].pageId).onclick();await page.idle();
- await page.click('#generation-button');assert.match(page.$('#page-size').textContent,/详情页/);
+ await page.click('#generation-button');assert.match(page.currentPageLabel(),/详情页/);
  assert.equal(page.$('#sync-select-'+f.instances[2].instanceId)?.checked,true);
- await page.click('#sync-return-origin');assert.match(page.$('#page-size').textContent,/页面 1/);
+ await page.click('#sync-return-origin');assert.match(page.currentPageLabel(),/页面 1/);
  assert.equal(page.$('#sync-select-'+f.instances[2].instanceId)?.checked,true);
  assert.equal(page.$('#sync-apply').disabled,false);
  assert.equal(service.current(id).versionSync.previews.length,1);

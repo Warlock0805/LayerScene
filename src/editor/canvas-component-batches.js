@@ -44,8 +44,9 @@ export function createCanvasComponentBatches(service,observations,production,imp
   if(item.id!==item.workItemId)return {...item,status:item.workItemId?'reused':'needs-attention'};
   if(!item.source)return {...item,status:'needs-attention'};
   try{
-   const prepared=await observations.prepare({projectId:record.projectId,pageId:item.pageId,sourceVersionId:item.source.id});
+   const prepared=await observations.inspect({projectId:record.projectId,pageId:item.pageId,sourceVersionId:item.source.id});
    const {target:analysisTarget,list,listFileStatus}=prepared;
+   if(prepared.source.removed)return {...item,list,listFileStatus,status:'needs-attention',reason:'来源图版已删除，请先恢复节点。'};
    const filePath=analysisTarget.filePath;
    if(filePath!==item.filePath||analysisTarget.sourceSha256!==item.source.sha256)
     throw invalid('原请求绑定的源图路径或摘要已变化，请核对原文件',409);

@@ -105,7 +105,7 @@ test('实际工作台入口创建并切换页面，真实缩略图放入两次�
  await page.click('#new-page-button');const form=$('#page-create-form');
  form.elements.name.value='奖励详情';form.elements.width.value='720';form.elements.height.value='1280';
  await form.onsubmit({target:form,preventDefault(){}});await page.idle();
- assert.equal(f.service.current(f.p.id).pages.length,2);assert.match($('#page-size').textContent,/奖励详情.*720 × 1280/);
+ assert.equal(f.service.current(f.p.id).pages.length,2);assert.match(page.currentPageLabel(),/奖励详情/);assert.equal(page.canvasSize(),'720 × 1280');
  assert.equal($('#editor').hidden,false);assert.equal(form.hidden,true);
  assert.match($('#component-library').querySelector('img').src,new RegExp(q.versionId));
  const library=$('#component-library').children[0],details=library.querySelector('details'),action=$('#place-version-'+q.versionId);
@@ -126,8 +126,8 @@ test('实际工作台入口创建并切换页面，真实缩略图放入两次�
  assert.deepEqual(state.pages[1].instances.map(n=>n.reuse.usage),['reuse','state-variant']);
  await $('#page-list').children[0].onclick();assert.deepEqual(f.service.current(f.p.id).pages[0],old);
  await $('#page-list').children[1].onclick();assert.match($('#selected-name').textContent,/底板/);
- await page.click('#save-button');await page.click('#home-button');await $('#projects').children[0].children[1].onclick();await page.idle();
- assert.match($('#page-size').textContent,/奖励详情/);assert.equal($('#stage').querySelectorAll('.instance').length,2);
+ await page.click('#save-button');await page.returnToProjects();await $('#projects').children[0].children[1].onclick();await page.idle();
+ assert.match(page.currentPageLabel(),/奖励详情/);assert.equal($('#stage').querySelectorAll('.instance').length,2);
  assert.deepEqual(await f.service.asset(f.p.id,q.versionId),q.png);
 });
 async function qualified(f,pageId=f.p.pages[0].id) {

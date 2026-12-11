@@ -93,7 +93,7 @@ test('跨工程后原核验晚到，当前工程最新聊天读取仍显示真�
  await f.service.bindConversation(other.id,{actor:'user',role:'planning',operationId:'other-initial',evidence:'受控真实宿主',binding:{host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000065',title:'当前规划'}});
  const page=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>page.dispose());await page.click('#conversation-button');
  const original=page.delayNextResponse({path:f.path}),checking=page.$('#conversation-planning-check').onclick();await original.arrived;
- await page.click('#home-button');await page.$('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
+ await page.returnToProjects();await page.$('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
  await s.call(`/api/projects/${other.id}/conversations/availability`,{role:'planning'});
  const latest=page.delayNextResponse({path:`/api/projects/${other.id}/conversations?editorContext=1&pageId=${other.pages[0].id}`,method:'GET'}),opening=page.$('#conversation-button').onclick();await latest.arrived;
  const historical=page.delayNextResponse({path:`/api/projects/${f.p.id}/conversations?editorContext=1&pageId=${f.p.pages[0].id}`,method:'GET'});

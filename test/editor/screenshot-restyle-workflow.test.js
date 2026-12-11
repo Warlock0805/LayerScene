@@ -57,7 +57,9 @@ test('固定截图换风格从画布审阅保留项到比较采用，明确分�
  const manual=structuredClone(service.current(project.id).pages[0].instances);await page.click('#visual-button');
  const e=await submit(f),original=e.context.structureReference;
  assert.equal(original.sha256,hash(png));assert.equal(e.context.input.creationControls.style,'change');assert.equal(e.context.input.creationControls.layout,'preserve');
- assert.match(e.context.parameters.prompt,/文字控制：保留/);assert.match(e.context.parameters.prompt,/布局控制：保留/);assert.match(e.context.input.preservation.rules.overlay,/全部蒙层/);
+ assert.match(e.context.input.preservation.rules.text,/保留.*普通文字/);
+ assert.match(e.context.parameters.prompt,/保留原功能文案和可读的数字展示/);
+ assert.match(e.context.parameters.prompt,/布局控制：保留/);assert.match(e.context.input.preservation.rules.overlay,/全部蒙层/);
  assert.match(e.context.parameters.prompt,/蒙层：保留原图全部蒙层与模态前后关系/);
  assert.equal(e.context.approval.maxCalls,1);
  await complete(f,e);await page.poll();

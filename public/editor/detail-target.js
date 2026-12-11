@@ -5,25 +5,28 @@ export function visualDetailSourceConflict(input){
   '这份细节需求同时冻结了视觉稿版本与旧截图，请回到「页面需求」核对所选视觉稿及圈选，保存后重新审阅并确认范围与预算':null;
 }
 
-export function bindPixelRectangle({map,image,box,basis,onPreview=()=>{},onChange=()=>{}}){
- let region=null,start=null;
- function paintSelection(){
-  const size=basis();
+export function paintPixelRectangle(box,region,size){
   box.hidden=!region||!size;
   if(box.hidden)return;
   Object.assign(box.style,{
    left:region.x/size.width*100+'%',top:region.y/size.height*100+'%',
    width:region.width/size.width*100+'%',height:region.height/size.height*100+'%',
   });
- }
- function point(event){
-  const size=basis(),rect=image.getBoundingClientRect();
-  if(!size||!rect.width||!rect.height)return null;
-  return {
-   x:Math.max(0,Math.min(size.width,Math.round((event.clientX-rect.left)/rect.width*size.width))),
-   y:Math.max(0,Math.min(size.height,Math.round((event.clientY-rect.top)/rect.height*size.height))),
-  };
- }
+}
+
+export function imagePixelPoint(event,image,size){
+ const rect=image.getBoundingClientRect();
+ if(!size||!rect.width||!rect.height)return null;
+ return {
+  x:Math.max(0,Math.min(size.width,Math.round((event.clientX-rect.left)/rect.width*size.width))),
+  y:Math.max(0,Math.min(size.height,Math.round((event.clientY-rect.top)/rect.height*size.height))),
+ };
+}
+
+export function bindPixelRectangle({map,image,box,basis,onPreview=()=>{},onChange=()=>{}}){
+ let region=null,start=null;
+ const paintSelection=()=>paintPixelRectangle(box,region,basis());
+ const point=event=>imagePixelPoint(event,image,basis());
  function update(value){
   region=value;
   paintSelection();
@@ -54,12 +57,21 @@ export function bindPixelRectangle({map,image,box,basis,onPreview=()=>{},onChang
   start=null;
   onChange();
  };
- map.onpointercancel=map.onlostpointercapture=event=>{
+ function cancel(event){
   if(start?.pointerId!==event.pointerId)return;
   const prior=start.prior;
   start=null;
   update(prior);
   onChange();
+ }
+ map.onpointercancel=cancel;
+ map.onlostpointercapture=event=>{
+  if(start?.pointerId!==event.pointerId)return;
+  if(map.isConnected&&(event.buttons&1)){
+   map.setPointerCapture?.(event.pointerId);
+   return;
+  }
+  cancel(event);
  };
  return {read:()=>region,refresh:paintSelection,set(value){start=null;update(value);}};
 }

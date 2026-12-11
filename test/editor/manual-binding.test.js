@@ -180,7 +180,7 @@ test('检查等待期间切换工程，旧结果不覆盖新工程提示或按�
  const f=await setup(t),other=await f.service.create({name:'另一工程',width:320,height:320}),s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.project.id});t.after(()=>editor.dispose());
  await editor.click('#conversation-button');await editor.click('#conversation-bind-project');await editor.click('#conversation-bind-project');
  const gate=editor.delayNextResponse({path:f.path,method:'GET'}),checking=editor.click('#conversation-binding-check');await gate.arrived;
- await editor.click('#home-button');const row=editor.$('#projects').children.find(n=>n.querySelector('span')?.textContent===other.name);await row.querySelector('button').onclick();await editor.idle();await editor.click('#project-onboarding-bind');
+ await editor.returnToProjects();const row=editor.$('#projects').children.find(n=>n.querySelector('span')?.textContent===other.name);await row.querySelector('button').onclick();await editor.idle();await editor.click('#conversation-button');
  gate.release();await checking;await editor.idle();
  assert.equal(editor.$('#project-title').textContent,other.name);assert.equal(editor.$('#conversation-binding-check-feedback').hidden,true);assert.equal(editor.$('#conversation-binding-check').disabled,false);assert.equal(f.opened.length,1);
 });

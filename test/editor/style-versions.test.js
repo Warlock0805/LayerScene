@@ -330,12 +330,12 @@ test('定稿草稿按工程和页面隔离，同页关闭重开及切回原工�
   writeDraft('次页');
   await selectPage(stored.pages[0].name); await page.click('#style-button');
   assert.deepEqual(readDraft(), values('首页'));
-  await page.click('#home-button');
+  await page.returnToProjects();
   let row = $('#projects').children.find(row => row.children[0].textContent === other.name);
   await row.children[1].onclick(); await page.idle(); await page.click('#style-button');
   assert.deepEqual(readDraft(), ['', '', '', '', '']);
   writeDraft('新工程');
-  await page.click('#home-button');
+  await page.returnToProjects();
   row = $('#projects').children.find(row => row.children[0].textContent === '风格定稿');
   await row.children[1].onclick(); await page.idle(); await page.click('#style-button');
   assert.deepEqual(readDraft(), values('首页'));

@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,readFile,realpath,rename,rm,stat,writeFile} from 'node:fs/promises';
+import {mkdir,readdir,readFile,realpath,rename,rm,stat,writeFile} from 'node:fs/promises';
 import {basename,join,resolve,extname,relative,isAbsolute} from 'node:path';
 import {isDeepStrictEqual,promisify} from 'node:util';
 import {homedir} from 'node:os';
@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {canvasRestyleSource,localPath,readSource} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {archivedSourceProject} from './portable-project.js';
-import {visualPageState} from './page-state.js';
+import {visualPageState,isImageVersionNodeDeleted,isVisualCandidateRemoved} from './page-state.js';
 
 const idPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const hashPattern=/^[0-9a-f]{64}$/;
@@ -50,6 +50,40 @@ function jobMember(service,job,stem){
  const matches=job.items.filter(item=>item?.stem===stem);
  if(matches.length!==1||!text(matches[0].requirement_version,128))throw service.editError('在原 skill 清单中找不到唯一页面及需求版本');
  return {job,item:matches[0]};
+}
+
+const requestDirectory=service=>join(service.root,'.canvas-restyle');
+const requestPath=(service,id)=>join(requestDirectory(service),id+'.json');
+async function readRegisteredRestyle(service,id){
+ try{return JSON.parse(await readFile(requestPath(service,id),'utf8'));}
+ catch(error){if(error.code==='ENOENT')return null;throw error;}
+}
+
+export async function hasPendingCanvasRestyle(service,project,pageId,versionIds){
+ const files=await readdir(requestDirectory(service)).catch(error=>{
+  if(error.code!=='ENOENT')throw error;
+  return [];
+ });
+ for(const name of files){
+  if(!name.endsWith('.json')||!idPattern.test(name.slice(0,-5)))continue;
+  const request=await readRegisteredRestyle(service,name.slice(0,-5)).catch(error=>{
+   if(error instanceof SyntaxError)return null;
+   throw error;
+  });
+  if(request?.projectId!==project.id||request.pageId!==pageId||request.delivery!=='page'||
+   ![request.sourceVersionId,request.requestedSourceVersionId].some(id=>versionIds.has(id)))continue;
+  const member=await readRestyleJob(service,request.manifestPath).then(job=>jobMember(service,job,request.stem)).catch(()=>null);
+  if(!member)return true;
+  const {job,item}=member;
+  if(job.calls.some(call=>call?.item_id===request.stem&&call.version===request.requirementVersion&&call.status==='submitted'))return true;
+  if(item.requirement_version!==request.requirementVersion||['rejected','blocked'].includes(item.status))continue;
+  if(item.status!=='accepted')return true;
+  const summary=project.visualDrafts?.canvasRestyleRequests?.find(item=>item.id===request.requestId);
+  const synced=summary?.status==='accepted'&&project.visualDrafts.candidates?.some(candidate=>
+   candidate.id===restyleId([request.requestId,item.active_call])&&candidate.sha256===item.output?.sha256&&candidate.skillStatus==='accepted');
+  if(!synced)return true;
+ }
+ return false;
 }
 
 async function imageEvidence(service,path,root){
@@ -162,6 +196,7 @@ function newVisualState(){return {input:null,approvals:[],attempts:[],requests:[
 
 async function selectRestyle(service,project,page,candidate,visualDrafts,plan,bytes,confirmationEvidence,confirmedAt){
  const {id:projectId}=project,{id:pageId}=page;
+ if(isVisualCandidateRemoved(project,page,candidate.id))throw service.editError('该图版已删除，请先恢复。',409);
  const referenceId=restyleId([projectId,candidate.id,'structure']),file=`references/${referenceId}.png`;
  const existing=plan.references.find(ref=>ref.id===referenceId);
  if(existing?.deletedAt)throw service.editError('视觉稿引用已删除，请先恢复该参考图',409);
@@ -193,7 +228,7 @@ export async function saveScreenReview(service,project,receipt,results){
  for(const {pageId,id,sourceFilePath,sha256,bytes,origin,local} of results){
   const page=service.pageFor(project,pageId);
   let candidate=visualDrafts.candidates.find(item=>item.id===id);
-  if(project.visualSourceTrash?.includes(id))throw service.editError('该图版已移入回收区，请先恢复。',409);
+  if(isVisualCandidateRemoved(project,page,id))throw service.editError('该图版已删除，请先恢复。',409);
   if(!local){
    if(digest(bytes)!==sha256)throw service.editError('正式稿的图版摘要已变化，请刷新核对。',409);
    const file=`visual-drafts/${id}/original.png`,{width,height}=await decodeImportImage(service,bytes,'png');
@@ -218,7 +253,7 @@ async function savePageResult(service,request,response,results,checkHistoricalIn
  return service.protectHistoryDuring(projectId,async()=>{
   if(!service.projects.has(projectId))await service.open(projectId,{onlyIfClosed:true});
   const project=service.current(projectId);
-  service.pageFor(project,pageId);
+  const page=service.pageFor(project,pageId);
   const revision=project.revision,visualDrafts=structuredClone(project.visualDrafts??newVisualState());
   const operations=visualDrafts.canvasRestyleRequests??=[];
   if(checkHistoricalInputs){
@@ -234,6 +269,13 @@ async function savePageResult(service,request,response,results,checkHistoricalIn
       old.requirementVersion===request.requirementVersion);
    });
    if(prior)return [prior];
+  }
+  if(results.length&&[request.sourceVersionId,request.requestedSourceVersionId].some(id=>isImageVersionNodeDeleted(page,id))){
+   const archived=results.map(({call,formal})=>visualDrafts.candidates.find(candidate=>
+    candidate.id===restyleId([requestId,call.id])&&candidate.sha256===call.result.sha256&&
+    (!formal||candidate.skillStatus==='accepted')));
+   if(archived.every(Boolean))return archived;
+   throw service.editError('原换风格任务的源图版已删除，请先恢复节点。',409);
   }
   const summary={id:requestId,pageId,sourceVersionId:request.sourceVersionId,manifestPath:request.manifestPath,stem:request.stem,
    ...(request.batchId?{batchId:request.batchId}:{}),
@@ -288,11 +330,9 @@ function pageSource(service,project,pageId,versionId){
 
 export function createCanvasRestyles(service,previews){
  const operations=new Map();
- const requestPath=id=>join(service.root,'.canvas-restyle',`${id}.json`);
  async function load(id){
   if(typeof id!=='string'||!idPattern.test(id))throw service.editError('请提供原换风格请求标识');
-  try{return JSON.parse(await readFile(requestPath(id),'utf8'));}
-  catch(error){if(error.code==='ENOENT')return null;throw error;}
+  return readRegisteredRestyle(service,id);
  }
  async function exclusive(id,action){
   const prior=operations.get(id)??Promise.resolve(),operation=prior.catch(()=>{}).then(action);
@@ -300,7 +340,7 @@ export function createCanvasRestyles(service,previews){
   try{return await operation;}finally{if(operations.get(id)===operation)operations.delete(id);}
  }
  async function persist(record){
-  const destination=requestPath(record.requestId),directory=join(service.root,'.canvas-restyle'),temporary=join(directory,`${randomUUID()}.tmp`);
+  const destination=requestPath(service,record.requestId),directory=requestDirectory(service),temporary=join(directory,`${randomUUID()}.tmp`);
   await mkdir(directory,{recursive:true});
   try{await writeFile(temporary,JSON.stringify(record),{flag:'wx'});await rename(temporary,destination);}
   finally{await rm(temporary,{force:true});}
@@ -327,16 +367,22 @@ export function createCanvasRestyles(service,previews){
    }
    const calls=job.calls.filter(call=>call?.item_id===stem&&call.version===item.requirement_version);
    if(calls.length)throw service.editError('该版本已有登记的制作调用，请沿原请求继续，或使用已有素材入口查看成果',409);
-   if(projectId){
+   if(!projectId){
+    await persist(binding);
+    return {...binding,status:item.status};
+   }
+   return service.protectHistoryDuring(projectId,async()=>{
     const project=await service.readCanvasProject(projectId);
-    service.pageFor(project,pageId);
+    const page=service.pageFor(project,pageId);
     const frozen=pageSource(service,project,pageId,sourceVersionId);
     if(!frozen||source.sha256!==frozen.sha256&&source.sha256!==frozen.originalSha256)
      throw service.editError('这张图片与指定界面的源图版本不符，请核对原图或要换风格的界面',409);
     binding.sourceVersionId=frozen.candidateId??frozen.id;
-   }
-   await persist(binding);
-   return {...binding,status:item.status};
+    if([sourceVersionId,frozen.id,binding.sourceVersionId].some(id=>isImageVersionNodeDeleted(page,id)))
+     throw service.editError('源图版已删除，请先恢复或选择可用的图版。',409);
+    await persist(binding);
+    return {...binding,status:item.status};
+   });
   });
  }
  async function sync({requestId},{loaded,batch=false}={}){
@@ -390,7 +436,7 @@ export function createCanvasRestyles(service,previews){
   return service.protectHistoryDuring(projectId,async()=>{
    const project=service.current(projectId),page=service.pageFor(project,pageId),state=visualPageState(project,pageId),revision=project.revision;
    const candidate=state.candidates.find(item=>item.id===candidateId&&item.skill?.kind==='change-ui-style');
-   if(!candidate||candidate.skillStatus!=='accepted'||project.visualSourceTrash?.includes(candidate.id))throw service.editError('该界面只能采用原 skill 已验收晋级且可用的正式视觉稿',409);
+   if(!candidate||candidate.skillStatus!=='accepted'||isVisualCandidateRemoved(project,page,candidate.id))throw service.editError('该界面只能采用原 skill 已验收晋级且可用的正式视觉稿',409);
    await verifyAdoptedFile(candidate);
    const adopted=page.imageVersionCanvas?.adoptions?.at(-1);
    if(state.selection?.candidateId===candidateId&&(!adopted||adopted.versionId===candidateId))return structuredClone(project);

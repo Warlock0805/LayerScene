@@ -7,6 +7,7 @@ import {restorationTextLayer,stableId} from './batch-workbench-layout.js';
 import {observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {componentPng,pngSize} from './png.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
+import {isImageVersionNodeDeleted} from './page-state.js';
 import {writeLayeredImageVersionSnapshot} from './image-version-layered.js';
 import {describePageLayout} from './page-export.js';
 
@@ -32,7 +33,7 @@ function stackingIssues(selected,texts){
  return [...issues.values()];
 }
 
-export function createProjectComponentRestoration(service,observations,reuse,components,{production,attachments}){
+export function createProjectComponentRestoration(service,observations,reuse,components,{production,attachments,layeredImageVersions}){
  const error=(message,status=409)=>service.editError(message,status);
  function scope({projectId,pageId,sourceVersionId,componentRevision}){
   if(![projectId,pageId,sourceVersionId,componentRevision].every(validId))throw error('请选择当前界面、图版和清单修订。',400);
@@ -87,15 +88,16 @@ export function createProjectComponentRestoration(service,observations,reuse,com
  async function image(input){
   const target=scope(input),{sha256}=input;
   if(!pngDigest(sha256))throw error('请选择原界面已采用的 PNG。',400);
-  const {source,list}=await observations.prepare(target);
+  const {source,list}=await observations.inspect(target);
   if(!(await recorded(target)).some(record=>record.sourceSha256===source.sha256&&record.listSha256===list.listSha256&&
    record.assets.some(asset=>asset.sha256===sha256&&list.rows.some(row=>row.id===asset.componentId))))
    throw error('此 PNG 暂未回接到所选界面和清单。',404);
   return assetBytes(target,sha256);
  }
 
- async function inspect(input){
-  const target=scope(input),prepared=await observations.prepare(target),{source,list,listFileStatus}=prepared;
+ async function inspect(input,{history=false}={}){
+  const target=scope(input),prepared=history?await observations.inspect(target):await observations.prepare(target);
+  const {source,list,listFileStatus}=prepared;
   const originals=listFileStatus==='verified'&&!list.archived?await reuse.sourcePages(prepared):[];
   const saved=(await recorded(target)).filter(record=>record.sourceSha256===source.sha256&&record.listSha256===list.listSha256);
   const executions=new Map(originals.flatMap(({record})=>(record.chatExecution??[]).filter(entry=>{
@@ -225,6 +227,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
  }
 
  function requireSource(canvas,page,parent,source){
+  if(isImageVersionNodeDeleted(page,parent.nodeId))throw error('源图版已删除，请先恢复节点。');
   const frozen=page.imageVersionCanvas?.adoptions?.some(item=>item.kind!=='layered'&&item.nodeId===parent.nodeId&&
    item.versionId===parent.versionId&&item.componentSource?.sha256===source.sha256);
   const current=canvas.nodes.some(node=>node.id===parent.nodeId&&node.versionId===parent.versionId&&
@@ -233,7 +236,9 @@ export function createProjectComponentRestoration(service,observations,reuse,com
  }
 
  async function state(input){
-  const inspected=await inspect(input),plan=await proposal(inspected),{restoration}=plan;
+  const inspected=await inspect(input,{history:true});
+  if(inspected.prepared.source.removed)return {members:inspected.members,restoration:null};
+  const plan=await proposal(inspected),{restoration}=plan;
   if(input.nodeId!==undefined||input.imageVersionId!==undefined){
    const parent=nodeScope(input,inspected.target),canvas=imageVersionCanvas(plan.project,plan.page.id);
    const versions=nodeVersions(canvas,parent,inspected.target);
@@ -313,6 +318,13 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    requireSource(canvas,page,parent,plan.source);
    if(plan.restoration.versionId!==versionId)throw error(plan.restoration.issues[0]?.reason??'原审核 PNG 或观察已变化，请重新核对。');
    const {list,source}=plan,nodeId=stableId('分层还原稿',parent.nodeId,parent.versionId,versionId);
+   const graph=page.imageVersionCanvas??{};
+   const deleted=graph.nodes?.findLast(node=>node.id===nodeId&&isImageVersionNodeDeleted(page,node.id));
+   if(deleted){
+    await layeredImageVersions.layers({projectId,pageId,nodeId,versionId:deleted.versionId});
+    const updated=await service.save(projectId,{imageVersionNodePresence:{pageId,nodeId,deleted:false}},revision);
+    return {nodeId,revision:updated.revision};
+   }
    const {layout,assets}=await makeLayout(target,plan,versionId,{detached:true});
    const {width,height}=layout;
    const generated=describeRestoration(target,plan,versionId,layout.instances.length);
@@ -334,7 +346,6 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const node={id:nodeId,versionId,kind:'layered',layeredSnapshot:true,name:source.name+' · 分层还原稿',status:'分层还原稿',
     parent:{...parent,sha256:source.sha256},preview:{width,height},
     componentRestoration:{id:versionId,revisionId:list.id,layerCount:generated.layerCount}};
-   const graph=page.imageVersionCanvas??{};
    const updated=await service.save(projectId,{imageVersionCanvas:{pageId,graph:{...graph,nodes:[...(graph.nodes??[]),node]}}},revision);
    return {nodeId,revision:updated.revision};
   });

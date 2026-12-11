@@ -286,7 +286,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   const scope=owner={kind,pageId:page.id,projectId:project.id,picks,selected,candidate};
   byId('title').textContent=kind==='page'?['整图审核',page.name,candidate&&screenVersionName(candidate)].filter(Boolean).join(' · '):'审核多页整图';
   cards.replaceChildren();choices.replaceChildren();confirmation.replaceChildren();
-  dialog.showModal();say('正在读取原图和批次回执…');
+  dialog.showModal();byId('close').focus();say('正在读取原图和批次回执…');
   return run(scope,()=>load(scope,preferred));
  }
 

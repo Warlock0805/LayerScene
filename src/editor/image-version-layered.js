@@ -1,8 +1,9 @@
 import {createHash} from 'node:crypto';
 import {mkdir,readFile,realpath,rm,stat} from 'node:fs/promises';
-import {join} from 'node:path';
+import {basename,dirname,join,relative} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
 import {stableId} from './batch-workbench-layout.js';
-import {imageLimit,readSource,textLimit,validId} from './canvas-sources.js';
+import {imageLimit,localPath,readSource,textLimit,validId} from './canvas-sources.js';
 import {imageVersionCanvas,withImageVersionAdoption} from './image-version-canvas.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {describePageLayout} from './page-export.js';
@@ -298,7 +299,8 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
 
  async function versionContext(ref){
   requireRef(ref);
-  const project=await service.readCanvasProject(ref.projectId),page=service.pageFor(project,ref.pageId),canvas=graph(project,page);
+  const project=await service.readCanvasProject(ref.projectId),page=service.pageFor(project,ref.pageId);
+  const canvas=imageVersionCanvas(project,page.id,{includeDeleted:true});
   const node=byVersion(canvas.nodes,ref),directory=versionRoot(service,ref);
   if(!node&&!linked(canvas,ref)&&!linked(storedGraph(page),ref)&&!await present(join(directory,'preview.png')))
    throw error('该图版已有新保存版，请重新打开。',404);
@@ -338,7 +340,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return {...canvas,nodes,adoption:marker,adoptedVersionId:adoption?.versionId??storedGraph(page).adoptedVersionId??null};
  }
 
- function checkedLayers(layers,previous,assets){
+ function checkedLayers(layers,previous,assets,explicitGroups){
   if(!Array.isArray(layers)||layers.length>2000)throw error('请选择有效的图层清单。',400);
   const ids=new Set(),prior=new Map(previous.layers.map(layer=>[layer.id,layer]));
   return layers.map(layer=>{
@@ -356,11 +358,28 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const {z,effectiveVisible,effectiveLocked,...existing}=old??{};
    const {id,type,name,x,y,width,height,rotation}=layer;
    const result={...existing,id,type,name,x,y,width,height,rotation,visible:layer.visible!==false,locked:layer.locked===true};
+   if(explicitGroups){
+    if(layer.groupId===undefined)delete result.groupId;
+    else result.groupId=layer.groupId;
+   }
    if(type==='image')return {...result,versionId:asset.versionId,componentId:asset.componentId};
-   const style={...(existing.style??defaultImageVersionTextStyle)};
-   const fontSize=layer.style?.fontSize??style.fontSize,color=layer.style?.color??style.color;
-   if(!numeric(fontSize,1,1000)||typeof color!=='string'||!/^#[a-f0-9]{6}$/i.test(color))throw error('文字字号或颜色无效。',400);
-   return {...result,role:existing.role??'ordinary',content:layer.content,style:{...style,fontSize,color}};
+   if(layer.style!==undefined&&(!layer.style||typeof layer.style!=='object'||Array.isArray(layer.style)))
+    throw error('文字样式无效。',400);
+   const style=existing.style??defaultImageVersionTextStyle,role=layer.role??existing.role??'ordinary';
+   const changes=Object.fromEntries(Object.entries(layer.style??{}).filter(([key,value])=>!isDeepStrictEqual(style[key],value)));
+   service.validateText({style:changes,...(role!==existing.role?{role}:{})});
+   return {...result,role,content:layer.content,style:{...style,...changes}};
+  });
+ }
+
+ function checkedGroups(groups,prior){
+  if(!Array.isArray(groups)||groups.length>1000)throw error('分组数据无效。',400);
+  return groups.map(group=>{
+   if(!group||!validId(group.id)||typeof group.name!=='string'||!group.name.trim()||group.name.length>120||
+    ['locked','visible'].some(key=>key in group&&typeof group[key]!=='boolean'))
+    throw error('分组标识、名称或状态无效。',400);
+   const saved=prior.find(item=>item.id===group.id);
+   return {...saved,id:group.id,name:group.name,visible:group.visible!==false,locked:group.locked===true};
   });
  }
 
@@ -387,33 +406,41 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    if(!source)throw error('图版已更新，请从画布重新打开后再保存。');
    const record=await snapshotFor(project,page,ref,source),{snapshot}=record;
    const nextAssets=[...snapshot.assets];
+   const components=new Set(snapshot.assets.map(asset=>asset.componentId));
    for(const upload of input.images??[]){
-    if(!validId(upload?.id)||typeof upload.png!=='string')throw error('请选择有效的 PNG 图片。',400);
-    const asset=await storeAsset(project.id,Buffer.from(upload.png,'base64'),upload.id,upload.id);
-    if(nextAssets.some(item=>item.versionId===asset.versionId))throw error('上传素材标识与已有版本冲突。',400);
+    const componentId=upload?.componentId??upload?.id;
+    if(!validId(upload?.id)||typeof upload.png!=='string'||componentId!==upload.id&&!components.has(componentId))
+     throw error('请选择有效的 PNG 图片。',400);
+    if(nextAssets.some(item=>item.versionId===upload.id))throw error('上传素材标识与已有版本冲突。',400);
+    const asset=await storeAsset(project.id,Buffer.from(upload.png,'base64'),upload.id,componentId);
     nextAssets.push(asset);
    }
-   const instances=checkedLayers(input.layers,snapshot.layout,nextAssets);
+   const explicitGroups=input.groups!==undefined;
+   const instances=checkedLayers(input.layers,snapshot.layout,nextAssets,explicitGroups);
    const {width,height}=snapshot.layout;
-   const previous={instances:snapshot.layout.layers,groups:snapshot.layout.groups};
-   const organization={instances,groups:structuredClone(previous.groups??[])};
+   const previous={instances:structuredClone(snapshot.layout.layers),groups:structuredClone(snapshot.layout.groups??[])};
+   if(explicitGroups)removeDegenerateGroups(previous,{preserveState:true});
+   const organization={instances,groups:explicitGroups?checkedGroups(input.groups,previous.groups):structuredClone(previous.groups)};
    const next=new Map(instances.map(layer=>[layer.id,layer]));
+   const groupState={...previous,groups:previous.groups.map(group=>
+    organization.groups.some(item=>item.id===group.id&&item.locked===false)?{...group,locked:false}:group)};
    for(const layer of previous.instances){
     const updated=next.get(layer.id);
     if(!updated){assertEditable(previous,[layer],fieldError);continue;}
     // Lock and visibility can be toggled explicitly. Layout and content follow the effective lock.
-    const changed=['name','x','y','width','height','rotation','componentId','versionId','content'].some(key=>updated[key]!==layer[key])||
-     ['fontSize','color'].some(key=>updated.style?.[key]!==layer.style?.[key]);
-    if(changed)assertEditable(previous,[{...layer,locked:layer.locked&&updated.locked}],fieldError);
+    const changed=['name','x','y','width','height','rotation','componentId','versionId','content','groupId'].some(key=>updated[key]!==layer[key])||
+     layer.type==='text'&&(updated.role!==(layer.role??'ordinary')||!isDeepStrictEqual(updated.style,layer.style??defaultImageVersionTextStyle));
+    if(changed)assertEditable(groupState,[{...layer,locked:layer.locked&&updated.locked}],fieldError);
    }
    for(const unit of layerStackUnits(previous.instances)){
     const members=unit.layers.filter(layer=>next.has(layer.id));
     if(members.length<2)continue;
-    const order=instances.filter(layer=>layer.groupId===unit.id);
-    if(order.some((layer,index)=>layer.id!==members[index]?.id))
-     assertEditable(previous,members.map(layer=>({...layer,locked:layer.locked&&next.get(layer.id).locked})),fieldError);
+    const order=instances.filter(layer=>layer.groupId===unit.id&&members.some(member=>member.id===layer.id));
+    const preserved=members.filter(layer=>next.get(layer.id).groupId===unit.id);
+    if(order.some((layer,index)=>layer.id!==preserved[index]?.id))
+     assertEditable(groupState,members.map(layer=>({...layer,locked:layer.locked&&next.get(layer.id).locked})),fieldError);
    }
-   removeDegenerateGroups(organization,{preserveState:true});
+   if(!explicitGroups)removeDegenerateGroups(organization,{preserveState:true});
    validateLayerOrganization(organization,fieldError);
    const priorAdoption=stored.adoptions?.find(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId);
    const restoration=await resolvedRestoration(project,ref,record,priorAdoption).catch(cause=>
@@ -683,6 +710,37 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return bytes;
  }
 
+ async function verifiedComponentList(project,page,ref,record){
+  const adoption=storedGraph(page).adoptions?.find(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId);
+  const restoration=await resolvedRestoration(project,ref,record,adoption);
+  const {list}=restoration??{};
+  if(!list)throw error(restoration?.missingList||restoration?.originalLayout?
+   '此分层保存版的原组件清单待核对。找回原清单后，请重新备份并恢复工程。':'此分层保存版没有对应的组件清单。',404);
+  const evidence={mime:'text/markdown',sha256:list.sha256};
+  const bytes=await readLayeredImageVersionEvidence(service,ref.projectId,evidence);
+  return {restoration,list,bytes,filePath:join(evidenceRoot(service,ref.projectId),evidenceFile(service,evidence))};
+ }
+
+ async function verifiedOriginalListPath(project,ref,restoration,list){
+  const origin=restoration.originalLayout;
+  let path;
+  if(origin){
+   const registered=registeredRestoration(project,ref,origin);
+   const {version}=await readAttachedVersion(origin,registered);
+   if(!sameList({id:version.listEntryId,version:version.listVersion,sha256:version.list?.sha256},list))return null;
+   path=version.list.path;
+  }else if(restoration.source?.versionId){
+   const original=await observations.download({projectId:ref.projectId,pageId:ref.pageId,
+    sourceVersionId:restoration.source.versionId,componentRevision:list.id});
+   if(original.archived)return null;
+   path=original.filePath;
+  }
+  if(!path)return null;
+  const registered=localPath(service,path),actual=await realpath(registered);
+  if(relative(registered,actual)||digest(await readSource(service,actual,textLimit,dirname(actual)))!==list.sha256)return null;
+  return actual;
+ }
+
  return {decorateCanvas,adopt,asset,image,save,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
   const {project,page,node}=await versionContext(ref);
   const saved=await readSnapshot(ref);
@@ -699,12 +757,20 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    return readOriginalRestorationList(originalLayout,list,{readList:attachedListFallback(project.id,attached,registered)});
   }
   const record=saved??await snapshotFor(project,page,ref,node);
-  const adoption=storedGraph(page).adoptions?.find(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId);
-  const restoration=await resolvedRestoration(project,ref,record,adoption);
-  const {list}=restoration??{};
-  if(!list)throw error(restoration?.missingList||restoration?.originalLayout?
-   '此分层保存版的原组件清单待核对。找回原清单后，请重新备份并恢复工程。':'此分层保存版没有对应的组件清单。',404);
-  return readLayeredImageVersionEvidence(service,ref.projectId,{mime:'text/markdown',sha256:list.sha256});
+  return (await verifiedComponentList(project,page,ref,record)).bytes;
+ },async componentListFolder(ref){
+  const {project,page,node}=await versionContext(ref);
+  const adoption=imageVersionAdoption(page);
+  if(adoption?.kind!=='layered'||adoption.nodeId!==ref.nodeId||adoption.versionId!==ref.versionId)
+   throw error('请从当前采用的分层保存版打开组件清单文件夹。');
+  const record=await snapshotFor(project,page,ref,node);
+  const {restoration,list,filePath}=await verifiedComponentList(project,page,ref,record);
+  const original=await verifiedOriginalListPath(project,ref,restoration,list).catch(cause=>{
+   if(cause.code==='ENOENT'||cause.code==='ENOTDIR'||cause.status>=400&&cause.status<500)return null;
+   throw cause;
+  });
+  const path=original??await realpath(filePath);
+  return {directory:dirname(path),fileName:basename(path),archived:!original};
  },async previewInfo(ref){
   requireRef(ref);
   await service.readCanvasProject(ref.projectId);

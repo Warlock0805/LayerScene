@@ -6,10 +6,11 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { startTestServer } from '../../test-support/test-server.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createEditorServer } from '../../src/editor/server.js';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { createQueueTransport } from '../../src/bridge/queue-transport.js';
+import { matchesVisualSourcePage } from '../../src/editor/visual-preservation.js';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const input={width:512,height:512,functions:'奖励展示；一个完整背景、一块带圆孔木牌；普通文字奖励展示、领取、100',visualRequirements:'暖色、木质、休闲游戏'};
 const permission={scope:'当前奖励展示页面的一份整体视觉稿',maxCalls:1,stopCondition:'取得一份返回后停止；失败或未知停止核对',actor:'user',purpose:'validation',authorizationEvidence:'受控测试用户授权；非真实生图证据'};
@@ -82,9 +83,182 @@ test('新整体视觉稿冻结六项保留要求，实际审核失败或待核�
  const savedStyle=await f.call(f.base+'/save-style',{operationId:'pass-before-recheck',pageId:p.pages[0].id,candidateId:c.id,name:'已审核视觉方向',rules:{palette:'蓝色',shape:'方形',material:'纸张'}});assert.equal(savedStyle.status,200);
  await f.call(f.base+'/review-visual',review('failed'));
  const style=await f.call(f.base+'/save-style',{operationId:'reject-failed-style',pageId:p.pages[0].id,candidateId:c.id,name:'待修订视觉方向',rules:{palette:'蓝色',shape:'方形',material:'纸张'}});assert.equal(style.status,409);assert.match(style.value.error,/保留要求未通过/);
- const styles=await f.call(f.base+'/saved-styles');assert.equal(styles.value.styles[0].available,false);
+ const {style:originalStyle}=savedStyle.value;
+ const styles=await f.call(f.base+'/saved-styles');assert.equal(styles.status,200);
+ const publishedStyle=styles.value.styles.find(item=>item.id===originalStyle.id);
+ assert.equal(publishedStyle?.available,true);
+ assert.equal(publishedStyle.digest,originalStyle.digest);
+ const reference=await fetch(f.origin+'/api/global-styles/'+originalStyle.id+'/image?referenceId='+originalStyle.previewReferenceId,
+  {headers:{'X-LayerScene-Token':f.token}});
+ assert.equal(reference.status,200);
+ assert.deepEqual(Buffer.from(await reference.arrayBuffer()),returnedImage.png);
+ const other=await f.call('/api/projects',{name:'沿用已保存风格的新工程',width:512,height:512});
+ assert.equal(other.status,201);
+ const use=await f.call('/api/projects/'+other.value.id+'/visual-input',{...input,savedStyleId:originalStyle.id});
+ assert.equal(use.status,200,JSON.stringify(use.value));
+ assert.equal(use.value.visualDrafts.input.savedStyle.libraryDigest,originalStyle.digest);
  const chosen=p.referencePlanning.references.find(r=>r.id===p.visualDrafts.selection.referenceId),placed=await f.call(f.base+'/place-page-source',{pageId:p.pages[0].id,referenceId:chosen.id,sourceSha256:chosen.sha256});assert.equal(placed.status,409);assert.match(placed.value.error,/保留要求未通过/);
  const fake=await f.call(f.base+'/review-visual',{...review('pass'),actor:'agent-validation'});assert.equal(fake.status,409);
+});
+
+async function removeCanvasCandidate(f,pageId,candidateId){
+ const route=f.base+'/pages/'+pageId+'/image-version-canvas',result=await f.call(route);
+ const node=result.value.nodes.find(item=>item.id===candidateId);
+ assert.ok(node);
+ const target={nodeId:node.id,versionId:node.versionId},path=route+'/delete-node';
+ const check=await f.call(path+'?'+new URLSearchParams(target));
+ assert.equal(check.status,200,JSON.stringify(check.value));
+ assert.equal(check.value.reason,null);
+ const removed=await f.call(path,{...target,revision:check.value.revision});
+ assert.equal(removed.status,200,JSON.stringify(removed.value));
+ assert.ok(!(await f.call(route)).value.nodes.some(item=>item.id===candidateId));
+}
+
+test('删除整图候选后，旧结果隐藏该稿并拒绝新审核和保存风格，撤销后恢复入口',async t=>{
+ const f=await fixture(t),context=await authorized(f),{envelope}=await submit(f,context,'deleted-visual-candidate');
+ await claim(f,envelope);await callback(f,envelope,'completed',(await returned(f,envelope)).result);
+ const {pageId}=context,{value:project}=await f.call(f.base),[candidate]=project.visualDrafts.candidates;
+ const review=comparisonReview(candidate),save={pageId,candidateId:candidate.id,fromResult:true,operationId:randomUUID(),
+  name:'已审核的独立风格',rules:{palette:'青色',shape:'圆角',material:'纸质'}};
+ assert.equal((await f.call(f.base+'/review-visual',review)).status,200);
+ const published=await f.call(f.base+'/save-style',save);
+ assert.equal(published.status,200,JSON.stringify(published.value));
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ async function openResults(){
+  const page=await openEditorPage({origin:f.origin,projectId:f.project.id});
+  t.after(()=>page.dispose());
+  await page.click('#visual-button');
+  return page.$('#visual-choice').children.map(option=>option.value);
+ }
+ assert.ok((await openResults()).includes(candidate.id));
+ await removeCanvasCandidate(f,pageId,candidate.id);
+ await t.test('旧结果列表过滤已删除节点',async()=>{
+  assert.ok(!(await openResults()).includes(candidate.id));
+ });
+ await t.test('删除后拒绝新风格，但原保存请求仍可核对',async()=>{
+  const replay=await f.call(f.base+'/save-style',save);
+  assert.equal(replay.status,200);
+  assert.equal(replay.value.style.id,published.value.style.id);
+  const blocked=await f.call(f.base+'/save-style',{...save,operationId:randomUUID(),name:'删除后的新风格'});
+  assert.equal(blocked.status,409,blocked.value.error);
+  assert.match(blocked.value.error,/删除.*恢复/);
+ });
+ await t.test('旧审核请求不能写入已删除节点',async()=>{
+  const blocked=await f.call(f.base+'/review-visual',review);
+  assert.equal(blocked.status,409,blocked.value.error);
+  assert.match(blocked.value.error,/删除.*恢复/);
+ });
+ await t.test('旧候选恢复输入命令不能覆盖当前需求',async()=>{
+  const current=(await f.call(f.base)).value.visualDrafts;
+  const blocked=await f.call(f.base+'/restore-visual-input',{pageId,candidateId:candidate.id});
+  assert.equal(blocked.status,409,blocked.value.error);
+  assert.match(blocked.value.error,/删除.*恢复/);
+  assert.deepEqual((await f.call(f.base)).value.visualDrafts,current);
+ });
+ const undo=await f.call(f.base+'/undo',{});
+ assert.equal(undo.status,200,JSON.stringify(undo.value));
+ assert.ok((await openResults()).includes(candidate.id));
+ assert.equal((await f.call(f.base+'/review-visual',review)).status,200);
+ assert.equal((await f.call(f.base+'/save-style',{...save,operationId:randomUUID(),name:'恢复后的风格'})).status,200);
+});
+
+async function createIndependentCanvasCandidate(f,pageId,sourceId,png){
+ const route=f.base+'/pages/'+pageId+'/image-edits',target={nodeId:sourceId,versionId:sourceId};
+ const {value:preview}=await f.call(route+'/preview?'+new URLSearchParams(target));
+ const attemptId=randomUUID(),requestId=randomUUID(),resultPath=join(f.root,'独立图版.png');
+ await writeFile(resultPath,png);
+ assert.equal((await f.call(route,{...target,requestId,sha256:preview.sha256,instructions:'原图的另一个独立分支',callLimit:1})).status,200);
+ assert.equal((await f.call(route+'/'+requestId+'/begin',{attemptId})).status,200);
+ const independent=await f.call(route+'/'+requestId+'/sync',{attemptId,status:'completed',resultPath});
+ assert.equal(independent.status,200,JSON.stringify(independent.value));
+ return independent.value.attempts[0].result.nodeId;
+}
+
+test('删除无关图版后仍能审核同页候选，真实源图层变化仍需重新核对',async t=>{
+ const f=await fixture(t),pageId=f.project.pages[0].id;
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const original=await f.call(f.base+'/references',{pageId,name:'审核原图.png',role:'structure',canvasAction:'replace',png:png.toString('base64')});
+ assert.equal(original.status,200,JSON.stringify(original.value));
+ const reference=(await f.call(f.base)).value.referencePlanning.references[0];
+ const unrelatedId=await createIndependentCanvasCandidate(f,pageId,reference.id,png);
+ const prepared=await f.call(f.base+'/visual-input',{...input,pageId,structureReferenceId:reference.id});
+ assert.equal(prepared.status,200,JSON.stringify(prepared.value));
+ const {digest:inputDigest}=prepared.value.visualDrafts.input;
+ const approval=await f.call(f.base+'/approve-visual',{...permission,inputDigest,authorizationSource:'prior-chat-approval'});
+ assert.equal(approval.status,200,JSON.stringify(approval.value));
+ const {id:approvalId}=approval.value.visualDrafts.approvals.at(-1);
+ const {envelope}=await submit(f,{projectId:f.project.id,pageId,inputDigest,approvalId},'unrelated-visual-deletion');
+ await claim(f,envelope);await callback(f,envelope,'completed',(await returned(f,envelope)).result);
+ const {value:before}=await f.call(f.base);
+ const candidate=before.visualDrafts.candidates.find(item=>item.attemptId===envelope.context.attemptId);
+ const review=comparisonReview(candidate);
+ assert.equal((await f.call(f.base+'/review-visual',review)).status,200);
+ await removeCanvasCandidate(f,pageId,unrelatedId);
+ const reviewed=await f.call(f.base+'/review-visual',review);
+ assert.equal(reviewed.status,200,reviewed.value.error);
+ const frozen=reviewed.value.visualDrafts.attempts.find(item=>item.id===candidate.attemptId);
+ assert.deepEqual(frozen.context.input.preservation,envelope.context.input.preservation);
+ assert.equal((await f.call(f.base+'/text',{pageId,content:'真实页面编辑'})).status,200);
+ const changed=await f.call(f.base+'/review-visual',review);
+ assert.equal(changed.status,409,JSON.stringify(changed.value));
+ assert.match(changed.value.error,/源图层|页面版本/);
+});
+
+test('已冻结的旧全页摘要可跨节点删除和恢复核对，页面内容与历史摘要仍需一致',()=>{
+ const page={id:randomUUID(),width:512,height:512,instances:[]};
+ const snapshot={...page,deletedImageVersionNodes:[randomUUID()]};
+ const frozen={digest:hash(JSON.stringify(snapshot)),snapshot};
+ assert.ok(matchesVisualSourcePage(page,frozen));
+ assert.ok(matchesVisualSourcePage({...page,deletedImageVersionNodes:[randomUUID()]},frozen));
+ assert.ok(!matchesVisualSourcePage({...page,width:640},frozen));
+ assert.ok(!matchesVisualSourcePage(page,{...frozen,snapshot:{...snapshot,deletedImageVersionNodes:[]}}));
+});
+
+test('删除独立审核稿后旧入口隐藏实际合成图，画布原返回仍可查看',async t=>{
+ const f=await fixture(t),pageId=f.project.pages[0].id,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const reference=(await f.call(f.base+'/references',{name:'审核分支原图.png',role:'structure',png:png.toString('base64')})).value.referencePlanning.references[0];
+ const prepared=await f.call(f.base+'/visual-input',{...input,structureReferenceId:reference.id,
+  creationControls:{style:'preserve',layout:'preserve'},detailTarget:{kind:'region',description:'只调整边框',region:{x:20,y:30,width:70,height:40}}});
+ assert.equal(prepared.status,200,prepared.value.error);
+ const {digest:inputDigest}=prepared.value.visualDrafts.input;
+ const approval=await f.call(f.base+'/approve-visual',{...permission,inputDigest});
+ assert.equal(approval.status,200,approval.value.error);
+ const first=await submit(f,{projectId:f.project.id,pageId,inputDigest,approvalId:approval.value.visualDrafts.approvals.at(-1).id},'composition-node-delete');
+ await claim(f,first.envelope);await callback(f,first.envelope,'completed',(await returned(f,first.envelope)).result);
+ const candidateId=first.envelope.context.attemptId,{value:snapshot}=await f.call(f.base+'/prepare-visual-composition',{candidateId});
+ const composedBytes=pngWithDistinctDigest(png);
+ const composed=await f.call(f.base+'/finish-visual-composition',{candidateId,inputDigest,snapshotDigest:snapshot.snapshotDigest,png:composedBytes.toString('base64')});
+ assert.equal(composed.status,200,composed.value.error);
+ const candidate=composed.value.visualDrafts.candidates.find(item=>item.id===candidateId),review=comparisonReview(candidate);
+ async function approveCandidate(value){
+  assert.equal((await f.call(f.base+'/review-visual',comparisonReview(value))).status,200);
+  const result=await f.call(f.base+'/select-visual',{pageId,candidateId:value.id,inputDigest:value.inputDigest,actor:'user',confirmationEvidence:'明确确认实际审核图'});
+  assert.equal(result.status,200,result.value.error);
+  return result.value.visualDrafts.selection;
+ }
+ const {referenceId}=await approveCandidate(candidate);
+ const next=await submit(f,await authorized(f),'composition-node-delete-next');
+ await claim(f,next.envelope);await callback(f,next.envelope,'completed',(await returned(f,next.envelope)).result);
+ const second=(await f.call(f.base)).value.visualDrafts.candidates.find(item=>item.attemptId===next.envelope.context.attemptId);
+ await approveCandidate(second);
+ const graph=f.base+'/pages/'+pageId+'/image-version-canvas';
+ assert.equal((await f.call(graph)).value.nodes.find(node=>node.id===referenceId).preview.sha256,hash(composedBytes));
+ await removeCanvasCandidate(f,pageId,referenceId);
+ assert.equal((await f.call(graph)).value.nodes.find(node=>node.id===candidateId).preview.sha256,hash(png));
+ const {openEditorPage}=await import('../../test-support/editor-page.js'),ui=await openEditorPage({origin:f.origin,projectId:f.project.id});
+ t.after(()=>ui.dispose());
+ await ui.click('#visual-button');
+ assert.ok(!ui.$('#visual-choice').children.some(option=>option.value===candidateId));
+ assert.ok(ui.$('#visual-choice').children.some(option=>option.value===second.id));
+ assert.equal((await f.call(f.base+'/review-visual',review)).status,409);
+ const save={pageId,candidateId,fromResult:true,operationId:randomUUID(),name:'合成审核稿风格',
+  rules:{palette:'青色',shape:'圆角',material:'纸质'}};
+ assert.equal((await f.call(f.base+'/save-style',save)).status,409);
+ assert.equal((await f.call(f.base+'/undo',{})).status,200);
+ assert.equal((await f.call(f.base+'/review-visual',review)).status,200);
+ const saved=await f.call(f.base+'/save-style',save);
+ assert.equal(saved.status,200,saved.value.error);
+ assert.equal(saved.value.style.source.sourceSha256,hash(composedBytes));
 });
 
 test('核对视觉稿素材期间撤销其他界面的编辑后，审核和采用须重新确认',async t=>{
@@ -154,20 +328,28 @@ test('圈选细节冻结原图像素区域及外围保留要求，候选保留�
  const invalid=await f.call(f.base+'/visual-input',{...input,structureReferenceId:reference.id,detailTarget:{...detail,region:{x:150,y:30,width:70,height:40}}});assert.equal(invalid.status,400);assert.match(invalid.value.error,/区域.*原图/);
 });
 
-test('组合文件写入期间撤销后，可用同一快照重试并保留已发布文件',async t=>{
+function pngWithDistinctDigest(png){
+ // 只在 IEND 前插入合法 tEXt 块，保留原像素与尺寸。
+ const textChunk=Buffer.from('0000001174455874436f6d6d656e7400616c7465726e617465bb7a5800','hex');
+ return Buffer.concat([png.subarray(0,-12),textChunk,png.subarray(-12)]);
+}
+
+test('组合快照建立后删除无关节点，撤销其他界面编辑后仍可按原快照重试',async t=>{
  const f=await fixture(t),png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const reference=(await f.call(f.base+'/references',{name:'组合原图.png',role:'structure',png:png.toString('base64')})).value.referencePlanning.references[0];
+ const unrelatedId=await createIndependentCanvasCandidate(f,f.project.pages[0].id,reference.id,png);
  const saved=(await f.call(f.base+'/visual-input',{...input,structureReferenceId:reference.id,creationControls:{style:'preserve',layout:'preserve'},detailTarget:{kind:'region',description:'只调整边框',region:{x:20,y:30,width:70,height:40}}})).value;
  const inputDigest=saved.visualDrafts.input.digest;
  const approved=(await f.call(f.base+'/approve-visual',{...permission,inputDigest})).value;
  const context={projectId:f.project.id,pageId:saved.pages[0].id,inputDigest,approvalId:approved.visualDrafts.approvals[0].id};
  const request=await submit(f,context,'composition-during-undo');
  await claim(f,request.envelope);await callback(f,request.envelope,'completed',(await returned(f,request.envelope)).result);
- const candidate=(await f.call(f.base)).value.visualDrafts.candidates[0],candidateId=candidate.id;
+ const candidate=(await f.call(f.base)).value.visualDrafts.candidates.find(item=>item.attemptId===request.envelope.context.attemptId),candidateId=candidate.id;
  const otherPage=(await f.call(f.base+'/pages',{operationId:'another-page',name:'另一个界面',width:512,height:512})).value.pages[1].id;
- await f.call(f.base+'/text',{pageId:otherPage,content:'待撤销文字'});
  const prepared=await f.call(f.base+'/prepare-visual-composition',{candidateId});
  assert.equal(prepared.status,200,JSON.stringify(prepared.value));
+ await removeCanvasCandidate(f,context.pageId,unrelatedId);
+ await f.call(f.base+'/text',{pageId:otherPage,content:'待撤销文字'});
  const finish=bytes=>f.call(f.base+'/finish-visual-composition',{candidateId,inputDigest,snapshotDigest:prepared.value.snapshotDigest,png:bytes.toString('base64')});
  let release,arrive,undo,conflict;
  const gate=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r),originalWrite=fs.writeFile;
@@ -186,20 +368,18 @@ test('组合文件写入期间撤销后，可用同一快照重试并保留已�
  assert.equal(undo.status,200);
  assert.deepEqual(undo.value.pages[1].instances,[]);
  assert.equal(conflict.status,409,JSON.stringify(conflict.value));
- assert.equal((await f.call(f.base)).value.visualDrafts.candidates[0].effective,undefined);
+ assert.equal((await f.call(f.base)).value.visualDrafts.candidates.find(item=>item.id===candidateId).effective,undefined);
  assert.deepEqual((await fs.readdir(dirname(candidate.path))).filter(name=>name.startsWith('composite-')),[]);
- // 只在 IEND 前插入合法 tEXt 块，保留原像素与尺寸。
- const textChunk=Buffer.from('0000001174455874436f6d6d656e7400616c7465726e617465bb7a5800','hex');
- const alternate=Buffer.concat([png.subarray(0,-12),textChunk,png.subarray(-12)]);
+ const alternate=pngWithDistinctDigest(png);
  const retried=await finish(alternate);
  assert.equal(retried.status,200,JSON.stringify(retried.value));
- const effective=retried.value.visualDrafts.candidates[0].effective;
+ const effective=retried.value.visualDrafts.candidates.find(item=>item.id===candidateId).effective;
  assert.equal(effective.sha256,hash(alternate));
  assert.deepEqual(await readFile(effective.path),alternate);
  assert.equal((await finish(alternate)).status,200);
  assert.equal((await finish(png)).status,409);
  assert.deepEqual(await readFile(effective.path),alternate);
- assert.equal((await f.call(f.base+'/open',{})).value.visualDrafts.candidates[0].effective.sha256,hash(alternate));
+ assert.equal((await f.call(f.base+'/open',{})).value.visualDrafts.candidates.find(item=>item.id===candidateId).effective.sha256,hash(alternate));
 });
 
 test('文字细节以本页候选为源版本，等待期间新目标得到保护且历史原输入完整恢复',async t=>{
@@ -925,7 +1105,13 @@ test('截图仅改布局时从源图保留风格，冻结独立控制并经候�
  assert.equal(saved.status,200);p=saved.value;assert.deepEqual(p.visualDrafts.input.creationControls,creationControls);
  p=(await f.call(f.base+'/approve-visual',{...permission,inputDigest:p.visualDrafts.input.digest})).value;
  const request=await submit(f,{projectId:p.id,pageId:p.pages[0].id,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id});assert.equal(request.result.status,202);
- const e=request.envelope;assert.deepEqual(e.context.input.creationControls,creationControls);assert.match(e.context.parameters.prompt,/风格控制：保留/);assert.match(e.context.parameters.prompt,/布局控制：修改/);assert.match(e.context.parameters.prompt,/奖励图标位于面板左侧/);assert.doesNotMatch(e.context.parameters.prompt,/结构参考（保留实际原图的功能、内容、组织与已确认布局）/);
+ const e=request.envelope,{prompt}=e.context.parameters;
+ assert.deepEqual(e.context.input.creationControls,creationControls);
+ assert.match(prompt,/^风格控制：保留/m);
+ const layoutControl=prompt.split('\n').find(line=>line.startsWith('布局控制：'));
+ assert.ok(layoutControl?.includes(creationControls.layoutRequirements));
+ assert.doesNotMatch(layoutControl,/^布局控制：保留/);
+ assert.doesNotMatch(prompt,/结构参考（保留实际原图的功能、内容、组织与已确认布局）/);
  assert.deepEqual(e.context.parameters.referenced_image_paths,[ref.path]);await claim(f,e);await callback(f,e,'completed',(await returned(f,e)).result);
  p=(await f.call(f.base+'/open',{})).value;const c=p.visualDrafts.candidates[0];assert.equal(c.parentVersionId,null);
  const adopted=await f.call(f.base+'/select-visual',{candidateId:c.id,review:comparisonReview(c),inputDigest:p.visualDrafts.input.digest,actor:'user',confirmationEvidence:'比较布局候选后采用'});assert.equal(adopted.status,200);

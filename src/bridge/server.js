@@ -123,7 +123,8 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     scheduleResponseWait(record);
   }
   function finish(r, status, patch = {}) {
-    if (terminal(r)) return;
+    if(terminal(r))return;
+    if(r.context?.kind==='archived-visual-review'&&(requests.get(r.requestId)!==r||status==='failed'&&r.pendingReturn))return;
     const reviewed=patch.application?.unknownReconciled,unknownReconciled=reviewed&&!r.reconciledUnknown?.appliedAt&&reviewed.reviewOperationId===r.reconciledUnknown?.reviewOperationId&&reviewed.attemptId===r.reconciledUnknown?.attemptId;
     const firstExecutionStart=patch.application?.status==='execution-started'&&r.lastConfirmedStatus!=='running';
     const firstVisualArchive=r.context?.kind==='visual-draft'&&patch.application?.status==='awaiting-canvas-review'&&r.responseWait?.phase!=='visual-review';
@@ -201,12 +202,13 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     if (!input || (!resolveTarget&&input.targetThreadId !== threadId)) throw bad(409, '提交目标与绑定聊天不匹配。');
     if (!/^[a-zA-Z0-9_-]{1,100}$/.test(input.requestId ?? '') || !nonempty(input.text)) throw bad(400, '请填写有效的请求标识和文字。');
     const prior = await loadRequest(input.requestId);
+    const replacingArchivedReview=prior?.context?.kind==='archived-visual-review';
     if (prior) {
       if (!matchingInput(prior,input)) throw bad(409, '此请求标识已经用于其他内容或目标。');
       if (prior.persisting) await prior.persisting;
       if (saveRequest && prior.persistenceError) throw bad(503, prior.persistenceError);
       if(!resumePreparedRequest||!await resumePreparedRequest(view(prior),{...input,targetThreadId:prior.targetThreadId}))return requestView(prior);
-      requests.delete(prior.requestId);
+      if(!replacingArchivedReview)requests.delete(prior.requestId);
     }
     let target,prepared,phase='resolve-target';
     try{
@@ -219,12 +221,13 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       preDispatchRejections.set(error,{protocol:'bridge-pre-dispatch-rejection-v1',requestId:input.requestId,inputSha256:digest(JSON.stringify({text:input.text,context:input.context})),phase,rejectedAt:new Date().toISOString()});throw error;
     }
     const concurrent = requests.get(input.requestId);
-    if (concurrent) {
+    if (concurrent&&(!replacingArchivedReview||concurrent!==prior)) {
       if (!matchingInput(concurrent,input)) throw bad(409, '此请求标识已经用于其他内容或目标。');
       if (concurrent.persisting) await concurrent.persisting;
       if (saveRequest && concurrent.persistenceError) throw bad(503, concurrent.persistenceError);
       return requestView(concurrent);
     }
+    if(replacingArchivedReview&&(prior.processing||prior.pendingReturn||!['failed','unknown'].includes(prior.status)))return requestView(prior);
     const now = new Date().toISOString();
     const record = { ...(prior?view(prior):{}), requestId: input.requestId, ...target, text: input.text, status: 'submitting', revision: prior?prior.revision+1:1, lastConfirmedStatus: 'submitting', response: null, error: null, createdAt: prior?.createdAt??now, updatedAt: now, token: secret() };
     Object.assign(record, prepared, input.context === undefined ? {} : { inputContext: input.context });
@@ -232,9 +235,11 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     if(timing)record.directHandoffTiming=timing;
     if(record.context?.kind==='archived-visual-review')record.responseWait={status:'waiting',expiresAt:new Date(Date.now()+timeoutMs).toISOString()};
     const handoffExpiresAt=Date.parse(record.createdAt)+(record.directHandoffTiming?.receiveMs??directHandoffInitialMs);
+    if(replacingArchivedReview)clearResponseTimer(prior);
     requests.set(record.requestId, record);
     if (saveRequest) {
-      record.persisting = Promise.resolve().then(() => saveRequest(structuredClone(view(record)), record.token));
+      record.persisting = Promise.resolve(replacingArchivedReview?prior.persisting:undefined)
+       .then(() => saveRequest(structuredClone(view(record)), record.token));
       try { await record.persisting; }
       catch { requests.delete(record.requestId); throw bad(503, '请求记录保存失败，尚未提交至聊天。'); }
     }
@@ -494,6 +499,10 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
         await settleVisualWait(record);
         // 视觉等待核对会让出执行权。失败报告和图片许可必须读取彼此提交后的记录。
         if(record.context?.kind==='visual-draft')while(record.processing)await record.processing.catch(()=>{});
+        if(record.context?.kind==='archived-visual-review'){
+          if(requests.get(id)!==record)throw bad(409,'补审已重新提交，请沿当前请求回写。');
+          if(record.pendingReturn&&event.status!=='completed')throw bad(409,'已收到补审回执，请先补存原回执。');
+        }
         const wait=record.responseWait;
         if(wait?.directHandoff&&!record.execution?.startedAt&&!terminal(record)){
           if(wait.status==='waiting'&&!(Date.now()<Date.parse(wait.expiresAt))){
@@ -537,6 +546,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
           const sameFailure = event.status === 'failed' && record.status === 'failed' && event.error === record.error;
           if (['queued', 'running'].includes(event.status) || sameCompletion || sameFailure) {
             if (record.persisting) await record.persisting;
+            if(sameCompletion&&record.context?.kind==='archived-visual-review'&&record.persistenceError)await retryReturn(id);
             if (saveRequest && record.persistenceError) throw bad(503, record.persistenceError);
             return send(200, replayView(record));
           }

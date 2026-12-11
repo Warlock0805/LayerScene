@@ -1,0 +1,17 @@
+{
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+  "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+  "sourceNodeId": "928f1132-afda-8149-6f54-c34557a515e1",
+  "sourceVersionId": "928f1132-afda-8149-6f54-c34557a515e1",
+  "componentRevision": "cf859fbf-8292-4233-806e-03153097dd07",
+  "artifactSha256": "3a0f78f2860ae4c5b889ee8e6ad0616f8e64b12fad899b43b9e2cc798b482bab",
+  "listSha256": "6154466780bfe3c330c4d9c22863e3527da88fa54ea7e6e5be5daa9296748171",
+  "nodeId": "aab96e0b-d6d9-4daa-80f0-13c2e48a62a2",
+  "versionId": "0be47629-694d-46ad-8134-1270dfa05571",
+  "adoptedId": "928f1132-afda-8149-6f54-c34557a515e1",
+  "layerNames": [
+    "签到底板",
+    "每日签到"
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+  "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+  "originalId": "44cba2a2-8de2-4fe9-bc6a-09c4b13f20db",
+  "sourceFile": "live-05-source.png",
+  "sourceSha256": "bf1d5342905ab1187149db787325419ec40f649343cb52f444429fce504746da",
+  "outputs": [
+    {
+      "requestId": "1c9bf06d-944b-4f8d-9d99-ca7ccada9c48",
+      "nodeId": "4a13178c-36aa-86dc-121b-e7c0f31eaa07",
+      "versionId": "4a13178c-36aa-86dc-121b-e7c0f31eaa07",
+      "region": {
+        "x": 100,
+        "y": 75,
+        "width": 80,
+        "height": 60
+      },
+      "file": "live-05-region-0.png",
+      "sha256": "9db9d02a881839b69a02741afea05f3f04e34b8e4b1436335267c7c7c83df046",
+      "rawSha256": "58bd8a5291f7964e9813df606e4c03b902792dab470ce173ee3600bd3764d5d9"
+    },
+    {
+      "requestId": "1232cfbe-0e2c-4bc6-8de3-7a14e1dbddeb",
+      "nodeId": "ed95922f-b3a1-f6e4-1e87-d592d8966a25",
+      "versionId": "ed95922f-b3a1-f6e4-1e87-d592d8966a25",
+      "region": {
+        "x": 260,
+        "y": 165,
+        "width": 96,
+        "height": 72
+      },
+      "file": "live-05-region-1.png",
+      "sha256": "f90004ae4d8d41e6f59ad5ef0c43b3684f638031e4415f433a0c92fb9850495c",
+      "rawSha256": "838efb7eec0d7bc654b015c97afa916ff60b6733bdd19ec156488dd549a2f73b"
+    }
+  ],
+  "successorInputSha256": "9db9d02a881839b69a02741afea05f3f04e34b8e4b1436335267c7c7c83df046"
+}

@@ -50,7 +50,7 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,onResty
    const rangeControls=folderRanges.hidden?[]:[folderHistory];
    const relocationControls=relocation.hidden?[]:[relocateToggle,...(relocateFields.hidden?[]:[relocateDirectory,relocatePreview,...relocateItems.querySelectorAll('button'),relocateConfirm])];
    const pendingControls=pendingSection.hidden?[]:[...pendingItems.querySelectorAll('input'),...pendingItems.querySelectorAll('button'),includeSelected];
-   const controls=[...sourceControls,...(confirmRecurse.hidden?[]:[confirmRecursive]),...rangeControls,...relocationControls,directory,...items.querySelectorAll('input'),...items.querySelectorAll('button'),...pendingControls,...exports.controls(),closeButton,...resultActions]
+   const controls=[closeButton,...sourceControls,...(confirmRecurse.hidden?[]:[confirmRecursive]),...rangeControls,...relocationControls,directory,...items.querySelectorAll('input'),...items.querySelectorAll('button'),...pendingControls,...exports.controls(),...resultActions]
     .filter(control=>!control.disabled&&!control.hidden&&(control!==directory||!directoryLabel.hidden));
    if(controls.length===0||event.shiftKey&&document.activeElement===controls[0]||!event.shiftKey&&document.activeElement===controls.at(-1)){
     event.preventDefault();(event.shiftKey?controls.at(-1):controls[0])?.focus();

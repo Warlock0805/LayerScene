@@ -1,4 +1,4 @@
-import {visualPageState,visualVersionNumber} from './page-state.js';
+import {visualPageState,visualVersionNumber,isVisualCandidateRemoved} from './page-state.js';
 
 const canvasRestyleStatusLabels={pending:'准备中',prompt_ready:'提示词就绪',generating:'等待原调用结果',submitted:'等待原调用结果',returned:'候选待审',
   reviewed:'候选已审查',components_pending:'等待组件记录或正式晋级',accepted:'正式视觉稿',needs_repair:'需返修',blocked:'受阻',
@@ -27,7 +27,7 @@ export function initCanvasRestyleCandidates({root,api,getTarget,acceptProject,on
   root.hidden=false;
   const {project,page}=target,key=`${project.id}:${page.id}`,state=visualPageState(project,page.id);
   const requests=(state.canvasRestyleRequests??[]).filter(request=>request.pageId===page.id);
-  const candidates=state.candidates.filter(candidate=>!project.visualSourceTrash?.includes(candidate.id));
+  const candidates=state.candidates.filter(candidate=>!isVisualCandidateRemoved(project,page,candidate.id));
   if(key!==scope){scope=key;root.open=!!requests.length;feedback.textContent='';fingerprint='';}
   const signature=JSON.stringify([state.selection?.candidateId,requests,candidates]);
   if(signature===fingerprint)return;
@@ -84,7 +84,7 @@ export function initCanvasRestyleBatch({address,api,onPreview,onPage,onSynced}){
  root.onkeydown=event=>{
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(!busy)close();}
   if(event.key==='Tab'){
-   const controls=[...list.querySelectorAll('button'),closeButton,refresh].filter(control=>!control.disabled);
+   const controls=[closeButton,...list.querySelectorAll('button'),refresh].filter(control=>!control.disabled);
    if(event.shiftKey&&document.activeElement===controls[0]||!event.shiftKey&&document.activeElement===controls.at(-1)){
     event.preventDefault();(event.shiftKey?controls.at(-1):controls[0])?.focus();
    }

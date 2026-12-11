@@ -736,9 +736,9 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
      await api(`/api/projects/${scope.projectId}/batch-visual/supplement-review`,{batchId:scope.batchId,reviewId:r.id,itemId:m.itemId,candidateId:candidate.id});
      if(matchesScope(scope)){await refresh();schedule();}
     });
-    control.setAttribute('aria-label',`补审 ${m.name} · 版本 ${m.candidates.indexOf(candidate)+1}`);
+    control.setAttribute('aria-label',`补审 ${m.name} · 版本 ${candidate.versionNumber??m.candidates.indexOf(candidate)+1}`);
     const section=el('div');
-    if(candidate!==current)section.append(el('p',`版本 ${m.candidates.indexOf(candidate)+1} · 图片已保存，独立审核待补`));
+    if(candidate!==current)section.append(el('p',`版本 ${candidate.versionNumber??m.candidates.indexOf(candidate)+1} · 图片已保存，独立审核待补`));
     if(candidate.archivedReviewError)section.append(el('p',candidate.archivedReviewError));
     section.append(control);
     return section;
@@ -785,11 +785,12 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
    }
    if(retry)card.append(retry);
    const choice=el('select',null,'candidate-'+m.itemId);choice.dataset.itemId=m.itemId;const empty=el('option','暂不选用此项');empty.value='';choice.append(empty);
-   const candidateLabel=id=>{const index=(m.candidates??[]).findIndex(c=>c.id===id),candidate=m.candidates?.[index];return candidate?`版本 ${index+1} · ${new Date(candidate.createdAt).toLocaleString()}`:'历史候选';};
+   const candidateLabel=id=>{const index=(m.candidates??[]).findIndex(c=>c.id===id),candidate=m.candidates?.[index];return candidate?`版本 ${candidate.versionNumber??index+1} · ${new Date(candidate.createdAt).toLocaleString()}`:'历史候选';};
    for(const c of m.candidates??[]){const image=el('img');image.src=`/api/projects/${projectId}/visual-images/${c.id}`;image.alt='候选：'+m.name;image.className='batch-visual-preview';card.append(previewThumbnail(image,`${m.name} · ${candidateLabel(c.id)}`,'candidate-'+c.id));source.append(el('p',`${candidateLabel(c.id)} · 候选 ${c.id}`));const o=el('option',candidateLabel(c.id));o.value=c.id;o.disabled=!selectable(r,c);if(o.disabled)o.textContent+=c.canvasReview?.status==='failed'?' · 独立审核未通过':' · 独立审核待确认';choice.append(o);}
    choice.value=Object.hasOwn(selected,m.itemId)?(m.candidates?.some(c=>c.id===selected[m.itemId]&&selectable(r,c))?selected[m.itemId]:''):(savedChoice&&selectable(r,savedChoice)?savedChoice.id:'');choice.onchange=()=>stageCandidate(r,m.itemId,choice.value);
    const view=button('查看与修订本图候选','result-'+m.itemId,()=>viewCandidate(r,m,choice.value||m.candidates.at(-1)?.id)),candidateStatus=el('p',m.candidates?.length?
     (m.candidates.some(c=>selectable(r,c))?'可比较、修订并待选审核通过的候选。':'本图候选须通过独立审核后才能选用。可打开查看审核结果。'):
+    m.hasRemovedCandidates?'候选已从图版移除，可从工程任务核对原请求。':
     ['awaiting-base','blocked','planning'].includes(m.status)?m.error??labels[m.status]:m.status==='scheduled'?'等待叠境派发本图。':m.submittedAt||m.status==='unknown'?'候选尚未保存，可在本图核对原请求。':m.approvalId?'本图已确认范围与预算，可提交生成。':'本图尚未确认范围与预算，且没有已保存候选；请先明确确认并提交。','candidate-status-'+m.itemId);
    view.disabled=!m.candidates?.length;view.setAttribute('aria-describedby',candidateStatus.id);card.append(field('本图待选候选（在总览一次选用）',choice),candidateStatus);
    if(savedChoice)card.append(el('p',`已选用 ${candidateLabel(savedChoice.id)}`));

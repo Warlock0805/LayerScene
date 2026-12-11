@@ -4,7 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {readSource,imageLimit,validId} from './canvas-sources.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {restyleId,saveScreenReview} from './canvas-restyle.js';
-import {visualPageState,visualVersionNumber} from './page-state.js';
+import {visualPageState,visualVersionNumber,isVisualCandidateRemoved} from './page-state.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -21,9 +21,10 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   const describe=({id,sha256})=>({id,sha256,imageUrl:observationUrl(project.id,page.id,id)});
   const source=original?describe(original):null;
   const adopted=page.imageVersionCanvas?.adoptions?.at(-1);
-  const selection=selected&&visual.selection&&(!adopted||adopted.kind==='candidate')?
+  const selection=selected&&visual.selection&&(!adopted||adopted.kind==='candidate')&&
+    ![selected.id,visual.selection.candidateId].some(id=>isVisualCandidateRemoved(project,page,id))?
    {...describe(selected),candidateId:visual.selection.candidateId,confirmedAt:visual.selection.confirmedAt}:null;
-  const candidates=visual.candidates.filter(candidate=>!candidate.screenReview&&!project.visualSourceTrash?.includes(candidate.id)&&
+  const candidates=visual.candidates.filter(candidate=>!candidate.screenReview&&!isVisualCandidateRemoved(project,page,candidate.id)&&
     sources.some(source=>source.id===candidate.id))
    .map(candidate=>({...describe(sources.find(source=>source.id===candidate.id)),local:true,callId:candidate.skill?.callId??null,
     versionNumber:visualVersionNumber(visual.candidates,candidate.id),createdAt:candidate.createdAt??null,
@@ -59,6 +60,8 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
  }
 
  async function state(project,batchId=null){
+  const pagesById=new Map(project.pages.map(page=>[page.id,page]));
+  const removed=(pageId,id)=>isVisualCandidateRemoved(project,pagesById.get(pageId),id);
   const byPage=new Map(project.pages.map(page=>[page.id,describeProjectPage(project,page)]));
   const scopes=[];
   for(const {record,mapping} of await batches(project,batchId)){
@@ -93,7 +96,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
      if(exploration.approval?.source.itemId!==item.id||exploration.approval.source.sha256!==source.sha256)continue;
      for(const candidate of exploration.candidates){
       const id=restyleId([project.id,page.pageId,record.id,candidate.id,candidate.image.sha256]);
-      if(project.visualSourceTrash?.includes(id))continue;
+      if(removed(page.pageId,id))continue;
       const call=exploration.calls.find(call=>call.id===candidate.callId);
       const confirmed=record.sampleStyle.references?.find(reference=>reference.candidateId===candidate.id);
       const request=record.chatExecution?.find(value=>value.kind==='sample'&&value.approvalId===exploration.id);
@@ -119,7 +122,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
       waitingFor:(row.waitingFor??[]).map(base=>({...base,pageId:mapping.find(page=>page.itemId===base.itemId)?.pageId??null}))});
      for(const candidate of row.candidates??[]){
       const id=restyleId([project.id,page.pageId,record.id,run.id,candidate.callId,candidate.sha256]);
-      if(project.visualSourceTrash?.includes(id))continue;
+      if(removed(page.pageId,id))continue;
       page.candidates.push({id,...origin,callId:candidate.callId,sha256:candidate.sha256,createdAt:candidate.createdAt??null,
        imageUrl:candidate.imageUrl,sourceFilePath:candidate.image.path,reason:candidate.issue?.note??candidate.reason??candidate.warning??null,
        status:candidate.canAdopt?'formal':candidate.status==='needs_repair'?'needs_repair':'candidate',referenceSha256:run.originalStyle?.sha256??null,
@@ -131,7 +134,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
     for(const entry of resumed.entries.filter(entry=>entry.kind==='visual'&&entry.itemId===item.id)){
      if(entry.adoption&&page.candidates.some(candidate=>candidate.runId===entry.adoption.runId&&candidate.callId===entry.adoption.callId))continue;
      const id=restyleId([project.id,page.pageId,record.id,entry.id,entry.artifact.sha256]);
-     if(project.visualSourceTrash?.includes(id))continue;
+     if(removed(page.pageId,id))continue;
      page.candidates.push({id,batchId:record.id,itemId:item.id,entryId:entry.id,sourceVersionId:source.id,sourceSha256:source.sha256,
       createdAt:entry.adoption?.createdAt??entry.createdAt??entry.confirmation?.confirmedAt??null,sha256:entry.artifact.sha256,status:entry.status==='adopted'&&!entry.repairPending&&entry.artifact.mime==='image/png'?'formal':'candidate',
       reason:entry.reason??(entry.artifact.mime!=='image/png'?'组件分析使用正式 PNG，请核对原保存版本。':null),
@@ -151,7 +154,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
    const savedVersions=visualPageState(project,page.pageId).candidates;
    const present=new Set(page.candidates.map(candidate=>candidate.id));
    for(const candidate of savedVersions){
-    if(!candidate.screenReview||present.has(candidate.id)||project.visualSourceTrash?.includes(candidate.id)||
+    if(!candidate.screenReview||present.has(candidate.id)||removed(page.pageId,candidate.id)||
        batchId&&candidate.screenReview.batchId!==batchId)continue;
     page.candidates.push({id:candidate.id,sha256:candidate.sha256,createdAt:candidate.createdAt??null,
      imageUrl:observationUrl(project.id,page.pageId,candidate.id),status:'candidate',batchId:candidate.screenReview.batchId});

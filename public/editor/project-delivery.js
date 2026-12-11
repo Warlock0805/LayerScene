@@ -122,9 +122,12 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  async function open({receipt=false,deliveryId,origin=trigger}={}){
   if(!canOpen()||dialog.open)return;
   receiptsOnly=receipt;receiptId=deliveryId;focusBack=origin;planPanel.hidden=receipt;
-  title.textContent=receipt?'当前界面交付回执':'美术与程序交付';
+  title.textContent=receipt?'当前界面交付回执':'工程交付';
+  close.title=receipt?'关闭交付回执':'关闭工程交付';
+  close.setAttribute('aria-label',close.title);
   mode.value='all';
   dialog.showModal();
+  close.focus();
   await load();
  }
  trigger.onclick=()=>open();
@@ -160,7 +163,10 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  };
  directory.oninput=()=>{result.replaceChildren();update();};
  close.onclick=()=>dialog.close();
- dialog.onclose=()=>{turn++;busy=false;focusBack?.focus();};
+ dialog.onclose=()=>{
+  if(dialog.open)return;
+  turn++;busy=false;focusBack?.focus();
+ };
 
  async function pageProof(page,base){
   const {itemId,versionId,reviewDigest,confirmationId}=page;

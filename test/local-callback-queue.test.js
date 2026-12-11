@@ -26,6 +26,35 @@ test('分析、组件与页级收尾的实际队列消息要求领取前检查�
  }
 });
 
+test('独立补审发给原聊天的完成回写示例包含全部真实来源字段',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-archived-review-queue-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const peer=join(root,'peer.mjs'),log=join(root,'received.txt');
+ await writeFile(peer,`import {writeFile} from 'node:fs/promises';
+const [log,command,threadFlag,threadId,messageFlag,message]=process.argv.slice(2);
+if(command!=='queue'||threadFlag!=='--thread'||messageFlag!=='--message')process.exit(3);
+await writeFile(log,message);`);
+ const transport=createQueueTransport({executable:process.execPath,prefixArgs:[peer,log],messageDirectory:join(root,'private')});
+ const envelope={requestId:'archived-review-original',targetThreadId:'00000000-0000-0000-0000-000000000152',
+  text:'只审核原候选',context:{kind:'archived-visual-review'},conversation:{hostId:'local'},
+  callback:{url:'http://127.0.0.1:4325/api/archived-visual-review-codex/callback/archived-review-original',token:'fixture-secret'}};
+ await transport.submit(envelope);
+
+ const pointer=JSON.parse((await readFile(log,'utf8')).split('LAYERSCENE_REQUEST_FILE_JSON\n')[1]);
+ const [instructions,delivered]=(await readFile(pointer.path,'utf8')).split('\nLAYERSCENE_REQUEST_JSON\n');
+ assert.deepEqual(JSON.parse(delivered),envelope);
+ const example=instructions.split('\n').find(line=>line.startsWith('{"requestId":'));
+ assert.ok(example,'补审通知需提供首个完成回写的 JSON 示例');
+ const event=JSON.parse(example);
+ assert.equal(event.status,'completed');
+ assert.equal(typeof event.response,'string');
+ assert.deepEqual(Object.keys(event.source).sort(),['host','interface','responseId']);
+ for(const value of Object.values(event.source))assert.ok(value.trim());
+ assert.deepEqual(event.result.canvasReview,{});
+ assert.match(instructions,/source\.responseId.*原生.*(?:消息|回执).*ID/);
+ assert.match(instructions,/首次.*POST.*source\.host、source\.interface、source\.responseId.*非空/);
+});
+
 test('主聊天队列唤醒只携带原请求领取通知，凭据留在私有消息文件并准确返回排队回执',async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-main-wake-'));t.after(()=>rm(root,{recursive:true,force:true}));const peer=join(root,'peer.mjs'),log=join(root,'received.json');
  await writeFile(peer,`import {writeFile,readFile} from 'node:fs/promises';const args=process.argv.slice(2),message=args.at(-1),pointer=JSON.parse(message.split('LAYERSCENE_REQUEST_FILE_JSON\\n')[1]),full=await readFile(pointer.path,'utf8'),[instructions,json]=full.split('\\nLAYERSCENE_REQUEST_JSON\\n'),envelope=JSON.parse(json);await writeFile(args[0],JSON.stringify({instructions,envelope,commandMessage:message}));process.stdout.write('queued '+envelope.currentSessionClaim.sessionToken);`);
@@ -50,6 +79,8 @@ test('主聊天队列唤醒只携带原请求领取通知，凭据留在私有�
  assert.match(current.instructions,/状态查询 URL.*requestId.*currentSessionClaim\.requestId/);
  assert.match(current.instructions,/领取响应含executionInstructions时.*核对原冻结信封后.*一并转交.*实际委派的临时执行者/);
  assert.doesNotMatch(current.instructions,/operation:"execution-claim"|operation:"claim-dispatch"/);
+ assert.match(current.instructions,/实际开始仅在原业务协议要求时登记/);
+ assert.match(current.instructions,/零图片设计建议.*直接回写完成或失败.*不单独回写开始状态/);
  assert.match(current.commandMessage,/LAYERSCENE_WAKE_CLAIM_CODE\r?\n.*wake-claim-runner.*require_escalated/);
  assert.doesNotMatch(received.commandMessage,/LAYERSCENE_WAKE_CLAIM_CODE/);
  assert.equal(current.commandMessage.includes(envelope.currentSessionClaim.sessionToken),false);assert.equal(JSON.stringify(accepted).includes(envelope.currentSessionClaim.sessionToken),false);
@@ -60,8 +91,9 @@ test('主聊天队列唤醒只携带原请求领取通知，凭据留在私有�
   currentSessionStatus:{url:statusEnvelope.currentSessionStatus.url.replace('role=editing','role=planning')}});
  const visualWake=JSON.parse(await readFile(log,'utf8')).commandMessage;
  assert.match(visualWake,/直接运行下方固定唤醒代码，由脚本核验通知和原信封的摘要及归属/);
- assert.match(visualWake,/直接使用 visualDelegation\.native\.spawn.*立即用 visualDelegation\.native\.followup.*原 task_name/);
- assert.match(visualWake,/无需等待准备回合/);
+ assert.match(visualWake,/直接使用 visualDelegation\.native\.spawn.*收到真实 task_name 后，立即用 visualDelegation\.native\.followup.*原 task_name/);
+ assert.match(visualWake,/确认任务已投递给实际执行者后，立即简短回复并结束回合.*不要调用 wait_agent/);
+ assert.match(visualWake,/创建执行者的回执只表示准备完成/);
  assert.match(visualWake,/没有上述两个原生协作工具时，原样执行一次 visualDelegation\.code/);
  const preflight={...statusEnvelope,requestId:'wake-probe-new-check',visualPreflight:{visualRequestId:'new-visual-request',expiresAt:Date.parse('2026-11-24T09:08:00.000Z')},
   currentSessionClaim:{...statusEnvelope.currentSessionClaim,requestId:'probe-new-check'},

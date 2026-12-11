@@ -30,6 +30,7 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
  function close(){turn++;root.replaceChildren();}
  async function open({versionId,confirmationId,announcement}={}){
   const currentTurn=++turn,project=getProject(),page=getPage();
+  if(!project||!page)return;
   const current=()=>turn===currentTurn&&getProject()?.id===project.id&&getPage()?.id===page.id;
   const route='/api/projects/'+project.id+'/pages/'+page.id+'/restoration';
   const feedback=element('p',announcement??'正在读取界面保存版次…');
@@ -42,11 +43,12 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
   root.replaceChildren(feedback);
   try{
    const state=await request(route);
+   if(!current())return;
    const selectedId=versionId??state.currentVersionId,isCurrent=selectedId===state.currentVersionId;
    const snapshot=await snapshotFor(selectedId);
    if(!current())return;
    if(!announcement)report(state.needsSave?'请先保存当前编辑，再确认还原与适配。':
-    isCurrent?state.dependencies[0]??(state.adaptation.status==='confirmed'?'当前保存版的还原与适配已确认。':'请在三个实际合成画幅中核对图层与安全区。'):
+    isCurrent?state.dependencies[0]??(state.adaptation.status==='confirmed'?'当前保存版的屏幕适配已确认。':'切换尺寸查看布局，核对画面后确认屏幕适配。'):
     '正在查看历史保存稿。');
    if(!snapshot.layout.layers.length){
     report('保存稿中还没有图层。请在画布上完成还原后再核对画幅。');return;
@@ -66,7 +68,7 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
     showVersion.disabled=true;
     try{
      const {project}=await request(route+'/select',{versionId:selectedId,revision:getProject().revision});
-     if(current()){onSaved(project,{layout:true});await open({announcement:'已打开选定的还原保存版，可返回画布编辑。'});}
+     onSaved(project,{layout:current(),pageId:page.id});
     }catch(error){report(error.message,true);}
     finally{showVersion.disabled=false;}
    });
@@ -101,7 +103,7 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
     for(const {stage,affectedLayers} of state.impacts){
      affected.append(element('p',impactTitles[stage]));
      for(const {instanceId,name} of affectedLayers){
-      if(page.instances.some(layer=>layer.id===instanceId))affected.append(button(name,()=>onLocate(instanceId)));
+      if(page.instances.some(layer=>layer.id===instanceId))affected.append(button(name,()=>onLocate(page.id,instanceId)));
       else affected.append(element('p',name));
      }
     }
@@ -126,7 +128,7 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
    }
    let proof,working=false;
    const blocked=state.needsSave||!isCurrent||snapshot.version.missing.length>0||state.dependencies.length>0;
-   const confirm=button('确认此版还原与三种画幅',()=>submit());
+   const confirm=button('确认这版的屏幕适配',()=>submit());
    confirm.id='project-restoration-confirm';confirm.className='primary';confirm.disabled=true;
    const claim=button('采用已核对的原批次适配',()=>submit(draft.legacyConfirmation.id));
    claim.id='project-restoration-claim';claim.hidden=blocked||!draft.canClaimLegacy||!!draft.confirmationId;
@@ -151,7 +153,8 @@ export function initProjectRestorationReview({root,request,token,getProject,getP
     const artRequest=(path,input)=>request(path,input?.selected?{...input,selected:input.selected.map(({itemId,instanceId})=>({pageId:itemId,instanceId}))}:input);
     const art=createArtRevisionPanel({page:{itemId:page.id,currentVersionId:selectedId},snapshot,route:route+'/art-revisions',
      request:artRequest,element,updated:async ({project})=>{
-      if(current()){onSaved(project,{layout:false});await open({announcement:'选中实例已采用并保存外部 PNG，可复核新版。'});}
+      onSaved(project,{layout:false,pageId:page.id});
+      if(current())await open({announcement:'选中实例已采用并保存外部 PNG，可复核新版。'});
      }});
     if(art)root.append(art);
    }

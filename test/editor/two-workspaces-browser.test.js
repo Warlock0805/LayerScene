@@ -28,21 +28,62 @@ test('界面列表按画布宽度首次展开并记住用户选择，可切换�
   await browser.call('Page.navigate',{url:address.href});
   await browser.wait('document.querySelector("#project-title")?.textContent==="画布导航工程"');
  };
- const expanded=()=>browser.evaluate('document.querySelector("#canvas-page-select")?.getAttribute("aria-expanded")');
+ const expanded=()=>browser.evaluate('document.querySelector("#canvas-page-list-toggle")?.getAttribute("aria-expanded")');
  await load(460);
  assert.equal(await expanded(),'false');
  assert.equal(await browser.evaluate('document.querySelector("#page-list").getClientRects().length'),0);
+ const toggleHit=()=>browser.evaluate(`(()=>{
+  const control=document.querySelector('#canvas-page-list-toggle'),rect=control.getBoundingClientRect();
+  return control===document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+ })()`);
+ assert.equal(await toggleHit(),true,'窄窗口收起时仍能点到界面列表图标');
  await load(1280);
  assert.equal(await expanded(),'true');
+ assert.equal(await toggleHit(),true,'宽窗口展开时图标在左栏可点击');
  await load(460);
- await browser.evaluate('document.querySelector("#canvas-page-select").click()');
+ await browser.evaluate('document.querySelector("#canvas-page-list-toggle").click()');
  assert.equal(await expanded(),'true');
  await browser.evaluate(`document.querySelector('[data-page-id="${detail.id}"]').click()`);
- await browser.wait('document.querySelector("#canvas-page-select").textContent==="任务详情"');
+ await browser.wait('document.querySelector("#page-list [aria-current=true]")?.textContent.startsWith("任务详情")');
  await browser.evaluate('window.beforeCanvasReload=true');
  await browser.call('Page.reload');
- await browser.wait('!window.beforeCanvasReload && document.querySelector("#canvas-page-select")?.textContent==="任务详情"');
+ await browser.wait('!window.beforeCanvasReload && document.querySelector("#page-list [aria-current=true]")?.textContent.startsWith("任务详情")');
  assert.equal(await expanded(),'true');
+ await viewport(1280);
+ await browser.evaluate('document.querySelector("#canvas-edit-toggle").click()');
+ await browser.wait('!document.querySelector("#layer-properties").hidden');
+ assert.equal(await browser.evaluate(`(() => {
+  const sidebar=document.querySelector('#layer-properties'),viewport=document.querySelector('#viewport'),dialog=document.querySelector('#project-layer-editor');
+  const rect=dialog.getBoundingClientRect(),close=document.querySelector('#canvas-edit-return').getBoundingClientRect();
+  return dialog.matches(':modal')&&rect.width===innerWidth&&rect.height===innerHeight&&close.left>rect.width-75&&close.top<45
+   &&sidebar.contains(document.querySelector('#layer-list'))&&sidebar.getBoundingClientRect().left>=viewport.getBoundingClientRect().right;
+ })()`),true);
+ await browser.evaluate(`document.querySelector('[data-page-id="${project.pages[0].id}"]').click()`);
+ await browser.wait(`document.querySelector('#page-list [aria-current=true]').dataset.pageId==='${project.pages[0].id}'`);
+ assert.equal(await browser.evaluate('!document.querySelector("#layer-properties").hidden && !document.querySelector("#canvas-page-list").hidden'),true);
+ await browser.evaluate(`document.querySelector('[data-page-id="${detail.id}"]').click();
+  document.querySelector('#project-more-toggle').click();document.querySelector('#assets-button').click()`);
+ await browser.wait('!document.querySelector("#assets-management").hidden');
+ await browser.evaluate('document.querySelector("#canvas-edit-return").click()');
+ await browser.wait('document.querySelector("#layer-properties").hidden && !document.querySelector("#image-version-canvas").hidden && document.querySelector("#workflow-panel").hidden');
+ await browser.evaluate(`document.querySelector('[data-page-id="${project.pages[0].id}"]').click()`);
+ await browser.wait(`document.querySelector('#page-list [aria-current=true]').dataset.pageId==='${project.pages[0].id}'`);
+ assert.equal(await browser.evaluate('!document.querySelector("#image-version-canvas").hidden && !document.querySelector("#project-layer-editor").open'),true);
+ await browser.evaluate(`document.querySelector('[data-page-id="${detail.id}"]').click()`);
+ const state=()=>browser.evaluate(`(()=>{
+  const title=document.querySelector('#project-title'),home=document.querySelector('#home-button');
+  return {name:title.textContent,tag:title.tagName,adjacent:title.nextElementSibling===home,dialog:document.querySelector('#project-list-return').open};
+ })()`);
+ assert.deepEqual(await state(),{name:'画布导航工程',tag:'SPAN',adjacent:true,dialog:false});
+ await browser.evaluate('document.querySelector("#home-button").click()');
+ assert.equal((await state()).dialog,true);
+ assert.equal(await browser.evaluate('document.activeElement.id'),'project-list-return-cancel');
+ await browser.evaluate('document.querySelector("#project-list-return-cancel").click()');
+ assert.equal((await state()).dialog,false);
+ await browser.wait('document.querySelector("#page-list [aria-current=true]")?.textContent.startsWith("任务详情")');
+ await browser.evaluate('document.querySelector("#home-button").click(); document.querySelector("#project-list-return-confirm").click()');
+ await browser.wait('!document.querySelector("#home").hidden && document.querySelector("#editor").hidden');
+ assert.equal((await state()).dialog,false);
 });
 
 test('窄栏从分层编辑保存和重做，返回工具详情后保留画布与文字草稿',browserTestOptions,async t=>{
@@ -63,13 +104,16 @@ test('窄栏从分层编辑保存和重做，返回工具详情后保留画布�
  assert.equal(await visible('add-text'),false);
  assert.equal(await visible('save-button'),false);
  for(const id of ['canvas-version','save-state','project-more-toggle','image-version-fit','canvas-current-action'])assert.equal(await visible(id),true,id);
- await click('canvas-page-menu-toggle');
+ await click('canvas-page-list-toggle');
  await click('canvas-edit-toggle');
  assert.equal(await visible('fit-button'),true);
  assert.equal(await visible('add-text'),true);
  assert.equal(await visible('save-button'),true);
  await click('add-text');
  await browser.wait('document.querySelector("#save-state").textContent==="有未保存的修改"');
+ await click('home-button');
+ assert.match(await evaluate('document.querySelector("#project-list-return-message").textContent'),/未保存/);
+ await click('project-list-return-cancel');
  assert.equal(await visible('layer-properties'),true);
  await evaluate('document.querySelector("#history-actions button:first-child").click()');
  await browser.wait('!document.querySelector("#stage .instance")');
@@ -94,13 +138,21 @@ test('窄栏从分层编辑保存和重做，返回工具详情后保留画布�
  await click('save-button');
  await browser.wait('document.querySelector("#save-state").textContent==="保存失败"');
  await click('canvas-edit-return');
+ assert.equal(await evaluate('document.querySelector("#project-layer-close-confirm").open'),true);
+ assert.equal(await visible('project-layer-close-save'),false);
+ await click('project-layer-close-keep');
+ assert.equal(await visible('add-text'),true);
+ assert.equal(await evaluate('document.querySelector("#text-form textarea").value'),'尚未提交的文案');
+ await click('canvas-edit-return');
+ await click('project-layer-close-return');
  assert.equal(await visible('add-text'),false);
  assert.equal(await visible('save-button'),true);
  await browser.call('Network.setBlockedURLs',{urls:[]});
  await click('save-button');
  await browser.wait('document.querySelector("#save-state").textContent==="已保存"');
  assert.equal(await visible('save-button'),false);
- assert.equal(await visible('canvas-current-action'),true);
+ assert.equal(await visible('canvas-current-action'),false);
+ assert.equal(await visible('canvas-edit-toggle'),true);
 });
 
 test('真实浏览器拖动右侧栏左边沿，立即保存并在属性和各创作面板使用相同宽度',browserTestOptions,async t=>{
@@ -115,8 +167,7 @@ test('真实浏览器拖动右侧栏左边沿，立即保存并在属性和各�
  await browser.call('Page.navigate',{url:origin});
  await browser.wait(`!!document.querySelector('#create-form')`);
  await browser.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(project.id)});location.reload()`);
- await browser.wait(`document.querySelector('#project-onboarding')?.hidden===false`);
- await browser.evaluate(`document.querySelector('#project-onboarding-later').click()`);
+ await browser.wait(`!document.querySelector('#editor').hidden`);
  await browser.wait(`document.querySelector('#project-onboarding').hidden`);
  await browser.evaluate(`document.querySelector('#canvas-edit-toggle').click();document.querySelector('#add-text').click()`);
  await browser.wait(`!document.querySelector('#layer-properties').hidden`);
@@ -156,10 +207,9 @@ test('真实浏览器连续导入独立图层并原位更换原图，保存重�
  await browser.call('Page.navigate',{url:origin});
  await browser.wait(`!!document.querySelector('#create-form')`);
  await browser.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(project.id)});location.reload()`);
- await browser.wait(`document.querySelector('#project-onboarding')?.hidden===false`);
- await browser.evaluate(`document.querySelector('#project-onboarding-later').click()`);
+ await browser.wait(`!document.querySelector('#editor').hidden`);
  await browser.wait(`document.querySelector('#project-onboarding').hidden`);
- await browser.evaluate(`document.querySelector('#canvas-page-menu-toggle').click();document.querySelector('#canvas-edit-toggle').click();`);
+ await browser.evaluate(`if(document.querySelector('#canvas-page-list').hidden)document.querySelector('#canvas-page-list-toggle').click();document.querySelector('#canvas-edit-toggle').click();`);
  await browser.wait(`document.querySelector('#viewport').getClientRects().length>0`);
  const upload=(name,width,height)=>browser.evaluate(`(async()=>{
   const canvas=document.createElement('canvas');canvas.width=${width};canvas.height=${height};
@@ -228,10 +278,10 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  await viewport(900);
  await browser.call('Page.navigate',{url:origin});await browser.wait(`!!document.querySelector('#create-form')`);
  await browser.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(project.id)});location.reload()`);
- await browser.wait(`document.querySelector('#project-onboarding')?.hidden===false`);
+ await browser.wait(`!document.querySelector('#editor').hidden`);
  const click=id=>browser.evaluate(`document.getElementById(${JSON.stringify(id)}).click()`);
  const splitVisible=`document.querySelector('#workflow-preview-resize').getClientRects().length>0`;
- await click('project-onboarding-later');await browser.wait(`document.querySelector('#project-onboarding').hidden`);
+ await browser.wait(`document.querySelector('#project-onboarding').hidden`);
  assert.equal(await browser.evaluate(splitVisible),false);
  const graphHeight=()=>browser.evaluate(`document.querySelector('#image-version-canvas').getBoundingClientRect().height`);
  assert.ok((await graphHeight())>0);
@@ -294,7 +344,7 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  await browser.evaluate(`localStorage.setItem(${JSON.stringify(styleDraftKey)},JSON.stringify({name:${JSON.stringify(oldName)}}))`);
  await click('visual-save-as-style');
  await browser.wait(`document.querySelector('${savedPage}').getClientRects().length>0 && !document.querySelector('#saved-style-save').disabled`);
- assert.equal(await browser.evaluate(`document.querySelector('#style-back').textContent`),'返回界面设计');
+ assert.equal(await browser.evaluate(`document.querySelector('#style-back').title`),'关闭风格管理并返回界面设计');
  assert.equal(await browser.evaluate(`document.querySelector('#saved-style-palette').value`),'暖金与木棕');
  assert.equal(await browser.evaluate(`document.querySelector('#saved-style-name').value`),'暖木风格');
  for(const field of ['shape','material','effects'])assert.ok(await browser.evaluate(`document.querySelector('#saved-style-${field}').value`));
@@ -498,7 +548,7 @@ test('真实浏览器在参考用途和布局建议中预览及删除图片，�
  await browser.call('Page.navigate',{url:origin});await browser.wait(`!!document.querySelector('#create-form')`);
  await browser.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(project.id)});location.reload()`);
  const click=id=>browser.evaluate(`document.getElementById(${JSON.stringify(id)}).click()`);
- await browser.wait(`document.querySelector('#project-onboarding')?.hidden===false`);await click('project-onboarding-later');
+ await browser.wait(`!document.querySelector('#editor').hidden && document.querySelector('#project-onboarding').hidden`);
  const png=(await readFile(new URL('../fixtures/panel.png',import.meta.url))).toString('base64');
  async function upload(id,name){
   await browser.evaluate(`(()=>{const file=document.getElementById(${JSON.stringify(id)}),data=new DataTransfer();data.items.add(new File([Uint8Array.from(atob(${JSON.stringify(png)}),c=>c.charCodeAt(0))],${JSON.stringify(name)},{type:'image/png'}));file.files=data.files;file.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -567,8 +617,6 @@ test('真实窄窗用键盘切换两个工作区、返回和继续输入，当�
  await wait(`!!document.querySelector('#create-form')`);
  await b.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload()`);
  await wait(`document.querySelector('#visual-button')?.disabled===false`);
- await wait(`!document.querySelector('#project-onboarding').hidden`);
- await b.evaluate(`document.querySelector('#project-onboarding-later').click()`);
  await wait(`document.querySelector('#project-onboarding').hidden`);
  const active=()=>b.evaluate('document.activeElement.id');
  const selection=()=>b.evaluate(`['#visual-button','#generation-button'].map(id=>document.querySelector(id).getAttribute('aria-current'))`);
@@ -597,7 +645,7 @@ test('真实窄窗用键盘切换两个工作区、返回和继续输入，当�
  }
  assert.equal(await b.evaluate(`document.querySelector('#workflow-panel').hidden`),true);
  assert.deepEqual(await selection(),['false','false']);
- await tabTo('canvas-page-menu-toggle',true);
+ await tabTo('canvas-page-list-toggle');
  await press('Enter');
  await tabTo('canvas-edit-toggle');
  await press('Enter');
@@ -636,16 +684,17 @@ test('真实窄窗用键盘切换两个工作区、返回和继续输入，当�
  await openTool('assets-button');await wait(`!document.querySelector('#assets-management').hidden`);
  assert.equal(await b.evaluate(`document.querySelector('#assets-back').textContent`),'返回界面设计');
  await openTool('style-button');await wait(`!document.querySelector('#style-versions').hidden`);
- assert.equal(await b.evaluate(`document.querySelector('#style-back').textContent`),'返回界面设计');
+ assert.equal(await b.evaluate(`document.querySelector('#style-back').title`),'关闭风格管理并返回界面设计');
  await tabTo('style-back');await press('Enter');await wait(`!document.querySelector('#visual-drafts').hidden`);
  assert.equal(await b.evaluate(`document.querySelector('#visual-requirements').value`),'暖色木质，保留奖励与领取');
  assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('#workspace-chat')).display`),'none');
- assert.equal(await b.evaluate(`document.querySelector('#workspace-import-image').getClientRects().length>0`),true);
+ assert.equal(await b.evaluate(`document.querySelector('#workspace-import-image').getClientRects().length`),0,'创作面板显示时，工程图层区随其操作入口一起收起');
  const visible=await b.evaluate(`(()=>{const panel=document.querySelector('#workflow-panel').getBoundingClientRect(),nav=document.querySelector('#workflow-navigation').getBoundingClientRect();return {panelLeft:panel.left,panelRight:panel.right,panelBottom:panel.bottom,panelHeight:panel.height,navRight:nav.right,width:innerWidth,height:innerHeight,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
  assert.equal(visible.overflow,false,JSON.stringify(visible));assert.ok(visible.panelRight<=460&&visible.panelBottom<=900&&visible.panelHeight>200,JSON.stringify(visible));
  await tabTo('visual-back',true);await press('Enter');await wait(`document.querySelector('#workflow-panel').hidden`);
  assert.equal(await b.evaluate(`!!document.querySelector('.instance.selected')`),true);assert.equal(envelopes.length,0);
  assert.equal(await b.evaluate(`getComputedStyle(document.querySelector('.properties')).display!=='none'`),true);
+ assert.equal(await b.evaluate(`document.querySelector('#layer-properties').contains(document.querySelector('#workspace-import-image'))&&document.querySelector('#workspace-import-image').getClientRects().length>0`),true,'返回后可从图层区添加图片');
  await b.evaluate(`const form=document.querySelector('#text-form');form.elements.content.value='窄窗返回后继续编辑';form.requestSubmit()`);
  await wait(`document.querySelector('#notice').textContent.includes('已更新')`);
  assert.equal(service.current(p.id).pages[0].instances[0].content,'窄窗返回后继续编辑');
@@ -655,7 +704,9 @@ test('真实窄窗用键盘切换两个工作区、返回和继续输入，当�
  const {root:documentNode}=await b.call('DOM.getDocument');
  const {nodeId:upload}=await b.call('DOM.querySelector',{nodeId:documentNode.nodeId,selector:'#visual-reference-upload'});
  await b.call('DOM.setFileInputFiles',{nodeId:upload,files:[fileURLToPath(new URL('../fixtures/panel.png',import.meta.url))]});
- await wait(`document.querySelector('#visual-reference-upload-status').textContent.includes('已保存并选中')`);
+ await wait(`document.querySelector('#visual-reference-upload-status').textContent.includes('已保存并选中') ||
+  document.querySelector('#visual-reference-upload-status').getAttribute('role')==='alert'`);
+ assert.match(await b.evaluate(`document.querySelector('#visual-reference-upload-status').textContent`),/已保存并选中/);
  await wait(`document.querySelector('#visual-drafts #visual-reference-bindings article img')?.naturalWidth>0`);
  assert.equal(await b.evaluate(`document.querySelector('#visual-requirements').value`),'暖色木质，保留奖励与领取');
  assert.equal(await b.evaluate(`document.querySelector('#visual-reference-image-1').value`),service.current(p.id).referencePlanning.references.at(-1).id);
@@ -694,7 +745,7 @@ test('真实浏览器修订并采用设计建议，编辑后才提交生图',bro
   await click('visual-button');
   await browser.wait(shown('visual-requirements'));
  }
- await browser.wait(shown('project-onboarding-later'));await click('project-onboarding-later');
+ await browser.wait(`!document.querySelector('#editor').hidden && document.querySelector('#project-onboarding').hidden`);
  await openVisual();await browser.wait(shown('visual-generate-one'));
  assert.equal(await browser.evaluate(shown('visual-request-advice')),false);
  await browser.evaluate(`document.querySelector('#visual-advanced summary').click()`);

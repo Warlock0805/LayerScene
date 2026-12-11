@@ -144,11 +144,11 @@ test('整体外观轮询关闭即停止，页面切换并重开后迟到读取�
  await openCreationMode(page,'scene-appearance');const switchedGate=page.delayNextProjectRead(),oldRead=page.advanceTimers(1500);await switchedGate.arrived;
  await $('#page-list').children.find(n=>n.dataset.pageId===second.id).onclick();await page.idle();assert.equal($('#scene-visuals').hidden,true);await checkPolling(0,'切页后停止旧面板读取');
  await openCreationMode(page,'scene-appearance');$('#visual-requirements').value='另一页面的新要求';$('#visual-requirements').oninput();
- const newSummary=$('#scene-visuals-summary').textContent;assert.match($('#page-size').textContent,/另一页面/);await checkPolling(1,'新页面独立续读');
- switchedGate.release();await oldRead;assert.equal($('#scene-visuals').hidden,false);assert.equal($('#visual-requirements').value,'另一页面的新要求');assert.equal($('#scene-visuals-summary').textContent,newSummary);assert.match($('#page-size').textContent,/另一页面/);await checkPolling(1,'旧页面迟到读取不会重复续读');
+ const newSummary=$('#scene-visuals-summary').textContent;assert.match(page.currentPageLabel(),/另一页面/);await checkPolling(1,'新页面独立续读');
+ switchedGate.release();await oldRead;assert.equal($('#scene-visuals').hidden,false);assert.equal($('#visual-requirements').value,'另一页面的新要求');assert.equal($('#scene-visuals-summary').textContent,newSummary);assert.match(page.currentPageLabel(),/另一页面/);await checkPolling(1,'旧页面迟到读取不会重复续读');
  await page.click('#visual-back');await checkPolling(0,'返回画布停止面板读取');
  await openCreationMode(page,'scene-appearance');const projectGate=page.delayNextProjectRead(),oldProjectRead=page.advanceTimers(1500);await projectGate.arrived;
- await page.click('#home-button');await checkPolling(0,'返回首页停止旧工程读取');
+ await page.returnToProjects();await checkPolling(0,'返回首页停止旧工程读取');
  const row=$('#projects').children.find(n=>n.querySelector('span')?.textContent===nextProject.name);await row.querySelector('button').onclick();await page.idle();
  await openCreationMode(page,'scene-appearance');$('#visual-requirements').value='新工程的外观要求';const projectSummary=$('#scene-visuals-summary').textContent;
  projectGate.release();await oldProjectRead;assert.equal($('#project-title').textContent,'另一工程');assert.equal($('#visual-requirements').value,'新工程的外观要求');assert.equal($('#scene-visuals-summary').textContent,projectSummary);await checkPolling(1,'旧工程迟到读取不影响当前工程续读');

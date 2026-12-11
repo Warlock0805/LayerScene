@@ -39,7 +39,7 @@ async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={},imageCo
  return {call,base,project,batchId,settings,png,envelopes,origin,root,restart,get service(){return service;}};
 }
 
-async function completeAndReviewBatch(f,{review=true,host='controlled',items={},alreadyStarted=false,archiveOnly=false}={}){
+async function completeAndReviewBatch(f,{review=true,host='controlled',items={},alreadyStarted=false,archiveOnly=false,omitIndependentReview=false}={}){
  const {call,png}=f;
  const callback=(e,status,result)=>call(`/api/visual-codex/callback/${e.requestId}`,{requestId:e.requestId,targetThreadId:e.targetThreadId,status,result,response:'受控外部图片返回，仅验证协议与归属',source:{host,interface:'test',responseId:e.requestId}},{authorization:`Bearer ${e.callback.token}`});
  for(const [i,e]of f.envelopes.entries()){
@@ -49,11 +49,208 @@ async function completeAndReviewBatch(f,{review=true,host='controlled',items={},
    await callback(e,'running',{operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
   }
   const raw=Buffer.from(JSON.stringify({image:png.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);
-  await callback(e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)},...(archiveOnly?{operation:'archive-visual-return'}:c.canvasReview?{canvasReview:controlledCanvasReview(c,sha(png),items)}:{})});
+  await callback(e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(png)},...(archiveOnly?{operation:'archive-visual-return'}:c.canvasReview&&!omitIndependentReview?{canvasReview:controlledCanvasReview(c,sha(png),items)}:{})});
  }
  // 返回归档后，以独立用户步骤对照已知 PNG；生成回调不携带审核。
  if(review){const project=await call(f.base);for(const candidate of project.visualDrafts.candidates)await call(f.base+'/review-visual',comparisonReview(candidate));}
 }
+
+test('旧批量结果总览隐藏已删除候选，保留同批其他候选和原请求',async t=>{
+ const f=await fixture(t),{call,base,batchId}=f;
+ await call(base+'/batch-visual/settings',{batchId,settings:f.settings});
+ const {review}=await call(base+'/batch-visual/review',{batchId,itemIds:['a','b'],mode:'direct'});
+ const target={batchId,reviewId:review.id};
+ await call(base+'/batch-visual/approve',{...target,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控逐图审核确认'});
+ await call(base+'/batch-visual/advance',target);
+ await completeAndReviewBatch(f,{review:false});
+ const state=async()=>(await call(base+'/batch-visual')).batches[0].reviews[0].members;
+ const [a,b]=await state(),candidate=a.candidates[0];
+ const ui=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>ui.dispose());
+ await ui.click('#batch-tasks-button');await ui.click('#batch-task-view-'+review.id);
+ assert.ok(ui.$('#batch-visual-preview-candidate-'+candidate.id));
+ const path=base+'/pages/'+a.source.pageId+'/image-version-canvas/delete-node';
+ const selected={nodeId:candidate.id,versionId:candidate.id};
+ const {revision,reason}=await call(path+'?'+new URLSearchParams(selected));
+ assert.equal(reason,null);
+ await call(path,{...selected,revision});
+ await ui.advanceTimers(1600);
+ const [hidden,unaffected]=await state();
+ assert.equal(hidden.candidates.length,0);
+ assert.equal(hidden.requestId,a.requestId);
+ assert.equal(hidden.status,a.status);
+ assert.ok(!ui.$('#batch-visual-preview-candidate-'+candidate.id));
+ assert.equal(unaffected.candidates[0].id,b.candidates[0].id);
+ assert.ok(ui.$('#batch-visual-preview-candidate-'+b.candidates[0].id));
+ const choice={itemId:a.itemId,candidateId:candidate.id};
+ const updated=await call(base+'/visual-input',{...a.input,visualRequirements:'删除后保存的新需求'});
+ const newInput=updated.visualDrafts.pageInputs[a.source.pageId];
+ await assert.rejects(call(base+'/batch-visual/select',{...target,selections:[choice],confirmed:true,confirmationEvidence:'过期候选确认'}),{status:409});
+ await assert.rejects(call(base+'/batch-visual/supplement-review',{...target,...choice}),{status:409});
+ assert.deepEqual((await call(base)).visualDrafts.pageInputs[a.source.pageId],newInput);
+ await call(base+'/undo',{});
+ await ui.advanceTimers(1600);
+ assert.equal((await state())[0].candidates[0].id,candidate.id);
+ assert.ok(ui.$('#batch-visual-preview-candidate-'+candidate.id));
+});
+
+test('删除批量代表界面的失败候选后，任务管理仍记录原审核失败',async t=>{
+ const f=await fixture(t),{call,base,batchId}=f;
+ await call(base+'/batch-visual/settings',{batchId,settings:f.settings});
+ const {review}=await call(base+'/batch-visual/review',{batchId,itemIds:['a','b'],mode:'representative',representativeItemId:'a'});
+ const target={batchId,reviewId:review.id};
+ await call(base+'/batch-visual/approve',{...target,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控代表图审核确认'});
+ await call(base+'/batch-visual/advance',target);
+ const check=f.envelopes[0].context.canvasReview.checks.find(item=>item.blocking!==false);
+ await completeAndReviewBatch(f,{review:false,items:{[check.id]:{status:'failed',evidence:'代表图遗漏原入口',revisionInstruction:'恢复原入口'}}});
+ const [member]=(await call(base+'/batch-visual')).batches[0].reviews[0].members;
+ const [candidate]=member.candidates;
+ const management=async()=>(await call(base+'/batch-visual/management')).reviews.find(item=>item.id===review.id);
+ const before=await management();
+ assert.equal(before.status,'needs-attention');
+ assert.equal(before.counts.failed,1);
+ const path=base+'/pages/'+member.source.pageId+'/image-version-canvas/delete-node';
+ const selected={nodeId:candidate.id,versionId:candidate.id};
+ const {revision,reason}=await call(path+'?'+new URLSearchParams(selected));
+ assert.equal(reason,null);
+ await call(path,{...selected,revision});
+ assert.equal((await call(base+'/batch-visual')).batches[0].reviews[0].members[0].candidates.length,0);
+ const after=await management();
+ assert.equal(after.status,before.status);
+ assert.deepEqual(after.counts,before.counts);
+ assert.equal(after.canCancel,before.canCancel);
+});
+
+test('独立补审未结束时禁止删候选，重启后仍保护并接收原审核回执',async t=>{
+ const f=await fixture(t),{call,base,batchId}=f;
+ await call(base+'/batch-visual/settings',{batchId,settings:f.settings});
+ const {review}=await call(base+'/batch-visual/review',{batchId,itemIds:['a','b'],mode:'direct'});
+ const target={batchId,reviewId:review.id},supplement=base+'/batch-visual/supplement-review';
+ await call(base+'/batch-visual/approve',{...target,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控逐图审核确认'});
+ await call(base+'/batch-visual/advance',target);
+ const originals=[...f.envelopes];
+ await completeAndReviewBatch(f,{review:false,omitIndependentReview:true});
+ const members=async()=>(await call(base+'/batch-visual')).batches[0].reviews[0].members;
+ const [a,b]=await members(),[candidate]=a.candidates;
+ assert.equal(a.status,'completed');
+ assert.equal(candidate.archivedReview,'missing');
+ const removal=member=>{
+  const {id}=member.candidates[0],path=base+'/pages/'+member.source.pageId+'/image-version-canvas/delete-node';
+  const node={nodeId:id,versionId:id};
+  return {check:()=>call(path+'?'+new URLSearchParams(node)),remove:revision=>call(path,{...node,revision})};
+ };
+ const deleting=removal(a),before=await deleting.check();
+ assert.equal(before.reason,null);
+ const editTarget={...target,itemId:a.itemId,candidateId:candidate.id};
+ await call(supplement,editTarget);
+ assert.equal(f.envelopes.length,originals.length+1);
+ const [request]=f.envelopes.slice(-1);
+ assert.match((await deleting.check()).reason??'',/补审/);
+ await assert.rejects(deleting.remove(before.revision),error=>error.status===409&&/补审/.test(error.message));
+ await f.restart();
+ const restarted=await deleting.check();
+ assert.match(restarted.reason??'',/补审/);
+ await assert.rejects(deleting.remove(restarted.revision),{status:409});
+ const original=originals.find(item=>item.context.attemptId===candidate.id);
+ const canvasReview=controlledCanvasReview(original.context,candidate.sha256);
+ await call('/api/archived-visual-review-codex/callback/'+request.requestId,{requestId:request.requestId,targetThreadId:request.targetThreadId,
+  status:'completed',result:{canvasReview},response:'真实协议的受控补审回执',source:{host:'controlled',interface:'test',responseId:request.requestId}},
+  {authorization:`Bearer ${request.callback.token}`});
+ assert.equal((await members())[0].candidates[0].canvasReview.status,'pass');
+ const completed=await deleting.check();
+ assert.equal(completed.reason,null);
+ await deleting.remove(completed.revision);
+ const other=removal(b);
+ await other.remove((await other.check()).revision);
+ const otherSupplement={...target,itemId:b.itemId,candidateId:b.candidates[0].id};
+ await assert.rejects(call(supplement,otherSupplement),{status:409});
+ assert.equal(f.envelopes.length,originals.length+1);
+ await call(base+'/undo',{});
+ await call(supplement,otherSupplement);
+ await assert.rejects(call(base+'/redo',{}),error=>error.status===409&&/补审/.test(error.message));
+ const previous=f.envelopes.at(-1),callback=(job,event)=>call('/api/archived-visual-review-codex/callback/'+job.requestId,
+  {requestId:job.requestId,targetThreadId:job.targetThreadId,...event},{authorization:`Bearer ${job.callback.token}`});
+ await callback(previous,{status:'unknown',error:'原补审响应待核对'});
+ await call(supplement,otherSupplement);
+ const retry=f.envelopes.at(-1);
+ assert.equal(retry.requestId,previous.requestId);
+ assert.notEqual(retry.callback.token,previous.callback.token);
+ await f.restart();
+ await assert.rejects(callback(previous,{status:'failed',error:'旧一轮补审迟到的失败'}),{status:403});
+ assert.match((await other.check()).reason??'',/补审/);
+ const bOriginal=originals.find(item=>item.context.attemptId===b.candidates[0].id);
+ await callback(retry,{status:'completed',result:{canvasReview:controlledCanvasReview(bOriginal.context,b.candidates[0].sha256)},
+  response:'最新一轮补审完成',source:{host:'controlled',interface:'test',responseId:retry.requestId}});
+ assert.equal((await members())[1].candidates[0].canvasReview.status,'pass');
+ assert.equal((await other.check()).reason,null);
+});
+
+test('独立补审收到回执后保存失败，重试沿用原回执且不重新派发',async t=>{
+ const f=await fixture(t),{call,base,batchId}=f;
+ await call(base+'/batch-visual/settings',{batchId,settings:f.settings});
+ const {review}=await call(base+'/batch-visual/review',{batchId,itemIds:['a','b'],mode:'direct'});
+ const target={batchId,reviewId:review.id};
+ await call(base+'/batch-visual/approve',{...target,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控补审确认'});
+ await call(base+'/batch-visual/advance',target);
+ const originals=[...f.envelopes];
+ await completeAndReviewBatch(f,{review:false,omitIndependentReview:true});
+ const [member]=(await call(base+'/batch-visual')).batches[0].reviews[0].members;
+ const [candidate]=member.candidates,original=originals.find(item=>item.context.attemptId===candidate.id);
+ const supplement=base+'/batch-visual/supplement-review',scope={...target,itemId:member.itemId,candidateId:candidate.id};
+ await call(supplement,scope);
+ const job=f.envelopes.at(-1),count=f.envelopes.length;
+ const failOnce=t.mock.method(f.service,'writeProject',async()=>{
+  throw Object.assign(new Error('受控工程写入失败'),{status:503});
+ });
+ try{
+  await assert.rejects(call('/api/archived-visual-review-codex/callback/'+job.requestId,
+   {requestId:job.requestId,targetThreadId:job.targetThreadId,status:'completed',
+    result:{canvasReview:controlledCanvasReview(original.context,candidate.sha256)},response:'首轮实际回执',
+    source:{host:'controlled',interface:'test',responseId:'original-independent-review'}},
+   {authorization:`Bearer ${job.callback.token}`}),{status:503});
+ }finally{failOnce.mock.restore();}
+ await f.restart();
+ const check=()=>call(base+'/pages/'+member.source.pageId+'/image-version-canvas/delete-node?'+
+  new URLSearchParams({nodeId:candidate.id,versionId:candidate.id}));
+ assert.match((await check()).reason??'',/补审/);
+ await assert.rejects(call('/api/archived-visual-review-codex/callback/'+job.requestId,
+  {requestId:job.requestId,targetThreadId:job.targetThreadId,status:'failed',error:'同一补审的迟到失败通知'},
+  {authorization:`Bearer ${job.callback.token}`}),{status:409});
+ assert.match((await check()).reason??'',/补审/);
+ const receiptPath=join(f.root,'.routed-requests','archived-visual-review',sha(job.requestId)+'.json');
+ const legacyRecord=JSON.parse(await readFile(receiptPath,'utf8'));
+ legacyRecord.record.status='failed';
+ await writeFile(receiptPath,JSON.stringify(legacyRecord));
+ await f.restart();
+ assert.match((await check()).reason??'',/补审/);
+ const resumed=await call(supplement,scope);
+ assert.equal(f.envelopes.length,count);
+ assert.equal(resumed.status,'completed');
+ assert.equal((await call(base)).visualDrafts.candidates.find(item=>item.id===candidate.id).canvasReview.status,'pass');
+ assert.equal((await check()).reason,null);
+
+ const [,other]=(await call(base+'/batch-visual')).batches[0].reviews[0].members;
+ const [second]=other.candidates,secondOriginal=originals.find(item=>item.context.attemptId===second.id);
+ await call(supplement,{...target,itemId:other.itemId,candidateId:second.id});
+ const latest=f.envelopes.at(-1),latestFile=sha(latest.requestId)+'.json';
+ f.service.requestFileIO={async rename(source,destination){
+  if(destination.endsWith(latestFile)&&JSON.parse(await readFile(source,'utf8')).record.status==='completed')
+   throw Object.assign(new Error('受控终态记录写入失败'),{code:'EIO'});
+  return rename(source,destination);
+ }};
+ const complete=()=>call('/api/archived-visual-review-codex/callback/'+latest.requestId,
+  {requestId:latest.requestId,targetThreadId:latest.targetThreadId,status:'completed',
+   result:{canvasReview:controlledCanvasReview(secondOriginal.context,second.sha256)},response:'已应用的审核回执',
+   source:{host:'controlled',interface:'test',responseId:'same-receipt-after-write-failure'}},
+  {authorization:`Bearer ${latest.callback.token}`});
+ try{await assert.rejects(complete(),{status:503});}
+ finally{delete f.service.requestFileIO;}
+ const secondCheck=()=>call(base+'/pages/'+other.source.pageId+'/image-version-canvas/delete-node?'+
+  new URLSearchParams({nodeId:second.id,versionId:second.id}));
+ assert.match((await secondCheck()).reason??'',/补审/);
+ assert.equal((await complete()).status,'completed');
+ assert.equal(f.envelopes.length,count+1);
+ assert.equal((await secondCheck()).reason,null);
+});
 
 test('批量卡片补审原候选，核对回执归属，通过后才进入待选用分页',async t=>{
  const f=await fixture(t),{call,base,batchId}=f;

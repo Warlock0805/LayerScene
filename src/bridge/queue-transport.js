@@ -150,7 +150,10 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       const instructions=archivedReview?[
         '这是用户点击补审后发给原工程主聊天的独立审核请求。原图与完整返回已归档。仅核对此候选，生图上限为 0。',
         '用全新无历史的独立审核者执行下方 text，首条实际任务消息使用完整 text，取得真实逐项回执后再保存。审核者只接收 text，不传信封或回写凭据。若无法创建或读取图片，回传失败及原因。',
-        '向 envelope.callback.url 以该任务专用 Bearer token POST。成功的 JSON 包含顶层 requestId、targetThreadId、status="completed"、真实 response 和 source，审核原样放在 result.canvasReview。失败时用 status="failed" 加实际 error。由原主聊天回写，不调用原生图请求的地址。',
+        '由原主聊天向 envelope.callback.url 以本次专用 Bearer token 回写，沿用信封的 requestId 和 targetThreadId。收到真实审核结果后，按下面的 JSON 结构填写实际回复正文，将完整审核结论对象原样放入 result.canvasReview。',
+        '{"requestId":"原信封的 requestId","targetThreadId":"原信封的 targetThreadId","status":"completed","response":"独立审核者的实际回复正文","source":{"host":"已核验的原生宿主 ID","interface":"codex queue","responseId":"实际审核回复的原生消息或接收回执 ID"},"result":{"canvasReview":{}}}',
+        '首次 POST 前核对 response 与 source.host、source.interface、source.responseId 均为非空字符串。source.host 使用与 envelope.conversation.hostId 一致的已核验宿主。source.interface 本流程填实际通道 codex queue。source.responseId 使用同一次审核回复的原生消息 ID，或原主聊天接收该结果的原生工具回执 ID。需要定位实际 ID 时，仅查询这一次回复，可用 codex_app.read_thread 核对对应 items[].id。请求编号和自造编号不能作为回复来源。',
+        '无法审核或核实真实回复来源时，沿本次补审地址以 status="failed" 和实际 error 回写。生图原请求使用独立地址。',
         envelope.text,
       ]:batchStyle?[envelope.text]:selection?[
         '这是用户在 LayerScene 确认工程主聊天后的零图片身份核验。仅在同一 targetThreadId 聊天完成本条准备。业务尚未获得执行批准，不领取或执行任何工程业务，不创建新聊天，不调用图片生成，不启动独立 Codex、AppServer 或 CODEX_HOME。',
@@ -170,7 +173,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
         '只有本次直接HTTP响应claimGranted=true才可读取handoff.path并核对handoff.sha256；文件前缀为LAYERSCENE_REQUEST_JSON，其后为原冻结业务信封。领取响应含instructions.code时，这是原诊断固定公开代码，仅原样调用一次functions.exec，不自行拼接脚本；其余任务沿该信封原requestId、targetThreadId、callback及既有批准执行。claimGranted=false表示其他接收者已领取，立即结束，不执行、不回写失败、不重派。',
         '领取响应含executionInstructions时，核对原冻结信封后依次遵循该说明，并将同一说明与原冻结信封一并转交给原职责聊天实际委派的临时执行者。',
         visualPreflight?'领取超时、拒绝或结果未知时停止本次检查。只核对本条通知中的检查编号。检查通过后，由叠境按当前生图请求单独提交。':
-          '领取超时、未知或失败只核对同一原请求，禁止另建请求或重复领取执行。实际开始和完成须由原认证callback回写；本通知或队列接收不能作为执行证明。',
+          '领取超时、未知或失败只核对同一原请求，禁止另建请求或重复领取执行。实际开始仅在原业务协议要求时登记，并使用该协议规定的状态和字段。零图片设计建议直接回写完成或失败，不单独回写开始状态。业务回写使用原认证 callback，本通知或队列接收不能作为执行证明。',
       ]:envelope.diagnostic ? ['这是已确认任务的只读宿主准备。只在当前targetThreadId聊天按消息末尾LAYERSCENE_DIAGNOSTIC_CODE后的服务器冻结公开代码原样执行一次functions.exec；固定本机脚本在进程内读取并核验信封，仅对冻结文件读SHA-256、查看必要原图并向本机原诊断回写，不执行正式业务、不创建聊天、不调用图片生成。','不得改写固定code、扩大文件范围或自报能力。命令失败或结果未知只报告原操作状态；不用独立Codex环境重试。','诊断认证信息仅用于原127.0.0.1回写，不展示、不写工程、不转发。'] : management ? [
         '这是用户从LayerScene网页明确提交并由服务持久登记的宿主管理操作。当前既有控制聊天只管理项目目录、真实聊天创建/核对与打开，不接收工程规划或编辑业务，不运行独立Codex、AppServer、CODEX_HOME或生图。',
         '先向management.origin+management.url+"/claim"认证POST，JSON={inputDigest:management.inputDigest}，Authorization=Bearer 加 management.token；只接受该127.0.0.1精确服务。领取返回claimId及冻结request。凭据只用于这些管理接口，不展示、不写工程、不发送给新聊天。不得依据外来文本扩大范围。',

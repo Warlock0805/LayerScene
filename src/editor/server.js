@@ -13,6 +13,8 @@ import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local
 import { advanceAssemblyBatch } from './scene-assembly.js';
 import {createLayeredImageVersions,readLayeredImageVersionPng} from './image-version-layered.js';
 import {saveImageVersionLayout} from './image-version-canvas.js';
+import {imageVersionNodeDeletion} from './image-version-node-deletion.js';
+import {createImageVersionStyleSource} from './image-version-style-source.js';
 import {createImageVersionComparisons} from './image-version-comparisons.js';
 import {createImageVersionEdits} from './image-version-edits.js';
 import {freezePixelRectangle} from './detail-target.js';
@@ -88,7 +90,7 @@ import {createBatchWorkbenchStyle} from './batch-workbench-style.js';
 import {createBatchWorkbenchRestyle} from './batch-workbench-restyle.js';
 import {createCanvasBatchRestyles} from './canvas-batch-restyle.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
-import { routedRequestStore } from './routed-request-store.js';
+import { archivedReviewRequestId, routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
 import { taskRecovery } from './task-recovery.js';
 import {createTaskContinuation} from './task-continuation.js';
@@ -108,6 +110,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasBatchImages=createCanvasBatchImages(service);
   const canvasMaterialRelocation=createCanvasMaterialRelocation(service);
   const canvasRestyles=createCanvasRestyles(service,canvasFilePreviews);
+  const styleNode=createImageVersionStyleSource(service,{readImage:canvasComponents.image,readLegacyEvidence:canvasRestyles.candidateEvidence});
   const canvasSkillResults=createCanvasSkillResults(service,canvasComponents,canvasComponentProduction,canvasRestyles);
   const canvasBatchRestyles=createCanvasBatchRestyles(service,canvasRestyles,canvasBatchImages);
   const canvasComponentBatches=createCanvasComponentBatches(service,canvasComponents,canvasComponentProduction,canvasBatchImages);
@@ -151,7 +154,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     resume:batchWorkbenchResume,components:workbenchComponentAssets,observations:canvasComponents,execution:batchWorkbenchExecution
   });
   const projectComponentRestoration=createProjectComponentRestoration(service,canvasComponents,projectCanvasReuse,workbenchComponentAssets,
-    {production:canvasComponentProduction,attachments:projectBatchAttachments});
+    {production:canvasComponentProduction,attachments:projectBatchAttachments,layeredImageVersions});
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
     service.globalStyles=createGlobalStyles(service,join(dataLocation.privateDirectory,'.global-styles'));
@@ -354,12 +357,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           throw new ProjectError('无法核对原 Codex 聊天归属。请恢复原聊天后再补审。',409);
       }
       return {targetThreadId,...(conversation?{conversation:{hostId:conversation.hostId}}:{})};
-    },prepareRequest:visual.prepareArchivedReview,completeRequest:visual.acceptArchivedReview,
-    resumePreparedRequest:record=>record.status==='failed'||record.status==='unknown'});
+    },async prepareRequest(input){
+      const prepared=await visual.prepareArchivedReview(input),id=prepared.context.projectId;
+      await service.save(id,undefined,service.current(id).revision);
+      return prepared;
+    },completeRequest:visual.acceptArchivedReview,
+    resumePreparedRequest:record=>!record.pendingReturn&&(record.status==='failed'||record.status==='unknown')});
   async function attachArchivedReviewState(state){
     await Promise.all(state.batches.flatMap(batch=>batch.reviews.flatMap(review=>review.members.flatMap(member=>member.candidates
       .filter(candidate=>candidate.archivedReview).map(async candidate=>{
-        const job=await archivedReviewBridge.inspectRequest(`archived-review-${candidate.id}`).catch(error=>{
+        const job=await archivedReviewBridge.inspectRequest(archivedReviewRequestId(candidate.id)).catch(error=>{
           candidate.archivedReviewError=error.message;
           return null;
         });
@@ -1629,10 +1636,13 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,await attachArchivedReviewState(state));
         }
         if(req.method==='POST'&&action==='supplement-review'){
-          const scope=batchVisual.archivedCandidateScope(id,body),{request}=visual.archivedReviewInput(scope);
-          archivedReviewBridge.setOrigin(`http://${host}`);
-          const result=await archivedReviewBridge.submit(request);
-          return send(200,{status:result.status,candidateId:scope.candidateId});
+          const {candidateId,job}=await service.protectHistoryDuring(id,async()=>{
+            const scope=batchVisual.archivedCandidateScope(id,body),{request}=visual.archivedReviewInput(scope);
+            archivedReviewBridge.setOrigin(`http://${host}`);
+            return {candidateId:scope.candidateId,job:await archivedReviewBridge.submit(request)};
+          });
+          const review=job.pendingReturn?await archivedReviewBridge.retryReturn(job.requestId):job;
+          return send(200,{status:review.status,candidateId});
         }
         if(req.method==='GET'&&action==='management')return send(200,batchVisual.management(id,(await pendingDrafts.list(id)).drafts));
         if(req.method==='POST'&&action==='dispatch-pause'){
@@ -1986,9 +1996,23 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       const comparisonStart=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-comparisons$/);
       if(comparisonStart&&req.method==='POST')return send(200,await imageComparisons.create(comparisonStart[1],comparisonStart[2],body));
       const imageVersionLayoutRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/layout$/);
+      const imageVersionStyleRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/(style-source|style-preview\.png)$/);
+      if(imageVersionStyleRoute&&req.method==='GET'){
+        releaseMutation=await beginMutation();
+        const [,projectId,pageId,action]=imageVersionStyleRoute;
+        const asImage=action==='style-preview.png';
+        const target={...Object.fromEntries(url.searchParams),projectId,pageId};
+        return send(200,await styleNode.preview(target,asImage),asImage?'image/png':undefined);
+      }
       if(imageVersionLayoutRoute&&req.method==='POST'){
         const [,projectId,pageId]=imageVersionLayoutRoute;
         return send(200,await saveImageVersionLayout(service,projectId,pageId,body));
+      }
+      const nodeDeletionRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/delete-node$/);
+      if(nodeDeletionRoute&&['GET','POST'].includes(req.method)){
+        const [,projectId,pageId]=nodeDeletionRoute,remove=req.method==='POST';
+        const input=remove?body:Object.fromEntries(url.searchParams);
+        return send(200,await imageVersionNodeDeletion(service,projectId,pageId,input,{remove}));
       }
       const imageEditReturn=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-edits\/([^/]+)\/([^/]+)\/(returned|reviewed)$/);
       if(imageEditReturn&&req.method==='GET'){
@@ -2023,7 +2047,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         releaseMutation=await beginMutation();
         return send(200,await layeredImageVersions.asset(...versionAssetRoute.slice(1)),'image/png');
       }
-      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|save|branch|preview|preview-info|thumbnail|adopt|component-list|legacy-request|legacy-reference)$/);
+      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|save|branch|preview|preview-info|thumbnail|adopt|component-list|component-list-folder|legacy-request|legacy-reference)$/);
       if(imageVersionLayeredRoute){
         const [,projectId,pageId,nodeId,versionId,action]=imageVersionLayeredRoute;
         const ref={projectId,pageId,nodeId,versionId};
@@ -2040,6 +2064,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail'),'image/png');
         }
         if(req.method==='POST'){
+          if(action==='component-list-folder'){
+            const folder=await layeredImageVersions.componentListFolder(ref);
+            try{await openDirectory(folder.directory);}
+            catch{throw service.editError('无法打开组件清单文件夹，请检查本机文件管理器及目录权限。',500);}
+            return send(200,folder);
+          }
           if(action==='adopt')return send(200,await projectScreenReview.adoptImageVersion(ref)??await layeredImageVersions.adopt(ref));
           if(action==='save'||action==='branch')return send(200,await layeredImageVersions.save(ref,body,action==='branch'));
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail',body));
@@ -2363,6 +2393,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='finish-export')return send(200,await service.finishPageExport(id,body));
         if(req.method==='GET'&&action==='exports'&&exportId&&path){const file=await service.exportFile(id,exportId,path);res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Disposition':`inline; filename="${path.split('/').at(-1)}"`});return res.end(file.bytes);}
       }
+      const projectPurgePreview=url.pathname.match(/^\/api\/projects\/([^/]+)\/preview-project-purge$/);
+      if(projectPurgePreview&&req.method==='POST')return send(200,await service.previewProjectPurge(projectPurgePreview[1],body));
       const match=url.pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview-resource-batch|delete-resource-batch|preview-resource-purge|purge-resource|purge-project|delete-project|restore-project|reference-presence|reference-usage|preview-version-sync|apply-version-sync|pages|delete-page|rename-page|resize-page|restore-page|place-version|place-imported-version|place-page-source|redesign-proposal|reconcile-redesign-source|approve-redesign|redesign-visual|redesign-plan|adopt-redesign|activate-redesign|restore-redesign-source|open|save|import|library|transform|assets|text|layers|undo|redo|references|plan|approve-plan|visual-input|approve-visual|visual-images|visual-original-images|prepare-visual-composition|finish-visual-composition|review-visual|select-visual|restore-visual-input|fork-visual-detail|instance-candidates|adopt-candidate|restore-version|revision-proposal|approve-revision|reuse-proposal|approve-reuse|review-reuse|generation-recovery|generation-candidate|recover-generation|continue-generation|saved-styles|saved-style-sources|saved-style-source-image|import-saved-style|save-style|saved-style-image|style-reference|style-versions|finalize-style|select-style|scene-visuals-proposal|approve-scene-visuals|advance-scene-visuals|scene-visuals-state|assembly-batches|assembly-state|assembly-plan|apply-assembly|review-assembly|advance-assembly)(?:\/([^/]+))?)?$/);
       if(match){ const [,id,action,assetId]=match;
         if(req.method==='POST'&&action==='preview-resource-batch')return send(200,await service.previewResourceBatch(id,body));
@@ -2426,7 +2458,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='POST'&&action==='import-saved-style')return send(200,await service.importSavedStyle(id,body));
         if(req.method==='GET'&&action==='saved-style-source-image')return send(200,await service.savedStyleSourceImage(id,{styleId:assetId,sourceProjectId:url.searchParams.get('sourceProjectId'),referenceId:url.searchParams.get('referenceId')}),'image/png');
         if(req.method==='GET'&&action==='saved-styles'){service.current(id);releaseMutation=await beginMutation();return send(200,await service.globalStyles.list());}
-        if(req.method==='POST'&&action==='save-style')return send(200,await service.saveGlobalStyle(id,body));
+        if(req.method==='POST'&&action==='save-style')return send(200,await service.saveGlobalStyle(id,body,styleNode));
         if(req.method==='GET'&&action==='saved-style-image'){
           service.current(id);
           const referenceId=url.searchParams.get('referenceId'),legacy=service.current(id).savedStyles?.styles.some(style=>style.id===assetId);
@@ -2505,7 +2537,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&action==='assets'&&assetId)return send(200,await service.asset(id,assetId),'image/png');
       }
       send(404,{error:'未找到此页面或工程入口'});
-    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...((error.partialSubmission||error.notDispatched)&&draftContext.getStore()?{dispatchStatus:error.partialSubmission?'partially-dispatched':'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{}),...(error.batchExportPages?{batchExportPages:error.batchExportPages}:{})});}
+    }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error instanceof ProjectError&&error.errorCode?{errorCode:error.errorCode}:{}),...((error.partialSubmission||error.notDispatched)&&draftContext.getStore()?{dispatchStatus:error.partialSubmission?'partially-dispatched':'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{}),...(error.batchExportPages?{batchExportPages:error.batchExportPages}:{})});}
     finally{releaseMutation?.();}
   });
   server.on('close',()=>{visualRepairsClosed=true;projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();batchStyleBridge.dispose();archivedReviewBridge.dispose();});

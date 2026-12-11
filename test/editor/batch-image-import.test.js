@@ -87,7 +87,7 @@ test('已导入界面可单独调整画布，自定义追加图层时可取消�
  const source=project.referencePlanning.references[0],oldLayer=project.pages[0].instances[0];
  const page=await openEditorPage({origin:f.origin,projectId:project.id}),{$}=page;t.after(()=>page.dispose());
  await page.click('#page-resize-button');await page.click('#image-size-swap');await page.click('#image-size-apply');
- assert.match($('#page-size').textContent,/720 × 1280/,$('#image-size-error').textContent);
+ assert.match(page.canvasSize(),/720 × 1280/,$('#image-size-error').textContent);
  assert.deepEqual((await f.call(f.base)).pages[0].instances,[oldLayer]);
  assert.equal($('#image-import-options').hidden,true);
  const picker=$('#page-source-file');picker.click=()=>{};
@@ -151,7 +151,7 @@ test('批量导入可选统一横版画布并分别等比适配图层，重试�
  const reopened=await f.call(f.base+'/open',{});
  assert.deepEqual(dimensions(reopened,vertical),[1280,720,0,0,480,720]);
  await page.click('#batch-import-page-'+vertical.id);
- assert.equal($('#workflow-panel').hidden,true);assert.match($('#page-size').textContent,/1280 × 720/);assert.ok($('.instance'));
+ assert.equal($('#workflow-panel').hidden,true);assert.match(page.canvasSize(),/1280 × 720/);assert.ok($('.instance'));
  await f.call(f.base+'/batch-visual/settings',{batchId:batch.id,settings:{visualRequirements:'重排为横版',creationControls:{style:'change',layout:'change',layoutRequirements:'重排为横版'},scope:'当前界面视觉稿',maxCalls:1,stopCondition:'一份返回即停止'}});
  const {review}=await f.call(f.base+'/batch-visual/review',{batchId:batch.id,itemIds:[vertical.id],mode:'direct'});
  assert.deepEqual([review.members[0].input.width,review.members[0].input.height],[1280,720]);
@@ -237,12 +237,12 @@ test('批量导入跳过现有界面单张导入的原图，其他图层照常�
   await page.click('#image-size-apply');
  }
  assert.match($('#page-source-summary').textContent,/当前原图.*4-战役\.png/);
- assert.match($('#page-size').textContent,/^4-战役 ·/);
+ assert.match(page.currentPageLabel(),/^4-战役 ·/);
  await page.click('#rename-page-button');
  const renameForm=$('#page-rename-form');renameForm.elements.name.value='战役界面';
  await renameForm.onsubmit({preventDefault(){},target:renameForm});await page.idle();
  assert.equal(renameForm.hidden,true,$('#notice').textContent);
- assert.match($('#page-size').textContent,/^战役界面 ·/);
+ assert.match(page.currentPageLabel(),/^战役界面 ·/);
  assert.equal((await call(base)).pages[0].id,pageId);
  await page.click('#save-button');
  const original=await call(base+'/open',{}),references=join(root,project.id,'references'),files=await readdir(references);
@@ -329,7 +329,7 @@ for(const first of ['旧图片','已有文字'])test('追加或首次导入后�
  assert.equal(added.length,2);assert.deepEqual(added[0],initial);
  const originalIndex=first==='旧图片'?0:1;
  assert.ok($('#page-source-summary').textContent.includes(added[originalIndex].name));
- assert.equal($('#page-source-choose').textContent,'更换原图');
+ assert.equal($('#page-source-choose').textContent,'添加原图版本');
  if(first==='旧图片'){
   const {componentId,versionId}=initial;
   const placed=await f.call(f.base+'/place-imported-version',{pageId,componentId,versionId,operationId:'same-source-copy'});
@@ -431,7 +431,7 @@ test('Codex 已有空白工程刷新后提示选择界面文件夹，返回画�
  const open=async()=>{const page=await openEditorPageWithGuide({origin:address,storage});t.after(()=>page.dispose());return page;};
  const first=await open();
  await first.waitFor(()=>!first.$('#batch-image-import').hidden,'已有空白工程提示界面文件夹');
- assert.equal(first.$('#batch-image-import').querySelector('h2').textContent,'选择素材');
+ assert.equal(first.$('#batch-image-import').querySelector('h2').textContent,'导入界面图片');
  assert.equal(first.$('#batch-import-folder-dialog').open,true);
  assert.equal(first.$('#batch-image-import').parentElement,first.$('#batch-import-folder-dialog'));
  assert.equal(first.document.activeElement,first.$('#batch-import-choose-folder'));
@@ -445,8 +445,8 @@ test('Codex 已有空白工程刷新后提示选择界面文件夹，返回画�
  assert.equal(dismissed.$('#batch-image-import').hidden,true);
  const html=await(await fetch(origin)).text();
  const more=html.slice(html.indexOf('id="project-more"')).split('</details>')[0];
- const entries=[...more.matchAll(/<button[^>]+id="([^"]+)"[^>]*>(选择素材|批量导入为新界面)<\/button>/g)];
- assert.deepEqual(entries.map(([,id,label])=>[id,label]),[['project-restyle-button','选择素材']]);
+ const entries=[...more.matchAll(/<button[^>]+id="([^"]+)"[^>]*>(选择素材|导入界面图片|批量导入为新界面)<\/button>/g)];
+ assert.deepEqual(entries.map(([,id,label])=>[id,label]),[['project-restyle-button','导入界面图片']]);
  await dismissed.click('#'+entries[0][1]);
  assert.equal(dismissed.$('#batch-image-import').hidden,false);
  assert.equal(dismissed.$('#batch-import-folder-dialog').open,true);
@@ -460,7 +460,7 @@ test('Codex 新建工程后选择界面文件夹，再核对代表图和风格�
  const form=$('#create-form');form.elements.name.value='文件夹换风格';form.elements.width.value='1280';form.elements.height.value='720';
  form.onsubmit({target:form,preventDefault(){}});
  await page.waitFor(()=>!$('#batch-image-import').hidden,'新工程打开界面文件夹入口');
- assert.equal($('#batch-image-import').querySelector('h2').textContent,'选择素材');
+ assert.equal($('#batch-image-import').querySelector('h2').textContent,'导入界面图片');
  assert.equal($('#batch-import-files').parentElement.hidden,true);
  const file=(name,bytes,webkitRelativePath)=>({name,size:bytes.length,png:bytes.toString('base64'),webkitRelativePath});
  const other=solidPng(24,20,[40,80,120,255]);
@@ -645,7 +645,7 @@ test('编辑器分别显示本批及跨批重复和坏图，后续图片照常�
  await openImageImportBatch(page,batch.id);
  assert.ok($('#batch-import-preview-'+item.id).src.includes('image-import-source'));
  await page.click('#batch-import-page-'+item.id);
- assert.equal($('#workflow-panel').hidden,true);assert.equal($('#page-size').textContent.includes('160'),true);
+ assert.equal($('#workflow-panel').hidden,true);assert.equal(page.canvasSize().includes('160'),true);
  assert.ok($('#page-source-preview'),'打开导入界面时应在主画布显示原图预览');
  assert.ok($('#page-source-preview').src.includes(item.referenceId),'画布原图应属于当前导入项');
  assert.equal($('#empty-stage'),null,'已导入原图的界面不应提示继续导入图片');
@@ -705,8 +705,13 @@ test('批量导入的界面更换原图后，图版使用新图并保留历史�
  file.files=[{name:'新原图.png',size:replacement.length,png:replacement.toString('base64')}];
  await file.onchange();
  await page.idle();
+ await page.click('#canvas-version-more');
  await page.click('#canvas-version-original');
- assert.deepEqual(await f.call(page.$('#canvas-version-preview').src),replacement);
+ await page.waitFor(()=>!page.$('#canvas-version-locate-node').hidden);
+ await page.click('#canvas-version-locate-node');
+ const graph=await f.call(f.base+'/pages/'+item.pageId+'/image-version-canvas');
+ assert.equal(page.$('#image-version-node-'+graph.currentOriginalId).getAttribute('aria-pressed'),'true');
+ assert.deepEqual(await f.call(page.$('#image-version-detail').querySelector('img').src),replacement);
  const historical='/api/canvas/component-observation/image?'+new URLSearchParams({
   projectId:f.project.id,pageId:item.pageId,sourceVersionId:item.referenceId});
  assert.deepEqual(await f.call(historical),f.png);
@@ -720,8 +725,12 @@ test('原图预览保护已经选中的分层，回到编辑后可以继续删�
  await page.click('#canvas-edit-toggle');
  await page.click('.instance');
  const initial=await f.call(f.base);
+ await page.click('#canvas-version-more');
  await page.click('#canvas-version-original');
- assert.ok(page.$('#canvas-version-preview'));
+ await page.waitFor(()=>!page.$('#canvas-version-locate-node').hidden);
+ await page.click('#canvas-version-locate-node');
+ assert.equal(page.$('#image-version-canvas').hidden,false);
+ assert.equal(page.$('#image-version-detail').hidden,false);
  page.document.body.focus();
  await page.key('Delete');
  await page.key('Backspace');

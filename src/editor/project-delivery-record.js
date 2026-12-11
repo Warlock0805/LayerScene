@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import {posix,win32} from 'node:path';
+import {readFile} from 'node:fs/promises';
+import {join,posix,win32} from 'node:path';
 import {validId} from './canvas-sources.js';
 
 export const deliveryReceiptRoot='.project-deliveries';
@@ -27,4 +28,17 @@ export function validProjectDeliveryRecord(record,deliveryId,projectId=record?.p
  return new Set(pageIds).size===pageIds.length&&projectDeliveryId(projectId,record.mode,record.planDigest,pageIds)===deliveryId&&
   Object.entries(deliveryFolders).every(([key,folder])=>record[key]?.path===folder+'/manifest.json'&&
    validDigest(record[key].sha256)&&absolute(record[key].directory));
+}
+
+export async function readProjectDeliveryRecord(service,projectId,deliveryId){
+ try{
+  const path=join(service.directory(projectId),deliveryReceiptRoot,deliveryId+'.json');
+  const record=JSON.parse(await readFile(path,'utf8'));
+  if(!validProjectDeliveryRecord(record,deliveryId,projectId))
+   throw service.editError('交付回执的原工程、版次或清单摘要无效。',409);
+  return record;
+ }catch(error){
+  if(error.code!=='ENOENT')throw error;
+  return null;
+ }
 }

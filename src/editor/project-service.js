@@ -1,8 +1,9 @@
 import {withImageVersionAdoption} from './image-version-canvas.js';
-import { purgeProject, purgeReceipt, pendingPurges, retireProject, previewProjectRetirement } from './project-purge.js';
+import {imageVersionDeletionBlocker} from './image-version-node-deletion.js';
+import { purgeProject, purgeReceipt, pendingPurges, retireProject, previewProjectRetirement, previewProjectPurge } from './project-purge.js';
 import { previewResourcePurge, purgeResource } from './resource-purge.js';
 import { previewResourceBatch, deleteResourceBatch, pageDeletionBlocker } from './resource-batch-deletion.js';
-import { pendingResourceWork, projectPresence, changeProjectPresence, changeReferencePresence } from './resource-presence.js';
+import { pendingResourceWork, projectPresence, projectArchiveId, changeProjectPresence, changeReferencePresence } from './resource-presence.js';
 import { preparePageExport, finishPageExport, exportFile, existingAssetsExportState, verifyExistingAssetsExportFile } from './page-export.js';
 import { saveSuiteScope, confirmSuiteScope, suiteState, createSuitePlanning, exportSuitePlan, reviseSuitePlan } from './suite-plan.js';
 import { createAssemblyBatch, planAssembly, applyAssembly, assemblyState, reviewAssembly } from './scene-assembly.js';
@@ -156,7 +157,7 @@ export class ProjectService {
     return (this.reuseAdapter??this.styleAdapter??createArchiveReader({runtime:this.workflowRuntime}))({operation:'delivery',task:taskId,workflow:task?.workflow,output:join(this.directory(id),'generation',taskId,'workflow'),evidence:join(this.directory(id),'generation',taskId,'evidence')});
   }
   saveStyle(id,input) { return this.candidateOperation(id,()=>saveStyle(this,id,input)); }
-  saveGlobalStyle(id,input) { return this.candidateOperation(id,()=>saveStyle(this,id,input,{global:true})); }
+  saveGlobalStyle(id,input,styleNode) { return this.candidateOperation(id,()=>saveStyle(this,id,input,{global:true,styleNode})); }
   savedStyles(id) { return savedStyles(this,id); }
   savedStyleImage(id,input) { return savedStyleImage(this,id,input); }
   savedStyleSources(id) { return savedStyleSources(this,id); }
@@ -321,6 +322,7 @@ export class ProjectService {
     try{return await operation;}finally{this.historyBarriers.delete(id);}
   }
   purgeProject(id,input) { return this.candidateOperation(id,()=>purgeProject(this,id,input)); }
+  previewProjectPurge(id,input) { return this.candidateOperation(id,()=>previewProjectPurge(this,id,input)); }
   // 仅供停止产品服务后的独立维护实例使用，不通过 HTTP 暴露。
   retireProject(id,input) { return retireProject(this,id,input); }
   async preserveProjectStyles(id){
@@ -335,7 +337,7 @@ export class ProjectService {
     const result = [];
     for (const entry of await readdir(this.root, { withFileTypes: true })) {
       if (!entry.isDirectory() || !/^[0-9a-f-]{36}$/.test(entry.name)) continue;
-      try { const p = JSON.parse(await readFile(join(this.root, entry.name, 'project.json'), 'utf8')); const presence=await projectPresence(this,p.id);if(includeDeleted||!presence.deleted)result.push({ id: p.id, name: p.name,projectFile:entry.name+'/project.json',revision:this.projects.get(p.id)?.revision??p.revision,...(presence.deleted?{deleted:true}: {}) }); } catch {}
+      try { const p = JSON.parse(await readFile(join(this.root, entry.name, 'project.json'), 'utf8')); const presence=await projectPresence(this,p.id);if(includeDeleted||!presence.deleted)result.push({ id: p.id, name: p.name,projectFile:entry.name+'/project.json',revision:this.projects.get(p.id)?.revision??p.revision,...(presence.deleted?{deleted:true,archiveId:projectArchiveId(presence)}: {}) }); } catch {}
     }
     if(includeDeleted)for(const entry of await pendingPurges(this)){const old=result.find(p=>p.id===entry.id);if(old)Object.assign(old,entry);else result.push(entry);}
     return result;
@@ -549,11 +551,26 @@ export class ProjectService {
   }
   async undo(id) { return this.restoreEdit(id,'undo'); }
   async redo(id) { return this.restoreEdit(id,'redo'); }
-  async restoreEdit(id,direction) {
+  async restoreEdit(id,direction,checkingNodeDeletion=false) {
     // 资源状态保存或回滚结束后，再读取当前工程和历史。
     while(this.historyBarriers.has(id))await this.historyBarriers.get(id).catch(()=>{});
     const before=this.current(id),next=this.history.entries.get(id)?.[direction==='undo'?'past':'future'].at(-1);
     if(next){
+      const removals=before.pages.flatMap(page=>{
+        const saved=next.pages.find(item=>item.id===page.id)?.deletedImageVersionNodes??[];
+        const ids=saved.filter(nodeId=>!page.deletedImageVersionNodes?.includes(nodeId));
+        return ids.length?[{page,ids}]:[];
+      });
+      if(removals.length){
+        if(!checkingNodeDeletion)return this.candidateOperation(id,()=>this.restoreEdit(id,direction,true));
+        const revision=before.revision;
+        for(const {page,ids} of removals)for(const nodeId of ids){
+          const reason=await imageVersionDeletionBlocker(this,before,page,nodeId,{removing:ids});
+          if(reason)throw new ProjectError(reason,409);
+        }
+        if(this.current(id)!==before||before.revision!==revision)
+          throw new ProjectError('工程已变化，请重新核对要删除的节点。',409);
+      }
       const visualDetailSources=new Set((before.pageOperations??[]).filter(record=>record.kind==='fork-visual-detail').map(record=>record.input.pageId));
       for(const page of before.pages){
         const nextPage=next.pages.find(p=>p.id===page.id);
@@ -647,6 +664,14 @@ export class ProjectService {
   }
   async writeProject(id,bindingChange,expectedRevision) {
     const current=this.current(id),revision=current.revision;
+    const nodePresence=bindingChange?.imageVersionNodePresence;
+    const applyNodePresence=nodePresence&&(project=>{
+      const {pageId,nodeId,deleted}=nodePresence,page=this.pageFor(project,pageId);
+      const removed=new Set(page.deletedImageVersionNodes);
+      if(deleted)removed.add(nodeId);
+      else removed.delete(nodeId);
+      page.deletedImageVersionNodes=[...removed];
+    });
     const imageVersionLayout=bindingChange?.imageVersionLayout;
     const applyImageVersionLayout=imageVersionLayout&&(project=>{
       const {pageId,nodeId,changes}=imageVersionLayout;
@@ -798,6 +823,7 @@ export class ProjectService {
     // 图卡排列属于浏览状态，沿用原子写入并保留分层版本的 revision。
     const p=bindingChange?{...copy(current),revision:imageVersionLayout?revision:revision+1}:current;
     if(applyImageVersionLayout)applyImageVersionLayout(p);
+    else if(applyNodePresence)applyNodePresence(p);
     else if(canvasRestyle)applyCanvasRestyle(p);
     else if(visualPlacement)applyVisualPlacement(p);
     else if(pageSourceEdit)applyPageSource(p);
@@ -842,6 +868,7 @@ export class ProjectService {
             // 原子替换与内存发布在同一同步窗口。
             renameSync(temp,destination);
             if(applyImageVersionLayout)applyImageVersionLayout(current);
+            else if(applyNodePresence){this.history.record(current);applyNodePresence(current);}
             else if(canvasRestyle)applyCanvasRestyle(current);
             else if(visualPlacement){this.history.record(current);applyVisualPlacement(current);}
             else if(pageSourceEdit){this.history.record(current);applyPageSource(current);}

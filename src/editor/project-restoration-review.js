@@ -357,7 +357,7 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
    return bytes;
   }
   if(await available(id,asset))return storedBytes(id,asset);
-  const verified=version.generated&&await observations.prepare({projectId:id,pageId:version.layout.pageId,
+  const verified=version.generated&&await observations.inspect({projectId:id,pageId:version.layout.pageId,
    sourceVersionId:version.generated.sourceVersionId,componentRevision:version.generated.revisionId})
    .catch(cause=>{if(!cause.status||cause.status>=500)throw cause;return null;});
   const bytes=originalLayout&&!version.generated?

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { digest } from './reference-planning.js';
-import { missingCanvasReviewEvidence, visualPreservationFormDefaults, visualRegionalLayoutLabel } from './page-state.js';
+import { isImageVersionNodeDeleted, missingCanvasReviewEvidence, visualPreservationFormDefaults, visualRegionalLayoutLabel } from './page-state.js';
 
 export const preservationKeys=['layout','text','values','overlay','artwork','changeArea'];
 export const visualDisplayRule='普通展示数值在对应功能处用可读的数字呈现，允许示例数字不同。进度条保留空、低、中、高、满等可辨识状态和表达实际差异的相对次序。同一状态内允许填充比例变化。提醒放在对应功能区域，可用红点、红色感叹号等样式，区域内的位置、数量和样式可以调整。本次要求或保留规则里明确指定的数值、比例或提醒，按要求执行。';
@@ -8,6 +8,15 @@ export const batchLayoutContentRule='本页原图是唯一内容依据。逐项�
 export const batchStyleReferenceRule='只借鉴配色、材质、边框和字形；按本页原图决定功能、文案、数值与状态，不复制参考图中的界面内容。';
 const legacyValueRules=['保留未明确要求修改的全部数值','保留原数值','仅按明确要求修改数值','只改本次明确指定的数值'];
 export const visualArtifact=candidate=>candidate?.effective?{...candidate,...candidate.effective}:candidate;
+const visualSourcePage=({deletedImageVersionNodes,...page})=>page;
+export const visualSourcePageDigest=page=>digest(visualSourcePage(page));
+export function matchesVisualSourcePage(page,frozen){
+ const currentDigest=visualSourcePageDigest(page);
+ if(currentDigest===frozen.digest||digest(page)===frozen.digest)return true;
+ // 旧请求保存的是包括删除标记的全页摘要。先核对原快照，再比较实际页面内容。
+ const {snapshot}=frozen;
+ return !!snapshot&&digest(snapshot)===frozen.digest&&visualSourcePageDigest(snapshot)===currentDigest;
+}
 export function visualCandidateSourceConflict(input,candidate){
  const source=input?.sourceCandidate??input?.detailTarget?.source;
  return source?.kind==='candidate'&&(!source.file||!candidate||candidate.id!==source.id||candidate.file!==source.file||candidate.sha256!==source.sha256)?
@@ -52,7 +61,8 @@ export function freezeVisualPreservation(service,id,page,input,value={}){
  const ids=value.preservedLayerIds??page.instances.map(n=>n.id);
  if(!Array.isArray(ids)||new Set(ids).size!==ids.length||ids.some(key=>!page.instances.some(n=>n.id===key)))fail('保留图层不属于当前源界面');
  const layers=page.instances.filter(n=>ids.includes(n.id)).map(instance=>({instance:structuredClone(instance),targetVersion:service.targetVersion(id,instance)}));
- return {schemaVersion:1,rules,source:source?structuredClone(source):null,sourcePage:{id:page.id,digest:digest(page),snapshot:structuredClone(page)},region:region?structuredClone(region):null,layers,precision:region?'region-composite':layers.length?'layers-and-review':'actual-review-required',pending:region?[]:['整图返回的文字、蒙层与美术须独立实际审核；提示词不构成精确保留证明']};
+ const snapshot=structuredClone(visualSourcePage(page));
+ return {schemaVersion:1,rules,source:source?structuredClone(source):null,sourcePage:{id:page.id,digest:digest(snapshot),snapshot},region:region?structuredClone(region):null,layers,precision:region?'region-composite':layers.length?'layers-and-review':'actual-review-required',pending:region?[]:['整图返回的文字、蒙层与美术须独立实际审核；提示词不构成精确保留证明']};
 }
 export function quickVisualUsesFrozenImage(input,approval){
  return approval?.canvasLayer===true&&!!input?.preservation?.source&&!input.detailTarget&&!!(input.structureReferenceId||input.sourceCandidateId);
@@ -60,12 +70,13 @@ export function quickVisualUsesFrozenImage(input,approval){
 export function assertVisualSource(service,id,input,{candidate,approval}={}){
  const preservation=input?.preservation;if(!preservation)return;
  const project=service.current(id),page=project.pages.find(p=>p.id===preservation.sourcePage.id);
+ if(isImageVersionNodeDeleted(page,preservation.source?.id))throw service.editError('保留源图已删除，请先恢复节点。',409);
  if(quickVisualUsesFrozenImage(input,approval)){
   if(!page||page.width!==input.width||page.height!==input.height)throw service.editError('目标页面或画布尺寸已变化，请按当前尺寸重新生图',409);
   return;
  }
  let sourcePage=page;
- if(page&&digest(page)!==preservation.sourcePage.digest){
+ if(page&&!matchesVisualSourcePage(page,preservation.sourcePage)){
   const approvalId=approval?.id??candidate?.approvalId;
   const batchApproval=project.visualDrafts?.approvals.find(item=>item.id===approvalId&&item.batch&&!item.canvasLayer);
   if(batchApproval&&preservation.sourcePage.snapshot){
@@ -76,7 +87,7 @@ export function assertVisualSource(service,id,input,{candidate,approval}={}){
    sourcePage={...page,instances:page.instances.filter(layer=>originalLayers.has(layer.id)||placedImages.get(layer.id)!==layer.versionId)};
   }
  }
- if(!page||(preservation.source||preservation.layers.length)&&digest(sourcePage)!==preservation.sourcePage.digest||preservation.layers.some(({instance,targetVersion})=>{const n=page.instances.find(n=>n.id===instance.id);return !isDeepStrictEqual(n,instance)||service.targetVersion(id,n)!==(candidate?.acceptedSourceTargets?.[instance.id]??targetVersion);}))throw service.editError('保留源图层或页面版本已变化，请重新保存并审阅范围；原结果保留',409);
+ if(!page||(preservation.source||preservation.layers.length)&&!matchesVisualSourcePage(sourcePage,preservation.sourcePage)||preservation.layers.some(({instance,targetVersion})=>{const n=page.instances.find(n=>n.id===instance.id);return !isDeepStrictEqual(n,instance)||service.targetVersion(id,n)!==(candidate?.acceptedSourceTargets?.[instance.id]??targetVersion);}))throw service.editError('保留源图层或页面版本已变化，请重新保存并审阅范围；原结果保留',409);
 }
 export function assertVisualCandidateReviewed(service,id,candidate){
  if(!candidate)return;

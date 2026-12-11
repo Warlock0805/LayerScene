@@ -1,5 +1,23 @@
 import {loadImageVersionPreview,renderLayeredImageVersion,updateLayeredImageThumbnail} from './image-version-layered.js';
 
+export function bindImageVersionDisclosure(button,content,label,load){
+ const show=expanded=>{
+  content.hidden=!expanded;
+  button.textContent=(expanded?'收起':'查看')+label;
+  button.setAttribute('aria-expanded',String(expanded));
+ };
+ button.setAttribute('aria-controls',content.id);
+ show(false);
+ button.onclick=async()=>{
+  const expanded=content.hidden;
+  show(expanded);
+  if(!expanded)return;
+  button.disabled=true;
+  try{await load();}
+  finally{button.disabled=false;}
+ };
+}
+
 const svgNamespace='http://www.w3.org/2000/svg';
 
 const imageVersionCardWidth=188,imageVersionCardHeight=172,imageVersionColumnStep=246,imageVersionRowStep=204;
@@ -98,27 +116,30 @@ function imageVersionElement(tag,className,text){
  return element;
 }
 
-export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
+export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdoption,onPreview}){
  const viewport=root.querySelector('#image-version-viewport');
  const surface=root.querySelector('#image-version-nodes');
  const details=root.querySelector('#image-version-detail');
  const empty=root.querySelector('#image-version-empty');
  const status=root.querySelector('#image-version-status');
  const actions=[],selectionHandlers=[];
- const zoomIn=root.querySelector('#image-version-zoom-in');
- const zoomOut=root.querySelector('#image-version-zoom-out');
- const zoomValue=root.querySelector('#image-version-zoom-value');
- const fitButton=root.querySelector('#image-version-fit');
- const locateOriginal=root.querySelector('#image-version-locate-original');
- const locateAdopted=root.querySelector('#image-version-locate-adopted');
+ const zoomIn=viewTools.querySelector('#image-version-zoom-in');
+ const zoomOut=viewTools.querySelector('#image-version-zoom-out');
+ const zoomValue=viewTools.querySelector('#image-version-zoom-value');
+ const fitButton=viewTools.querySelector('#image-version-fit');
+ const locateOriginal=viewTools.querySelector('#image-version-locate-original');
+ const locateAdopted=viewTools.querySelector('#image-version-locate-adopted');
  let owner=null,graph=null,selectedId=null,detailOpen=false,request=0,position=null;
  let view={...imageVersionDefaultView},revealed=new Set();
- let cards=new Map(),branches=new Map(),positions=new Map(),edges=new Map(),drag=null;
+ let cards=new Map(),branches=new Map(),previewButtons=new Map(),positions=new Map(),edges=new Map(),drag=null;
+ const detailDisclosures=new Map();
+ let detailScope=null;
  const suppressClick=new Set();
  const queuedLayouts=[];
  let layoutWrite=Promise.resolve(),layoutChange=0;
  let updateTimer;
  const previewCache=new Map();
+ const readablePreviews=new Map();
  const visiblePreviews=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
   for(const entry of entries){
    if(!entry.isIntersecting)continue;
@@ -127,7 +148,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
   }
  },{root:viewport}):null;
 
- function assignPreview(image,node,{thumbnail=false,missing,onReady}={}){
+ function assignPreview(image,node,{thumbnail=false,missing,onReady,readLayout=api}={}){
   const {url,thumbnailUrl,layoutUrl}=node.preview;
   const known=thumbnail?thumbnailUrl??(!layoutUrl?url:null):url;
   if(known){image.src=known;onReady?.();return;}
@@ -139,12 +160,43 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
      if(!image.isConnected){reject(new Error('图版已刷新。'));return;}
      updateLayeredImageThumbnail(api,layoutUrl).then(value=>resolve(value.url),reject);
     },120)):
-    renderLayeredImageVersion(api,layoutUrl).then(png=>'data:image/png;base64,'+png);
+    renderLayeredImageVersion(readLayout,layoutUrl).then(png=>'data:image/png;base64,'+png);
    if(previewCache.size>=32)previewCache.delete(previewCache.keys().next().value);
    previewCache.set(key,preview);
    preview.catch(()=>{if(previewCache.get(key)===preview)previewCache.delete(key);});
   }
   previewCache.get(key).then(src=>{image.src=src;onReady?.();},()=>missing?.());
+ }
+
+ function previewKey(node){
+  return node.preview.url??node.preview.layoutUrl;
+ }
+
+ function checkReadablePreview(node){
+  const key=previewKey(node);
+  if(!key)return Promise.resolve(false);
+  if(!readablePreviews.has(key)){
+   const image=imageVersionElement('img');
+   const check=new Promise(resolve=>{
+    assignPreview(image,node,{missing:()=>resolve(false),onReady:()=>image.decode().then(()=>resolve(true),()=>resolve(false))});
+   });
+   if(readablePreviews.size>=32)readablePreviews.delete(readablePreviews.keys().next().value);
+   readablePreviews.set(key,check);
+   check.then(ready=>{if(!ready&&readablePreviews.get(key)===check)readablePreviews.delete(key);});
+  }
+  return readablePreviews.get(key);
+ }
+
+ async function hasReadablePeer(node,isCurrent){
+  const peers=graph.nodes.filter(peer=>peer.id!==node.id&&previewKey(peer));
+  // Prefer previously decoded images and stored PNGs.
+  peers.sort((a,b)=>Number(readablePreviews.has(previewKey(b)))-Number(readablePreviews.has(previewKey(a)))||
+   Number(!!b.preview.url)-Number(!!a.preview.url));
+  for(const peer of peers){
+   if(!isCurrent())break;
+   if(await checkReadablePreview(peer))return true;
+  }
+  return false;
  }
 
  function captureViewport(){
@@ -240,6 +292,24 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
 
  function showDetail(){
   const node=graph?.nodes.find(item=>item.id===selectedId);
+  const nextScope=node&&node.id+':'+node.versionId;
+  const sameScope=!!nextScope&&nextScope===detailScope;
+  const focus=sameScope&&details.contains(document.activeElement)?document.activeElement:null;
+  const scrollTop=sameScope?details.scrollTop:0;
+  detailScope=nextScope;
+  function restoreFocus(target){
+   if(!focus||detailScope!==nextScope||!target||!details.contains(target)||(target!==focus&&target.id!==focus.id))return;
+   const active=document.activeElement;
+   if(active&&active!==focus&&active!==document.body)return;
+   if(target.hidden||target.getClientRects?.().length===0)return;
+   target.focus({preventScroll:true});
+  }
+  function currentFocusTarget(){return focus?.isConnected?focus:focus?.id?document.getElementById(focus.id):null;}
+  function disclosure(key,create){
+   const identity=nextScope+':'+key;
+   if(!detailDisclosures.has(identity))detailDisclosures.set(identity,create());
+   return detailDisclosures.get(identity);
+  }
   details.hidden=!node||!detailOpen;
   details.replaceChildren();
   if(details.hidden)return;
@@ -255,18 +325,46 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
   heading.append(title,close);
   const image=imageVersionElement('img','image-version-large');
   const available=imageVersionElement('p','image-version-image-error','图版图片无法读取，请核对原文件。');
+  available.id='image-version-image-error';
+  available.setAttribute('role','status');
+  const pictureActions=imageVersionElement('div','image-version-picture-actions');
+  pictureActions.hidden=true;
   available.hidden=true;
   image.alt=node.name;image.draggable=false;
-  image.onerror=()=>{image.hidden=true;available.hidden=false;};
+  image.onerror=()=>{
+   image.hidden=true;available.hidden=false;pictureActions.hidden=true;
+   readablePreviews.delete(previewKey(node));
+  };
   const size=imageVersionElement('p','image-version-dimensions');
   const showSize=()=>{
    const width=node.preview.width??image.naturalWidth,height=node.preview.height??image.naturalHeight;
    size.textContent=width&&height?width+' × '+height+' 像素':'尺寸待核对';
   };
-  image.onload=showSize;
+  function showPicture(){
+   showSize();image.hidden=false;available.hidden=true;pictureActions.hidden=false;
+   restoreFocus(currentFocusTarget());
+   const key=previewKey(node);
+   if(!key)return;
+   if(readablePreviews.size>=32&&!readablePreviews.has(key))readablePreviews.delete(readablePreviews.keys().next().value);
+   readablePreviews.set(key,Promise.resolve(true));
+  }
   showSize();
-  assignPreview(image,node,{missing:image.onerror});
   details.append(heading,image,available,size);
+  const layoutUrl=node.kind==='layered'?node.preview.layoutUrl:null;
+  let layoutRequest;
+  const readLayout=()=>layoutRequest??=api(layoutUrl);
+  const layout=layoutUrl?readLayout().catch(()=>null):Promise.resolve(null);
+  const pictureReady=new Promise(resolve=>{
+   const missing=()=>{image.onerror();resolve(false);};
+   const onReady=()=>image.decode().then(()=>{showPicture();resolve(true);},missing);
+   assignPreview(image,node,{missing,onReady,...(layoutUrl?{readLayout}:{})});
+  });
+  const actionContainer=imageVersionElement('div','image-version-node-actions');
+  const editor=imageVersionElement('div','image-version-detail-editor');
+  const recordPanel=imageVersionElement('section','image-version-detail-record-panel');
+  const records=imageVersionElement('div','image-version-node-records');
+  recordPanel.append(imageVersionElement('h3',null,'来源与任务'),records);
+  details.append(actionContainer,editor,recordPanel);
   const parent=graph.nodes.find(item=>item.id===node.parent?.nodeId);
   if(node.kind!=='original'){
    const source=imageVersionElement('p','image-version-direct-source',parent?'直接来源 · '+parent.name:node.parent?'直接来源':'来源待核对');
@@ -277,41 +375,48 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
     locate.onclick=()=>locateVersion(parent.id,{openDetail:true});
     source.append(locate);
    }
-   details.append(source);
-   if(node.parent)appendSourceVersion(node,parent);
+   records.append(source);
+   if(node.parent)records.append(disclosure('source:'+node.parent.versionId,()=>sourceVersionDisclosure(node,parent)));
   }
-  const actionContainer=imageVersionElement('div','image-version-node-actions');
-  details.append(actionContainer);
-  const context={node,graph,projectId:owner.projectId,pageId:owner.pageId,container:actionContainer,refresh,select};
+  const isCurrent=()=>actionContainer.isConnected&&!details.hidden&&selectedId===node.id;
+  const context={node,graph,projectId:owner.projectId,pageId:owner.pageId,container:actionContainer,
+   pictureActions,editor,records,layout,refresh,select,isCurrent,disclosure,restoreFocus,
+   hasReadablePeer:()=>pictureReady.then(ready=>ready&&isCurrent()&&hasReadablePeer(node,isCurrent))};
   for(const action of actions)action(context);
+  actionContainer.append(pictureActions);
+  recordPanel.hidden=!records.childElementCount;
+  restoreFocus(currentFocusTarget());
+  details.scrollTop=scrollTop;
  }
 
- function appendSourceVersion(node,parent){
+ function sourceVersionDisclosure(node,parent){
   const {nodeId,versionId}=node.parent,{projectId,pageId}=owner;
   const section=imageVersionElement('div','image-version-source-version');
   const label=imageVersionElement('p',null,'来源版次 · '+versionId);
   label.id='image-version-source-version';
-  const open=imageVersionElement('button',null,'查看当时的输入');
+  const open=imageVersionElement('button');
   open.id='image-version-open-source-version';open.type='button';
+  const content=imageVersionElement('div');
+  content.id='image-version-source-input';
   const preview=imageVersionElement('img','image-version-large');
   preview.id='image-version-source-preview';preview.alt='此分支使用的输入图版';
   preview.hidden=true;preview.draggable=false;
   const feedback=imageVersionElement('p');feedback.setAttribute('role','status');
   preview.onerror=()=>{preview.hidden=true;feedback.textContent='来源版次的图片暂不可读。';};
-  open.onclick=async()=>{
-   if(!preview.hidden){preview.hidden=true;open.textContent='查看当时的输入';return;}
-   open.disabled=true;feedback.textContent='正在读取来源版次…';
+  bindImageVersionDisclosure(open,content,'输入图版',async()=>{
+   preview.hidden=true;feedback.textContent='正在读取来源版次…';
    try{
     const edit=node.imageVersionEdit;
     const input=edit?.source.nodeId===nodeId&&edit.source.versionId===versionId?
      {url:'/api/projects/'+projectId+'/pages/'+pageId+'/image-edits/'+edit.requestId+'/source'}:
      await loadImageVersionPreview(api,{projectId,pageId,nodeId,versionId},parent?.versionId===versionId?parent:null);
     preview.hidden=false;preview.src=input.url;
-    feedback.textContent='';open.textContent='收起当时的输入';
+    feedback.textContent='';
    }catch(error){feedback.textContent='无法读取来源版次。'+error.message;}
-   finally{open.disabled=false;}
-  };
-  section.append(label,open,feedback,preview);details.append(section);
+  });
+  content.append(feedback,preview);
+  section.append(label,open,content);
+  return section;
  }
 
  function select(nodeId,{openDetail=true}={}){
@@ -341,6 +446,9 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
   const {x,y}=outgoingAnchor(position);
   button.style.left=x+'px';button.style.top=y+'px';
  }
+ function placePreviewButton(button,{x,y}){
+  button.style.left=x+imageVersionCardWidth-30+'px';button.style.top=y+7+'px';
+ }
 
  function updateEdge(edge){
   const parent=positions.get(edge.dataset.parentId),child=positions.get(edge.dataset.childId);
@@ -355,6 +463,8 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
   card.style.left=next.x+'px';card.style.top=next.y+'px';
   const branch=branches.get(nodeId);
   if(branch)placeBranchButton(branch,next);
+  const preview=previewButtons.get(nodeId);
+  if(preview)placePreviewButton(preview,next);
   for(const edge of edges.get(nodeId)??[])updateEdge(edge);
  }
 
@@ -472,7 +582,8 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
  function draw(){
   const focusedCard=document.activeElement?.dataset?.nodeId;
   const focusedBranch=document.activeElement?.dataset?.versionBranchId;
-  cards=new Map();branches=new Map();edges=new Map();
+  const focusedPreview=document.activeElement?.dataset?.versionPreviewId;
+  cards=new Map();branches=new Map();previewButtons=new Map();edges=new Map();
   visiblePreviews?.disconnect();
   surface.replaceChildren();
   empty.hidden=!!graph.nodes.length;
@@ -502,6 +613,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
    const card=imageVersionElement('button','image-version-node');
    card.type='button';card.id='image-version-node-'+node.id;
    card.dataset.nodeId=node.id;
+   card.dataset.nodeKind=node.kind;
    card.style.left=x+'px';card.style.top=y+'px';
    card.setAttribute('aria-pressed',String(node.id===selectedId));
    const image=imageVersionElement('img');
@@ -527,6 +639,17 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
     if(!selectionHandlers.some(handler=>handler(selection)))select(node.id);
    };
    cards.set(node.id,card);surface.append(card);
+   if(onPreview&&(node.preview.url||node.preview.layoutUrl)){
+    const preview=imageVersionElement('button','image-version-node-preview');
+    preview.type='button';preview.id='image-version-node-preview-'+node.id;
+    preview.dataset.versionPreviewId=node.id;
+    preview.title='放大查看';
+    preview.setAttribute('aria-label','放大查看 · '+node.name);
+    placePreviewButton(preview,{x,y});
+    preview.onpointerdown=event=>event.stopPropagation();
+    preview.onclick=()=>onPreview({node,projectId:owner.projectId,pageId:owner.pageId,trigger:preview});
+    previewButtons.set(node.id,preview);surface.append(preview);
+   }
    if(placement.children.get(node.id)?.length){
     const collapsed=!!layout[node.id]?.collapsed&&!revealed.has(node.id);
     const branch=imageVersionElement('button','image-version-branch-toggle',collapsed?'+':'−');
@@ -549,6 +672,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
   }
   if(focusedCard)cards.get(focusedCard)?.focus({preventScroll:true});
   else if(focusedBranch)branches.get(focusedBranch)?.focus({preventScroll:true});
+  else if(focusedPreview)previewButtons.get(focusedPreview)?.focus({preventScroll:true});
   locateOriginal.disabled=!positions.has(graph.currentOriginalId);
   locateAdopted.disabled=!positions.has(graph.adoptedNodeId);
   showDetail();applyView();
@@ -626,6 +750,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
    owner={key,projectId:project.id,pageId:page.id,nodeId,routeNodeId:nodeId,editNode,expandNodeDetail,revision:null};
    try{position=JSON.parse(localStorage.getItem(key));}catch{position=null;}
    graph=null;selectedId=null;detailOpen=false;drag=null;
+   readablePreviews.clear();detailDisclosures.clear();detailScope=null;
    view={...imageVersionDefaultView};revealed=new Set();
    cards=new Map();
    surface.replaceChildren();details.hidden=true;empty.hidden=true;
@@ -648,7 +773,7 @@ export function initImageVersionCanvas({root,api,scope,onEdit,onAdoption}){
   return node?{node,projectId:owner.projectId,pageId:owner.pageId}:null;
  }
 
- return {render,refresh,select,nodeTarget,locateVersion,captureViewport,restoreViewport,
+ return {render,refresh,select,locateVersion,captureViewport,restoreViewport,
   registerNodeAction(action){actions.push(action);},
   registerNodeSelection(handler){selectionHandlers.push(handler);},
  };

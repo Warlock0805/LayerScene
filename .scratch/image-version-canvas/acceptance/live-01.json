@@ -1,0 +1,19 @@
+{
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+  "name": "叠境无限画布验收副本 · 恢复副本",
+  "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+  "pages": [
+    {
+      "id": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+      "name": "叠境无限画布验收副本"
+    },
+    {
+      "id": "1a26ae21-1f66-43c8-bbe0-c677e9079f24",
+      "name": "第二界面"
+    }
+  ],
+  "originalId": "44cba2a2-8de2-4fe9-bc6a-09c4b13f20db",
+  "adoptedId": "928f1132-afda-8149-6f54-c34557a515e1",
+  "adoptedParentId": "44cba2a2-8de2-4fe9-bc6a-09c4b13f20db"
+}

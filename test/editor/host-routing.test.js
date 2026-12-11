@@ -256,7 +256,7 @@ test('聊天反馈和项目选择随当前工程页面恢复，首页入口不�
  await $('#page-list').children[1].onclick();await page.click('#conversation-button');
  assert.doesNotMatch($('#conversation-status').textContent,/已保存/);
  await $('#page-list').children[0].onclick();await page.click('#conversation-button');assert.match($('#conversation-status').textContent,/Codex项目已保存/);
- await page.click('#home-button');assert.equal($('#conversation-button').disabled,true);
+ await page.returnToProjects();assert.equal($('#conversation-button').disabled,true);
  await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
  await page.click('#conversation-button');assert.equal($('#conversation-projects').value,'');assert.doesNotMatch($('#conversation-status').textContent,/已保存/);
  assert.equal($('#conversation-button').disabled,false);
@@ -270,7 +270,7 @@ test('迟到聊天设置与目录刷新保留新工程选择，旧上下文不�
  const page=await openEditorPage({origin:f.origin,projectId:p.id}),{$}=page;
  await page.click('#conversation-button');$('#conversation-projects').value='real-project';
  const gate=page.delayNextResponse({path:`/api/projects/${p.id}/conversations/project`}),selecting=page.click('#conversation-select-project');await gate.arrived;
- await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
+ await page.returnToProjects();await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
  await page.click('#conversation-button');$('#conversation-projects').value='real-project';$('#conversation-projects').onchange();
  gate.release();await selecting;
  assert.match($('#conversation-scope').textContent,/当前工程/);assert.doesNotMatch($('#conversation-status').textContent,/Codex项目已保存/);assert.equal($('#conversation-projects').value,'real-project');
@@ -302,11 +302,11 @@ test('对象请求和未提交草稿按工程页面恢复，旧工程在途请�
  await $('#page-list').children[1].onclick();await page.click('.instance');
  assert.equal($('#codex-instruction').value,'');assert.equal($('#codex-records').children.length,0);assert.equal($('#codex-submit').disabled,false);
  $('#codex-instruction').value='B第二页草稿';$('#codex-instruction').oninput();
- await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
+ await page.returnToProjects();await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
  assert.equal($('#codex-instruction').value,'');assert.equal($('#codex-records').children.length,0);
  await page.click('.instance');assert.equal($('#codex-submit').disabled,false);
  $('#codex-instruction').value='A未提交草稿';$('#codex-instruction').oninput();
- await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();await page.idle();
+ await page.returnToProjects();await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();await page.idle();
  assert.equal($('#codex-instruction').value,'B第二页草稿');
  await $('#page-list').children[0].onclick();await page.click('.instance');
  assert.equal($('#codex-instruction').value,'B原请求');assert.equal($('#codex-records').children.length,1);assert.equal($('#codex-submit').disabled,true);
@@ -339,7 +339,7 @@ test('切工程后退出当前准备保留原工程在途请求，迟到成功�
  const storage=new Map(),page=await openEditorPage({origin:f.origin,projectId:p.id,storage}),{$}=page;
  await page.click('.instance');$('#codex-instruction').value='原工程等待';
  const first=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await page.click('#conversation-button');await page.click('#conversation-editing-create');const e=f.envelopes.at(-1);
- await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
+ await page.returnToProjects();await $('#projects').children.find(row=>row.children[0].textContent===other.name).children[1].onclick();await page.idle();
  await page.click('#conversation-button');assert.equal($('#conversation-cancel-wait').hidden,true);assert.doesNotMatch($('#conversation-status').textContent,/宿主|正在建立/);
  await page.key('Escape');await page.click('.instance');$('#codex-instruction').value='新工程取消等待';
  const second=$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await page.click('#conversation-button');assert.equal($('#conversation-cancel-wait').hidden,true);await page.advanceTimers(1200);await second;await page.key('Escape');
@@ -349,7 +349,7 @@ test('切工程后退出当前准备保留原工程在途请求，迟到成功�
  assert.equal($('#conversation-projects').value,'');assert.match($('#conversation-status').textContent+$('#conversation-selection-problem').textContent,/绑定|连接|无法读取/);assert.equal($('#codex-instruction').value,'新工程取消等待');assert.equal($('#codex-records').children.length,0);
  assert.equal(f.service.conversationState(other.id).codexProject,null);
  assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);
- await page.click('#home-button');await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();await page.idle();await page.click('.instance');
+ await page.returnToProjects();await $('#projects').children.find(row=>row.children[0].textContent===p.name).children[1].onclick();await page.idle();await page.click('.instance');
  assert.equal($('#codex-instruction').value,'原工程等待');assert.equal($('#codex-submit').disabled,false);await $('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();await dispatchedText(f,'原工程等待');const business=f.envelopes.filter(e=>e.context.kind!=='host-operation');assert.equal(business.length,1);assert.equal(business[0].context.projectId,p.id);assert.equal($('#codex-records').children.length,1);assert.equal($('#codex-submit').disabled,true);
  // 旧版仅保存请求数组；提交结果未知的记录仍按原作用域恢复且只读查询。
  storage.delete('layerscene-codex-editor-drafts');storage.set('layerscene-conversation-waiting',JSON.stringify([{id:'unknown-sending',kind:'bridge',prefix:'/api/codex',path:'/requests',body:{requestId:business[0].requestId,context:{projectId:p.id,pageId:p.pages[0].id}},projectId:p.id,phase:'sending'}]));

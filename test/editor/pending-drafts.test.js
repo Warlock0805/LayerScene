@@ -251,12 +251,12 @@ test('草稿确认等待时切换工程，晚到确认不打开制作面板或�
  const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());
  await editor.click('#conversation-button');await editor.click('#pending-draft-continue-confirm-switch');
  const delayed=editor.delayNextResponse({path:f.base+'/confirm-switch/review'}),confirming=editor.click('#pending-draft-review-confirm-switch');await delayed.arrived;
- await editor.click('#home-button');await editor.$('#delete-project-'+other.id).parentElement.querySelector('button').onclick();await editor.idle();
+ await editor.returnToProjects();await editor.$('#delete-project-'+other.id).parentElement.querySelector('button').onclick();await editor.idle();
  editor.$('#codex-instruction').value='新工程自己的输入';
  delayed.release();await confirming;
  assert.equal(editor.$('#project-title').textContent,other.name);assert.equal(editor.$('#codex-instruction').value,'新工程自己的输入');assert.equal(editor.$('#workflow-panel').hidden,true);assert.equal(editor.$('#pending-draft-restored').hidden,true);
  const original=await s.call(f.base+'/confirm-switch');assert.deepEqual(original.draft.operation.input,input);assert.equal(original.draft.requestId,undefined);assert.equal((await s.call(`/api/projects/${other.id}/pending-drafts`)).drafts.length,0);
- await editor.click('#home-button');await editor.$('#delete-project-'+p.id).parentElement.querySelector('button').onclick();await editor.idle();await editor.click('#conversation-button');await editor.click('#pending-draft-continue-confirm-switch');await editor.click('#pending-draft-review-confirm-switch');
+ await editor.returnToProjects();await editor.$('#delete-project-'+p.id).parentElement.querySelector('button').onclick();await editor.idle();await editor.click('#conversation-button');await editor.click('#pending-draft-continue-confirm-switch');await editor.click('#pending-draft-review-confirm-switch');
  assert.equal(editor.$('#codex-instruction').value,input.text);assert.equal(editor.$('#pending-draft-restored').hidden,false);
 });
 
@@ -277,7 +277,7 @@ test('开始草稿等待时切换工程，原结果保留且新工程与输入�
  await s.call(f.base,{id:'start-switch',role:'editing',operation:{path:'/api/codex/requests',input}});
  const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());await editor.click('#conversation-button');await editor.click('#pending-draft-continue-start-switch');await editor.click('#pending-draft-review-start-switch');
  const delayed=editor.delayNextResponse({path:f.base+'/start-switch/submit'}),starting=editor.click('#pending-draft-start-start-switch');await delayed.arrived;
- await editor.click('#home-button');assert.equal(editor.$('#pending-draft-restored').hidden,true);await editor.$('#delete-project-'+other.id).parentElement.querySelector('button').onclick();await editor.idle();editor.$('#codex-instruction').value='新工程继续编辑';const notice=editor.$('#notice').textContent;
+ await editor.returnToProjects();assert.equal(editor.$('#pending-draft-restored').hidden,true);await editor.$('#delete-project-'+other.id).parentElement.querySelector('button').onclick();await editor.idle();editor.$('#codex-instruction').value='新工程继续编辑';const notice=editor.$('#notice').textContent;
  delayed.release();await starting;assert.equal(editor.$('#project-title').textContent,other.name);assert.equal(editor.$('#codex-instruction').value,'新工程继续编辑');assert.equal(editor.$('#notice').textContent,notice);assert.equal(editor.$('#pending-draft-restored').hidden,true);assert.equal(editor.$('#workflow-panel').hidden,true);
  const original=await s.call(f.base+'/start-switch');assert.equal(original.draft.requestId,input.requestId);assert.deepEqual(original.draft.operation.input,input);assert.equal(envelopes.length,1);assert.equal(envelopes[0].requestId,input.requestId);
 });
@@ -432,7 +432,7 @@ for(const navigation of ['切换工程','切换页面','离开后重开'])test(`
  const realFetch=globalThis.fetch;let failNext=true;t.mock.method(globalThis,'fetch',async(url,args)=>{if(failNext&&new URL(url).pathname===f.base&&(args?.method??'GET')==='GET'){failNext=false;return new Response(JSON.stringify({error:'旧草稿读取受控失败'}),{status:500,headers:{'content-type':'application/json'}});}return realFetch(url,args);});
  const delayed=editor.delayNextResponse({path:f.base,method:'GET'}),opening=editor.$('#conversation-button').onclick().catch(error=>error);await delayed.arrived;
  try{
-  if(navigation==='切换工程'){await editor.click('#home-button');await editor.$('#delete-project-'+destination.id).parentElement.querySelector('button').onclick();await editor.idle();}
+  if(navigation==='切换工程'){await editor.returnToProjects();await editor.$('#delete-project-'+destination.id).parentElement.querySelector('button').onclick();await editor.idle();}
   else if(navigation==='切换页面'){await editor.$('#page-list').children.find(node=>node.dataset.pageId!==p.pages[0].id).onclick();await editor.idle();}
   else await editor.click('#conversation-back');
   await editor.click('#conversation-button');const id=destination.id===p.id?'read-late-original':'read-late-new';await editor.click('#pending-draft-continue-'+id);

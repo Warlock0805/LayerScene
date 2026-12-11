@@ -77,7 +77,9 @@ test('聊天打开指定历史目录，分开显示待核对成品和候选，�
  await page.waitFor(()=>page.$('#canvas-skill-results-items').querySelector('summary')?.textContent.includes('待核对'),'历史结果与原文件');
  await page.$('#canvas-skill-results-items').querySelectorAll('button').find(button=>button.textContent==='查看组件清单').onclick();
  await page.waitFor(()=>page.$('#canvas-file-preview-text').textContent===list,'原五列清单字节');
+ assert.equal(page.$('#canvas-file-preview-close').getAttribute('aria-label'),'关闭文件预览');
  await page.click('#canvas-file-preview-close');
+ assert.equal(page.$('#canvas-skill-results').hidden,false);
  await page.click('#canvas-skill-results-close');
  assert.equal(page.$('#canvas-skill-results').hidden,true);
  await f.close();

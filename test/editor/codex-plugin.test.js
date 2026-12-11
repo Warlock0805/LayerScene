@@ -184,7 +184,7 @@ test('原页可继续画布同一采用请求，另一页在聊天结果返回�
  assert.deepEqual((await f.call(route)).receipts,[receipt]);
  await browsing.advanceTimers(1500);
  assert.equal(browsing.location.searchParams.get('pageId'),otherPageId);
- assert.equal(browsing.$('#canvas-page-select').textContent,f.p.pages[0].name);
+ assert.ok(browsing.currentPageLabel().startsWith(f.p.pages[0].name+' · '));
  await browsing.$('#page-list').children.find(button=>button.dataset.pageId===pageId).onclick();
  await browsing.idle();
  assert.match(browsing.$('#canvas-version').textContent,/已采用整图/);
@@ -764,7 +764,7 @@ test('正式画布入口仅凭当前聊天提供的画布位置复用或恢复�
  assert.equal((await open(await launch(right,{recentCanvasUrl:'http://example.test/?canvas='+randomUUID()}))).$('#editor').hidden,true);
  const explicit=await launch(left,{projectId:secondProject.id,currentCanvasUrl:reopened.location.href});
  assert.equal(new URL(explicit).searchParams.get('projectId'),secondProject.id);
- await reopened.click('#home-button');
+ await reopened.returnToProjects();
  assert.equal((await open(await launch(left,{recentCanvasUrl:original}))).$('#editor').hidden,true);
 });
 
@@ -1170,7 +1170,10 @@ test('聊天附件批次先展示范围，按原尺寸建页并从刷新后的�
  assert.equal((await f.call('/api/projects')).length,1);
  const preview=await openEditorPage({origin:prepared.structuredContent.url});t.after(()=>preview.dispose());
  assert.equal(preview.$('#canvas-batch-overview').hidden,false);
- assert.deepEqual([...preview.$('#canvas-batch-items').children].map(row=>row.querySelector('strong').textContent),files.map(([file])=>file));
+ const choices=[...preview.$('#canvas-batch-items').children].map(row=>row.querySelector('label'));
+ assert.deepEqual(choices.map(label=>label?.querySelector('span')?.textContent),files.map(([file])=>file));
+ assert.deepEqual(choices.map(label=>label.querySelector('input').value),prepared.structuredContent.items.map(item=>item.id));
+ assert.ok(choices.every(label=>label.querySelector('input').checked));
  await preview.click('#canvas-batch-start');
  const result=await f.tool(name,{action:'start',canvasUrl,operationId});
  assert.equal(result.isError,undefined,JSON.stringify(result));
@@ -1194,7 +1197,7 @@ test('聊天附件批次先展示范围，按原尺寸建页并从刷新后的�
  await refreshed.click('#canvas-batch-page-'+items[1].id);
  assert.equal(refreshed.$('#canvas-batch-overview').hidden,true);
  assert.equal(refreshed.location.searchParams.get('pageId'),items[0].pageId);
- assert.match(refreshed.$('#page-size').textContent,/42 × 21/);
+ assert.match(refreshed.canvasSize(),/42 × 21/);
  const focused=await f.tool('layerscene_canvas_context',{canvasUrl:url});
  assert.equal(focused.structuredContent.projectId,projectId);
  assert.equal(f.envelopes.length,0);
@@ -1350,7 +1353,7 @@ test('从磁盘重开全部受阻的空画布批次，改正附件保存位置�
  assert.deepEqual(await readFile(join(alternate,'开场附件.png')),bytes);
  await overview.click('#canvas-batch-close');
  assert.equal(overview.location.searchParams.has('canvasBatch'),false);
- assert.match(overview.$('#page-size').textContent,/24 × 39/);
+ assert.match(overview.canvasSize(),/24 × 39/);
 });
 
 test('聊天已明确换风格但还未选路径时，画布直接显示该工程的选材入口',async t=>{
@@ -1385,7 +1388,7 @@ test('从工程首页选择本机原图，核对范围后建立工程并返回�
  assert.match(page.$('#canvas-batch-summary').textContent,/新建 1/);
  await page.click('#canvas-batch-close');
  assert.equal(page.$('#editor').hidden,false);
- assert.match(page.$('#page-size').textContent,/72 × 54/);
+ assert.match(page.canvasSize(),/72 × 54/);
  assert.equal(page.$('#add-text').disabled,false);
  assert.equal((await f.call('/api/projects')).length,2);
  assert.deepEqual(await readFile(filePath),original);
@@ -1405,7 +1408,7 @@ test('从空画布以指定单图开始，直接打开按原尺寸建立的唯�
  assert.equal(project.pages[0].instances.length,1);
  const page=await openEditorPage({origin:url});t.after(()=>page.dispose());
  assert.equal(page.$('#editor').hidden,false);
- assert.match(page.$('#page-size').textContent,/243 × 137/);
+ assert.match(page.canvasSize(),/243 × 137/);
  assert.equal(page.$('#add-text').disabled,false);
  await f.call('/api/projects/'+projectId+'/open',{});
  const retry=await f.tool('layerscene_single_image',args);
@@ -1966,10 +1969,25 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
   return {status:response.status,value:await response.json()};
  }
  const before=service.current(id).componentGeneration.tasks.length;
- const resource=await p.rpc('resources/read',{uri:'ui://layerscene/existing-assets-v1.html'});
+ const uri='ui://layerscene/existing-assets-v1.html';
+ const resource=await p.rpc('resources/read',{uri});
  const workflowPanel=resource.result.contents[0].text;
- assert.match(workflowPanel,/const workflowMode=true;[\s\S]*function renderPagePreview/);
+ assert.ok(workflowPanel.includes('const workflowMode=true;'));
+ assert.ok(workflowPanel.includes('function renderPagePreview('),'当前编辑器的正式整屏渲染器应随插件面板加载');
  assert.doesNotThrow(()=>new vm.Script(workflowPanel.match(/<script>([\s\S]*?)<\/script>/)[1]));
+ const renderSources=new Map(await Promise.all(['text-renderer.js','export-panel.js'].map(async file=>[
+  '/'+file,await readFile(new URL('../../public/editor/'+file,import.meta.url),'utf8'),
+ ])));
+ const differentRenderer=await startTestServer(()=>createServer((request,response)=>{
+  const source=renderSources.get(request.url);
+  if(!source){response.writeHead(404).end();return;}
+  response.end(source+(request.url==='/text-renderer.js'?'\n// 用于测试的不同版本\n':''));
+ }));
+ t.after(async()=>{differentRenderer.server.closeAllConnections();await new Promise(resolve=>differentRenderer.server.close(resolve));});
+ const otherScope=join(root,'different-renderer-scope.json');
+ await writeFile(otherScope,JSON.stringify({...scope,origin:differentRenderer.origin}));
+ const {result:mismatch}=await plugin(t,otherScope).rpc('resources/read',{uri});
+ assert.ok(!mismatch.contents[0].text.includes('function renderPagePreview('),'摘要不匹配的渲染器不能加载');
  assert.equal((await run('layerscene_read_workflow')).workflowSubmissionAllowed,true);
  const old=await service.suiteRequest(id,{phase:'design-advice',pageId,instructions:scope.workflow.designInstructions},async request=>{
   const prepared=await service.suitePlanner.hooks.prepareRequest(request);

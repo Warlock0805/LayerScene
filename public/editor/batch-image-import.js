@@ -281,7 +281,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  if(onDependencies){decoder.textContent='图片与组件依赖设置';decoder.onclick=onDependencies;}else decoder.onclick=()=>guard(async(id,d)=>{d.message='正在准备图片解码依赖…';status.textContent=d.message;const result=await api(`/api/projects/${id}/image-import-decoder`,{});d.message=result.ready?'图片解码依赖已就绪，可以重试 JPEG/WebP 导入':result.error;});
  return {async open(options={}){
   projectId=getProject().id;targetBatchId=options.batchId;guided=options.materials===true;purpose=options.purpose;
-  heading.textContent=guided?'选择素材':'导入批次';
+  heading.textContent=guided?'导入界面图片':'导入批次';
   intro.textContent='支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。';intro.hidden=!guided;
   chooseFolder.hidden=chooseSingle.hidden=chooseFiles.hidden=!guided;
   choosePaths.hidden=!guided||!onPaths;

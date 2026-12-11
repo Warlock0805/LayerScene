@@ -1,0 +1,45 @@
+{
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "98afe154-8e5a-44bc-9a55-360bd411ff52",
+  "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+  "original": "e52cb15b-f59e-412d-860b-46c2525fe8fb",
+  "whole": {
+    "requestId": "bff9f1a3-981f-442b-97a5-a11f2d36e01e",
+    "attemptId": "65b1b7be-5ed2-457a-85fa-7f7346a07b9e",
+    "nodeId": "0da2c319-eba4-4add-76f2-d343ca49dcaf",
+    "parent": {
+      "nodeId": "e52cb15b-f59e-412d-860b-46c2525fe8fb",
+      "versionId": "e52cb15b-f59e-412d-860b-46c2525fe8fb",
+      "sha256": "2362a9dadedd697f36410f46e146062cd5a2c25cfcf4b17c28237de7931ab569"
+    },
+    "sample": "whole-a.png",
+    "resultSha256": "58bd8a5291f7964e9813df606e4c03b902792dab470ce173ee3600bd3764d5d9"
+  },
+  "region": {
+    "requestId": "7ac61cde-5d4c-44db-85de-9919f7665093",
+    "attemptId": "82eea485-9fd3-4d81-901a-ee8a04ac1a58",
+    "nodeId": "18927c28-0fcf-9aaa-78b1-97893e0b4c9d",
+    "parent": {
+      "nodeId": "0da2c319-eba4-4add-76f2-d343ca49dcaf",
+      "versionId": "0da2c319-eba4-4add-76f2-d343ca49dcaf",
+      "sha256": "58bd8a5291f7964e9813df606e4c03b902792dab470ce173ee3600bd3764d5d9"
+    },
+    "sample": "whole-b.png",
+    "region": {
+      "x": 160,
+      "y": 100,
+      "width": 128,
+      "height": 96
+    },
+    "resultSha256": "38ed48df0bd82529d7043078f4910a3fe92fcb684964546475ceec242e76c6b2"
+  },
+  "pixels": {
+    "w": 640,
+    "h": 360,
+    "outsideChecked": 218112,
+    "outsideDiff": 0,
+    "insideDiff": 12288,
+    "outputW": 640,
+    "outputH": 360
+  }
+}

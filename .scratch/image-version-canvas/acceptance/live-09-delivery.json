@@ -1,0 +1,56 @@
+{
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+  "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+  "nodeId": "aab96e0b-d6d9-4daa-80f0-13c2e48a62a2",
+  "initial": {
+    "deliveryId": "6c21026716df0464462ea2e79a9ee51a",
+    "versionId": "0be47629-694d-46ad-8134-1270dfa05571",
+    "confirmationId": "fdb1ae7e-842b-45dc-a055-204e0682cba0",
+    "art": "E:\\LayerScene\\.scratch\\image-version-canvas\\acceptance\\正式交付\\叠境工程交付-6c21026716df0464462ea2e79a9ee51a\\美术交付",
+    "program": "E:\\LayerScene\\.scratch\\image-version-canvas\\acceptance\\正式交付\\叠境工程交付-6c21026716df0464462ea2e79a9ee51a\\程序交付",
+    "artCopy": "b21f36ea-ac22-4c6d-b056-5ca05f785f8d",
+    "sharedPngSha256": "ea19e871c72b72220c6b0423c9af91b93d5f339afc2f052acb857bfbe60f49ee",
+    "text": "每日签到",
+    "previewDigests": [
+      {
+        "viewportId": "design",
+        "sha256": "667a5de759e430e2069a2732f6477a5cd82e55968bd9a507d9ecd6c2c70ce368"
+      },
+      {
+        "viewportId": "typical-1",
+        "sha256": "516f11889b19ad1de80c7a89d5f39925c8911eb05173713038bb912faa769fa6"
+      },
+      {
+        "viewportId": "typical-2",
+        "sha256": "efe3a515771e5bfb3c1abb2db4ccd7dc198753a693faeb656fd4c7386944e927"
+      }
+    ]
+  },
+  "updated": {
+    "deliveryId": "1c8444e9b7d58ccc1b2ab323b8f162eb",
+    "versionId": "cfb84245-375c-4c29-87c9-8f314324c13d",
+    "confirmationId": "f7fe2ffa-bf2f-4ad2-8e3c-90d870c6d7bf",
+    "art": "E:\\LayerScene\\.scratch\\image-version-canvas\\acceptance\\正式交付\\叠境工程交付-1c8444e9b7d58ccc1b2ab323b8f162eb\\美术交付",
+    "program": "E:\\LayerScene\\.scratch\\image-version-canvas\\acceptance\\正式交付\\叠境工程交付-1c8444e9b7d58ccc1b2ab323b8f162eb\\程序交付",
+    "artCopy": "6d0a7303-5fe8-4413-ac9e-a6ef355701f9",
+    "sharedPngSha256": "ea19e871c72b72220c6b0423c9af91b93d5f339afc2f052acb857bfbe60f49ee",
+    "text": "每日签到 · 新版",
+    "previewDigests": [
+      {
+        "viewportId": "design",
+        "sha256": "16199426ba8a08e4742e67d704ecf0e037542c060ddf05b09d72aeb1e91999ae"
+      },
+      {
+        "viewportId": "typical-1",
+        "sha256": "67b91c28c459480c96fdcdae2ea5ef1e2d7be0fc8c29628eb857f6597ea64c79"
+      },
+      {
+        "viewportId": "typical-2",
+        "sha256": "b1d20522c89552377b95703374454c9b7c9bd40e6965c160e9d654cd32d57372"
+      }
+    ]
+  },
+  "oldReceiptRetained": true,
+  "renderedBy": "LayerScene Chromium renderer"
+}

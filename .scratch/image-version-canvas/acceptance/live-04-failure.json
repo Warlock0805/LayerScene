@@ -1,0 +1,14 @@
+{
+  "requestId": "a27e4f44-95f0-42c3-adb6-dde537782fb8",
+  "canvasUrl": "http://127.0.0.1:4325/?canvas=056afbcc-02eb-43f1-b483-13c2221df57c&projectId=0c0a1753-56de-4bed-a327-b1fc5d3bb391&pageId=4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf&view=versions&nodeId=928f1132-afda-8149-6f54-c34557a515e1&imageEdit=a27e4f44-95f0-42c3-adb6-dde537782fb8",
+  "attemptId": "251caf87-80ad-4fed-982d-d26eb9af69a6",
+  "status": "failed",
+  "reason": "受控验收：原返回不清晰，可沿原请求接续",
+  "source": {
+    "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+    "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+    "nodeId": "928f1132-afda-8149-6f54-c34557a515e1",
+    "versionId": "928f1132-afda-8149-6f54-c34557a515e1",
+    "sha256": "f42a5baec2ab1f54fb27bfc887c5ad68e64dcbbd9cbd5ec769ebe905f23f1fe0"
+  }
+}

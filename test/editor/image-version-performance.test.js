@@ -427,8 +427,9 @@ for(const sample of cases){
    const initial=(await f.ok(f.route)).nodes.find(node=>node.id===f.nodeId);
    assert.equal(initial.preview.thumbnailUrl,initialThumbnail,'冷缩略图已落盘供工程重开');
 
-   await step('从顶部进入分层编辑',async()=>{
-    await press(browser,'#image-version-edit-layers');
+   await step('从节点详情进入分层编辑',async()=>{
+    await press(browser,'#image-version-node-'+f.nodeId);
+    await press(browser,'#image-version-open-layered-node');
     await browser.wait('分层编辑按钮可用','document.querySelector("#node-layer-editor").open&&!document.querySelector("#node-layer-save").disabled');
     assert.equal(await browser.evaluate('document.querySelector("#node-layer-text").value'),'I');
     await browser.within(monitorFrames);

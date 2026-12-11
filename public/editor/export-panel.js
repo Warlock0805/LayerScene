@@ -43,6 +43,14 @@ export async function renderLayerPng(layer,assets){
  },'image/png'));
 }
 
+export async function downloadLayerPng(layer,assets,name=layer.name){
+ const url=URL.createObjectURL(await renderLayerPng(layer,assets));
+ const link=document.createElement('a');link.href=url;
+ const filename=name.replace(/[\\/:*?"<>|]/g,'_').trim().replace(/\.png$/i,'');
+ link.download=(filename||'图层')+'.png';link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+
 export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailable,select}){
  let epoch=0,attemptSequence=0,snapshot=null,failedExport=null,busy=false,returnAction=null,focusEpoch=0;
  document.addEventListener?.('focusin',event=>{if(event.target!==document.body)focusEpoch++;},true);

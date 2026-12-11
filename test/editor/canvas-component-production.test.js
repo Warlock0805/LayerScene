@@ -449,6 +449,8 @@ test('右侧合格卡可预览、确认和手动拖放，再从正常入口编�
  assert.equal($(stageLayer(originalId)).hidden,true);
  const check=await page.waitFor(()=>$('#canvas-assembly-select-'+artifactId),'合格卡的初排勾选');
  assert.equal($('#workspace-images').hidden,false);
+ assert.equal($('#canvas-component-review').open,true);
+ assert.equal($('#viewport').parentElement,$('#canvas-observation-assembly-canvas'));
  check.checked=true;check.onchange();
  await page.click('#canvas-assembly-preview');
  assert.equal($('#canvas-assembly-overlay').children[0].style.left,'4px');
@@ -458,11 +460,9 @@ test('右侧合格卡可预览、确认和手动拖放，再从正常入口编�
  await page.click('#canvas-assembly-apply');
  assert.match($('#canvas-assembly-status').textContent,/采用失败.*预览后工程已更新/);
  assert.equal((await f.ok(base)).pages[0].instances.length,1);
- await page.click('#canvas-version-original');
- assert.equal($('#canvas-version').textContent,'原图');
  await page.click('#canvas-assembly-preview');
  await page.click('#canvas-assembly-apply');
- assert.equal($('#canvas-version').textContent,'图层画布');
+ assert.equal($('#canvas-component-review').open,true);
  const first=(await f.ok(base)).pages[0].instances.at(-1);
  assert.equal(first.x,4);
  assert.equal($('#canvas-assembly-overlay'),null);
@@ -482,8 +482,11 @@ test('右侧合格卡可预览、确认和手动拖放，再从正常入口编�
  assert.equal(dropped.versionId,first.versionId);
  assert.deepEqual([dropped.x,dropped.y],[22,18]);
  await page.click('#canvas-observation-close');
- assert.equal($('#canvas-current-action').textContent,'编辑分层');
- await page.click('#canvas-current-action');
+ assert.equal($('#canvas-component-review').open,false);
+ assert.equal($('#viewport').parentElement,$('#workspace-images'));
+ assert.equal($('#canvas-current-action').hidden,true);
+ await page.click('#canvas-edit-toggle');
+ await page.click(stageLayer(dropped.id));
  assert.equal($('#layer-properties').hidden,false);
  assert.equal($('#layer-material-versions').hidden,false);
  await page.click('#layer-material-versions');

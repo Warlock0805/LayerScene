@@ -1,5 +1,6 @@
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
+import {loadImageVersionPreview} from './image-version-layered.js';
 
 const compareBase='/api/image-version-comparisons/';
 const comparisonSideNames={left:'左侧',right:'右侧'};
@@ -17,7 +18,7 @@ function comparisonElement(tag,id,text){
 
 function createComparisonPane(side,{update,fail,measure}){
  const base='image-version-compare-'+side;
- const label=comparisonSideNames[side];
+ const label=comparisonSideNames[side]??'当前';
  const panel=comparisonElement('section',base);
  panel.className='image-version-compare-pane';
  panel.setAttribute('aria-labelledby',base+'-title');
@@ -89,7 +90,7 @@ function createComparisonPane(side,{update,fail,measure}){
  image.onerror=()=>showError();
  image.onload=()=>measure(side,{width:image.naturalWidth,height:image.naturalHeight});
  function setSource(info){
-  title.title=title.textContent=label+' · '+info.name;
+  title.title=title.textContent=side==='single'?info.name:label+' · '+info.name;
   version.title=version.textContent='图版 '+info.versionId;
   image.alt=info.name;
   if(info.url){
@@ -104,7 +105,7 @@ function createComparisonPane(side,{update,fail,measure}){
 }
 
 export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
- let origin=null,comparison=null;
+ let origin=null,comparison=null,returnFocus=null;
  const choosing=comparisonElement('div','image-version-compare-choose');
  choosing.hidden=true;
  const status=comparisonElement('span','image-version-compare-instruction');
@@ -135,15 +136,24 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
 
  function close(){
   const previous=origin,closed=comparison;
+  returnFocus=null;
   comparison=null;
   origin=null;
   choosing.hidden=true;
   if(dialog.open)dialog.close();
+  if(closed?.single){
+   const trigger=closed.single.trigger;
+   const target=trigger?.isConnected?trigger:root.querySelector('#image-version-node-preview-'+closed.single.node.id);
+   (target??root.querySelector('#image-version-viewport'))?.focus({preventScroll:true});
+   return;
+  }
   if(closed?.resumed)onCloseLink();
   if((previous&&canvas.restoreViewport(previous.viewport))||closed?.resumed){
-   const target=root.querySelector('#image-version-compare-start')??
-    root.querySelector('#image-version-viewport');
+   const start=root.querySelector('#image-version-compare-start');
+   const selected=previous&&root.querySelector('#image-version-node-'+previous.nodeId);
+   const target=start?.getClientRects?.().length?start:selected??root.querySelector('#image-version-viewport');
    target?.focus({preventScroll:true});
+   if(previous&&start&&target!==start)returnFocus={nodeId:previous.nodeId,fallback:target};
   }
  }
  function updateSide(side,view){
@@ -164,21 +174,26 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
   images.hidden=true;
   chooseAgain.hidden=false;
  }
- function show({resumed=false}={}){
-  const own={resumed,linked:false,linkChanged:false,lastSide:'left',panes:{},dimensions:{},group:null};
+ function show({resumed=false,single=null}={}){
+  const own={resumed,single,linked:false,linkChanged:false,lastSide:'left',panes:{},dimensions:{},group:null};
   comparison=own;
   choosing.hidden=true;
   linked.disabled=true;
+  linked.hidden=!!single;
   fit.disabled=true;
   browser.hidden=true;
+  title.textContent=single?'图版预览':'图版对比';
+  const closeLabel=single?'关闭预览':'关闭对比';
+  closeButton.title=closeLabel;closeButton.setAttribute('aria-label',closeLabel);
   result.hidden=true;
   chooseAgain.hidden=true;
   images.hidden=false;
+  images.dataset.single=String(!!single);
   images.replaceChildren();
-  for(const side of comparisonSideKeys){
+  for(const side of single?['single']:comparisonSideKeys){
    const pane=createComparisonPane(side,{update:updateSide,
-    fail:()=>{if(comparison===own)chooseAgain.hidden=false;},
-    measure:(side,dimensions)=>{if(comparison===own)measure(own,side,dimensions);},
+    fail:()=>{if(comparison===own&&!single)chooseAgain.hidden=false;},
+    measure:(side,dimensions)=>{if(comparison===own&&!single)measure(own,side,dimensions);},
    });
    own.panes[side]=pane;
    images.append(pane.panel);
@@ -187,6 +202,20 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
   dialog.showModal();
   closeButton.focus();
   return own;
+ }
+ async function preview(target){
+  const {node,projectId,pageId}=target;
+  origin=null;
+  const own=show({single:target});
+  const pane=own.panes.single;
+  pane.setSource({name:node.name,versionId:node.versionId});
+  try{
+   const image=await loadImageVersionPreview(api,{projectId,pageId,nodeId:node.id,versionId:node.versionId},node);
+   if(comparison!==own)return;
+   if(!image.url)throw new Error('请核对图版原文件。');
+   pane.setSource({name:node.name,versionId:node.versionId,url:image.url});
+   fit.disabled=false;
+  }catch(error){if(comparison===own)pane.showError(error.message);}
  }
  function measure(own,side,dimensions){
   if(dimensions.width&&dimensions.height)own.dimensions[side]=dimensions;
@@ -276,7 +305,7 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
  dialog.oncancel=event=>{event.preventDefault();close();};
  linked.onclick=()=>{comparison.linkChanged=true;setLinked(!comparison.linked);};
  fit.onclick=()=>{
-  for(const side of comparisonSideKeys)comparison.panes[side].setView(fittedComparisonView());
+  for(const pane of Object.values(comparison.panes))pane.setView(fittedComparisonView());
  };
  browser.onclick=async event=>{
   if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
@@ -288,17 +317,26 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
   }
  };
 
- canvas.registerNodeAction(({node,projectId,pageId,container})=>{
-  if(!canCompare(node))return;
+ canvas.registerNodeAction(({node,graph,projectId,pageId,pictureActions,hasReadablePeer,restoreFocus})=>{
+  if(!canCompare(node)||!graph.nodes.some(peer=>peer.id!==node.id&&canCompare(peer)))return;
   const start=comparisonElement('button','image-version-compare-start','对比');
+  start.hidden=true;
   start.onclick=()=>{
+   returnFocus=null;
    origin={projectId,pageId,nodeId:node.id,versionId:node.versionId,viewport:canvas.captureViewport()};
    status.textContent='请选择另一张图版与「'+node.name+'」对比。';
    choosing.hidden=false;
    canvas.select(node.id,{openDetail:false});
    cancel.focus({preventScroll:true});
   };
-  container.append(start);
+  pictureActions.append(start);
+  void hasReadablePeer().then(ready=>{
+   start.hidden=!ready;
+   if(ready&&start.isConnected)restoreFocus?.(start);
+   if(returnFocus?.nodeId!==node.id||!start.isConnected)return;
+   if(ready&&document.activeElement===returnFocus.fallback)start.focus({preventScroll:true});
+   returnFocus=null;
+  });
  });
  canvas.registerNodeSelection(({node,projectId,pageId})=>{
   if(!origin||comparison||projectId!==origin.projectId||pageId!==origin.pageId)return false;
@@ -310,12 +348,14 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
   return true;
  });
  return {
-  resume,
+  resume,preview,
   scope(projectId,pageId){
    if(origin&&(projectId!==origin.projectId||pageId!==origin.pageId)){
     origin=null;
     close();
    }
+   const single=comparison?.single;
+   if(single&&(projectId!==single.projectId||pageId!==single.pageId))close();
   },
   escape(event){
    if((!origin&&!comparison)||event.key!=='Escape')return false;

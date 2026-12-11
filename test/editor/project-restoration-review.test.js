@@ -11,7 +11,8 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 
 async function fixture(t,{legacyVisual=false,grouped=false,groupLocked=false,listEvidence}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-project-restoration-')));
- const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects')}));
+ const opened=[];
+ const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),openDirectory:async directory=>{opened.push(directory);}}));
  t.after(async()=>{
   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
   await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});
@@ -81,7 +82,7 @@ async function fixture(t,{legacyVisual=false,grouped=false,groupLocked=false,lis
   const {digest}=await ok(screen,{...review,action:'preview'});
   return (await ok(screen,{...review,action:'adopt',operationId:randomUUID(),digest})).pages[0];
  }
- return {root,origin,call,ok,base,route,pageId,project,legacyId,batchBase,batch,item,oldPng,legacyEntry,adoptLegacyVisual};
+ return {root,origin,call,ok,base,route,pageId,project,legacyId,batchBase,batch,item,oldPng,legacyEntry,adoptLegacyVisual,opened};
 }
 
 test('分层节点整组移动并在只剩一个组员时解除编组，服务拒绝打散组的保存与另存',async t=>{
@@ -107,7 +108,9 @@ test('分层节点整组移动并在只剩一个组员时解除编组，服务�
  const latest=(await ok(graph)).nodes.find(node=>node.id===legacyId);
  const {layout:moved}=await ok(latest.preview.layoutUrl);
  assert.deepEqual(moved.layers.map(layer=>layer.id),[value.id,image.id,title.id]);
- assert.deepEqual(moved.groups,layout.groups);
+ const [group]=layout.groups;
+ assert.deepEqual(moved.groups,[{...group,visible:true,locked:false}]);
+ assert.deepEqual(moved.layers.map(layer=>layer.groupId),[undefined,group.id,group.id]);
  await editor.click('#node-layer-remove');
  await editor.click('#node-layer-branch');
  const branch=(await ok(graph)).nodes.find(node=>node.parent?.nodeId===legacyId);
@@ -495,10 +498,10 @@ test('采用还原稿的工程原页直接显示画幅切换、外部改件和�
   await page.click('#adaptation-viewport-'+viewportId);
   assert.match(page.$('#adaptation-current-image').alt,new RegExp(width+' × '+height));
  }
- await page.click('#project-adaptation-back');
- assert.equal(page.$('#project-adaptation').hidden,true);
+ await page.click('#project-adaptation-close');
+ assert.equal(page.$('#project-adaptation').open,false);
  assert.equal(page.document.querySelectorAll('.instance').length,3);
- await page.click('#canvas-version-edit');
+ await page.click('#canvas-edit-toggle');
  const layer=project.pages[0].instances[0];
  await page.click('.instance[data-id="'+layer.id+'"]');
  const form=page.$('#properties-form');
@@ -511,6 +514,47 @@ test('采用还原稿的工程原页直接显示画幅切换、外部改件和�
  await page.click('#save-button');
  const reopened=(await ok(base+'/open',{})).pages[0].instances.find(instance=>instance.id===layer.id);
  assert.deepEqual([reopened.x,reopened.y,reopened.width,reopened.height],[25,15,58,50]);
+});
+
+test('尺寸预览从左侧切换工程界面，适配确认只写入所选页，关闭恢复原画布',async t=>{
+ const {origin,pageId,project,ok,base,route}=await fixture(t);
+ const {pages:[,second]}=await ok(base+'/pages',{operationId:randomUUID(),name:'另一界面',width:96,height:72});
+ const {pages:[,,blank]}=await ok(base+'/pages',{operationId:randomUUID(),name:'尚无分层稿',width:80,height:60});
+ await ok(base+'/references',{pageId:second.id,name:'另一界面.png',role:'structure',canvasAction:'append',png:solidPng(96,72).toString('base64')});
+ const graph=base+'/pages/'+second.id+'/image-version-canvas',secondRoute=base+'/pages/'+second.id+'/restoration';
+ const {nodes:[source]}=await ok(graph);
+ const sourcePath=graph+'/nodes/'+source.id+'/versions/'+source.versionId;
+ const {layout}=await ok(sourcePath+'/layers');
+ const {node}=await ok(sourcePath+'/branch',{operationId:randomUUID(),layers:layout.layers});
+ await ok(graph+'/nodes/'+node.id+'/versions/'+node.versionId+'/adopt',{});
+ const address=new URL(origin);address.search=new URLSearchParams({projectId:project.id,pageId,view:'versions'});
+ const editor=await openEditorPage({origin:address.href,
+  previewPng:({layout:{width,height}})=>solidPng(width,height).toString('base64')});
+ t.after(()=>editor.dispose());
+ const $=editor.$,entry=id=>'#project-adaptation-page-'+id;
+ assert.equal($('#project-adaptation-button').hidden,true);
+ await editor.click('#canvas-adaptation-recheck');
+ assert.equal($(entry(pageId)).getAttribute('aria-current'),'true');
+ assert.match($('#adaptation-current-image').alt,/1280 × 720/);
+ const response=editor.delayNextResponse({path:secondRoute,method:'GET'});
+ const late=$(entry(second.id)).onclick();
+ await response.arrived;
+ const missing=$(entry(blank.id)).onclick();
+ response.release();
+ await Promise.all([late,missing]);
+ assert.equal($(entry(blank.id)).getAttribute('aria-current'),'true');
+ assert.match($('#project-adaptation-status').textContent,/暂无可预览的分层稿/);
+ assert.equal($('#adaptation-current-image'),null);
+ await editor.click(entry(second.id));
+ assert.equal($('#project-restoration-version').value,node.versionId);
+ assert.match($('#adaptation-current-image').alt,/另一界面 · 96 × 72/);
+ await editor.click('#project-restoration-confirm');
+ assert.equal((await ok(secondRoute)).adaptation.status,'confirmed');
+ assert.notEqual((await ok(route)).adaptation.status,'confirmed');
+ await editor.click('#project-adaptation-close');
+ assert.equal(editor.document.activeElement.id,'canvas-adaptation-recheck');
+ assert.equal($('#project-adaptation').open,false);
+ assert.equal(new URL(editor.location.href).searchParams.get('pageId'),pageId);
 });
 
 test('三画幅实际合成凭据绑定保存版次和安全区，编辑后旧确认仍可打开',async t=>{
@@ -603,13 +647,26 @@ async function restoredLegacyList(t){
 }
 
 test('旧分层缓存保留原清单缺项，补齐后采用入口和交付继续指向原保存版',async t=>{
- const {root,origin,ok,call,pageId,legacyId,adoption,bytes,recovered,version,listEntryId,listVersion,sha256}=await restoredLegacyList(t);
+ const {root,origin,ok,call,pageId,legacyId,adoption,bytes,recovered,version,listEntryId,listVersion,sha256,opened,
+  batchIndex,listPath}=await restoredLegacyList(t);
  const restoredBase='/api/projects/'+recovered.id,restored=restoredBase+version;
  assert.deepEqual(await ok(restored+'/component-list'),bytes);
  const address=new URL(origin);address.search=new URLSearchParams({projectId:recovered.id,pageId,view:'versions'});
  const editor=await openEditorPage({origin:address.href});t.after(()=>editor.dispose());
- const link=await editor.waitFor(()=>{const node=editor.$('#image-version-adopted-list');return node&&!node.hidden&&node;},'已采用版原组件清单');
- assert.deepEqual(await ok(link.href),bytes);
+ await editor.waitFor(()=>editor.$('#image-version-adopted-list').hidden===false,'已采用版组件清单文件夹');
+ await editor.click('#image-version-adopted-list');
+ assert.deepEqual(opened,[join(root,'projects',recovered.id,'image-version-canvas','evidence')]);
+ assert.match(editor.$('#notice').textContent,/工程内的清单存档/);
+ await rename(batchIndex+'.offline',batchIndex);
+ await rename(listPath+'.offline',listPath);
+ try{
+  const folder=await ok(restored+'/component-list-folder',{});
+  assert.equal(folder.archived,false);
+  assert.equal(opened.at(-1),dirname(listPath));
+ }finally{
+  await rename(batchIndex,batchIndex+'.offline');
+  await rename(listPath,listPath+'.offline');
+ }
  const {version:detail}=await ok(restoredBase+'/pages/'+pageId+'/restoration/versions/'+legacyId);
  assert.deepEqual([detail.listEntryId,detail.listVersion,detail.list.sha256],[listEntryId,listVersion,sha256]);
  const plan=await ok(restoredBase+'/delivery');
@@ -620,6 +677,8 @@ test('旧分层缓存保留原清单缺项，补齐后采用入口和交付继�
  wrong.list.id=randomUUID();
  await writeFile(join(root,'projects',recovered.id,'image-version-canvas',pageId,legacyId,legacyId,'restoration-evidence.json'),JSON.stringify(wrong));
  assert.equal((await call(restored+'/component-list')).status,404);
+ assert.equal((await call(restored+'/component-list-folder',{})).status,404);
+ assert.equal(opened.length,2);
 });
 
 test('恢复副本的补录证据损坏时仍可打开图版和分层编辑',async t=>{
@@ -664,7 +723,7 @@ async function restoredBeforeFirstAdoption(t){
 }
 
 test('先预览回接分层稿再离线恢复，首次采用带上补齐的原组件清单',async t=>{
- const {origin,ok,pageId,legacyId,version,bytes,listEntryId,listVersion,sha256,recovered}=await restoredBeforeFirstAdoption(t);
+ const {root,origin,ok,pageId,legacyId,version,bytes,listEntryId,listVersion,sha256,recovered,opened}=await restoredBeforeFirstAdoption(t);
  const restoredBase='/api/projects/'+recovered.id,restored=restoredBase+version;
  assert.deepEqual(await ok(restored+'/component-list'),bytes);
  const adoption=await ok(restored+'/adopt',{});
@@ -676,8 +735,9 @@ test('先预览回接分层稿再离线恢复，首次采用带上补齐的原�
  assert.equal(graph.adoption.nodeId,legacyId);
  const address=new URL(origin);address.search=new URLSearchParams({projectId:recovered.id,pageId,view:'versions'});
  const editor=await openEditorPage({origin:address.href});t.after(()=>editor.dispose());
- const link=await editor.waitFor(()=>{const node=editor.$('#image-version-adopted-list');return node&&!node.hidden&&node;},'已采用版原组件清单');
- assert.deepEqual(await ok(link.href),bytes);
+ await editor.waitFor(()=>editor.$('#image-version-adopted-list').hidden===false,'已采用版组件清单文件夹');
+ await editor.click('#image-version-adopted-list');
+ assert.deepEqual(opened,[join(root,'projects',recovered.id,'image-version-canvas','evidence')]);
 });
 
 test('原清单重新可读后，恢复报告和交付仍提示当前副本缺少分层清单',async t=>{

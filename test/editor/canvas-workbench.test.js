@@ -186,7 +186,7 @@ test('切换工程后迟到面板读取不覆盖新工程、当前选择和输�
   const other=await service.create({name:'另一个工程',width:1280,height:720});await service.addText(other.id,{content:'新的页面'});await service.save(other.id);
   await page.click('#visual-button');
   const delayed=page.delayNextProjectRead(),poll=page.poll();await delayed.arrived;
-  await page.click('#home-button');
+  await page.returnToProjects();
   const row=$('#projects').children.find(row=>row.children[0].textContent==='另一个工程');await row.children[1].onclick();await page.idle();
   await page.click('.instance');$('#text-form').elements.content.value='新工程草稿';$('#text-form').oninput({target:$('#text-form').elements.content});
   delayed.release();await poll;

@@ -1,0 +1,29 @@
+{
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+  "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+  "resultNodeId": "d6cc9527-82ae-6a4f-3ce1-9dcf078ed55d",
+  "storedLayout": {
+    "position": {
+      "x": 606,
+      "y": 108
+    }
+  },
+  "browser": {
+    "drag": {
+      "dx": 90,
+      "dy": 84,
+      "edgeMoved": true
+    },
+    "reopened": {
+      "x": 1079.5,
+      "y": 620
+    },
+    "collapseHidesChild": true,
+    "expandedRestoresPosition": true,
+    "panDeltaX": -74,
+    "locatedOriginalAndAdopted": true,
+    "narrowWidth": 460,
+    "narrowDocumentWidth": 460
+  }
+}

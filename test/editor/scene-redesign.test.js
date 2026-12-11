@@ -242,7 +242,7 @@ test('真实编辑器入口冻结当前页，范围表单改变使确认失效�
  $('#redesign-layout').checked=true;$('#redesign-evidence').value='受控逐项对照原功能、文字与新的布局';$('#visual-choice').value=visual.candidateId;
  await f.visual.review(f.p.id,comparisonReview(f.visual.state(f.p.id).candidates.find(n=>n.id===visual.candidateId)));await page.click('#redesign-confirm-visual');assert.equal(f.visual.state(f.p.id).selection.candidateId,visual.candidateId);
  await analyze(f,version);await page.click('#redesign-refresh');await page.click('#reference-button');$('#redesign-plan-evidence').value='逐项核对实际组件清单';await page.click('#redesign-confirm-plan');assert.ok(f.redesign.state(f.p.id).versions[0].planReview);
- await openCreationMode(page,'scene-redesign');await page.click('#redesign-source');assert.equal($('#page-size').textContent.includes('512'),true);
+ await openCreationMode(page,'scene-redesign');await page.click('#redesign-source');assert.equal(page.canvasSize().includes('512'),true);
  await page.click('#visual-back');await page.click('.instance');assert.ok($('#properties-form'));
  const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)/)[1];
  const r=f.redesign.state(f.p.id).versions[0];await f.redesign.activate(f.p.id,{redesignId:r.id,version:'redesign'});
@@ -288,7 +288,7 @@ test('重新设计面板的迟到版本响应不能改变另一个工程的当�
  const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin:`http://127.0.0.1:${server.address().port}`,projectId:f.p.id}),{$}=page;
  await openCreationMode(page,'scene-redesign');const delayed=page.delayNextResponse({path:`/api/projects/${f.p.id}/activate-redesign`}),refresh=$('#redesign-draft').onclick();await delayed.arrived;
- await page.click('#home-button');const row=$('#projects').children.find(row=>row.children[0].textContent===other.name);await row.children[1].onclick();await page.idle();
+ await page.returnToProjects();const row=$('#projects').children.find(row=>row.children[0].textContent===other.name);await row.children[1].onclick();await page.idle();
  await page.click('.instance');$('#text-form').elements.content.value='另一个工程的草稿';$('#text-form').oninput({target:$('#text-form').elements.content});
  delayed.release();await refresh;await page.idle();
  assert.equal($('#project-title').textContent,other.name);assert.equal($('#text-form').elements.content.value,'另一个工程的草稿');assert.match($('.instance').className,/selected/);

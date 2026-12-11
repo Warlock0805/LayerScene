@@ -87,6 +87,10 @@
   min-height: 0;
 }
 
+#image-version-compare-images[data-single="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .image-version-compare-pane {
   display: flex;
   flex-direction: column;

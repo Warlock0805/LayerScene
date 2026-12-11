@@ -110,7 +110,7 @@ export function createBatchAdaptationPanel({request,element,assetData,renderPage
    const header=element('div',undefined,'batch-layout-controls');
    const format=value=>Number(value.toFixed(4));
    const {designSize,source,conversion}=review;
-   const dimensions=element('p',`设计画幅 ${designSize.width} × ${designSize.height} · 图版 ${source.width} × ${source.height} 像素 · 换算比例 ${format(conversion.scale)}，偏移 (${format(conversion.offsetX)}, ${format(conversion.offsetY)})`,'muted');
+   const dimensions=element('p',`设计尺寸 ${designSize.width} × ${designSize.height} · 图版 ${source.width} × ${source.height} 像素 · 换算比例 ${format(conversion.scale)}，偏移 (${format(conversion.offsetX)}, ${format(conversion.offsetY)})`,'muted');
    const archives=select('adaptation-revision',Object.fromEntries([
     ['', '当前适配规则'],
     ...[...draft.confirmations].reverse().map(({id,confirmedAt})=>[id,`已确认 · ${new Date(confirmedAt).toLocaleString('zh-CN')}`])
@@ -118,8 +118,8 @@ export function createBatchAdaptationPanel({request,element,assetData,renderPage
    archives.onchange=()=>{archived=archives.value||null;return run(prepare,archived?'已加载确认时的合成图。':'已更新预览。');};
    if(draft.confirmations.length)header.append(label('适配版本',archives));
    const views=element('div',undefined,'batch-layout-controls');
-   for(const view of review.viewports){
-    const title=`${view.id==='design'?'设计画幅 ':' '}${view.width} × ${view.height}`;
+   for(const [index,view] of review.viewports.entries()){
+    const title=`${view.id==='design'?'设计尺寸':'屏幕尺寸 '+index} · ${view.width} × ${view.height}`;
     const choice=button(`adaptation-viewport-${view.id}`,title,()=>{viewportId=view.id;marked=null;draw();});
     choice.setAttribute('aria-pressed',String(view.id===viewportId));
     views.append(choice);

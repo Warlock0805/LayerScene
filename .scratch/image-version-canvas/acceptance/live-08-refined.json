@@ -1,0 +1,37 @@
+{
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+  "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+  "presentation": {
+    "backgrounds": [
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)",
+      "rgba(0, 0, 0, 0)"
+    ],
+    "backdrop": "rgba(9, 13, 24, 0.6)",
+    "textShadow": "rgba(0, 0, 0, 0.75) 0px 1px 2px",
+    "headingButtons": [
+      0,
+      0
+    ],
+    "close": [
+      "×",
+      "关闭对比"
+    ],
+    "fillsViewport": true,
+    "nativeFullscreen": false,
+    "versions": [
+      "图版 be7a631f-b9b1-4c65-84f0-c0a4a5b68cac",
+      "图版 65eb760e-93db-4e1d-8554-f9c981e12820"
+    ]
+  },
+  "scales": [
+    1.61607,
+    1.61607
+  ],
+  "restored": {
+    "position": "translate(1.10301px, 36.9311px) scale(0.954041)",
+    "focused": "image-version-compare-start",
+    "selected": "image-version-node-6e905980-7011-42f9-8422-cb71a1c94bc8"
+  }
+}

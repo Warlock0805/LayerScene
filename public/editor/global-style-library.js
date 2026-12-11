@@ -69,9 +69,10 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
   el('h3','风格参考图'),referenceList,field('添加 PNG 参考图',upload),confirmation);
  const card=el('section');card.className='card modal-card';card.append(heading,field('已保存风格',select),warnings,form,status,actions);
  root.append(card);root.setAttribute('aria-labelledby',heading.id);
- let style,items=[],cover,busy=false,session=0;
+ let style,items=[],cover,busy=false,loading=false,session=0;
  function updateButtons(){
-  save.hidden=remove.hidden=!style;save.disabled=remove.disabled=select.disabled=upload.disabled=confirmDelete.disabled=busy;
+  save.hidden=remove.hidden=!style;
+  save.disabled=remove.disabled=select.disabled=upload.disabled=confirmDelete.disabled=busy||loading;
   keep.disabled=busy;
  }
  function chooseStyle(){
@@ -110,7 +111,7 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
  }
  const active=token=>!root.hidden&&token===session;
  async function action(fn){
-  if(busy)return;const token=session;
+  if(busy||loading)return;const token=session;
   busy=true;updateButtons();
   try{await fn(token);}catch(error){if(active(token))status.textContent=error.message;}
   finally{busy=false;if(active(token))updateButtons();}
@@ -133,9 +134,10 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
    if(active(token)){renderList(list.warnings);status.textContent='风格已删除。';}
   });
  }
+ let opener=trigger;
  function close(){
   if(busy||root.hidden)return;
-  session++;root.hidden=true;trigger.focus();
+  session++;loading=false;root.hidden=true;opener.focus();
  }
  select.onchange=()=>{chooseStyle();status.textContent='';};
  upload.onchange=()=>{
@@ -147,13 +149,22 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
    if(active(token)){items.push(...additions);cover??=items[0];renderImages();}
   });
  };
- trigger.onclick=async()=>{
-  session++;root.hidden=false;status.textContent='正在读取风格…';form.hidden=true;
+ async function open(from=trigger){
+  if(busy)return;
+  opener=from;
+  const token=++session;
+  loading=true;root.hidden=false;status.textContent='正在读取风格…';form.hidden=true;
+  updateButtons();
   closeButton.focus();
-  await action(async token=>{
+  try{
    const list=await catalog.refresh();
    if(active(token)){renderList(list.warnings);status.textContent='';}
-  });
- };
- return {close};
+  }catch(error){
+   if(active(token))status.textContent=error.message;
+  }finally{
+   if(active(token)){loading=false;updateButtons();}
+  }
+ }
+ trigger.onclick=()=>open();
+ return {open,close};
 }

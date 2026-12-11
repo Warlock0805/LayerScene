@@ -52,12 +52,9 @@ test('真实浏览器下载单个图片和文字图层，滚轮跟随指针，�
   await b.evaluate(`document.querySelector(${JSON.stringify(node(id))}).click()`);
   await b.wait(`document.querySelector('#export-layer').getClientRects().length>0`);
  };
- await b.wait(`document.querySelector('#project-onboarding')?.hidden===false`);
- await b.evaluate(`document.querySelector('#project-onboarding-later').click()`);
+ await b.wait(`!document.querySelector('#editor').hidden`);
  await b.wait(`document.querySelector('#project-onboarding').hidden`);
  assert.equal(await b.evaluate(`document.querySelector('#export-layer').hidden`),true);
- await b.evaluate(`document.querySelector('#canvas-page-menu-toggle').click()`);
- await b.wait(`document.querySelector('#canvas-page-menu').open`);
  await b.evaluate(`document.querySelector('#canvas-edit-toggle').click()`);
  await b.wait(`document.querySelector('#canvas-layer-tools').getClientRects().length>0`);
  const download=async(name)=>{
@@ -169,8 +166,6 @@ test('近似比例的生成图铺满整数画布，导出保留原始 PNG，比�
  await browser.wait(`!!document.querySelector('.instance[data-id="${near.layer.id}"] img')`);
  const image=await browser.evaluate(`(async()=>{const img=document.querySelector('.instance[data-id="${near.layer.id}"] img');await img.decode();const style=getComputedStyle(img);return [img.naturalWidth,img.naturalHeight,img.parentElement.style.width,img.parentElement.style.height,style.objectFit,style.objectPosition];})()`);
  assert.deepEqual(image,[1672,941,'1280px','720px','cover','50% 50%']);
- await browser.wait(`!document.querySelector('#project-onboarding').hidden`);
- await browser.evaluate(`document.querySelector('#project-onboarding-later').click()`);
  await browser.wait(`document.querySelector('#project-onboarding').hidden`);
  const generatedRow=`document.querySelector('.layer-row[data-id="${near.layer.id}"]')`;
  assert.equal(await browser.evaluate(`${generatedRow}.textContent`),'生成版本 1');
@@ -216,7 +211,7 @@ test('矩形视觉稿真实组合保留外围像素，采用、分析、风格�
  p=await call(base);const pending=p.visualDrafts.candidates[0],snapshot=await call(base+'/prepare-visual-composition',{candidateId:pending.id});await call(base+'/text',{content:'组合等待期间的新编辑'});
  const stale=await fetch(origin+base+'/finish-visual-composition',{method:'POST',headers,body:JSON.stringify({candidateId:pending.id,inputDigest:pending.inputDigest,snapshotDigest:snapshot.snapshotDigest,png:source.toString('base64')})});assert.equal(stale.status,409);assert.match((await stale.json()).error,/快照|画布版本/);await call(base+'/undo',{});
  b=await openIsolatedEdge(t,root);if(!b)return;await b.call('Page.navigate',{url:origin});const wait=async exp=>{for(let n=0;n<150;n++){if(await b.evaluate(exp))return;await delay(30);}throw new Error('等待失败：'+exp);};
- await wait(`!!document.querySelector('#create-form')`);await b.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload()`);await wait(`document.querySelector('#visual-button')?.disabled===false`);await wait(`!document.querySelector('#project-onboarding').hidden`);await b.evaluate(`document.querySelector('#project-onboarding-later').click()`);await wait(`document.querySelector('#project-onboarding').hidden`);
+ await wait(`!!document.querySelector('#create-form')`);await b.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload()`);await wait(`document.querySelector('#visual-button')?.disabled===false`);await wait(`document.querySelector('#project-onboarding').hidden`);
  await b.evaluate(`document.querySelector('#visual-button').click()`);await wait(`document.querySelector('#visual-compose')&&!document.querySelector('#visual-compose').hidden`);await b.evaluate(`document.querySelector('#visual-compose').click()`);await wait(`/实际组合已保存/.test(document.querySelector('#visual-status').textContent)`);
  const pixels=await b.evaluate(`(async()=>{const image=document.querySelector('#visual-candidates img');await image.decode();const canvas=document.createElement('canvas');canvas.width=4;canvas.height=4;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);return [...ctx.getImageData(0,0,4,4).data];})()`);
  for(let y=0;y<4;y++)for(let x=0;x<4;x++){const actual=pixels.slice((y*4+x)*4,(y*4+x+1)*4);assert.deepEqual(actual,x>=1&&x<3&&y>=1&&y<3?[255,0,0,255]:x===0&&y===0?[0,0,0,0]:[0,0,128,255]);}
@@ -276,6 +271,7 @@ test('图版局部重绘按两处圈选生成独立后继，浏览器显示保�
  ];
  const nodes=[];
  for(const {region,pixel,paint,instructions,reverse} of cases){
+  await b.wait('document.querySelector("#image-version-edit-region").getClientRects().length > 0');
   await click('image-version-edit-region');
   await b.wait('document.querySelector("#image-version-edit-region-map")&&document.querySelector("#image-version-edit-source").naturalWidth===720');
   const bounds=await b.evaluate('(()=>{const img=document.querySelector("#image-version-edit-source");img.scrollIntoView({block:"center"});return img.getBoundingClientRect().toJSON();})()');
@@ -287,11 +283,11 @@ test('图版局部重绘按两处圈选生成独立后继，浏览器显示保�
   await b.call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...start});
   await b.call('Input.dispatchMouseEvent',{type:'mouseMoved',buttons:1,...end});
   await b.call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',buttons:0,clickCount:1,...end});
-  await b.evaluate('document.querySelector("#image-version-edit-instructions").value='+JSON.stringify(instructions));
+  await b.evaluate('(()=>{const field=document.querySelector("#image-version-edit-region-instructions-1");field.value='+JSON.stringify(instructions)+';field.dispatchEvent(new Event("input"));})()');
   await click('image-version-edit-submit');
   await b.wait('!document.querySelector("#image-version-edit-form")');
-  const request=(await graph()).requests.find(task=>task.instructions===instructions);
-  assert.deepEqual(request.region,region);
+  const request=(await graph()).requests.find(task=>task.regions?.[0]?.instructions===instructions);
+  assert.deepEqual(request.regions,[{number:1,...region,instructions}]);
   const taskRoute=route+'/'+request.requestId,attemptId=randomUUID();
   await call(taskRoute+'/begin',{attemptId});
   const raw=coloredPng(...paint,{width,height,transparentCorner:false}),resultPath=join(root,attemptId+'.png');
@@ -341,7 +337,7 @@ test('选中美术层经真实画布聊天采用后，范围外导出像素、�
  await call(base+'/save',{});b=await openIsolatedEdge(t,root);if(!b)return;await b.call('Page.navigate',{url:origin});
  const wait=async expression=>{for(let n=0;n<150;n++){if(await b.evaluate(expression))return;await delay(30);}throw new Error('浏览器等待失败：'+expression);};
  await wait(`!!document.querySelector('#create-form')`);await b.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload()`);
- await wait(`document.querySelector('#export-button')?.disabled===false`);await wait(`!document.querySelector('#project-onboarding').hidden`);await b.evaluate(`document.querySelector('#project-onboarding-later').click()`);await wait(`document.querySelector('#project-onboarding').hidden`);
+ await b.wait(`document.querySelector('#editor')?.hidden===false && document.querySelector('#project-onboarding').hidden`);
  const exported=async()=>{await b.evaluate(`document.querySelector('#export-button').click()`);await wait(`document.querySelector('#export-generate')?.disabled===false`);await b.evaluate(`document.querySelector('#export-generate').click()`);await wait(`/导出已完成/.test(document.querySelector('#export-status').textContent)`);const pixels=await b.evaluate(`(async()=>{const img=document.querySelector('#export-files img');await img.decode();const c=document.createElement('canvas');c.width=160;c.height=96;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);return [...ctx.getImageData(0,0,160,96).data];})()`);await b.evaluate(`document.querySelector('#export-back').click()`);return pixels;};
  const before=await exported();
  await b.evaluate(`document.querySelector('.instance[data-id="${artwork.id}"]').click();document.querySelector('#codex-instruction').value='仅将选中美术层移至 x=40；变化区域 x=20..60,y=36..56；保留其他图层、领取100和压暗蒙层';document.querySelector('#codex-submit').click()`);
@@ -372,11 +368,8 @@ test('真实浏览器从顶部导出，原快照可重试且保留透明、图�
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`!!document.querySelector('#create-form')`))break;await delay(30);}
  await browserPage.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(p.id)});location.reload();`);
  for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#export-button')?.disabled===false`))break;await delay(30);}
- for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#project-onboarding').hidden===false`))break;await delay(30);}
- assert.equal(await browserPage.evaluate(`document.querySelector('#project-onboarding').hidden`),false,'新工程引导加载完成后再选择本地编辑');
- await browserPage.evaluate(`document.querySelector('#project-onboarding-later').onclick()`);
- for(let n=0;n<100;n++){if(await browserPage.evaluate(`document.querySelector('#project-onboarding').hidden`))break;await delay(30);}
- await browserPage.evaluate(`document.querySelector('#canvas-page-menu-toggle').click();document.querySelector('#canvas-edit-toggle').click();`);
+ assert.equal(await browserPage.evaluate(`document.querySelector('#project-onboarding').hidden`),true);
+ await browserPage.evaluate(`if(document.querySelector('#canvas-page-list').hidden)document.querySelector('#canvas-page-list-toggle').click();document.querySelector('#canvas-edit-toggle').click();`);
  await browserPage.wait(`document.querySelector('#viewport .instance')?.getClientRects().length>0`);
  await browserPage.evaluate(`(() => {
   const request=window.fetch.bind(window);

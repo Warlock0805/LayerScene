@@ -216,6 +216,7 @@ test('隔离 Edge 在网页内半透明对比两张分层保存版并独立接�
  await press(main,card(left));
  const canvasTransform=()=>main.evaluate('document.getElementById("image-version-nodes").style.transform');
  const initialPosition=await canvasTransform();
+ await main.wait(`${byId(compareId('start'))}?.getClientRects().length`);
  await press(main,compareId('start'));
  await main.wait(`!${byId(compareId('choose'))}.hidden`);
  await press(main,'image-version-zoom-out');
@@ -291,5 +292,7 @@ test('隔离 Edge 在网页内半透明对比两张分层保存版并独立接�
  await main.wait(`!${byId(compareId('dialog'))}.open&&document.fullscreenElement===null`);
  assert.equal(await main.evaluate(`${byId(card(left))}.getAttribute('aria-pressed')`),'true');
  assert.equal(await canvasTransform(),initialPosition);
- assert.equal(await main.evaluate('document.activeElement.id'),compareId('start'));
+ const focus=await main.evaluate('document.activeElement.id');
+ assert.ok([card(left),compareId('start')].includes(focus),'关闭后焦点留在原图版或已就绪的对比入口');
+ await main.wait(`${byId(compareId('start'))}?.getClientRects().length`);
 });

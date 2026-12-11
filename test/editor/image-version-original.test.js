@@ -59,9 +59,9 @@ async function fixture(t){
  return {seed,start};
 }
 
-async function replaceOriginal(page,png){
- assert.equal(page.$('#canvas-page-menu').hidden,false);
- assert.equal(page.$('#page-source-choose').textContent,'更换原图');
+async function replaceOriginal(page,png,{first=false}={}){
+ assert.equal(page.$('#canvas-page-list').hidden,false);
+ assert.equal(page.$('#page-source-choose').textContent,first?'设置原图':'添加原图版本');
  const picker=page.$('#page-source-file');
  let opened=false;
  picker.click=()=>{opened=true;};
@@ -69,10 +69,27 @@ async function replaceOriginal(page,png){
  assert.equal(opened,true);
  picker.files=[{name:'新原图.png',size:png.length,png:png.toString('base64')}];
  await picker.onchange();
- await page.waitFor(()=>page.$('#notice').textContent.includes('原图已更换'),'原入口保存新原图');
+ await page.waitFor(()=>page.$('#notice').textContent.includes(first?'已设置当前原图':'已添加原图版本'),'保存新原图');
 }
 
-test('从既有入口更换旧工程的原图，冷重开后旧原图和分支仍对应实际输入',async t=>{
+async function undoRedoSource(page,connection,projectId,pageId,oldId,newId){
+ const history=page.$('#history-actions');
+ assert.equal(history.hidden,false);
+ const [undo,redo]=history.querySelectorAll('button');
+ await undo.onclick();
+ await page.idle();
+ const undone=await connection.graph(projectId,pageId);
+ assert.equal(undone.currentOriginalId,oldId);
+ assert.equal(undone.nodes.find(node=>node.id===newId)?.status,'历史原图');
+ await redo.onclick();
+ await page.idle();
+ const redone=await connection.graph(projectId,pageId);
+ assert.equal(redone.currentOriginalId,newId);
+ assert.equal(redone.nodes.find(node=>node.id===newId)?.status,'当前原图');
+ return undone;
+}
+
+test('添加原图版本可从图版画布撤销和重做，冷重开后旧原图和分支仍对应实际输入',async t=>{
  const {seed,start}=await fixture(t);
  const projectId=randomUUID(),pageId=randomUUID(),layerId=randomUUID(),componentId=randomUUID(),oldId=randomUUID();
  const candidateId=randomUUID(),branchId=randomUUID(),unverifiedId=randomUUID();
@@ -97,6 +114,11 @@ test('从既有入口更换旧工程的原图，冷重开后旧原图和分支�
  assert.equal(graphBefore.currentOriginalId,oldId);
  assert.equal(graphBefore.nodes.find(node=>node.id===candidateId).parent.nodeId,oldId);
  await replaceOriginal(page,newPng);
+ const {currentOriginalId:newId}=await firstConnection.graph(projectId,pageId);
+ const undone=await undoRedoSource(page,firstConnection,projectId,pageId,oldId,newId);
+ assert.equal(undone.nodes.find(node=>node.id===candidateId).parent.nodeId,oldId);
+ await page.click('#save-button');
+ await page.idle();
  page.dispose();
 
  const reopened=await start(),coldPage=await reopened.open(projectId,pageId);
@@ -115,6 +137,29 @@ test('从既有入口更换旧工程的原图，冷重开后旧原图和分支�
   assert.equal(coldPage.$('#image-version-detail').hidden,false);
   assert.deepEqual(await reopened.image(coldPage.$('#image-version-detail').querySelector('img').src),png);
  }
+});
+
+test('首次设置原图可撤销为无当前原图，再恢复同一版本',async t=>{
+ const {start}=await fixture(t),connection=await start();
+ const {id:projectId,pages:[{id:pageId}]}=await connection.json('/api/projects',{name:'首图撤销',width:32,height:24});
+ const page=await connection.open(projectId,pageId),png=solidPng(32,24);
+ await replaceOriginal(page,png,{first:true});
+ const {currentOriginalId:newId,nodes}=await connection.graph(projectId,pageId);
+ assert.deepEqual(await connection.image(nodes.find(node=>node.id===newId).preview.url),png);
+ await undoRedoSource(page,connection,projectId,pageId,null,newId);
+});
+
+test('首次设置的原图已另存分层分支时，撤销仍清除当前原图并保留分支',async t=>{
+ const {start}=await fixture(t),connection=await start();
+ const {id:projectId,pages:[{id:pageId}]}=await connection.json('/api/projects',{name:'首图分支撤销',width:32,height:24});
+ const page=await connection.open(projectId,pageId);
+ await replaceOriginal(page,solidPng(32,24),{first:true});
+ const {currentOriginalId:originalId}=await connection.graph(projectId,pageId);
+ const route='/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas/nodes/'+originalId+'/versions/'+originalId;
+ const {layout}=await connection.json(route+'/layers');
+ const {node:branch}=await connection.json(route+'/branch',{operationId:randomUUID(),layers:layout.layers});
+ const undone=await undoRedoSource(page,connection,projectId,pageId,null,originalId);
+ assert.deepEqual(undone.nodes.find(node=>node.id===branch.id)?.parent,branch.parent);
 });
 
 for(const saveLayers of [false,true])test('另存分层后更换原图并保留采用与来源：'+(saveLayers?'先普通保存':'直接另存'),async t=>{

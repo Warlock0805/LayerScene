@@ -6,6 +6,7 @@ import {imageLimit,localPath,readSource,validId} from './canvas-sources.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {restyleId} from './canvas-restyle.js';
 import {imageVersionCanvas,imageVersionEditLocation} from './image-version-canvas.js';
+import {isImageVersionNodeDeleted} from './page-state.js';
 import {assertRequestExecution} from './portable-project.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {pngSize} from './png.js';
@@ -18,6 +19,7 @@ const editUrl=({projectId,pageId})=>`/api/projects/${projectId}/pages/${pageId}/
 const records=project=>project.visualDrafts?.imageVersionEdits??[];
 const pendingVisualDrafts=()=>({input:null,approvals:[],attempts:[],requests:[],candidates:[],selection:null});
 const dimensions=({width,height})=>({width,height});
+const maxEditInstructions=10000;
 
 export function createImageVersionEdits(service,{readObservedImage,readLayered,regionalEdit}={}){
  const error=(message,status)=>service.editError(message,status);
@@ -111,27 +113,44 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
  }
  async function start(target,input){
   const {projectId,pageId}=target,{requestId,nodeId,versionId,sha256,callLimit}=input;
+  const mode=input.mode??'whole';
+  const multiple=mode==='region'&&input.regions!==undefined;
   const instructions=typeof input.instructions==='string'?input.instructions.trim():'';
-  if(![requestId,nodeId,versionId].every(validId)||!validSha(sha256)||!instructions||instructions.length>10000||
+  if(![requestId,nodeId,versionId].every(validId)||!validSha(sha256)||!multiple&&(!instructions||instructions.length>maxEditInstructions)||
    !Number.isInteger(callLimit)||callLimit<1||callLimit>20)
    throw error('请核对实际底图、修改要求和 1 至 20 次图片调用上限。');
   const source={projectId,pageId,nodeId,versionId,sha256},reference=referencePng(input.reference);
-  const mode=input.mode??'whole';
   if(mode!=='whole'&&(mode!=='region'||!regionalEdit))throw error('请核对制作范围。');
   const approval={source,instructions,callLimit,mode,reference:reference?.description??null};
+  function freezeRegions(image){
+   if(mode!=='region')return;
+   if(!multiple){approval.region=regionalEdit.freeze(input,image);return;}
+   if(input.region!==undefined||!Array.isArray(input.regions)||!input.regions.length||input.regions.length>100)
+    throw error('请确认本次局部重绘的 1 至 100 个编号选区。');
+   const numbers=new Set();
+   approval.regions=input.regions.map(region=>{
+    const number=region?.number,note=typeof region?.instructions==='string'?region.instructions.trim():'';
+    if(!Number.isSafeInteger(number)||number<1||numbers.has(number))throw error('请使用互不重复的正整数选区编号。');
+    if(!note||note.length>maxEditInstructions)throw error('请填写选区 '+number+' 的修改要求。');
+    numbers.add(number);
+    return {number,...regionalEdit.freeze({region},image),instructions:note};
+   }).sort((a,b)=>a.number-b.number);
+   approval.instructions=approval.regions.map(region=>'选区 '+region.number+'：'+region.instructions).join('\n');
+   if(approval.instructions.length>maxEditInstructions)throw error('局部重绘的修改要求合计最多 10000 字。');
+  }
   return service.protectHistoryDuring(projectId,async()=>{
    if(!service.projects.has(projectId))await service.open(projectId,{onlyIfClosed:true});
    const project=service.current(projectId),revision=project.revision;
    service.pageFor(project,pageId);
    const prior=records(project).find(item=>item.requestId===requestId);
    if(prior){
-    if(mode==='region')approval.region=regionalEdit.freeze(input,prior.input);
+    freezeRegions(prior.input);
     if(Object.keys(approval).some(key=>!isDeepStrictEqual(approval[key],prior[key])))throw error('原请求的确认内容已冻结。',409);
     return describe(project,prior);
    }
    const image=await sourcePng(project,source);
    if(image.sha256!==sha256)throw error('实际底图与已核对的图版摘要不同，请重新预览。',409);
-   if(mode==='region')approval.region=regionalEdit.freeze(input,image);
+   freezeRegions(image);
    const folder=requestFolder(projectId,requestId);
    await storeVerifiedProjectFile(service,folder,'source.png',image.bytes);
    if(reference)await storeVerifiedProjectFile(service,folder,'reference.png',reference.bytes);
@@ -153,6 +172,8 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
    const prior=findRequest(project,target);
    assertRequestExecution(service,projectId,prior.requestId);
    if(imageVersionEditLocation(project,prior).archived)throw error('该历史请求的制作范围和额度归原工程。',409);
+   if(beginning&&isImageVersionNodeDeleted(service.pageFor(project,pageId),prior.source.nodeId))
+    throw error('该请求的来源节点已删除，请先撤销节点删除。',409);
    const visualDrafts=structuredClone(project.visualDrafts);
    const record=visualDrafts.imageVersionEdits.find(item=>item.requestId===prior.requestId);
    const changed=await change(record,record.attempts.find(item=>item.id===attemptId),visualDrafts);
@@ -204,7 +225,7 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
     let output=(review??raw).bytes;
     if(record.mode==='region'){
      const base=await frozenImage(target,'source');
-     try{output=await regionalEdit.compose(base,output,record.region);}
+     try{output=await regionalEdit.compose(base,output,record.regions??record.region);}
      catch(cause){
       if(!(cause instanceof ProjectError))throw cause;
       outcome={status:'failed',reason:cause.message};
@@ -218,7 +239,8 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
      const {nodeId,versionId,sha256:sourceSha256}=source;
      visualDrafts.candidates.push({id,pageId:source.pageId,file,requestId,createdAt:new Date().toISOString(),
       status:'candidate',sha256,...size,revisionMessage:record.instructions,
-      imageVersionEdit:{parent:{nodeId,versionId,sha256:sourceSha256},...(record.region?{region:record.region}:{})}});
+      imageVersionEdit:{parent:{nodeId,versionId,sha256:sourceSha256},...(record.region?{region:record.region}:{}),
+       ...(record.regions?{regions:record.regions}:{})}});
      Object.assign(attempt.result,{nodeId:id,sha256});
     }
    }

@@ -1,0 +1,22 @@
+[
+  {
+    "nodeId": "4a13178c-36aa-86dc-121b-e7c0f31eaa07",
+    "size": [
+      640,
+      360
+    ],
+    "changedInside": 4800,
+    "outsideChecked": 225600,
+    "outsideMismatch": 0
+  },
+  {
+    "nodeId": "ed95922f-b3a1-f6e4-1e87-d592d8966a25",
+    "size": [
+      640,
+      360
+    ],
+    "changedInside": 6912,
+    "outsideChecked": 223488,
+    "outsideMismatch": 0
+  }
+]

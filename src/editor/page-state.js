@@ -135,6 +135,18 @@ export function visualRevisionParts(value,candidates,review){
  }
  return {requirements:requirements.trim(),revision:canvasRevisionSection(review??priorReview,false,true)};
 }
+export const isImageVersionNodeDeleted=(page,nodeId)=>page?.deletedImageVersionNodes?.includes(nodeId)===true;
+export function isVisualCandidateRemoved(project,page,candidateId){
+ if(project.visualSourceTrash?.includes(candidateId)||isImageVersionNodeDeleted(page,candidateId))return true;
+ if(!page?.deletedImageVersionNodes?.length)return false;
+ const candidate=project.visualDrafts?.candidates?.find(item=>item.id===candidateId);
+ const sha256=candidate?.effective?.sha256;
+ if(!sha256||sha256===candidate.sha256)return false;
+ // 旧结果入口显示合成审核图。这张图可独立于原始返回被移出画布。
+ return project.referencePlanning?.references?.some(ref=>ref.source?.kind==='visual-draft'&&
+  ref.source.candidateId===candidateId&&ref.sha256===sha256&&isImageVersionNodeDeleted(page,ref.id))===true;
+}
+
 export function visualPageState(project,pageId) {
  const s={approvals:[],attempts:[],requests:[],candidates:[],...project.visualDrafts};
  if(!pageId)return s;
@@ -203,7 +215,7 @@ export function latestCanvasVisual(project,pageId){
  const page=project.pages.find(p=>p.id===pageId);
  return visualPageState(project,pageId).candidates.findLast(candidate=>{
   const placement=candidate.canvasPlacement;
-  return placement&&!project.visualSourceTrash?.includes(candidate.id)&&page?.instances.some(layer=>layer.id===placement.instanceId&&layer.versionId===placement.versionId&&layer.visible!==false&&!page.groups?.some(group=>group.id===layer.groupId&&group.visible===false));
+  return placement&&!isVisualCandidateRemoved(project,page,candidate.id)&&page?.instances.some(layer=>layer.id===placement.instanceId&&layer.versionId===placement.versionId&&layer.visible!==false&&!page.groups?.some(group=>group.id===layer.groupId&&group.visible===false));
  });
 }
 
@@ -236,17 +248,22 @@ function referenceStyleName(filename) {
   return name && !/^(?:(?:整体)?风格|参考图?|(?:img|dsc|image|screenshot)[\s_-]*\d*|\d+)$/i.test(name) ? namedStyle(name) : null;
 }
 
+export function preferredVisualStyleName(context) {
+  const input=context?.input;
+  const instructions=[input?.visualRequirements,input?.creationControls?.instructions].filter(Boolean).join('\n');
+  const explicit=instructions.match(/^[ \t]*风格名称[：:]([^\r\n]+)/m)?.[1].trim();
+  const theme=instructions.match(/[“「"]([^”」"\r\n]{1,30})[”」"][ \t]*(?:风格|题材)/)?.[1];
+  return (explicit||namedStyle(theme)||context?.savedStyle?.name)?.slice(0,120);
+}
+
 export function defaultVisualStyleName(state, candidate) {
   const seen = new Set();
   while (candidate && !seen.has(candidate.id)) {
     seen.add(candidate.id);
     const context = state.attempts.find(attempt => attempt.id === candidate.attemptId)?.context;
     const input = context?.input;
-    const instructions = [input?.visualRequirements, input?.creationControls?.instructions].filter(Boolean).join('\n');
-    const explicit = instructions.match(/^[ \t]*风格名称[：:]([^\r\n]+)/m)?.[1].trim();
-    const theme = instructions.match(/[“「"]([^”」"\r\n]{1,30})[”」"][ \t]*(?:风格|题材)/)?.[1];
-    const styleName = explicit || namedStyle(theme) || context?.savedStyle?.name;
-    if (styleName) return styleName.slice(0, 120);
+    const styleName = preferredVisualStyleName(context);
+    if (styleName) return styleName;
 
     const bindings = context?.referenceBindings ?? input?.referenceBindings ?? [];
     const names = new Set([

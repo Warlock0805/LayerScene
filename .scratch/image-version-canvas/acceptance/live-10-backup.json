@@ -1,0 +1,22 @@
+{
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+  "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+  "copyId": "98afe154-8e5a-44bc-9a55-360bd411ff52",
+  "files": 55,
+  "nodes": 10,
+  "requests": 5,
+  "positions": 2,
+  "confirmations": [
+    {
+      "deliveryId": "6c21026716df0464462ea2e79a9ee51a",
+      "versionId": "0be47629-694d-46ad-8134-1270dfa05571",
+      "confirmationId": "fdb1ae7e-842b-45dc-a055-204e0682cba0"
+    },
+    {
+      "deliveryId": "1c8444e9b7d58ccc1b2ab323b8f162eb",
+      "versionId": "cfb84245-375c-4c29-87c9-8f314324c13d",
+      "confirmationId": "f7fe2ffa-bf2f-4ad2-8e3c-90d870c6d7bf"
+    }
+  ]
+}

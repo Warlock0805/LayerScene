@@ -184,15 +184,97 @@ test('旧整图候选从节点详情查看冻结要求、提示词、参考图�
  const editor=await openEditorPage({origin:url.href});t.after(()=>editor.dispose());
  await editor.click('#image-version-read-legacy-request');
  const record=editor.$('#image-version-legacy-request');
+ assert.equal(record.hidden,false);
  assert.match(record.children.map(node=>node.textContent).join('\n'),/把这张图改为彩色积木风格/);
  assert.match(record.children.map(node=>node.textContent).join('\n'),/参考彩色积木风格。/);
  assert.match(record.children.map(node=>node.textContent).join('\n'),new RegExp(request.requestId));
  assert.match(record.children.map(node=>node.textContent).join('\n'),new RegExp(call.id));
  const reference=record.querySelector('a');
  assert.deepEqual((await f.call(reference.href)).value,await readFile(w.style.path));
+ await editor.click('#image-version-read-legacy-request');
+ assert.equal(record.hidden,true);
+ assert.equal(editor.$('#image-version-read-legacy-request').textContent,'查看换风格记录');
+ assert.equal(editor.$('#image-version-read-legacy-request').getAttribute('aria-expanded'),'false');
+ await editor.click('#image-version-read-legacy-request');
+ assert.equal(record.hidden,false);
+ assert.equal(editor.$('#image-version-read-legacy-request').textContent,'收起换风格记录');
+ assert.match(record.children.map(node=>node.textContent).join('\n'),new RegExp(call.id));
+ await editor.click('#image-version-open-source-version');
+ const source=editor.$('#image-version-source-input');
+ const focus=editor.$('#image-version-read-legacy-request');
+ focus.focus();
+ editor.$('#image-version-detail').scrollTop=36;
+ editor.$('#image-version-node-'+candidate.id).onclick({detail:0});
+ assert.equal(editor.$('#image-version-legacy-request').hidden,false);
+ assert.equal(editor.$('#image-version-source-input'),source);
+ assert.equal(source.hidden,false);
+ assert.equal(editor.document.activeElement,focus);
+ assert.equal(editor.$('#image-version-detail').scrollTop,36);
+ editor.$('#image-version-detail-close').focus();
+ editor.$('#image-version-node-'+candidate.id).onclick({detail:0});
+ assert.equal(editor.document.activeElement,editor.$('#image-version-detail-close'));
  const {value:other}=await f.call('/api/projects/'+projectId+'/pages',{operationId:randomUUID(),name:'其它界面',width:80,height:40});
  assert.equal((await f.call(reference.href.replace(pageId,other.pages.at(-1).id))).status,404);
  assert.equal((await f.call('/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas')).value.adoptedNodeId,null);
+});
+
+test('未接回的旧换风格原任务保护源节点，正式稿删除后两处审核入口均不可采用',async t=>{
+ const f=await fixture(t),w=await work(f);
+ const {value:target}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ const {projectId,pageId}=target,base='/api/projects/'+projectId,graph=base+'/pages/'+pageId+'/image-version-canvas';
+ const {value:{nodes:[source]}}=await f.call(graph);
+ const {status,value:request}=await begin(f,w,{projectId,pageId,sourceVersionId:source.versionId});
+ assert.equal(status,200,JSON.stringify(request));
+ const replacement=await f.call(base+'/references',{pageId,name:'第二张原图.png',role:'structure',canvasAction:'replace',
+  png:solidPng(33,21,[10,20,30,255]).toString('base64')});
+ assert.equal(replacement.status,200,JSON.stringify(replacement.value));
+ async function deletion(nodeId,versionId=nodeId,remove=false){
+  const input={nodeId,versionId},path=graph+'/delete-node';
+  const check=await f.call(path+'?'+new URLSearchParams(input));
+  assert.equal(check.status,200,JSON.stringify(check.value));
+  return remove?f.call(path,{...input,revision:check.value.revision}):check.value;
+ }
+ assert.match((await deletion(source.id,source.versionId)).reason,/换风格任务/);
+ const bytes=solidPng(33,21,[40,50,60,255]),attempt=await recordCandidate(w,bytes);
+ await t.test('候选返回待审核时阻止删源图',async()=>{
+  assert.match((await deletion(source.id,source.versionId)).reason??'',/换风格.*待核对|待核对.*换风格/);
+  assert.equal((await deletion(source.id,source.versionId,true)).status,409);
+ });
+ await recordFormal(w,attempt,bytes);
+ assert.match((await deletion(source.id,source.versionId)).reason,/换风格任务/);
+ const sync=await f.call('/api/canvas/restyle/sync',{requestId:request.requestId});
+ assert.equal(sync.status,200,JSON.stringify(sync.value));
+ const [{id:candidateId}]=sync.value.candidates;
+ const screen=base+'/screen-review',input={scope:{kind:'page',pageId},choices:[{pageId,candidateId}]};
+ const {value:preview}=await f.call(screen,{...input,action:'preview'});
+ assert.equal(preview.pages[0].candidate.status,'formal');
+ assert.equal((await deletion(candidateId,candidateId,true)).status,200);
+ await t.test('删除后的候选从审核列表消失，过期审核及直接采用均被拒绝',async()=>{
+  const url=new URL(f.origin);url.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId});
+  const editor=await openEditorPage({origin:url.href});t.after(()=>editor.dispose());
+  await editor.waitFor(()=>editor.$('#canvas-restyle-refresh').onclick);
+  assert.equal(editor.$('#canvas-restyle-select-'+candidateId),null);
+  const {value:state}=await f.call(screen);
+  assert.ok(!state.pages.find(page=>page.pageId===pageId).candidates.some(item=>item.id===candidateId));
+  assert.equal((await f.call(screen,{...input,action:'adopt',operationId:randomUUID(),digest:preview.digest})).status,409);
+  assert.equal((await f.call('/api/canvas/restyle/adopt',{projectId,pageId,candidateId,expectedSelectionId:null})).status,409);
+  assert.equal((await f.call(graph)).value.adoptedNodeId,null);
+ });
+ assert.equal((await deletion(source.id,source.versionId)).reason,null);
+ const removed=await deletion(source.id,source.versionId,true);
+ assert.equal(removed.status,200,JSON.stringify(removed.value));
+ const replay=await f.call('/api/canvas/restyle/sync',{requestId:request.requestId});
+ assert.equal(replay.status,200,JSON.stringify(replay.value));
+ assert.deepEqual(replay.value.candidates,sync.value.candidates);
+ assert.ok(!(await f.call(graph)).value.nodes.some(node=>[source.id,candidateId].includes(node.id)));
+ w.item.requirement_version='v2';w.item.status='prompt_ready';w.item.active_call=null;
+ await w.save();
+ assert.equal((await begin(f,w,{projectId,pageId,sourceVersionId:source.versionId})).status,409);
+ assert.equal((await f.call(base+'/undo',{})).status,200);
+ assert.equal((await begin(f,w,{projectId,pageId,sourceVersionId:source.versionId})).status,200);
+ const redo=await f.call(base+'/redo',{});
+ assert.equal(redo.status,409,JSON.stringify(redo.value));
+ assert.match(redo.value.error,/换风格任务/);
 });
 
 test('原界面可查看失败和正式候选，跨界面迟到与重复回写保留已采用旧稿',async t=>{
@@ -289,12 +371,11 @@ test('迟到的历史稿需要完整晋级证据才可采用',async t=>{
  assert.equal(adopt.status,409);
 });
 
-async function historicalRestyleFixture(t,schemaVersion=4){
+async function historicalRestyleFixture(t,schemaVersion=4,promptText='# 原换风格提示词\n保留签到按钮的原位置，使用青色描边。\n'){
  const {access}=await import('node:fs/promises'),{homedir}=await import('node:os');
  const legacySkill=join(process.env.CODEX_HOME??join(homedir(),'.codex'),'skills','change-ui-style','scripts','ui_style_job.py');
  if(!await access(legacySkill).then(()=>true,()=>false)){t.skip('本机没有旧版换风格核验脚本');return;}
  const f=await fixture(t),w=await work(f);
- const promptText='# 原换风格提示词\n保留签到按钮的原位置，使用青色描边。\n';
  const prompt=await w.artifact(w.item.prompt.path,promptText);
  const output=await w.artifact(join(w.manifest.output_dir,w.stem+'.png'),solidPng(33,21,88));
  const verification=await w.artifact(join(w.manifest.candidate_dir,'verified.json'),JSON.stringify({
@@ -328,6 +409,29 @@ async function historicalRestyleFixture(t,schemaVersion=4){
  const {value:archive}=await f.call('/api/projects/'+projectId+'/backup',{});
  return {f,w,prompt,promptText,manifest,save,projectId,pageId,registration,linked,register,link,requestPath,detail,original,archive};
 }
+
+test('旧换风格清单重新接回的整图可从节点保存风格，预填原登记提示词并保存同图',async t=>{
+ const setup=await historicalRestyleFixture(t,4,'# 原换风格提示词\n风格名称：青描边\n配色：青色和冷白\n材质：半哑光陶瓷\n');
+ if(!setup)return;
+ const {f,projectId,pageId,linked,manifest}=setup;
+ const address=new URL(f.origin);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:linked.candidateId,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});t.after(()=>editor.dispose());
+ await editor.waitFor(()=>editor.$('#image-version-save-style'));
+ await editor.click('#image-version-save-style');
+ const bytes=await readFile(manifest.items[0].output.path);
+ const preview=editor.$('#saved-style-source-preview').querySelector('img').src;
+ assert.deepEqual((await f.call(preview)).value,bytes);
+ assert.equal(editor.$('#saved-style-name').value,'青描边');
+ assert.equal(editor.$('#saved-style-palette').value,'青色和冷白');
+ assert.equal(editor.$('#saved-style-material').value,'半哑光陶瓷');
+ await editor.click('#saved-style-save');
+ const {value:{styles:[style]}}=await f.call('/api/global-styles');
+ assert.equal(style.source.nodeId,linked.candidateId);
+ assert.deepEqual((await f.call('/api/global-styles/'+style.id+'/image?referenceId='+style.previewReferenceId)).value,bytes);
+ await editor.click('#style-back');
+ assert.equal(editor.$('#image-version-node-'+linked.candidateId).getAttribute('aria-pressed'),'true');
+});
 
 test('正式换风格旧清单从图版详情提供可核对的提示词',async t=>{
  const setup=await historicalRestyleFixture(t);

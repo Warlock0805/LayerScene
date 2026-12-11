@@ -8,11 +8,24 @@ import {isDeepStrictEqual,promisify} from 'node:util';
 import {componentProductionListPath} from './canvas-component-observation.js';
 import {componentPng} from './png.js';
 import {imageLimit,readSource,sourceDirectory,textLimit,validId} from './canvas-sources.js';
+import {isImageVersionNodeDeleted} from './page-state.js';
 
 const exec=promisify(execFile);
 const adapter=fileURLToPath(new URL('./canvas-component-production.py',import.meta.url));
 const workbenchAdapter=fileURLToPath(new URL('./batch-workbench-component-skill.py',import.meta.url));
 const installedSkill=()=>resolve(process.env.CODEX_HOME??join(homedir(),'.codex'),'skills','black-white-pair-ui-assets');
+const productionDirectory=service=>join(service.root,'.canvas-component-production');
+async function productionRecordNames(service){
+ return (await readdir(productionDirectory(service)).catch(error=>{if(error.code==='ENOENT')return [];throw error;}))
+  .filter(name=>/^[a-f0-9-]{36}_[a-f0-9-]{36}_[a-f0-9]{64}\.json$/.test(name));
+}
+async function readProductionRecord(service,name){
+ return JSON.parse(await readFile(join(productionDirectory(service),name),'utf8'));
+}
+export async function readCanvasProductionRecords(service,projectId,pageId){
+ const files=(await productionRecordNames(service)).filter(name=>name.startsWith(`${projectId}_${pageId}_`));
+ return Promise.all(files.map(name=>readProductionRecord(service,name)));
+}
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const samePath=(left,right)=>typeof left==='string'&&typeof right==='string'&&relative(left,right)==='';
 const rowFields={name:'组件名称',description:'组件描述',outputType:'输出类型',englishName:'组件英文名'};
@@ -45,16 +58,11 @@ function memberState(member,summary,paused){
 
 export function createCanvasComponentProduction(service,observation,skillDirectory=installedSkill()){
  const base='/api/canvas/component-production';
- const directory=()=>join(service.root,'.canvas-component-production');
+ const directory=()=>productionDirectory(service);
  const operations=new Map();
  const unavailable=message=>service.editError(message,409);
- async function records(){
-  return (await readdir(directory()).catch(error=>{if(error.code==='ENOENT')return [];throw error;}))
-   .filter(name=>/^[a-f0-9-]{36}_[a-f0-9-]{36}_[a-f0-9]{64}\.json$/.test(name));
- }
- async function readRecord(name){
-  return JSON.parse(await readFile(join(directory(),name),'utf8'));
- }
+ const records=()=>productionRecordNames(service);
+ const readRecord=name=>readProductionRecord(service,name);
  async function locate(id){
   if(!/^[a-f0-9]{64}$/.test(id??''))throw service.editError('请提供原组件制作请求标识');
   return (await records()).find(name=>name.endsWith(`_${id}.json`))??null;
@@ -139,6 +147,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
  }
  async function prepareFromObservation(prepared,selectedIds,{legacy=false,approvalId}={}){
   const {source,list,target,authorityListPath}=prepared;
+  if(source.removed)throw unavailable('来源图版已删除，请先恢复节点。');
   if(list?.archived)throw service.editError('归档清单可查看。请在当前工程登记清单并确认制作范围。',409);
   if(prepared.listFileStatus!=='verified'||!list?.rows.length)
    throw service.editError('请先在选定图片版本登记并核对原 skill 的权威组件清单',409);
@@ -219,7 +228,13 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    const record={requestId,target,outputDirectory:path,contractPath:join(path,'two-stage-contract.json'),
     contractSha256:authority.contractSha256,route:authority.route,confirmation:authority.confirmation,
     ...production,registeredAt:new Date().toISOString()};
-   await persist(`${target.projectId}_${target.pageId}_${requestId}.json`,record);
+   await service.candidateOperation(target.projectId,async()=>{
+    const project=await service.readCanvasProject(target.projectId);
+    const page=service.pageFor(project,target.pageId);
+    if(isImageVersionNodeDeleted(page,target.sourceVersionId))
+     throw unavailable('来源图版已删除，请先恢复节点。');
+    await persist(`${target.projectId}_${target.pageId}_${requestId}.json`,record);
+   });
    return record;
   });
  }
@@ -264,8 +279,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
  async function state({projectId,pageId,sourceVersionId,componentRevision}){
   if(![projectId,pageId,sourceVersionId,componentRevision].every(validId))
    throw service.editError('请核对正在查看的工程、界面、图版和清单修订。');
-  const files=(await records()).filter(name=>name.startsWith(`${projectId}_${pageId}_`));
-  const all=await Promise.all(files.map(readRecord));
+  const all=await readCanvasProductionRecords(service,projectId,pageId);
   return {runs:all.filter(item=>item.target.sourceVersionId===sourceVersionId&&item.target.revisionId===componentRevision)
    .sort((a,b)=>a.registeredAt.localeCompare(b.registeredAt))};
  }

@@ -6,14 +6,14 @@ import {analysisStage,analysisTarget,taskControlFor} from './workflow-task-contr
 
 const pending=new Set(['reserved','queued','running','unknown','submitting','dispatched','permission_consumed','sending','creating']);
 const mentions=(value,id)=>!!value&&typeof value==='object'&&(value.id===id||value.referenceId===id||value.structureReferenceId===id||(Array.isArray(value.referenceIds)&&value.referenceIds.includes(id))||Object.values(value).some(v=>v&&typeof v==='object'&&mentions(v,id)));
-export function pendingResourceWork(p,referenceId){
+export function pendingResourceWork(p,referenceId,{matches}={}){
  const archivedRequests=new Set(p.portableRecovery?.requestIds??[]),archivedTasks=new Set(p.portableRecovery?.taskIds??[]),result=[];
  const knownRequests=[...(p.referencePlanning?.requests??[]),...(p.instanceEditing?.requests??[]),...(p.visualDrafts?.requests??[])];
  const mirrors=(p.continuousCreation?.analyses??[]).filter(a=>!knownRequests.some(r=>r.requestId&&r.requestId===a.requestId));
  const finishedComponents=new Set(['delivered','applied','adopted','candidate','conflict','completed','blocked_undispatched']);
  const pages=[...(p.pages??[]),...(p.deletedPages??[]).map(r=>r.page)];
  for(const [kind,records] of [['组件分析',p.referencePlanning?.requests],['对象修改',p.instanceEditing?.requests],['整体视觉稿',p.visualDrafts?.requests],['整体视觉稿',p.visualDrafts?.attempts],['整套UI规划',p.suitePlanning?.requests],['组件制作',p.componentGeneration?.tasks],['组件分析',mirrors],['订阅分析',p.projectDialogue?.tasks]])for(const r of records??[]){
-  if(!r||archivedRequests.has(r.requestId)||archivedTasks.has(r.id)||referenceId&&!mentions(r,referenceId))continue;
+  if(!r||archivedRequests.has(r.requestId)||archivedTasks.has(r.id)||referenceId&&!mentions(r,referenceId)||matches&&!matches(r))continue;
   if(kind==='组件制作'&&!r.inFlight&&finishedComponents.has(r.status))continue;
   const state=r.requestStatus??r.status;if(!r.inFlight&&!pending.has(state))continue;
   const dialogue=kind==='订阅分析',requestId=r.requestId??(dialogue?r.id:null);
@@ -25,7 +25,7 @@ export function pendingResourceWork(p,referenceId){
   const reason=state==='unknown'?'提交或处理结果尚未确认':r.inFlight||['running','dispatched','permission_consumed'].includes(state)?'正在执行或等待返回':'等待提交或处理';
   result.push({kind,pageId,...(pageIds?{pageIds}:{}),pageName:page?.name??null,name:r.row?.name??null,requestId,reason,status:state,createdAt:r.createdAt,updatedAt:r.updatedAt,canCloseAnalysis:kind==='组件分析'&&state==='unknown'&&r.context?.kind==='reference-analysis'});
  }
- if(!referenceId){const bindings=p.conversationBindings;
+ if(!referenceId&&!matches){const bindings=p.conversationBindings;
   for(const [kind,slot] of [['界面设计聊天连接',bindings?.planning],['组件制作聊天连接',bindings?.editing]])for(const c of slot?.creations??[])if(pending.has(c.status))result.push({kind,reason:c.status==='unknown'?'聊天创建结果尚未确认':'正在创建或关联聊天'});
  }
  return result;
@@ -36,6 +36,9 @@ export async function projectPresence(s,id){
  try{value=JSON.parse(await readFile(join(s.directory(id),'.presence.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;value={deleted:false,operations:[]};}
  if(value.deleted)s.deletedProjects.add(id);else s.deletedProjects.delete(id);
  return value;
+}
+export function projectArchiveId(presence){
+ return presence.deleted?(presence.operations?.findLast(entry=>entry.kind==='delete')?.operationId??presence.deletedAt??null):null;
 }
 function operation(s,records,input,kind){
  if(typeof input.operationId!=='string'||! /^[\w-]{1,100}$/.test(input.operationId))throw s.editError('需要稳定的删除或恢复操作标识');

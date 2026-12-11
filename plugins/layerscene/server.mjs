@@ -453,6 +453,10 @@ async function call(name,args={},meta){
 }
 const panel=await readFile(new URL('./entry.html',import.meta.url),'utf8');
 const workbenchPanel=globalCanvas?await readBatchWorkbenchPanel(origin):null;
+const verifiedRendererDigests=new Map([
+ ['4d85afb5ee104d3c6a8c9c221e544a2d81969361b88412457f3922710c752481','d8f43de70cfcdf633ec335c02a252db7bda373294ab17caae5abd1b2905d24be'],
+ ['cc0cbb5ef7547999e53b42f8258b6834f5e7a1751230212a893d016890418c71','dccdd3e4e50c44305f16212a0f541186723c416b748ed3027cd5240727a96951'],
+]);
 async function panelResource(){
  if(globalCanvas)return readFile(new URL('./confirm-continue.html',import.meta.url),'utf8');
  if(!existingAssets)return panel;
@@ -466,10 +470,9 @@ async function panelResource(){
   const [textRenderer,exportPanel]=await Promise.all([source('/text-renderer.js'),source('/export-panel.js')]);
   const previewRenderer=exportPanel.slice(exportPanel.indexOf('// SVG'),exportPanel.indexOf('export function initExportPanel'));
   // 仅执行此插件版本核对过的正式渲染代码，其他页面与版本只保留业务面板。
-  const digest=value=>createHash('sha256').update(value).digest('hex');
-  if(digest(textRenderer)!=='4d85afb5ee104d3c6a8c9c221e544a2d81969361b88412457f3922710c752481'||
-   digest(previewRenderer)!=='d8f43de70cfcdf633ec335c02a252db7bda373294ab17caae5abd1b2905d24be')return view;
-  const rendering=(textRenderer+'\n'+previewRenderer).replace(/^export (?=(?:async )?function )/gm,'');
+  const sha256=value=>createHash('sha256').update(value).digest('hex');
+  if(verifiedRendererDigests.get(sha256(textRenderer))!==sha256(previewRenderer))return view;
+  const rendering=(textRenderer+'\n'+previewRenderer).replace(/^export (?=const |(?:async )?function )/gm,'');
   return view.replace('/* 正式整屏渲染资源 */',()=>rendering);
  }catch{return view;}
 }

@@ -13,9 +13,11 @@ import { batchVisualRepairIssues,batchVisualRepairPolicy,batchVisualRetryControl
 import { assertApprovalExecution, requestArtifact } from './portable-project.js';
 import { frozenStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
+import { isVisualCandidateRemoved } from './page-state.js';
+import { archivedReviewRequestId } from './routed-request-store.js';
 import { scopedReferenceInput, checkScopedReference, isPrimaryScopedReference } from './scoped-references.js';
 import { freezeDetailTarget, detailTargetPrompt } from './detail-target.js';
-import { batchLayoutContentRule, batchStyleReferenceRule, freezeVisualPreservation, customVisualPreservation, assertVisualSource, assertVisualCandidateReviewed, visualReviewResult, visualArtifact, visualCandidateSourceConflict, canvasRevisionReview, canvasRestyleReview, canvasRestyleReviewResult, quickVisualUsesFrozenImage, visualDisplayRule, visualRegionalLayoutRule } from './visual-preservation.js';
+import { batchLayoutContentRule, batchStyleReferenceRule, freezeVisualPreservation, customVisualPreservation, assertVisualSource, assertVisualCandidateReviewed, visualReviewResult, visualArtifact, visualCandidateSourceConflict, canvasRevisionReview, canvasRestyleReview, canvasRestyleReviewResult, quickVisualUsesFrozenImage, matchesVisualSourcePage, visualDisplayRule, visualRegionalLayoutRule, visualSourcePageDigest } from './visual-preservation.js';
 import { visualDetailSourceConflict } from '../../public/editor/detail-target.js';
 import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js';
 import {archiveNativeVisualReturn,decodeVisualPng,installVisualReturnFile,readVisualReturn,visualReturnParametersFile,visualReturnProtocol} from './visual-return.js';
@@ -144,10 +146,10 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(controls)body.creationControls={style:controls.style,layout:controls.layout,layoutRequirements:controls.layoutRequirements?.trim()??'',...(controls.text==='change'?{text:'change'}:{}),...(controls.instructions?.trim()?{instructions:controls.instructions.trim()}:{})};
   if(value.sourceCandidateId!==undefined){
    if(value.structureReferenceId||value.detailTarget)fail('请选择一个整图创作原图');
-   const candidate=visualPageState(p,page.id).candidates.find(c=>c.id===value.sourceCandidateId&&!p.visualSourceTrash?.includes(c.id));
+   const candidate=visualPageState(p,page.id).candidates.find(c=>c.id===value.sourceCandidateId&&!isVisualCandidateRemoved(p,page,c.id));
    if(!candidate)fail('请选择当前界面的生成版本作为原图');
    const source=visualDetailSourceFor(candidate);
-   if(digest(await image(id,candidate.id))!==source.sha256||service.current(id)!==p||p.visualSourceTrash?.includes(candidate.id)||!matchesVisualDetailSource(candidate,source))fail('保存期间生成版本已变化，请重新选择原图',409);
+   if(digest(await image(id,candidate.id))!==source.sha256||service.current(id)!==p||isVisualCandidateRemoved(p,page,candidate.id)||!matchesVisualDetailSource(candidate,source))fail('保存期间生成版本已变化，请重新选择原图',409);
    body.sourceCandidateId=candidate.id;body.sourceCandidate=source;
    body.functions=visualFunctionsForSource(body.functions,candidate.id,controls?.text);
    if(revisionOf!==undefined){
@@ -174,12 +176,12 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   }
   if(value.detailTarget?.sourceCandidateId){
    const candidate=visualDetailCandidate(p,page,value.detailTarget.sourceCandidateId);
-   if(!candidate||p.visualSourceTrash?.includes(candidate.id))fail('请选择可用的视觉稿版本，或先恢复已删除的局部修改原图',409);
-   await image(id,candidate.id);if(service.current(id)!==p||p.visualSourceTrash?.includes(candidate.id))fail('保存期间工程已变化，请重新选择局部原版本',409);body.sourceCandidateId=candidate.id;
+   if(!candidate||isVisualCandidateRemoved(p,page,candidate.id))fail('请选择可用的视觉稿版本，或先恢复已删除的局部修改原图',409);
+   await image(id,candidate.id);if(service.current(id)!==p||isVisualCandidateRemoved(p,page,candidate.id))fail('保存期间工程已变化，请重新选择局部原版本',409);body.sourceCandidateId=candidate.id;
   }
   if(controls&&(controls.layout==='preserve'||controls.style==='preserve'&&!body.savedStyle)&&!body.structureReference){
    const selected=visualPageState(p,page.id).selection,candidate=s.candidates.find(c=>c.id===selected?.candidateId);
-   if(candidate&&!p.visualSourceTrash?.includes(candidate.id)&&!body.sourceCandidateId){await image(id,candidate.id);if(service.current(id)!==p||p.visualSourceTrash?.includes(candidate.id))fail('保存期间工程已变化，请重新选择视觉依据',409);body.sourceCandidateId=candidate.id;}
+   if(candidate&&!isVisualCandidateRemoved(p,page,candidate.id)&&!body.sourceCandidateId){await image(id,candidate.id);if(service.current(id)!==p||isVisualCandidateRemoved(p,page,candidate.id))fail('保存期间工程已变化，请重新选择视觉依据',409);body.sourceCandidateId=candidate.id;}
   }
   if(value.detailTarget){
    const candidate=s.candidates.find(c=>c.id===body.sourceCandidateId),ref=body.structureReference;
@@ -284,12 +286,13 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(!record?.context?.canvasReview||!attempt?.dispatchedAt||record.context.attemptId!==attempt.id||
    record.context.approvalId!==candidate.approvalId||record.context.inputDigest!==candidate.inputDigest)
    fail('缺少本候选的原审核范围或原生图调用记录，无法补审。',409);
+  assertAvailableCandidate(service.current(projectId),pageId,candidate.id);
   return {candidate,record};
  }
  function archivedReviewInput(scope){
   const {candidate,record}=archivedReviewCandidate(scope);
   const task=archivedCanvasReviewTask(record,candidate);
-  return {record,request:{requestId:`archived-review-${candidate.id}`,targetThreadId:record.targetThreadId,
+  return {record,request:{requestId:archivedReviewRequestId(candidate.id),targetThreadId:record.targetThreadId,
    text:task.message,context:{kind:task.kind,imageCalls:0,...scope,originalRequestId:record.requestId,candidateSha256:candidate.sha256}}};
  }
  async function prepareArchivedReview(input){
@@ -329,16 +332,21 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   });
   return result.record?finishCanvas(result.record,result.candidate,result.png):result;
  }
- function assertCurrentCandidate(id,project,candidate){
+ function assertAvailableCandidate(project,pageId,candidateId){
+  if(isVisualCandidateRemoved(project,service.pageFor(project,pageId),candidateId))fail('该图版已删除，请先恢复。',409);
+ }
+ function assertCurrentCandidate(id,project,candidate,pageId=candidate.pageId){
   if(service.current(id)!==project||!project.visualDrafts?.candidates.includes(candidate))fail('核对期间工程或候选版本已变化，请重新查看视觉稿',409);
+  assertAvailableCandidate(project,pageId,candidate.id);
  }
  async function review(id,value){return service.candidateOperation(id,async()=>{
   const project=service.current(id),s=state(id),candidate=s.candidates.find(c=>c.id===value.candidateId),input=s.attempts.find(a=>a.id===candidate?.attemptId)?.context?.input;
   if(!candidate||!input)fail('待审核视觉稿不存在',404);
+  assertAvailableCandidate(project,input.pageId,candidate.id);
   assertVisualSource(service,id,input,{candidate});
   await image(id,candidate.id);
   await checkPreservationAssets(id,input);
-  assertCurrentCandidate(id,project,candidate);
+  assertCurrentCandidate(id,project,candidate,input.pageId);
   assertVisualSource(service,id,input,{candidate});
   candidate.preservationReview=visualReviewResult(service,candidate,input,value);
   candidate.reviewRequired=true;
@@ -356,20 +364,27 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
  async function composition(id,value){return service.candidateOperation(id,async()=>{
   const project=service.current(id),s=state(id),candidate=s.candidates.find(c=>c.id===value.candidateId),input=s.attempts.find(a=>a.id===candidate?.attemptId)?.context?.input,contract=input?.preservation;
   if(!candidate||!contract?.region||!contract.source)fail('请先冻结有准确矩形及源图的细节修改',409);
+  assertAvailableCandidate(project,input.pageId,candidate.id);
   assertVisualSource(service,id,input);
   const source=await readFile(imageFile(id,contract.source.file)),original=await image(id,candidate.id,{original:true});
   assertCurrentCandidate(id,project,candidate);
   assertVisualSource(service,id,input);
   if(digest(source)!==contract.source.sha256)fail('组合原图摘要已变化，请恢复冻结源图',409);
   if(candidate.width!==contract.source.width||candidate.height!==contract.source.height)fail('候选与原图尺寸不同，无法精确组合；请保留原结果并核对范围',409);
-  const page=service.pageFor(project,candidate.pageId),snapshot={candidateId:candidate.id,inputDigest:candidate.inputDigest,candidateSha256:candidate.sha256,sourceSha256:contract.source.sha256,region:clone(contract.region),pageDigest:digest(page),layout:{width:candidate.width,height:candidate.height,layers:[{id:'source',type:'image',versionId:'source',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,effectiveVisible:true},{id:'candidate',type:'image',versionId:'candidate',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,clip:clone(contract.region),effectiveVisible:true}]},assets:[{versionId:'source',png:source.toString('base64')},{versionId:'candidate',png:original.toString('base64')}]};
+  const page=service.pageFor(project,candidate.pageId),snapshot={candidateId:candidate.id,inputDigest:candidate.inputDigest,candidateSha256:candidate.sha256,sourceSha256:contract.source.sha256,region:clone(contract.region),pageDigest:visualSourcePageDigest(page),layout:{width:candidate.width,height:candidate.height,layers:[{id:'source',type:'image',versionId:'source',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,effectiveVisible:true},{id:'candidate',type:'image',versionId:'candidate',x:0,y:0,width:candidate.width,height:candidate.height,rotation:0,clip:clone(contract.region),effectiveVisible:true}]},assets:[{versionId:'source',png:source.toString('base64')},{versionId:'candidate',png:original.toString('base64')}]};
   candidate.compositionRequest={digest:digest(snapshot),pageDigest:snapshot.pageDigest,sourceSha256:snapshot.sourceSha256,candidateSha256:candidate.sha256};await service.save(id);
   return {...snapshot,snapshotDigest:digest(snapshot)};
  });}
  async function finishComposition(id,value){return service.candidateOperation(id,async()=>{
   const project=service.current(id),s=state(id),candidate=s.candidates.find(c=>c.id===value.candidateId),input=s.attempts.find(a=>a.id===candidate?.attemptId)?.context?.input,request=candidate?.compositionRequest;
   const checkSnapshot=()=>{
-   if(!request||candidate.compositionRequest!==request||request.digest!==value.snapshotDigest||value.inputDigest!==candidate.inputDigest||request.candidateSha256!==candidate.sha256||digest(service.pageFor(project,candidate.pageId))!==request.pageDigest)fail('组合快照或画布版本已变化，请重新组合',409);
+   if(!request||!input?.preservation||candidate.compositionRequest!==request||request.digest!==value.snapshotDigest||
+    value.inputDigest!==candidate.inputDigest||request.candidateSha256!==candidate.sha256)
+    fail('组合快照或画布版本已变化，请重新组合',409);
+   const page=service.pageFor(project,candidate.pageId);
+   assertAvailableCandidate(project,page.id,candidate.id);
+   if(!matchesVisualSourcePage(page,{digest:request.pageDigest,snapshot:input.preservation.sourcePage.snapshot}))
+    fail('组合快照或画布版本已变化，请重新组合',409);
   };
   checkSnapshot();
   assertVisualSource(service,id,input);const original=await image(id,candidate.id,{original:true}),source=await readFile(imageFile(id,input.preservation.source.file));
@@ -408,10 +423,12 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    if(!candidate||!frozen?.input)fail('该候选缺少原始输入记录，请恢复原工程请求记录',409);
    const page=service.pageFor(p,value.pageId??frozen.pageId),previousInputDigest=inputFor(s,page.id)?.digest;
    if(page.id!==frozen.pageId)fail('历史视觉稿不属于当前界面',409);
+   assertAvailableCandidate(p,page.id,candidate.id);
    guardRedesignInput(service,id,frozen.input);
    if(page.instances.length&&(page.width!==frozen.input.width||page.height!==frozen.input.height))fail('当前图层画布与历史尺寸不同，请先核对已有图层',409);
    await image(id,candidate.id);
    if(service.current(id)!==p||inputFor(state(id),page.id)?.digest!==previousInputDigest)fail('恢复期间工程或页面输入已变化，请重新核对版本',409);
+   assertAvailableCandidate(p,page.id,candidate.id);
    s.input=clone(frozen.input);(s.pageInputs??={})[page.id]=clone(frozen.input);
    s.restoredRevision={pageId:page.id,candidateId:candidate.id,parentCandidateId:frozen.parentCandidateId??null,revisionMessage:frozen.revisionMessage??null,revisionScope:frozen.revisionScope??null};
    (s.pageRestoredRevisions??={})[page.id]=clone(s.restoredRevision);
@@ -423,10 +440,11 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   const project=service.current(id),s=state(id),candidate=s.candidates.find(c=>c.id===value.candidateId),input=inputByDigest(s,value);
   guardRedesignSelection(service,id,value.candidateId,input?.pageId);
   if(!input||!visualPageState(service.current(id),input.pageId).candidates.some(c=>c.id===candidate?.id)||candidate.inputDigest!==input.digest||value.inputDigest!==input.digest)fail('候选与当前输入不符，请先核对尺寸、功能及视觉范围',409);
+  assertAvailableCandidate(project,input.pageId,candidate.id);
   if(input.revisionOf&&candidate.canvasReview?.status!=='pass')fail('修订版须通过独立审核后再采用',409);
   if(value.actor!=='user'||!text(value.confirmationEvidence,2000))fail('请选择并记录用户对该视觉稿版本的明确确认');
   const {file,sha256}=visualArtifact(candidate),stillCurrent=()=>{
-   assertCurrentCandidate(id,project,candidate);
+   assertCurrentCandidate(id,project,candidate,input.pageId);
    assertFrozenBatchStyle(project,s.attempts.find(attempt=>attempt.id===candidate.attemptId)?.context??{});
    const artifact=visualArtifact(candidate);
    if(inputFor(s,input.pageId)?.digest!==input.digest||artifact.file!==file||artifact.sha256!==sha256)fail('采用期间页面输入或视觉稿图片已变化，请重新核对',409);
@@ -744,7 +762,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   const detailConflict=visualDetailSourceConflict(i);
   if(detailConflict)fail(detailConflict,409);
   assertVisualSource(service,p.id,i,{approval});
-  if(i.sourceCandidateId&&p.visualSourceTrash?.includes(i.sourceCandidateId))fail('创作依据版本已删除，请恢复原版本或重新选择原图',409);
+  if(i.sourceCandidateId&&isVisualCandidateRemoved(p,page,i.sourceCandidateId))fail('创作依据版本已删除，请恢复原版本或重新选择原图',409);
   if(!i.preservation)fail('历史输入须先保存当前保留要求并审阅，再开始新的视觉调用',409);
   await checkPreservationAssets(p.id,i,approval);
   if(!approval||approval.inputDigest!==i.digest||!approval.callAuthorized)fail('请先确认有效的用户视觉稿范围与预算；代理流程验收不授权生图');
@@ -758,7 +776,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(revising&&!automatic&&(c.parentCandidateId||c.revisionMessage!==undefined))fail('请使用当前已保存的底图和本次修改要求',409);
   const parent=c.parentCandidateId?visualArtifact(s.candidates.find(a=>a.id===c.parentCandidateId)):null;
   if(c.parentCandidateId&&!parent)fail('修订依据的视觉稿候选不存在');
-  if(parent&&p.visualSourceTrash?.includes(parent.id))fail('修订依据版本已删除，请恢复原版本或重新选择',409);
+  if(parent&&isVisualCandidateRemoved(p,page,parent.id))fail('修订依据版本已删除，请恢复原版本或重新选择',409);
   if(parent&&!visualPageState(p,c.pageId).candidates.some(candidate=>candidate.id===parent.id))fail('修订依据必须属于当前目标页面，请选择本页视觉稿候选',409);
   if(parent&&!c.revisionMessage)fail('请填写基于所选视觉稿的修订意见');
   if(parent&&i.detailTarget&&!automatic&&parent.id!==i.detailTarget.source.id)fail('局部修订依据与已保存的细节原图不同，请先更新细节原图和目标再确认范围',409);

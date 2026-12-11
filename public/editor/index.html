@@ -3,40 +3,28 @@
 <body><header id="canvas-header">
  <a class="brand" href="/">叠境 <small>LayerScene</small></a>
  <div id="canvas-identity">
-  <button id="project-title" type="button" aria-label="切换工程" hidden>本地界面工程</button>
-  <button id="canvas-page-select" type="button" aria-expanded="false" aria-controls="canvas-page-list" hidden></button>
-  <details id="canvas-page-menu" hidden>
-   <summary class="button" id="canvas-page-menu-toggle" aria-label="当前界面菜单">界面操作</summary>
-   <div class="canvas-menu-actions">
-    <button id="canvas-edit-toggle" type="button" aria-controls="canvas-layer-tools">编辑分层</button>
-    <button id="rename-page-button" type="button">重命名当前界面</button>
-    <form id="page-rename-form" hidden><label>界面名称<input name="name" maxlength="120" required></label><button type="submit">保存名称</button><button id="page-rename-cancel" type="button">取消</button></form>
-    <button id="current-page-delete" type="button">删除当前界面</button>
-    <button id="page-source-choose" type="button">设置原图</button><input id="page-source-file" type="file" accept="image/png,.png" hidden>
-    <button id="page-resize-button" type="button">调整画布尺寸</button>
-    <button id="export-button" type="button" disabled>单页导出</button>
-   </div>
-  </details>
+  <span id="project-title" hidden></span>
+  <button id="home-button" type="button" aria-haspopup="dialog" hidden>返回工程列表</button>
  </div>
  <nav id="project-actions" aria-label="工程操作">
   <span id="save-state" role="status">尚未打开工程</span>
   <div id="history-actions" aria-label="编辑历史" hidden></div>
   <button id="save-button" type="button" disabled hidden>保存工程</button>
-  <button id="task-recovery-button" type="button" aria-controls="task-recovery" disabled hidden>任务记录</button>
+  <button id="style-button" type="button" aria-haspopup="dialog" aria-controls="style-management" aria-expanded="false" disabled hidden>风格</button>
+  <button id="task-recovery-button" type="button" aria-controls="task-recovery" disabled hidden>工程任务</button>
   <details id="project-more"><summary class="button" id="project-more-toggle">更多</summary><div class="canvas-menu-actions project-more-actions">
    <section id="canvas-project-tools" aria-label="创作工具" hidden>
     <nav id="workflow-navigation" aria-label="主工作区"><button id="visual-button" aria-label="界面设计" disabled>界面设计</button><button id="generation-button" aria-label="组件制作" disabled>组件制作</button></nav>
-    <nav id="workspace-context-tools" aria-label="当前画布工具"><button id="reference-button" aria-label="组件分析" disabled>组件分析</button><button id="style-button" aria-label="风格管理" disabled>风格</button><button id="assets-button" aria-label="素材管理" disabled>素材与参考</button><button id="workspace-chat" type="button" hidden>组件制作聊天</button></nav>
+    <nav id="workspace-context-tools" aria-label="当前画布工具"><button id="reference-button" aria-label="组件分析" disabled>组件分析</button><button id="assets-button" disabled>管理素材与参考</button><button id="workspace-chat" type="button" hidden>组件制作聊天</button></nav>
 
-    <button id="project-restyle-button" type="button" aria-expanded="false">选择素材</button>
+    <button id="project-restyle-button" type="button" aria-expanded="false">导入界面图片</button>
     <section id="page-source-tools" aria-label="当前界面图片"><span id="page-source-summary"></span>
-      <button id="canvas-component-observations" type="button" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
-      <button id="project-adaptation-button" type="button" aria-expanded="false" aria-controls="project-adaptation">画幅与安全区</button>
-      <button id="project-delivery-open" type="button" aria-haspopup="dialog">美术与程序交付</button>
+      <button id="canvas-component-observations" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
+      <button id="project-adaptation-button" type="button" aria-haspopup="dialog" aria-controls="project-adaptation">预览不同屏幕尺寸</button>
+      <button id="project-delivery-open" type="button" aria-haspopup="dialog">工程交付</button>
       <button id="project-canvas-reuse-button" type="button" aria-expanded="false" aria-controls="project-canvas-reuse" hidden>复用确认</button>
       <button id="project-batch-results-open" type="button" aria-haspopup="dialog" hidden>旧批次成果与分层版本</button>
       <button id="project-style-sample-open" type="button" aria-haspopup="dialog">风格样图</button>
-      <button id="page-adopted-preview-toggle" type="button" hidden>预览已采用整图</button>
       <button id="project-screen-review-page" type="button" aria-haspopup="dialog">整图审核</button>
       <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
@@ -45,7 +33,6 @@
     <button id="canvas-skill-results-button" type="button" hidden>已有 skill 成果</button>
     <details id="canvas-materials" hidden><summary>素材目录与原始来源</summary><label>工程素材目录<input id="canvas-materials-directory" type="text" placeholder="已有本机目录的完整路径"></label><button id="canvas-materials-save" type="button">保存素材目录</button><button id="canvas-materials-relocate" type="button" hidden>重新定位素材目录</button><p>界面原始来源 <span id="canvas-materials-source"></span></p><p id="canvas-materials-business-state" hidden></p><ul id="canvas-materials-sources" hidden></ul><p id="canvas-materials-feedback" role="status"></p></details>
    </section>
-   <button id="home-button" type="button">工程列表</button>
    <button id="canvas-copy-link" type="button" hidden>复制画布地址</button>
    <label id="canvas-link-fallback" hidden>画布地址<input id="canvas-link-field" type="url" readonly></label>
    <button id="backup-button" type="button">备份与恢复</button>
@@ -59,9 +46,17 @@
   </div></details>
  </nav>
 </header>
+<dialog id="project-list-return" class="card modal-card" aria-labelledby="project-list-return-title" aria-describedby="project-list-return-message">
+ <h2 id="project-list-return-title">返回工程列表？</h2>
+ <p id="project-list-return-message"></p>
+ <div class="modal-actions">
+  <button id="project-list-return-cancel" type="button">继续编辑</button>
+  <button id="project-list-return-confirm" class="primary" type="button">确认返回</button>
+ </div>
+</dialog>
 <div id="notice" role="status" aria-live="polite">创建或打开工程，在工作台选择功能继续制作。</div>
 <a class="button" id="batch-layout-return" href="/batch-workbench" hidden>返回批次还原</a>
-<main id="home"><section class="welcome"><h1>叠境工程</h1><a id="home-materials" class="button" href="#materials">选择素材</a></section><section id="recent-projects-section" hidden><h2>最近工程</h2><div id="recent-projects"></div></section><div class="home-grid"><section class="card"><h2>新建工程</h2><form id="create-form"><label>工程名称<input name="name" value="我的界面" required maxlength="120"></label><div class="dimensions"><label>目标宽度<input name="width" type="number" min="1" max="8192" value="1280" required></label><span>×</span><label>目标高度<input name="height" type="number" min="1" max="8192" value="720" required></label></div><p class="muted">单位为像素；页面采用固定目标尺寸。</p><button class="primary" type="submit">创建并打开</button></form></section><section class="card"><div class="project-list-heading"><h2>打开本地工程</h2><div class="project-folder-actions"><button id="open-projects-folder">打开工程文件夹</button><button id="open-backups-folder">打开备份文件夹</button></div></div><div id="projects">正在读取…</div><details id="deleted-projects" hidden><summary>已删除工程</summary><div id="deleted-project-list"></div></details><button id="refresh-list">刷新列表</button></section></div></main>
+<main id="home"><section class="welcome"><h1>叠境工程</h1><a id="home-materials" class="button" href="#materials">导入界面图片</a></section><section id="recent-projects-section" hidden><h2>最近工程</h2><div id="recent-projects"></div></section><div class="home-grid"><section class="card"><h2>新建工程</h2><form id="create-form"><label>工程名称<input name="name" value="我的界面" required maxlength="120"></label><div class="dimensions"><label>目标宽度<input name="width" type="number" min="1" max="8192" value="1280" required></label><span>×</span><label>目标高度<input name="height" type="number" min="1" max="8192" value="720" required></label></div><p class="muted">单位为像素；页面采用固定目标尺寸。</p><button class="primary" type="submit">创建并打开</button></form></section><section class="card"><div class="project-list-heading"><h2>打开本地工程</h2><div class="project-folder-actions"><button id="open-projects-folder">打开工程文件夹</button><button id="open-backups-folder">打开备份文件夹</button><button id="batch-delete-projects" type="button" disabled>批量删除工程</button></div></div><div id="projects">正在读取…</div><details id="deleted-projects" hidden><summary>已删除工程</summary><button id="batch-purge-projects" class="danger" type="button" disabled>批量永久删除工程</button><div id="deleted-project-list"></div></details><button id="refresh-list">刷新列表</button></section></div></main>
 <div id="subscription-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="ChatGPT 订阅" hidden></div><div id="client-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Codex连接设置" hidden></div><div id="runtime-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="图片与组件依赖" hidden></div><div id="global-style-library" class="modal-overlay" role="dialog" aria-modal="true" hidden></div><main id="portable-home" hidden></main>
 <div id="data-location-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="data-location-title" hidden><section class="card modal-card"><h2 id="data-location-title">设置 · 数据位置</h2><p>工程与备份存放在数据目录，运行依赖和本机私有配置独立保存。</p><dl><dt>当前工程目录</dt><dd id="data-current-directory"></dd><dt>当前备份目录</dt><dd id="data-backup-directory"></dd><dt>本机私有配置</dt><dd id="data-private-directory"></dd><dt>工具运行数据</dt><dd id="data-runtime-directory"></dd><dt>下次启动待核对目录</dt><dd id="data-pending-directory"></dd></dl><label>既有工程目录（完整绝对路径）<input id="data-existing-directory" type="text" placeholder="选择包含原工程子目录的数据位置"></label><p>接入前请保存工程并完成在途任务核对。目录选择保存后，当前服务继续使用原位置；下次启动再次核对并启用。</p><section aria-labelledby="data-migration-title"><h3 id="data-migration-title">迁移当前工程与备份</h3><label>新数据目录（独立空目录的完整绝对路径）<input id="data-migration-directory" type="text" placeholder="输入新的数据位置"></label><p>先保存所有工程并完成原请求核对。确认后复制并校验，当前服务继续使用原目录；下次启动再次核对后启用，原目录保留。复制期间暂停新编辑和回写；复制后继续编辑会要求重新迁移。</p><button id="data-migration-inspect">核对迁移范围</button><button id="data-migration-check">核对未完成迁移</button><p id="data-migration-summary" role="status" aria-live="polite" hidden></p><button id="data-migration-confirm" hidden>确认复制并校验，下次启动启用</button><button id="data-migration-cancel" hidden>取消本次确认</button></section><p id="data-location-feedback" role="status" aria-live="polite"></p><div class="modal-actions"><button id="data-location-select">选择既有目录，下次启动启用</button><button id="data-location-back">返回原界面</button></div></section></div>
 <div id="analysis-close-confirm" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="analysis-close-title" hidden><section class="card modal-card"><h2 id="analysis-close-title">结束此次分析等待</h2><p id="analysis-close-summary"></p><p>保留原请求、投递回执及超时记录，解除此次分析对删除和后续明确新分析的占用。此操作不会取消宿主执行；迟到结果不会自动应用，也不会重新发送或调用图片。</p><p id="analysis-close-error" role="alert" hidden></p><div class="modal-actions"><button id="analysis-close-cancel">取消</button><button id="analysis-close-apply">确认结束等待</button></div></section></div>
@@ -90,14 +85,17 @@
 </div>
 <div id="canvas-file-preview" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="canvas-file-preview-title" hidden>
  <section class="card modal-card canvas-file-preview-card">
-  <h2 id="canvas-file-preview-title">文件预览</h2>
+  <div class="section-heading workspace-preview-heading">
+   <h2 id="canvas-file-preview-title">文件预览</h2>
+   <button id="canvas-file-preview-close" class="workspace-modal-close" type="button" aria-label="关闭文件预览" title="关闭文件预览">×</button>
+  </div>
   <p id="canvas-file-preview-path"></p>
   <p id="canvas-file-preview-status" role="status"></p>
   <img id="canvas-file-preview-image" alt="" hidden>
   <pre id="canvas-file-preview-text" tabindex="0" hidden></pre>
   <div id="canvas-file-observation" class="canvas-observation-content" hidden>
    <p id="canvas-file-observation-path" class="canvas-observation-path"></p>
-   <a id="canvas-file-observation-download" class="button" download>下载组件清单</a>
+   <a id="canvas-file-observation-download" class="button" download>下载预览中的组件清单</a>
    <div id="canvas-file-observation-picture" class="canvas-observation-picture" hidden>
     <img id="canvas-file-observation-image" alt="" draggable="false">
     <div id="canvas-file-observation-boxes" class="canvas-observation-boxes"></div>
@@ -106,12 +104,14 @@
    <section id="canvas-file-observation-ordinary-section" hidden><h3>普通文字</h3><ul id="canvas-file-observation-ordinary"></ul></section>
    <section id="canvas-file-observation-artwork-section" hidden><h3>艺术字</h3><ul id="canvas-file-observation-artwork"></ul></section>
   </div>
-  <div class="modal-actions"><button id="canvas-file-preview-close" type="button">返回画布</button></div>
  </section>
 </div>
 <div id="canvas-batch-overview" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="canvas-batch-title" hidden>
  <section class="card modal-card">
-  <h2 id="canvas-batch-title">图片导入总览</h2>
+  <div class="section-heading workspace-preview-heading">
+   <h2 id="canvas-batch-title">图片导入总览</h2>
+   <button id="canvas-batch-close" class="workspace-modal-close" type="button" aria-label="关闭图片导入总览" title="关闭图片导入总览">×</button>
+  </div>
   <form id="canvas-batch-source-form" hidden>
    <label>素材来源<select id="canvas-batch-source-kind"><option value="files">本机图片</option><option value="folder">本机目录</option></select></label>
    <label id="canvas-batch-source-files">图片绝对路径（每行一张）<textarea id="canvas-batch-source-paths" rows="3"></textarea></label>
@@ -153,12 +153,15 @@
    <p id="canvas-batch-export-directory" hidden></p>
    <button id="canvas-batch-export-open" type="button" hidden>打开交付目录</button>
   </section>
-  <div class="modal-actions"><button id="canvas-batch-close" type="button">返回画布</button><button id="canvas-batch-only" class="primary" type="button" hidden>导入并选风格</button><button id="canvas-batch-retry-all" class="primary" type="button" hidden>重试失败项</button><button id="canvas-batch-continue-style" type="button" hidden>选择风格</button><button id="canvas-batch-start" type="button" hidden>仅导入</button></div>
+  <div class="modal-actions"><button id="canvas-batch-only" class="primary" type="button" hidden>导入并选风格</button><button id="canvas-batch-retry-all" class="primary" type="button" hidden>重试失败项</button><button id="canvas-batch-continue-style" type="button" hidden>选择风格</button><button id="canvas-batch-start" type="button" hidden>仅导入</button></div>
  </section>
 </div>
 <div id="canvas-component-batches" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="canvas-component-batches-title" hidden>
  <section class="modal-card">
-  <h2 id="canvas-component-batches-title">组件批次</h2>
+  <div class="section-heading workspace-preview-heading">
+   <h2 id="canvas-component-batches-title">组件批次</h2>
+   <button id="canvas-component-batches-close" class="workspace-modal-close" type="button" aria-label="关闭组件批次" title="关闭组件批次">×</button>
+  </div>
   <p id="canvas-component-batch-approval"></p>
   <p id="canvas-component-batch-feedback" role="status"></p>
   <ol id="canvas-component-batch-items"></ol>
@@ -173,26 +176,32 @@
    <p id="canvas-component-batch-export-directory" hidden></p>
    <button id="canvas-component-batch-export-open" type="button" hidden>打开交付目录</button>
   </section>
-  <div class="modal-actions"><button id="canvas-component-batch-list" type="button" hidden>批次列表</button><button id="canvas-component-batches-refresh" type="button">刷新列表</button><button id="canvas-component-batches-close" type="button">返回画布</button></div>
+  <div class="modal-actions"><button id="canvas-component-batch-list" type="button" hidden>批次列表</button><button id="canvas-component-batches-refresh" type="button">刷新列表</button></div>
  </section>
 </div>
 <div id="canvas-restyle-batch" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="canvas-restyle-batch-title" hidden>
  <section class="card modal-card">
-  <h2 id="canvas-restyle-batch-title">整批换风格</h2>
+  <div class="section-heading workspace-preview-heading">
+   <h2 id="canvas-restyle-batch-title">整批换风格</h2>
+   <button id="canvas-restyle-batch-close" class="workspace-modal-close" type="button" aria-label="关闭整批换风格" title="关闭整批换风格">×</button>
+  </div>
   <p id="canvas-restyle-batch-scope"></p>
   <p id="canvas-restyle-batch-summary"></p>
   <p id="canvas-restyle-batch-feedback" role="status"></p>
   <ol id="canvas-restyle-batch-items"></ol>
-  <div class="modal-actions"><button id="canvas-restyle-batch-close" type="button">返回画布</button><button id="canvas-restyle-batch-refresh" type="button">核对原批次</button></div>
+  <div class="modal-actions"><button id="canvas-restyle-batch-refresh" type="button">核对原批次</button></div>
  </section>
 </div>
 <div id="canvas-skill-results" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="canvas-skill-results-title" hidden>
  <section class="card modal-card canvas-file-preview-card">
-  <h2 id="canvas-skill-results-title">已有 skill 成果</h2>
+  <div class="section-heading workspace-preview-heading">
+   <h2 id="canvas-skill-results-title">已有 skill 成果</h2>
+   <button id="canvas-skill-results-close" class="workspace-modal-close" type="button" aria-label="关闭已有 skill 成果" title="关闭已有 skill 成果">×</button>
+  </div>
   <p id="canvas-skill-results-scope"></p>
   <p id="canvas-skill-results-status" role="status"></p>
   <div id="canvas-skill-results-items"></div>
-  <div class="modal-actions"><button id="canvas-skill-results-close" type="button">返回画布</button><button id="canvas-skill-results-refresh" type="button">核对原文件</button></div>
+  <div class="modal-actions"><button id="canvas-skill-results-refresh" type="button">核对原文件</button></div>
  </section>
 </div>
 <dialog id="project-batch-attachment" class="card modal-card" aria-labelledby="project-batch-attachment-title">
@@ -220,51 +229,101 @@
   <div id="project-style-sample-content"></div>
   <div class="modal-actions"><button id="project-style-sample-refresh" type="button">刷新审核与候选</button><button id="project-style-sample-close" type="button">返回画布</button></div>
 </dialog>
+<dialog id="style-management" aria-labelledby="style-management-title">
+  <div class="section-heading project-adaptation-header">
+    <h2 id="style-management-title">风格管理</h2>
+    <button id="style-back" class="workspace-modal-close" type="button" aria-label="关闭风格管理" title="关闭风格管理">×</button>
+  </div>
+  <section id="style-versions" hidden></section>
+</dialog>
+<dialog id="project-layer-editor" class="layer-editor-dialog" aria-labelledby="project-layer-editor-title">
+  <div class="layer-editor-header">
+    <h2 id="project-layer-editor-title" class="layer-editor-title"></h2>
+    <div id="project-layer-editor-actions" class="layer-editor-actions"></div>
+    <button id="canvas-edit-return" class="layer-editor-close" type="button" aria-label="关闭分层编辑" title="关闭分层编辑">×</button>
+  </div>
+</dialog>
+<dialog id="project-layer-close-confirm" class="card modal-card" aria-labelledby="project-layer-close-title">
+  <h2 id="project-layer-close-title">有未保存的修改</h2>
+  <p id="project-layer-close-message"></p>
+  <div class="modal-actions">
+    <button id="project-layer-close-keep" type="button">继续编辑</button>
+    <button id="project-layer-close-return" type="button">保留修改并关闭</button>
+    <button id="project-layer-close-save" class="primary" type="button">保存并关闭</button>
+  </div>
+</dialog>
 <main id="editor" hidden>
   <aside class="layers">
-    <div class="sidebar-tools" role="region" aria-label="页面与图层" tabindex="0">
-    <section id="canvas-page-list" aria-label="界面与进度" hidden>
-    <details id="page-list-menu"><summary>列表管理</summary><label class="page-sort-control">页面排序<select id="page-sort"><option value="created">按页面创建时间</option><option value="name">按页面名称</option></select></label><div class="page-actions"><button id="new-page-button">新建页面</button><button id="batch-delete-pages">删除页面</button></div>
-    <details id="deleted-pages" hidden><summary id="deleted-pages-title">已删除页面</summary><button id="batch-restore-pages">恢复页面</button><button id="batch-purge-pages" class="danger">永久删除页面</button><div id="deleted-page-list"></div></details>
-    <form id="page-create-form" hidden><label>页面名称<input name="name" maxlength="120" required></label><label>目标宽度<input name="width" type="number" min="1" max="8192" required></label><label>目标高度<input name="height" type="number" min="1" max="8192" required></label><button type="submit">创建并切换</button><button id="page-create-cancel" type="button">返回画布</button></form></details>
-    <label class="page-sort-control"><input id="project-screen-review-filter" type="checkbox">只看待确认及需处理</label>
-    <details id="canvas-review-pages" hidden>
-      <summary>选择审核界面</summary>
-      <div id="canvas-review-page-choices" role="group" aria-label="批量审核范围"></div>
-      <button id="project-screen-review-selected" type="button" aria-haspopup="dialog" hidden>审核多页整图</button>
-    </details>
-    <nav id="page-list" aria-label="工程页面"></nav>
-    <p id="project-screen-review-filter-status" role="status" hidden></p></section>
-    <section id="canvas-layer-tools" aria-label="图层" hidden>
-      <div class="section-heading"><h2>图层</h2><button id="canvas-edit-return" type="button">返回画布</button></div>
-      <button id="workspace-import-image" type="button">添加图片图层</button><button id="add-text" type="button">添加普通文字</button>
-
-    <div id="dependency-warning" class="dependency-warning" role="status" aria-live="polite" hidden></div>
-    <div id="layer-list"></div></section>
+    <div class="page-list-heading">
+      <h2 id="canvas-page-list-title">界面列表</h2>
+      <button id="canvas-page-list-toggle" class="page-list-toggle" type="button" aria-label="展开界面列表" title="展开界面列表" aria-expanded="false" aria-controls="canvas-page-list"></button>
     </div>
+    <section id="canvas-page-list" aria-labelledby="canvas-page-list-title" hidden>
+      <div class="page-list-controls">
+        <label for="page-sort">列表排序</label>
+        <select id="page-sort"><option value="created">按界面创建时间</option><option value="name">按界面名称</option></select>
+        <label class="page-review-filter"><input id="project-screen-review-filter" type="checkbox">只看待确认及需处理</label>
+        <p id="project-screen-review-filter-status" role="status" hidden></p>
+      </div>
+      <div class="sidebar-tools page-list-scroll" role="region" aria-label="界面导航" tabindex="0">
+        <details id="canvas-review-pages" hidden>
+          <summary>选择审核界面</summary>
+          <div id="canvas-review-page-choices" role="group" aria-label="批量审核范围"></div>
+          <button id="project-screen-review-selected" type="button" aria-haspopup="dialog" hidden>审核多页整图</button>
+        </details>
+        <nav id="page-list" aria-label="工程界面"></nav>
+        <details id="deleted-pages" hidden><summary id="deleted-pages-title">已删除界面</summary><button id="batch-restore-pages">恢复界面</button><button id="batch-purge-pages" class="danger">永久删除界面</button><div id="deleted-page-list"></div></details>
+      </div>
+      <div class="page-list-footer">
+        <div class="page-list-buttons" role="group" aria-label="界面列表操作">
+          <button id="new-page-button" type="button">新建界面</button>
+          <button id="batch-delete-pages" type="button">删除界面</button>
+          <button id="rename-page-button" type="button">重命名</button>
+        </div>
+        <form id="page-create-form" hidden><label>界面名称<input name="name" maxlength="120" required></label><label>目标宽度<input name="width" type="number" min="1" max="8192" required></label><label>目标高度<input name="height" type="number" min="1" max="8192" required></label><button type="submit">创建并切换</button><button id="page-create-cancel" type="button">取消</button></form>
+        <form id="page-rename-form" hidden><label>界面名称<input name="name" maxlength="120" required></label><div class="page-actions"><button type="submit">保存名称</button><button id="page-rename-cancel" type="button">取消</button></div></form>
+      </div>
+    </section>
   </aside>
   <section class="workspace">
     <div class="canvas-version-bar">
-      <button id="image-version-canvas-open" type="button" aria-controls="image-version-canvas">图版画布</button>
-      <button id="image-version-edit-layers" type="button" aria-haspopup="dialog" aria-controls="node-layer-editor" hidden>编辑分层</button>
+      <div class="canvas-version-status"><span id="canvas-version" tabindex="-1" role="status"></span><span id="canvas-stage" role="status"></span></div>
+      <div class="canvas-version-actions">
+        <button id="image-version-canvas-open" type="button" aria-controls="image-version-canvas" hidden>返回图版画布</button>
+        <button id="canvas-version-more" type="button" aria-haspopup="dialog" aria-controls="canvas-version-list">查看更多</button>
+      </div>
+    </div>
+    <dialog id="canvas-version-list" aria-labelledby="canvas-version-list-title">
+      <div class="section-heading project-adaptation-header">
+        <h2 id="canvas-version-list-title">图版版本</h2>
+        <button id="canvas-version-list-close" class="workspace-modal-close" type="button" aria-label="关闭图版版本" title="关闭图版版本">×</button>
+      </div>
       <nav id="canvas-version-options" aria-label="图版">
         <button id="canvas-version-original" type="button" hidden>原图</button>
         <button id="canvas-version-adopted" type="button" hidden>已采用整图</button>
-        <button id="canvas-version-history" type="button" aria-haspopup="dialog" hidden>候选历史</button>
+        <button id="canvas-version-history" type="button" hidden>候选历史</button>
         <button id="canvas-version-restoration" type="button" hidden>分层还原稿</button>
-        <button id="canvas-version-edit" type="button" aria-controls="canvas-layer-tools" hidden>编辑分层</button>
         <button id="canvas-version-delivery" type="button" hidden>交付定稿</button>
-        <button id="canvas-version-review-history" type="button" aria-haspopup="dialog" hidden>审核历史</button>
       </nav>
-      <span id="canvas-version"></span><span id="page-size"></span>
-    </div>
-    <dialog id="canvas-version-list" class="card modal-card" aria-labelledby="canvas-version-list-title">
-      <h2 id="canvas-version-list-title"></h2>
-      <ul id="canvas-version-list-items"></ul>
-      <button id="canvas-version-list-close" type="button">返回画布</button>
+      <div class="canvas-version-body">
+        <ul id="canvas-version-list-items" aria-label="候选图版" hidden></ul>
+        <section class="canvas-version-content" aria-label="版本预览">
+          <div class="canvas-version-actions">
+            <button id="canvas-version-locate-node" type="button" hidden>定位到节点</button>
+            <button id="canvas-version-review-history" type="button" aria-haspopup="dialog" hidden>审核历史</button>
+            <button id="canvas-delivery-receipts" type="button" aria-haspopup="dialog" hidden>查看交付回执</button>
+          </div>
+          <p id="canvas-version-feedback" role="status" hidden></p>
+          <div id="canvas-version-image"></div>
+        </section>
+      </div>
+      <div class="canvas-record-cue" id="canvas-task-status" hidden><span id="canvas-task-message" role="status"></span><button id="canvas-task-open" type="button">本界面任务</button></div>
     </dialog>
     <dialog id="project-delivery" class="card modal-card" aria-labelledby="project-delivery-title">
-      <h2 id="project-delivery-title">美术与程序交付</h2>
+      <div class="section-heading workspace-preview-heading">
+       <h2 id="project-delivery-title">工程交付</h2>
+       <button id="project-delivery-close" class="workspace-modal-close" type="button" aria-label="关闭工程交付" title="关闭工程交付">×</button>
+      </div>
       <div id="project-delivery-plan">
       <label>交付范围<select id="project-delivery-mode"><option value="all">整批正式交付</option><option value="partial">选页正式交付</option><option value="preview">选页联调预览</option></select></label>
       <p id="project-delivery-summary"></p>
@@ -275,30 +334,44 @@
         <button id="project-delivery-refresh" type="button">刷新版次</button>
       </div>
       </div>
-      <button id="project-delivery-close" type="button">返回画布</button>
       <p id="project-delivery-status" role="status"></p>
       <div id="project-delivery-result"></div>
     </dialog>
     <dialog id="project-screen-review" class="card modal-card" aria-labelledby="project-screen-review-title">
-      <h2 id="project-screen-review-title">整图审核</h2>
+      <div class="section-heading workspace-preview-heading">
+       <h2 id="project-screen-review-title">整图审核</h2>
+       <button id="project-screen-review-close" class="workspace-modal-close" type="button" aria-label="关闭整图审核" title="关闭整图审核">×</button>
+      </div>
       <label id="project-screen-review-batches">批次<select id="project-screen-review-batch"></select></label>
       <fieldset id="project-screen-review-choices"></fieldset>
       <div class="modal-actions">
         <button id="project-screen-review-preview" type="button">核对采用范围</button>
         <button id="project-screen-review-plan" type="button">核对换风格范围</button>
         <button id="project-screen-review-refresh" type="button">刷新</button>
-        <button id="project-screen-review-close" type="button">返回画布</button>
       </div>
       <p id="project-screen-review-status" role="status"></p>
       <section id="project-screen-review-confirmation" aria-label="本次范围与下一步"></section>
       <div id="project-screen-review-cards"></div>
     </dialog>
-    <section id="project-adaptation" aria-label="画幅与安全区" hidden>
-      <p id="project-adaptation-status" role="status"></p>
-      <a id="project-adaptation-open" class="button" href="/batch-workbench">打开批次</a>
-      <button id="project-adaptation-back" type="button">返回画布</button>
-      <div id="project-restoration-review"></div>
-    </section>
+    <dialog id="project-adaptation" aria-labelledby="project-adaptation-title">
+      <div class="section-heading project-adaptation-header">
+        <h2 id="project-adaptation-title">不同屏幕尺寸预览</h2>
+        <button id="project-adaptation-close" class="workspace-modal-close" type="button" aria-label="关闭屏幕尺寸预览" title="关闭屏幕尺寸预览">×</button>
+      </div>
+      <div class="project-adaptation-body">
+        <aside class="project-adaptation-sidebar" aria-labelledby="project-adaptation-pages-title">
+          <h3 id="project-adaptation-pages-title">界面列表</h3>
+          <nav id="project-adaptation-pages" aria-labelledby="project-adaptation-pages-title"></nav>
+        </aside>
+        <section id="project-adaptation-content" aria-labelledby="project-adaptation-page-title">
+          <h3 id="project-adaptation-page-title"></h3>
+          <p>用保存的分层稿预览设计尺寸和另外两种屏幕尺寸，检查按钮和文字有没有被裁切或超出安全区。确认后，交付使用这版布局和适配设置。</p>
+          <p id="project-adaptation-status" role="status"></p>
+          <a id="project-adaptation-open" class="button" href="/batch-workbench">打开批次</a>
+          <div id="project-restoration-review"></div>
+        </section>
+      </div>
+    </dialog>
     <section id="project-canvas-reuse" aria-label="工程界面复用确认" hidden>
       <div id="project-canvas-reuse-results" role="status"></div>
       <button id="project-canvas-reuse-refresh" type="button">刷新回执</button>
@@ -309,116 +382,119 @@
       <img id="art-delivery-reference" alt="与可编辑还原稿对应的定稿图版">
       <form method="dialog"><button type="submit">返回编辑</button></form>
     </dialog>
-    <section id="canvas-component-review" aria-label="组件观察" hidden>
-      <div class="canvas-observation-controls">
-        <label>图片版本<select id="canvas-observation-source"></select></label>
-        <label>清单修订<select id="canvas-observation-revision"></select></label>
-        <button id="canvas-observation-close" type="button">返回编辑画布</button>
+    <dialog id="canvas-component-review" aria-labelledby="canvas-observation-title" hidden>
+      <div class="canvas-observation-header">
+        <h2 id="canvas-observation-title">组件观察</h2>
+        <button id="canvas-observation-close" type="button" aria-label="关闭组件观察" title="关闭组件观察">×</button>
       </div>
-      <p id="canvas-observation-status" role="status"></p>
-      <div class="canvas-observation-controls">
-        <label>聊天定位<input id="canvas-observation-address" type="text" readonly></label>
-        <button id="canvas-observation-copy" type="button">复制定位</button>
-        <button id="canvas-observation-analyze" type="button" hidden>复制组件分析指令</button>
-        <button id="canvas-observation-reuse" type="button" aria-controls="project-canvas-reuse" aria-expanded="false" hidden>复用确认</button>
-        <button id="canvas-production-refresh" type="button" disabled>刷新制作记录</button>
-      </div>
-      <p id="canvas-observation-copy-status" role="status"></p>
-      <div id="canvas-assembly-tools" class="canvas-observation-controls" hidden>
-        <button id="canvas-assembly-preview" type="button" disabled>预览初排</button>
-        <button id="canvas-assembly-apply" class="primary" type="button" hidden>采用预览布局</button>
-        <button id="canvas-assembly-cancel" type="button" hidden>取消摆放</button>
-      </div>
-      <p id="canvas-assembly-status" role="status"></p>
-      <p id="canvas-production-status" role="status"></p>
-      <section id="canvas-component-restoration" aria-label="组件 PNG 审核与还原" hidden>
-        <div class="canvas-observation-controls">
-          <label>透明 PNG 底色<select id="canvas-component-backdrop">
-            <option value="dark">深色</option>
-            <option value="light">浅色</option>
-          </select></label>
-          <button id="canvas-restoration-generate" type="button" class="primary" hidden>生成分层还原稿</button>
-          <button id="canvas-restoration-original" type="button" hidden>切回原工程分层</button>
+      <div id="canvas-observation-body">
+        <div class="canvas-observation-controls canvas-observation-versions">
+          <label>图片版本<select id="canvas-observation-source"></select></label>
+          <label>清单修订<select id="canvas-observation-revision"></select></label>
+          <button id="canvas-observation-analyze" type="button" hidden>复制组件分析指令</button>
+          <button id="canvas-observation-reuse" type="button" aria-controls="project-canvas-reuse" aria-expanded="false" hidden>复用确认</button>
         </div>
-        <p id="canvas-restoration-status" role="status"></p>
-        <div id="canvas-restoration-versions"></div>
-        <details id="canvas-restoration-issues" hidden>
-          <summary>查看待处理项</summary>
-          <ul id="canvas-restoration-issues-list"></ul>
+        <p id="canvas-observation-status" role="status"></p>
+        <section id="canvas-observation-reuse-area" hidden></section>
+        <div id="canvas-observation" class="canvas-observation-content">
+          <section class="canvas-observation-source-panel" aria-labelledby="canvas-observation-source-title">
+            <h3 id="canvas-observation-source-title">源图与观察框</h3>
+            <div id="canvas-observation-picture" class="canvas-observation-picture" hidden>
+              <img id="canvas-observation-image" alt="" draggable="false">
+              <div id="canvas-observation-boxes" class="canvas-observation-boxes"></div>
+            </div>
+            <fieldset id="canvas-observation-edit" hidden>
+              <legend id="canvas-observation-edit-title">观察框</legend>
+              <div class="canvas-observation-controls">
+                <label>左（原图 px）<input id="canvas-observation-left" type="number" min="0" step="1"></label>
+                <label>上（原图 px）<input id="canvas-observation-top" type="number" min="0" step="1"></label>
+                <label>宽（原图 px）<input id="canvas-observation-width" type="number" min="1" step="1"></label>
+                <label>高（原图 px）<input id="canvas-observation-height" type="number" min="1" step="1"></label>
+              </div>
+              <div class="canvas-observation-controls">
+                <label>位置观察依据<input id="canvas-observation-evidence" type="text" maxlength="1000"></label>
+                <label>重叠层序（数字小的在底层）<input id="canvas-observation-layer-order" type="number" min="-10000" max="10000" step="1"></label>
+                <button id="canvas-observation-save-position" type="button">保存观察框</button>
+              </div>
+              <div class="canvas-observation-controls">
+                <label>拆分包含<input id="canvas-observation-includes" type="text" maxlength="450"></label>
+                <label>拆分排除<input id="canvas-observation-excludes" type="text" maxlength="450"></label>
+                <button id="canvas-observation-save-boundaries" type="button">保存拆分修订</button>
+              </div>
+              <p id="canvas-observation-edit-status" role="status"></p>
+            </fieldset>
+            <section id="canvas-observation-assembly" aria-labelledby="canvas-observation-assembly-title" hidden>
+              <h3 id="canvas-observation-assembly-title">组装画布</h3>
+              <div id="canvas-assembly-tools" class="canvas-observation-controls" hidden>
+                <button id="canvas-assembly-preview" type="button" disabled>预览初排</button>
+                <button id="canvas-assembly-apply" class="primary" type="button" hidden>采用预览布局</button>
+                <button id="canvas-assembly-cancel" type="button" hidden>取消摆放</button>
+              </div>
+              <p id="canvas-assembly-status" role="status"></p>
+              <div id="canvas-observation-assembly-canvas"></div>
+            </section>
+          </section>
+          <section class="canvas-observation-list-panel" aria-labelledby="canvas-observation-list-title">
+            <div class="section-heading">
+              <h3 id="canvas-observation-list-title">组件清单</h3>
+              <a id="canvas-observation-download" hidden>下载所选修订清单</a>
+            </div>
+            <section id="canvas-component-restoration" class="canvas-observation-controls" aria-label="组件 PNG 审核与还原" hidden>
+              <label>透明 PNG 底色<select id="canvas-component-backdrop">
+                  <option value="dark">深色</option>
+                  <option value="light">浅色</option>
+                </select></label>
+              <button id="canvas-restoration-generate" type="button" class="primary" hidden>生成分层还原稿</button>
+              <button id="canvas-restoration-original" type="button" hidden>切回原工程分层</button>
+              <p id="canvas-restoration-status" role="status"></p>
+              <div id="canvas-restoration-versions"></div>
+              <details id="canvas-restoration-issues" hidden>
+                <summary>查看待处理项</summary>
+                <ul id="canvas-restoration-issues-list"></ul>
+              </details>
+            </section>
+            <div id="canvas-observation-rows" class="canvas-observation-rows"></div>
+            <section id="canvas-observation-ordinary-section" hidden><h3>普通文字</h3><ul id="canvas-observation-ordinary"></ul></section>
+            <section id="canvas-observation-artwork-section" hidden><h3>艺术字</h3><ul id="canvas-observation-artwork"></ul></section>
+          </section>
+        </div>
+        <section id="canvas-observation-confirmation" hidden>
+          <h3>确认组件清单范围</h3>
+          <p id="canvas-observation-confirm-basis" class="canvas-observation-path"></p>
+          <p id="canvas-observation-scope"></p>
+          <div id="canvas-observation-confirm-controls" class="canvas-observation-controls">
+            <label>确认后继续<select id="canvas-observation-intent">
+                <option value="list-only">交付组件清单</option><option value="reuse">复用已审核 PNG</option><option value="production">制作组件 PNG</option>
+              </select></label>
+            <label id="canvas-observation-reuse-field" hidden>原批次与审核范围<select id="canvas-observation-reuse-choice"></select></label>
+            <label id="canvas-observation-limit-field" hidden>新增生图上限<input id="canvas-observation-limit" type="number" min="1" step="1" value="1"></label>
+            <label id="canvas-observation-stop-field" hidden>停止条件<select id="canvas-observation-stop">
+                <option value="stop-on-first-failure">首次制作失败即停</option><option value="within-approved-retries">额度内按原技能处理失败</option>
+              </select></label>
+            <button id="canvas-observation-confirm" type="button">确认范围</button>
+          </div>
+          <p id="canvas-observation-confirm-status" role="status"></p>
+          <div id="canvas-observation-approvals"></div>
+        </section>
+        <p id="canvas-observation-copy-status" role="status"></p>
+        <p id="canvas-production-status" role="status"></p>
+        <details id="canvas-observation-tools">
+          <summary>聊天定位与制作记录</summary>
+          <div class="canvas-observation-controls">
+            <label>聊天定位<input id="canvas-observation-address" type="text" readonly></label>
+            <button id="canvas-observation-copy" type="button">复制定位</button>
+            <button id="canvas-production-refresh" type="button" disabled>刷新制作记录</button>
+          </div>
+          <p id="canvas-observation-path" class="canvas-observation-path"></p>
         </details>
-      </section>
-      <p id="canvas-observation-path" class="canvas-observation-path"></p>
-      <a id="canvas-observation-download" hidden>下载五列清单</a>
-      <fieldset id="canvas-observation-edit" hidden>
-        <legend id="canvas-observation-edit-title">观察框</legend>
-        <div class="canvas-observation-controls">
-          <label>左（原图 px）<input id="canvas-observation-left" type="number" min="0" step="1"></label>
-          <label>上（原图 px）<input id="canvas-observation-top" type="number" min="0" step="1"></label>
-          <label>宽（原图 px）<input id="canvas-observation-width" type="number" min="1" step="1"></label>
-          <label>高（原图 px）<input id="canvas-observation-height" type="number" min="1" step="1"></label>
-        </div>
-        <div class="canvas-observation-controls">
-          <label>位置观察依据<input id="canvas-observation-evidence" type="text" maxlength="1000"></label>
-          <label>重叠层序（数字小的在底层）<input id="canvas-observation-layer-order" type="number" min="-10000" max="10000" step="1"></label>
-          <button id="canvas-observation-save-position" type="button">保存观察框</button>
-        </div>
-        <div class="canvas-observation-controls">
-          <label>拆分包含<input id="canvas-observation-includes" type="text" maxlength="450"></label>
-          <label>拆分排除<input id="canvas-observation-excludes" type="text" maxlength="450"></label>
-          <button id="canvas-observation-save-boundaries" type="button">保存拆分修订</button>
-        </div>
-        <p id="canvas-observation-edit-status" role="status"></p>
-      </fieldset>
-      <div id="canvas-observation" class="canvas-observation-content">
-        <div id="canvas-observation-picture" class="canvas-observation-picture" hidden>
-          <img id="canvas-observation-image" alt="" draggable="false">
-          <div id="canvas-observation-boxes" class="canvas-observation-boxes"></div>
-        </div>
-        <div id="canvas-observation-rows" class="canvas-observation-rows"></div>
-        <section id="canvas-observation-ordinary-section" hidden><h3>普通文字</h3><ul id="canvas-observation-ordinary"></ul></section>
-        <section id="canvas-observation-artwork-section" hidden><h3>艺术字</h3><ul id="canvas-observation-artwork"></ul></section>
       </div>
-      <section id="canvas-observation-confirmation" hidden>
-        <h3>确认组件清单范围</h3>
-        <p id="canvas-observation-confirm-basis" class="canvas-observation-path"></p>
-        <p id="canvas-observation-scope"></p>
-        <div id="canvas-observation-confirm-controls" class="canvas-observation-controls">
-          <label>确认后继续<select id="canvas-observation-intent">
-            <option value="list-only">交付组件清单</option><option value="reuse">复用已审核 PNG</option><option value="production">制作组件 PNG</option>
-          </select></label>
-          <label id="canvas-observation-reuse-field" hidden>原批次与审核范围<select id="canvas-observation-reuse-choice"></select></label>
-          <label id="canvas-observation-limit-field" hidden>新增生图上限<input id="canvas-observation-limit" type="number" min="1" step="1" value="1"></label>
-          <label id="canvas-observation-stop-field" hidden>停止条件<select id="canvas-observation-stop">
-            <option value="stop-on-first-failure">首次制作失败即停</option><option value="within-approved-retries">额度内按原技能处理失败</option>
-          </select></label>
-          <button id="canvas-observation-confirm" type="button">确认范围</button>
-        </div>
-        <p id="canvas-observation-confirm-status" role="status"></p>
-        <div id="canvas-observation-approvals"></div>
-      </section>
-    </section>
+    </dialog>
     <section id="image-version-canvas" aria-label="图版画布" hidden>
       <div class="image-version-body">
         <div class="image-version-main">
-          <div class="image-version-toolbar" role="group" aria-label="图版视口">
-            <button id="image-version-zoom-out" type="button" aria-label="缩小图版画布" disabled>−</button>
-            <span id="image-version-zoom-value" title="在画布内滚动鼠标滚轮可缩放">100%</span>
-            <button id="image-version-zoom-in" type="button" aria-label="放大图版画布" disabled>＋</button>
-            <button id="image-version-fit" type="button" disabled>适合窗口</button>
-            <button id="image-version-locate-original" type="button" disabled>定位原图</button>
-            <button id="image-version-locate-adopted" type="button" disabled>定位采用版</button>
-          </div>
-          <div class="image-version-toolbar" id="image-version-adoption" hidden>
-            <span id="image-version-adoption-summary" role="status" tabindex="-1"></span>
-            <button id="image-version-adopted-components" type="button" hidden>采用版的组件</button>
-            <a id="image-version-adopted-list" class="button" hidden download="定稿(组件列表).md">组件清单</a>
-            <button id="image-version-adaptation" type="button" aria-controls="project-adaptation" hidden>检查画幅</button>
-            <button id="image-version-delivery" type="button" aria-controls="project-delivery">美术与程序交付</button>
-            <button id="image-version-delivery-receipts" type="button" aria-controls="project-delivery" hidden>查看交付回执</button>
-          </div>
           <div id="image-version-viewport" aria-label="图版节点" tabindex="0">
             <div id="image-version-nodes"></div>
-            <div id="image-version-empty" hidden><p>为这个界面设置原图，开始图版创作。</p><button id="image-version-set-source" type="button">设置原图</button></div>
+            <div id="image-version-empty" hidden><p>在下方「当前界面」设置原图，开始图版创作。</p></div>
             <p id="image-version-status" role="status" hidden></p>
           </div>
         </div>
@@ -426,13 +502,46 @@
       </div>
     </section>
     <div id="workspace-images"><section id="workflow-preview" aria-label="当前界面视觉稿版本" hidden></section><div id="workflow-preview-resize" role="separator" aria-orientation="horizontal" aria-label="调整版本预览与画布高度" aria-controls="workflow-preview viewport" tabindex="0" title="按住分隔线，上下拖动调整高度"></div><div id="viewport"><div id="stage-area"><div id="stage"><div id="empty-stage">添加文字或导入 PNG 图片</div></div></div></div></div>
-    <div class="canvas-toolbar" aria-label="画布缩放"><button id="zoom-out" aria-label="缩小画布">−</button><span id="zoom-label" title="在画布内滚动鼠标滚轮可缩放"></span><button id="zoom-in" aria-label="放大画布">＋</button><button id="fit-button">适合窗口</button></div>
-    <div class="canvas-next-step"><span id="canvas-stage" role="status"></span><div class="canvas-delivery-actions"><button id="canvas-adaptation-recheck" type="button" hidden>检查画幅</button><button id="canvas-delivery-receipts" type="button" hidden>查看交付回执</button><button id="canvas-current-action" type="button" class="primary"></button></div></div>
-    <div class="canvas-record-cue" id="canvas-task-status" hidden><span id="canvas-task-message" role="status"></span><button id="canvas-task-open" type="button">查看原任务</button></div>
+    <div class="canvas-toolbar" aria-label="分层画布工具"><button id="zoom-out" aria-label="缩小画布">−</button><span id="zoom-label" title="在画布内滚动鼠标滚轮可缩放"></span><button id="zoom-in" aria-label="放大画布">＋</button><button id="fit-button">适合窗口</button></div>
+    <footer class="canvas-next-step" aria-label="画布操作">
+      <div id="image-version-view-tools" class="canvas-footer-group image-version-graph-tools" role="group" aria-labelledby="image-version-view-title">
+        <span id="image-version-view-title" class="canvas-footer-scope">图版视图</span>
+        <div class="canvas-footer-actions image-version-toolbar">
+          <button id="image-version-zoom-out" type="button" aria-label="缩小图版画布" disabled>−</button>
+          <span id="image-version-zoom-value" title="在画布内滚动鼠标滚轮可缩放">100%</span>
+          <button id="image-version-zoom-in" type="button" aria-label="放大图版画布" disabled>＋</button>
+          <button id="image-version-fit" type="button" disabled>适合窗口</button>
+          <button id="image-version-locate-original" type="button" disabled>定位原图</button>
+          <button id="image-version-locate-adopted" type="button" disabled>定位采用版</button>
+        </div>
+      </div>
+      <div class="canvas-footer-group canvas-page-actions" role="group" aria-labelledby="canvas-page-actions-title">
+        <span id="canvas-page-actions-title" class="canvas-footer-scope">当前界面</span>
+        <div class="canvas-footer-actions">
+          <button id="page-source-choose" type="button">设置原图</button><input id="page-source-file" type="file" accept="image/png,.png" hidden>
+          <button id="page-resize-button" type="button">调整画布尺寸</button>
+          <button id="canvas-edit-toggle" type="button" aria-haspopup="dialog" aria-controls="project-layer-editor">编辑工程分层</button>
+          <button id="export-button" type="button" disabled>单页导出</button>
+          <button id="image-version-adopted-list" class="image-version-graph-tools" type="button" title="打开原登记清单所在目录，原文件离线时打开工程清单存档目录" hidden>打开已采用版清单文件夹</button>
+          <button id="canvas-adaptation-recheck" type="button" aria-haspopup="dialog" aria-controls="project-adaptation" hidden>预览不同屏幕尺寸</button>
+          <button id="canvas-current-action" type="button" class="primary"></button>
+        </div>
+      </div>
+      <div id="canvas-project-delivery-actions" class="canvas-footer-group" hidden>
+        <button id="canvas-project-delivery-action" type="button" class="primary" aria-haspopup="dialog">工程交付</button>
+      </div>
+    </footer>
     <div class="canvas-record-cue" id="canvas-source-review" hidden><span id="canvas-source-review-message" role="status"></span><button id="canvas-source-review-open" type="button">核对来源</button></div>
     <div class="canvas-record-cue" id="canvas-layout-review" hidden><span id="canvas-layout-review-message" role="status"></span><button id="canvas-layout-review-open" type="button">复核还原与画幅</button></div>
   </section>
-  <aside id="layer-properties" class="properties" hidden><h2>图层属性</h2><p id="selection-empty" class="muted">在画布或图层列表中选择图层</p>
+  <aside id="layer-properties" class="properties layer-edit-sidebar" aria-labelledby="canvas-layer-heading" hidden>
+    <section id="canvas-layer-tools">
+      <h2 id="canvas-layer-heading" class="layer-edit-heading">图层</h2>
+      <div class="layer-add-actions"><button id="workspace-import-image" type="button">添加图片图层</button><button id="add-text" type="button">添加普通文字</button></div>
+      <div id="dependency-warning" class="dependency-warning" role="status" aria-live="polite" hidden></div>
+      <div id="layer-list" class="layer-edit-list" aria-label="图层列表"></div>
+    </section>
+    <h3 class="layer-edit-properties-title">图层属性</h3><p id="selection-empty" class="muted">在画布或图层列表中选择图层</p>
     <form id="text-form" hidden>
       <label>图层名称<input name="name" maxlength="120" required></label>
       <label>文字用途<select name="role"><option value="ordinary">普通文案</option><option value="value">独立数值（数量、价格、倒计时）</option></select></label>
@@ -520,4 +629,4 @@
       <p class="muted">艺术字以图片展示并记录文字归属。相同文案无需再添加文字层。</p>
       <label class="button">选择 PNG<input id="import-file" type="file" accept="image/png,.png" hidden></label>
       <p class="muted">保留原图与像素尺寸。</p>
-    </details><section class="component-library"><h2>组件库</h2><button id="batch-delete-components">删除组件</button><div id="component-library"></div></section></section><section id="reference-planning" hidden></section><section id="component-generation" hidden></section><section id="production-experience" hidden></section><section id="task-recovery" hidden><div id="task-record-tools"><button id="batch-tasks-button" type="button" aria-controls="batch-task-management">管理批量任务</button><button id="canvas-batch-button" type="button" hidden>图片导入批次</button><button id="canvas-component-batches-button" type="button" hidden>组件批次</button></div></section><section id="visual-drafts" hidden></section><section id="scene-redesign" hidden></section><section id="page-export" hidden></section><section id="portable-project" hidden></section><section id="style-versions" hidden></section><section id="suite-plan" hidden></section></aside></main><script type="module" src="/app.js"></script></body></html>
+    </details><section class="component-library"><h2>组件库</h2><button id="batch-delete-components">删除组件</button><div id="component-library"></div></section></section><section id="reference-planning" hidden></section><section id="component-generation" hidden></section><section id="production-experience" hidden></section><section id="task-recovery" hidden><div id="task-record-tools"><button id="batch-tasks-button" type="button" aria-controls="batch-task-management">管理批量任务</button><button id="canvas-batch-button" type="button" hidden>图片导入批次</button><button id="canvas-component-batches-button" type="button" hidden>组件批次</button></div></section><section id="visual-drafts" hidden></section><section id="scene-redesign" hidden></section><section id="page-export" hidden></section><section id="portable-project" hidden></section><section id="suite-plan" hidden></section></aside></main><script type="module" src="/app.js"></script></body></html>

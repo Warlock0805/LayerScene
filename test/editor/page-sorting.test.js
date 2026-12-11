@@ -46,12 +46,12 @@ test('左侧两种排序可切换并按工程记忆，保持当前页面、布�
  for(const [index,name] of ['2-主页','1-Loading'].entries())await f.service.createPage(p.id,{operationId:'new-'+index,name,width:512,height:512});
  const storage=new Map(),ui=await openEditorPage({origin:f.origin,projectId:p.id,storage}),names=()=>ui.$('#page-list').children.map(b=>b.textContent.split(' · ')[0]);
  assert.equal(ui.$('#page-sort').value,'created');assert.deepEqual(names(),['10-宝石详情','2-主页','1-Loading']);
- const before=structuredClone(f.service.current(p.id)),current=ui.$('#page-size').textContent;
+ const before=structuredClone(f.service.current(p.id)),current=ui.currentPageLabel();
  ui.$('#page-sort').value='name';await ui.$('#page-sort').onchange();await ui.idle();
- assert.deepEqual(names(),['1-Loading','2-主页','10-宝石详情']);assert.equal(ui.$('#page-size').textContent,current);assert.equal(ui.$('#save-state').textContent,'已保存');assert.deepEqual(f.service.current(p.id),before);
- await ui.$('#page-list').children[1].onclick();await ui.idle();assert.match(ui.$('#page-size').textContent,/2-主页/);
+ assert.deepEqual(names(),['1-Loading','2-主页','10-宝石详情']);assert.equal(ui.currentPageLabel(),current);assert.equal(ui.$('#save-state').textContent,'已保存');assert.deepEqual(f.service.current(p.id),before);
+ await ui.$('#page-list').children[1].onclick();await ui.idle();assert.match(ui.currentPageLabel(),/2-主页/);
  await ui.click('#new-page-button');const form=ui.$('#page-create-form');form.elements.name.value='3-奖励';form.elements.width.value='512';form.elements.height.value='512';await form.onsubmit({target:form,preventDefault(){}});await ui.idle();
- assert.deepEqual(names(),['1-Loading','2-主页','3-奖励','10-宝石详情']);assert.match(ui.$('#page-size').textContent,/3-奖励/);
+ assert.deepEqual(names(),['1-Loading','2-主页','3-奖励','10-宝石详情']);assert.match(ui.currentPageLabel(),/3-奖励/);
  const reopened=await openEditorPage({origin:f.origin,projectId:p.id,storage});assert.equal(reopened.$('#page-sort').value,'name');assert.match(reopened.$('#page-list').children[0].textContent,/1-Loading/);
  const other=await f.service.create({name:'其他工程',width:512,height:512}),otherUi=await openEditorPage({origin:f.origin,projectId:other.id,storage});assert.equal(otherUi.$('#page-sort').value,'created');
  ui.$('#page-sort').value='created';await ui.$('#page-sort').onchange();assert.deepEqual(names(),['10-宝石详情','2-主页','1-Loading','3-奖励']);
@@ -69,7 +69,7 @@ test('真实新建页面自然排序后刷新任务进度，名称与点击目�
  await ui.click('#generation-button');
  const button=ui.$('#page-list').children.find(b=>b.textContent.startsWith('2-主页 · '));
  assert.match(button.textContent,/结果待核实/);await button.onclick();await ui.idle();
- assert.match(ui.$('#page-size').textContent,/2-主页/);
+ assert.match(ui.currentPageLabel(),/2-主页/);
  assert.deepEqual(ui.$('#page-list').children.map(b=>b.textContent.split(' · ')[0]),['1-登录','2-主页','10-奖励','页面 1']);
 });
 

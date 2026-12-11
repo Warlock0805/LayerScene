@@ -119,7 +119,7 @@ export function renderComponentObservation(root,{source,list,componentId,onSelec
  for(const node of [boxes,rows,ordinary,artwork])node.replaceChildren();
  picture.hidden=!source;
  if(source){
-  picture.style.width=`${source.width}px`;
+  picture.style.width=root.id==='canvas-observation'?`min(100%, ${56*source.width/source.height}vh)`:`${source.width}px`;
   image.alt=source.name;
   image.onerror=onImageError;
   if(image.getAttribute('src')!==source.imageUrl)image.setAttribute('src',source.imageUrl);
@@ -255,7 +255,7 @@ function canvasListConfirmation(get,api,address){
    const row=document.createElement('p');
    const names=approval.componentIds.map((id,index)=>`${id} ${approval.componentNames[index]}`).join('、');
    row.textContent=`已确认 · ${source.name} · 清单第 ${approval.listVersion} 版 · ${names||'空差异清单'} · ${reviewIntents[approval.intent]} · 新增生图 ${approval.callLimit} 次`;
-   if(!list.archived&&approval.intent!=='list-only'){
+   if(!source.removed&&!list.archived&&approval.intent!=='list-only'){
     const button=document.createElement('button');button.type='button';button.textContent='复制继续指令';
     button.onclick=()=>{
      const url=new URL(address.href);
@@ -395,10 +395,11 @@ function observationEditor(get){
  return {show,bindDrag};
 }
 
-export function initCanvasComponentObservation({address,api,visible,projectPage,assembly,labelVersion,showVersion,onReuse,onReviewScope,applyRestoration,onRestorationApplied,onReturnToNode}){
+export function initCanvasComponentObservation({address,api,visible,showProjectEntry,projectPage,assembly,labelVersion,showVersion,onReuse,onReviewScope,applyRestoration,onRestorationApplied,onReturnToNode}){
  const get=id=>document.getElementById(id),root=get('canvas-component-review'),trigger=get('canvas-component-observations');
  const sourceChoice=get('canvas-observation-source'),revisionChoice=get('canvas-observation-revision');
  const status=get('canvas-observation-status'),listPath=get('canvas-observation-path'),addressField=get('canvas-observation-address');
+ const body=get('canvas-observation-body');
  const close=get('canvas-observation-close'),copy=get('canvas-observation-copy'),refreshButton=get('canvas-production-refresh');
  const reuseButton=get('canvas-observation-reuse');
  const productionStatus=get('canvas-production-status'),observation=get('canvas-observation');
@@ -409,10 +410,14 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
  backdrop.onchange=()=>{root.dataset.backdrop=backdrop.value;};
  const editor=observationEditor(get);
  const confirmation=canvasListConfirmation(get,api,address),analyze=get('canvas-observation-analyze');
- let owner,state,reading,selectionUpdater,shownRevision,opener;
+ let owner,state,reading,selectionUpdater,shownRevision,opener,returnNodeId,session=0;
  let productionScope,productionRuns=[],reviewedMembers=[],restoration,productionReading,productionUpdating=false,reviewReadAt=0;
  const query=()=>address.searchParams;
- const getSource=()=>state?.sources.find(source=>source.id===(query().get('componentSource')??state.defaultSourceId));
+ const getSource=()=>{
+  const requested=query().get('componentSource');
+  const active=state?.sources.find(source=>source.id===(requested??state.defaultSourceId));
+  return active??(requested&&state?.historicalSource?.id===requested?state.historicalSource:null);
+ };
  const getList=source=>{
   const revision=query().get('componentRevision')??(!query().has('componentSource')?state?.defaultComponentRevision:null);
   return source?.lists.find(list=>list.id===revision)??source?.lists.at(-1);
@@ -435,8 +440,8 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   selectionUpdater?.(id);
  }
  async function saveReview(source,list,action,input){
-  const key=owner,target=projectPage();
-  const active=()=>owner===key&&!root.hidden&&getSource()?.id===source.id&&getList(getSource())?.id===list.id;
+  const key=owner,turn=session,target=projectPage();
+  const active=()=>owner===key&&turn===session&&!root.hidden&&getSource()?.id===source.id&&getList(getSource())?.id===list.id;
   let result;
   try{
    result=await api('/api/canvas/component-observation/'+action,{...target,sourceVersionId:source.id,sourceSha256:source.sha256,
@@ -448,7 +453,7 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   if(result.revisionId!==list.id)setAddress({componentSource:source.id,componentRevision:result.revisionId,componentId:input.componentId});
   shownRevision=null;
   await refresh();
-  return owner===key&&!root.hidden&&getSource()?.id===source.id&&getList(getSource())?.id===result.revisionId;
+  return owner===key&&turn===session&&!root.hidden&&getSource()?.id===source.id&&getList(getSource())?.id===result.revisionId;
  }
  function options(element,entries,value){
   element.replaceChildren();
@@ -465,14 +470,14 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   const available=restoration?.issues??[];
   issues.hidden=!available.length;
   async function apply(action,versionId){
-   const key=productionScope;
+   const key=productionScope,turn=session;
    restoreStatus.textContent='正在保存分层版本…';
    try{
     const result=await applyRestoration(action,{...input,versionId});
-    if(key!==productionScope)return;
+    if(key!==productionScope||turn!==session)return;
     returnToCanvas();
     await onRestorationApplied(result);
-   }catch(error){if(key===productionScope)restoreStatus.textContent=error.message;}
+   }catch(error){if(key===productionScope&&turn===session)restoreStatus.textContent=error.message;}
   }
   generate.onclick=()=>apply('generate',restoration.versionId);
   original.onclick=()=>apply('select','manual');
@@ -518,7 +523,8 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
  }
  function refreshProduction(source=getSource(),list=getList(source)){
   const target=projectPage(),parent=imageVersion();
-  const key=target&&source&&list?`${target.projectId}:${target.pageId}:${source.id}:${list.id}:${parent?.nodeId??''}:${parent?.versionId??''}`:null;
+  const activeAssembly=!parent&&!source?.removed?assembly:null;
+  const key=target&&source&&list?`${target.projectId}:${target.pageId}:${source.id}:${list.id}:${parent?.nodeId??''}:${parent?.versionId??''}:${source.removed===true}`:null;
   const input={...target,sourceVersionId:source?.id,componentRevision:list?.id,
    ...(parent?{nodeId:parent.nodeId,imageVersionId:parent.versionId}:{})};
   if(key!==productionScope){
@@ -526,27 +532,28 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
    reviewReadAt=0;
    productionStatus.textContent=restoreStatus.textContent='';
    refreshButton.disabled=true;
-   assembly?.setScope(key&&!parent?{...target,sourceVersionId:source.id,revisionId:list.id}:null);
-   renderProduction(observation,source,list,productionRuns,reviewedMembers,parent?null:assembly);
-   renderRestoration(list,input);
+   assembly?.setScope(key&&activeAssembly?{...target,sourceVersionId:source.id,revisionId:list.id}:null);
+   renderProduction(observation,source,list,productionRuns,reviewedMembers,activeAssembly);
+   renderRestoration(source?.removed?null:list,input);
   }
   if(!key||root.hidden||productionReading)return productionReading;
   const params=new URLSearchParams(input);
+  const turn=session;
   const readReview=Date.now()>=reviewReadAt;
   if(readReview)reviewReadAt=Date.now()+10000;
   const read=Promise.allSettled([api('/api/canvas/component-production/state?'+params),
    readReview?api('/api/canvas/component-restoration/state?'+params):null]).then(([production,review])=>{
-   if(key!==productionScope||root.hidden)return;
+   if(key!==productionScope||turn!==session||root.hidden)return;
    const runs=production.value?.runs??[],members=review.value?.members??reviewedMembers;
    if(JSON.stringify(runs)!==JSON.stringify(productionRuns)||JSON.stringify(members)!==JSON.stringify(reviewedMembers)){
-    productionRuns=runs;reviewedMembers=members;renderProduction(observation,source,list,runs,members,parent?null:assembly);
+    productionRuns=runs;reviewedMembers=members;renderProduction(observation,source,list,runs,members,activeAssembly);
    }
    if(review.value&&JSON.stringify(restoration)!==JSON.stringify(review.value.restoration)){
-    restoration=review.value?.restoration;renderRestoration(list,input);
+    restoration=review.value?.restoration;renderRestoration(source.removed?null:list,input);
    }
    if(production.reason||readReview)productionStatus.textContent=production.reason?.message??review.reason?.message??'';
    refreshButton.disabled=productionUpdating;
-  }).catch(error=>{if(key===productionScope&&!root.hidden)productionStatus.textContent=error.message;})
+  }).catch(error=>{if(key===productionScope&&turn===session&&!root.hidden)productionStatus.textContent=error.message;})
    .finally(()=>{if(productionReading===read)productionReading=null;});
   productionReading=read;return read;
  }
@@ -554,30 +561,32 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   const source=getSource(),list=getList(source),selected=query().get('componentId');
   const current=source?.lists.at(-1),selectedId=list?.rows.some(row=>row.id===selected)?selected:null;
   const sources=state.sources.map(item=>[item.id,`${labelVersion(item)??sourceKindLabels[item.kind]} · ${item.name}`]);
-  if(sources.length&&!state.defaultSourceId)sources.unshift(['','选择图片版本']);
+  if(sources.length&&(!state.defaultSourceId||source?.removed))sources.unshift(['','选择图片版本']);
   options(sourceChoice,sources,source?.id);
   sourceChoice.disabled=!!imageVersion()||!state.sources.length;
   options(revisionChoice,source?.lists.length?[['','当前修订'],...source.lists.toReversed().map(record=>[record.id,`修订 ${record.version}${record.id===current?.id?'（当前）':''}`])]:[],query().get('componentRevision'));
   revisionChoice.disabled=!source?.lists.length;
-  onReviewScope(source,list);
-  reuseButton.hidden=!source||list?.archived===true;
+  if(source?.removed)onReviewScope();
+  else onReviewScope(source,list);
+  reuseButton.hidden=!source||source.removed||list?.archived===true;
   reuseButton.onclick=()=>onReuse(source,list,reuseButton);
   listPath.textContent=list?.filePath??'';
   get('canvas-observation-download').hidden=!list;
-  analyze.hidden=!source;
+  analyze.hidden=!source||source.removed;
   analyze.textContent='复制组件分析指令';
   analyze.onclick=()=>{
    setAddress({componentSource:source.id,componentRevision:list?.id,componentId:selectedId});
    return confirmation.copyText(get('canvas-observation-copy-status'),`@叠境 识别此图版的组件，并将清单登记到本工程页。工程画布 ${address.href}`,analyze);
   };
   if(!source)status.textContent=sources.length?'请选择用于组件分析的图片版本。':'当前界面暂无可观察图片。';
+  else if(source.removed)status.textContent=list?`图版已删除 · 只读查看历史清单第 ${list.version} 版和制作记录`:'图版已删除 · 当前没有登记的组件清单';
   else if(!list)status.textContent='清单待登记 · 复制组件分析指令，在聊天中提交。';
   else{
    const revision=list.archived?'归档清单':list.id===current.id?'当前清单':`历史清单 · 当前为第 ${current.version} 版，继续前请复核`;
    status.textContent=`清单第 ${list.version} 版 · ${list.rows.length} 项 · ${revision}`;
   }
   addressField.value=address.href;
-  const editable=list&&!list.archived&&list.id===current?.id;
+  const editable=list&&!source.removed&&!list.archived&&list.id===current?.id;
   const save=editable?(action,input)=>saveReview(source,list,action,input):null;
   confirmation.show(source,list,projectPage(),save);
   function pick(id,from){
@@ -594,25 +603,26 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
     if(editable)editor.bindDrag(source,get('canvas-observation-picture'),box,value,pick);
    },onImageError:()=>{status.textContent='源图暂时无法显示，请核对工程内的原图文件。';}});
   editor.show(source,list,selectedId,save);
-  renderProduction(observation,source,list,productionRuns,reviewedMembers,imageVersion()?null:assembly);
+  renderProduction(observation,source,list,productionRuns,reviewedMembers,imageVersion()||source?.removed?null:assembly);
   reviewReadAt=0;
   return refreshProduction(source,list);
  }
  function refresh(){
   const target=projectPage();
   if(!visible()||root.hidden||!target||reading)return reading;
-  const key=owner,params=new URLSearchParams(target);
-  if(imageVersion()&&query().has('componentSource'))params.set('sourceVersionId',query().get('componentSource'));
+  const key=owner,turn=session,params=new URLSearchParams(target);
+  if(query().has('componentSource'))params.set('sourceVersionId',query().get('componentSource'));
   if(shownRevision!==null&&shownRevision!==undefined)params.set('projectRevision',shownRevision);
   const read=api('/api/canvas/component-observation/state?'+params).then(value=>{
-   if(key!==owner||root.hidden)return;
+   if(key!==owner||turn!==session||root.hidden)return;
    if(value.unchanged)return refreshProduction();
    const priorState=state,hadPanel=shownRevision!=null,previousSource=getSource(),previousList=getList(previousSource),oldId=query().get('componentId');
    state=value;shownRevision=value.projectRevision;
-   if(hadPanel&&priorState?.defaultSourceId===state.defaultSourceId&&JSON.stringify(priorState.sources)===JSON.stringify(state.sources))
+   if(hadPanel&&priorState?.defaultSourceId===state.defaultSourceId&&JSON.stringify(priorState.sources)===JSON.stringify(state.sources)&&
+    JSON.stringify(priorState.historicalSource)===JSON.stringify(state.historicalSource))
     return refreshProduction();
    const nextSource=getSource(),latest=nextSource?.lists.at(-1);
-   if(!query().has('canvasComponentBatchFrom')&&oldId&&previousList&&previousList.id===previousSource?.lists.at(-1)?.id&&latest&&previousList.id!==latest.id){
+   if(!nextSource?.removed&&!query().has('canvasComponentBatchFrom')&&oldId&&previousList&&previousList.id===previousSource?.lists.at(-1)?.id&&latest&&previousList.id!==latest.id){
     const old=previousList.rows.find(row=>row.id===oldId);
     const next=old&&latest.rows.find(row=>row.englishName===old.englishName);
     setAddress({componentSource:nextSource.id,componentRevision:next?latest.id:null,componentId:next?.id});
@@ -625,25 +635,29 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
    if(missingSource)status.textContent='原定位的历史图片版本已不可用，请重新选择。';
    else if(missingRevision)status.textContent='原定位的清单修订已不可用，现显示所选图片的当前清单。';
    return production;
-  }).catch(error=>{if(key===owner&&!root.hidden)status.textContent=error.message;})
+  }).catch(error=>{if(key===owner&&turn===session&&!root.hidden)status.textContent=error.message;})
    .finally(()=>{if(reading===read)reading=null;});
   reading=read;return read;
  }
- async function open(from){
+ async function open(from,returnToNode){
+  const turn=++session,key=owner;
+  reading=null;shownRevision=null;productionReading=null;reviewReadAt=0;
   opener=from;
-  root.hidden=false;trigger.setAttribute('aria-expanded','true');
+  returnNodeId=returnToNode;
+  root.hidden=false;
+  if(!root.open){root.showModal();body.scrollTo(0,0);}
+  trigger.setAttribute('aria-expanded','true');
   close.focus();status.textContent='正在读取图片版本与组件清单…';
-  const key=owner;
-  if(reading)await reading;
-  if(key!==owner||root.hidden)return;
-  shownRevision=null;
   await refresh();
-  if(key!==owner||root.hidden)return;
+  if(key!==owner||turn!==session||root.hidden)return;
   const source=getSource();
   if(source&&query().has('componentSource')&&!imageVersion())showVersion(source);
  }
  function hide(){
-  root.hidden=true;trigger.setAttribute('aria-expanded','false');
+  session++;reading=null;
+  root.hidden=true;
+  if(root.open)root.close();
+  trigger.setAttribute('aria-expanded','false');
   reuseButton.hidden=true;reuseButton.onclick=null;onReviewScope();
   assembly?.setScope(null);
   productionScope=null;productionReading=null;productionRuns=[];reviewedMembers=[];restoration=null;
@@ -659,25 +673,33 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
   if(ref){
    returnToCanvas();
    if(opener?.isConnected)opener.focus();
-   else onReturnToNode?.(ref.nodeId);
+   else onReturnToNode?.(returnNodeId??ref.nodeId,opener?.id);
    return;
   }
   hide();
-  (opener??get('canvas-current-action')).focus();
+  (opener?.isConnected?opener:get('canvas-current-action')).focus();
  };
+ root.onkeydown=event=>{if(event.key==='Escape')event.stopPropagation();};
+ root.oncancel=event=>{event.preventDefault();close.onclick();};
  sourceChoice.onchange=()=>{
   if(imageVersion())return;
   setAddress({componentSource:sourceChoice.value});renderReview();
  };
  revisionChoice.onchange=()=>{
-  setAddress({componentSource:sourceChoice.value,componentRevision:revisionChoice.value});renderReview();
+  setAddress({componentSource:getSource()?.id,componentRevision:revisionChoice.value});renderReview();
  };
  refreshButton.onclick=async()=>{
-  const key=productionScope,runs=productionRuns;
+  const key=productionScope,turn=session,runs=productionRuns,historical=getSource()?.removed;
   productionUpdating=true;refreshButton.disabled=true;productionStatus.textContent='正在核对原制作记录…';
   try{
    await productionReading;
-   for(const {requestId} of runs)await api('/api/canvas/component-production/sync',{requestId});
+   if(!historical){
+    for(const {requestId} of runs){
+     if(key!==productionScope||turn!==session)return;
+     await api('/api/canvas/component-production/sync',{requestId});
+    }
+   }
+   if(key!==productionScope||turn!==session)return;
    reviewReadAt=0;
    await refreshProduction();
   }catch(error){if(key===productionScope)productionStatus.textContent=error.message;}
@@ -696,11 +718,11 @@ export function initCanvasComponentObservation({address,api,visible,projectPage,
  return {
   openAt(sourceVersionId,revisionId,componentId,from,ref){
    setAddress({componentSource:sourceVersionId,componentRevision:revisionId,componentId},ref??null);
-   return open(from);
+   return open(from,ref?.returnNodeId);
   },
   render(){
    const target=visible()&&projectPage();
-   trigger.hidden=!target;
+   trigger.hidden=!target||!showProjectEntry();
    const key=target?`${target.projectId}:${target.pageId}`:null;
    if(key===owner)return;
    owner=key;state=null;reading=null;hide();

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { digest } from './reference-planning.js';
 import { batchVisualRepairIssues, batchVisualRepairPolicy, batchVisualRetryControls, batchVisualStopCondition, cancelledBatchVisualApproval, canvasReviewHasUnconfirmedRequirements, COMPONENT_PAGE_SCOPE, visualCanvasReviewPending, visualPageItems, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
+import { isVisualCandidateRemoved } from './page-state.js';
 import { assertVisualCandidateReviewed, visualArtifact } from './visual-preservation.js';
 import { saveTaskControl, taskControlFor, withWorkflowAdmission } from './workflow-task-control.js';
 import { requestArtifact } from './portable-project.js';
@@ -73,11 +74,11 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   const requestId=attempt?.requestId??primaryId,request=s.requests?.find(r=>r.requestId===requestId);
   const submittedAt=requestId===m.requestId?m.submittedAt:request?.createdAt;
   const canvas=p.pages.find(page=>page.id===m.source.pageId);
-  const candidates=(s.candidates??[]).filter(c=>c.approvalId===m.approvalId&&c.pageId===m.source.pageId).map(candidate=>{
+  const candidates=(s.candidates??[]).filter(c=>c.approvalId===m.approvalId&&c.pageId===m.source.pageId).map((candidate,index)=>{
    const placement=candidate.canvasPlacement;
    const original=visualCanvasReviewPending(candidate)&&s.requests?.find(record=>record.requestId===candidate.requestId);
    const awaitingReview=!!original&&candidate.awaitingCanvasReview&&original.status==='running'&&Date.now()<Date.parse(original.responseWait?.expiresAt);
-   return {...candidate,onCanvas:!!placement&&canvas?.instances.some(layer=>layer.id===placement.instanceId&&layer.versionId===placement.versionId)===true,
+   return {...candidate,versionNumber:index+1,onCanvas:!!placement&&canvas?.instances.some(layer=>layer.id===placement.instanceId&&layer.versionId===placement.versionId)===true,
     ...(original?{archivedReview:awaitingReview?'running':'missing'}:{})};
   });
   const selection=visualPageState(p,m.source.pageId).selection;
@@ -110,7 +111,14 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   }
   return {...copy(m),requestId,submittedAt,selection:candidates.some(c=>c.id===selection?.candidateId)?copy(selection):undefined,status,...(attempt?.context?.batchStyle?.independentSource?{independentSource:true}:{}),...(canRetry?{canRetry:true}:{}),...(timeoutSkipped?{timeoutSkipped:true}:{}),...(repairPending?{repairPending}:{}),...(repairMessage?{repairMessage}:{}),...(waitingForReceipt?{waitingForReceipt:true}:{}),...(request?.execution?{execution:copy(request.execution)}:{}),...(request?.targetThreadId?{targetThreadId:request.targetThreadId}:{}),error,candidates:copy(candidates),callsUsed};
  }
- const viewReview=(id,r)=>({...copy(r),members:r.members.map(m=>memberState(id,m,r))});
+ function selectableMemberState(id,m,r){
+  const member=memberState(id,m,r),project=service.current(id),page=project.pages.find(item=>item.id===m.source.pageId);
+  const candidates=member.candidates.filter(candidate=>!isVisualCandidateRemoved(project,page,candidate.id));
+  const hasRemovedCandidates=candidates.length!==member.candidates.length;
+  return {...member,candidates,hasRemovedCandidates,
+   selection:candidates.some(candidate=>candidate.id===member.selection?.candidateId)?member.selection:undefined};
+ }
+ const viewReview=(id,r)=>({...copy(r),members:r.members.map(m=>selectableMemberState(id,m,r))});
  const state=id=>({batches:all(id).map(b=>({...copy(b),reviews:b.reviews.map(r=>viewReview(id,r))}))});
  const matchesDraft=(draft,batchId,reviewId)=>draft.operation.path.endsWith('/batch-visual/advance')&&
   draft.operation.input.batchId===batchId&&draft.operation.input.reviewId===reviewId;
@@ -275,17 +283,17 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   const b=find(id,input.batchId),r=reviewFor(id,input),m=r.members[0];
   if(r.cancelledAt)fail('批量任务已取消。',409);
   if(r.phase!=='representative'||!m||input.confirmed!==true||input.reviewDigest!==r.digest||typeof input.confirmationEvidence!=='string'||!input.confirmationEvidence.trim()||input.confirmationEvidence.length>2000)fail('请明确采用代表界面的具体视觉版本，并审阅剩余范围及预算',409);
-  const reviewedCandidate=memberState(id,m).candidates.find(c=>c.id===input.candidateId);if(reviewedCandidate)assertVisualCandidateReviewed(service,id,reviewedCandidate);
+  const candidate=selectableMemberState(id,m,r).candidates.find(c=>c.id===input.candidateId);
+  if(candidate)assertVisualCandidateReviewed(service,id,candidate);
   if(r.adoption){if(r.adoption.candidateId!==input.candidateId)fail('本次代表方向已采用另一视觉版本，请核对原批次',409);return result(id,input.batchId,b.reviews.find(v=>v.id===r.adoption.remainingReviewId)??r);}
   const prior=b.reviews.find(v=>v.phase==='remaining'&&v.representative?.reviewId===r.id);
   if(prior){if(prior.representative.candidateId!==input.candidateId)fail('本次代表方向已采用另一视觉版本，请核对原批次',409);r.adoption={...copy(prior.representative),remainingReviewId:prior.id};await save(id);return result(id,input.batchId,prior);}
-  const candidate=memberState(id,m).candidates.find(c=>c.id===input.candidateId);
   if(!candidate||visualPageState(service.current(id),m.source.pageId).selection?.candidateId!==candidate.id)fail('请先预览并明确选用代表界面的具体视觉版本',409);
   assertVisualCandidateReviewed(service,id,candidate);
   for(const source of r.plannedSources)checkSource(id,source);
   const image=await visual.image(id,candidate.id);
   await planning.upload(id,{name:'代表界面风格.png',role:'style',png:image.toString('base64')});
-  const ref=planning.state(id).references.at(-1),representative={reviewId:r.id,itemId:m.itemId,name:m.name,version:memberState(id,m).candidates.findIndex(c=>c.id===candidate.id)+1,pageId:m.source.pageId,candidateId:candidate.id,sha256:visualArtifact(candidate).sha256,referenceId:ref.id,confirmationEvidence:input.confirmationEvidence,adoptedAt:now()},remaining=r.plannedItemIds.filter(itemId=>itemId!==m.itemId);
+  const ref=planning.state(id).references.at(-1),representative={reviewId:r.id,itemId:m.itemId,name:m.name,version:candidate.versionNumber,pageId:m.source.pageId,candidateId:candidate.id,sha256:visualArtifact(candidate).sha256,referenceId:ref.id,confirmationEvidence:input.confirmationEvidence,adoptedAt:now()},remaining=r.plannedItemIds.filter(itemId=>itemId!==m.itemId);
   const next=remaining.length?await buildReview(id,b,remaining,{phase:'remaining',representative,settings:r.settings,overrides:r.overrides,styleReferenceId:ref.id,prepareSources:true}):null;
   r.adoption={...representative,remainingReviewId:next?.id??null};await save(id);
   return result(id,input.batchId,next??r);
@@ -671,7 +679,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   const r=reviewFor(id,input),choices=input.selections;
   if(input.confirmed!==true||!Array.isArray(choices)||!choices.length||new Set(choices.map(c=>c.itemId)).size!==choices.length||typeof input.confirmationEvidence!=='string'||!input.confirmationEvidence.trim())fail('请明确选择各图候选并一次确认选用');
   const pairs=choices.map(c=>{
-   const m=r.members.find(m=>m.itemId===c.itemId),view=m&&memberState(id,m,r),candidate=view?.candidates.find(v=>v.id===c.candidateId);
+   const m=r.members.find(m=>m.itemId===c.itemId),view=m&&selectableMemberState(id,m,r),candidate=view?.candidates.find(v=>v.id===c.candidateId);
    if(!candidate)fail('候选必须属于总览中的对应图项',409);
    const alreadySelected=view.selection?.candidateId===candidate.id;
    if(!view.selection)checkSource(id,m.source);
@@ -699,7 +707,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
  const hasStyleWorkflow=(id,input)=>reviewFor(id,input).styleWorkflow===true;
  function archivedCandidateScope(id,input){
   const review=reviewFor(id,input),member=review.members.find(item=>item.itemId===input.itemId);
-  if(!member||!memberState(id,member,review).candidates.some(candidate=>candidate.id===input.candidateId))
+  if(!member||!selectableMemberState(id,member,review).candidates.some(candidate=>candidate.id===input.candidateId))
    fail('候选必须属于总览中的对应图项',409);
   return {projectId:id,pageId:member.source.pageId,candidateId:input.candidateId};
  }

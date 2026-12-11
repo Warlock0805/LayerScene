@@ -20,7 +20,7 @@ export function composePngRegion(source,returned,region) {
  const base=inspectPng(source,'raster'),edit=inspectPng(returned,'raster');
  if(base.width!==edit.width||base.height!==edit.height)
   throw new ProjectError('返回图片与底图尺寸不同，无法按原像素选区合成。');
- const {depth,pixels}=composePngRows(base,edit,region);
+ const {depth,pixels}=composePngRows(base,edit,Array.isArray(region)?region:[region]);
  const header=Buffer.from(source.subarray(16,29));
  header[8]=depth;
  header[9]=6;

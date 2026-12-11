@@ -249,6 +249,8 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(view.target.revisionId,revisionId);
  assert.equal(editor.$('#canvas-observation-reuse').hidden,false);
  await editor.click('#canvas-observation-reuse');
+ assert.equal(editor.$('#project-canvas-reuse').parentElement,editor.$('#canvas-observation-reuse-area'));
+ assert.equal(editor.$('#canvas-component-review').open,true);
  const pendingView=editor.$('#project-canvas-reuse-results');
  assert.match(pendingView.children[0].textContent,/C02 返回图标.*C03 确认图标.*新增生图 0 次.*待确认/);
  assert.ok(pendingView.querySelectorAll('code').some(node=>node.textContent.includes(sha(png))));
@@ -261,6 +263,8 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(new URL(instruction.split(' ')[2]).searchParams.get('componentRevision'),revisionId);
  await editor.click('#project-canvas-reuse-close');
  assert.equal(editor.document.activeElement.id,'canvas-observation-reuse');
+ assert.ok(editor.$('#canvas-observation-reuse-area').hidden);
+ assert.ok(!editor.$('#canvas-component-review').contains(editor.$('#project-canvas-reuse')));
  const config=join(f.root,'project-reuse-plugin.json');
  await writeFile(config,JSON.stringify({origin:f.origin,mode:'canvas'}));
  const {stdout}=await exec(process.execPath,[pluginEntry,'--canvas-config',config,'--call',JSON.stringify({
@@ -356,14 +360,14 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  await Promise.all([editor.click('#canvas-restoration-generate'),f.ok(restoration+'/generate',input)]);
  assert.equal(editor.$('#canvas-component-review').hidden,true);
  assert.equal(editor.$('#canvas-version').textContent,'分层还原稿');
- assert.equal(editor.$('#canvas-version-edit').hidden,false);
- assert.equal(editor.document.activeElement.id,'canvas-version-edit');
- await editor.click('#canvas-version-edit');
+ assert.equal(editor.$('#canvas-edit-toggle').hidden,false);
+ assert.equal(editor.document.activeElement.id,'canvas-edit-toggle');
+ await editor.click('#canvas-edit-toggle');
  assert.equal(editor.$('#canvas-layer-tools').hidden,false);
  assert.equal(editor.$('#layer-properties').hidden,true);
  await editor.click('#canvas-edit-return');
  assert.equal(editor.$('#canvas-version').textContent,'分层还原稿');
- assert.equal(editor.document.activeElement.id,'canvas-version-edit');
+ assert.equal(editor.document.activeElement.id,'canvas-edit-toggle');
  const generated=await f.ok(projectPath);
  const replayed=await f.ok(restoration+'/generate',input);
  assert.equal(generated.revision,replayed.project.revision);
@@ -435,7 +439,7 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  });
  const liveReceiptPage=await openEditorPage({origin:address.href,projectId});
  t.after(()=>liveReceiptPage.dispose());
- await liveReceiptPage.waitFor(()=>liveReceiptPage.$('#canvas-current-action').textContent==='生成美术包和程序包','交付前画布已核对');
+ await liveReceiptPage.waitFor(()=>!liveReceiptPage.$('#canvas-project-delivery-actions').hidden,'交付前画布已核对');
  assert.equal(liveReceiptPage.$('#canvas-delivery-receipts').hidden,true);
  await liveReceiptPage.click('#fit-button');
  const beforeChat=(await f.ok(projectPath)).revision;
@@ -444,9 +448,11 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(shipped.deliveryId,preparedDelivery.scope.deliveryId);
  await t.test('已打开的原页收到聊天交付回执，并保持焦点和工程版本',async()=>{
   await liveReceiptPage.poll();
-  assert.equal(liveReceiptPage.$('#canvas-delivery-receipts').hidden,false);
   assert.equal(liveReceiptPage.document.activeElement?.id,'fit-button');
   assert.equal((await f.ok(projectPath)).revision,beforeChat);
+  await liveReceiptPage.click('#canvas-version-more');
+  await liveReceiptPage.click('#canvas-version-delivery');
+  assert.equal(liveReceiptPage.$('#canvas-delivery-receipts').hidden,false);
   await liveReceiptPage.click('#canvas-delivery-receipts');
   assert.match(liveReceiptPage.$('#project-delivery-result').querySelector('h3').textContent,new RegExp(shipped.deliveryId));
  });
@@ -513,7 +519,7 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  });
  const originalPage=await openEditorPage({origin:shipped.url,projectId});
  t.after(()=>originalPage.dispose());
- await originalPage.waitFor(()=>originalPage.$('#canvas-current-action').textContent==='生成美术包和程序包','正式双包当前步骤');
+ await originalPage.waitFor(()=>!originalPage.$('#canvas-project-delivery-actions').hidden,'正式双包当前步骤');
  assert.equal(originalPage.$('#canvas-adaptation-recheck').hidden,false);
  await originalPage.waitFor(()=>originalPage.$('#project-delivery-result').querySelector('h3'),'原页交付回执直达');
  assert.equal(originalPage.$('#project-delivery').open,true);
@@ -523,10 +529,11 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  for(const action of actions)await action.onclick();
  assert.deepEqual(f.openedDirectories,[shipment.art.directory,shipment.program.directory,shipment.directory]);
  await originalPage.click('#project-delivery-close');
- assert.equal(originalPage.document.activeElement,originalPage.$('#canvas-delivery-receipts'));
+ assert.equal(originalPage.document.activeElement,originalPage.$('#canvas-version-more'));
+ await originalPage.click('#canvas-version-more');
  await originalPage.click('#canvas-version-delivery');
- assert.equal(originalPage.$('#canvas-version').textContent,'交付定稿 · '+confirmation.id.slice(0,8));
- assert.equal(sha(await f.ok(originalPage.$('#canvas-version-preview').src)),previews.find(view=>view.viewportId==='design').sha256);
+ assert.equal(sha(await f.ok(originalPage.$('#canvas-version-image').querySelector('img').src)),previews.find(view=>view.viewportId==='design').sha256);
+ await originalPage.click('#canvas-version-list-close');
  const moved=join(f.root,'独立收件目录');
  await cp(shipment.directory,moved,{recursive:true});
  const readJson=async(path)=>JSON.parse(await readFile(join(moved,path),'utf8'));
@@ -579,7 +586,7 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  const storage=new Map();
  const reviewedEditor=await openEditorPage({origin:address.href,projectId,storage});
  t.after(()=>reviewedEditor.dispose());
- await reviewedEditor.click('#canvas-version-edit');
+ await reviewedEditor.click('#canvas-edit-toggle');
  await reviewedEditor.click('.instance[data-id="'+imageLayers[0].id+'"]');
  const properties=reviewedEditor.$('#properties-form');
  properties.elements.x.value='7';

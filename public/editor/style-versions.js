@@ -15,7 +15,6 @@ export function initStyleVersions({ root, getProject, getPage, acceptProject, ap
   preview.className = 'style-reference-images'; components.className = 'style-components';
   const details = el('details'), evidence = el('pre', null, 'style-evidence'); details.append(el('summary', '查看定稿依据与具体版本'), evidence);
   const choose = button('选用此正式风格', 'style-choose', selectVersion);
-  const back = el('button', '返回画布', 'style-back'); back.type = 'button'; back.onclick = onBack;
   const next = el('section', null, 'style-next');
   next.append(el('h3', '继续扩展项目'));
   const suite = button('规划整套 UI', 'style-next-suite', () => onSuite?.({versionId:selectedVersionId})); suite.disabled = true; next.append(suite);
@@ -63,7 +62,7 @@ export function initStyleVersions({ root, getProject, getPage, acceptProject, ap
     if (index < 0 || next === undefined) return;
     event.preventDefault(); showTab(tabs[next].id); tabs[next].tab.focus();
   };
-  root.append(el('h2', '风格管理'), back, tabList, savedRoot, formal);
+  root.append(tabList, savedRoot, formal);
   let session = 0, projectId, pageId, state, busySession = null, selectedVersionId, operation;
   const drafts = new Map(), draftKey = () => `${projectId}:${pageId}`;
   function saveDraft() {

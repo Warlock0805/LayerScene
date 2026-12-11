@@ -1,5 +1,9 @@
 # 规格与任务适用关系
 
+## 叠境无限画布
+
+[叠境无限画布规格](image-version-canvas/spec.md)规定默认图版画布、节点来源与分支操作，以及按确切版次进行分层编辑、审核、采用和正式交付。工程打开、备份恢复和 Codex 任务接续沿用共用编辑器。[十张实施任务](image-version-canvas/issues)均已关闭，真实 Codex 右侧的默认打开及独立网页对比见[任务 10](image-version-canvas/issues/10-verify-and-enable-default-canvas.md)。
+
 ## 工程画布的日常入口与按需操作
 
 [日常入口与按需操作规格](project-canvas-navigation/spec.md)规定 Codex 右侧和独立网页的共用精简布局、具体按钮归属、聊天采用与正式双交付入口及验收。界面数据、批次确认、已有成果回接和交付条件沿用下方的工程画布工作流。[ADR 0014](../docs/adr/0014-project-canvas-entry-and-confirmation.md)记录共用布局与确认边界。[本轮 9 张工单](project-canvas-navigation/issues)均已验收关闭，聊天采用和正式双包的实机证据见[工单 08](project-canvas-navigation/issues/08-adopt-screen-from-chat.md)和[工单 09](project-canvas-navigation/issues/09-deliver-packages-from-chat.md)。

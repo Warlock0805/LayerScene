@@ -1,4 +1,5 @@
 import { canvasLayerName } from './page-state.js';
+import { layerStackUnits } from './layer-organization.js';
 
 export function targetFor(page, id) {
   const layer=page.instances.find(n=>n.id===id);
@@ -15,6 +16,48 @@ export function isLocked(page, layer) {
 
 export function isVisible(page, layer) {
   return layer.visible!==false&&!page.groups?.some(g=>g.id===layer.groupId&&g.visible===false);
+}
+
+export const layerFontFields=['fontFamily','fontSize','color','textAlign','fontWeight','lineHeight'];
+
+export function writeLayerTextFields(fields,layer) {
+  const s=layer.style;
+  for(const key of ['content','role'])fields[key].value=layer[key];
+  for(const key of layerFontFields)fields[key].value=s[key];
+  for(const [key,value] of Object.entries({
+    gradientEnabled:s.gradient?'on':'off',gradientStart:s.gradient?.startColor??s.color,
+    gradientEnd:s.gradient?.endColor??s.color,gradientAngle:s.gradient?.angle??180,
+    strokeEnabled:s.stroke?'on':'off',strokeWidth:s.stroke?.width??2,strokeColor:s.stroke?.color??'#482512',
+    shadowEnabled:s.shadow?'on':'off',shadowX:s.shadow?.offsetX??0,shadowY:s.shadow?.offsetY??3,
+    shadowBlur:s.shadow?.blur??0,shadowColor:s.shadow?.color??'#482512'
+  }))fields[key].value=value;
+}
+
+export function readLayerTextStyle(fields) {
+  return {fontFamily:fields.fontFamily.value.trim(),fontSize:Number(fields.fontSize.value),color:fields.color.value,
+    textAlign:fields.textAlign.value,fontWeight:Number(fields.fontWeight.value),lineHeight:Number(fields.lineHeight.value),
+    gradient:fields.gradientEnabled.value==='on'?{startColor:fields.gradientStart.value,endColor:fields.gradientEnd.value,angle:Number(fields.gradientAngle.value)}:null,
+    stroke:fields.strokeEnabled.value==='on'?{width:Number(fields.strokeWidth.value),color:fields.strokeColor.value}:null,
+    shadow:fields.shadowEnabled.value==='on'?{offsetX:Number(fields.shadowX.value),offsetY:Number(fields.shadowY.value),blur:Number(fields.shadowBlur.value),color:fields.shadowColor.value}:null};
+}
+
+export function renderLayerList(list,page,{name,selection,choose,rowId}) {
+  list.replaceChildren();
+  const add=(layer,child=false)=>{
+    const button=document.createElement('button');
+    button.type='button';button.className=`layer-row${child?' group-member':''}`;button.dataset.id=layer.id;
+    if(rowId)button.id=rowId(layer.id);
+    button.textContent=`${layer.type==='group'?'组 · ':layer.type==='text'?'文字 · ':''}${name(layer)}${!isVisible(page,layer)?' · 隐藏':''}${isLocked(page,layer)?' · 锁定':''}`;
+    button.onclick=event=>choose(layer.id,event.shiftKey||event.ctrlKey||event.metaKey);
+    const active=selection.includes(layer.id);
+    button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
+    list.append(button);
+  };
+  for(const unit of layerStackUnits(page.instances).reverse()){
+    const group=page.groups?.find(item=>item.id===unit.id);
+    if(group)add({...group,type:'group'});
+    for(const member of unit.layers.toReversed())add(member,!!group);
+  }
 }
 
 export function createLayerControls({getProject,getPage=()=>getProject().pages[0],getSelection,select,mutate,history}) {
@@ -46,19 +89,8 @@ export function createLayerControls({getProject,getPage=()=>getProject().pages[0
   (document.querySelector('#history-actions')??document.querySelector('.canvas-toolbar')).append(historyBar);
   return {
     render() {
-      const project=getProject(),page=getPage(),seen=new Set();list.replaceChildren();
-      const add=(layer,child=false)=>{
-        const button=document.createElement('button');button.className=`layer-row${child?' group-member':''}`;button.dataset.id=layer.id;
-        button.textContent=`${layer.type==='group'?'组 · ':layer.type==='text'?'文字 · ':''}${canvasLayerName(project,page.id,layer)}${!isVisible(page,layer)?' · 隐藏':''}${isLocked(page,layer)?' · 锁定':''}`;
-        button.onclick=event=>select(layer.id,event.shiftKey);list.append(button);
-      };
-      for(const layer of [...page.instances].reverse()){
-        if(layer.groupId){
-          if(seen.has(layer.groupId))continue;seen.add(layer.groupId);
-          const group=targetFor(page,layer.groupId);add(group);
-          for(const member of [...page.instances].reverse().filter(n=>n.groupId===group.id))add(member,true);
-        }else add(layer);
-      }
+      const project=getProject(),page=getPage();
+      renderLayerList(list,page,{name:layer=>canvasLayerName(project,page.id,layer),selection:getSelection(),choose:select});
     },
     sync() {
       const ids=getSelection();

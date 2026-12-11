@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
+import {inflateSync} from 'node:zlib';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,sep} from 'node:path';
@@ -11,6 +12,7 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
+import {composePngRows} from '../../src/editor/png-region-rows.js';
 
 const runFile=promisify(execFile);
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -292,9 +294,11 @@ test('从默认图版画布连续改图、局部重绘和另存分层，备份�
    const point=(clientX,clientY)=>({clientX,clientY,button:0,pointerId:1,preventDefault(){}});
    map.onpointerdown(point(2,3));map.onpointermove(point(11,15));map.onpointerup(point(11,15));
   }
-  editor.$('#image-version-edit-instructions').value=instructions;
+  const field=editor.$(mode==='region'?'#image-version-edit-region-instructions-1':'#image-version-edit-instructions');
+  field.value=instructions;field.oninput?.();
   await editor.click('#image-version-edit-submit');
-  const {requestId}=(await f.graph()).requests.find(task=>task.instructions===instructions);
+  const {requestId}=(await f.graph()).requests.find(task=>mode==='region'?
+   task.regions?.[0]?.instructions===instructions:task.instructions===instructions);
   const route=f.route+'/'+requestId,attemptId=randomUUID();
   const request=await f.ok(route);
   assert.deepEqual(await f.ok(request.input.url),expected);
@@ -315,7 +319,7 @@ test('从默认图版画布连续改图、局部重绘和另存分层，备份�
  const fullPng=solidPng(30,20,64);
  const fullId=await finish(full,fullPng,'整图修改.png');
  const local=await submit(fullId,'region','调整边框内的装饰',fullPng);
- assert.deepEqual(local.request.region,{x:2,y:3,width:9,height:12});
+ assert.deepEqual(local.request.regions,[{number:1,x:2,y:3,width:9,height:12,instructions:'调整边框内的装饰'}]);
  const localId=await finish(local,solidPng(30,20,172),'局部重绘.png');
  await select(localId);
  await editor.click('#image-version-open-layered-node');
@@ -473,24 +477,27 @@ test('图版详情按缩放后的预览圈选，登记范围和额度，失败�
   const image=editor.$('#image-version-edit-source'),map=editor.$('#image-version-edit-region-map');
   assert.deepEqual(await f.ok(image.src),f.png);
   image.getBoundingClientRect=()=>({left,top,width,height});
-  editor.$('#image-version-edit-instructions').value=instructions;
   editor.$('#image-version-edit-submit').onclick();
   assert.match(editor.$('#image-version-edit-status').textContent,/框选/);
   const event=([clientX,clientY])=>({clientX,clientY,button:0,pointerId:1,preventDefault(){}});
   map.onpointerdown(event(points[0]));
   map.onpointermove(event(points[1]));
   map.onpointerup(event(points[1]));
+  const field=editor.$('#image-version-edit-region-instructions-1');
+  field.value=instructions;field.oninput();
   const scope=editor.$('#image-version-edit-scope').textContent;
+  const coordinates=editor.$('#image-version-edit-region-coordinates-1').textContent;
   await editor.click('#image-version-edit-submit');
-  const task=(await f.graph()).requests.find(task=>task.instructions===instructions);
+  const task=(await f.graph()).requests.find(task=>task.regions?.[0]?.instructions===instructions);
   assert.equal(task.callLimit,1);
-  return {scope,task};
+  return {scope,coordinates,task};
  };
  const first=await choose({left:80,top:24,width:150,height:100,points:[[130,64],[95,39]],instructions:'第一处改蓝'});
- assert.match(first.scope,/x=3，y=3，宽=7，高=5/);
- assert.deepEqual(first.task.region,{x:3,y:3,width:7,height:5});
+ assert.equal(first.scope,'已框选 1 处 · 底图 30 × 20 像素');
+ assert.equal(first.coordinates,'x=3，y=3，宽=7，高=5 像素');
+ assert.deepEqual(first.task.regions,[{number:1,x:3,y:3,width:7,height:5,instructions:'第一处改蓝'}]);
  const second=await choose({left:20,top:30,width:60,height:40,points:[[52,42],[90,76]],instructions:'第二处改绿'});
- assert.deepEqual(second.task.region,{x:16,y:6,width:14,height:14});
+ assert.deepEqual(second.task.regions,[{number:1,x:16,y:6,width:14,height:14,instructions:'第二处改绿'}]);
 
  const attemptId=randomUUID(),route=f.route+'/'+second.task.requestId;
  await f.ok(route+'/begin',{attemptId});
@@ -499,10 +506,167 @@ test('图版详情按缩放后的预览圈选，登记范围和额度，失败�
  await editor.poll();
  await editor.click('#image-version-node-'+f.target.nodeId);
  const row=editor.$('#image-version-edit-task-'+second.task.requestId);
- assert.match(row.querySelector('summary').textContent,/制作失败 · 第二处改绿/);
+ assert.match(row.querySelector('summary').textContent,/制作失败 · 1 处局部重绘/);
  await editor.click('#image-version-edit-read-'+second.task.requestId);
  assert.ok(row.querySelectorAll('p').some(p=>p.textContent.includes('第二处未通过审核')));
  assert.ok(row.querySelectorAll('p').some(p=>p.textContent.includes('x=16，y=6，宽=14，高=14')));
+});
+
+test('同一局部重绘保留多个选区编号，两个删除入口共享撤销历史并冻结对应要求',async t=>{
+ const f=await fixture(t),address=new URL(f.origin);
+ address.search=new URLSearchParams({...f.target,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});
+ t.after(()=>editor.dispose());
+ const $=editor.$;
+ await editor.click('#image-version-edit-region');
+ const image=$('#image-version-edit-source'),map=$('#image-version-edit-region-map');
+ image.getBoundingClientRect=()=>({left:20,top:30,width:60,height:40});
+ const pointer=(x,y)=>({clientX:20+x*2,clientY:30+y*2,button:0,pointerId:1,preventDefault(){}});
+ const draw=(x,y,right,bottom)=>{
+  map.onpointerdown(pointer(x,y));map.onpointermove(pointer(right,bottom));map.onpointerup(pointer(right,bottom));
+ };
+ const setText=(number,value)=>{
+  const field=$('#image-version-edit-region-instructions-'+number);
+  field.value=value;field.oninput();
+ };
+ const visible=number=>!!$('#image-version-edit-region-'+number)&&!!$('#image-version-edit-region-row-'+number);
+ const undo='#image-version-edit-region-undo',redo='#image-version-edit-region-redo';
+ map.onpointerdown(pointer(2,3));
+ map.onlostpointercapture({...pointer(8,8),buttons:1});
+ map.onpointerup(pointer(10,10));
+ draw(6,5,14,12);draw(19,13,26,17);
+ setText(1,'调整边框');setText(2,'替换蓝色装饰');
+ await editor.click('#image-version-edit-submit');
+ assert.match($('#image-version-edit-status').textContent,/选区 3/);
+ assert.equal((await f.graph()).requests.length,0);
+ setText(3,'加高按钮');
+ await editor.click('#image-version-edit-region-box-remove-2');
+ assert.equal(visible(2),false);
+ await editor.click('#image-version-edit-region-row-remove-1');
+ assert.equal(visible(1),false);
+ await editor.click(undo);
+ assert.equal(visible(1),true);
+ await editor.click(undo);
+ assert.equal($('#image-version-edit-region-instructions-2').value,'替换蓝色装饰');
+ await editor.click(redo);
+ assert.equal(visible(2),false);
+ assert.equal(visible(1),true);
+ await editor.click(undo);
+ assert.equal($('#image-version-edit-region-instructions-2').value,'替换蓝色装饰');
+ draw(28,0,30,2);
+ assert.ok(visible(4));
+ assert.equal($(redo).disabled,true);
+ await editor.click('#image-version-edit-region-row-remove-4');
+ await editor.click('#image-version-edit-submit');
+
+ const expected=[
+  {number:1,x:2,y:3,width:8,height:7,instructions:'调整边框'},
+  {number:2,x:6,y:5,width:8,height:7,instructions:'替换蓝色装饰'},
+  {number:3,x:19,y:13,width:7,height:4,instructions:'加高按钮'}
+ ];
+ const {requests:[task]}=await f.graph();
+ const route=f.route+'/'+task.requestId,record=await f.ok(route);
+ assert.deepEqual(task.regions,expected);
+ assert.deepEqual(record.regions,expected);
+ const replay={...f.request,requestId:task.requestId,mode:'region',reference:null,callLimit:1,regions:expected.toReversed()};
+ assert.deepEqual((await f.ok(f.route,replay)).regions,expected);
+ assert.equal((await f.call(f.route,{...replay,regions:[{...expected[0],instructions:'不同内容'},...expected.slice(1)]})).status,409);
+ const invalid={...replay,requestId:randomUUID()};
+ for(const regions of [[],[{...expected[0],x:29}],[{...expected[0],instructions:' '}],[expected[0],expected[0]]])
+  assert.equal((await f.call(f.route,{...invalid,regions})).status,400);
+
+ const attemptId=randomUUID(),resultPath=join(f.root,'多区域返回.png'),returned=solidPng(30,20,137);
+ await writeFile(resultPath,returned);
+ await f.ok(route+'/begin',{attemptId});
+ const {attempts}=await f.ok(route+'/sync',{attemptId,status:'completed',resultPath});
+ const candidate=(await f.graph()).nodes.find(node=>node.id===attempts[0].result.nodeId);
+ assert.deepEqual(candidate.imageVersionEdit.regions,expected);
+ const composite=await f.ok(candidate.preview.url);
+ const pixels=pngRows(composite),edited=pngRows(returned),base=pngRows(f.png);
+ for(let y=0;y<20;y++)for(let x=0;x<30;x++){
+  const offset=y*121+1+x*4;
+  const inside=expected.some(area=>x>=area.x&&x<area.x+area.width&&y>=area.y&&y<area.y+area.height);
+  assert.deepEqual(pixels.subarray(offset,offset+4),(inside?edited:base).subarray(offset,offset+4),x+','+y);
+ }
+ const archive=await f.ok('/api/projects/'+f.target.projectId+'/backup',{});
+ const {project:copy}=await f.ok('/api/project-import',{archive});
+ const recovered=await f.ok(route.replace(f.target.projectId,copy.id));
+ assert.deepEqual(recovered.regions,expected);
+ assert.equal(recovered.archived,true);
+});
+
+test('单击选中选区，拖动只移动按下时已选中的框并更新对应要求上的坐标',async t=>{
+ const f=await fixture(t),address=new URL(f.origin);
+ address.search=new URLSearchParams({...f.target,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});
+ t.after(()=>editor.dispose());
+ const $=editor.$;
+ await editor.click('#image-version-edit-region');
+ const image=$('#image-version-edit-source'),map=$('#image-version-edit-region-map');
+ image.getBoundingClientRect=()=>({left:10,top:20,width:150,height:100});
+ const pointer=(x,y)=>({clientX:10+x*5,clientY:20+y*5,button:0,pointerId:1,preventDefault(){}});
+ const drag=(x,y,right,bottom)=>{
+  map.onpointerdown(pointer(x,y));map.onpointermove(pointer(right,bottom));map.onpointerup(pointer(right,bottom));
+ };
+ const click=(x,y)=>{map.onpointerdown(pointer(x,y));map.onpointerup(pointer(x,y));};
+ const coordinates=id=>$('#image-version-edit-region-coordinates-'+id).textContent;
+ const overlay=id=>$('#image-version-edit-region-'+id);
+ const field=id=>$('#image-version-edit-region-instructions-'+id);
+ drag(2,3,10,10);
+ drag(12,2,20,8);
+ for(const id of [1,2]){field(id).value='要求 '+id;field(id).oninput();}
+ assert.deepEqual(overlay(1).dataset.selected,'false');
+ assert.equal(coordinates(1),'x=2，y=3，宽=8，高=7 像素');
+ assert.equal(coordinates(2),'x=12，y=2，宽=8，高=6 像素');
+ assert.equal(field(1).parentElement.children[0].children[0],$('#image-version-edit-region-coordinates-1'));
+ click(4,5);
+ assert.equal(overlay(1).dataset.selected,'true');
+ assert.equal(coordinates(1),'x=2，y=3，宽=8，高=7 像素');
+ drag(4,5,7,10);
+ assert.equal(coordinates(1),'x=5，y=8，宽=8，高=7 像素');
+ assert.equal(coordinates(2),'x=12，y=2，宽=8，高=6 像素');
+ assert.equal(field(1).value,'要求 1');
+
+ drag(15,4,21,11);
+ assert.equal(overlay(1).dataset.selected,'true');
+ assert.equal(overlay(2).dataset.selected,'false');
+ assert.equal(coordinates(2),'x=12，y=2，宽=8，高=6 像素');
+ assert.equal(coordinates(3),'x=15，y=4，宽=6，高=7 像素');
+ await editor.click('#image-version-edit-region-row-remove-3');
+ click(17,4);
+ assert.equal(overlay(2).dataset.selected,'true');
+ map.onpointerdown(pointer(17,4));
+ map.onpointermove(pointer(20,5));
+ assert.equal(coordinates(2),'x=15，y=3，宽=8，高=6 像素');
+ map.onpointercancel(pointer(20,5));
+ assert.equal(coordinates(2),'x=12，y=2，宽=8，高=6 像素');
+ drag(17,4,35,27);
+ assert.equal(coordinates(2),'x=22，y=14，宽=8，高=6 像素');
+ await editor.click('#image-version-edit-submit');
+ const {requests:[task]}=await f.graph();
+ assert.deepEqual(task.regions,[
+  {number:1,x:5,y:8,width:8,height:7,instructions:'要求 1'},
+  {number:2,x:22,y:14,width:8,height:6,instructions:'要求 2'}
+ ]);
+});
+
+function pngRows(png){
+ const parts=[];
+ for(let offset=8;offset<png.length;){
+  const size=png.readUInt32BE(offset);
+  if(png.toString('ascii',offset+4,offset+8)==='IDAT')parts.push(png.subarray(offset+8,offset+8+size));
+  offset+=size+12;
+ }
+ return inflateSync(Buffer.concat(parts));
+}
+
+test('局部合成对重叠选区内的半透明像素只混合一次',()=>{
+ const format={width:4,height:1,depth:8,color:6,channels:4,passes:[[0,0,1,1]]};
+ const base={...format,raw:Buffer.from([0,...Array.from({length:4},()=>[0,0,0,255]).flat()])};
+ const edit={...format,raw:Buffer.from([0,...Array.from({length:4},()=>[200,0,0,128]).flat()])};
+ const regions=[{x:1,y:0,width:2,height:1},{x:0,y:0,width:2,height:1}];
+ assert.deepEqual([...composePngRows(base,edit,regions).pixels],
+  [0,100,0,0,255,100,0,0,255,100,0,0,255,0,0,0,255]);
 });
 
 test('局部返回尺寸与底图不同时保存失败原因和原 PNG，沿剩余额度接续原请求',async t=>{

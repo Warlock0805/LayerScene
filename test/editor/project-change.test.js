@@ -48,7 +48,7 @@ test('候选连接单过期后收起原说明与确认入口，保留原项目�
 test('切换工程后项目更换卡片不保留上一工程的原连接说明',async t=>{
  const f=await setup(t,{openClient:async()=>{throw Error('受控链接未关联');}}),other=await f.service.create({name:'另一工程',width:64,height:64});await f.service.selectCodexProject(other.id,{actor:'user',host:'local',projectId:'other-project',name:'另一项目'});
  const s=await f.start(),editor=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>editor.dispose());await editor.click('#conversation-button');await editor.click('#conversation-change-project');await editor.click('#conversation-change-project');assert.equal(editor.$('#conversation-change-handoff').hidden,false);
- await editor.click('#conversation-back');await editor.click('#home-button');const row=editor.$('#projects').children.find(n=>n.querySelector('span')?.textContent===other.name);await row.querySelector('button').onclick();await editor.idle();await editor.click('#conversation-button');
+ await editor.click('#conversation-back');await editor.returnToProjects();const row=editor.$('#projects').children.find(n=>n.querySelector('span')?.textContent===other.name);await row.querySelector('button').onclick();await editor.idle();await editor.click('#conversation-button');
  assert.equal(editor.$('#conversation-change-handoff').hidden,true);assert.equal(editor.$('#conversation-change-handoff-text').textContent,'');assert.equal((await s.call(`/api/projects/${other.id}/manual-binding`)).operation,null);assert.equal(f.opened.length,1);
 });
 

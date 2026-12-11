@@ -1,0 +1,20 @@
+{
+  "deliveryId": "1c8444e9b7d58ccc1b2ab323b8f162eb",
+  "versionId": "cfb84245-375c-4c29-87c9-8f314324c13d",
+  "reproduced": [
+    {
+      "id": "design",
+      "sha256": "16199426ba8a08e4742e67d704ecf0e037542c060ddf05b09d72aeb1e91999ae"
+    },
+    {
+      "id": "typical-1",
+      "sha256": "67b91c28c459480c96fdcdae2ea5ef1e2d7be0fc8c29628eb857f6597ea64c79"
+    },
+    {
+      "id": "typical-2",
+      "sha256": "b1d20522c89552377b95703374454c9b7c9bd40e6965c160e9d654cd32d57372"
+    }
+  ],
+  "editableArtCopy": "6d0a7303-5fe8-4413-ac9e-a6ef355701f9",
+  "artCopyEdited": true
+}

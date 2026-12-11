@@ -562,7 +562,7 @@ test('离开原页面后在另一页继续完成同一次订阅分析，返回�
 
  await page.click('#project-dialogue-back');
  await page.$('#page-list').children.find(button=>button.dataset.pageId===second.id).onclick();
- assert.match(page.$('#page-size').textContent,/签到规则/);
+ assert.match(page.currentPageLabel(),/签到规则/);
  assert.equal(page.$('#project-dialogue').hidden,true);
  assert.equal((await f.api(f.path)).tasks[0].status,'running');
 
@@ -574,7 +574,7 @@ test('离开原页面后在另一页继续完成同一次订阅分析，返回�
  assert.equal(saved.usageStatus,'reported');
  assert.deepEqual(saved.response.usage,usage);
  assert.deepEqual(saved.result,result);
- assert.match(page.$('#page-size').textContent,/签到规则/);
+ assert.match(page.currentPageLabel(),/签到规则/);
  assert.equal(page.$('#project-dialogue').hidden,true);
  assert.deepEqual((await f.api(base)).pages.find(item=>item.id===second.id),second);
 

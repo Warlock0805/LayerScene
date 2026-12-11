@@ -1,0 +1,108 @@
+TAP version 13
+# [图版性能] 常规多层 开始 布置本机工程
+# Subtest: 常规多层图版性能素材与版次可以从临时工程读取
+ok 1 - 常规多层图版性能素材与版次可以从临时工程读取 # SKIP 设置 LAYERSCENE_IMAGE_VERSION_PERF=setup 只检查 HTTP 布置
+  ---
+  duration_ms: 2.1306
+  type: 'test'
+  ...
+# [图版性能] 常规多层 完成 布置本机工程 1058.5 ms
+# [图版性能] 常规多层 开始 启动独立 Edge
+# [图版性能] 常规多层 完成 启动独立 Edge 763.2 ms
+# [图版性能] 常规多层 开始 读取 Edge 版本
+# [图版性能] 常规多层 完成 读取 Edge 版本 34.4 ms
+# [图版性能] 常规多层 开始 配置窗口及计时监听
+# [图版性能] 常规多层 完成 配置窗口及计时监听 25.2 ms
+# [图版性能] 常规多层 开始 打开并定位当前分层图版
+# [图版性能] 常规多层 完成 打开并定位当前分层图版 841.9 ms
+# [图版性能] 常规多层 开始 冷缩略图完成解码
+# [图版性能] 常规多层 完成 冷缩略图完成解码 244.5 ms
+# [图版性能] 常规多层 开始 从顶部进入分层编辑
+# [图版性能] 常规多层 完成 从顶部进入分层编辑 74.5 ms
+# [图版性能] 常规多层 开始 普通保存 II
+# [图版性能] 常规多层 完成 普通保存 II 64.8 ms
+# [图版性能] 常规多层 开始 普通保存 III
+# [图版性能] 常规多层 完成 普通保存 III 77 ms
+# [图版性能] 常规多层 开始 普通保存 IIII
+# [图版性能] 常规多层 完成 普通保存 IIII 63.7 ms
+# [图版性能] 常规多层 开始 返回图版画布
+# [图版性能] 常规多层 完成 返回图版画布 22.2 ms
+# [图版性能] 常规多层 开始 拖移与缩放图版画布
+# [图版性能] 常规多层 完成 拖移与缩放图版画布 58.4 ms
+# [图版性能] 常规多层 开始 最新版缩略图解码及像素核对
+# [图版性能] 常规多层 完成 最新版缩略图解码及像素核对 117.6 ms
+# [图版性能] 常规多层 开始 从图版详情选择全屏对照
+# [图版性能] 常规多层 完成 从图版详情选择全屏对照 92.8 ms
+# [图版性能] 常规多层 开始 全屏覆盖与两侧图像解码
+# [图版性能] 常规多层 完成 全屏覆盖与两侧图像解码 131.1 ms
+# [图版性能] 常规多层 开始 关闭对比并恢复原节点
+# [图版性能] 常规多层 完成 关闭对比并恢复原节点 32 ms
+# [图版性能] 常规多层 开始 新地址重开同一工程
+# [图版性能] 常规多层 完成 新地址重开同一工程 367.3 ms
+# [图版性能] 常规多层 开始 读取落盘缩略图缓存
+# [图版性能] 常规多层 完成 读取落盘缩略图缓存 1.7 ms
+# [图版性能] 4K 多层 开始 布置本机工程
+# Subtest: 常规多层图版端到端分层保存、缩略图缓存、拖移缩放与全屏像素
+ok 2 - 常规多层图版端到端分层保存、缩略图缓存、拖移缩放与全屏像素
+  ---
+  duration_ms: 4476.6603
+  type: 'test'
+  ...
+# {"sample":"常规多层","editor":[1440,920],"layout":[1280,720],"nodes":6,"layers":10,"distinctAssets":9,"browser":"Edg/158.0.4370.61","cpu":"12th Gen Intel(R) Core(TM) i5-12400F","availableParallelism":12,"saved":[{"feedbackMs":25.1},{"feedbackMs":23.6,"afterPreviousSaveMs":62.8},{"feedbackMs":22.9,"afterPreviousSaveMs":77.5}],"latestThumbnailAfterSaveMs":237.6,"cachedThumbnailAfterNavigationMs":319.7,"coldThumbnailAfterLayoutRequestMs":105.1,"thumbnailReadinessClocks":{"cold":"图片加载事件","latest":"图片加载事件","cached":"图片加载事件"},"initialAssetReads":8,"cachedAssetReads":0,"postSaveThumbnailWrites":[{"status":200,"latest":true}],"gestures":{"pan":{"eventToStyleMs":3.2,"nextFrameMs":2.2},"zoom":{"eventToStyleMs":3.8,"nextFrameMs":1.1},"previewPendingAtGesture":true},"frameGaps":{"maximumMs":20.5,"over50Ms":0},"thumbnailPixels":{"size":[320,180],"glyphs":4,"marker":[224,48,32,255],"rotated":[16,112,240,255],"rotationOutside":[0,0,0,0],"hidden":[0,0,0,0],"transparent":[0,0,0,0],"translucent":[245,139,10,128],"opaque":[245,140,10,255]},"fullscreenPixels":{"size":[1280,720],"glyphs":4,"marker":[224,48,32,255],"rotated":[16,112,240,255],"rotationOutside":[0,0,0,0],"hidden":[0,0,0,0],"transparent":[0,0,0,0],"translucent":[245,139,10,128],"opaque":[245,140,10,255]}}
+# Subtest: 4K 多层图版性能素材与版次可以从临时工程读取
+ok 3 - 4K 多层图版性能素材与版次可以从临时工程读取 # SKIP 设置 LAYERSCENE_IMAGE_VERSION_PERF=setup 只检查 HTTP 布置
+  ---
+  duration_ms: 0.4192
+  type: 'test'
+  ...
+# [图版性能] 4K 多层 完成 布置本机工程 1573.5 ms
+# [图版性能] 4K 多层 开始 启动独立 Edge
+# [图版性能] 4K 多层 完成 启动独立 Edge 577.9 ms
+# [图版性能] 4K 多层 开始 读取 Edge 版本
+# [图版性能] 4K 多层 完成 读取 Edge 版本 11.2 ms
+# [图版性能] 4K 多层 开始 配置窗口及计时监听
+# [图版性能] 4K 多层 完成 配置窗口及计时监听 82.8 ms
+# [图版性能] 4K 多层 开始 打开并定位当前分层图版
+# [图版性能] 4K 多层 完成 打开并定位当前分层图版 591.3 ms
+# [图版性能] 4K 多层 开始 冷缩略图完成解码
+# [图版性能] 4K 多层 完成 冷缩略图完成解码 382.1 ms
+# [图版性能] 4K 多层 开始 从顶部进入分层编辑
+# [图版性能] 4K 多层 完成 从顶部进入分层编辑 71.6 ms
+# [图版性能] 4K 多层 开始 普通保存 II
+# [图版性能] 4K 多层 完成 普通保存 II 119 ms
+# [图版性能] 4K 多层 开始 普通保存 III
+# [图版性能] 4K 多层 完成 普通保存 III 71.2 ms
+# [图版性能] 4K 多层 开始 普通保存 IIII
+# [图版性能] 4K 多层 完成 普通保存 IIII 70.7 ms
+# [图版性能] 4K 多层 开始 返回图版画布
+# [图版性能] 4K 多层 完成 返回图版画布 15.4 ms
+# [图版性能] 4K 多层 开始 拖移与缩放图版画布
+# [图版性能] 4K 多层 完成 拖移与缩放图版画布 64.8 ms
+# [图版性能] 4K 多层 开始 最新版缩略图解码及像素核对
+# [图版性能] 4K 多层 完成 最新版缩略图解码及像素核对 160.3 ms
+# [图版性能] 4K 多层 开始 从图版详情选择全屏对照
+# [图版性能] 4K 多层 完成 从图版详情选择全屏对照 108.3 ms
+# [图版性能] 4K 多层 开始 全屏覆盖与两侧图像解码
+# [图版性能] 4K 多层 完成 全屏覆盖与两侧图像解码 665 ms
+# [图版性能] 4K 多层 开始 关闭对比并恢复原节点
+# [图版性能] 4K 多层 完成 关闭对比并恢复原节点 83.1 ms
+# [图版性能] 4K 多层 开始 新地址重开同一工程
+# [图版性能] 4K 多层 完成 新地址重开同一工程 360.4 ms
+# [图版性能] 4K 多层 开始 读取落盘缩略图缓存
+# [图版性能] 4K 多层 完成 读取落盘缩略图缓存 71 ms
+# Subtest: 4K 多层图版端到端分层保存、缩略图缓存、拖移缩放与全屏像素
+ok 4 - 4K 多层图版端到端分层保存、缩略图缓存、拖移缩放与全屏像素
+  ---
+  duration_ms: 5511.7206
+  type: 'test'
+  ...
+# {"sample":"4K 多层","editor":[1440,920],"layout":[3840,2160],"nodes":26,"layers":26,"distinctAssets":25,"browser":"Edg/158.0.4370.61","cpu":"12th Gen Intel(R) Core(TM) i5-12400F","availableParallelism":12,"saved":[{"feedbackMs":41.9},{"feedbackMs":21,"afterPreviousSaveMs":116.6},{"feedbackMs":18.3,"afterPreviousSaveMs":72.5}],"latestThumbnailAfterSaveMs":306.3,"cachedThumbnailAfterNavigationMs":362.6,"coldThumbnailAfterLayoutRequestMs":241.7,"thumbnailReadinessClocks":{"cold":"图片加载事件","latest":"图片加载事件","cached":"图片加载事件"},"initialAssetReads":24,"cachedAssetReads":0,"postSaveThumbnailWrites":[{"status":200,"latest":true}],"gestures":{"pan":{"eventToStyleMs":17.6,"nextFrameMs":4.1},"zoom":{"eventToStyleMs":3.3,"nextFrameMs":0.6},"previewPendingAtGesture":true},"frameGaps":{"maximumMs":91.8,"over50Ms":2},"thumbnailPixels":{"size":[320,180],"glyphs":4,"marker":[224,48,32,255],"rotated":[16,112,240,255],"rotationOutside":[0,0,0,0],"hidden":[0,0,0,0],"transparent":[0,0,0,0],"translucent":[245,139,10,128],"opaque":[245,140,10,255]},"fullscreenPixels":{"size":[3840,2160],"glyphs":4,"marker":[224,48,32,255],"rotated":[16,112,240,255],"rotationOutside":[0,0,0,0],"hidden":[0,0,0,0],"transparent":[0,0,0,0],"translucent":[245,139,10,128],"opaque":[245,140,10,255]}}
+1..4
+# tests 4
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 2
+# todo 0
+# duration_ms 11731.8045

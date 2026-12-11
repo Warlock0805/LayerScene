@@ -65,6 +65,95 @@ async function attachVisual(f){
  return {visualBytes,filePath,batchId:batch.id,nodeId:entry.id};
 }
 
+test('已删图版退出组件来源选择，旧定位仍可只读查看清单和制作记录',async t=>{
+ const f=await fixture(t),production='/api/canvas/component-production';
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ await qualifyRestorationComponent({ok:f.ok,...target,directory:f.root});
+ const started=await f.ok(production+'/state?'+new URLSearchParams(target));
+ assert.equal(started.runs[0].members[0].status,'qualified');
+ const prepared=await f.ok(production+'/prepare',target);
+ await f.ok(f.projectPath+'/references',{pageId:f.pageId,name:'当前替换原图.png',role:'structure',
+  canvasAction:'replace',png:solidPng(80,60,40).toString('base64')});
+ const route=f.route+'/delete-node',node={nodeId:f.source.id,versionId:f.source.versionId};
+ const {revision,reason}=await f.ok(route+'?'+new URLSearchParams(node));
+ assert.equal(reason,null);
+ await f.ok(route,{...node,revision});
+ const scope={projectId:f.projectId,pageId:f.pageId},state=observation+'/state?';
+ const active=await f.ok(state+new URLSearchParams(scope));
+ assert.ok(!active.sources.some(item=>item.id===f.source.id));
+ const historical=await f.ok(state+new URLSearchParams(target));
+ assert.ok(!historical.sources.some(item=>item.id===f.source.id));
+ assert.equal(historical.historicalSource?.lists[0]?.id,f.revisionId);
+ assert.deepEqual(await f.ok(observation+'/download?'+new URLSearchParams(target)),Buffer.from(list));
+ assert.deepEqual(await f.ok(observation+'/image?'+new URLSearchParams(target)),f.sourceBytes);
+ assert.deepEqual(await f.ok(production+'/state?'+new URLSearchParams(target)),started);
+ const reviewed=await f.ok('/api/canvas/component-restoration/state?'+new URLSearchParams(target));
+ assert.equal(reviewed.members[0]?.id,'C01');
+ assert.equal(reviewed.restoration,null);
+ for(const path of [observation+'/prepare',production+'/prepare']){
+  assert.match((await f.ok(path,target,409)).error,/已删除.*恢复/);
+ }
+ assert.match((await f.ok(production+'/start',{target:prepared.target,outputDirectory:f.root},409)).error,/已删除.*恢复/);
+ const url=new URL(f.url);url.searchParams.set('componentSource',f.source.id);url.searchParams.set('componentRevision',f.revisionId);
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ await page.waitFor(()=>page.$('#canvas-observation-status').textContent.includes('已删除'));
+ assert.ok(!page.$('#canvas-observation-source').children.some(option=>option.value===f.source.id));
+ assert.equal(page.$('#canvas-observation-analyze').hidden,true);
+ assert.equal(page.$('#canvas-observation-reuse').hidden,true);
+ assert.equal(page.$('#canvas-restoration-generate').hidden,true);
+ assert.ok(page.$('#canvas-observation-row-C01'));
+ assert.deepEqual(await f.ok(page.$('#canvas-observation-download').href),Buffer.from(list));
+ await page.waitFor(()=>!page.$('#canvas-production-refresh').disabled,'先读取原制作记录');
+ const {contractPath}=started.runs[0],offline=contractPath+'.offline';
+ await rename(contractPath,offline);
+ try{
+  await page.click('#canvas-production-refresh');
+  const statePath=production+'/state?'+new URLSearchParams(target);
+  assert.deepEqual(await f.ok(statePath),started);
+  const gate=page.delayNextResponse({path:statePath,method:'GET'}),poll=page.advanceTimers(1600);
+  try{
+   await gate.arrived;
+   const refreshing=page.$('#canvas-production-refresh').onclick();
+   const choice=page.$('#canvas-observation-source');
+   choice.value=active.defaultSourceId;
+   choice.onchange();
+   gate.release();
+   await Promise.all([poll,refreshing]);
+   assert.deepEqual(await f.ok(statePath),started);
+  }finally{gate.release();}
+ }finally{await rename(offline,contractPath);}
+ await f.ok(f.projectPath+'/undo',{});
+ assert.ok((await f.ok(state+new URLSearchParams(scope))).sources.some(item=>item.id===f.source.id));
+ assert.equal((await f.ok(production+'/prepare',target)).target.revisionId,f.revisionId);
+});
+
+test('组件观察打开旧清单时，即使先更新再删除图版也保留原定位',async t=>{
+ const f=await fixture(t);
+ await f.ok(f.projectPath+'/references',{pageId:f.pageId,name:'新的当前原图.png',role:'structure',
+  canvasAction:'replace',png:solidPng(80,60,40).toString('base64')});
+ const url=new URL(f.url);
+ url.searchParams.set('componentSource',f.source.id);
+ url.searchParams.set('componentRevision',f.revisionId);
+ url.searchParams.set('componentId','C01');
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ await page.waitFor(()=>page.$('#canvas-observation-row-C01'));
+
+ const {target}=await f.ok(observation+'/prepare',{projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id});
+ const backupPath=f.listPath.replace(/\.md$/,'.rev-1.md'),revised=list.replace('连续边框','连续边框与边缘纹理');
+ await writeFile(backupPath,list);
+ await writeFile(f.listPath,revised);
+ await f.ok(observation+'/publish',{target,listPath:f.listPath,listSha256:sha(revised),backupPath,observations:[panel]});
+ const route=f.route+'/delete-node',node={nodeId:f.source.id,versionId:f.source.versionId};
+ const {revision}=await f.ok(route+'?'+new URLSearchParams(node));
+ await f.ok(route,{...node,revision});
+
+ await page.poll();
+ await page.waitFor(()=>page.$('#canvas-observation-status').textContent.includes('已删除'));
+ assert.equal(page.location.searchParams.get('componentRevision'),f.revisionId);
+ assert.equal(page.location.searchParams.get('componentId'),'C01');
+ assert.deepEqual(await f.ok(page.$('#canvas-observation-download').href),Buffer.from(list));
+});
+
 test('从历史整图节点打开对应组件观察与清单，关闭后焦点回到原图版',async t=>{
  const f=await fixture(t);
  await f.ok(f.projectPath+'/references',{pageId:f.pageId,name:'新原图.png',role:'structure',
@@ -76,14 +165,43 @@ test('从历史整图节点打开对应组件观察与清单，关闭后焦点�
  assert.equal(page.location.searchParams.get('componentSource'),f.source.id);
  assert.equal(page.location.searchParams.get('componentRevision'),f.revisionId);
  assert.equal(page.$('#canvas-observation-source').disabled,true);
- assert.equal(page.$('#canvas-component-review').hidden,false);
+ const observation=page.$('#canvas-component-review');
+ assert.equal(observation.tagName,'DIALOG');
+ assert.equal(observation.open,true);
+ assert.equal(observation.hidden,false);
+ assert.equal(observation.getAttribute('aria-labelledby'),'canvas-observation-title');
+ assert.equal(page.$('#canvas-observation-close').getAttribute('aria-label'),'关闭组件观察');
+ assert.ok(page.$('.canvas-observation-source-panel').contains(page.$('#canvas-observation-box-C01')));
+ assert.ok(page.$('.canvas-observation-list-panel').contains(page.$('#canvas-observation-row-C01')));
  assert.equal(page.$('#canvas-observation-box-C01').style.left,'5%');
  assert.deepEqual(await f.ok(page.$('#canvas-observation-image').getAttribute('src')),f.sourceBytes);
  assert.deepEqual(await f.ok(page.$('#canvas-observation-download').href),Buffer.from(list));
  await page.click('#canvas-observation-close');
- assert.equal(page.$('#canvas-component-review').hidden,true);
+ assert.equal(observation.hidden,true);
+ assert.equal(observation.open,false);
  assert.equal(page.$('#image-version-node-'+f.source.id).getAttribute('aria-pressed'),'true');
  assert.equal(page.document.activeElement.id,'image-version-component-observation');
+ await page.click('#image-version-component-observation');
+ let canceled=false;
+ observation.oncancel({preventDefault(){canceled=true;}});
+ assert.equal(canceled,true);
+ assert.equal(observation.open,false);
+ assert.equal(page.location.searchParams.has('componentNode'),false);
+ assert.equal(page.document.activeElement.id,'image-version-component-observation');
+
+ const readPath='/api/canvas/component-restoration/state?'+new URLSearchParams({
+  projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId,
+  nodeId:f.source.id,imageVersionId:f.source.versionId
+ });
+ const delayed=page.delayNextResponse({path:readPath,method:'GET'});
+ await page.$('#image-version-component-observation').onclick();
+ await delayed.arrived;
+ try{
+  observation.oncancel({preventDefault(){}});
+  await page.$('#image-version-component-observation').onclick();
+  await page.waitFor(()=>observation.open&&page.$('#canvas-observation-status').textContent.includes('当前清单'),
+   '原制作记录仍在读取时可以重新打开组件观察');
+ }finally{delayed.release();}
 });
 
 test('备份恢复后从源节点查看原清单与已回接 PNG，归档修订只供核对',async t=>{

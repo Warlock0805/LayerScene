@@ -15,9 +15,8 @@ async function openEditorPage(options){
 }
 
 async function openPageManagement(ui,{trash=false}={}){
- if(ui.$('#canvas-page-list').hidden)await ui.click('#canvas-page-select');
+ if(ui.$('#canvas-page-list').hidden)await ui.click('#canvas-page-list-toggle');
  assert.equal(ui.$('#canvas-page-list').hidden,false);
- ui.$('#page-list-menu').open=true;
  if(trash){
   assert.equal(ui.$('#deleted-pages').hidden,false);
   ui.$('#deleted-pages').open=true;
@@ -219,7 +218,7 @@ test('页面批量入口可多选、全选、清空、取消，一次确认后�
  await page.click('#batch-delete-all');assert.match(page.$('#batch-delete-count').textContent,/3 \/ 3/);await page.click('#batch-delete-preview');assert.equal(page.$('#batch-delete-apply').disabled,true);assert.match(page.$('#batch-delete-impact').children.map(n=>n.textContent).join(''),/至少保留/);
  await page.click('#batch-delete-back');await page.click('#batch-delete-clear');await select(page,ids[0]);await select(page,ids[1]);await page.click('#batch-delete-preview');await page.click('#batch-delete-cancel');assert.equal(f.service.current(f.p.id).pages.length,3);
  await page.click('#batch-delete-pages');await select(page,ids[0]);await select(page,ids[1]);await page.click('#batch-delete-preview');assert.equal(page.$('#batch-delete-item-'+ids[0]).disabled,true);await page.click('#batch-delete-apply');
- assert.equal(page.$('#batch-delete-dialog').hidden,true);assert.equal(f.service.current(f.p.id).pages.length,1);assert.match(page.$('#page-size').textContent,/页面 3/);assert.match(page.$('#notice').textContent,/2 项并保存/);
+ assert.equal(page.$('#batch-delete-dialog').hidden,true);assert.equal(f.service.current(f.p.id).pages.length,1);assert.match(page.currentPageLabel(),/页面 3/);assert.match(page.$('#notice').textContent,/2 项并保存/);
  assert.equal((await new ProjectService(f.root).open(f.p.id)).deletedPages.length,2);
  await f.service.undo(f.p.id);assert.equal(f.service.current(f.p.id).pages.length,3);
 });

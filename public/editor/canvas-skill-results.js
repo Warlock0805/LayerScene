@@ -22,7 +22,7 @@ export function initCanvasSkillResults({address,api,onPreview,onPage,canOpenPage
  root.onkeydown=event=>{
   if(event.key==='Escape'){event.stopPropagation();event.preventDefault();close();}
   if(event.key==='Tab'){
-   const controls=[...items.querySelectorAll('button'),closeButton,...(refresh.hidden?[]:[refresh])].filter(control=>!control.disabled);
+   const controls=[closeButton,...items.querySelectorAll('button'),...(refresh.hidden?[]:[refresh])].filter(control=>!control.disabled);
    if(event.shiftKey&&document.activeElement===controls[0]||!event.shiftKey&&document.activeElement===controls.at(-1)){
     event.preventDefault();(event.shiftKey?controls.at(-1):controls[0])?.focus();
    }

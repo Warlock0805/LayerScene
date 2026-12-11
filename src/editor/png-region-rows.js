@@ -30,7 +30,7 @@ function rgbaReader({depth,color,channels,transparency,palette},max){
  };
 }
 
-export function composePngRows(base,edit,{x,y,width,height}){
+export function composePngRows(base,edit,regions){
  const depth=base.depth===16?16:8,bytes=depth/8,max=(1<<depth)-1,stride=base.width*4*bytes+1;
  const pixels=Buffer.alloc(stride*base.height);
  const rgba=[0,0,0,0];
@@ -49,22 +49,28 @@ export function composePngRows(base,edit,{x,y,width,height}){
    write(offset(left+i*step,y));
   }
  });
- const readEdit=rgbaReader(edit,max),right=x+width,bottom=y+height;
+ const readEdit=rgbaReader(edit,max);
+ const ordered=regions.toSorted((a,b)=>a.x-b.x);
  visitPngRows(edit,(row,count,left,rowY,step)=>{
-  if(rowY<y||rowY>=bottom)return;
-  const start=Math.max(0,Math.ceil((x-left)/step)),end=Math.min(count,Math.ceil((right-left)/step));
-  for(let i=start;i<end;i++){
-   readEdit(row,i,rgba);
-   if(rgba[3]===0)continue;
-   const at=offset(left+i*step,rowY);
-   if(rgba[3]<max){
-    const remaining=pixels.readUIntBE(at+3*bytes,bytes)*(1-rgba[3]/max);
-    const alpha=rgba[3]+remaining;
-    for(let channel=0;channel<3;channel++)
-     rgba[channel]=(rgba[channel]*rgba[3]+pixels.readUIntBE(at+channel*bytes,bytes)*remaining)/alpha;
-    rgba[3]=alpha;
+  let next=0;
+  for(const {x,y,width,height} of ordered){
+   if(rowY<y||rowY>=y+height)continue;
+   const start=Math.max(next,Math.ceil((x-left)/step)),end=Math.min(count,Math.ceil((x+width-left)/step));
+   // Rectangles are sorted left to right. Blend shared pixels once.
+   next=Math.max(next,end);
+   for(let i=start;i<end;i++){
+    readEdit(row,i,rgba);
+    if(rgba[3]===0)continue;
+    const at=offset(left+i*step,rowY);
+    if(rgba[3]<max){
+     const remaining=pixels.readUIntBE(at+3*bytes,bytes)*(1-rgba[3]/max);
+     const alpha=rgba[3]+remaining;
+     for(let channel=0;channel<3;channel++)
+      rgba[channel]=(rgba[channel]*rgba[3]+pixels.readUIntBE(at+channel*bytes,bytes)*remaining)/alpha;
+     rgba[3]=alpha;
+    }
+    write(at);
    }
-   write(at);
   }
  });
  return {depth,pixels};

@@ -59,11 +59,11 @@ test('页面删除界面先确认可取消，删除切换并可恢复，最后�
  await ui.click('#batch-delete-cancel');assert.equal($('#batch-delete-dialog').hidden,true);
  await chooseResource(ui,'page','delete',ui.$('#page-list').children.find(b=>b.getAttribute('aria-current')==='true').dataset.pageId);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
  assert.deepEqual(service.current(p.id).pages.map(p=>p.id),[p.pages[1].id]);
- assert.match($('#page-size').textContent,/保留页面/);assert.equal($('#deleted-pages').hidden,false);
+ assert.match(ui.currentPageLabel(),/保留页面/);assert.equal($('#deleted-pages').hidden,false);
  await chooseResource(ui,'page','delete',ui.$('#page-list').children.find(b=>b.getAttribute('aria-current')==='true').dataset.pageId);await ui.click('#batch-delete-preview');assert.equal($('#batch-delete-apply').disabled,true);assert.match($('#batch-delete-impact').children.map(n=>n.textContent).join(''),/至少保留/);await ui.click('#batch-delete-cancel');
  await chooseResource(ui,'page','restore',p.pages[0].id);await ui.click('#batch-delete-preview');await ui.click('#batch-delete-apply');
  assert.deepEqual(service.current(p.id).pages,p.pages);assert.equal($('#deleted-pages').hidden,true);
- assert.match($('#page-size').textContent,/页面 1/);
+ assert.match(ui.currentPageLabel(),/页面 1/);
 });
 
 test('最后一页、陈旧确认和对应页面在途或未知任务原子拒绝；完成记录保持',async t=>{

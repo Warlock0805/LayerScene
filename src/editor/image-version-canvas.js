@@ -29,7 +29,7 @@ export function legacyImageVersionLayout(page,key){
  return {width,height,instances,groups,canvasSizeOverride};
 }
 
-export function imageVersionCanvas(project,pageId){
+export function imageVersionCanvas(project,pageId,{includeDeleted=false}={}){
  const page=project.pages.find(item=>item.id===pageId);
  const stored=page.imageVersionCanvas;
  const pageRequests=(project.visualDrafts?.imageVersionEdits??[]).filter(item=>item.source.pageId===pageId);
@@ -40,7 +40,11 @@ export function imageVersionCanvas(project,pageId){
  const attemptById=new Map(attempts.map(attempt=>[attempt.id,attempt.context]));
  const refById=new Map((project.referencePlanning?.references??[]).map(ref=>[ref.id,ref]));
  const nodes=new Map(),aliases=new Map(),recordedInputs=new Map();
- const currentOriginalId=originalSourceId??stored?.currentOriginalId??null;
+ const storedOriginalId=stored?.currentOriginalId??null;
+ const storedOriginalSource=refById.get(storedOriginalId)?.source;
+ // 已放置的原图以当前图层为准，另存的分支不会把撤销的原图重新设为当前。
+ const followsLayers=storedOriginalSource?.kind==='page-source'&&storedOriginalSource.pageId===pageId&&storedOriginalSource.canvasLayer;
+ const currentOriginalId=originalSourceId??(followsLayers?null:storedOriginalId);
  const adoptedNodeId=stored?.adoptedNodeId??(defaultSourceId===originalSourceId?null:defaultSourceId);
 
  for(const source of sources){
@@ -57,7 +61,7 @@ export function imageVersionCanvas(project,pageId){
    nodes.get(id).parent=edit.parent;
    const request=requestById.get(candidate.requestId);
    if(request)nodes.get(id).imageVersionEdit={requestId:request.requestId,instructions:request.instructions,sourceName:request.sourceName,
-    ...imageVersionEditLocation(project,request),reference:request.reference,region:request.region};
+    ...imageVersionEditLocation(project,request),reference:request.reference,region:request.region,regions:request.regions};
   }else if(candidate)recordedInputs.set(id,candidateInput(candidate,attemptById.get(candidate.attemptId)));
   else if(kind!=='original'){
    const review=refById.get(id)?.source;
@@ -103,10 +107,11 @@ export function imageVersionCanvas(project,pageId){
   }
  }
  const requests=pageRequests.map(request=>{
-  const {requestId,instructions,callLimit,mode,region,status,reason,attempts,createdAt}=request;
-  return {requestId,...imageVersionEditLocation(project,request),instructions,callLimit,mode,region,status,reason,attemptCount:attempts.length,createdAt};
+  const {requestId,instructions,callLimit,mode,region,regions,status,reason,attempts,createdAt}=request;
+  return {requestId,...imageVersionEditLocation(project,request),instructions,callLimit,mode,region,regions,status,reason,attemptCount:attempts.length,createdAt};
  });
- return {nodes:[...nodes.values()],currentOriginalId,adoptedNodeId,requests,
+ const deleted=new Set(includeDeleted?[]:page.deletedImageVersionNodes);
+ return {nodes:[...nodes.values()].filter(node=>!deleted.has(node.id)),currentOriginalId,adoptedNodeId,requests,
   layout:project.imageVersionLayouts?.[pageId]??{}};
 }
 

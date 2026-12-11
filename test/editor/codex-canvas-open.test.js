@@ -80,12 +80,13 @@ test('两份画布独立选择和恢复工程界面，同工程可在另一画�
  assert.equal(missing.$('#editor').hidden,true);
  assert.match(missing.$('#notice').textContent,/界面/);
  assert.ok(chooseProject(missing,first.name));
- await reloadedLeft.click('#home-button');
+ await reloadedLeft.returnToProjects();
  const home=await open(reloadedLeft.location.href);
  assert.equal(home.$('#editor').hidden,true);
 
  const legacy=await open(origin);
- await legacy.waitFor(()=>!legacy.$('#project-onboarding').hidden,'传统入口的工程主聊天引导可见');
+ await legacy.waitFor(()=>!legacy.$('#editor').hidden,'传统入口恢复上次工程画布');
+ assert.equal(legacy.$('#project-onboarding').hidden,true);
  assert.equal(legacy.$('#project-title').textContent,second.name);
 });
 
@@ -119,14 +120,14 @@ test('独立网页复制当前工程和界面的画布地址，无聊天位置�
  assert.equal(address.searchParams.get('projectId'),project.id);
  assert.equal(address.searchParams.get('pageId'),detail.id);
  const shared=await open(address.href);
- assert.equal(shared.$('#canvas-page-select').textContent,detail.name);
+ assert.ok(shared.currentPageLabel().startsWith(detail.name+' · '));
  for(const id of ['project-more','save-state','fit-button','canvas-version'])assert.equal(shared.$('#'+id).hidden,browser.$('#'+id).hidden);
  const home=await open(origin+'?canvas='+randomUUID());
  assert.equal(home.$('#home').hidden,false);
  const recent=home.$('#recent-projects').children.find(button=>button.textContent===project.name);
  assert.ok(recent);
  await recent.onclick();
- assert.equal(home.$('#canvas-page-select').textContent,detail.name);
+ assert.ok(home.currentPageLabel().startsWith(detail.name+' · '));
 });
 
 test('工程画布首页可进入素材，工程内可查看阶段、审核并打开交付与旧管理入口',async t=>{
@@ -166,10 +167,10 @@ test('工程画布首页可进入素材，工程内可查看阶段、审核并�
  assert.equal($('#page-export').hidden,false);
  await page.click('#export-back');
  await page.click('#project-adaptation-button');
- assert.equal($('#project-adaptation').hidden,false);
+ assert.equal($('#project-adaptation').open,true);
  assert.match($('#project-adaptation-status').textContent,/已有还原/);
- await page.click('#project-adaptation-back');
- assert.equal($('#project-adaptation').hidden,true);
+ await page.click('#project-adaptation-close');
+ assert.equal($('#project-adaptation').open,false);
 
  const more=$('#project-more');
  assert.equal(more.querySelector('summary').id,'project-more-toggle');

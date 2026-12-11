@@ -1,7 +1,14 @@
 import {componentLibraryVersions,orderedPages,visualSourceName} from './page-state.js';
 
+function deletionElement(tag,text,id){
+ const node=document.createElement(tag);
+ if(text)node.textContent=text;
+ if(id)node.id=id;
+ return node;
+}
+
 export function createBatchResourceDeletion({api,getProject,onSaved}){
- const el=(tag,text,id)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(id)node.id=id;return node;};
+ const el=deletionElement;
  const overlay=el('div',null,'batch-delete-dialog'),dialog=el('section'),title=el('h2',null,'batch-delete-title'),summary=el('p',null,'batch-delete-summary'),tools=el('div'),all=el('button','全选','batch-delete-all'),clear=el('button','清空选择','batch-delete-clear'),count=el('p',null,'batch-delete-count'),list=el('div',null,'batch-delete-items'),impact=el('div',null,'batch-delete-impact'),error=el('p',null,'batch-delete-error'),cancel=el('button','取消','batch-delete-cancel'),back=el('button','重新选择','batch-delete-back'),preview=el('button','核对删除范围','batch-delete-preview'),apply=el('button',null,'batch-delete-apply');
  overlay.className='resource-purge-overlay';dialog.className='card';overlay.hidden=true;overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-labelledby',title.id);error.setAttribute('role','alert');count.setAttribute('aria-live','polite');tools.className='batch-delete-actions';tools.append(all,clear);dialog.append(title,summary,tools,count,list,impact,error,cancel,back,preview,apply);overlay.append(dialog);document.body.append(overlay);
  let active=null,working=false,returnFocus=null;
@@ -32,7 +39,7 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
  }
  function close(){
   if(working)return;const own=active;active=null;overlay.hidden=true;for(const node of document.body.children)if(node!==overlay)node.inert=false;
-  const fallback=own?.kind==='page'?['#batch-delete-pages','#page-sort','#canvas-page-select']:own?.kind==='reference'?['#batch-delete-references','#assets-back','#assets-button']:['#batch-delete-components','#assets-back','#assets-button'];
+  const fallback=own?.kind==='page'?['#batch-delete-pages','#page-sort','#canvas-page-list-toggle']:own?.kind==='reference'?['#batch-delete-references','#assets-back','#assets-button']:['#batch-delete-components','#assets-back','#assets-button'];
   [returnFocus,returnFocus?.id&&document.getElementById(returnFocus.id),...fallback.map(selector=>document.querySelector(selector))].find(availableFocus)?.focus();
  }
  cancel.onclick=close;
@@ -83,5 +90,185 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
   renderItems();
   impact.replaceChildren();error.textContent=items.length?'':'当前没有可处理的条目。';overlay.hidden=false;for(const node of document.body.children)if(node!==overlay)node.inert=true;update();cancel.focus();
   if(retry||legacy)await review();
+ }};
+}
+const purgeStorageKey=id=>'layerscene-confirmed-project-purge-'+id;
+const purgeFallback=new Map();
+export function confirmedProjectPurge(item){
+ if(item.purgeInput)return {id:item.id,...item.purgeInput};
+ let input=purgeFallback.get(item.id);
+ try{input=JSON.parse(localStorage.getItem(purgeStorageKey(item.id)))??input;}catch{}
+ if(input?.id===item.id&&input.revision===item.revision&&input.archiveId===item.archiveId)return input;
+}
+export function rememberProjectPurge(input){
+ purgeFallback.set(input.id,input);
+ try{localStorage.setItem(purgeStorageKey(input.id),JSON.stringify(input));}catch{}
+}
+export function forgetProjectPurge(input){
+ if(purgeFallback.get(input.id)?.operationId===input.operationId)purgeFallback.delete(input.id);
+ try{
+  const key=purgeStorageKey(input.id);
+  if(JSON.parse(localStorage.getItem(key))?.operationId===input.operationId)localStorage.removeItem(key);
+ }catch{}
+}
+export const canRetryProjectDeletion=error=>!error.status||error.status>=500||error.status===408;
+
+export function createBatchProjectDeletion({previewBackups,remove,refresh,run}){
+ const el=(tag,text,id)=>deletionElement(tag,text,id?'batch-project-'+id:null);
+ const button=(id,label,handler)=>{
+  const node=el('button',label,id);
+  node.type='button';node.onclick=handler;return node;
+ };
+ const dialog=el('dialog',null,'delete-dialog'),title=el('h2',null,'delete-title'),summary=el('p',null,'delete-summary');
+ dialog.className='card modal-card';
+ dialog.setAttribute('aria-labelledby',title.id);
+ const all=button('select-all','全选',()=>setSelected(true)),clear=button('clear','清空选择',()=>setSelected(false));
+ const tools=el('div');tools.className='batch-delete-actions';tools.append(all,clear);
+ const count=el('p',null,'delete-count'),list=el('div',null,'delete-items'),feedback=el('p',null,'delete-feedback');
+ count.setAttribute('aria-live','polite');feedback.setAttribute('role','status');
+ const backups=el('input',null,'delete-backups'),backupChoice=el('label');
+ backups.type='checkbox';backupChoice.className='backup-delete-choice';
+ backupChoice.append(backups,el('span','同时删除所选工程在备份文件夹中的关联备份'));
+ const actions=el('div'),cancel=button('delete-cancel','取消',close),back=button('delete-back','重新选择',clearReview),submit=button('delete-apply',null,apply);
+ actions.className='modal-actions';actions.append(cancel,back,submit);
+ dialog.append(title,summary,tools,count,list,backupChoice,feedback,actions);
+ document.body.append(dialog);
+ dialog.oncancel=event=>{event.preventDefault();close();};
+ let state,working=false;
+
+ function close(){
+  if(!state||working)return;
+  const trigger=state.trigger;
+  state=null;dialog.close();
+  if(trigger.isConnected&&!trigger.disabled&&(!trigger.getClientRects||trigger.getClientRects().length))trigger.focus();
+  else document.getElementById('refresh-list')?.focus();
+ }
+
+ function setSelected(checked){
+  for(const {check} of state.rows)check.checked=checked;
+  update();
+ }
+
+ function renderRows(){
+  list.replaceChildren();
+  state.rows=state.items.map(item=>{
+   const row=el('div'),label=el('label'),check=el('input',null,'delete-item-'+item.id);
+   check.type='checkbox';check.onchange=update;
+   const metadata=el('small',item.projectFileMissing?'原工程目录已清理，仍有清理待完成':item.projectFile);
+   const text=el('span',item.name),result=el('span');
+   const pending=state.permanent&&confirmedProjectPurge(item);
+   if(pending||item.purgePending)text.textContent+=' · 待重试（原范围'+((pending?.deleteBackups??item.deleteBackups)?'同时清理备份':'保留备份')+'）';
+   if(metadata.textContent){metadata.className='project-file';text.append(metadata);}
+   label.append(check,text);row.append(label,result);list.append(row);
+   return {item,check,result,pending};
+  });
+ }
+
+ function selectedRows(){return state.rows.filter(row=>row.check.checked);}
+
+ function needsReview(){
+  return state.permanent&&backups.checked&&selectedRows().some(row=>!row.pending&&!row.item.purgePending);
+ }
+
+ function update(){
+  const rows=state.rows,selected=selectedRows().length;
+  const frozen=!!state.entries;
+  const retry=state.entries?.some(entry=>entry.retryable);
+  const locked=frozen||working;
+  count.textContent='已选 '+selected+' 项工程';
+  for(const {check} of rows)check.disabled=locked;
+  all.disabled=locked||!rows.length;clear.disabled=locked||!selected;
+  backups.disabled=locked;
+  back.hidden=!frozen||state.started;back.disabled=working;
+  cancel.textContent=state.started?'关闭':'取消';cancel.disabled=working;
+  submit.textContent=state.started?'重试未完成项':frozen?'确认批量永久删除':
+   needsReview()?'核对备份范围':state.permanent?'确认批量永久删除':'确认批量删除';
+  submit.hidden=state.started&&!retry;submit.disabled=working||(state.started?!retry:!selected);
+ }
+
+ backups.onchange=update;
+
+ function clearReview(){
+  state.entries=null;
+  for(const {result} of state.rows)result.textContent='';
+  feedback.textContent='';update();cancel.focus();
+ }
+
+ function selectedEntries(){
+  return selectedRows().map(({item,result,pending})=>({
+   input:pending||{id:item.id,revision:item.revision,operationId:crypto.randomUUID(),
+    archiveId:item.archiveId,deleteBackups:item.purgePending?item.deleteBackups===true:backups.checked},
+   pending:!!(pending||item.purgePending),result,retryable:true,completed:false
+  }));
+ }
+
+ async function review(){
+  working=true;feedback.textContent='正在核对所选工程的关联备份…';update();
+  try{
+   const entries=selectedEntries();
+   for(const entry of entries){
+    if(entry.pending)continue;
+    const {files,unidentified}=await previewBackups(entry.input);
+    entry.input.backupFiles=files;
+    entry.input.backupUnidentified=unidentified;
+   }
+   state.entries=entries;
+   for(const entry of entries){
+    const files=entry.input.backupFiles;
+    entry.result.textContent=!files?'按原确认范围继续':files.length?'本次清理 '+files.length+' 份关联备份':'没有需要清理的关联备份';
+    for(const {file} of files??[]){
+     const filename=el('small',file);filename.className='project-file';entry.result.append(filename);
+    }
+   }
+   feedback.textContent='请确认以上范围。确认后加入的备份将保留。';
+  }catch(error){
+   feedback.textContent='无法核对备份范围。'+error.message;
+  }finally{working=false;update();cancel.focus();}
+ }
+
+ function apply(){
+  if(!state||working||submit.disabled)return;
+  return run(async()=>{
+   const operation=state;
+   if(!operation.entries&&needsReview())return review();
+   operation.entries??=selectedEntries();
+   operation.started=true;
+   working=true;feedback.textContent='正在处理所选工程…';update();
+   const attempts=operation.entries.filter(item=>item.retryable);
+   if(operation.permanent)for(const {input} of attempts)rememberProjectPurge(input);
+   for(const entry of attempts){
+    entry.retryable=false;
+    entry.result.textContent='处理中…';
+    try{
+     const outcome=await remove(entry.input,operation.permanent);
+     if(operation.permanent)forgetProjectPurge(entry.input);
+     entry.completed=true;
+     entry.result.textContent=operation.permanent?'已永久删除':'已移入已删除工程';
+     if(entry.input.deleteBackups)entry.result.textContent+='，已清理 '+outcome.backupsDeleted+' 份关联备份';
+     const unidentified=outcome.unidentifiedBackups;
+     if(unidentified)entry.result.textContent+='，保留 '+unidentified+' 个归属待核对的文件';
+    }catch(error){
+     entry.retryable=canRetryProjectDeletion(error);
+     if(operation.permanent&&!entry.retryable)forgetProjectPurge(entry.input);
+     entry.result.textContent=(entry.retryable?'待重试：':'未处理：')+error.message;
+    }
+   }
+   const succeeded=operation.entries.filter(entry=>entry.completed).length;
+   feedback.textContent='已完成 '+succeeded+' 项，未完成 '+(operation.entries.length-succeeded)+' 项。';
+   try{await refresh();}
+   catch(error){feedback.textContent+='工程列表刷新失败：'+error.message;}
+   finally{working=false;update();cancel.focus();}
+  });
+ }
+
+ return {open(items,permanent,trigger){
+  if(!items.length||dialog.open)return;
+  state={items,permanent,trigger,started:false};
+  title.textContent=permanent?'批量永久删除工程':'批量删除工程';
+  summary.textContent=permanent?'勾选后确认清除所选工程的页面、素材和历史。工程无法恢复，关联备份默认保留。待重试项沿用原范围，Codex 聊天保留。已发出的任务不会取消，永久删除后原请求不能回写工程。':
+   '勾选要移入「已删除工程」的项目。页面、素材、历史和聊天绑定可随工程恢复。已发出的任务不会取消，恢复工程后可核对原任务。';
+  backupChoice.hidden=!permanent;backups.checked=false;
+  submit.className=permanent?'danger':'';
+  feedback.textContent='';renderRows();update();dialog.showModal();cancel.focus();
  }};
 }

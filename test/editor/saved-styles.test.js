@@ -12,6 +12,7 @@ import { createEditorServer } from '../../src/editor/server.js';
 import { defaultVisualStyleName } from '../../src/editor/page-state.js';
 import { openEditorPage as openEditorPageWithGuide, openImageImportBatch } from '../../test-support/editor-page.js';
 import { labeledPng } from '../../test-support/labeled-png.js';
+import { solidPng } from '../../test-support/alpha-continuation-fixture.js';
 
 async function openEditorPage(options){
  const page=await openEditorPageWithGuide(options),guide=page.$('#project-onboarding');
@@ -48,6 +49,102 @@ async function selected(f){
  return (await f.call(f.base+'/select-visual',{pageId:c.pageId,candidateId:candidate.id,review:comparisonReview(candidate),inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'受控用户明确选择'})).value;
 }
 const rules={palette:'暖金与木棕',shape:'圆角厚边框',material:'木材磨砂'};
+
+test('节点保存风格绑定已采用和未采用整图各自的版次、草稿和实图',async t=>{
+ const f=await fixture(t),pageId=f.project.pages[0].id,path=f.base+'/pages/'+pageId;
+ const graph=path+'/image-version-canvas',edit=path+'/image-edits';
+ const call=async(route,body,status=200)=>{
+  const result=await f.call(route,body);
+  assert.equal(result.status,status,JSON.stringify(result.value));
+  return result.value;
+ };
+ await call(f.base+'/references',{pageId,name:'底图.png',role:'structure',canvasAction:'append',png:solidPng(80,60).toString('base64')});
+ const {currentOriginalId:originalId}=await call(graph);
+ const target={nodeId:originalId,versionId:originalId};
+ const {sha256}=await call(edit+'/preview?'+new URLSearchParams(target));
+ const makeCandidate=async(name,palette,color)=>{
+  const requestId=randomUUID(),attemptId=randomUUID(),resultPath=join(f.root,name+'.png'),bytes=solidPng(80,60,color);
+  await call(edit,{...target,requestId,sha256,instructions:`风格名称：${name}\n配色：${palette}\n造型：细边框`,callLimit:1});
+  await writeFile(resultPath,bytes);
+  await call(edit+'/'+requestId+'/begin',{attemptId});
+  const {attempts}=await call(edit+'/'+requestId+'/sync',{attemptId,status:'completed',resultPath});
+  return {id:attempts[0].result.nodeId,bytes,name,palette};
+ };
+ const a=await makeCandidate('秋木','暖棕',36),b=await makeCandidate('冬霜','冷蓝',107);
+ await call(graph+'/nodes/'+a.id+'/versions/'+a.id+'/adopt',{});
+ const ui=await openEditorPage({origin:f.origin+'/?'+new URLSearchParams({projectId:f.project.id,pageId,view:'versions'})});
+ t.after(()=>ui.dispose());
+ const image=async url=>{
+  const response=await fetch(new URL(url,f.origin),{headers:{'X-LayerScene-Token':f.token}});
+  assert.equal(response.status,200);
+  return Buffer.from(await response.arrayBuffer());
+ };
+ const openNode=async candidate=>{
+  await ui.click('#image-version-node-'+candidate.id);
+  await ui.waitFor(()=>ui.$('#image-version-save-style'),'节点详情保存风格入口');
+  await ui.click('#image-version-save-style');
+  assert.equal(ui.$('#style-management').open,true);
+  assert.equal(ui.$('#style-tab-save').getAttribute('aria-selected'),'true');
+  assert.deepEqual(await image(ui.$('#saved-style-source-preview').querySelector('img').src),candidate.bytes);
+ };
+ for(const candidate of [a,b]){
+  await openNode(candidate);
+  assert.equal(ui.$('#saved-style-name').value,candidate.name);
+  assert.equal(ui.$('#saved-style-palette').value,candidate.palette);
+  assert.equal(ui.$('#saved-style-shape').value,'细边框');
+  assert.match(ui.$('#saved-style-material').value,/表面纹理/);
+  assert.match(ui.$('#saved-style-effects').value,/光照、投影/);
+  const previous=(await call('/api/global-styles')).styles;
+  assert.ok(!previous.some(style=>style.source.nodeId===candidate.id));
+  const name=ui.$('#saved-style-name');
+  name.value=candidate.name+' · 已编辑';name.oninput();
+  await ui.click('#saved-style-save');
+  const style=(await call('/api/global-styles')).styles.find(style=>style.source.nodeId===candidate.id);
+  assert.equal(style.name,name.value);
+  assert.equal(style.source.pageId,pageId);
+  assert.equal(style.source.versionId,candidate.id);
+  assert.equal(style.source.sourceSha256,hash(candidate.bytes));
+  assert.deepEqual(await image('/api/global-styles/'+style.id+'/image?referenceId='+style.previewReferenceId),candidate.bytes);
+  assert.equal((await call(graph)).adoptedNodeId,a.id);
+  await ui.click('#style-back');
+  assert.equal(ui.$('#style-management').open,false);
+  assert.equal(ui.$('#image-version-node-'+candidate.id).getAttribute('aria-pressed'),'true');
+  assert.equal(ui.document.activeElement.id,'image-version-save-style');
+ }
+ await openNode(a);
+ assert.equal(ui.$('#saved-style-name').value,'秋木 · 已编辑');
+ await ui.click('#style-back');
+ await openNode(b);
+ assert.equal(ui.$('#saved-style-name').value,'冬霜 · 已编辑');
+ const preview=ui.$('#saved-style-source-preview').querySelector('img').src;
+ const pinned=Object.fromEntries(new URL(preview,f.origin).searchParams);
+ for(const node of [{...pinned,versionId:a.id},{...pinned,sha256:hash(a.bytes)},{...pinned,previewSha256:hash(a.bytes)}]){
+  const mismatch=await call(f.base+'/save-style',{pageId,node,operationId:randomUUID(),name:'版次错配',rules},409);
+  assert.match(mismatch.error,/重新打开.*节点/);
+  assert.equal(mismatch.errorCode,'IMAGE_VERSION_STYLE_SOURCE_CHANGED');
+ }
+ assert.match((await call(f.base+'/save-style',{pageId:randomUUID(),node:pinned,operationId:randomUUID(),name:'界面错配',rules},409)).error,/重新打开.*节点/);
+ const current=await call(f.base),file=current.visualDrafts.candidates.find(candidate=>candidate.id===b.id).file;
+ await writeFile(join(f.root,f.project.id,file),a.bytes);
+ assert.equal((await fetch(new URL(preview,f.origin),{headers:{'X-LayerScene-Token':f.token}})).status,409);
+ const name=ui.$('#saved-style-name');name.value='图版变化的保存';name.oninput();
+ await ui.click('#saved-style-save');
+ assert.match(ui.$('#saved-style-notice').textContent,/重新打开.*节点/);
+ assert.equal(ui.$('#saved-style-save').disabled,true);
+ assert.equal((await call('/api/global-styles')).styles.length,2);
+ assert.equal((await call(graph)).adoptedNodeId,a.id);
+ await writeFile(join(f.root,f.project.id,file),b.bytes);
+ const body={pageId,node:pinned,operationId:randomUUID(),name:'切换后的原保存请求',rules};
+ const {style:original}=await call(f.base+'/save-style',body);
+ const deletion=graph+'/delete-node',targetToRemove={nodeId:b.id,versionId:b.id};
+ const {revision}=await call(deletion+'?'+new URLSearchParams(targetToRemove));
+ await call(deletion,{...targetToRemove,revision});
+ const {style:replay}=await call(f.base+'/save-style',body);
+ assert.equal(replay.id,original.id);
+ assert.deepEqual(await image('/api/global-styles/'+replay.id+'/image?referenceId='+replay.previewReferenceId),b.bytes);
+ assert.equal((await call('/api/global-styles')).styles.length,3);
+ assert.equal((await call(f.base+'/save-style',{...body,operationId:randomUUID()},409)).errorCode,'IMAGE_VERSION_STYLE_SOURCE_CHANGED');
+});
 
 test('换风格入口用已保存风格核对所选文件夹，生成总览前后都不自动派发',async t=>{
  const f=await fixture(t),source=await selected(f),candidate=source.visualDrafts.candidates[0];

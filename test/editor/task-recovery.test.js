@@ -102,7 +102,14 @@ test('界面任务摘要关联原草稿和视觉请求，重开保持同一批�
 test('空白当前界面明确显示本页无任务，其他界面摘要分区保留原任务入口',async t=>{
  const f=await fixture(t),{envelope:e}=await f.visual(),created=await f.call(f.base+'/pages',{operationId:'empty-summary-page',name:'空白奖励页',width:512,height:512}),p=created.value,other=p.pages.find(v=>v.id!==e.context.pageId);
  assert.equal(created.status,200);const storage=new Map([[`layerscene-page-${p.id}`,other.id]]),{openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:p.id,storage});t.after(()=>page.dispose());
- await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-current-summaries')),/空白奖励页.*本页暂无任务/);assert.doesNotMatch(content(page.$('#task-recovery-current-summaries')),/页面 1/);page.$('#task-recovery-scope').value='project';await page.$('#task-recovery-scope').onchange();assert.match(content(page.$('#task-recovery-other-summaries')),/其他界面：页面 1/);
+ await page.click('#task-recovery-button');
+ const scope=page.$('#task-recovery-scope');
+ assert.equal(scope.value,'project');
+ assert.match(content(page.$('#task-recovery-other-summaries')),/其他界面：页面 1/);
+ scope.value='page';await scope.onchange();
+ assert.match(content(page.$('#task-recovery-current-summaries')),/空白奖励页.*本页暂无任务/);
+ assert.doesNotMatch(content(page.$('#task-recovery-current-summaries')),/页面 1/);
+ scope.value='project';await scope.onchange();
  const summary=(await f.call(f.base+'/task-recovery')).value.summaries.find(s=>s.requestIds.includes(e.requestId));page.$('#task-recovery-other-summaries').open=true;await page.click('#task-summary-next-'+summary.id);assert.equal(page.$('#visual-drafts').hidden,false);await page.click('#visual-back');await page.click('#task-recovery-button');assert.match(content(page.$('#task-recovery-current-summaries')),/当前界面：页面 1/);assert.equal(f.envelopes.length,1);
 });
 
@@ -317,6 +324,12 @@ test('任务恢复面板区分排队与未知调用，可核对原任务并返�
  const page=await openEditorPage({origin:f.origin,projectId:e.context.projectId});
  t.after(()=>page.dispose());
  await page.click('#task-recovery-button');
+ assert.equal(page.$('#task-recovery-scope').value,'project');
+ await page.click('#task-recovery-back');
+ await page.click('#canvas-version-more');
+ await page.waitFor(()=>!page.$('#canvas-task-status').hidden,'图版的本界面任务入口');
+ await page.click('#canvas-task-open');
+ assert.equal(page.$('#task-recovery-scope').value,'page');
  const root=page.$('#task-recovery');
  assert.match(content(root),/排队.*尚未开始/);
  assert.match(content(root),/剩余 1 次/);
@@ -327,7 +340,7 @@ test('任务恢复面板区分排队与未知调用，可核对原任务并返�
  assert.equal(f.envelopes.length,1);
  await page.click('#task-recovery-back');
  assert.equal(page.$('#workflow-panel').hidden,true);
- assert.equal(page.document.activeElement,page.$('#task-recovery-button'));
+ assert.equal(page.document.activeElement,page.$('#canvas-version-more'));
 });
 
 test('组件分析的未知请求重启后接收原返回，保存失败恢复沿原清单与聊天且重复不新增版本',async t=>{
@@ -519,11 +532,11 @@ test('任务记录以原导入批次核对失败项与原文件，并可筛选�
  t.after(()=>ui.dispose());
  await ui.click('#task-recovery-button');
  assert.match(content(ui.$('#task-recovery')),/任务记录/);
- assert.equal(ui.$('#task-recovery-scope').value,'page');
- assert.equal(!!ui.$('#task-recovery-import-'+batch.id),false);
- ui.$('#task-recovery-scope').value='project';
- await ui.$('#task-recovery-scope').onchange();
+ assert.equal(ui.$('#task-recovery-scope').value,'project');
  assert.match(content(ui.$('#task-recovery-import-'+batch.id)),/奖励\.png.*商店\.png.*商店原文件读取失败/);
+ ui.$('#task-recovery-scope').value='page';
+ await ui.$('#task-recovery-scope').onchange();
+ assert.equal(!!ui.$('#task-recovery-import-'+batch.id),false);
  ui.$('#task-recovery-scope').value='batch';
  await ui.$('#task-recovery-scope').onchange();
  ui.$('#task-recovery-batch').value=batch.id;
@@ -533,7 +546,7 @@ test('任务记录以原导入批次核对失败项与原文件，并可筛选�
  assert.equal(ui.$('#batch-import-'+batch.id).open,true);
  assert.match(content(ui.$('#batch-import-'+batch.id)),/商店原文件读取失败/);
  await ui.click('#batch-import-page-'+imported.id);
- assert.match(ui.$('#page-size').textContent,/奖励/);
+ assert.match(ui.currentPageLabel(),/奖励/);
  assert.equal(f.envelopes.length,0);
 });
 
@@ -546,16 +559,17 @@ test('迟到的原任务失败归回发起界面，切页时焦点保留并可�
  t.after(()=>ui.dispose());
  const switchTo=async pageId=>{const entry=ui.$('#page-list').children.find(button=>button.dataset.pageId===pageId);await entry.onclick();await ui.idle();};
  await switchTo(other.id);
- await ui.click('#canvas-page-select');
+ await ui.click('#canvas-page-list-toggle');
  const focused=ui.document.activeElement;
  assert.equal((await f.callback(e,'failed',null,{error:'原图服务已拒绝原请求'})).status,200);
  await ui.poll();
- assert.match(ui.$('#page-size').textContent,/正在查看的商店页/);
+ assert.match(ui.currentPageLabel(),/正在查看的商店页/);
  assert.equal(ui.document.activeElement,focused);
  assert.equal(ui.$('#canvas-task-status').hidden,true);
  await switchTo(target);
  await ui.waitFor(()=>!ui.$('#canvas-task-status').hidden,'原页展示原请求状态');
  assert.match(ui.$('#canvas-task-message').textContent,/原图服务已拒绝原请求/);
+ await ui.click('#canvas-version-more');
  await ui.click('#canvas-task-open');
  assert.equal(ui.$('#task-recovery').hidden,false);
  assert.match(content(ui.$('#task-recovery-current-records')),new RegExp(e.requestId));

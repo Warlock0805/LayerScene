@@ -12,6 +12,13 @@ export async function openEditorPage({origin, projectId, previewPng, storage=new
   class Node {
     constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.style={setProperty(name,value){this[name]=value;},getPropertyValue(name){return this[name]??'';}};this.dataset={};this.attributes={};this.className='';this.value='';this.hidden=false;this.disabled=false;this.scrollLeft=0;this.scrollTop=0;this.clientWidth=900;this.clientHeight=700;this.textContent='';this.classList={toggle:(name,on)=>{const c=new Set(this.className.split(' ').filter(Boolean));if(on??!c.has(name))c.add(name);else c.delete(name);this.className=[...c].join(' ');},add:name=>this.classList.toggle(name,true)};}
     append(...nodes){for(const n of nodes){n.parentElement=this;this.children.push(n);}}
+    cloneNode(deep=false){
+      const node=new Node(this.tagName);
+      for(const key of ['id','type','name','value','list','className','hidden','textContent','maxLength','min','max','step','required'])if(this[key]!==undefined)node[key]=this[key];
+      node.attributes={...this.attributes};
+      if(deep)node.append(...this.children.map(child=>child.cloneNode(true)));
+      return node;
+    }
     replaceChildren(...nodes){for(const child of this.children)child.parentElement=null;this.children=[];this.append(...nodes);}
     querySelectorAll(s){return this.children.flatMap(n=>[...(matches(n,s)?[n]:[]),...n.querySelectorAll(s)]);}
     querySelector(s){return this.querySelectorAll(s)[0]??null;}
@@ -24,6 +31,7 @@ export async function openEditorPage({origin, projectId, previewPng, storage=new
     set disabled(value){this._disabled=!!value;if(nativeFocus&&this._disabled&&document.activeElement===this){emit('focusout',{target:this});document.activeElement=document.body;}}
     get disabled(){return this._disabled;}
     focus(){if(nativeFocus&&this.disabled)return;if(document.activeElement&&document.activeElement!==this)emit('focusout',{target:document.activeElement});document.activeElement=this;emit('focusin',{target:this});}
+    click(){return this.onclick?.({target:this,currentTarget:this,preventDefault(){},stopPropagation(){}});}
     select(){this.focus();}
     showModal(){this.open=true;}
     close(){this.open=false;this.onclose?.();}
@@ -67,12 +75,19 @@ export async function openEditorPage({origin, projectId, previewPng, storage=new
     }
   }
   // 只在专项测试显式提供时替代浏览器的栅格绘制边界；其余真实模块和HTTP保持。
-  if(previewPng!==undefined){context.controlledPreviewPng=previewPng;vm.runInContext('renderPagePreview=async()=>controlledPreviewPng',context);}
+  if(previewPng!==undefined){
+    context.controlledPreviewPng=typeof previewPng==='function'?previewPng:()=>previewPng;
+    vm.runInContext('renderPagePreview=async snapshot=>controlledPreviewPng(snapshot)',context);
+  }
   const idle=async()=>{for(let i=0;i<35;i++){await new Promise(r=>setTimeout(r,3));if(!requests.size&&i>3)return;}};
   const waitFor=async(predicate,description='页面目标就绪')=>{const deadline=Date.now()+15000;while(Date.now()<deadline){const value=predicate();if(value)return value;await idle();}throw new Error(`编辑器测试等待失败：${description}（${origin}）；页面提示：${document.querySelector('#notice')?.textContent??''}`);};
   await idle();
   if(projectId)await waitFor(()=>!document.querySelector('#editor').hidden&&document.querySelector('#project-title').textContent,'工程画布载入');
-  return {document,location,dispose(){timers.clear();timerDue.clear();},$:s=>document.querySelector(s),idle,waitFor,delayNextFileRead(){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);fileGate={wait,arrive};return {release,arrived};},delayNextResponse({path,method='POST'}){let release,reject,arrive;const wait=new Promise((resolve,fail)=>{release=resolve;reject=fail;}),arrived=new Promise(r=>arrive=r);gate={wait,arrive,path,method};return {release,arrived,disconnect:()=>reject(new TypeError('编辑器响应中断'))};},pendingTimers:()=>[...timerDue].map(([id,due])=>({id,inMs:due-clock})),async advanceTimers(ms){clock+=ms;const due=[...timerDue].filter(([,when])=>when<=clock);for(const [id] of due){const fn=timers.get(id);timers.delete(id);timerDue.delete(id);if(fn)await fn();}await idle();},delayNextProjectRead(){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);gate={wait,arrive};return {release,arrived};},async click(s,event={}){const n=await waitFor(()=>document.querySelector(s),`操作入口 ${s}`);n.focus();await n.onclick?.({target:n,preventDefault(){},stopPropagation(){},...event});await idle();},async key(key){await emit('keydown',{key,preventDefault(){}});await idle();},async poll(){const batch=[...timers.values()];timers.clear();timerDue.clear();for(const fn of batch)await fn();await idle();}};
+  const currentPageLabel=()=>document.querySelector('#page-list').children.find(row=>row.getAttribute('aria-current')==='true')?.textContent??'';
+  const canvasSize=()=>{const {width,height}=document.querySelector('#stage').style;return [width,height].map(value=>value?.replace(/px$/,'')).join(' × ');};
+  async function returnToProjects(){await ui.click('#home-button');return ui.click('#project-list-return-confirm');}
+  const ui={document,location,currentPageLabel,canvasSize,returnToProjects,dispose(){timers.clear();timerDue.clear();},$:s=>document.querySelector(s),idle,waitFor,delayNextFileRead(){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);fileGate={wait,arrive};return {release,arrived};},delayNextResponse({path,method='POST'}){let release,reject,arrive;const wait=new Promise((resolve,fail)=>{release=resolve;reject=fail;}),arrived=new Promise(r=>arrive=r);gate={wait,arrive,path,method};return {release,arrived,disconnect:()=>reject(new TypeError('编辑器响应中断'))};},pendingTimers:()=>[...timerDue].map(([id,due])=>({id,inMs:due-clock})),async advanceTimers(ms){clock+=ms;const due=[...timerDue].filter(([,when])=>when<=clock);for(const [id] of due){const fn=timers.get(id);timers.delete(id);timerDue.delete(id);if(fn)await fn();}await idle();},delayNextProjectRead(){let release,arrive;const wait=new Promise(r=>release=r),arrived=new Promise(r=>arrive=r);gate={wait,arrive};return {release,arrived};},async click(s,event={}){const n=await waitFor(()=>document.querySelector(s),`操作入口 ${s}`);n.focus();await n.onclick?.({target:n,preventDefault(){},stopPropagation(){},...event});await idle();},async key(key){await emit('keydown',{key,preventDefault(){}});await idle();},async poll(){const batch=[...timers.values()];timers.clear();timerDue.clear();for(const fn of batch)await fn();await idle();}};
+  return ui;
 }
 
 export async function openImageImportBatch(page,batchId){

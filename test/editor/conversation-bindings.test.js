@@ -246,7 +246,7 @@ test('编辑器新建页与公共归属入口共同保存身份，撤销不删�
  const editor=await openEditorPage({origin,projectId:id});await editor.click('#new-page-button');
  const form=editor.$('#page-create-form');form.elements.name.value='详情';form.elements.width.value='720';form.elements.height.value='1280';
  await form.onsubmit({target:form,preventDefault(){}});await editor.idle();
- assert.match(editor.$('#page-size').textContent,/详情.*720 × 1280/);
+ assert.match(editor.currentPageLabel(),/详情/);assert.equal(editor.canvasSize(),'720 × 1280');
  const pageId=service.current(id).pages.at(-1).id;
  const pending=await service.beginConversationCreation(id,{role:'editing',pageId,operationId:'detail-first'});
  await service.finishConversationCreation(id,{role:'editing',pageId,creationId:pending.creation.id,status:'bound',binding:{host:'local',projectId:'codex-game',threadId:'detail-edit',title:'详情编辑'}});

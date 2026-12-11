@@ -1,0 +1,36 @@
+{
+  "origin": "http://127.0.0.1:4325",
+  "id": "6c4f66b5-177e-4308-9a4f-c1719af4d556",
+  "group": {
+    "id": "6c4f66b5-177e-4308-9a4f-c1719af4d556",
+    "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+    "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf"
+  },
+  "left": {
+    "nodeId": "6e905980-7011-42f9-8422-cb71a1c94bc8",
+    "versionId": "be7a631f-b9b1-4c65-84f0-c0a4a5b68cac",
+    "name": "本地验收，保留界面布局并调整配色 · 分层分支",
+    "width": 640,
+    "height": 360,
+    "url": "/api/image-version-comparisons/6c4f66b5-177e-4308-9a4f-c1719af4d556/left"
+  },
+  "right": {
+    "nodeId": "e60eb966-1e3d-4b43-8531-b9186f9299dd",
+    "versionId": "65eb760e-93db-4e1d-8554-f9c981e12820",
+    "name": "本地验收，保留界面布局并调整配色 · 分层分支",
+    "width": 640,
+    "height": 360,
+    "url": "/api/image-version-comparisons/6c4f66b5-177e-4308-9a4f-c1719af4d556/right"
+  },
+  "digests": {
+    "left": "9a6f2fc47aead99e4b53dd613eafbdbc5aca5c3577d214aae47d4c5679fe3e2c",
+    "right": "0ed9e01ff211515adb77e6f50b847f979d7cb0697aec1fac96fc39934e9fadbf"
+  },
+  "hostObserved": {
+    "viewportDialog": true,
+    "nativeFullscreen": false,
+    "linkedByDefault": true,
+    "externalOpenRequested": true,
+    "externalWindowObserved": false
+  }
+}

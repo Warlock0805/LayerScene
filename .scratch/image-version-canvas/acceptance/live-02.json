@@ -1,0 +1,20 @@
+{
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+  "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+  "oldOriginalId": "44cba2a2-8de2-4fe9-bc6a-09c4b13f20db",
+  "newOriginalId": "e52cb15b-f59e-412d-860b-46c2525fe8fb",
+  "adoptedId": "928f1132-afda-8149-6f54-c34557a515e1",
+  "preservedRelations": [
+    [
+      "44cba2a2-8de2-4fe9-bc6a-09c4b13f20db",
+      "928f1132-afda-8149-6f54-c34557a515e1"
+    ],
+    [
+      "928f1132-afda-8149-6f54-c34557a515e1",
+      "d6cc9527-82ae-6a4f-3ce1-9dcf078ed55d"
+    ]
+  ],
+  "oldSha256": "bf1d5342905ab1187149db787325419ec40f649343cb52f444429fce504746da",
+  "newSha256": "2362a9dadedd697f36410f46e146062cd5a2c25cfcf4b17c28237de7931ab569"
+}

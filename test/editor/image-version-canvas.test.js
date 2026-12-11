@@ -64,7 +64,7 @@ test('独立网页和 Codex 画布都打开指定界面的原图，可进入分�
   await page.click('#'+original.id);
   assert.equal(page.$('#image-version-detail').hidden,false);
   assert.match(page.$('#image-version-detail').querySelector('.image-version-dimensions').textContent,/30 × 20/);
-  await page.click('#image-version-edit-layers');
+  await page.click('#image-version-open-layered-node');
   assert.equal(page.$('#node-layer-editor').open,true);
   await page.waitFor(()=>page.$('#node-layer-add-text').disabled===false,'所选原图分层已打开');
   await page.click('#node-layer-return');
@@ -90,6 +90,33 @@ test('独立网页和 Codex 画布都打开指定界面的原图，可进入分�
   assert.equal(nodeEditor.location.searchParams.has('view'),false);
   assert.equal(nodeEditor.$('#'+original.id).getAttribute('aria-pressed'),'true');
  }
+});
+
+test('没有对比对象时也可从节点放大原图，滚轮缩放后关闭返回原入口',async t=>{
+ const {call,open,readImage}=await imageCanvasFixture(t);
+ const project=await call('/api/projects',{name:'单图预览工程',width:56,height:32});
+ const projectId=project.id,pageId=project.pages[0].id,png=solidPng(56,32);
+ await call('/api/projects/'+projectId+'/references',{pageId,name:'单图.png',role:'structure',png,canvasAction:'append'});
+ const page=await open({projectId,pageId});
+ const icon=await page.waitFor(()=>page.$('.image-version-node-preview'),'节点放大入口');
+ await page.click('#'+icon.id);
+ const dialog=page.$('#image-version-compare-dialog');
+ assert.equal(dialog.open,true);
+ assert.equal(page.$('#image-version-compare-title').textContent,'图版预览');
+ assert.equal(page.$('#image-version-compare-linked').hidden,true);
+ assert.equal(page.$('#image-version-compare-images').childElementCount,1);
+ const image=page.$('#image-version-compare-single-image');
+ assert.deepEqual(await readImage(image.src),Buffer.from(png,'base64'));
+ const viewport=page.$('#image-version-compare-single-viewport');
+ let scrolled=false;
+ viewport.onwheel({deltaY:-120,clientX:200,clientY:200,preventDefault(){scrolled=true;}});
+ assert.equal(scrolled,true);
+ assert.ok(!image.style.transform.endsWith('scale(1)'));
+ await page.click('#image-version-compare-fit');
+ assert.ok(image.style.transform.endsWith('scale(1)'));
+ await page.click('#image-version-compare-close');
+ assert.equal(dialog.open,false);
+ assert.equal(page.document.activeElement,icon);
 });
 
 
@@ -138,7 +165,8 @@ test('在空白画布设置一张图后可以审核原图节点',async t=>{
  let opened=false;
  const picker=page.$('#page-source-file');
  picker.click=()=>{opened=true;};
- await page.click('#image-version-set-source');
+ assert.equal(page.$('.canvas-page-actions').querySelector('#page-source-choose'),page.$('#page-source-choose'));
+ await page.click('#page-source-choose');
  assert.equal(opened,true);
  const png=solidPng(30,20);
  picker.files=[{name:'活动.png',size:png.length,png:png.toString('base64')}];

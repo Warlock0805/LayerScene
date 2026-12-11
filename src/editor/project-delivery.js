@@ -7,7 +7,7 @@ import {writeProgramDeliveryManifest,writeProgramDeliveryPage} from './batch-wor
 import {archivedProjectDeliveryReceipts} from './portable-project.js';
 import {imageVersionAdoption} from './image-version-layered.js';
 import {deliveryDigestPattern as digestPattern,deliveryFolders as folder,deliveryIdPattern as deliveryPattern,
- deliveryReceiptRoot,projectDeliveryId,validProjectDeliveryRecord} from './project-delivery-record.js';
+ deliveryReceiptRoot,projectDeliveryId,readProjectDeliveryRecord} from './project-delivery-record.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>sha(JSON.stringify(value));
@@ -127,13 +127,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
 
  const receiptRoot=id=>join(service.directory(id),deliveryReceiptRoot);
  const receiptPath=(id,deliveryId)=>join(receiptRoot(id),deliveryId+'.json');
- async function storedReceipt(id,deliveryId){
-  try{
-   const record=JSON.parse(await readFile(receiptPath(id,deliveryId),'utf8'));
-   if(!validProjectDeliveryRecord(record,deliveryId,id))throw error('交付回执的原工程、版次或清单摘要无效。');
-   return record;
-  }catch(cause){if(cause.code!=='ENOENT')throw cause;return null;}
- }
+ const storedReceipt=(id,deliveryId)=>readProjectDeliveryRecord(service,id,deliveryId);
  async function remember(result){
   const {projectId,deliveryId}=result;
   const path=receiptPath(projectId,deliveryId);

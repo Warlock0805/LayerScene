@@ -71,6 +71,7 @@ test('实际界面脚本提供图层删除和组件库恢复，输入框删除�
  const {service,p,root}=await fixture(t),{server}=await startTestServer(()=>createEditorServer({root,service}));
  t.after(()=>new Promise(r=>server.close(r)));
  const page=await openEditorPage({origin:`http://127.0.0.1:${server.address().port}`,projectId:p.id}),{$}=page;
+ await page.click('#canvas-edit-toggle');
  const image=p.pages[0].instances[0],versionId=image.versionId;
  await page.click(`.instance[data-id="${image.id}"]`);await page.click('#delete-layer');
  assert.equal(service.current(p.id).pages[0].instances.length,1);

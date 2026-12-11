@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-10",
+  "origin": "http://127.0.0.1:4325",
+  "projectId": "0c0a1753-56de-4bed-a327-b1fc5d3bb391",
+  "pageId": "4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+  "comparisonId": "eaf471b6-683c-4ffb-a968-42986e30fdb6",
+  "defaultEntry": {
+    "surface": "Codex 右侧",
+    "url": "http://127.0.0.1:4325/?canvas=5c0526b8-1c12-4b13-8f60-eb01b99e9039&projectId=0c0a1753-56de-4bed-a327-b1fc5d3bb391&pageId=4f6a19b2-8ee1-48b5-bf44-b4d7c0780eaf",
+    "afterReload": true,
+    "selectedView": "图版画布",
+    "projectStatus": "工程已打开。"
+  },
+  "external": {
+    "surface": "独立 Microsoft Edge 窗口",
+    "openedBy": "在独立浏览器打开",
+    "bothImagesLoaded": true,
+    "confirmedSameOrder": true,
+    "confirmedSameImageUrls": true,
+    "hostX": [
+      8,
+      798.5
+    ],
+    "externalX": [
+      8,
+      1285
+    ]
+  },
+  "sides": [
+    {
+      "position": "left",
+      "nodeId": "6e905980-7011-42f9-8422-cb71a1c94bc8",
+      "versionId": "be7a631f-b9b1-4c65-84f0-c0a4a5b68cac",
+      "width": 640,
+      "height": 360,
+      "sha256": "9a6f2fc47aead99e4b53dd613eafbdbc5aca5c3577d214aae47d4c5679fe3e2c"
+    },
+    {
+      "position": "right",
+      "nodeId": "e60eb966-1e3d-4b43-8531-b9186f9299dd",
+      "versionId": "65eb760e-93db-4e1d-8554-f9c981e12820",
+      "width": 640,
+      "height": 360,
+      "sha256": "0ed9e01ff211515adb77e6f50b847f979d7cb0697aec1fac96fc39934e9fadbf"
+    }
+  ],
+  "returnedToSidebar": {
+    "dialogOpen": false,
+    "selectedNodeId": "6e905980-7011-42f9-8422-cb71a1c94bc8",
+    "focusedControl": "image-version-compare-start",
+    "viewportBeforeAndAfter": "translate(10.5px, 98px) scale(1)",
+    "deliveryEntryVisible": true,
+    "adoptedVersionId": "cfb84245-375c-4c29-87c9-8f314324c13d",
+    "confirmationId": "f7fe2ffa-bf2f-4ad2-8e3c-90d870c6d7bf"
+  },
+  "integrationCommit": "1aca96cf1a67cd646be63082087d805b9ef12f87"
+}

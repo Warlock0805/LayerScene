@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,readFile,realpath,rename,rm} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {mkdir,mkdtemp,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -31,6 +32,135 @@ async function fixture(t){
  return {root,ok,opened,...await prepareImageVersionAdoption({ok,origin,directory:root})};
 }
 
+async function candidateFrom(f,parent,{queued=false}={}){
+ const route=f.route.replace('/image-version-canvas','/image-edits');
+ const source={nodeId:parent.id,versionId:parent.versionId};
+ const {sha256,width,height}=await f.ok(route+'/preview?'+new URLSearchParams(source));
+ const requestId=randomUUID(),attemptId=randomUUID(),request=route+'/'+requestId;
+ await f.ok(route,{...source,requestId,sha256,instructions:'生成节点删除回归用候选',callLimit:1});
+ if(queued)return request;
+ const resultPath=join(f.root,requestId+'.png');
+ await writeFile(resultPath,solidPng(width,height,80));
+ await f.ok(request+'/begin',{attemptId});
+ const {attempts}=await f.ok(request+'/sync',{attemptId,status:'completed',resultPath});
+ return (await f.ok(f.route)).nodes.find(node=>node.id===attempts[0].result.nodeId);
+}
+
+async function deleteNode(f,node,expected=200){
+ const target={nodeId:node.id,versionId:node.versionId},route=f.route+'/delete-node';
+ const {revision}=await f.ok(route+'?'+new URLSearchParams(target));
+ return f.ok(route,{...target,revision},expected);
+}
+
+test('删除独立历史原图后撤销重做，恢复同一节点和位置并保留原图文件',async t=>{
+ const f=await fixture(t),id=f.source.id,card='#image-version-node-'+id;
+ assert.match((await deleteNode(f,f.source,409)).error,/当前原图/);
+ await f.ok(f.route+'/layout',{nodeId:id,position:{x:240,y:90}});
+ await f.ok(f.projectPath+'/references',{pageId:f.pageId,name:'当前原图.png',role:'structure',
+  canvasAction:'replace',png:solidPng(80,60,50).toString('base64')});
+ const editor=await openEditorPage({origin:f.url.href});t.after(()=>editor.dispose());
+ await editor.click(card);
+ assert.equal(editor.$('#image-version-delete')?.textContent,'删除节点');
+ await editor.waitFor(()=>!editor.$('#image-version-delete').disabled);
+ await editor.click('#image-version-delete');
+ await editor.waitFor(()=>!editor.$(card));
+ let graph=await f.ok(f.route);
+ assert.ok(!graph.nodes.some(node=>node.id===id));
+ assert.deepEqual(await f.ok(f.source.preview.url),f.sourceBytes);
+ assert.deepEqual(graph.layout[id].position,{x:240,y:90});
+ const [undo,redo]=editor.$('#history-actions').querySelectorAll('button');
+ await undo.onclick();
+ await editor.waitFor(()=>editor.$(card));
+ graph=await f.ok(f.route);
+ assert.equal(graph.nodes.find(node=>node.id===id).versionId,f.source.versionId);
+ assert.deepEqual(graph.layout[id].position,{x:240,y:90});
+ await redo.onclick();
+ await editor.waitFor(()=>!editor.$(card));
+ assert.ok(!(await f.ok(f.route)).nodes.some(node=>node.id===id));
+ await editor.click('#save-button');
+ await f.ok(f.projectPath+'/open',{});
+ assert.ok(!(await f.ok(f.route)).nodes.some(node=>node.id===id));
+});
+
+test('分层稿和整图候选移除后按顺序撤销重做，分支及冻结输入保留',async t=>{
+ const f=await fixture(t),candidate=await candidateFrom(f,f.source);
+ const version=f.route+'/nodes/'+candidate.id+'/versions/'+candidate.versionId;
+ const {layout}=await f.ok(version+'/layers');
+ const {node:layered}=await f.ok(version+'/branch',{operationId:randomUUID(),layers:layout.layers});
+ const editor=await openEditorPage({origin:f.url.href});t.after(()=>editor.dispose());
+ const card=id=>'#image-version-node-'+id;
+ const [undo,redo]=editor.$('#history-actions').querySelectorAll('button');
+ await editor.click(card(candidate.id));
+ await editor.waitFor(()=>editor.$('#image-version-delete-reason').textContent.includes('后续分支'));
+ assert.equal(editor.$('#image-version-delete').disabled,true);
+ assert.match((await deleteNode(f,candidate,409)).error,/后续分支/);
+ for(const node of [layered,candidate]){
+  await editor.click(card(node.id));
+  await editor.waitFor(()=>editor.$('#image-version-delete')?.disabled===false);
+  await editor.click('#image-version-delete');
+  await editor.waitFor(()=>!editor.$(card(node.id)));
+ }
+ await undo.onclick();
+ await editor.waitFor(()=>editor.$(card(candidate.id)));
+ await undo.onclick();
+ await editor.waitFor(()=>editor.$(card(layered.id)));
+ const graph=await f.ok(f.route);
+ assert.deepEqual(graph.nodes.find(node=>node.id===layered.id).parent,layered.parent);
+ assert.deepEqual(graph.nodes.find(node=>node.id===candidate.id).parent,candidate.parent);
+ for(const node of [layered,candidate]){
+  await redo.onclick();
+  await editor.waitFor(()=>!editor.$(card(node.id)));
+ }
+ assert.deepEqual(await f.ok(layered.preview.layoutUrl).then(result=>result.layout.layers),layout.layers);
+});
+
+test('重做节点删除会拦截后来登记的原任务、后续分支和采用',async t=>{
+ const f=await fixture(t),candidate=await candidateFrom(f,f.source);
+ await deleteNode(f,candidate);
+ await f.ok(f.projectPath+'/undo',{});
+ const request=await candidateFrom(f,candidate,{queued:true});
+ assert.match((await f.ok(f.projectPath+'/redo',{},409)).error,/进行中或待核对/);
+ assert.match((await deleteNode(f,candidate,409)).error,/进行中或待核对/);
+ const attemptId=randomUUID(),resultPath=join(f.root,'续作.png');
+ await writeFile(resultPath,solidPng(80,60,95));
+ await f.ok(request+'/begin',{attemptId});
+ await f.ok(request+'/sync',{attemptId,status:'completed',resultPath});
+ assert.match((await f.ok(f.projectPath+'/redo',{},409)).error,/后续分支/);
+ await f.ok(f.route+'/nodes/'+candidate.id+'/versions/'+candidate.versionId+'/adopt',{});
+ assert.match((await f.ok(f.projectPath+'/redo',{},409)).error,/当前采用版/);
+ assert.match((await deleteNode(f,candidate,409)).error,/当前采用版/);
+ assert.ok((await f.ok(f.route)).nodes.some(node=>node.id===candidate.id));
+});
+
+test('再次生成已删除的同一分层还原稿，恢复原节点与版次并支持撤销重做',async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ const position={x:410,y:175};
+ await f.ok(f.route+'/layout',{nodeId:node.id,position});
+ const layers=(await f.ok(node.preview.layoutUrl)).layout.layers;
+ await deleteNode(f,node);
+ const route='/api/canvas/component-restoration';
+ const target={...f.target,nodeId:f.source.id,imageVersionId:f.source.versionId};
+ const {restoration}=await f.ok(route+'/state?'+new URLSearchParams(target));
+ const {revision}=await f.ok(f.projectPath);
+ const restored=await f.ok(route+'/generate-node',{...target,versionId:restoration.versionId,revision});
+ assert.equal(restored.nodeId,node.id);
+ async function checkVisible(){
+  const graph=await f.ok(f.route),matches=graph.nodes.filter(item=>item.id===node.id);
+  assert.equal(matches.length,1);
+  assert.equal(matches[0].versionId,node.versionId);
+  assert.deepEqual(matches[0].parent,node.parent);
+  assert.deepEqual(graph.layout[node.id].position,position);
+  assert.deepEqual((await f.ok(matches[0].preview.layoutUrl)).layout.layers,layers);
+ }
+ await checkVisible();
+ await f.ok(f.projectPath+'/undo',{});
+ assert.ok(!(await f.ok(f.route)).nodes.some(item=>item.id===node.id));
+ await f.ok(f.projectPath+'/redo',{});
+ await checkVisible();
+ const project=await f.ok(f.projectPath);
+ assert.equal(project.pages.find(page=>page.id===f.pageId).imageVersionCanvas.nodes.filter(item=>item.id===node.id).length,1);
+});
+
 test('浏览第二张原图后明确采用旧原图，组件观察仍呈现这次确认的源图与清单',async t=>{
  const f=await fixture(t);
  await f.ok(f.projectPath+'/references',{pageId:f.pageId,name:'新原图.png',role:'structure',
@@ -46,13 +176,94 @@ test('浏览第二张原图后明确采用旧原图，组件观察仍呈现这�
  assert.equal(graph.adoptedNodeId,f.source.id);
  assert.equal(graph.adoptedVersionId,f.source.versionId);
  await editor.click('#image-version-node-'+newId);
- assert.match(editor.$('#image-version-adoption-summary').textContent,/已采用.*签到/);
- await editor.click('#image-version-adopted-components');
+ assert.match(editor.$('#canvas-version').textContent,/已采用.*签到/);
+ assert.equal(editor.$('#canvas-current-action').hidden,true);
+ assert.equal(editor.$('#canvas-component-observations').hidden,true);
+ await editor.click('#image-version-locate-adopted');
+ assert.equal(editor.$('#image-version-node-'+f.source.id).getAttribute('aria-pressed'),'true');
+ await editor.click('#image-version-node-'+f.source.id);
+ await editor.click('#image-version-component-observation');
  assert.deepEqual(await f.ok(editor.$('#canvas-observation-image').getAttribute('src')),f.sourceBytes);
  assert.deepEqual(await f.ok(editor.$('#canvas-observation-download').href),Buffer.from(adoptionFixtureList));
  await editor.click('#canvas-observation-close');
- assert.equal(editor.$('#image-version-node-'+newId).getAttribute('aria-pressed'),'true');
- assert.equal(editor.document.activeElement.id,'image-version-adopted-components');
+ assert.equal(editor.$('#image-version-node-'+f.source.id).getAttribute('aria-pressed'),'true');
+ assert.equal(editor.document.activeElement.id,'image-version-component-observation');
+});
+
+test('图版详情按素材、冻结来源和采用版次显示可用动作',async t=>{
+ const f=await fixture(t);
+ async function open(){
+  const page=await openEditorPage({origin:f.url.href,previewPng:f.sourceBytes.toString('base64')});
+  t.after(()=>page.dispose());
+  return page;
+ }
+ let editor=await open();
+ const $=selector=>editor.$(selector),by=id=>'#image-version-'+id;
+ const card=node=>by('node-'+node.id);
+ const pick=async node=>{
+  await editor.click(card(node));
+  await editor.waitFor(()=>$('.image-version-picture-actions')?.hidden===false);
+ };
+ const directPictureAction=action=>assert.equal($(by(action)).parentElement,$('.image-version-picture-actions'));
+ await pick(f.source);
+ assert.equal($(by('adopt')).textContent,'采用这版');
+ assert.equal($(by('compare-start')),null);
+ assert.equal($(by('component-observation')).textContent,'组件观察');
+ assert.equal($(by('open-layered-node')).textContent,'以此图开始分层');
+ directPictureAction('open-layered-node');
+ directPictureAction('edit-whole');
+ directPictureAction('edit-region');
+ assert.equal($(by('read-legacy-request')),null);
+ await editor.click(by('adopt'));
+ assert.equal($(by('adopt')),null);
+ assert.equal($(by('detail-adoption')).textContent,'已采用');
+
+ const editPath=f.route.replace('/image-version-canvas','/image-edits');
+ const requestId=randomUUID(),attemptId=randomUUID(),task=editPath+'/'+requestId;
+ const original={nodeId:f.source.id,versionId:f.source.versionId};
+ const frozen=await f.ok(editPath+'/preview?'+new URLSearchParams(original));
+ await f.ok(editPath,{...original,requestId,sha256:frozen.sha256,instructions:'已登记的整图修改',callLimit:1});
+ const resultPath=join(f.root,'整图修改.png');
+ await writeFile(resultPath,solidPng(frozen.width,frozen.height,97));
+ await f.ok(task+'/begin',{attemptId});
+ const {attempts}=await f.ok(task+'/sync',{attemptId,status:'completed',resultPath});
+ const candidate=(await f.ok(f.route)).nodes.find(node=>node.id===attempts[0].result.nodeId);
+ const {node:layered}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ editor=await open();
+ await pick(candidate);
+ assert.equal($(by('adopt')).textContent,'采用这版');
+ assert.equal($(by('component-observation')).textContent,'组件观察');
+ assert.equal($(by('compare-start')).hidden,false);
+ directPictureAction('open-layered-node');
+ directPictureAction('edit-whole');
+ directPictureAction('edit-region');
+ assert.equal($(by('edit-origin')).querySelector('a').textContent,'查看原请求');
+ assert.ok($('.image-version-node-records').contains($(by('edit-origin'))));
+ assert.equal($(by('read-legacy-request')),null);
+
+ await pick(layered);
+ assert.equal($(by('open-layered-node')).textContent,'编辑此节点分层');
+ directPictureAction('edit-whole');
+ directPictureAction('edit-region');
+ await editor.waitFor(()=>$(by('component-observation'))?.textContent==='查看源图组件');
+ assert.ok($('.image-version-node-records').contains($(by('component-observation'))));
+ await editor.click(by('component-observation'));
+ assert.deepEqual(await f.ok($('#canvas-observation-image').getAttribute('src')),f.sourceBytes);
+ await editor.click('#canvas-observation-close');
+ assert.equal($(by('adopt')).textContent,'采用这版');
+ await editor.click(by('adopt'));
+ assert.equal($(by('adopt')),null);
+ const layerPath=f.route+'/nodes/'+layered.id+'/versions/'+layered.versionId;
+ const {layout}=await f.ok(layerPath+'/layers');
+ await f.ok(layerPath+'/save',{operationId:randomUUID(),layers:layout.layers});
+ editor=await open();
+ await pick(layered);
+ assert.equal($(by('detail-adoption')).textContent,'已采用较早保存版');
+ assert.equal($(by('adopt')).textContent,'采用当前保存版');
+ $('.image-version-large').onerror();
+ assert.equal($('.image-version-picture-actions').hidden,true);
+ assert.equal($(by('open-layered-node')).hidden,false);
+ assert.equal($(by('image-error')).hidden,false);
 });
 
 
@@ -61,16 +272,43 @@ test('采用分层保存版后用同一版完成三画幅确认，并消费正�
  const {assets:[savedAsset]}=await f.ok(node.preview.layoutUrl);
  const pixels=await f.ok(savedAsset.url);
  assert.deepEqual([savedAsset.width,savedAsset.height],[30,22]);
- const editor=await openEditorPage({origin:f.url.href});t.after(()=>editor.dispose());
+ async function open(){
+  const editor=await openEditorPage({origin:f.url.href});
+  t.after(()=>editor.dispose());
+  return editor;
+ }
+ let editor=await open();
  await editor.click('#image-version-node-'+node.id);
+ const nodePath=node.preview.layoutUrl.replace(/\/layers$/,'');
+ await f.ok(nodePath+'/component-list-folder',{},409);
  await editor.click('#image-version-adopt');
- assert.match(editor.$('#image-version-adoption-summary').textContent,new RegExp(node.versionId.slice(0,8)));
- assert.deepEqual(await f.ok(editor.$('#image-version-adopted-list').href),Buffer.from(adoptionFixtureList));
- await editor.click('#image-version-adaptation');
- assert.equal(editor.$('#project-adaptation').hidden,false);
+ assert.match(editor.$('#canvas-version').textContent,new RegExp(node.versionId.slice(0,8)));
+ assert.ok(!editor.$('.canvas-next-step').contains(editor.$('#canvas-stage')));
+ assert.ok(editor.$('#image-version-canvas-open').hidden);
+ assert.ok(editor.$('.canvas-next-step').contains(editor.$('#image-version-zoom-in')));
+ assert.ok(editor.$('.canvas-page-actions').contains(editor.$('#image-version-adopted-list')));
+ assert.deepEqual(await f.ok(nodePath+'/component-list'),Buffer.from(adoptionFixtureList));
+ assert.equal(editor.$('#image-version-adopted-list').tagName,'BUTTON');
+ await editor.click('#image-version-adopted-list');
+ assert.deepEqual(f.opened,[f.root]);
+ const listPath=join(f.root,'签到(组件列表).md'),offline=listPath+'.offline';
+ await rename(listPath,offline);
+ try{
+  await editor.click('#image-version-adopted-list');
+  assert.equal(f.opened.at(-1),join(f.root,'projects',f.projectId,'image-version-canvas','evidence'));
+  assert.match(editor.$('#notice').textContent,/工程内的清单存档/);
+ }finally{await rename(offline,listPath);}
+ assert.equal(editor.$('#canvas-project-delivery-actions').hidden,true);
+ assert.equal(editor.$('#project-delivery-open').hidden,false);
+ assert.equal(editor.$('#project-adaptation-button').hidden,true);
+ assert.equal(editor.$('#canvas-current-action').hidden,true);
+ await editor.click('#canvas-adaptation-recheck');
+ assert.equal(editor.$('#project-adaptation').open,true);
+ assert.equal(editor.$('#project-adaptation').getAttribute('aria-labelledby'),'project-adaptation-title');
+ assert.equal(editor.$('#project-restoration-confirm').textContent,'确认这版的屏幕适配');
  assert.equal(editor.$('#project-restoration-version').value,node.versionId);
- await editor.click('#project-adaptation-back');
- assert.equal(editor.document.activeElement.id,'image-version-adaptation');
+ await editor.click('#project-adaptation-close');
+ assert.equal(editor.document.activeElement.id,'canvas-adaptation-recheck');
  assert.equal(editor.$('#image-version-node-'+node.id).getAttribute('aria-pressed'),'true');
  const delivery=f.projectPath+'/delivery',restoration=f.projectPath+'/pages/'+f.pageId+'/restoration';
  const pending=await f.ok(delivery);
@@ -81,8 +319,16 @@ test('采用分层保存版后用同一版完成三画幅确认，并消费正�
  assert.equal(ready.status,'confirmed');
  assert.deepEqual(ready.artIssues,[]);
  const directory=join(f.root,'双包');await mkdir(directory);
- await editor.click('#image-version-delivery');
+ editor=await open();
+ await editor.waitFor(()=>!editor.$('#canvas-project-delivery-actions').hidden);
+ assert.equal(editor.$('#canvas-adaptation-recheck').hidden,false);
+ assert.equal(editor.$('#canvas-current-action').hidden,true);
+ assert.equal(editor.$('#image-version-delivery'),null);
+ assert.equal(editor.$('#image-version-delivery-receipts'),null);
+ assert.equal(editor.$('#project-delivery-open').hidden,true);
+ await editor.click('#canvas-project-delivery-action');
  assert.equal(editor.$('#project-delivery').open,true);
+ assert.equal(editor.$('#project-delivery-submit').textContent,'生成美术包和程序包');
  assert.match(editor.$('#project-delivery-pages').children[0].children[0].children[1].textContent,
   new RegExp(node.versionId));
  const location=editor.$('#project-delivery-directory');
@@ -91,7 +337,26 @@ test('采用分层保存版后用同一版完成三画幅确认，并消费正�
  await editor.click('#project-delivery-submit');
  assert.match(editor.$('#project-delivery-status').textContent,/正式双包已生成/);
  await editor.click('#project-delivery-close');
- assert.equal(editor.document.activeElement.id,'image-version-delivery');
+ assert.equal(editor.document.activeElement.id,'canvas-project-delivery-action');
+ await editor.click('#canvas-version-more');
+ await editor.click('#canvas-version-delivery');
+ await editor.waitFor(()=>!editor.$('#canvas-version-locate-node').hidden);
+ assert.equal(editor.$('#canvas-version-locate-node').tagName,'BUTTON');
+ const receiptRead=editor.delayNextResponse({path:delivery+'/receipts?pageId='+f.pageId,method:'GET'});
+ const openReceipt=editor.click('#canvas-delivery-receipts');
+ await receiptRead.arrived;
+ // 上一次关闭对话框的事件可能在回执打开后才到达。
+ editor.$('#project-delivery').onclose();
+ receiptRead.release();
+ await openReceipt;
+ assert.match(editor.$('#project-delivery-status').textContent,/已读取当前界面的交付回执/);
+ assert.equal(editor.$('#project-delivery-close').getAttribute('aria-label'),'关闭交付回执');
+ await editor.click('#project-delivery-close');
+ assert.equal(editor.$('#canvas-version-list').open,true);
+ assert.equal(editor.document.activeElement.id,'canvas-delivery-receipts');
+ await editor.click('#canvas-version-locate-node');
+ assert.equal(editor.$('#image-version-node-'+node.id).getAttribute('aria-pressed'),'true');
+ assert.equal(editor.$('#image-version-detail').hidden,false);
  const {receipts:[sent]}=await f.ok(delivery+'/receipts?pageId='+f.pageId);
  assert.equal(sent.formal,true);
  assert.equal(sent.planDigest,planDigest);
@@ -115,6 +380,9 @@ test('采用分层保存版后用同一版完成三画幅确认，并消费正�
  assert.deepEqual(await readFile(join(sent.program.directory,dirname(programPage.layout.path),layout.layers[0].asset)),pixels);
  const adaptation=await read(sent.program.directory,programPage.adaptation.path);
  assert.equal(adaptation.viewports.length,3);
+ await f.ok(f.route+'/nodes/'+f.source.id+'/versions/'+f.source.versionId+'/adopt',{});
+ assert.equal((await f.ok(f.route)).adoptedNodeId,f.source.id);
+ assert.match((await deleteNode(f,node,409)).error,/已用于正式交付/);
 });
 
 async function confirmRestoration(f,route,versionId,tone=91){
@@ -172,14 +440,18 @@ test('普通保存及另存保留历次交付，恢复副本可查看两版原�
  assert.equal((await f.ok(restoration+'/versions/'+node.versionId)).layout.layers.at(-1).content,'每日签到');
  assert.equal((await f.ok(restoration+'/versions/'+newest.versionId)).layout.layers.at(-1).content,'新版签到奖励');
  await editor.click('#image-version-node-'+fork.id);
- await editor.click('#image-version-delivery-receipts');
+ await editor.advanceTimers(1500);
+ await editor.click('#canvas-version-more');
+ await editor.click('#canvas-version-delivery');
+ await editor.waitFor(()=>!editor.$('#canvas-delivery-receipts').hidden);
+ await editor.click('#canvas-delivery-receipts');
  const results=editor.$('#project-delivery-result').children;
  assert.equal(results.length,2);
  const oldArticle=results.find(item=>item.children[0].textContent.includes(original.deliveryId));
  for(const button of oldArticle.querySelector('.delivery-package-actions').children.slice(0,2))await button.onclick();
  assert.deepEqual(f.opened,[original.art.directory,original.program.directory]);
  await editor.click('#project-delivery-close');
- assert.equal(editor.document.activeElement.id,'image-version-delivery-receipts');
+ assert.equal(editor.document.activeElement.id,'canvas-delivery-receipts');
  const old=await f.ok(delivery+'/receipts/'+original.deliveryId);
  assert.deepEqual(old.pages,original.pages);
  for(const key of ['art','program'])assert.equal(old[key].sha256,original[key].sha256);

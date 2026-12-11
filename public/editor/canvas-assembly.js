@@ -1,12 +1,13 @@
 const canvasAssemblyDragType='application/x-layerscene-component';
 
-export function initCanvasAssembly({api,stage,getRevision,getZoom,fit,withEdit,onApplied}){
+export function initCanvasAssembly({api,stage,getRevision,getZoom,fit,withEdit,onApplied,onAvailable}){
  const get=id=>document.getElementById(id),tools=get('canvas-assembly-tools'),message=get('canvas-assembly-status');
  const previewButton=get('canvas-assembly-preview'),applyButton=get('canvas-assembly-apply'),cancelButton=get('canvas-assembly-cancel');
  let scope,available=new Map(),selected=new Map(),preview,manual,retry,busy=false;
  const key=value=>value.requestId+value.artifactId;
  function sync(){
   tools.hidden=!scope||!available.size;
+  onAvailable?.(!tools.hidden);
   previewButton.disabled=busy||!!retry||!selected.size;
   applyButton.hidden=!preview?.value.entries.length&&!retry;applyButton.disabled=busy||(!retry&&!!preview?.missingImage);
   applyButton.textContent=retry?'重试本次采用':'采用预览布局';

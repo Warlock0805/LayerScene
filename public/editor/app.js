@@ -9,7 +9,6 @@ import { initProjectRestorationReview } from './project-restoration-review.js';
 import { initProjectDelivery } from './project-delivery.js';
 import { initProjectStyleSample } from './project-style-sample.js';
 import { initProjectScreenReview, screenVersionName } from './project-screen-review.js';
-import { initCanvasComponentBatches } from './canvas-component-batches.js';
 import { initDataLocationSettings } from './data-location-settings.js';
 import { initProductionExperience } from './production-experience.js';
 import { analysisFeedback, analysisResultIssue } from './analysis-feedback.js';
@@ -53,7 +52,6 @@ import { readEditorPng, readPngBase64 } from './scoped-references.js';
 import { createWorkspaceNavigation } from './workspace-navigation.js';
 import { canvasObservationParams,initCanvasComponentObservation,renderComponentObservation } from './canvas-component-observation.js';
 import { initCanvasAssembly } from './canvas-assembly.js';
-import { initCanvasSkillResults } from './canvas-skill-results.js';
 const $=selector=>document.querySelector(selector);
 const token=$('meta[name="editor-token"]').content;
 const entryAddress=new URL(location.href);
@@ -529,8 +527,36 @@ const canvasExportOptions={
  },
  onSaved(projectId,revision){if(project?.id===projectId&&project.revision===revision)markDirty(false);},
 };
+function canvasTool(file,initialize,options){
+ let controller,loading,attempt=0;
+ async function open(...args){
+  const id=project?.id,page=currentPage()?.id;
+  const current=()=>args[0]===id&&project?.id===id&&currentPage()?.id===page&&!$('#editor').hidden;
+  if(!controller){
+   try{
+    const url=attempt?file+'?retry='+attempt:file;
+    loading??=import(url).then(module=>module[initialize](options));
+    controller=await loading;
+   }catch{
+    loading=null;attempt++;
+    if(!current())return;
+    notice('工具加载失败，请检查本地服务后重试。','error');
+    const retry=document.createElement('button');
+    retry.textContent='重试';
+    retry.onclick=()=>current()&&open(...args);
+    $('#notice').append(retry);
+    return;
+   }
+  }
+  if(current()){
+   if(attempt){$('#notice').hidden=true;attempt=0;}
+   return controller.open(...args);
+  }
+ }
+ return {open};
+}
 const canvasComponentBatchesButton=$('#canvas-component-batches-button');
-const canvasComponentBatches=initCanvasComponentBatches({address:workspaceAddress,api:rawApi,
+const canvasComponentBatches=canvasTool('./canvas-component-batches.js','initCanvasComponentBatches',{address:workspaceAddress,api:rawApi,
  ...canvasExportOptions,
  async applyLayout(action){
   if(pending||dragging||inlineEditor||candidatePreview)
@@ -583,7 +609,7 @@ materialsHome.searchParams.set('canvas',workspaceAddress.searchParams.get('canva
 materialsHome.hash='materials';homeMaterials.href=materialsHome.href;
 homeMaterials.onclick=event=>{if(canvasBatchOverview){event?.preventDefault();canvasBatchOverview.openSource(undefined,undefined,'',undefined,materialPurpose());}};
 const canvasSkillResultsButton=$('#canvas-skill-results-button');
-const canvasSkillResults=initCanvasSkillResults({address:workspaceAddress,api:rawApi,
+const canvasSkillResults=canvasTool('./canvas-skill-results.js','initCanvasSkillResults',{address:workspaceAddress,api:rawApi,
  onPreview:(load,onClose)=>showCanvasFilePreview(load,undefined,onClose),canOpenPage:leave,
  async readText(path){
   const response=await fetch(path,{headers:{'X-LayerScene-Token':token}});
@@ -1020,7 +1046,7 @@ function showProject(p,pageId,sourceProjectId){
  $('#project-title').title=p.name;
  closePageRename();
  if(!canvasAddress)positionStorage.setItem('layerscene-last-project',p.id);
- projectDelivery.resetPage();projectDeliveryState=null;
+ projectDelivery.resetPage();projectDeliveryState=null;canvasTaskRead=null;
  markDirty(!!p.editorDirty);restorePageSelection({opening:true});render();requestAnimationFrame(restorePageView);
  void projectScreenReview.restore();
  void conversations?.resume(p.id);
@@ -1241,6 +1267,7 @@ function refreshPageProgress(){
  for(const button of $('#page-list').children){const page=project.pages.find(page=>page.id===button.dataset.pageId);if(page)paintPageListEntry(button,page);}
  projectScreenReview.refreshFilter();
 }
+let recheckCanvas=false;
 async function pollPlanningProgress(){
  const id=project?.id;
  const active=[...(project?.visualDrafts?.requests??[]),...(project?.referencePlanning?.requests??[]),...(project?.componentGeneration?.tasks??[]).map(t=>t.request)].some(r=>r?.executionContract&&!['completed','failed','closed'].includes(r.status));
@@ -1249,8 +1276,10 @@ async function pollPlanningProgress(){
    const lastReceipt=p=>p?.visualDrafts?.screenReviews?.findLast(receipt=>receipt.action==='adopt');
    const route='/api/projects/'+id;
    const knownReceiptId=lastReceipt(project)?.id??null;
-   const adoptionChanged=!active&&(await rawApi(route+'/screen-review?latestAdoption=1')).receiptId!==knownReceiptId;
-   if(project?.id===id&&(active||adoptionChanged)){
+   const scope=currentPage().id,changes=await rawApi(route+'/canvas-updates');
+   if(project?.id!==id||currentPage()?.id!==scope||$('#editor').hidden)return;
+   if(recheckCanvas||changes.receiptIndex!==projectDeliveryState?.receiptIndex)void refreshProjectDelivery(recheckCanvas,true);
+   if(active||recheckCanvas||changes.revision>project.revision||changes.receiptId!==knownReceiptId){
     const updated=await rawApi(route);
     if(project?.id===id&&!$('#editor').hidden&&updated.revision>=project.revision){
      const pageId=currentPage()?.id,view=canvasVersionView;
@@ -1261,14 +1290,15 @@ async function pollPlanningProgress(){
      acceptProject(updated);
     }
    }
+   recheckCanvas=false;
   }
- }catch{}
- if(project?.id===id&&id&&!$('#editor').hidden){
-  refreshCanvasTaskStatus(currentPage(),{poll:true});
-  void refreshProjectDelivery(false,true);
+ }catch{recheckCanvas=true;}
+ finally{
+  if(project?.id===id&&id&&!$('#editor').hidden)refreshCanvasTaskStatus(currentPage(),{poll:true});
+  void canvasObservation?.poll();
+  const editing=project?.visualDrafts?.imageVersionEdits?.some(task=>task.status==='queued'||task.status==='running');
+  setTimeout(pollPlanningProgress,active||editing||canvasTaskRead?.active||recheckCanvas?1500:2400);
  }
- void canvasObservation?.poll();
- setTimeout(pollPlanningProgress,1500);
 }
 setTimeout(pollPlanningProgress,1500);
 $('#page-sort').onchange=()=>{
@@ -3170,9 +3200,11 @@ layerMaterialVersions.onclick=()=>{
 };
 $('#reference-button').onclick=()=>openComponentScope('analysis');
 run(async()=>{
- await list();
  if(canvasAddress||entryAddress.searchParams.has('projectId')){
-  const {projectId,pageId,resume,previewId,batchId,restyleBatchId,componentBatchId,skillResultsId,deliveryReceipt}=canvasOpenTarget(entryAddress);
+  let target;
+  try{target=canvasOpenTarget(entryAddress);}
+  catch(error){await list();throw error;}
+  const {projectId,pageId,resume,previewId,batchId,restyleBatchId,componentBatchId,skillResultsId,deliveryReceipt}=target;
   if(projectId){
    try{await open(projectId,pageId);}
    catch(error){
@@ -3180,6 +3212,7 @@ run(async()=>{
     notice(`画布未能打开指定工程：${error.message}`,'error');
    }
   }else if(resume)updateCanvasAddress();
+  if($('#editor').hidden)await list();
   if(comparisonId&&project?.id===projectId&&currentPage()?.id===pageId)
    return imageVersionCompare.resume(comparisonId,{projectId,pageId});
   if(deliveryReceipt)return;
@@ -3196,7 +3229,8 @@ run(async()=>{
   return;
  }
  const id=positionStorage.getItem('layerscene-last-project');
- if(id){try{await open(id);}catch(error){notice(`上次工程未能打开：${error.message}。可从工程列表重新选择。`,'error');}}
+ if(id){try{await open(id);return;}catch(error){notice(`上次工程未能打开：${error.message}。可从工程列表重新选择。`,'error');}}
+ await list();
 }).then(()=>{
  const deliveryId=workspaceAddress.searchParams.get('deliveryReceipt');
  if(deliveryId&&project?.id===workspaceAddress.searchParams.get('projectId')&&currentPage()?.id===workspaceAddress.searchParams.get('pageId'))

@@ -157,9 +157,10 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   if(context!==active)return;
   active.reading=false;
   if(refresh)active.ready=readiness.status==='fulfilled'&&!!readiness.value&&formal(readiness.value);
-  const previousReceipts=active.receipts,previousFormal=active.formalPages;
+  const previousIndex=active.receiptIndex,previousReceipts=active.receipts,previousFormal=active.formalPages;
   if(history.status==='fulfilled'){
-   const {receipts}=history.value;
+   const {receipts,receiptIndex}=history.value;
+   active.receiptIndex=receiptIndex;
    active.receipts=receipts.length>0;
    active.formalPages=receipts.filter(receipt=>receipt.formal).map(receipt=>({
     ...receipt.pages.find(scope=>scope.itemId===page.id),deliveryId:receipt.deliveryId,createdAt:receipt.createdAt,
@@ -169,7 +170,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   }
   const formalChanged=active.formalPages?.length!==previousFormal?.length||
    active.formalPages?.some((scope,i)=>scope.deliveryId!==previousFormal[i].deliveryId||scope.archived!==previousFormal[i].archived);
-  if(refresh||active.receipts!==previousReceipts||formalChanged)notify(active);
+  if(refresh||active.receiptIndex!==previousIndex||active.receipts!==previousReceipts||formalChanged)notify(active);
  }
  refresh.onclick=()=>load();
  mode.onchange=()=>{

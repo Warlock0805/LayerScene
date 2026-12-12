@@ -1285,7 +1285,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   }
   const imageComparisons=createImageVersionComparisons({service,layeredImageVersions,openBrowser:openComparisonBrowser});
   const server=createServer(async(req,res)=>{
-    const send=(status,body,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end(type.startsWith('application/json')?JSON.stringify(body):body);};
+    const send=(status,body,type='application/json; charset=utf-8')=>{
+      const headers={'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
+      if(status===200&&req.method==='GET'&&/^\/[\w-]+\.(?:js|css)$/.test(req.url.split('?')[0])&&
+        (type.startsWith('text/javascript')||type.startsWith('text/css'))){
+        headers['Cache-Control']='private, no-cache';
+        headers.ETag='"'+createHash('sha256').update(body).digest('hex')+'"';
+        if(req.headers['if-none-match']===headers.ETag){res.writeHead(304,headers);return res.end();}
+      }
+      res.writeHead(status,headers);res.end(type.startsWith('application/json')?JSON.stringify(body):body);
+    };
     let releaseMutation;
     try {
       const host=`127.0.0.1:${server.address().port}`;
@@ -1971,6 +1980,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(projectSample){
         if(req.method==='GET')return send(200,await projectStyleSample.read(projectSample[1],url.searchParams.get('pageId')));
         if(req.method==='POST')return send(200,await projectStyleSample.create(projectSample[1],body));
+      }
+      const updates=url.pathname.match(/^\/api\/projects\/([^/]+)\/canvas-updates$/);
+      if(updates&&req.method==='GET'){
+        const id=updates[1],project=service.current(id);
+        return send(200,{revision:project.revision,receiptIndex:await projectDelivery.receiptIndex(id),
+          ...await projectScreenReview.latestAdoption(id)});
       }
       const screenReview=url.pathname.match(/^\/api\/projects\/([^/]+)\/screen-review$/);
       if(screenReview){

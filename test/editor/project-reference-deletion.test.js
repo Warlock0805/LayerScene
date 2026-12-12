@@ -638,7 +638,15 @@ test('永久删除受阻保持待清除入口，可在原范围重试且同一�
 test('工程文件位置与名称分别显示，勾选只清理档案身份属于本工程的备份',async t=>{
  const f=await fixture(t),base='/api/projects/'+f.p.id,{retainLocalBackup}=await import('../../src/editor/local-folders.js');
  const other=await f.service.create({name:f.p.name,width:512,height:512});
+ const external=await mkdtemp(join(tmpdir(),'ls-source-and-copy-'));
+ t.after(()=>rm(external,{recursive:true,force:true}));
+ const filePath=join(external,'外部原图.png'),copy=join(external,'独立备份.json');
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ await writeFile(filePath,png);
+ const imported=await f.call('/api/canvas/single-image',{projectId:f.p.id,filePath,operationId:'00000000-0000-0000-0000-000000000024'});
+ assert.equal(imported.status,200,JSON.stringify(imported.value));
  const owned=await f.service.backupProject(f.p.id),foreign=await f.service.backupProject(other.id);
+ await writeFile(copy,JSON.stringify(owned));
  const ownedPath=await retainLocalBackup(f.root,owned),foreignPath=await retainLocalBackup(f.root,foreign);
  const renamed=join(f.root,'.backups','renamed-backup.json');await (await import('node:fs/promises')).rename(ownedPath,renamed);
  await writeFile(join(f.root,'.backups','unidentified.json'),'{invalid');
@@ -649,6 +657,8 @@ test('工程文件位置与名称分别显示，勾选只清理档案身份属�
  page.$('#project-delete-backups').checked=true;await page.click('#project-delete-cancel');assert.deepEqual(JSON.parse(await readFile(renamed,'utf8')),owned);
  await page.click('#purge-project-'+f.p.id);assert.equal(page.$('#project-delete-backups').checked,false);page.$('#project-delete-backups').checked=true;await page.click('#project-delete-apply');
  await assert.rejects(readFile(renamed),e=>e.code==='ENOENT');assert.deepEqual(JSON.parse(await readFile(foreignPath,'utf8')),foreign);assert.equal(await readFile(join(f.root,'.backups','unidentified.json'),'utf8'),'{invalid');
+ assert.deepEqual(await readFile(filePath),png);
+ assert.equal(await readFile(copy,'utf8'),JSON.stringify(owned));
  assert.match(page.$('#notice').textContent,/已清理 1 份关联备份/);assert.match(page.$('#notice').textContent,/无法确认归属/);
  const receipt=JSON.parse(await readFile(join(f.root,'.purged-projects',f.p.id+'.json'),'utf8'));
  assert.equal((await f.call(base+'/purge-project',receipt.input)).value.backupsDeleted,1);

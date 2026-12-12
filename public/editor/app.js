@@ -584,7 +584,7 @@ const canvasSkillResults=initCanvasSkillResults({address:workspaceAddress,api:ra
  },
  async onPage(target){
   await open(target.projectId,target.pageId);
-  if(target.candidateId)$('#canvas-restyle').open=true;
+  if(target.candidateId){$('#project-more').open=true;$('#canvas-restyle').open=true;}
   else await canvasObservation.openAt(target.sourceVersionId,target.revisionId);
  }});
 canvasSkillResultsButton.onclick=()=>canvasSkillResults.open(project.id);

@@ -153,7 +153,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    !q.checkPendingPages&&!q.error&&!q.sendingId&&!members.some(m=>isActive(m)||m.status==='unknown'&&!m.canRetry);
   return {retries,checks,issues,continueQueue};
  }
- function management(id,drafts){
+ function management(id,drafts,{includeMembers=false}={}){
   return {reviews:all(id).flatMap(b=>b.reviews.map(r=>{
    const members=r.members.map(m=>memberState(id,m,r)),draft=drafts.find(d=>matchesDraft(d,b.batchId,r.id));
    const paused=!!r.dispatchQueue?.pausedAt,plan=recoveryPlan(id,r,drafts,members),recovery={retry:plan.retries.length,checks:plan.checks.length,paused,
@@ -175,7 +175,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
     unknown||r.dispatchQueue?.error||r.dispatchQueue?.interruption?'needs-attention':active?'running':
     plan.checks.length||plan.retries.length||!scheduled&&(plan.issues.length||waiting&&reason)?'needs-attention':
     !r.confirmedAt?'unconfirmed':scheduled?'scheduled':members.some(m=>m.status==='awaiting-base')?'needs-attention':waiting?'ready':failed||r.canvasOperationId&&placed<members.length?'needs-attention':'completed';
-   return {id:r.id,batchId:b.batchId,createdAt:r.createdAt,phase:r.phase,quick:!!r.canvasOperationId,status,canCancel:canCancel(r,members),
+   return {...(includeMembers?{members}:{}),id:r.id,batchId:b.batchId,createdAt:r.createdAt,phase:r.phase,quick:!!r.canvasOperationId,status,canCancel:canCancel(r,members),
     canPause:!!r.dispatchQueue&&!paused&&canCancel(r,members)&&!superseded(id,r)&&!r.adoption,recovery,
     counts:{total:members.length,active,placed,waiting,results,failed},plannedCount:r.plannedItemIds.length,totalMaxCalls:r.totalMaxCalls,
     callsUsed:members.reduce((total,m)=>total+(m.callsUsed??0),0),...(reason&&(waiting||r.dispatchQueue?.error||styleStatus==='blocked')&&!r.cancelledAt?{reason}:{})};

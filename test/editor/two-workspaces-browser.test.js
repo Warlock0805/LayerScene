@@ -514,6 +514,49 @@ test('真实浏览器连续导入独立图层并原位更换原图，保存重�
  assert.deepEqual(await geometry(`${layer}:last-child`),[0,0,420,360]);
 });
 
+test('风格管理从顶部进入样图，逐层退出后返回原焦点',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-style-manager-')),service=new ProjectService(join(root,'projects'));
+ const project=await service.create({name:'风格样图工程',width:800,height:600});
+ await service.createPage(project.id,{operationId:'second-page',name:'另一界面',width:800,height:600});
+ const {server,origin}=await startTestServer(()=>createEditorServer({service}));
+ let browser;
+ t.after(async()=>{await browser?.close();await delay(500);server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ const press=async id=>{
+  const point=await browser.evaluate(`(()=>{
+   const button=document.getElementById('${id}');
+   const box=button.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2;
+   return !button.disabled&&button===document.elementFromPoint(x,y)?{x,y}:null;
+  })()`);
+  assert.ok(point,id+' 应在当前窗口可点击');
+  for(const type of ['mousePressed','mouseReleased'])await browser.call('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+ };
+ const escape=async()=>{for(const type of ['rawKeyDown','keyUp'])await browser.call('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});};
+ await browser.call('Page.navigate',{url:origin+'/?'+new URLSearchParams({canvas:'00000000-0000-0000-0000-000000000001',projectId:project.id,pageId:project.pages[0].id})});
+ await browser.wait('document.querySelector("#project-title")?.textContent==="风格样图工程"');
+ await browser.wait('!document.querySelector("#style-button").disabled');
+
+ for(const width of [1280,360]){
+  await browser.call('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});
+  await press('style-button');
+  await browser.wait('document.querySelector("#style-management:modal")?.clientWidth===innerWidth && document.querySelector("#style-management").clientHeight===innerHeight');
+  await press('project-style-sample-open');
+  await browser.wait('document.querySelector("#project-style-sample:modal")?.innerText.includes("设置原图")');
+  await escape();
+  await browser.wait('document.querySelector("#style-management:modal") && document.activeElement.id==="project-style-sample-open"');
+  await press('style-tab-library');
+  await browser.wait('!document.querySelector("#saved-style-manage").disabled');
+  await press('saved-style-manage');
+  await browser.wait('!document.querySelector("#global-style-library").hidden && !document.querySelector("#global-style-select").disabled');
+  await browser.evaluate('document.querySelector("#style-back").focus()');
+  assert.equal(await browser.evaluate('document.querySelector("#global-style-library").contains(document.activeElement)'),true,'管理风格时键盘焦点不能落到底层退出按钮');
+  await escape();
+  await browser.wait('document.activeElement.id==="saved-style-manage"');
+  await escape();
+  await browser.wait('!document.querySelector("#style-management:modal") && document.activeElement.id==="style-button"');
+ }
+});
+
 test('真实浏览器可从生图结果保存风格、调整预览区及删除和恢复创作图片',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-preview-height-browser-')),data=join(root,'projects'),service=new ProjectService(data);
  const project=await service.create({name:'版本预览与画布',width:720,height:1280});let browser,envelope;

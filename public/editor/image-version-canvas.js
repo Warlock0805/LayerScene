@@ -388,7 +388,8 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   const recordPanel=imageVersionElement('section','image-version-detail-record-panel');
   const records=imageVersionElement('div','image-version-node-records');
   recordPanel.append(imageVersionElement('h3',null,'来源与任务'),records);
-  details.append(actionContainer,editor,recordPanel);
+  // 节点操作会异步增减，保持改图底图在操作区上方以稳定选区坐标。
+  details.append(editor,actionContainer,recordPanel);
   const parent=graph.nodes.find(item=>item.id===node.parent?.nodeId);
   if(node.kind!=='original'){
    const source=imageVersionElement('p','image-version-direct-source',parent?'直接来源 · '+parent.name:node.parent?'直接来源':'来源待核对');

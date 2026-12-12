@@ -64,6 +64,44 @@ async function wheelZoom(browser,side){
  await browser.call('Input.dispatchMouseEvent',{type:'mouseWheel',x,y,deltaX:0,deltaY:-120});
 }
 
+async function escape(browser){
+ const key={code:'Escape',key:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27};
+ await browser.call('Input.dispatchKeyEvent',{type:'rawKeyDown',...key});
+ await browser.call('Input.dispatchKeyEvent',{type:'keyUp',...key});
+}
+
+async function drag(browser,x,y){
+ const mouse=event=>browser.call('Input.dispatchMouseEvent',{button:'left',buttons:1,...event});
+ await mouse({type:'mousePressed',x,y,clickCount:1});
+ await mouse({type:'mouseMoved',x:x+40,y:y+20});
+ await mouse({type:'mouseReleased',x:x+40,y:y+20,buttons:0,clickCount:1});
+}
+
+async function checkSinglePreview(browser,button){
+ await press(browser,button);
+ const image=byId(compareId('single-image'));
+ await browser.wait(`${image}?.naturalWidth===160&&${image}.naturalHeight===90`);
+ const bounds=`${image}.getBoundingClientRect().toJSON()`;
+ const fitted=await browser.evaluate(bounds);
+ assert.equal(await browser.evaluate(`(()=>{
+  const frame=${byId(compareId('dialog'))}.getBoundingClientRect();
+  return frame.width===innerWidth&&frame.height===innerHeight&&getComputedStyle(${image}).objectFit==='contain';
+ })()`),true);
+ await wheelZoom(browser,'single');
+ await browser.wait(`${bounds}.width>${fitted.width}`);
+ const enlarged=await browser.evaluate(bounds);
+ await drag(browser,fitted.x+fitted.width/2,fitted.y+fitted.height/2);
+ const dragged=await browser.evaluate(bounds);
+ assert.ok(Math.abs(dragged.x-enlarged.x-40)<1&&Math.abs(dragged.y-enlarged.y-20)<1);
+ await press(browser,compareId('fit'));
+ assert.deepEqual(await browser.evaluate(bounds),fitted);
+ await press(browser,compareId('close'));
+ assert.equal(await browser.evaluate('document.activeElement.id'),button);
+ await press(browser,button);
+ await escape(browser);
+ assert.equal(await browser.evaluate('document.activeElement.id'),button);
+}
+
 async function waitForPair(browser){
  await browser.wait(`document.getElementById('${compareId('dialog')}')?.matches(':modal')&&
   ${JSON.stringify(sides)}.every(side=>{
@@ -289,7 +327,7 @@ test('隔离 Edge 在网页内半透明对比两张分层保存版并独立接�
  const card=node=>'image-version-node-'+node.id;
 
  const address=new URL(origin);
- address.search=new URLSearchParams({projectId,pageId,view:'versions'});
+ address.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId,view:'versions'});
  await main.call('Page.navigate',{url:address.href});
  await main.wait(`${byId(card(left))}?.getClientRects().length&&${byId(card(right))}?.getClientRects().length`);
  await press(main,'image-version-fit');
@@ -299,7 +337,15 @@ test('隔离 Edge 在网页内半透明对比两张分层保存版并独立接�
  await main.wait(`${byId(compareId('start'))}?.getClientRects().length`);
  await press(main,compareId('start'));
  await main.wait(`!${byId(compareId('choose'))}.hidden`);
+ await checkSinglePreview(main,'image-version-node-preview-'+right.id);
+ assert.equal(await canvasTransform(),initialPosition);
+ assert.equal(await main.evaluate(`${byId(compareId('choose'))}.hidden`),false);
+ const corner=await main.evaluate(`${byId('image-version-viewport')}.getBoundingClientRect().toJSON()`);
+ await drag(main,corner.left+5,corner.top+5);
+ const panned=await canvasTransform();
+ assert.notEqual(panned,initialPosition);
  await press(main,'image-version-zoom-out');
+ assert.notEqual(await canvasTransform(),panned);
  assert.notEqual(await canvasTransform(),initialPosition);
  await main.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:2,y:2});
  const {data:background}=await main.call('Page.captureScreenshot',{format:'png'});
@@ -351,6 +397,11 @@ test('隔离 Edge 在网页内半透明对比两张分层保存版并独立接�
  assert.deepEqual(await scales(),[1,1]);
 
  await main.wait(`!${byId(compareId('browser'))}.hidden`);
+ await main.call('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:false});
+ assert.equal(await main.evaluate(`(()=>{
+  const close=${byId(compareId('close'))}.getBoundingClientRect();
+  return close.top<20&&innerWidth-close.right<20&&close.right<=innerWidth;
+ })()`),true,'窄侧栏展开独立网页入口后关闭按钮仍在右上角');
  const link=await main.evaluate(`${byId(compareId('browser'))}.href`);
  await press(main,compareId('browser'));
  await main.wait(`document.getElementById('${compareId('dialog')}').open`);
@@ -359,20 +410,31 @@ test('隔离 Edge 在网页内半透明对比两张分层保存版并独立接�
  assert.deepEqual(launches,[link]);
  const independent=await launch('independent');
  if(!independent)return;
+ const editAddress=new URL(origin);
+ editAddress.search=new URLSearchParams({projectId,pageId,view:'layers',nodeId:left.id});
+ await independent.call('Page.navigate',{url:editAddress.href});
+ await independent.wait(`${byId('node-layer-editor')}?.open&&!${byId('node-layer-add-text')}.disabled`);
+ await press(independent,'node-layer-add-text');
+ await press(independent,'node-layer-save');
+ await independent.wait(`${byId('node-layer-status')}.textContent.includes('已保存')&&!${byId('node-layer-save')}.disabled`);
+ const latest=(await request(graphPath)).nodes.find(node=>node.id===left.id);
+ assert.notEqual(latest.versionId,left.versionId);
+ assert.deepEqual(await waitForPair(main),firstPair,'另一窗口普通保存后对比中的版次和图片保持不变');
  await independent.call('Page.navigate',{url:link});
  assert.deepEqual(await waitForPair(independent),firstPair);
  assert.equal(await independent.evaluate(`document.fullscreenElement===null&&
   ${byId(compareId('dialog'))}.getBoundingClientRect().height===innerHeight`),true);
  await press(independent,compareId('close'));
  await independent.wait(`!${byId(compareId('dialog'))}.open`);
+ await independent.wait(`document.activeElement===${byId(compareId('start'))}`);
 
- const escape={code:'Escape',key:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27};
- await main.call('Input.dispatchKeyEvent',{type:'rawKeyDown',...escape});
- await main.call('Input.dispatchKeyEvent',{type:'keyUp',...escape});
+ await escape(main);
  await main.wait(`!${byId(compareId('dialog'))}.open&&document.fullscreenElement===null`);
  assert.equal(await main.evaluate(`${byId(card(left))}.getAttribute('aria-pressed')`),'true');
  assert.equal(await canvasTransform(),initialPosition);
- const focus=await main.evaluate('document.activeElement.id');
- assert.ok([card(left),compareId('start')].includes(focus),'关闭后焦点留在原图版或已就绪的对比入口');
- await main.wait(`${byId(compareId('start'))}?.getClientRects().length`);
+ await main.wait(`document.activeElement===${byId(compareId('start'))}`);
+ await press(main,compareId('start'));
+ await press(main,compareId('cancel'));
+ await main.wait(`document.activeElement===${byId(compareId('start'))}`);
+ assert.equal(await canvasTransform(),initialPosition);
 });

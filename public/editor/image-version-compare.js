@@ -134,12 +134,16 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
  dialog.append(toolbar,result,chooseAgain,images);
  document.body.append(dialog);
 
+ function focusStart(start){
+  start.focus({preventScroll:true});
+  start.scrollIntoView?.({block:'nearest',inline:'nearest'});
+ }
  function close(){
   const previous=origin,closed=comparison;
   returnFocus=null;
   comparison=null;
-  origin=null;
-  choosing.hidden=true;
+  if(!closed?.single)origin=null;
+  choosing.hidden=!origin;
   if(dialog.open)dialog.close();
   if(closed?.single){
    const trigger=closed.single.trigger;
@@ -152,7 +156,8 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
    const start=root.querySelector('#image-version-compare-start');
    const selected=previous&&root.querySelector('#image-version-node-'+previous.nodeId);
    const target=start?.getClientRects?.().length?start:selected??root.querySelector('#image-version-viewport');
-   target?.focus({preventScroll:true});
+   if(start&&target===start)focusStart(start);
+   else target?.focus({preventScroll:true});
    if(previous&&start&&target!==start)returnFocus={nodeId:previous.nodeId,fallback:target};
   }
  }
@@ -205,7 +210,6 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
  }
  async function preview(target){
   const {node,projectId,pageId}=target;
-  origin=null;
   const own=show({single:target});
   const pane=own.panes.single;
   pane.setSource({name:node.name,versionId:node.versionId});
@@ -334,7 +338,7 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
    start.hidden=!ready;
    if(ready&&start.isConnected)restoreFocus?.(start);
    if(returnFocus?.nodeId!==node.id||!start.isConnected)return;
-   if(ready&&document.activeElement===returnFocus.fallback)start.focus({preventScroll:true});
+   if(ready&&document.activeElement===returnFocus.fallback)focusStart(start);
    returnFocus=null;
   });
  });
@@ -358,7 +362,8 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
    if(single&&(projectId!==single.projectId||pageId!==single.pageId))close();
   },
   escape(event){
-   if((!origin&&!comparison)||event.key!=='Escape')return false;
+   if((!origin&&!comparison)||event.key!=='Escape'||event.defaultPrevented)return false;
+   if(!dialog.open&&[...document.querySelectorAll('dialog')].some(item=>item.open))return false;
    event.preventDefault();
    close();
    return true;

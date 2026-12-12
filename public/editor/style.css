@@ -503,6 +503,8 @@ body:has(#project-more[open]) #canvas-current-action:not([data-menu-action=""]){
 #canvas-version-list-items button{width:100%;text-align:left;overflow-wrap:anywhere}
 #canvas-version-list-items [aria-current="true"]{background:#394777;border-color:#98a6ff}
 .canvas-version-content{flex:1;min-width:0;overflow:auto;padding:12px 16px}
+#canvas-version-record{margin-block:10px;overflow-wrap:anywhere}
+#canvas-version-record p{white-space:pre-line}
 #canvas-version-image img{display:block;max-width:100%;max-height:calc(100dvh - 220px);object-fit:contain;margin:12px auto}
 #canvas-review-pages{margin-bottom:10px}
 #canvas-review-page-choices label{display:flex;align-items:center;gap:6px;margin-block:6px}

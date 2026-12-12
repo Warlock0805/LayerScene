@@ -218,6 +218,12 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   zoomIn.disabled=!cards.size||view.scale>=imageVersionMaximumScale;
   zoomOut.disabled=!cards.size||view.scale<=imageVersionMinimumScale;
   fitButton.disabled=!cards.size;
+  const emptyReason='当前界面还没有可浏览的图版';
+  fitButton.title=fitButton.disabled?emptyReason:'';
+  zoomIn.title=!cards.size?emptyReason:zoomIn.disabled?'已放大到上限':'';
+  zoomOut.title=!cards.size?emptyReason:zoomOut.disabled?'已缩小到下限':'';
+  locateOriginal.title=locateOriginal.disabled?'当前界面尚未设置原图':'';
+  locateAdopted.title=locateAdopted.disabled?'当前界面尚未采用图版':'';
  }
 
  function setView(next){

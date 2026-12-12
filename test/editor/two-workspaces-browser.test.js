@@ -818,3 +818,37 @@ test('真实浏览器修订并采用设计建议，编辑后才提交生图',bro
  assert.match(envelopes[2].context.parameters.prompt,/局部组件参考.*适用范围：底部领取按钮.*要求：参考按钮边框和圆角/);
  assert.deepEqual(envelopes[2].context.parameters.referenced_image_paths,[service.current(project.id).referencePlanning.references[0].path]);
 });
+
+
+test('两个独立网页在同一工程浏览不同界面，首页重开保留本窗口的界面与分层视口',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-view-tabs-')),data=join(root,'projects'),service=new ProjectService(data);
+ const project=await service.create({name:'双窗口位置',width:1800,height:1600});
+ const updated=await service.createPage(project.id,{operationId:'add-page',name:'其他界面',width:900,height:800});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service}));
+ let browser;
+ t.after(async()=>{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ const address=new URL(origin);
+ address.search=new URLSearchParams({projectId:project.id,pageId:project.pages[0].id});
+ await browser.call('Page.navigate',{url:address.href});
+ await browser.wait('document.querySelector("#project-title")?.textContent==="双窗口位置"');
+ const zoom=()=>browser.evaluate('document.querySelector("#zoom-label").textContent');
+ await browser.evaluate('document.querySelector("#canvas-edit-toggle").click()');
+ await browser.wait('document.querySelector("#project-layer-editor").open');
+ await browser.evaluate('document.querySelector("#zoom-in").click()');
+ const expectedZoom=await zoom();
+ await browser.call('Runtime.evaluate',{expression:'window.other=window.open('+JSON.stringify(address.href)+')',userGesture:true});
+ await browser.wait('window.other?.document.querySelector("#project-title")?.textContent==="双窗口位置"');
+ await browser.evaluate('other.document.querySelector("#canvas-edit-toggle").click()');
+ await browser.wait('other.document.querySelector("#project-layer-editor").open');
+ await browser.evaluate(`other.document.querySelector("#zoom-out").click();
+  other.document.querySelector('[data-page-id="${updated.pages.at(-1).id}"]').click()`);
+ await browser.wait('other.document.querySelector("#page-list [aria-current=true]")?.textContent.startsWith("其他界面")');
+ await browser.evaluate('other.close();window.beforeReopen=true');
+ await browser.call('Page.navigate',{url:origin});
+ await browser.wait('!window.beforeReopen && document.querySelector("#project-title")?.textContent==="双窗口位置"');
+ assert.equal(await browser.evaluate('document.querySelector("#image-version-canvas").hidden'),false);
+ assert.equal(await browser.evaluate('document.querySelector("#page-list [aria-current=true]").dataset.pageId'),project.pages[0].id);
+ await browser.evaluate('document.querySelector("#canvas-edit-toggle").click()');
+ await browser.wait('document.querySelector("#project-layer-editor").open && document.querySelector("#zoom-label").textContent==='+JSON.stringify(expectedZoom));
+});

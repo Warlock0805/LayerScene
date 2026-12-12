@@ -1,5 +1,5 @@
 import {editLayers,layerIsLocked,layerStackUnits,removeDegenerateGroups} from './layer-organization.js';
-import {createLayerImagePicker,isLocked,layerFontFields,readLayerTextStyle,createLayerControls,targetFor,renderLayerProperties,createLayerCanvas,renderLayer,handleLayerShortcut} from './layer-controls.js';
+import {createLayerImagePicker,isLocked,layerFontFields,readLayerTextStyle,createLayerControls,targetFor,renderLayerProperties,createLayerCanvas,renderLayer,placeLayer,handleLayerShortcut} from './layer-controls.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {downloadLayerPng,renderPagePreview} from './export-panel.js';
 import {readEditorPng} from './scoped-references.js';
@@ -251,6 +251,23 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   }
  }
 
+ // 输入属性时只刷新有关图层，避免反复装载其他图层的 PNG。
+ function updateStageLayers(layers){
+  const changed=new Map(layers.map(layer=>[layer.id,layer]));
+  for(const item of design.children){
+   const layer=changed.get(item.dataset.layerId);
+   if(!layer)continue;
+   if(layer.type==='text'){
+    item.replaceChildren();
+    renderLayer(item,layer,{name:layer.name});
+   }else{
+    placeLayer(item,layer);
+    item.setAttribute('aria-label',layer.name);
+    item.querySelector('img').alt=layer.name;
+   }
+  }
+ }
+
  function select(id,additive=false){
   selection=!additive?(id?[id]:[]):selection.includes(id)?selection.filter(item=>item!==id):[...selection,id];
   renderSelection();
@@ -293,7 +310,8 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
       for(const member of members)member[key]+=delta;
       layer[key]=value;
      }else layer[key]=value;
-     markChanged();renderStage();
+     markChanged();
+     if(input.type!=='checkbox')updateStageLayers(groupSelected?members:[layer]);
      if(key==='name')controls.render();
     };
    }
@@ -316,7 +334,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
     if(key==='fontFamily'&&!value||JSON.stringify(item[key]??null)===JSON.stringify(value))return;
     if(editingField!==input){checkpoint();editingField=input;}
     item[key]=value;
-    markChanged();renderStage();
+    markChanged();updateStageLayers([layer]);
    };
   }
  }

@@ -66,6 +66,7 @@ async function fixture(t,sample){
  const {width,height}=sample,scale=width/640;
  const project=await ok('/api/projects',{name:sample.name,width,height});
  const projectId=project.id,pageId=project.pages[0].id,base='/api/projects/'+projectId;
+ for(let i=1;i<sample.pages;i++)await ok(base+'/pages',{operationId:randomUUID(),name:'界面 '+i,width,height});
  const route=base+'/pages/'+pageId+'/image-version-canvas';
  const sourceUpload=(name,png,canvasAction)=>ok(base+'/references',{pageId,name,role:'structure',png,canvasAction});
  const dark=[25,35,50,255],red=[224,48,32,255],blue=[16,112,240,255],magenta=[255,0,255,255];
@@ -247,7 +248,7 @@ function samplePixels(selector){
  return {size:[image.naturalWidth,image.naturalHeight],glyphs,...evidence};
 }
 
-function assertPixels(evidence,width,height){
+function assertPixels(evidence,width,height,glyphs=4){
  assert.deepEqual(evidence.size,[width,height]);
  assert.deepEqual(evidence.marker,[224,48,32,255]);
  assert.deepEqual(evidence.rotated,[16,112,240,255]);
@@ -257,7 +258,7 @@ function assertPixels(evidence,width,height){
  assert.deepEqual(evidence.opaque,[245,140,10,255]);
  const alpha=evidence.translucent;
  assert.ok(alpha[0]>235&&alpha[1]>130&&alpha[2]<20&&alpha[3]>=120&&alpha[3]<=136,JSON.stringify(alpha));
- assert.equal(evidence.glyphs,4,'最终四个独立普通文字字形应同时出现在缩略和全屏预览');
+ assert.equal(evidence.glyphs,glyphs,'最终普通文字字形应同时出现在缩略和全屏预览');
 }
 
 function setupGestureProbe(){
@@ -545,4 +546,210 @@ for(const sample of cases){
   }
 
  });
+}
+
+// 在同一个工程上执行相同操作，第二次导航读取上一次保存的落盘缩略图。
+for(const sample of [...cases,
+ { ...cases[0],name:'大量分支',branches:80 },
+ { ...cases[0],name:'多界面',pages:24 },
+]){
+ test(sample.name+'连续操作的冷开和缓存对照',{
+  skip:mode!=='interaction'?'设置 LAYERSCENE_IMAGE_VERSION_PERF=interaction':false,timeout:180000,
+ },async t=>{
+  const f=await fixture(t,sample),edge=await f.openBrowser();
+  if(!edge)return;
+  const browser=browserProbe(edge),main=card(f.nodeId),thumbnail=main+' img';
+  await browser.call('Page.enable');
+  await browser.call('Page.bringToFront');
+  await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:920,deviceScaleFactor:1,mobile:false});
+  await browser.call('Page.addScriptToEvaluateOnNewDocument',{source:'('+observePage.toString()+')()'});
+  const reports=[];
+  let version=f.node.versionId;
+  for(const cached of [false,true]){
+   let peak=0;
+   const sampleHeap=async()=>{peak=Math.max(peak,(await browser.call('Runtime.getHeapUsage')).usedSize);};
+   const timer=setInterval(()=>sampleHeap().catch(()=>{}),75);
+   try{
+    const url=addressFor(f);
+    await browser.call('Page.navigate',{url});
+    await browser.wait('目标图版可用','location.href==='+JSON.stringify(url)+'&&'+visible(main));
+    await press(browser,'#image-version-locate-original');
+    const ready=await browser.evaluate('performance.now()');
+    const path=f.path(f.nodeId,version)+'/thumbnail';
+    const initial=await browser.image(thumbnail,path);
+    const {requests}=await browser.within(readBrowserMeasurements);
+    assert.equal(requests.some(item=>item.path===path&&item.method==='POST'),!cached);
+    const start=await browser.evaluate('performance.now()');
+    await delay(2000);
+    const idle=await browser.evaluate("performance.getEntriesByType('resource').filter(e=>e.startTime>="+start+
+     "&&e.startTime<"+(start+2000)+"&&new URL(e.name).pathname.startsWith('/api/')).length");
+    const point=await browser.within(setupGestureProbe);
+    const mouse=(type,position,buttons)=>browser.call('Input.dispatchMouseEvent',{type,...position,button:'left',buttons,clickCount:1});
+    const drag=async({x,y},dx,dy)=>{
+     await mouse('mousePressed',{x,y},1);
+     await mouse('mouseMoved',{x:x+dx,y:y+dy},1);
+     await mouse('mouseReleased',{x:x+dx,y:y+dy},0);
+    };
+    await drag(point,36,28);
+    await browser.call('Input.dispatchMouseEvent',{type:'mouseWheel',...point,deltaX:0,deltaY:-116});
+    await browser.wait('平移和缩放均生效','imageVersionPerformance.gestures.pan?.changed&&imageVersionPerformance.gestures.zoom?.changed');
+    const gestures=await browser.evaluate('imageVersionPerformance.gestures');
+    await press(browser,'#image-version-locate-original');
+    await browser.evaluate(`document.addEventListener('pointerup',()=>{
+     imageVersionPerformance.down=performance.now();
+    },true);
+    document.addEventListener('pointerup',()=>imageVersionPerformance.drop.push(performance.now()-imageVersionPerformance.down));
+    imageVersionPerformance.drop=[];true`);
+    const before=await browser.evaluate(`document.querySelector('${main}').style.left`);
+    for(let i=0;i<6;i++)await drag(await browser.within(hitPoint,main),12,0);
+    const after=await browser.evaluate(`document.querySelector('${main}').style.left`);
+    assert.notEqual(before,after);
+    const drop=await browser.evaluate('imageVersionPerformance.drop');
+    assert.equal(drop.length,6);
+    const stable=await browser.within(toggleBranch,f.nodeId,f.referenceId,sample.branches);
+    await press(browser,main);
+    await press(browser,'#image-version-open-layered-node');
+    await browser.wait('分层可操作','document.querySelector("#node-layer-editor").open&&!document.querySelector("#node-layer-save").disabled');
+    await browser.wait('可见图层的素材已显示','[...document.querySelectorAll("#node-layer-design img")].every(image=>image.naturalWidth)');
+    const typing=await browser.within(editTitle,cached?'IIII':'II');
+    const reloads=await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(imageVersionPerformance.reloads))))');
+    await browser.within(clickSaveAndRecordFeedback);
+    const save=await browser.wait('图层保存反馈','imageVersionPerformance.saveResult');
+    assert.equal(save.message,'图层已保存。');
+    await browser.wait('返回按钮恢复操作','!document.querySelector("#node-layer-return").disabled');
+    await press(browser,'#node-layer-return');
+    const latest=(await f.ok(f.route)).nodes.find(node=>node.id===f.nodeId);
+    assert.notEqual(latest.versionId,version);
+    version=latest.versionId;
+    const preview=await browser.image(thumbnail,f.path(f.nodeId,version)+'/thumbnail');
+    const pixels=await browser.within(samplePixels,thumbnail);
+    assertPixels(pixels,320,180,cached?4:2);
+    await sampleHeap();
+    const median=values=>rounded(values.sort((a,b)=>a-b)[Math.floor(values.length/2)]);
+    const report={sample:sample.name,cached,ready:rounded(ready),initial:rounded(initial.readyAt),idle,peak,
+     pan:rounded(gestures.pan.eventToStyleMs),zoom:rounded(gestures.zoom.eventToStyleMs),
+     drop:median(drop),typing:rounded(typing),reloads,stable,save:rounded(save.feedbackMs),thumb:rounded(preview.readyAt-save.startedAt)};
+    reports.push(report);t.diagnostic(JSON.stringify(report));
+   }finally{clearInterval(timer);}
+  }
+  if(sample.branches===80)await followBranch(browser,f,version,sample.branches,t);
+  if(sample.pages)await verifyPageReturn(browser,f,version);
+  for(const report of reports)assert.equal(report.reloads,0,'连续编辑普通文字时其余图片应保持显示');
+  for(const report of reports)assert.ok(report.stable,'折叠、展开旁支时选定图版的键盘焦点、视口和连线应保持');
+ });
+}
+
+function toggleBranch(main,reference,count){
+ const card=document.getElementById('image-version-node-'+main),branch=document.getElementById('image-version-branch-'+reference);
+ const surface=document.getElementById('image-version-nodes'),view=surface.style.transform;
+ const lines=()=>Array.from(surface.querySelectorAll('path'),edge=>edge.getAttribute('d'));
+ const before=lines();
+ card.focus({preventScroll:true});
+ branch.click();
+ const collapsed=lines().length===0&&document.activeElement===card;
+ document.getElementById(branch.id).click();
+ return collapsed&&before.length===count&&JSON.stringify(lines())===JSON.stringify(before)&&
+  document.activeElement===card&&card.getAttribute('aria-pressed')==='true'&&surface.style.transform===view;
+}
+
+function editTitle(text){
+ const input=document.querySelector('#node-layer-text');
+ input.focus();
+ imageVersionPerformance.reloads=0;
+ document.querySelector('#node-layer-design').addEventListener('load',()=>imageVersionPerformance.reloads++,true);
+ const start=performance.now();
+ for(let i=0;i<20;i++){
+  input.value=i===19?text:'标题 '+i;
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+ }
+ if(document.activeElement!==input||input.value!==text)throw new Error('输入焦点或文字发生变化');
+ return performance.now()-start;
+}
+
+async function followBranch(browser,f,version,branches,t){
+ const main=card(f.nodeId),adopted=card(f.referenceId);
+ await f.ok(f.path(f.referenceId)+'/adopt',{});
+ await browser.wait('采用标记',`document.querySelector('${adopted}')?.innerText.includes('已采用')`);
+ await browser.call('Emulation.setDeviceMetricsOverride',{width:420,height:900,deviceScaleFactor:1,mobile:false});
+ await press(browser,'#image-version-locate-original');
+ await browser.image(main+' img',f.path(f.nodeId,version)+'/thumbnail');
+ assertPixels(await browser.within(samplePixels,main+' img'),320,180);
+ assert.ok(await browser.within(toggleBranch,f.nodeId,f.referenceId,branches));
+ await press(browser,'#image-version-locate-adopted');
+ assert.equal(await browser.evaluate(`document.querySelector('${adopted}').getAttribute('aria-pressed')`),'true');
+ await press(browser,adopted);
+ await browser.wait('采用节点可编辑',visible('#image-version-edit-whole'));
+ await browser.evaluate('document.querySelector("#image-version-edit-whole").click()');
+ await browser.wait('输入要求',visible('#image-version-edit-instructions'));
+ const view=await browser.evaluate(`(()=>{
+  const field=document.querySelector('#image-version-edit-instructions');
+  field.focus();field.value='保留这个草稿';field.dispatchEvent(new Event('input',{bubbles:true}));
+  return document.querySelector('#image-version-nodes').style.transform;
+ })()`);
+ const edits=f.route.replace('/image-version-canvas','/image-edits'),requestId=randomUUID(),attemptId=randomUUID();
+ const source={nodeId:f.referenceId,versionId:f.referenceId};
+ const {sha256}=await f.ok(edits+'/preview?'+new URLSearchParams(source));
+ const check=async text=>{
+  await browser.wait(text,`document.querySelector('#image-version-edit-task-${requestId}')?.textContent.includes('${text}')`);
+  assert.deepEqual(await browser.evaluate(`[document.activeElement.id,document.activeElement.value,
+   document.querySelector('#image-version-nodes').style.transform,document.querySelector('${adopted}').getAttribute('aria-pressed')]`),
+   ['image-version-edit-instructions','保留这个草稿',view,'true']);
+ };
+ await f.ok(edits,{...source,requestId,sha256,instructions:'另一窗口的任务',callLimit:1});
+ await check('等待 Codex 接续');
+ await f.ok(edits+'/'+requestId+'/begin',{attemptId});
+ await check('制作中');
+ await f.ok(edits+'/'+requestId+'/sync',{attemptId,status:'failed',reason:'受控失败'});
+ await check('受控失败');
+ await browser.call('HeapProfiler.collectGarbage');
+ const {usedSize}=await browser.call('Runtime.getHeapUsage');
+ t.diagnostic(JSON.stringify({branches,narrowPreviewHeap:usedSize}));
+}
+
+async function verifyPageReturn(browser,f,version){
+ // 延后上一版缩略图的回执，在同一节点保存下一版并确认已可见后再放行。
+ const save=async(content)=>{
+  const route=f.path(f.nodeId,version),{layout}=await f.ok(route+'/layers');
+  const {node}=await f.ok(route+'/save',{operationId:randomUUID(),
+   layers:layout.layers.map(layer=>layer.id===f.titleId?{...layer,content}:layer)});
+  version=node.versionId;
+ };
+ await press(browser,'#image-version-locate-original');
+ await browser.evaluate(`(()=>{
+  const original=window.fetch;
+  window.fetch=async(input,options)=>{
+   const response=await original(input,options);
+   if(options?.method==='POST'&&new URL(response.url).pathname.endsWith('/thumbnail')&&!window.releaseThumbnail){
+    await new Promise(resolve=>{window.releaseThumbnail=resolve;});
+    window.deliveredThumbnail=true;
+   }
+   return response;
+  };
+ })()`);
+ await save('I');
+ await browser.wait('上一版缩略图等待返回','!!window.releaseThumbnail');
+ await save('IIII');
+ const latest=f.path(f.nodeId,version)+'/thumbnail';
+ await browser.image(card(f.nodeId)+' img',latest);
+ await browser.evaluate('window.releaseThumbnail()');
+ await browser.wait('迟到缩略回执已处理','window.deliveredThumbnail');
+ await browser.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+ await browser.image(card(f.nodeId)+' img',latest);
+ assertPixels(await browser.within(samplePixels,card(f.nodeId)+' img'),320,180);
+ const {pages}=await f.ok('/api/projects/'+f.projectId);
+ const switchTo=id=>browser.evaluate(`document.querySelector('#page-list [data-page-id="${id}"]').click()`);
+ await switchTo(pages.at(-1).id);
+ await browser.wait('切换到另一界面',`location.href.includes('${pages.at(-1).id}')&&!document.querySelector('${card(f.nodeId)}')`);
+ await switchTo(f.pageId);
+ await browser.wait('原图版已恢复',visible(card(f.nodeId)));
+ await press(browser,'#image-version-locate-original');
+ const thumbnail=card(f.nodeId)+' img';
+ await browser.image(thumbnail,f.path(f.nodeId,version)+'/thumbnail');
+ assertPixels(await browser.within(samplePixels,thumbnail),320,180);
+ await press(browser,card(f.nodeId));
+ await browser.image('#image-version-detail .image-version-large');
+ assertPixels(await browser.within(samplePixels,'#image-version-detail .image-version-large'),1280,720);
+ await press(browser,'#image-version-open-layered-node');
+ await browser.wait('恢复已保存文字','document.querySelector("#node-layer-text")?.value==="IIII"');
+ await press(browser,'#node-layer-return');
 }

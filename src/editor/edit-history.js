@@ -1,10 +1,30 @@
+// 工程是可变的 JSON 数据。只在历史快照之间共享未变化的分支，恢复前再隔离成可编辑副本。
+function snapshotOf(value, previous) {
+  if (value === null || typeof value !== 'object') return value;
+  if (!previous || typeof previous !== 'object' || Array.isArray(value) !== Array.isArray(previous))
+    return structuredClone(value);
+  if (Array.isArray(value) && value.length !== previous.length)
+    return value.map((item, index) => snapshotOf(item, previous[index]));
+  const keys = Object.keys(value);
+  if (keys.length !== Object.keys(previous).length) return structuredClone(value);
+  let result = previous;
+  for (const key of keys) {
+    if (!Object.hasOwn(previous, key)) return structuredClone(value);
+    const child = snapshotOf(value[key], previous[key]);
+    if (Object.is(child, previous[key])) continue;
+    if (result === previous) result = Array.isArray(previous) ? previous.slice() : { ...previous };
+    result[key] = child;
+  }
+  return result;
+}
+
 export class EditHistory {
   constructor() { this.entries = new Map(); }
   reset(id) { this.entries.set(id, { past: [], future: [] }); }
   record(project) {
     if (!this.entries.has(project.id)) this.reset(project.id);
     const entry = this.entries.get(project.id);
-    entry.past.push(structuredClone(project));
+    entry.past.push(snapshotOf(project, entry.past.at(-1)));
     if (entry.past.length > 100) entry.past.shift();
     entry.future = [];
   }
@@ -38,8 +58,8 @@ export class EditHistory {
   restore(project, direction, ErrorType, target = this.target(project, direction)) {
     const entry = this.entries.get(project.id), from = direction === 'undo' ? 'past' : 'future', to = direction === 'undo' ? 'future' : 'past';
     if (!entry?.[from].length) throw new ErrorType(direction === 'undo' ? '没有可撤销的操作' : '没有可恢复的操作');
-    entry[to].push(structuredClone(project));
+    entry[to].push(snapshotOf(project, entry[from].at(-1)));
     entry[from].pop();
-    return { ...target, revision: project.revision + 1 };
+    return { ...structuredClone(target), revision: project.revision + 1 };
   }
 }

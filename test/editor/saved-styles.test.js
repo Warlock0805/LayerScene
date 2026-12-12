@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { startTestServer } from '../../test-support/test-server.js';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
+import { crc32 } from 'node:zlib';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { defaultVisualStyleName } from '../../src/editor/page-state.js';
@@ -554,6 +555,72 @@ test('全局风格版本冲突时保留草稿，核对新规则和新预览后�
  assert.equal(saved.previewReferenceId,updated.previewReferenceId);
  await ui.click('#global-style-close');
  assert.equal(ui.document.activeElement.id,'global-style-button');
+});
+
+test('全局库一次添加两张 14 MB 的 PNG，保存同一版次并能逐张读取原图',async t=>{
+ const f=await fixture(t),{style}=await styleWithTwoImages(f);
+ const ui=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=ui;t.after(()=>ui.dispose());
+ await ui.click('#style-button');await ui.click('#style-tab-library');await ui.click('#saved-style-manage');
+ const upload=$('#global-style-upload');
+ const images=[1,2].map(index=>{
+  const chunk=Buffer.alloc(14*1024*1024-f.png.length,index);
+  chunk.writeUInt32BE(chunk.length-12);chunk.write('raNd',4);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4,-4)),chunk.length-4);
+  return Buffer.concat([f.png.subarray(0,-12),chunk,f.png.subarray(-12)]);
+ });
+ upload.files=images.map((image,i)=>({name:'参考'+(i+1)+'.png',size:image.length,png:image.toString('base64')}));
+ await upload.onchange();
+ await ui.click('#global-style-cover-3');
+ await ui.click('#global-style-save');
+ assert.match($('#global-style-status').textContent,/风格已更新/);
+ const [saved]=(await f.call('/api/global-styles')).value.styles;
+ assert.equal(saved.id,style.id);
+ assert.equal(saved.number,2);
+ assert.equal(saved.references.length,4);
+ assert.equal(saved.previewReferenceId,saved.references[3].id);
+ for(const [i,image] of images.entries()){
+  const ref=saved.references[i+2];
+  assert.equal(ref.name,'参考'+(i+1)+'.png');
+  assert.equal(hash(await globalPreview(f,saved,ref.id)),hash(image));
+ }
+});
+
+test('全局库分项上传保留单张 25 MB 限制，重复提交同一临时编号不会产生多张参考图',async t=>{
+ const f=await fixture(t),{style}=await styleWithTwoImages(f);
+ const target={styleId:style.id,expectedDigest:style.digest},path='/api/global-styles/reference-upload';
+ const oversized=await f.call(path,{...target,name:'过大.png',png:Buffer.alloc(25*1024*1024+1).toString('base64')});
+ assert.equal(oversized.status,413);
+ assert.match(oversized.value.error,/25 MB/);
+ const staged=await f.call(path,{...target,name:'新增.png',png:f.png.toString('base64')});
+ assert.equal(staged.status,200);
+ const ref={uploadId:staged.value.uploadId},update={...target,name:style.name,rules};
+ assert.equal((await f.call('/api/global-styles/update',{...update,references:[ref,ref]})).status,400);
+ assert.equal((await f.call('/api/global-styles')).value.styles[0].digest,style.digest);
+ const {value:{style:changed}}=await f.call('/api/global-styles/update',{...update,references:[ref]});
+ assert.equal(changed.number,2);
+ assert.equal(changed.references.length,1);
+ assert.equal((await f.call('/api/global-styles/update',{...update,expectedDigest:changed.digest,references:[ref]})).status,409);
+});
+
+test('全局库分项上传中断时保留选择与原风格，重新保存后只发布一个版本',async t=>{
+ const f=await fixture(t),{style,other}=await styleWithTwoImages(f);
+ const ui=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=ui;t.after(()=>ui.dispose());
+ await ui.click('#style-button');await ui.click('#style-tab-library');await ui.click('#saved-style-manage');
+ const upload=$('#global-style-upload');
+ upload.files=[f.png,other].map((image,i)=>({name:'新增'+(i+1)+'.png',size:image.length,png:image.toString('base64')}));
+ await upload.onchange();
+ const path='/api/global-styles/reference-upload',first=ui.delayNextResponse({path});
+ const saving=ui.click('#global-style-save');
+ await first.arrived;
+ const second=ui.delayNextResponse({path});
+ first.release();await second.arrived;second.disconnect();await saving;
+ assert.match($('#global-style-status').textContent,/新增2.png 上传失败.*已保留选择/);
+ assert.equal($('#global-style-references').querySelectorAll('img').length,4);
+ assert.equal((await f.call('/api/global-styles')).value.styles[0].digest,style.digest);
+ await ui.click('#global-style-save');
+ const [saved]=(await f.call('/api/global-styles')).value.styles;
+ assert.equal(saved.number,2);
+ assert.deepEqual(saved.references.slice(-2).map(item=>item.sha256),[hash(f.png),hash(other)]);
 });
 
 test('从顶部预览、编辑和确认删除风格，提交时冻结规则和参考图',async t=>{

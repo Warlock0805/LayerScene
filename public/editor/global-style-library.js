@@ -138,6 +138,7 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
   try{await fn(token);}catch(error){
    if(!active(token))return;
    status.textContent=error.message;
+   if(error.errorCode==='GLOBAL_STYLE_UPLOAD_EXPIRED')for(const item of items)delete item.upload;
    if(error.errorCode==='GLOBAL_STYLE_VERSION_CHANGED'){
     confirmation.hidden=true;recheck.hidden=false;
     status.textContent+='当前草稿已保留。';
@@ -173,9 +174,21 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
  function saveChanges(){
   return action(async token=>{
    if(!style)return;
+   const additions=items.filter(item=>!item.id);
+   if(additions.length>1)for(const [index,item] of additions.entries()){
+    if(item.upload?.digest===style.digest)continue;
+    status.textContent=`正在上传参考图 ${index+1}/${additions.length} · ${item.name}`;
+    try{
+     const {uploadId}=await api('/api/global-styles/reference-upload',{styleId:style.id,expectedDigest:style.digest,name:item.name,png:item.png});
+     item.upload={uploadId,digest:style.digest};
+    }catch(error){
+     error.message=`${item.name} 上传失败，${error.message} 已保留选择，可重新保存。`;
+     throw error;
+    }
+   }
    const input={styleId:style.id,expectedDigest:style.digest,name:name.value.trim(),
     rules:Object.fromEntries(Object.entries(fields).filter(([,field])=>field.control.value.trim()).map(([key,field])=>[key,field.control.value.trim()])),
-    references:items.map(item=>item.id?{id:item.id}:{name:item.name,png:item.png}),previewIndex:items.indexOf(cover)};
+    references:items.map(item=>item.id?{id:item.id}:item.upload?.digest===style.digest?{uploadId:item.upload.uploadId}:{name:item.name,png:item.png}),previewIndex:items.indexOf(cover)};
    const result=await api('/api/global-styles/update',input),list=await catalog.refresh({afterWrite:true});
    if(active(token)){renderList(list.warnings,result.style.id);status.textContent='风格已更新。';}
   });

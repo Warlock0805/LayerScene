@@ -14,7 +14,7 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
  let active=null,working=false,returnFocus=null;
  const sortLabel=el('label','排序方式'),sort=el('select',null,'batch-delete-sort');sortLabel.append(sort);summary.after(sortLabel);
  const sortKey=own=>`layerscene-batch-delete-sort-${own.projectId}-${own.kind}-${own.mode}`;
- const controls=()=>[sort,...list.querySelectorAll('input'),all,clear,cancel,back,preview,apply];
+ const controls=()=>[sort,...list.querySelectorAll('input'),all,clear,...impact.querySelectorAll('a'),cancel,back,preview,apply];
  function renderItems(){
   list.replaceChildren();for(const item of orderedPages({pages:active.items},active.sortMode)){
    const label=el('label'),input=el('input');input.type='checkbox';input.id='batch-delete-item-'+item.id;input.value=item.id;
@@ -59,6 +59,15 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
    if(own.mode==='purge')impact.append(el('p','将清理 '+result.files.length+' 个本工程原 PNG 文件。'+(own.kind==='page'?'页面内图层数据将移除，组件库素材保留。':own.kind==='reference'?'所选参考记录与原 PNG 将移除。':'具体组件版本与原 PNG 将移除。')+'无法恢复或撤销；相关撤销记录清除，独立备份、制作证据和聊天保留。'));
    else impact.append(el('p',own.mode==='restore'?'所选条目恢复至原列表并保存；原布局、实例绑定与文件保持。':own.kind==='page'?'页面及图层移入已删除页面，可恢复或整批撤销；组件库和原素材保留。':own.kind==='reference'?'参考图移入已删除素材，可恢复；原任务、冻结来源及原文件保留。':own.kind==='visual'?'生成版本从创作来源移入已删除素材，可恢复或撤销；原任务、画布图层及原文件保留。':'具体版本移入已删除素材，可恢复或整批撤销；页面中的实例和原素材保留。'));
    for(const message of [...result.blockers,...result.warnings])impact.append(el('p',message));
+   for(const {name,resourceId,taskTarget} of result.members??[]){
+    if(!taskTarget)continue;
+    const url=new URL('/',location.href);
+    url.search=new URLSearchParams({canvas:crypto.randomUUID(),projectId:own.projectId,pageId:resourceId,view:'versions',...taskTarget});
+    const label=taskTarget.imageEdit?'查看原任务':taskTarget.componentSource?'查看组件制作':'定位关联图版';
+    const link=el('a',name+' · '+label);
+    Object.assign(link,{href:url.href,target:'_blank',rel:'noopener'});
+    impact.append(link);
+   }
    error.textContent=own.blocked?'请先处理以上原因，整批尚未执行。':own.retry?'将继续同一原范围的清理，不会追加条目。':'请确认以上操作范围。';
   }catch(e){error.textContent=e.message;}
   finally{working=false;update();if(active===own)cancel.focus();}

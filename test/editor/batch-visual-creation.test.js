@@ -145,6 +145,8 @@ test('独立补审未结束时禁止删候选，重启后仍保护并接收原�
  assert.equal(f.envelopes.length,originals.length+1);
  const [request]=f.envelopes.slice(-1);
  assert.match((await deleting.check()).reason??'',/补审/);
+ const preview=await call(base+'/preview-resource-batch',{revision:before.revision,kind:'page',mode:'delete',resourceIds:[a.source.pageId]});
+ assert.match(preview.blockers.join(''),new RegExp('补审.*'+request.requestId));
  await assert.rejects(deleting.remove(before.revision),error=>error.status===409&&/补审/.test(error.message));
  await f.restart();
  const restarted=await deleting.check();

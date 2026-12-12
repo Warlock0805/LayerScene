@@ -15,6 +15,11 @@ export function imageVersionEditLocation(project,{requestId,source}){
  return {source:{...source,projectId:project.id},archived,...(archived?{sourceProjectId:source.projectId}:{})};
 }
 
+export function imageVersionEditSummary(project,request){
+ const {requestId,instructions,callLimit,mode,region,regions,status,reason,attempts,createdAt}=request;
+ return {requestId,...imageVersionEditLocation(project,request),instructions,callLimit,mode,region,regions,status,reason,attemptCount:attempts.length,createdAt};
+}
+
 export function withImageVersionAdoption(stored,adoption){
  const {nodeId,versionId}=adoption;
  const earlier=(stored?.adoptions??[]).filter(item=>item.nodeId!==nodeId||item.versionId!==versionId);
@@ -106,10 +111,7 @@ export function imageVersionCanvas(project,pageId,{includeDeleted=false}={}){
    node.parent={nodeId:parent.id,versionId:parent.versionId,sha256:parent.preview.sha256};
   }
  }
- const requests=pageRequests.map(request=>{
-  const {requestId,instructions,callLimit,mode,region,regions,status,reason,attempts,createdAt}=request;
-  return {requestId,...imageVersionEditLocation(project,request),instructions,callLimit,mode,region,regions,status,reason,attemptCount:attempts.length,createdAt};
- });
+ const requests=pageRequests.map(request=>imageVersionEditSummary(project,request));
  const deleted=new Set(includeDeleted?[]:page.deletedImageVersionNodes);
  return {nodes:[...nodes.values()].filter(node=>!deleted.has(node.id)),currentOriginalId,adoptedNodeId,requests,
   layout:project.imageVersionLayouts?.[pageId]??{}};

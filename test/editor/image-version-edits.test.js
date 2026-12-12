@@ -280,6 +280,73 @@ test('底图像素解码前无法登记改图，解码失败后可重新打开',
 });
 
 
+test('切换工程期间任务中心隔离原工程记录，返回可恢复原进度',async t=>{
+ const f=await fixture(t),{projectId}=f.target,{requestId}=f.request;
+ await f.ok(f.route,f.request);
+ const other=await f.ok('/api/projects',{name:'独立商店',width:30,height:20});
+ const editor=await openEditorPage({origin:f.origin,projectId});
+ t.after(()=>editor.dispose());
+ const original=()=>editor.$('#task-recovery-open-'+requestId);
+ const switchTo=async name=>{
+  await editor.returnToProjects();
+  const row=await editor.waitFor(()=>editor.$('#projects').children.find(row=>row.children[0].textContent===name),name);
+  await row.querySelector('button').onclick();
+  await editor.idle();
+ };
+ await editor.click('#task-recovery-button');
+ assert.ok(original());
+ await switchTo(other.name);
+ const delayed=editor.delayNextResponse({path:'/api/projects/'+other.id+'/task-recovery',method:'GET'});
+ const opening=editor.click('#task-recovery-button');
+ await delayed.arrived;
+ try{assert.equal(!!original(),false);}finally{delayed.release();await opening;}
+ assert.equal(!!original(),false);
+ await switchTo('奖励弹窗');
+ await editor.click('#task-recovery-button');
+ assert.ok(original());
+ assert.match(editor.$('#task-recovery-list').querySelectorAll('p').map(row=>row.textContent).join(' '),/已登记/);
+});
+
+test('节点任务与工程任务沿同一改图原请求核对进度和消耗，返回保留选择',async t=>{
+ const f=await fixture(t),{projectId,nodeId}=f.target,{requestId}=f.request;
+ await f.ok(f.route,f.request);
+ const attempt={attemptId:randomUUID()},route=f.route+'/'+requestId;
+ await f.ok(route+'/begin',attempt);
+ await f.ok(route+'/sync',{...attempt,status:'failed',reason:'回执尺寸不符'});
+ await f.ok('/api/projects/'+projectId+'/references',{
+  pageId:f.target.pageId,name:'另一原图.png',role:'structure',png:f.reference.toString('base64'),canvasAction:'append',
+ });
+ const otherId=(await f.graph()).nodes.find(n=>n.id!==nodeId).id;
+ const other=await f.ok(f.route,{...f.request,nodeId:otherId,versionId:otherId,sha256:sha256(f.reference),requestId:randomUUID()});
+ const editor=await openEditorPage({origin:f.origin+'/?'+new URLSearchParams({...f.target,view:'versions'})});
+ t.after(()=>editor.dispose());
+ await editor.waitFor(()=>editor.$('#image-version-edit-whole'),'打开首张原图');
+ await editor.click('#canvas-version-more');
+ await editor.waitFor(()=>!editor.$('#canvas-task-status').hidden,'仅有改图请求也可从本界面接续');
+ assert.match(editor.$('#canvas-task-message').textContent,/已登记/);
+ await editor.click('#canvas-task-open');
+ assert.equal(editor.$('#task-recovery-scope').value,'page');
+ assert.ok(editor.$('#task-recovery-open-'+requestId));
+ await editor.click('#task-recovery-back');
+ assert.equal(editor.document.activeElement.id,'canvas-version-more');
+ await editor.click('#task-recovery-button');
+ const records=()=>editor.$('#task-recovery-list').querySelectorAll('p').map(p=>p.textContent).join(' ');
+ assert.match(records(),new RegExp(requestId));
+ assert.match(records(),new RegExp(other.requestId));
+ await editor.click('#task-recovery-back');
+ await editor.click('#image-version-tasks');
+ assert.equal(editor.$('#task-recovery-scope').value,'node');
+ assert.match(records(),/回执尺寸不符/);
+ assert.match(records(),/已用 1 次.*剩余 1 次/);
+ assert.ok(!records().includes(other.requestId));
+ const link=new URL(editor.$('#task-recovery-open-'+requestId).href);
+ assert.equal(link.searchParams.get('imageEdit'),requestId);
+ assert.equal(link.searchParams.get('nodeId'),nodeId);
+ await editor.click('#task-recovery-back');
+ assert.equal(editor.document.activeElement.id,'image-version-tasks');
+ assert.equal(editor.location.searchParams.get('nodeId'),nodeId);
+});
+
 test('旁支任务返回时保留选中的原图与已展开的制作记录，只有直接输入产生连线',async t=>{
  const f=await fixture(t),{projectId,pageId,nodeId}=f.target;
  const {referenceId:second}=await f.ok('/api/projects/'+projectId+'/references',{
@@ -354,6 +421,11 @@ test('从图版详情提交整图后可切页，冷重开仍可核对原任务�
  assert.match(reopened.$(taskId).querySelector('summary').textContent,/已返回/);
  await reopened.click('#image-version-node-'+childId);
  assert.match(reopened.$('#image-version-edit-origin').textContent,/更换奖励宝箱的配色/);
+ await reopened.click('#image-version-tasks');
+ assert.equal(reopened.$('#task-recovery-scope').value,'node');
+ assert.ok(reopened.$('#task-recovery-open-'+requestId));
+ await reopened.click('#task-recovery-back');
+ assert.equal(reopened.document.activeElement.id,'image-version-tasks');
 });
 
 

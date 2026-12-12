@@ -4,7 +4,17 @@ import {deliveredComponentVersion} from './version-reuse.js';
 import {cancelledBatchVisualApproval,visualCanvasReviewPending,visualStoppedBeforeExecution} from './page-state.js';
 import {linkedProduction,productionControl,productionControlActions,productionRecords,productionRestartRequired,productionWaitReason} from './workflow-task-control.js';
 const clone=v=>structuredClone(v);
-export async function taskRecovery(project,bridges,{service,drafts=[],assemblies=[]}={}){
+function taskProgress({state,execution}){
+ if(['save_failed','candidate_ready','revision_required','awaiting_review','saved_pending_placement'].includes(state))return 'received';
+ if(state==='result_unverified')return 'unknown';
+ if(state==='quality_failed')return 'failed';
+ if(['queued','reserved','running'].includes(state)){
+  if(execution?.startedAt||execution?.state==='running'||state==='running'&&!execution)return 'running';
+  return ['waiting','ready'].includes(execution?.state)?'scheduled':'dispatched';
+ }
+ return state;
+}
+export async function taskRecovery(project,bridges,{service,drafts=[],assemblies=[],reviews=[]}={}){
  const tasks=[];
  const originals=productionRecords(project);
  for(const [stage,records] of [['visual',project.visualDrafts?.requests],['analysis',project.referencePlanning?.requests],['component',project.componentGeneration?.tasks]])for(const item of records??[]){
@@ -85,13 +95,6 @@ export async function taskRecovery(project,bridges,{service,drafts=[],assemblies
   task.endedAt=visualExecution?.endedAt??entry.endedAt;
   const wait=productionWaitReason(service,project,entry);
   if(wait&&task.state==='queued')task.reason=wait;
-  if(task.stage==='visual'){
-   const attempts=(project.visualDrafts?.attempts??[]).filter(item=>item.approvalId===entry.approvalId&&item.dispatchedAt);
-   const confirmed=attempt=>!!(attempt.startedAt||attempt.completedAt);
-   task.budget.usedCalls=attempts.filter(confirmed).length;
-   task.budget.unknownCalls=attempts.filter(attempt=>!confirmed(attempt)&&(attempt.status==='unknown'||attempt.id===entry.attempt.id&&task.state==='unknown')).length;
-   task.budget.reservedCalls=attempts.length-task.budget.usedCalls-task.budget.unknownCalls;
-  }
   if(entry.inFlight&&!entry.startedAt&&task.state==='running'){
    task.state='reserved';
    task.reason='原调用许可已领取，等待实际工具开始证据。';
@@ -115,6 +118,32 @@ export async function taskRecovery(project,bridges,{service,drafts=[],assemblies
    task.reason=task.control.state==='paused'?'原任务已暂停，等待明确继续。':'原执行安排已结束，原账本与成果保持可查。';
    task.nextAction='view_original_record';
   }
+ }
+ // 批次在本地登记时就已冻结原请求，桥接记录要等到实际派发才会生成。
+ const visualIds=new Set(tasks.filter(t=>t.stage==='visual').map(t=>t.requestId));
+ for(const review of reviews)for(const member of review.members){
+  const {requestId,approvalId,status,source}=member;
+  if(!requestId||!approvalId||visualIds.has(requestId))continue;
+  const held=['unknown','submitting','dispatched'].includes(status);
+  const state=held?'unknown':status==='closed'||review.status==='continued'?'stopped':
+   status==='failed'?'failed':review.status==='paused'?'paused':status==='approved'?'registered':'scheduled';
+  const reason=member.error??(state==='paused'?'已暂停后续派发，等待明确继续。':review.reason)??
+   (state==='scheduled'?'等待原批次派发。':state==='registered'?'等待提交原批次。':null);
+  const maxCalls=member.effective.maxCalls,remainingCalls=held?null:maxCalls;
+  tasks.push({stage:'visual',projectId:project.id,pageId:source.pageId,requestId,approvalId,
+   batchId:review.batchId,reviewId:review.id,createdAt:review.createdAt,state,status,reason,
+   budget:{maxCalls,usedCalls:0,reservedCalls:0,unknownCalls:held?null:0,remainingCalls},
+   maxCalls,remainingCalls,usedCalls:0,nextAction:'view_original_record'});
+ }
+ for(const task of tasks){
+  if(task.stage==='visual'&&!task.reviewId){
+   const attempts=(project.visualDrafts?.attempts??[]).filter(item=>item.approvalId===task.approvalId&&item.dispatchedAt);
+   const confirmed=attempt=>!!(attempt.startedAt||attempt.completedAt);
+   task.budget.usedCalls=attempts.filter(confirmed).length;
+   task.budget.unknownCalls=attempts.filter(attempt=>!confirmed(attempt)&&(attempt.status==='unknown'||attempt.requestId===task.requestId&&task.state==='unknown')).length;
+   task.budget.reservedCalls=attempts.length-task.budget.usedCalls-task.budget.unknownCalls;
+  }
+  task.progress=taskProgress(task);
  }
  const summaries=[],groups=new Map();
  const group=(pageId,batchId)=>{const id=`${pageId??'project'}--${batchId}`,prior=groups.get(id);if(prior)return prior;const value={id,pageId,pageName:project.pages.find(p=>p.id===pageId)?.name??'原界面',batchId,requestIds:[],tasks:[],drafts:[],assembly:null};groups.set(id,value);summaries.push(value);return value;};

@@ -1,4 +1,4 @@
-import {renderTaskControls,workflowControlLabels} from './task-recovery.js';
+import {renderTaskControls,taskProgressLabels,workflowControlLabels} from './task-recovery.js';
 
 const dialogueProductionCaptions={visual:'制作整体视觉稿',components:'制作组件',instance:'修改所选图片'};
 
@@ -89,7 +89,9 @@ export function renderDialogueProduction(entry,{base,sourceLabel,onConfigure,onD
  }
  for(const task of tasks){
   const row=productionElement('article',''),budget=task.budget;
-  row.append(productionElement('p',(workflowControlLabels[task.state]??dialogueProductionTaskLabels[task.state]??task.state)+' · 请求 '+task.requestId));
+  const progress=taskProgressLabels[task.progress];
+  const state=workflowControlLabels[task.state]??dialogueProductionTaskLabels[task.state]??task.state;
+  row.append(productionElement('p',[progress,progress===state?null:state,'请求 '+task.requestId].filter(Boolean).join(' · ')));
   if(task.control&&task.control.state!=='active')row.append(productionElement('p',workflowControlLabels[task.control.state]));
   if(task.startedAt||task.endedAt)row.append(productionElement('p','开始 '+(task.startedAt??'尚无记录')+' · 结束 '+(task.endedAt??'尚无记录')));
   if(!historical&&onControl)row.append(...renderTaskControls(task,'project-dialogue',onControl,replacementDrafts));

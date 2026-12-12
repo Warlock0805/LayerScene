@@ -274,8 +274,14 @@ test('独立另存两个分支，并在普通保存后读取已使用的原版�
  assert.equal(editor.$('#image-version-source-input').hidden,true);
  assert.equal(editor.$('#image-version-open-source-version').textContent,'查看输入图版');
  assert.equal(editor.$('#image-version-open-source-version').getAttribute('aria-expanded'),'false');
+ const branchView=editor.$('#image-version-nodes').style.transform;
  await editor.click('#image-version-locate-source');
  assert.equal(editor.$('#image-version-node-'+parent.id).getAttribute('aria-pressed'),'true');
+ assert.ok(editor.$('#image-version-return-branch'),'来源详情可返回发起分支');
+ await editor.click('#image-version-return-branch');
+ assert.equal(editor.$('#image-version-node-'+left.id).getAttribute('aria-pressed'),'true');
+ assert.equal(editor.$('#image-version-nodes').style.transform,branchView);
+ assert.equal(editor.document.activeElement,editor.$('#image-version-locate-source'));
  const {node:newest}=await ok(path(latest)+'/save',{operationId:randomUUID(),layers:[...layout.layers,{...text,content:'快速再次保存'}]});
  assert.equal((await call(path(latest)+'/thumbnail',{png:solidPng(80,40,12).toString('base64')})).status,404);
  const newestPng=solidPng(80,40,95);

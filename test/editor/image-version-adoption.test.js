@@ -214,6 +214,8 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
  await pick(f.source);
  assert.equal($(by('adopt')).textContent,'采用这版');
  assert.equal($(by('compare-start')),null);
+ assert.match($(by('compare-reason'))?.textContent??'',/对比.*另一张/);
+ assert.match($(by('style-reason'))?.textContent??'',/采用.*风格/);
  assert.equal($(by('component-observation')).textContent,'组件观察');
  assert.equal($(by('open-layered-node')).textContent,'以此图开始分层');
  directPictureAction('open-layered-node');
@@ -223,6 +225,8 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
  await editor.click(by('adopt'));
  assert.equal($(by('adopt')),null);
  assert.equal($(by('detail-adoption')).textContent,'已采用');
+ assert.equal($(by('style-reason')),null);
+ directPictureAction('save-style');
 
  const editPath=f.route.replace('/image-version-canvas','/image-edits');
  const requestId=randomUUID(),attemptId=randomUUID(),task=editPath+'/'+requestId;
@@ -240,12 +244,18 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
  assert.equal($(by('adopt')).textContent,'采用这版');
  assert.equal($(by('component-observation')).textContent,'组件观察');
  assert.equal($(by('compare-start')).hidden,false);
+ assert.ok(!$(by('compare-reason'))||$(by('compare-reason')).hidden);
  directPictureAction('open-layered-node');
  directPictureAction('edit-whole');
  directPictureAction('edit-region');
  assert.equal($(by('edit-origin')).querySelector('a').textContent,'查看原请求');
  assert.ok($('.image-version-node-records').contains($(by('edit-origin'))));
  assert.equal($(by('read-legacy-request')),null);
+ await editor.click(by('adopt'));
+ await pick(f.source);
+ const candidateStatus=$(card(candidate)).querySelector('.image-version-node-status').textContent;
+ assert.equal(candidateStatus,'整图候选 · 已采用');
+ assert.equal($(card(candidate)).getAttribute('aria-pressed'),'false');
 
  await pick(layered);
  assert.equal($(by('open-layered-node')).textContent,'编辑此节点分层');

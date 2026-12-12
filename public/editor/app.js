@@ -44,7 +44,7 @@ import { initStylePages } from './style-pages.js';
 import { createLayerControls, targetFor, isLocked, isVisible, readLayerTextStyle, writeLayerTextFields } from './layer-controls.js';
 import { initCodexPanel } from './codex-panel.js';
 import { initReferencePlanning } from './reference-planning.js';
-import { initTaskRecovery, reuseReceiptLabels } from './task-recovery.js';
+import { initTaskRecovery, reuseReceiptLabels, taskProgressLabels } from './task-recovery.js';
 import { initComponentGeneration } from './component-generation.js';
 import { initVisualDrafts } from './visual-drafts.js';
 import { initCanvasRestyleBatch,initCanvasRestyleCandidates } from './canvas-restyle.js';
@@ -1206,16 +1206,18 @@ function refreshCanvasTaskStatus(page,{poll=false}={}){
  rawApi(`/api/projects/${projectId}/task-recovery?`+new URLSearchParams({pageId:page.id})).then(value=>{
   if(canvasTaskRead!==request||project?.id!==projectId||currentPage()?.id!==page.id||$('#editor').hidden)return;
   const terminal=['completed','failed','quality_failed','closed','stopped'];
-  request.active=value.tasks.some(task=>!terminal.includes(task.state))||value.analysisTasks.some(task=>!terminal.includes(task.status))||
+  const edits=(value.imageEdits??[]).map(edit=>({...edit,stage:'edit',state:edit.status==='queued'?'registered':edit.status}));
+  const records=[...value.tasks,...edits];
+  request.active=records.some(task=>!task.archived&&!terminal.includes(task.state))||value.analysisTasks.some(task=>!terminal.includes(task.status))||
    value.reuseRecords.some(record=>!record.receipt||!['completed','failed','rejected'].includes(record.receipt.status));
-  const task=[...value.tasks].sort((a,b)=>String(a.updatedAt??a.createdAt??'').localeCompare(String(b.updatedAt??b.createdAt??''))).at(-1);
+  const task=records.sort((a,b)=>String(a.updatedAt??a.createdAt??'').localeCompare(String(b.updatedAt??b.createdAt??''))).at(-1);
   const reuse=value.reuseRecords.at(-1),analysis=value.analysisTasks.at(-1);
   const state={unknown:'结果待核实',interrupted:'等待继续',failed:'原请求失败',quality_failed:'原候选审核未通过',
    save_failed:'原结果待补存',awaiting_review:'待审核原候选',candidate_ready:'候选待比较采用',
    revision_required:'需要复核原稿',result_unverified:'成果归属待核对',completed:'原成果已保存',closed:'分析已结束',
    stopped:'已停止',paused:'已暂停',queued:'排队中',running:'执行中',reserved:'已领取许可',stopping:'等待原调用收尾'};
-  const labels={visual:'整图',analysis:'组件分析',component:'组件制作'};
-  if(task)message.textContent=[labels[task.stage],state[task.state]??task.result??task.state,task.requestId,task.reason].filter(Boolean).join(' · ');
+  const labels={visual:'整图',analysis:'组件分析',component:'组件制作',edit:'图版改图'};
+  if(task)message.textContent=[labels[task.stage],taskProgressLabels[task.progress??task.state]??state[task.state]??task.result??task.state,task.requestId,task.reason].filter(Boolean).join(' · ');
   else if(analysis)message.textContent=['订阅分析',state[analysis.status]??analysis.status,analysis.requestId,analysis.message].filter(Boolean).join(' · ');
   else if(reuse)message.textContent=['复用确认',reuse.receipt?reuseReceiptLabels[reuse.receipt.status]:'待确认',reuse.receipt?.requestId,reuse.receipt?.reason].filter(Boolean).join(' · ');
   root.hidden=!(task||analysis||reuse);

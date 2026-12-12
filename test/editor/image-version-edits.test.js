@@ -294,6 +294,14 @@ test('节点任务与工程任务沿同一改图原请求核对进度和消耗�
  const editor=await openEditorPage({origin:f.origin+'/?'+new URLSearchParams({...f.target,view:'versions'})});
  t.after(()=>editor.dispose());
  await editor.waitFor(()=>editor.$('#image-version-edit-whole'),'打开首张原图');
+ await editor.click('#canvas-version-more');
+ await editor.waitFor(()=>!editor.$('#canvas-task-status').hidden,'仅有改图请求也可从本界面接续');
+ assert.match(editor.$('#canvas-task-message').textContent,/已登记/);
+ await editor.click('#canvas-task-open');
+ assert.equal(editor.$('#task-recovery-scope').value,'page');
+ assert.ok(editor.$('#task-recovery-open-'+requestId));
+ await editor.click('#task-recovery-back');
+ assert.equal(editor.document.activeElement.id,'canvas-version-more');
  await editor.click('#task-recovery-button');
  const records=()=>editor.$('#task-recovery-list').querySelectorAll('p').map(p=>p.textContent).join(' ');
  assert.match(records(),new RegExp(requestId));

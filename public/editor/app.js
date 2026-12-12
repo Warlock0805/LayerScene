@@ -2747,7 +2747,7 @@ function returnFromContext(){
 $('#style-back').onclick=returnFromContext;
 styleManagement.oncancel=event=>{event.preventDefault();returnFromContext();};
 document.addEventListener('keydown',event=>{
-  if(projectAdaptation.open||canvasVersionModal.open||projectListReturn.open||projectLayerClosePrompt.open)return;
+  if(projectAdaptation.open||canvasVersionModal.open||projectListReturn.open||projectLayerClosePrompt.open||$('#project-style-sample').open)return;
   if(imageVersionCompare.escape(event))return;
   if(!$('#global-style-library').hidden){if(event.key==='Escape'){event.preventDefault();globalStyleLibrary.close();}return;}
   if(styleManagement.open){
@@ -3016,9 +3016,9 @@ const suitePanel=initSuitePlan({root:$('#suite-plan'),api,getProject:()=>project
  const source=activePanelContext,trigger=$('#suite-dialogue-'+options.suite.phase);
  return openPanel('project-dialogue',projectDialogue,trigger,{...options,returnLabel:'返回整套规划',onReturn:()=>openPanel(source.id,source.panel,source.trigger,source.options)});
 }});
-const stylePanel=initStyleVersions({styleCatalog,onManageSavedStyles:()=>{
+const stylePanel=initStyleVersions({styleCatalog,onManageSavedStyles:preferred=>{
  styleManagement.append($('#global-style-library'));
- return globalStyleLibrary.open($('#saved-style-manage'));
+ return globalStyleLibrary.open($('#saved-style-manage'),preferred);
 },onUseSavedStyle:options=>{
  const apply=activePanelContext?.options?.applyRestyleStyle;
  if(apply)return apply(options.savedStyleId);

@@ -1,4 +1,4 @@
-import {registerImageVersionEdits,selectImageVersionRegions} from './image-version-edits.js';
+import {imageEditTaskUrl,registerImageVersionEdits,selectImageVersionRegions} from './image-version-edits.js';
 import {initImageVersionCanvas} from './image-version-canvas.js';
 import {initImageVersionCompare} from './image-version-compare.js';
 import {initLayeredImageEditor,loadImageVersionPreview,renderLayeredImageVersion} from './image-version-layered.js';
@@ -1769,6 +1769,12 @@ imageVersions.registerNodeAction(({node,graph,projectId,pageId,pictureActions,is
  };
  pictureActions.append(button);
 });
+imageVersions.registerNodeAction(({node,records})=>{
+ const tasks=document.createElement('button');
+ tasks.id='image-version-tasks';tasks.type='button';tasks.textContent='本节点任务';
+ tasks.onclick=()=>openTaskRecords({scope:'node',nodeId:node.id},tasks);
+ records.append(tasks);
+});
 registerImageVersionEdits(imageVersions,{api:rawApi,address:workspaceAddress,loadLayered:loadImageVersionPreview,regionalEdit:{select:selectImageVersionRegions}});
 const comparisonParam=entryAddress.searchParams.get('comparison');
 const comparisonId=canvasIdPattern.test(comparisonParam)?comparisonParam:null;
@@ -2771,8 +2777,9 @@ const experiencePanel=initProductionExperience({root:$('#production-experience')
 $('#experience-button').onclick=()=>openPanel('production-experience',experiencePanel,$('#experience-button'));
 const taskRecordsButton=$('#task-recovery-button');
 const recoveryPanel=initTaskRecovery({
+ editUrl:task=>imageEditTaskUrl(workspaceAddress,task.source,task.requestId),
  root:$('#task-recovery'),api,getProject:()=>project,getPage:currentPage,acceptProject,onCloseAnalysis:askAnalysisClose,
- onBack:closePanel,onDraft:draft=>pendingDraftWorkbench.review(draft.id),
+ onBack:()=>activePanelContext?.options?.returnTo?.()??closePanel(),onDraft:draft=>pendingDraftWorkbench.review(draft.id),
  onImport:batch=>{
   if(batch.input?.canvasIntake&&canvasBatchOverview)return canvasBatchOverview.open(batch.operationId,project.id);
   return openPanel('batch-image-import',batchImportPanel,taskRecordsButton,{batchId:batch.id});
@@ -2785,6 +2792,7 @@ const recoveryPanel=initTaskRecovery({
   return openProjectReuse({batchId:target.batchId,requestId:receipt?.requestId,reuseId});
  },
  onTask:task=>{
+  if(task.reviewId)return openManagedBatch({id:task.reviewId,batchId:task.batchId});
   if(task.pageId&&project.pages.some(page=>page.id===task.pageId))showStylePage(task.pageId);
   if(task.stage==='visual')return openPanel('visual-drafts',visualPanel,taskRecordsButton,task);
   if(task.stage==='analysis')return openPanel('reference-planning',planningPanel,taskRecordsButton,task);
@@ -2960,6 +2968,10 @@ function openManagedBatch(review,editReview=false){
   {batchId:review.batchId,reviewId:review.id,editReview,onReturn:openBatchTasks,functionId:'batch-tasks'});
 }
 const batchTasksPanel=initBatchTaskManagement({root:$('#batch-task-management'),api:rawApi,getProject:()=>project,
+ onRecords:review=>openTaskRecords({scope:'batch',batchId:review.batchId,returnTo:async()=>{
+  await openBatchTasks();
+  if(activePanelId==='batch-task-management')$('#batch-task-records-'+review.id)?.focus();
+ }},batchTasksButton),
  onBack:closePanel,onView:review=>openManagedBatch(review),onEdit:review=>openManagedBatch(review,true)});
 batchTasksButton.onclick=openBatchTasks;
 panelControllers.push(batchComponentPanel,recoveryPanel,experiencePanel,batchVisualPanel,batchTasksPanel,batchImportPanel,conversations,restylePanel,stylePagePanel,portablePanel,planningPanel,visualPanel,generationPanel,redesignPanel,exportPanel,stylePanel,sceneVisualsPanel,suitePanel);

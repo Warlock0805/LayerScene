@@ -12,7 +12,7 @@ import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
 import {createLayeredImageVersions,readLayeredImageVersionPng} from './image-version-layered.js';
-import {saveImageVersionLayout} from './image-version-canvas.js';
+import {imageVersionEditSummary,saveImageVersionLayout} from './image-version-canvas.js';
 import {imageVersionNodeDeletion} from './image-version-node-deletion.js';
 import {createImageVersionStyleSource} from './image-version-style-source.js';
 import {createImageVersionComparisons} from './image-version-comparisons.js';
@@ -2186,7 +2186,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
             pendingDrafts.list(id),projectDialogue.taskStates(id),projectCanvasReuse.list({projectId:id,pageId},{projectWide:true})
           ]);
           const assemblies=(current.sceneAssembly?.batches??[]).map(batch=>service.assemblyState(id,batch.id));
-          const value={...await taskRecovery(current,bridges,{service,drafts:drafts.drafts,assemblies}),analysisTasks,
+          const value={...await taskRecovery(current,bridges,{service,drafts:drafts.drafts,assemblies,
+            reviews:batchVisual.management(id,drafts.drafts,{includeMembers:true}).reviews}),analysisTasks,
+            imageEdits:(current.visualDrafts?.imageVersionEdits??[]).filter(edit=>!pageId||edit.source.pageId===pageId)
+              .map(edit=>({...imageVersionEditSummary(current,edit),resultNodeId:edit.attempts.at(-1)?.result?.nodeId})),
             imageImports:service.imageImportState(id).batches,reuseRecords:projectReuse.records};
           if(pageId){
             value.tasks=value.tasks.filter(task=>task.pageId===pageId);

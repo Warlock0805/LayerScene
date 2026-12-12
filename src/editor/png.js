@@ -1,3 +1,4 @@
+import {imageDecodeIssue} from './page-state.js';
 import { createHash } from 'node:crypto';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { ProjectError } from './project-service.js';
@@ -54,7 +55,8 @@ function inspectPng(bytes,mode='size') {
       depth=bytes[offset+16]; color=bytes[offset+17]; interlace=bytes[offset+20];
       const depths={0:[1,2,4,8,16],2:[8,16],3:[1,2,4,8],4:[8,16],6:[8,16]};
       channels={0:1,2:3,3:1,4:2,6:4}[color];
-      if(!width||!height||width>8192||height>8192||width*height>32e6||!depths[color]?.includes(depth)||bytes[offset+18]!==0||bytes[offset+19]!==0||interlace>1) invalid();
+      const issue=imageDecodeIssue({width,height});if(issue)throw new ProjectError(issue);
+      if(!depths[color]?.includes(depth)||bytes[offset+18]!==0||bytes[offset+19]!==0||interlace>1) invalid();
     }
     if(type==='PLTE') { if(!length||length%3||length>768) invalid();palette=bytes.subarray(offset+8,end-4); }
     if(coverage&&type==='tRNS'){

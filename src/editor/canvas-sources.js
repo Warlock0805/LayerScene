@@ -1,13 +1,13 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,open,readdir,realpath,rm,stat} from 'node:fs/promises';
 import {basename,extname,isAbsolute,join,normalize,relative,resolve,sep} from 'node:path';
-import {canvasPageInputPath,canvasPageSources,canvasRelocatedSource,pageSourceImage} from './page-state.js';
+import {imageUploadLimit,imageUploadIssue,canvasPageInputPath,canvasPageSources,canvasRelocatedSource,pageSourceImage} from './page-state.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {checkedBusinessState} from './batch-image-import.js';
 
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const imageName=/\.(png|jpe?g|webp)$/i;
-export const imageLimit=25*1024*1024;
+export const imageLimit=imageUploadLimit;
 export const textLimit=1024*1024;
 export const validId=value=>typeof value==='string'&&uuid.test(value);
 
@@ -31,6 +31,7 @@ export async function readSource(service,path,limit,sourceRoot){
   file=await open(actual,'r');
   const attributes=await file.stat();
   if(!attributes.isFile())throw service.editError('请选择可读取的原始文件');
+  if(limit===imageLimit&&attributes.size>limit)throw service.editError(imageUploadIssue);
   if(!attributes.size||attributes.size>limit)throw service.editError('文件为空或超出大小限制');
   const bytes=Buffer.alloc(attributes.size+1);
   let length=0;
@@ -49,7 +50,9 @@ export async function readSource(service,path,limit,sourceRoot){
 
 export async function availableSourceBytes(service,path,sourceRoot){
  try{
-  if(!(await stat(path)).isFile())return {availability:'unreadable'};
+  const info=await stat(path);
+  if(!info.isFile())return {availability:'unreadable'};
+  if(info.size>imageLimit)return {availability:'unreadable',error:imageUploadIssue};
   return {bytes:await readSource(service,path,imageLimit,sourceRoot)};
  }catch(error){
   return {availability:['ENOENT','ENOTDIR'].includes(error.code)?'missing':'unreadable'};

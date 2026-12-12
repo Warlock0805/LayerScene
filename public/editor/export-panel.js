@@ -51,7 +51,7 @@ export async function downloadLayerPng(layer,assets,name=layer.name){
  setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
 
-export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailable,select}){
+export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailable,select,acceptProject}){
  let epoch=0,attemptSequence=0,snapshot=null,failedExport=null,busy=false,returnAction=null,focusEpoch=0;
  document.addEventListener?.('focusin',event=>{if(event.target!==document.body)focusEpoch++;},true);
  const element=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
@@ -66,15 +66,22 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
  function showIssues(items){issues.replaceChildren();for(const issue of items){const n=element(issue.instanceId?'button':'p',issue.message);if(issue.instanceId)n.onclick=()=>{select(issue.instanceId);onBack();};issues.append(n);}}
  async function open(options={}){
   returnAction=options.onReturn??null;back.textContent=returnAction?'返回批量总览':'返回画布';
-  const turn=++epoch,p=getProject(),page=getPage(),focused=document.activeElement===generate?focusEpoch:null;snapshot=null;busy=false;generate.disabled=true;includeBackup.disabled=false;generate.textContent='导出原始组件、整屏预览与布局';files.replaceChildren();advanced.replaceChildren();issues.replaceChildren();status.textContent='正在核对当前页面与原始素材…';
-  scope.textContent=`${page.name} · ${page.width} × ${page.height} 像素 · 范围：当前页面全部图层（含隐藏层）`;
+  const turn=++epoch,projectId=getProject().id,pageId=getPage().id,focused=document.activeElement===generate?focusEpoch:null;snapshot=null;busy=false;generate.disabled=true;includeBackup.disabled=false;generate.textContent='导出原始组件、整屏预览与布局';files.replaceChildren();advanced.replaceChildren();issues.replaceChildren();status.textContent='正在核对当前页面与原始素材…';
   quality.textContent='正在核对质量状态';
   try{
+   if(options.recheck&&acceptProject){
+    const latest=await api('/api/projects/'+projectId);
+    if(turn!==epoch||getProject()?.id!==projectId||getPage()?.id!==pageId)return;
+    acceptProject(latest);
+   }
+   const p=getProject(),page=getPage();
+   if(p?.id!==projectId||page?.id!==pageId)throw new Error('原界面已移除，请返回画布选择其他界面。');
+   scope.textContent=`${page.name} · ${page.width} × ${page.height} 像素 · 工程分层 · 修订 ${p.revision} · 当前页面全部图层（含隐藏层）`;
    const previous=failedExport?.snapshot;
    const retry=previous?.projectId===p.id&&previous.pageId===page.id&&previous.revision===p.revision?failedExport:null;
    const next=retry?.snapshot??await api(`/api/projects/${p.id}/prepare-export`,{pageId:page.id,revision:p.revision});
    if(turn!==epoch||getProject()?.id!==p.id||getPage()?.id!==page.id)return;
-   if(getProject().revision!==next.revision)throw new Error('页面已更新，请关闭后重新打开导出。');
+   if(getProject().revision!==next.revision)throw Object.assign(new Error('页面已更新，请重新核对后导出。'),{status:409});
    next.fonts=next.layout.layers.filter(l=>l.type==='text').map(l=>({instanceId:l.id,fontFamily:l.style.fontFamily,available:fontAvailable(l.style.fontFamily)}));
    const missingFonts=next.fonts.filter(f=>!f.available).map(f=>({kind:'font',instanceId:f.instanceId,message:`缺失字体：${f.fontFamily}；预览将使用浏览器替代字体。点击定位。`}));
    snapshot=next;quality.textContent=`当前质量：${label(missingFonts.length?'partial':next.quality.status)} · ${next.assets.length} 件可用图片 · ${next.fonts.length} 个普通文字层`;
@@ -85,10 +92,18 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
     includeBackup.checked=retry.includeProjectBackup;
    }else status.textContent='可以导出。未提交字段须先应用到页面后才会进入本次交付。';
    generate.disabled=false;
-  }catch(error){if(turn===epoch){status.textContent=error.message;quality.textContent='当前页面尚未形成导出快照';}}finally{restoreActionFocus(turn,focused);}
+  }catch(error){
+   if(turn!==epoch)return;
+   status.textContent=error.message;
+   quality.textContent='当前页面尚未形成导出快照';
+   if(error.status===409||options.recheck){
+    generate.textContent='重新核对页面';
+    generate.disabled=false;
+   }
+  }finally{restoreActionFocus(turn,focused);}
  }
  generate.onclick=async()=>{
-  if(busy)return;if(!snapshot)return open();const focused=document.activeElement===generate?focusEpoch:null;busy=true;generate.disabled=true;includeBackup.disabled=true;const turn=epoch,attempt=++attemptSequence,frozen=snapshot,includeProjectBackup=includeBackup.checked;
+  if(busy)return;if(!snapshot)return open({recheck:true,onReturn:returnAction});const focused=document.activeElement===generate?focusEpoch:null;busy=true;generate.disabled=true;includeBackup.disabled=true;const turn=epoch,attempt=++attemptSequence,frozen=snapshot,includeProjectBackup=includeBackup.checked;
   const earlier=failedExport?.snapshot;
   if(earlier&&earlier.id!==frozen.id&&earlier.projectId===frozen.projectId&&earlier.pageId===frozen.pageId)failedExport=null;
   status.textContent='正在绘制整屏预览并保存独立交付…';

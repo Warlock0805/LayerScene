@@ -132,6 +132,11 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
  let owner=null,graph=null,selectedId=null,detailOpen=false,request=0,position=null;
  let view={...imageVersionDefaultView},revealed=new Set();
  let cards=new Map(),branches=new Map(),previewButtons=new Map(),positions=new Map(),edges=new Map(),drag=null;
+ const links=document.createElementNS(svgNamespace,'svg');
+ links.setAttribute('class','image-version-links');
+ links.setAttribute('aria-hidden','true');
+ links.setAttribute('width','1');links.setAttribute('height','1');
+ const paths=new Map();
  const detailDisclosures=new Map(),sourceTrail=[];
  let detailScope=null;
  const suppressClick=new Set();
@@ -618,7 +623,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   if(!save){moveCard(current.nodeId,current.start);return;}
   suppressClick.add(current.nodeId);
   const saved=saveLayout(current.nodeId,{position:positions.get(current.nodeId)});
-  draw();
+  draw(true);
   return saved;
  }
 
@@ -650,45 +655,76 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
    }catch(error){failure=error;}
    finally{queuedLayouts.splice(queuedLayouts.indexOf(write),1);}
    if(failure&&key===owner.key&&graph){
-    draw();
+    draw(true);
     status.hidden=false;status.textContent='无法保存图版排列。'+failure.message;
    }
   });
   return layoutWrite;
  }
 
- function draw(){
+ function draw(layoutOnly=false){
   const focusedCard=document.activeElement?.dataset?.nodeId;
   const focusedBranch=document.activeElement?.dataset?.versionBranchId;
   const focusedPreview=document.activeElement?.dataset?.versionPreviewId;
-  cards=new Map();branches=new Map();previewButtons=new Map();edges=new Map();
-  visiblePreviews?.disconnect();
-  surface.replaceChildren();
+  const oldPositions=positions;
+  edges=new Map();
   empty.hidden=!!graph.nodes.length;
   const layout=visibleLayout(),placement=placeImageVersionNodes(graph.nodes,layout);
   positions=placement.positions;
   const hidden=collapsedDescendants(placement.children,layout,revealed);
-  if(hidden.has(selectedId)){selectedId=null;detailOpen=false;remember();}
-  const links=document.createElementNS(svgNamespace,'svg');
-  links.setAttribute('class','image-version-links');
-  links.setAttribute('aria-hidden','true');
-  links.setAttribute('width','1');links.setAttribute('height','1');
-  surface.append(links);
+  if(hidden.has(selectedId)){selectedId=null;detailOpen=false;remember();layoutOnly=false;}
+  const visible=new Set(graph.nodes.filter(node=>!hidden.has(node.id)).map(node=>node.id));
+  function removeCard(id){
+   const card=cards.get(id);
+   if(!card)return;
+   visiblePreviews?.unobserve(card.querySelector('img'));
+   for(const items of [cards,branches,previewButtons]){
+    items.get(id)?.remove();
+    items.delete(id);
+   }
+  }
+  for(const id of cards.keys())if(!visible.has(id))removeCard(id);
+  for(const [id,path] of paths)if(!visible.has(id)){path.remove();paths.delete(id);}
+  function moved(id){
+   const old=oldPositions.get(id),next=positions.get(id);
+   return !old||old.x!==next.x||old.y!==next.y;
+  }
   for(const node of graph.nodes){
    if(hidden.has(node.id))continue;
    const {x,y}=positions.get(node.id),parent=positions.get(node.parent?.nodeId);
-   if(parent&&!hidden.has(node.parent.nodeId)){
-    const path=document.createElementNS(svgNamespace,'path');
-    path.setAttribute('class','image-version-edge');
-    path.dataset.parentId=node.parent.nodeId;path.dataset.childId=node.id;
-    updateEdge(path);
+   // 每条连线由唯一的直接后继标识。
+   let path=paths.get(node.id);
+   if(parent&&visible.has(node.parent.nodeId)){
+    if(!path){
+     path=document.createElementNS(svgNamespace,'path');
+     path.setAttribute('class','image-version-edge');
+     path.dataset.childId=node.id;
+     paths.set(node.id,path);links.append(path);
+    }
+    if(path.dataset.parentId!==node.parent.nodeId||moved(node.id)||moved(node.parent.nodeId)){
+     path.dataset.parentId=node.parent.nodeId;
+     updateEdge(path);
+    }
     for(const id of [path.dataset.parentId,path.dataset.childId]){
      if(!edges.has(id))edges.set(id,[]);
      edges.get(id).push(path);
     }
-    links.append(path);
+   }else if(path){path.remove();paths.delete(node.id);}
+   const collapsed=placement.children.has(node.id)?!!layout[node.id]?.collapsed&&!revealed.has(node.id):null;
+   const current=graph.currentOriginalId===node.id,adopted=graph.adoption?.nodeId??graph.adoptedNodeId;
+   const version=graph.adoption?.versionId??graph.adoptedVersionId;
+   const adoptionLabel=adopted!==node.id?'':version&&version!==node.versionId?' · 已采用较早保存版':' · 已采用';
+   const previous=cards.get(node.id);
+   const signature=JSON.stringify([node,current,adoptionLabel,collapsed]);
+   if(previous?.signature===signature){
+    if(moved(node.id))moveCard(node.id,{x,y});
+    if(previous.getAttribute('aria-pressed')!==String(node.id===selectedId))
+     previous.setAttribute('aria-pressed',String(node.id===selectedId));
+    continue;
    }
+   removeCard(node.id);
    const card=imageVersionElement('button','image-version-node');
+   card.signature=signature;
    card.type='button';card.id='image-version-node-'+node.id;
    card.dataset.nodeId=node.id;card.title=node.name;
    card.dataset.nodeKind=node.kind;
@@ -700,9 +736,6 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
    const name=imageVersionElement('strong','image-version-node-name',node.name);
    const type=node.kind==='original'?(graph.currentOriginalId===node.id?'当前原图':'历史原图'):
     node.kind==='layered'?'分层稿':'整图候选';
-   const adopted=graph.adoption?.nodeId??graph.adoptedNodeId;
-   const version=graph.adoption?.versionId??graph.adoptedVersionId;
-   const adoptionLabel=adopted!==node.id?'':version&&version!==node.versionId?' · 已采用较早保存版':' · 已采用';
    const status=type+adoptionLabel;
    const label=imageVersionElement('span','image-version-node-status',status);
    const pending=node.preview.status==='pending'?imageVersionElement('span','image-version-preview-note','预览更新中'):null;
@@ -733,8 +766,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
     preview.onclick=()=>onPreview({node,projectId:owner.projectId,pageId:owner.pageId,trigger:preview});
     previewButtons.set(node.id,preview);surface.append(preview);
    }
-   if(placement.children.get(node.id)?.length){
-    const collapsed=!!layout[node.id]?.collapsed&&!revealed.has(node.id);
+   if(collapsed!==null){
     const branch=imageVersionElement('button','image-version-branch-toggle',collapsed?'+':'−');
     branch.type='button';branch.id='image-version-branch-'+node.id;
     branch.dataset.versionBranchId=node.id;
@@ -745,7 +777,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
     branch.onclick=()=>{
      revealed.delete(node.id);
      const saved=saveLayout(node.id,{collapsed:!collapsed});
-     draw();
+     draw(true);
      return saved;
     };
     branches.set(node.id,branch);surface.append(branch);
@@ -758,7 +790,8 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   else if(focusedPreview)previewButtons.get(focusedPreview)?.focus({preventScroll:true});
   locateOriginal.disabled=!positions.has(graph.currentOriginalId);
   locateAdopted.disabled=!positions.has(graph.adoptedNodeId);
-  showDetail();applyView();
+  if(!layoutOnly)showDetail();
+  applyView();
  }
 
  function restoreView(snapshot){
@@ -846,8 +879,9 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
    graph=null;selectedId=null;detailOpen=false;drag=null;
    readablePreviews.clear();detailDisclosures.clear();detailScope=null;sourceTrail.length=0;
    view={...imageVersionDefaultView};revealed=new Set();
-   cards=new Map();
-   surface.replaceChildren();details.hidden=true;empty.hidden=true;
+   visiblePreviews?.disconnect();
+   cards.clear();branches.clear();previewButtons.clear();paths.clear();edges.clear();positions.clear();
+   links.replaceChildren();surface.replaceChildren(links);details.hidden=true;empty.hidden=true;
    locateOriginal.disabled=true;locateAdopted.disabled=true;
    delete viewport.dataset.dragging;
    applyView();

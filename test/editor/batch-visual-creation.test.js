@@ -19,7 +19,7 @@ import { startTestServer } from '../../test-support/test-server.js';
 import { labeledPng } from '../../test-support/labeled-png.js';
 
 const sha=v=>createHash('sha256').update(v).digest('hex');
-async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={},imageCount=2}={}) {
+async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={},imageCount=2,businessStates={}}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-visual-')),envelopes=[];
  let service;
  const create=()=>{service=new ProjectService(root);return createEditorServer({root,service,bindingOptions:{openClient:async()=>({status:'opened'})},codex:{routing,...(routing?blockedWorkflowCapabilities:{}),threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}},...codexOptions}});};
@@ -31,7 +31,7 @@ async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={},imageCo
  const project=await call('/api/projects',{name:'批量创作',width:160,height:90}),base=`/api/projects/${project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const files=[['a',png],['b',labeledPng(png,'b')]];
  for(let i=2;i<imageCount;i++)files.push([`source-${i}`,labeledPng(png,`source-${i}`)]);
- const imported=await call(base+'/image-import-batches',{operationId:'source',sourceKind:'files',entries:files.map(([id,bytes])=>({id,name:id+'.png',relativePath:id+'.png',size:bytes.length}))});
+ const imported=await call(base+'/image-import-batches',{operationId:'source',sourceKind:'files',entries:files.map(([id,bytes])=>({id,name:id+'.png',relativePath:id+'.png',size:bytes.length,businessState:businessStates[id]}))});
  for(const [id,bytes] of files)await call(base+'/image-import-items',{batchId:imported.batch.id,itemId:id,base64:bytes.toString('base64')});
  const batchId=imported.batch.id;
  const settings={functions:'实际查看原图，保留全部功能与普通文字',visualRequirements:'水彩暖色',creationControls:{style:'change',layout:'preserve',layoutRequirements:''},scope:'各生成一份整体视觉稿',maxCalls:1,stopCondition:'取得一份返回即停止'};
@@ -1561,4 +1561,96 @@ test('已有满意风格自动进入直接批量，风格选择不新增批准�
   assert.match(context.parameters.prompt,/水彩/);
   assert.match(context.parameters.prompt,/只借鉴配色、材质、边框和字形/);
  }
+});
+
+test('批量核对勾选原图与业务状态，取消后仅为选中界面创建可重开的原请求',async t=>{
+ const f=await fixture(t,{businessStates:{a:'可领取',b:'已领取'}}),{base,call,batchId}=f,storage=new Map();
+ const open=async()=>{
+  const editor=await openEditorPage({origin:f.origin,projectId:f.project.id,storage});t.after(()=>editor.dispose());
+  await editor.click('#visual-button');
+  const range=editor.$('#visual-range');range.value='batch';await range.onchange();
+  return editor;
+ };
+ const page=await open(),{$}=page;
+ const [a,b]=(await call(base)).imageImport.batches[0].items;
+ const selected=$('#batch-visual-item-'+a.pageId).parentElement.parentElement;
+ assert.match(selected.querySelector('label').textContent,/可领取/);
+ assert.equal(selected.querySelector('img').src,base+'/references/'+a.referenceId);
+ $('#visual-import-batch').value=batchId;await page.click('#visual-open-batch');
+ assert.match($('#batch-visual-item-b').parentElement.textContent,/已领取/);
+ const exclude=$('#batch-visual-item-b');exclude.checked=false;await exclude.onchange();
+ const text=$('#batch-visual-quick-requirements');text.value='纸雕水彩';text.oninput();
+ await page.click('#batch-visual-back');
+ assert.equal(f.envelopes.length,0);
+ const reopened=await open();reopened.$('#visual-import-batch').value=batchId;await reopened.click('#visual-open-batch');
+ assert.equal(reopened.$('#batch-visual-item-b').checked,false);
+ await reopened.click('#batch-visual-generate');
+ await reopened.waitFor(()=>f.envelopes.length===1,'仅勾选可领取界面');
+ assert.equal(f.envelopes[0].context.pageId,a.pageId);
+ assert.equal((await call(base+'/batch-visual')).batches[0].reviews[0].members[0].source.businessState,'可领取');
+ assert.ok(!(await call(base)).visualDrafts.approvals.some(entry=>entry.pageId===b.pageId));
+ await completeAndReviewBatch(f,{review:false});
+ const history=await open();history.$('#visual-import-batch').value=batchId;await history.click('#visual-open-batch');
+ assert.equal(history.$('#batch-visual-review-summary').hidden,false);
+ assert.match(history.$('#batch-visual-review-summary').textContent,/总调用上限：5.*次数用完/);
+ const record=history.$('#batch-visual-record-a');
+ assert.match(record.querySelector('p').textContent,/纸雕水彩/);
+ assert.equal(record.querySelector('img').src,base+'/image-import-source/'+batchId+'?itemId=a');
+ assert.ok(history.$('#batch-visual-original-a-check'));
+ await history.click('#batch-visual-original-a-check');
+ await history.click('#batch-visual-result-a');
+ assert.equal(history.$('#visual-drafts').hidden,false);
+ await history.click('#visual-back');
+ assert.equal(history.$('#batch-visual-creation').hidden,false);
+ assert.equal(f.envelopes.length,1);
+});
+
+test('批量核对更换代表界面与余图范围，重新生成总览后才能确认新范围',async t=>{
+ const f=await fixture(t,{imageCount:3}),{call,base,batchId}=f;
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
+ await openImageImportBatch(page,batchId);await page.click('#batch-import-generate-'+batchId);
+ await useStepped(page);
+ const requirements=$('#batch-visual-quick-requirements');requirements.value='暗色漆器';requirements.oninput();
+ assert.match($('#batch-visual-quick-budget-hint').textContent,/先试做 1 张.*最多生图 5 次.*次数用完/);
+ await page.click('#batch-visual-review');await page.click('#batch-visual-step-settings');
+ const representative=$('#batch-visual-representative');representative.value='b';await representative.onchange();
+ assert.equal($('#batch-visual-step-approval').disabled,true);
+ const old=(await call(base+'/batch-visual')).batches[0].reviews.at(-1);
+ await page.click('#batch-visual-review');
+ await assert.rejects(call(base+'/batch-visual/approve',{batchId,reviewId:old.id,reviewDigest:old.digest,confirmed:true,authorizationEvidence:'另一窗口核对原范围'}),{status:409});
+ await page.click('#batch-visual-approve');await page.click('#batch-visual-advance');
+ await completeAndReviewBatch(f);await page.advanceTimers(1500);
+ await page.click('#batch-visual-result-b');await page.click('#visual-select');
+ await page.click('#batch-visual-select');await page.click('#batch-visual-adopt');
+ assert.match($('#batch-visual-review-summary').textContent,/剩余界面.*2 张图.*b.png · 版本 1/);
+ await page.click('#batch-visual-step-settings');
+ assert.equal($('#batch-visual-return-quick').hidden,true);
+ const exclude=$('#batch-visual-item-source-2');exclude.checked=false;await exclude.onchange();
+ assert.equal($('#batch-visual-step-approval').disabled,true);
+ await page.click('#batch-visual-review');
+ assert.match($('#batch-visual-review-summary').textContent,/剩余界面.*1 张图.*总调用上限：5/);
+ assert.equal(f.envelopes.length,1);
+ const review=(await call(base+'/batch-visual')).batches[0].reviews.at(-1);
+ assert.deepEqual(review.members.map(m=>m.itemId),['a']);
+ assert.equal(review.members[0].input.structureReferenceId,(await call(base)).imageImport.batches[0].items[0].referenceId);
+ assert.equal(review.members[0].input.referenceBindings.at(-1).referenceId,review.representative.referenceId);
+ await page.click('#batch-visual-approve');await page.click('#batch-visual-advance');
+ assert.equal(f.envelopes.length,2);
+ assert.equal(f.envelopes[1].context.pageId,review.members[0].source.pageId);
+});
+
+test('批量核对只替换原窗口已打开的总览，保留并发建立的独立范围',async t=>{
+ const f=await fixture(t),{call,base,batchId,settings}=f;
+ const page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
+ await openImageImportBatch(page,batchId);await page.click('#batch-import-generate-'+batchId);
+ await useStepped(page);
+ const exclude=$('#batch-visual-item-a');exclude.checked=false;await exclude.onchange();
+ const mode=$('#batch-visual-mode');mode.value='direct';await mode.onchange();
+ await call(base+'/batch-visual/settings',{batchId,settings,itemIds:['a']});
+ const {review}=await call(base+'/batch-visual/review',{batchId,itemIds:['a'],mode:'direct'});
+ await page.click('#batch-visual-review');
+ assert.match($('#batch-visual-review-summary').textContent,/直接批量.*1 张图/);
+ const approved=await call(base+'/batch-visual/approve',{batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'另一窗口只确认首页'});
+ assert.deepEqual(approved.review.members.map(m=>m.itemId),['a']);
+ assert.equal(f.envelopes.length,0);
 });

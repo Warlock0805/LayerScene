@@ -2059,7 +2059,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
             const record=await canvasRestyles.candidateEvidence(ref,action==='legacy-reference');
             return action==='legacy-reference'?send(200,record.bytes,record.mime):send(200,record);
           }
-          if(action==='layers')return send(200,await layeredImageVersions.layers(ref));
+          if(action==='layers')return send(200,await layeredImageVersions.layers(ref,{history:url.searchParams.get('history')==='1'}));
           if(action==='component-list')return send(200,await layeredImageVersions.componentList(ref),'text/markdown; charset=utf-8');
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail'),'image/png');
         }
@@ -2502,7 +2502,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           const result=await service.candidateOperation(id,()=>service.open(id,{onlyIfClosed:body.onlyIfClosed===true}));
           wakeBatchVisuals(id,{restore:true});return send(200,result);
         }
-        if(req.method==='POST'&&action==='save')return send(200,await service.save(id,undefined,body.expectedRevision));
+        if(req.method==='POST'&&action==='save')return send(200,await service.saveEditorProject(id,body.expectedRevision));
         if(req.method==='POST'&&action==='visual-input')return send(200,await visual.saveInput(id,body));
         if(req.method==='POST'&&action==='approve-visual')return send(200,await visual.approve(id,body));
         if(req.method==='POST'&&action==='restore-visual-input')return send(200,await visual.restoreInput(id,body));
@@ -2527,7 +2527,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         }
         if(req.method==='POST'&&action==='place-page-source')return send(200,await placePageSource(service,planning,id,body));
         if(req.method==='POST'&&action==='import')return send(200,await service.importPng(id,{name:body.name,bytes:Buffer.from(body.png||'','base64'),artworkText:body.artworkText,pageId:body.pageId}));
-        if(req.method==='POST'&&action==='text'){const {pageId,...changes}=body;return send(200,assetId ? await service.updateText(id,assetId,changes,pageId) : await service.addText(id,body));}
+        if(req.method==='POST'&&['text','transform'].includes(action)&&body.expectedRevision!==undefined)
+          service.checkEditorRevision(id,body.expectedRevision);
+        if(req.method==='POST'&&action==='text'){const {pageId,expectedRevision,...changes}=body;return send(200,assetId ? await service.updateText(id,assetId,changes,pageId) : await service.addText(id,body));}
         if(req.method==='POST'&&action==='transform')return send(200,await service.transform(id,body.instanceId,body.changes,body.pageId));
         if(req.method==='POST'&&action==='layers')return send(200,await service.layers(id,body));
         if(req.method==='POST'&&action==='library'&&body.action==='rename')return send(200,await service.renameComponent(id,body));

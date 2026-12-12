@@ -243,6 +243,15 @@
     <button id="canvas-edit-return" class="layer-editor-close" type="button" aria-label="关闭分层编辑" title="关闭分层编辑">×</button>
   </div>
 </dialog>
+<dialog id="project-conflict" class="card modal-card" aria-labelledby="project-conflict-title">
+  <h2 id="project-conflict-title">工程修订冲突</h2>
+  <p id="project-conflict-latest"></p>
+  <p>当前输入已保留。载入最新内容后，请核对修改并重新应用或保存。</p>
+  <div class="modal-actions">
+    <button id="project-conflict-cancel" type="button">保留输入并返回</button>
+    <button id="project-conflict-review" class="primary" type="button">载入最新内容并核对</button>
+  </div>
+</dialog>
 <dialog id="project-layer-close-confirm" class="card modal-card" aria-labelledby="project-layer-close-title">
   <h2 id="project-layer-close-title">有未保存的修改</h2>
   <p id="project-layer-close-message"></p>

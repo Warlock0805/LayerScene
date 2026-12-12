@@ -326,7 +326,7 @@ test('重新设计使用同一创作模式和完整设置，切换只填草稿�
  for(const label of $('#redesign-content-checks').children)label.querySelector('input').checked=true;
  $('#redesign-layout').checked=true;$('#redesign-evidence').value='实际查看完整功能、普通文字与横排新布局';await fillVisualReview(page);await page.click('#redesign-confirm-visual');
  assert.equal(f.service.current(p.id).visualDrafts.selection.candidateId,candidate.id);assert.equal(sent.length,1);assert.equal(f.service.current(p.id).continuousCreation?.analyses.length??0,0);assert.deepEqual(f.service.current(p.id).pages[0],source);
- await page.click('#visual-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'visual-button');
+ await page.click('#visual-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'project-more-toggle');
  const reopened=await openEditorPage({origin,projectId:f.p.id});await reopened.click('#visual-button');
  reopened.$('#visual-creation-mode').value='scene-redesign';await reopened.$('#visual-creation-mode').onchange();await reopened.idle();
  assert.match(reopened.$('#redesign-content').children.map(n=>n.textContent).join(' '),/领取底板.*领取.*100/);assert.equal(sent.length,1);

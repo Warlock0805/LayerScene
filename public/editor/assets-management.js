@@ -2,7 +2,7 @@ import {initScopedReferences,readEditorPng} from './scoped-references.js';
 import {preserveDetails} from './disclosure-state.js';
 import {componentLibraryVersions} from './page-state.js';
 
-export function initAssetsManagement({root,api,getProject,getPage,updateProject,onBack,onPurge,onBatchDelete,canEdit,notice}){
+export function initAssetsManagement({root,api,getProject,getPage,updateProject,onBack,onImportSource,onPurge,onBatchDelete,canEdit,notice}){
  const $=selector=>root.querySelector(selector),el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const input=(id,value='',type='text')=>{const n=el('input',null,id);n.type=type;n.value=value;return n;};
  const area=(id,value='')=>{const n=el('textarea',null,id);n.value=value;return n;};
@@ -42,6 +42,17 @@ export function initAssetsManagement({root,api,getProject,getPage,updateProject,
   list.replaceChildren();const p=getProject(),refs=p.referencePlanning?.references??[],trash=el('div',null,'deleted-reference-list'),deleted=refs.filter(r=>r.deletedAt);trash.className='reference-grid';
   if(!refs.length)list.append(el('p','尚未导入参考图。'));
   for(const ref of refs){const card=el('article',null,'reference-'+ref.id),link=el('a'),image=el('img'),caption=el('p');link.href=base()+'/references/'+ref.id;link.target='_blank';link.rel='noopener';link.title='查看原图';image.src=link.href;image.alt=ref.name;link.append(image);caption.textContent=`${ref.name} · ${ref.width} × ${ref.height} · ${ref.source?.kind==='page-source'?'界面原图 · '+(p.pages.find(page=>page.id===ref.source.pageId)?.name??'来源页面'):ref.role==='structure'?'结构参考':'风格参考'} · ${ref.deletedAt?'已删除':'可用'}`;image.onerror=()=>{caption.textContent=`${ref.name} · 原始参考图不可用，请核对工程原文件或重新导入。`;};const origin=el('details');origin.dataset.disclosureKey='reference:'+ref.id;origin.append(el('summary','高级：原始材料来源'),el('p',`${ref.source?.pageId?'页面 '+ref.source.pageId+' · ':''}参考图 ${ref.id} · SHA-256 ${ref.sha256}`));card.append(link,caption,origin);
+   const batch=ref.source?.batchId&&p.imageImport?.batches.find(entry=>entry.id===ref.source.batchId);
+   const imported=batch?.items.find(item=>item.referenceId===ref.id);
+   if(imported){
+    const page=p.pages.find(page=>page.id===imported.pageId);
+    caption.textContent+=` · 界面原图 · ${page?.name??'原界面已移除'}${imported.businessState?' · '+imported.businessState:''}`;
+    origin.append(el('p',imported.source.localPath??imported.source.relativePath));
+    const source=el('a','打开原始文件');
+    source.href=base()+'/image-import-source/'+batch.id+'?itemId='+encodeURIComponent(imported.id);source.target='_blank';source.rel='noopener';
+    card.append(source);
+    if(batch.input?.canvasIntake&&onImportSource)card.append(button('assets-source-'+ref.id,batch.input.canvasIntake.source.kind==='folder'?'核对素材目录':'查看导入记录',()=>onImportSource(batch.operationId)));
+   }
    (ref.deletedAt?trash:list).append(card);
   }
   if(deleted.length){trashRoot.append(el('h3','参考图'),button('batch-restore-references','恢复参考图',()=>guard(()=>onBatchDelete('reference','restore'))),button('batch-purge-references','永久删除参考图',()=>guard(()=>onBatchDelete('reference','purge'))),trash);}
@@ -84,7 +95,12 @@ function renderLibraryContent(){
     }
     const task=project.componentGeneration?.tasks.find(t=>t.id===version.generation?.taskId),source=document.createElement('p'),uses=project.pages.flatMap(p=>p.instances).filter(i=>i.versionId===version.id),reused=uses.filter(i=>['reuse','state-variant'].includes(i.reuse?.usage)||i.reuse?.kind==='qualified-version'&&i.reuse.usage===undefined).length,variants=uses.filter(i=>i.reuse?.usage==='state-variant').length;
     const delivery=version.canvasDelivery;
-    source.className='library-usage';source.textContent=(delivery?'已采用合格 PNG':task?.row?version.generation.productionMethod==='raw_reuse'?'已有合格版本':task.instance?'修订合格版本':'新增制作合格版本':'导入原图 · 待审核')+` · 使用 ${uses.length} 处 · 复用 ${reused} 处${variants?` · 已有状态变体 ${variants} 处`:''}`;item.append(source);
+    source.className='library-usage';source.textContent=(delivery?'已采用合格 PNG':task?.row?version.generation.productionMethod==='raw_reuse'?'已有合格版本':task.instance?'修订合格版本':'新增制作合格版本':'导入原图 · 待审核')+` · 使用 ${uses.length} 处 · 复用 ${reused} 处${variants?` · 已有状态变体 ${variants} 处`:''}`;
+    for(const page of project.pages){
+     const count=page.instances.filter(layer=>layer.versionId===version.id).length;
+     if(count)source.textContent+=` · ${page.name}${page.businessState?'（'+page.businessState+'）':''} ${count} 处`;
+    }
+    item.append(source);
     const details=document.createElement('details'),summary=document.createElement('summary'),identity=document.createElement('p'),specification=document.createElement('p');summary.textContent='版本来源与高级复用';identity.textContent=`组件 ${version.componentId}；具体版本 ${version.id}；状态与固定内容以来源规格为准。`;specification.className='library-source';
     const basis=delivery??task;
     specification.textContent=basis?.row?`来源：${basis.row.name}；页面 ${basis.pageId}；${basis.row.description}`:'原始导入图片，尚无组件制作合格审核';details.dataset.disclosureKey='library-version:'+version.id;details.append(summary,identity,specification);

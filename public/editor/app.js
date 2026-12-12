@@ -22,7 +22,7 @@ import { initRuntimeSettings } from './runtime-settings.js';
 import { initBatchComponentProduction } from './batch-component-production.js';
 import { initBatchVisualCreation } from './batch-visual-creation.js';
 import { initBatchTaskManagement } from './batch-task-management.js';
-import { canvasLayerName, canvasPageInputPath, canvasPageSources, latestCanvasVisual, latestPageSourceReference, visualPageState, visualVersionNumber, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
+import { designSizeNotice, canvasLayerName, canvasPageInputPath, canvasPageSources, latestCanvasVisual, latestPageSourceReference, visualPageState, visualVersionNumber, pageDraft, belongsToCurrentVersion, currentPageAssemblies, pageSourceImage, orderedPages, COMPONENT_PAGE_SCOPE } from './page-state.js';
 import {createBatchProjectDeletion,createBatchResourceDeletion,confirmedProjectPurge,rememberProjectPurge,forgetProjectPurge,canRetryProjectDeletion} from './batch-resource-deletion.js';
 import {createBatchReadinessWorkbench} from './batch-readiness.js';
 import { createConversationWorkbench } from './conversation-workbench.js';
@@ -49,7 +49,7 @@ import { initComponentGeneration } from './component-generation.js';
 import { initVisualDrafts } from './visual-drafts.js';
 import { initCanvasRestyleBatch,initCanvasRestyleCandidates } from './canvas-restyle.js';
 import { fontAvailable, renderTextContent } from './text-renderer.js';
-import { readPngBase64 } from './scoped-references.js';
+import { readEditorPng, readPngBase64 } from './scoped-references.js';
 import { createWorkspaceNavigation } from './workspace-navigation.js';
 import { canvasObservationParams,initCanvasComponentObservation,renderComponentObservation } from './canvas-component-observation.js';
 import { initCanvasAssembly } from './canvas-assembly.js';
@@ -3162,7 +3162,7 @@ function showImageSize(own,upload,trigger=$('#page-resize-button')){
  const page=currentPage();
  imageSizeSession={own,upload,trigger};
  $('#image-size-title').textContent=upload?'导入图片图层':'调整画布尺寸';
- $('#image-size-source').textContent=upload?`${page.name} · ${upload.name} · 原图 ${upload.width} × ${upload.height} 像素`:'现有图层的位置和显示大小会保留。';
+ imageSizeSession.sourceLabel=upload?`${page.name} · ${upload.name} · 原图 ${upload.width} × ${upload.height} 像素`:'现有图层的位置和显示大小会保留。';
  $('#image-size-layer').hidden=!upload;
  imageSizeApply.textContent=upload?'添加到当前界面':'应用画布尺寸';
  for(const key of ['width','height']){
@@ -3175,6 +3175,7 @@ function showImageSize(own,upload,trigger=$('#page-resize-button')){
 }
 function updateImageSize(){
  const upload=imageSizeSession?.upload, canvas=sizeInputs('canvas'),mode=layerMode.value;
+ $('#image-size-source').textContent=[imageSizeSession.sourceLabel,designSizeNotice(canvas)].filter(Boolean).join(' ');
  $('#image-size-layer-custom').hidden=mode!=='custom';
  if(!upload)return;
  let size=mode==='custom'?sizeInputs('layer'):upload;
@@ -3248,8 +3249,7 @@ pageSourceFile.onchange=()=>{
  const own={projectId:project.id,pageId:currentPage().id,mode:imageEntry?.projectId===project.id&&imageEntry.pageId===currentPage().id?imageEntry.mode:null};
  const hasSource=!!pageSourceImage(project,own.pageId);
  return run(async()=>{
-  if(!/\.png$/i.test(file.name)||file.size>25*1024*1024)throw new Error('请选择25 MB以内的 PNG 图片');
-  const png=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('图片读取失败，请重新选择'));reader.readAsDataURL(file);});
+  const png=await readEditorPng(file);
   if(project?.id!==own.projectId||currentPage().id!==own.pageId)return;
   if(destination==='append'){
    const header=Uint8Array.from(atob(png.slice(0,32)),character=>character.charCodeAt(0));
@@ -3273,6 +3273,6 @@ pageSourceFile.onchange=()=>{
  });
 };
 workspaceNavigation=createWorkspaceNavigation({onChat:role=>openPanel('conversation-workbench',conversations,$('#workspace-chat'),{role}),getContext:()=>project?{project,page:currentPage(),source:pageSourceImage(project,currentPage().id),selectedIds:[...selectedIds]}:null});
-const assetsPanel=initAssetsManagement({root:$('#assets-management'),api,getProject:()=>project,getPage:currentPage,updateProject:(p,dirty,instanceId)=>{project=p;if(instanceId)select(instanceId);markDirty(dirty);render();},onBack:returnFromContext,onPurge:(kind,id,refresh)=>batchDeleter.open(kind,'purge',[id],refresh),onBatchDelete:(...args)=>batchDeleter.open(...args),canEdit:()=>{if(pending||dragging)throw new Error('请等待当前操作完成');if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');},notice});
+const assetsPanel=initAssetsManagement({root:$('#assets-management'),onImportSource:operationId=>canvasBatchOverview.open(operationId,project.id),api,getProject:()=>project,getPage:currentPage,updateProject:(p,dirty,instanceId)=>{project=p;if(instanceId)select(instanceId);markDirty(dirty);render();},onBack:returnFromContext,onPurge:(kind,id,refresh)=>batchDeleter.open(kind,'purge',[id],refresh),onBatchDelete:(...args)=>batchDeleter.open(...args),canEdit:()=>{if(pending||dragging)throw new Error('请等待当前操作完成');if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');},notice});
 panelControllers.push(assetsPanel);
 $('#assets-button').onclick=()=>openContextPanel('assets-management',assetsPanel,$('#assets-button'));

@@ -241,7 +241,11 @@ test('未接回的旧换风格原任务保护源节点，正式稿删除后两�
   assert.equal((await deletion(source.id,source.versionId,true)).status,409);
  });
  await recordFormal(w,attempt,bytes);
- assert.match((await deletion(source.id,source.versionId)).reason,/换风格任务/);
+ const {reason,revision}=await deletion(source.id,source.versionId);
+ assert.match(reason,new RegExp('换风格任务.*'+request.requestId));
+ const pageCheck=await f.call(base+'/preview-resource-batch',{mode:'delete',kind:'page',resourceIds:[pageId],revision});
+ assert.equal(pageCheck.status,200,JSON.stringify(pageCheck.value));
+ assert.match(pageCheck.value.blockers.join(''),new RegExp('换风格任务.*'+request.requestId));
  const sync=await f.call('/api/canvas/restyle/sync',{requestId:request.requestId});
  assert.equal(sync.status,200,JSON.stringify(sync.value));
  const [{id:candidateId}]=sync.value.candidates;

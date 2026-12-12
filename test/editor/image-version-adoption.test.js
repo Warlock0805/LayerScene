@@ -94,6 +94,11 @@ test('分层稿和整图候选移除后按顺序撤销重做，分支及冻结�
  await editor.waitFor(()=>editor.$('#image-version-delete-reason').textContent.includes('后续分支'));
  assert.equal(editor.$('#image-version-delete').disabled,true);
  assert.match((await deleteNode(f,candidate,409)).error,/后续分支/);
+ const branch='#image-version-branch-'+candidate.id;
+ await editor.click(branch);
+ await editor.waitFor(()=>!editor.$(card(layered.id)));
+ assert.match((await deleteNode(f,candidate,409)).error,/后续分支/);
+ await editor.click(branch);
  for(const node of [layered,candidate]){
   await editor.click(card(node.id));
   await editor.waitFor(()=>editor.$('#image-version-delete')?.disabled===false);
@@ -119,8 +124,9 @@ test('重做节点删除会拦截后来登记的原任务、后续分支和采�
  await deleteNode(f,candidate);
  await f.ok(f.projectPath+'/undo',{});
  const request=await candidateFrom(f,candidate,{queued:true});
- assert.match((await f.ok(f.projectPath+'/redo',{},409)).error,/进行中或待核对/);
- assert.match((await deleteNode(f,candidate,409)).error,/进行中或待核对/);
+ const taskReason=new RegExp('进行中或待核对.*整图改图.*'+request.split('/').at(-1));
+ assert.match((await f.ok(f.projectPath+'/redo',{},409)).error,taskReason);
+ assert.match((await deleteNode(f,candidate,409)).error,taskReason);
  const attemptId=randomUUID(),resultPath=join(f.root,'续作.png');
  await writeFile(resultPath,solidPng(80,60,95));
  await f.ok(request+'/begin',{attemptId});
@@ -208,6 +214,8 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
  await pick(f.source);
  assert.equal($(by('adopt')).textContent,'采用这版');
  assert.equal($(by('compare-start')),null);
+ assert.match($(by('compare-reason'))?.textContent??'',/对比.*另一张/);
+ assert.match($(by('style-reason'))?.textContent??'',/采用.*风格/);
  assert.equal($(by('component-observation')).textContent,'组件观察');
  assert.equal($(by('open-layered-node')).textContent,'以此图开始分层');
  directPictureAction('open-layered-node');
@@ -217,6 +225,8 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
  await editor.click(by('adopt'));
  assert.equal($(by('adopt')),null);
  assert.equal($(by('detail-adoption')).textContent,'已采用');
+ assert.equal($(by('style-reason')),null);
+ directPictureAction('save-style');
 
  const editPath=f.route.replace('/image-version-canvas','/image-edits');
  const requestId=randomUUID(),attemptId=randomUUID(),task=editPath+'/'+requestId;
@@ -234,12 +244,18 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
  assert.equal($(by('adopt')).textContent,'采用这版');
  assert.equal($(by('component-observation')).textContent,'组件观察');
  assert.equal($(by('compare-start')).hidden,false);
+ assert.ok(!$(by('compare-reason'))||$(by('compare-reason')).hidden);
  directPictureAction('open-layered-node');
  directPictureAction('edit-whole');
  directPictureAction('edit-region');
  assert.equal($(by('edit-origin')).querySelector('a').textContent,'查看原请求');
  assert.ok($('.image-version-node-records').contains($(by('edit-origin'))));
  assert.equal($(by('read-legacy-request')),null);
+ await editor.click(by('adopt'));
+ await pick(f.source);
+ const candidateStatus=$(card(candidate)).querySelector('.image-version-node-status').textContent;
+ assert.equal(candidateStatus,'整图候选 · 已采用');
+ assert.equal($(card(candidate)).getAttribute('aria-pressed'),'false');
 
  await pick(layered);
  assert.equal($(by('open-layered-node')).textContent,'编辑此节点分层');

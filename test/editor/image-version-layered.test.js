@@ -274,8 +274,14 @@ test('独立另存两个分支，并在普通保存后读取已使用的原版�
  assert.equal(editor.$('#image-version-source-input').hidden,true);
  assert.equal(editor.$('#image-version-open-source-version').textContent,'查看输入图版');
  assert.equal(editor.$('#image-version-open-source-version').getAttribute('aria-expanded'),'false');
+ const branchView=editor.$('#image-version-nodes').style.transform;
  await editor.click('#image-version-locate-source');
  assert.equal(editor.$('#image-version-node-'+parent.id).getAttribute('aria-pressed'),'true');
+ assert.ok(editor.$('#image-version-return-branch'),'来源详情可返回发起分支');
+ await editor.click('#image-version-return-branch');
+ assert.equal(editor.$('#image-version-node-'+left.id).getAttribute('aria-pressed'),'true');
+ assert.equal(editor.$('#image-version-nodes').style.transform,branchView);
+ assert.equal(editor.document.activeElement,editor.$('#image-version-locate-source'));
  const {node:newest}=await ok(path(latest)+'/save',{operationId:randomUUID(),layers:[...layout.layers,{...text,content:'快速再次保存'}]});
  assert.equal((await call(path(latest)+'/thumbnail',{png:solidPng(80,40,12).toString('base64')})).status,404);
  const newestPng=solidPng(80,40,95);
@@ -459,6 +465,80 @@ test('图版分层的撤销和重做覆盖新增文字、图片、拖动及已�
  viewport.onpointerup(coordinates(460,374));
  assert.match($('#node-layer-status').textContent,/已锁定/);
  assert.equal($('#node-layer-x').value,'0');
+});
+
+test('恢复图层只继承同一节点可核对的业务关联',async t=>{
+ const {ok,call,path}=await layeredFixture(t);
+ const {layout:{layers}}=await ok(path()+'/layers');
+ const title=textLayer('图版标题');
+ const {node}=await ok(path()+'/save',{operationId:randomUUID(),layers:[...layers,title]});
+ const {layout,history}=await ok(path(node)+'/layers?history=1');
+ const original=layout.layers.at(-1);
+ const {node:other}=await ok(path(node)+'/branch',{operationId:randomUUID(),layers});
+ const {node:removed}=await ok(path(node)+'/save',{operationId:randomUUID(),layers});
+ const restore=(target,layer)=>call(path(target)+'/save',{operationId:randomUUID(),layers:layout.layers,
+  restore:[{layer,signature:history[title.id]}]});
+ assert.equal((await restore(other,original)).status,400);
+ assert.equal((await restore(removed,{...original,restorationText:{classification:'variable'}})).status,400);
+ const result=await restore(removed,original);
+ assert.equal(result.status,200);
+ assert.deepEqual((await ok(path(result.value.node)+'/layers')).layout.layers.at(-1),original);
+});
+
+test('自动保存失败后继续编辑、重试关闭或仅放弃未保存的节点修改',async t=>{
+ const {ok,path,route,source,origin,projectId,pageId,service}=await layeredFixture(t);
+ const {layout}=await ok(path()+'/layers');
+ const title=textLayer('已保存标题');
+ const {node}=await ok(path()+'/save',{operationId:randomUUID(),layers:[...layout.layers,title]});
+ const address=new URL(origin);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:source.id,view:'versions'});
+ const editor=await openEditorPage({origin:address.href,previewPng:solidPng(80,40).toString('base64')});
+ t.after(()=>editor.dispose());
+ const {$}=editor;
+ const open=async()=>{
+  await editor.click('#image-version-open-layered-node');
+  await editor.waitFor(()=>!$('#node-layer-save').disabled);
+ };
+ const failedDelete=async current=>{
+  await open();
+  await editor.click('#node-layer-select-'+title.id);
+  await editor.click('#node-layer-remove');
+  const directory=join(service.directory(projectId),'image-version-canvas',pageId,current.id,current.versionId);
+  await rename(directory,directory+'.busy');
+  await editor.advanceTimers(2400);
+  await editor.waitFor(()=>!$('#node-layer-save').disabled);
+  assert.match($('#node-layer-status').textContent,/保存失败/);
+  assert.equal($('#node-layer-undo').disabled,false);
+  assert.equal($('#node-layer-list').childElementCount,1);
+  await editor.click('#node-layer-return');
+  assert.equal($('#node-layer-close-confirm').open,true);
+  return ()=>rename(directory+'.busy',directory);
+ };
+ const release=await failedDelete(node);
+ await editor.click('#node-layer-close-keep-editing');
+ await editor.click('#node-layer-undo');
+ assert.equal($('#node-layer-text').value,'已保存标题');
+ $('#node-layer-text').value='重试保存的标题';
+ $('#node-layer-text').oninput();
+ await editor.click('#node-layer-return');
+ await editor.click('#node-layer-close-save');
+ assert.equal($('#node-layer-editor').open,true);
+ assert.match($('#node-layer-status').textContent,/保存失败/);
+ assert.equal($('#node-layer-text').value,'重试保存的标题');
+ await release();
+ await editor.click('#node-layer-return');
+ await editor.click('#node-layer-close-save');
+ assert.equal($('#node-layer-editor').open,false);
+ assert.equal($('#image-version-node-'+source.id).getAttribute('aria-pressed'),'true');
+ const [saved]=(await ok(route)).nodes;
+ assert.equal((await ok(path(saved)+'/layers')).layout.layers.at(-1).content,'重试保存的标题');
+ const releaseAgain=await failedDelete(saved);
+ await releaseAgain();
+ await editor.click('#node-layer-close-discard');
+ assert.equal($('#node-layer-editor').open,false);
+ assert.equal($('#image-version-node-'+source.id).getAttribute('aria-pressed'),'true');
+ await open();
+ assert.equal($('#node-layer-text').value,'重试保存的标题');
 });
 
 test('分层编辑关闭确认可继续编辑、放弃草稿或保存到图版，等待确认时暂停自动保存',async t=>{

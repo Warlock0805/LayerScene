@@ -58,6 +58,58 @@ async function fixture(t){
  return {root,origin,call,ok,graph,base,route:base+'/image-edits',target,png,reference,request};
 }
 
+test('界面删除复核图版整图与局部重绘的原请求，拒绝单删、批删和重做后仍能回写',async t=>{
+ for(const [kind,options] of [['整图改图',{}],['局部重绘',{mode:'region',region:{x:2,y:3,width:9,height:12}}]]){
+  const f=await fixture(t),{projectId,pageId,nodeId}=f.target,base='/api/projects/'+projectId;
+  await f.ok(base+'/pages',{name:'另一页',width:20,height:20,operationId:randomUUID()});
+  const p=await f.ok(base+'/pages',{name:'保留页',width:20,height:20,operationId:randomUUID()});
+  await f.ok(base+'/delete-page',{pageId,revision:p.revision,operationId:randomUUID()});
+  await f.ok(base+'/undo',{});
+  const {requestId}=await f.ok(f.route,{...f.request,...options});
+  const task=f.route+'/'+requestId,attemptId=randomUUID();
+  await f.ok(task+'/begin',{attemptId});
+  const revision=(await f.ok(base+'/open',{onlyIfClosed:true})).revision;
+  for(const [action,body] of [['redo',{}],['delete-page',{pageId,revision,operationId:randomUUID()}]]){
+   const response=await f.call(base+'/'+action,body);
+   assert.equal(response.status,409,action);
+   assert.match(response.value.error,new RegExp(kind+'.*'+requestId));
+  }
+  const preview=await f.ok(base+'/preview-resource-batch',{kind:'page',mode:'delete',resourceIds:[pageId,p.pages[1].id],revision});
+  assert.match(preview.blockers.join(''),new RegExp(kind+'.*'+requestId));
+  assert.equal((await f.ok(task)).status,'running');
+  const resultPath=join(f.root,'回写.png');
+  await writeFile(resultPath,solidPng(30,20,153));
+  const receipt=await f.ok(task+'/sync',{attemptId,status:'completed',resultPath});
+  const child=(await f.graph()).nodes.find(node=>node.id===receipt.attempts.at(-1).result.nodeId);
+  assert.equal(child.parent.nodeId,nodeId);
+  assert.deepEqual((await f.ok(base+'/redo',{})).pages.map(page=>page.id),p.pages.slice(1).map(page=>page.id));
+ }
+});
+
+test('从删除提示打开被冻结的改图原请求，关闭删除窗口后界面仍可编辑',async t=>{
+ const f=await fixture(t),{projectId,pageId}=f.target,base='/api/projects/'+projectId;
+ await f.ok(base+'/pages',{name:'保留页',width:20,height:20,operationId:randomUUID()});
+ const {requestId}=await f.ok(f.route,f.request);
+ const page=await openEditorPage({origin:f.origin+'/?'+new URLSearchParams({projectId,pageId})});
+ t.after(()=>page.dispose());
+ await page.click('#batch-delete-pages');
+ const check=page.$('#batch-delete-item-'+pageId);
+ check.checked=true;check.onchange();
+ await page.click('#batch-delete-preview');
+ assert.equal(page.$('#batch-delete-apply').disabled,true);
+ const link=page.$('#batch-delete-impact').querySelector('a');
+ assert.ok(link?.href,'可从保护原因打开原任务');
+ const target=await openEditorPage({origin:link.href});
+ t.after(()=>target.dispose());
+ const task=await target.waitFor(()=>target.$('#image-version-edit-task-'+requestId)?.open&&target.$('#image-version-edit-task-'+requestId));
+ await target.click('#image-version-edit-read-'+requestId);
+ const original=task.querySelector('a');
+ assert.deepEqual(await f.ok(original.href),f.png);
+ await page.click('#batch-delete-cancel');
+ assert.equal(page.$('#batch-delete-dialog').hidden,true);
+ assert.equal((await f.ok(base)).pages.length,2);
+});
+
 test('从已核对图版预览冻结实际 PNG、修改要求、参考图和调用额度',async t=>{
  const f=await fixture(t);
  const preview=await f.ok(f.route+'/preview?'+new URLSearchParams(f.target));
@@ -227,6 +279,38 @@ test('底图像素解码前无法登记改图，解码失败后可重新打开',
  assert.deepEqual(await f.ok(editor.$('#image-version-edit-source').src),f.png);
 });
 
+
+test('旁支任务返回时保留选中的原图与已展开的制作记录，只有直接输入产生连线',async t=>{
+ const f=await fixture(t),{projectId,pageId,nodeId}=f.target;
+ const {referenceId:second}=await f.ok('/api/projects/'+projectId+'/references',{
+  pageId,name:'第二版.png',role:'structure',png:f.reference.toString('base64'),canvasAction:'replace',
+ });
+ const route=f.route+'/'+f.request.requestId,attemptId=randomUUID();
+ await f.ok(f.route,f.request);
+ await f.ok(route+'/begin',{attemptId});
+ const other=await f.ok(f.route,{...f.request,nodeId:second,versionId:second,sha256:sha256(f.reference),
+  reference:null,instructions:'第二版的独立要求',requestId:randomUUID()});
+ const address=new URL(f.origin);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:second,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});
+ t.after(()=>editor.dispose());
+ const $=editor.$,record='#image-version-edit-task-'+other.requestId,read='#image-version-edit-read-'+other.requestId;
+ await editor.waitFor(()=>$(record));
+ $(record).open=true;
+ await editor.click(read);
+ const resultPath=join(f.root,'第一版改图.png');
+ await writeFile(resultPath,solidPng(30,20,135));
+ const {attempts}=await f.ok(route+'/sync',{attemptId,status:'completed',resultPath});
+ const result=attempts[0].result.nodeId;
+ await editor.advanceTimers(2600);
+ await editor.waitFor(()=>$('#image-version-node-'+result),'第一版显示迟到结果');
+ assert.equal($('#image-version-node-'+second).getAttribute('aria-pressed'),'true');
+ assert.equal($(record).open,true);
+ assert.equal(editor.document.activeElement,$(read));
+ assert.ok($(record).querySelector('a'),'展开的原请求仍可查看冻结底图');
+ assert.deepEqual($('#image-version-nodes').querySelectorAll('.image-version-edge').map(edge=>[edge.dataset.parentId,edge.dataset.childId]),[[nodeId,result]]);
+ assert.ok(parseFloat($('#image-version-node-'+result).style.left)>parseFloat($('#image-version-node-'+nodeId).style.left));
+});
 
 test('从图版详情提交整图后可切页，冷重开仍可核对原任务及迟到结果',async t=>{
  const f=await fixture(t);

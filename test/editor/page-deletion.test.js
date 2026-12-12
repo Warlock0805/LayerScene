@@ -89,6 +89,21 @@ test('最后一页、陈旧确认和对应页面在途或未知任务原子拒�
  await assert.rejects(service.restorePage(id,{operationId:'guarded-delete',pageId,revision:next.revision}),/标识/);
 });
 
+test('待核对回执阻止重做移除普通界面，核对完成后保留业务记录',async t=>{
+ const {service,p}=await fixture(t),id=p.id,pageId=p.pages[0].id;
+ await service.deletePage(id,{operationId:'remove',pageId,revision:p.revision});
+ await service.undo(id);
+ const task={id:'component',pageId,requestId:'late-component',status:'completed',requestStatus:'completed',
+  lateReturns:[{status:'pending_reconcile'}]};
+ service.current(id).componentGeneration={tasks:[task]};
+ await assert.rejects(service.redo(id),/待核对.*late-component/);
+ assert.equal(service.current(id).pages[0].id,pageId);
+ task.lateReturns[0].status='reconciled';
+ const after=await service.redo(id);
+ assert.equal(after.deletedPages[0].page.id,pageId);
+ assert.deepEqual(after.componentGeneration.tasks,[task]);
+});
+
 test('确认后新编辑保持，取消后切页；旧页面操作的保存失败可按原标识继续',async t=>{
  const {service,p,root}=await fixture(t),{server}=await startTestServer(()=>createEditorServer({root,service}));
  t.after(()=>new Promise(r=>server.close(r)));

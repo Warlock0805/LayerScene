@@ -1,3 +1,5 @@
+import {imageUploadLimit,imageUploadIssue,duplicateImport,designSizeNotice,imageDecodeIssue,pngHeaderSize} from './page-state.js';
+
 export function initBatchImageImport({root,api,getProject,getPage,acceptProject,onBack,onPage,onGenerate,onRestyle,save,onDependencies,onCanvasBatch,onPaths}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id='batch-import-'+id;return n;};
  const drafts=new Map();let projectId,targetBatchId,guided=false,purpose;
@@ -30,6 +32,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  };
  const canvasMode=modeSelect('canvas-mode',[['original','沿用每张原图尺寸'],['custom','统一画布尺寸']]);
  const layerMode=modeSelect('layer-mode',[['original','原始大小'],['fit','等比适合画布'],['custom','统一图层宽高']]);
+ const sizeNotice=el('p');
  const sizeFields=el('fieldset',null,'size'),dimensions={};sizeFields.className='card';sizeFields.append(el('legend','导入尺寸'));
  for(const [kind,title,mode] of [['canvas','画布',canvasMode],['layer','图层',layerMode]]){
   const fields=el('div',null,kind+'-custom');fields.className='property-grid';
@@ -40,9 +43,11 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
   mode.onchange=()=>{cacheSizing();fields.hidden=mode.value!=='custom';};
   dimensions[kind].fields=fields;sizeFields.append(label(title+'大小',mode),fields);
  }
+ sizeFields.append(sizeNotice);
  function cacheSizing(){
   const read=kind=>({width:Number(dimensions[kind].width.value),height:Number(dimensions[kind].height.value)});
   draft().sizing={canvasMode:canvasMode.value,layerMode:layerMode.value,canvas:read('canvas'),layer:read('layer')};
+  sizeNotice.textContent=canvasMode.value==='custom'?designSizeNotice(draft().sizing.canvas):'';
  }
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
  const heading=el('h2','导入批次','title'),intro=el('p'),fileField=label('多选图片文件',files),folderField=label('选择图片文件夹',folder);
@@ -68,6 +73,55 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  settings.append(el('summary','导入设置'),sortField,sizeFields,decoder);
  root.append(heading,chooseFolder,chooseSingle,chooseFiles,choosePaths,back,intro,fileField,folderField,recursiveField,selection,choices,settings,progressBox,submit,only,status,historyHeading,overview);
  back.onclick=()=>{if(!dialog.open||!draft().busy)return onBack();};
+ async function inspectFiles(d,source) {
+  // 逐张读取，避免多选时同时保留多份大图。
+  for(const entry of source){
+   if(d.files!==source)return;
+   if(entry.sha256||entry.issue)continue;
+   if(!/\.(png|jpe?g|webp)$/i.test(entry.name)){entry.issue='支持 PNG、JPG/JPEG、WebP 图片';continue;}
+   if(entry.size>imageUploadLimit){entry.issue=imageUploadIssue;continue;}
+   if(!entry.file.arrayBuffer)continue;
+   try{
+    const bytes=new Uint8Array(await entry.file.arrayBuffer());
+    let size=pngHeaderSize(bytes);
+    if(!size&&typeof Image==='function'){
+     const image=new Image(),url=URL.createObjectURL(entry.file);
+     try{image.src=url;await image.decode();size={width:image.naturalWidth,height:image.naturalHeight};}
+     finally{URL.revokeObjectURL(url);}
+    }
+    if(size){
+     entry.dimensions=`${size.width} × ${size.height}`;
+     entry.issue=imageDecodeIssue(size);
+     if(entry.issue)continue;
+    }
+    if(!crypto.subtle)continue;
+    const hash=await crypto.subtle.digest('SHA-256',bytes);
+    entry.sha256=Array.from(new Uint8Array(hash),value=>value.toString(16).padStart(2,'0')).join('');
+   }catch{entry.issue='无法读取图片，请重新选择';}
+  }
+  if(d.files!==source)return;
+  d.scanning=false;
+  if(own(projectId)&&d===draft())refreshChoices(d);
+ }
+ const proposals=new Map();
+ function refreshChoices(d){
+  submit.disabled=only.disabled=d.busy||d.scanning||!d.selected.size||d.selected.size>500||guided&&!!d.batchInput;
+  selection.textContent=`已选择 ${d.selected.size} / ${d.files.length} 个文件${d.scanning?' · 正在核对原图…':d.selected.size>500?' · 每批最多 500 项':''}`;
+  const planned=new Map();
+  for(const entry of d.files){
+   const hint=proposals.get(entry.id);
+   if(!hint)continue;
+   hint.textContent=entry.dimensions??'';
+   if(entry.issue){hint.textContent=entry.issue;continue;}
+   if(d.batchInput||!d.selected.has(entry.id)||!entry.sha256)continue;
+   const state=entry.businessState??null,key=JSON.stringify([entry.sha256,state]);
+   const existing=duplicateImport(getProject(),null,entry.sha256,state);
+   if(existing)hint.textContent='拟复用界面 · '+existing.pageName;
+   else if(planned.has(key))hint.textContent='拟与同批来源共用界面 · '+planned.get(key);
+   else{hint.textContent='拟新建界面';planned.set(key,entry.relativePath);}
+   if(entry.dimensions)hint.textContent=entry.dimensions+' · '+hint.textContent;
+  }
+ }
  function selectFiles(input,kind) {
   const d=draft();if(d.busy)return;
   if(input){
@@ -78,14 +132,14 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
   const source=d.sourceFiles??[];
   d.files=kind==='folder'&&!d.recursive?source.filter(entry=>entry.relativePath.split('/').length<=2):source;
   d.selected=new Set(d.files.filter(entry=>!d.unchecked?.has(entry.id)).map(entry=>entry.id));
-  d.operationId=crypto.randomUUID();d.batchInput=null;d.sourceKind=kind;d.message='';d.progress=null;renderSelection();
+  d.scanning=true;d.operationId=crypto.randomUUID();d.batchInput=null;d.sourceKind=kind;d.message='';d.progress=null;renderSelection();
+  return inspectFiles(d,d.files);
  }
- recursive.onchange=()=>{draft().recursive=recursive.checked;selectFiles(null,'folder');};
+ recursive.onchange=()=>{draft().recursive=recursive.checked;return selectFiles(null,'folder');};
  files.onchange=()=>selectFiles(files,'files');folder.onchange=()=>selectFiles(folder,'folder');
  function renderSelection() {
   const d=draft();
   files.disabled=folder.disabled=chooseFolder.disabled=chooseSingle.disabled=chooseFiles.disabled=choosePaths.disabled=d.busy;
-  submit.disabled=only.disabled=d.busy||!d.selected.size||guided&&!!d.batchInput;
   back.disabled=guided&&d.busy;
   recursiveField.hidden=!guided||d.sourceKind!=='folder'||!d.sourceFiles?.length;
   recursive.checked=!!d.recursive;recursive.disabled=d.busy;
@@ -102,9 +156,19 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
    width.value=String(d.sizing[kind].width);height.value=String(d.sizing[kind].height);
    width.disabled=height.disabled=mode.disabled;
   }
-  selection.textContent=`已选择 ${d.selected.size} / ${d.files.length} 个文件`;
-  choices.replaceChildren();
-  for(const entry of ordered(d.files)){const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=d.selected.has(entry.id);checkbox.disabled=d.busy||!!d.batchInput;checkbox.onchange=()=>{if(checkbox.checked){d.selected.add(entry.id);d.unchecked.delete(entry.id);}else{d.selected.delete(entry.id);d.unchecked.add(entry.id);}renderSelection();};choices.append(checkboxLabel(entry.relativePath,checkbox));}
+  choices.replaceChildren();proposals.clear();
+  for(const entry of ordered(d.files)){
+   const checkbox=el('input'),field=el('input'),hint=el('small');
+   checkbox.type='checkbox';checkbox.checked=d.selected.has(entry.id);checkbox.disabled=d.busy||!!d.batchInput;
+   checkbox.onchange=()=>{if(checkbox.checked){d.selected.add(entry.id);d.unchecked.delete(entry.id);}else{d.selected.delete(entry.id);d.unchecked.add(entry.id);}renderSelection();};
+   field.type='text';field.placeholder='业务状态（可选）';field.maxLength=120;field.value=entry.businessState??'';
+   field.setAttribute('aria-label',entry.relativePath+' 的业务状态');field.disabled=checkbox.disabled||!checkbox.checked;
+   field.oninput=()=>{entry.businessState=field.value.trim()||undefined;refreshChoices(d);};
+   proposals.set(entry.id,hint);
+   choices.append(checkboxLabel(entry.relativePath,checkbox),field,hint);
+  }
+  sizeNotice.textContent=canvasMode.value==='custom'?designSizeNotice(d.sizing.canvas):'';
+  refreshChoices(d);
   status.textContent=d.message;renderProgress(d);
  }
  function renderProgress(d){
@@ -121,9 +185,9 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  async function importItem(id,batch,item,file,progress=()=>{}) {
   let payload;
   progress('读取');
-  try{if(file.size>25*1024*1024)throw new Error('文件超过 25 MB，请缩小后重试');payload={base64:await toBase64(file)};}catch(error){payload={readError:error.message};}
+  try{if(file.size>imageUploadLimit)throw new Error(imageUploadIssue);payload={base64:await toBase64(file)};}catch(error){payload={readError:error.message};}
   progress(payload.readError?'记录读取失败':'写入');
-  const result=await api(`/api/projects/${id}/image-import-items`,{batchId:batch.id,itemId:item.id,...payload});accept(id,result.project);return result;
+  const result=await api(`/api/projects/${id}/image-import-items`,{batchId:batch.id,itemId:item.id,...(file.name!==item.name?{replacementName:file.name}:{}),...payload});accept(id,result.project);return result;
  }
  async function guard(action) {
   const id=projectId,d=draft();if(d.busy)return;d.busy=true;renderSelection();
@@ -177,8 +241,9 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
    d.progress={total:selected.length,done:0,phase:'扫描'};renderProgress(d);
    progressBox.scrollIntoView({block:'nearest'});
    await save(id);
-   d.batchInput??={operationId:d.operationId,sourceKind:d.sourceKind,entries:selected.map(({file,...entry})=>entry),...(placement?{placement}:{}),...(intent?{purpose:intent}:{})};
-   const started=await api(`/api/projects/${id}/image-import-batches`,d.batchInput);accept(id,started.project);
+   const input={operationId:d.operationId,sourceKind:d.sourceKind,entries:selected.map(({id,name,relativePath,size,businessState})=>({id,name,relativePath,size,businessState})),...(placement?{placement}:{}),...(intent?{purpose:intent}:{})};
+   const started=await api(`/api/projects/${id}/image-import-batches`,input);
+   d.batchInput=input;accept(id,started.project);
    const byItem=new Map(selected.map(entry=>[entry.id,entry.file]));
    retryFiles.set(started.batch.id,byItem);
    await uploadItems(id,d,stillOpen,started.batch,started.batch.items.map(item=>({item,file:byItem.get(item.id)})));
@@ -242,7 +307,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
    const duplicates=el('section',null,'duplicates-'+batch.id);
    if(skipped)duplicates.append(el('h5',`已跳过重复 · ${skipped} 项`));
    for(const item of ordered(batch.items)){
-    const row=el('article');row.className='batch-import-item';row.append(el('strong',item.name),el('p',`来源：${item.relativePath}`));
+    const row=el('article');row.className='batch-import-item';row.append(el('strong',item.name),el('p',`来源：${item.source?.localPath??item.filePath??item.source?.relativePath??item.relativePath}${item.businessState?" · 业务状态 · "+item.businessState:""}`));
     if(item.status==='skipped-duplicate'){
      row.id='batch-import-duplicate-'+item.id;
      row.append(el('p',duplicateReason(batch,item,getProject().pages)));
@@ -282,7 +347,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  return {async open(options={}){
   projectId=getProject().id;targetBatchId=options.batchId;guided=options.materials===true;purpose=options.purpose;
   heading.textContent=guided?'导入界面图片':'导入批次';
-  intro.textContent='支持 PNG、JPG/JPEG、WebP，每张不超过 25 MB。';intro.hidden=!guided;
+  intro.textContent='PNG、JPG/JPEG、WebP，每张最多 25 MB，宽高各 1 至 8192 像素，解码上限 3200 万像素。逐张上传。';intro.hidden=!guided;
   chooseFolder.hidden=chooseSingle.hidden=chooseFiles.hidden=!guided;
   choosePaths.hidden=!guided||!onPaths;
   files.multiple=true;

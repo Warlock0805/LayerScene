@@ -35,3 +35,5 @@ node --max-old-space-size=512 --test --test-concurrency=2 --test-name-pattern='�
 
 - `canvas-batch-export.test.js` 中的「重开批次后按所选界面独立交付同名界面、同名组件及原字节」「上一交付在单页写入失败或已暂存页面变化后仍完整，可重试同一批选择」「已有页面的组件批次总览可勾选并交付页面，范围外页面被拒绝」在基线 `8876e8a3` 的服务端也失败。第 75、166、218 行比对原 PNG 字节。装配调用 `componentPng` 裁除透明边，样例 `front` 和 `back` 的原始尺寸为 160 × 96，大小分别为 372、371 字节。直接在内存中处理后均为 144 × 80、282 字节，透明边界为 `[8,8,152,88]`。
 - 全文件运行 `canvas-workbench.test.js` 时进程占用超过 7 GB，已中止并按场景限内存执行。另测「切换已有页面后文字、移动和图层操作只作用当前页，保存重开保持页面及素材版本」，文字、布局、锁定与保存重开断言通过，第 102 行切页选中状态断言失败。加载 `8876e8a3` 的前后端文件复测得到同一结果。
+
+2026-12-12 集成复验。在 `d216431d` 上以临时工程和隔离 Edge 验证整屏审核回执先于窗口刷新到达。工程分层旧修订保存触发冲突，载入最新内容后核对七个图层与三条普通文字，重新保存的回执、重开修订和页面内容一致。继续核对导出像素、图层布局、素材字节及原工程离线时的副本恢复。设置 `$env:npm_lifecycle_event="test:browser"` 后执行 `node --test --test-concurrency=1 --test-name-pattern="完整奖励弹窗|并发窗口提交旧文字|工程写入期间继续|延迟回执不能|就地文字遇到" test/editor/complete-interface-delivery.test.js test/editor/two-workspaces-browser.test.js`，5 项通过。

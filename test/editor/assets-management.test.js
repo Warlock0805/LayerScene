@@ -204,3 +204,27 @@ test('导入素材放置保存失败保护内存画布和重开，恢复后同�
  assert.equal(saved.referencePlanning?.approvals?.length??0,0);assert.equal(saved.componentGeneration?.tasks?.length??0,0);assert.deepEqual(await service.asset(project.id,version.id),bytes);assert.equal(f.sent.length,0);
  await $('#history-actions').querySelectorAll('button')[0].onclick();await page.idle();assert.equal(service.current(project.id).pages[0].instances.length,1);
 });
+
+test('重开素材管理时按版本列出真实引用的界面名和数量，导入原图可回到目录核对来源',async t=>{
+ const {service,project,origin,bytes,root}=await fixture(t),{id}=project,name='商店.png';
+ const folder=join(root,'素材');await mkdir(folder);await writeFile(join(folder,name),bytes);
+ const token=/name="editor-token" content="([^"]+)"/.exec(await (await fetch(origin)).text())[1];
+ const call=async(path,body)=>(await fetch(origin+path,{method:'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+ const operationId=crypto.randomUUID(),path='/api/canvas/image-batches';
+ await call(path+'/prepare',{projectId:id,operationId,directory:folder});
+ const {items:[item]}=await call(path+'/'+operationId+'/start',{projectId:id});
+ const p=await service.importPng(id,{pageId:item.pageId,name:'商店底板',bytes});
+ const versionId=p.pages.find(page=>page.id===item.pageId).instances.at(-1).versionId;
+ await service.save(id);
+ const ui=await openEditorPage({origin,projectId:id}),{$}=ui;t.after(()=>ui.dispose());
+ await ui.click('#assets-button');
+ assert.match($('#library-version-'+versionId).querySelector('.library-usage').textContent,/商店.*1 处/);
+ const {referenceId}=p.imageImport.batches[0].items[0];
+ const sourceCard=$('#reference-'+referenceId);
+ assert.match(sourceCard.querySelector('p').textContent,/界面原图.*商店/);
+ await ui.click('#assets-source-'+referenceId);
+ assert.equal($('#canvas-batch-relocation').hidden,false);
+ assert.match($('#canvas-batch-scope').textContent,/素材/);
+ await ui.click('#canvas-batch-close');
+ assert.deepEqual(await readFile(join(folder,name)),bytes);
+});

@@ -458,11 +458,18 @@ label:has(>input[type=checkbox])>input[type=checkbox]{order:-1;width:auto;margin
 #save-state{white-space:nowrap;margin:0}
 .canvas-menu-actions{position:absolute;z-index:22;inset-inline-end:0;top:calc(100% + 6px);display:grid;width:min(330px,calc(100vw - 24px));max-height:calc(100dvh - 115px);overflow:auto;gap:6px;padding:10px;background:#1c2232;border:1px solid #41495f;border-radius:8px;box-shadow:0 12px 30px #0008}
 .canvas-menu-actions button{text-align:start}
-#canvas-project-tools{display:grid;gap:6px;padding-bottom:8px;border-bottom:1px solid #41495f}
-#canvas-project-tools nav,#canvas-project-tools #page-source-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0;margin:0;background:transparent;border:0;max-height:none;overflow:visible}
-#canvas-project-tools #page-source-summary{grid-column:1/-1;min-width:0}
-#canvas-project-tools details{margin:4px 0;padding:4px 0}
-#canvas-project-tools>button{width:100%}
+.project-more-actions>section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.project-more-actions>section+section{padding-top:8px;border-top:1px solid #353d53}
+.project-more-actions>section>:is(h3,label,details){grid-column:1/-1;margin:0}
+.project-more-actions h3{font-size:12px;line-height:20px;color:#becbf4}
+.project-more-actions details summary{cursor:pointer;padding:6px 0;font-size:12px}
+.project-more-actions :is(button,details,span){min-width:0;overflow-wrap:anywhere}
+.project-more-actions:has(#canvas-project-tools[hidden]) :is(#assets-button,#project-delivery-open,#canvas-materials,[aria-labelledby=menu-legacy]){display:none}
+#canvas-project-tools :is(#workspace-context-tools,#workflow-navigation){display:contents}
+#canvas-project-tools #workspace-context-tools :is(#reference-button,#workspace-chat){grid-column:auto}
+body:has(#project-more[open]) #canvas-current-action:not([data-menu-action=""]){display:none}
+#canvas-project-tools #page-source-tools{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:0;margin:0;background:transparent;border:0;max-height:none;overflow:visible}
+#canvas-project-tools #page-source-summary{grid-column:1/-1;min-width:0;font-size:12px;color:#b8c5e4}
 #editor{--canvas-nav-width:44px;--canvas-properties-width:0px;grid-template-columns:var(--canvas-nav-width) minmax(0,1fr) var(--canvas-properties-width)}
 #editor:has(#canvas-page-list:not([hidden])){--canvas-nav-width:var(--editor-left-width)}
 #editor:has(>#layer-properties:not([hidden])){--canvas-properties-width:min(var(--right-sidebar-width,360px),calc(100% - var(--canvas-nav-width) - var(--editor-canvas-min-width)))}
@@ -525,7 +532,11 @@ label:has(>input[type=checkbox])>input[type=checkbox]{order:-1;width:auto;margin
 .page-review-filter input{flex:none;width:auto;margin:0}
 .page-list-controls #project-screen-review-filter-status{grid-column:1/-1;margin:0}
 .page-list-scroll{overscroll-behavior:contain}
-.page-list-scroll #page-list{margin-bottom:6px}
+.page-list-scroll #page-list{margin-bottom:6px;grid-template-columns:minmax(0,1fr)}
+#page-list button{display:flex;align-items:center;gap:9px;min-width:0;padding:8px;overflow-wrap:anywhere;line-height:1.55;font-size:12px}
+#page-list button img,#page-list button:not(:has(img))::before{order:-1;flex:none;width:44px;height:40px;border:1px solid #44526d;border-radius:4px;object-fit:contain;background:#111826}
+#page-list button:not(:has(img))::before{content:"";background:linear-gradient(#34405a 0 0) center/18px 13px no-repeat,#171f30}
+#deleted-page-list,.page-list-scroll{overflow-wrap:anywhere}
 .page-list-footer{flex:none;margin-top:8px;padding-top:10px;border-top:1px solid #41495f}
 .page-list-buttons{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .page-list-buttons button{font-size:12px;padding:6px 8px}
@@ -562,4 +573,60 @@ label:has(>input[type=checkbox])>input[type=checkbox]{order:-1;width:auto;margin
  #project-actions{flex-wrap:wrap}
  #history-actions button,#project-actions button{font-size:11px;padding:6px}
  #notice{min-height:0;padding:6px 10px;font-size:12px}
+}
+
+/* 工程画布共用控件 */
+#canvas-header,#editor>.layers,.canvas-version-bar,.canvas-next-step,.project-more-actions{
+ background:#191f2d;border-color:#353d53;
+}
+:is(#canvas-header,#editor>.layers,.canvas-version-bar,.canvas-next-step,.project-more-actions) :is(button,summary.button,select){
+ min-height:32px;padding:5px 9px;border-radius:6px;font-size:12px;line-height:1.45;
+}
+#editor>.layers .page-list-toggle{padding:0}
+#editor>.layers .page-list-buttons button{padding-inline:6px}
+#editor>.layers .page-list-buttons{justify-content:space-between;gap:4px}
+#editor>.layers:has(#canvas-page-list:not([hidden])){padding:12px}
+#editor>.layers #new-page-button{background:#303f67;border-color:#586fa8}
+#editor>.layers #batch-delete-pages{color:#ffb4b8;border-color:#734454;background:#392632}
+#editor>.layers #batch-delete-pages:hover{background:#603442}
+#editor>.layers #page-list button{background:transparent;border-color:transparent;text-align:start;padding:7px}
+#editor>.layers #page-list button:hover{background:#252f45}
+#editor>.layers #page-list [aria-current=true]{background:#293958;border-color:#819dff}
+.page-list-footer form{max-height:40dvh;overflow:auto}
+.page-list-scroll,.canvas-next-step,.project-more-actions{scrollbar-width:thin;scrollbar-color:#46536d transparent}
+#canvas-header :focus-visible,#editor :is(button,summary,input,select,[tabindex]):focus-visible,
+#project-layer-editor-actions :focus-visible{outline:2px solid #b2caff;outline-offset:-2px}
+.canvas-version-bar{min-height:46px;padding-block:6px}
+.canvas-version-status{flex:1 1 0;font-size:13px}
+.canvas-version-status>*{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+#current-page-name{font-weight:600}
+#canvas-version{color:#bbc9e7;font-size:12px;font-weight:400}
+.canvas-next-step{padding:8px 10px;gap:10px 18px}
+.canvas-footer-actions{gap:5px}
+.canvas-footer-scope{font-weight:600;color:#bdcbea}
+.canvas-next-step .primary:hover{background:#6476f0}
+#canvas-header #project-more-toggle::after{content:"";display:inline-block;width:6px;height:6px;margin:0 2px 3px 8px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+#canvas-header #project-more[open]>summary::after{transform:rotate(225deg);margin-bottom:0}
+#notice.success{min-height:0;padding:7px 12px;font-size:12px}
+#notice.error{max-height:22dvh;overflow:auto;overflow-wrap:anywhere}
+@media(max-width:900px){
+ #editor>.layers:has(#canvas-page-list:not([hidden])){padding:0}
+ .canvas-version-status{gap:3px 8px}
+ #current-page-name{flex-basis:100%}
+ .canvas-next-step{gap:7px;max-height:35dvh}
+ .canvas-footer-group{width:100%;gap:4px}
+ .canvas-next-step :is(.canvas-footer-actions,.image-version-toolbar) button{padding-inline:6px}
+ .canvas-footer-actions{gap:4px}
+}
+@media(max-width:580px){
+ #canvas-header{gap:6px}
+ #canvas-identity{justify-content:space-between}
+ #canvas-header #project-title{max-width:none}
+ #canvas-header #project-actions{width:100%;gap:4px}
+ #canvas-header #save-state{margin-inline-end:auto}
+ #canvas-header #project-actions :is(button,summary.button){padding-inline:6px}
+ .canvas-next-step{padding:7px 8px}
+ .canvas-next-step .image-version-toolbar{flex-wrap:nowrap;overflow:auto}
+ .canvas-next-step .image-version-toolbar>*{flex:none}
+ .canvas-next-step #image-version-zoom-value{min-width:33px}
 }

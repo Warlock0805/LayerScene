@@ -64,7 +64,7 @@ function batchView(operationId,plan,project,batch,{pending=[],differences=new Ma
   const status=item?.status==='skipped-duplicate'?'reused':item?.status??'pending';
   const pageId=item?.pageId??item?.duplicateOf?.pageId,page=pages.get(pageId);
   let proposed;
-  if(!batch&&entry.sha256){
+  if(!batch&&entry.sha256&&!entry.decodeIssue){
    const identity=JSON.stringify([entry.sha256,entry.businessState??null]);
    const existing=project&&duplicateImport(project,null,entry.sha256,entry.businessState);
    if(existing)proposed={kind:'reuse',pageId:existing.pageId,pageName:existing.pageName};
@@ -72,7 +72,7 @@ function batchView(operationId,plan,project,batch,{pending=[],differences=new Ma
    else{planned.set(identity,entry.relativePath);proposed={kind:'create'};}
   }
   const moved=batch&&relocation&&canvasRelocatedSource(project,batch.id,entry.id);
-  return {...entry,status,...(proposed?{proposed}:{}), ...(item?.error?{error:item.error}:{}),
+  return {...entry,status,...(proposed?{proposed}:{}), ...(item?.error?{error:item.error}:!batch&&entry.decodeIssue?{error:entry.decodeIssue}:{}),
    ...(pageId?{pageId,pageName:page?.name??item.duplicateOf?.pageName??entry.name,pageAvailable:!!page}:{}),
    ...(item?.filePath||item?.source?.localPath?{filePath:item.filePath??item.source.localPath}:{}),
    ...(item?.source?.sha256||item?.sha256?{sha256:item.source?.sha256??item.sha256}:{}),
@@ -206,7 +206,7 @@ export function createCanvasBatchImages(service){
     const chosen=selected?.get(materialPathKey(file.relativePath));
     if(selected&&!chosen)continue;
     const businessState=chosen?.businessState??labels.get(file.relativePath)??file.businessState;
-    const observed=await checkedMaterialFile(service,filePath,directory);
+    const observed=await checkedMaterialFile(service,filePath,directory,{preview:true});
     if(chosen&&chosen.sha256!==observed.sha256)throw service.editError('所选文件版本已变化，请刷新待纳入图片后重新核对',409);
     entries.push({id:randomUUID(),sourcePath:filePath,filePath,...file,...(businessState?{businessState}:{}),...observed});
    }

@@ -358,8 +358,19 @@ projectReuseReturn.onclick=()=>{
  const opener=projectReuseLocation?.opener??canvasStepTrigger();
  closeProjectReuse();opener.focus();
 };
+const viewScope=canvasAddress?.searchParams.get('canvas')??'browser';
+// 独立网页优先恢复本窗口，关闭窗口后仍可从本机最近位置接续。
+const positionStorage=canvasAddress?localStorage:{
+ getItem(key){return sessionStorage.getItem(key)??localStorage.getItem(key);},
+ setItem(key,value){sessionStorage.setItem(key,value);localStorage.setItem(key,value);},
+ removeItem(key){sessionStorage.removeItem(key);localStorage.removeItem(key);}
+};
+const activePageKey=id=>viewScope==='browser'?`layerscene-page-${id}`:`layerscene-page-${id}:${viewScope}`;
 function rememberActivePage(){
- if(!canvasAddress)localStorage.setItem(`layerscene-page-${project.id}`,currentPage().id);
+ try{positionStorage.setItem(activePageKey(project.id),currentPage().id);}catch{}
+}
+function lastPage(id){
+ try{return positionStorage.getItem(activePageKey(id));}catch{return null;}
 }
 const draftKey=()=>`${project.id}:${currentPage().id}:${selectedId}`;
 for(const id of ['properties-form','text-form'])$('#'+id).oninput=event=>{
@@ -804,7 +815,7 @@ async function deleteProjectEntry({id,permanent:_permanent,scopeLocked:_scopeLoc
  const {revision,operationId}=input;
  const result=await api('/api/projects/'+id+(permanent?'/purge-project':'/delete-project'),permanent?{...input,confirmed:true}:{revision,operationId});
  if(!permanent&&result.deleted!==true)throw Object.assign(new Error('工程已恢复，请刷新列表后重新选择。'),{status:409});
- if(project?.id===id){project=null;deferredProject=null;localStorage.removeItem('layerscene-last-project');codexPanel.selectionChanged();}
+ if(project?.id===id){project=null;deferredProject=null;positionStorage.removeItem('layerscene-last-project');codexPanel.selectionChanged();}
  return result;
 }
 const previewProjectBackups=({id,revision,archiveId})=>api('/api/projects/'+id+'/preview-project-purge',{revision,archiveId});
@@ -899,16 +910,16 @@ async function open(id,pageId,{allowMissingPage=false}={}){
  showProject(p,pageId);
  notice('工程已打开。','success');
 }
-function pageVersionViewKey(){return ['layerscene-version-view',canvasAddress?.searchParams.get('canvas')??'browser',project.id,currentPage().id].join(':');}
+function pageVersionViewKey(projectId=project.id){return ['layerscene-version-view',viewScope,projectId,currentPage().id].join(':');}
 function saveCanvasVersionView(){
  const mode=showImageVersions?'versions':canvasEditing?'layers':'preview';
- try{localStorage.setItem(pageVersionViewKey(),JSON.stringify({canvasVersionView,mode,returnToImageVersions}));}catch{}
+ try{positionStorage.setItem(pageVersionViewKey(),JSON.stringify({canvasVersionView,mode,returnToImageVersions}));}catch{}
 }
 function storedLayerView(){
  const view=pageViews.get(project.id+':'+currentPage().id);
  if(view)return view;
  try{
-  const saved=JSON.parse(localStorage.getItem(pageVersionViewKey()+':layers'));
+  const saved=JSON.parse(positionStorage.getItem(pageVersionViewKey()+':layers'));
   if(saved?.zoom>0&&[saved.zoom,saved.left,saved.top].every(Number.isFinite))return saved;
  }catch{}
  return null;
@@ -919,7 +930,7 @@ function rememberLayerView(){
  if(!viewport.clientWidth||!viewport.clientHeight)return;
  const view={zoom,left:viewport.scrollLeft,top:viewport.scrollTop,ids:[...selectedIds]};
  pageViews.set(project.id+':'+currentPage().id,{...view,candidatePreview});
- try{localStorage.setItem(pageVersionViewKey()+':layers',JSON.stringify(view));}catch{}
+ try{positionStorage.setItem(pageVersionViewKey()+':layers',JSON.stringify(view));}catch{}
 }
 function rememberPageView(){
  if(!project||$('#editor').hidden)return;
@@ -933,10 +944,10 @@ function restoreLayerSelection(view){
  selectedId=[...selectedIds].at(-1)??null;
  candidatePreview=view?.candidatePreview??null;
 }
-function restorePageSelection({workspace}={}){
+function restorePageSelection({workspace,opening=false}={}){
  const view=storedLayerView();
  let saved;
- try{saved=JSON.parse(localStorage.getItem(pageVersionViewKey()));}catch{}
+ try{saved=JSON.parse(positionStorage.getItem(pageVersionViewKey()));}catch{}
  restoreLayerSelection(view);
  const query=workspaceAddress.searchParams;
  const targetMatches=query.get('projectId')===project.id&&(!query.has('pageId')||query.get('pageId')===currentPage().id);
@@ -951,7 +962,7 @@ function restorePageSelection({workspace}={}){
   saveCanvasVersionView();
   return;
  }
- let mode=saved?.mode??'versions';
+ let mode=opening?'versions':saved?.mode??'versions';
  if(graphTarget||deliveryLink)mode='versions';
  if(layerTarget&&!graphTarget)mode='layers';
  showImageVersions=mode==='versions';
@@ -966,12 +977,20 @@ function restorePageView(){
  const view=storedLayerView();
  if(view){zoom=view.zoom;applyZoom();$('#viewport').scrollTo(view.left,view.top);}else fit();
 }
-function showProject(p,pageId){
+function showProject(p,pageId,sourceProjectId){
  rememberPageView();
  projectOnboarding.close(false);onboardingSummary.textContent='';
  $('#page-create-form').hidden=true;pageCreation=null;
  inlineEditor?.preserve();closePanel(false);project=p;saveError=null;saveSequence++;
- activePageId=pageId??(canvasAddress?null:localStorage.getItem(`layerscene-page-${p.id}`))??p.pages[0].id;
+ const preferred=pageId??lastPage(sourceProjectId??p.id);
+ activePageId=p.pages.find(page=>page.id===preferred)?.id??p.pages[0].id;
+ rememberActivePage();
+ if(sourceProjectId&&preferred===activePageId){
+  try{
+   const view=positionStorage.getItem(pageVersionViewKey(sourceProjectId)+':layers');
+   if(view)positionStorage.setItem(pageVersionViewKey()+':layers',view);
+  }catch{}
+ }
  deferredProject=null;inlineEditor=null;selectedId=null;selectedIds.clear();missing.clear();
  for(const id of ['home','reference-planning','component-generation','visual-drafts'])$('#'+id).hidden=true;
  $('#editor').hidden=false;paintSidebarWidth();
@@ -980,9 +999,9 @@ function showProject(p,pageId){
  $('#project-title').textContent=p.name;
  $('#project-title').title=p.name;
  closePageRename();
- if(!canvasAddress)localStorage.setItem('layerscene-last-project',p.id);
+ if(!canvasAddress)positionStorage.setItem('layerscene-last-project',p.id);
  projectDelivery.resetPage();projectDeliveryState=null;
- markDirty(!!p.editorDirty);restorePageSelection();render();requestAnimationFrame(restorePageView);
+ markDirty(!!p.editorDirty);restorePageSelection({opening:true});render();requestAnimationFrame(restorePageView);
  void projectScreenReview.restore();
  void conversations?.resume(p.id);
 }
@@ -1649,7 +1668,7 @@ function openLayerVersionEditor(){
 }
 let loadedImageVersionAdoption;
 const imageVersions=initImageVersionCanvas({root:$('#image-version-canvas'),viewTools:$('#image-version-view-tools'),api:rawApi,
- scope:canvasAddress?.searchParams.get('canvas')??'browser',onEdit:target=>layeredImageEditor.open(target),
+ scope:viewScope,positionStorage,onEdit:target=>layeredImageEditor.open(target),
  onPreview:target=>imageVersionCompare.preview(target),
  onAdoption:state=>{
   if(project?.id!==state.projectId||currentPage()?.id!==state.pageId)return;
@@ -1973,7 +1992,7 @@ function render(){
   renderImageVersionAdoption(currentPage());
   const query=workspaceAddress.searchParams;
   imageVersions.render(project,currentPage(),{visible:showImageVersions,nodeId:query.get('nodeId')??query.get('componentNode'),
-   expandNodeDetail:query.has('imageEdit'),editNode:query.get('view')==='layers'&&!query.has('imageEdit')&&!query.has('comparison')&&!query.has('componentNode')});
+   taskId:query.get('imageEdit'),editNode:query.get('view')==='layers'&&!query.has('imageEdit')&&!query.has('comparison')&&!query.has('componentNode')});
   const page=currentPage(),stage=$('#stage');stage.style.width=`${page.width}px`;stage.style.height=`${page.height}px`;applyZoom();stage.replaceChildren();$('#layer-list').replaceChildren();
   projectReuseButton.hidden=false;
   projectBatchAttachment.render();
@@ -3037,7 +3056,7 @@ const batchTasksPanel=initBatchTaskManagement({root:$('#batch-task-management'),
 batchTasksButton.onclick=openBatchTasks;
 panelControllers.push(batchComponentPanel,recoveryPanel,experiencePanel,batchVisualPanel,batchTasksPanel,batchImportPanel,conversations,restylePanel,stylePagePanel,portablePanel,planningPanel,visualPanel,generationPanel,redesignPanel,exportPanel,stylePanel,sceneVisualsPanel,suitePanel);
 $('#backup-button').onclick=()=>openPanel('portable-project',portablePanel,$('#backup-button'));
-$('#project-archive-file').onchange=event=>{const input=event?.target??$('#project-archive-file');if(pending||dragging){input.value='';notice('请等待当前操作完成后重新选择同一备份文件。');return;}return run(async()=>{const file=input.files?.[0];if(!file)return;if(file.size>384*1024*1024)throw new Error('工程备份过大，请选择 256 MB 内容以内的备份');if(!leave())return;let archive;try{archive=JSON.parse(await file.text());}catch{throw new Error('工程备份 JSON 无法读取，请选择完整备份文件');}const result=await api('/api/project-import',{archive});showProject(result.project);input.value='';notice(`工程已恢复为独立副本。${result.recovery.issues.length?'部分依赖待恢复，请打开备份与恢复查看具体内容。':'页面、素材与历史已恢复。'}${result.recovery.tasks.some(t=>t.archived)?'历史任务保持原状态，原执行项请回原工程核对。':''}`,'success');});};
+$('#project-archive-file').onchange=event=>{const input=event?.target??$('#project-archive-file');if(pending||dragging){input.value='';notice('请等待当前操作完成后重新选择同一备份文件。');return;}return run(async()=>{const file=input.files?.[0];if(!file)return;if(file.size>384*1024*1024)throw new Error('工程备份过大，请选择 256 MB 内容以内的备份');if(!leave())return;let archive;try{archive=JSON.parse(await file.text());}catch{throw new Error('工程备份 JSON 无法读取，请选择完整备份文件');}const result=await api('/api/project-import',{archive});showProject(result.project,undefined,result.recovery.sourceProjectId);input.value='';notice(`工程已恢复为独立副本。${result.recovery.issues.length?'部分依赖待恢复，请打开备份与恢复查看具体内容。':'页面、素材与历史已恢复。'}${result.recovery.tasks.some(t=>t.archived)?'历史任务保持原状态，原执行项请回原工程核对。':''}`,'success');});};
 $('#export-button').onclick=()=>openPanel('page-export',exportPanel,$('#export-button'));
 
 $('#style-button').onclick=()=>openContextPanel('style-versions',stylePanel,$('#style-button'));
@@ -3082,7 +3101,7 @@ run(async()=>{
   else if(materialPurpose())notice('请打开已有工程或新建工程，再选择要导入的文件夹或图片。');
   return;
  }
- const id=localStorage.getItem('layerscene-last-project');
+ const id=positionStorage.getItem('layerscene-last-project');
  if(id){try{await open(id);}catch(error){notice(`上次工程未能打开：${error.message}。可从工程列表重新选择。`,'error');}}
 }).then(()=>{
  const deliveryId=workspaceAddress.searchParams.get('deliveryReceipt');

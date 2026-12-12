@@ -214,6 +214,7 @@ test('从已接回的分层界面打开该界面的画幅审批并能返回同�
  const href=projectPage.$('#project-adaptation-open').href;
  const workbench=await openEditorPage({origin:href,previewPng:png,modules:batchModules});
  t.after(()=>workbench.dispose());
+ await workbench.waitFor(()=>workbench.$('#batch-layout-adaptation'),'原界面的画幅审批入口已加载');
  assert.equal(workbench.$('#batch-layout-adaptation').getAttribute('aria-pressed'),'true');
  assert.equal(workbench.$('#batch-layout-page-'+itemId).getAttribute('aria-pressed'),'true');
  assert.equal(workbench.$('#batch-open-project').href,address.href);

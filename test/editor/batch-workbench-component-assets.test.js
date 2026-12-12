@@ -881,6 +881,8 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  await f.ok(projectPath+'/open',{});
  const reopenedEditor=await openEditorPage({origin:address.href,projectId,storage});
  t.after(()=>reopenedEditor.dispose());
+ assert.equal(reopenedEditor.$('#image-version-canvas').hidden,false);
+ await reopenedEditor.click('#canvas-edit-toggle');
  assert.equal(reopenedEditor.$('#canvas-version').textContent,'分层还原稿');
  assert.equal(reopenedEditor.$('#canvas-layer-tools').hidden,false);
  assert.equal(reopenedEditor.$('#layer-properties').hidden,false);

@@ -438,3 +438,132 @@ test('图版画布和分层编辑各自恢复位置与选中对象',async t=>{
  await reopened.click('#canvas-edit-return');
  assert.equal(reopened.$('#image-version-nodes').style.transform,graphView);
 });
+
+
+test('独立网页从首页或列表重开回到图版画布，主动进入分层才恢复文字选择和视口',async t=>{
+ const {call,open}=await imageCanvasFixture(t);
+ const project=await call('/api/projects',{name:'本地文字工程',width:1200,height:850});
+ const projectId=project.id,pageId=project.pages[0].id,base='/api/projects/'+projectId;
+ const updated=await call(base+'/text',{pageId,name:'标题',content:'主菜单'});
+ await call(base+'/save',{expectedRevision:updated.revision});
+ const storage=new Map(),layer='.instance[data-id="'+updated.pages[0].instances[0].id+'"]';
+ const page=await open({projectId,pageId},storage);
+ await page.click('#canvas-edit-toggle');
+ await page.click(layer);
+ await page.click('#zoom-in');
+ const zoom=page.$('#zoom-label').textContent;
+ page.$('#viewport').scrollTo(51,75);
+ page.$('#viewport').onscroll();
+ const home=await open({},storage);
+ await home.waitFor(()=>!home.$('#editor').hidden,'首页自动进入上次工程');
+ for(const route of ['首页','列表']){
+  if(route==='列表'){
+   await home.returnToProjects();
+   await home.$('#projects').children[0].children[1].onclick();
+   await home.idle();
+  }
+  assert.equal(home.$('#image-version-canvas').hidden,false,route+'普通重开应显示图版画布');
+  assert.equal(home.$('#canvas-layer-tools').hidden,true);
+  await home.click('#canvas-edit-toggle');
+  assert.match(home.$(layer).className,/selected/);
+  assert.equal(home.$('#zoom-label').textContent,zoom);
+  assert.deepEqual([home.$('#viewport').scrollLeft,home.$('#viewport').scrollTop],[51,75]);
+ }
+});
+
+
+test('在当前聊天恢复多界面工程副本，从原界面的图版画布进入独立分层',async t=>{
+ const {call,open}=await imageCanvasFixture(t);
+ const project=await call('/api/projects',{name:'本地副本',width:900,height:720});
+ const base='/api/projects/'+project.id;
+ const pageId=(await call(base+'/pages',{operationId:'second',name:'第二界面',width:1200,height:850})).pages.at(-1).id;
+ const updated=await call(base+'/text',{pageId,name:'副标题',content:'详情'});
+ await call(base+'/save',{expectedRevision:updated.revision});
+ const layer='.instance[data-id="'+updated.pages.at(-1).instances[0].id+'"]';
+ const storage=new Map(),canvas=randomUUID();
+ const page=await open({canvas,projectId:project.id,pageId,view:'layers'},storage);
+ await page.click(layer);
+ await page.click('#zoom-in');
+ const zoom=page.$('#zoom-label').textContent;
+ page.$('#viewport').scrollTo(52,85);
+ page.$('#viewport').onscroll();
+ const archive=await call(base+'/backup',{});
+ await page.returnToProjects();
+ await page.click('#backup-button');
+ const file=page.$('#project-archive-file');
+ file.files=[{text:async()=>JSON.stringify(archive)}];
+ await file.onchange();
+ await page.idle();
+ assert.match(page.$('#project-title').textContent,/恢复副本/);
+ assert.notEqual(page.location.searchParams.get('projectId'),project.id);
+ assert.equal(page.location.searchParams.get('pageId'),pageId);
+ assert.equal(page.$('#image-version-canvas').hidden,false);
+ await page.click('#canvas-edit-toggle');
+ assert.match(page.$(layer).className,/selected/);
+ assert.equal(page.$('#zoom-label').textContent,zoom);
+ assert.deepEqual([page.$('#viewport').scrollLeft,page.$('#viewport').scrollTop],[52,85]);
+});
+
+
+test('图版和原任务目标失效时说明原因，保留当前界面和返回工程列表入口',async t=>{
+ const {call,open}=await imageCanvasFixture(t);
+ const project=await call('/api/projects',{name:'链接核对',width:30,height:20});
+ const projectId=project.id,pageId=project.pages[0].id,canvas=randomUUID();
+ await call('/api/projects/'+projectId+'/references',{
+  pageId,name:'可用原图.png',role:'structure',png:solidPng(30,20),canvasAction:'append',
+ });
+ const storage=new Map(),original=await open({projectId,pageId,canvas},storage);
+ const card=await original.waitFor(()=>original.$('.image-version-node'),'原图可选');
+ await original.click('#'+card.id);
+ for(const [target,reason] of [[{nodeId:randomUUID(),view:'layers'},/指定图版/],
+  [{nodeId:card.dataset.nodeId,imageEdit:randomUUID()},/原任务/]]){
+  const page=await open({projectId,pageId,canvas,...target},storage);
+  await page.waitFor(()=>page.$('.image-version-node'),'图版已加载');
+  assert.equal(page.$('#image-version-status').hidden,false);
+  assert.match(page.$('#image-version-status').textContent,reason);
+  assert.ok(!page.$('#node-layer-editor').open);
+  assert.equal(page.$('#image-version-detail').hidden,true);
+  await page.click('#'+card.id);
+  assert.equal(page.$('#image-version-detail').hidden,false);
+  await page.returnToProjects();
+  assert.equal(page.$('#home').hidden,false);
+ }
+});
+
+
+test('两个聊天切换同一工程的界面，各自重开恢复图版平移、缩放和选择',async t=>{
+ const {call,open}=await imageCanvasFixture(t);
+ const {id:projectId,pages}=await call('/api/projects',{name:'双聊天位置',width:300,height:200});
+ const base='/api/projects/'+projectId;
+ const second=(await call(base+'/pages',{operationId:'second',name:'第二界面',width:300,height:200})).pages.at(-1);
+ const targets=[pages[0].id,second.id],storage=new Map();
+ for(const pageId of targets)await call(base+'/references',{pageId,name:'原图.png',role:'structure',png:solidPng(30,20),canvasAction:'append'});
+ const chats=[];
+ for(const [index,pageId] of targets.entries()){
+  const canvas=randomUUID();
+  const page=await open({canvas,projectId,pageId:targets[1-index]},storage);
+  await page.click('#canvas-edit-toggle');
+  page.$('#page-list').children.find(row=>row.dataset.pageId===pageId).onclick();
+  assert.equal(page.$('#canvas-layer-tools').hidden,false);
+  await page.click('#canvas-edit-return');
+  const card=await page.waitFor(()=>page.$('.image-version-node'),'当前界面的原图');
+  await page.click('#'+card.id);
+  await page.click(index?'#image-version-zoom-in':'#image-version-zoom-out');
+  const view=page.$('#image-version-viewport');
+  const pan=(x,y)=>({pointerId:1,button:0,target:view,clientX:x,clientY:y,preventDefault(){}});
+  view.onpointerdown(pan(80,70));view.onpointermove(pan(120,120));view.onpointerup(pan(120,120));
+  chats.push({canvas,pageId,cardId:card.id,transform:page.$('#image-version-nodes').style.transform});
+  await page.click('#canvas-edit-toggle');
+ }
+ for(const {canvas,pageId,cardId,transform} of chats){
+  const reopened=await open({canvas},storage);
+  assert.equal(reopened.location.searchParams.get('pageId'),pageId);
+  const card=await reopened.waitFor(()=>reopened.$('#'+cardId),'当前聊天保留所选图版');
+  assert.equal(card.getAttribute('aria-pressed'),'true');
+  assert.equal(reopened.$('#image-version-nodes').style.transform,transform);
+  await reopened.returnToProjects();
+  await reopened.$('#projects').children[0].children[1].onclick();
+  await reopened.idle();
+  assert.equal(reopened.location.searchParams.get('pageId'),pageId);
+ }
+});

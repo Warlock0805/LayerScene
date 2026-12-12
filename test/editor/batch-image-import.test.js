@@ -939,3 +939,43 @@ test('聊天附件与目录原图在预览阶段标出具体解码限制，提�
   assert.equal(result.items[0].error,preview.items[0].error);
  }
 });
+
+test('超出单图容量一字节时预检、直接上传和本机目录核对给出相同限制',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;t.after(()=>page.dispose());
+ const bytes=Buffer.alloc(25*1024*1024+1),name='超限.png';
+ await page.click('#project-restyle-button');
+ $('#batch-import-files').files=[{name,size:bytes.length}];await $('#batch-import-files').onchange();
+ const message=$('#batch-import-choices').querySelector('small').textContent;
+ assert.match(message,/25 MB/);
+ const {batch}=await f.call(f.base+'/image-import-batches',{operationId:randomUUID(),sourceKind:'files',entries:[{name,id:'one',relativePath:name,size:bytes.length}]});
+ const {item}=await f.call(f.base+'/image-import-items',{batchId:batch.id,itemId:'one',base64:bytes.toString('base64')});
+ assert.equal(item.error,message);
+ const directory=join(f.root,'超限');await mkdir(directory);await writeFile(join(directory,name),bytes);
+ const preview=await f.call('/api/canvas/image-batches/prepare',{projectId:f.project.id,operationId:randomUUID(),directory});
+ assert.equal(preview.items[0].error,message);
+});
+
+test('登记失败保留选择和业务状态，恢复存储后原位重试，未勾选子目录保持在读取范围外',async t=>{
+ const {root,origin,project,png}=await fixture(t);
+ const page=await openEditorPage({origin,projectId:project.id}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#project-restyle-button');
+ const file={name:'菜单.png',size:png.length,png:png.toString('base64'),webkitRelativePath:'目录/菜单.png'};
+ let nestedReads=0;
+ $('#batch-import-folder').files=[file,{...file,webkitRelativePath:'目录/备份/菜单.png',arrayBuffer:async()=>{nestedReads++;return png;}}];
+ await $('#batch-import-folder').onchange();
+ assert.equal(nestedReads,0);
+ const state=$('#batch-import-choices').querySelectorAll('input').find(input=>input.type==='text');
+ state.value='已展开';state.oninput();
+ const path=join(root,project.id,'project.json'),saved=path+'.saved';
+ await rename(path,saved);await mkdir(path);
+ try{await page.click('#batch-import-only');}
+ finally{await rm(path,{recursive:true});await rename(saved,path);}
+ assert.equal($('#batch-import-only').hidden,false);
+ assert.equal($('#batch-import-only').disabled,false);
+ assert.match($('#batch-import-selection').textContent,/1 \/ 1/);
+ assert.equal($('#batch-import-choices').querySelectorAll('input').find(field=>field.type==='text').value,'已展开');
+ await page.click('#batch-import-only');
+ const cold=await new ProjectService(root).open(project.id);
+ assert.deepEqual(cold.pages.map(page=>page.businessState),[undefined,'已展开']);
+ assert.equal(cold.imageImport.batches.length,1);
+});

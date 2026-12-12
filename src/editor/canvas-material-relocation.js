@@ -23,8 +23,8 @@ export function canvasFolderScope(project,directory){
 }
 
 export async function checkedMaterialFile(service,path,directory,{preview=false}={}){
- const {bytes,availability}=await availableSourceBytes(service,path,directory);
- if(!bytes)return {availability};
+ const {bytes,availability,error}=await availableSourceBytes(service,path,directory);
+ if(!bytes)return {availability,...(preview&&error?{decodeIssue:error}:{})};
  const size=preview&&pngHeaderSize(bytes),issue=size&&imageDecodeIssue(size);
  return {sha256:createHash('sha256').update(bytes).digest('hex'),...(size?{dimensions:size}:{}),...(issue?{decodeIssue:issue}:{})};
 }

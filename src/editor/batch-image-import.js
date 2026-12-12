@@ -3,13 +3,13 @@ import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { decodeImportImage } from './import-image-decode.js';
-import { duplicateImport } from './page-state.js';
+import { duplicateImport, imageUploadLimit, imageUploadIssue } from './page-state.js';
 export { duplicateImport };
 import { fitImageSize, imageLayer } from './page-source-layer.js';
 
 const clone=v=>structuredClone(v);
 const digest=b=>createHash('sha256').update(b).digest('hex');
-const validBase64=value=>typeof value==='string'&&value.length>0&&value.length<=Math.ceil(25*1024*1024/3)*4&&value.length%4===0&&/^[A-Za-z0-9+/]*={0,2}$/.test(value);
+const validBase64=value=>typeof value==='string'&&value.length>0&&value.length<=Math.ceil(imageUploadLimit/3)*4&&value.length%4===0&&/^[A-Za-z0-9+/]*={0,2}$/.test(value);
 const fail=(s,message,status=400)=>{throw s.editError(message,status);};
 const batches=s=>s.imageImport?.batches??[];
 export function checkedBusinessState(s,value) {
@@ -70,6 +70,7 @@ async function prepareImport(s,p,batch,item,input) {
   if(typeof input.readError!=='string'||!input.readError.trim()||input.readError.length>1000)fail(s,'文件读取反馈无效');
   fail(s,input.readError);
  }
+ if(input.base64?.length>Math.ceil(imageUploadLimit/3)*4)fail(s,imageUploadIssue);
  if(!validBase64(input.base64))fail(s,'请选择 25 MB 以内的完整图片');
  const name=input.replacementName??item.name;
  if(name!==item.name&&(!safeSource(name)||name.includes('/')||name.length>240))fail(s,'请核对重试文件名');
@@ -78,7 +79,7 @@ async function prepareImport(s,p,batch,item,input) {
 }
 async function prepareImportBytes(s,p,batch,{name,businessState},bytes) {
  const sha256=digest(bytes);
- if(bytes.length>25*1024*1024)fail(s,'请选择 25 MB 以内的图片');
+ if(bytes.length>imageUploadLimit)fail(s,imageUploadIssue);
  const duplicateOf=duplicateImport(p,batch,sha256,businessState);
  if(duplicateOf)return {sha256,duplicateOf,byteLength:bytes.length};
  const extension=/\.(png|jpe?g|webp)$/i.exec(name)?.[1]?.toLowerCase();

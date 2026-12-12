@@ -1,4 +1,4 @@
-import {duplicateImport,designSizeNotice,imageDecodeIssue,pngHeaderSize} from './page-state.js';
+import {imageUploadLimit,imageUploadIssue,duplicateImport,designSizeNotice,imageDecodeIssue,pngHeaderSize} from './page-state.js';
 
 export function initBatchImageImport({root,api,getProject,getPage,acceptProject,onBack,onPage,onGenerate,onRestyle,save,onDependencies,onCanvasBatch,onPaths}) {
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id='batch-import-'+id;return n;};
@@ -76,9 +76,10 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  async function inspectFiles(d,source) {
   // 逐张读取，避免多选时同时保留多份大图。
   for(const entry of source){
-   if(d.sourceFiles!==source)return;
+   if(d.files!==source)return;
+   if(entry.sha256||entry.issue)continue;
    if(!/\.(png|jpe?g|webp)$/i.test(entry.name)){entry.issue='支持 PNG、JPG/JPEG、WebP 图片';continue;}
-   if(entry.size>25*1024*1024){entry.issue='上传图片上限为 25 MB，请缩小后重试';continue;}
+   if(entry.size>imageUploadLimit){entry.issue=imageUploadIssue;continue;}
    if(!entry.file.arrayBuffer)continue;
    try{
     const bytes=new Uint8Array(await entry.file.arrayBuffer());
@@ -98,7 +99,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
     entry.sha256=Array.from(new Uint8Array(hash),value=>value.toString(16).padStart(2,'0')).join('');
    }catch{entry.issue='无法读取图片，请重新选择';}
   }
-  if(d.sourceFiles!==source)return;
+  if(d.files!==source)return;
   d.scanning=false;
   if(own(projectId)&&d===draft())refreshChoices(d);
  }
@@ -112,7 +113,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
    if(!hint)continue;
    hint.textContent=entry.dimensions??'';
    if(entry.issue){hint.textContent=entry.issue;continue;}
-   if(!d.selected.has(entry.id)||!entry.sha256)continue;
+   if(d.batchInput||!d.selected.has(entry.id)||!entry.sha256)continue;
    const state=entry.businessState??null,key=JSON.stringify([entry.sha256,state]);
    const existing=duplicateImport(getProject(),null,entry.sha256,state);
    if(existing)hint.textContent='拟复用界面 · '+existing.pageName;
@@ -126,15 +127,15 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
   if(input){
    d.sourceFiles=Array.from(input.files??[],file=>({file,id:crypto.randomUUID(),name:file.name,relativePath:file.webkitRelativePath||file.name,size:file.size}));
    input.value='';
-   d.unchecked=new Set();d.scanning=true;
+   d.unchecked=new Set();
   }
   const source=d.sourceFiles??[];
   d.files=kind==='folder'&&!d.recursive?source.filter(entry=>entry.relativePath.split('/').length<=2):source;
   d.selected=new Set(d.files.filter(entry=>!d.unchecked?.has(entry.id)).map(entry=>entry.id));
-  d.operationId=crypto.randomUUID();d.batchInput=null;d.sourceKind=kind;d.message='';d.progress=null;renderSelection();
-  if(input)return inspectFiles(d,source);
+  d.scanning=true;d.operationId=crypto.randomUUID();d.batchInput=null;d.sourceKind=kind;d.message='';d.progress=null;renderSelection();
+  return inspectFiles(d,d.files);
  }
- recursive.onchange=()=>{draft().recursive=recursive.checked;selectFiles(null,'folder');};
+ recursive.onchange=()=>{draft().recursive=recursive.checked;return selectFiles(null,'folder');};
  files.onchange=()=>selectFiles(files,'files');folder.onchange=()=>selectFiles(folder,'folder');
  function renderSelection() {
   const d=draft();
@@ -184,7 +185,7 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
  async function importItem(id,batch,item,file,progress=()=>{}) {
   let payload;
   progress('读取');
-  try{if(file.size>25*1024*1024)throw new Error('文件超过 25 MB，请缩小后重试');payload={base64:await toBase64(file)};}catch(error){payload={readError:error.message};}
+  try{if(file.size>imageUploadLimit)throw new Error(imageUploadIssue);payload={base64:await toBase64(file)};}catch(error){payload={readError:error.message};}
   progress(payload.readError?'记录读取失败':'写入');
   const result=await api(`/api/projects/${id}/image-import-items`,{batchId:batch.id,itemId:item.id,...(file.name!==item.name?{replacementName:file.name}:{}),...payload});accept(id,result.project);return result;
  }
@@ -240,8 +241,9 @@ export function initBatchImageImport({root,api,getProject,getPage,acceptProject,
    d.progress={total:selected.length,done:0,phase:'扫描'};renderProgress(d);
    progressBox.scrollIntoView({block:'nearest'});
    await save(id);
-   d.batchInput??={operationId:d.operationId,sourceKind:d.sourceKind,entries:selected.map(({id,name,relativePath,size,businessState})=>({id,name,relativePath,size,businessState})),...(placement?{placement}:{}),...(intent?{purpose:intent}:{})};
-   const started=await api(`/api/projects/${id}/image-import-batches`,d.batchInput);accept(id,started.project);
+   const input={operationId:d.operationId,sourceKind:d.sourceKind,entries:selected.map(({id,name,relativePath,size,businessState})=>({id,name,relativePath,size,businessState})),...(placement?{placement}:{}),...(intent?{purpose:intent}:{})};
+   const started=await api(`/api/projects/${id}/image-import-batches`,input);
+   d.batchInput=input;accept(id,started.project);
    const byItem=new Map(selected.map(entry=>[entry.id,entry.file]));
    retryFiles.set(started.batch.id,byItem);
    await uploadItems(id,d,stillOpen,started.batch,started.batch.items.map(item=>({item,file:byItem.get(item.id)})));

@@ -9,6 +9,8 @@ export function orderedPages(project,mode='created') {
   .sort((a,b)=>(mode==='name'?a.page.name.localeCompare(b.page.name,'zh-CN',{numeric:true}):a.time-b.time)||a.index-b.index)
   .map(entry=>entry.page);
 }
+export const imageUploadLimit=25*1024*1024;
+export const imageUploadIssue='上传图片上限为 25 MB，请缩小后重试';
 export function imageDecodeIssue({width,height}){
  const size=`${width} × ${height}`;
  if(![width,height].every(n=>Number.isInteger(n)&&n>=1&&n<=8192))return `${size} · 图片解码要求宽高各为 1 至 8192 像素`;

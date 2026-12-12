@@ -343,6 +343,7 @@ test('代表界面可接回两种历史风格、采用较早的确切版本并�
  t.after(()=>editor.dispose());
  assert.ok(editor.$('#project-style-sample-open'),'当前界面提供样图入口');
  assert.equal((await fetch(`${f.origin}/project-style-sample.js`)).status,200);
+ await editor.click('#style-button');
  await editor.click('#project-style-sample-open');
  assert.equal(editor.$('#project-style-sample').open,true);
  for(const input of editor.$('#project-style-sample-pages').querySelectorAll('input'))input.checked=true;
@@ -374,6 +375,7 @@ test('代表界面可接回两种历史风格、采用较早的确切版本并�
 
  const reopened=await open();
  t.after(()=>reopened.dispose());
+ await reopened.click('#style-button');
  await reopened.click('#project-style-sample-open');
  assert.match(reopened.$('#batch-style-reference').querySelector('p').textContent,/已锁定/);
  assert.ok(reopened.$('#batch-style-reference').querySelectorAll('code').some(node=>node.textContent===saved.output.sha256));
@@ -384,6 +386,7 @@ test('在画布确认文字方向后可给确切候选留下返修意见并重�
  const open=()=>openEditorPage({origin:`${f.origin}/?canvas=${randomUUID()}&projectId=${f.projectId}&pageId=${f.pageId}`,projectId:f.projectId});
  const editor=await open();
  t.after(()=>editor.dispose());
+ await editor.click('#style-button');
  await editor.click('#project-style-sample-open');
  await editor.click('#project-style-sample-create');
  editor.$('#batch-style-instructions').value='青灰石面和清晰白字';
@@ -409,6 +412,7 @@ test('在画布确认文字方向后可给确切候选留下返修意见并重�
 
  const reopened=await open();
  t.after(()=>reopened.dispose());
+ await reopened.click('#style-button');
  await reopened.click('#project-style-sample-open');
  assert.ok(reopened.$('#batch-style-candidates').querySelectorAll('p').some(row=>row.textContent==='调整意见 · 保留石面，只加粗标题文字'));
  const revisionPath=join(f.root,'Loading 返修提示词.md');

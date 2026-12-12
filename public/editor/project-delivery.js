@@ -157,13 +157,14 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   if(context!==active)return;
   active.reading=false;
   if(refresh)active.ready=readiness.status==='fulfilled'&&!!readiness.value&&formal(readiness.value);
-  const previousReceipts=active.receipts,previousConfirmation=active.formalPage?.confirmationId;
+  const previousIndex=active.receiptIndex,previousReceipts=active.receipts,previousConfirmation=active.formalPage?.confirmationId;
   if(history.status==='fulfilled'){
-   const {receipts}=history.value;
+   const {receipts,receiptIndex}=history.value;
+   active.receiptIndex=receiptIndex;
    active.receipts=receipts.length>0;
    active.formalPage=receipts.find(receipt=>receipt.formal&&receipt.availability!=='archived')?.pages.find(scope=>scope.itemId===page.id);
   }
-  if(refresh||active.receipts!==previousReceipts||active.formalPage?.confirmationId!==previousConfirmation)notify(active);
+  if(refresh||active.receiptIndex!==previousIndex||active.receipts!==previousReceipts||active.formalPage?.confirmationId!==previousConfirmation)notify(active);
  }
  refresh.onclick=()=>load();
  mode.onchange=()=>{

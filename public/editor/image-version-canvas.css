@@ -417,7 +417,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-#node-layer-status {
+#node-layer-feedback {
+  overflow-wrap: anywhere;
   margin: 0;
   padding: 7px 16px;
   color: #b9c3dc;
@@ -431,9 +432,15 @@
   border-top: 1px solid #39445d;
 }
 
+#node-layer-area {
+  position: relative;
+  overflow: clip;
+}
+
 #node-layer-viewport {
   position: relative;
-  overflow: hidden;
+  overflow: auto;
+  padding: 32px;
   touch-action: none;
   background: radial-gradient(#34415d 1px, #121826 1px) 0 / 20px 20px;
 }

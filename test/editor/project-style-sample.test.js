@@ -343,6 +343,7 @@ test('代表界面可接回两种历史风格、采用较早的确切版本并�
  t.after(()=>editor.dispose());
  assert.ok(editor.$('#project-style-sample-open'),'当前界面提供样图入口');
  assert.equal((await fetch(`${f.origin}/project-style-sample.js`)).status,200);
+ await editor.click('#style-button');
  await editor.click('#project-style-sample-open');
  assert.equal(editor.$('#project-style-sample').open,true);
  for(const input of editor.$('#project-style-sample-pages').querySelectorAll('input'))input.checked=true;
@@ -374,6 +375,7 @@ test('代表界面可接回两种历史风格、采用较早的确切版本并�
 
  const reopened=await open();
  t.after(()=>reopened.dispose());
+ await reopened.click('#style-button');
  await reopened.click('#project-style-sample-open');
  assert.match(reopened.$('#batch-style-reference').querySelector('p').textContent,/已锁定/);
  assert.ok(reopened.$('#batch-style-reference').querySelectorAll('code').some(node=>node.textContent===saved.output.sha256));
@@ -384,6 +386,7 @@ test('在画布确认文字方向后可给确切候选留下返修意见并重�
  const open=()=>openEditorPage({origin:`${f.origin}/?canvas=${randomUUID()}&projectId=${f.projectId}&pageId=${f.pageId}`,projectId:f.projectId});
  const editor=await open();
  t.after(()=>editor.dispose());
+ await editor.click('#style-button');
  await editor.click('#project-style-sample-open');
  await editor.click('#project-style-sample-create');
  editor.$('#batch-style-instructions').value='青灰石面和清晰白字';
@@ -409,6 +412,7 @@ test('在画布确认文字方向后可给确切候选留下返修意见并重�
 
  const reopened=await open();
  t.after(()=>reopened.dispose());
+ await reopened.click('#style-button');
  await reopened.click('#project-style-sample-open');
  assert.ok(reopened.$('#batch-style-candidates').querySelectorAll('p').some(row=>row.textContent==='调整意见 · 保留石面，只加粗标题文字'));
  const revisionPath=join(f.root,'Loading 返修提示词.md');
@@ -467,6 +471,10 @@ test('待审图先在原页查看，进入审核后只提交所见图版并留�
  assert.equal(editor.$('#canvas-version-list').open,true);
  assert.equal(sha256(await f.ok(editor.$('#canvas-version-image').querySelector('img').src)),historical.sha256);
  assert.equal(editor.$('#canvas-version-locate-node').hidden,true);
+ const record=editor.$('#canvas-version-record');
+ assert.match(record.querySelector('summary').textContent,/未关联画布节点/);
+ const evidence=record.querySelector('p').textContent;
+ for(const value of [historical.id,historical.sha256,historical.callId,historical.batchId])assert.ok(value&&evidence.includes(value));
  await editor.click('#canvas-version-list-close');
  await editor.click('#image-version-canvas-open');
  const {adoptedNodeId}=await f.ok(canvasPath);
@@ -542,6 +550,9 @@ test('多版待审从采用版先选确切图版，重开仍可按该图版返�
  await reopened.click('#canvas-version-history');
  await reopened.click('#canvas-version-pick-'+second.id);
  await reopened.click('#canvas-version-review-history');
+ await reopened.click('#project-screen-review-repair-'+second.id);
+ assert.match(reopened.$('#project-screen-review-status').textContent,/请填写/);
+ assert.equal(reopened.$('#project-screen-review').open,true);
  const note='头部标题保持原来字号';
  reopened.$('#project-screen-review-note-'+second.id).value=note;
  await reopened.click('#project-screen-review-repair-'+second.id);
@@ -553,6 +564,8 @@ test('多版待审从采用版先选确切图版，重开仍可按该图版返�
  assert.equal(reopened.$('#project-screen-review-close').getAttribute('aria-label'),'关闭整图审核');
  await reopened.click('#project-screen-review-close');
  assert.equal(reopened.$('#canvas-version-list').open,true);
+ assert.equal(reopened.document.activeElement.id,'canvas-version-review-history');
+ assert.equal(reopened.$('#canvas-version-pick-'+second.id).getAttribute('aria-current'),'true');
  await reopened.click('#canvas-version-original');
  await reopened.waitFor(()=>!reopened.$('#canvas-version-locate-node').hidden);
  await reopened.click('#canvas-version-locate-node');
@@ -582,6 +595,15 @@ test('采用新版后原工程保留较早的正式图作为历史，后来返�
  assert.equal(before.candidates.find(item=>item.id===historicalId).pendingReview,false);
  assert.equal(before.stage,'component-analysis');
  const pendingId=await register('后来返回的正式图',65);
+ const edits='/api/projects/'+f.projectId+'/pages/'+f.pageId+'/image-edits',requestId=randomUUID(),attemptId=randomUUID();
+ const source={nodeId:historicalId,versionId:historicalId};
+ const preview=await f.ok(edits+'/preview?'+new URLSearchParams(source));
+ await f.ok(edits,{...source,requestId,sha256:preview.sha256,instructions:'沿较早版本调整配色',callLimit:1});
+ await f.ok(edits+'/'+requestId+'/begin',{attemptId});
+ const resultPath=join(f.root,'新版配色.png');
+ await writeFile(resultPath,solidPng(preview.width,preview.height,128));
+ const {attempts}=await f.ok(edits+'/'+requestId+'/sync',{attemptId,status:'completed',resultPath});
+ const editId=attempts[0].result.nodeId;
  const after=await readPage();
  assert.deepEqual(after.candidates.filter(candidate=>candidate.pendingReview).map(candidate=>candidate.id),[pendingId]);
  const editor=await openEditorPage({origin:f.origin+'/?'+new URLSearchParams({...location,canvas:randomUUID()})});
@@ -589,6 +611,10 @@ test('采用新版后原工程保留较早的正式图作为历史，后来返�
  assert.equal(editor.$('#canvas-current-action').textContent,'查看待审核图版');
  await editor.click('#canvas-version-more');
  await editor.click('#canvas-version-history');
+ await editor.click('#canvas-version-pick-'+editId);
+ const evidence=editor.$('#canvas-version-record').querySelector('p').textContent;
+ assert.ok(evidence.includes(requestId)&&evidence.includes(historicalId));
+ assert.ok(editor.$('#canvas-version-pick-'+pendingId));
  await editor.click('#canvas-version-pick-'+historicalId);
  await editor.waitFor(()=>!editor.$('#canvas-version-locate-node').hidden);
  await editor.click('#canvas-version-locate-node');

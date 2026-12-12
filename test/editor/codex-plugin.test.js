@@ -78,6 +78,35 @@ test('聊天采用已核对整图，画布和其他聊天读到同一份原回�
  assert.equal(f.envelopes.length,0);
 });
 
+test('版本历史采用所选候选后保留审核入口和选中项，聊天重复确认复用原回执',async t=>{
+ const f=await screenAdoptionFixture(t);
+ const {canvasUrl,route,candidate,sha256}=f;
+ const editor=await openEditorPage({origin:canvasUrl});t.after(()=>editor.dispose());
+ await editor.click('#canvas-version-more');
+ await editor.click('#canvas-version-history');
+ await editor.click('#canvas-version-pick-'+candidate.id);
+ await editor.click('#canvas-version-review-history');
+ await editor.click('#project-screen-review-preview');
+ await editor.click('#project-screen-review-apply');
+ assert.match(editor.$('#project-screen-review-status').textContent,/已采用 1 页/);
+ await editor.click('#project-screen-review-close');
+ assert.equal(editor.$('#canvas-version-history').getAttribute('aria-pressed'),'true');
+ assert.equal(editor.$('#canvas-version-pick-'+candidate.id).getAttribute('aria-current'),'true');
+ assert.equal(editor.document.activeElement.id,'canvas-version-review-history');
+ const {receipts}=await f.call(route);
+ assert.equal(receipts.length,1);
+ const result=await f.tool('layerscene_adopt_screen',{canvasUrl,operationId:randomUUID(),candidateId:candidate.id,sha256});
+ assert.deepEqual(result.structuredContent.receipt,receipts[0]);
+ assert.deepEqual((await f.call(route)).receipts,receipts);
+ await editor.click('#canvas-version-adopted');
+ assert.equal(editor.$('#canvas-version-review-history').hidden,false);
+ await editor.click('#canvas-version-review-history');
+ assert.ok(editor.$('#project-screen-review-cards').querySelectorAll('code').some(node=>node.textContent===receipts[0].id));
+ await editor.click('#project-screen-review-close');
+ await editor.click('#canvas-version-list-close');
+ assert.equal(editor.document.activeElement.id,'canvas-version-more');
+});
+
 test('图版、整图审核与聊天依次采用时，交付审核指向同一确切版本',async t=>{
  const f=await screenAdoptionFixture(t);
  const {projectId,pageId,route,canvasUrl,candidate,sha256}=f;

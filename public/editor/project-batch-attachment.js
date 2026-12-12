@@ -2,7 +2,7 @@ import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
 import {isVisible} from './layer-controls.js';
 
-export function initProjectBatchAttachment({api,getProject,getPage,canOpen,onSaved}){
+export function initProjectBatchAttachment({api,getProject,getPage,canOpen,onSaved,workbenchHref}){
  const byId=id=>document.getElementById(id);
  const dialog=byId('project-batch-attachment'),title=byId('project-batch-attachment-title');
  const search=byId('project-batch-attachment-search'),batchChoice=byId('project-batch-attachment-choice');
@@ -223,7 +223,7 @@ export function initProjectBatchAttachment({api,getProject,getPage,canOpen,onSav
      `${route(owner.projectId)}/${record.batchId}/${record.itemId}/lists/${list.id}`:list.url;
     link(article,url,'查看组件清单');
    }
-   link(article,record.workbenchHref+'#batch-resume','查看原批次确认、回执和交付');
+   link(article,workbenchHref(record),'查看原批次确认、回执和交付');
    for(const version of record.restorations.toReversed()){
     const versionBox=add(article,'section');
     const selected=current===`${record.batchId}:${record.itemId}:${version.id}`;

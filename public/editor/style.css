@@ -142,6 +142,7 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 #saved-style-references .saved-style-reference-card{width:min(100%,140px);overflow-wrap:anywhere}
 #saved-style-references .saved-style-reference-card img{display:block;height:104px;border-radius:4px}
 #saved-style-references .saved-style-reference-card label{margin:4px 0}
+#global-style-library[open]{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;color:inherit}
 #global-style-library .modal-card{width:min(720px,100%)}
 #canvas-batch-overview .modal-card,#canvas-restyle-batch .modal-card{width:min(680px,100%);overflow-wrap:anywhere}
 #project-batch-attachment{width:min(720px,calc(100vw - 32px));margin:auto;color:inherit;overflow-wrap:anywhere}
@@ -503,6 +504,8 @@ body:has(#project-more[open]) #canvas-current-action:not([data-menu-action=""]){
 #canvas-version-list-items button{width:100%;text-align:left;overflow-wrap:anywhere}
 #canvas-version-list-items [aria-current="true"]{background:#394777;border-color:#98a6ff}
 .canvas-version-content{flex:1;min-width:0;overflow:auto;padding:12px 16px}
+#canvas-version-record{margin-block:10px;overflow-wrap:anywhere}
+#canvas-version-record p{white-space:pre-line}
 #canvas-version-image img{display:block;max-width:100%;max-height:calc(100dvh - 220px);object-fit:contain;margin:12px auto}
 #canvas-review-pages{margin-bottom:10px}
 #canvas-review-page-choices label{display:flex;align-items:center;gap:6px;margin-block:6px}

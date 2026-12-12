@@ -120,28 +120,69 @@ export function createGlobalStyles(service,directory){
    return {style:clone(style)};
   });
  }
+ function checkVersion(style,input){
+  if(input.expectedDigest!==style.digest)throw Object.assign(service.editError('风格已经更新，请重新核对后再操作。',409),
+   {errorCode:'GLOBAL_STYLE_VERSION_CHANGED'});
+ }
+ const uploads=new Map();
+ function uploadedPng(ref){
+  if(typeof ref?.name!=='string'||!ref.name.trim()||ref.name.length>120||typeof ref.png!=='string'||!ref.png)
+   fail('请上传带名称的 PNG 风格参考图。',400);
+  const bytes=Buffer.from(ref.png,'base64');
+  if(bytes.length>25*1024*1024)fail('单张风格参考图超过 25 MB，请缩小后重试。',413);
+  return bytes;
+ }
+ async function clearUpload(id){
+  const upload=uploads.get(id);
+  if(!upload)return;
+  uploads.delete(id);clearTimeout(upload.timer);
+  await rm(upload.file,{force:true}).catch(()=>{});
+ }
+ function uploadReference(input){
+  return serialized(async()=>{
+   const style=latest(await load(),input.styleId).style;
+   checkVersion(style,input);
+   const bytes=uploadedPng(input);
+   pngSize(bytes);
+   const uploadId=randomUUID(),file=join(directory,uploadId+'.upload');
+   await atomicWrite(file,bytes);
+   const timer=setTimeout(()=>serialized(()=>clearUpload(uploadId)),15*60*1000);
+   timer.unref();
+   uploads.set(uploadId,{file,timer,name:input.name.trim(),sha256:digest(bytes),styleId:style.id,expectedDigest:style.digest});
+   return {uploadId};
+  });
+ }
  async function update(input){
   return serialized(async()=>{
    const catalog=await load(),entry=latest(catalog,input.styleId),style=entry.style;
-   if(input.expectedDigest!==style.digest)fail('风格已经更新，请重新打开后编辑。');
+   checkVersion(style,input);
    const rules=checkedStyleRules(service,input);
    if(!Array.isArray(input.references)||!input.references.length)fail('请保留至少一张风格参考图。',400);
-   const references=[];
+   const references=[],usedUploads=new Set();
    for(const ref of input.references){
-    if(ref&&typeof ref.id==='string'&&(typeof ref.png!=='string' || !ref.png)){
+    if(ref?.uploadId){
+     if(Object.keys(ref).length!==1||usedUploads.has(ref.uploadId))fail('请为每张新参考图使用独立的临时上传编号。',400);
+     usedUploads.add(ref.uploadId);
+     const upload=uploads.get(ref.uploadId);
+     if(!upload||upload.styleId!==style.id||upload.expectedDigest!==style.digest)
+      throw Object.assign(service.editError('风格参考图的临时上传已失效，请再次保存。',409),{errorCode:'GLOBAL_STYLE_UPLOAD_EXPIRED'});
+     const bytes=await readFile(upload.file);
+     if(digest(bytes)!==upload.sha256)fail('风格参考图已变化，请重新选择。');
+     references.push(await storeImage(bytes,{name:upload.name,source:{kind:'library-upload'}}));
+    }else if(ref&&typeof ref.id==='string'&&(typeof ref.png!=='string' || !ref.png)){
      const existing=style.references.find(image=>image.id===ref.id);
      if(!existing||references.some(image=>image.id===ref.id))fail('请选择当前风格已有参考图或上传新图。',400);
      await imageBytes(existing);references.push(existing);
     }else{
-     if(typeof ref?.name!=='string'||!ref.name.trim()||ref.name.length>120||typeof ref.png!=='string'||!ref.png)
-      fail('请上传带名称的 PNG 风格参考图。',400);
-     references.push(await storeImage(Buffer.from(ref.png,'base64'),{name:ref.name.trim(),source:{kind:'library-upload'}}));
+     references.push(await storeImage(uploadedPng(ref),{name:ref.name.trim(),source:{kind:'library-upload'}}));
     }
    }
    const index=input.previewIndex??0;
    if(!Number.isInteger(index)||!references[index])fail('请选择有效的风格预览图。',400);
    entry.style=recorded({...style,number:style.number+1,name:input.name.trim(),rules,references,previewReferenceId:references[index].id,updatedAt:now()});
-   await save(catalog);return {style:clone(entry.style)};
+   await save(catalog);
+   for(const id of usedUploads)await clearUpload(id);
+   return {style:clone(entry.style)};
   });
  }
  async function remove(input){
@@ -150,12 +191,13 @@ export function createGlobalStyles(service,directory){
    const catalog=await load(),prior=catalog.entries.find(entry=>entry.style.id===input.styleId);
    if(prior?.deletedAt&&prior.style.digest===input.expectedDigest)return {id:input.styleId,deleted:true};
    const entry=latest(catalog,input.styleId);
-   if(input.expectedDigest!==entry.style.digest)fail('风格已经更新，请重新核对删除影响。');
+   checkVersion(entry.style,input);
    entry.deletedAt=now();await save(catalog);return {id:input.styleId,deleted:true};
   });
  }
  return {
-  create,update,remove,
+  create,update,remove,uploadReference,
+  clearUploads:()=>serialized(()=>Promise.all([...uploads.keys()].map(clearUpload))),
   async list(){return serialized(async()=>{
    const {catalog,warnings}=await catalogWithMigration();
    const styles=[];

@@ -3,7 +3,8 @@ import {readdir} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,join,relative,sep} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {restyleId,validRestyleStem} from './canvas-restyle.js';
-import {frozenListAuthority,isNamedAuthorityList,readRows} from './canvas-component-observation.js';
+import {isImageVersionNodeDeleted} from './page-state.js';
+import {frozenListAuthority,isNamedAuthorityList,readRows,sourceVersions} from './canvas-component-observation.js';
 import {imageLimit,imageName,localPath,readSource,sourceDirectory,textLimit,validId,validateCanvasImageName} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
 
@@ -254,13 +255,35 @@ export function createCanvasSkillResults(service,observation,componentProduction
   if(!validId(projectId))throw service.editError('请先在右侧画布选择要登记成果的工程。');
   return service.readCanvasProject(projectId);
  }
- async function state({projectId,registrationId}){
+ async function state({projectId,registrationId,preview}){
   const project=await projectFor(projectId),registrations=project.canvasSkillResults??[];
   if(!registrationId)return {registrations:registrations.map(({id,directory})=>({id,directory}))};
   const registration=registrations.find(item=>item.id===registrationId);
   if(!registration)throw service.editError('该工程没有登记这个素材目录。',404);
-  try{return retainMissing(await scan(projectId,registration),registration.snapshot);}
+  let archive;
+  try{archive=retainMissing(await scan(projectId,registration),registration.snapshot);}
   catch(error){return {...registration.snapshot,entries:registration.snapshot.entries.map(missingEntry),reason:`原素材目录待核对：${error.message}`,unavailable:true};}
+  if(preview==='1'){
+   const matches=new Map();
+   for(const entry of archive.entries){
+    if(!entry.canLink)continue;
+    const sha=entry.source.sha256;
+    if(!matches.has(sha))matches.set(sha,[]);
+    entry.targets=matches.get(sha);
+   }
+   for(const page of project.pages){
+    for(const source of sourceVersions(project,page.id).sources){
+     if(!isImageVersionNodeDeleted(page,source.id))matches.get(source.sha256)?.push({
+      pageId:page.id,pageName:page.name,businessState:page.businessState,
+      sourceVersionId:source.id,sourceName:source.name
+     });
+    }
+   }
+   for(const entry of archive.entries){
+    if(entry.canLink)entry.previewDigest=hash(JSON.stringify(entry));
+   }
+  }
+  return archive;
  }
  async function register({projectId,pageId,directory}){
   const project=await projectFor(projectId);
@@ -301,12 +324,18 @@ export function createCanvasSkillResults(service,observation,componentProduction
   if(hash(bytes)!==asset.sha256)throw service.editError('原文件在读取时发生变化，请刷新核对。',409);
   return {bytes,mime:asset.mime};
  }
- async function link({projectId,pageId,registrationId,entryId}){
-  const archive=await state({projectId,registrationId}),entry=archive.entries?.find(item=>item.id===entryId);
+ async function link({projectId,pageId,registrationId,entryId,sourceVersionId,previewDigest}){
+  const preview=previewDigest===undefined?undefined:'1';
+  const archive=await state({projectId,registrationId,preview}),entry=archive.entries?.find(item=>item.id===entryId);
   if(archive.unavailable||!entry?.canLink)throw service.editError('原源图、清单或制作证据待核对，当前无法打开组件观察。',409);
+  if(preview){
+   const matches=entry.targets.length?entry.targets.some(target=>target.pageId===pageId&&target.sourceVersionId===sourceVersionId):!pageId&&!sourceVersionId;
+   if(!matches||previewDigest!==entry.previewDigest)throw service.editError('原成果或对应图版已变化，请重新核对原文件。',409);
+  }
   const {directory}=archive,{source,originalList}=entry;
   let view=pageId?await observation.state({projectId,pageId}):null;
-  let sourceVersion=view?.sources.find(item=>item.sha256===source.sha256);
+  let sourceVersion=view?.sources.find(item=>item.sha256===source.sha256&&(!sourceVersionId||item.id===sourceVersionId));
+  if(sourceVersionId&&!sourceVersion)throw service.editError('所选界面或图版已变化，请重新核对原文件。',409);
   if(!sourceVersion){
    const name=basename(source.path),bytes=await readSource(service,source.path,imageLimit,directory);
    validateCanvasImageName(service,name);

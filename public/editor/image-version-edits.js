@@ -239,15 +239,17 @@ export function selectImageVersionRegions({source,scope,preview,requirements,roo
  };
 }
 
-export function registerImageVersionEdits(canvas,{api,address,loadLayered,regionalEdit}){
- let form=null;
- function taskUrl(source,requestId){
+export function imageEditTaskUrl(address,source,requestId){
   const url=new URL(address.href);
   for(const name of [...url.searchParams.keys()])if(name!=='canvas')url.searchParams.delete(name);
   for(const [name,value] of Object.entries({projectId:source.projectId,pageId:source.pageId,nodeId:source.nodeId,view:'versions',imageEdit:requestId}))
    url.searchParams.set(name,value);
   return url.href;
  }
+
+export function registerImageVersionEdits(canvas,{api,address,loadLayered,regionalEdit}){
+ let form=null;
+ const taskUrl=(source,requestId)=>imageEditTaskUrl(address,source,requestId);
  function showTask(task,select){
   const {requestId,source,status,instructions,reason,callLimit,attemptCount,archived}=task;
   const taskId='image-version-edit-task-'+requestId;
@@ -277,8 +279,10 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
      if(attempt.result){
       const {nodeId,raw,review}=attempt.result;
       if(nodeId)receipt.append(editButton(null,'定位结果',()=>select(nodeId)));
-      receipt.append(editLink('原返回 PNG',raw.url));
-      if(review)receipt.append(editLink('审核 PNG',review.url));
+      for(const [label,image] of [['原返回 PNG',raw],['审核 PNG',review]]){
+       if(!image)continue;
+       receipt.append(image.decodeError?editElement('span',null,` · ${label} · ${image.originalPath} · SHA-256 ${image.sha256}`):editLink(label,image.url));
+      }
       receipt.setAttribute('title',review?`${raw.sha256} → ${review.sha256}`:raw.sha256);
      }
     }
@@ -314,6 +318,8 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
   form=state;
   root.className='image-version-edit-form';
   const title=editElement('h3',null,mode==='region'?'局部重绘':'整图改图');
+  const basis=editElement('details'),summary=editElement('summary'),identity=editElement('p','image-version-edit-basis');
+  basis.append(summary,identity);basis.hidden=true;
   const source=editElement('img','image-version-edit-source');source.alt=node.name;source.draggable=false;
   const scope=editElement('p','image-version-edit-scope',mode==='region'?'在实际底图中选择局部范围。':'制作范围 · 整张界面');
   const instructions=editElement('textarea','image-version-edit-instructions');instructions.maxLength=10000;instructions.required=true;
@@ -324,9 +330,12 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
   const limit=editElement('input','image-version-edit-limit');Object.assign(limit,{type:'number',min:1,max:20,step:1,value:'1'});
   const status=editElement('p','image-version-edit-status','正在核对实际底图…');status.setAttribute('role','status');
   const submit=editButton('image-version-edit-submit','确认范围和额度，登记原请求');
-  const cancel=editButton('image-version-edit-cancel','取消',()=>{root.remove();form=null;});
+  const cancel=editButton('image-version-edit-cancel','取消',()=>{
+   root.remove();form=null;
+   document.getElementById('image-version-edit-'+mode)?.focus();
+  });
   submit.disabled=true;
-  root.append(title,source,scope,requirements,editField('参考 PNG（可选）',reference),referencePreview,removeReference,
+  root.append(title,basis,source,scope,requirements,editField('参考 PNG（可选）',reference),referencePreview,removeReference,
    editField('新增图片调用上限',limit),status,submit,cancel);
   editor.append(root);
   let selectedReference=null,referenceRead=0,readingReference=false,referenceError=null;
@@ -369,11 +378,15 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
    await source.decode().catch(()=>{throw new Error('请重新打开改图以读取实际底图。');});
    if(form!==state)return;
    state.preview=preview;
+   summary.textContent=`${preview.projectName} › ${preview.pageName} › ${node.name} · 核对版次和摘要`;
+   identity.textContent=`工程 ${projectId} · 界面 ${pageId} · 来源 ${node.name}（${node.id}）· 版次 ${node.versionId} · SHA-256 ${preview.sha256}`;
+   basis.hidden=false;
    sourceReady=true;
    message='合格图片返回后创建后继图版。';
    scope.textContent+=` · ${preview.width} × ${preview.height} 像素`;
    if(mode==='region')state.selection=regionalEdit.select({source,scope,preview,requirements,root});
    updateReadiness();
+   root.scrollIntoView?.({block:'start'});
    if(state.selection)state.selection.focus();
    else instructions.focus();
   }catch(error){

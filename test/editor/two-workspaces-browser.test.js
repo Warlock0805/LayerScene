@@ -73,6 +73,39 @@ test('导航缩略图与长名称随界面切换，宽窄窗口保留画布工�
  await wait('document.querySelector("#workflow-panel").hidden');
 });
 
+test('从更多打开批次工作台后能返回原界面，网页和窄侧栏保留各自目标',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-history-navigation-')),data=join(root,'projects'),service=new ProjectService(data);
+ const {id}=await service.create({name:'本地工程',width:800,height:600});
+ const {pages}=await service.createPage(id,{operationId:'another-page',name:'领奖',width:800,height:600});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service}));
+ let browser;
+ t.after(async()=>{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ const {evaluate,call,wait}=browser;
+ for(const width of [1280,390]){
+  const canvas=width===390?'00000000-0000-0000-0000-000000000024':null;
+  const address=new URL(origin);
+  address.searchParams.set('projectId',id);
+  address.searchParams.set('pageId',pages[0].id);
+  if(canvas)address.searchParams.set('canvas',canvas);
+  await call('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});
+  await call('Page.navigate',{url:address.href});
+  await wait('document.querySelector("#page-list [aria-current=true]")?.dataset.pageId==="'+pages[0].id+'"');
+  await evaluate('document.querySelector("#page-list button:last-child").click()');
+  await wait('document.querySelector("#page-list [aria-current=true]")?.dataset.pageId==="'+pages[1].id+'"');
+  await evaluate('document.querySelector("#project-more-toggle").click()');
+  const url=await evaluate('[...document.querySelectorAll("#project-more a")].find(a=>a.innerText==="批次工作台" && a.getClientRects().length)?.href');
+  assert.ok(url,'更多菜单提供批次工作台入口');
+  await call('Page.navigate',{url});
+  await wait('document.querySelector("#batch-open-project")?.innerText==="返回工程画布"');
+  await call('Page.navigate',{url:await evaluate('document.querySelector("#batch-open-project").href')});
+  await wait('document.querySelector("#page-list [aria-current=true]")?.dataset.pageId==="'+pages[1].id+'" && !document.querySelector("#image-version-canvas").hidden');
+  const returned=new URL(await evaluate('location.href'));
+  assert.equal(returned.searchParams.get('projectId'),id);
+  if(canvas)assert.equal(returned.searchParams.get('canvas'),canvas);
+ }
+});
+
 async function saveWorkspace(t){
  const root=await mkdtemp(join(tmpdir(),'ls-save-workspace-')),data=join(root,'projects'),service=new ProjectService(data);
  const {id}=await service.create({name:'保存工程',width:720,height:960});
@@ -479,6 +512,49 @@ test('真实浏览器连续导入独立图层并原位更换原图，保存重�
  await browser.wait(`performance.timeOrigin!==${beforeReload} && document.querySelectorAll('${layer}').length===2`);
  assert.deepEqual(await geometry(layer),[0,0,740,520]);
  assert.deepEqual(await geometry(`${layer}:last-child`),[0,0,420,360]);
+});
+
+test('风格管理从顶部进入样图，逐层退出后返回原焦点',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-style-manager-')),service=new ProjectService(join(root,'projects'));
+ const project=await service.create({name:'风格样图工程',width:800,height:600});
+ await service.createPage(project.id,{operationId:'second-page',name:'另一界面',width:800,height:600});
+ const {server,origin}=await startTestServer(()=>createEditorServer({service}));
+ let browser;
+ t.after(async()=>{await browser?.close();await delay(500);server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ const press=async id=>{
+  const point=await browser.evaluate(`(()=>{
+   const button=document.getElementById('${id}');
+   const box=button.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2;
+   return !button.disabled&&button===document.elementFromPoint(x,y)?{x,y}:null;
+  })()`);
+  assert.ok(point,id+' 应在当前窗口可点击');
+  for(const type of ['mousePressed','mouseReleased'])await browser.call('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+ };
+ const escape=async()=>{for(const type of ['rawKeyDown','keyUp'])await browser.call('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});};
+ await browser.call('Page.navigate',{url:origin+'/?'+new URLSearchParams({canvas:'00000000-0000-0000-0000-000000000001',projectId:project.id,pageId:project.pages[0].id})});
+ await browser.wait('document.querySelector("#project-title")?.textContent==="风格样图工程"');
+ await browser.wait('!document.querySelector("#style-button").disabled');
+
+ for(const width of [1280,360]){
+  await browser.call('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});
+  await press('style-button');
+  await browser.wait('document.querySelector("#style-management:modal")?.clientWidth===innerWidth && document.querySelector("#style-management").clientHeight===innerHeight');
+  await press('project-style-sample-open');
+  await browser.wait('document.querySelector("#project-style-sample:modal")?.innerText.includes("设置原图")');
+  await escape();
+  await browser.wait('document.querySelector("#style-management:modal") && document.activeElement.id==="project-style-sample-open"');
+  await press('style-tab-library');
+  await browser.wait('!document.querySelector("#saved-style-manage").disabled');
+  await press('saved-style-manage');
+  await browser.wait('!document.querySelector("#global-style-library").hidden && !document.querySelector("#global-style-select").disabled');
+  await browser.evaluate('document.querySelector("#style-back").focus()');
+  assert.equal(await browser.evaluate('document.querySelector("#global-style-library").contains(document.activeElement)'),true,'管理风格时键盘焦点不能落到底层退出按钮');
+  await escape();
+  await browser.wait('document.activeElement.id==="saved-style-manage"');
+  await escape();
+  await browser.wait('!document.querySelector("#style-management:modal") && document.activeElement.id==="style-button"');
+ }
 });
 
 test('真实浏览器可从生图结果保存风格、调整预览区及删除和恢复创作图片',browserTestOptions,async t=>{

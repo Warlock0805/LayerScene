@@ -30,7 +30,7 @@ export function initSavedStyleManagement({ root, getProject, getPage, api, catal
   const save = button('保存到全局风格库', 'saved-style-save', saveStyle), notice = el('p', '', 'saved-style-notice'); notice.setAttribute('role', 'status');
   const selection = el('select', '', 'saved-style-select'), summary = el('p', '', 'saved-style-summary'), preview = el('div', '', 'saved-style-preview');
   const use = button('在界面创作中选用此风格', 'saved-style-use', () => onUse?.({ savedStyleId: selection.value }));
-  const manage = button('管理全局风格库', 'saved-style-manage', () => onManage?.());
+  const manage = button('管理全局风格库', 'saved-style-manage', () => onManage?.(selection.value));
   for (const n of [sourcePreview, preview, references]) n.className = 'style-reference-images';
   const create = el('section', '', 'style-page-save'), library = el('section', '', 'style-page-library');
   const referenceField = el('section', '', 'saved-style-reference-field');
@@ -40,18 +40,26 @@ export function initSavedStyleManagement({ root, getProject, getPage, api, catal
   library.append(field('查看全局风格', selection), summary, preview, use, manage);
   root.append(create, library);
   let session = 0, projectId, pageId, resultId, opened = false, busy = null, candidateId = null, operation = null, nameEdited = false;
-  let nodeTarget, previewSha256, nodeDraftReady;
+  let nodeTarget, previewSha256, nodeDraftReady, selectedCandidate;
   const base = () => `/api/projects/${projectId}`;
   const pageKey = () => `layerscene-saved-style-management:${projectId}:${pageId}`;
   const key = () => nodeTarget ? `${pageKey()}:node:${nodeTarget.nodeId}:${nodeTarget.versionId}:${nodeTarget.sha256}` :
-    resultId ? `${pageKey()}:${resultId}` : pageKey();
+    resultId ? `${pageKey()}:${resultId}` : selectedCandidate ? `${pageKey()}:selected:${selectedCandidate}` : pageKey();
   const own = token => opened && token === session && getProject()?.id === projectId && getPage()?.id === pageId;
   const referenceIds = () => Array.from(references.querySelectorAll('input')).filter(n => n.checked).map(n => n.value);
   function cache() {
     if (!projectId || !pageId || nodeTarget && !nodeDraftReady) return;
     localStorage.setItem(key(), JSON.stringify({ name: name.value, nameEdited, rules: Object.fromEntries(Object.entries(rules).map(([k, n]) => [k, n.value])), referenceIds: referenceIds(), selectedStyleId: selection.value, operation }));
   }
-  function readDraft() { try { return JSON.parse(localStorage.getItem(key()) ?? 'null') ?? {}; } catch { return {}; } }
+  function readDraft() {
+    try {
+      const draft=JSON.parse(localStorage.getItem(key())??'null');
+      if(draft||!selectedCandidate)return draft??{};
+      const previous=JSON.parse(localStorage.getItem(pageKey())??'null');
+      if(previous?.operation?.signature&&JSON.parse(previous.operation.signature).candidateId===selectedCandidate)return previous;
+      return {selectedStyleId:previous?.selectedStyleId};
+    } catch { return {}; }
+  }
   function renderSource(p, state, candidate, ids, nodeSource) {
     candidateId = candidate?.id ?? null; sourcePreview.replaceChildren(); references.replaceChildren();
     const title = resultId ? '本次生图结果' : '当前已选视觉稿';
@@ -132,6 +140,7 @@ export function initSavedStyleManagement({ root, getProject, getPage, api, catal
       const project = getProject(), page = getPage(), state = visualPageState(project, page.id);
       session++; opened = true; projectId = project.id; pageId = page.id; resultId = requestedId;
       nodeTarget=nodeStyle&&{nodeId:nodeStyle.nodeId,versionId:nodeStyle.versionId,sha256:nodeStyle.sha256};
+      selectedCandidate=!nodeTarget&&!resultId?state.selection?.candidateId:null;
       previewSha256=null;nodeDraftReady=false;
       notice.textContent = ''; selection.replaceChildren();
       const draft=readDraft();

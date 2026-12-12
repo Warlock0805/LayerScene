@@ -423,3 +423,168 @@ test('真实浏览器从顶部导出，原快照可重试且保留透明、图�
  assert.deepEqual(Buffer.from(archive.files.find(f=>f.path===`assets/${first.versionId}.png`).base64,'base64'),red);
  assert.equal(await browserPage.evaluate(`document.querySelector('#workflow-panel').hidden && document.querySelector('.instance').classList.contains('selected')`),true);
 });
+
+async function nodeExportFixture(t){
+ const root=await mkdtemp(join(tmpdir(),'ls-node-export-')),data=join(root,'projects'),service=new ProjectService(data);
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service})),windows=[];
+ t.after(async()=>{
+  for(const browser of windows)await browser.close();
+  server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+  await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+ });
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const request=async(path,body)=>{
+  const res=await fetch(origin+path,{method:body?'POST':'GET',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  assert.ok(res.ok,path+' '+res.status);
+  return res.json();
+ };
+ const {id:projectId,pages:[{id:pageId}]}=await request('/api/projects',{name:'分层导出',width:320,height:180});
+ const base='/api/projects/'+projectId,route=base+'/pages/'+pageId+'/image-version-canvas';
+ await request(base+'/text',{content:'工程文字'});
+ const png=coloredPng(26,80,160,255,{width:320,height:180}).toString('base64');
+ await request(base+'/references',{pageId,name:'蓝色原图.png',role:'structure',canvasAction:'append',png});
+ await request(base+'/save',{});
+ const {nodes:[source]}=await request(route);
+ async function openWindow(){
+  const browser=await openIsolatedEdge(t,join(root,'window-'+windows.length));if(!browser)return;
+  windows.push(browser);
+  await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
+  await browser.call('Page.navigate',{url:origin+'?'+new URLSearchParams({projectId,pageId,nodeId:source.id,view:'versions'})});
+  await browser.wait('!!document.querySelector("#image-version-open-layered-node")');
+  const click=async selector=>{
+   await browser.wait(`document.querySelector('${selector}')?.getClientRects().length&&!document.querySelector('${selector}').disabled`);
+   await browser.evaluate(`document.querySelector('${selector}').click()`);
+  };
+  const edit=async content=>{
+   await click('#image-version-open-layered-node');
+   await click('#node-layer-add-text');
+   await browser.evaluate(`(()=>{const field=document.querySelector('#node-layer-text');field.value=${JSON.stringify(content)};field.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  };
+  return {...browser,click,edit};
+ }
+ const readNode=async()=>{
+  const node=(await request(route)).nodes.find(item=>item.id===source.id);
+  return (await request(node.preview.layoutUrl)).layout;
+ };
+ return {openWindow,readNode,source,request,route,pageId,reopen:()=>new ProjectService(data).open(projectId)};
+}
+
+for(const mode of ['手动','自动'])test(`节点分层保存后立即单页导出（${mode}），实际布局采用同修订的工程分层`,browserTestOptions,async t=>{
+ const {openWindow,readNode,pageId,reopen}=await nodeExportFixture(t),w=await openWindow();if(!w)return;
+ await w.edit('节点文字');
+ if(mode==='手动')await w.click('#node-layer-save');
+ await w.wait('document.querySelector("#node-layer-status").textContent.includes("已保存")');
+ await w.click('#node-layer-return');
+ await w.click('#export-button');
+ await w.wait('!document.querySelector("#export-status").textContent.includes("正在核对")');
+ assert.equal(await w.evaluate('document.querySelector("#export-generate").disabled'),false,await w.evaluate('document.querySelector("#export-status").textContent'));
+ await w.click('#export-generate');
+ await w.wait('document.querySelector("#export-status").textContent.includes("导出已完成")');
+ const layout=await w.evaluate('fetch(document.querySelector(\'#export-files a[href$="layout.json"]\').href).then(response=>response.json())');
+ const saved=await reopen();
+ assert.equal(layout.pageId,pageId);
+ assert.equal(layout.revision,saved.revision);
+ assert.match(await w.evaluate('document.querySelector("#export-scope").textContent'),new RegExp('工程分层.*修订 '+saved.revision));
+ assert.deepEqual(layout.layers.filter(layer=>layer.type==='text').map(layer=>layer.content),['工程文字']);
+ assert.equal((await readNode()).layers.at(-1).content,'节点文字');
+ await w.click('#export-back');
+ await w.wait('document.querySelector("#image-version-open-layered-node")?.getClientRects().length');
+});
+
+for(const when of ['节点保存前','打开前','生成前'])test(`单页导出核对另一窗口在${when}保存的工程修改，再次确认后导出`,browserTestOptions,async t=>{
+ const {openWindow,readNode,reopen}=await nodeExportFixture(t),w=await openWindow();if(!w)return;
+ async function saveNode(){
+  await w.edit('节点单独保留');
+  await w.click('#node-layer-save');
+  await w.wait('document.querySelector("#node-layer-status").textContent.includes("已保存")');
+  await w.click('#node-layer-return');
+ }
+ if(when!=='节点保存前')await saveNode();
+ const other=await openWindow();
+ if(when==='生成前'){
+  await w.click('#export-button');
+  await w.wait('!document.querySelector("#export-generate").disabled');
+ }
+ await other.click('#canvas-edit-toggle');
+ await other.click('#stage .instance');
+ await other.evaluate(`(()=>{
+  const field=document.querySelector('#text-form textarea');
+  field.value='另窗工程文字';field.dispatchEvent(new Event('input',{bubbles:true}));field.form.requestSubmit();
+ })()`);
+ await other.wait('document.querySelector("#stage").textContent.includes("另窗工程文字")');
+ await other.click('#save-button');
+ await other.wait('document.querySelector("#save-state").textContent==="已保存"');
+ if(when==='节点保存前')await saveNode();
+ const latest=await reopen();
+ await w.click(when==='生成前'?'#export-generate':'#export-button');
+ await w.wait('!document.querySelector("#export-generate").disabled&&!document.querySelector("#export-status").textContent.includes("正在")');
+ assert.match(await w.evaluate('document.querySelector("#export-status").textContent'),/变化|更新|冲突/);
+ assert.equal(await w.evaluate('document.querySelector("#export-generate").textContent'),'重新核对页面');
+ await w.click('#export-generate');
+ await w.wait(`document.querySelector("#export-scope").textContent.includes("修订 ${latest.revision}")&&!document.querySelector("#export-generate").disabled`);
+ assert.equal(await w.evaluate('document.querySelector("#export-files a")===null'),true);
+ await w.click('#export-generate');
+ await w.wait('document.querySelector("#export-status").textContent.includes("导出已完成")');
+ const layout=await w.evaluate('fetch(document.querySelector(\'#export-files a[href$="layout.json"]\').href).then(response=>response.json())');
+ assert.equal(layout.revision,latest.revision);
+ assert.equal(layout.layers.find(layer=>layer.type==='text').content,'另窗工程文字');
+ assert.equal((await readNode()).layers.at(-1).content,'节点单独保留');
+});
+
+test('旧缩略图迟到后，卡片、详情、对比和改图显示同一个最新保存版',browserTestOptions,async t=>{
+ const {openWindow,request,route,source}=await nodeExportFixture(t),w=await openWindow();if(!w)return;
+ const card='#image-version-node-'+source.id;
+ await w.edit('分支');
+ await w.click('#node-layer-branch');
+ await w.wait('document.querySelectorAll(".image-version-node").length===2');
+ const peer=(await request(route)).nodes.find(node=>node.id!==source.id);
+ assert.equal(peer.parent.versionId,source.versionId);
+ await w.wait(`document.querySelector("#image-version-node-${peer.id}").getAttribute("aria-pressed")==="true"`);
+ await w.click(card);
+ const position=()=>w.evaluate(`(()=>{const card=document.querySelector("${card}");return [card.style.left,card.style.top];})()`);
+ const before=await position();
+ await w.evaluate(`(()=>{
+  const send=window.fetch;
+  window.fetch=async(url,options)=>{
+   const result=await send(url,options);
+   if(options?.method==='POST'&&String(url).includes('/nodes/${source.id}/')&&String(url).endsWith('/thumbnail')&&!window.releaseOld){
+    if(!result.ok)throw new Error('首版缩略图生成失败');
+    await new Promise(resolve=>window.releaseOld=resolve);
+    window.lateReturned=true;
+   }
+   return result;
+  };
+ })()`);
+ const image=async selector=>{
+  await w.wait(`!!document.querySelector('${selector}')?.naturalWidth`);
+  return w.evaluate(`(()=>{const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;
+   canvas.getContext('2d').drawImage(document.querySelector('${selector}'),0,0);return canvas.toDataURL();})()`);
+ };
+ await w.edit('第一版');
+ await w.click('#node-layer-save');
+ await w.wait('!!window.releaseOld');
+ await w.click('#node-layer-return');
+ assert.match(await w.evaluate(`document.querySelector('${card}').innerText`),/预览更新中/);
+ const old=await image('.image-version-large');
+ await w.edit('第二版');
+ await w.click('#node-layer-save');
+ await w.wait('document.querySelector("#node-layer-status").textContent.includes("已保存")');
+ await w.click('#node-layer-return');
+ const latest=(await request(route)).nodes.find(node=>node.id===source.id);
+ await w.wait(`document.querySelector('${card} img').src.includes('${latest.versionId}')`);
+ const current=await image(card+' img');
+ assert.ok(current!==old);
+ await w.evaluate('window.releaseOld()');
+ await w.wait('window.lateReturned');
+ assert.deepEqual(await position(),before);
+ assert.ok(await image(card+' img')===current);
+ assert.ok(await image('.image-version-large')===current);
+ await w.click('#image-version-compare-start');
+ await w.click('#image-version-node-'+peer.id);
+ assert.ok(await image('#image-version-compare-left-image')===current);
+ assert.equal(await w.evaluate('document.querySelector("#image-version-compare-left-version").textContent'),'图版 '+latest.versionId);
+ await w.click('#image-version-compare-close');
+ await w.click('#image-version-edit-whole');
+ assert.ok(await image('#image-version-edit-source')===current);
+ assert.ok(await w.evaluate('document.querySelector("#image-version-edit-source").src.includes("'+latest.versionId+'")'));
+});

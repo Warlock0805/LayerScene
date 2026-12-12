@@ -34,7 +34,7 @@ export function batchRecoveryIssues(current=[],rejected=[]){
  return [...new Map([...rejected,...current].map(issue=>[issue.itemId??issue.name,issue])).values()];
 }
 
-export function initBatchTaskManagement({root,api,getProject,onBack,onView,onEdit}){
+export function initBatchTaskManagement({root,api,getProject,onBack,onView,onEdit,onRecords}){
  const labels={
   checking:'正在检查主聊天',planning:'正在逐页规划',running:'处理中',scheduled:'在叠境排队',ready:'已确认，等待提交',unconfirmed:'待确认',
   'needs-attention':'需要处理',paused:'已暂停派发',completed:'已完成',cancelled:'已取消',continued:'已进入后续阶段'
@@ -69,7 +69,8 @@ export function initBatchTaskManagement({root,api,getProject,onBack,onView,onEdi
     element('p',`已入画布 ${counts.placed} · 已返回 ${counts.results} · 处理中 ${counts.active} · 待提交 ${counts.waiting} · 失败或受阻 ${counts.failed} · 已用 ${callsUsed} / ${totalMaxCalls} 次`));
    if(review.reason)card.append(element('p',review.reason));
    const actions=element('div');actions.className='batch-task-actions';
-   actions.append(button('查看详情','batch-task-view-'+id,()=>onView(review)));
+   actions.append(button('查看详情','batch-task-view-'+id,()=>onView(review)),
+    button('本批任务','batch-task-records-'+id,()=>onRecords(review)));
    const recovery=review.recovery,feedback=recoveryFeedback.get(id),recoveryAction=batchRecoveryAction(recovery);
    if(recoveryAction&&confirmation?.id!==id){
     card.append(element('p',recoveryAction.reason));

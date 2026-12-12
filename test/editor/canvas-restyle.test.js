@@ -94,6 +94,52 @@ test('文件交付登记原图片、风格依据和原 skill，并保持当前�
  assert.deepEqual((await f.call('/api/projects')).value,before);
 });
 
+test('已有制作成果按相同源图的业务状态选择对应图版，接回后等待明确采用',async t=>{
+ const f=await fixture(t),w=await work(f),bytes=solidPng(36,21,[57,70,81,255]);
+ await recordFormal(w,await recordCandidate(w,bytes),bytes);
+ const create=async options=>(await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),...options})).value;
+ const {projectId,pageId}=await create({createProject:true,businessState:'可领取'});
+ const other=await create({projectId,businessState:'已领取'});
+ assert.ok(other.pageId&&other.pageId!==pageId);
+ const {value:archive}=await f.call('/api/canvas/skill-results',{projectId,pageId,directory:f.materials});
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId,canvasSkillResults:archive.registrationId});
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ const items=page.$('#canvas-skill-results-items');
+ const action=()=>items.querySelectorAll('button').find(button=>button.textContent.includes('换风格候选'));
+ await page.waitFor(action);
+ const choice=items.querySelector('select');
+ assert.ok(choice,'同一源图有两个状态时逐项选择对应界面和图版');
+ assert.equal(action().disabled,true);
+ const target=choice.children.find(option=>option.textContent.includes('已领取'));
+ assert.ok(target&&choice.children.some(option=>option.textContent.includes('可领取')));
+ const get=async()=>(await f.call('/api/projects/'+projectId)).value;
+ assert.equal((await get()).visualDrafts?.candidates?.length??0,0);
+ choice.value=target.value;choice.onchange();
+ assert.equal(action().disabled,false);
+ await create({projectId,businessState:'待解锁'});
+ await action().onclick();
+ assert.match(page.$('#canvas-skill-results-status').textContent,/变化.*核对/);
+ assert.equal((await get()).visualDrafts?.candidates?.length??0,0);
+ await page.click('#canvas-skill-results-refresh');
+ const refreshed=items.querySelector('select');
+ assert.ok(refreshed.children.some(option=>option.textContent.includes('待解锁')));
+ refreshed.value=refreshed.children.find(option=>option.textContent.includes('已领取')).value;
+ refreshed.onchange();
+ await action().onclick();
+ const project=await get();
+ assert.deepEqual(project.visualDrafts.candidates.map(item=>item.pageId),[other.pageId]);
+ const candidate=project.visualDrafts.candidates[0];
+ assert.equal(candidate.status,'candidate');
+ assert.equal(project.visualDrafts.pageSelections?.[other.pageId]??null,null);
+ assert.equal(page.$('#project-more').open,true);
+ assert.equal(page.$('#canvas-restyle').open,true);
+ await page.click('#canvas-restyle-select-'+candidate.id);
+ assert.equal((await get()).visualDrafts.pageSelections[other.pageId].candidateId,candidate.id);
+ assert.equal(page.$('#canvas-skill-results').hidden,true);
+ assert.equal(page.$('#page-list').children.find(row=>row.getAttribute('aria-current')==='true').dataset.pageId,other.pageId);
+});
+
 test('历史正式视觉稿从原目录进入同一视觉采用入口，并在摘要变化后要求核对',async t=>{
  const f=await fixture(t),w=await work(f),bytes=solidPng(36,21,[57,70,81,255]);
  const call=await recordCandidate(w,bytes),{output,components}=await recordFormal(w,call,bytes);

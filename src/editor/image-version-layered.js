@@ -407,7 +407,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const versionId=stableId(nodeId,input.operationId,'分层保存版');
    const nextRef={...ref,nodeId,versionId};
    const repeated=byVersion(canvas.nodes,nextRef);
-   if(repeated)return {node:await decorate(repeated,nextRef,{local:true}),revision};
+   if(repeated)return {node:await decorate(repeated,nextRef,{local:true}),revision,imageVersionCanvas:stored};
    const source=byVersion(canvas.nodes,ref);
    if(!source)throw error('图版已更新，请从画布重新打开后再保存。');
    const record=await snapshotFor(project,page,ref,source),{snapshot}=record;
@@ -481,7 +481,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    if(!branch&&!adoption&&source.layeredSnapshot&&!linked(stored,ref)&&!linked(canvas,ref)&&!await present(join(directory,'preview.png'))){
     await Promise.all(['layout.json','thumbnail.png'].map(name=>rm(join(directory,name),{force:true}).catch(()=>{})));
    }
-   return {node:await decorate(node,nextRef,{local:true}),revision:p.revision};
+   return {node:await decorate(node,nextRef,{local:true}),revision:p.revision,imageVersionCanvas:storedGraph(service.pageFor(p,ref.pageId))};
   });
  }
 

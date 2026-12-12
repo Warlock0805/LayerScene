@@ -229,10 +229,10 @@ function canvasListConfirmation(get,api,address){
   input.onchange=()=>{if(input.checked)current.selected.add(row.id);else current.selected.delete(row.id);refresh();};
   label.append(input,copy);card.append(label);
  }
- async function copyText(row,value,button){
+ async function copyText(row,value,button,label='当前聊天指令'){
   try{await navigator.clipboard.writeText(value);button.textContent='已复制';}
   catch{
-   const input=document.createElement('input');input.value=value;input.readOnly=true;input.setAttribute('aria-label','当前聊天指令');
+   const input=document.createElement('input');input.value=value;input.readOnly=true;input.setAttribute('aria-label',label);
    row.append(input);input.select();
   }
  }
@@ -248,14 +248,14 @@ function canvasListConfirmation(get,api,address){
    intent.value='list-only';limit.value='1';stop.value='stop-on-first-failure';
   }
   Object.assign(current,{list,onSave});
-  basis.textContent=`图版 ${source.name} · ${source.sha256} · 清单第 ${list.version} 版 · ${list.listSha256}`;
-  const download=find('download');download.hidden=false;download.href='/api/canvas/component-observation/download?'+id;
+  basis.textContent=`图版 ${source.name} · 清单第 ${list.version} 版`;
+  const download=find('download');download.href='/api/canvas/component-observation/download?'+id;
   approvals.replaceChildren();
   for(const approval of list.approvals.toReversed()){
    const row=document.createElement('p');
    const names=approval.componentIds.map((id,index)=>`${id} ${approval.componentNames[index]}`).join('、');
    row.textContent=`已确认 · ${source.name} · 清单第 ${approval.listVersion} 版 · ${names||'空差异清单'} · ${reviewIntents[approval.intent]} · 新增生图 ${approval.callLimit} 次`;
-   if(!source.removed&&!list.archived&&approval.intent!=='list-only'){
+   if(!source.removed&&!list.archived&&!list.fileIssue&&approval.intent!=='list-only'){
     const button=document.createElement('button');button.type='button';button.textContent='复制继续指令';
     button.onclick=()=>{
      const url=new URL(address.href);
@@ -320,6 +320,7 @@ function observationEditor(get){
  const fields=['left','top','width','height'].map(key=>get('canvas-observation-'+key));
  const evidence=get('canvas-observation-evidence'),feedback=get('canvas-observation-edit-status');
  const order=get('canvas-observation-layer-order');
+ const name=get('canvas-observation-name'),output=get('canvas-observation-output');
  const includes=get('canvas-observation-includes'),excludes=get('canvas-observation-excludes');
  const save=get('canvas-observation-save-position'),split=get('canvas-observation-save-boundaries');
  const coordinates=()=>{
@@ -341,6 +342,7 @@ function observationEditor(get){
   const boundary=list.boundaries.find(value=>value.componentId===row.id);
   title.textContent=`观察框 · ${row.id} ${row.name}`;
   putBox(observed?.referenceBBox);evidence.value=observed?.evidence??'';order.value=observed?.z??'';feedback.textContent='';
+  name.value=row.name;output.value=row.outputType;
   includes.value=boundary?.includes??'';excludes.value=boundary?.excludes??'';
   const box=get('canvas-observation-box-'+row.id);
   for(const field of fields)field.oninput=()=>{
@@ -361,7 +363,7 @@ function observationEditor(get){
    if(z!==null&&(!Number.isInteger(z)||Math.abs(z)>10000)){feedback.textContent='请填写有效的整数层序。';return;}
    return submit('save-position',{referenceBBox,evidence:evidence.value.trim()||null,z},'已保存观察框。');
   };
-  split.onclick=()=>submit('revise-boundaries',{includes:includes.value.trim(),excludes:excludes.value.trim()},'已保存拆分修订。');
+  split.onclick=()=>submit('revise-boundaries',{name:name.value.trim(),outputType:output.value,includes:includes.value.trim(),excludes:excludes.value.trim()},'已保存拆分修订。');
  }
  function bindDrag(source,picture,button,observation,onSelect){
   let drag;
@@ -408,6 +410,14 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  const versions=get('canvas-restoration-versions'),issues=get('canvas-restoration-issues'),issueList=get('canvas-restoration-issues-list');
  const backdrop=get('canvas-component-backdrop');
  backdrop.onchange=()=>{root.dataset.backdrop=backdrop.value;};
+ const identity=get('canvas-observation-identity'),startAnalysis=get('canvas-observation-start-analysis');
+ const analysis=get('canvas-observation-analysis'),copyStatus=get('canvas-observation-copy-status');
+ function cancelAnalysis(){
+  if(analysis.open)analysis.close();
+  startAnalysis.focus();
+ }
+ get('canvas-observation-analysis-cancel').onclick=cancelAnalysis;
+ analysis.oncancel=event=>{event.preventDefault();cancelAnalysis();};
  const editor=observationEditor(get);
  const confirmation=canvasListConfirmation(get,api,address),analyze=get('canvas-observation-analyze');
  let owner,state,reading,selectionUpdater,shownRevision,opener,returnNodeId,session=0;
@@ -416,6 +426,8 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  const getSource=()=>{
   const requested=query().get('componentSource');
   const active=state?.sources.find(source=>source.id===(requested??state.defaultSourceId));
+  const ref=imageVersion();
+  if(ref&&ref.versionId!==requested)return null;
   return active??(requested&&state?.historicalSource?.id===requested?state.historicalSource:null);
  };
  const getList=source=>{
@@ -523,18 +535,19 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  }
  function refreshProduction(source=getSource(),list=getList(source)){
   const target=projectPage(),parent=imageVersion();
-  const activeAssembly=!parent&&!source?.removed?assembly:null;
-  const key=target&&source&&list?`${target.projectId}:${target.pageId}:${source.id}:${list.id}:${parent?.nodeId??''}:${parent?.versionId??''}:${source.removed===true}`:null;
+  const readOnly=!!(source?.removed||list?.fileIssue);
+  const activeAssembly=!parent&&!readOnly?assembly:null;
+  const key=target&&source&&list?`${target.projectId}:${target.pageId}:${source.id}:${list.id}:${parent?.nodeId??''}:${parent?.versionId??''}:${readOnly}`:null;
   const input={...target,sourceVersionId:source?.id,componentRevision:list?.id,
    ...(parent?{nodeId:parent.nodeId,imageVersionId:parent.versionId}:{})};
-  if(key!==productionScope){
+  if(key!==productionScope||(!key&&!restorePanel.hidden)){
    productionScope=key;productionRuns=[];reviewedMembers=[];restoration=null;productionReading=null;
    reviewReadAt=0;
    productionStatus.textContent=restoreStatus.textContent='';
    refreshButton.disabled=true;
    assembly?.setScope(key&&activeAssembly?{...target,sourceVersionId:source.id,revisionId:list.id}:null);
    renderProduction(observation,source,list,productionRuns,reviewedMembers,activeAssembly);
-   renderRestoration(source?.removed?null:list,input);
+   renderRestoration(readOnly?null:list,input);
   }
   if(!key||root.hidden||productionReading)return productionReading;
   const params=new URLSearchParams(input);
@@ -549,7 +562,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
     productionRuns=runs;reviewedMembers=members;renderProduction(observation,source,list,runs,members,activeAssembly);
    }
    if(review.value&&JSON.stringify(restoration)!==JSON.stringify(review.value.restoration)){
-    restoration=review.value?.restoration;renderRestoration(source.removed?null:list,input);
+    restoration=review.value?.restoration;renderRestoration(readOnly?null:list,input);
    }
    if(production.reason||readReview)productionStatus.textContent=production.reason?.message??review.reason?.message??'';
    refreshButton.disabled=productionUpdating;
@@ -566,29 +579,52 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   sourceChoice.disabled=!!imageVersion()||!state.sources.length;
   options(revisionChoice,source?.lists.length?[['','当前修订'],...source.lists.toReversed().map(record=>[record.id,`修订 ${record.version}${record.id===current?.id?'（当前）':''}`])]:[],query().get('componentRevision'));
   revisionChoice.disabled=!source?.lists.length;
-  if(source?.removed)onReviewScope();
+  if(source?.removed||list?.fileIssue)onReviewScope();
   else onReviewScope(source,list);
-  reuseButton.hidden=!source||source.removed||list?.archived===true;
+  reuseButton.hidden=!source||source.removed||!!list?.fileIssue||list?.archived===true;
   reuseButton.onclick=()=>onReuse(source,list,reuseButton);
   listPath.textContent=list?.filePath??'';
-  get('canvas-observation-download').hidden=!list;
-  analyze.hidden=!source||source.removed;
+  if(analysis.open)analysis.close();
+  identity.hidden=!source;
+  copyStatus.replaceChildren();
+  const fallback=get('canvas-observation-copy-fallback');
+  fallback.replaceChildren();
+  if(source){
+   get('canvas-observation-summary').textContent=`${source.width} × ${source.height} · 图版 ${source.id.slice(0,8)} · 查看版次与摘要`;
+   get('canvas-observation-version-id').textContent='图片版次 · '+source.id;
+   get('canvas-observation-source-sha').textContent='图片 SHA-256 · '+source.sha256;
+   get('canvas-observation-list-sha').textContent=list?'清单 SHA-256 · '+list.listSha256:'';
+   for(const [id,value,label] of [['copy-sha',source.sha256,'图片摘要'],['copy-list-sha',list?.listSha256,'清单摘要']]){
+    const button=get('canvas-observation-'+id);
+    button.hidden=!value;button.textContent='复制'+label;
+    button.onclick=()=>{fallback.replaceChildren();return confirmation.copyText(fallback,value,button,label);};
+   }
+  }
+  startAnalysis.hidden=analyze.hidden=!source||!!source.removed||!!list?.fileIssue;
+  startAnalysis.onclick=()=>{
+   get('canvas-observation-analysis-target').textContent=`${source.name} · 图版 ${source.id} · ${list?'清单第 '+list.version+' 版':'首次分析'}`;
+   analysis.showModal();
+  };
   analyze.textContent='复制组件分析指令';
   analyze.onclick=()=>{
-   setAddress({componentSource:source.id,componentRevision:list?.id,componentId:selectedId});
-   return confirmation.copyText(get('canvas-observation-copy-status'),`@叠境 识别此图版的组件，并将清单登记到本工程页。工程画布 ${address.href}`,analyze);
+   cancelAnalysis();
+   copyStatus.textContent='请将指令提交到聊天，收到清单后可在这里核对。';
+   setAddress({componentSource:source.id,componentRevision:list?.id,componentId:query().get('componentId')});
+   return confirmation.copyText(copyStatus,`@叠境 识别此图版的组件，并将清单登记到本工程页。工程画布 ${address.href}`,analyze);
   };
   if(!source)status.textContent=sources.length?'请选择用于组件分析的图片版本。':'当前界面暂无可观察图片。';
   else if(source.removed)status.textContent=list?`图版已删除 · 只读查看历史清单第 ${list.version} 版和制作记录`:'图版已删除 · 当前没有登记的组件清单';
-  else if(!list)status.textContent='清单待登记 · 复制组件分析指令，在聊天中提交。';
+  else if(list?.fileIssue)status.textContent=`${list.fileIssue} · 只读查看清单第 ${list.version} 版。请核对原文件后重新打开。`;
+  else if(!list)status.textContent='清单待登记 · 选择组件分析，在聊天中提交指令。';
   else{
    const revision=list.archived?'归档清单':list.id===current.id?'当前清单':`历史清单 · 当前为第 ${current.version} 版，继续前请复核`;
    status.textContent=`清单第 ${list.version} 版 · ${list.rows.length} 项 · ${revision}`;
   }
   addressField.value=address.href;
-  const editable=list&&!source.removed&&!list.archived&&list.id===current?.id;
+  const editable=list&&!source.removed&&!list.fileIssue&&!list.archived&&list.id===current?.id;
   const save=editable?(action,input)=>saveReview(source,list,action,input):null;
   confirmation.show(source,list,projectPage(),save);
+  get('canvas-observation-download').hidden=!list||!!list.fileIssue;
   function pick(id,from){
    const previous=query().get('componentId');
    select(source,list,id);
@@ -603,7 +639,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
     if(editable)editor.bindDrag(source,get('canvas-observation-picture'),box,value,pick);
    },onImageError:()=>{status.textContent='源图暂时无法显示，请核对工程内的原图文件。';}});
   editor.show(source,list,selectedId,save);
-  renderProduction(observation,source,list,productionRuns,reviewedMembers,imageVersion()||source?.removed?null:assembly);
+  renderProduction(observation,source,list,productionRuns,reviewedMembers,imageVersion()||source?.removed||list?.fileIssue?null:assembly);
   reviewReadAt=0;
   return refreshProduction(source,list);
  }
@@ -611,6 +647,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   const target=projectPage();
   if(!visible()||root.hidden||!target||reading)return reading;
   const key=owner,turn=session,params=new URLSearchParams(target);
+  params.set('verifyCurrent','true');
   if(query().has('componentSource'))params.set('sourceVersionId',query().get('componentSource'));
   if(shownRevision!==null&&shownRevision!==undefined)params.set('projectRevision',shownRevision);
   const read=api('/api/canvas/component-observation/state?'+params).then(value=>{
@@ -632,7 +669,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    if(missingSource&&!imageVersion())setAddress({});
    else if(missingRevision)setAddress({componentSource:nextSource.id});
    const production=renderReview();
-   if(missingSource)status.textContent='原定位的历史图片版本已不可用，请重新选择。';
+   if(missingSource)status.textContent=imageVersion()?'图版与组件观察的源图不符，请返回图版重新选择。':'原定位的历史图片版本已不可用，请重新选择。';
    else if(missingRevision)status.textContent='原定位的清单修订已不可用，现显示所选图片的当前清单。';
    return production;
   }).catch(error=>{if(key===owner&&turn===session&&!root.hidden)status.textContent=error.message;})
@@ -642,6 +679,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  async function open(from,returnToNode){
   const turn=++session,key=owner;
   reading=null;shownRevision=null;productionReading=null;reviewReadAt=0;
+  state={sources:[]};renderReview();
   opener=from;
   returnNodeId=returnToNode;
   root.hidden=false;
@@ -655,6 +693,8 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  }
  function hide(){
   session++;reading=null;
+  if(analysis.open)analysis.close();
+  identity.open=false;
   root.hidden=true;
   if(root.open)root.close();
   trigger.setAttribute('aria-expanded','false');

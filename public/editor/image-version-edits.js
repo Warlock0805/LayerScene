@@ -239,15 +239,17 @@ export function selectImageVersionRegions({source,scope,preview,requirements,roo
  };
 }
 
-export function registerImageVersionEdits(canvas,{api,address,loadLayered,regionalEdit}){
- let form=null;
- function taskUrl(source,requestId){
+export function imageEditTaskUrl(address,source,requestId){
   const url=new URL(address.href);
   for(const name of [...url.searchParams.keys()])if(name!=='canvas')url.searchParams.delete(name);
   for(const [name,value] of Object.entries({projectId:source.projectId,pageId:source.pageId,nodeId:source.nodeId,view:'versions',imageEdit:requestId}))
    url.searchParams.set(name,value);
   return url.href;
  }
+
+export function registerImageVersionEdits(canvas,{api,address,loadLayered,regionalEdit}){
+ let form=null;
+ const taskUrl=(source,requestId)=>imageEditTaskUrl(address,source,requestId);
  function showTask(task,select){
   const {requestId,source,status,instructions,reason,callLimit,attemptCount,archived}=task;
   const taskId='image-version-edit-task-'+requestId;

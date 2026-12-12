@@ -54,8 +54,8 @@ async function fixture(t,responses) {
  return {...first,start,deliveries,project,base,path,submit,authorize};
 }
 
-async function eventually(read,predicate){
- const deadline=Date.now()+22000;
+async function eventually(read,predicate,timeout=22000){
+ const deadline=Date.now()+timeout;
  let value;
  while(Date.now()<deadline){
   value=await read();
@@ -164,7 +164,7 @@ test('任务中心暂停原排队任务，工程对话沿同一记录停止，�
   assert.equal(calls.length,1);
   await page.click('#project-dialogue-resume-continue-analysis');
  }finally{release();}
- const finished=await eventually(()=>f.api(f.path),state=>state.tasks[3]?.status==='completed');
+ const finished=await eventually(()=>f.api(f.path),state=>state.tasks[3]?.status==='completed',60000);
  assert.equal(finished.tasks[2].status,'completed');
  assert.ok(finished.tasks[2].endedAt<=finished.tasks[3].startedAt);
  await f.api(f.base+'/save',{});

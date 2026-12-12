@@ -590,6 +590,15 @@ test('采用新版后原工程保留较早的正式图作为历史，后来返�
  assert.equal(before.candidates.find(item=>item.id===historicalId).pendingReview,false);
  assert.equal(before.stage,'component-analysis');
  const pendingId=await register('后来返回的正式图',65);
+ const edits='/api/projects/'+f.projectId+'/pages/'+f.pageId+'/image-edits',requestId=randomUUID(),attemptId=randomUUID();
+ const source={nodeId:historicalId,versionId:historicalId};
+ const preview=await f.ok(edits+'/preview?'+new URLSearchParams(source));
+ await f.ok(edits,{...source,requestId,sha256:preview.sha256,instructions:'沿较早版本调整配色',callLimit:1});
+ await f.ok(edits+'/'+requestId+'/begin',{attemptId});
+ const resultPath=join(f.root,'新版配色.png');
+ await writeFile(resultPath,solidPng(preview.width,preview.height,128));
+ const {attempts}=await f.ok(edits+'/'+requestId+'/sync',{attemptId,status:'completed',resultPath});
+ const editId=attempts[0].result.nodeId;
  const after=await readPage();
  assert.deepEqual(after.candidates.filter(candidate=>candidate.pendingReview).map(candidate=>candidate.id),[pendingId]);
  const editor=await openEditorPage({origin:f.origin+'/?'+new URLSearchParams({...location,canvas:randomUUID()})});
@@ -597,6 +606,10 @@ test('采用新版后原工程保留较早的正式图作为历史，后来返�
  assert.equal(editor.$('#canvas-current-action').textContent,'查看待审核图版');
  await editor.click('#canvas-version-more');
  await editor.click('#canvas-version-history');
+ await editor.click('#canvas-version-pick-'+editId);
+ const evidence=editor.$('#canvas-version-record').querySelector('p').textContent;
+ assert.ok(evidence.includes(requestId)&&evidence.includes(historicalId));
+ assert.ok(editor.$('#canvas-version-pick-'+pendingId));
  await editor.click('#canvas-version-pick-'+historicalId);
  await editor.waitFor(()=>!editor.$('#canvas-version-locate-node').hidden);
  await editor.click('#canvas-version-locate-node');

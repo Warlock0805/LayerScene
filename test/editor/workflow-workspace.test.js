@@ -27,8 +27,77 @@ async function fixture(t,storage){
  const {server,origin}=await startTestServer(()=>createEditorServer({root,service,generatedImagesRoot,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(envelope){envelopes.push(envelope);return {};}}}}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const page=await openEditorPage({origin,projectId:project.id,storage});
- return {page,project,service,origin,envelopes,generatedImagesRoot};
+ return {page,project,service,origin,envelopes,generatedImagesRoot,server};
 }
+
+test('单张设计只在确认提交时核对 Codex 连接',async t=>{
+ const {page,server,envelopes}=await fixture(t);t.after(()=>page.dispose());
+ const checks=[];
+ server.on('request',request=>{if(request.url==='/api/visual-codex/binding')checks.push(request.url);});
+ await page.click('#visual-button');
+ page.$('#visual-requirements').value='蓝色签到页面，展示领取按钮';
+ await page.poll();
+ assert.deepEqual(checks,[]);
+ await page.click('#visual-generate-one');
+ assert.ok(checks.length>0);
+ assert.equal(envelopes.length,1);
+});
+
+test('单张文字设计先核对画幅、要求和停止条件，取消后可重开，重复确认只派发一次',async t=>{
+ const {page,envelopes,project,origin}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ await page.click('#visual-button');
+ for(const [id,value] of Object.entries({functions:'签到和领取',requirements:'蓝色纸质',width:'640',height:'360','quick-budget':'2'})){
+  const node=$('#visual-'+id);node.value=value;node.oninput();
+ }
+ const review=$('#visual-quick-review'),before=review?.textContent;
+ assert.ok(review&&!review.hidden);
+ assert.match(review.textContent,/创作工作区.*页面 1.*640 × 360/);
+ assert.match(review.textContent,/文字描述/);
+ assert.match(review.textContent,/签到和领取/);
+ assert.match(review.textContent,/蓝色纸质/);
+ assert.match(review.textContent,/最多 2 次.*审核通过.*停止/);
+ await page.click('#visual-cancel-design');
+ assert.equal($('#workflow-panel').hidden,true);
+ assert.equal(envelopes.length,0);
+ await page.click('#visual-button');
+ assert.equal($('#visual-requirements').value,'蓝色纸质');
+ assert.equal($('#visual-quick-review').textContent,before);
+ await Promise.all([page.click('#visual-generate-one'),page.click('#visual-generate-one')]);
+ assert.equal(envelopes.length,1,$('#visual-status').textContent);
+ const {context}=envelopes[0];
+ assert.equal(context.pageId,project.pages[0].id);
+ assert.equal(context.input.width,640);assert.equal(context.input.height,360);
+ assert.equal(context.approval.maxCalls,2);
+ await completeVisual(origin,envelopes[0]);await page.poll();
+ assert.equal($('#visual-revise-image').hidden,false);
+});
+
+test('单张原图设计切换整体视觉重生成和重新设计后，回到换风格保留原输入与风格参考',async t=>{
+ const {page,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ async function upload(id,name){
+  const file=$(id);file.files=[{name,size:png.length,png:png.toString('base64')}];await file.onchange();await page.idle();
+ }
+ await upload('#page-source-file','奖励原图.png');await page.click('#visual-button');
+ await upload('#visual-reference-upload','蓝色风格.png');
+ $('#visual-requirements').value='青蓝色，保留领取按钮';$('#visual-requirements').oninput();
+ const mode=$('#visual-creation-mode');
+ assert.match($('#visual-quick-review').textContent,/奖励原图.png.*换风格/);
+ assert.match($('#visual-quick-review').textContent,/风格参考：蓝色风格.png/);
+ for(const [value,layout] of [['scene-appearance','preserve'],['scene-redesign','change'],['visual-draft','preserve']]){
+  mode.value=value;await mode.onchange();await page.idle();
+  assert.equal($('#visual-layout-control').value,layout);
+  assert.equal($('#visual-requirements').value,'青蓝色，保留领取按钮');
+ }
+ assert.equal($('#visual-source-mode').value,'screenshot');
+ assert.match($('#visual-quick-review').textContent,/风格参考：蓝色风格.png/);
+ await page.click('#visual-generate-one');
+ assert.equal(envelopes.length,1,$('#visual-status').textContent);
+ assert.equal(envelopes[0].context.input.creationControls.layout,'preserve');
+ assert.equal(envelopes[0].context.structureReference.name,'奖励原图.png');
+ assert.match(envelopes[0].context.parameters.prompt,/青蓝色，保留领取按钮/);
+ assert.equal(envelopes[0].context.referenceBindings[0].reference.name,'蓝色风格.png');
+});
 
 async function changeSource(page,value){page.$('#visual-source-mode').value=value;await page.$('#visual-source-mode').onchange();await page.idle();}
 

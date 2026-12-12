@@ -79,6 +79,31 @@ test('固定截图换风格从画布审阅保留项到比较采用，明确分�
  assert.equal(service.current(project.id).componentGeneration?.tasks?.length??0,0);
 });
 
+test('文字续作保留布局时核对实际采用版，失败后仍保留原采用决定',async t=>{
+ const f=await fixture(t),{page,service,project}=f,{$}=page;
+ const first=await submit(f);
+ await complete(f,first);await page.poll();
+ await fillVisualReview(page);await page.click('#visual-select');
+ const selected=structuredClone(service.current(project.id).visualDrafts.selection);
+ assert.ok(selected?.candidateId);
+ await page.click('#visual-step-input');
+ $('#visual-source-mode').value='text';await $('#visual-source-mode').onchange();await page.idle();
+ await page.click('#visual-return-quick');
+ $('#visual-functions').value='保留领取按钮和签到奖励';$('#visual-functions').oninput();
+ $('#visual-requirements').value='使用绿色木纹';$('#visual-requirements').oninput();
+ $('#visual-layout-control').value='preserve';$('#visual-layout-control').onchange();
+ assert.match($('#visual-quick-review').textContent,/已采用.*版本 1/);
+ await page.click('#visual-generate-one');
+ assert.equal(f.envelopes.length,2,$('#visual-status').textContent);
+ const next=f.envelopes[1];
+ assert.equal(next.context.input.sourceCandidateId,selected.candidateId);
+ await callback(f,next,'failed',undefined,'外部制作未成功');await page.poll();
+ assert.match($('#visual-original-status').textContent,/外部制作未成功/);
+ await page.click('#visual-edit-requirements');
+ assert.equal($('#visual-requirements').value,'使用绿色木纹');
+ assert.deepEqual((await new ProjectService(f.root).open(project.id)).visualDrafts.selection,selected);
+});
+
 test('截图换风格未知时返回保留原请求和输入，重提不重复派发且失败保留原截图',async t=>{
  const f=await fixture(t),{page,service,project,png}=f,{$}=page,e=await submit(f),before=structuredClone(e.context);
  await callback(f,e,'unknown',undefined,'原截图请求等待核对');await page.poll();
@@ -86,7 +111,13 @@ test('截图换风格未知时返回保留原请求和输入，重提不重复�
  await page.click('#visual-back');await page.click('#visual-button');assert.match($('#visual-requirements').value,/青蓝纸质/);
  assert.equal($('#visual-submit').disabled,true);await page.click('#visual-submit');assert.equal(f.envelopes.length,1);assert.match($('#visual-original-status').textContent,/原请求|核实/);
  let saved=await new ProjectService(f.root).open(project.id);assert.equal(saved.visualDrafts.attempts.length,1);assert.equal(saved.visualDrafts.requests[0].requestId,e.requestId);assert.deepEqual(saved.visualDrafts.attempts[0].context,before);
- await callback(f,e,'failed',undefined,'原工具明确失败，停止');await page.poll();assert.match($('#visual-original-status').textContent,/失败/);
+ await callback(f,e,'failed',undefined,'原工具明确失败，停止');await page.poll();
+ assert.match($('#visual-original-status').textContent,/原工具明确失败/);
+ const details=$('#visual-original-details');
+ assert.equal(details.hidden,false);
+ details.open=true;assert.equal(details.querySelector('p').textContent,e.requestId);
+ await page.click('#visual-step-input');
+ assert.match($('#visual-requirements').value,/青蓝纸质/);
  await page.click('#visual-back');assert.equal($('#editor').hidden,false);
  saved=await new ProjectService(f.root).open(project.id);assert.equal(saved.visualDrafts.candidates.length,0);assert.equal(saved.visualDrafts.requests[0].requestId,e.requestId);assert.deepEqual(await readFile(before.structureReference.path),png);assert.equal(f.envelopes.length,1);
 });

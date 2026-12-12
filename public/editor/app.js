@@ -73,7 +73,8 @@ const restorationTarget=project=>canvasIdPattern.test(restorationBatch)&&canvasI
 let project=null, selectedId=null, activePageId=null, dirty=false, zoom=1, pending=false, dragging=false, deferredProject=null, inlineEditor=null;
 let candidatePreview=null,conversations=null,pendingDraftWorkbench=null,batchReadinessWorkbench=null;
 let canvasVersionView=null,canvasEditing=false,showImageVersions=false,returnToImageVersions=false,saveError=null;
-const drafts=new Map(), pageViews=new Map();
+let saveSequence=0;
+const drafts=new Map(), draftRevisions=new WeakMap(), pageViews=new Map();
 const assemblyProgress=new Map();
 let pageCreation=null;
 let workspaceNavigation=null;
@@ -363,8 +364,41 @@ const draftKey=()=>`${project.id}:${currentPage().id}:${selectedId}`;
 for(const id of ['properties-form','text-form'])$('#'+id).oninput=event=>{
   if(!project||!selectedId||!event.target.name)return;
   const key=draftKey(),draft=drafts.get(key)??{};
-  (draft[id]??={})[event.target.name]=event.target.value;drafts.set(key,draft);
+  const fields=draft[id]??={};
+  if(!draftRevisions.has(fields))draftRevisions.set(fields,project.revision);
+  fields[event.target.name]=event.target.value;drafts.set(key,draft);
 };
+async function reviewProjectConflict(error,fields){
+ if(error.errorCode!=='project_revision_conflict')throw error;
+ const latest=await rawApi(base());
+ if(project?.id!==latest.id)return;
+ const page=latest.pages.find(p=>p.id===activePageId),layer=page&&targetFor(page,selectedId);
+ const dialog=$('#project-conflict');
+ let description=`工程最新修订 ${latest.revision}。`;
+ if(layer){
+  description+=`${layer.name} · X ${layer.x}，Y ${layer.y}，尺寸 ${layer.width} × ${layer.height}，旋转 ${layer.rotation}°。`;
+  if(layer.type==='text')description+=`文字（${layer.style.fontFamily}，字号 ${layer.style.fontSize}）：${layer.content}`;
+ }else if(fields)description+='当前图层已移除，输入保留在原图层的草稿中。';
+ $('#project-conflict-latest').textContent=description;
+ $('#project-conflict-cancel').onclick=()=>dialog.close();
+ $('#project-conflict-review').onclick=()=>{
+  dialog.close();
+  if(project?.id!==latest.id)return;
+  if(fields)draftRevisions.set(fields,latest.revision);
+  saveError=null;acceptProject(latest);renderSaveState();
+  notice('请核对最新内容与保留的输入，确认后重新应用或保存。');
+ };
+ if(!dialog.open)dialog.showModal();
+}
+async function applyLayerForm(id,path,body){
+ const key=draftKey(),fields=drafts.get(key)?.[id];
+ try{
+  project=await api(path,{...body,expectedRevision:draftRevisions.get(fields)??project.revision});
+ }catch(error){
+  await reviewProjectConflict(error,fields);return false;
+ }
+ clearDraft(id,key);markDirty(true);render();return true;
+}
 function clearDraft(id,key=draftKey()){const draft=drafts.get(key);if(draft)delete draft[id];}
 const missing=new Set(), selectedIds=new Set();
 const layerControls=createLayerControls({getProject:()=>project,getPage:currentPage,getSelection:()=>[...selectedIds],select,mutate:layerCommand,history:historyCommand});
@@ -935,7 +969,7 @@ function showProject(p,pageId){
  rememberPageView();
  projectOnboarding.close(false);onboardingSummary.textContent='';
  $('#page-create-form').hidden=true;pageCreation=null;
- inlineEditor?.preserve();closePanel(false);project=p;saveError=null;
+ inlineEditor?.preserve();closePanel(false);project=p;saveError=null;saveSequence++;
  activePageId=pageId??(canvasAddress?null:localStorage.getItem(`layerscene-page-${p.id}`))??p.pages[0].id;
  deferredProject=null;inlineEditor=null;selectedId=null;selectedIds.clear();missing.clear();
  for(const id of ['home','reference-planning','component-generation','visual-drafts'])$('#'+id).hidden=true;
@@ -1238,10 +1272,29 @@ function editInline(layer,node){
   box.className='inline-text-editor';input.id='inline-text-content';input.setAttribute('aria-label','编辑普通文字');input.maxLength=10000;input.value=drafts.get(key)?.['text-form']?.content??layer.content;
   apply.id='inline-text-apply';apply.textContent='应用文字';cancel.textContent='取消';
   const close=()=>{inlineEditor=null;box.remove();node.focus();};
-  inlineEditor={preserve(){const draft=drafts.get(key)??{};(draft['text-form']??={}).content=input.value;drafts.set(key,draft);close();}};
+  const expectedRevision=draftRevisions.get(drafts.get(key)?.['text-form'])??project.revision;
+  inlineEditor={preserve(){
+   const draft=drafts.get(key)??{},fields=draft['text-form']??={};
+   fields.content=input.value;draftRevisions.set(fields,expectedRevision);drafts.set(key,draft);close();
+   return fields;
+  }};
   box.onpointerdown=event=>event.stopPropagation();box.onclick=event=>event.stopPropagation();box.ondblclick=event=>event.stopPropagation();
   cancel.onclick=()=>{close();flushProject();};
-  apply.onclick=()=>run(async()=>{project=await api(`${base()}/text/${layer.id}`,{pageId,content:input.value});close();const draft=drafts.get(key);if(draft?.['text-form'])delete draft['text-form'].content;markDirty(true);render();notice('文字已更新，可撤销或保存工程。','success');});
+  apply.onclick=()=>run(async()=>{
+   try{project=await api(`${base()}/text/${layer.id}`,{pageId,content:input.value,expectedRevision});}
+   catch(error){
+    if(error.errorCode!=='project_revision_conflict')throw error;
+    const fields=inlineEditor.preserve();properties();
+    return reviewProjectConflict(error,fields);
+   }
+   close();
+   const draft=drafts.get(key);
+   if(draft?.['text-form']){
+    delete draft['text-form'].content;
+    if(!Object.keys(draft['text-form']).length)clearDraft('text-form',key);
+   }
+   markDirty(true);render();notice('文字已更新，可撤销或保存工程。','success');
+  });
   input.onkeydown=event=>{event.stopPropagation();if(event.key==='Escape'){event.preventDefault();cancel.onclick();}else if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();apply.onclick();}};
   const rect=node.getBoundingClientRect(),viewport=$('#viewport').getBoundingClientRect();box.style.left=`${Math.max(viewport.left,Math.min(rect.left,viewport.right-340))}px`;box.style.top=`${Math.max(viewport.top,Math.min(rect.top,viewport.bottom-190))}px`;
   box.append(input,apply,cancel);$('#viewport').append(box);input.focus();input.select();
@@ -2047,15 +2100,15 @@ $('#page-create-form').oninput=event=>{if(pageCreation){pageCreation.operationId
 $('#page-create-form').onsubmit=event=>{event.preventDefault();return run(async()=>{if(!pageCreation||pageCreation.projectId!==project.id)throw new Error('请重新打开新建页面');const f=event.target.elements,before=new Set(project.pages.map(p=>p.id));project=await api(`${base()}/pages`,{operationId:pageCreation.operationId,name:f.name.value,nameAutomatic:!pageCreation.nameEdited&&f.name.value==='页面 '+(project.pages.length+1),width:Number(f.width.value),height:Number(f.height.value)});const page=project.pages.find(p=>!before.has(p.id));if(page){rememberPageView();activePageId=page.id;rememberActivePage();selectedId=null;selectedIds.clear();}$('#page-create-form').hidden=true;pageCreation=null;markDirty(false);render();fit();notice('页面已创建并保存。选择当前步骤继续制作。','success');});};
 $('#add-text').onclick=()=>{if(readOnlyCanvasPreview())return;return run(async()=>{project=await api(`${base()}/text`,{name:'普通文字',content:'文字',pageId:currentPage().id});select(currentPage().instances.at(-1).id);markDirty(true);render();notice('文字层已添加。在右侧编辑文案、数值和样式，然后保存工程。','success');$('#text-form').elements.content.focus();});};
 $('#text-form').onsubmit=event=>{event.preventDefault();if(readOnlyCanvasPreview())return;return run(async()=>{
-  const f=event.target.elements,key=draftKey();
+  const f=event.target.elements;
   const changes={name:f.name.value,content:f.content.value,role:f.role.value,style:readLayerTextStyle(f)};
-  project=await api(`${base()}/text/${selectedId}`,{...changes,pageId:currentPage().id});clearDraft('text-form',key);markDirty(true);render();notice('文字已更新，请保存工程。','success');
+  if(await applyLayerForm('text-form',`${base()}/text/${selectedId}`,{...changes,pageId:currentPage().id}))notice('文字已更新，请保存工程。','success');
 });};
 $('#properties-form').onsubmit=event=>{event.preventDefault();if(readOnlyCanvasPreview())return;return run(async()=>{
- const draft=draftKey(),changes={},fields=event.target.elements;
+ const changes={},fields=event.target.elements;
  for(const key of ['x','y','width','height','rotation'])if(!fields[key].disabled)changes[key]=Number(fields[key].value);
  if(!fields.name.disabled)changes.name=fields.name.value;
- project=await api(`${base()}/transform`,{pageId:currentPage().id,instanceId:selectedId,changes});clearDraft('properties-form',draft);markDirty(true);render();notice('布局已更新，请保存工程。');
+ if(await applyLayerForm('properties-form',`${base()}/transform`,{pageId:currentPage().id,instanceId:selectedId,changes}))notice('布局已更新，请保存工程。');
 });};
 $('#export-layer').onclick=async event=>{
  const button=event.currentTarget,page=currentPage(),layer=targetFor(page,selectedId);
@@ -2075,22 +2128,36 @@ $('#export-layer').onclick=async event=>{
  finally{button.disabled=false;}
 };
 
-$('#save-button').onclick=()=>run(async()=>{
- const restoration=restorationTarget(project);
+$('#save-button').onclick=async()=>{
+ if(pending||dragging||!project)return;
+ const {id,revision}=project,restoration=restorationTarget(project),sequence=++saveSequence;
+ let saved;
  try{
-  if(restoration)await api(`/api/batch-workbench/${restorationBatch}/layout/save`,{itemId:restorationItem,projectId:project.id,
-   pageId:project.pages[0].id,revision:project.revision});
-  else await api(`${base()}/save`,{});
+  if(restoration){
+   await run(async()=>{
+    const pageId=project.pages[0].id;
+    await api(`/api/batch-workbench/${restorationBatch}/layout/save`,{itemId:restorationItem,projectId:id,pageId,revision});
+   },{propagate:true});
+   saved={revision};
+  }else saved=await api(`${base()}/save`,{expectedRevision:revision});
  }catch(error){
-  saveError=error.message;renderSaveState();throw error;
+  if(sequence===saveSequence&&project?.id===id){
+   saveError=error.message;renderSaveState();notice(error.message,'error');
+   if(error.errorCode==='project_revision_conflict')await reviewProjectConflict(error);
+  }
+  return;
  }
- saveError=null;markDirty(false);
+ if(sequence!==saveSequence||project?.id!==id)return;
+ saveError=null;
+ if(project.revision===saved.revision)markDirty(false);
+ else renderSaveState();
  if(restoration){notice('还原版本已保存，可回到批次核对。','success');return;}
- notice('工程已保存，刷新或重开可继续编辑。','success');
+ notice(`工程已保存（修订 ${saved.revision}）。${dirty?'后续修改仍待保存。':'刷新或重开可继续编辑。'}`,'success');
+ if(dirty)return;
  const page=currentPage();
  if(isRestoration(page)){refreshCanvasLayoutReview(page);void refreshProjectDelivery(true);}
  if(!projectAdaptation.hidden&&page.canvasLayoutVersions)await projectRestorationReview.open();
-});
+};
 const projectListReturn=$('#project-list-return'),homeButton=$('#home-button');
 function returnToProjectList(){
  return run(async()=>{
@@ -2851,8 +2918,8 @@ for(const root of Object.values(creationModeRoots)){root.remove();$('#visual-dra
 const creationModeContexts=new Map();
 function configureCreationMode(id,panel,root,active){const key=`${project?.id}:${currentPage()?.id}`;if(!active){if(!root.hidden)panel.close();root.hidden=true;return;}if(root.hidden||creationModeContexts.get(id)!==key){creationModeContexts.set(id,key);root.hidden=false;void panel.open();}else panel.observeCreation?.();}
 const layeredContent=()=>{const v=project.sceneRedesign?.versions.find(v=>v.pageId===currentPage().id),content=v?.content??currentPage().instances.filter(n=>n.type==='image'||n.content?.trim()).map(n=>({kind:n.type,content:n.type==='text'?n.content:n.name}));return content.map(c=>`${c.kind==='text'?'普通文字':'功能图片'}：${c.content}${c.artworkText?`；艺术字：${c.artworkText}`:''}`).join('\n');};
-visualPanel.registerCreationMode({id:'scene-redesign',focusAfterSave:()=>$('#redesign-approve'),defaultScope:'当前页面保留全部内容的新布局与视觉方向探索',saveContainer:()=>$('#redesign-settings-action'),budgetHeading:'设计版本的整体视觉探索范围与预算',label:'保留内容探索新布局',layout:'change',content:layeredContent,save:settings=>redesignPanel.save(settings),saveLabel:'保存创作设置并审阅设计范围',description:'以当前分层界面为来源，冻结全部功能、普通文字与数值，探索新布局和视觉方向。结果属于同一界面的可比较设计版本；原页和素材保留。',showExecution:()=>!!project.sceneRedesign?.versions.find(v=>v.pageId===currentPage().id&&v.approval),configure:({active})=>configureCreationMode('redesign',redesignPanel,creationModeRoots.redesign,active)});
-visualPanel.registerCreationMode({id:'scene-appearance',poll:false,focusAfterSave:()=>$('#scene-visuals-confirm'),feedback:()=>sceneVisualsPanel.describe(),defaultScope:()=>`当前页面所选 ${sceneVisualsPanel.describe().count} 件图片实例的外观更新`,maxBudget:()=>Math.max(1,currentPage().instances.filter(n=>n.type==='image').length*6),saveContainer:()=>$('#scene-visuals-scope'),budgetHeading:'所选图片的新增制作范围与总预算',budgetNote:'逐件额度相加须与统一调用上限一致。合格结果先保存为组件候选，在组件制作中比较后明确采用。',label:'保留布局更新所选图片外观',layout:'preserve',content:layeredContent,save:settings=>sceneVisualsPanel.save(settings),saveLabel:'保存创作设置并审阅图片范围',description:'以当前分层界面为来源，仅更新明确选择的图片实例；普通文字内容、样式、全部布局及未选实例保留。结果是具体组件版本候选，在组件制作中比较后明确采用。统一调用上限须与所选图片的逐件新增额度总和相同。',configure:({active})=>configureCreationMode('appearance',sceneVisualsPanel,creationModeRoots.appearance,active)});
+visualPanel.registerCreationMode({id:'scene-redesign',focusAfterSave:()=>$('#redesign-approve'),defaultScope:'当前页面保留全部内容的新布局与视觉方向探索',saveContainer:()=>$('#redesign-settings-action'),budgetHeading:'设计版本的整体视觉探索范围与预算',label:'重新设计 · 保留内容探索新布局',layout:'change',content:layeredContent,save:settings=>redesignPanel.save(settings),saveLabel:'保存创作设置并审阅设计范围',description:'以当前分层界面为来源，冻结全部功能、普通文字与数值，探索新布局和视觉方向。结果属于同一界面的可比较设计版本；原页和素材保留。',showExecution:()=>!!project.sceneRedesign?.versions.find(v=>v.pageId===currentPage().id&&v.approval),configure:({active})=>configureCreationMode('redesign',redesignPanel,creationModeRoots.redesign,active)});
+visualPanel.registerCreationMode({id:'scene-appearance',poll:false,focusAfterSave:()=>$('#scene-visuals-confirm'),feedback:()=>sceneVisualsPanel.describe(),defaultScope:()=>`当前页面所选 ${sceneVisualsPanel.describe().count} 件图片实例的外观更新`,maxBudget:()=>Math.max(1,currentPage().instances.filter(n=>n.type==='image').length*6),saveContainer:()=>$('#scene-visuals-scope'),budgetHeading:'所选图片的新增制作范围与总预算',budgetNote:'逐件额度相加须与统一调用上限一致。合格结果先保存为组件候选，在组件制作中比较后明确采用。',label:'整体视觉重生成 · 保留布局更新所选图片外观',layout:'preserve',content:layeredContent,save:settings=>sceneVisualsPanel.save(settings),saveLabel:'保存创作设置并审阅图片范围',description:'以当前分层界面为来源，仅更新明确选择的图片实例；普通文字内容、样式、全部布局及未选实例保留。结果是具体组件版本候选，在组件制作中比较后明确采用。统一调用上限须与所选图片的逐件新增额度总和相同。',configure:({active})=>configureCreationMode('appearance',sceneVisualsPanel,creationModeRoots.appearance,active)});
 function showStylePage(pageId){
   if(!project.pages.some(page=>page.id===pageId))throw new Error('目标页面已被撤销；原需求与合格素材保留，请返回现有页面继续核对');
   if(pageId===currentPage().id)return;

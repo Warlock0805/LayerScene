@@ -656,13 +656,23 @@ export class ProjectService {
     if(expectedRevision!==undefined&&!Number.isSafeInteger(expectedRevision))throw new ProjectError('需要已核对的工程版本');
     return this.projectWriteOperation(id,()=>this.writeProject(id,bindingChange,expectedRevision));
   }
+  checkEditorRevision(id,expectedRevision) {
+    if(!Number.isSafeInteger(expectedRevision))throw new ProjectError('需要已核对的工程版本');
+    if(this.current(id).revision!==expectedRevision)
+      throw Object.assign(new ProjectError('工程修订冲突，当前输入已保留，请核对最新内容后重试。',409),{errorCode:'project_revision_conflict'});
+  }
+  async saveEditorProject(id,expectedRevision=this.current(id).revision) {
+    this.checkEditorRevision(id,expectedRevision);
+    const submitted=copy(this.current(id));
+    return this.projectWriteOperation(id,()=>this.writeProject(id,undefined,expectedRevision,submitted));
+  }
   async projectWriteOperation(id,write) {
     const prior=this.saving.get(id)??Promise.resolve();
     const operation=prior.catch(()=>{}).then(write);
     this.saving.set(id,operation);
     try{return await operation;}finally{if(this.saving.get(id)===operation)this.saving.delete(id);}
   }
-  async writeProject(id,bindingChange,expectedRevision) {
+  async writeProject(id,bindingChange,expectedRevision,submitted) {
     const current=this.current(id),revision=current.revision;
     const nodePresence=bindingChange?.imageVersionNodePresence;
     const applyNodePresence=nodePresence&&(project=>{
@@ -847,10 +857,12 @@ export class ProjectService {
     else if(canvasSkillResults)applyCanvasSkillResults(p);
     else if(applyMaterialRelocation)applyMaterialRelocation(p);
     else if(bindingChange)p.conversationBindings=copy(bindingChange.conversationBindings);
-    const verify=expectedRevision!==undefined&&!bindingChange;
+    // 交付等操作在发布时仍须核对当前版本，编辑器只提交已经核对的那次修订。
+    if(submitted)this.checkEditorRevision(id,expectedRevision);
+    const verify=expectedRevision!==undefined&&!bindingChange&&!submitted;
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
     if(expectedRevision!==undefined&&revision!==expectedRevision)throw changed();
-    const snapshot=verify?copy(p):p,serialized=()=>JSON.stringify(snapshot,null,2);
+    const snapshot=submitted??(bindingChange?p:copy(p)),serialized=()=>JSON.stringify(snapshot,null,2);
     const assertCurrent=()=>{if(this.current(id)!==current||current.revision!==revision||!isDeepStrictEqual(current,snapshot))throw changed();};
     const dir = this.directory(id);
     await mkdir(dir, { recursive: true });
@@ -915,7 +927,7 @@ export class ProjectService {
       if(error instanceof ProjectError)throw error;
       throw new ProjectError(`保存失败：${error.code || error.message}。当前编辑仍保留，请检查工程目录后重试。`, 500);
     }
-    return copy(snapshot);
+    return bindingChange?copy(snapshot):snapshot;
   }
 }
 

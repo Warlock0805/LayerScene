@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rm, rename, mkdir, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { startTestServer } from '../../test-support/test-server.js';
 import { openEditorPage as openEditorPageWithGuide, openImageImportBatch } from '../../test-support/editor-page.js';
@@ -761,4 +762,141 @@ test('从任务记录重开换风格导入批次，重试最后一项后继续�
  assert.match(page.$('#batch-visual-restyle-import-summary').textContent,/已导入 2 张，重复 0 张，失败 0 张/);
  for(const id of ['first','last'])assert.equal(page.$('#batch-visual-item-'+id).checked,true);
  assert.equal((await f.call(f.base+'/image-import-batches')).batches.length,1);
+});
+
+test('批量导入两张原图后撤销较早的文字编辑，仍可从批次打开各自界面和原图',async t=>{
+ const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=page;
+ t.after(()=>page.dispose());
+ await page.click('#add-text');
+ assert.equal((await f.call(f.base)).pages[0].instances[0].type,'text');
+ const originals=[f.png,solidPng(36,24)];
+ await page.click('#project-restyle-button');
+ $('#batch-import-files').files=originals.map((png,index)=>({name:'界面'+index+'.png',size:png.length,png:png.toString('base64')}));
+ await $('#batch-import-files').onchange();
+ $('#batch-import-settings').open=true;
+ $('#batch-import-layer-mode').value='fit';
+ $('#batch-import-layer-mode').onchange();
+ await page.click('#batch-import-only');
+ const [batch]=(await f.call(f.base+'/image-import-batches')).batches;
+ assert.deepEqual(batch.items.map(item=>item.status),['imported','imported']);
+ await page.click('#batch-import-back');
+ await $('#history-actions').querySelectorAll('button')[0].onclick();await page.idle();
+ const current=await f.call(f.base);
+ assert.deepEqual(current.pages[0].instances,[]);
+ assert.deepEqual(current.pages.slice(1).map(p=>p.id),batch.items.map(item=>item.pageId));
+ assert.deepEqual(current.imageImport.batches,[batch]);
+ for(const [index,item] of batch.items.entries()){
+  await openImageImportBatch(page,batch.id);
+  await page.click('#batch-import-page-'+item.id);
+  assert.equal($('#workflow-panel').hidden,true);
+  const [layer]=current.pages[index+1].instances;
+  assert.ok($('.instance[data-id="'+layer.id+'"]'));
+  assert.equal(layer.sourceImage.referenceId,item.referenceId);
+  assert.deepEqual(await f.call(f.base+'/image-import-source/'+batch.id+'?itemId='+item.id),originals[index]);
+  assert.deepEqual(await f.call(f.base+'/references/'+item.referenceId),originals[index]);
+  assert.deepEqual(await f.call(f.base+'/assets/'+layer.versionId),originals[index]);
+ }
+});
+
+test('跨过批量导入撤销和重做两次文字编辑后，冷重开保留图层、原图版、独立分层稿和改图回执',async t=>{
+ const {call,base,project,png,root}=await fixture(t);
+ const initial=await call(base+'/text',{pageId:project.pages[0].id,name:'标题',content:'大厅'});
+ const {batch}=await call(base+'/image-import-batches',{operationId:randomUUID(),sourceKind:'files',placement:{mode:'original'},
+  entries:[{id:'reward',name:'奖励.png',relativePath:'奖励.png',size:png.length}]});
+ const {item,project:imported}=await call(base+'/image-import-items',{batchId:batch.id,itemId:'reward',base64:png.toString('base64')});
+ const {pageId}=item,edited=await call(base+'/text',{pageId,name:'按钮',content:'领取'});
+ const path=base+'/pages/'+pageId,canvas=path+'/image-version-canvas',edits=path+'/image-edits';
+ const [original]=(await call(canvas)).nodes;
+ const source={nodeId:original.id,versionId:original.versionId};
+ const {sha256,width,height}=await call(edits+'/preview?'+new URLSearchParams(source));
+ const requestId=randomUUID(),request=edits+'/'+requestId,attemptId=randomUUID();
+ await call(edits,{...source,sha256,requestId,instructions:'更新图标配色',callLimit:1});
+ await call(request+'/begin',{attemptId});
+ const resultPath=join(root,'回执.png'),result=solidPng(width,height,90);
+ await writeFile(resultPath,result);
+ const receipt=await call(request+'/sync',{attemptId,status:'completed',resultPath});
+ const nodeId=receipt.attempts[0].result.nodeId;
+ const candidate=(await call(canvas)).nodes.find(node=>node.id===nodeId);
+ const version=canvas+'/nodes/'+nodeId+'/versions/'+candidate.versionId;
+ const {layout}=await call(version+'/layers');
+ const {node}=await call(version+'/branch',{operationId:randomUUID(),layers:layout.layers});
+ const check=async(state,home,reward)=>{
+  assert.deepEqual(state.pages.map(p=>p.id),[project.pages[0].id,pageId]);
+  assert.deepEqual(state.pages[0].instances,home.instances);
+  assert.deepEqual(state.pages[1].instances,reward.instances);
+  assert.deepEqual(state.imageImport,imported.imageImport);
+  assert.deepEqual(state.versions,imported.versions);
+  assert.deepEqual(state.components,imported.components);
+  const graph=await call(canvas);
+  assert.equal(graph.currentOriginalId,original.id);
+  assert.equal(graph.nodes.find(n=>n.id===original.id).versionId,original.versionId);
+  assert.equal(graph.nodes.find(n=>n.id===node.id).versionId,node.versionId);
+  assert.deepEqual((await call(request)).attempts,receipt.attempts);
+  assert.deepEqual(await call(original.preview.url),png);
+  assert.deepEqual(await call(candidate.preview.url),result);
+ };
+ await check(await call(base+'/undo',{}),initial.pages[0],imported.pages[1]);
+ await check(await call(base+'/undo',{}),project.pages[0],imported.pages[1]);
+ await check(await call(base+'/redo',{}),initial.pages[0],imported.pages[1]);
+ await check(await call(base+'/redo',{}),initial.pages[0],edited.pages[1]);
+ await call(base+'/save',{});
+ const reopened=await new ProjectService(root).open(project.id);
+ await call(base+'/open',{});
+ await check(reopened,initial.pages[0],edited.pages[1]);
+});
+
+test('重做导入前撤销的编辑时保留同图两种业务状态，重复处理各自定位原界面',async t=>{
+ const {call,base,png}=await fixture(t);
+ const edited=await call(base+'/text',{name:'标题',content:'官职'});
+ await call(base+'/undo',{});
+ const entries=['可领取','已领取','可领取'].map((businessState,index)=>({
+  id:String(index),name:'官职.png',relativePath:'官职.png',size:png.length,businessState
+ }));
+ const {batch}=await call(base+'/image-import-batches',{operationId:randomUUID(),sourceKind:'files',entries});
+ const upload=itemId=>call(base+'/image-import-items',{batchId:batch.id,itemId,base64:png.toString('base64')});
+ const first=(await upload('0')).item,second=(await upload('1')).item;
+ assert.notEqual(first.pageId,second.pageId);
+ assert.equal((await upload('2')).item.duplicateOf.pageId,first.pageId);
+ const redone=await call(base+'/redo',{});
+ assert.deepEqual(redone.pages[0].instances,edited.pages[0].instances);
+ assert.deepEqual(redone.pages.slice(1).map(p=>[p.businessState,p.id]),[['可领取',first.pageId],['已领取',second.pageId]]);
+ assert.equal((await upload('1')).item.pageId,second.pageId);
+ const again=await call(base+'/image-import-batches',{operationId:randomUUID(),sourceKind:'files',entries:entries.slice(0,2)});
+ for(const {id,pageId} of [first,second]){
+  const {item,project}=await call(base+'/image-import-items',{batchId:again.batch.id,itemId:id,base64:png.toString('base64')});
+  assert.equal(item.status,'skipped-duplicate');
+  assert.equal(item.duplicateOf.pageId,pageId);
+  assert.deepEqual(project.pages,redone.pages);
+ }
+});
+
+test('部分导入失败后跨越编辑历史仅重试失败图项，成功素材和新结果都可重开',async t=>{
+ const {call,base,png}=await fixture(t),fixed=solidPng(32,27);
+ await call(base+'/text',{name:'标题',content:'首页'});
+ const {batch}=await call(base+'/image-import-batches',{operationId:randomUUID(),sourceKind:'files',placement:{mode:'original'},
+  entries:[png,fixed].map((bytes,i)=>({id:String(i),name:i+'.png',relativePath:i+'.png',size:bytes.length}))});
+ const upload=(itemId,data)=>call(base+'/image-import-items',{batchId:batch.id,itemId,...data});
+ const {item:first,project}=await upload('0',{base64:png.toString('base64')});
+ await upload('1',{readError:'文件暂不可读'});
+ const undone=await call(base+'/undo',{});
+ const [success,failure]=undone.imageImport.batches[0].items;
+ assert.deepEqual(success,first);
+ assert.deepEqual([failure.status,failure.error],['failed','文件暂不可读']);
+ assert.deepEqual(undone.pages[1],project.pages[1]);
+ const {item:retried}=await upload('1',{base64:fixed.toString('base64')});
+ assert.equal(retried.status,'imported');
+ assert.equal(retried.error,undefined);
+ const check=async state=>{
+  assert.deepEqual(state.imageImport.batches[0].items,[first,retried]);
+  assert.deepEqual(state.pages.slice(1).map(p=>p.id),[first.pageId,retried.pageId]);
+  for(const [index,bytes] of [png,fixed].entries()){
+   const [layer]=state.pages[index+1].instances;
+   assert.deepEqual(await call(base+'/assets/'+layer.versionId),bytes);
+   assert.deepEqual(await call(base+'/image-import-source/'+batch.id+'?itemId='+index),bytes);
+  }
+ };
+ await check(await call(base+'/redo',{}));
+ await check(await call(base+'/undo',{}));
+ await call(base+'/save',{});
+ await check(await call(base+'/open',{}));
 });

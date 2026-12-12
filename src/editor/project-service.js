@@ -556,7 +556,7 @@ export class ProjectService {
   async restoreEdit(id,direction,checkingDeletion=false) {
     // 资源状态保存或回滚结束后，再读取当前工程和历史。
     while(this.historyBarriers.has(id))await this.historyBarriers.get(id).catch(()=>{});
-    const before=this.current(id),next=this.history.entries.get(id)?.[direction==='undo'?'past':'future'].at(-1);
+    const before=this.current(id),next=this.history.target(before,direction);
     if(next){
       const removals=before.pages.flatMap(page=>{
         const saved=next.pages.find(item=>item.id===page.id)?.deletedImageVersionNodes??[];
@@ -592,7 +592,7 @@ export class ProjectService {
       const state=(snapshot,{kind,resourceId})=>kind==='page'?{page:snapshot.pages.find(p=>p.id===resourceId),deleted:snapshot.deletedPages?.find(r=>r.page.id===resourceId)}:kind==='version'?{version:snapshot.versions.find(v=>v.id===resourceId),deleted:!!snapshot.libraryTrash?.includes(resourceId),instances:[...snapshot.pages,...(snapshot.deletedPages??[]).map(r=>r.page)].flatMap(page=>page.instances.filter(i=>i.versionId===resourceId).map(instance=>({pageId:page.id,instance})))}:null;
       if(pending.some(resource=>!isDeepStrictEqual(state(before,resource),state(next,resource))))throw new ProjectError('资源清理尚未完成，请先按原范围继续清理，再撤销或恢复相关编辑',409);
     }
-    const p=this.history.restore(before,direction,ProjectError);
+    const p=this.history.restore(before,direction,ProjectError,next);
     // 图版保存独立于分层编辑历史，按页面身份保留活动及软删除页面的最新图版。
     const currentPages=new Map([...before.pages,...(before.deletedPages??[]).map(record=>record.page)]
       .map(page=>[page.id,page]));

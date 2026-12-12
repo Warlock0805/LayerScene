@@ -815,6 +815,13 @@ test('真实浏览器可从生图结果保存风格、调整预览区及删除�
  assert.equal(service.current(project.id).pages[0].instances.some(layer=>layer.versionId===placed.id),false);
  await browser.evaluate(`const range=document.querySelector('#visual-range');range.value='batch';range.dispatchEvent(new Event('change'));`);
  await browser.wait(`document.querySelector('#batch-visual-enter-stepped').getClientRects().length>0`);
+ const sourcePreviewId='batch-visual-preview-input-'+project.pages[0].id;
+ await browser.evaluate(`document.getElementById('${sourcePreviewId}').scrollIntoView({block:'nearest'})`);
+ await browser.wait(`document.querySelector('#${sourcePreviewId} img')?.naturalWidth>0`);
+ await click(sourcePreviewId);
+ await browser.wait(`document.querySelector('#batch-visual-image-preview-content').naturalWidth>0 && document.activeElement.id==='batch-visual-image-preview-close'`);
+ for(const type of ['rawKeyDown','keyUp'])await browser.call('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+ await browser.wait(`document.querySelector('#batch-visual-image-preview').hidden && document.activeElement.id==='${sourcePreviewId}'`);
  await click('batch-visual-enter-stepped');
  await browser.evaluate(`(()=>{const style=document.querySelector('#batch-visual-saved-style');style.value='${savedStyle.id}';style.dispatchEvent(new Event('change'));})()`);
  const batchPicker='batch-visual-style-image-'+project.pages[0].id;

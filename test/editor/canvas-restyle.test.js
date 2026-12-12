@@ -389,6 +389,10 @@ test('原界面可查看失败和正式候选，跨界面迟到与重复回写�
  assert.equal(late.status,200,JSON.stringify(late.value));
  assert.deepEqual(late.value.candidates,duplicate.value.candidates);
  assert.equal(otherView.location.searchParams.get('pageId'),other);
+ assert.equal(otherView.$('#canvas-restyle').hidden,true,'其他界面的换风格记录不应在当前空白界面提供入口');
+ assert.equal(otherView.$('#project-screen-review-page').hidden,true,'当前界面没有整图或原批次可审核');
+ assert.equal(view.$('#canvas-restyle').hidden,false);
+ assert.equal(view.$('#project-screen-review-page').hidden,false);
  const after=(await f.call(base)).value;
  assert.equal(after.visualDrafts.pageSelections[target.pageId].candidateId,old.id);
  assert.equal(after.visualDrafts.pageSelections[other],undefined);

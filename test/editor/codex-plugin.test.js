@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {cp,mkdir,mkdtemp,readFile,readdir,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {once} from 'node:events';
 import {createHash,randomUUID} from 'node:crypto';
-import {crc32,deflateSync} from 'node:zlib';
+import {openIsolatedEdge} from '../../test-support/isolated-edge.js';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
@@ -1929,6 +1929,51 @@ test('正式设计请求在原双职责绑定不可用时拒绝派发且不登�
  assert.deepEqual(f.envelopes,[]);
 });
 
+async function existingAssetsPreview(t,root,panel,workflow,delivery,run){
+ const browser=await openIsolatedEdge(t,root);
+ if(!browser)return;
+ try{
+  const chunks=[];
+  for(const {versionId,length} of delivery.assets){
+   let offset=0;
+   while(offset<length){
+    const part=await run('layerscene_delivery_asset',{exportId:delivery.exportId,versionId,offset});
+    chunks.push(part);offset+=part.part.length;
+   }
+  }
+  await browser.evaluate(`{
+   const frame=document.createElement('iframe'),delivery=${JSON.stringify(delivery)},chunks=${JSON.stringify(chunks)};
+   window.panelNode=id=>frame.contentDocument.getElementById(id);
+   window.onmessage=({data:{id,method,params},source})=>{
+    if(method==='ui/initialize')source.postMessage({id,result:{}},'*');
+    if(method==='ui/notifications/initialized')source.postMessage({method:'ui/notifications/tool-result',params:{structuredContent:${JSON.stringify(workflow)}}},'*');
+    if(method==='tools/call'){
+     const {name,arguments:args}=params;
+     const structuredContent=name==='layerscene_prepare_delivery'?delivery:name==='layerscene_delivery_asset'?
+      chunks.find(chunk=>chunk.versionId===args.versionId&&chunk.offset===args.offset):null;
+     source.postMessage({id,result:{structuredContent}},'*');
+    }
+   };
+   frame.srcdoc=${JSON.stringify(panel)};document.body.append(frame);
+  }`);
+  await browser.wait("panelNode('workflow-preview-button')?.disabled===false");
+  await browser.evaluate("panelNode('workflow-preview-button').click()");
+  await browser.wait("!panelNode('workflow-finish').disabled||panelNode('workflow-delivery').textContent.includes('待核对')");
+  assert.match(await browser.evaluate("panelNode('workflow-delivery').textContent"),/预览已就绪/);
+  const preview=await browser.evaluate(`(async()=>{
+   const img=panelNode('workflow-preview');await img.decode();
+   const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+   const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
+   // 四层底图只含蓝色图案，三处白色字形应各自落在原文字框内。
+   const ink=[110,190,270].map(y=>ctx.getImageData(160,y,320,40).data.some((v,i)=>i%4===0&&v>200));
+   return {size:[canvas.width,canvas.height],ink,src:img.src};
+  })()`);
+  assert.deepEqual(preview.size,[640,480]);
+  assert.deepEqual(preview.ink,[true,true,true]);
+  return Buffer.from(preview.src.split(',')[1],'base64');
+ }finally{await browser.close();}
+}
+
 test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责回流、装配、审核并正式交付',async t=>{
  const f=await formalStyleFixture(t),{id,root,reference}=f,planning=createReferencePlanning(f.service);
  let service=f.service;
@@ -2105,10 +2150,14 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  const delivery=await run('layerscene_prepare_delivery');
  assert.notEqual(delivery.exportId,staleBackup.exportId);
  assert.equal(delivery.revision,staleBackup.revision);
- const pngHeader=Buffer.alloc(13);
- pngHeader.writeUInt32BE(640,0);pngHeader.writeUInt32BE(480,4);pngHeader[8]=8;pngHeader[9]=6;
- const chunk=(name,bytes)=>{const value=Buffer.alloc(12+bytes.length);value.writeUInt32BE(bytes.length);value.write(name,4);bytes.copy(value,8);value.writeUInt32BE(crc32(value.subarray(4,-4)),value.length-4);return value;};
- const png=Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',pngHeader),chunk('IDAT',deflateSync(Buffer.alloc(480*(1+640*4)))),chunk('IEND',Buffer.alloc(0))]);
+ assert.deepEqual(delivery.layout.layers.map(layer=>[layer.versionId??layer.content,layer.x,layer.y,layer.width,layer.height]),[
+  [retained[0].versionId,0,0,640,480],[retained[1].versionId,0,0,640,480],
+  [members[0].versionId,120,80,400,300],[members[1].versionId,220,276,200,56],
+  ['领取奖励',160,110,320,40],['金币 +100',160,190,320,40],['确认',160,270,320,40],
+ ]);
+ const png=process.env.npm_lifecycle_event==='test:browser'?
+  await existingAssetsPreview(t,root,workflowPanel,await run('layerscene_read_workflow'),delivery,run):solidPng(640,480);
+ if(!png)return;
  await run('layerscene_delivery_preview',{exportId:delivery.exportId,offset:0,part:png.toString('base64')});
  const fonts=delivery.layout.layers.filter(l=>l.type==='text').map(l=>({instanceId:l.id,fontFamily:l.style.fontFamily,available:true}));
  const priorStage=join(service.directory(id),'exports','.pending-'+delivery.exportId);
@@ -2116,6 +2165,12 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  await writeFile(join(priorStage,'preview.png'),'上次中断的未发布文件');
  const exported=await run('layerscene_finish_delivery',{exportId:delivery.exportId,fonts,confirmed:true});
  assert.equal(exported.files.length,9);
+ for(const {versionId,sha256} of [...retained,...members]){
+  assert.equal(hash(await readFile(join(exported.directory,'assets',versionId+'.png'))),sha256);
+ }
+ const deliveredLayout=JSON.parse(await readFile(join(exported.directory,'layout.json'),'utf8'));
+ assert.deepEqual(deliveredLayout.layers.map(layer=>[layer.z,layer.type,layer.versionId??layer.content]),
+  delivery.layout.layers.map((layer,z)=>[z,layer.type,layer.versionId??layer.content]));
  await service.suitePlanner.hooks.onRecordChange({...old.request,response:'正式交付完成后的其他规划回执'});
  const cold=plugin(t,scopePath);
  const recovered=await cold.tool('layerscene_delivery_state',{exportId:delivery.exportId});

@@ -3346,6 +3346,6 @@ pageSourceFile.onchange=()=>{
  });
 };
 workspaceNavigation=createWorkspaceNavigation({onChat:role=>openPanel('conversation-workbench',conversations,$('#workspace-chat'),{role}),getContext:()=>project?{project,page:currentPage(),source:pageSourceImage(project,currentPage().id),selectedIds:[...selectedIds]}:null});
-const assetsPanel=initAssetsManagement({root:$('#assets-management'),onImportSource:operationId=>canvasBatchOverview.open(operationId,project.id),api,getProject:()=>project,getPage:currentPage,updateProject:(p,dirty,instanceId)=>{project=p;if(instanceId)select(instanceId);markDirty(dirty);render();},onBack:returnFromContext,onPurge:(kind,id,refresh)=>batchDeleter.open(kind,'purge',[id],refresh),onBatchDelete:(...args)=>batchDeleter.open(...args),canEdit:()=>{if(pending||dragging)throw new Error('请等待当前操作完成');if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');},notice});
+const assetsPanel=initAssetsManagement({root:$('#assets-management'),onImportSource:operationId=>canvasBatchOverview.open(operationId,project.id),api,getProject:()=>project,getPage:currentPage,updateProject:(p,dirty,instanceId)=>{project=p;if(instanceId)select(instanceId);markDirty(dirty);render();},onBack:returnFromContext,onBatchDelete:(...args)=>batchDeleter.open(...args),canEdit:()=>{if(pending||dragging)throw new Error('请等待当前操作完成');if(inlineEditor)throw new Error('请先完成或取消当前文字编辑');},notice});
 panelControllers.push(assetsPanel);
 $('#assets-button').onclick=()=>openContextPanel('assets-management',assetsPanel,$('#assets-button'));

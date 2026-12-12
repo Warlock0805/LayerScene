@@ -825,9 +825,12 @@ for(const imageCount of [2,9])test(`分步批量核验 ${imageCount} 张冻结�
   const {operationId,digest}=probe.diagnostic;
   await call(new URL(probe.callback.url).pathname,{operationId,digest},{authorization:`Bearer ${probe.callback.token}`});
  }
- await page.waitFor(()=>f.envelopes.length===groups.length+imageCount,'原总览的请求自动提交');
- assert.deepEqual(f.envelopes.slice(groups.length).map(e=>[e.requestId,e.context.approval.id]),approved.members.map(m=>[m.requestId,m.approvalId]));
+ // 同一主聊天逐项接收请求，按下一项的进度等待，并在结束后核对整批的顺序和批准。
+ for(let index=0;index<imageCount;index++){
+  await page.waitFor(()=>f.envelopes[groups.length+index],`原总览自动提交第 ${index+1}/${imageCount} 个图项`);
+ }
  await page.advanceTimers(1500);assert.match($('#workflow-preflight').querySelector('p').textContent,/任务已提交/);
+ assert.deepEqual(f.envelopes.slice(groups.length).map(e=>[e.requestId,e.context.approval.id]),approved.members.map(m=>[m.requestId,m.approvalId]));
 });
 
 for(const action of ['原批量设置','批量任务'])test(`批量检查无回执可在${action}结束，迟到的检查回执不启动图片`,async t=>{

@@ -1,3 +1,4 @@
+import {createLayerImagePicker} from './layer-image-picker.js';
 import {imageEditTaskUrl,registerImageVersionEdits,selectImageVersionRegions} from './image-version-edits.js';
 import {initImageVersionCanvas} from './image-version-canvas.js';
 import {initImageVersionCompare} from './image-version-compare.js';
@@ -1061,6 +1062,9 @@ function properties(){
     fields:$('#properties-form'),textForm:$('#text-form')});
   $('#export-layer').hidden=selectedIds.size!==1||!['image','text'].includes(layer?.type);
   layerMaterialVersions.hidden=selectedIds.size!==1||layer?.type!=='image';
+  replaceLayerImage.hidden=layerMaterialVersions.hidden;
+  replaceLayerImage.disabled=!replaceLayerImage.hidden&&isLocked(page,layer);
+  replaceLayerImage.title=replaceLayerImage.disabled?'解锁图片图层后可以更换图片。':'';
   if(!layer)return;
   $('#properties-form').querySelector('button').disabled=isLocked(page,layer);
   const layerName=$('#properties-form').elements.name;
@@ -2222,6 +2226,35 @@ $('#properties-form').onsubmit=event=>{event.preventDefault();if(readOnlyCanvasP
  if(!fields.name.disabled)changes.name=fields.name.value;
  if(await applyLayerForm('properties-form',`${base()}/transform`,{pageId:currentPage().id,instanceId:selectedId,changes}))notice('布局已更新，请保存工程。');
 });};
+const replaceLayerImage=$('#layer-replace-image'),replacementFile=$('#layer-replace-file');
+let replacementTarget;
+async function replaceProjectLayer({projectId,pageId,instanceId,expectedRevision,sync},source){
+ if(project?.id!==projectId||currentPage()?.id!==pageId||selectedId!==instanceId||pending||dragging||readOnlyCanvasPreview())
+  throw new Error('请重新选择需要更换的图片图层。');
+ await run(async()=>{
+  const result=await api(base()+'/layers',{action:'replace-image',pageId,instanceId,expectedRevision,sync,...source});
+  if(result.revision===expectedRevision)return notice('已在使用所选版本。');
+  project=result;markDirty(true);render();
+  notice(sync.length?'已更换 '+(sync.length+1)+' 个图片实例，请保存工程。':'图片已更换，请保存工程。','success');
+ },{propagate:true});
+}
+const layerPicker=createLayerImagePicker({prefix:'layer',allowSync:true,trigger:replaceLayerImage,
+ onLocal:target=>{replacementTarget=target;replacementFile.click();},
+ onVersion:(target,versionId)=>replaceProjectLayer(target,{versionId})});
+projectLayerDialog.append(layerPicker.dialog);
+replaceLayerImage.onclick=()=>{
+ if(replaceLayerImage.disabled||replaceLayerImage.hidden||pending||dragging)return;
+ const page=currentPage();
+ layerPicker.open(project,page.id,targetFor(page,selectedId));
+};
+replacementFile.oncancel=()=>{replacementTarget=undefined;};
+replacementFile.onchange=async()=>{
+ const file=replacementFile.files?.[0],target=replacementTarget;
+ replacementFile.value='';replacementTarget=undefined;
+ if(!file||!target)return;
+ try{await replaceProjectLayer(target,{png:await readEditorPng(file)});}
+ catch(error){notice('更换失败：'+error.message,'error');}
+};
 $('#export-layer').onclick=async event=>{
  const button=event.currentTarget,page=currentPage(),layer=targetFor(page,selectedId);
  if(button.hidden||button.disabled||!layer)return;

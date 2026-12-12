@@ -22,7 +22,7 @@
       <button id="canvas-component-observations" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
       <button id="project-adaptation-button" type="button" aria-haspopup="dialog" aria-controls="project-adaptation">预览不同屏幕尺寸</button>
       <button id="project-canvas-reuse-button" type="button" aria-expanded="false" aria-controls="project-canvas-reuse" hidden>复用确认</button>
-      <button id="project-screen-review-page" type="button" aria-haspopup="dialog">整图审核</button>
+      <button id="project-screen-review-page" type="button" aria-haspopup="dialog" hidden>整图审核</button>
       <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
    </section>
@@ -522,6 +522,10 @@
               </select></label>
             <button id="canvas-observation-confirm" type="button">确认范围</button>
           </div>
+          <details id="canvas-observation-reuse-versions" hidden>
+            <summary>核对选中的 PNG 版本与摘要</summary>
+            <ul id="canvas-observation-reuse-assets"></ul>
+          </details>
           <p id="canvas-observation-confirm-status" role="status"></p>
           <div id="canvas-observation-approvals"></div>
         </section>

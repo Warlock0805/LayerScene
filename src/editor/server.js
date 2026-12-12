@@ -1285,7 +1285,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   }
   const imageComparisons=createImageVersionComparisons({service,layeredImageVersions,openBrowser:openComparisonBrowser});
   const server=createServer(async(req,res)=>{
-    const send=(status,body,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});res.end(type.startsWith('application/json')?JSON.stringify(body):body);};
+    const send=(status,body,type='application/json; charset=utf-8')=>{
+      const headers={'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
+      if(status===200&&req.method==='GET'&&/^\/[\w-]+\.(?:js|css)$/.test(req.url.split('?')[0])&&
+        (type.startsWith('text/javascript')||type.startsWith('text/css'))){
+        headers['Cache-Control']='private, no-cache';
+        headers.ETag='"'+createHash('sha256').update(body).digest('hex')+'"';
+        if(req.headers['if-none-match']===headers.ETag){res.writeHead(304,headers);return res.end();}
+      }
+      res.writeHead(status,headers);res.end(type.startsWith('application/json')?JSON.stringify(body):body);
+    };
     let releaseMutation;
     try {
       const host=`127.0.0.1:${server.address().port}`;
@@ -1415,7 +1424,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(req.method==='GET'&&url.pathname==='/batch-component-production.js')return send(200,await readFile(new URL('../../public/editor/batch-component-production.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/batch-visual-creation.js')return send(200,await readFile(new URL('../../public/editor/batch-visual-creation.js',import.meta.url)),'text/javascript; charset=utf-8');
       if(req.method==='GET'&&url.pathname==='/project-dialogue-handoff.js')return send(200,await readFile(new URL('../../public/editor/project-dialogue-handoff.js',import.meta.url)),'text/javascript; charset=utf-8');
-      const staticFiles={'/project-dialogue.js':'project-dialogue.js','/business-operation.js':'business-operation.js','/batch-readiness.js':'batch-readiness.js','/project-onboarding.js':'project-onboarding.js','/client-settings.js':'client-settings.js','/data-location-settings.js':'data-location-settings.js','/saved-style-management.js':'saved-style-management.js','/assets-management.js':'assets-management.js','/workspace-navigation.js':'workspace-navigation.js','/task-recovery.js':'task-recovery.js','/production-experience.js':'production-experience.js','/batch-image-import.js':'batch-image-import.js','/scoped-references.js':'scoped-references.js','/analysis-feedback.js':'analysis-feedback.js','/disclosure-state.js':'disclosure-state.js','/resource-purge.js':'resource-purge.js','/batch-resource-deletion.js':'batch-resource-deletion.js','/conversation-workbench.js':'conversation-workbench.js','/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
+      const staticFiles={'/project-dialogue.js':'project-dialogue.js','/business-operation.js':'business-operation.js','/batch-readiness.js':'batch-readiness.js','/project-onboarding.js':'project-onboarding.js','/client-settings.js':'client-settings.js','/data-location-settings.js':'data-location-settings.js','/saved-style-management.js':'saved-style-management.js','/assets-management.js':'assets-management.js','/workspace-navigation.js':'workspace-navigation.js','/task-recovery.js':'task-recovery.js','/production-experience.js':'production-experience.js','/batch-image-import.js':'batch-image-import.js','/scoped-references.js':'scoped-references.js','/analysis-feedback.js':'analysis-feedback.js','/disclosure-state.js':'disclosure-state.js','/batch-resource-deletion.js':'batch-resource-deletion.js','/conversation-workbench.js':'conversation-workbench.js','/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
       staticFiles['/dialogue-layout-style.js']='dialogue-layout-style.js';
       staticFiles['/image-picker.js']='image-picker.js';
       staticFiles['/preflight-actions.js']='preflight-actions.js';
@@ -1971,6 +1980,12 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(projectSample){
         if(req.method==='GET')return send(200,await projectStyleSample.read(projectSample[1],url.searchParams.get('pageId')));
         if(req.method==='POST')return send(200,await projectStyleSample.create(projectSample[1],body));
+      }
+      const updates=url.pathname.match(/^\/api\/projects\/([^/]+)\/canvas-updates$/);
+      if(updates&&req.method==='GET'){
+        const id=updates[1],project=service.current(id);
+        return send(200,{revision:project.revision,receiptIndex:await projectDelivery.receiptIndex(id),
+          ...await projectScreenReview.latestAdoption(id)});
       }
       const screenReview=url.pathname.match(/^\/api\/projects\/([^/]+)\/screen-review$/);
       if(screenReview){

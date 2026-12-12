@@ -2,13 +2,13 @@ import {initScopedReferences,readEditorPng} from './scoped-references.js';
 import {preserveDetails} from './disclosure-state.js';
 import {componentLibraryVersions} from './page-state.js';
 
-export function initAssetsManagement({root,api,getProject,getPage,updateProject,onBack,onImportSource,onPurge,onBatchDelete,canEdit,notice}){
+export function initAssetsManagement({root,api,getProject,getPage,updateProject,onBack,onImportSource,onBatchDelete,canEdit,notice}){
  const $=selector=>root.querySelector(selector),el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const input=(id,value='',type='text')=>{const n=el('input',null,id);n.type=type;n.value=value;return n;};
  const area=(id,value='')=>{const n=el('textarea',null,id);n.value=value;return n;};
  const field=(label,node)=>{const n=el('label',label);n.append(node);return n;};
  const options=(id,values)=>{const n=el('select',null,id);for(const [value,label]of values){const o=el('option',label);o.value=value;n.append(o);}n.value=values[0]?.[0]??'';return n;};
- const button=(id,label,action)=>{const n=el('button',label,id);n.type='button';if(id.startsWith('purge-')||id.startsWith('batch-purge-'))n.className='danger';n.onclick=action;return n;};
+ const button=(id,label,action)=>{const n=el('button',label,id);n.type='button';if(id.startsWith('batch-purge-'))n.className='danger';n.onclick=action;return n;};
  const status=el('p','选择材料，或导入独立 PNG 与参考图。','assets-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
  const references=el('section',null,'assets-references'),list=el('div'),usageRoot=el('section');list.className='reference-grid';
  const role=options('assets-reference-role',[['structure','结构或布局参考'],['style','风格或局部组件参考']]),upload=input('assets-reference-upload','','file');upload.accept='image/png,.png';

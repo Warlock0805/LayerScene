@@ -100,7 +100,8 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   const current=()=>sameScope(own)&&viewEpoch===epoch&&!root.hidden;
   try{
    const request=api(`/api/projects/${own.projectId}/manual-binding`),value=await(explicit?Promise.race([request,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('连接检查超时，请稍后重试')),15000);})]):request);if(!current()||explicit&&turn!==checkSequence)return;acceptBinding(own.projectId,value);
-   if(explicit&&turn===checkSequence){
+   if(!explicit)return value;
+   if(turn===checkSequence){
     const operation=value.operation;let result;
     if(value.bound)result='绑定已核验并保存，可以返回原功能，再单独开始任务。';
     else if(operation?.expired&&!['pending-save','cancelled'].includes(operation.state))result='本次连接已过期，尚未完成绑定。请取消本次连接后重新连接。';
@@ -140,9 +141,22 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
   }
   if(value.operation.state==='bound')changeStatus.textContent+=' 返回原功能后请单独点击开始。';
  }
- async function checkChange(){const id=getProject()?.id;if(!id)return;const value=await api(`/api/projects/${id}/manual-binding`);if(value.operation?.kind==='project-change'&&['awaiting-confirmation','pending-save'].includes(value.operation.state))acceptChange(id,await api(`/api/projects/${id}/manual-binding/preview`));else acceptChange(id,value);}
+ async function checkChange(binding){
+  const own=currentScope(),viewEpoch=epoch,id=own.projectId;
+  if(!id)return;
+  const current=()=>sameScope(own)&&viewEpoch===epoch&&!root.hidden;
+  let value=binding??await api(`/api/projects/${id}/manual-binding`);
+  if(!current())return;
+  if(value.operation?.kind==='project-change'&&['awaiting-confirmation','pending-save'].includes(value.operation.state))
+   value=await api(`/api/projects/${id}/manual-binding/preview`);
+  if(current())acceptChange(id,value);
+ }
+ async function refreshBinding(){
+  const binding=await checkBinding();
+  if(binding)await checkChange(binding);
+ }
  const changeConfirm=button('确认更换为候选项目','conversation-change-confirm',async()=>{const own=currentScope(),viewEpoch=epoch,id=own.projectId,c=changePreview;if(!c||changeProject!==id)return;acceptChange(id,await api(`/api/projects/${id}/manual-binding/confirm`,{confirmed:true,orderId:c.orderId,confirmationDigest:c.confirmationDigest}));await readState(id,own.pageId,viewEpoch);});changeConfirm.hidden=true;
- changeSection.append(el('h3','更换工程项目'),changeButton,changeStatus,changeHandoff.section,button('核对候选与影响','conversation-change-check',checkChange),changeImpact,changeConfirm,button('取消本次项目更换','conversation-change-cancel',async()=>{const id=getProject()?.id;acceptChange(id,await api(`/api/projects/${id}/manual-binding/cancel`,{}));changeConfirmedFor=null;}));
+ changeSection.append(el('h3','更换工程项目'),changeButton,changeStatus,changeHandoff.section,button('核对候选与影响','conversation-change-check',()=>checkChange()),changeImpact,changeConfirm,button('取消本次项目更换','conversation-change-cancel',async()=>{const id=getProject()?.id;acceptChange(id,await api(`/api/projects/${id}/manual-binding/cancel`,{}));changeConfirmedFor=null;}));
  const roles=el('div'),details=el('details'),data=el('pre',null,'conversation-management-history');details.append(el('summary','高级归属与交接记录'),data);
  const cancel=button('取消等待中的业务提交','conversation-cancel-wait',()=>{for(const entry of pending)if(sameScope(entry))entry.cancelled=true;say('已取消等待中的业务提交，原创建记录仍可核对；输入保留。');});
  projects.onchange=()=>{
@@ -569,9 +583,9 @@ export function createConversationWorkbench({root,summary,api,getProject,getPage
     }catch(e){if(active()&&visible()&&interactive)say(e.message+'；原宿主操作保留。',previous.scope,!previous.foreground&&kind!=='threads.list'&&!scoped,scoped?role:undefined);}
    }
    if(!active())return;
-   if(foreground()){await refresh();await checkBinding();await checkChange();}
+   if(foreground()){await refresh();await refreshBinding();}
    if(active())watch();
   },foreground()?1200:3000);
  }
- return {bridge,request,resume,refresh,render:paint,close(){epoch++;resetBindingCheck();chatSequence++;catalogSequence++;waitGeneration++;waitingEnabled=false;lateCandidateChecks=0;clearTimeout(waitDeadline);for(const [stop,own] of foregroundActions)if(sameScope(own))stop();root.hidden=true;watch();},async open(options={}){entryDraftId=options.pendingDraftId??null;const scope=currentScope();epoch++;resetBindingCheck();root.hidden=false;viewKey='';const nextRole=options.role==='editing'?'editing':'planning',nextScope=scopeKey(scope)+nextRole;if(selectionScope!==nextScope){selectionScope=nextScope;selectionRole=nextRole;catalogAvailable=false;selectionError='正在读取项目与聊天列表…';selectionCandidates=[];projects.disabled=true;fillChats([]);}more.open=false;paint();await refresh();try{await restoreOperations(true);await checkBinding();await checkChange();}catch(e){say(e.message,scope);}try{await catalog();}catch{}watch();}};
+ return {bridge,request,resume,refresh,render:paint,close(){epoch++;resetBindingCheck();chatSequence++;catalogSequence++;waitGeneration++;waitingEnabled=false;lateCandidateChecks=0;clearTimeout(waitDeadline);for(const [stop,own] of foregroundActions)if(sameScope(own))stop();root.hidden=true;watch();},async open(options={}){entryDraftId=options.pendingDraftId??null;const scope=currentScope();epoch++;resetBindingCheck();root.hidden=false;viewKey='';const nextRole=options.role==='editing'?'editing':'planning',nextScope=scopeKey(scope)+nextRole;if(selectionScope!==nextScope){selectionScope=nextScope;selectionRole=nextRole;catalogAvailable=false;selectionError='正在读取项目与聊天列表…';selectionCandidates=[];projects.disabled=true;fillChats([]);}more.open=false;paint();await refresh();try{await restoreOperations(true);await refreshBinding();}catch(e){say(e.message,scope);}try{await catalog();}catch{}watch();}};
 }

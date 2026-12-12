@@ -246,3 +246,18 @@ test('关联候选已归档时保留原绑定与原结果，恢复后核对同�
  const rejected=await send('result',{claimId:claim.claimId,status:'completed',result});assert.equal(rejected.status,409);assert.equal(f.service.conversationState(f.p.id).planning.current.id,previous.id);
  archived=false;const recovered=await s.call(envelope.management.url);assert.equal(recovered.state,'bound');assert.equal(recovered.binding.threadId,candidate);assert.equal(f.envelopes.length,1);assert.deepEqual(f.service.conversationState(f.p.id).planning.history,[previous]);
 });
+
+test('项目与聊天每次打开仅核对一次绑定，显式复查与重新进入各自读取新身份',async t=>{
+ const f=await fixture(t,async()=>({status:'unreachable'})),s=await f.start(),reads=[];
+ s.server.on('request',req=>{if(req.method==='GET'&&req.url.endsWith('/manual-binding'))reads.push(req.url);});
+ const page=await openEditorPage({origin:s.origin,projectId:f.p.id});t.after(()=>page.dispose());
+ const path='/api/projects/'+f.p.id+'/manual-binding';
+ assert.deepEqual(reads,[]);
+ await page.click('#conversation-button');
+ assert.deepEqual(reads,[path]);
+ await page.click('#conversation-binding-check');
+ assert.deepEqual(reads,[path,path]);
+ await page.click('#conversation-back');
+ await page.click('#conversation-button');
+ assert.deepEqual(reads,[path,path,path]);
+});

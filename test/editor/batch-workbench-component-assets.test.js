@@ -498,10 +498,22 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  url.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId});
  const editor=await openEditorPage({origin:url.href});t.after(()=>editor.dispose());
  await editor.click('#canvas-component-observations');
+ const beforeReuse=await f.ok(f.production);
+ const approvedPng=beforeReuse.pages[0].members.map(member=>member.artifacts.find(asset=>asset.kind==='qualified'));
  const unselected=editor.$('#canvas-observation-member-C01');unselected.checked=false;unselected.onchange();
  const intent=editor.$('#canvas-observation-intent');intent.value='reuse';await intent.onchange();
  assert.match(editor.$('#canvas-observation-scope').textContent,/C02 返回图标.*C03 确认图标.*新增生图 0 次/);
  assert.equal(editor.$('#canvas-observation-confirm').disabled,false,editor.$('#canvas-observation-confirm-status').textContent);
+ const selectedPng=editor.$('#canvas-observation-reuse-versions');
+ assert.ok(selectedPng&&!selectedPng.hidden,'复用前可展开核对选中成员的具体 PNG 版本');
+ assert.deepEqual(selectedPng.querySelectorAll('code').map(node=>node.textContent),approvedPng.slice(1).map(asset=>asset.id));
+ const {choices:[basis]}=await f.ok(observation+'/reuse-choices?'+new URLSearchParams({projectId,pageId,sourceVersionId,componentRevision:revisionId}));
+ const stale=await f.api(observation+'/confirm',{projectId,pageId,sourceVersionId,componentRevision:revisionId,
+  sourceSha256:prepared.source.sha256,listSha256:sha(list),observationVersion:(await f.ok(observation+'/prepare',{projectId,pageId})).list.observationVersion,
+  componentIds,intent:'reuse',callLimit:0,reuse:{...basis,assets:basis.assets.map(asset=>asset.componentId==='C02'?{...asset,artifactId:approvedPng[2].id}:asset)}});
+ assert.equal(stale.status,409);
+ assert.match(stale.value.error,/审核 PNG 已变化/);
+ assert.deepEqual((await f.ok(observation+'/prepare',{projectId,pageId})).list.approvals,[]);
  await editor.click('#canvas-observation-confirm');
  const {list:updated}=await f.ok(observation+'/prepare',{projectId,pageId});
  const [frozen]=updated.approvals;
@@ -558,6 +570,12 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(reopened.callLimit,0);
  assert.deepEqual(reopened.receipt.evidence.assetSha256,[sha(png),sha(png)]);
  assert.deepEqual(await f.ok(oldClientUrl),reopened);
+ const afterReuse=await f.ok(f.production);
+ assert.deepEqual(afterReuse.requests.filter(item=>item.scope.intent==='production'),beforeReuse.requests);
+ assert.equal(reopened.receipt.evidence.kind,'reused-component-png');
+ assert.deepEqual(afterReuse.pages[0].members.map(member=>member.stages),beforeReuse.pages[0].members.map(member=>member.stages));
+ assert.deepEqual(afterReuse.pages[0].members.map(member=>member.artifacts.find(asset=>asset.kind==='qualified').id),
+  approvedPng.map(asset=>asset.id));
  const secondCanvas=new URL(url);secondCanvas.searchParams.set('canvas',randomUUID());
  const newEditor=await openEditorPage({origin:secondCanvas.href});
  t.after(()=>newEditor.dispose());

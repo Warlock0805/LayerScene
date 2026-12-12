@@ -50,6 +50,14 @@ function archivedPng(source,box,asset,row,label){
  return detail;
 }
 
+async function copyText(row,value,button,label='当前聊天指令'){
+ try{await navigator.clipboard.writeText(value);button.textContent='已复制';}
+ catch{
+  const input=document.createElement('input');input.value=value;input.readOnly=true;input.setAttribute('aria-label',label);
+  row.append(input);input.select();
+ }
+}
+
 function renderProduction(root,source,list,runs,reviews,assembly){
  const handoff=(run,artifact)=>({requestId:run.requestId,artifactId:artifact.id});
  const eligible=(run,member,artifact)=>!run.authorityError&&member.status==='qualified'&&artifact.kind==='qualified';
@@ -93,7 +101,11 @@ function renderProduction(root,source,list,runs,reviews,assembly){
    summary.textContent='原制作记录';details.append(summary);
    const budget=document.createElement('p');
    budget.textContent=`已预留 ${run.summary.reserved_calls} / ${run.summary.call_limit} · 已记录返回 ${run.summary.call_evidence.recorded_return_receipts}`;
-   details.append(budget);
+   const request=document.createElement('p'),copy=document.createElement('button');
+   request.textContent='原请求 · '+run.requestId;
+   copy.type='button';copy.textContent='复制原请求标识';
+   copy.onclick=()=>copyText(request,run.requestId,copy,'原请求标识');
+   details.append(budget,request,copy);
    const ledger=document.createElement('p');ledger.textContent=run.contractPath;details.append(ledger);
    for(const stage of member.stages){
     const record=document.createElement('p');record.textContent=`${stage.phase} · ${stage.recordPath}`;
@@ -200,17 +212,45 @@ function canvasListConfirmation(get,api,address){
  const reuseField=find('reuse-field'),reuseChoice=find('reuse-choice'),approvals=find('approvals');
  let current;
  function activeRows(){return current.list.rows.filter(row=>current.selected.has(row.id));}
+ function productionScope(rows,limits,total,policy){
+  const members=rows.map(row=>{
+   const route=row.outputType==='透明PNG'?'透明PNG · 透明优先':row.outputType;
+   return `${row.id} ${row.name}（${route} · 上限 ${limits[row.id]} 次）`;
+  });
+  const stop=policy==='stop-on-first-failure'?'首次制作失败即停':'额度内按原技能处理失败';
+  return `${members.join('、')} · 制作组件 PNG · 本批最多新增生图 ${total} 次 · 范围完成、额度用尽或结果未知即停 · ${stop}`;
+ }
  function refresh(){
   if(!current)return;
   const rows=activeRows(),action=intent.value,production=action==='production',reuse=action==='reuse';
   const {list,choices}=current;
   const match=reuseChoice.value===''?null:choices?.[Number(reuseChoice.value)];
   reuseField.hidden=!reuse;
+  const versions=find('reuse-versions'),assets=find('reuse-assets');
+  versions.hidden=!reuse||!match||!rows.length;
+  assets.replaceChildren();
+  if(!versions.hidden)for(const row of rows){
+   const asset=match.assets.find(value=>value.componentId===row.id);
+   const item=document.createElement('li');
+   item.textContent=`${row.id} ${row.name} · `;
+   if(asset){
+    const version=document.createElement('code');
+    version.textContent=asset.artifactId;
+    const digest=document.createElement('span');
+    digest.textContent=' · SHA-256 '+asset.sha256;
+    item.textContent+='版本 ';
+    item.append(version,digest);
+   }else item.textContent+='缺少合格 PNG，请更换原批次或调整所选成员。';
+   assets.append(item);
+  }
   find('limit-field').hidden=find('stop-field').hidden=!production;
-  scope.textContent=`选定 ${rows.length} 项 · ${rows.map(row=>`${row.id} ${row.name}（${row.outputType}）`).join('、')||'清单无独立制作项'} · ${reviewIntents[action]} · 新增生图 ${production?limit.value||'待填写':0} 次`;
+  const limits=Object.fromEntries(rows.map(row=>[row.id,stop.value==='stop-on-first-failure'?1:row.outputType==='单图'?4:6]));
+  const summary=production?productionScope(rows,limits,limit.value||'待填写',stop.value):
+   `${rows.map(row=>`${row.id} ${row.name}（${row.outputType}）`).join('、')||'清单无独立制作项'} · ${reviewIntents[action]} · 新增生图 0 次`;
+  scope.textContent=`选定 ${rows.length} 项 · ${summary}`;
   submit.textContent=action==='list-only'?'确认并交付清单':'冻结制作范围';
   const supportsProduction=row=>['透明PNG','单图'].includes(row.outputType)&&list.observations.some(value=>value.componentId===row.id);
-  const max=rows.reduce((sum,row)=>sum+(stop.value==='stop-on-first-failure'?1:row.outputType==='单图'?4:6),0);
+  const max=Object.values(limits).reduce((sum,value)=>sum+value,0);
   limit.max=String(max);
   let warning='';
   if((list.rows.length||action!=='list-only')&&!rows.length)warning='请选择本次确认的组件。';
@@ -229,18 +269,12 @@ function canvasListConfirmation(get,api,address){
   input.onchange=()=>{if(input.checked)current.selected.add(row.id);else current.selected.delete(row.id);refresh();};
   label.append(input,copy);card.append(label);
  }
- async function copyText(row,value,button,label='当前聊天指令'){
-  try{await navigator.clipboard.writeText(value);button.textContent='已复制';}
-  catch{
-   const input=document.createElement('input');input.value=value;input.readOnly=true;input.setAttribute('aria-label',label);
-   row.append(input);input.select();
-  }
- }
  function show(source,list,target,onSave){
   root.hidden=!list;
   if(!list){current=null;return;}
   controls.hidden=!onSave;
   scope.hidden=!onSave;
+  if(!onSave)find('reuse-versions').hidden=true;
   const params={...target,sourceVersionId:source.id,componentRevision:list.id};
   const id=new URLSearchParams(params).toString();
   if(current?.id!==id){
@@ -254,7 +288,10 @@ function canvasListConfirmation(get,api,address){
   for(const approval of list.approvals.toReversed()){
    const row=document.createElement('p');
    const names=approval.componentIds.map((id,index)=>`${id} ${approval.componentNames[index]}`).join('、');
-   row.textContent=`已确认 · ${source.name} · 清单第 ${approval.listVersion} 版 · ${names||'空差异清单'} · ${reviewIntents[approval.intent]} · 新增生图 ${approval.callLimit} 次`;
+   const summary=approval.intent==='production'&&approval.members&&approval.componentCallLimits?
+    productionScope(approval.members.map(member=>member.row),approval.componentCallLimits,approval.callLimit,approval.attemptPolicy):
+    `${names||'空差异清单'} · ${reviewIntents[approval.intent]} · 新增生图 ${approval.callLimit} 次`;
+   row.textContent=`已确认 · ${source.name} · 清单第 ${approval.listVersion} 版 · ${summary}`;
    if(!source.removed&&!list.archived&&!list.fileIssue&&approval.intent!=='list-only'){
     const button=document.createElement('button');button.type='button';button.textContent='复制继续指令';
     button.onclick=()=>{
@@ -312,7 +349,7 @@ function canvasListConfirmation(get,api,address){
   };
   refresh();
  }
- return {show,checkbox,copyText};
+ return {show,checkbox};
 }
 
 function observationEditor(get){
@@ -597,7 +634,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    for(const [id,value,label] of [['copy-sha',source.sha256,'图片摘要'],['copy-list-sha',list?.listSha256,'清单摘要']]){
     const button=get('canvas-observation-'+id);
     button.hidden=!value;button.textContent='复制'+label;
-    button.onclick=()=>{fallback.replaceChildren();return confirmation.copyText(fallback,value,button,label);};
+    button.onclick=()=>{fallback.replaceChildren();return copyText(fallback,value,button,label);};
    }
   }
   startAnalysis.hidden=analyze.hidden=!source||!!source.removed||!!list?.fileIssue;
@@ -610,7 +647,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    cancelAnalysis();
    copyStatus.textContent='请将指令提交到聊天，收到清单后可在这里核对。';
    setAddress({componentSource:source.id,componentRevision:list?.id,componentId:query().get('componentId')});
-   return confirmation.copyText(copyStatus,`@叠境 识别此图版的组件，并将清单登记到本工程页。工程画布 ${address.href}`,analyze);
+   return copyText(copyStatus,`@叠境 识别此图版的组件，并将清单登记到本工程页。工程画布 ${address.href}`,analyze);
   };
   if(!source)status.textContent=sources.length?'请选择用于组件分析的图片版本。':'当前界面暂无可观察图片。';
   else if(source.removed)status.textContent=list?`图版已删除 · 只读查看历史清单第 ${list.version} 版和制作记录`:'图版已删除 · 当前没有登记的组件清单';

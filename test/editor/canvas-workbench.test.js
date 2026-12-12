@@ -281,3 +281,36 @@ test('候选采用通知缺少保存状态时保留现有标记，明确布尔�
  await page.click(`#adopt-${candidate.id}`);assert.equal(service.current(project.id).pages[0].instances[0].content,'候选采用的文案');assert.equal($('#save-state').textContent,'有未保存的修改');
  await page.poll();assert.equal($('#save-state').textContent,'已保存');
 });
+
+test('工程分层切换界面前可保留草稿、继续应用或保存后切换，标题及反馈标明原目标',async t=>{
+ const {page,project,service}=await fixture(t,{multiplePages:true}),{$}=page;
+ const [first,second]=project.pages;
+ await page.click('#canvas-edit-toggle');
+ await page.click('.instance');
+ const form=$('#text-form'),input=form.elements.content;
+ input.value='保留的文字';form.oninput({target:input});
+ const go=async target=>{await $('#page-list').children.find(row=>row.dataset.pageId===target.id).onclick();await page.idle();};
+ const prompt=$('#project-layer-close-confirm');
+ await go(second);
+ assert.equal(prompt.open,true);
+ assert.match($('#project-layer-close-message').textContent,/草稿/);
+ assert.equal($('#project-layer-close-save').hidden,true);
+ await page.click('#project-layer-close-return');
+ assert.ok($('#project-layer-editor-title').textContent.includes(second.name));
+ await go(first);
+ assert.equal(input.value,'保留的文字');
+ await form.onsubmit({target:form,preventDefault(){}});await page.idle();
+ await go(second);
+ assert.equal(prompt.open,true);
+ await page.click('#project-layer-close-keep');
+ assert.ok($('#project-layer-editor-title').textContent.includes(first.name));
+ assert.equal(input.value,'保留的文字');
+ await go(second);
+ await page.click('#project-layer-close-save');
+ assert.ok($('#project-layer-editor-title').textContent.includes(second.name));
+ assert.ok($('#notice').textContent.includes(first.name));
+ assert.equal($('#project-layer-editor').open,true);
+ const saved=await service.open(project.id);
+ assert.equal(saved.pages[0].instances[0].content,'保留的文字');
+ assert.deepEqual(saved.pages[1].instances,[]);
+});

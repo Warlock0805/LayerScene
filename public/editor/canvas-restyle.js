@@ -24,10 +24,10 @@ export function initCanvasRestyleCandidates({root,api,getTarget,acceptProject,on
  function render(){
   const target=getTarget();
   if(!target){root.hidden=true;return;}
-  root.hidden=false;
   const {project,page}=target,key=`${project.id}:${page.id}`,state=visualPageState(project,page.id);
   const requests=(state.canvasRestyleRequests??[]).filter(request=>request.pageId===page.id);
   const candidates=state.candidates.filter(candidate=>!isVisualCandidateRemoved(project,page,candidate.id));
+  root.hidden=!requests.length&&!candidates.some(candidate=>candidate.skill);
   if(key!==scope){scope=key;root.open=!!requests.length;feedback.textContent='';fingerprint='';}
   const signature=JSON.stringify([state.selection?.candidateId,requests,candidates]);
   if(signature===fingerprint)return;

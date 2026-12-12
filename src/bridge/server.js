@@ -118,8 +118,8 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
     if(trackedArchiveWait(record)&&record.responseWait?.status==='waiting'&&Date.now()>=Date.parse(record.responseWait.expiresAt))
       return expireResponseWait(record);
   }
-  function startVisualWait(record,phase,ms){
-    record.responseWait={...record.responseWait,phase,status:'waiting',expiresAt:new Date(Date.now()+ms).toISOString()};
+  function startVisualWait(record,phase,ms,startedAt=Date.now()){
+    record.responseWait={...record.responseWait,phase,status:'waiting',expiresAt:new Date(startedAt+ms).toISOString()};
     scheduleResponseWait(record);
   }
   function finish(r, status, patch = {}) {
@@ -160,7 +160,7 @@ export function createBridge({ threadId, resolveTarget, transport, timeoutMs = 1
       if(record.context?.kind==='visual-draft'){
         if(!record.responseWait?.phase){
           record.responseWait={...record.responseWait,acknowledgedAt:record.execution.startedAt,evidence:'authenticated-execution-start'};
-          startVisualWait(record,'visual-dispatch',timeoutMs);
+          startVisualWait(record,'visual-dispatch',timeoutMs,Date.parse(record.execution.startedAt));
         }
       }else{
         clearResponseTimer(record);

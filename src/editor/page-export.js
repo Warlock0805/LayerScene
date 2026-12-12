@@ -93,7 +93,7 @@ export async function preparePageExport(service,id,input){
   if(prior.status==='prepared')return prior.snapshot;
  }
  const project=clone(service.current(id)),page=service.pageFor(project,input.pageId);
- if(input.revision!==project.revision)throw service.editError('工程版本已变化，请刷新当前页面后重新导出。',409);
+ if(input.revision!==project.revision)throw service.editError('工程版本已变化，请重新核对页面后导出。',409);
  let existingAssets;
  if(input.existingAssets!==undefined){
   const {operationId,batchId,scopeDigest}=input.existingAssets??{};

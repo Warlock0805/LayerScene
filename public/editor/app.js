@@ -1302,7 +1302,7 @@ async function pollPlanningProgress(){
   setTimeout(pollPlanningProgress,active||editing||canvasTaskRead?.active||recheckCanvas?1500:2400);
  }
 }
-setTimeout(pollPlanningProgress,2400);
+setTimeout(pollPlanningProgress,1500);
 $('#page-sort').onchange=()=>{
   if(!project)return;
   const mode=$('#page-sort').value==='name'?'name':'created';localStorage.setItem(`layerscene-page-sort-${project.id}`,mode);renderNavigation();projectScreenReview.refreshFilter();

@@ -57,7 +57,7 @@ async function setup(t){
   await mkdir(dir,{recursive:true});await writeFile(join(dir,deliveryId+'.json'),JSON.stringify(record));
   return deliveryId;
  }
- return {base,projectId,pageId,route,referenceId,png,address,browser,receipt,call,upload,size};
+ return {server,base,projectId,pageId,route,referenceId,png,address,browser,receipt,call,upload,size};
 }
 
 const by=id=>'document.getElementById("'+id+'")';
@@ -83,7 +83,11 @@ async function interact(edge,id){
 }
 
 test('多界面工程冷开与重开可选中、平移并展开详情，空闲期间轻量核对变化',perf,async t=>{
- const {base,pageId,route,referenceId,address,browser,receipt,call,upload,size}=await setup(t);
+ const {server,base,pageId,route,referenceId,address,browser,receipt,call,upload,size}=await setup(t);
+ let hits=0;
+ server.on('request',(req,res)=>{
+  if(req.url.endsWith('.js'))res.once('finish',()=>{if(res.statusCode===304)hits++;});
+ });
  for(let i=2;i<=24;i++){
   const {pages}=await call(base+'/pages',{operationId:randomUUID(),name:'界面'+i,...size});
   await upload(pages.at(-1).id,i,solidPng(size.width,size.height,i+50));
@@ -99,6 +103,7 @@ test('多界面工程冷开与重开可选中、平移并展开详情，空闲�
  for(let round=0;round<2;round++){
   for(const cold of [true,false]){
    if(cold)await edge.call('Network.clearBrowserCache');
+   hits=0;
    const url=address+'&canvas='+randomUUID();
    await edge.call('Page.navigate',{url});
    await edge.wait('location.href==='+JSON.stringify(url));
@@ -110,13 +115,16 @@ test('多界面工程冷开与重开可选中、平移并展开详情，空闲�
     const resources=performance.getEntriesByType('resource');
     const idle=resources.filter(e=>e.startTime>=${start}&&e.startTime<${start+5000}&&new URL(e.name).pathname.startsWith('/api/'));
     const scripts=resources.filter(e=>e.name.endsWith('.js'));
-    return {scripts:scripts.length,cached:scripts.filter(e=>e.transferSize<=300&&e.encodedBodySize>0).length,idle:idle.length,
+    return {scripts:scripts.length,cached:scripts.filter(e=>!e.transferSize).length,idle:idle.length,
      idleMs:Math.round(idle.reduce((sum,e)=>sum+e.duration,0)),reads:idle.map(e=>new URL(e.name).pathname.split('/').at(-1))};
    })()`);
-   timings.push({round,cold,ready,...data});t.diagnostic(JSON.stringify(timings.at(-1)));
+   timings.push({round,cold,ready,hits,...data});t.diagnostic(JSON.stringify(timings.at(-1)));
   }
  }
- for(const timing of timings)assert.ok(timing.idle<=3,'空闲 5 秒最多三次请求');
+ for(const timing of timings){
+  assert.ok(timing.idle>0&&timing.idle<=3,'空闲 5 秒应持续检查且最多三次请求');
+  if(!timing.cold)assert.ok(timing.hits+timing.cached>0,'重开时命中脚本缓存');
+ }
 });
 
 test('从工程任务按需加载组件批次，网络恢复后可重试并返回原图版',perf,async t=>{

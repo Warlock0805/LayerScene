@@ -45,9 +45,9 @@ test('宽窄窗口从分支展开完整标识并复制，定位来源后返回�
  const {attempts}=await call(edits+'/'+requestId+'/sync',{attemptId,status:'completed',resultPath});
  const candidate=attempts[0].result.nodeId;
  const by=id=>'document.getElementById("image-version-'+id+'")';
- async function press(id){
+ async function press(id,prefix='image-version-'){
   const point=await edge.evaluate(`(()=>{
-   const el=${by(id)};
+   const el=document.getElementById('${prefix+id}');
    el.scrollIntoView({block:'center'});
    const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
    const hit=document.elementFromPoint(x,y);
@@ -97,5 +97,35 @@ test('宽窄窗口从分支展开完整标识并复制，定位来源后返回�
   assert.equal(await edge.evaluate(`${by('detail')}.scrollWidth<=${by('detail')}.clientWidth`),true);
   await press('detail-close');
   assert.equal(await edge.evaluate(`${by('detail')}.hidden`),true);
+
+  const version=id=>press(id,'canvas-version-');
+  const escape=async()=>{
+   const key={key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27};
+   for(const type of ['rawKeyDown','keyUp'])await edge.call('Input.dispatchKeyEvent',{type,...key});
+  };
+  await version('more');
+  await edge.wait("document.getElementById('canvas-version-history').getClientRects().length");
+  assert.equal(await edge.evaluate(`(()=>{
+   const bounds=document.getElementById('canvas-version-list').getBoundingClientRect();
+   return bounds.width===innerWidth&&bounds.height===innerHeight;
+  })()`),true);
+  await version('history');
+  await edge.wait(`document.getElementById('canvas-version-pick-${candidate}')?.getClientRects().length`);
+  await version('pick-'+candidate);
+  await version('review-history');
+  await edge.wait(`document.getElementById('project-screen-review-note-${candidate}')&&
+   [...document.querySelectorAll('#project-screen-review img')].every(image=>image.naturalWidth===160)`);
+  await escape();
+  await edge.wait("document.activeElement.id==='canvas-version-review-history'");
+  assert.equal(await edge.evaluate("document.querySelector('#canvas-version-list [aria-current=true]').id"),'canvas-version-pick-'+candidate);
+  await escape();
+  await edge.wait("document.activeElement.id==='canvas-version-more'");
+  assert.equal(await edge.evaluate(`${by('nodes')}.style.transform`),view);
+  await version('more');
+  await edge.wait("document.getElementById('canvas-version-restoration').getClientRects().length");
+  await version('restoration');
+  await edge.wait("document.querySelector('#canvas-version-image img')?.naturalWidth===160");
+  await version('locate-node');
+  await edge.wait(`${by('node-'+node.id)}.getAttribute('aria-pressed')==='true'&&!${by('detail')}.hidden`);
  }
 });

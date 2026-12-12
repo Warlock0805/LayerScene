@@ -105,8 +105,18 @@ test('分层稿和整图候选移除后按顺序撤销重做，分支及冻结�
   await editor.click('#image-version-delete');
   await editor.waitFor(()=>!editor.$(card(node.id)));
  }
+ await editor.click('#canvas-version-more');
+ assert.equal(editor.$('#canvas-version-history').hidden,true);
+ await editor.click('#canvas-version-list-close');
  await undo.onclick();
  await editor.waitFor(()=>editor.$(card(candidate.id)));
+ await editor.click('#canvas-version-more');
+ await editor.waitFor(()=>!editor.$('#canvas-version-history').hidden);
+ await editor.click('#canvas-version-history');
+ await editor.click('#canvas-version-pick-'+candidate.id);
+ assert.deepEqual(await f.ok(editor.$('#canvas-version-image').querySelector('img').src),await f.ok(candidate.preview.url));
+ await editor.click('#canvas-version-locate-node');
+ assert.equal(editor.$(card(candidate.id)).getAttribute('aria-pressed'),'true');
  await undo.onclick();
  await editor.waitFor(()=>editor.$(card(layered.id)));
  const graph=await f.ok(f.route);
@@ -513,6 +523,18 @@ test('普通保存及另存保留历次交付，恢复副本可查看两版原�
  assert.deepEqual(f.opened,[original.art.directory,original.program.directory]);
  await editor.click('#project-delivery-close');
  assert.equal(editor.document.activeElement.id,'canvas-delivery-receipts');
+ const originalEntry='#canvas-version-pick-'+original.deliveryId;
+ assert.ok(editor.$(originalEntry),'可按正式交付记录选择旧定稿');
+ await editor.click(originalEntry);
+ assert.match(editor.$('#canvas-version-image').querySelector('img').src,new RegExp(original.pages[0].confirmationId));
+ await editor.click('#canvas-delivery-receipts');
+ const selectedReceipts=editor.$('#project-delivery-result').children;
+ assert.equal(selectedReceipts.length,1);
+ assert.match(selectedReceipts[0].children[0].textContent,new RegExp(original.deliveryId));
+ await editor.click('#project-delivery-close');
+ assert.equal(editor.$(originalEntry).getAttribute('aria-current'),'true');
+ await editor.click('#canvas-version-locate-node');
+ assert.equal(editor.$('#image-version-node-'+node.id).getAttribute('aria-pressed'),'true');
  const old=await f.ok(delivery+'/receipts/'+original.deliveryId);
  assert.deepEqual(old.pages,original.pages);
  for(const key of ['art','program'])assert.equal(old[key].sha256,original[key].sha256);

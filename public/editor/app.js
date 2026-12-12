@@ -186,8 +186,11 @@ const canvasStepTrigger=()=>!canvasCurrentAction.hidden?canvasCurrentAction:
  !canvasDeliveryActions.hidden?canvasDeliveryAction:!canvasAdaptationRecheck.hidden?canvasAdaptationRecheck:canvasVersionMore;
 function currentDeliveryPreview(page){
  const scope=projectDeliveryState?.key===deliveryContextKey(project,page)?projectDeliveryState.formalPage:null;
- if(!scope)return null;
- return {id:scope.confirmationId,versionId:scope.versionId,confirmationId:scope.confirmationId,
+ return scope?deliveryVersion(page,scope):null;
+}
+function deliveryVersion(page,scope){
+ return {id:scope.deliveryId,versionId:scope.versionId,confirmationId:scope.confirmationId,
+  status:scope.archived?'归档定稿':'交付定稿',name:new Date(scope.createdAt).toLocaleString('zh-CN'),
   label:scope.confirmationId.slice(0,8),
   imageUrl:base()+'/pages/'+page.id+'/restoration/versions/'+scope.versionId+'/adaptation/'+scope.confirmationId+'/design.png'};
 }
@@ -206,7 +209,6 @@ function refreshProjectDelivery(force=false,poll=false){
  },{force,poll});
 }
 canvasAdaptationRecheck.onclick=event=>projectAdaptationButton.onclick(event);
-canvasDeliveryReceipts.onclick=()=>projectDelivery.open({receipt:true,origin:canvasDeliveryReceipts});
 canvasDeliveryAction.onclick=()=>projectDelivery.open({origin:canvasDeliveryAction});
 function closeProjectAdaptation(restoreFocus=false){
  if(!projectAdaptation.open)return;
@@ -1550,7 +1552,7 @@ async function renderCanvasVersions(page){
  catch(error){graphError=error.message;}
  if(canvasVersionSelection!==selection||revision!==project.revision)return;
  const originals=graph?.nodes.filter(node=>node.kind==='original')??[];
- const original=originals.find(node=>node.id===selection.originalId)??originals.find(node=>node.id===graph.currentOriginalId);
+ const original=originals.find(node=>node.id===selection.originalId)??originals.find(node=>node.id===graph.currentOriginalId)??originals[0];
  const graphLayer=adoption?.kind==='layered'?adoption:null;
  const layers=(graph?.nodes??[]).filter(node=>node.kind==='layered').map(node=>({
   id:node.versionId,nodeId:node.id,versionId:node.versionId,name:node.name,layoutUrl:node.preview.layoutUrl,layoutKey:node.legacyLayoutKey,
@@ -1562,20 +1564,23 @@ async function renderCanvasVersions(page){
  const layer=layers.find(item=>item.id===selection.layerId)??layers.find(item=>item.id===graphLayer?.versionId)??
   layers.find(item=>item.layoutKey&&item.layoutKey===page.canvasLayoutVersions?.current)??layers[0];
  const graphWhole=adoption&&!graphLayer&&(showImageVersions||adopted?.id!==adoption.versionId)?adoption:null;
- const receipts=projectDeliveryState?.key===deliveryContextKey(project,page)&&projectDeliveryState.receipts;
+ const delivery=projectDeliveryState?.key===deliveryContextKey(project,page)?projectDeliveryState:null;
+ const receipts=delivery?.receipts,deliveries=(delivery?.formalPages??[]).map(scope=>deliveryVersion(page,scope));
+ const selectedDelivery=deliveries.find(item=>item.id===selection.deliveryId);
+ const final=selectedDelivery??deliveryPreview??deliveries[0];
  const candidates=projectScreenReview.page(page.id)?.candidates??[];
  const adoptedId=graphWhole?.versionId??adopted?.id;
  const history=candidates.filter(candidate=>candidate.pendingReview||candidate.id===selection.candidateId||
   !selection.pendingOnly&&candidate.id!==adoptedId)
   .sort((a,b)=>String(b.createdAt??'').localeCompare(a.createdAt??'')||a.id.localeCompare(b.id));
- const available={original:original??source??originals[0],adopted:graphWhole??adopted,history:history.length,restoration:layer??restoration,
-  delivery:deliveryPreview??receipts};
+ const available={original:original??source,adopted:graphWhole??adopted,history:history.length,restoration:layer??restoration,
+  delivery:final??receipts};
  if(!available[selection.tab])selection.tab=Object.keys(available).find(key=>available[key]);
  const {tab}=selection,candidate=tab==='history'?(history.find(item=>item.id===selection.candidateId)??history[0]):null;
  if(candidate)selection.candidateId=candidate.id;
  const target=tab==='restoration'?layer:tab==='adopted'?graphWhole:null;
- const item={restoration:layer,original:original?{id:original.id,imageUrl:original.preview.url}:source,adopted,history:candidate,delivery:deliveryPreview}[tab];
- const key=JSON.stringify([project.revision,tab,selection.pendingOnly,candidate?.id,adoption?.versionId,item?.id,item?.imageUrl,receipts,graphError,
+ const item={restoration:layer,original:original?{id:original.id,imageUrl:original.preview.url}:source,adopted,history:candidate,delivery:final}[tab];
+ const key=JSON.stringify([project.revision,tab,selection.pendingOnly,candidate?.id,adoption?.versionId,item?.id,item?.imageUrl,receipts,graphError,selection.deliveryId,deliveries.map(item=>item.id),
   Object.values(available).map(Boolean),history.map(item=>[item.id,item.pendingReview,item.status])]);
  if(key===selection.key)return;
  selection.key=key;
@@ -1588,17 +1593,19 @@ async function renderCanvasVersions(page){
   button.onclick=()=>{selection.tab=id;if(id!=='history')selection.pendingOnly=false;return renderCanvasVersions(currentPage());};
  }
  const list=$('#canvas-version-list-items');
- const versions=tab==='history'?history:tab==='original'?originals:tab==='restoration'?layers:[];
+ const versions={history,original:originals,restoration:layers,delivery:deliveries}[tab]??[];
  list.hidden=!versions.length;
  list.setAttribute('aria-label',canvasVersionTabs[tab]??'版本');
  list.replaceChildren(...versions.map(version=>{
   const row=document.createElement('li'),button=document.createElement('button');
   button.type='button';button.id='canvas-version-pick-'+version.id;
-  button.textContent=tab!=='history'?[version.status,version.name,version.id.slice(0,8)].join(' · '):[screenVersionName(version),version.createdAt?new Date(version.createdAt).toLocaleString('zh-CN'):'时间未登记',
+  button.textContent=tab!=='history'?[version.status,version.name,version.id.slice(0,8)].join(' · '):
+   [screenVersionName(version),version.createdAt?new Date(version.createdAt).toLocaleString('zh-CN'):'时间未登记',
    version.id===adoptedId?'已采用':version.pendingReview?'待审核':version.repair||version.status==='needs_repair'?'需返修':null].filter(Boolean).join(' · ');
   button.setAttribute('aria-current',String(version.id===item?.id));
   button.onclick=async()=>{
-   if(tab==='restoration')selection.layerId=version.id;
+   if(tab==='delivery')selection.deliveryId=version.id;
+   else if(tab==='restoration')selection.layerId=version.id;
    else if(tab==='original')selection.originalId=version.id;
    else selection.candidateId=version.id;
    await renderCanvasVersions(currentPage());
@@ -1612,6 +1619,8 @@ async function renderCanvasVersions(page){
  review.textContent=audited?.pendingReview?'审核候选图':'审核历史';
  review.onclick=review.hidden?null:()=>projectScreenReview.openCandidate(audited,review);
  canvasDeliveryReceipts.hidden=tab!=='delivery'||!receipts;
+ canvasDeliveryReceipts.textContent=selectedDelivery?'查看本次交付回执':'查看交付回执';
+ canvasDeliveryReceipts.onclick=()=>projectDelivery.open({receipt:true,origin:canvasDeliveryReceipts,deliveryId:selectedDelivery?.id});
  show.hidden=true;show.onclick=null;
  const record=$('#canvas-version-record');
  record.hidden=true;record.open=false;

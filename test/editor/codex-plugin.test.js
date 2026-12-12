@@ -2209,6 +2209,16 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  assert.equal(coldProject.revision,exported.revision);
  assert.deepEqual(coldProject.pages.find(p=>p.id===pageId),persisted.pages.find(p=>p.id===pageId));
  assert.equal(coldProject.pages.find(p=>p.id===pageId).instances.find(l=>l.content==='金币 +100').role,'value');
+ const archive=JSON.parse(await readFile(join(exported.directory,'project.layerscene.json'),'utf8'));
+ const {project:copy}=await service.importProject({archive});
+ assert.notEqual(copy.id,id);
+ const reward=project=>project.pages.find(page=>page.id===pageId).instances.find(layer=>layer.role==='value');
+ assert.equal(reward(copy).content,'金币 +100');
+ await service.updateText(copy.id,reward(copy).id,{content:'金币 +200'},pageId);
+ await service.save(copy.id);
+ const reopenedCopy=await new ProjectService(root).open(copy.id);
+ assert.equal(reward(reopenedCopy).content,'金币 +200');
+ assert.equal(reward(service.current(id)).content,'金币 +100');
  assert.equal(envelopes.length,3,'只派发原设计、装配和整屏审核，无图片制作请求');
 });
 

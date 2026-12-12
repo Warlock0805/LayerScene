@@ -405,6 +405,13 @@ test('原界面可查看失败和正式候选，跨界面迟到与重复回写�
  assert.match(view.$('#canvas-restyle-feedback').textContent,/已采用/);
  const reopened=await openEditorPage({origin:canvas.href});t.after(()=>reopened.dispose());
  assert.match(reopened.$(`#canvas-restyle-select-${next.id}`).textContent,/已采用/);
+ const reviewUrl=new URL(canvas);reviewUrl.searchParams.set('screenReview','1');
+ const review=await openEditorPage({origin:reviewUrl.href});t.after(()=>review.dispose());
+ await review.waitFor(()=>review.$('#project-screen-review-analysis-'+target.pageId),'历史链接定位原采用界面');
+ assert.equal(review.$('#project-screen-review').open,true);
+ await review.click('#project-screen-review-close');
+ assert.equal(review.location.searchParams.get('pageId'),target.pageId);
+ assert.match(review.$(`#canvas-restyle-select-${next.id}`).textContent,/已采用/);
  assert.equal((await f.call('/api/canvas/restyle/adopt',{...target,candidateId:old.id,expectedSelectionId:old.id})).status,409);
 });
 

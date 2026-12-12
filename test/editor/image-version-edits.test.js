@@ -280,6 +280,33 @@ test('底图像素解码前无法登记改图，解码失败后可重新打开',
 });
 
 
+test('切换工程期间任务中心隔离原工程记录，返回可恢复原进度',async t=>{
+ const f=await fixture(t),{projectId}=f.target,{requestId}=f.request;
+ await f.ok(f.route,f.request);
+ const other=await f.ok('/api/projects',{name:'独立商店',width:30,height:20});
+ const editor=await openEditorPage({origin:f.origin,projectId});
+ t.after(()=>editor.dispose());
+ const original=()=>editor.$('#task-recovery-open-'+requestId);
+ const switchTo=async name=>{
+  await editor.returnToProjects();
+  const row=await editor.waitFor(()=>editor.$('#projects').children.find(row=>row.children[0].textContent===name),name);
+  await row.querySelector('button').onclick();
+  await editor.idle();
+ };
+ await editor.click('#task-recovery-button');
+ assert.ok(original());
+ await switchTo(other.name);
+ const delayed=editor.delayNextResponse({path:'/api/projects/'+other.id+'/task-recovery',method:'GET'});
+ const opening=editor.click('#task-recovery-button');
+ await delayed.arrived;
+ try{assert.equal(!!original(),false);}finally{delayed.release();await opening;}
+ assert.equal(!!original(),false);
+ await switchTo('奖励弹窗');
+ await editor.click('#task-recovery-button');
+ assert.ok(original());
+ assert.match(editor.$('#task-recovery-list').querySelectorAll('p').map(row=>row.textContent).join(' '),/已登记/);
+});
+
 test('节点任务与工程任务沿同一改图原请求核对进度和消耗，返回保留选择',async t=>{
  const f=await fixture(t),{projectId,nodeId}=f.target,{requestId}=f.request;
  await f.ok(f.route,f.request);

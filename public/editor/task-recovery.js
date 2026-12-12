@@ -174,6 +174,7 @@ export function initTaskRecovery({root,editUrl,getProject,getPage,api,onBack,onT
   records=value;recordsProjectId=id;
   const project=getProject(),currentPage=getPage?.()??project.pages[0],pageId=currentPage?.id;
   showDirection(value,id,pageId);
+  direction.hidden=false;
   const importBatches=value.imageImports??[];
   const reuseRecords=value.reuseRecords??[];
   const batchChoices=new Map(importBatches.map(batch=>[batch.id,`导入 · ${batch.items[0]?.name??batch.id} · ${new Date(batch.createdAt).toLocaleString()}`]));
@@ -325,6 +326,12 @@ export function initTaskRecovery({root,editUrl,getProject,getPage,api,onBack,onT
   }
  }
  return {async open(options={}){
+  if(recordsProjectId!==getProject().id){
+   rememberDirection();directionKey=null;direction.hidden=true;
+   records=null;recordsProjectId=null;
+   list.replaceChildren();summaries.replaceChildren();imports.replaceChildren();
+   batchSelect.replaceChildren();batchSelect.value='';
+  }
   root.hidden=false;busy=false;
   initialBatch=options.batchId;
   root.querySelector('#task-recovery-back').textContent=options.returnTo?'返回批量任务':'返回画布';

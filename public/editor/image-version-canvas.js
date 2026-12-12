@@ -132,7 +132,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
  let owner=null,graph=null,selectedId=null,detailOpen=false,request=0,position=null;
  let view={...imageVersionDefaultView},revealed=new Set();
  let cards=new Map(),branches=new Map(),previewButtons=new Map(),positions=new Map(),edges=new Map(),drag=null;
- const detailDisclosures=new Map();
+ const detailDisclosures=new Map(),sourceTrail=[];
  let detailScope=null;
  const suppressClick=new Set();
  const queuedLayouts=[];
@@ -305,10 +305,14 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
    target.focus({preventScroll:true});
   }
   function currentFocusTarget(){return focus?.isConnected?focus:focus?.id?document.getElementById(focus.id):null;}
-  function disclosure(key,create){
+  function disclosure(key,create,revision){
    const identity=nextScope+':'+key;
-   if(!detailDisclosures.has(identity))detailDisclosures.set(identity,create());
-   return detailDisclosures.get(identity);
+   const previous=detailDisclosures.get(identity);
+   if(previous&&previous.revision===revision)return previous.element;
+   const element=create();
+   if(previous?.element.open)element.open=true;
+   detailDisclosures.set(identity,{element,revision});
+   return element;
   }
   details.hidden=!node||!detailOpen;
   details.replaceChildren();
@@ -349,7 +353,21 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
    readablePreviews.set(key,Promise.resolve(true));
   }
   showSize();
-  details.append(heading,image,available,size);
+  details.append(heading);
+  const previous=sourceTrail.at(-1);
+  if(previous?.sourceId===node.id&&graph.nodes.some(item=>item.id===previous.viewport.selectedId)){
+   const back=imageVersionElement('button',null,'返回原分支');
+   back.type='button';back.id='image-version-return-branch';
+   back.onclick=()=>{
+    sourceTrail.pop();
+    restoreViewport(previous.viewport);
+    if(!selectedId)locateVersion(previous.viewport.selectedId,{openDetail:true});
+    details.scrollTop=previous.scrollTop;
+    details.querySelector('#image-version-locate-source')?.focus({preventScroll:true});
+   };
+   details.append(back);
+  }
+  details.append(image,available,size);
   const layoutUrl=node.kind==='layered'?node.preview.layoutUrl:null;
   let layoutRequest;
   const readLayout=()=>layoutRequest??=api(layoutUrl);
@@ -372,12 +390,17 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
     const locate=imageVersionElement('button',null,'定位来源');
     locate.id='image-version-locate-source';
     locate.type='button';
-    locate.onclick=()=>locateVersion(parent.id,{openDetail:true});
+    locate.onclick=()=>{
+     sourceTrail.push({sourceId:parent.id,viewport:captureViewport(),scrollTop:details.scrollTop});
+     locateVersion(parent.id,{openDetail:true});
+    };
     source.append(locate);
    }
    records.append(source);
    if(node.parent)records.append(disclosure('source:'+node.parent.versionId,()=>sourceVersionDisclosure(node,parent)));
   }
+  const adoptedVersion=graph.adoptedNodeId===node.id?graph.adoptedVersionId:null;
+  records.append(disclosure('version',()=>versionDisclosure(node,adoptedVersion),adoptedVersion));
   const isCurrent=()=>actionContainer.isConnected&&!details.hidden&&selectedId===node.id;
   const context={node,graph,projectId:owner.projectId,pageId:owner.pageId,container:actionContainer,
    pictureActions,editor,records,layout,refresh,select,isCurrent,disclosure,restoreFocus,
@@ -387,6 +410,52 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
   recordPanel.hidden=!records.childElementCount;
   restoreFocus(currentFocusTarget());
   details.scrollTop=scrollTop;
+ }
+
+ function versionDisclosure(node,adoptedVersion){
+  const section=imageVersionElement('div','image-version-metadata');
+  const toggle=imageVersionElement('button');
+  toggle.id='image-version-version-toggle';toggle.type='button';
+  const content=imageVersionElement('div');
+  content.id='image-version-version-info';
+  function field(key,label,value){
+   if(!value)return;
+   const row=imageVersionElement('p',null,label+' · '+value+' ');
+   const copy=imageVersionElement('button',null,'复制'+label);
+   copy.type='button';copy.id='image-version-copy-'+key;
+   copy.onclick=async()=>{
+    try{await navigator.clipboard.writeText(value);copy.textContent='已复制';}
+    catch{
+     const input=row.querySelector('input')??imageVersionElement('input');
+     input.readOnly=true;input.value=value;input.setAttribute('aria-label',label);
+     row.append(input);input.select();copy.textContent='请手动复制';
+    }
+   };
+   row.append(copy);content.append(row);
+  }
+  field('node','节点标识',node.id);
+  field('version','当前版次',node.versionId);
+  if(adoptedVersion!==node.versionId)field('adopted','采用版次',adoptedVersion);
+  field('source','来源版次',node.parent?.versionId);
+  field('source-hash','来源 SHA-256',node.parent?.sha256);
+  field('request','原请求',node.imageVersionEdit?.requestId);
+  field('hash','图片 SHA-256',node.preview.sha256);
+  const feedback=imageVersionElement('p');
+  feedback.setAttribute('role','status');
+  const target={projectId:owner.projectId,pageId:owner.pageId,nodeId:node.id,versionId:node.versionId};
+  bindImageVersionDisclosure(toggle,content,'版次与摘要',async()=>{
+   if(node.preview.sha256||content.querySelector('#image-version-copy-hash'))return;
+   feedback.textContent='正在核对图片摘要…';
+   try{
+    const preview=await loadImageVersionPreview(api,target,node);
+    if(!preview.sha256)throw new Error('缺少图片摘要。');
+    field('hash','图片 SHA-256',preview.sha256);
+    feedback.textContent='';
+   }catch(error){feedback.textContent='图片摘要待核对。'+error.message;}
+  });
+  content.append(feedback);
+  section.append(toggle,content);
+  return section;
  }
 
  function sourceVersionDisclosure(node,parent){
@@ -414,8 +483,8 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
     feedback.textContent='';
    }catch(error){feedback.textContent='无法读取来源版次。'+error.message;}
   });
-  content.append(feedback,preview);
-  section.append(label,open,content);
+  content.append(label,feedback,preview);
+  section.append(open,content);
   return section;
  }
 
@@ -432,6 +501,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
    if(!cards.has(nodeId))return false;
   }
   cards.get(selectedId)?.setAttribute('aria-pressed','false');
+  if(sourceTrail.at(-1)?.sourceId!==nodeId)sourceTrail.length=0;
   selectedId=nodeId;
   cards.get(nodeId).setAttribute('aria-pressed','true');
   detailOpen=openDetail;showDetail();remember();
@@ -612,7 +682,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
    }
    const card=imageVersionElement('button','image-version-node');
    card.type='button';card.id='image-version-node-'+node.id;
-   card.dataset.nodeId=node.id;
+   card.dataset.nodeId=node.id;card.title=node.name;
    card.dataset.nodeKind=node.kind;
    card.style.left=x+'px';card.style.top=y+'px';
    card.setAttribute('aria-pressed',String(node.id===selectedId));
@@ -620,12 +690,17 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
    image.loading='lazy';image.alt=node.name;image.draggable=false;
    image.onerror=()=>{image.hidden=true;};
    const name=imageVersionElement('strong','image-version-node-name',node.name);
-   const adoption=graph.adoption;
-   const adoptionLabel=adoption?.nodeId===node.id?
-    (adoption.versionId===node.versionId?' · 已采用':' · 已采用较早保存版'):'';
-   const label=imageVersionElement('span','image-version-node-status',(node.preview.status==='pending'?'预览更新中':node.status)+adoptionLabel);
-   image.loadImageVersion=()=>assignPreview(image,node,{thumbnail:true,onReady:()=>{label.textContent=node.status+adoptionLabel;},missing:()=>{
-    if(node.preview.status==='pending')label.textContent='预览待重试'+adoptionLabel;
+   const type=node.kind==='original'?(graph.currentOriginalId===node.id?'当前原图':'历史原图'):
+    node.kind==='layered'?'分层稿':'整图候选';
+   const adopted=graph.adoption?.nodeId??graph.adoptedNodeId;
+   const version=graph.adoption?.versionId??graph.adoptedVersionId;
+   const adoptionLabel=adopted!==node.id?'':version&&version!==node.versionId?' · 已采用较早保存版':' · 已采用';
+   const status=type+adoptionLabel;
+   const label=imageVersionElement('span','image-version-node-status',status);
+   const pending=node.preview.status==='pending'?imageVersionElement('span','image-version-preview-note','预览更新中'):null;
+   if(pending)card.append(pending);
+   image.loadImageVersion=()=>assignPreview(image,node,{thumbnail:true,onReady:()=>{if(pending)pending.hidden=true;},missing:()=>{
+    if(pending)pending.textContent='预览待重试';
     else image.onerror();
    }});
    card.append(image,name,label);
@@ -750,7 +825,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
    owner={key,projectId:project.id,pageId:page.id,nodeId,routeNodeId:nodeId,editNode,expandNodeDetail,revision:null};
    try{position=JSON.parse(localStorage.getItem(key));}catch{position=null;}
    graph=null;selectedId=null;detailOpen=false;drag=null;
-   readablePreviews.clear();detailDisclosures.clear();detailScope=null;
+   readablePreviews.clear();detailDisclosures.clear();detailScope=null;sourceTrail.length=0;
    view={...imageVersionDefaultView};revealed=new Set();
    cards=new Map();
    surface.replaceChildren();details.hidden=true;empty.hidden=true;

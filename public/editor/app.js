@@ -1810,8 +1810,13 @@ imageVersions.registerNodeAction(({node,graph,projectId,pageId,pictureActions,re
  });
 });
 imageVersions.registerNodeAction(({node,graph,projectId,pageId,pictureActions,isCurrent})=>{
- if(!node.preview.url||!node.preview.sha256||
-  !(node.kind==='candidate'||node.kind==='original'&&graph.adoptedNodeId===node.id))return;
+ if(!node.preview.url||!node.preview.sha256||node.kind==='layered')return;
+ if(node.kind==='original'&&graph.adoptedNodeId!==node.id){
+  const reason=document.createElement('p');
+  reason.id='image-version-style-reason';reason.textContent='采用这张原图后可保存为风格。';
+  pictureActions.append(reason);
+  return;
+ }
  const button=document.createElement('button');
  button.type='button';button.id='image-version-save-style';button.textContent='保存为风格';
  button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls','style-management');

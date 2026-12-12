@@ -318,7 +318,9 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
  };
 
  canvas.registerNodeAction(({node,graph,projectId,pageId,pictureActions,hasReadablePeer,restoreFocus})=>{
-  if(!canCompare(node)||!graph.nodes.some(peer=>peer.id!==node.id&&canCompare(peer)))return;
+  if(!canCompare(node))return;
+  const unavailable=()=>pictureActions.append(comparisonElement('p','image-version-compare-reason','对比需要同一界面下另一张可读取的图版。'));
+  if(!graph.nodes.some(peer=>peer.id!==node.id&&canCompare(peer)))return unavailable();
   const start=comparisonElement('button','image-version-compare-start','对比');
   start.hidden=true;
   start.onclick=()=>{
@@ -332,6 +334,7 @@ export function initImageVersionCompare({canvas,root,api,token,onCloseLink}){
   pictureActions.append(start);
   void hasReadablePeer().then(ready=>{
    start.hidden=!ready;
+   if(!ready)unavailable();
    if(ready&&start.isConnected)restoreFocus?.(start);
    if(returnFocus?.nodeId!==node.id||!start.isConnected)return;
    if(ready&&document.activeElement===returnFocus.fallback)start.focus({preventScroll:true});

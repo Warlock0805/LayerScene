@@ -418,7 +418,7 @@ export function visualPageItems(project){
  return componentPageItems(project).map(item=>{
   const source=pageSourceImage(project,item.pageId),page=project.pages.find(page=>page.id===item.pageId);
   if(!source)return {...item,status:'unavailable'};
-  return {...item,source:{...source,width:page.width,height:page.height},
+  return {...item,businessState:page.businessState,source:{...source,width:page.width,height:page.height},
    ...(source.kind==='reference'?{referenceId:source.id}:{})};
  });
 }

@@ -31,3 +31,5 @@ node --test --test-concurrency=1 --test-name-pattern='宽窄窗口从分支|切�
 ```
 
 真实 Codex 生图派发与消耗按规格单列验收。
+
+2026-12-12 集成复验。`dedbb88b` 在 `test/editor/image-version-edits.test.js` 复验备份副本的节点详情及任务中心。已归档的排队记录显示「历史记录 · 已登记」，保留原请求、历史底图、回执和额度归属，副本继续制作须发起新的确认。

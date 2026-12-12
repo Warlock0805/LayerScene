@@ -24,3 +24,5 @@
 - 另用 `current-session.test.js` 的一键超时重试、已授予生图许可超时、批量本地排队、恢复首稿队列及 `batch-visual-creation.test.js` 的失败与独立审核修订用例，核对未知许可占位、未获许可的重试沿用原批准、仅处理失败项及修订上限。首轮定向 15 项通过，补充次轮错配 1 项通过。合并至 `537d9c47` 后，`node --test --test-concurrency=1 --test-name-pattern="九图" test/editor/current-session.test.js` 复测通过 3 项。
 
 真实 Codex 验收待验证。主代理两轮只读核对 `http://127.0.0.1:4325/` 的 `image-coordination/capacity`，均为上限 2、运行中占用 2、可用 0。按规格记录，原九项已排队、实际提交 0 项。逐项真实返回、消耗和原界面回写仍待取证。
+
+2026-12-12 集成复验。`ef3c4d16` 在临时服务运行 `node --test --test-concurrency=1 --test-name-pattern="九图|批量主聊天直投逐项送达" test/editor/current-session.test.js`，22 项通过。新增首项已签收、服务重启、原失败回执迟到的场景，核对余下八项仍在等待、消耗为零，明确恢复后第二项按原请求派发一次。同一服务内关闭页面仍会在名额释放后自动推进，另核对未知许可、独立重试、暂停和停止。使用受控执行者，真实 Codex 派发、消耗和回写仍待验证。

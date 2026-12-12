@@ -56,3 +56,5 @@ $env:LAYERSCENE_IMAGE_VERSION_PERF='interaction';node --test --test-concurrency=
 $env:LAYERSCENE_IMAGE_VERSION_PERF='history';node --expose-gc --test --test-concurrency=1 --test-name-pattern='撤销后改动另一个图层|4K 多界面|跨过批量导入撤销和重做|批量可恢复删除保存失败|旁支任务返回|折叠分支保留入口|从节点进入固定画幅|节点图层多选编组' test/editor/layers-and-history.test.js test/editor/batch-image-import.test.js test/editor/batch-resource-deletion.test.js test/editor/image-version-edits.test.js test/editor/image-version-canvas.test.js test/editor/image-version-layered.test.js
 $env:npm_lifecycle_event='test:browser'; $env:LAYERSCENE_IMAGE_VERSION_PERF='browser';node --test --test-concurrency=1 --test-name-pattern='节点分层保存后立即单页导出|图版端到端分层保存' test/editor/export-browser.test.js test/editor/image-version-performance.test.js
 ```
+
+2026-12-12 集成复验。`b63af836` 使用 `LAYERSCENE_IMAGE_VERSION_PERF=history` 和 `node --expose-gc --test --test-concurrency=1 --test-name-pattern="换图超出" test/editor/image-version-layered.test.js`。换图后让三张各 4 MiB 的旧 PNG 退出 50 步撤销范围，显式 GC 测得堆减少 15.9 MiB，集成复验减少 16.0 MiB，撤销和重做后保存读回当前 PNG 字节一致。工单 11、19 的宽窄窗口定位与组件观察回归已在 `dedbb88b` 修复并通过隔离 Edge 复验。

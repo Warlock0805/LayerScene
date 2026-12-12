@@ -165,7 +165,8 @@ const projectAdaptationPages=$('#project-adaptation-pages'),projectAdaptationClo
 let adaptationPageId,adaptationLookup,adaptationOrigin,projectDeliveryState;
 const adaptationPage=()=>project?.pages.find(page=>page.id===adaptationPageId);
 const projectDelivery=initProjectDelivery({dialog:$('#project-delivery'),trigger:projectDeliveryButton,request:rawApi,token,
- getProject:()=>project,getPage:currentPage,onDelivered:()=>refreshProjectDelivery(true),canOpen:()=>{
+ getProject:()=>project,getPage:currentPage,onDelivered:()=>refreshProjectDelivery(true),
+ onLocate:pageId=>{closePanel(false);showStylePage(pageId);focusCanvasView();},canOpen:()=>{
   if(pending||dragging||inlineEditor){notice('请先完成当前画布编辑。','error');return false;}
   return !!project;
  }});

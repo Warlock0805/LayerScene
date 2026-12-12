@@ -58,6 +58,58 @@ async function fixture(t){
  return {root,origin,call,ok,graph,base,route:base+'/image-edits',target,png,reference,request};
 }
 
+test('界面删除复核图版整图与局部重绘的原请求，拒绝单删、批删和重做后仍能回写',async t=>{
+ for(const [kind,options] of [['整图改图',{}],['局部重绘',{mode:'region',region:{x:2,y:3,width:9,height:12}}]]){
+  const f=await fixture(t),{projectId,pageId,nodeId}=f.target,base='/api/projects/'+projectId;
+  await f.ok(base+'/pages',{name:'另一页',width:20,height:20,operationId:randomUUID()});
+  const p=await f.ok(base+'/pages',{name:'保留页',width:20,height:20,operationId:randomUUID()});
+  await f.ok(base+'/delete-page',{pageId,revision:p.revision,operationId:randomUUID()});
+  await f.ok(base+'/undo',{});
+  const {requestId}=await f.ok(f.route,{...f.request,...options});
+  const task=f.route+'/'+requestId,attemptId=randomUUID();
+  await f.ok(task+'/begin',{attemptId});
+  const revision=(await f.ok(base+'/open',{onlyIfClosed:true})).revision;
+  for(const [action,body] of [['redo',{}],['delete-page',{pageId,revision,operationId:randomUUID()}]]){
+   const response=await f.call(base+'/'+action,body);
+   assert.equal(response.status,409,action);
+   assert.match(response.value.error,new RegExp(kind+'.*'+requestId));
+  }
+  const preview=await f.ok(base+'/preview-resource-batch',{kind:'page',mode:'delete',resourceIds:[pageId,p.pages[1].id],revision});
+  assert.match(preview.blockers.join(''),new RegExp(kind+'.*'+requestId));
+  assert.equal((await f.ok(task)).status,'running');
+  const resultPath=join(f.root,'回写.png');
+  await writeFile(resultPath,solidPng(30,20,153));
+  const receipt=await f.ok(task+'/sync',{attemptId,status:'completed',resultPath});
+  const child=(await f.graph()).nodes.find(node=>node.id===receipt.attempts.at(-1).result.nodeId);
+  assert.equal(child.parent.nodeId,nodeId);
+  assert.deepEqual((await f.ok(base+'/redo',{})).pages.map(page=>page.id),p.pages.slice(1).map(page=>page.id));
+ }
+});
+
+test('从删除提示打开被冻结的改图原请求，关闭删除窗口后界面仍可编辑',async t=>{
+ const f=await fixture(t),{projectId,pageId}=f.target,base='/api/projects/'+projectId;
+ await f.ok(base+'/pages',{name:'保留页',width:20,height:20,operationId:randomUUID()});
+ const {requestId}=await f.ok(f.route,f.request);
+ const page=await openEditorPage({origin:f.origin+'/?'+new URLSearchParams({projectId,pageId})});
+ t.after(()=>page.dispose());
+ await page.click('#batch-delete-pages');
+ const check=page.$('#batch-delete-item-'+pageId);
+ check.checked=true;check.onchange();
+ await page.click('#batch-delete-preview');
+ assert.equal(page.$('#batch-delete-apply').disabled,true);
+ const link=page.$('#batch-delete-impact').querySelector('a');
+ assert.ok(link?.href,'可从保护原因打开原任务');
+ const target=await openEditorPage({origin:link.href});
+ t.after(()=>target.dispose());
+ const task=await target.waitFor(()=>target.$('#image-version-edit-task-'+requestId)?.open&&target.$('#image-version-edit-task-'+requestId));
+ await target.click('#image-version-edit-read-'+requestId);
+ const original=task.querySelector('a');
+ assert.deepEqual(await f.ok(original.href),f.png);
+ await page.click('#batch-delete-cancel');
+ assert.equal(page.$('#batch-delete-dialog').hidden,true);
+ assert.equal((await f.ok(base)).pages.length,2);
+});
+
 test('从已核对图版预览冻结实际 PNG、修改要求、参考图和调用额度',async t=>{
  const f=await fixture(t);
  const preview=await f.ok(f.route+'/preview?'+new URLSearchParams(f.target));

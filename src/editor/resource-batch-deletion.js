@@ -3,15 +3,30 @@ import {isDeepStrictEqual} from 'node:util';
 import {resolve} from 'node:path';
 import {unlink} from 'node:fs/promises';
 import {checkedPurgeFile, purgeResourceDetails, purgeDependencies} from './resource-purge.js';
-import {pendingResourceWork} from './resource-presence.js';
-import {visualSourceName} from './page-state.js';
+import {pendingCanvasRestyle} from './canvas-restyle.js';
+import {readCanvasProductionRecords} from './canvas-component-production.js';
+import {pendingArchivedReview,pendingCanvasProduction,pendingDeletionTask} from './image-version-node-deletion.js';
+import {visualCanvasReviewPending,visualPageState,visualSourceName} from './page-state.js';
 import {restorationResourceReferences} from './project-restoration-review.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const clone=value=>structuredClone(value);
-export function pageDeletionBlocker(p,pageId){
- return pendingResourceWork(p).some(item=>item.pageId===pageId||item.pageIds?.includes(pageId))?
-  '有进行中或待核对的任务，请先完成或核对任务后再删除':null;
+export async function pageDeletionBlocker(service,p,pageId){
+ const work=pendingDeletionTask(p,pageId);
+ if(work)return work;
+ for(const candidate of visualPageState(p,pageId).candidates.filter(visualCanvasReviewPending)){
+  const review=await pendingArchivedReview(service,p.id,pageId,candidate.id,candidate.sha256);
+  if(review)return {reason:'有进行中或待核对的独立补审任务，请先处理原请求 '+review,target:{nodeId:candidate.id}};
+ }
+ const restyle=await pendingCanvasRestyle(service,p,pageId);
+ if(restyle)return {reason:'有进行中或待核对的换风格任务，请先处理原请求 '+restyle.requestId,target:{nodeId:restyle.sourceVersionId}};
+ const production=pendingCanvasProduction(await readCanvasProductionRecords(service,p.id,pageId));
+ if(production){
+  const reason=production.authorityError||production.members.find(item=>item.status!=='qualified'&&item.reason)?.reason;
+  return {reason:'有进行中或待核对的组件制作任务'+(reason?'（'+reason+'）':'')+'，请先处理原请求 '+production.requestId,
+   target:{componentSource:production.target.sourceVersionId,componentRevision:production.target.revisionId}};
+ }
+ return null;
 }
 function selection(s,input){
  if(!input||!['page','version','reference','visual'].includes(input.kind)||!['delete','restore','purge'].includes(input.mode)||input.kind==='visual'&&input.mode==='purge')throw s.editError('资源操作类型无效');
@@ -41,7 +56,11 @@ export async function previewResourceBatch(s,id,input){
   members.push({resourceId,name,...(file?{file}:{}),itemDigest:hash(item)});
   if(mode==='restore'&&kind==='page'&&p.pages.some(page=>page.id===resourceId))blockers.push('页面已存在，无法覆盖');
   if(mode==='restore'&&p.resourcePurges?.some(r=>r.kind===kind&&r.resourceId===resourceId&&r.state==='removing'))blockers.push('单项清理尚未完成，请先按原范围重试');
-  if(mode==='delete'&&kind==='page'){const reason=pageDeletionBlocker(p,resourceId);if(reason)blockers.push('“'+name+'”：'+reason);}
+  if(mode==='delete'&&kind==='page'){
+   const blocker=await pageDeletionBlocker(s,p,resourceId);
+   if(blocker)blockers.push('“'+name+'”：'+blocker.reason);
+   if(blocker?.target)members.at(-1).taskTarget=blocker.target;
+  }
   if(mode==='purge'){
    if(p.resourcePurges?.some(r=>r.kind===kind&&r.resourceId===resourceId&&r.state==='removing'))blockers.push('“'+name+'”：单项清理尚未完成，请先按原范围重试');
    const deps=purgeDependencies(p,kind,resourceId,file,file?resolve(s.directory(id),file):null,history);
@@ -61,8 +80,8 @@ export async function deleteResourceBatch(s,id,input){
  if(record){if(!isDeepStrictEqual(record.input,input))throw s.editError('批量操作标识已有其他内容',409);if(record.state==='completed')return clone(p);}
  else{
   const preview=await previewResourceBatch(s,id,input);
-  if(input.previewDigest!==preview.digest)throw s.editError('工程或原文件已变化，请重新核对删除范围',409);
   if(preview.blockers.length)throw s.editError(preview.blockers.join('；'),409);
+  if(input.previewDigest!==preview.digest)throw s.editError('工程或原文件已变化，请重新核对删除范围',409);
   record={operationId:input.operationId,input:clone(input),members:preview.members,files:preview.files,state:mode==='purge'?'removing':'completed'};
   if(mode!=='purge'){
    const before={pages:p.pages,deletedPages:p.deletedPages,libraryTrash:p.libraryTrash,visualSourceTrash:p.visualSourceTrash,referencePlanning:p.referencePlanning,resourceBatchOperations:p.resourceBatchOperations,revision:p.revision};

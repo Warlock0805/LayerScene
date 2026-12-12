@@ -2059,7 +2059,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
             const record=await canvasRestyles.candidateEvidence(ref,action==='legacy-reference');
             return action==='legacy-reference'?send(200,record.bytes,record.mime):send(200,record);
           }
-          if(action==='layers')return send(200,await layeredImageVersions.layers(ref));
+          if(action==='layers')return send(200,await layeredImageVersions.layers(ref,{history:url.searchParams.get('history')==='1'}));
           if(action==='component-list')return send(200,await layeredImageVersions.componentList(ref),'text/markdown; charset=utf-8');
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail'),'image/png');
         }

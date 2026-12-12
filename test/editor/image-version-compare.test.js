@@ -91,6 +91,63 @@ test('从非原图节点开启对比选图，按 Esc 恢复发起节点与操作
  assert.equal(tab.document.activeElement?.id,'image-version-compare-start');
 });
 
+test('选图期间可先放大查看另一分支，Esc 逐层退出并还原各自视口与焦点',async t=>{
+ const {tab,left,right,card}=await comparisonFixture(t);
+ const position=()=>tab.$('#image-version-nodes').style.transform;
+ await tab.click(card(right));
+ const initial=position();
+ await tab.click('#image-version-compare-start');
+ await tab.click('#image-version-zoom-in');
+ const choosing=position();
+ assert.notEqual(choosing,initial);
+ const preview='#image-version-node-preview-'+left.id;
+ await tab.click(preview);
+ await tab.waitFor(()=>tab.$('#image-version-compare-single-image')?.src,'另一分支的单图已打开');
+ await tab.key('Escape');
+ assert.equal(tab.$('#image-version-compare-dialog').open,false);
+ assert.equal(tab.$('#image-version-compare-choose').hidden,false);
+ assert.equal(tab.document.activeElement,tab.$(preview));
+ assert.equal(position(),choosing);
+ await tab.key('Escape');
+ assert.equal(tab.$('#image-version-compare-choose').hidden,true);
+ assert.equal(tab.$(card(right)).getAttribute('aria-pressed'),'true');
+ assert.equal(tab.document.activeElement?.id,'image-version-compare-start');
+ assert.equal(position(),initial);
+});
+
+test('选图期间打开风格窗口，第一次 Esc 只关闭风格并保留原选图',async t=>{
+ const {tab,left,card}=await comparisonFixture(t);
+ await tab.click(card(left));
+ await tab.click('#image-version-compare-start');
+ await tab.click('#style-button');
+ assert.equal(tab.$('#style-management').open,true);
+ await tab.key('Escape');
+ assert.equal(tab.$('#style-management').open,false);
+ assert.equal(tab.$('#image-version-compare-choose').hidden,false);
+ await tab.key('Escape');
+ assert.equal(tab.document.activeElement?.id,'image-version-compare-start');
+});
+
+test('切换界面即结束原界面的选图，另一界面仅有一张原图时无法跨页对比',async t=>{
+ const {open,left,card,projectId,ok}=await comparisonFixture(t);
+ const base='/api/projects/'+projectId;
+ const other=(await ok(base+'/pages',{operationId:randomUUID(),name:'另一界面',width:30,height:20})).pages.at(-1);
+ const {referenceId}=await ok(base+'/references',{pageId:other.id,name:'另一张原图.png',role:'structure',
+  png:solidPng(30,20,58).toString('base64'),canvasAction:'append'});
+ const tab=await open();
+ await tab.waitFor(()=>tab.$(card(left)));
+ await tab.click(card(left));
+ await tab.click('#image-version-compare-start');
+ await tab.$('#page-list').children.find(row=>row.dataset.pageId===other.id).onclick();
+ const single=card({id:referenceId});
+ await tab.waitFor(()=>tab.$(single));
+ assert.equal(tab.$('#image-version-compare-choose').hidden,true);
+ await tab.click(single);
+ assert.ok(!tab.$('#image-version-compare-dialog').open);
+ assert.equal(tab.$('#image-version-compare-start'),null);
+ assert.equal(tab.$(single).getAttribute('aria-pressed'),'true');
+});
+
 test('并排查看分支，独立浏览器接续同一组冻结图片并保留左右顺序',async t=>{
  const {tab,left,right,card,open,record,put,read,external}=await comparisonFixture(t,{hosted:true});
  const position=()=>tab.$('#image-version-nodes').style.transform;
@@ -166,6 +223,29 @@ test('右侧缺图时保留可读的一侧并能退出后重新选图',async t=>
  await tab.click(card(right));
  await tab.waitFor(()=>tab.$('#image-version-compare-right-image')?.src,'替代节点图片已读到');
  assert.equal(tab.$('#image-version-compare-right-status').hidden,true);
+});
+
+test('同一图版不能自比，选图期间另一窗口移除发起节点后可退回画布重新选择',async t=>{
+ const {tab,open,left,right,card}=await comparisonFixture(t);
+ await tab.click(card(left));
+ await tab.click('#image-version-compare-start');
+ await tab.click(card(left));
+ assert.ok(!tab.$('#image-version-compare-dialog').open);
+ assert.match(tab.$('#image-version-compare-instruction').textContent,/另一张/);
+ const other=await open();
+ await other.waitFor(()=>other.$(card(left)));
+ await other.click(card(left));
+ await other.waitFor(()=>other.$('#image-version-delete')?.disabled===false);
+ await other.click('#image-version-delete');
+ await other.waitFor(()=>!other.$(card(left)));
+ await tab.click(card(right));
+ await tab.waitFor(()=>tab.$('#image-version-compare-result').textContent.includes('重新选图'));
+ await tab.click('#image-version-compare-reselect');
+ assert.equal(tab.document.activeElement?.id,'image-version-viewport');
+ assert.ok(!tab.$(card(left)));
+ await tab.click(card(right));
+ await tab.click('#image-version-compare-start');
+ assert.equal(tab.$('#image-version-compare-choose').hidden,false);
 });
 
 test('选定左侧后普通保存替换其版次，画布提示重新选择已显示的图版',async t=>{

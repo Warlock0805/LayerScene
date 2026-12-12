@@ -6,7 +6,7 @@ import {analysisStage,analysisTarget,taskControlFor} from './workflow-task-contr
 
 const pending=new Set(['reserved','queued','running','unknown','submitting','dispatched','permission_consumed','sending','creating']);
 const mentions=(value,id)=>!!value&&typeof value==='object'&&(value.id===id||value.referenceId===id||value.structureReferenceId===id||(Array.isArray(value.referenceIds)&&value.referenceIds.includes(id))||Object.values(value).some(v=>v&&typeof v==='object'&&mentions(v,id)));
-export function pendingResourceWork(p,referenceId,{matches}={}){
+export function pendingResourceWork(p,referenceId,{matches,includePendingReturns=false}={}){
  const archivedRequests=new Set(p.portableRecovery?.requestIds??[]),archivedTasks=new Set(p.portableRecovery?.taskIds??[]),result=[];
  const knownRequests=[...(p.referencePlanning?.requests??[]),...(p.instanceEditing?.requests??[]),...(p.visualDrafts?.requests??[])];
  const mirrors=(p.continuousCreation?.analyses??[]).filter(a=>!knownRequests.some(r=>r.requestId&&r.requestId===a.requestId));
@@ -14,8 +14,11 @@ export function pendingResourceWork(p,referenceId,{matches}={}){
  const pages=[...(p.pages??[]),...(p.deletedPages??[]).map(r=>r.page)];
  for(const [kind,records] of [['组件分析',p.referencePlanning?.requests],['对象修改',p.instanceEditing?.requests],['整体视觉稿',p.visualDrafts?.requests],['整体视觉稿',p.visualDrafts?.attempts],['整套UI规划',p.suitePlanning?.requests],['组件制作',p.componentGeneration?.tasks],['组件分析',mirrors],['订阅分析',p.projectDialogue?.tasks]])for(const r of records??[]){
   if(!r||archivedRequests.has(r.requestId)||archivedTasks.has(r.id)||referenceId&&!mentions(r,referenceId)||matches&&!matches(r))continue;
-  if(kind==='组件制作'&&!r.inFlight&&finishedComponents.has(r.status))continue;
-  const state=r.requestStatus??r.status;if(!r.inFlight&&!pending.has(state))continue;
+  const unresolved=includePendingReturns&&(r.pendingReturn||r.persistenceError||r.request?.pendingReturn||r.request?.persistenceError||
+   r.returnBlock&&!r.returnBlock.resolvedAt||r.lateReturns?.some(value=>value.status==='pending_reconcile')||
+   kind==='组件制作'&&['saved_pending_review','reviewed'].includes(r.status));
+  if(kind==='组件制作'&&!r.inFlight&&!unresolved&&finishedComponents.has(r.status))continue;
+  const state=unresolved?'unknown':r.requestStatus??r.status;if(!r.inFlight&&!pending.has(state))continue;
   const dialogue=kind==='订阅分析',requestId=r.requestId??(dialogue?r.id:null);
   if(dialogue&&r.context?.projectId!==p.id)continue;
   if(dialogue&&state==='queued'&&['stopped','replaced'].includes(taskControlFor(p,analysisStage,r.id)?.state))continue;

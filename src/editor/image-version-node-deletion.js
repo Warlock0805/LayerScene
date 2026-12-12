@@ -2,8 +2,8 @@ import {readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {validId} from './canvas-sources.js';
 import {readCanvasProductionRecords} from './canvas-component-production.js';
-import {hasPendingCanvasRestyle} from './canvas-restyle.js';
-import {imageVersionCanvas} from './image-version-canvas.js';
+import {pendingCanvasRestyle} from './canvas-restyle.js';
+import {imageVersionCanvas,imageVersionEditLocation} from './image-version-canvas.js';
 import {archivedProjectDeliveryReceipts} from './portable-project.js';
 import {deliveryReceiptPath,deliveryReceiptRoot,readProjectDeliveryRecord} from './project-delivery-record.js';
 import {pendingResourceWork} from './resource-presence.js';
@@ -32,13 +32,32 @@ async function formalVersions(service,project,pageId){
   record.pages.filter(item=>item.itemId===pageId).map(item=>item.versionId)));
 }
 
-async function hasPendingArchivedReview(service,project,page,node){
- if(node.kind!=='candidate')return false;
- const job=await routedRequestStore(service,'archived-visual-review').snapshotRequest(archivedReviewRequestId(node.id));
- if(!job)return false;
- const {kind,projectId,pageId,candidateId,candidateSha256}=job.context;
- return kind==='archived-visual-review'&&projectId===project.id&&pageId===page.id&&candidateId===node.id&&
-  candidateSha256===node.preview.sha256&&(job.pendingReturn||['submitting','queued','running','unknown'].includes(job.status));
+export function pendingDeletionTask(project,pageId,versions){
+ const edit=project.visualDrafts?.imageVersionEdits?.find(request=>request.source.pageId===pageId&&
+  (!versions||versions.has(request.source.nodeId))&&!imageVersionEditLocation(project,request).archived&&
+  ['queued','running','unknown','interrupted'].includes(request.status));
+ if(edit)return {reason:'有进行中或待核对的'+(edit.mode==='region'?'局部重绘':'整图改图')+'任务，请先处理原请求 '+edit.requestId,
+  target:{nodeId:edit.source.nodeId,imageEdit:edit.requestId}};
+ const matches=versions?record=>usesVersion(record,versions):undefined;
+ const work=pendingResourceWork(project,undefined,{includePendingReturns:true,matches})
+  .find(item=>versions||item.pageId===pageId||item.pageIds?.includes(pageId));
+ if(work)return {reason:'有进行中或待核对的任务（'+work.kind+' · '+work.reason+'）'+(work.requestId?'，请先处理原请求 '+work.requestId:'')};
+ return null;
+}
+
+export async function pendingArchivedReview(service,projectId,pageId,id,sha256){
+ const job=await routedRequestStore(service,'archived-visual-review').snapshotRequest(archivedReviewRequestId(id));
+ if(!job)return null;
+ const context=job.context;
+ if(context.kind==='archived-visual-review'&&context.projectId===projectId&&context.pageId===pageId&&
+    context.candidateId===id&&context.candidateSha256===sha256&&
+    (job.pendingReturn||['submitting','queued','running','unknown'].includes(job.status)))return job.requestId;
+ return null;
+}
+
+export function pendingCanvasProduction(records,versions){
+ return records.find(record=>(!versions||versions.has(record.target.sourceVersionId))&&
+  (record.authorityError||record.members.some(member=>['pending','in-progress','needs-attention'].includes(member.status))));
 }
 
 export async function imageVersionDeletionBlocker(service,project,page,nodeId,{removing=[]}={}){
@@ -49,7 +68,8 @@ export async function imageVersionDeletionBlocker(service,project,page,nodeId,{r
  if(canvas.adoptedNodeId===nodeId)return '这是当前采用版，请先采用另一版。';
  const child=canvas.nodes.find(item=>item.parent?.nodeId===nodeId&&!removing.includes(item.id));
  if(child)return '此节点有后续分支「'+child.name+'」，请先处理后续节点。';
- if(await hasPendingArchivedReview(service,project,page,node))return '此节点有进行中或待核对的独立补审，请先处理原任务。';
+ const review=node.kind==='candidate'&&await pendingArchivedReview(service,project.id,page.id,node.id,node.preview.sha256);
+ if(review)return '此节点有进行中或待核对的独立补审，请先处理原请求 '+review;
  const versions=new Set([node.id,node.versionId]);
  if(node.legacyLayoutKey?.startsWith('component-restoration:'))
   versions.add(node.legacyLayoutKey.slice('component-restoration:'.length));
@@ -57,19 +77,16 @@ export async function imageVersionDeletionBlocker(service,project,page,nodeId,{r
   if(adoption.nodeId===nodeId)versions.add(adoption.versionId);
  for(const reference of project.referencePlanning?.references??[])
   if(versions.has(reference.source?.candidateId)||versions.has(reference.source?.versionId))versions.add(reference.id);
- if(canvas.requests.some(request=>!request.archived&&request.source.nodeId===nodeId&&
-   ['queued','running','unknown','interrupted'].includes(request.status))||
-   pendingResourceWork(project,undefined,{matches:record=>usesVersion(record,versions)}).length)
-  return '此节点有进行中或待核对的任务，请先处理原任务。';
+ const task=pendingDeletionTask(project,page.id,versions);
+ if(task)return '此节点'+task.reason;
  const [production,delivered,restylePending]=await Promise.all([
   readCanvasProductionRecords(service,project.id,page.id),
   formalVersions(service,project,page.id),
-  hasPendingCanvasRestyle(service,project,page.id,versions),
+  pendingCanvasRestyle(service,project,page.id,versions),
  ]);
- if(restylePending)return '此节点有进行中或待核对的换风格任务，请先处理原任务。';
- if(production.some(record=>versions.has(record.target.sourceVersionId)&&
-   (record.authorityError||record.members.some(member=>['pending','in-progress','needs-attention'].includes(member.status)))))
-  return '此节点有进行中或待核对的组件制作，请先处理原制作记录。';
+ if(restylePending)return '此节点有进行中或待核对的换风格任务，请先处理原请求 '+restylePending.requestId;
+ const active=pendingCanvasProduction(production,versions);
+ if(active)return '此节点有进行中或待核对的组件制作，请先处理原请求 '+active.requestId;
  if([...versions].some(versionId=>delivered.has(versionId))||
    page.imageVersionCanvas?.adoptions?.some(adoption=>delivered.has(adoption.versionId)&&versions.has(adoption.componentSource?.versionId)))
   return '此节点的保存版已用于正式交付。';

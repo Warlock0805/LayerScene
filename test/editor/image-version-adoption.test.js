@@ -94,6 +94,11 @@ test('分层稿和整图候选移除后按顺序撤销重做，分支及冻结�
  await editor.waitFor(()=>editor.$('#image-version-delete-reason').textContent.includes('后续分支'));
  assert.equal(editor.$('#image-version-delete').disabled,true);
  assert.match((await deleteNode(f,candidate,409)).error,/后续分支/);
+ const branch='#image-version-branch-'+candidate.id;
+ await editor.click(branch);
+ await editor.waitFor(()=>!editor.$(card(layered.id)));
+ assert.match((await deleteNode(f,candidate,409)).error,/后续分支/);
+ await editor.click(branch);
  for(const node of [layered,candidate]){
   await editor.click(card(node.id));
   await editor.waitFor(()=>editor.$('#image-version-delete')?.disabled===false);
@@ -119,8 +124,9 @@ test('重做节点删除会拦截后来登记的原任务、后续分支和采�
  await deleteNode(f,candidate);
  await f.ok(f.projectPath+'/undo',{});
  const request=await candidateFrom(f,candidate,{queued:true});
- assert.match((await f.ok(f.projectPath+'/redo',{},409)).error,/进行中或待核对/);
- assert.match((await deleteNode(f,candidate,409)).error,/进行中或待核对/);
+ const taskReason=new RegExp('进行中或待核对.*整图改图.*'+request.split('/').at(-1));
+ assert.match((await f.ok(f.projectPath+'/redo',{},409)).error,taskReason);
+ assert.match((await deleteNode(f,candidate,409)).error,taskReason);
  const attemptId=randomUUID(),resultPath=join(f.root,'续作.png');
  await writeFile(resultPath,solidPng(80,60,95));
  await f.ok(request+'/begin',{attemptId});

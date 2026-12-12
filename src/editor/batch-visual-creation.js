@@ -47,10 +47,13 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   if((!partial||value.maxCalls!==undefined)&&(!Number.isInteger(value.maxCalls)||value.maxCalls<1||value.maxCalls>20))fail('每页最多生图次数须为 1 至 20 的整数（含首稿）');
   return {...copy(value),...(!partial||value.stopCondition!==undefined?{stopCondition:batchVisualStopCondition}:{})};
  }
- function sourceFor(b,item) {return {batchId:b.id,itemId:item.id,pageId:item.pageId,referenceId:item.referenceId,sha256:item.source.sha256};}
+ function sourceFor(b,item,includeState=true) {
+  return {batchId:b.id,itemId:item.id,pageId:item.pageId,referenceId:item.referenceId,sha256:item.source.sha256,
+   ...(includeState&&item.businessState?{businessState:item.businessState}:{})};
+ }
  function checkSource(id,source) {
   const batch=imported(id,source.batchId),item=batch.items.find(i=>i.id===source.itemId);
-  if(!item||item.status!=='imported'||digest(sourceFor(batch,item))!==digest(source)||!service.current(id).pages.some(p=>p.id===source.pageId))fail('批次来源界面或原图已变化，请重新审阅本项',409);
+  if(!item||item.status!=='imported'||digest(sourceFor(batch,item,Object.hasOwn(source,'businessState')))!==digest(source)||!service.current(id).pages.some(p=>p.id===source.pageId))fail('批次来源界面或原图已变化，请重新审阅本项',409);
  }
  const currentRequestId=(p,m)=>batchVisualRetryControls(p,m.approvalId).at(-1)?.batchRetry.requestId??m.requestId;
  const blocksNewBatch=(project,attempt)=>!terminal.has(attempt.status)&&!cancelledBatchVisualApproval(project,attempt.approvalId)&&
@@ -270,13 +273,18 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    const r=await buildReview(id,b,ids,{phase:'remaining',representative:previous.representative,styleReferenceId:previous.representative.referenceId,supersedesReviewId:previous.id,prepareSources:true});
    return result(id,input.batchId,r);
   }
+  if(input.replaceReviewId){
+   const previous=reviewFor(id,{batchId:input.batchId,reviewId:input.replaceReviewId});
+   if(canvasOperationId||previous.canvasOperationId||previous.phase==='remaining'||previous.confirmedAt||superseded(id,previous))
+    fail('原总览已有变化，请返回当前总览核对',409);
+  }
   const settings=canvasSettings??b.settings,overrides=canvasSettings?{}:b.overrides;
   const hasSavedStyle=ids.every(itemId=>effectiveSettings(settings,overrides[itemId]).savedStyleId);
   const mode=input.mode??(hasSavedStyle?'saved-style':'representative');
   if(!['representative','direct','saved-style'].includes(mode))fail('请选择先确认代表界面、直接批量或已有满意风格');
   const representativeItemId=input.representativeItemId??ids[0];
   if(mode==='representative'&&!ids.includes(representativeItemId))fail('代表界面必须属于所选范围');
-  const r=await buildReview(id,b,ids,{phase:mode,representativeItemId,canvasOperationId,settings,overrides,prepareSources:true});
+  const r=await buildReview(id,b,ids,{phase:mode,representativeItemId,canvasOperationId,settings,overrides,supersedesReviewId:input.replaceReviewId,prepareSources:true});
   return result(id,input.batchId,r);
  });}
  async function adopt(id,input) {return locked(id,async()=>{
@@ -299,7 +307,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   return result(id,input.batchId,next??r);
  });}
  async function approve(id,input) {return locked(id,async()=>{
-  const r=reviewFor(id,input);if(r.cancelledAt)fail('批量任务已取消。',409);if(superseded(id,r))fail('本总览已更新，请核对新的剩余范围与预算',409);if(input.confirmed!==true||input.reviewDigest!==r.digest||typeof input.authorizationEvidence!=='string'||!input.authorizationEvidence.trim()||input.authorizationEvidence.length>2000)fail('请在总览明确确认逐图范围、总调用上限与停止条件',409);
+  const r=reviewFor(id,input);if(r.cancelledAt)fail('批量任务已取消。',409);if(superseded(id,r))fail('本总览已更新，请核对新的范围与预算',409);if(input.confirmed!==true||input.reviewDigest!==r.digest||typeof input.authorizationEvidence!=='string'||!input.authorizationEvidence.trim()||input.authorizationEvidence.length>2000)fail('请在总览明确确认逐图范围、总调用上限与停止条件',409);
   if(r.confirmedAt)return result(id,input.batchId,r);
   if(r.repairPolicy!==batchVisualRepairPolicy)fail('请返回设置重新生成逐图总览，再确认每页生图次数和自动修订规则。',409);
   const ready=r.members.filter(m=>!m.priorRequestId);

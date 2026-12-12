@@ -510,6 +510,10 @@
   gap: 8px;
 }
 
+#node-layer-fields .property-grid {
+  width: 100%;
+}
+
 #node-layer-fields label {
   display: flex;
   flex: 1 1 96px;

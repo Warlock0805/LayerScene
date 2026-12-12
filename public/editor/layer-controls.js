@@ -85,7 +85,7 @@ export function createLayerControls({
     const ids=getSelection();
     if(action==='multi')return setMulti(!multi);
     if(action==='clear')return select(null);
-    if(controls[action].disabled)return;
+    if(!ids.length||controls[action].disabled)return;
     const layer=targetFor(getPage(),ids[0]);
     const command={action,ids};
     if(action==='ungroup')command.ids=[layer.groupId??layer.id];
@@ -149,7 +149,7 @@ export function createLayerControls({
     get multi(){return multi;},reset:()=>setMulti(false)};
 }
 
-export function renderLayerProperties({page,selection,message,fields,inputs=fields.elements,textForm}){
+export function renderLayerProperties({page,selection,message,fields,textForm}){
   const layer=selection.length===1?targetFor(page,selection[0]):null;
   message.hidden=!!layer;
   message.textContent=selection.length?'已选择 '+selection.length+' 项':'在画布或图层列表中选择图层';
@@ -160,16 +160,17 @@ export function renderLayerProperties({page,selection,message,fields,inputs=fiel
   for(const input of textForm.elements)input.disabled=locked;
   if(layer.type==='text')writeLayerTextFields(textForm.elements,layer);
   for(const key of ['x','y','width','height','rotation']){
-    const input=inputs[key];
+    const input=fields.elements[key];
     input.value=String(layer[key]);
-    input.disabled=locked||group&&!['x','y'].includes(key);
+    input.parentElement.hidden=group&&!['x','y'].includes(key);
+    input.disabled=locked||input.parentElement.hidden;
   }
   return layer;
 }
 
 export function handleLayerShortcut(event,{history,remove,save}){
   if(event.altKey||event.isComposing||event.defaultPrevented)return;
-  const target=event.target;
+  const target=event.target??document.activeElement;
   const editable=target?.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target?.tagName);
   const key=event.key.toLowerCase(),modified=event.ctrlKey||event.metaKey;
   let execute;
@@ -253,21 +254,28 @@ export function createLayerCanvas({viewport,area,stage,zoomLabel,zoomIn,zoomOut,
     const unit=event.deltaMode===1?16:event.deltaMode===2?viewport.clientHeight:1;
     changeZoom(1.25**clamp(-event.deltaY*unit/100,-3,3),event);
   };
-  function track(element,event,move,end){
-    const {pointerId,clientX,clientY}=event;
-    const matches=e=>e?.pointerId===undefined||e.pointerId===pointerId;
-    const update=e=>{if(matches(e)&&e?.clientX!==undefined)move(e.clientX-clientX,e.clientY-clientY);};
-    const finish=(e,cancel)=>{
-      if(!matches(e))return;
-      if(!cancel)update(e);
-      element.onpointermove=element.onpointerup=element.onpointercancel=element.onlostpointercapture=null;
+  let gesture;
+  function listen(element){
+    const active=event=>gesture?.element===element&&(event?.pointerId===undefined||event.pointerId===gesture.pointerId);
+    const move=event=>{
+      if(active(event)&&event?.clientX!==undefined)gesture.move(event.clientX-gesture.x,event.clientY-gesture.y);
+    };
+    const finish=(event,cancel)=>{
+      if(!active(event))return;
+      if(!cancel)move(event);
+      const {end}=gesture;
+      gesture=null;
       end(cancel);
     };
-    element.setPointerCapture(pointerId);
-    element.onpointermove=update;
-    element.onpointerup=e=>finish(e,false);
-    element.onpointercancel=element.onlostpointercapture=e=>finish(e,true);
+    element.onpointermove=move;
+    element.onpointerup=event=>finish(event,false);
+    element.onpointercancel=element.onlostpointercapture=event=>finish(event,true);
   }
+  function track(element,event,move,end){
+    gesture={element,pointerId:event.pointerId,x:event.clientX,y:event.clientY,move,end};
+    element.setPointerCapture(event.pointerId);
+  }
+  listen(viewport);
   viewport.onpointerdown=event=>{
     if(event.button!==1||blocked())return;
     event.preventDefault();viewport.focus({preventScroll:true});
@@ -282,6 +290,7 @@ export function createLayerCanvas({viewport,area,stage,zoomLabel,zoomIn,zoomOut,
   };
   const additive=e=>e.shiftKey||e.ctrlKey||e.metaKey||controls.multi;
   function bind(node,layer){
+    if(!capture)listen(node);
     node.onclick=event=>{
       event.stopPropagation?.();
       if(event.detail||blocked())return;

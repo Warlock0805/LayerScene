@@ -1041,8 +1041,7 @@ function selectPageSource(source){if(readOnlyCanvasPreview())return;const own={p
  const result=await api(`/api/projects/${own.projectId}/place-page-source`,{pageId:own.pageId,referenceId:source.id,sourceSha256:source.sha256});
  if(project?.id!==own.projectId)return;project=result.project;markDirty(true);render();if(currentPage().id===own.pageId)select(result.instanceId);notice('已选中原图，可移动、缩放和旋转；原始文件保留，请保存工程。','success');
 });}
-async function layerCommand(command,message){if(readOnlyCanvasPreview())return;return run(async()=>{
-  if(!command)throw new Error(message);
+async function layerCommand(command){if(readOnlyCanvasPreview())return;return run(async()=>{
   if(command.action==='delete'&&inlineEditor)throw new Error('请先完成或取消当前文字编辑');
   project=await api(`${base()}/layers`,{...command,pageId:currentPage().id});
   if(command.action==='group')select(currentPage().groups.at(-1).id);
@@ -1074,9 +1073,7 @@ function properties(){
   }else if(layer.type==='text'){
     $('#original-size').textContent='独立文字层';
     $('#version-info').textContent='内容与样式保存在当前文字层；底板图片单独保存。';
-    const fields=$('#text-form').elements;
-    fields.name.value=layer.name;
-
+    $('#text-form').elements.name.value=layer.name;
   }else{
     const version=project.versions.find(v=>v.id===layer.versionId), component=project.components.find(c=>c.id===layer.componentId);
     $('#original-size').textContent=version?`原始图片 ${version.width} × ${version.height} 像素`:'素材版本缺失；布局仍可编辑';

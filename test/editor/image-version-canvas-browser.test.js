@@ -91,6 +91,14 @@ test('宽窄窗口从分支展开完整标识并复制，定位来源后返回�
   await edge.evaluate(`${task}.querySelector('summary').click()`);
   await press('edit-read-'+requestId);
   await edge.wait(`${task}.innerText.includes('查看冻结底图')&&${task}.innerText.includes('原返回 PNG')`);
+  await press('tasks');
+  await edge.wait(`document.getElementById('task-recovery-list')?.innerText.includes('${requestId}')`);
+  assert.equal(await edge.evaluate("document.getElementById('task-recovery-scope').value"),'node');
+  const original=await edge.evaluate(`document.getElementById('task-recovery-open-${requestId}').href`);
+  assert.equal(new URL(original).searchParams.get('imageEdit'),requestId);
+  await edge.evaluate("document.getElementById('task-recovery-back').click()");
+  await edge.wait(`document.activeElement===${by('tasks')}`);
+  assert.equal(await edge.evaluate(`${task}.open`),true);
   await press('return-branch');
   assert.equal(await edge.evaluate(`${by('nodes')}.style.transform`),view);
   assert.equal(await edge.evaluate(`${by('version-info')}.hidden`),false);

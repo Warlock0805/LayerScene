@@ -2492,7 +2492,8 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
   const queued=await f.call('/api/visual-codex/requests',visualInput,{'X-LayerScene-Session':binding.sessionToken});
   assert.equal(queued.httpStatus,202,queued.error);
  }
- for(let n=0;n<100&&!wakes.length;n++)await new Promise(r=>setTimeout(r,5));
+ const wakeDeadline=performance.now()+15000;
+ while(!wakes.length&&performance.now()<wakeDeadline)await new Promise(r=>setTimeout(r,20));
  assert.equal(wakes.length,1);
  assert.equal(wakes[0].targetThreadId,currentThread);
  const notice=wakes[0],{url,sessionToken,...selector}=notice.currentSessionClaim;

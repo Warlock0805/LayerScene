@@ -201,8 +201,8 @@ export function initTaskRecovery({root,editUrl,getProject,getPage,api,onBack,onT
   renderImports(id,includedBatches,scope.value==='page'?pageId:null);
   summaries.replaceChildren(currentSummaries);
   if(scope.value==='node'&&!edits.length)currentSummaries.append(el('p','本节点暂无改图任务。'));
-  if(scope.value==='page'&&!edits.length&&!selectedSummaries.length&&!tasks.length&&!includedBatches.length&&!includedReuses.length){
-   const count=analysisTasks.filter(task=>task.context.pageId===pageId).length;
+  const count=analysisTasks.filter(task=>task.context.pageId===pageId).length;
+  if(count||scope.value==='page'&&!edits.length&&!selectedSummaries.length&&!tasks.length&&!includedBatches.length&&!includedReuses.length){
    currentSummaries.append(el('p',`当前界面：${currentPage?.name??'当前页面'} · ${count?`订阅分析 ${count} 项`:'本页暂无任务'}。`));
   }
   if(scope.value==='batch'&&!selectedSummaries.length&&!includedBatches.length&&!includedReuses.length)currentSummaries.append(el('p','暂无已登记的批次。'));

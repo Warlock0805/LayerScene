@@ -29,3 +29,5 @@
 $env:npm_lifecycle_event='test:browser'
 node --test --test-concurrency=1 --test-name-pattern='清单目录核对|浏览第二张原图|已删图版退出|组件观察打开旧清单|从历史整图节点|图版成员修订|拒绝错配|宽窄窗口从图版核对|工程页修改拆分|文件任务临时预览|待审图先在原页查看|修改拆分边界备份|工程页逐件冻结' test/editor/batch-workbench-list-review.test.js test/editor/canvas-component-observations.test.js test/editor/image-version-restoration.test.js test/editor/image-version-adoption.test.js test/editor/project-style-sample.test.js
 ```
+
+2026-12-12 集成复验。`dedbb88b` 在 `test/editor/canvas-component-observations.test.js` 通过隔离 Edge 复验 1280 × 800 与 360 × 800。鼠标定位组件观察入口后放行删除引用核对，按原位置点击仍能打开源图。受控清单回接后取消分析保留选择，关闭或 Esc 返回原节点的组件观察按钮。连续两轮及集成复验均通过。

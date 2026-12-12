@@ -813,6 +813,12 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
  }
  const wait=async predicate=>{for(let i=0;i<150;i++){const value=await predicate();if(value)return value;await new Promise(resolve=>setTimeout(resolve,15));}assert.fail('受控队列等待超时');};
  const state=async(editor=f)=>(await editor.call(plan)).batches[0].reviews[0];
+ async function continueAfterRestart(editor){
+  assert.match((await state(editor)).restartMessage,/服务.*重开/);
+  assert.equal(wakes.some(item=>item.currentSessionClaim.requestId===second.requestId),false);
+  // 仅继续尚未派发的图项，保留超时首稿供单独重试。
+  for(const paused of [true,false])assert.equal((await editor.call(plan+'/dispatch-pause',{...input,paused})).httpStatus,200);
+ }
  function recordTurn(turnId,ordinal,status){
   const nativeHistory=new DatabaseSync(join(f.home,'thread_history_1.sqlite'));
   nativeHistory.exec('CREATE TABLE IF NOT EXISTS thread_turns(thread_id TEXT,turn_id TEXT,rollout_ordinal INTEGER,status TEXT)');
@@ -946,6 +952,7 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
   t.mock.timers.setTime(Date.now()+16*60000);
   await f.close();const next=await f.reopen();
   await next.call(base+'/open',{onlyIfClosed:true});
+  await continueAfterRestart(next);
   assert.equal((await wait(()=>wakes[1])).currentSessionClaim.requestId,second.requestId);
   t.mock.timers.setTime(Date.now()+16*60000);
   await next.close();const cold=await f.reopen();
@@ -1017,6 +1024,7 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
   }
   else{
    assert.equal(current.members[0].status,'closed');assert.match(current.members[0].error,/批次继续/);
+   await continueAfterRestart(cold);
    const nextNotice=await wait(()=>wakes[1]);assert.equal(nextNotice.currentSessionClaim.requestId,second.requestId);
    const historical=(await cold.call(base)).visualDrafts.requests.find(r=>r.requestId===first.requestId);
    assert.equal(historical.status,'unknown');assert.equal((await nativeClaim(cold)).claimGranted,false);
@@ -1042,7 +1050,8 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
   await f.close();const cold=await f.reopen();
   assert.equal((await cold.call(base+'/open',{onlyIfClosed:true})).httpStatus,200);
   await wait(async()=>((await cold.call(plan+'/management')).reviews[0].status==='needs-attention'));
-  const r=await state(cold);assert.deepEqual(r.members.map(m=>m.status),['unknown','scheduled']);
+  const r=await wait(async()=>{const review=await state(cold);return review.members[0].status==='unknown'&&review;});
+  assert.deepEqual(r.members.map(m=>m.status),['unknown','scheduled']);
   assert.equal(wakes.length,1);
   assert.equal((await nativeClaim(cold)).claimGranted,false);
   const {original}=await cold.call(`${base}/visual-request-status?pageId=${first.source.pageId}&requestId=${first.requestId}`);
@@ -1064,6 +1073,8 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
      batchRetry:{approvalId:member.approvalId,requestId:'saved-original-retry-id'}},()=>{});
     p.batchVisualCreation.batches[0].reviews[0].dispatchQueue.error='当前宿主的资料读取权限尚待核验；在当前 Codex 宿主核对后重新检查';await cold.service.save(p.id);
     await cold.call(base+'/open',{onlyIfClosed:true});
+    assert.equal(wakes.length,1);
+    assert.equal((await cold.call(plan+'/recover',{...input,confirmed:true})).httpStatus,200);
    }else if(outcome==='超时重试'){
     await ui.click('#batch-visual-back');
     assert.equal(ui.$('#batch-task-recover-'+review.id)?.textContent,'恢复批量任务');
@@ -1123,11 +1134,13 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
    const envelope=JSON.parse((await readFile(retryGrant.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);
    const done=await reopened.call(new URL(envelope.callback.url).pathname,{requestId:retryId,targetThreadId:currentThread,status:'failed',error:'受控重试已结束'},{Authorization:'Bearer '+envelope.callback.token});
    assert.equal(done.httpStatus,200,done.error);
+   await continueAfterRestart(reopened);
    await wait(()=>wakes[2+offset]);
    assert.deepEqual(wakes.filter((_,index)=>!offset||index!==1).map(n=>n.currentSessionClaim.requestId),[first.requestId,retryId,second.requestId]);
    return;
   }
   assert.equal((await cold.call(base+'/visual-end-unstarted',{requestId:first.requestId,pageId:first.source.pageId,confirmed:true})).httpStatus,200);
+  await continueAfterRestart(cold);
   await wait(()=>wakes[1]);
   assert.deepEqual(wakes.map(n=>n.currentSessionClaim.requestId),[first.requestId,second.requestId]);return;
  }
@@ -1165,6 +1178,7 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
  t.mock.timers.setTime(Date.now()+60000);
  const done=await cold.call(new URL(envelope.callback.url).pathname,{requestId:first.requestId,targetThreadId:currentThread,status:'failed',error:'受控执行已结束'},{Authorization:'Bearer '+envelope.callback.token});
  assert.equal(done.httpStatus,200,done.error);
+ await continueAfterRestart(cold);
  await wait(()=>wakes[1]);
  assert.deepEqual(wakes.map(n=>n.currentSessionClaim.requestId),[first.requestId,second.requestId]);
  const project=await cold.call(base),nextRequest=project.visualDrafts.requests.find(r=>r.requestId===second.requestId);
@@ -4901,6 +4915,28 @@ async function occupyImageSlots(f){
  const releaseFirst=await hold('first-slot'),releaseSecond=await hold('second-slot');
  return {releaseFirst,releaseSecond};
 }
+
+test('九图派发首项后服务中断，核对在途回执后其余图项须明确恢复',async t=>{
+ const {f,base,path,review,wakes,prepare,target,claim}=await ninePageBatch(t);
+ await prepare();
+ const {envelope,ack}=await claim(2);
+ assert.equal((await ack()).httpStatus,200);
+ await f.close();
+ const cold=await f.reopen();
+ assert.equal((await cold.call(base+'/open',{onlyIfClosed:true})).httpStatus,200);
+ const receipt=await cold.call(new URL(envelope.callback.url).pathname,
+  {requestId:envelope.requestId,targetThreadId:currentThread,status:'failed',error:'首项未申请生图许可'},
+  {Authorization:'Bearer '+envelope.callback.token});
+ assert.equal(receipt.httpStatus,200,receipt.error);
+ const state=(await cold.call(path+'/management')).reviews[0];
+ assert.match(state.reason,/服务.*重开.*恢复批量任务/);
+ assert.equal(state.counts.waiting,8);
+ assert.equal(state.callsUsed,0);
+ assert.equal(wakes.length,3);
+ assert.equal((await cold.call(path+'/recover',{...target,confirmed:true})).httpStatus,200);
+ assert.equal((await claim(3,cold)).envelope.requestId,review.members[1].requestId);
+ assert.equal(wakes.length,4);
+});
 
 test('九图等待名额期间服务中断，重开后明确恢复、暂停与停止均保留原请求',async t=>{
  const {f,base,path,review,wakes,wait,prepare,target,claim}=await ninePageBatch(t);

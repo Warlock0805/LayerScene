@@ -235,7 +235,7 @@ export function initTaskRecovery({root,editUrl,getProject,getPage,api,onBack,onT
   for(const edit of edits){
    const {source,requestId,status,attemptCount,callLimit,archived}=edit;
    const page=project.pages.find(item=>item.id===source.pageId),card=el('section');
-   const progress={queued:'已登记，等待 Codex 接续',running:'执行中',completed:'已完成',failed:'失败'};
+   const progress={queued:archived?'已登记':'已登记，等待 Codex 接续',running:'执行中',completed:'已完成',failed:'失败'};
    const remaining=callLimit-attemptCount;
    card.className='card';
    card.append(el('h2',(edit.mode==='region'?'局部重绘':'整图改图')+' · '+(page?.name??'原界面')),

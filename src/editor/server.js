@@ -2063,7 +2063,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         releaseMutation=await beginMutation();
         return send(200,await layeredImageVersions.asset(...versionAssetRoute.slice(1)),'image/png');
       }
-      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|save|branch|preview|preview-info|thumbnail|adopt|component-list|component-list-folder|legacy-request|legacy-reference)$/);
+      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|upload-image|save|branch|preview|preview-info|thumbnail|adopt|component-list|component-list-folder|legacy-request|legacy-reference)$/);
       if(imageVersionLayeredRoute){
         const [,projectId,pageId,nodeId,versionId,action]=imageVersionLayeredRoute;
         const ref={projectId,pageId,nodeId,versionId};
@@ -2087,6 +2087,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
             return send(200,folder);
           }
           if(action==='adopt')return send(200,await projectScreenReview.adoptImageVersion(ref)??await layeredImageVersions.adopt(ref));
+          if(action==='upload-image')return send(200,await layeredImageVersions.uploadImage(ref,body));
           if(action==='save'||action==='branch')return send(200,await layeredImageVersions.save(ref,body,action==='branch'));
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail',body));
         }

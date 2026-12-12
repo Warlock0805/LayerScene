@@ -366,10 +366,11 @@ test('宽窄窗口从图版核对摘要，取消分析后保留选择，从聊�
  const by=id=>'document.getElementById('+JSON.stringify(id)+')';
  const obs=id=>by('canvas-observation-'+id);
  const action=by('image-version-component-observation'),node=by('image-version-node-'+source.id);
- async function press(selector){
+ async function press(selector,beforePress){
   await edge.wait(selector+'?.getClientRects().length');
   const point=await edge.evaluate('(()=>{const el='+selector+'; el.scrollIntoView({block:"center"});const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2; return el.contains(document.elementFromPoint(x,y))?{x,y}:null;})()');
   assert.ok(point,selector+' 可点击');
+  await beforePress?.();
   for(const type of ['mousePressed','mouseReleased'])await edge.call('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
  }
  async function escape(){
@@ -379,9 +380,21 @@ test('宽窄窗口从图版核对摘要，取消分析后保留选择，从聊�
   await edge.call('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});
   url.search=new URLSearchParams({projectId:f.projectId,pageId:f.pageId,view:'versions',...(width===360?{canvas:randomUUID()}:{})});
   await edge.call('Page.navigate',{url:url.href});
+  await edge.wait(node+'?.getClientRects().length');
+  await edge.evaluate(`(()=>{
+   const request=window.fetch,gate=new Promise(resolve=>window.finishCheck=resolve);
+   window.fetch=async(...args)=>{
+    const response=await request(...args);
+    if(String(args[0]).includes('/delete-node?'))await gate;
+    return response;
+   };
+  })()`);
   await press(node);
   await edge.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:text=>window.copied=text}});true");
-  await press(action);
+  await press(action,async()=>{
+   await edge.evaluate('window.finishCheck()');
+   await edge.wait(`${by('image-version-delete-reason')}.innerText.includes('当前原图')`);
+  });
   await edge.wait(obs('image')+'.naturalWidth===240');
   assert.equal(await edge.evaluate(obs('source')+'.value'),source.id);
   assert.equal(await edge.evaluate(obs('identity')+'?.open'),false);

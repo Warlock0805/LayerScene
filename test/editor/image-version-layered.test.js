@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {crc32} from 'node:zlib';
 import {mkdtemp,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -488,6 +489,133 @@ test('图版分层的撤销和重做覆盖新增文字、图片、拖动及已�
  viewport.onpointerup(coordinates(460,374));
  assert.match($('#node-layer-status').textContent,/已锁定/);
  assert.equal($('#node-layer-x').value,'0');
+});
+
+test('新增图层换图后删除并自动保存，撤销仍能保存原组件及换后的 PNG',async t=>{
+ const {ok,path,route,source,origin,projectId,pageId}=await layeredFixture(t);
+ const address=new URL(origin);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:source.id,view:'layers'});
+ const editor=await openEditorPage({origin:address.href,previewPng:solidPng(80,40).toString('base64')});
+ t.after(()=>editor.dispose());
+ const {$}=editor,file=$('#node-layer-file');
+ await editor.waitFor(()=>!$('#node-layer-add-text').disabled);
+ const add=async png=>{
+  file.files=[{name:'徽章.png',size:png.length,png:png.toString('base64')}];
+  await file.onchange();
+ };
+ const current=async()=>ok(path((await ok(route)).nodes[0])+'/layers');
+ await add(solidPng(13,9,1));
+ await editor.click('#node-layer-replace-image');
+ await editor.click('#node-layer-replace-local');
+ await add(solidPng(13,9,51));
+ await editor.click('#node-layer-save');
+ assert.equal($('#node-layer-status').textContent,'图层已保存。');
+ const first=(await current()).layout.layers.at(-1);
+ await editor.click('#node-layer-replace-image');
+ await editor.click('#node-layer-replace-local');
+ const changed=solidPng(13,9,203);
+ await add(changed);
+ await editor.click('#node-layer-save');
+ const saved=(await current()).layout.layers.at(-1);
+ assert.equal(saved.componentId,first.componentId);
+ assert.notEqual(saved.versionId,first.versionId);
+ await editor.click('#node-layer-remove');
+ await editor.advanceTimers(2400);
+ await editor.waitFor(()=>!$('#node-layer-undo').disabled);
+ assert.equal((await current()).layout.layers.length,1);
+ await editor.click('#node-layer-undo');
+ await editor.click('#node-layer-save');
+ assert.equal($('#node-layer-status').textContent,'图层已保存。');
+ const restored=await current();
+ assert.deepEqual(restored.layout.layers.at(-1),saved);
+ assert.deepEqual(await ok(restored.assets.find(asset=>asset.versionId===saved.versionId).url),changed);
+});
+
+function largeLayerPng(png,value,mib){
+ const chunk=Buffer.alloc(mib*1024*1024-png.length,value);
+ chunk.writeUInt32BE(chunk.length-12);chunk.write('raNd',4);
+ chunk.writeUInt32BE(crc32(chunk.subarray(4,-4)),chunk.length-4);
+ return Buffer.concat([png.subarray(0,-12),chunk,png.subarray(-12)]);
+}
+
+test('同一节点一次保存两张 14 MiB 图片并逐张读回',async t=>{
+ const {ok,path,route,source,origin,projectId,pageId}=await layeredFixture(t);
+ const address=new URL(origin),png=solidPng(13,9);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:source.id,view:'layers'});
+ const editor=await openEditorPage({origin:address.href,previewPng:solidPng(80,40).toString('base64')});
+ t.after(()=>editor.dispose());
+ const {$}=editor,file=$('#node-layer-file');
+ await editor.waitFor(()=>!$('#node-layer-add-text').disabled);
+ const images=[];
+ for(const value of [1,2]){
+  const bytes=largeLayerPng(png,value,14);
+  images.push(bytes);
+  file.files=[{name:value+'.png',size:bytes.length,png:bytes.toString('base64')}];
+  await file.onchange();
+ }
+ await editor.click('#node-layer-save');
+ assert.equal($('#node-layer-status').textContent,'图层已保存。');
+ const {layout,assets}=await ok(path((await ok(route)).nodes[0])+'/layers');
+ assert.equal(layout.layers.length,3);
+ for(const [index,layer] of layout.layers.slice(1).entries())
+  assert.deepEqual(await ok(assets.find(asset=>asset.versionId===layer.versionId).url),images[index]);
+});
+
+test('换图超出撤销范围后释放旧图片并能保存保留的版次',{
+ skip:process.env.LAYERSCENE_IMAGE_VERSION_PERF!=='history'?'使用 --expose-gc 和 LAYERSCENE_IMAGE_VERSION_PERF=history':false,
+},async t=>{
+ const {ok,path,route,source,origin,projectId,pageId}=await layeredFixture(t);
+ const address=new URL(origin),png=solidPng(13,9);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:source.id,view:'layers'});
+ const editor=await openEditorPage({origin:address.href,previewPng:solidPng(80,40).toString('base64')});
+ t.after(()=>editor.dispose());
+ const {$}=editor,file=$('#node-layer-file');
+ await editor.waitFor(()=>!$('#node-layer-add-text').disabled);
+ const choose=async bytes=>{
+  file.files=[{name:'徽章.png',size:bytes.length,png:bytes.toString('base64')}];
+  await file.onchange();
+  file.files=[];
+ };
+ const replace=async bytes=>{
+  await editor.click('#node-layer-replace-image');
+  await editor.click('#node-layer-replace-local');
+  await choose(bytes);
+ };
+ await choose(png);
+ await editor.click('#node-layer-save');
+ for(let index=1;index<=3;index++)await replace(largeLayerPng(png,index,4));
+ const latest=solidPng(13,9,100);
+ await replace(latest);
+ const heap=()=>{global.gc();return process.memoryUsage().heapUsed;};
+ const before=heap();
+ for(let i=0;i<50;i++){
+  const locked=$('#node-layer-locked');
+  locked.checked=!locked.checked;locked.oninput();
+ }
+ const freed=before-heap();
+ t.diagnostic('撤销范围滚动后堆减少 '+(freed/1024/1024).toFixed(1)+' MiB');
+ assert.ok(freed>10*1024*1024,'三张旧图应退出可回放范围');
+ await editor.click('#node-layer-undo');
+ await editor.click('#node-layer-redo');
+ await editor.click('#node-layer-save');
+ const {layout,assets}=await ok(path((await ok(route)).nodes[0])+'/layers');
+ assert.deepEqual(await ok(assets.find(asset=>asset.versionId===layout.layers.at(-1).versionId).url),latest);
+});
+
+test('节点分项上传按版次、操作和图片核对回执，拒绝篡改和未登记的组件关联',async t=>{
+ const {ok,call,path}=await layeredFixture(t);
+ const {layout:{layers}}=await ok(path()+'/layers');
+ const {node}=await ok(path()+'/branch',{operationId:randomUUID(),layers});
+ const id=randomUUID(),operationId=randomUUID(),png=solidPng(5,5).toString('base64');
+ const upload=componentId=>ok(path()+'/upload-image',{id,componentId,operationId,png});
+ const receipt=await upload(id);
+ const save=(route,image,operation=operationId)=>call(route+'/save',{operationId:operation,images:[image],
+  layers:[...layers,{...layers[0],id,componentId:image.componentId,versionId:id}]});
+ assert.equal((await save(path(node),receipt)).status,400);
+ assert.equal((await save(path(),receipt,randomUUID())).status,400);
+ assert.equal((await save(path(),{...receipt,asset:{...receipt.asset,width:2}})).status,400);
+ assert.equal((await save(path(),await upload(randomUUID()))).status,400);
+ assert.equal((await save(path(),receipt)).status,200);
 });
 
 test('恢复图层只继承同一节点可核对的业务关联',async t=>{

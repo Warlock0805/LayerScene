@@ -32,3 +32,5 @@
 $env:npm_lifecycle_event='test:browser'
 node --max-old-space-size=512 --test --test-concurrency=1 --test-timeout=65000 --test-name-pattern='两处换图|两种分层|真实浏览器下载单个图片|节点图层多选|更换节点图片|节点换图|工程分层换图|从整图打开底图|图版分层的撤销|节点分层校验样式' test/editor/image-version-layered.test.js test/editor/export-browser.test.js
 ```
+
+2026-12-12 集成复验。`b63af836` 的 `test/editor/image-version-layered.test.js` 复验本地图片及工程历史素材换图、缺失文件重选、未保存新图层换图、删除后撤销再保存，核对既有组件归属和 PNG 字节。节点保存与恢复用例均通过。

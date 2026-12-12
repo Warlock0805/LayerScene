@@ -24,3 +24,5 @@
 - 隔离 Edge 通过真实鼠标和 Ctrl+Z、Ctrl+Y 复现了自动保存后焦点离开分层窗口的问题。焦点恢复后，编辑文字、删除、跨两次自动保存按序撤销和重做、撤销后输入新文字、再次自动保存和重开均通过。
 
 回归命令 `node --test --test-concurrency=1 test/editor/image-version-layered.test.js test/editor/image-version-restoration.test.js` 共 24 项通过。补充校验 `node --test --test-name-pattern='恢复图层只继承' test/editor/image-version-layered.test.js` 通过 1 项。浏览器命令 `$env:npm_lifecycle_event='test:browser'; node --test --test-name-pattern='隔离 Edge 跨多次' test/editor/image-version-compare-browser.test.js` 通过 1 项。
+
+2026-12-12 集成复验。`b63af836` 在 `test/editor/image-version-layered.test.js` 复验新增图层首次保存前换图、保存后再次换图、删除后自动保存和撤销再保存，核对组件标识、图层属性及换后的 PNG 原始字节。`image-version-restoration.test.js` 复验已编组图片的撤销、重做和普通文字均通过。

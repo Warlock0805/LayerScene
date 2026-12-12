@@ -129,10 +129,22 @@ test('宽窄窗口从分支展开完整标识并复制，定位来源后返回�
   await escape();
   await edge.wait("document.activeElement.id==='canvas-version-more'");
   assert.equal(await edge.evaluate(`${by('nodes')}.style.transform`),view);
+  await edge.evaluate(`(()=>{
+   const request=window.fetch,gate=new Promise(resolve=>window.loadGraph=resolve);
+   window.fetch=async(...args)=>{
+    const response=await request(...args);
+    if(String(args[0]).endsWith('/image-version-canvas'))await gate;
+    return response;
+   };
+  })()`);
   await version('more');
+  assert.equal(await edge.evaluate("document.getElementById('canvas-version-restoration').getClientRects().length"),0,'读取本轮版本时不提供上次的操作');
+  await edge.evaluate('window.loadGraph()');
   await edge.wait("document.getElementById('canvas-version-restoration').getClientRects().length");
   await version('restoration');
-  await edge.wait("document.querySelector('#canvas-version-image img')?.naturalWidth===160");
+  await edge.wait(`document.getElementById('canvas-version-restoration').getAttribute('aria-pressed')==='true'&&
+   document.getElementById('canvas-version-pick-${node.versionId}')?.getAttribute('aria-current')==='true'&&
+   document.querySelector('#canvas-version-image img')?.naturalWidth===160`);
   await version('locate-node');
   await edge.wait(`${by('node-'+node.id)}.getAttribute('aria-pressed')==='true'&&!${by('detail')}.hidden`);
  }

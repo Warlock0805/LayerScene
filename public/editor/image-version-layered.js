@@ -362,15 +362,24 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   const {layers,groups}=snapshot.layout;
   return JSON.stringify({layers,groups});
  }
+ function historyEntry(){
+  return {state:draft(),selection,images:snapshot.layout.layers.filter(layer=>layer.type==='image').map(layer=>layer.versionId)};
+ }
  function checkpoint(){
-  past.push({state:draft(),selection});
-  if(past.length>layerEditorHistoryLimit)past.shift();
+  past.push(historyEntry());
+  const trim=past.length>layerEditorHistoryLimit;
+  if(trim)past.shift();
+  if(trim||future.length){
+   // 此刻最近一项是当前布局，新编辑会舍弃重做分支。已签名的恢复记录只引用服务端素材。
+   const retained=new Set(past.flatMap(entry=>entry.images));
+   for(const id of pictures.keys())if(!retained.has(id)){pictures.delete(id);uploads.delete(id);}
+  }
   future.length=0;
   editingField=null;
  }
  function restoreHistory(from,to){
   if(busy||uploading||drag||!from.length)return;
-  to.push({state:draft(),selection});
+  to.push(historyEntry());
   const entry=from.pop();
   Object.assign(snapshot.layout,JSON.parse(entry.state));
   selection=entry.selection;renderSelection();viewport.focus();markChanged();
@@ -416,9 +425,13 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  function updatePicture({png,width,height},target,fileName){
   const id=crypto.randomUUID();
   checkpoint();
-  uploads.set(id,{id,png,componentId:target?.componentId??id});
+  // 已落盘或可恢复的实例沿用组件归属。尚未保存的新图层以首次提交的图片建立组件。
+  const linked=target&&(historySources.get(target.id)?.asset?.componentId===target.componentId||
+   JSON.parse(savedState).layers.some(layer=>layer.componentId===target.componentId));
+  const componentId=linked?target.componentId:id;
+  uploads.set(id,{id,png,componentId});
   pictures.set(id,'data:image/png;base64,'+png);
-  if(target)target.versionId=id;
+  if(target)Object.assign(target,{versionId:id,componentId});
   else{
    const scale=Math.min(1,snapshot.layout.width/width,snapshot.layout.height/height);
    snapshot.layout.layers.push({id,type:'image',name:fileName.slice(0,120),componentId:id,versionId:id,
@@ -447,6 +460,14 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   finally{if(current===turn){uploading=false;changeControls();scheduleAutosave();}}
  };
 
+ function rememberHistory(value){
+  const assets=new Map(value.assets.map(({url,...asset})=>[asset.versionId,asset]));
+  for(const layer of value.layout.layers){
+   const asset=assets.get(layer.versionId),signature=value.history[layer.id];
+   historySources.set(layer.id,{layer:structuredClone(layer),asset,signature});
+  }
+ }
+
  async function save(branch){
   if(!snapshot||busy||uploading||drag||replaceDialog.open||!root.open)return false;
   clearTimeout(timer);
@@ -457,6 +478,10 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   try{
    const layers=snapshot.layout.layers;
    const savedIds=new Set(JSON.parse(savedState).layers.map(layer=>layer.id));
+   const retained=new Set(layers.map(layer=>layer.id));
+   // 新增的图层在首次打开时没有签名。移除前从当前已保存版核对归属。
+   if(!branch&&[...savedIds].some(id=>!retained.has(id)&&!historySources.has(id)))
+    rememberHistory(await api(layerVersionRoute(ref)+'/layers?history=1'));
    const restore=layers.filter(layer=>!savedIds.has(layer.id)&&historySources.has(layer.id)).map(layer=>historySources.get(layer.id));
    const available=new Set([...savedAssets,...restore.map(item=>item.asset?.versionId)]);
    const assets=new Map(layers.filter(layer=>layer.type==='image'&&!available.has(layer.versionId)).map(layer=>[layer.versionId,layer]));
@@ -465,8 +490,18 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
     const {png}=await loadLayerImage({versionId:id,url:pictures.get(id)});
     return {id,png,componentId:layer.componentId};
    }));
+   // 为布局与恢复记录预留请求空间。各图单独核对，最后一次性提交版次。
+   const split=images.reduce((size,image)=>size+image.png.length,0)>24*1024*1024;
+   if(split){
+    const receipts=operationId.receipts??=new Map();
+    for(const [index,image] of images.entries()){
+     if(!receipts.has(image.id))receipts.set(image.id,
+      await api(layerVersionRoute(ref)+'/upload-image',{operationId:operationId.id,...image}));
+     images[index]=receipts.get(image.id);
+    }
+   }
    const result=await api(layerVersionRoute(ref)+operation,{operationId:operationId.id,layers,groups:snapshot.layout.groups,
-    images,restore});
+    images,restore}).catch(error=>{delete operationId.receipts;throw error;});
    ref={...ref,nodeId:result.node.id,versionId:result.node.versionId};
    changed=false;repairPending=false;operationId=null;
    savedState=draft();
@@ -526,11 +561,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
    if(current!==turn)return;
    snapshot=value;
    const {layers,groups=[]}=snapshot.layout;
-   const assets=new Map(value.assets.map(({url,...asset})=>[asset.versionId,asset]));
-   for(const layer of layers){
-    const asset=assets.get(layer.versionId),signature=value.history[layer.id];
-    historySources.set(layer.id,{layer:structuredClone(layer),asset,signature});
-   }
+   rememberHistory(value);
    savedLocks=new Set(layers.filter(layer=>layerIsLocked(snapshot.layout,layer)).map(layer=>layer.id));
    // Draft repair for older saves whose groups lost a member or were split by layer moves.
    const organization={instances:layerStackUnits(layers).flatMap(unit=>unit.layers),groups};

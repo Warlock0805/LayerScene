@@ -24,3 +24,5 @@
 - `test/editor/codex-plugin.test.js` 的「版本历史采用所选」从网页核对并采用，关闭回到原标签、选中项与审核按钮。聊天再次明确采用同一图版，回执内容相同，工程中仅保存一次采用决定。
 - `test/editor/image-version-canvas-browser.test.js` 的「宽窄窗口从分支」在隔离 Edge 1380 × 900 与 420 × 900 下验证全屏版本窗口、审核、两次 Esc、原入口焦点与画布视口、分层稿预览及节点定位。
 - 单进程定向执行 `node --test --test-concurrency=1`，通过 `--test-name-pattern` 选取上述用例。浏览器测试设置 `$env:npm_lifecycle_event='test:browser'`。合入 `929069c3` 后重跑旧换风格与改图混合列表、网页与聊天重复确认、多次交付及宽窄窗口交互。
+
+2026-12-12 集成复验。`dedbb88b` 在 `test/editor/image-version-canvas-browser.test.js` 通过隔离 Edge 复验 1380 × 900 与 420 × 900。控制第二次图版读取的返回时机，核对本轮列表就绪前旧操作不可触达，随后选中分层还原稿、核对具体版次和预览，定位到对应节点并展开详情。连续两轮及集成复验均通过。

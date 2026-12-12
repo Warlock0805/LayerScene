@@ -92,7 +92,7 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,onResty
    const other=count('unreadable')+count('unverified');
    relocateSummary.textContent=`一致 ${count('available')} · 变更 ${count('changed')} · 缺失 ${count('missing')}${other?` · 待核对 ${other}`:''} · 待纳入 ${next.pending.length}`;
    for(const item of next.items){
-    const row=message(relocateItems,'li',`${item.relativePath} · ${availabilityLabels[item.availability]}${item.businessState?` · ${item.businessState}`:''}`);
+    const row=message(relocateItems,'li',`${item.relativePath} · ${availabilityLabels[item.availability]}${item.availability==='changed'?'（同名文件内容不同）':''}${item.businessState?` · ${item.businessState}`:''}`);
     if(item.sha256)message(row,'p','原 SHA-256 '+item.sha256);
     if(item.currentSha256)message(row,'p','当前 SHA-256 '+item.currentSha256);
     if(item.pageAvailable){
@@ -221,6 +221,7 @@ export function initCanvasBatchOverview({address,api,onImported,onSelect,onResty
     check.onchange=()=>{updateChoices();summary.textContent=`确认本次纳入的 ${checkedIds().length} / ${members.length} 张图片`;};
     message(label,'span',item.relativePath);previewChoices.push(check);
    }else{message(row,'strong',item.name);message(row,'span',labels[item.status]);}
+   if(awaiting&&item.dimensions&&!item.error)message(row,'p',item.dimensions.width+' × '+item.dimensions.height+' 像素');
    const proposed=item.proposed;
    if(proposed?.kind==='reuse')message(row,'p',`拟复用界面 · ${proposed.pageName}`);
    if(proposed?.kind==='reuse-in-batch')message(row,'p',`拟与同批来源共用界面 · ${proposed.name}`);

@@ -9,6 +9,44 @@ export function orderedPages(project,mode='created') {
   .sort((a,b)=>(mode==='name'?a.page.name.localeCompare(b.page.name,'zh-CN',{numeric:true}):a.time-b.time)||a.index-b.index)
   .map(entry=>entry.page);
 }
+export const imageUploadLimit=25*1024*1024;
+export const imageUploadIssue='上传图片上限为 25 MB，请缩小后重试';
+export function imageDecodeIssue({width,height}){
+ const size=`${width} × ${height}`;
+ if(![width,height].every(n=>Number.isInteger(n)&&n>=1&&n<=8192))return `${size} · 图片解码要求宽高各为 1 至 8192 像素`;
+ if(width*height>32_000_000)return `${size} · 图片解码上限为 3200 万像素，请缩小原图`;
+ return '';
+}
+export function pngHeaderSize(bytes){
+ if(bytes.length<24||bytes[0]!==137||String.fromCharCode(...bytes.slice(12,16))!=='IHDR')return null;
+ const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ return {width:view.getUint32(16),height:view.getUint32(20)};
+}
+export function designSizeNotice({width,height}){
+ if(![width,height].every(n=>Number.isInteger(n)&&n>=1&&n<=8192))return '画布宽高须为 1 至 8192 的整数。';
+ return width*height>32_000_000?'可保留设计画幅。整屏 PNG 合成与适配预览上限为 3200 万像素，使用前请缩小画布。':'';
+}
+export function duplicateImport(project,batch,sha256,businessState=null) {
+ const pages=new Map(project.pages.map(page=>[page.id,page]));
+ const matches=item=>item.status==='imported'&&item.source?.sha256===sha256&&(item.businessState??null)===businessState;
+ const batchResult=(origin,item)=>({batchId:origin.id,itemId:item.id,relativePath:item.relativePath,pageId:item.pageId,
+  pageName:pages.get(item.pageId)?.name??item.name.replace(/\.[^.]+$/,'').slice(0,120).trim()});
+ const first=batch?.items.find(item=>matches(item)&&pages.has(item.pageId));
+ if(first)return batchResult(batch,first);
+ for(const page of project.pages){
+  if((page.businessState??null)!==businessState)continue;
+  const reference=latestPageSourceReference(project,page.id);
+  if(reference&&(reference.source?.sha256??reference.sha256)===sha256)return {pageId:page.id,pageName:page.name,referenceId:reference.id,relativePath:reference.name};
+  const source=!reference&&pageSourceImage(project,page.id);
+  if(source?.kind==='asset'&&source.sha256===sha256)return {pageId:page.id,pageName:page.name,relativePath:source.name};
+ }
+ for(const origin of project.imageImport?.batches??[]){
+  if(origin===batch)continue;
+  const item=origin.items.find(item=>matches(item)&&pages.has(item.pageId));
+  if(item)return batchResult(origin,item);
+ }
+ return null;
+}
 export function batchImageLayerVersions(project) {
  const referenceIds=new Set((project.imageImport?.batches??[]).flatMap(batch=>batch.items.filter(item=>item.status==='imported').map(item=>item.referenceId)));
  const recordedIds=new Set(project.imageImport?.legacyLayerVersionIds??[]);

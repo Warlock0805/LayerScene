@@ -3,7 +3,7 @@ import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
 import {observePageFonts} from './project-restoration-review.js';
 
-export function initProjectDelivery({dialog,trigger,request,token,getProject,getPage,canOpen,onDelivered}){
+export function initProjectDelivery({dialog,trigger,request,token,getProject,getPage,canOpen,onDelivered,onLocate}){
  const field=name=>dialog.querySelector('#project-delivery-'+name);
  const mode=field('mode'),directory=field('directory'),status=field('status'),submit=field('submit');
  const planPanel=field('plan'),title=field('title');
@@ -18,6 +18,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  const route=()=>'/api/projects/'+getProject().id+'/delivery';
  const selected=()=>plan?.pages.filter(page=>mode.value==='all'||selection.has(page.itemId))??[];
  const formal=page=>page.status==='confirmed'&&!page.artIssues.length;
+ const selectable=page=>mode.value==='preview'?page.status!=='unavailable':formal(page);
  function report(message,failure=false){
   status.textContent=message;status.setAttribute('role',failure?'alert':'status');
  }
@@ -34,7 +35,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   for(const page of plan?.pages??[]){
    const label=element('label'),input=element('input');
    input.type='checkbox';input.checked=mode.value==='all'||selection.has(page.itemId);
-   input.disabled=busy||mode.value==='all'||page.status==='unavailable'||(mode.value==='partial'&&!formal(page));
+   input.disabled=busy||mode.value==='all'||!selectable(page);
    input.onchange=()=>{if(input.checked)selection.add(page.itemId);else selection.delete(page.itemId);draw();cards.children[plan.pages.indexOf(page)]?.querySelector('input').focus();};
    const included=input.checked?' · 本次纳入':' · 本次未纳入';
    const versionLabel=page.adoptedName?' · 已采用 '+page.adoptedName+' · ':' · 还原 ';
@@ -44,6 +45,16 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
    const row=element('li');
    row.append(label);
    for(const issue of [...page.issues,...page.artIssues])row.append(element('small',issue));
+   if(!formal(page)){
+    const locate=element('button','定位界面');
+    locate.type='button';locate.disabled=busy;
+    locate.setAttribute('aria-label','定位界面「'+page.name+'」');
+    locate.onclick=()=>{
+     if(!getProject().pages.some(item=>item.id===page.itemId))return report('工程界面已变化，请重开工程后核对。',true);
+     focusBack=null;dialog.close();onLocate(page.itemId);
+    };
+    row.append(locate);
+   }
    cards.append(row);
   }
   update();
@@ -99,6 +110,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
 
  async function load(){
   const run=++turn,url=route(),pageId=getPage()?.id;
+  const requested=new Set(selection);
   busy=true;plan=null;selection.clear();result.replaceChildren();draw();
   report('正在核对工程界面和保存版次…');
   try{
@@ -112,8 +124,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
     const value=await request(url);
     if(turn!==run)return;
     plan=value;
-    const page=value.pages.find(page=>page.itemId===pageId&&page.status!=='unavailable');
-    if(page)selection.add(page.itemId);
+    for(const page of value.pages)if(requested.has(page.itemId)&&selectable(page))selection.add(page.itemId);
     report(value.pages.length?'请核对纳入范围与交付版次。':'请先在工程中准备可交付界面。');
    }
   }catch(error){if(turn===run)report(error.message,true);}
@@ -158,7 +169,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  mode.onchange=()=>{
   selection.clear();
   const page=plan?.pages.find(page=>page.itemId===getPage()?.id);
-  if(page&&(mode.value==='preview'?page.status!=='unavailable':formal(page)))selection.add(page.itemId);
+  if(page&&selectable(page))selection.add(page.itemId);
   result.replaceChildren();draw();
  };
  directory.oninput=()=>{result.replaceChildren();update();};
@@ -191,7 +202,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  submit.onclick=async()=>{
   if(submit.disabled||busy)return;
   const run=turn,url=route(),base=url.slice(0,-'/delivery'.length),output=directory.value.trim(),pages=selected();
-  const planDigest=plan.planDigest,formalOnly=mode.value!=='preview',deliveryMode=mode.value==='all'?'all':'partial';
+  const planDigest=plan.planDigest,formalOnly=mode.value!=='preview',deliveryMode=mode.value;
   busy=true;result.replaceChildren();draw();
   try{
    const proofs=[];

@@ -18,7 +18,7 @@ const absolute=path=>typeof path==='string'&&(win32.isAbsolute(path)||posix.isAb
 const validDigest=value=>typeof value==='string'&&deliveryDigestPattern.test(value);
 export function validProjectDeliveryRecord(record,deliveryId,projectId=record?.projectId){
  if(record?.schemaVersion!==1||record.kind!=='layerscene-project-delivery'||!validId(projectId)||record.projectId!==projectId||
-  record.deliveryId!==deliveryId||!['all','partial'].includes(record.mode)||!validDigest(record.planDigest)||
+  record.deliveryId!==deliveryId||!['all','partial','preview'].includes(record.mode)||record.mode==='preview'&&record.formal||!validDigest(record.planDigest)||
   !absolute(record.directory)||typeof record.formal!=='boolean'||typeof record.createdAt!=='string'||!Number.isFinite(Date.parse(record.createdAt))||
   !record.pageNames||typeof record.pageNames!=='object'||!Array.isArray(record.excluded)||
   !record.excluded.every(page=>typeof page?.name==='string'&&Array.isArray(page.issues)&&page.issues.every(issue=>typeof issue==='string'))||

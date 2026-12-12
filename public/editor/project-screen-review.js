@@ -294,7 +294,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   const empty=byId('filter-status'),project=getProject();
   if(!project||!isVisible())return;
   const statuses=cache?.id===project.id?cache.data.pages:[];
-  if(selectionProject!==project.id){selectionProject=project.id;selectedPages.clear();selectionSignature=null;}
+  if(selectionProject!==project.id){filter.checked=false;selectionProject=project.id;selectedPages.clear();selectionSignature=null;}
   const eligible=project.pages.flatMap(({id})=>statuses.filter(page=>page.pageId===id&&page.candidates.some(item=>item.pendingReview)));
   for(const id of selectedPages)if(!eligible.some(page=>page.pageId===id))selectedPages.delete(id);
   const signature=JSON.stringify(eligible.map(page=>[page.pageId,pageNamed(page)]));
@@ -315,7 +315,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   let count=0;
   for(const button of document.getElementById('page-list').children){
    const page=statuses.find(item=>item.pageId===button.dataset.pageId);
-   const needsReview=page?.needsReview||/待确认|待选择|需处理|需调整|需要处理|未通过/.test(button.dataset.stage);
+   const needsReview=page?.needsReview||button.dataset.needsReview==='true';
    button.hidden=filter.checked&&!needsReview;
    if(needsReview)count++;
   }

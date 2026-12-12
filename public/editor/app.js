@@ -143,7 +143,7 @@ function canvasOpenTarget(address){
   throw new Error('请核对正式交付回执所属的界面。');
  return {projectId,pageId,deliveryReceipt,resume:resume||!!recent,previewId:query.get('canvasPreview'),batchId:query.get('canvasBatch'),restyleBatchId:query.get('canvasRestyleBatch'),componentBatchId:query.get('canvasComponentBatch'),skillResultsId:query.get('canvasSkillResults')};
 }
-function batchWorkbenchAddress({fromPage=false,pageId,restoration}={}){
+function batchWorkbenchAddress({fromPage=false,pageId,restoration,attachment}={}){
  const url=new URL('/batch-workbench',location.href);
  for(const key of fromPage?['canvas','projectId','pageId']:['canvas']){
   const id=workspaceAddress.searchParams.get(key);
@@ -155,6 +155,11 @@ function batchWorkbenchAddress({fromPage=false,pageId,restoration}={}){
   url.searchParams.set('restoreItem',restoration.itemId);
   url.searchParams.set('layoutView','adaptation');
   url.hash='batch-layout';
+ }
+ if(attachment){
+  url.searchParams.set('batchId',attachment.batchId);
+  url.searchParams.set('restoreItem',attachment.itemId);
+  url.hash='batch-resume';
  }
  return url.href;
 }
@@ -728,6 +733,7 @@ const projectScreenReview=initProjectScreenReview({api:rawApi,address:workspaceA
   return $('#reference-button').onclick();
  }});
 const projectBatchAttachment=initProjectBatchAttachment({api:rawApi,getProject:()=>project,getPage:currentPage,
+ workbenchHref:attachment=>batchWorkbenchAddress({fromPage:true,attachment}),
  canOpen:()=>{
   if(pending||dragging||inlineEditor){notice('请完成当前画布编辑后再打开旧批次。','error');return false;}
   return true;
@@ -1273,6 +1279,7 @@ function renderNavigation(){
   if(!project.pages.some(p=>p.id===activePageId)){activePageId=project.pages[0].id;rememberActivePage();selectedIds.clear();selectedId=null;}
   if(!$('#editor').hidden){
    updateCanvasAddress(project.id,activePageId);
+   $('#project-batch-workbench').href=batchWorkbenchAddress({fromPage:true});
    rememberRecentProject(project.id,activePageId);
   }
   const returnToBatch=$('#batch-layout-return');

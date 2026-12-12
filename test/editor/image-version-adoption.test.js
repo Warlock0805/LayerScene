@@ -404,6 +404,37 @@ async function confirmRestoration(f,route,versionId,tone=91){
  return {itemId:f.pageId,versionId,reviewDigest,confirmationId};
 }
 
+test('就绪界面生成选页联调包后仍可独立正式交付，取消保留原定稿',async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ await f.ok(f.route+'/nodes/'+node.id+'/versions/'+node.versionId+'/adopt',{});
+ const restoration=f.projectPath+'/pages/'+f.pageId+'/restoration',delivery=f.projectPath+'/delivery';
+ const scope=await confirmRestoration(f,restoration,node.versionId);
+ const editor=await openEditorPage({origin:f.url.href});t.after(()=>editor.dispose());
+ const $=editor.$,receipts=async()=> (await f.ok(delivery+'/receipts?pageId='+f.pageId)).receipts;
+ await editor.waitFor(()=>!$('#canvas-project-delivery-actions').hidden);
+ await editor.click('#canvas-project-delivery-action');
+ const mode=$('#project-delivery-mode'),directory=$('#project-delivery-directory');
+ directory.value=f.root;directory.oninput();
+ mode.value='preview';mode.onchange();
+ await editor.click('#project-delivery-submit');
+ assert.match($('#project-delivery-status').textContent,/联调包已生成/);
+ const [preview]=await receipts();
+ assert.equal(preview.formal,false);
+ assert.deepEqual(preview.pages,[scope]);
+ mode.value='partial';mode.onchange();
+ await editor.click('#project-delivery-submit');
+ assert.match($('#project-delivery-status').textContent,/正式双包已生成/);
+ const shipped=await receipts();
+ assert.equal(shipped.length,2);
+ const formal=shipped.find(record=>record.formal);
+ assert.deepEqual(formal.pages,[scope]);
+ assert.notEqual(formal.directory,preview.directory);
+ await editor.click('#project-delivery-close');
+ await editor.click('#canvas-project-delivery-action');
+ await editor.click('#project-delivery-close');
+ assert.deepEqual(await receipts(),shipped);
+});
+
 test('普通保存及另存保留历次交付，恢复副本可查看两版原确认和回执',async t=>{
  const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
  const editor=await openEditorPage({origin:f.url.href});t.after(()=>editor.dispose());

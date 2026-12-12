@@ -191,7 +191,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  submit.onclick=async()=>{
   if(submit.disabled||busy)return;
   const run=turn,url=route(),base=url.slice(0,-'/delivery'.length),output=directory.value.trim(),pages=selected();
-  const planDigest=plan.planDigest,formalOnly=mode.value!=='preview',deliveryMode=mode.value==='all'?'all':'partial';
+  const planDigest=plan.planDigest,formalOnly=mode.value!=='preview',deliveryMode=mode.value;
   busy=true;result.replaceChildren();draw();
   try{
    const proofs=[];

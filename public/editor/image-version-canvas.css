@@ -565,20 +565,39 @@
   background: rgb(9 13 24 / 60%);
 }
 
-#node-layer-replace-dialog {
+.layer-image-picker {
   width: min(520px, calc(100% - 24px));
   color: #e5eaf5;
 }
 
-#node-layer-replace-dialog::backdrop {
+.layer-image-picker::backdrop {
   background: rgb(9 13 24 / 60%);
 }
 
-#node-layer-replace-dialog .modal-actions {
+.layer-image-picker .modal-actions {
   flex-wrap: wrap;
 }
 
-#node-layer-replace-preview {
+.layer-image-picker fieldset {
+  max-height: 20vh;
+  overflow: auto;
+  min-width: 0;
+}
+
+.layer-image-picker fieldset label {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.layer-image-picker input[type=checkbox] {
+  width: auto;
+}
+
+.layer-image-picker img {
   display: block;
   max-width: 100%;
   max-height: min(240px, 28vh);

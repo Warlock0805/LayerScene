@@ -467,6 +467,10 @@ test('待审图先在原页查看，进入审核后只提交所见图版并留�
  assert.equal(editor.$('#canvas-version-list').open,true);
  assert.equal(sha256(await f.ok(editor.$('#canvas-version-image').querySelector('img').src)),historical.sha256);
  assert.equal(editor.$('#canvas-version-locate-node').hidden,true);
+ const record=editor.$('#canvas-version-record');
+ assert.match(record.querySelector('summary').textContent,/未关联画布节点/);
+ const evidence=record.querySelector('p').textContent;
+ for(const value of [historical.id,historical.sha256,historical.callId,historical.batchId])assert.ok(value&&evidence.includes(value));
  await editor.click('#canvas-version-list-close');
  await editor.click('#image-version-canvas-open');
  const {adoptedNodeId}=await f.ok(canvasPath);
@@ -541,6 +545,9 @@ test('多版待审从采用版先选确切图版，重开仍可按该图版返�
  await reopened.click('#canvas-version-history');
  await reopened.click('#canvas-version-pick-'+second.id);
  await reopened.click('#canvas-version-review-history');
+ await reopened.click('#project-screen-review-repair-'+second.id);
+ assert.match(reopened.$('#project-screen-review-status').textContent,/请填写/);
+ assert.equal(reopened.$('#project-screen-review').open,true);
  const note='头部标题保持原来字号';
  reopened.$('#project-screen-review-note-'+second.id).value=note;
  await reopened.click('#project-screen-review-repair-'+second.id);
@@ -552,6 +559,8 @@ test('多版待审从采用版先选确切图版，重开仍可按该图版返�
  assert.equal(reopened.$('#project-screen-review-close').getAttribute('aria-label'),'关闭整图审核');
  await reopened.click('#project-screen-review-close');
  assert.equal(reopened.$('#canvas-version-list').open,true);
+ assert.equal(reopened.document.activeElement.id,'canvas-version-review-history');
+ assert.equal(reopened.$('#canvas-version-pick-'+second.id).getAttribute('aria-current'),'true');
  await reopened.click('#canvas-version-original');
  await reopened.waitFor(()=>!reopened.$('#canvas-version-locate-node').hidden);
  await reopened.click('#canvas-version-locate-node');

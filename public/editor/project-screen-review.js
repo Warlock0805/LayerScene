@@ -274,7 +274,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   });
  }
 
- async function open(kind,preferred,candidate){
+ async function open(kind,preferred,candidate,origin){
   const project=getProject(),page=getPage();
   if(!project||!page||kind==='selected'&&selectedPages.size<2)return;
   const selected=new Set(selectedPages),picks=new Map();
@@ -283,7 +283,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
    const available=cache?.data.pages.find(item=>item.pageId===id)?.candidates.filter(item=>item.pendingReview)??[];
    if(available.length===1)picks.set(id,available[0].id);
   }
-  const scope=owner={kind,pageId:page.id,projectId:project.id,picks,selected,candidate};
+  const scope=owner={kind,pageId:page.id,projectId:project.id,picks,selected,candidate,origin};
   byId('title').textContent=kind==='page'?['整图审核',page.name,candidate&&screenVersionName(candidate)].filter(Boolean).join(' · '):'审核多页整图';
   cards.replaceChildren();choices.replaceChildren();confirmation.replaceChildren();
   dialog.showModal();byId('close').focus();say('正在读取原图和批次回执…');
@@ -331,9 +331,14 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
  byId('refresh').onclick=()=>run(owner,()=>load(owner,batch()));
  filter.onchange=onChangeFilter;
  batchSelect.onchange=()=>{if(owner)render(owner);};
- dialog.onclose=()=>{if(!dialog.open)owner=null;};
+ dialog.onclose=()=>{
+  if(dialog.open)return;
+  const origin=owner?.origin;
+  owner=null;
+  if(origin&&!origin.hidden)origin.focus();
+ };
  return {
-  openCandidate(candidate){return open('page',candidate.batchId,candidate);},
+  openCandidate(candidate,origin){return open('page',candidate.batchId,candidate,origin);},
   page(pageId){return cache?.id===getProject()?.id?cache.data.pages.find(page=>page.pageId===pageId):undefined;},
   label(pageId){
    const row=cache?.id===getProject()?.id&&cache.data.pages.find(page=>page.pageId===pageId);

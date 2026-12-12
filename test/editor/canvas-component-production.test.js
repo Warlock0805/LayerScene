@@ -323,6 +323,30 @@ test('旧确认路径被修订后，回接保留原契约并仅报告同一修�
  assert.doesNotMatch(unverified.authorityError,/已核对同一修订的原字节备份/);
 });
 
+test('组件制作期间删除界面须按当前原请求复核，回接合格 PNG 后解除保护',async t=>{
+ const f=await fixture(t),base='/api/projects/'+f.projectId,{pageId}=f;
+ const {revision}=await f.ok(base+'/pages',{name:'保留页',width:80,height:60,operationId:randomUUID()});
+ const range={kind:'page',mode:'delete',resourceIds:[pageId],revision};
+ const {digest}=await f.ok(base+'/preview-resource-batch',range);
+ const {requestId}=await f.start(),sync=()=>f.plugin({action:'sync',requestId});
+ const stale=await f.call(base+'/delete-resource-batch',{...range,operationId:randomUUID(),confirmed:true,previewDigest:digest});
+ assert.equal(stale.status,409);
+ assert.match(stale.value.error,new RegExp('组件制作.*'+requestId));
+ await f.workflow('reserve');
+ await sync();
+ const input={pageId,revision,operationId:randomUUID()};
+ const blocked=await f.call(base+'/delete-page',input);
+ assert.equal(blocked.status,409);
+ assert.match(blocked.value.error,new RegExp('结果待核对.*'+requestId));
+ for(const action of ['interrupt-save','accept'])await f.workflow(action);
+ await sync();
+ const review=await f.ok(base+'/preview-resource-batch',range);
+ assert.match(review.blockers.join(''),new RegExp('审核.*'+requestId));
+ await f.workflow('approve');
+ assert.equal((await sync()).members[0].status,'qualified');
+ assert.equal((await f.ok(base+'/delete-page',input)).deletedPages[0].page.id,pageId);
+});
+
 test('原账本的未知、保存恢复、待审和合格 PNG 按一次调用回接右侧原清单',async t=>{
  const f=await fixture(t),started=await f.start(),{requestId}=started;
  assert.equal(started.confirmation.confirmation_id,'fixture-approval');

@@ -120,10 +120,14 @@ export function createGlobalStyles(service,directory){
    return {style:clone(style)};
   });
  }
+ function checkVersion(style,input){
+  if(input.expectedDigest!==style.digest)throw Object.assign(service.editError('风格已经更新，请重新核对后再操作。',409),
+   {errorCode:'GLOBAL_STYLE_VERSION_CHANGED'});
+ }
  async function update(input){
   return serialized(async()=>{
    const catalog=await load(),entry=latest(catalog,input.styleId),style=entry.style;
-   if(input.expectedDigest!==style.digest)fail('风格已经更新，请重新打开后编辑。');
+   checkVersion(style,input);
    const rules=checkedStyleRules(service,input);
    if(!Array.isArray(input.references)||!input.references.length)fail('请保留至少一张风格参考图。',400);
    const references=[];
@@ -150,7 +154,7 @@ export function createGlobalStyles(service,directory){
    const catalog=await load(),prior=catalog.entries.find(entry=>entry.style.id===input.styleId);
    if(prior?.deletedAt&&prior.style.digest===input.expectedDigest)return {id:input.styleId,deleted:true};
    const entry=latest(catalog,input.styleId);
-   if(input.expectedDigest!==entry.style.digest)fail('风格已经更新，请重新核对删除影响。');
+   checkVersion(entry.style,input);
    entry.deletedAt=now();await save(catalog);return {id:input.styleId,deleted:true};
   });
  }

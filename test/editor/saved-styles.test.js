@@ -313,7 +313,7 @@ test('查看另一视觉候选后保存风格仍使用明确选定的视觉稿�
  const e=await submit(f,pageId,{...input,functions:'商店与价格'});await callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters});
  const raw=Buffer.from(JSON.stringify({png:f.png.toString('base64')}));await writeFile(e.context.storage.rawResultPath,raw);const c=e.context;
  await callback(f,e,'completed',{projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/png',encoding:'base64',sha256:hash(f.png)}});
- const next=(await f.call(f.base)).value.visualDrafts.candidates.at(-1),page=await openEditorPage({origin:f.origin,projectId:p.id});t.after(()=>page.dispose());
+ const next=(await f.call(f.base)).value.visualDrafts.candidates.at(-1),storage=new Map(),page=await openEditorPage({origin:f.origin,projectId:p.id,storage});t.after(()=>page.dispose());
  await page.click('#visual-button');page.$('#visual-choice').value=next.id;await page.$('#visual-choice').onchange();await page.click('#style-button');
  assert.match(page.$('#saved-style-source').textContent,/当前已选.*版本 1/);assert.ok(page.$('#saved-style-source-preview').querySelector('img').src.endsWith('/visual-images/'+original));
  page.$('#saved-style-name').value='第一版风格';for(const [key,value] of Object.entries(rules))page.$('#saved-style-'+key).value=value;
@@ -322,6 +322,15 @@ test('查看另一视觉候选后保存风格仍使用明确选定的视觉稿�
  await page.click('#style-button');assert.equal(page.$('#saved-style-name').value,'');assert.equal(page.$('#saved-style-save').disabled,true);assert.match(page.$('#saved-style-source').textContent,/保存为风格/);
  await page.click('#style-back');const first=Array.from(page.$('#page-list').children).find(n=>n.textContent.startsWith(p.pages[0].name+' · '));assert.ok(first);await first.onclick();await page.idle();
  await page.click('#style-button');assert.equal(page.$('#saved-style-name').value,'当前页面未保存规则');assert.equal(f.envelopes.length,2);
+ await page.click('#style-back');
+ const changed=await f.call(f.base+'/select-visual',{pageId,candidateId:next.id,review:comparisonReview(next),inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'受控选择新视觉稿'});
+ assert.equal(changed.status,200,JSON.stringify(changed.value));
+ const reopened=await openEditorPage({origin:f.origin,projectId:p.id,storage});t.after(()=>reopened.dispose());
+ await reopened.click('#style-button');
+ assert.match(reopened.$('#saved-style-source').textContent,/当前已选.*版本 2/);
+ assert.equal(reopened.$('#saved-style-name').value,'');
+ assert.equal(reopened.$('#saved-style-material').value,'');
+ assert.equal((await f.call('/api/global-styles')).value.styles.length,1);
 });
 async function purge(f,base){
  const {value:project}=await f.call(base);
@@ -486,6 +495,67 @@ test('组件制作前保存选定视觉稿、风格参考和来源，重开后�
  for(const path of e.context.parameters.referenced_image_paths)assert.deepEqual(await readFile(path),f.png);
  assert.equal((await callback(f,e,'running',{operation:'claim-dispatch',attemptId:e.context.attemptId,inputDigest:e.context.inputDigest,parameters:e.context.parameters})).value.application.dispatchGranted,true);
 });
+test('管理全局风格从当前所选条目开始，切换或关闭前处理未保存的文字和参考图',async t=>{
+ const f=await fixture(t),{style}=await styleWithTwoImages(f);
+ const {value:{style:other}}=await f.call(f.base+'/save-style',{operationId:'another',name:'第二项',rules,
+  pageId:f.project.pages[0].id,candidateId:style.source.candidateId});
+ const ui=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=ui;t.after(()=>ui.dispose());
+ await ui.click('#style-button');await ui.click('#style-tab-library');
+ $('#saved-style-select').value=other.id;$('#saved-style-select').onchange();
+ await ui.click('#saved-style-manage');
+ const select=$('#global-style-select');
+ assert.equal(select.value,other.id);
+ $('#global-style-name').value='编辑中的名称';
+ select.value=style.id;await select.onchange();
+ assert.equal(select.value,other.id);
+ assert.equal($('#global-style-unsaved').open,true);
+ await ui.key('Escape');
+ assert.equal($('#global-style-unsaved').open,false);
+ assert.equal($('#global-style-name').value,'编辑中的名称');
+ await ui.click('#global-style-save');
+ assert.equal($('#global-style-status').textContent,'风格已更新。');
+ select.value=style.id;await select.onchange();
+ await ui.click('#global-style-cover-1');
+ await ui.key('Escape');
+ assert.equal($('#global-style-unsaved').open,true);
+ await ui.click('#global-style-continue');
+ assert.equal($('#global-style-cover-1').textContent,'当前预览图');
+ await ui.click('#global-style-close');
+ await ui.click('#global-style-discard');
+ assert.equal($('#global-style-library').hidden,true);
+ assert.equal(ui.document.activeElement.id,'saved-style-manage');
+ const {value:{styles}}=await f.call('/api/global-styles');
+ assert.equal(styles.find(s=>s.id===style.id).digest,style.digest);
+ assert.equal(styles.find(s=>s.id===other.id).name,'编辑中的名称');
+ await ui.key('Escape');
+ assert.equal(ui.document.activeElement.id,'style-button');
+});
+
+test('全局风格版本冲突时保留草稿，核对新规则和新预览后才能重新保存',async t=>{
+ const f=await fixture(t),{style}=await styleWithTwoImages(f);
+ const ui=await openEditorPage({origin:f.origin,projectId:f.project.id}),{$}=ui;t.after(()=>ui.dispose());
+ await ui.returnToProjects();await ui.click('#project-more-toggle');await ui.click('#global-style-button');
+ $('#global-style-name').value='保留的草稿';
+ const {value:{style:updated}}=await f.call('/api/global-styles/update',{styleId:style.id,expectedDigest:style.digest,
+  name:style.name,rules:{...rules,shape:'另一窗口的造型'},references:[{id:style.references[1].id}],previewIndex:0});
+ await ui.click('#global-style-save');
+ assert.match($('#global-style-status').textContent,/重新核对/);
+ assert.equal($('#global-style-name').value,'保留的草稿');
+ assert.equal($('#global-style-save').disabled,true);
+ await ui.click('#global-style-recheck');
+ assert.equal($('#global-style-shape').value,'另一窗口的造型');
+ assert.equal($('#global-style-name').value,'保留的草稿');
+ assert.equal($('#global-style-references').querySelectorAll('img').length,1);
+ assert.equal((await f.call('/api/global-styles')).value.styles[0].digest,updated.digest);
+ await ui.click('#global-style-save');
+ const [saved]=(await f.call('/api/global-styles')).value.styles;
+ assert.equal(saved.name,'保留的草稿');
+ assert.equal(saved.rules.shape,'另一窗口的造型');
+ assert.equal(saved.previewReferenceId,updated.previewReferenceId);
+ await ui.click('#global-style-close');
+ assert.equal(ui.document.activeElement.id,'global-style-button');
+});
+
 test('从顶部预览、编辑和确认删除风格，提交时冻结规则和参考图',async t=>{
  const f=await fixture(t),source=await selected(f);
  const {value:{style}}=await f.call(f.base+'/save-style',{operationId:'edit-source',pageId:source.pages[0].id,

@@ -67,16 +67,38 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
  const closeButton=button('关闭','close',close),actions=el('div');actions.className='modal-actions';actions.append(remove,save,closeButton);
  form.append(source,field('风格名称',name),...Object.values(fields).map(({label,control})=>field(label,control)),
   el('h3','风格参考图'),referenceList,field('添加 PNG 参考图',upload),confirmation);
- const card=el('section');card.className='card modal-card';card.append(heading,field('已保存风格',select),warnings,form,status,actions);
- root.append(card);root.setAttribute('aria-labelledby',heading.id);
+ const recheck=button('重新核对最新版','recheck',reviewLatest);
+ recheck.hidden=true;
+ const card=el('section');card.className='card modal-card';card.append(heading,field('已保存风格',select),warnings,form,status,recheck,actions);
+ const unsaved=el('dialog',null,'unsaved'),resume=button('继续编辑','continue',resumeEditing);
+ const discard=button('放弃修改','discard',()=>{const leave=pending;resumeEditing();leave?.();});
+ unsaved.className='card modal-card';
+ unsaved.setAttribute('aria-label','未保存的风格修改');
+ unsaved.append(el('p','风格修改尚未保存。继续编辑可以保留当前输入，放弃修改将恢复库中版本。'),resume,discard);
+ let pending;
+ function resumeEditing(){
+  pending=null;
+  unsaved.close();
+ }
+ function beforeLeaving(leave){
+  const changed=style&&!loading&&(name.value!==style.name||
+   Object.entries(fields).some(([key,{control}])=>control.value!==(style.rules?.[key]??''))||
+   cover?.id!==style.previewReferenceId||items.length!==style.references.length||
+   items.some((item,index)=>item.id!==style.references[index].id));
+  if(!changed)return leave();
+  pending=leave;unsaved.showModal();resume.focus();
+ }
+ root.append(card,unsaved);root.setAttribute('aria-labelledby',heading.id);
  let style,items=[],cover,busy=false,loading=false,session=0;
  function updateButtons(){
   save.hidden=remove.hidden=!style;
-  save.disabled=remove.disabled=select.disabled=upload.disabled=confirmDelete.disabled=busy||loading;
-  keep.disabled=busy;
+  save.disabled=remove.disabled=confirmDelete.disabled=busy||loading||!recheck.hidden;
+  recheck.disabled=select.disabled=upload.disabled=busy||loading;
+  keep.disabled=name.disabled=busy;
+  for(const {control} of Object.values(fields))control.disabled=busy;
  }
  function chooseStyle(){
-  style=catalog.find(select.value);form.hidden=!style;confirmation.hidden=true;
+  style=catalog.find(select.value);form.hidden=!style;confirmation.hidden=recheck.hidden=true;
   if(style){
    name.value=style.name;
    for(const [key,{control}] of Object.entries(fields))control.value=style.rules?.[key]??'';
@@ -113,8 +135,40 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
  async function action(fn){
   if(busy||loading)return;const token=session;
   busy=true;updateButtons();
-  try{await fn(token);}catch(error){if(active(token))status.textContent=error.message;}
+  try{await fn(token);}catch(error){
+   if(!active(token))return;
+   status.textContent=error.message;
+   if(error.errorCode==='GLOBAL_STYLE_VERSION_CHANGED'){
+    confirmation.hidden=true;recheck.hidden=false;
+    status.textContent+='当前草稿已保留。';
+   }
+  }
   finally{busy=false;if(active(token))updateButtons();}
+ }
+ function reviewLatest(){
+  return action(async token=>{
+   const list=await catalog.refresh({afterWrite:true});
+   if(!active(token))return;
+   const latest=catalog.find(style.id);
+   if(!latest)throw new Error('此风格已被移除。当前草稿已保留，请核对后再选择其他条目。');
+   const edits=[],conflicts=[];
+   function retain(control,label,previous,current){
+    if(control.value===previous)return;
+    edits.push([control,control.value]);
+    if(previous!==current&&control.value!==current)conflicts.push(label+'的库中内容为「'+current+'」');
+   }
+   retain(name,'名称',style.name,latest.name);
+   for(const [key,{control,label}] of Object.entries(fields))retain(control,label,style.rules?.[key]??'',latest.rules?.[key]??'');
+   const removed=style.references.filter(ref=>!items.some(item=>item.id===ref.id));
+   const uploads=items.filter(item=>!item.id),chosen=cover?.id!==style.previewReferenceId?cover:null;
+   renderList(list.warnings,latest.id);
+   for(const [control,value] of edits)control.value=value;
+   items=items.filter(item=>!removed.some(ref=>item.id===ref.id)).concat(uploads);
+   if(chosen)cover=chosen.id?items.find(item=>item.id===chosen.id):chosen;
+   if(!items.includes(cover))cover=items[0];
+   renderImages();
+   status.textContent=[...conflicts,'已将本次修改带入全局风格 v'+latest.number+'，请核对规则和参考图后保存。'].join('。');
+  });
  }
  function saveChanges(){
   return action(async token=>{
@@ -137,9 +191,14 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
  let opener=trigger;
  function close(){
   if(busy||root.hidden)return;
-  session++;loading=false;root.hidden=true;opener.focus();
+  if(unsaved.open)return resumeEditing();
+  beforeLeaving(()=>{session++;loading=false;root.close();root.hidden=true;opener.focus();});
  }
- select.onchange=()=>{chooseStyle();status.textContent='';};
+ select.onchange=()=>{
+  const id=select.value;
+  select.value=style?.id??'';
+  beforeLeaving(()=>{select.value=id;chooseStyle();status.textContent='';});
+ };
  upload.onchange=()=>{
   const files=Array.from(upload.files??[]);upload.value='';
   return action(async token=>{
@@ -149,22 +208,23 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
    if(active(token)){items.push(...additions);cover??=items[0];renderImages();}
   });
  };
- async function open(from=trigger){
+ async function open(from=trigger,preferred=select.value){
   if(busy)return;
   opener=from;
   const token=++session;
-  loading=true;root.hidden=false;status.textContent='正在读取风格…';form.hidden=true;
+  style=null;loading=true;root.hidden=false;recheck.hidden=true;status.textContent='正在读取风格…';form.hidden=true;
   updateButtons();
-  closeButton.focus();
+  root.showModal();closeButton.focus();
   try{
    const list=await catalog.refresh();
-   if(active(token)){renderList(list.warnings);status.textContent='';}
+   if(active(token)){renderList(list.warnings,preferred);status.textContent='';}
   }catch(error){
    if(active(token))status.textContent=error.message;
   }finally{
    if(active(token)){loading=false;updateButtons();}
   }
  }
+ root.oncancel=event=>{event.preventDefault();close();};
  trigger.onclick=()=>open();
  return {open,close};
 }

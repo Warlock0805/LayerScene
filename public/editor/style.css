@@ -142,6 +142,7 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 #saved-style-references .saved-style-reference-card{width:min(100%,140px);overflow-wrap:anywhere}
 #saved-style-references .saved-style-reference-card img{display:block;height:104px;border-radius:4px}
 #saved-style-references .saved-style-reference-card label{margin:4px 0}
+#global-style-library[open]{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;color:inherit}
 #global-style-library .modal-card{width:min(720px,100%)}
 #canvas-batch-overview .modal-card,#canvas-restyle-batch .modal-card{width:min(680px,100%);overflow-wrap:anywhere}
 #project-batch-attachment{width:min(720px,calc(100vw - 32px));margin:auto;color:inherit;overflow-wrap:anywhere}

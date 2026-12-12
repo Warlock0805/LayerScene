@@ -4741,3 +4741,226 @@ test('首次浏览器准备先明确选择真实项目，沿原确认自动创�
  let count=0,opened=0;const {openEditorPage}=await import('../../test-support/editor-page.js'),f=await nativeFixture(t,{unboundProject:true,bindingOptions:{openClient:async()=>{opened++;return {status:'opened'};}},codex:{async createMainThread(){count++;return {threadId:currentThread,hostId:'local',rawResult:{content:[{type:'text',text:JSON.stringify({threadId:currentThread,hostId:'local'})}]}};}}});await f.service.addText(f.project.id,{content:'领取'});const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());await page.click('.instance');page.$('#codex-instruction').value='原草稿只改文字';await page.$('#codex-submit').parentElement.onsubmit({preventDefault(){}});await page.idle();const draft=(await f.call(`/api/projects/${f.project.id}/pending-drafts`)).drafts[0];await page.click('#pending-draft-prepare-'+draft.id);assert.equal(count,0);assert.equal(opened,0);assert.equal(page.$('#conversation-workbench').hidden,false);assert.equal(page.$('#conversation-projects').disabled,false);
  page.$('#conversation-projects').value='native-project';await page.$('#conversation-projects').onchange();for(let n=0;n<250&&!f.queue.length;n++)await new Promise(r=>setTimeout(r,10));assert.equal(count,1);assert.equal(f.queue.length,1);const {challenge,completion}=f.queue[0].currentSessionPreparation;await f.open({challenge});const response=await fetch(completion.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+completion.token},body:JSON.stringify(completion.body)});assert.equal(response.status,200);await page.click('#conversation-editing-recover');await page.click('#conversation-back');assert.equal(page.$('#conversation-workbench').hidden,true);assert.equal(page.$('#codex-instruction').value,'原草稿只改文字');assert.equal(f.service.conversationState(f.project.id).editing.current.threadId,currentThread);assert.equal(count,1);assert.equal(opened,0);
 });
+
+async function ninePageBatch(t,{verifyImages}={}){
+ const wakes=[],sha=v=>createHash('sha256').update(v).digest('hex');
+ const f=await nativeFixture(t,{codex:{
+  verifyHostProbe:async({challenge})=>({status:'verified',files:challenge.files.map(file=>({...file,readable:true})),
+   viewedImages:challenge.images,capabilities:await verifiedBusinessHost.checkCapabilities(),...verifyImages?.(challenge)}),
+  transport:{async submit(){assert.fail('沿原主聊天直接交付');},async wake(notice){wakes.push(notice);return {accepted:true};}}
+ }});
+ assert.equal((await connectRole(f,'planning','nine-page-batch')).operation.state,'ready');
+ const base='/api/projects/'+f.project.id,path=base+'/batch-visual',png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const files=Array.from({length:9},(_,index)=>({id:'page-'+index,bytes:labeledPng(png,'page-'+index)}));
+ const {batch}=await f.call(base+'/image-import-batches',{operationId:'nine-pages',sourceKind:'files',entries:files.map(({id,bytes})=>({id,name:id+'.png',relativePath:id+'.png',size:bytes.length}))});
+ for(const {id,bytes} of files)assert.equal((await f.call(base+'/image-import-items',{batchId:batch.id,itemId:id,base64:bytes.toString('base64')})).item.status,'imported');
+ const style=labeledPng(png,'shared-style');
+ const {referenceId}=await f.call(base+'/references',{name:'风格.png',role:'style',png:style.toString('base64'),includeReferenceId:true});
+ const settings={functions:'保留各页原功能',visualRequirements:'共享暖色',creationControls:{style:'change',layout:'preserve',layoutRequirements:''},
+  scope:'每页一张',maxCalls:1,stopCondition:'收到一张即停止',referenceBindings:[{referenceId,purpose:'style',scope:'全部页面'}]};
+ assert.equal((await f.call(path+'/settings',{batchId:batch.id,settings})).httpStatus,200);
+ const {review}=await f.call(path+'/review',{batchId:batch.id,mode:'direct',itemIds:files.map(file=>file.id),
+  canvasSettings:settings,canvasOperationId:'00000000-0000-0000-0000-000000000018'});
+ const target={batchId:batch.id,reviewId:review.id};
+ assert.equal(review.totalMaxCalls,9);
+ assert.equal(new Set(review.members.map(m=>m.requestId)).size,9);
+ assert.equal((await f.call(path+'/advance',target)).httpStatus,409);
+ assert.equal((await f.call(path+'/approve',{...target,reviewDigest:'wrong',confirmed:true,authorizationEvidence:'错误范围'})).httpStatus,409);
+ assert.equal(wakes.length,0);
+ const approval=await f.call(path+'/approve',{...target,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'按原图和共用风格逐项批准'});
+ assert.equal(approval.httpStatus,200,approval.error);
+ const wait=async(predicate,message)=>{const until=Date.now()+15000;while(Date.now()<until){const v=await predicate();if(v)return v;await new Promise(resolve=>setTimeout(resolve,40));}assert.fail(message);};
+ const claim=async(index,editor=f)=>{
+  const notice=await wait(()=>wakes[index],'等待第 '+(index+1)+' 份交接');
+  const {url,sessionToken,...selectors}=notice.currentSessionClaim,headers={Authorization:'Bearer '+sessionToken};
+  const receipt=await editor.call(new URL(url).pathname,selectors,headers);
+  assert.equal(receipt.claimGranted,true,receipt.error);
+  const envelope=JSON.parse((await readFile(receipt.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);
+  const callback=body=>editor.call(new URL(envelope.callback.url).pathname,body,{Authorization:'Bearer '+envelope.callback.token});
+  return {envelope,callback,ack:()=>editor.call(f.base+'/acknowledge',{...selectors,sessionId:receipt.sessionId,sha256:receipt.handoff.sha256},headers)};
+ };
+ const prepare=async()=>{
+  const operation={path:path+'/advance',input:target},draftPath=base+'/pending-drafts/nine-page-check';
+  assert.equal((await f.call(base+'/pending-drafts',{id:'nine-page-check',role:'planning',operation,inlinePreflight:true})).httpStatus,200);
+  const {draft}=await f.call(draftPath+'/review',{confirmed:true});
+  assert.equal((await f.call(draftPath+'/submit',{confirmed:true,revision:draft.revision,autoCheckBoundChat:true})).draft.stage,'preparing');
+  for(const [index,expected] of [[0,[...files.slice(0,7).map(file=>sha(file.bytes)),sha(style)]],[1,files.slice(7).map(file=>sha(file.bytes))]]){
+   const {envelope,callback}=await claim(index);
+   const images=await Promise.all(envelope.diagnostic.images.map(async path=>sha(await readFile(path))));
+   assert.deepEqual(images.sort(),expected.sort());
+   assert.equal((await f.call(base)).visualDrafts.attempts.length,0);
+   const body={operationId:envelope.requestId,digest:envelope.diagnostic.digest};
+   assert.equal((await callback({...body,digest:'wrong'})).httpStatus,409);
+   const response=await callback(body);
+   if(verifyImages&&index===1)return {response,callback,body};
+   assert.equal(response.operation?.state,'verified');
+  }
+  await wait(async()=>(await f.call(draftPath)).draft.stage==='submitted','两轮读图后应完成本地登记');
+ };
+ return {f,base,path,files,png,style,sha,review:approval.review,target,prepare,claim,wakes,wait};
+}
+
+test('九图一键批量分组读图，名额按次释放后全部回写并冷重开',async t=>{
+ const batch=await ninePageBatch(t);
+ const {f,base,path,review,wakes,wait}=batch;
+ const {releaseFirst,releaseSecond}=await occupyImageSlots(f);
+ await batch.prepare();
+ const capacity=()=>f.call(base+'/image-coordination/capacity');
+ await wait(async()=>(await f.call(path+'/management')).reviews[0].reason?.includes('共享执行名额'),'两份未知结果占位时应本地排队');
+ assert.equal((await capacity()).available,0);
+ assert.equal(wakes.length,2);
+ const ui=await openEditorPage({origin:f.origin,projectId:f.project.id});
+ t.after(()=>ui.dispose());
+ if(!ui.$('#project-onboarding').hidden)await ui.click('#project-onboarding-later');
+ await ui.click('#batch-tasks-button');await ui.click('#batch-task-records-'+review.id);
+ for(const m of review.members)assert.match(ui.$('#task-progress-'+m.requestId)?.textContent,/本地排队.*共享执行名额已满/);
+ assert.match(ui.$('#task-recovery-batch-progress')?.textContent,/本地排队 9 项.*实际提交 0 项/);
+ await ui.click('#task-recovery-back');
+ await ui.dispose();
+ const {controlledCanvasReview}=await import('../../test-support/visual-review.js');
+ const {claim,files,sha,style,png}=batch;
+ const start=async index=>{
+  const m=review.members[index],{envelope,callback,ack}=await claim(index+2);
+  assert.equal(envelope.requestId,m.requestId);
+  const c=envelope.context;
+  assert.equal(c.pageId,m.source.pageId);
+  assert.equal(c.approvalId,m.approvalId);
+  assert.deepEqual(await Promise.all(c.parameters.referenced_image_paths.map(async path=>sha(await readFile(path)))),[sha(files[index].bytes),sha(style)]);
+  assert.equal((await ack()).httpStatus,200);
+  const worker={...directVisualExecutor,executorId:'nine-worker-'+index,capacity:2};
+  const send=(result,status='running')=>callback({requestId:envelope.requestId,targetThreadId:currentThread,status,result,
+   ...(status==='completed'?{response:'受控回执',source:{host:'local',interface:'controlled fixture',responseId:'nine-receipt-'+index}}:{})});
+  const reserved=await send({...worker,operation:'execution-claim'});
+  assert.equal(reserved.application?.executionGranted,true,reserved.error);
+  assert.equal((await send({...worker,operation:'execution-start'})).application?.status,'execution-started');
+  const permit=await send({operation:'claim-dispatch',attemptId:c.attemptId,inputDigest:c.inputDigest,parameters:c.parameters});
+  assert.equal(permit.application?.dispatchGranted,true,permit.error);
+  assert.ok((await capacity()).occupied.length<=2);
+  return async()=>{
+   const bytes=labeledPng(png,'result-'+index),raw=JSON.stringify({image:bytes.toString('base64')});
+   await writeFile(c.storage.rawResultPath,raw);
+   const response={projectId:c.projectId,pageId:c.pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,
+    rawResultSha256:sha(raw),png:{pointer:'/image',encoding:'base64',sha256:sha(bytes)},canvasReview:controlledCanvasReview(c,sha(bytes))};
+   const receipt=await send(response,'completed');
+   assert.equal(receipt.httpStatus,200,receipt.error);
+   if(index===0)assert.equal((await send(response,'completed')).httpStatus,200);
+  };
+ };
+ await releaseFirst();
+ const first=await start(0);
+ assert.equal(wakes.length,3);
+ assert.deepEqual((await capacity()).occupied.map(v=>v.id).sort(),['second-slot',review.members[0].requestId].sort());
+ await releaseSecond();
+ const second=await start(1);
+ const inFlight=[first,second];
+ for(let i=2;i<9;i++){
+  assert.equal((await capacity()).available,0);
+  assert.equal(wakes.length,i+2);
+  await inFlight.pop()();
+  inFlight.push(await start(i));
+ }
+ for(const finish of inFlight)await finish();
+ assert.equal((await capacity()).available,2);
+ await f.close();const cold=await f.reopen();
+ assert.equal((await cold.call(base+'/open',{onlyIfClosed:true})).httpStatus,200);
+ const restored=(await cold.call(path)).batches[0].reviews[0];
+ const {tasks}=await cold.call(base+'/task-recovery');
+ assert.equal(tasks.length,9);
+ for(const [i,m] of restored.members.entries()){
+  assert.equal(m.requestId,review.members[i].requestId);
+  assert.equal(m.status,'completed');assert.equal(m.callsUsed,1);
+  assert.equal(m.candidates.length,1);
+  assert.equal(m.candidates[0].requestId,m.requestId);
+  assert.equal(m.candidates[0].pageId,m.source.pageId);
+  assert.equal(m.candidates[0].sha256,sha(labeledPng(png,'result-'+i)));
+  assert.equal(m.candidates[0].onCanvas,true);
+  const task=tasks.find(task=>task.requestId===m.requestId);
+  assert.equal(task.progress,'completed');
+  assert.equal(task.budget.usedCalls,1);assert.equal(task.budget.remainingCalls,0);
+ }
+ assert.deepEqual(wakes.slice(2).map(w=>w.currentSessionClaim.requestId),review.members.map(m=>m.requestId));
+ const reopened=await openEditorPage({origin:cold.origin,projectId:f.project.id});
+ t.after(()=>reopened.dispose());
+ if(!reopened.$('#project-onboarding').hidden)await reopened.click('#project-onboarding-later');
+ await reopened.click('#batch-tasks-button');await reopened.click('#batch-task-records-'+review.id);
+ assert.match(reopened.$('#task-recovery-batch-progress')?.textContent,/本地排队 0 项.*实际提交 9 项/);
+ await reopened.click('#task-recovery-back');
+ assert.equal(reopened.document.activeElement.id,'batch-task-records-'+review.id);
+});
+
+async function occupyImageSlots(f){
+ const store=routedRequestStore(f.service,'visual');
+ const hold=async requestId=>{
+  const at=new Date().toISOString();
+  const record={requestId,revision:1,status:'unknown',lastConfirmedStatus:'running',context:{kind:'visual-draft',projectId:'other-project'},
+   executionContract:{protocol:'planning-execution-v1'},execution:{state:'running',executorId:requestId,reservedAt:at,startedAt:at},
+   application:{status:'dispatch-authorized',dispatchGranted:true}};
+  await store.saveRequest(record,'controlled-'+requestId);
+  return ()=>store.saveRequest({...record,revision:2,status:'completed',execution:{...record.execution,state:'completed',endedAt:new Date().toISOString()}});
+ };
+ const releaseFirst=await hold('first-slot'),releaseSecond=await hold('second-slot');
+ return {releaseFirst,releaseSecond};
+}
+
+test('九图等待名额期间服务中断，重开后明确恢复、暂停与停止均保留原请求',async t=>{
+ const {f,base,path,review,wakes,wait,prepare,target,claim}=await ninePageBatch(t);
+ const {releaseFirst}=await occupyImageSlots(f);
+ await prepare();
+ await wait(async()=>(await f.call(path+'/management')).reviews[0].reason?.includes('共享执行名额'),'先确认本地队列');
+ await f.close();await releaseFirst();
+ const cold=await f.reopen();
+ assert.equal((await cold.call(base+'/open',{onlyIfClosed:true})).httpStatus,200);
+ const ui=await openEditorPage({origin:cold.origin,projectId:f.project.id});
+ t.after(()=>ui.dispose());
+ if(!ui.$('#project-onboarding').hidden)await ui.click('#project-onboarding-later');
+ await ui.click('#batch-tasks-button');
+ assert.equal(wakes.length,2,'冷重开只查看原队列');
+ const card=ui.$('#batch-task-list').querySelector('article');
+ assert.match(card.children[3].textContent,/服务.*重开.*恢复批量任务/);
+ await ui.click('#batch-task-view-'+review.id);
+ assert.match(ui.$('#batch-visual-next-step').textContent,/服务.*重开.*恢复批量任务/);
+ await ui.click('#batch-visual-back');
+ assert.equal((await cold.call(path+'/recover',{...target,confirmed:false})).httpStatus,409);
+ await ui.click('#batch-task-recover-'+review.id);
+ const {envelope,callback}=await claim(2,cold);
+ assert.equal(envelope.requestId,review.members[0].requestId);
+ await ui.click('#batch-task-dispatch-'+review.id);
+ assert.equal((await cold.call(path+'/management')).reviews[0].status,'paused');
+ const failed=await callback({requestId:envelope.requestId,targetThreadId:currentThread,status:'failed',error:'受控失败，尚未申请生图许可'});
+ assert.equal(failed.httpStatus,200,failed.error);
+ assert.equal(wakes.length,3);
+ await ui.click('#batch-task-dispatch-'+review.id);
+ await wait(()=>wakes[3],'继续派发下一项');
+ assert.equal(wakes[3].currentSessionClaim.requestId,review.members[1].requestId);
+ await ui.click('#batch-task-cancel-'+review.id);await ui.click('#batch-task-confirm-'+review.id);
+ const cancelled=(await cold.call(path+'/management')).reviews[0];
+ assert.equal(cancelled.status,'cancelled');
+ assert.equal(cancelled.callsUsed,0);
+ assert.equal((await cold.call(path+'/recover',{...target,confirmed:true})).httpStatus,409);
+ assert.equal((await cold.call(path+'/advance',target)).httpStatus,409);
+ assert.equal(wakes.length,4);
+});
+
+test('九图次轮缺少读图记录或文件摘要错配时说明原因并保留九项待处理',async t=>{
+ let mismatch=false;
+ const {f,base,prepare,wakes,review}=await ninePageBatch(t,{verifyImages:({images,files})=>{
+  if(images.length===2)return mismatch?{files:files.map(file=>({...file,readable:true,sha256:'0'.repeat(64)}))}:{viewedImages:images.slice(0,1)};
+ }});
+ const {response,callback,body}=await prepare();
+ assert.equal(response.operation.state,'pending-native');
+ assert.match(response.operation.message,/等待.*原图.*读取记录/);
+ mismatch=true;
+ const blocked=await callback(body);
+ assert.equal(blocked.httpStatus,409);
+ const diagnostic=await f.call(base+'/conversations/diagnostics/'+body.operationId);
+ assert.equal(diagnostic.operation.state,'blocked');
+ assert.match(diagnostic.operation.message,/读取.*冻结范围不符/);
+ const {tasks}=await f.call(base+'/task-recovery');
+ assert.equal(tasks.length,9);
+ for(const member of review.members){
+  const task=tasks.find(v=>v.requestId===member.requestId);
+  assert.equal(task.progress,'registered');
+  assert.equal(task.budget.remainingCalls,1);
+ }
+ assert.equal(wakes.length,2);
+});

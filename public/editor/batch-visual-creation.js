@@ -494,6 +494,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   else if(r?.stylePlan?.status==='blocked')next.textContent=r.stylePlan.error+' 可从批量任务取消并修改。';
   else if(r?.members.some(m=>m.status==='planning'))next.textContent='正在逐页看图、区分界面类型和底图依赖，尚未生图。';
   else if(r?.dispatchQueue?.retryReadCheck)next.textContent=r.dispatchQueue.retryReadCheck.message;
+  else if(scheduled&&r?.restartMessage)next.textContent=r.restartMessage;
   else if(scheduled&&r?.dispatchQueue?.hostWait)next.textContent=r.dispatchQueue.hostWait;
   else if(scheduled&&r?.dispatchQueue?.capacityWait)next.textContent=r.dispatchQueue.capacityWait;
   else if(scheduled)next.textContent=unknown?`已派发的待确认图项可核对原请求。另有 ${scheduled} 项留在叠境队列。`:`有 ${scheduled} 项在叠境排队，名额可用时自动派发。`;

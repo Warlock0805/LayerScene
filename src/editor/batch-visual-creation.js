@@ -22,7 +22,14 @@ const styleBasisFor=input=>digest({savedStyle:input.savedStyle?.digest??null,sty
  primary:(input.referenceResolutions??[]).filter(binding=>binding.purpose==='style')});
 const fields=new Set(['width','height','detailTarget','preservation','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','expectedSavedStyleDigest','scope','maxCalls','stopCondition']);
 export function createBatchVisualCreation(service,visual,planning,canEndWaiting,styleSkillDirectory) {
- const operations=new Map();
+ const operations=new Map(),runningQueues=new Set();
+ // 等待名额或主聊天的本地队列仅在本次服务内自动续派。原在途回执仍可核对。
+ const queueKey=(id,r)=>id+':'+r.id;
+ const needsResume=(id,r)=>{
+  const q=r.dispatchQueue;
+  return !!(q&&(q.capacityWait||q.hostWait)&&!q.error&&!q.interruption&&!q.pausedAt&&!r.cancelledAt&&!runningQueues.has(queueKey(id,r)));
+ };
+ const restartMessage='服务已重开，本批等待继续。请核对原请求后选择「恢复批量任务」。';
  const fail=(message,status=400)=>{throw service.editError(message,status);};
  const all=id=>service.current(id).batchVisualCreation?.batches??[];
  const imported=(id,batchId)=>{
@@ -121,7 +128,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   return {...member,candidates,hasRemovedCandidates,
    selection:candidates.some(candidate=>candidate.id===member.selection?.candidateId)?member.selection:undefined};
  }
- const viewReview=(id,r)=>({...copy(r),members:r.members.map(m=>selectableMemberState(id,m,r))});
+ const viewReview=(id,r)=>({...copy(r),...(needsResume(id,r)?{restartMessage}:{}),members:r.members.map(m=>selectableMemberState(id,m,r))});
  const state=id=>({batches:all(id).map(b=>({...copy(b),reviews:b.reviews.map(r=>viewReview(id,r))}))});
  const matchesDraft=(draft,batchId,reviewId)=>draft.operation.path.endsWith('/batch-visual/advance')&&
   draft.operation.input.batchId===batchId&&draft.operation.input.reviewId===reviewId;
@@ -152,8 +159,8 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
      member.error??'请核对原请求和本图设置。':member.repairMessage);
    if(issue)issues.push({itemId:member.itemId,name:member.name,message:issue});
   }
-  const continueQueue=!!q.interruption||recoveringReads||scheduled&&
-   !q.checkPendingPages&&!q.error&&!q.sendingId&&!members.some(m=>isActive(m)||m.status==='unknown'&&!m.canRetry);
+  const continueQueue=!!q.interruption||recoveringReads||scheduled&&(needsResume(id,r)||
+   !q.checkPendingPages&&!q.error&&!q.sendingId&&!members.some(m=>isActive(m)||m.status==='unknown'&&!m.canRetry));
   return {retries,checks,issues,continueQueue};
  }
  function management(id,drafts,{includeMembers=false}={}){
@@ -169,13 +176,14 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
      m.status==='completed'&&!m.repairPending&&['failed','uncertain'].includes(m.candidates.at(-1)?.canvasReview?.status)).length;
    const unknown=members.some(m=>m.status==='unknown'),scheduled=members.some(m=>m.status==='scheduled');
    const styleStatus=r.stylePlan?.status;
-   const queueError=plan.continueQueue&&r.dispatchQueue&&canRecoverPageReads(r.dispatchQueue)?'本批待派发图项需要检查资料。恢复后会自动逐页核对。':r.dispatchQueue?.error;
+   const restart=scheduled&&needsResume(id,r);
+   const queueError=restart?restartMessage:plan.continueQueue&&r.dispatchQueue&&canRecoverPageReads(r.dispatchQueue)?'本批待派发图项需要检查资料。恢复后会自动逐页核对。':r.dispatchQueue?.error;
    const reason=r.stylePlan?.error??(styleStatus==='planning'?'正在调用 change-ui-style 逐页看图、分类并核对底图依赖。尚未生图。':null)??queueError??(r.dispatchQueue?.interruption?interruptedMessage:
     r.dispatchQueue?.retryReadCheck?.message??r.dispatchQueue?.hostWait??r.dispatchQueue?.capacityWait??
     (unknown&&scheduled?'有已发出的图项需要核对。其余图项保留在队列。':members.find(m=>m.status==='awaiting-base')?.error??draft?.preparation?.message??draft?.message));
    const checking=draft?.stage==='preparing'&&!['blocked','unknown','failed'].includes(draft.preparation?.status);
    const status=r.cancelledAt?'cancelled':superseded(id,r)||r.adoption?'continued':paused?'paused':styleStatus==='planning'?'planning':styleStatus==='blocked'?'needs-attention':checking?'checking':
-    unknown||r.dispatchQueue?.error||r.dispatchQueue?.interruption?'needs-attention':active?'running':
+    unknown||r.dispatchQueue?.error||r.dispatchQueue?.interruption||restart?'needs-attention':active?'running':
     plan.checks.length||plan.retries.length||!scheduled&&(plan.issues.length||waiting&&reason)?'needs-attention':
     !r.confirmedAt?'unconfirmed':scheduled?'scheduled':members.some(m=>m.status==='awaiting-base')?'needs-attention':waiting?'ready':failed||r.canvasOperationId&&placed<members.length?'needs-attention':'completed';
    return {...(includeMembers?{members}:{}),id:r.id,batchId:b.batchId,createdAt:r.createdAt,phase:r.phase,quick:!!r.canvasOperationId,status,canCancel:canCancel(r,members),
@@ -441,7 +449,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   return recoveryPlan(id,r,drafts);
  }
  async function queueRecovery(id,input,drafts){return locked(id,async()=>{
-  const {checks,continueQueue}=planRecovery(id,input,drafts),q=reviewFor(id,input).dispatchQueue;
+  const {checks,continueQueue}=planRecovery(id,input,drafts),r=reviewFor(id,input),q=r.dispatchQueue;
   const previousChecks=q.recoveryChecks;
   const previousError=q.error,previousPageChecks=q.checkPendingPages;
   const checkPages=continueQueue||checks.length>0;
@@ -452,6 +460,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   }
   try{if(checkPages)await save(id);}
   catch(error){q.recoveryChecks=previousChecks;q.error=previousError;q.checkPendingPages=previousPageChecks;throw error;}
+  if(checkPages&&(q.hostWait||q.capacityWait))runningQueues.add(queueKey(id,r));
   return {checks:checks.length};
  });}
  function nextRecoveryCheck(id){
@@ -513,7 +522,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    }
   }
   const activePages=new Set(active.map(m=>m.source.pageId));
-  const ready=reviews.filter(r=>!r.dispatchQueue.pausedAt&&(!r.dispatchQueue.error||recoverReadCheck(id,r))&&r.stylePlan?.status!=='blocked').sort((a,b)=>a.dispatchQueue.authorizedAt.localeCompare(b.dispatchQueue.authorizedAt));
+  const ready=reviews.filter(r=>!r.dispatchQueue.pausedAt&&!needsResume(id,r)&&(!r.dispatchQueue.error||recoverReadCheck(id,r))&&r.stylePlan?.status!=='blocked').sort((a,b)=>a.dispatchQueue.authorizedAt.localeCompare(b.dispatchQueue.authorizedAt));
   for(const r of ready){
    const q=r.dispatchQueue,recovery=recoverReadCheck(id,r);
    const pending=recovery?[recovery]:orderedDispatchMembers(id,project,r);
@@ -529,6 +538,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
     const capacity=await readCapacity(),singleSlot=active.some(view=>view.execution?.capacity===1&&
      capacity.occupied.some(slot=>slot.projectId===id&&slot.id===view.requestId));
     if(!capacity.available||singleSlot){
+     runningQueues.add(queueKey(id,r));
      if(!q.capacityWait){q.capacityWait=capacityWaitMessage;delete q.hostWait;await save(id);}
      return {waitingForCapacity:true};
     }
@@ -537,6 +547,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    if(r.cancelledAt)return;
    const interruption=q.interruption;
    if(activity?.state==='busy'){
+    runningQueues.add(queueKey(id,r));
     if(!q.hostWait){q.hostWait=hostWaitMessage;delete q.capacityWait;await save(id);}
     return {waitingForHost:true};
    }
@@ -549,6 +560,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    }
    if(interruption&&(!activity||activity.state==='unknown'))return {waitingForHost:true};
    const resumeTurnId=q.resumeTurnId;
+   runningQueues.delete(queueKey(id,r));
    delete q.interruption;delete q.resumeTurnId;delete q.capacityWait;delete q.hostWait;
    if(stylePlanPending(r)){
     const first=styleMembers(r)[0];
@@ -631,6 +643,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    if(service.current(id).revision===revision+1)service.current(id).revision=revision;
    throw error;
   }
+  if(!input.paused&&(q.hostWait||q.capacityWait))runningQueues.add(queueKey(id,r));
  });}
  async function resume(id,input){return locked(id,async()=>{
   const r=reviewFor(id,input),q=r.dispatchQueue;
@@ -639,6 +652,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   if(q.resumeTurnId===q.interruption.turnId)return result(id,input.batchId,r);
   q.resumeTurnId=q.interruption.turnId;
   try{await save(id);}catch(error){delete q.resumeTurnId;throw error;}
+  if(q.hostWait||q.capacityWait)runningQueues.add(queueKey(id,r));
   return result(id,input.batchId,r);
  });}
  async function retry(id,input,validate,{fromBatchRecovery=false}={}){return locked(id,()=>withWorkflowAdmission(service,id,async()=>{

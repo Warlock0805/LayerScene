@@ -702,7 +702,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     const visualReview=path.endsWith('/batch-visual/advance')?p.batchVisualCreation?.batches.find(batch=>batch.batchId===input.batchId)
       ?.reviews.find(review=>review.id===input.reviewId):null;
     const quickBatch=!!visualReview?.canvasOperationId;
-    const groupedVisualCheck=automatic&&visualReview&&!quickBatch&&includeContext;
+    const groupedVisualCheck=automatic&&visualReview&&includeContext;
     const diagnosticContexts=[],diagnosticImages=new Set();
     let diagnosticReport;
     const componentReview=path.endsWith('/batch-components/advance')?batchComponentReview(draft.projectId,input):null;

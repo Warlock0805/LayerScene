@@ -1800,7 +1800,14 @@ const layeredImageEditor=initLayeredImageEditor({api:rawApi,getProject:()=>proje
   workspaceAddress.searchParams.delete('view');
   updateCanvasAddress(project?.id,currentPage()?.id);
  }
-},async onSaved(result,branch){
+},async onSaved(result,branch,{projectId,pageId}){
+ if(project?.id!==projectId||currentPage()?.id!==pageId)return;
+ // 本次写入只替换图版画布。跨过其他修订时，保留原修订供导出核对。
+ if(result.revision===project.revision+1){
+  currentPage().imageVersionCanvas=result.imageVersionCanvas;
+  project.revision=result.revision;
+  markDirty(false);
+ }
  await imageVersions.refresh();
  if(branch){
   imageVersions.locateVersion(result.node.id,{openDetail:true,focus:true});
@@ -2958,7 +2965,7 @@ const generationPanel={async open(options={}){
 const sceneVisualsPanel=initSceneVisuals({onCandidate:options=>openPanel('component-generation',generationPanel,$('#generation-button'),options),root:$('#scene-visuals'),onSettingsChange:()=>visualPanel.refreshModeFeedback(),api,getProject:()=>project,getPage:currentPage,acceptProject,previewCandidate:showCandidate,onBack:closePanel,readSettings:()=>visualPanel.readSettings(),loadSettings:settings=>visualPanel.loadSettings(settings)});
 
 const portablePanel=initPortableProject({root:$('#portable-project'),api,getProject:()=>project,onBack:closePanel,fontAvailable,save:async id=>{const saved=await api(`/api/projects/${id}/save`,{});if(project?.id===id&&project.revision===saved.revision)markDirty(false);},openOriginal:id=>run(async()=>{if(!id||!leave())return;await open(id);})});
-const exportPanel=initExportPanel({root:$('#page-export'),api,getProject:()=>project,getPage:currentPage,onBack:closePanel,fontAvailable,select});
+const exportPanel=initExportPanel({root:$('#page-export'),api,acceptProject,getProject:()=>project,getPage:currentPage,onBack:closePanel,fontAvailable,select});
 const suitePanel=initSuitePlan({root:$('#suite-plan'),api,getProject:()=>project,getPage:currentPage,acceptProject,onBack:()=>
  activePanelContext?.options?.fromDialogue?openPanel('project-dialogue',projectDialogue,$('#project-dialogue-button')):closePanel(),onDialogue:options=>{
  const source=activePanelContext,trigger=$('#suite-dialogue-'+options.suite.phase);

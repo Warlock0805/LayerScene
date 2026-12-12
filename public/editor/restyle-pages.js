@@ -1,7 +1,7 @@
 import { pageSourceImage } from './page-state.js';
 import { initStylePages } from './style-pages.js';
 
-export function initRestylePages({onPurge, root, unified = false, productionRoot, api, getProject, getPage, acceptProject, onBack, onPage, onVisual, onGenerate }) {
+export function initRestylePages({root, unified = false, productionRoot, api, getProject, getPage, acceptProject, onBack, onPage, onVisual, onGenerate }) {
   const el = (tag, text, id) => { const n = document.createElement(tag); if (text) n.textContent = text; if (id) n.id = `restyle-input-${id}`; return n; };
   const field = (label, node) => { const n = el('label', label); n.append(node); return n; };
   const input = (id, tag = 'input') => el(tag, null, id);

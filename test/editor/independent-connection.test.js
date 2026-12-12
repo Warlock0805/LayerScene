@@ -67,14 +67,15 @@ async function setup(t,{trustedIdentity=true,timeoutMs=10}={}){
  return {temporary,options,executable,opened,envelopes,start,receive,prepareEditing,waitForDispatch,setVersion:value=>version=value};
 }
 
-test('连接单等待与身份缺口共同保护迁移，独立备份副本保留素材且重新引导',async t=>{
+test('连接单等待与身份缺口共同保护迁移，独立备份副本保留素材并直接进入画布',async t=>{
  const f=await setup(t,{trustedIdentity:false}),s=await f.start();
  const p=await s.call('/api/projects',{name:'独立本地工作',width:320,height:480}),base=`/api/projects/${p.id}`;
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
  const imported=await s.call(base+'/import',{name:'原始面板',png:png.toString('base64')});assert.equal(imported.status,200);
  await s.call(base+'/save',{});
+ assert.equal((await s.call(base+'/onboarding',{deferred:true})).deferred,true);
  const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());
- await editor.click('#project-onboarding-later');
+ assert.equal(editor.$('#project-onboarding').hidden,true);
  await editor.click('#client-settings-button');await editor.click('#client-program-select');await editor.click('#client-settings-back');
  await editor.click('#conversation-button');await editor.click('#conversation-bind-project');assert.equal(f.opened.length,0);
  await editor.click('#conversation-bind-project');assert.equal(f.opened.length,1);
@@ -89,7 +90,8 @@ test('连接单等待与身份缺口共同保护迁移，独立备份副本保�
  const version=copy.project.versions[0],bytes=await(await s.request(`/api/projects/${copy.project.id}/assets/${version.id}`)).arrayBuffer();
  assert.deepEqual(Buffer.from(bytes),png);
  const copyPage=await openEditorPage({origin:s.origin,projectId:copy.project.id});t.after(()=>copyPage.dispose());
- assert.equal(copyPage.$('#project-onboarding').hidden,false);
+ assert.equal(copyPage.$('#project-onboarding').hidden,true);
+ assert.equal(copyPage.$('#image-version-canvas').hidden,false);
  assert.equal((await s.call(`/api/projects/${copy.project.id}/manual-binding`)).operation,null);
  await s.call(base+'/manual-binding/cancel',{});
  await editor.click('#conversation-back');await editor.click('#settings-button');
@@ -113,7 +115,7 @@ test('客户端设置与手动项目更换联动草稿重新审阅，重开多�
  const f=await setup(t),s=await f.start(),p=await s.call('/api/projects',{name:'跨功能创作',width:320,height:480}),base=`/api/projects/${p.id}`;
  await s.call(base+'/text',{content:'保留的本地标题'});await s.call(base+'/save',{});
  const editor=await openEditorPage({origin:s.origin,projectId:p.id});t.after(()=>editor.dispose());
- await editor.click('#project-onboarding-later');await editor.click('#client-settings-button');await editor.click('#client-program-select');await editor.click('#client-settings-back');
+ assert.equal(editor.$('#project-onboarding').hidden,true);await editor.click('#client-settings-button');await editor.click('#client-program-select');await editor.click('#client-settings-back');
  assert.equal((await s.call('/api/client-connection')).generation,1);
  await editor.click('#conversation-button');await editor.click('#conversation-bind-project');assert.equal(f.opened.length,0);await editor.click('#conversation-bind-project');
  assert.equal((await(await f.receive(s,p.id)).send()).bound,true);

@@ -270,14 +270,22 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   }
  }
 
+ // 已落盘的交付按 deliveryId 追加。仅用目录索引判断是否重读摘要，
+ // 打开、核对及复用交付仍逐份验证回执和两个包的实际内容。
+ async function receiptNames(id){
+  const names=await readdir(receiptRoot(id)).catch(cause=>{if(cause.code!=='ENOENT')throw cause;return [];});
+  return names.filter(name=>name.endsWith('.json')&&deliveryPattern.test(name.slice(0,-5))).sort();
+ }
+ async function receiptIndex(id){
+  return digest(await receiptNames(id));
+ }
  async function receipts(id,pageId,{summaryOnly=false}={}){
   if(!validId(id)||pageId&&!validId(pageId))throw error('请选择当前工程界面。',400);
   const project=await service.readCanvasProject(id);
-  const entries=await readdir(receiptRoot(id)).catch(cause=>{if(cause.code!=='ENOENT')throw cause;return [];});
+  const entries=await receiptNames(id);
   const records=new Map();
   for(const name of entries){
    const deliveryId=name.slice(0,-5);
-   if(!name.endsWith('.json')||!deliveryPattern.test(deliveryId))continue;
    const record=await storedReceipt(id,deliveryId);
    if(record&&(!pageId||record.pages.some(page=>page.itemId===pageId)))
     records.set(deliveryId,summaryOnly?{...record,availability:'unchecked'}:await checkReceipt(record));
@@ -285,7 +293,8 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   for(const record of await archivedProjectDeliveryReceipts(service,project))
    if(!records.has(record.deliveryId)&&(!pageId||record.pages.some(page=>page.itemId===pageId)))
     records.set(record.deliveryId,summaryOnly?record:await checkReceipt(record));
-  return {receipts:[...records.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))};
+  return {receipts:[...records.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
+   ...(summaryOnly?{receiptIndex:digest(entries)}:{})};
  }
 
  function deliveryScope(id,{mode='all',planDigest,selected}){
@@ -414,5 +423,5 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   return {directory:target};
  }
 
- return {review,page,scope,deliver,open,receipts,readReceipt};
+ return {review,page,scope,deliver,open,receipts,receiptIndex,readReceipt};
 }

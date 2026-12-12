@@ -201,6 +201,13 @@ export function initTaskRecovery({root,editUrl,getProject,getPage,api,onBack,onT
   const otherRecordsOpen=list.querySelector('#task-recovery-other-records')?.open;
   renderImports(id,includedBatches,scope.value==='page'?pageId:null);
   summaries.replaceChildren(currentSummaries);
+  if(scope.value==='batch'){
+   const visuals=tasks.filter(task=>task.stage==='visual'&&task.approvalId);
+   const count=items=>new Set(items.map(task=>task.approvalId)).size;
+   if(visuals.length)currentSummaries.append(el('p',
+    `整图任务 · 本地排队 ${count(visuals.filter(task=>task.progress==='scheduled'))} 项 · 实际提交 ${count(visuals.filter(task=>task.submitted))} 项`,
+    'task-recovery-batch-progress'));
+  }
   if(scope.value==='node'&&!edits.length)currentSummaries.append(el('p','本节点暂无改图任务。'));
   const count=analysisTasks.filter(task=>task.context.pageId===pageId).length;
   if(count||scope.value==='page'&&!edits.length&&!selectedSummaries.length&&!tasks.length&&!includedBatches.length&&!includedReuses.length){

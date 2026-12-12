@@ -30,7 +30,7 @@ async function fixture(t,{mixed=false}={}){
 
 test('正式路由全复用批量从实际制作入口本地执行，原成员预算与批准保持且不准备聊天',async t=>{
  const f=await fixture(t),before=structuredClone(f.service.current(f.id)),page=await openEditorPage({origin:f.origin,projectId:f.id});t.after(()=>page.dispose());
- await page.click('#project-onboarding-later');await page.click('#generation-button');page.$('#production-scope').value='batch';await page.$('#production-scope').onchange();await page.click('#batch-component-advance');
+ assert.equal(page.$('#project-onboarding').hidden,true);await page.click('#generation-button');page.$('#production-scope').value='batch';await page.$('#production-scope').onchange();await page.click('#batch-component-advance');
  const drafts=await f.call(f.base+'/pending-drafts');assert.equal(drafts.drafts.length,1);assert.equal(drafts.drafts[0].stage,'submitted');assert.deepEqual(drafts.drafts[0].scope.selectedPageIds,f.ids);assert.equal(page.$('#batch-readiness-overlay')?.hidden??true,true);assert.equal((await f.call(f.base+'/batch-readiness')).batches.length,0);
  const direct=await f.call(f.base+'/batch-components/advance',{batchId:'current-pages',reviewId:f.review.id,readyPageIds:[f.ids[0]]});assert.equal(direct.httpStatus,200,JSON.stringify(direct));assert.equal(f.sent.length,0);assert.deepEqual(f.service.current(f.id).referencePlanning.approvals,before.referencePlanning.approvals);assert.deepEqual(f.service.current(f.id).componentGeneration,before.componentGeneration);
 });
@@ -50,6 +50,6 @@ test('批量本地复用拒绝失效原图，核对期间变化不扩大原成�
 test('批量制作草稿返回冻结的原总览与两项选择，较新单项总览不替换原范围',async t=>{
  const f=await fixture(t),base=f.base+'/pending-drafts';await f.call(base,{id:'original-overview',role:'editing',operation:{path:f.base+'/batch-components/advance',input:{batchId:'current-pages',reviewId:f.review.id}}});
  const later=await f.call(f.base+'/batch-components/review',{batchId:'current-pages',analysisId:'current-pages-live',itemIds:[f.ids[0]]});assert.equal(later.review.members.length,1);
- const page=await openEditorPage({origin:f.origin,projectId:f.id});t.after(()=>page.dispose());await page.click('#project-onboarding-later');await page.click('#conversation-button');await page.click('#pending-draft-continue-original-overview');await page.click('#pending-draft-review-original-overview');
+ const page=await openEditorPage({origin:f.origin,projectId:f.id});t.after(()=>page.dispose());assert.equal(page.$('#project-onboarding').hidden,true);await page.click('#conversation-button');await page.click('#pending-draft-continue-original-overview');await page.click('#pending-draft-review-original-overview');
  assert.equal(page.$('#batch-component-production').hidden,false);assert.match(page.$('#batch-component-summary').textContent,/已确认 · 2 张图/);assert.deepEqual(f.ids.map(id=>page.$('#batch-component-item-'+id).checked),[true,true]);assert.equal(page.$('#pending-draft-restored').hidden,false);assert.equal((await f.call(base+'/original-overview')).draft.requestId,undefined);assert.equal(f.sent.length,0);
 });

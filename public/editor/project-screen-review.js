@@ -293,7 +293,10 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
  function onChangeFilter(){
   const empty=byId('filter-status'),project=getProject();
   if(!project||!isVisible())return;
-  const statuses=cache?.id===project.id?cache.data.pages:[];
+  const data=cache?.id===project.id?cache.data:null;
+  const statuses=data?.pages??[],id=pageId(),page=statuses.find(row=>row.pageId===id);
+  byId('page').hidden=!(page&&(page.workbenchHref||page.selection||page.candidates.length||page.runs.length||page.requests.length||
+   page.issues.length||data.receipts.some(receipt=>receipt.pages.some(row=>row.pageId===id))));
   if(selectionProject!==project.id){filter.checked=false;selectionProject=project.id;selectedPages.clear();selectionSignature=null;}
   const eligible=project.pages.flatMap(({id})=>statuses.filter(page=>page.pageId===id&&page.candidates.some(item=>item.pendingReview)));
   for(const id of selectedPages)if(!eligible.some(page=>page.pageId===id))selectedPages.delete(id);

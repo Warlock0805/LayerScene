@@ -722,6 +722,9 @@ test('真实窄窗用键盘切换两个工作区、返回和继续输入，当�
  await b.evaluate(`document.querySelector('#visual-save-input').click()`);await wait(`!document.querySelector('#visual-approval-step').hidden`);
  assert.equal(await b.evaluate(`document.querySelector('#visual-steps').getClientRects().length>0`),true);
  assert.equal(await b.evaluate(`document.querySelector('#visual-step-approval').getAttribute('aria-current')`),'true');
+ const summary=await b.evaluate(`document.querySelector('#visual-input-review').innerText`);
+ assert.match(summary,/暖色木质，保留奖励与领取/);
+ assert.match(summary,/风格参考：panel.png/);
  assert.equal(envelopes.length,0);
 });
 

@@ -506,8 +506,8 @@ const canvasObservation=initCanvasComponentObservation({address:workspaceAddress
   },{propagate:true});
  },
  onReturnToNode(nodeId,openerId){
-  imageVersions.select(nodeId,{openDetail:true});
-  (document.getElementById(openerId??'')??$('#image-version-node-'+nodeId)??canvasStepTrigger())?.focus();
+  if(!imageVersions.select(nodeId,{openDetail:true,focusActionId:openerId}))canvasStepTrigger()?.focus();
+  else if(!openerId)$('#image-version-node-'+nodeId)?.focus();
  },
  async onRestorationApplied(result){
   if(!result)return focusCanvasView();
@@ -1540,6 +1540,15 @@ function openCanvasVersions({pendingOnly=false,origin=canvasVersionMore}={}){
  if(showImageVersions&&adoption)tab=adoption.kind==='layered'?'restoration':'adopted';
  if(pendingOnly||tab==='candidate')tab='history';
  canvasVersionSelection={projectId:project.id,pageId:page.id,tab,candidateId:candidate?.id,pendingOnly,origin};
+ for(const id of Object.keys(canvasVersionTabs))$('#canvas-version-'+id).hidden=true;
+ $('#canvas-version-list-items').replaceChildren();
+ $('#canvas-version-image').replaceChildren();
+ $('#canvas-version-record').hidden=true;
+ $('#canvas-version-locate-node').hidden=true;
+ $('#canvas-version-review-history').hidden=true;
+ canvasDeliveryReceipts.hidden=true;
+ const feedback=$('#canvas-version-feedback');
+ feedback.hidden=false;feedback.textContent='正在读取图版版本…';
  canvasVersionModal.showModal();
  $('#canvas-version-list-close').focus();
  return renderCanvasVersions(page);
@@ -1920,7 +1929,7 @@ imageVersions.registerNodeAction(target=>{
   });
  }else pictureActions.append(button);
 });
-imageVersions.registerNodeAction(({node,graph,projectId,pageId,pictureActions,records,layout,isCurrent})=>{
+imageVersions.registerNodeAction(({node,graph,projectId,pageId,pictureActions,records,layout,isCurrent,restoreFocus})=>{
  const button=document.createElement('button');
  button.type='button';button.id='image-version-component-observation';button.textContent='组件观察';
  button.setAttribute('aria-haspopup','dialog');
@@ -1950,7 +1959,7 @@ imageVersions.registerNodeAction(({node,graph,projectId,pageId,pictureActions,re
   const nodeId=origin.nodeId??graph.nodes.find(candidate=>candidate.versionId===origin.versionId)?.id??origin.versionId;
   button.textContent='查看源图组件';
   button.onclick=()=>openImageVersionComponents({projectId,pageId,nodeId,versionId:origin.versionId,sha256:origin.sha256,returnNodeId:node.id},button);
-  records.append(button);
+  records.append(button);restoreFocus(button);
  });
 });
 imageVersions.registerNodeAction(({node,graph,projectId,pageId,pictureActions,isCurrent})=>{

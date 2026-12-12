@@ -951,6 +951,12 @@ test('备份恢复后在副本内核对历史底图和回执，并用新的确�
  const historicTask=await editor.waitFor(()=>editor.$('#image-version-edit-task-'+waiting.requestId),'副本来源节点可查看待接续记录');
  assert.match(historicTask.querySelector('summary').textContent,/历史记录/);
  assert.equal(editor.$('#image-version-edit-continue-'+waiting.requestId),null);
+ await editor.click('#image-version-tasks');
+ const archivedLink=await editor.waitFor(()=>editor.$('#task-recovery-open-'+waiting.requestId));
+ const archivedText=archivedLink.parentElement.querySelectorAll('p').map(p=>p.textContent).join(' ');
+ assert.match(archivedText,/历史记录 · 已登记/);
+ assert.doesNotMatch(archivedText,/等待 Codex 接续/);
+ await editor.click('#task-recovery-back');
  await editor.click('#image-version-edit-read-'+complete.requestId);
  const links=editor.$('#image-version-edit-task-'+complete.requestId).querySelectorAll('a');
  assert.equal(links.length,4);

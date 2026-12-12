@@ -301,21 +301,24 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   setView({...view,x:view.x+offset[0],y:view.y+offset[1]});
  };
 
- function showDetail(){
+ function showDetail(focusActionId){
   const node=graph?.nodes.find(item=>item.id===selectedId);
   const nextScope=node&&node.id+':'+node.versionId;
   const sameScope=!!nextScope&&nextScope===detailScope;
-  const focus=sameScope&&details.contains(document.activeElement)?document.activeElement:null;
+  const focus=focusActionId?cards.get(selectedId):sameScope&&details.contains(document.activeElement)?document.activeElement:null;
   const scrollTop=sameScope?details.scrollTop:0;
   detailScope=nextScope;
   function restoreFocus(target){
-   if(!focus||detailScope!==nextScope||!target||!details.contains(target)||(target!==focus&&target.id!==focus.id))return;
+   if(!focus||detailScope!==nextScope||!target||!details.contains(target)||(target!==focus&&target.id!==(focusActionId??focus.id)))return;
    const active=document.activeElement;
    if(active&&active!==focus&&active!==document.body)return;
    if(target.hidden||target.getClientRects?.().length===0)return;
-   target.focus({preventScroll:true});
+   target.focus({preventScroll:!focusActionId});
   }
-  function currentFocusTarget(){return focus?.isConnected?focus:focus?.id?document.getElementById(focus.id):null;}
+  function currentFocusTarget(){
+   if(focusActionId)return document.getElementById(focusActionId);
+   return focus?.isConnected?focus:focus?.id?document.getElementById(focus.id):null;
+  }
   function disclosure(key,create,revision){
    const identity=nextScope+':'+key;
    const previous=detailDisclosures.get(identity);
@@ -417,8 +420,8 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   const context={node,graph,projectId:owner.projectId,pageId:owner.pageId,container:actionContainer,
    pictureActions,editor,records,layout,refresh,select,isCurrent,disclosure,restoreFocus,
    hasReadablePeer:()=>pictureReady.then(ready=>ready&&isCurrent()&&hasReadablePeer(node,isCurrent))};
-  for(const action of actions)action(context);
   actionContainer.append(pictureActions);
+  for(const action of actions)action(context);
   recordPanel.hidden=!records.childElementCount;
   restoreFocus(currentFocusTarget());
   details.scrollTop=scrollTop;
@@ -500,7 +503,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   return section;
  }
 
- function select(nodeId,{openDetail=true}={}){
+ function select(nodeId,{openDetail=true,focusActionId}={}){
   if(!cards.has(nodeId)){
    const byId=new Map((graph?.nodes??[]).map(node=>[node.id,node]));
    if(!byId.has(nodeId))return false;
@@ -517,7 +520,8 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   selectedId=nodeId;
   status.hidden=true;
   cards.get(nodeId).setAttribute('aria-pressed','true');
-  detailOpen=openDetail;showDetail();remember();
+  if(focusActionId)cards.get(nodeId).focus({preventScroll:true});
+  detailOpen=openDetail;showDetail(focusActionId);remember();
   return true;
  }
 

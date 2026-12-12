@@ -505,6 +505,20 @@ for(const when of ['节点保存前','打开前','生成前'])test(`单页导出
  }
  if(when!=='节点保存前')await saveNode();
  const other=await openWindow();
+ // 保留首窗已读的工程修订，直到导出发现外部保存。只暂缓一次后台检查。
+ await w.evaluate(`(()=>{
+  const send=window.fetch;
+  window.fetch=async(...args)=>{
+   const response=await send(...args);
+   if(String(args[0]).endsWith('/canvas-updates')){
+    window.fetch=send;
+    await new Promise(resolve=>window.releaseCanvasUpdate=resolve);
+   }
+   return response;
+  };
+ })()`);
+ await w.wait('!!window.releaseCanvasUpdate');
+ const previous=await reopen();
  if(when==='生成前'){
   await w.click('#export-button');
   await w.wait('!document.querySelector("#export-generate").disabled');
@@ -524,6 +538,9 @@ for(const when of ['节点保存前','打开前','生成前'])test(`单页导出
  await w.wait('!document.querySelector("#export-generate").disabled&&!document.querySelector("#export-status").textContent.includes("正在")');
  assert.match(await w.evaluate('document.querySelector("#export-status").textContent'),/变化|更新|冲突/);
  assert.equal(await w.evaluate('document.querySelector("#export-generate").textContent'),'重新核对页面');
+ assert.ok(latest.revision>previous.revision);
+ assert.match(await w.evaluate('document.querySelector("#export-scope").textContent'),new RegExp('修订 '+previous.revision+' ·'));
+ await w.evaluate('window.releaseCanvasUpdate()');
  await w.click('#export-generate');
  await w.wait(`document.querySelector("#export-scope").textContent.includes("修订 ${latest.revision}")&&!document.querySelector("#export-generate").disabled`);
  assert.equal(await w.evaluate('document.querySelector("#export-files a")===null'),true);

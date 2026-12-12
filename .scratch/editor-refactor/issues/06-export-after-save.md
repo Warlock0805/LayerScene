@@ -32,3 +32,5 @@ $env:npm_lifecycle_event='test:browser'
 node --max-old-space-size=512 --test --test-name-pattern='节点分层保存后|单页导出核对|旧缩略图' test/editor/export-browser.test.js
 node --max-old-space-size=512 --test --test-concurrency=1 --test-name-pattern='普通保存及另存|从分层节点发起改图|独立另存两个分支|从节点进入固定画幅|分层编辑快捷键|自动保存失败后|分层编辑关闭确认|当前页导出冻结|新快照导出成功|HTTP导出入口' test/editor/image-version-layered.test.js test/editor/image-version-adoption.test.js test/editor/page-export.test.js
 ```
+
+2026-12-12 集成复验。在 `c3bd0b96` 上确认首窗同步另窗文字后可使用新修订导出。为验证旧窗口的冲突及恢复路径，暂缓首窗一次 `/canvas-updates` 响应，分别让另一窗口在节点保存前、导出面板打开前、生成文件前保存工程。三项均核对冲突提示与原修订，恢复轮询后重新核对页面、确认新修订、生成并读回布局，工程文字与节点文字各自保留。设置 `$env:npm_lifecycle_event="test:browser"` 后执行 `node --test --test-concurrency=1 --test-name-pattern="节点分层保存后立即|单页导出核对另一窗口|旧缩略图迟到" test/editor/export-browser.test.js`，隔离 Edge 6 项通过。

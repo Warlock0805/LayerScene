@@ -474,15 +474,14 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   },
   reviseBoundaries(input,validateList){
    const request=digest(JSON.stringify([input.componentRevision,input.sourceSha256,input.listSha256,input.observationVersion,
-    input.componentId,input.includes,input.excludes]));
+    input.componentId,input.includes,input.excludes,...(input.name===undefined&&input.outputType===undefined?[]:[input.name,input.outputType])]));
    return editReview(input,({current,source,page,saveRecords})=>exclusiveRevision(current.listPath,async()=>{
     const authority={id:current.id,itemId:page.id,basisId:source.id,basis:source,listRevision:current.version,rows:current.rows.map(describeReviewRow),
      artifact:{path:current.listPath,sha256:current.listSha256}};
     let revision=current.pendingBoundary?.revision;
     if(!revision){
-     const existing=current.observations.find(value=>value.componentId===input.componentId);
-     if(existing&&existing.includes===input.includes?.trim?.()&&existing.excludes===input.excludes?.trim?.())return null;
-     revision=await prepareBoundaryRevision(service,authority,input);
+     const observed=current.observations.find(value=>value.componentId===input.componentId);
+     revision=await prepareBoundaryRevision(service,authority,input,{name:input.name,outputType:input.outputType,observed});
      if(!revision)return null;
      await validateAuthorityRevision(service,revision,validateList);
      await saveRecords({...current,pendingBoundary:{request,revision}});
@@ -491,7 +490,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     const rows=readRows(service,Buffer.from(revision.markdown)),{id,listRevision:version,artifact}=revision.entry;
     const selected=current.observations.find(value=>value.componentId===input.componentId)??
      current.annotations?.find(value=>value.componentId===input.componentId);
-    const candidates=selected?.evidence?[{componentId:selected.componentId,referenceBBox:selected.referenceBBox,evidence:selected.evidence,z:selected.z,
+    const candidates=selected?.evidence&&input.includes.trim()&&input.excludes.trim()?[{componentId:selected.componentId,referenceBBox:selected.referenceBBox,evidence:selected.evidence,z:selected.z,
      includes:input.includes.trim(),excludes:input.excludes.trim(),sourceReferenceId:source.id,sourceSha256:source.sha256,
      status:'observed',observationMethod:'actual-image-review'}]:[];
     const {pendingBoundary,approvals,observationVersion,...previous}=current;
@@ -516,6 +515,11 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
      const archived=archivedList(project,record);
      return visibleList(record,archived?savedListPath(project,record):backupPath??listPath,archived);
     });
+    const current=lists.at(-1);
+    if(current&&!current.archived&&source.id===selected?.id&&input.verifyCurrent==='true'){
+     const status=await listStatus(current.filePath,current.listSha256);
+     if(status!=='verified')current.fileIssue=status==='changed'?'原清单内容已变化':'原清单文件暂不可用';
+    }
     return {...describe(project.id,page.id,source),lists};
    };
    const [active,historical]=await Promise.all([

@@ -393,6 +393,18 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   await store(versionRoot(service,ref),'layout.json',Buffer.from(JSON.stringify(snapshot)));
  }
 
+ const signUpload=(ref,operationId,asset)=>createHmac('sha256',historyKey)
+  .update(JSON.stringify(['layer-upload',ref.projectId,ref.pageId,ref.nodeId,ref.versionId,operationId,asset])).digest('hex');
+
+ async function uploadImage(ref,{operationId,id,componentId,png}){
+  requireRef(ref);
+  if(![operationId,id,componentId].every(validId)||typeof png!=='string')throw error('请选择有效的 PNG 图片。',400);
+  const project=await service.readCanvasProject(ref.projectId),page=service.pageFor(project,ref.pageId);
+  if(!byVersion(graph(project,page).nodes,ref))throw error('图版已更新，请从画布重新打开后再保存。');
+  const asset=await storeAsset(project.id,Buffer.from(png,'base64'),id,componentId);
+  return {id,componentId,asset,signature:signUpload(ref,operationId,asset)};
+ }
+
  async function save(ref,input,branch){
   requireRef(ref);
   if(!validId(input?.operationId)||input.images!==undefined&&!Array.isArray(input.images))
@@ -426,11 +438,19 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const components=new Set(nextAssets.map(asset=>asset.componentId));
    for(const upload of input.images??[]){
     const componentId=upload?.componentId??upload?.id;
-    if(!validId(upload?.id)||typeof upload.png!=='string'||componentId!==upload.id&&!components.has(componentId))
+    if(!validId(upload?.id)||componentId!==upload.id&&!components.has(componentId))
      throw error('请选择有效的 PNG 图片。',400);
     if(nextAssets.some(item=>item.versionId===upload.id))throw error('上传素材标识与已有版本冲突。',400);
-    const asset=await storeAsset(project.id,Buffer.from(upload.png,'base64'),upload.id,componentId);
-    nextAssets.push(asset);
+    if(typeof upload.png==='string'){
+     nextAssets.push(await storeAsset(project.id,Buffer.from(upload.png,'base64'),upload.id,componentId));
+    }else{
+     const staged=upload.asset;
+     if(!staged||staged.versionId!==upload.id||staged.componentId!==componentId||
+       upload.signature!==signUpload(ref,input.operationId,staged))
+      throw error('无法核对分项上传的图层素材，请重试。',400);
+     await asset(project.id,staged.sha256);
+     nextAssets.push(staged);
+    }
    }
    const explicitGroups=input.groups!==undefined;
    const instances=checkedLayers(input.layers,{layers:priorLayers},nextAssets,explicitGroups);
@@ -758,7 +778,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return actual;
  }
 
- return {decorateCanvas,adopt,asset,image,save,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
+ return {decorateCanvas,adopt,asset,image,uploadImage,save,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
   const {project,page,node}=await versionContext(ref);
   const saved=await readSnapshot(ref);
   const attached=!saved&&node?.kind==='layered'&&attachedLayout(project,ref);

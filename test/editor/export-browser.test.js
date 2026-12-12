@@ -445,9 +445,13 @@ async function nodeExportFixture(t){
  await request(base+'/references',{pageId,name:'蓝色原图.png',role:'structure',canvasAction:'append',png});
  await request(base+'/save',{});
  const {nodes:[source]}=await request(route);
- async function openWindow(){
+ async function openWindow({legacyRoutes=false}={}){
   const browser=await openIsolatedEdge(t,join(root,'window-'+windows.length));if(!browser)return;
   windows.push(browser);
+  if(legacyRoutes){
+   await browser.call('Network.enable');
+   await browser.call('Network.setBlockedURLs',{urls:['*/layer-image-picker.js*']});
+  }
   await browser.call('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
   await browser.call('Page.navigate',{url:origin+'?'+new URLSearchParams({projectId,pageId,nodeId:source.id,view:'versions'})});
   await browser.wait('!!document.querySelector("#image-version-open-layered-node")');
@@ -645,14 +649,14 @@ test('两种分层用中键平移、缩放后拖动并以键盘删除、撤销�
  }
 });
 
-test('两处换图并编辑文字，重开后独立下载并解码图片与普通文字层',browserTestOptions,async t=>{
+test('沿用旧服务静态路径，两处换图并编辑文字，重开后独立下载并解码图片与普通文字层',browserTestOptions,async t=>{
  const {root,openWindow,readNode,source,request,route,pageId,reopen}=await nodeExportFixture(t);
  const base=route.split('/pages/')[0];
  await request(route+'/nodes/'+source.id+'/versions/'+source.versionId+'/adopt',{});
  const original=(await request(base+'/import',{pageId,name:'艺术字',artworkText:'标题',png:coloredPng(0,0,255).toString('base64')})).pages[0].instances.at(-1);
  const red=(await request(base+'/import',{pageId,name:'红色',png:coloredPng(255,0,0).toString('base64')})).versions.at(-1);
  await request(base+'/save',{});
- const w=await openWindow();if(!w)return;
+ const w=await openWindow({legacyRoutes:true});if(!w)return;
  const setField=async(selector,value,event='input')=>w.evaluate(`(()=>{
   const field=document.querySelector('${selector}');field.value=${JSON.stringify(value)};
   field.dispatchEvent(new Event('${event}',{bubbles:true}));

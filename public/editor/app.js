@@ -1,4 +1,3 @@
-import {createLayerImagePicker} from './layer-image-picker.js';
 import {imageEditTaskUrl,registerImageVersionEdits,selectImageVersionRegions} from './image-version-edits.js';
 import {initImageVersionCanvas} from './image-version-canvas.js';
 import {initImageVersionCompare} from './image-version-compare.js';
@@ -41,7 +40,7 @@ import { initSceneAssembly } from './scene-assembly.js';
 import { initStyleVersions } from './style-versions.js';
 import { createGlobalStyleCatalog, initGlobalStyleLibrary } from './global-style-library.js';
 import { initStylePages } from './style-pages.js';
-import { createLayerControls, targetFor, isLocked, isVisible, readLayerTextStyle, renderLayerProperties, createLayerCanvas, renderLayer, placeLayer, handleLayerShortcut } from './layer-controls.js';
+import { createLayerImagePicker, createLayerControls, targetFor, isLocked, isVisible, readLayerTextStyle, renderLayerProperties, createLayerCanvas, renderLayer, placeLayer, handleLayerShortcut } from './layer-controls.js';
 import { initCodexPanel } from './codex-panel.js';
 import { initReferencePlanning } from './reference-planning.js';
 import { initTaskRecovery, reuseReceiptLabels, taskProgressLabels } from './task-recovery.js';

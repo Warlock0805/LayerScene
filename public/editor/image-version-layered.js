@@ -1,6 +1,5 @@
-import {createLayerImagePicker} from './layer-image-picker.js';
 import {editLayers,layerIsLocked,layerStackUnits,removeDegenerateGroups} from './layer-organization.js';
-import {isLocked,layerFontFields,readLayerTextStyle,createLayerControls,targetFor,renderLayerProperties,createLayerCanvas,renderLayer,handleLayerShortcut} from './layer-controls.js';
+import {createLayerImagePicker,isLocked,layerFontFields,readLayerTextStyle,createLayerControls,targetFor,renderLayerProperties,createLayerCanvas,renderLayer,handleLayerShortcut} from './layer-controls.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {downloadLayerPng,renderPagePreview} from './export-panel.js';
 import {readEditorPng} from './scoped-references.js';

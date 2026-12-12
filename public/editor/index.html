@@ -13,36 +13,46 @@
   <button id="style-button" type="button" aria-haspopup="dialog" aria-controls="style-management" aria-expanded="false" disabled hidden>风格</button>
   <button id="task-recovery-button" type="button" aria-controls="task-recovery" disabled hidden>工程任务</button>
   <details id="project-more"><summary class="button" id="project-more-toggle">更多</summary><div class="canvas-menu-actions project-more-actions">
-   <section id="canvas-project-tools" aria-label="创作工具" hidden>
+   <section id="canvas-project-tools" aria-labelledby="menu-create" hidden>
+    <h3 id="menu-create">创作</h3>
     <nav id="workflow-navigation" aria-label="主工作区"><button id="visual-button" aria-label="界面设计" disabled>界面设计</button><button id="generation-button" aria-label="组件制作" disabled>组件制作</button></nav>
-    <nav id="workspace-context-tools" aria-label="当前画布工具"><button id="reference-button" aria-label="组件分析" disabled>组件分析</button><button id="assets-button" disabled>管理素材与参考</button><button id="workspace-chat" type="button" hidden>组件制作聊天</button></nav>
-
+    <nav id="workspace-context-tools" aria-label="当前画布工具"><button id="reference-button" aria-label="组件分析" disabled>组件分析</button><button id="workspace-chat" type="button" hidden>组件制作聊天</button></nav>
     <button id="project-restyle-button" type="button" aria-expanded="false">导入界面图片</button>
     <section id="page-source-tools" aria-label="当前界面图片"><span id="page-source-summary"></span>
       <button id="canvas-component-observations" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
       <button id="project-adaptation-button" type="button" aria-haspopup="dialog" aria-controls="project-adaptation">预览不同屏幕尺寸</button>
-      <button id="project-delivery-open" type="button" aria-haspopup="dialog">工程交付</button>
       <button id="project-canvas-reuse-button" type="button" aria-expanded="false" aria-controls="project-canvas-reuse" hidden>复用确认</button>
-      <button id="project-batch-results-open" type="button" aria-haspopup="dialog" hidden>旧批次成果与分层版本</button>
       <button id="project-style-sample-open" type="button" aria-haspopup="dialog">风格样图</button>
       <button id="project-screen-review-page" type="button" aria-haspopup="dialog">整图审核</button>
       <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
-    <details id="canvas-restyle" hidden><summary>界面换风格候选</summary><button id="canvas-restyle-refresh" type="button">刷新候选</button><p id="canvas-restyle-feedback" role="status"></p><div id="canvas-restyle-candidates"></div></details>
-    <button id="project-batch-attachment-open" type="button" aria-haspopup="dialog">接回旧批次</button>
-    <button id="canvas-skill-results-button" type="button" hidden>已有 skill 成果</button>
+   </section>
+   <section aria-labelledby="menu-project">
+    <h3 id="menu-project">工程管理</h3>
+    <button id="assets-button" disabled>管理素材与参考</button>
+    <button id="project-delivery-open" type="button" aria-haspopup="dialog">工程交付</button>
+    <button id="canvas-copy-link" type="button" hidden>复制画布地址</button>
+    <button id="backup-button" type="button">备份与恢复</button>
+    <label id="canvas-link-fallback" hidden>画布地址<input id="canvas-link-field" type="url" readonly></label>
     <details id="canvas-materials" hidden><summary>素材目录与原始来源</summary><label>工程素材目录<input id="canvas-materials-directory" type="text" placeholder="已有本机目录的完整路径"></label><button id="canvas-materials-save" type="button">保存素材目录</button><button id="canvas-materials-relocate" type="button" hidden>重新定位素材目录</button><p>界面原始来源 <span id="canvas-materials-source"></span></p><p id="canvas-materials-business-state" hidden></p><ul id="canvas-materials-sources" hidden></ul><p id="canvas-materials-feedback" role="status"></p></details>
    </section>
-   <button id="canvas-copy-link" type="button" hidden>复制画布地址</button>
-   <label id="canvas-link-fallback" hidden>画布地址<input id="canvas-link-field" type="url" readonly></label>
-   <button id="backup-button" type="button">备份与恢复</button>
-   <button id="runtime-settings-button" type="button">图片与组件依赖</button>
-   <button id="global-style-button" type="button" aria-controls="global-style-library">风格库</button>
-   <button id="settings-button" type="button">设置</button>
-   <button id="project-dialogue-button" type="button" aria-controls="project-dialogue" aria-expanded="false" disabled>工程对话</button>
-   <button id="conversation-button" type="button" disabled>项目与聊天</button>
-   <button id="subscription-settings-button" type="button">ChatGPT 订阅</button>
-   <button id="client-settings-button" type="button">Codex 连接设置</button>
+   <section aria-labelledby="menu-settings">
+    <h3 id="menu-settings">设置</h3>
+    <button id="settings-button" type="button">数据位置</button>
+    <button id="runtime-settings-button" type="button">图片与组件依赖</button>
+    <button id="subscription-settings-button" type="button">ChatGPT 订阅</button>
+    <button id="client-settings-button" type="button">Codex 连接设置</button>
+    <button id="global-style-button" type="button" aria-controls="global-style-library">风格库</button>
+   </section>
+   <section aria-labelledby="menu-legacy">
+    <h3 id="menu-legacy">历史兼容</h3>
+    <button id="project-dialogue-button" type="button" aria-controls="project-dialogue" aria-expanded="false" disabled>工程对话</button>
+    <button id="conversation-button" type="button" disabled>项目与聊天</button>
+    <button id="project-batch-attachment-open" type="button" aria-haspopup="dialog">接回旧批次</button>
+    <button id="project-batch-results-open" type="button" aria-haspopup="dialog" hidden>旧批次成果与分层版本</button>
+    <button id="canvas-skill-results-button" type="button" hidden>已有 skill 成果</button>
+    <details id="canvas-restyle" hidden><summary>界面换风格候选</summary><button id="canvas-restyle-refresh" type="button">刷新候选</button><p id="canvas-restyle-feedback" role="status"></p><div id="canvas-restyle-candidates"></div></details>
+   </section>
   </div></details>
  </nav>
 </header>
@@ -296,7 +306,7 @@
   </aside>
   <section class="workspace">
     <div class="canvas-version-bar">
-      <div class="canvas-version-status"><span id="canvas-version" tabindex="-1" role="status"></span><span id="canvas-stage" role="status"></span></div>
+      <div class="canvas-version-status"><span id="current-page-name"></span><span id="canvas-version" tabindex="-1" role="status"></span><span id="canvas-stage" role="status"></span></div>
       <div class="canvas-version-actions">
         <button id="image-version-canvas-open" type="button" aria-controls="image-version-canvas" hidden>返回图版画布</button>
         <button id="canvas-version-more" type="button" aria-haspopup="dialog" aria-controls="canvas-version-list">查看更多</button>

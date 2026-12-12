@@ -692,7 +692,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
    if(!branch)renderSelection();
    status.textContent='图层已保存。';
    if(branch)root.close();
-   await onSaved(result,branch);
+   await onSaved(result,branch,ref);
    return true;
   }catch(error){status.textContent='保存失败。'+error.message;return false;}
   finally{busy=false;changeControls();}

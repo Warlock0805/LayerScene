@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {createEditorServer} from '../../src/editor/server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
+import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
 const listText=description=>`| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |
@@ -189,6 +190,63 @@ test('工程页修改拆分边界后采用新修订，原清单和旧观察仍�
  assert.equal(page.$('#canvas-observation-edit').hidden,true);
 });
 
+test('组件观察拒绝错配的节点定位，原清单变更后保留历史记录并阻止继续操作',async t=>{
+ const f=await fixture(t),prepared=await f.prepare();
+ const first=await f.publish({target:prepared.target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[panels]});
+ const url=new URL(f.origin),version=randomUUID();
+ url.search=new URLSearchParams({projectId:f.projectId,pageId:f.pageId,componentSource:prepared.source.id,
+  componentRevision:first.revisionId,componentNode:version,componentNodeVersion:version});
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ const field=id=>page.$('#canvas-observation-'+id);
+ assert.match(field('status').textContent,/图版.*不符/);
+ assert.equal(field('start-analysis').hidden,true);
+ assert.equal(field('download').hidden,true);
+ await page.click('#canvas-observation-close');
+ await writeFile(f.listPath,listText('已由另一编辑者更改'));
+ await page.click('#image-version-node-'+prepared.source.id);
+ await page.click('#image-version-component-observation');
+ assert.match(field('status').textContent,/清单.*变化/);
+ assert.ok(field('row-C01'));
+ assert.equal(field('confirm-controls').hidden,true);
+ assert.equal(field('download').hidden,true);
+ assert.deepEqual((await f.prepare()).list.approvals,[]);
+ assert.equal(await readFile(f.listPath,'utf8'),listText('已由另一编辑者更改'));
+});
+
+test('图版成员修订可只改名称和输出类型，保存确认后仍能核对旧版和文字归属',async t=>{
+ const f=await fixture(t),prepared=await f.prepare();
+ const first=await f.publish({target:prepared.target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[panels],...texts});
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({projectId:f.projectId,pageId:f.pageId,view:'versions'});
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+prepared.source.id);
+ await page.click('#image-version-component-observation');
+ await page.click('#canvas-observation-select-C01');
+ const field=id=>page.$('#canvas-observation-'+id);
+ assert.equal(field('name')?.value,'签到底板');
+ field('name').value='签到背景';
+ field('output').value='单图';
+ await page.click('#canvas-observation-save-boundaries');
+ assert.match(field('edit-status').textContent,/已保存/);
+ await page.click('#canvas-observation-confirm');
+ const saved=await f.prepare();
+ assert.equal(saved.list.version,2);
+ assert.deepEqual(saved.list.approvals[0].componentNames,['签到背景','活动标题']);
+ assert.equal(saved.list.rows[0].outputType,'单图');
+ assert.equal(saved.list.rows[0].description,'包含底板与边框，排除签到数量 1/7');
+ assert.deepEqual(saved.list.observations[0].referenceBBox,panels.referenceBBox);
+ assert.deepEqual(saved.list.ordinaryTexts,texts.ordinaryTexts);
+ assert.deepEqual(saved.list.artworkTexts,texts.artworkTexts);
+ assert.match((await f.call(field('download').href)).toString(),/签到背景 .* 单图 /);
+ await page.click('#canvas-observation-close');
+ await page.click('#image-version-component-observation');
+ assert.match(field('approvals').children[0].textContent,/清单第 2 版.*签到背景/);
+ field('revision').value=first.revisionId;
+ await field('revision').onchange();
+ assert.equal(field('edit').hidden,true);
+ assert.deepEqual(await f.call(field('download').href),Buffer.from(f.markdown));
+});
+
 test('工程页保留字样用途并指出缺失的文字证据',async t=>{
  const f=await fixture(t),prepared=await f.prepare();
  const labelled={ordinaryTexts:[
@@ -257,4 +315,69 @@ test('文件任务临时预览源图与实际观察并下载原清单，返回�
  assert.equal(page.location.searchParams.get('pageId'),f.pageId);
  assert.equal(page.location.searchParams.has('canvasPreview'),false);
  assert.deepEqual(await f.call('/api/projects/'+f.projectId),before);
+});
+
+test('宽窄窗口从图版核对摘要，取消分析后保留选择，从聊天回接清单并返回原节点',browserTestOptions,async t=>{
+ const f=await fixture(t),profile=await mkdtemp(join(tmpdir(),'ls-observation-browser-'));
+ let edge;
+ t.after(async()=>{
+  await edge?.close();
+  await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:200});
+ });
+ edge=await openIsolatedEdge(t,profile);
+ if(!edge)return;
+ const {source}=await f.prepare(),url=new URL(f.origin);
+ const by=id=>'document.getElementById('+JSON.stringify(id)+')';
+ const obs=id=>by('canvas-observation-'+id);
+ const action=by('image-version-component-observation'),node=by('image-version-node-'+source.id);
+ async function press(selector){
+  await edge.wait(selector+'?.getClientRects().length');
+  const point=await edge.evaluate('(()=>{const el='+selector+'; el.scrollIntoView({block:"center"});const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2; return el.contains(document.elementFromPoint(x,y))?{x,y}:null;})()');
+  assert.ok(point,selector+' 可点击');
+  for(const type of ['mousePressed','mouseReleased'])await edge.call('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+ }
+ async function escape(){
+  for(const type of ['keyDown','keyUp'])await edge.call('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+ }
+ for(const width of [1280,360]){
+  await edge.call('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});
+  url.search=new URLSearchParams({projectId:f.projectId,pageId:f.pageId,view:'versions',...(width===360?{canvas:randomUUID()}:{})});
+  await edge.call('Page.navigate',{url:url.href});
+  await press(node);
+  await edge.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:text=>window.copied=text}});true");
+  await press(action);
+  await edge.wait(obs('image')+'.naturalWidth===240');
+  assert.equal(await edge.evaluate(obs('source')+'.value'),source.id);
+  assert.equal(await edge.evaluate(obs('identity')+'?.open'),false);
+  await press(obs('identity')+'.querySelector("summary")');
+  assert.ok((await edge.evaluate(obs('identity')+'.innerText')).includes(source.id));
+  await press(obs('copy-sha'));
+  assert.equal(await edge.evaluate('window.copied'),source.sha256);
+  if(width===1280){
+   await press(obs('start-analysis'));
+   await press(obs('analyze'));
+   const command=await edge.evaluate('window.copied');
+   assert.match(command,/识别此图版的组件/);
+   const address=new URL(command.split(' ').at(-1));
+   assert.equal(address.searchParams.get('componentSource'),source.id);
+   const {target}=await f.prepare({sourceVersionId:address.searchParams.get('componentSource')});
+   await f.publish({target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[panels],...texts});
+  }
+  await press(obs('select-C01'));
+  await press(obs('member-C02'));
+  const selected=await edge.evaluate('location.href');
+  await press(obs('start-analysis'));
+  await escape();
+  await edge.wait(obs('start-analysis')+'===document.activeElement');
+  assert.equal(await edge.evaluate('location.href'),selected);
+  assert.equal(await edge.evaluate(obs('member-C02')+'.checked'),false);
+  assert.equal(await edge.evaluate(obs('select-C01')+'.getAttribute("aria-pressed")'),'true');
+  for(const id of ['ordinary','artwork','download','save-boundaries','confirm']){
+   assert.ok(await edge.evaluate(obs(id)+'.getClientRects().length'),id);
+  }
+  assert.equal(await edge.evaluate(obs('body')+'.scrollWidth<='+obs('body')+'.clientWidth'),true);
+  if(width===360)await escape();else await press(obs('close'));
+  await edge.wait(action+'===document.activeElement');
+  assert.equal(await edge.evaluate(node+'.getAttribute("aria-pressed")'),'true');
+ }
 });

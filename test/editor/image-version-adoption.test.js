@@ -299,6 +299,29 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
 });
 
 
+test('清单目录核对已采用版，原件离线时使用工程存档，存档失配时保留原定位',async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ const editor=await openEditorPage({origin:f.url.href});t.after(()=>editor.dispose());
+ await editor.click('#image-version-node-'+node.id);
+ await editor.click('#image-version-adopt');
+ await editor.click('#image-version-adopted-list');
+ assert.deepEqual(f.opened,[f.root]);
+ const listPath=join(f.root,'签到(组件列表).md');
+ await rename(listPath,listPath+'.offline');
+ await editor.click('#image-version-adopted-list');
+ const archive=join(f.root,'projects',f.projectId,'image-version-canvas','evidence');
+ assert.equal(f.opened.at(-1),archive);
+ assert.match(editor.$('#notice').textContent,/工程内的清单存档/);
+ const {readdir}=await import('node:fs/promises');
+ const listFile=(await readdir(archive)).find(name=>name.endsWith('.md'));
+ assert.equal(await readFile(join(archive,listFile),'utf8'),adoptionFixtureList);
+ await writeFile(join(archive,listFile),'模拟受损的工程存档');
+ await editor.click('#image-version-adopted-list');
+ assert.match(editor.$('#notice').textContent,/摘要已变化/);
+ assert.equal(f.opened.length,2);
+ assert.equal(editor.$('#image-version-node-'+node.id).getAttribute('aria-pressed'),'true');
+});
+
 test('采用分层保存版后用同一版完成三画幅确认，并消费正式美术包和程序包',async t=>{
  const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
  const {assets:[savedAsset]}=await f.ok(node.preview.layoutUrl);

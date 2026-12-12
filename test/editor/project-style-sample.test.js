@@ -486,6 +486,7 @@ test('待审图先在原页查看，进入审核后只提交所见图版并留�
  assert.match(option.textContent,/已采用整图/);
  assert.match(editor.$('#canvas-observation-status').textContent,/清单待登记/);
  assert.equal(editor.document.activeElement.id,'canvas-observation-close');
+ await editor.click('#canvas-observation-start-analysis');
  await editor.click('#canvas-observation-analyze');
  const command=editor.$('#canvas-observation-copy-status').querySelector('input').value;
  assert.match(command,/识别此图版的组件/);

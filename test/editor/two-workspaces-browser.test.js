@@ -509,7 +509,9 @@ test('真实浏览器连续导入独立图层并原位更换原图，保存重�
  await browser.wait(`document.querySelector('#notice').textContent.includes('工程已保存')`);
  const beforeReload=await browser.evaluate('performance.timeOrigin');
  await browser.call('Page.reload');
- await browser.wait(`performance.timeOrigin!==${beforeReload} && document.querySelectorAll('${layer}').length===2`);
+ await browser.wait(`performance.timeOrigin!==${beforeReload} && document.querySelector('#canvas-edit-toggle')?.getClientRects().length`);
+ await browser.evaluate(`document.querySelector('#canvas-edit-toggle').click()`);
+ await browser.wait(`document.querySelector('#project-layer-editor').open && document.querySelectorAll('${layer}').length===2`);
  assert.deepEqual(await geometry(layer),[0,0,740,520]);
  assert.deepEqual(await geometry(`${layer}:last-child`),[0,0,420,360]);
 });

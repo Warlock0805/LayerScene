@@ -1,9 +1,9 @@
 import {editLayers,layerIsLocked,layerStackUnits,removeDegenerateGroups} from './layer-organization.js';
-import {isLocked,layerFontFields,readLayerTextStyle,renderLayerList,targetFor,writeLayerTextFields} from './layer-controls.js';
+import {isLocked,layerFontFields,readLayerTextStyle,createLayerControls,targetFor,renderLayerProperties,createLayerCanvas,renderLayer,handleLayerShortcut} from './layer-controls.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {downloadLayerPng,renderPagePreview} from './export-panel.js';
 import {readEditorPng} from './scoped-references.js';
-import {defaultImageVersionTextStyle,renderTextContent} from './text-renderer.js';
+import {defaultImageVersionTextStyle} from './text-renderer.js';
 
 function layerVersionRoute({projectId,pageId,nodeId,versionId}){
  return '/api/projects/'+projectId+'/pages/'+pageId+'/image-version-canvas/nodes/'+nodeId+'/versions/'+versionId;
@@ -37,7 +37,7 @@ export async function updateLayeredImageThumbnail(api,layoutUrl){
 
 const layerEditorAutosaveDelay=2400;
 const layerEditorHistoryLimit=50;
-const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
+
 
 export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  const make=(tag,id,text)=>{
@@ -51,20 +51,22 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  root.setAttribute('aria-labelledby','node-layer-title');
  const title=make('h2','node-layer-title');
  title.className='layer-editor-title';
- const status=make('p','node-layer-status');
+ const feedback=make('div','node-layer-feedback'),destination=make('span','node-layer-destination');
+ const status=make('span','node-layer-status');
+ feedback.append(destination,status);
  status.setAttribute('role','status');
  const viewport=make('div','node-layer-viewport'),stage=make('div','node-layer-stage'),design=make('div','node-layer-design');
- viewport.setAttribute('aria-label','分层设计画幅');
- viewport.tabIndex=0;
+ const area=make('div','node-layer-area');
  stage.append(design);
- viewport.append(stage);
+ area.append(stage);
+ viewport.append(area);
  const toolbar=make('div','node-layer-toolbar');
  const fields=make('fieldset','node-layer-fields'),list=make('div','node-layer-list');
  list.setAttribute('aria-label','图层列表');
  const buttons=make('div','node-layer-actions');
  let ref,snapshot,selectedId,selection=[],changed=false,repairPending=false,busy=false,uploading=false,timer,operationId,focus,turn=0;
- let savedState,savedLocks,savedAssets,editingField,drag,multiSelect=false,replacementLayerId,assetChoice;
- let view={x:0,y:0,scale:1,fitted:true};
+ let savedState,savedLocks,savedAssets,editingField,drag,replacementLayerId,assetChoice;
+
  const uploads=new Map(),pictures=new Map(),historySources=new Map(),past=[],future=[];
  const button=(id,label,action)=>{
   const item=make('button',id,label);
@@ -78,13 +80,12 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  close.title='关闭分层编辑';
  const saveButton=button('node-layer-save','保存',()=>save(false));
  const branchButton=button('node-layer-branch','保存为新节点',()=>save(true));
- const undo=button('node-layer-undo','撤销',()=>restoreHistory(past,future));
- const redo=button('node-layer-redo','重做',()=>restoreHistory(future,past));
- undo.title='撤销（Ctrl / ⌘ + Z）';
- redo.title='重做（Ctrl + Y 或 Ctrl / ⌘ + Shift + Z）';
  const zoomLabel=make('output','node-layer-zoom');
  zoomLabel.setAttribute('aria-label','画布缩放比例');
- const fitButton=button('node-layer-fit','适合窗口',fitDesign);
+ const fitButton=button('node-layer-fit','适合窗口');
+ const zoomIn=button('node-layer-zoom-in','＋'),zoomOut=button('node-layer-zoom-out','−');
+ zoomIn.setAttribute('aria-label','放大画布');
+ zoomOut.setAttribute('aria-label','缩小画布');
  const addText=button('node-layer-add-text','添加普通文字',()=>{
   const {width,height}=snapshot.layout;
   const textWidth=Math.max(1,Math.round(width*0.75)),textHeight=Math.max(1,Math.round(height/4));
@@ -101,19 +102,6 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  const addPicture=button('node-layer-add-image','添加图片图层',()=>chooseImage());
  const replacePicture=button('node-layer-replace-image','更换图片',openAssetChoice);
  replacePicture.setAttribute('aria-haspopup','dialog');
- const remove=button('node-layer-remove','删除选中图层',()=>command('delete'));
- const up=button('node-layer-up','上移',()=>command('raise'));
- const down=button('node-layer-down','下移',()=>command('lower'));
- const visibility=button('node-layer-visibility','显示 / 隐藏',()=>command('visibility'));
- const lock=button('node-layer-lock-selection','锁定 / 解锁',()=>command('lock'));
- const group=button('node-layer-group','编组',()=>command('group'));
- const ungroup=button('node-layer-ungroup','解组',()=>command('ungroup'));
- const multi=button('node-layer-multi','多选图层',()=>{
-  multiSelect=!multiSelect;
-  multi.setAttribute('aria-pressed',String(multiSelect));
-  if(!multiSelect&&selection.length>1)select(selection.at(-1));
- });
- const clear=button('node-layer-clear','取消选择',()=>select(null));
  const exportLayer=button('node-layer-export','导出此图层为 PNG',async()=>{
   if(exportLayer.disabled||exportLayer.hidden)return;
   const current=turn,layer=structuredClone(targetFor(organization(),selectedId));
@@ -127,18 +115,20 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   }catch(error){if(current===turn)status.textContent='导出图层失败：'+error.message;}
   finally{if(current===turn)exportLayer.disabled=false;}
  });
- toolbar.append(undo,redo,fitButton,zoomLabel);
+
  buttons.append(saveButton,branchButton);
  const name=property('名称','node-layer-name','text');
  name.maxLength=120;
- const x=property('X','node-layer-x','number');
- const y=property('Y','node-layer-y','number');
- const width=property('显示宽度','node-layer-width','number');
- const height=property('显示高度','node-layer-height','number');
- const rotation=property('旋转角度','node-layer-rotation','number');
+ const grid=document.getElementById('properties-form').querySelector('.property-grid').cloneNode(true);
+ fields.append(grid);
+ const {x,y,width,height,rotation}=fields.elements;
  const visible=property('显示图层','node-layer-visible','checkbox');
  const locked=property('锁定图层','node-layer-locked','checkbox');
  const props=[['name',name],['x',x],['y',y],['width',width],['height',height],['rotation',rotation],['visible',visible],['locked',locked]];
+ for(const [key,input] of props){
+  input.id='node-layer-'+key;
+  input.onblur=()=>{if(editingField===input)editingField=null;};
+ }
  const textForm=document.getElementById('text-form').cloneNode(true);
  textForm.id='node-layer-text-form';
  textForm.elements.name.parentElement.remove();
@@ -155,18 +145,20 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  const heading=make('h2','node-layer-sidebar-title','图层');
  heading.className='layer-edit-heading';
  sidebar.setAttribute('aria-labelledby',heading.id);
- const addActions=make('div'),layerTools=make('div'),help=make('p','node-layer-group-help');
+ const addActions=make('div');
  addActions.className='layer-add-actions';addActions.append(addPicture,addText,file);
- layerTools.className='layer-tools';layerTools.setAttribute('aria-label','图层操作');
- layerTools.append(up,down,visibility,lock,multi,clear,group,ungroup,remove);
- help.className='muted';help.setAttribute('aria-live','polite');
- multi.setAttribute('aria-pressed','false');
  list.className='layer-edit-list';
  const propertiesTitle=make('h3',null,'图层属性'),selectionMessage=make('p','node-layer-selection-message');
  propertiesTitle.className='layer-edit-properties-title';selectionMessage.className='muted';
  const imageActions=make('div');imageActions.className='layer-add-actions layer-image-actions';
  imageActions.append(replacePicture,exportLayer);
- sidebar.append(heading,addActions,layerTools,help,list,propertiesTitle,selectionMessage,textForm,fields,imageActions);
+ sidebar.append(heading,addActions,list,propertiesTitle,selectionMessage,textForm,fields,imageActions);
+ const controls=createLayerControls({list,historyBar:toolbar,prefix:'node-layer-',getPage:organization,
+  getSelection:()=>selection,select,mutate:applyCommand,savedLock:layer=>savedLocks.has(layer.id),
+  blocked:()=>busy||uploading||!!drag||!snapshot,
+  history:action=>action==='undo'?restoreHistory(past,future):restoreHistory(future,past)});
+ const {toolbar:layerTools,undo,redo,help}=controls;
+ toolbar.append(zoomOut,zoomLabel,zoomIn,fitButton);
  body.append(viewport,sidebar);
  const header=make('div','node-layer-header');
  header.className='layer-editor-header';
@@ -181,11 +173,11 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  });
  const saveAndClose=button('node-layer-close-save','保存并关闭',async()=>{
   closePrompt.close();
-  if(await save(false))root.close();
+  if(await save(false))dismiss();
   else close.focus();
  });
  const discard=button('node-layer-close-discard','放弃修改并关闭',()=>{
-  closePrompt.close();root.close();
+  closePrompt.close();dismiss();
  });
  promptActions.append(keepEditing,discard,saveAndClose);
  closePrompt.append(promptTitle,make('p',null,'关闭前要保存本次修改吗？'),promptActions);
@@ -216,16 +208,14 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  replaceDialog.oncancel=event=>{event.preventDefault();event.stopPropagation();if(!uploading)closeAssetChoice();};
  assetSelect.onchange=()=>renderAssetVersions();
  versionSelect.onchange=renderAssetPreview;
- root.append(header,toolbar,status,body,closePrompt,replaceDialog);
+ root.append(header,toolbar,feedback,body,closePrompt,replaceDialog);
  document.body.append(root);
 
  function property(label,id,type){
-  const field=make('label'),input=make(type==='textarea'?'textarea':'input',id),caption=make('span',null,label);
-  if(type!=='textarea')input.type=type;
-  if(type==='number')input.step='any';
+  const field=make('label'),input=make('input',id),caption=make('span',null,label);
+  input.type=type;
   if(type==='checkbox')field.append(input,caption);
   else field.append(caption,input);
-  input.onblur=()=>{if(editingField===input)editingField=null;};
   fields.append(field);
   return input;
  }
@@ -241,146 +231,48 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   addText.disabled=blocked;
   addPicture.disabled=blocked;
   replacePicture.disabled=blocked||replacePicture.dataset.locked==='true';
-  fitButton.disabled=blocked;
+  zoomIn.disabled=zoomOut.disabled=fitButton.disabled=blocked;
   undo.disabled=blocked||!past.length;
   redo.disabled=blocked||!future.length;
   // 删除或保存会禁用当前按钮，浏览器可能把焦点移回页面。
   if(root.open&&!blocked&&document.activeElement===document.body)viewport.focus({preventScroll:true});
  }
 
- function fitDesign(){
-  if(!snapshot||drag)return;
-  const {width,height}=snapshot.layout;
-  const scale=clamp(Math.min((viewport.clientWidth-40)/width,(viewport.clientHeight-40)/height),.02,16);
-  view={x:(viewport.clientWidth-width*scale)/2,y:(viewport.clientHeight-height*scale)/2,scale,fitted:true};
-  stage.style.aspectRatio=width+' / '+height;
-  stage.style.width=width+'px';
-  stage.style.height=height+'px';
-  renderView();
- }
- function renderView(){
-  stage.style.transform='translate('+view.x+'px, '+view.y+'px) scale('+view.scale+')';
-  // Keep selection outlines the same visual width at every zoom level.
-  design.style.setProperty('--node-layer-outline',2/view.scale+'px');
-  zoomLabel.textContent=Math.round(view.scale*100)+'%';
- }
- const observer=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(view.fitted)fitDesign();}):null;
-
- viewport.onwheel=event=>{
-  if(!snapshot||drag||!event.deltaY)return;
-  event.preventDefault();
-  const bounds=viewport.getBoundingClientRect();
-  const x=event.clientX-bounds.left,y=event.clientY-bounds.top;
-  const unit=event.deltaMode===1?16:event.deltaMode===2?viewport.clientHeight:1;
-  const factor=1.25**clamp(-event.deltaY*unit/100,-3,3);
-  const scale=clamp(view.scale*factor,.02,16),ratio=scale/view.scale;
-  view={x:x-(x-view.x)*ratio,y:y-(y-view.y)*ratio,scale,fitted:false};
-  renderView();
- };
+ const canvas=createLayerCanvas({
+  viewport,area,stage,items:design,capture:viewport,zoomLabel,zoomIn,zoomOut,fitButton,fields:{x,y},
+  getPage:()=>snapshot&&({...organization(),width:snapshot.layout.width,height:snapshot.layout.height}),
+  controls,select,getSelected:()=>selectedId,report:message=>{status.textContent=message;},
+  blocked:()=>!snapshot||drag||busy||uploading,
+  dragState(active){
+   drag=active;changeControls();
+   if(active)clearTimeout(timer);else scheduleAutosave();
+  },
+  commit({members,dx,dy}){
+   checkpoint();
+   for(const member of members){member.x+=dx;member.y+=dy;}
+   select(selectedId);markChanged();
+  }
+ });
+ const observer=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(snapshot&&canvas.fitted&&!drag)canvas.restore();}):null;
 
  function renderStage(){
   design.replaceChildren();
   if(!snapshot)return;
   for(const layer of snapshot.layout.layers){
    if(layer.visible===false||snapshot.layout.groups.some(group=>group.id===layer.groupId&&group.visible===false))continue;
-   const item=button(null,layer.name,()=>{select(layer.id);viewport.focus();});
+   const item=button(null);
    item.dataset.layerId=layer.id;
    item.setAttribute('aria-pressed',String(selection.includes(layer.id)||selection.includes(layer.groupId)));
-   item.setAttribute('aria-label',layer.name);
    if(layerIsLocked(snapshot.layout,layer)){
     item.className='node-layer-locked';
     item.title='图层已锁定，请在图层面板解锁后移动。';
    }
-   item.onpointerdown=event=>startDrag(event,layer);
-   item.textContent='';
-   Object.assign(item.style,{left:layer.x+'px',top:layer.y+'px',width:layer.width+'px',height:layer.height+'px',transform:'rotate('+layer.rotation+'deg)'});
-   if(layer.clip)item.style.clipPath='inset('+layer.clip.y+'px '+(layer.width-layer.clip.x-layer.clip.width)+'px '+(layer.height-layer.clip.y-layer.clip.height)+'px '+layer.clip.x+'px)';
-   if(layer.type==='image'){
-    const picture=make('img');
-    picture.src=pictures.get(layer.versionId);
-    picture.alt='';
-    picture.draggable=false;
-    if(layer.imageFit==='cover')picture.style.objectFit='cover';
-    item.append(picture);
-   }else{
-    const text=make('span');
-    renderTextContent(text,layer);
-    item.append(text);
-   }
+   renderLayer(item,layer,{name:layer.name,url:pictures.get(layer.versionId),onError:()=>{
+    if(item.isConnected)status.textContent='素材缺失或无法显示：'+layer.name;
+   }});
+   canvas.bind(item,layer);
    design.append(item);
   }
- }
-
- function startDrag(event,layer){
-  if(busy||uploading||drag||event.button!==0)return;
-  event.preventDefault();
-  if(event.shiftKey||event.ctrlKey||event.metaKey||multiSelect){select(layer.id,true);viewport.focus();return;}
-  const page=organization(),id=layer.groupId&&selectedId!==layer.id&&!event.altKey?layer.groupId:layer.id;
-  select(id);
-  const target=targetFor(page,id);
-  const members=target.type==='group'?page.instances.filter(member=>member.groupId===id):[layer];
-  viewport.focus();
-  if(members.some(member=>layerIsLocked(snapshot.layout,member))){
-   status.textContent='图层已锁定，请在图层面板解锁后移动。';
-   return;
-  }
-  drag={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,members,layer:target,dx:0,dy:0};
-  clearTimeout(timer);changeControls();
-  viewport.setPointerCapture(event.pointerId);
- }
-
- viewport.onpointerdown=event=>{
-  if(!snapshot||drag||busy||uploading||event.button!==1)return;
-  event.preventDefault();
-  viewport.focus();
-  drag={pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,view};
-  clearTimeout(timer);changeControls();
-  viewport.setPointerCapture(event.pointerId);
- };
- function updateDrag(event){
-  if(drag?.pointerId!==event.pointerId)return;
-  const dx=event.clientX-drag.startX,dy=event.clientY-drag.startY;
-  if(drag.view){
-   view={...view,x:drag.view.x+dx,y:drag.view.y+dy,fitted:false};
-   renderView();
-   return;
-  }
-  const deltaX=dx/view.scale,deltaY=dy/view.scale;
-  // Apply a common delta to grouped layers, with the same bounds used by saves.
-  drag.dx=drag.members.reduce((delta,member)=>clamp(delta,-100000-member.x,100000-member.x),Math.round(deltaX*100)/100);
-  drag.dy=drag.members.reduce((delta,member)=>clamp(delta,-100000-member.y,100000-member.y),Math.round(deltaY*100)/100);
-  for(const item of design.children){
-   const member=drag.members.find(layer=>layer.id===item.dataset.layerId);
-   if(member){item.style.left=member.x+drag.dx+'px';item.style.top=member.y+drag.dy+'px';}
-  }
-  x.value=drag.layer.x+drag.dx;
-  y.value=drag.layer.y+drag.dy;
- }
- viewport.onpointermove=updateDrag;
- function finishDrag(event,canceled){
-  if(drag?.pointerId!==event.pointerId)return;
-  const {members,dx,dy,view:originalView}=drag;
-  drag=null;
-  if(members&&(!canceled&&(dx||dy))){
-   checkpoint();
-   for(const member of members){member.x+=dx;member.y+=dy;}
-   select(selectedId);markChanged();
-  }else{
-   if(members)select(selectedId);
-   if(canceled&&originalView){view=originalView;renderView();}
-   changeControls();scheduleAutosave();
-  }
- }
- viewport.onpointerup=event=>{updateDrag(event);finishDrag(event,false);};
- viewport.onpointercancel=viewport.onlostpointercapture=event=>finishDrag(event,true);
-
- function renderList(){
-  if(!snapshot)return;
-  const rowId=id=>'node-layer-select-'+id;
-  renderLayerList(list,organization(),{name:layer=>layer.name,selection,rowId,choose:(id,additive)=>{
-   if(busy||uploading||drag)return;
-   select(id,additive||multiSelect);document.getElementById(rowId(id))?.focus();
-  }});
  }
 
  function select(id,additive=false){
@@ -396,44 +288,18 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   editingField=null;
   selectedId=selection.at(-1);
   const page=organization();
-  const targets=selection.map(id=>targetFor(page,id));
-  const layer=targets.length===1?targets[0]:null;
+  const layer=renderLayerProperties({page,selection,message:selectionMessage,fields,textForm});
   const groupSelected=layer?.type==='group';
-  const groupId=groupSelected?layer.id:layer?.groupId;
-  const members=page.instances.filter(item=>selection.includes(item.id)||selection.includes(item.groupId));
-  const units=layerStackUnits(page.instances);
-  const index=layer?units.findIndex(unit=>unit.id===(layer.groupId??layer.id)):-1;
-  const stackLocked=index<0||units[index].layers.some(item=>layerIsLocked(page,item));
-  const hasLock=members.some(item=>layerIsLocked(page,item));
-  const savedLock=members.some(item=>savedLocks.has(item.id));
-  const groupMembers=groupId?page.instances.filter(item=>item.groupId===groupId):[];
-  const groupLocked=groupMembers.some(item=>layerIsLocked(page,item));
-  const groupSavedLock=groupMembers.some(item=>savedLocks.has(item.id));
-  up.disabled=stackLocked||index===units.length-1;
-  down.disabled=stackLocked||index===0;
-  lock.disabled=visibility.disabled=clear.disabled=!targets.length;
-  group.disabled=targets.length<2||hasLock||targets.some(item=>item.type==='group'||item.groupId);
-  ungroup.disabled=!groupId||groupLocked||groupSavedLock;
-  remove.disabled=!targets.length||hasLock||savedLock;
-  remove.title=savedLock&&!hasLock?'保存解锁后可以删除图层。':'';
-  help.textContent=groupId
-   ?groupLocked?'解锁组及组内图层后可以解组。':groupSavedLock?'保存解锁后可以解组。':'解组作用于当前组及其所有组员。'
-   :hasLock?'编组前请解锁选中的图层。':'开启「多选图层」或按住 Shift、Ctrl 点选至少两个未编组图层。';
+  const members=groupSelected?page.instances.filter(item=>item.groupId===layer.id):[];
   replacePicture.hidden=layer?.type!=='image';
   replacePicture.dataset.locked=String(!!layer&&isLocked(page,layer));
   replacePicture.disabled=replacePicture.dataset.locked==='true';
   replacePicture.title=replacePicture.disabled?'解锁图片图层后可以更换图片。':'';
   exportLayer.hidden=!layer||groupSelected;
-  fields.hidden=!layer;
-  textForm.hidden=layer?.type!=='text';
-  selectionMessage.hidden=!!layer;
-  selectionMessage.textContent=targets.length?'已选择 '+targets.length+' 项':'在画布或图层列表中选择图层';
   if(layer){
    for(const [key,input] of props){
-    input.parentElement.hidden=groupSelected&&['width','height','rotation'].includes(key);
     if(input.type==='checkbox')input.checked=key==='locked'?layer.locked===true:layer.visible!==false;
-    else input.value=String(layer[key]);
-    input.disabled=input.parentElement.hidden||groupSelected&&key==='name'||isLocked(page,layer)&&input.type!=='checkbox';
+    else if(key==='name'){input.value=layer.name;input.disabled=groupSelected||isLocked(page,layer);}
     input.oninput=()=>{
      if(busy||uploading||drag||input.disabled)return;
      const value=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;
@@ -452,18 +318,16 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
       layer[key]=value;
      }else layer[key]=value;
      markChanged();renderStage();
-     if(key==='name')renderList();
+     if(key==='name')controls.render();
     };
    }
    if(layer.type==='text')editTextFields(layer);
   }
-  renderList();renderStage();
+  controls.render();renderStage();
  }
 
  function editTextFields(layer){
-  writeLayerTextFields(textFields,layer);
   for(const input of textFields){
-   input.disabled=layerIsLocked(snapshot.layout,layer);
    input.onblur=()=>{if(editingField===input)editingField=null;};
    input.oninput=()=>{
     if(busy||uploading||drag||input.disabled||input.checkValidity?.()===false)return;
@@ -487,13 +351,8 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   snapshot.layout.groups=organization.groups;
  }
 
- function command(action){
-  if(!selection.length||busy||uploading||drag)return;
-  const controls={raise:up,lower:down,visibility,lock,group,ungroup,delete:remove};
-  if(controls[action].disabled)return;
-  const page=structuredClone(organization()),primary=targetFor(page,selection[0]);
-  const ids=action==='ungroup'?[primary.groupId??primary.id]:selection;
-  const command={action,ids,visible:primary.visible===false,locked:primary.locked!==true};
+ function applyCommand(command){
+  const {action}=command,page=structuredClone(organization());
   try{editLayers(page,command,Error,()=>crypto.randomUUID(),{preserveState:true});}
   catch(error){status.textContent=error.message;return;}
   checkpoint();
@@ -668,7 +527,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   if(!snapshot||busy||uploading||drag||replaceDialog.open||!root.open)return false;
   clearTimeout(timer);
   if(!branch&&!changed&&!repairPending)return true;
-  const operation=branch?'/branch':'/save';
+  const current=turn,operation=branch?'/branch':'/save';
   if(operationId?.action!==operation)operationId={action:operation,id:crypto.randomUUID()};
   busy=true;changeControls();status.textContent='正在保存图层…';
   try{
@@ -691,54 +550,51 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
    savedLocks=new Set(layers.filter(layer=>layerIsLocked(snapshot.layout,layer)).map(layer=>layer.id));
    if(!branch)renderSelection();
    status.textContent='图层已保存。';
-   if(branch)root.close();
+   if(branch)dismiss();
    await onSaved(result,branch,ref);
    return true;
-  }catch(error){status.textContent='保存失败。'+error.message;return false;}
-  finally{busy=false;changeControls();}
+  }catch(error){if(current===turn)status.textContent='保存失败。'+error.message;return false;}
+  finally{if(current===turn){busy=false;changeControls();}}
  }
 
  function leave(){
   if(close.disabled||closePrompt.open)return;
-  if(!changed&&!repairPending){root.close();return;}
+  if(!changed&&!repairPending){dismiss();return;}
   clearTimeout(timer);
   closePrompt.showModal();keepEditing.focus();
  }
  closePrompt.oncancel=event=>{event.preventDefault();event.stopPropagation();keepEditing.onclick();};
- root.onclose=()=>{
+ function dismiss(){
+  // 原生 close 事件异步派发，快速重开时必须先结束本次编辑。
+  root.close();
   turn++;clearTimeout(timer);observer?.disconnect();
   snapshot=null;past.length=0;future.length=0;uploads.clear();pictures.clear();historySources.clear();
   if(focus?.isConnected)focus.focus();
   else if(focus?.id)document.getElementById(focus.id)?.focus();
   onClose?.();
- };
+ }
  root.oncancel=event=>{event.preventDefault();return leave();};
  root.onkeydown=event=>{
   event.stopPropagation();
-  if(closePrompt.open||replaceDialog.open||event.altKey||event.isComposing||!(event.ctrlKey||event.metaKey))return;
-  const key=event.key.toLowerCase();
-  if(key==='s'){event.preventDefault();return save(false);}
-  if(key!=='z'&&(key!=='y'||!event.ctrlKey||event.shiftKey))return;
-  event.preventDefault();
-  if(event.repeat)return;
-  if(key==='y'||event.shiftKey)restoreHistory(future,past);
-  else restoreHistory(past,future);
+  if(closePrompt.open||replaceDialog.open)return;
+  return handleLayerShortcut(event,{save:()=>save(false),remove:()=>controls.dispatch('delete'),
+   history:action=>controls[action].onclick()});
  };
  window.addEventListener('beforeunload',event=>{
-  if(root.open&&(changed||busy||drag?.members)){event.preventDefault();event.returnValue='';}
+  if(root.open&&(changed||busy||drag)){event.preventDefault();event.returnValue='';}
  });
  return {async open(target){
   if(root.open)return;
   const current=++turn;
   ref={projectId:target.projectId,pageId:target.pageId,nodeId:target.node.id,versionId:target.node.versionId};
   snapshot=null;focus=document.activeElement;changed=false;repairPending=false;busy=false;uploading=false;operationId=null;drag=null;selection=[];
-  multiSelect=false;multi.setAttribute('aria-pressed','false');replacementLayerId=undefined;
-  view={x:0,y:0,scale:1,fitted:true};
+  controls.reset();replacementLayerId=undefined;
   zoomLabel.textContent='';
   pictures.clear();uploads.clear();design.replaceChildren();list.replaceChildren();fields.hidden=true;textForm.hidden=true;exportLayer.hidden=true;replacePicture.hidden=true;
   help.textContent='';
   selectionMessage.hidden=true;
   title.textContent=target.node.name+' · 编辑此节点分层';
+  destination.textContent='节点「'+target.node.name+'」 · ';
   status.textContent='正在读取保存的图层…';
   changeControls();root.showModal();observer?.observe(viewport);close.focus();
   try{
@@ -759,7 +615,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
    savedState=draft();
    savedAssets=new Set(value.assets.map(asset=>asset.versionId));
    for(const asset of value.assets)pictures.set(asset.versionId,asset.url);
-   fitDesign();
+   canvas.restore();
    select(value.layout.layers.at(-1)?.id);
    status.textContent=repairPending?'已整理旧分层稿的分组，保存可应用调整。':value.layout.width+' × '+value.layout.height+' 像素';
   }catch(error){if(current===turn)status.textContent='无法打开此分层稿。'+error.message;}

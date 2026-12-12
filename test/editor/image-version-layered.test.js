@@ -576,3 +576,71 @@ test('分层编辑关闭确认可继续编辑、放弃草稿或保存到图版�
  const saved=(await ok(route)).nodes[0];
  assert.equal((await ok(path(saved)+'/layers')).layout.layers.at(-1).content,'文字');
 });
+
+test('两种分层从相同位置的文字开始，多选、编组、排序、显隐和锁定后保留独立结果',async t=>{
+ const {origin,base,route,source,path,ok,projectId,pageId}=await layeredFixture(t);
+ const titles=['第一行','第二行','第三行'];
+ for(const name of titles)await ok(base+'/text',{pageId,name,content:name});
+ const project=await ok(base);
+ const layers=project.pages[0].instances.filter(item=>item.type==='text');
+ const {layout}=await ok(path()+'/layers');
+ const {node}=await ok(path()+'/save',{operationId:randomUUID(),layers:[...layout.layers,...layers]});
+ const address=new URL(origin);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:source.id,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});t.after(()=>editor.dispose());
+ const {$}=editor;
+ for(const isNode of [false,true]){
+  await editor.click(isNode?'#image-version-open-layered-node':'#canvas-edit-toggle');
+  const sidebar=$(isNode?'#node-layer-sidebar':'#layer-properties');
+  const list=$(isNode?'#node-layer-list':'#layer-list');
+  await editor.waitFor(()=>list.children.length>=3);
+  const button=text=>sidebar.querySelectorAll('button').find(button=>button.textContent===text);
+  const press=async text=>{
+   const target=button(text);
+   assert.ok(target&&!target.disabled,text+' 应可用');
+   await target.onclick({});await editor.idle();
+  };
+  const choose=async id=>{await [...list.children].find(row=>row.dataset.id===id).onclick({});await editor.idle();};
+  await choose(layers[0].id);
+  await press('多选图层');
+  await choose(layers[1].id);
+  assert.equal($(isNode?'#node-layer-selection-message':'#selection-empty').textContent,'已选择 2 项');
+  await press('编组');
+  await press('多选图层');
+  await press('上移');
+  assert.match(list.children[0].textContent,/图层组/);
+  await press('显示 / 隐藏');
+  await press('锁定 / 解锁');
+  assert.match(list.children[1].textContent,/隐藏.*锁定/);
+  assert.equal(button('解组').disabled,true);
+  assert.equal(button('删除选中图层').disabled,true);
+  assert.match(sidebar.querySelector('.muted').textContent,/解锁/);
+  await press('锁定 / 解锁');
+  await press('显示 / 隐藏');
+  await choose(layers[0].id);
+  await press('解组');
+  assert.equal(list.children[0].dataset.id,layers[1].id);
+  const history=$(isNode?'#node-layer-toolbar':'#history-actions');
+  const historyAction=async name=>{
+   const action=history.querySelectorAll('button').find(item=>item.textContent===name);
+   assert.ok(action&&!action.disabled,name);
+   await action.onclick();await editor.idle();
+  };
+  await historyAction('撤销');
+  assert.match(list.children[0].textContent,/图层组/);
+  await historyAction('重做');
+  assert.equal(list.children[0].dataset.id,layers[1].id);
+  await editor.click(isNode?'#node-layer-save':'#save-button');
+  await editor.click(isNode?'#node-layer-return':'#canvas-edit-return');
+  assert.equal($(isNode?'#node-layer-editor':'#project-layer-editor').open,false);
+  const current=(await ok(route)).nodes.find(item=>item.id===source.id);
+  const order=items=>items.filter(layer=>layer.type==='text').map(layer=>layer.name);
+  const expected=['第三行','第一行','第二行'];
+  assert.deepEqual(order((await ok(base)).pages[0].instances),expected);
+  assert.deepEqual(order((await ok(path(current)+'/layers')).layout.layers),isNode?expected:titles);
+  if(!isNode){
+   assert.equal(current.versionId,node.versionId);
+   await editor.click('#image-version-node-'+source.id);
+  }
+ }
+});

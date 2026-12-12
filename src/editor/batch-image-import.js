@@ -3,7 +3,8 @@ import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { decodeImportImage } from './import-image-decode.js';
-import { latestPageSourceReference, pageSourceImage } from './page-state.js';
+import { duplicateImport } from './page-state.js';
+export { duplicateImport };
 import { fitImageSize, imageLayer } from './page-source-layer.js';
 
 const clone=v=>structuredClone(v);
@@ -64,40 +65,22 @@ async function exclusiveFile(file,bytes) {
  catch(error){await handle.close().catch(()=>{});await rm(file,{force:true}).catch(()=>{});throw error;}
  return true;
 }
-export function duplicateImport(project,batch,sha256,businessState=null) {
- const pages=new Map(project.pages.map(page=>[page.id,page]));
- const matches=item=>item.status==='imported'&&item.source?.sha256===sha256&&(item.businessState??null)===businessState;
- const batchResult=(origin,item)=>({batchId:origin.id,itemId:item.id,relativePath:item.relativePath,pageId:item.pageId,
-  pageName:pages.get(item.pageId)?.name??item.name.replace(/\.[^.]+$/,'').slice(0,120).trim()});
- const first=batch?.items.find(item=>matches(item)&&pages.has(item.pageId));
- if(first)return batchResult(batch,first);
- for(const page of project.pages){
-  if((page.businessState??null)!==businessState)continue;
-  const reference=latestPageSourceReference(project,page.id);
-  if(reference&&(reference.source?.sha256??reference.sha256)===sha256)return {pageId:page.id,pageName:page.name,referenceId:reference.id,relativePath:reference.name};
-  const source=!reference&&pageSourceImage(project,page.id);
-  if(source?.kind==='asset'&&source.sha256===sha256)return {pageId:page.id,pageName:page.name,relativePath:source.name};
- }
- for(const origin of batches(project)){
-  if(origin===batch)continue;
-  const item=origin.items.find(item=>matches(item)&&pages.has(item.pageId));
-  if(item)return batchResult(origin,item);
- }
- return null;
-}
 async function prepareImport(s,p,batch,item,input) {
  if(input.readError!==undefined){
   if(typeof input.readError!=='string'||!input.readError.trim()||input.readError.length>1000)fail(s,'文件读取反馈无效');
   fail(s,input.readError);
  }
  if(!validBase64(input.base64))fail(s,'请选择 25 MB 以内的完整图片');
- return prepareImportBytes(s,p,batch,item,Buffer.from(input.base64,'base64'));
+ const name=input.replacementName??item.name;
+ if(name!==item.name&&(!safeSource(name)||name.includes('/')||name.length>240))fail(s,'请核对重试文件名');
+ const prepared=await prepareImportBytes(s,p,batch,{...item,name},Buffer.from(input.base64,'base64'));
+ return name===item.name?prepared:{...prepared,replacementName:name};
 }
 async function prepareImportBytes(s,p,batch,{name,businessState},bytes) {
  const sha256=digest(bytes);
  if(bytes.length>25*1024*1024)fail(s,'请选择 25 MB 以内的图片');
  const duplicateOf=duplicateImport(p,batch,sha256,businessState);
- if(duplicateOf)return {sha256,duplicateOf};
+ if(duplicateOf)return {sha256,duplicateOf,byteLength:bytes.length};
  const extension=/\.(png|jpe?g|webp)$/i.exec(name)?.[1]?.toLowerCase();
  if(!extension)fail(s,'支持 PNG、JPG/JPEG、WebP 图片');
  const {png:working,mime,width,height}=await decodeImportImage(s,bytes,extension);
@@ -214,6 +197,10 @@ async function persistImportItem(s,p,batch,item,resolveInput){
  let revisionPublished=false;
  try{
   const {prepared,localPath,materialsDirectory}=await resolveInput(),{sha256}=prepared;
+  if(prepared.replacementName){
+   item.name=item.relativePath=prepared.replacementName;
+   item.size=prepared.bytes?.length??prepared.byteLength;
+  }
   const duplicateOf=prepared.duplicateOf??duplicateImport(p,batch,sha256,item.businessState);
   if(duplicateOf)Object.assign(item,{status:'skipped-duplicate',sha256,duplicateOf,...(localPath?{filePath:localPath}:{})});
   else await appendImportedImage(s,p,batch,item,prepared,changes,localPath);

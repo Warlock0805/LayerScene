@@ -267,6 +267,42 @@ test('工程页保留字样用途并指出缺失的文字证据',async t=>{
  assert.match(page.$('#canvas-observation-artwork').children[0].textContent,/每日签到（艺术字，C02）.*装饰标题.*边界待核对/);
 });
 
+test('组件观察在确认前和重开后按成员显示制作路线、逐件与总上限及停止条件',async t=>{
+ const f=await fixture(t),{source,target}=await f.prepare();
+ const markdown=f.markdown.replace('透明PNG | activity-title','单图 | activity-title');
+ await writeFile(f.listPath,markdown);
+ const {revisionId}=await f.publish({target,listPath:f.listPath,listSha256:sha256(markdown),observations:[panels,
+  {...panels,componentId:'C02',referenceBBox:[102,9,164,45],includes:'标题',excludes:'底板'}]});
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({projectId:f.projectId,pageId:f.pageId,view:'versions'});
+ const open=async()=>{
+  const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+  await page.click('#image-version-node-'+source.id);
+  await page.click('#image-version-component-observation');
+  return id=>page.$('#canvas-observation-'+id);
+ };
+ const field=await open();
+ field('intent').value='production';await field('intent').onchange();
+ assert.match(field('scope').textContent,/C01 签到底板.*上限 1 次.*C02 活动标题.*上限 1 次.*首次制作失败即停/);
+ field('stop').value='within-approved-retries';field('stop').onchange();
+ field('limit').value='8';field('limit').oninput();
+ const check=text=>{
+  assert.match(text,/C01 签到底板.*透明优先.*上限 6 次/);
+  assert.match(text,/C02 活动标题.*单图.*上限 4 次/);
+  assert.match(text,/新增生图 8 次.*结果未知.*额度内按原技能处理失败/);
+ };
+ check(field('scope').textContent);
+ await field('confirm').onclick();
+ const {list}=await f.prepare({sourceVersionId:source.id,componentRevision:revisionId});
+ const [approval]=list.approvals;
+ assert.deepEqual(approval.componentCallLimits,{C01:6,C02:4});
+ assert.equal(approval.callLimit,8);
+ assert.equal(approval.sourceSha256,source.sha256);
+ assert.equal(approval.listSha256,sha256(markdown));
+ const reopened=await open();
+ check(reopened('approvals').children[0].textContent);
+});
+
 test('工程页逐件冻结实际成员，清单交付可以下载原文件且无需生图',async t=>{
  const f=await fixture(t),prepared=await f.prepare();
  const initial=await f.publish({target:prepared.target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[panels]});

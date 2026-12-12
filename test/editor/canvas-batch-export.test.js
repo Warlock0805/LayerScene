@@ -9,6 +9,7 @@ import {createCanvasAssembly} from '../../src/editor/canvas-assembly.js';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
+import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {labeledPng} from '../../test-support/labeled-png.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
@@ -35,7 +36,7 @@ async function fixture(t,{projectFileIO}={}){
  const operationId=randomUUID(),intake='/api/canvas/image-batches';
  await ok(intake+'/prepare',{operationId,createProject:true,directory});
  const {projectId,items}=await ok(`${intake}/${operationId}/start`,{}),projectPath=`/api/projects/${projectId}`;
- const pages=items.map(item=>item.pageId),components=['front','back'].map(label=>labeledPng(png,label));
+ const pages=items.map(item=>item.pageId),components=[labeledPng(png,'front'),labeledPng(solidPng(160,96,37),'back')];
  assert.equal(pages[3],pages[0]);
  for(const [index,bytes] of components.entries()){
   const pageId=pages[index],sourceVersionId=randomUUID(),revisionId=randomUUID();
@@ -55,7 +56,18 @@ async function fixture(t,{projectFileIO}={}){
   origin:()=>origin,canvasPost:(action,body)=>ok('/api/canvas/'+action,body),call:(action,body)=>call(base+'/'+action,body),ok:(action,body)=>ok(base+'/'+action,body),projectPost:(action,body)=>ok(projectPath+'/'+action,body)};
 }
 
-test('重开批次后按所选界面独立交付同名界面、同名组件及原字节',async t=>{
+async function checkComponent(f,directory,index){
+ const layer=f.project.pages[index].instances[1];
+ const version=f.project.versions.find(item=>item.id===layer.versionId);
+ const exported=await readFile(join(directory,'assets','close-button.png'));
+ const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+ assert.equal(version.canvasDelivery.sha256,digest(f.components[index]));
+ assert.equal(digest(exported),version.sha256);
+ assert.deepEqual([exported.readUInt32BE(16),exported.readUInt32BE(20)],index?[160,96]:[144,80]);
+ if(index)assert.deepEqual(exported,f.components[index]);
+}
+
+test('重开批次后按所选界面独立交付同名组件的装配版本，保留原审核摘要',async t=>{
  const f=await fixture(t),pageIds=f.pages.slice(0,2);
  const unsaved=await f.projectPost('text',{pageId:pageIds[1],content:'独立可编辑文案'});
  const {exportId}=await f.ok('start',{operationId:f.operationId,pageIds,revision:unsaved.revision});
@@ -72,7 +84,7 @@ test('重开批次后按所选界面独立交付同名界面、同名组件及�
  assert.equal(new Set(result.pages.map(page=>page.folder.toLowerCase())).size,2);
  for(const [index,page] of result.pages.entries()){
   const directory=join(result.directory,page.folder);
-  assert.deepEqual(await readFile(join(directory,'assets','close-button.png')),f.components[index]);
+  await checkComponent(f,directory,index);
   assert.deepEqual(await readFile(join(directory,'preview.png')),f.png);
   const layout=JSON.parse(await readFile(join(directory,'layout.json'),'utf8'));
   assert.equal(layout.pageId,pageIds[index]);assert.equal(layout.pageName,'同名界面');
@@ -163,7 +175,7 @@ test('上一交付在单页写入失败或已暂存页面变化后仍完整，�
  assert.deepEqual(await f.ok('finish',{exportId:retried}),delivered,'发布回执可在响应中断后恢复');
  for(const [index,page] of original.pages.entries()){
   const path=join(original.directory,page.folder);
-  assert.deepEqual(await readFile(join(path,'assets','close-button.png')),f.components[index]);
+  await checkComponent(f,path,index);
   assert.deepEqual(await readFile(join(path,'preview.png')),f.png);
   assert.equal(JSON.parse(await readFile(join(path,'layout.json'),'utf8')).pageName,'同名界面');
  }
@@ -215,7 +227,7 @@ test('已有页面的组件批次总览可勾选并交付页面，范围外页�
  await editor.click('#canvas-component-batch-export-open');
  const [directory]=f.opened,receipt=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8'));
  assert.deepEqual(receipt.pages.map(page=>page.pageId),[second]);
- assert.deepEqual(await readFile(join(directory,receipt.pages[0].folder,'assets','close-button.png')),f.components[1]);
+ await checkComponent(f,join(directory,receipt.pages[0].folder),1);
  const rejected=await f.call('start',{operationId:batchId,batchKind:'component',pageIds:[outside],revision:f.project.revision});
  assert.equal(rejected.status,409);
 });

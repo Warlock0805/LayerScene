@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {startTestServer} from '../../test-support/test-server.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, writeFile, mkdir, rmdir } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, readdir, writeFile, mkdir, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -466,7 +466,7 @@ async function nodeExportFixture(t){
   const node=(await request(route)).nodes.find(item=>item.id===source.id);
   return (await request(node.preview.layoutUrl)).layout;
  };
- return {openWindow,readNode,source,request,route,pageId,reopen:()=>new ProjectService(data).open(projectId)};
+ return {root,openWindow,readNode,source,request,route,pageId,reopen:()=>new ProjectService(data).open(projectId)};
 }
 
 for(const mode of ['手动','自动'])test(`节点分层保存后立即单页导出（${mode}），实际布局采用同修订的工程分层`,browserTestOptions,async t=>{
@@ -642,5 +642,82 @@ test('两种分层用中键平移、缩放后拖动并以键盘删除、撤销�
   assert.equal((node?(await readNode()).layers:(await reopen()).pages[0].instances).at(-1).x,start+20);
   await w.wait(`document.querySelector('#image-version-node-${source.id}').getClientRects().length`);
   if(!node)await w.click('#image-version-node-'+source.id);
+ }
+});
+
+test('两处换图并编辑文字，重开后独立下载并解码图片与普通文字层',browserTestOptions,async t=>{
+ const {root,openWindow,readNode,source,request,route,pageId,reopen}=await nodeExportFixture(t);
+ const base=route.split('/pages/')[0];
+ await request(route+'/nodes/'+source.id+'/versions/'+source.versionId+'/adopt',{});
+ const original=(await request(base+'/import',{pageId,name:'艺术字',artworkText:'标题',png:coloredPng(0,0,255).toString('base64')})).pages[0].instances.at(-1);
+ const red=(await request(base+'/import',{pageId,name:'红色',png:coloredPng(255,0,0).toString('base64')})).versions.at(-1);
+ await request(base+'/save',{});
+ const w=await openWindow();if(!w)return;
+ const setField=async(selector,value,event='input')=>w.evaluate(`(()=>{
+  const field=document.querySelector('${selector}');field.value=${JSON.stringify(value)};
+  field.dispatchEvent(new Event('${event}',{bubbles:true}));
+ })()`);
+ const download=async(button,folder)=>{
+  const directory=join(root,folder);await mkdir(directory);
+  await w.call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:directory});
+  await w.click(button);
+  for(let i=0;i<100;i++){
+   const name=(await readdir(directory)).find(name=>name.endsWith('.png'));
+   if(!name){await delay(40);continue;}
+   const png=await readFile(join(directory,name));
+   return w.evaluate(`(async()=>{
+    const img=new Image();img.src='data:image/png;base64,${png.toString('base64')}';await img.decode();
+    const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+    const ctx=c.getContext('2d');ctx.drawImage(img,0,0);
+    const data=ctx.getImageData(0,0,c.width,c.height).data;
+    let green=0;
+    for(let i=0;i<data.length;i+=4)if(data[i]<20&&data[i+1]>190&&data[i+2]<20&&data[i+3]>100)green++;
+    return {corner:data[3],center:[...ctx.getImageData(c.width>>1,c.height>>1,1,1).data],green};
+   })()`);
+  }
+  assert.fail('未收到 PNG：'+folder);
+ };
+ for(const node of [false,true]){
+  const prefix=node?'#node-layer-':'#layer-',form=node?'#node-layer-text-form':'#text-form';
+  const action=node?'#node-layer-export':'#export-layer',content=node?'NODE':'PAGE';
+  const enter=()=>w.click(node?'#image-version-open-layered-node':'#canvas-edit-toggle');
+  const leave=async()=>{
+   await w.click(node?'#node-layer-return':'#canvas-edit-return');
+   await w.click('#image-version-node-'+source.id);
+  };
+  await enter();
+  if(node)await w.click('#node-layer-locked');
+  else await w.click('#project-layer-select-'+original.id);
+  await w.click(prefix+'replace-image');
+  await setField(prefix+'replace-asset',red.componentId,'change');
+  await w.click(prefix+'replace-confirm');
+  await w.wait(`!document.querySelector('${prefix}replace-dialog').open`);
+  await w.click(node?'#node-layer-add-text':'#add-text');
+  await w.wait(`document.querySelector('${form}').getClientRects().length`);
+  for(const [key,value] of Object.entries({content,fontSize:18,color:'#00ff00'}))
+   await setField(form+' [name='+key+']',value);
+  if(!node){
+   await w.click('#text-form button');
+   await w.wait('document.querySelector("#notice").textContent.includes("文字已更新")');
+  }
+  await w.click(node?'#node-layer-save':'#save-button');
+  await w.wait(node?'document.querySelector("#node-layer-status").textContent.includes("已保存")&&!document.querySelector("#node-layer-save").disabled':'document.querySelector("#save-state").textContent==="已保存"');
+  await leave();
+  const project=await reopen(),layers=node?(await readNode()).layers:project.pages[0].instances;
+  const image=node?layers[0]:layers.find(item=>item.id===original.id),text=layers.at(-1);
+  assert.equal(image.type,'image');assert.equal(text.type,'text');
+  assert.equal(text.content,content);assert.equal(text.style.fontSize,18);assert.equal(text.style.color,'#00ff00');
+  await enter();
+  const row=node?'#node-layer-select-':'#project-layer-select-';
+  await w.click(row+text.id);
+  assert.equal(await w.evaluate(`document.querySelector('${form} [name=content]').disabled`),false);
+  const textPng=await download(action,content+'-text');
+  assert.ok(textPng.green>20);assert.equal(textPng.corner,0);
+  await w.click(row+image.id);
+  const imagePng=await download(action,content+'-image');
+  assert.deepEqual(imagePng.center,[255,0,0,255]);assert.equal(imagePng.corner,0);
+  await leave();
+  assert.equal((await request(route)).adoptedVersionId,source.versionId);
+  assert.deepEqual((await request(base+'/delivery/receipts')).receipts,[]);
  }
 });

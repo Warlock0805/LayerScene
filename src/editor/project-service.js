@@ -525,7 +525,63 @@ export class ProjectService {
     Object.assign(layer, updated, { style: { ...layer.style, ...updated.style } });
     p.revision++; this.bumpTargets(id,[instanceId]); return copy(p);
   }
+  async readLayerImage(id,{png,versionId}) {
+    const project=this.current(id);
+    if(png!==undefined){
+      if(typeof png!=='string'||versionId!==undefined)throw new ProjectError('请选择一个 PNG 或工程素材版本');
+      const bytes=Buffer.from(png,'base64');
+      return {bytes,size:pngSize(bytes)};
+    }
+    const source=project.versions.find(item=>item.id===versionId);
+    if(!source||project.libraryTrash?.includes(versionId)||!project.components.some(c=>c.id===source.componentId))
+      throw new ProjectError('所选版本已移除，请重新选择。',404);
+    const bytes=await this.asset(id,versionId),size=pngSize(bytes);
+    if(size.width!==source.width||size.height!==source.height||source.sha256&&createHash('sha256').update(bytes).digest('hex')!==source.sha256)
+      throw new ProjectError('素材文件与所选版本不符，请恢复原图。',409);
+    return {bytes,size,source};
+  }
+  async replaceLayerImage(id,{pageId,instanceId,expectedRevision,versionId,png,sync=[]}) {
+    this.checkEditorRevision(id,expectedRevision);
+    const project=this.current(id),page=this.pageFor(project,pageId),layer=page.instances.find(item=>item.id===instanceId);
+    if(!layer||layer.type!=='image')throw new ProjectError('请先选择图片图层');
+    assertEditable(page,[layer],ProjectError);
+    if(!Array.isArray(sync))throw new ProjectError('请核对同步范围。');
+    const targets=new Set([layer]);
+    for(const selected of sync){
+      const other=project.pages.find(item=>item.id===selected?.pageId);
+      const target=other?.instances.find(item=>item.id===selected.instanceId);
+      if(!target||targets.has(target)||target.type!=='image'||target.componentId!==layer.componentId||target.versionId!==layer.versionId)
+        throw new ProjectError('所选实例已变化，请重新核对同步范围。',409);
+      assertEditable(other,[target],ProjectError);
+      targets.add(target);
+    }
+    const {bytes,size,source}=await this.readLayerImage(id,{png,versionId});
+    let version=source;
+    if(!source){
+      const key=randomUUID();
+      version={id:key,componentId:layer.componentId,createdAt:new Date().toISOString(),mime:'image/png',
+        sha256:createHash('sha256').update(bytes).digest('hex'),...size,originalFile:'assets/'+key+'.png'};
+      await mkdir(join(this.directory(id),'assets'),{recursive:true});
+      await writeFile(join(this.directory(id),version.originalFile),bytes,{flag:'wx'});
+    }
+    this.checkEditorRevision(id,expectedRevision);
+    if(this.current(id)!==project)throw new ProjectError('工程已重开，请重新选择图片图层。',409);
+    if(source?.id===layer.versionId)return copy(project);
+    this.history.record(project);
+    if(!source)project.versions.push(version);
+    for(const target of targets){
+      target.componentId=version.componentId;target.versionId=version.id;
+      delete target.reuse;
+    }
+    this.bumpTargets(id,[...targets].map(target=>target.id));project.revision++;
+    return copy(project);
+  }
   async layers(id, command) {
+    if(command?.action==='read-image'){
+      const {bytes,size,source}=await this.readLayerImage(id,command);
+      return source?{...size,png:bytes.toString('base64')}:size;
+    }
+    if(command?.action==='replace-image')return this.replaceLayerImage(id,command);
     const p=this.current(id),page=this.pageFor(p,command.pageId),next=copy(page);
     editLayers(next,command,ProjectError,randomUUID);
     this.bumpTargets?.(id,changedLayerIds(page,next));

@@ -1,3 +1,4 @@
+import {createLayerImagePicker} from './layer-image-picker.js';
 import {editLayers,layerIsLocked,layerStackUnits,removeDegenerateGroups} from './layer-organization.js';
 import {isLocked,layerFontFields,readLayerTextStyle,createLayerControls,targetFor,renderLayerProperties,createLayerCanvas,renderLayer,placeLayer,handleLayerShortcut} from './layer-controls.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
@@ -65,7 +66,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  list.setAttribute('aria-label','图层列表');
  const buttons=make('div','node-layer-actions');
  let ref,snapshot,selectedId,selection=[],changed=false,repairPending=false,busy=false,uploading=false,timer,operationId,focus,turn=0;
- let savedState,savedLocks,savedAssets,editingField,drag,replacementLayerId,assetChoice;
+ let savedState,savedLocks,savedAssets,editingField,drag,replacementLayerId;
 
  const uploads=new Map(),pictures=new Map(),historySources=new Map(),past=[],future=[];
  const button=(id,label,action)=>{
@@ -181,33 +182,9 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  });
  promptActions.append(keepEditing,discard,saveAndClose);
  closePrompt.append(promptTitle,make('p',null,'关闭前要保存本次修改吗？'),promptActions);
- const replaceDialog=make('dialog','node-layer-replace-dialog');
- replaceDialog.className='card modal-card';
- replaceDialog.setAttribute('aria-labelledby','node-layer-replace-title');
- const assetSelect=make('select','node-layer-replace-asset'),versionSelect=make('select','node-layer-replace-version');
- const assetLabel=make('label',null,'工程素材'),versionLabel=make('label',null,'素材版本');
- assetLabel.append(assetSelect);versionLabel.append(versionSelect);
- const assetPreview=make('img','node-layer-replace-preview'),assetStatus=make('p','node-layer-replace-status');
- assetPreview.alt='所选素材版本预览';
- assetPreview.onerror=()=>{
-  if(!replaceDialog.open||uploading)return;
-  assetPreview.hidden=true;
-  assetStatus.textContent='所选版本的预览暂不可读，可改选其他版本。';
- };
- assetStatus.setAttribute('role','status');
- const applyAsset=button('node-layer-replace-confirm','使用所选版本',replaceFromProject);
- const cancelAsset=button('node-layer-replace-cancel','取消',closeAssetChoice);
- const localAsset=button('node-layer-replace-local','选择本地 PNG',()=>{
-  const {layerId}=assetChoice;
-  closeAssetChoice();
-  chooseImage(layerId);
- });
- const assetActions=make('div');assetActions.className='modal-actions';
- assetActions.append(cancelAsset,localAsset,applyAsset);
- replaceDialog.append(make('h3','node-layer-replace-title','更换图片'),assetLabel,versionLabel,assetPreview,assetStatus,assetActions);
- replaceDialog.oncancel=event=>{event.preventDefault();event.stopPropagation();if(!uploading)closeAssetChoice();};
- assetSelect.onchange=()=>renderAssetVersions();
- versionSelect.onchange=renderAssetPreview;
+ const picker=createLayerImagePicker({prefix:'node-layer',trigger:replacePicture,onClose:scheduleAutosave,
+  onLocal:({instanceId})=>chooseImage(instanceId),onVersion:replaceFromProject});
+ const replaceDialog=picker.dialog;
  root.append(header,toolbar,feedback,body,closePrompt,replaceDialog);
  document.body.append(root);
 
@@ -409,95 +386,27 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   changeControls();scheduleAutosave();
  }
 
- function projectAssets(){
-  const project=getProject();
-  if(!project||project.id!==ref.projectId)return [];
-  const removed=new Set(project.libraryTrash??[]),names=new Map(project.components.map(item=>[item.id,item.displayName??item.name]));
-  const used=new Set(project.pages.find(page=>page.id===ref.pageId)?.instances.map(layer=>layer.versionId));
-  const components=new Map();
-  for(const version of project.versions){
-   if(!names.has(version.componentId))continue;
-   let component=components.get(version.componentId);
-   if(!component){
-    component={id:version.componentId,name:names.get(version.componentId),versions:[]};
-    components.set(component.id,component);
-   }
-   const {id,width,height,sha256}=version;
-   component.versions.push({id,width,height,sha256,used:used.has(id),number:component.versions.length+1});
-  }
-  return [...components.values()].map(component=>({...component,versions:component.versions.filter(version=>!removed.has(version.id)).reverse()}))
-   .filter(component=>component.versions.length);
- }
-
  function openAssetChoice(){
   if(replacePicture.disabled||replacePicture.hidden)return;
   const layer=snapshot.layout.layers.find(layer=>layer.id===selectedId);
-  const assets=projectAssets();
   const current=snapshot.assets.find(asset=>asset.versionId===layer.versionId);
-  const matched=assets.find(component=>component.id===layer.componentId||
-   component.versions.some(version=>version.sha256&&version.sha256===current?.sha256));
-  assetChoice={layerId:layer.id,assets};
-  const option=(value,name)=>Object.assign(make('option',null,name),{value});
-  assetSelect.replaceChildren(...assets.map(component=>option(component.id,component.name)));
-  assetSelect.value=matched?.id??assets[0]?.id??'';
-  assetLabel.hidden=versionLabel.hidden=!assets.length;
-  assetStatus.textContent=assets.length?'':'工程里暂无可选素材，可选择本地 PNG。';
-  renderAssetVersions(current?.sha256);
   clearTimeout(timer);
-  replaceDialog.showModal();
-  (assets.length?assetSelect:localAsset).focus();
+  picker.open(getProject(),ref.pageId,layer,current?.sha256);
  }
 
- function renderAssetVersions(currentDigest){
-  const versions=assetChoice.assets.find(component=>component.id===assetSelect.value)?.versions??[];
-  versionSelect.replaceChildren(...versions.map(version=>Object.assign(make('option',null,
-   `版本 ${version.number} · ${version.width} × ${version.height}${version.used?' · 本界面使用':''}`),{value:version.id})));
-  versionSelect.value=versions.find(version=>currentDigest&&currentDigest===version.sha256)?.id??versions[0]?.id??'';
-  renderAssetPreview();
- }
-
- function assetUrl(versionId){
-  return '/api/projects/'+ref.projectId+'/assets/'+versionId;
- }
-
- function renderAssetPreview(){
-  applyAsset.disabled=!versionSelect.value;
-  assetPreview.hidden=!versionSelect.value;
-  if(versionSelect.value){
-   assetStatus.textContent='';
-   assetPreview.src=assetUrl(versionSelect.value);
-  }
- }
-
- function closeAssetChoice(){
-  replaceDialog.close();assetChoice=undefined;
-  replacePicture.focus();scheduleAutosave();
- }
-
- async function replaceFromProject(){
-  if(uploading||busy||!assetChoice||!versionSelect.value)return;
-  const target=snapshot.layout.layers.find(layer=>layer.id===assetChoice.layerId);
-  if(target?.type!=='image'||layerIsLocked(snapshot.layout,target))return;
-  const versionId=versionSelect.value,project=getProject();
-  if(project?.id!==ref.projectId||!project.versions.some(item=>item.id===versionId)||project.libraryTrash?.includes(versionId)){
-   assetStatus.textContent='所选版本已移除，请返回重新选择。';return;
-  }
+ async function replaceFromProject({instanceId},versionId){
+  const target=snapshot.layout.layers.find(layer=>layer.id===instanceId);
+  if(target?.type!=='image'||layerIsLocked(snapshot.layout,target))throw new Error('请先解锁图片图层。');
+  const project=getProject();
+  if(project?.id!==ref.projectId||!project.versions.some(item=>item.id===versionId)||project.libraryTrash?.includes(versionId))
+   throw new Error('所选版本已移除，请返回重新选择。');
   const current=turn;
   uploading=true;changeControls();
-  for(const control of [assetSelect,versionSelect,applyAsset,cancelAsset,localAsset])control.disabled=true;
-  assetStatus.textContent='正在读取所选素材…';
   try{
-   const {png}=await loadLayerImage({versionId,url:assetUrl(versionId)});
-   if(current!==turn)return;
-   updatePicture(png,target);
-   closeAssetChoice();viewport.focus();
-  }catch(error){if(current===turn)assetStatus.textContent='更换失败：'+error.message;}
-  finally{
-   if(current===turn){
-    uploading=false;
-    for(const control of [assetSelect,versionSelect,applyAsset,cancelAsset,localAsset])control.disabled=false;
-    changeControls();scheduleAutosave();
-   }
+   const image=await api('/api/projects/'+ref.projectId+'/layers',{action:'read-image',versionId});
+   if(current===turn)updatePicture(image,target);
+  }finally{
+   if(current===turn){uploading=false;changeControls();}
   }
  }
 
@@ -505,12 +414,8 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   replacementLayerId=layerId;clearTimeout(timer);file.click();
  }
 
- function updatePicture(png,target,fileName){
-  const header=atob(png.slice(0,32));
-  if(header.length<24||header.slice(12,16)!=='IHDR')throw new Error('请选择完整的 PNG 图片。');
-  const dimension=offset=>[0,1,2,3].reduce((value,index)=>value*256+header.charCodeAt(offset+index),0);
-  const width=dimension(16),height=dimension(20),id=crypto.randomUUID();
-  if(Math.min(width,height)<1||Math.max(width,height)>8192)throw new Error('请选择长边不大于 8192 像素的 PNG。');
+ function updatePicture({png,width,height},target,fileName){
+  const id=crypto.randomUUID();
   checkpoint();
   uploads.set(id,{id,png,componentId:target?.componentId??id});
   pictures.set(id,'data:image/png;base64,'+png);
@@ -536,7 +441,9 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   try{
    const png=await readEditorPng(selected);
    if(current!==turn)return;
-   updatePicture(png,target,selected.name);viewport.focus();
+   const size=await api('/api/projects/'+ref.projectId+'/layers',{action:'read-image',png});
+   if(current!==turn)return;
+   updatePicture({...size,png},target,selected.name);viewport.focus();
   }catch(error){if(current===turn)status.textContent=error.message;}
   finally{if(current===turn){uploading=false;changeControls();scheduleAutosave();}}
  };

@@ -186,15 +186,19 @@ function revisedDescription(description,includes,excludes){
  return updated+(/[。；;]$/u.test(updated)?'':'。')+'包含'+includes+'，排除'+excludes+'。';
 }
 
-export async function prepareBoundaryRevision(service,entry,input){
+export async function prepareBoundaryRevision(service,entry,input,member={}){
  const row=entry.rows.find(row=>row.id===input.componentId);
  if(!row)throw service.editError('请选择当前五列清单中的组件。',409);
+ const {name=row.name,outputType=row.outputType,observed=row}=member;
+ if(!usableText(name,80)||/[\r\n\p{Cf}]/u.test(name)||name!==name.trim())throw service.editError('请填写 1 至 80 字的单行组件名称。');
+ if(!['透明PNG','单图','白底组件','黑底组件'].includes(outputType))throw service.editError('请选择有效的组件输出类型。');
  const terms=['includes','excludes'].map(key=>typeof input[key]==='string'?input[key].trim():null);
- if(terms.some(value=>!usableText(value,450)||/[\r\n。；;]|\p{Cf}/u.test(value)||value.search(boundary)>=0))
-  throw service.editError('请分别填写单行的包含和排除内容。可使用逗号连接各项。');
  const [includes,excludes]=terms;
- if(includes===row.includes&&excludes===row.excludes)return null;
- const nextDescription=revisedDescription(row.description,includes,excludes);
+ const changed=includes!==(observed.includes??'')||excludes!==(observed.excludes??'');
+ if(changed&&terms.some(value=>!usableText(value,450)||/[\r\n。；;]|\p{Cf}/u.test(value)||value.search(boundary)>=0))
+  throw service.editError('请分别填写单行的包含和排除内容。可使用逗号连接各项。');
+ if(!changed&&name===row.name&&outputType===row.outputType)return null;
+ const nextDescription=changed?revisedDescription(row.description,includes,excludes):row.description;
  const {path,sha256}=entry.artifact;
  const bytes=await readSource(service,path,textLimit);
  if(digest(bytes)!==sha256)throw service.editError('权威清单已变化，请核对原文件后重试。',409);
@@ -202,12 +206,14 @@ export async function prepareBoundaryRevision(service,entry,input){
  const next=source.split(/(\r?\n)/).map(line=>{
   const cells=line.split(/(?<!\\)\|/u);
   if(cells.length!==7||cells[1].trim()!==row.id)return line;
-  cells[3]=cells[3].replace(/^(\s*).+?(\s*)$/su,(_match,before,after)=>before+nextDescription.replaceAll('|','\\|')+after);
+  for(const [index,value] of [[2,name],[3,nextDescription],[4,outputType]])
+   cells[index]=cells[index].replace(/^(\s*).+?(\s*)$/su,(_match,before,after)=>before+value.replaceAll('|','\\|')+after);
   return cells.join('|');
  }).join('');
  const revisedBytes=Buffer.from(next,'utf8'),nextSha=digest(revisedBytes),rows=readRows(service,revisedBytes).map(describeReviewRow);
  const nextRow=rows.find(item=>item.id===row.id);
- if(nextRow.includes!==includes||nextRow.excludes!==excludes||nextSha===sha256)
+ if(nextRow?.name!==name||nextRow.outputType!==outputType||nextSha===sha256||
+  (changed&&(nextRow.includes!==includes||nextRow.excludes!==excludes)))
   throw service.editError('修订后的包含和排除内容无法与五列清单对应，请核对用词和分隔。');
  const listRevision=reviewListVersion(entry)+1;
  const nextEntry={id:randomUUID(),kind:'list',itemId:entry.itemId,original:entry.original,basisId:entry.basisId,basis:entry.basis,

@@ -22,7 +22,7 @@ export function initCanvasSkillResults({address,api,onPreview,onPage,canOpenPage
  root.onkeydown=event=>{
   if(event.key==='Escape'){event.stopPropagation();event.preventDefault();close();}
   if(event.key==='Tab'){
-   const controls=[closeButton,...items.querySelectorAll('button'),...(refresh.hidden?[]:[refresh])].filter(control=>!control.disabled);
+   const controls=[closeButton,...items.querySelectorAll('button,select'),...(refresh.hidden?[]:[refresh])].filter(control=>!control.disabled);
    if(event.shiftKey&&document.activeElement===controls[0]||!event.shiftKey&&document.activeElement===controls.at(-1)){
     event.preventDefault();(event.shiftKey?controls.at(-1):controls[0])?.focus();
    }
@@ -63,16 +63,32 @@ export function initCanvasSkillResults({address,api,onPreview,onPage,canOpenPage
    }
    if(entry.canLink&&!result.unavailable){
     const isStyle=entry.skill==='change-ui-style';
+    const targets=entry.targets;
+    let choice;
+    if(targets.length){
+     choice=add(add(card,'label','对应界面与图版'),'select','');
+     if(targets.length>1)add(choice,'option','原图摘要相同，请核对界面和版次').value='';
+     for(const [index,target] of targets.entries()){
+      const label=[target.pageName,target.businessState,target.sourceName,'版次 '+target.sourceVersionId.slice(0,8)].filter(Boolean).join(' · ');
+      add(choice,'option',label).value=String(index);
+     }
+     choice.value=targets.length===1?'0':'';
+    }else add(card,'p','工程中未找到对应图版，接回时将导入源图。');
     const openPage=button(card,isStyle?'打开对应界面的换风格候选':'打开对应界面的组件观察',async()=>{
      if(openPage.disabled||!canOpenPage())return;
-     openPage.disabled=true;const request=active;
+     openPage.disabled=true;if(choice)choice.disabled=true;const request=active;
      status.textContent='正在打开原图与清单…';
      try{
-      const result=await api(base+'/link',{...request,pageId:address.searchParams.get('pageId'),entryId:entry.id});
+      const target=choice&&targets[choice.value];
+      const result=await api(base+'/link',{...request,pageId:target?.pageId,sourceVersionId:target?.sourceVersionId,entryId:entry.id,previewDigest:entry.previewDigest});
       if(active===request){await onPage(result);close(false);(isStyle?$('#canvas-restyle-select-'+result.candidateId):$('#canvas-component-observations'))?.focus();}
      }catch(error){if(active===request)status.textContent=error.message;}
-     finally{openPage.disabled=false;}
+     finally{openPage.disabled=false;if(choice)choice.disabled=false;}
     });
+    if(choice){
+     choice.onchange=()=>{openPage.disabled=!choice.value;};
+     choice.onchange();
+    }
    }
   }
  }
@@ -81,7 +97,7 @@ export function initCanvasSkillResults({address,api,onPreview,onPage,canOpenPage
   active={projectId,registrationId};const request=active;
   show(true);setLocation(registrationId);closeButton.focus();items.replaceChildren();scope.textContent='';status.textContent='正在核对原文件…';refresh.hidden=true;
   try{
-   const query=new URLSearchParams({projectId});if(registrationId)query.set('registrationId',registrationId);
+   const query=new URLSearchParams({projectId,preview:'1'});if(registrationId)query.set('registrationId',registrationId);
    const result=await api(`${base}?${query}`);if(active===request)render(result);
   }catch(error){if(active===request)status.textContent=error.message;}
  }

@@ -22,7 +22,6 @@
       <button id="canvas-component-observations" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="canvas-component-review" hidden>组件观察</button>
       <button id="project-adaptation-button" type="button" aria-haspopup="dialog" aria-controls="project-adaptation">预览不同屏幕尺寸</button>
       <button id="project-canvas-reuse-button" type="button" aria-expanded="false" aria-controls="project-canvas-reuse" hidden>复用确认</button>
-      <button id="project-style-sample-open" type="button" aria-haspopup="dialog">风格样图</button>
       <button id="project-screen-review-page" type="button" aria-haspopup="dialog">整图审核</button>
       <button id="art-delivery-compare" type="button" aria-haspopup="dialog" hidden>查看交付定稿</button>
     </section>
@@ -48,6 +47,7 @@
     <h3 id="menu-legacy">历史兼容</h3>
     <button id="project-dialogue-button" type="button" aria-controls="project-dialogue" aria-expanded="false" disabled>工程对话</button>
     <button id="conversation-button" type="button" disabled>项目与聊天</button>
+    <a id="project-batch-workbench" class="button" href="/batch-workbench" target="_blank" rel="noopener">批次工作台</a>
     <button id="project-batch-attachment-open" type="button" aria-haspopup="dialog">接回旧批次</button>
     <button id="project-batch-results-open" type="button" aria-haspopup="dialog" hidden>旧批次成果与分层版本</button>
     <button id="canvas-skill-results-button" type="button" hidden>已有 skill 成果</button>
@@ -67,7 +67,7 @@
 <div id="notice" role="status" aria-live="polite">创建或打开工程，在工作台选择功能继续制作。</div>
 <a class="button" id="batch-layout-return" href="/batch-workbench" hidden>返回批次还原</a>
 <main id="home"><section class="welcome"><h1>叠境工程</h1><a id="home-materials" class="button" href="#materials">导入界面图片</a></section><section id="recent-projects-section" hidden><h2>最近工程</h2><div id="recent-projects"></div></section><div class="home-grid"><section class="card"><h2>新建工程</h2><form id="create-form"><label>工程名称<input name="name" value="我的界面" required maxlength="120"></label><div class="dimensions"><label>目标宽度<input name="width" type="number" min="1" max="8192" value="1280" required></label><span>×</span><label>目标高度<input name="height" type="number" min="1" max="8192" value="720" required></label></div><p class="muted">单位为像素；页面采用固定目标尺寸。</p><button class="primary" type="submit">创建并打开</button></form></section><section class="card"><div class="project-list-heading"><h2>打开本地工程</h2><div class="project-folder-actions"><button id="open-projects-folder">打开工程文件夹</button><button id="open-backups-folder">打开备份文件夹</button><button id="batch-delete-projects" type="button" disabled>批量删除工程</button></div></div><div id="projects">正在读取…</div><details id="deleted-projects" hidden><summary>已删除工程</summary><button id="batch-purge-projects" class="danger" type="button" disabled>批量永久删除工程</button><div id="deleted-project-list"></div></details><button id="refresh-list">刷新列表</button></section></div></main>
-<div id="subscription-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="ChatGPT 订阅" hidden></div><div id="client-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Codex连接设置" hidden></div><div id="runtime-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="图片与组件依赖" hidden></div><div id="global-style-library" class="modal-overlay" role="dialog" aria-modal="true" hidden></div><main id="portable-home" hidden></main>
+<div id="subscription-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="ChatGPT 订阅" hidden></div><div id="client-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="Codex连接设置" hidden></div><div id="runtime-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-label="图片与组件依赖" hidden></div><dialog id="global-style-library" class="modal-overlay" hidden></dialog><main id="portable-home" hidden></main>
 <div id="data-location-settings" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="data-location-title" hidden><section class="card modal-card"><h2 id="data-location-title">设置 · 数据位置</h2><p>工程与备份存放在数据目录，运行依赖和本机私有配置独立保存。</p><dl><dt>当前工程目录</dt><dd id="data-current-directory"></dd><dt>当前备份目录</dt><dd id="data-backup-directory"></dd><dt>本机私有配置</dt><dd id="data-private-directory"></dd><dt>工具运行数据</dt><dd id="data-runtime-directory"></dd><dt>下次启动待核对目录</dt><dd id="data-pending-directory"></dd></dl><label>既有工程目录（完整绝对路径）<input id="data-existing-directory" type="text" placeholder="选择包含原工程子目录的数据位置"></label><p>接入前请保存工程并完成在途任务核对。目录选择保存后，当前服务继续使用原位置；下次启动再次核对并启用。</p><section aria-labelledby="data-migration-title"><h3 id="data-migration-title">迁移当前工程与备份</h3><label>新数据目录（独立空目录的完整绝对路径）<input id="data-migration-directory" type="text" placeholder="输入新的数据位置"></label><p>先保存所有工程并完成原请求核对。确认后复制并校验，当前服务继续使用原目录；下次启动再次核对后启用，原目录保留。复制期间暂停新编辑和回写；复制后继续编辑会要求重新迁移。</p><button id="data-migration-inspect">核对迁移范围</button><button id="data-migration-check">核对未完成迁移</button><p id="data-migration-summary" role="status" aria-live="polite" hidden></p><button id="data-migration-confirm" hidden>确认复制并校验，下次启动启用</button><button id="data-migration-cancel" hidden>取消本次确认</button></section><p id="data-location-feedback" role="status" aria-live="polite"></p><div class="modal-actions"><button id="data-location-select">选择既有目录，下次启动启用</button><button id="data-location-back">返回原界面</button></div></section></div>
 <div id="analysis-close-confirm" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="analysis-close-title" hidden><section class="card modal-card"><h2 id="analysis-close-title">结束此次分析等待</h2><p id="analysis-close-summary"></p><p>保留原请求、投递回执及超时记录，解除此次分析对删除和后续明确新分析的占用。此操作不会取消宿主执行；迟到结果不会自动应用，也不会重新发送或调用图片。</p><p id="analysis-close-error" role="alert" hidden></p><div class="modal-actions"><button id="analysis-close-cancel">取消</button><button id="analysis-close-apply">确认结束等待</button></div></section></div>
 <div id="project-delete-confirm" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="project-delete-title" hidden><section class="card modal-card"><h2 id="project-delete-title">删除工程</h2><p id="project-delete-summary"></p><p id="project-delete-warning" class="muted"></p><label id="project-delete-backups-label" class="backup-delete-choice" hidden><input id="project-delete-backups" type="checkbox">同时删除该工程在备份文件夹中的备份（无法恢复）</label><p id="project-delete-backups-note" class="muted" hidden>只清理当前备份文件夹中可核对归属的文件；外部另存副本与无法识别的文件保留。</p><div id="project-delete-error" role="alert" hidden></div><div class="modal-actions"><button id="project-delete-cancel">取消</button><button id="project-delete-apply">确认删除工程</button></div></section></div>
@@ -237,11 +237,12 @@
   </details>
   <p id="project-style-sample-status" role="status" aria-live="polite"></p>
   <div id="project-style-sample-content"></div>
-  <div class="modal-actions"><button id="project-style-sample-refresh" type="button">刷新审核与候选</button><button id="project-style-sample-close" type="button">返回画布</button></div>
+  <div class="modal-actions"><button id="project-style-sample-refresh" type="button">刷新审核与候选</button><button id="project-style-sample-close" type="button">返回风格管理</button></div>
 </dialog>
 <dialog id="style-management" aria-labelledby="style-management-title">
   <div class="section-heading project-adaptation-header">
     <h2 id="style-management-title">风格管理</h2>
+    <button id="project-style-sample-open" type="button" aria-haspopup="dialog" aria-controls="project-style-sample">风格样图</button>
     <button id="style-back" class="workspace-modal-close" type="button" aria-label="关闭风格管理" title="关闭风格管理">×</button>
   </div>
   <section id="style-versions" hidden></section>
@@ -332,6 +333,10 @@
             <button id="canvas-version-review-history" type="button" aria-haspopup="dialog" hidden>审核历史</button>
             <button id="canvas-delivery-receipts" type="button" aria-haspopup="dialog" hidden>查看交付回执</button>
           </div>
+          <details id="canvas-version-record" hidden>
+            <summary>版本记录</summary>
+            <p></p>
+          </details>
           <p id="canvas-version-feedback" role="status" hidden></p>
           <div id="canvas-version-image"></div>
         </section>
@@ -410,10 +415,29 @@
         <div class="canvas-observation-controls canvas-observation-versions">
           <label>图片版本<select id="canvas-observation-source"></select></label>
           <label>清单修订<select id="canvas-observation-revision"></select></label>
-          <button id="canvas-observation-analyze" type="button" hidden>复制组件分析指令</button>
+          <button id="canvas-observation-start-analysis" type="button" aria-haspopup="dialog" hidden>组件分析</button>
           <button id="canvas-observation-reuse" type="button" aria-controls="project-canvas-reuse" aria-expanded="false" hidden>复用确认</button>
         </div>
         <p id="canvas-observation-status" role="status"></p>
+        <details id="canvas-observation-identity" class="canvas-observation-path" hidden>
+          <summary id="canvas-observation-summary"></summary>
+          <p id="canvas-observation-version-id"></p>
+          <p id="canvas-observation-source-sha"></p>
+          <button type="button" id="canvas-observation-copy-sha">复制图片摘要</button>
+          <p id="canvas-observation-list-sha"></p>
+          <button type="button" id="canvas-observation-copy-list-sha">复制清单摘要</button>
+          <div id="canvas-observation-copy-fallback"></div>
+        </details>
+        <dialog id="canvas-observation-analysis" aria-labelledby="canvas-observation-analysis-title">
+          <h3 id="canvas-observation-analysis-title">确认组件分析</h3>
+          <p id="canvas-observation-analysis-target" class="canvas-observation-path"></p>
+          <p>复制指令后在聊天中提交，识别独立图片、普通文字和艺术字。结果将登记到这张图版，新增生图 0 次。</p>
+          <div class="canvas-observation-controls">
+            <button id="canvas-observation-analysis-cancel" type="button">取消</button>
+            <button id="canvas-observation-analyze" class="primary" type="button" hidden>复制组件分析指令</button>
+          </div>
+        </dialog>
+        <p id="canvas-observation-copy-status" class="canvas-observation-path" role="status"></p>
         <section id="canvas-observation-reuse-area" hidden></section>
         <div id="canvas-observation" class="canvas-observation-content">
           <section class="canvas-observation-source-panel" aria-labelledby="canvas-observation-source-title">
@@ -436,9 +460,15 @@
                 <button id="canvas-observation-save-position" type="button">保存观察框</button>
               </div>
               <div class="canvas-observation-controls">
+                <label>组件名称<input id="canvas-observation-name" type="text" maxlength="80"></label>
+                <label>输出类型<select id="canvas-observation-output">
+                    <option>透明PNG</option><option>单图</option><option>白底组件</option><option>黑底组件</option>
+                  </select></label>
+              </div>
+              <div class="canvas-observation-controls">
                 <label>拆分包含<input id="canvas-observation-includes" type="text" maxlength="450"></label>
                 <label>拆分排除<input id="canvas-observation-excludes" type="text" maxlength="450"></label>
-                <button id="canvas-observation-save-boundaries" type="button">保存拆分修订</button>
+                <button id="canvas-observation-save-boundaries" type="button">保存清单修订</button>
               </div>
               <p id="canvas-observation-edit-status" role="status"></p>
             </fieldset>
@@ -474,7 +504,7 @@
             </section>
             <div id="canvas-observation-rows" class="canvas-observation-rows"></div>
             <section id="canvas-observation-ordinary-section" hidden><h3>普通文字</h3><ul id="canvas-observation-ordinary"></ul></section>
-            <section id="canvas-observation-artwork-section" hidden><h3>艺术字</h3><ul id="canvas-observation-artwork"></ul></section>
+            <section id="canvas-observation-artwork-section" hidden><h3>艺术字（独立图片）</h3><ul id="canvas-observation-artwork"></ul></section>
           </section>
         </div>
         <section id="canvas-observation-confirmation" hidden>
@@ -495,7 +525,6 @@
           <p id="canvas-observation-confirm-status" role="status"></p>
           <div id="canvas-observation-approvals"></div>
         </section>
-        <p id="canvas-observation-copy-status" role="status"></p>
         <p id="canvas-production-status" role="status"></p>
         <details id="canvas-observation-tools">
           <summary>聊天定位与制作记录</summary>

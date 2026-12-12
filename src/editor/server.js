@@ -12,7 +12,7 @@ import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
 import {createLayeredImageVersions,readLayeredImageVersionPng} from './image-version-layered.js';
-import {saveImageVersionLayout} from './image-version-canvas.js';
+import {imageVersionEditSummary,saveImageVersionLayout} from './image-version-canvas.js';
 import {imageVersionNodeDeletion} from './image-version-node-deletion.js';
 import {createImageVersionStyleSource} from './image-version-style-source.js';
 import {createImageVersionComparisons} from './image-version-comparisons.js';
@@ -1560,6 +1560,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
       await dataLocation?.assertAvailable();
       if(url.pathname==='/api/global-styles'&&req.method==='GET'){releaseMutation=await beginMutation();return send(200,await service.globalStyles.list());}
+      if(url.pathname==='/api/global-styles/reference-upload'&&req.method==='POST')return send(200,await service.globalStyles.uploadReference(body));
       if(url.pathname==='/api/global-styles/update'&&req.method==='POST')return send(200,await service.globalStyles.update(body));
       if(url.pathname==='/api/global-styles/delete'&&req.method==='POST')return send(200,await service.globalStyles.remove(body));
       const globalStyleImage=url.pathname.match(/^\/api\/global-styles\/([^/]+)\/image$/);
@@ -2186,7 +2187,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
             pendingDrafts.list(id),projectDialogue.taskStates(id),projectCanvasReuse.list({projectId:id,pageId},{projectWide:true})
           ]);
           const assemblies=(current.sceneAssembly?.batches??[]).map(batch=>service.assemblyState(id,batch.id));
-          const value={...await taskRecovery(current,bridges,{service,drafts:drafts.drafts,assemblies}),analysisTasks,
+          const value={...await taskRecovery(current,bridges,{service,drafts:drafts.drafts,assemblies,
+            reviews:batchVisual.management(id,drafts.drafts,{includeMembers:true}).reviews}),analysisTasks,
+            imageEdits:(current.visualDrafts?.imageVersionEdits??[]).filter(edit=>!pageId||edit.source.pageId===pageId)
+              .map(edit=>({...imageVersionEditSummary(current,edit),resultNodeId:edit.attempts.at(-1)?.result?.nodeId})),
             imageImports:service.imageImportState(id).batches,reuseRecords:projectReuse.records};
           if(pageId){
             value.tasks=value.tasks.filter(task=>task.pageId===pageId);
@@ -2542,6 +2546,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error instanceof ProjectError&&error.errorCode?{errorCode:error.errorCode}:{}),...((error.partialSubmission||error.notDispatched)&&draftContext.getStore()?{dispatchStatus:error.partialSubmission?'partially-dispatched':'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{}),...(error.batchExportPages?{batchExportPages:error.batchExportPages}:{})});}
     finally{releaseMutation?.();}
   });
+  server.on('close',()=>service.globalStyles.clearUploads());
   server.on('close',()=>{visualRepairsClosed=true;projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();batchStyleBridge.dispose();archivedReviewBridge.dispose();});
   server.on('close',()=>{preparationClosed=true;for(const timers of [preparationTimers,batchVisualPollTimers]){for(const timer of timers.values())clearTimeout(timer);timers.clear();}});
   return server;

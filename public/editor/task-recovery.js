@@ -3,6 +3,9 @@ export const reuseReceiptLabels={
  failed:'原聊天登记失败',rejected:'宿主拒绝发送',unknown:'请核对原发送结果'
 };
 
+export const taskProgressLabels={registered:'已登记',scheduled:'本地排队',dispatched:'已派发',running:'执行中',
+ received:'收到回执',unknown:'待核对',failed:'失败',completed:'已完成'};
+
 export const workflowControlLabels={paused:'已暂停',stopping:'正在停止，等待原调用收尾',stopped:'已停止',replaced:'原方向已替换',reserved:'原调用许可已领取，等待实际开始'};
 
 export function originalTaskActions({api,base,stage,requestId,pageId,prefix,isCurrent,refresh,onCloseAnalysis}){
@@ -102,7 +105,7 @@ export function renderTaskControls(task,prefix,submit,drafts){
  return elements;
 }
 
-export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDraft,onCloseAnalysis,acceptProject,onImport,onReuse}){
+export function initTaskRecovery({root,editUrl,getProject,getPage,api,onBack,onTask,onDraft,onCloseAnalysis,acceptProject,onImport,onReuse}){
  const el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const button=(text,id,action)=>{const n=el('button',text,id);n.type='button';n.onclick=action;return n;};
  const status=el('p','核对各阶段的原请求、已有成果与调用额度。','task-recovery-status');status.setAttribute('role','status');
@@ -110,7 +113,9 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
  const scope=el('select',null,'task-recovery-scope'),batchSelect=el('select',null,'task-recovery-batch'),imports=el('section',null,'task-recovery-imports');
  let session=0,busy=false,records=null,recordsProjectId=null;
  const option=(value,label)=>{const node=el('option',label);node.value=value;return node;};
- scope.append(option('page','当前界面'),option('project','整个工程'),option('batch','指定批次'));
+ let nodeId,initialBatch;
+ const nodeScope=option('node','当前节点');
+ scope.append(option('page','当前界面'),option('project','整个工程'),nodeScope,option('batch','指定批次'));
  scope.value='page';
  scope.onchange=batchSelect.onchange=()=>{if(records&&active(session,recordsProjectId))render(records,recordsProjectId);};
  const batchTools=root.querySelector('#task-record-tools');
@@ -137,7 +142,7 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
   }catch(error){if(active(own,id))directionStatus.textContent='替换未提交：'+error.message;}finally{if(own===session)busy=false;}
  }
  const stages={visual:'整体视觉稿',analysis:'组件分析',component:'组件制作'};
- const labels={...workflowControlLabels,saved_pending_placement:'合格素材已保存，恢复本批后装配',candidate_ready:'候选已保存，待比较采用',result_unverified:'成果归属待核对，请查看原请求与返回',revision_required:'返回结果待核对与修订',queued:'已排队，尚未开始',interrupted:'服务重开，等待继续',running:'实际执行已开始',unknown:'结果未知，先核对原调用',save_failed:'原返回保存失败，恢复保存同一返回',awaiting_review:'原候选已保存，等待实际单件审核',quality_failed:'质量未通过，保留原候选与审核记录',stopped:'已停止，保留原记录和成果',failed:'原请求明确失败，保留原因与原记录',closed:'已结束此次分析等待，原记录保留；这不代表远端执行已取消，迟到结果不会自动应用。',completed:'原成果已保存'};
+ const labels={...workflowControlLabels,registered:'已登记',scheduled:'本地排队',saved_pending_placement:'合格素材已保存，恢复本批后装配',candidate_ready:'候选已保存，待比较采用',result_unverified:'成果归属待核对，请查看原请求与返回',revision_required:'返回结果待核对与修订',queued:'已排队，尚未开始',interrupted:'服务重开，等待继续',running:'实际执行已开始',unknown:'结果未知，先核对原调用',save_failed:'原返回保存失败，恢复保存同一返回',awaiting_review:'原候选已保存，等待实际单件审核',quality_failed:'质量未通过，保留原候选与审核记录',stopped:'已停止，保留原记录和成果',failed:'原请求明确失败，保留原因与原记录',closed:'已结束此次分析等待，原记录保留；这不代表远端执行已取消，迟到结果不会自动应用。',completed:'原成果已保存'};
  const nextActions={resume_original_batch:'查看原批次并恢复装配',view_historical_record:'查看历史成果与原工程依据',view_candidate:'查看原候选并比较采用',view_result:'查看已保存的原成果',review_original_result:'核对原返回及成果归属',reconcile_original_project:'回原工程核对历史执行记录',check_draft_result:'核对原请求与结果',review_draft:'审阅原草稿与准备结果',review_page:'查看原批次并调整整屏布局',resolve_gaps:'查看原批次并处理图片、文字与装配缺口',continue_page_closeout:'继续原批次页级收尾',verify_original_request:'核对原页级收尾请求',reconcile_evidence:'核对原记录与受阻证据',verify_original_call:'核对原调用，不重复派发',return_to_canvas:'返回画布查看已保存成果',complete_delivery:'恢复原任务协调，完成交付收尾',review_candidate:'在组件制作中审核原候选',review_failed_candidate:'查看原审核与历史候选',stop_at_approved_limit:'原批准额度已用完，保留已有成果',review_repeated_failures:'核对失败历史与针对性修正依据',continue_original_task:'核对后使用原预算继续制作',check_original_request:'核对原请求',restore_return:'恢复保存同一原返回',revise_analysis:'在组件分析中修订原清单',view_original_record:'查看原记录',save_closed_record:'补存同一结束等待记录',review_failure:'查看原失败原因；新任务须回到对应功能明确提交'};
  const active=(own,id)=>own===session&&!root.hidden&&getProject()?.id===id;
  const historicalLabel=(task,label)=>task.historical?'历史记录 · 原工程：'+label:label;
@@ -160,7 +165,7 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
    const value=await api(`/api/projects/${id}/task-recovery`);
    if(!active(own,id))return;
    render(value,id);
-   status.textContent=value.tasks.length||value.analysisTasks?.length||value.summaries?.length||value.imageImports?.length||value.reuseRecords?.length?'已读取原任务记录。':'当前工程暂无任务记录。';
+   status.textContent=value.tasks.length||value.analysisTasks?.length||value.summaries?.length||value.imageImports?.length||value.imageEdits?.length||value.reuseRecords?.length?'已读取原任务记录。':'当前工程暂无任务记录。';
   }
   catch(error){if(own===session)status.textContent='核对失败：'+error.message;}
   finally{if(own===session)busy=false;}
@@ -169,17 +174,21 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
   records=value;recordsProjectId=id;
   const project=getProject(),currentPage=getPage?.()??project.pages[0],pageId=currentPage?.id;
   showDirection(value,id,pageId);
+  direction.hidden=false;
   const importBatches=value.imageImports??[];
   const reuseRecords=value.reuseRecords??[];
   const batchChoices=new Map(importBatches.map(batch=>[batch.id,`导入 · ${batch.items[0]?.name??batch.id} · ${new Date(batch.createdAt).toLocaleString()}`]));
   for(const summary of value.summaries??[])if(!batchChoices.has(summary.batchId))batchChoices.set(summary.batchId,`${summary.pageName} · ${summary.batchId}`);
   for(const {target} of reuseRecords)if(!batchChoices.has(target.batchId))batchChoices.set(target.batchId,`复用确认 · ${target.sourceName}`);
-  const priorBatch=batchSelect.value;
+  const priorBatch=initialBatch??batchSelect.value;
+  initialBatch=null;
   batchSelect.replaceChildren(...[...batchChoices].map(([id,label])=>option(id,label)));
   batchSelect.value=batchChoices.has(priorBatch)?priorBatch:(batchChoices.keys().next().value??'');
   batchField.hidden=scope.value!=='batch';
   batchSelect.disabled=!batchChoices.size;
-  const includes=(recordPageId,batchId)=>scope.value==='project'||(scope.value==='page'?recordPageId===pageId:batchId===batchSelect.value);
+  const includes=(recordPageId,batchId)=>scope.value==='project'||(scope.value==='page'?recordPageId===pageId:scope.value==='batch'&&batchId===batchSelect.value);
+  const edits=(value.imageEdits??[]).filter(edit=>includes(edit.source.pageId)||scope.value==='node'&&
+   edit.source.pageId===pageId&&(edit.source.nodeId===nodeId||edit.resultNodeId===nodeId));
   const includedBatches=importBatches.filter(batch=>includes(null,batch.id)||batch.items.some(item=>includes(item.pageId??item.duplicateOf?.pageId,batch.id)));
   const includedReuses=reuseRecords.filter(({target})=>includes(target.pageId,target.batchId));
   const selectedSummaries=(value.summaries??[]).filter(summary=>includes(summary.pageId,summary.batchId));
@@ -192,8 +201,9 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
   const otherRecordsOpen=list.querySelector('#task-recovery-other-records')?.open;
   renderImports(id,includedBatches,scope.value==='page'?pageId:null);
   summaries.replaceChildren(currentSummaries);
-  if(scope.value==='page'&&!selectedSummaries.length&&!tasks.length&&!includedBatches.length&&!includedReuses.length){
-   const count=analysisTasks.filter(task=>task.context.pageId===pageId).length;
+  if(scope.value==='node'&&!edits.length)currentSummaries.append(el('p','本节点暂无改图任务。'));
+  const count=analysisTasks.filter(task=>task.context.pageId===pageId).length;
+  if(count||scope.value==='page'&&!edits.length&&!selectedSummaries.length&&!tasks.length&&!includedBatches.length&&!includedReuses.length){
    currentSummaries.append(el('p',`当前界面：${currentPage?.name??'当前页面'} · ${count?`订阅分析 ${count} 项`:'本页暂无任务'}。`));
   }
   if(scope.value==='batch'&&!selectedSummaries.length&&!includedBatches.length&&!includedReuses.length)currentSummaries.append(el('p','暂无已登记的批次。'));
@@ -211,9 +221,27 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
   }
   const currentRecords=el('section',null,'task-recovery-current-records'),otherRecords=el('details',null,'task-recovery-other-records');
   list.replaceChildren(currentRecords);
-  if(tasks.some(t=>t.pageId!==pageId)||analysisTasks.some(t=>t.context.pageId!==pageId)||includedReuses.some(record=>record.target.pageId!==pageId)){
+  if(edits.some(edit=>edit.source.pageId!==pageId)||tasks.some(t=>t.pageId!==pageId)||analysisTasks.some(t=>t.context.pageId!==pageId)||includedReuses.some(record=>record.target.pageId!==pageId)){
    otherRecords.open=scope.value==='batch'||otherRecordsOpen===true;
    otherRecords.append(el('summary','其他界面的原请求详情'));list.append(otherRecords);
+  }
+  for(const edit of edits){
+   const {source,requestId,status,attemptCount,callLimit,archived}=edit;
+   const page=project.pages.find(item=>item.id===source.pageId),card=el('section');
+   const progress={queued:'已登记，等待 Codex 接续',running:'执行中',completed:'已完成',failed:'失败'};
+   const remaining=callLimit-attemptCount;
+   card.className='card';
+   card.append(el('h2',(edit.mode==='region'?'局部重绘':'整图改图')+' · '+(page?.name??'原界面')),
+    el('p',(archived?'历史记录 · ':'')+progress[status]+' · '+edit.instructions),
+    el('p',`原请求 ${requestId} · 原图版 ${source.versionId}`),
+    el('p',`已用 ${attemptCount} 次 · 剩余 ${remaining} 次 · 批准上限 ${callLimit} 次`));
+   if(edit.reason)card.append(el('p',edit.reason));
+   if(archived)card.append(el('p','制作范围与调用额度归原工程。'));
+   if(page){
+    const link=el('a',!archived&&status==='failed'&&remaining>0?'打开原请求继续制作':'查看原请求与回执','task-recovery-open-'+requestId);
+    link.href=editUrl(edit);link.target='_blank';link.rel='noopener';card.append(link);
+   }
+   (source.pageId===pageId?currentRecords:otherRecords).append(card);
   }
   for(const record of includedReuses){
    const {target,receipt,busy}=record, card=el('section'),page=project.pages.find(page=>page.id===target.pageId);
@@ -247,7 +275,12 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
    if(task.execution)detail.append(el('p',`${task.historical?'原工程执行记录':'任务执行'}：${({queued:'等待职责聊天派发',reserved:'原执行者已领取，尚无实际开始证据',running:'实际执行者已开始',waiting:'等待图片执行名额',ready:'容量已释放，等待原聊天领取',result_saved:'原返回已保存'})[task.execution.state]??task.execution.state??'待核对'}${visualTiming?'。':`；实际开始 ${task.execution.startedAt??'尚未记录'}。`}`));
    if(visualTiming)detail.append(el('p',`开始 ${task.startedAt??'尚无记录'} · 结束 ${task.endedAt??'尚无记录'}`));
    if(task.imageExecution)detail.append(el('p',`图片调用：${({waiting:'等待原图片容量或依赖',ready:'容量可用，等待原执行者领取',reserved:'原许可已领取，尚无图片工具开始证据',running:'图片工具实际已开始',result_saved:task.state==='completed'?'原图片已审核，合格素材已保存':task.state==='quality_failed'?'原图片返回已保存，单件审核未通过':'原图片返回已保存，继续审核交付',blocked:'原输入或预算待核对',stopped:'原任务已停止'})[task.imageExecution.state]??task.imageExecution.state}；实际开始 ${task.imageExecution.startedAt??'尚未记录'}。${task.imageExecution.queueReason??''}`));
-   if(task.reason)card.append(el('p',task.reason));if(task.execution?.queueReason)detail.append(el('p',(task.historical?'原工程排队依据：':'')+task.execution.queueReason));if(task.workflow)detail.append(el('p',`原工作流 ${task.workflow.version}；指纹 ${task.workflow.fingerprint}`));card.append(detail);
+   const {usedCalls,reservedCalls,unknownCalls}=task.budget;
+   const count=n=>Number.isInteger(n)?n+' 次':'待核对';
+   card.append(el('p',[taskProgressLabels[task.progress],task.reason??task.imageExecution?.queueReason??task.execution?.queueReason]
+    .filter(Boolean).join(' · '),'task-progress-'+task.requestId),
+    el('p',`已用 ${count(usedCalls)} · 预留 ${count(reservedCalls)} · 待核对 ${count(unknownCalls)}`));
+   if(task.execution?.queueReason)detail.append(el('p',(task.historical?'原工程排队依据：':'')+task.execution.queueReason));if(task.workflow)detail.append(el('p',`原工作流 ${task.workflow.version}；指纹 ${task.workflow.fingerprint}`));card.append(detail);
    if(task.directionReplacement)card.append(el('p',`原方向已替换：${task.directionReplacement.requirements}。${task.state==='completed'?'原合格成果保存在原版本，新生成与重试保持暂停。':'新派发保持暂停，原在途返回继续保存与审核。'}`));
    if(task.control&&task.control.state!=='active')card.append(el('p',workflowControlLabels[task.control.state]));
    card.append(...renderTaskControls(task,'task-recovery',input=>action(id,'task-control',input,'任务控制已保存。'),replacementDrafts));
@@ -293,8 +326,18 @@ export function initTaskRecovery({root,getProject,getPage,api,onBack,onTask,onDr
   }
  }
  return {async open(options={}){
+  if(recordsProjectId!==getProject().id){
+   rememberDirection();directionKey=null;direction.hidden=true;
+   records=null;recordsProjectId=null;
+   list.replaceChildren();summaries.replaceChildren();imports.replaceChildren();
+   batchSelect.replaceChildren();batchSelect.value='';
+  }
   root.hidden=false;busy=false;
-  if(recordsProjectId!==getProject().id||options.scope)scope.value=options.scope??'page';
+  initialBatch=options.batchId;
+  root.querySelector('#task-recovery-back').textContent=options.returnTo?'返回批量任务':'返回画布';
+  nodeId=options.nodeId;
+  nodeScope.disabled=nodeScope.hidden=!nodeId;
+  scope.value=options.scope??'project';
   await refresh();
  },close(){rememberDirection();session++;busy=false;}};
 

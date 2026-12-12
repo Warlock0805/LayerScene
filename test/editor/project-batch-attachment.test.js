@@ -176,6 +176,15 @@ test('从编辑器接回和采用版本后，画布仍定位已登记的原图�
  assert.match(editor.$('#project-batch-attachment-status').textContent,/已接回 1 个界面/);
  await editor.click('#project-batch-attachment-close');
  await editor.click('#project-batch-results-open');
+ const originalBatch=editor.$('#project-batch-attachment-rows').querySelectorAll('a').find(link=>link.textContent.includes('原批次确认'));
+ const target=new URL(originalBatch.href,origin);
+ assert.equal(target.pathname,'/batch-workbench');
+ assert.equal(target.searchParams.get('batchId'),batch.id);
+ assert.equal(target.searchParams.get('restoreItem'),batch.items[0].id);
+ assert.equal(target.searchParams.get('projectId'),projectId);
+ assert.equal(target.searchParams.get('pageId'),pageId);
+ assert.ok(target.searchParams.get('canvas'));
+ assert.equal(target.hash,'#batch-resume');
  const activate=editor.$('#project-batch-attachment-rows').querySelectorAll('button').find(button=>button.textContent==='采用此分层版本');
  assert.ok(activate);
  await activate.onclick();

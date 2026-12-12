@@ -53,7 +53,7 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
  function describe(project,record){
   const {requestId}=record,location=imageVersionEditLocation(project,record),{source}=location;
   const folder=requestFolder(project.id,requestId);
-  const withUrl=(image,attempt,kind)=>image&&{...image,url:`${editUrl(source)}/${requestId}/${attempt.id}/${kind}`};
+  const withUrl=(image,attempt,kind)=>!image||image.decodeError?image:{...image,url:`${editUrl(source)}/${requestId}/${attempt.id}/${kind}`};
   const attempts=record.attempts.map(attempt=>attempt.result?{...attempt,result:{...attempt.result,
    raw:withUrl(attempt.result.raw,attempt,'returned'),review:withUrl(attempt.result.review,attempt,'reviewed')}}:attempt);
   return {...record,...location,attempts,input:{...record.input,path:join(folder,'source.png'),url:`${editUrl(source)}/${requestId}/source`},
@@ -73,14 +73,15 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
   return {bytes,description:{name:value.name,sha256:digest(bytes),...pngSize(bytes)}};
  }
  async function preview(target,bytesRequested=false){
-  const image=await sourcePng(await scope(target),target);
+  const project=await scope(target);
+  const image=await sourcePng(project,target);
   const {sha256,width,height}=image;
   if(bytesRequested){
    if(sha256!==target.sha256)throw error('图版图片已变化，请重新核对。',409);
    return image.bytes;
   }
   const {nodeId,versionId}=target;
-  return {sha256,width,height,url:`${editUrl(target)}/preview.png?`+new URLSearchParams({nodeId,versionId,sha256})};
+  return {sha256,width,height,projectName:project.name,pageName:service.pageFor(project,target.pageId).name,url:`${editUrl(target)}/preview.png?`+new URLSearchParams({nodeId,versionId,sha256})};
  }
  function findRequest(project,{pageId,requestId}){
   if(!validId(requestId))throw error('请核对图版改图原请求标识。');
@@ -105,7 +106,7 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
   const record=findRequest(await scope(target),target);
   const result=record.attempts.find(attempt=>attempt.id===attemptId)?.result;
   const expected=kind==='returned'?result?.raw:result?.review;
-  if(!expected)throw error('该原执行没有登记此图片。',404);
+  if(!expected||expected.decodeError)throw error('该原执行没有登记此图片。',404);
   const folder=await realpath(join(requestFolder(target.projectId,target.requestId),attemptId));
   const bytes=await readSource(service,join(folder,kind+'.png'),imageLimit,folder);
   if(digest(bytes)!==expected.sha256)throw error('回执图片内容已变化，请核对原文件。',409);
@@ -198,7 +199,13 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
  }
  async function resultImage(path,folder,filename){
   const bytes=await readSource(service,path,imageLimit);
-  const image={sha256:digest(bytes),...pngSize(bytes),originalPath:path};
+  const image={sha256:digest(bytes),originalPath:path};
+  try{Object.assign(image,pngSize(bytes));}
+  catch(cause){
+   if(!(cause instanceof ProjectError))throw cause;
+   image.decodeError=(filename==='returned.png'?'原返回':'审核图')+'无法解码。'+cause.message;
+   return {image};
+  }
   await storeVerifiedProjectFile(service,folder,filename,bytes);
   return {bytes,image};
  }
@@ -222,8 +229,12 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
     const raw=await resultImage(evidence.resultPath,folder,'returned.png');
     const review=evidence.reviewPath?await resultImage(evidence.reviewPath,folder,'reviewed.png'):null;
     attempt.result={raw:raw.image,review:review?.image??null};
-    let output=(review??raw).bytes;
-    if(record.mode==='region'){
+    let failure=raw.image.decodeError??review?.image.decodeError;
+    if(!failure&&record.mode==='region'&&(raw.image.width!==record.input.width||raw.image.height!==record.input.height))
+     failure='原返回图片与底图尺寸不同，无法按原像素选区合成。';
+    let output=failure?null:(review??raw).bytes;
+    if(failure)outcome={status:'failed',reason:failure};
+    else if(record.mode==='region'){
      const base=await frozenImage(target,'source');
      try{output=await regionalEdit.compose(base,output,record.regions??record.region);}
      catch(cause){

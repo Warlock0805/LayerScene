@@ -232,6 +232,7 @@ test('参考图读完前不可提交，重选、移除和读取失败只影响�
  try{
   await editor.click('#image-version-edit-cancel');
   assert.equal(editor.$(form),null);
+  assert.equal(editor.document.activeElement.id,'image-version-edit-whole');
   await open();
  }finally{prior.release();await closed;}
  assert.equal(editor.$('#image-version-edit-reference-preview').hidden,true);
@@ -280,6 +281,73 @@ test('底图像素解码前无法登记改图，解码失败后可重新打开',
 });
 
 
+test('切换工程期间任务中心隔离原工程记录，返回可恢复原进度',async t=>{
+ const f=await fixture(t),{projectId}=f.target,{requestId}=f.request;
+ await f.ok(f.route,f.request);
+ const other=await f.ok('/api/projects',{name:'独立商店',width:30,height:20});
+ const editor=await openEditorPage({origin:f.origin,projectId});
+ t.after(()=>editor.dispose());
+ const original=()=>editor.$('#task-recovery-open-'+requestId);
+ const switchTo=async name=>{
+  await editor.returnToProjects();
+  const row=await editor.waitFor(()=>editor.$('#projects').children.find(row=>row.children[0].textContent===name),name);
+  await row.querySelector('button').onclick();
+  await editor.idle();
+ };
+ await editor.click('#task-recovery-button');
+ assert.ok(original());
+ await switchTo(other.name);
+ const delayed=editor.delayNextResponse({path:'/api/projects/'+other.id+'/task-recovery',method:'GET'});
+ const opening=editor.click('#task-recovery-button');
+ await delayed.arrived;
+ try{assert.equal(!!original(),false);}finally{delayed.release();await opening;}
+ assert.equal(!!original(),false);
+ await switchTo('奖励弹窗');
+ await editor.click('#task-recovery-button');
+ assert.ok(original());
+ assert.match(editor.$('#task-recovery-list').querySelectorAll('p').map(row=>row.textContent).join(' '),/已登记/);
+});
+
+test('节点任务与工程任务沿同一改图原请求核对进度和消耗，返回保留选择',async t=>{
+ const f=await fixture(t),{projectId,nodeId}=f.target,{requestId}=f.request;
+ await f.ok(f.route,f.request);
+ const attempt={attemptId:randomUUID()},route=f.route+'/'+requestId;
+ await f.ok(route+'/begin',attempt);
+ await f.ok(route+'/sync',{...attempt,status:'failed',reason:'回执尺寸不符'});
+ await f.ok('/api/projects/'+projectId+'/references',{
+  pageId:f.target.pageId,name:'另一原图.png',role:'structure',png:f.reference.toString('base64'),canvasAction:'append',
+ });
+ const otherId=(await f.graph()).nodes.find(n=>n.id!==nodeId).id;
+ const other=await f.ok(f.route,{...f.request,nodeId:otherId,versionId:otherId,sha256:sha256(f.reference),requestId:randomUUID()});
+ const editor=await openEditorPage({origin:f.origin+'/?'+new URLSearchParams({...f.target,view:'versions'})});
+ t.after(()=>editor.dispose());
+ await editor.waitFor(()=>editor.$('#image-version-edit-whole'),'打开首张原图');
+ await editor.click('#canvas-version-more');
+ await editor.waitFor(()=>!editor.$('#canvas-task-status').hidden,'仅有改图请求也可从本界面接续');
+ assert.match(editor.$('#canvas-task-message').textContent,/已登记/);
+ await editor.click('#canvas-task-open');
+ assert.equal(editor.$('#task-recovery-scope').value,'page');
+ assert.ok(editor.$('#task-recovery-open-'+requestId));
+ await editor.click('#task-recovery-back');
+ assert.equal(editor.document.activeElement.id,'canvas-version-more');
+ await editor.click('#task-recovery-button');
+ const records=()=>editor.$('#task-recovery-list').querySelectorAll('p').map(p=>p.textContent).join(' ');
+ assert.match(records(),new RegExp(requestId));
+ assert.match(records(),new RegExp(other.requestId));
+ await editor.click('#task-recovery-back');
+ await editor.click('#image-version-tasks');
+ assert.equal(editor.$('#task-recovery-scope').value,'node');
+ assert.match(records(),/回执尺寸不符/);
+ assert.match(records(),/已用 1 次.*剩余 1 次/);
+ assert.ok(!records().includes(other.requestId));
+ const link=new URL(editor.$('#task-recovery-open-'+requestId).href);
+ assert.equal(link.searchParams.get('imageEdit'),requestId);
+ assert.equal(link.searchParams.get('nodeId'),nodeId);
+ await editor.click('#task-recovery-back');
+ assert.equal(editor.document.activeElement.id,'image-version-tasks');
+ assert.equal(editor.location.searchParams.get('nodeId'),nodeId);
+});
+
 test('旁支任务返回时保留选中的原图与已展开的制作记录，只有直接输入产生连线',async t=>{
  const f=await fixture(t),{projectId,pageId,nodeId}=f.target;
  const {referenceId:second}=await f.ok('/api/projects/'+projectId+'/references',{
@@ -296,6 +364,10 @@ test('旁支任务返回时保留选中的原图与已展开的制作记录，�
  t.after(()=>editor.dispose());
  const $=editor.$,record='#image-version-edit-task-'+other.requestId,read='#image-version-edit-read-'+other.requestId;
  await editor.waitFor(()=>$(record));
+ const view=$('#image-version-viewport');
+ const pan=(x,y)=>({pointerId:1,button:0,target:view,clientX:x,clientY:y,preventDefault(){}});
+ view.onpointerdown(pan(140,200));view.onpointermove(pan(170,248));view.onpointerup(pan(170,248));
+ const transform=$('#image-version-nodes').style.transform;
  $(record).open=true;
  await editor.click(read);
  const resultPath=join(f.root,'第一版改图.png');
@@ -307,6 +379,7 @@ test('旁支任务返回时保留选中的原图与已展开的制作记录，�
  assert.equal($('#image-version-node-'+second).getAttribute('aria-pressed'),'true');
  assert.equal($(record).open,true);
  assert.equal(editor.document.activeElement,$(read));
+ assert.equal($('#image-version-nodes').style.transform,transform);
  assert.ok($(record).querySelector('a'),'展开的原请求仍可查看冻结底图');
  assert.deepEqual($('#image-version-nodes').querySelectorAll('.image-version-edge').map(edge=>[edge.dataset.parentId,edge.dataset.childId]),[[nodeId,result]]);
  assert.ok(parseFloat($('#image-version-node-'+result).style.left)>parseFloat($('#image-version-node-'+nodeId).style.left));
@@ -354,6 +427,11 @@ test('从图版详情提交整图后可切页，冷重开仍可核对原任务�
  assert.match(reopened.$(taskId).querySelector('summary').textContent,/已返回/);
  await reopened.click('#image-version-node-'+childId);
  assert.match(reopened.$('#image-version-edit-origin').textContent,/更换奖励宝箱的配色/);
+ await reopened.click('#image-version-tasks');
+ assert.equal(reopened.$('#task-recovery-scope').value,'node');
+ assert.ok(reopened.$('#task-recovery-open-'+requestId));
+ await reopened.click('#task-recovery-back');
+ assert.equal(reopened.document.activeElement.id,'image-version-tasks');
 });
 
 
@@ -372,6 +450,10 @@ test('从默认图版画布连续改图、局部重绘和另存分层，备份�
   await editor.click('#image-version-edit-'+mode);
   const image=editor.$('#image-version-edit-source');
   assert.deepEqual(await f.ok(image.src),expected);
+  const basis=editor.$('#image-version-edit-basis')?.textContent??'';
+  const node=(await f.graph()).nodes.find(node=>node.id===id);
+  for(const value of [projectId,pageId,id,node.versionId,sha256(expected),node.name])
+   assert.ok(basis.includes(value),'登记前显示实际改图依据 '+value);
   if(mode==='region'){
    const map=editor.$('#image-version-edit-region-map');
    image.getBoundingClientRect=()=>({left:0,top:0,width:30,height:20});
@@ -753,22 +835,72 @@ test('局部合成对重叠选区内的半透明像素只混合一次',()=>{
   [0,100,0,0,255,100,0,0,255,100,0,0,255,0,0,0,255]);
 });
 
+test('局部重绘审核图无法解码时保留原返回和失败证据，核对原执行后才可沿剩余额度继续',async t=>{
+ const f=await fixture(t);
+ const regions=[{number:3,x:1,y:1,width:6,height:9,instructions:'宝箱加金边'}];
+ const request=await f.ok(f.route,{...f.request,mode:'region',regions});
+ const route=f.route+'/'+request.requestId,attemptId=randomUUID();
+ const raw=solidPng(30,20,112),resultPath=join(f.root,'返回.png'),reviewPath=join(f.root,'审核.png');
+ const broken=raw.subarray(0,50);
+ await writeFile(resultPath,raw);
+ await writeFile(reviewPath,broken);
+ await f.ok(route+'/begin',{attemptId});
+ assert.equal((await f.call(route+'/begin',{attemptId:randomUUID()})).status,409);
+ const receipt={attemptId,status:'completed',resultPath,reviewPath};
+ const failed=await f.ok(route+'/sync',receipt);
+ assert.equal(failed.status,'failed');
+ assert.match(failed.reason,/审核.*解码/);
+ assert.deepEqual((await f.ok(route+'/sync',receipt)).attempts,failed.attempts);
+ const record=await f.ok(route);
+ assert.deepEqual(record.regions,regions);
+ const {result}=record.attempts[0];
+ assert.deepEqual(await f.ok(result.raw.url),raw);
+ assert.equal(result.review.sha256,sha256(broken));
+ assert.equal(result.review.originalPath,reviewPath);
+ assert.equal(result.review.url,undefined);
+ const address=new URL(f.origin);
+ address.search=new URLSearchParams({...f.target,view:'versions',imageEdit:request.requestId});
+ const editor=await openEditorPage({origin:address.href});
+ t.after(()=>editor.dispose());
+ const read='#image-version-edit-read-'+request.requestId;
+ await editor.waitFor(()=>editor.$(read),'来源图版的原任务');
+ await editor.click(read);
+ const row=editor.$('#image-version-edit-task-'+request.requestId);
+ assert.ok(row.querySelectorAll('span').some(item=>item.textContent.includes(sha256(broken))));
+ assert.deepEqual(row.querySelectorAll('a').map(link=>link.href),[record.input.url,record.reference.url,result.raw.url]);
+
+ assert.equal((await f.graph()).nodes.length,1);
+ const next=randomUUID();
+ assert.equal((await f.ok(route+'/begin',{attemptId:next})).dispatchGranted,true);
+ const retry=await f.ok(route+'/sync',{attemptId:next,status:'completed',resultPath:reviewPath});
+ assert.match(retry.reason,/原返回.*解码/);
+ assert.equal(retry.attempts[1].result.raw.sha256,sha256(broken));
+ assert.equal((await f.call(route+'/begin',{attemptId:randomUUID()})).status,409);
+});
+
 test('局部返回尺寸与底图不同时保存失败原因和原 PNG，沿剩余额度接续原请求',async t=>{
  const f=await fixture(t);
  const request=await f.ok(f.route,{...f.request,mode:'region',region:{x:0,y:0,width:6,height:9}});
  const route=f.route+'/'+request.requestId,attemptId=randomUUID();
- const raw=solidPng(12,18,112),resultPath=join(f.root,'返回异尺寸.png');
+ const raw=solidPng(12,18,112),resultPath=join(f.root,'返回异尺寸.png'),reviewPath=join(f.root,'审核.png');
+ const review=solidPng(30,20,222);
  await writeFile(resultPath,raw);
+ await writeFile(reviewPath,review);
  await f.ok(route+'/begin',{attemptId});
- const receipt={attemptId,status:'completed',resultPath};
+ const receipt={attemptId,status:'completed',resultPath,reviewPath};
  const failed=await f.ok(route+'/sync',receipt);
  assert.equal(failed.status,'failed');
  assert.match(failed.reason,/尺寸不同/);
  assert.deepEqual((await f.ok(route+'/sync',receipt)).attempts,failed.attempts);
  const {result}=(await f.ok(route)).attempts[0];
  assert.deepEqual(await f.ok(result.raw.url),raw);
+ assert.deepEqual(await f.ok(result.review.url),review);
  assert.equal((await f.graph()).nodes.length,1);
- assert.equal((await f.ok(route+'/begin',{attemptId:randomUUID()})).dispatchGranted,true);
+ const next=randomUUID();
+ assert.equal((await f.ok(route+'/begin',{attemptId:next})).dispatchGranted,true);
+ const retry=await f.ok(route+'/sync',{attemptId:next,status:'completed',resultPath});
+ assert.equal(retry.status,'failed');
+ assert.match(retry.reason,/尺寸不同/);
 });
 
 test('备份恢复后在副本内核对历史底图和回执，并用新的确认发起制作',async t=>{

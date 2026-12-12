@@ -157,13 +157,19 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   if(context!==active)return;
   active.reading=false;
   if(refresh)active.ready=readiness.status==='fulfilled'&&!!readiness.value&&formal(readiness.value);
-  const previousReceipts=active.receipts,previousConfirmation=active.formalPage?.confirmationId;
+  const previousReceipts=active.receipts,previousFormal=active.formalPages;
   if(history.status==='fulfilled'){
    const {receipts}=history.value;
    active.receipts=receipts.length>0;
-   active.formalPage=receipts.find(receipt=>receipt.formal&&receipt.availability!=='archived')?.pages.find(scope=>scope.itemId===page.id);
+   active.formalPages=receipts.filter(receipt=>receipt.formal).map(receipt=>({
+    ...receipt.pages.find(scope=>scope.itemId===page.id),deliveryId:receipt.deliveryId,createdAt:receipt.createdAt,
+    archived:receipt.availability==='archived'
+   }));
+   active.formalPage=active.formalPages.find(scope=>!scope.archived);
   }
-  if(refresh||active.receipts!==previousReceipts||active.formalPage?.confirmationId!==previousConfirmation)notify(active);
+  const formalChanged=active.formalPages?.length!==previousFormal?.length||
+   active.formalPages?.some((scope,i)=>scope.deliveryId!==previousFormal[i].deliveryId||scope.archived!==previousFormal[i].archived);
+  if(refresh||active.receipts!==previousReceipts||formalChanged)notify(active);
  }
  refresh.onclick=()=>load();
  mode.onchange=()=>{

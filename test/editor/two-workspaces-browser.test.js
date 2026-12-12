@@ -73,6 +73,39 @@ test('导航缩略图与长名称随界面切换，宽窄窗口保留画布工�
  await wait('document.querySelector("#workflow-panel").hidden');
 });
 
+test('从更多打开批次工作台后能返回原界面，网页和窄侧栏保留各自目标',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-history-navigation-')),data=join(root,'projects'),service=new ProjectService(data);
+ const {id}=await service.create({name:'本地工程',width:800,height:600});
+ const {pages}=await service.createPage(id,{operationId:'another-page',name:'领奖',width:800,height:600});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service}));
+ let browser;
+ t.after(async()=>{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ const {evaluate,call,wait}=browser;
+ for(const width of [1280,390]){
+  const canvas=width===390?'00000000-0000-0000-0000-000000000024':null;
+  const address=new URL(origin);
+  address.searchParams.set('projectId',id);
+  address.searchParams.set('pageId',pages[0].id);
+  if(canvas)address.searchParams.set('canvas',canvas);
+  await call('Emulation.setDeviceMetricsOverride',{width,height:760,deviceScaleFactor:1,mobile:false});
+  await call('Page.navigate',{url:address.href});
+  await wait('document.querySelector("#page-list [aria-current=true]")?.dataset.pageId==="'+pages[0].id+'"');
+  await evaluate('document.querySelector("#page-list button:last-child").click()');
+  await wait('document.querySelector("#page-list [aria-current=true]")?.dataset.pageId==="'+pages[1].id+'"');
+  await evaluate('document.querySelector("#project-more-toggle").click()');
+  const url=await evaluate('[...document.querySelectorAll("#project-more a")].find(a=>a.innerText==="批次工作台" && a.getClientRects().length)?.href');
+  assert.ok(url,'更多菜单提供批次工作台入口');
+  await call('Page.navigate',{url});
+  await wait('document.querySelector("#batch-open-project")?.innerText==="返回工程画布"');
+  await call('Page.navigate',{url:await evaluate('document.querySelector("#batch-open-project").href')});
+  await wait('document.querySelector("#page-list [aria-current=true]")?.dataset.pageId==="'+pages[1].id+'" && !document.querySelector("#image-version-canvas").hidden');
+  const returned=new URL(await evaluate('location.href'));
+  assert.equal(returned.searchParams.get('projectId'),id);
+  if(canvas)assert.equal(returned.searchParams.get('canvas'),canvas);
+ }
+});
+
 async function saveWorkspace(t){
  const root=await mkdtemp(join(tmpdir(),'ls-save-workspace-')),data=join(root,'projects'),service=new ProjectService(data);
  const {id}=await service.create({name:'保存工程',width:720,height:960});

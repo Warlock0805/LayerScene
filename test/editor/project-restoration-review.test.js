@@ -330,6 +330,24 @@ test('从原工程选择待补页，失败后仍能按原范围一次生成美�
  assert.deepEqual(adaptation.previews.map(({sha256})=>sha256),previews.map(({sha256})=>sha256));
 });
 
+test('工程交付可以从缺项直接定位待处理界面',async t=>{
+ const {origin,ok,base,pageId,project}=await fixture(t);
+ const {pages:[,other]}=await ok(base+'/pages',{operationId:randomUUID(),name:'尚缺还原稿',width:80,height:60});
+ const address=new URL(origin);
+ address.search=new URLSearchParams({projectId:project.id,pageId,view:'versions'});
+ const editor=await openEditorPage({origin:address.href,projectId:project.id});
+ t.after(()=>editor.dispose());
+ await editor.click('#project-delivery-open');
+ const issue=editor.$('#project-delivery-pages').children[1];
+ assert.match(issue.querySelector('small').textContent,/尚未采用/);
+ const locate=issue.querySelector('button');
+ assert.ok(locate,'缺项所在行可直接打开受影响界面');
+ await locate.click();
+ assert.equal(editor.$('#project-delivery').open,false);
+ assert.equal(new URL(editor.location.href).searchParams.get('pageId'),other.id);
+ assert.equal(editor.$('#image-version-canvas').hidden,false);
+});
+
 test('从原画布打开双交付，整批缺口可核对，选页写入后可以返回画布',async t=>{
  const {root,origin,ok,base,route,pageId,project}=await fixture(t);
  const directory=join(root,'交付');
@@ -354,6 +372,8 @@ test('从原画布打开双交付，整批缺口可核对，选页写入后可�
  const path=editor.$('#project-delivery-directory');
  path.value=directory;path.oninput();
  assert.equal(editor.$('#project-delivery-submit').disabled,true,'待补稿不可使用选页正式交付');
+ await editor.click('#project-delivery-refresh');
+ assert.equal(editor.$('#project-delivery-pages').querySelector('input').checked,false,'刷新后待补稿应保持未选中');
  mode.value='preview';mode.onchange();
  assert.equal(editor.$('#project-delivery-submit').disabled,false);
  assert.equal(editor.$('#project-delivery-submit').textContent,'生成美术稿和程序联调包');

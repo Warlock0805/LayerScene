@@ -68,9 +68,20 @@ test('真实新建页面自然排序后刷新任务进度，名称与点击目�
  p.visualDrafts={requests:[{requestId:'sorting-progress',status:'unknown',context:{pageId:target.id}}]};
  await ui.click('#generation-button');
  const button=ui.$('#page-list').children.find(b=>b.textContent.startsWith('2-主页 · '));
- assert.match(button.textContent,/结果待核实/);await button.onclick();await ui.idle();
+ assert.match(button.textContent,/结果待核实/);
+ const filter=ui.$('#project-screen-review-filter');
+ filter.checked=true;filter.onchange();
+ assert.deepEqual(ui.$('#page-list').children.filter(row=>!row.hidden).map(row=>row.dataset.pageId),[target.id]);
+ await button.onclick();await ui.idle();
+ assert.equal(ui.$('#canvas-current-action').textContent,'本界面任务');
+ await ui.click('#new-page-button');
+ const form=ui.$('#page-create-form');form.elements.name.value='3-商店';
+ await form.onsubmit({target:form,preventDefault(){}});await ui.idle();
+ assert.equal(filter.checked,false);
+ assert.match(ui.currentPageLabel(),/3-商店/);
+ await ui.$('#page-list').children.find(row=>row.dataset.pageId===target.id).onclick();await ui.idle();
  assert.match(ui.currentPageLabel(),/2-主页/);
- assert.deepEqual(ui.$('#page-list').children.map(b=>b.textContent.split(' · ')[0]),['1-登录','2-主页','10-奖励','页面 1']);
+ assert.deepEqual(ui.$('#page-list').children.map(b=>b.textContent.split(' · ')[0]),['1-登录','2-主页','3-商店','10-奖励','页面 1']);
 });
 
 test('左侧界面进度以已入画布的结果为准，同时显示更新的待核对请求',async t=>{

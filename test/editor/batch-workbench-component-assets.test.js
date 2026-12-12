@@ -12,7 +12,7 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
-import {delay,openIsolatedEdge} from '../../test-support/isolated-edge.js';
+import {browserTestOptions,delay,openIsolatedEdge} from '../../test-support/isolated-edge.js';
 import {prepareImageVersionAdoption,prepareAdoptionRestoration} from '../../test-support/image-version-restoration-fixture.js';
 import {pngCoverage} from '../../src/editor/png.js';
 
@@ -76,6 +76,116 @@ async function fixture(t,files){
  return {root,origin,batch,api,ok,resume,production,filePath,listPath,register,approve,openedDirectories,
   async openBrowser(){return browser=await openIsolatedEdge(t,root);}};
 }
+
+test('从尺寸预览选页正式交付，独立重开美术包并仅凭程序包逐像素复现三画幅',browserTestOptions,async t=>{
+ const f=await fixture(t),target=await prepareImageVersionAdoption({...f,directory:f.root});
+ const {projectPath,route,pageId,url}=target;
+ const {node}=await prepareAdoptionRestoration(f.ok,target,f.root);
+ await f.ok(route+'/nodes/'+node.id+'/versions/'+node.versionId+'/adopt',{});
+ const {pages:[,missing]}=await f.ok(projectPath+'/pages',{operationId:randomUUID(),name:'待还原界面',width:80,height:60});
+ const b=await f.openBrowser();
+ if(!b)return;
+ const field=id=>'document.getElementById('+JSON.stringify(id)+')';
+ const click=async id=>{
+  await b.wait(field(id)+'?.getClientRects().length>0&&!'+field(id)+'.disabled');
+  await b.evaluate(field(id)+'.click()');
+ };
+ await b.call('Page.navigate',{url:url.href});
+ await click('canvas-adaptation-recheck');
+ await b.wait(field('adaptation-current-image')+'?.naturalWidth===80');
+ assert.equal(await b.evaluate(`(()=>{const box=${field('project-adaptation')}.getBoundingClientRect();
+  return box.width===innerWidth&&box.height===innerHeight;})()`),true);
+ await click('project-adaptation-page-'+missing.id);
+ await b.wait(`/暂无可预览/.test(${field('project-adaptation-status')}.textContent)`);
+ await click('project-adaptation-page-'+pageId);
+ await b.wait(field('project-restoration-confirm')+'?.disabled===false');
+ assert.equal(await b.evaluate(field('project-restoration-version')+'.value'),node.versionId);
+ const approved=new Map();
+ for(const id of ['design','typical-1','typical-2']){
+  await click('adaptation-viewport-'+id);
+  const image=await b.evaluate(field('adaptation-current-image')+'.src');
+  approved.set(id,Buffer.from(image.split(',')[1],'base64'));
+ }
+ await click('project-restoration-confirm');
+ await b.wait(`/已确认还原与适配/.test(${field('project-restoration-review')}.innerText)`);
+ for(const type of ['rawKeyDown','keyUp'])
+  await b.call('Input.dispatchKeyEvent',{type,code:'Escape',key:'Escape',windowsVirtualKeyCode:27});
+ await b.wait('document.activeElement.id==="canvas-adaptation-recheck"');
+ await click('canvas-project-delivery-action');
+ await b.wait(`${field('project-delivery-pages')}.children.length===2`);
+ await b.evaluate(`(()=>{const dir=${field('project-delivery-directory')};dir.value=${JSON.stringify(f.root)};dir.oninput();})()`);
+ assert.equal(await b.evaluate(field('project-delivery-submit')+'.disabled'),true);
+ assert.match(await b.evaluate(field('project-delivery-pages')+'.innerText'),/待还原界面[\s\S]*尚未采用/);
+ await b.evaluate(`(()=>{const mode=${field('project-delivery-mode')};mode.value='partial';mode.onchange();})()`);
+ assert.match(await b.evaluate(field('project-delivery-summary')+'.innerText'),/纳入 1 页 · 未纳入 1 页/);
+ await click('project-delivery-submit');
+ await b.wait(`/正式双包已生成/.test(${field('project-delivery-status')}.innerText)`);
+ const {receipts:[sent]}=await f.ok(projectPath+'/delivery/receipts?pageId='+pageId);
+ assert.deepEqual(sent.pages.map(page=>page.itemId),[pageId]);
+ assert.equal(sent.pages[0].versionId,node.versionId);
+ assert.deepEqual(sent.excluded.map(page=>page.itemId),[missing.id]);
+ const art=join(f.root,'美术收件'),program=join(f.root,'程序收件');
+ await cp(sent.art.directory,art,{recursive:true});
+ await cp(sent.program.directory,program,{recursive:true});
+ const read=async(root,file)=>JSON.parse(await readFile(join(root,file),'utf8'));
+ const {pages:[page]}=await read(art,'manifest.json');
+ const archive=await read(art,page.projectPath);
+ const {origin,server}=await startTestServer(()=>createEditorServer({root:join(f.root,'美术工程库')}));
+ try{
+  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+  const post=async(path,body={})=>{
+   const res=await fetch(origin+path,{method:'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const value=await res.json();assert.ok(res.ok,JSON.stringify(value));return value;
+  };
+  const {project}=await post('/api/project-import',{archive});
+  const [picture,text]=project.pages[0].instances,edit='/api/projects/'+project.id;
+  await post(edit+'/transform',{pageId,instanceId:picture.id,changes:{x:17}});
+  await post(edit+'/text/'+text.id,{pageId,content:'签到成功'});
+  await post(edit+'/save');
+  const [moved,changed]=(await post(edit+'/open')).pages[0].instances;
+  assert.deepEqual([moved.x,changed.content],[17,'签到成功']);
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+
+ await b.call('Page.navigate',{url:'about:blank'});
+ await b.wait('location.href==="about:blank"');
+ const {pages}=await read(program,'manifest.json');
+ assert.equal(pages.length,1);
+ for(const page of pages){
+  const directory=join(program,page.directory),layout=await read(program,page.layout.path);
+  const adaptation=await read(program,page.adaptation.path);
+  assert.equal(adaptation.versionId,node.versionId);
+  assert.equal(adaptation.id,sent.pages[0].confirmationId);
+  assert.equal(layout.verification.versionId,adaptation.versionId);
+  assert.deepEqual(adaptation.viewports.map(view=>view.id),[...approved.keys()]);
+  for(const view of adaptation.viewports){
+   // 独立收件端仅用包内素材、图层和各画幅的显示框绘制该页。
+   const layers=[];
+   for(const layer of layout.layers.filter(layer=>layer.effectiveVisible)){
+    const {x,y,width,height,scale}=view.layers.find(position=>position.instanceId===layer.id);
+    const box='position:absolute;left:'+x+'px;top:'+y+'px;width:'+width+'px;height:'+height+'px;overflow:hidden;';
+    if(layer.type==='image'){
+     const png=await readFile(join(directory,layer.asset));
+     assert.equal(sha(png),layout.assets.find(asset=>asset.versionId===layer.versionId).sha256);
+     layers.push(`<img style="${box}" src="data:image/png;base64,${png.toString('base64')}" />`);
+    }else{
+     assert.equal(layer.content,'每日签到');
+     const {color,fontFamily,fontWeight,fontSize,lineHeight,textAlign}=layer.style;
+     const font=`font:${fontWeight} ${fontSize*scale}px/${lineHeight} ${fontFamily};color:${color};text-align:${textAlign};`;
+     layers.push(`<div style="${box}${font}overflow-wrap:anywhere;white-space:pre-wrap">${layer.content}</div>`);
+    }
+   }
+   const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${view.width}" height="${view.height}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">${layers.join('')}</div></foreignObject></svg>`;
+   const pixels=await b.evaluate(`(async()=>{
+    const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(${JSON.stringify(svg)});await img.decode();
+    const canvas=document.createElement('canvas');canvas.width=img.width;canvas.height=img.height;
+    canvas.getContext('2d').drawImage(img,0,0);return canvas.toDataURL().split(',')[1];
+   })()`);
+   const preview=adaptation.previews.find(item=>item.viewportId===view.id);
+   assert.equal(sha(await readFile(join(directory,preview.path))),sha(approved.get(view.id)));
+   assert.equal(sha(Buffer.from(pixels,'base64')),sha(approved.get(view.id)),view.id);
+  }
+ }
+});
 
 test('正式回执逐包核对交付文件与原确认版次',async t=>{
  const f=await fixture(t),directory=f.root;
@@ -525,7 +635,7 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.equal(editor.document.activeElement.id,'canvas-edit-toggle');
  await editor.click('#canvas-edit-toggle');
  assert.equal(editor.$('#canvas-layer-tools').hidden,false);
- assert.equal(editor.$('#layer-properties').hidden,true);
+ assert.equal(editor.$('#layer-properties').hidden,false);
  await editor.click('#canvas-edit-return');
  assert.equal(editor.$('#canvas-version').textContent,'分层还原稿');
  assert.equal(editor.document.activeElement.id,'canvas-edit-toggle');
@@ -771,6 +881,8 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  await f.ok(projectPath+'/open',{});
  const reopenedEditor=await openEditorPage({origin:address.href,projectId,storage});
  t.after(()=>reopenedEditor.dispose());
+ assert.equal(reopenedEditor.$('#image-version-canvas').hidden,false);
+ await reopenedEditor.click('#canvas-edit-toggle');
  assert.equal(reopenedEditor.$('#canvas-version').textContent,'分层还原稿');
  assert.equal(reopenedEditor.$('#canvas-layer-tools').hidden,false);
  assert.equal(reopenedEditor.$('#layer-properties').hidden,false);

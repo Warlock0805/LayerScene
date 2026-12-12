@@ -289,7 +289,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
  }
 
  function deliveryScope(id,{mode='all',planDigest,selected}){
-  if(!validId(id)||!['all','partial'].includes(mode)||typeof planDigest!=='string'||!digestPattern.test(planDigest)||
+  if(!validId(id)||!['all','partial','preview'].includes(mode)||typeof planDigest!=='string'||!digestPattern.test(planDigest)||
    !Array.isArray(selected)||!selected.length||selected.some(page=>!validId(page?.itemId))||
    new Set(selected.map(page=>page.itemId)).size!==selected.length)
    throw error('请核对本次交付的范围和版次。',400);
@@ -303,6 +303,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
  }
  async function deliver(id,input){
   const {mode,planDigest,deliveryId}=deliveryScope(id,input),{selected,formalOnly=false}=input;
+  if(formalOnly&&mode==='preview')throw error('请选择整批或选页正式交付。',400);
   return service.candidateOperation(id,async()=>{
    const project=await service.readCanvasProject(id);
    const saved=await storedReceipt(id,deliveryId);
@@ -331,7 +332,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
     throw error('所选正式交付范围仍有待处理项，请核对所选页面。');
    const excluded=plan.pages.filter(page=>!submitted.has(page.itemId)).map(page=>({...page,
     issues:page.issues.length||page.artIssues.length?[...page.issues,...page.artIssues]:[excludedIssue]}));
-   const artMode=included.every(page=>page.status!=='confirmed'||page.artIssues.length)?'draft':mode;
+   const artMode=mode==='preview'||included.every(page=>page.status!=='confirmed'||page.artIssues.length)?'draft':mode;
    let staging;
    try{
     staging=await mkdtemp(join(parent,'.pending-project-delivery-'));
@@ -356,12 +357,13 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
       }};
      const design=review.previews.find(view=>view.viewportId==='design');
      const preview=await previewBytes(design);
-     const draft=page.status!=='confirmed'||page.artIssues.length>0;
+     const draft=mode==='preview'||page.status!=='confirmed'||page.artIssues.length>0;
      const confirmation=confirmationId?{id:confirmationId,versionId,reviewDigest,actor:review.actor,confirmedAt:review.confirmedAt}:null;
      artPages.push(await writeArtDeliveryPage(service,artPath,{...page,status:draft?'draft':'confirmed',
       issues:[...page.issues,...page.artIssues],confirmation},index,{png:preview.toString('base64'),fonts},
      {...readers,snapshot:{...snapshot,version:{...version,list:list?version.list:null}},batchId:id,mode:artMode,draft}));
      const {artIssues,viewports,source,...programPage}=page;
+     if(mode==='preview')programPage.status='preview';
      writtenPages.push(await writeProgramDeliveryPage(service,programPath,programPage,index,
       {...readers,review,readPreview:view=>view===design?preview:previewBytes(view)}));
     }

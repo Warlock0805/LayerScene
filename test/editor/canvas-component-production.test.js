@@ -411,6 +411,20 @@ test('原 skill 的失败候选保留观察原因和 PNG',async t=>{
  assert.equal(member.artifacts[0].kind,'rejected');
  assert.match(member.artifacts[0].reason,/底部连续边框断开/);
  assert.deepEqual(await f.ok(member.artifacts[0].imageUrl),await readFile(join(f.root,'fixture-return.png')));
+ const page=await openEditorPage({origin:f.canvas.href});t.after(()=>page.dispose());
+ const card=page.$('#canvas-observation-row-C01');
+ assert.equal(card.querySelector('.canvas-production-status').textContent,'需处理');
+ const record=card.querySelector('.canvas-production-members').querySelector('details');
+ const copy=record.querySelector('button');
+ assert.equal(copy?.textContent,'复制原请求标识');
+ await copy.onclick();
+ const selected=record.querySelector('input').value;
+ assert.equal(selected,requestId);
+ const result=await f.plugin({action:'sync',requestId:selected,canvasUrl:f.canvas.href});
+ const location=new URL(result.originalPageUrl);
+ assert.equal(location.searchParams.get('componentRevision'),f.revisionId);
+ assert.equal(location.searchParams.get('componentId'),'C01');
+ assert.equal(result.members[0].artifacts[0].id,member.artifacts[0].id);
  const scope={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.canvas.searchParams.get('componentSource'),revisionId:f.revisionId};
  const before=await f.ok('/api/projects/'+f.projectId),position={x:10,y:10};
  const attempt=await f.call('/api/canvas/assembly/apply',{...scope,revision:before.revision,position,operationId:randomUUID(),

@@ -588,3 +588,59 @@ test('旧缩略图迟到后，卡片、详情、对比和改图显示同一个�
  assert.ok(await image('#image-version-edit-source')===current);
  assert.ok(await w.evaluate('document.querySelector("#image-version-edit-source").src.includes("'+latest.versionId+'")'));
 });
+
+test('两种分层用中键平移、缩放后拖动并以键盘删除、撤销、重做及保存',browserTestOptions,async t=>{
+ const {openWindow,readNode,source,reopen}=await nodeExportFixture(t),w=await openWindow();if(!w)return;
+ const key=async(key,code,windowsVirtualKeyCode,modifiers=2)=>{
+  for(const type of ['keyDown','keyUp'])await w.call('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode,modifiers});
+ };
+ const point=selector=>w.evaluate(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:r.left+12,y:r.top+12};})()`);
+ async function drag(selector,button,dx,dy){
+  const from=await point(selector),to={x:from.x+dx,y:from.y+dy};
+  const buttons=button==='middle'?4:1;
+  await w.call('Input.dispatchMouseEvent',{type:'mousePressed',...from,buttons,button,clickCount:1});
+  await w.call('Input.dispatchMouseEvent',{type:'mouseMoved',...to,buttons,button});
+  await w.call('Input.dispatchMouseEvent',{type:'mouseReleased',...to,buttons:0,button});
+ }
+ for(const node of [false,true]){
+  if(node)await w.edit('节点拖动');
+  else{
+   await w.click('#canvas-edit-toggle');
+   await w.click('#add-text');
+   await w.wait('document.querySelector("#stage .instance:last-child .text-content")');
+  }
+  const viewport=node?'#node-layer-viewport':'#viewport',stage=node?'#node-layer-stage':'#stage';
+  const layer=node?'#node-layer-design button:last-child':'#stage .instance:last-child';
+  const rows=node?'#node-layer-list button':'#layer-list button';
+  const count=await w.evaluate(`document.querySelectorAll('${rows}').length`);
+  const field=node?'#node-layer-x':'#properties-form input[name=x]';
+  const x=()=>w.evaluate(`Number(document.querySelector('${field}').value)`);
+  const before=await point(stage);
+  await drag(viewport,'middle',37,19);
+  const after=await point(stage);
+  assert.deepEqual([after.x-before.x,after.y-before.y],[37,19]);
+  await w.click(node?'#node-layer-fit':'#fit-button');
+  await w.click(node?'#node-layer-zoom-in':'#zoom-in');
+  const start=await x();
+  await drag(layer,'left',25,10);
+  await w.wait(`Number(document.querySelector('${field}').value)===${start+20}`);
+  if(!node)await w.wait('document.querySelector("#notice").textContent.includes("位置已更新")');
+  await w.click(rows);
+  assert.equal(await w.evaluate("document.activeElement.classList.contains('layer-row')"),true);
+  const waitCount=n=>w.wait(`document.querySelectorAll('${rows}').length===${n}`);
+  await key('Delete','Delete',46,0);
+  await waitCount(count-1);
+  await key('z','KeyZ',90);
+  await waitCount(count);
+  await key('y','KeyY',89);
+  await waitCount(count-1);
+  await key('z','KeyZ',90);
+  await waitCount(count);
+  await key('s','KeyS',83);
+  await w.wait(node?'document.querySelector("#node-layer-status").textContent.includes("已保存")&&!document.querySelector("#node-layer-save").disabled':'document.querySelector("#save-state").textContent==="已保存"');
+  await w.click(node?'#node-layer-return':'#canvas-edit-return');
+  assert.equal((node?(await readNode()).layers:(await reopen()).pages[0].instances).at(-1).x,start+20);
+  await w.wait(`document.querySelector('#image-version-node-${source.id}').getClientRects().length`);
+  if(!node)await w.click('#image-version-node-'+source.id);
+ }
+});

@@ -52,6 +52,8 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 
 #batch-visual-creation .batch-visual-stage{margin-top:18px;padding-top:16px;border-top:1px solid #414c67}#batch-visual-creation .batch-visual-stage>h3{margin:0 0 12px;font-size:17px}#batch-visual-creation .batch-visual-stage h4{margin:18px 0 8px;font-size:14px}#batch-visual-next-step{padding:10px 12px;border-left:3px solid #98a6ff;background:#20283d;line-height:1.7}#batch-visual-creation .visual-steps{margin-top:14px}#batch-visual-creation .visual-steps button{flex:1 1 auto}
 #batch-visual-creation .batch-image-preview-trigger{display:block;width:100%;margin:10px 0;padding:0;cursor:zoom-in}
+#batch-visual-items .batch-image-preview-trigger{max-width:160px}
+#batch-visual-items .batch-visual-preview{display:block;width:100%;height:90px;object-fit:contain}
 #batch-visual-results .batch-image-preview-trigger .batch-visual-preview{margin:0}
 .modal-card.batch-image-preview-card{width:min(1280px,100%)}
 .batch-image-preview-header{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:14px}

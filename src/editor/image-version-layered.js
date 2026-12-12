@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {createHash,createHmac,randomBytes} from 'node:crypto';
 import {mkdir,readFile,realpath,rm,stat} from 'node:fs/promises';
 import {basename,dirname,join,relative} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
@@ -340,6 +340,12 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return {...canvas,nodes,adoption:marker,adoptedVersionId:adoption?.versionId??storedGraph(page).adoptedVersionId??null};
  }
 
+ // A superseded snapshot can be removed after saving. Only trust layer metadata
+ // issued by this service for the same node, never arbitrary client fields.
+ const historyKey=randomBytes(32);
+ const signLayer=(ref,layer,asset)=>createHmac('sha256',historyKey)
+  .update(JSON.stringify([ref.projectId,ref.pageId,ref.nodeId,layer,asset])).digest('hex');
+
  function checkedLayers(layers,previous,assets,explicitGroups){
   if(!Array.isArray(layers)||layers.length>2000)throw error('请选择有效的图层清单。',400);
   const ids=new Set(),prior=new Map(previous.layers.map(layer=>[layer.id,layer]));
@@ -405,8 +411,19 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const source=byVersion(canvas.nodes,ref);
    if(!source)throw error('图版已更新，请从画布重新打开后再保存。');
    const record=await snapshotFor(project,page,ref,source),{snapshot}=record;
-   const nextAssets=[...snapshot.assets];
-   const components=new Set(snapshot.assets.map(asset=>asset.componentId));
+   const nextAssets=[...snapshot.assets],priorLayers=[...snapshot.layout.layers];
+   if(input.restore!==undefined&&(!Array.isArray(input.restore)||input.restore.length>2000))
+    throw error('图层恢复记录无效。',400);
+   for(const item of input.restore??[]){
+    if(!item?.layer||item.signature!==signLayer(ref,item.layer,item.asset)||priorLayers.some(layer=>layer.id===item.layer.id))
+     throw error('无法核对原图层，请重新打开分层稿。',400);
+    priorLayers.push(item.layer);
+    if(item.asset&&!nextAssets.some(asset=>asset.versionId===item.asset.versionId)){
+     await asset(ref.projectId,item.asset.sha256);
+     nextAssets.push(item.asset);
+    }
+   }
+   const components=new Set(nextAssets.map(asset=>asset.componentId));
    for(const upload of input.images??[]){
     const componentId=upload?.componentId??upload?.id;
     if(!validId(upload?.id)||typeof upload.png!=='string'||componentId!==upload.id&&!components.has(componentId))
@@ -416,7 +433,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
     nextAssets.push(asset);
    }
    const explicitGroups=input.groups!==undefined;
-   const instances=checkedLayers(input.layers,snapshot.layout,nextAssets,explicitGroups);
+   const instances=checkedLayers(input.layers,{layers:priorLayers},nextAssets,explicitGroups);
    const {width,height}=snapshot.layout;
    const previous={instances:structuredClone(snapshot.layout.layers),groups:structuredClone(snapshot.layout.groups??[])};
    if(explicitGroups)removeDegenerateGroups(previous,{preserveState:true});
@@ -778,12 +795,14 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   if(!result)throw error('该版预览尚未合成。',404);
   const {sha256,width,height}=result;
   return {sha256,width,height,url:versionRoute(ref)+'/preview'};
- },async layers(ref){
+ },async layers(ref,{history=false}={}){
   const record=await load(ref),{project,page,snapshot}=record;
   const adoption=storedGraph(page).adoptions?.find(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId);
   const restoration=await resolvedRestoration(project,ref,record,adoption).catch(cause=>
    withoutUnverifiedList(cause,adoption?.attachedRestoration??snapshot.restoration));
+  const assets=new Map(snapshot.assets.map(item=>[item.versionId,item]));
   return {...snapshot,...(restoration?{restoration}:{}),
+   ...(history?{history:Object.fromEntries(snapshot.layout.layers.map(layer=>[layer.id,signLayer(ref,layer,assets.get(layer.versionId))]))}:{}),
    layout:{...snapshot.layout,projectId:project.id,projectName:project.name,pageId:page.id,pageName:page.name},
    assets:snapshot.assets.map(asset=>({...asset,url:assetRoute(project.id,asset.sha256)}))};
  }};

@@ -185,6 +185,14 @@
   border-radius: 5px;
 }
 
+.image-version-preview-note {
+  position: absolute;
+  inset: 42px 8px auto;
+  color: #b7c2df;
+  text-align: center;
+  font-size: 12px;
+}
+
 .image-version-node-name {
   line-height: 1.35;
   overflow: hidden;
@@ -266,6 +274,13 @@
   padding: 7px 10px;
 }
 
+#image-version-compare-reason,
+#image-version-style-reason {
+  order: 1;
+}
+
+#image-version-compare-reason,
+#image-version-style-reason,
 #image-version-delete-reason {
   flex-basis: 100%;
   margin: 0;
@@ -744,4 +759,22 @@
   margin: 0;
 }
 
-.image-version-source-version{overflow-wrap:anywhere}
+.image-version-node-records {
+  overflow-wrap: anywhere;
+}
+
+.image-version-node-records > * + * {
+  margin-top: 8px;
+}
+
+.image-version-metadata input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.image-version-metadata button,
+.image-version-source-version button,
+#image-version-return-branch {
+  padding: 5px 8px;
+}

@@ -250,7 +250,7 @@ export function imageEditTaskUrl(address,source,requestId){
 export function registerImageVersionEdits(canvas,{api,address,loadLayered,regionalEdit}){
  let form=null;
  const taskUrl=(source,requestId)=>imageEditTaskUrl(address,source,requestId);
- function showTask(task,context){
+ function showTask(task,select){
   const {requestId,source,status,instructions,reason,callLimit,attemptCount,archived}=task;
   const taskId='image-version-edit-task-'+requestId;
   const taskRow=editElement('details',taskId);
@@ -278,7 +278,7 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
      report.append(receipt);
      if(attempt.result){
       const {nodeId,raw,review}=attempt.result;
-      if(nodeId)receipt.append(editButton(null,'定位结果',()=>context.select(nodeId)));
+      if(nodeId)receipt.append(editButton(null,'定位结果',()=>select(nodeId)));
       receipt.append(editLink('原返回 PNG',raw.url));
       if(review)receipt.append(editLink('审核 PNG',review.url));
       receipt.setAttribute('title',review?`${raw.sha256} → ${review.sha256}`:raw.sha256);
@@ -464,7 +464,8 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
   if(form?.projectId===projectId&&form.pageId===pageId&&form.nodeId===node.id&&form.versionId===node.versionId)
    editor.append(form.root);
   for(const task of (graph.requests??[]).filter(task=>task.source.nodeId===node.id).toReversed()){
-   const row=showTask(task,context);
+   const row=disclosure('task:'+task.requestId,()=>showTask(task,context.select),
+    JSON.stringify([task.status,task.attemptCount,task.callLimit,task.reason,task.archived]));
    if(new URL(address.href).searchParams.get('imageEdit')===task.requestId)row.open=true;
    records.append(row);
   }

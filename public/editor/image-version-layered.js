@@ -63,9 +63,9 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  list.setAttribute('aria-label','图层列表');
  const buttons=make('div','node-layer-actions');
  let ref,snapshot,selectedId,selection=[],changed=false,repairPending=false,busy=false,uploading=false,timer,operationId,focus,turn=0;
- let savedState,savedLocks,savedAssets,originalLayers,editingField,drag,multiSelect=false,replacementLayerId,assetChoice;
+ let savedState,savedLocks,savedAssets,editingField,drag,multiSelect=false,replacementLayerId,assetChoice;
  let view={x:0,y:0,scale:1,fitted:true};
- const uploads=new Map(),pictures=new Map(),past=[],future=[];
+ const uploads=new Map(),pictures=new Map(),historySources=new Map(),past=[],future=[];
  const button=(id,label,action)=>{
   const item=make('button',id,label);
   item.type='button';
@@ -244,6 +244,8 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   fitButton.disabled=blocked;
   undo.disabled=blocked||!past.length;
   redo.disabled=blocked||!future.length;
+  // 删除或保存会禁用当前按钮，浏览器可能把焦点移回页面。
+  if(root.open&&!blocked&&document.activeElement===document.body)viewport.focus({preventScroll:true});
  }
 
  function fitDesign(){
@@ -671,24 +673,22 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   busy=true;changeControls();status.textContent='正在保存图层…';
   try{
    const layers=snapshot.layout.layers;
-   const previous=JSON.parse(savedState);
-   const assets=new Map(layers.filter(layer=>layer.type==='image'&&!savedAssets.has(layer.versionId)).map(layer=>[layer.versionId,layer]));
+   const savedIds=new Set(JSON.parse(savedState).layers.map(layer=>layer.id));
+   const restore=layers.filter(layer=>!savedIds.has(layer.id)&&historySources.has(layer.id)).map(layer=>historySources.get(layer.id));
+   const available=new Set([...savedAssets,...restore.map(item=>item.asset?.versionId)]);
+   const assets=new Map(layers.filter(layer=>layer.type==='image'&&!available.has(layer.versionId)).map(layer=>[layer.versionId,layer]));
    const images=await Promise.all([...assets].map(async ([id,layer])=>{
     if(uploads.has(id))return uploads.get(id);
     const {png}=await loadLayerImage({versionId:id,url:pictures.get(id)});
     return {id,png,componentId:layer.componentId};
    }));
    const result=await api(layerVersionRoute(ref)+operation,{operationId:operationId.id,layers,groups:snapshot.layout.groups,
-    images});
+    images,restore});
    ref={...ref,nodeId:result.node.id,versionId:result.node.versionId};
    changed=false;repairPending=false;operationId=null;
    savedState=draft();
    savedAssets=new Set(layers.filter(layer=>layer.type==='image').map(layer=>layer.versionId));
    savedLocks=new Set(layers.filter(layer=>layerIsLocked(snapshot.layout,layer)).map(layer=>layer.id));
-   // Older layers can carry metadata the save API only preserves while they exist.
-   if(previous.layers.some(layer=>originalLayers.has(layer.id)&&!layers.some(next=>next.id===layer.id))){
-    past.length=0;future.length=0;
-   }
    if(!branch)renderSelection();
    status.textContent='图层已保存。';
    if(branch)root.close();
@@ -707,7 +707,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  closePrompt.oncancel=event=>{event.preventDefault();event.stopPropagation();keepEditing.onclick();};
  root.onclose=()=>{
   turn++;clearTimeout(timer);observer?.disconnect();
-  snapshot=null;past.length=0;future.length=0;uploads.clear();pictures.clear();
+  snapshot=null;past.length=0;future.length=0;uploads.clear();pictures.clear();historySources.clear();
   if(focus?.isConnected)focus.focus();
   else if(focus?.id)document.getElementById(focus.id)?.focus();
   onClose?.();
@@ -742,17 +742,21 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   status.textContent='正在读取保存的图层…';
   changeControls();root.showModal();observer?.observe(viewport);close.focus();
   try{
-   const value=await api(layerVersionRoute(ref)+'/layers');
+   const value=await api(layerVersionRoute(ref)+'/layers?history=1');
    if(current!==turn)return;
    snapshot=value;
    const {layers,groups=[]}=snapshot.layout;
+   const assets=new Map(value.assets.map(({url,...asset})=>[asset.versionId,asset]));
+   for(const layer of layers){
+    const asset=assets.get(layer.versionId),signature=value.history[layer.id];
+    historySources.set(layer.id,{layer:structuredClone(layer),asset,signature});
+   }
    savedLocks=new Set(layers.filter(layer=>layerIsLocked(snapshot.layout,layer)).map(layer=>layer.id));
    // Draft repair for older saves whose groups lost a member or were split by layer moves.
    const organization={instances:layerStackUnits(layers).flatMap(unit=>unit.layers),groups};
    setOrganization(organization);
    repairPending=groups.length!==organization.groups.length||layers.some((layer,index)=>layer!==organization.instances[index]);
    savedState=draft();
-   originalLayers=new Set(layers.map(layer=>layer.id));
    savedAssets=new Set(value.assets.map(asset=>asset.versionId));
    for(const asset of value.assets)pictures.set(asset.versionId,asset.url);
    fitDesign();

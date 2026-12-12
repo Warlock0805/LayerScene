@@ -89,6 +89,7 @@ test('图层属性和各创作面板共用同一立即保存的宽度，调整�
 
 test('切换已有页面后文字、移动和图层操作只作用当前页，保存重开保持页面及素材版本',async t=>{
   const {page,service,project,origin}=await fixture(t,{multiplePages:true}),{$}=page;
+  await page.click('#canvas-edit-toggle');
   await $('#page-list').children[1].onclick();await page.click('#add-text');
   let state=service.current(project.id);assert.equal(state.pages[0].instances.length,1);assert.equal(state.pages[1].instances.length,1);
   const content=$('#text-form');content.elements.content.value='详细奖励';await content.onsubmit({preventDefault(){},target:content});await page.idle();

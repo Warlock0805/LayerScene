@@ -312,6 +312,38 @@ test('节点任务与工程任务沿同一改图原请求核对进度和消耗�
  assert.equal(editor.location.searchParams.get('nodeId'),nodeId);
 });
 
+test('旁支任务返回时保留选中的原图与已展开的制作记录，只有直接输入产生连线',async t=>{
+ const f=await fixture(t),{projectId,pageId,nodeId}=f.target;
+ const {referenceId:second}=await f.ok('/api/projects/'+projectId+'/references',{
+  pageId,name:'第二版.png',role:'structure',png:f.reference.toString('base64'),canvasAction:'replace',
+ });
+ const route=f.route+'/'+f.request.requestId,attemptId=randomUUID();
+ await f.ok(f.route,f.request);
+ await f.ok(route+'/begin',{attemptId});
+ const other=await f.ok(f.route,{...f.request,nodeId:second,versionId:second,sha256:sha256(f.reference),
+  reference:null,instructions:'第二版的独立要求',requestId:randomUUID()});
+ const address=new URL(f.origin);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:second,view:'versions'});
+ const editor=await openEditorPage({origin:address.href});
+ t.after(()=>editor.dispose());
+ const $=editor.$,record='#image-version-edit-task-'+other.requestId,read='#image-version-edit-read-'+other.requestId;
+ await editor.waitFor(()=>$(record));
+ $(record).open=true;
+ await editor.click(read);
+ const resultPath=join(f.root,'第一版改图.png');
+ await writeFile(resultPath,solidPng(30,20,135));
+ const {attempts}=await f.ok(route+'/sync',{attemptId,status:'completed',resultPath});
+ const result=attempts[0].result.nodeId;
+ await editor.advanceTimers(2600);
+ await editor.waitFor(()=>$('#image-version-node-'+result),'第一版显示迟到结果');
+ assert.equal($('#image-version-node-'+second).getAttribute('aria-pressed'),'true');
+ assert.equal($(record).open,true);
+ assert.equal(editor.document.activeElement,$(read));
+ assert.ok($(record).querySelector('a'),'展开的原请求仍可查看冻结底图');
+ assert.deepEqual($('#image-version-nodes').querySelectorAll('.image-version-edge').map(edge=>[edge.dataset.parentId,edge.dataset.childId]),[[nodeId,result]]);
+ assert.ok(parseFloat($('#image-version-node-'+result).style.left)>parseFloat($('#image-version-node-'+nodeId).style.left));
+});
+
 test('从图版详情提交整图后可切页，冷重开仍可核对原任务及迟到结果',async t=>{
  const f=await fixture(t);
  const other=await f.ok('/api/projects/'+f.target.projectId+'/pages',{

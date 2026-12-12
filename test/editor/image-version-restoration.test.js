@@ -233,6 +233,62 @@ test('备份恢复后从源节点查看原清单与已回接 PNG，归档修订�
  assert.equal((await f.call('/api/canvas/component-production/prepare',copiedScope)).status,409);
 });
 
+test('节点删除已编组图片后自动保存，撤销和重做保留组件关联与普通文字',async t=>{
+ const f=await fixture(t),restoration='/api/canvas/component-restoration';
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const artifact=await qualifyRestorationComponent({ok:f.ok,...target,directory:f.root});
+ const {restoration:{versionId}}=await f.ok(restoration+'/state?'+new URLSearchParams(target));
+ const {revision}=await f.ok(f.projectPath);
+ const {nodeId}=await f.ok(restoration+'/generate-node',{...target,nodeId:f.source.id,imageVersionId:f.source.versionId,versionId,revision});
+ const read=async()=>f.ok((await f.ok(f.route)).nodes.find(node=>node.id===nodeId).preview.layoutUrl);
+ const {layout:{layers:[image,text]}}=await read();
+ const group={id:randomUUID(),name:'签到组',visible:true,locked:false};
+ const layers=[{...image,rotation:23,visible:false,groupId:group.id},{...text,groupId:group.id}];
+ await f.ok(f.route+'/nodes/'+nodeId+'/versions/'+versionId+'/save',{operationId:randomUUID(),layers,groups:[group]});
+ const before=await read();
+ assert.equal(before.layout.layers[0].restorationMember.id,'C01');
+ assert.equal(before.restoration.generated.assets[0].sha256,artifact.sha256);
+ const originalPng=await f.ok(before.assets[0].url);
+ const editor=await openEditorPage({origin:f.url.href,previewPng:f.sourceBytes.toString('base64')});
+ t.after(()=>editor.dispose());
+ const {$}=editor;
+ await editor.click('#image-version-node-'+nodeId);
+ await editor.click('#image-version-open-layered-node');
+ const row='#node-layer-select-'+image.id;
+ await editor.click(row);
+ await editor.click('#node-layer-remove');
+ const autosave=async()=>{
+  await editor.advanceTimers(2400);
+  await editor.waitFor(()=>!$('#node-layer-save').disabled);
+  assert.equal($('#node-layer-status').textContent,'图层已保存。');
+  return read();
+ };
+ const removed=await autosave();
+ assert.deepEqual(removed.layout.layers.map(layer=>layer.id),[text.id]);
+ assert.equal($('#node-layer-undo').disabled,false);
+ await editor.click('#node-layer-undo');
+ assert.equal($('#node-layer-rotation').value,'23');
+ await editor.click('#node-layer-redo');
+ assert.equal($(row),null);
+ const key=key=>$('#node-layer-editor').onkeydown({key,ctrlKey:true,preventDefault(){},stopPropagation(){}});
+ key('z');
+ const restored=await autosave();
+ assert.deepEqual(restored.layout.layers,before.layout.layers);
+ assert.deepEqual(restored.layout.groups,before.layout.groups);
+ assert.deepEqual(restored.assets,before.assets);
+ assert.deepEqual(restored.restoration,before.restoration);
+ assert.deepEqual(await f.ok(restored.assets[0].url),originalPng);
+ key('y');
+ assert.equal($(row),null);
+ key('z');
+ await editor.click('#node-layer-return');
+ assert.equal($('#image-version-node-'+nodeId).getAttribute('aria-pressed'),'true');
+ await editor.click('#image-version-open-layered-node');
+ await editor.click(row);
+ assert.equal($('#node-layer-rotation').value,'23');
+ assert.equal($('#node-layer-visible').checked,false);
+});
+
 test('明确生成分层还原后得到独立可编辑后继，原清单和采用布局可继续核对',async t=>{
  const f=await fixture(t),restoration='/api/canvas/component-restoration';
  const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};

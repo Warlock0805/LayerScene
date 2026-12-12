@@ -116,7 +116,7 @@ function imageVersionElement(tag,className,text){
  return element;
 }
 
-export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdoption,onPreview}){
+export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage=localStorage,onEdit,onAdoption,onPreview}){
  const viewport=root.querySelector('#image-version-viewport');
  const surface=root.querySelector('#image-version-nodes');
  const details=root.querySelector('#image-version-detail');
@@ -205,7 +205,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
 
  function remember(){
   if(!owner||!graph)return;
-  try{localStorage.setItem(owner.key,JSON.stringify(captureViewport()));}catch{}
+  try{positionStorage.setItem(owner.key,JSON.stringify(captureViewport()));}catch{}
  }
 
  function applyView(){
@@ -503,6 +503,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
   cards.get(selectedId)?.setAttribute('aria-pressed','false');
   if(sourceTrail.at(-1)?.sourceId!==nodeId)sourceTrail.length=0;
   selectedId=nodeId;
+  status.hidden=true;
   cards.get(nodeId).setAttribute('aria-pressed','true');
   detailOpen=openDetail;showDetail();remember();
   return true;
@@ -791,12 +792,23 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
    graph=value;
    onAdoption?.({projectId,pageId,adoption:graph.adoption});
    if(position){restoreView(position);position=null;}
-   const intended=nodeId&&owner.nodeId===nodeId&&graph.nodes.some(node=>node.id===nodeId)?nodeId:null;
-   if(intended)owner.nodeId=null;
+   const intended=owner.nodeId===nodeId?nodeId:null;
+   if(intended){
+    owner.nodeId=null;
+    const missingNode=!graph.nodes.some(node=>node.id===intended);
+    const missingTask=owner.taskId&&!graph.requests?.some(task=>task.requestId===owner.taskId&&task.source.nodeId===intended);
+    if(missingNode||missingTask){
+     selectedId=null;detailOpen=false;owner.editNode=false;
+     draw();
+     status.hidden=false;
+     status.textContent=(missingNode?'此界面中找不到指定图版。':'此图版中找不到指定的原任务。')+'请重新选择图版，或返回工程列表。';
+     return;
+    }
+   }
    if(!graph.nodes.some(node=>node.id===selectedId)){selectedId=null;detailOpen=false;}
    draw();
    status.hidden=true;
-   if(intended&&(selectedId!==intended||owner.expandNodeDetail&&!detailOpen))locateVersion(intended,{openDetail:true,focus:false});
+   if(intended&&(selectedId!==intended||owner.taskId&&!detailOpen))locateVersion(intended,{openDetail:true,focus:false});
    if(owner.editNode&&nodeId){
     owner.editNode=false;
     const target=nodeTarget(nodeId);
@@ -811,7 +823,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
   }
  }
 
- function render(project,page,{visible,nodeId,editNode,expandNodeDetail}){
+ function render(project,page,{visible,nodeId,editNode,taskId}){
   if(!visible){
    if(!root.hidden&&owner){
     drag=null;delete viewport.dataset.dragging;
@@ -822,8 +834,8 @@ export function initImageVersionCanvas({root,viewTools,api,scope,onEdit,onAdopti
   const key=['layerscene-image-version-view',scope,project.id,page.id].join(':');
   if(owner?.key!==key){
    remember();
-   owner={key,projectId:project.id,pageId:page.id,nodeId,routeNodeId:nodeId,editNode,expandNodeDetail,revision:null};
-   try{position=JSON.parse(localStorage.getItem(key));}catch{position=null;}
+   owner={key,projectId:project.id,pageId:page.id,nodeId,routeNodeId:nodeId,editNode,taskId,revision:null};
+   try{position=JSON.parse(positionStorage.getItem(key));}catch{position=null;}
    graph=null;selectedId=null;detailOpen=false;drag=null;
    readablePreviews.clear();detailDisclosures.clear();detailScope=null;sourceTrail.length=0;
    view={...imageVersionDefaultView};revealed=new Set();

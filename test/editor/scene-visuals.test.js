@@ -257,7 +257,7 @@ test('整体外观模式保存完整共同设置及实际图片范围，冷重�
  const reopenedRows=reopened.$('#scene-visuals').querySelectorAll('input').filter(n=>n.type==='checkbox');assert.deepEqual(reopenedRows.map(n=>n.checked),[true,false]);
  await reopened.click('#scene-visuals-confirm');assert.equal(sent.length,1);assert.equal(sent[0].context.instance.id,before.instances[0].id);
  assert.deepEqual(f.service.current(f.p.id).pages[0],before);assert.deepEqual(await f.service.asset(f.p.id,before.instances[0].versionId),await readFile(new URL('../fixtures/panel.png',import.meta.url)));
- await reopened.click('#visual-back');assert.equal(reopened.$('#workflow-panel').hidden,true);assert.equal(reopened.document.activeElement.id,'visual-button');
+ await reopened.click('#visual-back');assert.equal(reopened.$('#workflow-panel').hidden,true);assert.equal(reopened.document.activeElement.id,'project-more-toggle');
 });
 
 test('未确认图片范围保存后准确提示尚未制作，原按钮因禁用失焦时交接确认且保持零调用',async t=>{
@@ -272,7 +272,7 @@ test('未确认图片范围保存后准确提示尚未制作，原按钮因禁�
  assert.match($('#scene-visuals-summary').textContent,/待确认.*尚未制作/);assert.doesNotMatch($('#scene-visuals-summary').textContent,/部分成果/);
  assert.match($('#visual-scope').value,/所选.*图片/);assert.match($('#visual-budget-summary').textContent,/1 件图片.*待确认/);assert.doesNotMatch($('#visual-input-review').textContent,/整体视觉稿|整屏视觉稿/);
  assert.equal(sent.length,0);assert.equal(f.service.current(f.p.id).sceneVisuals.proposals.at(-1).approval,undefined);
- await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'visual-button');
+ await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'project-more-toggle');
 });
 
 test('图片范围保存期间用户移焦或离开会话时迟到完成保持当前焦点与零派发',async t=>{
@@ -280,5 +280,5 @@ test('图片范围保存期间用户移焦或离开会话时迟到完成保持�
  const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;await openCreationMode(page,'scene-appearance');$('#visual-requirements').value='保留布局，改变所选图片材质';$('#visual-budget').value='2';
  const save=$('#visual-save-input');let disabled=save.disabled;Object.defineProperty(save,'disabled',{get:()=>disabled,set:value=>{disabled=value;if(value&&page.document.activeElement===save)page.document.activeElement=page.document.body;}});
  const gate=page.delayNextResponse({path:`/api/projects/${f.p.id}/scene-visuals-proposal`}),saving=page.click('#visual-save-input');await gate.arrived;$('#visual-requirements').focus();page.document.body.focus();gate.release();await saving;assert.equal(page.document.activeElement,page.document.body,'用户移焦后不因完成保存重新抢焦');
- const next=page.delayNextResponse({path:`/api/projects/${f.p.id}/scene-visuals-proposal`}),leaving=page.click('#visual-save-input');await next.arrived;await page.key('Escape');const focus=page.document.activeElement;next.release();await leaving;assert.equal(page.document.activeElement,focus);assert.equal(focus.id,'visual-button');assert.equal($('#workflow-panel').hidden,true);assert.equal(sent.length,0);
+ const next=page.delayNextResponse({path:`/api/projects/${f.p.id}/scene-visuals-proposal`}),leaving=page.click('#visual-save-input');await next.arrived;await page.key('Escape');const focus=page.document.activeElement;next.release();await leaving;assert.equal(page.document.activeElement,focus);assert.equal(focus.id,'project-more-toggle');assert.equal($('#workflow-panel').hidden,true);assert.equal(sent.length,0);
 });

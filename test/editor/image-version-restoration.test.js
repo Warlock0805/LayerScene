@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createEditorServer} from '../../src/editor/server.js';
+import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
@@ -287,6 +288,65 @@ test('节点删除已编组图片后自动保存，撤销和重做保留组件�
  await editor.click(row);
  assert.equal($('#node-layer-rotation').value,'23');
  assert.equal($('#node-layer-visible').checked,false);
+});
+
+test('图版从组件观察生成还原稿，编辑底板位置和普通文字后重开同一保存版',browserTestOptions,async t=>{
+ const f=await fixture(t);
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ await qualifyRestorationComponent({ok:f.ok,...target,directory:f.root});
+ const profile=await mkdtemp(join(tmpdir(),'ls-restoration-browser-'));
+ const edge=await openIsolatedEdge(t,profile);
+ t.after(async()=>{await edge?.close();await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:200});});
+ if(!edge)return;
+ const field=id=>'document.getElementById('+JSON.stringify(id)+')';
+ async function click(id){
+  const element=field(id);
+  await edge.wait(element+'?.getClientRects().length && !'+element+'.disabled',400);
+  await edge.evaluate(element+'.click()');
+ }
+ async function change(id,value){
+  const element=field(id);
+  await edge.wait(element+'?.getClientRects().length');
+  await edge.evaluate(`(()=>{const el=${element};el.focus();el.select()})()`);
+  await edge.call('Input.insertText',{text:value});
+ }
+ async function observe(){
+  await edge.call('Page.navigate',{url:f.url.href});
+  await click('image-version-node-'+f.source.id);
+  await click('image-version-component-observation');
+  await edge.wait(field('canvas-observation-row-C01')+'?.innerText.includes("合格")');
+ }
+ await edge.call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+ await observe();
+ await click('canvas-restoration-generate');
+ await edge.wait(field('canvas-component-review')+'.hidden',400);
+ const graph=await f.ok(f.route),child=graph.nodes.find(node=>node.kind==='layered');
+ assert.equal(graph.adoptedNodeId,null);
+ assert.deepEqual(child.parent,{nodeId:f.source.id,versionId:f.source.versionId,sha256:sha(f.sourceBytes)});
+ const {layout:{layers:[image,text]}}=await f.ok(child.preview.layoutUrl);
+ await click('image-version-open-layered-node');
+ await click('node-layer-select-'+image.id);
+ await change('node-layer-x','11');
+ await click('node-layer-select-'+text.id);
+ await change('node-layer-text','签到奖励');
+ await click('node-layer-save');
+ await edge.wait(field('node-layer-status')+'.textContent.includes("已保存")',400);
+ await click('node-layer-return');
+ await edge.wait('!'+field('node-layer-editor')+'.open');
+ await observe();
+ const previous=field('canvas-restoration-versions')+'.querySelector("button")';
+ await edge.wait(previous+'?.getClientRects().length');
+ await edge.evaluate(previous+'.click()');
+ await edge.wait(field('image-version-node-'+child.id)+'?.getAttribute("aria-pressed")==="true"');
+ await click('image-version-open-layered-node');
+ await click('node-layer-select-'+image.id);
+ assert.equal(await edge.evaluate(field('node-layer-x')+'.value'),'11');
+ await click('node-layer-select-'+text.id);
+ assert.equal(await edge.evaluate(field('node-layer-text')+'.value'),'签到奖励');
+ const after=await f.ok(f.route);
+ assert.equal(after.adoptedNodeId,null);
+ assert.deepEqual(after.nodes.filter(node=>node.kind==='layered').map(node=>node.id),[child.id]);
+ assert.notEqual(after.nodes.find(node=>node.id===child.id).versionId,child.versionId);
 });
 
 test('明确生成分层还原后得到独立可编辑后继，原清单和采用布局可继续核对',async t=>{

@@ -115,12 +115,46 @@ test('完整奖励弹窗由正式制作入口持续装配两件和三条文字�
  p=await request(base);assert.deepEqual(p.pages[0].instances.filter(n=>n.type==='text').map(n=>[n.content,n.x,n.y,n.width,n.height]),texts.map((s,i)=>[s,...Object.values(placements[i])]));
  assert.deepEqual(p.pages[0].instances.filter(n=>n.type==='image'&&!preserved.some(original=>original.id===n.id)).map(n=>({x:n.x+1,y:n.y+1,width:n.width-2,height:n.height-2})),imagePlacements,'已知alpha主体框精确映射原固定目标框');
  for(const original of preserved)assert.deepEqual(p.pages[0].instances.find(n=>n.id===original.id),original);
+ // 在浏览器仍持有审核前修订时完成外部回执，验证旧窗口保存与核对重试。
+ const clickVisible=async selector=>{
+  const element='document.querySelector('+JSON.stringify(selector)+')';
+  await b.wait(element+'?.getClientRects().length&&!'+element+'.disabled');
+  await b.evaluate(element+'.click()');
+ };
+ await clickVisible('#canvas-edit-toggle');
+ await b.wait("document.querySelector('#project-layer-editor').open");
+ await b.evaluate(`(()=>{
+  const request=window.fetch,gate=new Promise(resolve=>window.resumeUpdates=resolve);
+  window.fetch=async(...args)=>{
+   const response=await request(...args);
+   if(String(args[0]).endsWith('/canvas-updates')){
+    window.waitingForUpdate=true;
+    await gate;
+   }
+   return response;
+  };
+ })()`);
+ await b.wait('window.waitingForUpdate');
  await callback(review,{pageCloseout:{observationMethod:'actual-image-review',sourceReferenceId:ref.id,sourceSha256:ref.sha256,pageDigest:review.context.pageDigest,evidence:'已实际检查 Edge 整屏输出：两种独立美术、三条文字、前后层级、外围像素和压暗采样满足确定性预期；不评价真实模型质量',review:{status:'pass',reviewer:'受控样本实际浏览器绘制核对'}}});
  assert.equal((await request(base+'/assembly-state/'+batch.id)).status,'complete');
  const counts=[p.componentGeneration.tasks.length,p.versions.length,p.pages[0].instances.length,envelopes.length];await callback(closeout,{pageCloseout:plan});await request(base+'/advance-assembly',{batchId:batch.id});p=await request(base);assert.deepEqual([p.componentGeneration.tasks.length,p.versions.length,p.pages[0].instances.length,envelopes.length],counts);
  assert.equal(requests.filter(r=>r.method==='POST'&&r.path===base+'/continuous-create').length,1,'可见入口仅确认一次本批制作');
- await b.evaluate(`document.querySelector('#save-button').click()`);await b.wait(`/工程已保存/.test(document.querySelector('#notice').textContent)`);
- const saved=await request(base+'/open',{});live.server.closeAllConnections();await new Promise(r=>live.server.close(r));service=new ProjectService(projects);await service.open(id);await start();
+ await clickVisible('#save-button');
+ await b.wait("document.querySelector('#project-conflict').open");
+ assert.equal(await b.evaluate("document.querySelector('#save-state').textContent"),'保存失败');
+ assert.ok((await b.evaluate("document.querySelector('#project-conflict-latest').innerText")).includes('工程最新修订 '+p.revision+'。'));
+ await clickVisible('#project-conflict-review');
+ await b.evaluate('window.resumeUpdates()');
+ await b.wait("!document.querySelector('#project-conflict').open&&document.querySelectorAll('#stage .instance').length===7");
+ const latest=await b.evaluate("document.querySelector('#stage').innerText");
+ for(const text of texts)assert.ok(latest.includes(text),text);
+ await clickVisible('#save-button');
+ await b.wait(`/工程已保存/.test(document.querySelector('#notice').textContent)`);
+ assert.ok((await b.evaluate("document.querySelector('#notice').textContent")).includes('修订 '+p.revision+'）'));
+ const saved=await request(base+'/open',{});
+ assert.equal(saved.revision,p.revision);
+ assert.deepEqual(saved.pages,p.pages);
+ live.server.closeAllConnections();await new Promise(r=>live.server.close(r));service=new ProjectService(projects);await service.open(id);await start();
  await b.call('Page.navigate',{url:live.origin});await b.wait(`document.querySelector('#projects button')?.textContent==='打开'`);await b.evaluate(`document.querySelector('#projects button').click()`);await b.wait(`document.querySelectorAll('#stage .instance').length===7`);const reopened=await request(base);assert.deepEqual(reopened.pages,saved.pages);assert.equal((await request(base+'/assembly-state/'+batch.id)).status,'complete');
  const delivered=await exportPixels();const link=name=>delivered.links.find(h=>h.endsWith('/'+name));assert.ok(link('preview.png'));assert.ok(link('layout.json'));assert.ok(link('project.layerscene.json'));
  const layout=JSON.parse(await get(link('layout.json'))),archive=JSON.parse(await get(link('project.layerscene.json'))),preview=await get(link('preview.png'));

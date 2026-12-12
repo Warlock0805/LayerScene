@@ -410,10 +410,29 @@
         <div class="canvas-observation-controls canvas-observation-versions">
           <label>图片版本<select id="canvas-observation-source"></select></label>
           <label>清单修订<select id="canvas-observation-revision"></select></label>
-          <button id="canvas-observation-analyze" type="button" hidden>复制组件分析指令</button>
+          <button id="canvas-observation-start-analysis" type="button" aria-haspopup="dialog" hidden>组件分析</button>
           <button id="canvas-observation-reuse" type="button" aria-controls="project-canvas-reuse" aria-expanded="false" hidden>复用确认</button>
         </div>
         <p id="canvas-observation-status" role="status"></p>
+        <details id="canvas-observation-identity" class="canvas-observation-path" hidden>
+          <summary id="canvas-observation-summary"></summary>
+          <p id="canvas-observation-version-id"></p>
+          <p id="canvas-observation-source-sha"></p>
+          <button type="button" id="canvas-observation-copy-sha">复制图片摘要</button>
+          <p id="canvas-observation-list-sha"></p>
+          <button type="button" id="canvas-observation-copy-list-sha">复制清单摘要</button>
+          <div id="canvas-observation-copy-fallback"></div>
+        </details>
+        <dialog id="canvas-observation-analysis" aria-labelledby="canvas-observation-analysis-title">
+          <h3 id="canvas-observation-analysis-title">确认组件分析</h3>
+          <p id="canvas-observation-analysis-target" class="canvas-observation-path"></p>
+          <p>复制指令后在聊天中提交，识别独立图片、普通文字和艺术字。结果将登记到这张图版，新增生图 0 次。</p>
+          <div class="canvas-observation-controls">
+            <button id="canvas-observation-analysis-cancel" type="button">取消</button>
+            <button id="canvas-observation-analyze" class="primary" type="button" hidden>复制组件分析指令</button>
+          </div>
+        </dialog>
+        <p id="canvas-observation-copy-status" class="canvas-observation-path" role="status"></p>
         <section id="canvas-observation-reuse-area" hidden></section>
         <div id="canvas-observation" class="canvas-observation-content">
           <section class="canvas-observation-source-panel" aria-labelledby="canvas-observation-source-title">
@@ -436,9 +455,15 @@
                 <button id="canvas-observation-save-position" type="button">保存观察框</button>
               </div>
               <div class="canvas-observation-controls">
+                <label>组件名称<input id="canvas-observation-name" type="text" maxlength="80"></label>
+                <label>输出类型<select id="canvas-observation-output">
+                    <option>透明PNG</option><option>单图</option><option>白底组件</option><option>黑底组件</option>
+                  </select></label>
+              </div>
+              <div class="canvas-observation-controls">
                 <label>拆分包含<input id="canvas-observation-includes" type="text" maxlength="450"></label>
                 <label>拆分排除<input id="canvas-observation-excludes" type="text" maxlength="450"></label>
-                <button id="canvas-observation-save-boundaries" type="button">保存拆分修订</button>
+                <button id="canvas-observation-save-boundaries" type="button">保存清单修订</button>
               </div>
               <p id="canvas-observation-edit-status" role="status"></p>
             </fieldset>
@@ -474,7 +499,7 @@
             </section>
             <div id="canvas-observation-rows" class="canvas-observation-rows"></div>
             <section id="canvas-observation-ordinary-section" hidden><h3>普通文字</h3><ul id="canvas-observation-ordinary"></ul></section>
-            <section id="canvas-observation-artwork-section" hidden><h3>艺术字</h3><ul id="canvas-observation-artwork"></ul></section>
+            <section id="canvas-observation-artwork-section" hidden><h3>艺术字（独立图片）</h3><ul id="canvas-observation-artwork"></ul></section>
           </section>
         </div>
         <section id="canvas-observation-confirmation" hidden>
@@ -495,7 +520,6 @@
           <p id="canvas-observation-confirm-status" role="status"></p>
           <div id="canvas-observation-approvals"></div>
         </section>
-        <p id="canvas-observation-copy-status" role="status"></p>
         <p id="canvas-production-status" role="status"></p>
         <details id="canvas-observation-tools">
           <summary>聊天定位与制作记录</summary>

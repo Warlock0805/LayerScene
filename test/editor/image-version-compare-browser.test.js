@@ -179,6 +179,86 @@ function assertBackdropPixel(background,pixel,backdrop){
   '截图应透出遮罩后的画布像素。期望 '+expected+'，实际 '+pixel.slice(0,3));
 }
 
+test('隔离 Edge 跨多次节点自动保存按序撤销和重做，新编辑从撤销位置继续',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-layer-history-'));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects')}));
+ let browser;
+ t.after(async()=>{
+  await browser?.close();
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+  await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+ });
+ browser=await openIsolatedEdge(t,root);
+ if(!browser)return;
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ async function request(path,input){
+  const response=await fetch(origin+path,{method:input===undefined?'GET':'POST',
+   headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify(input)});
+  const value=await response.json();
+  assert.ok(response.ok,path+' '+value.error);
+  return value;
+ }
+ const {id:projectId,pages:[{id:pageId}]}=await request('/api/projects',{name:'节点撤销',width:160,height:90});
+ const base='/api/projects/'+projectId,graph=base+'/pages/'+pageId+'/image-version-canvas';
+ await request(base+'/onboarding',{deferred:true});
+ const {referenceId}=await request(base+'/references',{pageId,name:'底图.png',png:solidPng(160,90).toString('base64'),canvasAction:'append',role:'structure'});
+ const path=graph+'/nodes/'+referenceId+'/versions/'+referenceId;
+ const {layout}=await request(path+'/layers');
+ const title={id:randomUUID(),type:'text',name:'标题',content:'已保存',x:3,y:5,width:105,height:22,rotation:12};
+ const {node}=await request(path+'/branch',{operationId:randomUUID(),layers:[...layout.layers,title]});
+ const address=new URL(origin);
+ address.search=new URLSearchParams({projectId,pageId,nodeId:node.id,view:'versions'});
+ await browser.call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+ await browser.call('Page.navigate',{url:address.href});
+ const row='node-layer-select-'+title.id;
+ const open=async()=>{
+  await browser.wait(byId('image-version-node-'+node.id)+'?.getAttribute("aria-pressed")==="true"&&'+byId('image-version-open-layered-node')+'?.getClientRects().length');
+  await browser.evaluate(byId('image-version-open-layered-node')+'.click()');
+  await browser.wait(byId(row)+'?.getClientRects().length');
+  await press(browser,row);
+ };
+ const button=id=>press(browser,'node-layer-'+id);
+ const edit=async value=>{
+  await press(browser,'node-layer-text');
+  await browser.evaluate(byId('node-layer-text')+'.select()');
+  await browser.call('Input.insertText',{text:value});
+ };
+ const keyboard=async key=>{
+  for(const type of ['keyDown','keyUp'])await browser.call('Input.dispatchKeyEvent',{type,modifiers:2,key,code:'Key'+key.toUpperCase(),windowsVirtualKeyCode:key.toUpperCase().charCodeAt(0)});
+ };
+ const saved=async()=>{
+  await browser.wait(byId('node-layer-status')+'.textContent==="图层已保存。"&&!'+byId('node-layer-save')+'.disabled',400);
+  const current=(await request(graph)).nodes.find(item=>item.id===node.id);
+  return (await request(current.preview.layoutUrl)).layout.layers;
+ };
+ const content=()=>browser.evaluate(byId('node-layer-text')+'.value');
+ await open();
+ await edit('第一次');
+ assert.equal((await saved()).at(-1).content,'第一次');
+ await button('remove');
+ assert.equal((await saved()).length,1);
+ await keyboard('z');
+ assert.equal(await browser.evaluate('!!'+byId(row)),true,await browser.evaluate('document.activeElement.id+" "+document.querySelector("#node-layer-status").textContent'));
+ assert.equal(await content(),'第一次');
+ await button('undo');
+ assert.equal(await content(),'已保存');
+ await button('redo');
+ assert.equal(await content(),'第一次');
+ await keyboard('y');
+ assert.equal(await browser.evaluate('!!'+byId(row)),false);
+ await keyboard('z');
+ await edit('新编辑');
+ assert.equal(await browser.evaluate(byId('node-layer-redo')+'.disabled'),true);
+ await keyboard('y');
+ assert.equal((await saved()).at(-1).content,'新编辑');
+ await button('return');
+ await browser.wait(byId('image-version-node-'+node.id)+'.getAttribute("aria-pressed")==="true"');
+ await open();
+ assert.equal(await content(),'新编辑');
+ assert.equal(await browser.evaluate(byId('node-layer-rotation')+'.value'),'12');
+});
+
 test('隔离 Edge 在网页内半透明对比两张分层保存版并独立接续同组图片',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-comparison-edge-'));
  const launches=[],browsers=[];

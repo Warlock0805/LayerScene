@@ -73,6 +73,157 @@ test('导航缩略图与长名称随界面切换，宽窄窗口保留画布工�
  await wait('document.querySelector("#workflow-panel").hidden');
 });
 
+async function saveWorkspace(t){
+ const root=await mkdtemp(join(tmpdir(),'ls-save-workspace-')),data=join(root,'projects'),service=new ProjectService(data);
+ const {id}=await service.create({name:'保存工程',width:720,height:960});
+ const project=await service.addText(id,{content:'原文'});
+ await service.save(id);
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service})),windows=[];
+ t.after(async()=>{for(const browser of windows)await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ async function openWindow(){
+  const dir=join(root,'window-'+windows.length);
+  const browser=await openIsolatedEdge(t,dir);if(!browser)return;
+  windows.push(browser);
+  await browser.call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+  await browser.call('Page.navigate',{url:origin+'?canvas=00000000-0000-0000-0000-000000000003&projectId='+id});
+  await browser.wait('document.querySelector("#project-title")?.textContent==="保存工程"');
+  const click=selector=>browser.evaluate(`document.querySelector('${selector}').click()`);
+  await click('#canvas-edit-toggle');
+  await browser.wait('!document.querySelector("#layer-properties").hidden && !!document.querySelector("#stage .instance")');
+  await click('#stage .instance');
+  const edit=(field,value)=>browser.evaluate(`(()=>{
+   const input=document.querySelector('#layer-properties [name="${field}"]');
+   input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));input.form.requestSubmit();
+  })()`);
+  return {...browser,click,edit};
+ }
+ return {openWindow,service,revision:project.revision,reopen:()=>new ProjectService(data).open(id)};
+}
+
+test('工程写入期间继续应用文字，回执标明落盘修订，后续修改仍待保存',{...browserTestOptions,timeout:120000},async t=>{
+ const {openWindow,service,revision,reopen}=await saveWorkspace(t),w=await openWindow();if(!w)return;
+ await w.edit('content','第一稿');
+ await w.wait('document.querySelector("#stage").textContent.includes("第一稿")');
+ const entered=Promise.withResolvers(),release=Promise.withResolvers();
+ service.projectFileIO={async writeFile(...args){entered.resolve();await release.promise;await writeFile(...args);}};
+ await w.click('#save-button');
+ try{
+  await entered.promise;
+  await w.edit('content','第二稿');
+  await w.wait('document.querySelector("#stage").textContent.includes("第二稿")');
+ }finally{release.resolve();}
+ await w.wait(`document.querySelector('#notice').textContent.includes('修订 ${revision+1}')`);
+ assert.equal(await w.evaluate('document.querySelector("#save-state").textContent'),'有未保存的修改');
+ const first=await reopen();
+ assert.deepEqual([first.revision,first.pages[0].instances[0].content],[revision+1,'第一稿']);
+ await w.click('#save-button');
+ await w.wait('document.querySelector("#save-state").textContent==="已保存"');
+ const second=await reopen();
+ assert.deepEqual([second.revision,second.pages[0].instances[0].content],[revision+2,'第二稿']);
+});
+
+test('并发窗口提交旧文字和布局时先核对最新值，重试只改本地编辑的字段',browserTestOptions,async t=>{
+ const {openWindow,reopen}=await saveWorkspace(t),a=await openWindow();if(!a)return;
+ const b=await openWindow();
+ const submit=(w,form)=>w.evaluate(`document.querySelector('#${form}-form').requestSubmit()`);
+ const type=(w,field,value)=>w.evaluate(`(()=>{
+  const input=document.querySelector('#layer-properties [name="${field}"]');
+  input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));
+ })()`);
+ const save=async w=>{
+  await w.wait('document.querySelector("#save-state").textContent==="有未保存的修改"');
+  await w.click('#save-button');
+  await w.wait('document.querySelector("#save-state").textContent==="已保存"');
+ };
+ await type(b,'content','乙的修订');
+ await type(b,'x','120');
+ await type(a,'fontSize','42');
+ await a.edit('content','甲的修订');
+ await a.wait('document.querySelector("#stage").textContent.includes("甲的修订")');
+ await a.edit('y','75');
+ await a.wait('document.querySelector("#notice").textContent.includes("布局已更新")');
+ await save(a);
+ await submit(b,'text');
+ await b.wait('document.querySelector("dialog[open]#project-conflict")?.innerText.includes("甲的修订")');
+ assert.equal((await reopen()).pages[0].instances[0].content,'甲的修订');
+ await b.click('#project-conflict-cancel');
+ assert.equal(await b.evaluate('document.querySelector("#text-form textarea").value'),'乙的修订');
+ await submit(b,'text');
+ await b.wait('document.querySelector("#project-conflict").open');
+ await b.click('#project-conflict-review');
+ await b.wait('document.querySelector("#stage").textContent.includes("甲的修订")');
+ assert.equal(await b.evaluate('document.querySelector("#text-form textarea").value'),'乙的修订');
+ await submit(b,'text');
+ await b.wait('document.querySelector("#stage").textContent.includes("乙的修订")');
+ await submit(b,'properties');
+ await b.wait('document.querySelector("dialog[open]#project-conflict")?.innerText.includes("75")');
+ await b.click('#project-conflict-review');
+ await submit(b,'properties');
+ await b.wait('document.querySelector("#notice").textContent.includes("布局已更新")');
+ await save(b);
+ const layer=(await reopen()).pages[0].instances[0];
+ assert.deepEqual([layer.content,layer.style.fontSize,layer.x,layer.y],['乙的修订',42,120,75]);
+});
+
+test('延迟回执不能覆盖连续保存后的失败提示，写入中断可重开上一版并重试',browserTestOptions,async t=>{
+ const {openWindow,service,reopen,revision}=await saveWorkspace(t),w=await openWindow();if(!w)return;
+ const apply=async content=>{
+  await w.edit('content',content);
+  await w.wait(`document.querySelector('#stage').textContent.includes('${content}')`);
+ };
+ await apply('第一份');
+ await w.evaluate(`(()=>{
+  const send=window.fetch;
+  window.fetch=async(...args)=>{
+   const result=await send(...args);
+   if(result.url.endsWith('/save')){
+    window.fetch=send;
+    await new Promise(resolve=>window.releaseReceipt=resolve);
+   }
+   return result;
+  };
+  window.firstSave=document.querySelector('#save-button').onclick();
+ })()`);
+ await w.wait('!!window.releaseReceipt');
+ await apply('第二份');
+ await w.click('#save-button');
+ await w.wait('document.querySelector("#save-state").textContent==="已保存"');
+ await apply('待重试');
+ service.projectFileIO={async writeFile(path){await writeFile(path,'{');throw Object.assign(new Error('写入中断'),{code:'EIO'});}};
+ await w.click('#save-button');
+ await w.wait('document.querySelector("#save-state").textContent==="保存失败"');
+ await w.evaluate('window.releaseReceipt();window.firstSave');
+ assert.equal(await w.evaluate('document.querySelector("#save-state").textContent'),'保存失败');
+ assert.match(await w.evaluate('document.querySelector("#notice").textContent'),/EIO.*当前编辑仍保留/);
+ const previous=await reopen();
+ assert.deepEqual([previous.revision,previous.pages[0].instances[0].content],[revision+2,'第二份']);
+ service.projectFileIO={writeFile};
+ await w.click('#save-button');
+ await w.wait('document.querySelector("#save-state").textContent==="已保存"');
+ const retried=await reopen();
+ assert.deepEqual([retried.revision,retried.pages[0].instances[0].content],[revision+3,'待重试']);
+});
+
+test('就地文字遇到另一窗口保存时，可在核对后从属性面板继续应用',browserTestOptions,async t=>{
+ const {openWindow,reopen}=await saveWorkspace(t),a=await openWindow();if(!a)return;
+ const b=await openWindow();
+ await b.evaluate(`document.querySelector('#stage .instance').dispatchEvent(new MouseEvent('dblclick'));
+  document.querySelector('#inline-text-content').value='就地输入'`);
+ await a.edit('content','已保存文字');
+ await a.wait('document.querySelector("#stage").textContent.includes("已保存文字")');
+ await a.click('#save-button');
+ await a.wait('document.querySelector("#save-state").textContent==="已保存"');
+ await b.click('#inline-text-apply');
+ await b.wait('document.querySelector("dialog[open]#project-conflict")?.innerText.includes("已保存文字")');
+ await b.click('#project-conflict-review');
+ assert.equal(await b.evaluate('document.querySelector("#text-form textarea").value'),'就地输入');
+ await b.click('#text-form button[type=submit]');
+ await b.wait('document.querySelector("#stage").textContent.includes("就地输入")');
+ await b.click('#save-button');
+ await b.wait('document.querySelector("#save-state").textContent==="已保存"');
+ assert.equal((await reopen()).pages[0].instances[0].content,'就地输入');
+});
+
 test('界面列表按画布宽度首次展开并记住用户选择，可切换界面',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-canvas-page-list-')),data=join(root,'projects'),service=new ProjectService(data);
  const project=await service.create({name:'画布导航工程',width:800,height:600});
@@ -791,6 +942,9 @@ test('真实窄窗用键盘切换两个工作区、返回和继续输入，当�
  await b.evaluate(`document.querySelector('#visual-save-input').click()`);await wait(`!document.querySelector('#visual-approval-step').hidden`);
  assert.equal(await b.evaluate(`document.querySelector('#visual-steps').getClientRects().length>0`),true);
  assert.equal(await b.evaluate(`document.querySelector('#visual-step-approval').getAttribute('aria-current')`),'true');
+ const summary=await b.evaluate(`document.querySelector('#visual-input-review').innerText`);
+ assert.match(summary,/暖色木质，保留奖励与领取/);
+ assert.match(summary,/风格参考：panel.png/);
  assert.equal(envelopes.length,0);
 });
 
@@ -886,4 +1040,38 @@ test('真实浏览器修订并采用设计建议，编辑后才提交生图',bro
  assert.equal(envelopes[2].context.input.visualRequirements,edited);
  assert.match(envelopes[2].context.parameters.prompt,/局部组件参考.*适用范围：底部领取按钮.*要求：参考按钮边框和圆角/);
  assert.deepEqual(envelopes[2].context.parameters.referenced_image_paths,[service.current(project.id).referencePlanning.references[0].path]);
+});
+
+
+test('两个独立网页在同一工程浏览不同界面，首页重开保留本窗口的界面与分层视口',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-view-tabs-')),data=join(root,'projects'),service=new ProjectService(data);
+ const project=await service.create({name:'双窗口位置',width:1800,height:1600});
+ const updated=await service.createPage(project.id,{operationId:'add-page',name:'其他界面',width:900,height:800});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service}));
+ let browser;
+ t.after(async()=>{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ const address=new URL(origin);
+ address.search=new URLSearchParams({projectId:project.id,pageId:project.pages[0].id});
+ await browser.call('Page.navigate',{url:address.href});
+ await browser.wait('document.querySelector("#project-title")?.textContent==="双窗口位置"');
+ const zoom=()=>browser.evaluate('document.querySelector("#zoom-label").textContent');
+ await browser.evaluate('document.querySelector("#canvas-edit-toggle").click()');
+ await browser.wait('document.querySelector("#project-layer-editor").open');
+ await browser.evaluate('document.querySelector("#zoom-in").click()');
+ const expectedZoom=await zoom();
+ await browser.call('Runtime.evaluate',{expression:'window.other=window.open('+JSON.stringify(address.href)+')',userGesture:true});
+ await browser.wait('window.other?.document.querySelector("#project-title")?.textContent==="双窗口位置"');
+ await browser.evaluate('other.document.querySelector("#canvas-edit-toggle").click()');
+ await browser.wait('other.document.querySelector("#project-layer-editor").open');
+ await browser.evaluate(`other.document.querySelector("#zoom-out").click();
+  other.document.querySelector('[data-page-id="${updated.pages.at(-1).id}"]').click()`);
+ await browser.wait('other.document.querySelector("#page-list [aria-current=true]")?.textContent.startsWith("其他界面")');
+ await browser.evaluate('other.close();window.beforeReopen=true');
+ await browser.call('Page.navigate',{url:origin});
+ await browser.wait('!window.beforeReopen && document.querySelector("#project-title")?.textContent==="双窗口位置"');
+ assert.equal(await browser.evaluate('document.querySelector("#image-version-canvas").hidden'),false);
+ assert.equal(await browser.evaluate('document.querySelector("#page-list [aria-current=true]").dataset.pageId'),project.pages[0].id);
+ await browser.evaluate('document.querySelector("#canvas-edit-toggle").click()');
+ await browser.wait('document.querySelector("#project-layer-editor").open && document.querySelector("#zoom-label").textContent==='+JSON.stringify(expectedZoom));
 });

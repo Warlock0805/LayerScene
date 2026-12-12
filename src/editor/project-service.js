@@ -246,7 +246,9 @@ export class ProjectService {
     if(restore&&p.pages.some(page=>page.id===input.pageId))throw new ProjectError('页面已存在，无法覆盖',409);
     if(!restore){
       if(p.pages.length<=1)throw new ProjectError('工程至少保留一个页面，请先新建页面');
-      const blocker=pageDeletionBlocker(p,input.pageId);if(blocker)throw new ProjectError('此页面'+blocker,409);
+      const blocker=await pageDeletionBlocker(this,p,input.pageId);
+      if(blocker)throw new ProjectError('此页面'+blocker.reason,409);
+      if(this.current(id)!==p||p.revision!==input.revision)throw new ProjectError('工程已更新，请重新核对页面后操作',409);
     }
     this.history.record(p);
     let page;
@@ -551,7 +553,7 @@ export class ProjectService {
   }
   async undo(id) { return this.restoreEdit(id,'undo'); }
   async redo(id) { return this.restoreEdit(id,'redo'); }
-  async restoreEdit(id,direction,checkingNodeDeletion=false) {
+  async restoreEdit(id,direction,checkingDeletion=false) {
     // 资源状态保存或回滚结束后，再读取当前工程和历史。
     while(this.historyBarriers.has(id))await this.historyBarriers.get(id).catch(()=>{});
     const before=this.current(id),next=this.history.entries.get(id)?.[direction==='undo'?'past':'future'].at(-1);
@@ -561,9 +563,11 @@ export class ProjectService {
         const ids=saved.filter(nodeId=>!page.deletedImageVersionNodes?.includes(nodeId));
         return ids.length?[{page,ids}]:[];
       });
+      const deletingPages=before.pages.some(page=>!next.pages.some(item=>item.id===page.id));
+      if((deletingPages||removals.length)&&!checkingDeletion)
+        return this.candidateOperation(id,()=>this.restoreEdit(id,direction,true));
+      const revision=before.revision;
       if(removals.length){
-        if(!checkingNodeDeletion)return this.candidateOperation(id,()=>this.restoreEdit(id,direction,true));
-        const revision=before.revision;
         for(const {page,ids} of removals)for(const nodeId of ids){
           const reason=await imageVersionDeletionBlocker(this,before,page,nodeId,{removing:ids});
           if(reason)throw new ProjectError(reason,409);
@@ -571,13 +575,14 @@ export class ProjectService {
         if(this.current(id)!==before||before.revision!==revision)
           throw new ProjectError('工程已变化，请重新核对要删除的节点。',409);
       }
-      const visualDetailSources=new Set((before.pageOperations??[]).filter(record=>record.kind==='fork-visual-detail').map(record=>record.input.pageId));
       for(const page of before.pages){
         const nextPage=next.pages.find(p=>p.id===page.id);
         if(nextPage&&(page.width!==nextPage.width||page.height!==nextPage.height))this.validateCanvasSize(before,page,nextPage);
-        if((!page.visualDetailBranch&&!visualDetailSources.has(page.id))||next.pages.some(p=>p.id===page.id))continue;
-        const blocker=pageDeletionBlocker(before,page.id);
-        if(blocker)throw new ProjectError('此页面'+blocker,409);
+        if(nextPage)continue;
+        const blocker=await pageDeletionBlocker(this,before,page.id);
+        if(this.current(id)!==before||before.revision!==revision)
+          throw new ProjectError('工程已更新，请重新核对页面后操作',409);
+        if(blocker)throw new ProjectError('此页面'+blocker.reason,409);
         if(page.visualDetailBranch&&!next.deletedPages?.some(record=>record.page.id===page.id)){
           const visual=visualPageState(before,page.id);
           if(visual.attempts.length||visual.requests.length||visual.candidates.length||visual.selection)throw new ProjectError('此独立局部修改页面已有任务或视觉稿，请通过页面删除入口保留可恢复记录',409);

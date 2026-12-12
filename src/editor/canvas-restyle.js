@@ -59,7 +59,7 @@ async function readRegisteredRestyle(service,id){
  catch(error){if(error.code==='ENOENT')return null;throw error;}
 }
 
-export async function hasPendingCanvasRestyle(service,project,pageId,versionIds){
+export async function pendingCanvasRestyle(service,project,pageId,versionIds){
  const files=await readdir(requestDirectory(service)).catch(error=>{
   if(error.code!=='ENOENT')throw error;
   return [];
@@ -71,19 +71,19 @@ export async function hasPendingCanvasRestyle(service,project,pageId,versionIds)
    throw error;
   });
   if(request?.projectId!==project.id||request.pageId!==pageId||request.delivery!=='page'||
-   ![request.sourceVersionId,request.requestedSourceVersionId].some(id=>versionIds.has(id)))continue;
+   versionIds&&![request.sourceVersionId,request.requestedSourceVersionId].some(id=>versionIds.has(id)))continue;
   const member=await readRestyleJob(service,request.manifestPath).then(job=>jobMember(service,job,request.stem)).catch(()=>null);
-  if(!member)return true;
+  if(!member)return request;
   const {job,item}=member;
-  if(job.calls.some(call=>call?.item_id===request.stem&&call.version===request.requirementVersion&&call.status==='submitted'))return true;
+  if(job.calls.some(call=>call?.item_id===request.stem&&call.version===request.requirementVersion&&call.status==='submitted'))return request;
   if(item.requirement_version!==request.requirementVersion||['rejected','blocked'].includes(item.status))continue;
-  if(item.status!=='accepted')return true;
+  if(item.status!=='accepted')return request;
   const summary=project.visualDrafts?.canvasRestyleRequests?.find(item=>item.id===request.requestId);
   const synced=summary?.status==='accepted'&&project.visualDrafts.candidates?.some(candidate=>
    candidate.id===restyleId([request.requestId,item.active_call])&&candidate.sha256===item.output?.sha256&&candidate.skillStatus==='accepted');
-  if(!synced)return true;
+  if(!synced)return request;
  }
- return false;
+ return null;
 }
 
 async function imageEvidence(service,path,root){

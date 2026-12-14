@@ -115,7 +115,14 @@ test('面板在后继准备保存失败冷重开后可补存同批准并投递�
  assert.equal(after.componentGeneration.tasks.length,2);assert.equal(after.componentGeneration.successorApprovals.length,1);assert.equal(registered.requestId,next.requestId);assert.equal(registered.imageCoordinationId,next.imageCoordinationId);assert.equal(registered.approval.id,approval.id);assert.equal(registered.preparation.state,'registered');assert.equal(registered.attempt,undefined);assert.equal(f.envelopes.filter(e=>e.requestId===approval.requestId).length,1);assert.deepEqual(after.componentGeneration.tasks[0],before.componentGeneration.tasks[0]);assert.deepEqual(after.componentImageCoordination.images[0],before.componentImageCoordination.images[0]);
  await page.click('#generation-back');assert.equal(page.$('#workflow-panel').hidden,true);page.dispose();
  const unknown=await f.call(`/api/component-codex/callback/${approval.requestId}`,{requestId:approval.requestId,targetThreadId:envelope.targetThreadId,status:'unknown',error:'受控原已投递请求响应未知'},{authorization:'Bearer '+envelope.callback.token});assert.equal(unknown.status,200);
- await f.restart();const unknownBefore=(await f.call(f.base)).value,reopened=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>reopened.dispose());if(!reopened.$('#project-onboarding').hidden)await reopened.click('#project-onboarding-later');await reopened.click('#generation-button');assert.equal(reopened.$(selector),null);assert.match(reopened.$('#generation-wait-note').textContent,/任务中心/);assert.equal(f.envelopes.filter(e=>e.requestId===approval.requestId).length,1);assert.deepEqual((await f.call(f.base)).value.componentGeneration.tasks,unknownBefore.componentGeneration.tasks);await reopened.click('#generation-back');assert.equal(reopened.$('#workflow-panel').hidden,true);
+ await f.restart();const unknownBefore=(await f.call(f.base)).value,reopened=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>reopened.dispose());if(!reopened.$('#project-onboarding').hidden)await reopened.click('#project-onboarding-later');await reopened.click('#generation-button');assert.equal(reopened.$(selector),null);
+ assert.deepEqual((await f.call(f.base)).value.componentGeneration.tasks,unknownBefore.componentGeneration.tasks);
+ const check='#generation-original-'+next.id+'-check';
+ assert.equal(reopened.$(check).textContent,'核对原请求');await reopened.click(check);
+ assert.match(reopened.$(check).parentElement.querySelector('p').textContent,/受控原已投递请求响应未知/);
+ const checked=(await f.call(f.base)).value.componentGeneration.tasks.find(task=>task.id===next.id);
+ assert.equal(checked.requestId,approval.requestId);assert.equal(checked.requestStatus,'unknown');assert.equal(checked.recovery.nextAction,'verify_original_call');assert.equal(checked.recovery.remainingCalls,3);assert.equal(checked.recovery.canContinue,false);
+ assert.equal(f.envelopes.filter(e=>e.requestId===approval.requestId).length,1);await reopened.click('#generation-back');assert.equal(reopened.$('#workflow-panel').hidden,true);
 });
 
 test('后继初始桥认证只保存一份后中断，冷重开核对持久准备窗口后补存同一请求再投递',async t=>{

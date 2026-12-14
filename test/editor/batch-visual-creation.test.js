@@ -779,15 +779,23 @@ test('批量生图一次确认后自动核验各源图，沿原批次提交各�
  await openImageImportBatch(page,f.batchId);await page.click('#batch-import-generate-'+f.batchId);await page.click('#batch-visual-generate');
  const draft=(await f.call(f.base+'/pending-drafts')).drafts[0];
  assert.equal(draft.stage,'preparing');assert.match(page.$('#workflow-preflight').querySelector('p').textContent,/检查通过后会自动提交/);
- for(let i=0;i<2;i++){
+ const project=await f.call(f.base),review=(await f.call(f.base+'/batch-visual')).batches[0].reviews.at(-1);
+ const sources=review.members.map(m=>project.referencePlanning.references.find(r=>r.id===m.source.referenceId).path);
+ assert.equal(sources.length,2);
+ // 当前聊天尚未核验安装文件。通过后，两张原图在同一组读取。
+ for(const [i,expected] of [[],sources].entries()){
   const probe=await page.waitFor(()=>f.envelopes[i],'准备原批次对应页面');
-  assert.equal(probe.context.kind,'host-diagnostic');assert.equal(probe.diagnostic.images.length,1);
-  opened.push(probe.diagnostic.images[0]);
+  assert.equal(probe.context.kind,'host-diagnostic');
+  assert.ok(probe.diagnostic.files.length>0);
+  assert.deepEqual([...probe.diagnostic.images].sort(),[...expected].sort());
+  assert.equal((await f.call(f.base)).visualDrafts.attempts.length,0);
+  opened.push(...probe.diagnostic.images);
   const {operationId,digest}=probe.diagnostic;
   await f.call(new URL(probe.callback.url).pathname,{operationId,digest},{authorization:`Bearer ${probe.callback.token}`});
  }
  await page.waitFor(()=>f.envelopes.length===4,'只有核验通过后才发送两张图');
  assert.equal(new Set(opened).size,2);
+ assert.deepEqual(f.envelopes.slice(2).map(e=>[e.requestId,e.context.approval.id]),review.members.map(m=>[m.requestId,m.approvalId]));
  assert.equal(new Set(f.envelopes.slice(2).map(e=>e.context.pageId)).size,2);
  assert.ok(f.envelopes.slice(2).every(e=>e.context.approval.maxCalls===5&&e.context.approval.autoRepair));
  await page.poll();

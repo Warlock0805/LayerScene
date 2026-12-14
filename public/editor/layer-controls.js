@@ -289,7 +289,7 @@ export function createLayerCanvas({viewport,area,stage,zoomLabel,zoomIn,zoomOut,
     });
   };
   const additive=e=>e.shiftKey||e.ctrlKey||e.metaKey||controls.multi;
-  function bind(node,layer){
+  function bind(node,layer,expectedRevision){
     if(!capture)listen(node);
     node.onclick=event=>{
       event.stopPropagation?.();
@@ -322,7 +322,7 @@ export function createLayerCanvas({viewport,area,stage,zoomLabel,zoomIn,zoomOut,
       track(element,event,move,cancel=>{
         if(cancel)move(0,0);
         dragState(false);
-        if(dx||dy)commit({target,members,dx,dy,reset:()=>move(0,0)});
+        if(dx||dy)commit({target,members,expectedRevision,dx,dy,reset:()=>move(0,0)});
       });
     };
   }
@@ -364,7 +364,7 @@ export function createLayerImagePicker({prefix,trigger,onLocal,onVersion,onClose
  dialog.onkeydown=event=>event.stopPropagation();
  assetSelect.onchange=()=>renderVersions();
  versionSelect.onchange=renderPreview;
- let selection,assets,busy=false,targets=[];
+ let selection,assets,retryPng,busy=false,targets=[];
 
  function showScope(project,layer){
   targets=[];
@@ -406,19 +406,25 @@ export function createLayerImagePicker({prefix,trigger,onLocal,onVersion,onClose
    .filter(component=>component.versions.length);
  }
 
- function open(project,pageId,layer,digest){
+ function open(project,pageId,layer,digest,retry){
   assets=projectAssets(project,pageId);
   showScope(project,layer);
   selection={projectId:project.id,expectedRevision:project.revision,pageId,instanceId:layer.id};
-  const matched=assets.find(component=>component.id===layer.componentId)??
+  retryPng=retry?.png;
+  const matched=retry?.versionId?assets.find(component=>component.versions.some(v=>v.id===retry.versionId)):assets.find(component=>component.id===layer.componentId)??
    assets.find(component=>component.versions.some(version=>version.sha256&&version.sha256===digest));
   assetSelect.replaceChildren(...assets.map(component=>Object.assign(make('option',null,component.name),{value:component.id})));
-  assetSelect.value=matched?.id??assets[0]?.id??'';
-  assetLabel.hidden=versionLabel.hidden=!assets.length;
+  assetSelect.value=matched?.id??(retry?.versionId?'':assets[0]?.id??'');
+  assetLabel.hidden=versionLabel.hidden=!!retryPng||!assets.length;
   status.textContent=assets.length?'':'工程里暂无可选素材，可选择本地 PNG。';
-  renderVersions(digest,layer.versionId);
+  apply.textContent=retryPng?'使用所选 PNG':'使用所选版本';
+  if(retryPng){
+   apply.disabled=preview.hidden=false;
+   preview.src='data:image/png;base64,'+retryPng;
+  }else renderVersions(digest,retry?.versionId??layer.versionId);
+  if(retry)status.textContent=retry.versionId&&!matched?'所选版本已移除，请重新选择。':'请核对最新图层和替换图片，重新选择需要同步的实例。';
   dialog.showModal();
-  (assets.length?assetSelect:local).focus();
+  (retryPng?cancel:assets.length?assetSelect:local).focus();
  }
 
  function renderVersions(digest,versionId){
@@ -439,18 +445,18 @@ export function createLayerImagePicker({prefix,trigger,onLocal,onVersion,onClose
  }
 
  function close(){
-  dialog.close();selection=assets=undefined;targets=[];trigger.focus();onClose?.();
+  dialog.close();selection=assets=retryPng=undefined;targets=[];preview.removeAttribute?.('src');trigger.focus();onClose?.();
  }
 
  async function confirmChoice(){
-  if(busy||!selection||!versionSelect.value)return;
+  if(busy||!selection||!retryPng&&!versionSelect.value)return;
   const target=chosenTarget();
   const controls=[assetSelect,versionSelect,apply,cancel,local,...targets.map(item=>item.input).filter(input=>!input.disabled)];
   busy=true;
   for(const control of controls)control.disabled=true;
   status.textContent='正在读取所选素材…';
   try{
-   await onVersion(target,versionSelect.value);
+   await onVersion(target,versionSelect.value,retryPng);
    close();
   }catch(error){status.textContent='更换失败：'+error.message;}
   finally{

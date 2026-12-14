@@ -41,6 +41,7 @@ export function pendingDeletionTask(project,pageId,versions){
  const matches=versions?record=>usesVersion(record,versions):undefined;
  const work=pendingResourceWork(project,undefined,{includePendingReturns:true,matches})
   .find(item=>versions||item.pageId===pageId||item.pageIds?.includes(pageId));
+ if(work?.kind==='批量界面设计')return {reason:'有批量界面设计任务（'+work.reason+'），请先处理原请求 '+work.requestId,target:{requestId:work.requestId}};
  if(work)return {reason:'有进行中或待核对的任务（'+work.kind+' · '+work.reason+'）'+(work.requestId?'，请先处理原请求 '+work.requestId:'')};
  return null;
 }

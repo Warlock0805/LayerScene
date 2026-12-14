@@ -124,7 +124,17 @@ test('提交时重新核对原主聊天、执行者、历史消息和索引可�
  history.prepare('INSERT INTO thread_turns(thread_id,turn_id,started_at) VALUES(?,?,?)').run('worker','a',Date.parse(stamp(2999)));
  history.prepare('INSERT INTO thread_items(thread_id,turn_id,item_type,item_json) VALUES(?,?,?,?)').run('worker','a','functionCallOutput',JSON.stringify({output:'<codex_delegation><source_thread_id>'+thread+'</source_thread_id><input>LAYERSCENE_VISUAL_EXECUTOR visual-old attempt\n原任务</input></codex_delegation>'}));
  await protectedBy(/历史记录/);
- history.exec('DELETE FROM thread_items;DELETE FROM thread_turns');
+ history.exec('UPDATE thread_turns SET started_at=NULL');
+ await protectedBy(/历史记录/);
+ history.exec('DELETE FROM thread_turns');
+ await protectedBy(/历史记录/);
+ history.exec('DELETE FROM thread_items');
+ const message=history.prepare('INSERT INTO thread_items(thread_id,item_type,item_json) VALUES(?,?,?)');
+ message.run('worker','userMessage',JSON.stringify({content:[{type:'text',text:'LAYERSCENE_VISUAL_EXECUTOR visual-old attempt-two\n其他执行'}]}));
+ assert.ok((await call()).occupied[0].releaseKey);
+ message.run('worker','userMessage',JSON.stringify({content:[{type:'text',text:'LAYERSCENE_VISUAL_EXECUTOR visual-old attempt\r\n原执行'}]}));
+ await protectedBy(/历史记录/);
+ history.exec('DELETE FROM thread_items');
  history.prepare('INSERT INTO thread_turns(thread_id) VALUES(?)').run(thread);await protectedBy(/历史记录/);
  history.exec('DELETE FROM thread_turns');
  history.prepare('INSERT INTO thread_items(thread_id) VALUES(?)').run(thread);await protectedBy(/历史记录/);

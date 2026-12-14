@@ -1,6 +1,7 @@
 import {readFile,realpath,lstat,open} from 'node:fs/promises';
 import {join,isAbsolute,win32,dirname} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
+import {Worker} from 'node:worker_threads';
 import {createConnection} from 'node:net';
 import {isDeepStrictEqual} from 'node:util';
 import {wakeClaimExecution} from '../bridge/diagnostic-loader.js';
@@ -487,7 +488,7 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
   }catch{return null;}finally{state?.close();history?.close();}
  }
  // 缺失与读取失败需明确区分。仅访问本机原生索引，不推定原执行已结束。
- async function checkMissingVisualExecutor(targetThreadId,{marker,receivedAt,startedAt}){
+ async function checkMissingVisualExecutor(targetThreadId,{marker}){
   let state,history;
   try{
    state=await openIndex(join(codexHome,'state_5.sqlite'));
@@ -499,19 +500,16 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    if(history.prepare('SELECT 1 FROM thread_turns WHERE thread_id=? LIMIT 1').get(targetThreadId)||
       history.prepare('SELECT 1 FROM thread_items WHERE thread_id=? LIMIT 1').get(targetThreadId))
     return '原主聊天仍有历史记录，请核对原回合。';
-   // 子执行者索引可能已移除，按签收至实际开始的窄时间窗查原委派。历史正文只按线程、回合读取。
-   const turns=history.prepare(`SELECT thread_id,turn_id FROM thread_turns
-    WHERE started_at BETWEEN ? AND ? OR started_at BETWEEN ? AND ?`).all(
-     receivedAt-999,startedAt,Math.floor(receivedAt/1000),Math.floor(startedAt/1000));
-   const messages=history.prepare(`SELECT item_json FROM thread_items WHERE thread_id=? AND turn_id=?
-    AND item_type IN ('userMessage','functionCallOutput') AND instr(item_json,?)>0`);
-   for(const turn of turns)for(const row of messages.iterate(turn.thread_id,turn.turn_id,marker)){
-    const item=JSON.parse(row.item_json);
-    const delegation=typeof item.output==='string'&&item.output.match(/^<codex_delegation>\s*<source_thread_id>([^<]+)<\/source_thread_id>\s*<input>([\s\S]*)<\/input>\s*<\/codex_delegation>\s*$/);
-    const text=delegation&&delegation[1]===targetThreadId?delegation[2]:item.content?.find(part=>part.type==='text')?.text;
-    if(text?.startsWith(marker+'\n'))return '原执行者仍有历史记录，请核对原回合。';
-   }
-   return true;
+   // 子执行者的消息可能独立于回合索引留存。历史库较大，在工作线程核对正文。
+   const found=await new Promise((resolve,reject)=>{
+    const worker=new Worker(new URL('./visual-executor-history.js',import.meta.url),{
+     workerData:{path:join(codexHome,'thread_history_1.sqlite'),targetThreadId,marker}
+    });
+    worker.once('message',resolve);
+    worker.once('error',reject);
+    worker.once('exit',()=>reject(new Error('执行者历史核验中断')));
+   });
+   return found?'原执行者仍有历史记录，请核对原回合。':true;
   }catch{return '无法读取本机聊天或历史索引，请恢复原生记录核验。';}
   finally{state?.close();history?.close();}
  }

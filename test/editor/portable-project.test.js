@@ -225,7 +225,7 @@ test('返回工程列表尚未完成时导入入口明确等待，原文件可�
  assert.equal(input.disabled,false);input.files=[file];await input.onchange({target:input});await page.idle();assert.match(page.$('#notice').textContent,/恢复为独立副本/);assert.equal(page.$('#editor').hidden,false);await page.returnToProjects();assert.equal(page.$('#projects').children.length,2);
 });
 
-test('副本通过顶部保存撤销恢复并冷重开，页面导出保留原始PNG与独立文字布局',async t=>{
+test('副本通过顶部保存撤销重做并冷重开，页面导出保留原始PNG与独立文字布局',async t=>{
  const {service,p,png}=await fixture(t,{width:160,height:96}),archive=await service.backupProject(p.id),original=structuredClone(service.current(p.id));
  const {server,origin}=await startTestServer(()=>createEditorServer({root:service.root,service}));t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,previewPng:png.toString('base64')});t.after(()=>page.dispose());
@@ -233,16 +233,19 @@ test('副本通过顶部保存撤销恢复并冷重开，页面导出保留原�
  for(const id of ['save-button','export-button','conversation-button'])assert.equal(page.$('#'+id).disabled,true);
  await page.click('#backup-button');const input=page.$('#project-archive-file');input.files=[{text:async()=>JSON.stringify(archive)}];await input.onchange();await page.idle();
  const copy=(await service.list()).find(v=>v.id!==p.id),before=(await service.open(copy.id)).pages[0].instances.length;
+ await page.click('#canvas-edit-toggle');assert.ok(page.$('#project-layer-editor').open);
  assert.ok(history().every(b=>!b.disabled));await page.click('#add-text');assert.equal(service.current(copy.id).pages[0].instances.length,before+1);
- await history()[0].onclick();await page.idle();assert.match(page.$('#notice').textContent,/已撤销/);assert.equal(service.current(copy.id).pages[0].instances.length,before);
- await history()[1].onclick();await page.idle();assert.match(page.$('#notice').textContent,/已恢复/);assert.equal(service.current(copy.id).pages[0].instances.length,before+1);
- await page.click('#save-button');assert.equal(page.$('#save-state').textContent,'已保存');await page.returnToProjects();assert.ok(history().every(b=>b.disabled));
+ await page.click('#project-layer-undo');assert.match(page.$('#notice').textContent,/已撤销/);assert.equal(service.current(copy.id).pages[0].instances.length,before);
+ await page.click('#project-layer-redo');assert.match(page.$('#notice').textContent,/已重做/);assert.equal(service.current(copy.id).pages[0].instances.length,before+1);
+ await page.click('#save-button');assert.equal(page.$('#save-state').textContent,'已保存');
+ await page.click('#canvas-edit-return');assert.equal(page.$('#image-version-canvas').hidden,false);
+ await page.returnToProjects();assert.ok(history().every(b=>b.disabled));
  const cold=await openEditorPage({origin,projectId:copy.id,previewPng:png.toString('base64')});t.after(()=>cold.dispose());
  await cold.click('#export-button');await cold.click('#export-generate');assert.match(cold.$('#export-status').textContent,/导出已完成/);
  const links=cold.$('#export-files').querySelectorAll('a'),layoutLink=links.find(n=>n.download==='layout.json'),pngLink=links.find(n=>n.download===original.versions[0].id+'.png');
  const html=await(await fetch(origin)).text(),headers={'X-LayerScene-Token':html.match(/name="editor-token" content="([^"]+)"/)[1]};
  assert.ok(layoutLink);const layoutResponse=await fetch(origin+layoutLink.href,{headers});assert.equal(layoutResponse.status,200);const layout=await layoutResponse.json();
- assert.equal(layout.layers.filter(l=>l.type==='text').length,2);assert.ok(layout.layers.some(l=>l.type==='text'&&l.content==='领取'));
+ assert.deepEqual(layout.layers.filter(l=>l.type==='text').map(l=>l.content),['领取','文字']);
  const componentLink=pngLink??links.find(n=>n.download.endsWith('.png')&&n.download!=='preview.png');assert.ok(componentLink);const componentResponse=await fetch(origin+componentLink.href,{headers});assert.equal(componentResponse.status,200);assert.deepEqual(Buffer.from(await componentResponse.arrayBuffer()),png);
  await cold.click('#export-back');assert.equal(cold.$('#workflow-panel').hidden,true);assert.equal(cold.$('#editor').hidden,false);
  assert.deepEqual(service.current(p.id),original);assert.equal(service.current(copy.id).pages[0].instances.length,before+1);

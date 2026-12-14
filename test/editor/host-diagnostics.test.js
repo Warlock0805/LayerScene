@@ -211,13 +211,17 @@ test('候选圈选的宿主预检、只读准备和原业务提交使用同一�
  const candidate=(await f.call(f.base)).visualDrafts.candidates[0];
  assert.equal((await f.call(f.base+'/select-visual',{pageId,candidateId:candidate.id,review:comparisonReview(candidate),inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'明确采用受控原稿'})).httpStatus,200);
  const {style}=await f.call(f.base+'/save-style',{operationId:'preserve-wood-style',pageId,candidateId:candidate.id,name:'木质奖励',rules:{palette:'暖金与木棕',shape:'圆角厚边框',material:'木材磨砂'}});
- const stylePath=join(f.root,p.id,style.references[0].file);
  p=await f.call(f.base+'/references',{pageId,name:'当前界面旧截图.png',role:'structure',png:solidPng().toString('base64')});
  const old=p.referencePlanning.references.find(ref=>ref.name==='当前界面旧截图.png');
  p=await f.call(f.base+'/references',{name:'局部组件参考.png',role:'style',png:png.toString('base64')});
  const explicit=p.referencePlanning.references.find(ref=>ref.name==='局部组件参考.png');
  p=await f.call(f.base+'/visual-input',{...requirements,structureReferenceId:old.id,savedStyleId:style.id,detailTarget:{kind:'region',sourceCandidateId:candidate.id,description:'只改变中心按钮底板',region:{x:20,y:30,width:70,height:40}},referenceBindings:[{referenceId:explicit.id,purpose:'component',scope:'矩形内的按钮底板'}]});
  assert.equal(p.status,200,p.error);
+ const frozen=p.visualDrafts.input.savedStyle;
+ assert.equal(frozen.libraryDigest,style.digest);
+ assert.equal(frozen.references[0].sha256,style.references[0].sha256);
+ const stylePath=join(f.root,p.id,frozen.references[0].file);
+ assert.deepEqual(await readFile(stylePath),png);
  assert.equal(p.visualDrafts.input.structureReference,undefined);
  assert.equal(p.visualDrafts.input.detailTarget.source.sha256,candidate.sha256);
  assert.notEqual(candidate.sha256,old.sha256);
@@ -285,7 +289,10 @@ test('宿主投递没有响应时有界返回未知，迟到的投递回执不�
 
 test('原生证据核对没有响应时可结束检查，迟到证据不能恢复已停止的操作',async t=>{
  const f=await fixture(t,{ioTimeoutMs:25}),path=f.base+'/conversations/diagnostics';
- const first=await f.call(path,{confirmed:true,role:'editing'}),[envelope]=f.envelopes,probe=envelope.diagnostic,late=Promise.withResolvers();
+ const first=await f.call(path,{confirmed:true,role:'editing'});
+ assert.equal(first.httpStatus,200,first.error);
+ const envelope=await waitForEnvelope(f,0),probe=envelope.diagnostic,late=Promise.withResolvers();
+ assert.equal(probe.operationId,first.operation.operationId);
  f.proofs.set(probe.operationId,late.promise);
  assert.equal((await confirmProbe(f,envelope)).operation.state,'pending-native');
  assert.equal((await f.call(path+'/'+first.operation.operationId+'/cancel',{confirmed:true})).operation.state,'cancelled');

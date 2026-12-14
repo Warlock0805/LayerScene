@@ -1,0 +1,258 @@
+{
+  "observedAt": "2026-12-14T02:40:09.040Z",
+  "projectId": "65ad67b7-d634-4d51-950f-2f693d47a21e",
+  "batchId": "13321e46-a0cc-4eac-8132-7ac77b51190c",
+  "reviewId": "b36ebd3d-64b2-4063-b616-14515251de35",
+  "approvalTime": "2026-12-14T02:32:30.209Z",
+  "styleSha256": "5e53049e5991b87c238bdd3b4623c1385d009e105ecc862c27b34937d3611faa",
+  "checks": [
+    {
+      "operationId": "probe-0d432e7debc4ced39fd4021dd1e5e996cc0fa023b42a25de4fcc3548824e7b48",
+      "state": "verified",
+      "callbackReceived": true,
+      "images": [
+        "independent-01-map",
+        "common-style",
+        "independent-02-settings",
+        "independent-03-inventory",
+        "independent-04-ranking",
+        "independent-05-calendar",
+        "independent-06-dialogue",
+        "independent-07-results"
+      ]
+    },
+    {
+      "operationId": "probe-41d9adab38513824f732d0a115674be58c546b7f0fc8d04121f3a50547f6e7f7",
+      "state": "verified",
+      "callbackReceived": true,
+      "images": [
+        "independent-08-controls",
+        "independent-09-shop"
+      ]
+    }
+  ],
+  "stylePlan": {
+    "status": "ready",
+    "requestId": "batch-style-b36ebd3d-64b2-4063-b616-14515251de35",
+    "digest": "83cb3a8188ddcca12adab9906864a809c1ef01e587fe204a5e063c5dedb00c71"
+  },
+  "capacity": {
+    "limit": 2,
+    "available": 0,
+    "occupied": [
+      {
+        "kind": "planning",
+        "projectId": "eeaf8590-d057-4502-a359-3e51a5965b7c",
+        "id": "92753c78-c146-446e-b2cd-bd82bc6ddd55",
+        "state": "running"
+      },
+      {
+        "kind": "planning",
+        "projectId": "eeaf8590-d057-4502-a359-3e51a5965b7c",
+        "id": "visual-repair-1515ab19c08d7ecb1fc7b022844c5e885e1147892024d233",
+        "state": "running"
+      }
+    ]
+  },
+  "management": {
+    "id": "b36ebd3d-64b2-4063-b616-14515251de35",
+    "batchId": "13321e46-a0cc-4eac-8132-7ac77b51190c",
+    "createdAt": "2026-12-14T02:30:18.314Z",
+    "phase": "direct",
+    "quick": false,
+    "status": "scheduled",
+    "canCancel": true,
+    "canPause": true,
+    "recovery": {
+      "retry": 0,
+      "checks": 0,
+      "paused": false,
+      "queued": 0,
+      "continueQueue": true,
+      "issues": [],
+      "expiredRepairItemIds": []
+    },
+    "counts": {
+      "total": 9,
+      "active": 0,
+      "placed": 0,
+      "waiting": 9,
+      "results": 0,
+      "failed": 0
+    },
+    "plannedCount": 9,
+    "totalMaxCalls": 9,
+    "callsUsed": 0,
+    "reason": "共享执行名额已满。剩余图项在叠境等待，名额空出后自动继续派发。"
+  },
+  "historical": {
+    "projectUnchanged": true,
+    "priorTestRevision": 81,
+    "priorTestPausedAt": "2026-12-12T06:19:00.643Z",
+    "oldSubmissions": 0
+  },
+  "members": [
+    {
+      "itemId": "independent-01-map",
+      "pageId": "2142dcf5-8d18-4f36-803d-a514247408ce",
+      "sha256": "53b82d54441a1151b3e290d9d0aa368df6e2cf2e01b965d6be2d103a9febc6dc",
+      "requestId": "195502cf-9087-40c8-a520-84fee82ccfd9",
+      "approvalId": "96f618cf-b637-41f1-8228-f877d4ea719d",
+      "maxCalls": 1,
+      "localQueue": true,
+      "styleKind": "full_screen_base",
+      "basePageId": null,
+      "blockedReason": null,
+      "submittedAt": null,
+      "acceptedAt": null,
+      "receivedAt": null,
+      "attempts": 0,
+      "requests": 0,
+      "candidates": 0
+    },
+    {
+      "itemId": "independent-02-settings",
+      "pageId": "1d2eb5e9-56c2-46a8-87c8-e9b37361950d",
+      "sha256": "533067de64add202042f218bf012a093ddf3306b6b2a3a6964e1cfe28496f6a1",
+      "requestId": "c1af33a5-837f-41c5-bfa3-f0b11a335ae0",
+      "approvalId": "b7f618d2-9150-4be1-9d24-6ddc842a42e8",
+      "maxCalls": 1,
+      "localQueue": true,
+      "styleKind": "full_screen_base",
+      "basePageId": null,
+      "blockedReason": null,
+      "submittedAt": null,
+      "acceptedAt": null,
+      "receivedAt": null,
+      "attempts": 0,
+      "requests": 0,
+      "candidates": 0
+    },
+    {
+      "itemId": "independent-03-inventory",
+      "pageId": "40d9d389-b102-44ad-98cd-762e40aabc8d",
+      "sha256": "fe02f206f67cb60e6822a9ed8bf57007de4f0e53eaefe0bf841ca0856edc1b93",
+      "requestId": "aae27dc3-14dc-43b1-a028-22ff2d5a5ba3",
+      "approvalId": "e726c2a7-8513-44f5-8b63-df1defa8e92d",
+      "maxCalls": 1,
+      "localQueue": true,
+      "styleKind": "full_screen_base",
+      "basePageId": null,
+      "blockedReason": null,
+      "submittedAt": null,
+      "acceptedAt": null,
+      "receivedAt": null,
+      "attempts": 0,
+      "requests": 0,
+      "candidates": 0
+    },
+    {
+      "itemId": "independent-04-ranking",
+      "pageId": "f0b895a6-ed3d-4d16-bfcc-27d283c07a03",
+      "sha256": "8af64e1fca4a2a1106b1c3b8383b73fef20fd5345413c4c82c127a68c45e5b28",
+      "requestId": "01c02f53-b9d4-4931-a699-637b9411fb0d",
+      "approvalId": "9ff49fea-366c-4a1f-82c8-aed68d4830e8",
+      "maxCalls": 1,
+      "localQueue": true,
+      "styleKind": "full_screen_base",
+      "basePageId": null,
+      "blockedReason": null,
+      "submittedAt": null,
+      "acceptedAt": null,
+      "receivedAt": null,
+      "attempts": 0,
+      "requests": 0,
+      "candidates": 0
+    },
+    {
+      "itemId": "independent-05-calendar",
+      "pageId": "807cde69-c198-4add-a512-47119de8c790",
+      "sha256": "7e9715b92fb313534e0bc1e7280bfb7147019f351822c094627bc4023f8338b4",
+      "requestId": "2a229d74-4758-4fb4-890b-f136a7b313f4",
+      "approvalId": "bb14a072-a1a6-40d7-b9df-11ff679f1044",
+      "maxCalls": 1,
+      "localQueue": true,
+      "styleKind": "full_screen_base",
+      "basePageId": null,
+      "blockedReason": null,
+      "submittedAt": null,
+      "acceptedAt": null,
+      "receivedAt": null,
+      "attempts": 0,
+      "requests": 0,
+      "candidates": 0
+    },
+    {
+      "itemId": "independent-06-dialogue",
+      "pageId": "0cd9b4e1-4d06-459a-965d-51f330175a8c",
+      "sha256": "ae70667d40c11795aacf5d8642155b9e87ee05a53499b0e6f4f7ebc611687a31",
+      "requestId": "a5da6332-3cfb-4e00-b447-c3ef78f1288d",
+      "approvalId": "0a52dcc4-82be-4ca1-8b88-82fc4243c528",
+      "maxCalls": 1,
+      "localQueue": true,
+      "styleKind": "full_screen_base",
+      "basePageId": null,
+      "blockedReason": null,
+      "submittedAt": null,
+      "acceptedAt": null,
+      "receivedAt": null,
+      "attempts": 0,
+      "requests": 0,
+      "candidates": 0
+    },
+    {
+      "itemId": "independent-07-results",
+      "pageId": "0af00837-59b0-4882-8aab-7c3b3161f920",
+      "sha256": "2acee7e0b229e01795782ae25067b9463758565b59b6bc755d3414daec5d2fd5",
+      "requestId": "650f35a4-e038-4751-86c6-458e00335aa6",
+      "approvalId": "b03cbaf0-169e-4ab1-a987-5b0b9f81dbcc",
+      "maxCalls": 1,
+      "localQueue": true,
+      "styleKind": "full_screen_base",
+      "basePageId": null,
+      "blockedReason": null,
+      "submittedAt": null,
+      "acceptedAt": null,
+      "receivedAt": null,
+      "attempts": 0,
+      "requests": 0,
+      "candidates": 0
+    },
+    {
+      "itemId": "independent-08-controls",
+      "pageId": "7118ec79-0c8d-46b5-b507-55cff8a94d32",
+      "sha256": "71460b7a7c69b16aa6bed18aba6c72ce95afb41ef70a1f871c7e0ec73da96669",
+      "requestId": "bc7cda91-f57d-4983-b285-973b61743be7",
+      "approvalId": "db9b377a-ae28-4f2a-a1d3-7affeb3e422c",
+      "maxCalls": 1,
+      "localQueue": true,
+      "styleKind": "full_screen_base",
+      "basePageId": null,
+      "blockedReason": null,
+      "submittedAt": null,
+      "acceptedAt": null,
+      "receivedAt": null,
+      "attempts": 0,
+      "requests": 0,
+      "candidates": 0
+    },
+    {
+      "itemId": "independent-09-shop",
+      "pageId": "109dda21-f4b2-4c6e-ac92-4ad01e927fa4",
+      "sha256": "17e3be477c34a9cabca9a66aaaf483aaf341ab26da15b86a468588b65b87207f",
+      "requestId": "c7c85a57-4a25-4b13-a719-7fb153b2ba14",
+      "approvalId": "c128db58-0842-4ebd-a55d-ef0f5a74aec2",
+      "maxCalls": 1,
+      "localQueue": true,
+      "styleKind": "full_screen_base",
+      "basePageId": null,
+      "blockedReason": null,
+      "submittedAt": null,
+      "acceptedAt": null,
+      "receivedAt": null,
+      "attempts": 0,
+      "requests": 0,
+      "candidates": 0
+    }
+  ]
+}

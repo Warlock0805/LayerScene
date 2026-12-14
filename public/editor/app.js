@@ -2356,6 +2356,11 @@ $('#export-layer').onclick=async event=>{
 
 $('#save-button').onclick=async()=>{
  if(pending||dragging||!project)return;
+ if(dialogueSync?.source===project){
+  const sync=dialogueSync;
+  await sync.result;
+  if(project!==sync.source||pending||dragging||$('#editor').hidden)return;
+ }
  const {id,revision}=project,restoration=restorationTarget(project),sequence=++saveSequence;
  const target=canvasEditing?currentPage().name+' · 工程分层 · ':'';
  let saved;
@@ -2780,7 +2785,27 @@ if(window.ResizeObserver){
  observer.observe(imageWorkspace);observer.observe(workflowPreview);
 }
 paintPreviewHeight(previewHeight);
+let dialogueSync=null;
+function syncDialogueRevision(source){
+ const sync={source};
+ dialogueSync=sync;
+ sync.result=rawApi('/api/projects/'+source.id).then(latest=>{
+  if(dialogueSync!==sync||project!==source||$('#editor').hidden||latest.id!==source.id||latest.revision<=source.revision)return;
+  // 分析任务独立写回。只同步对话修订，保留画布输入和其他窗口编辑的冲突检查。
+  if(latest.editorDirty!==false||!latest.projectDialogue||JSON.stringify(latest.projectDialogue)===JSON.stringify(source.projectDialogue))return;
+  const content=({revision,editorDirty,warnings,projectDialogue,instanceEditing,...rest})=>
+   JSON.stringify({...rest,instanceEditing:instanceEditing??{candidates:[],operations:[],requests:[]}});
+  if(content(latest)!==content(source))return;
+  source.projectDialogue=latest.projectDialogue;
+  source.revision=latest.revision;
+  source.editorDirty=false;
+  markDirty(false);
+ }).catch(error=>{
+  if(dialogueSync===sync&&project===source&&!$('#editor').hidden)notice(error.message,'error');
+ }).finally(()=>{if(dialogueSync===sync)dialogueSync=null;});
+}
 function closePanel(restore=true){
+  if(activePanelId==='project-dialogue'&&project)syncDialogueRevision(project);
   closeProjectAdaptation();
   closeCanvasVersions();
   closeProjectReuse();

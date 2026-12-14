@@ -1160,3 +1160,58 @@ test('两个独立网页在同一工程浏览不同界面，首页重开保留�
  await browser.evaluate('document.querySelector("#canvas-edit-toggle").click()');
  await browser.wait('document.querySelector("#project-layer-editor").open && document.querySelector("#zoom-label").textContent==='+JSON.stringify(expectedZoom));
 });
+
+test('工程菜单随长标题与按钮换行，图版和分层在窄屏与短视口均可滚动、打开工程对话并返回',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-menu-')),data=join(root,'projects'),service=new ProjectService(data);
+ const project=await service.create({name:'星港控制中心与角色档案管理界面 · 冬季活动主题',width:320,height:180});
+ const pageId=project.pages[0].id;
+ await service.renamePage(project.id,{pageId,name:'independent-navigation-and-selection-07 · 战绩与任务奖励结算'});
+ await service.importPng(project.id,{pageId,name:'图层',bytes:await readFile(new URL('../fixtures/panel.png',import.meta.url))});
+ await service.save(project.id);
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:data,service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){assert.fail('浏览工程无需派发任务');}}}}));
+ let browser;
+ t.after(async()=>{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ const {evaluate,call,wait}=browser;
+ const mouse=(type,options)=>call('Input.dispatchMouseEvent',{type,...options});
+ async function click(id,scope){
+  const point=await evaluate(`(()=>{
+   const el=document.getElementById('${id}'),rect=el.getBoundingClientRect();
+   const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+   const at=document.elementFromPoint(x,y);return {x,y,hit:el.contains(at)&&!el.disabled,at:at?.outerHTML.slice(0,180)};
+  })()`);
+  assert.ok(point.hit,scope+' · '+id+' 命中 '+JSON.stringify(point));
+  const event={x:point.x,y:point.y,button:'left',clickCount:1};
+  await mouse('mousePressed',event);await mouse('mouseReleased',event);
+ }
+ const menu='document.querySelector(".project-more-actions")';
+ for(const view of ['layers','versions']){
+  await call('Page.navigate',{url:origin+'/?'+new URLSearchParams({projectId:project.id,pageId,view})});
+  const ready=view==='layers'?'document.querySelector("#project-layer-editor")?.open':'document.querySelector("#image-version-canvas")?.hidden===false';
+  await wait(ready+' && document.querySelector("#project-dialogue-button").disabled===false');
+  for(const [width,height] of [[380,800],[320,480],[360,360],[680,420],[681,420],[1440,900]]){
+   const scope=view+' '+width+'×'+height;
+   await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+   await click('project-more-toggle',scope);
+   await wait('document.querySelector("#project-more").open');
+   const box=await evaluate(`(()=>{
+    const el=${menu},r=el.getBoundingClientRect();
+    return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,overflow:el.scrollWidth-el.clientWidth};
+   })()`);
+   assert.ok(box.left>=0&&box.right<=width&&box.top>=0&&box.bottom<=height&&box.overflow<=1,scope+' · 菜单边界 '+JSON.stringify(box));
+   const wheel=deltaY=>mouse('mouseWheel',{x:(box.left+box.right)/2,y:(box.top+box.bottom)/2,deltaX:0,deltaY});
+   await wheel(5000);
+   await wait(`${menu}.scrollTop+${menu}.clientHeight>=${menu}.scrollHeight-1`);
+   const last=view==='layers'?'home-button':'project-batch-attachment-open';
+   assert.ok(await evaluate(`(()=>{const r=document.getElementById('${last}').getBoundingClientRect();return r.top>=${box.top}&&r.bottom<=${box.bottom};})()`),scope+' · 底部入口可见');
+   await evaluate('document.getElementById("project-dialogue-button").scrollIntoView({block:"nearest"})');
+   await click('project-dialogue-button',scope);
+   await wait('!document.querySelector("#project-dialogue").hidden');
+   await evaluate('document.getElementById("project-dialogue-back").scrollIntoView({block:"nearest"})');
+   await click('project-dialogue-back',scope);
+   await wait('document.querySelector("#workflow-panel").hidden');
+   assert.equal(await evaluate('document.activeElement.id'),'project-more-toggle',scope);
+   assert.ok(await evaluate(ready),scope);
+  }
+ }
+});

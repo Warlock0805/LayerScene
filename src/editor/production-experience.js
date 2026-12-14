@@ -26,16 +26,33 @@ function frozenStyleEvidence(p,taskId){
  const equivalenceKeys=[`${kind}:${style.id}`,`rules:${digest(['palette','shape','material','effects'].map(key=>(style.rules[key]??'').trim().replace(/\s+/g,' ').toLowerCase()))}`];
  if(kind==='saved'){
   equivalenceKeys.push(`source-image:${style.source.sourceSha256}`);
-  for(let origin=style.importedFrom;origin;origin=origin.upstream){if(!text(origin.projectId)||!text(origin.styleId)||!sha(origin.styleDigest))return null;equivalenceKeys.push(`saved:${origin.styleId}`);}
-  for(const reference of style.references)if(text(reference.source?.savedStyleId))equivalenceKeys.push(`saved:${reference.source.savedStyleId}`);
+  if(style.legacy){
+   if(!text(style.legacy.projectId)||!text(style.legacy.styleId)||!sha(style.legacy.styleDigest))return null;
+   const originKey=`legacy:${style.legacy.projectId}:${style.legacy.styleId}`;
+   if(style.id===style.legacy.styleId)equivalenceKeys[0]=originKey;
+   else equivalenceKeys.push(originKey);
+  }
+  for(let origin=style.importedFrom;origin;origin=origin.upstream){if(!text(origin.projectId)||!text(origin.styleId)||!sha(origin.styleDigest))return null;equivalenceKeys.push(`saved:${origin.styleId}`,`legacy:${origin.projectId}:${origin.styleId}`);}
+  for(const {source} of style.references)if(text(source?.savedStyleId)){
+   equivalenceKeys.push(`saved:${source.savedStyleId}`);
+   if(text(source.projectId))equivalenceKeys.push(`legacy:${source.projectId}:${source.savedStyleId}`);
+  }
  }else{equivalenceKeys.push(`formal-page:${style.page.id}`);for(const reference of style.references)if(reference.role!=='style')equivalenceKeys.push(`source-image:${reference.sha256}`);}
- return {kind,styleId:style.id,styleDigest:style.digest,source:copy(kind==='saved'?style.source:{pageId:style.page.id,pageDigest:style.pageDigest,batchId:style.batchId}),importedFrom:copy(style.importedFrom??null),rules:copy(style.rules),references:style.references.map(r=>({sha256:r.sha256,source:copy(r.source??null)})),equivalenceKeys};
+ return {kind,styleId:style.id,styleDigest:style.digest,source:copy(kind==='saved'?style.source:{pageId:style.page.id,pageDigest:style.pageDigest,batchId:style.batchId}),importedFrom:copy(style.importedFrom??null),rules:copy(style.rules),references:style.references.map(r=>({id:r.id,sha256:r.sha256,source:copy(r.source??null)})),equivalenceKeys};
 }
 
 function distinctStyleFamilies(evidence){
+ // 旧工程标识与全局标识不同。用冻结的原参考 ID 和摘要核对继承关系，附加参考不充当源图。
+ const originals=new Set();
+ for(const style of evidence)if(style.kind==='saved'&&text(style.source?.archivedIn?.projectId)){
+  const original=style.references?.find(ref=>text(ref.id)&&ref.sha256===style.source.sourceSha256);
+  if(original)originals.add(`${style.source.archivedIn.projectId}:${original.id}:${original.sha256}`);
+ }
  const families=[];
  for(const style of evidence){
   const keys=new Set(style.equivalenceKeys);
+  for(const ref of style.references??[])if(text(ref.source?.savedStyleId)&&originals.has(`${ref.source.projectId}:${ref.source.referenceId}:${ref.sha256}`))
+   keys.add(`source-image:${ref.sha256}`);
   for(let index=families.length-1;index>=0;index--)if([...families[index]].some(key=>keys.has(key))){for(const key of families[index])keys.add(key);families.splice(index,1);}
   families.push(keys);
  }

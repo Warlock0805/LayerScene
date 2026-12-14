@@ -84,6 +84,7 @@ import {createBatchWorkbenchLayout} from './batch-workbench-layout.js';
 import {createBatchWorkbenchArtDelivery} from './batch-workbench-art-delivery.js';
 import {createBatchWorkbenchAdaptation} from './batch-workbench-adaptation.js';
 import {createBatchWorkbenchProgramDelivery} from './batch-workbench-program-delivery.js';
+import {reviewLayerLayout} from './layer-layout-review.js';
 import {createCanvasBatchExports} from './canvas-batch-export.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createBatchWorkbenchStyle} from './batch-workbench-style.js';
@@ -1437,6 +1438,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/image-version-compare.css']='image-version-compare.css';
       staticFiles['/image-version-canvas.css']='image-version-canvas.css';
       staticFiles['/image-version-layered.js']='image-version-layered.js';
+      staticFiles['/layer-layout-review.js']='layer-layout-review.js';
       staticFiles['/layer-organization.js']='layer-organization.js';
       staticFiles['/canvas-component-observation.js']='canvas-component-observation.js';
       staticFiles['/canvas-skill-results.js']='canvas-skill-results.js';
@@ -2010,6 +2012,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         }
         if(req.method==='POST')return send(200,await projectDelivery[action??'deliver'](id,body));
       }
+      const layoutReview=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/layer-layout-review\/(preview|apply)$/);
+      if(layoutReview&&req.method==='POST')return send(200,await reviewLayerLayout(service,planning,visual,layoutReview[1],layoutReview[2],body,layoutReview[3]));
       const comparisonStart=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-comparisons$/);
       if(comparisonStart&&req.method==='POST')return send(200,await imageComparisons.create(comparisonStart[1],comparisonStart[2],body));
       const imageVersionLayoutRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/layout$/);

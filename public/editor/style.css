@@ -553,6 +553,13 @@ body:has(#project-more[open]) #canvas-current-action:not([data-menu-action=""]){
 #page-rename-form{margin-top:8px}
 .layer-edit-sidebar{min-width:0;overflow:auto;padding:12px;background:#1b2130;border-left:1px solid #353d53}
 .layer-edit-heading{margin:0 0 8px;font-size:15px}
+#layer-layout-dialog{width:min(1100px,94vw);max-width:94vw;max-height:90vh;overflow:auto}
+#layer-layout-source,#layer-layout-revision{display:block;width:100%;margin:6px 0 12px}
+#layer-layout-images{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+#layer-layout-images figure{margin:0;min-width:0}
+#layer-layout-images img{width:100%;max-height:42vh;object-fit:contain;background:#141822}
+#layer-layout-images figcaption{margin-bottom:6px}
+#layer-layout-details{line-height:1.7;overflow-wrap:anywhere;padding-left:20px}
 .layer-add-actions{display:flex;flex-wrap:wrap;gap:6px}
 .layer-add-actions button{font-size:12px;padding:6px 8px}
 .layer-edit-list{display:grid;gap:5px;max-height:200px;overflow:auto;margin:8px 0}

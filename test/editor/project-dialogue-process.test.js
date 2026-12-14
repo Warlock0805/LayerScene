@@ -48,6 +48,7 @@ async function openDialogue(t,origin,projectId){
  const page=await openEditorPage({origin,projectId});
  t.after(()=>page.dispose());
  if(!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+ page.$('#project-more').open=true;
  assert.equal(page.$('#project-dialogue-button').disabled,false);
  await page.click('#project-dialogue-button');
  assert.equal(page.$('#project-dialogue').hidden,false);
@@ -168,9 +169,18 @@ async function startOriginal(f,operationId){
  return {active,response:await f.firstResponse};
 }
 
+async function enterLayerEditor(page){
+ assert.equal(page.$('#canvas-edit-toggle').hidden,false);
+ await page.click('#canvas-edit-toggle');
+ assert.equal(page.$('#project-layer-editor').open,true);
+ assert.equal(page.$('#save-button').hidden,false);
+ assert.equal(page.$('#save-button').disabled,false);
+}
+
 async function save(page){
  await page.click('#project-dialogue-back');
  assert.equal(page.$('#editor').hidden,false);
+ await enterLayerEditor(page);
  await page.click('#save-button');
  await page.waitFor(()=>page.$('#notice').textContent.includes('工程已保存'),'工程保存完成');
 }
@@ -496,6 +506,43 @@ for(const failUsageWrite of [false,true])test(failUsageWrite?
  assert.deepEqual(f.calls.map(call=>call.requestId),[active.id,limited.id,tasks[3].id].map(id=>f.project.id+'-'+id));
  assert.equal((await reopened.api('/api/subscription')).analysis.ready,true);
  assert.deepEqual(JSON.parse(await readFile(f.journal,'utf8')).accounts[0].pending.map(item=>item.requestId),[original.id]);
+});
+
+test('工程对话按 Escape 返回后可立即保存，其他窗口的编辑仍需核对',{timeout:60000},async t=>{
+ const f=await fixture(t);
+ const page=await openDialogue(t,f.first.origin,f.project.id);
+ await submit(page,firstText);
+ const [active]=await waitForTasks(f,f.first,tasks=>tasks[0]?.status==='running'&&f.calls.length===1);
+ const reading=page.delayNextProjectRead();
+ await page.key('Escape');
+ assert.equal(page.$('#project-dialogue').hidden,true);
+ await enterLayerEditor(page);
+ const saving=page.click('#save-button');
+ await reading.arrived;
+ reading.release();
+ await saving;
+ assert.match(page.$('#notice').textContent,/工程已保存/);
+
+ page.$('#project-more').open=true;
+ await page.click('#project-dialogue-button');
+ await submit(page,waitingText);
+ const tasks=await waitForTasks(f,f.first,tasks=>tasks[1]?.status==='queued');
+ const other=await f.first.api(f.base+'/text',{pageId:f.project.pages[0].id,name:'提示',content:'其他窗口输入'});
+ await page.click('#project-dialogue-back');
+ assert.equal(page.$('#save-button').hidden,false);
+ await page.click('#save-button');
+ assert.equal(page.$('#project-conflict').open,true);
+ assert.match(page.$('#notice').textContent,/工程修订冲突/);
+ assert.equal((await f.first.api(f.base)).editorDirty,true);
+ await page.click('#project-conflict-review');
+ await page.click('#save-button');
+ assert.match(page.$('#notice').textContent,/工程已保存/);
+ const saved=JSON.parse(await readFile(f.projectFile,'utf8'));
+ assert.deepEqual(saved.pages,other.pages);
+ assert.equal(saved.projectDialogue.tasks[0].id,active.id);
+ assert.deepEqual(saved.projectDialogue,other.projectDialogue);
+ assert.deepEqual((await f.first.api(f.path)).tasks,tasks);
+ assert.equal(f.calls.length,1);
 });
 
 test('在途分析中断后可明确发起新分析，保留原未知用量和同目标等待任务',{timeout:60000},async t=>{

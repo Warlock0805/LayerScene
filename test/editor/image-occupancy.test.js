@@ -142,6 +142,30 @@ test('提交时重新核对原主聊天、执行者、历史消息和索引可�
  assert.equal((await call()).releases.length,0);
 });
 
+test('并发查看同一占用时共享正在读取的历史，确认时独立核验',{timeout:30000},async t=>{
+ const {start,call,close}=await fixture(t);
+ const body=submission((await call()).occupied[0]);
+ await close();
+ const entered=Promise.withResolvers(),finish=Promise.withResolvers();
+ let reading=false;
+ const editor=await start({async checkMissingVisualExecutor(){
+  if(reading)return '历史索引正在读取，暂时无法独立核验。';
+  reading=true;entered.resolve();
+  await finish.promise;
+  reading=false;return true;
+ }});
+ const first=editor.call();
+ await entered.promise;
+ const others=Array.from({length:4},()=>editor.call());
+ const confirmation=await editor.call('occupancy',body);
+ finish.resolve();
+ assert.equal(confirmation.httpStatus,409);
+ for(const view of await Promise.all([first,...others])){
+  assert.equal(view.occupied[0].releaseKey,body.releaseKey,view.occupied[0].reason);
+  assert.equal(view.available,1);
+ }
+});
+
 test('原执行或回执发生变化使旧确认失效，待存回执不会释放并发',async t=>{
  const {call,record,save}=await fixture(t),body=submission((await call()).occupied[0]);
  record.execution.executorId='/root/different';await save();

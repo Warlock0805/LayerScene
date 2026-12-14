@@ -58,17 +58,31 @@ function inspectVisual(project,r,routed){
  return {key,releaseKey:createHash('sha256').update(JSON.stringify([key,r.revision,w.expiresAt])).digest('hex')};
 }
 
-async function describeVisual(service,project,r,routed){
+// 只共享查看期间正在执行的历史查询。解除确认始终单独核验。
+const inspections=new WeakMap();
+async function describeVisual(service,project,r,routed,viewLimit){
  const check=inspectVisual(project,r,routed);
  if(!check.releaseKey)return check;
+ const inspect=()=>service.checkMissingVisualExecutor?.(r.targetThreadId,{receivedAt:Date.parse(r.responseWait.handoffReceived.receivedAt),
+  startedAt:Date.parse(r.execution.startedAt),marker:'LAYERSCENE_VISUAL_EXECUTOR '+r.requestId+' '+r.context.attemptId});
  let reason;
- try{reason=await service.checkMissingVisualExecutor?.(r.targetThreadId,{receivedAt:Date.parse(r.responseWait.handoffReceived.receivedAt),
-  startedAt:Date.parse(r.execution.startedAt),marker:'LAYERSCENE_VISUAL_EXECUTOR '+r.requestId+' '+r.context.attemptId});}catch{return {reason:'无法核验本机原生记录，保留占用。'};}
+ try{
+  if(!viewLimit)reason=await inspect();
+  else{
+   const active=inspections.get(service)??new Map();
+   inspections.set(service,active);
+   if(!active.has(check.releaseKey)){
+    if(active.size>=viewLimit)return {reason:'正在核对其他执行的历史，请稍后刷新名额。'};
+    active.set(check.releaseKey,Promise.resolve().then(inspect).finally(()=>active.delete(check.releaseKey)));
+   }
+   reason=await active.get(check.releaseKey);
+  }
+ }catch{return {reason:'无法核验本机原生记录，保留占用。'};}
  if(reason!==true)return {reason:reason||'暂时无法核验原生聊天和执行记录。'};
  return {releaseKey:check.releaseKey,reason:'回执超时已超过 24 小时，原主聊天、执行者及聊天历史均缺失，无法确认执行已结束。'};
 }
 
-async function describeSlot(service,slot,snapshot){
+async function describeSlot(service,slot,snapshot,viewLimit){
  const {projectById,planning,routedVisuals}=snapshot;
  const project=projectById.get(slot.projectId);
  const record=slot.kind==='planning'?planning.get(slot.id):null;
@@ -77,7 +91,7 @@ async function describeSlot(service,slot,snapshot){
  const attempt=slot.kind==='visual'?project?.visualDrafts?.attempts.find(v=>v.id===slot.id):null;
  const pageId=record?.context.pageId??task?.pageId??image?.pageId??attempt?.context?.pageId;
  const startedAt=record?.execution.startedAt??task?.request?.execution?.startedAt??image?.owner?.startedAt??attempt?.startedAt??attempt?.dispatchedAt??null;
- const info=record?.context.kind==='visual-draft'?await describeVisual(service,project,record,routedVisuals.get(slot.id)):
+ const info=record?.context.kind==='visual-draft'?await describeVisual(service,project,record,routedVisuals.get(slot.id),viewLimit):
   {reason:slot.state==='running'?'原执行已开始，等待回执。':'已预留执行名额，原请求仍待核对。'};
  const requestId=record?.requestId??task?.requestId??attempt?.requestId??image?.owner?.handoff?.requestId??
   (image?.members?.length===1?image.members[0].requestId:null);
@@ -89,7 +103,10 @@ async function describeSlot(service,slot,snapshot){
 export async function describeOccupancy(service,viewerId,snapshot){
  if(!snapshot.projectById.has(viewerId))throw new ProjectError('请先选择查看名额的工程。',404);
  const {limit,available,occupied}=snapshot;
- return {limit,available,occupied:await Promise.all(occupied.map(slot=>describeSlot(service,slot,snapshot))),
+ const details=[];
+ for(let i=0;i<occupied.length;i+=limit)
+  details.push(...await Promise.all(occupied.slice(i,i+limit).map(slot=>describeSlot(service,slot,snapshot,limit))));
+ return {limit,available,occupied:details,
   releases:[...snapshot.releases.values()].map(item=>auditView(item,snapshot.planning)).sort((a,b)=>b.releasedAt.localeCompare(a.releasedAt))};
 }
 

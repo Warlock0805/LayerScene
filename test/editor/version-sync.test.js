@@ -91,7 +91,7 @@ test('真实编辑器脚本通过入口预览两页、勾选同步、恢复旧�
  const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:id}),{$}=page;t.after(()=>page.dispose());
- await page.click('#generation-button');
+ page.$('#project-more').open=true;await page.click('#generation-button');
  assert.equal($('#version-sync-button'),null);
  assert.equal($('#version-sync').parentElement.id,'component-generation');
  assert.equal($('#version-sync').hidden,false);assert.equal($('#editor').hidden,false);
@@ -114,7 +114,7 @@ test('真实编辑器脚本通过入口预览两页、勾选同步、恢复旧�
  assert.match($('#codex-status').textContent,/已恢复并保存/);
  assert.deepEqual(bindings(service.current(id)),[f.sourceVersionId,f.targetVersionId,f.sourceVersionId,f.sourceVersionId]);
  await page.click('#sync-return-origin');assert.match(page.currentPageLabel(),/页面 1/);
- await page.click('#generation-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'generation-button');
+ await page.click('#generation-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.$('#project-more').open,false);assert.equal(page.document.activeElement.id,'project-more-toggle');
  await $('#history-actions').querySelectorAll('button')[0].onclick();await page.idle();assert.equal(bindings(service.current(id))[2],f.targetVersionId);
  await $('#history-actions').querySelectorAll('button')[1].onclick();await page.idle();assert.equal(bindings(service.current(id))[2],f.sourceVersionId);
  await page.click('#save-button');await page.returnToProjects();await $('#projects').children[0].children[1].onclick();await page.idle();
@@ -259,7 +259,7 @@ test('同步预览完成后保留同步焦点，等待期间其他编辑及离�
  const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const page=await openEditorPage({origin,projectId:id,nativeFocus:true});t.after(()=>page.dispose());
- await page.click('#generation-button');
+ page.$('#project-more').open=true;await page.click('#generation-button');
  let gate=page.delayNextResponse({path:`/api/projects/${id}/preview-version-sync`});
  let pending=page.click('#sync-preview');await gate.arrived;
  assert.equal(page.document.activeElement,page.document.body);
@@ -286,8 +286,8 @@ test('同步预览完成后保留同步焦点，等待期间其他编辑及离�
  assert.equal(page.document.activeElement.id,'codex-instruction');
  gate=page.delayNextResponse({path:`/api/projects/${id}/preview-version-sync`});
  pending=page.click('#sync-preview');await gate.arrived;await page.key('Escape');
- assert.equal(page.document.activeElement.id,'generation-button');
+ assert.equal(page.$('#project-more').open,false);assert.equal(page.document.activeElement.id,'project-more-toggle');
  gate.release();await pending;
- assert.equal(page.document.activeElement.id,'generation-button');
+ assert.equal(page.document.activeElement.id,'project-more-toggle');
  assert.equal(page.$('#workflow-panel').hidden,true);
 });

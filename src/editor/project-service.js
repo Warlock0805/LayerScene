@@ -11,7 +11,7 @@ import { saveStyle, savedStyles, savedStyleImage, savedStyleSources, savedStyleS
 import { createGlobalStyles } from './global-styles.js';
 import { finalizeStyle, styleVersions, selectStyleVersion, styleReference } from './style-versions.js';
 import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, restoreVersion } from './instance-candidates.js';
-import { mkdir, mkdtemp, readFile, writeFile, rename, readdir, stat, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, writeFile, rename, readdir, stat, rm } from 'node:fs/promises';
 import { renameSync, existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join, relative } from 'node:path';
@@ -562,12 +562,23 @@ export class ProjectService {
       version={id:key,componentId:layer.componentId,createdAt:new Date().toISOString(),mime:'image/png',
         sha256:createHash('sha256').update(bytes).digest('hex'),...size,originalFile:'assets/'+key+'.png'};
       await mkdir(join(this.directory(id),'assets'),{recursive:true});
-      await writeFile(join(this.directory(id),version.originalFile),bytes,{flag:'wx'});
     }
-    this.checkEditorRevision(id,expectedRevision);
-    if(this.current(id)!==project)throw new ProjectError('工程已重开，请重新选择图片图层。',409);
-    if(source?.id===layer.versionId)return copy(project);
-    this.history.record(project);
+    let created;
+    try{
+      if(!source){
+        const path=join(this.directory(id),version.originalFile);
+        const file=await open(path,'wx');
+        created=path;
+        try{await file.writeFile(bytes);}finally{await file.close();}
+      }
+      this.checkEditorRevision(id,expectedRevision);
+      if(this.current(id)!==project)throw new ProjectError('工程已重开，请重新选择图片图层。',409);
+      if(source?.id===layer.versionId)return copy(project);
+      this.history.record(project);
+    }catch(error){
+      if(created)await rm(created,{force:true});
+      throw error;
+    }
     if(!source)project.versions.push(version);
     for(const target of targets){
       target.componentId=version.componentId;target.versionId=version.id;
@@ -582,6 +593,7 @@ export class ProjectService {
       return source?{...size,png:bytes.toString('base64')}:size;
     }
     if(command?.action==='replace-image')return this.replaceLayerImage(id,command);
+    if(command.expectedRevision!==undefined)this.checkEditorRevision(id,command.expectedRevision);
     const p=this.current(id),page=this.pageFor(p,command.pageId),next=copy(page);
     editLayers(next,command,ProjectError,randomUUID);
     this.bumpTargets?.(id,changedLayerIds(page,next));

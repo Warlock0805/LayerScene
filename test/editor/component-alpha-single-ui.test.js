@@ -22,7 +22,7 @@ async function panel(handler=()=>undefined,initial=project()){
   setAttribute(){}
  }
  document.createElement=tag=>new Node(tag);const root=new Node('main'),context=vm.createContext({document});
- for(const file of ['public/editor/disclosure-state.js','src/editor/page-state.js','public/editor/component-generation.js']){
+ for(const file of ['public/editor/disclosure-state.js','src/editor/page-state.js','public/editor/task-recovery.js','public/editor/component-generation.js']){
   const source=await readFile(new URL('../../'+file,import.meta.url),'utf8');
   vm.runInContext(source.replace(/^import .*;\r?\n/gm,'').replace(/export (function|const) /g,'$1 '),context);
  }

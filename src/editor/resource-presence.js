@@ -2,17 +2,39 @@ import {readFile,writeFile,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
+import {batchVisualRetryControls} from './page-state.js';
 import {analysisStage,analysisTarget,taskControlFor} from './workflow-task-control.js';
 
 const pending=new Set(['reserved','queued','running','unknown','submitting','dispatched','permission_consumed','sending','creating']);
 const mentions=(value,id)=>!!value&&typeof value==='object'&&(value.id===id||value.referenceId===id||value.structureReferenceId===id||(Array.isArray(value.referenceIds)&&value.referenceIds.includes(id))||Object.values(value).some(v=>v&&typeof v==='object'&&mentions(v,id)));
+function queuedVisualWork(project){
+ const reviews=(project.batchVisualCreation?.batches??[]).flatMap(batch=>batch.reviews);
+ if(!reviews.length)return [];
+ const superseded=new Set(reviews.map(review=>review.supersedesReviewId).filter(Boolean));
+ const submitted=new Set([...(project.visualDrafts?.requests??[]),...(project.visualDrafts?.attempts??[])].map(item=>item.requestId));
+ const queued=[];
+ for(const review of reviews){
+  const queue=review.dispatchQueue;
+  if(!queue||review.cancelledAt||superseded.has(review.id))continue;
+  for(const member of review.members){
+   const pageId=member.source.pageId;
+   if(!queue.pageIds.includes(pageId)||member.dispatchError)continue;
+   const requestId=batchVisualRetryControls(project,member.approvalId).at(-1)?.batchRetry.requestId??member.requestId;
+   if(submitted.has(requestId))continue;
+   const unconfirmed=requestId===member.requestId&&member.submittedAt||queue.sendingId===requestId;
+   queued.push({source:member.source,input:member.input,pageId,requestId,status:unconfirmed?'unknown':'queued',createdAt:queue.authorizedAt});
+  }
+ }
+ return queued;
+}
+
 export function pendingResourceWork(p,referenceId,{matches,includePendingReturns=false}={}){
  const archivedRequests=new Set(p.portableRecovery?.requestIds??[]),archivedTasks=new Set(p.portableRecovery?.taskIds??[]),result=[];
  const knownRequests=[...(p.referencePlanning?.requests??[]),...(p.instanceEditing?.requests??[]),...(p.visualDrafts?.requests??[])];
  const mirrors=(p.continuousCreation?.analyses??[]).filter(a=>!knownRequests.some(r=>r.requestId&&r.requestId===a.requestId));
  const finishedComponents=new Set(['delivered','applied','adopted','candidate','conflict','completed','blocked_undispatched']);
  const pages=[...(p.pages??[]),...(p.deletedPages??[]).map(r=>r.page)];
- for(const [kind,records] of [['组件分析',p.referencePlanning?.requests],['对象修改',p.instanceEditing?.requests],['整体视觉稿',p.visualDrafts?.requests],['整体视觉稿',p.visualDrafts?.attempts],['整套UI规划',p.suitePlanning?.requests],['组件制作',p.componentGeneration?.tasks],['组件分析',mirrors],['订阅分析',p.projectDialogue?.tasks]])for(const r of records??[]){
+ for(const [kind,records] of [['组件分析',p.referencePlanning?.requests],['对象修改',p.instanceEditing?.requests],['整体视觉稿',p.visualDrafts?.requests],['整体视觉稿',p.visualDrafts?.attempts],['批量界面设计',includePendingReturns?queuedVisualWork(p):[]],['整套UI规划',p.suitePlanning?.requests],['组件制作',p.componentGeneration?.tasks],['组件分析',mirrors],['订阅分析',p.projectDialogue?.tasks]])for(const r of records??[]){
   if(!r||archivedRequests.has(r.requestId)||archivedTasks.has(r.id)||referenceId&&!mentions(r,referenceId)||matches&&!matches(r))continue;
   const unresolved=includePendingReturns&&(r.pendingReturn||r.persistenceError||r.request?.pendingReturn||r.request?.persistenceError||
    r.returnBlock&&!r.returnBlock.resolvedAt||r.lateReturns?.some(value=>value.status==='pending_reconcile')||
@@ -25,7 +47,7 @@ export function pendingResourceWork(p,referenceId,{matches,includePendingReturns
   if(result.some(item=>requestId&&item.requestId===requestId&&item.kind===kind))continue;
   const pageId=r.context?.pageId??r.inputContext?.pageId??r.pageId,page=pages.find(page=>page.id===pageId);
   const pageIds=dialogue?analysisTarget(r)?.pageIds:undefined;
-  const reason=state==='unknown'?'提交或处理结果尚未确认':r.inFlight||['running','dispatched','permission_consumed'].includes(state)?'正在执行或等待返回':'等待提交或处理';
+  const reason=state==='unknown'?'提交或处理结果尚未确认':kind==='批量界面设计'?'已在本地排队，等待派发':r.inFlight||['running','dispatched','permission_consumed'].includes(state)?'正在执行或等待返回':'等待提交或处理';
   result.push({kind,pageId,...(pageIds?{pageIds}:{}),pageName:page?.name??null,name:r.row?.name??null,requestId,reason,status:state,createdAt:r.createdAt,updatedAt:r.updatedAt,canCloseAnalysis:kind==='组件分析'&&state==='unknown'&&r.context?.kind==='reference-analysis'});
  }
  if(!referenceId&&!matches){const bindings=p.conversationBindings;

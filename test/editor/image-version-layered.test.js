@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {crc32} from 'node:zlib';
-import {mkdtemp,realpath,rename,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readdir,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createEditorServer} from '../../src/editor/server.js';
@@ -794,6 +794,135 @@ test('两种分层从相同位置的文字开始，多选、编组、排序、�
    await editor.click('#image-version-node-'+source.id);
   }
  }
+});
+
+test('工程分层旧窗口拖动保留位置草稿，核对最新布局后才能应用',async t=>{
+ const {origin,root,projectId,pageId,base,ok}=await layeredFixture(t);
+ const project=await ok(base+'/text',{pageId,content:'标题'});
+ const layer=project.pages[0].instances.at(-1);
+ const editor=await openEditorPage({origin,projectId});t.after(()=>editor.dispose());
+ const {$}=editor;
+ await editor.click('#canvas-edit-toggle');
+ const node=$('#stage').children.find(item=>item.dataset.id===layer.id);
+ const pointer=x=>({button:0,clientX:x,clientY:30,pointerId:1,preventDefault(){}});
+ node.onpointerdown(pointer(30));
+ node.onpointermove(pointer(40));
+ const form=$('#properties-form'),draftX=Number(form.elements.x.value);
+ assert.ok(draftX>layer.x);
+ const latest=await ok(base+'/transform',{pageId,instanceId:layer.id,changes:{x:16,y:29,width:65}});
+ await ok(base+'/save',{expectedRevision:latest.revision});
+ node.onpointerup(pointer(40));await editor.idle();
+ assert.deepEqual((await ok(base)).pages,latest.pages);
+ assert.equal($('#project-conflict').open,true);
+ await editor.click('#project-conflict-cancel');
+ assert.deepEqual((await new ProjectService(root).open(projectId)).pages,latest.pages);
+ assert.equal(Number(form.elements.x.value),draftX);
+ await form.onsubmit({target:form,preventDefault(){}});
+ assert.equal($('#project-conflict').open,true);
+ await editor.click('#project-conflict-review');
+ assert.equal(Number(form.elements.x.value),draftX);
+ assert.equal(Number(form.elements.width.value),65);
+ await form.onsubmit({target:form,preventDefault(){}});
+ await editor.click('#save-button');
+ const current=(await new ProjectService(root).open(projectId)).pages[0].instances.at(-1);
+ assert.equal(current.x,draftX);
+ assert.equal(current.y,29);
+ assert.equal(current.width,65);
+});
+
+test('工程分层旧窗口多选删除前先核对另一窗口更新的图层',async t=>{
+ const {origin,projectId,pageId,base,ok}=await layeredFixture(t);
+ await ok(base+'/text',{pageId,content:'标题'});
+ const project=await ok(base+'/text',{pageId,content:'描述'});
+ const editor=await openEditorPage({origin,projectId});t.after(()=>editor.dispose());
+ const {$}=editor;
+ await editor.click('#canvas-edit-toggle');
+ const layers=project.pages[0].instances.slice(-2);
+ await editor.click('#project-layer-select-'+layers[0].id);
+ await editor.click('#project-layer-select-'+layers[1].id,{shiftKey:true});
+ const latest=await ok(base+'/text/'+layers[1].id,{pageId,content:'已校订'});
+ await editor.click('#delete-layer');
+ assert.deepEqual((await ok(base)).pages,latest.pages);
+ assert.equal($('#project-conflict').open,true);
+ await editor.click('#project-conflict-review');
+ await editor.click('#delete-layer');
+ assert.equal((await ok(base)).pages[0].instances.length,latest.pages[0].instances.length-2);
+});
+
+test('工程分层换图冲突取消后可切换目标，重试核对新布局和保留的 PNG',async t=>{
+ const {origin,root,projectId,pageId,base,ok}=await layeredFixture(t);
+ const add=async name=>(await ok(base+'/import',{name,pageId,png:solidPng(8,9).toString('base64')})).pages[0].instances.at(-1);
+ const first=await add('徽章'),second=await add('奖励');
+ const editor=await openEditorPage({origin,projectId});t.after(()=>editor.dispose());
+ const {$}=editor;
+ await editor.click('#canvas-edit-toggle');
+ const choose=async(layer,png,x)=>{
+  await editor.click('#project-layer-select-'+layer.id);
+  await editor.click('#layer-replace-image');
+  await editor.click('#layer-replace-local');
+  const file=$('#layer-replace-file');
+  file.files=[{name:'素材.png',size:png.length,png:png.toString('base64')}];
+  const updated=await ok(base+'/transform',{pageId,instanceId:layer.id,changes:{x}});
+  await ok(base+'/save',{expectedRevision:updated.revision});
+  await file.onchange();
+  assert.equal($('#project-conflict').open,true,$('#notice').textContent);
+  assert.deepEqual((await ok(base)).pages,updated.pages);
+ };
+ await choose(first,solidPng(5,6,90),11);
+ await editor.click('#project-conflict-cancel');
+ const replacement=solidPng(16,12,120);
+ await choose(second,replacement,26);
+ await editor.click('#project-conflict-review');
+ assert.equal($('#layer-replace-dialog').open,true);
+ assert.equal($('#layer-replace-preview').src,'data:image/png;base64,'+replacement.toString('base64'));
+ await editor.click('#layer-replace-confirm');
+ assert.equal($('#layer-replace-dialog').open,false);
+ await editor.click('#save-button');
+ const reopened=await new ProjectService(root).open(projectId);
+ const [old,current]=reopened.pages[0].instances.slice(-2);
+ assert.equal(old.versionId,first.versionId);
+ assert.equal(old.x,11);assert.equal(current.x,26);
+ assert.deepEqual(await ok(base+'/assets/'+current.versionId),replacement);
+});
+
+test('工程分层换图冲突后原选版本已移除时，重新选择可用版本才能确认',async t=>{
+ const {origin,projectId,pageId,base,ok}=await layeredFixture(t);
+ const add=async name=>(await ok(base+'/import',{name,pageId,png:solidPng(8,9).toString('base64')})).pages[0].instances.at(-1);
+ const target=await add('徽章'),other=await add('奖励');
+ const editor=await openEditorPage({origin,projectId});t.after(()=>editor.dispose());
+ const {$}=editor;
+ await editor.click('#canvas-edit-toggle');
+ await editor.click('#project-layer-select-'+target.id);
+ await editor.click('#layer-replace-image');
+ const asset=$('#layer-replace-asset');
+ asset.value=other.componentId;asset.onchange();
+ await ok(base+'/library',{versionId:other.versionId,deleted:true});
+ await editor.click('#layer-replace-confirm');
+ assert.equal($('#project-conflict').open,true);
+ await editor.click('#project-conflict-review');
+ assert.match($('#layer-replace-status').textContent,/版本已移除/);
+ assert.equal($('#layer-replace-confirm').disabled,true);
+ asset.value=target.componentId;asset.onchange();
+ assert.equal($('#layer-replace-confirm').disabled,false);
+ await editor.click('#layer-replace-cancel');
+ assert.equal((await ok(base)).pages[0].instances.at(-2).versionId,target.versionId);
+});
+
+test('工程分层并发更换本地 PNG 仅写入成功绑定的版本',async t=>{
+ const {root,projectId,pageId,base,ok,call}=await layeredFixture(t);
+ const original=await ok(base+'/import',{name:'徽章',pageId,png:solidPng(9,9).toString('base64')});
+ const instanceId=original.pages[0].instances.at(-1).id;
+ const files=()=>readdir(join(root,projectId,'assets'));
+ const before=await files();
+ const images=Array.from({length:6},(_,i)=>solidPng(60,40,i+10));
+ const responses=await Promise.all(images.map(bytes=>call(base+'/layers',{
+  action:'replace-image',expectedRevision:original.revision,pageId,instanceId,png:bytes.toString('base64')
+ })));
+ assert.deepEqual(responses.map(r=>r.status).sort(),[200,409,409,409,409,409]);
+ const current=await ok(base),versionId=current.pages[0].instances.at(-1).versionId;
+ assert.equal(current.versions.length,original.versions.length+1);
+ assert.deepEqual(await ok(base+'/assets/'+versionId),images[responses.findIndex(r=>r.status===200)]);
+ assert.deepEqual((await files()).sort(),[...before,versionId+'.png'].sort());
 });
 
 test('工程分层换图保留隐藏的编组、层序与布局，撤销重做后重开绑定具体版本',async t=>{

@@ -201,7 +201,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const stylePages=createStylePages(service,{visual,planning,guardCreation:guardRestyleContent});
   const restylePages=createRestylePages(service,{planning,stylePages});
   const batchComponents=createBatchComponentProduction(service,continuous,{planning,stylePages});
-  const componentBatches=createComponentBatchScheduling(service);
+  const componentBatchScheduling=createComponentBatchScheduling(service);
   const directions=createDirectionReplacement(service,{async onReplaced(id,replacement){
     for(const imageCoordinationId of new Set(replacement.affected.map(a=>a.imageCoordinationId).filter(Boolean)))await componentImages.changed({context:{projectId:id,imageCoordinationId}});
     setImmediate(()=>{void generation.wakeQueue((original,evidence)=>componentBridge.continueCoordination(original.requestId,{record:original,evidence,mode:'production'})).catch(()=>{});});
@@ -2364,11 +2364,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       const imageCoordination=url.pathname.match(/^\/api\/projects\/([^/]+)\/image-coordination(?:\/([^/]+))?$/);
       if(imageCoordination){const [,id,imageId]=imageCoordination;
-        if(req.method==='GET'&&imageId==='batches')return send(200,{batches:componentBatches.list(id),capacity:await hostImageCapacity(service),dispatchGranted:false});
+        if(req.method==='GET'&&imageId==='batches')return send(200,{batches:componentBatchScheduling.list(id),capacity:await hostImageCapacity(service),dispatchGranted:false});
         if(req.method==='GET'&&imageId==='capacity')return send(200,await hostImageCapacity(service));
         if(req.method==='GET'&&imageId==='occupancy')return send(200,await imageOccupancy(service,id));
         if(req.method==='POST'&&imageId==='occupancy')return send(200,await releaseImageOccupancy(service,id,body,()=>visualBridge.snapshotRequest(body.id)));
-        if(req.method==='POST'&&imageId==='batch')return send(200,await componentBatches.register(id,body));
+        if(req.method==='POST'&&imageId==='batch')return send(200,await componentBatchScheduling.register(id,body));
         if(req.method==='GET')return send(200,imageId?componentImages.get(id,imageId):{images:componentImages.list(id),dispatchGranted:false});
         if(req.method==='POST'&&imageId==='confirmation')return send(200,await componentImages.confirmation(id,body));
       }

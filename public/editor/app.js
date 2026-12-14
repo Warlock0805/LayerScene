@@ -1891,6 +1891,7 @@ imageVersions.registerNodeAction(({node,graph,projectId,pageId,container,picture
  pictureActions.append(button);
 });
 const layeredImageEditor=initLayeredImageEditor({api:rawApi,getProject:()=>project,onClose(){
+ imageVersions.resumeDetail();
  if(workspaceAddress.searchParams.get('view')==='layers'&&workspaceAddress.searchParams.has('nodeId')){
   workspaceAddress.searchParams.delete('view');
   updateCanvasAddress(project?.id,currentPage()?.id);

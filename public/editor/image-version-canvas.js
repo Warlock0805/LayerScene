@@ -1,4 +1,5 @@
-import {loadImageVersionPreview,renderLayeredImageVersion,updateLayeredImageThumbnail} from './image-version-layered.js';
+import {pagePreviewSource} from './export-panel.js';
+import {loadImageVersionPreview,loadLayeredPreviewInput,updateLayeredImageThumbnail} from './image-version-layered.js';
 
 export function bindImageVersionDisclosure(button,content,label,load){
  const show=expanded=>{
@@ -138,12 +139,22 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
  links.setAttribute('width','1');links.setAttribute('height','1');
  const paths=new Map();
  const detailDisclosures=new Map(),sourceTrail=[];
- let detailScope=null;
+ let detailScope=null,resumeDetailImage;
  const suppressClick=new Set();
  const queuedLayouts=[];
  let layoutWrite=Promise.resolve(),layoutChange=0;
  let updateTimer;
  const previewCache=new Map();
+ const previewInputs=new Map(),thumbnailDelay=120;
+ function previewInput(layoutUrl,readLayout){
+  if(!previewInputs.has(layoutUrl)){
+   const input=loadLayeredPreviewInput(readLayout,layoutUrl);
+   previewInputs.set(layoutUrl,input);
+   // 详情与卡片只在同一版的合成期间共用素材，覆盖卡片等待连续保存的时间。
+   input.then(()=>setTimeout(()=>previewInputs.delete(layoutUrl),thumbnailDelay),()=>previewInputs.delete(layoutUrl));
+  }
+  return previewInputs.get(layoutUrl);
+ }
  const readablePreviews=new Map();
  const visiblePreviews=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
   for(const entry of entries){
@@ -161,11 +172,12 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   const key=(thumbnail?'thumbnail:':'detail:')+layoutUrl;
   if(!previewCache.has(key)){
    const preview=thumbnail?
-    new Promise((resolve,reject)=>setTimeout(()=>{
-     if(!image.isConnected){reject(new Error('图版已刷新。'));return;}
-     updateLayeredImageThumbnail(api,layoutUrl).then(value=>resolve(value.url),reject);
-    },120)):
-    renderLayeredImageVersion(readLayout,layoutUrl).then(png=>'data:image/png;base64,'+png);
+    new Promise(resolve=>setTimeout(resolve,document.getElementById('node-layer-editor')?.open?thumbnailDelay:0)).then(async()=>{
+     if(!image.isConnected)throw new Error('图版已刷新。');
+     const snapshot=await previewInput(layoutUrl,readLayout);
+     return (await updateLayeredImageThumbnail(api,layoutUrl,snapshot)).url;
+    }):
+    previewInput(layoutUrl,readLayout).then(pagePreviewSource).then(value=>value.src);
    if(previewCache.size>=32)previewCache.delete(previewCache.keys().next().value);
    previewCache.set(key,preview);
    preview.catch(()=>{if(previewCache.get(key)===preview)previewCache.delete(key);});
@@ -302,6 +314,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
  };
 
  function showDetail(focusActionId){
+  resumeDetailImage=null;
   const node=graph?.nodes.find(item=>item.id===selectedId);
   const nextScope=node&&node.id+':'+node.versionId;
   const sameScope=!!nextScope&&nextScope===detailScope;
@@ -389,7 +402,10 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   const pictureReady=new Promise(resolve=>{
    const missing=()=>{image.onerror();resolve(false);};
    const onReady=()=>image.decode().then(()=>{showPicture();resolve(true);},missing);
-   assignPreview(image,node,{missing,onReady,...(layoutUrl?{readLayout}:{})});
+   const load=()=>assignPreview(image,node,{missing,onReady,...(layoutUrl?{readLayout}:{})});
+   // 分层编辑遮住详情期间，保留最新一次全尺寸合成，缩略图仍按可见区域更新。
+   if(layoutUrl&&document.getElementById('node-layer-editor')?.open)resumeDetailImage=load;
+   else load();
   });
   const actionContainer=imageVersionElement('div','image-version-node-actions');
   const editor=imageVersionElement('div','image-version-detail-editor');
@@ -906,6 +922,11 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
  }
 
  return {render,refresh,select,locateVersion,captureViewport,restoreViewport,
+  resumeDetail(){
+   const load=resumeDetailImage;
+   resumeDetailImage=null;
+   if(!root.hidden&&!details.hidden)load?.();
+  },
   registerNodeAction(action){actions.push(action);},
   registerNodeSelection(handler){selectionHandlers.push(handler);},
  };

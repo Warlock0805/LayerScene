@@ -14,11 +14,15 @@ function loadLayerImage(asset){
  return loadBatchLayoutAsset(asset,{headers});
 }
 
-export async function renderLayeredImageVersion(api,layoutUrl,thumbnail=false){
+export async function loadLayeredPreviewInput(api,layoutUrl){
  const snapshot=await api(layoutUrl);
  const assets=await Promise.all(snapshot.assets.filter(asset=>snapshot.layout.layers.some(layer=>
   layer.type==='image'&&layer.effectiveVisible&&layer.versionId===asset.versionId)).map(loadLayerImage));
- return renderPagePreview({...snapshot,assets},{maxEdge:thumbnail?320:undefined});
+ return {...snapshot,assets};
+}
+
+export async function renderLayeredImageVersion(api,layoutUrl){
+ return renderPagePreview(await loadLayeredPreviewInput(api,layoutUrl));
 }
 
 export async function loadImageVersionPreview(api,identity,node){
@@ -30,8 +34,8 @@ export async function loadImageVersionPreview(api,identity,node){
  return api(route+'/preview',{png});
 }
 
-export async function updateLayeredImageThumbnail(api,layoutUrl){
- const png=await renderLayeredImageVersion(api,layoutUrl,true);
+export async function updateLayeredImageThumbnail(api,layoutUrl,snapshot){
+ const png=await renderPagePreview(snapshot,{maxEdge:320});
  return api(layoutUrl.replace(/\/layers$/,'/thumbnail'),{png});
 }
 
@@ -507,7 +511,8 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
    savedState=draft();
    savedAssets=new Set(layers.filter(layer=>layer.type==='image').map(layer=>layer.versionId));
    savedLocks=new Set(layers.filter(layer=>layerIsLocked(snapshot.layout,layer)).map(layer=>layer.id));
-   if(!branch)renderSelection();
+   // 保存会更新锁定状态和下一次输入的撤销边界，画布仍显示刚提交的草稿。
+   if(!branch){editingField=null;controls.sync();}
    status.textContent='图层已保存。';
    if(branch)dismiss();
    await onSaved(result,branch,ref);

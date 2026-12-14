@@ -915,6 +915,24 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
 });
 
 const archive=process.env.LAYERSCENE_TEST_COMPONENT_ARCHIVE;
+async function checkRestoredButton(root,asset,bytes){
+ const original=join(archive,'settings-confirm切图','settings-save-button.png');
+ assert.equal(sha(await readFile(original)),'8d31e0081af3883f8041a29cf1a30c8258f8febb2cdd3dc70a05701d419bcb77');
+ assert.equal(sha(bytes),asset.sha256);
+ assert.deepEqual([asset.width,asset.height],[2108,706]);
+ const restored=join(root,'restored-button.png');
+ await writeFile(restored,bytes);
+ // 以独立解码器比对去除透明边后的每个像素，包含半透明边缘。
+ await exec(process.env.LAYERSCENE_PYTHON??'python',['-B','-c',`
+import sys
+from PIL import Image
+original, restored = (Image.open(path).convert('RGBA') for path in sys.argv[1:])
+bounds = original.getchannel('A').getbbox()
+assert bounds == (34, 2, 2142, 708)
+assert restored.size == (2108, 706)
+assert restored.tobytes() == original.crop(bounds).tobytes()
+`,original,restored]);
+}
 test('美术交付从真实批次导出确认页和待补稿，独立打开后可以保存图层与文字', {
  skip:!archive||process.env.LAYERSCENE_TEST_ART_DELIVERY_BROWSER!=='1',
 },async t=>{
@@ -972,7 +990,8 @@ test('美术交付从真实批次导出确认页和待补稿，独立打开后�
  assert.ok(manifest.list.path.includes('(组件列表).md'));
  assert.deepEqual(await readFile(join(one,manifest.list.path)),await readFile(join(archive,'settings-confirm(组件列表).md')));
  assert.deepEqual(await readFile(join(one,manifest.comparison.path)),await readFile(join(archive,'settings-confirm.png')));
- assert.equal(await readFile(join(one,manifest.assets[0].path)).then(sha),'8d31e0081af3883f8041a29cf1a30c8258f8febb2cdd3dc70a05701d419bcb77');
+ assert.equal(manifest.assets[0].provenance.attemptId,asset.attemptId);
+ await checkRestoredButton(f.root,manifest.assets[0],await readFile(join(one,manifest.assets[0].path)));
  assert.equal(manifest.fonts[0].fontFamily,'serif');
  assert.equal(manifest.fonts[0].available,true);
  for(const file of manifest.files)assert.equal(await readFile(join(one,file.path)).then(sha),file.sha256);
@@ -1014,6 +1033,12 @@ test('美术交付从真实批次导出确认页和待补稿，独立打开后�
  await b.evaluate("document.querySelector('#art-delivery-dialog button').click()");
  await b.wait("!document.querySelector('#art-delivery-dialog').open");
  const imageSelector=`.instance[data-id="${bitmap.id}"]`,textSelector=`.instance[data-id="${text.id}"]`;
+ async function editLayers(){
+  await b.wait("document.querySelector('#canvas-edit-toggle')?.getClientRects().length");
+  await b.evaluate("document.querySelector('#canvas-edit-toggle').click()");
+  await b.wait(`document.querySelector('#project-layer-editor').open&&document.querySelector(${JSON.stringify(imageSelector)})?.getClientRects().length`);
+ }
+ await editLayers();
  await b.evaluate(`(()=>{document.querySelector(${JSON.stringify(imageSelector)}).click();const f=document.querySelector('#properties-form');
   f.elements.x.value='135';f.elements.y.value='108';f.requestSubmit();})()`);
  await b.wait("document.querySelector('#notice').textContent.includes('布局已更新')");
@@ -1023,7 +1048,10 @@ test('美术交付从真实批次导出确认页和待补稿，独立打开后�
  await b.evaluate("document.querySelector('#save-button').click()");
  await b.wait("document.querySelector('#save-state').textContent.includes('已保存')");
  const imported=await b.evaluate("localStorage.getItem('layerscene-last-project')");
+ const previous=await b.evaluate('performance.timeOrigin');
  await b.evaluate('location.reload()');
+ await b.wait(`performance.timeOrigin!==${previous}`);
+ await editLayers();
  await b.wait(`document.querySelector(${JSON.stringify(textSelector)})?.textContent.includes('保存修改')`);
  const saved=JSON.parse(await readFile(join(consumerRoot,imported,'project.json'),'utf8'));
  assert.equal(saved.artDelivery.versionId,confirmedVersion);
@@ -1093,7 +1121,7 @@ test('正式原 PNG 按页生成独立还原稿，另一页保留具体缺件', 
  const snapshot=await f.ok(`${layout}/${ready.itemId}/versions/${ready.currentVersionId}`);
  assert.equal(snapshot.layout.layers.length,1);
  assert.equal(snapshot.layout.layers[0].name,member.name);
- assert.equal(sha(await f.ok(snapshot.assets[0].url)),'8d31e0081af3883f8041a29cf1a30c8258f8febb2cdd3dc70a05701d419bcb77');
+ await checkRestoredButton(f.root,snapshot.assets[0],await f.ok(snapshot.assets[0].url));
  let browser;
  if(process.env.LAYERSCENE_TEST_LAYOUT_BROWSER==='1'){
   browser=await f.openBrowser();

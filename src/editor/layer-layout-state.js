@@ -10,24 +10,12 @@ export function layerDigest(project,page){
   assets:project.versions.filter(v=>versions.has(v.id)).map(v=>[v.id,v.sha256])});
 }
 
-function rootCandidate(project,candidate){
- const seen=new Set();
- while(candidate&&!seen.has(candidate.id)){
-  seen.add(candidate.id);
-  const parent=candidate.parentVersionId??candidate.parentCandidateId;
-  if(!parent)return candidate.id;
-  candidate=project.visualDrafts.candidates.find(c=>c.id===parent&&c.pageId===candidate.pageId);
- }
-}
-
 export function layerReviewState(project,page,candidate){
  if(!page)return;
  const record=project.layerLayoutReviews?.[page.id];
  if(!record)return;
- if(candidate){
-  const root=project.visualDrafts.candidates.find(c=>c.id===record.candidateId);
-  if(candidate.canvasReview?.status!=='failed'||!root||rootCandidate(project,candidate)!==root.id)return;
- }
+ if(candidate&&(candidate.canvasReview?.status!=='failed'||!record.relatedRequests?.some(item=>
+   item.candidateId===candidate.id&&item.requestId===candidate.requestId&&item.sha256===candidate.sha256)))return;
  const source=sourceFor(project,page,record.candidateId);
  const current=source&&source.candidate.sha256===record.candidateSha256&&source.ref.sha256===record.referenceSha256&&
   record.layerDigest===layerDigest(project,page);

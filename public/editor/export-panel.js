@@ -144,7 +144,7 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
 
 export function layerReviewLabel(review){
  if(!review)return '';
- const status=review.status==='confirmed'?'分层复验已确认 · '+review.count+' 层':'分层复验已失效，请重新核对';
+ const status=review.status==='missing'?'分层复验依据缺失，请恢复原素材':review.status==='confirmed'?'分层复验已确认 · '+review.count+' 层':'分层复验已失效，请重新核对';
  return status+' · 工程修订 '+review.savedRevision+' · '+new Date(review.confirmedAt).toLocaleString()+
   '。原生图审核未通过，分层纠偏新增生图 0 次。正式交付仍需独立审核。来源图版 '+review.candidateId+'，原请求 '+review.requestId+'。';
 }

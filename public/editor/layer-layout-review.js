@@ -4,6 +4,7 @@ import {renderPagePreview} from './export-panel.js';
 export function initLayerLayoutReview({api,getProject,getPage,onSaved,canOpen}){
  const find=id=>document.querySelector('#layer-layout-'+id);
  const trigger=find('review'),dialog=find('dialog'),status=find('status'),details=find('details'),images=find('images');
+ const revisionSource=find('revision'),skippedItems=find('skipped');
  const apply=find('apply'),cancel=find('cancel'),source=find('source');
  let session=0,saving=false,request;
  const candidates=()=>getProject().visualDrafts?.candidates?.filter(c=>c.pageId===getPage().id&&
@@ -15,14 +16,30 @@ export function initLayerLayoutReview({api,getProject,getPage,onSaved,canOpen}){
   caption.textContent=title;image.alt=title;image.src='data:image/png;base64,'+png;
   box.append(caption,image);images.append(box);
  }
- async function preview(){
+ async function preview(revisionId){
   const turn=++session,projectId=getProject().id,pageId=getPage().id;
   const path='/api/projects/'+projectId+'/pages/'+pageId+'/layer-layout-review';
   const input={revision:getProject().revision,candidateId:source.value};
+  if(revisionId!==undefined)input.revisionCandidateId=revisionId;
+  skippedItems.replaceChildren();skippedItems.parentElement.hidden=true;
   request=null;apply.disabled=true;images.replaceChildren();details.replaceChildren();status.textContent='正在核对结构参考和图层轮廓…';
   try{
-   const {snapshot,reference,matches,previewDigest}=await api(path+'/preview',input);
+   const {snapshot,reference,matches,previewDigest,skipped,revisions,revisionCandidateId}=await api(path+'/preview',input);
    if(!active(turn))return;
+   revisionSource.replaceChildren();
+   for(const item of [{id:'',label:'仅关联原任务'},...revisions]){
+    const option=document.createElement('option');option.value=item.id;
+    option.textContent=item.label??(item.id.slice(0,8)+' · '+item.description);
+    revisionSource.append(option);
+   }
+   revisionSource.value=revisionCandidateId??'';
+   revisionSource.parentElement.hidden=!revisions.length;
+   input.revisionCandidateId=revisionCandidateId;
+   for(const {name,reason} of skipped){
+    const item=document.createElement('li');item.textContent=name+' · 跳过，'+reason;
+    skippedItems.append(item);
+   }
+   skippedItems.parentElement.hidden=!skipped.length;
    const adjusted=structuredClone(snapshot.layout);
    for(const match of matches)Object.assign(adjusted.layers.find(l=>l.id===match.instanceId),match.after);
    const before=await renderPagePreview(snapshot);
@@ -60,20 +77,21 @@ export function initLayerLayoutReview({api,getProject,getPage,onSaved,canOpen}){
   dialog.showModal();
   return preview();
  };
- source.onchange=preview;
+ source.onchange=()=>preview();
+ revisionSource.onchange=()=>preview(revisionSource.value||null);
  cancel.onclick=()=>{if(!saving)dialog.close();};
  dialog.oncancel=event=>{if(saving)event.preventDefault();};
  dialog.onclose=()=>{if(dialog.open)return;session++;request=null;images.replaceChildren();trigger.focus();};
  apply.onclick=async()=>{
   if(saving||apply.disabled||!request)return;
   if(!valid()){apply.disabled=true;status.textContent='工程已更新，请关闭后重新预览。';return;}
-  saving=source.disabled=cancel.disabled=apply.disabled=true;
+  saving=revisionSource.disabled=source.disabled=cancel.disabled=apply.disabled=true;
   try{
    const project=await api(request.path+'/apply',request.input);
    dialog.close();onSaved(project);
   }catch(error){
    status.textContent=error.message;apply.disabled=error.status===409;
-  }finally{saving=source.disabled=cancel.disabled=false;}
+  }finally{saving=revisionSource.disabled=source.disabled=cancel.disabled=false;}
  };
  return {render(open){trigger.hidden=!open||!getPage().instances.some(l=>l.type==='image')||!candidates().length;}};
 }

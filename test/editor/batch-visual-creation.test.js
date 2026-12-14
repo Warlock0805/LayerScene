@@ -1775,6 +1775,7 @@ test('分层纠偏拒绝错页或旧候选、锁定图层和过时预览，旧�
  const retry={...input,revision:locked.revision};
  const preview=await call(route+'/preview',retry);
  assert.deepEqual(preview.matches,[]);
+ assert.match(preview.skipped.find(item=>item.instanceId===icon.id).reason,/锁定/);
  await assert.rejects(call(route+'/apply',{...retry,previewDigest:preview.previewDigest,confirmed:true}),{status:409});
  assert.deepEqual((await call(base)).pages,locked.pages);
  const legacy=await call('/api/projects',{name:'手工工程',width:160,height:90});
@@ -1782,4 +1783,46 @@ test('分层纠偏拒绝错页或旧候选、锁定图层和过时预览，旧�
  await assert.rejects(call(path+'/pages/'+legacy.pages[0].id+'/layer-layout-review/preview',{...input,revision:legacy.revision}),{status:409});
  const updated=await call(path+'/text',{content:'仍能编辑'});
  assert.equal(updated.pages[0].instances[0].content,'仍能编辑');
+});
+
+test('分层纠偏冻结本次选定的修订，原任务可追溯，其他分支及后续请求各自核对',async t=>{
+ const {f,project,pageId,route,input}=await misalignedLayers(t);
+ const {call,base}=f;
+ const original=project.visualDrafts.candidates[0];
+ const referenceId=project.visualDrafts.approvals[0].input.structureReference.id;
+ async function revise(description){
+  const saved=await call(base+'/visual-input',{pageId,revisionOf:original.id,visualRequirements:description,referenceBindings:[{referenceId,purpose:'layout',scope:'整个界面'}]});
+  const inputDigest=saved.visualDrafts.pageInputs[pageId].digest;
+  const approved=await call(base+'/approve-visual',{pageId,inputDigest,scope:'调整图标',maxCalls:1,stopCondition:'取得一份返回后停止',actor:'user',purpose:'validation',authorizationEvidence:'受控修订记录'});
+  const binding=await call('/api/visual-codex/binding');
+  const context={projectId:project.id,pageId,inputDigest,approvalId:approved.visualDrafts.approvals.at(-1).id};
+  await call('/api/visual-codex/requests',{requestId:randomUUID(),targetThreadId:binding.targetThreadId,text:'提交已确认修订',context},{'X-LayerScene-Session':binding.sessionToken});
+  await completeAndReviewBatch({...f,envelopes:f.envelopes.slice(-1)},{review:false,items:{requirements:{status:'failed',evidence:'偏离布局',revisionInstruction:'按原图对齐'}}});
+  const current=await call(base),candidate=current.visualDrafts.candidates.at(-1);
+  assert.equal(candidate.canvasReview.status,'failed');
+  return candidate;
+ }
+ const selected=await revise('只将图标上移'),sibling=await revise('只将图标左移');
+ const check={...input,revision:(await call(base)).revision,revisionCandidateId:selected.id};
+ const {previewDigest}=await call(route+'/preview',check);
+ await call(route+'/apply',{...check,previewDigest,confirmed:true});
+ const later=await revise('复验之后的新分支');
+ const {tasks}=await call(base+'/task-recovery');
+ const status=c=>tasks.find(t=>t.requestId===c.requestId).layerLayoutReview?.status;
+ assert.equal(status(original),'confirmed');
+ assert.equal(status(selected),'confirmed');
+ assert.equal(status(sibling),undefined);
+ assert.equal(status(later),undefined);
+});
+
+test('分层纠偏已经确认的素材离线时导出明确提示复验依据缺失',async t=>{
+ const {f,project,icon,pageId,route,input}=await misalignedLayers(t);
+ const {call,base}=f;
+ const {previewDigest}=await call(route+'/preview',input);
+ const saved=await call(route+'/apply',{...input,previewDigest,confirmed:true});
+ const asset=join(f.root,project.id,project.versions.find(v=>v.id===icon.versionId).originalFile);
+ await rename(asset,asset+'.offline');
+ const snapshot=await call(base+'/prepare-export',{pageId,revision:saved.revision});
+ assert.equal(snapshot.quality.status,'partial');
+ assert.equal(snapshot.layerLayoutReview.status,'missing');
 });

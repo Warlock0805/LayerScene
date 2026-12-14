@@ -266,8 +266,10 @@
 <dialog id="layer-layout-dialog" class="card modal-card" aria-labelledby="layer-layout-title">
   <h2 id="layer-layout-title">按结构参考核对图层位置</h2>
   <label>原审核未通过的候选及其结构参考<select id="layer-layout-source"></select></label>
+  <label hidden>关联同一底图和布局参考的修订<select id="layer-layout-revision"></select></label>
   <div id="layer-layout-images"></div>
   <ul id="layer-layout-details"></ul>
+  <details hidden><summary>跳过的图层及原因</summary><ul id="layer-layout-skipped"></ul></details>
   <p id="layer-layout-status" role="status"></p>
   <div class="modal-actions">
     <button id="layer-layout-cancel" type="button">取消</button>

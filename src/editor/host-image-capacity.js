@@ -1,4 +1,5 @@
 import {readdir,readFile} from 'node:fs/promises';
+import {describeOccupancy,confirmRelease,readReleases,releasedVisual,timedOutVisual} from './image-occupancy.js';
 import {join} from 'node:path';
 import {createComponentRequestStore} from './component-request-store.js';
 import {ProjectError} from './project-service.js';
@@ -69,31 +70,34 @@ async function stoppedBeforeImageDispatch(project,image,tasks,requests){
 }
 
 async function archivedVisualExit(service,record,project){
- const {execution,context,conversation,responseWait,application}=record;
- if(!project||context.kind!=='visual-draft'||conversation?.hostId!=='local'||conversation.targetThreadId!==record.targetThreadId||
-  conversation.workspaceId!==project.id||record.status!=='unknown'||record.reasonCode!=='response-timeout'||record.lastConfirmedStatus!=='running'||
-  !responseWait?.directHandoff||responseWait.status!=='expired'||responseWait.phase!=='visual-return'||
-  !execution?.reservedAt||!execution.startedAt||execution.endedAt||execution.coordinatorThreadId!==record.targetThreadId||
-  application?.dispatchGranted!==true||application.attemptId!==context.attemptId||!context.attemptId)return null;
+ if(!timedOutVisual(record,project))return null;
+ const {execution,responseWait}=record;
  return service.verifyArchivedVisualExecutorExit?.({targetThreadId:record.targetThreadId,executorId:execution.executorId,
   receivedAt:Date.parse(responseWait.handoffReceived?.receivedAt),startedAt:Date.parse(execution.startedAt)});
 }
 
 // 未知回执保留原用量。已独立核验原生执行者终态时，可释放宿主并发容量。
-export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,excludeVisualId,excludePlanningRequestId}={}){
+async function snapshot(service,{excludeImageId,excludeTaskId,excludeVisualId,excludePlanningRequestId}={}){
  const projects=[...service.projects.values()];
  for(const entry of await readdir(service.root,{withFileTypes:true})){
   if(!entry.isDirectory()||!/^[-0-9a-f]{36}$/.test(entry.name)||service.projects.has(entry.name))continue;
   try{projects.push(JSON.parse(await readFile(join(service.root,entry.name,'project.json'),'utf8')));}catch{throw new ProjectError('宿主工程的图片占用记录待核对，停止新派发',409);}
  }
+ const routedVisuals=new Map();
  const requests=createComponentRequestStore(service),occupied=[],intervals=[],planning=new Map(),remember=r=>{const prior=planning.get(r.requestId);if(!prior||(r.revision??0)>=(prior.revision??0))planning.set(r.requestId,r);};
  for(const directory of ['.planning-requests','.routed-requests/planning','.routed-requests/visual']){
   let entries;try{entries=await readdir(join(service.root,directory));}catch(error){if(error.code==='ENOENT')continue;throw error;}
-  for(const file of entries.filter(f=>/^[a-f0-9]{64}\.json$/.test(f))){const r=JSON.parse(await readFile(join(service.root,directory,file),'utf8')).record;if(r?.executionContract?.protocol==='planning-execution-v1')remember(r);}
+  for(const file of entries.filter(f=>/^[a-f0-9]{64}\.json$/.test(f))){
+   const r=JSON.parse(await readFile(join(service.root,directory,file),'utf8')).record;
+   if(r?.executionContract?.protocol!=='planning-execution-v1')continue;
+   if(directory==='.routed-requests/visual')routedVisuals.set(r.requestId,r);
+   remember(r);
+  }
  }
  for(const p of projects)for(const r of [...p.referencePlanning?.requests??[],...p.visualDrafts?.requests??[]])if(!p.portableRecovery?.requestIds?.includes(r.requestId)&&r.executionContract?.protocol==='planning-execution-v1')remember(r);
  for(const [,r]of planningRecords.get(service)??[])remember(r);
  const projectById=new Map(projects.map(project=>[project.id,project])),endedVisualExecutors=[];
+ const releases=await readReleases(service),releasedVisuals=[];
  for(const r of planning.values()){
   const project=projectById.get(r.context.projectId);
   if(r.context.kind==='visual-draft'&&project&&visualStoppedBeforeExecution(project,r.requestId))continue;
@@ -101,6 +105,8 @@ export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,ex
   const exited=await archivedVisualExit(service,r,project);
   if(r.execution?.startedAt)intervals.push({kind:'planning',projectId:r.context.projectId,id:r.requestId,startedAt:r.execution.startedAt,endedAt:r.execution.endedAt??exited?.endedAt??null,evidence:r.execution.startEvidence});
   if(exited){endedVisualExecutors.push({projectId:project.id,id:r.requestId,...exited});continue;}
+  const released=releasedVisual(releases,project,r);
+  if(released){releasedVisuals.push(released);continue;}
   if(r.requestId!==excludePlanningRequestId&&r.execution?.reservedAt&&!r.execution.endedAt)occupied.push({kind:'planning',projectId:r.context.projectId,id:r.requestId,state:r.execution.startedAt?'running':'reserved_or_unknown'});
  }
  for(const p of projects){
@@ -126,9 +132,23 @@ export async function hostImageCapacity(service,{excludeImageId,excludeTaskId,ex
    if(historicalRequest(attempt.requestId))continue;
    if(attempt.startedAt)intervals.push({kind:'visual',projectId:p.id,id:attempt.id,startedAt:attempt.startedAt,endedAt:attempt.completedAt??null,evidence:attempt.startEvidence});
    if(attempt.id!==excludeVisualId&&attempt.dispatchedAt&&!['completed','failed','result-rejected'].includes(attempt.status)&&
-    !occupied.some(v=>v.kind==='planning'&&v.id===attempt.requestId)&&!endedVisualExecutors.some(v=>v.projectId===p.id&&v.id===attempt.requestId))
+    !occupied.some(v=>v.kind==='planning'&&v.id===attempt.requestId)&&!endedVisualExecutors.some(v=>v.projectId===p.id&&v.id===attempt.requestId)&&
+    !releasedVisuals.some(v=>v.projectId===p.id&&v.id===attempt.requestId&&v.attemptId===attempt.id))
     occupied.push({kind:'visual',projectId:p.id,id:attempt.id,state:attempt.startedAt?'running':'reserved_or_unknown'});
   }
  }
- return {limit:2,occupied,available:Math.max(0,2-occupied.length),intervals,endedVisualExecutors,dispatchGranted:false};
+ return {releasedVisuals,releases,projectById,planning,routedVisuals,limit:2,occupied,available:Math.max(0,2-occupied.length),intervals,endedVisualExecutors,dispatchGranted:false};
+}
+
+export async function hostImageCapacity(service,options){
+ const {limit,occupied,available,intervals,endedVisualExecutors,dispatchGranted,releasedVisuals}=await snapshot(service,options);
+ return {...(options?.includeReleases?{releasedVisuals}:{}),limit,occupied,available,intervals,endedVisualExecutors,dispatchGranted};
+}
+
+export async function imageOccupancy(service,viewerId){
+ return describeOccupancy(service,viewerId,await snapshot(service));
+}
+
+export async function releaseImageOccupancy(service,viewerId,body){
+ return withHostImageAdmission(service,()=>confirmRelease(service,viewerId,body,()=>snapshot(service)));
 }

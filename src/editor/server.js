@@ -41,7 +41,7 @@ import {createComponentImageCoordination} from './component-image-coordination.j
 import {pendingComponentResult} from './pending-component-result.js';
 import {createComponentBatchScheduling} from './component-batch-scheduling.js';
 import {createDirectionReplacement} from './direction-replacement.js';
-import {hostImageCapacity} from './host-image-capacity.js';
+import {hostImageCapacity,imageOccupancy,releaseImageOccupancy} from './host-image-capacity.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
@@ -118,6 +118,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const canvasBatchLayout=createCanvasBatchLayout(service,canvasComponentBatches,canvasComponentProduction,canvasAssembly);
   root=service.root;
   service.verifyArchivedVisualExecutorExit=codex.verifyArchivedVisualExecutorExit;
+  service.checkMissingVisualExecutor=codex.checkMissingVisualExecutor;
   const batchWorkbench=createBatchWorkbench(service,join(dataLocation&&dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.batch-workbench'));
   const batchWorkbenchStyle=createBatchWorkbenchStyle(service,batchWorkbench,canvasRestyles);
   const projectStyleSample=createProjectStyleSample(service,batchWorkbench);
@@ -2361,6 +2362,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(imageCoordination){const [,id,imageId]=imageCoordination;
         if(req.method==='GET'&&imageId==='batches')return send(200,{batches:componentBatches.list(id),capacity:await hostImageCapacity(service),dispatchGranted:false});
         if(req.method==='GET'&&imageId==='capacity')return send(200,await hostImageCapacity(service));
+        if(req.method==='GET'&&imageId==='occupancy')return send(200,await imageOccupancy(service,id));
+        if(req.method==='POST'&&imageId==='occupancy')return send(200,await releaseImageOccupancy(service,id,body));
         if(req.method==='POST'&&imageId==='batch')return send(200,await componentBatches.register(id,body));
         if(req.method==='GET')return send(200,imageId?componentImages.get(id,imageId):{images:componentImages.list(id),dispatchGranted:false});
         if(req.method==='POST'&&imageId==='confirmation')return send(200,await componentImages.confirmation(id,body));

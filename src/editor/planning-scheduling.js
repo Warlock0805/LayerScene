@@ -2,6 +2,7 @@ import { ProjectError } from './project-service.js';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {hostImageCapacity,rememberHostPlanning,withHostImageAdmission} from './host-image-capacity.js';
+import {matchesRelease} from './image-occupancy.js';
 import {assertProductionDispatch,rememberProductionReservation,withWorkflowAdmission} from './workflow-task-control.js';
 import {cancelledBatchVisualApproval,visualReservationExpiredBeforeStart,visualStoppedBeforeExecution} from './page-state.js';
 
@@ -79,11 +80,12 @@ export function createPlanningScheduling(service,{verifyVisualExecutorExit}={}) 
   if(e.reservedAt)return {requestStatus:e.startedAt?'running':'queued',executionGranted:false,status:'already-claimed',message:'原名额已领取；重复回执不授予再次执行'};
   if(record.context.kind==='visual-draft')assertProductionDispatch(service,'visual',record);
   if(!Number.isInteger(r.capacity)||r.capacity<1||r.capacity>2)fail('请报告当前宿主实际可用的并发容量，范围为1至2');
-  const capacity=await hostImageCapacity(service,{excludePlanningRequestId:record.requestId});
+  const capacity=await hostImageCapacity(service,{includeReleases:true,excludePlanningRequestId:record.requestId});
   const active=(await records()).filter(other=>{
    const project=service.projects.get(other.context.projectId);
    return other.execution?.reservedAt&&!other.execution.endedAt&&host(other)===host(record)&&
     !capacity.endedVisualExecutors.some(exit=>exit.projectId===other.context.projectId&&exit.id===other.requestId)&&
+    !capacity.releasedVisuals.some(release=>matchesRelease(release,other))&&
     !visualReservationExpiredBeforeStart(other,project)&&
     !(other.context.kind==='visual-draft'&&project&&visualStoppedBeforeExecution(project,other.requestId));
   });

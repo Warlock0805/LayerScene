@@ -635,6 +635,8 @@ for(const sample of [...cases,
     assert.equal(drop.length,6);
     const stable=await browser.within(toggleBranch,f.nodeId,f.referenceId,sample.branches);
     await press(browser,main);
+    await browser.image('#image-version-detail .image-version-large');
+    await browser.wait('详情图片操作区已就绪',visible('#image-version-compare-start'));
     await press(browser,'#image-version-open-layered-node');
     await browser.wait('分层可操作','document.querySelector("#node-layer-editor").open&&!document.querySelector("#node-layer-save").disabled');
     await browser.wait('可见图层的素材已显示','[...document.querySelectorAll("#node-layer-design img")].every(image=>image.naturalWidth)');

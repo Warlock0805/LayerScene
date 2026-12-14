@@ -54,6 +54,12 @@ async function fixture(t,sample){
   transport:{async submit(){throw new Error('性能夹具只使用本机素材。');}},
  }}));
  server=opened.server;
+ const saveDurations=[];
+ server.on('request',(req,res)=>{
+  if(req.method!=='POST'||!req.url.endsWith('/save'))return;
+  const start=performance.now();
+  res.once('finish',()=>saveDurations.push(rounded(performance.now()-start)));
+ });
  const {origin}=opened;
  const token=(await(await fetch(origin,{signal:AbortSignal.timeout(8000)})).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  async function call(path,body){
@@ -113,7 +119,7 @@ async function fixture(t,sample){
  assert.equal(snapshot.layout.layers.filter(layer=>layer.type==='image'&&layer.effectiveVisible).length,sample.extraImages+3);
  assert.equal(new Set(snapshot.assets.map(asset=>asset.sha256)).size,sample.extraImages+4);
  assert.equal(snapshot.layout.layers.at(-1).content,'I');
- return {root,origin,projectId,pageId,referenceId,nodeId,titleId,node,route,path,snapshot,ok,
+ return {root,origin,projectId,pageId,referenceId,nodeId,titleId,node,route,path,snapshot,ok,saveDurations,
   openBrowser:async()=>{browser=await openIsolatedEdge(t,root);return browser;}};
 }
 
@@ -160,6 +166,14 @@ function readBrowserMeasurements(){
 function monitorFrames(){
  const data=window.imageVersionPerformance;
  data.frames=[];
+ data.reloads=0;
+ data.coveredDetails=0;
+ document.addEventListener('load',event=>{
+  if(document.querySelector('#node-layer-editor')?.open&&event.target.matches?.('#image-version-detail .image-version-large'))data.coveredDetails++;
+ },true);
+ document.querySelector('#node-layer-design').addEventListener('load',event=>{
+  if(event.target instanceof HTMLImageElement)data.reloads++;
+ },true);
  data.recordFrames=true;
  let last=performance.now();
  function frame(){
@@ -430,12 +444,15 @@ for(const sample of cases){
 
    await step('从节点详情进入分层编辑',async()=>{
     await press(browser,'#image-version-node-'+f.nodeId);
+    await browser.image('#image-version-detail .image-version-large');
     await press(browser,'#image-version-open-layered-node');
     await browser.wait('分层编辑按钮可用','document.querySelector("#node-layer-editor").open&&!document.querySelector("#node-layer-save").disabled');
     assert.equal(await browser.evaluate('document.querySelector("#node-layer-text").value'),'I');
+    await browser.wait('可见图片已加载','[...document.querySelectorAll("#node-layer-design img")].every(image=>image.complete&&image.naturalWidth)');
     await browser.within(monitorFrames);
    },18000);
    const saves=[];
+   f.saveDurations.length=0;
    for(const text of ['II','III','IIII']){
     saves.push(await step('普通保存 '+text,async()=>{
      await browser.within(setText,text);
@@ -473,11 +490,14 @@ for(const sample of cases){
 
    const sourcePath=latestRoute+'/thumbnail';
    const latestPreview=await step('最新版缩略图解码及像素核对',async()=>{
-    await press(browser,'#image-version-locate-original');
+    const detail='#image-version-detail .image-version-large';
+    await browser.image(detail);
     const painted=await browser.image(thumbnail,sourcePath);
+    await browser.evaluate('imageVersionPerformance.recordFrames=false');
+    assertPixels(await browser.within(samplePixels,detail),sample.width,sample.height);
+    await press(browser,'#image-version-locate-original');
     const pixels=await browser.within(samplePixels,thumbnail);
     assertPixels(pixels,320,180);
-    await browser.evaluate('imageVersionPerformance.recordFrames=false');
     const measurements=await browser.within(readBrowserMeasurements);
     return {painted,pixels,measurements};
    },24000);
@@ -517,8 +537,10 @@ for(const sample of cases){
    const coldLayout=coldRequests.find(item=>item.path===f.path(f.nodeId,f.node.versionId)+'/layers');
    const savesSent=browserData.requests.filter(item=>item.method==='POST'&&item.path.endsWith('/save')&&item.status===200);
    assert.equal(savesSent.length,saves.length,'三次按顺序点击应分别保存并返回成功反馈');
+   assert.equal(f.saveDurations.length,saves.length);
    const writes=browserData.requests.filter(item=>item.startedAt>=saves[0].startedAt&&item.method==='POST'&&
     item.path.startsWith(f.route+'/nodes/'+f.nodeId+'/')&&item.path.endsWith('/thumbnail'));
+   const latestAssetReads=browserData.requests.filter(item=>item.startedAt>=savesSent.at(-1).headersAt&&visibleAssets.has(item.path));
    const {gestures}=browserData;
    const gestureTiming=record=>({eventToStyleMs:rounded(record.eventToStyleMs),
     nextFrameMs:Number.isFinite(record.nextFrameMs)?rounded(record.nextFrameMs):null});
@@ -526,18 +548,23 @@ for(const sample of cases){
     sample:sample.name,editor:[width,height],layout:[sample.width,sample.height],nodes:nodes.length,
     layers:after.layout.layers.length,distinctAssets:visibleAssets.size,browser:version.product,
     cpu:cpus()[0]?.model,availableParallelism:availableParallelism(),
-    saved:saves.map((save,index)=>({feedbackMs:rounded(save.feedbackMs),...(index?{afterPreviousSaveMs:rounded(save.startedAt-saves[index-1].startedAt)}:{})})),
-    latestThumbnailAfterSaveMs:rounded(painted.readyAt-last.startedAt),
+    saved:saves.map((save,index)=>({serverMs:f.saveDurations[index],responseMs:rounded(savesSent[index].headersAt-save.startedAt),
+     feedbackMs:rounded(save.feedbackMs),...(index?{afterPreviousSaveMs:rounded(save.startedAt-saves[index-1].startedAt)}:{})})),
+    latestThumbnailAfterSaveMs:rounded(painted.readyAt-last.startedAt),coldThumbnailAfterNavigationMs:rounded(cold.readyAt),
     cachedThumbnailAfterNavigationMs:rounded(cache.readyAt),
     coldThumbnailAfterLayoutRequestMs:coldLayout?rounded(cold.readyAt-coldLayout.startedAt):null,
     thumbnailReadinessClocks:{cold:cold.clock,latest:painted.clock,cached:cache.clock},
-    initialAssetReads:assetReads(coldRequests),cachedAssetReads:assetReads(cacheRead),
+    initialAssetReads:assetReads(coldRequests),cachedAssetReads:assetReads(cacheRead),latestAssetReads:latestAssetReads.length,
     postSaveThumbnailWrites:writes.map(item=>({status:item.status,latest:item.path===sourcePath})),
     gestures:{pan:gestureTiming(gestures.pan),zoom:gestureTiming(gestures.zoom),previewPendingAtGesture:pendingAtGesture},
     frameGaps:{maximumMs:rounded(Math.max(0,...browserData.frames)),over50Ms:browserData.frames.filter(ms=>ms>50).length},
-    thumbnailPixels:thumbEvidence,fullscreenPixels:fullEvidence,
+    thumbnailPixels:thumbEvidence,fullscreenPixels:fullEvidence,reloads:browserData.reloads,coveredDetails:browserData.coveredDetails,
    };
    t.diagnostic(JSON.stringify(report));
+   assert.equal(report.reloads,0,'只改文字并连续保存时，编辑中的其他图片应保持显示');
+   assert.equal(report.coveredDetails,0,'分层编辑期间不应反复加载被遮挡的原尺寸详情图');
+   assert.equal(report.latestAssetReads,assetReads(latestAssetReads),'同时查看最新缩略图和详情时只需读一次各可见素材');
+   assert.ok(report.frameGaps.maximumMs<150,'连续保存后返回画布时长帧应低于 150 ms');
   }catch(error){
    const state=await bounded('收集失败时浏览器状态',()=>browser?.within(browserState),1800).catch(()=>null);
    const detail=JSON.stringify({sample:sample.name,stage:trace.current,message:error.message,state});

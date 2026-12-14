@@ -60,18 +60,19 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
  let epoch=0,attemptSequence=0,snapshot=null,failedExport=null,busy=false,returnAction=null,focusEpoch=0;
  document.addEventListener?.('focusin',event=>{if(event.target!==document.body)focusEpoch++;},true);
  const element=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
- const title=element('h2','导出当前页面'),scope=element('p','','export-scope'),quality=element('p','','export-quality'),issues=element('div'),status=element('p','','export-status'),files=element('div','','export-files');
+ const title=element('h2','导出当前页面'),scope=element('p','','export-scope'),quality=element('p','','export-quality'),layerReview=element('p','','export-layer-review'),issues=element('div'),status=element('p','','export-status'),files=element('div','','export-files');
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
  const generate=element('button','导出原始组件、整屏预览与布局','export-generate'),back=element('button','返回画布','export-back');generate.className='primary';back.onclick=()=>{(returnAction??onBack)();};
  const backupLabel=element('label'),includeBackup=element('input',null,'export-project-backup');backupLabel.className='export-backup-option';includeBackup.type='checkbox';includeBackup.checked=true;backupLabel.append(includeBackup,element('span','附上完整可编辑工程备份（所有界面、原始素材与历史版本）'));
  function restoreActionFocus(turn,focused){if(focused===null||turn!==epoch||focused!==focusEpoch||generate.disabled)return;const active=document.activeElement;if(active&&active!==document.body&&active!==generate&&active.isConnected)return;for(let node=root;node;node=node.parentElement)if(node.hidden)return;generate.focus();}
  const detail=element('details'),summary=element('summary','高级：五列组件清单与交付说明'),help=element('p','交付记录当前已应用的页面状态。整屏预览独立合成，组件 PNG 保留原始字节；文字字体随布局记录，字体文件需接收方安装。隐藏图层保留在布局与素材中。');
- const advanced=element('div','','export-advanced');detail.append(summary,help,advanced);root.append(title,scope,quality,issues,backupLabel,generate,status,files,detail,back);
+ const advanced=element('div','','export-advanced');detail.append(summary,help,advanced);root.append(title,scope,quality,layerReview,issues,backupLabel,generate,status,files,detail,back);
  const label=status=>({qualified:'组件与布局已合格',unreviewed:'待审核',partial:'部分交付'}[status]??status);
  function showIssues(items){issues.replaceChildren();for(const issue of items){const n=element(issue.instanceId?'button':'p',issue.message);if(issue.instanceId)n.onclick=()=>{select(issue.instanceId);onBack();};issues.append(n);}}
  async function open(options={}){
   returnAction=options.onReturn??null;back.textContent=returnAction?'返回批量总览':'返回画布';
   const turn=++epoch,projectId=getProject().id,pageId=getPage().id,focused=document.activeElement===generate?focusEpoch:null;snapshot=null;busy=false;generate.disabled=true;includeBackup.disabled=false;generate.textContent='导出原始组件、整屏预览与布局';files.replaceChildren();advanced.replaceChildren();issues.replaceChildren();status.textContent='正在核对当前页面与原始素材…';
+  layerReview.hidden=true;layerReview.textContent='';
   quality.textContent='正在核对质量状态';
   try{
    if(options.recheck&&acceptProject){
@@ -89,6 +90,7 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
    if(getProject().revision!==next.revision)throw Object.assign(new Error('页面已更新，请重新核对后导出。'),{status:409});
    next.fonts=next.layout.layers.filter(l=>l.type==='text').map(l=>({instanceId:l.id,fontFamily:l.style.fontFamily,available:fontAvailable(l.style.fontFamily)}));
    const missingFonts=next.fonts.filter(f=>!f.available).map(f=>({kind:'font',instanceId:f.instanceId,message:`缺失字体：${f.fontFamily}；预览将使用浏览器替代字体。点击定位。`}));
+   layerReview.hidden=!next.layerLayoutReview;layerReview.textContent=layerReviewLabel(next.layerLayoutReview);
    snapshot=next;quality.textContent=`当前质量：${label(missingFonts.length?'partial':next.quality.status)} · ${next.assets.length} 件可用图片 · ${next.fonts.length} 个普通文字层`;
    showIssues([...next.quality.issues,...next.quality.unreviewed,...missingFonts]);
    if(retry){
@@ -143,4 +145,11 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
   finally{if(turn===epoch){busy=false;generate.disabled=false;includeBackup.disabled=false;restoreActionFocus(turn,focused);}}
  };
  return {open,close(){epoch++;snapshot=null;}};
+}
+
+export function layerReviewLabel(review){
+ if(!review)return '';
+ const status=review.status==='missing'?'分层复验依据缺失，请恢复原素材':review.status==='confirmed'?'分层复验已确认 · '+review.count+' 层':'分层复验已失效，请重新核对';
+ return status+' · 工程修订 '+review.savedRevision+' · '+new Date(review.confirmedAt).toLocaleString()+
+  '。原生图审核未通过，分层纠偏新增生图 0 次。正式交付仍需独立审核。来源图版 '+review.candidateId+'，原请求 '+review.requestId+'。';
 }

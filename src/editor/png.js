@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { ProjectError } from './project-service.js';
 function crc32(bytes) { let c=0xffffffff; for(const b of bytes){ c^=b; for(let i=0;i<8;i++) c=(c>>>1)^((c&1)?0xedb88320:0); } return (c^0xffffffff)>>>0; }
-import { cropPngRows, pngAlphaBounds } from './png-alpha-bounds.js';
-import { composePngRows } from './png-region-rows.js';
+import { cropPngRows, pngAlphaBounds, visitPngRows } from './png-alpha-bounds.js';
+import { composePngRows, rgbaReader } from './png-region-rows.js';
 
 const pngLimit=25*1024*1024;
 const colorMetadata=new Set(['cHRM','gAMA','iCCP','sBIT','sRGB','cICP','mDCv','cLLi','pHYs']);
@@ -30,6 +30,21 @@ export function composePngRegion(source,returned,region) {
   pngChunk('IDAT',deflateSync(pixels)),pngChunk('IEND',Buffer.alloc(0))]);
  if(png.length>pngLimit)throw new ProjectError('合成图片超过 25 MB，请核对底图大小。');
  return png;
+}
+
+export function samplePng(bytes,width,height){
+ const format=inspectPng(bytes,'raster'),read=rgbaReader(format,255),pixel=[0,0,0,0];
+ const pixels=Buffer.alloc(width*height*4);
+ visitPngRows(format,(row,count,left,y,step)=>{
+  const start=Math.ceil(y*height/format.height-0.5),end=Math.ceil((y+1)*height/format.height-0.5);
+  for(let j=start;j<end;j++)for(let x=0;x<width;x++){
+   const sourceX=Math.floor((x+0.5)*format.width/width);
+   if(sourceX<left||(sourceX-left)%step)continue;
+   read(row,(sourceX-left)/step,pixel);
+   for(let k=0;k<4;k++)pixels[(j*width+x)*4+k]=Math.round(pixel[k]);
+  }
+ });
+ return pixels;
 }
 
 export function pngSize(bytes) { return inspectPng(bytes); }

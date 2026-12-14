@@ -541,3 +541,20 @@ export function currentPageAssemblies(project,pageId) {
  const draft=pageDraft(project,pageId);if(!draft)return [];
  return (project.sceneAssembly?.batches??[]).filter(batch=>batch.pageId===pageId&&batch.listDigest===draft.digest&&belongsToCurrentVersion(project,pageId,{...draft.basis,interfaceVersionId:batch.interfaceVersionId??basisVersionId(project,draft.basis)})&&batch.appliedPlanDigest&&batch.plans?.some(plan=>plan.digest===batch.appliedPlanDigest));
 }
+
+export function layerReviewSource(project,page,candidateId){
+ const drafts=project.visualDrafts;
+ const candidate=drafts?.candidates?.find(c=>c.id===candidateId&&c.pageId===page.id);
+ if(!candidate||project.visualSourceTrash?.includes(candidateId)||page.deletedImageVersionNodes?.includes(candidateId))return;
+ const review=candidate.canvasReview;
+ const approval=drafts.approvals?.find(a=>a.id===candidate.approvalId&&a.inputDigest===candidate.inputDigest);
+ const ref=approval?.input?.structureReference;
+ const source=pageSourceImage(project,page.id);
+ const attempt=drafts.attempts?.find(a=>a.id===candidate.attemptId);
+ if(!candidate.requestId||!candidate.inputDigest||!candidate.sha256||attempt?.requestId!==candidate.requestId||
+    attempt.approvalId!==candidate.approvalId||attempt.candidateId!==candidateId||attempt.inputDigest!==candidate.inputDigest||
+    review?.status!=='failed'||review.inputDigest!==candidate.inputDigest||review.candidateSha256!==candidate.sha256||
+    !ref?.id||!ref.sha256||ref.role!=='structure'||approval.input.pageId!==page.id||!review.sourceSha256s?.includes(ref.sha256)||
+    source?.id!==ref.id||source.sha256!==ref.sha256||page.width!==approval.input.width||page.height!==approval.input.height)return;
+ return {candidate,ref};
+}

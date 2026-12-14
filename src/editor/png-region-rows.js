@@ -1,7 +1,7 @@
 import {ProjectError} from './project-service.js';
 import {pngRowSample,visitPngRows} from './png-alpha-bounds.js';
 
-function rgbaReader({depth,color,channels,transparency,palette},max){
+export function rgbaReader({depth,color,channels,transparency,palette},max){
  const scale=max/((1<<depth)-1);
  const transparent=color===0||color===2?transparency:null;
  return (row,x,rgba)=>{

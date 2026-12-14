@@ -1,3 +1,4 @@
+import {layerReviewLabel} from './export-panel.js';
 export const reuseReceiptLabels={
  sending:'等待宿主确认',accepted:'等待原聊天回执',running:'原聊天正在处理',completed:'已复用',
  failed:'原聊天登记失败',rejected:'宿主拒绝发送',unknown:'请核对原发送结果'
@@ -398,6 +399,7 @@ export function initTaskRecovery({root,editUrl,getProject,getPage,api,onBack,onT
    card.append(el('p',[taskProgressLabels[task.progress],task.reason??task.imageExecution?.queueReason??task.execution?.queueReason]
     .filter(Boolean).join(' · '),'task-progress-'+task.requestId),
     el('p',`已用 ${count(usedCalls)} · 预留 ${count(reservedCalls)} · 待核对 ${count(unknownCalls)}`));
+   if(task.layerLayoutReview)card.append(el('p',layerReviewLabel(task.layerLayoutReview),'task-layer-review-'+task.requestId));
    if(task.execution?.queueReason)detail.append(el('p',(task.historical?'原工程排队依据：':'')+task.execution.queueReason));if(task.workflow)detail.append(el('p',`原工作流 ${task.workflow.version}；指纹 ${task.workflow.fingerprint}`));card.append(detail);
    if(task.directionReplacement)card.append(el('p',`原方向已替换：${task.directionReplacement.requirements}。${task.state==='completed'?'原合格成果保存在原版本，新生成与重试保持暂停。':'新派发保持暂停，原在途返回继续保存与审核。'}`));
    if(task.control&&task.control.state!=='active')card.append(el('p',workflowControlLabels[task.control.state]));

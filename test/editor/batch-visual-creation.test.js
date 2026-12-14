@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {deflateSync,crc32} from 'node:zlib';
 import {assertVisualFinishPrompt,comparisonReview,controlledCanvasReview} from '../../test-support/visual-review.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile, rename, mkdir } from 'node:fs/promises';
@@ -19,7 +20,7 @@ import { startTestServer } from '../../test-support/test-server.js';
 import { labeledPng } from '../../test-support/labeled-png.js';
 
 const sha=v=>createHash('sha256').update(v).digest('hex');
-async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={},imageCount=2,businessStates={}}={}) {
+async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={},imageCount=2,businessStates={},structure}={}) {
  const root=await mkdtemp(join(tmpdir(),'ls-batch-visual-')),envelopes=[];
  let service;
  const create=()=>{service=new ProjectService(root);return createEditorServer({root,service,bindingOptions:{openClient:async()=>({status:'opened'})},codex:{routing,...(routing?blockedWorkflowCapabilities:{}),threadId:'00000000-0000-0000-0000-000000000001',timeoutMs,executionScheduling:true,transport:{async submit(e){envelopes.push(e);return {};}},...codexOptions}});};
@@ -29,7 +30,7 @@ async function fixture(t,{timeoutMs=120000,routing=false,codexOptions={},imageCo
  let token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const call=async(path,body,headers={})=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});const result=await r.json();if(!r.ok)throw Object.assign(new Error(result.error),{status:r.status});return result;};
  const project=await call('/api/projects',{name:'批量创作',width:160,height:90}),base=`/api/projects/${project.id}`,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
- const files=[['a',png],['b',labeledPng(png,'b')]];
+ const files=[['a',structure??png],['b',labeledPng(png,'b')]];
  for(let i=2;i<imageCount;i++)files.push([`source-${i}`,labeledPng(png,`source-${i}`)]);
  const imported=await call(base+'/image-import-batches',{operationId:'source',sourceKind:'files',entries:files.map(([id,bytes])=>({id,name:id+'.png',relativePath:id+'.png',size:bytes.length,businessState:businessStates[id]}))});
  for(const [id,bytes] of files)await call(base+'/image-import-items',{batchId:imported.batch.id,itemId:id,base64:bytes.toString('base64')});
@@ -1661,4 +1662,167 @@ test('批量核对只替换原窗口已打开的总览，保留并发建立的�
  const approved=await call(base+'/batch-visual/approve',{batchId,reviewId:review.id,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'另一窗口只确认首页'});
  assert.deepEqual(approved.review.members.map(m=>m.itemId),['a']);
  assert.equal(f.envelopes.length,0);
+});
+
+function layoutPng(icon){
+ const width=icon?14:96,height=icon?14:60,head=Buffer.alloc(13);
+ head.writeUInt32BE(width);head.writeUInt32BE(height,4);head[8]=8;head[9]=6;
+ const pixels=Buffer.alloc((width*4+1)*height);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const mark=Math.abs(x-(icon?6:44))+Math.abs(y-(icon?6:25))<=6;
+  pixels.writeUInt32BE(mark?(icon?0x22abccff:0xe24477ff):icon?0:0xf2f2f2ff,y*(width*4+1)+1+x*4);
+ }
+ function chunk(type,bytes){
+  const size=Buffer.alloc(4),data=Buffer.concat([Buffer.from(type),bytes]),crc=Buffer.alloc(4);
+  size.writeUInt32BE(bytes.length);crc.writeUInt32BE(crc32(data));
+  return Buffer.concat([size,data,crc]);
+ }
+ return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',head),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
+}
+
+async function misalignedLayers(t){
+ const f=await fixture(t,{structure:layoutPng(false)}),{call,base,batchId}=f;
+ await call(base+'/batch-visual/settings',{batchId,settings:f.settings});
+ const {review}=await call(base+'/batch-visual/review',{batchId,itemIds:['a','b'],mode:'representative',representativeItemId:'a'});
+ const target={batchId,reviewId:review.id};
+ await call(base+'/batch-visual/approve',{...target,reviewDigest:review.digest,confirmed:true,authorizationEvidence:'受控布局核对'});
+ await call(base+'/batch-visual/advance',target);
+ await completeAndReviewBatch(f,{review:false,items:{layout:{status:'failed',evidence:'位置偏离',revisionInstruction:'恢复原位置'}}});
+ const [member]=(await call(base+'/batch-visual')).batches[0].reviews[0].members;
+ const candidateId=member.candidates[0].id,pageId=member.source.pageId;
+ const project=await call(base+'/import',{pageId,name:'菱形',png:layoutPng(true).toString('base64')});
+ const icon=project.pages.find(p=>p.id===pageId).instances.at(-1);
+ return {f,project,icon,pageId,route:base+'/pages/'+pageId+'/layer-layout-review',input:{revision:project.revision,candidateId}};
+}
+
+test('分层纠偏按结构参考识别不同配色的透明轮廓，预览不改工程',async t=>{
+ const {f:{call,base},icon,route,input}=await misalignedLayers(t);
+ const before=await call(base),result=await call(route+'/preview',input);
+ assert.equal(result.matches.length,1);
+ assert.equal(result.matches[0].instanceId,icon.id);
+ assert.deepEqual(result.matches[0].before,{x:0,y:0});
+ assert.deepEqual(result.matches[0].after,{x:38,y:19});
+ assert.deepEqual(await call(base),before);
+});
+
+test('分层纠偏确认后只调整核对过的图层，重开保留复验与独立审核，布局变化后提示复验失效',async t=>{
+ const {f,project,icon,pageId,route,input}=await misalignedLayers(t);
+ const {call,base}=f;
+ const {previewDigest}=await call(route+'/preview',input);
+ const confirm={...input,previewDigest,confirmed:true};
+ await assert.rejects(call(route+'/apply',{...confirm,confirmed:false}),{status:400});
+ await assert.rejects(call(route+'/apply',{...confirm,previewDigest:'旧预览'}),{status:409});
+ await call(route+'/apply',confirm);
+ await assert.rejects(call(route+'/apply',confirm),{status:409});
+ await f.restart();
+ const opened=await call(base),page=opened.pages.find(p=>p.id===pageId);
+ assert.deepEqual(page.instances,[{...icon,x:38,y:19}]);
+ assert.deepEqual(opened.pages.filter(p=>p.id!==pageId),project.pages.filter(p=>p.id!==pageId));
+ assert.deepEqual(opened.visualDrafts.candidates,project.visualDrafts.candidates);
+ assert.deepEqual(opened.visualDrafts.attempts,project.visualDrafts.attempts);
+ const task=async()=>(await call(base+'/task-recovery')).tasks.find(t=>t.requestId===project.visualDrafts.candidates[0].requestId);
+ const receipt=(await task()).layerLayoutReview;
+ assert.equal(receipt.status,'confirmed');
+ assert.equal(receipt.savedRevision,opened.revision);
+ assert.equal(receipt.requestId,project.visualDrafts.candidates[0].requestId);
+ assert.equal(receipt.candidateId,input.candidateId);
+ assert.match((await task()).reason,/未通过/);
+ const snapshot=await call(base+'/prepare-export',{pageId,revision:opened.revision});
+ assert.equal(snapshot.quality.status,'unreviewed');
+ assert.equal(snapshot.layerLayoutReview.status,'confirmed');
+ const changed=await call(base+'/transform',{pageId,instanceId:icon.id,changes:{y:21}});
+ assert.equal((await task()).layerLayoutReview.status,'stale');
+ assert.equal((await call(base+'/prepare-export',{pageId,revision:changed.revision})).layerLayoutReview.status,'stale');
+});
+
+test('工程分层纠偏可取消、确认、已对齐时登记，任务和导出单列分层结果',async t=>{
+ const {f,project,pageId}=await misalignedLayers(t);
+ const {base,call}=f;
+ await call(base+'/save',{expectedRevision:project.revision});
+ const origin=f.origin+'/?'+new URLSearchParams({projectId:project.id,pageId,view:'layers'});
+ const ui=await openEditorPage({origin,projectId:project.id,previewPng:f.png.toString('base64')});
+ t.after(()=>ui.dispose());
+ assert.equal(ui.$('#layer-layout-review')?.hidden,false);
+ await ui.click('#layer-layout-review');
+ assert.match(ui.$('#layer-layout-details').children[0]?.textContent??ui.$('#layer-layout-status').textContent,/38.*19/);
+ await ui.click('#layer-layout-cancel');
+ assert.equal((await call(base)).revision,project.revision);
+ await ui.click('#layer-layout-review');
+ await ui.click('#layer-layout-apply');
+ assert.equal(ui.$('#layer-layout-dialog').open,false);
+ await ui.click('#layer-layout-review');
+ assert.match(ui.$('#layer-layout-details').children[0]?.textContent??ui.$('#layer-layout-status').textContent,/已对齐/);
+ await ui.click('#layer-layout-apply');
+ assert.equal((await call(base)).editorDirty,false);
+ await ui.click('#canvas-edit-return');
+ await ui.click('#task-recovery-button');
+ assert.match(ui.$('#task-layer-review-'+project.visualDrafts.candidates[0].requestId)?.textContent,/分层复验已确认/);
+ await ui.click('#task-recovery-back');
+ await ui.click('#export-button');
+ assert.match(ui.$('#export-layer-review').textContent,/分层复验已确认/);
+ assert.match(ui.$('#export-quality').textContent,/待审核/);
+ assert.match(ui.$('#export-layer-review').textContent,/原生图审核未通过.*新增生图 0 次/);
+});
+
+test('分层纠偏拒绝错页或旧候选、锁定图层和过时预览，旧工程可继续编辑',async t=>{
+ const {f:{call,base},project,pageId,icon,route,input}=await misalignedLayers(t);
+ const {previewDigest}=await call(route+'/preview',input);
+ const other=project.pages.find(page=>page.id!==pageId);
+ await assert.rejects(call(route.replace(pageId,other.id)+'/preview',input),{status:409});
+ await assert.rejects(call(route+'/preview',{...input,candidateId:randomUUID()}),{status:409});
+ const locked=await call(base+'/layers',{pageId,ids:[icon.id],action:'lock',locked:true});
+ await assert.rejects(call(route+'/apply',{...input,previewDigest,confirmed:true}),{status:409});
+ const retry={...input,revision:locked.revision};
+ const preview=await call(route+'/preview',retry);
+ assert.deepEqual(preview.matches,[]);
+ assert.match(preview.skipped.find(item=>item.instanceId===icon.id).reason,/锁定/);
+ await assert.rejects(call(route+'/apply',{...retry,previewDigest:preview.previewDigest,confirmed:true}),{status:409});
+ assert.deepEqual((await call(base)).pages,locked.pages);
+ const legacy=await call('/api/projects',{name:'手工工程',width:160,height:90});
+ const path='/api/projects/'+legacy.id;
+ await assert.rejects(call(path+'/pages/'+legacy.pages[0].id+'/layer-layout-review/preview',{...input,revision:legacy.revision}),{status:409});
+ const updated=await call(path+'/text',{content:'仍能编辑'});
+ assert.equal(updated.pages[0].instances[0].content,'仍能编辑');
+});
+
+test('分层纠偏冻结本次选定的修订，原任务可追溯，其他分支及后续请求各自核对',async t=>{
+ const {f,project,pageId,route,input}=await misalignedLayers(t);
+ const {call,base}=f;
+ const original=project.visualDrafts.candidates[0];
+ const referenceId=project.visualDrafts.approvals[0].input.structureReference.id;
+ async function revise(description){
+  const saved=await call(base+'/visual-input',{pageId,revisionOf:original.id,visualRequirements:description,referenceBindings:[{referenceId,purpose:'layout',scope:'整个界面'}]});
+  const inputDigest=saved.visualDrafts.pageInputs[pageId].digest;
+  const approved=await call(base+'/approve-visual',{pageId,inputDigest,scope:'调整图标',maxCalls:1,stopCondition:'取得一份返回后停止',actor:'user',purpose:'validation',authorizationEvidence:'受控修订记录'});
+  const binding=await call('/api/visual-codex/binding');
+  const context={projectId:project.id,pageId,inputDigest,approvalId:approved.visualDrafts.approvals.at(-1).id};
+  await call('/api/visual-codex/requests',{requestId:randomUUID(),targetThreadId:binding.targetThreadId,text:'提交已确认修订',context},{'X-LayerScene-Session':binding.sessionToken});
+  await completeAndReviewBatch({...f,envelopes:f.envelopes.slice(-1)},{review:false,items:{requirements:{status:'failed',evidence:'偏离布局',revisionInstruction:'按原图对齐'}}});
+  const current=await call(base),candidate=current.visualDrafts.candidates.at(-1);
+  assert.equal(candidate.canvasReview.status,'failed');
+  return candidate;
+ }
+ const selected=await revise('只将图标上移'),sibling=await revise('只将图标左移');
+ const check={...input,revision:(await call(base)).revision,revisionCandidateId:selected.id};
+ const {previewDigest}=await call(route+'/preview',check);
+ await call(route+'/apply',{...check,previewDigest,confirmed:true});
+ const later=await revise('复验之后的新分支');
+ const {tasks}=await call(base+'/task-recovery');
+ const status=c=>tasks.find(t=>t.requestId===c.requestId).layerLayoutReview?.status;
+ assert.equal(status(original),'confirmed');
+ assert.equal(status(selected),'confirmed');
+ assert.equal(status(sibling),undefined);
+ assert.equal(status(later),undefined);
+});
+
+test('分层纠偏已经确认的素材离线时导出明确提示复验依据缺失',async t=>{
+ const {f,project,icon,pageId,route,input}=await misalignedLayers(t);
+ const {call,base}=f;
+ const {previewDigest}=await call(route+'/preview',input);
+ const saved=await call(route+'/apply',{...input,previewDigest,confirmed:true});
+ const asset=join(f.root,project.id,project.versions.find(v=>v.id===icon.versionId).originalFile);
+ await rename(asset,asset+'.offline');
+ const snapshot=await call(base+'/prepare-export',{pageId,revision:saved.revision});
+ assert.equal(snapshot.quality.status,'partial');
+ assert.equal(snapshot.layerLayoutReview.status,'missing');
 });

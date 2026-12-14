@@ -1,0 +1,107 @@
+{
+  "observedAt": "2026-12-14T04:24:31.454Z",
+  "projectId": "65ad67b7-d634-4d51-950f-2f693d47a21e",
+  "projectRevision": 123,
+  "pageId": "0af00837-59b0-4882-8aab-7c3b3161f920",
+  "sourceCandidate": "2ae3e537-4d19-4ae9-86b9-3154ecd23140",
+  "sourceSha256": "783ff5f085d5082b6d542750182807939ac8d84e5e1245e70dbde6c14ceb3e85",
+  "structureSha256": "2acee7e0b229e01795782ae25067b9463758565b59b6bc755d3414daec5d2fd5",
+  "method": "首版底图保留文字、按钮与配色。用同一底图的背景纹理填补旧标志，分别提取三个标志的颜色与材质，按原图轮廓和坐标排版。",
+  "editor": "http://127.0.0.1:4325/?projectId=65ad67b7-d634-4d51-950f-2f693d47a21e&pageId=0af00837-59b0-4882-8aab-7c3b3161f920&view=layers",
+  "layers": [
+    {
+      "name": "结算页底图",
+      "id": "71bb3ba5-bdeb-4d89-b014-e2e2da8a9621",
+      "versionId": "fcc7e305-7c7c-4663-a800-71498b49f5f7",
+      "x": 0,
+      "y": 0,
+      "width": 320,
+      "height": 180,
+      "sha256": "3fccf628979bb22479a65d6ba923a89d3fe0286e69bea306e58b1c5380c2f03b"
+    },
+    {
+      "name": "结算标志·左",
+      "id": "b5954c88-5f2c-4dcf-a7c7-38db1752fa0a",
+      "versionId": "95f8939c-78f7-4204-a7b2-559dd4fa225a",
+      "x": 67,
+      "y": 57,
+      "width": 33,
+      "height": 29,
+      "sha256": "688477fa08b1122ebe4562b99af892156c4d9ee317795f9108ae9b2f77718ab8"
+    },
+    {
+      "name": "结算标志·中",
+      "id": "aba39f47-27ba-4254-9fdf-71258d3a7f6a",
+      "versionId": "762e1617-f993-4515-be2f-34f06285cbec",
+      "x": 130,
+      "y": 35,
+      "width": 33,
+      "height": 29,
+      "sha256": "56ed6e84b8ef5e46b7fcfc66b2e928cb9e822a9e11ed5f6f05583678ae1f402f"
+    },
+    {
+      "name": "结算标志·右",
+      "id": "087f5636-1607-414a-bf67-2de0c868047a",
+      "versionId": "2e53b5d4-e5ab-4f6b-b525-9f39ab74499f",
+      "x": 193,
+      "y": 57,
+      "width": 33,
+      "height": 29,
+      "sha256": "e31ed45ee03be224e994ae2afe613e8c76f424d4052917d6e39b08804be050e7"
+    }
+  ],
+  "verification": {
+    "result": "pass",
+    "scope": "工程分层保存、重开、画布显示与布局复验",
+    "sourceRegion": [
+      265,
+      142,
+      996,
+      338
+    ],
+    "changedPixelsOutsideRegion": 0,
+    "previewRenderer": "Edge / export-panel.js renderPagePreview",
+    "previewFile": "18-results-layers-20261214.png",
+    "previewSha256": "2294151de7ad7859e593a8b11112f7090aea41aecb841e8be71201e4267ba982",
+    "canvas": [
+      320,
+      180
+    ],
+    "visibleLayers": 4,
+    "triangles": [
+      {
+        "centerX": 83,
+        "width": 33,
+        "top": 57,
+        "bottom": 85
+      },
+      {
+        "centerX": 146,
+        "width": 33,
+        "top": 35,
+        "bottom": 63
+      },
+      {
+        "centerX": 209,
+        "width": 33,
+        "top": 57,
+        "bottom": 85
+      }
+    ],
+    "method": "按原图像素中心折算至画布，取纵向 14% 至 51% 区间内 R>130、64<G<200、B<145、R-B>50 的连续列包围盒，忽略宽度小于 4 的区段。",
+    "sourceMaskPixels": 1479,
+    "renderedMaskPixels": 1479,
+    "maskMismatchPixels": 0,
+    "otherEightPagesAndCandidatesUnchanged": true
+  },
+  "generation": {
+    "additionalCallsForLayering": 0,
+    "totalUsedCalls": 10,
+    "independentReviewPassedPages": 8,
+    "resultsCandidateReviews": [
+      "failed",
+      "failed"
+    ],
+    "exportQuality": "unreviewed"
+  }
+}

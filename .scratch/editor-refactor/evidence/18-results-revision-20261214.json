@@ -1,0 +1,147 @@
+{
+  "observedAt": "2026-12-14T04:21:39.857Z",
+  "projectId": "65ad67b7-d634-4d51-950f-2f693d47a21e",
+  "projectRevision": 115,
+  "pageId": "0af00837-59b0-4882-8aab-7c3b3161f920",
+  "itemId": "independent-07-results",
+  "originalBatchId": "13321e46-a0cc-4eac-8132-7ac77b51190c",
+  "originalReviewId": "b36ebd3d-64b2-4063-b616-14515251de35",
+  "structureSha256": "2acee7e0b229e01795782ae25067b9463758565b59b6bc755d3414daec5d2fd5",
+  "previousCandidate": "2ae3e537-4d19-4ae9-86b9-3154ecd23140",
+  "previousSha256": "783ff5f085d5082b6d542750182807939ac8d84e5e1245e70dbde6c14ceb3e85",
+  "approvalId": "07b6f4a8-6440-4c47-a9b9-b2e6e12b351f",
+  "requestId": "64ca7ee5-1d15-46bd-88e5-40fff5fab35d",
+  "inputDigest": "342f2880a6e1363968d42955648d176bdbb69ae8ffc98ff1ce38b3aa3aa60489",
+  "receivedAt": "2026-12-14T04:17:00.857Z",
+  "dispatchedAt": "2026-12-14T04:18:16.418Z",
+  "completedAt": "2026-12-14T04:19:05.371Z",
+  "attempt": "completed",
+  "budget": {
+    "maxCalls": 1,
+    "usedCalls": 1,
+    "reservedCalls": 0,
+    "unknownCalls": 0,
+    "remainingCalls": 0
+  },
+  "taskState": "revision_required",
+  "candidate": "49f3e3a1-9fb5-4ad8-aec9-35d972c6375c",
+  "parentVersionId": "2ae3e537-4d19-4ae9-86b9-3154ecd23140",
+  "originalPng": "visual-drafts/49f3e3a1-9fb5-4ad8-aec9-35d972c6375c/original.png",
+  "sha256": "c72927bb2c2a02fe9ba52dfbde0257d202ba088cec7188b2e3c0d16b73a622b1",
+  "rawResultSha256": "4766b54d99a4d127ccce63ea6d4292f968da3ec4d94ae372645cd33081109bee",
+  "width": 1672,
+  "height": 941,
+  "review": "failed",
+  "checks": [
+    {
+      "id": "requirements",
+      "status": "failed",
+      "evidence": "标题、通关文案、左侧 REPLAY 和右侧 EXIT 均保留。适配到 320×180 后三角顶点约为 (70.6,58.5)、(123.6,33.4)、(177.0,58.7)，相对底图分别左移约 30、36、42 像素，超过指定的 17、14、10 像素。两侧三角约 30×26，中间约 35×31，未统一为 33×29。"
+    },
+    {
+      "id": "revision-scope",
+      "status": "failed",
+      "evidence": "底图指定矩形外 1,236,704 个像素中有 1,039,223 个 RGB 值发生变化。左按钮下部色块中位值由 (106,114,162) 变为 (110,118,170)，右按钮下部由 (94,189,182) 变为 (92,195,187)。两键变亮，通关文字边缘与背景纹理也发生变化。"
+    },
+    {
+      "id": "revision-references",
+      "status": "failed",
+      "evidence": "紫色参考图实测三角顶点为 (83,57)、(146,35)、(209,57)，每枚 33×29。候选三角依次比参考偏左约 12、22、32 像素，中心间距约 53 像素，轮廓无法重合。参考图的紫色背景和按钮未串入。"
+    },
+    {
+      "id": "prior-issues",
+      "status": "failed",
+      "evidence": "三枚三角高低关系、双键顺序和主次、标题与通关文案均完整，背景未露出下层画面。原位置偏差仍未解决，中间顶点现比目标偏左约 22 像素，左右外侧顶点间距约 106 像素，低于要求的 126 像素。"
+    },
+    {
+      "id": "display-details",
+      "status": "pass"
+    },
+    {
+      "id": "icon-readability",
+      "status": "pass"
+    },
+    {
+      "id": "lighting-hierarchy",
+      "status": "pass"
+    },
+    {
+      "id": "material-consistency",
+      "status": "advice",
+      "evidence": "三枚三角均有轻微纹理和一致的边缘暗影，候选杏橙色比底图更亮。保留底图三角的原有明度有助于维持材质一致性。"
+    }
+  ],
+  "measurement": {
+    "canvas": [
+      320,
+      180
+    ],
+    "method": "按原图像素中心折算至画布，取纵向 14% 至 51% 区间内 R>130、64<G<200、B<145、R-B>50 的连续列包围盒，忽略宽度小于 4 的区段。",
+    "source": [
+      {
+        "centerX": 83,
+        "width": 33,
+        "top": 57,
+        "bottom": 85
+      },
+      {
+        "centerX": 146,
+        "width": 33,
+        "top": 35,
+        "bottom": 63
+      },
+      {
+        "centerX": 209,
+        "width": 33,
+        "top": 57,
+        "bottom": 85
+      }
+    ],
+    "first": [
+      {
+        "centerX": 99.98,
+        "width": 29.86,
+        "top": 58.72,
+        "bottom": 83.36
+      },
+      {
+        "centerX": 159.31,
+        "width": 35.22,
+        "top": 33.86,
+        "bottom": 63.85
+      },
+      {
+        "centerX": 218.83,
+        "width": 29.86,
+        "top": 58.72,
+        "bottom": 83.36
+      }
+    ],
+    "revision": [
+      {
+        "centerX": 70.22,
+        "width": 29.67,
+        "top": 58.72,
+        "bottom": 83.17
+      },
+      {
+        "centerX": 123.33,
+        "width": 35.22,
+        "top": 33.48,
+        "bottom": 63.65
+      },
+      {
+        "centerX": 176.72,
+        "width": 29.86,
+        "top": 58.72,
+        "bottom": 83.36
+      }
+    ]
+  },
+  "placed": false,
+  "originalCandidatesRetained": 9,
+  "otherEightPagesAndCandidatesUnchanged": true,
+  "verifiedPngAndReceiptPairs": 10,
+  "usedCallsTotal": 10,
+  "placedByReview": 8
+}

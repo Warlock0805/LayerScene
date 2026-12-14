@@ -229,7 +229,7 @@ test('在工程对话提交一次文字分析，用量未知时仍显示有效�
  await page.click('#project-dialogue-back');
  assert.equal(page.$('#editor').hidden,false);
  assert.equal(page.$('#project-dialogue').hidden,true);
- assert.equal(page.document.activeElement.id,'project-dialogue-button');
+ assert.equal(page.$('#project-more').open,false);assert.equal(page.document.activeElement.id,'project-more-toggle');
 
  await f.api('/api/projects/'+f.project.id+'/undo',{});
  assert.equal((await f.api(f.path)).tasks[0].id,task.id);

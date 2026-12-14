@@ -342,7 +342,7 @@ test('组件制作内查看当前清单匹配与原任务采用，启停回退�
  const before=(await f.service.open(f.project.id));
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
  const {$}=page,text=n=>[n?.textContent??'',...(n?.children??[]).map(text)].join(' ');
- await page.click('#generation-button');assert.equal($('#production-tools').hidden,false);
+ $('#project-more').open=true;await page.click('#generation-button');assert.equal($('#production-tools').hidden,false);
  await page.click('#experience-button');
  assert.match(text($('#experience-matching')),/奖励底板.*匹配 1 条.*单件规格确认/);
  assert.match($('#experience-match-'+id).textContent,/匹配.*版本 3/);
@@ -359,7 +359,7 @@ test('组件制作内查看当前清单匹配与原任务采用，启停回退�
  const after=await f.service.open(f.project.id);
  assert.deepEqual(after.componentGeneration,before.componentGeneration);assert.deepEqual(after.referencePlanning.approvals,before.referencePlanning.approvals);
  await page.click('#experience-back');assert.equal($('#component-generation').hidden,false);assert.equal(page.document.activeElement.id,'generation-back');
- await page.key('Escape');assert.equal(page.document.activeElement.id,'generation-button');
+ await page.key('Escape');assert.equal(page.$('#project-more').open,false);assert.equal(page.document.activeElement.id,'project-more-toggle');
  await page.click('#task-recovery-button');await page.click('#task-recovery-open-sample');assert.equal($('#generation-component').disabled,true);
  await page.click('#assets-button');assert.equal($('#assets-back').textContent,'返回组件制作');
  $('#reuse-usage-'+made.versionId).value='state-variant';$('#reuse-usage-'+made.versionId).onchange?.();

@@ -99,7 +99,7 @@ test('分析清单只显示制作下一步，唯一制作入口恢复原范围�
 
 test('组件制作以同一成员预算操作执行，审核与装配区只承接记录和布局',async t=>{
  const f=await fixture(t),{$}=f.page;t.after(()=>f.page.dispose());await analyzeFixture(f);
- await f.page.key('Escape');await f.page.click('#generation-button');
+ await f.page.key('Escape');$('#project-more').open=true;await f.page.click('#generation-button');
  for(const id of ['plan-approve','plan-route','generation-submit','generation-budget','generation-instructions','assembly-create','assembly-scope','assembly-advance'])assert.equal(!!$('#'+id),false,`${id}不再提供第二套制作表单`);
  assert.match($('#continuous-scope').textContent,/奖励底板/);
  $('#continuous-member-budget-C01').value='2';$('#continuous-member-budget-C01').oninput();
@@ -112,8 +112,8 @@ test('组件制作以同一成员预算操作执行，审核与装配区只承�
  assert.equal(p.referencePlanning.approvals[0].stopCondition,'本件合格即停止，最多两次');
  assert.deepEqual(p.referencePlanning.approvals[0].componentIds,['C01']);
  assert.equal(p.sceneAssembly.batches.length,1);
- await f.page.key('Escape');assert.equal(f.page.document.activeElement?.id,'generation-button');
- await f.page.click('#generation-button');await f.page.poll();
+ await f.page.key('Escape');assert.equal($('#project-more').open,false);assert.equal(f.page.document.activeElement?.id,'project-more-toggle');
+ $('#project-more').open=true;await f.page.click('#generation-button');await f.page.poll();
  assert.equal((await f.call(`/api/projects/${f.project.id}`)).value.referencePlanning.approvals.length,1);
 });
 

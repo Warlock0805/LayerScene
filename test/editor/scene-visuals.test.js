@@ -106,7 +106,7 @@ test('真实编辑器整体外观入口审阅当前页面、明确确认后提�
  await page.click(`#adopt-${candidate.id}`);assert.notEqual(f.service.current(f.p.id).pages[0].instances[0].versionId,oldVersion);
  await page.click(`#version-restore-${oldVersion}`);assert.equal(f.service.current(f.p.id).pages[0].instances[0].versionId,oldVersion);
  assert.equal($(`#adopt-${candidate.id}`).disabled,true);
- await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'generation-button');
+ await page.key('Escape');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.$('#project-more').open,false);assert.equal(page.document.activeElement.id,'project-more-toggle');
  await page.click(`.instance[data-id="${text.id}"]`);assert.equal($('#text-form').elements.content.value,'保留尚未提交的领取文案');
 });
 

@@ -21,24 +21,38 @@ async function fixture(t){
   assert.equal(response.ok,true,await response.clone().text());return response.json();
  };
  t.after(async()=>{running.server.closeAllConnections();await new Promise(resolve=>running.server.close(resolve));await rm(root,{recursive:true,force:true});});
- return {...running,service,project,envelopes,call,base:`/api/projects/${project.id}/conversations`};
+ const completeListing=async(kind,result)=>{
+  const {management}=envelopes.at(-1),auth='Bearer '+management.token;
+  const claim=await call(management.url+'/claim',{inputDigest:management.inputDigest},auth);
+  assert.equal(claim.request.kind,kind);
+  await call(management.url+'/result',{claimId:claim.claimId,inputDigest:management.inputDigest,status:'completed',result},auth);
+ };
+ return {...running,service,project,envelopes,call,completeListing,root,base:`/api/projects/${project.id}/conversations`};
 }
 
-test('已选工程项目在全局列表为空时沿用，组件工作区直接选择已完成候选且返回保留输入',async t=>{
+test('项目目录为空时保留工程归属并阻止绑定，刷新后可选择原组件聊天候选且返回保留输入',async t=>{
  const f=await fixture(t),chosen='00000000-0000-0000-0000-000000000132';
  assert.deepEqual((await f.call('/api/host/projects?workspaceId='+f.project.id)).projects,[]);
  await f.call(f.base+'/candidates',{operationId:'original-candidates',role:'editing',pageId:f.project.pages[0].id});
- const listing=f.envelopes.at(-1),auth='Bearer '+listing.management.token,claim=await f.call(listing.management.url+'/claim',{inputDigest:listing.management.inputDigest},auth);
- await f.call(listing.management.url+'/result',{claimId:claim.claimId,inputDigest:listing.management.inputDigest,status:'completed',result:{threads:[{threadId:chosen,hostId:'local',projectId:'saved-project',title:'组件制作候选'}]}},auth);
+ await f.completeListing('threads.list',{threads:[{threadId:chosen,hostId:'local',projectId:'saved-project',title:'组件制作候选'}]});
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());const {$}=page;
  if(!$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
  await page.click('.instance');$('#text-form').elements.content.value='保留的编辑草稿';const node=$('.instance');
- await page.click('#generation-button');await page.click('#workspace-chat');
+ const before=f.service.conversationState(f.project.id);
+ $('#project-more').open=true;await page.click('#generation-button');
+ $('#project-more').open=true;assert.equal($('#workspace-chat').hidden,false);await page.click('#workspace-chat');
+ assert.equal($('#conversation-workbench').hidden,false);
+ assert.match($('#conversation-selection-problem').textContent,/项目目录待核对/);
+ assert.equal($('#conversation-projects').value,'');assert.equal($('#conversation-chats').disabled,true);assert.equal($('#conversation-confirm').disabled,true);
+ assert.deepEqual(f.service.conversationState(f.project.id),before);assert.equal(f.envelopes.length,1);
+ await f.call('/api/host/projects',{operationId:'restore-projects',workspaceId:f.project.id});
+ await f.completeListing('projects.list',{projects:[{projectId:'saved-project',hostId:'local',projectKind:'local',label:'已选美术项目',path:f.root}]});
+ await page.click('#conversation-refresh-catalog');
  assert.equal($('#conversation-projects').value,'saved-project');assert.equal($('#conversation-projects').disabled,false);
  assert.equal($('#conversation-chats').disabled,false);assert.ok($('#conversation-chats').children.some(n=>n.value===chosen&&n.textContent==='组件制作候选'));
  $('#conversation-chats').value=chosen;await $('#conversation-chats').onchange();assert.equal($('#conversation-confirm').disabled,false);
- assert.equal(f.envelopes.length,1,'读取候选与选择不重新刷新全局列表或提交业务');
- await page.click('#conversation-confirm');assert.equal(f.envelopes.length,2);assert.equal(f.envelopes.at(-1).context.kind,'host-operation');
+ assert.equal(f.envelopes.length,2,'目录与聊天候选各读取一次，选择本身不提交业务');
+ await page.click('#conversation-confirm');assert.equal(f.envelopes.length,3);assert.equal(f.envelopes.at(-1).context.kind,'host-operation');
  assert.equal(f.service.conversationState(f.project.id).editing.current,null,'核验完成前不保存绑定');
  await page.click('#conversation-back');assert.equal($('#conversation-workbench').hidden,true);assert.equal($('.instance'),node);assert.equal($('#text-form').elements.content.value,'保留的编辑草稿');
  assert.equal(f.envelopes.filter(e=>e.context.kind!=='host-operation').length,0);

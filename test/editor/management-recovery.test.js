@@ -181,11 +181,19 @@ async function mainChatFixture(t,{createMainThread,projectFileIO,currentSessionO
 }
 
 test('当前主聊天管理历史保留同次创建的冻结身份、结果及保存进度',async t=>{
- const f=await mainChatFixture(t),begun=await f.s.call(f.base+'/ensure',{confirmed:true,role:'planning',operationId:'first-page-action'}),operationId=begun.operation.operationId;
+ let nativeIdentity=null;
+ const f=await mainChatFixture(t,{currentSessionOptions:{verifyCurrentSession:async()=>nativeIdentity}});
+ const begun=await f.s.call(f.base+'/ensure',{confirmed:true,role:'planning',operationId:'first-page-action'}),operationId=begun.operation.operationId;
  const notice=await f.waitFor(()=>f.notices[0]),original=await f.s.call('/api/host/operations/'+operationId);
  assert.equal(original.operation.inputDigest.length,64);assert.equal(original.operation.bindingGeneration.length,64);assert.equal(original.operation.connectionGeneration,0);
  assert.equal(typeof original.operation.updatedAt,'number');assert.equal(original.operation.resultReceived,true);assert.equal(original.operation.bindingSaved,false);assert.equal(original.operation.creationPermissionGranted,true);
- const completion=notice.currentSessionPreparation.completion,saved=await f.s.call(completion.url,completion.body,{Authorization:'Bearer '+completion.token});assert.equal(saved.operation.state,'ready');
+ const {challenge,completion}=notice.currentSessionPreparation,headers={Authorization:'Bearer '+completion.token};
+ assert.equal(challenge.digest,original.operation.inputDigest);assert.equal(notice.context.imageCalls,0);
+ assert.equal((await f.s.call(completion.url,completion.body,headers)).httpStatus,403,'仅有创建回执和回写凭据时仍需原生身份核验');
+ assert.equal(f.service.conversationState(f.project.id).planning.current,null);
+ nativeIdentity={operationId,digest:challenge.digest,host:'local',projectId:'native-project',threadId:f.threadId,threadTitle:'原主聊天'};
+ const saved=await f.s.call(completion.url,completion.body,headers);assert.equal(saved.operation.state,'ready');
+ assert.equal(f.service.conversationState(f.project.id).planning.current.threadId,f.threadId);
  const history=await f.s.call(f.base+'/operations'),record=history.operations.find(o=>o.operationId===operationId);assert.equal(record.inputDigest,original.operation.inputDigest);assert.equal(record.bindingGeneration,original.operation.bindingGeneration);assert.equal(record.resultReceived,true);assert.equal(record.bindingSaved,true);assert.equal(record.creationPermissionGranted,true);assert.ok(record.updatedAt>=original.operation.updatedAt);
  assert.equal(JSON.stringify(history).includes(completion.token),false);assert.equal(f.creates(),1);assert.equal(f.notices.length,1);assert.equal(f.service.current(f.project.id).componentGeneration?.tasks?.length??0,0);
 });

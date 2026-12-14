@@ -144,6 +144,32 @@ async function qualified(f,pageId=f.p.pages[0].id) {
  return {planning,ref,draft,png,...result.binding};
 }
 const assessment='造型为圆角矩形，功能为底板，无固定文案，暖色木质与当前页一致，正常状态可复用';
+test('慢速审核读取期间重复放置和随后的导入版本仍按原顺序各提交一次',async t=>{
+ const f=await fixture(t),q=await qualified(f),{service,p}=f,id=p.id,pageId=p.pages[0].id;
+ const imported=(await service.importPng(id,{name:'导入版本',bytes:q.png})).versions.at(-1);
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const post=async(action,body)=>{
+  const response=await fetch(origin+'/api/projects/'+id+'/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token},body:JSON.stringify(body)});
+  return {status:response.status,body:await response.json()};
+ };
+ const adapter=service.reuseAdapter,arrived=Promise.withResolvers(),release=Promise.withResolvers();
+ service.reuseAdapter=async request=>{arrived.resolve();await release.promise;return adapter(request);};
+ const input={operationId:'qualified',pageId,componentId:q.componentId,versionId:q.versionId,assessment};
+ const first=post('place-version',input);
+ await arrived.promise;
+ const retry=post('place-version',input),changed=post('place-version',{...input,usage:'state-variant'});
+ const next=post('place-imported-version',{operationId:'imported',pageId,componentId:imported.componentId,versionId:imported.id});
+ try{await post('save',{});}finally{release.resolve();}
+ const responses=await Promise.all([first,retry,changed,next]);
+ assert.deepEqual(responses.map(r=>r.status),[200,200,409,200]);
+ const reopened=await new ProjectService(f.root).open(id);
+ assert.deepEqual(reopened.pages[0].instances.map(i=>i.versionId),[q.versionId,imported.id,q.versionId,imported.id]);
+ assert.equal(reopened.reuseOperations.length,1);
+ assert.equal(reopened.importedPlacementOperations.length,1);
+});
+
 test('合格具体版本同页多次与跨页复用均为独立实例，零新增任务且原PNG字节不变',async t=>{
  const f=await fixture(t),q=await qualified(f),{service,p}=f;
  const two=await service.createPage(p.id,{operationId:'new',name:'详情',width:720,height:1280}),pageId=two.pages[1].id;

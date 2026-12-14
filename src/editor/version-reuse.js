@@ -62,34 +62,65 @@ export async function checkedQualifiedVersion(service,id,componentId,versionId) 
 export function checkReuseAssessment(service,value) {
  if(typeof value!=='string'||!value.trim()||value.length>4000)throw service.editError('请记录造型、功能、固定内容、颜色、材质和状态的复用依据',400);
 }
-export async function placeVersion(service,id,input) {
+export function prepareVersionPlacement(service,id,input) {
  const p=service.current(id);service.pageFor(p,input.pageId);
  if(typeof input.pageId!=='string')throw service.editError('请明确目标页面',400);
  if(typeof input.operationId!=='string'||!/^[\w-]{1,100}$/.test(input.operationId))throw service.editError('需要稳定的操作标识',400);
- const operations=p.reuseOperations??=[],prior=operations.find(o=>o.operationId===input.operationId);
- if(prior){if(!isDeepStrictEqual(prior.input,input))throw service.editError('复用操作标识已有其他内容',409);await service.save(id);return copy(p);}
+ const previous=p.reuseOperations?.find(o=>o.operationId===input.operationId);
+ if(previous&&!isDeepStrictEqual(previous.input,input))throw service.editError('复用操作标识已有其他内容',409);
  if(input.assessment!==undefined&&(typeof input.assessment!=='string'||input.assessment.length>4000))throw service.editError('补充复用说明须为不超过4000字的文本',400);
  const assessment='用户手动选择该具体原版本；沿用原版造型、功能外观、固定内容、颜色、材质及已有状态，创建独立布局实例；普通文案由独立文字层承载。目标页的新功能和状态另行规划与审核。'+(input.assessment?.trim()?` 用户补充：${input.assessment.trim()}`:'');
  if(input.usage!==undefined&&!['reuse','state-variant'].includes(input.usage))throw service.editError('请选择复用或已有状态变体',400);
- const {version}=await checkedQualifiedVersion(service,id,input.componentId,input.versionId);
- if(service.current(id)!==p)throw service.editError('复用期间工程已重开，请核对目标页面',409);
- const page=service.pageFor(p,input.pageId);qualifiedVersion(service,id,input.componentId,input.versionId);
- const component=p.components.find(c=>c.id===version.componentId),scale=Math.min(1,page.width/version.width,page.height/version.height);
- const instance={id:randomUUID(),type:'image',name:component.name,componentId:version.componentId,versionId:version.id,x:0,y:0,width:version.width*scale,height:version.height*scale,rotation:0,reuse:{kind:'qualified-version',usage:input.usage??'reuse',assessment,source:{taskId:version.generation.taskId,versionId:version.id,sha256:version.sha256}}};
- service.history.record(p);page.instances.push(instance);operations.push({operationId:input.operationId,input:copy(input),instanceId:instance.id});p.reuseOperations=operations;p.revision++;await service.save(id);return copy(p);
+ const source=previous?null:copy(qualifiedVersion(service,id,input.componentId,input.versionId).version);
+ return {
+  read:()=>previous?null:checkedQualifiedVersion(service,id,input.componentId,input.versionId),
+  async commit(){
+   if(service.current(id)!==p)throw service.editError('复用期间工程已变化，请核对目标页面',409);
+   const page=service.pageFor(p,input.pageId),operations=p.reuseOperations??=[];
+   const prior=operations.find(o=>o.operationId===input.operationId);
+   if(prior){
+    if(!isDeepStrictEqual(prior.input,input))throw service.editError('复用操作标识已有其他内容',409);
+    await service.save(id);return copy(p);
+   }
+   const {version}=qualifiedVersion(service,id,input.componentId,input.versionId);
+   if(!isDeepStrictEqual(source,version))throw service.editError('复用期间版本来源已变化，请重新选择',409);
+   const component=p.components.find(c=>c.id===version.componentId),scale=Math.min(1,page.width/version.width,page.height/version.height);
+   const instance={id:randomUUID(),type:'image',name:component.name,componentId:version.componentId,versionId:version.id,x:0,y:0,width:version.width*scale,height:version.height*scale,rotation:0,reuse:{kind:'qualified-version',usage:input.usage??'reuse',assessment,source:{taskId:version.generation.taskId,versionId:version.id,sha256:version.sha256}}};
+   service.history.record(p);page.instances.push(instance);operations.push({operationId:input.operationId,input:copy(input),instanceId:instance.id});p.reuseOperations=operations;p.revision++;await service.save(id);return copy(p);
+  }
+ };
 }
 
-export async function placeImportedVersion(service,id,input){
+export function prepareImportedPlacement(service,id,input){
  const project=service.current(id);service.pageFor(project,input.pageId);
  if(typeof input.pageId!=='string'||typeof input.operationId!=='string'||! /^[\w-]{1,100}$/.test(input.operationId))throw service.editError('请明确目标页面和稳定的放置操作标识');
- const operations=project.importedPlacementOperations??[],prior=operations.find(o=>o.operationId===input.operationId);
- if(prior){if(!isDeepStrictEqual(prior.input,input))throw service.editError('放置操作标识已有其他内容',409);await service.save(id);return copy(project);}
+ const previous=project.importedPlacementOperations?.find(o=>o.operationId===input.operationId);
+ if(previous&&!isDeepStrictEqual(previous.input,input))throw service.editError('放置操作标识已有其他内容',409);
+ const source=previous?null:copy(importedVersion(service,project,input).version);
+ return {
+  async read(){
+   if(previous)return;
+   const bytes=await service.asset(id,source.id),size=pngSize(bytes),sha256=hash(bytes);
+   if(size.width!==source.width||size.height!==source.height||source.sha256&&sha256!==source.sha256)throw service.editError('导入素材摘要或尺寸已变化，请恢复原图',409);
+   return sha256;
+  },
+  commit:sha256=>placeImportedVersion(service,id,input,project,source,sha256)
+ };
+}
+
+function importedVersion(service,project,input){
  const version=project.versions.find(v=>v.id===input.versionId&&v.componentId===input.componentId),component=project.components.find(c=>c.id===version?.componentId);
  if(!version||!component||project.libraryTrash?.includes(version.id))throw service.editError('导入素材版本不可用，请先恢复或重新选择',404);
  if(version.generation)throw service.editError('制作组件须使用原合格版本复用入口',409);
- const bytes=await service.asset(id,version.id),size=pngSize(bytes),sha256=hash(bytes);
- if(size.width!==version.width||size.height!==version.height||version.sha256&&sha256!==version.sha256)throw service.editError('导入素材摘要或尺寸已变化，请恢复原图',409);
+ return {version,component};
+}
+
+async function placeImportedVersion(service,id,input,project,source,sha256){
  if(service.current(id)!==project)throw service.editError('工程已变化，请重新核对放置目标',409);
+ const operations=project.importedPlacementOperations??[],prior=operations.find(o=>o.operationId===input.operationId);
+ if(prior){if(!isDeepStrictEqual(prior.input,input))throw service.editError('放置操作标识已有其他内容',409);await service.save(id);return copy(project);}
+ const {version,component}=importedVersion(service,project,input);
+ if(!isDeepStrictEqual(source,version))throw service.editError('放置期间版本来源已变化，请重新选择',409);
  const page=service.pageFor(project,input.pageId),scale=Math.min(1,page.width/version.width,page.height/version.height);
  const instance={id:randomUUID(),type:'image',name:component.name,componentId:component.id,versionId:version.id,x:0,y:0,width:version.width*scale,height:version.height*scale,rotation:0,reuse:{kind:'imported-version',source:{versionId:version.id,sha256}}};
  const before=copy(project),revision=project.revision;page.instances.push(instance);project.importedPlacementOperations=[...operations,{operationId:input.operationId,input:copy(input),instanceId:instance.id}];project.revision++;

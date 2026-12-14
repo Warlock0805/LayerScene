@@ -177,10 +177,20 @@ async function selectedVisual(f,{requestId,savedStyleId,png}={}){
  const raw=Buffer.from(JSON.stringify({png:png.toString('base64')}));await writeFile(c.storage.rawResultPath,raw);
  const completed=await visual.hooks.completeRequest(record,{result:{projectId,pageId,inputDigest:c.inputDigest,requestDigest:c.requestDigest,attemptId:c.attemptId,rawResultPath:c.storage.rawResultPath,rawResultSha256:hash(raw),png:{pointer:'/png',encoding:'base64',sha256:hash(png)}}});
  await visual.select(projectId,{pageId,candidateId:completed.candidateId,review:comparisonReview(visual.state(projectId).candidates.find(c=>c.id===completed.candidateId)),inputDigest:c.inputDigest,actor:'user',confirmationEvidence:'受控明确采用当前视觉稿'});
- const selection=visual.state(projectId).selection;return {candidateId:completed.candidateId,reference:planning.state(projectId).references.find(r=>r.id===selection.referenceId)};
+ const selection=visual.state(projectId).selection;return {candidateId:completed.candidateId,savedStyle:c.savedStyle,reference:planning.state(projectId).references.find(r=>r.id===selection.referenceId)};
 }
 const warmRules={palette:'暖金木棕',shape:'圆角厚边框',material:'木纹磨砂'};
 async function saveFixtureStyle(f,visual,operationId,rules=warmRules){return (await f.service.saveStyle(f.project.id,{operationId,pageId:f.project.pages[0].id,candidateId:visual.candidateId,name:'界面风格',rules})).style;}
+
+async function migratedStyle(f,style){
+ const response=await fetch(f.origin+'/api/global-styles',{headers:{'X-LayerScene-Token':f.token}});
+ assert.equal(response.status,200);
+ const {styles}=await response.json();
+ const published=styles.find(entry=>entry.legacy?.projectId===f.project.id&&entry.legacy.styleId===style.id);
+ assert.ok(published);assert.equal(published.legacy.styleDigest,style.digest);
+ assert.equal(published.source.sourceSha256,style.source.sourceSha256);
+ return published;
+}
 
 test('同源保存与跨工程导入的风格身份归一，多个副本不能作为通用经验的不同风格依据',async t=>{
  const f=await fixture(t),origin=await selectedVisual(f,{requestId:'origin-style'}),original=await saveFixtureStyle(f,origin,'save-origin'),duplicate=await saveFixtureStyle(f,origin,'save-duplicate');
@@ -197,8 +207,49 @@ test('原图摘要与从同图保存的风格摘要不能计作两种风格',asy
  const f=await fixture(t),origin=await selectedVisual(f,{requestId:'anonymous-origin'}),first=await production(f,{requestId:'anonymous-origin-component',reference:origin.reference}),style=await saveFixtureStyle(f,origin,'save-anonymous-origin');
  const selected=await selectedVisual(f,{requestId:'saved-origin',savedStyleId:style.id}),second=await production(f,{requestId:'saved-origin-component',reference:selected.reference});
  const id=await resolvedExperience(f,first,[second]),state=(await f.request('')).body;
- assert.equal(state.feedback[0].source.styleKey,style.source.sourceSha256);assert.equal(state.feedback[1].source.styleKey,style.digest);
+ const published=await migratedStyle(f,style),frozen=selected.savedStyle;
+ assert.equal(origin.reference.sha256,style.source.sourceSha256);
+ assert.equal(state.feedback[0].source.styleKey,origin.reference.sha256);
+ assert.equal(state.feedback[0].source.styleId,null);
+ assert.deepEqual(frozen.legacy,published.legacy);assert.equal(frozen.libraryDigest,published.digest);
+ assert.equal(frozen.source.sourceSha256,origin.reference.sha256);
+ assert.equal(state.feedback[1].source.styleId,style.id);
+ assert.equal(state.feedback[1].source.styleKey,frozen.digest);
+ assert.notEqual(frozen.digest,style.digest);
  const response=await f.request('verify',{operationId:'anonymous-saved-general',experienceId:id,version:1,scope:'general',evidence:'匿名源图与从该源图保存的风格只有一种来源'});assert.equal(response.status,409);assert.match(response.body.error,/冻结.*风格|风格身份/);assert.equal((await f.request('')).body.experiences[0].versions.length,1);
+});
+
+for(const [name,inheritLegacy]of [
+ ['从旧风格继承的结果与迁移后的全局风格共用来源，不能晋升通用经验',true],
+ ['从全局风格继承的结果与旧工程原风格共用来源，不能晋升通用经验',false]
+])test(name,async t=>{
+ const f=await fixture(t),origin=await selectedVisual(f,{requestId:'legacy-origin'});
+ const old=await saveFixtureStyle(f,origin,'save-legacy'),published=await migratedStyle(f,old);
+ assert.notEqual(published.id,old.id);
+ const inheritedId=inheritLegacy?old.id:published.id,parentId=inheritLegacy?published.id:old.id;
+ const derived=await selectedVisual(f,{requestId:'inherited-visual',savedStyleId:inheritedId,png:fixturePng(true)});
+ const saved=await fetch(f.origin+'/api/projects/'+f.project.id+'/save-style',{
+  method:'POST',headers:{'X-LayerScene-Token':f.token,'Content-Type':'application/json'},
+  body:JSON.stringify({operationId:'save-inherited',pageId:f.project.pages[0].id,candidateId:derived.candidateId,
+   name:'衍生风格',rules:{palette:'冷蓝银白',shape:'锐角金属框',material:'抛光金属'}})
+ });
+ assert.equal(saved.status,200);
+ const {style}=await saved.json();
+ assert.notEqual(style.source.sourceSha256,published.source.sourceSha256);
+ assert.notDeepEqual(style.rules,published.rules);
+ assert.ok(style.references.some(r=>r.source?.savedStyleId===inheritedId));
+ const results=[];
+ for(const [index,entry]of [published,style].entries()){
+  const visual=await selectedVisual(f,{requestId:'inherited-result-'+index,savedStyleId:index?entry.id:parentId,png:index?fixturePng(true):undefined});
+  assert.equal(visual.savedStyle.libraryDigest,entry.digest);
+  results.push(await production(f,{requestId:'inherited-component-'+index,reference:visual.reference}));
+ }
+ const id=await resolvedExperience(f,results[0],results.slice(1)),before=(await f.request('')).body;
+ const response=await f.request('verify',{operationId:'inherited-general',experienceId:id,version:1,scope:'general',evidence:'同一风格的继承结果与全局原版具有共同的风格来源'});
+ assert.equal(response.status,409);assert.match(response.body.error,/同源/);
+ const after=(await f.request('')).body;
+ assert.deepEqual(after.feedback,before.feedback);assert.deepEqual(after.experiences,before.experiences);
+ assert.equal(after.experiences[0].versions[0].status,'pending');assert.deepEqual(f.submissions,[]);
 });
 
 test('多个实际冻结且不同来源与规则的风格可验证通用条件，保存风格身份证据且不按名称判断',async t=>{

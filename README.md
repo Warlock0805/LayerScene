@@ -4,8 +4,8 @@
 
 ## 项目文档
 
-- [产品规格](.scratch/layerscene/spec.md)：问题、解决方案、用户故事、实现决策及测试边界。
-- [规格与任务适用关系](.scratch/spec-ticket-applicability.md)：当前需求、被替代任务、待验收范围及执行前沿。
+- [编辑器重构规格](.scratch/editor-refactor/spec.md)和[全量回归与实机验收](.scratch/editor-refactor/issues/36-editor-regression.md)涵盖图版、分层、批量制作及交付。
+- [规格与任务适用关系](.scratch/spec-ticket-applicability.md)说明[基础产品规格](.scratch/layerscene/spec.md)与各阶段增量的关系。
 - [工程画布使用手册](docs/editor.md#工程画布中的审核返修和交付)：查看图版分支、继续创作、编辑分层、确认屏幕适配和生成正式双包。产品约定见[叠境无限画布规格](.scratch/image-version-canvas/spec.md)。
 - [叠境 Codex 插件](plugins/layerscene/README.md)：打开原工程画布、导入本机素材及恢复回执。
 - [验收清单](docs/acceptance.md)：消息接入、生成、编辑、复用、导出及恢复的预期行为。
@@ -22,7 +22,7 @@
 
 提供画布、页面、图层和真实组件缩略图库；支持独立普通文字及文字效果、布局编辑、撤销恢复、Codex 对象修改、参考分析、整体视觉稿、组件制作审核、具体版本复用和分层装配。可建立正式项目风格，规划整套 UI，创建同风格页面、转换上传界面风格，以及调整整体外观或重新设计布局。
 
-支持原始组件、整屏预览和布局导出，以及完整本地工程备份与恢复。组件制作规则及执行资源随工具提供，可在组件面板检查和准备运行依赖，用户无需另行安装组件 skill。Codex 业务按工程及规划、界面编辑角色路由，图片制作使用内置能力；真实调用须按明确范围及预算执行。详见[组件制作](docs/component-generation.md)。
+支持原始组件、整屏预览和布局导出，以及完整本地工程备份与恢复。组件制作规则及执行资源随工具提供，可在组件面板检查和准备运行依赖，用户无需另行安装组件 skill。图片制作使用内置能力，真实调用须按确认的范围及预算执行。详见[组件制作](docs/component-generation.md)。
 
 从独立网页或 Codex 聊天中的「@叠境」打开工程，默认进入当前界面的图版画布。节点详情提供来源、继续创作、对比与分层编辑。顶部「查看更多」集中查看版本和定位节点，底部办理屏幕尺寸适配与工程交付。入口及操作见[工程画布使用说明](docs/editor.md#工程画布中的审核返修和交付)。顶部「更多」提供「Codex 连接设置」和「项目与聊天」。从工程列表打开、自动重开上次工程或恢复备份均直接进入画布。主动发起需要 Codex 的操作时，才会提示准备所需绑定，确认后才派发任务。每个工程通过一个主聊天协调界面设计与组件制作，核验身份并保存绑定后承接已确认任务。使用方式及真实验收见[当前聊天接入](docs/current-session.md)与[专项矩阵](.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)。兼容路径见[用户连接与独立使用](.scratch/portable-codex-connection/README.md)。
 

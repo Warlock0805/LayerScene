@@ -18,4 +18,4 @@ Codex客户端连接、工程项目选择和工作聊天绑定分别表达不同
 
 聊天失联时保留绑定，用户明确接续仅改变后续新请求。原请求、回写认证、调用批准及预算保持原身份；页面删除恢复保留归属，独立工程副本建立自己的绑定并保留历史来源。聊天分工使用既定本机工程，不另建Codex运行环境。
 
-聊天分工基础见[产品规格](../../.scratch/layerscene/spec.md#聊天归属与阶段路由)，连接、绑定引导、明确提交及恢复增量以[用户连接与独立使用规格](../../.scratch/portable-codex-connection/spec.md)为唯一正文；实施依赖及预填、真实身份回写的验证要求见[任务目录](../../.scratch/portable-codex-connection/README.md)。
+聊天分工基础见[产品规格](../../.scratch/layerscene/spec.md#历史聊天归属与阶段路由)，连接、绑定引导、明确提交及恢复增量以[用户连接与独立使用规格](../../.scratch/portable-codex-connection/spec.md)为唯一正文；实施依赖及预填、真实身份回写的验证要求见[任务目录](../../.scratch/portable-codex-connection/README.md)。

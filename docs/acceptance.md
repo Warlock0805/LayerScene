@@ -1,6 +1,6 @@
 # 叠境 · LayerScene 验收清单
 
-状态：实施验收依据。网页消息闭环已通过原产品任务 01 的实际验证；工程主聊天增量以[稳定编号 A01 至 A13](../.scratch/unified-project-coordination/spec.md)及[专项验收矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)为准，各项完成状态以对应任务证据为准。
+编辑器按[重构规格](../.scratch/editor-refactor/spec.md)验收，覆盖范围与限制见[全量回归记录](../.scratch/editor-refactor/issues/36-editor-regression.md)。网页消息闭环已通过原产品任务 01 的实际验证；工程主聊天增量以[稳定编号 A01 至 A13](../.scratch/unified-project-coordination/spec.md)及[专项验收矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)为准，各项完成状态以对应任务证据为准。
 
 当前分类结论见[批次工作流实施与验收索引](../.scratch/workflow-reliability/evidence/08-implementation-acceptance-status.md)：R01–R06已有完成记录，R08交付当前文档，R07插件完整同任务比较保持开放。工程主聊天原10项专项已完成；奖励确认弹窗在其独立批准下完成两件透明 PNG、三条独立文字、七层装配与整屏审核，以及保存、导出和独立恢复。软件回归、真实宿主、实际浏览器、图片质量及完整体验分别留证；专项整屏 `revise`、奖励底图与蒙层的原 `unreviewed` 元数据及各历史失败继续保留。以下是全产品验收要求，奖励样本不代表所有创作起点、多界面并发或局部版本均已真实通过；插件最终采用结论由[工作流07](../.scratch/workflow-reliability/issues/07-plugin-entry-comparison.md)维护。
 
@@ -32,7 +32,8 @@
 
 ## 4. 画布编辑与局部修改
 
-- 工程以三栏画布为主界面；页面、图层及组件库在左侧，属性和所选对象AI修改在右侧，常驻画布在工作流侧栏或浮层打开时仍可见。
+- 默认打开当前界面的图版画布。左侧可切换界面，底部「当前界面」可进入工程分层，节点详情可进入节点分层。窄屏下「更多」菜单可滚动到底，关闭工作区后焦点返回入口。
+- 工程分层的「按参考纠偏」先预览。取消保留原布局，确认后复核版次并登记分层结果，原生图审核、用量和正式交付资格分别核对。
 - 文字可双击直接编辑；同修订轮询不会清空草稿或打断拖动，关闭面板保留页面、选择与视图。
 - 局部候选在原位置比较、采用与恢复，采用前原版本保留；等待期间的新编辑受到版本前提保护。
 

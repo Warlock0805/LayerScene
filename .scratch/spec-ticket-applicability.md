@@ -1,5 +1,9 @@
 # 规格与任务适用关系
 
+## 编辑器重构与图版创作
+
+当前工程入口、版本归属、任务恢复、分层操作与交付以[编辑器重构规格](editor-refactor/spec.md)为准。下列专项规格保留各自的业务约束和历史验收依据。2026-12-14，[36 张工单](editor-refactor/issues)已关闭。[全量回归与实机验收](editor-refactor/issues/36-editor-regression.md)分别记录软件验证、原生图审核、分层复验和正式交付的适用范围。
+
 ## 叠境无限画布
 
 [叠境无限画布规格](image-version-canvas/spec.md)规定默认图版画布、节点来源与分支操作，以及按确切版次进行分层编辑、审核、采用和正式交付。工程打开、备份恢复和 Codex 任务接续沿用共用编辑器。[十张实施任务](image-version-canvas/issues)均已关闭，真实 Codex 右侧的默认打开及独立网页对比见[任务 10](image-version-canvas/issues/10-verify-and-enable-default-canvas.md)。

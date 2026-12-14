@@ -12,6 +12,10 @@
 /.scratch/reward-solid-alpha/evidence/product-*.log -text whitespace=cr-at-eol
 /docs/editor.md -text whitespace=cr-at-eol
 /docs/page-export.md -text whitespace=cr-at-eol
+/docs/pages-and-reuse.md whitespace=cr-at-eol
+/docs/portable-project.md whitespace=cr-at-eol
+/docs/scene-redesign.md whitespace=cr-at-eol
+/public/editor/index.html whitespace=cr-at-eol
 /docs/scene-assembly.md -text whitespace=cr-at-eol
 /.scratch/workflow-reliability/execution/reward-takeover-20261109/09-assembly-source-blocked.json -text whitespace=cr-at-eol
 /.scratch/workflow-reliability/execution/reward-takeover-20261109/11-first-export-pixels.json -text whitespace=cr-at-eol

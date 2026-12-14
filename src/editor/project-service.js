@@ -848,6 +848,14 @@ export class ProjectService {
       const {pageId,graph}=bindingChange.imageVersionCanvas;
       this.pageFor(project,pageId).imageVersionCanvas=copy(graph);
     });
+    const applyLayerReview=bindingChange?.applyLayerReview&&(project=>{
+      bindingChange.applyLayerReview(project);
+      if(project===current)this.bumpTargets(id,bindingChange.changed);
+      else for(const instanceId of bindingChange.changed){
+        const targets=(project.targetVersions??={});
+        targets[instanceId]=(targets[instanceId]??0)+1;
+      }
+    });
     const pageLayoutSelection=bindingChange?.pageLayoutSelection;
     const applyPageLayout=pageLayoutSelection&&(project=>{
       const {pageId,layout,choices,components,versions,changedInstances}=pageLayoutSelection;
@@ -912,6 +920,7 @@ export class ProjectService {
     else if(canvasComponentLists)p.canvasComponentLists=copy(canvasComponentLists);
     else if(applyCanvasAssembly)applyCanvasAssembly(p);
     else if(applyRestoration)applyRestoration(p);
+    else if(applyLayerReview)applyLayerReview(p);
     else if(applyPageLayout)applyPageLayout(p);
     else if(applyImageVersionCanvas)applyImageVersionCanvas(p);
     else if(bindingChange?.canvasBatchAttachments)p.canvasBatchAttachments=copy(bindingChange.canvasBatchAttachments);
@@ -959,6 +968,7 @@ export class ProjectService {
             else if(canvasComponentLists)current.canvasComponentLists=p.canvasComponentLists;
             else if(applyCanvasAssembly){this.history.record(current);applyCanvasAssembly(current);}
             else if(applyRestoration){this.history.record(current);applyRestoration(current);}
+            else if(applyLayerReview){this.history.record(current);applyLayerReview(current);}
             else if(applyPageLayout){this.history.record(current);applyPageLayout(current);}
             else if(applyImageVersionCanvas)applyImageVersionCanvas(current);
             else if(bindingChange.canvasBatchAttachments)current.canvasBatchAttachments=p.canvasBatchAttachments;

@@ -263,6 +263,17 @@
     <button id="project-conflict-review" class="primary" type="button">载入最新内容并核对</button>
   </div>
 </dialog>
+<dialog id="layer-layout-dialog" class="card modal-card" aria-labelledby="layer-layout-title">
+  <h2 id="layer-layout-title">按结构参考核对图层位置</h2>
+  <label>原审核未通过的候选及其结构参考<select id="layer-layout-source"></select></label>
+  <div id="layer-layout-images"></div>
+  <ul id="layer-layout-details"></ul>
+  <p id="layer-layout-status" role="status"></p>
+  <div class="modal-actions">
+    <button id="layer-layout-cancel" type="button">取消</button>
+    <button id="layer-layout-apply" type="button" class="primary" disabled>确认应用并登记分层复验</button>
+  </div>
+</dialog>
 <dialog id="project-layer-close-confirm" class="card modal-card" aria-labelledby="project-layer-close-title">
   <h2 id="project-layer-close-title">有未保存的修改</h2>
   <p id="project-layer-close-message"></p>
@@ -589,7 +600,7 @@
   <aside id="layer-properties" class="properties layer-edit-sidebar" aria-labelledby="canvas-layer-heading" hidden>
     <section id="canvas-layer-tools">
       <h2 id="canvas-layer-heading" class="layer-edit-heading">图层</h2>
-      <div class="layer-add-actions"><button id="workspace-import-image" type="button">添加图片图层</button><button id="add-text" type="button">添加普通文字</button></div>
+      <div class="layer-add-actions"><button id="layer-layout-review" type="button" aria-haspopup="dialog" hidden>按参考纠偏</button><button id="workspace-import-image" type="button">添加图片图层</button><button id="add-text" type="button">添加普通文字</button></div>
       <div id="dependency-warning" class="dependency-warning" role="status" aria-live="polite" hidden></div>
       <div id="layer-list" class="layer-edit-list" aria-label="图层列表"></div>
     </section>

@@ -1,3 +1,4 @@
+import {layerReviewState} from './layer-layout-state.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, writeFile, readFile, readdir, rename, rm, stat, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -165,7 +166,7 @@ export async function capturePageExport(service,id,project,page,{existingAssets,
  const unreviewed=layout.layers.filter(l=>l.type==='image'&&l.quality==='unreviewed').map(l=>({kind:'review',instanceId:l.id,versionId:l.versionId,message:`组件待审核：${l.name}`}));
  const quality={status:issues.length?'partial':reviewed&&!unreviewed.length?'qualified':'unreviewed',issues,unreviewed,assembly,currentBatchIds:currentAssembly.map(b=>b.batchId),fonts:'pending-browser-check'};
  if(listing)files.set('components.md',Buffer.from(table(listing.rows)));
- const snapshot={id:exportId,projectId:id,pageId:page.id,revision,layout,quality,assets,listDigest:listing?.digest??null,...(existingAssets?{existingAssets}:{})};
+ const snapshot={id:exportId,projectId:id,pageId:page.id,revision,layout,quality,assets,layerLayoutReview:layerReviewState(project,page),listDigest:listing?.digest??null,...(existingAssets?{existingAssets}:{})};
  const record={...clone({...snapshot,assets:assets.map(({png,...asset})=>asset)}),projectDigest,files};
  return {snapshot,record};
 }

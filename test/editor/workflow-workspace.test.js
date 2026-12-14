@@ -918,24 +918,32 @@ test('两个主工作区共享当前画布，风格素材任务与聊天持续�
 
 test('从工程列表切换再返回保留每页选择、画布视图和创作草稿，保存重开仍归原工程',async t=>{
  const {page,service,project,origin,envelopes}=await fixture(t),{$}=page;t.after(()=>page.dispose());
+ const editLayers=async ui=>{
+  assert.equal(ui.$('#image-version-canvas').hidden,false);
+  await ui.click('#canvas-edit-toggle');
+  assert.equal(ui.$('#project-layer-editor').open,true);
+ };
+ await editLayers(page);
  await page.click('#add-text');await page.click('#zoom-in');$('#viewport').scrollTop=124;$('#viewport').scrollLeft=31;
  const scale=$('#stage').style.transform,content=$('#text-form').elements.content;
  content.value='原工程未提交文案';$('#text-form').oninput({target:content});
- await page.click('#visual-button');$('#visual-functions').value='原工程创作草稿';$('#visual-functions').oninput();
+ $('#project-more').open=true;await page.click('#visual-button');$('#visual-functions').value='原工程创作草稿';$('#visual-functions').oninput();
  await page.click('#save-button');await page.returnToProjects();
  const form=$('#create-form');form.elements.name.value='独立工程';await form.onsubmit({preventDefault(){},target:form});await page.idle();if(!$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
- await page.click('#visual-button');assert.notEqual($('#visual-functions').value,'原工程创作草稿');
+ $('#project-more').open=true;await page.click('#visual-button');assert.notEqual($('#visual-functions').value,'原工程创作草稿');
  $('#visual-functions').value='独立工程草稿';$('#visual-functions').oninput();await page.returnToProjects();
  const row=Array.from($('#projects').children).find(row=>row.children[0].textContent===project.name);
  await row.querySelector('button').onclick();await page.idle();
+ await editLayers(page);
  assert.equal($('#stage').style.transform,scale);assert.equal($('#viewport').scrollTop,124);assert.equal($('#viewport').scrollLeft,31);
  assert.match($('.instance').className,/selected/);assert.equal($('#text-form').elements.content.value,'原工程未提交文案');
- await page.click('#visual-button');assert.equal($('#visual-functions').value,'原工程创作草稿');
+ $('#project-more').open=true;await page.click('#visual-button');assert.equal($('#visual-functions').value,'原工程创作草稿');
  await page.click('#visual-back');await page.click('#save-button');
  const reopened=await openEditorPage({origin,projectId:project.id});t.after(()=>reopened.dispose());
  assert.equal(reopened.$('#workflow-panel').hidden,true);
  assert.equal(reopened.$('#visual-button').getAttribute('aria-current'),'false');
  assert.equal(reopened.$('#generation-button').getAttribute('aria-current'),'false');
+ await editLayers(reopened);
  assert.equal(reopened.$('.text-fill').textContent,'文字');assert.equal(envelopes.length,0);
  assert.equal((await service.open(project.id)).pages[0].instances.length,1);
 });

@@ -162,7 +162,17 @@ test('上传转换视觉探索携带冻结结构原图和正式外观两种用�
   assert.equal(c.structureReference.id, f.structure.id); assert.equal(c.structureReference.role, 'structure'); assert.equal(c.structureReference.sha256, f.structure.sha256);
   assert.equal(c.structureReference.width, 160); assert.equal(c.structureReference.height, 96); assert.equal(c.styleReferences[0].role, 'style');
   assert.deepEqual(c.parameters.referenced_image_paths, [f.structure.path, f.reference.path]);
-  assert.match(c.parameters.prompt, /结构参考.*功能.*组织.*布局/); assert.ok(c.parameters.prompt.includes(f.structure.path)); assert.match(c.parameters.prompt, /风格参考.*外观/); assert.ok(c.parameters.prompt.includes(f.reference.path));
+  assert.equal(c.structureReference.path, f.structure.path);
+  assert.equal(c.styleVersionId, f.formal.id);
+  assert.equal(c.styleReferences[0].id, f.reference.id);
+  assert.equal(c.styleReferences[0].path, f.reference.path);
+  assert.equal(c.styleReferences[0].sha256, f.reference.sha256);
+  const { prompt } = c.parameters;
+  assert.match(prompt, /^第 1 张是原图.*保留功能与状态/m);
+  assert.match(prompt, /^第 2 张是整体风格参考.*整张图的外观/m);
+  assert.ok(prompt.includes(f.startInput.instructions));
+  assert.match(prompt, /布局控制：保留关键功能控件的外框位置和宽高/);
+  assert.match(prompt, /未要求重排的控件保留原顺序和位置/);
   const granted = await claim(f, record); assert.equal(granted.dispatchGranted, true); assert.equal((await claim(f, record)).dispatchGranted, false);
 });
 

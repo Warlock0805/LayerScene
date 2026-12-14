@@ -486,5 +486,22 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
    return {endedAt:new Date(Math.max(end,startedAt)).toISOString(),threadId:child.id,turnId:own.turn_id,status:own.status};
   }catch{return null;}finally{state?.close();history?.close();}
  }
- return {inspectThread,inspectThreadProject,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,verifyProbe,verifyDiagnosticDenial,verifyTaskRecovery,verifyVisualExecutorExit,verifyArchivedVisualExecutorExit};
+ // 缺失与读取失败需明确区分。仅访问本机原生索引，不推定原执行已结束。
+ async function checkMissingVisualExecutor(targetThreadId){
+  let state,history;
+  try{
+   state=await openIndex(join(codexHome,'state_5.sqlite'));
+   if(state.prepare('SELECT 1 FROM threads WHERE id=?').get(targetThreadId))return '原主聊天仍有记录，请在原聊天核对。';
+   if(state.prepare(`SELECT 1 FROM threads WHERE json_valid(source)
+    AND json_extract(source,'$.subagent.thread_spawn.parent_thread_id')=? LIMIT 1`).get(targetThreadId))
+    return '原主聊天仍有执行者记录，请核对执行状态。';
+   history=await openIndex(join(codexHome,'thread_history_1.sqlite'));
+   if(history.prepare('SELECT 1 FROM thread_turns WHERE thread_id=? LIMIT 1').get(targetThreadId)||
+      history.prepare('SELECT 1 FROM thread_items WHERE thread_id=? LIMIT 1').get(targetThreadId))
+    return '原主聊天仍有历史记录，请核对原回合。';
+   return true;
+  }catch{return '无法读取本机聊天或历史索引，请恢复原生记录核验。';}
+  finally{state?.close();history?.close();}
+ }
+ return {inspectThread,inspectThreadProject,inspectInheritedCaller,readProjectCatalog,readProjectThreads,verifyIdentity,verifyCurrentSession,verifyCurrentSessionContinuity,recoverCurrentSessionIdentity,verifyAvailability,verifyProbe,verifyDiagnosticDenial,verifyTaskRecovery,verifyVisualExecutorExit,verifyArchivedVisualExecutorExit,checkMissingVisualExecutor};
 }

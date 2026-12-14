@@ -4916,6 +4916,44 @@ async function occupyImageSlots(f){
  return {releaseFirst,releaseSecond};
 }
 
+test('九图队列在另一工程逐条解除超时占用后仅自动派发首项一次',async t=>{
+ const {f,base,path,review,wakes,wait,prepare,claim}=await ninePageBatch(t);
+ const {releaseFirst}=await occupyImageSlots(f);
+ await releaseFirst();
+ const old=await f.service.create({name:'历史工程',width:256,height:256});
+ const thread='00000000-0000-0000-0000-000000000128',requestId='old-visual',attemptId='old-attempt';
+ const stamp=minutes=>new Date(Date.now()-minutes*60000).toISOString();
+ const context={kind:'visual-draft',projectId:old.id,pageId:old.pages[0].id,attemptId,approvalId:'old-approval'};
+ const record={requestId,targetThreadId:thread,revision:7,status:'unknown',reasonCode:'response-timeout',lastConfirmedStatus:'running',context,
+  conversation:{hostId:'local',workspaceId:old.id,targetThreadId:thread},executionContract:{protocol:'planning-execution-v1'},
+  execution:{state:'running',executorId:'/root/old',coordinatorThreadId:thread,reservedAt:stamp(2999),startedAt:stamp(2998),startEvidence:'原执行已开始'},
+  responseWait:{directHandoff:true,handoffReceived:{receivedAt:stamp(3000)},status:'expired',expiresAt:stamp(2980),phase:'visual-return'},
+  application:{status:'dispatch-authorized',dispatchGranted:true,attemptId}};
+ const attempt={id:attemptId,requestId,approvalId:context.approvalId,context,status:'unknown',dispatchedAt:stamp(2995)};
+ f.service.current(old.id).visualDrafts={attempts:[attempt],requests:[record],approvals:[{id:context.approvalId,maxCalls:1,callAuthorized:true}],candidates:[]};
+ await f.service.save(old.id);
+ await routedRequestStore(f.service,'visual').saveRequest(record,'old-visual');
+ f.service.checkMissingVisualExecutor=async target=>target===thread;
+ await prepare();
+ await wait(async()=>(await f.call(path+'/management')).reviews[0].reason?.includes('共享执行名额'),'等待两个共享名额');
+ const control=base+'/image-coordination/occupancy';
+ const slot=(await f.call(control)).occupied.find(v=>v.id===requestId);
+ assert.equal(wakes.length,2);
+ const body={id:slot.id,projectId:old.id,releaseKey:slot.releaseKey,reason:'受控人工核对',confirmed:true};
+ assert.equal((await f.call(control,body)).httpStatus,200);
+ assert.equal((await f.call(control,body)).httpStatus,409);
+ const {envelope,ack,callback}=await claim(2);
+ assert.equal(envelope.requestId,review.members[0].requestId);
+ assert.equal((await ack()).httpStatus,200);
+ const reserve=await callback({requestId:envelope.requestId,targetThreadId:currentThread,status:'running',result:directVisualReserve});
+ assert.equal(reserve.application?.executionGranted,true,reserve.error);
+ const active=await f.call(control);
+ assert.equal(active.available,0);
+ assert.deepEqual(active.occupied.map(v=>v.id).sort(),['second-slot',envelope.requestId].sort());
+ assert.equal(wakes.length,3);
+ assert.equal(active.releases.length,1);
+});
+
 test('九图派发首项后服务中断，核对在途回执后其余图项须明确恢复',async t=>{
  const {f,base,path,review,wakes,prepare,target,claim}=await ninePageBatch(t);
  await prepare();

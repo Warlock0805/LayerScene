@@ -780,6 +780,28 @@ test('主聊天唤醒通知沿公开接口唯一领取原诊断，直接领取�
  const state=await f.call(f.base+'?operationId=current-open');assert.equal(state.delivery.deliveries[0].claimed,true);assert.equal(JSON.stringify(state).includes(claim.sessionToken),false);assert.equal((await nativeClaim()).claimGranted,false);assert.equal(wakes.length,1);
 });
 
+function batchWakeLog(){
+ const wakes=[],events=new EventEmitter();
+ return {
+  wakes,
+  async wake(notice){wakes.push(notice);events.emit(String(wakes.length-1));return {accepted:true};},
+  async waitForWake(index,requestId){
+   // 宿主可能早于提交响应收到通知。按顺序核对，不能跳过错发或重复交接。
+   if(!wakes[index]){
+    const signal=AbortSignal.timeout(30000);
+    try{await once(events,String(index),{signal});}
+    catch(error){
+     if(!signal.aborted)throw error;
+     assert.fail(`等待批次第 ${index+1} 份交接超时，目标 ${requestId??'待核对'}，已收到 ${wakes.map(w=>w.currentSessionClaim.requestId).join('、')}`);
+    }
+   }
+   const notice=wakes[index];
+   if(requestId!==undefined)assert.equal(notice.currentSessionClaim.requestId,requestId);
+   return notice;
+  }
+ };
+}
+
 for(const outcome of ['完成后继续','晚签收后实际开始','超时待核对','超时重试','列表一次重试两项','一次恢复超时首稿及修订','一次恢复已记失败的超时修订','本页原图变化时保留修订','一键超时重试','缺少资料读取证据的超时重试','恢复原读取报错的超时重试','资料读取检查失败的超时重试','已签收未生图超时后继续','已授予生图许可超时则暂停','结束旧批次后独立派发同页','中断后超时重试','中断后本地等待','取消批次'])test('批量主聊天直投逐项送达：'+outcome,async t=>{
  t.mock.timers.enable({apis:['Date']});
  const {checkCapabilities,verifyHostAccess}=verifiedBusinessHost;
@@ -788,11 +810,11 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
  const savedRepairFailure=outcome==='一次恢复已记失败的超时修订'||damagedRepairMaterial;
  const mixedRecovery=outcome==='一次恢复超时首稿及修订'||savedRepairFailure;
  const needsReadCheck=outcome==='缺少资料读取证据的超时重试'||recoverReadError||readCheckFails||mixedRecovery;let readVerified=true;
- const wakes=[],f=await nativeFixture(t,{...(outcome==='列表一次重试两项'?{currentSessionOptions:{ttlMs:60*60000}}:{}),codex:{checkCapabilities,verifyHostAccess,
+ const {wakes,wake,waitForWake}=batchWakeLog(),f=await nativeFixture(t,{...(outcome==='列表一次重试两项'?{currentSessionOptions:{ttlMs:60*60000}}:{}),codex:{checkCapabilities,verifyHostAccess,
   ...(needsReadCheck?{verifyHostAccess:input=>readVerified?verifyHostAccess(input):{status:'unverified'},verifyHostProbe:async({challenge})=>{
    readVerified=!readCheckFails;return {status:'verified',files:challenge.files.map(file=>({...file,readable:readVerified})),viewedImages:challenge.images};
   }}:{}),
-  transport:{async submit(){assert.fail('已绑定主聊天的任务使用直接交付');},async wake(notice){wakes.push(notice);return {accepted:true};}}
+  transport:{async submit(){assert.fail('已绑定主聊天的任务使用直接交付');},wake}
  }});
  assert.equal((await connectRole(f,'planning','batch-serial-main')).operation.state,'ready');
  const base='/api/projects/'+f.project.id,png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),next=labeledPng(png,'next');
@@ -844,12 +866,12 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
   assert.equal(wakes.length,0,'对旧中断的确认不能越过新的中断');
   recordTurn('desktop-recovered',3,'completed');
   await ui.click('#batch-visual-resume-interrupted');
-  const notice=await wait(()=>wakes[0]);assert.equal(notice.currentSessionClaim.requestId,review.members[0].requestId);
+  const notice=await waitForWake(0);assert.equal(notice.currentSessionClaim.requestId,review.members[0].requestId);
   assert.equal((await cold.call(plan+'/resume',{...input,confirmed:true})).httpStatus,409);
   assert.equal(wakes.length,1);assert.equal((await state(cold)).members[1].status,'scheduled');
   return;
  }
- const notice=await wait(()=>wakes[0]);
+ const notice=await waitForWake(0);
  const [first,second]=review.members;
  assert.equal(notice.currentSessionClaim.requestId,first.requestId);
  assert.equal((await state()).members.filter(m=>m.status==='scheduled').length,files.length-1);
@@ -953,7 +975,7 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
   await f.close();const next=await f.reopen();
   await next.call(base+'/open',{onlyIfClosed:true});
   await continueAfterRestart(next);
-  assert.equal((await wait(()=>wakes[1])).currentSessionClaim.requestId,second.requestId);
+  assert.equal((await waitForWake(1)).currentSessionClaim.requestId,second.requestId);
   t.mock.timers.setTime(Date.now()+16*60000);
   await next.close();const cold=await f.reopen();
   await cold.call(base+'/open',{onlyIfClosed:true});
@@ -1007,7 +1029,7 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
     const freshInput={batchId:batch.id,reviewId:fresh.id};
     assert.equal((await cold.call(plan+'/approve',{...freshInput,reviewDigest:fresh.digest,confirmed:true,authorizationEvidence:'受控确认新批次'})).httpStatus,200);
     assert.equal((await cold.call(plan+'/advance',freshInput)).httpStatus,200);
-    const freshNotice=await wait(()=>wakes[1]),{url:freshUrl,sessionToken:freshToken,...freshClaim}=freshNotice.currentSessionClaim;
+    const freshNotice=await waitForWake(1),{url:freshUrl,sessionToken:freshToken,...freshClaim}=freshNotice.currentSessionClaim;
     assert.equal(freshClaim.requestId,fresh.members[0].requestId);assert.notEqual(freshClaim.requestId,first.requestId);
     const acquired=await cold.call(new URL(freshUrl).pathname,freshClaim,{Authorization:'Bearer '+freshToken});
     assert.equal(acquired.claimGranted,true);
@@ -1025,7 +1047,7 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
   else{
    assert.equal(current.members[0].status,'closed');assert.match(current.members[0].error,/批次继续/);
    await continueAfterRestart(cold);
-   const nextNotice=await wait(()=>wakes[1]);assert.equal(nextNotice.currentSessionClaim.requestId,second.requestId);
+   const nextNotice=await waitForWake(1);assert.equal(nextNotice.currentSessionClaim.requestId,second.requestId);
    const historical=(await cold.call(base)).visualDrafts.requests.find(r=>r.requestId===first.requestId);
    assert.equal(historical.status,'unknown');assert.equal((await nativeClaim(cold)).claimGranted,false);
    const late=await cold.call(new URL(envelope.callback.url).pathname,{requestId:first.requestId,targetThreadId:currentThread,status:'running',
@@ -1087,7 +1109,7 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
    }
    let offset=0;
    if(needsReadCheck){
-    const diagnosticNotice=await wait(()=>wakes[1]),{url:diagUrl,sessionToken:diagToken,...diagClaim}=diagnosticNotice.currentSessionClaim;
+    const diagnosticNotice=await waitForWake(1),{url:diagUrl,sessionToken:diagToken,...diagClaim}=diagnosticNotice.currentSessionClaim;
     const diagGrant=await cold.call(new URL(diagUrl).pathname,diagClaim,{Authorization:'Bearer '+diagToken});
     assert.equal(diagGrant.claimGranted,true);
     const diag=JSON.parse((await readFile(diagGrant.handoff.path,'utf8')).split('LAYERSCENE_REQUEST_JSON\n')[1]);
@@ -1105,9 +1127,9 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
      await cold.call(base+'/open',{onlyIfClosed:true});assert.equal(wakes.length,2);
      assert.equal((await cold.call(base)).visualDrafts.attempts.length,1);return;
     }
-    assert.equal((await wait(()=>wakes[2])).currentSessionClaim.requestId,retryRequest);offset=1;
+    assert.equal((await waitForWake(2)).currentSessionClaim.requestId,retryRequest);offset=1;
    }
-   const nextNotice=await wait(()=>wakes[1+offset]),retryId=nextNotice.currentSessionClaim.requestId;
+   const nextNotice=await waitForWake(1+offset),retryId=nextNotice.currentSessionClaim.requestId;
    assert.notEqual(retryId,first.requestId);assert.notEqual(retryId,second.requestId);
    const replays=await Promise.all([cold.call(plan+'/retry',retryInput),cold.call(plan+'/retry',retryInput)]);
    assert.ok(replays.every(replay=>replay.httpStatus===200&&replay.review.members[0].requestId===retryId));
@@ -1135,13 +1157,13 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
    const done=await reopened.call(new URL(envelope.callback.url).pathname,{requestId:retryId,targetThreadId:currentThread,status:'failed',error:'受控重试已结束'},{Authorization:'Bearer '+envelope.callback.token});
    assert.equal(done.httpStatus,200,done.error);
    await continueAfterRestart(reopened);
-   await wait(()=>wakes[2+offset]);
+   await waitForWake(2+offset);
    assert.deepEqual(wakes.filter((_,index)=>!offset||index!==1).map(n=>n.currentSessionClaim.requestId),[first.requestId,retryId,second.requestId]);
    return;
   }
   assert.equal((await cold.call(base+'/visual-end-unstarted',{requestId:first.requestId,pageId:first.source.pageId,confirmed:true})).httpStatus,200);
   await continueAfterRestart(cold);
-  await wait(()=>wakes[1]);
+  await waitForWake(1);
   assert.deepEqual(wakes.map(n=>n.currentSessionClaim.requestId),[first.requestId,second.requestId]);return;
  }
  if(outcome==='晚签收后实际开始'){
@@ -1179,7 +1201,7 @@ for(const outcome of ['完成后继续','晚签收后实际开始','超时待核
  const done=await cold.call(new URL(envelope.callback.url).pathname,{requestId:first.requestId,targetThreadId:currentThread,status:'failed',error:'受控执行已结束'},{Authorization:'Bearer '+envelope.callback.token});
  assert.equal(done.httpStatus,200,done.error);
  await continueAfterRestart(cold);
- await wait(()=>wakes[1]);
+ await waitForWake(1);
  assert.deepEqual(wakes.map(n=>n.currentSessionClaim.requestId),[first.requestId,second.requestId]);
  const project=await cold.call(base),nextRequest=project.visualDrafts.requests.find(r=>r.requestId===second.requestId);
  assert.equal(Date.parse(nextRequest.createdAt),Date.now());
@@ -1628,12 +1650,12 @@ for(const quick of [true,false])test(`批量本地排队等待主聊天，两个
 
 for(const outcome of ['按时回写','领取后超时','未领取','分组领取后较晚回写','分组领取后超时'])test('批量主聊天检查区分领取与执行时限：'+outcome,async t=>{
  t.mock.timers.enable({apis:['Date']});
- const grouped=outcome.startsWith('分组'),wakes=[];let accessible=false;
+ const grouped=outcome.startsWith('分组'),{wakes,wake,waitForWake}=batchWakeLog();let accessible=false;
  const f=await nativeFixture(t,{codex:{
   checkCapabilities:context=>accessible?verifiedBusinessHost.checkCapabilities(context):{},
   verifyHostAccess:context=>accessible?verifiedBusinessHost.verifyHostAccess(context):{status:'unverified'},
   verifyHostProbe:async({challenge})=>({status:'verified',files:challenge.files.map(file=>({...file,readable:true})),viewedImages:challenge.images}),
-  transport:{async submit(){assert.fail('批量任务沿已绑定的主聊天直接交付');},async wake(notice){wakes.push(notice);return {accepted:true};}}
+  transport:{async submit(){assert.fail('批量任务沿已绑定的主聊天直接交付');},wake}
  }});
  assert.equal((await connectRole(f,'planning','batch-check-deadline')).operation.state,'ready');
  const base='/api/projects/'+f.project.id,png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
@@ -1650,7 +1672,7 @@ for(const outcome of ['按时回写','领取后超时','未领取','分组领取
  assert.equal((await f.call(base+'/pending-drafts',{id:'batch-check-deadline',role:'planning',operation,inlinePreflight:true})).httpStatus,200);
  const {draft}=await f.call(draftPath+'/review',{confirmed:true});
  assert.equal((await f.call(draftPath+'/submit',{confirmed:true,revision:draft.revision,autoCheckBoundChat:true})).draft.stage,'preparing');
- for(let i=0;i<100&&!wakes.length;i++)await new Promise(resolve=>setTimeout(resolve,10));
+ await waitForWake(0);
  assert.equal(wakes.length,1);
  const {url,sessionToken,...body}=wakes[0].currentSessionClaim,claim=(editor=f)=>editor.call(new URL(url).pathname,body,{Authorization:'Bearer '+sessionToken});
  const diagnostic=base+'/conversations/diagnostics/'+body.requestId,start=(await f.call(diagnostic)).operation.createdAt;
@@ -1681,7 +1703,7 @@ for(const outcome of ['按时回写','领取后超时','未领取','分组领取
  }else{
   assert.equal(response.operation?.state,'verified',response.error);
   assert.equal((await cold.call(draftPath)).draft.stage,'submitted');
-  for(let i=0;i<100&&wakes.length===1;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  await waitForWake(1,review.members[0].requestId);
   const continued=(await cold.call(plan)).batches[0].reviews[0];
   assert.equal(continued.id,review.id);
   assert.deepEqual(continued.members.map(m=>[m.requestId,m.approvalId]),approval.review.members.map(m=>[m.requestId,m.approvalId]));
@@ -2643,8 +2665,8 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
   return new Response(`event: ${type}\ndata: ${JSON.stringify({type,response})}\n\n`,{headers:{'content-type':'text/event-stream'}});
  }}):undefined;
  const f=await nativeFixture(t,{projectFixture,subscriptionOptions:subscription?.options,codex:{...verifiedBusinessHost,executionScheduling:false,transport:{
-  async submit(envelope){ordinary.push(envelope);if(!direct)deliveries.emit(envelope.requestId);return {accepted:true};},
-  async wake(notice){wakes.push(notice);if(direct)deliveries.emit(notice.currentSessionClaim.requestId);return {accepted:true};},
+  async submit(envelope){ordinary.push(envelope);deliveries.emit('ordinary:'+envelope.requestId);return {accepted:true};},
+  async wake(notice){wakes.push(notice);deliveries.emit('direct:'+notice.currentSessionClaim.requestId);return {accepted:true};},
  }}});
  const {id:projectId,pages:[{id:originalPageId}]}=f.project,base='/api/projects/'+projectId;
  const target=withQualifiedReuse?await f.call(base+'/pages',{operationId:'add-reuse-target',name:'确认底板目标界面',width:256,height:256}):null;
@@ -2655,9 +2677,12 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
  const ref=uploaded.referencePlanning.references.at(-1);
  const analyzed=await f.call(base+'/continuous-analysis',{pageId,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}});
  assert.equal(analyzed.httpStatus,200,analyzed.error);
- for(let n=0;n<100&&!ordinary.some(e=>e.context.kind==='reference-analysis');n++)await new Promise(resolve=>setTimeout(resolve,10));
- const analysis=ordinary.find(e=>e.context.kind==='reference-analysis');
+ const originalAnalysis=()=>ordinary.find(e=>e.requestId===analyzed.requestId);
+ if(!originalAnalysis())await once(deliveries,'ordinary:'+analyzed.requestId,{signal:AbortSignal.timeout(15000)});
+ const analysis=originalAnalysis();
  assert.ok(analysis,'原清单分析已投递');
+ assert.equal(analysis.context.kind,'reference-analysis');
+ assert.equal(analysis.context.pageId,pageId);
  const rows=[
   {id:'C01',name:'确认底板',description:'独立底板，排除普通文字',outputType:'透明PNG',englishName:'confirm-plate'},
   withQualifiedReuse?{id:'C02',name:'背景',description:'沿用已审核的完整页面背景',outputType:'单图',englishName:'background'}
@@ -2733,7 +2758,7 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
  // 交接可能早于创建响应。只等待目标请求，查询接口会等候排队快照写入。
  const delivered=direct?wakes.some(w=>w.currentSessionClaim.requestId===requestId):ordinary.some(e=>e.requestId===requestId);
  const signal=AbortSignal.timeout(15000);
- if(!delivered)await once(deliveries,requestId,{signal});
+ if(!delivered)await once(deliveries,(direct?'direct:':'ordinary:')+requestId,{signal});
  let queued=await request();
  while(queued.status==='submitting'&&!signal.aborted){
   await new Promise(resolve=>setTimeout(resolve,20));
@@ -4785,11 +4810,11 @@ test('首次浏览器准备先明确选择真实项目，沿原确认自动创�
 });
 
 async function ninePageBatch(t,{verifyImages}={}){
- const wakes=[],sha=v=>createHash('sha256').update(v).digest('hex');
+ const {wakes,wake,waitForWake}=batchWakeLog(),sha=v=>createHash('sha256').update(v).digest('hex');
  const f=await nativeFixture(t,{codex:{
   verifyHostProbe:async({challenge})=>({status:'verified',files:challenge.files.map(file=>({...file,readable:true})),
    viewedImages:challenge.images,capabilities:await verifiedBusinessHost.checkCapabilities(),...verifyImages?.(challenge)}),
-  transport:{async submit(){assert.fail('沿原主聊天直接交付');},async wake(notice){wakes.push(notice);return {accepted:true};}}
+  transport:{async submit(){assert.fail('沿原主聊天直接交付');},wake}
  }});
  assert.equal((await connectRole(f,'planning','nine-page-batch')).operation.state,'ready');
  const base='/api/projects/'+f.project.id,path=base+'/batch-visual',png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
@@ -4813,7 +4838,7 @@ async function ninePageBatch(t,{verifyImages}={}){
  assert.equal(approval.httpStatus,200,approval.error);
  const wait=async(predicate,message)=>{const until=Date.now()+15000;while(Date.now()<until){const v=await predicate();if(v)return v;await new Promise(resolve=>setTimeout(resolve,40));}assert.fail(message);};
  const claim=async(index,editor=f)=>{
-  const notice=await wait(()=>wakes[index],'等待第 '+(index+1)+' 份交接');
+  const notice=await waitForWake(index,index<2?undefined:approval.review.members[index-2].requestId);
   const {url,sessionToken,...selectors}=notice.currentSessionClaim,headers={Authorization:'Bearer '+sessionToken};
   const receipt=await editor.call(new URL(url).pathname,selectors,headers);
   assert.equal(receipt.claimGranted,true,receipt.error);
@@ -4839,7 +4864,7 @@ async function ninePageBatch(t,{verifyImages}={}){
   }
   await wait(async()=>(await f.call(draftPath)).draft.stage==='submitted','两轮读图后应完成本地登记');
  };
- return {f,base,path,files,png,style,sha,review:approval.review,target,prepare,claim,wakes,wait};
+ return {f,base,path,files,png,style,sha,review:approval.review,target,prepare,claim,wakes,waitForWake,wait};
 }
 
 test('九图一键批量分组读图，名额按次释放后全部回写并冷重开',async t=>{
@@ -5041,7 +5066,7 @@ test('九图等待名额时保护尚未派发的界面，停止后可继续重�
 });
 
 test('九图等待名额期间服务中断，重开后明确恢复、暂停与停止均保留原请求',async t=>{
- const {f,base,path,review,wakes,wait,prepare,target,claim}=await ninePageBatch(t);
+ const {f,base,path,review,wakes,waitForWake,wait,prepare,target,claim}=await ninePageBatch(t);
  const {releaseFirst}=await occupyImageSlots(f);
  await prepare();
  await wait(async()=>(await f.call(path+'/management')).reviews[0].reason?.includes('共享执行名额'),'先确认本地队列');
@@ -5068,7 +5093,7 @@ test('九图等待名额期间服务中断，重开后明确恢复、暂停与�
  assert.equal(failed.httpStatus,200,failed.error);
  assert.equal(wakes.length,3);
  await ui.click('#batch-task-dispatch-'+review.id);
- await wait(()=>wakes[3],'继续派发下一项');
+ await waitForWake(3,review.members[1].requestId);
  assert.equal(wakes[3].currentSessionClaim.requestId,review.members[1].requestId);
  await ui.click('#batch-task-cancel-'+review.id);await ui.click('#batch-task-confirm-'+review.id);
  const cancelled=(await cold.call(path+'/management')).reviews[0];

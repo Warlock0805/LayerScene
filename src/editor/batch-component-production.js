@@ -43,7 +43,18 @@ export function createBatchComponentProduction(service,continuous,{planning,styl
  }
  function reviewView(id,r){const p=service.current(id),members=r.members.map(m=>{const value={...copy(m),current:inspectMember(id,m)},image=m.assemblyBatchId?p.componentImageCoordination?.images.find(i=>i.confirmation.batchId===m.assemblyBatchId):null,reason=reviewMemberReason(p,r,m);if(m.assemblyBatchId)try{value.assembly=service.assemblyState(id,m.assemblyBatchId);}catch(e){value.error=e.message;}value.scheduling={...m.scheduling,state:image?.receipt?'ended':reason?'waiting_dependency':image?.owner?.startedAt?'running':image?.owner?'reserved':'queued',queueReason:reason,receipt:copy(image?.receipt??null)};return value;}),workflowEnded=members.length>0&&members.every(m=>m.scheduling.receipt?.workflowEnded||m.assembly?.members.every(v=>v.production==='qualified')),missing=members.flatMap(m=>(m.assembly?.missing??m.frozen?.componentIds??[]).map(componentId=>({itemId:m.source.itemId,componentId})));return {...copy(r),members,workflowEnded,allQualified:workflowEnded&&!missing.length,missing};}
  function currentPageAnalysis(id){const members=componentPageItems(service.current(id)).map(item=>{try{const s=inspectPage(id,item.pageId),source=s.source;if(!source)return {name:item.name,source:{batchId:COMPONENT_PAGE_SCOPE,itemId:item.id,pageId:item.pageId},state:s,scopeCurrent:false};return inspectMember(id,{name:item.name,source:{batchId:COMPONENT_PAGE_SCOPE,itemId:item.id,pageId:item.pageId,mode:'original',referenceId:source.id,sha256:source.sha256},status:s.analysis.status});}catch(e){return {name:item.name,source:{batchId:COMPONENT_PAGE_SCOPE,itemId:item.id,pageId:item.pageId},error:e.message,scopeCurrent:false};}});return members.some(m=>m.state?.draft)?{id:'current-pages-live',members}:null;}
- function state(id){const values=all(id),workspace=values.find(b=>b.batchId===COMPONENT_PAGE_SCOPE)??{batchId:COMPONENT_PAGE_SCOPE,analyses:[],reviews:[]};return {schedulingBatches:createComponentBatchScheduling(service).list(id),workspace:{...copy(workspace),reviews:workspace.reviews.map(r=>reviewView(id,r)),currentAnalysis:currentPageAnalysis(id)},batches:values.map(b=>({...copy(b),...(b.batchId===COMPONENT_PAGE_SCOPE?{currentAnalysis:currentPageAnalysis(id)}:{}),analyses:b.analyses.map(a=>({...copy(a),members:a.members.map(m=>inspectMember(id,m))})),reviews:b.reviews.map(r=>reviewView(id,r))}))};}
+ function state(id){
+  const batches=all(id).map(b=>({
+   ...copy(b),
+   ...(b.batchId===COMPONENT_PAGE_SCOPE?{currentAnalysis:currentPageAnalysis(id)}:{}),
+   analyses:b.analyses.map(a=>({...copy(a),members:a.members.map(m=>inspectMember(id,m))})),
+   reviews:b.reviews.map(r=>reviewView(id,r))
+  }));
+  const workspace=batches.find(b=>b.batchId===COMPONENT_PAGE_SCOPE)??{
+   batchId:COMPONENT_PAGE_SCOPE,analyses:[],reviews:[],currentAnalysis:currentPageAnalysis(id)
+  };
+  return {schedulingBatches:createComponentBatchScheduling(service).list(id),workspace,batches};
+ }
  function checkedAnalysisSettings(value){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['mode','intent','instructions','listDigest'].includes(k))||!['original','selected'].includes(value.mode)||!['current','recheck'].includes(value.intent)||typeof value.instructions!=='string'||value.instructions.length>12000||value.listDigest!==undefined&&typeof value.listDigest!=='string')fail('请填写有效的分析来源、方式和不超过12000字的补充要求');
   return copy(value);

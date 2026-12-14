@@ -94,6 +94,24 @@ test('宽窄窗口从分支展开完整标识并复制，定位来源后返回�
   await press('tasks');
   await edge.wait(`document.getElementById('task-recovery-list')?.innerText.includes('${requestId}')`);
   assert.equal(await edge.evaluate("document.getElementById('task-recovery-scope').value"),'node');
+  // 从节点的工程任务核对跨工程占用，取消后仍留在原筛选。
+  await edge.evaluate(`(()=>{
+   const request=window.fetch;
+   window.fetch=async(path,args)=>String(path).endsWith('/image-coordination/occupancy')?
+    Response.json({limit:2,available:1,releases:[],occupied:[{projectName:'其他工程',pageName:'签到',id:'visual-'+ 'c'.repeat(58),
+      state:'unknown',startedAt:'2026-11-26T06:00:00Z',reason:'回执超时，原主聊天缺失',releaseKey:'test'}]}):request(path,args);
+  })()`);
+  await press('toggle','task-occupancy-');
+  await edge.wait("document.querySelector('.occupancy-review')?.getClientRects().length");
+  await edge.evaluate("document.querySelector('.occupancy-review').click()");
+  await edge.wait("document.activeElement.id==='task-occupancy-reason'");
+  assert.ok(await edge.evaluate("document.getElementById('task-occupancy').scrollWidth<=document.getElementById('task-occupancy').clientWidth"));
+  await press('confirm','task-occupancy-');
+  await edge.wait("document.querySelector('#task-occupancy [role=alert]').textContent.includes('请填写')");
+  for(const type of ['rawKeyDown','keyUp'])await edge.call('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27,nativeVirtualKeyCode:27});
+  await edge.wait("document.activeElement.matches('.occupancy-review')");
+  assert.equal(await edge.evaluate("document.getElementById('task-recovery-scope').value"),'node');
+  await press('toggle','task-occupancy-');
   const original=await edge.evaluate(`document.getElementById('task-recovery-open-${requestId}').href`);
   assert.equal(new URL(original).searchParams.get('imageEdit'),requestId);
   await edge.evaluate("document.getElementById('task-recovery-back').click()");

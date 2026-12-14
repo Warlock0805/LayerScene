@@ -2833,6 +2833,7 @@ document.addEventListener('keydown',event=>{
     return;
   }
   if(event.key==='Escape'){
+    if(recoveryPanel.cancelOccupancyReview()){event.preventDefault();return;}
     const menu=$('#project-more');
     if(menu.open&&within(event.target??document.activeElement,menu)){
       event.preventDefault();menu.open=false;$('#project-more-toggle').focus();return;

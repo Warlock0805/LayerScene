@@ -577,3 +577,138 @@ test('迟到的原任务失败归回发起界面，切页时焦点保留并可�
  assert.equal(ui.$('#visual-request-'+e.requestId).open,true);
  assert.equal(f.envelopes.length,1);
 });
+
+async function occupancyFixture(t){
+ const f=await fixture(t),{openEditorPage}=await import('../../test-support/editor-page.js');
+ const path=f.base+'/image-coordination/occupancy',requests=[],nativeFetch=globalThis.fetch;
+ const stalled={id:'visual-1',kind:'planning',projectId:'other',projectName:'另一工程',pageName:'签到',startedAt:new Date(Date.now()-36*3600000).toISOString(),state:'unknown',expiresAt:new Date(Date.now()-35*3600000).toISOString(),reason:'回执超时，原主聊天记录缺失',releaseKey:'only-for-visual-1'};
+ const current={id:'visual-2',kind:'planning',projectId:'other',projectName:'另一工程',pageName:'商店',startedAt:new Date().toISOString(),state:'running',reason:'正在生图'};
+ const state={limit:2,available:0,occupied:[stalled,current],releases:[]};
+ t.mock.method(globalThis,'fetch',async (url,args)=>{
+  if(new URL(url).pathname!==path)return nativeFetch(url,args);
+  requests.push({method:args.method,body:args.body&&JSON.parse(args.body)});
+  if(state.failure){const failure=state.failure;delete state.failure;return failure;}
+  return Response.json(args.method==='POST'?{released:true}:state);
+ });
+ const page=await openEditorPage({origin:f.origin,projectId:f.base.split('/').at(-1)});
+ t.after(()=>page.dispose());
+ await page.click('#task-recovery-button');
+ return {page,requests,state,path,f};
+}
+
+test('工程任务按需查看共享生图名额，区分超时任务和正在生图的任务',async t=>{
+ const {page,requests}=await occupancyFixture(t);
+ assert.equal(requests.length,0);
+ assert.ok(page.$('#task-occupancy-toggle'));
+ await page.click('#task-occupancy-toggle');
+ const panel=page.$('#task-occupancy');
+ assert.equal(panel.hidden,false);
+ assert.match(content(panel),/可用 0.*共 2/);
+ assert.match(content(panel),/另一工程.*签到.*1 天 12 小时.*超时于.*回执超时，原主聊天记录缺失/);
+ assert.match(content(panel),/商店.*正在生图/);
+ assert.equal(requests.length,1);
+ await page.click('#task-occupancy-toggle');
+ assert.equal(panel.hidden,true);
+ await page.click('#task-recovery-back');
+ assert.equal(page.$('#task-recovery').hidden,true);
+});
+
+
+test('共享生图名额逐项核验，取消、漏填、重复点击均不会多发，成功后可见解除记录',async t=>{
+ const {page,requests,state,path}=await occupancyFixture(t);
+ await page.click('#task-occupancy-toggle');
+ const reviews=page.$('#task-occupancy').querySelectorAll('.occupancy-review');
+ assert.equal(reviews.length,1);
+ const review=reviews[0];
+ await review.onclick();
+ assert.match(content(page.$('#task-occupancy')),/超出并发上限.*原用量.*迟到结果/);
+ await page.click('#task-occupancy-cancel');
+ assert.equal(page.$('#task-occupancy-confirm'),null);
+ await review.onclick();
+ const approve=page.$('#task-occupancy-confirm');
+ await approve.onclick();
+ assert.equal(requests.length,1);
+ const reason='已核对旧任务，原主聊天缺失';
+ page.$('#task-occupancy-reason').value=reason;
+ await approve.onclick();
+ assert.equal(requests.length,1);
+ page.$('#task-occupancy-ack').checked=true;
+ const gate=page.delayNextResponse({path}),sending=approve.onclick();
+ await gate.arrived;
+ try{
+  await approve.onclick();
+  assert.equal(requests.length,2);
+  assert.equal(requests[1].method,'POST');
+  assert.deepEqual(requests[1].body,{projectId:'other',id:'visual-1',releaseKey:'only-for-visual-1',confirmed:true,reason});
+  state.releases.push({...state.occupied.shift(),reason,releasedAt:new Date().toISOString(),durationMs:129600000,result:'已解除并发占用',lateReturn:'尚无迟到回执',evidence:'记录缺失'});
+  state.available=1;
+ }finally{gate.release();await sending;}
+ assert.equal(requests.length,3);
+ assert.match(content(page.$('#task-occupancy')),/已解除.*可用 1.*商店.*解除记录.*签到.*原主聊天缺失/);
+ assert.equal(page.$('#task-occupancy-confirm'),null);
+});
+
+
+test('共享生图名额可按 Esc 取消核对，重开后显示原请求解除依据和迟到回执',async t=>{
+ const {page,state,requests}=await occupancyFixture(t);
+ await page.click('#task-occupancy-toggle');
+ const panel=page.$('#task-occupancy'),review=panel.querySelector('.occupancy-review');
+ assert.match(content(panel),/占用 2 个.*签到.*待核对.*开始于/);
+ await review.onclick();
+ await page.key('Escape');
+ assert.equal(page.$('#task-occupancy-confirm'),null);
+ assert.equal(page.document.activeElement,review);
+ assert.equal(requests.length,1);
+ state.releases.push({...state.occupied.shift(),reason:'人工核对原记录',releasedAt:new Date().toISOString(),durationMs:129600000,
+   evidence:'原聊天缺失',result:'已解除并发占用',lateReturn:'迟到回执已接收'});
+ state.available=1;
+ await page.click('#task-recovery-back');
+ await page.click('#task-recovery-button');
+ assert.equal(panel.hidden,true);
+ await page.click('#task-occupancy-toggle');
+ assert.match(content(panel),/解除记录.*签到.*已解除并发占用.*1 天 12 小时.*开始于.*超时于.*解除于.*原聊天缺失.*人工核对原记录.*迟到回执已接收.*visual-1/);
+ assert.equal(requests.length,2);
+});
+
+
+test('共享生图名额查证失败可重查，确认时状态变化只核对当前占用',async t=>{
+ const {page,requests,state}=await occupancyFixture(t);
+ state.failure=Response.json({error:'无法核对原聊天'},{status:503});
+ await page.click('#task-occupancy-toggle');
+ const panel=page.$('#task-occupancy');
+ assert.match(content(panel),/读取名额失败.*无法核对原聊天/);
+ assert.equal(panel.querySelector('.occupancy-review'),null);
+ await page.click('#task-occupancy-reload');
+ await panel.querySelector('.occupancy-review').onclick();
+ page.$('#task-occupancy-reason').value='已核对';
+ page.$('#task-occupancy-ack').checked=true;
+ state.failure=Response.json({error:'原执行已返回'},{status:409});
+ state.occupied.shift();state.available=1;
+ await page.click('#task-occupancy-confirm');
+ assert.match(content(panel),/占用状态已变化.*原执行已返回.*可用 1.*商店/);
+ assert.equal(panel.querySelector('.occupancy-review'),null);
+ assert.deepEqual(requests.map(r=>r.method),['GET','GET','POST','GET']);
+});
+
+test('共享生图名额跨工程切换丢弃原表单和迟到数据',async t=>{
+ const {page,path,f,requests}=await occupancyFixture(t);
+ const other=(await f.call('/api/projects',{name:'空白商店',width:160,height:90})).value;
+ await page.click('#task-occupancy-toggle');
+ const panel=page.$('#task-occupancy');
+ await panel.querySelector('.occupancy-review').onclick();
+ page.$('#task-occupancy-reason').value='已核对';
+ page.$('#task-occupancy-ack').checked=true;
+ const confirm=page.$('#task-occupancy-confirm');
+ const gate=page.delayNextResponse({path,method:'GET'}),load=page.$('#task-occupancy-reload').onclick();
+ await gate.arrived;
+ try{
+  await page.returnToProjects();
+  const row=await page.waitFor(()=>page.$('#projects').children.find(row=>row.children[0].textContent===other.name));
+  await row.querySelector('button').onclick();
+  await page.idle();await page.click('#task-recovery-button');
+ }finally{gate.release();await load;}
+ await confirm.onclick();
+ assert.equal(panel.hidden,true);
+ assert.doesNotMatch(content(panel),/签到/);
+ assert.deepEqual(requests.map(r=>r.method),['GET','GET']);
+});

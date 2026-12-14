@@ -581,8 +581,8 @@ test('迟到的原任务失败归回发起界面，切页时焦点保留并可�
 async function occupancyFixture(t){
  const f=await fixture(t),{openEditorPage}=await import('../../test-support/editor-page.js');
  const path=f.base+'/image-coordination/occupancy',requests=[],nativeFetch=globalThis.fetch;
- const stalled={id:'visual-1',kind:'planning',projectId:'other',projectName:'另一工程',pageName:'签到',startedAt:new Date(Date.now()-36*3600000).toISOString(),state:'unknown',expiresAt:new Date(Date.now()-35*3600000).toISOString(),reason:'回执超时，原主聊天记录缺失',releaseKey:'only-for-visual-1'};
- const current={id:'visual-2',kind:'planning',projectId:'other',projectName:'另一工程',pageName:'商店',startedAt:new Date().toISOString(),state:'running',reason:'正在生图'};
+ const stalled={id:'visual-1',requestId:'visual-1',kind:'planning',projectId:'other',projectName:'另一工程',pageName:'签到',startedAt:new Date(Date.now()-36*3600000).toISOString(),state:'unknown',expiresAt:new Date(Date.now()-35*3600000).toISOString(),reason:'回执超时，原主聊天记录缺失',releaseKey:'only-for-visual-1'};
+ const current={id:'visual-2',requestId:'visual-2',kind:'planning',projectId:'other',projectName:'另一工程',pageName:'商店',startedAt:new Date().toISOString(),state:'running',reason:'正在生图'};
  const state={limit:2,available:0,occupied:[stalled,current],releases:[]};
  t.mock.method(globalThis,'fetch',async (url,args)=>{
   if(new URL(url).pathname!==path)return nativeFetch(url,args);

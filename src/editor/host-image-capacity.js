@@ -149,6 +149,6 @@ export async function imageOccupancy(service,viewerId){
  return describeOccupancy(service,viewerId,await snapshot(service));
 }
 
-export async function releaseImageOccupancy(service,viewerId,body){
- return withHostImageAdmission(service,()=>confirmRelease(service,viewerId,body,()=>snapshot(service)));
+export async function releaseImageOccupancy(service,viewerId,body,liveRequest){
+ return withHostImageAdmission(service,()=>confirmRelease(service,viewerId,body,()=>snapshot(service),liveRequest));
 }

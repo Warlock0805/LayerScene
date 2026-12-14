@@ -3453,6 +3453,13 @@ for(const dispatched of [false,true])test('直接整体稿执行者失联后退�
   assert.equal((await hostImageCapacity(f.service)).available,2,'已结束且未发出图片许可的任务释放执行位置');
   return;
  }
+ t.mock.timers.setTime(Date.parse(waiting.responseWait.expiresAt)+86400001);
+ f.service.checkMissingVisualExecutor=async id=>id===currentThread;
+ const path=f.base+'/image-coordination/occupancy';
+ const [slot]=(await f.call(path)).occupied;
+ assert.ok(slot.releaseKey,slot.reason);
+ const released=await f.call(path,{id:slot.id,projectId:slot.projectId,releaseKey:slot.releaseKey,reason:'核对原生记录缺失',confirmed:true});
+ assert.equal(released.released,true,released.error);
  const lateStart=await f.progress(envelope,{operation:'image-started',attemptId:c.attemptId,evidence:'迟到的同一图片调用开始记录'});
  assert.equal(lateStart.status,'unknown');
  assert.equal((await f.progress(envelope,claim)).application.dispatchGranted,false);
@@ -3466,6 +3473,12 @@ for(const dispatched of [false,true])test('直接整体稿执行者失联后退�
  const p=(await cold.call(f.base));
  assert.equal(p.visualDrafts.attempts.filter(a=>a.dispatchedAt).length,1);
  assert.equal(p.visualDrafts.candidates.length,1);assert.equal(p.pages[0].instances.length,1);
+ const [candidate]=p.visualDrafts.candidates;
+ assert.equal(candidate.requestId,f.requestId);assert.equal(candidate.pageId,c.pageId);
+ const task=(await cold.call(f.base+'/task-recovery')).tasks.find(t=>t.requestId===f.requestId);
+ assert.equal(task.budget.usedCalls,1);assert.equal(task.budget.remainingCalls,0);
+ const audit=await cold.call(path);
+ assert.equal(audit.available,2);assert.equal(audit.releases.length,1);assert.match(audit.releases[0].lateReturn,/终态/);
  assert.equal(f.wakes.length,1);
 });
 

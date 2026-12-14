@@ -2363,7 +2363,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         if(req.method==='GET'&&imageId==='batches')return send(200,{batches:componentBatches.list(id),capacity:await hostImageCapacity(service),dispatchGranted:false});
         if(req.method==='GET'&&imageId==='capacity')return send(200,await hostImageCapacity(service));
         if(req.method==='GET'&&imageId==='occupancy')return send(200,await imageOccupancy(service,id));
-        if(req.method==='POST'&&imageId==='occupancy')return send(200,await releaseImageOccupancy(service,id,body));
+        if(req.method==='POST'&&imageId==='occupancy')return send(200,await releaseImageOccupancy(service,id,body,()=>visualBridge.snapshotRequest(body.id)));
         if(req.method==='POST'&&imageId==='batch')return send(200,await componentBatches.register(id,body));
         if(req.method==='GET')return send(200,imageId?componentImages.get(id,imageId):{images:componentImages.list(id),dispatchGranted:false});
         if(req.method==='POST'&&imageId==='confirmation')return send(200,await componentImages.confirmation(id,body));

@@ -4,6 +4,7 @@ import {mkdtemp,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
+import {createPlanningScheduling} from '../../src/editor/planning-scheduling.js';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {createLocalCodexIdentity} from '../../src/editor/local-codex-identity.js';
@@ -18,7 +19,7 @@ async function fixture(t){
  const state=new DatabaseSync(join(root,'state_5.sqlite'));
  state.exec('CREATE TABLE threads(id TEXT PRIMARY KEY,source TEXT,archived INTEGER,cwd TEXT,project_id TEXT)');
  const history=new DatabaseSync(join(root,'thread_history_1.sqlite'));
- history.exec('CREATE TABLE thread_turns(thread_id TEXT,turn_id TEXT,status TEXT);CREATE TABLE thread_items(thread_id TEXT)');
+ history.exec('CREATE TABLE thread_turns(thread_id TEXT,turn_id TEXT,status TEXT,started_at INTEGER);CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_type TEXT,item_json TEXT)');
  t.after(async()=>{
   for(const {server,close} of servers)if(server.listening)await close();
   state.close();history.close();await rm(root,{recursive:true,force:true,maxRetries:4});
@@ -37,9 +38,9 @@ async function fixture(t){
  const store=routedRequestStore(service,'visual');
  async function save(){await store.saveRequest(record,'scope');await service.save(project.id);}
  await save();
- async function start(){
+ async function start(overrides={}){
   const native=createLocalCodexIdentity({codexHome:root});
-  const {server,origin}=await startTestServer(()=>createEditorServer({root,codex:native}));
+  const {server,origin}=await startTestServer(()=>createEditorServer({root,codex:{...native,...overrides}}));
   const close=()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);});
   servers.push({server,close});
   const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
@@ -50,7 +51,7 @@ async function fixture(t){
   };
   return {call,close};
  }
- return {root,project,record,attempt,state,history,save,start,...await start()};
+ return {root,service,project,record,attempt,state,history,save,start,...await start()};
 }
 
 test('跨工程查看共享名额，原生索引明确缺失的旧超时请求可供核对，查看不改变容量',async t=>{
@@ -82,7 +83,7 @@ test('原执行迟到返回等待保存期间保留解除记录，替换执行�
 });
 
 test('普通执行和无图片许可的超时保留占用，满 24 小时仍须等待',async t=>{
- const {record,save,call}=await fixture(t),now=Date.now();
+ const {record,attempt,save,call}=await fixture(t),now=Date.now();
  t.mock.method(Date,'now',()=>now);
  const reason=async pattern=>{
   await save();
@@ -94,6 +95,11 @@ test('普通执行和无图片许可的超时保留占用，满 24 小时仍须�
  record.application.dispatchGranted=true;record.responseWait.expiresAt=stamp(1440);await reason(/24 小时/);
  record.responseWait.expiresAt=new Date(now-1440*60000-1).toISOString();
  await save();assert.ok((await call()).occupied[0].releaseKey);
+ record.responseWait.expiresAt='2026-11-31T01:00:00.000Z';
+ t.mock.method(Date,'now',()=>Date.parse('2026-12-04T01:00:00.000Z'));
+ record.responseWait.handoffReceived.receivedAt='2026-11-30T00:00:00.000Z';
+ record.execution.reservedAt='2026-11-30T00:01:00.000Z';record.execution.startedAt='2026-11-30T00:02:00.000Z';
+ attempt.dispatchedAt='2026-11-30T00:03:00.000Z';await reason(/不完整/);
  record.responseWait.handoffReceived=null;await reason(/不完整/);
 });
 
@@ -110,6 +116,15 @@ test('提交时重新核对原主聊天、执行者、历史消息和索引可�
  state.prepare('INSERT INTO threads(id,source) VALUES(?,?)').run('child',JSON.stringify({subagent:{thread_spawn:{parent_thread_id:thread}}}));
  await protectedBy(/执行者记录/);
  state.exec('DELETE FROM threads');
+ state.prepare('INSERT INTO threads(id,source) VALUES(?,?)').run('other','cli');
+ assert.ok((await call()).occupied[0].releaseKey);
+ state.prepare('INSERT INTO threads(id,source) VALUES(?,?)').run('missing','{"subagent":{"thread_spawn":{"parent_thread_id":"'+thread+'"');
+ await protectedBy(/执行者/);
+ state.exec('DELETE FROM threads');
+ history.prepare('INSERT INTO thread_turns(thread_id,turn_id,started_at) VALUES(?,?,?)').run('worker','a',Date.parse(stamp(2999)));
+ history.prepare('INSERT INTO thread_items(thread_id,turn_id,item_type,item_json) VALUES(?,?,?,?)').run('worker','a','functionCallOutput',JSON.stringify({output:'<codex_delegation><source_thread_id>'+thread+'</source_thread_id><input>LAYERSCENE_VISUAL_EXECUTOR visual-old attempt\n原任务</input></codex_delegation>'}));
+ await protectedBy(/历史记录/);
+ history.exec('DELETE FROM thread_items;DELETE FROM thread_turns');
  history.prepare('INSERT INTO thread_turns(thread_id) VALUES(?)').run(thread);await protectedBy(/历史记录/);
  history.exec('DELETE FROM thread_turns');
  history.prepare('INSERT INTO thread_items(thread_id) VALUES(?)').run(thread);await protectedBy(/历史记录/);
@@ -124,6 +139,19 @@ test('原执行或回执发生变化使旧确认失效，待存回执不会释�
  record.execution.executorId='/root/visual_old';record.pendingReturn={receivedAt:stamp(0)};await save();
  assert.equal((await call('occupancy',body)).httpStatus,409);
  assert.equal((await call('capacity')).available,1);
+});
+
+test('确认核验期间原请求收到迟到回执时保留占用',async t=>{
+ const {call,record,save,close,start}=await fixture(t);
+ const body=submission((await call()).occupied[0]);
+ await close();
+ const cold=await start({async checkMissingVisualExecutor(){
+  record.pendingReturn={receivedAt:stamp(0)};await save();
+  return true;
+ }});
+ assert.equal((await cold.call('occupancy',body)).httpStatus,409);
+ const details=await cold.call();
+ assert.equal(details.available,1);assert.equal(details.releases.length,0);
 });
 
 test('解除仅匹配原执行，迟到回执沿原记录展示，其他执行继续计入占用',async t=>{
@@ -176,4 +204,26 @@ test('逐条确认异常占用，并发重复只解除一次，跨工程冷重�
  assert.equal(release.lateReturn,'尚无迟到回执');
  assert.equal((await cold.call('occupancy',body)).httpStatus,409);
  assert.deepEqual(await readFile(join(root,project.id,'project.json')),original);
+});
+
+test('解除并发占用后原界面和执行者仍受保护，其他独立任务可用名额',async t=>{
+ const {call,record,service,project}=await fixture(t);
+ assert.equal((await call('occupancy',submission((await call()).occupied[0]))).httpStatus,200);
+ const scheduling=createPlanningScheduling(service).hooks({});
+ const claim=(requestId,pageId,executorId)=>scheduling.progressRequest({
+  requestId,targetThreadId:thread,context:{kind:'reference-analysis',projectId:project.id,pageId},executionContract:record.executionContract
+ },{result:{operation:'execution-claim',executorId,coordinatorThreadId:thread,capacity:1,evidence:'受控执行者'}});
+ assert.equal((await claim('same',record.context.pageId,'/root/another')).executionGranted,false);
+ await assert.rejects(claim('same-executor','other',record.execution.executorId),/同一执行者/);
+ assert.equal((await claim('independent','other','/root/another')).executionGranted,true);
+});
+
+test('非规划占用标识与对应原请求分别保留',async t=>{
+ const {call,project,attempt,save}=await fixture(t);
+ project.visualDrafts.attempts.push({...attempt,id:'another-attempt',requestId:'another-request'});
+ project.componentGeneration={tasks:[{id:'other-task',requestId:'component-request',inFlight:true,pageId:project.pages[0].id}]};
+ await save();
+ const {occupied}=await call();
+ assert.equal(occupied.find(s=>s.id==='another-attempt').requestId,'another-request');
+ assert.equal(occupied.find(s=>s.id==='other-task').requestId,'component-request');
 });

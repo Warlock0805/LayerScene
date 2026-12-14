@@ -85,7 +85,6 @@ export function createPlanningScheduling(service,{verifyVisualExecutorExit}={}) 
    const project=service.projects.get(other.context.projectId);
    return other.execution?.reservedAt&&!other.execution.endedAt&&host(other)===host(record)&&
     !capacity.endedVisualExecutors.some(exit=>exit.projectId===other.context.projectId&&exit.id===other.requestId)&&
-    !capacity.releasedVisuals.some(release=>matchesRelease(release,other))&&
     !visualReservationExpiredBeforeStart(other,project)&&
     !(other.context.kind==='visual-draft'&&project&&visualStoppedBeforeExecution(project,other.requestId));
   });
@@ -98,7 +97,7 @@ export function createPlanningScheduling(service,{verifyVisualExecutorExit}={}) 
   e.capacity=r.capacity;e.capacityEvidence=r.evidence;e.capacityReportedAt=new Date().toISOString();
   const reservedAt=executionTime(record);
   const queueReason=dependent?'同一界面的原任务尚未结束':
-   coordinated.length>=r.capacity?'当前主聊天的临时执行容量已满':
+   coordinated.filter(other=>!capacity.releasedVisuals.some(release=>matchesRelease(release,other))).length>=r.capacity?'当前主聊天的临时执行容量已满':
    !capacity.available?'当前宿主设计与组件制作共享执行容量已满':null;
   if(queueReason){e.state='queued';e.queueReason=queueReason;return {requestStatus:'queued',executionGranted:false,status:'execution-queued',message:queueReason};}
   Object.assign(e,{state:'reserved',executorId:r.executorId,coordinatorThreadId:r.coordinatorThreadId,reservedAt});delete e.queueReason;

@@ -487,18 +487,30 @@ export function createLocalCodexIdentity({codexHome,workspaceRoot,expectedRoot=w
   }catch{return null;}finally{state?.close();history?.close();}
  }
  // 缺失与读取失败需明确区分。仅访问本机原生索引，不推定原执行已结束。
- async function checkMissingVisualExecutor(targetThreadId){
+ async function checkMissingVisualExecutor(targetThreadId,{marker,receivedAt,startedAt}){
   let state,history;
   try{
    state=await openIndex(join(codexHome,'state_5.sqlite'));
    if(state.prepare('SELECT 1 FROM threads WHERE id=?').get(targetThreadId))return '原主聊天仍有记录，请在原聊天核对。';
-   if(state.prepare(`SELECT 1 FROM threads WHERE json_valid(source)
-    AND json_extract(source,'$.subagent.thread_spawn.parent_thread_id')=? LIMIT 1`).get(targetThreadId))
+   if(state.prepare(`SELECT 1 FROM threads WHERE instr(source,?)>0 OR
+    (json_valid(source) AND json_extract(source,'$.subagent.thread_spawn.parent_thread_id')=?) LIMIT 1`).get(targetThreadId,targetThreadId))
     return '原主聊天仍有执行者记录，请核对执行状态。';
    history=await openIndex(join(codexHome,'thread_history_1.sqlite'));
    if(history.prepare('SELECT 1 FROM thread_turns WHERE thread_id=? LIMIT 1').get(targetThreadId)||
       history.prepare('SELECT 1 FROM thread_items WHERE thread_id=? LIMIT 1').get(targetThreadId))
     return '原主聊天仍有历史记录，请核对原回合。';
+   // 子执行者索引可能已移除，按签收至实际开始的窄时间窗查原委派。历史正文只按线程、回合读取。
+   const turns=history.prepare(`SELECT thread_id,turn_id FROM thread_turns
+    WHERE started_at BETWEEN ? AND ? OR started_at BETWEEN ? AND ?`).all(
+     receivedAt-999,startedAt,Math.floor(receivedAt/1000),Math.floor(startedAt/1000));
+   const messages=history.prepare(`SELECT item_json FROM thread_items WHERE thread_id=? AND turn_id=?
+    AND item_type IN ('userMessage','functionCallOutput') AND instr(item_json,?)>0`);
+   for(const turn of turns)for(const row of messages.iterate(turn.thread_id,turn.turn_id,marker)){
+    const item=JSON.parse(row.item_json);
+    const delegation=typeof item.output==='string'&&item.output.match(/^<codex_delegation>\s*<source_thread_id>([^<]+)<\/source_thread_id>\s*<input>([\s\S]*)<\/input>\s*<\/codex_delegation>\s*$/);
+    const text=delegation&&delegation[1]===targetThreadId?delegation[2]:item.content?.find(part=>part.type==='text')?.text;
+    if(text?.startsWith(marker+'\n'))return '原执行者仍有历史记录，请核对原回合。';
+   }
    return true;
   }catch{return '无法读取本机聊天或历史索引，请恢复原生记录核验。';}
   finally{state?.close();history?.close();}

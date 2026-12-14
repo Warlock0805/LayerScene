@@ -214,7 +214,7 @@ export function initTaskRecovery({root,editUrl,getProject,getPage,api,onBack,onT
     const row=el('article');row.className='card';
     const duration=item.startedAt?Date.now()-new Date(item.startedAt).getTime():NaN;
     row.append(el('strong',occupancyTitle(item)),el('p',(occupancyStates[item.state]??'待核对')+' · '+occupiedFor(duration)),
-     occupancyDates(item),el('p',item.reason||'占用状态待核对'),el('small','原请求 '+item.id));
+     occupancyDates(item),el('p',item.reason||'占用状态待核对'),el('small',item.requestId?'原请求 '+item.requestId:'占用编号 '+item.id));
     if(item.releaseKey)releaseReview(row,item,path,current);
     occupancyList.append(row);
    }

@@ -7,6 +7,7 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
+import {assertWorkflowPreflight,visible} from '../../test-support/workflow-preflight.js';
 
 const designThread='00000000-0000-0000-0000-000000000041',componentThread='00000000-0000-0000-0000-000000000042';
 async function fixture(t,{fresh=false,editingCapabilities=true}={}){
@@ -27,6 +28,14 @@ async function fixture(t,{fresh=false,editingCapabilities=true}={}){
 const analysis=(pageId,ref)=>({pageId,referenceIds:[ref.id],visualBasis:{mode:'uploaded',referenceId:ref.id}});
 async function delivered(f,count){for(let n=0;n<200&&f.envelopes.length<count;n++)await new Promise(r=>setTimeout(r,10));assert.equal(f.envelopes.length,count);}
 
+async function openAnalysisDraft(page,draft){
+ assertWorkflowPreflight(page,{binding:true});
+ await page.click('#workflow-preflight-binding');assert.ok(visible(page.$('#conversation-workbench')));
+ page.$('#conversation-more').open=true;
+ await page.click('#pending-draft-continue-'+draft.id);
+ assert.ok(visible(page.$('#pending-draft-prepare-'+draft.id)));
+}
+
 test('画布明确分析后可审阅组件职责并一次准备聊天和开始，返回画布保留原要求',async t=>{
  const f=await fixture(t),page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());
  await page.click('#reference-button');assert.equal(f.envelopes.length,0);
@@ -34,9 +43,10 @@ test('画布明确分析后可审阅组件职责并一次准备聊天和开始�
  await page.click('#continuous-adopt');
  const drafts=await f.call(f.base+'/pending-drafts'),draft=drafts.drafts[0];
  assert.equal(draft.role,'editing');assert.equal(f.envelopes.length,0);
+ await openAnalysisDraft(page,draft);assert.match(page.$('#conversation-selection-purpose').textContent,/组件制作/);
  await page.click('#pending-draft-review-'+draft.id);assert.equal(page.$('#reference-planning').hidden,false,'继续分析草稿回到组件清单入口');assert.equal(page.$('#planning-instruction').value,'底板边框完整，领取为普通文字');
- await page.click('#conversation-button');await page.click('#pending-draft-continue-'+draft.id);
- const button=page.$('#pending-draft-prepare-'+draft.id);assert.ok(button,'组件分析摘要提供准备聊天并开始');
+ await page.click('#pending-draft-return');await page.click('#pending-draft-continue-'+draft.id);
+ assert.ok(visible(page.$('#pending-draft-prepare-'+draft.id)),'组件分析摘要提供准备聊天并开始');assert.equal(f.envelopes.length,0);
  assert.match(page.$('#pending-draft-summary-'+draft.id).textContent,/组件分析工程.*组件制作.*底板边框完整/s);
  await page.click('#pending-draft-prepare-'+draft.id);await delivered(f,1);
  const management=f.envelopes[0],headers={Authorization:'Bearer '+management.management.token};
@@ -70,7 +80,10 @@ test('全新工程从满意图片准备并开始只初始化组件职责，可�
  const f=await fixture(t,{fresh:true}),editor=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>editor.dispose());
  await editor.click('#reference-button');editor.$('#planning-instruction').value='保留边框，文字独立';editor.$('#planning-instruction').oninput();await editor.click('#continuous-adopt');
  const draft=(await f.call(f.base+'/pending-drafts')).drafts[0],path=f.base+'/pending-drafts/'+draft.id;
- assert.equal(draft.role,'editing');await editor.click('#pending-draft-prepare-'+draft.id);
+ assert.equal(draft.role,'editing');await openAnalysisDraft(editor,draft);
+ assert.match(editor.$('#pending-draft-summary-'+draft.id).textContent,/组件制作.*保留边框，文字独立/s);
+ assert.equal(f.opened.length,0);assert.equal(f.envelopes.length,0);
+ await editor.click('#pending-draft-prepare-'+draft.id);
  const pending=await f.call(f.base+'/manual-binding'),order=JSON.parse(await readFile(join(f.root,'.connection-orders',pending.operation.id+'.json'),'utf8'));
  assert.equal(order.role,'editing');assert.equal(order.summary.preparation.summary.role,'组件制作');assert.equal(f.opened.length,1);assert.equal(f.envelopes.length,0);
  const body={projectId:f.p.id,operationId:order.id,digest:order.digest},headers={Authorization:'Bearer '+order.callbackToken};
@@ -79,19 +92,27 @@ test('全新工程从满意图片准备并开始只初始化组件职责，可�
  const bound=await f.call('/api/manual-binding/'+order.id+'/result',{...body,proof:'first-component'},headers);assert.equal(bound.httpStatus,200);assert.equal(bound.bound,true);
  const submitted=await f.call(path);assert.equal(submitted.draft.stage,'submitted');await delivered(f,1);assert.equal(f.envelopes[0].conversation.role,'editing');assert.equal(f.envelopes[0].targetThreadId,componentThread);assert.match(f.envelopes[0].text,/保留边框，文字独立/);
  const actual=f.service.current(f.p.id).referencePlanning.requests[0];assert.ok(submitted.draft.requestRefs.some(ref=>ref.namespace==='planning'&&ref.requestId===actual.requestId));assert.ok(submitted.request.requests.some(request=>request.requestId===actual.requestId));
- await editor.click('#conversation-button');await editor.click('#pending-draft-check-'+draft.id);assert.ok(editor.$('#pending-drafts-status').textContent.includes(actual.requestId),'核对按钮通过草稿记录找到实际分析请求');
+ await editor.click('#conversation-back');assert.ok(visible(editor.$('#reference-planning')));
+ await editor.click('#reference-back');editor.$('#project-more').open=true;
+ await editor.click('#conversation-button');editor.$('#conversation-more').open=true;await editor.click('#pending-draft-check-'+draft.id);assert.ok(editor.$('#pending-drafts-status').textContent.includes(actual.requestId),'核对按钮通过草稿记录找到实际分析请求');
  await f.call('/api/manual-binding/'+order.id+'/result',{...body,proof:'first-component'},headers);await f.call(path+'/prepare-start',{confirmed:true,revision:draft.revision});assert.equal(f.envelopes.length,1);
  const reopened=await new ProjectService(f.root).open(f.p.id);assert.equal(reopened.conversationBindings.codexProject.projectId,'real-project');assert.equal(reopened.conversationBindings.planning.current,null);assert.equal(reopened.conversationBindings.editing.current.threadId,componentThread);assert.deepEqual(reopened.referencePlanning.approvals,[]);
  await f.service.createPage(f.p.id,{operationId:'second-fresh',name:'商店',width:512,height:512});const next=f.service.current(f.p.id).pages[1],ref=await f.reference(next.id);
  assert.equal((await f.call(f.base+'/continuous-analysis',analysis(next.id,ref))).httpStatus,200);await delivered(f,2);assert.equal(f.envelopes[1].targetThreadId,componentThread);assert.equal(f.opened.length,1);assert.equal(f.service.conversationState(f.p.id).planning.current,null);
 });
 
-test('已有设计任务提交后新组件分析等待准备，聊天选择与提示对应当前组件职责',async t=>{
+test('已有设计任务提交后组件分析缺少文件访问核验，原地重查保留当前职责与要求',async t=>{
  const f=await fixture(t,{editingCapabilities:false});await f.bind('editing');
  let p=await f.call(f.base+'/visual-input',{pageId:f.p.pages[0].id,width:512,height:512,functions:'奖励领取',visualRequirements:'温暖木质'});
  p=await f.call(f.base+'/approve-visual',{scope:'一份视觉稿',maxCalls:1,stopCondition:'取得一稿即停',actor:'user',purpose:'validation',authorizationEvidence:'受控边界测试，不调用图片',inputDigest:p.visualDrafts.input.digest});
  const path=f.base+'/pending-drafts/previous-design';await f.call(f.base+'/pending-drafts',{id:'previous-design',role:'planning',operation:{path:'/api/visual-codex/requests',input:{text:'先前设计',context:{projectId:f.p.id,pageId:f.p.pages[0].id,inputDigest:p.visualDrafts.input.digest,approvalId:p.visualDrafts.approvals.at(-1).id}}}});
  const reviewed=await f.call(path+'/review',{confirmed:true});assert.equal((await f.call(path+'/prepare-start',{confirmed:true,revision:reviewed.draft.revision})).draft.stage,'submitted');await delivered(f,1);
  const editor=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>editor.dispose());await editor.click('#reference-button');editor.$('#planning-instruction').value='新的组件分析';editor.$('#planning-instruction').oninput();await editor.click('#continuous-adopt');
- assert.equal(editor.$('#conversation-workbench').hidden,false);assert.equal(editor.$('#conversation-chats').value,componentThread);assert.match(editor.$('#conversation-selection-purpose').textContent,/组件制作/);assert.doesNotMatch(editor.$('#conversation-binding-status').textContent,/原任务已按确认提交/);assert.equal(f.envelopes.length,1);
+ assertWorkflowPreflight(editor,{binding:false,detail:/工程文件访问.*尚未核验/});
+ await editor.click('#workflow-preflight-recheck');
+ assertWorkflowPreflight(editor,{binding:false,detail:/工程文件访问.*尚未核验/});
+ assert.equal(editor.$('#planning-instruction').value,'新的组件分析');
+ const draft=(await f.call(f.base+'/pending-drafts')).drafts.find(item=>item.operation.path===f.base+'/continuous-analysis');
+ assert.equal(draft.role,'editing');assert.equal(draft.operation.input.instructions,'新的组件分析');assert.equal(draft.requestId,undefined);
+ assert.equal(f.service.conversationState(f.p.id).editing.current.threadId,componentThread);assert.equal(f.envelopes.length,1);
 });

@@ -55,7 +55,7 @@ async function fixture(t,{controlledDelivery=false,diagnostics=false,requestFile
  return {root,service,p,base,ref,png,envelopes,get origin(){return live.origin;},get call(){return call;},callback,analyze,delivered,batchDelivered,claim,begin,confirmDiagnostic,async restart(){await stop();await start();}};
 }
 
-test('已分析工程从制作画布明确准备新增资料，冻结两件各两次与原图后只派发原制作',async t=>{
+test('已分析工程确认制作后原地核验新增资料，冻结两件各两次与原图后只派发原制作',async t=>{
  const f=await fixture(t,{diagnostics:true}),list=await f.analyze(2,'单图'),previous=f.base+'/pending-drafts/earlier-analysis';
  await f.call(f.base+'/pending-drafts',{id:'earlier-analysis',role:'editing',operation:{path:f.base+'/continuous-analysis',input:{pageId:f.p.pages[0].id,referenceIds:[f.ref.id],visualBasis:{mode:'uploaded',referenceId:f.ref.id}}}});const reviewed=(await f.call(previous+'/review',{confirmed:true})).value;assert.equal((await f.call(previous+'/prepare-start',{confirmed:true,revision:reviewed.draft.revision})).value.draft.stage,'submitted');
  const {openEditorPage}=await import('../../test-support/editor-page.js'),page=await openEditorPage({origin:f.origin,projectId:f.p.id});t.after(()=>page.dispose());
@@ -63,9 +63,9 @@ test('已分析工程从制作画布明确准备新增资料，冻结两件各�
  for(const id of ['C01','C02']){page.$('#continuous-member-budget-'+id).value='2';page.$('#continuous-member-budget-'+id).oninput();}
  await page.click('#continuous-create');
  const saved=(await f.call(f.base+'/pending-drafts')).value.drafts[0],path=f.base+'/pending-drafts/'+saved.id;assert.equal(saved.role,'editing');assert.equal(saved.operation.path,f.base+'/continuous-create');assert.equal(saved.operation.input.maxCalls,4);assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,0);
- assert.ok(page.$('#pending-draft-prepare-'+saved.id),'制作摘要提供明确准备与开始入口');
- assert.doesNotMatch(page.$('#conversation-selection-purpose').textContent,/原任务已按确认提交/,'当前制作不能借用同职责的旧分析状态');assert.doesNotMatch(page.$('#conversation-binding-status').textContent,/原任务已按确认提交/);
- await page.click('#pending-draft-prepare-'+saved.id);
+ assert.equal(saved.stage,'preparing');assert.equal(saved.requestId,undefined);
+ assert.equal(page.$('#component-generation').hidden,false);assert.equal(page.$('#conversation-workbench').hidden,true);
+ assert.match(page.$('#workflow-preflight').querySelector('p').textContent,/正在检查主聊天.*检查通过后会自动提交/);
  const preparing=(await f.call(path)).value.draft,summary=preparing.preparation.summary;assert.equal(summary.budget.maxCalls,4);assert.deepEqual(summary.budget.memberBudgets,[{componentId:'C01',maxCalls:2},{componentId:'C02',maxCalls:2}]);assert.equal(summary.budget.source.sha256,f.ref.sha256);assert.deepEqual(summary.budget.componentIds,['C01','C02']);
  const diagnostic=f.envelopes.at(-1);assert.equal(diagnostic.context.kind,'host-diagnostic');assert.equal(diagnostic.targetThreadId,componentThread);assert.ok(diagnostic.diagnostic.files.some(file=>file.path.endsWith('component-generation.md')));
  assert.equal((await f.confirmDiagnostic(diagnostic)).status,200);
@@ -73,6 +73,7 @@ test('已分析工程从制作画布明确准备新增资料，冻结两件各�
  const production=await f.delivered('component-generation'),p=(await f.call(f.base)).value;assert.equal(production.targetThreadId,componentThread);assert.equal(production.context.source.sha256,f.ref.sha256);assert.equal(p.referencePlanning.approvals.length,1);assert.equal(p.referencePlanning.approvals[0].maxCalls,4);assert.deepEqual(p.referencePlanning.approvals[0].memberBudgets,[{componentId:'C01',maxCalls:2},{componentId:'C02',maxCalls:2}]);assert.equal(p.sceneAssembly.batches.length,1);assert.deepEqual(p.sceneAssembly.batches[0].members.map(m=>m.maxCalls),[2,2]);
  const count=f.envelopes.filter(e=>e.context.kind==='component-generation').length;await f.call(path+'/prepare-start',{confirmed:true,revision:saved.revision});await f.confirmDiagnostic(diagnostic);assert.equal(f.envelopes.filter(e=>e.context.kind==='component-generation').length,count);assert.equal((await f.call(f.base)).value.referencePlanning.approvals.length,1);
  assert.equal(list.digest,saved.operation.input.listDigest);
+ await page.advanceTimers(1500);assert.match(page.$('#workflow-preflight').querySelector('p').textContent,/任务已提交/);
 });
 
 test('一次批次业务确认冻结工程职责成员文字与成果范围，重开重传复用原批准，新增影响被拒绝',async t=>{

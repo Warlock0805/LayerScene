@@ -8,7 +8,7 @@ export async function openComponentPanel({origin,token,project,onStatus}){
  vm.runInContext((await(await fetch(origin+'/disclosure-state.js')).text()).replace(/export function /g,'function '),context);
  vm.runInContext((await(await fetch(origin+'/page-state.js')).text()).replace(/export function /g,'function ').replace(/export const /g,'const '),context);
  const recovery=await(await fetch(origin+'/task-recovery.js')).text();
- vm.runInContext(recovery.replace(/^export (const|function) /gm,'$1 '),context);
+ vm.runInContext(recovery.replace(/^import .*;\r?\n/gm,'').replace(/^export (const|function) /gm,'$1 '),context);
  const source=await(await fetch(origin+'/component-generation.js')).text();vm.runInContext(source.replace(/^import .*;\r?\n/gm,'').replace('export function initComponentGeneration','function initComponentGeneration')+'\nglobalThis.init=initComponentGeneration;',context);
  const api=async(path,body)=>{const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)}),v=await r.json();if(!r.ok)throw new Error(v.error);return v;};
  const panel=context.init({root,getProject:()=>current,acceptProject:p=>{current=p;},api,onBack:()=>{back=true;}});await panel.open();

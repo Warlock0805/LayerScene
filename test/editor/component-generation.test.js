@@ -464,7 +464,7 @@ test('统一制作入口串联原批准、真实工作流审核入库、布局�
  const f=await generationFixture(t,1,'透明PNG',false,false,{observed:true}),envelopes=[];
  const server=createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控外部队列',async submit(e){envelopes.push(e);return {};}}}});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
  const origin=`http://127.0.0.1:${server.address().port}`,html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];assert.match(html,/id="generation-button"/);
- const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;t.after(()=>page.dispose());await page.click('#generation-button');
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;t.after(()=>page.dispose());$('#project-more').open=true;await page.click('#generation-button');
  $('#continuous-coverage').value='full';$('#continuous-coverage').onchange();$('#continuous-text-dependency-0').value='C01';$('#continuous-text-dependency-0').onchange();
  await Promise.all([page.click('#continuous-create'),page.click('#continuous-create')]);await new Promise(r=>setImmediate(r));assert.equal(envelopes.length,1);
  const e=envelopes[0];assert.equal(e.context.kind,'component-generation');assert.equal(e.context.approval.maxCalls,1);
@@ -483,11 +483,11 @@ test('统一制作入口串联原批准、真实工作流审核入库、布局�
  await call('/assembly-plan',{batchId:b.id,sourceReferenceId:b.source.id,sourceSha256:b.source.sha256,evidence:'受控核对合格底板与独立文字的完整布局',images:[{componentId:'C01',instanceId:binding.instanceId,versionId:binding.versionId,referenceBBox:[0,0,160,96],placement:{x:20,y:30,width:400,height:240},z:0,placeExisting:true,evidence:'底板显示框与独立文案分离'}],texts:[{textRef:b.texts[0].textRef,placement:{x:80,y:100,width:140,height:30},z:1,createNew:true,style:{fontFamily:'sans-serif',fontSize:24,color:'#ffffff',textAlign:'center',fontWeight:400,lineHeight:1.2},evidence:'领取保持普通文字'}]});
  await page.poll();await page.click('#assembly-apply');assert.match($('#assembly-notice').textContent,/布局已应用/);
  $('#assembly-review-evidence').value='受控全屏对照：主体比例、层级、领取普通文字归属均通过';await page.click('#assembly-pass');assert.match($('#assembly-summary').textContent,/整屏布局合格/);
- await page.click('#generation-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement?.id,'generation-button');
+ await page.click('#generation-back');assert.equal($('#workflow-panel').hidden,true);assert.equal($('#project-more').open,false);assert.equal(page.document.activeElement?.id,'project-more-toggle');
  await page.click('#save-button');const reopened=await call('/open',{});assert.equal(reopened.pages[0].instances.length,2);assert.equal(reopened.pages[0].instances.find(n=>n.type==='text').content,'领取');
  assert.equal((await call(`/assembly-state/${b.id}`)).status,'complete');assert.deepEqual(Buffer.from(await(await fetch(origin+`/api/projects/${f.p.id}/assets/${binding.versionId}`,{headers:{'X-LayerScene-Token':token}})).arrayBuffer()),f.png);
  const completedRequests=envelopes.map(e=>e.requestId);assert.equal(envelopes.filter(e=>e.context.kind==='component-generation').length,1);
- await page.click('#generation-button');await page.poll();assert.match($('#assembly-summary').textContent,/整屏布局合格/);assert.deepEqual(envelopes.map(e=>e.requestId),completedRequests);
+ $('#project-more').open=true;await page.click('#generation-button');await page.poll();assert.match($('#assembly-summary').textContent,/整屏布局合格/);assert.deepEqual(envelopes.map(e=>e.requestId),completedRequests);
  const disk=await readFile(join(f.root,f.p.id,'project.json'),'utf8');assert.equal(disk.includes(e.callback.token),false);assert.deepEqual(envelopes.map(e=>e.requestId),completedRequests);
 });
 import { deflateSync } from 'node:zlib';

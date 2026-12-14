@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {createEditorServer} from '../../src/editor/server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {taoyuanFixture} from '../../test-support/taoyuan-fixture.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -189,11 +190,9 @@ test('实物原确认契约带回 C01 的依据图和观察框，边界修订只
 });
 
 test('桃园乱斗已采用图版恢复四个真实组件框和普通文字与动态值',{skip:!evidenceRoot},async t=>{
- const f=await setup(t),root=join(evidenceRoot,'.scratch','codex-workflow-redesign','acceptance','taoyuan-20261202');
- const sample=JSON.parse(await readFile(join(root,'sample.json'),'utf8'));
+ const f=await setup(t),{root,sample,project}=await taoyuanFixture(evidenceRoot,f.root);
  const observed=JSON.parse(await readFile(join(root,'现版实测.json'),'utf8'));
  const sourceSample=sample.pages.find(page=>page.name==='9-官职');
- const project=join(sample.sourceProject,'project.json');
  const list=join(root,'现有视觉稿','9-官职(组件列表).md'),source=join(root,sourceSample.art.copy);
  const sourceHashes=await Promise.all([project,list,source].map(path=>readFile(path).then(sha)));
  const batch=await f.call('/api/batch-workbench',{operationId:randomUUID(),files:[{filePath:join(root,sourceSample.original.copy)}],
@@ -240,6 +239,11 @@ test('桃园乱斗已采用图版恢复四个真实组件框和普通文字与�
  assert.ok(snapshot.layout.layers.every(layer=>layer.type==='text'&&layer.purpose));
  await page.click('#batch-observation-box-C02');
  assert.equal(page.document.activeElement.id,'batch-observation-select-C02');
- assert.deepEqual(page.$('#batch-observation-ordinary').children.map(item=>item.textContent),['视频领取（固定）','100（可变）']);
+ const labels=page.$('#batch-observation-ordinary').children.map(item=>item.textContent);
+ assert.equal(labels.length,2);
+ for(const [index,label] of ['视频领取（普通文字）','100（动态值）'].entries()){
+  const {purpose,referenceBBox,evidence}=ordinaryTexts[index];
+  for(const detail of [label,purpose,referenceBBox.join('、'),evidence])assert.ok(labels[index].includes(detail),labels[index]);
+ }
  assert.deepEqual(await Promise.all([project,list,source].map(path=>readFile(path).then(sha))),sourceHashes);
 });

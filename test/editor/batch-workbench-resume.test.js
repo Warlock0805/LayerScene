@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {createEditorServer} from '../../src/editor/server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {taoyuanFixture} from '../../test-support/taoyuan-fixture.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -155,8 +156,7 @@ test('工作台可登记候选、采用该字节版本、打开组件分析并�
 const evidenceRoot=process.env.LAYERSCENE_RESUME_EVIDENCE_ROOT;
 test('实物接续桃园乱斗的采用稿和待审变体，以及原 skill 确认的五列清单', {skip:!evidenceRoot},async t=>{
  const f=await setup(t,{componentProductionSkillDirectory:process.env.LAYERSCENE_COMPONENT_SKILL});
- const taoyuan=join(evidenceRoot,'.scratch','codex-workflow-redesign','acceptance','taoyuan-20261202');
- const sample=JSON.parse(await readFile(join(taoyuan,'sample.json'),'utf8')),originalProject=join(sample.sourceProject,'project.json');
+ const {root:taoyuan,sample,project:originalProject}=await taoyuanFixture(evidenceRoot,f.root);
  const production=join(evidenceRoot,'.scratch','codex-chat-and-canvas','evidence','10-component-source');
  const restyle=join(evidenceRoot,'.scratch','codex-chat-and-canvas','evidence','04-restyle-source');
  const listPath=join(production,'settings-confirm(组件列表).md'),outputDirectory=join(production,'settings-confirm切图');

@@ -12,3 +12,5 @@ playwright-report/
 *.pem
 *.key
 *.pfx
+/.scratch/open-tasks-20261110/p12-fixture/data/*/.portable/history/*/generation/*/.ui-assets-preflight-*/
+/.scratch/open-tasks-20261110/p12-fixture/data/*/.portable/history/*/generation/*/workflow/stages/C01/*/temp/*.audit-preview/

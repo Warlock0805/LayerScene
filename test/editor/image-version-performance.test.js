@@ -700,6 +700,8 @@ async function followBranch(browser,f,version,branches,t){
  await f.ok(f.path(f.referenceId)+'/adopt',{});
  await browser.wait('采用标记',`document.querySelector('${adopted}')?.innerText.includes('已采用')`);
  await browser.call('Emulation.setDeviceMetricsOverride',{width:420,height:900,deviceScaleFactor:1,mobile:false});
+ // 窗口尺寸先更新，媒体查询的 change 事件随后收起遮挡工具栏的界面列表。
+ await browser.wait('窄窗界面列表已收起','innerWidth===420&&innerHeight===900&&document.querySelector("#canvas-page-list").hidden');
  await press(browser,'#image-version-locate-original');
  await browser.image(main+' img',f.path(f.nodeId,version)+'/thumbnail');
  assertPixels(await browser.within(samplePixels,main+' img'),320,180);

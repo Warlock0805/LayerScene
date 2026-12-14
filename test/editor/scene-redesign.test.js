@@ -251,6 +251,27 @@ test('真实编辑器入口冻结当前页，范围表单改变使确认失效�
  assert.equal(f.visual.state(f.p.id).attempts.length,1);
 });
 
+test('切换同一原页的已确认方案和待审草稿并重新进入时，提示与当前方案的确认记录一致',async t=>{
+ const f=await fixture(t),confirmed=await approved(f);
+ await f.redesign.activate(f.p.id,{redesignId:confirmed.id,version:'source'});
+ const pending=await f.redesign.propose(f.p.id,{...proposal,pageId:confirmed.sourcePage.id,operationId:'redesign-2',requirements:'保留内容，探索竖排卡片'});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(){throw new Error('查看方案不得派发');}}}}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const page=await openEditorPage({origin,projectId:f.p.id}),{$}=page;
+ await openCreationMode(page,'scene-redesign');
+ const select=$('#redesign-version');
+ async function choose(id){select.value=id;await select.onchange();await page.idle();}
+ function check(version,pattern){
+  assert.equal(select.value,version.id);assert.equal($('#visual-requirements').value,version.requirements);
+  assert.equal($('#redesign-approve').disabled,!!version.approval);assert.match($('#redesign-status').textContent,pattern);
+ }
+ check(pending,/已冻结.*确认/);
+ await choose(confirmed.id);check(confirmed,/已确认重新设计探索范围/);
+ await page.click('#visual-back');await openCreationMode(page,'scene-redesign');check(confirmed,/已确认重新设计探索范围/);
+ await choose(pending.id);check(pending,/已冻结.*确认/);
+ assert.equal(f.service.current(f.p.id).visualDrafts.approvals.length,1);
+});
+
 test('受控HTTP返回未知或失败保留原请求和已用额度，预算耗尽不派发新调用，面板显示可恢复状态',async t=>{
  const f=await fixture(t),v=await approved(f),sent=[];const {server}=await startTestServer(()=>createEditorServer({root:f.root,service:f.service,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{name:'受控队列',async submit(e){sent.push(e);return {};}}}}));
  t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
@@ -329,6 +350,7 @@ test('重新设计使用同一创作模式和完整设置，切换只填草稿�
  await page.click('#visual-back');assert.equal($('#workflow-panel').hidden,true);assert.equal(page.document.activeElement.id,'project-more-toggle');
  const reopened=await openEditorPage({origin,projectId:f.p.id});await reopened.click('#visual-button');
  reopened.$('#visual-creation-mode').value='scene-redesign';await reopened.$('#visual-creation-mode').onchange();await reopened.idle();
+ assert.match(reopened.$('#redesign-status').textContent,/视觉稿内容与新布局已确认/);
  assert.match(reopened.$('#redesign-content').children.map(n=>n.textContent).join(' '),/领取底板.*领取.*100/);assert.equal(sent.length,1);
 });
 

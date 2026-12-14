@@ -142,6 +142,32 @@ test('预览后新增实例不进入冻结范围；缺失原图逐项失败，�
  await assert.rejects(service.applyVersionSync(id,{...input,operationId:'malformed',targets:[null]}),error=>error.status===400);
 });
 
+for(const action of ['preview-version-sync','apply-version-sync'])test(action+' 版本核验期间可撤销新增页面，返回后按当前目标提交',async t=>{
+ const f=await fixture(t),{service,id}=f;
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:f.root,service}));
+ t.after(()=>new Promise(r=>{server.closeAllConnections();server.close(r);}));
+ const html=await(await fetch(origin)).text(),token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ const post=async(action,body,auth=token)=>{const response=await fetch(`${origin}/api/projects/${id}/${action}`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':auth},body:JSON.stringify(body)});return {status:response.status,body:await response.json()};};
+ const preview=(await post('preview-version-sync',versions(f))).body;
+ const input=action==='preview-version-sync'?versions(f):{operationId:'late-sync',previewId:preview.id,targets:[f.instances[0]]};
+ const created=await post('pages',{operationId:'temp-page',name:'临时页',width:512,height:512});
+ assert.equal(created.body.pages.length,3);
+ const entered=Promise.withResolvers(),release=Promise.withResolvers();
+ service.reuseAdapter=async request=>{entered.resolve();await release.promise;return f.reuseAdapter(request);};
+ const pending=post(action,input);
+ await entered.promise;
+ const undo=post('undo',{});
+ let timer;
+ try{
+  const result=await Promise.race([undo,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('撤销被只读核验阻塞')),5000);})]);
+  assert.equal(result.body.pages.length,2);
+ }finally{clearTimeout(timer);release.resolve();await Promise.allSettled([pending,undo]);}
+ const result=await pending;
+ assert.equal(result.status,200,result.body.error);
+ if(action==='preview-version-sync')assert.deepEqual(result.body.targets.map(({pageId,instanceId})=>({pageId,instanceId})),f.instances);
+ else assert.equal(result.body.result.items[0].status,'success');
+});
+
 test('合格来源读取等待期间仅撤销其他实例仍同步当前工程，目标改后撤销则逐项冲突',async t=>{
  for(const changedTarget of [false,true]){
   const f=await fixture(t),{service,id}=f,preview=await service.previewVersionSync(id,versions(f));

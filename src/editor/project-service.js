@@ -17,9 +17,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { join, relative } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { placeVersion, placeImportedVersion } from './version-reuse.js';
+import { prepareVersionPlacement, prepareImportedPlacement } from './version-reuse.js';
 import { backupProject, importProject, recoveryStatus, archivedQualification } from './portable-project.js';
-import { previewVersionSync, applyVersionSync } from './version-sync.js';
+import { prepareVersionSyncPreview, prepareVersionSync } from './version-sync.js';
 import { pngSize } from './png.js';
 import { EditHistory } from './edit-history.js';
 import { batchImageLayerVersions, cancelledBatchVisualApproval, directionReplacementFor, visualCanvasFit, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
@@ -189,10 +189,19 @@ export class ProjectService {
   targetEpoch(id, instanceId) { return this.targetEpochs.get(`${id}:${instanceId}`) ?? 0; }
   bumpTargets(id, instanceIds) { for (const instanceId of new Set(instanceIds)) { this.targetEpochs.set(`${id}:${instanceId}`, this.targetEpoch(id, instanceId) + 1);const p=this.projects.get(id);if(p)(p.targetVersions??={})[instanceId]=(p.targetVersions[instanceId]??0)+1; } }
   directory(id) { return join(this.root, checkedId(id)); }
-  placeImportedVersion(id,input) { return this.candidateOperation(id,()=>placeImportedVersion(this,id,input)); }
-  placeVersion(id,input) { return this.candidateOperation(id,()=>placeVersion(this,id,input)); }
-  previewVersionSync(id,input) { return this.candidateOperation(id,()=>previewVersionSync(this,id,input)); }
-  applyVersionSync(id,input) { return this.candidateOperation(id,()=>applyVersionSync(this,id,input)); }
+  // 保留同工程版本操作的提交顺序。读取原图和审核档案期间，撤销与删除仍可取得工程写锁。
+  versionOperation(id,input,prepare) {
+    const submitted=copy(input);
+    return this.candidateOperation('version:'+id,async()=>{
+      const {read,commit}=await this.candidateOperation(id,()=>prepare(this,id,submitted));
+      const evidence=await read();
+      return this.candidateOperation(id,()=>commit(evidence));
+    });
+  }
+  placeImportedVersion(id,input) { return this.versionOperation(id,input,prepareImportedPlacement); }
+  placeVersion(id,input) { return this.versionOperation(id,input,prepareVersionPlacement); }
+  previewVersionSync(id,input) { return this.versionOperation(id,input,prepareVersionSyncPreview); }
+  applyVersionSync(id,input) { return this.versionOperation(id,input,prepareVersionSync); }
   createPage(id,input) { return this.candidateOperation(id,async()=>{
     const p=this.current(id),operations=p.pageOperations??=[];
     if(typeof input.operationId!=='string'||! /^[\w-]{1,100}$/.test(input.operationId))throw new ProjectError('需要稳定的操作标识');

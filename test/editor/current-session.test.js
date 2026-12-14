@@ -4989,6 +4989,42 @@ test('九图派发首项后服务中断，核对在途回执后其余图项须�
  assert.equal(wakes.length,4);
 });
 
+test('九图等待名额时保护尚未派发的界面，停止后可继续重做删除',async t=>{
+ const {f,base,path,review,wait,prepare,target}=await ninePageBatch(t);
+ const {source:{pageId},requestId}=review.members.at(-1);
+ const remove=async operationId=>f.call(base+'/delete-page',{pageId,operationId,revision:(await f.call(base)).revision});
+ assert.equal((await remove('before-queue')).httpStatus,200);
+ assert.equal((await f.call(base+'/undo',{})).httpStatus,200);
+ await occupyImageSlots(f);
+ await prepare();
+ await wait(async()=>(await f.call(path+'/management')).reviews[0].reason?.includes('共享执行名额'),'等待本地排队');
+ const ui=await openEditorPage({origin:f.origin,projectId:f.project.id});
+ t.after(()=>ui.dispose());
+ if(!ui.$('#project-onboarding').hidden)await ui.click('#project-onboarding-later');
+ await ui.click('#batch-delete-pages');
+ const selected=ui.$('#batch-delete-item-'+pageId);
+ selected.checked=true;selected.onchange();
+ await ui.click('#batch-delete-preview');
+ assert.equal(ui.$('#batch-delete-apply').disabled,true);
+ const locate=ui.$('#batch-delete-impact').querySelector('button');
+ assert.match(locate?.textContent??'',/查看原任务/);
+ await ui.click('#'+locate.id);
+ assert.equal(ui.$('#batch-delete-dialog').hidden,true);
+ assert.match(ui.$('#task-progress-'+requestId)?.textContent??'',/本地排队.*共享执行名额已满/);
+ assert.equal(ui.document.activeElement.id,'task-progress-'+requestId);
+ await ui.click('#task-recovery-back');
+ for(const action of [()=>remove('after-queue'),()=>f.call(base+'/redo',{})]){
+  const result=await action();
+  assert.equal(result.httpStatus,409,result.error);
+  assert.ok(result.error.includes(requestId),result.error);
+  assert.ok((await f.call(base)).pages.some(page=>page.id===pageId));
+ }
+ assert.equal((await f.call(path+'/cancel',{...target,confirmed:true})).httpStatus,200);
+ const removed=await f.call(base+'/redo',{});
+ assert.equal(removed.httpStatus,200,removed.error);
+ assert.ok(!removed.pages.some(page=>page.id===pageId));
+});
+
 test('九图等待名额期间服务中断，重开后明确恢复、暂停与停止均保留原请求',async t=>{
  const {f,base,path,review,wakes,wait,prepare,target,claim}=await ninePageBatch(t);
  const {releaseFirst}=await occupyImageSlots(f);

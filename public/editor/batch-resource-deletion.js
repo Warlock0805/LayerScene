@@ -7,14 +7,14 @@ function deletionElement(tag,text,id){
  return node;
 }
 
-export function createBatchResourceDeletion({api,getProject,onSaved}){
+export function createBatchResourceDeletion({api,getProject,onSaved,onTask}){
  const el=deletionElement;
  const overlay=el('div',null,'batch-delete-dialog'),dialog=el('section'),title=el('h2',null,'batch-delete-title'),summary=el('p',null,'batch-delete-summary'),tools=el('div'),all=el('button','全选','batch-delete-all'),clear=el('button','清空选择','batch-delete-clear'),count=el('p',null,'batch-delete-count'),list=el('div',null,'batch-delete-items'),impact=el('div',null,'batch-delete-impact'),error=el('p',null,'batch-delete-error'),cancel=el('button','取消','batch-delete-cancel'),back=el('button','重新选择','batch-delete-back'),preview=el('button','核对删除范围','batch-delete-preview'),apply=el('button',null,'batch-delete-apply');
  overlay.className='resource-purge-overlay';dialog.className='card';overlay.hidden=true;overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-labelledby',title.id);error.setAttribute('role','alert');count.setAttribute('aria-live','polite');tools.className='batch-delete-actions';tools.append(all,clear);dialog.append(title,summary,tools,count,list,impact,error,cancel,back,preview,apply);overlay.append(dialog);document.body.append(overlay);
  let active=null,working=false,returnFocus=null;
  const sortLabel=el('label','排序方式'),sort=el('select',null,'batch-delete-sort');sortLabel.append(sort);summary.after(sortLabel);
  const sortKey=own=>`layerscene-batch-delete-sort-${own.projectId}-${own.kind}-${own.mode}`;
- const controls=()=>[sort,...list.querySelectorAll('input'),all,clear,...impact.querySelectorAll('a'),cancel,back,preview,apply];
+ const controls=()=>[sort,...list.querySelectorAll('input'),all,clear,...impact.querySelectorAll('a'),...impact.querySelectorAll('button'),cancel,back,preview,apply];
  function renderItems(){
   list.replaceChildren();for(const item of orderedPages({pages:active.items},active.sortMode)){
    const label=el('label'),input=el('input');input.type='checkbox';input.id='batch-delete-item-'+item.id;input.value=item.id;
@@ -61,6 +61,11 @@ export function createBatchResourceDeletion({api,getProject,onSaved}){
    for(const message of [...result.blockers,...result.warnings])impact.append(el('p',message));
    for(const {name,resourceId,taskTarget} of result.members??[]){
     if(!taskTarget)continue;
+    if(taskTarget.requestId){
+     const view=el('button',name+' · 查看原任务','batch-delete-task-'+resourceId);
+     view.onclick=()=>{close();return onTask(taskTarget.requestId);};
+     impact.append(view);continue;
+    }
     const url=new URL('/',location.href);
     url.search=new URLSearchParams({canvas:crypto.randomUUID(),projectId:own.projectId,pageId:resourceId,view:'versions',...taskTarget});
     const label=taskTarget.imageEdit?'查看原任务':taskTarget.componentSource?'查看组件制作':'定位关联图版';

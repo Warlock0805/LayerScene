@@ -6,15 +6,23 @@ const copy=value=>structuredClone(value);
 const state=p=>p.versionSync??={previews:[],operations:[]};
 const key=value=>`${value.pageId}:${value.instanceId}`;
 
-export async function previewVersionSync(service,id,input) {
+async function checkPair(service,id,{componentId,source,target}){
+ await checkedQualifiedVersion(service,id,componentId,source.id);
+ await checkedQualifiedVersion(service,id,componentId,target.id);
+}
+
+export function prepareVersionSyncPreview(service,id,input) {
  if(!input||typeof input.componentId!=='string'||typeof input.sourceVersionId!=='string'||typeof input.targetVersionId!=='string'||input.sourceVersionId===input.targetVersionId)throw service.editError('请选择同一组件的不同源版本与目标版本');
  const source=copy(qualifiedVersion(service,id,input.componentId,input.sourceVersionId).version),target=copy(qualifiedVersion(service,id,input.componentId,input.targetVersionId).version);
- await checkedQualifiedVersion(service,id,input.componentId,input.sourceVersionId);
- await checkedQualifiedVersion(service,id,input.componentId,input.targetVersionId);
+ const pair={componentId:input.componentId,source,target};
+ return {read:()=>checkPair(service,id,pair),commit:()=>savePreview(service,id,pair)};
+}
+
+async function savePreview(service,id,{componentId,source,target}) {
  const p=service.current(id);
  for(const version of [source,target])if(!isDeepStrictEqual(p.versions.find(v=>v.id===version.id),version))throw service.editError('版本来源已变化，请重新预览',409);
- const component=p.components.find(c=>c.id===input.componentId);
- const targets=p.pages.flatMap(page=>page.instances.filter(i=>i.type==='image'&&i.componentId===input.componentId&&i.versionId===source.id).map(instance=>({pageId:page.id,pageName:page.name,instanceId:instance.id,instanceName:instance.name,layerNumber:page.instances.indexOf(instance)+1,targetVersion:service.targetVersion(id,instance)})));
+ const component=p.components.find(c=>c.id===componentId);
+ const targets=p.pages.flatMap(page=>page.instances.filter(i=>i.type==='image'&&i.componentId===componentId&&i.versionId===source.id).map(instance=>({pageId:page.id,pageName:page.name,instanceId:instance.id,instanceName:instance.name,layerNumber:page.instances.indexOf(instance)+1,targetVersion:service.targetVersion(id,instance)})));
  const preview={id:randomUUID(),componentId:component.id,componentName:component.name,source,target,targets,createdAt:new Date().toISOString()};
  state(p).previews.push(preview);p.revision++;await service.save(id);return copy(preview);
 }
@@ -28,18 +36,23 @@ function operation(service,id,input) {
  return {p,s,preview};
 }
 
-export async function applyVersionSync(service,id,input) {
+export function prepareVersionSync(service,id,input) {
  if(!input||typeof input.operationId!=='string'||!/^[\w-]{1,100}$/.test(input.operationId))throw service.editError('同步需要稳定的操作标识');
- let current=operation(service,id,input);
+ const initial=operation(service,id,input);
+ const frozen=copy(initial.preview);
+ return {
+  async read(){
+   if(initial.prior)return;
+   try{await checkPair(service,id,frozen);}catch(error){return error.message;}
+  },
+  commit:failure=>applyVersionSync(service,id,input,frozen,failure)
+ };
+}
+
+async function applyVersionSync(service,id,input,frozen,failure) {
+ const current=operation(service,id,input);
  if(current.prior){await service.save(id);return {project:copy(service.current(id)),result:copy(current.prior.result)};}
- let failure;
- try {
-  await checkedQualifiedVersion(service,id,current.preview.componentId,current.preview.source.id);
-  await checkedQualifiedVersion(service,id,current.preview.componentId,current.preview.target.id);
- }catch(error){failure=error.message;}
- // 原图与审核读取期间可能发生撤销、恢复或重开，始终核对当前工程。
- current=operation(service,id,input);
- if(current.prior){await service.save(id);return {project:copy(service.current(id)),result:copy(current.prior.result)};}
+ if(!isDeepStrictEqual(current.preview,frozen))throw service.editError('同步范围已变化，请重新预览',409);
  const {p,s,preview}=current;
  if([preview.source,preview.target].some(v=>!isDeepStrictEqual(p.versions.find(n=>n.id===v.id),v)))failure='源版本或目标版本来源已变化，请重新预览';
  const updates=[],items=input.targets.map(selected=>{

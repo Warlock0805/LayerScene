@@ -9,7 +9,7 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {DatabaseSync} from 'node:sqlite';
 import {createLocalCodexIdentity} from '../../src/editor/local-codex-identity.js';
 import {execFile,spawn} from 'node:child_process';
-import {once} from 'node:events';
+import {EventEmitter,once} from 'node:events';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
@@ -2634,7 +2634,7 @@ test('主聊天签收后用本聊天唯一执行者占用宿主剩余名额，�
 });
 
 async function directComponentFixture(t,{componentCount=1,direct=true,fromDialogue=false,withQualifiedReuse=false,duringQueueSave}={}){
- const ordinary=[],wakes=[];
+ const ordinary=[],wakes=[],deliveries=new EventEmitter();
  const projectFixture=withQualifiedReuse?await formalStyleFixture(t):undefined;
  const subscription=fromDialogue?controlledSubscription({responses:()=>{
   const type='response.completed',response={id:'resp_component_plan',status:'completed',output:[{type:'message',role:'assistant',
@@ -2643,8 +2643,8 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
   return new Response(`event: ${type}\ndata: ${JSON.stringify({type,response})}\n\n`,{headers:{'content-type':'text/event-stream'}});
  }}):undefined;
  const f=await nativeFixture(t,{projectFixture,subscriptionOptions:subscription?.options,codex:{...verifiedBusinessHost,executionScheduling:false,transport:{
-  async submit(envelope){ordinary.push(envelope);return {accepted:true};},
-  async wake(notice){wakes.push(notice);return {accepted:true};},
+  async submit(envelope){ordinary.push(envelope);if(!direct)deliveries.emit(envelope.requestId);return {accepted:true};},
+  async wake(notice){wakes.push(notice);if(direct)deliveries.emit(notice.currentSessionClaim.requestId);return {accepted:true};},
  }}});
  const {id:projectId,pages:[{id:originalPageId}]}=f.project,base='/api/projects/'+projectId;
  const target=withQualifiedReuse?await f.call(base+'/pages',{operationId:'add-reuse-target',name:'确认底板目标界面',width:256,height:256}):null;
@@ -2730,12 +2730,20 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
   const binding=await editor.call('/api/component-codex/binding');
   return editor.call('/api/component-codex/requests/'+requestId,undefined,{'X-LayerScene-Session':binding.sessionToken});
  };
- for(let n=0;n<100;n++){
-  if((direct?wakes.some(w=>w.currentSessionClaim.requestId===requestId):ordinary.some(e=>e.requestId===requestId))&&(await request()).status==='queued')break;
-  await new Promise(resolve=>setTimeout(resolve,10));
+ // 交接可能早于创建响应。只等待目标请求，查询接口会等候排队快照写入。
+ const delivered=direct?wakes.some(w=>w.currentSessionClaim.requestId===requestId):ordinary.some(e=>e.requestId===requestId);
+ const signal=AbortSignal.timeout(15000);
+ if(!delivered)await once(deliveries,requestId,{signal});
+ let queued=await request();
+ while(queued.status==='submitting'&&!signal.aborted){
+  await new Promise(resolve=>setTimeout(resolve,20));
+  queued=await request();
  }
- const notice=wakes.find(w=>w.currentSessionClaim.requestId===requestId);
+ if(duringQueueSave)assert.ok(queueSaveCheck,'核对原组件排队快照写入期间的领取限制');
  await queueSaveCheck;
+ assert.equal(queued.requestId,requestId);
+ assert.equal(queued.status,'queued',queued.error);
+ const notice=wakes.find(w=>w.currentSessionClaim.requestId===requestId);
  if(direct)assert.ok(notice,'原组件收到直接通知');
  const claim=async(editor=f)=>{
   const {url,sessionToken,...selector}=notice.currentSessionClaim;
@@ -3297,7 +3305,7 @@ for(const order of ['exit-first','claim-first'])test('生图交接退出和图�
  assert.equal(f.wakes.length,1);
 });
 
-test('图片许可后的异常回写保留已用账本，重开后仅接收迟到的原图',async t=>{
+test('图片许可后的异常回写保留待核对额度，重开后仅接收迟到的原图',async t=>{
  const f=await directVisualFixture(t,'visual-image-tool-unknown'),grant=await f.claim(),envelope=await f.readHandoff(grant),c=envelope.context;
  await f.acknowledge(grant);await f.progress(envelope,directVisualReserve);await f.progress(envelope,directVisualStart);
  const uncertain={operation:'image-call-unconfirmed',attemptId:c.attemptId,requestDigest:c.requestDigest,executorId:directVisualReserve.executorId};
@@ -3311,7 +3319,10 @@ test('图片许可后的异常回写保留已用账本，重开后仅接收迟�
  await f.close();const cold=await f.reopen();
  const status=await cold.call(f.base+'/visual-request-status?pageId='+c.pageId+'&requestId='+f.requestId);
  assert.match(status.original.message,/已取得生图许可.*未返回/);assert.equal(status.original.retryUnstarted,undefined);
- const recovery=await cold.call(f.base+'/task-recovery');assert.equal(recovery.tasks.find(task=>task.requestId===f.requestId).budget.usedCalls,1);
+ const originalTask=async()=>(await cold.call(f.base+'/task-recovery')).tasks.find(task=>task.requestId===f.requestId);
+ const pending=await originalTask();
+ assert.equal(pending.usedCalls,1,'原许可占用一次预算');
+ assert.deepEqual(pending.budget,{maxCalls:1,usedCalls:0,reservedCalls:0,unknownCalls:1,remainingCalls:0});
  assert.notEqual((await f.progress(envelope,claim,cold)).application?.dispatchGranted,true);
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),raw=JSON.stringify({image:png.toString('base64')});
  await writeFile(c.storage.rawResultPath,raw);
@@ -3321,6 +3332,10 @@ test('图片许可后的异常回写保留已用账本，重开后仅接收迟�
  const late=await cold.call(new URL(envelope.callback.url).pathname,{requestId:f.requestId,targetThreadId:currentThread,status:'completed',
   response:'同一次返回已补齐',source:{host:'local',interface:'controlled',responseId:'late-image'},result},{Authorization:'Bearer '+envelope.callback.token});
  assert.equal(late.status,'completed',late.error);assert.equal((await cold.call(f.base)).visualDrafts.candidates.length,1);
+ const confirmed=await originalTask();
+ assert.equal(confirmed.budget.usedCalls,1);
+ assert.equal(confirmed.budget.unknownCalls,0);
+ assert.equal(confirmed.budget.remainingCalls,0);
  assert.equal(f.wakes.length,1);
 });
 

@@ -118,8 +118,119 @@ export function initTaskRecovery({root,editUrl,getProject,getPage,api,onBack,onT
  scope.append(option('page','当前界面'),option('project','整个工程'),nodeScope,option('batch','指定批次'));
  scope.value='page';
  scope.onchange=batchSelect.onchange=()=>{if(records&&active(session,recordsProjectId))render(records,recordsProjectId);};
+ // 共享名额覆盖所有工程，只有打开详情时才核对执行者。
+ const occupancy=el('section',null,'task-occupancy');
+ const occupancyToggle=button('共享生图名额','task-occupancy-toggle',toggleOccupancy);
+ const occupancyStatus=el('p',null,'task-occupancy-status'),occupancyList=el('div');
+ const reload=button('刷新名额','task-occupancy-reload',()=>Promise.all([loadOccupancy(),refresh()]));
+ occupancyStatus.setAttribute('role','status');
+ occupancyToggle.setAttribute('aria-controls',occupancy.id);
+ occupancy.append(occupancyStatus,reload,occupancyList);
+ let occupancyVersion=0,releasePending,cancelReview;
+ function closeOccupancy(){
+  occupancyVersion++;cancelReview=null;
+  occupancy.hidden=true;occupancyList.replaceChildren();
+  occupancyToggle.setAttribute('aria-expanded','false');
+ }
+ closeOccupancy();
+ function toggleOccupancy(){
+  if(!occupancy.hidden)return closeOccupancy();
+  occupancy.hidden=false;occupancyToggle.setAttribute('aria-expanded','true');
+  return loadOccupancy();
+ }
+ const occupancyStates={unknown:'待核对',running:'执行中',reserved_or_unknown:'已预留，等待核对'};
+ function occupancyTime(value){
+  return value&&Number.isFinite(new Date(value).getTime())?new Date(value).toLocaleString('zh-CN'):'时间待核对';
+ }
+ function occupancyDates(item){
+  const times=['开始于 '+occupancyTime(item.startedAt)];
+  if(item.expiresAt)times.push('超时于 '+occupancyTime(item.expiresAt));
+  if(item.releasedAt)times.push('解除于 '+occupancyTime(item.releasedAt));
+  return el('small',times.join(' · '));
+ }
+ function occupiedFor(durationMs){
+  const minutes=Math.floor(durationMs/60000);
+  if(!Number.isFinite(minutes)||minutes<0)return '开始时间待核对';
+  if(minutes<1)return '占用不足 1 分钟';
+  if(minutes<60)return `已占用 ${minutes} 分钟`;
+  const hours=Math.floor(minutes/60);
+  return hours<24?`已占用 ${hours} 小时 ${minutes%60} 分钟`:`已占用 ${Math.floor(hours/24)} 天 ${hours%24} 小时`;
+ }
+ function occupancyTitle(item){
+  return `${item.projectName||'工程待核对'} · ${item.pageName||'界面待核对'}`;
+ }
+ function releaseReview(row,item,path,current){
+  const form=el('div');
+  const review=button('核对并解除占用',null,()=>{
+   if(!current()||releasePending||!review.isConnected)return;
+   cancelReview?.();
+   const reason=el('textarea',null,'task-occupancy-reason'),ack=el('input',null,'task-occupancy-ack');
+   reason.maxLength=200;reason.rows=2;ack.type='checkbox';
+   const feedback=el('p');feedback.setAttribute('role','alert');
+   const cancel=button('取消','task-occupancy-cancel',()=>{
+    if(!current()||releasePending||!cancel.isConnected)return;
+    cancelReview=null;form.replaceChildren();review.hidden=false;review.focus();
+   });
+   cancelReview=cancel.onclick;
+   const approve=button('确认解除此项','task-occupancy-confirm',async()=>{
+    if(!current()||releasePending||!approve.isConnected)return;
+    if(!reason.value.trim()){feedback.textContent='请填写核对依据。';reason.focus();return;}
+    if(!ack.checked){feedback.textContent='请确认解除占用的风险。';ack.focus();return;}
+    const {id,projectId,releaseKey}=item;
+    cancel.disabled=approve.disabled=reason.disabled=ack.disabled=reload.disabled=true;
+    feedback.textContent='正在复核原请求…';
+    let message;
+    try{
+     releasePending=api(path,{id,projectId,releaseKey,confirmed:true,reason:reason.value.trim()});
+     const result=await releasePending;
+     message=result.released?'已解除「'+occupancyTitle(item)+'」的占用。':'请核对解除记录。';
+    }catch(error){
+     message=(error.status===409?'占用状态已变化。':'解除结果待核对。')+error.message+' ';
+    }finally{releasePending=null;}
+    if(!current())return;
+    await Promise.all([loadOccupancy(message),refresh()]);
+   });
+   approve.className='danger';
+   form.append(el('p','原执行仍可能返回。解除后，等待项可能自动派发，短时超出并发上限。原用量保留，迟到结果仍归原请求。'),
+    field('核对依据（最多 200 字）',reason),field('我已核对该请求，确认承担上述风险',ack),feedback,cancel,approve);
+   review.hidden=true;reason.focus();
+  });
+  review.className='occupancy-review';
+  row.append(review,form);
+ }
+ async function loadOccupancy(message=''){
+  const id=getProject().id,version=++occupancyVersion;
+  const current=()=>version===occupancyVersion&&!occupancy.hidden&&!root.hidden&&getProject()?.id===id;
+  const path=`/api/projects/${id}/image-coordination/occupancy`;
+  cancelReview=null;occupancyList.replaceChildren();reload.disabled=true;
+  occupancyStatus.textContent=message+'正在核对所有工程的共享名额…';
+  try{
+   if(releasePending)await releasePending.catch(()=>{});
+   if(!current())return;
+   const value=await api(path);
+   if(!current())return;
+   occupancyStatus.textContent=message+`可用 ${value.available} 个，共 ${value.limit} 个 · 占用 ${value.occupied.length} 个（所有工程共享）`;
+   for(const item of value.occupied){
+    const row=el('article');row.className='card';
+    const duration=item.startedAt?Date.now()-new Date(item.startedAt).getTime():NaN;
+    row.append(el('strong',occupancyTitle(item)),el('p',(occupancyStates[item.state]??'待核对')+' · '+occupiedFor(duration)),
+     occupancyDates(item),el('p',item.reason||'占用状态待核对'),el('small','原请求 '+item.id));
+    if(item.releaseKey)releaseReview(row,item,path,current);
+    occupancyList.append(row);
+   }
+   if(value.releases.length)occupancyList.append(el('h2','解除记录'));
+   for(const record of value.releases){
+    const row=el('article');row.className='card';
+    row.append(el('strong',occupancyTitle(record)),el('p',record.result+' · '+occupiedFor(record.durationMs)),
+     occupancyDates(record),el('p',record.evidence),el('p','核对依据 · '+record.reason),
+     el('p',record.lateReturn),el('small','原请求 '+record.id));
+    occupancyList.append(row);
+   }
+  }catch(error){if(current())occupancyStatus.textContent=message+'读取名额失败，请刷新。'+error.message;}
+  finally{if(current()){reload.disabled=false;if(message)reload.focus();}}
+ }
  const batchTools=root.querySelector('#task-record-tools');
- root.replaceChildren(el('h1','任务记录'),button('返回画布','task-recovery-back',onBack),status,button('刷新任务状态','task-recovery-refresh',refresh),batchTools);
+ root.replaceChildren(el('h1','任务记录'),button('返回画布','task-recovery-back',onBack),status,button('刷新任务状态','task-recovery-refresh',refresh),occupancyToggle,occupancy,batchTools);
  const direction=el('section',null,'direction-replacement'),directionDrafts=new Map();let directionKey=null;
  const intent=el('select',null,'direction-intent'),target=el('select',null,'direction-target'),requirements=el('textarea',null,'direction-requirements'),confirm=el('input',null,'direction-confirm'),directionStatus=el('p',null,'direction-status');
  for(const [value,name]of [['draft','未提交草稿'],['alternative','独立备选'],['replace','替换旧方向']]){const option=el('option',name);option.value=value;intent.append(option);}intent.value='draft';requirements.maxLength=4000;confirm.type='checkbox';
@@ -332,20 +443,23 @@ export function initTaskRecovery({root,editUrl,getProject,getPage,api,onBack,onT
    imports.append(card);
   }
  }
- return {async open(options={}){
+ return {cancelOccupancyReview(){
+  if(root.hidden||!cancelReview)return false;
+  cancelReview();return true;
+ },async open(options={}){
   if(recordsProjectId!==getProject().id){
    rememberDirection();directionKey=null;direction.hidden=true;
    records=null;recordsProjectId=null;
    list.replaceChildren();summaries.replaceChildren();imports.replaceChildren();
    batchSelect.replaceChildren();batchSelect.value='';
   }
-  root.hidden=false;busy=false;
+  closeOccupancy();root.hidden=false;busy=false;
   initialBatch=options.batchId;
   root.querySelector('#task-recovery-back').textContent=options.returnTo?'返回批量任务':'返回画布';
   nodeId=options.nodeId;
   nodeScope.disabled=nodeScope.hidden=!nodeId;
   scope.value=options.scope??'project';
   await refresh();
- },close(){rememberDirection();session++;busy=false;}};
+ },close(){closeOccupancy();rememberDirection();session++;busy=false;}};
 
 }

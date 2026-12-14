@@ -639,3 +639,12 @@ body:has(#project-more[open]) #canvas-current-action:not([data-menu-action=""]){
  .canvas-next-step .image-version-toolbar>*{flex:none}
  .canvas-next-step #image-version-zoom-value{min-width:33px}
 }
+
+#task-occupancy:not([hidden]){margin:12px 0 18px;padding:12px;border:1px solid #46516b;border-radius:12px;background:#131925;overflow-wrap:anywhere}
+#task-occupancy .card{margin-top:10px}
+#task-occupancy p{margin:6px 0;line-height:1.5}
+#task-occupancy small{display:block;color:#b9c3dc}
+#task-occupancy button{margin:8px 6px 0 0}
+#task-occupancy textarea{display:block;box-sizing:border-box;width:100%;min-height:4em;margin:6px 0 10px}
+#task-occupancy label{line-height:1.5}
+#task-occupancy [role=alert]{color:#ffbf9e}

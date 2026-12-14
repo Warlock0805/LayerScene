@@ -72,7 +72,7 @@ test('暂停批次的原账本合格素材摘要显示已保存待装配，恢�
  assert.equal((await post(true)).status,200);const p=f.service.current(f.project.id);assert.equal(p.versions.length,1);assert.equal(p.componentGeneration.tasks[0].binding.versionId,versionId);assert.equal(f.submissions.filter(e=>e.context.kind==='component-generation').length,0);
 });
 
-test('任务中心核对未知组件调用不派发，制作区仅显示进度，原预算耗尽禁止续作',async t=>{
+test('任务中心与制作区核对同一未知组件调用，原预算耗尽禁止续作',async t=>{
  const f=await editorFixture(t),task=await queuedTask(f);await task.op('advance',{ready:{executor:'controlled-http-executor',storage_verified:true}});
  const panel=await openTaskCenter(t,f),id=task.record.requestId;
  await panel.click(`task-recovery-check-${id}`);assert.equal(f.submissions.length,0);
@@ -80,8 +80,17 @@ test('任务中心核对未知组件调用不派发，制作区仅显示进度�
  assert.equal(panel.elements.has(`task-recovery-continue-${id}`),false);
  const refused=await fetch(`${f.origin}/api/projects/${f.project.id}/continue-generation`,{method:'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':f.token},body:JSON.stringify({requestId:task.record.requestId,targetThreadId:task.record.targetThreadId,evidence:'受控核对原调用仍未知'})});assert.equal(refused.status,409);assert.equal(f.submissions.length,0);
  assert.equal(f.service.current(f.project.id).componentGeneration.tasks.length,1);
- await panel.page.click('#generation-button');assert.equal(panel.page.$('#generation-recover'),null);assert.equal(panel.page.$(`#generation-coordinate-${task.record.context.id}`),null);
- assert.match(panel.page.$('#generation-wait-note').textContent,/任务中心/);await panel.page.click('#generation-back');assert.equal(panel.page.$('#workflow-panel').hidden,true);
+ await panel.click('task-recovery-back');panel.page.$('#project-more').open=true;
+ await panel.page.click('#generation-button');assert.equal(panel.page.$('#component-generation').hidden,false);
+ const prefix='generation-original-'+task.record.context.id;
+ assert.equal(panel.elements.get(prefix+'-check').textContent,'核对原请求');
+ await panel.click(prefix+'-check');
+ assert.match(panel.elements.get(prefix+'-continue').textContent,/原剩余 0 次/);
+ assert.equal(panel.elements.get(prefix+'-continue').hidden,true);
+ const [checked]=f.service.current(f.project.id).componentGeneration.tasks;
+ assert.equal(checked.requestId,id);assert.equal(checked.recovery.remainingCalls,0);assert.equal(checked.recovery.canContinue,false);
+ assert.equal(checked.recovery.nextAction,'verify_original_call');assert.equal(f.submissions.length,0);
+ await panel.page.click('#generation-back');assert.equal(panel.page.$('#workflow-panel').hidden,true);
 });
 
 test('执行回执未知且图片尚未领取时也须核对原请求，余额不能成为重新派发许可',async t=>{

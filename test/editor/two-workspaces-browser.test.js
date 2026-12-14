@@ -1,4 +1,6 @@
 import {test} from 'node:test';
+import {channel} from 'node:diagnostics_channel';
+import {existsSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
@@ -8,8 +10,60 @@ import {join} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
-import {browserTestOptions,openIsolatedEdge,delay} from '../../test-support/isolated-edge.js';
+import {browserTestOptions,openIsolatedEdge,delay,edgePath} from '../../test-support/isolated-edge.js';
 import {assertVisualFinishPrompt,controlledCanvasReview} from '../../test-support/visual-review.js';
+
+for(const stage of ['读取调试页面','连接调试页面'])test(`隔离浏览器${stage}失败后退出本次进程`,{...browserTestOptions,timeout:20000},async t=>{
+ if(!existsSync(edgePath))return t.skip('本机未安装用于真实绘制的 Edge');
+ const root=await mkdtemp(join(tmpdir(),'ls-edge-start-')),processes=channel('child_process');
+ const profile='--user-data-dir='+join(root,'browser-profile');
+ let browser;
+ const observe=({process:child})=>child.once('spawn',()=>{
+  if(child.spawnargs.includes(profile))browser=child;
+ });
+ processes.subscribe(observe);
+ t.after(async()=>{
+  processes.unsubscribe(observe);
+  if(browser?.exitCode===null&&browser.signalCode===null)browser.kill();
+  await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});
+ });
+ let failure;
+ if(stage==='读取调试页面'){
+  failure=new Error('受控调试页面读取失败');
+  const read=globalThis.fetch;
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+   if(/^http:\/\/127\.0\.0\.1:\d+\/json\/list$/.test(url))throw failure;
+   return read(url,options);
+  });
+ }else{
+  const Socket=globalThis.WebSocket;
+  t.mock.method(globalThis,'WebSocket',function(url){
+   const socket=new Socket(url+'-missing');
+   socket.addEventListener('error',event=>{failure=event.error;},{once:true});
+   return socket;
+  });
+ }
+ await assert.rejects(openIsolatedEdge(t,root),error=>!!failure&&error===failure);
+ assert.ok(browser,'应启动本次独立资料目录的 Edge');
+ assert.ok(browser.exitCode!==null||browser.signalCode!==null,'启动失败后应等到本次进程退出');
+});
+
+test('隔离浏览器调试端口短暂拒绝连接后在同一地址完成启动',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-edge-ready-')),read=globalThis.fetch,addresses=[];
+ let browser;
+ t.after(async()=>{await browser?.close();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});});
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  if(/^http:\/\/127\.0\.0\.1:\d+\/json\/list$/.test(url)){
+   addresses.push(url);
+   if(addresses.length===1)throw new TypeError('fetch failed',{cause:{code:'ECONNREFUSED'}});
+  }
+  return read(url,options);
+ });
+ browser=await openIsolatedEdge(t,root);if(!browser)return;
+ assert.equal(addresses.length,2);
+ assert.equal(addresses[1],addresses[0]);
+ assert.equal(await browser.evaluate('location.href'),'about:blank');
+});
 
 test('导航缩略图与长名称随界面切换，宽窄窗口保留画布工具',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-project-navigation-')),data=join(root,'projects'),service=new ProjectService(data);

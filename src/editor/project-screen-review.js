@@ -346,7 +346,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
      const bytes=source&&await readSource(service,join(service.directory(projectId),source.file),imageLimit);
      if(!bytes||hash(bytes)!==sourceSha256)throw error('工程原图摘要已变化，请刷新核对。');
     }
-    if(local)await canvasRestyle.verifyAdoptedFile(visualPageState(project,pageId).candidates.find(row=>row.id===id));
+    if(local)await canvasRestyle.verifyAdoptedFile(visualPageState(project,pageId).candidates.find(row=>row.id===id),project);
     const origin={batchId,itemId,runId,callId,entryId,sampleCandidateId,referenceId,sourceVersionId,sourceSha256,recordPath:candidate.recordPath,stem:candidate.stem,referenceSha256:candidate.referenceSha256};
     let artifact;
     if(entryId)artifact=await resume.artifact(batchId,entryId,'visual');

@@ -129,7 +129,7 @@ function finishResponse(service,response,task) {
    '未能核对原分析的终态，已保留原请求和响应诊断。':'未能核对原分析的终态，已保留原请求和收到的内容。',
   limited:response.code==='responses-rate-limit'?'ChatGPT 返回速率限制，请稍后通过订阅设置核对。':'ChatGPT 返回用量限额，请在订阅设置中核对。',
   failed:response.status==='incomplete'?'ChatGPT 返回未完成的分析，已保留收到的内容。':
-   validation.reason?validation.reason+'，已保留原文。':validation.status==='invalid'?'模型已完成响应，返回格式未通过校验，已保留原文。':
+   validation.status==='invalid'?'模型已完成响应，返回格式未通过校验。'+(validation.reason?validation.reason+'。':'')+'已保留原文。':
    task.kind===imageAnalysisKind&&response.code==='subscription_sharing_unsupported_capability'?'当前 ChatGPT 模型或订阅授权未接受本次图片输入。':
    response.code==='subscription_sharing_unsupported_capability'&&task.kind===layoutStyleKind?
     (task.planning?.images.length?'当前订阅或模型未接受本轮图片输入，请检查模型或选择其他布局与风格依据。':'当前订阅或模型未接受本轮布局规划所需能力，请核对所选模型。'):
@@ -451,7 +451,7 @@ export function createProjectDialogue({service,planning,canvasComponents,subscri
     }
     if(task.kind===imageAnalysisKind){
      try{requestOptions=await prepareImageComponentAnalysis(planning,id,task,service.workflowRuntime);}catch(error){
-      await replace(id,task.id,{status:'blocked',code:'analysis-image-unreadable',message:error.status?error.message:'原图读取失败或内容已更新，请核对工程中的原图。'});
+      await replace(id,task.id,{status:'blocked',code:'analysis-image-unreadable',message:'原图读取失败或分析规则不可用。'+(error.status?error.message:'请核对工程中的原图。')});
       return false;
      }
      const project=service.current(id),page=project.pages.find(item=>item.id===task.context.pageId);

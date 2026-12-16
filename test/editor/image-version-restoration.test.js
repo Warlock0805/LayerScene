@@ -1197,8 +1197,8 @@ test('组件观察展示共用实例的全部原图框、设计尺寸和层序�
  assert.equal(get('select-C01').getAttribute('aria-pressed'),'true');
 });
 
-async function progressFixture(t,patch={}){
- const rows=[{...recognizedPanel,artworkTexts:[],englishName:'level-track',name:'经验槽',z:0,referenceBBox:[2,4,78,18]},
+async function progressFixture(t,patch={},track={}){
+ const rows=[{...recognizedPanel,artworkTexts:[],englishName:'level-track',name:'经验槽',z:0,referenceBBox:[2,4,78,18],...track},
   {...recognizedPanel,id:'C02',englishName:'level-fill',name:'经验填充',description:'包含红色高光，排除金框',includes:'红色高光',excludes:'金框',
    artworkTexts:[],referenceBBox:[5,6,75,16],z:1,fill:{track:'level-track',ends:'两端圆弧',texture:'渐变红色',basis:'金边内沿起止点完整可辨'},
    progress:{value:.3,direction:'right-to-left',visibleBBox:[54,6,75,16]},...patch}];
@@ -1248,7 +1248,16 @@ test('经验满条冻结完整观察及显示进度，缺少依据只阻止对�
 });
 
 test('满条还原预览、保存重开和设计尺寸导出使用完整主体，实际进度独立裁切',async t=>{
- const {f,scope,bar}=await progressFixture(t);
+ const instanceDetails=[
+  {owner:'level-track',ownerInstance:0,progress:{value:.3,direction:'right-to-left',visibleBBox:[54,6,75,16]}},
+  {owner:'level-track',ownerInstance:1,progress:{value:1,direction:'left-to-right',visibleBBox:[5,26,75,36]}},
+  {owner:'level-track',ownerInstance:2,progress:{value:0,direction:'left-to-right',visibleBBox:null}}];
+ const {f,scope,read}=await progressFixture(t,{progress:undefined,repeatBoxes:[[5,26,75,36],[5,46,75,56]],instanceDetails},
+  {repeatBoxes:[[2,24,78,38],[2,44,78,58]]});
+ await f.ok(observation+'/confirm',{...scope,intent:'production',componentIds:['C01','C02'],callLimit:2,attemptPolicy:'stop-on-first-failure'});
+ const {members}=(await read()).approvals.at(-1);
+ assert.equal(members.length,2);
+ assert.deepEqual(members[1].observation.instanceDetails,instanceDetails);
  const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:scope.componentRevision};
  const receipts=join(f.root,'projects',f.projectId,'reviewed-components',f.pageId,f.source.id,scope.componentRevision);
  await mkdir(receipts,{recursive:true});
@@ -1266,8 +1275,12 @@ test('满条还原预览、保存重开和设计尺寸导出使用完整主体�
  const input={...target,versionId:restoration.versionId};
  const preview=await f.ok(base+'/preview',input);
  const check=layers=>{
-  const layer=layers.find(l=>l.restorationMember?.id==='C02');
-  assert.deepEqual(layer.progress,bar.progress);
+  const fills=layers.filter(l=>l.restorationMember?.id==='C02');
+  assert.equal(fills.length,3);
+  assert.equal(new Set(fills.map(l=>l.versionId)).size,1);
+  assert.deepEqual(fills.map(l=>[l.y,l.clip.x,l.clip.width,l.progress.value]),[[6,49,21,.3],[26,0,70,1],[46,0,0,0]]);
+  const layer=fills[0];
+  assert.deepEqual(layer.progress,instanceDetails[0].progress);
   assert.deepEqual([layer.x,layer.y,layer.width,layer.height],[5,6,70,10]);
   assert.deepEqual(layer.clip,{x:49,y:0,width:21,height:10});
   return layer;

@@ -125,6 +125,9 @@ function decodeJSON(service,bytes,label){
 
 async function readCallSnapshot(service,request,call){
  if(!/^[0-9a-f]{32}$/.test(call.id??''))throw service.editError('原 skill 调用标识无效',409);
+ if(request.prompt&&(call.inputs?.prompt?.sha256!==request.prompt.sha256||
+  relative(request.prompt.path,localPath(service,call.inputs.prompt.path))||!isDeepStrictEqual(call.inputs.decisions,request.decisions)))
+  throw service.editError('本次调用提示词或方向与原请求不符，请核对清单。',409);
  const folder=join(request.directories.candidate,'calls',call.id);
  const root=request.materialsRoot;
  const snapshot=decodeJSON(service,await matchedArtifact(service,call.snapshot,{path:join(folder,'inputs.json'),label:'调用快照',root}),'调用快照');
@@ -337,12 +340,13 @@ function pageSource(service,project,pageId,versionId){
 }
 
 const aiSubmission=call=>['full_screen_generate','full_canvas_edit'].includes(call.method);
-function pageBudget(job,item,version){
+function pageBudget(job,item,version,approved){
  const used=job.calls.filter(aiSubmission);
  const pageUsed=used.filter(call=>call.item_id===item.stem&&call.version===version).length;
- const limit=item.versions?.[version]?.limit??job.budget?.page_limit??3,batchLimit=job.budget?.batch_limit??null;
- return {limit,used:pageUsed,batchLimit,batchUsed:used.length,
-  remaining:Math.max(0,Math.min(limit-pageUsed,batchLimit===null?Infinity:batchLimit-used.length))};
+ const limit=Math.min(item.versions?.[version]?.limit??job.budget?.page_limit??3,approved?.limit??Infinity);
+ const batchLimit=Math.min(job.budget?.batch_limit??Infinity,approved?.batchLimit??Infinity);
+ return {limit,used:pageUsed,batchLimit:Number.isFinite(batchLimit)?batchLimit:null,batchUsed:used.length,
+  remaining:Math.max(0,Math.min(limit-pageUsed,batchLimit-used.length))};
 }
 
 async function readPrompt(service,prompt,directory){
@@ -370,6 +374,12 @@ export function createCanvasRestyles(service,previews){
   try{await writeFile(temporary,JSON.stringify(record),{flag:'wx'});await rename(temporary,destination);}
   finally{await rm(temporary,{force:true});}
  }
+ function requireOriginalCall(request,job){
+  const first=request.firstCall;
+  if(first&&!job.calls.some(call=>call?.id===first.id&&call.item_id===request.stem&&call.version===request.requirementVersion&&
+   call.snapshot?.sha256===first.snapshotSha256&&aiSubmission(call)))
+   throw service.editError('原清单未包含已登记的调用或输入快照，请先恢复原清单并核对回执。',409);
+ }
  async function start({manifestPath,stem,sourcePath,styleReferencePath,instructions,projectId=null,pageId=null,sourceVersionId,workflowFingerprint,promptPath,operationId},{loaded,batchId,styleEvidence,workflow:expected}={}){
   if((projectId!=null||pageId!=null)&&(!idPattern.test(projectId??'')||!idPattern.test(pageId??''))||
    sourceVersionId!==undefined&&(!projectId||!idPattern.test(sourceVersionId))||!text(instructions,10000))
@@ -390,10 +400,11 @@ export function createCanvasRestyles(service,previews){
     projectId,pageId,requestedSourceVersionId:sourceVersionId??null,delivery,directories:{candidate:localPath(service,job.candidate_dir),
      output:localPath(service,job.output_dir),prompt:localPath(service,job.prompt_dir)}};
    if(old){
-    const {sourceVersionId:previousVersion,designSize,workflow,prompt,outputPath,decisions,budget,status,reason,...previous}=old;
+    const {sourceVersionId:previousVersion,designSize,workflow,prompt,outputPath,decisions,budget,status,reason,firstCall,...previous}=old;
     if(!isDeepStrictEqual(previous,binding))throw service.editError('同一份制作清单的这个页面与需求版本已有原请求，请沿原请求继续',409);
+    requireOriginalCall(old,job);
     if(workflow)await restyleWorkflow(service,workflow);
-    return {...old,status:status??item.status,...(budget?{budget:pageBudget(job,item,item.requirement_version)}:{})};
+    return {...old,status:status??item.status,...(budget?{budget:pageBudget(job,item,item.requirement_version,budget)}:{})};
    }
    const calls=job.calls.filter(call=>call?.item_id===stem&&call.version===item.requirement_version);
    if(calls.length)throw service.editError('该版本已有登记的制作调用，请沿原请求继续，或使用已有素材入口查看成果',409);
@@ -489,7 +500,7 @@ export function createCanvasRestyles(service,previews){
    const request=await load(requestId);
    if(!request?.workflow||request.batchId)throw service.editError('请从原单页请求取消。',409);
    if(request.status==='cancelled')return request;
-   if(request.call||request.manifestPath&&(await readRestyleJob(service,request.manifestPath)).calls.some(call=>
+   if(request.call||request.firstCall||request.manifestPath&&(await readRestyleJob(service,request.manifestPath)).calls.some(call=>
     call.item_id===request.stem&&call.version===request.requirementVersion))
     throw service.editError('本页已有调用，请核对原请求及回执。',409);
    Object.assign(request,{status:'cancelled',reason:'已取消本页试做，未新增调用。'});
@@ -517,6 +528,7 @@ export function createCanvasRestyles(service,previews){
    }
    const {manifestPath,stem,requirementVersion,workflow}=request;
    const {job,item}=jobMember(service,await readRestyleJob(service,manifestPath),stem);
+   requireOriginalCall(request,job);
    const prior=job.calls.findLast(call=>call.item_id===stem&&call.version===requirementVersion);
    if(prior)return {requestId,dispatch:{maySubmit:false,callId:prior.id},reason:'已登记调用，请核对原结果后继续。'};
    const budget=pageBudget(job,item,requirementVersion);
@@ -530,6 +542,8 @@ export function createCanvasRestyles(service,previews){
    const path=localPath(service,planPath),plan=await readJSON(service,path);
    if(!aiSubmission(plan)||plan.tool!=='image_gen')throw service.editError('请核对原生图片调用计划。',409);
    const call=JSON.parse(await runBoundRestyleSkill(service,workflow,'begin',manifestPath,'--stem',stem,'--plan',path));
+   request.firstCall={id:call.id,snapshotSha256:call.snapshot.sha256};
+   await persist(request);
    return {requestId,dispatch:{maySubmit:true,callId:call.id,plan:call.plan,images:call.images,prompt:call.prompt_text}};
   });
  }
@@ -540,6 +554,7 @@ export function createCanvasRestyles(service,previews){
    if(request.status==='cancelled')return {...request,calls:[]};
    if(request.mode==='trial')return trialView(request);
    const {job,item}=jobMember(service,loaded??await readRestyleJob(service,request.manifestPath),request.stem);
+   requireOriginalCall(request,job);
    const current=item.requirement_version===request.requirementVersion;
    const calls=job.calls.filter(call=>call?.item_id===request.stem&&call.version===request.requirementVersion);
    const active=current?calls.find(call=>call.id===item.active_call):null;
@@ -551,11 +566,11 @@ export function createCanvasRestyles(service,previews){
    const response={...request,status:current?item.status:'historical',reason:current?(active?.review?.note??active?.resolution_note??item.blocked_reason??null):null,
     files:{prompt:current?item.prompt:null,formal:output?item.output:null,components:output?.components??null,verification:output?.verification??null},
     calls:calls.map(call=>({id:call.id,status:call.status,path:call.result?.path??null,reason:call.review?.note??call.resolution_note??null}))};
-   if(request.workflow){
+   if(request.workflow&&!batch){
     try{response.resources=(await restyleWorkflow(service,request.workflow)).resources;}
     catch(error){response.workflowIssue=error.message;}
-    if(request.budget)response.budget=pageBudget(job,item,request.requirementVersion);
-   }else response.workflowIssue='此原请求没有可核对的工作流版本，仅可查看和回接原有记录。';
+    if(request.budget)response.budget=pageBudget(job,item,request.requirementVersion,request.budget);
+   }else if(!request.workflow)response.workflowIssue='此原请求没有可核对的工作流版本，仅可查看和回接原有记录。';
    if(calls.some(call=>call.status==='submitted'))response.reason='原调用等待回执，请先核对同一次调用，避免重复提交。';
    if(errorMessage){response.status='needs_review';response.reason=errorMessage;}
    if(output&&request.delivery==='file'&&!batch){

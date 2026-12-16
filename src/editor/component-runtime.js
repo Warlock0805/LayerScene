@@ -21,7 +21,7 @@ const bundledReleases={
     "version": "open-canvas-2026-12-16",
     "source": "叠境插件随附入口",
     "folder": "plugins/layerscene/skills/open-canvas",
-    "fingerprint": "da9f0b764ed5f2c9af17379ee4d3a908827268f86e53f2eb50a86b784b254068"
+    "fingerprint": "3b769c755a7eefe896590989293b59b0111be71d4cfd083184e27b775ba51f8d"
   }
 };
 const managed=fileURLToPath(new URL('../../.runtime/component-runtime/',import.meta.url));

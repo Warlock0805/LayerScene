@@ -139,6 +139,7 @@ test('单页参考沿原脚本核对预算和提示词，重复确认和未知�
  assert.equal((await f.call('/api/canvas/restyle/begin',{requestId,planPath,confirmed:true})).status,409);
  await writeFile(w.item.prompt.path,start.prompt.text);
  assert.deepEqual(JSON.parse(await readFile(manifestPath)).calls,[]);
+ const before=await readFile(manifestPath);
  const first=await plugin(action),again=await plugin(action);
  assert.equal(first.dispatch.maySubmit,true);
  assert.equal(again.dispatch.maySubmit,false);
@@ -147,6 +148,12 @@ test('单页参考沿原脚本核对预算和提示词，重复确认和未知�
  assert.equal(synced.budget.remaining,0);
  assert.equal(synced.calls.length,1);
  assert.match(synced.reason,/核对/);
+ const submitted=await readFile(manifestPath);
+ await writeFile(manifestPath,before);
+ const stale=await f.call('/api/canvas/restyle/begin',{requestId,confirmed:true,planPath});
+ assert.equal(stale.status,409);
+ assert.deepEqual(await readFile(manifestPath),before);
+ await writeFile(manifestPath,submitted);
  const raw=join(f.materials,'返回.png');
  await writeFile(raw,solidPng(33,21,32));
  await command('return-result',manifestPath,'--call-id',first.dispatch.callId,'--result',raw);
@@ -221,6 +228,22 @@ test('单页试做取消保留零消耗，已在途调用不能取消后重发�
  assert.equal((await plugin({action:'cancel',requestId:reference.requestId})).status,'cancelled');
  assert.equal((await plugin({action:'sync',requestId:reference.requestId})).budget.used,0);
  assert.equal((await f.call('/api/canvas/restyle/begin',{requestId:reference.requestId,confirmed:true})).status,409);
+});
+
+test('单页参考重新核对时不采用被换过的提示词和新额度',async t=>{
+ const f=await fixture(t),w=await work(f);
+ w.manifest.budget={page_limit:1,batch_limit:1};
+ await w.save();
+ const {value:request}=await begin(f,w);
+ const sync=()=>f.call('/api/canvas/restyle/sync',{requestId:request.requestId});
+ w.manifest.budget.page_limit=3;
+ w.manifest.budget.batch_limit=3;
+ const bytes=solidPng(33,21,77);
+ w.item.prompt=await w.artifact(w.item.prompt.path,'与原请求不同的提示词');
+ await recordFormal(w,await recordCandidate(w,bytes),bytes);
+ const result=await sync();
+ assert.equal(result.status,409);
+ assert.match(result.value.error,/提示词/);
 });
 
 test('文件交付登记原图片、风格依据和原 skill，并保持当前工程界面',async t=>{

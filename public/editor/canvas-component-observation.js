@@ -196,6 +196,12 @@ function observationLabel(box,conversion,integerSize=true){
  return `${conversion?'设计':'原图'} · X ${x}　Y ${y} · ${w} × ${h} px`;
 }
 
+function appearanceNotes(item){
+ const {appearance,question,overlays}=item??{};
+ return [appearance&&[appearance.structure,appearance.color,appearance.material,appearance.direction,appearance.effects,appearance.bounds].join(' · '),
+  overlays?.length&&'独立覆盖物 '+overlays.join('、'),question&&'待核对 '+question].filter(Boolean);
+}
+
 export function renderComponentObservation(root,{source,list,componentId,conversion,onSelect,onImageError,onRow,onBox}){
  const find=id=>root.querySelector('#'+id),image=find(root.id+'-image'),boxes=find(root.id+'-boxes');
  const rows=find(root.id+'-rows'),ordinary=find(root.id+'-ordinary'),artwork=find(root.id+'-artwork');
@@ -244,6 +250,7 @@ export function renderComponentObservation(root,{source,list,componentId,convers
    const issues=[anchor?.evidence?null:'位置待核对',boundary?.includes&&boundary?.excludes?null:'拆分边界待核对'].filter(Boolean);
    if(issues.length){const pending=document.createElement('p');pending.textContent=issues.join(' · ');card.append(pending);}
   }
+  for(const textContent of appearanceNotes(positioned))card.append(Object.assign(document.createElement('p'),{textContent}));
   onRow?.(row,card,observation);
  }
  const area=([x1,y1,x2,y2])=>(x2-x1)*(y2-y1);
@@ -1098,6 +1105,15 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    analyze.disabled=!analyze.hidden;
    plugin.textContent='正在核对聊天组件观察工具…';
    find('analysis-settings').hidden=!!result;
+   const layer=find('analysis-layer'),exclude=find('analysis-exclude');
+   find('analysis-range').hidden=!!result||incremental;
+   layer.value=task?.target?.layer??list?.analysisTarget?.layer??'';
+   exclude.value=(task?.target?.exclude??list?.analysisTarget?.exclude??[]).join('、');
+   if(scope.excluded?.length)find('analysis-info').textContent+=' 已排除 '+scope.excluded.map(row=>row.name??row.englishName).join('、')+'。';
+   if(result){
+    if(task.target)find('analysis-info').textContent+=' 范围 '+(task.target.layer||'整图')+'，排除 '+(task.target.exclude.join('、')||'无')+'。';
+    if(task.workflow)find('analysis-target').textContent+=' · '+task.workflow.version+' · '+task.workflow.fingerprint.slice(0,12);
+   }
    submit.disabled=!result;
    submit.textContent=result?'应用识别结果':'确认并开始识别';
    notice.textContent=result?'':'正在读取订阅设置…';
@@ -1123,7 +1139,9 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
     notice.textContent='正在提交识别…';
     const {accountId,model,reasoningEffort}=analysisChoices.selection();
     try{
-     await api('/api/canvas/component-observation/recognize',{...projectPage(),canvas:scope,operationId:crypto.randomUUID(),
+     const target={layer:layer.value.trim(),exclude:[...new Set(exclude.value.split(/[、，,]/).map(key=>key.trim()).filter(Boolean))]};
+     const canvas=!incremental&&(target.layer||target.exclude.length)?{...scope,target}:scope;
+     await api('/api/canvas/component-observation/recognize',{...projectPage(),canvas,operationId:crypto.randomUUID(),
       analysisAccountId:accountId,model,...(reasoningEffort?{reasoningEffort}:{})});
      if(active())cancelAnalysis();
      await reading;
@@ -1144,7 +1162,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
       if(box?.referenceBBox)cell.append(observationCrop(source,box.referenceBBox,item.name,box===row?prior?.referenceBBox:row.referenceBBox));
       for(const line of [box?.referenceBBox?observationLabel(box.referenceBBox,conversion):'尚未定位',
        box?.referenceBBox&&observationLabel(box.referenceBBox),item.outputType+' · '+item.description,
-       box?.includes&&'包含 '+box.includes,box?.excludes&&'排除 '+box.excludes,box?.evidence,
+       box?.includes&&'包含 '+box.includes,box?.excludes&&'排除 '+box.excludes,box?.evidence,...appearanceNotes(box),
        art.length&&'艺术字 '+art.map(a=>a.content).join('、')]){
        if(line)cell.append(Object.assign(document.createElement('p'),{textContent:line}));
       }

@@ -167,6 +167,10 @@ test('原图分析的无媒体类型事件流保存组件清单，修订重开�
  const [image]=images;
  assert.deepEqual(Buffer.from(image.image_url.split(',')[1],'base64'),bytes);
  const input=JSON.parse(parts.find(part=>part.type==='input_text').text);
+ assert.equal(input.workflow?.name,'black-white-pair-ui-assets');
+ assert.deepEqual(task.workflow,input.workflow);
+ const original=await readFile(new URL('../../resources/component-workflow/'+input.workflow.version+'/references/component-identification.md',import.meta.url),'utf8');
+ assert.ok(sent[0].input[0].content.includes(original));
  assert.equal(input.imageSource.sha256,source.sha256);
  assert.equal(input.target.interfaceVersionId,source.id);
  assert.match(input.requirements,/拆出按钮底板/);
@@ -393,4 +397,17 @@ test('分析期间的人工清单修订保持当前，迟到的图片结果留�
  assert.equal(project.referencePlanning.versions.at(-1).rows[0].name,'人工确认的按钮底板');
  assert.deepEqual(Buffer.from(await (await reopened.request(path+'/references/'+source.id)).arrayBuffer()),bytes);
  assert.equal((await reopened.api(f.path)).revisions.find(revision=>revision.id===late.revisionId).parentRevisionId,initial.revisionId);
+});
+
+test('原图分析可定位缺失与越界的成员，保持原修订',async t=>{
+ let output;
+ const f=await fixture(t,()=>completed(JSON.stringify(output)));
+ const {source}=await sourceFixture(f),{context}=await f.api(f.path);
+ for(const [id,annotations] of [['missing',[]],['outside',[{...result.annotations[0],referenceBBox:[0,0,641,200]}]]]){
+  output={...result,annotations};
+  await f.api(f.path,imageRequest(context,source,id));
+  const task=await waitForTask(f.api,f.path,item=>item.id===id&&item.status==='failed');
+  assert.match(task.message,/C01/);
+ }
+ assert.deepEqual((await f.api(f.path)).revisions,[]);
 });

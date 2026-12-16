@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
+import {createWorkflowRuntime} from '../../src/editor/component-runtime.js';
 import {createCanvasComponentProduction} from '../../src/editor/canvas-component-production.js';
 import {createBatchWorkbenchComponentAssets} from '../../src/editor/batch-workbench-component-assets.js';
 import {installComponentAutoSync,regressed} from '../../src/editor/component-auto-sync.js';
@@ -32,7 +33,7 @@ test('后台按冻结修订核对原账本，断开、并发刷新、服务重�
  const prepared={target:{projectId,pageId,sourceVersionId,filePath:source,sourceSha256:sha(bytes)},source:{},
   listFileStatus:'verified',list:{id:componentRevision,filePath:listing,listSha256:sha(list),version:1,observations:[],
    rows:[{id:'C01',name:'签到底板',description:'包含连续边框，排除数字',outputType:'透明PNG',englishName:'sign-in-panel'}]}};
- const service={root,workflowRuntime:{imagePython:()=>python},candidateOperation:(_,fn)=>fn(),readCanvasProject:()=>({}),pageFor:()=>({}),
+ const service={root,workflowRuntime:createWorkflowRuntime({python}),candidateOperation:(_,fn)=>fn(),readCanvasProject:()=>({}),pageFor:()=>({}),
   editError:(msg,status)=>Object.assign(new Error(msg),{status})};
  const observation={prepare:async()=>prepared,verifiedPreviousList:async()=>null};
  const production=()=>createCanvasComponentProduction(service,observation,skill);
@@ -66,6 +67,7 @@ test('后台按冻结修订核对原账本，断开、并发刷新、服务重�
  assert.notEqual(await version(componentRevision),initial);
  assert.equal(await version(other),unrelated);
  assert.equal((await canvas.state({...input,componentRevision:other})).runs.length,0);
+ assert.equal(reserved.workflow.version,'black-white-pair-ui-assets-2026-12-16');
  const stage=reserved.members[0].stages[0],original=await readFile(stage.recordPath);
  await writeFile(stage.recordPath,'{');
  const incomplete=await wait(r=>r.authorityError);

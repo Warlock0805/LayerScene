@@ -1,3 +1,4 @@
+import {componentAnalysisRules} from './component-analysis-rules.js';
 import {canvasAnalysisKind,prepareCanvasAnalysis,validateCanvasAnalysis} from './canvas-recognition.js';
 import {randomUUID} from 'node:crypto';
 import {lstatSync} from 'node:fs';
@@ -84,7 +85,7 @@ export function dialogueContext(service,project,pageId) {
 }
 
 function validatedResult(kind,value,task,options) {
- if(kind===canvasAnalysisKind)return validateCanvasAnalysis(value,task.input.canvas);
+ if(kind===canvasAnalysisKind)return validateCanvasAnalysis(value,task.input.canvas,options?.report);
  if(kind===imageAnalysisKind)return validateImageComponentResult(value,task.imageSource,options);
  if(kind===layoutStyleKind)return validateLayoutStyleResult(value);
  const valid=list=>Array.isArray(list)&&list.length<=20&&list.every(item=>typeof item==='string'&&item.trim()&&item.length<=2000);
@@ -96,8 +97,9 @@ function checkResult(service,response,task,project) {
  if(response.status!=='completed')return {status:'not-run'};
  let parsed;
  try{parsed=JSON.parse(response.rawText);}catch{return {status:'invalid'};}
- const result=task.kind===suiteDialogueKind?validateSuiteDialogue(service,task,parsed,project):validatedResult(task.kind,parsed,task,{modelResponse:true});
- return result?{status:'valid',result}:{status:'invalid'};
+ let reason;
+ const result=task.kind===suiteDialogueKind?validateSuiteDialogue(service,task,parsed,project):validatedResult(task.kind,parsed,task,{modelResponse:true,report:message=>{reason=message;}});
+ return result?{status:'valid',result}:{status:'invalid',...(reason&&task.workflow?{reason}:{})};
 }
 
 function responseDiagnosticMessage(diagnostic,status) {
@@ -127,7 +129,7 @@ function finishResponse(service,response,task) {
    '未能核对原分析的终态，已保留原请求和响应诊断。':'未能核对原分析的终态，已保留原请求和收到的内容。',
   limited:response.code==='responses-rate-limit'?'ChatGPT 返回速率限制，请稍后通过订阅设置核对。':'ChatGPT 返回用量限额，请在订阅设置中核对。',
   failed:response.status==='incomplete'?'ChatGPT 返回未完成的分析，已保留收到的内容。':
-   validation.status==='invalid'?'模型已完成响应，返回格式未通过校验，已保留原文。':
+   validation.status==='invalid'?'模型已完成响应，返回格式未通过校验。'+(validation.reason?validation.reason+'。':'')+'已保留原文。':
    task.kind===imageAnalysisKind&&response.code==='subscription_sharing_unsupported_capability'?'当前 ChatGPT 模型或订阅授权未接受本次图片输入。':
    response.code==='subscription_sharing_unsupported_capability'&&task.kind===layoutStyleKind?
     (task.planning?.images.length?'当前订阅或模型未接受本轮图片输入，请检查模型或选择其他布局与风格依据。':'当前订阅或模型未接受本轮布局规划所需能力，请核对所选模型。'):
@@ -176,7 +178,7 @@ export function createProjectDialogue({service,planning,canvasComponents,subscri
  }
  function requestDigest(task) {
   return digest([task.id,task.input,task.context,...(task.kind?[task.kind]:[]),...(task.references?[task.references]:[]),...(task.sourceRevision?[task.sourceRevision]:[]),
-   ...(task.imageSource?[task.imageSource,task.imageAnalysisBase]:[]),...[task.previousImageList,task.planning,task.productionReview,task.suite].filter(Boolean)]);
+   ...(task.imageSource?[task.imageSource,task.imageAnalysisBase]:[]),...[task.previousImageList,task.planning,task.productionReview,task.suite,task.workflow].filter(Boolean)]);
  }
  async function readOriginalReturn(id,task) {
   const historical=task.context.projectId!==id;
@@ -441,15 +443,15 @@ export function createProjectDialogue({service,planning,canvasComponents,subscri
      try{
       const project=service.current(id);
       originalTarget(project,task);
-      requestOptions=await prepareCanvasAnalysis(service,canvasComponents,project,task.context.pageId,task.input.canvas,true);
+      requestOptions=await prepareCanvasAnalysis(service,canvasComponents,project,task.context.pageId,task.input.canvas,true,task.workflow);
      }catch(error){
       await replace(id,task.id,{status:'blocked',code:'analysis-image-stale',message:error.status?error.message:'无法核对图版或原清单，请刷新后重试。'});
       return false;
      }
     }
     if(task.kind===imageAnalysisKind){
-     try{requestOptions=await prepareImageComponentAnalysis(planning,id,task);}catch{
-      await replace(id,task.id,{status:'blocked',code:'analysis-image-unreadable',message:'原图读取失败或内容已更新，请核对工程中的原图。'});
+     try{requestOptions=await prepareImageComponentAnalysis(planning,id,task,service.workflowRuntime);}catch(error){
+      await replace(id,task.id,{status:'blocked',code:'analysis-image-unreadable',message:'原图读取失败或分析规则不可用。'+(error.status?error.message:'请核对工程中的原图。')});
       return false;
      }
      const project=service.current(id),page=project.pages.find(item=>item.id===task.context.pageId);
@@ -594,6 +596,7 @@ export function createProjectDialogue({service,planning,canvasComponents,subscri
    }
    const frozen=JSON.stringify(project);
    if(input.canvas)await prepareCanvasAnalysis(service,canvasComponents,project,context.pageId,input.canvas);
+   const workflow=input.canvas||imageSource?(await componentAnalysisRules(service.workflowRuntime)).workflow:null;
    const productionReview=input.productionReviewId?await readProductionReview(id,input.productionReviewId,context.pageId):null;
    const references=await freezeDialogueReferences(service,project,context,input.referenceSelections??[]);
    const suite=input.suite?await freezeSuiteDialogue(service,project,input.suite):undefined;
@@ -603,7 +606,7 @@ export function createProjectDialogue({service,planning,canvasComponents,subscri
     throw service.editError('订阅账号已切换，请核对当前账号的模型后重新提交。',409);
    if(service.current(id)!==project||JSON.stringify(project)!==frozen)throw service.editError('工程在核对资料期间已更新，请重新核对分析目标及参考范围。',409);
    const previousList=imageSource?previousImageList(project,context,imageSource):null;
-   const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(sourceRevision?{sourceRevision}:{}),
+   const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(workflow?{workflow}:{}),...(sourceRevision?{sourceRevision}:{}),
     ...(imageSource?{imageSource,imageAnalysisBase:imageAnalysisBase(project,context)}:{}),...(previousList?{previousImageList:previousList}:{}),
     ...(planning?{planning:planning.details}:{}),...(suite?{suite}:{}),...(productionReview?{productionReview}:{}),
     accountId,status:'queued',usageStatus:'not-dispatched',response:{...notStartedResponse},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};

@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
+import {createWorkflowRuntime} from '../../src/editor/component-runtime.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
@@ -16,7 +17,10 @@ const plugin=fileURLToPath(new URL('../../plugins/layerscene/server.mjs',import.
 
 test('工作台交接唯一图片执行者，按原编号核对暂跳过、额度与消耗',async t=>{
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-batch-image-agent-')));
- const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects')}));
+ const installed=createWorkflowRuntime();
+ let active=await installed.requireBundledWorkflow('black-white-pair-ui-assets');
+ const runtime={...installed,requireBundledWorkflow:(name,expected)=>installed.requireBundledWorkflow(name,expected??active)};
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentOptions:{runtime}}));
  t.after(async()=>{
   server.closeAllConnections();
   await new Promise(resolve=>server.close(resolve));
@@ -50,6 +54,8 @@ test('工作台交接唯一图片执行者，按原编号核对暂跳过、额�
   attemptPolicy:'stop-on-first-failure'})).entries;
  const ref={approvalId:confirmed.review.approval.id,listEntryId:entry.id};
  await post(base+'/production/dispatch',ref);
+ const original=active;
+ active=await installed.requireWorkflowVersion(original.name+'-2026-12-16');
  async function invoke(action){
   const params={name:'layerscene_batch_component_assets',arguments:{action,batchId:batch.id,...ref,compact:true}};
   return JSON.parse((await run(process.execPath,[plugin,'--canvas-config',cfg,'--call',JSON.stringify(params)],{windowsHide:true})).stdout);
@@ -99,6 +105,7 @@ test('工作台交接唯一图片执行者，按原编号核对暂跳过、额�
  const deferred=await execute('defer-infrastructure',{...attempt,kind:'service_error',observed_error:'503'});
  assert.equal(deferred.consecutive_infrastructure_failures,1);
  const progress=await invoke('progress');
+ assert.equal(progress.workflow.fingerprint,original.fingerprint);
  assert.equal(progress.reserved,1);
  assert.equal(progress.remaining,1);
  assert.equal(progress.current.componentId,'C03');

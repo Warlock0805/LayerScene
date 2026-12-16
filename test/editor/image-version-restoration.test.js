@@ -1,10 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,mkdtemp,realpath,rename,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createWorkflowRuntime} from '../../src/editor/component-runtime.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
 import {controlledSubscription} from '../../test-support/subscription.js';
@@ -42,7 +43,8 @@ async function readAnalysis(f,target){
  return state.sources.find(s=>s.id===target.sourceVersionId);
 }
 async function resultFor(f,target){
- for(let i=0;i<160;i++){
+ const deadline=Date.now()+60000;
+ while(Date.now()<deadline){
   const {recognition}=await readAnalysis(f,target);
   if(recognition&&!['queued','running'].includes(recognition.status))return recognition;
   await new Promise(resolve=>setTimeout(resolve,50));
@@ -50,9 +52,9 @@ async function resultFor(f,target){
  assert.fail('未收到识别结果');
 }
 
-async function fixture(t,remote){
+async function fixture(t,remote,componentOptions){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-image-version-restoration-')));
- const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),
+ const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentOptions,
   ...(remote?{subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}}:{}),
   componentProductionSkillDirectory:fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url))}));
  t.after(async()=>{
@@ -773,6 +775,15 @@ test('跨图版继承缺素材时保护待确认项，可恢复失败的写入�
  const approved=await f.ok(prepare,{...scope(ready),componentApproval:approval.id});
  assert.equal(approved.approval.callLimit,1);
  assert.deepEqual(approved.target.componentIds,['C01']);
+ const production='/api/canvas/component-production/';
+ const {taskId,packageSha256}=await f.ok(production+'handoff',{...scope(ready),componentApproval:approval.id});
+ const execute=(actor,action)=>f.ok(production+'execute',{actor,action,taskId,packageSha256});
+ assert.equal((await execute(randomUUID(),'assign')).fork_turns,'none');
+ const worker=randomUUID(),taken=await execute(worker,'take');
+ assert.equal(taken.workflow.fingerprint,approval.workflow.fingerprint);
+ assert.deepEqual(taken.scope,['C01']);
+ assert.equal(taken.callLimit,1);
+ await execute(worker,'release');
  // 模拟本地账本已记录的失败，确认不会沿用耗尽的额度或重复授权。
  const root=join(f.root,'projects','.canvas-component-production'),requestId=sha('failed');
  await mkdir(root,{recursive:true});
@@ -887,9 +898,10 @@ test('订阅识别使用选中图版，拒绝越界结果，首次应用后可�
  const requests=[];
  const remote=analysisProvider(body=>{
   requests.push(body);
-  return {components:[requests.length===1?{...recognizedPanel,referenceBBox:[0,0,9999,10]}:
-    {...recognizedPanel,repeatBoxes:[[44,5,73,28]]}],
-   ordinaryTexts:[{content:'时间',classification:'variable',referenceBBox:[1,35,25,42],
+  return {components:[requests.length===1?{...recognizedPanel,layer:'签到弹窗',referenceBBox:[0,0,9999,10]}:
+    {...recognizedPanel,layer:'签到弹窗',repeatBoxes:[[44,5,73,28]],question:'右侧是否被相邻奖励格遮住？',
+     appearance:{structure:'双层描边',color:'蓝色',material:'金属',direction:'向右',effects:'不包含背后光晕',bounds:'实体宽 29，排除两边空白'}}],
+   ordinaryTexts:[{content:'时间',layer:'签到弹窗',classification:'variable',referenceBBox:[1,35,25,42],
     style:{color:'#ecad66',stroke:{width:2,color:'#381101'},shadow:{color:'#120301',blur:1,offsetX:0,offsetY:1}}}]};
  });
  const f=await fixture(t,remote);
@@ -903,10 +915,25 @@ test('订阅识别使用选中图版，拒绝越界结果，首次应用后可�
  await page.click('#image-version-component-observation');
  for(const expected of ['failed','completed']){
   await click('start-analysis');
+  obs('analysis-layer').value='签到弹窗';
+  obs('analysis-exclude').value='背后主界面、货币栏';
   await click('analysis-submit');
   assert.equal(obs('analysis').open,false,obs('analysis-notice').textContent);
   const task=await resultFor(f,target);
   assert.equal(task.status,expected,task.message);
+  const {workflow,canvas}=JSON.parse(requests.at(-1).input[1].content[0].text);
+  assert.equal(workflow?.name,'black-white-pair-ui-assets');
+  assert.deepEqual(canvas.target,{layer:'签到弹窗',exclude:['背后主界面','货币栏']});
+  if(expected==='failed')assert.match(task.message,/C01.*越界/);
+  assert.deepEqual(task.workflow,workflow);
+  assert.equal(canvas.sourceVersionId,referenceId);
+  assert.equal(canvas.sourceSha256,sha(Buffer.from(png,'base64')));
+  for(const name of ['component-identification','component-knowledge-base','component-fidelity','production-quality']){
+   const filename='references/'+name+'.md';
+   const original=await readFile(new URL('../../resources/component-workflow/'+workflow.version+'/'+filename,import.meta.url));
+   assert.equal(workflow.files[filename],sha(original));
+   assert.ok(requests.at(-1).input[0].content.includes(original.toString().split(/\r?\n\r?\n/)[1]));
+  }
   assert.equal(requests.at(-1).input[1].content[1].image_url,'data:image/png;base64,'+png);
   assert.equal((await readAnalysis(f,target)).lists.length,0);
   await page.poll();
@@ -922,6 +949,9 @@ test('订阅识别使用选中图版，拒绝越界结果，首次应用后可�
  const latest=async()=>(await readAnalysis(f,target)).lists.at(-1);
  assert.equal((await latest()).rows[0].name,recognizedPanel.name);
  assert.equal((await latest()).ordinaryTexts[0].classification,'variable');
+ assert.equal((await latest()).observations[0].appearance.bounds,'实体宽 29，排除两边空白');
+ assert.equal((await latest()).observations[0].question,'右侧是否被相邻奖励格遮住？');
+ assert.equal((await latest()).analysisTarget.layer,'签到弹窗');
  assert.deepEqual((await latest()).observations[0].repeatBoxes,[[44,5,73,28]]);
  assert.equal((await latest()).ordinaryTexts[0].style.shadow.color,'#120301');
  await click('undo');
@@ -996,4 +1026,112 @@ test('订阅识别在浏览器中只更新待制作项，保留其余组件和�
  assert.deepEqual(updated.rows[0],list.rows[0]);
  assert.deepEqual(updated.observations.find(r=>r.componentId==='C01').referenceBBox,panel.referenceBBox);
  assert.deepEqual(updated.observations.find(r=>r.componentId==='C02').referenceBBox,recognizedPanel.referenceBBox);
+});
+
+test('规则变动后新请求读取更新原文，旧请求仍按原工作流校验和保存清单',async t=>{
+ const installed=createWorkflowRuntime();
+ const first=await installed.requireBundledWorkflow('black-white-pair-ui-assets');
+ const root=await mkdtemp(join(tmpdir(),'layerscene-analysis-'));
+ t.after(()=>rm(root,{force:true,recursive:true}));
+ await cp(first.root,root,{recursive:true});
+ const path='references/component-identification.md',marker='额外检查按钮边缘刻线';
+ const bytes=await readFile(join(root,path),'utf8')+'\n'+marker;
+ await writeFile(join(root,path),bytes);
+ const manifest=JSON.parse(await readFile(join(root,'manifest.json'),'utf8'));
+ manifest.version+='-sample';
+ manifest.files[path]=sha(bytes);
+ await writeFile(join(root,'manifest.json'),JSON.stringify(manifest));
+ const fingerprint=sha(JSON.stringify(Object.fromEntries(Object.entries(manifest.files).sort(([a],[b])=>a<b?-1:1))));
+ const second={version:manifest.version,root,fingerprint};
+ const runtime=createWorkflowRuntime({releases:[first,second]});
+ let selected=first;
+ const resolve=runtime.requireBundledWorkflow;
+ runtime.requireBundledWorkflow=(name,expected)=>resolve(name,expected??selected);
+ const requests=[];
+ const remote=analysisProvider(body=>{requests.push(body);return {components:[recognizedPanel],ordinaryTexts:[]};});
+ const f=await fixture(t,remote,{runtime});
+ const selection=await enableAnalysis(f,remote);
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ const submit=async()=>{
+  const {recognitionScope:canvas}=await readAnalysis(f,target);
+  await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),canvas},202);
+  const analysis=await resultFor(f,target);
+  assert.equal(analysis.status,'completed',analysis.message);
+  return analysis;
+ };
+ const old=await submit();
+ selected=second;
+ const {source,list}=await f.ok(observation+'/prepare',target);
+ await f.ok(observation+'/change-members',{...target,operation:'recognize',taskId:old.id,componentRevision:list.id,
+  sourceSha256:source.sha256,listSha256:list.listSha256,observationVersion:list.observationVersion});
+ const current=await submit();
+ assert.equal(requests[0].input[0].content.includes(marker),false);
+ assert.ok(requests[1].input[0].content.includes(marker));
+ assert.equal(current.workflow.fingerprint,fingerprint);
+ const saved=(await f.ok(observation+'/prepare',target)).list;
+ assert.equal(saved.workflow?.fingerprint,first.fingerprint);
+ assert.equal(saved.analysisTaskId,old.id);
+ assert.deepEqual(saved.approvals,[]);
+});
+
+test('明确排除与手动删除优先，过期识别结果不能覆盖人工调整',async t=>{
+ const requests=[];
+ const remote=analysisProvider(request=>{
+  requests.push(JSON.parse(request.input[1].content[0].text));
+  return {components:[requests.length===1?recognizedPanel:{...recognizedPanel,name:'资源栏',englishName:'currency'}],ordinaryTexts:[]};
+ });
+ const f=await fixture(t,remote);
+ const selection=await enableAnalysis(f,remote);
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ async function edit(data,status=200){
+  const {source,list}=await f.ok(observation+'/prepare',target);
+  const route=data.operation?'change-members':'save-position';
+  return f.ok(observation+'/'+route,{...target,componentRevision:list.id,sourceSha256:source.sha256,
+   listSha256:list.listSha256,observationVersion:list.observationVersion,...data},status);
+ }
+ await edit({operation:'add'});
+ await edit({operation:'remove',componentId:'C01'});
+ const submit=async()=>{
+  const {recognitionScope:canvas}=await readAnalysis(f,target);
+  await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),canvas},202);
+  return resultFor(f,target);
+ };
+ const rejected=await submit();
+ assert.equal(rejected.status,'failed');
+ assert.match(rejected.message,/C01.*排除/);
+ assert.ok(requests[0].canvas.excluded.some(row=>row.englishName==='sign-in-panel'));
+ const accepted=await submit();
+ assert.equal(accepted.status,'completed',accepted.message);
+ await edit({componentId:'C01',referenceBBox:[2,3,40,20],evidence:'用户核对实边'});
+ await edit({operation:'recognize',taskId:accepted.id},409);
+ const {list}=await f.ok(observation+'/prepare',target);
+ assert.deepEqual(list.annotations[0].referenceBBox,[2,3,40,20]);
+ assert.equal(list.version,3);
+ assert.deepEqual(list.approvals,[]);
+});
+
+test('只分析奖励弹窗保留底层和独立文字，调整清单后仍可核对观察依据',async t=>{
+ const appearance={structure:'圆角框',color:'蓝',material:'金属',direction:'正视',effects:'仅内发光',bounds:'沿内沿确认实体宽高，排除下侧投影'};
+ const tile={...recognizedPanel,name:'奖励格',englishName:'reward-slot',description:'包含奖励格，排除锁与数量',
+  layer:'奖励弹窗',appearance,overlays:['lock'],artworkTexts:[]};
+ const lock={...tile,id:'C02',englishName:'lock',name:'小锁',description:'包含锁体，排除奖励格',includes:'锁体',excludes:'奖励格',overlays:[]};
+ const remote=analysisProvider(()=>({components:[tile,lock],ordinaryTexts:[]}));
+ const f=await fixture(t,remote),selection=await enableAnalysis(f,remote);
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ const {recognitionScope,lists:[base]}=await readAnalysis(f,target);
+ const canvas={...recognitionScope,target:{layer:'奖励弹窗',exclude:['签到底板']}};
+ await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),canvas},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'completed',task.message);
+ const scope=list=>({...target,componentRevision:list.id,sourceSha256:canvas.sourceSha256,listSha256:list.listSha256,observationVersion:list.observationVersion});
+ await f.ok(observation+'/change-members',{...scope(base),operation:'recognize',taskId:task.id});
+ const saved=(await f.ok(observation+'/prepare',target)).list;
+ assert.deepEqual(saved.rows.map(row=>row.englishName),['sign-in-panel','reward-slot','lock']);
+ assert.deepEqual(saved.ordinaryTexts,base.ordinaryTexts);
+ assert.deepEqual(saved.observations[0].referenceBBox,panel.referenceBBox);
+ assert.deepEqual(saved.observations[1].overlays,['lock']);
+ await f.ok(observation+'/revise-boundaries',{...scope(saved),componentId:'C02',includes:'蓝色格底',excludes:'数量、锁'});
+ const edited=(await f.ok(observation+'/prepare',target)).list;
+ assert.deepEqual(edited.observations.find(item=>item.componentId==='C02').appearance,appearance);
+ assert.equal(edited.rows[0].name,'签到底板');
 });

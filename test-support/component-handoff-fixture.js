@@ -6,15 +6,15 @@ import {solidPng} from './alpha-continuation-fixture.js';
 import {startTestServer} from './test-server.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
-export async function openHandoffFixture(root){
- const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects')}));
+export async function openHandoffFixture(root,runtime){
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentOptions:{runtime}}));
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  async function api(path,body){
   const response=await fetch(origin+'/api/canvas/'+path,{method:body?'POST':'GET',
    headers:{'x-layerscene-token':token,'content-type':'application/json'},body:JSON.stringify(body)});
   const value=await response.json();if(!response.ok)throw Error(value.error);return value;
  }
- async function make(name,count,color,selected){
+ async function confirm(name,count,color,selected){
   await mkdir(root,{recursive:true});
   const filePath=join(root,name+'.png'),listPath=join(root,name+'(组件列表).md');
   const ids=Array.from({length:count},(_,k)=>'C'+String(k+1).padStart(2,'0'));
@@ -37,9 +37,13 @@ export async function openHandoffFixture(root){
    attemptPolicy:'within-approved-retries'});
   const {list:approved}=await api('component-observation/prepare',query);
   const input={...query,componentApproval:approved.approvals.at(-1).id};
+  return input;
+ }
+ async function make(...args){
+  const input=await confirm(...args);
   return {input,...await api('component-production/handoff',input)};
  }
- return {api,origin,make,async close(){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
+ return {api,origin,make,confirm,async close(){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
 }
 export function fixtureSpecs(ids){
  const keys=['subject','geometry','appearance','details','exclusions','completion','effects'];

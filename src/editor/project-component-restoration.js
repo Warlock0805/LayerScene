@@ -400,8 +400,9 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    }
    fresh.delete(identity);
    const updated=member.layer;
-   if(metadata?.recognitionId&&member.z!==undefined)rank.set(layer.id,member.z);
    const review=plan.list.inheritance.barReview;
+   // 旧条复核只更新填充范围和显示状态，原图观察的层序与手动排序使用不同的坐标。
+   if(!review&&metadata?.recognitionId&&member.z!==undefined)rank.set(layer.id,member.z);
    const delta=review||index||!metadata?.adjustment?[0,0,0,0]:[...metadata.adjustment];
    const original=index?metadata?.repeatBoxes?.[index-1]??layer.canvasPlacement?.referenceBBox:
     review?metadata?.previousBarBox:metadata?.referenceBBox;

@@ -1015,18 +1015,20 @@ async function checkRestoredButton(root,asset,bytes){
  const original=join(archive,'settings-confirm切图','settings-save-button.png');
  assert.equal(sha(await readFile(original)),'8d31e0081af3883f8041a29cf1a30c8258f8febb2cdd3dc70a05701d419bcb77');
  assert.equal(sha(bytes),asset.sha256);
- assert.deepEqual([asset.width,asset.height],[2108,706]);
+ assert.deepEqual([asset.width,asset.height],[2108,556]);
  const restored=join(root,'restored-button.png');
  await writeFile(restored,bytes);
- // 以独立解码器比对去除透明边后的每个像素，包含半透明边缘。
+ // 独立解码并核对上下两段噪点，逐像素比对主体和半透明边缘。
  await exec(process.env.LAYERSCENE_PYTHON??'python',['-B','-c',`
 import sys
 from PIL import Image
 original, restored = (Image.open(path).convert('RGBA') for path in sys.argv[1:])
-bounds = original.getchannel('A').getbbox()
-assert bounds == (34, 2, 2142, 708)
-assert restored.size == (2108, 706)
-assert restored.tobytes() == original.crop(bounds).tobytes()
+alpha = original.getchannel('A')
+assert alpha.getbbox() == (34, 2, 2142, 708)
+assert alpha.crop((34, 2, 2142, 86)).getextrema()[1] == 1
+assert alpha.crop((34, 642, 2142, 708)).getextrema()[1] == 1
+assert restored.size == (2108, 556)
+assert restored.tobytes() == original.crop((34, 86, 2142, 642)).tobytes()
 `,original,restored]);
 }
 test('美术交付从真实批次导出确认页和待补稿，独立打开后可以保存图层与文字', {

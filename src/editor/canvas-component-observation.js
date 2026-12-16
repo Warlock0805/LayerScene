@@ -713,6 +713,17 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     let revision=current.pendingBoundary?.revision;
     if(!revision){
      revision=await memberRevision(context,input,validateList,inherited);
+     if(input.operation==='recognize'&&current.inheritance){
+      // 忽略重新绑定清单时产生的版本字段，按组件核对观察与艺术字，避免仅因排序变化保存空修订。
+      const {members}=revision;
+      const content=list=>list.rows.map(row=>({
+       row,
+       observations:list.observations.filter(item=>item.componentId===row.id).map(({version,inputDigest,...item})=>item),
+       artworkTexts:list.artworkTexts.filter(item=>item.componentId===row.id)
+      }));
+      if(isDeepStrictEqual(content(current),content(members)))return {...current,inheritance:members.inheritance,
+       analysisTaskId:members.analysisTaskId,workflow:members.workflow};
+     }
      await saveRecords({...current,pendingBoundary:{request,revision}});
     }
     await replaceAuthorityList(service,{artifact:{path:current.listPath,sha256:current.listSha256}},revision);

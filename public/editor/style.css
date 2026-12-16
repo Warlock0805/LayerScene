@@ -407,7 +407,14 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 #canvas-observation-body{overflow-wrap:anywhere}
 #canvas-observation-identity{margin-bottom:12px}
 #canvas-observation-identity summary{cursor:pointer}
-#canvas-observation-analysis { background:#1a2130; color:#edf2fd; border:1px solid #43516c; border-radius:10px; padding:20px; width:min(760px,92vw); max-height:90vh; overflow:auto; overflow-wrap:anywhere }
+#bar-dialog section { padding:12px; background:#232f43; border-radius:8px; margin-top:10px }
+#bar-dialog p { margin:6px 0; font-size:13px; line-height:1.55 }
+#bar-dialog footer { position:sticky; bottom:-20px; background:#1a2130; padding:8px 0 }
+#bar-status { color:#ffd391 }
+#bar-dialog .canvas-reviewed-png { height:84px }
+#bar-dialog .canvas-asset-original { margin:8px auto; overflow:visible; clip-path:inset(-2px) }
+#bar-dialog::backdrop { background:rgb(5 10 21 / 65%) }
+#bar-dialog, #canvas-observation-analysis { background:#1a2130; color:#edf2fd; border:1px solid #43516c; border-radius:10px; padding:20px; width:min(760px,92vw); max-height:90vh; overflow:auto; overflow-wrap:anywhere }
 #canvas-observation-analysis::backdrop { background:rgb(5 10 21 / 65%) }
 #canvas-observation-analysis h3 { margin:0 0 10px }
 #canvas-observation-analysis .canvas-observation-controls:last-child { justify-content:flex-end }

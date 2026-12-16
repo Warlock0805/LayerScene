@@ -27,6 +27,7 @@ export function componentInheritance({api,openButton,apply,owner,copyText}){
  function synchronize(){
   get('undo').disabled=working||!undo.length;get('redo').disabled=working||!redo.length;
   for(const key of ['apply','copy','reuse','remake'])get(key).disabled=working||!plan;
+  if(plan?.emptyReason)get('apply').disabled=true;
   get('cancel').disabled=working;
   for(const el of [source,revision,layout,...options.map(get)])el.disabled=working||!data;
   get('results').inert=rows.inert=working;
@@ -183,7 +184,7 @@ export function componentInheritance({api,openButton,apply,owner,copyText}){
   try{
    const result=await api(base+'preview',input);if(turn!==epoch)return;
    plan=result;render();
-   status.textContent=(data.targetRevision?'将新增清单修订，原清单保留。':'')+
+   status.textContent=plan.emptyReason||(data.targetRevision?'将新增清单修订，原清单保留。':'')+
     (plan.diff.changed===null?'未执行差异分析，请逐项核对。':'请核对右侧处理方式，批量操作只影响筛选出的组件。');
   }catch(error){if(turn===epoch)status.textContent=error.message;}
  }

@@ -1,3 +1,4 @@
+import {legacyBars,applyBarChanges} from './legacy-bars.js';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {stableId} from './batch-workbench-layout.js';
@@ -6,6 +7,7 @@ import {storeLayeredAsset} from './image-version-layered.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {mapping,mapBox,compareComponents} from './component-differences.js';
 import {validId} from './canvas-sources.js';
+import {excludedMembers} from './canvas-recognition.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const pos=(list,id)=>list?.observations.find(o=>o.componentId===id)??list?.annotations?.find(o=>o.componentId===id);
@@ -60,7 +62,7 @@ export function createComponentInheritance(service,observations,production,resto
   const {bytes,mime}=await observations.image({projectId,pageId,sourceVersionId});
   return mime==='image/png'?bytes:(await decodeImportImage(service,bytes,mime.split('/').at(-1))).png;
  }
- async function preview(input,commit=false){
+ async function preview(input,commit=false,review){
   const {projectId,pageId,fromId,fromRevision,layoutId}=input;
   const {project,page,canvas,graph,node,target,pending}=await context(input);
   const save=inherited=>observations.changeMembers({projectId,pageId,sourceVersionId:node.id,sourceSha256:target.source.sha256,
@@ -68,7 +70,7 @@ export function createComponentInheritance(service,observations,production,resto
   if(commit&&pending?.key&&pending.key===hash([input.digest,input.decisions]))return save({inheritance:pending});
   const revision=project.revision;
   const options=Object.fromEntries(['list','manual','assets','layout','auto'].map(k=>[k,input.options?.[k]!==false]));
-  if(!validId(fromId)||!validId(fromRevision)||fromId===node.id||!graph.nodes.some(n=>n.id===fromId))
+  if(!validId(fromId)||!validId(fromRevision)||!review&&fromId===node.id||!graph.nodes.some(n=>n.id===fromId))
    throw error('请选择本界面的另一张图版及其清单。',400);
   if(!options.list&&!target.list)throw error('目标尚无清单，请勾选继承组件清单。');
   const original={projectId,pageId,sourceVersionId:fromId,componentRevision:fromRevision};
@@ -78,6 +80,9 @@ export function createComponentInheritance(service,observations,production,resto
   const history=project.canvasComponentLists.filter(l=>l.pageId===pageId&&l.sourceVersionId===source.id&&l.sourceSha256===source.sha256&&l.version<=list.version);
   const first=history[0],baseline=options.manual?list:first;
   const basis=options.list?baseline:target.list;
+  // 重新继承及仅采用早期观察时，仍沿用两份清单已明确删除的成员。
+  const excluded=[...excludedMembers(target.list,project),...(options.list?excludedMembers(list,project):[])];
+  const omitted=new Set(excluded.map(row=>row.englishName));
   let snapshot,layoutChoice;
   if(layoutId&&(options.layout||options.assets)){
    const available=await choices(input);
@@ -99,7 +104,16 @@ export function createComponentInheritance(service,observations,production,resto
       !['referenceBBox','includes','excludes'].every(k=>isDeepStrictEqual(before?.[k],observation?.[k]))))break;
     const run=runs.findLast(r=>r.target.revisionId===revision.id&&r.target.sourceSha256===source.sha256&&
      r.target.listSha256===revision.listSha256&&!r.authorityError&&r.members.some(m=>m.componentId===previous.id&&m.status==='qualified'));
-    const delivered=run?.members.find(m=>m.componentId===previous.id)?.artifacts.find(a=>a.kind==='qualified');
+    const member=run?.members.find(m=>m.componentId===previous.id);
+    if(review&&member){
+     const approval=revision.approvals?.find(a=>a.id===run.target.approvalId);
+     const bound=approval?.members.find(m=>m.row.id===previous.id)?.observation;
+     if(run.target.projectId!==projectId||run.target.pageId!==pageId||run.target.listVersion!==revision.version||
+       !run.target.componentIds.includes(previous.id)||!isDeepStrictEqual(member.row,previous)||
+       run.target.approvalId&&(!bound||!isDeepStrictEqual(bound.row,previous)||
+       !['referenceBBox','includes','excludes','fill'].every(k=>isDeepStrictEqual(bound[k],before?.[k]))))return {conflict:true};
+    }
+    const delivered=member?.artifacts.find(a=>a.kind==='qualified');
     if(!delivered)continue;
     if(revision.id!==list.id){
      if(!priorChecks.has(revision.id))priorChecks.set(revision.id,observations.inspect({...original,componentRevision:revision.id}));
@@ -128,6 +142,7 @@ export function createComponentInheritance(service,observations,production,resto
   const attachments=new Map();
   for(const row of basis.rows){
    const key=row.englishName;
+   if(omitted.has(key))continue;
    const old=list.rows.find(r=>r.englishName===key);
    const initial=first.rows.find(r=>r.englishName===key),item=old&&pos(list,old.id);
    const origin=old&&heritage(list,key),initialBox=initial&&pos(first,initial.id);
@@ -154,9 +169,10 @@ export function createComponentInheritance(service,observations,production,resto
     data.asset=asset;readers.set(uid,read);
    };
    if(options.assets&&old){
-    const {run,delivered,revisionId,sourceComponentId}=await qualified(old);
+    const {run,delivered,revisionId,sourceComponentId,conflict}=await qualified(old);
+    if(conflict)data.conflict=true;
     const approved=member?.origin.filter(o=>['adopted','pending-review'].includes(o.status)).flatMap(o=>o.artifacts.filter(a=>a.kind==='qualified'&&a.decision?.verdict!=='reject').map(a=>({o,a}))).at(-1);
-    if(approved){
+    if(approved&&!review){
      const {o,a}=approved;
      register({kind:o.status==='adopted'?'adopted':'qualified',sha256:a.sha256,imageUrl:a.imageUrl,artifactId:a.id,batchId:o.batchId,listEntryId:o.listEntryId},
       ()=>batches.image(o.batchId,{listEntryId:o.listEntryId,artifactId:a.id}));
@@ -166,6 +182,7 @@ export function createComponentInheritance(service,observations,production,resto
     }
     if(delivered){
      register({kind:'qualified',sha256:delivered.sha256,imageUrl:delivered.imageUrl,requestId:run.requestId,artifactId:delivered.id,revisionId,sourceComponentId},
+      review?()=>production.image({requestId:run.requestId,artifactId:delivered.id}):
       async()=> (await production.delivery({...original,revisionId,requestId:run.requestId,artifactId:delivered.id},checked)).readBytes());
     }
     if(member?.status==='adopted'){
@@ -188,6 +205,44 @@ export function createComponentInheritance(service,observations,production,resto
   if(template){
    for(const layer of template.layers)if(attachments.has(layer.id))layer.inheritedKey=attachments.get(layer.id);
   }
+  if(review){
+   const links=[],copies=[];
+   for(const item of items){
+    const prior=heritage(list,item.key);
+    const link=prior?{...prior}:{uid:item.uid,key:item.key,sourceComponentId:item.id,kind:'unchanged',
+     manual:item.manual,referenceBBox:pos(list,item.id)?.referenceBBox,action:'missing'};
+    if(item.layerId)link.layerId=item.layerId;
+    if(item.asset){
+     try{
+      const bytes=await readers.get(item.uid)();
+      if(createHash('sha256').update(bytes).digest('hex')!==item.asset.sha256)throw error('素材摘要不符');
+      if(review.changes){
+       const {sha256,versionId,componentId}=item.asset;
+       copies.push(async()=>storeLayeredAsset(service,projectId,await readers.get(item.uid)(),
+        versionId??stableId(item.uid,sha256),componentId??item.uid,sha256));
+      }
+      const {imageUrl,...asset}=item.asset;
+      link.asset=asset;
+      if(!prior||asset.kind==='manual'||asset.kind==='adopted')link.action='reuse';
+     }catch(cause){
+      if(review.changes)throw error(item.id+' 素材待核对，'+cause.message);
+      item.conflict=true;
+     }
+    }
+    if(item.ambiguous||item.conflict){
+     link.action='review';delete link.asset;
+    }
+    links.push(link);
+   }
+   const inherited={projectId,source:refOf(source),sourceRevision:list.id,listSha256:list.listSha256,
+    observationVersion:list.observationVersion,options,excluded:[],...list.inheritance,initial:false,items:links};
+   if(template){
+    inherited.layoutChoice=layoutChoice;
+    inherited.layout={width:template.width,height:template.height,groups:template.groups,layers:template.layers,
+     assets:snapshot.assets.map(({url,...meta})=>meta)};
+   }
+   return {items,inherited,revision,copies};
+  }
   const diff=options.auto?compareComponents({canvas,source,target:target.source,from:await pixels(projectId,pageId,source.id),
    to:await pixels(projectId,pageId,node.id),items,regions}):{areas:[],clusters:[],changed:null};
   for(const item of items){
@@ -199,9 +254,13 @@ export function createComponentInheritance(service,observations,production,resto
   for(const box of diff.clusters){
    if(items.length>=200||box[2]-box[0]<4||box[3]-box[1]<4)continue;
    const uid=stableId(node.id,'change',box);
-   items.push({uid,key:'change-'+uid.slice(0,12),name:'疑似新增组件 '+(items.length+1),box,targetBox:newMap.toSource(box),kind:'added',action:'review',suggestion:true});
+   const key='change-'+uid.slice(0,12);
+   if(omitted.has(key))continue;
+   items.push({uid,key,name:'疑似新增组件 '+(items.length+1),box,targetBox:newMap.toSource(box),kind:'added',action:'review',suggestion:true});
   }
-  const data={canvas,source:refOf(source),target:refOf(target.source),fromRevision,listSha256:list.listSha256,
+  const emptyReason=!items.length&&omitted.size?'已排除删除过的组件，当前没有可继承的成员。请选择其他来源清单。':null;
+  if(commit&&emptyReason)throw error(emptyReason);
+  const data={...(emptyReason?{emptyReason}:{}),canvas,source:refOf(source),target:refOf(target.source),fromRevision,listSha256:list.listSha256,
    observationVersion:list.observationVersion,targetRevision:target.list?.id??null,targetObservationVersion:target.list?.observationVersion,
    layoutId:layoutChoice?.versionId,options,items,diff,revision};
   const digest=hash(data);
@@ -251,8 +310,42 @@ export function createComponentInheritance(service,observations,production,resto
     assets:snapshot.assets.map(({url,...meta})=>meta)},excluded:items.filter(i=>!links.some(l=>l.uid===i.uid)).map(i=>({uid:i.uid,key:i.key,kind:i.kind}))};
   if(revision!==project.revision)throw error('工程已有新修改，请重新核对。');
   const inherited={projectRevision:revision,inheritance,rows,observations:observationsOut,annotations,
+   ...(excluded.length?{excluded:[...new Map(excluded.map(row=>[row.englishName,row])).values()]}:{}),
    ordinaryTexts:basis.ordinaryTexts.map(transform),artworkTexts:basis.artworkTexts.filter(t=>ids.has(t.componentId)).map(t=>({...transform(t),componentId:ids.get(t.componentId)}))};
   return save(inherited);
  }
- return {choices,preview:input=>preview(input),apply:input=>preview(input,true)};
+ async function reviewBars(input){
+  const {target:{source,list}}=await context(input);
+  if(!list||list.id!==input.componentRevision||list.listSha256!==input.listSha256||
+    source.sha256!==input.sourceSha256||list.observationVersion!==input.observationVersion)
+   throw error('图版、清单或观察版本已变化，请返回当前修订重新核对。');
+  const {projectId,pageId,sourceVersionId,changes}=input;
+  const candidates=legacyBars(list);
+  if(changes!==undefined&&(!Array.isArray(changes)||!changes.length||changes.length>candidates.length))
+   throw error('请勾选需要修正的填充组件。');
+  if(!candidates.length)return {items:[]};
+  const {layouts}=await choices(input);
+  const layout=layouts.find(l=>l.current&&l.revisionId===list.id&&l.parents.includes(source.id));
+  const {items:materials,inherited,revision,copies}=await preview({projectId,pageId,sourceVersionId,fromId:source.id,
+   fromRevision:list.id,layoutId:layout?.versionId,options:{auto:false}},false,{changes});
+  const items=candidates.map(item=>{
+   const material=materials.find(m=>m.id===item.id);
+   const link=inherited.items.find(m=>m.key===item.key);
+   const conflict=material.conflict||material.ambiguous;
+   const manual=link.asset?.kind==='manual';
+   return {...item,manual:link.manual||manual,asset:material.asset,
+    ...(conflict||manual?{status:'blocked',reason:manual?'保留人工替换，请在原分层稿核对':'成员或素材依据冲突，请核对原记录'}:
+     item.status==='full'&&link.asset&&['reuse','layout'].includes(link.action)?{status:'reuse',reason:'已有满条可复用'}:{})};
+  });
+  const digest=hash([source.sha256,list.id,list.listSha256,list.observationVersion,inherited,items]);
+  if(!changes)return {items,digest};
+  if(input.digest!==digest)throw error('素材、布局或观察依据已变化，请重新核对。');
+  const key=hash([digest,changes]);
+  const next=applyBarChanges(list,items,changes,inherited,key,error);
+  for(const copy of copies)await copy();
+  return observations.changeMembers({projectId,pageId,sourceVersionId,componentRevision:list.id,sourceSha256:source.sha256,
+   listSha256:list.listSha256,observationVersion:list.observationVersion,operation:'review-bars'},production.validateList,
+   {...next,projectRevision:revision});
+ }
+ return {choices,reviewBars,preview:input=>preview(input),apply:input=>preview(input,true)};
 }

@@ -484,6 +484,7 @@ async function completeControlledBatch(f,entry,productionIds){
     checks:checks(fields),transparency:checks(['light_background','dark_background','holes_edges'])},
    output:{mode:'透明PNG',status:'pass',details:'受控夹具透明边缘'}}}});
  }
+ return png;
 }
 
 test('批量旧条登记内沿时保留端点疑问，供还原时区分待核对范围',async t=>{
@@ -575,7 +576,7 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  let entry=await f.register(item,f.listPath,undefined,positions);
  const componentIds=['C02','C03'],productionIds=['C01',...componentIds];
  entry=await f.approve(entry,'production',productionIds,3);
- await completeControlledBatch(f,entry,productionIds);
+ const png=await completeControlledBatch(f,entry,productionIds);
  const canvas=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:f.filePath,createProject:true});
  const {projectId,pageId}=canvas,observation='/api/canvas/component-observation';
  const prepared=await f.ok(observation+'/prepare',{projectId,pageId});

@@ -1,4 +1,5 @@
 import {fillRequirements,isProgressFill} from './progress-fill.js';
+import {runListGuard} from './component-analysis-rules.js';
 import {pendingRecognition} from './canvas-recognition.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
@@ -103,8 +104,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
   const {root}=await resolveWorkflow();
   try{
    const python=await service.workflowRuntime.imagePython();
-   await exec(python,['-B',join(root,'scripts','workflow_guard.py'),'validate-list',path,...(allowEmpty?['--allow-empty']:[])],
-    {timeout:35000,windowsHide:true,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+   await runListGuard(python,root,path,allowEmpty);
   }catch(error){
    throw service.editError('原 skill 无法校验五列清单：'+(error.stderr?.trim()||'请核对原 skill 与 Python 运行环境。'),409);
   }

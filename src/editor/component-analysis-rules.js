@@ -34,6 +34,11 @@ export async function componentAnalysisRules(runtime,expected){
  return {workflow,prompt,root};
 }
 
+export async function runListGuard(python,root,path,allowEmpty){
+ await promisify(execFile)(python,['-B',join(root,'scripts','workflow_guard.py'),'validate-list',path,...(allowEmpty?['--allow-empty']:[])],
+  {timeout:35000,windowsHide:true,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+}
+
 export async function validateAnalyzedList(service,path,expected,allowEmpty=false){
  const runtime=service.workflowRuntime;
  if(!expected)throw unavailable('原识别请求缺少版本');
@@ -42,8 +47,7 @@ export async function validateAnalyzedList(service,path,expected,allowEmpty=fals
   throw unavailable('分析工作流依据不符');
  try{
   const python=await runtime.imagePython();
-  await promisify(execFile)(python,['-B',join(release.root,'scripts','workflow_guard.py'),'validate-list',path,...(allowEmpty?['--allow-empty']:[])],
-   {timeout:35000,windowsHide:true,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+  await runListGuard(python,release.root,path,allowEmpty);
  }catch(error){
   throw service.editError('分析五列清单校验失败，'+(error.stderr?.trim()||'请检查随附组件规则与 Python 依赖。'),409);
  }

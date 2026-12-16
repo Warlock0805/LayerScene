@@ -451,7 +451,9 @@ test('图版成员修订可只改名称和输出类型，保存确认后仍能�
 test('工程页保留字样用途并指出缺失的文字证据',async t=>{
  const f=await fixture(t),prepared=await f.prepare();
  const labelled={ordinaryTexts:[
-  {content:'领取',classification:'fixed',purpose:'按钮文案',referenceBBox:[30,60,100,85],evidence:'实际按钮文字'},
+  {content:'领取',classification:'fixed',purpose:'按钮文案',referenceBBox:[30,60,100,85],evidence:'实际按钮文字',z:4,
+   style:{fontFamily:'serif',fontSize:20,color:'#fff2b0',fontWeight:700,textAlign:'center',stroke:null,
+    shadow:{color:'#210000',offsetX:1,offsetY:2,blur:3}}},
   {content:'1/7',classification:'variable',purpose:'签到进度'},
   {content:null,classification:'uncertain'}
  ],artworkTexts:[{content:'每日签到',componentId:'C02',purpose:'装饰标题'}]};
@@ -463,6 +465,8 @@ test('工程页保留字样用途并指出缺失的文字证据',async t=>{
  const [fixed,dynamic,missing]=page.$('#canvas-observation-ordinary').children;
  assert.match(fixed.textContent,/领取（普通文字）.*按钮文案/);
  assert.doesNotMatch(fixed.textContent,/待核对/);
+ for(const value of ['serif','20 px','700','居中','#fff2b0','无描边','阴影','#210000','层序 4'])assert.ok(fixed.textContent.includes(value),fixed.textContent);
+ assert.match(dynamic.textContent,/样式待核对/);
  assert.match(dynamic.textContent,/1\/7（动态值）.*签到进度.*位置待核对/);
  assert.match(missing.textContent,/内容待核对/);
  assert.match(page.$('#canvas-observation-artwork').children[0].textContent,/每日签到（艺术字，C02）.*装饰标题.*边界待核对/);

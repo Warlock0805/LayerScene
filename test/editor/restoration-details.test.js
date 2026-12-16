@@ -103,6 +103,64 @@ test('资源栏与列表分开拆出加号和角标，拒绝相互作为覆盖�
  assert.equal(read(),null);
 });
 
+test('识别将底板内的动态值排除出图片，保留艺术字并定位越界的文字或效果',()=>{
+ const source={width:120,height:60};
+ const panel={name:'限时礼包底板',id:'C01',englishName:'gift',referenceBBox:[0,0,120,60],z:1,
+  description:'包含底板，排除邻居',includes:'礼包底板',excludes:'关闭按钮',evidence:'四角完整',
+  artworkTexts:[{content:'限时',referenceBBox:[10,0,50,10]}],outputType:'透明PNG'};
+ const ordinaryTexts=['¥12','Lv.8','01:59','85%','×20'].map((content,i)=>({content,classification:'variable',
+  purpose:['价格','等级','倒计时','进度','数量'][i],referenceBBox:[20*i,15,20*i+20,40],z:3}));
+ let message;
+ const read=()=>validateCanvasAnalysis({components:[panel],ordinaryTexts},source,issue=>{message=issue;});
+ const result=read().components[0];
+ assert.deepEqual(result.artworkTexts,panel.artworkTexts);
+ for(const {content} of ordinaryTexts){
+  assert.ok(result.description.includes(content));
+  assert.ok(result.excludes.includes(content));
+ }
+ ordinaryTexts[2].style={shadow:{blur:-3,color:'#000000',offsetX:1,offsetY:1}};
+ assert.equal(read(),null);
+ assert.match(message,/第 3 项.*阴影/);
+ delete ordinaryTexts[2].style;
+ ordinaryTexts[4].referenceBBox[2]=121;
+ assert.equal(read(),null);
+ assert.match(message,/第 5 项.*原图/);
+});
+
+test('文字区分未辨认与关闭效果，按设计尺寸标出需复核的效果',()=>{
+ const explicit={fontFamily:'serif',fontSize:12,textAlign:'center',fontWeight:700,color:'#fff0bb',stroke:null};
+ const text={content:'今日',classification:'uncertain',referenceBBox:[8,12,48,36],style:explicit};
+ const render=(style,scale=2)=>restorationTextLayer('page',{...text,style},1,{scale,offsetX:4,offsetY:2});
+ const layer=render(explicit);
+ assert.deepEqual([layer.x,layer.y,layer.width,layer.height,layer.style.fontSize],[20,26,80,48,24]);
+ assert.deepEqual(layer.restorationText.missingStyle,['shadow']);
+ assert.deepEqual(render({...explicit,shadow:null}).restorationText.missingStyle,[]);
+ const extreme=render({...explicit,stroke:{width:15,color:'#110000'},shadow:null});
+ assert.deepEqual(extreme.restorationText.missingStyle,['stroke']);
+ assert.match(extreme.restorationText.scaleWarning,/设计画幅.*描边/);
+ const source={width:60,height:40},rgba=Buffer.alloc(60*40*4);
+ for(let i=0;i<60*40;i++)rgba.set(i%2?[235,219,8,255]:[10,6,2,255],4*i);
+ const estimated=sourceTextStyle(text,source,rgba);
+ const restored=restorationTextLayer('page',estimated,1,{scale:1,offsetX:0,offsetY:0});
+ assert.deepEqual(restored.restorationText.missingStyle,['shadow']);
+ assert.equal(restored.style.stroke,undefined);
+ assert.equal(restored.style.color,'#fff0bb');
+});
+
+test('已核对文字排除范围重复校验时保持稳定，底板遮挡独立文字时定位到双方',()=>{
+ const source={width:120,height:60};
+ const panel={name:'价格底板',id:'C01',englishName:'price-panel',referenceBBox:[0,0,120,60],z:1,
+  description:'包含金边底板，排除邻居',includes:'金边底板',excludes:'左侧按钮',evidence:'完整',artworkTexts:[],outputType:'透明PNG'};
+ const ordinaryTexts=[{content:'¥12',classification:'variable',purpose:'价格',referenceBBox:[25,10,80,45],z:3}];
+ const value=validateCanvasAnalysis({components:[panel],ordinaryTexts},source);
+ const second=validateCanvasAnalysis(value,source);
+ assert.deepEqual(second.components,value.components);
+ panel.z=4;
+ let issue;
+ assert.equal(validateCanvasAnalysis({components:[panel],ordinaryTexts},source,message=>{issue=message;}),null);
+ assert.match(issue,/C01.*第 1 项.*层序/);
+});
+
 test('实例层序与归属随原图框逐项保留，重复、越界和归属冲突指向具体实例',()=>{
  const common={description:'包含主体，排除其他标记',includes:'主体',excludes:'其他标记',evidence:'完整实边',artworkTexts:[],outputType:'透明PNG'};
  const base={...common,name:'圆底',englishName:'base',id:'C01',referenceBBox:[0,0,20,20],repeatBoxes:[[40,0,60,20]],z:1,overlays:['badge']};

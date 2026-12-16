@@ -1,7 +1,7 @@
 import {fillPrompt,fillSpec,fillIssue} from './progress-fill.js';
 import {componentAnalysisRules} from './component-analysis-rules.js';
 import {isDeepStrictEqual} from 'node:util';
-import {validObservedTextStyle} from './batch-workbench-list-review.js';
+import {textStyleIssue,validObservedTextStyle} from './batch-workbench-list-review.js';
 import {instanceIssue,observationDetails,validPlacementDetails,placementDetails} from './component-observations.js';
 
 export const canvasAnalysisKind='canvas-component-analysis';
@@ -68,7 +68,7 @@ const prompt=`你是 UI 组件观察员。只分析输入图，不生成图片�
 只输出 JSON 对象 {"components":[{"id":"C01","name":"组件中文名","englishName":"kebab-case","description":"包含…，排除…","outputType":"透明PNG","referenceBBox":[0,0,20,20],"includes":"包含的可见元素","excludes":"排除的相邻内容","evidence":"本图定位依据","z":1,"artworkTexts":[{"content":"标题","referenceBBox":[1,1,19,19]}]}],"ordinaryTexts":[{"content":"文字","classification":"fixed","referenceBBox":[1,1,19,19],"purpose":"用途","evidence":"定位依据"}]}。
 共用底座、资源条底板、加号、红点和角标每种外观只建一项，referenceBBox 为第一个实例，repeatBoxes 列出其余所有实际可见实例的独立原图框。只在有红点的位置记录红点。图标和底座分层，底座在图标下。外观或交互状态不同的素材分别列项。仅一个实例时 repeatBoxes 写 []。按首框、其余框的顺序写 instanceDetails 数组，逐项记录层序 z，独立覆盖物注明所属底座的英文名 owner 和从 0 开始的 ownerInstance，层序高于所属底座。
 ${fillPrompt}
-普通和动态文字均填写 z 和 style，按实际原图估计 fontFamily、fontSize、fontWeight、textAlign、color、stroke:{width,color} 和 shadow:{offsetX,offsetY,blur,color}。颜色用 #RRGGBB，尺寸为原图像素，没有描边或阴影用 null。
+普通和动态文字均填写 z 和 style，按实际原图估计 fontFamily、fontSize、fontWeight、textAlign、color、stroke:{width,color} 和 shadow:{offsetX,offsetY,blur,color}。颜色用 #RRGGBB，尺寸为原图像素，确认没有描边或阴影用 null，无法辨认的字段省略并在 evidence 写明疑问，style.appearance 描述可见效果。价格、等级、倒计时、进度值和数量属于独立动态文字，相关底图在 description 与 excludes 中明确排除这些文字。
 组件名称和描述必须含中文，名称不超过 80 个字符，逐个拆分，不使用合集。每一项必须有非空名称、描述、包含、排除、依据，层序 z 为整数，越小越在底层。输出类型仅用“透明PNG”或“单图”。只将与造型不可拆的艺术字放入 artworkTexts，普通文字独立，动态文字分类 variable，不确定用 uncertain。无文字用空数组。英文名用小写英文数字和连字符，不能重复。`;
 
 export async function prepareCanvasAnalysis(service,observations,project,pageId,canvas,readImage=false,workflow){
@@ -122,7 +122,14 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,exclud
  const members=changes?[...rows,...references]:rows;
  const missing=changes?.find(row=>!rows.some(item=>item?.id===row.id));
  if(missing)return invalid(missing.id+' 缺少指定组件');
- if(!texts(value.ordinaryTexts,true)||changes&&value.ordinaryTexts.length)return invalid('普通文字的位置、样式、归属或分析范围无效');
+ if(!Array.isArray(value.ordinaryTexts)||value.ordinaryTexts.length>200||changes&&value.ordinaryTexts.length)return invalid('普通文字的位置、样式、归属或分析范围无效');
+ for(const [i,item] of value.ordinaryTexts.entries()){
+  const label='普通文字第 '+(i+1)+' 项，';
+  const issue=textStyleIssue(item?.style);
+  if(issue)return invalid(label+issue);
+  if(!box(item?.referenceBBox))return invalid(label+'观察框超出原图或尺寸无效');
+  if(!texts([item],true))return invalid(label+'请核对内容、归属、用途、层序及依据');
+ }
  const skip=new Set([...(target?.exclude??[]),...excluded.flatMap(row=>[row.englishName,row.name])].filter(Boolean));
  const outside=item=>target?.layer&&item?.layer!==target.layer;
  const index=value.ordinaryTexts.findIndex(item=>outside(item)||skip.has(item.content));
@@ -154,8 +161,25 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,exclud
   if(fillError)return invalid(id+' '+fillError);
   const full=item.fillBounds||/进度填充|血量填充|血条填充|经验填充|(?:^|-)fill$/.test(name+' '+englishName);
   const suffix=item.fill?'；'+fillSpec(item):full&&!/100%|满条/.test(description)?'；按 100% 满条制作填充，保留两端，排除底槽与文字':'';
-  components.push({id,name:name.trim(),englishName,description:description.trim()+suffix,outputType,referenceBBox,
-   ...placementDetails(item),...details,includes:includes+suffix,excludes:item.fill?excludes+'、底槽、外框、文字、标记及其他组件':excludes,evidence,z,
+  // 同一底板可能出现在多个位置，所有独立文字均留在文字层。
+  const labels=new Set();
+  for(const [i,ordinary] of value.ordinaryTexts.entries()){
+   const [l,t,r,b]=ordinary.referenceBBox;
+   if(!boxes.some(([x,y,right,bottom])=>l<right&&t<bottom&&r>x&&b>y))continue;
+   if(/背景|底板|底座|底槽|底牌/.test(name)&&boxes.some(([x,y,right,bottom],n)=>
+    l>=x&&t>=y&&r<=right&&b<=bottom&&(item.instanceDetails?.[n]?.z??z)>=ordinary.z))
+    return invalid(id+' 遮挡普通文字第 '+(i+1)+' 项，请核对层序');
+   labels.add(ordinary.content);
+  }
+  const exclude=value=>{
+   const omit='；排除独立文字（'+[...labels].join('、')+'）',all='；排除全部独立文字和动态值';
+   if(!labels.size||value.endsWith(omit)||value.endsWith(all))return value;
+   return value+(value.length+omit.length<=1000?omit:all);
+  };
+  const bound=exclude(description.trim()+suffix),omitted=exclude(item.fill?excludes+'、底槽、外框、文字、标记及其他组件':excludes);
+  if(bound.length>1000||omitted.length>1000)return invalid(id+' 的描述或排除项过长，请精简后保留普通文字排除要求');
+  components.push({id,name:name.trim(),englishName,description:bound,outputType,referenceBBox,
+   ...placementDetails(item),...details,includes:includes+suffix,excludes:omitted,evidence,z,
    artworkTexts:artworkTexts.map(({content,referenceBBox})=>({content,referenceBBox}))});
  }
  const owners=new Map([...components,...references].map(item=>[item.englishName,item.overlays??[]]));

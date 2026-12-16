@@ -136,7 +136,7 @@ export function createBatchLayoutPanel({request,projects,element,onChange=()=>{}
    const issues=element('ul',undefined,'batch-layout-issues');
    for(const issue of page.missing)issues.append(element('li',`待补 · ${issue.name} · ${issue.reason}`));
    for(const issue of page.impacts??[])issues.append(element('li',`待复核 · ${issue.name} · ${issue.reason}`));
-   for(const issue of page.textIssues)issues.append(element('li',`文字待核对 · ${issue.name}${issue.appearance?' · '+issue.appearance:''}`));
+   for(const issue of page.textIssues)issues.append(element('li',`文字待核对 · ${issue.name}${issue.appearance?' · '+issue.appearance:''}${issue.scaleWarning?' · '+issue.scaleWarning:''}`));
    preview.append(issues);
   }
   const stage=element('figure',undefined,'batch-layout-stage');

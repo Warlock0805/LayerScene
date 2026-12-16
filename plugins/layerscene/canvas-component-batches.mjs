@@ -1,15 +1,16 @@
 import {canvasTarget} from './canvas-sources.mjs';
+import {componentObservationTool} from './component-observation.mjs';
 import {componentProductionTool} from './component-production.mjs';
 import {ensureCanvasEditor} from './editor-launch.mjs';
 import {compactOption,checkCompact,compactCanvasBatch} from './component-production-summary.mjs';
 
 const id={type:'string',pattern:'^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$'};
 const object=(properties,required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false});
-const selection=object({pageId:id,sourceVersionId:id},['pageId']);
+const selection=object({pageId:id,sourceVersionId:id,analysisTarget:componentObservationTool.inputSchema.properties.analysisTarget},['pageId']);
 const target=componentProductionTool.inputSchema.properties.target;
 export const batchComponentProductionTool={
  name:'layerscene_batch_component_production',
- description:'通过 black-white-pair-ui-assets 整批分析和制作。prepare 冻结图片版本，使用单页观察接口登记各图清单。用户一次整批确认并授权委派后，按每图一名全新上下文执行者处理授权范围，任务包引用同一完整整批确认回执。每次 alpha 使用全新执行者。初始化后 start 关联各图目录和原确认。state 查看批次，sync 按原请求核对进度。日常传 compact:true，items 中 id 等于 workItemId 的项目为独立任务。',
+ description:'通过 black-white-pair-ui-assets 整批分析和制作。prepare 按系列顺序冻结图片版本、目标层和识别规则。使用单页观察 publish 原样传回各图 analysisTarget 作为 target，同名系列填写 seriesObservations。state 核对 seriesValidated 与逐图件数。用户一次整批确认并授权委派后，按每图一名全新上下文执行者处理授权范围，任务包引用同一完整整批确认回执。每次 alpha 使用全新执行者。初始化后 start 关联各图目录和原确认。state 查看批次，sync 按原请求核对进度。日常传 compact:true，items 中 id 等于 workItemId 的项目为独立任务。',
  inputSchema:object({
   action:{type:'string',enum:['prepare','state','start','sync']},
   compact:compactOption,
@@ -38,6 +39,7 @@ export async function useBatchComponentProduction(origin,args,api){
   throw new Error('请定位原工程和明确的组件批次。准备新批次时应提供新的批次 UUID。');
  if(action==='prepare')input.importOperationId??=url.searchParams.get('canvasBatch')??undefined;
  const fields={projectId,batchId:actualBatchId};
+ if(action==='prepare')input.chatAnalysis=true;
  const base='/api/canvas/component-batches/'+action;
  await ensureCanvasEditor(origin);
  const signal=AbortSignal.timeout(120000);

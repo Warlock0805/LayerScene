@@ -155,11 +155,36 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
   }
   if(queue===watched)watchTimer=setTimeout(()=>pollRuns(queue),3500);
  }
+ function renderSeries(row,member){
+  const {list,componentCount,seriesIndex}=member;
+  if(seriesIndex===undefined||!list)return;
+  const details=element(row,'details');
+  details.id='canvas-component-series-'+member.id;
+  const order=seriesIndex?'系列第 '+(seriesIndex+1)+' 图':'基准图';
+  const counts=list.rows.length+' 行 · '+(componentCount===undefined?'件数待校验':componentCount+' 件');
+  const entries=list.seriesReview??[];
+  const labels={new:'新增',changed:'状态变化',shared:'共用'};
+  const totals=Object.keys(labels).map(kind=>labels[kind]+' '+entries.filter(e=>e.kind===kind).length);
+  element(details,'summary',[order,counts,...(entries.length?totals:[])].join(' · '));
+  for(const [index,entry] of entries.entries()){
+   const {componentId,source,kind,englishName,subject,color,material,fixedText,decoration,state}=entry;
+   const observation=kind==='shared'?entry:list.observations.find(o=>o.componentId===componentId);
+   const reference=source?' · 来源 '+source.name+' '+source.componentId:'';
+   element(details,'p',labels[kind]+' · '+englishName+reference+' · '+[subject,color,material,'固定画面文字 '+fixedText,decoration,state].join('、'));
+   if(observation){
+    element(details,'p','本图位置 '+[observation.referenceBBox,...(observation.repeatBoxes??[])].map(box=>'['+box.join(',')+']').join('、'));
+    if(observation.question)element(details,'p','待核对 · '+observation.question);
+   }
+   if(source)button(details,'canvas-component-series-source-'+member.id+'-'+index,'查看来源 '+source.name+' '+source.componentId,
+    ()=>openPage({pageId:source.pageId,source:{id:source.sourceVersionId}},source.revisionId,source.componentId));
+  }
+ }
  function renderBatch(batch){
   stopWatching();
   heading.textContent='批量组件总览';back.hidden=false;refresh.textContent='核对原批次';
   approval.textContent=batch.approval?`原整批确认 ${batch.approval.confirmation_id} · ${batch.approval.batch_size} 份清单 · ${batch.approval.evidence_ref}`:
    '在聊天中按原 skill 核对清单、路线和额度并确认制作。';
+  if(batch.workflow)approval.textContent+=' · '+batch.workflow.version+' · '+(batch.seriesValidated?'逐图与系列校验通过':batch.analysisIssue??'待核对系列清单');
   exports.setBatch({projectId:batch.projectId,operationId:batch.batchId,batchKind:'component'});
   const work=new Map(batch.workItems.map(member=>[member.id,member]));
   items.replaceChildren();
@@ -184,7 +209,8 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
     element(row,'p',member.filePath);
     if(member.list){
      const {version,rows,observations,filePath}=member.list;
-     element(row,'p',`清单修订 ${version} · ${rows.length} 件 · 已观察 ${observations.length} 件 · ${filePath}`);
+     element(row,'p',`清单修订 ${version} · ${rows.length} 行 · 已观察 ${observations.length} 件 · ${filePath}`);
+     renderSeries(row,member);
     }
    }
    if(member.pageId)button(row,'canvas-component-batch-page-'+member.id,member.source?'查看源图与清单':'打开界面',()=>openPage(member,member.list?.id));

@@ -54,7 +54,7 @@ async function resultFor(f,target){
  assert.fail('未收到识别结果');
 }
 
-async function fixture(t,remote,componentOptions){
+async function fixture(t,remote,componentOptions,initial={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-image-version-restoration-')));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentOptions,
   ...(remote?{subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}}:{}),
@@ -76,12 +76,12 @@ async function fixture(t,remote,componentOptions){
   return value;
  }
  const filePath=join(root,'签到.png'),listPath=join(root,'签到(组件列表).md'),sourceBytes=solidPng(80,60,20);
- await Promise.all([writeFile(filePath,sourceBytes),writeFile(listPath,list)]);
+ await Promise.all([writeFile(filePath,sourceBytes),writeFile(listPath,initial.list??list)]);
  const {projectId,pageId}=await ok('/api/canvas/single-image',{operationId:randomUUID(),filePath,createProject:true});
  const projectPath='/api/projects/'+projectId,route=projectPath+'/pages/'+pageId+'/image-version-canvas';
  const {nodes:[source]}=await ok(route);
  const prepared=await ok(observation+'/prepare',{projectId,pageId,sourceVersionId:source.id});
- const {revisionId}=await ok(observation+'/publish',{target:prepared.target,listPath,listSha256:sha(list),observations:[panel],ordinaryTexts:[
+ const {revisionId}=await ok(observation+'/publish',{target:prepared.target,listPath,listSha256:sha(initial.list??list),observations:initial.observations??[panel],ordinaryTexts:[
   {content:'每日签到',classification:'fixed',purpose:'标题',referenceBBox:[4,34,36,46],evidence:'核对标题位置',z:2,
    style:{fontFamily:'sans-serif',fontSize:12,color:'#a45124',textAlign:'center',fontWeight:700}}]});
  const url=new URL(origin);url.search=new URLSearchParams({projectId,pageId,view:'versions'});
@@ -1228,4 +1228,104 @@ test('满条还原预览、保存重开和设计尺寸导出使用完整主体�
  assert.equal(pixels[3],255);
  assert.equal(pixels.at(-1),255);
  assert.equal(sha(await file(layout.assets.find(a=>a.path===layer.asset).original.path)),sha(png));
+});
+
+const barsApi='/api/canvas/component-observation/review-bars';
+const barFix={id:'C02',trackId:'C01',referenceBBox:[5,6,75,16],progress:{value:.3,direction:'left-to-right',visibleBBox:[5,6,26,16]},
+ fill:{track:'level-track',ends:'两端圆弧',texture:'渐变红色',basis:'金边内沿起止点完整可辨'}};
+async function oldBars(t,remote){
+ const f=await fixture(t,remote,undefined,{
+  list:list.replace('签到底板','经验槽').replace('sign-in-panel','level-track')+'| C02 | 经验填充 | 包含红色高光，排除金框 | 透明PNG | level-fill |\n',
+  observations:[{...panel,referenceBBox:[2,4,78,18]},{...panel,componentId:'C02',includes:'红色高光',excludes:'金框',referenceBBox:[5,6,26,16],z:1}]});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ const read=async()=>(await f.ok(observation+'/prepare',target)).list;
+ const saved=await read(),scope={...target,componentRevision:saved.id,listSha256:saved.listSha256,observationVersion:0,sourceSha256:sha(f.sourceBytes)};
+ return {f,scope,read,saved,target};
+}
+test('旧条复核只读列出填充与独立底槽，按原修订和观察版本核对',async t=>{
+ const {f,scope,read,saved}=await oldBars(t);
+ const preview=await f.ok(barsApi,scope);
+ assert.deepEqual(preview.items.map(i=>[i.id,i.trackId,i.visibleBBox]),[['C02','C01',[5,6,26,16]]]);
+ assert.equal(preview.items[0].status,'review');
+ assert.deepEqual(await read(),saved);
+ await f.ok(barsApi,{...scope,observationVersion:1},409);
+ const full=await progressFixture(t);
+ const check=await full.f.ok(barsApi,full.scope);
+ assert.equal(check.items[0].status,'full');
+});
+
+test('旧条复核保存实测内沿只改变勾选项，重开保留未改观察、原文件与原授权边界',async t=>{
+ const {f,scope,read,saved}=await oldBars(t);
+ const {digest}=await f.ok(barsApi,scope);
+ const save=changes=>f.ok(barsApi,{...scope,digest,changes},409);
+ await save([]);
+ await save([{...barFix,id:'C01'}]);
+ await save([{...barFix,referenceBBox:[1,6,75,16]}]);
+ assert.deepEqual(await read(),saved);
+ const {revisionId}=await f.ok(barsApi,{...scope,digest,changes:[barFix]});
+ const updated=await read();
+ assert.equal(updated.version,2);
+ assert.equal(updated.id,revisionId);
+ assert.deepEqual(updated.rows[0],saved.rows[0]);
+ assert.deepEqual(updated.ordinaryTexts,saved.ordinaryTexts);
+ assert.deepEqual(updated.observations[1].referenceBBox,barFix.referenceBBox);
+ assert.deepEqual(updated.observations[1].progress,barFix.progress);
+ assert.match(updated.rows[1].description,/100% 满条/);
+ assert.deepEqual(updated.approvals,[]);
+ assert.deepEqual(updated.inheritance.items.map(i=>i.action),['missing','generate']);
+ assert.deepEqual((await f.ok(observation+'/prepare',scope)).list.rows,saved.rows);
+ await save([barFix]);
+ const next={...scope,componentRevision:revisionId,listSha256:updated.listSha256};
+ const review=await f.ok(barsApi,next);
+ await f.ok(barsApi,{...next,digest:review.digest,changes:[barFix]},409);
+ assert.equal((await read()).version,2);
+});
+
+test('旧条复核分析限定普通清单的勾选项，拒绝越界回传和整表应用',async t=>{
+ const bar={...recognizedPanel,...barFix,englishName:'level-fill',name:'经验填充',artworkTexts:[]};
+ let components=[bar,recognizedPanel];
+ const remote=analysisProvider(()=>({components,ordinaryTexts:[]}));
+ const {f,target,read,saved,scope}=await oldBars(t,remote);
+ const selection=await enableAnalysis(f,remote);
+ const {recognitionScope:base}=await readAnalysis(f,target);
+ const canvas={...base,changes:[{id:'C02',englishName:'level-fill'}],barReview:['C02']};
+ const analyze=async()=>{
+  await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),canvas},202);
+  return resultFor(f,target);
+ };
+ const bad=await analyze();
+ assert.notEqual(bad.status,'completed');
+ components=[bar];
+ const task=await analyze();
+ assert.equal(task.status,'completed',task.message);
+ assert.deepEqual(task.barReview,['C02']);
+ await f.ok(observation+'/change-members',{...scope,operation:'recognize',taskId:task.id},409);
+ assert.deepEqual(await read(),saved);
+});
+
+test('旧条复核从组件观察进入、取消、手填并保存，制作确认仅带入勾选填充',async t=>{
+ const {f,read,saved}=await oldBars(t);
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ const el=id=>page.$('#'+id);
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ assert.equal(el('canvas-observation-bars')?.hidden,false);
+ await page.click('#canvas-observation-bars');
+ await page.click('#bar-cancel');
+ assert.deepEqual(await read(),saved);
+ await page.click('#canvas-observation-bars');
+ const select=el('bar-C02');
+ select.checked=true;select.onchange();
+ el('bar-full-C02').value='5,6,75,16';
+ for(const key of ['ends','texture','basis'])el('bar-'+key+'-C02').value=barFix.fill[key];
+ el('bar-direction-C02').value='left-to-right';
+ el('bar-full-C02').oninput();
+ assert.match(el('bar-result-C02').textContent,/30%/);
+ await page.click('#bar-save');
+ assert.equal(el('bar-dialog').open,false,el('bar-status').textContent);
+ assert.equal(el('canvas-observation-member-C01').checked,false);
+ assert.equal(el('canvas-observation-member-C02').checked,true);
+ await page.click('#canvas-observation-changes');
+ assert.equal(el('canvas-observation-limit').value,'1');
+ assert.deepEqual((await read()).approvals,[]);
 });

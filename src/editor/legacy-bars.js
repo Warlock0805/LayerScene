@@ -1,0 +1,54 @@
+import {fillIssue,fillSpec} from './progress-fill.js';
+
+const inside=(b,outer)=>outer&&b?.every((v,i)=>i<2?v>=outer[i]:v<=outer[i]);
+const position=(list,row)=>list.observations.find(item=>item.componentId===row.id);
+
+export function legacyBars(list){
+ const rows=list.rows.filter(row=>row.outputType==='透明PNG');
+ const tracks=rows.filter(row=>/槽|(?:^|-)(?:track|trough)$/.test(row.name+' '+row.englishName));
+ const items=[];
+ for(const row of rows){
+  const item=position(list,row);
+  if(!item?.fill&&!item?.fillBounds&&!/(?:^|-)fill$/.test(row.englishName)&&
+    !/填充|血量$|经验条$|血条$|进度条$/.test(row.name))continue;
+  const possible=tracks.filter(track=>row!==track&&inside(item?.referenceBBox,position(list,track)?.referenceBBox));
+  const track=item?.fill?rows.find(r=>r.englishName===item.fill.track):possible.length===1?possible[0]:null;
+  const full=!!item?.fill&&!item.question;
+  items.push({id:row.id,name:row.name,key:row.englishName,trackId:track?.id,trackBox:track&&position(list,track)?.referenceBBox,
+   visibleBBox:item?.progress?.visibleBBox??item?.referenceBBox,referenceBBox:full?item.referenceBBox:item?.fillBounds,
+   progress:item?.progress,fill:item?.fill,status:full?'full':'review',
+   reason:item?.question??(full?'已有满条规格':!item?'缺少亮段位置':!track?possible.length?'底槽依据冲突':'缺少匹配底槽':'请核对底槽内沿与两端')});
+ }
+ return items;
+}
+
+export function applyBarChanges(list,items,changes,inheritance,key,error){
+ const rows=list.rows.slice(),observations=list.observations.slice(),keys=[];
+ for(const change of changes){
+  const item=items.find(i=>i.id===change?.id);
+  if(item?.status!=='review'||keys.includes(item.key)||!item.trackId||change.trackId!==item.trackId)
+   throw error('所选范围重复、已是满条或缺少可核对的底槽。');
+  const index=observations.findIndex(o=>o.componentId===item.id);
+  const previous=observations[index],track=rows.find(r=>r.id===item.trackId);
+  const {referenceBBox:b,fill,progress}=change;
+  if(!previous||previous.repeatBoxes?.length||!Array.isArray(b)||b.length!==4||!b.every(Number.isInteger)||
+    b[0]>=b[2]||b[1]>=b[3]||fill?.track!==track.englishName||!progress?.visibleBBox)
+   throw error(item.id+' 请逐项核对填充两端、亮段与底槽。');
+  const {fillBounds,question,...rest}=previous;
+  const next={...rest,referenceBBox:b,fill:{track:fill.track,ends:fill.ends,texture:fill.texture,basis:fill.basis},
+   progress:{direction:progress.direction,value:progress.value,visibleBBox:progress.visibleBBox}};
+  const issue=fillIssue(next,rows,observations);
+  if(issue)throw error(item.id+' '+issue);
+  const rowIndex=rows.findIndex(r=>r.id===item.id);
+  const includes=fillSpec(next),excludes='底槽、外框、文字、独立标记及其他组件';
+  rows[rowIndex]={...rows[rowIndex],description:'包含'+includes+'；不包含'+excludes};
+  observations[index]={...next,includes,excludes,evidence:fill.basis};
+  const link=inheritance.items.find(m=>m.key===item.key);
+  const {asset}=link;
+  delete link.asset;
+  Object.assign(link,{referenceAsset:asset,referenceBBox:b,kind:'appearance',action:'generate',recognitionId:key,manual:true});
+  keys.push(item.key);
+ }
+ return {...list,rows,observations,inheritance:{...inheritance,key,
+  barReview:{keys,revisionId:list.id,listSha256:list.listSha256,observationVersion:list.observationVersion}}};
+}

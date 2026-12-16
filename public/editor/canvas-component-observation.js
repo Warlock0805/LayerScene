@@ -385,7 +385,7 @@ function canvasListConfirmation(get,api,address){
   const params={...target,sourceVersionId:source.id,componentRevision:list.id};
   const id=new URLSearchParams(params).toString();
   if(current?.id!==id){
-   current={id,list,selected:new Set(list.rows.filter(row=>!list.inheritance||list.inheritance.items.some(item=>item.key===row.englishName&&item.action==='generate')).map(row=>row.id)),
+   current={id,list,selected:new Set(list.rows.filter(row=>!list.inheritance||list.inheritance.items.some(item=>item.key===row.englishName&&item.action==='generate'&&(!list.inheritance.barReview||list.inheritance.barReview.keys.includes(item.key)))).map(row=>row.id)),
     choices:null,working:false,completed:new Set(),failed:new Set()};
    intent.value='list-only';limit.value='1';stop.value='stop-on-first-failure';
   }
@@ -543,6 +543,89 @@ function canvasListConfirmation(get,api,address){
   if(runs.length||reviews.length)refresh();
  }
  return {show,checkbox,progress};
+}
+
+function barCard(parent,item,source,list,conversion,update){
+ const {id,trackId,trackBox,visibleBBox,asset}=item;
+ const make=(tag,text='')=>Object.assign(document.createElement(tag),{textContent:text});
+ const section=make('section'),label=make('label'),checkbox=make('input');
+ const old=list.observations.find(o=>o.componentId===id);
+ checkbox.type='checkbox';checkbox.id='bar-'+id;checkbox.checked=false;
+ checkbox.disabled=item.status!=='review'||!trackId||!old||!!old.repeatBoxes?.length;
+ checkbox.onchange=update;
+ label.append(checkbox,make('strong',' '+id+' '+item.name+' · '+(trackId?'底槽 '+trackId:'待核对')));
+ const note=make('p',(item.manual?'含人工调整 · ':'')+item.reason);
+ section.append(label,note);parent.append(section);
+ const metric=b=>observationLabel(b)+' · '+observationLabel(b,conversion);
+ if(old)section.append(make('p','旧框 · '+metric(old.referenceBBox)));
+ if(trackBox)section.append(make('p','底槽 · '+metric(trackBox)));
+ const pair=make('div');pair.className='canvas-asset-pair';section.append(pair);
+ const figure=(caption,node)=>{
+  const fig=make('figure');fig.append(make('figcaption',caption),node);pair.append(fig);
+ };
+ const bounds=trackBox??old?.referenceBBox;
+ const crop=bounds&&observationCrop(source,bounds,item.name);
+ if(crop)figure('原图 · 黄框亮段，青框满条',crop);
+ if(asset){
+  const image=make('img');image.className='canvas-reviewed-png';image.alt=item.name;
+  image.setAttribute('src',asset.imageUrl);
+  image.onerror=()=>{note.textContent='原素材文件待核对';};
+  figure((asset.kind==='manual'?'人工替换':'旧 PNG')+' · '+asset.sha256.slice(0,12),image);
+ }else figure('旧 PNG',make('p','尚无可核实的独立素材'));
+ if(!crop)return {checkbox};
+ const line=color=>{
+  const box=make('span');Object.assign(box.style,{position:'absolute',outline:'1px solid '+color});crop.append(box);
+  return b=>{
+   box.hidden=!b;
+   if(b)positionBox(box,{width:bounds[2]-bounds[0],height:bounds[3]-bounds[1]},b.map((v,i)=>v-bounds[i%2]));
+  };
+ };
+ const fullBox=line('#46ffda'),brightBox=line('#ffce46');
+ const result=make('p');result.id='bar-result-'+id;
+ const proposal=source.recognition?.barReview?.includes(id)&&source.recognition.result?.components.find(c=>c.id===id);
+ const track=list.rows.find(r=>r.id===trackId);
+ const suggestion=proposal&&!proposal.question&&proposal.fill?.track===track?.englishName?proposal:item;
+ const progress=suggestion.progress??suggestion.instanceDetails?.[0]?.progress;
+ if(checkbox.disabled){
+  brightBox(visibleBBox);fullBox(item.referenceBBox);
+  if(item.referenceBBox)section.append(make('p','满条 · '+metric(item.referenceBBox)+(progress?' · '+Math.round(progress.value*100)+'%':'')));
+  return {checkbox};
+ }
+ if(proposal)note.textContent+=proposal.question?' · '+proposal.question:suggestion===item?' · 识别的底槽不符，请手动核对':' · 已填入分析建议，请逐项核实';
+ const controls=make('div');controls.className='canvas-observation-controls';
+ const field=(key,name,value,tag='input')=>{
+  const l=make('label'),n=make(tag);n.id='bar-'+key+'-'+id;n.value=value??'';
+  l.append(make('span',name),n);controls.append(l);return n;
+ };
+ const full=field('full','满条内沿',suggestion.referenceBBox?.join(','));
+ const bright=field('visible','亮段', (progress?.visibleBBox??visibleBBox)?.join(','));
+ const direction=field('direction','进度方向','','select');
+ for(const [value,text] of [['','核对方向'],['left-to-right','向右'],['right-to-left','向左'],['top-to-bottom','向下'],['bottom-to-top','向上']]){
+  const option=make('option',text);option.value=value;direction.append(option);
+ }
+ direction.value=progress?.direction??'';
+ const ends=field('ends','两端造型',suggestion.fill?.ends);
+ const texture=field('texture','纹理与颜色',suggestion.fill?.texture);
+ const basis=field('basis','内沿与补全依据',suggestion.fill?.basis);
+ section.append(controls,result);
+ const box=field=>{
+  const b=field.value.trim().split(/[,，\s]+/).map(Number);
+  return b.length===4&&b.every(Number.isInteger)&&b[0]<b[2]&&b[1]<b[3]?b:null;
+ };
+ function read(){
+  const b=box(full),v=box(bright),axis=direction.value.includes('top')?1:0;
+  brightBox(v);fullBox(b);
+  const value=b&&v&&direction.value?(v[axis+2]-v[axis])/(b[axis+2]-b[axis]):null;
+  const ready=value>0&&value<=1&&ends.value.trim()&&texture.value.trim()&&basis.value.trim();
+  result.textContent=(b?'满条 · '+metric(b)+' · ':'')+(v?'亮段 · '+metric(v)+' · ':'')+
+   (value?Math.round(value*10000)/100+'% · ':'')+(ready?'需要重制':'待核对');
+  if(!ready)return null;
+  return {id,trackId,referenceBBox:b,progress:{visibleBBox:v,direction:direction.value,value},
+   fill:{track:track.englishName,ends:ends.value.trim(),texture:texture.value.trim(),basis:basis.value.trim()}};
+ }
+ for(const field of [full,bright,direction,ends,texture,basis])field.oninput=read;
+ read();
+ return {checkbox,read,id,trackId};
 }
 
 function observationEditor(get){
@@ -719,6 +802,43 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  const backdrop=get('canvas-component-backdrop');
  backdrop.onchange=()=>{root.dataset.backdrop=backdrop.value;};
  const identity=get('canvas-observation-identity'),startAnalysis=get('canvas-observation-start-analysis');
+ const barsButton=get('canvas-observation-bars'),barsDialog=get('bar-dialog');
+ async function reviewBars(source,list,conversion,analyzeSelected){
+  const info=get('bar-status'),save=get('bar-save'),analyze=get('bar-analyze'),items=get('bar-items');
+  const input={...projectPage(),sourceVersionId:source.id,sourceSha256:source.sha256,componentRevision:list.id,
+   listSha256:list.listSha256,observationVersion:list.observationVersion};
+  const current=()=>barsDialog.open&&getSource()?.id===source.id&&getList(getSource())?.id===list.id;
+  items.replaceChildren();save.disabled=analyze.disabled=true;
+  info.textContent='正在核对底槽和原素材…';
+  get('bar-cancel').onclick=()=>barsDialog.close();
+  barsDialog.showModal();
+  try{
+   const data=await api('/api/canvas/component-observation/review-bars',input);
+   if(!current())return;
+   const cards=data.items.map(item=>barCard(items,item,source,list,conversion,update));
+   const selected=()=>cards.filter(c=>c.checkbox.checked&&!c.checkbox.disabled);
+   function update(){
+    const count=selected().length;
+    save.disabled=!count;analyze.disabled=!count||['queued','running'].includes(source.recognition?.status);
+    info.textContent=!cards.length?'当前清单没有待复核的填充组件。':'已选 '+count+' 项 · 只更新勾选的填充，底槽仅作参考。';
+   }
+   update();
+   analyze.onclick=()=>{
+    const chosen=selected();
+    barsDialog.close();
+    return analyzeSelected(chosen);
+   };
+   save.onclick=async()=>{
+    const changes=selected().map(card=>card.read());
+    if(!changes.length||changes.some(c=>!c)){info.textContent='请补全勾选项的内沿、亮段、方向、两端、纹理与依据。';return;}
+    info.textContent='正在保存…';save.disabled=analyze.disabled=true;
+    if(await applyEdit('review-bars',{changes,digest:data.digest,componentId:changes[0].id})){
+     barsDialog.close();status.textContent='已保存进度条新修订，生图 0 次。请单独确认重制范围。';
+     body.scrollTop=0;
+    }else{update();info.textContent=status.textContent;}
+   };
+  }catch(error){info.textContent=error.message;}
+ }
  const analysis=get('canvas-observation-analysis'),copyStatus=get('canvas-observation-copy-status');
  function cancelAnalysis(){
   if(analysis.open)analysis.close();
@@ -1074,7 +1194,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   }});
  function renderRecognition(source,list,conversion){
   const find=name=>get('canvas-observation-'+name);
-  const changed=find('recognize'),feedback=find('recognition-status'),task=source?.recognition;
+  const changed=find('recognize'),feedback=find('recognition-status'),task=source?.recognition?.barReview?null:source?.recognition;
   const scope=source?.recognitionScope,changes=scope?.changes,incremental=!!changes;
   const busy=['queued','running'].includes(task?.status),result=task?.result;
   const ready=!!source&&!tools.hidden&&(!incremental||changes.length>0);
@@ -1082,6 +1202,19 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   startAnalysis.hidden=!ready||incremental;
   changed.hidden=!ready||!incremental;
   feedback.hidden=!ready||!task;
+  barsButton.hidden=!list||source.removed||!!list.fileIssue;
+  const current=source?.lists.at(-1);
+  const editable=list&&!list.archived&&list.id===current?.id;
+  barsButton.textContent=editable?'复核旧进度条':'返回当前修订复核旧进度条';
+  barsButton.disabled=!editable&&list?.id===current?.id;
+  barsButton.onclick=()=>{
+   if(!editable){revisionChoice.value='';return revisionChoice.onchange();}
+   return reviewBars(source,list,conversion,chosen=>openAnalysis(null,chosen));
+  };
+  if(source?.recognition?.barReview&&editable){
+   feedback.hidden=false;
+   feedback.textContent=source.recognition.result?'旧条分析已完成，请打开「复核旧进度条」核对范围。':source.recognition.message;
+  }
   if(!ready)return;
   const label=incremental?'重新识别变化组件':'组件分析';
   button.disabled=busy;
@@ -1089,7 +1222,9 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   feedback.textContent=busy?'已提交订阅分析，完成后可在这里核对结果。':result?'识别完成。请核对位置、大小和拆分信息，应用后保存为新修订。':
    task?'识别未完成。'+task.message+' 请重新识别。':'';
   button.onclick=()=>openAnalysis(result);
-  async function openAnalysis(result){
+  async function openAnalysis(result,chosen){
+   const changes=chosen?chosen.map(({id})=>({id,englishName:list.rows.find(row=>row.id===id).englishName})):scope.changes;
+   const incremental=!!changes;
    if(busy||editing)return;
    const submit=find('analysis-submit'),notice=find('analysis-notice'),preview=find('analysis-preview');
    const checkButton=find('analysis-check');
@@ -1099,10 +1234,11 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    again.onclick=()=>openAnalysis(null);
    canSubmitAnalysis=false;
    const names=changes?.map(({id})=>id+' '+list.rows.find(row=>row.id===id).name).join('、');
-   find('analysis-title').textContent=result?'核对识别结果':label;
+   find('analysis-title').textContent=chosen?'确认组件分析 · 复核旧进度条':result?'核对识别结果':label;
    find('analysis-target').textContent=source.name+' · 图版 '+source.id.slice(0,8)+' · '+(list?'修订 '+list.version:'首次分析');
    find('analysis-info').textContent=(incremental?'仅更新 '+names+'。其余组件保持原样。':'识别整张图版的组件和文字。')+
     (result?'应用后可撤销。':'将当前图版发送到 ChatGPT，使用订阅分析用量，生图 0 次。');
+   if(chosen)find('analysis-info').textContent+=' 仅参考底槽 '+chosen.map(c=>c.trackId).join('、')+'，保留底槽记录。';
    preview.replaceChildren();
    analyze.hidden=incremental||!!result;
    const plugin=find('analysis-plugin');
@@ -1145,7 +1281,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
     const {accountId,model,reasoningEffort}=analysisChoices.selection();
     try{
      const target={layer:layer.value.trim(),exclude:[...new Set(exclude.value.split(/[、，,]/).map(key=>key.trim()).filter(Boolean))]};
-     const canvas=!incremental&&(target.layer||target.exclude.length)?{...scope,target}:scope;
+     const canvas=chosen?{...scope,changes,barReview:chosen.map(c=>c.id)}:!incremental&&(target.layer||target.exclude.length)?{...scope,target}:scope;
      await api('/api/canvas/component-observation/recognize',{...projectPage(),canvas,operationId:crypto.randomUUID(),
       analysisAccountId:accountId,model,...(reasoningEffort?{reasoningEffort}:{})});
      if(active())cancelAnalysis();
@@ -1342,6 +1478,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  function hide(){
   session++;reading=null;
   inheritance.hide();
+  if(barsDialog.open)barsDialog.close();
   if(dialog.open)dialog.close();
   if(analysis.open)analysis.close();
   identity.open=false;
@@ -1372,7 +1509,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  };
  root.onkeydown=event=>{
   if(event.key==='Escape'){event.stopPropagation();return;}
-  if(dialog.open||analysis.open||tools.hidden||event.isComposing||event.altKey)return;
+  if(dialog.open||analysis.open||barsDialog.open||tools.hidden||event.isComposing||event.altKey)return;
   const key=event.key.toLowerCase(),modifier=event.ctrlKey||event.metaKey;
   const action=modifier&&key==='z'?(event.shiftKey?redo:undo):modifier&&key==='y'?redo:
    !modifier&&key==='delete'?remove:null;

@@ -1709,6 +1709,39 @@ test('单页共用实例预览和重开保留各自层序，移动一个实例�
  assert.equal(after.assets.find(a=>a.versionId===extra.versionId).png,replacement.toString('base64'));
 });
 
+test('沿用布局时保留整组删除的组件，按重建模式仍可从观察恢复全部位置',async t=>{
+ const {f,scope}=await oldBars(t,undefined,{track:{repeatBoxes:[[2,24,78,38],[2,44,78,58]]}});
+ await legacyReceipt(f,scope,{C01:solidPng(152,28,33),C02:solidPng(42,20,22)},true);
+ const {restoration}=await planFor(f,scope);
+ const {nodeId}=await f.ok(restorationApi+'generate-node',{...scope,nodeId:f.source.id,imageVersionId:f.source.versionId,
+  versionId:restoration.versionId,revision:(await f.ok(f.projectPath)).revision});
+ const current=async()=>(await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ const original=await current(),{layout:{layers}}=await f.ok(original.preview.layoutUrl);
+ const isTrack=layer=>layer.restorationMember?.key==='level-track';
+ assert.equal(layers.filter(isTrack).length,3);
+ await f.ok(f.route+'/nodes/'+nodeId+'/versions/'+original.versionId+'/save',{operationId:randomUUID(),layers:layers.filter(l=>!isTrack(l))});
+ const {projectId,pageId}=f;
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'更新.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const target={projectId,pageId,sourceVersionId:referenceId},path='/api/canvas/component-inheritance/';
+ const data={...target,fromId:f.source.id,fromRevision:f.revisionId,layoutId:(await current()).versionId,options:{auto:false}};
+ const plan=await f.ok(path+'preview',data);
+ const {revisionId}=await f.ok(path+'apply',{...data,digest:plan.digest,decisions:plan.items.map(({uid})=>({uid,action:'reuse'}))});
+ for(const layoutMode of [undefined,'rebuild']){
+  const revised={...target,componentRevision:revisionId,...(layoutMode?{layoutMode}:{})};
+  const {restoration}=await planFor(f,revised);
+  assert.ok(restoration.versionId,JSON.stringify(restoration.issues));
+  const result=await f.ok(restorationApi+'preview',{...revised,versionId:restoration.versionId});
+  assert.equal(result.layout.layers.filter(isTrack).length,layoutMode?3:0);
+  assert.equal(result.layout.layers.filter(l=>l.restorationMember?.key==='level-fill').length,1);
+  if(!layoutMode){
+   const {nodeId}=await f.ok(restorationApi+'generate-node',{...revised,nodeId:referenceId,imageVersionId:referenceId,
+    versionId:restoration.versionId,revision:(await f.ok(f.projectPath)).revision});
+   const saved=(await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+   assert.equal((await f.ok(saved.preview.layoutUrl)).layout.layers.filter(isTrack).length,0);
+  }
+ }
+});
+
 test('沿用布局时已有底槽和新增填充按新实例数量、内沿与方向装配',async t=>{
  const remote=analysisProvider(body=>{
   const {targets}=JSON.parse(body.input[1].content[0].text);
@@ -2208,7 +2241,7 @@ async function remakeFixture(f,read,next){
 }
 
 test('旧条重制保留原稿与人工布局，正式采用需独立的满条回执，保存后可按实际进度导出',async t=>{
- const {f,scope,read}=await oldBars(t,undefined,{track:{z:-2},z:-1});
+ const {f,scope,read}=await oldBars(t,undefined,{track:{z:-2,repeatBoxes:[[2,24,78,38],[2,44,78,58]]},z:-1});
  const saveNode=async(target,versionId)=>{
   const {revision}=await f.ok(f.projectPath);
   const {nodeId}=await f.ok(restorationApi+'generate-node',{...target,nodeId:f.source.id,imageVersionId:f.source.versionId,versionId,revision});
@@ -2217,11 +2250,12 @@ test('旧条重制保留原稿与人工布局，正式采用需独立的满条�
  const short=solidPng(42,20,22),manual=solidPng(90,12,80);
  await legacyReceipt(f,scope,{C01:solidPng(152,28,33),C02:short});
  const layer=await saveNode(scope,(await planFor(f,scope)).restoration.versionId);
- const {layout:{layers:[track,fill,text]}}=await f.ok(layer.preview.layoutUrl);
+ const {layout:{layers:[track,second,third,fill,text]}}=await f.ok(layer.preview.layoutUrl);
+ assert.deepEqual([track,second,third].map(l=>[l.restorationMember.instance??0,l.y]),[[0,4],[1,24],[2,44]]);
  const id=randomUUID();
  await f.ok(f.route+'/nodes/'+layer.id+'/versions/'+layer.versionId+'/save',{operationId:randomUUID(),
   images:[{id,componentId:track.componentId,png:manual.toString('base64')}],
-  layers:[{...track,versionId:id,locked:true,x:4},{...text,content:'人工标题',x:8},{...fill,y:9}]});
+  layers:[{...track,versionId:id,locked:true,x:4},{...text,content:'人工标题',x:8},{...fill,y:9},{...third,versionId:id,y:43}]});
  const old=(await f.ok(f.route)).nodes.find(n=>n.id===layer.id);
  const snapshot=await f.ok(old.preview.layoutUrl);
  const {digest}=await f.ok(barsApi,scope);
@@ -2263,6 +2297,8 @@ test('旧条重制保留原稿与人工布局，正式采用需独立的满条�
  const input={...next,versionId:restoration.versionId};
  const check=layers=>{
   const [track,title,bar]=layers;
+  // 底槽第二处由用户删除，第三处沿用用户移动后的位置。
+  assert.deepEqual(layers.filter(l=>l.restorationMember?.id==='C01').map(l=>[l.restorationMember.instance??0,l.y]),[[0,4],[2,43]]);
   assert.deepEqual([track.locked,track.x,title.content,title.x],[true,4,'人工标题',8]);
   assert.deepEqual([bar.x,bar.y,bar.width,bar.height],[6,10,68,8]);
   assert.deepEqual(bar.progress,change.progress);

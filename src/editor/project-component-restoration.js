@@ -421,7 +421,12 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    applyProgress(merged,updated);
    instances.push(merged);
   }
+  const placed=new Set([...(template.removedMembers??[]),...layers.map(layer=>layer.inheritedKey??layer.restorationMember?.key)]);
   for(const {z,layer} of fresh.values()){
+   const {key:name,instance=0}=layer.restorationMember;
+   const original=plan.list.inheritance.items.find(item=>item.key===name);
+   // 已摆放的组件以分层稿为准，只补重新识别后超出原位置数的实例。
+   if(placed.has(name)&&(plan.list.inheritance.barReview||!original?.recognitionId||instance<=(original.repeatBoxes?.length??0)))continue;
    instances.push(layer);
    rank.set(layer.id,z);
   }

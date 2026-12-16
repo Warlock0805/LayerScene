@@ -29,6 +29,24 @@ test('满条与独立标记分离，清单和制作要求依据实测内沿、�
  assert.equal(components[2].description,'独立移动指针');
 });
 
+test('聊天清单区分动态数字与满条百分比、尺寸，仍拒绝包含独立数字的底板',()=>{
+ for(const content of ['1','0']){
+  const ordinaryTexts=[{content,classification:'variable',referenceBBox:[6,7,12,17],z:4}];
+  const bar={...fill,description:'包含 100% 满条，排除普通文字和数字',includes:'100% 满条，90 × 10',excludes:'普通文字和数字'};
+  const submit=(changes={},report)=>validateCanvasAnalysis({components:[
+   {...track,description:'包含底槽，排除普通文字',excludes:'数字'},{...bar,...changes},marker],ordinaryTexts},
+   {width:100,height:100,submittedList:true},report);
+  let reason;
+  const valid=submit({},message=>{reason=message;});
+  assert.equal(valid?.ordinaryTexts[0].content,content,reason);
+  for(const changes of [{description:'包含 100% 满条和数字'+content+'，排除普通文字'},
+   {includes:bar.includes+' 和数字 '+content},{excludes:'1 × 10 像素外框'}]){
+   assert.equal(submit(changes,message=>{reason=message;}),null);
+   assert.match(reason,/C02.*独立文字/);
+  }
+ }
+});
+
 test('聊天清单不能只按名称或旧亮段把未测量的填充标为满条',()=>{
  for(const extra of [{},{fillBounds:[5,7,95,17]}]){
   const bar={...base,id:'C02',name:'进度填充',description:'包含 100% 满条，排除底槽',englishName:'level-fill',referenceBBox:[5,7,41,17],...extra};

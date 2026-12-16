@@ -192,9 +192,12 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,barRev
     return invalid(id+' 遮挡普通文字第 '+(i+1)+' 项，请核对层序');
    if(submittedList){
     const label=ordinary.content;
-    const excluded=part=>part.includes(label)||/文字|文案|文本/.test(part)||ordinary.classification==='variable'&&/动态值|数字|数值/.test(part);
+    const mentions=part=>/^\d+$/.test(label)?
+     part.replace(/\d+(?:\.\d+)?\s*(?:[%％]|px|像素|[×x*]\s*\d+(?:\.\d+)?)/gi,' ').match(/\d+(?:\.\d+)?/g)?.includes(label):
+     part.includes(label);
+    const excluded=part=>mentions(part)||/文字|文案|文本/.test(part)||ordinary.classification==='variable'&&/动态值|数字|数值/.test(part);
     const [subject,...omissions]=description.split(/排除|不包含|不含|去除/);
-    if(!omissions.some(excluded)||!excluded(excludes)||subject.includes(label)||includes.includes(label))
+    if(!omissions.some(excluded)||!excluded(excludes)||mentions(subject)||mentions(includes))
      return invalid(id+' 请在五列清单和观察中明确排除独立文字「'+label+'」，并从包含项移除。');
    }
    labels.add(ordinary.content);

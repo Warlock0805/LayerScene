@@ -102,3 +102,20 @@ test('资源栏与列表分开拆出加号和角标，拒绝相互作为覆盖�
  components[1].overlays=['resource-bar'];
  assert.equal(read(),null);
 });
+
+test('实例层序与归属随原图框逐项保留，重复、越界和归属冲突指向具体实例',()=>{
+ const common={description:'包含主体，排除其他标记',includes:'主体',excludes:'其他标记',evidence:'完整实边',artworkTexts:[],outputType:'透明PNG'};
+ const base={...common,name:'圆底',englishName:'base',id:'C01',referenceBBox:[0,0,20,20],repeatBoxes:[[40,0,60,20]],z:1,overlays:['badge']};
+ const badge={...common,name:'提醒角标',englishName:'badge',id:'C02',referenceBBox:[15,0,25,10],repeatBoxes:[[55,0,65,10]],
+  instanceDetails:[{owner:'base',ownerInstance:0,z:3},{owner:'base',ownerInstance:1,z:4}]};
+ const read=(extra,report)=>validateCanvasAnalysis({components:[base,{...badge,...extra}],ordinaryTexts:[]},{width:80,height:20},report);
+ assert.deepEqual(read({}).components[1].instanceDetails,badge.instanceDetails);
+ for(const [extra,reason] of [[{repeatBoxes:[[15,0,25,10]]},/重复/],[{repeatBoxes:[[55,0,81,10]]},/越界/],
+  ...[{owner:'badge'},{owner:'base',ownerInstance:2},{owner:'base',ownerInstance:0},{owner:'base',ownerInstance:1,z:0},{z:1.5}]
+   .map(detail=>[{instanceDetails:[badge.instanceDetails[0],detail]},/归属|层序/])]){
+  let message;
+  assert.equal(read(extra,m=>message=m),null);
+  assert.match(message,/C02.*第 2/);
+  assert.match(message,reason);
+ }
+});

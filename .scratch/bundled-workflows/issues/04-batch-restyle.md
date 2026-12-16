@@ -6,9 +6,11 @@
 
 **Status:** ready-for-agent
 
+**Resolution:** completed
+
 [工作流内置与组件识别统一规格](../spec.md) · 用户故事 11、15
 
-- [ ] 在无个人 Skill 的隔离环境中，用同一主体、状态变体、弹窗和另一独立界面创建批次，核对各页目标、共用元素及参考依据。
+- [x] 在无个人 Skill 的隔离环境中，用同一主体、状态变体、弹窗和另一独立界面创建批次，核对各页目标、共用元素及参考依据。
 - [x] 只处理勾选范围，真正重复的源图保留对应关系。同一系列按规则排队，独立页面沿用现有并发限制。计划与预览不消耗生图额度。
 - [x] 用合成回执覆盖成功、失败和结果未知。工作台逐页显示当前状态和可继续项，部分失败不覆盖其他页的成果。
 - [x] 暂停、关闭重开并明确接续后，沿用原版本、原任务、调用记录和剩余额度。已完成页面不重做，未知调用先核对。
@@ -32,3 +34,7 @@ node --test --test-concurrency=2 test/editor/batch-workbench-restyle.test.js tes
 node --test --test-name-pattern='批量换风格先调用' test/editor/current-session.test.js
 node --test --test-concurrency=3 test/editor/batch-workbench-restyle.test.js test/editor/batch-workbench-style.test.js test/editor/canvas-batch-restyle.test.js test/editor/project-style-sample.test.js
 ```
+
+### 2026-12-16 · 综合验收
+
+`b1ee46d9` 在空个人 Skill 目录用隔离安装插件登记批次、同步并打开工作台。在统一编辑器核对 5 个来源、4 个制作目标、系列关系、参考图、样图待确认和整图制作。调用 `batch_style` 和 `batch_visuals` 的 `read`，返回重开后未批准，已用 0 次。见[综合验收 B](../acceptance.md#实机证据)。

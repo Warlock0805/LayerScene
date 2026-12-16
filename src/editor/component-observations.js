@@ -21,15 +21,44 @@ export function observationDetails({appearance,question,overlays}={},rows,owner)
   ...(question?{question}:{}),...(overlays?{overlays:[...overlays]}:{})};
 }
 
-export function validPlacementDetails({referenceBBox,repeatBoxes,fillBounds},source){
- if(repeatBoxes!==undefined&&(!Array.isArray(repeatBoxes)||repeatBoxes.length>100||
-    !repeatBoxes.every(box=>validBox(box,source))||
-    new Set([referenceBBox,...repeatBoxes].map(box=>box.join(','))).size!==repeatBoxes.length+1))return false;
+// 每个位置与自己的层序、宿主实例按原图框下标对应，首框的下标为 0。
+export function instanceIssue(item,source,rows,values){
+ const {referenceBBox,repeatBoxes=[],instanceDetails}=item;
+ const id=item.componentId??item.id;
+ if(!Array.isArray(repeatBoxes)||repeatBoxes.length>100)return id+' 的重复框须为不超过 100 项的列表';
+ const boxes=[referenceBBox,...repeatBoxes];
+ if(instanceDetails!==undefined&&(!Array.isArray(instanceDetails)||instanceDetails.length!==boxes.length))
+  return id+' 的实例详情须与首框及重复框一一对应';
+ const seen=new Set(),owners=new Set();
+ for(const [i,box] of boxes.entries()){
+  const label=id+' 第 '+(i+1)+' 个实例';
+  if(!validBox(box,source))return label+' 的原图观察框越界或无效';
+  if(seen.has(box.join(',')))return label+' 的原图观察框重复';
+  seen.add(box.join(','));
+  if(!instanceDetails)continue;
+  const detail=instanceDetails[i];
+  if(!detail||typeof detail!=='object'||Array.isArray(detail)||Object.keys(detail).some(k=>!['owner','ownerInstance','z','progress'].includes(k)))
+   return label+' 的实例详情无效';
+  const {owner,ownerInstance=0,z=item.z}=detail;
+  if(z!==undefined&&(!Number.isInteger(z)||Math.abs(z)>10000))return label+' 的层序无效';
+  if(owner===undefined&&detail.ownerInstance===undefined)continue;
+  const row=rows.find(row=>row?.englishName===owner);
+  const parent=values.find(value=>(value?.componentId??value?.id)===row?.id);
+  const key=owner+'#'+ownerInstance;
+  if(!row||row.id===id||!Number.isInteger(ownerInstance)||ownerInstance<0||ownerInstance>(parent?.repeatBoxes?.length??0)||owners.has(key))
+   return label+' 的归属缺失、重复或与当前成员冲突';
+  const parentZ=parent?.instanceDetails?.[ownerInstance]?.z??parent?.z;
+  if(z!==undefined&&parentZ!==undefined&&z<=parentZ)return label+' 的层序须高于所属实例';
+  owners.add(key);
+ }
+}
+
+export function validPlacementDetails({referenceBBox,fillBounds,repeatBoxes},source){
  return fillBounds===undefined||validBox(fillBounds,source)&&!repeatBoxes?.length&&
   referenceBBox.every((v,i)=>i<2?v>=fillBounds[i]:v<=fillBounds[i]);
 }
-export function placementDetails({repeatBoxes,fillBounds}={}){
- return {...(repeatBoxes?{repeatBoxes}:{}),...(fillBounds?{fillBounds}:{})};
+export function placementDetails({repeatBoxes,fillBounds,instanceDetails}={}){
+ return {...(instanceDetails?{instanceDetails:structuredClone(instanceDetails)}:{}),...(repeatBoxes?{repeatBoxes}:{}),...(fillBounds?{fillBounds}:{})};
 }
 
 export function validateObservations(input,draft,source){
@@ -45,9 +74,12 @@ export function validateObservations(input,draft,source){
   seen.add(value.componentId);
   if(value.sourceReferenceId!==source?.id||value.sourceSha256!==source?.sha256)throw new ProjectError('观察来源须匹配当前整体视觉依据及摘要');
   if(!validBox(value.referenceBBox,source))throw new ProjectError('观察框须使用源图范围内的原始像素坐标');
+  const issue=instanceIssue(value,source,draft.rows,input.observations);
+  if(issue)throw new ProjectError(issue);
+  if(value.z!==undefined&&(!Number.isInteger(value.z)||Math.abs(value.z)>10000))throw new ProjectError(row.id+' 的层序无效');
   if(!validPlacementDetails(value,source))throw new ProjectError('共用实例或完整进度条的范围无效');
   if(!observed(value))return null;
-  return {componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],...placementDetails(value),...observationDetails(value,draft.rows,row.id),includes:value.includes,excludes:value.excludes,evidence:value.evidence,observationMethod:value.observationMethod,status:'observed',version:draft.version,pageId:draft.basis?.pageId,inputDigest:draft.basis?.inputDigest,row:rowValue(row),rowDigest:rowDigest(row)};
+  return {componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],...placementDetails(value),...(value.z===undefined?{}:{z:value.z}),...observationDetails(value,draft.rows,row.id),includes:value.includes,excludes:value.excludes,evidence:value.evidence,observationMethod:value.observationMethod,status:'observed',version:draft.version,pageId:draft.basis?.pageId,inputDigest:draft.basis?.inputDigest,row:rowValue(row),rowDigest:rowDigest(row)};
  }).filter(Boolean);
 }
 

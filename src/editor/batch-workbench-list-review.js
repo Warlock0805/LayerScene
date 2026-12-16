@@ -3,7 +3,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {lstat,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,relative} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {validateAnnotations,validateObservations} from './component-observations.js';
+import {placementDetails,validateAnnotations,validateObservations} from './component-observations.js';
 import {readRows} from './component-list-file.js';
 import {readSource,textLimit} from './canvas-sources.js';
 
@@ -67,7 +67,7 @@ export function saveListObservation(service,entry,input){
  const prior=entry.review?.positions??entry.provenance?.positions??[];
  const previous=prior.find(value=>value.componentId===input.componentId);
  if(input.evidence!=null&&!usableText(input.evidence))throw service.editError('请填写在此图版上的实际位置观察依据。');
- const next={componentId:input.componentId,referenceBBox:input.referenceBBox,
+ const next={...previous,componentId:input.componentId,referenceBBox:input.referenceBBox,
   evidence:input.evidence===null?null:input.evidence?.trim()??previous?.evidence??null};
  if(isDeepStrictEqual(previous,next))return false;
  const positions=entry.rows.map(row=>row.id===next.componentId?next:prior.find(value=>value.componentId===row.id)).filter(Boolean);
@@ -123,7 +123,8 @@ export function registeredReview(service,entry,input){
    !entry.rows.some(row=>row.id===value?.componentId)||!usableText(value.evidence)||
    value.observationMethod!=='actual-image-review'||value.status!=='observed'))
    throw service.editError('请提交与当前清单成员对应的实际图版观察。');
-  const positions=input.observations.map(({componentId,referenceBBox,evidence})=>({componentId,referenceBBox,evidence}));
+  const positions=input.observations.map(({componentId,referenceBBox,evidence,z,...extra})=>({
+   componentId,referenceBBox,evidence,...placementDetails(extra),...(z===undefined?{}:{z})}));
   const prior=entry.review?.positions??entry.provenance?.positions??[];
   next.positions=[...prior.filter(value=>!positions.some(position=>value.componentId===position.componentId)),...positions];
   reviewItems(entry,next.positions);

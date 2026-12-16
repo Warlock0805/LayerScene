@@ -52,7 +52,7 @@ async function resultFor(f,target){
  assert.fail('未收到识别结果');
 }
 
-async function fixture(t,remote,componentOptions){
+async function fixture(t,remote,componentOptions,observedPanel=panel){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-image-version-restoration-')));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentOptions,
   ...(remote?{subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}}:{}),
@@ -79,7 +79,7 @@ async function fixture(t,remote,componentOptions){
  const projectPath='/api/projects/'+projectId,route=projectPath+'/pages/'+pageId+'/image-version-canvas';
  const {nodes:[source]}=await ok(route);
  const prepared=await ok(observation+'/prepare',{projectId,pageId,sourceVersionId:source.id});
- const {revisionId}=await ok(observation+'/publish',{target:prepared.target,listPath,listSha256:sha(list),observations:[panel],ordinaryTexts:[
+ const {revisionId}=await ok(observation+'/publish',{target:prepared.target,listPath,listSha256:sha(list),observations:[observedPanel],ordinaryTexts:[
   {content:'每日签到',classification:'fixed',purpose:'标题',referenceBBox:[4,34,36,46],evidence:'核对标题位置',z:2,
    style:{fontFamily:'sans-serif',fontSize:12,color:'#a45124',textAlign:'center',fontWeight:700}}]});
  const url=new URL(origin);url.search=new URLSearchParams({projectId,pageId,view:'versions'});
@@ -1134,4 +1134,32 @@ test('只分析奖励弹窗保留底层和独立文字，调整清单后仍可�
  const edited=(await f.ok(observation+'/prepare',target)).list;
  assert.deepEqual(edited.observations.find(item=>item.componentId==='C02').appearance,appearance);
  assert.equal(edited.rows[0].name,'签到底板');
+});
+
+test('单页共用实例预览和重开保留各自层序，移动一个实例不影响旧稿',async t=>{
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1},{z:3}]});
+ const base='/api/canvas/component-restoration';
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const artifact=await qualifyRestorationComponent({ok:f.ok,...target,directory:f.root});
+ const node={...target,nodeId:f.source.id,imageVersionId:f.source.versionId};
+ const {restoration}=await f.ok(base+'/state?'+new URLSearchParams(node));
+ const input={...node,versionId:restoration.versionId};
+ const preview=await f.ok(base+'/preview',input);
+ const geometry=layout=>layout.layers.map(l=>[l.type,l.x,l.width,l.effectiveVisible]);
+ assert.deepEqual(geometry(preview.layout),[['image',4,30,true],['text',4,32,true],['image',40,38,true]]);
+ assert.equal(preview.assets.length,1);
+ const {revision}=await f.ok(f.projectPath);
+ const {nodeId}=await f.ok(base+'/generate-node',{...input,revision});
+ const current=async()=>(await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ const child=await current(),old=await f.ok(child.preview.layoutUrl);
+ assert.deepEqual(geometry(old.layout),geometry(preview.layout));
+ const {layers}=old.layout;
+ assert.equal(layers[0].versionId,layers[2].versionId);
+ assert.notEqual(layers[0].id,layers[2].id);
+ layers[2].x=35;
+ await f.ok(f.route+'/nodes/'+nodeId+'/versions/'+child.versionId+'/save',{operationId:randomUUID(),layers});
+ const latest=await f.ok((await current()).preview.layoutUrl);
+ assert.deepEqual(latest.layout.layers.map(l=>l.x),[4,4,35]);
+ assert.deepEqual(geometry((await f.ok(child.preview.layoutUrl)).layout),geometry(preview.layout));
+ assert.equal(sha(await f.ok(artifact.imageUrl)),artifact.sha256);
 });

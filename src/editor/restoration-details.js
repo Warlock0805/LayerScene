@@ -120,11 +120,25 @@ export function componentPlacements(selected,source,rgba){
  }
  // 已单列为独立组件的实例沿用它自己的素材。
  for(const item of items){
+  if(item.repeatBoxes!==undefined)continue;
   const entry=result.get(item.row.id);
   entry.boxes=entry.boxes.filter(b=>!items.some(other=>other!==item&&
     (other.row.name===item.row.name||mark.test(item.row.name)&&mark.test(other.row.name))&&near(other.referenceBBox,b)));
  }
  return result;
+}
+
+// 原图框按观察顺序编号。层序只影响显示顺序，实例身份和共用的素材版本保持稳定。
+export function appendInstances(ordered,base,item,boxes,place,makeId){
+ for(let index=0;index<=boxes.length;index++){
+  const detail=item.instanceDetails?.[index],z=detail?.z??item.z;
+  const referenceBBox=index?boxes[index-1]:base.canvasPlacement.referenceBBox;
+  const layer={...base,...(index?{...place(referenceBBox),id:makeId(index),name:base.name+' · '+(index+1)}:{}),
+   canvasPlacement:{...base.canvasPlacement,referenceBBox},
+   restorationMember:{...base.restorationMember,...(index?{instance:index}:{}),
+    ...(detail?.owner?{owner:detail.owner,ownerInstance:detail.ownerInstance??0}:{})}};
+  ordered.push({z,layer});
+ }
 }
 
 const hex=rgb=>'#'+rgb.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');

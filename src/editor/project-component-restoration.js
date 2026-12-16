@@ -8,6 +8,7 @@ import {removeDegenerateGroups} from '../../public/editor/layer-organization.js'
 import {layersOnCanvas,observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {componentPng,pngSize,samplePng} from './png.js';
 import {decodeImportImage} from './import-image-decode.js';
+import {applyProgress} from './progress-fill.js';
 import {componentPlacements,sourceTextStyle} from './restoration-details.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {isImageVersionNodeDeleted} from './page-state.js';
@@ -174,13 +175,16 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     missing.push({componentId:row.id,name:row.name,reason:'继承差异待确认。'});continue;
    }
    const asset=local??direct??carried;
-   const {referenceBBox,z,repeatBoxes,fillBounds}=list.observations.find(observation=>observation.componentId===row.id)??{};
+   const {referenceBBox,z,repeatBoxes,fillBounds,fill,progress,question}=list.observations.find(observation=>observation.componentId===row.id)??{};
+   if(fill&&question){
+    missing.push({componentId:row.id,name:row.name,reason:'满条待核对，'+question});continue;
+   }
    if(!asset){
     missing.push({componentId:row.id,name:row.name,reason:member.reason??(member.status==='reviewed'?
      '原审核 PNG 可用，请先在此界面确认复用范围。':'等待必要组件通过原审核。')});
     continue;
    }
-   selected.push({row,referenceBBox,z,repeatBoxes,fillBounds,sha256:asset.sha256,artifactId:local?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
+   selected.push({row,referenceBBox,z,repeatBoxes,fillBounds,fill,progress,sha256:asset.sha256,artifactId:local?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
   }
   const saved=missing.length||list.inheritance?null:savedLayout(inspected,selected);
   if(!saved){
@@ -224,7 +228,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const sameBytes=new Set(selected.map(item=>item.sha256)).size<selected.length;
   const versionId=missing.length?null:stableId('component-restoration',target,source.sha256,list.listSha256,design,
    selected.map(({row,referenceBBox,artifactId,sha256,z})=>[row.id,referenceBBox,artifactId,sha256,...(z===undefined||saved?[]:[z])]),
-   texts,saved?.version.fingerprint,...(saved?[]:['instance-layout-v2',selected.map(item=>[item.repeatBoxes,item.fillBounds])]),...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]));
+   texts,saved?.version.fingerprint,...(saved?[]:['instance-layout-v2',selected.map(item=>[item.repeatBoxes,item.fillBounds,...(item.progress?[item.progress]:[])])]),...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]));
   const versions=Object.values(choices.restorations??{}).filter(version=>version.sourceVersionId===target.sourceVersionId&&
    version.revisionId===target.componentRevision).map(version=>({...version,current:choices.current===layoutKey(version.id)}));
   return {project,page,choices,design,selected,source,list,saved,template,texts,restoration:{versionId,
@@ -295,7 +299,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   if(selected.length+texts.length+[...placements.values()].reduce((n,item)=>n+item.boxes.length,0)>2000)
    throw error('共用实例超出分层上限，请核对重复位置。');
   const conversion=sourceToCanvas(design,source),directory=join(service.directory(project.id),'assets');
-  for(const {row,referenceBBox,sha256,artifactId,requestId,local,carried,inherited,index,z} of selected){
+  for(const {row,referenceBBox,sha256,artifactId,requestId,local,carried,inherited,index,z,progress} of selected){
    const delivery=local||carried?null:await production.delivery({...target,revisionId:target.componentRevision,requestId,artifactId},checked);
    const original=carried?await layeredImageVersions.asset(target.projectId,sha256):local?await assetBytes(target,sha256):await delivery.readBytes();
    if(sha(original)!==sha256)throw error(`${row.id} 原审核 PNG 的摘要已变化。`);
@@ -325,6 +329,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     const x=Math.max(0,Math.min(layer.width-1,visible.x-layer.x)),y=Math.max(0,Math.min(layer.height-1,visible.y-layer.y));
     layer.clip={x,y,width:Math.min(layer.width-x,visible.width),height:Math.min(layer.height-y,visible.height)};
    }
+   applyProgress(layer,{progress});
    ordered.push({z,layer});
    if(!plan.template)for(const [offset,box] of boxes.entries()){
     ordered.push({z,layer:{...layer,...place(box),id:stableId(versionId,'instance',row.id,offset),
@@ -380,6 +385,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const merged={...layer,versionId:updated.versionId,componentId:updated.componentId,canvasPlacement:updated.canvasPlacement,
     restorationMember:updated.restorationMember,inheritedComponent:updated.inheritedComponent,restorationRank:updated.restorationRank,
     x:layer.x+delta[0],y:layer.y+delta[1],width:Math.max(1,layer.width+delta[2]),height:Math.max(1,layer.height+delta[3])};
+   applyProgress(merged,updated);
    instances.push(merged);
   }
   for(const {z,layer} of fresh.values())instances.splice(z==null?instances.length:Math.max(0,z),0,layer);

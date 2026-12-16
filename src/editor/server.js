@@ -89,6 +89,7 @@ import {createBatchWorkbenchAdaptation} from './batch-workbench-adaptation.js';
 import {createBatchWorkbenchProgramDelivery} from './batch-workbench-program-delivery.js';
 import {reviewLayerLayout} from './layer-layout-review.js';
 import {createCanvasBatchExports} from './canvas-batch-export.js';
+import {restyleWorkflow} from './batch-restyle-skill.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createBatchWorkbenchStyle} from './batch-workbench-style.js';
 import {createBatchWorkbenchRestyle} from './batch-workbench-restyle.js';
@@ -1924,6 +1925,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const {bytes,mime}=await batchWorkbenchStyle.inputReference(workbenchStyleInput[1],workbenchStyleInput[2]);
         return send(200,bytes,mime);
       }
+      if(url.pathname==='/api/canvas/restyle/workflow'&&req.method==='POST')return send(200,await restyleWorkflow(service));
+      if(url.pathname==='/api/canvas/restyle/begin'&&req.method==='POST')return send(200,await canvasRestyles.begin(body));
+      if(url.pathname==='/api/canvas/restyle/return'&&req.method==='POST')return send(200,await canvasRestyles.returned(body));
+      if(url.pathname==='/api/canvas/restyle/cancel'&&req.method==='POST')return send(200,await canvasRestyles.cancel(body));
       if(url.pathname==='/api/canvas/restyle/start'&&req.method==='POST')return send(200,await canvasRestyles.start(body));
       if(url.pathname==='/api/canvas/restyle/sync'&&req.method==='POST')return send(200,await canvasRestyles.sync(body));
       if(url.pathname==='/api/canvas/restyle/adopt'&&req.method==='POST')return send(200,await canvasRestyles.adopt(body));

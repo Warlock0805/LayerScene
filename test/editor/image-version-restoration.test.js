@@ -1933,10 +1933,11 @@ test('旧条复核保存实测内沿只改变勾选项，重开保留未改观�
 });
 
 test('旧条复核分析限定普通清单的勾选项，拒绝越界回传和整表应用',async t=>{
- const bar={...recognizedPanel,...barFix,englishName:'level-fill',name:'经验填充',artworkTexts:[]};
+ const bar={...recognizedPanel,...barFix,englishName:'level-fill',name:'经验填充',artworkTexts:[],
+  repeatBoxes:[[5,26,75,36]],instanceDetails:[{},{progress:{visibleBBox:null,direction:'left-to-right',value:0}}]};
  let components=[bar,recognizedPanel];
  const remote=analysisProvider(()=>({components,ordinaryTexts:[]}));
- const {f,target,read,saved,scope}=await oldBars(t,remote);
+ const {f,target,read,saved,scope}=await oldBars(t,remote,{track:{repeatBoxes:[[2,24,78,38]]},repeatBoxes:[[5,26,21,36]]});
  const selection=await enableAnalysis(f,remote);
  const {recognitionScope:base}=await readAnalysis(f,target);
  const canvas={...base,changes:[{id:'C02',englishName:'level-fill'}],barReview:['C02']};
@@ -1950,6 +1951,12 @@ test('旧条复核分析限定普通清单的勾选项，拒绝越界回传和�
  const task=await analyze();
  assert.equal(task.status,'completed',task.message);
  assert.deepEqual(task.barReview,['C02']);
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ await page.click('#canvas-observation-bars');
+ assert.equal(page.$('#bar-full-C02-2').value,'5,26,75,36');
+ assert.equal(page.$('#bar-visible-C02-2').value,'0');
  await f.ok(observation+'/change-members',{...scope,operation:'recognize',taskId:task.id},409);
  assert.deepEqual(await read(),saved);
 });

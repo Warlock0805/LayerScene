@@ -649,7 +649,7 @@ function barCard(parent,item,source,list,conversion,update){
  };
  const readers=[old.referenceBBox,...(old.repeatBoxes??[])].map((prior,i)=>{
   const suffix=i?'-'+(i+1):'',state=i?suggestion.instanceDetails?.[i]?.progress??old.instanceDetails?.[i]?.progress:progress;
-  const measured=i?suggestion.repeatBoxes?.[i]??(old.fill?prior:null):suggestion.referenceBBox;
+  const measured=i?suggestion.repeatBoxes?.[i-1]??(old.fill?prior:null):suggestion.referenceBBox;
   const visible=state?state.visibleBBox:i?prior:visibleBBox;
   if(old.repeatBoxes?.length)section.append(make('p','实例 '+(i+1)+' · 旧框 · '+metric(prior)));
   const field=fields(suffix);

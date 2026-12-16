@@ -1,3 +1,4 @@
+import {installedCanvasPlugin} from '../../test-support/installed-canvas-plugin.js';
 import {fixtureSpecs} from '../../test-support/component-handoff-fixture.js';
 import {samplePng,pngSize} from '../../src/editor/png.js';
 import {test} from 'node:test';
@@ -54,7 +55,7 @@ async function resultFor(f,target){
  assert.fail('未收到识别结果');
 }
 
-async function fixture(t,remote,componentOptions,initial={}){
+async function fixture(t,remote,componentOptions,observedPanel=panel,initial={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-image-version-restoration-')));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentOptions,
   ...(remote?{subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}}:{}),
@@ -81,7 +82,7 @@ async function fixture(t,remote,componentOptions,initial={}){
  const projectPath='/api/projects/'+projectId,route=projectPath+'/pages/'+pageId+'/image-version-canvas';
  const {nodes:[source]}=await ok(route);
  const prepared=await ok(observation+'/prepare',{projectId,pageId,sourceVersionId:source.id});
- const {revisionId}=await ok(observation+'/publish',{target:prepared.target,listPath,listSha256:sha(initial.list??list),observations:initial.observations??[panel],ordinaryTexts:[
+ const {revisionId}=await ok(observation+'/publish',{target:prepared.target,listPath,listSha256:sha(initial.list??list),observations:initial.observations??[observedPanel],ordinaryTexts:[
   {content:'每日签到',classification:'fixed',purpose:'标题',referenceBBox:[4,34,36,46],evidence:'核对标题位置',z:2,
    style:{fontFamily:'sans-serif',fontSize:12,color:'#a45124',textAlign:'center',fontWeight:700}}]});
  const url=new URL(origin);url.search=new URLSearchParams({projectId,pageId,view:'versions'});
@@ -1138,8 +1139,265 @@ test('只分析奖励弹窗保留底层和独立文字，调整清单后仍可�
  assert.equal(edited.rows[0].name,'签到底板');
 });
 
-async function progressFixture(t,patch={}){
- const rows=[{...recognizedPanel,artworkTexts:[],englishName:'level-track',name:'经验槽',z:0,referenceBBox:[2,4,78,18]},
+async function chatObservation(t,f){
+ const {tools,rpc}=await installedCanvasPlugin(t,f),name='layerscene_component_observation';
+ const canvas=new URL(f.url);canvas.searchParams.set('canvas',randomUUID());
+ const call=async args=>{
+  const result=await rpc('tools/call',{name,arguments:args});
+  if(result.isError)throw Error(result.content[0].text);
+  return result.structuredContent;
+ };
+ return {call,canvasUrl:canvas.href,schema:tools.find(tool=>tool.name===name).inputSchema.properties};
+}
+
+test('安装插件聊天与订阅识别共享图版、阶段原文与冻结清单',async t=>{
+ let sent;
+ const remote=analysisProvider(input=>{
+  sent=input;
+  return {components:[recognizedPanel],ordinaryTexts:[]};
+ });
+ const f=await fixture(t,remote),{call,canvasUrl}=await chatObservation(t,f);
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ const prepared=await call({action:'prepare',canvasUrl});
+ assert.equal(prepared.target.baseRevisionId,f.revisionId);
+ assert.equal(prepared.target.sourceSha256,sha(f.sourceBytes));
+ assert.ok(prepared.target.requestId);
+ const selection=await enableAnalysis(f,remote);
+ await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),
+  canvas:(await readAnalysis(f,target)).recognitionScope},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'completed',task.message);
+ const {workflow,canvas}=JSON.parse(sent.input[1].content[0].text);
+ assert.deepEqual(prepared.workflow,workflow);
+ assert.deepEqual(prepared.canvas,canvas);
+ assert.equal(prepared.target.workflowFingerprint,workflow.fingerprint);
+ assert.equal(prepared.target.workflowVersion,workflow.version);
+ assert.equal(sent.input[1].content[1].image_url,'data:image/png;base64,'+(await readFile(prepared.filePath)).toString('base64'));
+ for(const file of workflow.stage){
+  const bytes=await readFile(join(prepared.workflowRoot,file));
+  assert.equal(sha(bytes),workflow.files[file]);
+  assert.ok(sent.input[0].content.includes(bytes.toString().split(/\r?\n\r?\n/)[1]));
+ }
+});
+
+test('安装插件聊天回接保留拆分、实例、图层、文字和旧修订',async t=>{
+ const f=await fixture(t),{call,canvasUrl,schema}=await chatObservation(t,f);
+ const prepared=await call({action:'prepare',canvasUrl});
+ const fields=schema.observations.items.properties;
+ for(const key of ['componentId','referenceBBox','repeatBoxes','includes','excludes','evidence','appearance',
+  'question','overlays','z','fillBounds','instanceDetails','progress','fill'])assert.ok(fields[key],key);
+ for(const key of ['structure','color','material','direction','effects','bounds'])assert.ok(fields.appearance.properties[key],key);
+ assert.ok(fields.instanceDetails.items.properties.progress.properties.visibleBBox);
+ assert.ok(schema.ordinaryTexts.items.properties.style.anyOf[0].properties.shadow);
+ const appearance={structure:'双层边框',color:'蓝色',material:'金属',direction:'正面',effects:'边框光晕',bounds:'排除外部阴影'};
+ const ordinaryTexts=[{content:'1/7',referenceBBox:[15,38,39,53],classification:'variable',purpose:'签到次数',
+  evidence:'底板下方',z:4,style:{color:'#a45124',fontSize:12,fontFamily:'sans-serif',fontWeight:700,textAlign:'center',
+   stroke:{width:1,color:'#aa7711'},shadow:{offsetX:1,offsetY:2,color:'#223344',blur:1}}}];
+ const observations=[{...panel,appearance,question:'右侧亮边是否遮挡？',repeatBoxes:[[45,3,75,25]],overlays:['badge']},
+  {...panel,componentId:'C02',referenceBBox:[22,6,30,14],includes:'圆形角标',excludes:'底板',z:1}];
+ const revised=list+'| C02 | 奖励角标 | 包含圆形角标，排除底板 | 透明PNG | badge |\n';
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md');
+ await writeFile(backupPath,list);
+ await writeFile(f.listPath,revised);
+ const publish={action:'publish',target:prepared.target,listPath:f.listPath,listSha256:sha(revised),
+  backupPath,observations,ordinaryTexts,artworkTexts:[{content:'签',componentId:'C01',referenceBBox:[9,8,19,18]}]};
+ const other=await f.ok('/api/projects',{name:'其他工程',width:80,height:60},201);
+ const otherUrl=new URL(canvasUrl);otherUrl.search=new URLSearchParams({canvas:randomUUID(),projectId:other.id,pageId:other.pages[0].id});
+ await assert.rejects(call({...publish,canvasUrl:otherUrl.href}),/冻结/);
+ const receipt=await call(publish);
+ assert.equal(receipt.projectId,f.projectId);
+ assert.equal(receipt.pageId,f.pageId);
+ assert.equal(receipt.requestId,prepared.target.requestId);
+ assert.deepEqual(await call(publish),receipt);
+ const selection=new URL(canvasUrl);selection.searchParams.set('canvas',randomUUID());
+ const {list:current}=await call({action:'prepare',canvasUrl:selection.href});
+ assert.equal(current.id,receipt.revisionId);
+ assert.deepEqual(current.workflow,prepared.workflow);
+ assert.equal(current.chatRequestId,prepared.target.requestId);
+ assert.deepEqual(current.approvals,[]);
+ assert.deepEqual(current.ordinaryTexts,ordinaryTexts);
+ assert.deepEqual(current.artworkTexts,publish.artworkTexts);
+ for(const [i,item] of observations.entries())
+  for(const [key,value] of Object.entries(item))assert.deepEqual(current.observations[i][key],value,key);
+ const saved=await readAnalysis(f,prepared.target);
+ assert.equal(saved.lists.length,2);
+ assert.deepEqual(await readFile(saved.lists[0].filePath,'utf8'),list);
+ assert.deepEqual(await readFile(current.filePath,'utf8'),revised);
+});
+
+test('安装插件聊天拒绝缺少原目标、越界、归属冲突和重复修改的回接',async t=>{
+ const f=await fixture(t),{call,canvasUrl}=await chatObservation(t,f);
+ const {target,list:before}=await call({action:'prepare',canvasUrl});
+ const submit={action:'publish',target,listPath:f.listPath,listSha256:sha(list),observations:[panel],
+  artworkTexts:[],ordinaryTexts:before.ordinaryTexts};
+ for(const [key,value] of [['requestId',undefined],['workflowFingerprint','f'.repeat(64)],['baseObservationVersion',undefined]])
+  await assert.rejects(call({...submit,target:{...target,[key]:value}}),/原请求|冻结/);
+ await assert.rejects(call({...submit,listSha256:'a'.repeat(64)}),/摘要/);
+ for(const [bad,error] of [[{referenceBBox:[1,2,900,20]},/C01.*越界/],[{evidence:undefined},/C01.*依据/],
+  [{excludes:panel.includes},/C01.*冲突/],[{overlays:['sign-in-panel']},/C01.*覆盖物/],
+  [{observationMethod:undefined},/C01.*observationMethod/],[{status:'pending'},/C01.*status/]])
+  await assert.rejects(call({...submit,observations:[{...panel,...bad}]}),error);
+ await assert.rejects(call({...submit,observations:[]}),/C01.*缺少/);
+ await assert.rejects(call({...submit,ordinaryTexts:[{...before.ordinaryTexts[0],layer:'底层'}],
+  target:{...target,analysisTarget:{layer:'遮罩',exclude:[]}}}),/原请求|冻结/);
+ const receipt=await call({...submit,observations:[{...panel,z:2}]});
+ assert.equal(receipt.requestId,target.requestId);
+ assert.deepEqual(await call({...submit,observations:[{...panel,z:2}]}),receipt);
+ await assert.rejects(call({...submit,observations:[{...panel,z:4}]}),/观察/);
+ const updated=await call({action:'prepare',canvasUrl});
+ assert.equal(updated.list.observations[0].z,2);
+ assert.equal(updated.list.chatRequestId,target.requestId);
+ assert.deepEqual(updated.list.workflow,updated.workflow);
+ const position={projectId:f.projectId,pageId:f.pageId,sourceVersionId:target.sourceVersionId,sourceSha256:target.sourceSha256,
+  componentRevision:f.revisionId,listSha256:sha(list),observationVersion:updated.list.observationVersion,
+  componentId:'C01',referenceBBox:[2,3,40,20],evidence:'用户核对实边'};
+ await f.ok(observation+'/save-position',position);
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md'),revised=list.replace('连续边框','银边');
+ await writeFile(backupPath,list);await writeFile(f.listPath,revised);
+ await assert.rejects(call({...submit,target:updated.target,listSha256:sha(revised),backupPath}),/观察/);
+ const saved=await readAnalysis(f,target);
+ assert.equal(saved.lists.length,1);
+ assert.deepEqual(saved.lists[0].observations[0].referenceBBox,position.referenceBBox);
+ assert.deepEqual(saved.lists[0].approvals,[]);
+});
+
+test('安装插件聊天只识别复制指令指定的目标层，保留背后底板和人工文字',async t=>{
+ const f=await fixture(t),{call}=await chatObservation(t,f);
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ await page.click('#canvas-observation-start-analysis');
+ page.$('#canvas-observation-analysis-layer').value='奖励弹窗';
+ page.$('#canvas-observation-analysis-exclude').value='签到底板、货币栏';
+ await page.click('#canvas-observation-analyze');
+ const command=page.$('#canvas-observation-copy-status').querySelector('input').value;
+ const analysisTarget={layer:'奖励弹窗',exclude:['签到底板','货币栏']};
+ assert.ok(command.includes(JSON.stringify(analysisTarget)),command);
+ const url=new URL(command.split(' ').at(-1));url.searchParams.set('canvas',randomUUID());
+ const prepared=await call({action:'prepare',canvasUrl:url.href,analysisTarget});
+ assert.deepEqual(prepared.canvas.target,analysisTarget);
+ const revised=list+'| C02 | 奖励角标 | 包含圆形角标，排除底板 | 透明PNG | badge |\n';
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md');
+ await writeFile(backupPath,list);await writeFile(f.listPath,revised);
+ const badge={...panel,componentId:'C02',layer:'奖励弹窗',referenceBBox:[23,2,29,8],z:2};
+ const publish={action:'publish',target:prepared.target,listPath:f.listPath,listSha256:sha(revised),
+  backupPath,observations:[badge],ordinaryTexts:[],artworkTexts:[]};
+ await assert.rejects(call({...publish,observations:[{...panel,layer:'奖励弹窗'},badge]}),/C01.*排除/);
+ await assert.rejects(call({...publish,observations:[{...badge,layer:'底层'}]}),/C02.*目标层/);
+ await call(publish);
+ const latest=(await readAnalysis(f,prepared.target)).lists.at(-1);
+ assert.deepEqual(latest.analysisTarget,analysisTarget);
+ assert.deepEqual(latest.ordinaryTexts,prepared.list.ordinaryTexts);
+ assert.deepEqual(latest.observations.map(o=>o.referenceBBox),[panel.referenceBBox,badge.referenceBBox]);
+ assert.deepEqual(latest.approvals,[]);
+});
+
+test('安装插件聊天与订阅核对满条的亮段边界和每处实例归属',async t=>{
+ const fill={track:'sign-in-panel',ends:'两端圆弧',texture:'蓝色高光',basis:'内沿起止点完整可辨'};
+ const progress={value:.5,direction:'left-to-right',visibleBBox:[6,8,18,12]};
+ const observations=[{...panel,repeatBoxes:[[44,3,74,25]],instanceDetails:[{z:0},{z:1}]},
+  {...panel,componentId:'C02',referenceBBox:[6,8,30,12],includes:'100% 满条',excludes:'文字和底槽',z:2,
+   progress,fill,repeatBoxes:[[46,8,70,12]],instanceDetails:[{owner:'sign-in-panel',ownerInstance:0,z:2},
+    {owner:'sign-in-panel',ownerInstance:1,z:3,progress:{value:0,direction:'left-to-right',visibleBBox:null}}]}];
+ const remote=analysisProvider(()=>({components:[
+  {...observations[0],id:'C01',englishName:'sign-in-panel',outputType:'透明PNG',name:'签到底板',description:'包含连续边框，排除数字',artworkTexts:[]},
+  {...observations[1],id:'C02',englishName:'level-fill',outputType:'透明PNG',name:'经验填充',description:'按 100% 满条制作，排除底槽和文字',artworkTexts:[],
+   progress:{...progress,value:1}}],ordinaryTexts:[]}));
+ const f=await fixture(t,remote),{call,canvasUrl}=await chatObservation(t,f);
+ const prepared=await call({action:'prepare',canvasUrl});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ await f.ok(observation+'/recognize',{...target,...await enableAnalysis(f,remote),operationId:randomUUID(),canvas:prepared.canvas},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'failed');
+ assert.match(task.message,/C02.*亮段/);
+ const revised=list+'| C02 | 经验填充 | 按 100% 满条制作，排除底槽和文字 | 透明PNG | level-fill |\n';
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md');
+ await writeFile(backupPath,list);await writeFile(f.listPath,revised);
+ const publish={action:'publish',target:prepared.target,listPath:f.listPath,listSha256:sha(revised),
+  backupPath,observations,ordinaryTexts:[],artworkTexts:[]};
+ await assert.rejects(call({...publish,observations:[observations[0],{...observations[1],progress:{...progress,value:1}}]}),/C02.*亮段/);
+ await call(publish);
+ const latest=(await readAnalysis(f,target)).lists.at(-1);
+ assert.deepEqual(latest.observations[1].fill,fill);
+ assert.deepEqual(latest.observations[1].progress,progress);
+ assert.deepEqual(latest.observations[1].instanceDetails,observations[1].instanceDetails);
+ assert.deepEqual(latest.approvals,[]);
+});
+
+test('安装插件聊天沿用已有观察也保留本次请求和规则依据',async t=>{
+ const f=await fixture(t),{call,canvasUrl}=await chatObservation(t,f);
+ const {target,workflow}=await call({action:'prepare',canvasUrl});
+ const submit={action:'publish',target,listPath:f.listPath,listSha256:sha(list),observations:[panel]};
+ const receipt=await call(submit);
+ const latest=(await readAnalysis(f,target)).lists.at(-1);
+ assert.equal(latest.id,f.revisionId);
+ assert.equal(latest.chatRequestId,receipt.requestId);
+ assert.deepEqual(latest.workflow,workflow);
+ assert.deepEqual(await call(submit),receipt);
+ assert.deepEqual((await readAnalysis(f,target)).lists.at(-1),latest);
+});
+
+test('单页共用实例预览和重开保留各自层序，移动一个实例不影响旧稿',async t=>{
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1},{z:3}]});
+ const base='/api/canvas/component-restoration';
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const artifact=await qualifyRestorationComponent({ok:f.ok,...target,directory:f.root});
+ const node={...target,nodeId:f.source.id,imageVersionId:f.source.versionId};
+ const {restoration}=await f.ok(base+'/state?'+new URLSearchParams(node));
+ const input={...node,versionId:restoration.versionId};
+ const preview=await f.ok(base+'/preview',input);
+ const geometry=layout=>layout.layers.map(l=>[l.type,l.x,l.width,l.effectiveVisible]);
+ assert.deepEqual(geometry(preview.layout),[['image',4,30,true],['text',4,32,true],['image',40,38,true]]);
+ assert.equal(preview.assets.length,1);
+ const {revision}=await f.ok(f.projectPath);
+ const {nodeId}=await f.ok(base+'/generate-node',{...input,revision});
+ const current=async()=>(await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ const child=await current(),old=await f.ok(child.preview.layoutUrl);
+ assert.deepEqual(geometry(old.layout),geometry(preview.layout));
+ const {layers}=old.layout;
+ assert.equal(layers[0].versionId,layers[2].versionId);
+ assert.notEqual(layers[0].id,layers[2].id);
+ const replacement=solidPng(36,30,195),id=randomUUID();
+ layers[2].x=35;
+ layers[2].versionId=id;
+ const {projectId,pageId}=f;
+ await f.ok(f.route+'/nodes/'+nodeId+'/versions/'+child.versionId+'/save',{operationId:randomUUID(),layers,
+  images:[{id,componentId:layers[2].componentId,png:replacement.toString('base64')}]});
+ const edited=await current(),latest=await f.ok(edited.preview.layoutUrl);
+ assert.deepEqual(latest.layout.layers.map(l=>l.x),[4,4,35]);
+ assert.deepEqual(geometry((await f.ok(child.preview.layoutUrl)).layout),geometry(preview.layout));
+ assert.equal(sha(await f.ok(artifact.imageUrl)),artifact.sha256);
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'新图.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const destination={projectId,pageId,sourceVersionId:referenceId};
+ const inherit='/api/canvas/component-inheritance',data={...destination,fromId:f.source.id,fromRevision:f.revisionId,layoutId:edited.versionId};
+ const plan=await f.ok(inherit+'/preview',data);
+ const {revisionId}=await f.ok(inherit+'/apply',{...data,digest:plan.digest,decisions:[{uid:plan.items[0].uid,action:'reuse'}]});
+ const inherited={...destination,componentRevision:revisionId};
+ const {restoration:next}=await f.ok(base+'/state?'+new URLSearchParams(inherited));
+ const after=await f.ok(base+'/preview',{...inherited,versionId:next.versionId});
+ assert.deepEqual(after.layout.layers.map(l=>l.x),[4,4,35]);
+ const [first,,extra]=after.layout.layers;
+ assert.notEqual(first.versionId,extra.versionId);
+ assert.equal(extra.restorationMember.instance,1);
+ assert.equal(after.assets.find(a=>a.versionId===extra.versionId).png,replacement.toString('base64'));
+});
+
+test('组件观察展示共用实例的全部原图框、设计尺寸和层序，只列一项制作成员',async t=>{
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1},{z:3}]});
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ const get=key=>page.$('#canvas-observation-'+key);
+ assert.equal(get('boxes').children.length,2);
+ assert.equal(get('rows').children.length,1);
+ const label=[...get('row-C01').children].find(item=>item.textContent.includes('实例 2'));
+ assert.match(label.textContent,/设计 · X 40.*38 × 30.*原图 · X 40.*层序 3/);
+ await get('boxes').children[1].onclick();
+ assert.equal(get('select-C01').getAttribute('aria-pressed'),'true');
+});
+
+async function progressFixture(t,patch={},track={}){
+ const rows=[{...recognizedPanel,artworkTexts:[],englishName:'level-track',name:'经验槽',z:0,referenceBBox:[2,4,78,18],...track},
   {...recognizedPanel,id:'C02',englishName:'level-fill',name:'经验填充',description:'包含红色高光，排除金框',includes:'红色高光',excludes:'金框',
    artworkTexts:[],referenceBBox:[5,6,75,16],z:1,fill:{track:'level-track',ends:'两端圆弧',texture:'渐变红色',basis:'金边内沿起止点完整可辨'},
    progress:{value:.3,direction:'right-to-left',visibleBBox:[54,6,75,16]},...patch}];
@@ -1189,7 +1447,16 @@ test('经验满条冻结完整观察及显示进度，缺少依据只阻止对�
 });
 
 test('满条还原预览、保存重开和设计尺寸导出使用完整主体，实际进度独立裁切',async t=>{
- const {f,scope,bar}=await progressFixture(t);
+ const instanceDetails=[
+  {owner:'level-track',ownerInstance:0,progress:{value:.3,direction:'right-to-left',visibleBBox:[54,6,75,16]}},
+  {owner:'level-track',ownerInstance:1,progress:{value:1,direction:'left-to-right',visibleBBox:[5,26,75,36]}},
+  {owner:'level-track',ownerInstance:2,progress:{value:0,direction:'left-to-right',visibleBBox:null}}];
+ const {f,scope,read}=await progressFixture(t,{progress:undefined,repeatBoxes:[[5,26,75,36],[5,46,75,56]],instanceDetails},
+  {repeatBoxes:[[2,24,78,38],[2,44,78,58]]});
+ await f.ok(observation+'/confirm',{...scope,intent:'production',componentIds:['C01','C02'],callLimit:2,attemptPolicy:'stop-on-first-failure'});
+ const {members}=(await read()).approvals.at(-1);
+ assert.equal(members.length,2);
+ assert.deepEqual(members[1].observation.instanceDetails,instanceDetails);
  const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:scope.componentRevision};
  const receipts=join(f.root,'projects',f.projectId,'reviewed-components',f.pageId,f.source.id,scope.componentRevision);
  await mkdir(receipts,{recursive:true});
@@ -1207,8 +1474,12 @@ test('满条还原预览、保存重开和设计尺寸导出使用完整主体�
  const input={...target,versionId:restoration.versionId};
  const preview=await f.ok(base+'/preview',input);
  const check=layers=>{
-  const layer=layers.find(l=>l.restorationMember?.id==='C02');
-  assert.deepEqual(layer.progress,bar.progress);
+  const fills=layers.filter(l=>l.restorationMember?.id==='C02');
+  assert.equal(fills.length,3);
+  assert.equal(new Set(fills.map(l=>l.versionId)).size,1);
+  assert.deepEqual(fills.map(l=>[l.y,l.clip.x,l.clip.width,l.progress.value]),[[6,49,21,.3],[26,0,70,1],[46,0,0,0]]);
+  const layer=fills[0];
+  assert.deepEqual(layer.progress,instanceDetails[0].progress);
   assert.deepEqual([layer.x,layer.y,layer.width,layer.height],[5,6,70,10]);
   assert.deepEqual(layer.clip,{x:49,y:0,width:21,height:10});
   return layer;
@@ -1234,7 +1505,7 @@ const barsApi='/api/canvas/component-observation/review-bars';
 const barFix={id:'C02',trackId:'C01',referenceBBox:[5,6,75,16],progress:{value:.3,direction:'left-to-right',visibleBBox:[5,6,26,16]},
  fill:{track:'level-track',ends:'两端圆弧',texture:'渐变红色',basis:'金边内沿起止点完整可辨'}};
 async function oldBars(t,remote){
- const f=await fixture(t,remote,undefined,{
+ const f=await fixture(t,remote,undefined,undefined,{
   list:list.replace('签到底板','经验槽').replace('sign-in-panel','level-track')+'| C02 | 经验填充 | 包含红色高光，排除金框 | 透明PNG | level-fill |\n',
   observations:[{...panel,referenceBBox:[2,4,78,18]},{...panel,componentId:'C02',includes:'红色高光',excludes:'金框',referenceBBox:[5,6,26,16],z:1}]});
  const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};

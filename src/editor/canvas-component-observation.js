@@ -1,5 +1,5 @@
-import {validateAnalyzedList} from './component-analysis-rules.js';
-import {latestRecognition,recognizedList,pendingRecognition,recognitionScope} from './canvas-recognition.js';
+import {componentAnalysisBinding,componentAnalysisRules,validateAnalyzedList} from './component-analysis-rules.js';
+import {applyAnalysisTarget,validateCanvasAnalysis,latestRecognition,recognizedList,pendingRecognition,recognitionScope} from './canvas-recognition.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,realpath,unlink,writeFile} from 'node:fs/promises';
 import {basename,dirname,extname,join} from 'node:path';
@@ -7,7 +7,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,imageName,localPath,readSource,textLimit} from './canvas-sources.js';
 import {fillReviewPosition} from './progress-fill.js';
 import {observationDetails,placementDetails,rebaseObservations,validateAnnotations,validateObservations} from './component-observations.js';
-import {confirmListReview,describeReviewRow,exclusiveRevision,prepareBoundaryRevision,replaceAuthorityList,validateAuthorityRevision,validLayerOrder,validObservedTextStyle} from './batch-workbench-list-review.js';
+import {confirmListReview,describeReviewRow,exclusiveRevision,prepareBoundaryRevision,replaceAuthorityList,validateAuthorityRevision,validLayerOrder,textStyleIssue} from './batch-workbench-list-review.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {canvasPageInputPath,canvasVerifiedInputHistory,isImageVersionNodeDeleted,latestPageSourceReference,pageSourceImage,visualPageState} from './page-state.js';
 
@@ -144,6 +144,7 @@ function visibleList(record,filePath=record?.backupPath??record?.listPath,archiv
  });
  return {id,version,listSha256,filePath,rows,observations,ordinaryTexts,artworkTexts,
   ...(record.analysisTarget?{analysisTarget:record.analysisTarget}:{}),...(record.excluded?{excluded:record.excluded}:{}),
+  ...(record.chatRequestId?{chatRequestId:record.chatRequestId,workflow:record.workflow}:{}),
   ...(record.analysisTaskId?{analysisTaskId:record.analysisTaskId,workflow:record.workflow}:{}),
   ...(record.inheritance?{inheritance:{...record.inheritance,projectId:projectId??record.inheritance.projectId}}:{}),...(archived?{archived}:{}),
   boundaries,annotations:record.annotations??[],observationVersion:record.observationVersion??0,approvals:record.approvals??[]};
@@ -295,9 +296,15 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   const {ordinaryTexts=[],artworkTexts=[],observations=[]}=input;
   const validText=item=>item&&(item.content===null||text(item.content))&&(item.purpose===undefined||text(item.purpose,250))&&
    (item.evidence===undefined||text(item.evidence))&&(item.referenceBBox===undefined||validTextBox(item.referenceBBox,source));
-  if(!Array.isArray(ordinaryTexts)||ordinaryTexts.length>200||ordinaryTexts.some(item=>!validText(item)||!['fixed','variable','uncertain'].includes(item.classification)||
-   item.z!==undefined&&!validLayerOrder(item.z)||item.style!=null&&!validObservedTextStyle(item.style))||
-   !Array.isArray(artworkTexts)||artworkTexts.length>200||artworkTexts.some(item=>!validText(item)||!rows.some(row=>row.id===item.componentId))||
+  if(!Array.isArray(ordinaryTexts)||ordinaryTexts.length>200)throw invalid('普通文字观察须为至多 200 项的列表');
+  for(const [index,item] of ordinaryTexts.entries()){
+   const label='普通文字第 '+(index+1)+' 项，';
+   const issue=textStyleIssue(item?.style);
+   if(issue)throw invalid(label+issue);
+   if(!validText(item)||!['fixed','variable','uncertain'].includes(item.classification)||item.z!==undefined&&!validLayerOrder(item.z))
+    throw invalid(label+'请核对原图位置、内容、分类、层序及依据。');
+  }
+  if(!Array.isArray(artworkTexts)||artworkTexts.length>200||artworkTexts.some(item=>!validText(item)||!rows.some(row=>row.id===item.componentId))||
    !Array.isArray(observations)||observations.length>rows.length||observations.some(item=>item?.z!==undefined&&!validLayerOrder(item.z)))
    throw invalid('请核对普通文字、艺术字及实际组件观察和清单成员');
   const fields=({content,purpose,referenceBBox,evidence})=>Object.fromEntries(Object.entries({content,purpose,referenceBBox,evidence})
@@ -482,6 +489,43 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    });
   });
  }
+ function chatTargetId(target){
+  const {projectId,pageId,sourceVersionId,sourceSha256,filePath,baseRevisionId,baseListSha256,baseObservationVersion,
+   componentId,workflowVersion,workflowFingerprint}=target;
+  return digest(JSON.stringify([projectId,pageId,sourceVersionId,sourceSha256,filePath,baseRevisionId,baseListSha256,
+   baseObservationVersion,componentId,workflowVersion,workflowFingerprint,target.analysisTarget?.layer,target.analysisTarget?.exclude]));
+ }
+ function validateChatObservations(result,scope,previous,target,input){
+  applyAnalysisTarget(service,scope,target.analysisTarget);
+  const {rows,ordinaryTexts,artworkTexts,observations}=result;
+  const partial=previous&&(scope.target||target.componentId);
+  const selected=new Set(observations.map(item=>item?.componentId));
+  if(partial){
+   for(const row of previous.rows){
+    if(selected.has(row.id))continue;
+    if(!isDeepStrictEqual(rows.find(item=>item.id===row.id),row))throw invalid(row.id+' 超出选定范围，请保留原清单行');
+   }
+   if(target.componentId&&(selected.size!==1||!selected.has(target.componentId)))throw invalid('请只修改选中的 '+target.componentId);
+   if(artworkTexts.some(t=>!selected.has(t.componentId)))throw invalid('艺术字须归属本次核对的组件');
+   scope.selectedRows=rows.filter(row=>selected.has(row.id)||!previous.rows.some(old=>old.id===row.id));
+  }
+  const members=scope.selectedRows??rows;
+  const components=members.map(row=>{
+   const item=observations.find(value=>value?.componentId===row.id);
+   if(!item)throw invalid(row.id+' 缺少实际观察记录');
+   if(item.observationMethod!=='actual-image-review'||item.status!=='observed')
+    throw invalid(row.id+' 请核对实际观察的 observationMethod 与 status');
+   return {...item,...row,artworkTexts:artworkTexts.filter(t=>t.componentId===row.id)};
+  });
+  const texts=ordinaryTexts.map((item,i)=>({...item,layer:input.ordinaryTexts[i].layer}));
+  validateCanvasAnalysis({components,ordinaryTexts:texts},{...scope,submittedList:true},message=>{throw invalid(message);});
+  if(partial){
+   result.ordinaryTexts=[...previous.ordinaryTexts,...ordinaryTexts.filter(item=>!previous.ordinaryTexts.some(old=>
+    old.content===item.content&&isDeepStrictEqual(old.referenceBBox,item.referenceBBox)))];
+   result.artworkTexts=[...previous.artworkTexts.filter(t=>!selected.has(t.componentId)),...artworkTexts];
+   result.annotations=(previous.annotations??[]).filter(t=>!selected.has(t.componentId));
+  }
+ }
  async function prepareObservation(input,requested,history=false){
   const {project,page,source}=await scope(input);
   if(!source)throw invalid('当前界面暂无可观察图片，请设置原图或明确选择视觉稿',404);
@@ -498,13 +542,19 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   const archived=selected&&archivedList(project,selected);
   const list=visibleList(selected,archived?savedListPath(project,selected):paths?.backupPath??paths?.listPath,archived,project.id);
   const listFileStatus=list?await listStatus(list.filePath,list.listSha256):null;
-  return {filePath,source:{...describe(project.id,page.id,source),...(history&&removedSource(page,source,input.sourceVersionId)?{removed:true}:{})},
+  const prepared={filePath,source:{...describe(project.id,page.id,source),...(history&&removedSource(page,source,input.sourceVersionId)?{removed:true}:{})},
    list,listStatus:selected?(selected===latest?'current':'historical'):'not-registered',
    listFileStatus,authorityListPath:archived?null:paths?.listPath??null,
    component:component?{...component,observation:selected.observations.find(value=>value.componentId===component.id)??null}:null,
    target:{projectId:project.id,pageId:page.id,sourceVersionId:source.id,sourceSha256:source.sha256,filePath,
     baseRevisionId:selected?.id??null,baseListSha256:selected?.listSha256??null,componentId:component?.id??null,
     ...(selected?{baseObservationVersion:selected.observationVersion??0}:{})}};
+  if(!input.chatAnalysis)return prepared;
+  const {workflow,root}=await componentAnalysisRules(service.workflowRuntime);
+  const canvas=recognitionScope(source,list,project);
+  applyAnalysisTarget(service,canvas,input.analysisTarget);
+  const target={...prepared.target,...(canvas.target?{analysisTarget:canvas.target}:{}),workflowVersion:workflow.version,workflowFingerprint:workflow.fingerprint};
+  return {...prepared,workflow,workflowRoot:root,canvas,target:{...target,requestId:chatTargetId(target)}};
  }
  return {
   confirm(input,reserveReuse,readProduction){
@@ -770,6 +820,8 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   },
   async publish(input){
    const target=input.target??{},{projectId,pageId,sourceVersionId,sourceSha256,baseRevisionId,baseListSha256}=target;
+   const chat=input.chatAnalysis||target.requestId!==undefined||target.workflowFingerprint!==undefined||target.workflowVersion!==undefined;
+   if(chat&&(!target.requestId||target.requestId!==chatTargetId(target)))throw invalid('原请求冻结的目标或工作流摘要不符，请核对原图版。',409);
    if(!idPattern.test(projectId??'')||!idPattern.test(sourceVersionId??'')||!shaPattern.test(sourceSha256??'')||
     (baseRevisionId===null?baseListSha256!==null:!idPattern.test(baseRevisionId??'')||!shaPattern.test(baseListSha256??'')))
     throw invalid('请使用分析或修订发起时返回的原目标');
@@ -785,6 +837,18 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     if(previous?.inheritance?.items.some(pendingRecognition))
      throw invalid('请在组件观察中重新识别变化组件，保留其他组件及素材。',409);
     const result=await snapshot({...input,filePath},source);
+    let binding={};
+    if(chat){
+     if(previous&&previous.listSha256!==result.listSha256&&target.baseObservationVersion!==(previous.observationVersion??0))
+      throw invalid('发起分析后已有新观察，请重新核对当前图版。',409);
+     validateChatObservations(result,recognitionScope(source,previous,project),previous,target,input);
+     const {workflow}=await componentAnalysisBinding(service.workflowRuntime,{version:target.workflowVersion,fingerprint:target.workflowFingerprint});
+     await validateAnalyzedList(service,result.listPath,workflow);
+     if(await listStatus(result.listPath,result.listSha256)!=='verified')throw invalid('五列清单在校验期间发生变化，请核对原文件。',409);
+     binding={chatRequestId:target.requestId,workflow,...(target.analysisTarget?{analysisTarget:target.analysisTarget}:{}),
+      ...(result.annotations?{annotations:result.annotations}:{})};
+    }
+    const request=chat?{requestId:target.requestId}:{};
     const authorityPath=previous&&listPaths(project,pageId,source,filePath,previous).listPath;
     if(previous&&!samePath(authorityPath,result.listPath))throw invalid('请修订原 skill 的同一份权威组件清单',409);
     if(previous===latest&&previous?.listSha256===result.listSha256){
@@ -797,26 +861,26 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
      const observations=bindObservations(result,source,{id:previous.id,version:previous.version,pageId,previous});
      const ordinaryTexts=input.ordinaryTexts===undefined?previous.ordinaryTexts:result.ordinaryTexts;
      const artworkTexts=input.artworkTexts===undefined?previous.artworkTexts:result.artworkTexts;
-     const receipt={projectId,pageId,sourceVersionId,revisionId:previous.id,listSha256:previous.listSha256,filePath:result.listPath};
-     if(isDeepStrictEqual(previous.observations,observations)&&isDeepStrictEqual(previous.ordinaryTexts,ordinaryTexts)&&
+     const receipt={...request,projectId,pageId,sourceVersionId,revisionId:previous.id,listSha256:previous.listSha256,filePath:result.listPath};
+     if((!chat||previous.chatRequestId===target.requestId)&&isDeepStrictEqual(previous.observations,observations)&&isDeepStrictEqual(previous.ordinaryTexts,ordinaryTexts)&&
       isDeepStrictEqual(previous.artworkTexts,artworkTexts))return receipt;
      if(target.baseObservationVersion!==undefined&&target.baseObservationVersion!==(previous.observationVersion??0))
       throw invalid('发起分析后已有新观察，请重新核对当前图版。',409);
      const annotations=(previous.annotations??[]).filter(item=>!observations.some(value=>value.componentId===item.componentId));
-     const next={...previous,observations,ordinaryTexts,artworkTexts,annotations,observationVersion:(previous.observationVersion??0)+1};
+     const next={...previous,...binding,observations,ordinaryTexts,artworkTexts,annotations,observationVersion:(previous.observationVersion??0)+1};
      await service.save(projectId,{canvasComponentLists:project.canvasComponentLists.map(item=>item.id===previous.id?next:item)});
      return receipt;
     }
     const priorCommit=records.find(record=>record.baseRevisionId===baseRevisionId&&record.listSha256===result.listSha256&&
      samePath(listPaths(project,pageId,source,filePath,record).listPath,result.listPath));
     const id=priorCommit?.id??randomUUID(),version=priorCommit?.version??((latest?.version??0)+1);
-    const record={id,version,pageId,sourceVersionId,sourceSha256,baseRevisionId,listPath:result.listPath,listSha256:result.listSha256,
+    const record={...binding,id,version,pageId,sourceVersionId,sourceSha256,baseRevisionId,listPath:result.listPath,listSha256:result.listSha256,
      rows:result.rows,ordinaryTexts:result.ordinaryTexts,artworkTexts:result.artworkTexts,observations:bindObservations(result,source,{id,version,pageId,previous})};
     if(priorCommit){
      const {backupPath,listPath}=listPaths(project,pageId,source,filePath,priorCommit);
      const {backupPath:ignored,...existing}=priorCommit;
      if(isDeepStrictEqual({...existing,listPath},record))
-      return {projectId,pageId,sourceVersionId,revisionId:id,listSha256:record.listSha256,filePath:backupPath??listPath};
+      return {...request,projectId,pageId,sourceVersionId,revisionId:id,listSha256:record.listSha256,filePath:backupPath??listPath};
     }
     if((latest?.id??null)!==baseRevisionId)throw invalid('该图片版本已有新清单修订，请从画布重新核对最新清单后继续',409);
     if(previous?.pendingBoundary)throw invalid('这份清单已有待恢复的拆分修订，请先重试原修订。',409);
@@ -838,7 +902,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
      if(!current.pages.some(page=>page.id===pageId)||active?.sha256!==sourceSha256||(current.canvasComponentLists??existing)!==existing)
       throw invalid('保存期间原界面、图片或清单已变化，请核对发起时的目标',409);
     }});
-    return {projectId,pageId,sourceVersionId,revisionId:id,listSha256:record.listSha256,filePath:record.listPath};
+    return {...request,projectId,pageId,sourceVersionId,revisionId:id,listSha256:record.listSha256,filePath:record.listPath};
    });
   },
   async preview(input){

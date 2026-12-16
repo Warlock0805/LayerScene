@@ -178,7 +178,10 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
    textRows.children[index].append(newButton('修订','text-edit-'+index,()=>editText(index)));
   }
   textEditor.append(textFields,newButton('保存文字观察','text-save',()=>{
-   const prior=review.ordinaryTexts[editing],style=appearance.value.trim()?{...prior?.style,appearance:appearance.value.trim()}:null;
+   const prior=review.ordinaryTexts[editing],fields={...prior?.style};
+   if(appearance.value.trim())fields.appearance=appearance.value.trim();
+   else delete fields.appearance;
+   const style=Object.keys(fields).length?fields:null;
    const text={content:content.value.trim(),classification:classification.value,purpose:purpose.value.trim(),
     evidence:textEvidence.value.trim(),style,referenceBBox:toBox(textCoordinates),...(prior?.z!==undefined?{z:prior.z}:{})};
    const ordinaryTexts=review.ordinaryTexts.slice();

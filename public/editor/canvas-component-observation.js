@@ -196,6 +196,17 @@ function observationLabel(box,conversion,integerSize=true){
  return `${conversion?'设计':'原图'} · X ${x}　Y ${y} · ${w} × ${h} px`;
 }
 
+function observedTypography({style,z},conversion){
+ const order=z===undefined?null:'层序 '+z;
+ if(!style)return [order,'样式待核对'];
+ const {fontFamily,fontSize,fontWeight,textAlign,color,stroke,shadow,appearance}=style;
+ const measure=value=>value+' px'+(conversion&&conversion.scale!==1?'（设计 '+Math.round(value*conversion.scale*100)/100+' px）':'');
+ return [order,appearance,fontFamily??'字体待核对',fontSize?'原图字号 '+measure(fontSize):'字号待核对',
+  fontWeight?'字重 '+fontWeight:'字重待核对',({left:'左对齐',center:'居中',right:'右对齐'})[textAlign]??'对齐待核对',color??'字色待核对',
+  stroke===null?'无描边':stroke?'描边 '+measure(stroke.width)+' '+stroke.color:'描边待核对',
+  shadow===null?'无阴影':shadow?'阴影 '+shadow.color+'，偏移 '+measure(shadow.offsetX)+'、'+measure(shadow.offsetY)+'，模糊 '+measure(shadow.blur):'阴影待核对'];
+}
+
 function appearanceNotes(item){
  const {appearance,question,overlays,fill,progress,instanceDetails}=item??{};
  const directions={'left-to-right':'向右','right-to-left':'向左','top-to-bottom':'向下','bottom-to-top':'向上'};
@@ -238,12 +249,18 @@ export function renderComponentObservation(root,{source,list,componentId,convers
   output.className='muted';output.textContent=`${row.outputType} · ${row.englishName}`;
   card.append(button,description,output);rows.append(card);
   if(conversion&&positioned){
-   const info=document.createElement('p');
-   info.className='muted';
-   info.textContent=metrics(positioned.referenceBBox);
-   card.append(info);
+   const positions=[positioned.referenceBBox,...(positioned.repeatBoxes??[])];
+   for(const [index,box] of positions.entries()){
+    const detail=positioned.instanceDetails?.[index],z=detail?.z??positioned.z;
+    const info=document.createElement('p');
+    info.className='muted';
+    info.textContent=[positions.length>1?'实例 '+(index+1):null,metrics(box),
+     detail?.owner?'归属 '+detail.owner+' · '+((detail.ownerInstance??0)+1):null,
+     positions.length>1&&z!==undefined?'层序 '+z:null].filter(Boolean).join(' ｜ ');
+    card.append(info);
+   }
   }
-  buttons.set(row.id,{card:button});
+  buttons.set(row.id,{card:button,frames:[]});
   if(observation){
    for(const [name,value] of [['包含',observation.includes],['排除',observation.excludes]]){
     const boundary=document.createElement('p');boundary.textContent=`${name}　${value}`;card.append(boundary);
@@ -259,23 +276,25 @@ export function renderComponentObservation(root,{source,list,componentId,convers
   onRow?.(row,card,observation);
  }
  const area=([x1,y1,x2,y2])=>(x2-x1)*(y2-y1);
- for(const observation of [...list.observations,...(list.annotations??[])].sort((a,b)=>area(b.referenceBBox)-area(a.referenceBBox))){
-  const {componentId:id,referenceBBox}=observation,row=list.rows.find(item=>item.id===id);
+ const frames=[...list.observations,...(list.annotations??[])].flatMap(observation=>
+  [observation.referenceBBox,...(observation.repeatBoxes??[])].map((referenceBBox,index)=>({observation,referenceBBox,index})));
+ for(const {observation,referenceBBox,index} of frames.sort((a,b)=>area(b.referenceBBox)-area(a.referenceBBox))){
+  const id=observation.componentId,row=list.rows.find(item=>item.id===id);
   const box=document.createElement('button');
   box.type='button';box.className='canvas-observation-box';box.textContent=id;
-  if(onBox)box.id=root.id+'-box-'+id;
+  if(onBox)box.id=root.id+'-box-'+id+(index?'-'+(index+1):'');
   if(observation.status==='pending')box.dataset.status='pending';
-  box.setAttribute('aria-label',`${id} ${row.name}`);
+  box.setAttribute('aria-label',`${id} ${row.name}`+(index?' · 实例 '+(index+1):''));
   positionBox(box,source,referenceBBox);
   box.onclick=()=>onSelect(id,box);
-  boxes.append(box);buttons.get(id).box=box;
-  onBox?.(observation,box);
+  boxes.append(box);buttons.get(id).frames.push(box);
+  if(!index)onBox?.(observation,box);
  }
  for(const item of list.ordinaryTexts){
   const entry=document.createElement('li');
   entry.textContent=[`${item.content??'内容待核对'}（${textTypeLabels[item.classification]}）`,
    item.purpose??(item.classification==='uncertain'?null:'用途待核对'),metrics(item.referenceBBox,false),
-   item.evidence??'观察依据待核对'].filter(Boolean).join(' · ');
+   ...observedTypography(item,conversion),item.evidence??'观察依据待核对'].filter(Boolean).join(' · ');
   ordinary.append(entry);
  }
  for(const item of list.artworkTexts){
@@ -286,9 +305,9 @@ export function renderComponentObservation(root,{source,list,componentId,convers
   artwork.append(entry);
  }
  function updateSelection(selected){
-  for(const [id,{box,card}] of buttons){
+  for(const [id,{frames,card}] of buttons){
    card.setAttribute('aria-pressed',String(id===selected));
-   box?.setAttribute('aria-pressed',String(id===selected));
+   for(const box of frames)box.setAttribute('aria-pressed',String(id===selected));
   }
  }
  updateSelection(componentId);
@@ -1280,7 +1299,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
     notice.textContent='正在提交识别…';
     const {accountId,model,reasoningEffort}=analysisChoices.selection();
     try{
-     const target={layer:layer.value.trim(),exclude:[...new Set(exclude.value.split(/[、，,]/).map(key=>key.trim()).filter(Boolean))]};
+     const target=analysisRange();
      const canvas=chosen?{...scope,changes,barReview:chosen.map(c=>c.id)}:!incremental&&(target.layer||target.exclude.length)?{...scope,target}:scope;
      await api('/api/canvas/component-observation/recognize',{...projectPage(),canvas,operationId:crypto.randomUUID(),
       analysisAccountId:accountId,model,...(reasoningEffort?{reasoningEffort}:{})});
@@ -1315,8 +1334,9 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
      detail('新识别',row,row,row.artworkTexts);
      preview.append(entry);
     }
-    if(result.ordinaryTexts.length)preview.append(Object.assign(document.createElement('p'),{
-     textContent:'独立文字 '+result.ordinaryTexts.map(t=>t.content).join('、')}));
+    for(const item of result.ordinaryTexts)preview.append(Object.assign(document.createElement('p'),{
+     textContent:['独立文字 '+item.content,textTypeLabels[item.classification],item.purpose,observationLabel(item.referenceBBox),
+      ...observedTypography(item,conversion),item.evidence].filter(Boolean).join(' · ')}));
     return;
    }
    async function readSubscription(check){
@@ -1349,6 +1369,10 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    }
    await Promise.all([readSubscription(false),checkObservation()]);
   };
+ }
+ function analysisRange(){
+  const layer=get('canvas-observation-analysis-layer'),exclude=get('canvas-observation-analysis-exclude');
+  return {layer:layer.value.trim(),exclude:[...new Set(exclude.value.split(/[、，,]/).map(key=>key.trim()).filter(Boolean))]};
  }
  function renderReview(){
   const source=getSource(),list=getList(source),selected=query().get('componentId');
@@ -1385,10 +1409,12 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
 
   analyze.textContent='复制组件分析指令';
   analyze.onclick=()=>{
+   const range=analysisRange();
+   const scope=range.layer||range.exclude.length?'prepare 时传 analysisTarget '+JSON.stringify(range)+'。':'';
    cancelAnalysis();
    copyStatus.textContent='请将指令提交到聊天，收到清单后可在这里核对。';
    setAddress({componentSource:source.id,componentRevision:list?.id,componentId:query().get('componentId')});
-   return copyText(copyStatus,`@叠境 识别此图版的组件，并将清单登记到本工程页。先核对当前聊天实际提供的 layerscene_component_observation 及 repeatBoxes、fillBounds、style.stroke 和 style.shadow，缺少所需字段时保留观察依据并提示更新插件。工程画布 ${address.href}`,analyze);
+   return copyText(copyStatus,`@叠境 识别此图版的组件，并将清单登记到本工程页。${scope}先核对当前聊天实际提供的 layerscene_component_observation 及请求摘要、外观、范围、层序、实例、进度和文字样式参数，缺少所需字段时保留观察依据并提示更新插件。工程画布 ${address.href}`,analyze);
   };
   if(!source)status.textContent=sources.length?'请选择用于组件分析的图片版本。':'当前界面暂无可观察图片。';
   else if(source.removed)status.textContent=list?`图版已删除 · 只读查看历史清单第 ${list.version} 版和制作记录`:'图版已删除 · 当前没有登记的组件清单';

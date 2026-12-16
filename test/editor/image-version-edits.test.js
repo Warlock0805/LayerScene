@@ -1,12 +1,12 @@
-import {execFile,spawn} from 'node:child_process';
-import {createInterface} from 'node:readline';
+import {execFile} from 'node:child_process';
+import {installPlugin,installedCanvasPlugin} from '../../test-support/installed-canvas-plugin.js';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {inflateSync} from 'node:zlib';
-import {cp,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join,sep} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
@@ -64,22 +64,6 @@ async function fixture(t,options){
  const request={...target,sha256:sha256(png),requestId:randomUUID(),instructions:'更换奖励宝箱的配色',
   callLimit:2,reference:{name:'配色.png',png:reference.toString('base64')}};
  return {root,origin,call,ok,service,graph,base,route:base+'/image-edits',target,png,reference,request};
-}
-
-async function installPlugin(f){
- const {version}=JSON.parse(await readFile('plugins/layerscene/plugin.json','utf8'));
- const directory=join(f.root,'plugins','cache','layerscene-local','layerscene',version);
- const include=['plugin.json','mcp.json','.codex-plugin/plugin.json','.mcp.json','skills/open-canvas/SKILL.md',
-  'entry.html','confirm-continue.html','batch-workbench-panel.html','server.mjs','canvas-open.mjs',
-  'editor-launch.mjs','canvas-screen-review.mjs','canvas-sources.mjs','canvas-skill-results.mjs',
-  'canvas-batch-images.mjs','canvas-restyle.mjs','canvas-batch-restyle.mjs','canvas-component-batches.mjs',
-  'component-observation.mjs','component-production.mjs','component-production-summary.mjs',
-  'batch-workbench.mjs','batch-workbench-panel.mjs','batch-workbench-component-assets.mjs',
-  'batch-workbench-resume.mjs','batch-workbench-restyle.mjs','batch-workbench-style.mjs',
-  'confirmation-fixture.mjs','project-delivery.mjs','image-version-edits.mjs'];
- for(const file of include)await cp(join('plugins/layerscene',file),join(directory,file));
- await writeFile(join(directory,'canvas.json'),JSON.stringify({mode:'canvas',origin:f.origin}));
- return directory;
 }
 
 test('隔离安装的叠境插件从工具清单核对图版改图与观察参数，无法确认的宿主保留待核对',async t=>{
@@ -153,30 +137,20 @@ test('较高版本安装缺改图工具或观察参数时，提交前显示受�
  assert.equal(editor.document.activeElement.id,'image-version-component-observation');
  await simulate(`const [edit,observe]=tools;
   edit.inputSchema.properties.status.enum=['failed'];
+  delete observe.inputSchema.properties.observations.items.properties.appearance.properties.material;
+  delete observe.inputSchema.properties.observations.items.properties.instanceDetails.items.properties.owner;
+  delete observe.inputSchema.properties.observations.items.properties.progress.properties.visibleBBox;
+  delete observe.inputSchema.properties.target.properties.workflowFingerprint;
   delete observe.inputSchema.properties.ordinaryTexts.items.properties.style.anyOf[0].properties.shadow.anyOf[0].properties.blur;`);
  const incomplete=await status();
  assert.match(incomplete.imageEdit.message,/completed/);
- assert.match(incomplete.observation.message,/shadow.blur/);
+ for(const key of ['shadow.blur','appearance.material','instanceDetails.owner','progress.visibleBBox','target.workflowFingerprint'])
+  assert.ok(incomplete.observation.message.includes(key),incomplete.observation.message);
  assert.deepEqual((await f.graph()).requests,[]);
 });
 
 async function installedEdits(t,f){
- const dir=await installPlugin(f);
- const {args}=JSON.parse(await readFile(join(dir,'mcp.json'),'utf8')).mcpServers.layerscene;
- const proc=spawn(process.execPath,args.map(arg=>arg.replace('${PLUGIN_ROOT}',dir)),{windowsHide:true,timeout:20000});
- const lines=createInterface({input:proc.stdout})[Symbol.asyncIterator]();
- t.after(()=>proc.kill());
- let id=0;
- async function rpc(method,params={}){
-  proc.stdin.write(JSON.stringify({jsonrpc:'2.0',id:++id,method,params})+'\n');
-  const value=JSON.parse((await lines.next()).value);
-  assert.equal(value.id,id);
-  assert.equal(value.error,undefined);
-  return value.result;
- }
- await rpc('initialize');
- proc.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})+'\n');
- const {tools}=await rpc('tools/list');
+ const {tools,rpc}=await installedCanvasPlugin(t,f);
  assert.ok(tools.some(tool=>tool.name==='layerscene_image_version_edit'));
  return async(requestId,args)=>{
   const canvas=new URL(f.origin);

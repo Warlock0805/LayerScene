@@ -21,7 +21,7 @@ const bundledReleases={
     "version": "open-canvas-2026-12-16",
     "source": "叠境插件随附入口",
     "folder": "plugins/layerscene/skills/open-canvas",
-    "fingerprint": "3b769c755a7eefe896590989293b59b0111be71d4cfd083184e27b775ba51f8d"
+    "fingerprint": "0466a3e5963428814a0bf6ec7e11d1113632d29e1f16d56c2db4e750b02d007b"
   }
 };
 const managed=fileURLToPath(new URL('../../.runtime/component-runtime/',import.meta.url));
@@ -45,7 +45,8 @@ function run(executable,args,{timeoutMs=30000}={}) {
  });
 }
 
-export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},previousCanvasRelease,canvasRelease,{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${singleVersion}/`,import.meta.url))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${solidSingleVersion}/`,import.meta.url))}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run,inspectCanvasPlugin}={}) {
+export function createWorkflowRuntime(options={}) {
+ const {resolveDevelopment,skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},previousCanvasRelease,canvasRelease,{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${singleVersion}/`,import.meta.url))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${solidSingleVersion}/`,import.meta.url))}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run,inspectCanvasPlugin}=options;
  // 发布目录是工具自身的受验证资源表；任务中保存的旧绝对路径不参与定位。
  const catalog=structuredClone(releases);
  let preparation,installation,lastInstallation,selected=false,settingsPreparation,lastStatus,selectionBusy=false,decoderPreparations=0;
@@ -111,6 +112,8 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   }finally{decoderPreparations--;}
  }
  async function workflow(expected) {
+  const enabled=await resolveDevelopment?.('black-white-pair-ui-assets',expected);
+  if(enabled)return enabled;
   const release=catalog.find(r=>r.version===(expected?.version??currentVersion)&&(!expected||r.fingerprint===expected.fingerprint));
   if(!release)throw new Error(`原组件任务所需工作流 ${expected?.version??currentVersion} / ${expected?.fingerprint??'未知指纹'} 未随工具提供，请保全原成果并恢复对应版本的 LayerScene`);
   const skillRoot=release.root;
@@ -129,6 +132,8 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
  }
  async function requireBundledWorkflow(name,expected) {
   try{
+   const enabled=await resolveDevelopment?.(name,expected);
+   if(enabled)return enabled;
    if(name==='black-white-pair-ui-assets'){
     const current=catalog.find(r=>r.version===canvasWorkflowVersion);
     const result=await workflow(expected??{version:canvasWorkflowVersion,fingerprint:current?.fingerprint});
@@ -156,7 +161,7 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
    }
    return {name,version,fingerprint,root,skillFile:join(root,'SKILL.md'),files};
   }catch(cause){
-   throw Object.assign(new Error(name+' 规则不可用，'+cause.message+'。请恢复原版本随附资源后重新检查'),{status:503});
+   throw Object.assign(new Error(name+' 规则不可用，'+cause.message+'。请恢复原版本随附资源后重新检查'),{status:503,version:cause.version});
   }
  }
  async function check(expected) {
@@ -208,9 +213,9 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   const source=bundledReleases[name]?.source??'叠境随附组件工作流';
   try{
    const release=await requireBundledWorkflow(name);
-   return {name,label,version,source,ready:true,fingerprint:release.fingerprint,fileCount:Object.keys(release.files).length};
+   return {name,label,version:release.version,source:release.version===version?source:'开发版已验证规则',ready:true,fingerprint:release.fingerprint,fileCount:Object.keys(release.files).length};
   }catch(error){
-   return {name,label,version,source,ready:false,message:label+' 受影响。'+error.message};
+   return {name,label,version:error.version??version,source,ready:false,message:label+' 受影响。'+error.message};
   }
  }
  async function capabilityStatus(){
@@ -260,5 +265,6 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   const result=await settingsStatus();if(operation.phase!=='failed')progress(result.ready?'ready':'failed',result.ready?'图片与组件依赖已就绪，可以继续导入和组件制作':'准备完成，部分能力仍不可用；请查看各项检查结果');
   return {...result,operation:{...operation}};
  }
- return {check,requireBundledWorkflow,requireReady,requireWorkflow,requireWorkflowVersion:requested=>{const release=catalog.find(r=>r.version===requested);return requireWorkflow(release?{version:release.version,fingerprint:release.fingerprint}:{version:requested});},prepare,imagePython,imageDecoderStatus,prepareImageDecoder,settingsStatus,prepareSettings,selectPython};
+ const withDevelopment=resolveDevelopment=>createWorkflowRuntime({...options,resolveDevelopment});
+ return {withDevelopment,check,requireBundledWorkflow,requireReady,requireWorkflow,requireWorkflowVersion:requested=>{const release=catalog.find(r=>r.version===requested);return requireWorkflow(release?{version:release.version,fingerprint:release.fingerprint}:{version:requested});},prepare,imagePython,imageDecoderStatus,prepareImageDecoder,settingsStatus,prepareSettings,selectPython};
 }

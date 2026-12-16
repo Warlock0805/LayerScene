@@ -4,6 +4,7 @@ import {extname,isAbsolute,join,relative} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {localPath,readSource,validId} from './canvas-sources.js';
 import {readRestyleJob,restyleDependencies as dependencies,restyleId,validRestyleStem} from './canvas-restyle.js';
+import {restyleWorkflow,boundRestyleWorkflow} from './batch-restyle-skill.js';
 import {visualPageState} from './page-state.js';
 
 const hashPattern=/^[a-f0-9]{64}$/;
@@ -124,6 +125,8 @@ export function createCanvasBatchRestyles(service,restyles,importBatches){
  }
  async function view(record,job,{sync=false}={}){
   const {rows,batchId,scope,projectId,manifestPath,instructions,styleReferencePath}=record;
+  const binding=await boundRestyleWorkflow(service,record.workflow)
+   .catch(error=>({workflow:record.workflow,workflowIssue:error.message}));
   const jobItems=new Map(job.items.map(item=>[key(item.stem),item])),results=new Map();
   let projectStatus=null,styleEvidence;
   for(const row of rows.filter(row=>row.workStem===row.stem)){
@@ -131,12 +134,13 @@ export function createCanvasBatchRestyles(service,restyles,importBatches){
    let response;
    try{
     if(!row.requestId){
+     if(binding.workflowIssue)throw service.editError(binding.workflowIssue,409);
      if(row.error)throw service.editError(row.error);
      if(!original||original.requirement_version!==row.version||original.source?.sha256!==row.sourceSha256||
       relative(row.sourcePath,localPath(service,original.source.path)))throw service.editError('原制作清单中的来源或需求版本已变化，请在聊天核对原请求',409);
      styleEvidence??=await restyles.styleEvidence(styleReferencePath);
      const start=await restyles.start({manifestPath,stem:row.stem,sourcePath:row.sourcePath,styleReferencePath,instructions,
-      ...(projectId?{projectId,pageId:row.pageId,sourceVersionId:row.sourceVersionId}:{})},{loaded:job,batchId,styleEvidence});
+      ...(projectId?{projectId,pageId:row.pageId,sourceVersionId:row.sourceVersionId}:{})},{loaded:job,batchId,styleEvidence,workflow:record.workflow});
      row.requestId=start.requestId;
      row.sourceVersionId=start.sourceVersionId;
      if(start.designSize)row.designSize=start.designSize;
@@ -176,10 +180,10 @@ export function createCanvasBatchRestyles(service,restyles,importBatches){
    ({stem,requestId,requirementVersion,sourcePath,status,dependencies,waitingFor,family,kind,baseStem,designSize}));
   const aliases=new Set(rows.filter(row=>row.workStem&&row.workStem!==row.stem).map(row=>key(row.stem)));
   const duplicateCalls=job.calls.filter(call=>typeof call.item_id==='string'&&aliases.has(key(call.item_id))).map(call=>({stem:call.item_id,id:call.id,status:call.status}));
-  return {batchId,manifestPath,delivery:record.delivery,projectId,scope,styleReferencePath,outputDirectory:record.outputDirectory,items,workItems,
+  return {...binding,batchId,manifestPath,delivery:record.delivery,projectId,scope,styleReferencePath,outputDirectory:record.outputDirectory,items,workItems,
    decisions:job.decisions,budget:job.budget,duplicateCalls};
  }
- async function start({manifestPath,instructions,delivery='file',projectId=null,targets,importOperationId}){
+ async function start({manifestPath,instructions,workflowFingerprint,delivery='file',projectId=null,targets,importOperationId}){
   if(typeof instructions!=='string'||!instructions.trim()||instructions.length>10000||!['file','page'].includes(delivery)||
    (delivery==='page'?(!validId(projectId)||(!importOperationId&&!targets)||!!importOperationId&&!!targets):projectId!=null||targets!==undefined||importOperationId!==undefined)||
    importOperationId!==undefined&&!validId(importOperationId)||
@@ -193,8 +197,11 @@ export function createCanvasBatchRestyles(service,restyles,importBatches){
    scope:{directory:sourceDir,recursive:job.recursive===true},styleReferencePath:localPath(service,job.style_ref?.path),outputDirectory:localPath(service,job.output_dir)};
   return exclusive(batchId,async()=>{
    const previous=await load(batchId);
+   const workflow=previous?previous.workflow:(await restyleWorkflow(service)).workflow;
+   if(workflowFingerprint!==undefined&&workflowFingerprint!==workflow?.fingerprint)
+    throw service.editError('换风格工作流已变化，请重新核对随附版本和批次输入。',409);
    if(previous){
-    const {rows,...existing}=previous;
+    const {rows,workflow,...existing}=previous;
     if(!isDeepStrictEqual(existing,binding))throw service.editError('原制作清单已有批次，请使用原批次标识继续',409);
     return view(previous,job,{sync:true});
    }
@@ -212,7 +219,7 @@ export function createCanvasBatchRestyles(service,restyles,importBatches){
      catch(error){if(!error.status)throw error;row.error=error.message;}
     }
    }
-   const record={...binding,rows},result=await view(record,job);
+   const record={...binding,workflow,rows},result=await view(record,job);
    await persist(record);
    return result;
   });

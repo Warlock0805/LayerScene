@@ -4,7 +4,9 @@ import {dirname,join} from 'node:path';
 import {imageLimit,localPath,readSource,textLimit,validId} from './canvas-sources.js';
 import {observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {describePageLayout} from './page-export.js';
-import {componentPng,pngSize} from './png.js';
+import {componentPng,pngSize,samplePng} from './png.js';
+import {decodeImportImage} from './import-image-decode.js';
+import {appendInstances,componentPlacements,sourceTextStyle} from './restoration-details.js';
 import {adaptationBasis} from './adaptation-layout.js';
 import {createArtRevisions} from './batch-workbench-art-revisions.js';
 
@@ -24,6 +26,8 @@ const extension={ 'image/png':'png','image/jpeg':'jpg','image/webp':'webp','text
 const rowFields=['id','name','description','outputType','englishName'];
 const memberEvidence=member=>({id:member.id,name:member.name,key:member.englishName,
  rowDigest:digest(rowFields.filter(key=>key!=='id').map(key=>member[key])),box:member.observation?.referenceBBox??null,
+ ...(member.observation?.repeatBoxes||member.observation?.instanceDetails||member.observation?.progress||member.observation?.z!==undefined?
+  {instances:[member.observation.repeatBoxes,member.observation.instanceDetails,member.observation.z,member.observation.progress]}:{}),
  assetSha256:member.adopted?.sha256??null});
 const layoutContext=(page,visual)=>{
  const source=sourceFrom(page),designSize=visual?.designSize??dimensions(source);
@@ -38,16 +42,25 @@ export function restorationTextLayer(projectId,text,index,conversion){
  const placement=observedPlacement(referenceBBox,conversion);
  const fontSize=Math.max(1,Math.min(1000,observed.fontSize===undefined?Math.round(placement.height*.8):
   Math.round(observed.fontSize*conversion.scale*100)/100));
- const missingStyle=['fontFamily','fontSize','color','textAlign','fontWeight'].filter(key=>observed[key]===undefined);
- if(observed.fontWeight!==undefined&&![400,700,900].includes(observed.fontWeight))missingStyle.push('fontWeight');
+ const missingStyle=['fontFamily','fontSize','color','textAlign','fontWeight','stroke','shadow'].filter(key=>
+  observed[key]===undefined||text.estimatedStyle?.includes(key));
+ const {scale}=conversion;
+ const clipped={
+  fontSize:observed.fontSize*scale<1||observed.fontSize*scale>1000,
+  stroke:observed.stroke?.width*scale>20,
+  shadow:['offsetX','offsetY','blur'].some(key=>Math.abs(observed.shadow?.[key])*scale>100)};
+ const limited=Object.keys(clipped).filter(key=>clipped[key]);
+ for(const key of limited)if(!missingStyle.includes(key))missingStyle.push(key);
+ const labels={fontSize:'字号',stroke:'描边',shadow:'阴影'};
+ const scaleWarning=limited.length?'换算至设计画幅后，'+limited.map(key=>labels[key]).join('、')+'超出可编辑范围，已限制在允许范围内，请复核。':null;
  return {id:stableId(projectId,'text',index),name:content.replace(/\s+/g,' ').slice(0,120),type:'text',content,
   role:classification==='variable'?'value':'ordinary',purpose, ...placement,
   style:{fontFamily:observed.fontFamily??'sans-serif',fontSize,color:observed.color??'#ffffff',
    ...(observed.stroke?{stroke:{color:observed.stroke.color,width:Math.min(20,observed.stroke.width*conversion.scale)}}:{}),
    ...(observed.shadow?{shadow:{color:observed.shadow.color,...Object.fromEntries(['offsetX','offsetY','blur'].map(k=>
     [k,Math.max(-100,Math.min(100,observed.shadow[k]*conversion.scale))]))}}:{}),
-   textAlign:observed.textAlign??'left',fontWeight:observed.fontWeight>=800?900:observed.fontWeight>=550?700:400,lineHeight:1.2},
-  restorationText:{referenceBBox,evidence,classification,appearance:observed.appearance??null,missingStyle}};
+   textAlign:observed.textAlign??'left',fontWeight:observed.fontWeight??400,lineHeight:1.2},
+  restorationText:{referenceBBox,evidence,classification,appearance:observed.appearance??null,missingStyle,...(scaleWarning?{scaleWarning}:{})}};
 }
 
 export function createBatchWorkbenchLayout(service,workbench,resume,production){
@@ -89,6 +102,16 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   const projectId=stableId(id,page.itemId,source.versionId,page.listEntryId);
   const pageId=stableId(projectId,'page'),components=[],versions=[],assets=new Map(),ordered=[];
   const missing=[];
+  const selected=page.members.map(row=>({...row.observation,row}));
+  let rgba;
+  if(page.ordinaryTexts.length||selected.some(({row,repeatBoxes})=>repeatBoxes===undefined&&/加号|红点|角标|badge|plus/i.test(row.name+' '+row.englishName))){
+   const bytes=await readSource(service,source.path,imageLimit);
+   if(sha(bytes)!==source.sha256)throw error('原图摘要已变化，请核对共用实例及文字。');
+   const png=source.mime==='image/png'?bytes:(await decodeImportImage(service,bytes,source.mime.split('/').at(-1))).png;
+   rgba=samplePng(png,source.width,source.height);
+  }
+  const placements=componentPlacements(selected,source,rgba);
+  const place=box=>observedPlacement(box,conversion,{integerSize:true,source,canvas:context.designSize});
   for(const [index,member] of page.members.entries()){
    const {adopted,observation}=member;
    const issue={componentId:member.id,name:member.name};
@@ -104,7 +127,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
     missing.push({...issue,reason:cause.message});
     continue;
    }
-   const {asset}=delivery,{bytes,sha256,width,height}=componentPng(delivery.bytes,asset.sha256);
+   const {asset}=delivery,{bytes,sha256,width,height}=componentPng(delivery.bytes,asset.sha256,member);
    const componentId=stableId(projectId,member.englishName);
    const versionId=stableId(componentId,asset.id,...(sha256===asset.sha256?[]:[sha256]));
    const row=Object.fromEntries(rowFields.map(key=>[key,member[key]]));
@@ -115,14 +138,17 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
      row,artifactId,recordPath,requestId,attemptId,sourceVersionId,sourceSha256,listSha256,sha256:asset.sha256}});
    assets.set(versionId,bytes);
    const referenceBBox=observation.referenceBBox;
-   ordered.push({z:index,layer:{id:stableId(projectId,'image',member.englishName),name:member.name,type:'image',componentId,versionId,
-    ...observedPlacement(referenceBBox,conversion,{integerSize:true,source,canvas:context.designSize}),canvasPlacement:{referenceBBox,sourceVersionId},
-    restorationMember:{id:member.id,key:member.englishName},restorationRank:index}});
+   const layer={id:stableId(projectId,'image',member.englishName),name:member.name,type:'image',componentId,versionId,
+    ...place(referenceBBox),canvasPlacement:{referenceBBox,sourceVersionId},
+    restorationMember:{id:member.id,key:member.englishName},restorationRank:index};
+   appendInstances(ordered,layer,observation,placements.get(member.id).boxes,place,
+    i=>stableId(projectId,'instance',member.englishName,i));
   }
+  if(ordered.length+page.ordinaryTexts.length>2000)throw error('共用实例超出分层上限，请核对重复位置。');
   for(const [index,text] of page.ordinaryTexts.entries())
-   ordered.push({z:text.z??page.members.length+index,layer:restorationTextLayer(projectId,text,index,conversion)});
-  for(const item of ordered)item.layer.restorationRank=item.z;
-  const instances=ordered.sort((a,b)=>a.z-b.z).map(({layer})=>layer);
+   ordered.push({z:text.z,layer:restorationTextLayer(projectId,sourceTextStyle(text,source,rgba),index,conversion)});
+  for(const [i,item] of ordered.entries())item.layer.restorationRank=item.z??10001+i;
+  const instances=ordered.sort((a,b)=>(a.z??Infinity)-(b.z??Infinity)).map(({layer})=>layer);
   return {projectId,pageId,components,versions,assets,instances,context:{...context,upstreamMissing:missing}};
  }
 
@@ -191,6 +217,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
    const replacement=next.members.find(value=>value.key===member.key),layer=current.layout.layers.find(layer=>layer.restorationMember?.key===member.key);
    const reason=!replacement?'新版清单中没有此原组件。':
     replacement.rowDigest!==member.rowDigest?'组件拆分范围或描述已变化。':
+    !same(member.instances,replacement.instances)?'此组件的实例位置、层序或归属已变化。':
     !same(member.box,replacement.box)?'此组件的观察框已变化。':
     member.assetSha256&&member.assetSha256!==replacement.assetSha256?'此组件所用 PNG 已变化或待采用。':null;
    if(reason)result.push({componentId:member.id,instanceId:layer?.id,name:member.name,reason});

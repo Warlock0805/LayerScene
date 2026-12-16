@@ -107,7 +107,7 @@ import { approvedStyleBase, stylePageForApproval } from './batch-visual-style.js
 import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
-export function createEditorServer({ root, workflowDevelopment, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,visualStyleSkillDirectory,componentProductionSkillDirectory } = {}) {
+export function createEditorServer({ root, workflowDevelopment, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,componentProductionSkillDirectory } = {}) {
   const canvasFilePreviews=createCanvasFilePreviews(service);
   const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews,{
     readArchive:(...args)=>layeredImageVersions.readAttachedVisual(...args),
@@ -199,9 +199,10 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
   const pageCloseout=createPageCloseout(service,{assertExpectedBinding:(...args)=>checkExpectedBinding(...args)});
-  const componentRuntime=componentOptions.runtime??createWorkflowRuntime({inspectCanvasPlugin,runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
+  const bundledRuntime=componentOptions.runtime??createWorkflowRuntime({inspectCanvasPlugin,runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
+  const development=workflowDevelopment&&createWorkflowDevelopment(bundledRuntime,workflowDevelopment);
+  const componentRuntime=development?.runtime??bundledRuntime;
   service.workflowRuntime=componentRuntime;
-  const development=workflowDevelopment&&createWorkflowDevelopment(componentRuntime,workflowDevelopment);
   async function runtimeReport(report,projectId){
     if(!report.capabilities)return report;
     const capabilities=structuredClone(report.capabilities);
@@ -231,7 +232,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
   const generation=createComponentGeneration(service,{...componentOptions,runtime:componentRuntime});
   const visual=createVisualDrafts(service,planning,{generatedImagesRoot});
   const sceneVisuals=createSceneVisuals(service,generation,{visual});
-  const batchVisual=createBatchVisualCreation(service,visual,planning,(project,pageId,record)=>visualCanEndWaiting(project,pageId,record,{retrySkipped:true}),visualStyleSkillDirectory);
+  const batchVisual=createBatchVisualCreation(service,visual,planning,(project,pageId,record)=>visualCanEndWaiting(project,pageId,record,{retrySkipped:true}),codex.batchStylePlanning);
   const redesign=createSceneRedesign(service,{visual,planning});
   const stylePages=createStylePages(service,{visual,planning,guardCreation:guardRestyleContent});
   const restylePages=createRestylePages(service,{planning,stylePages});
@@ -1605,6 +1606,12 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(development&&url.pathname==='/api/image-runtime/workflows'&&req.method==='POST'){
         try{return send(200,await development.handle(body));}
         catch(error){throw new ProjectError(error.message,error.status??409);}
+      }
+      if(url.pathname==='/api/canvas/open-workflow'&&req.method==='GET'){
+        try{
+          const {name,version,fingerprint,skillFile,files}=await componentRuntime.requireBundledWorkflow('open-canvas');
+          return send(200,{workflow:{name,version,fingerprint,skillFile,files}});
+        }catch(error){return send(200,{workflowIssue:error.message});}
       }
       if(url.pathname==='/api/canvas/plugin-compatibility'&&req.method==='GET')return send(200,await inspectCanvasPlugin());
       if(url.pathname==='/api/image-runtime'&&req.method==='GET')return send(200,await runtimeReport(await componentRuntime.settingsStatus(),url.searchParams.get('projectId')));

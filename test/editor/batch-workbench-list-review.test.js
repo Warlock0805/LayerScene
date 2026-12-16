@@ -247,3 +247,41 @@ test('桃园乱斗已采用图版恢复四个真实组件框和普通文字与�
  }
  assert.deepEqual(await Promise.all([project,list,source].map(path=>readFile(path).then(sha))),sourceHashes);
 });
+
+test('批量还原从同一原图补充历史文字外观，人工颜色和已关闭效果优先',async t=>{
+ const f=await setup(t),itemId=f.batch.items[0].id,base='/api/batch-workbench/'+f.batch.id;
+ const observation={content:'8',classification:'variable',purpose:'剩余数量',referenceBBox:[2,2,16,16],evidence:'箱内亮字',
+  z:3,style:{appearance:'亮色数字，深色边缘',fontWeight:600,color:'#fff0cc',stroke:null}};
+ await f.call(f.route,{action:'save-texts',...f.target,ordinaryTexts:[observation]});
+ await f.call(f.route,{action:'save-observation',...f.target,reviewVersion:1,componentId:'C01',
+  referenceBBox:[1,1,17,17],evidence:'箱体底板'});
+ const [approved]=(await f.call(f.route,{action:'confirm-review',...f.target,reviewVersion:2,componentIds:['C01'],
+  intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure',endAt:'layout'})).entries;
+ await f.call(base+'/production/dispatch',{listEntryId:approved.id,approvalId:approved.review.approval.id});
+ const [page]=(await f.call(base+'/layout')).pages;
+ const snapshot=()=>f.call(base+'/layout/'+itemId+'/versions/'+page.currentVersionId);
+ const [text]=(await snapshot()).layout.layers;
+ assert.equal(text.style.textAlign,'center');
+ assert.equal(text.style.color,'#fff0cc');
+ assert.equal(text.style.fontWeight,600);
+ const opened=await f.call('/api/projects/'+page.projectId+'/open',{});
+ assert.equal(opened.pages[0].instances[0].style.fontWeight,600);
+ assert.equal(text.style.stroke,undefined);
+ assert.equal(text.style.shadow.color,'#000000');
+ assert.ok(page.textIssues[0].missingStyle.includes('shadow'));
+ assert.ok(!page.textIssues[0].missingStyle.includes('stroke'));
+ assert.deepEqual((await snapshot()).layout.layers,[text]);
+});
+
+test('已知用途的普通文字可单独复核样式，非法字体定位到具体项且原观察保持',async t=>{
+ const f=await setup(t);
+ const text={content:'12',classification:'variable',purpose:'价格',referenceBBox:[2,3,15,18],evidence:'文字清晰，字形模糊'};
+ const save={action:'save-texts',...f.target,ordinaryTexts:[text]};
+ const first=await f.call(f.route,save);
+ assert.equal(first.entries[0].review.ordinaryTexts[0].style,null);
+ const response=await f.request(f.route,{...save,reviewVersion:1,ordinaryTexts:[text,
+  {...text,content:'20',style:{fontFamily:'bad\nfont'}}]});
+ assert.equal(response.status,400);
+ assert.match((await response.json()).error,/第 2 项.*字体/);
+ assert.deepEqual((await f.call(f.route)).entries[0].review,first.entries[0].review);
+});

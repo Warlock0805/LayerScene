@@ -68,7 +68,7 @@ export function saveListObservation(service,entry,input){
  const prior=entry.review?.positions??entry.provenance?.positions??[];
  const previous=prior.find(value=>value.componentId===input.componentId);
  if(input.evidence!=null&&!usableText(input.evidence))throw service.editError('请填写在此图版上的实际位置观察依据。');
- const next={componentId:input.componentId,referenceBBox:input.referenceBBox,
+ const next={...previous,componentId:input.componentId,referenceBBox:input.referenceBBox,
   evidence:input.evidence===null?null:input.evidence?.trim()??previous?.evidence??null};
  if(isDeepStrictEqual(previous,next))return false;
  const positions=entry.rows.map(row=>row.id===next.componentId?next:prior.find(value=>value.componentId===row.id)).filter(Boolean);
@@ -87,22 +87,30 @@ export function validObservedTextStyle(style){
   (style.shadow==null||effectColor(style.shadow.color)&&effectNumber(style.shadow.blur,0,100)&&
    effectNumber(style.shadow.offsetX,-100,100)&&effectNumber(style.shadow.offsetY,-100,100)&&Object.keys(style.shadow).length===4)&&
   (style.appearance===undefined||usableText(style.appearance,300))&&
-  (style.fontFamily===undefined||usableText(style.fontFamily,200))&&
+  (style.fontFamily===undefined||usableText(style.fontFamily,200)&&!/[\x00-\x1f]/.test(style.fontFamily))&&
   (style.fontSize===undefined||Number.isFinite(style.fontSize)&&style.fontSize>=1&&style.fontSize<=1000)&&
   (style.color===undefined||typeof style.color==='string'&&/^#[\da-f]{6}$/i.test(style.color))&&
   (style.textAlign===undefined||['left','center','right'].includes(style.textAlign))&&
   (style.fontWeight===undefined||Number.isInteger(style.fontWeight)&&style.fontWeight>=100&&style.fontWeight<=900);
 }
 
+export function textStyleIssue(style){
+ if(style==null||validObservedTextStyle(style))return null;
+ const names={fontFamily:'字体',fontSize:'字号',fontWeight:'字重',textAlign:'对齐',color:'颜色',appearance:'外观',stroke:'描边',shadow:'阴影'};
+ const field=Object.keys(style).find(key=>!validObservedTextStyle({[key]:style[key]}));
+ return '请核对原图文字的'+(Object.hasOwn(names,field)?names[field]:'样式')+'参数。';
+}
+
 function textObservations(service,entry,values){
  if(!Array.isArray(values)||values.length>200)throw service.editError('普通文字观察须为独立列表。');
  const {width,height,sha256}=entry.basis;
- return values.map(value=>{
+ return values.map((value,index)=>{
   const {content,classification,purpose,referenceBBox,style,evidence,z}=value??{};
+  const issue=textStyleIssue(style);
+  if(issue)throw service.editError('普通文字第 '+(index+1)+' 项，'+issue);
   if(!usableText(content)||!['fixed','variable','uncertain'].includes(classification)||!usableText(purpose,250)||
-   !usableText(evidence)||!validBox([width,height],referenceBBox)||z!==undefined&&!validLayerOrder(z)||
-   (style==null?classification!=='uncertain':!validObservedTextStyle(style)||!usableText(style.appearance,300)))
-   throw service.editError('请核对普通文字的显示内容、原图坐标、用途、可辨认样式及实际观察依据。');
+   !usableText(evidence)||!validBox([width,height],referenceBBox)||z!==undefined&&!validLayerOrder(z))
+   throw service.editError('普通文字第 '+(index+1)+' 项，请核对显示内容、原图坐标、用途、层序及实际观察依据。');
   return {content,classification,purpose,referenceBBox,style:style??null,evidence,...(z!==undefined?{z}:{}),sourceSha256:sha256};
  });
 }

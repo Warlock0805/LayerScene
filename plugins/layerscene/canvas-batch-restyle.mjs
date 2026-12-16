@@ -5,6 +5,7 @@ import {ensureCanvasEditor} from './editor-launch.mjs';
 const properties={
  action:{type:'string',enum:['start','sync'],description:'start 在原 skill 首次 begin 前登记，sync 核对原批次状态和文件。'},
  canvasUrl:{type:'string',description:'已核对的右侧画布地址，界面交付 start 必须提供。sync 沿原目标回接，当前地址用于打开总览。'},
+ workflowFingerprint:{type:'string',description:'start 使用随附换风格工作流核对的总指纹。'},
  manifestPath:{type:'string',description:'原 change-ui-style schema-5 图片制作清单的绝对路径。'},
  instructions:{type:'string',description:'已经确认的本轮实际换风格要求。'},
  delivery:{type:'string',enum:['file','page'],description:'默认 file。明确要求工程界面候选时传 page，先导入或核对目标界面。'},
@@ -20,7 +21,7 @@ export const batchRestyleTool={
  annotations:{readOnlyHint:false,destructiveHint:false},
 };
 export async function useBatchRestyle(origin,args,api){
- const {action,canvasUrl,manifestPath,instructions,delivery='file',importOperationId,targets,batchId}=args;
+ const {action,canvasUrl,workflowFingerprint,manifestPath,instructions,delivery='file',importOperationId,targets,batchId}=args;
  if(!properties.action.enum.includes(action)||Object.keys(args).some(key=>!Object.hasOwn(properties,key)))throw new Error('请选择登记或核对原换风格批次。');
  const target=canvasUrl===undefined?null:canvasTarget(origin,canvasUrl);
  if(action==='start'&&(batchId!==undefined||typeof manifestPath!=='string'||typeof instructions!=='string'||
@@ -30,7 +31,7 @@ export async function useBatchRestyle(origin,args,api){
   throw new Error('核对进度只需原批次标识，可附当前画布地址以返回总览。');
  await ensureCanvasEditor(origin);
  const path='/api/canvas/restyle/batches/'+action;
- const body=action==='start'?{manifestPath,instructions,delivery,importOperationId,targets,...(delivery==='page'?{projectId:target.projectId}:{})}:{batchId};
+ const body=action==='start'?{workflowFingerprint,manifestPath,instructions,delivery,importOperationId,targets,...(delivery==='page'?{projectId:target.projectId}:{})}:{batchId};
  const result=await api(path,body,{},AbortSignal.timeout(180000));
  const url=target?.url??new URL(origin);
  if(!target)url.searchParams.set('canvas',randomUUID());

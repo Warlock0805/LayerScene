@@ -1,3 +1,4 @@
+import {productionWorkflow} from './component-production-workflow.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,writeFile,lstat,readdir,rename,link,unlink} from 'node:fs/promises';
 import {dirname,join,parse} from 'node:path';
@@ -62,6 +63,7 @@ export function createComponentHandoff(service,production,workbench,assets){
    if(scope.intent!=='production'||scope.actor!=='user'||!scope.componentIds.length||!scope.callLimit)
     throw error('需要已确认的非空制作范围。');
    await checkInputs(scope);
+   await productionWorkflow(service,scope);
    const previous=await reference(taskId);
    if(previous){
     const old=await readTask(taskId,previous.packageSha256);
@@ -115,7 +117,7 @@ export function createComponentHandoff(service,production,workbench,assets){
   if(await sourceDirectory(service,dirname(outputDirectory))!==dirname(outputDirectory))throw error('图级目录父路径无效。');
   let existing;
   if(prior){
-   existing=await production.readAuthority(outputDirectory);
+   existing=await production.readAuthority(outputDirectory,undefined,prior);
    if(existing.contractSha256!==prior.contractSha256||existing.summary.policy_sha256!==prior.summary.policy_sha256||
       existing.summary.reserved_calls<prior.summary.reserved_calls)throw error('原账本、授权补充记录或调用计数发生变化。');
   }else if(!ref&&await exists(outputDirectory))throw error('新任务请使用独立且尚未占用的图级目录。');
@@ -146,7 +148,9 @@ export function createComponentHandoff(service,production,workbench,assets){
   return request;
  }
  function brief(run){
-  if(run.authorityError)return {requestId:run.requestId,issue:run.authorityError,nextAction:'verify'};
+  if(run.authorityError)return {requestId:run.requestId,issue:run.authorityError,nextAction:'verify',
+   lastVerified:true,reserved:run.summary.reserved_calls,remaining:run.summary.call_limit-run.summary.reserved_calls,
+   consecutive:run.summary.consecutive_infrastructure_failures??run.summary.consecutive_timeouts};
   const s=run.summary,ids=run.target.componentIds;
   const toId=id=>run.members.find(m=>m.stageComponentId===id)?.componentId??ids[Number(id?.slice(1))-1]??id;
   const blocked=s.blocked??[],skipped=blocked.filter(x=>x.state==='blocked_infrastructure').map(x=>toId(x.component_id));
@@ -167,7 +171,10 @@ export function createComponentHandoff(service,production,workbench,assets){
  }
  async function report(run,action,taskId){
   if(!run)return {taskId,nextAction:'await-initialization'};
-  if(action==='progress')return brief(run);
+  if(action==='progress'){
+   const {version,fingerprint}=run.workflow??{};
+   return {...brief(run),...(version?{workflow:{version,fingerprint}}:{})};
+  }
   const {componentUsage}=await import('./component-usage.js');
   const ref=taskId&&await reference(taskId).catch(()=>null);
   return componentUsage(run,ref||{});
@@ -305,7 +312,7 @@ export function createComponentHandoff(service,production,workbench,assets){
   const parent=await json(slot(task.taskId));
   if(parent.actor===actor||parent.until<=Date.now()||await exists(alpha.returnPath))
    throw error('需要全新透明执行者及有效的图片协调者。');
-  const run=await production.readAuthority(task.outputDirectory);
+  const run=await production.readAuthority(task.outputDirectory,undefined,task.scope);
   const stage=run.members.flatMap(m=>m.stages).find(s=>s.attemptId===id);
   if(stage?.status!=='call_reserved'||stage.phase!=='alpha'||run.summary.blocked?.some(s=>s.attempt_id===id)||
      run.confirmation.confirmation_id!==task.scope.id||run.paused||run.summary.circuit_open)
@@ -331,6 +338,7 @@ export function createComponentHandoff(service,production,workbench,assets){
   const assignment=join(home(taskId),'assignment.json');
   return exclusive(taskId,async()=>{
    if(action==='assign'){
+    await productionWorkflow(service,scope);
     if(await exists(slot(taskId))&&(await json(slot(taskId))).until>Date.now())throw error('本图已有图片执行者。');
     const key=join(directory(),'role-'+actor);
     if(await exists(key)&&(await readFile(key,'utf8'))!=='main')throw error('图片或透明执行者不能兼任主对话。');
@@ -353,15 +361,16 @@ export function createComponentHandoff(service,production,workbench,assets){
     return result;
    }
    const record=isCanvas?await checkedCanvas(task,action):await batchRequest(target.batchId,target);
+   const release=action==='take'?await productionWorkflow(service,scope):null;
    const coordinator=await bind(task,actor);
    await owner(task,actor,action);
    if(action==='take'){
     await checkInputs(scope);
     const initialized=await exists(join(outputDirectory,'two-stage-contract.json'));
-    return {taskId,scope:scope.componentIds,callLimit:scope.callLimit,stopConditions:scope.stopConditions,
+    return {taskId,workflow:{...release.workflow,skillFile:release.skillFile},scope:scope.componentIds,callLimit:scope.callLimit,stopConditions:scope.stopConditions,
      receiptSha256:task.receiptSha256,returns:task.returns,outputDirectory,
      nextAction:initialized?(!isCanvas||record?'resume':'initialize'):'observe',
-     instruction:'按任务包与技能操作，使用本命令的 observe、initialize、advance、accept、commit、reject、defer-infrastructure、resume、finish。每次 alpha 必须交给新的全新线程。'};
+     instruction:'请读取 workflow.skillFile 及该目录的随附资料，按任务包操作，使用本命令的 observe、initialize、advance、accept、commit、reject、defer-infrastructure、resume、finish。每次 alpha 必须交给新的全新线程。'};
    }
    const base={scope,outputDirectory,coordinator};
    if(action==='observe')return production.workbenchOperation('observe',{...base,arguments:params});
@@ -376,7 +385,7 @@ export function createComponentHandoff(service,production,workbench,assets){
    if(action==='accept'&&params.phase==='alpha'){
     if(!/^[a-f0-9]{32}$/.test(params.attempt_id))throw error('透明调用标识不正确。');
     const pkg=join(home(taskId),'alpha-'+params.attempt_id+'.json');
-    if(await exists(pkg)&&(!await exists(pkg+'.claimed')||params.result_json_path!==(await json(pkg)).returnPath))
+    if(!await exists(pkg)||!await exists(pkg+'.claimed')||params.result_json_path!==(await json(pkg)).returnPath)
      throw error('请核对本次独立透明执行者的原回执。');
    }
    let step;

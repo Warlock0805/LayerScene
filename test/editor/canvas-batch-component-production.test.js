@@ -26,8 +26,8 @@ const list='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件
 async function fixture(t,{additionalPage=false,projectFileIO}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-component-batch-'))),projects=join(root,'projects');
  let current;
- async function launch(){
-  const {server,origin}=await startTestServer(()=>createEditorServer({root:projects,componentProductionSkillDirectory:skill,
+ async function launch(componentProductionSkillDirectory=skill){
+  const {server,origin}=await startTestServer(()=>createEditorServer({root:projects,componentProductionSkillDirectory,
    service:new ProjectService(projects,{projectFileIO})}));
   current={server,origin,token:(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1]};
  }
@@ -66,7 +66,7 @@ async function fixture(t,{additionalPage=false,projectFileIO}={}){
   const args={name:'layerscene_batch_component_production',arguments:{action,canvasUrl:canvas.href,batchId,...fields}};
   return JSON.parse((await runFile(process.execPath,[pluginServer,'--canvas-config',scope,'--call',JSON.stringify(args)],{windowsHide:true})).stdout);
  }
- return {root,directory,imported,base,request,call,ok,first,second,plugin,async restart(){await close();await launch();},origin:()=>current.origin,
+ return {root,directory,imported,base,request,call,ok,first,second,plugin,async restart(installation){await close();await launch(installation);},origin:()=>current.origin,
   prepare:()=>ok(endpoint+'/prepare',{...base,importOperationId}),state:()=>ok(endpoint+'/state?'+new URLSearchParams(base))};
 }
 
@@ -270,7 +270,10 @@ test('各图使用同一份整批确认，目录故障独立恢复，合格 PNG 
  await rename(outputs[1].fixtureDirectory,join(f.root,'wrong-approval'));
  await mkdir(outputs[1].fixtureDirectory);
  await skillAction(1,'initialize');
+ await f.restart(fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-12-16-optimized/',import.meta.url)));
  const registered=await start();
+ const originalWorkflow=partial.workItems[0].runs[0].workflow;
+ assert.equal(registered.workItems[1].runs[0].workflow.fingerprint,originalWorkflow.fingerprint);
  assert.deepEqual(registered.workItems.map(item=>item.runs[0].summary.reserved_calls),[0,0]);
  const ids=registered.workItems.map(item=>item.runs[0].requestId);
  assert.equal(new Set(ids).size,2);

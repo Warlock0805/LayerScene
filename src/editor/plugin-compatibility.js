@@ -115,10 +115,18 @@ function compatibility(version,tools){
       'style.shadow.offsetX','style.shadow.offsetY','style.shadow.blur','style.shadow.color'].map(key=>'ordinaryTexts.'+key),
      'artworkTexts.componentId','artworkTexts.content','artworkTexts.referenceBBox'
     ]);
-   return {version,imageEdit,observation};
+   const singleRestyle=checkTool(tools,'layerscene_single_restyle','单页换风格',
+    {action:['workflow','start','begin','return','cancel','sync'],delivery:['file','page']},
+    ['canvasUrl','manifestPath','stem','sourcePath','styleReferencePath','sourceVersionId','instructions',
+     'retryOf','operationId','promptPath','callId','resultPath','failure','workflowFingerprint','confirmed','planPath','requestId']);
+   const batchRestyle=checkTool(tools,'layerscene_batch_restyle','批量换风格',
+    {action:['start','sync'],delivery:['file','page']},['canvasUrl','workflowFingerprint','manifestPath','instructions',
+     'importOperationId','targets.stem','targets.pageId','targets.sourceVersionId','batchId']);
+   return {version,imageEdit,observation,singleRestyle,batchRestyle};
 }
 
 function unknownCompatibility(){
  return {version:null,imageEdit:unknown('整图改图与局部重绘的插件入口待核对'),
-  observation:unknown('聊天组件观察的插件入口待核对')};
+  observation:unknown('聊天组件观察的插件入口待核对'),singleRestyle:unknown('单页换风格的插件入口待核对'),
+  batchRestyle:unknown('批量换风格的插件入口待核对')};
 }

@@ -2208,7 +2208,7 @@ async function remakeFixture(f,read,next){
 }
 
 test('旧条重制保留原稿与人工布局，正式采用需独立的满条回执，保存后可按实际进度导出',async t=>{
- const {f,scope,read}=await oldBars(t);
+ const {f,scope,read}=await oldBars(t,undefined,{track:{z:-2},z:-1});
  const saveNode=async(target,versionId)=>{
   const {revision}=await f.ok(f.projectPath);
   const {nodeId}=await f.ok(restorationApi+'generate-node',{...target,nodeId:f.source.id,imageVersionId:f.source.versionId,versionId,revision});

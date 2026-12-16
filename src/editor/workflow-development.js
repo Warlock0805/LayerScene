@@ -308,13 +308,21 @@ export function createWorkflowDevelopment(bundled,{skillsDirectory,directory}){
    for(const check of [plugin.imageEdit,plugin.observation]){
     if(check.status!=='ready')throw new Error(check.message);
    }
+   if(release.name==='change-ui-style'){
+    const installed=runtime.inspectCanvasPlugin?await runtime.inspectCanvasPlugin():plugin;
+    for(const source of [plugin,installed]){
+     for(const check of [source?.singleRestyle,source?.batchRestyle]){
+      if(check?.status!=='ready')throw new Error(check?.message??'请在「更多」核对换风格插件入口。');
+     }
+    }
+   }
    const entry=release.name==='open-canvas'?release:await runtime.requireBundledWorkflow('open-canvas');
    const rules=await readFile(entry.skillFile,'utf8');
    const tools=new Set(rules.match(/\blayerscene_\w+/g));
    for(const tool of tools){
     if(!plugin.names.includes(tool))throw new Error('插件未提供 '+tool);
    }
-   for(const tool of ['layerscene_open_canvas','layerscene_component_observation','layerscene_image_version_edit']){
+   for(const tool of ['layerscene_open_canvas','layerscene_component_observation','layerscene_image_version_edit','layerscene_single_restyle','layerscene_batch_restyle']){
     if(!tools.has(tool))throw new Error('插件 SKILL.md 缺少 '+tool+' 的调用指引');
    }
    const regression=await analysisRegression(runtime,release);

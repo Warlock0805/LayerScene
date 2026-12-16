@@ -305,12 +305,10 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
     if(!resumeRepair||run.selection.id===operationId)return false;
    }
    if(projectInput&&!reference.remaining.limit)throw fail('此样图范围已确认零调用，请选择采用已有正式稿。');
-   if(projectInput||run){
-    if(record.chatExecution?.some(request=>request.approvalId===reference.id&&['sending','accepted','running','unknown'].includes(request.status)))
-     throw fail('已有原请求正在执行或等待核对，请继续原请求。');
-    if(run&&(await useManifest(record,run)).calls.some(call=>call.status==='submitted'))
-     throw fail('请先核对原调用，再更换整图制作范围。');
-   }
+   if(record.chatExecution?.some(request=>request.approvalId===reference.id&&['sending','accepted','running','unknown'].includes(request.status)))
+    throw fail('已有原请求正在执行或等待核对，请继续原请求。');
+   if(run&&(await useManifest(record,run)).calls.some(call=>call.status==='submitted'))
+    throw fail('请先核对原调用，再更换整图制作范围。');
    if(run){
     if(!previous)(run.selections??=[]).push(selection);
     run.selection=previous??selection;
@@ -747,6 +745,8 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    if(!items.length)return null;
   }
   const job=run&&await useManifest(record,run);
+  if(job?.calls.some(call=>call.status==='submitted'))
+   throw fail('旧调用尚未回接，请先按原清单和调用 ID 核对原调用。');
   const repair=activeRepair(run);
   const {workflow}=await boundRestyleWorkflow(service,run?run.workflow:reference.workflow);
   return {workflow,reference:{path:reference.pinnedPath,sha256:reference.image.sha256},items,limit:repair?.callLimit??reference.remaining.limit,

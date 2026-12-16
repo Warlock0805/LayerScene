@@ -1,5 +1,6 @@
 import {visualPageState,visualVersionNumber,isVisualCandidateRemoved} from './page-state.js';
 
+const pageKinds={loading:'加载页',full_screen_base:'完整底图',shared_frame_page:'共用框架页',same_family_variant:'状态变体',modal_panel:'弹窗',floating_reward_overlay:'奖励浮层',guide_overlay:'引导浮层'};
 const canvasRestyleStatusLabels={cancelled:'已取消',pending:'准备中',prompt_ready:'提示词就绪',generating:'等待原调用结果',submitted:'等待原调用结果',returned:'候选待审',
   reviewed:'候选已审查',components_pending:'等待组件记录或正式晋级',accepted:'正式视觉稿',needs_repair:'需返修',blocked:'受阻',
   failed:'原调用失败',unrecoverable:'原调用结果待核对',historical:'历史候选',needs_review:'需核对证据',rejected:'已驳回'};
@@ -95,10 +96,12 @@ export function initCanvasRestyleBatch({address,api,onPreview,onPage,onSynced}){
   const element=document.createElement(tag);element.textContent=value;parent.append(element);return element;
  }
  function render(batch){
-  scope.textContent=`${batch.scope.recursive?'包含子目录':'当前目录'} · ${batch.scope.directory}`;
+  scope.textContent=[batch.scope.recursive?'包含子目录':'当前目录',batch.scope.directory,
+   `风格参考 ${batch.styleReferencePath}`,batch.workflow&&`换风格工作流 ${batch.workflow.version} · ${batch.workflow.fingerprint.slice(0,12)}`]
+   .filter(Boolean).join(' · ');
   const count=(...statuses)=>batch.workItems.filter(item=>statuses.includes(item.status)).length;
   summary.textContent=`${batch.items.length} 个来源 · ${batch.workItems.length} 个制作目标 · 正式稿 ${count('accepted')} · 候选待审 ${count('returned','components_pending')}`;
-  feedback.textContent=batch.duplicateCalls.length?'原清单中有重复来源已登记调用，请在原 skill 核对调用记录。':'';
+  feedback.textContent=[batch.workflowIssue,batch.duplicateCalls.length?'原清单中有重复来源已登记调用，请在原 skill 核对调用记录。':''].filter(Boolean).join(' ');
   list.replaceChildren();
   for(const [index,item] of batch.items.entries()){
    const row=document.createElement('li');
@@ -107,7 +110,8 @@ export function initCanvasRestyleBatch({address,api,onPreview,onPage,onSynced}){
     item.workStem&&item.stem!==item.workStem?'复用 '+item.workStem:null,item.reason].filter(Boolean).join(' · ');
    node(row,'p',state);
    node(row,'p',item.sourcePath);
-   if(item.kind&&item.family)node(row,'p',`界面族 ${item.family}${item.baseStem?' · 底图 '+item.baseStem:''}`);
+   if(item.kind||item.family)node(row,'p',[pageKinds[item.kind]??item.kind,item.family&&'界面族 '+item.family,
+    item.baseStem&&'底图 '+item.baseStem].filter(Boolean).join(' · '));
    for(const [position,candidate] of item.candidates.entries()){
     const title=canvasRestyleStatusLabels[candidate.status]??candidate.status,adopted=candidate.id===item.selectedCandidateId;
     node(row,'p',`${title}${adopted?' · 已采用':''} · ${candidate.sourceFilePath}`);

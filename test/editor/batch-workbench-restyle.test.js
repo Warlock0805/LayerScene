@@ -148,6 +148,17 @@ test('先核对未知原调用，复核具体缺陷后使用原额度返修，�
  assert.equal(recovered.recovery.call.id,callId);
  assert.equal(recovered.recovery.status,'submitted');
  assert.equal(recovered.production.used,1);
+ const blocked=await f.call(f.prefix+'/chat-execution/claim',{kind:'visuals',approvalId:referenceId});
+ assert.equal(blocked.status,409);
+ assert.match(blocked.value.error,/核对原调用/);
+ assert.deepEqual((await f.ok(f.prefix+'/chat-execution')).requests,[]);
+ const ui=await openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}#batch-restyle-${f.loadingItem.id}`,
+  modules:['canvas-component-observation','batch-workbench-list-review','batch-workbench-host','batch-workbench-style','batch-workbench-component-assets','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
+ t.after(()=>ui.dispose());
+ const pendingPage=await ui.waitFor(()=>ui.$('#batch-restyle-'+f.loadingItem.id));
+ assert.ok(pendingPage.querySelectorAll('p').some(row=>row.textContent.includes(callId)));
+ assert.ok(pendingPage.querySelectorAll('button').some(button=>button.textContent==='核对原调用'));
+ assert.ok(ui.$('#batch-restyle').querySelectorAll('p').some(row=>row.textContent.includes(f.reference.workflow.version)));
  const firstPng=await f.artifact(join(f.root,'首次原返回.png'),solidPng(31,18));
  await f.ok(f.restyle+'/recover',{runId:referenceId,callId,resultPath:firstPng.path});
  await skill.command('review',skill.manifestPath,'--call-id',callId,'--defect','loading-label','--outcome','no_improvement','--note','将加载文字写成了载入。');

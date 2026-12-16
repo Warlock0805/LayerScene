@@ -694,7 +694,6 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
  async function advance(id,input,submit) {return locked(id,async()=>{
   const r=reviewFor(id,input);if(r.cancelledAt)fail('批量任务已取消。',409);if(!r.confirmedAt)fail('请先在总览一次确认本批次范围与预算',409);
   if(r.dispatchQueue)return result(id,input.batchId,r);
-  if(r.styleWorkflow)await boundRestyleWorkflow(service,r.workflow);
   if(r.styleWorkflow)fail('本批次需要先在已绑定的工程主聊天执行整批只读规划。',409);
   for(const m of r.members.filter(m=>!m.priorRequestId&&(!input.readyPageIds||input.readyPageIds.includes(m.source.pageId)))){
    if(r.cancelledAt)break;

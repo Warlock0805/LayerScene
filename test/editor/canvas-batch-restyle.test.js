@@ -126,6 +126,10 @@ test('递归文件交付在总览打开原候选和正式 PNG，失败只影响�
  const start=await f.plugin({action:'start',manifestPath:f.manifestPath,instructions:'只交付文件',canvasUrl:f.canvas.href});
  const view=await openEditorPage({origin:start.url});t.after(()=>view.dispose());
  const rows=()=>[...view.$('#canvas-restyle-batch-items').children];
+ await view.waitFor(()=>rows().length===3);
+ assert.ok(view.$('#canvas-restyle-batch-scope').textContent.includes(start.workflow.version),view.$('#canvas-restyle-batch-scope').textContent);
+ assert.ok(view.$('#canvas-restyle-batch-scope').textContent.includes(f.manifest.style_ref.path));
+ assert.ok(rows()[1].querySelectorAll('p').some(node=>/弹窗.*底图.*首页/.test(node.textContent)));
  assert.match(rows()[1].querySelector('p').textContent,/等待底图.*首页/);
  const baseBytes=solidPng(44,31),modalBytes=solidPng(52,41),badBytes=solidPng(39,22);
  const baseReturned=await returned(f,base,baseBytes);

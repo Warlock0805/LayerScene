@@ -1,3 +1,4 @@
+import {installedCanvasPlugin} from '../../test-support/installed-canvas-plugin.js';
 import {fixtureSpecs} from '../../test-support/component-handoff-fixture.js';
 import {samplePng,pngSize} from '../../src/editor/png.js';
 import {test} from 'node:test';
@@ -1342,6 +1343,204 @@ test('只分析奖励弹窗保留底层和独立文字，调整清单后仍可�
  const edited=(await f.ok(observation+'/prepare',target)).list;
  assert.deepEqual(edited.observations.find(item=>item.componentId==='C02').appearance,appearance);
  assert.equal(edited.rows[0].name,'签到底板');
+});
+
+async function chatObservation(t,f){
+ const {tools,rpc}=await installedCanvasPlugin(t,f),name='layerscene_component_observation';
+ const canvas=new URL(f.url);canvas.searchParams.set('canvas',randomUUID());
+ const call=async args=>{
+  const result=await rpc('tools/call',{name,arguments:args});
+  if(result.isError)throw Error(result.content[0].text);
+  return result.structuredContent;
+ };
+ return {call,canvasUrl:canvas.href,schema:tools.find(tool=>tool.name===name).inputSchema.properties};
+}
+
+test('安装插件聊天与订阅识别共享图版、阶段原文与冻结清单',async t=>{
+ let sent;
+ const remote=analysisProvider(input=>{
+  sent=input;
+  return {components:[recognizedPanel],ordinaryTexts:[]};
+ });
+ const f=await fixture(t,remote),{call,canvasUrl}=await chatObservation(t,f);
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ const prepared=await call({action:'prepare',canvasUrl});
+ assert.equal(prepared.target.baseRevisionId,f.revisionId);
+ assert.equal(prepared.target.sourceSha256,sha(f.sourceBytes));
+ assert.ok(prepared.target.requestId);
+ const selection=await enableAnalysis(f,remote);
+ await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),
+  canvas:(await readAnalysis(f,target)).recognitionScope},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'completed',task.message);
+ const {workflow,canvas}=JSON.parse(sent.input[1].content[0].text);
+ assert.deepEqual(prepared.workflow,workflow);
+ assert.deepEqual(prepared.canvas,canvas);
+ assert.equal(prepared.target.workflowFingerprint,workflow.fingerprint);
+ assert.equal(prepared.target.workflowVersion,workflow.version);
+ assert.equal(sent.input[1].content[1].image_url,'data:image/png;base64,'+(await readFile(prepared.filePath)).toString('base64'));
+ for(const file of workflow.stage){
+  const bytes=await readFile(join(prepared.workflowRoot,file));
+  assert.equal(sha(bytes),workflow.files[file]);
+  assert.ok(sent.input[0].content.includes(bytes.toString().split(/\r?\n\r?\n/)[1]));
+ }
+});
+
+test('安装插件聊天回接保留拆分、实例、图层、文字和旧修订',async t=>{
+ const f=await fixture(t),{call,canvasUrl,schema}=await chatObservation(t,f);
+ const prepared=await call({action:'prepare',canvasUrl});
+ const fields=schema.observations.items.properties;
+ for(const key of ['componentId','referenceBBox','repeatBoxes','includes','excludes','evidence','appearance',
+  'question','overlays','z','fillBounds','instanceDetails','progress','fill'])assert.ok(fields[key],key);
+ for(const key of ['structure','color','material','direction','effects','bounds'])assert.ok(fields.appearance.properties[key],key);
+ assert.ok(fields.instanceDetails.items.properties.progress.properties.visibleBBox);
+ assert.ok(schema.ordinaryTexts.items.properties.style.anyOf[0].properties.shadow);
+ const appearance={structure:'双层边框',color:'蓝色',material:'金属',direction:'正面',effects:'边框光晕',bounds:'排除外部阴影'};
+ const ordinaryTexts=[{content:'1/7',referenceBBox:[15,38,39,53],classification:'variable',purpose:'签到次数',
+  evidence:'底板下方',z:4,style:{color:'#a45124',fontSize:12,fontFamily:'sans-serif',fontWeight:700,textAlign:'center',
+   stroke:{width:1,color:'#aa7711'},shadow:{offsetX:1,offsetY:2,color:'#223344',blur:1}}}];
+ const observations=[{...panel,appearance,question:'右侧亮边是否遮挡？',repeatBoxes:[[45,3,75,25]],overlays:['badge']},
+  {...panel,componentId:'C02',referenceBBox:[22,6,30,14],includes:'圆形角标',excludes:'底板',z:1}];
+ const revised=list+'| C02 | 奖励角标 | 包含圆形角标，排除底板 | 透明PNG | badge |\n';
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md');
+ await writeFile(backupPath,list);
+ await writeFile(f.listPath,revised);
+ const publish={action:'publish',target:prepared.target,listPath:f.listPath,listSha256:sha(revised),
+  backupPath,observations,ordinaryTexts,artworkTexts:[{content:'签',componentId:'C01',referenceBBox:[9,8,19,18]}]};
+ const other=await f.ok('/api/projects',{name:'其他工程',width:80,height:60},201);
+ const otherUrl=new URL(canvasUrl);otherUrl.search=new URLSearchParams({canvas:randomUUID(),projectId:other.id,pageId:other.pages[0].id});
+ await assert.rejects(call({...publish,canvasUrl:otherUrl.href}),/冻结/);
+ const receipt=await call(publish);
+ assert.equal(receipt.projectId,f.projectId);
+ assert.equal(receipt.pageId,f.pageId);
+ assert.equal(receipt.requestId,prepared.target.requestId);
+ assert.deepEqual(await call(publish),receipt);
+ const selection=new URL(canvasUrl);selection.searchParams.set('canvas',randomUUID());
+ const {list:current}=await call({action:'prepare',canvasUrl:selection.href});
+ assert.equal(current.id,receipt.revisionId);
+ assert.deepEqual(current.workflow,prepared.workflow);
+ assert.equal(current.chatRequestId,prepared.target.requestId);
+ assert.deepEqual(current.approvals,[]);
+ assert.deepEqual(current.ordinaryTexts,ordinaryTexts);
+ assert.deepEqual(current.artworkTexts,publish.artworkTexts);
+ for(const [i,item] of observations.entries())
+  for(const [key,value] of Object.entries(item))assert.deepEqual(current.observations[i][key],value,key);
+ const saved=await readAnalysis(f,prepared.target);
+ assert.equal(saved.lists.length,2);
+ assert.deepEqual(await readFile(saved.lists[0].filePath,'utf8'),list);
+ assert.deepEqual(await readFile(current.filePath,'utf8'),revised);
+});
+
+test('安装插件聊天拒绝缺少原目标、越界、归属冲突和重复修改的回接',async t=>{
+ const f=await fixture(t),{call,canvasUrl}=await chatObservation(t,f);
+ const {target,list:before}=await call({action:'prepare',canvasUrl});
+ const submit={action:'publish',target,listPath:f.listPath,listSha256:sha(list),observations:[panel],
+  artworkTexts:[],ordinaryTexts:before.ordinaryTexts};
+ for(const [key,value] of [['requestId',undefined],['workflowFingerprint','f'.repeat(64)],['baseObservationVersion',undefined]])
+  await assert.rejects(call({...submit,target:{...target,[key]:value}}),/原请求|冻结/);
+ await assert.rejects(call({...submit,listSha256:'a'.repeat(64)}),/摘要/);
+ for(const [bad,error] of [[{referenceBBox:[1,2,900,20]},/C01.*越界/],[{evidence:undefined},/C01.*依据/],
+  [{excludes:panel.includes},/C01.*冲突/],[{overlays:['sign-in-panel']},/C01.*覆盖物/],
+  [{observationMethod:undefined},/C01.*observationMethod/],[{status:'pending'},/C01.*status/]])
+  await assert.rejects(call({...submit,observations:[{...panel,...bad}]}),error);
+ await assert.rejects(call({...submit,observations:[]}),/C01.*缺少/);
+ await assert.rejects(call({...submit,ordinaryTexts:[{...before.ordinaryTexts[0],layer:'底层'}],
+  target:{...target,analysisTarget:{layer:'遮罩',exclude:[]}}}),/原请求|冻结/);
+ const receipt=await call({...submit,observations:[{...panel,z:2}]});
+ assert.equal(receipt.requestId,target.requestId);
+ assert.deepEqual(await call({...submit,observations:[{...panel,z:2}]}),receipt);
+ await assert.rejects(call({...submit,observations:[{...panel,z:4}]}),/观察/);
+ const updated=await call({action:'prepare',canvasUrl});
+ assert.equal(updated.list.observations[0].z,2);
+ assert.equal(updated.list.chatRequestId,target.requestId);
+ assert.deepEqual(updated.list.workflow,updated.workflow);
+ const position={projectId:f.projectId,pageId:f.pageId,sourceVersionId:target.sourceVersionId,sourceSha256:target.sourceSha256,
+  componentRevision:f.revisionId,listSha256:sha(list),observationVersion:updated.list.observationVersion,
+  componentId:'C01',referenceBBox:[2,3,40,20],evidence:'用户核对实边'};
+ await f.ok(observation+'/save-position',position);
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md'),revised=list.replace('连续边框','银边');
+ await writeFile(backupPath,list);await writeFile(f.listPath,revised);
+ await assert.rejects(call({...submit,target:updated.target,listSha256:sha(revised),backupPath}),/观察/);
+ const saved=await readAnalysis(f,target);
+ assert.equal(saved.lists.length,1);
+ assert.deepEqual(saved.lists[0].observations[0].referenceBBox,position.referenceBBox);
+ assert.deepEqual(saved.lists[0].approvals,[]);
+});
+
+test('安装插件聊天只识别复制指令指定的目标层，保留背后底板和人工文字',async t=>{
+ const f=await fixture(t),{call}=await chatObservation(t,f);
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ await page.click('#canvas-observation-start-analysis');
+ page.$('#canvas-observation-analysis-layer').value='奖励弹窗';
+ page.$('#canvas-observation-analysis-exclude').value='签到底板、货币栏';
+ await page.click('#canvas-observation-analyze');
+ const command=page.$('#canvas-observation-copy-status').querySelector('input').value;
+ const analysisTarget={layer:'奖励弹窗',exclude:['签到底板','货币栏']};
+ assert.ok(command.includes(JSON.stringify(analysisTarget)),command);
+ const url=new URL(command.split(' ').at(-1));url.searchParams.set('canvas',randomUUID());
+ const prepared=await call({action:'prepare',canvasUrl:url.href,analysisTarget});
+ assert.deepEqual(prepared.canvas.target,analysisTarget);
+ const revised=list+'| C02 | 奖励角标 | 包含圆形角标，排除底板 | 透明PNG | badge |\n';
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md');
+ await writeFile(backupPath,list);await writeFile(f.listPath,revised);
+ const badge={...panel,componentId:'C02',layer:'奖励弹窗',referenceBBox:[23,2,29,8],z:2};
+ const publish={action:'publish',target:prepared.target,listPath:f.listPath,listSha256:sha(revised),
+  backupPath,observations:[badge],ordinaryTexts:[],artworkTexts:[]};
+ await assert.rejects(call({...publish,observations:[{...panel,layer:'奖励弹窗'},badge]}),/C01.*排除/);
+ await assert.rejects(call({...publish,observations:[{...badge,layer:'底层'}]}),/C02.*目标层/);
+ await call(publish);
+ const latest=(await readAnalysis(f,prepared.target)).lists.at(-1);
+ assert.deepEqual(latest.analysisTarget,analysisTarget);
+ assert.deepEqual(latest.ordinaryTexts,prepared.list.ordinaryTexts);
+ assert.deepEqual(latest.observations.map(o=>o.referenceBBox),[panel.referenceBBox,badge.referenceBBox]);
+ assert.deepEqual(latest.approvals,[]);
+});
+
+test('安装插件聊天与订阅核对满条的亮段边界和每处实例归属',async t=>{
+ const fill={track:'sign-in-panel',ends:'两端圆弧',texture:'蓝色高光',basis:'内沿起止点完整可辨'};
+ const progress={value:.5,direction:'left-to-right',visibleBBox:[6,8,18,12]};
+ const observations=[{...panel,repeatBoxes:[[44,3,74,25]],instanceDetails:[{z:0},{z:1}]},
+  {...panel,componentId:'C02',referenceBBox:[6,8,30,12],includes:'100% 满条',excludes:'文字和底槽',z:2,
+   progress,fill,repeatBoxes:[[46,8,70,12]],instanceDetails:[{owner:'sign-in-panel',ownerInstance:0,z:2},
+    {owner:'sign-in-panel',ownerInstance:1,z:3,progress:{value:0,direction:'left-to-right',visibleBBox:null}}]}];
+ const remote=analysisProvider(()=>({components:[
+  {...observations[0],id:'C01',englishName:'sign-in-panel',outputType:'透明PNG',name:'签到底板',description:'包含连续边框，排除数字',artworkTexts:[]},
+  {...observations[1],id:'C02',englishName:'level-fill',outputType:'透明PNG',name:'经验填充',description:'按 100% 满条制作，排除底槽和文字',artworkTexts:[],
+   progress:{...progress,value:1}}],ordinaryTexts:[]}));
+ const f=await fixture(t,remote),{call,canvasUrl}=await chatObservation(t,f);
+ const prepared=await call({action:'prepare',canvasUrl});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ await f.ok(observation+'/recognize',{...target,...await enableAnalysis(f,remote),operationId:randomUUID(),canvas:prepared.canvas},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'failed');
+ assert.match(task.message,/C02.*亮段/);
+ const revised=list+'| C02 | 经验填充 | 按 100% 满条制作，排除底槽和文字 | 透明PNG | level-fill |\n';
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md');
+ await writeFile(backupPath,list);await writeFile(f.listPath,revised);
+ const publish={action:'publish',target:prepared.target,listPath:f.listPath,listSha256:sha(revised),
+  backupPath,observations,ordinaryTexts:[],artworkTexts:[]};
+ await assert.rejects(call({...publish,observations:[observations[0],{...observations[1],progress:{...progress,value:1}}]}),/C02.*亮段/);
+ await call(publish);
+ const latest=(await readAnalysis(f,target)).lists.at(-1);
+ assert.deepEqual(latest.observations[1].fill,fill);
+ assert.deepEqual(latest.observations[1].progress,progress);
+ assert.deepEqual(latest.observations[1].instanceDetails,observations[1].instanceDetails);
+ assert.deepEqual(latest.approvals,[]);
+});
+
+test('安装插件聊天沿用已有观察也保留本次请求和规则依据',async t=>{
+ const f=await fixture(t),{call,canvasUrl}=await chatObservation(t,f);
+ const {target,workflow}=await call({action:'prepare',canvasUrl});
+ const submit={action:'publish',target,listPath:f.listPath,listSha256:sha(list),observations:[panel]};
+ const receipt=await call(submit);
+ const latest=(await readAnalysis(f,target)).lists.at(-1);
+ assert.equal(latest.id,f.revisionId);
+ assert.equal(latest.chatRequestId,receipt.requestId);
+ assert.deepEqual(latest.workflow,workflow);
+ assert.deepEqual(await call(submit),receipt);
+ assert.deepEqual((await readAnalysis(f,target)).lists.at(-1),latest);
 });
 
 test('单页共用实例预览和重开保留各自层序，移动一个实例不影响旧稿',async t=>{

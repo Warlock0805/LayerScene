@@ -100,10 +100,15 @@ function compatibility(version,tools){
     {action:['prepare','publish','preview']},[
      'canvasUrl','sourceVersionId','listPath','listSha256','backupPath','filePath','sourceSha256',
      ...['projectId','pageId','sourceVersionId','sourceSha256','filePath','baseRevisionId','baseListSha256',
-      'componentId','baseObservationVersion'].map(key=>'target.'+key),
+      'componentId','baseObservationVersion','requestId','workflowVersion','workflowFingerprint','analysisTarget.layer','analysisTarget.exclude'].map(key=>'target.'+key),
      ...['componentId','referenceBBox','repeatBoxes','fillBounds','evidence','observationMethod','status',
-      'includes','excludes','z'].map(key=>'observations.'+key),
-     ...['content','classification','purpose','evidence','referenceBBox','z','style.color','style.fontFamily',
+      'includes','excludes','z','layer','question','overlays','appearance.structure','appearance.color','appearance.material',
+      'appearance.direction','appearance.effects','appearance.bounds','fill.track','fill.ends','fill.texture','fill.basis',
+      'progress.visibleBBox','progress.value','progress.direction','instanceDetails.z','instanceDetails.owner',
+      'instanceDetails.ownerInstance','instanceDetails.progress.visibleBBox','instanceDetails.progress.value',
+      'instanceDetails.progress.direction'].map(key=>'observations.'+key),
+     'analysisTarget.layer','analysisTarget.exclude',
+     ...['content','classification','layer','purpose','style.appearance','evidence','referenceBBox','z','style.color','style.fontFamily',
       'style.fontSize','style.textAlign','style.fontWeight','style.stroke.width','style.stroke.color',
       'style.shadow.offsetX','style.shadow.offsetY','style.shadow.blur','style.shadow.color'].map(key=>'ordinaryTexts.'+key),
      'artworkTexts.componentId','artworkTexts.content','artworkTexts.referenceBBox'

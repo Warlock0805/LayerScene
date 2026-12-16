@@ -71,17 +71,20 @@ ${fillPrompt}
 普通和动态文字均填写 z 和 style，按实际原图估计 fontFamily、fontSize、fontWeight、textAlign、color、stroke:{width,color} 和 shadow:{offsetX,offsetY,blur,color}。颜色用 #RRGGBB，尺寸为原图像素，确认没有描边或阴影用 null，无法辨认的字段省略并在 evidence 写明疑问，style.appearance 描述可见效果。价格、等级、倒计时、进度值和数量属于独立动态文字，相关底图在 description 与 excludes 中明确排除这些文字。
 组件名称和描述必须含中文，名称不超过 80 个字符，逐个拆分，不使用合集。每一项必须有非空名称、描述、包含、排除、依据，层序 z 为整数，越小越在底层。输出类型仅用“透明PNG”或“单图”。只将与造型不可拆的艺术字放入 artworkTexts，普通文字独立，动态文字分类 variable，不确定用 uncertain。无文字用空数组。英文名用小写英文数字和连字符，不能重复。`;
 
-export async function prepareCanvasAnalysis(service,observations,project,pageId,canvas,readImage=false,workflow){
- const input={projectId:project.id,pageId,sourceVersionId:canvas?.sourceVersionId};
- const {source,list,listFileStatus}=await observations.prepare(input);
- const scope=selectedScope(recognitionScope(source,list,project),canvas);
- const target=canvas?.target;
+export function applyAnalysisTarget(service,scope,target){
  if(target!==undefined){
   const name=v=>typeof v==='string'&&v.length<=100&&!/[\r\n]/.test(v)&&v===v.trim();
   if(scope.changes||!name(target?.layer)||!Array.isArray(target.exclude)||target.exclude.length>200||
     target.exclude.some(key=>!name(key)||!key))throw service.editError('请核对目标层和排除项。',400);
   scope.target={layer:target.layer,exclude:target.exclude};
  }
+}
+
+export async function prepareCanvasAnalysis(service,observations,project,pageId,canvas,readImage=false,workflow){
+ const input={projectId:project.id,pageId,sourceVersionId:canvas?.sourceVersionId};
+ const {source,list,listFileStatus}=await observations.prepare(input);
+ const scope=selectedScope(recognitionScope(source,list,project),canvas);
+ applyAnalysisTarget(service,scope,canvas?.target);
  if(!isDeepStrictEqual(scope,canvas)||list&&(list.archived||listFileStatus!=='verified'))
   throw service.editError('所选图版、清单或观察框已变化，请刷新后重新识别。',409);
  const changes=scope.changes;
@@ -109,7 +112,7 @@ export async function prepareCanvasAnalysis(service,observations,project,pageId,
   images:['data:'+mime+';base64,'+bytes.toString('base64')],details:{workflow:rules.workflow,canvas,previousRows:list?.rows,sourceSize:{width:source.width,height:source.height},targets,...(references?{references}:{})}};
 }
 
-export function validateCanvasAnalysis(value,{width,height,changes,target,excluded=[]},report=()=>{},references=[]){
+export function validateCanvasAnalysis(value,{width,height,changes,target,excluded=[],selectedRows,submittedList},report=()=>{},references=[]){
  const invalid=message=>{report(message);return null;};
  const text=(v,n=1000)=>typeof v==='string'&&v.trim()&&v.length<=n&&!/[\r\n\p{Cf}]/u.test(v);
  const box=b=>Array.isArray(b)&&b.length===4&&b.every(Number.isInteger)&&b[0]>=0&&b[1]>=0&&b[2]>b[0]&&b[3]>b[1]&&b[2]<=width&&b[3]<=height;
@@ -138,7 +141,8 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,exclud
  for(const [index,item] of rows.entries()){
   const {id,name,englishName,description,outputType,referenceBBox,includes,excludes,evidence,z,artworkTexts}=item??{};
   const label='C'+String(index+1).padStart(2,'0');
-  if(changes?!changes.some(row=>row.id===id&&row.englishName===englishName):id!==label)
+  const expected=changes??selectedRows;
+  if(expected?!expected.some(row=>row.id===id&&row.englishName===englishName):id!==label)
    return invalid((changes?String(id).slice(0,20):label)+' 编号缺失或超出分析范围');
   if(outside(item)||skip.has(englishName)||skip.has(name))return invalid(id+' 超出目标层或属于排除项');
   const issue=instanceIssue(item,{width,height},members,members);
@@ -160,6 +164,8 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,exclud
   const fillError=fillIssue(item,members,members,!!changes||!!target);
   if(fillError)return invalid(id+' '+fillError);
   const full=item.fillBounds||/进度填充|血量填充|血条填充|经验填充|(?:^|-)fill$/.test(name+' '+englishName);
+  if(submittedList&&(item.fill||full)&&!/100%|满条/.test(description))
+   return invalid(id+' 请在五列清单明确按 100% 满条制作填充，保留两端，排除底槽与文字。');
   const suffix=item.fill?'；'+fillSpec(item):full&&!/100%|满条/.test(description)?'；按 100% 满条制作填充，保留两端，排除底槽与文字':'';
   // 同一底板可能出现在多个位置，所有独立文字均留在文字层。
   const labels=new Set();

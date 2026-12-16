@@ -2,30 +2,36 @@
 
 2026-12-16，按[工作流内置与组件识别统一规格](spec.md)及[编辑器原回归范围](../editor-refactor/issues/36-editor-regression.md)核对。自动化用临时工程、回环临时端口、受控订阅及合成回执。实际编辑器统一使用 <http://127.0.0.1:4325/>。实物核对使用隔离副本。新增真实模型及生图调用均为 0。
 
+## 审查后的验收状态
+
+按 `002afe86` 的[双轴审查](review.md)核对，原 89 项通过记录中有 25 项需复核。当前 64/91 项通过，另 25 项待复核、2 项待实物。02、04、05、09 共 4 票维持完成。01、03、06、07、08、10、11、12、13、15、16、17 共 12 票重新打开。14、18 仍缺同一份新版 C16 满条实物，18 另有两项待复核。
+
+下表保留原验证依据，待复核原因及补测场景见各票评论。两轴的编号分别对应 `Standards` 与 `Spec`。同一验收项涉及多个问题时只计一次。Standards S6 涉及重复代码，单独跟踪工程建议。
+
 ## 故事与验收项索引
 
 各行按工单内的原始顺序编号。点击工单可查每一项的勾选状态、测试命令、输入和结果。故事编号可重复出现，共 48 个不同编号、18 张工单、91 项。通过范围限对应证据，真实生成质量另列。
 
 | 工单 | 故事 | 通过项 | 待验项 | 复核依据 |
 | --- | --- | --- | --- | --- |
-| [01 随附工作流检查与恢复](issues/01-workflow-readiness.md) | 1、2、3、4、5、7、8 | 1–5 | — | 空目录、冲突及迁移指纹一致。缺件与解释器恢复见 `bundled-workflows`、`runtime-settings` 和 A。 |
+| [01 随附工作流检查与恢复](issues/01-workflow-readiness.md) | 1、2、3、4、5、7、8 | 1、2、3、5 | 4 | 空目录、冲突及迁移指纹一致。缺件与解释器恢复见 `bundled-workflows`、`runtime-settings` 和 A。 待复核 Standards S3。 |
 | [02 插件兼容与图版改图](issues/02-plugin-image-edits.md) | 6、13、14、15 | 1–5 | — | 兼容与缺项安装并测。`image-version-edits` 核对整图及多选区 ±1、±2 和超限，A 核对原入口。 |
-| [03 单页换风格](issues/03-single-restyle.md) | 9、10、15 | 1–5 | — | B 核对试做、取消和回查。`canvas-restyle` 核对参考、提示词、审核与余额。 |
+| [03 单页换风格](issues/03-single-restyle.md) | 9、10、15 | 1、2、3、4 | 5 | B 核对试做、取消和回查。`canvas-restyle` 核对参考、提示词、审核与余额。 待复核 Spec S6。 |
 | [04 批量换风格](issues/04-batch-restyle.md) | 11、15 | 1–5 | — | B 核对变体、弹窗及独立页。`canvas-batch-restyle`、`current-session` 验证依赖、暂停与未知结果。 |
 | [05 历史风格稿复核](issues/05-historical-restyle.md) | 12、48 | 1–4 | — | B 核对历史文件。`canvas-skill-results` 及设置页归档核对旧清单、审核及恢复。 |
-| [06 画布组件分析](issues/06-canvas-component-analysis.md) | 16、19、20、21、22、27 | 1–5 | — | `image-version-restoration`、`project-dialogue-image` 核对目标、拆分、原文、五列及过期响应。 |
-| [07 聊天识别回接](issues/07-chat-observations.md) | 7、15、17、27 | 1–5 | — | 安装插件与订阅核对同图边界、两处进度实例、修订及重复回接。见四入口专项。 |
-| [08 批量识别与系列去重](issues/08-batch-analysis.md) | 18、19、24、27 | 1–5 | — | `canvas-batch-component-production` 核对系列件数 1、1、0、1、逐图归属与空差异。 |
+| [06 画布组件分析](issues/06-canvas-component-analysis.md) | 16、19、20、21、22、27 | 1、2、3、4 | 5 | `image-version-restoration`、`project-dialogue-image` 核对目标、拆分、原文、五列及过期响应。 待复核 Spec S1。 |
+| [07 聊天识别回接](issues/07-chat-observations.md) | 7、15、17、27 | 1、2、4 | 3、5 | 安装插件与订阅核对同图边界、两处进度实例、修订及重复回接。见四入口专项。 待复核 Standards S2。 |
+| [08 批量识别与系列去重](issues/08-batch-analysis.md) | 18、19、24、27 | 1、2、3 | 4、5 | `canvas-batch-component-production` 核对系列件数 1、1、0、1、逐图归属与空差异。 待复核 Standards S2，Spec S2。 |
 | [09 继承后增量识别](issues/09-incremental-analysis.md) | 19、28、36、37 | 1–5 | — | 增量识别专项核对仅选 C02、手调 C01、删除记录、越界、冲突及新预算。 |
-| [10 满条识别、制作与显示](issues/10-full-progress-fill.md) | 29、30、31、32、42、43 | 1–5 | — | `progress-fill` 及满条还原用例核对 0%、反向 30%、100% 及完整 PNG。战役 C32、C33 单列连线。 |
-| [11 共用组件实例还原](issues/11-shared-instances.md) | 21、23、24、41 | 1–5 | — | 单页及批量各 74 个图片实例，复核六组位置及独立换图。见 F 和工单 11 的两版重开。 |
-| [12 文字样式还原](issues/12-editable-text-styles.md) | 25、26、41 | 1–5 | — | `bw12run/combined.json`、`restoration-details` 核对普通文字、艺术字、图层及手动编辑。 |
-| [13 旧进度条复核](issues/13-review-legacy-bars.md) | 33、34、35、36 | 1–6 | — | D、E 及普通和继承清单的旧条复核用例。人工换图和已审核满条状态用受控样本。 |
+| [10 满条识别、制作与显示](issues/10-full-progress-fill.md) | 29、30、31、32、42、43 | 4、5 | 1、2、3 | `progress-fill` 及满条还原用例核对 0%、反向 30%、100% 及完整 PNG。战役 C32、C33 单列连线。 待复核 Spec S1、S3。 |
+| [11 共用组件实例还原](issues/11-shared-instances.md) | 21、23、24、41 | 2、3、4 | 1、5 | 单页及批量各 74 个图片实例，复核六组位置及独立换图。见 F 和工单 11 的两版重开。 待复核 Spec S3。 |
+| [12 文字样式还原](issues/12-editable-text-styles.md) | 25、26、41 | 3、4 | 1、2、5 | `bw12run/combined.json`、`restoration-details` 核对普通文字、艺术字、图层及手动编辑。 待复核 Standards S2、S5。 |
+| [13 旧进度条复核](issues/13-review-legacy-bars.md) | 33、34、35、36 | 1、4、6 | 2、3、5 | D、E 及普通和继承清单的旧条复核用例。人工换图和已审核满条状态用受控样本。 待复核 Standards S4，Spec S5、S7。 |
 | [14 旧条重制与新稿](issues/14-remake-selected-bars.md) | 35、37、38、42、43 | 1、2、3、5 | 4 | E 核对取消，受控重制验证审核、未知返回与导出。真实 C16 新稿缺合格实物。 |
-| [15 跨版本制作与中断恢复](issues/15-versioned-resume.md) | 7、39、40、47、48 | 1–5 | — | `component-handoff`、`component-alpha-isolation`、`component-auto-sync` 核对并发、授权、异常暂停及恢复。 |
-| [16 开发版同步与验证](issues/16-developer-workflow-sync.md) | 44、45 | 1–5 | — | C 与 `workflow-development` 核对变更、候选、缺件、取消及验证时篡改。 |
-| [17 版本启用、回退与正式版升级](issues/17-workflow-release-switch.md) | 2、46、47、48 | 1–5 | — | C、四入口专项及 `workflow-development` 核对启用、切回、重开和原批准。 |
-| [18 综合回归与实际界面验收](issues/18-workflow-acceptance.md) | 1、2、6、8、41、42、43 | 1、2、3、5、6 | 4 | 见 A–G。战役旧稿、修订与受控满条通过，缺少战役新版满条实物。 |
+| [15 跨版本制作与中断恢复](issues/15-versioned-resume.md) | 7、39、40、47、48 | 2、3、4、5 | 1 | `component-handoff`、`component-alpha-isolation`、`component-auto-sync` 核对并发、授权、异常暂停及恢复。 待复核 Standards S1、S3，Spec S4。 |
+| [16 开发版同步与验证](issues/16-developer-workflow-sync.md) | 44、45 | 1、2、4 | 3、5 | C 与 `workflow-development` 核对变更、候选、缺件、取消及验证时篡改。 待复核 Spec S8。 |
+| [17 版本启用、回退与正式版升级](issues/17-workflow-release-switch.md) | 2、46、47、48 | 1、3、4 | 2、5 | C、四入口专项及 `workflow-development` 核对启用、切回、重开和原批准。 待复核 Standards S1、S3，Spec S4。 |
+| [18 综合回归与实际界面验收](issues/18-workflow-acceptance.md) | 1、2、6、8、41、42、43 | 1、2、6 | 3、4、5 | 见 A–G。战役旧稿、修订与受控满条通过，缺少战役新版满条实物。 待复核 Standards S1、S2、S3，Spec S2、S3、S4、S8。第 4 项另待真实满条实物。 |
 
 ## 实机证据
 

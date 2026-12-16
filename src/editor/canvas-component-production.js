@@ -1,3 +1,4 @@
+import {fillRequirements} from './progress-fill.js';
 import {pendingRecognition} from './canvas-recognition.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
@@ -109,6 +110,18 @@ export function createCanvasComponentProduction(service,observation,overrideDire
   }
  }
  async function workbenchOperation(action,input){
+  if(action==='initialize'){
+   // 原工作流以同一份 visual_spec 驱动制作和逐项视觉审核。
+   for(const {row,observation} of input.scope.members){
+    if(!observation?.fill)continue;
+    const spec=input.specs[row.id]?.visualSpec;
+    if(observation.question)throw unavailable(row.id+' 满条待核对，'+observation.question);
+    for(const [key,value] of Object.entries(fillRequirements(observation))){
+     if(typeof spec?.[key]!=='string'||!spec[key].trim())throw unavailable(row.id+' 满条的视觉规格缺少 '+key);
+     spec[key]+='。'+value;
+    }
+   }
+  }
   const skillDirectory=(await resolveWorkflow(input.scope)).root;
   const python=await service.workflowRuntime.imagePython();
   try{
@@ -182,6 +195,8 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    observation:approval?approval.members.find(item=>item.row.id===row.id).observation:
     list.observations.find(item=>item.componentId===row.id)??null
   }));
+  const pendingFill=members.find(row=>row.observation?.fill&&row.observation.question);
+  if(pendingFill)throw unavailable(pendingFill.id+' 满条待核对，'+pendingFill.observation.question);
   const {projectId,pageId,sourceVersionId,sourceSha256,filePath}=target;
   return {source,members,...(approval?{approval}:{}),target:{projectId,pageId,sourceVersionId,sourceSha256,filePath,
    revisionId:list.id,...(!legacy?{authorityListPath}:{}),listPath:legacy?list.filePath:await frozenListPath(list,authorityListPath),
@@ -235,6 +250,14 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    if(!isDeepStrictEqual(ready.target,target))throw unavailable('制作发起时的源图、清单或修订已变化，请核对后再继续。');
    const authority=await readAuthority(path,undefined,ready.approval??batch);
    if(authority.summary.reserved_calls!==0)throw unavailable('该目录已有调用记录，请恢复原请求或从已有成果入口查看。');
+   for(const [index,member] of ready.members.entries()){
+    const {observation}=member;
+    if(!observation?.fill)continue;
+    const {position,visualSpec}=authority.members[index]??{};
+    if(!isDeepStrictEqual(position?.referenceBBox,observation.referenceBBox)||
+       Object.entries(fillRequirements(observation)).some(([key,value])=>!visualSpec?.[key]?.includes(value)))
+     throw unavailable(member.id+' 满条的原图范围或审核要求与制作规格不符。');
+   }
    if(ready.approval){
     const {approval}=ready;
     if(authority.confirmation.confirmation_id!==approval.id||authority.route!==approval.routingPolicy||

@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {existsSync} from 'node:fs';
 import {copyFile,mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
-import {homedir,tmpdir} from 'node:os';
+import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
@@ -77,6 +76,12 @@ test('单页和整批共用最新锁定参考、冻结范围及唯一原清单',
  assert.equal((await f.call(f.restyle+'/bind',{...bind,manifestPath:other})).status,409);
  const selected=await f.ok(f.restyle+'/select',{referenceId:f.reference.id,operationId:randomUUID(),itemIds:[f.loadingItem.id],finishAtVisuals:true});
  assert.deepEqual(selected.production.selection.itemIds,[f.loadingItem.id]);
+ const claim=await f.ok(f.prefix+'/chat-execution/claim',{kind:'visuals',approvalId:f.reference.id});
+ assert.deepEqual(claim.requests[0].scope.items.map(item=>item.itemId),[f.loadingItem.id]);
+ assert.deepEqual(claim.requests[0].scope.workflow,f.reference.workflow);
+ const receiptBody={requestId:claim.dispatch.requestId,authorization:claim.dispatch.authorization};
+ await f.ok(f.prefix+'/chat-execution/receipt',{...receiptBody,stage:'started'});
+ await f.ok(f.prefix+'/chat-execution/receipt',{...receiptBody,stage:'failed',reason:'已确认未派发'});
  const all=await f.ok(f.restyle+'/select',{referenceId:f.reference.id,operationId:randomUUID(),finishAtVisuals:false});
  assert.deepEqual(all.production.selection.itemIds,[f.baseItem.id,f.popupItem.id,f.loadingItem.id]);
  const reread=await f.ok(f.restyle);
@@ -89,17 +94,24 @@ test('单页和整批共用最新锁定参考、冻结范围及唯一原清单',
  const receipt=JSON.parse(stdout);
  assert.equal(receipt.reference.image.sha256,f.reference.image.sha256);
  assert.equal(receipt.production.manifestPath,f.manifestPath);
+ const {workflow,resources}=await f.ok('/api/canvas/restyle/workflow',{});
+ assert.deepEqual(receipt.workflow,workflow);
+ assert.deepEqual(receipt.resources,resources);
+ assert.deepEqual(receipt.production.workflow,workflow);
+ assert.deepEqual(f.reference.workflow,workflow);
+ for(const name of ['SKILL.md','references/screen-checkpoints.md','scripts/ui_style_job.py'])
+  assert.equal(hash(await readFile(receipt.resources[name])),workflow.files[name]);
 });
 
 
 const run=promisify(execFile);
-const script=join(process.env.CODEX_HOME??join(homedir(),'.codex'),'skills','change-ui-style','scripts','ui_style_job.py');
-const skillMissing=existsSync(script)?false:'需要安装 change-ui-style 原 skill';
 async function prepareSkill(f,{sampleBase=false}={}){
+ const {resources}=await f.ok(f.restyle);
+ const script=resources['scripts/ui_style_job.py'];
  const execute=async(path,...args)=>(await run(process.env.LAYERSCENE_PYTHON||'python',['-B',path,...args],
   {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}})).stdout;
  const command=(...args)=>execute(script,...args);
- const verify=(...args)=>execute(script.replace('ui_style_job.py','verify_ui_output.py'),...args);
+ const verify=(...args)=>execute(resources['scripts/verify_ui_output.py'],...args);
  const sourceDir=join(f.root,'制作源图'),manifestPath=join(f.root,'真实原清单.json');
  await mkdir(sourceDir);
  if(sampleBase)await copyFile(f.reference.source.path,join(sourceDir,'sample.png'));
@@ -118,7 +130,7 @@ async function prepareSkill(f,{sampleBase=false}={}){
  return {manifestPath,command,sourceDir,verify,paint};
 }
 
-test('先核对未知原调用，复核具体缺陷后使用原额度返修，保留审美待决',{skip:skillMissing},async t=>{
+test('先核对未知原调用，复核具体缺陷后使用原额度返修，保留审美待决',async t=>{
  const f=await fixture(t),skill=await prepareSkill(f),referenceId=f.reference.id;
  const bound=await f.ok(f.restyle+'/bind',{referenceId,manifestPath:skill.manifestPath});
  const selectionId=bound.production.selection.id;
@@ -136,6 +148,17 @@ test('先核对未知原调用，复核具体缺陷后使用原额度返修，�
  assert.equal(recovered.recovery.call.id,callId);
  assert.equal(recovered.recovery.status,'submitted');
  assert.equal(recovered.production.used,1);
+ const blocked=await f.call(f.prefix+'/chat-execution/claim',{kind:'visuals',approvalId:referenceId});
+ assert.equal(blocked.status,409);
+ assert.match(blocked.value.error,/核对原调用/);
+ assert.deepEqual((await f.ok(f.prefix+'/chat-execution')).requests,[]);
+ const ui=await openEditorPage({origin:`${f.origin}/batch-workbench?batchId=${f.batch.id}#batch-restyle-${f.loadingItem.id}`,
+  modules:['canvas-component-observation','batch-workbench-list-review','batch-workbench-host','batch-workbench-style','batch-workbench-component-assets','batch-workbench-resume','batch-workbench-restyle','batch-workbench']});
+ t.after(()=>ui.dispose());
+ const pendingPage=await ui.waitFor(()=>ui.$('#batch-restyle-'+f.loadingItem.id));
+ assert.ok(pendingPage.querySelectorAll('p').some(row=>row.textContent.includes(callId)));
+ assert.ok(pendingPage.querySelectorAll('button').some(button=>button.textContent==='核对原调用'));
+ assert.ok(ui.$('#batch-restyle').querySelectorAll('p').some(row=>row.textContent.includes(f.reference.workflow.version)));
  const firstPng=await f.artifact(join(f.root,'首次原返回.png'),solidPng(31,18));
  await f.ok(f.restyle+'/recover',{runId:referenceId,callId,resultPath:firstPng.path});
  await skill.command('review',skill.manifestPath,'--call-id',callId,'--defect','loading-label','--outcome','no_improvement','--note','将加载文字写成了载入。');
@@ -186,7 +209,7 @@ async function qualify(f,skill,item,stem,plan,selectionId,bytes,originalDispatch
  return {itemId:item.id,callId,sha256:output.sha256,expectedAdoptionId:null,output,components};
 }
 
-test('原工程确认正式稿的单页返修，原工作台仅在新限额内编辑原候选',{skip:skillMissing},async t=>{
+test('原工程确认正式稿的单页返修，原工作台仅在新限额内编辑原候选',async t=>{
  const f=await fixture(t),skill=await prepareSkill(f),referenceId=f.reference.id;
  await skill.command('configure',skill.manifestPath,'--stem','loading','--semantic-changed-region','2,2,14,10');
  const bound=await f.ok(f.restyle+'/bind',{referenceId,manifestPath:skill.manifestPath});
@@ -283,7 +306,7 @@ test('原工程确认正式稿的单页返修，原工作台仅在新限额内�
  assert.equal((await f.ok(f.restyle)).production.rows.find(row=>row.source.itemId===f.baseItem.id).activeCall,other.callId);
 });
 
-test('工作台核对正式图与同名组件，并沿同一采用稿进入组件分析',{skip:skillMissing},async t=>{
+test('工作台核对正式图与同名组件，并沿同一采用稿进入组件分析',async t=>{
  const f=await fixture(t),skill=await prepareSkill(f),referenceId=f.reference.id;
  await skill.command('configure',skill.manifestPath,'--stem','office','--semantic-changed-region','2,2,14,10');
  const bound=await f.ok(f.restyle+'/bind',{referenceId,manifestPath:skill.manifestPath});
@@ -412,7 +435,7 @@ test('工作台核对正式图与同名组件，并沿同一采用稿进入组�
  assert.equal(pageUI.$(`#batch-restyle-${f.baseItem.id}`).open,true);
 });
 
-test('已锁定样图只按明确确认原样进入实际底图，余图额度保留',{skip:skillMissing},async t=>{
+test('已锁定样图只按明确确认原样进入实际底图，余图额度保留',async t=>{
  const f=await fixture(t),skill=await prepareSkill(f,{sampleBase:true}),referenceId=f.reference.id;
  const bound=await f.ok(f.restyle+'/bind',{referenceId,manifestPath:skill.manifestPath});
  const row=bound.production.rows.find(row=>row.sampleBase);

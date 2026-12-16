@@ -53,18 +53,29 @@ test('聊天整批换风格按原范围列出来源，重复字节只登记一�
  const base=solidPng(33,21);
  await f.member('设置',base);
  await f.member('同图副本',base);
+ const variant=await f.member('设置已开启',solidPng(36,21),{base_stem:'设置'});
+ variant.kind='same_family_variant';
  await f.member('状态/确认',solidPng(35,21),{base_stem:'设置'});
  await f.member('活动',solidPng(34,23));
  await f.save();
  const before=await readFile(f.manifestPath);
  const args={action:'start',manifestPath:f.manifestPath,instructions:'整批换成墨绿铜边风格，只交付 PNG',canvasUrl:f.canvas.href};
- const result=await f.plugin(args);
+ const {workflow,resources}=await f.plugin({action:'workflow'},'layerscene_single_restyle');
+ await assert.rejects(f.plugin({...args,workflowFingerprint:'0'.repeat(64)}),/工作流已变化/);
+ const result=await f.plugin({...args,workflowFingerprint:workflow.fingerprint});
+ assert.deepEqual(result.workflow,workflow);
+ assert.deepEqual(result.resources,resources);
+ const synced=await f.plugin({action:'sync',batchId:result.batchId});
+ assert.deepEqual(synced.workflow,workflow);
+ assert.deepEqual(synced.workItems.map(item=>[item.requestId,item.kind,item.family]),result.workItems.map(item=>[item.requestId,item.kind,item.family]));
+ assert.equal(result.workItems[1].kind,'same_family_variant');
+ assert.equal(result.workItems[2].kind,'modal_panel');
  assert.equal(result.delivery,'file');
  assert.equal(result.projectId,null);
  assert.deepEqual(result.scope,{directory:f.sourceDir,recursive:true});
- assert.deepEqual(result.workItems.map(item=>item.stem),['设置','状态/确认','活动']);
+ assert.deepEqual(result.workItems.map(item=>item.stem),['设置','设置已开启','状态/确认','活动']);
  assert.deepEqual(result.items.map(item=>[item.stem,item.workStem,item.waitingFor]),[
-  ['设置','设置',[]],['同图副本','设置',[]],['状态/确认','状态/确认',['设置']],['活动','活动',[]],
+  ['设置','设置',[]],['同图副本','设置',[]],['设置已开启','设置已开启',['设置']],['状态/确认','状态/确认',['设置']],['活动','活动',[]],
  ]);
  assert.deepEqual(result.budget,{page_limit:1,batch_limit:3,authorization:'受控验收额度'});
  assert.deepEqual(await readFile(f.manifestPath),before);
@@ -115,6 +126,10 @@ test('递归文件交付在总览打开原候选和正式 PNG，失败只影响�
  const start=await f.plugin({action:'start',manifestPath:f.manifestPath,instructions:'只交付文件',canvasUrl:f.canvas.href});
  const view=await openEditorPage({origin:start.url});t.after(()=>view.dispose());
  const rows=()=>[...view.$('#canvas-restyle-batch-items').children];
+ await view.waitFor(()=>rows().length===3);
+ assert.ok(view.$('#canvas-restyle-batch-scope').textContent.includes(start.workflow.version),view.$('#canvas-restyle-batch-scope').textContent);
+ assert.ok(view.$('#canvas-restyle-batch-scope').textContent.includes(f.manifest.style_ref.path));
+ assert.ok(rows()[1].querySelectorAll('p').some(node=>/弹窗.*底图.*首页/.test(node.textContent)));
  assert.match(rows()[1].querySelector('p').textContent,/等待底图.*首页/);
  const baseBytes=solidPng(44,31),modalBytes=solidPng(52,41),badBytes=solidPng(39,22);
  const baseReturned=await returned(f,base,baseBytes);

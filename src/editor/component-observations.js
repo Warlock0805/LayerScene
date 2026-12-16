@@ -1,3 +1,4 @@
+import {fillIssue} from './progress-fill.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectError } from './project-service.js';
@@ -28,8 +29,8 @@ export function validPlacementDetails({referenceBBox,repeatBoxes,fillBounds},sou
  return fillBounds===undefined||validBox(fillBounds,source)&&!repeatBoxes?.length&&
   referenceBBox.every((v,i)=>i<2?v>=fillBounds[i]:v<=fillBounds[i]);
 }
-export function placementDetails({repeatBoxes,fillBounds}={}){
- return {...(repeatBoxes?{repeatBoxes}:{}),...(fillBounds?{fillBounds}:{})};
+export function placementDetails({repeatBoxes,fillBounds,fill,progress}={}){
+ return {...(fill?{fill}:{}),...(progress?{progress}:{}),...(repeatBoxes?{repeatBoxes}:{}),...(fillBounds?{fillBounds}:{})};
 }
 
 export function validateObservations(input,draft,source){
@@ -46,6 +47,8 @@ export function validateObservations(input,draft,source){
   if(value.sourceReferenceId!==source?.id||value.sourceSha256!==source?.sha256)throw new ProjectError('观察来源须匹配当前整体视觉依据及摘要');
   if(!validBox(value.referenceBBox,source))throw new ProjectError('观察框须使用源图范围内的原始像素坐标');
   if(!validPlacementDetails(value,source))throw new ProjectError('共用实例或完整进度条的范围无效');
+  const issue=fillIssue(value,draft.rows,input.observations);
+  if(issue)throw new ProjectError(row.id+' '+issue);
   if(!observed(value))return null;
   return {componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],...placementDetails(value),...observationDetails(value,draft.rows,row.id),includes:value.includes,excludes:value.excludes,evidence:value.evidence,observationMethod:value.observationMethod,status:'observed',version:draft.version,pageId:draft.basis?.pageId,inputDigest:draft.basis?.inputDigest,row:rowValue(row),rowDigest:rowDigest(row)};
  }).filter(Boolean);

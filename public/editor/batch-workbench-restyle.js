@@ -147,7 +147,7 @@ export function createBatchRestylePanel({request,element,onAdopt}){
    finish=labelInput(box,'在整图采用后交付',{type:'checkbox'});
    finish.checked=run.selection.finishAtVisuals;
    box.append(button('安排已确认的整批余图',()=>selectRun(run,undefined,finish.checked)));
-   if(run.schedulingIssue)box.append(element('p',run.schedulingIssue,'batch-warning'));
+   if(run.schedulingIssue&&run.schedulingIssue!==state.workflowIssue)box.append(element('p',run.schedulingIssue,'batch-warning'));
   }
   const alerts=element('ul');
   alerts.hidden=true;
@@ -207,6 +207,8 @@ export function createBatchRestylePanel({request,element,onAdopt}){
   panel.replaceChildren(element('h2','整图制作与采用'),status);
   const {reference,production,history,execution,nextAfterAdoptionId}=state;
   if(reference?.remaining.items.length){
+   if(state.workflowIssue)panel.append(element('p',state.workflowIssue,'batch-warning'));
+   else if(state.workflow)panel.append(element('p',`换风格工作流 ${state.workflow.version} · ${state.workflow.fingerprint.slice(0,12)}`));
    panel.append(element('p',`锁定样图 · ${reference.source.name} · ${reference.image.sha256.slice(0,12)}`));
    if(execution){
     panel.append(element('p',executionLabel(execution)));
@@ -214,9 +216,9 @@ export function createBatchRestylePanel({request,element,onAdopt}){
    }
    const scheduled=state.selection?.projectId;
    const alreadyIssued=execution&&(!scheduled||execution.selectionId===state.selection.id);
-   if(nativeWorkbenchAvailable()&&!alreadyIssued&&(!production||scheduled)&&reference.remaining.limit>0)panel.append(button('接续已确认余图',
+   if(!state.workflowIssue&&nativeWorkbenchAvailable()&&!alreadyIssued&&(!production||scheduled)&&reference.remaining.limit>0)panel.append(button('接续已确认余图',
     ()=>continueInCurrentChat({batchId:batch.id,kind:'visuals',approvalId:reference.id})));
-   if(nativeWorkbenchAvailable()&&nextAfterAdoptionId&&execution?.afterAdoptionId!==nextAfterAdoptionId)
+   if(!state.workflowIssue&&nativeWorkbenchAvailable()&&nextAfterAdoptionId&&execution?.afterAdoptionId!==nextAfterAdoptionId)
     panel.append(button('继续已确认范围内的变体',()=>continueAfter(nextAfterAdoptionId)));
    if(production)renderRun(panel,production,true);
    else bindForm(panel,reference,'current');

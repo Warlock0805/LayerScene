@@ -141,6 +141,16 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     const failure=await verified.get(adopted.sha256);
     status=failure?'invalid':'adopted';
     reason=failure??reason;
+    if(list.inheritance?.barReview?.keys.includes(row.englishName)){
+     const link=list.inheritance.items.find(item=>item.key===row.englishName);
+     const matches=a=>a.sha256===adopted.sha256&&a.artifactId===adopted.artifactId&&a.componentId===row.id;
+     const approved=list.approvals.some(a=>a.intent==='reuse'&&a.batchId===adopted.batchId&&a.assets?.some(matches));
+     const reviewedSource=origin.some(o=>o.batchId===adopted.batchId&&o.listEntryId===adopted.listEntryId&&
+      o.artifacts.some(a=>a.kind==='qualified'&&a.id===adopted.artifactId&&a.sha256===adopted.sha256&&a.decision?.verdict!=='reject'));
+     if(!approved||!reviewedSource||link.referenceAsset?.sha256===adopted.sha256){
+      status='invalid';reason='满条需核对新规格的审核和复用范围，旧短条仅供参考。';
+     }
+    }
    }
    return {id:row.id,name:row.name,status,reason,adopted,history,origin};
   }));
@@ -382,10 +392,12 @@ export function createProjectComponentRestoration(service,observations,reuse,com
      restorationMember:{...updated.restorationMember,instance:layer.restorationMember.instance},inheritedComponent:updated.inheritedComponent});
     continue;
    }
-   const delta=[...(metadata?.adjustment??[0,0,0,0])];
-   if(metadata?.referenceBBox&&updated.canvasPlacement.referenceBBox){
+   const review=plan.list.inheritance.barReview;
+   const delta=review||!metadata?.adjustment?[0,0,0,0]:[...metadata.adjustment];
+   const original=review?metadata?.previousBarBox:metadata?.referenceBBox;
+   if(original&&updated.canvasPlacement.referenceBBox){
     const placed=box=>observedPlacement(box,sourceToCanvas(design,source),{integerSize:true,source,canvas:design});
-    const before=placed(metadata.referenceBBox);
+    const before=placed(original);
     for(const [index,key] of ['x','y','width','height'].entries())delta[index]+=updated[key]-before[key];
    }
    const merged={...layer,versionId:updated.versionId,componentId:updated.componentId,canvasPlacement:updated.canvasPlacement,

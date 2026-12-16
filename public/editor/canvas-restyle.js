@@ -1,6 +1,6 @@
 import {visualPageState,visualVersionNumber,isVisualCandidateRemoved} from './page-state.js';
 
-const canvasRestyleStatusLabels={pending:'准备中',prompt_ready:'提示词就绪',generating:'等待原调用结果',submitted:'等待原调用结果',returned:'候选待审',
+const canvasRestyleStatusLabels={cancelled:'已取消',pending:'准备中',prompt_ready:'提示词就绪',generating:'等待原调用结果',submitted:'等待原调用结果',returned:'候选待审',
   reviewed:'候选已审查',components_pending:'等待组件记录或正式晋级',accepted:'正式视觉稿',needs_repair:'需返修',blocked:'受阻',
   failed:'原调用失败',unrecoverable:'原调用结果待核对',historical:'历史候选',needs_review:'需核对证据',rejected:'已驳回'};
 
@@ -35,7 +35,8 @@ export function initCanvasRestyleCandidates({root,api,getTarget,acceptProject,on
   const batches=new Set();
   const summaries=requests.flatMap(request=>{
    const title=`${request.stem} · ${canvasRestyleStatusLabels[request.status]??request.status}`;
-   const summary=element('p',request.reason?`${title} · ${request.reason}`:title);
+   const summary=element('p',[title,request.reason,request.workflow?.version,
+    request.budget&&`本页剩余 ${request.budget.remaining} 次`].filter(Boolean).join(' · '));
    if(!request.batchId||batches.has(request.batchId))return [summary];
    batches.add(request.batchId);
    const button=element('button','查看原换风格批次');button.type='button';button.id=`canvas-restyle-batch-link-${request.batchId}`;

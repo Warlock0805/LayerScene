@@ -443,6 +443,8 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
     const value=await api(path+'/legacy-request');
     report.textContent='';
     report.append(editElement('p',null,'原请求 '+value.requestId+' · '+value.stem+(value.version?' · 需求版 '+value.version:'')));
+    if(value.workflow)report.append(editElement('p',null,'工作流 '+value.workflow.version+' · '+value.workflow.fingerprint));
+    if(value.budget)report.append(editElement('p',null,'本页已用 '+value.budget.used+' / '+value.budget.limit+' 次 · 剩余 '+value.budget.remaining+' 次'));
     if(value.callId)report.append(editElement('p',null,'原调用 '+value.callId));
     if(value.reason)report.append(editElement('p',null,value.reason));
     if(value.instructions)report.append(editElement('p',null,'修改要求 · '+value.instructions));

@@ -42,6 +42,7 @@ import {pendingComponentResult} from './pending-component-result.js';
 import {createComponentBatchScheduling} from './component-batch-scheduling.js';
 import {createDirectionReplacement} from './direction-replacement.js';
 import {hostImageCapacity,imageOccupancy,releaseImageOccupancy} from './host-image-capacity.js';
+import {createWorkflowDevelopment} from './workflow-development.js';
 import { inspectCanvasPlugin } from './plugin-compatibility.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
@@ -106,7 +107,7 @@ import { approvedStyleBase, stylePageForApproval } from './batch-visual-style.js
 import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
-export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,visualStyleSkillDirectory,componentProductionSkillDirectory } = {}) {
+export function createEditorServer({ root, workflowDevelopment, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,visualStyleSkillDirectory,componentProductionSkillDirectory } = {}) {
   const canvasFilePreviews=createCanvasFilePreviews(service);
   const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews,{
     readArchive:(...args)=>layeredImageVersions.readAttachedVisual(...args),
@@ -200,6 +201,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const pageCloseout=createPageCloseout(service,{assertExpectedBinding:(...args)=>checkExpectedBinding(...args)});
   const componentRuntime=componentOptions.runtime??createWorkflowRuntime({inspectCanvasPlugin,runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
   service.workflowRuntime=componentRuntime;
+  const development=workflowDevelopment&&createWorkflowDevelopment(componentRuntime,workflowDevelopment);
   async function runtimeReport(report,projectId){
     if(!report.capabilities)return report;
     const capabilities=structuredClone(report.capabilities);
@@ -223,7 +225,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         }
       }
     }catch{/* 旧工程或损坏的诊断不影响本地依赖。 */}
-    return {...report,capabilities};
+    return {...report,capabilities,...development&&{development:await development.report()}};
   }
 
   const generation=createComponentGeneration(service,{...componentOptions,runtime:componentRuntime});
@@ -1600,6 +1602,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname==='/api/client-connection'&&req.method==='GET')return send(200,await clientConnection.check());
       if(url.pathname==='/api/client-connection/program'&&req.method==='POST')return send(200,await clientConnection.select(body.executable));
+      if(development&&url.pathname==='/api/image-runtime/workflows'&&req.method==='POST'){
+        try{return send(200,await development.handle(body));}
+        catch(error){throw new ProjectError(error.message,error.status??409);}
+      }
       if(url.pathname==='/api/canvas/plugin-compatibility'&&req.method==='GET')return send(200,await inspectCanvasPlugin());
       if(url.pathname==='/api/image-runtime'&&req.method==='GET')return send(200,await runtimeReport(await componentRuntime.settingsStatus(),url.searchParams.get('projectId')));
       if(url.pathname==='/api/image-runtime/prepare'&&req.method==='POST'){try{return send(200,await runtimeReport(await componentRuntime.prepareSettings(),url.searchParams.get('projectId')));}catch(error){throw new ProjectError(error.message,error.status??503);}}

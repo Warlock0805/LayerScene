@@ -1,3 +1,5 @@
+import {installPlugin} from '../../test-support/installed-canvas-plugin.js';
+import {inspectCanvasPlugin} from '../../src/editor/plugin-compatibility.js';
 import {openCanvas} from '../../plugins/layerscene/canvas-open.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -254,6 +256,38 @@ test('同一受控图片核对新识别规则与原请求，验证结论绑定�
  assert.equal(invalid.status,'failed');
  assert.match(invalid.message,/component-identification/);
  assert.equal(invalid.evidence,undefined);
+});
+
+test('更多与换风格候选按安装工具逐项核对单页返修及批量指纹，旧试做仍可查看',async t=>{
+ const runtime=createWorkflowRuntime({runProcess:probe,inspectCanvasPlugin});
+ const fixture=await setup(t,{runtime}),{home,origin,call,report}=fixture;
+ const prior=process.env.CODEX_HOME;
+ process.env.CODEX_HOME=home;
+ t.after(()=>{if(prior===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=prior;});
+ const dir=await installPlugin({root:home,origin});
+ const sourcePath=join(home,'试做.png'),promptPath=join(home,'试做.md');
+ await writeFile(sourcePath,solidPng(33,21));await writeFile(promptPath,'积木风格');
+ const {requestId}=await call('/api/canvas/restyle/start',{stem:'试做',sourcePath,promptPath,instructions:'积木风格',operationId:randomUUID()});
+ await fixture.install(style);
+ const {name,id}=await sync(fixture,style);
+ const verify=()=>call(development,{action:'validate',name,id});
+ const before=await report();
+ for(const key of ['singleRestyle','batchRestyle'])assert.equal(before.capabilities.find(item=>item.id===key)?.status,'ready');
+ const single=join(dir,'canvas-restyle.mjs'),batch=join(dir,'canvas-batch-restyle.mjs');
+ const original=await readFile(single,'utf8');
+ await writeFile(single,original.replace("'begin',",'').replace('retryOf:{','obsoleteRetry:{').replace('operationId:{','obsoleteOperation:{'));
+ await writeFile(batch,(await readFile(batch,'utf8')).replace('workflowFingerprint:{','obsoleteFingerprint:{'));
+ const after=await report();
+ const check=key=>after.capabilities.find(item=>item.id===key);
+ assert.equal(check('singleRestyle').status,'blocked');
+ assert.match(check('singleRestyle').message,/begin.*retryOf.*operationId/);
+ assert.match(check('batchRestyle').message,/workflowFingerprint/);
+ const failed=await verify();
+ assert.equal(failed.status,'failed');
+ assert.match(failed.message,/retryOf/);
+ await writeFile(single,original);
+ assert.match((await verify()).message,/workflowFingerprint/);
+ assert.equal((await call('/api/canvas/restyle/sync',{requestId})).status,'prompt_ready');
 });
 
 test('换风格候选用自身规则组装试做，并按原指纹重开切换前的请求',async t=>{

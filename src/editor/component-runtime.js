@@ -21,7 +21,7 @@ const bundledReleases={
     "version": "open-canvas-2026-12-16",
     "source": "叠境插件随附入口",
     "folder": "plugins/layerscene/skills/open-canvas",
-    "fingerprint": "1e80c5fa26151f5b9180a0381a16d43dacde128ba89e1d6e46460b0d85df3def"
+    "fingerprint": "e8feabb245e09b2e00a0f4f0d542047ef656fadf8a60cb3f69b1ea9414e77f17"
   }
 };
 const managed=fileURLToPath(new URL('../../.runtime/component-runtime/',import.meta.url));
@@ -237,6 +237,7 @@ export function createWorkflowRuntime(options={}) {
    status:plugin?.[id]?.status??'unknown',message:plugin?.[id]?.message??'未取得插件工具清单，请在原聊天核对已加载的工具和参数。'});
   return [
    pluginTool('imageEdit','插件图版改图'),pluginTool('observation','插件组件观察'),
+   pluginTool('singleRestyle','插件单页换风格'),pluginTool('batchRestyle','插件批量换风格'),
    {id:'analysis',label:'订阅直连分析',status:'unknown',message:'请从「更多 → ChatGPT 订阅」核对账号和模型。'},
    {id:'imageGeneration',label:'宿主生图',status:'unknown',message:'请从「更多 → Codex 连接设置」核对连接，再在原聊天核对图片工具。'},
    {id:'delegation',label:'独立委派',status:'unknown',message:'请在原聊天核对图片级委派和独立透明执行能力。'}
@@ -278,5 +279,5 @@ export function createWorkflowRuntime(options={}) {
   return {...result,operation:{...operation}};
  }
  const withDevelopment=resolveDevelopment=>createWorkflowRuntime({...options,resolveDevelopment});
- return {withDevelopment,check,trustedWorkflowFiles,requireBundledWorkflow,requireReady,requireWorkflow,requireWorkflowVersion:requested=>{const release=catalog.find(r=>r.version===requested);return requireWorkflow(release?{version:release.version,fingerprint:release.fingerprint}:{version:requested});},prepare,imagePython,imageDecoderStatus,prepareImageDecoder,settingsStatus,prepareSettings,selectPython};
+ return {withDevelopment,check,inspectCanvasPlugin,trustedWorkflowFiles,requireBundledWorkflow,requireReady,requireWorkflow,requireWorkflowVersion:requested=>{const release=catalog.find(r=>r.version===requested);return requireWorkflow(release?{version:release.version,fingerprint:release.fingerprint}:{version:requested});},prepare,imagePython,imageDecoderStatus,prepareImageDecoder,settingsStatus,prepareSettings,selectPython};
 }

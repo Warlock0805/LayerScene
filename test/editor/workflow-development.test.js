@@ -256,6 +256,39 @@ test('同一受控图片核对新识别规则与原请求，验证结论绑定�
  assert.equal(invalid.evidence,undefined);
 });
 
+test('换风格候选用自身规则组装试做，并按原指纹重开切换前的请求',async t=>{
+ const fixture=await setup(t);
+ await fixture.install(style,'references/prompt-templates.md');
+ const candidate=await sync(fixture,style);
+ const {status,message,evidence}=await fixture.call(development,{action:'validate',name:style,id:candidate.id});
+ assert.equal(status,'passed',message);
+ assert.equal(evidence.restyle?.current.fingerprint,candidate.fingerprint);
+ assert.equal(evidence.restyle.history.version,'change-ui-style-2026-12-16');
+ assert.notEqual(evidence.restyle.history.request,evidence.restyle.current.request);
+});
+
+test('开发版使用已验证的独立副本，随附文档缺失不阻止恢复，副本缺失须暂停',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-release-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const release=await createWorkflowRuntime({runProcess:probe}).requireBundledWorkflow(component);
+ await cp(release.root,root,{recursive:true});
+ const runtime=createWorkflowRuntime({runProcess:probe,currentVersion:release.version,releases:[{...release,root}]});
+ const fixture=await setup(t,{runtime});
+ await fixture.install(component);
+ const {fingerprint,id}=await sync(fixture,component);
+ const input={name:component,fingerprint,id};
+ assert.equal((await fixture.call(development,{...input,action:'validate'})).status,'passed');
+ await fixture.call(development,{...input,action:'activate'});
+ const active=async()=>(await fixture.report()).workflows.find(item=>item.name===component);
+ await rename(join(root,'SKILL.md'),join(root,'SKILL.offline'));
+ assert.equal((await active()).fingerprint,fingerprint);
+ const folder=join(fixture.directory,'releases');
+ const index=JSON.parse(await readFile(join(folder,component+'.json'),'utf8'));
+ const independent=join(folder,index.history.find(r=>r.fingerprint===fingerprint).id,'SKILL.md');
+ await rename(independent,independent+'.offline');
+ assert.equal((await active()).ready,false);
+});
+
 test('候选目录与只读来源重叠时拒绝写入',async t=>{
  const fixture=await setup(t,{overlap:true});
  await fixture.install(style);

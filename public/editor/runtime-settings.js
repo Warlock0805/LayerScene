@@ -48,7 +48,9 @@ export function initRuntimeSettings({root,api,getProjectId=()=>null,onBack=()=>{
   const details=evidence?[
    '文件、引用与脚本已核对（'+evidence.fileCount+' 个文件）','Python '+evidence.python,'Pillow '+evidence.pillow,
    '随附插件 '+evidence.plugin+' 工具与字段兼容','识别请求 '+evidence.analysis.version+' · '+evidence.analysis.request,
-   '历史恢复 '+evidence.history.version+' · '+evidence.history.request,
+   '组件历史恢复 '+evidence.history.version+' · '+evidence.history.request,
+   ...(evidence.restyle?['换风格试做 '+evidence.restyle.current.version+' · '+evidence.restyle.current.request,
+    '换风格历史恢复 '+evidence.restyle.history.version+' · '+evidence.restyle.history.request]:[]),
    '原制作任务 '+evidence.production.original,'新制作预检 '+evidence.production.current,evidence.verifiedAt
   ]:[];
   checks.append(el('p',[state[candidate.status],candidate.version,'SHA-256 '+candidate.fingerprint,'候选变化 '+candidate.changes.join('、'),

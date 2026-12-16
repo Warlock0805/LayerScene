@@ -117,11 +117,8 @@ export function createWorkflowRuntime(options={}) {
   const release=catalog.find(r=>r.version===(expected?.version??currentVersion)&&(!expected||r.fingerprint===expected.fingerprint));
   if(!release)throw new Error(`原组件任务所需工作流 ${expected?.version??currentVersion} / ${expected?.fingerprint??'未知指纹'} 未随工具提供，请保全原成果并恢复对应版本的 LayerScene`);
   const skillRoot=release.root;
-  let manifest;try{manifest=JSON.parse(await readFile(join(skillRoot,'manifest.json'),'utf8'));}
-  catch(error){throw new Error(`工作流 ${release.version} 的 manifest.json ${error.code==='ENOENT'?'缺失':'不可读取'}，请恢复该版本的随附组件资源；已有 PNG 和原审核记录可继续查看`);}
-  if(manifest.schema!=='layerscene-component-workflow-v1'||manifest.version!==release.version||manifest.dependencies?.pillow!=='10.3.0')throw new Error(`工作流 ${release.version} 的随附清单不兼容，请恢复对应 LayerScene 版本；已有 PNG 和原审核记录可继续查看`);
+  const manifest=await componentManifest(release);
   const listed=Object.keys(manifest.files).sort();
-  if(digest(JSON.stringify(Object.fromEntries(listed.map(path=>[path,manifest.files[path]]))))!==release.fingerprint)throw new Error('随附组件工作流不属于已验证发布版本，请恢复对应 LayerScene 版本');
   const paths=['SKILL.md',...(await readdir(join(skillRoot,'scripts'))).filter(p=>p.endsWith('.py')).map(p=>'scripts/'+p),...(await readdir(join(skillRoot,'references'))).filter(p=>p.endsWith('.md')).map(p=>'references/'+p)].sort();
   if(JSON.stringify(paths)!==JSON.stringify(listed)){
    const missing=listed.find(path=>!paths.includes(path));
@@ -129,6 +126,23 @@ export function createWorkflowRuntime(options={}) {
   }
   for(const path of paths)if(digest(await readFile(join(skillRoot,path)))!==manifest.files[path])throw new Error(`随附组件工作流指纹不符：${path}，请恢复对应 LayerScene 版本`);
   return {version:manifest.version,fingerprint:release.fingerprint,root:skillRoot,skillFile:join(skillRoot,'SKILL.md'),files:manifest.files};
+ }
+ async function componentManifest(release){
+  const skillRoot=release.root;
+  let manifest;try{manifest=JSON.parse(await readFile(join(skillRoot,'manifest.json'),'utf8'));}
+  catch(error){throw new Error(`工作流 ${release.version} 的 manifest.json ${error.code==='ENOENT'?'缺失':'不可读取'}，请恢复该版本的随附组件资源；已有 PNG 和原审核记录可继续查看`);}
+  if(manifest.schema!=='layerscene-component-workflow-v1'||manifest.version!==release.version||manifest.dependencies?.pillow!=='10.3.0')throw new Error(`工作流 ${release.version} 的随附清单不兼容，请恢复对应 LayerScene 版本；已有 PNG 和原审核记录可继续查看`);
+  const listed=Object.keys(manifest.files).sort();
+  if(digest(JSON.stringify(Object.fromEntries(listed.map(path=>[path,manifest.files[path]]))))!==release.fingerprint)throw new Error('随附组件工作流不属于已验证发布版本，请恢复对应 LayerScene 版本');
+  return manifest;
+ }
+ async function trustedWorkflowFiles(name){
+  if(name==='black-white-pair-ui-assets')return (await componentManifest(catalog.find(r=>r.version===canvasWorkflowVersion))).files;
+  const {version,fingerprint}=bundledReleases[name];
+  const manifest=JSON.parse(await readFile(new URL('./bundled-workflows.json',import.meta.url),'utf8'));
+  const files=manifest[name]?.files;
+  if(!files||digest(JSON.stringify(files))!==fingerprint)throw new Error(version+' 清单指纹不符');
+  return files;
  }
  async function requireBundledWorkflow(name,expected) {
   try{
@@ -142,9 +156,7 @@ export function createWorkflowRuntime(options={}) {
    const release=Object.hasOwn(bundledReleases,name)&&bundledReleases[name];
    if(!release||expected&&(release.version!==expected.version||release.fingerprint!==expected.fingerprint))throw new Error('无法核对原工作流版本和指纹 '+(expected?.version??name));
    const {version,fingerprint}=release;
-   const manifest=JSON.parse(await readFile(new URL('./bundled-workflows.json',import.meta.url),'utf8'));
-   const files=manifest[name]?.files;
-   if(!files||digest(JSON.stringify(files))!==fingerprint)throw new Error(version+' 清单指纹不符');
+   const files=await trustedWorkflowFiles(name);
    const root=fileURLToPath(new URL('../../'+release.folder+'/',import.meta.url));
    if(name==='change-ui-style'){
     for(const path of await readdir(join(root,'scripts'))){
@@ -266,5 +278,5 @@ export function createWorkflowRuntime(options={}) {
   return {...result,operation:{...operation}};
  }
  const withDevelopment=resolveDevelopment=>createWorkflowRuntime({...options,resolveDevelopment});
- return {withDevelopment,check,requireBundledWorkflow,requireReady,requireWorkflow,requireWorkflowVersion:requested=>{const release=catalog.find(r=>r.version===requested);return requireWorkflow(release?{version:release.version,fingerprint:release.fingerprint}:{version:requested});},prepare,imagePython,imageDecoderStatus,prepareImageDecoder,settingsStatus,prepareSettings,selectPython};
+ return {withDevelopment,check,trustedWorkflowFiles,requireBundledWorkflow,requireReady,requireWorkflow,requireWorkflowVersion:requested=>{const release=catalog.find(r=>r.version===requested);return requireWorkflow(release?{version:release.version,fingerprint:release.fingerprint}:{version:requested});},prepare,imagePython,imageDecoderStatus,prepareImageDecoder,settingsStatus,prepareSettings,selectPython};
 }

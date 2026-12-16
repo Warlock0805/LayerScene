@@ -139,6 +139,7 @@ export function createCanvasBatchRestyles(service,restyles,importBatches){
       ...(projectId?{projectId,pageId:row.pageId,sourceVersionId:row.sourceVersionId}:{})},{loaded:job,batchId,styleEvidence});
      row.requestId=start.requestId;
      row.sourceVersionId=start.sourceVersionId;
+     if(start.designSize)row.designSize=start.designSize;
     }
     response=sync?await restyles.sync({requestId:row.requestId},{loaded:job,batch:true}):{status:original?.status??'historical'};
    }catch(error){
@@ -156,7 +157,7 @@ export function createCanvasBatchRestyles(service,restyles,importBatches){
    }));
    results.set(row.stem,{requestId:row.requestId??null,requirementVersion:row.version,status,reason:reason??original?.blocked_reason??null,waitingFor,family,kind,
     baseStem:original?.base_stem??null,dependencies:original?dependencies(original).map(dep=>jobItems.get(dep)?.stem??dep):[],
-    calls,files,candidates,pageId:row.pageId??null,sourceVersionId:row.sourceVersionId??null,association:row.association??null});
+    calls,files,candidates,designSize:row.designSize,pageId:row.pageId??null,sourceVersionId:row.sourceVersionId??null,association:row.association??null});
   }
   if(projectId){
    try{projectStatus=await service.readCanvasProject(projectId);}
@@ -171,8 +172,8 @@ export function createCanvasBatchRestyles(service,restyles,importBatches){
     ...(row.error?{status:'needs_review',reason:row.error,waitingFor:[],calls:[],files:null,candidates:[]}:{}),
     pageName:page?.name??null,pageAvailable:!!page,selectedCandidateId};
   });
-  const workItems=items.filter(row=>row.stem===row.workStem&&row.requestId).map(({stem,requestId,requirementVersion,sourcePath,status,dependencies,waitingFor,family,kind,baseStem})=>
-   ({stem,requestId,requirementVersion,sourcePath,status,dependencies,waitingFor,family,kind,baseStem}));
+  const workItems=items.filter(row=>row.stem===row.workStem&&row.requestId).map(({stem,requestId,requirementVersion,sourcePath,status,dependencies,waitingFor,family,kind,baseStem,designSize})=>
+   ({stem,requestId,requirementVersion,sourcePath,status,dependencies,waitingFor,family,kind,baseStem,designSize}));
   const aliases=new Set(rows.filter(row=>row.workStem&&row.workStem!==row.stem).map(row=>key(row.stem)));
   const duplicateCalls=job.calls.filter(call=>typeof call.item_id==='string'&&aliases.has(key(call.item_id))).map(call=>({stem:call.item_id,id:call.id,status:call.status}));
   return {batchId,manifestPath,delivery:record.delivery,projectId,scope,styleReferencePath,outputDirectory:record.outputDirectory,items,workItems,

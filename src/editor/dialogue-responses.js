@@ -213,8 +213,8 @@ export async function requestDialogueAnalysis(fetchImpl, authorization, task, {p
  }
  const contentType=response.headers.get('content-type');
  const kind=task.kind??'text-analysis';
- const imageSource=task.imageSource;
- const singleFrozenImage=kind===imageAnalysisKind&&images.length===1&&
+ const imageSource=task.imageSource??(task.kind==='canvas-component-analysis'?{id:task.input.canvas.sourceVersionId,sha256:task.input.canvas.sourceSha256}:null);
+ const singleFrozenImage=(kind===imageAnalysisKind||kind==='canvas-component-analysis')&&images.length===1&&
   typeof imageSource?.id==='string'&&imageSource.id.length>0&&/^[a-f0-9]{64}$/.test(imageSource.sha256??'');
  const withoutMediaType=response.status===200&&!response.headers.has('content-type')&&
   (!images.length&&(kind==='text-analysis'||hasFrozenSuiteRequest(task,details?.suite))||

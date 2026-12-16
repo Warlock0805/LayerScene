@@ -94,7 +94,7 @@ export async function purgeResource(s,id,input){
    if(kind==='page'&&!p.deletedPages.some(r=>r.page.id===resourceId))p.deletedPages.push(prior.deletedPages.find(r=>r.page.id===resourceId));
    record.state='removing';throw error;
   }
-  const history=s.history.entries.get(id);if(history)for(const key of ['past','future'])history[key]=history[key].filter(snapshot=>kind==='reference'?!snapshot.referencePlanning?.references.some(r=>r.id===resourceId):kind==='version'?!snapshot.versions.some(v=>v.id===resourceId):![...snapshot.pages,...(snapshot.deletedPages??[]).map(r=>r.page)].some(page=>page.id===resourceId));
+  s.history.forgetPurged(id,kind,[resourceId]);
   return structuredClone(p);
  }catch(error){throw s.editError('永久删除尚未完成：'+error.message+'。文件和条目可能已部分清理，请按原范围重试。',500);}
 }

@@ -39,7 +39,8 @@ export function createCanvasBatchExports(service,openDirectory,componentBatches)
    throw service.editError('未找到本次批量交付。',404);
   return {...manifest,directory};
  }
- async function start(id,{operationId,pageIds,revision,batchKind='images'}){
+ async function start(id,{operationId,pageIds,revision,batchKind='images',includeOriginals=false}){
+  if(typeof includeOriginals!=='boolean')throw service.editError('请选择是否附带高清原始素材。');
   if(!validId(operationId)||!Array.isArray(pageIds)||!pageIds.length||pageIds.length>500||!pageIds.every(validId)||
      new Set(pageIds).size!==pageIds.length||!Number.isSafeInteger(revision))throw service.editError('请勾选本次要导出的实际界面。');
   for(const batch of pending.values())if(batch.projectId===id&&batch.expiresAt<=Date.now())await discard(batch);
@@ -62,7 +63,7 @@ export function createCanvasBatchExports(service,openDirectory,componentBatches)
   await service.save(id,undefined,revision);
   assertPages(service.current(id),pages);
   const exportId=randomUUID();
-  pending.set(exportId,{exportId,projectId:id,operationId,revision,pages,expiresAt:Date.now()+lifetime});
+  pending.set(exportId,{exportId,projectId:id,operationId,revision,pages,includeOriginals,expiresAt:Date.now()+lifetime});
   return {exportId,revision};
  }
  async function advance(id,action,input){
@@ -120,7 +121,7 @@ export function createCanvasBatchExports(service,openDirectory,componentBatches)
    }
    if(page.delivery)return page.delivery;
    if(batch.active?.pageId!==pageId)throw failure('请先核对该界面的导出快照。',409,[page]);
-   const {files,quality}=await buildPageExportFiles(service,id,batch.active,{png:input.png,fonts:input.fonts});
+   const {files,quality}=await buildPageExportFiles(service,id,batch.active,{png:input.png,fonts:input.fonts,includeOriginals:batch.includeOriginals});
    if(!batch.temp){
     const root=exportRoot(service,id);
     await mkdir(root,{recursive:true});

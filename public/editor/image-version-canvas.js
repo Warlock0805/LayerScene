@@ -369,7 +369,9 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   const size=imageVersionElement('p','image-version-dimensions');
   const showSize=()=>{
    const width=node.preview.width??image.naturalWidth,height=node.preview.height??image.naturalHeight;
-   size.textContent=width&&height?width+' × '+height+' 像素':'尺寸待核对';
+   const design=graph.designSize,label=node.kind==='layered'?'保存尺寸':'原图尺寸';
+   const source=width&&height?label+' '+width+' × '+height+' 像素':'尺寸待核对';
+   size.textContent=design?'设计尺寸 '+design.width+' × '+design.height+' 像素\n'+source:source;
   };
   function showPicture(){
    showSize();image.hidden=false;available.hidden=true;pictureActions.hidden=false;
@@ -642,7 +644,9 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   }
   if(!save){moveCard(current.nodeId,current.start);return;}
   suppressClick.add(current.nodeId);
-  const saved=saveLayout(current.nodeId,{position:positions.get(current.nodeId)});
+  const position=positions.get(current.nodeId);
+  if(position.x===current.start.x&&position.y===current.start.y)return;
+  const saved=saveLayout(current.nodeId,{position});
   draw(true);
   return saved;
  }
@@ -922,6 +926,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
  }
 
  return {render,refresh,select,locateVersion,captureViewport,restoreViewport,
+  whenLayoutSaved:()=>layoutWrite,
   resumeDetail(){
    const load=resumeDetailImage;
    resumeDetailImage=null;

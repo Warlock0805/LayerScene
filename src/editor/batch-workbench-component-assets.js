@@ -19,6 +19,7 @@ const frozenList=scope=>header+scope.members.map(({row},index)=>
 const listPath=request=>join(request.inputDirectory,'component-list.md');
 const evidence=request=>`叠境批次工作台组件制作确认 ${request.approvalId} SHA-256 ${sha(JSON.stringify(request.scope))}`;
 const skillArguments={
+ 'defer-infrastructure':['component_id','phase','attempt_id','kind','observed_error'],
  advance:['retry_check'],resume:['circuit_reset_reason'],
  accept:['component_id','phase','attempt_id','result_json_path','expected_result_fingerprint','expected_image_sha256','forwarded'],
  commit:['component_id','phase','attempt_id','review_note'],
@@ -116,6 +117,7 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
    !samePath(authority.listPath,listPath(request))||authority.listSha256!==sha(frozenList(scope))||scope.listVersion!==authority.listVersion||
    confirmation.confirmation_id!==scope.id||confirmation.evidence_ref!==evidence(request)||
    confirmation.entries.length!==1||authority.route!==scope.routingPolicy||summary.call_limit!==scope.callLimit||
+   (summary.infrastructure_failure_limit??null)!==(scope.stopConditions?.includes('five-consecutive-infrastructure-failures')?5:null)||
    !isDeepStrictEqual(summary.phase_call_limits,scope.phaseCallLimits)||members.length!==scope.members.length||
    members.some(({row,position},index)=>Object.entries(columns).some(([field,column])=>
     row[column]!== (field==='id'?skillId(index):scope.members[index].row[field]))||
@@ -244,6 +246,9 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
     status='failed';
     reason=recorded.findLast(review=>review.verdict==='reject')?.note??reason??artifacts.findLast(asset=>asset.kind==='rejected')?.reason;
    }
+   if(latest&&authority?.summary.blocked?.some(item=>item.state==='blocked_infrastructure'&&item.attempt_id===latest.attemptId)){
+    status='unverified';reason='基础设施异常，已暂跳过该组件，保留原调用待核对。';
+   }
    if(pending)status='pending-review';
    if(adopted)status='adopted';
    if(entry.status!=='confirmed'){status='unverified';reason=entry.reason;}
@@ -263,6 +268,7 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
    componentDeliveryComplete:['reuse','production'].includes(approval?.intent)?approval.componentIds.every(id=>adopted.some(member=>member.id===id)):
     members.length>0&&adopted.length===members.length,
    originalCalls:authority?{reserved:authority.summary.reserved_calls,actual:authority.summary.actual_calls,
+    consecutiveInfrastructureFailures:authority.summary.consecutive_infrastructure_failures,
     limit:authority.summary.call_limit,nextAction:authority.summary.next_action,stopReason:firstFailure?'first-failure':authority.summary.stop_reason}:null};
  }
 

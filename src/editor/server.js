@@ -1,13 +1,13 @@
 import {createBatchReadiness} from './batch-readiness.js';
 import {createClientConnection} from './client-connection.js';
 import {createSubscription} from './subscription.js';
-import {createProjectDialogue} from './project-dialogue.js';
+import {createProjectDialogue,dialogueContext} from './project-dialogue.js';
 import {analysisStage,assertProductionDispatch,earlierAnalysisWait,linkedProduction,productionControl,productionControlActions,productionNotClaimed,productionRecords,productionRestartRequired,rememberProductionExecution,saveTaskControl,taskControlFor,taskControlInput,withWorkflowAdmission} from './workflow-task-control.js';
 import {saveDialogueHistoryNote} from './project-dialogue-history.js';
 import {dialogueProductionArchive, dialogueProductionReview, freezeDialogueProduction, readDialogueProduction, recordDialogueProduction, validateDialogueProduction} from './dialogue-production.js';
 import {batchRepairCommand,productionIntentKind} from '../../public/editor/dialogue-production.js';
 import {callbackPath,openSubscriptionBrowser} from './subscription-provider.js';
-import {placePageSource,uploadPageSourceLayer} from './page-source-layer.js';
+import {placePageSource,switchPageOriginal,uploadPageSourceLayer} from './page-source-layer.js';
 import { saveReferenceUsage } from './scoped-references.js';
 import { openLocalFolder, openSystemDirectory, retainLocalBackup } from './local-folders.js';
 import { advanceAssemblyBatch } from './scene-assembly.js';
@@ -73,6 +73,7 @@ import {createBatchWorkbench} from './batch-workbench.js';
 import {createBatchWorkbenchExecution} from './batch-workbench-execution.js';
 import {createProjectCanvasReuse} from './project-canvas-reuse.js';
 import {createProjectBatchAttachments} from './project-batch-attachments.js';
+import {createComponentInheritance} from './component-inheritance.js';
 import {createProjectComponentRestoration} from './project-component-restoration.js';
 import {createProjectRestorationReview} from './project-restoration-review.js';
 import {createProjectDelivery} from './project-delivery.js';
@@ -157,6 +158,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   });
   const projectComponentRestoration=createProjectComponentRestoration(service,canvasComponents,projectCanvasReuse,workbenchComponentAssets,
     {production:canvasComponentProduction,attachments:projectBatchAttachments,layeredImageVersions});
+  const inheritance=createComponentInheritance(service,canvasComponents,canvasComponentProduction,projectComponentRestoration,layeredImageVersions,workbenchComponentAssets);
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
     service.globalStyles=createGlobalStyles(service,join(dataLocation.privateDirectory,'.global-styles'));
@@ -215,7 +217,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
     setImmediate(()=>{void generation.wakeQueue((record,evidence)=>componentBridge.continueCoordination(record.requestId,{record,evidence,mode:'production'}),
       {match:task=>task.projectId===id&&match(task),verifyClaim:record=>verifyProductionConnection(record,'component')}).catch(()=>{});});
   }
-  const projectDialogue=createProjectDialogue({service,planning,subscription,fetchImpl:subscriptionOptions.fetchImpl,beginMutation,
+  const projectDialogue=createProjectDialogue({service,planning,canvasComponents,subscription,fetchImpl:subscriptionOptions.fetchImpl,beginMutation,
     onAnalysisSettled(id){
       wakeComponentQueue(id,task=>task.scheduling?.queueReason===earlierAnalysisWait||!!task.request?.execution?.claimWait);
     },
@@ -1440,6 +1442,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/image-version-layered.js']='image-version-layered.js';
       staticFiles['/layer-layout-review.js']='layer-layout-review.js';
       staticFiles['/layer-organization.js']='layer-organization.js';
+      staticFiles['/component-inheritance.js']='component-inheritance.js';
       staticFiles['/canvas-component-observation.js']='canvas-component-observation.js';
       staticFiles['/canvas-skill-results.js']='canvas-skill-results.js';
       staticFiles['/canvas-component-batches.js']='canvas-component-batches.js';
@@ -1775,7 +1778,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,bytes,mime);
         }
       }
-      const workbenchProduction=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/production(?:\/(dispatch|claim|initialize|advance|sync|resume|accept|commit|reject|review))?$/);
+      const workbenchProduction=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/production(?:\/(dispatch|claim|initialize|advance|sync|resume|defer-infrastructure|accept|commit|reject|review))?$/);
       if(workbenchProduction){
         const [,id,action]=workbenchProduction;
         if(!action&&req.method==='GET')return send(200,await workbenchComponentAssets.read(id,Object.fromEntries(url.searchParams)));
@@ -1902,6 +1905,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,context);
       }
       if(url.pathname==='/api/canvas/project-reuse'&&req.method==='GET')return send(200,await projectCanvasReuse.list(Object.fromEntries(url.searchParams)));
+      const inheritAction=url.pathname.match(/^\/api\/canvas\/component-inheritance\/(choices|preview|apply)$/);
+      if(inheritAction&&req.method==='POST')return send(200,await inheritance[inheritAction[1]](body));
       const componentRestoration=url.pathname.match(/^\/api\/canvas\/component-restoration\/(state|image|generate|generate-node|select)$/);
       if(componentRestoration){
         const [,action]=componentRestoration;
@@ -1922,7 +1927,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/canvas/skill-results/link'&&req.method==='POST')return send(200,await canvasSkillResults.link(body));
       if(url.pathname==='/api/canvas/materials-directory'&&req.method==='POST')return send(200,await rememberCanvasMaterialsDirectory(service,body));
       if(url.pathname==='/api/canvas/preview'&&req.method==='POST')return send(200,await canvasFilePreviews.create(body));
-      const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview|save-position|revise-boundaries|confirm|download|reuse-choices)$/);
+      const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview|save-position|revise-boundaries|change-members|confirm|download|reuse-choices|recognize)$/);
       const componentBatches=url.pathname.match(/^\/api\/canvas\/component-batches\/(state|prepare|start|sync)$/);
       if(componentBatches&&req.method==='GET'&&componentBatches[1]==='state')
         return send(200,await canvasComponentBatches.state(Object.fromEntries(url.searchParams)));
@@ -1953,8 +1958,17 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         }
         if(req.method==='GET'&&action==='reuse-choices')return send(200,await projectCanvasReuse.choices(input));
         if(req.method==='POST'&&action==='save-position')return send(200,await canvasComponents.savePosition(body));
+        if(req.method==='POST'&&action==='recognize'){
+          const {projectId,pageId,operationId,model,analysisAccountId,reasoningEffort,canvas}=body;
+          const {pageDigest}=dialogueContext(service,service.current(projectId),pageId);
+          const {task}=await projectDialogue.submit(projectId,{operationId,pageId,expectedPageDigest:pageDigest,
+            kind:'canvas-component-analysis',canvas,model,analysisAccountId,reasoningEffort,
+            text:canvas?.changes?'仅重新识别当前图版的新增和变化组件':'识别当前图版的组件和文字'});
+          return send(202,{id:task.id,status:task.status});
+        }
+        if(req.method==='POST'&&action==='change-members')return send(200,await canvasComponents.changeMembers(body,canvasComponentProduction.validateList));
         if(req.method==='POST'&&action==='revise-boundaries')return send(200,await canvasComponents.reviseBoundaries(body,canvasComponentProduction.validateList));
-        if(req.method==='POST'&&action==='confirm')return send(200,await canvasComponents.confirm(body,projectCanvasReuse.reserve));
+        if(req.method==='POST'&&action==='confirm')return send(200,await canvasComponents.confirm(body,projectCanvasReuse.reserve,canvasComponentProduction.state));
         if(req.method==='POST'&&['prepare','publish','preview'].includes(action))return send(200,await canvasComponents[action](body));
       }
       const canvasPreview=url.pathname.match(/^\/api\/canvas\/preview\/([^/]+)(?:\/(image|list))?$/);
@@ -2029,6 +2043,11 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const [,projectId,pageId]=imageVersionLayoutRoute;
         return send(200,await saveImageVersionLayout(service,projectId,pageId,body));
       }
+      const originalSwitchRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/switch-original$/);
+      if(originalSwitchRoute&&req.method==='POST'){
+        const [,projectId,pageId]=originalSwitchRoute;
+        return send(200,await switchPageOriginal(service,planning,projectId,pageId,body));
+      }
       const nodeDeletionRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/delete-node$/);
       if(nodeDeletionRoute&&['GET','POST'].includes(req.method)){
         const [,projectId,pageId]=nodeDeletionRoute,remove=req.method==='POST';
@@ -2080,7 +2099,8 @@ export function createEditorServer({ root, service = new ProjectService(root), c
             const record=await canvasRestyles.candidateEvidence(ref,action==='legacy-reference');
             return action==='legacy-reference'?send(200,record.bytes,record.mime):send(200,record);
           }
-          if(action==='layers')return send(200,await layeredImageVersions.layers(ref,{history:url.searchParams.get('history')==='1'}));
+          if(action==='layers')return send(200,await layeredImageVersions.layers(ref,{
+            history:url.searchParams.get('history')==='1',design:url.searchParams.get('design')==='1'}));
           if(action==='component-list')return send(200,await layeredImageVersions.componentList(ref),'text/markdown; charset=utf-8');
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail'),'image/png');
         }

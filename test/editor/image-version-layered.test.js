@@ -44,6 +44,52 @@ async function layeredFixture(t){
 const textLayer=content=>({id:randomUUID(),type:'text',name:'标题',role:'ordinary',content,x:2,y:3,width:75,height:30,rotation:0,
  style:{fontFamily:'sans-serif',fontSize:12,textAlign:'center',fontWeight:400,lineHeight:1.2,color:'#ffffff'}});
 
+test('横屏设计尺寸贯穿原图、高清候选、节点保存和单页导出，原图像素独立保留',async t=>{
+ const {ok,call,base,root}=await layeredFixture(t);
+ const designSize={width:1280,height:720};
+ const {id:pageId}=(await ok(base+'/pages',{operationId:randomUUID(),name:'战役',...designSize})).pages.at(-1);
+ const original=solidPng(575,1024),result=solidPng(1672,941,84);
+ const {referenceId}=await ok(base+'/references',{pageId,name:'战役.png',role:'structure',canvasAction:'replace',png:original.toString('base64')});
+ const prefix=base+'/pages/'+pageId,route=prefix+'/image-version-canvas';
+ const version=id=>route+'/nodes/'+id+'/versions/'+id;
+ const {layout,assets}=await ok(version(referenceId)+'/layers');
+ const dimensions=({width,height})=>({width,height});
+ assert.deepEqual(dimensions(layout),designSize);
+ assert.deepEqual(dimensions(assets[0]),{width:575,height:1024});
+ assert.deepEqual(await ok(assets[0].url),original);
+ const expected=[(1280-575*720/1024)/2,0,575*720/1024,720];
+ const frame=({x,y,width,height})=>[x,y,width,height];
+ assert.deepEqual(frame(layout.layers[0]),expected);
+ const project=await ok(base),snapshot=await ok(base+'/prepare-export',{pageId,revision:project.revision});
+ assert.deepEqual(dimensions(snapshot.layout),designSize);
+ assert.deepEqual(frame(snapshot.layout.layers[0]),expected);
+ const requestId=randomUUID(),attemptId=randomUUID(),edits=prefix+'/image-edits';
+ const target={nodeId:referenceId,versionId:referenceId},preview=await ok(edits+'/preview?'+new URLSearchParams(target));
+ const request=await ok(edits,{...target,requestId,sha256:preview.sha256,instructions:'横版战役',callLimit:1});
+ assert.deepEqual(request.designSize,designSize);
+ assert.deepEqual(dimensions(request.input),{width:575,height:1024});
+ const resultPath=join(root,'横版.png');
+ await writeFile(resultPath,result);
+ await ok(edits+'/'+requestId+'/begin',{attemptId});
+ const {attempts}=await ok(edits+'/'+requestId+'/sync',{attemptId,status:'completed',resultPath});
+ const id=attempts[0].result.nodeId,high=await ok(version(id)+'/layers?history=1');
+ assert.deepEqual(dimensions(high.layout),designSize);
+ assert.deepEqual(frame(high.layout.layers[0]),[0,0,1280,720]);
+ assert.equal(high.layout.layers[0].imageFit,'cover');
+ assert.deepEqual(await ok(high.assets[0].url),result);
+ const {node}=await ok(version(id)+'/branch',{operationId:randomUUID(),layers:high.layout.layers,designSize});
+ await ok(base+'/open',{});
+ const saved=route+'/nodes/'+node.id+'/versions/'+node.versionId;
+ assert.deepEqual(dimensions((await ok(saved+'/layers')).layout),designSize);
+ const revision=(await ok(base)).revision;
+ await ok(base+'/resize-page',{pageId,width:640,height:360,expectedRevision:revision});
+ const stale=await call(saved+'/save',{operationId:randomUUID(),layers:high.layout.layers,designSize});
+ assert.equal(stale.status,409);
+ assert.deepEqual(dimensions((await ok(saved+'/layers?history=1')).layout),{width:640,height:360});
+ assert.deepEqual(dimensions((await ok(saved+'/layers')).layout),designSize);
+ assert.deepEqual(await ok(base+'/references/'+referenceId),original);
+});
+
 test('节点图层多选编组、文字效果和解组随保存，工程分层保持独立',async t=>{
  const {base,origin,path,route,source,ok}=await layeredFixture(t);
  const before=(await ok(base)).pages[0].instances;

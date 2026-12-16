@@ -3,6 +3,8 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {ProjectError} from './project-service.js';
 
+// 本机时钟可能落后于签发方。仅对签发和生效时间允许短暂偏差，过期判断独立。
+const futureClockSkewSeconds = 30;
 const issuer = 'https://auth.openai.com';
 const resource = 'https://api.openai.com/v1';
 const tokenEndpoint = issuer + '/api/accounts/oauth/token';
@@ -48,8 +50,12 @@ export function authorizationRequest({origin,hostId,account}) {
  return {url:url.href,state,nonce,verifier,redirectUri,account};
 }
 
-function identityFailure() {
- return subscriptionError('subscription-identity-unverified','无法验证此次 ChatGPT 账号身份。请重新发起授权。',422);
+function identityServiceFailure(stage,response) {
+ return subscriptionError('subscription-service-unavailable',`无法读取 ChatGPT ${stage}（HTTP ${response.status}），请检查网络和代理后重新授权。`,503);
+}
+
+function identityFailure(reason='身份凭据的格式或签名无效') {
+ return subscriptionError('subscription-identity-unverified',`无法验证此次 ChatGPT 账号身份。${reason}。请重新发起授权。`,422);
 }
 
 export function createSubscriptionProvider(fetchImpl) {
@@ -75,9 +81,9 @@ export function createSubscriptionProvider(fetchImpl) {
  async function configuration() {
   if (discovery) return discovery;
   const response = await request(issuer+'/.well-known/openid-configuration');
-  if (!response.ok) throw identityFailure();
+  if (!response.ok) throw identityServiceFailure('登录配置',response);
   const data = await json(response);
-  if (data?.issuer!==issuer) throw identityFailure();
+  if (data?.issuer!==issuer) throw identityFailure('登录配置的签发方不匹配');
   return discovery = {jwks:authEndpoint(data.jwks_uri),revocation:data.revocation_endpoint};
  }
  async function token(fields) {
@@ -105,9 +111,9 @@ export function createSubscriptionProvider(fetchImpl) {
   const config = await configuration();
   const loadKeys = async()=>{
    const response = await request(config.jwks);
-   if (!response.ok) throw identityFailure();
+   if (!response.ok) throw identityServiceFailure('验签公钥',response);
    const data = await json(response);
-   if (!Array.isArray(data?.keys)) throw identityFailure();
+   if (!Array.isArray(data?.keys)) throw identityFailure('验签公钥格式无效');
    jwks = {keys:data.keys,until:now+5*60*1000};
   };
   const matchingKey = ()=>jwks.keys.filter(k=>k?.kid===header.kid && k.kty==='RSA' && (!k.alg || k.alg==='RS256') && (!k.use || k.use==='sig'));
@@ -121,10 +127,15 @@ export function createSubscriptionProvider(fetchImpl) {
   } catch {throw identityFailure();}
   const seconds = now/1000, audience = [].concat(claims?.aud ?? []);
   if (claims?.iss!==issuer || !audience.includes(clientId) || (audience.length>1 && claims.azp!==clientId) ||
-      (claims.azp!==undefined && claims.azp!==clientId) || typeof claims.sub!=='string' || !claims.sub.trim() ||
-      !Number.isFinite(claims.exp) || claims.exp<=seconds-5 || !Number.isFinite(claims.iat) || claims.iat>seconds+5 ||
-      (claims.nbf!==undefined && (!Number.isFinite(claims.nbf) || claims.nbf>seconds+5)) ||
-      (nonce!==undefined && claims.nonce!==nonce)) throw identityFailure();
+      (claims.azp!==undefined && claims.azp!==clientId) || typeof claims.sub!=='string' || !claims.sub.trim())
+   throw identityFailure('身份凭据与签发方或应用不匹配');
+  if (nonce!==undefined && claims.nonce!==nonce) throw identityFailure('身份凭据与本次授权不匹配');
+  if (!Number.isFinite(claims.exp) || !Number.isFinite(claims.iat) || claims.exp<=claims.iat ||
+      (claims.nbf!==undefined && (!Number.isFinite(claims.nbf) || claims.nbf>=claims.exp)))
+   throw identityFailure('身份凭据的有效时间无效');
+  if (claims.exp<=seconds-5) throw identityFailure('身份凭据已过期，请检查系统时间');
+  if (claims.iat>seconds+futureClockSkewSeconds || claims.nbf>seconds+futureClockSkewSeconds)
+   throw identityFailure('身份凭据的签发或生效时间超前，请检查系统时间');
   return {issuer,subject:claims.sub,email:typeof claims.email==='string'?claims.email:null};
  }
  return {

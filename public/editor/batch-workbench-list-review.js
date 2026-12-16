@@ -196,7 +196,7 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
   if(approved.intent==='reuse')confirmed.append(summary('复用已审核 PNG',`${approved.assets.length} 件`),
    summary('交付阶段',approved.endAt==='layout'?'组件齐备后进入还原':'组件 PNG'));
   if(approved.intent==='production')confirmed.append(summary('停止条件',
-   '选定成员完成、额度用完、调用结果待核对'+(approved.attemptPolicy==='stop-on-first-failure'?'，或首次制作失败':'，或原 skill 暂停')),
+   '选定成员完成、额度用完、'+(approved.stopConditions?.includes('five-consecutive-infrastructure-failures')?'连续 5 次基础设施异常':'调用结果待核对')+(approved.attemptPolicy==='stop-on-first-failure'?'，或首次内容审核失败':'，或原 skill 暂停')),
    summary('交付阶段',approved.endAt==='layout'?'组件齐备后进入还原':'组件 PNG'));
   else if(!approved.intent)confirmed.append(summary('原确认依据',approved.evidence));
   root.append(confirmed);
@@ -209,9 +209,9 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
   const limit=field('本次制作调用上限','call-limit',details,{type:'number'});
   limit.min='1';limit.step='1';
   const attempts=field('制作停止条件','attempt-policy',details,{tag:'select',value:'stop-on-first-failure',
-   options:[['stop-on-first-failure','首次失败即停止'],['within-approved-retries','额度内按原 skill 处理失败']]});
+   options:[['stop-on-first-failure','首次内容审核失败即停止'],['within-approved-retries','额度内按原 skill 处理失败']]});
   const perMember=make('p','member-limits','muted');
-  details.append(perMember,element('p','选定成员完成、额度用完或调用结果待核对时停止。','muted'));
+  details.append(perMember,element('p','选定成员完成、额度用完或连续 5 次基础设施异常时停止。前 4 次暂跳过异常组件，收到图片后重新计数。','muted'));
   const members=()=>choices.filter(row=>row.checkbox.checked).map(row=>row.id);
   const canReuse=ids=>ids.length>0&&ids.every(id=>reusableIds?.has(id));
   const approve=newButton('确认所选清单范围','approve',()=>{

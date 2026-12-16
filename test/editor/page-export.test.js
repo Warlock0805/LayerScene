@@ -7,6 +7,7 @@ import { mkdtemp, rm, readFile, writeFile, readdir, mkdir, rename, rmdir } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import {pngSize} from '../../src/editor/png.js';
 import { ProjectService } from '../../src/editor/project-service.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import { createReferencePlanning } from '../../src/editor/reference-planning.js';
@@ -24,6 +25,42 @@ async function fixture(t){
  await service.addText(p.id,{name:'价格',content:'120'});
  return {service,p,png};
 }
+
+test('同一素材的多种设计尺寸分别导出，高清原件可选且冻结版本保持原样',async t=>{
+ const {service,p,png}=await fixture(t);
+ const page=service.current(p.id).pages[0],[image,text]=page.instances;
+ const {versionId,componentId}=image;
+ await service.transform(p.id,image.id,{x:4,y:5,width:40,height:24,rotation:90});
+ for(const [operationId,width] of [['place-a',80],['place-b',40]]){
+  await service.placeImportedVersion(p.id,{pageId:page.id,versionId,componentId,operationId});
+  await service.transform(p.id,service.current(p.id).pages[0].instances.at(-1).id,{x:1,y:2,width,height:24});
+ }
+ for(const includeOriginals of [false,true]){
+  const snapshot=await service.preparePageExport(p.id,{pageId:page.id,revision:service.current(p.id).revision});
+  const input={exportId:snapshot.id,png:png.toString('base64'),fonts:[{instanceId:text.id,fontFamily:'sans-serif',available:true}],
+   ...(includeOriginals?{includeOriginals}:{})};
+  const result=await service.finishPageExport(p.id,input);
+  const file=async path=>(await service.exportFile(p.id,result.id,path)).bytes;
+  const {layers}=JSON.parse(await file('layout.json')),manifest=JSON.parse(await file('manifest.json'));
+  assert.equal(layers[0].rotation,90);
+  assert.deepEqual(layers.filter(l=>l.type==='image').map(l=>l.width),[40,80,40]);
+  assert.equal(layers[0].asset,layers[3].asset);
+  assert.notEqual(layers[0].asset,layers[2].asset);
+  assert.equal(manifest.assets.length,2);
+  for(const layer of layers.filter(l=>l.type==='image')){
+   const bytes=await file(layer.asset);
+   assert.deepEqual(pngSize(bytes),{width:layer.width,height:layer.height});
+   const meta=manifest.assets.find(asset=>asset.path===layer.asset);
+   assert.equal(meta.sha256,createHash('sha256').update(bytes).digest('hex'));
+   assert.deepEqual([meta.width,meta.height],[layer.width,layer.height]);
+  }
+  const originals=result.files.filter(path=>path.startsWith('originals/'));
+  assert.equal(originals.length,includeOriginals?1:0);
+  if(includeOriginals)assert.deepEqual(await file(originals[0]),png);
+  assert.deepEqual(await service.asset(p.id,versionId),png);
+  await assert.rejects(service.finishPageExport(p.id,{...input,includeOriginals:!includeOriginals}),/选项/);
+ }
+});
 
 test('重新采用历史分析后，导出当前采用清单的组件、普通文字与缺件范围',async t=>{
  const {service,p,png}=await fixture(t),planning=createReferencePlanning(service),creation=createContinuousCreation(service,planning),page=service.current(p.id).pages[0];
@@ -93,7 +130,7 @@ test('永久停止的历史批次保留详情，当前完整装配与原底图�
  const reopened=new ProjectService(service.root,{reuseAdapter:f.adapter});await reopened.open(id);const cold=await reopened.preparePageExport(id,{pageId,revision:reopened.current(id).revision});assert.equal(cold.quality.status,'unreviewed');assert.deepEqual(cold.quality.currentBatchIds,[batch.id]);assert.equal(cold.quality.assembly.find(b=>b.batchId===old.id).status,'partial');assert.deepEqual(cold.quality.unreviewed,snapshot.quality.unreviewed);assert.deepEqual(cold.assets.map(a=>a.sha256),snapshot.assets.map(a=>a.sha256));assert.deepEqual(reopened.current(id).executionStops,before.executionStops);
 });
 
-test('当前页导出冻结原图与完整布局，交付原字节并保留艺术字、文字与版本归属',async t=>{
+test('当前页导出冻结原图与完整布局，交付设计尺寸并保留艺术字、文字与版本归属',async t=>{
  const {service,p,png}=await fixture(t),current=service.current(p.id),page=current.pages[0],image=page.instances[0];
  await service.transform(p.id,image.id,{x:12,y:18,width:80,height:48,rotation:15});
  await service.layers(p.id,{action:'group',ids:page.instances.map(n=>n.id)});
@@ -104,12 +141,13 @@ test('当前页导出冻结原图与完整布局，交付原字节并保留艺�
  assert.equal(prepared.layout.layers[1].content,'120');assert.equal(prepared.layout.layers[1].style.fontFamily,'sans-serif');
  assert.equal(prepared.layout.groups.length,1);assert.equal(prepared.quality.status,'unreviewed');
  const result=await service.finishPageExport(p.id,{exportId:prepared.id,png:png.toString('base64'),fonts:[{instanceId:page.instances[1].id,fontFamily:'sans-serif',available:true}]});
- const original=await service.exportFile(p.id,result.id,`assets/${image.versionId}.png`);
- assert.deepEqual(original.bytes,png);
+ const design=await service.exportFile(p.id,result.id,`assets/${image.versionId}.png`);
+ assert.deepEqual(pngSize(design.bytes),{width:80,height:48});
+ assert.deepEqual(await service.asset(p.id,image.versionId),png);
  const layout=JSON.parse((await service.exportFile(p.id,result.id,'layout.json')).bytes);
  assert.equal(layout.pageDigest,prepared.layout.pageDigest);
  const manifest=JSON.parse((await service.exportFile(p.id,result.id,'manifest.json')).bytes);
- assert.equal(manifest.files.find(f=>f.path===`assets/${image.versionId}.png`).sha256,createHash('sha256').update(png).digest('hex'));
+ assert.equal(manifest.files.find(f=>f.path===`assets/${image.versionId}.png`).sha256,createHash('sha256').update(design.bytes).digest('hex'));
  assert.equal(service.current(p.id).revision,prepared.revision);
 });
 
@@ -248,7 +286,7 @@ test('新快照导出成功后重开面板不会恢复先前的迟到失败',asy
  assert.notEqual(attempts[0],attempts[1]);
  await page.click('#export-back');
  await page.click('#export-button');
- assert.match(page.$('#export-generate').textContent,/导出原始组件/);
+ assert.match(page.$('#export-generate').textContent,/导出设计尺寸组件/);
 });
 
 test('HTTP导出入口校验凭据，迟到预览不覆盖新编辑，交付文件只能读取固定清单',async t=>{

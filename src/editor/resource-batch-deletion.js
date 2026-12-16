@@ -140,7 +140,7 @@ export async function deleteResourceBatch(s,id,input){
    }
    record.state='removing';throw error;
   }
-  const history=s.history.entries.get(id);if(history)for(const key of ['past','future'])history[key]=history[key].filter(snapshot=>kind==='page'?![...snapshot.pages,...(snapshot.deletedPages??[]).map(r=>r.page)].some(page=>resourceIds.includes(page.id)):kind==='reference'?!snapshot.referencePlanning?.references.some(ref=>resourceIds.includes(ref.id)):!snapshot.versions.some(v=>resourceIds.includes(v.id)));
+  s.history.forgetPurged(id,kind,resourceIds);
   return clone(p);
  }catch(error){throw s.editError('批量永久删除尚未完成：'+error.message+'。文件可能已部分清理，请按原范围重试。',500);}
 }

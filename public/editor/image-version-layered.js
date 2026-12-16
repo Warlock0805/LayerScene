@@ -1,7 +1,7 @@
 import {editLayers,layerIsLocked,layerStackUnits,removeDegenerateGroups} from './layer-organization.js';
 import {createLayerImagePicker,isLocked,layerFontFields,readLayerTextStyle,createLayerControls,targetFor,renderLayerProperties,createLayerCanvas,renderLayer,placeLayer,handleLayerShortcut} from './layer-controls.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
-import {downloadLayerPng,renderPagePreview} from './export-panel.js';
+import {downloadLayerPng,renderPagePreview,setupLayerExportMode} from './export-panel.js';
 import {readEditorPng} from './scoped-references.js';
 import {defaultImageVersionTextStyle} from './text-renderer.js';
 
@@ -21,8 +21,11 @@ export async function loadLayeredPreviewInput(api,layoutUrl){
  return {...snapshot,assets};
 }
 
-export async function renderLayeredImageVersion(api,layoutUrl){
- return renderPagePreview(await loadLayeredPreviewInput(api,layoutUrl));
+export async function renderLayeredImageVersion(api,layoutUrl,designSize){
+ const snapshot=await loadLayeredPreviewInput(api,layoutUrl);
+ if(designSize&&(designSize.width!==snapshot.layout.width||designSize.height!==snapshot.layout.height))
+  throw new Error('设计尺寸已变化，请刷新画布再导出。');
+ return renderPagePreview(snapshot);
 }
 
 export async function loadImageVersionPreview(api,identity,node){
@@ -106,15 +109,17 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  const addPicture=button('node-layer-add-image','添加图片图层',()=>chooseImage());
  const replacePicture=button('node-layer-replace-image','更换图片',openAssetChoice);
  replacePicture.setAttribute('aria-haspopup','dialog');
+ const exportMode=setupLayerExportMode(make('select','node-layer-export-mode'));
+ exportMode.setAttribute('aria-label','图片图层导出方式');
  const exportLayer=button('node-layer-export','导出此图层为 PNG',async()=>{
   if(exportLayer.disabled||exportLayer.hidden)return;
-  const current=turn,layer=structuredClone(targetFor(organization(),selectedId));
+  const current=turn,layer=structuredClone(targetFor(organization(),selectedId)),mode=exportMode.value;
   exportLayer.disabled=true;
   try{
    const assets=layer.type==='image'?[
     await loadLayerImage({versionId:layer.versionId,url:pictures.get(layer.versionId)})
    ]:[];
-   await downloadLayerPng(layer,assets);
+   await downloadLayerPng(layer,assets,layer.name,mode);
    if(current===turn)status.textContent='已开始下载此图层 PNG。';
   }catch(error){if(current===turn)status.textContent='导出图层失败：'+error.message;}
   finally{if(current===turn)exportLayer.disabled=false;}
@@ -155,7 +160,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  const propertiesTitle=make('h3',null,'图层属性'),selectionMessage=make('p','node-layer-selection-message');
  propertiesTitle.className='layer-edit-properties-title';selectionMessage.className='muted';
  const imageActions=make('div');imageActions.className='layer-add-actions layer-image-actions';
- imageActions.append(replacePicture,exportLayer);
+ imageActions.append(replacePicture,exportMode,exportLayer);
  sidebar.append(heading,addActions,list,propertiesTitle,selectionMessage,textForm,fields,imageActions);
  const controls=createLayerControls({list,historyBar:toolbar,prefix:'node-layer-',getPage:organization,
   getSelection:()=>selection,select,mutate:applyCommand,savedLock:layer=>savedLocks.has(layer.id),
@@ -293,6 +298,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   replacePicture.disabled=replacePicture.dataset.locked==='true';
   replacePicture.title=replacePicture.disabled?'解锁图片图层后可以更换图片。':'';
   exportLayer.hidden=!layer||groupSelected;
+  exportMode.hidden=exportLayer.hidden||layer.type!=='image';
   if(layer){
    for(const [key,input] of props){
     if(input.type==='checkbox')input.checked=key==='locked'?layer.locked===true:layer.visible!==false;
@@ -504,7 +510,8 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
      images[index]=receipts.get(image.id);
     }
    }
-   const result=await api(layerVersionRoute(ref)+operation,{operationId:operationId.id,layers,groups:snapshot.layout.groups,
+   const {width,height}=snapshot.layout;
+   const result=await api(layerVersionRoute(ref)+operation,{operationId:operationId.id,designSize:{width,height},layers,groups:snapshot.layout.groups,
     images,restore}).catch(error=>{delete operationId.receipts;throw error;});
    ref={...ref,nodeId:result.node.id,versionId:result.node.versionId};
    changed=false;repairPending=false;operationId=null;
@@ -554,7 +561,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   snapshot=null;focus=document.activeElement;changed=false;repairPending=false;busy=false;uploading=false;operationId=null;drag=null;selection=[];
   controls.reset();replacementLayerId=undefined;
   zoomLabel.textContent='';
-  pictures.clear();uploads.clear();design.replaceChildren();list.replaceChildren();fields.hidden=true;textForm.hidden=true;exportLayer.hidden=true;replacePicture.hidden=true;
+  pictures.clear();uploads.clear();design.replaceChildren();list.replaceChildren();fields.hidden=true;textForm.hidden=true;exportLayer.hidden=true;exportMode.hidden=true;replacePicture.hidden=true;
   help.textContent='';
   selectionMessage.hidden=true;
   title.textContent=target.node.name+' · 编辑此节点分层';

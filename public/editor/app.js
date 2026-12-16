@@ -35,7 +35,7 @@ import { initSuitePlan } from './suite-plan.js';
 import { initVersionSync } from './version-sync.js';
 import { initRestylePages } from './restyle-pages.js';
 import { initSceneVisuals } from './scene-visuals.js';
-import { initExportPanel, downloadLayerPng } from './export-panel.js';
+import { initExportPanel, downloadLayerPng, setupLayerExportMode } from './export-panel.js';
 import { initSceneRedesign } from './scene-redesign.js';
 import { initSceneAssembly } from './scene-assembly.js';
 import { initStyleVersions } from './style-versions.js';
@@ -1089,8 +1089,11 @@ async function layerCommand(command){if(readOnlyCanvasPreview())return;return ru
 async function historyCommand(action){
  if(!project||$('#editor').hidden||(!showImageVersions&&readOnlyCanvasPreview()))return;
  return run(async()=>{
+  await imageVersions.whenLayoutSaved();
   project=await api(`${base()}/${action}`,{});
-  markDirty(true);render();notice(action==='undo'?'已撤销上一步操作。':'已重做上一步操作。','success');
+  markDirty(project.editorDirty!==false);render();
+  if(showImageVersions&&project.editorDirty===false)await imageVersions.refresh();
+  notice(action==='undo'?'已撤销上一步操作。':'已重做上一步操作。','success');
  });
 }
 function properties(){
@@ -1098,6 +1101,7 @@ function properties(){
     fields:$('#properties-form'),textForm:$('#text-form')});
   $('#export-layer').hidden=selectedIds.size!==1||!['image','text'].includes(layer?.type);
   layerMaterialVersions.hidden=selectedIds.size!==1||layer?.type!=='image';
+  layerExportMode.hidden=layerMaterialVersions.hidden;
   replaceLayerImage.hidden=layerMaterialVersions.hidden;
   replaceLayerImage.disabled=!replaceLayerImage.hidden&&isLocked(page,layer);
   replaceLayerImage.title=replaceLayerImage.disabled?'解锁图片图层后可以更换图片。':'';
@@ -1856,7 +1860,9 @@ function openImageVersionComponents({projectId,pageId,nodeId,versionId,sha256,re
 }
 imageVersions.registerNodeAction(({node,projectId,pageId,container,isCurrent,refresh})=>{
  const target={nodeId:node.id,versionId:node.versionId};
- const route=`/api/projects/${projectId}/pages/${pageId}/image-version-canvas/delete-node`;
+ const canvas=`/api/projects/${projectId}/pages/${pageId}/image-version-canvas`,route=canvas+'/delete-node';
+ const originalsPanel=document.createElement('div');
+ originalsPanel.className='image-version-original-switch';originalsPanel.hidden=true;
  const button=document.createElement('button'),status=document.createElement('p');
  button.id='image-version-delete';button.type='button';button.className='danger';
  button.textContent='删除节点';button.setAttribute('aria-describedby','image-version-delete-reason');
@@ -1864,8 +1870,38 @@ imageVersions.registerNodeAction(({node,projectId,pageId,container,isCurrent,ref
  async function check(){
   button.disabled=true;status.hidden=false;status.textContent='正在核对节点引用…';
   try{
-   const {revision,reason}=await rawApi(route+'?'+new URLSearchParams(target));
+   const {revision,reason,originals=[]}=await rawApi(route+'?'+new URLSearchParams(target));
    if(!isCurrent())return;
+   originalsPanel.replaceChildren();
+   originalsPanel.hidden=!originals.length;
+   if(originals.length){
+    const restore=document.createElement('button'),choices=document.createElement('select');
+    restore.id='image-version-restore-original';restore.type='button';
+    restore.textContent=originals.length===1?'切回原图「'+originals[0].name+'」':'切换到所选原图';
+    if(originals.length>1){
+     choices.setAttribute('aria-label','历史原图');
+     for(const {id,name} of originals){
+      const option=document.createElement('option');
+      option.value=id;option.textContent=name+' · '+id.slice(0,8);choices.append(option);
+     }
+     originalsPanel.append(choices);
+    }
+    restore.onclick=()=>run(async()=>{
+     if(!isCurrent())return;
+     const originalId=originals.length===1?originals[0].id:choices.value;
+     restore.disabled=true;
+     try{
+      await imageVersions.whenLayoutSaved();
+      project=await rawApi(canvas+'/switch-original',{nodeId:node.id,originalId,revision});
+      markDirty(false);render();
+      notice('已切换当前原图，原节点仍选中。','success');
+     }catch(error){
+      notice(error.message,'error');
+      await refresh();
+     }
+    });
+    originalsPanel.append(restore);
+   }
    status.textContent=reason??'';status.hidden=!reason;
    button.disabled=!!reason;
    button.onclick=()=>run(async()=>{
@@ -1886,7 +1922,7 @@ imageVersions.registerNodeAction(({node,projectId,pageId,container,isCurrent,ref
    if(isCurrent())status.textContent=error.message;
   }
  }
- container.append(button,status);
+ container.append(originalsPanel,button,status);
  void check();
 });
 imageVersions.registerNodeAction(({node,graph,projectId,pageId,container,pictureActions,layout,refresh})=>{
@@ -1936,7 +1972,7 @@ const layeredImageEditor=initLayeredImageEditor({api:rawApi,getProject:()=>proje
  }
 }});
 imageVersions.registerNodeAction(target=>{
- const {node,container,pictureActions,layout}=target;
+ const {node,container,pictureActions,layout,graph,projectId,pageId}=target;
  const layered=node.kind==='layered';
  const button=document.createElement('button');
  button.type='button';button.id='image-version-open-layered-node';button.textContent=layered?'编辑此节点分层':'以此图开始分层';
@@ -1954,6 +1990,25 @@ imageVersions.registerNodeAction(target=>{
    warning.hidden=!button.hidden;
   });
  }else pictureActions.append(button);
+ const download=document.createElement('button');
+ download.type='button';download.id='image-version-export-design';download.textContent='导出设计图 PNG';
+ download.onclick=()=>run(async()=>{
+  if(!target.isCurrent())return;
+  const {width,height}=graph.designSize;
+  const issue=designSizeNotice(graph.designSize);
+  if(issue)throw new Error(issue);
+  download.disabled=true;
+  try{
+   const route=`/api/projects/${projectId}/pages/${pageId}/image-version-canvas/nodes/${node.id}/versions/${node.versionId}`;
+   const png=await renderLayeredImageVersion(rawApi,route+'/layers?design=1',graph.designSize);
+   const link=document.createElement('a');
+   link.href='data:image/png;base64,'+png;
+   link.download=node.name.replace(/\.(png|jpe?g|webp)$/i,'')+'-'+width+'x'+height+'.png';
+   link.click();
+   notice('已开始下载设计图 · '+width+' × '+height+' 像素','success');
+  }finally{download.disabled=false;}
+ });
+ pictureActions.append(download);
 });
 imageVersions.registerNodeAction(({node,graph,projectId,pageId,pictureActions,records,layout,isCurrent,restoreFocus})=>{
  const button=document.createElement('button');
@@ -2336,10 +2391,11 @@ replacementFile.onchange=async()=>{
  try{await replaceProjectLayer(target,{png:await readEditorPng(file)});}
  catch(error){notice('更换失败：'+error.message,'error');}
 };
+const layerExportMode=setupLayerExportMode($('#export-layer-mode'));
 $('#export-layer').onclick=async event=>{
  const button=event.currentTarget,page=currentPage(),layer=targetFor(page,selectedId);
  if(button.hidden||button.disabled||!layer)return;
- const path=`${base()}/assets/${layer.versionId}`,name=canvasLayerName(project,page.id,layer);
+ const path=`${base()}/assets/${layer.versionId}`,name=canvasLayerName(project,page.id,layer),mode=layerExportMode.value;
  button.disabled=true;
  try{
   const assets=[];
@@ -2348,7 +2404,7 @@ $('#export-layer').onclick=async event=>{
    if(!response.ok)throw new Error('找不到图层的原始图片，请恢复素材后重试。');
    assets.push({versionId:layer.versionId,png:await readPngBase64(await response.blob())});
   }
-  await downloadLayerPng(layer,assets,name);
+  await downloadLayerPng(layer,assets,name,mode);
   notice('已开始下载此图层 PNG。','success');
  }catch(error){notice('导出图层失败：'+error.message,'error');}
  finally{button.disabled=false;}

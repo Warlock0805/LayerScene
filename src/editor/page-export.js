@@ -2,8 +2,8 @@ import {layerReviewState} from './layer-layout-state.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, writeFile, readFile, readdir, rename, rm, stat, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pngSize } from './png.js';
-import { pageDraft } from './page-state.js';
+import { designComponentPng, pngSize } from './png.js';
+import { componentPixelSize, pageDraft } from './page-state.js';
 import { assertExistingAssetsScope, matchesExistingAssetsLayout } from './existing-assets-scope.js';
 import { checkedQualifiedVersion } from './version-reuse.js';
 import { backupProject } from './portable-project.js';
@@ -12,7 +12,7 @@ import { executionStopped } from './unstarted-batch-retirement.js';
 const hash=value=>createHash('sha256').update(Buffer.isBuffer(value)?value:JSON.stringify(value)).digest('hex');
 const clone=value=>structuredClone(value);
 const exportIdPattern=/^[0-9a-f-]{36}$/;
-const exportPathPattern=/^(?:(?:layout|manifest)\.json|project\.layerscene\.json|preview\.png|components\.md|assets\/[a-z0-9]+(?:-[a-z0-9]+)*\.png)$/;
+const exportPathPattern=/^(?:(?:layout|manifest)\.json|project\.layerscene\.json|preview\.png|components\.md|(?:assets|originals)\/[a-z0-9]+(?:-[a-z0-9]+)*\.png)$/;
 const exportDirectory=(service,id,exportId)=>join(service.directory(id),'exports',exportId);
 const matchesDeliveryScope=(stored,expected)=>stored?.operationId===expected.operationId&&stored?.scopeDigest===expected.scopeDigest;
 function assertDeliveryScope(service,{operationId,scopeDigest}){
@@ -177,11 +177,12 @@ export async function finishPageExport(service,id,input){
  if(!record||record.projectId!==id)throw service.editError('导出快照已失效，请重新导出。',404);
  if(input.includeProjectBackup!==undefined&&typeof input.includeProjectBackup!=='boolean')throw service.editError('请选择是否附上完整工程备份');
  if(record.result){
+  if(record.result.includeOriginals!==(input.includeOriginals===true))throw service.editError('本次交付已按原选项完成，请重新导出以调整高清素材范围。',409);
   if(record.result.files.includes('project.layerscene.json')!==(input.includeProjectBackup===true))throw service.editError('本次交付已按原选项完成，请重新导出以调整工程备份范围。',409);
   return clone(record.result);
  }
  assertCurrent(service,id,record);
- const {files,quality}=await buildPageExportFiles(service,id,record,input);
+ const {files,quality,assets}=await buildPageExportFiles(service,id,record,input);
  const root=join(service.directory(id),'exports'),destination=join(root,record.id);
  let temp;
  try{
@@ -197,7 +198,8 @@ export async function finishPageExport(service,id,input){
   if(error.status)throw error;
   throw service.editError(`导出失败：${error.code??error.message}。已有交付与当前编辑保留，请核对后重试原导出。`,500);
  }
- record.result={id:record.id,pageId:record.pageId,revision:record.revision,pageDigest:record.layout.pageDigest,quality,directory:destination,files:[...files.keys()]};
+ record.result={id:record.id,pageId:record.pageId,revision:record.revision,pageDigest:record.layout.pageDigest,quality,directory:destination,
+  includeOriginals:input.includeOriginals===true,assets:assets.map(({path,versionId,width,height})=>({path,versionId,width,height})),files:[...files.keys()]};
  record.files.clear();
  if(record.existingAssets)await writeDeliveryIndex(service,id,record.existingAssets,record.id,true);
  return clone(record.result);
@@ -219,7 +221,42 @@ export function checkedPagePreview(service,layout,input){
  return png;
 }
 
+// 素材版本可复用在不同大小的图层上。按输出路径关联 PNG，保留版本标识供溯源。
+export function exportDesignComponents(layers,originals,files,includeOriginals=false){
+ const names=new Set(files.keys()),assets=[],variants=new Map();
+ const sources=new Map(originals.map(asset=>[asset.versionId,{asset,bytes:files.get(asset.path)}]));
+ for(const {asset,bytes} of sources.values()){
+  files.delete(asset.path);
+  if(includeOriginals)files.set(asset.path.replace(/^assets\//,'originals/'),bytes);
+ }
+ const output=layers.map(layer=>{
+  const source=layer.type==='image'&&sources.get(layer.versionId);
+  if(!source)return layer;
+  const {asset,bytes}=source,{width,height}=componentPixelSize(layer.width,layer.height);
+  const cover=layer.imageFit==='cover',key=JSON.stringify([layer.versionId,width,height,cover]);
+  let path=variants.get(key);
+  if(!path){
+   path=asset.path;
+   if(files.has(path)){
+    const stem=path.slice(0,-4);
+    for(let i=1;names.has(path);i++){
+     const suffix='-'+width+'x'+height+(i===1?'':'-'+i);
+     path=stem.slice(0,258-suffix.length).replace(/-$/,'')+suffix+'.png';
+    }
+   }
+   const png=designComponentPng(bytes,width,height,cover);
+   names.add(path);variants.set(key,path);files.set(path,png);
+   const original={width:asset.width,height:asset.height,sha256:asset.sha256,
+    ...(includeOriginals?{path:asset.path.replace(/^assets\//,'originals/')}:{})};
+   assets.push({...asset,path,width,height,sha256:hash(png),original});
+  }
+  return {...layer,width,height,asset:path};
+ });
+ return {layers:output,assets};
+}
+
 export async function buildPageExportFiles(service,id,record,input){
+ if(input.includeOriginals!==undefined&&typeof input.includeOriginals!=='boolean')throw service.editError('请选择是否附带高清原始素材。');
  const png=checkedPagePreview(service,record.layout,input);
  if(record.existingAssets){
   if(input.includeProjectBackup!==true)throw service.editError('已有素材交付需要本次确认的完整工程备份',409);
@@ -230,8 +267,10 @@ export async function buildPageExportFiles(service,id,record,input){
  const quality=clone(record.quality);quality.fonts=clone(input.fonts);
  for(const font of input.fonts)if(!font.available)quality.issues.push({kind:'font',instanceId:font.instanceId,fontFamily:font.fontFamily,message:`缺失字体：${font.fontFamily}；预览使用浏览器替代字体`});
  if(quality.issues.length)quality.status='partial';
- const files=new Map(record.files);files.set('preview.png',png);
- files.set('layout.json',Buffer.from(JSON.stringify({...record.layout,quality,listDigest:record.listDigest},null,2)));
+ const files=new Map(record.files);
+ const {layers,assets}=exportDesignComponents(record.layout.layers,record.assets,files,input.includeOriginals);
+ files.set('preview.png',png);
+ files.set('layout.json',Buffer.from(JSON.stringify({...record.layout,layers,assets,quality,listDigest:record.listDigest},null,2)));
  let projectBackup;
  if(input.includeProjectBackup===true){
   assertBackupCurrent(service,id,record);
@@ -244,12 +283,13 @@ export async function buildPageExportFiles(service,id,record,input){
  }
  const manifest={schemaVersion:1,exportId:record.id,projectId:id,pageId:record.pageId,revision:record.revision,pageDigest:record.layout.pageDigest,listDigest:record.listDigest,quality,
   ...(projectBackup?{projectBackup}:{}),...(record.existingAssets?{existingAssets:record.existingAssets}:{}),
-  preview:{path:'preview.png',kind:'browser-composite',background:'transparent',missingAssets:'omitted-and-reported'},assets:record.assets.map(({png,...asset})=>asset),files:[...files].map(([path,bytes])=>({path,sha256:hash(bytes),bytes:bytes.length}))};
+  preview:{path:'preview.png',kind:'browser-composite',background:'transparent',missingAssets:'omitted-and-reported'},assets,files:[...files].map(([path,bytes])=>({path,sha256:hash(bytes),bytes:bytes.length}))};
  files.set('manifest.json',Buffer.from(JSON.stringify(manifest,null,2)));
- return {files,quality};
+ return {files,quality,assets};
 }
 export async function writePageExportFiles(directory,files){
  await mkdir(join(directory,'assets'),{recursive:true});
+ if([...files.keys()].some(path=>path.startsWith('originals/')))await mkdir(join(directory,'originals'),{recursive:true});
  for(const [path,bytes] of files)await writeFile(join(directory,path),bytes,{flag:'wx'});
 }
 async function deliveryManifest(service,id,exportId){

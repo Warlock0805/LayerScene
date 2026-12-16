@@ -4,6 +4,7 @@ export function createCanvasBatchExportView({root,items,prefix,address,api,onSel
  const $=selector=>root.querySelector(selector);
  const exportPanel=$('#'+prefix+'-export'),exportAll=$('#'+prefix+'-export-all'),exportClear=$('#'+prefix+'-export-clear');
  const exportRun=$('#'+prefix+'-export-run'),exportFeedback=$('#'+prefix+'-export-feedback'),exportErrors=$('#'+prefix+'-export-errors');
+ const originals=$('#'+prefix+'-export-originals');
  const openDelivery=$('#'+prefix+'-export-open'),deliveryDirectory=$('#'+prefix+'-export-directory');
  const exportStates=new Map();
  let active,exportState,membersByPage;
@@ -19,6 +20,7 @@ export function createCanvasBatchExportView({root,items,prefix,address,api,onSel
   }
   exportAll.disabled=isBusy()||![...membersByPage.values()].some(item=>item.pageAvailable&&!selected.has(item.pageId));
   exportRun.disabled=exportClear.disabled=isBusy()||selected.size===0;
+  originals.disabled=isBusy();
   exportRun.textContent=selected.size?`导出所选界面 · ${selected.size}`:'导出所选界面';
   for(const button of exportErrors.querySelectorAll('button'))button.disabled=isBusy();
   openDelivery.hidden=deliveryDirectory.hidden=!delivery;openDelivery.disabled=isBusy();
@@ -44,14 +46,14 @@ export function createCanvasBatchExportView({root,items,prefix,address,api,onSel
  function exportEndpoint(projectId,action){return `/api/projects/${projectId}/canvas-batch-exports/${action}`;}
  exportRun.onclick=async()=>{
   if(isBusy()||!exportState.selected.size)return;
-  const {operationId,projectId,batchKind}=active,state=exportState;
+  const {operationId,projectId,batchKind}=active,state=exportState,includeOriginals=originals.checked;
   const pageIds=[...membersByPage.keys()].filter(pageId=>state.selected.has(pageId));
   const post=(action,input)=>api(exportEndpoint(projectId,action),input);
   let exportId,current;
   setBusy(true);state.errors=[];renderExportErrors();exportFeedback.textContent='正在保存工程并核对所选界面…';
   try{
    const revision=await getExportRevision(projectId);
-   ({exportId}=await post('start',{operationId,batchKind,pageIds,revision}));
+   ({exportId}=await post('start',{operationId,batchKind,pageIds,revision,includeOriginals}));
    onSaved(projectId,revision);
    for(const [index,pageId] of pageIds.entries()){
     current=membersByPage.get(pageId);

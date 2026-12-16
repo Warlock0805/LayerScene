@@ -35,7 +35,9 @@ test('一次交付的具体素材、文字层级布局与完整工程备份一�
  const layout=JSON.parse(await get('layout.json')),archive=JSON.parse(await get('project.layerscene.json'));
  assert.deepEqual(layout.layers.map(n=>[n.type,n.z,n.x,n.y,n.width,n.height,n.rotation]),[['image',0,12,18,80,48,15],['text',1,24,26,60,24,0]]);
  assert.equal(layout.layers[1].content,'领取 120');assert.equal(layout.layers[0].groupId,layout.layers[1].groupId);
- assert.deepEqual(await get(`assets/${image.versionId}.png`),png);
+ const design=await get(layout.layers[0].asset);
+ assert.deepEqual([design.readUInt32BE(16),design.readUInt32BE(20)],[80,48]);
+ assert.deepEqual(Buffer.from(archive.files.find(file=>file.path===`assets/${image.versionId}.png`).base64,'base64'),png);
  const archived=JSON.parse(Buffer.from(archive.files.find(f=>f.path==='project.json').base64,'base64'));
  assert.equal(archived.revision,result.revision);assert.deepEqual(archived.pages,reopened.pages);
  assert.equal(archived.pages[0].instances[0].versionId,image.versionId);

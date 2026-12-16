@@ -5,6 +5,7 @@ import { ProjectError } from './project-service.js';
 function crc32(bytes) { let c=0xffffffff; for(const b of bytes){ c^=b; for(let i=0;i<8;i++) c=(c>>>1)^((c&1)?0xedb88320:0); } return (c^0xffffffff)>>>0; }
 import { cropPngRows, pngAlphaBounds, visitPngRows } from './png-alpha-bounds.js';
 import { composePngRows, rgbaReader } from './png-region-rows.js';
+import {resizePngRows} from './png-resize-rows.js';
 
 const pngLimit=25*1024*1024;
 const colorMetadata=new Set(['cHRM','gAMA','iCCP','sBIT','sRGB','cICP','mDCv','cLLi','pHYs']);
@@ -17,10 +18,18 @@ function pngChunk(type,data){
  return chunk;
 }
 
+export function fitsRegionSource(base,image){
+ return Math.abs(base.width-image.width)<=2&&Math.abs(base.height-image.height)<=2;
+}
+
 export function composePngRegion(source,returned,region) {
- const base=inspectPng(source,'raster'),edit=inspectPng(returned,'raster');
- if(base.width!==edit.width||base.height!==edit.height)
-  throw new ProjectError('返回图片与底图尺寸不同，无法按原像素选区合成。');
+ const base=inspectPng(source,'raster'),{width,height}=base;
+ let edit=inspectPng(returned,'raster');
+ if(!fitsRegionSource(base,edit))throw new ProjectError('返回图片与底图尺寸不同，宽或高相差超过 2 像素。');
+ if(width!==edit.width||height!==edit.height){
+  // 仅校正返回图。合成仍从冻结底图逐像素复制，写入范围限定在原选区并集内。
+  edit={width,height,depth:8,color:6,channels:4,passes:[[0,0,1,1]],raw:resizePngRows(edit,width,height,false)};
+ }
  const {depth,pixels}=composePngRows(base,edit,Array.isArray(region)?region:[region]);
  const header=Buffer.from(source.subarray(16,29));
  header[8]=depth;
@@ -48,6 +57,21 @@ export function samplePng(bytes,width,height){
 }
 
 export function pngSize(bytes) { return inspectPng(bytes); }
+export function designComponentPng(bytes,width,height,cover=false){
+ const issue=imageDecodeIssue({width,height});
+ if(issue)throw new ProjectError(issue);
+ if(bytes.readUInt32BE(16)===width&&bytes.readUInt32BE(20)===height)return bytes;
+ const format=inspectPng(bytes,'raster');
+ const header=Buffer.from(bytes.subarray(16,29));
+ header.writeUInt32BE(width);header.writeUInt32BE(height,4);
+ header[8]=8;header[9]=6;header[12]=0;
+ const pixels=resizePngRows(format,width,height,cover);
+ const metadata=format.retained.filter(chunk=>chunk.toString('ascii',4,8)!=='sBIT');
+ const png=Buffer.concat([bytes.subarray(0,8),pngChunk('IHDR',header),...metadata,
+  pngChunk('IDAT',deflateSync(pixels)),pngChunk('IEND',Buffer.alloc(0))]);
+ if(png.length>pngLimit)throw new ProjectError('设计尺寸组件超过 25 MB，请缩小图层后再导出。');
+ return png;
+}
 export function pngCoverage(bytes) { return inspectPng(bytes,'coverage'); }
 export function componentPng(bytes,originalSha256) {
  const cropped=inspectPng(bytes,'crop');

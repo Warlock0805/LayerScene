@@ -85,7 +85,9 @@ test('旧装配可在原界面显式采用，两个可编辑版本与历史版�
 
  const select=(versionId,revision)=>ok(route+'/select-layout',{pageId,batchId:batch.id,itemId,versionId,revision});
  const adopted=await select(versionId,before.revision),{instances,width}=target(adopted);
- assert.equal(width,100);
+ assert.deepEqual([width,target(adopted).height],[80,60]);
+ assert.equal(instances[0].width,twoMembers.pages[0].instances[0].width*.8);
+ assert.equal(instances[0].y,4+twoMembers.pages[0].instances[0].y*.8);
  assert.notEqual(instances[0].componentId,instances[1].componentId);
  assert.notEqual(instances[0].versionId,instances[1].versionId);
  assert.equal(instances[2].role,'value');

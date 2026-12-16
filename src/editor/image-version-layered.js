@@ -1,5 +1,5 @@
 import {createHash,createHmac,randomBytes} from 'node:crypto';
-import {mkdir,readFile,realpath,rm,stat} from 'node:fs/promises';
+import {mkdir,readFile,readdir,realpath,rm,stat} from 'node:fs/promises';
 import {basename,dirname,join,relative} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {stableId} from './batch-workbench-layout.js';
@@ -7,6 +7,8 @@ import {imageLimit,localPath,readSource,textLimit,validId} from './canvas-source
 import {imageVersionCanvas,withImageVersionAdoption} from './image-version-canvas.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {describePageLayout} from './page-export.js';
+import {visualCanvasPlacement} from './page-state.js';
+import {layersOnCanvas} from './canvas-assembly.js';
 import {assertEditable,validateLayerOrganization} from './layer-operations.js';
 import {layerStackUnits,removeDegenerateGroups} from '../../public/editor/layer-organization.js';
 import {defaultImageVersionTextStyle} from '../../public/editor/text-renderer.js';
@@ -34,7 +36,8 @@ const numeric=(value,min,max)=>typeof value==='number'&&Number.isFinite(value)&&
 const ownedRef=ref=>[ref.projectId,ref.pageId,ref.nodeId,ref.versionId].every(validId);
 const byVersion=(nodes,ref)=>nodes.find(node=>node.id===ref.nodeId&&node.versionId===ref.versionId);
 const linked=(canvas,ref)=>canvas.adoptions?.some(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId)||
- canvas.nodes?.some(node=>node.parent?.nodeId===ref.nodeId&&node.parent.versionId===ref.versionId)||
+ canvas.nodes?.some(node=>node.parent?.nodeId===ref.nodeId&&node.parent.versionId===ref.versionId||
+  node.id===ref.nodeId&&node.componentLayoutHistory?.includes(ref.versionId))||
  canvas.adoptedNodeId===ref.nodeId&&canvas.adoptedVersionId===ref.versionId;
 
 export async function readLayeredImageVersionPng(service,ref){
@@ -50,7 +53,7 @@ async function storeLayeredFile(service,directory,name,bytes){
  await storeVerifiedProjectFile(service,await realpath(directory),name,bytes);
 }
 
-async function storeLayeredAsset(service,id,bytes,versionId,componentId,expected){
+export async function storeLayeredAsset(service,id,bytes,versionId,componentId,expected){
  const asset=describeLayeredAsset(service,bytes,versionId,componentId,expected);
  await storeLayeredFile(service,assetsRoot(service,id),asset.sha256+'.png',bytes);
  return asset;
@@ -100,6 +103,23 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
  const refFor=(project,page,node)=>({projectId:project.id,pageId:page.id,nodeId:node.id,versionId:node.versionId});
  const graph=(project,page)=>imageVersionCanvas(project,page.id);
  const storedGraph=page=>page.imageVersionCanvas??{};
+ async function savedVersions(project,page,node){
+  const ref=refFor(project,page,node);
+  if(!ownedRef(ref))return [];
+  const directory=dirname(versionRoot(service,ref));
+  const entries=await readdir(directory,{withFileTypes:true}).catch(cause=>{
+   if(cause.code==='ENOENT')return [];
+   throw cause;
+  });
+  const versions=[];
+  for(const entry of entries){
+   if(!entry.isDirectory()||!validId(entry.name)||entry.name===node.versionId)continue;
+   const previous={...ref,versionId:entry.name};
+   if(await present(join(directory,entry.name,'layout.json'))&&
+    (linked(storedGraph(page),previous)||await present(join(directory,entry.name,'preview.png'))))versions.push(previous);
+  }
+  return versions;
+ }
  const requireRef=ref=>{if(!ownedRef(ref))throw error('请选择此界面的有效图版。',400);};
 
  const store=(directory,name,bytes)=>storeLayeredFile(service,directory,name,bytes);
@@ -257,6 +277,14 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
  const attachedLayout=(project,ref)=>project.canvasBatchAttachments?.find(item=>
   item.pageId===ref.pageId&&item.restorations?.some(value=>value.id===ref.versionId));
 
+ // 历史版次按原尺寸留存。只有编辑视图和新保存版使用当前界面的设计坐标。
+ function designSnapshot(page,snapshot){
+  const {layout}=snapshot;
+  if(layout.width===page.width&&layout.height===page.height)return snapshot;
+  const layers=layersOnCanvas(page,layout,layout.layers);
+  return {...snapshot,layout:{...layout,width:page.width,height:page.height,layers}};
+ }
+
  async function snapshotFor(project,page,ref,node,attachmentArchive){
   const saved=await readSnapshot(ref);
   if(saved)return saved;
@@ -292,9 +320,9 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   const {png,width,height}=await decodeImportImage(service,bytes,{'image/jpeg':'jpeg','image/webp':'webp'}[mime]??'png');
   const versionId=stableId(ref.versionId,'底图素材'),componentId=stableId(versionId,'底图组件');
   const instances=[{id:stableId(ref.versionId,'底图图层'),type:'image',name:node.name.slice(0,120),componentId,versionId,
-   x:0,y:0,width,height,rotation:0,visible:true,locked:true}];
+   ...visualCanvasPlacement(page,{width,height}),rotation:0,visible:true,locked:true}];
   const asset=await storeAsset(project.id,png,versionId,componentId);
-  return {snapshot:{layout:describePageLayout(project,{id:page.id,name:page.name,width,height,groups:[],instances}),assets:[asset]}};
+  return {snapshot:{layout:describePageLayout(project,{id:page.id,name:page.name,width:page.width,height:page.height,groups:[],instances}),assets:[asset]}};
  }
 
  async function versionContext(ref){
@@ -337,7 +365,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
     }
    }catch(cause){if(!cause.status||cause.status>=500)throw cause;}
   }
-  return {...canvas,nodes,adoption:marker,adoptedVersionId:adoption?.versionId??storedGraph(page).adoptedVersionId??null};
+  return {...canvas,nodes,designSize:{width:page.width,height:page.height},adoption:marker,adoptedVersionId:adoption?.versionId??storedGraph(page).adoptedVersionId??null};
  }
 
  // A superseded snapshot can be removed after saving. Only trust layer metadata
@@ -422,7 +450,9 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    if(repeated)return {node:await decorate(repeated,nextRef,{local:true}),revision,imageVersionCanvas:stored};
    const source=byVersion(canvas.nodes,ref);
    if(!source)throw error('图版已更新，请从画布重新打开后再保存。');
-   const record=await snapshotFor(project,page,ref,source),{snapshot}=record;
+   if(input.designSize&&(input.designSize.width!==page.width||input.designSize.height!==page.height))
+    throw error('界面设计尺寸已变化，请重新打开分层稿后核对。',409);
+   const record=await snapshotFor(project,page,ref,source),snapshot=designSnapshot(page,record.snapshot);
    const nextAssets=[...snapshot.assets],priorLayers=[...snapshot.layout.layers];
    if(input.restore!==undefined&&(!Array.isArray(input.restore)||input.restore.length>2000))
     throw error('图层恢复记录无效。',400);
@@ -490,7 +520,10 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
     name:branch?source.name+' · 分层分支':source.name,
     parent:branch?{nodeId:ref.nodeId,versionId:ref.versionId,sha256:source.preview.sha256}:source.parent,
     preview:{width,height}};
-   if(!record.path&&(branch||adoption||linked(stored,ref)||linked(canvas,ref)))await publishSnapshot(ref,snapshot);
+   const keepLayout=!branch&&source.kind==='layered'&&!!(source.componentRestoration||snapshot.restoration?.list||
+    project.canvasComponentLists?.some(list=>list.pageId===page.id&&list.sourceVersionId===source.parent?.nodeId));
+   if(keepLayout)node.componentLayoutHistory=[...(source.componentLayoutHistory??[]),ref.versionId];
+   if(!record.path&&(keepLayout||branch||adoption||linked(stored,ref)||linked(canvas,ref)))await publishSnapshot(ref,record.snapshot);
    await publishSnapshot(nextRef,nextSnapshot);
    const nodes=[...(stored.nodes??[])];
    const index=nodes.findIndex(item=>item.id===nodeId);
@@ -498,7 +531,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const p=await service.save(project.id,{imageVersionCanvas:{pageId:page.id,graph:{...stored,nodes,
     currentOriginalId:canvas.currentOriginalId,adoptedNodeId:canvas.adoptedNodeId,adoptedVersionId}}},revision);
    const directory=versionRoot(service,ref);
-   if(!branch&&!adoption&&source.layeredSnapshot&&!linked(stored,ref)&&!linked(canvas,ref)&&!await present(join(directory,'preview.png'))){
+   if(!branch&&!keepLayout&&!adoption&&source.layeredSnapshot&&!linked(stored,ref)&&!linked(canvas,ref)&&!await present(join(directory,'preview.png'))){
     await Promise.all(['layout.json','thumbnail.png'].map(name=>rm(join(directory,name),{force:true}).catch(()=>{})));
    }
    return {node:await decorate(node,nextRef,{local:true}),revision:p.revision,imageVersionCanvas:storedGraph(service.pageFor(p,ref.pageId))};
@@ -701,7 +734,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    if(!node&&!repeated)throw error('该图版已有新保存版，请重新核对后采用。');
    const saved=stored.adoptions?.find(item=>item.versionId===ref.versionId&&item.nodeId===ref.nodeId);
    const {name,kind}=node??previous;
-   let componentSource,attachedRestoration,designSize;
+   let componentSource,attachedRestoration,designSize={width:page.width,height:page.height};
    if(kind==='layered'){
     const record=await snapshotFor(project,page,ref,node),{snapshot}=record;
     const restoration=await resolvedRestoration(project,ref,record,saved);
@@ -778,7 +811,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return actual;
  }
 
- return {decorateCanvas,adopt,asset,image,uploadImage,save,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
+ return {decorateCanvas,savedVersions,adopt,asset,image,uploadImage,save,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
   const {project,page,node}=await versionContext(ref);
   const saved=await readSnapshot(ref);
   const attached=!saved&&node?.kind==='layered'&&attachedLayout(project,ref);
@@ -815,8 +848,9 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   if(!result)throw error('该版预览尚未合成。',404);
   const {sha256,width,height}=result;
   return {sha256,width,height,url:versionRoute(ref)+'/preview'};
- },async layers(ref,{history=false}={}){
-  const record=await load(ref),{project,page,snapshot}=record;
+ },async layers(ref,{history=false,design=false}={}){
+  const record=await load(ref),{project,page}=record;
+  const snapshot=history||design?designSnapshot(page,record.snapshot):record.snapshot;
   const adoption=storedGraph(page).adoptions?.find(item=>item.nodeId===ref.nodeId&&item.versionId===ref.versionId);
   const restoration=await resolvedRestoration(project,ref,record,adoption).catch(cause=>
    withoutUnverifiedList(cause,adoption?.attachedRestoration??snapshot.restoration));

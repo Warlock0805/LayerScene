@@ -21,12 +21,36 @@ function snapshotOf(value, previous) {
 export class EditHistory {
   constructor() { this.entries = new Map(); }
   reset(id) { this.entries.set(id, { past: [], future: [] }); }
-  record(project) {
+  record(project, positionEdit) {
     if (!this.entries.has(project.id)) this.reset(project.id);
     const entry = this.entries.get(project.id);
-    entry.past.push(snapshotOf(project, entry.past.at(-1)));
+    entry.past.push(positionEdit ? {positionEdit} : snapshotOf(project, entry.past.findLast(item => !item.positionEdit)));
     if (entry.past.length > 100) entry.past.shift();
     entry.future = [];
+  }
+  positionTarget(id, direction) {
+    return this.entries.get(id)?.[direction === 'undo' ? 'past' : 'future'].at(-1)?.positionEdit;
+  }
+  // 拖动只记录该节点的手动坐标。首次拖动前的空值表示恢复自动排列。
+  recordPosition(project, {pageId, nodeId, direction}) {
+    const position = project.imageVersionLayouts?.[pageId]?.[nodeId]?.position;
+    const edit = {pageId, nodeId, position};
+    if (!direction) return this.record(project, edit);
+    const {past, future} = this.entries.get(project.id);
+    (direction === 'undo' ? past : future).pop();
+    (direction === 'undo' ? future : past).push({positionEdit: edit});
+  }
+  forgetPurged(id, kind, resourceIds) {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    const removed = new Set(resourceIds);
+    for (const key of ['past','future']) entry[key] = entry[key].filter(snapshot => {
+      if (snapshot.positionEdit) return kind !== 'page' || !removed.has(snapshot.positionEdit.pageId);
+      if (kind === 'reference') return !snapshot.referencePlanning?.references.some(ref => removed.has(ref.id));
+      if (kind === 'version') return !snapshot.versions.some(version => removed.has(version.id));
+      return !snapshot.pages.some(page => removed.has(page.id)) &&
+        !snapshot.deletedPages?.some(record => removed.has(record.page.id));
+    });
   }
   target(project, direction) {
     const snapshot = this.entries.get(project.id)?.[direction === 'undo' ? 'past' : 'future'].at(-1);

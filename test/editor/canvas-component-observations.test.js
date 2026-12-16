@@ -20,7 +20,7 @@ const panels={observationMethod:'actual-image-review',status:'observed',componen
  includes:'底板和连续边框',excludes:'独立标题与签到数量',evidence:'受控夹具观察记录'};
 const texts={ordinaryTexts:[{content:'1/7',classification:'variable'}],artworkTexts:[{content:'每日签到',componentId:'C02'}]};
 
-async function fixture(t){
+async function fixture(t,width=240,height=160){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-component-observations-')));
  const {server,origin}=await startTestServer(()=>createEditorServer({root}));
  t.after(async()=>{
@@ -37,7 +37,7 @@ async function fixture(t){
   const {status,value}=await request(path,body);
   assert.equal(status,200,JSON.stringify(value));return value;
  }
- const filePath=join(root,'签到.png'),bytes=solidPng(240,160),listPath=join(root,'签到(组件列表).md');
+ const filePath=join(root,'签到.png'),bytes=solidPng(width,height),listPath=join(root,'签到(组件列表).md');
  const markdown=listText('包含底板与边框，排除签到数量 1/7');
  await writeFile(filePath,bytes);await writeFile(listPath,markdown);
  async function importImage(input){return call('/api/canvas/single-image',{operationId:randomUUID(),...input});}
@@ -133,6 +133,207 @@ test('画布显示真观察框和待补充成员，点框后聊天定位可还�
  const revisionChoice=reopened.$('#canvas-observation-revision');
  revisionChoice.value=publication.revisionId;revisionChoice.onchange();
  assert.equal(reopened.document.querySelectorAll('.canvas-observation-box')[0].style.left,'5%');
+});
+
+test('接近画布比例的全屏观察框铺满设计画布，局部框保留居中偏移，编辑铺满可还原原图边界',async t=>{
+ const f=await fixture(t,1672,941),prepared=await f.prepare(),base='/api/projects/'+f.projectId;
+ await f.publish({target:prepared.target,listPath:f.listPath,listSha256:sha256(f.markdown),
+  observations:[{...panels,referenceBBox:[0,0,1672,941]},{...panels,componentId:'C02',referenceBBox:[0,0,200,100]}]});
+ await f.call(base+'/resize-page',{pageId:f.pageId,width:1280,height:720,expectedRevision:(await f.call(base)).revision});
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({projectId:f.projectId,pageId:f.pageId,view:'versions'});
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ const field=id=>page.$('#canvas-observation-'+id);
+ const values=()=>['left','top','width','height'].map(id=>field(id).value);
+ await page.click('#image-version-node-'+prepared.source.id);
+ await page.click('#image-version-component-observation');
+ await page.click('#canvas-observation-select-C01');
+ assert.deepEqual(values(),['0','0','1280','720']);
+ assert.match(field('comparison').textContent,/原图.*1672 × 941/);
+ await page.click('#canvas-observation-select-C02');
+ assert.deepEqual(values(),['0.34','0','153','77']);
+ field('left').value='0';field('width').value='1280';field('height').value='720';
+ await page.click('#canvas-observation-save-position');
+ assert.deepEqual((await f.prepare()).list.observations.find(row=>row.componentId==='C02').referenceBBox,[0,0,1672,941]);
+});
+
+test('观察框默认使用设计坐标，原图核对、单项编辑和拖动保留像素精度',async t=>{
+ const f=await fixture(t),prepared=await f.prepare();
+ await f.publish({target:prepared.target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[panels]});
+ const base='/api/projects/'+f.projectId;
+ const resize=async width=>f.call(base+'/resize-page',{pageId:f.pageId,width,height:80,expectedRevision:(await f.call(base)).revision});
+ await resize(160);
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({projectId:f.projectId,pageId:f.pageId,view:'versions'});
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ const field=id=>page.$('#canvas-observation-'+id);
+ const values=()=>['left','top','width','height'].map(id=>field(id).value);
+ const mode=value=>{field('coordinates').value=value;field('coordinates').onchange();};
+ await page.click('#image-version-node-'+prepared.source.id);
+ await page.click('#image-version-component-observation');
+ await page.click('#canvas-observation-select-C01');
+ assert.deepEqual(values(),['26','4.5','44','39']);
+ assert.match(field('comparison').textContent,/原图.*12.*9.*88 × 77/);
+ mode('source');
+ assert.deepEqual(values(),['12','9','88','77']);
+ mode('design');
+ await page.click('#canvas-observation-save-position');
+ assert.deepEqual((await f.prepare()).list.observations[0].referenceBBox,panels.referenceBBox);
+ const setLeft=value=>{field('left').value=value;field('left').oninput();};
+ setLeft('5');
+ await page.click('#canvas-observation-save-position');
+ assert.match(field('edit-status').textContent,/原图/);
+ assert.deepEqual((await f.prepare()).list.observations[0].referenceBBox,panels.referenceBBox);
+ setLeft('30');
+ assert.match(field('comparison').textContent,/原图.*20.*9.*88 × 77/);
+ await page.click('#canvas-observation-save-position');
+ assert.deepEqual((await f.prepare()).list.observations[0].referenceBBox,[20,9,108,86]);
+ setLeft('30.1');
+ assert.match(field('comparison').textContent,/保存后.*X 30\s/u);
+ await page.click('#canvas-observation-save-position');
+ assert.equal(field('left').value,'30');
+ const box=field('box-C01');
+ box.onpointerdown({button:0,pointerId:1,clientX:120,clientY:160});
+ box.onpointermove({pointerId:1,clientX:210,clientY:160});
+ assert.deepEqual(values(),['42','4.5','44','39']);
+ box.onpointercancel();
+ assert.deepEqual(values(),['30','4.5','44','39']);
+ mode('source');
+ setLeft('21');
+ await page.click('#canvas-observation-save-position');
+ assert.deepEqual((await f.prepare()).list.observations[0].referenceBBox,[21,9,109,86]);
+ const {target,list}=await f.prepare();
+ await page.click('#canvas-observation-close');
+ await resize(200);
+ const stale=await f.request(f.base+'/save-position',{...target,componentId:'C01',componentRevision:list.id,
+  listSha256:list.listSha256,observationVersion:list.observationVersion,designSize:{width:160,height:80},
+  referenceBBox:panels.referenceBBox,evidence:panels.evidence});
+ assert.equal(stale.status,409);
+ assert.match(JSON.stringify(stale.value),/设计尺寸/);
+ await page.click('#image-version-component-observation');
+ await page.click('#canvas-observation-select-C01');
+ assert.deepEqual(values(),['50.5','4.5','44','39']);
+});
+
+test('拖动、增删与快捷键共用组件历史，重排保留艺术字、层序和原图坐标',async t=>{
+ const f=await fixture(t),prepared=await f.prepare();
+ const second={...panels,componentId:'C02',z:5,referenceBBox:[130,15,190,60]};
+ const initial=await f.publish({target:prepared.target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[panels,second],...texts});
+ const url=new URL(f.origin);
+ url.search=new URLSearchParams({projectId:f.projectId,pageId:f.pageId,view:'versions'});
+ const page=await openEditorPage({origin:url.href});t.after(()=>page.dispose());
+ const field=id=>page.$('#canvas-observation-'+id);
+ const press=id=>page.click('#canvas-observation-'+id);
+ const current=async()=>(await f.prepare()).list;
+ const key=async(key,modifiers={})=>page.$('#canvas-component-review').onkeydown({target:field('box-C01'),key,preventDefault(){},stopPropagation(){},...modifiers});
+ await page.click('#image-version-node-'+prepared.source.id);
+ await page.click('#image-version-component-observation');
+ assert.equal(field('tools').hidden,false);
+ assert.equal(field('undo').disabled,true);
+ assert.equal(field('remove').disabled,true);
+ const drag=async(id,x)=>{
+  const box=field('box-'+id);
+  box.onpointerdown({button:0,pointerId:1,clientX:120,clientY:160});
+  box.onpointermove({pointerId:1,clientX:120+x/2,clientY:160});
+  box.onpointermove({pointerId:1,clientX:120+x,clientY:160});
+  await box.onpointerup();
+ };
+ await press('select-C01');
+ field('name').value='保留未提交的名称';
+ await writeFile(f.listPath,f.markdown+'\n');
+ await drag('C01',90);
+ assert.equal(field('left').value,'12');
+ assert.equal(field('box-C01').style.left,'5%');
+ assert.equal(field('undo').disabled,true);
+ assert.match(field('status').textContent,/清单.*变化/);
+ await writeFile(f.listPath,f.markdown);
+ await drag('C01',90);
+ assert.equal(field('left').value,'36');
+ assert.equal(field('name').value,'保留未提交的名称');
+ assert.equal(field('undo').disabled,false);
+ await key('z',{ctrlKey:true});
+ assert.equal(field('left').value,'12');
+ assert.equal(field('name').value,'保留未提交的名称');
+ assert.equal(field('undo').disabled,true);
+ await key('Z',{ctrlKey:true,shiftKey:true});
+ assert.equal(field('left').value,'36');
+ await press('remove');
+ const removed=await current();
+ assert.deepEqual(removed.rows.map(row=>row.englishName),['activity-title']);
+ assert.equal(removed.artworkTexts[0].componentId,'C01');
+ assert.equal(removed.observations[0].row.id,'C01');
+ assert.equal(removed.observations[0].componentId,'C01');
+ assert.equal(removed.observations[0].z,5);
+ assert.deepEqual(removed.observations[0].referenceBBox,second.referenceBBox);
+ assert.deepEqual(removed.ordinaryTexts,texts.ordinaryTexts);
+ await press('undo');
+ assert.equal(field('left').value,'36');
+ assert.equal((await current()).artworkTexts[0].componentId,'C02');
+ await press('undo');
+ assert.equal(field('left').value,'12');
+ await key('y',{ctrlKey:true});
+ await press('redo');
+ assert.deepEqual((await current()).rows,removed.rows);
+ await press('undo');
+ await press('add');
+ assert.equal(field('redo').disabled,true);
+ assert.equal(page.location.searchParams.get('componentId'),'C03');
+ assert.equal(field('left').value,'96');
+ await drag('C03',90);
+ assert.equal(field('left').value,'120');
+ await press('undo');
+ assert.equal(field('left').value,'96');
+ await press('undo');
+ assert.equal((await current()).rows.length,2);
+ await press('redo');
+ assert.equal(field('left').value,'96');
+ await press('redo');
+ assert.equal(field('left').value,'120');
+ assert.deepEqual((await current()).annotations[0].referenceBBox,[120,64,168,96]);
+ await key('Delete');
+ assert.equal((await current()).rows.length,2);
+ await press('undo');
+ assert.equal(field('left').value,'120');
+ field('revision').value=initial.revisionId;
+ await field('revision').onchange();
+ assert.equal(field('tools').hidden,true);
+ const old=await f.prepare({componentRevision:initial.revisionId});
+ assert.equal(old.list.rows.length,2);
+ assert.equal(old.list.artworkTexts[0].componentId,'C02');
+ assert.equal(await readFile(old.list.filePath,'utf8'),f.markdown);
+});
+
+test('从空图版新增组件，删除最后一项并恢复旧版，清单备份与原图保持一致',async t=>{
+ const f=await fixture(t),filePath=join(f.root,'手动.png');
+ await writeFile(filePath,f.bytes);
+ const {projectId,pageId}=await f.importImage({filePath,createProject:true});
+ const state=()=>f.call(f.base+'/prepare',{projectId,pageId});
+ const {source}=await state();
+ const target={projectId,pageId,sourceVersionId:source.id,sourceSha256:source.sha256};
+ const change=(list,input)=>f.call(f.base+'/change-members',{...target,componentRevision:list?.id,
+  observationVersion:list?.observationVersion,listSha256:list?.listSha256,...input});
+ const added=await change(null,{operation:'add'});
+ const {list}=await state();
+ assert.equal(added.revisionId,list.id);
+ assert.equal(list.annotations[0].status,'pending');
+ assert.deepEqual(list.annotations[0].referenceBBox,[96,64,144,96]);
+ await change(list,{operation:'remove',componentId:'C01'});
+ const empty=(await state()).list;
+ assert.deepEqual(empty.rows,[]);
+ assert.deepEqual(empty.annotations,[]);
+ await change(empty,{operation:'restore',restoreRevisionId:list.id});
+ const restored=(await state()).list;
+ assert.deepEqual(restored.rows,list.rows);
+ assert.deepEqual(restored.annotations,list.annotations);
+ assert.equal(restored.version,3);
+ assert.deepEqual(await readFile(filePath),f.bytes);
+ const original=await f.call(f.base+'/prepare',{projectId,pageId,componentRevision:list.id});
+ assert.equal(original.listStatus,'historical');
+ assert.equal(original.list.listSha256,restored.listSha256);
+ const refused=await f.request(f.base+'/change-members',{...target,componentRevision:list.id,
+  observationVersion:list.observationVersion,listSha256:list.listSha256,operation:'remove',componentId:'C01'});
+ assert.equal(refused.status,409);
+ assert.equal((await state()).list.id,restored.id);
 });
 
 test('工程页移动观察框后保留同一张图的五列清单及修订',async t=>{
@@ -289,7 +490,7 @@ test('组件观察在确认前和重开后按成员显示制作路线、逐件�
  const check=text=>{
   assert.match(text,/C01 签到底板.*透明优先.*上限 6 次/);
   assert.match(text,/C02 活动标题.*单图.*上限 4 次/);
-  assert.match(text,/新增生图 8 次.*结果未知.*额度内按原技能处理失败/);
+  assert.match(text,/新增生图 8 次.*连续 5 次基础设施异常.*收到图片后重新计数.*额度内按原技能处理失败/);
  };
  check(field('scope').textContent);
  await field('confirm').onclick();
@@ -410,9 +611,21 @@ test('宽窄窗口从图版核对摘要，取消分析后保留选择，从聊�
    const address=new URL(command.split(' ').at(-1));
    assert.equal(address.searchParams.get('componentSource'),source.id);
    const {target}=await f.prepare({sourceVersionId:address.searchParams.get('componentSource')});
-   await f.publish({target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[panels],...texts});
+   const markdown=f.markdown+'| C03 | 徽章 | 包含徽章，排除文字 | 透明PNG | badge |\n';
+   await writeFile(f.listPath,markdown);
+   await f.publish({target,listPath:f.listPath,listSha256:sha256(markdown),
+    observations:[panels,{...panels,componentId:'C03',referenceBBox:[120,40,165,80]}],...texts});
   }
   await press(obs('select-C01'));
+  if(width===1280){
+   const positions='['+obs('body')+'.scrollTop,'+obs('picture')+'.getBoundingClientRect().top,'+obs('rows')+'.getBoundingClientRect().top]';
+   let before;
+   await press(obs('box-C03'),async()=>{before=await edge.evaluate(positions);});
+   await edge.wait(obs('select-C03')+'.getAttribute("aria-pressed")==="true"');
+   assert.deepEqual(await edge.evaluate(positions),before);
+   assert.ok(await edge.evaluate(obs('rows')+'.scrollTop>0'));
+   await press(obs('select-C01'));
+  }
   await press(obs('member-C02'));
   const selected=await edge.evaluate('location.href');
   await press(obs('start-analysis'));

@@ -2165,10 +2165,13 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  await writeFile(join(priorStage,'preview.png'),'上次中断的未发布文件');
  const exported=await run('layerscene_finish_delivery',{exportId:delivery.exportId,fonts,confirmed:true});
  assert.equal(exported.files.length,9);
- for(const {versionId,sha256} of [...retained,...members]){
-  assert.equal(hash(await readFile(join(exported.directory,'assets',versionId+'.png'))),sha256);
- }
  const deliveredLayout=JSON.parse(await readFile(join(exported.directory,'layout.json'),'utf8'));
+ for(const {versionId,sha256} of [...retained,...members]){
+  const layer=deliveredLayout.layers.find(item=>item.versionId===versionId);
+  const bytes=await readFile(join(exported.directory,layer.asset));
+  assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20)],[layer.width,layer.height]);
+  assert.equal(deliveredLayout.assets.find(asset=>asset.path===layer.asset).original.sha256,sha256);
+ }
  assert.deepEqual(deliveredLayout.layers.map(layer=>[layer.z,layer.type,layer.versionId??layer.content]),
   delivery.layout.layers.map((layer,z)=>[z,layer.type,layer.versionId??layer.content]));
  await service.suitePlanner.hooks.onRecordChange({...old.request,response:'正式交付完成后的其他规划回执'});
@@ -2210,6 +2213,10 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  assert.deepEqual(coldProject.pages.find(p=>p.id===pageId),persisted.pages.find(p=>p.id===pageId));
  assert.equal(coldProject.pages.find(p=>p.id===pageId).instances.find(l=>l.content==='金币 +100').role,'value');
  const archive=JSON.parse(await readFile(join(exported.directory,'project.layerscene.json'),'utf8'));
+ for(const {versionId,sha256} of [...retained,...members]){
+  const file=archive.files.find(item=>item.path==='assets/'+versionId+'.png');
+  assert.equal(hash(Buffer.from(file.base64,'base64')),sha256);
+ }
  const {project:copy}=await service.importProject({archive});
  assert.notEqual(copy.id,id);
  const reward=project=>project.pages.find(page=>page.id===pageId).instances.find(layer=>layer.role==='value');

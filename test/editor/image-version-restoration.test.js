@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createEditorServer} from '../../src/editor/server.js';
 import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
+import {controlledSubscription} from '../../test-support/subscription.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
@@ -20,9 +21,39 @@ const list='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件
 const panel={componentId:'C01',referenceBBox:[4,3,34,25],z:0,includes:'连续边框',excludes:'数字',
  evidence:'核对底板在所选图版上的位置',status:'observed',observationMethod:'actual-image-review'};
 
-async function fixture(t){
+const recognizedPanel={id:'C01',englishName:'sign-in-panel',name:'签到新底板',description:'包含蓝色底板，排除白字',outputType:'透明PNG',
+ referenceBBox:[6,5,35,28],includes:'蓝色底板',excludes:'白字',evidence:'新图可见蓝色圆角边框',artworkTexts:[{content:'签到',referenceBBox:[8,8,22,18]}]};
+function analysisProvider(result){
+ return controlledSubscription({responses:async(input,options)=>{
+  const output=JSON.stringify(result(JSON.parse(options.body)));
+  const response={id:'resp_observed',status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:output}]}],usage:{total_tokens:20}};
+  return new Response('event: response.completed\ndata: '+JSON.stringify({type:'response.completed',response})+'\n\n',{headers:{'content-type':'text/event-stream'}});
+ }});
+}
+async function enableAnalysis(f,remote){
+ await f.ok('/api/subscription/authorize',{});
+ assert.equal((await remote.callback()).status,200);
+ await f.ok('/api/subscription/check',{});
+ const {analysisOptions:{accountId,models}}=await f.ok('/api/subscription');
+ return {analysisAccountId:accountId,model:models[0].id};
+}
+async function readAnalysis(f,target){
+ const state=await f.ok(observation+'/state?'+new URLSearchParams(target));
+ return state.sources.find(s=>s.id===target.sourceVersionId);
+}
+async function resultFor(f,target){
+ for(let i=0;i<160;i++){
+  const {recognition}=await readAnalysis(f,target);
+  if(recognition&&!['queued','running'].includes(recognition.status))return recognition;
+  await new Promise(resolve=>setTimeout(resolve,50));
+ }
+ assert.fail('未收到识别结果');
+}
+
+async function fixture(t,remote){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-image-version-restoration-')));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),
+  ...(remote?{subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}}:{}),
   componentProductionSkillDirectory:fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url))}));
  t.after(async()=>{
   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
@@ -565,4 +596,350 @@ test('重备份只清除已经按原登记摘要找回的清单缺项',async t=>
  assert.ok(recovered.files.some(file=>file.sha256===sha(source.visualBytes)&&file.path.startsWith('image-version-canvas/evidence/')));
  assert.ok(!recovered.omitted.some(item=>item.path===originalVisual.path));
  assert.ok(!(await f.ok(copyBase+'/recovery-status')).issues.some(issue=>issue.path===originalVisual.path));
+});
+
+test('跨图版继承已审核素材、手动替换与文字布局，独立修订可回退且不带授权',async t=>{
+ const f=await fixture(t),restoration='/api/canvas/component-restoration',inherit='/api/canvas/component-inheritance';
+ const {projectId,pageId}=f,original={projectId,pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const artifact=await qualifyRestorationComponent({ok:f.ok,...original,directory:f.root});
+ const generate=async(target,layoutMode='update')=>{
+  const {restoration:plan}=await f.ok(restoration+'/state?'+new URLSearchParams({...target,layoutMode}));
+  assert.ok(plan.versionId,JSON.stringify(plan.issues));
+  const {revision}=await f.ok(f.projectPath);
+  const {nodeId}=await f.ok(restoration+'/generate-node',{...target,layoutMode,nodeId:target.sourceVersionId,imageVersionId:target.sourceVersionId,versionId:plan.versionId,revision});
+  return (await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ };
+ const layer=await generate(original);
+ const {layout:{layers:[image,text]}}=await f.ok(layer.preview.layoutUrl);
+ const local=solidPng(55,39,160),id=randomUUID(),groupId=randomUUID();
+ await f.ok(f.route+'/nodes/'+layer.id+'/versions/'+layer.versionId+'/save',{operationId:randomUUID(),
+  images:[{id,componentId:image.componentId,png:local.toString('base64')}],
+  groups:[{id:groupId,name:'手动组',visible:true,locked:false}],
+  layers:[{...image,versionId:id,x:9,rotation:17,locked:true,visible:false,groupId},{...text,content:'人工标题',groupId}]});
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'新图.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const target={projectId,pageId,sourceVersionId:referenceId},data={...target,fromId:f.source.id,fromRevision:f.revisionId};
+ const {sources,layouts}=await f.ok(inherit+'/choices',target);
+ assert.equal(sources[0].id,f.source.id);
+ const without=await f.ok(inherit+'/preview',data);
+ assert.equal(without.items[0].asset.sha256,artifact.sha256);
+ assert.ok(layouts.some(l=>l.nodeId===layer.id&&!l.current&&l.versionId===layer.versionId));
+ const historical=await f.ok(inherit+'/preview',{...data,layoutId:layer.versionId});
+ assert.equal(historical.items[0].asset.sha256,artifact.sha256);
+ data.layoutId=layouts.find(l=>l.nodeId===layer.id&&l.current).versionId;
+ const plan=await f.ok(inherit+'/preview',data);
+ const [item]=plan.items;
+ assert.equal(item.kind,'same');assert.equal(item.action,'reuse');
+ assert.equal(item.asset.kind,'manual');assert.equal(item.asset.sha256,sha(local));
+ const apply={...data,digest:plan.digest,decisions:[{uid:item.uid,action:'reuse'}]};
+ await f.ok(inherit+'/apply',{...apply,digest:'invalid'},409);
+ const {revisionId}=await f.ok(inherit+'/apply',apply);
+ const next=await f.ok(observation+'/prepare',target);
+ assert.equal(next.list.id,revisionId);assert.deepEqual(next.list.approvals,[]);
+ assert.deepEqual(next.list.observations[0].referenceBBox,panel.referenceBBox);
+ assert.equal(next.list.observations[0].sourceReferenceId,referenceId);
+ assert.equal(next.list.inheritance.items[0].uid,item.uid);
+ const drafted=await generate({...target,componentRevision:revisionId});
+ const result=await f.ok(drafted.preview.layoutUrl);
+ const [a,b]=result.layout.layers;
+ assert.deepEqual([a.x,a.rotation,a.locked,a.visible,b.content],[9,17,true,false,'人工标题']);
+ assert.deepEqual(await f.ok(result.assets[0].url),local);
+ assert.equal(result.layout.groups[0].name,'手动组');
+ const rebuilt=await generate({...target,componentRevision:revisionId},'rebuild');
+ assert.notEqual(rebuilt.id,drafted.id);
+ const reset=await f.ok(rebuilt.preview.layoutUrl);
+ assert.deepEqual(reset.layout.layers.map(l=>l.x),[4,4]);
+ const again=await f.ok(inherit+'/preview',data);
+ const second=await f.ok(inherit+'/apply',{...apply,digest:again.digest,decisions:[{uid:item.uid,action:'generate'}]});
+ assert.notEqual(second.revisionId,revisionId);
+ const current=(await f.ok(observation+'/prepare',target)).list;
+ const undo=await f.ok(observation+'/change-members',{...target,sourceSha256:next.source.sha256,componentRevision:current.id,
+  listSha256:current.listSha256,observationVersion:current.observationVersion,operation:'restore',restoreRevisionId:revisionId});
+ const restored=(await f.ok(observation+'/prepare',target)).list;
+ assert.equal(restored.id,undo.revisionId);assert.equal(restored.inheritance.items[0].action,'reuse');
+ assert.deepEqual((await f.ok(observation+'/prepare',original)).list.observations[0].referenceBBox,panel.referenceBBox);
+ assert.equal((await f.ok('/api/canvas/component-production/state?'+new URLSearchParams({...target,componentRevision:undo.revisionId}))).runs.length,0);
+ const remove=f.route+'/delete-node',node={nodeId:f.source.id,versionId:f.source.versionId};
+ const child={nodeId:layer.id,versionId:data.layoutId};
+ const childDeletion=await f.ok(remove+'?'+new URLSearchParams(child));
+ assert.equal(childDeletion.reason,null);
+ await f.ok(remove,{...child,revision:childDeletion.revision});
+ const deletion=await f.ok(remove+'?'+new URLSearchParams(node));
+ assert.equal(deletion.reason,null);
+ await f.ok(remove,{...node,revision:deletion.revision});
+ const detached=await generate({...target,componentRevision:undo.revisionId});
+ const independent=await f.ok(detached.preview.layoutUrl);
+ assert.deepEqual(await f.ok(independent.assets[0].url),local);
+ assert.equal(independent.layout.layers[0].x,9);
+});
+
+test('跨图版继承缺素材时保护待确认项，可恢复失败的写入并按新范围确认制作',async t=>{
+ const remote=analysisProvider(()=>({components:[recognizedPanel],ordinaryTexts:[]}));
+ const f=await fixture(t,remote),inherit='/api/canvas/component-inheritance';
+ const selection=await enableAnalysis(f,remote);
+ const {projectId,pageId}=f;
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'目标.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const target={projectId,pageId,sourceVersionId:referenceId};
+ const data={...target,fromId:f.source.id,fromRevision:f.revisionId,options:{auto:false}};
+ const preview=await f.ok(inherit+'/preview',data);
+ const [{uid,action,asset}]=preview.items;
+ assert.equal(action,'review');assert.equal(asset,undefined);
+ const apply={...data,digest:preview.digest,decisions:[{uid,action}]};
+ await f.ok(inherit+'/apply',{...apply,decisions:[{uid,action:'reuse'}]},400);
+ await f.ok(inherit+'/apply',apply);
+ const read=()=>f.ok(observation+'/prepare',target);
+ const scope=({list,source})=>({...target,componentRevision:list.id,sourceSha256:source.sha256,listSha256:list.listSha256,observationVersion:list.observationVersion});
+ const before=await read(),limits={intent:'production',callLimit:1,componentIds:['C01'],attemptPolicy:'stop-on-first-failure'};
+ await f.ok(observation+'/confirm',{...scope(before),...limits},409);
+ const retry=await f.ok(inherit+'/preview',data);
+ const request={...apply,digest:retry.digest};
+ const backup=before.list.filePath.replace(/\.md$/,'.rev-1.md');
+ await writeFile(backup,'保留现有文件',{flag:'wx'});
+ await f.ok(inherit+'/apply',request,409);
+ await rename(backup,backup+'.saved');
+ await f.ok(inherit+'/apply',request);
+ const pending=await read();
+ assert.equal(pending.list.version,2);
+ await f.ok(observation+'/change-members',{...scope(pending),operation:'resolve',componentId:'C01',action:'generate'});
+ const unrecognized=await read();
+ await f.ok(observation+'/confirm',{...scope(unrecognized),...limits},409);
+ const {recognitionScope:canvas}=await readAnalysis(f,target);
+ await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),canvas:{...canvas,changes:null}},409);
+ await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),canvas},202);
+ const analysis=await resultFor(f,target);
+ assert.equal(analysis.status,'completed',analysis.message);
+ await f.ok(observation+'/change-members',{...scope(unrecognized),operation:'recognize',taskId:randomUUID()},409);
+ await f.ok(observation+'/confirm',{...scope(unrecognized),...limits},409);
+ await f.ok(observation+'/change-members',{...scope(unrecognized),operation:'recognize',taskId:analysis.id});
+ const ready=await read();
+ assert.equal(ready.list.rows[0].name,recognizedPanel.name);
+ assert.deepEqual(ready.list.observations[0].referenceBBox,recognizedPanel.referenceBBox);
+ assert.equal(ready.list.artworkTexts[0].content,'签到');
+ assert.equal(ready.list.inheritance.items[0].uid,uid);
+ assert.equal(ready.list.inheritance.items[0].action,'generate');
+ const prepare='/api/canvas/component-production/prepare';
+ await f.ok(prepare,scope(ready),409);
+ await f.ok(observation+'/confirm',{...scope(ready),...limits});
+ const [approval]=(await read()).list.approvals;
+ const approved=await f.ok(prepare,{...scope(ready),componentApproval:approval.id});
+ assert.equal(approved.approval.callLimit,1);
+ assert.deepEqual(approved.target.componentIds,['C01']);
+ // 模拟本地账本已记录的失败，确认不会沿用耗尽的额度或重复授权。
+ const root=join(f.root,'projects','.canvas-component-production'),requestId=sha('failed');
+ await mkdir(root,{recursive:true});
+ await writeFile(join(root,projectId+'_'+pageId+'_'+requestId+'.json'),JSON.stringify({requestId,target:approved.target,
+  registeredAt:new Date().toISOString(),summary:{failed:['C01']},members:[{componentId:'C01',stageComponentId:'C01',status:'needs-attention'}]}));
+ await f.ok(observation+'/confirm',{...scope(ready),...limits});
+ await f.ok(observation+'/confirm',{...scope(ready),...limits});
+ const approvals=(await read()).list.approvals;
+ assert.equal(approvals.length,2);
+ assert.notEqual(approvals[1].id,approval.id);
+ assert.deepEqual(approvals[1].retryOf,[requestId]);
+ await f.ok(observation+'/change-members',{...scope(ready),operation:'add'});
+ const added=await read();
+ assert.equal(added.list.inheritance.items.at(-1).action,'generate');
+ assert.equal(added.list.inheritance.items.at(-1).kind,'added');
+ assert.deepEqual(added.list.approvals,[]);
+ await f.ok(observation+'/change-members',{...scope(added),operation:'remove',componentId:'C01'});
+ const remaining=await read();
+ assert.equal(remaining.list.rows[0].id,'C01');
+ assert.equal(remaining.list.inheritance.items[0].uid,added.list.inheritance.items.at(-1).uid);
+ assert.notEqual(remaining.list.inheritance.items[0].uid,uid);
+});
+
+test('清单增删后自动带入同一图版已审核的 PNG，只对连续且定义相同的组件复用',async t=>{
+ const f=await fixture(t),{projectId,pageId}=f;
+ const original={projectId,pageId,sourceVersionId:f.source.id};
+ const asset=await qualifyRestorationComponent({ok:f.ok,...original,componentRevision:f.revisionId,directory:f.root});
+ async function edit(operation,componentId){
+  const {list,source}=await f.ok(observation+'/prepare',original);
+  return f.ok(observation+'/change-members',{...original,componentRevision:list.id,sourceSha256:source.sha256,
+   listSha256:list.listSha256,observationVersion:list.observationVersion,operation,componentId});
+ }
+ const {revisionId}=await edit('add');
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'目标.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const target={projectId,pageId,sourceVersionId:referenceId},payload={...target,fromId:f.source.id,fromRevision:revisionId};
+ const base='/api/canvas/component-inheritance/';
+ const plan=await f.ok(base+'preview',payload);
+ assert.equal(plan.items[0].action,'reuse');
+ assert.equal(plan.items[0].asset.sha256,asset.sha256);
+ assert.equal(plan.items[0].asset.revisionId,f.revisionId);
+ assert.equal(plan.items[1].asset,undefined);
+ await f.ok(base+'apply',{...payload,digest:plan.digest,decisions:plan.items.map(({uid,action})=>({uid,action}))});
+ const saved=(await f.ok(observation+'/prepare',target)).list;
+ assert.equal(saved.inheritance.items[0].asset.sha256,asset.sha256);
+ assert.equal(saved.rows.length,2);
+ const removed=await edit('remove','C01');
+ const after=await f.ok(base+'preview',{...payload,fromRevision:removed.revisionId});
+ assert.equal(after.items[0].id,'C01');
+ assert.equal(after.items[0].asset,undefined);
+});
+
+test('继承引导区分未变化与缺少 PNG，回到组件观察后单独确认制作范围',async t=>{
+ const remote=analysisProvider(()=>({components:[recognizedPanel],ordinaryTexts:[]}));
+ const f=await fixture(t,remote);
+ await enableAnalysis(f,remote);
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId:f.pageId,name:'新版.png',role:'structure',
+  canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ const get=key=>page.$('#inherit-'+key),obs=key=>page.$('#canvas-observation-'+key);
+ await page.click('#image-version-node-'+referenceId);
+ await page.click('#image-version-component-observation');
+ await page.click('#canvas-observation-inherit');
+ assert.equal(get('settings').open,false);
+ assert.equal(get('new').getAttribute('aria-pressed'),'true');
+ assert.match(get('summary').textContent,/0 项变化，1 项未变化/);
+ assert.equal(get('warning').hidden,false);
+ assert.match(get('apply').textContent,/继承 1 个组件.*不消耗/);
+ await page.click('#inherit-find');
+ assert.match(get('results').children[0].textContent,/未找到匹配/);
+ get('filter').value='missing';get('filter').onchange();
+ await page.click('#inherit-remake');
+ assert.equal(get('later').textContent,'1 项');
+ await page.click('#inherit-apply');
+ assert.equal(obs('incremental').hidden,false);
+ assert.equal(obs('member-C01').checked,true);
+ assert.equal(obs('changes').disabled,true);
+ await page.click('#canvas-observation-changes');
+ assert.equal(obs('making').hidden,true);
+ await page.click('#canvas-observation-recognize');
+ assert.match(obs('analysis-info').textContent,/仅更新 C01/);
+ assert.equal(obs('analysis-submit').disabled,false,obs('analysis-notice').textContent);
+ await page.click('#canvas-observation-analysis-submit');
+ assert.equal(obs('analysis').open,false,obs('analysis-notice').textContent);
+ const result=await resultFor(f,{projectId:f.projectId,pageId:f.pageId,sourceVersionId:referenceId});
+ assert.equal(result.status,'completed',result.message);
+ await page.poll();
+ assert.equal(obs('changes').disabled,true);
+ assert.match(obs('recognize').textContent,/核对识别结果/);
+ await page.click('#canvas-observation-recognize');
+ assert.equal(obs('analysis-preview').children[0].children.length,2);
+ await page.click('#canvas-observation-analysis-submit');
+ assert.equal(obs('changes').disabled,false,obs('analysis-notice').textContent);
+ await page.click('#canvas-observation-changes');
+ assert.equal(obs('intent').value,'production');
+ assert.equal(obs('limit').value,'1');
+ assert.equal(obs('making').hidden,false);
+ assert.match(obs('scope').textContent,/选定 1 项/);
+ const {list}=await f.ok(observation+'/prepare',{projectId:f.projectId,pageId:f.pageId,sourceVersionId:referenceId});
+ assert.deepEqual(list.approvals,[]);
+ await page.click('#canvas-observation-undo');
+ assert.equal(obs('changes').disabled,true);
+ await page.click('#canvas-observation-redo');
+ assert.equal(obs('changes').disabled,false);
+ await page.click('#canvas-observation-undo');
+ await page.click('#canvas-observation-undo');
+ assert.equal(obs('incremental').hidden,true);
+ await page.click('#canvas-observation-redo');
+ assert.equal(obs('incremental').hidden,false);
+});
+
+test('订阅识别使用选中图版，拒绝越界结果，首次应用后可撤销重做',async t=>{
+ const requests=[];
+ const remote=analysisProvider(body=>{
+  requests.push(body);
+  return {components:[requests.length===1?{...recognizedPanel,referenceBBox:[0,0,9999,10]}:recognizedPanel],
+   ordinaryTexts:[{content:'时间',classification:'variable',referenceBBox:[1,35,25,42]}]};
+ });
+ const f=await fixture(t,remote);
+ await enableAnalysis(f,remote);
+ const png=solidPng(85,60,85).toString('base64');
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId:f.pageId,name:'新底板.png',role:'structure',canvasAction:'replace',png});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:referenceId};
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ const obs=key=>page.$('#canvas-observation-'+key),click=key=>page.click('#canvas-observation-'+key);
+ await page.click('#image-version-node-'+referenceId);
+ await page.click('#image-version-component-observation');
+ for(const expected of ['failed','completed']){
+  await click('start-analysis');
+  await click('analysis-submit');
+  assert.equal(obs('analysis').open,false,obs('analysis-notice').textContent);
+  const task=await resultFor(f,target);
+  assert.equal(task.status,expected,task.message);
+  assert.equal(requests.at(-1).input[1].content[1].image_url,'data:image/png;base64,'+png);
+  assert.equal((await readAnalysis(f,target)).lists.length,0);
+  await page.poll();
+ }
+ await click('start-analysis');
+ assert.equal(obs('analysis-submit').textContent,'应用识别结果');
+ await click('analysis-again');
+ assert.equal(obs('analysis-submit').textContent,'确认并开始识别');
+ await click('analysis-cancel');
+ await click('start-analysis');
+ await click('analysis-submit');
+ assert.equal(obs('analysis').open,false,obs('analysis-notice').textContent);
+ const latest=async()=>(await readAnalysis(f,target)).lists.at(-1);
+ assert.equal((await latest()).rows[0].name,recognizedPanel.name);
+ assert.equal((await latest()).ordinaryTexts[0].classification,'variable');
+ await click('undo');
+ assert.equal((await latest()).rows.length,0);
+ await click('redo');
+ assert.equal((await latest()).rows.length,1);
+ assert.equal(requests.length,2);
+});
+
+test('订阅识别在浏览器中只更新待制作项，保留其余组件和独立文字',browserTestOptions,async t=>{
+ let targets;
+ const remote=analysisProvider(body=>{
+  targets=JSON.parse(body.input[1].content[0].text).targets;
+  return {components:[{...recognizedPanel,id:'C02',englishName:targets[0].englishName}],ordinaryTexts:[]};
+ });
+ const f=await fixture(t,remote);
+ await enableAnalysis(f,remote);
+ const {projectId,pageId}=f;
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'新增按钮.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const target={projectId,pageId,sourceVersionId:referenceId},data={...target,fromId:f.source.id,fromRevision:f.revisionId};
+ const path='/api/canvas/component-inheritance';
+ const preview=await f.ok(path+'/preview',data);
+ await f.ok(path+'/apply',{...data,digest:preview.digest,decisions:preview.items.map(({uid})=>({uid,action:'missing'}))});
+ const {source,list}=await f.ok(observation+'/prepare',target);
+ await f.ok(observation+'/change-members',{...target,sourceSha256:source.sha256,componentRevision:list.id,
+  listSha256:list.listSha256,observationVersion:list.observationVersion,operation:'add'});
+ const profile=await mkdtemp(join(tmpdir(),'ls-recognition-browser-'));
+ const edge=await openIsolatedEdge(t,profile);
+ t.after(async()=>{await edge?.close();await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:200});});
+ if(!edge)return;
+ const field=key=>'document.getElementById("canvas-observation-'+key+'")';
+ async function click(el){
+  await edge.wait(el+'?.getClientRects().length && !'+el+'.disabled',400);
+  await edge.evaluate(el+'.click()');
+ }
+ await edge.call('Page.navigate',{url:f.url.href});
+ await click('document.getElementById("image-version-node-'+referenceId+'")');
+ await click('document.getElementById("image-version-component-observation")');
+ await click(field('recognize'));
+ assert.equal(await edge.evaluate(field('all-pending')+'.disabled'),true);
+ assert.equal(await edge.evaluate(field('changes')+'.disabled'),true);
+ await click(field('analysis-submit'));
+ await edge.wait(field('recognize')+'.textContent.includes("核对识别结果")',400);
+ await click(field('recognize'));
+ assert.match(await edge.evaluate(field('analysis-preview')+'.innerText'),/签到新底板/);
+ assert.equal(await edge.evaluate(field('changes')+'.disabled'),true);
+ await click(field('analysis-submit'));
+ await click(field('changes'));
+ assert.equal(await edge.evaluate(field('member-C01')+'.checked'),false);
+ assert.equal(await edge.evaluate(field('member-C02')+'.checked'),true);
+ assert.match(await edge.evaluate(field('resize-summary')+'.textContent'),/继承时.*当前/);
+ assert.equal(await edge.evaluate(field('select-count')+'.textContent'),'已选 1 / 2');
+ await click(field('all-pending'));
+ assert.equal(await edge.evaluate(field('limit')+'.value'),'2');
+ assert.equal(await edge.evaluate(field('member-C01')+'.checked'),true);
+ await click(field('select-none'));
+ assert.equal(await edge.evaluate(field('confirm')+'.disabled'),true);
+ assert.equal(await edge.evaluate(field('select-count')+'.textContent'),'已选 0 / 2');
+ await click(field('select-all'));
+ await click(field('prepare-selected'));
+ assert.equal(await edge.evaluate(field('select-count')+'.textContent'),'已选 2 / 2');
+ assert.equal(await edge.evaluate(field('confirm')+'.disabled'),false);
+ assert.equal((await readAnalysis(f,target)).lists.at(-1).approvals.length,0);
+ await click(field('confirm'));
+ await edge.wait(field('approvals')+'.children.length===1',400);
+ const [approval]=(await readAnalysis(f,target)).lists.at(-1).approvals;
+ assert.deepEqual(approval.componentIds,['C01','C02']);
+ assert.equal(approval.callLimit,2);
+ assert.deepEqual(targets.map(row=>row.id),['C02']);
+ const updated=(await f.ok(observation+'/prepare',target)).list;
+ assert.deepEqual(updated.ordinaryTexts,list.ordinaryTexts);
+ assert.deepEqual(updated.rows[0],list.rows[0]);
+ assert.deepEqual(updated.observations.find(r=>r.componentId==='C01').referenceBBox,panel.referenceBBox);
+ assert.deepEqual(updated.observations.find(r=>r.componentId==='C02').referenceBBox,recognizedPanel.referenceBBox);
 });

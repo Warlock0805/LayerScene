@@ -17,7 +17,7 @@ export function imageVersionEditLocation(project,{requestId,source}){
 
 export function imageVersionEditSummary(project,request){
  const {requestId,instructions,callLimit,mode,region,regions,status,reason,attempts,createdAt}=request;
- return {requestId,...imageVersionEditLocation(project,request),instructions,callLimit,mode,region,regions,status,reason,attemptCount:attempts.length,createdAt};
+ return {requestId,...imageVersionEditLocation(project,request),designSize:request.designSize,instructions,callLimit,mode,region,regions,status,reason,attemptCount:attempts.length,createdAt};
 }
 
 export function withImageVersionAdoption(stored,adoption){

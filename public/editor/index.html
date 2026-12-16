@@ -156,6 +156,7 @@
    <div class="modal-actions">
     <button id="canvas-batch-export-all" type="button">全选可用界面</button>
     <button id="canvas-batch-export-clear" type="button">清空勾选</button>
+    <label><input id="canvas-batch-export-originals" type="checkbox">同时导出高清原始素材</label>
     <button id="canvas-batch-export-run" class="primary" type="button">导出所选界面</button>
    </div>
    <p id="canvas-batch-export-feedback" role="status"></p>
@@ -179,6 +180,7 @@
    <div class="modal-actions">
     <button id="canvas-component-batch-export-all" type="button">全选可用界面</button>
     <button id="canvas-component-batch-export-clear" type="button">清空勾选</button>
+    <label><input id="canvas-component-batch-export-originals" type="checkbox">同时导出高清原始素材</label>
     <button id="canvas-component-batch-export-run" class="primary" type="button">导出所选界面</button>
    </div>
    <p id="canvas-component-batch-export-feedback" role="status"></p>
@@ -366,6 +368,7 @@
       <p id="project-delivery-summary"></p>
       <ul id="project-delivery-pages" aria-label="工程界面及确认版次"></ul>
       <label>交付位置<input id="project-delivery-directory" type="text" placeholder="本机已有目录的完整路径"></label>
+      <label><input id="project-delivery-originals" type="checkbox">程序包同时附带高清原始素材</label>
       <div class="modal-actions">
         <button id="project-delivery-submit" class="primary" type="button" disabled>生成美术包和程序包</button>
         <button id="project-delivery-refresh" type="button">刷新版次</button>
@@ -422,8 +425,82 @@
     <dialog id="canvas-component-review" aria-labelledby="canvas-observation-title" hidden>
       <div class="canvas-observation-header">
         <h2 id="canvas-observation-title">组件观察</h2>
+        <div id="canvas-observation-tools" role="group" aria-label="组件编辑" hidden>
+          <button id="canvas-observation-undo" type="button" title="撤销 (Ctrl+Z)" disabled>撤销</button>
+          <button id="canvas-observation-redo" type="button" title="重做 (Ctrl+Y 或 Ctrl+Shift+Z)" disabled>重做</button>
+          <button id="canvas-observation-inherit" type="button" aria-haspopup="dialog">继承已有组件</button>
+          <button id="canvas-observation-add" type="button">新增组件</button>
+          <button id="canvas-observation-remove" type="button" class="danger" title="删除所选组件 (Delete)" disabled>删除组件</button>
+        </div>
         <button id="canvas-observation-close" type="button" aria-label="关闭组件观察" title="关闭组件观察">×</button>
       </div>
+      <dialog id="inherit-dialog" aria-labelledby="inherit-title">
+        <header>
+          <h2 id="inherit-title">继承已有组件</h2>
+          <strong id="inherit-summary" aria-live="polite"></strong>
+          <button id="inherit-undo" type="button" title="Ctrl+Z" disabled>撤销</button>
+          <button id="inherit-redo" type="button" title="Ctrl+Y" disabled>重做</button>
+          <button id="inherit-cancel" type="button">取消</button>
+          <button id="inherit-apply" type="button" class="primary" disabled>确认继承（不消耗生图额度）</button>
+        </header>
+        <details id="inherit-settings">
+          <summary><span>高级设置</span><span id="inherit-origin"></span></summary>
+          <div class="inherit-fields">
+            <label>来源节点<select id="inherit-source"></select></label>
+            <label>来源清单<select id="inherit-revision"></select></label>
+            <label>来源分层稿<select id="inherit-layout-id"></select></label>
+            <div>目标节点<strong id="inherit-target"></strong></div>
+          </div>
+          <div class="inherit-options">
+            <label><input type="checkbox" id="inherit-list" checked>继承组件清单</label>
+            <label><input type="checkbox" id="inherit-manual" checked>继承手动修改</label>
+            <label><input type="checkbox" id="inherit-assets" checked>继承已有组件素材</label>
+            <label><input type="checkbox" id="inherit-layout" checked>继承图层布局</label>
+            <label><input type="checkbox" id="inherit-auto" checked>自动识别差异</label>
+          </div>
+        </details>
+        <section class="inherit-body">
+          <div class="inherit-left">
+            <div class="inherit-bar">
+              <button id="inherit-new" type="button">新图</button>
+              <button id="inherit-old" type="button">旧图</button>
+              <button id="inherit-diff" type="button">差异对比</button>
+              <span id="inherit-view-tip"></span>
+              <button id="inherit-copy" type="button">复制差异分析指令</button>
+            </div>
+            <div class="inherit-stage"><div id="inherit-picture"></div></div>
+            <div id="inherit-details"></div>
+          </div>
+          <div class="inherit-right">
+            <div id="inherit-overview">
+              <div>继承清单<strong id="inherit-total">—</strong></div>
+              <div>复用图片<strong id="inherit-reused">—</strong></div>
+              <div>后续制作<strong id="inherit-later">—</strong></div>
+            </div>
+            <section id="inherit-warning" hidden>
+              <div class="inherit-bar">
+                <strong id="inherit-missing-title"></strong>
+                <button type="button" id="inherit-find">查找已有素材</button>
+              </div>
+              <p id="inherit-missing-note"></p>
+              <div id="inherit-results" role="status" hidden></div>
+            </section>
+            <div class="inherit-bar">
+              <select id="inherit-filter" aria-label="筛选组件">
+                <option value="changes">只看变化和待确认</option>
+                <option value="all">全部组件</option>
+                <option value="missing">缺少素材</option>
+                <option value="review">待确认</option>
+                <option value="generate">待生成</option>
+              </select>
+              <button id="inherit-reuse" type="button">批量复用</button>
+              <button id="inherit-remake" type="button">批量标记待制作</button>
+            </div>
+            <div id="inherit-rows"></div>
+          </div>
+        </section>
+        <footer><span id="inherit-status" role="status"></span><strong id="inherit-cost"></strong></footer>
+      </dialog>
       <div id="canvas-observation-body">
         <div class="canvas-observation-controls canvas-observation-versions">
           <label>图片版本<select id="canvas-observation-source"></select></label>
@@ -432,6 +509,13 @@
           <button id="canvas-observation-reuse" type="button" aria-controls="project-canvas-reuse" aria-expanded="false" hidden>复用确认</button>
         </div>
         <p id="canvas-observation-status" role="status"></p>
+        <div id="canvas-observation-incremental" hidden>
+          <div><strong id="canvas-observation-counts"></strong><p id="canvas-observation-next"></p></div>
+          <button type="button" id="canvas-observation-recognize" aria-haspopup="dialog" class="primary" hidden>重新识别变化组件</button>
+          <button type="button" id="canvas-observation-changes" class="primary" disabled>仅制作新增和变化组件</button>
+          <button type="button" id="canvas-observation-all-pending" hidden disabled>制作变化和缺图组件</button>
+          <button type="button" id="canvas-observation-retry" hidden>仅重试失败项</button>
+        </div>
         <details id="canvas-observation-identity" class="canvas-observation-path" hidden>
           <summary id="canvas-observation-summary"></summary>
           <p id="canvas-observation-version-id"></p>
@@ -441,13 +525,23 @@
           <button type="button" id="canvas-observation-copy-list-sha">复制清单摘要</button>
           <div id="canvas-observation-copy-fallback"></div>
         </details>
+        <p id="canvas-observation-recognition-status" role="status" hidden></p>
         <dialog id="canvas-observation-analysis" aria-labelledby="canvas-observation-analysis-title">
           <h3 id="canvas-observation-analysis-title">确认组件分析</h3>
           <p id="canvas-observation-analysis-target" class="canvas-observation-path"></p>
-          <p>复制指令后在聊天中提交，识别独立图片、普通文字和艺术字。结果将登记到这张图版，新增生图 0 次。</p>
+          <p id="canvas-observation-analysis-info"></p>
+          <div id="canvas-observation-analysis-settings" class="canvas-observation-controls">
+            <label>订阅模型<select id="canvas-observation-analysis-model"></select></label>
+            <label>推理强度<select id="canvas-observation-analysis-effort"></select></label>
+          </div>
+          <div id="canvas-observation-analysis-preview"></div>
+          <p role="status" id="canvas-observation-analysis-notice"></p>
           <div class="canvas-observation-controls">
             <button id="canvas-observation-analysis-cancel" type="button">取消</button>
-            <button id="canvas-observation-analyze" class="primary" type="button" hidden>复制组件分析指令</button>
+            <button id="canvas-observation-analyze" type="button" hidden>复制组件分析指令</button>
+            <button id="canvas-observation-analysis-again" type="button" hidden>重新识别</button>
+            <button id="canvas-observation-analysis-check" type="button" hidden>检查授权和模型</button>
+            <button id="canvas-observation-analysis-submit" type="button" class="primary" disabled>确认并开始识别</button>
           </div>
         </dialog>
         <p id="canvas-observation-copy-status" class="canvas-observation-path" role="status"></p>
@@ -461,11 +555,21 @@
             </div>
             <fieldset id="canvas-observation-edit" hidden>
               <legend id="canvas-observation-edit-title">观察框</legend>
+              <details id="canvas-observation-resize" hidden>
+                <summary id="canvas-observation-resize-summary"></summary>
+                <div id="canvas-observation-resize-images"></div>
+              </details>
               <div class="canvas-observation-controls">
-                <label>左（原图 px）<input id="canvas-observation-left" type="number" min="0" step="1"></label>
-                <label>上（原图 px）<input id="canvas-observation-top" type="number" min="0" step="1"></label>
-                <label>宽（原图 px）<input id="canvas-observation-width" type="number" min="1" step="1"></label>
-                <label>高（原图 px）<input id="canvas-observation-height" type="number" min="1" step="1"></label>
+                <label>坐标系<select id="canvas-observation-coordinates">
+                  <option value="design">设计坐标</option><option value="source">原图坐标</option>
+                </select></label>
+                <p id="canvas-observation-comparison" class="muted"></p>
+              </div>
+              <div class="canvas-observation-controls">
+                <label>左 X（px）<input id="canvas-observation-left" type="number" min="0" step="0.01"></label>
+                <label>上 Y（px）<input id="canvas-observation-top" type="number" min="0" step="0.01"></label>
+                <label>宽（px）<input id="canvas-observation-width" type="number" min="1" step="1"></label>
+                <label>高（px）<input id="canvas-observation-height" type="number" min="1" step="1"></label>
               </div>
               <div class="canvas-observation-controls">
                 <label>位置观察依据<input id="canvas-observation-evidence" type="text" maxlength="1000"></label>
@@ -506,6 +610,7 @@
                   <option value="dark">深色</option>
                   <option value="light">浅色</option>
                 </select></label>
+              <label id="canvas-restoration-mode-field" hidden>装配方式<select id="canvas-restoration-mode"><option value="update">基于已有分层稿更新</option><option value="rebuild">重新装配分层稿</option></select></label>
               <button id="canvas-restoration-generate" type="button" class="primary" hidden>生成分层还原稿</button>
               <button id="canvas-restoration-original" type="button" hidden>切回原工程分层</button>
               <p id="canvas-restoration-status" role="status"></p>
@@ -515,6 +620,12 @@
                 <ul id="canvas-restoration-issues-list"></ul>
               </details>
             </section>
+            <div id="canvas-observation-selection" hidden>
+              <strong id="canvas-observation-select-count" role="status"></strong>
+              <button type="button" id="canvas-observation-select-all">全选</button>
+              <button type="button" id="canvas-observation-select-none">清空选择</button>
+              <button type="button" id="canvas-observation-prepare-selected">核对所选制作范围</button>
+            </div>
             <div id="canvas-observation-rows" class="canvas-observation-rows"></div>
             <section id="canvas-observation-ordinary-section" hidden><h3>普通文字</h3><ul id="canvas-observation-ordinary"></ul></section>
             <section id="canvas-observation-artwork-section" hidden><h3>艺术字（独立图片）</h3><ul id="canvas-observation-artwork"></ul></section>
@@ -522,6 +633,7 @@
         </div>
         <section id="canvas-observation-confirmation" hidden>
           <h3>确认组件清单范围</h3>
+          <p id="canvas-observation-making" hidden>确认范围和额度后，复制下方的制作指令发到聊天。确认本身不会生图。</p>
           <p id="canvas-observation-confirm-basis" class="canvas-observation-path"></p>
           <p id="canvas-observation-scope"></p>
           <div id="canvas-observation-confirm-controls" class="canvas-observation-controls">
@@ -629,6 +741,7 @@
     <button id="layer-replace-image" type="button" aria-haspopup="dialog" hidden>更换图片</button>
     <input id="layer-replace-file" type="file" accept="image/png,.png" hidden>
     <button id="layer-material-versions" type="button" aria-controls="component-generation" hidden>素材版本</button>
+    <select id="export-layer-mode" aria-label="图片图层导出方式" hidden></select>
     <button id="export-layer" type="button" hidden>导出此图层为 PNG</button>
     <p id="conversation-summary" class="muted" aria-live="polite"></p>
   </aside>

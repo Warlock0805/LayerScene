@@ -149,7 +149,7 @@ export async function confirmListReview(service,entry,input,resolveReuse,project
  if(input.expectedAssets!==undefined&&(!reuseOnly||!isDeepStrictEqual(input.expectedAssets,assets)))
   throw service.editError('原审核 PNG 已变化，请刷新并核对所选组件。',409);
  const stopConditions=listOnly?['list-reviewed']:reuseOnly?['scope-complete','reuse-unavailable']:
-  ['scope-complete','call-limit','unknown-result',...(first?['first-failure']:['original-skill-stop'])];
+  ['scope-complete','call-limit','five-consecutive-infrastructure-failures',...(first?['first-failure']:['original-skill-stop'])];
  const phaseCallLimits=intent!=='production'?{}:{
   ...(chosen.some(row=>row.outputType==='透明PNG')?{direct:1,solid:first?1:2,alpha:first?1:2}:{}),
   ...(chosen.some(row=>row.outputType==='单图')?{single:first?1:3,recovery:first?0:1}:{})
@@ -241,7 +241,7 @@ export async function replaceAuthorityList(service,previous,revision,recoverOnly
  const actualFile=async()=>relative(join(await realpath(dirname(path)),basename(path)),await realpath(path))==='';
  const current=await readSource(service,path,textLimit);
  const currentDigest=digest(current);
- if(currentDigest===revision.entry.artifact.sha256){
+ if(currentDigest===revision.entry.artifact.sha256&&currentDigest!==sha256){
   if(digest(await readSource(service,revision.backupPath,textLimit))!==sha256)
    throw service.editError('原清单修订备份的字节已变化，请核对。',409);
   return true;

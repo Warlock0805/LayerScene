@@ -328,6 +328,17 @@ test('从原工程选择待补页，失败后仍能按原范围一次生成美�
  assert.equal(program.excluded[0].itemId,excludedId);
  const adaptation=JSON.parse(await readFile(join(shipment.program.directory,program.pages[0].adaptation.path),'utf8'));
  assert.deepEqual(adaptation.previews.map(({sha256})=>sha256),previews.map(({sha256})=>sha256));
+ const hd=await ok(deliveryRoute,{...input,includeOriginals:true});
+ assert.notEqual(hd.deliveryId,shipment.deliveryId);
+ const layout=JSON.parse(await readFile(join(hd.program.directory,program.pages[0].layout.path),'utf8'));
+ const image=layout.layers.find(layer=>layer.type==='image');
+ const asset=layout.assets.find(item=>item.path===image.asset);
+ const folder=join(hd.program.directory,program.pages[0].directory);
+ const design=await readFile(join(folder,image.asset)),original=await readFile(join(folder,asset.original.path));
+ assert.deepEqual([design.readUInt32BE(16),design.readUInt32BE(20)],[image.width,image.height]);
+ assert.equal(createHash('sha256').update(original).digest('hex'),asset.original.sha256);
+ assert.equal((await ok(deliveryRoute,{...input,includeOriginals:true})).deliveryId,hd.deliveryId);
+ assert.equal((await ok(deliveryRoute,input)).deliveryId,shipment.deliveryId);
 });
 
 test('工程交付可以从缺项直接定位待处理界面',async t=>{

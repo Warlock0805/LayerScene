@@ -4,6 +4,7 @@ import {basename,extname,join} from 'node:path';
 import {imageLimit,readSource,validId} from './canvas-sources.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {visualPageState} from './page-state.js';
+import {layersOnCanvas} from './canvas-assembly.js';
 import {pngSize} from './png.js';
 import {stableId} from './batch-workbench-layout.js';
 
@@ -201,7 +202,10 @@ export function createProjectBatchAttachments(service,workbench,resume,layouts){
    return {...placed,componentId,versionId};
   });
   if(!detached)for(const {versionId,bytes} of files.values())await storeVerifiedProjectFile(service,directory,versionId+'.png',bytes);
-  return {layout:{width,height,instances,groups:groups.map(group=>({...group,id:layerId(group.id)})),canvasSizeOverride:{width,height}},
+  const page=service.pageFor(project,pageId),design=page.canvasLayoutVersions?.parked.manual??page;
+  const canvasSizeOverride={width:design.width,height:design.height};
+  return {layout:{...canvasSizeOverride,instances:layersOnCanvas(design,frozen.layout,instances),
+    groups:groups.map(group=>({...group,id:layerId(group.id)})),canvasSizeOverride},
    components,versions,...(detached?{assets:[...files.values()]}:{})};
  }
 

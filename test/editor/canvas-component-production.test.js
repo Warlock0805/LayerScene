@@ -18,13 +18,18 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const list='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 签到底板 | 包含连续边框，排除数字 | 透明PNG | sign-in-panel |\n';
 const observation={componentId:'C01',referenceBBox:[4,3,34,25],includes:'连续边框',excludes:'数字',
  evidence:'受控夹具的原图区域',status:'observed',observationMethod:'actual-image-review'};
-const workspaceSkill=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
+const workspaceSkill=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-12-16/',import.meta.url));
 const skill=process.env.LAYERSCENE_TEST_CANVAS_COMPONENT_SKILL??workspaceSkill;
+test('连续五次异常暂停，超时回执、过期租约与已冻结任务按原调用恢复',async()=>{
+ const script=fileURLToPath(new URL('../../test-support/component-infrastructure.py',import.meta.url));
+ await run(process.env.LAYERSCENE_PYTHON??'python',['-X','utf8','-B',script],{windowsHide:true});
+});
+
 const qualifiedActions=['reserve','interrupt-save','accept','approve'];
 
 async function fixture(t,{observations=[observation],businessState,relocatable=false}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-production-')));
- const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentProductionSkillDirectory:skill}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentProductionSkillDirectory:process.env.LAYERSCENE_TEST_CANVAS_COMPONENT_SKILL}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  async function call(path,body){
@@ -57,8 +62,8 @@ async function fixture(t,{observations=[observation],businessState,relocatable=f
  const plugin=async args=>JSON.parse((await run(process.execPath,[serverScript,'--canvas-config',scope,'--call',
   JSON.stringify({name:'layerscene_component_production',arguments:args})],{windowsHide:true})).stdout);
  const outputDirectory=join(root,'签到切图'),script=fileURLToPath(new URL('../../test-support/canvas-production-fixture.py',import.meta.url));
- const workflow=(action,output=outputDirectory,runList=listPath,sourcePath=filePath)=>run(process.env.LAYERSCENE_PYTHON??'python',
-  ['-B',script,skill,action,dirname(sourcePath),sourcePath,runList,output],
+ const workflow=(action,output=outputDirectory,runList=listPath,sourcePath=filePath,approval)=>run(process.env.LAYERSCENE_PYTHON??'python',
+  ['-B',script,skill,action,dirname(sourcePath),sourcePath,runList,output,...(approval?[JSON.stringify(approval)]:[])],
   {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
  async function start(output=outputDirectory){
   const {target}=await plugin({action:'prepare',canvasUrl:canvas.href});
@@ -246,11 +251,17 @@ test('画布冻结的制作确认随原成员和额度传给制作聊天',async 
  assert.equal(ready.target.approvalId,approval.id);
  assert.deepEqual(ready.target.componentIds,['C01']);
  assert.equal(ready.approval.callLimit,1);
- assert.deepEqual(ready.approval.stopConditions,['scope-complete','call-limit','unknown-result','first-failure']);
+ assert.deepEqual(ready.approval.stopConditions,['scope-complete','call-limit','five-consecutive-infrastructure-failures','first-failure']);
  await f.workflow('initialize',f.outputDirectory,ready.target.listPath);
  const mismatch=await f.call('/api/canvas/component-production/start',{target:ready.target,outputDirectory:f.outputDirectory});
  assert.equal(mismatch.status,409);
  assert.match(mismatch.value.error,/冻结的制作确认/);
+ const outputDirectory=join(f.root,'冻结制作切图');
+ await f.workflow('initialize-approved',outputDirectory,ready.target.listPath,f.filePath,approval);
+ const started=await f.plugin({action:'start',target:ready.target,outputDirectory,canvasUrl:f.canvas.href});
+ assert.equal(started.summary.infrastructure_failure_limit,5);
+ assert.equal(started.summary.reserved_calls,0);
+ assert.equal(started.summary.next.component_id,'C01');
 });
 
 test('原 skill 在同级权威清单修订后仍沿原图片、确认和清单修订续跑',async t=>{
@@ -467,8 +478,10 @@ test('合格组件按有效像素裁边并以整数宽高装配，原审核 PNG 
  const snapshot=await f.ok(base+'/prepare-export',{pageId:f.pageId,revision:reopened.revision});
  assert.equal(snapshot.layout.layers.at(-1).asset,'assets/sign-in-panel.png');
  assert.equal(snapshot.layout.layers.at(-1).quality,'qualified');
- const exported=await f.ok(base+'/finish-export',{exportId:snapshot.id,png:solidPng(83,77).toString('base64'),fonts:[]});
- assert.deepEqual(await f.ok(base+'/exports/'+exported.id+'/assets/sign-in-panel.png'),tight);
+ const exported=await f.ok(base+'/finish-export',{exportId:snapshot.id,png:solidPng(83,77).toString('base64'),fonts:[],includeOriginals:true});
+ const design=pngCoverage(await f.ok(base+'/exports/'+exported.id+'/assets/sign-in-panel.png'));
+ assert.deepEqual([design.width,design.height],[31,23]);
+ assert.deepEqual(await f.ok(base+'/exports/'+exported.id+'/originals/sign-in-panel.png'),tight);
  assert.equal((await f.ok(base+'/exports/'+exported.id+'/layout.json')).layers.at(-1).versionId,layer.versionId);
 });
 
@@ -556,7 +569,11 @@ test('右侧合格卡可预览、确认和手动拖放，再从正常入口编�
  assert.equal(layout.layers[0].effectiveVisible,false);
  assert.equal(layout.layers.at(-2).content,'第 3 天');
  assert.equal(layout.layers.at(-1).name,'签到底板 · 显示名');
- assert.equal(layout.layers.at(-1).asset,'assets/sign-in-panel.png');
+ const resized=layout.layers.at(-1);
+ assert.equal(resized.asset,'assets/sign-in-panel-25x22.png');
+ const download=links.find(link=>link.download==='sign-in-panel-25x22.png');
+ const design=pngCoverage(await f.ok(download.href));
+ assert.deepEqual([design.width,design.height],[resized.width,resized.height]);
  assert.equal(links.filter(link=>link.download==='sign-in-panel.png').length,1);
  await page.click('#export-back');assert.equal($('#page-export').hidden,true);
  await page.click('#assets-button');

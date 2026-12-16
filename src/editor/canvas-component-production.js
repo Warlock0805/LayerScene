@@ -1,8 +1,9 @@
+import {pendingRecognition} from './canvas-recognition.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {link,lstat,mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
-import {homedir} from 'node:os';
-import {dirname,join,relative,resolve} from 'node:path';
+import {canvasWorkflowVersion} from './component-runtime.js';
+import {dirname,join,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual,promisify} from 'node:util';
 import {componentProductionListPath} from './canvas-component-observation.js';
@@ -13,7 +14,6 @@ import {isImageVersionNodeDeleted} from './page-state.js';
 const exec=promisify(execFile);
 const adapter=fileURLToPath(new URL('./canvas-component-production.py',import.meta.url));
 const workbenchAdapter=fileURLToPath(new URL('./batch-workbench-component-skill.py',import.meta.url));
-const installedSkill=()=>resolve(process.env.CODEX_HOME??join(homedir(),'.codex'),'skills','black-white-pair-ui-assets');
 const productionDirectory=service=>join(service.root,'.canvas-component-production');
 async function productionRecordNames(service){
  return (await readdir(productionDirectory(service)).catch(error=>{if(error.code==='ENOENT')return [];throw error;}))
@@ -42,13 +42,15 @@ const messages={
 function memberState(member,summary,paused){
  const latest=member.stages.at(-1),id=member.row['组件编号'];
  if(member.qualification==='qualified')return {status:'qualified',reason:member.reason};
+ if(summary.blocked?.some(item=>item.component_id===id&&item.state==='blocked_infrastructure'))
+  return {status:'needs-attention',reason:'基础设施异常，已暂跳过该组件，保留原调用待核对。'};
  if(summary.failed?.includes(id)||summary.blocked?.some(item=>item.component_id===id)||
   ['call_reserved','dispatched','rejected_content','deferred_timeout','artifact_missing'].includes(latest?.status))
   return {status:'needs-attention',reason:latest?.reason??messages[latest?.status]??'请核对原制作记录。'};
  if(summary.pending_delivery?.includes(id))return {status:'in-progress',reason:'已审核，等待原 PNG 交付。'};
  if(paused)return {status:'needs-attention',reason:'原制作已暂停。'};
  if(summary.stop_reason==='approved_call_limit'||summary.stop_reason==='timeout_circuit')
-  return {status:'needs-attention',reason:summary.stop_reason==='approved_call_limit'?'已达原批准调用上限。':'原工作流已暂停新增派发，请核对超时记录。'};
+  return {status:'needs-attention',reason:summary.stop_reason==='approved_call_limit'?'已达原批准调用上限。':(summary.infrastructure_failure_limit===5?'连续 5 次基础设施异常，已暂停新增派发。':'原工作流已暂停新增派发，请核对超时记录。')};
  if(member.qualification==='pending'||member.qualification==='rejected')
   return {status:'needs-attention',reason:member.reason};
  if(latest&&!['pending','prepared'].includes(latest.status))
@@ -56,7 +58,8 @@ function memberState(member,summary,paused){
  return {status:'pending',reason:null};
 }
 
-export function createCanvasComponentProduction(service,observation,skillDirectory=installedSkill()){
+export function createCanvasComponentProduction(service,observation,overrideDirectory){
+ const workflowRoot=async()=>overrideDirectory??(await service.workflowRuntime.requireWorkflowVersion(canvasWorkflowVersion)).root;
  const base='/api/canvas/component-production';
  const directory=()=>productionDirectory(service);
  const operations=new Map();
@@ -83,7 +86,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
  async function readAuthority(outputDirectory,materialsRoot){
   try{
    const python=await service.workflowRuntime.imagePython();
-   const {stdout}=await exec(python,['-B',adapter,skillDirectory,outputDirectory,...(materialsRoot?[materialsRoot]:[])],{timeout:35000,windowsHide:true,maxBuffer:8*1024*1024,
+   const {stdout}=await exec(python,['-B',adapter,await workflowRoot(),outputDirectory,...(materialsRoot?[materialsRoot]:[])],{timeout:35000,windowsHide:true,maxBuffer:8*1024*1024,
     encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
    return JSON.parse(stdout);
   }catch(error){
@@ -92,16 +95,17 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    throw unavailable(`原组件制作记录待核对：${detail??(error.code==='ENOENT'?'当前 Python 或原 skill 不可用。':'请核对原 skill 安装和原账本目录。')}`);
   }
  }
- async function validateList(path){
+ async function validateList(path,allowEmpty=false){
   try{
    const python=await service.workflowRuntime.imagePython();
-   await exec(python,['-B',join(skillDirectory,'scripts','workflow_guard.py'),'validate-list',path],
+   await exec(python,['-B',join(await workflowRoot(),'scripts','workflow_guard.py'),'validate-list',path,...(allowEmpty?['--allow-empty']:[])],
     {timeout:35000,windowsHide:true,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
   }catch(error){
    throw service.editError('原 skill 无法校验五列清单：'+(error.stderr?.trim()||'请核对原 skill 与 Python 运行环境。'),409);
   }
  }
  async function workbenchOperation(action,input){
+  const skillDirectory=await workflowRoot();
   const python=await service.workflowRuntime.imagePython();
   try{
    const {stdout}=await new Promise((resolve,reject)=>{
@@ -151,13 +155,25 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
   if(list?.archived)throw service.editError('归档清单可查看。请在当前工程登记清单并确认制作范围。',409);
   if(prepared.listFileStatus!=='verified'||!list?.rows.length)
    throw service.editError('请先在选定图片版本登记并核对原 skill 的权威组件清单',409);
-  const approval=approvalId&&list.approvals.find(value=>value.id===approvalId&&value.intent==='production');
+  let approval=approvalId&&list.approvals.find(value=>value.id===approvalId&&value.intent==='production');
+  if(list.inheritance&&!approval)throw unavailable('请在继承后的组件观察中确认本次制作成员和额度。');
   if(approvalId&&(!approval||selectedIds&&!isDeepStrictEqual(selectedIds,approval.componentIds)))
    throw unavailable('请沿用画布冻结的制作确认及其实际成员。');
+  if(approval?.stopConditions?.includes('unknown-result')){
+   const runs=await readCanvasProductionRecords(service,target.projectId,target.pageId);
+   const run=runs.find(r=>r.target.approvalId===approval.id&&r.target.revisionId===list.id&&r.summary.policy_sha256);
+   if(run){
+    if(run.authorityError)throw unavailable(run.authorityError);
+    approval={...approval,originalStopConditions:approval.stopConditions,policySha256:run.summary.policy_sha256,
+     stopConditions:approval.stopConditions.map(condition=>condition==='unknown-result'?'five-consecutive-infrastructure-failures':condition)};
+   }
+  }
   const componentIds=approval?.componentIds??selectedIds??(target.componentId?[target.componentId]:list.rows.map(row=>row.id));
   if(!Array.isArray(componentIds)||!componentIds.length||new Set(componentIds).size!==componentIds.length||
    componentIds.some(id=>!list.rows.some(row=>row.id===id)))
    throw service.editError('请核对本次制作所选的清单成员',409);
+  if(list.inheritance?.items.some(item=>pendingRecognition(item)&&list.rows.some(row=>row.englishName===item.key&&componentIds.includes(row.id))))
+   throw unavailable('请先重新识别变化组件并应用结果。');
   const members=list.rows.filter(row=>componentIds.includes(row.id)).map(row=>({...row,
    observation:approval?approval.members.find(item=>item.row.id===row.id).observation:
     list.observations.find(item=>item.componentId===row.id)??null
@@ -218,6 +234,7 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    if(ready.approval){
     const {approval}=ready;
     if(authority.confirmation.confirmation_id!==approval.id||authority.route!==approval.routingPolicy||
+     (authority.summary.infrastructure_failure_limit??null)!==(approval.stopConditions?.includes('five-consecutive-infrastructure-failures')?5:null)||
      authority.summary.call_limit!==approval.callLimit||!isDeepStrictEqual(authority.summary.phase_call_limits,approval.phaseCallLimits)||
      authority.members.some(({position},index)=>!isDeepStrictEqual(position?.referenceBBox,ready.members[index]?.observation.referenceBBox)))
      throw unavailable('原 skill 契约与画布冻结的制作确认不一致，请核对确认标识、成员观察、路线与额度。');
@@ -248,6 +265,10 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
     const authority=await readAuthority(record.outputDirectory,record.materialsRoot);
     if(record.contractSha256!==authority.contractSha256||record.summary.reserved_calls>authority.summary.reserved_calls)
      throw unavailable('原契约或调用历史发生变化，请沿原工作目录核对。');
+    if(record.summary.policy_sha256&&record.summary.policy_sha256!==authority.summary.policy_sha256||
+       authority.summary.policy_sha256&&(authority.confirmation.confirmation_id!==record.target.approvalId||
+       authority.summary.infrastructure_failure_limit!==5))
+     throw unavailable('异常处理补充记录与原制作确认不匹配，请核对原任务。');
     current={...record,...projectAuthority(authority,record.target,record.members.map(item=>item.row),requestId),authorityError:null};
    }catch(error){
     if(!error.status)throw error;
@@ -276,11 +297,11 @@ export function createCanvasComponentProduction(service,observation,skillDirecto
    return record;
   });
  }
- async function state({projectId,pageId,sourceVersionId,componentRevision}){
+ async function state({projectId,pageId,sourceVersionId,componentRevision},{includeHistory=false}={}){
   if(![projectId,pageId,sourceVersionId,componentRevision].every(validId))
    throw service.editError('请核对正在查看的工程、界面、图版和清单修订。');
   const all=await readCanvasProductionRecords(service,projectId,pageId);
-  return {runs:all.filter(item=>item.target.sourceVersionId===sourceVersionId&&item.target.revisionId===componentRevision)
+  return {runs:all.filter(item=>item.target.sourceVersionId===sourceVersionId&&(includeHistory||item.target.revisionId===componentRevision))
    .sort((a,b)=>a.registeredAt.localeCompare(b.registeredAt))};
  }
  async function image({requestId,artifactId,trim}){

@@ -87,6 +87,8 @@ export function renderBatchComponentAssets({entry,section,batchId,element,reques
   if(page.originalCalls){
    const {reserved,limit,stopReason}=page.originalCalls;
    header.append(element('p',`原账本已预留 ${reserved} / ${limit}`));
+   if(stopReason==='timeout_circuit'&&page.originalCalls.consecutiveInfrastructureFailures>=5)
+    header.append(element('p','连续 5 次基础设施异常，已暂停本批新增派发。','batch-warning'));
    if(stopReason==='first-failure')header.append(element('p','本次制作已在首次实际失败处停止。','batch-warning'));
    if(stopReason==='approved_call_limit')header.append(element('p','原批准调用额度已用完。','batch-warning'));
   }

@@ -171,6 +171,7 @@ test('原导入复用页接收切页后的整批回执，采用的具体版本�
  f.canvas.searchParams.set('projectId',projectId);f.canvas.searchParams.set('pageId',pageId);
  const start=await f.plugin({action:'start',manifestPath:f.manifestPath,instructions:'按原导入界面分别提供视觉稿',
   delivery:'page',importOperationId:operationId,canvasUrl:f.canvas.href});
+ assert.deepEqual(start.workItems.find(row=>row.stem==='确定').designSize,{width:41,height:23});
  assert.deepEqual(start.items.map(item=>[item.stem,item.pageId,item.association]),[
   ['设置',pageId,'reused'],['设置副本',pageId,'reused'],['确定',targetPage,'imported'],['坏图.png',null,null],
  ]);

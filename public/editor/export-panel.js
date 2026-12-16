@@ -48,11 +48,29 @@ export async function renderLayerPng(layer,assets){
  },'image/png'));
 }
 
-export async function downloadLayerPng(layer,assets,name=layer.name){
- const url=URL.createObjectURL(await renderLayerPng(layer,assets));
+export function setupLayerExportMode(select){
+ for(const [value,title] of [['design','设计尺寸'],['original','高清原始素材'],['appearance','当前效果（含旋转和裁切）']]){
+  const option=document.createElement('option');option.value=value;option.textContent=title;select.append(option);
+ }
+ select.value='design';
+ return select;
+}
+
+export async function downloadLayerPng(layer,assets,name=layer.name,mode='design'){
+ let blob;
+ if(layer.type==='image'&&mode==='original'){
+  const source=assets.find(asset=>asset.versionId===layer.versionId);
+  blob=new Blob([Uint8Array.from(atob(source.png),ch=>ch.charCodeAt(0))],{type:'image/png'});
+ }else{
+  const design=layer.type==='image'&&mode==='design';
+  const target=design?{...layer,width:Math.max(1,Math.round(layer.width)),height:Math.max(1,Math.round(layer.height)),rotation:0,clip:undefined}:layer;
+  blob=await renderLayerPng(target,assets);
+ }
+ const url=URL.createObjectURL(blob);
  const link=document.createElement('a');link.href=url;
  const filename=name.replace(/[\\/:*?"<>|]/g,'_').trim().replace(/\.png$/i,'');
- link.download=(filename||'图层')+'.png';link.click();
+ const suffix=layer.type==='image'?({original:'-原始',appearance:'-效果'}[mode]??''):'';
+ link.download=(filename||'图层')+suffix+'.png';link.click();
  setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
 
@@ -62,16 +80,19 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
  const element=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
  const title=element('h2','导出当前页面'),scope=element('p','','export-scope'),quality=element('p','','export-quality'),layerReview=element('p','','export-layer-review'),issues=element('div'),status=element('p','','export-status'),files=element('div','','export-files');
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
- const generate=element('button','导出原始组件、整屏预览与布局','export-generate'),back=element('button','返回画布','export-back');generate.className='primary';back.onclick=()=>{(returnAction??onBack)();};
+ const generate=element('button','导出设计尺寸组件、整屏预览与布局','export-generate'),back=element('button','返回画布','export-back');generate.className='primary';back.onclick=()=>{(returnAction??onBack)();};
+ const originalLabel=element('label'),originals=element('input',null,'export-originals');
+ originalLabel.className='export-backup-option';originals.type='checkbox';
+ originalLabel.append(originals,element('span','同时导出高清原始素材（保留工程素材原始像素）'));
  const backupLabel=element('label'),includeBackup=element('input',null,'export-project-backup');backupLabel.className='export-backup-option';includeBackup.type='checkbox';includeBackup.checked=true;backupLabel.append(includeBackup,element('span','附上完整可编辑工程备份（所有界面、原始素材与历史版本）'));
  function restoreActionFocus(turn,focused){if(focused===null||turn!==epoch||focused!==focusEpoch||generate.disabled)return;const active=document.activeElement;if(active&&active!==document.body&&active!==generate&&active.isConnected)return;for(let node=root;node;node=node.parentElement)if(node.hidden)return;generate.focus();}
- const detail=element('details'),summary=element('summary','高级：五列组件清单与交付说明'),help=element('p','交付记录当前已应用的页面状态。整屏预览独立合成，组件 PNG 保留原始字节；文字字体随布局记录，字体文件需接收方安装。隐藏图层保留在布局与素材中。');
- const advanced=element('div','','export-advanced');detail.append(summary,help,advanced);root.append(title,scope,quality,layerReview,issues,backupLabel,generate,status,files,detail,back);
+ const detail=element('details'),summary=element('summary','高级：五列组件清单与交付说明'),help=element('p','交付记录当前已应用的页面状态。整屏预览独立合成，组件 PNG 尺寸与布局宽高一致，旋转和裁切由布局记录；文字字体随布局记录，字体文件需接收方安装。隐藏图层保留在布局与素材中。');
+ const advanced=element('div','','export-advanced');detail.append(summary,help,advanced);root.append(title,scope,quality,layerReview,issues,originalLabel,backupLabel,generate,status,files,detail,back);
  const label=status=>({qualified:'组件与布局已合格',unreviewed:'待审核',partial:'部分交付'}[status]??status);
  function showIssues(items){issues.replaceChildren();for(const issue of items){const n=element(issue.instanceId?'button':'p',issue.message);if(issue.instanceId)n.onclick=()=>{select(issue.instanceId);onBack();};issues.append(n);}}
  async function open(options={}){
   returnAction=options.onReturn??null;back.textContent=returnAction?'返回批量总览':'返回画布';
-  const turn=++epoch,projectId=getProject().id,pageId=getPage().id,focused=document.activeElement===generate?focusEpoch:null;snapshot=null;busy=false;generate.disabled=true;includeBackup.disabled=false;generate.textContent='导出原始组件、整屏预览与布局';files.replaceChildren();advanced.replaceChildren();issues.replaceChildren();status.textContent='正在核对当前页面与原始素材…';
+  const turn=++epoch,projectId=getProject().id,pageId=getPage().id,focused=document.activeElement===generate?focusEpoch:null;snapshot=null;busy=false;generate.disabled=true;includeBackup.disabled=originals.disabled=false;generate.textContent='导出设计尺寸组件、整屏预览与布局';files.replaceChildren();advanced.replaceChildren();issues.replaceChildren();status.textContent='正在核对当前页面与原始素材…';
   layerReview.hidden=true;layerReview.textContent='';
   quality.textContent='正在核对质量状态';
   try{
@@ -96,7 +117,7 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
    if(retry){
     status.textContent=retry.message;
     generate.textContent='重试本次导出';
-    includeBackup.checked=retry.includeProjectBackup;
+    includeBackup.checked=retry.includeProjectBackup;originals.checked=retry.includeOriginals;
    }else status.textContent='可以导出。未提交字段须先应用到页面后才会进入本次交付。';
    generate.disabled=false;
   }catch(error){
@@ -109,8 +130,11 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
    }
   }finally{restoreActionFocus(turn,focused);}
  }
+ originals.onchange=includeBackup.onchange=()=>{
+  if(!busy&&files.children.length)return open({onReturn:returnAction});
+ };
  generate.onclick=async()=>{
-  if(busy)return;if(!snapshot)return open({recheck:true,onReturn:returnAction});const focused=document.activeElement===generate?focusEpoch:null;busy=true;generate.disabled=true;includeBackup.disabled=true;const turn=epoch,attempt=++attemptSequence,frozen=snapshot,includeProjectBackup=includeBackup.checked;
+  if(busy)return;if(!snapshot)return open({recheck:true,onReturn:returnAction});const focused=document.activeElement===generate?focusEpoch:null;busy=true;generate.disabled=true;includeBackup.disabled=originals.disabled=true;const turn=epoch,attempt=++attemptSequence,frozen=snapshot,includeProjectBackup=includeBackup.checked,includeOriginals=originals.checked;
   const earlier=failedExport?.snapshot;
   if(earlier&&earlier.id!==frozen.id&&earlier.projectId===frozen.projectId&&earlier.pageId===frozen.pageId)failedExport=null;
   status.textContent='正在绘制整屏预览并保存独立交付…';
@@ -118,22 +142,27 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
    if(getProject()?.id!==frozen.projectId||getPage()?.id!==frozen.pageId||getProject().revision!==frozen.revision)
     throw Object.assign(new Error('页面已变化，当前编辑已保留。'),{status:409});
    const png=await renderPagePreview(frozen);
-   const result=await api(`/api/projects/${frozen.projectId}/finish-export`,{exportId:frozen.id,png,fonts:frozen.fonts,includeProjectBackup});
+   const result=await api(`/api/projects/${frozen.projectId}/finish-export`,{exportId:frozen.id,png,fonts:frozen.fonts,includeProjectBackup,includeOriginals});
    if(failedExport?.snapshot.id===frozen.id)failedExport=null;
    if(turn!==epoch)return;
    files.replaceChildren();advanced.replaceChildren();
-   for(const path of result.files){const link=element('a',path==='preview.png'?'整屏预览 PNG':path==='layout.json'?'通用布局 JSON':path==='project.layerscene.json'?'完整可编辑工程备份 · 所有界面与历史素材':path==='manifest.json'?'质量状态与文件摘要':path==='components.md'?'五列权威组件清单':`原始组件 PNG · ${frozen.layout.layers.find(l=>l.asset===path)?.name??'图片组件'}`);link.href=`/api/projects/${frozen.projectId}/exports/${result.id}/${path}`;link.download=path.split('/').at(-1);link.target='_blank';link.rel='noopener';const row=element('p');row.append(link);(path==='components.md'?advanced:files).append(row);}
+   for(const path of result.files){
+    const original=path.startsWith('originals/');
+    const info=result.assets?.find(asset=>asset.path===path.replace(/^originals\//,'assets/'));
+    const image=frozen.layout.layers.find(l=>info?l.versionId===info.versionId:l.asset===path);
+    const size=original?frozen.assets.find(asset=>asset.versionId===info?.versionId):info;
+    const link=element('a',path==='preview.png'?'整屏预览 PNG':path==='layout.json'?'通用布局 JSON':path==='project.layerscene.json'?'完整可编辑工程备份 · 所有界面与历史素材':path==='manifest.json'?'质量状态与文件摘要':path==='components.md'?'五列权威组件清单':`${original?'高清原始素材':'设计尺寸 PNG'} · ${image?.name??'图片组件'}${size?' · '+size.width+' × '+size.height:''}`);link.href=`/api/projects/${frozen.projectId}/exports/${result.id}/${path}`;link.download=(original?'原始-':'')+path.split('/').at(-1);link.target='_blank';link.rel='noopener';const row=element('p');row.append(link);(path==='components.md'?advanced:files).append(row);}
    const preview=element('img');preview.src=`/api/projects/${frozen.projectId}/exports/${result.id}/preview.png`;preview.alt=`${frozen.layout.pageName} · 本次整屏预览`;preview.style.maxWidth='100%';files.append(preview);
    quality.textContent=`本次交付：${label(result.quality.status)} · 页面版本 ${result.revision}`;showIssues([...result.quality.issues,...result.quality.unreviewed]);
    status.textContent='导出已完成。可打开或下载下列交付文件，返回画布继续编辑。';
-   generate.textContent='导出原始组件、整屏预览与布局';
+   generate.textContent='导出设计尺寸组件、整屏预览与布局';
    const location=element('details'),heading=element('summary','本机交付目录'),path=element('p',result.directory);location.append(heading,path);files.append(location);
   }catch(error){
    const recheck=error.status>=400&&error.status<500;
    const action=recheck?'重新核对页面':'重试本次导出';
    const message=`导出失败：${error.message} 可点击“${action}”。`;
    if(attempt===attemptSequence){
-    if(!recheck)failedExport={snapshot:frozen,includeProjectBackup,message};
+    if(!recheck)failedExport={snapshot:frozen,includeProjectBackup,includeOriginals,message};
     else if(failedExport?.snapshot.id===frozen.id)failedExport=null;
    }
    if(turn===epoch){
@@ -142,7 +171,7 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
     status.textContent=message;
    }
   }
-  finally{if(turn===epoch){busy=false;generate.disabled=false;includeBackup.disabled=false;restoreActionFocus(turn,focused);}}
+  finally{if(turn===epoch){busy=false;generate.disabled=false;includeBackup.disabled=originals.disabled=false;restoreActionFocus(turn,focused);}}
  };
  return {open,close(){epoch++;snapshot=null;}};
 }

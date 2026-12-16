@@ -4,22 +4,31 @@ import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {validId} from './canvas-sources.js';
 import {componentPng,pngCoverage} from './png.js';
+import {defaultImageVersionTextStyle} from '../../public/editor/text-renderer.js';
+import {componentPixelSize,observedPlacement,sourceToCanvas} from './page-state.js';
+export {observedPlacement,sourceToCanvas};
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const isDigest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const round=value=>Math.round(value*100)/100;
 
-export function sourceToCanvas(canvas,source){
- const scale=Math.min(canvas.width/source.width,canvas.height/source.height);
- return {scale,offsetX:(canvas.width-source.width*scale)/2,offsetY:(canvas.height-source.height*scale)/2};
-}
-
-const componentPixelSize=(width,height)=>({width:Math.max(1,Math.round(width)),height:Math.max(1,Math.round(height))});
-
-export function observedPlacement(box,{scale,offsetX,offsetY},{integerSize=false}={}){
- const width=(box[2]-box[0])*scale,height=(box[3]-box[1])*scale;
- const size=integerSize?componentPixelSize(width,height):{width:Math.max(.01,round(width)),height:Math.max(.01,round(height))};
- return {x:round(offsetX+box[0]*scale),y:round(offsetY+box[1]*scale),...size,rotation:0};
+// 只转换可编辑副本的坐标，历史布局与素材保留原尺寸。
+export function layersOnCanvas(canvas,source,layers){
+ if(source.width===canvas.width&&source.height===canvas.height)return layers;
+ const {scale,offsetX,offsetY}=sourceToCanvas(canvas,source);
+ const copy=structuredClone(layers);
+ for(const layer of copy){
+  layer.x=offsetX+layer.x*scale;layer.y=offsetY+layer.y*scale;
+  layer.width=Math.max(.01,layer.width*scale);layer.height=Math.max(.01,layer.height*scale);
+  if(layer.type==='text'){
+   const style=layer.style??=structuredClone(defaultImageVersionTextStyle);
+   style.fontSize=Math.max(1,Math.min(1000,style.fontSize*scale));
+   if(style.stroke)style.stroke.width=Math.min(20,style.stroke.width*scale);
+   if(style.shadow)for(const key of ['offsetX','offsetY','blur'])
+    style.shadow[key]=Math.max(-100,Math.min(100,style.shadow[key]*scale));
+  }
+ }
+ return copy;
 }
 
 export function createCanvasAssembly(service,observation,production){
@@ -61,7 +70,7 @@ export function createCanvasAssembly(service,observation,production){
    const [left,top,right,bottom]=alphaBounds,visibleWidth=right-left,visibleHeight=bottom-top;
    const manualScale=Math.min(1,page.width/visibleWidth,page.height/visibleHeight);
    const bounds=position?{...position,...componentPixelSize(visibleWidth*manualScale,visibleHeight*manualScale),rotation:0}:
-    observedPlacement(box,sourceToCanvas(page,source),{integerSize:true});
+    observedPlacement(box,sourceToCanvas(page,source),{integerSize:true,source,canvas:page});
    const entry={...selected,name:row.name,imageUrl:visibleWidth===width&&visibleHeight===height?imageUrl:imageUrl+'&trim=1',...bounds,
     ...(position?{}:{referenceBBox:box})};
    deliveries.push({...value,entry});

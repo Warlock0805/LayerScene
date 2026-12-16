@@ -1,7 +1,7 @@
 import {mkdir,open,writeFile,rm} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
-import {pageSourceImage} from './page-state.js';
+import {pageSourceImage,visualCanvasPlacement} from './page-state.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {pngSize} from './png.js';
 import {assertVisualCandidateReviewed} from './visual-preservation.js';
@@ -20,6 +20,76 @@ export function imageLayer(name,size,sha256,referenceId,existing){
 export function fitImageSize(size,canvas){
  const ratio=Math.min(canvas.width/size.width,canvas.height/size.height);
  return {width:Math.max(1,Math.round(size.width*ratio)),height:Math.max(1,Math.round(size.height*ratio))};
+}
+
+function originalRecord(source,layer){
+ const {id,name,sha256}=source;
+ const placement=layer&&{versionId:layer.versionId,name:layer.name,width:layer.width,height:layer.height,
+  x:layer.x,y:layer.y,...(layer.imageFit?{imageFit:layer.imageFit}:{})};
+ return {id,name,sha256,...(placement?{placement}:{})};
+}
+
+export function originalSwitchOptions(project,page,currentId){
+ const {sources,originalSourceId}=sourceVersions(project,page.id);
+ const layer=page.instances.find(item=>item.type==='image'&&(item.sourceImage?.referenceId??item.versionId)===currentId);
+ const current=sources.find(item=>item.id===currentId);
+ const choices=layer&&current&&currentId===originalSourceId?sources.filter(source=>
+  source.kind==='original'&&source.id!==currentId&&!page.deletedImageVersionNodes?.includes(source.id)):[];
+ return {layer,current,choices};
+}
+
+export function switchPageOriginal(service,planning,id,pageId,{nodeId,originalId,revision}){
+ return service.protectHistoryDuring(id,async()=>{
+  await service.open(id,{onlyIfClosed:true});
+  const project=service.current(id),page=service.pageFor(project,pageId);
+  service.checkEditorRevision(id,revision);
+  const {layer,current,choices}=originalSwitchOptions(project,page,nodeId);
+  const target=choices.find(item=>item.id===originalId);
+  if(!target||page.deletedImageVersionNodes?.includes(nodeId))
+   throw service.editError('原图已变化，请重新打开节点详情。',409);
+  assertEditable(page,[layer],service.errorClass);
+  const previousOriginal=originalRecord(current,layer);
+  const ref=project.referencePlanning?.references.find(item=>item.id===originalId&&!item.deletedAt);
+  const batch=project.imageImport?.batches.find(item=>item.id===ref?.source?.batchId);
+  const placement=page.imageVersionCanvas?.historicalOriginals?.find(item=>item.id===originalId)?.placement;
+  const sha256=ref?.sha256??target.sha256;
+  const versionId=placement?.versionId??ref?.source?.versionId??originalId;
+  const matching=project.versions.filter(item=>item.sha256===sha256&&!project.libraryTrash?.includes(item.id));
+  const imported=batch?matching.filter(item=>item.batchImageLayer):[];
+  const version=matching.find(item=>item.id===versionId)??(imported.length===1?imported[0]:null);
+  if(!version&&!ref)throw service.editError('原图素材不可用，请先恢复原文件。',409);
+  const bytes=version?await service.asset(id,version.id):await planning.image(id,originalId);
+  if(createHash('sha256').update(bytes).digest('hex')!==sha256)throw service.editError('原图摘要不符，请先恢复原文件。',409);
+  const size=pngSize(bytes),mode=batch?.input?.placement;
+  const {width,height}=placement??(mode?.mode==='fit'?fitImageSize(size,page):mode?.mode==='custom'?mode:size);
+  const name=placement?.name??ref?.name??target.name;
+  const change=version?{instance:{...layer,name,versionId:version.id,componentId:version.componentId}}:
+   imageLayer(name,size,sha256,originalId,layer);
+  const {instance}=change;
+  delete instance.imageFit;
+  Object.assign(instance,{width,height});
+  if(placement){
+   instance.x=placement.x??0;instance.y=placement.y??0;
+   if(placement.imageFit)instance.imageFit=placement.imageFit;
+  }else if(mode)Object.assign(instance,{x:0,y:0});
+  else Object.assign(instance,visualCanvasPlacement(page,size));
+  if(ref)instance.sourceImage={referenceId:originalId,sha256};
+  else delete instance.sourceImage;
+  const switched={...page,instances:page.instances.map(item=>item===layer?instance:item)};
+  const pages=project.pages.map(item=>item===page?switched:item);
+  if(sourceVersions({...project,pages},pageId).originalSourceId!==originalId)
+   throw service.editError('当前图层与原图来源不一致，请先核对工程分层。',409);
+  if(batch&&change.version)change.version.batchImageLayer=true;
+  const replacement=batch||!ref?null:{referenceId:originalId,replacedAt:new Date().toISOString()};
+  const edit={pageId,previousOriginal,changes:[change],replaceId:layer.id,replacement};
+  const file=change.version&&join(service.directory(id),change.version.originalFile);
+  if(file){
+   await mkdir(dirname(file),{recursive:true});
+   await writeFile(file,bytes,{flag:'wx'});
+  }
+  try{return await service.save(id,{pageSourceEdit:edit},revision);}
+  catch(error){if(file)await rm(file,{force:true});throw error;}
+ });
 }
 
 export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canvasAction,placement}){
@@ -54,10 +124,7 @@ export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canva
   if(replacing){
    const {originalSourceId,sources}=sourceVersions(project,pageId);
    const previous=sources.find(item=>item.id===originalSourceId);
-   if(previous){
-    const {id,name,sha256}=previous;
-    previousOriginal={id,name,sha256};
-   }
+   if(previous)previousOriginal=originalRecord(previous,existing);
   }
   const pageName=!source&&(page.nameAutomatic??/^页面\s*\d+$/.test(page.name))?name.replace(/\.png$/i,'').trim():undefined;
   if(existing)assertEditable(page,[existing],service.errorClass);
@@ -71,6 +138,10 @@ export function uploadPageSourceLayer(service,planning,id,{name,png,pageId,canva
   if(replacing&&project.imageImport?.batches.some(batch=>batch.items.some(item=>item.status==='imported'&&item.pageId===pageId)))
    incoming.version.batchImageLayer=true;
   Object.assign(incoming.instance,layerSize);
+  if(replacing){
+   delete incoming.instance.imageFit;
+   Object.assign(incoming.instance,visualCanvasPlacement(page,size));
+  }
   const replacement=replacing?{referenceId,replacedAt:createdAt}:null;
   const reference=referenceId?{id:referenceId,...(legacyAsset?{name:source.name,width:source.width,height:source.height,sha256:source.sha256}:{name,...size,sha256}),role:'structure',file:`references/${referenceId}.png`,
    path:join(service.directory(id),'references',`${referenceId}.png`),

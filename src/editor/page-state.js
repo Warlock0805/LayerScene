@@ -105,6 +105,45 @@ export function visualCanvasFit(canvas,original){
  const scale=Math.min(canvas.width/original.width,canvas.height/original.height);
  return {mode:'contain',width:original.width*scale,height:original.height*scale};
 }
+export function visualCanvasPlacement(canvas,original){
+ const {mode,width,height}=visualCanvasFit(canvas,original);
+ return {x:(canvas.width-width)/2,y:(canvas.height-height)/2,width,height,...(mode==='cover'?{imageFit:'cover'}:{})};
+}
+// 观察框与分层装配共用相同的等比缩放、居中偏移和像素取整。
+export function sourceToCanvas(canvas,source){
+ const scale=Math.min(canvas.width/source.width,canvas.height/source.height);
+ return {scale,offsetX:(canvas.width-source.width*scale)/2,offsetY:(canvas.height-source.height*scale)/2};
+}
+// 对齐到设计画布。接近同一比例的图片直接对齐边缘，其他比例保留居中留边。
+export function mappingForReview(canvas,source){
+ const {scale,offsetX,offsetY}=sourceToCanvas(canvas,source);
+ const fill=visualCanvasFit(canvas,source).mode!=='contain'||Math.max(offsetX,offsetY)<=1;
+ const width=fill?canvas.width:Math.max(1,Math.round(source.width*scale));
+ const height=fill?canvas.height:Math.max(1,Math.round(source.height*scale));
+ const x=Math.floor((canvas.width-width)/2),y=Math.floor((canvas.height-height)/2);
+ const map=(box,inverse=false)=>box?.map((v,i)=>{
+  const d=i%2?y:x,n=i%2?source.height:source.width,size=i%2?height:width;
+  return Math.round(inverse?(v-d)*n/size:d+v*size/n);
+ });
+ const clip=(box,w,h)=>{
+  if(!box)return;
+  const l=Math.min(w-1,Math.max(0,box[0])),t=Math.min(h-1,Math.max(0,box[1]));
+  return [l,t,Math.max(l+1,Math.min(w,box[2])),Math.max(t+1,Math.min(h,box[3]))];
+ };
+ return {x,y,width,height,toDesign:b=>clip(map(b),canvas.width,canvas.height),toSource:b=>clip(map(b,true),source.width,source.height)};
+}
+export function componentPixelSize(width,height){
+ return {width:Math.max(1,Math.round(width)),height:Math.max(1,Math.round(height))};
+}
+export function observedPlacement(box,{scale,offsetX,offsetY},{integerSize=false,source,canvas}={}){
+ if(integerSize&&source&&canvas&&box[0]===0&&box[1]===0&&box[2]===source.width&&box[3]===source.height
+  &&visualCanvasFit(canvas,source).mode!=='contain')
+  return {x:0,y:0,width:canvas.width,height:canvas.height,rotation:0};
+ const round=value=>Math.round(value*100)/100;
+ const width=(box[2]-box[0])*scale,height=(box[3]-box[1])*scale;
+ const size=integerSize?componentPixelSize(width,height):{width:Math.max(.01,round(width)),height:Math.max(.01,round(height))};
+ return {x:round(offsetX+box[0]*scale),y:round(offsetY+box[1]*scale),...size,rotation:0};
+}
 export const missingCanvasReviewEvidence='缺少对照原图与本次返回的独立核对记录。';
 export function canvasReviewEvidenceItems(review){
  return review?.reviewerId?(review.items??[]).filter(item=>item.evidence&&item.evidence!==missingCanvasReviewEvidence):[];

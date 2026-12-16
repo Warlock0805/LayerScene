@@ -261,6 +261,27 @@ test('拖动图版时连线跟随，另一个入口重开工程后保留卡片�
  assert.equal(saved.style.top,card.style.top);
  assert.equal(edge(reopened).getAttribute('d'),moved);
 
+ const [undo,redo]=page.$('#history-actions').querySelectorAll('button');
+ const position=()=>({left:page.$(cardId).style.left,top:page.$(cardId).style.top,d:edge(page).getAttribute('d')});
+ const end=position();
+ await undo.onclick();
+ await page.idle();
+ assert.deepEqual(position(),start,page.$('#notice').textContent);
+ assert.equal((await call('/api/projects/'+projectId)).imageVersionLayouts[pageId][childId]?.position,undefined);
+ await redo.onclick();
+ await page.idle();
+ assert.deepEqual(position(),end);
+
+ const route='/api/projects/'+projectId,layout=route+'/pages/'+pageId+'/image-version-canvas/layout';
+ const change={nodeId:childId,position:{x:435,y:110}};
+ await call(layout,change);
+ await call(layout,change);
+ await call(layout,{nodeId:originalId,collapsed:true});
+ const undone=await call(route+'/undo',{});
+ assert.equal(undone.imageVersionLayouts[pageId][originalId].collapsed,true);
+ assert.deepEqual(undone.imageVersionLayouts[pageId][childId].position,{x:515,y:87});
+ await call(layout,{nodeId:originalId,collapsed:false});
+
  const savedProject=await call('/api/projects/'+projectId);
  const resultId=randomUUID();
  savedProject.pages[0].imageVersionCanvas.nodes.push({

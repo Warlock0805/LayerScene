@@ -553,8 +553,10 @@ test('真实浏览器连续导入独立图层并原位更换原图，保存重�
  assert.equal(replaced[0].id,first.id);
  assert.notEqual(replaced[0].versionId,first.versionId);
  assert.deepEqual(replaced[1],layers[1]);
- assert.deepEqual(await geometry(layer),[0,0,740,520]);
- for(const [button,name,size] of [[0,'竖版原图.png',expected],[1,'新原图.png',[0,0,740,520]]]){
+ const centered=[128,0,1025,720];
+ assert.deepEqual(await geometry(layer),centered);
+ assert.equal(await browser.evaluate(`document.querySelector('${layer} img').naturalWidth`),740);
+ for(const [button,name,size] of [[0,'竖版原图.png',expected],[1,'新原图.png',centered]]){
   await browser.evaluate(`document.querySelectorAll('#history-actions button')[${button}].click()`);
   await browser.wait(`document.querySelector('#page-source-summary').textContent.includes(${JSON.stringify(name)})`);
   assert.deepEqual(await geometry(layer),size);
@@ -566,7 +568,7 @@ test('真实浏览器连续导入独立图层并原位更换原图，保存重�
  await browser.wait(`performance.timeOrigin!==${beforeReload} && document.querySelector('#canvas-edit-toggle')?.getClientRects().length`);
  await browser.evaluate(`document.querySelector('#canvas-edit-toggle').click()`);
  await browser.wait(`document.querySelector('#project-layer-editor').open && document.querySelectorAll('${layer}').length===2`);
- assert.deepEqual(await geometry(layer),[0,0,740,520]);
+ assert.deepEqual(await geometry(layer),centered);
  assert.deepEqual(await geometry(`${layer}:last-child`),[0,0,420,360]);
 });
 

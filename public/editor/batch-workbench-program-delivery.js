@@ -23,7 +23,7 @@ export function createBatchProgramDeliveryPanel({request,element}){
   submit.disabled=busy||loading||!selected().length||all&&plan.pages.some(page=>page.status!=='confirmed');
   submit.textContent=all?'生成整批程序还原包':'生成部分程序还原包';
   refresh.disabled=busy||loading;
-  mode.disabled=directory.disabled=busy;
+  mode.disabled=directory.disabled=el('originals').disabled=busy;
   for(const input of list.querySelectorAll('input'))input.disabled=busy||loading;
  }
  function render(){
@@ -108,7 +108,7 @@ export function createBatchProgramDeliveryPanel({request,element}){
   event.preventDefault();
   const parent=directory.value.trim().replace(/^"(.*)"$/,'$1');
   if(submit.disabled||!parent)return;
-  const batchId=batch.id,requested=selected(),exportMode=mode.value;
+  const batchId=batch.id,requested=selected(),exportMode=mode.value,includeOriginals=el('originals').checked;
   busy=true;
   output.replaceChildren();
   controls();
@@ -123,7 +123,7 @@ export function createBatchProgramDeliveryPanel({request,element}){
     chosen.push(proof);
    }
    feedback('正在保存所选页面及确认记录…');
-   const result=await request(`/${batchId}/program-delivery`,{mode:exportMode,selected:chosen,directory:parent});
+   const result=await request(`/${batchId}/program-delivery`,{mode:exportMode,selected:chosen,directory:parent,includeOriginals});
    if(batch.id!==batchId)return;
    showResult(result);
    feedback('程序还原包已生成。');

@@ -361,7 +361,7 @@ export function createCanvasRestyles(service,previews){
     projectId,pageId,requestedSourceVersionId:sourceVersionId??null,delivery,directories:{candidate:localPath(service,job.candidate_dir),
      output:localPath(service,job.output_dir),prompt:localPath(service,job.prompt_dir)}};
    if(old){
-    const {sourceVersionId:previousVersion,...previous}=old;
+    const {sourceVersionId:previousVersion,designSize,...previous}=old;
     if(!isDeepStrictEqual(previous,binding))throw service.editError('同一份制作清单的这个页面与需求版本已有原请求，请沿原请求继续',409);
     return {...old,status:item.status};
    }
@@ -378,6 +378,7 @@ export function createCanvasRestyles(service,previews){
     if(!frozen||source.sha256!==frozen.sha256&&source.sha256!==frozen.originalSha256)
      throw service.editError('这张图片与指定界面的源图版本不符，请核对原图或要换风格的界面',409);
     binding.sourceVersionId=frozen.candidateId??frozen.id;
+    binding.designSize={width:page.width,height:page.height};
     if([sourceVersionId,frozen.id,binding.sourceVersionId].some(id=>isImageVersionNodeDeleted(page,id)))
      throw service.editError('源图版已删除，请先恢复或选择可用的图版。',409);
     await persist(binding);

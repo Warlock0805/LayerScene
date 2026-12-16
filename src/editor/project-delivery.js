@@ -115,7 +115,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   const pages=[];
   for(const page of project.pages)pages.push(await reviewPage(id,page));
   const shares=await projectShares(project,pages);
-  const plan={projectId:id,projectName:project.name,pages,shares};
+  const plan={projectId:id,projectName:project.name,pages,shares,componentSizing:'design'};
   return {...plan,planDigest:digest(plan)};
  }
 
@@ -164,7 +164,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
    if(receipt.kind!=='layerscene-project-delivery'||receipt.deliveryId!==deliveryId||receipt.projectId!==projectId)
     throw error('交付目录已存在，请核对该目录的清单。');
    const ids=receipt.pages.map(page=>page.itemId);
-   if(!ids.length||new Set(ids).size!==ids.length||projectDeliveryId(projectId,receipt.mode,receipt.planDigest,ids)!==deliveryId)
+   if(!ids.length||new Set(ids).size!==ids.length||projectDeliveryId(projectId,receipt.mode,receipt.planDigest,ids,receipt.includeOriginals)!==deliveryId)
     throw error('总清单与原交付范围不符，请核对原交付目录。');
    if(saved){
     for(const page of saved.pages){
@@ -297,13 +297,14 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
    ...(summaryOnly?{receiptIndex:digest(entries)}:{})};
  }
 
- function deliveryScope(id,{mode='all',planDigest,selected}){
+ function deliveryScope(id,{mode='all',planDigest,selected,includeOriginals=false}){
+  if(typeof includeOriginals!=='boolean')throw error('请选择是否附带高清原始素材。',400);
   if(!validId(id)||!['all','partial','preview'].includes(mode)||typeof planDigest!=='string'||!digestPattern.test(planDigest)||
    !Array.isArray(selected)||!selected.length||selected.some(page=>!validId(page?.itemId))||
    new Set(selected.map(page=>page.itemId)).size!==selected.length)
    throw error('请核对本次交付的范围和版次。',400);
   return {mode,planDigest,selected:selected.map(scopeOf),
-   deliveryId:projectDeliveryId(id,mode,planDigest,selected.map(page=>page.itemId))};
+   deliveryId:projectDeliveryId(id,mode,planDigest,selected.map(page=>page.itemId),includeOriginals)};
  }
  async function scope(id,input){
   const checked=deliveryScope(id,input);
@@ -374,7 +375,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
      const {artIssues,viewports,source,...programPage}=page;
      if(mode==='preview')programPage.status='preview';
      writtenPages.push(await writeProgramDeliveryPage(service,programPath,programPage,index,
-      {...readers,review,readPreview:view=>view===design?preview:previewBytes(view)}));
+      {...readers,review,includeOriginals:input.includeOriginals,readPreview:view=>view===design?preview:previewBytes(view)}));
     }
     const common={deliveryId,batchId:id,batchName:plan.projectName,projectId:id,planDigest,excluded};
     await writeArtDeliveryManifest(artPath,{...common,mode:artMode,pages:artPages});
@@ -384,7 +385,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
     for(const [key,name] of Object.entries(folder))manifests[key]={path:name+'/manifest.json',
      sha256:sha(await readFile(join(staging,name,'manifest.json')))};
     const receipt={schemaVersion:1,kind:'layerscene-project-delivery',projectId:id,deliveryId,planDigest,mode,
-     pages:included.map(scopeOf),...manifests};
+     ...(input.includeOriginals?{includeOriginals:true}:{}),pages:included.map(scopeOf),...manifests};
     await writeFile(join(staging,'manifest.json'),json(receipt),{flag:'wx'});
     if((await review(id)).planDigest!==planDigest)throw error('交付期间的页面或确认版次已变化，请重新核对。');
     const published=await resultAt(directory,deliveryId,id);

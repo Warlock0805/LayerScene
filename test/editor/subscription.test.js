@@ -15,8 +15,9 @@ async function fixture(t, options = {}) {
  async function start(installation = 'private') {
   const {server,origin} = await startTestServer(()=>createEditorServer({
    root:join(root, 'projects'),
-   subscriptionOptions:{...remote.options, privateDirectory:join(root, installation),
-    fetchImpl:(input, init)=>options.tokenFailure && String(input).endsWith('/oauth/token')
+   subscriptionOptions:{...remote.options, now:options.now, privateDirectory:join(root, installation),
+    fetchImpl:(input, init)=>options.blockedEndpoint&&String(input).endsWith('/'+options.blockedEndpoint)
+     ?new Response('private body',{status:403}):options.tokenFailure && String(input).endsWith('/oauth/token')
      ?options.tokenFailure():remote.options.fetchImpl(input, init)}
   }));
   servers.push(server);
@@ -143,6 +144,45 @@ test('取消、回调错配和账号错配保持原授权，缺少用量权限�
  await page.click('#subscription-back');
  assert.equal(page.$('#subscription-settings').hidden,true);
  assert.equal(page.document.activeElement.id,'subscription-settings-button');
+});
+
+test('授权回调接受轻微时差，仍拒绝过期、过早和错误的一次性标识',async t=>{
+ let offset=-9000;
+ const f=await fixture(t,{now:()=>Date.now()+offset});
+ const page=await openEditorPage({origin:f.origin});
+ t.after(()=>page.dispose());
+ await page.click('#subscription-settings-button');
+ await page.click('#subscription-authorize');
+ const accepted=await f.remote.callback();
+ assert.equal(accepted.status,200,await accepted.text());
+ await page.advanceTimers(800);
+ await page.click('#subscription-check');
+ const original=await f.api('/api/subscription');
+ assert.equal(original.analysis.ready,true);
+ for(const [seconds,code,reason] of [[-9,'wrong-nonce',/本次授权/],[-90,'accepted',/系统时间/],[3700,'accepted',/已过期/]]){
+  offset=seconds*1000;
+  await page.click('#subscription-renew');
+  const rejected=await f.remote.callback({code,clientId:null});
+  assert.equal(rejected.status,422);
+  assert.match(await rejected.text(),reason);
+  await page.advanceTimers(800);
+  assert.match(page.$('#subscription-feedback').textContent,reason);
+  assert.deepEqual((await f.api('/api/subscription')).account,original.account);
+ }
+});
+
+test('读取登录配置或验签公钥被拒绝时提示网络环节并保护隐私',async t=>{
+ for(const [endpoint,reason] of [['openid-configuration',/登录配置/],['jwks',/验签公钥/]]){
+  const f=await fixture(t,{blockedEndpoint:endpoint});
+  await f.api('/api/subscription/authorize',{});
+  const rejected=await f.remote.callback();
+  assert.equal(rejected.status,503);
+  const message=await rejected.text();
+  assert.match(message,reason);
+  assert.match(message,/HTTP 403/);
+  assert.doesNotMatch(message,/private body|controlled-subject|owner@example/);
+  assert.equal((await f.api('/api/subscription')).account,null);
+ }
 });
 
 test('授权码交换失败后展示安全诊断，保留工程且不再次交换原授权码',async t=>{

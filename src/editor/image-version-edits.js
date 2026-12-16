@@ -9,7 +9,7 @@ import {imageVersionCanvas,imageVersionEditLocation} from './image-version-canva
 import {isImageVersionNodeDeleted} from './page-state.js';
 import {assertRequestExecution} from './portable-project.js';
 import {decodeImportImage} from './import-image-decode.js';
-import {pngSize} from './png.js';
+import {fitsRegionSource,pngSize} from './png.js';
 import {ProjectError} from './project-service.js';
 import {storeVerifiedProjectFile} from './project-batch-attachments.js';
 
@@ -20,6 +20,7 @@ const records=project=>project.visualDrafts?.imageVersionEdits??[];
 const pendingVisualDrafts=()=>({input:null,approvals:[],attempts:[],requests:[],candidates:[],selection:null});
 const dimensions=({width,height})=>({width,height});
 const maxEditInstructions=10000;
+const legacySizeFailure='原返回图片与底图尺寸不同，无法按原像素选区合成。';
 
 export function createImageVersionEdits(service,{readObservedImage,readLayered,regionalEdit}={}){
  const error=(message,status)=>service.editError(message,status);
@@ -81,7 +82,8 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
    return image.bytes;
   }
   const {nodeId,versionId}=target;
-  return {sha256,width,height,projectName:project.name,pageName:service.pageFor(project,target.pageId).name,url:`${editUrl(target)}/preview.png?`+new URLSearchParams({nodeId,versionId,sha256})};
+  const page=service.pageFor(project,target.pageId);
+  return {sha256,width,height,designSize:dimensions(page),projectName:project.name,pageName:page.name,url:`${editUrl(target)}/preview.png?`+new URLSearchParams({nodeId,versionId,sha256})};
  }
  function findRequest(project,{pageId,requestId}){
   if(!validId(requestId))throw error('请核对图版改图原请求标识。');
@@ -142,20 +144,21 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
   return service.protectHistoryDuring(projectId,async()=>{
    if(!service.projects.has(projectId))await service.open(projectId,{onlyIfClosed:true});
    const project=service.current(projectId),revision=project.revision;
-   service.pageFor(project,pageId);
+   const designSize=dimensions(service.pageFor(project,pageId));
    const prior=records(project).find(item=>item.requestId===requestId);
    if(prior){
     freezeRegions(prior.input);
     if(Object.keys(approval).some(key=>!isDeepStrictEqual(approval[key],prior[key])))throw error('原请求的确认内容已冻结。',409);
     return describe(project,prior);
    }
+   if(input.designSize&&!isDeepStrictEqual(input.designSize,designSize))throw error('界面设计尺寸已变化，请重新预览。',409);
    const image=await sourcePng(project,source);
    if(image.sha256!==sha256)throw error('实际底图与已核对的图版摘要不同，请重新预览。',409);
    freezeRegions(image);
    const folder=requestFolder(projectId,requestId);
    await storeVerifiedProjectFile(service,folder,'source.png',image.bytes);
    if(reference)await storeVerifiedProjectFile(service,folder,'reference.png',reference.bytes);
-   const record={requestId,...approval,sourceName:image.name,input:{sha256,...dimensions(image)},
+   const record={requestId,...approval,designSize,sourceName:image.name,input:{sha256,...dimensions(image)},
     status:'queued',reason:null,attempts:[],createdAt:new Date().toISOString()};
    const visualDrafts=structuredClone(project.visualDrafts??pendingVisualDrafts());
    (visualDrafts.imageVersionEdits??=[]).push(record);
@@ -177,7 +180,7 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
     throw error('该请求的来源节点已删除，请先撤销节点删除。',409);
    const visualDrafts=structuredClone(project.visualDrafts);
    const record=visualDrafts.imageVersionEdits.find(item=>item.requestId===prior.requestId);
-   const changed=await change(record,record.attempts.find(item=>item.id===attemptId),visualDrafts);
+   const changed=await change(record,record.attempts.find(item=>item.id===attemptId),visualDrafts,project);
    if(changed)
     await service.save(projectId,{canvasRestyle:{visualDrafts}},revision);
    return {...describe(project,record),...(beginning?{dispatchGranted:changed}:{})};
@@ -216,44 +219,56 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
    throw error('请记录可以核对的原失败原因。');
   const evidence=status==='failed'?{status,reason:note}:{status,reason:note||null,resultPath:localPath(service,resultPath),
    reviewPath:reviewPath===undefined?null:localPath(service,reviewPath)};
-  return update(target,attemptId,async(record,attempt,visualDrafts)=>{
+  return update(target,attemptId,async(record,attempt,visualDrafts,project)=>{
    if(!attempt)throw error('原执行尚未登记，请沿已确认范围开始执行。',409);
+   let output,outcome={status,reason:evidence.reason};
    if(attempt.receipt){
     if(!isDeepStrictEqual(attempt.receipt,evidence))throw error('该执行已有不同回执，请查看原记录。',409);
-    return false;
-   }
-   let outcome={status,reason:evidence.reason};
-   if(status==='completed'){
-    const {source,requestId}=record;
-    const folder=join(requestFolder(source.projectId,requestId),attemptId);
+    // 仅允许用原回执和工程内已校验的文件恢复最后一次旧版尺寸误判。
+    const {raw,review,nodeId}=attempt.result??{};
+    if(record.mode!=='region'||status!=='completed'||record.status!=='failed'||attempt!==record.attempts.at(-1)||
+     attempt.status!=='failed'||attempt.reason!==legacySizeFailure||nodeId||!raw||!review||
+     !fitsRegionSource(record.input,raw)||!fitsRegionSource(record.input,review))return false;
+    if(isImageVersionNodeDeleted(service.pageFor(project,target.pageId),record.source.nodeId))
+     throw error('该请求的来源节点已删除，请先撤销节点删除。',409);
+    await returnedImage(target,attemptId,'returned');
+    output=await returnedImage(target,attemptId,'reviewed');
+    if(visualDrafts.candidates.some(candidate=>candidate.requestId===record.requestId))
+     throw error('该请求已有后继图版，请核对原记录。',409);
+    attempt.result.recovery={reason:attempt.reason,finishedAt:attempt.finishedAt,recoveredAt:new Date().toISOString()};
+   }else if(status==='completed'){
+    const folder=join(requestFolder(record.source.projectId,record.requestId),attemptId);
     const raw=await resultImage(evidence.resultPath,folder,'returned.png');
     const review=evidence.reviewPath?await resultImage(evidence.reviewPath,folder,'reviewed.png'):null;
     attempt.result={raw:raw.image,review:review?.image??null};
     let failure=raw.image.decodeError??review?.image.decodeError;
-    if(!failure&&record.mode==='region'&&(raw.image.width!==record.input.width||raw.image.height!==record.input.height))
-     failure='原返回图片与底图尺寸不同，无法按原像素选区合成。';
-    let output=failure?null:(review??raw).bytes;
+    if(!failure&&record.mode==='region'){
+     if(!fitsRegionSource(record.input,raw.image))failure='原返回图片与底图尺寸不同，宽或高相差超过 2 像素。';
+     else if(review&&!fitsRegionSource(record.input,review.image))failure='审核图片与底图尺寸不同，宽或高相差超过 2 像素。';
+    }
     if(failure)outcome={status:'failed',reason:failure};
-    else if(record.mode==='region'){
-     const base=await frozenImage(target,'source');
-     try{output=await regionalEdit.compose(base,output,record.regions??record.region);}
-     catch(cause){
-      if(!(cause instanceof ProjectError))throw cause;
-      outcome={status:'failed',reason:cause.message};
-      output=null;
-     }
+    else output=(review??raw).bytes;
+   }
+   if(output&&record.mode==='region'){
+    const base=await frozenImage(target,'source');
+    try{output=await regionalEdit.compose(base,output,record.regions??record.region);}
+    catch(cause){
+     if(attempt.receipt||!(cause instanceof ProjectError))throw cause;
+     outcome={status:'failed',reason:cause.message};
+     output=null;
     }
-    if(output){
-     const id=restyleId(['image-version-edit',requestId,attemptId]),file='visual-drafts/'+id+'/original.png';
-     const sha256=digest(output),size=pngSize(output);
-     await storeVerifiedProjectFile(service,join(service.directory(source.projectId),'visual-drafts',id),'original.png',output);
-     const {nodeId,versionId,sha256:sourceSha256}=source;
-     visualDrafts.candidates.push({id,pageId:source.pageId,file,requestId,createdAt:new Date().toISOString(),
-      status:'candidate',sha256,...size,revisionMessage:record.instructions,
-      imageVersionEdit:{parent:{nodeId,versionId,sha256:sourceSha256},...(record.region?{region:record.region}:{}),
-       ...(record.regions?{regions:record.regions}:{})}});
-     Object.assign(attempt.result,{nodeId:id,sha256});
-    }
+   }
+   if(output){
+    const {source,requestId}=record;
+    const id=restyleId(['image-version-edit',requestId,attemptId]),file='visual-drafts/'+id+'/original.png';
+    const sha256=digest(output),size=pngSize(output);
+    await storeVerifiedProjectFile(service,join(service.directory(source.projectId),'visual-drafts',id),'original.png',output);
+    const {nodeId,versionId,sha256:sourceSha256}=source;
+    visualDrafts.candidates.push({id,pageId:source.pageId,file,requestId,createdAt:new Date().toISOString(),
+     status:'candidate',sha256,...size,revisionMessage:record.instructions,
+     imageVersionEdit:{parent:{nodeId,versionId,sha256:sourceSha256},...(record.region?{region:record.region}:{}),
+      ...(record.regions?{regions:record.regions}:{})}});
+    Object.assign(attempt.result,{nodeId:id,sha256});
    }
    Object.assign(attempt,outcome,{receipt:evidence,finishedAt:new Date().toISOString()});
    Object.assign(record,outcome);

@@ -113,7 +113,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
    assets.set(versionId,bytes);
    const referenceBBox=observation.referenceBBox;
    ordered.push({z:index,layer:{id:stableId(projectId,'image',member.englishName),name:member.name,type:'image',componentId,versionId,
-    ...observedPlacement(referenceBBox,conversion,{integerSize:true}),canvasPlacement:{referenceBBox,sourceVersionId},
+    ...observedPlacement(referenceBBox,conversion,{integerSize:true,source,canvas:context.designSize}),canvasPlacement:{referenceBBox,sourceVersionId},
     restorationMember:{id:member.id,key:member.englishName},restorationRank:index}});
   }
   for(const [index,text] of page.ordinaryTexts.entries())

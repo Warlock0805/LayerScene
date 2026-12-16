@@ -18,7 +18,6 @@ import {pngCoverage} from '../../src/editor/png.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const exec=promisify(execFile);
-const skill=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
 const pluginEntry=fileURLToPath(new URL('../../plugins/layerscene/server.mjs',import.meta.url));
 async function canvasTool(config,args,name='layerscene_project_delivery'){
  const child=spawn(process.execPath,[pluginEntry,'--canvas-config',config],{stdio:['pipe','pipe','pipe'],
@@ -47,7 +46,7 @@ async function fixture(t,files){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-batch-component-assets-')));
  const openedDirectories=[];
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),
-  openDirectory:path=>openedDirectories.push(path),componentProductionSkillDirectory:process.env.LAYERSCENE_COMPONENT_SKILL??skill}));
+  openDirectory:path=>openedDirectories.push(path),componentProductionSkillDirectory:process.env.LAYERSCENE_COMPONENT_SKILL}));
  let browser;
  t.after(async()=>{if(browser){await browser.close();await delay(300);}
   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
@@ -417,6 +416,7 @@ test('成组授权使用同一原契约和真实预留额度，未知结果重�
  const contract=JSON.parse(await readFile(join(request.outputDirectory,'two-stage-contract.json'),'utf8'));
  assert.equal(contract.confirmation_receipt.confirmation_id,ref.approvalId);
  assert.equal(contract.call_limit,2);
+ assert.equal(contract.infrastructure_failure_limit,5);
  assert.deepEqual(contract.rows.map(row=>row['组件英文名']),['return-icon','confirm-icon']);
  assert.deepEqual(contract.component_identities.C01.bbox,[10,4,18,17]);
  const first=await operate('advance');
@@ -436,6 +436,13 @@ test('成组授权使用同一原契约和真实预留额度，未知结果重�
  const raw=join(request.inputDirectory,'returns','controlled-return.json');
  await writeFile(raw,JSON.stringify(resultObj));
  const attempt={component_id:'C02',phase:'direct',attempt_id:first.step.prepared.attempt_id};
+ const deferred=await operate('defer-infrastructure',{arguments:{...attempt,kind:'connection_error',observed_error:'connection failed'}});
+ assert.equal(deferred.step.consecutive_infrastructure_failures,1);
+ assert.equal(deferred.step.next_action,'prepare_stage');
+ assert.equal(deferred.step.circuit_open,false);
+ const [skipped]=(await f.ok(f.production)).pages;
+ assert.equal(skipped.members.find(row=>row.id==='C02').status,'unverified');
+ assert.equal(skipped.originalCalls.consecutiveInfrastructureFailures,1);
  await operate('accept',{arguments:{...attempt,result_json_path:raw,expected_result_fingerprint:sha(JSON.stringify(resultObj)),
   expected_image_sha256:sha(png),forwarded:true}});
  await operate('reject',{arguments:{...attempt,candidate_sha256:sha(png),reason:'受控检查发现实心边框缺口',
@@ -443,6 +450,7 @@ test('成组授权使用同一原契约和真实预留额度，未知结果重�
  assert.equal((await operate('advance')).step.boundary,'first-failure');
  const [stopped]=(await f.ok(f.production)).pages;
  assert.equal(stopped.originalCalls.reserved,1);
+ assert.equal(stopped.originalCalls.consecutiveInfrastructureFailures,0);
  assert.equal(stopped.members.find(row=>row.id==='C02').status,'failed');
  assert.equal(stopped.members.find(row=>row.id==='C03').status,'missing');
 });

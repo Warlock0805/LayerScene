@@ -277,7 +277,13 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
      const receipt=editElement('p',null,editStates[attempt.status]+(attempt.reason?' · '+attempt.reason:''));
      report.append(receipt);
      if(attempt.result){
-      const {nodeId,raw,review}=attempt.result;
+      const {nodeId,raw,review,recovery}=attempt.result;
+      if(nodeId&&record.mode==='region'){
+       const {width,height}=record.input,used=review??raw;
+       if(recovery)receipt.append(editElement('span',null,' · 已从保存的审核图恢复，未新增生图调用。'));
+       if(used.width!==width||used.height!==height)
+        receipt.append(editElement('span',null,` · 已将${review?'审核图':'返回图'}从 ${used.width} × ${used.height} 校正至 ${width} × ${height}。`));
+      }
       if(nodeId)receipt.append(editButton(null,'定位结果',()=>select(nodeId)));
       for(const [label,image] of [['原返回 PNG',raw],['审核 PNG',review]]){
        if(!image)continue;
@@ -292,15 +298,17 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
   if(!archived&&status!=='completed'&&(status!=='failed'||attemptCount<callLimit)){
    const text=`@叠境 从已冻结的图版继续${task.mode==='region'?'局部重绘':'整图改图'}。画布 ${taskUrl(source,requestId)}，原请求 ${requestId}。用 layerscene_image_version_edit 的 read 读取实际底图、已选参考图、修改要求和原额度，沿原请求登记执行及回写。`;
    const ranges=task.regions?.map(numberedRegionText)??(task.region?[editRegionText(task.region)]:[]);
-   const regionalInstruction=ranges.length?'\n按冻结底图的原像素坐标和各选区要求修改，保留所有选区以外的内容。\n'+
-    ranges.join('\n')+'\n请返回与底图同尺寸的整张 PNG。':'';
+   const design=task.designSize;
+   const sizeInstruction=ranges.length?'\n按冻结底图的原像素坐标和各选区要求修改，保留所有选区以外的内容。\n'+
+    ranges.join('\n')+'\n请返回与底图同尺寸的整张 PNG。':
+    design?'\n请按设计尺寸 '+design.width+' × '+design.height+' 的画幅比例绘制完整界面，保留高清原图。':'';
    const args=JSON.stringify({name:'layerscene_image_version_edit',arguments:{action:'read',canvasUrl:taskUrl(source,requestId),requestId}});
    const fallback=`如果当前插件未注册该工具，在 LayerScene 仓库根目录执行 node plugins/layerscene/server.mjs --canvas-config plugins/layerscene/canvas.json --call '${args}'。执行登记和回写继续使用同一 --call 入口，action 分别为 begin 和 sync。`;
    const copy=editButton('image-version-edit-continue-'+requestId,'复制 Codex 接续指令',async()=>{
-    try{await navigator.clipboard.writeText(text+regionalInstruction+"\n"+fallback);copy.textContent='已复制接续指令';}
+    try{await navigator.clipboard.writeText(text+sizeInstruction+"\n"+fallback);copy.textContent='已复制接续指令';}
     catch{
      if(taskRow.querySelector('textarea'))return;
-     const field=editElement('textarea');field.value=text+regionalInstruction+"\n"+fallback;field.readOnly=true;field.setAttribute('aria-label','Codex 接续指令');
+     const field=editElement('textarea');field.value=text+sizeInstruction+"\n"+fallback;field.readOnly=true;field.setAttribute('aria-label','Codex 接续指令');
      taskRow.append(field);field.select();
     }
    });
@@ -383,7 +391,8 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
    basis.hidden=false;
    sourceReady=true;
    message='合格图片返回后创建后继图版。';
-   scope.textContent+=` · ${preview.width} × ${preview.height} 像素`;
+   scope.textContent+=` · 底图 ${preview.width} × ${preview.height} 像素`;
+   if(mode==='whole'&&preview.designSize)scope.textContent+=` · 设计尺寸 ${preview.designSize.width} × ${preview.designSize.height}`;
    if(mode==='region')state.selection=regionalEdit.select({source,scope,preview,requirements,root});
    updateReadiness();
    root.scrollIntoView?.({block:'start'});
@@ -405,7 +414,7 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
    try{
     const ranges=state.selection?{regions:state.selection.read()}:{instructions:text};
     submitting=true;updateReadiness();
-    await api(path,{...target,requestId,mode,sha256:state.preview.sha256,callLimit,reference:selectedReference,...ranges});
+    await api(path,{...target,requestId,mode,designSize:state.preview.designSize,sha256:state.preview.sha256,callLimit,reference:selectedReference,...ranges});
     if(form===state){form=null;root.remove();}
     await refresh();
     const task=document.getElementById('image-version-edit-task-'+requestId);

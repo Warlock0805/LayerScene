@@ -71,7 +71,8 @@ def main():
                                 reason=final['reason'], position=position))
         keys = ('reserved_calls', 'actual_calls', 'call_limit', 'phase_call_limits', 'next', 'next_action',
                 'stop_reason', 'can_finish', 'workflow_ended', 'all_components_delivered', 'all_preferred_format',
-                'pending_delivery', 'failed', 'blocked')
+                'pending_delivery', 'failed', 'blocked', 'circuit_open',
+                'infrastructure_failure_limit', 'consecutive_infrastructure_failures', 'policy_sha256')
         receipt_keys = ('recorded_return_receipts', 'verified_saved_candidates', 'unknown_dispatch_calls')
         return dict(contractSha256=contract['contract_sha256'], sourcePath=contract['source_path'],
                     sourceSha256=contract['source_sha256'], listPath=contract['component_list_path'],

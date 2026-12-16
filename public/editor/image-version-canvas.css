@@ -201,6 +201,10 @@
   white-space: nowrap;
 }
 
+.image-version-dimensions {
+  white-space: pre-line;
+}
+
 .image-version-node-status,
 .image-version-dimensions {
   color: #b7c2df;
@@ -272,6 +276,16 @@
 
 .image-version-node-actions button {
   padding: 7px 10px;
+}
+
+.image-version-original-switch {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.image-version-original-switch select {
+  max-width: 100%;
+  margin-bottom: 8px;
 }
 
 #image-version-compare-reason,

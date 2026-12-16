@@ -75,6 +75,8 @@ test('宽窄窗口从分支展开完整标识并复制，定位来源后返回�
   assert.equal(await edge.evaluate(`${by('node-'+node.id)}.title`),node.name);
   const view=await edge.evaluate(`${by('nodes')}.style.transform`);
   await edge.wait(`${by('component-observation')}?.getClientRects().length&&${by('compare-start')}?.getClientRects().length`);
+  assert.match(await edge.evaluate("document.querySelector('.image-version-dimensions').innerText"),/设计尺寸 160 × 90 像素\s+保存尺寸 160 × 90 像素/);
+  assert.ok(await edge.evaluate(`${by('export-design')}?.getClientRects().length`));
   await press('version-toggle');
   await edge.wait(`${by('copy-version')}?.getClientRects().length&&${by('copy-hash')}?.getClientRects().length`);
   assert.equal(await edge.evaluate(`${by('version-info')}.innerText.includes('${node.versionId}')`),true);

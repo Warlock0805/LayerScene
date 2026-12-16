@@ -9,6 +9,7 @@ import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {delay,openIsolatedEdge} from '../../test-support/isolated-edge.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
+import {pngSize} from '../../src/editor/png.js';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const load=async (root,path)=>JSON.parse(await readFile(join(root,path),'utf8'));
 const selection=({itemId,versionId,reviewDigest,confirmationId})=>({itemId,versionId,reviewDigest,confirmationId});
@@ -86,7 +87,7 @@ async function fixture(t,materials=[{name:'官职',original:solidPng(1672,941),b
   async openBrowser(){return browser=await openIsolatedEdge(t,root);}};
 }
 
-test('程序整批交付冻结原始 PNG、文字、画幅换算和三张确认预览，移到其他目录可独立读取',async t=>{
+test('程序整批交付设计尺寸 PNG、文字、画幅换算和三张确认预览，移到其他目录可独立读取',async t=>{
  const f=await fixture(t),png=solidPng(5,4);
  const page=await f.attach(0,[
   {name:'返回',png,x:25,y:15,width:56,height:50,rotation:12},
@@ -116,8 +117,11 @@ test('程序整批交付冻结原始 PNG、文字、画幅换算和三张确认�
  assert.deepEqual(layout.coordinates,{origin:'top-left',unit:'px',rotation:'clockwise-degrees',rotationOrigin:'object-center',order:'back-to-front'});
  const [image,caption]=layout.layers;
  assert.deepEqual([image.x,image.y,image.width,image.height,image.rotation,image.z],[25,15,56,50,12,0]);
- assert.equal(sha(await readFile(join(local,image.asset))),sha(png));
- assert.equal(layout.assets[0].sha256,sha(png));
+ const design=await readFile(join(local,image.asset));
+ assert.deepEqual(pngSize(design),{width:56,height:50});
+ assert.equal(layout.assets[0].sha256,sha(design));
+ assert.equal(layout.assets[0].original.sha256,sha(png));
+ assert.equal(layout.assets[0].original.path,undefined);
  assert.deepEqual([caption.z,caption.content,caption.role,caption.style.fontSize],[1,'主簿 100','value',24]);
  assert.equal(layout.fonts[0].fontFamily,'sans-serif');
  const adaptation=await load(moved,delivered.adaptation.path);
@@ -257,7 +261,7 @@ test('返修改件经联合确认后随新版程序包传递原 PNG 与前驱摘
  await f.ok(f.layout+'/adaptation/confirm',{selected:[await f.stage(before)]});
  const deliver=async()=>{
   const {pages}=await f.ok(f.delivery);
-  return f.ok(f.delivery,{directory:f.destination,mode:'all',selected:pages.map(selection)});
+  return f.ok(f.delivery,{directory:f.destination,mode:'all',selected:pages.map(selection),includeOriginals:true});
  };
  const first=await deliver(),revisionPath=join(f.root,'返回-美术改件.png');
  await writeFile(revisionPath,changed);
@@ -268,12 +272,12 @@ test('返修改件经联合确认后随新版程序包传递原 PNG 与前驱摘
  await f.ok(f.layout+'/adaptation/confirm',{selected:[await f.stage(current)]});
  const second=await deliver(),item=second.pages[0];
  const layout=await load(second.directory,item.layout.path),[asset]=layout.assets;
- assert.deepEqual(await readFile(join(second.directory,item.directory,asset.path)),changed);
+ assert.deepEqual(await readFile(join(second.directory,item.directory,asset.original.path)),changed);
  assert.deepEqual([asset.provenance.replacesVersionId,asset.provenance.replacesSha256,asset.provenance.source.sha256],
   [layer.versionId,sha(original),sha(changed)]);
  assert.ok(!JSON.stringify(layout).includes(revisionPath));
  const previous=await load(first.directory,first.pages[0].layout.path);
- assert.deepEqual(await readFile(join(first.directory,first.pages[0].directory,previous.assets[0].path)),original);
+ assert.deepEqual(await readFile(join(first.directory,first.pages[0].directory,previous.assets[0].original.path)),original);
 });
 
 const sampleDirectory=process.env.LAYERSCENE_TEST_PROGRAM_SAMPLE;
@@ -367,6 +371,8 @@ test('工作台使用官职实图交付正式与预览范围，迁移目录可�
  await field('#batch-program-mode','all');
  await click('#batch-program-refresh');
  await browser.wait("document.querySelector('#batch-program-submit').disabled===false");
+ assert.equal(await browser.evaluate("document.querySelector('#batch-program-originals').checked"),false);
+ await click('#batch-program-originals');
  await click('#batch-program-submit');
  await browser.wait(`${deliveryStatus}.textContent.includes('程序还原包已生成')||${deliveryFailed}`,1000);
  assert.equal(await browser.evaluate(deliveryFailed),false,await browser.evaluate(`${deliveryStatus}.textContent`));
@@ -392,7 +398,10 @@ test('工作台使用官职实图交付正式与预览范围，迁移目录可�
   assert.equal(layout.layers.find(layer=>layer.role==='value').content,'主簿 100');
   for(const layer of layout.layers.filter(layer=>layer.type==='image')){
    const bytes=await readFile(join(local,layer.asset));
-   assert.deepEqual(bytes,exported[index].layers.find(source=>source.name===layer.name).png);
+   assert.deepEqual(pngSize(bytes),{width:layer.width,height:layer.height});
+   const asset=layout.assets.find(entry=>entry.path===layer.asset);
+   assert.equal(sha(bytes),asset.sha256);
+   assert.deepEqual(await readFile(join(local,asset.original.path)),exported[index].layers.find(source=>source.name===layer.name).png);
   }
   const previews=[];
   for(const preview of adapted.previews){

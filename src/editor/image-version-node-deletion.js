@@ -4,6 +4,7 @@ import {validId} from './canvas-sources.js';
 import {readCanvasProductionRecords} from './canvas-component-production.js';
 import {pendingCanvasRestyle} from './canvas-restyle.js';
 import {imageVersionCanvas,imageVersionEditLocation} from './image-version-canvas.js';
+import {originalSwitchOptions} from './page-source-layer.js';
 import {archivedProjectDeliveryReceipts} from './portable-project.js';
 import {deliveryReceiptPath,deliveryReceiptRoot,readProjectDeliveryRecord} from './project-delivery-record.js';
 import {pendingResourceWork} from './resource-presence.js';
@@ -65,7 +66,7 @@ export async function imageVersionDeletionBlocker(service,project,page,nodeId,{r
  const canvas=imageVersionCanvas(project,page.id);
  const node=canvas.nodes.find(item=>item.id===nodeId);
  if(!node)return '此图版已删除或不可用，请刷新画布。';
- if(canvas.currentOriginalId===nodeId)return '这是当前原图，请先撤销原图切换或添加另一版原图。';
+ if(canvas.currentOriginalId===nodeId)return '这是当前原图，请先切换或添加另一版原图。';
  if(canvas.adoptedNodeId===nodeId)return '这是当前采用版，请先采用另一版。';
  const child=canvas.nodes.find(item=>item.parent?.nodeId===nodeId&&!removing.includes(item.id));
  if(child)return '此节点有后续分支「'+child.name+'」，请先处理后续节点。';
@@ -99,10 +100,13 @@ export async function imageVersionNodeDeletion(service,projectId,pageId,{nodeId,
  async function check(project){
   const revision=project.revision;
   const page=service.pageFor(project,pageId);
-  const node=imageVersionCanvas(project,pageId).nodes.find(item=>item.id===nodeId);
+  const canvas=imageVersionCanvas(project,pageId);
+  const node=canvas.nodes.find(item=>item.id===nodeId);
   if(!node||node.versionId!==versionId)throw service.editError('图版已变化，请重新打开节点详情。',409);
   const reason=await imageVersionDeletionBlocker(service,project,page,nodeId);
-  return {revision,reason};
+  if(canvas.currentOriginalId!==nodeId)return {revision,reason};
+  const originals=originalSwitchOptions(project,page,nodeId).choices.map(({id,name})=>({id,name}));
+  return {revision,originals,reason:originals.length?reason:'这是当前原图，请先添加另一版原图。'};
  }
  if(!remove)return check(await service.readCanvasProject(projectId));
  return service.protectHistoryDuring(projectId,async()=>{

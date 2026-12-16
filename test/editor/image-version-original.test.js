@@ -139,6 +139,70 @@ test('添加原图版本可从图版画布撤销和重做，冷重开后旧原�
  }
 });
 
+test('重开工程可从第二张原图详情切回上一张，再删除和撤销删除',async t=>{
+ const {start}=await fixture(t),connection=await start();
+ const {id:projectId,pages:[{id:pageId}]}=await connection.json('/api/projects',{name:'多原图',width:32,height:24});
+ const page=await connection.open(projectId,pageId);
+ await replaceOriginal(page,solidPng(32,24,30),{first:true});
+ const {currentOriginalId:first}=await connection.graph(projectId,pageId);
+ await replaceOriginal(page,solidPng(32,24,90));
+ const {currentOriginalId:second}=await connection.graph(projectId,pageId);
+ page.dispose();
+ const cold=await start(),editor=await cold.open(projectId,pageId);
+ const card='#image-version-node-'+second;
+ await editor.click(card);
+ await editor.waitFor(()=>editor.$('#image-version-delete-reason')?.textContent.includes('当前原图'));
+ assert.ok(editor.$('#image-version-restore-original'),editor.$('#image-version-delete-reason').textContent);
+ await editor.click('#image-version-restore-original');
+ await editor.waitFor(()=>editor.$('#image-version-delete')?.disabled===false);
+ assert.equal((await cold.graph(projectId,pageId)).currentOriginalId,first);
+ await editor.click('#image-version-delete');
+ await editor.waitFor(()=>!editor.$(card));
+ const [undo,redo]=editor.$('#history-actions').querySelectorAll('button');
+ await undo.onclick();
+ await editor.waitFor(()=>editor.$(card));
+ assert.equal((await cold.graph(projectId,pageId)).currentOriginalId,first);
+ await undo.onclick();
+ await editor.idle();
+ assert.equal((await cold.graph(projectId,pageId)).currentOriginalId,second);
+ await redo.onclick();
+ await editor.idle();
+ await redo.onclick();
+ await editor.waitFor(()=>!editor.$(card));
+ await editor.click('#save-button');
+ await editor.idle();
+ editor.dispose();
+ const saved=await (await start()).graph(projectId,pageId);
+ assert.equal(saved.currentOriginalId,first);
+ assert.ok(!saved.nodes.some(node=>node.id===second));
+});
+
+test('批量导入的原图切回后保留原有底图尺寸、素材版本和分支，过期操作不能覆盖新图',async t=>{
+ const {start}=await fixture(t),connection=await start();
+ const {id}=await connection.json('/api/projects',{name:'导入原图',width:64,height:32});
+ const base='/api/projects/'+id,png=solidPng(30,50,30),name='战役.png';
+ const {batch}=await connection.json(base+'/image-import-batches',{sourceKind:'files',operationId:randomUUID(),
+  placement:{mode:'custom',width:19,height:27},entries:[{id:'one',name,relativePath:name,size:png.length}]});
+ const {item,project}=await connection.json(base+'/image-import-items',{batchId:batch.id,itemId:'one',base64:png.toString('base64')});
+ const {pageId,referenceId}=item,route=base+'/pages/'+pageId+'/image-version-canvas';
+ const original=project.pages.find(page=>page.id===pageId).instances[0];
+ const version=route+'/nodes/'+referenceId+'/versions/'+referenceId;
+ const {layout}=await connection.json(version+'/layers');
+ const {node}=await connection.json(version+'/branch',{operationId:randomUUID(),layers:layout.layers});
+ const {referenceId:second,project:updated}=await connection.json(base+'/references',{pageId,name:'第二张.png',
+  role:'structure',canvasAction:'replace',png:solidPng(35,52,90).toString('base64')});
+ const input={nodeId:second,originalId:referenceId,revision:updated.revision};
+ await assert.rejects(connection.json(route+'/switch-original',{...input,revision:input.revision-1}),/修订冲突/);
+ assert.equal((await connection.graph(id,pageId)).currentOriginalId,second);
+ const restored=await connection.json(route+'/switch-original',input);
+ assert.equal(restored.versions.length,updated.versions.length);
+ assert.deepEqual(restored.pages.find(page=>page.id===pageId).instances,[original]);
+ const graph=await connection.graph(id,pageId);
+ assert.equal(graph.currentOriginalId,referenceId);
+ assert.deepEqual(graph.nodes.find(entry=>entry.id===node.id).parent,node.parent);
+ assert.deepEqual(await connection.image(graph.nodes.find(entry=>entry.id===referenceId).preview.url),png);
+});
+
 test('首次设置原图可撤销为无当前原图，再恢复同一版本',async t=>{
  const {start}=await fixture(t),connection=await start();
  const {id:projectId,pages:[{id:pageId}]}=await connection.json('/api/projects',{name:'首图撤销',width:32,height:24});

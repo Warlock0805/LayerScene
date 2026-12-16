@@ -5,7 +5,7 @@ import {ensureCanvasEditor} from './editor-launch.mjs';
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const imageVersionEditTool={
  name:'layerscene_image_version_edit',
- description:'从叠境图版读取已确认的改图原请求，按原额度登记执行并回写实际 PNG 或失败原因。',
+ description:'从叠境图版读取已确认的改图原请求。整图改图按 designSize 的宽高比设计完整界面，局部重绘按 input 的原始像素坐标与尺寸合成。按原额度登记执行并回写实际 PNG 或失败原因。',
  inputSchema:{type:'object',properties:{
   action:{type:'string',enum:['read','begin','sync']},
   canvasUrl:{type:'string',description:'「复制 Codex 接续指令」提供的原请求画布地址。'},

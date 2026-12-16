@@ -5,6 +5,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
 const bundle=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
+export const canvasWorkflowVersion='black-white-pair-ui-assets-2026-12-16';
+const canvasRelease={version:canvasWorkflowVersion,fingerprint:'20e4716199146cf678f24ba2a8b91d79eb11809efd7379f9614dac0f88dcdbc3',
+ root:fileURLToPath(new URL(`../../resources/component-workflow/${canvasWorkflowVersion}/`,import.meta.url))};
 const managed=fileURLToPath(new URL('../../.runtime/component-runtime/',import.meta.url));
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const probe=fileURLToPath(new URL('./component-runtime-probe.py',import.meta.url));
@@ -26,7 +29,7 @@ function run(executable,args,{timeoutMs=30000}={}) {
  });
 }
 
-export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${singleVersion}/`,import.meta.url))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${solidSingleVersion}/`,import.meta.url))}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run}={}) {
+export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},canvasRelease,{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${singleVersion}/`,import.meta.url))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${solidSingleVersion}/`,import.meta.url))}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run}={}) {
  // 发布目录是工具自身的受验证资源表；任务中保存的旧绝对路径不参与定位。
  const catalog=structuredClone(releases);
  let preparation,installation,lastInstallation,selected=false,settingsPreparation,lastStatus,selectionBusy=false,decoderPreparations=0;

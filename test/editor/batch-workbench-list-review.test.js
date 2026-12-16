@@ -112,7 +112,7 @@ test('保存普通文字与动态值的实际观察，按所选组件冻结制�
  assert.deepEqual(approval.componentIds,['C01']);
  assert.equal(approval.callLimit,1);
  assert.deepEqual(approval.componentCallLimits,{C01:1});
- assert.deepEqual(approval.stopConditions,['scope-complete','call-limit','unknown-result','first-failure']);
+ assert.deepEqual(approval.stopConditions,['scope-complete','call-limit','five-consecutive-infrastructure-failures','first-failure']);
  assert.deepEqual((await f.call(f.route)).entries[0].review,approved.entries[0].review);
 });
 

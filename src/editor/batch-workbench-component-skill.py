@@ -45,6 +45,7 @@ def main():
                     fallbacks[stage_id] = spec['fallback']
             workflow.initialize(source, listing, output, receipt=receipt, owner=owner, run_id=run_id,
                                 call_limit=scope['callLimit'], phase_call_limits=scope['phaseCallLimits'],
+                                **({'infrastructure_failure_limit': 5} if 'five-consecutive-infrastructure-failures' in scope['stopConditions'] else {}),
                                 identity_specs=identities, fallback_specs=fallbacks)
         return {'initialized': True}
 
@@ -70,6 +71,8 @@ def main():
         if path.suffix.lower() != '.json' or root not in path.resolve(strict=True).parents:
             raise guard.GuardError('使用原请求的 returns 目录保存本次完整返回 JSON')
         arguments['result_json_path'] = path
+    if action == 'defer-infrastructure':
+        return ops.defer_infrastructure(output, **credentials, **arguments)
     operations = {'accept': ops.accept_return, 'commit': ops.commit_reviewed, 'reject': ops.reject_reviewed}
     return operations[action](output, **credentials, **arguments)
 

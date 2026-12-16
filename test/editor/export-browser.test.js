@@ -7,10 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { ProjectService } from '../../src/editor/project-service.js';
+import {designComponentPng,samplePng} from '../../src/editor/png.js';
 import { createEditorServer } from '../../src/editor/server.js';
 import {browserTestOptions,openIsolatedEdge,delay} from '../../test-support/isolated-edge.js';
 
-function coloredPng(r,g,b,a=255,{width=4,height=4,transparentCorner=true,indexed=false}={}){
+function coloredPng(r,g,b,a=255,{width=4,height=4,transparentCorner=true,indexed=false,hiddenColor=[r,g,b]}={}){
  const crc=bytes=>{let c=0xffffffff;for(const v of bytes){c^=v;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;};
  const chunk=(type,data)=>{const body=Buffer.concat([Buffer.from(type),data]),out=Buffer.alloc(data.length+12);out.writeUInt32BE(data.length);body.copy(out,4);out.writeUInt32BE(crc(body),out.length-4);return out;};
  const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=indexed?3:6;
@@ -22,9 +23,19 @@ function coloredPng(r,g,b,a=255,{width=4,height=4,transparentCorner=true,indexed
    pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;pixels[i+3]=transparent?0:a;
   }
  }
- const palette=indexed?[chunk('PLTE',Buffer.from([r,g,b,r,g,b])),chunk('tRNS',Buffer.from([0,a]))]:[];
+ const palette=indexed?[chunk('PLTE',Buffer.from([...hiddenColor,r,g,b])),chunk('tRNS',Buffer.from([0,a]))]:[];
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),...palette,chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);
 }
+
+test('设计尺寸贴图按透明度缩放，居中铺满只取中间像素',()=>{
+ const source=coloredPng(0,96,200,255,{width:4,height:1,indexed:true,hiddenColor:[255,0,0]});
+ const pixels=(width,cover=false)=>[...samplePng(designComponentPng(source,width,1,cover),width,1)];
+ assert.deepEqual(pixels(2),[0,96,200,128,0,96,200,255]);
+ assert.deepEqual(pixels(2,true),[0,96,200,255,0,96,200,255]);
+ assert.deepEqual(pixels(8).slice(0,12),[0,0,0,0,0,96,200,64,0,96,200,191]);
+ assert.deepEqual(designComponentPng(source,4,1),source);
+ assert.throws(()=>designComponentPng(source,8193,1),/8192/);
+});
 
 test('真实浏览器下载单个图片和文字图层，滚轮跟随指针，快捷键保留输入框的编辑历史',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-layer-tools-browser-')),service=new ProjectService(join(root,'projects'));
@@ -74,9 +85,15 @@ test('真实浏览器下载单个图片和文字图层，滚轮跟随指针，�
  })()`);
  await select(layer.id);
  const image=await pixels(await download('单层红图.png'));
- assert.deepEqual(image.size,[20,40]);
+ assert.deepEqual(image.size,[40,20]);
  assert.deepEqual(image.center,[255,0,0,255]);
- assert.deepEqual(image.right,[0,0,0,0]);
+ assert.deepEqual(image.left,[0,0,0,0]);
+ await b.evaluate("document.querySelector('#export-layer-mode').value='original'");
+ assert.deepEqual(await download('单层红图-原始.png'),coloredPng(255,0,0));
+ await b.evaluate("document.querySelector('#export-layer-mode').value='appearance'");
+ const appearance=await pixels(await download('单层红图-效果.png'));
+ assert.deepEqual(appearance.size,[20,40]);
+ assert.deepEqual(appearance.right,[0,0,0,0]);
  await b.evaluate(`window.layerAssetFetch=window.fetch;window.fetch=(url,...args)=>String(url).endsWith('/assets/${layer.versionId}')?Promise.resolve(new Response('',{status:404})):window.layerAssetFetch(url,...args);document.querySelector('#export-layer').click()`);
  await b.wait(`/导出图层失败/.test(document.querySelector('#notice').textContent)&&!document.querySelector('#export-layer').disabled`);
  await b.evaluate(`window.fetch=window.layerAssetFetch`);
@@ -118,7 +135,7 @@ test('真实浏览器下载单个图片和文字图层，滚轮跟随指针，�
  assert.equal(service.current(p.id).revision,revision);
 });
 
-test('近似比例的生成图铺满整数画布，导出保留原始 PNG，比例差较大时居中适配',browserTestOptions,async t=>{
+test('近似比例的生成图铺满整数画布，导出设计尺寸并保留原始 PNG，比例差较大时居中适配',browserTestOptions,async t=>{
  const root=await mkdtemp(join(tmpdir(),'ls-visual-cover-browser-')),envelopes=[];let browser;
  t.after(async()=>{await browser?.close();await delay(300);await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});});
  const {server,origin}=await startTestServer(()=>createEditorServer({root,codex:{routing:false,threadId:'00000000-0000-0000-0000-000000000001',transport:{async submit(e){envelopes.push(e);return {};}}}}));
@@ -190,7 +207,10 @@ test('近似比例的生成图铺满整数画布，导出保留原始 PNG，比�
  assert.deepEqual(exported.size,[1280,720]);
  assert.deepEqual(exported.corners,Array.from({length:4},()=>[64,128,192,255]));
  const asset=exported.links.find(url=>url.endsWith('/'+near.layer.versionId+'.png'));assert.ok(asset);
- assert.deepEqual(Buffer.from(await(await fetch(asset,{headers})).arrayBuffer()),png);
+ const file=Buffer.from(await(await fetch(asset,{headers})).arrayBuffer());
+ assert.deepEqual([file.readUInt32BE(16),file.readUInt32BE(20)],[1280,720]);
+ const stored=await fetch(origin+'/api/projects/'+near.id+'/assets/'+near.layer.versionId,{headers});
+ assert.deepEqual(Buffer.from(await stored.arrayBuffer()),png);
 });
 
 test('矩形视觉稿真实组合保留外围像素，采用、分析、风格与画布导出共享组合字节且原返回保持',browserTestOptions,async t=>{
@@ -390,6 +410,8 @@ test('真实浏览器从顶部导出，原快照可重试且保留透明、图�
  const exportId=await browserPage.evaluate('window.exportSnapshot');
  assert.match(exportId,/^[0-9a-f-]{36}$/);
  const destination=join(service.directory(p.id),'exports',exportId),occupied=join(destination,'occupied.txt');
+ assert.equal(await browserPage.evaluate("document.querySelector('#export-originals').checked"),false);
+ await browserPage.evaluate("document.querySelector('#export-originals').click()");
  await mkdir(destination,{recursive:true});
  await writeFile(occupied,'受控目录占用');
  await browserPage.evaluate(`document.querySelector('#export-generate').click()`);
@@ -415,7 +437,12 @@ test('真实浏览器从顶部导出，原快照可重试且保留透明、图�
  const liveText=await browserPage.evaluate(`(async()=>{const img=new Image();img.src='data:image/png;base64,${screenshot.data}';await img.decode();const c=document.createElement('canvas');c.width=70;c.height=40;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);const data=ctx.getImageData(0,0,70,40).data;let minX=1000,maxX=-1,green=0;for(let i=0;i<data.length;i+=4)if(data[i+1]>150&&data[i]<30&&data[i+2]<30){green++;const x=(i/4)%70;minX=Math.min(minX,x);maxX=Math.max(maxX,x);}return {width:maxX-minX+1,green,imageWidth:img.width,imageHeight:img.height,dpr:devicePixelRatio,stageTransform:getComputedStyle(document.querySelector('#stage')).transform};})()`);
  assert.ok(Math.abs(liveText.width-pixels.greenWidth)<=1,`交付字体字形范围应与真实画布一致：${JSON.stringify({liveText,exportedWidth:pixels.greenWidth})}`);
  const headers={'X-LayerScene-Token':(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1]};
- const original=await fetch(pixels.links.find(h=>h.endsWith(first.versionId+'.png')),{headers});assert.deepEqual(Buffer.from(await original.arrayBuffer()),red);
+ const original=await fetch(pixels.links.find(h=>h.endsWith('/originals/'+first.versionId+'.png')),{headers});assert.deepEqual(Buffer.from(await original.arrayBuffer()),red);
+ const layout=await (await fetch(pixels.links.find(h=>h.endsWith('/layout.json')),{headers})).json();
+ for(const layer of layout.layers.filter(item=>item.type==='image')){
+  const data=Buffer.from(await (await fetch(pixels.links.find(h=>h.endsWith('/'+layer.asset)),{headers})).arrayBuffer());
+  assert.deepEqual([data.readUInt32BE(16),data.readUInt32BE(20)],[layer.width,layer.height]);
+ }
  const archiveLink=pixels.links.find(h=>h.endsWith('/project.layerscene.json'));assert.ok(archiveLink,'真实导出入口提供同快照工程备份');
  const archive=await(await fetch(archiveLink,{headers})).json(),saved=JSON.parse(Buffer.from(archive.files.find(f=>f.path==='project.json').base64,'base64'));
  assert.deepEqual(saved.pages[0].instances.map(n=>[n.type,n.x,n.y,n.width,n.height,n.rotation]),[['image',10,10,40,40,0],['image',30,30,40,20,90],['text',80,10,70,40,0],['image',0,0,160,96,0]]);

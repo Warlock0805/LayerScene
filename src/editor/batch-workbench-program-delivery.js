@@ -3,7 +3,7 @@ import {lstat,mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {sourceDirectory,validId} from './canvas-sources.js';
-import {writePageExportFiles} from './page-export.js';
+import {exportDesignComponents,writePageExportFiles} from './page-export.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const json=value=>Buffer.from(JSON.stringify(value,null,2)+'\n');
@@ -46,7 +46,7 @@ function stateLayer({layers,groups,assets},layer){
   group:group&&{name:group.name,visible:group.visible!==false,locked:group.locked===true,
    members:layers.filter(member=>member.groupId===groupId).map(stateLayerKey)}};
  return type==='image'?{...placement,imageFit:layer.imageFit??'stretch',outputType:layer.outputType,
-  sha256:assets.find(asset=>asset.versionId===layer.versionId)?.sha256}:
+  sha256:assets.find(asset=>asset.path===layer.asset)?.sha256}:
   {...placement,content:layer.content,role:layer.role,purpose:layer.purpose,style:layer.style};
 }
 
@@ -95,7 +95,7 @@ function stateFamilies(shares,pages){
 }
 
 export async function writeProgramDeliveryPage(service,staging,selected,index,{
- snapshot:{version,layout,assets,source},review:adapted,readPreview,sourceBytes,assetBytes}){
+ snapshot:{version,layout,assets,source},review:adapted,readPreview,sourceBytes,assetBytes,includeOriginals=false}){
   const {versionId,confirmationId,reviewDigest,status}=selected;
   if(adapted.reviewDigest!==reviewDigest||adapted.source.sha256!==source.sha256||adapted.source.versionId!==source.versionId)
    throw service.editError('适配资料与此页的还原版本不符。',409);
@@ -112,8 +112,8 @@ export async function writeProgramDeliveryPage(service,staging,selected,index,{
    files.set(path,bytes);
    originals.push({...metadata,path,provenance:provenance(layout.layers.find(layer=>layer.versionId===asset.versionId).version)});
   }
-  const layers=layout.layers.map(({version,sourceImage,...layer})=>layer.type==='image'?
-   {...layer,asset:originals.find(asset=>asset.versionId===layer.versionId)?.path}:layer);
+  const {layers,assets:components}=exportDesignComponents(layout.layers.map(({version,sourceImage,...layer})=>layer),
+   originals,files,includeOriginals);
   const fonts=layers.filter(layer=>layer.type==='text').map(({id,name,style})=>({
    instanceId:id,name,fontFamily:style.fontFamily,fontWeight:style.fontWeight,
   }));
@@ -130,7 +130,7 @@ export async function writeProgramDeliveryPage(service,staging,selected,index,{
     pending.push({instanceId:layer.id,kind:'text-appearance',message:`核对「${layer.name}」的文字内容或样式。`});
   }
   pending.push({kind:'interaction',message:'核对目标工程的点击动作、触发条件与页面跳转。'});
-  const description={...layout,layers,designSize:version.designSize,source:comparison,conversion:version.conversion,assets:originals,
+  const description={...layout,layers,designSize:version.designSize,source:comparison,conversion:version.conversion,assets:components,
    fonts,verification,issues,pending};
   files.set('layout.json',json(description));
   const previews=[];
@@ -183,14 +183,14 @@ export function createBatchWorkbenchProgramDelivery(service,workbench,restoratio
   return {batchId:id,batchName:batch.name,pages,pending,shares};
  }
 
- async function writePage(id,staging,selected,index,proofs){
+ async function writePage(id,staging,selected,index,proofs,includeOriginals){
   const {itemId,versionId,confirmationId,reviewDigest,status}=selected;
   const {version,layout,assets,source}=await restorations.snapshot(id,itemId,versionId);
   const {review:adapted,readPreview}=status==='preview'?await adaptation.staged(id,itemId,versionId,reviewDigest,proofs):{
    review:await adaptation.approved(id,itemId,versionId,confirmationId),
    readPreview:async ({viewportId})=>(await adaptation.preview(id,itemId,versionId,confirmationId,viewportId)).bytes
   };
-  return writeProgramDeliveryPage(service,staging,selected,index,{snapshot:{version,layout,assets,source},review:adapted,readPreview,
+  return writeProgramDeliveryPage(service,staging,selected,index,{snapshot:{version,layout,assets,source},review:adapted,readPreview,includeOriginals,
    sourceBytes:async ()=>(await restorations.image(id,itemId,versionId)).bytes,
    assetBytes:async asset=>(await restorations.image(id,itemId,versionId,asset.versionId)).bytes});
  }
@@ -220,7 +220,7 @@ export function createBatchWorkbenchProgramDelivery(service,workbench,restoratio
    staging=await mkdtemp(join(parent,`.pending-program-${deliveryId}-`));
    const writtenPages=[];
    for(const [index,page] of included.entries())
-    writtenPages.push(await writePage(id,staging,page,index,selectedByItem.get(page.itemId).previews));
+    writtenPages.push(await writePage(id,staging,page,index,selectedByItem.get(page.itemId).previews,input.includeOriginals===true));
    const manifest=await writeProgramDeliveryManifest(staging,{deliveryId,batchId:id,batchName:plan.batchName,mode,
     writtenPages,excluded,shares:plan.shares});
    if(!isDeepStrictEqual(plan,await review(id)))throw error('交付期间的页面、确认版本或批次范围已变化，请重新核对。');

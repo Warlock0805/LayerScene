@@ -28,7 +28,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
    (unready?' · '+unready+' 页待齐备':'')):'';
   submit.textContent=preview?'生成美术稿和程序联调包':'生成美术包和程序包';
   submit.disabled=busy||!pages.length||!directory.value.trim()||(!preview&&unready>0);
-  mode.disabled=directory.disabled=refresh.disabled=busy;
+  mode.disabled=directory.disabled=refresh.disabled=field('originals').disabled=busy;
  }
  function draw(){
   cards.replaceChildren();
@@ -209,7 +209,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  submit.onclick=async()=>{
   if(submit.disabled||busy)return;
   const run=turn,url=route(),base=url.slice(0,-'/delivery'.length),output=directory.value.trim(),pages=selected();
-  const planDigest=plan.planDigest,formalOnly=mode.value!=='preview',deliveryMode=mode.value;
+  const planDigest=plan.planDigest,formalOnly=mode.value!=='preview',deliveryMode=mode.value,includeOriginals=field('originals').checked;
   busy=true;result.replaceChildren();draw();
   try{
    const proofs=[];
@@ -219,7 +219,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
     if(turn!==run)return;
    }
    report('正在写入美术交付与程序还原包…');
-   const shipped=await request(url,{mode:deliveryMode,formalOnly,planDigest,directory:output,selected:proofs});
+   const shipped=await request(url,{mode:deliveryMode,formalOnly,planDigest,directory:output,selected:proofs,includeOriginals});
    onDelivered?.();
    if(turn!==run)return;
    report((shipped.formal?'正式双包已生成':'美术稿和程序联调包已生成')+' · '+shipped.pages.length+' 页。');

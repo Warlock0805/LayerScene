@@ -1,3 +1,4 @@
+import {canvasAnalysisKind,prepareCanvasAnalysis,validateCanvasAnalysis} from './canvas-recognition.js';
 import {randomUUID} from 'node:crypto';
 import {lstatSync} from 'node:fs';
 import {link, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
@@ -37,7 +38,7 @@ export function dialogueVersions(project) {
  const recorded=new Set(revisions.map(revision=>revision.id));
  // S02 工程已经保存的分析结果可继续修订。
  for(const task of tasksOf(project)){
-  if(task.status!=='completed'||!task.result||task.revisionId||recorded.has(task.id))continue;
+  if(task.kind===canvasAnalysisKind||task.status!=='completed'||!task.result||task.revisionId||recorded.has(task.id))continue;
   const revision=analysisRevision(task);
   revisions.push(revision);
   Object.defineProperty(heads,revision.lineageId,{value:revision.id,enumerable:true,writable:true,configurable:true});
@@ -83,6 +84,7 @@ export function dialogueContext(service,project,pageId) {
 }
 
 function validatedResult(kind,value,task,options) {
+ if(kind===canvasAnalysisKind)return validateCanvasAnalysis(value,task.input.canvas);
  if(kind===imageAnalysisKind)return validateImageComponentResult(value,task.imageSource,options);
  if(kind===layoutStyleKind)return validateLayoutStyleResult(value);
  const valid=list=>Array.isArray(list)&&list.length<=20&&list.every(item=>typeof item==='string'&&item.trim()&&item.length<=2000);
@@ -130,13 +132,13 @@ function finishResponse(service,response,task) {
    response.code==='subscription_sharing_unsupported_capability'&&task.kind===layoutStyleKind?
     (task.planning?.images.length?'当前订阅或模型未接受本轮图片输入，请检查模型或选择其他布局与风格依据。':'当前订阅或模型未接受本轮布局规划所需能力，请核对所选模型。'):
    providerMessages[response.code]??'ChatGPT 未能完成本次分析。',
-  completed:{[imageAnalysisKind]:'源图分析已保存，可核对组件清单。',[layoutStyleKind]:'布局建议、视觉规范和制作要求已保存。',[suiteDialogueKind]:'整套规划分析已保存，可返回核对。'}[kind]??'设计建议与待澄清项已保存。'
+  completed:{[canvasAnalysisKind]:'图版识别完成，请在组件观察中核对并应用。',[imageAnalysisKind]:'源图分析已保存，可核对组件清单。',[layoutStyleKind]:'布局建议、视觉规范和制作要求已保存。',[suiteDialogueKind]:'整套规划分析已保存，可返回核对。'}[kind]??'设计建议与待澄清项已保存。'
  }[status]+responseDiagnosticMessage(response.diagnostic,status);
  const usageStatus=Object.keys(response.usage??{}).length?'reported':'unknown';
  return {response,validation,status,message,usageStatus,...(result?{result}:{})};
 }
 
-export function createProjectDialogue({service,planning,subscription,fetchImpl=fetch,beginMutation,readProductionReview,onAnalysisSettled,now=Date.now}) {
+export function createProjectDialogue({service,planning,canvasComponents,subscription,fetchImpl=fetch,beginMutation,readProductionReview,onAnalysisSettled,now=Date.now}) {
  const active=new Set(),waiting=new Map(),pendingReturns=new Map();
  let closed=false;
  const keyFor=(id,taskId)=>id+'/'+taskId;
@@ -347,7 +349,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
   const updated={...previous,...changes,updatedAt:timestamp(),saveStatus:'saved'};
   const dialogue={...project.projectDialogue,tasks:tasks.map(task=>task.id===taskId?updated:task)};
   let suitePlanning;
-  if(changes.result){
+  if(changes.result&&updated.kind!==canvasAnalysisKind){
    const revision=analysisRevision(updated);
    const versions=dialogueVersions(project),pageExists=project.pages.some(page=>page.id===updated.context.pageId);
    const target=pageExists?dialogueContext(service,project,updated.context.pageId):null;
@@ -434,6 +436,16 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     if(recovering){
      try{requestOptions=await recoveryOptions(id,task);}
      catch(error){await replace(id,task.id,{status:'blocked',code:'analysis-recovery-scope',message:error.message});return null;}
+    }
+    if(task.kind===canvasAnalysisKind){
+     try{
+      const project=service.current(id);
+      originalTarget(project,task);
+      requestOptions=await prepareCanvasAnalysis(service,canvasComponents,project,task.context.pageId,task.input.canvas,true);
+     }catch(error){
+      await replace(id,task.id,{status:'blocked',code:'analysis-image-stale',message:error.status?error.message:'无法核对图版或原清单，请刷新后重试。'});
+      return false;
+     }
     }
     if(task.kind===imageAnalysisKind){
      try{requestOptions=await prepareImageComponentAnalysis(planning,id,task);}catch{
@@ -534,7 +546,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
  async function submit(id,body) {
   if(!body||typeof body.operationId!=='string'||!operationIdPattern.test(body.operationId)||
     typeof body.pageId!=='string'||typeof body.expectedPageDigest!=='string'||typeof body.text!=='string'||
-    !body.text.trim()||body.text.length>8000||body.usageRetry!==undefined&&body.usageRetry!==true||body.kind!==undefined&&!['text-analysis',imageAnalysisKind,layoutStyleKind,suiteDialogueKind].includes(body.kind)||
+    !body.text.trim()||body.text.length>8000||body.usageRetry!==undefined&&body.usageRetry!==true||body.kind!==undefined&&!['text-analysis',imageAnalysisKind,layoutStyleKind,suiteDialogueKind,canvasAnalysisKind].includes(body.kind)||
     body.sourceRevisionId!==undefined&&(typeof body.sourceRevisionId!=='string'||!operationIdPattern.test(body.sourceRevisionId))||
     body.productionReviewId!==undefined&&(typeof body.productionReviewId!=='string'||!operationIdPattern.test(body.productionReviewId)||body.sourceRevisionId))
    throw service.editError('请核对当前界面并输入 1 至 8000 字的分析要求。');
@@ -542,7 +554,9 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
    body.reasoningEffort!==undefined&&(!body.model||typeof body.reasoningEffort!=='string'||!operationIdPattern.test(body.reasoningEffort))||
    body.analysisAccountId!==undefined&&(!body.model||typeof body.analysisAccountId!=='string'||!operationIdPattern.test(body.analysisAccountId)))
    throw service.editError('请选择有效的订阅分析模型和推理强度。');
-  const input={pageId:body.pageId,expectedPageDigest:body.expectedPageDigest,text:body.text.trim(),...(body.usageRetry?{usageRetry:true}:{}),
+  if(body.kind===canvasAnalysisKind&&(!body.canvas||!body.analysisAccountId||body.sourceRevisionId||body.referenceSelections||body.productionReviewId))
+   throw service.editError('请从图版组件观察中确认订阅和识别目标。',400);
+  const input={...(body.kind===canvasAnalysisKind?{canvas:body.canvas}:{}),pageId:body.pageId,expectedPageDigest:body.expectedPageDigest,text:body.text.trim(),...(body.usageRetry?{usageRetry:true}:{}),
    ...(body.model?{model:body.model}:{}),...(body.reasoningEffort?{reasoningEffort:body.reasoningEffort}:{}),...(body.analysisAccountId?{analysisAccountId:body.analysisAccountId}:{}),
    ...(body.kind===suiteDialogueKind?{suite:normalizeSuiteDialogueInput(service,body)}:{}),
    ...(Object.hasOwn(body,'expectedInterfaceVersionId')?{expectedInterfaceVersionId:body.expectedInterfaceVersionId}:{}),
@@ -579,6 +593,7 @@ export function createProjectDialogue({service,planning,subscription,fetchImpl=f
     sourceRevision={id:source.id,lineageId:source.lineageId,taskId:source.taskId,context:source.context,result:source.result,requirements:original.input.text};
    }
    const frozen=JSON.stringify(project);
+   if(input.canvas)await prepareCanvasAnalysis(service,canvasComponents,project,context.pageId,input.canvas);
    const productionReview=input.productionReviewId?await readProductionReview(id,input.productionReviewId,context.pageId):null;
    const references=await freezeDialogueReferences(service,project,context,input.referenceSelections??[]);
    const suite=input.suite?await freezeSuiteDialogue(service,project,input.suite):undefined;

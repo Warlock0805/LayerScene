@@ -4,7 +4,7 @@ import {ensureCanvasEditor} from './editor-launch.mjs';
 
 export const singleRestyleTool={
  name:'layerscene_single_restyle',
- description:'为 change-ui-style 的单图换风格冻结原请求，并从原 schema-5 制作清单回接候选与正式 PNG。文件交付默认不写入工程。',
+ description:'为 change-ui-style 的单图换风格冻结原请求，并从原 schema-5 制作清单回接候选与正式 PNG。界面交付按 start 返回的 designSize 宽高比构图，原图保留原像素。文件交付默认不写入工程。',
  inputSchema:{type:'object',properties:{
   action:{type:'string',enum:['start','sync'],description:'start 在原 skill 首次 begin 前登记。sync 读取原请求和制作状态。'},
   delivery:{type:'string',enum:['file','page'],description:'仅用户明确要求给指定界面提供候选时传 page，其余默认 file。仅 start 使用。'},

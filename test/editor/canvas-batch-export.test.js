@@ -70,7 +70,7 @@ async function checkComponent(f,directory,index){
 test('重开批次后按所选界面独立交付同名组件的装配版本，保留原审核摘要',async t=>{
  const f=await fixture(t),pageIds=f.pages.slice(0,2);
  const unsaved=await f.projectPost('text',{pageId:pageIds[1],content:'独立可编辑文案'});
- const {exportId}=await f.ok('start',{operationId:f.operationId,pageIds,revision:unsaved.revision});
+ const {exportId}=await f.ok('start',{operationId:f.operationId,pageIds,revision:unsaved.revision,includeOriginals:true});
  for(const [index,pageId] of pageIds.entries()){
   const snapshot=await f.ok('prepare-page',{exportId,pageId});
   assert.equal(snapshot.layout.pageId,pageId);
@@ -89,6 +89,8 @@ test('重开批次后按所选界面独立交付同名组件的装配版本，�
   const layout=JSON.parse(await readFile(join(directory,'layout.json'),'utf8'));
   assert.equal(layout.pageId,pageIds[index]);assert.equal(layout.pageName,'同名界面');
   assert.deepEqual(await readFile(join(directory,layout.layers[0].asset)),f.sources[index]);
+  const original=layout.assets.find(asset=>asset.path===layout.layers[0].asset).original;
+  assert.deepEqual(await readFile(join(directory,original.path)),f.sources[index]);
   assert.equal(layout.layers[1].version.id,f.project.pages[index].instances[1].versionId);
   assert.equal(layout.layers[1].x,10+index);assert.equal(layout.layers[1].z,1);
   if(index)assert.equal(layout.layers[2].content,'独立可编辑文案');

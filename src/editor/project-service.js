@@ -633,6 +633,20 @@ export class ProjectService {
   async restoreEdit(id,direction,checkingDeletion=false) {
     // 资源状态保存或回滚结束后，再读取当前工程和历史。
     while(this.historyBarriers.has(id))await this.historyBarriers.get(id).catch(()=>{});
+    const move=this.history.positionTarget(id,direction);
+    if(move){
+      const restore=async()=>{
+        const validate=()=>{
+          if(this.history.positionTarget(id,direction)!==move)
+            throw new ProjectError('编辑历史已变化，请核对后重试。',409);
+        };
+        validate();
+        const {pageId,nodeId,position}=move;
+        const saved=await this.save(id,{imageVersionLayout:{pageId,nodeId,changes:{position},direction},validate},this.current(id).revision);
+        return {...saved,editorDirty:false};
+      };
+      return checkingDeletion?this.withHistoryBarrier(id,restore):this.protectHistoryDuring(id,restore);
+    }
     const before=this.current(id),next=this.history.target(before,direction);
     if(next){
       const removals=before.pages.flatMap(page=>{
@@ -768,8 +782,11 @@ export class ProjectService {
     const applyImageVersionLayout=imageVersionLayout&&(project=>{
       const {pageId,nodeId,changes}=imageVersionLayout;
       const pages=project.imageVersionLayouts??{};
-      const nodes=pages[pageId]??{};
-      project.imageVersionLayouts={...pages,[pageId]:{...nodes,[nodeId]:{...nodes[nodeId],...changes}}};
+      const nodes={...pages[pageId]},node={...nodes[nodeId],...changes};
+      if(!node.position)delete node.position;
+      if(Object.keys(node).length)nodes[nodeId]=node;
+      else delete nodes[nodeId];
+      project.imageVersionLayouts={...pages,[pageId]:nodes};
     });
     const stopping=bindingChange&&Object.hasOwn(bindingChange,'executionStops');
     const pageSourceEdit=bindingChange?.pageSourceEdit;
@@ -785,16 +802,19 @@ export class ProjectService {
         project.referencePlanning.references.push(reference);
       }
       for(const {component,version,instance} of changes){
-        project.components.push(component);project.versions.push(version);
+        if(version){project.components.push(component);project.versions.push(version);}
         if(replaceId)page.instances[page.instances.findIndex(layer=>layer.id===replaceId)]=instance;
         else if(asBackground)page.instances.unshift(instance);
         else page.instances.push(instance);
       }
       if(replacement)page.sourceImageReplacement=replacement;
+      else if(replaceId)delete page.sourceImageReplacement;
       if(previousOriginal){
         const canvas=page.imageVersionCanvas??={};
         const historicalOriginals=canvas.historicalOriginals??=[];
-        if(!historicalOriginals.some(source=>source.id===previousOriginal.id))historicalOriginals.push(previousOriginal);
+        const prior=historicalOriginals.find(source=>source.id===previousOriginal.id);
+        if(prior)Object.assign(prior,previousOriginal);
+        else historicalOriginals.push(previousOriginal);
       }
       if(replaceId){
         if(project===current)this.bumpTargets(id,[replaceId]);
@@ -920,7 +940,7 @@ export class ProjectService {
       project.conversationBindings.interfaces.find(v=>v.id===interfaceId).pageIds.push(page.id);
     });
     if(stopping&&(!Array.isArray(bindingChange.executionStops)||bindingChange.executionStops.length!==(current.executionStops?.length??0)+1||!isDeepStrictEqual(bindingChange.executionStops.slice(0,-1),current.executionStops??[])))throw new ProjectError('停止记录只能在原历史后追加一次，不得覆盖原停止范围',409);
-    // 图卡排列属于浏览状态，沿用原子写入并保留分层版本的 revision。
+    // 图卡排列独立落盘，保留分层版本的 revision。
     const p=bindingChange?{...copy(current),revision:imageVersionLayout?revision:revision+1}:current;
     if(applyImageVersionLayout)applyImageVersionLayout(p);
     else if(applyNodePresence)applyNodePresence(p);
@@ -970,7 +990,12 @@ export class ProjectService {
             if(this.current(id)!==current||current.revision!==revision||visualDetailFork&&JSON.stringify(current)!==visualDetailBase)throw new ProjectError(visualDetailFork?'保存独立页面期间工程已有新编辑，请核对后重试':stopping?'工程在保存停止记录期间已变化，请重新核对原批次':'工程在保存候选绑定期间已编辑，请重新核对后仅保存原结果',409);
             // 原子替换与内存发布在同一同步窗口。
             renameSync(temp,destination);
-            if(applyImageVersionLayout)applyImageVersionLayout(current);
+            if(applyImageVersionLayout){
+              const {pageId,nodeId,changes}=imageVersionLayout;
+              if(Object.hasOwn(changes,'position')&&!isDeepStrictEqual(current.imageVersionLayouts?.[pageId]?.[nodeId]?.position,changes.position))
+                this.history.recordPosition(current,imageVersionLayout);
+              applyImageVersionLayout(current);
+            }
             else if(applyNodePresence){this.history.record(current);applyNodePresence(current);}
             else if(canvasRestyle)applyCanvasRestyle(current);
             else if(visualPlacement){this.history.record(current);applyVisualPlacement(current);}

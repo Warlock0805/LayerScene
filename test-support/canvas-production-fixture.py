@@ -17,18 +17,22 @@ progress_path = output / 'stages/C01/direct/component-progress.json'
 variant = '-revision' if '返修' in output.name else ''
 raw = root / f'fixture-raw-result{variant}.json'
 png = root / f'fixture-return{variant}.png'
-if action == 'initialize':
+if action in ('initialize', 'initialize-approved'):
+    approval = json.loads(sys.argv[7]) if action == 'initialize-approved' else None
+    if approval:
+        variant = '-approved'
     identity = ci.make_reference(source, root / f'fixture-reference{variant}.png', [4, 3, 34, 25])
     identity.update(observation=dict(status='observed', location='受控局部矩形', reference_sha256=identity['reference_sha256']),
                     visual_spec=dict(subject='独立底板', geometry='连续四边闭合的矩形',
                                      appearance='浅色主体', details='受控夹具边框',
                                      exclusions='排除签到数字', completion='仅采用可见范围',
                                      effects='边缘清晰，没有外发光'), effects_kind='none')
-    receipt = g.build_confirmation_receipt([(listing, 1), *((Path(path), 1) for path in sys.argv[7:])],
+    receipt = g.build_confirmation_receipt([(listing, 1), *((Path(path), 1) for path in ([] if approval else sys.argv[7:]))],
                                            confirmed_at=1, evidence_ref='受控确认记录，不用于真实制作',
-                                           confirmation_id='fixture-approval', output_policy=g.DIRECT_FIRST_POLICY)
+                                           confirmation_id=approval['id'] if approval else 'fixture-approval', output_policy=g.DIRECT_FIRST_POLICY)
     t.initialize(source, listing, output, receipt=receipt, owner=owner, run_id=run_id, call_limit=1,
-                 phase_call_limits={'direct': 1, 'solid': 1, 'alpha': 1}, identity_specs={'C01': identity},
+                 **({'infrastructure_failure_limit': 5} if approval else {}),
+                 phase_call_limits=approval['phaseCallLimits'] if approval else {'direct': 1, 'solid': 1, 'alpha': 1}, identity_specs={'C01': identity},
                  fallback_specs={'C01': {'background': 'black', 'reason': '受控流程使用浅色边框夹具'}})
 else:
     lock = dict(owner=owner, run_id=run_id, fencing_token=g._read_lock(output / '.workflow.lock')['fencing_token'])

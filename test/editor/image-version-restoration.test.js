@@ -43,7 +43,8 @@ async function readAnalysis(f,target){
  return state.sources.find(s=>s.id===target.sourceVersionId);
 }
 async function resultFor(f,target){
- for(let i=0;i<160;i++){
+ const deadline=Date.now()+60000;
+ while(Date.now()<deadline){
   const {recognition}=await readAnalysis(f,target);
   if(recognition&&!['queued','running'].includes(recognition.status))return recognition;
   await new Promise(resolve=>setTimeout(resolve,50));

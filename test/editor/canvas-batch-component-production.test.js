@@ -433,7 +433,7 @@ test('插件系列按各页指定层排除共用项，核对实际件数并防�
  const listPath=join(f.directory,'other(组件列表).md');
  await writeFile(listPath,collection);
  await f.ok('/api/canvas/component-observation/publish',{target:single.analysisTarget,listPath,listSha256:sha(collection)});
- const batchId=randomUUID(),scope={layer:'奖励',exclude:['panel']};
+ const batchId=randomUUID(),scope={layer:'奖励',exclude:['小底板']};
  const pageId=old.workItems.find(i=>i.name==='activity2.png').pageId;
  const [base,change,empty]=(await f.plugin('prepare',{batchId,selections:[{pageId,analysisTarget:scope}]})).workItems;
  assert.deepEqual(change.analysisTarget.analysisTarget,scope);

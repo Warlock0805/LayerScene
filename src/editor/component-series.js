@@ -30,7 +30,9 @@ export function reviewSeries(service,item,prior,values,result,scope){
    if(entry.kind==='shared')continue;
    const source={pageId:page.pageId,sourceVersionId:page.source.id,revisionId:page.list.id,listSha256:page.list.listSha256,
     requestId:page.list.chatRequestId,componentId:entry.componentId,name:page.name,englishName:entry.englishName};
-   known.set(entry.englishName,{...entry,source});
+   const original=page.list.rows.find(row=>row.id===entry.componentId&&row.englishName===entry.englishName);
+   if(!original)fail(page.name+' '+entry.componentId+' 已变化，请重新核对系列。');
+   known.set(entry.englishName,{...entry,source,componentName:original.name});
   }
  }
  const review=values.map(value=>{
@@ -48,7 +50,9 @@ export function reviewSeries(service,item,prior,values,result,scope){
    return {...entry,componentId:row.id,kind:base?'changed':'new',...(base?{source:base.source}:{})};
   }
   if(!ref||!same(ref))fail(key+' 没有外观和状态相同的前图成员，请将变化项独立列入本图清单。');
-  if(scope.target?.layer&&scope.target.layer!==value.layer||scope.target?.exclude.includes(key)||scope.excluded?.some(row=>row.englishName===key))
+  const excluded=[key,ref.componentName].some(name=>scope.target?.exclude.includes(name)||
+   scope.excluded?.some(row=>row.englishName===name||row.name===name));
+  if(scope.target?.layer&&scope.target.layer!==value.layer||excluded)
    fail(key+' 超出指定层或属于排除项。');
   const {referenceBBox,repeatBoxes=[],evidence,question}=value;
   const issue=instanceIssue({componentId:key,referenceBBox,repeatBoxes},item.source);

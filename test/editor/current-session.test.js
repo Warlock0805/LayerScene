@@ -291,14 +291,14 @@ const begin=f=>f.call(f.base+'/begin',{confirmed:true,role:'editing',operationId
 const complete=f=>f.call(f.base+'/complete',{confirmed:true,operationId:'current-open',threadId:currentThread});
 async function connectRole(f,role,operationId){const prepared=await f.call(f.base+'/begin',{confirmed:true,role,operationId});assert.equal(prepared.httpStatus,200,JSON.stringify(prepared));await f.open(prepared.operation);return f.call(f.base+'/complete',{confirmed:true,role,operationId,threadId:currentThread});}
 
-async function fixture(t,{codex={},currentSessionOptions={},clientOptions={},bindingOptions={},subscriptionOptions,projectFixture,unboundProject=false,visualStyleSkillDirectory}={}){
+async function fixture(t,{codex={},currentSessionOptions={},clientOptions={},bindingOptions={},subscriptionOptions,projectFixture,unboundProject=false}={}){
  const root=projectFixture?.root??await mkdtemp(join(tmpdir(),'ls-current-session-')),service=projectFixture?.service??new ProjectService(root),project=projectFixture?structuredClone(service.current(projectFixture.id)):await service.create({name:'当前聊天工程',width:256,height:256});
  if(!unboundProject){await service.selectCodexProject(project.id,{actor:'user',host:'local',projectId:'native-project',name:'原生项目'});
  await service.bindConversation(project.id,{actor:'user',role:'editing',operationId:'original-editing',evidence:'受控原生身份',binding:{host:'local',projectId:'native-project',threadId:'00000000-0000-0000-0000-000000000151',title:'原组件制作聊天'}});}
  const activeServers=[];
  t.after(async()=>{await Promise.all(activeServers.map(close=>close()));await rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:30});});
  async function start(editorService,codexOverrides){
-  const running=await startTestServer(()=>createEditorServer({root,service:editorService,bindingOptions:{privateDirectory:join(root,'.private'),...bindingOptions},clientOptions,currentSessionOptions,subscriptionOptions,visualStyleSkillDirectory,codex:{routing:true,...codex,...codexOverrides}}));
+  const running=await startTestServer(()=>createEditorServer({root,service:editorService,bindingOptions:{privateDirectory:join(root,'.private'),...bindingOptions},clientOptions,currentSessionOptions,subscriptionOptions,codex:{routing:true,...codex,...codexOverrides}}));
   let closing;
   const close=()=>closing??=new Promise(resolve=>{running.server.closeAllConnections();running.server.close(resolve);});
   activeServers.push(close);
@@ -1265,17 +1265,13 @@ test('恢复首稿队列时自动检查每页，某页检查失败后按原请�
  assert.equal(wakes.filter(wake=>wake.visualPreflight).length,2);
 });
 
-for(const baseline of ['通过','失败','缺底图','恢复旧规划缺底图','底图变化','规划时取消','暂停与恢复','暂停时延后修订','暂停时对话修底图'])test('批量换风格先调用 change-ui-style 规划整批：'+baseline,async t=>{
- const skill=await mkdtemp(join(tmpdir(),'ls-style-skill-'));t.after(()=>rm(skill,{recursive:true,force:true}));
- await mkdir(join(skill,'references'));
- for(const file of ['SKILL.md','references/screen-checkpoints.md','references/prompt-templates.md','references/workflow-state.md','references/output-contract.md'])
-  await writeFile(join(skill,file),'change-ui-style 受控规则 '+file);
+for(const baseline of ['通过','失败','缺底图','恢复旧规划缺底图','底图变化','规划时取消','暂停与恢复','原版本缺失','暂停时延后修订','暂停时对话修底图'])test('批量换风格先调用 change-ui-style 规划整批：'+baseline,async t=>{
  let coordinatorBusy=baseline==='缺底图';
  let coordinatorInterrupted=false;
  const missingBase=baseline==='缺底图'||baseline==='恢复旧规划缺底图';
  const pausedRepair=baseline==='暂停时延后修订',dialogueRepair=baseline==='暂停时对话修底图';
  let dialogueReadVerified=true;
- const wakes=[],f=await nativeFixture(t,{visualStyleSkillDirectory:skill,codex:{...verifiedBusinessHost,
+ const wakes=[],f=await nativeFixture(t,{codex:{batchStylePlanning:true,...verifiedBusinessHost,
   async verifyAvailability(context){return {...await verifiedBusinessHost.verifyAvailability(context),activity:{state:coordinatorInterrupted?'interrupted':coordinatorBusy?'busy':'idle',turnId:'style-coordinator-turn'}};},
   async verifyHostAccess(input){if(!dialogueReadVerified&&input.input.dialogueBatchRepair)return {status:'unverified'};const access=await verifiedBusinessHost.verifyHostAccess(input);return {...access,files:access.files.filter(file=>file.path!==input.input.batchStyle?.base?.path)};},
   ...(dialogueRepair?{verifyHostProbe:async({challenge})=>{
@@ -1308,6 +1304,14 @@ for(const baseline of ['通过','失败','缺底图','恢复旧规划缺底图',
  const {envelope,receipt:planReceipt}=await claim(await wait(()=>wakes[0]));
  assert.equal(planReceipt.batchStylePlan,true);
  assert.equal(envelope.context.kind,'batch-style-plan');
+ const {workflow,resources}=await f.call('/api/canvas/restyle/workflow',{});
+ assert.deepEqual(envelope.context.workflow,workflow);
+ assert.deepEqual(review.workflow,workflow);
+ for(const name of ['SKILL.md','references/screen-checkpoints.md','references/prompt-templates.md','references/theme-and-asset-profiles.md']){
+  const rule=envelope.context.skillFiles.find(file=>file.name===name);
+  assert.equal(rule.path,resources[name]);
+  assert.equal(rule.sha256,createHash('sha256').update(await readFile(rule.path)).digest('hex'));
+ }
  assert.equal(envelope.context.maxCalls,0);
  assert.match(envelope.text,/没有匹配底图.*其他独立页继续/);
  assert.deepEqual(envelope.context.pages.map(page=>page.name),files.map(item=>item.name+'.png'));
@@ -1381,8 +1385,24 @@ for(const baseline of ['通过','失败','缺底图','恢复旧规划缺底图',
  }
  assert.equal((await f.call(path)).batches[0].reviews[0].members[0].status,'awaiting-base');
  const baseJob=first,c=baseJob.envelope.context;
+ assert.deepEqual(c.batchStyle.workflow,workflow);
  assert.equal(c.pageId,foundation.pageId,'优先派发能解锁后续页面的底图');
  if(pausedRepair)assert.equal((await f.call(path+'/dispatch-pause',{...input,paused:true})).httpStatus,200);
+ if(baseline==='原版本缺失'){
+  assert.equal((await f.call(path+'/dispatch-pause',{...input,paused:true})).httpStatus,200);
+  const project=f.service.current(f.project.id);
+  project.batchVisualCreation.batches[0].reviews[0].workflow.version='change-ui-style-历史';
+  await f.service.save(project.id);
+  await f.close();const cold=await f.reopen();
+  assert.equal((await cold.call(base+'/open',{onlyIfClosed:true})).httpStatus,200);
+  const resume=await cold.call(path+'/dispatch-pause',{...input,paused:false});
+  assert.equal(resume.httpStatus,503);
+  assert.match(resume.error,/历史.*恢复/);
+  assert.equal((await cold.call(path+'/management')).reviews[0].status,'paused');
+  assert.equal((await cold.call(path+'/management')).reviews[0].callsUsed,0);
+  assert.equal(wakes.length,2);
+  return;
+ }
  if(baseline==='暂停与恢复'){
   const ui=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>ui.dispose());
   if(!ui.$('#project-onboarding').hidden)await ui.click('#project-onboarding-later');
@@ -1395,6 +1415,7 @@ for(const baseline of ['通过','失败','缺底图','恢复旧规划缺底图',
   assert.equal((await f.call(path+'/recover',{...input,confirmed:true})).httpStatus,409);
   await ui.click('#batch-task-view-'+review.id);
   assert.match(ui.$('#batch-visual-next-step').textContent,/本批已暂停派发/);
+  assert.ok(ui.$('#batch-visual-next-step').textContent.includes(workflow.version));
   await ui.dispose();
  }
  const ack=await f.call(f.base+'/acknowledge',{...baseJob.selectors,sessionId:baseJob.receipt.sessionId,sha256:baseJob.receipt.handoff.sha256},{Authorization:'Bearer '+baseJob.sessionToken});
@@ -1432,6 +1453,9 @@ for(const baseline of ['通过','失败','缺底图','恢复旧规划缺底图',
   await f.close();const cold=await f.reopen();
   assert.equal((await cold.call(base+'/open',{onlyIfClosed:true})).httpStatus,200);
   const manage=async()=>(await cold.call(path+'/management')).reviews[0];
+  const saved=(await cold.call(path)).batches[0].reviews[0];
+  assert.deepEqual(saved.workflow,workflow);
+  assert.equal(saved.stylePlan.requestId,envelope.requestId);
   assert.equal((await manage()).status,'paused');assert.equal((await manage()).callsUsed,1);
   assert.equal((await cold.call(path+'/advance',input)).httpStatus,200);
   assert.equal(wakes.length,2);
@@ -1440,6 +1464,7 @@ for(const baseline of ['通过','失败','缺底图','恢复旧规划缺底图',
   await ui.click('#batch-tasks-button');await ui.click('#batch-task-dispatch-'+review.id);
   const continued=await claim(await wait(()=>wakes[2]),cold);
   assert.equal(continued.envelope.context.pageId,guide.pageId);
+  assert.deepEqual(continued.envelope.context.batchStyle.workflow,workflow);
   assert.equal(continued.envelope.context.batchStyle.base.sha256,sha(png));
   assert.equal((await manage()).callsUsed,1);
   assert.equal((await cold.call(base)).visualDrafts.attempts.filter(item=>item.context.pageId===foundation.pageId).length,1);

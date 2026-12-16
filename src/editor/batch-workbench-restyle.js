@@ -5,7 +5,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,localPath,readSource,validId} from './canvas-sources.js';
 import {manifestMembers} from './canvas-batch-restyle.js';
 import {readRestyleJob,repairHoldingVisual,restyleDependencies,restyleId} from './canvas-restyle.js';
-import {runRestyleSkill} from './batch-restyle-skill.js';
+import {boundRestyleWorkflow,runBoundRestyleSkill} from './batch-restyle-skill.js';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const samePath=(a,b)=>typeof a==='string'&&typeof b==='string'&&relative(a,b)==='';
@@ -235,7 +235,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
     const job=await useManifest(record,run);
     result.used=job.calls.filter(call=>imageMethods.has(call.method)).length;
     result.originalStyle=job.style_ref;
-    const tasks=run===active?await ready(run.manifestPath).catch(error=>{result.schedulingIssue=error.message;return [];}):[];
+    const tasks=run===active?await ready(run).catch(error=>{result.schedulingIssue=error.message;return [];}):[];
     result.rows=await Promise.all(run.rows.map(row=>pageResult(record,row,run,job,tasks)));
    }catch(error){result.error=error.message;}
    if(run===active)production=result;
@@ -245,7 +245,9 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   const execution=request?{status:request.status,requestId:request.requestId,reason:request.reason,afterAdoptionId:request.afterAdoptionId,
    selectionId:request.scope?.selectionId}:null;
   const nextAfterAdoptionId=production?.adoptions?.findLast(adoption=>readyAfterAdoption(production,adoption).length)?.id??null;
-  return {batchId:record.id,reference,production,history,execution,nextAfterAdoptionId,workingDirectory:record.workingDirectory,
+  const binding=reference?.remaining.limit>0?await boundRestyleWorkflow(service,active?active.workflow:reference.workflow)
+   .catch(error=>({workflowIssue:error.message})):{};
+  return {...binding,batchId:record.id,reference,production,history,execution,nextAfterAdoptionId,workingDirectory:record.workingDirectory,
    selection:production?.selection??pendingSelection(record,reference?.id)??null,
    shares:record.visualProduction?.shares??[],stage:reference&&!reference.remaining.items.length?'sample-complete':
     production?.selection.finishAtVisuals&&production.selection.itemIds.every(id=>production.rows.some(row=>row.source.itemId===id&&
@@ -273,7 +275,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    if(reference&&job.calls.length)throw fail('本次余图须在原清单首个调用前绑定。已有结果可按原记录接续。');
    const rows=await members(record,job,reference,targets);
    const run={id:reference?.id??restyleId(['restyle-reuse',record.id,manifestPath]),reference,manifestPath,rows,boundAt:now(),
-    ...(reference?{contract:contract(job),selection:pendingSelection(record,reference.id)?{
+    ...(reference?{workflow:(await boundRestyleWorkflow(service,reference.workflow)).workflow,contract:contract(job),selection:pendingSelection(record,reference.id)?{
      ...pendingSelection(record,reference.id)
     }:{id:reference.id,itemIds:reference.remaining.items.map(item=>item.itemId),finishAtVisuals:false}}:{})};
    if(reference)await useManifest(record,run);
@@ -303,7 +305,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
     if(!resumeRepair||run.selection.id===operationId)return false;
    }
    if(projectInput&&!reference.remaining.limit)throw fail('此样图范围已确认零调用，请选择采用已有正式稿。');
-   if(projectInput||run?.selection.projectId){
+   if(projectInput||run){
     if(record.chatExecution?.some(request=>request.approvalId===reference.id&&['sending','accepted','running','unknown'].includes(request.status)))
      throw fail('已有原请求正在执行或等待核对，请继续原请求。');
     if(run&&(await useManifest(record,run)).calls.some(call=>call.status==='submitted'))
@@ -334,8 +336,8 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    reference:call.inputs.style_ref,candidateDirectory});
   return {call,row};
  }
- async function ready(jobPath){
-  return JSON.parse(await runRestyleSkill(service,'ready',jobPath)).ready;
+ async function ready(run){
+  return JSON.parse(await runBoundRestyleSkill(service,run.workflow,'ready',run.manifestPath)).ready;
  }
  async function adoptedDependencies(record,run,job,row){
   const dependencies=job.items.filter(item=>row.dependencies.includes(item.stem.toLowerCase()));
@@ -393,7 +395,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    await verified(row.source,record.scope.sourceRoot);
    await verified({path:row.sourcePath,sha256:row.sourceSha256},localPath(service,job.source_dir));
    await adoptedDependencies(record,run,job,row);
-   const tasks=await ready(run.manifestPath);
+   const tasks=await ready(run);
    const scope=new Set(run.rows.filter(member=>run.selection.itemIds.includes(member.source.itemId)).map(member=>member.stem));
    const waiting=tasks.find(task=>scope.has(task.stem)&&['review_output','sync_components','promote'].includes(task.phase)&&
     !['taste','authorization'].includes(currentIssue(run,task.active_call)?.kind));
@@ -419,7 +421,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    let raw;
    try{
     await writeFile(path,JSON.stringify(registeredPlan),{flag:'wx'});
-    raw=await runRestyleSkill(service,'begin',run.manifestPath,'--stem',row.stem,'--plan',path);
+    raw=await runBoundRestyleSkill(service,run.workflow,'begin',run.manifestPath,'--stem',row.stem,'--plan',path);
    }finally{await rm(path,{force:true}).catch(()=>{});}
    const call=JSON.parse(raw);
    const updated=await useManifest(record,run);
@@ -489,11 +491,11 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
       if(job.calls.some(call=>call.status==='submitted')||
        !isDeepStrictEqual(dependents,repair.dependents??[])||repair.impact&&!isDeepStrictEqual(impact,repair.impact))
        throw fail('底图的依赖或旧成果已变化，请重新核对当前范围。');
-      await runRestyleSkill(service,'reopen',manifestPath,'--stem',row.stem,...(dependents.length?['--cascade']:[]));
+      await runBoundRestyleSkill(service,run.workflow,'reopen',manifestPath,'--stem',row.stem,...(dependents.length?['--cascade']:[]));
      }else if(item.status!=='prompt_ready'||item.active_call||item.output?.sha256){
       throw fail('原清单未处于本次返修可恢复的状态。');
      }
-     await runRestyleSkill(service,'new-version',manifestPath,'--stem',row.stem,'--version',version,
+     await runBoundRestyleSkill(service,run.workflow,'new-version',manifestPath,'--stem',row.stem,'--version',version,
       '--limit',String(repair.callLimit),'--authorization',repair.note);
      job=await readRestyleJob(service,manifestPath);
      item=job.items.find(item=>item.stem===row.stem);
@@ -536,7 +538,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
    if(handle!==undefined)args.push('--handle',handle);
    if(resolution!==undefined)args.push('--resolution',resolution);
    if(note!==undefined)args.push('--note',note);
-   if(run.reference)await runRestyleSkill(service,'recover',run.manifestPath,...args);
+   if(run.reference)await runBoundRestyleSkill(service,run.workflow,'recover',run.manifestPath,...args);
    const updated=run.reference?await readRestyleJob(service,run.manifestPath):job;
    const original=updated.calls.find(entry=>entry.id===call.id);
    if(original.status!=='submitted')live.get(run.manifestPath)?.delete(callId);
@@ -560,7 +562,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
     return false;
    }
    await verified(row.source,record.scope.sourceRoot);
-   await runRestyleSkill(service,'copy-final',run.manifestPath,'--stem',row.stem,'--source',run.reference.pinnedPath,
+   await runBoundRestyleSkill(service,run.workflow,'copy-final',run.manifestPath,'--stem',row.stem,'--source',run.reference.pinnedPath,
     '--authorization','用户在整图工作台确认原样复用锁定样图作为底图','--review-note',input.note.trim());
    return false;
   }));
@@ -736,7 +738,7 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   let {items}=reference.remaining;
   const run=currentRun(record);
   const selection=run?.selection??pendingSelection(record,reference.id);
-  if(selection?.projectId)items=items.filter(item=>selection.itemIds.includes(item.itemId));
+  if(selection)items=items.filter(item=>selection.itemIds.includes(item.itemId));
   if(afterAdoptionId){
    const adoption=run?.adoptions?.find(value=>value.id===afterAdoptionId);
    if(!adoption)return null;
@@ -746,9 +748,10 @@ export function createBatchWorkbenchRestyle(service,workbench,restyles,resume){
   }
   const job=run&&await useManifest(record,run);
   const repair=activeRepair(run);
-  return {reference:{path:reference.pinnedPath,sha256:reference.image.sha256},items,limit:repair?.callLimit??reference.remaining.limit,
+  const {workflow}=await boundRestyleWorkflow(service,run?run.workflow:reference.workflow);
+  return {workflow,reference:{path:reference.pinnedPath,sha256:reference.image.sha256},items,limit:repair?.callLimit??reference.remaining.limit,
    ...(repair?{repair:{callId:repair.callId,image:repair.image,note:repair.note,stem:repair.stem}}:{}),
-   ...(selection?.projectId?{selectionId:selection.id}:{}),
+   ...(selection&&selection.id!==reference.id?{selectionId:selection.id}:{}),
    stop:reference.remaining.stop,priorCallIds:job?job.calls.filter(call=>call.result?.sha256).map(call=>call.id):[]};
  }
 

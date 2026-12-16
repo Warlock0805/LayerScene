@@ -106,7 +106,7 @@ import { approvedStyleBase, stylePageForApproval } from './batch-visual-style.js
 import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
-export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,visualStyleSkillDirectory,componentProductionSkillDirectory } = {}) {
+export function createEditorServer({ root, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,componentProductionSkillDirectory } = {}) {
   const canvasFilePreviews=createCanvasFilePreviews(service);
   const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews,{
     readArchive:(...args)=>layeredImageVersions.readAttachedVisual(...args),
@@ -229,7 +229,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const generation=createComponentGeneration(service,{...componentOptions,runtime:componentRuntime});
   const visual=createVisualDrafts(service,planning,{generatedImagesRoot});
   const sceneVisuals=createSceneVisuals(service,generation,{visual});
-  const batchVisual=createBatchVisualCreation(service,visual,planning,(project,pageId,record)=>visualCanEndWaiting(project,pageId,record,{retrySkipped:true}),visualStyleSkillDirectory);
+  const batchVisual=createBatchVisualCreation(service,visual,planning,(project,pageId,record)=>visualCanEndWaiting(project,pageId,record,{retrySkipped:true}),codex.batchStylePlanning);
   const redesign=createSceneRedesign(service,{visual,planning});
   const stylePages=createStylePages(service,{visual,planning,guardCreation:guardRestyleContent});
   const restylePages=createRestylePages(service,{planning,stylePages});

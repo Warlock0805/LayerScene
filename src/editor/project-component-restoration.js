@@ -341,21 +341,30 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const {template,design,project,source}=plan;
   const layers=layersOnCanvas(design,template,structuredClone(template.layers)),instances=[];
   const members=new Map(ordered.map(entry=>[entry.layer.restorationMember.key,entry])),fresh=new Map(members);
+  const copied=new Set();
   for(const saved of layers){
    const {z,effectiveVisible,effectiveLocked,inheritedKey,...layer}=saved;
    if(layer.type==='text'){instances.push(layer);continue;}
    if(!inheritedKey){
-    if(!plan.list.inheritance.options.assets||layer.restorationMember||layer.componentDefinition)continue;
+    const {assets:includeAssets,manual}=plan.list.inheritance.options;
+    const member=layer.restorationMember?.instance&&members.get(layer.restorationMember.key)?.layer;
+    if(!includeAssets||(!manual||!member)&&(layer.restorationMember||layer.componentDefinition))continue;
     const asset=template.assets.find(a=>a.versionId===layer.versionId);
     if(!asset)throw error('附加图层素材待核对。');
-    const bytes=await layeredImageVersions.asset(project.id,asset.sha256);
-    const id=stableId(versionId,layer.id),componentId=stableId(id,'extra');
-    if(detached)assets.push({bytes,versionId:id,componentId,sha256:asset.sha256});
-    else{
-     await storeVerifiedProjectFile(service,join(service.directory(project.id),'assets'),id+'.png',bytes);
-     components.push({id:componentId,name:layer.name});
-     versions.push({id,componentId,mime:'image/png',...pngSize(bytes),originalFile:'assets/'+id+'.png',sha256:asset.sha256,createdAt:new Date().toISOString()});
+    // 单独替换的实例与原主框版本不同，沿用保存稿的绑定，避免改到同页其他实例。
+    const id=member?stableId(versionId,member.componentId,asset.versionId):stableId(versionId,layer.id);
+    const componentId=member?.componentId??stableId(id,'extra');
+    if(!copied.has(id)){
+     const bytes=await layeredImageVersions.asset(project.id,asset.sha256);
+     if(detached)assets.push({bytes,versionId:id,componentId,sha256:asset.sha256});
+     else{
+      await storeVerifiedProjectFile(service,join(service.directory(project.id),'assets'),id+'.png',bytes);
+      if(!member)components.push({id:componentId,name:layer.name});
+      versions.push({id,componentId,mime:'image/png',...pngSize(bytes),originalFile:'assets/'+id+'.png',sha256:asset.sha256,createdAt:new Date().toISOString()});
+     }
+     copied.add(id);
     }
+    if(member)layer.restorationMember={...layer.restorationMember,id:member.restorationMember.id};
     instances.push({...layer,versionId:id,componentId});continue;
    }
    const member=members.get(inheritedKey);

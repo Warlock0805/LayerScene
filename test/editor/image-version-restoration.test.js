@@ -1156,10 +1156,41 @@ test('单页共用实例预览和重开保留各自层序，移动一个实例�
  const {layers}=old.layout;
  assert.equal(layers[0].versionId,layers[2].versionId);
  assert.notEqual(layers[0].id,layers[2].id);
+ const replacement=solidPng(36,30,195),id=randomUUID();
  layers[2].x=35;
- await f.ok(f.route+'/nodes/'+nodeId+'/versions/'+child.versionId+'/save',{operationId:randomUUID(),layers});
- const latest=await f.ok((await current()).preview.layoutUrl);
+ layers[2].versionId=id;
+ const {projectId,pageId}=f;
+ await f.ok(f.route+'/nodes/'+nodeId+'/versions/'+child.versionId+'/save',{operationId:randomUUID(),layers,
+  images:[{id,componentId:layers[2].componentId,png:replacement.toString('base64')}]});
+ const edited=await current(),latest=await f.ok(edited.preview.layoutUrl);
  assert.deepEqual(latest.layout.layers.map(l=>l.x),[4,4,35]);
  assert.deepEqual(geometry((await f.ok(child.preview.layoutUrl)).layout),geometry(preview.layout));
  assert.equal(sha(await f.ok(artifact.imageUrl)),artifact.sha256);
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'新图.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const destination={projectId,pageId,sourceVersionId:referenceId};
+ const inherit='/api/canvas/component-inheritance',data={...destination,fromId:f.source.id,fromRevision:f.revisionId,layoutId:edited.versionId};
+ const plan=await f.ok(inherit+'/preview',data);
+ const {revisionId}=await f.ok(inherit+'/apply',{...data,digest:plan.digest,decisions:[{uid:plan.items[0].uid,action:'reuse'}]});
+ const inherited={...destination,componentRevision:revisionId};
+ const {restoration:next}=await f.ok(base+'/state?'+new URLSearchParams(inherited));
+ const after=await f.ok(base+'/preview',{...inherited,versionId:next.versionId});
+ assert.deepEqual(after.layout.layers.map(l=>l.x),[4,4,35]);
+ const [first,,extra]=after.layout.layers;
+ assert.notEqual(first.versionId,extra.versionId);
+ assert.equal(extra.restorationMember.instance,1);
+ assert.equal(after.assets.find(a=>a.versionId===extra.versionId).png,replacement.toString('base64'));
+});
+
+test('组件观察展示共用实例的全部原图框、设计尺寸和层序，只列一项制作成员',async t=>{
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1},{z:3}]});
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ const get=key=>page.$('#canvas-observation-'+key);
+ assert.equal(get('boxes').children.length,2);
+ assert.equal(get('rows').children.length,1);
+ const label=[...get('row-C01').children].find(item=>item.textContent.includes('实例 2'));
+ assert.match(label.textContent,/设计 · X 40.*38 × 30.*原图 · X 40.*层序 3/);
+ await get('boxes').children[1].onclick();
+ assert.equal(get('select-C01').getAttribute('aria-pressed'),'true');
 });

@@ -233,12 +233,18 @@ export function renderComponentObservation(root,{source,list,componentId,convers
   output.className='muted';output.textContent=`${row.outputType} · ${row.englishName}`;
   card.append(button,description,output);rows.append(card);
   if(conversion&&positioned){
-   const info=document.createElement('p');
-   info.className='muted';
-   info.textContent=metrics(positioned.referenceBBox);
-   card.append(info);
+   const positions=[positioned.referenceBBox,...(positioned.repeatBoxes??[])];
+   for(const [index,box] of positions.entries()){
+    const detail=positioned.instanceDetails?.[index],z=detail?.z??positioned.z;
+    const info=document.createElement('p');
+    info.className='muted';
+    info.textContent=[positions.length>1?'实例 '+(index+1):null,metrics(box),
+     detail?.owner?'归属 '+detail.owner+' · '+((detail.ownerInstance??0)+1):null,
+     positions.length>1&&z!==undefined?'层序 '+z:null].filter(Boolean).join(' ｜ ');
+    card.append(info);
+   }
   }
-  buttons.set(row.id,{card:button});
+  buttons.set(row.id,{card:button,frames:[]});
   if(observation){
    for(const [name,value] of [['包含',observation.includes],['排除',observation.excludes]]){
     const boundary=document.createElement('p');boundary.textContent=`${name}　${value}`;card.append(boundary);
@@ -254,17 +260,19 @@ export function renderComponentObservation(root,{source,list,componentId,convers
   onRow?.(row,card,observation);
  }
  const area=([x1,y1,x2,y2])=>(x2-x1)*(y2-y1);
- for(const observation of [...list.observations,...(list.annotations??[])].sort((a,b)=>area(b.referenceBBox)-area(a.referenceBBox))){
-  const {componentId:id,referenceBBox}=observation,row=list.rows.find(item=>item.id===id);
+ const frames=[...list.observations,...(list.annotations??[])].flatMap(observation=>
+  [observation.referenceBBox,...(observation.repeatBoxes??[])].map((referenceBBox,index)=>({observation,referenceBBox,index})));
+ for(const {observation,referenceBBox,index} of frames.sort((a,b)=>area(b.referenceBBox)-area(a.referenceBBox))){
+  const id=observation.componentId,row=list.rows.find(item=>item.id===id);
   const box=document.createElement('button');
   box.type='button';box.className='canvas-observation-box';box.textContent=id;
-  if(onBox)box.id=root.id+'-box-'+id;
+  if(onBox)box.id=root.id+'-box-'+id+(index?'-'+(index+1):'');
   if(observation.status==='pending')box.dataset.status='pending';
-  box.setAttribute('aria-label',`${id} ${row.name}`);
+  box.setAttribute('aria-label',`${id} ${row.name}`+(index?' · 实例 '+(index+1):''));
   positionBox(box,source,referenceBBox);
   box.onclick=()=>onSelect(id,box);
-  boxes.append(box);buttons.get(id).box=box;
-  onBox?.(observation,box);
+  boxes.append(box);buttons.get(id).frames.push(box);
+  if(!index)onBox?.(observation,box);
  }
  for(const item of list.ordinaryTexts){
   const entry=document.createElement('li');
@@ -281,9 +289,9 @@ export function renderComponentObservation(root,{source,list,componentId,convers
   artwork.append(entry);
  }
  function updateSelection(selected){
-  for(const [id,{box,card}] of buttons){
+  for(const [id,{frames,card}] of buttons){
    card.setAttribute('aria-pressed',String(id===selected));
-   box?.setAttribute('aria-pressed',String(id===selected));
+   for(const box of frames)box.setAttribute('aria-pressed',String(id===selected));
   }
  }
  updateSelection(componentId);

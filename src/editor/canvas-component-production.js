@@ -1,4 +1,5 @@
 import {fillRequirements,isProgressFill} from './progress-fill.js';
+import {runListGuard} from './component-analysis-rules.js';
 import {pendingRecognition} from './canvas-recognition.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
@@ -103,8 +104,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
   const {root}=await resolveWorkflow();
   try{
    const python=await service.workflowRuntime.imagePython();
-   await exec(python,['-B',join(root,'scripts','workflow_guard.py'),'validate-list',path,...(allowEmpty?['--allow-empty']:[])],
-    {timeout:35000,windowsHide:true,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+   await runListGuard(python,root,path,allowEmpty);
   }catch(error){
    throw service.editError('原 skill 无法校验五列清单：'+(error.stderr?.trim()||'请核对原 skill 与 Python 运行环境。'),409);
   }
@@ -322,19 +322,25 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    return current;
   });
  }
- async function registerHistorical({target,list,outputDirectory,materialsRoot}){
-  const authority=await readAuthority(outputDirectory,materialsRoot);
+ async function registerHistorical({target,list,outputDirectory,materialsRoot,contractSha256,verificationWorkflow}){
+  const requestId=sha(JSON.stringify(['historical',target.projectId,target.pageId,target.sourceVersionId,list.id,outputDirectory,contractSha256]));
+  const prior=await locate(requestId);
+  const authority=await readAuthority(outputDirectory,materialsRoot,prior?await readRecord(prior):{workflow:verificationWorkflow});
+  if(authority.contractSha256!==contractSha256)throw unavailable('原契约已变化，请重新核对历史制作依据。');
   const members=authority.members.map(member=>list.rows.find(row=>row.englishName===member.row['组件英文名']));
   if(members.some(row=>!row))throw unavailable('原制作成员与登记的历史清单不符。');
   const frozen={...target,revisionId:list.id,listPath:list.filePath,listSha256:list.listSha256,
    listVersion:authority.listVersion,componentIds:members.map(row=>row.id)};
-  const requestId=sha(JSON.stringify(['historical',frozen.projectId,frozen.pageId,frozen.sourceVersionId,frozen.revisionId,outputDirectory,authority.contractSha256]));
   const record={requestId,target:frozen,workflow:authority.workflow,outputDirectory,materialsRoot,contractPath:join(outputDirectory,'two-stage-contract.json'),
    contractSha256:authority.contractSha256,route:authority.route,confirmation:authority.confirmation,
    ...projectAuthority(authority,frozen,members,requestId),registeredAt:new Date().toISOString()};
   return exclusive(requestId,async()=>{
    const previous=await locate(requestId),name=`${frozen.projectId}_${frozen.pageId}_${requestId}.json`;
-   if(previous)record.registeredAt=(await readRecord(previous)).registeredAt;
+   if(previous){
+    const original=await readRecord(previous);
+    if(original.workflow&&!isDeepStrictEqual(record.workflow,original.workflow))throw unavailable('请沿用原请求的历史核对版本。');
+    record.registeredAt=original.registeredAt;
+   }
    await persist(name,record);
    return record;
   });

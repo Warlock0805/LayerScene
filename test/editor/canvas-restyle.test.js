@@ -108,7 +108,7 @@ test('单页插件在空目录和个人同名规则冲突时都可核对随附�
  assert.deepEqual((await f.call('/api/projects')).value,[]);
 });
 
-test('单页参考沿原脚本核对预算和提示词，重复确认和未知调用只保留一次登记',async t=>{
+for(const retry of [false,true])test(retry?'单页参考核实失败后明确返修只使用一次剩余额度':'单页参考沿原脚本核对预算和提示词，重复确认和未知调用只保留一次登记',async t=>{
  const f=await fixture(t),w=await work(f),plugin=await singlePlugin(f);
  const {workflow,resources}=await plugin({action:'workflow'});
  const script=resources['scripts/ui_style_job.py'];
@@ -120,13 +120,13 @@ test('单页参考沿原脚本核对预算和提示词，重复确认和未知�
  await writeFile(sourcePath,await readFile(w.source.path));
  await command('init','--source-dir',sourceDir,'--manifest',manifestPath,'--style-ref',w.style.path,
   '--prompt-dir',w.manifest.prompt_dir,'--output-dir',w.manifest.output_dir,'--candidate-dir',w.manifest.candidate_dir,
-  '--page-limit','2','--batch-limit','1','--budget-note','只做一页一次','--decision','delivery=image','--decision','target=keep',
+  '--page-limit','2','--batch-limit',retry?'2':'1','--budget-note',retry?'本页最多两次':'只做一页一次','--decision','delivery=image','--decision','target=keep',
   '--decision','layout=in_place','--decision','language=original','--decision','style=彩色积木');
  await command('configure',manifestPath,'--stem','首页','--kind','loading');
  const start=await plugin({action:'start',manifestPath,stem:w.stem,sourcePath,styleReferencePath:w.style.path,
   instructions:'本次仅首页按参考图重绘',workflowFingerprint:workflow.fingerprint});
  assert.deepEqual(start.workflow,workflow);
- assert.equal(start.budget.remaining,1);
+ assert.equal(start.budget.remaining,retry?2:1);
  assert.equal(start.prompt.text,await readFile(w.item.prompt.path,'utf8'));
  assert.equal(start.outputPath,join(w.manifest.output_dir,'首页.png'));
  const {requestId}=start;
@@ -145,7 +145,7 @@ test('单页参考沿原脚本核对预算和提示词，重复确认和未知�
  assert.equal(again.dispatch.maySubmit,false);
  const synced=await plugin({action:'sync',requestId});
  assert.deepEqual(synced.workflow,workflow);
- assert.equal(synced.budget.remaining,0);
+ assert.equal(synced.budget.remaining,retry?1:0);
  assert.equal(synced.calls.length,1);
  assert.match(synced.reason,/核对/);
  const submitted=await readFile(manifestPath);
@@ -154,6 +154,20 @@ test('单页参考沿原脚本核对预算和提示词，重复确认和未知�
  assert.equal(stale.status,409);
  assert.deepEqual(await readFile(manifestPath),before);
  await writeFile(manifestPath,submitted);
+ if(retry){
+  const repair={...action,operationId:randomUUID(),retryOf:first.dispatch.callId};
+  assert.equal((await plugin(repair)).dispatch.maySubmit,false);
+  await command('recover',manifestPath,'--call-id',first.dispatch.callId,'--resolution','failed','--note','确认调用失败，没有返回产物');
+  assert.equal((await plugin(action)).dispatch.maySubmit,false);
+  const second=await plugin(repair);
+  assert.equal(second.dispatch.maySubmit,true);
+  assert.notEqual(second.dispatch.callId,first.dispatch.callId);
+  assert.equal((await plugin(repair)).dispatch.maySubmit,false);
+  const {budget,calls}=await plugin({action:'sync',requestId});
+  assert.equal(budget.remaining,0);
+  assert.equal(calls.length,2);
+  return;
+ }
  const raw=join(f.materials,'返回.png');
  await writeFile(raw,solidPng(33,21,32));
  await command('return-result',manifestPath,'--call-id',first.dispatch.callId,'--result',raw);

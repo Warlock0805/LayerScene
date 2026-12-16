@@ -195,7 +195,8 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
    throw error(entry.reason??'原组件制作的图版、清单和确认凭据待核对。');
   const outputDirectory=await sourceDirectory(service,entry.evidence.outputDirectory);
   const materialsRoot=await sourceDirectory(service,entry.evidence.materialsRoot??dirname(entry.artifact.path));
-  const authority=await production.readAuthority(outputDirectory,materialsRoot);
+  const authority=await production.readAuthority(outputDirectory,materialsRoot,
+   provenance.verificationWorkflow?{workflow:provenance.verificationWorkflow}:undefined);
   if(authority.contractSha256!==provenance.contractSha256||authority.sourceSha256!==entry.basis.sha256||
    !samePath(authority.sourcePath,provenance.sourcePath)||authority.listVersion!==entry.review.listVersion||
    authority.listSha256!==provenance.productionListSha256||!authority.confirmation.entries.some(item=>

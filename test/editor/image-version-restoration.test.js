@@ -1573,6 +1573,52 @@ test('安装插件聊天只识别复制指令指定的目标层，保留背后�
  assert.deepEqual(latest.approvals,[]);
 });
 
+for(const channel of ['聊天','订阅'])test(channel+'局部识别补齐同位置文字描边并保留原颜色',async t=>{
+ const layer='签到',stroke={color:'#f0aa55',width:2};
+ const ordinaryTexts=[{content:'每日签到',layer,classification:'fixed',referenceBBox:[4,34,36,46],style:{stroke}}];
+ const remote=analysisProvider(()=>({components:[{...recognizedPanel,layer}],ordinaryTexts}));
+ const f=await fixture(t,remote),{call,canvasUrl}=await chatObservation(t,f);
+ const {target,canvas}=await call({action:'prepare',canvasUrl,analysisTarget:{layer,exclude:[]}});
+ if(channel==='聊天'){
+  await call({action:'publish',target,listPath:f.listPath,listSha256:sha(list),observations:[{...panel,layer}],ordinaryTexts});
+ }else{
+  const destination={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+  await f.ok(observation+'/recognize',{...destination,...await enableAnalysis(f,remote),operationId:randomUUID(),canvas},202);
+  const task=await resultFor(f,destination);
+  assert.equal(task.status,'completed',task.message);
+  await f.ok(observation+'/change-members',{...destination,operation:'recognize',taskId:task.id,componentRevision:f.revisionId,
+   listSha256:sha(list),sourceSha256:target.sourceSha256,observationVersion:0});
+ }
+ const latest=(await readAnalysis(f,target)).lists.at(-1);
+ assert.equal(latest.ordinaryTexts.length,1);
+ assert.deepEqual(latest.ordinaryTexts[0].style.stroke,stroke);
+ assert.equal(latest.ordinaryTexts[0].style.color,'#a45124');
+});
+
+test('聊天增量回接核对原文字归属，冲突时要求同步修订五列清单和观察',async t=>{
+ const f=await fixture(t),{call,canvasUrl}=await chatObservation(t,f);
+ const analysisTarget={layer:'弹窗',exclude:[]};
+ const {target}=await call({action:'prepare',canvasUrl,analysisTarget});
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md');
+ await writeFile(backupPath,list);
+ const overlay={...panel,layer:'弹窗',referenceBBox:[1,31,42,53],includes:'底板和每日签到文字',excludes:'外框'};
+ const publish=async(description,item)=>{
+  const revised=list.replace('包含连续边框，排除数字',description);
+  await writeFile(f.listPath,revised);
+  return call({action:'publish',target,listPath:f.listPath,listSha256:sha(revised),backupPath,observations:[item],ordinaryTexts:[],artworkTexts:[]});
+ };
+ for(const description of ['包含底板和每日签到文字，排除外框','包含底板，排除普通文字']){
+  await assert.rejects(publish(description,overlay),/C01.*每日签到/);
+ }
+ const corrected={...overlay,includes:'底板',excludes:'普通文字每日签到和外框'};
+ await assert.rejects(publish('包含底板，排除外框',corrected),/C01.*每日签到/);
+ const receipt=await publish('包含底板，排除普通文字每日签到和外框',corrected);
+ const latest=(await readAnalysis(f,target)).lists.at(-1);
+ assert.equal(latest.id,receipt.revisionId);
+ assert.equal(latest.observations[0].excludes,corrected.excludes);
+ assert.equal(latest.ordinaryTexts[0].content,'每日签到');
+});
+
 test('安装插件聊天与订阅核对满条的亮段边界和每处实例归属',async t=>{
  const fill={track:'sign-in-panel',ends:'两端圆弧',texture:'蓝色高光',basis:'内沿起止点完整可辨'};
  const progress={value:.5,direction:'left-to-right',visibleBBox:[6,8,18,12]};
@@ -1661,6 +1707,50 @@ test('单页共用实例预览和重开保留各自层序，移动一个实例�
  assert.notEqual(first.versionId,extra.versionId);
  assert.equal(extra.restorationMember.instance,1);
  assert.equal(after.assets.find(a=>a.versionId===extra.versionId).png,replacement.toString('base64'));
+});
+
+test('沿用布局时已有底槽和新增填充按新实例数量、内沿与方向装配',async t=>{
+ const remote=analysisProvider(body=>{
+  const {targets}=JSON.parse(body.input[1].content[0].text);
+  const components=targets.map(({id,englishName},i)=>({...recognizedPanel,id,englishName,artworkTexts:[],z:i,
+   ...(i?{name:'经验填充',referenceBBox:[5,6,75,16],repeatBoxes:[[5,26,75,36],[5,46,75,56]],
+    fill:{...barFix.fill,track:targets[0].englishName},
+    instanceDetails:[barFix.progress,{value:0,visibleBBox:null,direction:'left-to-right'},
+     {value:.3,visibleBBox:[54,46,75,56],direction:'right-to-left'}].map((progress,ownerInstance)=>({progress,owner:targets[0].englishName,ownerInstance,z:3}))
+   }:{name:'经验槽',referenceBBox:[2,4,78,18],repeatBoxes:[[2,24,78,38],[2,44,78,58]]})}));
+  return {components,ordinaryTexts:[]};
+ });
+ const f=await fixture(t,remote,undefined,{...panel,referenceBBox:[2,4,78,18],repeatBoxes:[[2,20,78,34]]});
+ const {projectId,pageId}=f,original={projectId,pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const png=solidPng(152,28,33);
+ await legacyReceipt(f,{...original,listSha256:sha(list),sourceSha256:sha(f.sourceBytes)},{C01:png},true);
+ const {restoration}=await planFor(f,original);
+ const {nodeId}=await f.ok(restorationApi+'generate-node',{...original,nodeId:f.source.id,imageVersionId:f.source.versionId,
+  versionId:restoration.versionId,revision:(await f.ok(f.projectPath)).revision});
+ const layout=(await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'新图.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const target={projectId,pageId,sourceVersionId:referenceId},path='/api/canvas/component-inheritance/';
+ const data={...target,fromId:f.source.id,fromRevision:f.revisionId,layoutId:layout.versionId,options:{auto:false}};
+ const plan=await f.ok(path+'preview',data);
+ await f.ok(path+'apply',{...data,digest:plan.digest,decisions:[{uid:plan.items[0].uid,action:'generate'}]});
+ const scope=async()=>{
+  const {source,list}=await f.ok(observation+'/prepare',target);
+  return {...target,componentRevision:list.id,listSha256:list.listSha256,sourceSha256:source.sha256,observationVersion:list.observationVersion};
+ };
+ await f.ok(observation+'/change-members',{...await scope(),operation:'add'});
+ const {recognitionScope:canvas}=await readAnalysis(f,target);
+ await f.ok(observation+'/recognize',{...target,...await enableAnalysis(f,remote),operationId:randomUUID(),canvas},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'completed',task.message);
+ await f.ok(observation+'/change-members',{...await scope(),operation:'recognize',taskId:task.id});
+ const revised=await scope();
+ await legacyReceipt(f,revised,{C01:png,C02:solidPng(140,20,87)},true);
+ const next=(await planFor(f,revised)).restoration;
+ const result=await f.ok(restorationApi+'preview',{...revised,versionId:next.versionId});
+ const images=id=>result.layout.layers.filter(l=>l.restorationMember?.id===id);
+ assert.deepEqual(images('C01').map(l=>l.y),[4,24,44]);
+ assert.deepEqual(images('C02').map(l=>[l.y,l.restorationMember.ownerInstance,l.clip.x,l.clip.width]),[[6,0,0,21],[26,1,0,0],[46,2,49,21]]);
+ assert.equal(new Set(images('C02').map(l=>l.versionId)).size,1);
 });
 
 test('组件观察展示共用实例的全部原图框、设计尺寸和层序，只列一项制作成员',async t=>{
@@ -1994,7 +2084,7 @@ test('旧条重制单独展示成员、复用与待核对数量，取消后保�
 });
 
 async function legacyReceipt(f,scope,parts,reviewed=false){
- const folder=join(f.root,'projects',f.projectId,'reviewed-components',f.pageId,f.source.id,scope.componentRevision);
+ const folder=join(f.root,'projects',f.projectId,'reviewed-components',f.pageId,scope.sourceVersionId,scope.componentRevision);
  await mkdir(folder,{recursive:true});
  const requestId=randomUUID(),assets=[];
  for(const [componentId,png] of Object.entries(parts)){

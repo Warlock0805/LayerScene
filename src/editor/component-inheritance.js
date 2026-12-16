@@ -311,6 +311,7 @@ export function createComponentInheritance(service,observations,production,resto
    }
    const before=geometry(item.box),after=geometry(item.nextBox);
    links.push({uid:item.uid,key:item.key,sourceComponentId:item.sourceComponentId,kind:item.kind,action,asset,
+    ...(old?.repeatBoxes?.length?{repeatBoxes:old.repeatBoxes.map(box=>options.list?mapBox(box,canvas,source,target.source):box)}:{}),
     manual:item.manual||action!==item.action,layerId:item.layerId,referenceBBox,adjustment:(action==='layout'||action==='missing')&&after?after.map((v,i)=>v-before[i]):null});
   }
   const transform=text=>text.referenceBBox&&options.list?{...text,referenceBBox:mapBox(text.referenceBBox,canvas,source,target.source)}:text;

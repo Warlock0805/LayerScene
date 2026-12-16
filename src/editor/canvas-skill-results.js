@@ -119,7 +119,9 @@ export function createCanvasSkillResults(service,observation,componentProduction
    const copy=scope.scoped(sourceCopyPath(recordPath,directory,raw));
    if(copy)scope.sourceCopies.add(fileKey(copy));
    if(raw?.schema==='solid-then-alpha-v1'){
-    try{authority=await componentProduction.readAuthority(directory,scope.root);}
+    const prior=scope.snapshot?.entries.find(entry=>equalPath(entry.directory,directory)&&entry.contractSha256===raw.contract_sha256);
+    try{authority=await componentProduction.readAuthority(directory,scope.root,
+     prior?.verificationWorkflow?{workflow:prior.verificationWorkflow}:undefined);}
     catch(error){reason=error.message;}
    }else if(!reason)reason='原制作记录缺少当前可核对的父契约。';
   }
@@ -163,7 +165,7 @@ export function createCanvasSkillResults(service,observation,componentProduction
   const canLink=!!(source?.status==='available'&&originalList?.status==='available'&&authority);
   return {id:restyleId(['components',recordPath??directory,list?.path]),skill:'black-white-pair-ui-assets',title:source?basename(source.path):basename(directory),
    directory,source,list,originalList,canLink,members,files:[],record:await file('record',recordPath,'available'),reason,
-   listVersion:authority?.listVersion??null,contractSha256:authority?.contractSha256??null};
+   listVersion:authority?.listVersion??null,contractSha256:authority?.contractSha256??null,verificationWorkflow:authority?.workflow};
  }
 
  async function styleEntries(scope,recordPath,job){
@@ -221,7 +223,8 @@ export function createCanvasSkillResults(service,observation,componentProduction
   const scope=fileScope(projectId,registrationId,directory),entries=[];
   const {files,directories}=await inventory(service,directory);
   const sourceCopies=new Set();
-  Object.assign(scope,{project,root:directory,inventory:files,sourceCopies});
+  Object.assign(scope,{project,root:directory,inventory:files,sourceCopies,
+   snapshot:project.canvasSkillResults?.find(item=>item.id===registrationId)?.snapshot});
   const componentDirs=new Set();
   for(const path of files.filter(path=>basename(path)==='two-stage-contract.json')){
    const output=dirname(path);
@@ -375,7 +378,8 @@ export function createCanvasSkillResults(service,observation,componentProduction
   if(entry.skill==='change-ui-style')return restyles.registerHistorical({target,recordPath:entry.record.path,stem:entry.title,root:directory});
   const list=await observation.registerHistorical({...target,sourcePath:source.path,listPath:originalList.path,listSha256:originalList.sha256,
    listVersion:entry.listVersion,materialsRoot:directory});
-  const production=await componentProduction.registerHistorical({target,list,outputDirectory:entry.directory,materialsRoot:directory});
+  const production=await componentProduction.registerHistorical({target,list,outputDirectory:entry.directory,materialsRoot:directory,
+   contractSha256:entry.contractSha256,verificationWorkflow:entry.verificationWorkflow});
   return {projectId,pageId,sourceVersionId:sourceVersion.id,revisionId:list.id,requestId:production.requestId};
  }
  return {register,state,file,link};

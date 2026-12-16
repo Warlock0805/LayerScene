@@ -15,7 +15,8 @@ export const singleRestyleTool={
   styleReferencePath:{type:'string',description:'本轮核对的风格参考绝对路径，须与清单中登记的图片一致。仅 start 使用。'},
   sourceVersionId:{type:'string',description:'明确要用指定界面的历史源图或候选时传对应标识。仅 start 的 page 交付使用。'},
   instructions:{type:'string',description:'当轮实际换风格要求与内容约束。仅 start 使用。'},
-  operationId:{type:'string',description:'文字试做的唯一操作 UUID，重试沿用。'},
+  operationId:{type:'string',description:'文字试做或明确返修的唯一操作 UUID，同次重试沿用。'},
+  retryOf:{type:'string',description:'仅限参考图已确认失败或审核需返修时，begin 传入前次调用 ID 和新的 operationId，沿用剩余额度。'},
   promptPath:{type:'string',description:'文字试做的 UTF-8 提示词文件路径。'},
   callId:{type:'string',description:'文字试做的原调用标识。'},
   resultPath:{type:'string',description:'文字试做原始 PNG 路径。'},
@@ -50,7 +51,7 @@ export async function useSingleRestyle(origin,args,api){
  }else if(action==='return'){
   body={requestId,callId:args.callId,resultPath:args.resultPath,failure:args.failure};
  }else if(action==='begin'){
-  body={requestId,confirmed:args.confirmed,planPath:args.planPath};
+  body={requestId,confirmed:args.confirmed,planPath:args.planPath,retryOf:args.retryOf,operationId:args.operationId};
  }else{
   if(typeof requestId!=='string'||Object.keys(args).some(key=>!['action','canvasUrl','requestId'].includes(key)))
    throw new Error('核对原换风格请求只需要请求标识，以及用于文件预览的当前画布地址。');

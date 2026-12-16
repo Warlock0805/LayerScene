@@ -24,8 +24,8 @@ async function fixture(t){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-skill-results-'))),materials=join(root,'指定素材');
  await mkdir(materials);
  t.after(()=>rm(root,{recursive:true,force:true}));
- async function start(){
-  const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentProductionSkillDirectory:componentSkill}));
+ async function start(componentProductionSkillDirectory=componentSkill){
+  const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentProductionSkillDirectory}));
   let closed=false;
   const close=async()=>{if(!closed){closed=true;server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
   t.after(close);
@@ -87,6 +87,35 @@ test('聊天打开指定历史目录，分开显示待核对成品和候选，�
  const saved=await reopened.ok('/api/canvas/skill-results?'+new URLSearchParams({projectId,registrationId:result.registrationId}));
  assert.deepEqual(saved.entries,result.entries);
  assert.equal(sum(await readFile(listPath)),sum(list));
+});
+
+test('历史契约在画布及批量重开时保留首次复核版本，切换或缺少当前规则不影响读取',async t=>{
+ const f=await fixture(t),sourcePath=join(f.materials,'签到.png'),listPath=join(f.materials,'签到(组件列表).md'),outputDirectory=join(f.materials,'签到切图');
+ await writeFile(sourcePath,png);await writeFile(listPath,list);
+ const script=fileURLToPath(new URL('../../test-support/canvas-production-fixture.py',import.meta.url));
+ await run(process.env.LAYERSCENE_PYTHON??'python',['-B',script,componentSkill,'initialize',f.materials,sourcePath,listPath,outputDirectory],
+  {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+ const {projectId,pageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:sourcePath,createProject:true});
+ const batch=await f.ok('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.materials,files:[{filePath:sourcePath}]});
+ const path='/api/batch-workbench/'+batch.id;
+ const inspect=async server=>{
+  const archive=await server.ok('/api/canvas/skill-results',{projectId,pageId,directory:f.materials});
+  const {requestId,sourceVersionId,revisionId}=await server.ok('/api/canvas/skill-results/link',{projectId,pageId,registrationId:archive.registrationId,entryId:archive.entries[0].id});
+  const scope=new URLSearchParams({projectId,pageId,sourceVersionId,componentRevision:revisionId});
+  const {runs:[record]}=await server.ok('/api/canvas/component-production/state?'+scope);
+  const {entries:[entry]}=await server.ok(path+'/resume',{action:'register',kind:'list',itemId:batch.items[0].id,filePath:listPath,evidence:{outputDirectory}});
+  const {pages:[page]}=await server.ok(path+'/production');
+  assert.equal(page.issues.length,0,JSON.stringify(page.issues));
+  return {requestId,workflow:record.workflow.fingerprint,archive:entry.provenance?.verificationWorkflow?.fingerprint};
+ };
+ const original=await inspect(f);
+ await f.close();
+ for(const directory of ['black-white-pair-ui-assets-2026-12-16-optimized','unavailable']){
+  const reopened=await f.start(join(f.root,directory));
+  assert.deepEqual(await inspect(reopened),original);
+  await reopened.close();
+ }
+ assert.equal(original.archive,original.workflow);
 });
 
 test('有原审核的历史组件进入原界面组件观察，篡改后失去资格',async t=>{

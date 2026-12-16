@@ -375,8 +375,7 @@ export function createCanvasRestyles(service,previews){
   finally{await rm(temporary,{force:true});}
  }
  function requireOriginalCall(request,job){
-  const first=request.firstCall;
-  if(first&&!job.calls.some(call=>call?.id===first.id&&call.item_id===request.stem&&call.version===request.requirementVersion&&
+  for(const first of [request.firstCall,...(request.repairs??[])])if(first&&!job.calls.some(call=>call?.id===first.id&&call.item_id===request.stem&&call.version===request.requirementVersion&&
    call.snapshot?.sha256===first.snapshotSha256&&aiSubmission(call)))
    throw service.editError('原清单未包含已登记的调用或输入快照，请先恢复原清单并核对回执。',409);
  }
@@ -400,7 +399,7 @@ export function createCanvasRestyles(service,previews){
     projectId,pageId,requestedSourceVersionId:sourceVersionId??null,delivery,directories:{candidate:localPath(service,job.candidate_dir),
      output:localPath(service,job.output_dir),prompt:localPath(service,job.prompt_dir)}};
    if(old){
-    const {sourceVersionId:previousVersion,designSize,workflow,prompt,outputPath,decisions,budget,status,reason,firstCall,...previous}=old;
+    const {sourceVersionId:previousVersion,designSize,workflow,prompt,outputPath,decisions,budget,status,reason,firstCall,repairs,...previous}=old;
     if(!isDeepStrictEqual(previous,binding))throw service.editError('同一份制作清单的这个页面与需求版本已有原请求，请沿原请求继续',409);
     requireOriginalCall(old,job);
     if(workflow)await restyleWorkflow(service,workflow);
@@ -509,7 +508,7 @@ export function createCanvasRestyles(service,previews){
    return request;
   });
  }
- async function begin({requestId,confirmed,planPath}){
+ async function begin({requestId,confirmed,planPath,operationId,retryOf}){
   if(confirmed!==true)throw service.editError('请先确认本页原图、风格方向、提示词、交付目标和调用额度。');
   return exclusive(requestId,async()=>{
    const request=await load(requestId);
@@ -530,9 +529,15 @@ export function createCanvasRestyles(service,previews){
    const {job,item}=jobMember(service,await readRestyleJob(service,manifestPath),stem);
    requireOriginalCall(request,job);
    const prior=job.calls.findLast(call=>call.item_id===stem&&call.version===requirementVersion);
-   if(prior)return {requestId,dispatch:{maySubmit:false,callId:prior.id},reason:'已登记调用，请核对原结果后继续。'};
+   const latest=request.repairs?.at(-1)??request.firstCall;
+   const repair=prior&&prior.id===retryOf&&latest?.id===prior.id&&['failed','needs_repair'].includes(prior.status)&&
+    idPattern.test(operationId??'')&&!request.repairs?.some(entry=>entry.operationId===operationId);
+   if(prior&&!repair)return {requestId,dispatch:{maySubmit:false,callId:prior.id},reason:'已登记调用，请核对原结果后继续。'};
+   if(!prior&&retryOf!==undefined)throw service.editError('请核对需要返修的原调用。',409);
    const budget=pageBudget(job,item,requirementVersion);
-   if(item.requirement_version!==requirementVersion||!budget.remaining||!isDeepStrictEqual(budget,request.budget)||
+   if(item.requirement_version!==requirementVersion||!budget.remaining||budget.limit!==request.budget.limit||
+    budget.batchLimit!==request.budget.batchLimit||budget.used!==(request.firstCall?1:0)+(request.repairs?.length??0)||
+    budget.batchUsed<request.budget.batchUsed+budget.used||
     !isDeepStrictEqual(job.decisions,request.decisions)||relative(request.directories.output,localPath(service,job.output_dir))||
     relative(request.directories.candidate,localPath(service,job.candidate_dir))||
     !isDeepStrictEqual(request.prompt,await readPrompt(service,item.prompt,request.directories.prompt)))
@@ -542,7 +547,9 @@ export function createCanvasRestyles(service,previews){
    const path=localPath(service,planPath),plan=await readJSON(service,path);
    if(!aiSubmission(plan)||plan.tool!=='image_gen')throw service.editError('请核对原生图片调用计划。',409);
    const call=JSON.parse(await runBoundRestyleSkill(service,workflow,'begin',manifestPath,'--stem',stem,'--plan',path));
-   request.firstCall={id:call.id,snapshotSha256:call.snapshot.sha256};
+   const receipt={id:call.id,snapshotSha256:call.snapshot.sha256};
+   if(repair)(request.repairs??=[]).push({...receipt,operationId,retryOf});
+   else request.firstCall=receipt;
    await persist(request);
    return {requestId,dispatch:{maySubmit:true,callId:call.id,plan:call.plan,images:call.images,prompt:call.prompt_text}};
   });

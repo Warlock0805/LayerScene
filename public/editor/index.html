@@ -749,7 +749,7 @@
       <label>字体名称<input name="fontFamily" list="font-options" maxlength="200" required><datalist id="font-options"><option value="sans-serif"><option value="serif"><option value="monospace"><option value="Microsoft YaHei"><option value="Arial"></datalist></label>
       <div class="property-grid"><label>字号<input name="fontSize" type="number" min="1" max="1000" step="any" required></label><label>颜色<input name="color" type="color"></label>
       <label>对齐<select name="textAlign"><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select></label>
-      <label>字重<select name="fontWeight"><option value="400">常规 400</option><option value="700">加粗 700</option><option value="900">特粗 900</option></select></label><label>行高倍数<input name="lineHeight" type="number" min="0.5" max="5" step="any" required></label></div>
+      <label>字重<input name="fontWeight" type="number" min="100" max="900" step="1" list="font-weights" required><datalist id="font-weights"><option value="400">常规</option><option value="700">加粗</option><option value="900">特粗</option></datalist></label><label>行高倍数<input name="lineHeight" type="number" min="0.5" max="5" step="any" required></label></div>
       <details><summary>文字效果</summary>
       <label>渐变填色<select name="gradientEnabled"><option value="off">关闭</option><option value="on">开启</option></select></label>
       <div class="property-grid"><label>渐变起点<input name="gradientStart" type="color" value="#ffffff"></label><label>渐变终点<input name="gradientEnd" type="color" value="#ffffff"></label><label>渐变角度<input name="gradientAngle" type="number" min="0" max="360" step="any" value="180"></label></div>

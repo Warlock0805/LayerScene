@@ -47,7 +47,7 @@ function validateText(changes) {
     if ('fontSize' in s && (typeof s.fontSize !== 'number' || !Number.isFinite(s.fontSize) || s.fontSize < 1 || s.fontSize > 1000)) throw new ProjectError('文字字号须为 1 至 1000');
     if ('color' in s && (typeof s.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(s.color))) throw new ProjectError('文字颜色须为六位十六进制颜色');
     if ('textAlign' in s && !['left','center','right'].includes(s.textAlign)) throw new ProjectError('文字对齐方式无效');
-    if ('fontWeight' in s && ![400,700,900].includes(s.fontWeight)) throw new ProjectError('文字字重无效');
+    if ('fontWeight' in s && (!Number.isInteger(s.fontWeight) || s.fontWeight<100 || s.fontWeight>900)) throw new ProjectError('文字字重须为 100 至 900 的整数');
     if ('lineHeight' in s && (typeof s.lineHeight !== 'number' || !Number.isFinite(s.lineHeight) || s.lineHeight < 0.5 || s.lineHeight > 5)) throw new ProjectError('文字行高须为 0.5 至 5');
     const color=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
     const number=(value,min,max)=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;

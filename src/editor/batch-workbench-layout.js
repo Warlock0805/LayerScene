@@ -6,7 +6,7 @@ import {observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {describePageLayout} from './page-export.js';
 import {componentPng,pngSize,samplePng} from './png.js';
 import {decodeImportImage} from './import-image-decode.js';
-import {appendInstances,componentPlacements} from './restoration-details.js';
+import {appendInstances,componentPlacements,sourceTextStyle} from './restoration-details.js';
 import {adaptationBasis} from './adaptation-layout.js';
 import {createArtRevisions} from './batch-workbench-art-revisions.js';
 
@@ -42,16 +42,25 @@ export function restorationTextLayer(projectId,text,index,conversion){
  const placement=observedPlacement(referenceBBox,conversion);
  const fontSize=Math.max(1,Math.min(1000,observed.fontSize===undefined?Math.round(placement.height*.8):
   Math.round(observed.fontSize*conversion.scale*100)/100));
- const missingStyle=['fontFamily','fontSize','color','textAlign','fontWeight'].filter(key=>observed[key]===undefined);
- if(observed.fontWeight!==undefined&&![400,700,900].includes(observed.fontWeight))missingStyle.push('fontWeight');
+ const missingStyle=['fontFamily','fontSize','color','textAlign','fontWeight','stroke','shadow'].filter(key=>
+  observed[key]===undefined||text.estimatedStyle?.includes(key));
+ const {scale}=conversion;
+ const clipped={
+  fontSize:observed.fontSize*scale<1||observed.fontSize*scale>1000,
+  stroke:observed.stroke?.width*scale>20,
+  shadow:['offsetX','offsetY','blur'].some(key=>Math.abs(observed.shadow?.[key])*scale>100)};
+ const limited=Object.keys(clipped).filter(key=>clipped[key]);
+ for(const key of limited)if(!missingStyle.includes(key))missingStyle.push(key);
+ const labels={fontSize:'字号',stroke:'描边',shadow:'阴影'};
+ const scaleWarning=limited.length?'换算至设计画幅后，'+limited.map(key=>labels[key]).join('、')+'超出可编辑范围，已限制在允许范围内，请复核。':null;
  return {id:stableId(projectId,'text',index),name:content.replace(/\s+/g,' ').slice(0,120),type:'text',content,
   role:classification==='variable'?'value':'ordinary',purpose, ...placement,
   style:{fontFamily:observed.fontFamily??'sans-serif',fontSize,color:observed.color??'#ffffff',
    ...(observed.stroke?{stroke:{color:observed.stroke.color,width:Math.min(20,observed.stroke.width*conversion.scale)}}:{}),
    ...(observed.shadow?{shadow:{color:observed.shadow.color,...Object.fromEntries(['offsetX','offsetY','blur'].map(k=>
     [k,Math.max(-100,Math.min(100,observed.shadow[k]*conversion.scale))]))}}:{}),
-   textAlign:observed.textAlign??'left',fontWeight:observed.fontWeight>=800?900:observed.fontWeight>=550?700:400,lineHeight:1.2},
-  restorationText:{referenceBBox,evidence,classification,appearance:observed.appearance??null,missingStyle}};
+   textAlign:observed.textAlign??'left',fontWeight:observed.fontWeight??400,lineHeight:1.2},
+  restorationText:{referenceBBox,evidence,classification,appearance:observed.appearance??null,missingStyle,...(scaleWarning?{scaleWarning}:{})}};
 }
 
 export function createBatchWorkbenchLayout(service,workbench,resume,production){
@@ -95,9 +104,9 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   const missing=[];
   const selected=page.members.map(row=>({...row.observation,row}));
   let rgba;
-  if(selected.some(({row,repeatBoxes})=>repeatBoxes===undefined&&/加号|红点|角标|badge|plus/i.test(row.name+' '+row.englishName))){
+  if(page.ordinaryTexts.length||selected.some(({row,repeatBoxes})=>repeatBoxes===undefined&&/加号|红点|角标|badge|plus/i.test(row.name+' '+row.englishName))){
    const bytes=await readSource(service,source.path,imageLimit);
-   if(sha(bytes)!==source.sha256)throw error('原图摘要已变化，请核对共用实例。');
+   if(sha(bytes)!==source.sha256)throw error('原图摘要已变化，请核对共用实例及文字。');
    const png=source.mime==='image/png'?bytes:(await decodeImportImage(service,bytes,source.mime.split('/').at(-1))).png;
    rgba=samplePng(png,source.width,source.height);
   }
@@ -137,7 +146,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   }
   if(ordered.length+page.ordinaryTexts.length>2000)throw error('共用实例超出分层上限，请核对重复位置。');
   for(const [index,text] of page.ordinaryTexts.entries())
-   ordered.push({z:text.z,layer:restorationTextLayer(projectId,text,index,conversion)});
+   ordered.push({z:text.z,layer:restorationTextLayer(projectId,sourceTextStyle(text,source,rgba),index,conversion)});
   for(const [i,item] of ordered.entries())item.layer.restorationRank=item.z??10001+i;
   const instances=ordered.sort((a,b)=>(a.z??Infinity)-(b.z??Infinity)).map(({layer})=>layer);
   return {projectId,pageId,components,versions,assets,instances,context:{...context,upstreamMissing:missing}};

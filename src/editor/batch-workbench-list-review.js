@@ -1,3 +1,4 @@
+import {productionWorkflow} from './component-production-workflow.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,relative} from 'node:path';
@@ -165,8 +166,9 @@ export async function confirmListReview(service,entry,input,resolveReuse,project
   ...(reuseOnly?{endAt,assets,...(projectReuseId?{projectReuseId}:{})}:{}),
   ...(intent!=='production'?{}:{routingPolicy:'transparent-first-v3',attemptPolicy,endAt,
    members:chosen.map(row=>({row,observation:review.observations.find(item=>item.componentId===row.id)}))})};
- const {id,confirmedAt,observationVersion,...prior}=review.approval??{};
+ const {id,confirmedAt,observationVersion,workflow,...prior}=review.approval??{};
  if(isDeepStrictEqual(prior,authorization)&&observationVersion===review.version-1)return false;
+ if(intent==='production')authorization.workflow=(await productionWorkflow(service)).workflow;
  const approval={...authorization,id:randomUUID(),confirmedAt:new Date().toISOString(),observationVersion:review.version};
  const approvals=[...(entry.review?.approvals??[]),approval];
  entry.review={...entry.review,version:reviewVersion(entry)+1,approval,approvals};

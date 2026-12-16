@@ -56,6 +56,12 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复图版画�
 4. 继续已有返修时，从原页进入原工作台。曾切到其他范围时点「恢复已确认返修」，沿用原 `selection.id`、候选和额度。底图存在下游依赖时，先向用户展示受影响的界面。确认后，受影响界面等待新底图采用，历史正式稿和回执仍可查阅。已有在途请求先核对同一编号，结果不明时保留原执行记录。
 5. 本页采用后使用「用已采用图版分析组件」进入组件观察。该入口沿用具体图版，普通的工程分层和原工作台历史仍可各自打开核对。
 
+## 从图版继续整图改图或局部重绘
+
+1. 以当前聊天实际公开的工具和参数为准。缺少 `layerscene_image_version_edit` 或本次所需字段时，说明受影响操作，提示用户更新叠境插件、重新打开聊天并在「更多」中重查。已有原请求可沿用户复制的接续指令使用随附入口。组件观察另核对 `layerscene_component_observation` 的 `repeatBoxes`、`fillBounds` 和文字 `style` 的 `stroke`、`shadow`，缺项时保留观察依据，暂停依赖该字段的登记。
+2. 通过 `layerscene_image_version_edit` 的 `action:"read"`、发起时的 `canvasUrl` 和 `requestId` 核对原图版、底图、参考图、修改要求及额度。整图按冻结的 `designSize` 宽高比绘制完整界面。局部按 `input` 原像素坐标和各编号选区分别处理，返回整张同尺寸 PNG，由叠境在选区内合成。
+3. 每次调用前用新 UUID 作 `attemptId`，以 `action:"begin"` 登记。仅在原请求允许且 `dispatchGranted:true` 时提交一次。结果未明时核对原执行。用同一请求和执行标识 `action:"sync"` 回写 `status:"completed"` 和实际原返回 `resultPath`，另有审核图时传 `reviewPath`。实际失败时回写 `status:"failed"` 与 `reason`。依据回执状态报告结果，以 `originalTaskUrl` 返回原图版查看进度。
+
 ## 向分层工程导入指定单图
 
 1. 从单图在空画布建立工程时可直接导入。已有工程中的单图使用整批导入的准备步骤核对本次唯一成员及目标界面。只要求查看时，直接预览已明确的本机文件。

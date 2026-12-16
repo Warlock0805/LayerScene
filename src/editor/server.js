@@ -43,6 +43,7 @@ import {createComponentBatchScheduling} from './component-batch-scheduling.js';
 import {createDirectionReplacement} from './direction-replacement.js';
 import {hostImageCapacity,imageOccupancy,releaseImageOccupancy} from './host-image-capacity.js';
 import {createWorkflowDevelopment} from './workflow-development.js';
+import { inspectCanvasPlugin } from './plugin-compatibility.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
@@ -197,7 +198,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
   const pageCloseout=createPageCloseout(service,{assertExpectedBinding:(...args)=>checkExpectedBinding(...args)});
-  const componentRuntime=componentOptions.runtime??createWorkflowRuntime({runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
+  const componentRuntime=componentOptions.runtime??createWorkflowRuntime({inspectCanvasPlugin,runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
   service.workflowRuntime=componentRuntime;
   const development=workflowDevelopment&&createWorkflowDevelopment(componentRuntime,workflowDevelopment);
   async function runtimeReport(report,projectId){
@@ -1604,6 +1605,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         try{return send(200,await development.handle(body));}
         catch(error){throw new ProjectError(error.message,error.status??409);}
       }
+      if(url.pathname==='/api/canvas/plugin-compatibility'&&req.method==='GET')return send(200,await inspectCanvasPlugin());
       if(url.pathname==='/api/image-runtime'&&req.method==='GET')return send(200,await runtimeReport(await componentRuntime.settingsStatus(),url.searchParams.get('projectId')));
       if(url.pathname==='/api/image-runtime/prepare'&&req.method==='POST'){try{return send(200,await runtimeReport(await componentRuntime.prepareSettings(),url.searchParams.get('projectId')));}catch(error){throw new ProjectError(error.message,error.status??503);}}
       if(url.pathname==='/api/image-runtime/python'&&req.method==='POST'){try{return send(200,await runtimeReport(await componentRuntime.selectPython(body.executable),url.searchParams.get('projectId')));}catch(error){throw new ProjectError(error.message,error.status??503);}}

@@ -1,5 +1,9 @@
 # 规格与任务适用关系
 
+## 创作工作流内置与组件识别
+
+[工作流内置与组件识别统一规格](bundled-workflows/spec.md)规定随附规则来源、开发版同步与正式版升级、组件识别、旧进度条复核和分层还原的验收范围。[ADR 0016](../docs/adr/0016-bundled-creative-workflows.md)记录版本管理决策。工程归属及历史验收沿用现行编辑器规格和各专项约定。
+
 ## 编辑器重构与图版创作
 
 当前工程入口、版本归属、任务恢复、分层操作与交付以[编辑器重构规格](editor-refactor/spec.md)为准。下列专项规格保留各自的业务约束和历史验收依据。2026-12-14，[36 张工单](editor-refactor/issues)已关闭。[全量回归与实机验收](editor-refactor/issues/36-editor-regression.md)分别记录软件验证、原生图审核、分层复验和正式交付的适用范围。

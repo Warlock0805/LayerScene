@@ -1,3 +1,4 @@
+import {fileURLToPath} from 'node:url';
 import {execFile} from 'node:child_process';
 import {readdir,readFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
@@ -74,11 +75,24 @@ function checkTool(tools,name,operation,choices,fields){
   {status:'ready',message:operation+'的安装入口已核对，请以当前聊天实际工具为准。'};
 }
 
+export async function inspectBundledPlugin(){
+ const directory=fileURLToPath(new URL('../../plugins/layerscene',import.meta.url));
+ const {version,tools}=await listTools(directory);
+ return {...compatibility(version,tools),names:tools.map(tool=>tool.name)};
+}
+
 export async function inspectCanvasPlugin(){
  try{
   const dir=await installedPlugin();
   if(dir){
    const {version,tools}=await listTools(dir);
+   return compatibility(version,tools);
+  }
+ }catch{}
+ return unknownCompatibility();
+}
+
+function compatibility(version,tools){
    const imageEdit=checkTool(tools,'layerscene_image_version_edit','整图改图与局部重绘',
     {action:['read','begin','sync'],status:['completed','failed']},
     ['canvasUrl','requestId','attemptId','resultPath','reviewPath','reason']);
@@ -95,8 +109,9 @@ export async function inspectCanvasPlugin(){
      'artworkTexts.componentId','artworkTexts.content','artworkTexts.referenceBBox'
     ]);
    return {version,imageEdit,observation};
-  }
- }catch{}
+}
+
+function unknownCompatibility(){
  return {version:null,imageEdit:unknown('整图改图与局部重绘的插件入口待核对'),
   observation:unknown('聊天组件观察的插件入口待核对')};
 }

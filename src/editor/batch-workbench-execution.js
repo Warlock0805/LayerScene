@@ -1,4 +1,5 @@
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {boundRestyleWorkflow} from './batch-restyle-skill.js';
 import {validId} from './canvas-sources.js';
 
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -8,9 +9,9 @@ const now=()=>new Date().toISOString();
 function sampleGrant(batch,id){
  const exploration=batch.sampleStyle?.explorations.at(-1);
  if(exploration?.id!==id||!exploration.approval)return null;
- const {source,reference,limit,stop}=exploration.approval;
+ const {source,reference,limit,stop,workflow}=exploration.approval;
  if(exploration.calls.length||batch.sampleStyle.references.some(value=>value.explorationId===id))return null;
- return {source,reference,limit,stop};
+ return {source,reference,limit,stop,workflow};
 }
 
 function sampleResult(batch,id){
@@ -25,7 +26,11 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
  const inFlight=batch=>items(batch).find(entry=>!terminal.has(entry.status));
  const stages={
   sample:{
-   grant:sampleGrant,result:sampleResult,title:'样图探索',
+   async grant(batch,id){
+    const scope=sampleGrant(batch,id);
+    if(scope)await boundRestyleWorkflow(service,scope.workflow);
+    return scope;
+   },result:sampleResult,title:'样图探索',
    use:'读取该批次的 layerscene_batch_style 及同一授权，沿 change-ui-style 完成这一次已确认范围。'
   },
   visuals:{
@@ -81,6 +86,7 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
    ...(scope.repair?[`按已确认范围仅返修本页原候选 ${scope.repair.callId}，编辑对象 ${scope.repair.image.path}，SHA-256 ${scope.repair.image.sha256}。新增生图上限 ${scope.limit} 次。返修意见 ${scope.repair.note}`]:[]),
    `先调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'started'})}。`,
    `开始回执通过后，${use}`,
+   ...(scope.workflow?[`核对返回的 workflow 为 ${scope.workflow.version}，指纹 ${scope.workflow.fingerprint}。只从该工具返回的 resources 加载规则、参考与脚本，缺失或不符时停止并报告。`]:[]),
    ...(reuse?[]:['按原调用路径登记并回接结果。出现失败或结果不明时，保留原请求，按原记录核对。']),
    `${reuse?'复用工具确认结果后':'实际有可审候选后'}调用 layerscene_return_batch_execution，参数 ${JSON.stringify({...args,stage:'completed'})}。`,
    '实际发生确定失败时，在同一回执工具登记 failed 和具体原因。'
@@ -109,7 +115,8 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
    if(stage==='started'){
     if(entry.startedAt)return false;
     const current=await stages[entry.kind].grant(batch,entry.approvalId,entry.listEntryId??entry.afterAdoptionId);
-    if(entry.sendState==='rejected'||!current||entry.scope.selectionId!==current.selectionId)
+    if(entry.sendState==='rejected'||!current||entry.scope.selectionId!==current.selectionId||
+     current.workflow&&entry.scope.workflow?.fingerprint!==current.workflow.fingerprint)
      throw fail('原授权无法用于当前任务，请核对原请求。');
     Object.assign(entry,{status:'running',startedAt:now()});
     return true;

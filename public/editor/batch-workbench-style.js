@@ -269,7 +269,11 @@ export async function loadBatchStyle(batch,{request,feedback,onLock,container=do
   const content=styleElement('div',undefined,'batch-style-content');
   locked(content,state.reference,false);proposalForm(content);
   if(representativeItemId)reuseForm(content);
-  if(state.current&&matchesPage(state.current))exploration(content,state.current);
+  if(state.current&&matchesPage(state.current)){
+   if(state.workflowIssue)content.append(styleElement('p',state.workflowIssue,'batch-warning'));
+   else if(state.workflow)content.append(styleElement('p',`样图工作流 ${state.workflow.version} · ${state.workflow.fingerprint.slice(0,12)}`));
+   exploration(content,state.current);
+  }
   const previous=state.explorations.slice(0,-1).filter(matchesPage).reverse();
   if(previous.length){
    const history=styleElement('details');history.append(styleElement('summary','旧样图授权'));

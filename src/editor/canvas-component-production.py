@@ -92,7 +92,7 @@ def main():
             if observation.get('status') == 'observed' and identity.get('source_sha256') == contract['source_sha256']:
                 position = dict(referenceBBox=identity.get('bbox'), evidence=observation.get('location'))
             members.append(dict(row=row, assets=assets, stages=stages, qualification=final['status'],
-                                reason=final['reason'], position=position))
+                                reason=final['reason'], position=position, visualSpec=identity.get('visual_spec')))
         keys = ('reserved_calls', 'actual_calls', 'call_limit', 'phase_call_limits', 'next', 'next_action',
                 'stop_reason', 'can_finish', 'workflow_ended', 'all_components_delivered', 'all_preferred_format',
                 'pending_delivery', 'failed', 'blocked', 'circuit_open',

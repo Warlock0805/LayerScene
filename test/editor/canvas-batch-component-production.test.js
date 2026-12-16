@@ -1,3 +1,4 @@
+import {installedCanvasPlugin} from '../../test-support/installed-canvas-plugin.js';
 import {test} from 'node:test';
 import {execFile} from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -23,7 +24,7 @@ const pluginServer=fileURLToPath(new URL('../../plugins/layerscene/server.mjs',i
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const list='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 小底板 | 连续边框 | 透明PNG | panel |\n';
 
-async function fixture(t,{additionalPage=false,projectFileIO}={}){
+async function fixture(t,{additionalPage=false,projectFileIO,series=false}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-component-batch-'))),projects=join(root,'projects');
  let current;
  async function launch(componentProductionSkillDirectory=skill){
@@ -51,7 +52,7 @@ async function fixture(t,{additionalPage=false,projectFileIO}={}){
  }
  const directory=join(root,'素材');await mkdir(directory);
  const first=solidPng(80,60),second=solidPng(81,61);
- for(const [name,bytes] of [['01.png',first],['02.png',second],['03.png',first],['04.png','文件已损坏']])
+ for(const [name,bytes] of series?[['activity10.png',first],['activity2.png',second],['activity.png',solidPng(82,62)],['other.png',solidPng(83,63)]]:[['01.png',first],['02.png',second],['03.png',first],['04.png','文件已损坏']])
   await writeFile(join(directory,name),bytes);
  if(additionalPage)await writeFile(join(directory,'05.png'),solidPng(82,62));
  const importOperationId=randomUUID();
@@ -63,7 +64,13 @@ async function fixture(t,{additionalPage=false,projectFileIO}={}){
   const {projectId,pageId}=imported;
   for(const [key,value] of Object.entries({canvas:randomUUID(),projectId,pageId,canvasBatch:importOperationId}))canvas.searchParams.set(key,value);
   await writeFile(scope,JSON.stringify({origin:current.origin,mode:'canvas'}));
-  const args={name:'layerscene_batch_component_production',arguments:{action,canvasUrl:canvas.href,batchId,...fields}};
+  const args=action==='publish'?{name:'layerscene_component_observation',arguments:{action,...fields}}:{name:'layerscene_batch_component_production',arguments:{action,canvasUrl:canvas.href,batchId,...fields}};
+  if(series){
+   current.plugin??=await installedCanvasPlugin(t,{root,origin:current.origin});
+   const result=await current.plugin.rpc('tools/call',args);
+   if(result.isError)throw Error(result.content[0].text);
+   return result.structuredContent;
+  }
   return JSON.parse((await runFile(process.execPath,[pluginServer,'--canvas-config',scope,'--call',JSON.stringify(args)],{windowsHide:true})).stdout);
  }
  return {root,directory,imported,base,request,call,ok,first,second,plugin,async restart(installation){await close();await launch(installation);},origin:()=>current.origin,
@@ -319,4 +326,144 @@ test('各图使用同一份整批确认，目录故障独立恢复，合格 PNG 
  await page.click(pendingCard);
  assert.equal(page.location.searchParams.get('pageId'),pending.pageId);
  await page.waitFor(()=>page.$('.canvas-production-status')?.textContent==='需处理','待核对调用回到另一原页');
+});
+
+const visual={subject:'领取按钮底板',color:'蓝色',material:'金属',fixedText:'无',decoration:'连续边框',state:'普通'};
+const observed={componentId:'C01',referenceBBox:[4,3,34,25],includes:'连续边框',excludes:'数字',
+ evidence:'原图可见蓝色边框',status:'observed',observationMethod:'actual-image-review'};
+const shared={...visual,englishName:'panel',referenceBBox:[5,3,35,25],repeatBoxes:[[43,4,73,26]],evidence:'两处蓝色边框一致'};
+async function publishPage(f,item,content,seriesObservations,observations=[observed]){
+ const listPath=join(f.directory,item.name.replace('.png','(组件列表).md'));
+ await writeFile(listPath,content);
+ return f.plugin('publish',{target:item.analysisTarget,listPath,listSha256:sha(content),observations,seriesObservations});
+}
+const emptyList=list.slice(0,list.indexOf('| C01'));
+const variant=list.replace('小底板','选中底板').replace('panel','panel-selected');
+const normal={...visual,englishName:'panel'},selected={...visual,englishName:'panel-selected',state:'选中'};
+test('插件系列按基准和数字顺序冻结同一版本，各图直接交回原目标',async t=>{
+ const f=await fixture(t,{series:true});
+ const {workItems,workflow,workflowRoot}=await f.plugin('prepare');
+ assert.deepEqual(workItems.map(i=>i.name),['activity.png','activity2.png','activity10.png','other.png']);
+ assert.deepEqual(workItems.map(i=>i.seriesIndex),[0,1,2,0]);
+ for(const {analysisTarget:target,pageId,source} of workItems){
+  assert.equal(target.pageId,pageId);
+  assert.equal(target.sourceVersionId,source.id);
+  assert.equal(target.batchId,f.base.batchId);
+  assert.match(target.requestId,/^[a-f0-9]{64}$/);
+  assert.equal(target.workflowFingerprint,workflow.fingerprint);
+  assert.equal(target.workflowVersion,workflow.version);
+ }
+ for(const path of workflow.stage)assert.equal(sha(await readFile(join(workflowRoot,path))),workflow.files[path]);
+ const target=workItems[0].analysisTarget,listPath=join(f.directory,'activity(组件列表).md');
+ await writeFile(listPath,list);
+ const {revisionId}=await f.plugin('publish',{target,listPath,listSha256:sha(list),observations:[observed],seriesObservations:[normal]});
+ await f.restart();
+ const restored=(await f.plugin('prepare')).workItems[0];
+ assert.deepEqual(restored.analysisTarget,target);
+ assert.equal(restored.list.id,revisionId);
+ assert.equal(restored.list.chatRequestId,target.requestId);
+});
+
+test('插件系列区分新增、状态变化与跨图共用，空差异保留逐图校验且没有制作目标',async t=>{
+ const f=await fixture(t,{series:true});
+ const [base,change,empty,other]=(await f.plugin('prepare')).workItems;
+ const {revisionId}=await publishPage(f,base,list,[normal]);
+ await publishPage(f,change,variant,[selected,shared]);
+ await publishPage(f,empty,emptyList,[shared],[]);
+ await publishPage(f,other,list);
+ await f.restart();
+ const result=await f.plugin('state'),[first,second,third,last]=result.workItems;
+ assert.equal(result.seriesValidated,true);
+ assert.deepEqual(result.workItems.map(i=>[i.list.rows.length,i.componentCount]),[[1,1],[1,1],[0,0],[1,1]]);
+ assert.equal(first.list.seriesReview[0].kind,'new');
+ assert.equal(second.list.seriesReview[0].kind,'changed');
+ assert.equal(second.list.seriesReview[0].source.revisionId,revisionId);
+ assert.equal(third.status,'empty');
+ assert.equal(third.productionTarget,null);
+ assert.equal(third.list.seriesReview[0].kind,'shared');
+ assert.equal(third.list.seriesReview[0].source.pageId,base.pageId);
+ assert.equal(third.list.seriesReview[0].source.sourceVersionId,base.source.id);
+ assert.equal(third.list.seriesReview[0].source.componentId,'C01');
+ assert.deepEqual(third.list.seriesReview[0].repeatBoxes,shared.repeatBoxes);
+ assert.notEqual(last.seriesId,first.seriesId);
+ assert.equal(result.approval,null);
+ assert.deepEqual(result.workItems.flatMap(i=>i.runs),[]);
+});
+
+test('插件系列拒绝跨页误复用和漏图，疑问随单页返回与重开保留',async t=>{
+ const f=await fixture(t,{series:true});
+ const [base,change,empty,other]=(await f.plugin('prepare',{compact:true})).items;
+ assert.equal(empty.seriesIndex,2);
+ await assert.rejects(publishPage(f,change,variant,[selected]),/activity2.png.*activity.png/);
+ await assert.rejects(publishPage(f,base,emptyList,[shared],[]),/activity.png.*缺项/);
+ await publishPage(f,base,list,[normal]);
+ await assert.rejects(publishPage(f,change,variant,[{...normal,englishName:selected.englishName}]),/activity2.png.*C01.*重复/);
+ for(const key of ['subject','color','material','fixedText','decoration','state']){
+  await assert.rejects(publishPage(f,change,emptyList,[{...shared,[key]:'已改变'}],[]),/activity2.png.*panel.*独立/);
+ }
+ await assert.rejects(publishPage(f,change,emptyList,[{...shared,referenceBBox:[1,2,90,100]}],[]),/activity2.png.*panel.*越界/);
+ await publishPage(f,change,variant,[selected],[{...observed,question:'选中边缘是否发光'}]);
+ await publishPage(f,empty,emptyList,[shared],[]);
+ const incomplete=await f.state();
+ assert.match(incomplete.analysisIssue,/other.png/);
+ const attempt=await f.call(endpoint+'/start',{...f.base,items:[{memberId:base.id,target:{},outputDirectory:f.directory}]});
+ assert.equal(attempt.status,409);
+ assert.match(attempt.value.error,/other.png/);
+ await publishPage(f,other,list);
+ await f.restart();
+ const {url}=await f.plugin('state');
+ const page=await openEditorPage({origin:url});t.after(()=>page.dispose());
+ await page.waitFor(()=>page.$('#canvas-component-series-'+empty.id),'显示系列清单与来源');
+ const review=id=>page.$('#canvas-component-series-'+id).children.map(child=>child.textContent).join(' ');
+ assert.match(review(change.id),/状态变化.*activity.png.*C01.*选中边缘是否发光/);
+ assert.match(review(empty.id),/0 行.*0 件.*共用.*activity.png.*C01.*5,3,35,25.*43,4,73,26/);
+ await page.click('#canvas-component-batch-page-'+empty.id);
+ assert.equal(page.location.searchParams.get('pageId'),empty.pageId);
+ await page.click('#canvas-component-batches-button');
+ assert.match(review(empty.id),/共用.*activity.png/);
+ await page.click('#canvas-component-series-source-'+empty.id+'-0');
+ assert.equal(page.location.searchParams.get('pageId'),base.pageId);
+ assert.equal(page.location.searchParams.get('componentId'),'C01');
+});
+
+test('插件系列按各页指定层排除共用项，核对实际件数并防止过期引用',async t=>{
+ const f=await fixture(t,{series:true});
+ const old=await f.prepare(),single=old.workItems.find(i=>i.name==='other.png');
+ const collection=list+'| C02 | 蓝星 | 五角星 | 透明PNG | star |\n';
+ const listPath=join(f.directory,'other(组件列表).md');
+ await writeFile(listPath,collection);
+ await f.ok('/api/canvas/component-observation/publish',{target:single.analysisTarget,listPath,listSha256:sha(collection)});
+ const batchId=randomUUID(),scope={layer:'奖励',exclude:['小底板']};
+ const pageId=old.workItems.find(i=>i.name==='activity2.png').pageId;
+ const [base,change,empty]=(await f.plugin('prepare',{batchId,selections:[{pageId,analysisTarget:scope}]})).workItems;
+ assert.deepEqual(change.analysisTarget.analysisTarget,scope);
+ await publishPage(f,base,list,[normal]);
+ await assert.rejects(publishPage(f,change,emptyList,[{...shared,layer:'奖励'}],[]),/activity2.png.*panel.*排除/);
+ await publishPage(f,change,variant,[selected],[{...observed,layer:'奖励'}]);
+ await publishPage(f,empty,emptyList,[shared],[]);
+ const result=await f.plugin('state',{batchId});
+ assert.equal(result.seriesValidated,true,result.analysisIssue);
+ assert.equal(result.workItems.at(-1).list.rows.length,2);
+ assert.equal(result.workItems.at(-1).componentCount,2);
+ const fresh=(await f.plugin('prepare',{batchId:randomUUID()})).workItems;
+ await publishPage(f,fresh[0],list,[{...normal,color:'紫色'}]);
+ const stale=await f.plugin('state',{batchId});
+ assert.equal(stale.seriesValidated,false);
+ assert.match(stale.analysisIssue,/activity.*C01/);
+ assert.equal(stale.workItems[2].list.seriesReview[0].color,'蓝色');
+});
+
+test('插件系列定位旧清单的不兼容成员，保留旧文件及观察入口',async t=>{
+ const f=await fixture(t,{series:true}),batch=await f.prepare();
+ const single=batch.workItems.find(i=>i.name==='other.png');
+ const legacy=list.replace('小底板','星标合集（2件）').replace('连续边框','包含 2 件独立星标：①蓝星；②黄星。彼此分离，完整可切');
+ const listPath=join(f.directory,'other(组件列表).md');
+ await writeFile(listPath,legacy);
+ await f.ok('/api/canvas/component-observation/publish',{target:single.analysisTarget,listPath,listSha256:sha(legacy)});
+ const result=await f.ok(endpoint+'/prepare',{projectId:f.base.projectId,batchId:randomUUID(),chatAnalysis:true,
+  selections:[{pageId:single.pageId}]});
+ assert.equal(result.seriesValidated,false);
+ assert.match(result.analysisIssue,/other.*C01.*合集/);
+ assert.equal(result.workItems[0].list.rows[0].name,'星标合集（2件）');
+ assert.equal(await readFile(listPath,'utf8'),legacy);
 });

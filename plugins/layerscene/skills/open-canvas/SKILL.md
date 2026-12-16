@@ -130,7 +130,9 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复图版画�
 ## 整批识别并查看组件制作进度
 
 1. 核对本轮要分析的整批范围。使用右侧已完成导入的「图片导入总览」完整 URL，也可明确提供导入操作的 `importOperationId` 或列出工程中实际选择的各个 `pageId`。调用 `layerscene_batch_component_production` 的 `action:"prepare"`，传 `canvasUrl` 和本次新的 UUID `batchId`。默认逐图使用其当前选版。用户明确要求用原图、返修稿或其他已保存版本时，用 `selections` 指定对应 `pageId` 和 `sourceVersionId`。打开返回的完整 `url`，核对 `items` 的实际成员、同页复用、来源版本和缺失原因。
-2. 对 `workItems` 中有 `analysisTarget` 的独立图逐一定位该工程页，用单页观察工具按该图版 `prepare`，核对源图、修订和已验证随附版本。按原 skill 保存五列权威清单、核对真实观察和文字，完成整批识别、系列排序和去重后使用原 `validate-series`。各图通过 `layerscene_component_observation` 的 `publish` 传回该图单页准备时的 `target`、清单和实际观察。总览可以打开各页的源图、清单和具体组件。修订时使用对应卡片的「复制定位」，沿原单页清单修订步骤。
+2. 指定层和排除项随 `selections[].analysisTarget` 一起提交。识别用完整返回，读取已验证的 `workflowRoot` 下 `workflow.stage` 各份资料。按 `workItems` 中的系列顺序逐图核对原图、修订和实际范围。每页保留源图同级的五列权威清单，已有清单先核对，修订按单页流程备份。调用 `layerscene_component_observation` 的 `publish`，用本页 `analysisTarget` 原样作为 `target`，提交清单、观察和文字。
+   - 同一 `seriesId` 有多页时，从基准图起每页随附 `seriesObservations`。按实际观察填写 `englishName`、`subject`（主体造型及用途）、`color`、`material`、`fixedText`（固定画面文字）、`decoration`、`state`。同一特征沿用前图表述。新增及变化项各占本图一行，使用独立英文名并在 `observations` 核对位置。与前图完全相同的项沿用来源英文名，只在系列对照中补充本图 `referenceBBox`、`repeatBoxes`、`evidence` 和适用的 `layer`、`question`。疑问在总览逐件核对。
+   - 全部共用的后续图只保留五列表头和分隔行。调用 `state` 核对逐图行数、实际件数与整批 `validate-series` 结果。按 `analysisIssue` 处理缺项，`seriesValidated` 通过后交付清单。空差异图零件、零新增调用。总览可返回单页或定位共用项的来源图版与组件。
 3. `state` 读取当前的 `productionTarget`。从中核对本次实际制作的各图权威清单、修订、成员和方法。通过原 skill 核对依赖、路线、逐件与整批额度和停止条件，按其规则取得用户整批确认。使用各图 `productionTarget.listPath` 的冻结清单生成原 skill 整批确认回执。依原技能每图委派一名全新执行者，共用完整回执，按系列顺序初始化图级目录并交回绑定。首次预留前使用 `start` 传原 `batchId` 和整批实际制作的 `items`。每项传 `memberId`、该图的完整 `productionTarget` 作为 `target`、以及经原 skill 初始化的 `outputDirectory`。只识别清单的请求做到第二步。现有批次确认按原记录继续。
 4. 按原 skill 执行、审核及交付。某个目录暂不可用时核对该项，符合原依赖和预算条件的独立项可以继续。沿同一 `batchId` 和原 `items` 恢复登记；遇到结果未知，使用该项原 `requestId` 和原 attempt 核对。用 `sync` 或总览的「核对原批次」读取原记录，也可用 `sync` 提供 `memberId` 只核对一图。总览可查看候选、失败、备用图和经审核交付的原 PNG，点击组件定位到原界面的具体图版、清单修订和卡片。
 5. 从该页的「返回组件批次」回到同一总览。换聊天或重开工程后，从「组件批次」列表或原总览 URL 恢复，继续沿用已冻结的 `batchId`、各图 `requestId` 和原确认范围。新选用的视觉稿使用新的组件分析批次，已有结果保持原图版归属。

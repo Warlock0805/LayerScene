@@ -2035,6 +2035,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         if(req.method==='POST'&&action==='change-members')return send(200,await canvasComponents.changeMembers(body,canvasComponentProduction.validateList));
         if(req.method==='POST'&&action==='revise-boundaries')return send(200,await canvasComponents.reviseBoundaries(body,canvasComponentProduction.validateList));
         if(req.method==='POST'&&action==='confirm')return send(200,await canvasComponents.confirm(body,projectCanvasReuse.reserve,canvasComponentProduction.state));
+        if(req.method==='POST'&&action==='publish'&&body.target?.batchId)return send(200,await canvasComponentBatches.publish(body));
         if(req.method==='POST'&&['prepare','publish','preview'].includes(action))return send(200,await canvasComponents[action](body));
       }
       const canvasPreview=url.pathname.match(/^\/api\/canvas\/preview\/([^/]+)(?:\/(image|list))?$/);

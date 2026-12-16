@@ -58,6 +58,7 @@ async function resultFor(f,target){
 async function fixture(t,remote,componentOptions,observedPanel=panel,initial={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-image-version-restoration-')));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentOptions,
+  workflowDevelopment:initial.workflowDevelopment,
   ...(remote?{subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}}:{}),
   componentProductionSkillDirectory:fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url))}));
  t.after(async()=>{
@@ -1355,6 +1356,80 @@ async function chatObservation(t,f){
  };
  return {call,canvasUrl:canvas.href,schema:tools.find(tool=>tool.name===name).inputSchema.properties};
 }
+
+test('同一图版的订阅、聊天、批量和增量识别采用启用的规则，切回后保留原批次',async t=>{
+ const requests=[],remote=analysisProvider(body=>{
+  requests.push(body.input);
+  return {components:[recognizedPanel],ordinaryTexts:[]};
+ });
+ const name='black-white-pair-ui-assets',rule='检查签到面板右侧的三段刻线。';
+ const home=await realpath(await mkdtemp(join(tmpdir(),'ls-analysis-switch-')));
+ t.after(()=>rm(home,{recursive:true,force:true}));
+ const skillsDirectory=join(home,'skills'),root=join(skillsDirectory,name);
+ await cp('resources/component-workflow/'+name+'-2026-12-16-optimized',root,{recursive:true});
+ const path='references/component-identification.md',file=join(root,path);
+ const expected=await readFile(file,'utf8')+'\n'+rule;
+ await writeFile(file,expected);
+ const f=await fixture(t,remote,undefined,panel,{workflowDevelopment:{skillsDirectory,directory:join(home,'managed')}});
+ const selection=await enableAnalysis(f,remote);
+ const {projectId,pageId}=f,png=solidPng(80,60,90).toString('base64');
+ const {referenceId:sourceVersionId}=await f.ok(f.projectPath+'/references',{pageId,name:'签到改版.png',role:'structure',canvasAction:'replace',png});
+ const target={projectId,pageId,sourceVersionId};
+ const {development}=await f.ok('/api/image-runtime');
+ const command=(action,params)=>f.ok('/api/image-runtime/workflows',{name,action,...params});
+ const {id,fingerprint}=await command('sync',{sourceFingerprint:development.find(item=>item.name===name).sourceFingerprint});
+ const validation=await command('validate',{id});
+ assert.equal(validation.status,'passed',validation.message);
+ const {rpc}=await installedCanvasPlugin(t,f),canvas=new URL(f.url);
+ canvas.searchParams.set('canvas',randomUUID());
+ const plugin=async(name,fields)=>{
+  const result=await rpc('tools/call',{name,arguments:{canvasUrl:canvas.href,...fields}});
+  assert.ok(!result.isError,result.content[0].text);
+  return result.structuredContent;
+ };
+ const chat=()=>plugin('layerscene_component_observation',{action:'prepare',sourceVersionId});
+ const previous=await chat();
+ await command('activate',{id,fingerprint});
+ const current=await chat(),batchId=randomUUID(),batchTool='layerscene_batch_component_production';
+ const batch=await plugin(batchTool,{action:'prepare',batchId,selections:[{pageId,sourceVersionId}]});
+ assert.equal(batch.workItems.length,1);
+ const frozen=batch.workItems[0].analysisTarget;
+ assert.notEqual(previous.workflow.fingerprint,fingerprint);
+ for(const [prepared,scope] of [[current,current.target],[batch,frozen]]){
+  assert.equal(scope.sourceVersionId,sourceVersionId);
+  assert.equal(scope.sourceSha256,sha(Buffer.from(png,'base64')));
+  assert.equal(scope.workflowFingerprint,fingerprint);
+  assert.ok(prepared.workflow.stage.includes(path));
+  assert.equal(prepared.workflow.files[path],sha(expected));
+  assert.equal(await readFile(join(prepared.workflowRoot,path),'utf8'),expected);
+ }
+ const submit=async()=>{
+  const {recognitionScope:canvas}=await readAnalysis(f,target);
+  await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),canvas},202);
+  const task=await resultFor(f,target);
+  assert.equal(task.status,'completed',task.message);
+  const input=requests.at(-1),details=JSON.parse(input[1].content[0].text);
+  assert.equal(input[1].content[1].image_url,'data:image/png;base64,'+png);
+  assert.ok(input[0].content.includes(rule));
+  assert.deepEqual(details.workflow,batch.workflow);
+  assert.deepEqual(details.workflow,current.workflow);
+  return details;
+ };
+ assert.deepEqual((await submit()).canvas,current.canvas);
+ const data={...target,fromId:f.source.id,fromRevision:f.revisionId,options:{auto:false}};
+ const inherit='/api/canvas/component-inheritance/';
+ const {digest,items}=await f.ok(inherit+'preview',data);
+ await f.ok(inherit+'apply',{...data,digest,decisions:items.map(({uid})=>({uid,action:'generate'}))});
+ const incremental=await submit();
+ assert.deepEqual(incremental.targets.map(row=>row.englishName),['sign-in-panel']);
+ assert.equal(requests.length,2);
+ await command('rollback',previous.workflow);
+ assert.deepEqual((await chat()).workflow,previous.workflow);
+ const reopened=await plugin(batchTool,{action:'state',batchId});
+ assert.deepEqual(reopened.workflow,batch.workflow);
+ assert.deepEqual(reopened.workItems[0].analysisTarget,frozen);
+ assert.equal(reopened.approval,null);
+});
 
 test('安装插件聊天与订阅识别共享图版、阶段原文与冻结清单',async t=>{
  let sent;

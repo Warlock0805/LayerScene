@@ -95,8 +95,16 @@ function bases(item,items,source,marks){
  return bases.filter(other=>inside(other,source));
 }
 
+const legacyFillName=row=>/进度填充|血量|血条填充|经验填充|(?:^|-)fill$/.test(row.name+' '+row.englishName);
+// 早期内沿记录只适用于按满条规格制作、已审核的素材。
+const legacyFull=item=>item.fillBounds&&!item.fill&&!item.question&&item.qualified&&/100%|满条/.test(item.row.description);
+export function legacySegment(item){
+ return !item.fill&&!legacyFull(item)&&(!!item.fillBounds||legacyFillName(item.row));
+}
+
+// 仅解释历史裁切稿的人工偏移，生成新稿时使用实际观察。
 export function fullBar(item,items){
- if(!/进度填充|血量|血条填充|经验填充|(?:^|-)fill$/.test(item.row.name+' '+item.row.englishName))return;
+ if(!legacyFillName(item.row))return;
  const b=item.referenceBBox;
  const track=items.filter(i=>/槽|track|进度底/.test(i.row.name+' '+i.row.englishName))
   .map(i=>i.referenceBBox).filter(a=>a[0]<=b[0]&&a[1]<=b[1]&&a[2]>=b[2]&&a[3]>=b[3]&&height(a)<=height(b)*2.5)
@@ -112,7 +120,7 @@ export function componentPlacements(selected,source,rgba){
   const {row,repeatBoxes,fillBounds}=item;
   const boxes=repeatBoxes??(mark.test(row.name+' '+row.englishName)?matchMarks(item.referenceBBox,source,rgba):[]);
   if(/加号|plus/i.test(row.name+' '+row.englishName))plus.push(item.referenceBBox,...boxes);
-  result.set(row.id,{boxes,full:item.fill?undefined:fillBounds??fullBar(item,items)});
+  result.set(row.id,{boxes,full:legacyFull(item)?fillBounds:undefined});
  }
  for(const item of items){
   const {row}=item;
@@ -130,7 +138,7 @@ export function componentPlacements(selected,source,rgba){
 }
 
 // 原图框按观察顺序编号。层序只影响显示顺序，实例身份和共用的素材版本保持稳定。
-export function appendInstances(ordered,base,item,boxes,place,makeId){
+export function appendInstances(ordered,base,item,{boxes,full},place,makeId){
  for(let index=0;index<=boxes.length;index++){
   const detail=item.instanceDetails?.[index],z=detail?.z??item.z;
   const referenceBBox=index?boxes[index-1]:base.canvasPlacement.referenceBBox;
@@ -138,6 +146,12 @@ export function appendInstances(ordered,base,item,boxes,place,makeId){
    canvasPlacement:{...base.canvasPlacement,referenceBBox},
    restorationMember:{...base.restorationMember,...(index?{instance:index}:{}),
     ...(detail?.owner?{owner:detail.owner,ownerInstance:detail.ownerInstance??0}:{})}};
+  if(!index&&full){
+   const visible=base;
+   Object.assign(layer,place(full));
+   const x=Math.max(0,Math.min(layer.width-1,visible.x-layer.x)),y=Math.max(0,Math.min(layer.height-1,visible.y-layer.y));
+   layer.clip={x,y,width:Math.min(layer.width-x,visible.width),height:Math.min(layer.height-y,visible.height)};
+  }
   applyProgress(layer,item,index);
   ordered.push({z,layer});
  }

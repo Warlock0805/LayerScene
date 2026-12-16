@@ -14,7 +14,7 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {browserTestOptions,delay,openIsolatedEdge} from '../../test-support/isolated-edge.js';
 import {prepareImageVersionAdoption,prepareAdoptionRestoration} from '../../test-support/image-version-restoration-fixture.js';
-import {pngCoverage} from '../../src/editor/png.js';
+import {pngCoverage,pngSize,samplePng} from '../../src/editor/png.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const exec=promisify(execFile);
@@ -485,6 +485,54 @@ async function completeControlledBatch(f,entry,productionIds){
    output:{mode:'透明PNG',status:'pass',details:'受控夹具透明边缘'}}}});
  }
 }
+
+test('批量旧条登记内沿时保留端点疑问，供还原时区分待核对范围',async t=>{
+ const f=await fixture(t);
+ await writeFile(f.listPath,list.replace('设置图标','经验填充').replace('方形底板','100% 满条').replace('settings-icon','level-fill'));
+ const observation={...positions[0],referenceBBox:[5,6,26,16],fillBounds:[5,6,75,16],question:'右端被遮挡，内沿尚未核实'};
+ const entry=await f.register(f.batch.items[0],f.listPath,undefined,[observation]);
+ assert.equal(entry.review.observations[0].question,observation.question);
+});
+
+test('批量旧条仅将按满条规格审核的显式范围用于还原与导出',async t=>{
+ const f=await fixture(t),item=f.batch.items[0],layout='/api/batch-workbench/'+f.batch.id+'/layout';
+ const rows=list.slice(0,list.indexOf('| C01'))+
+  '| C01 | 经验槽 | 包含双排底槽，排除填充。 | 透明PNG | level-track |\n'+
+  '| C02 | 经验填充 | 包含左侧红色亮段，排除底槽。 | 透明PNG | level-fill |\n'+
+  '| C03 | 血量填充 | 包含 100% 满条，排除底槽。 | 透明PNG | health-fill |\n';
+ await writeFile(f.listPath,rows);
+ const examples=[
+  {...positions[0],referenceBBox:[2,4,78,27],z:0},
+  {...positions[1],referenceBBox:[5,6,26,15],z:1},
+  {...positions[2],referenceBBox:[54,16,75,25],fillBounds:[5,16,75,25],z:2}];
+ const registered=await f.register(item,f.listPath,undefined,examples);
+ const ids=['C01','C02','C03'],entry=await f.approve(registered,'production',ids,3,'layout');
+ await completeControlledBatch(f,entry,ids);
+ const {members}=(await f.ok(f.production)).pages[0];
+ await f.ok(f.production+'/review',{listEntryId:entry.id,decisions:members.map(member=>({componentId:member.id,
+  artifactId:member.artifacts.find(a=>a.kind==='qualified').id,verdict:'adopt',note:'受控样本核对不同制作范围'}))});
+ const [page]=(await f.ok(layout)).pages,route='/api/projects/'+page.projectId;
+ const snapshot=await f.ok(layout+'/'+page.itemId+'/versions/'+page.currentVersionId);
+ const check=layers=>{
+  const [,short,full]=layers;
+  assert.deepEqual([short.x,short.y,short.width,short.height],[5,6,21,9]);
+  assert.equal(short.clip,undefined);
+  assert.deepEqual([full.x,full.y,full.width,full.height],[5,16,70,9]);
+  assert.deepEqual(full.clip,{x:49,y:0,width:21,height:9});
+  return [short,full];
+ };
+ check(snapshot.layout.layers);
+ const {revision}=await f.ok(route+'/open',{});
+ const prepared=await f.ok(route+'/prepare-export',{pageId:page.pageId,revision});
+ const result=await f.ok(route+'/finish-export',{exportId:prepared.id,png:(await readFile(f.filePath)).toString('base64'),fonts:[],includeOriginals:true});
+ const file=path=>f.ok(route+'/exports/'+result.id+'/'+path);
+ const [short,full]=check((await file('layout.json')).layers);
+ for(const [layer,width] of [[short,21],[full,70]]){
+  const design=await file(layer.asset);
+  assert.deepEqual(pngSize(design),{width,height:9});
+  assert.ok(samplePng(design,width,9).some((value,index)=>index%4===3&&value>0));
+ }
+});
 
 test('批量共用实例跟随各自层序和尺寸，保存单次调整后可重开原稿',async t=>{
  const f=await fixture(t),item=f.batch.items[0],layout='/api/batch-workbench/'+f.batch.id+'/layout';

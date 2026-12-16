@@ -9,7 +9,7 @@ import {layersOnCanvas,observedPlacement,sourceToCanvas} from './canvas-assembly
 import {componentPng,pngSize,samplePng} from './png.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {applyProgress} from './progress-fill.js';
-import {appendInstances,componentPlacements,sourceTextStyle} from './restoration-details.js';
+import {appendInstances,componentPlacements,legacySegment,sourceTextStyle} from './restoration-details.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {isImageVersionNodeDeleted} from './page-state.js';
 import {writeLayeredImageVersionSnapshot} from './image-version-layered.js';
@@ -194,7 +194,10 @@ export function createProjectComponentRestoration(service,observations,reuse,com
      '原审核 PNG 可用，请先在此界面确认复用范围。':'等待必要组件通过原审核。')});
     continue;
    }
-   selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,sha256:asset.sha256,artifactId:local?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
+   const qualified=local?local.review?.verdict==='adopt'&&local.review.pngSha256===local.sha256&&
+    local.review.artifactId===local.artifactId&&local.review.componentId===row.id&&local.review.listSha256===list.listSha256:
+    !!direct||['qualified','adopted'].includes(carried?.kind);
+   selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question,qualified,sha256:asset.sha256,artifactId:local?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
   }
   const saved=missing.length||list.inheritance?null:savedLayout(inspected,selected);
   if(!saved){
@@ -240,7 +243,8 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const sameBytes=new Set(selected.map(item=>item.sha256)).size<selected.length;
   const versionId=missing.length?null:stableId('component-restoration',target,source.sha256,list.listSha256,design,
    selected.map(({row,referenceBBox,artifactId,sha256,z})=>[row.id,referenceBBox,artifactId,sha256,...(z===undefined||saved?[]:[z])]),
-   texts,saved?.version.fingerprint,...(saved?[]:['instance-layout-v2',selected.map(item=>[item.repeatBoxes,item.fillBounds,...(item.progress?[item.progress]:[]),...(item.instanceDetails?[item.instanceDetails]:[])])]),...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]));
+   texts,saved?.version.fingerprint,...(saved?[]:['instance-layout-v2',selected.map(item=>[item.repeatBoxes,item.fillBounds,
+    ...(legacySegment(item)?['visible-segment']:[]),...(item.progress?[item.progress]:[]),...(item.instanceDetails?[item.instanceDetails]:[])])]),...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]));
   const versions=Object.values(choices.restorations??{}).filter(version=>version.sourceVersionId===target.sourceVersionId&&
    version.revisionId===target.componentRevision).map(version=>({...version,current:choices.current===layoutKey(version.id)}));
   return {project,page,choices,design,selected,source,list,saved,template,texts,restoration:{versionId,
@@ -334,15 +338,10 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const {boxes=[],full}=placements.get(row.id)??{};
    const place=box=>observedPlacement(box,conversion,{integerSize:true,source,canvas:design});
    const layer={id:stableId(versionId,'image',row.id),type:'image',name:row.name,versionId:id,componentId,
-    ...(referenceBBox?place(full??referenceBBox):{}),
+    ...(referenceBBox?place(referenceBBox):{}),
     ...(inherited?{inheritedComponent:{uid:inherited.uid,asset:carried??null}}:{}),canvasPlacement:{sourceVersionId:source.id,referenceBBox},
     restorationMember:{id:row.id,key:row.englishName},restorationRank:index};
-   if(full){
-    const visible=place(referenceBBox);
-    const x=Math.max(0,Math.min(layer.width-1,visible.x-layer.x)),y=Math.max(0,Math.min(layer.height-1,visible.y-layer.y));
-    layer.clip={x,y,width:Math.min(layer.width-x,visible.width),height:Math.min(layer.height-y,visible.height)};
-   }
-   appendInstances(ordered,layer,item,plan.template?[]:boxes,place,i=>stableId(versionId,'instance',row.id,i-1));
+   appendInstances(ordered,layer,item,{boxes:plan.template?[]:boxes,full},place,i=>stableId(versionId,'instance',row.id,i-1));
   }
   if(plan.template)return inheritedLayout(plan,ordered,components,versions,assets,detached,versionId);
   for(const [index,text] of texts.entries()){

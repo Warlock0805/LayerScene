@@ -91,7 +91,7 @@ function normalizeOrdinaryTextOwner({content,owner},rows) {
  return excludesText?'独立文字层':owner;
 }
 
-export function validateImageComponentResult(value,source,{modelResponse=false}={}) {
+export function validateImageComponentResult(value,source,{modelResponse=false,report}={}) {
  if(!source||!value||typeof value!=='object')return null;
  try{
   const visualNotes=modelResponse?(normalizeTextList(value.visualNotes)??''):value.visualNotes;
@@ -110,9 +110,12 @@ export function validateImageComponentResult(value,source,{modelResponse=false}=
   const normalizedAnnotations=modelResponse&&Array.isArray(value.annotations)?value.annotations.map(annotation=>({
    ...annotation,includes:normalizeTextList(annotation.includes),excludes:normalizeTextList(annotation.excludes)
   })):value.annotations;
-  const annotations=validateAnnotations({annotations:normalizedAnnotations},plan,source);
-  if(plan.rows.some(row=>!annotations.some(item=>item.componentId===row.id)&&
-   !plan.ambiguities.some(item=>item.componentIds.includes(row.id))))return null;
+  let annotations;
+  try{annotations=validateAnnotations({annotations:normalizedAnnotations},plan,source);}
+  catch(error){report?.(error.message);return null;}
+  const missing=plan.rows.find(row=>!annotations.some(item=>item.componentId===row.id)&&
+   !plan.ambiguities.some(item=>item.componentIds.includes(row.id)));
+  if(missing){report?.(missing.id+' 缺少位置观察或待核对问题');return null;}
   return {...plan,annotations};
  }catch{return null;}
 }

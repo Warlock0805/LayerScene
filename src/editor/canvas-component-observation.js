@@ -685,7 +685,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     const rows=readRows(service,Buffer.from(revision.markdown)),{id,listRevision:version,artifact}=revision.entry;
     const selected=current.observations.find(value=>value.componentId===input.componentId)??
      current.annotations?.find(value=>value.componentId===input.componentId);
-    const candidates=selected?.evidence&&input.includes.trim()&&input.excludes.trim()?[{componentId:selected.componentId,referenceBBox:selected.referenceBBox,...placementDetails(selected),evidence:selected.evidence,z:selected.z,
+    const candidates=selected?.evidence&&input.includes.trim()&&input.excludes.trim()?[{componentId:selected.componentId,referenceBBox:selected.referenceBBox,...placementDetails(selected),...observationDetails(selected,rows,selected.componentId),evidence:selected.evidence,z:selected.z,
      includes:input.includes.trim(),excludes:input.excludes.trim(),sourceReferenceId:source.id,sourceSha256:source.sha256,
      status:'observed',observationMethod:'actual-image-review'}]:[];
     const {pendingBoundary,approvals,observationVersion,...previous}=current;

@@ -398,3 +398,16 @@ test('分析期间的人工清单修订保持当前，迟到的图片结果留�
  assert.deepEqual(Buffer.from(await (await reopened.request(path+'/references/'+source.id)).arrayBuffer()),bytes);
  assert.equal((await reopened.api(f.path)).revisions.find(revision=>revision.id===late.revisionId).parentRevisionId,initial.revisionId);
 });
+
+test('原图分析可定位缺失与越界的成员，保持原修订',async t=>{
+ let output;
+ const f=await fixture(t,()=>completed(JSON.stringify(output)));
+ const {source}=await sourceFixture(f),{context}=await f.api(f.path);
+ for(const [id,annotations] of [['missing',[]],['outside',[{...result.annotations[0],referenceBBox:[0,0,641,200]}]]]){
+  output={...result,annotations};
+  await f.api(f.path,imageRequest(context,source,id));
+  const task=await waitForTask(f.api,f.path,item=>item.id===id&&item.status==='failed');
+  assert.match(task.message,/C01/);
+ }
+ assert.deepEqual((await f.api(f.path)).revisions,[]);
+});

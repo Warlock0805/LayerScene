@@ -1099,3 +1099,29 @@ test('明确排除与手动删除优先，过期识别结果不能覆盖人工�
  assert.equal(list.version,3);
  assert.deepEqual(list.approvals,[]);
 });
+
+test('只分析奖励弹窗保留底层和独立文字，调整清单后仍可核对观察依据',async t=>{
+ const appearance={structure:'圆角框',color:'蓝',material:'金属',direction:'正视',effects:'仅内发光',bounds:'沿内沿确认实体宽高，排除下侧投影'};
+ const tile={...recognizedPanel,name:'奖励格',englishName:'reward-slot',description:'包含奖励格，排除锁与数量',
+  layer:'奖励弹窗',appearance,overlays:['lock'],artworkTexts:[]};
+ const lock={...tile,id:'C02',englishName:'lock',name:'小锁',description:'包含锁体，排除奖励格',includes:'锁体',excludes:'奖励格',overlays:[]};
+ const remote=analysisProvider(()=>({components:[tile,lock],ordinaryTexts:[]}));
+ const f=await fixture(t,remote),selection=await enableAnalysis(f,remote);
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ const {recognitionScope,lists:[base]}=await readAnalysis(f,target);
+ const canvas={...recognitionScope,target:{layer:'奖励弹窗',exclude:['签到底板']}};
+ await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),canvas},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'completed',task.message);
+ const scope=list=>({...target,componentRevision:list.id,sourceSha256:canvas.sourceSha256,listSha256:list.listSha256,observationVersion:list.observationVersion});
+ await f.ok(observation+'/change-members',{...scope(base),operation:'recognize',taskId:task.id});
+ const saved=(await f.ok(observation+'/prepare',target)).list;
+ assert.deepEqual(saved.rows.map(row=>row.englishName),['sign-in-panel','reward-slot','lock']);
+ assert.deepEqual(saved.ordinaryTexts,base.ordinaryTexts);
+ assert.deepEqual(saved.observations[0].referenceBBox,panel.referenceBBox);
+ assert.deepEqual(saved.observations[1].overlays,['lock']);
+ await f.ok(observation+'/revise-boundaries',{...scope(saved),componentId:'C02',includes:'蓝色格底',excludes:'数量、锁'});
+ const edited=(await f.ok(observation+'/prepare',target)).list;
+ assert.deepEqual(edited.observations.find(item=>item.componentId==='C02').appearance,appearance);
+ assert.equal(edited.rows[0].name,'签到底板');
+});

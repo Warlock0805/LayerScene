@@ -57,11 +57,12 @@ export function validateAnnotations(input,draft,source){
  if(!Array.isArray(input.annotations)||input.annotations.length>200)throw new ProjectError('源图标注须为独立列表');
  const seen=new Set();
  return input.annotations.map(value=>{
-  if(!value||!draft.rows.some(row=>row.id===value.componentId)||seen.has(value.componentId))throw new ProjectError('源图标注须唯一对应当前清单成员');
+  const label=/^C[0-9]{2,3}$/.test(value?.componentId)?value.componentId+' ':'';
+  if(!value||!draft.rows.some(row=>row.id===value.componentId)||seen.has(value.componentId))throw new ProjectError(label+'源图标注须唯一对应当前清单成员');
   seen.add(value.componentId);
-  if(value.sourceReferenceId&&value.sourceReferenceId!==source?.id||value.sourceSha256&&value.sourceSha256!==source?.sha256)throw new ProjectError('源图标注来源与当前视觉依据不符');
-  if(!validBox(value.referenceBBox,source))throw new ProjectError('源图标注须使用源图范围内的原始像素坐标');
-  if(['includes','excludes'].some(key=>typeof value[key]!=='string'||value[key].length>10000))throw new ProjectError('源图标注须保留包含与排除内容');
+  if(value.sourceReferenceId&&value.sourceReferenceId!==source?.id||value.sourceSha256&&value.sourceSha256!==source?.sha256)throw new ProjectError(label+'源图标注来源与当前视觉依据不符');
+  if(!validBox(value.referenceBBox,source))throw new ProjectError(label+'源图标注须使用源图范围内的原始像素坐标');
+  if(['includes','excludes'].some(key=>typeof value[key]!=='string'||value[key].length>10000))throw new ProjectError(label+'源图标注须保留包含与排除内容');
   return {componentId:value.componentId,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],...observationDetails(value,draft.rows,value.componentId),includes:value.includes,excludes:value.excludes,status:'pending'};
  });
 }

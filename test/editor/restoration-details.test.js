@@ -90,3 +90,15 @@ test('加载页背景、弹窗和关闭按钮独立，保留主体比例依据�
   {artworkTexts:[{content:'签到',referenceBBox:[1,1,10,20]}]},{includes:'文字'}])
   assert.equal(read([components[0],{...components[1],...patch},components[2]]),null);
 });
+
+test('资源栏与列表分开拆出加号和角标，拒绝相互作为覆盖物',()=>{
+ const parts=[['资源栏底板','resource-bar',['plus']],['资源加号','plus',[]],
+  ['列表底板','list',['badge']],['提醒角标','badge',[]]];
+ const components=parts.map(([name,englishName,overlays],i)=>({
+  id:'C0'+(i+1),name,englishName,overlays,description:'包含'+name+'，排除相邻文字',
+  includes:name,excludes:'文字',artworkTexts:[],evidence:'完整外沿',outputType:'透明PNG',referenceBBox:[0,i*20,20,i*20+18]}));
+ const read=()=>validateCanvasAnalysis({components,ordinaryTexts:[]},{width:80,height:80});
+ assert.deepEqual(read().components[2].overlays,['badge']);
+ components[1].overlays=['resource-bar'];
+ assert.equal(read(),null);
+});

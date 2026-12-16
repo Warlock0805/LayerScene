@@ -85,7 +85,7 @@ export function dialogueContext(service,project,pageId) {
 }
 
 function validatedResult(kind,value,task,options) {
- if(kind===canvasAnalysisKind)return validateCanvasAnalysis(value,task.input.canvas,options?.report);
+ if(kind===canvasAnalysisKind)return validateCanvasAnalysis(value,task.input.canvas,options?.report,task.canvasReferences);
  if(kind===imageAnalysisKind)return validateImageComponentResult(value,task.imageSource,options);
  if(kind===layoutStyleKind)return validateLayoutStyleResult(value);
  const valid=list=>Array.isArray(list)&&list.length<=20&&list.every(item=>typeof item==='string'&&item.trim()&&item.length<=2000);
@@ -595,7 +595,7 @@ export function createProjectDialogue({service,planning,canvasComponents,subscri
     sourceRevision={id:source.id,lineageId:source.lineageId,taskId:source.taskId,context:source.context,result:source.result,requirements:original.input.text};
    }
    const frozen=JSON.stringify(project);
-   if(input.canvas)await prepareCanvasAnalysis(service,canvasComponents,project,context.pageId,input.canvas);
+   const canvasReferences=input.canvas&&await prepareCanvasAnalysis(service,canvasComponents,project,context.pageId,input.canvas);
    const workflow=input.canvas||imageSource?(await componentAnalysisRules(service.workflowRuntime)).workflow:null;
    const productionReview=input.productionReviewId?await readProductionReview(id,input.productionReviewId,context.pageId):null;
    const references=await freezeDialogueReferences(service,project,context,input.referenceSelections??[]);
@@ -607,6 +607,7 @@ export function createProjectDialogue({service,planning,canvasComponents,subscri
    if(service.current(id)!==project||JSON.stringify(project)!==frozen)throw service.editError('工程在核对资料期间已更新，请重新核对分析目标及参考范围。',409);
    const previousList=imageSource?previousImageList(project,context,imageSource):null;
    const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(workflow?{workflow}:{}),...(sourceRevision?{sourceRevision}:{}),
+    ...(canvasReferences?.length?{canvasReferences}:{}),
     ...(imageSource?{imageSource,imageAnalysisBase:imageAnalysisBase(project,context)}:{}),...(previousList?{previousImageList:previousList}:{}),
     ...(planning?{planning:planning.details}:{}),...(suite?{suite}:{}),...(productionReview?{productionReview}:{}),
     accountId,status:'queued',usageStatus:'not-dispatched',response:{...notStartedResponse},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};

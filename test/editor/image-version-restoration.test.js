@@ -752,7 +752,8 @@ async function inheritedAnalysis(t,reply){
 test('增量识别仅提交选中的新增项，保留人工调整、独立文字、未选变化项与原图清单',async t=>{
  const appearance={structure:'双层描边',color:'蓝色',material:'金属',direction:'向右',effects:'排除背后光晕',bounds:'实体外沿'};
  const {f,source,target,read,edit,submit,scope,requests}=await inheritedAnalysis(t,([row])=>
-  [{...recognizedPanel,id:row.id,englishName:row.englishName,appearance}]);
+  [{...recognizedPanel,id:row.id,englishName:row.englishName,appearance,
+   instanceDetails:[{owner:'sign-in-panel',ownerInstance:0,z:6}]}]);
  const original=await readAnalysis(f,source);
  await edit((await read()).lists.at(-1),'add');
  const box=[1,3,41,24];
@@ -764,6 +765,7 @@ test('增量识别仅提交选中的新增项，保留人工调整、独立文�
  const task=await resultFor(f,target);
  assert.equal(task.status,'completed',task.message);
  assert.deepEqual(requests.map(r=>r.targets.map(row=>row.id)),[['C02']]);
+ assert.deepEqual(requests[0].references,[{id:'C01',englishName:'sign-in-panel',referenceBBox:box,z:5}]);
  assert.equal(requests[0].canvas.sourceVersionId,target.sourceVersionId);
  assert.equal(requests[0].workflow.fingerprint,task.workflow.fingerprint);
  assert.equal((await read()).lists.at(-1).id,before.id);
@@ -779,6 +781,7 @@ test('增量识别仅提交选中的新增项，保留人工调整、独立文�
  assert.equal(next.rows[1].name,recognizedPanel.name);
  const updated=next.observations.find(o=>o.componentId==='C02');
  assert.deepEqual(updated.appearance,appearance);
+ assert.deepEqual(updated.instanceDetails,[{owner:'sign-in-panel',ownerInstance:0,z:6}]);
  assert.deepEqual(updated.referenceBBox,recognizedPanel.referenceBBox);
  assert.deepEqual(next.approvals,[]);
  assert.deepEqual((await readAnalysis(f,source)).lists,original.lists);

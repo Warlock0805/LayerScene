@@ -341,6 +341,14 @@ function canvasListConfirmation(get,api,address){
   find('select-all').disabled=current.working||rows.length===list.rows.length;
   find('select-none').disabled=current.working||!rows.length;
   find('prepare-selected').disabled=current.working||!rows.length||!!list.inheritance?.items.some(i=>selectedChange(list,i)&&needsRecognition(i));
+  const cancel=find('cancel-production');
+  cancel.hidden=!production||!list.inheritance?.barReview;
+  cancel.disabled=current.working;
+  cancel.onclick=()=>{
+   intent.value='list-only';
+   refresh();
+   find('changes').focus();
+  };
   find('making').hidden=!production;
   if(production)find('making').textContent='已选 '+rows.length+' 项 · 本批最多新增生图 '+(limit.value||'待填写')+' 次。确认后可复制制作指令，确认本身不会生图。发送指令即授权每张源图交给一名独立子代理持续制作，透明处理阶段每次另用全新执行者。';
   const match=reuseChoice.value===''?null:choices?.[Number(reuseChoice.value)];
@@ -375,6 +383,8 @@ function canvasListConfirmation(get,api,address){
     const group=!item||needsRecognition(item)?'review':item.action==='layout'?'reuse':item.action;
     (groups[group]??groups.review).push(row.id+' '+row.name);
    }
+   if(list.inheritance.barReview)
+    scopeText+=` · 复用 ${groups.reuse.length} 项 · 待核对 ${groups.review.length} 项 · 缺素材 ${groups.missing.length} 项`;
    for(const [key,label] of [['generate','需制作'],['reuse','已复用'],['missing','缺素材'],['review','待确认']])
     scopeText+=' · '+label+' '+(groups[key].join('、')||'无');
   }
@@ -486,7 +496,7 @@ function canvasListConfirmation(get,api,address){
    state.working=true;refresh();
    try{
     if(await state.onSave('confirm',input)&&current===state)
-     status.textContent=`已确认 ${componentIds.length} 项 · ${reviewIntents[action]} · 新增生图 ${input.callLimit??0} 次。`;
+     status.textContent=`已确认 ${componentIds.length} 项 · ${reviewIntents[action]} · 最多新增生图 ${input.callLimit??0} 次。`;
    }catch(error){if(current===state)status.textContent=error.message;}
    finally{
     state.working=false;
@@ -566,7 +576,7 @@ function canvasListConfirmation(get,api,address){
   find('all-pending').textContent=(needed?'制作变化和缺图组件':'制作缺图组件')+'（'+(needed+missing)+' 项）';
   find('all-pending').disabled=find('changes').disabled=find('retry').disabled=locked;
   find('changes').hidden=!needed;
-  find('changes').textContent='仅制作新增和变化组件（'+needed+' 项）';
+  find('changes').textContent=(list.inheritance.barReview?'确认重制进度条':'仅制作新增和变化组件')+'（'+needed+' 项）';
   find('next').textContent=locked?'先重新识别变化组件，核对并应用新结果后即可制作。':
    needed&&missing?'仅制作变化项会跳过 '+missing+' 个缺图组件。想一起制作，请选「制作变化和缺图组件」。':
    needed||missing?'核对制作范围和额度后再确认。':review?'请先在组件清单中处理待确认项。':'没有需要重新制作的组件。';

@@ -95,7 +95,7 @@ function bases(item,items,source,marks){
  return bases.filter(other=>inside(other,source));
 }
 
-function fullBar(item,items){
+export function fullBar(item,items){
  if(!/进度填充|血量|血条填充|经验填充|(?:^|-)fill$/.test(item.row.name+' '+item.row.englishName))return;
  const b=item.referenceBBox;
  const track=items.filter(i=>/槽|track|进度底/.test(i.row.name+' '+i.row.englishName))

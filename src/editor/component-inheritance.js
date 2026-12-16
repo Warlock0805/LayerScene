@@ -182,7 +182,7 @@ export function createComponentInheritance(service,observations,production,resto
     }
     if(delivered){
      register({kind:'qualified',sha256:delivered.sha256,imageUrl:delivered.imageUrl,requestId:run.requestId,artifactId:delivered.id,revisionId,sourceComponentId},
-      review?()=>production.image({requestId:run.requestId,artifactId:delivered.id}):
+      review&&!list.inheritance?.barReview?.keys.includes(key)?()=>production.image({requestId:run.requestId,artifactId:delivered.id}):
       async()=> (await production.delivery({...original,revisionId,requestId:run.requestId,artifactId:delivered.id},checked)).readBytes());
     }
     if(member?.status==='adopted'){
@@ -211,7 +211,10 @@ export function createComponentInheritance(service,observations,production,resto
     const prior=heritage(list,item.key);
     const link=prior?{...prior}:{uid:item.uid,key:item.key,sourceComponentId:item.id,kind:'unchanged',
      manual:item.manual,referenceBBox:pos(list,item.id)?.referenceBBox,action:'missing'};
-    if(item.layerId)link.layerId=item.layerId;
+    if(item.layerId){
+     link.layerId=item.layerId;
+     delete link.previousBarBox;
+    }
     if(item.asset){
      try{
       const bytes=await readers.get(item.uid)();
@@ -223,7 +226,8 @@ export function createComponentInheritance(service,observations,production,resto
       }
       const {imageUrl,...asset}=item.asset;
       link.asset=asset;
-      if(!prior||asset.kind==='manual'||asset.kind==='adopted')link.action='reuse';
+      if(!prior||asset.kind==='manual'||asset.kind==='adopted'||
+        asset.kind==='qualified'&&list.inheritance?.barReview?.keys.includes(item.key))link.action='reuse';
      }catch(cause){
       if(review.changes)throw error(item.id+' 素材待核对，'+cause.message);
       item.conflict=true;

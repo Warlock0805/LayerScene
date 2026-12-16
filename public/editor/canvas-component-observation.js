@@ -365,7 +365,18 @@ function canvasListConfirmation(get,api,address){
   const limits=Object.fromEntries(rows.map(row=>[row.id,stop.value==='stop-on-first-failure'?1:row.outputType==='单图'?4:6]));
   const summary=production?productionScope(rows,limits,limit.value||'待填写',stop.value):
    `${rows.map(row=>`${row.id} ${row.name}（${row.outputType}）`).join('、')||'清单无独立制作项'} · ${reviewIntents[action]} · 新增生图 0 次`;
-  const scopeText=`选定 ${rows.length} 项 · ${summary}`;
+  let scopeText=`选定 ${rows.length} 项 · ${summary}`;
+  if(production&&list.inheritance){
+   const groups={generate:[],reuse:[],missing:[],review:[]};
+   for(const row of list.rows){
+    if(current.completed.has(row.id))continue;
+    const item=list.inheritance.items.find(member=>member.key===row.englishName);
+    const group=!item||needsRecognition(item)?'review':item.action==='layout'?'reuse':item.action;
+    (groups[group]??groups.review).push(row.id+' '+row.name);
+   }
+   for(const [key,label] of [['generate','需制作'],['reuse','已复用'],['missing','缺素材'],['review','待确认']])
+    scopeText+=' · '+label+' '+(groups[key].join('、')||'无');
+  }
   if(scope.textContent!==scopeText){scope.textContent=scopeText;scope.scrollTop=0;}
   submit.textContent=action==='list-only'?'确认并交付清单':production&&list.inheritance?'确认制作范围和额度':'冻结制作范围';
   const supportsProduction=row=>['透明PNG','单图'].includes(row.outputType)&&list.observations.some(value=>value.componentId===row.id);
@@ -403,8 +414,8 @@ function canvasListConfirmation(get,api,address){
   if(!onSave)find('reuse-versions').hidden=true;
   const params={...target,sourceVersionId:source.id,componentRevision:list.id};
   const id=new URLSearchParams(params).toString();
-  if(current?.id!==id){
-   current={id,list,selected:new Set(list.rows.filter(row=>!list.inheritance||list.inheritance.items.some(item=>item.key===row.englishName&&item.action==='generate')).map(row=>row.id)),
+  if(current?.id!==id||current.list.inheritance?.items.some((item,index)=>item.recognitionId!==list.inheritance?.items[index]?.recognitionId)){
+   current={id,list,selected:new Set(list.rows.filter(row=>!list.inheritance||list.inheritance.items.some(item=>item.key===row.englishName&&item.action==='generate'&&item.recognitionId)).map(row=>row.id)),
     choices:null,working:false,completed:new Set(),failed:new Set()};
    intent.value='list-only';limit.value='1';stop.value='stop-on-first-failure';
   }
@@ -853,7 +864,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
     get('canvas-observation-body').scrollTop=0;
    }
    else if(input.operation==='recognize'){
-    status.textContent='已应用识别结果并保存新修订，可撤销。';
+    status.textContent=current.id===list?.id?'识别与当前清单一致，已记录核对结果。':'已应用识别结果并保存新修订，可撤销。';
     get('canvas-observation-body').scrollTop=0;
    }
    else if(input.operation==='resolve')status.textContent='已保存组件处理方式。';
@@ -1084,13 +1095,9 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    .finally(()=>{if(productionReading===read)productionReading=null;});
   productionReading=read;return read;
  }
- let canSubmitAnalysis=false;
+ let refreshAnalysisSubmit=()=>{};
  const analysisChoices=bindSubscriptionAnalysisChoices({modelSelect:get('canvas-observation-analysis-model'),
-  effortSelect:get('canvas-observation-analysis-effort'),onChange:()=>{
-   const selection=analysisChoices.selection();
-   if(canSubmitAnalysis&&analysis.open&&selection.accountId&&selection.model&&!get('canvas-observation-analysis-settings').hidden)
-    get('canvas-observation-analysis-submit').disabled=false;
-  }});
+  effortSelect:get('canvas-observation-analysis-effort'),onChange:()=>refreshAnalysisSubmit()});
  function renderRecognition(source,list,conversion){
   const find=name=>get('canvas-observation-'+name);
   const changed=find('recognize'),feedback=find('recognition-status'),task=source?.recognition;
@@ -1104,8 +1111,8 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   if(!ready)return;
   const label=incremental?'重新识别变化组件':'组件分析';
   button.disabled=busy;
-  button.textContent=(busy?'正在识别…':result?'核对识别结果':label)+(incremental?'（'+changes.length+' 项）':'');
-  feedback.textContent=busy?'已提交订阅分析，完成后可在这里核对结果。':result?'识别完成。请核对位置、大小和拆分信息，应用后保存为新修订。':
+  button.textContent=(busy?'正在识别…':result?'核对识别结果':label)+(incremental?'（'+(task?.changes??changes).length+' 项）':'');
+  feedback.textContent=busy?'已提交订阅分析，完成后可在这里核对结果。':result?'识别完成。请核对位置、大小和拆分信息，应用后将变更保存为新修订。':
    task?'识别未完成。'+task.message+' 请重新识别。':'';
   button.onclick=()=>openAnalysis(result);
   async function openAnalysis(result){
@@ -1116,13 +1123,34 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    const again=find('analysis-again');
    again.hidden=!result;
    again.onclick=()=>openAnalysis(null);
-   canSubmitAnalysis=false;
-   const names=changes?.map(({id})=>id+' '+list.rows.find(row=>row.id===id).name).join('、');
+   let canSubmitAnalysis=false;
+   const selected=new Set((task?.changes??changes??[]).map(row=>row.id));
+   const selectedRows=()=>changes?.filter(row=>selected.has(row.id));
+   const labelFor=({id})=>id+' '+list.rows.find(row=>row.id===id).name;
+   refreshAnalysisSubmit=()=>{
+    const {accountId,model}=analysisChoices.selection();
+    if(active()&&!result)submit.disabled=!canSubmitAnalysis||!accountId||!model||incremental&&!selected.size;
+   };
    find('analysis-title').textContent=result?'核对识别结果':label;
    find('analysis-target').textContent=source.name+' · 图版 '+source.id.slice(0,8)+' · '+(list?'修订 '+list.version:'首次分析');
-   find('analysis-info').textContent=(incremental?'仅更新 '+names+'。其余组件保持原样。':'识别整张图版的组件和文字。')+
-    (result?'应用后可撤销。':'将当前图版发送到 ChatGPT，使用订阅分析用量，生图 0 次。');
+   function describeSelection(){
+    const names=selectedRows()?.map(labelFor).join('、');
+    find('analysis-info').textContent=(incremental?names?'仅更新 '+names+'。其余组件保持原样。':'请勾选要重新识别的组件。':'识别整张图版的组件和文字。')+
+     (result?'变更可撤销。':'将当前图版发送到 ChatGPT，使用订阅分析用量，生图 0 次。')+
+     (scope.excluded?.length?' 已排除 '+scope.excluded.map(row=>row.name??row.englishName).join('、')+'。':'');
+   }
+   describeSelection();
    preview.replaceChildren();
+   if(incremental&&!result)for(const row of changes){
+    const option=document.createElement('label'),box=document.createElement('input');
+    option.className='canvas-observation-member';
+    box.type='checkbox';box.id='canvas-observation-analysis-member-'+row.id;box.checked=selected.has(row.id);
+    box.onchange=()=>{
+     if(box.checked)selected.add(row.id);else selected.delete(row.id);
+     describeSelection();refreshAnalysisSubmit();
+    };
+    option.append(box,Object.assign(document.createElement('span'),{textContent:labelFor(row)}));preview.append(option);
+   }
    analyze.hidden=incremental||!!result;
    const plugin=find('analysis-plugin');
    plugin.hidden=analyze.hidden;
@@ -1133,7 +1161,6 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    find('analysis-range').hidden=!!result||incremental;
    layer.value=task?.target?.layer??list?.analysisTarget?.layer??'';
    exclude.value=(task?.target?.exclude??list?.analysisTarget?.exclude??[]).join('、');
-   if(scope.excluded?.length)find('analysis-info').textContent+=' 已排除 '+scope.excluded.map(row=>row.name??row.englishName).join('、')+'。';
    if(result){
     if(task.target)find('analysis-info').textContent+=' 范围 '+(task.target.layer||'整图')+'，排除 '+(task.target.exclude.join('、')||'无')+'。';
     if(task.workflow)find('analysis-target').textContent+=' · '+task.workflow.version+' · '+task.workflow.fingerprint.slice(0,12);
@@ -1164,13 +1191,13 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
     const {accountId,model,reasoningEffort}=analysisChoices.selection();
     try{
      const target=analysisRange();
-     const canvas=!incremental&&(target.layer||target.exclude.length)?{...scope,target}:scope;
+     const canvas=incremental?{...scope,changes:selectedRows()}:(target.layer||target.exclude.length)?{...scope,target}:scope;
      await api('/api/canvas/component-observation/recognize',{...projectPage(),canvas,operationId:crypto.randomUUID(),
       analysisAccountId:accountId,model,...(reasoningEffort?{reasoningEffort}:{})});
      if(active())cancelAnalysis();
      await reading;
      if(!root.hidden){shownRevision=null;await refresh();}
-    }catch(error){if(active()){notice.textContent=error.message;canSubmitAnalysis=true;submit.disabled=false;}}
+    }catch(error){if(active()){notice.textContent=error.message;canSubmitAnalysis=true;refreshAnalysisSubmit();}}
     finally{analysisChoices.setDisabled(false);}
    }
    submit.onclick=send;
@@ -1212,9 +1239,9 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
      const value=check?await api('/api/subscription/check',{}):await api('/api/subscription');
      if(!active())return;
      analysisChoices.setOptions(value.analysisOptions);
-     const {accountId,model}=analysisChoices.selection();
+     const {model}=analysisChoices.selection();
      canSubmitAnalysis=!!value.analysis?.ready;
-     submit.disabled=!canSubmitAnalysis||!accountId||!model;
+     refreshAnalysisSubmit();
      checkButton.hidden=canSubmitAnalysis||!['connected','expired'].includes(value.status);
      notice.textContent=value.status==='expired'?
       'LayerScene 的 ChatGPT 授权已过期。'+(check?'请在「更多 → ChatGPT 订阅」中重新授权所选账号。':'请先检查授权和模型。若仍过期，请在「更多 → ChatGPT 订阅」中重新授权所选账号。'):

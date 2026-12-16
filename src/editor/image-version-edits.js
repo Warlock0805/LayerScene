@@ -6,7 +6,7 @@ import {imageLimit,localPath,readSource,validId} from './canvas-sources.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {restyleId} from './canvas-restyle.js';
 import {imageVersionCanvas,imageVersionEditLocation} from './image-version-canvas.js';
-import {isImageVersionNodeDeleted} from './page-state.js';
+import {isImageVersionNodeDeleted,visualCanvasFit} from './page-state.js';
 import {assertRequestExecution} from './portable-project.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {fitsRegionSource,pngSize} from './png.js';
@@ -147,6 +147,7 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
    const designSize=dimensions(service.pageFor(project,pageId));
    const prior=records(project).find(item=>item.requestId===requestId);
    if(prior){
+    if(input.designSize&&!isDeepStrictEqual(input.designSize,prior.designSize))throw error('原请求的设计画幅已冻结。',409);
     freezeRegions(prior.input);
     if(Object.keys(approval).some(key=>!isDeepStrictEqual(approval[key],prior[key])))throw error('原请求的确认内容已冻结。',409);
     return describe(project,prior);
@@ -159,6 +160,7 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
    await storeVerifiedProjectFile(service,folder,'source.png',image.bytes);
    if(reference)await storeVerifiedProjectFile(service,folder,'reference.png',reference.bytes);
    const record={requestId,...approval,designSize,sourceName:image.name,input:{sha256,...dimensions(image)},
+    ...(mode==='whole'&&input.designSize?{confirmedDesignRatio:true}:{}),
     status:'queued',reason:null,attempts:[],createdAt:new Date().toISOString()};
    const visualDrafts=structuredClone(project.visualDrafts??pendingVisualDrafts());
    (visualDrafts.imageVersionEdits??=[]).push(record);
@@ -242,6 +244,10 @@ export function createImageVersionEdits(service,{readObservedImage,readLayered,r
     const review=evidence.reviewPath?await resultImage(evidence.reviewPath,folder,'reviewed.png'):null;
     attempt.result={raw:raw.image,review:review?.image??null};
     let failure=raw.image.decodeError??review?.image.decodeError;
+    if(!failure&&record.confirmedDesignRatio&&visualCanvasFit(record.designSize,(review??raw).image).mode==='contain'){
+     const {width,height}=record.designSize;
+     failure='整图与已确认的设计画幅 '+width+' × '+height+' 比例不符，请核对返回图。';
+    }
     if(!failure&&record.mode==='region'){
      if(!fitsRegionSource(record.input,raw.image))failure='原返回图片与底图尺寸不同，宽或高相差超过 2 像素。';
      else if(review&&!fitsRegionSource(record.input,review.image))failure='审核图片与底图尺寸不同，宽或高相差超过 2 像素。';

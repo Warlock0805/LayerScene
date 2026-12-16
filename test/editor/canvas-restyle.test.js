@@ -2,11 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,realpath,rm,utimes,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,realpath,rename,rm,utimes,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
@@ -15,9 +15,9 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const runFile=promisify(execFile);
 
-async function fixture(t){
+async function fixture(t,componentOptions){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-style-'))),materials=join(root,'素材');
- const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects')}));
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentOptions}));
  t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(root,{recursive:true,force:true});});
  await mkdir(materials);
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
@@ -306,6 +306,163 @@ test('已有制作成果按相同源图的业务状态选择对应图版，接�
  assert.equal((await get()).visualDrafts.pageSelections[other.pageId].candidateId,candidate.id);
  assert.equal(page.$('#canvas-skill-results').hidden,true);
  assert.equal(page.$('#page-list').children.find(row=>row.getAttribute('aria-current')==='true').dataset.pageId,other.pageId);
+});
+
+test('已有成果可查看换风格原参考、提示词、候选审核和晋级依据，返回复核不改变工程',async t=>{
+ const f=await fixture(t),w=await work(f),bytes=solidPng(33,21,88);
+ const call=await recordCandidate(w,bytes);
+ await recordFormal(w,call,bytes);
+ const {value:{projectId,pageId}}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ const {value:{registrationId,entries:[entry]}}=await f.call('/api/canvas/skill-results',{projectId,pageId,directory:f.materials});
+ const before=(await f.call('/api/projects/'+projectId)).value;
+ assert.deepEqual(entry.evidence?.map(file=>file.path),[w.style.path,w.item.prompt.path,call.snapshot.path,call.verification.path,w.item.verification.path]);
+ assert.deepEqual((await f.call(entry.evidence[0].url)).value,await readFile(w.style.path));
+ const address=new URL(f.origin);
+ address.search=new URLSearchParams({projectId,pageId,canvasSkillResults:registrationId});
+ const page=await openEditorPage({origin:address.href});t.after(()=>page.dispose());
+ const buttons=()=>page.$('#canvas-skill-results-items').querySelectorAll('button').map(node=>node.textContent);
+ await page.waitFor(()=>buttons().includes('查看晋级报告'),'历史审核记录');
+ for(const label of ['查看风格参考','查看提示词','查看候选图','查看候选审核','查看正式件'])assert.ok(buttons().includes(label));
+ await page.$('#canvas-skill-results-items').querySelectorAll('button').find(button=>button.textContent==='查看晋级报告').onclick();
+ await page.waitFor(()=>page.$('#canvas-file-preview-text').textContent.includes(call.verification.sha256),'候选审核摘要');
+ await page.click('#canvas-file-preview-close');
+ await page.click('#canvas-skill-results-refresh');
+ await page.click('#canvas-skill-results-close');
+ assert.deepEqual((await f.call('/api/projects/'+projectId)).value,before);
+});
+
+test('历史正式稿遇随附规则缺失或同名替换时保留文件并暂停采用，恢复后原位复核',async t=>{
+ const installation=await mkdtemp(join(tmpdir(),'ls-history-'));
+ t.after(()=>rm(installation,{recursive:true,force:true}));
+ for(const path of ['package.json','src/editor/component-runtime.js','src/editor/bundled-workflows.json','resources/style-workflow'])
+  await cp(path,join(installation,path),{recursive:true});
+ const {createWorkflowRuntime}=await import(pathToFileURL(join(installation,'src/editor/component-runtime.js')));
+ const runtime=createWorkflowRuntime(),f=await fixture(t,{runtime}),w=await work(f);
+ const {workflow}=await (await singlePlugin(f))({action:'workflow'});
+ const bytes=solidPng(33,21,88),call=await recordCandidate(w,bytes);
+ await recordFormal(w,call,bytes);
+ const {value:{projectId,pageId}}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ const {value:{registrationId,entries:[entry]}}=await f.call('/api/canvas/skill-results',{projectId,pageId,directory:f.materials});
+ const body={projectId,pageId,registrationId,entryId:entry.id};
+ const {value:{candidateId}}=await f.call('/api/canvas/skill-results/link',body);
+ const check=async()=> (await f.call('/api/canvas/skill-results?'+new URLSearchParams({projectId,registrationId}))).value.entries[0];
+ const adopt=()=>f.call('/api/canvas/restyle/adopt',{projectId,pageId,candidateId,expectedSelectionId:null});
+ const original=await readFile(w.manifestPath),before=(await f.call('/api/projects/'+projectId)).value;
+ const skill=join(installation,'resources/style-workflow',workflow.version,'SKILL.md');
+ await rename(skill,skill+'.original');
+ for(const issue of [/SKILL.md.*缺失.*恢复/,/SKILL.md.*摘要.*恢复/]){
+  const pending=await check();
+  assert.equal(pending.canLink,false);
+  assert.match(pending.reason,issue);
+  assert.equal(pending.files[0].status,'needs-review');
+  assert.deepEqual((await f.call(pending.files[0].url)).value,bytes);
+  assert.equal((await f.call('/api/canvas/skill-results/link',body)).status,409);
+  assert.equal((await adopt()).status,409);
+  await writeFile(skill,'同名规则');
+ }
+ await rename(skill+'.original',skill);
+ assert.equal((await check()).canLink,true);
+ assert.deepEqual((await f.call('/api/projects/'+projectId)).value,before);
+ assert.equal((await adopt()).status,200);
+ assert.deepEqual(await readFile(w.manifestPath),original);
+});
+
+test('恢复工程按原换风格请求的版本和指纹复核，不能用同名新版代替旧审核依据',async t=>{
+ const f=await fixture(t),w=await work(f),png=solidPng(33,21,88);
+ const {value:{projectId,pageId}}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ const {value:request}=await begin(f,w,{projectId,pageId});
+ await recordFormal(w,await recordCandidate(w,png),png);
+ const {value:{candidates:[candidate]}}=await f.call('/api/canvas/restyle/sync',{requestId:request.requestId});
+ const {value:archive}=await f.call('/api/projects/'+projectId+'/backup',{});
+ const file=archive.files.find(item=>item.path==='project.json'),saved=JSON.parse(Buffer.from(file.base64,'base64'));
+ const {workflow}=saved.visualDrafts.canvasRestyleRequests[0];
+ const register=id=>f.call('/api/canvas/skill-results',{projectId:id,pageId,directory:f.materials});
+ const {value:{entries:[original]}}=await register(projectId);
+ assert.equal(original.workflow?.fingerprint,request.workflow.fingerprint);
+ assert.equal(original.canLink,true);
+ workflow.version='change-ui-style-older';
+ workflow.fingerprint='1'.repeat(64);
+ const bytes=Buffer.from(JSON.stringify(saved));
+ Object.assign(file,{base64:bytes.toString('base64'),sha256:hash(bytes),size:bytes.length});
+ delete archive.digest;
+ archive.digest=hash(JSON.stringify(archive));
+ const {value:{project:copy}}=await f.call('/api/project-import',{archive});
+ const {value:{entries:[entry]}}=await register(copy.id);
+ assert.equal(entry.canLink,false);
+ assert.match(entry.reason,/change-ui-style-older.*恢复/);
+ assert.deepEqual((await f.call(entry.files[0].url)).value,png);
+ assert.equal((await f.call('/api/canvas/restyle/adopt',{projectId:copy.id,pageId,candidateId:candidate.id,expectedSelectionId:null})).status,409);
+ const after=(await f.call('/api/projects/'+copy.id)).value;
+ assert.deepEqual(after.visualDrafts,copy.visualDrafts);
+});
+
+test('换目录后从副本查看历史文件，缺少原位置的审核依据时只读待核对',async t=>{
+ const f=await fixture(t),w=await work(f),png=solidPng(33,21,88);
+ await recordFormal(w,await recordCandidate(w,png),png);
+ const {value:{projectId,pageId}}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ const directory=f.materials+'-copy';
+ await cp(f.materials,directory,{recursive:true});
+ const manifest=await readFile(w.manifestPath);
+ await writeFile(w.style.path,solidPng(13,11));
+ const {value:{registrationId,entries}}=await f.call('/api/canvas/skill-results',{projectId,pageId,directory});
+ const [entry]=entries;
+ assert.equal(entry.canLink,false);
+ assert.match(entry.reason,/原目录.*恢复|恢复.*原目录/);
+ assert.equal(entry.source.path,join(directory,'首页.png'));
+ const reference=entry.evidence.find(file=>file.kind==='reference');
+ assert.equal(reference.sha256,w.style.sha256);
+ assert.ok(entry.files.every(file=>file.available&&file.path.startsWith(directory)));
+ assert.equal(entries.length,1);
+ assert.deepEqual((await f.call(entry.files[0].url)).value,png);
+ assert.equal((await f.call('/api/canvas/skill-results/link',{projectId,pageId,registrationId,entryId:entry.id})).status,409);
+ assert.deepEqual(await readFile(join(directory,'ui-style-job.json')),manifest);
+});
+
+test('旧风格稿区分同名参考替换、原审核变更和恢复，保持历史登记的审核与采用',async t=>{
+ const {f,w,manifest,save,registration,projectId,pageId,linked}=await historicalRestyleFixture(t);
+ const check=async()=> (await f.call('/api/canvas/skill-results?'+new URLSearchParams({projectId,registrationId:registration.registrationId}))).value.entries[0];
+ const adopt=()=>f.call('/api/canvas/restyle/adopt',{projectId,pageId,candidateId:linked.candidateId,expectedSelectionId:null});
+ const original=await check();
+ assert.equal(original.workflow.original,false);
+ assert.equal(original.evidence.find(file=>file.kind==='promotion').path,manifest.items[0].verification.path);
+ const style=await readFile(w.style.path);
+ await writeFile(w.style.path,solidPng(16,12,66));
+ const changed=await check(),reference=changed.evidence.find(file=>file.kind==='reference');
+ assert.equal(changed.canLink,false);
+ assert.match(reference.reason,/摘要.*恢复/);
+ assert.deepEqual((await f.call(reference.url)).value,await readFile(w.style.path));
+ await writeFile(w.style.path,style);
+ const item=manifest.items[0],report=item.verification,review=await readFile(report.path);
+ item.verification=await w.artifact(report.path,JSON.stringify({...JSON.parse(review),note:'另一份审核'}));
+ await save();
+ assert.equal((await adopt()).status,409);
+ item.verification=await w.artifact(report.path,review);
+ await save();
+ assert.equal((await check()).canLink,true);
+ assert.equal((await adopt()).status,200);
+ const {value:archive}=await f.call('/api/projects/'+projectId+'/backup',{});
+ const {value:{project}}=await f.call('/api/project-import',{archive});
+ assert.equal(project.visualDrafts.pageSelections[pageId].candidateId,linked.candidateId);
+ assert.equal(project.visualDrafts.candidates.find(row=>row.id===linked.candidateId).skill.verification.sha256,report.sha256);
+});
+
+test('没有原制作版本的旧稿在登记后沿用初次兼容核对版本，重复登记仍保留缺项',async t=>{
+ const {f,archive,pageId,register,linked}=await historicalRestyleFixture(t);
+ const file=archive.files.find(item=>item.path==='project.json'),saved=JSON.parse(Buffer.from(file.base64,'base64'));
+ const {workflow}=saved.canvasSkillResults[0].snapshot.entries[0];
+ assert.equal(workflow.original,false);
+ workflow.version='change-ui-style-legacy';
+ const bytes=Buffer.from(JSON.stringify(saved));
+ Object.assign(file,{base64:bytes.toString('base64'),sha256:hash(bytes),size:bytes.length});
+ delete archive.digest;
+ archive.digest=hash(JSON.stringify(archive));
+ const {value:{project:{id}}}=await f.call('/api/project-import',{archive});
+ for(let attempt=0;attempt<2;attempt++){
+  const {value:{entries:[entry]}}=await register(id);
+  assert.equal(entry.canLink,false);
+  assert.match(entry.reason,/change-ui-style-legacy.*恢复/);
+ }
+ assert.equal((await f.call('/api/canvas/restyle/adopt',{projectId:id,pageId,candidateId:linked.candidateId,expectedSelectionId:null})).status,409);
 });
 
 test('历史正式视觉稿从原目录进入同一视觉采用入口，并在摘要变化后要求核对',async t=>{

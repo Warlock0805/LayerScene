@@ -41,6 +41,7 @@ function missingFile(file){
 function missingEntry(entry){
  return {...entry,canLink:false,reason:'原来源记录已缺失，请核对原素材目录。',
   source:missingFile(entry.source),list:missingFile(entry.list),originalList:missingFile(entry.originalList),record:missingFile(entry.record),
+  ...(entry.evidence?{evidence:entry.evidence.map(missingFile)}:{}),
   files:entry.files.map(missingFile),members:entry.members.map(member=>({...member,adoptable:false,status:'needs-review',files:member.files.map(missingFile)}))};
 }
 
@@ -93,11 +94,11 @@ export function createCanvasSkillResults(service,observation,componentProduction
    let contents=actual?known.get(actual):null;
    if(!contents&&actual){
     try{
-    const image=['source','formal','candidate','intermediate'].includes(kind);
+    const image=['source','reference','formal','candidate','intermediate'].includes(kind);
     if(image&&!imageName.test(actual))throw service.editError('图片须为 PNG、JPG/JPEG 或 WebP。');
     const raw=await bytes(actual,image?imageLimit:kind==='list'?textLimit:jsonLimit);
      const dimensions=image?await decodeImportImage(service,raw,extname(actual).slice(1).toLowerCase()):{};
-     contents={sha256:hash(raw),mime:dimensions.mime??(extname(actual)==='.md'?'text/plain; charset=utf-8':'application/json; charset=utf-8'),
+     contents={sha256:hash(raw),mime:dimensions.mime??'text/plain; charset=utf-8',
       ...(image?{width:dimensions.width,height:dimensions.height}:{})};
      known.set(actual,contents);
     }catch(error){asset.reason=[reason,error.message].filter(Boolean).join(' ');}
@@ -105,7 +106,7 @@ export function createCanvasSkillResults(service,observation,componentProduction
    if(!contents)return {...asset,status:'needs-review',reason:asset.reason??'文件超出指定素材目录。'};
    const matches=!expectedSha256||contents.sha256===expectedSha256;
    return {...asset,...contents,expectedSha256,available:true,status:matches?status:'needs-review',
-    reason:matches?reason:'文件摘要与原记录不符。',url:`${base}/file?${new URLSearchParams({projectId,registrationId,fileId:asset.id,sha256:contents.sha256})}`};
+    reason:matches?reason:'文件摘要与原记录不符，请从原备份恢复相符文件后再核对。',url:`${base}/file?${new URLSearchParams({projectId,registrationId,fileId:asset.id,sha256:contents.sha256})}`};
   }
   return {file,bytes,scoped,used};
  }
@@ -166,15 +167,31 @@ export function createCanvasSkillResults(service,observation,componentProduction
  }
 
  async function styleEntries(scope,recordPath,job){
-  const {file,scoped}=scope,entries=[];
+  const {scoped}=scope,entries=[];
+  const moved=isAbsolute(job.source_dir)&&!equalPath(scope.root,job.source_dir)&&!scoped(job.source_dir);
+  async function file(kind,ref,status,reason){
+   // 原清单中的绝对路径仅作定位依据。副本只供预览，晋级校验仍须在原目录进行。
+   if(moved&&typeof ref?.path==='string'&&isAbsolute(ref.path)&&!scoped(ref.path)&&/^[a-f0-9]{64}$/.test(ref.sha256??'')){
+    const path=scoped(join(dirname(recordPath),relative(job.source_dir,ref.path)));
+    if(path&&scope.inventory.includes(path))return scope.file(kind,{...ref,path},status,reason);
+   }
+   return scope.file(kind,ref,status,reason);
+  }
   for(const item of job.items.filter(item=>validRestyleStem(item?.stem))){
    const source=await file('source',item.source,'available'),files=[];
-   let reason;
+   const evidence=[await file('reference',job.style_ref,'available'),await file('prompt',item.prompt,'available')];
+   let reason,workflow=restyles.registeredWorkflow(scope.project,recordPath,item);
    const rawFormal=item.status==='accepted'?item.output:null;
    const formalPath=scoped(join(job.output_dir,`${item.stem}.png`));
    let formal=null;
-   if(rawFormal){
-    try{await restyles.verifyHistorical({recordPath,job,item,root:scope.root});formal=await file('formal',rawFormal,'qualified');}
+   if(rawFormal&&moved){
+    reason='清单记录的原目录不在本次范围内。请恢复原目录及审核文件，再核对原文件。';
+    formal=await file('formal',rawFormal,'needs-review',reason);
+   }else if(rawFormal){
+    try{
+     workflow=(await restyles.verifyHistorical({recordPath,job,item,root:scope.root,project:scope.project})).workflow;
+     formal=await file('formal',rawFormal,'qualified');
+    }
     catch(error){reason=error.message;formal=await file('formal',rawFormal,'needs-review',reason);}
    }else if(formalPath&&scope.inventory.includes(formalPath))formal=await file('formal',formalPath,'needs-review',unknownDelivery);
    if(formal)files.push(formal);
@@ -183,21 +200,28 @@ export function createCanvasSkillResults(service,observation,componentProduction
    for(const call of calls){
     const candidate=await file('candidate',call.result,'candidate',call.review?.note??call.resolution_note??null);
     if(candidate)files.push({...candidate,callId:call.id,recordPath});
+    for(const [kind,ref] of [['snapshot',call.snapshot],['review',call.verification]]){
+     const record=await file(kind,ref,'available');
+     if(record)evidence.push({...record,callId:call.id});
+    }
    }
+   evidence.push(await file('promotion',item.verification,'available'));
    const fallbackComponents=formalPath&&formalPath.replace(/\.png$/,'.components.json');
    const list=await file('list',item.components??(scope.inventory.includes(fallbackComponents)?fallbackComponents:null),'available');
    entries.push({id:restyleId(['style',recordPath,item.stem]),skill:'change-ui-style',title:item.stem,directory:dirname(recordPath),
+    workflow,requirementVersion:item.requirement_version,schemaVersion:job.schema_version,direction:job.decisions.style,evidence:evidence.filter(Boolean),
     source,list,canLink:source?.status==='available'&&formal?.status==='qualified',members:[],files:files.filter(Boolean),record:await file('record',recordPath,'available'),reason});
   }
   return entries;
  }
 
- async function scan(projectId,registration){
+ async function scan(project,registration){
+  const projectId=project.id;
   const {id:registrationId,directory}=registration;
   const scope=fileScope(projectId,registrationId,directory),entries=[];
   const {files,directories}=await inventory(service,directory);
   const sourceCopies=new Set();
-  Object.assign(scope,{root:directory,inventory:files,sourceCopies});
+  Object.assign(scope,{project,root:directory,inventory:files,sourceCopies});
   const componentDirs=new Set();
   for(const path of files.filter(path=>basename(path)==='two-stage-contract.json')){
    const output=dirname(path);
@@ -261,7 +285,7 @@ export function createCanvasSkillResults(service,observation,componentProduction
   const registration=registrations.find(item=>item.id===registrationId);
   if(!registration)throw service.editError('该工程没有登记这个素材目录。',404);
   let archive;
-  try{archive=retainMissing(await scan(projectId,registration),registration.snapshot);}
+  try{archive=retainMissing(await scan(project,registration),registration.snapshot);}
   catch(error){return {...registration.snapshot,entries:registration.snapshot.entries.map(missingEntry),reason:`原素材目录待核对：${error.message}`,unavailable:true};}
   if(preview==='1'){
    const matches=new Map();
@@ -290,7 +314,7 @@ export function createCanvasSkillResults(service,observation,componentProduction
   if(pageId)service.pageFor(project,pageId);
   directory=await sourceDirectory(service,directory);
   const id=restyleId(['history',projectId,process.platform==='win32'?directory.toLowerCase():directory]);
-  const scanned=await scan(projectId,{id,directory});
+  const scanned=await scan(project,{id,directory});
   return service.protectHistoryDuring(projectId,async()=>{
    if(!service.projects.has(projectId))await service.open(projectId,{onlyIfClosed:true});
    const current=service.current(projectId);
@@ -316,7 +340,7 @@ export function createCanvasSkillResults(service,observation,componentProduction
   const project=await projectFor(projectId),record=project.canvasSkillResults?.find(item=>item.id===registrationId);
   if(!record)throw service.editError('该工程没有登记这个素材目录。',404);
   const snapshot=await state({projectId,registrationId});
-  const asset=snapshot.entries.flatMap(entry=>[entry.source,entry.list,entry.originalList,entry.record,...entry.files,...entry.members.flatMap(member=>member.files)])
+  const asset=snapshot.entries.flatMap(entry=>[entry.source,entry.list,entry.originalList,entry.record,...entry.files,...(entry.evidence??[]),...entry.members.flatMap(member=>member.files)])
    .find(asset=>asset?.id===fileId&&asset.available);
   if(!asset||snapshot.unavailable)throw service.editError('原文件当前不可用，请核对原素材目录。',404);
   if(sha256!==asset.sha256)throw service.editError('文件摘要与已查看的记录不符，请刷新核对。',409);
@@ -327,7 +351,8 @@ export function createCanvasSkillResults(service,observation,componentProduction
  async function link({projectId,pageId,registrationId,entryId,sourceVersionId,previewDigest}){
   const preview=previewDigest===undefined?undefined:'1';
   const archive=await state({projectId,registrationId,preview}),entry=archive.entries?.find(item=>item.id===entryId);
-  if(archive.unavailable||!entry?.canLink)throw service.editError('原源图、清单或制作证据待核对，当前无法打开组件观察。',409);
+  if(archive.unavailable||!entry?.canLink)throw service.editError(entry?.skill==='change-ui-style'?
+   entry.reason??'请恢复原图和正式稿的审核依据后核对。':'原源图、清单或制作证据待核对，当前无法打开组件观察。',409);
   if(preview){
    const matches=entry.targets.length?entry.targets.some(target=>target.pageId===pageId&&target.sourceVersionId===sourceVersionId):!pageId&&!sourceVersionId;
    if(!matches||previewDigest!==entry.previewDigest)throw service.editError('原成果或对应图版已变化，请重新核对原文件。',409);

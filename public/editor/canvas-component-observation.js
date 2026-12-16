@@ -1139,7 +1139,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
     notice.textContent='正在提交识别…';
     const {accountId,model,reasoningEffort}=analysisChoices.selection();
     try{
-     const target={layer:layer.value.trim(),exclude:[...new Set(exclude.value.split(/[、，,]/).map(key=>key.trim()).filter(Boolean))]};
+     const target=analysisRange();
      const canvas=!incremental&&(target.layer||target.exclude.length)?{...scope,target}:scope;
      await api('/api/canvas/component-observation/recognize',{...projectPage(),canvas,operationId:crypto.randomUUID(),
       analysisAccountId:accountId,model,...(reasoningEffort?{reasoningEffort}:{})});
@@ -1209,6 +1209,10 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    await Promise.all([readSubscription(false),checkObservation()]);
   };
  }
+ function analysisRange(){
+  const layer=get('canvas-observation-analysis-layer'),exclude=get('canvas-observation-analysis-exclude');
+  return {layer:layer.value.trim(),exclude:[...new Set(exclude.value.split(/[、，,]/).map(key=>key.trim()).filter(Boolean))]};
+ }
  function renderReview(){
   const source=getSource(),list=getList(source),selected=query().get('componentId');
   const designSize=state.designSize??source,conversion=source&&{...sourceToCanvas(designSize,source),source,canvas:designSize};
@@ -1244,10 +1248,12 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
 
   analyze.textContent='复制组件分析指令';
   analyze.onclick=()=>{
+   const range=analysisRange();
+   const scope=range.layer||range.exclude.length?'prepare 时传 analysisTarget '+JSON.stringify(range)+'。':'';
    cancelAnalysis();
    copyStatus.textContent='请将指令提交到聊天，收到清单后可在这里核对。';
    setAddress({componentSource:source.id,componentRevision:list?.id,componentId:query().get('componentId')});
-   return copyText(copyStatus,`@叠境 识别此图版的组件，并将清单登记到本工程页。先核对当前聊天实际提供的 layerscene_component_observation 及 repeatBoxes、fillBounds、style.stroke 和 style.shadow，缺少所需字段时保留观察依据并提示更新插件。工程画布 ${address.href}`,analyze);
+   return copyText(copyStatus,`@叠境 识别此图版的组件，并将清单登记到本工程页。${scope}先核对当前聊天实际提供的 layerscene_component_observation 及请求摘要、外观、范围、层序、实例、进度和文字样式参数，缺少所需字段时保留观察依据并提示更新插件。工程画布 ${address.href}`,analyze);
   };
   if(!source)status.textContent=sources.length?'请选择用于组件分析的图片版本。':'当前界面暂无可观察图片。';
   else if(source.removed)status.textContent=list?`图版已删除 · 只读查看历史清单第 ${list.version} 版和制作记录`:'图版已删除 · 当前没有登记的组件清单';

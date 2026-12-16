@@ -8,8 +8,17 @@
 
 [工作流内置与组件识别统一规格](../spec.md) · 用户故事 1、2、3、4、5、7、8
 
-- [ ] 在个人 Skill 目录为空和存在冲突版本的两套隔离环境中打开同一工程，组件工作流均指向相同的随附版本和指纹。移动安装目录后仍可核对。
+- [x] 在个人 Skill 目录为空和存在冲突版本的两套隔离环境中打开同一工程，组件工作流均指向相同的随附版本和指纹。移动安装目录后仍可核对。
 - [ ] 逐项显示工作流、规则完整性、解释器、图片依赖及可核实的宿主能力。无法核实的项目显示待核对，用户可从原操作查看具体原因。
 - [ ] 缺文件、文件摘要变化和解释器不可用分别给出受影响的操作和处理入口。用户能取消、修复后重查并返回原界面，重查不派发任务。
-- [ ] 在副本中断开宿主或破坏一项随附资源，核对其他可用操作、工程重开和保存。已有素材与原请求保持可读。
-- [ ] 核对随附资源的来源、必要文件和引用清单。分发内容排除个人配置、凭据、会话、用户工程、素材及账本。检查过程不写个人 Skill 目录，不启动独立 Codex 沙箱。
+- [x] 在副本中断开宿主或破坏一项随附资源，核对其他可用操作、工程重开和保存。已有素材与原请求保持可读。
+- [x] 核对随附资源的来源、必要文件和引用清单。分发内容排除个人配置、凭据、会话、用户工程、素材及账本。检查过程不写个人 Skill 目录，不启动独立 Codex 沙箱。
+
+## Comments
+
+### 2026-12-16 · 随附清单与隔离验收
+
+- 以集成基线 `4488ff4e` 为准，画布组件沿用 `black-white-pair-ui-assets-2026-12-16-optimized`，七个组件版本及原清单保留。换风格来自 `change-ui-style` 的入口、5 份参考文档和 8 个脚本，含状态管理、校验、自检依赖和规则明确引用的兼容脚本。总指纹为 `55ceaa4d9e11fca38b6db0fd15879ae841051854c928701e93fc5145f20c7656`。插件规则来自仓库 `plugins/layerscene/skills/open-canvas/SKILL.md`，以 Git 文本 LF 核对。逐文件清单见 [bundled-workflows.json](../../../src/editor/bundled-workflows.json)，发布指纹及来源见 [component-runtime.js](../../../src/editor/component-runtime.js)。
+- Node.js 24.22.2 执行 `node --test test/editor/bundled-workflows.test.js test/editor/runtime-settings.test.js test/editor/component-runtime.test.js test/editor/scoped-artifacts.test.js`，38 项通过。隔离安装、空目录和同名冲突目录下迁移后重开同一工程，版本和指纹一致。破坏换风格规则后仍可保存，重开可读同一导入批次与原图页面。另核对原请求交接、解释器缺失、资源缺失、摘要不符、伪造清单、恢复重查、原面板返回及键盘焦点。
+- 在禁写 Python 字节码的环境执行 `python -X utf8 -B resources/style-workflow/change-ui-style-2026-12-16/scripts/adversarial_self_test.py`，52 项隔离校验通过。分发范围按清单核对，独立自动化仅使用临时端口和工程副本。
+- 设置界面使用工程页自动化及真实 HTTP，插件字段使用受控工具清单。统一编辑器与实际安装插件的联调结果待实机核对。

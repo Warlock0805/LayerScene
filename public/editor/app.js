@@ -723,7 +723,7 @@ const subscriptionSettings=initSubscriptionSettings({root:$('#subscription-setti
 $('#subscription-settings-button').onclick=()=>subscriptionSettings.open();
 const clientSettings=initClientSettings({root:$('#client-settings'),api:rawApi});
 $('#client-settings-button').onclick=()=>clientSettings.open();
-const runtimeSettings=initRuntimeSettings({root:$('#runtime-settings'),api:rawApi,onBack:()=>$('#runtime-settings-button').focus()});
+const runtimeSettings=initRuntimeSettings({getProjectId:()=>project?.id,root:$('#runtime-settings'),api:rawApi,onBack:()=>$('#runtime-settings-button').focus()});
 const openRuntimeSettings=()=>runtimeSettings.open();
 $('#runtime-settings-button').onclick=openRuntimeSettings;
 for(const button of $('#history-actions').querySelectorAll('button'))button.disabled=true;

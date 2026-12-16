@@ -525,6 +525,7 @@
           <label>图片版本<select id="canvas-observation-source"></select></label>
           <label>清单修订<select id="canvas-observation-revision"></select></label>
           <button id="canvas-observation-start-analysis" type="button" aria-haspopup="dialog" hidden>组件分析</button>
+          <button id="canvas-observation-bars" type="button" aria-haspopup="dialog" hidden>复核旧进度条</button>
           <button id="canvas-observation-reuse" type="button" aria-controls="project-canvas-reuse" aria-expanded="false" hidden>复用确认</button>
         </div>
         <p id="canvas-observation-status" role="status"></p>
@@ -546,6 +547,19 @@
           <div id="canvas-observation-copy-fallback"></div>
         </details>
         <p id="canvas-observation-recognition-status" role="status" hidden></p>
+        <dialog id="bar-dialog" aria-labelledby="bar-heading">
+          <h3 id="bar-heading">复核旧进度条</h3>
+          <p>勾选填充，核对底槽两端、亮段与外观。坐标依次填写原图左、上、右、下，右下边界不计入。保存为新修订，生图 0 次。重制另行确认。</p>
+          <div id="bar-items"></div>
+          <footer>
+            <p role="status" id="bar-status"></p>
+            <div class="canvas-observation-controls">
+              <button type="button" id="bar-cancel">取消并返回组件观察</button>
+              <button type="button" id="bar-analyze">组件分析 · 仅识别勾选项</button>
+              <button type="button" id="bar-save" class="primary">确认并保存新修订</button>
+            </div>
+          </footer>
+        </dialog>
         <dialog id="canvas-observation-analysis" aria-labelledby="canvas-observation-analysis-title">
           <h3 id="canvas-observation-analysis-title">确认组件分析</h3>
           <p id="canvas-observation-analysis-target" class="canvas-observation-path"></p>

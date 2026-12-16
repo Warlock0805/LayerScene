@@ -1987,7 +1987,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(url.pathname==='/api/canvas/skill-results/link'&&req.method==='POST')return send(200,await canvasSkillResults.link(body));
       if(url.pathname==='/api/canvas/materials-directory'&&req.method==='POST')return send(200,await rememberCanvasMaterialsDirectory(service,body));
       if(url.pathname==='/api/canvas/preview'&&req.method==='POST')return send(200,await canvasFilePreviews.create(body));
-      const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview|save-position|change-order|revise-boundaries|change-members|confirm|download|reuse-choices|recognize)$/);
+      const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview|save-position|change-order|revise-boundaries|change-members|confirm|download|reuse-choices|review-bars|recognize)$/);
       const componentBatches=url.pathname.match(/^\/api\/canvas\/component-batches\/(state|prepare|start|sync)$/);
       if(componentBatches&&req.method==='GET'&&componentBatches[1]==='state')
         return send(200,await canvasComponentBatches.state(Object.fromEntries(url.searchParams)));
@@ -2021,6 +2021,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
           return send(200,bytes,'text/markdown; charset=utf-8');
         }
         if(req.method==='GET'&&action==='reuse-choices')return send(200,await projectCanvasReuse.choices(input));
+        if(req.method==='POST'&&action==='review-bars')return send(200,await inheritance.reviewBars(body));
         if(req.method==='POST'&&action==='change-order')return send(200,await canvasComponents.changeOrder(body));
         if(req.method==='POST'&&action==='save-position')return send(200,await canvasComponents.savePosition(body));
         if(req.method==='POST'&&action==='recognize'){

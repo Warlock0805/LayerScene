@@ -134,10 +134,14 @@ export function createComponentInheritance(service,observations,production,resto
    const prior=options.manual?item:initialBox,observed=pos(basis,row.id);
    const box=oldMap.toDesign(prior?.referenceBBox),targetBox=options.list?mapBox(prior?.referenceBBox,canvas,source,target.source):observed?.referenceBBox;
    const uid=origin?.uid??stableId('component',pageId,source.id,history.findLast(l=>!l.rows.some(r=>r.englishName===key))?.id??first.id,key);
-   const matches=imageLayers.filter(l=>byKey(l)===key);
+   const matches=imageLayers.filter(l=>byKey(l)===key&&!l.restorationMember?.instance);
    const legacy=matches.length?[]:imageLayers.filter(l=>!byKey(l)&&l.name===row.name);
    const layer=matches.length===1?matches[0]:legacy.length===1?legacy[0]:null;
-   if(layer)attachments.set(layer.id,key);
+   if(layer){
+    attachments.set(layer.id,key);
+    for(const extra of imageLayers)if(byKey(extra)===key&&extra.restorationMember?.instance&&extra.versionId===layer.versionId)
+     attachments.set(extra.id,key);
+   }
    const ambiguous=matches.length>1||legacy.length>0||!old||!prior||!!layer&&(
     !layoutChoice.parents.includes(source.id)||!!layer.inheritedComponent?.uid&&!!origin&&layer.inheritedComponent.uid!==origin.uid);
    const manual=!initial||!isDeepStrictEqual({...initial,id:undefined},{...old,id:undefined})||
@@ -218,6 +222,14 @@ export function createComponentInheritance(service,observations,production,resto
    const old=row&&pos(basis,row.id),referenceBBox=(action==='layout'||action==='missing'&&item.adjusted)?item.adjusted:item.targetBox;
    if(referenceBBox){
     const value={...old,referenceBBox,componentId:id,sourceReferenceId:node.id,sourceSha256:target.source.sha256};
+    if(options.list){
+     const map=box=>mapBox(box,canvas,source,target.source);
+     if(old?.repeatBoxes)value.repeatBoxes=old.repeatBoxes.map(map).filter(Boolean);
+     if(old?.fillBounds){
+      const full=map(old.fillBounds);
+      if(full)value.fillBounds=full.map((v,i)=>i<2?Math.min(v,referenceBBox[i]):Math.max(v,referenceBBox[i]));
+     }
+    }
     if(old?.status==='observed')observationsOut.push(value);
     else annotations.push({...value,status:'pending',includes:old?.includes??'',excludes:old?.excludes??''});
    }

@@ -6,16 +6,18 @@ import {selectedProjectLayout,storeVerifiedProjectFile} from './project-batch-at
 import {restorationTextLayer,stableId} from './batch-workbench-layout.js';
 import {removeDegenerateGroups} from '../../public/editor/layer-organization.js';
 import {layersOnCanvas,observedPlacement,sourceToCanvas} from './canvas-assembly.js';
-import {componentPng,pngSize} from './png.js';
+import {componentPng,pngSize,samplePng} from './png.js';
+import {decodeImportImage} from './import-image-decode.js';
+import {componentPlacements,sourceTextStyle} from './restoration-details.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {isImageVersionNodeDeleted} from './page-state.js';
 import {writeLayeredImageVersionSnapshot} from './image-version-layered.js';
 import {describePageLayout} from './page-export.js';
+import {overlaps,suggestOrder} from './restoration-order.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const pngDigest=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
 const base='/api/canvas/component-restoration';
-const overlaps=([al,at,ar,ab],[bl,bt,br,bb])=>al<br&&bl<ar&&at<bb&&bt<ab;
 
 function stackingIssues(selected,texts){
  const layers=[...selected.map(({row,referenceBBox,z})=>({name:row.name,componentId:row.id,referenceBBox,z})),
@@ -172,13 +174,13 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     missing.push({componentId:row.id,name:row.name,reason:'继承差异待确认。'});continue;
    }
    const asset=local??direct??carried;
-   const {referenceBBox,z}=list.observations.find(observation=>observation.componentId===row.id)??{};
+   const {referenceBBox,z,repeatBoxes,fillBounds}=list.observations.find(observation=>observation.componentId===row.id)??{};
    if(!asset){
     missing.push({componentId:row.id,name:row.name,reason:member.reason??(member.status==='reviewed'?
      '原审核 PNG 可用，请先在此界面确认复用范围。':'等待必要组件通过原审核。')});
     continue;
    }
-   selected.push({row,referenceBBox,z,sha256:asset.sha256,artifactId:local?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
+   selected.push({row,referenceBBox,z,repeatBoxes,fillBounds,sha256:asset.sha256,artifactId:local?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
   }
   const saved=missing.length||list.inheritance?null:savedLayout(inspected,selected);
   if(!saved){
@@ -194,10 +196,15 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const old=sourceTexts[index],matches=old?.content===item.content&&old.classification===item.classification;
    return matches?{...old,...item}:item;
   }):sourceTexts;
-  if(!saved&&!template)missing.push(...stackingIssues(selected,texts));
+  let orderChanges=[];
+  if(!saved&&!template){
+   missing.push(...stackingIssues(selected,texts));
+   orderChanges=suggestOrder(selected,texts,source);
+  }
   if(template){
    const unplaced=selected.filter(s=>!s.inherited?.layerId);
    missing.push(...stackingIssues(unplaced,[]));
+   orderChanges=suggestOrder(unplaced,[],source);
   }
   const issues=[...missing];
   if(!saved){
@@ -217,10 +224,11 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const sameBytes=new Set(selected.map(item=>item.sha256)).size<selected.length;
   const versionId=missing.length?null:stableId('component-restoration',target,source.sha256,list.listSha256,design,
    selected.map(({row,referenceBBox,artifactId,sha256,z})=>[row.id,referenceBBox,artifactId,sha256,...(z===undefined||saved?[]:[z])]),
-   texts,saved?.version.fingerprint,...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]));
+   texts,saved?.version.fingerprint,...(saved?[]:['instance-layout-v2',selected.map(item=>[item.repeatBoxes,item.fillBounds])]),...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]));
   const versions=Object.values(choices.restorations??{}).filter(version=>version.sourceVersionId===target.sourceVersionId&&
    version.revisionId===target.componentRevision).map(version=>({...version,current:choices.current===layoutKey(version.id)}));
   return {project,page,choices,design,selected,source,list,saved,template,texts,restoration:{versionId,
+   available:selected.length,total:list.rows.length,blockingCount:missing.length,orderChanges,
    status:versionId?(versions.some(version=>version.id===versionId)?'generated':'ready'):'missing',issues,versions,
    canReturnToOriginal:choices.current!=='manual'&&!!choices.parked.manual}};
  }
@@ -277,13 +285,22 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    return result;
   }
   const components=[],versions=[],assets=[],ordered=[],checked=new Map();
+  let rgba;
+  if(!plan.template&&(texts.length||selected.some(item=>/加号|红点|角标|badge|plus/i.test(item.row.name+' '+item.row.englishName)))){
+   const {bytes,mime}=await observations.image(target);
+   const png=mime==='image/png'?bytes:(await decodeImportImage(service,bytes,mime.split('/').at(-1))).png;
+   rgba=samplePng(png,source.width,source.height);
+  }
+  const placements=componentPlacements(selected,source,rgba);
+  if(selected.length+texts.length+[...placements.values()].reduce((n,item)=>n+item.boxes.length,0)>2000)
+   throw error('共用实例超出分层上限，请核对重复位置。');
   const conversion=sourceToCanvas(design,source),directory=join(service.directory(project.id),'assets');
   for(const {row,referenceBBox,sha256,artifactId,requestId,local,carried,inherited,index,z} of selected){
    const delivery=local||carried?null:await production.delivery({...target,revisionId:target.componentRevision,requestId,artifactId},checked);
    const original=carried?await layeredImageVersions.asset(target.projectId,sha256):local?await assetBytes(target,sha256):await delivery.readBytes();
    if(sha(original)!==sha256)throw error(`${row.id} 原审核 PNG 的摘要已变化。`);
    const {bytes,width,height,sha256:assetSha256}=carried&&['manual','saved'].includes(carried.kind)?
-    {bytes:original,sha256,...pngSize(original)}:componentPng(original,sha256);
+    {bytes:original,sha256,...pngSize(original)}:componentPng(original,sha256,row);
    const componentId=stableId(project.id,'canvas-component',target.pageId,source.id,row.englishName);
    const id=stableId(componentId,target.componentRevision,artifactId,sha256,...(assetSha256===sha256?[]:[assetSha256]));
    const existing=project.versions.find(value=>value.id===id);
@@ -297,15 +314,28 @@ export function createProjectComponentRestoration(service,observations,reuse,com
      originalFile:`assets/${id}.png`,...(carried?{inheritedAsset:carried}:{canvasDelivery:{...(local??delivery.source),row,sha256,pageId:target.pageId,
       sourceVersionId:source.id,revisionId:target.componentRevision}})});
    }
-   ordered.push({z,layer:{id:stableId(versionId,'image',row.id),type:'image',name:row.name,versionId:id,componentId,
-    ...(referenceBBox?observedPlacement(referenceBBox,conversion,{integerSize:true,source,canvas:design}):{}),
+   const {boxes=[],full}=placements.get(row.id)??{};
+   const place=box=>observedPlacement(box,conversion,{integerSize:true,source,canvas:design});
+   const layer={id:stableId(versionId,'image',row.id),type:'image',name:row.name,versionId:id,componentId,
+    ...(referenceBBox?place(full??referenceBBox):{}),
     ...(inherited?{inheritedComponent:{uid:inherited.uid,asset:carried??null}}:{}),canvasPlacement:{sourceVersionId:source.id,referenceBBox},
-    restorationMember:{id:row.id,key:row.englishName},restorationRank:index}});
+    restorationMember:{id:row.id,key:row.englishName},restorationRank:index};
+   if(full){
+    const visible=place(referenceBBox);
+    const x=Math.max(0,Math.min(layer.width-1,visible.x-layer.x)),y=Math.max(0,Math.min(layer.height-1,visible.y-layer.y));
+    layer.clip={x,y,width:Math.min(layer.width-x,visible.width),height:Math.min(layer.height-y,visible.height)};
+   }
+   ordered.push({z,layer});
+   if(!plan.template)for(const [offset,box] of boxes.entries()){
+    ordered.push({z,layer:{...layer,...place(box),id:stableId(versionId,'instance',row.id,offset),
+     name:row.name+' · '+(offset+2),canvasPlacement:{sourceVersionId:source.id,referenceBBox:box},
+     restorationMember:{...layer.restorationMember,instance:offset+1}}});
+   }
   }
   if(plan.template)return inheritedLayout(plan,ordered,components,versions,assets,detached,versionId);
   for(const [index,text] of texts.entries()){
    if(!text.content||!text.referenceBBox)continue;
-   ordered.push({z:text.z,layer:restorationTextLayer(versionId,text,index,conversion)});
+   ordered.push({z:text.z,layer:restorationTextLayer(versionId,sourceTextStyle(text,source,rgba),index,conversion)});
   }
   ordered.sort((a,b)=>(a.z??Infinity)-(b.z??Infinity));
   return {layout:{...design,instances:ordered.map(item=>item.layer),groups:[],canvasSizeOverride:design},components,versions,assets};
@@ -314,7 +344,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
  async function inheritedLayout(plan,ordered,components,versions,assets,detached,versionId){
   const {template,design,project,source}=plan;
   const layers=layersOnCanvas(design,template,structuredClone(template.layers)),instances=[];
-  const fresh=new Map(ordered.map(entry=>[entry.layer.restorationMember.key,entry]));
+  const members=new Map(ordered.map(entry=>[entry.layer.restorationMember.key,entry])),fresh=new Map(members);
   for(const saved of layers){
    const {z,effectiveVisible,effectiveLocked,inheritedKey,...layer}=saved;
    if(layer.type==='text'){instances.push(layer);continue;}
@@ -332,10 +362,15 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     }
     instances.push({...layer,versionId:id,componentId});continue;
    }
-   const member=fresh.get(inheritedKey);
+   const member=members.get(inheritedKey);
    if(!member)continue;
    fresh.delete(inheritedKey);
    const updated=member.layer,metadata=plan.list.inheritance.items.find(item=>item.key===inheritedKey);
+   if(layer.restorationMember?.instance){
+    instances.push({...layer,versionId:updated.versionId,componentId:updated.componentId,
+     restorationMember:{...updated.restorationMember,instance:layer.restorationMember.instance},inheritedComponent:updated.inheritedComponent});
+    continue;
+   }
    const delta=[...(metadata?.adjustment??[0,0,0,0])];
    if(metadata?.referenceBBox&&updated.canvasPlacement.referenceBBox){
     const placed=box=>observedPlacement(box,sourceToCanvas(design,source),{integerSize:true,source,canvas:design});
@@ -358,6 +393,18 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    ...(plan.saved?{originalLayout:{batchId:plan.saved.batchId,itemId:plan.saved.itemId,id:plan.saved.version.id}}:{}),
    assets:plan.selected.map(({row,local,artifactId,requestId,sha256})=>({componentId:row.id,artifactId,requestId,sha256,
     ...(local?{batchId:local.batchId,listEntryId:local.listEntryId}:{})})),issues:plan.restoration.issues};
+ }
+
+ async function preview(input){
+  const target=scope(input),{versionId}=input;
+  const plan=await proposal(await inspect(target),input.layoutMode);
+  if(!validId(versionId)||plan.restoration.versionId!==versionId)
+   throw error(plan.restoration.issues.slice(0,plan.restoration.blockingCount)[0]?.reason??'还原依据已变化，请刷新后重新预览。');
+  if(input.nodeId!==undefined||input.imageVersionId!==undefined)
+   requireSource(imageVersionCanvas(plan.project,target.pageId),plan.page,nodeScope(input,target),plan.source);
+  const {layout,assets}=await makeLayout(target,plan,versionId,{detached:true});
+  return {versionId,layout:describePageLayout(plan.project,{id:target.pageId,name:plan.page.name,...layout},0),
+   assets:assets.map(({versionId,bytes})=>({versionId,png:bytes.toString('base64')}))};
  }
 
  async function generateNode(input){
@@ -442,5 +489,5 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   });
  }
 
- return {reconnect,image,state,generate,generateNode,select,inspect};
+ return {reconnect,image,state,preview,generate,generateNode,select,inspect};
 }

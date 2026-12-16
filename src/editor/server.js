@@ -1921,14 +1921,14 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/canvas/project-reuse'&&req.method==='GET')return send(200,await projectCanvasReuse.list(Object.fromEntries(url.searchParams)));
       const inheritAction=url.pathname.match(/^\/api\/canvas\/component-inheritance\/(choices|preview|apply)$/);
       if(inheritAction&&req.method==='POST')return send(200,await inheritance[inheritAction[1]](body));
-      const componentRestoration=url.pathname.match(/^\/api\/canvas\/component-restoration\/(state|image|generate|generate-node|select)$/);
+      const componentRestoration=url.pathname.match(/^\/api\/canvas\/component-restoration\/(state|image|preview|generate|generate-node|select)$/);
       if(componentRestoration){
         const [,action]=componentRestoration;
         const input=Object.fromEntries(url.searchParams);
         if(req.method==='GET'&&action==='image')return send(200,await projectComponentRestoration.image(input),'image/png');
         if(req.method==='GET'&&action==='state')return send(200,await projectComponentRestoration.state(input));
         if(req.method==='POST'&&action==='generate-node')return send(200,await projectComponentRestoration.generateNode(body));
-        if(req.method==='POST'&&['generate','select'].includes(action))return send(200,await projectComponentRestoration[action](body));
+        if(req.method==='POST'&&['generate','select','preview'].includes(action))return send(200,await projectComponentRestoration[action](body));
       }
       if(url.pathname==='/api/canvas/skill-results'){
         if(req.method==='POST')return send(200,await canvasSkillResults.register(body));
@@ -1941,7 +1941,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/canvas/skill-results/link'&&req.method==='POST')return send(200,await canvasSkillResults.link(body));
       if(url.pathname==='/api/canvas/materials-directory'&&req.method==='POST')return send(200,await rememberCanvasMaterialsDirectory(service,body));
       if(url.pathname==='/api/canvas/preview'&&req.method==='POST')return send(200,await canvasFilePreviews.create(body));
-      const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview|save-position|revise-boundaries|change-members|confirm|download|reuse-choices|recognize)$/);
+      const componentObservation=url.pathname.match(/^\/api\/canvas\/component-observation\/(state|prepare|publish|image|preview|save-position|change-order|revise-boundaries|change-members|confirm|download|reuse-choices|recognize)$/);
       const componentBatches=url.pathname.match(/^\/api\/canvas\/component-batches\/(state|prepare|start|sync)$/);
       if(componentBatches&&req.method==='GET'&&componentBatches[1]==='state')
         return send(200,await canvasComponentBatches.state(Object.fromEntries(url.searchParams)));
@@ -1975,6 +1975,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,bytes,'text/markdown; charset=utf-8');
         }
         if(req.method==='GET'&&action==='reuse-choices')return send(200,await projectCanvasReuse.choices(input));
+        if(req.method==='POST'&&action==='change-order')return send(200,await canvasComponents.changeOrder(body));
         if(req.method==='POST'&&action==='save-position')return send(200,await canvasComponents.savePosition(body));
         if(req.method==='POST'&&action==='recognize'){
           const {projectId,pageId,operationId,model,analysisAccountId,reasoningEffort,canvas}=body;

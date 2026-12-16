@@ -76,9 +76,14 @@ export function saveListObservation(service,entry,input){
 }
 
 export const validLayerOrder=value=>Number.isInteger(value)&&Math.abs(value)<=10000;
+const effectColor=v=>typeof v==='string'&&/^#[\da-f]{6}$/i.test(v);
+const effectNumber=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
 export function validObservedTextStyle(style){
  return !!style&&typeof style==='object'&&!Array.isArray(style)&&
-  Object.keys(style).every(key=>['appearance','fontFamily','fontSize','color','textAlign','fontWeight'].includes(key))&&
+  Object.keys(style).every(key=>['appearance','fontFamily','fontSize','color','textAlign','fontWeight','stroke','shadow'].includes(key))&&
+  (style.stroke==null||effectColor(style.stroke.color)&&effectNumber(style.stroke.width,0,20)&&Object.keys(style.stroke).length===2)&&
+  (style.shadow==null||effectColor(style.shadow.color)&&effectNumber(style.shadow.blur,0,100)&&
+   effectNumber(style.shadow.offsetX,-100,100)&&effectNumber(style.shadow.offsetY,-100,100)&&Object.keys(style.shadow).length===4)&&
   (style.appearance===undefined||usableText(style.appearance,300))&&
   (style.fontFamily===undefined||usableText(style.fontFamily,200))&&
   (style.fontSize===undefined||Number.isFinite(style.fontSize)&&style.fontSize>=1&&style.fontSize<=1000)&&

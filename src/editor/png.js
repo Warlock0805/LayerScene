@@ -72,14 +72,16 @@ export function designComponentPng(bytes,width,height,cover=false){
  if(png.length>pngLimit)throw new ProjectError('设计尺寸组件超过 25 MB，请缩小图层后再导出。');
  return png;
 }
-export function pngCoverage(bytes) { return inspectPng(bytes,'coverage'); }
-export function componentPng(bytes,originalSha256) {
- const cropped=inspectPng(bytes,'crop');
+// 光效本身可能由低透明度像素组成，保留它们的完整范围。
+const trimComponentNoise=row=>!!row&&!/(光晕|发光|光效|放射光|烟雾|阴影|glow|shadow)/i.test(row.name+' '+row.englishName);
+export function pngCoverage(bytes,row) { return inspectPng(bytes,'coverage',trimComponentNoise(row)); }
+export function componentPng(bytes,originalSha256,row) {
+ const cropped=inspectPng(bytes,'crop',trimComponentNoise(row));
  if(!cropped.alphaBounds)throw new ProjectError('组件 PNG 完全透明，请核对原审核素材。');
  const {png,width,height}=cropped;
  return {bytes:png,width,height,sha256:png===bytes&&originalSha256?originalSha256:createHash('sha256').update(png).digest('hex')};
 }
-function inspectPng(bytes,mode='size') {
+function inspectPng(bytes,mode='size',trimNoise=false) {
   const coverage=mode!=='size',crop=mode==='crop',raster=mode==='raster',retained=[];
   const invalid = () => { throw new ProjectError('素材无效：请选择完整、可解码的 PNG 图片'); };
   if (!Buffer.isBuffer(bytes) || bytes.length<45 || bytes.length>pngLimit || bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a') invalid();
@@ -125,7 +127,15 @@ function inspectPng(bytes,mode='size') {
     if(coverage){
       const format={width,height,depth,color,channels,transparency,raw,passes};
       if(raster)return {...format,palette,retained};
-      const alphaBounds=pngAlphaBounds(format);
+      let alphaBounds=pngAlphaBounds(format);
+      // 只对装配副本排除远离主体的极低透明度噪点。保留主体外沿和整张低透明度素材。
+      if(trimNoise&&alphaBounds&&Math.max(width,height)>=128){
+        const core=pngAlphaBounds(format,4);
+        if(core)alphaBounds=alphaBounds.map((v,i)=>{
+          const gap=Math.abs(core[i]-v),size=alphaBounds[2+i%2]-alphaBounds[i%2];
+          return gap>Math.max(8,size*.04)?core[i]+(i<2?-3:3):v;
+        });
+      }
       if(!crop)return {width,height,alphaBounds};
       if(!alphaBounds||alphaBounds[0]===0&&alphaBounds[1]===0&&alphaBounds[2]===width&&alphaBounds[3]===height)
         return {png:bytes,width,height,alphaBounds};

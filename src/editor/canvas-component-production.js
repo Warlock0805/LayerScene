@@ -283,6 +283,12 @@ export function createCanvasComponentProduction(service,observation,overrideDire
     if(automatic&&!automatic.active())return record;
     const release=await automatic?.beginMutation?.();
     try{
+     if(automatic&&current.authorityError){
+      // 已删除图版仅展示历史证据。离线错误交给扫描器重试，不覆盖原审核投影。
+      const {projectId,pageId,sourceVersionId}=record.target;
+      const project=await service.readCanvasProject(projectId);
+      if(isImageVersionNodeDeleted(service.pageFor(project,pageId),sourceVersionId))return current;
+     }
      if(automatic&&(!automatic.active()||!isDeepStrictEqual(await readRecord(name),record)))return record;
      await persist(name,current);
     }finally{release?.();}
@@ -317,11 +323,12 @@ export function createCanvasComponentProduction(service,observation,overrideDire
  async function image({requestId,artifactId,trim}){
   const name=await locate(requestId);
   const record=name&&await readRecord(name);
-  const artifact=record?.members.flatMap(member=>member.artifacts).find(item=>item.id===artifactId);
+  const member=record?.members.find(entry=>entry.artifacts.some(item=>item.id===artifactId));
+  const artifact=member?.artifacts.find(item=>item.id===artifactId);
   if(!artifact)throw service.editError('未找到原请求的 PNG 记录。',404);
   const bytes=await readSource(service,artifact.path,imageLimit,record.materialsRoot??record.outputDirectory);
   if(sha(bytes)!==artifact.sha256)throw unavailable('PNG 原字节已变化，请沿原制作记录核对。');
-  return trim==='1'&&artifact.kind==='qualified'?componentPng(bytes,artifact.sha256).bytes:bytes;
+  return trim==='1'&&artifact.kind==='qualified'?componentPng(bytes,artifact.sha256,member.row).bytes:bytes;
  }
  async function delivery({projectId,pageId,sourceVersionId,revisionId,requestId,artifactId},checked){
   if(!checked.has(requestId))checked.set(requestId,sync({requestId}));

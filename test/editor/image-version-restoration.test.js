@@ -349,7 +349,14 @@ test('图版从组件观察生成还原稿，编辑底板位置和普通文字�
  }
  await edge.call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
  await observe();
- await click('canvas-restoration-generate');
+ await click('restoration-preview');
+ await edge.wait(field('restoration-dialog')+'.open && '+field('restoration-image')+'.naturalWidth===80',400);
+ await click('restoration-compare');
+ assert.equal(await edge.evaluate(field('restoration-compare')+'.textContent'),'返回还原效果');
+ await click('restoration-back');
+ assert.ok(!(await f.ok(f.route)).nodes.some(node=>node.kind==='layered'));
+ await click('restoration-preview');
+ await click('restoration-confirm');
  await edge.wait(field('canvas-component-review')+'.hidden',400);
  const graph=await f.ok(f.route),child=graph.nodes.find(node=>node.kind==='layered');
  assert.equal(graph.adoptedNodeId,null);
@@ -378,6 +385,49 @@ test('图版从组件观察生成还原稿，编辑底板位置和普通文字�
  assert.equal(after.adoptedNodeId,null);
  assert.deepEqual(after.nodes.filter(node=>node.kind==='layered').map(node=>node.id),[child.id]);
  assert.notEqual(after.nodes.find(node=>node.id===child.id).versionId,child.versionId);
+});
+
+test('自动补全重叠层序可撤销重做，预览与正式稿一致且不改写已有文字层序',async t=>{
+ const f=await fixture(t),base='/api/canvas/component-restoration';
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ await qualifyRestorationComponent({ok:f.ok,...target,directory:f.root});
+ const node={...target,nodeId:f.source.id,imageVersionId:f.source.versionId};
+ const state=async()=>(await f.ok(base+'/state?'+new URLSearchParams(node))).restoration;
+ const original=await state();
+ const edit={...target,sourceSha256:sha(f.sourceBytes),listSha256:sha(list),observationVersion:0};
+ await f.ok(observation+'/save-position',{...edit,componentId:'C01',referenceBBox:[2,30,44,51],evidence:'手动调整的底板',z:null});
+ const pending=await state();
+ assert.equal(pending.blockingCount,1);
+ assert.deepEqual(pending.orderChanges,[{componentId:'C01',from:null,to:1}]);
+ await f.ok(base+'/preview',{...node,versionId:original.versionId},409);
+ await f.ok(observation+'/change-order',{...edit,changes:pending.orderChanges},409);
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ await page.waitFor(()=>!page.$('#restoration-analyze').disabled);
+ assert.equal(page.$('#canvas-restoration-generate').hidden,false);
+ assert.ok(page.$('#canvas-restoration-generate').disabled);
+ await page.click('#restoration-analyze');
+ const plan=await state();
+ assert.equal(plan.status,'ready');
+ await page.click('#canvas-observation-undo');
+ assert.deepEqual((await state()).orderChanges,pending.orderChanges);
+ await page.click('#canvas-observation-redo');
+ assert.equal((await state()).versionId,plan.versionId);
+ const before=await f.ok(f.projectPath);
+ const record=before.canvasComponentLists.find(item=>item.id===f.revisionId);
+ assert.equal(record.ordinaryTexts[0].z,2);
+ assert.deepEqual(record.observations[0].referenceBBox,[2,30,44,51]);
+ const input={...node,versionId:plan.versionId};
+ const preview=await f.ok(base+'/preview',input);
+ assert.deepEqual(await f.ok(f.projectPath),before);
+ assert.equal(preview.assets.length,1);
+ assert.deepEqual(preview.layout.layers.map(l=>l.type),['image','text']);
+ const saved=await f.ok(base+'/generate-node',{...input,revision:before.revision});
+ const child=(await f.ok(f.route)).nodes.find(n=>n.id===saved.nodeId);
+ const result=await f.ok(child.preview.layoutUrl);
+ const geometry=layout=>layout.layers.map(({id,name,x,y,width,height,rotation})=>({id,name,x,y,width,height,rotation}));
+ assert.deepEqual(geometry(result.layout),geometry(preview.layout));
 });
 
 test('明确生成分层还原后得到独立可编辑后继，原清单和采用布局可继续核对',async t=>{
@@ -837,8 +887,10 @@ test('订阅识别使用选中图版，拒绝越界结果，首次应用后可�
  const requests=[];
  const remote=analysisProvider(body=>{
   requests.push(body);
-  return {components:[requests.length===1?{...recognizedPanel,referenceBBox:[0,0,9999,10]}:recognizedPanel],
-   ordinaryTexts:[{content:'时间',classification:'variable',referenceBBox:[1,35,25,42]}]};
+  return {components:[requests.length===1?{...recognizedPanel,referenceBBox:[0,0,9999,10]}:
+    {...recognizedPanel,repeatBoxes:[[44,5,73,28]]}],
+   ordinaryTexts:[{content:'时间',classification:'variable',referenceBBox:[1,35,25,42],
+    style:{color:'#ecad66',stroke:{width:2,color:'#381101'},shadow:{color:'#120301',blur:1,offsetX:0,offsetY:1}}}]};
  });
  const f=await fixture(t,remote);
  await enableAnalysis(f,remote);
@@ -870,6 +922,8 @@ test('订阅识别使用选中图版，拒绝越界结果，首次应用后可�
  const latest=async()=>(await readAnalysis(f,target)).lists.at(-1);
  assert.equal((await latest()).rows[0].name,recognizedPanel.name);
  assert.equal((await latest()).ordinaryTexts[0].classification,'variable');
+ assert.deepEqual((await latest()).observations[0].repeatBoxes,[[44,5,73,28]]);
+ assert.equal((await latest()).ordinaryTexts[0].style.shadow.color,'#120301');
  await click('undo');
  assert.equal((await latest()).rows.length,0);
  await click('redo');

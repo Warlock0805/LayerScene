@@ -8,6 +8,17 @@ const validBox=(box,source)=>Array.isArray(box)&&box.length===4&&box.every(Numbe
 const text=value=>typeof value==='string'&&value.trim().length>0&&value.length<=10000;
 const observed=value=>value?.status==='observed'&&value.observationMethod==='actual-image-review'&&['includes','excludes','evidence'].every(key=>text(value[key]));
 
+export function validPlacementDetails({referenceBBox,repeatBoxes,fillBounds},source){
+ if(repeatBoxes!==undefined&&(!Array.isArray(repeatBoxes)||repeatBoxes.length>100||
+    !repeatBoxes.every(box=>validBox(box,source))||
+    new Set([referenceBBox,...repeatBoxes].map(box=>box.join(','))).size!==repeatBoxes.length+1))return false;
+ return fillBounds===undefined||validBox(fillBounds,source)&&!repeatBoxes?.length&&
+  referenceBBox.every((v,i)=>i<2?v>=fillBounds[i]:v<=fillBounds[i]);
+}
+export function placementDetails({repeatBoxes,fillBounds}={}){
+ return {...(repeatBoxes?{repeatBoxes}:{}),...(fillBounds?{fillBounds}:{})};
+}
+
 export function validateObservations(input,draft,source){
  if(input.observations===undefined||input.observations===null)return [];
  if(!Array.isArray(input.observations))throw new ProjectError('观察旁表须为独立列表');
@@ -21,8 +32,9 @@ export function validateObservations(input,draft,source){
   seen.add(value.componentId);
   if(value.sourceReferenceId!==source?.id||value.sourceSha256!==source?.sha256)throw new ProjectError('观察来源须匹配当前整体视觉依据及摘要');
   if(!validBox(value.referenceBBox,source))throw new ProjectError('观察框须使用源图范围内的原始像素坐标');
+  if(!validPlacementDetails(value,source))throw new ProjectError('共用实例或完整进度条的范围无效');
   if(!observed(value))return null;
-  return {componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],includes:value.includes,excludes:value.excludes,evidence:value.evidence,observationMethod:value.observationMethod,status:'observed',version:draft.version,pageId:draft.basis?.pageId,inputDigest:draft.basis?.inputDigest,row:rowValue(row),rowDigest:rowDigest(row)};
+  return {componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],...placementDetails(value),includes:value.includes,excludes:value.excludes,evidence:value.evidence,observationMethod:value.observationMethod,status:'observed',version:draft.version,pageId:draft.basis?.pageId,inputDigest:draft.basis?.inputDigest,row:rowValue(row),rowDigest:rowDigest(row)};
  }).filter(Boolean);
 }
 

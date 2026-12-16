@@ -20,6 +20,7 @@ export function layersOnCanvas(canvas,source,layers){
  for(const layer of copy){
   layer.x=offsetX+layer.x*scale;layer.y=offsetY+layer.y*scale;
   layer.width=Math.max(.01,layer.width*scale);layer.height=Math.max(.01,layer.height*scale);
+  if(layer.clip)for(const key of ['x','y','width','height'])layer.clip[key]*=scale;
   if(layer.type==='text'){
    const style=layer.style??=structuredClone(defaultImageVersionTextStyle);
    style.fontSize=Math.max(1,Math.min(1000,style.fontSize*scale));
@@ -65,7 +66,7 @@ export function createCanvasAssembly(service,observation,production){
    const {row,imageUrl,readBytes}=value;
    const box=list.observations.find(item=>item.componentId===row.id)?.referenceBBox;
    if(!position&&!box){pending.push({...selected,name:row.name});continue;}
-   const {width,height,alphaBounds}=pngCoverage(await readBytes());
+   const {width,height,alphaBounds}=pngCoverage(await readBytes(),row);
    if(!alphaBounds)throw invalid(`「${row.name}」的组件 PNG 完全透明，请核对原审核素材。`);
    const [left,top,right,bottom]=alphaBounds,visibleWidth=right-left,visibleHeight=bottom-top;
    const manualScale=Math.min(1,page.width/visibleWidth,page.height/visibleHeight);
@@ -118,7 +119,7 @@ export function createCanvasAssembly(service,observation,production){
    const changes=[],createdFiles=[];
    try{
     for(const {row,source,readBytes,entry} of deliveries){
-     const {bytes,sha256,width:assetWidth,height:assetHeight}=componentPng(await readBytes(),source.sha256);
+     const {bytes,sha256,width:assetWidth,height:assetHeight}=componentPng(await readBytes(),source.sha256,row);
      const versions=[...project.versions,...changes.flatMap(change=>change.version?[change.version]:[])];
      const available=versions.filter(item=>item.canvasDelivery&&!project.libraryTrash?.includes(item.id));
      const previous=available.find(item=>item.canvasDelivery.requestId===source.requestId&&item.canvasDelivery.artifactId===source.artifactId&&item.sha256===sha256);

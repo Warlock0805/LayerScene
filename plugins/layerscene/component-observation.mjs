@@ -15,13 +15,16 @@ const target=object({...targetFields,baseObservationVersion:{type:'integer',mini
 const referenceBBox={type:'array',minItems:4,maxItems:4,items:{type:'integer'},description:'实际观察框的原图像素坐标 [左,上,右,下]，右下边界可等于原图尺寸'};
 const textObservation={content:nullable({type:'string'}),purpose:{type:'string'},referenceBBox,evidence:{type:'string'}};
 const z={type:'integer',minimum:-10000,maximum:10000,description:'已实际核对的图层顺序，数字小的在底层'};
-const style=object({appearance:{type:'string',maxLength:300},fontFamily:{type:'string',maxLength:200},
+const color={type:'string',pattern:'^#[0-9a-fA-F]{6}$'};
+const offset={type:'number',minimum:-100,maximum:100};
+const style=object({stroke:nullable(object({width:{type:'number',minimum:0,maximum:20},color})),
+ shadow:nullable(object({offsetX:offset,offsetY:offset,blur:{type:'number',minimum:0,maximum:100},color})),appearance:{type:'string',maxLength:300},fontFamily:{type:'string',maxLength:200},
  fontSize:{type:'number',minimum:1,maximum:1000},color:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'},
  textAlign:{type:'string',enum:['left','center','right']},fontWeight:{type:'integer',minimum:100,maximum:900}},[]);
 
 export const componentObservationTool={
  name:'layerscene_component_observation',
- description:'prepare 从当前画布定位并冻结所选图片版本、清单修订及组件。原 skill 完成分析和权威清单校验后，publish 把原文件与实际观察登记到发起的界面。只交付文件时用 preview 临时查看源图、实际观察和原清单。',
+ description:'prepare 从当前画布定位并冻结所选图片版本、清单修订及组件。原 skill 完成分析和权威清单校验后，publish 把原文件与实际观察登记到发起的界面。共用底座、加号和角标用 repeatBoxes 记录其余实际位置。进度槽与填充分开，五列清单中明确填充按 100% 满条制作，fillBounds 记完整内槽，referenceBBox 记实际可见段。普通文字填写 style 的 color、stroke、shadow。只交付文件时用 preview 临时查看源图、实际观察和原清单。',
  inputSchema:object({
   action:{type:'string',enum:['prepare','publish','preview']},
   canvasUrl:{type:'string',description:'当前右侧画布的完整地址，点选组件后可从组件观察面板复制定位'},
@@ -33,7 +36,8 @@ export const componentObservationTool={
   listSha256:{...sha256,description:'五列权威清单原字节 SHA-256'},
   backupPath:{...path,description:'原 skill 修订权威清单后保存的旧修订原字节备份路径'},
   observations:{type:'array',items:object({componentId,
-   referenceBBox,
+   referenceBBox,repeatBoxes:{type:'array',items:referenceBBox,maxItems:100,description:'共用素材的其他实际出现位置，不重复主框'},
+   fillBounds:{...referenceBBox,description:'填充层 100% 满条的原图范围，主框为实际显示部分，清单描述须要求制作满条'},
    includes:{type:'string'},excludes:{type:'string'},evidence:{type:'string',description:'实际查看原图得到的可核对观察依据'},
    observationMethod:{type:'string',const:'actual-image-review'},status:{type:'string',const:'observed'},z,
   },['componentId','referenceBBox','includes','excludes','evidence','observationMethod','status']),description:'仅提交已核对位置的实际观察，尚无证据的清单成员不填观察'},

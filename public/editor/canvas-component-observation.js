@@ -1,3 +1,4 @@
+import {renderPagePreview} from './export-panel.js';
 import {bindSubscriptionAnalysisChoices} from './subscription-settings.js';
 import {componentInheritance,inheritedStatus,inheritedMaterial} from './component-inheritance.js';
 import {observedPlacement,sourceToCanvas,visualCanvasFit} from './page-state.js';
@@ -697,6 +698,12 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  const restorePanel=get('canvas-component-restoration'),restoreStatus=get('canvas-restoration-status');
  const generate=get('canvas-restoration-generate'),original=get('canvas-restoration-original');
  const versions=get('canvas-restoration-versions'),issues=get('canvas-restoration-issues'),issueList=get('canvas-restoration-issues-list');
+ const bar=get('restoration-bar'),summary=get('restoration-summary'),autoOrder=get('restoration-analyze');
+ const preview=get('restoration-preview'),dialog=get('restoration-dialog'),compare=get('restoration-compare');
+ const image=get('restoration-image'),detail=get('restoration-detail'),confirm=get('restoration-confirm'),locateIssues=get('restoration-locate');
+ let restoring=false;
+ get('restoration-back').onclick=()=>dialog.close();
+ dialog.onclose=()=>{image.removeAttribute('src');compare.onclick=null;confirm.onclick=null;};
  const backdrop=get('canvas-component-backdrop');
  backdrop.onchange=()=>{root.dataset.backdrop=backdrop.value;};
  const identity=get('canvas-observation-identity'),startAnalysis=get('canvas-observation-start-analysis');
@@ -758,6 +765,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    past.length=future.length=0;
    historyKey=key;
   }
+  updateRestorationTools();
   inheritButton.disabled=editing;
   add.disabled=editing||list?.rows.length>=200;
   remove.disabled=editing||!list?.rows.some(row=>row.id===query().get('componentId'));
@@ -767,6 +775,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   revisionChoice.disabled=editing||!source?.lists.length;
  }
  function inverseEdit(list,action,input){
+  if(action==='change-order')return {action,input:{changes:input.changes.map(({from,to,...ref})=>({...ref,from:to,to:from}))}};
   const componentId=action==='save-position'?input.componentId:query().get('componentId');
   if(action==='save-position'){
    const value=list.observations.find(item=>item.componentId===componentId)??list.annotations.find(item=>item.componentId===componentId);
@@ -805,6 +814,9 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
     if(stack.length>100)stack.shift();
    }
    if(direction)status.textContent=direction==='undo'?'已撤销组件编辑。':'已重做组件编辑。';
+   else if(action==='change-order'){
+    status.textContent=`已补全 ${input.changes.length} 项层序，已设置的层序保持不变。可撤销或手动调整。`;
+   }
    else if(action==='inherit'){
     status.textContent='继承完成，清单已保存。本次未消耗生图额度。';
     get('canvas-observation-body').scrollTop=0;
@@ -872,24 +884,82 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   }
   element.value=value??'';
  }
+ function updateRestorationTools(){
+  const busy=editing||restoring;
+  const generated=restoration?.status==='generated';
+  autoOrder.disabled=busy||tools.hidden||!restoration?.orderChanges?.length;
+  preview.disabled=busy||restoration?.status!=='ready';
+  generate.disabled=busy||!generated&&restoration?.status!=='ready';
+  generate.textContent=generated?'打开分层还原稿':'生成分层还原稿';
+  layoutMode.disabled=busy;
+ }
  function renderRestoration(list,input){
-  restorePanel.hidden=!list;
-  generate.hidden=restoration?.status!=='ready';
+  bar.hidden=generate.hidden=restorePanel.hidden=!list;
+  const plan=restoration,changes=plan?.orderChanges??[],blocking=plan?.blockingCount??0;
+  if(dialog.open)dialog.close();
+  updateRestorationTools();
+  summary.textContent=plan?`组件素材 ${plan.available} / ${plan.total} · ${changes.length?changes.length+' 项层序可补全':blocking?blocking+' 项待处理':plan.status==='generated'?'已有分层还原稿':'可生成分层还原稿'}`:'正在核对还原条件…';
+  const warnings=(plan?.issues.length??0)-blocking;
+  restoreStatus.textContent=!plan?'':changes.length&&!tools.hidden?'自动分析只补空缺，可撤销。已有层序和观察框保持不变。':
+   blocking?plan.issues[0].reason:plan.status==='generated'?'打开已有版本继续编辑。':
+   '预览不保存新稿。'+(warnings?`有 ${warnings} 项文字可在生成后核对。`:'');
+  locateIssues.hidden=!blocking;
+  locateIssues.onclick=()=>{issues.open=true;issues.scrollIntoView({block:'center'});};
+  autoOrder.onclick=()=>applyEdit('change-order',{changes});
   original.hidden=!restoration?.canReturnToOriginal;
   versions.replaceChildren();issueList.replaceChildren();
   const available=restoration?.issues??[];
   issues.hidden=!available.length;
+  const key=productionScope,turn=session;
+  const active=()=>key===productionScope&&turn===session&&!root.hidden;
+  preview.onclick=async()=>{
+   if(restoring||preview.disabled)return;
+   restoring=true;updateRestorationTools();
+   const message=restoreStatus.textContent;
+   restoreStatus.textContent='正在核对素材并装配预览…';
+   try{
+    const snapshot=await api('/api/canvas/component-restoration/preview',{...input,versionId:plan.versionId});
+    const png='data:image/png;base64,'+await renderPagePreview(snapshot);
+    if(!active()||plan!==restoration)return;
+    const {width,height,layers}=snapshot.layout,source=getSource();
+    let comparing=false;
+    image.src=png;image.alt='分层还原预览';
+    compare.textContent='查看原图';
+    compare.onclick=()=>{
+     comparing=!comparing;
+     image.src=comparing?source.imageUrl:png;
+     image.alt=comparing?'原图':'分层还原预览';
+     compare.textContent=comparing?'返回还原效果':'查看原图';
+     get('restoration-title').textContent=comparing?'原图对比':'预览还原效果';
+    };
+    get('restoration-title').textContent='预览还原效果';
+    detail.textContent=`${width} × ${height} · ${layers.length} 层 · 预览尚未保存`;
+    confirm.onclick=()=>{dialog.close();return apply('generate',plan.versionId);};
+    restoreStatus.textContent=message;
+    dialog.showModal();
+   }catch(error){if(active())restoreStatus.textContent=error.message;}
+   finally{restoring=false;updateRestorationTools();}
+  };
   async function apply(action,versionId){
-   const key=productionScope,turn=session;
+   if(restoring||!active())return;
+   restoring=true;updateRestorationTools();
    restoreStatus.textContent='正在保存分层版本…';
    try{
     const result=await applyRestoration(action,{...input,versionId});
     if(key!==productionScope||turn!==session)return;
     returnToCanvas();
     await onRestorationApplied(result);
-   }catch(error){if(key===productionScope&&turn===session)restoreStatus.textContent=error.message;}
+   }catch(error){if(active())restoreStatus.textContent=error.message;}
+   finally{restoring=false;updateRestorationTools();}
   }
-  generate.onclick=()=>apply('generate',restoration.versionId);
+  generate.onclick=()=>{
+   if(generate.disabled)return;
+   if(plan.status==='generated'){
+    const found=plan.versions.find(v=>v.id===plan.versionId);
+    return apply('select',found.nodeId??found.id);
+   }
+   return apply('generate',plan.versionId);
+  };
   original.onclick=()=>apply('select','manual');
   for(const version of restoration?.versions??[]){
    const line=document.createElement('p');
@@ -900,8 +970,9 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    }
    versions.append(line);
   }
-  for(const issue of available){
-   const line=document.createElement('li');line.textContent=`${issue.name} · ${issue.reason}`;
+  issues.querySelector('summary').textContent=blocking?`查看待处理项（${blocking}）`:'查看文字提示';
+  for(const [index,issue] of available.entries()){
+   const line=document.createElement('li');line.textContent=`${index>=blocking?'生成后核对 · ':''}${issue.name} · ${issue.reason}`;
    if(issue.componentId){
     const locate=document.createElement('button');locate.type='button';locate.textContent='定位组件';
     locate.onclick=()=>{
@@ -940,7 +1011,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   const resolve=!readOnly&&!list?.archived&&list===source?.lists.at(-1)?applyEdit:null;
   get('canvas-restoration-mode-field').hidden=!list?.inheritance?.layout;
   if(layoutMode.dataset.revision!==list?.id){layoutMode.value='update';layoutMode.dataset.revision=list?.id??'';}
-  const key=target&&source&&list?`${target.projectId}:${target.pageId}:${source.id}:${list.id}:${parent?.nodeId??''}:${parent?.versionId??''}:${readOnly}:${layoutMode.value}`:null;
+  const key=target&&source&&list?`${target.projectId}:${target.pageId}:${source.id}:${list.id}:${list.observationVersion}:${parent?.nodeId??''}:${parent?.versionId??''}:${readOnly}:${layoutMode.value}`:null;
   const input={...target,sourceVersionId:source?.id,componentRevision:list?.id,...(list?.inheritance?.layout?{layoutMode:layoutMode.value}:{}),
    ...(parent?{nodeId:parent.nodeId,imageVersionId:parent.versionId}:{})};
   if(key!==productionScope||(!key&&!restorePanel.hidden)){
@@ -970,6 +1041,11 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    }
    if(review.value&&JSON.stringify(restoration)!==JSON.stringify(review.value.restoration)){
     restoration=review.value?.restoration;renderRestoration(readOnly?null:list,input);
+   }
+   if(review.reason){
+    restoration=null;renderRestoration(readOnly?null:list,input);
+    summary.textContent='还原条件核对失败';
+    restoreStatus.textContent=review.reason.message;
    }
    if(production.reason||readReview)productionStatus.textContent=production.reason?.message??review.reason?.message??'';
    refreshButton.disabled=productionUpdating;
@@ -1232,6 +1308,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  function hide(){
   session++;reading=null;
   inheritance.hide();
+  if(dialog.open)dialog.close();
   if(analysis.open)analysis.close();
   identity.open=false;
   root.hidden=true;
@@ -1261,7 +1338,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  };
  root.onkeydown=event=>{
   if(event.key==='Escape'){event.stopPropagation();return;}
-  if(analysis.open||tools.hidden||event.isComposing||event.altKey)return;
+  if(dialog.open||analysis.open||tools.hidden||event.isComposing||event.altKey)return;
   const key=event.key.toLowerCase(),modifier=event.ctrlKey||event.metaKey;
   const action=modifier&&key==='z'?(event.shiftKey?redo:undo):modifier&&key==='y'?redo:
    !modifier&&key==='delete'?remove:null;

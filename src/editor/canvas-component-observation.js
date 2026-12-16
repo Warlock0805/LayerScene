@@ -4,7 +4,7 @@ import {lstat,realpath,unlink,writeFile} from 'node:fs/promises';
 import {basename,dirname,extname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,imageName,localPath,readSource,textLimit} from './canvas-sources.js';
-import {rebaseObservations,validateAnnotations,validateObservations} from './component-observations.js';
+import {placementDetails,rebaseObservations,validateAnnotations,validateObservations} from './component-observations.js';
 import {confirmListReview,describeReviewRow,exclusiveRevision,prepareBoundaryRevision,replaceAuthorityList,validateAuthorityRevision,validLayerOrder,validObservedTextStyle} from './batch-workbench-list-review.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {canvasPageInputPath,canvasVerifiedInputHistory,isImageVersionNodeDeleted,latestPageSourceReference,pageSourceImage,visualPageState} from './page-state.js';
@@ -309,7 +309,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
  function bindObservations(result,source,{id,version,pageId,previous}){
   const values=result.observations;
   const retained=previous?rebaseObservations(previous,result.rows).filter(item=>!values.some(value=>value.componentId===item.componentId))
-   .map(({componentId,referenceBBox,includes,excludes,evidence,observationMethod,status,z})=>({componentId,referenceBBox,includes,excludes,
+   .map(({componentId,referenceBBox,includes,excludes,evidence,observationMethod,status,z,...extra})=>({componentId,referenceBBox,...placementDetails(extra),includes,excludes,
     evidence,observationMethod,status,z,sourceReferenceId:source.id,sourceSha256:source.sha256})):[];
   return positionedObservations([...retained,...values],{rows:result.rows,version,basis:{pageId,inputDigest:id}},source);
  }
@@ -575,6 +575,27 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    }
    return omitted;
   },
+  changeOrder(input){
+   return editReview(input,({current})=>{
+    const {changes}=input;
+    const observations=structuredClone(current.observations??[]),ordinaryTexts=structuredClone(current.ordinaryTexts??[]);
+    const seen=new Set();
+    if(!Array.isArray(changes)||!changes.length||changes.length>observations.length+ordinaryTexts.length)
+     throw invalid('请重新分析当前清单的层序。');
+    for(const change of changes){
+     const {componentId,textIndex,from,to}=change??{};
+     const item=componentId!==undefined&&textIndex===undefined?observations.find(o=>o.componentId===componentId):
+      componentId===undefined&&Number.isInteger(textIndex)?ordinaryTexts[textIndex]:null;
+     if(!item?.referenceBBox||seen.has(item)||(item.z??null)!==from||
+        !(from===null&&validLayerOrder(to)||validLayerOrder(from)&&to===null))
+      throw invalid('层序已变化，请重新核对当前组件和文字。',409);
+     seen.add(item);
+     if(to===null)delete item.z;
+     else item.z=to;
+    }
+    return {...current,observations,ordinaryTexts,observationVersion:(current.observationVersion??0)+1};
+   });
+  },
   savePosition(input){
    return editReview(input,({source,current,page})=>{
     const {componentId,referenceBBox,evidence,textIndex,z}=input;
@@ -600,7 +621,11 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     }
     const {includes,excludes}=existing??describeReviewRow(row);
     const prior=existing??current.annotations?.find(item=>item.componentId===componentId);
-    const value={componentId,referenceBBox,includes:includes??'',excludes:excludes??'',evidence,z:z===null?undefined:z??prior?.z,
+    const extra=placementDetails(prior);
+    if(extra.fillBounds&&!isDeepStrictEqual(referenceBBox,prior.referenceBBox)){
+     extra.fillBounds=extra.fillBounds.map((v,i)=>i<2?Math.min(v,referenceBBox[i]):Math.max(v,referenceBBox[i]));
+    }
+    const value={componentId,referenceBBox,...extra,includes:includes??'',excludes:excludes??'',evidence,z:z===null?undefined:z??prior?.z,
      observationMethod:'actual-image-review',status:'observed',sourceReferenceId:source.id,sourceSha256:source.sha256};
     const draft={rows:current.rows,version:current.version,basis:{pageId:page.id,inputDigest:current.id}};
     const observations=current.observations.filter(item=>item.componentId!==componentId);
@@ -651,7 +676,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     const rows=readRows(service,Buffer.from(revision.markdown)),{id,listRevision:version,artifact}=revision.entry;
     const selected=current.observations.find(value=>value.componentId===input.componentId)??
      current.annotations?.find(value=>value.componentId===input.componentId);
-    const candidates=selected?.evidence&&input.includes.trim()&&input.excludes.trim()?[{componentId:selected.componentId,referenceBBox:selected.referenceBBox,evidence:selected.evidence,z:selected.z,
+    const candidates=selected?.evidence&&input.includes.trim()&&input.excludes.trim()?[{componentId:selected.componentId,referenceBBox:selected.referenceBBox,...placementDetails(selected),evidence:selected.evidence,z:selected.z,
      includes:input.includes.trim(),excludes:input.excludes.trim(),sourceReferenceId:source.id,sourceSha256:source.sha256,
      status:'observed',observationMethod:'actual-image-review'}]:[];
     const {pendingBoundary,approvals,observationVersion,...previous}=current;

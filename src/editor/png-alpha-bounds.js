@@ -33,7 +33,7 @@ export function pngRowSample(depth,row,index){
  return (row[bit>>3]>>(8-depth-(bit&7)))&((1<<depth)-1);
 }
 
-export function pngAlphaBounds(format){
+export function pngAlphaBounds(format,minAlpha=1){
  const {width,height,depth,color,channels,transparency}=format;
  if(!transparency&&color!==4&&color!==6)return [0,0,width,height];
  const sample=(row,index)=>pngRowSample(depth,row,index);
@@ -41,8 +41,8 @@ export function pngAlphaBounds(format){
   color===2?[transparency.readUInt16BE(0),transparency.readUInt16BE(2),transparency.readUInt16BE(4)]:null;
  const pixelVisible=(row,x)=>{
   const index=x*channels;
-  if(color===4||color===6)return sample(row,index+channels-1)>0;
-  if(color===3)return (transparency[sample(row,index)]??255)>0;
+  if(color===4||color===6)return sample(row,index+channels-1)>=(minAlpha===1?1:minAlpha*(depth===16?257:1));
+  if(color===3)return (transparency[sample(row,index)]??255)>=minAlpha;
   return transparent.some((value,channel)=>sample(row,index+channel)!==value);
  };
  let left=width,top=height,right=0,bottom=0;

@@ -434,6 +434,25 @@
         </div>
         <button id="canvas-observation-close" type="button" aria-label="关闭组件观察" title="关闭组件观察">×</button>
       </div>
+      <section id="restoration-bar" aria-label="分层还原" hidden>
+        <div><strong id="restoration-summary"></strong><p id="canvas-restoration-status" role="status"></p></div>
+        <div class="restoration-actions">
+          <button type="button" id="restoration-locate" hidden>查看待处理项</button>
+          <button type="button" id="restoration-analyze" title="只补全空缺层序，保留已设置的数值，可撤销">自动分析图层顺序</button>
+          <button type="button" id="restoration-preview" aria-haspopup="dialog">预览还原效果</button>
+          <button type="button" id="canvas-restoration-generate" class="primary" hidden>生成分层还原稿</button>
+        </div>
+      </section>
+      <dialog id="restoration-dialog" aria-labelledby="restoration-title">
+        <header><h2 id="restoration-title">预览还原效果</h2>
+          <button type="button" id="restoration-compare">查看原图</button>
+          <button type="button" id="restoration-back">返回调整</button>
+        </header>
+        <img id="restoration-image" alt="按设计尺寸装配的分层还原预览">
+        <footer><span id="restoration-detail" role="status"></span>
+          <button type="button" class="primary" id="restoration-confirm">生成分层还原稿</button>
+        </footer>
+      </dialog>
       <dialog id="inherit-dialog" aria-labelledby="inherit-title">
         <header>
           <h2 id="inherit-title">继承已有组件</h2>
@@ -612,9 +631,7 @@
                   <option value="light">浅色</option>
                 </select></label>
               <label id="canvas-restoration-mode-field" hidden>装配方式<select id="canvas-restoration-mode"><option value="update">基于已有分层稿更新</option><option value="rebuild">重新装配分层稿</option></select></label>
-              <button id="canvas-restoration-generate" type="button" class="primary" hidden>生成分层还原稿</button>
               <button id="canvas-restoration-original" type="button" hidden>切回原工程分层</button>
-              <p id="canvas-restoration-status" role="status"></p>
               <div id="canvas-restoration-versions"></div>
               <details id="canvas-restoration-issues" hidden>
                 <summary>查看待处理项</summary>

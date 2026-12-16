@@ -251,6 +251,31 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
   #canvas-observation-tools button { flex: 1 0 auto; padding: 6px; font-size: 13px; }
 }
 
+#restoration-bar:not([hidden]),.restoration-actions,#restoration-dialog :is(header,footer) {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+}
+#restoration-bar {
+  flex:none; justify-content:space-between; padding:10px 16px;
+  border-bottom:1px solid #415172; background:#202c42;
+}
+#restoration-bar>div:first-child {flex:1 1 260px; overflow-wrap:anywhere}
+#restoration-bar strong {font-size:14px}
+#restoration-bar #canvas-restoration-status {color:#c3d4f2; font-size:13px; margin-top:3px}
+#restoration-dialog {
+  width:min(1320px,94vw); padding:14px; color:#eef3ff; background:#161c29;
+  border:1px solid #435674; border-radius:12px;
+}
+#restoration-dialog::backdrop {background:#060a13cc}
+#restoration-dialog h2,#restoration-detail {flex:1; margin:0; font-size:16px}
+#restoration-detail {font-size:14px}
+#restoration-image {
+  display:block; margin:12px auto; max-width:100%; max-height:calc(90dvh - 138px);
+  object-fit:contain; background:#101620;
+}
+@media(max-width:760px) {
+  #restoration-bar{padding:6px 8px; max-height:32dvh; overflow:auto}
+  .restoration-actions button {font-size:12px;padding:5px}
+}
 .canvas-observation-header h2 {
   margin: 0;
 }

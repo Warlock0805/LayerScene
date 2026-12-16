@@ -43,6 +43,9 @@ export function restorationTextLayer(projectId,text,index,conversion){
  return {id:stableId(projectId,'text',index),name:content.replace(/\s+/g,' ').slice(0,120),type:'text',content,
   role:classification==='variable'?'value':'ordinary',purpose, ...placement,
   style:{fontFamily:observed.fontFamily??'sans-serif',fontSize,color:observed.color??'#ffffff',
+   ...(observed.stroke?{stroke:{color:observed.stroke.color,width:Math.min(20,observed.stroke.width*conversion.scale)}}:{}),
+   ...(observed.shadow?{shadow:{color:observed.shadow.color,...Object.fromEntries(['offsetX','offsetY','blur'].map(k=>
+    [k,Math.max(-100,Math.min(100,observed.shadow[k]*conversion.scale))]))}}:{}),
    textAlign:observed.textAlign??'left',fontWeight:observed.fontWeight>=800?900:observed.fontWeight>=550?700:400,lineHeight:1.2},
   restorationText:{referenceBBox,evidence,classification,appearance:observed.appearance??null,missingStyle}};
 }

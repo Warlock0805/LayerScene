@@ -8,6 +8,19 @@ const validBox=(box,source)=>Array.isArray(box)&&box.length===4&&box.every(Numbe
 const text=value=>typeof value==='string'&&value.trim().length>0&&value.length<=10000;
 const observed=value=>value?.status==='observed'&&value.observationMethod==='actual-image-review'&&['includes','excludes','evidence'].every(key=>text(value[key]));
 
+const visualFields=['structure','color','material','direction','effects','bounds'];
+export function observationDetails({appearance,question,overlays}={},rows,owner){
+ const note=value=>text(value)&&value.length<=1000;
+ if(appearance!==undefined&&(!appearance||visualFields.some(key=>!note(appearance[key]))))
+  throw new ProjectError(owner+' 的结构、颜色、材质、朝向、效果归属或边界依据缺失');
+ if(question!==undefined&&!note(question))throw new ProjectError(owner+' 的待核对问题无效');
+ if(overlays!==undefined&&(!Array.isArray(overlays)||overlays.length>200||new Set(overlays).size!==overlays.length||
+    overlays.some(key=>!rows.some(row=>row?.englishName===key&&row?.id!==owner))))
+  throw new ProjectError(owner+' 的独立覆盖物缺项、重复或归属冲突');
+ return {...(appearance?{appearance:Object.fromEntries(visualFields.map(key=>[key,appearance[key]]))}:{}),
+  ...(question?{question}:{}),...(overlays?{overlays:[...overlays]}:{})};
+}
+
 export function validPlacementDetails({referenceBBox,repeatBoxes,fillBounds},source){
  if(repeatBoxes!==undefined&&(!Array.isArray(repeatBoxes)||repeatBoxes.length>100||
     !repeatBoxes.every(box=>validBox(box,source))||
@@ -34,7 +47,7 @@ export function validateObservations(input,draft,source){
   if(!validBox(value.referenceBBox,source))throw new ProjectError('观察框须使用源图范围内的原始像素坐标');
   if(!validPlacementDetails(value,source))throw new ProjectError('共用实例或完整进度条的范围无效');
   if(!observed(value))return null;
-  return {componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],...placementDetails(value),includes:value.includes,excludes:value.excludes,evidence:value.evidence,observationMethod:value.observationMethod,status:'observed',version:draft.version,pageId:draft.basis?.pageId,inputDigest:draft.basis?.inputDigest,row:rowValue(row),rowDigest:rowDigest(row)};
+  return {componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],...placementDetails(value),...observationDetails(value,draft.rows,row.id),includes:value.includes,excludes:value.excludes,evidence:value.evidence,observationMethod:value.observationMethod,status:'observed',version:draft.version,pageId:draft.basis?.pageId,inputDigest:draft.basis?.inputDigest,row:rowValue(row),rowDigest:rowDigest(row)};
  }).filter(Boolean);
 }
 
@@ -44,12 +57,13 @@ export function validateAnnotations(input,draft,source){
  if(!Array.isArray(input.annotations)||input.annotations.length>200)throw new ProjectError('源图标注须为独立列表');
  const seen=new Set();
  return input.annotations.map(value=>{
-  if(!value||!draft.rows.some(row=>row.id===value.componentId)||seen.has(value.componentId))throw new ProjectError('源图标注须唯一对应当前清单成员');
+  const label=/^C[0-9]{2,3}$/.test(value?.componentId)?value.componentId+' ':'';
+  if(!value||!draft.rows.some(row=>row.id===value.componentId)||seen.has(value.componentId))throw new ProjectError(label+'源图标注须唯一对应当前清单成员');
   seen.add(value.componentId);
-  if(value.sourceReferenceId&&value.sourceReferenceId!==source?.id||value.sourceSha256&&value.sourceSha256!==source?.sha256)throw new ProjectError('源图标注来源与当前视觉依据不符');
-  if(!validBox(value.referenceBBox,source))throw new ProjectError('源图标注须使用源图范围内的原始像素坐标');
-  if(['includes','excludes'].some(key=>typeof value[key]!=='string'||value[key].length>10000))throw new ProjectError('源图标注须保留包含与排除内容');
-  return {componentId:value.componentId,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],includes:value.includes,excludes:value.excludes,status:'pending'};
+  if(value.sourceReferenceId&&value.sourceReferenceId!==source?.id||value.sourceSha256&&value.sourceSha256!==source?.sha256)throw new ProjectError(label+'源图标注来源与当前视觉依据不符');
+  if(!validBox(value.referenceBBox,source))throw new ProjectError(label+'源图标注须使用源图范围内的原始像素坐标');
+  if(['includes','excludes'].some(key=>typeof value[key]!=='string'||value[key].length>10000))throw new ProjectError(label+'源图标注须保留包含与排除内容');
+  return {componentId:value.componentId,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],...observationDetails(value,draft.rows,value.componentId),includes:value.includes,excludes:value.excludes,status:'pending'};
  });
 }
 

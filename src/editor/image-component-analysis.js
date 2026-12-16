@@ -1,3 +1,4 @@
+import {componentAnalysisRules} from './component-analysis-rules.js';
 import {isDeepStrictEqual} from 'node:util';
 import {validateAnnotations} from './component-observations.js';
 import {pageDraft, pageSourceImage, latestPageSourceReference, visualPageState} from './page-state.js';
@@ -59,10 +60,11 @@ async function verifiedImage(planning,projectId,source) {
  return bytes;
 }
 
-export async function prepareImageComponentAnalysis(planning,projectId,task) {
+export async function prepareImageComponentAnalysis(planning,projectId,task,runtime) {
+ const rules=await componentAnalysisRules(runtime,task.workflow);
  const bytes=await verifiedImage(planning,projectId,task.imageSource);
- const details={imageSource:task.imageSource,...(task.previousImageList?{previousList:task.previousImageList}:{})};
- return {prompt,images:['data:image/png;base64,'+bytes.toString('base64')],details};
+ const details={workflow:rules.workflow,imageSource:task.imageSource,...(task.previousImageList?{previousList:task.previousImageList}:{})};
+ return {prompt:rules.prompt+'\n'+prompt,images:['data:image/png;base64,'+bytes.toString('base64')],details};
 }
 
 export async function analysisImageReadable(planning,projectId,task) {
@@ -89,7 +91,7 @@ function normalizeOrdinaryTextOwner({content,owner},rows) {
  return excludesText?'独立文字层':owner;
 }
 
-export function validateImageComponentResult(value,source,{modelResponse=false}={}) {
+export function validateImageComponentResult(value,source,{modelResponse=false,report}={}) {
  if(!source||!value||typeof value!=='object')return null;
  try{
   const visualNotes=modelResponse?(normalizeTextList(value.visualNotes)??''):value.visualNotes;
@@ -108,9 +110,12 @@ export function validateImageComponentResult(value,source,{modelResponse=false}=
   const normalizedAnnotations=modelResponse&&Array.isArray(value.annotations)?value.annotations.map(annotation=>({
    ...annotation,includes:normalizeTextList(annotation.includes),excludes:normalizeTextList(annotation.excludes)
   })):value.annotations;
-  const annotations=validateAnnotations({annotations:normalizedAnnotations},plan,source);
-  if(plan.rows.some(row=>!annotations.some(item=>item.componentId===row.id)&&
-   !plan.ambiguities.some(item=>item.componentIds.includes(row.id))))return null;
+  let annotations;
+  try{annotations=validateAnnotations({annotations:normalizedAnnotations},plan,source);}
+  catch(error){report?.(error.message);return null;}
+  const missing=plan.rows.find(row=>!annotations.some(item=>item.componentId===row.id)&&
+   !plan.ambiguities.some(item=>item.componentIds.includes(row.id)));
+  if(missing){report?.(missing.id+' 缺少位置观察或待核对问题');return null;}
   return {...plan,annotations};
  }catch{return null;}
 }
@@ -127,7 +132,7 @@ export async function saveImageAnalysisList({service,planning,id,project,context
  if(alreadyApplied)return {project:structuredClone(project)};
  if(existing)throw service.editError('这版分析已保存为历史清单，请核对当前清单。',409);
  const source=plan.references.find(item=>item.id===task.imageSource.id);
- const basis={kind:imageAnalysisKind,projectId:id,pageId:context.pageId,interfaceId:context.interfaceId,
+ const basis={kind:imageAnalysisKind,...(task.workflow?{workflow:task.workflow}:{}),projectId:id,pageId:context.pageId,interfaceId:context.interfaceId,
   interfaceVersionId:context.interfaceVersionId,page:{id:context.pageId,name:context.pageName,width:context.width,height:context.height},
   dialogueTaskId:task.id,dialogueRevisionId:revision.id,instructions:task.input.text,
   references:[source],visualBasis:{mode:'uploaded',referenceId:source.id}};

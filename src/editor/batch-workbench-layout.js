@@ -26,8 +26,8 @@ const extension={ 'image/png':'png','image/jpeg':'jpg','image/webp':'webp','text
 const rowFields=['id','name','description','outputType','englishName'];
 const memberEvidence=member=>({id:member.id,name:member.name,key:member.englishName,
  rowDigest:digest(rowFields.filter(key=>key!=='id').map(key=>member[key])),box:member.observation?.referenceBBox??null,
- ...(member.observation?.repeatBoxes||member.observation?.instanceDetails||member.observation?.z!==undefined?
-  {instances:[member.observation.repeatBoxes,member.observation.instanceDetails,member.observation.z]}:{}),
+ ...(member.observation?.repeatBoxes||member.observation?.instanceDetails||member.observation?.progress||member.observation?.z!==undefined?
+  {instances:[member.observation.repeatBoxes,member.observation.instanceDetails,member.observation.z,member.observation.progress]}:{}),
  assetSha256:member.adopted?.sha256??null});
 const layoutContext=(page,visual)=>{
  const source=sourceFrom(page),designSize=visual?.designSize??dimensions(source);

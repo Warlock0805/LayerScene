@@ -1,3 +1,5 @@
+import {fixtureSpecs} from '../../test-support/component-handoff-fixture.js';
+import {samplePng,pngSize} from '../../src/editor/png.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
@@ -1193,4 +1195,96 @@ test('组件观察展示共用实例的全部原图框、设计尺寸和层序�
  assert.match(label.textContent,/设计 · X 40.*38 × 30.*原图 · X 40.*层序 3/);
  await get('boxes').children[1].onclick();
  assert.equal(get('select-C01').getAttribute('aria-pressed'),'true');
+});
+
+async function progressFixture(t,patch={}){
+ const rows=[{...recognizedPanel,artworkTexts:[],englishName:'level-track',name:'经验槽',z:0,referenceBBox:[2,4,78,18]},
+  {...recognizedPanel,id:'C02',englishName:'level-fill',name:'经验填充',description:'包含红色高光，排除金框',includes:'红色高光',excludes:'金框',
+   artworkTexts:[],referenceBBox:[5,6,75,16],z:1,fill:{track:'level-track',ends:'两端圆弧',texture:'渐变红色',basis:'金边内沿起止点完整可辨'},
+   progress:{value:.3,direction:'right-to-left',visibleBBox:[54,6,75,16]},...patch}];
+ const remote=analysisProvider(()=>({components:rows,ordinaryTexts:[]}));
+ const f=await fixture(t,remote),selection=await enableAnalysis(f,remote);
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ const {recognitionScope:canvas,lists:[base]}=await readAnalysis(f,target);
+ await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),canvas},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'completed',task.message);
+ const scope=list=>({...target,componentRevision:list.id,sourceSha256:canvas.sourceSha256,listSha256:list.listSha256,observationVersion:list.observationVersion});
+ await f.ok(observation+'/change-members',{...scope(base),operation:'recognize',taskId:task.id});
+ const read=async()=>(await f.ok(observation+'/prepare',target)).list;
+ const saved=await read();
+ return {f,saved,read,scope:scope(saved),bar:rows[1]};
+}
+
+test('经验满条冻结完整观察及显示进度，缺少依据只阻止对应填充制作',async t=>{
+ const limits={intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure'};
+ const {f,saved,read,scope,bar}=await progressFixture(t);
+ assert.deepEqual(saved.observations[1].progress,bar.progress);
+ await f.ok(observation+'/confirm',{...scope,...limits,componentIds:['C02']});
+ const approval=(await read()).approvals.at(-1);
+ assert.deepEqual(approval.members[0].observation.fill,bar.fill);
+ assert.deepEqual(approval.members[0].observation.referenceBBox,bar.referenceBBox);
+ assert.match(approval.members[0].row.description,/100% 满条/);
+ const route='/api/canvas/component-production/';
+ const {taskId,packageSha256}=await f.ok(route+'handoff',{projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,
+  componentRevision:saved.id,componentApproval:approval.id});
+ const actor=randomUUID();
+ const execute=(action,params)=>f.ok(route+'execute',{taskId,packageSha256,actor:action==='assign'?randomUUID():actor,action,params});
+ await execute('assign');
+ const {outputDirectory}=await execute('take');
+ await execute('initialize',fixtureSpecs(['C02']));
+ const contract=JSON.parse(await readFile(join(outputDirectory,'two-stage-contract.json')));
+ const {bbox,visual_spec}=contract.component_identities.C01;
+ assert.deepEqual(bbox,[5,6,75,16]);
+ assert.match(visual_spec.geometry,/70 × 10.*两端圆弧/);
+ assert.match(visual_spec.appearance,/渐变红色/);
+ assert.match(visual_spec.completion,/100% 满条.*金边内沿/);
+ assert.match(visual_spec.exclusions,/外框.*文字.*标记/);
+ assert.deepEqual(await readFile(f.filePath),f.sourceBytes);
+ const uncertain=await progressFixture(t,{fill:{track:'level-track'},question:'端点被遮挡，需要核对'});
+ const confirm=(id,status)=>uncertain.f.ok(observation+'/confirm',{...uncertain.scope,...limits,componentIds:[id]},status);
+ assert.match((await confirm('C02',409)).error,/C02.*待核对/);
+ await confirm('C01',200);
+});
+
+test('满条还原预览、保存重开和设计尺寸导出使用完整主体，实际进度独立裁切',async t=>{
+ const {f,scope,bar}=await progressFixture(t);
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:scope.componentRevision};
+ const receipts=join(f.root,'projects',f.projectId,'reviewed-components',f.pageId,f.source.id,scope.componentRevision);
+ await mkdir(receipts,{recursive:true});
+ const requestId=randomUUID(),assets=[],png=solidPng(210,30,100);
+ for(const [componentId,bytes] of [['C01',solidPng(152,28,35)],['C02',png]]){
+  const sha256=sha(bytes);
+  await writeFile(join(receipts,sha256+'.png'),bytes);
+  assets.push({componentId,artifactId:sha(componentId),sha256});
+ }
+ await writeFile(join(receipts,requestId+'.json'),JSON.stringify({requestId,batchId:randomUUID(),itemId:randomUUID(),
+  listEntryId:randomUUID(),approvalId:randomUUID(),claimedAt:'2026-12-10T08:00:00Z',sourceSha256:scope.sourceSha256,listSha256:scope.listSha256,assets}));
+ const base='/api/canvas/component-restoration';
+ const {restoration}=await f.ok(base+'/state?'+new URLSearchParams(target));
+ assert.equal(restoration.status,'ready',JSON.stringify(restoration.issues));
+ const input={...target,versionId:restoration.versionId};
+ const preview=await f.ok(base+'/preview',input);
+ const check=layers=>{
+  const layer=layers.find(l=>l.restorationMember?.id==='C02');
+  assert.deepEqual(layer.progress,bar.progress);
+  assert.deepEqual([layer.x,layer.y,layer.width,layer.height],[5,6,70,10]);
+  assert.deepEqual(layer.clip,{x:49,y:0,width:21,height:10});
+  return layer;
+ };
+ check(preview.layout.layers);
+ await f.ok(base+'/generate',{...input,revision:(await f.ok(f.projectPath)).revision});
+ const project=await f.ok(f.projectPath);
+ check(project.pages[0].instances);
+ const snapshot=await f.ok(f.projectPath+'/prepare-export',{pageId:f.pageId,revision:project.revision});
+ const result=await f.ok(f.projectPath+'/finish-export',{exportId:snapshot.id,png:f.sourceBytes.toString('base64'),fonts:[],includeOriginals:true});
+ const file=path=>f.ok(f.projectPath+'/exports/'+result.id+'/'+path);
+ const layout=await file('layout.json');
+ const layer=check(layout.layers);
+ const design=await file(layer.asset);
+ assert.deepEqual(pngSize(design),{width:70,height:10});
+ const pixels=samplePng(design,70,10);
+ assert.equal(pixels[3],255);
+ assert.equal(pixels.at(-1),255);
+ assert.equal(sha(await file(layout.assets.find(a=>a.path===layer.asset).original.path)),sha(png));
 });

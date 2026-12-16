@@ -1,3 +1,4 @@
+import {applyProgress} from './progress-fill.js';
 const width=b=>b[2]-b[0],height=b=>b[3]-b[1];
 const center=b=>(b[0]+b[2])/2;
 const mid=b=>(b[1]+b[3])/2;
@@ -111,7 +112,7 @@ export function componentPlacements(selected,source,rgba){
   const {row,repeatBoxes,fillBounds}=item;
   const boxes=repeatBoxes??(mark.test(row.name+' '+row.englishName)?matchMarks(item.referenceBBox,source,rgba):[]);
   if(/加号|plus/i.test(row.name+' '+row.englishName))plus.push(item.referenceBBox,...boxes);
-  result.set(row.id,{boxes,full:fillBounds??fullBar(item,items)});
+  result.set(row.id,{boxes,full:item.fill?undefined:fillBounds??fullBar(item,items)});
  }
  for(const item of items){
   const {row}=item;
@@ -137,6 +138,7 @@ export function appendInstances(ordered,base,item,boxes,place,makeId){
    canvasPlacement:{...base.canvasPlacement,referenceBBox},
    restorationMember:{...base.restorationMember,...(index?{instance:index}:{}),
     ...(detail?.owner?{owner:detail.owner,ownerInstance:detail.ownerInstance??0}:{})}};
+  applyProgress(layer,item,index);
   ordered.push({z,layer});
  }
 }

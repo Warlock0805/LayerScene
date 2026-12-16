@@ -1,9 +1,10 @@
+import {fillReviewPosition} from './progress-fill.js';
 import {productionWorkflow} from './component-production-workflow.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,relative} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {placementDetails,validateAnnotations,validateObservations} from './component-observations.js';
+import {validateAnnotations,validateObservations} from './component-observations.js';
 import {readRows} from './component-list-file.js';
 import {readSource,textLimit} from './canvas-sources.js';
 
@@ -123,8 +124,7 @@ export function registeredReview(service,entry,input){
    !entry.rows.some(row=>row.id===value?.componentId)||!usableText(value.evidence)||
    value.observationMethod!=='actual-image-review'||value.status!=='observed'))
    throw service.editError('请提交与当前清单成员对应的实际图版观察。');
-  const positions=input.observations.map(({componentId,referenceBBox,evidence,z,...extra})=>({
-   componentId,referenceBBox,evidence,...placementDetails(extra),...(z===undefined?{}:{z})}));
+  const positions=input.observations.map(fillReviewPosition);
   const prior=entry.review?.positions??entry.provenance?.positions??[];
   next.positions=[...prior.filter(value=>!positions.some(position=>value.componentId===position.componentId)),...positions];
   reviewItems(entry,next.positions);
@@ -142,6 +142,8 @@ export async function confirmListReview(service,entry,input,resolveReuse,project
   !componentIds.length&&(entry.rows.length||!listOnly))
   throw service.editError('请明确选择当前图版这份清单的成员与交付阶段。',409);
  const chosen=entry.rows.filter(row=>componentIds.includes(row.id)),review=listReview(entry);
+ const pendingFill=review.observations.find(item=>item.fill&&item.question&&componentIds.includes(item.componentId));
+ if(!listOnly&&pendingFill)throw service.editError(pendingFill.componentId+' 满条待核对，'+pendingFill.question,409);
  const first=attemptPolicy==='stop-on-first-failure';
  if(!listOnly&&(!reuseOnly||endAt==='layout')&&(review.pending.some(row=>componentIds.includes(row.componentId))||
   chosen.some(row=>!['透明PNG','单图'].includes(row.outputType))))

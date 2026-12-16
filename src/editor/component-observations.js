@@ -1,3 +1,4 @@
+import {fillIssue} from './progress-fill.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectError } from './project-service.js';
@@ -57,8 +58,8 @@ export function validPlacementDetails({referenceBBox,fillBounds,repeatBoxes},sou
  return fillBounds===undefined||validBox(fillBounds,source)&&!repeatBoxes?.length&&
   referenceBBox.every((v,i)=>i<2?v>=fillBounds[i]:v<=fillBounds[i]);
 }
-export function placementDetails({repeatBoxes,fillBounds,instanceDetails}={}){
- return {...(instanceDetails?{instanceDetails:structuredClone(instanceDetails)}:{}),...(repeatBoxes?{repeatBoxes}:{}),...(fillBounds?{fillBounds}:{})};
+export function placementDetails({repeatBoxes,fillBounds,fill,progress,instanceDetails}={}){
+ return {...(fill?{fill}:{}),...(progress?{progress}:{}),...(instanceDetails?{instanceDetails:structuredClone(instanceDetails)}:{}),...(repeatBoxes?{repeatBoxes}:{}),...(fillBounds?{fillBounds}:{})};
 }
 
 export function validateObservations(input,draft,source){
@@ -78,6 +79,8 @@ export function validateObservations(input,draft,source){
   if(issue)throw new ProjectError(issue);
   if(value.z!==undefined&&(!Number.isInteger(value.z)||Math.abs(value.z)>10000))throw new ProjectError(row.id+' 的层序无效');
   if(!validPlacementDetails(value,source))throw new ProjectError('共用实例或完整进度条的范围无效');
+  const fillError=fillIssue(value,draft.rows,input.observations);
+  if(fillError)throw new ProjectError(row.id+' '+fillError);
   if(!observed(value))return null;
   return {componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],...placementDetails(value),...(value.z===undefined?{}:{z:value.z}),...observationDetails(value,draft.rows,row.id),includes:value.includes,excludes:value.excludes,evidence:value.evidence,observationMethod:value.observationMethod,status:'observed',version:draft.version,pageId:draft.basis?.pageId,inputDigest:draft.basis?.inputDigest,row:rowValue(row),rowDigest:rowDigest(row)};
  }).filter(Boolean);

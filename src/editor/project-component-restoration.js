@@ -8,6 +8,7 @@ import {removeDegenerateGroups} from '../../public/editor/layer-organization.js'
 import {layersOnCanvas,observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {componentPng,pngSize,samplePng} from './png.js';
 import {decodeImportImage} from './import-image-decode.js';
+import {applyProgress} from './progress-fill.js';
 import {appendInstances,componentPlacements,sourceTextStyle} from './restoration-details.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {isImageVersionNodeDeleted} from './page-state.js';
@@ -174,13 +175,16 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     missing.push({componentId:row.id,name:row.name,reason:'继承差异待确认。'});continue;
    }
    const asset=local??direct??carried;
-   const {referenceBBox,z,repeatBoxes,instanceDetails,fillBounds}=list.observations.find(observation=>observation.componentId===row.id)??{};
+   const {referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question}=list.observations.find(observation=>observation.componentId===row.id)??{};
+   if(fill&&question){
+    missing.push({componentId:row.id,name:row.name,reason:'满条待核对，'+question});continue;
+   }
    if(!asset){
     missing.push({componentId:row.id,name:row.name,reason:member.reason??(member.status==='reviewed'?
      '原审核 PNG 可用，请先在此界面确认复用范围。':'等待必要组件通过原审核。')});
     continue;
    }
-   selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,sha256:asset.sha256,artifactId:local?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
+   selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,sha256:asset.sha256,artifactId:local?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
   }
   const saved=missing.length||list.inheritance?null:savedLayout(inspected,selected);
   if(!saved){
@@ -224,7 +228,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const sameBytes=new Set(selected.map(item=>item.sha256)).size<selected.length;
   const versionId=missing.length?null:stableId('component-restoration',target,source.sha256,list.listSha256,design,
    selected.map(({row,referenceBBox,artifactId,sha256,z})=>[row.id,referenceBBox,artifactId,sha256,...(z===undefined||saved?[]:[z])]),
-   texts,saved?.version.fingerprint,...(saved?[]:['instance-layout-v2',selected.map(item=>[item.repeatBoxes,item.fillBounds,...(item.instanceDetails?[item.instanceDetails]:[])])]),...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]));
+   texts,saved?.version.fingerprint,...(saved?[]:['instance-layout-v2',selected.map(item=>[item.repeatBoxes,item.fillBounds,...(item.progress?[item.progress]:[]),...(item.instanceDetails?[item.instanceDetails]:[])])]),...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]));
   const versions=Object.values(choices.restorations??{}).filter(version=>version.sourceVersionId===target.sourceVersionId&&
    version.revisionId===target.componentRevision).map(version=>({...version,current:choices.current===layoutKey(version.id)}));
   return {project,page,choices,design,selected,source,list,saved,template,texts,restoration:{versionId,
@@ -385,6 +389,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const merged={...layer,versionId:updated.versionId,componentId:updated.componentId,canvasPlacement:updated.canvasPlacement,
     restorationMember:updated.restorationMember,inheritedComponent:updated.inheritedComponent,restorationRank:updated.restorationRank,
     x:layer.x+delta[0],y:layer.y+delta[1],width:Math.max(1,layer.width+delta[2]),height:Math.max(1,layer.height+delta[3])};
+   applyProgress(merged,updated);
    instances.push(merged);
   }
   for(const {z,layer} of fresh.values())instances.splice(z==null?instances.length:Math.max(0,z),0,layer);

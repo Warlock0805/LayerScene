@@ -13,7 +13,7 @@ const targetFields={projectId:id,pageId:id,sourceVersionId:id,sourceSha256:sha25
  baseRevisionId:nullable(id),baseListSha256:nullable(sha256),componentId:nullable(componentId)};
 const layer={type:'string',maxLength:100};
 const analysisTarget=object({layer,exclude:{type:'array',items:layer,maxItems:200}});
-const target=object({...targetFields,analysisTarget,requestId:sha256,workflowVersion:{type:'string'},workflowFingerprint:sha256,baseObservationVersion:{type:'integer',minimum:0}},Object.keys(targetFields));
+const target=object({...targetFields,batchId:id,analysisTarget,requestId:sha256,workflowVersion:{type:'string'},workflowFingerprint:sha256,baseObservationVersion:{type:'integer',minimum:0}},Object.keys(targetFields));
 const referenceBBox={type:'array',minItems:4,maxItems:4,items:{type:'integer'},description:'实际观察框的原图像素坐标 [左,上,右,下]，右下边界可等于原图尺寸'};
 const detail={type:'string',minLength:1,maxLength:1000};
 const appearance=object({structure:detail,color:detail,material:detail,direction:detail,effects:detail,bounds:detail});
@@ -42,6 +42,10 @@ export const componentObservationTool={
   listPath:{...path,description:'原 skill 已保存并校验的同级五列权威清单路径'},
   listSha256:{...sha256,description:'五列权威清单原字节 SHA-256'},
   backupPath:{...path,description:'原 skill 修订权威清单后保存的旧修订原字节备份路径'},
+  seriesObservations:{type:'array',maxItems:400,description:'同名系列逐图核对。新增和状态变化项用本图英文名，共用项用前图英文名并填写本图 referenceBBox、repeatBoxes 和 evidence。subject 写主体造型和用途，固定画面文字单列，状态与装饰据实填写。',items:object({
+   englishName:detail,subject:detail,color:detail,material:detail,fixedText:detail,decoration:detail,state:detail,
+   referenceBBox,repeatBoxes:{type:'array',maxItems:100,items:referenceBBox},evidence:detail,question:detail,layer
+  },['englishName','subject','color','material','fixedText','decoration','state'])},
   observations:{type:'array',items:object({componentId,layer,
    referenceBBox,repeatBoxes:{type:'array',items:referenceBBox,maxItems:100,description:'共用素材的其他实际出现位置，不重复主框'},
    appearance,question:detail,overlays:{type:'array',maxItems:200,items:detail},
@@ -60,7 +64,7 @@ export const componentObservationTool={
 export async function useComponentObservation(origin,args,api){
  const {action,canvasUrl,sourceVersionId,...body}=args;
  const content=['listPath','listSha256','observations','ordinaryTexts','artworkTexts'];
- const allowed={prepare:['analysisTarget'],publish:['target','backupPath',...content],preview:['filePath','sourceSha256',...content]};
+ const allowed={prepare:['analysisTarget'],publish:['target','backupPath','seriesObservations',...content],preview:['filePath','sourceSha256',...content]};
  if(!Object.hasOwn(allowed,action)||Object.keys(body).some(key=>!allowed[action].includes(key))||
   sourceVersionId!==undefined&&(action!=='prepare'||typeof sourceVersionId!=='string'||!new RegExp(uuid).test(sourceVersionId)))
   throw new Error('请提供明确的组件观察操作及其对应的输入。');

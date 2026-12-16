@@ -144,6 +144,7 @@ function visibleList(record,filePath=record?.backupPath??record?.listPath,archiv
  });
  return {id,version,listSha256,filePath,rows,observations,ordinaryTexts,artworkTexts,
   ...(record.analysisTarget?{analysisTarget:record.analysisTarget}:{}),...(record.excluded?{excluded:record.excluded}:{}),
+  ...(record.seriesReview?{seriesReview:record.seriesReview}:{}),
   ...(record.chatRequestId?{chatRequestId:record.chatRequestId,workflow:record.workflow}:{}),
   ...(record.analysisTaskId?{analysisTaskId:record.analysisTaskId,workflow:record.workflow}:{}),
   ...(record.inheritance?{inheritance:{...record.inheritance,projectId:projectId??record.inheritance.projectId}}:{}),...(archived?{archived}:{}),
@@ -493,7 +494,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   const {projectId,pageId,sourceVersionId,sourceSha256,filePath,baseRevisionId,baseListSha256,baseObservationVersion,
    componentId,workflowVersion,workflowFingerprint}=target;
   return digest(JSON.stringify([projectId,pageId,sourceVersionId,sourceSha256,filePath,baseRevisionId,baseListSha256,
-   baseObservationVersion,componentId,workflowVersion,workflowFingerprint,target.analysisTarget?.layer,target.analysisTarget?.exclude]));
+   baseObservationVersion,componentId,workflowVersion,workflowFingerprint,target.analysisTarget?.layer,target.analysisTarget?.exclude,...(target.batchId?[target.batchId]:[])]));
  }
  function validateChatObservations(result,scope,previous,target,input){
   applyAnalysisTarget(service,scope,target.analysisTarget);
@@ -526,7 +527,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    result.annotations=(previous.annotations??[]).filter(t=>!selected.has(t.componentId));
   }
  }
- async function prepareObservation(input,requested,history=false){
+ async function prepareObservation(input,requested,history=false,batch){
   const {project,page,source}=await scope(input);
   if(!source)throw invalid('当前界面暂无可观察图片，请设置原图或明确选择视觉稿',404);
   if(!history)assertAvailableSource(page,source,input.sourceVersionId);
@@ -550,10 +551,10 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     baseRevisionId:selected?.id??null,baseListSha256:selected?.listSha256??null,componentId:component?.id??null,
     ...(selected?{baseObservationVersion:selected.observationVersion??0}:{})}};
   if(!input.chatAnalysis)return prepared;
-  const {workflow,root}=await componentAnalysisRules(service.workflowRuntime);
+  const {workflow,root}=batch??await componentAnalysisRules(service.workflowRuntime);
   const canvas=recognitionScope(source,list,project);
   applyAnalysisTarget(service,canvas,input.analysisTarget);
-  const target={...prepared.target,...(canvas.target?{analysisTarget:canvas.target}:{}),workflowVersion:workflow.version,workflowFingerprint:workflow.fingerprint};
+  const target={...prepared.target,...(batch?{batchId:batch.batchId}:{}),...(canvas.target?{analysisTarget:canvas.target}:{}),workflowVersion:workflow.version,workflowFingerprint:workflow.fingerprint};
   return {...prepared,workflow,workflowRoot:root,canvas,target:{...target,requestId:chatTargetId(target)}};
  }
  return {
@@ -784,6 +785,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    return {bytes:await sourceBytes(path,source.sha256),mime:source.archiveMime??mediaType(extname(path).slice(1).toLowerCase())};
   },
   prepare:prepareObservation,
+  prepareBatch:(input,batch)=>prepareObservation({...input,chatAnalysis:true},undefined,false,batch),
   inspect:input=>prepareObservation(input,undefined,true),
   async verifiedPreviousList(target){
    const {projectId,pageId,sourceVersionId,sourceSha256,revisionId,listPath,listVersion,listSha256}=target;
@@ -818,7 +820,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     return visibleList(record);
    });
   },
-  async publish(input){
+  async publish(input,series){
    const target=input.target??{},{projectId,pageId,sourceVersionId,sourceSha256,baseRevisionId,baseListSha256}=target;
    const chat=input.chatAnalysis||target.requestId!==undefined||target.workflowFingerprint!==undefined||target.workflowVersion!==undefined;
    if(chat&&(!target.requestId||target.requestId!==chatTargetId(target)))throw invalid('原请求冻结的目标或工作流摘要不符，请核对原图版。',409);
@@ -841,11 +843,15 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     if(chat){
      if(previous&&previous.listSha256!==result.listSha256&&target.baseObservationVersion!==(previous.observationVersion??0))
       throw invalid('发起分析后已有新观察，请重新核对当前图版。',409);
-     validateChatObservations(result,recognitionScope(source,previous,project),previous,target,input);
+     const scope=recognitionScope(source,previous,project);
+     scope.emptyDifference=!!series?.item.seriesIndex&&!result.rows.length;
+     validateChatObservations(result,scope,previous,target,input);
+     if(series)binding.seriesReview=series.review(result,scope);
+     else if(input.seriesObservations!==undefined)throw invalid('请使用原批次的冻结目标核对系列。');
      const {workflow}=await componentAnalysisBinding(service.workflowRuntime,{version:target.workflowVersion,fingerprint:target.workflowFingerprint});
-     await validateAnalyzedList(service,result.listPath,workflow);
+     await validateAnalyzedList(service,result.listPath,workflow,scope.emptyDifference);
      if(await listStatus(result.listPath,result.listSha256)!=='verified')throw invalid('五列清单在校验期间发生变化，请核对原文件。',409);
-     binding={chatRequestId:target.requestId,workflow,...(target.analysisTarget?{analysisTarget:target.analysisTarget}:{}),
+     binding={...binding,chatRequestId:target.requestId,workflow,...(target.analysisTarget?{analysisTarget:target.analysisTarget}:{}),
       ...(result.annotations?{annotations:result.annotations}:{})};
     }
     const request=chat?{requestId:target.requestId}:{};
@@ -862,7 +868,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
      const ordinaryTexts=input.ordinaryTexts===undefined?previous.ordinaryTexts:result.ordinaryTexts;
      const artworkTexts=input.artworkTexts===undefined?previous.artworkTexts:result.artworkTexts;
      const receipt={...request,projectId,pageId,sourceVersionId,revisionId:previous.id,listSha256:previous.listSha256,filePath:result.listPath};
-     if((!chat||previous.chatRequestId===target.requestId)&&isDeepStrictEqual(previous.observations,observations)&&isDeepStrictEqual(previous.ordinaryTexts,ordinaryTexts)&&
+     if((!chat||previous.chatRequestId===target.requestId&&isDeepStrictEqual(previous.seriesReview,binding.seriesReview))&&isDeepStrictEqual(previous.observations,observations)&&isDeepStrictEqual(previous.ordinaryTexts,ordinaryTexts)&&
       isDeepStrictEqual(previous.artworkTexts,artworkTexts))return receipt;
      if(target.baseObservationVersion!==undefined&&target.baseObservationVersion!==(previous.observationVersion??0))
       throw invalid('发起分析后已有新观察，请重新核对当前图版。',409);

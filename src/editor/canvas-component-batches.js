@@ -1,3 +1,5 @@
+import {componentAnalysisRules} from './component-analysis-rules.js';
+import {componentSeries,reviewSeries,validateSeries} from './component-series.js';
 import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {join,relative} from 'node:path';
@@ -38,7 +40,8 @@ export function createCanvasComponentBatches(service,observations,production,imp
    selections.some(item=>!validId(item?.pageId)||item.sourceVersionId!=null&&!validId(item.sourceVersionId))||
    new Set(selections.map(item=>item.pageId)).size!==selections.length)
    throw invalid('请明确每个界面及其组件分析所用的图片版本');
-  return selections.map(({pageId,sourceVersionId})=>({pageId,sourceVersionId:sourceVersionId??null}));
+  return selections.map(({pageId,sourceVersionId,analysisTarget})=>({pageId,sourceVersionId:sourceVersionId??null,
+   ...(analysisTarget!==undefined?{analysisTarget}:{})}));
  }
  async function analysisView(record,item){
   if(item.id!==item.workItemId)return {...item,status:item.workItemId?'reused':'needs-attention'};
@@ -53,7 +56,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
    const status=!list?'needs-analysis':listFileStatus!=='verified'?'needs-attention':!list.rows.length?'empty':'ready';
    const reason=status==='needs-attention'?'原权威清单文件已变化或暂不可用，请先在原聊天核对。':null;
    const productionTarget=status==='ready'?(await production.prepareFromObservation(prepared)).target:null;
-   return {...item,analysisTarget,list,listFileStatus,status,reason,productionTarget};
+   return {...item,analysisTarget:item.analysisTarget??analysisTarget,list,listFileStatus,status,reason,productionTarget};
   }catch(error){
    if(!error.status)throw error;
    return {...item,status:'needs-attention',reason:error.message};
@@ -80,7 +83,51 @@ export function createCanvasComponentBatches(service,observations,production,imp
    items.push({...await viewItem(record,item),pageAvailable:!!page,pageName:page?.name??item.pageName??item.name});
   }
   const {batchId,projectId,importOperationId,createdAt,approval=null}=record;
-  return {batchId,projectId,importOperationId,createdAt,approval,items,workItems:items.filter(item=>item.id===item.workItemId)};
+  const workItems=items.filter(item=>item.id===item.workItemId);
+  const result={batchId,projectId,importOperationId,createdAt,approval,items,workItems};
+  if(record.analysisWorkflow){
+   result.workflow=record.analysisWorkflow;
+   result.seriesValidated=false;
+   try{
+    result.workflowRoot=(await componentAnalysisRules(service.workflowRuntime,result.workflow)).root;
+    const missing=workItems.find(i=>!i.list||i.listFileStatus!=='verified'||i.source?.removed);
+    if(missing)result.analysisIssue=missing.name+' 缺少已核对的独立清单。';
+    else if(workItems.length){
+     for(const item of workItems){
+      if(!item.list.seriesReview&&workItems.some(other=>other.seriesId===item.seriesId&&item.id!==other.id))
+       throw invalid(item.name+' 缺少系列成员外观核对。',409);
+      if(item.canvas?.target&&item.list.chatRequestId!==item.analysisTarget.requestId)
+       throw invalid(item.name+' 请先核对本次指定的目标层及排除项。',409);
+     }
+     await validateSeries(service,result.workflowRoot,workItems);
+     result.seriesValidated=true;
+    }
+   }
+   catch(error){result.analysisIssue=error.message;}
+   if(!result.seriesValidated)for(const item of workItems)item.productionTarget=null;
+  }
+  return result;
+ }
+ async function publish(input){
+  const {projectId,batchId,pageId}=input.target;
+  return exclusive(projectId,batchId,async()=>{
+   const record=await required(projectId,batchId);
+   const item=record.members.find(i=>i.pageId===pageId&&i.analysisTarget);
+   if(!item||!isDeepStrictEqual(item.analysisTarget,input.target))throw invalid('请核对批次及原图版的冻结目标。',409);
+   try{
+    const group=record.members.filter(i=>i.seriesId===item.seriesId);
+    const prior=[];
+    for(const member of group.slice(0,item.seriesIndex)){
+     const current=await analysisView(record,member);
+     if(current.listFileStatus!=='verified'||!current.list?.seriesReview)
+      throw invalid('请先核对 '+member.name+' 的独立清单及系列观察。',409);
+     prior.push(current);
+    }
+    const series=group.length>1||input.seriesObservations!==undefined?
+     {item,review:(result,scope)=>reviewSeries(service,item,prior,input.seriesObservations,result,scope)}:null;
+    return await observations.publish(input,series);
+   }catch(error){throw invalid(item.name+' · '+error.message,error.status??409);}
+  });
  }
  function productionScope(record,items){
   if(!Array.isArray(items)||!items.length||items.length>record.members.length||
@@ -104,6 +151,10 @@ export function createCanvasComponentBatches(service,observations,production,imp
     if(!isDeepStrictEqual(scope,productionScope(record,record.productionItems)))
      throw invalid('制作批次已有冻结的原确认范围，请沿用原成员、图版、清单和目录',409);
    }else{
+    if(record.analysisWorkflow){
+     const result=await view(record);
+     if(!result.seriesValidated)throw invalid(result.analysisIssue??'请先核对系列清单。',409);
+    }
     const paths=new Set();
     for(const entry of scope){
      const member=record.members.find(item=>item.id===entry.memberId&&item.workItemId===item.id);
@@ -145,7 +196,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
    return view(record);
   });
  }
- async function prepare({projectId,batchId,importOperationId, selections=[]}){
+ async function prepare({projectId,batchId,importOperationId, selections=[],chatAnalysis=false}){
   if(importOperationId!==undefined&&!validId(importOperationId))throw invalid('请指定已确认的原图导入批次');
   const selection=choices(selections,!importOperationId),request={importOperationId:importOperationId??null,selections:selection};
   return exclusive(projectId,batchId,async()=>{
@@ -155,7 +206,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
     return view(prior);
    }
    const project=await service.readCanvasProject(projectId);
-   const selected=new Map(selection.map(({pageId,sourceVersionId})=>[pageId,sourceVersionId]));
+   const selected=new Map(selection.map(item=>[item.pageId,item]));
    const imported=importOperationId&&await imports.state({projectId,operationId:importOperationId});
    if(imported&&!imported.batchId)throw invalid('请先完成原图批次导入',409);
    if(imported&&selection.some(item=>!imported.items.some(entry=>entry.pageId===item.pageId&&entry.pageAvailable)))
@@ -164,6 +215,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
     const page=project.pages.find(item=>item.id===pageId);
     return {id:randomUUID(),pageId,pageName:page?.name,name:page?.name??pageId,pageAvailable:!!page};
    });
+   const batch=chatAnalysis?{...await componentAnalysisRules(service.workflowRuntime),batchId}:null;
    const members=[],seen=new Map();
    for(const {id,name,pageId,pageName,pageAvailable,filePath,sourcePath,error} of entries){
     const item={id,name,pageId:pageId??null,pageName:pageName??null,importPath:filePath??sourcePath??null,
@@ -176,7 +228,9 @@ export function createCanvasComponentBatches(service,observations,production,imp
     if(seen.has(pageId)){item.workItemId=seen.get(pageId);continue;}
     seen.set(pageId,id);item.workItemId=id;
     try{
-     const prepared=await observations.prepare({projectId,pageId,sourceVersionId:selected.get(pageId)});
+     const input={projectId,pageId,...selected.get(pageId)};
+     const prepared=batch?await observations.prepareBatch(input,batch):await observations.prepare(input);
+     if(batch){item.analysisTarget=prepared.target;item.canvas=prepared.canvas;}
      item.source=prepared.source;item.filePath=prepared.filePath;
     }catch(error){
      if(!error.status)throw error;
@@ -184,6 +238,13 @@ export function createCanvasComponentBatches(service,observations,production,imp
     }
    }
    const record={projectId,batchId,importOperationId:request.importOperationId,request,members,createdAt:new Date().toISOString()};
+   if(batch){
+    record.analysisWorkflow=batch.workflow;
+    const work=members.filter(item=>item.analysisTarget);
+    const groups=await componentSeries(service,batch.root,work);
+    record.members=groups.flatMap(group=>group.map((index,seriesIndex)=>({...work[index],seriesIndex,seriesId:work[group[0]].id})))
+     .concat(members.filter(item=>!item.analysisTarget));
+   }
    await persist(record);
    return view(record);
   });
@@ -201,5 +262,5 @@ export function createCanvasComponentBatches(service,observations,production,imp
  async function exportMembers(projectId,batchId){
   return (await required(projectId,batchId)).members;
  }
- return {prepare,state,start,sync,exportMembers};
+ return {prepare,state,start,sync,exportMembers,publish};
 }

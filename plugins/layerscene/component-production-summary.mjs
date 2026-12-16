@@ -41,10 +41,12 @@ export function compactRun(run){
 }
 
 export function compactCanvasBatch(result){
- const {batchId,projectId,approval,items}=result;
- return {batchId,projectId,approval,items:items.map(item=>{
+ const {batchId,projectId,approval,items,workflow,workflowRoot,analysisIssue,seriesValidated}=result;
+ return {batchId,projectId,approval,workflow,workflowRoot,analysisIssue,seriesValidated,items:items.map(item=>{
   const {id,workItemId,pageId,pageName,status,reason,analysisIssue,analysisTarget,productionTarget,approvedTarget,runs}=item;
-  return {id,workItemId,pageId,pageName,status,reason,analysisIssue,analysisTarget,
+  const {seriesIndex,seriesId,name,canvas,componentCount,list}=item;
+  return {id,workItemId,pageId,pageName,status,reason,analysisIssue,analysisTarget,seriesIndex,seriesId,name,canvas,
+   componentCount,rowCount:list?.rows.length,seriesReview:list?.seriesReview,
    productionTarget,approvedTarget,runs:runs.map(compactRun)};
  })};
 }

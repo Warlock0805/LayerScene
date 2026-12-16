@@ -99,7 +99,7 @@ export async function prepareCanvasAnalysis(service,observations,project,pageId,
   images:['data:'+mime+';base64,'+bytes.toString('base64')],details:{workflow:rules.workflow,canvas,previousRows:list?.rows,sourceSize:{width:source.width,height:source.height},targets}};
 }
 
-export function validateCanvasAnalysis(value,{width,height,changes,target,excluded=[],selectedRows,submittedList},report=()=>{}){
+export function validateCanvasAnalysis(value,{width,height,changes,target,excluded=[],selectedRows,submittedList,emptyDifference},report=()=>{}){
  const invalid=message=>{report(message);return null;};
  const text=(v,n=1000)=>typeof v==='string'&&v.trim()&&v.length<=n&&!/[\r\n\p{Cf}]/u.test(v);
  const box=b=>Array.isArray(b)&&b.length===4&&b.every(Number.isInteger)&&b[0]>=0&&b[1]>=0&&b[2]>b[0]&&b[3]>b[1]&&b[2]<=width&&b[3]<=height;
@@ -108,7 +108,7 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,exclud
   (!ordinary||['fixed','variable','uncertain'].includes(t.classification))&&order(t.z)&&(t.style==null||validObservedTextStyle(t.style))&&
   (t.purpose===undefined||text(t.purpose,250))&&(t.evidence===undefined||text(t.evidence)));
  const rows=value?.components;
- if(!Array.isArray(rows)||!rows.length||rows.length>200)return invalid('组件清单缺项或超过 200 项');
+ if(!Array.isArray(rows)||!emptyDifference&&!rows.length||rows.length>200)return invalid('组件清单缺项或超过 200 项');
  const missing=changes?.find(row=>!rows.some(item=>item?.id===row.id));
  if(missing)return invalid(missing.id+' 缺少指定组件');
  if(!Array.isArray(value.ordinaryTexts)||value.ordinaryTexts.length>200||changes&&value.ordinaryTexts.length)return invalid('普通文字的位置、样式、归属或分析范围无效');

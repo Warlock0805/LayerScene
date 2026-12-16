@@ -117,7 +117,7 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
    if(request.contractSha256||verified.has(scope.id))throw error('原制作目录暂不可用，请恢复后核对。');
    return null;
   }
-  const authority=await production.readAuthority(outputDirectory);
+  const authority=await production.readAuthority(outputDirectory,undefined,scope);
   const {confirmation,summary,members}=authority;
   if(request.contractSha256&&request.contractSha256!==authority.contractSha256||
    !samePath(authority.sourcePath,scope.sourcePath)||authority.sourceSha256!==scope.sourceSha256||

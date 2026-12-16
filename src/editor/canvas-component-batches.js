@@ -114,13 +114,14 @@ export function createCanvasComponentBatches(service,observations,production,imp
      if(paths.has(key))throw invalid('整批确认中同一份权威清单只能登记一次',409);
      paths.add(key);
     }
+    record.workflow=await production.binding();
     record.productionItems=scope;
     await persist(record);
    }
    for(const entry of record.productionItems){
     if(entry.requestId)continue;
     try{
-     const {requestId}=await production.start(entry,{allowLegacyListPath:true,checkConfirmation:value=>checkApproval(record,value)});
+     const {requestId}=await production.start(entry,{batch:record,allowLegacyListPath:true,checkConfirmation:value=>checkApproval(record,value)});
      entry.requestId=requestId;delete entry.error;
     }catch(error){
      if(!error.status)throw error;

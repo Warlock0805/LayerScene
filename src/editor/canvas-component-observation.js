@@ -556,7 +556,8 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
      }
      if(retryOf.size)frozen.retryOf=[...retryOf];
     }
-    if(approvals.some(({id,confirmedAt,...prior})=>isDeepStrictEqual(prior,frozen)))return null;
+    const {workflow,...scope}=frozen;
+    if(approvals.some(({id,confirmedAt,workflow,...prior})=>isDeepStrictEqual(prior,scope)))return null;
     return {...current,approvals:[...approvals,{...frozen,id,confirmedAt}]};
    });
   },

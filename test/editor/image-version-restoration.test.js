@@ -774,6 +774,15 @@ test('跨图版继承缺素材时保护待确认项，可恢复失败的写入�
  const approved=await f.ok(prepare,{...scope(ready),componentApproval:approval.id});
  assert.equal(approved.approval.callLimit,1);
  assert.deepEqual(approved.target.componentIds,['C01']);
+ const production='/api/canvas/component-production/';
+ const {taskId,packageSha256}=await f.ok(production+'handoff',{...scope(ready),componentApproval:approval.id});
+ const execute=(actor,action)=>f.ok(production+'execute',{actor,action,taskId,packageSha256});
+ assert.equal((await execute(randomUUID(),'assign')).fork_turns,'none');
+ const worker=randomUUID(),taken=await execute(worker,'take');
+ assert.equal(taken.workflow.fingerprint,approval.workflow.fingerprint);
+ assert.deepEqual(taken.scope,['C01']);
+ assert.equal(taken.callLimit,1);
+ await execute(worker,'release');
  // 模拟本地账本已记录的失败，确认不会沿用耗尽的额度或重复授权。
  const root=join(f.root,'projects','.canvas-component-production'),requestId=sha('failed');
  await mkdir(root,{recursive:true});

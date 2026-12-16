@@ -1709,6 +1709,39 @@ test('单页共用实例预览和重开保留各自层序，移动一个实例�
  assert.equal(after.assets.find(a=>a.versionId===extra.versionId).png,replacement.toString('base64'));
 });
 
+test('沿用布局时保留整组删除的组件，按重建模式仍可从观察恢复全部位置',async t=>{
+ const {f,scope}=await oldBars(t,undefined,{track:{repeatBoxes:[[2,24,78,38],[2,44,78,58]]}});
+ await legacyReceipt(f,scope,{C01:solidPng(152,28,33),C02:solidPng(42,20,22)},true);
+ const {restoration}=await planFor(f,scope);
+ const {nodeId}=await f.ok(restorationApi+'generate-node',{...scope,nodeId:f.source.id,imageVersionId:f.source.versionId,
+  versionId:restoration.versionId,revision:(await f.ok(f.projectPath)).revision});
+ const current=async()=>(await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ const original=await current(),{layout:{layers}}=await f.ok(original.preview.layoutUrl);
+ const isTrack=layer=>layer.restorationMember?.key==='level-track';
+ assert.equal(layers.filter(isTrack).length,3);
+ await f.ok(f.route+'/nodes/'+nodeId+'/versions/'+original.versionId+'/save',{operationId:randomUUID(),layers:layers.filter(l=>!isTrack(l))});
+ const {projectId,pageId}=f;
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'更新.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const target={projectId,pageId,sourceVersionId:referenceId},path='/api/canvas/component-inheritance/';
+ const data={...target,fromId:f.source.id,fromRevision:f.revisionId,layoutId:(await current()).versionId,options:{auto:false}};
+ const plan=await f.ok(path+'preview',data);
+ const {revisionId}=await f.ok(path+'apply',{...data,digest:plan.digest,decisions:plan.items.map(({uid})=>({uid,action:'reuse'}))});
+ for(const layoutMode of [undefined,'rebuild']){
+  const revised={...target,componentRevision:revisionId,...(layoutMode?{layoutMode}:{})};
+  const {restoration}=await planFor(f,revised);
+  assert.ok(restoration.versionId,JSON.stringify(restoration.issues));
+  const result=await f.ok(restorationApi+'preview',{...revised,versionId:restoration.versionId});
+  assert.equal(result.layout.layers.filter(isTrack).length,layoutMode?3:0);
+  assert.equal(result.layout.layers.filter(l=>l.restorationMember?.key==='level-fill').length,1);
+  if(!layoutMode){
+   const {nodeId}=await f.ok(restorationApi+'generate-node',{...revised,nodeId:referenceId,imageVersionId:referenceId,
+    versionId:restoration.versionId,revision:(await f.ok(f.projectPath)).revision});
+   const saved=(await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+   assert.equal((await f.ok(saved.preview.layoutUrl)).layout.layers.filter(isTrack).length,0);
+  }
+ }
+});
+
 test('沿用布局时已有底槽和新增填充按新实例数量、内沿与方向装配',async t=>{
  const remote=analysisProvider(body=>{
   const {targets}=JSON.parse(body.input[1].content[0].text);

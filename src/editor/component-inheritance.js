@@ -208,8 +208,18 @@ export function createComponentInheritance(service,observations,production,resto
    }
    items.push(data);
   }
-  if(template){
-   for(const layer of template.layers)if(attachments.has(layer.id))layer.inheritedKey=attachments.get(layer.id);
+  const layout=template&&{width:template.width,height:template.height,groups:template.groups,layers:template.layers,
+   assets:snapshot.assets.map(({url,...meta})=>meta)};
+  if(layout){
+   for(const layer of layout.layers)if(attachments.has(layer.id))layer.inheritedKey=attachments.get(layer.id);
+   // 只有冻结清单与原还原记录均能核对时，才将整组缺席视为人工删除。
+   const {list:frozen,generated}=snapshot.restoration??{};
+   if(frozen?.id&&generated?.revisionId===frozen.id&&Array.isArray(frozen.rows)&&Array.isArray(generated.assets)){
+    const placed=new Set(generated.assets.map(asset=>asset.componentId));
+    const present=new Set(imageLayers.map(byKey));
+    const removed=frozen.rows.filter(row=>placed.has(row.id)&&!present.has(row.englishName)).map(row=>row.englishName);
+    if(removed.length)layout.removedMembers=removed;
+   }
   }
   if(review){
    const links=[],copies=[];
@@ -248,8 +258,7 @@ export function createComponentInheritance(service,observations,production,resto
     observationVersion:list.observationVersion,options,excluded:[],...list.inheritance,initial:false,items:links};
    if(template){
     inherited.layoutChoice=layoutChoice;
-    inherited.layout={width:template.width,height:template.height,groups:template.groups,layers:template.layers,
-     assets:snapshot.assets.map(({url,...meta})=>meta)};
+    inherited.layout=layout;
    }
    return {items,inherited,revision,copies};
   }
@@ -317,8 +326,7 @@ export function createComponentInheritance(service,observations,production,resto
   const transform=text=>text.referenceBBox&&options.list?{...text,referenceBBox:mapBox(text.referenceBBox,canvas,source,target.source)}:text;
   const inheritance={projectId,key:hash([digest,input.decisions]),source:refOf(source),sourceRevision:list.id,listSha256:list.listSha256,
    observationVersion:list.observationVersion,options,items:links,initial:!target.list,layoutChoice,
-   layout:template&&{width:template.width,height:template.height,groups:template.groups,layers:template.layers,
-    assets:snapshot.assets.map(({url,...meta})=>meta)},excluded:items.filter(i=>!links.some(l=>l.uid===i.uid)).map(i=>({uid:i.uid,key:i.key,kind:i.kind}))};
+   layout,excluded:items.filter(i=>!links.some(l=>l.uid===i.uid)).map(i=>({uid:i.uid,key:i.key,kind:i.kind}))};
   if(revision!==project.revision)throw error('工程已有新修改，请重新核对。');
   const inherited={projectRevision:revision,inheritance,rows,observations:observationsOut,annotations,
    ...(excluded.length?{excluded:[...new Map(excluded.map(row=>[row.englishName,row])).values()]}:{}),

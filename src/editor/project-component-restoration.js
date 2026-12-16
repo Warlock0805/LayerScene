@@ -421,7 +421,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    applyProgress(merged,updated);
    instances.push(merged);
   }
-  const placed=new Set(layers.map(layer=>layer.inheritedKey??layer.restorationMember?.key));
+  const placed=new Set([...(template.removedMembers??[]),...layers.map(layer=>layer.inheritedKey??layer.restorationMember?.key)]);
   for(const {z,layer} of fresh.values()){
    const {key:name,instance=0}=layer.restorationMember;
    const original=plan.list.inheritance.items.find(item=>item.key===name);

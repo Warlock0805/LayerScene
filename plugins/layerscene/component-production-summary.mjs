@@ -42,7 +42,8 @@ export function compactRun(run){
 
 export function compactCanvasBatch(result){
  const {batchId,projectId,approval,items,workflow,workflowRoot,analysisIssue,seriesValidated}=result;
- return {batchId,projectId,approval,workflow,workflowRoot,analysisIssue,seriesValidated,items:items.map(item=>{
+ return {batchId,projectId,approval,workflow,workflowRoot,analysisIssue,seriesValidated,
+  productionWorkflow:result.productionWorkflow,productionRoot:result.productionRoot,productionIssue:result.productionIssue,items:items.map(item=>{
   const {id,workItemId,pageId,pageName,status,reason,analysisIssue,analysisTarget,productionTarget,approvedTarget,runs}=item;
   const {seriesIndex,seriesId,name,canvas,componentCount,list}=item;
   return {id,workItemId,pageId,pageName,status,reason,analysisIssue,analysisTarget,seriesIndex,seriesId,name,canvas,

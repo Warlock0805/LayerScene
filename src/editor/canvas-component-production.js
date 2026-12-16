@@ -401,5 +401,5 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    requestId,artifactId,path:artifact.path,recordPath:artifact.recordPath,phase:artifact.phase,attemptId:artifact.attemptId,sha256:artifact.sha256}};
  }
  return {prepare,prepareFromObservation,start,sync,state,image,delivery,readAuthority,validateList,registerHistorical,workbenchOperation,
-  binding:async()=>(await resolveWorkflow()).workflow,recordNames:records,readRecord};
+  binding:resolveWorkflow,recordNames:records,readRecord};
 }

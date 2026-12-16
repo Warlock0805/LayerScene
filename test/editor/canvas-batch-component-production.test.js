@@ -249,6 +249,21 @@ test('组件批次从已导入的实际成员冻结图版，别名共用一份�
 });
 
 
+test('整批初始化前已交付制作依据，首次登记前换版仍沿用原指纹',async t=>{
+ const f=await fixture(t),item=(await f.prepare()).workItems[0];
+ const listPath=join(f.directory,'01(组件列表).md');
+ await writeFile(listPath,list);
+ await f.ok('/api/canvas/component-observation/publish',{target:item.analysisTarget,listPath,listSha256:sha(list)});
+ const {productionWorkflow,productionRoot,workItems:[ready]}=await f.state();
+ assert.equal(productionWorkflow?.version,'black-white-pair-ui-assets-2026-10-27');
+ const outputDirectory=join(f.root,'切图');
+ await runFile(process.env.LAYERSCENE_PYTHON??'python',['-B',workflow,productionRoot,'initialize',f.root,item.filePath,ready.productionTarget.listPath,outputDirectory],
+  {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+ await f.restart(fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-12-16-optimized/',import.meta.url)));
+ const result=await f.ok(endpoint+'/start',{...f.base,items:[{memberId:item.id,target:ready.productionTarget,outputDirectory}]});
+ assert.equal(result.workItems[0].runs[0]?.workflow.fingerprint,productionWorkflow.fingerprint,result.workItems[0].reason);
+});
+
 test('各图使用同一份整批确认，目录故障独立恢复，合格 PNG 与未知返回留在原页',async t=>{
  const f=await fixture(t);
  const {workItems}=await f.prepare(),outputs=[];
@@ -340,6 +355,25 @@ async function publishPage(f,item,content,seriesObservations,observations=[obser
 const emptyList=list.slice(0,list.indexOf('| C01'));
 const variant=list.replace('小底板','选中底板').replace('panel','panel-selected');
 const normal={...visual,englishName:'panel'},selected={...visual,englishName:'panel-selected',state:'选中'};
+test('整图批次只认本次已接回的观察，同图另批核对后须重新确认',async t=>{
+ const f=await fixture(t),first=(await f.prepare()).workItems[0];
+ const prepare=batchId=>f.ok(endpoint+'/prepare',{projectId:f.base.projectId,batchId,chatAnalysis:true,selections:[{pageId:first.pageId}]});
+ const publish=async result=>{
+  const item=result.workItems[0],listPath=join(f.directory,'01(组件列表).md');
+  await writeFile(listPath,list);
+  await f.ok('/api/canvas/component-observation/publish',{target:item.analysisTarget,listPath,listSha256:sha(list),observations:[observed]});
+ };
+ const a=randomUUID(),b=randomUUID();
+ await publish(await prepare(a));
+ assert.equal((await prepare(a)).seriesValidated,true);
+ const next=await prepare(b);
+ assert.equal(next.seriesValidated,false);
+ assert.equal(next.workItems[0].productionTarget,null);
+ await publish(next);
+ assert.equal((await prepare(b)).seriesValidated,true);
+ assert.equal((await prepare(a)).seriesValidated,false);
+});
+
 test('插件系列按基准和数字顺序冻结同一版本，各图直接交回原目标',async t=>{
  const f=await fixture(t,{series:true});
  const {workItems,workflow,workflowRoot}=await f.plugin('prepare');
@@ -435,7 +469,8 @@ test('插件系列按各页指定层排除共用项，核对实际件数并防�
  await f.ok('/api/canvas/component-observation/publish',{target:single.analysisTarget,listPath,listSha256:sha(collection)});
  const batchId=randomUUID(),scope={layer:'奖励',exclude:['小底板']};
  const pageId=old.workItems.find(i=>i.name==='activity2.png').pageId;
- const [base,change,empty]=(await f.plugin('prepare',{batchId,selections:[{pageId,analysisTarget:scope}]})).workItems;
+ const [base,change,empty,other]=(await f.plugin('prepare',{batchId,selections:[{pageId,analysisTarget:scope}]})).workItems;
+ await publishPage(f,other,collection,undefined,[observed,{...observed,componentId:'C02',referenceBBox:[42,5,62,25]}]);
  assert.deepEqual(change.analysisTarget.analysisTarget,scope);
  await publishPage(f,base,list,[normal]);
  await assert.rejects(publishPage(f,change,emptyList,[{...shared,layer:'奖励'}],[]),/activity2.png.*panel.*排除/);

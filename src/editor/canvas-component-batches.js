@@ -43,6 +43,12 @@ export function createCanvasComponentBatches(service,observations,production,imp
   return selections.map(({pageId,sourceVersionId,analysisTarget})=>({pageId,sourceVersionId:sourceVersionId??null,
    ...(analysisTarget!==undefined?{analysisTarget}:{})}));
  }
+ function received(item,list){
+  const {receipt,analysisTarget}=item;
+  return receipt&&list&&list.id===receipt.revisionId&&list.listSha256===receipt.listSha256&&
+   list.observationVersion===receipt.observationVersion&&list.chatRequestId===analysisTarget.requestId&&
+   list.workflow?.version===analysisTarget.workflowVersion&&list.workflow.fingerprint===analysisTarget.workflowFingerprint;
+ }
  async function analysisView(record,item){
   if(item.id!==item.workItemId)return {...item,status:item.workItemId?'reused':'needs-attention'};
   if(!item.source)return {...item,status:'needs-attention'};
@@ -55,7 +61,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
     throw invalid('原请求绑定的源图路径或摘要已变化，请核对原文件',409);
    const status=!list?'needs-analysis':listFileStatus!=='verified'?'needs-attention':!list.rows.length?'empty':'ready';
    const reason=status==='needs-attention'?'原权威清单文件已变化或暂不可用，请先在原聊天核对。':null;
-   const productionTarget=status==='ready'?(await production.prepareFromObservation(prepared)).target:null;
+   const productionTarget=status==='ready'&&(!record.analysisWorkflow||received(item,list))?(await production.prepareFromObservation(prepared)).target:null;
    return {...item,analysisTarget:item.analysisTarget??analysisTarget,list,listFileStatus,status,reason,productionTarget};
   }catch(error){
    if(!error.status)throw error;
@@ -100,11 +106,23 @@ export function createCanvasComponentBatches(service,observations,production,imp
        throw invalid(item.name+' 请先核对本次指定的目标层及排除项。',409);
      }
      await validateSeries(service,result.workflowRoot,workItems);
+     const unverified=workItems.find(item=>!received(item,item.list));
+     if(unverified)throw invalid(unverified.name+' 请按本批次原请求核对清单修订、观察版本及分析规则。',409);
      result.seriesValidated=true;
     }
    }
    catch(error){result.analysisIssue=error.message;}
    if(!result.seriesValidated)for(const item of workItems)item.productionTarget=null;
+  }
+  if(record.workflow){
+   result.productionWorkflow=record.workflow;
+   if(workItems.some(item=>item.productionTarget)){
+    try{result.productionRoot=(await production.binding(record)).root;}
+    catch(error){
+     result.productionIssue=error.message;
+     for(const item of workItems)item.productionTarget=null;
+    }
+   }
   }
   return result;
  }
@@ -119,13 +137,19 @@ export function createCanvasComponentBatches(service,observations,production,imp
     const prior=[];
     for(const member of group.slice(0,item.seriesIndex)){
      const current=await analysisView(record,member);
-     if(current.listFileStatus!=='verified'||!current.list?.seriesReview)
+     if(current.listFileStatus!=='verified'||!current.list?.seriesReview||!received(member,current.list))
       throw invalid('请先核对 '+member.name+' 的独立清单及系列观察。',409);
      prior.push(current);
     }
     const series=group.length>1||input.seriesObservations!==undefined?
      {item,review:(result,scope)=>reviewSeries(service,item,prior,input.seriesObservations,result,scope)}:null;
-    return await observations.publish(input,series);
+    const result=await observations.publish(input,series);
+    const {list}=await observations.inspect({projectId,pageId,sourceVersionId:item.source.id});
+    if(list?.id!==result.revisionId||list.chatRequestId!==item.analysisTarget.requestId)
+     throw invalid('当前清单已变化，请重新核对本次回执。',409);
+    item.receipt={revisionId:result.revisionId,listSha256:result.listSha256,observationVersion:list.observationVersion};
+    await persist(record);
+    return result;
    }catch(error){throw invalid(item.name+' · '+error.message,error.status??409);}
   });
  }
@@ -165,7 +189,8 @@ export function createCanvasComponentBatches(service,observations,production,imp
      if(paths.has(key))throw invalid('整批确认中同一份权威清单只能登记一次',409);
      paths.add(key);
     }
-    record.workflow=await production.binding();
+    if(!record.workflow)throw invalid('原批次未绑定制作规则，请重新核对制作依据与确认范围。',409);
+    await production.binding(record);
     record.productionItems=scope;
     await persist(record);
    }
@@ -237,7 +262,8 @@ export function createCanvasComponentBatches(service,observations,production,imp
      item.reason=error.message;
     }
    }
-   const record={projectId,batchId,importOperationId:request.importOperationId,request,members,createdAt:new Date().toISOString()};
+   const {workflow}=await production.binding();
+   const record={projectId,batchId,workflow,importOperationId:request.importOperationId,request,members,createdAt:new Date().toISOString()};
    if(batch){
     record.analysisWorkflow=batch.workflow;
     const work=members.filter(item=>item.analysisTarget);

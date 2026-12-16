@@ -608,7 +608,7 @@ export function createCanvasRestyles(service,previews){
    const project=service.current(projectId),page=service.pageFor(project,pageId),state=visualPageState(project,pageId),revision=project.revision;
    const candidate=state.candidates.find(item=>item.id===candidateId&&item.skill?.kind==='change-ui-style');
    if(!candidate||candidate.skillStatus!=='accepted'||isVisualCandidateRemoved(project,page,candidate.id))throw service.editError('该界面只能采用原 skill 已验收晋级且可用的正式视觉稿',409);
-   await verifyAdoptedFile(candidate);
+   await verifyAdoptedFile(candidate,project);
    const adopted=page.imageVersionCanvas?.adoptions?.at(-1);
    if(state.selection?.candidateId===candidateId&&(!adopted||adopted.versionId===candidateId))return structuredClone(project);
    if((state.selection?.candidateId??null)!==expectedSelectionId)throw service.editError('当前已采用视觉稿发生变化，请刷新、核对后再采用',409);
@@ -620,13 +620,23 @@ export function createCanvasRestyles(service,previews){
     targets:page.instances.map(layer=>layer.id)}},revision);
   });
  }
- async function verifyAdoptedFile(candidate){
-  if(!candidate.skill?.materialsRoot)return;
+ async function verifyAdoptedFile(candidate,project){
+  const request=project?.visualDrafts?.canvasRestyleRequests?.find(row=>row.id===candidate.skill?.requestId);
+  if(!candidate.skill?.materialsRoot){
+   if(request?.workflow)await historicalWorkflow(request.workflow,request.stem);
+   return;
+  }
   const {manifestPath,stem,materialsRoot}=candidate.skill;
   const {job}=await historicalJob(manifestPath,materialsRoot),item=job.items.find(item=>item?.stem===stem);
-  if(item?.status!=='accepted'||item.output?.sha256!==candidate.sha256)
-   throw service.editError('原正式视觉稿记录已变化，请刷新已有成果。',409);
-  await verifyHistorical({recordPath:manifestPath,job,item,root:materialsRoot});
+  const {sourceSha256,styleReference,verification,legacyEvidence,callSnapshotSha256,callId}=candidate.skill;
+  const active=job.calls?.find(call=>call.id===item?.active_call);
+  if(item?.status!=='accepted'||item.output?.sha256!==candidate.sha256||item.output.path!==candidate.sourceFilePath||
+   item.source?.sha256!==sourceSha256||job.style_ref?.sha256!==styleReference?.sha256||
+   verification&&(item.verification?.sha256!==verification.sha256||item.verification?.path!==verification.path)||
+   legacyEvidence&&(legacyEvidence.schemaVersion!==job.schema_version||legacyEvidence.prompt&&item.prompt?.sha256!==legacyEvidence.prompt.sha256)||
+   callSnapshotSha256&&(active?.id!==callId||active.snapshot?.sha256!==callSnapshotSha256))
+   throw service.editError('原正式视觉稿或审核依据与登记不符，请恢复对应清单和文件后核对已有成果。',409);
+  await verifyHistorical({recordPath:manifestPath,job,item,root:materialsRoot,project});
  }
  async function historicalJob(path,root){
   const bytes=await readSource(service,path,jsonLimit,root);
@@ -634,14 +644,33 @@ export function createCanvasRestyles(service,previews){
   if(!Array.isArray(job?.items))throw service.editError('原换风格清单缺少来源成员。',409);
   return {job,sha256:digest(bytes)};
  }
- async function verifyHistorical({recordPath,job,item,root}){
+ function registeredWorkflow(project,recordPath,item){
+  const prior=project?.canvasSkillResults?.flatMap(registration=>registration.snapshot.entries)
+   .find(entry=>entry.skill==='change-ui-style'&&entry.record?.path===recordPath&&entry.title===item.stem&&
+    entry.requirementVersion===item.requirement_version&&entry.workflow);
+  return prior?.workflow;
+ }
+ async function historicalWorkflow(expected,stem){
+  try{return await service.workflowRuntime.requireBundledWorkflow('change-ui-style',expected);}
+  catch(error){throw service.editError(`「${stem}」正式稿待核对。${error.message}`,409);}
+ }
+ async function verifyHistorical({recordPath,job,item,root,project}){
+  let skill,workflow;
+  if(root||job.schema_version!==5){
+   const version=item.requirement_version??String(job.schema_version);
+   const original=project?.visualDrafts?.canvasRestyleRequests?.find(row=>row.workflow&&row.manifestPath===recordPath&&
+    row.stem===item.stem&&row.requirementVersion===version);
+   const expected=original?.workflow??(await load(restyleId([recordPath,item.stem,version])))?.workflow;
+   const registered=registeredWorkflow(project,recordPath,item);
+   skill=await historicalWorkflow(expected??registered,item.stem);
+   workflow={version:skill.version,fingerprint:skill.fingerprint,original:!!(expected||registered?.original)};
+  }
   if(job.schema_version!==5){
-   const {root:skill}=await service.workflowRuntime.requireBundledWorkflow('change-ui-style');
    try{
     const python=await service.workflowRuntime.imagePython();
-    await exec(python,['-B',legacyReview,skill,root,recordPath,item.stem],{timeout:35000,windowsHide:true,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+    await exec(python,['-B',legacyReview,skill.root,root,recordPath,item.stem],{timeout:35000,windowsHide:true,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
     const bytes=await matchedArtifact(service,item.output,{limit:imageLimit,label:'正式 PNG',root});
-    return {bytes,path:item.output.path,verification:item.verification,...await decodeImportImage(service,bytes,'png')};
+    return {workflow,bytes,path:item.output.path,verification:item.verification,...await decodeImportImage(service,bytes,'png')};
    }catch(error){
     let detail;
     try{detail=JSON.parse(error.stdout).error;}catch{}
@@ -656,7 +685,7 @@ export function createCanvasRestyles(service,previews){
   styleReference.recordedPath=localPath(service,job.style_ref.path);
   const request={manifestPath:recordPath,stem:item.stem,requirementVersion:item.requirement_version,directories,source,styleReference,materialsRoot:root};
   const active=job.calls?.filter(call=>call?.id===item.active_call&&call.item_id===item.stem&&call.version===item.requirement_version)??[];
-  return readFormal(service,request,job,item,active.length===1?active[0]:null);
+  return {...await readFormal(service,request,job,item,active.length===1?active[0]:null),workflow};
  }
  async function sampleEvidence({recordPath,stem,sourceSha256,loaded}){
   recordPath=await realpath(localPath(service,recordPath)).catch(()=>null);
@@ -704,7 +733,7 @@ export function createCanvasRestyles(service,previews){
   const {job,sha256}=await historicalJob(recordPath,root),item=job.items.find(entry=>entry?.stem===stem);
   if(item?.status!=='accepted'||item.source?.sha256!==target.sourceSha256)
    throw service.editError('原正式视觉稿与所选源图不匹配。',409);
-  const formal=await verifyHistorical({recordPath,job,item,root});
+  const formal=await verifyHistorical({recordPath,job,item,root,project:await service.readCanvasProject(target.projectId)});
   const version=item.requirement_version??String(job.schema_version);
   const requestId=restyleId(['historical-restyle',target.projectId,target.pageId,target.sourceVersionId,recordPath,stem,version,item.output.sha256]);
   const request={...target,requestId,manifestPath:recordPath,stem,requirementVersion:version,source:item.source,styleReference:job.style_ref,materialsRoot:root};
@@ -862,5 +891,5 @@ export function createCanvasRestyles(service,previews){
   stem,requirementVersion:version,directories:{candidate:localPath(service,candidateDirectory)},
   source:{...source,recordedPath:localPath(service,source.path)},styleReference:{...reference,recordedPath:localPath(service,reference?.path)}
  },call);
- return {start,begin,returned,cancel,sync,adopt,batchImage,candidateEvidence,verifyHistorical,registerHistorical,legacyRegistrationDigest,sampleEvidence,callSnapshot,verifyAdoptedFile,styleEvidence:path=>imageEvidence(service,path)};
+ return {start,begin,returned,cancel,sync,adopt,batchImage,candidateEvidence,registeredWorkflow,verifyHistorical,registerHistorical,legacyRegistrationDigest,sampleEvidence,callSnapshot,verifyAdoptedFile,styleEvidence:path=>imageEvidence(service,path)};
 }

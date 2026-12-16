@@ -519,7 +519,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    result.artworkTexts=[...previous.artworkTexts.filter(t=>!selected.has(t.componentId)),...artworkTexts];
    result.annotations=(previous.annotations??[]).filter(t=>!selected.has(t.componentId));
   }
-  for(const [index,item] of checked.components.entries())if(item.description!==members[index].description)
+  for(const [index,item] of checked.components.entries())if(item.description!==members[index].description&&!/100%|满条/.test(members[index].description))
    throw invalid(item.id+' 请在五列清单明确按 100% 满条制作填充，保留两端，排除底槽与文字。');
  }
  async function prepareObservation(input,requested,history=false){
@@ -858,7 +858,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
      const ordinaryTexts=input.ordinaryTexts===undefined?previous.ordinaryTexts:result.ordinaryTexts;
      const artworkTexts=input.artworkTexts===undefined?previous.artworkTexts:result.artworkTexts;
      const receipt={...request,projectId,pageId,sourceVersionId,revisionId:previous.id,listSha256:previous.listSha256,filePath:result.listPath};
-     if(isDeepStrictEqual(previous.observations,observations)&&isDeepStrictEqual(previous.ordinaryTexts,ordinaryTexts)&&
+     if((!chat||previous.chatRequestId===target.requestId)&&isDeepStrictEqual(previous.observations,observations)&&isDeepStrictEqual(previous.ordinaryTexts,ordinaryTexts)&&
       isDeepStrictEqual(previous.artworkTexts,artworkTexts))return receipt;
      if(target.baseObservationVersion!==undefined&&target.baseObservationVersion!==(previous.observationVersion??0))
       throw invalid('发起分析后已有新观察，请重新核对当前图版。',409);

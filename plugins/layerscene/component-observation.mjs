@@ -46,11 +46,11 @@ export const componentObservationTool={
    referenceBBox,repeatBoxes:{type:'array',items:referenceBBox,maxItems:100,description:'共用素材的其他实际出现位置，不重复主框'},
    appearance,question:detail,overlays:{type:'array',maxItems:200,items:detail},
    instanceDetails:{type:'array',maxItems:101,items:object({z,owner:detail,ownerInstance:{type:'integer',minimum:0},progress},[])},
-   fill:object({track:detail,ends:detail,texture:detail,basis:detail}),progress,
+   fill:object({track:detail,ends:detail,texture:detail,basis:detail},['track']),progress,
    fillBounds:{...referenceBBox,description:'早期观察中记录的满条范围'},
    includes:{type:'string'},excludes:{type:'string'},evidence:{type:'string',description:'实际查看原图得到的可核对观察依据'},
    observationMethod:{type:'string',const:'actual-image-review'},status:{type:'string',const:'observed'},z,
-  },['componentId','referenceBBox','includes','excludes','evidence','observationMethod','status']),description:'仅提交已核对位置的实际观察，尚无证据的清单成员不填观察'},
+  },['componentId','referenceBBox','includes','excludes','evidence','observationMethod','status']),description:'逐项提交原图观察。限定层或选中单件时只提交指定范围，证据不足在 question 说明。'},
   ordinaryTexts:{type:'array',items:object({...textObservation,layer,classification:{type:'string',enum:['fixed','variable','uncertain']},z,style:nullable(style)},['content','classification'])},
   artworkTexts:{type:'array',items:object({...textObservation,componentId},['content','componentId'])}
  },['action']),

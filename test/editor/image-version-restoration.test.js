@@ -1292,6 +1292,51 @@ test('安装插件聊天只识别复制指令指定的目标层，保留背后�
  assert.deepEqual(latest.approvals,[]);
 });
 
+test('安装插件聊天与订阅核对满条的亮段边界和每处实例归属',async t=>{
+ const fill={track:'sign-in-panel',ends:'两端圆弧',texture:'蓝色高光',basis:'内沿起止点完整可辨'};
+ const progress={value:.5,direction:'left-to-right',visibleBBox:[6,8,18,12]};
+ const observations=[{...panel,repeatBoxes:[[44,3,74,25]],instanceDetails:[{z:0},{z:1}]},
+  {...panel,componentId:'C02',referenceBBox:[6,8,30,12],includes:'100% 满条',excludes:'文字和底槽',z:2,
+   progress,fill,repeatBoxes:[[46,8,70,12]],instanceDetails:[{owner:'sign-in-panel',ownerInstance:0,z:2},
+    {owner:'sign-in-panel',ownerInstance:1,z:3,progress:{value:0,direction:'left-to-right',visibleBBox:null}}]}];
+ const remote=analysisProvider(()=>({components:[
+  {...observations[0],id:'C01',englishName:'sign-in-panel',outputType:'透明PNG',name:'签到底板',description:'包含连续边框，排除数字',artworkTexts:[]},
+  {...observations[1],id:'C02',englishName:'level-fill',outputType:'透明PNG',name:'经验填充',description:'按 100% 满条制作，排除底槽和文字',artworkTexts:[],
+   progress:{...progress,value:1}}],ordinaryTexts:[]}));
+ const f=await fixture(t,remote),{call,canvasUrl}=await chatObservation(t,f);
+ const prepared=await call({action:'prepare',canvasUrl});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ await f.ok(observation+'/recognize',{...target,...await enableAnalysis(f,remote),operationId:randomUUID(),canvas:prepared.canvas},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'failed');
+ assert.match(task.message,/C02.*亮段/);
+ const revised=list+'| C02 | 经验填充 | 按 100% 满条制作，排除底槽和文字 | 透明PNG | level-fill |\n';
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md');
+ await writeFile(backupPath,list);await writeFile(f.listPath,revised);
+ const publish={action:'publish',target:prepared.target,listPath:f.listPath,listSha256:sha(revised),
+  backupPath,observations,ordinaryTexts:[],artworkTexts:[]};
+ await assert.rejects(call({...publish,observations:[observations[0],{...observations[1],progress:{...progress,value:1}}]}),/C02.*亮段/);
+ await call(publish);
+ const latest=(await readAnalysis(f,target)).lists.at(-1);
+ assert.deepEqual(latest.observations[1].fill,fill);
+ assert.deepEqual(latest.observations[1].progress,progress);
+ assert.deepEqual(latest.observations[1].instanceDetails,observations[1].instanceDetails);
+ assert.deepEqual(latest.approvals,[]);
+});
+
+test('安装插件聊天沿用已有观察也保留本次请求和规则依据',async t=>{
+ const f=await fixture(t),{call,canvasUrl}=await chatObservation(t,f);
+ const {target,workflow}=await call({action:'prepare',canvasUrl});
+ const submit={action:'publish',target,listPath:f.listPath,listSha256:sha(list),observations:[panel]};
+ const receipt=await call(submit);
+ const latest=(await readAnalysis(f,target)).lists.at(-1);
+ assert.equal(latest.id,f.revisionId);
+ assert.equal(latest.chatRequestId,receipt.requestId);
+ assert.deepEqual(latest.workflow,workflow);
+ assert.deepEqual(await call(submit),receipt);
+ assert.deepEqual((await readAnalysis(f,target)).lists.at(-1),latest);
+});
+
 async function progressFixture(t,patch={}){
  const rows=[{...recognizedPanel,artworkTexts:[],englishName:'level-track',name:'经验槽',z:0,referenceBBox:[2,4,78,18]},
   {...recognizedPanel,id:'C02',englishName:'level-fill',name:'经验填充',description:'包含红色高光，排除金框',includes:'红色高光',excludes:'金框',

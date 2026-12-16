@@ -154,5 +154,6 @@ export function sourceTextStyle(text,source,rgba){
   inferred.stroke={width:Math.min(20,Math.max(1,Math.round(size*(strong ? .18 : .10)))),color:shade};
   inferred.shadow={offsetX:0,offsetY:Math.min(100,Math.max(1,Math.round(size*.08))),blur:Math.min(100,Math.max(1,Math.round(size*.1))),color:shade};
  }
- return {...text,style:{...inferred,...style}};
+ const estimatedStyle=Object.keys(inferred).filter(key=>style?.[key]===undefined);
+ return {...text,estimatedStyle,style:{...inferred,...style}};
 }

@@ -4,7 +4,9 @@ import {dirname,join} from 'node:path';
 import {imageLimit,localPath,readSource,textLimit,validId} from './canvas-sources.js';
 import {observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {describePageLayout} from './page-export.js';
-import {componentPng,pngSize} from './png.js';
+import {componentPng,pngSize,samplePng} from './png.js';
+import {decodeImportImage} from './import-image-decode.js';
+import {sourceTextStyle} from './restoration-details.js';
 import {adaptationBasis} from './adaptation-layout.js';
 import {createArtRevisions} from './batch-workbench-art-revisions.js';
 
@@ -38,15 +40,21 @@ export function restorationTextLayer(projectId,text,index,conversion){
  const placement=observedPlacement(referenceBBox,conversion);
  const fontSize=Math.max(1,Math.min(1000,observed.fontSize===undefined?Math.round(placement.height*.8):
   Math.round(observed.fontSize*conversion.scale*100)/100));
- const missingStyle=['fontFamily','fontSize','color','textAlign','fontWeight'].filter(key=>observed[key]===undefined);
- if(observed.fontWeight!==undefined&&![400,700,900].includes(observed.fontWeight))missingStyle.push('fontWeight');
+ const missingStyle=['fontFamily','fontSize','color','textAlign','fontWeight','stroke','shadow'].filter(key=>
+  observed[key]===undefined||text.estimatedStyle?.includes(key));
+ const {scale}=conversion;
+ const clipped={
+  fontSize:observed.fontSize*scale<1||observed.fontSize*scale>1000,
+  stroke:observed.stroke?.width*scale>20,
+  shadow:['offsetX','offsetY','blur'].some(key=>Math.abs(observed.shadow?.[key])*scale>100)};
+ for(const [key,outside] of Object.entries(clipped))if(outside&&!missingStyle.includes(key))missingStyle.push(key);
  return {id:stableId(projectId,'text',index),name:content.replace(/\s+/g,' ').slice(0,120),type:'text',content,
   role:classification==='variable'?'value':'ordinary',purpose, ...placement,
   style:{fontFamily:observed.fontFamily??'sans-serif',fontSize,color:observed.color??'#ffffff',
    ...(observed.stroke?{stroke:{color:observed.stroke.color,width:Math.min(20,observed.stroke.width*conversion.scale)}}:{}),
    ...(observed.shadow?{shadow:{color:observed.shadow.color,...Object.fromEntries(['offsetX','offsetY','blur'].map(k=>
     [k,Math.max(-100,Math.min(100,observed.shadow[k]*conversion.scale))]))}}:{}),
-   textAlign:observed.textAlign??'left',fontWeight:observed.fontWeight>=800?900:observed.fontWeight>=550?700:400,lineHeight:1.2},
+   textAlign:observed.textAlign??'left',fontWeight:observed.fontWeight??400,lineHeight:1.2},
   restorationText:{referenceBBox,evidence,classification,appearance:observed.appearance??null,missingStyle}};
 }
 
@@ -119,8 +127,14 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
     ...observedPlacement(referenceBBox,conversion,{integerSize:true,source,canvas:context.designSize}),canvasPlacement:{referenceBBox,sourceVersionId},
     restorationMember:{id:member.id,key:member.englishName},restorationRank:index}});
   }
-  for(const [index,text] of page.ordinaryTexts.entries())
-   ordered.push({z:text.z??page.members.length+index,layer:restorationTextLayer(projectId,text,index,conversion)});
+  if(page.ordinaryTexts.length){
+   const bytes=await readSource(service,source.path,imageLimit);
+   if(sha(bytes)!==source.sha256)throw error('文字观察所用原图已变化，请重新核对。');
+   const png=source.mime==='image/png'?bytes:(await decodeImportImage(service,bytes,source.mime.split('/').at(-1))).png;
+   const rgba=samplePng(png,source.width,source.height);
+   for(const [index,text] of page.ordinaryTexts.entries())
+    ordered.push({z:text.z??page.members.length+index,layer:restorationTextLayer(projectId,sourceTextStyle(text,source,rgba),index,conversion)});
+  }
   for(const item of ordered)item.layer.restorationRank=item.z;
   const instances=ordered.sort((a,b)=>a.z-b.z).map(({layer})=>layer);
   return {projectId,pageId,components,versions,assets,instances,context:{...context,upstreamMissing:missing}};

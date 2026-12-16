@@ -6,7 +6,7 @@ import {basename,dirname,extname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,imageName,localPath,readSource,textLimit} from './canvas-sources.js';
 import {observationDetails,placementDetails,rebaseObservations,validateAnnotations,validateObservations} from './component-observations.js';
-import {confirmListReview,describeReviewRow,exclusiveRevision,prepareBoundaryRevision,replaceAuthorityList,validateAuthorityRevision,validLayerOrder,validObservedTextStyle} from './batch-workbench-list-review.js';
+import {confirmListReview,describeReviewRow,exclusiveRevision,prepareBoundaryRevision,replaceAuthorityList,validateAuthorityRevision,validLayerOrder,textStyleIssue} from './batch-workbench-list-review.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {canvasPageInputPath,canvasVerifiedInputHistory,isImageVersionNodeDeleted,latestPageSourceReference,pageSourceImage,visualPageState} from './page-state.js';
 
@@ -294,9 +294,15 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   const {ordinaryTexts=[],artworkTexts=[],observations=[]}=input;
   const validText=item=>item&&(item.content===null||text(item.content))&&(item.purpose===undefined||text(item.purpose,250))&&
    (item.evidence===undefined||text(item.evidence))&&(item.referenceBBox===undefined||validTextBox(item.referenceBBox,source));
-  if(!Array.isArray(ordinaryTexts)||ordinaryTexts.length>200||ordinaryTexts.some(item=>!validText(item)||!['fixed','variable','uncertain'].includes(item.classification)||
-   item.z!==undefined&&!validLayerOrder(item.z)||item.style!=null&&!validObservedTextStyle(item.style))||
-   !Array.isArray(artworkTexts)||artworkTexts.length>200||artworkTexts.some(item=>!validText(item)||!rows.some(row=>row.id===item.componentId))||
+  if(!Array.isArray(ordinaryTexts)||ordinaryTexts.length>200)throw invalid('普通文字观察须为至多 200 项的列表');
+  for(const [index,item] of ordinaryTexts.entries()){
+   const label='普通文字第 '+(index+1)+' 项，';
+   const issue=textStyleIssue(item?.style);
+   if(issue)throw invalid(label+issue);
+   if(!validText(item)||!['fixed','variable','uncertain'].includes(item.classification)||item.z!==undefined&&!validLayerOrder(item.z))
+    throw invalid(label+'请核对原图位置、内容、分类、层序及依据。');
+  }
+  if(!Array.isArray(artworkTexts)||artworkTexts.length>200||artworkTexts.some(item=>!validText(item)||!rows.some(row=>row.id===item.componentId))||
    !Array.isArray(observations)||observations.length>rows.length||observations.some(item=>item?.z!==undefined&&!validLayerOrder(item.z)))
    throw invalid('请核对普通文字、艺术字及实际组件观察和清单成员');
   const fields=({content,purpose,referenceBBox,evidence})=>Object.fromEntries(Object.entries({content,purpose,referenceBBox,evidence})

@@ -196,6 +196,17 @@ function observationLabel(box,conversion,integerSize=true){
  return `${conversion?'设计':'原图'} · X ${x}　Y ${y} · ${w} × ${h} px`;
 }
 
+function observedTypography({style,z},conversion){
+ const order=z===undefined?null:'层序 '+z;
+ if(!style)return [order,'样式待核对'];
+ const {fontFamily,fontSize,fontWeight,textAlign,color,stroke,shadow,appearance}=style;
+ const measure=value=>value+' px'+(conversion&&conversion.scale!==1?'（设计 '+Math.round(value*conversion.scale*100)/100+' px）':'');
+ return [order,appearance,fontFamily??'字体待核对',fontSize?'原图字号 '+measure(fontSize):'字号待核对',
+  fontWeight?'字重 '+fontWeight:'字重待核对',({left:'左对齐',center:'居中',right:'右对齐'})[textAlign]??'对齐待核对',color??'字色待核对',
+  stroke===null?'无描边':stroke?'描边 '+measure(stroke.width)+' '+stroke.color:'描边待核对',
+  shadow===null?'无阴影':shadow?'阴影 '+shadow.color+'，偏移 '+measure(shadow.offsetX)+'、'+measure(shadow.offsetY)+'，模糊 '+measure(shadow.blur):'阴影待核对'];
+}
+
 function appearanceNotes(item){
  const {appearance,question,overlays}=item??{};
  return [appearance&&[appearance.structure,appearance.color,appearance.material,appearance.direction,appearance.effects,appearance.bounds].join(' · '),
@@ -270,7 +281,7 @@ export function renderComponentObservation(root,{source,list,componentId,convers
   const entry=document.createElement('li');
   entry.textContent=[`${item.content??'内容待核对'}（${textTypeLabels[item.classification]}）`,
    item.purpose??(item.classification==='uncertain'?null:'用途待核对'),metrics(item.referenceBBox,false),
-   item.evidence??'观察依据待核对'].filter(Boolean).join(' · ');
+   ...observedTypography(item,conversion),item.evidence??'观察依据待核对'].filter(Boolean).join(' · ');
   ordinary.append(entry);
  }
  for(const item of list.artworkTexts){
@@ -1174,8 +1185,9 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
      detail('新识别',row,row,row.artworkTexts);
      preview.append(entry);
     }
-    if(result.ordinaryTexts.length)preview.append(Object.assign(document.createElement('p'),{
-     textContent:'独立文字 '+result.ordinaryTexts.map(t=>t.content).join('、')}));
+    for(const item of result.ordinaryTexts)preview.append(Object.assign(document.createElement('p'),{
+     textContent:['独立文字 '+item.content,textTypeLabels[item.classification],item.purpose,observationLabel(item.referenceBBox),
+      ...observedTypography(item,conversion),item.evidence].filter(Boolean).join(' · ')}));
     return;
    }
    async function readSubscription(check){

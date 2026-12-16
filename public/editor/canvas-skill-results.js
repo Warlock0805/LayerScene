@@ -1,7 +1,7 @@
 export function initCanvasSkillResults({address,api,onPreview,onPage,canOpenPage,readText}){
  const base='/api/canvas/skill-results';
  const states={available:'原文件',qualified:'正式有效',candidate:'候选',intermediate:'备用中间图',pending:'待生成','needs-review':'待核对'};
- const kinds={source:'源图',list:'组件清单',record:'原记录',formal:'正式件',candidate:'候选图',intermediate:'中间图'};
+ const kinds={reference:'风格参考',prompt:'提示词',snapshot:'调用快照',review:'候选审核',promotion:'晋级报告',source:'源图',list:'组件清单',record:'原记录',formal:'正式件',candidate:'候选图',intermediate:'中间图'};
  const $=selector=>document.querySelector(selector);
  const root=$('#canvas-skill-results'),items=$('#canvas-skill-results-items'),scope=$('#canvas-skill-results-scope');
  const status=$('#canvas-skill-results-status'),closeButton=$('#canvas-skill-results-close'),refresh=$('#canvas-skill-results-refresh');
@@ -33,6 +33,7 @@ export function initCanvasSkillResults({address,api,onPreview,onPage,canOpenPage
  function addFile(parent,file,unavailable){
   if(!file)return;
   const line=add(parent,'p',`${kinds[file.kind]} · ${states[unavailable?'needs-review':file.status]} · ${file.path}`);
+  if(file.callId)add(line,'span',` · 调用 ${file.callId}`);
   if(file.reason)add(line,'span',` ${file.reason}`);
   if(file.available&&!unavailable)button(line,`查看${kinds[file.kind]}`,()=>{
    root.hidden=true;
@@ -53,8 +54,10 @@ export function initCanvasSkillResults({address,api,onPreview,onPage,canOpenPage
   for(const entry of result.entries){
    const card=add(items,'article','');
    add(card,'h3',entry.title);add(card,'p',entry.skill);
+   if(entry.schemaVersion)add(card,'p',`清单版本 ${entry.schemaVersion} · ${entry.direction||'风格方向待核对'}`);
+   if(entry.workflow&&!result.unavailable)add(card,'p',`${entry.workflow.original?'原请求工作流':'原制作版本未登记，兼容核对使用'} ${entry.workflow.version} · 指纹 ${entry.workflow.fingerprint}`);
    if(entry.reason)add(card,'p',entry.reason);
-   for(const file of [entry.source,entry.list,...(entry.originalList?.id!==entry.list?.id?[entry.originalList]:[]),entry.record,...entry.files])addFile(card,file,result.unavailable);
+   for(const file of [entry.source,entry.list,...(entry.originalList?.id!==entry.list?.id?[entry.originalList]:[]),entry.record,...entry.files,...(entry.evidence??[])])addFile(card,file,result.unavailable);
    for(const member of entry.members){
     const row=add(card,'details','');
     add(row,'summary',`${member.id} · ${member.name} · ${member.englishName} · ${states[result.unavailable?'needs-review':member.status]}`);

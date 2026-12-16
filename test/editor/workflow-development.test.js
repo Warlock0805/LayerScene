@@ -1,3 +1,4 @@
+import {openCanvas} from '../../plugins/layerscene/canvas-open.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {appendFile,cp,mkdtemp,readFile,readdir,realpath,rename,rm,writeFile} from 'node:fs/promises';
@@ -12,13 +13,14 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 const style='change-ui-style',component='black-white-pair-ui-assets',plugin='open-canvas';
 const development='/api/image-runtime/workflows';
 const probe=async()=>JSON.stringify({python:[3,12,0],executable:'python',pillow:'10.3.0',capabilities:true,jpeg:true,webp:true});
-async function setup(t,{official=false,overlap=false,runtime=createWorkflowRuntime({runProcess:probe})}={}){
- const home=await realpath(await mkdtemp(join(tmpdir(),'ls-development-')));
- t.after(()=>rm(home,{recursive:true,force:true}));
+async function setup(t,{existing,official=false,overlap=false,runtime=createWorkflowRuntime({runProcess:probe})}={}){
+ const home=existing??await realpath(await mkdtemp(join(tmpdir(),'ls-development-')));
+ if(!existing)t.after(()=>rm(home,{recursive:true,force:true}));
  const skillsDirectory=join(home,'skills'),directory=overlap?join(skillsDirectory,style,'managed'):join(home,'managed'),root=join(home,'projects');
  const server=createEditorServer({root,subscriptionOptions:{privateDirectory:join(home,'private')},componentOptions:{runtime},workflowDevelopment:official?undefined:{skillsDirectory,directory}});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
- t.after(()=>{server.closeAllConnections();return new Promise(resolve=>server.close(resolve));});
+ const close=async()=>{if(server.listening){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
+ t.after(close);
  const origin='http://127.0.0.1:'+server.address().port;
  const token=/name="editor-token" content="([^"]+)"/.exec(await (await fetch(origin)).text())[1];
  const call=async(path,body,status=200)=>{
@@ -36,7 +38,7 @@ async function setup(t,{official=false,overlap=false,runtime=createWorkflowRunti
   return target;
  }
  const report=()=>call('/api/image-runtime');
- return {home,origin,call,install,directory,report};
+ return {home,origin,call,install,directory,report,close};
 }
 
 test('正式版不开放同步。开发版只读检测三种来源，缺少个人规则时仍使用随附版',async t=>{
@@ -56,8 +58,7 @@ test('正式版不开放同步。开发版只读检测三种来源，缺少个�
  await assert.rejects(readdir(directory),{code:'ENOENT'});
 });
 
-test('同步只复制当前选中的登记文件，保留个人目录、工程和原版本，拒绝变化后未核对的来源',async t=>{
- const {call,install,directory,report,home}=await setup(t);
+async function confirmPanel({home,call}){
  const filePath=join(home,'面板.png'),listPath=join(home,'面板(组件列表).md');
  const markdown='| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |\n| --- | --- | --- | --- | --- |\n| C01 | 底板 | 包含连续边框，排除数字 | 透明PNG | panel |\n';
  await writeFile(filePath,solidPng(80,60));
@@ -72,6 +73,13 @@ test('同步只复制当前选中的登记文件，保留个人目录、工程�
  await call(api+'confirm',{projectId,pageId,sourceVersionId:target.sourceVersionId,
   sourceSha256:image.sha256,componentRevision:list.id,listSha256:list.listSha256,observationVersion:list.observationVersion,
   componentIds:['C01'],intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure'});
+ const prepared=await call(api+'prepare',{projectId,pageId});
+ return {projectId,workflow:prepared.list.approvals[0].workflow};
+}
+
+test('同步只复制当前选中的登记文件，保留个人目录、工程和原版本，拒绝变化后未核对的来源',async t=>{
+ const {call,install,directory,report,home}=await setup(t);
+ const {projectId}=await confirmPanel({home,call});
  const saved=await call('/api/projects/'+projectId);
  const source=await install(style);
  await install(component);
@@ -239,6 +247,7 @@ test('同一受控图片核对新识别规则与原请求，验证结论绑定�
  assert.equal(result.evidence.pillow,'10.3.0');
  const file=join(directory,id,'references/component-identification.md');
  await appendFile(file,'验证后改动');
+ assert.match((await call(development,{action:'activate',name,id,fingerprint},409)).error,/重新同步/);
  const current=await report();
  assert.equal(current.workflows.find(item=>item.name===name).fingerprint,result.evidence.history.fingerprint);
  const invalid=current.development.find(item=>item.name===name).candidate;
@@ -252,4 +261,132 @@ test('候选目录与只读来源重叠时拒绝写入',async t=>{
  await fixture.install(style);
  await assert.rejects(sync(fixture,style),/目录.*重叠/);
  await assert.rejects(readdir(fixture.directory),{code:'ENOENT'});
+});
+
+test('切换只接受同一份通过的候选，独立保存后再改候选也不影响现行版本',async t=>{
+ const fixture=await setup(t),{install,call,report,directory}=fixture;
+ await install(component,'references/component-identification.md');
+ const current=async()=>(await report()).workflows.find(item=>item.name===component);
+ const initial=await current();
+ const original=await confirmPanel(fixture);
+ const saved=await call('/api/projects/'+original.projectId);
+ const candidate=await sync(fixture,component);
+ const action={action:'activate',name:component,id:candidate.id,fingerprint:candidate.fingerprint};
+ assert.match((await call(development,action,409)).error,/验证/);
+ const passed=await call(development,{...action,action:'validate'});
+ assert.equal(passed.status,'passed',passed.message);
+ await call(development,{...action,fingerprint:'0'.repeat(64)},409);
+ assert.deepEqual(await current(),initial);
+ await call(development,action);
+ await appendFile(join(directory,candidate.id,'references/component-identification.md'),'后续改动');
+ const active=await current();
+ assert.equal(active.ready,true);
+ assert.equal(active.version,candidate.version);
+ assert.equal(active.fingerprint,candidate.fingerprint);
+ assert.equal(original.workflow.fingerprint,initial.fingerprint);
+ const fresh=await confirmPanel(fixture);
+ assert.equal(fresh.workflow.fingerprint,active.fingerprint);
+ const queued=await call('/api/projects/'+fresh.projectId);
+ await call(development,{action:'rollback',name:component,version:initial.version,fingerprint:initial.fingerprint});
+ assert.deepEqual(await call('/api/projects/'+original.projectId),saved);
+ assert.deepEqual(await call('/api/projects/'+fresh.projectId),queued);
+});
+
+test('从更多启用、重开后切回上一版并返回原工程',async t=>{
+ const fixture=await setup(t),{origin,call,install,home}=fixture;
+ await install(style);
+ const project=await call('/api/projects',{name:'切回验证',width:128,height:128},201);
+ async function open(origin){
+  const page=await openEditorPage({origin,projectId:project.id});
+  if(page.$('#project-onboarding')&&!page.$('#project-onboarding').hidden)await page.click('#project-onboarding-later');
+  page.$('#project-more').open=true;
+  await page.click('#runtime-settings-button');
+  return page;
+ }
+ const page=await open(origin);
+ await page.click('#workflow-sync-'+style);
+ await page.click('#workflow-validate-'+style);
+ assert.equal(page.$('#workflow-activate-'+style)?.textContent,'启用');
+ await page.click('#workflow-activate-'+style);
+ assert.match(page.$('#workflow-source-'+style).textContent,/change-ui-style-dev-/);
+ await page.dispose();
+ await fixture.close();
+ const next=await setup(t,{existing:home});
+ const reopened=await open(next.origin);
+ assert.match(reopened.$('#workflow-rollback-'+style)?.textContent,/切回.*change-ui-style-2026-12-16/);
+ await reopened.click('#workflow-rollback-'+style);
+ assert.match(reopened.$('#workflow-source-'+style).textContent,/change-ui-style-2026-12-16/);
+ await reopened.click('#runtime-settings-back');
+ assert.equal(reopened.$('#project-title').textContent,'切回验证');
+ await reopened.dispose();
+ await next.close();
+ const after=await setup(t,{existing:home});
+ assert.equal((await after.report()).workflows.find(item=>item.name===style).version,'change-ui-style-2026-12-16');
+});
+
+test('切换打开画布规则后，插件新开与复用地址均指向已验证的独立入口',async t=>{
+ const fixture=await setup(t),{install,call,origin}=fixture;
+ const source=await install(plugin);
+ const candidate=await sync(fixture,plugin);
+ const input={name:plugin,id:candidate.id,fingerprint:candidate.fingerprint};
+ const before=await openCanvas(origin,{},call);
+ assert.equal(before.workflow?.name,plugin);
+ assert.notEqual(before.workflow.fingerprint,input.fingerprint);
+ assert.equal((await call(development,{...input,action:'validate'})).status,'passed');
+ await call(development,{...input,action:'activate'});
+ await rename(source,source+'.old');
+ for(const args of [{},{currentCanvasUrl:before.url}]){
+  const {url,workflow}=await openCanvas(origin,args,call);
+  assert.ok(url);
+  assert.equal(workflow.fingerprint,input.fingerprint);
+  assert.match(await readFile(workflow.skillFile,'utf8'),/测试规则：使用深色外框/);
+ }
+});
+
+test('切换失败保留现行版本，退回后原试做仍能核对原规则、输入和待回执额度',async t=>{
+ const fixture=await setup(t),{call,report,home,install}=fixture;
+ const source=await install(style);
+ const sourcePath=join(home,'主页.png'),promptPath=join(home,'主页.md');
+ await writeFile(sourcePath,solidPng(33,21));
+ await writeFile(promptPath,'# 主页\n改为积木风格');
+ const start=()=>call('/api/canvas/restyle/start',{stem:'主页',instructions:'改为积木风格',sourcePath,promptPath,operationId:randomUUID()});
+ const activate=async()=>{
+  const candidate=await sync(fixture,style);
+  const input={name:style,id:candidate.id,fingerprint:candidate.fingerprint};
+  const passed=await call(development,{...input,action:'validate'});
+  assert.equal(passed.status,'passed',passed.message);
+  return call(development,{...input,action:'activate'});
+ };
+ const first=await activate();
+ const {requestId}=await start();
+ const syncTask=()=>call('/api/canvas/restyle/sync',{requestId});
+ await call('/api/canvas/restyle/begin',{requestId,confirmed:true});
+ const pending=await syncTask();
+ assert.equal(pending.workflow.version,first.version);
+ assert.equal(pending.budget.remaining,0);
+ await appendFile(join(source,'SKILL.md'),'第二版');
+ const second=await activate();
+ const rollback={action:'rollback',name:style,...first};
+ const path=pending.resources['SKILL.md'];
+ await rename(path,path+'.old');
+ assert.match((await call(development,rollback,409)).error,/恢复|重试/);
+ assert.match((await syncTask()).workflowIssue,/恢复/);
+ assert.equal((await start()).workflow.fingerprint,second.fingerprint);
+ await rename(path+'.old',path);
+ assert.deepEqual(await syncTask(),pending);
+ const latest=await call('/api/canvas/restyle/workflow',{});
+ await rename(latest.resources['SKILL.md'],latest.resources['SKILL.md']+'.offline');
+ const blocked=(await report()).workflows.find(item=>item.name===style);
+ assert.equal(blocked.ready,false);
+ assert.equal(blocked.version,second.version);
+ await call(development,rollback);
+ await call(development,rollback,409);
+ assert.equal((await start()).workflow.fingerprint,first.fingerprint);
+ assert.deepEqual(await syncTask(),pending);
+ await fixture.close();
+ const official=await setup(t,{existing:home,official:true});
+ const release=await official.call('/api/canvas/restyle/workflow',{});
+ assert.equal(release.workflow.version,'change-ui-style-2026-12-16');
+ assert.equal((await official.report()).development,undefined);
+ await official.call(development,rollback,404);
 });

@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {lstat,mkdir,readFile,readdir,realpath,writeFile} from 'node:fs/promises';
+import {lstat,mkdir,readFile,readdir,realpath,rename,writeFile} from 'node:fs/promises';
 import {basename,dirname,isAbsolute,join,posix,relative,resolve,sep} from 'node:path';
 
 import {productionWorkflow} from './component-production-workflow.js';
@@ -145,12 +145,99 @@ function invalidate(candidate,error){
  candidate.message=error.message+'。请修正来源后重新同步，或恢复运行依赖后重新验证。';
 }
 
-export function createWorkflowDevelopment(runtime,{skillsDirectory,directory}){
+async function saveFiles(release,contents){
+ const {root}=release;
+ await mkdir(root);
+ for(const [path,content] of contents){
+  await mkdir(dirname(join(root,path)),{recursive:true});
+  await writeFile(join(root,path),content,{flag:'wx'});
+ }
+ if(release.name===component)await writeFile(join(root,'manifest.json'),manifestFor(release),{flag:'wx'});
+}
+
+export function createWorkflowDevelopment(bundled,{skillsDirectory,directory}){
+ const releases=join(directory,'releases');
+ const switching=new Set();
+ const indexPath=name=>join(releases,name+'.json');
+ async function readIndex(name){
+  try{
+   await plainDirectory(directory);
+   await plainDirectory(releases);
+   return JSON.parse(await readFile(indexPath(name),'utf8'));
+  }catch(error){
+   if(error.code==='ENOENT')return {history:[]};
+   throw new Error(name+' 开发版记录不可读，请恢复工具私有目录后重新检查');
+  }
+ }
+ async function resolveDevelopment(name,expected){
+  if(!names.includes(name)||expected&&!expected.version?.startsWith?.(name+'-dev-'))return;
+  const index=await readIndex(name);
+  const wanted=expected??index.active;
+  if(!wanted)return;
+  if(!wanted.version.startsWith(name+'-dev-'))return bundled.requireBundledWorkflow(name,wanted);
+  const found=index.history.find(record=>record.version===wanted.version&&record.fingerprint===wanted.fingerprint);
+  if(!found)throw Object.assign(new Error(wanted.version+' 缺少已验证版本，请恢复开发版工作流目录'),{version:wanted.version});
+  // 文件表以随附清单为准。个人副本只能更新文档，脚本始终核对发行摘要。
+  const base=await bundled.requireBundledWorkflow(name);
+  const {id,version,files,fingerprint}=found;
+  if(!/^[0-9a-f-]{36}$/.test(id)||version!==name+'-dev-'+fingerprint.slice(0,16)||
+     digest(JSON.stringify(files))!==fingerprint||JSON.stringify(Object.keys(files))!==JSON.stringify(Object.keys(base.files))||
+     Object.keys(files).some(path=>path.endsWith('.py')&&files[path]!==base.files[path])){
+   throw Object.assign(new Error(version+' 版本记录不符，请恢复已验证副本'),{version});
+  }
+  const root=join(releases,id);
+  const release={name,version,fingerprint,files,root,skillFile:join(root,'SKILL.md')};
+  try{await verifyFiles(release);}
+  catch(error){throw Object.assign(new Error(version+' 缺件或损坏，'+error.message+'。请恢复已验证版本或切回上一版'),{version});}
+  return release;
+ }
+ const runtime=bundled.withDevelopment(resolveDevelopment);
+ async function switchRelease(input){
+  const {name}=input;
+  switching.add(name);
+  try{
+   const index=await readIndex(name);
+   if(input.action==='rollback'){
+    const target=index.previous;
+    if(!target||input.version!==target.version||input.fingerprint!==target.fingerprint)throw new Error('前一版本已变化，请重新检查');
+    await runtime.requireBundledWorkflow(name,target);
+    const next={...index,active:target,previous:index.active};
+    const temporary=join(releases,randomUUID()+'.tmp');
+    await writeFile(temporary,JSON.stringify(next),{flag:'wx',mode:0o600});
+    await rename(temporary,indexPath(name));
+    candidates.delete(name);
+    return target;
+   }
+   const {version,files,fingerprint,root}=await requireVerified(input);
+   const current=await runtime.requireBundledWorkflow(name);
+   const id=randomUUID();
+   const saved={id,version,files,fingerprint};
+   const release={...saved,name,root:join(releases,id)};
+   await mkdir(releases,{recursive:true});
+   await plainDirectory(releases);
+   await saveFiles(release,await verifyFiles({...release,root}));
+   const active={version,fingerprint};
+   index.previous={version:current.version,fingerprint:current.fingerprint};
+   index.active=active;
+   index.history.unshift(saved);
+   const temporary=join(releases,id+'.tmp');
+   await writeFile(temporary,JSON.stringify(index),{flag:'wx',mode:0o600});
+   await verifyFiles(release);
+   await requireVerified(input);
+   await rename(temporary,indexPath(name));
+   candidates.delete(name);
+   return active;
+  }catch(error){throw new Error(error.message+'。请检查工具目录和候选后重试');}
+  finally{switching.delete(name);}
+ }
  const candidates=new Map();
  async function inspect(name){
   const source=join(skillsDirectory,name);
   const item={name,source};
   try{
+   const {active,previous}=await readIndex(name);
+   item.previous=previous;
+   item.version=active?.version;
    const current=await runtime.requireBundledWorkflow(name);
    item.version=current.version;
    await plainDirectory(skillsDirectory);
@@ -173,15 +260,7 @@ export function createWorkflowDevelopment(runtime,{skillsDirectory,directory}){
   if(contains(from,to)||contains(to,from))throw new Error('候选目录与个人来源重叠，请在独立目录准备候选');
   await mkdir(directory,{recursive:true});
   await plainDirectory(directory);
-  await mkdir(root);
-  for(const [path,content] of contents){
-   await mkdir(dirname(join(root,path)),{recursive:true});
-   await writeFile(join(root,path),content,{flag:'wx'});
-  }
-  if(name===component){
-   const manifest=manifestFor({version,files});
-   await writeFile(join(root,'manifest.json'),manifest,{flag:'wx'});
-  }
+  await saveFiles({name,root,version,files},contents);
   const candidate={id,name,version,fingerprint,changes,status:'pending'};
   candidates.set(name,{candidate,release:{name,version,fingerprint,files,root,skillFile:join(root,'SKILL.md')}});
   return candidate;
@@ -228,9 +307,16 @@ export function createWorkflowDevelopment(runtime,{skillsDirectory,directory}){
   }
   return candidate;
  }
- async function handle({action,name,sourceFingerprint,id}={}){
+ async function handle(input={}){
+  const {action,name,sourceFingerprint,id}=input;
   if(!names.includes(name))throw Object.assign(new Error('请选择受管理工作流'),{status:400});
-  if(action==='sync')return sync(name,sourceFingerprint);
+  if(switching.has(name))throw new Error('版本正在切换，请重新检查');
+  if(action==='activate'||action==='rollback')return switchRelease(input);
+  if(action==='sync'){
+   switching.add(name);
+   try{return await sync(name,sourceFingerprint);}
+   finally{switching.delete(name);}
+  }
   const entry=candidates.get(name);
   if(!entry||entry.candidate.id!==id)throw new Error('候选已更新，请重新检查');
   if(action==='validate')return validate(entry);
@@ -268,5 +354,5 @@ export function createWorkflowDevelopment(runtime,{skillsDirectory,directory}){
    return {...item,candidate:candidates.get(name)?.candidate};
   }));
  }
- return {report,handle,requireVerified};
+ return {runtime,report,handle,requireVerified};
 }

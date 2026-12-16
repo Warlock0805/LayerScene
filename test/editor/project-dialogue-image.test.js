@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {appendFile,cp,mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -35,13 +35,13 @@ function completed(output = JSON.stringify(result), headers={'content-type':'tex
  return new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=13)controller.enqueue(bytes.slice(i,i+13));controller.close();}}),{headers});
 }
 
-async function fixture(t, responses, {subscriptionOptions={},projectFileIO}={}) {
+async function fixture(t, responses, {subscriptionOptions={},projectFileIO,workflowDevelopment}={}) {
  const root=await mkdtemp(join(tmpdir(),'layerscene-project-dialogue-'));
  const remote=controlledSubscription({responses,...subscriptionOptions}),servers=new Set();
  let transportCalls=0;
  async function start() {
   const {origin,server}=await startTestServer(()=>createEditorServer({
-   service:new ProjectService(join(root,'projects'),{projectFileIO}),codex:{transport:{async submit(){transportCalls++;throw new Error('分析不得唤起桌面聊天');}}},
+   workflowDevelopment,service:new ProjectService(join(root,'projects'),{projectFileIO}),codex:{transport:{async submit(){transportCalls++;throw new Error('分析不得唤起桌面聊天');}}},
    subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}
   }));
   servers.add(server);
@@ -410,4 +410,53 @@ test('原图分析可定位缺失与越界的成员，保持原修订',async t=>
   assert.match(task.message,/C01/);
  }
  assert.deepEqual((await f.api(f.path)).revisions,[]);
+});
+
+test('开发版切换后同一张原图的新分析采用现行规则，回退和重开保留三次分析',async t=>{
+ const home=await mkdtemp(join(tmpdir(),'ls-release-analysis-'));
+ t.after(()=>rm(home,{recursive:true,force:true}));
+ const skillsDirectory=join(home,'skills'),name='black-white-pair-ui-assets';
+ const root=join(skillsDirectory,name);
+ await cp('resources/component-workflow/'+name+'-2026-12-16-optimized',root,{recursive:true});
+ const rule='受控版本标记：按深色轮廓定位操作区。';
+ await appendFile(join(root,'references/component-identification.md'),'\n'+rule);
+ const sent=[];
+ const f=await fixture(t,(_,options)=>{sent.push(JSON.parse(options.body));return completed();},
+  {workflowDevelopment:{skillsDirectory,directory:join(home,'candidates')}});
+ const {source}=await sourceFixture(f);
+ const analyze=async id=>{
+  const {context}=await f.api(f.path);
+  await f.api(f.path,imageRequest(context,source,id));
+  const task=await waitForTask(f.api,f.path,item=>['completed','failed','unknown','blocked'].includes(item.status));
+  assert.equal(task.status,'completed',task.response?.diagnostic?.message);
+  assert.equal(task.imageSource.sha256,sourceSha256);
+  return task;
+ };
+ const initial=await analyze('before-switch');
+ const status=await f.api('/api/image-runtime');
+ const {sourceFingerprint}=status.development.find(item=>item.name===name);
+ const command=(action,params)=>f.api('/api/image-runtime/workflows',{name,action,...params});
+ const {id,fingerprint}=await command('sync',{sourceFingerprint});
+ const validated=await command('validate',{id});
+ assert.equal(validated.status,'passed',validated.message);
+ await command('activate',{id,fingerprint});
+ const current=await analyze('active-version');
+ assert.equal(current.workflow.fingerprint,fingerprint);
+ await command('rollback',initial.workflow);
+ const previous=await analyze('after-rollback');
+ assert.deepEqual(previous.workflow,initial.workflow);
+ assert.deepEqual(sent.map(request=>request.input[0].content.includes(rule)),[false,true,false]);
+ for(const request of sent)assert.deepEqual(request.input[1].content.filter(item=>item.type==='input_image'),
+  sent[0].input[1].content.filter(item=>item.type==='input_image'));
+ await f.close();
+ const reopened=await f.start();
+ await reopened.api('/api/projects/'+f.project.id+'/open',{});
+ const history=await reopened.api(f.path);
+ for(const original of [initial,current,previous]){
+  const task=history.tasks.find(item=>item.id===original.id);
+  assert.deepEqual(task.workflow,original.workflow);
+  assert.deepEqual(task.imageSource,original.imageSource);
+  assert.deepEqual(task.result,original.result);
+ }
+ assert.equal(sent.length,3);
 });

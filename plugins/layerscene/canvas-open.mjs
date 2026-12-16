@@ -9,7 +9,7 @@ const validName=value=>typeof value==='string'&&value.trim().length>0&&value.len
 
 export const canvasOpenTool={
  name:'layerscene_open_canvas',
- description:'为当前 Codex 聊天打开完整叠境工程画布，可按明确的工程和界面名称或标识定位。返回成功后请在当前聊天右侧打开返回的 url。',
+ description:'为当前 Codex 聊天打开完整叠境工程画布，可按明确的工程和界面名称或标识定位。返回成功后请在当前聊天右侧打开返回的 url。继续创作前按 workflow.skillFile 读取本次核实的入口规则。出现 workflowIssue 时可继续查看工程，请先恢复规则再发起相关创作。',
  inputSchema:{type:'object',properties:{
   projectId:{type:'string',pattern:idPattern,description:'用户明确指定的叠境工程标识'},
   projectName:{type:'string',minLength:1,maxLength:120,description:'用户明确指定的完整叠境工程名称'},
@@ -41,12 +41,18 @@ export async function openCanvas(origin,args,api){
   throw new Error('请提供明确的叠境工程及其界面。每项请选择标识或完整名称。');
  }
  await ensureCanvasEditor(origin);
+ async function opened(url){
+  try{
+   const {workflow,workflowIssue}=await api('/api/canvas/open-workflow');
+   return workflow?{url,workflow}:{url,workflowIssue:workflowIssue||'请重新检查随附的打开画布规则'};
+  }catch{return {url,workflowIssue:'未能核对打开画布规则，请检查编辑器版本和连接后重试'};}
+ }
  const current=verifiedAddress(origin,currentCanvasUrl),recent=verifiedAddress(origin,recentCanvasUrl,true);
  if(!explicitProject&&!materialPurpose&&!explicitView){
-  if(current)return {url:current.href};
+  if(current)return opened(current.href);
   const focused=recent?.searchParams.get('view')==='layers'||
    ['nodeId','componentSource','deliveryReceipt','restorationItem','screenReview'].some(key=>recent?.searchParams.has(key));
-  if(focused)return {url:recent.href};
+  if(focused)return opened(recent.href);
  }
  const url=new URL(origin);
  url.searchParams.set('canvas',(current??recent)?.searchParams.get('canvas')??randomUUID());
@@ -83,5 +89,5 @@ export async function openCanvas(origin,args,api){
   if(view)url.searchParams.set('view',view);
  }
  if(materialPurpose)url.searchParams.set('materialPurpose',materialPurpose);
- return {url:url.href};
+ return opened(url.href);
 }

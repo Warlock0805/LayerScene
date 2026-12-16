@@ -199,9 +199,10 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
   const pageCloseout=createPageCloseout(service,{assertExpectedBinding:(...args)=>checkExpectedBinding(...args)});
-  const componentRuntime=componentOptions.runtime??createWorkflowRuntime({inspectCanvasPlugin,runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
+  const bundledRuntime=componentOptions.runtime??createWorkflowRuntime({inspectCanvasPlugin,runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
+  const development=workflowDevelopment&&createWorkflowDevelopment(bundledRuntime,workflowDevelopment);
+  const componentRuntime=development?.runtime??bundledRuntime;
   service.workflowRuntime=componentRuntime;
-  const development=workflowDevelopment&&createWorkflowDevelopment(componentRuntime,workflowDevelopment);
   async function runtimeReport(report,projectId){
     if(!report.capabilities)return report;
     const capabilities=structuredClone(report.capabilities);
@@ -1605,6 +1606,12 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(development&&url.pathname==='/api/image-runtime/workflows'&&req.method==='POST'){
         try{return send(200,await development.handle(body));}
         catch(error){throw new ProjectError(error.message,error.status??409);}
+      }
+      if(url.pathname==='/api/canvas/open-workflow'&&req.method==='GET'){
+        try{
+          const {name,version,fingerprint,skillFile,files}=await componentRuntime.requireBundledWorkflow('open-canvas');
+          return send(200,{workflow:{name,version,fingerprint,skillFile,files}});
+        }catch(error){return send(200,{workflowIssue:error.message});}
       }
       if(url.pathname==='/api/canvas/plugin-compatibility'&&req.method==='GET')return send(200,await inspectCanvasPlugin());
       if(url.pathname==='/api/image-runtime'&&req.method==='GET')return send(200,await runtimeReport(await componentRuntime.settingsStatus(),url.searchParams.get('projectId')));

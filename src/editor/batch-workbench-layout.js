@@ -102,7 +102,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
   const projectId=stableId(id,page.itemId,source.versionId,page.listEntryId);
   const pageId=stableId(projectId,'page'),components=[],versions=[],assets=new Map(),ordered=[];
   const missing=[];
-  const selected=page.members.map(row=>({...row.observation,row}));
+  const selected=page.members.map(row=>({...row.observation,row,qualified:row.adopted?.kind==='qualified'}));
   let rgba;
   if(page.ordinaryTexts.length||selected.some(({row,repeatBoxes})=>repeatBoxes===undefined&&/加号|红点|角标|badge|plus/i.test(row.name+' '+row.englishName))){
    const bytes=await readSource(service,source.path,imageLimit);
@@ -141,7 +141,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
    const layer={id:stableId(projectId,'image',member.englishName),name:member.name,type:'image',componentId,versionId,
     ...place(referenceBBox),canvasPlacement:{referenceBBox,sourceVersionId},
     restorationMember:{id:member.id,key:member.englishName},restorationRank:index};
-   appendInstances(ordered,layer,observation,placements.get(member.id).boxes,place,
+   appendInstances(ordered,layer,observation,placements.get(member.id),place,
     i=>stableId(projectId,'instance',member.englishName,i));
   }
   if(ordered.length+page.ordinaryTexts.length>2000)throw error('共用实例超出分层上限，请核对重复位置。');

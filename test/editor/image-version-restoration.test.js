@@ -1710,10 +1710,10 @@ test('满条还原预览、保存重开和设计尺寸导出使用完整主体�
 const barsApi='/api/canvas/component-observation/review-bars';
 const barFix={id:'C02',trackId:'C01',referenceBBox:[5,6,75,16],progress:{value:.3,direction:'left-to-right',visibleBBox:[5,6,26,16]},
  fill:{track:'level-track',ends:'两端圆弧',texture:'渐变红色',basis:'金边内沿起止点完整可辨'}};
-async function oldBars(t,remote){
+async function oldBars(t,remote,{description='包含红色高光，排除金框',...extra}={}){
  const f=await fixture(t,remote,undefined,undefined,{
-  list:list.replace('签到底板','经验槽').replace('sign-in-panel','level-track')+'| C02 | 经验填充 | 包含红色高光，排除金框 | 透明PNG | level-fill |\n',
-  observations:[{...panel,referenceBBox:[2,4,78,18]},{...panel,componentId:'C02',includes:'红色高光',excludes:'金框',referenceBBox:[5,6,26,16],z:1}]});
+  list:list.replace('签到底板','经验槽').replace('sign-in-panel','level-track')+'| C02 | 经验填充 | '+description+' | 透明PNG | level-fill |\n',
+  observations:[{...panel,referenceBBox:[2,4,78,18]},{...panel,componentId:'C02',includes:'红色高光',excludes:'金框',referenceBBox:[5,6,26,16],z:1,...extra}]});
  const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
  const read=async()=>(await f.ok(observation+'/prepare',target)).list;
  const saved=await read(),scope={...target,componentRevision:saved.id,listSha256:saved.listSha256,observationVersion:0,sourceSha256:sha(f.sourceBytes)};
@@ -1881,20 +1881,78 @@ test('旧条重制单独展示成员、复用与待核对数量，取消后保�
  assert.deepEqual(await read(),saved);
 });
 
-async function legacyReceipt(f,scope,parts){
+async function legacyReceipt(f,scope,parts,reviewed=false){
  const folder=join(f.root,'projects',f.projectId,'reviewed-components',f.pageId,f.source.id,scope.componentRevision);
  await mkdir(folder,{recursive:true});
  const requestId=randomUUID(),assets=[];
  for(const [componentId,png] of Object.entries(parts)){
   const sha256=sha(png);
   await writeFile(join(folder,sha256+'.png'),png);
-  assets.push({componentId,artifactId:sha(componentId),sha256});
+  const artifactId=sha(componentId);
+  const review=reviewed?{componentId,artifactId,verdict:'adopt',pngSha256:sha256,listSha256:scope.listSha256}:undefined;
+  assets.push({componentId,artifactId,sha256,review});
  }
  await writeFile(join(folder,requestId+'.json'),JSON.stringify({requestId,batchId:randomUUID(),itemId:randomUUID(),listEntryId:randomUUID(),
-  approvalId:randomUUID(),claimedAt:'2026-12-10T08:00:00Z',sourceSha256:scope.sourceSha256,listSha256:scope.listSha256,assets}));
+  approvalId:randomUUID(),claimedAt:reviewed?'2026-12-10T08:01:00Z':'2026-12-10T08:00:00Z',sourceSha256:scope.sourceSha256,listSha256:scope.listSha256,assets}));
 }
 const restorationApi='/api/canvas/component-restoration/';
 const planFor=(f,scope)=>f.ok(restorationApi+'state?'+new URLSearchParams(scope));
+
+test('旧亮段按原观察框预览、保存和导出，保留高清素材',async t=>{
+ const {f,scope}=await oldBars(t),short=solidPng(42,20,22);
+ await legacyReceipt(f,scope,{C01:solidPng(152,28,33),C02:short});
+ const {restoration}=await planFor(f,scope),input={...scope,versionId:restoration.versionId};
+ const check=layers=>{
+  const bar=layers.find(l=>l.restorationMember?.id==='C02');
+  assert.deepEqual([bar.x,bar.y,bar.width,bar.height],[5,6,21,10]);
+  assert.equal(bar.clip,undefined);
+  assert.equal(bar.progress,undefined);
+  return bar;
+ };
+ check((await f.ok(restorationApi+'preview',input)).layout.layers);
+ await f.ok(restorationApi+'generate',{...input,revision:(await f.ok(f.projectPath)).revision});
+ const project=await f.ok(f.projectPath);
+ check(project.pages[0].instances);
+ const prepared=await f.ok(f.projectPath+'/prepare-export',{pageId:f.pageId,revision:project.revision});
+ const fonts=[{instanceId:prepared.layout.layers.find(l=>l.type==='text').id,fontFamily:'sans-serif',available:true}];
+ const result=await f.ok(f.projectPath+'/finish-export',{exportId:prepared.id,png:f.sourceBytes.toString('base64'),fonts,includeOriginals:true});
+ const file=path=>f.ok(f.projectPath+'/exports/'+result.id+'/'+path);
+ const layout=await file('layout.json'),bar=check(layout.layers),design=await file(bar.asset);
+ assert.deepEqual(pngSize(design),{width:21,height:10});
+ assert.equal(samplePng(design,21,10).at(-1),255);
+ assert.equal(sha(await file(layout.assets.find(a=>a.path===bar.asset).original.path)),sha(short));
+});
+
+test('旧亮段另有内沿记录时，仍须核对原素材制作范围',async t=>{
+ const {f,scope}=await oldBars(t,undefined,{fillBounds:[5,6,75,16]});
+ await legacyReceipt(f,scope,{C01:solidPng(152,28,33),C02:solidPng(42,20,22)});
+ assert.deepEqual((await f.ok(barsApi,scope)).items[0].referenceBBox,[5,6,75,16]);
+ const {restoration}=await planFor(f,scope);
+ const {layout}=await f.ok(restorationApi+'preview',{...scope,versionId:restoration.versionId});
+ const bar=layout.layers.find(l=>l.restorationMember?.id==='C02');
+ assert.deepEqual([bar.x,bar.y,bar.width,bar.height],[5,6,21,10]);
+ assert.equal(bar.clip,undefined);
+});
+
+test('旧亮段与核实后的原满条分别保存，重开可独立读取两种范围',async t=>{
+ const {f,scope}=await oldBars(t,undefined,{fillBounds:[5,6,75,16],description:'包含 100% 满条，排除金框'});
+ const parts={C01:solidPng(152,28,33),C02:solidPng(140,20,22)};
+ const save=async reviewed=>{
+  await legacyReceipt(f,scope,parts,reviewed);
+  const {restoration}=await planFor(f,scope);
+  const revision=(await f.ok(f.projectPath)).revision;
+  const {nodeId}=await f.ok(restorationApi+'generate-node',{...scope,nodeId:f.source.id,imageVersionId:f.source.versionId,
+   versionId:restoration.versionId,revision});
+  return (await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ };
+ const original=await save(false),verified=await save(true);
+ assert.notEqual(verified.id,original.id);
+ const bar=async node=>(await f.ok(node.preview.layoutUrl)).layout.layers.find(l=>l.restorationMember?.id==='C02');
+ assert.equal((await bar(original)).width,21);
+ const full=await bar(verified);
+ assert.equal(full.width,70);
+ assert.deepEqual(full.clip,{x:0,y:0,width:21,height:10});
+});
 
 test('旧条重制拒绝按新修订改挂旧短条或没有审核依据的回执',async t=>{
  const {f,scope,read}=await oldBars(t),short=solidPng(42,20,22);

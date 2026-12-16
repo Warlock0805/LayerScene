@@ -1,3 +1,5 @@
+import {validateAnalyzedList} from './component-analysis-rules.js';
+import {validateAuthorityRevision} from './batch-workbench-list-review.js';
 import { requestArtifact } from './portable-project.js';
 import { scopedReferenceInput, scopedReferencePrompt } from './scoped-references.js';
 import { pageDraft, basisVersionId, belongsToCurrentVersion } from './page-state.js';
@@ -100,6 +102,9 @@ export function createReferencePlanning(service) {
     const historyFile=dialogue?`references/plan-${hash}(组件列表).md`:`references/plan-${String(version).padStart(4,'0')}(组件列表).md`;
     const listFile=dialogue?historyFile:`${stem}(组件列表).md`;
     const historyText=markdown(value.rows),historyPath=join(service.directory(id),historyFile);
+    if(dialogue&&basis.workflow&&selection?.continuousCreation)
+      await validateAuthorityRevision(service,{entry:{artifact:{path:historyPath}},markdown:historyText},
+        file=>validateAnalyzedList(service,file,basis.workflow));
     let historyWritten=false;
     try{await writeFile(historyPath,historyText,{flag:'wx'});historyWritten=true;}
     catch(error){if(error.code!=='EEXIST'||await readFile(historyPath,'utf8')!==historyText)throw error;}

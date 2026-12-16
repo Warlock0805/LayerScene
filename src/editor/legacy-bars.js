@@ -1,3 +1,4 @@
+import {fullBar} from './restoration-details.js';
 import {fillIssue,fillSpec} from './progress-fill.js';
 
 const inside=(b,outer)=>outer&&b?.every((v,i)=>i<2?v>=outer[i]:v<=outer[i]);
@@ -46,6 +47,11 @@ export function applyBarChanges(list,items,changes,inheritance,key,error){
   const link=inheritance.items.find(m=>m.key===item.key);
   const {asset}=link;
   delete link.asset;
+  // 旧稿按可见段或历史推算框摆放。只用旧框分离人工偏移，满条位置始终来自本次实测。
+  if(link.layerId){
+   const old=list.rows.map(row=>({row,...position(list,row)})).filter(o=>o.referenceBBox);
+   link.previousBarBox=fillBounds??fullBar({row:list.rows[rowIndex],...previous},old)??previous.referenceBBox;
+  }
   Object.assign(link,{referenceAsset:asset,referenceBBox:b,kind:'appearance',action:'generate',recognitionId:key,manual:true});
   keys.push(item.key);
  }

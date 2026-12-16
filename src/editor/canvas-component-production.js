@@ -343,8 +343,34 @@ export function createCanvasComponentProduction(service,observation,overrideDire
   if(![projectId,pageId,sourceVersionId,componentRevision].every(validId))
    throw service.editError('请核对正在查看的工程、界面、图版和清单修订。');
   const all=await readCanvasProductionRecords(service,projectId,pageId);
-  return {runs:all.filter(item=>item.target.sourceVersionId===sourceVersionId&&(includeHistory||item.target.revisionId===componentRevision))
-   .sort((a,b)=>a.registeredAt.localeCompare(b.registeredAt))};
+  const runs=all.filter(item=>item.target.sourceVersionId===sourceVersionId&&(includeHistory||item.target.revisionId===componentRevision))
+   .sort((a,b)=>a.registeredAt.localeCompare(b.registeredAt));
+  // 旧短条的审核只对原规格有效。单件核对后再供观察、跨修订继承和还原共同使用，保留原账本。
+  if(runs.some(run=>run.members.some(m=>m.status==='qualified'))){
+   const project=await service.readCanvasProject(projectId);
+   for(const {members,target} of runs){
+    const list=project.canvasComponentLists?.find(l=>l.id===target.revisionId&&l.pageId===pageId&&l.sourceVersionId===sourceVersionId);
+    if(!list?.inheritance?.barReview)continue;
+    const approval=list.approvals?.find(a=>a.id===target.approvalId&&a.intent==='production');
+    for(const member of members){
+     if(member.status!=='qualified')continue;
+     const row=list.rows.find(r=>r.id===member.componentId);
+     if(!list.inheritance.barReview.keys.includes(row?.englishName))continue;
+     const old=list.inheritance.items.find(i=>i.key===row.englishName)?.referenceAsset;
+     const bound=approval?.members?.find(m=>m.row.id===row.id)?.observation;
+     const current=list.observations.find(o=>o.componentId===row.id);
+     if(target.projectId!==projectId||target.pageId!==pageId||target.sourceSha256!==list.sourceSha256||
+       target.listSha256!==list.listSha256||target.listVersion!==list.version||!isDeepStrictEqual(target.componentIds,approval?.componentIds)||
+       !bound?.fill||!isDeepStrictEqual(member.row,row)||!isDeepStrictEqual(bound.row,row)||
+       !['referenceBBox','includes','excludes','fill'].every(k=>isDeepStrictEqual(bound[k],current?.[k]))||
+       member.artifacts.some(a=>a.kind==='qualified'&&a.sha256===old?.sha256)){
+      member.status='needs-attention';
+      member.reason='请核对满条规格、制作确认及原审核，旧短条仅供参考。';
+     }
+    }
+   }
+  }
+  return {runs};
  }
  async function image({requestId,artifactId,trim}){
   const name=await locate(requestId);

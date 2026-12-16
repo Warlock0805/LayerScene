@@ -113,13 +113,13 @@ export function createCanvasSkillResults(service,observation,componentProduction
 
  async function componentEntry(scope,{directory,recordPath=null,sourcePath,listPath,files}){
   const {file,bytes}=scope;
-  let raw=null,authority=null,reason=null;
+  let raw=null,authority=null,prior=null,reason=null;
   if(recordPath){
    try{raw=parseJSON(await bytes(recordPath,jsonLimit));}catch(error){reason=error.message;}
    const copy=scope.scoped(sourceCopyPath(recordPath,directory,raw));
    if(copy)scope.sourceCopies.add(fileKey(copy));
    if(raw?.schema==='solid-then-alpha-v1'){
-    const prior=scope.snapshot?.entries.find(entry=>equalPath(entry.directory,directory)&&entry.contractSha256===raw.contract_sha256);
+    prior=scope.snapshot?.entries.find(entry=>equalPath(entry.directory,directory)&&entry.contractSha256===raw.contract_sha256);
     try{authority=await componentProduction.readAuthority(directory,scope.root,
      prior?.verificationWorkflow?{workflow:prior.verificationWorkflow}:undefined);}
     catch(error){reason=error.message;}
@@ -165,7 +165,8 @@ export function createCanvasSkillResults(service,observation,componentProduction
   const canLink=!!(source?.status==='available'&&originalList?.status==='available'&&authority);
   return {id:restyleId(['components',recordPath??directory,list?.path]),skill:'black-white-pair-ui-assets',title:source?basename(source.path):basename(directory),
    directory,source,list,originalList,canLink,members,files:[],record:await file('record',recordPath,'available'),reason,
-   listVersion:authority?.listVersion??null,contractSha256:authority?.contractSha256??null,verificationWorkflow:authority?.workflow};
+   listVersion:authority?.listVersion??null,contractSha256:authority?.contractSha256??prior?.contractSha256??null,
+   verificationWorkflow:authority?.workflow??prior?.verificationWorkflow};
  }
 
  async function styleEntries(scope,recordPath,job){

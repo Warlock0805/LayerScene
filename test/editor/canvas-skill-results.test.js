@@ -7,6 +7,7 @@ import {dirname,join} from 'node:path';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
+import {createWorkflowRuntime} from '../../src/editor/component-runtime.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {componentProductionListPath} from '../../src/editor/canvas-component-observation.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
@@ -24,8 +25,8 @@ async function fixture(t){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-skill-results-'))),materials=join(root,'指定素材');
  await mkdir(materials);
  t.after(()=>rm(root,{recursive:true,force:true}));
- async function start(componentProductionSkillDirectory=componentSkill){
-  const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentProductionSkillDirectory}));
+ async function start(componentProductionSkillDirectory=componentSkill,releases){
+  const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentProductionSkillDirectory,componentOptions:{runtimeOptions:{releases}}}));
   let closed=false;
   const close=async()=>{if(!closed){closed=true;server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
   t.after(close);
@@ -89,13 +90,43 @@ test('聊天打开指定历史目录，分开显示待核对成品和候选，�
  assert.equal(sum(await readFile(listPath)),sum(list));
 });
 
-test('历史契约在画布及批量重开时保留首次复核版本，切换或缺少当前规则不影响读取',async t=>{
+async function originalContract(t){
  const f=await fixture(t),sourcePath=join(f.materials,'签到.png'),listPath=join(f.materials,'签到(组件列表).md'),outputDirectory=join(f.materials,'签到切图');
  await writeFile(sourcePath,png);await writeFile(listPath,list);
  const script=fileURLToPath(new URL('../../test-support/canvas-production-fixture.py',import.meta.url));
  await run(process.env.LAYERSCENE_PYTHON??'python',['-B',script,componentSkill,'initialize',f.materials,sourcePath,listPath,outputDirectory],
   {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
  const {projectId,pageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:sourcePath,createProject:true});
+ return {f,projectId,pageId,sourcePath,listPath,outputDirectory};
+}
+
+test('历史契约首次关联前缺失原工作流，多次登记仍保留核对依据并等待原版恢复',async t=>{
+ const {f,projectId,pageId}=await originalContract(t);
+ const register=server=>server.ok('/api/canvas/skill-results',{projectId,pageId,directory:f.materials});
+ const {registrationId,entries:[entry]}=await register(f);
+ assert.ok(entry.canLink&&entry.contractSha256&&entry.verificationWorkflow);
+ const link={projectId,pageId,registrationId,entryId:entry.id};
+ await f.close();
+ const active=await createWorkflowRuntime().requireBundledWorkflow('black-white-pair-ui-assets');
+ assert.notEqual(active.fingerprint,entry.verificationWorkflow.fingerprint);
+ const missing=await f.start(active.root,[active]);
+ for(let i=0;i<2;i++){
+  const {entries:[blocked]}=await register(missing);
+  assert.equal(blocked.canLink,false);
+  assert.equal(blocked.contractSha256,entry.contractSha256);
+  assert.deepEqual(blocked.verificationWorkflow,entry.verificationWorkflow);
+ }
+ assert.equal((await missing.call('/api/canvas/skill-results/link',link)).status,409);
+ await missing.close();
+ const restored=await f.start(active.root);
+ const {sourceVersionId,revisionId}=await restored.ok('/api/canvas/skill-results/link',link);
+ const scope=new URLSearchParams({projectId,pageId,sourceVersionId,componentRevision:revisionId});
+ const {runs:[record]}=await restored.ok('/api/canvas/component-production/state?'+scope);
+ assert.deepEqual(record.workflow,entry.verificationWorkflow);
+});
+
+test('历史契约在画布及批量重开时保留首次复核版本，切换或缺少当前规则不影响读取',async t=>{
+ const {f,projectId,pageId,sourcePath,listPath,outputDirectory}=await originalContract(t);
  const batch=await f.ok('/api/batch-workbench',{operationId:randomUUID(),workingDirectory:f.materials,files:[{filePath:sourcePath}]});
  const path='/api/batch-workbench/'+batch.id;
  const inspect=async server=>{

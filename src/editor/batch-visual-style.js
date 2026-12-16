@@ -1,27 +1,14 @@
-import {lstat,readFile} from 'node:fs/promises';
-import {isAbsolute,join} from 'node:path';
-import {digest} from './reference-planning.js';
 import {ProjectError} from './project-service.js';
 import {visualPageState} from './page-state.js';
 
-const skillFiles=['SKILL.md','references/screen-checkpoints.md','references/prompt-templates.md','references/workflow-state.md','references/output-contract.md'];
 const independent=new Set(['loading','full_screen_base']);
 const dependent=new Set(['shared_frame_page','same_family_variant','modal_panel','floating_reward_overlay','guide_overlay']);
 const fields=['current','shared','lower','occluded','changes'];
 const fail=message=>{throw new ProjectError(message,409);};
 const text=(value,max)=>typeof value==='string'&&value.trim().length>0&&value.length<=max;
 
-export async function readBatchStyleSkill(directory){
- if(!isAbsolute(directory??''))fail('请在当前 Codex 宿主安装 change-ui-style。');
- try{return await Promise.all(skillFiles.map(async name=>{
-  const path=join(directory,name),file=await lstat(path);
-  if(!file.isFile()||file.size>256*1024)throw Error(name);
-  return {name,path,sha256:digest(await readFile(path))};
- }));}catch{fail('change-ui-style 或所需规则文件不可读。请恢复宿主 Skill 后重新准备批次。');}
-}
-
 export const batchStylePlanInstructions=[
- '在本工程主聊天使用 $change-ui-style 处理已确认的整批界面。阶段为只读预处理，图片生成上限为 0，不建立另一个调用台账，不改工程。',
+ '在本工程主聊天使用 context.workflow 绑定的随附 change-ui-style 处理已确认的整批界面。阶段为只读预处理，图片生成上限为 0，不建立另一个调用台账，不改工程。',
  '读取 context.skillFiles 指定的 SKILL.md 和专项规则，逐一核对文件 SHA-256。每组最多查看 8 张原图，实际查看 context.pages 每项 source 及必要的 references。分组观察后合并成一份计划再回写。以实际画面、遮挡和状态识别类型，文件名仅作定位。参考图的业务内容不属于本页。',
  '为每页填 kind、family、current（本层可见要素、确切文案和状态）、shared（通用区）、lower（下层）、occluded（被遮挡）、changes（允许变化的区域，依赖页不可填整屏）和 style（本页具体画法与适用风格锚点）。同族扩展、弹窗、引导及变体用同族底图，填写同批 pages 或 reusableBases 的真实 basePageId；没有匹配底图时在 blockedReason 写明缺少的页面和状态，本页等待，其他独立页继续。按实图识别状态差异，只将允许改动的差异列入 changes。多状态页面逐级继承。仅同族新增内容需要时把 includeStyle 设为 true。',
  'Loading 逐项列明实际加载条、进度、文字、合规信息与现有控件。引导逐项列明蒙层、提示、手势方向和被高亮目标，写明哪些界面随底层一起压暗。对照目标原图与底图对应原图确认共享区域和未变状态；复用现有候选时实际查看 reusableBases 对应已验收版本。',

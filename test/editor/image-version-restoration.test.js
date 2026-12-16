@@ -2208,7 +2208,7 @@ async function remakeFixture(f,read,next){
 }
 
 test('旧条重制保留原稿与人工布局，正式采用需独立的满条回执，保存后可按实际进度导出',async t=>{
- const {f,scope,read}=await oldBars(t,undefined,{track:{z:-2},z:-1});
+ const {f,scope,read}=await oldBars(t,undefined,{track:{z:-2,repeatBoxes:[[2,24,78,38],[2,44,78,58]]},z:-1});
  const saveNode=async(target,versionId)=>{
   const {revision}=await f.ok(f.projectPath);
   const {nodeId}=await f.ok(restorationApi+'generate-node',{...target,nodeId:f.source.id,imageVersionId:f.source.versionId,versionId,revision});
@@ -2217,11 +2217,12 @@ test('旧条重制保留原稿与人工布局，正式采用需独立的满条�
  const short=solidPng(42,20,22),manual=solidPng(90,12,80);
  await legacyReceipt(f,scope,{C01:solidPng(152,28,33),C02:short});
  const layer=await saveNode(scope,(await planFor(f,scope)).restoration.versionId);
- const {layout:{layers:[track,fill,text]}}=await f.ok(layer.preview.layoutUrl);
+ const {layout:{layers:[track,second,third,fill,text]}}=await f.ok(layer.preview.layoutUrl);
+ assert.deepEqual([track,second,third].map(l=>[l.restorationMember.instance??0,l.y]),[[0,4],[1,24],[2,44]]);
  const id=randomUUID();
  await f.ok(f.route+'/nodes/'+layer.id+'/versions/'+layer.versionId+'/save',{operationId:randomUUID(),
   images:[{id,componentId:track.componentId,png:manual.toString('base64')}],
-  layers:[{...track,versionId:id,locked:true,x:4},{...text,content:'人工标题',x:8},{...fill,y:9}]});
+  layers:[{...track,versionId:id,locked:true,x:4},{...text,content:'人工标题',x:8},{...fill,y:9},{...third,versionId:id,y:43}]});
  const old=(await f.ok(f.route)).nodes.find(n=>n.id===layer.id);
  const snapshot=await f.ok(old.preview.layoutUrl);
  const {digest}=await f.ok(barsApi,scope);
@@ -2263,6 +2264,8 @@ test('旧条重制保留原稿与人工布局，正式采用需独立的满条�
  const input={...next,versionId:restoration.versionId};
  const check=layers=>{
   const [track,title,bar]=layers;
+  // 底槽第二处由用户删除，第三处沿用用户移动后的位置。
+  assert.deepEqual(layers.filter(l=>l.restorationMember?.id==='C01').map(l=>[l.restorationMember.instance??0,l.y]),[[0,4],[2,43]]);
   assert.deepEqual([track.locked,track.x,title.content,title.x],[true,4,'人工标题',8]);
   assert.deepEqual([bar.x,bar.y,bar.width,bar.height],[6,10,68,8]);
   assert.deepEqual(bar.progress,change.progress);

@@ -1,5 +1,5 @@
 import {componentAnalysisBinding,componentAnalysisRules,validateAnalyzedList} from './component-analysis-rules.js';
-import {applyAnalysisTarget,validateCanvasAnalysis,latestRecognition,recognizedList,pendingRecognition,recognitionScope} from './canvas-recognition.js';
+import {applyAnalysisTarget,validateCanvasAnalysis,mergeObservedTexts,latestRecognition,recognizedList,pendingRecognition,recognitionScope} from './canvas-recognition.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,realpath,unlink,writeFile} from 'node:fs/promises';
 import {basename,dirname,extname,join} from 'node:path';
@@ -519,10 +519,10 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    return {...item,...row,artworkTexts:artworkTexts.filter(t=>t.componentId===row.id)};
   });
   const texts=ordinaryTexts.map((item,i)=>({...item,layer:input.ordinaryTexts[i].layer}));
-  validateCanvasAnalysis({components,ordinaryTexts:texts},{...scope,submittedList:true},message=>{throw invalid(message);});
+  validateCanvasAnalysis({components,ordinaryTexts:texts},{...scope,submittedList:true,
+   retainedTexts:partial||input.ordinaryTexts===undefined?previous?.ordinaryTexts:[]},message=>{throw invalid(message);});
   if(partial){
-   result.ordinaryTexts=[...previous.ordinaryTexts,...ordinaryTexts.filter(item=>!previous.ordinaryTexts.some(old=>
-    old.content===item.content&&isDeepStrictEqual(old.referenceBBox,item.referenceBBox)))];
+   result.ordinaryTexts=mergeObservedTexts(service,previous.ordinaryTexts,ordinaryTexts);
    result.artworkTexts=[...previous.artworkTexts.filter(t=>!selected.has(t.componentId)),...artworkTexts];
    result.annotations=(previous.annotations??[]).filter(t=>!selected.has(t.componentId));
   }

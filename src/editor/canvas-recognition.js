@@ -122,7 +122,7 @@ export async function prepareCanvasAnalysis(service,observations,project,pageId,
   images:['data:'+mime+';base64,'+bytes.toString('base64')],details:{workflow:rules.workflow,canvas,previousRows:scope.barReview?references:list?.rows,sourceSize:{width:source.width,height:source.height},targets,...(references?{references}:{})}};
 }
 
-export function validateCanvasAnalysis(value,{width,height,changes,target,barReview,excluded=[],selectedRows,submittedList,emptyDifference},report=()=>{},references=[]){
+export function validateCanvasAnalysis(value,{width,height,changes,target,barReview,excluded=[],selectedRows,submittedList,emptyDifference,retainedTexts=[]},report=()=>{},references=[]){
  const invalid=message=>{report(message);return null;};
  const text=(v,n=1000)=>typeof v==='string'&&v.trim()&&v.length<=n&&!/[\r\n\p{Cf}]/u.test(v);
  const box=b=>Array.isArray(b)&&b.length===4&&b.every(Number.isInteger)&&b[0]>=0&&b[1]>=0&&b[2]>b[0]&&b[3]>b[1]&&b[2]<=width&&b[3]<=height;
@@ -183,12 +183,20 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,barRev
   const suffix=item.fill?'；'+fillSpec(item):full?'；100% 满条待核对，'+details.question:'';
   // 同一底板可能出现在多个位置，所有独立文字均留在文字层。
   const labels=new Set();
-  for(const [i,ordinary] of value.ordinaryTexts.entries()){
+  for(const [i,ordinary] of [...value.ordinaryTexts,...retainedTexts].entries()){
+   if(!ordinary.referenceBBox||!ordinary.content)continue;
    const [l,t,r,b]=ordinary.referenceBBox;
    if(!boxes.some(([x,y,right,bottom])=>l<right&&t<bottom&&r>x&&b>y))continue;
    if(/背景|底板|底座|底槽|底牌/.test(name)&&boxes.some(([x,y,right,bottom],n)=>
     l>=x&&t>=y&&r<=right&&b<=bottom&&(item.instanceDetails?.[n]?.z??z)>=ordinary.z))
     return invalid(id+' 遮挡普通文字第 '+(i+1)+' 项，请核对层序');
+   if(submittedList){
+    const label=ordinary.content;
+    const excluded=part=>part.includes(label)||/文字|文案|文本/.test(part)||ordinary.classification==='variable'&&/动态值|数字|数值/.test(part);
+    const [subject,...omissions]=description.split(/排除|不包含|不含|去除/);
+    if(!omissions.some(excluded)||!excluded(excludes)||subject.includes(label)||includes.includes(label))
+     return invalid(id+' 请在五列清单和观察中明确排除独立文字「'+label+'」，并从包含项移除。');
+   }
    labels.add(ordinary.content);
   }
   const exclude=value=>{
@@ -217,6 +225,21 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,barRev
  return {components,ordinaryTexts:value.ordinaryTexts.map(({content,classification,referenceBBox,purpose,evidence,z,style})=>({content,classification,referenceBBox,purpose,evidence,z,...(style?{style}:{})}))};
 }
 
+export function mergeObservedTexts(service,existing,incoming){
+ const merged=structuredClone(existing);
+ for(const item of incoming){
+  const old=merged.find(t=>t.content===item.content&&isDeepStrictEqual(t.referenceBBox,item.referenceBBox));
+  if(!old){merged.push(item);continue;}
+  for(const [key,value] of Object.entries(item.style??{})){
+   if(old.style?.[key]!==undefined&&!isDeepStrictEqual(old.style[key],value))
+    throw service.editError('「'+item.content+'」的 '+key+' 与原文字样式冲突，请核对后保留原值。',409);
+   (old.style??={})[key]=value;
+  }
+  for(const key of ['purpose','evidence','z'])if(item[key]!==undefined)old[key]??=item[key];
+ }
+ return merged;
+}
+
 export function recognizedList(service,project,pageId,source,list,taskId){
  const task=latestRecognition(project,pageId,source,list);
  if(task?.barReview)throw service.editError('请返回复核旧进度条，逐项核对后保存。',409);
@@ -239,8 +262,7 @@ export function recognizedList(service,project,pageId,source,list,taskId){
    return added;
   });
   if(members.length>200)throw service.editError('目标层合入后超过 200 个组件，请缩小范围。',409);
-  ordinaryTexts=[...list.ordinaryTexts,...ordinaryTexts.filter(item=>!list.ordinaryTexts.some(old=>
-   old.content===item.content&&isDeepStrictEqual(old.referenceBBox,item.referenceBBox)))];
+  ordinaryTexts=mergeObservedTexts(service,list.ordinaryTexts,ordinaryTexts);
  }
  const byId=new Map(components.map(c=>[c.id,c])),keep=item=>!byId.has(item.componentId);
  const byName=new Map(components.map(row=>[row.englishName,row]));

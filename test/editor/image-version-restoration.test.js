@@ -1573,6 +1573,52 @@ test('安装插件聊天只识别复制指令指定的目标层，保留背后�
  assert.deepEqual(latest.approvals,[]);
 });
 
+for(const channel of ['聊天','订阅'])test(channel+'局部识别补齐同位置文字描边并保留原颜色',async t=>{
+ const layer='签到',stroke={color:'#f0aa55',width:2};
+ const ordinaryTexts=[{content:'每日签到',layer,classification:'fixed',referenceBBox:[4,34,36,46],style:{stroke}}];
+ const remote=analysisProvider(()=>({components:[{...recognizedPanel,layer}],ordinaryTexts}));
+ const f=await fixture(t,remote),{call,canvasUrl}=await chatObservation(t,f);
+ const {target,canvas}=await call({action:'prepare',canvasUrl,analysisTarget:{layer,exclude:[]}});
+ if(channel==='聊天'){
+  await call({action:'publish',target,listPath:f.listPath,listSha256:sha(list),observations:[{...panel,layer}],ordinaryTexts});
+ }else{
+  const destination={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+  await f.ok(observation+'/recognize',{...destination,...await enableAnalysis(f,remote),operationId:randomUUID(),canvas},202);
+  const task=await resultFor(f,destination);
+  assert.equal(task.status,'completed',task.message);
+  await f.ok(observation+'/change-members',{...destination,operation:'recognize',taskId:task.id,componentRevision:f.revisionId,
+   listSha256:sha(list),sourceSha256:target.sourceSha256,observationVersion:0});
+ }
+ const latest=(await readAnalysis(f,target)).lists.at(-1);
+ assert.equal(latest.ordinaryTexts.length,1);
+ assert.deepEqual(latest.ordinaryTexts[0].style.stroke,stroke);
+ assert.equal(latest.ordinaryTexts[0].style.color,'#a45124');
+});
+
+test('聊天增量回接核对原文字归属，冲突时要求同步修订五列清单和观察',async t=>{
+ const f=await fixture(t),{call,canvasUrl}=await chatObservation(t,f);
+ const analysisTarget={layer:'弹窗',exclude:[]};
+ const {target}=await call({action:'prepare',canvasUrl,analysisTarget});
+ const backupPath=join(f.root,'签到(组件列表).rev-1.md');
+ await writeFile(backupPath,list);
+ const overlay={...panel,layer:'弹窗',referenceBBox:[1,31,42,53],includes:'底板和每日签到文字',excludes:'外框'};
+ const publish=async(description,item)=>{
+  const revised=list.replace('包含连续边框，排除数字',description);
+  await writeFile(f.listPath,revised);
+  return call({action:'publish',target,listPath:f.listPath,listSha256:sha(revised),backupPath,observations:[item],ordinaryTexts:[],artworkTexts:[]});
+ };
+ for(const description of ['包含底板和每日签到文字，排除外框','包含底板，排除普通文字']){
+  await assert.rejects(publish(description,overlay),/C01.*每日签到/);
+ }
+ const corrected={...overlay,includes:'底板',excludes:'普通文字每日签到和外框'};
+ await assert.rejects(publish('包含底板，排除外框',corrected),/C01.*每日签到/);
+ const receipt=await publish('包含底板，排除普通文字每日签到和外框',corrected);
+ const latest=(await readAnalysis(f,target)).lists.at(-1);
+ assert.equal(latest.id,receipt.revisionId);
+ assert.equal(latest.observations[0].excludes,corrected.excludes);
+ assert.equal(latest.ordinaryTexts[0].content,'每日签到');
+});
+
 test('安装插件聊天与订阅核对满条的亮段边界和每处实例归属',async t=>{
  const fill={track:'sign-in-panel',ends:'两端圆弧',texture:'蓝色高光',basis:'内沿起止点完整可辨'};
  const progress={value:.5,direction:'left-to-right',visibleBBox:[6,8,18,12]};

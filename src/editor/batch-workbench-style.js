@@ -4,6 +4,7 @@ import {dirname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,localPath,readSource,textLimit,validId} from './canvas-sources.js';
 import {decodeImportImage} from './import-image-decode.js';
+import {restyleWorkflow,boundRestyleWorkflow} from './batch-restyle-skill.js';
 import {restyleId} from './canvas-restyle.js';
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -28,12 +29,14 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
  const state=record=>record.sampleStyle??empty();
  const current=record=>state(record).explorations.at(-1)??null;
 
- function view(batch){
+ async function view(batch){
   const {explorations,references,pendingReference}=state(batch);
   const active=explorations.at(-1)??null;
   const execution=batch.chatExecution?.find(value=>value.kind==='sample'&&value.approvalId===active?.id);
   const current=execution?{...active,execution:{status:execution.status,requestId:execution.requestId,reason:execution.reason}}:active;
-  return {batchId:batch.id,workingDirectory:batch.workingDirectory,recommendation:recommendation(batch),current,explorations,
+  const binding=active?.approval&&active.original?.mode!=='reuse'?
+   await boundRestyleWorkflow(service,active.approval.workflow).catch(error=>({workflowIssue:error.message})):{};
+  return {...binding,batchId:batch.id,workingDirectory:batch.workingDirectory,recommendation:recommendation(batch),current,explorations,
    reference:references.at(-1)??null,references,pendingReference};
  }
 
@@ -136,7 +139,8 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
    const {source,reference}=active.proposal;
    await readBound(source,imageLimit,record.scope.sourceRoot);
    if(reference)await readBound(reference,imageLimit);
-   active.approval={...active.proposal,confirmedAt:now()};
+   const {workflow}=await restyleWorkflow(service);
+   active.approval={...active.proposal,workflow,confirmedAt:now()};
    return true;
   });
  }
@@ -148,6 +152,7 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
   let maySubmit=false;
   const result=await mutate(id,async record=>{
    const active=requireCurrent(record,explorationId),approval=requireApproval(active);
+   await boundRestyleWorkflow(service,approval.workflow);
    if(approval.reference||active.original)throw error('本次样图请沿已选的 change-ui-style 原清单登记调用。');
    const path=localPath(service,promptPath),bytes=await readSource(service,path,textLimit);
    let promptText;
@@ -233,6 +238,7 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
    throw error('该授权已绑定另一原制作记录，请保留已有调用并在工作台确认新探索。');
   const charged=evidence.calls.filter(call=>!['exact_copy','deterministic_geometry'].includes(call.plan?.method)).length;
   if(input.mode==='current'){
+   if(!active.original)await boundRestyleWorkflow(service,approval.workflow);
    if(!active.original&&evidence.callCount)throw error('本次试做须在原清单首个调用前绑定，已有结果可按原记录接续。');
    const budget=[evidence.budget?.batch_limit,evidence.budget?.page_limit,evidence.pageLimit];
    if(!approval.reference||approval.instructions!==evidence.direction||evidence.decisions.layout!=='in_place'||
@@ -345,7 +351,7 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
    const draft={id:input.operationId,candidateId:candidate.id,explorationId:exploration.id,image:candidate.image,source:approval.source,remaining};
    const prior=section.references.find(reference=>reference.id===draft.id)??section.pendingReference;
    if(prior?.id===draft.id){
-    const {confirmedAt,pinnedPath,...priorDraft}=prior;
+    const {confirmedAt,pinnedPath,workflow,...priorDraft}=prior;
     if(!isDeepStrictEqual(priorDraft,draft))throw error('同一确认标识已对应另一候选或余图范围。');
     return false;
    }
@@ -366,7 +372,8 @@ export function createBatchWorkbenchStyle(service,workbench,restyles){
     throw error('样图候选或调用状态已变化，请重新核对。');
    for(const item of [draft.source,...draft.remaining.items])await readBound(item,imageLimit,record.scope.sourceRoot);
    const bytes=await verifyCandidate(record,exploration,candidate),pinnedPath=await keepImage(record,bytes,draft.image.sha256);
-   section.references.push({...draft,pinnedPath,confirmedAt:now()});
+   const binding=draft.remaining.limit>0?{workflow:(await restyleWorkflow(service)).workflow}:{};
+   section.references.push({...draft,...binding,pinnedPath,confirmedAt:now()});
    section.pendingReference=null;
    return true;
   });

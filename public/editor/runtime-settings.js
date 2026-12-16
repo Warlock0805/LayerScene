@@ -14,9 +14,45 @@ export function initRuntimeSettings({root,api,getProjectId=()=>null,onBack=()=>{
  path.type='text';path.placeholder='选择已安装的 Python 解释器完整路径';const label=el('label','Python 解释器程序完整路径');label.append(path);status.setAttribute('role','status');status.setAttribute('aria-live','polite');
  const panel=el('section');panel.className='card modal-card';panel.style.maxHeight='85vh';panel.style.overflowY='auto';panel.style.overflowWrap='anywhere';
  const back=button('返回原界面','runtime-settings-back',()=>{close();onBack();returnFocus?.focus();});
- const controls=()=>[back,download,installer,path,select,check,prepare].filter(n=>!n.disabled&&!n.hidden);
+ let maintenance=[];
+ const controls=()=>[back,...maintenance,download,installer,path,select,check,prepare].filter(n=>!n.disabled&&!n.hidden);
  panel.append(el('h2','随附工作流与图片依赖'),back,status,checks,el('h3','准备图片依赖'),guide,el('pre','pymanager install 3.12\npymanager list --format=exe 3.12'),download,el('span',' · '),installer,label,select,check,directory,note,prepare,el('p','PNG 导入、已有成果查看、手动编辑和保存可继续使用。环境准备完成后，由你回到原操作继续；原图随工程保留。'));root.append(panel);
  root.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();back.onclick();}if(event.key==='Tab'){event.preventDefault();event.stopPropagation();const available=controls(),index=available.indexOf(document.activeElement);available[index<0?(event.shiftKey?available.length-1:0):(index+(event.shiftKey?-1:1)+available.length)%available.length]?.focus();}};
+ function renderDevelopment(item){
+  const {name,source,sourceFingerprint,candidate}=item;
+  const description={missing:'未安装，继续使用现行版本',same:'与现行版本相同',changed:'有变化',incomplete:'缺少必要文件',blocked:item.message};
+  const differences=[item.changes?.length?'变化文件 '+item.changes.join('、'):'',item.missing?.length?'缺少 '+item.missing.join('、'):''];
+  checks.append(el('p',[item.version??name,source,description[item.status],...differences].filter(Boolean).join(' · '),'workflow-source-'+name));
+  const control=(action,label)=>{
+   const node=button(label,'workflow-'+action+'-'+name,async()=>{
+    const own=session;
+    node.disabled=true;
+    if(action==='validate')node.textContent='正在验证…';
+    try{
+     await runtimeApi('/api/image-runtime/workflows',{name,action,sourceFingerprint,id:candidate?.id});
+     if(own===session)await act(()=>runtimeApi('/api/image-runtime'));
+    }catch(error){
+     if(own===session){status.textContent=error.message+'。请核对后重新检查。';node.disabled=false;node.textContent=label;}
+    }
+   });
+   maintenance.push(node);
+   checks.append(node);
+  };
+  if(item.status==='changed'&&candidate?.status!=='checking')control('sync','从本机同步');
+  if(!candidate)return;
+  const state={pending:'待验证',cancelled:'已取消',checking:'正在验证',passed:'验证通过',failed:'验证失败'};
+  const evidence=candidate.evidence;
+  const details=evidence?[
+   '文件、引用与脚本已核对（'+evidence.fileCount+' 个文件）','Python '+evidence.python,'Pillow '+evidence.pillow,
+   '随附插件 '+evidence.plugin+' 工具与字段兼容','识别请求 '+evidence.analysis.version+' · '+evidence.analysis.request,
+   '历史恢复 '+evidence.history.version+' · '+evidence.history.request,
+   '原制作任务 '+evidence.production.original,'新制作预检 '+evidence.production.current,evidence.verifiedAt
+  ]:[];
+  checks.append(el('p',[state[candidate.status],candidate.version,'SHA-256 '+candidate.fingerprint,'候选变化 '+candidate.changes.join('、'),
+    ...details,candidate.message].filter(Boolean).join(' · '),'workflow-candidate-'+name));
+  if(!['checking','cancelled'].includes(candidate.status))control('validate',candidate.status==='pending'?'验证候选':'重新验证');
+  if(candidate.status!=='cancelled')control('cancel','取消候选');
+ }
  function render(result){
   status.textContent=result.operation.phase==='failed'?result.operation.message:result.ready?'图片与组件依赖已就绪。':result.operation.phase==='idle'?'图片与组件依赖待准备。'+(result.issues?.map(i=>i.message+'；'+i.action).join('。')??'请查看各项结果。'):result.operation.message;
   checks.replaceChildren();for(const item of result.checks){checks.append(el('p',`${item.name}：${item.ready?'已就绪':'待处理'}；${item.detail??''}`));}
@@ -26,6 +62,11 @@ export function initRuntimeSettings({root,api,getProjectId=()=>null,onBack=()=>{
     const row=el('p',item.ready?item.label+' · 完整（'+item.fileCount+' 个文件） · '+item.version+' · '+item.source+' · SHA-256 '+item.fingerprint:item.version+' · '+item.message);
     checks.append(row);
    }
+  }
+  maintenance=[];
+  if(result.development){
+   checks.append(el('h3','开发版工作流维护'),el('p','仅检查登记文件。同步创建独立候选，现行规则继续生效。'));
+   for(const item of result.development)renderDevelopment(item);
   }
   if(result.capabilities?.length){
    checks.append(el('h3','插件与宿主'));

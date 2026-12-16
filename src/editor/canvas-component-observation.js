@@ -5,6 +5,7 @@ import {lstat,realpath,unlink,writeFile} from 'node:fs/promises';
 import {basename,dirname,extname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,imageName,localPath,readSource,textLimit} from './canvas-sources.js';
+import {fillReviewPosition} from './progress-fill.js';
 import {observationDetails,placementDetails,rebaseObservations,validateAnnotations,validateObservations} from './component-observations.js';
 import {confirmListReview,describeReviewRow,exclusiveRevision,prepareBoundaryRevision,replaceAuthorityList,validateAuthorityRevision,validLayerOrder,textStyleIssue} from './batch-workbench-list-review.js';
 import {decodeImportImage} from './import-image-decode.js';
@@ -527,7 +528,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     });
     const entry={id:current.id,itemId:page.id,basisId:source.id,basis:{...source,path:filePath},listRevision:current.version,
      rows,artifact:{path:current.listPath,sha256:current.listSha256},
-     review:{version:current.observationVersion??0,positions:current.observations.map(({componentId,referenceBBox,evidence})=>({componentId,referenceBBox,evidence}))}};
+     review:{version:current.observationVersion??0,positions:current.observations.map(fillReviewPosition)}};
     const assets=Array.isArray(reuse?.assets)?reuse.assets:null;
     if(intent==='reuse'&&(!idPattern.test(reuse?.batchId??'')||!idPattern.test(reuse?.listEntryId??'')||!assets||
      assets.some(asset=>!shaPattern.test(asset?.artifactId??'')||!shaPattern.test(asset.sha256??''))))
@@ -647,7 +648,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     const observations=current.observations.filter(item=>item.componentId!==componentId);
     const annotations=(current.annotations??[]).filter(item=>item.componentId!==componentId);
     if(includes&&excludes&&evidence){
-     const [next]=positionedObservations([value],draft,source);
+     const [next]=positionedObservations([value,...observations],draft,source);
      if(isDeepStrictEqual(existing,next))return null;
      observations.push(next);
     }else{

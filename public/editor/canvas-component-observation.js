@@ -208,8 +208,13 @@ function observedTypography({style,z},conversion){
 }
 
 function appearanceNotes(item){
- const {appearance,question,overlays}=item??{};
+ const {appearance,question,overlays,fill,progress,instanceDetails}=item??{};
+ const directions={'left-to-right':'向右','right-to-left':'向左','top-to-bottom':'向下','bottom-to-top':'向上'};
+ const states=instanceDetails?.map((detail,i)=>detail.progress??(i===0?progress:null))??[progress];
  return [appearance&&[appearance.structure,appearance.color,appearance.material,appearance.direction,appearance.effects,appearance.bounds].join(' · '),
+  fill&&'满条 · 底槽 '+fill.track,
+  ...states.map((state,i)=>state&&'实例 '+(i+1)+' · '+directions[state.direction]+' '+Math.round(state.value*1000)/10+'% · 原图亮段 '+
+   (state.visibleBBox?'['+state.visibleBBox.join(', ')+']':'空')),
   overlays?.length&&'独立覆盖物 '+overlays.join('、'),question&&'待核对 '+question].filter(Boolean);
 }
 

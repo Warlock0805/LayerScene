@@ -36,7 +36,7 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复图版画�
 ## 接续样图探索
 
 1. 在工程画布选择代表界面，打开「风格样图」并勾选可能沿用该风格的界面。工作台既有批次可从「样图与批次风格」接续。画布可填风格方向和可选参考图，也可用「从已有换风格成果开始」按原 `ui-style-job.json` 和页面 `stem` 接回已制作的各版。接回已有成果只核对原记录和审核证据，新增生图 0 次。开始新试做时，用户核对代表界面、风格方向、可选参考、调用次数和停止条件后确认。用 `layerscene_batch_style` 的 `action:"read"` 和面板显示的原 `batchId` 读取 `current.approval`。使用授权记录中的原图路径和 SHA-256，查看已有调用、候选及调整意见后接续原探索。
-2. 加载 `change-ui-style`。只有文字方向时，沿其最小单图探索流程，先实际核对原图、范围及提示词。用 `action:"begin"` 登记同一次调用的 `operationId`、`explorationId`、`promptPath` 和实际操作 `scope`。仅收到 `dispatch.maySubmit:true` 才提交一次实际图片调用。随后用 `action:"return"` 按同一标识回接原始 PNG 或已核实的工具失败，只登记实际存在的工具句柄。遇到待返回或结果未知时先核对原调用。
+2. 从 `layerscene_batch_style` 的 `read` 回执核对 `workflow` 与 `current.approval.workflow`，仅使用对应 `resources` 的规则、参考和脚本。出现 `workflowIssue` 时保留原请求，待恢复原版本再接续。只有文字方向时，沿其最小单图探索流程，先实际核对原图、范围及提示词。用 `action:"begin"` 登记同一次调用的 `operationId`、`explorationId`、`promptPath` 和实际操作 `scope`。仅收到 `dispatch.maySubmit:true` 才提交一次实际图片调用。随后用 `action:"return"` 按同一标识回接原始 PNG 或已核实的工具失败，只登记实际存在的工具句柄。遇到待返回或结果未知时先核对原调用。
 3. 有参考的试做沿 `change-ui-style` 原清单登记并验收，范围限已确认的一页。先初始化原清单，再用 `action:"sync"` 带 `mode:"current"`、原 `manifestPath` 与 `stem` 在首个调用前绑定。确认返回的 `current.original` 后，在已绑定的原清单中按 skill 登记调用，继续用 `sync` 回接计划和候选。重开时读取同一绑定。有确切制作出处的已有实物用 `mode:"reuse"` 核对原记录，保留原方向、参考、调用和实际验收文件。
 4. 用户在工程当前页或工作台对照原图与各次探索的候选，核对审核状态、返修意见和显示的图版摘要，再确认采用版本及余图范围、额度和停止条件。「仅交付样图」时在样图阶段收尾。重开工程后在同页「风格样图」查看已有范围和采用记录。要改用其他图版或改变余图授权时，呈现新的待确认事项。
 5. 由工作台「确认并继续」送达的原生消息含原请求凭证。按原消息先调用 `layerscene_return_batch_execution` 登记开始，再沿同一批次、授权及原 skill 执行。确实回接候选或出现确定失败后回写实际结果。发送或返回结果待核对时沿原请求核对。
@@ -51,7 +51,7 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复图版画�
 ## 在工程原页审核与推进整图
 
 1. 聊天里的「继续」先使用已经明确的原 `batchId`、`requestId` 或原请求清单，核对原执行和结果。只在本轮找不到明确任务时，使用当前右侧画布地址调用 `layerscene_canvas_context` 并传 `screenReview:true`，取得当前原页、批次映射、图版和返修回执。以 `screenReviewUrl` 定位原页。若存在多个候选或工作台，先核对用户所指的版本。
-2. 画布「整图审核」对应当前页。「审核多页整图」使用实际勾选的界面。用户明确要求整批时，先选择已经登记的批次，再核对所选整批。确认前检查页数、样图摘要、下一步和新增生图额度。样图已锁定且有正额度时可核对换风格范围；保存后从原工作台沿同一批次、样图版本和实际范围继续。绑定原清单后使用 `layerscene_batch_visuals` 的原 `selection.id`，先核对已有调用，再处理就绪页面。
+2. 画布「整图审核」对应当前页。「审核多页整图」使用实际勾选的界面。用户明确要求整批时，先选择已经登记的批次，再核对所选整批。确认前检查页数、样图摘要、下一步和新增生图额度。样图已锁定且有正额度时可核对换风格范围；保存后从原工作台沿同一批次、样图版本和实际范围继续。使用 `layerscene_batch_visuals` 的 `read` 核对 `reference.workflow`、已勾选的范围和剩余额度。工作流版本和总指纹与 `workflow` 相符后，从本次返回的 `resources` 读取规则、参考及清单脚本。绑定唯一原清单后沿 `selection.id` 处理已选就绪页面，未知调用先按原 ID 核对。
 3. 采用已有正式稿的新增生图额度为 0。正式旧批次先通过「接回旧批次」核对页码、业务状态与原图摘要，回原界面打开「整图审核」；原清单中的已审核结果可在工作台「接入已有换风格记录」核对，失败候选保留原原因。选定各页正式稿并核对范围后，采用就绪正式稿；需要底图的状态使用与其原调用记录一致的正式底图。单页具体问题可在该版候选下保存返修意见，沿该页的原图、候选摘要、调用和意见继续，另有明确授权才提交新图片调用。
 4. 继续已有返修时，从原页进入原工作台。曾切到其他范围时点「恢复已确认返修」，沿用原 `selection.id`、候选和额度。底图存在下游依赖时，先向用户展示受影响的界面。确认后，受影响界面等待新底图采用，历史正式稿和回执仍可查阅。已有在途请求先核对同一编号，结果不明时保留原执行记录。
 5. 本页采用后使用「用已采用图版分析组件」进入组件观察。该入口沿用具体图版，普通的工程分层和原工作台历史仍可各自打开核对。
@@ -119,10 +119,10 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复图版画�
 
 ## 整批换风格
 
-1. 加载 `change-ui-style`，按本轮要求核对实际源图、取图范围、风格参考和用户批准的调用额度。在已确认素材目录使用原脚本建立一份 schema-5 图片制作清单。包含子目录时使用原脚本的 `--recursive`。同一界面族的底图、变体、弹窗和差异按原 skill 登记。聊天附件先在确认的位置保存原字节，再交给原 skill。
-2. 通过 `@叠境` 对明确原图发起整批换风格时，先用已确认的导入范围建立或复用界面，或核对各指定界面和源图版本。明确仅出 PNG 时沿原 skill 交付文件。尚未选择素材路径时，调用 `layerscene_open_canvas` 并传 `materialPurpose:"restyle"` 打开选材入口。已有明确的本机路径、文件夹或聊天附件时，调用 `layerscene_batch_images` 的 `action:"prepare"` 并传 `purpose:"restyle"`，用返回的 `url` 打开本次素材范围。没有明确指定包含子目录时沿用默认本级。用户明确仅导入时传 `purpose:"import"`。在首次 `begin` 前调用 `layerscene_batch_restyle` 的 `action:"start"`，传 `manifestPath` 和本轮 `instructions`。界面交付再传 `delivery:"page"`、实际 `canvasUrl`，以及原导入 `importOperationId` 或逐图 `targets`。逐图对象使用原 `stem`、`pageId` 和可选的 `sourceVersionId`。
+1. 先用 `layerscene_single_restyle` 的 `action:"workflow"` 读取随附 `change-ui-style` 的 `workflow` 和 `resources`。使用返回的入口、参考资料和脚本绝对路径，按本轮要求核对实际源图、取图范围、风格参考和用户批准的调用额度。在已确认素材目录使用原脚本建立一份 schema-5 图片制作清单。包含子目录时使用原脚本的 `--recursive`。同一界面族的底图、变体、弹窗和差异按原 skill 登记。聊天附件先在确认的位置保存原字节，再交给原 skill。
+2. 通过 `@叠境` 对明确原图发起整批换风格时，先用已确认的导入范围建立或复用界面，或核对各指定界面和源图版本。明确仅出 PNG 时沿原 skill 交付文件。尚未选择素材路径时，调用 `layerscene_open_canvas` 并传 `materialPurpose:"restyle"` 打开选材入口。已有明确的本机路径、文件夹或聊天附件时，调用 `layerscene_batch_images` 的 `action:"prepare"` 并传 `purpose:"restyle"`，用返回的 `url` 打开本次素材范围。没有明确指定包含子目录时沿用默认本级。用户明确仅导入时传 `purpose:"import"`。在首次 `begin` 前调用 `layerscene_batch_restyle` 的 `action:"start"`，传 `workflowFingerprint`（`workflow.fingerprint`）、`manifestPath` 和本轮 `instructions`。界面交付再传 `delivery:"page"`、实际 `canvasUrl`，以及原导入 `importOperationId` 或逐图 `targets`。逐图对象使用原 `stem`、`pageId` 和可选的 `sourceVersionId`。
 3. 保留返回的 `batchId`。向用户核对 `scope`、`items` 和 `workItems`，可用返回的 `url` 在当前聊天右侧打开总览。同字节图片对应 `workItems` 中的一项，`items` 中的 `workStem` 指向该项。若原清单包含同字节副本，按原 skill 将依赖统一到实际制作的 `stem`。正式交付按制作项核对，重复来源沿 `workStem` 查看相同结果。
-4. 使用原脚本的 `check`、`summary`、`ready` 续跑，核对 `workItems` 中的 `stem` 和 `requirementVersion`。先查询未决调用及审查已有候选，再按实际底图依赖和用户批准提交。原脚本负责 `begin`、`return-result`、`review`、`sync-components`、正式晋级及失败处理。`duplicateCalls` 有记录时，先用原 skill 核对该来源的调用归属。
+4. 续作先按 `batchId` 调用 `sync`，核对原 `workflow`，使用返回的 `resources` 中的原脚本执行 `check`、`summary`、`ready`。出现 `workflowIssue` 时保留原记录，恢复原版本后再执行。继续前，核对 `workItems` 中的 `stem` 和 `requirementVersion`。先查询未决调用及审查已有候选，再按实际底图依赖和用户批准提交。原脚本负责 `begin`、`return-result`、`review`、`sync-components`、正式晋级及失败处理。`duplicateCalls` 有记录时，先用原 skill 核对该来源的调用归属。
 5. 使用 `action:"sync"` 传原 `batchId`，或在右侧点「核对原批次」。聊天按各项返回的 `files.formal.path` 和 `files.components.path` 交付正式目录本级或子目录中的文件。右侧可逐来源查看候选和正式稿、返回总览及打开关联界面。由用户在原界面的「界面换风格候选」选用正式稿，再通过「查看原换风格批次」核对采用版本。切换界面后沿原 `batchId` 回接，`canvasUrl` 提供总览返回时的画布背景。
 
 ## 整批识别并查看组件制作进度

@@ -1696,6 +1696,15 @@ async function progressFixture(t,patch={},track={}){
  return {f,saved,read,scope:scope(saved),bar:rows[1]};
 }
 
+test('经验填充只观察到亮段时保留疑问，仅阻止该项制作',async t=>{
+ const {f,saved,scope}=await progressFixture(t,{referenceBBox:[5,6,26,16],fill:undefined,progress:undefined,question:'右端内沿无法判断'});
+ assert.doesNotMatch(saved.rows[1].description,/按 100% 满条制作/);
+ assert.equal(saved.observations[1].question,'右端内沿无法判断');
+ const confirm=(id,status)=>f.ok(observation+'/confirm',{...scope,intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure',componentIds:[id]},status);
+ assert.match((await confirm('C02',409)).error,/C02.*待核对.*右端内沿/);
+ await confirm('C01',200);
+});
+
 test('经验满条冻结完整观察及显示进度，缺少依据只阻止对应填充制作',async t=>{
  const limits={intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure'};
  const {f,saved,read,scope,bar}=await progressFixture(t);

@@ -1,4 +1,4 @@
-import {fillReviewPosition} from './progress-fill.js';
+import {fillReviewPosition,isProgressFill} from './progress-fill.js';
 import {productionWorkflow} from './component-production-workflow.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,realpath,rename,rm,writeFile} from 'node:fs/promises';
@@ -150,7 +150,7 @@ export async function confirmListReview(service,entry,input,resolveReuse,project
   !componentIds.length&&(entry.rows.length||!listOnly))
   throw service.editError('请明确选择当前图版这份清单的成员与交付阶段。',409);
  const chosen=entry.rows.filter(row=>componentIds.includes(row.id)),review=listReview(entry);
- const pendingFill=review.observations.find(item=>item.fill&&item.question&&componentIds.includes(item.componentId));
+ const pendingFill=review.observations.find(item=>item.question&&componentIds.includes(item.componentId)&&isProgressFill(entry.rows.find(row=>row.id===item.componentId),item));
  if(!listOnly&&pendingFill)throw service.editError(pendingFill.componentId+' 满条待核对，'+pendingFill.question,409);
  const first=attemptPolicy==='stop-on-first-failure';
  if(!listOnly&&(!reuseOnly||endAt==='layout')&&(review.pending.some(row=>componentIds.includes(row.componentId))||

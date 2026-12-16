@@ -23,6 +23,10 @@ function validProgress(progress,box){
  return Math.abs(b[start]-box[start])<=1&&Math.abs((box[axis+2]-box[axis])*value-(b[axis+2]-b[axis]))<=1;
 }
 
+export function isProgressFill(row,item){
+ return !!(item?.fill||item?.fillBounds||/进度填充|血量填充|血条填充|经验填充/.test(row.name)||/(?:^|-)fill$/.test(row.englishName));
+}
+
 export function fillIssue(item,rows,observations,partial=false){
  const {fill,progress,instanceDetails,question}=item;
  if(fill===undefined&&progress===undefined&&!instanceDetails?.some?.(detail=>detail?.progress!==undefined))return;
@@ -42,7 +46,7 @@ export function fillIssue(item,rows,observations,partial=false){
 }
 
 export function fillReviewPosition({componentId,referenceBBox,evidence,fill,progress,repeatBoxes,instanceDetails,question,z,fillBounds}){
- return {componentId,referenceBBox,evidence,...(fill?{fill,progress,question}:{}),...(fillBounds?{fillBounds,question}:{}),
+ return {componentId,referenceBBox,evidence,...(question?{question}:{}),...(fill?{fill,progress}:{}),...(fillBounds?{fillBounds}:{}),
   ...(repeatBoxes!==undefined?{repeatBoxes}:{}),...(instanceDetails!==undefined?{instanceDetails}:{}),...(z!==undefined?{z}:{})};
 }
 

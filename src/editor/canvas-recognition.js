@@ -1,5 +1,5 @@
 import {legacyBars} from './legacy-bars.js';
-import {fillPrompt,fillSpec,fillIssue} from './progress-fill.js';
+import {fillPrompt,fillSpec,fillIssue,isProgressFill} from './progress-fill.js';
 import {componentAnalysisRules} from './component-analysis-rules.js';
 import {isDeepStrictEqual} from 'node:util';
 import {textStyleIssue,validObservedTextStyle} from './batch-workbench-list-review.js';
@@ -174,10 +174,13 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,barRev
   if(barReview&&!item.fill&&!item.question)return invalid(id+' 缺少满条内沿或待核对依据');
   const fillError=fillIssue(item,members,members,!!changes||!!target);
   if(fillError)return invalid(id+' '+fillError);
-  const full=item.fillBounds||/进度填充|血量填充|血条填充|经验填充|(?:^|-)fill$/.test(name+' '+englishName);
-  if(submittedList&&(item.fill||full)&&!/100%|满条/.test(description))
+  const full=isProgressFill(item,item);
+  if(submittedList&&full&&!item.fill&&!details.question)
+   return invalid(id+' 请提供完整内沿和实例进度，依据不足时用 question 标明待核对原因。');
+  if(full&&!item.fill)details.question??='请核对底槽内沿、两端造型、纹理、补全依据及各实例显示进度';
+  if(submittedList&&item.fill&&!details.question&&!/100%|满条/.test(description))
    return invalid(id+' 请在五列清单明确按 100% 满条制作填充，保留两端，排除底槽与文字。');
-  const suffix=item.fill?'；'+fillSpec(item):full&&!/100%|满条/.test(description)?'；按 100% 满条制作填充，保留两端，排除底槽与文字':'';
+  const suffix=item.fill?'；'+fillSpec(item):full?'；100% 满条待核对，'+details.question:'';
   // 同一底板可能出现在多个位置，所有独立文字均留在文字层。
   const labels=new Set();
   for(const [i,ordinary] of value.ordinaryTexts.entries()){

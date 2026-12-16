@@ -412,7 +412,7 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 #bar-dialog footer { position:sticky; bottom:-20px; background:#1a2130; padding:8px 0 }
 #bar-status { color:#ffd391 }
 #bar-dialog .canvas-reviewed-png { height:84px }
-#bar-dialog .canvas-asset-original { margin:8px auto; overflow:visible; clip-path:inset(-2px) }
+#bar-dialog .canvas-asset-original { margin:8px auto; overflow:clip; overflow-clip-margin:2px }
 #bar-dialog::backdrop { background:rgb(5 10 21 / 65%) }
 #bar-dialog, #canvas-observation-analysis { background:#1a2130; color:#edf2fd; border:1px solid #43516c; border-radius:10px; padding:20px; width:min(760px,92vw); max-height:90vh; overflow:auto; overflow-wrap:anywhere }
 #canvas-observation-analysis::backdrop { background:rgb(5 10 21 / 65%) }

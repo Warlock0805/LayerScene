@@ -340,7 +340,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     ...(referenceBBox?place(referenceBBox):{}),
     ...(inherited?{inheritedComponent:{uid:inherited.uid,asset:carried??null}}:{}),canvasPlacement:{sourceVersionId:source.id,referenceBBox},
     restorationMember:{id:row.id,key:row.englishName},restorationRank:index};
-   appendInstances(ordered,layer,item,{boxes:plan.template?[]:boxes,full},place,i=>stableId(versionId,'instance',row.id,i-1));
+   appendInstances(ordered,layer,item,{boxes:plan.template&&item.repeatBoxes===undefined?[]:boxes,full},place,i=>stableId(versionId,'instance',row.id,i-1));
   }
   if(plan.template)return inheritedLayout(plan,ordered,components,versions,assets,detached,versionId);
   for(const [index,text] of texts.entries()){
@@ -354,14 +354,20 @@ export function createProjectComponentRestoration(service,observations,reuse,com
  async function inheritedLayout(plan,ordered,components,versions,assets,detached,versionId){
   const {template,design,project,source}=plan;
   const layers=layersOnCanvas(design,template,structuredClone(template.layers)),instances=[];
-  const members=new Map(ordered.map(entry=>[entry.layer.restorationMember.key,entry])),fresh=new Map(members);
+  const key=(name,index=0)=>name+'#'+index;
+  const members=new Map(ordered.map(entry=>{
+   const {key:name,instance}=entry.layer.restorationMember;
+   return [key(name,instance),entry];
+  }));
+  const fresh=new Map(members),rank=new Map();
   const copied=new Set();
   for(const saved of layers){
    const {z,effectiveVisible,effectiveLocked,inheritedKey,...layer}=saved;
+   rank.set(layer.id,z);
    if(layer.type==='text'){instances.push(layer);continue;}
    if(!inheritedKey){
     const {assets:includeAssets,manual}=plan.list.inheritance.options;
-    const member=layer.restorationMember?.instance&&members.get(layer.restorationMember.key)?.layer;
+    const member=layer.restorationMember?.instance&&members.get(key(layer.restorationMember.key))?.layer;
     if(!includeAssets||(!manual||!member)&&(layer.restorationMember||layer.componentDefinition))continue;
     const asset=template.assets.find(a=>a.versionId===layer.versionId);
     if(!asset)throw error('附加图层素材待核对。');
@@ -378,21 +384,27 @@ export function createProjectComponentRestoration(service,observations,reuse,com
      }
      copied.add(id);
     }
-    if(member)layer.restorationMember={...layer.restorationMember,id:member.restorationMember.id};
+    if(member){
+     fresh.delete(key(layer.restorationMember.key,layer.restorationMember.instance));
+     layer.restorationMember={...layer.restorationMember,id:member.restorationMember.id};
+    }
     instances.push({...layer,versionId:id,componentId});continue;
    }
-   const member=members.get(inheritedKey);
-   if(!member)continue;
-   fresh.delete(inheritedKey);
-   const updated=member.layer,metadata=plan.list.inheritance.items.find(item=>item.key===inheritedKey);
-   if(layer.restorationMember?.instance){
-    instances.push({...layer,versionId:updated.versionId,componentId:updated.componentId,
-     restorationMember:{...updated.restorationMember,instance:layer.restorationMember.instance},inheritedComponent:updated.inheritedComponent});
+   const index=layer.restorationMember?.instance??0,identity=key(inheritedKey,index);
+   const member=members.get(identity),metadata=plan.list.inheritance.items.find(item=>item.key===inheritedKey);
+   if(!member){
+    // 历史布局中单独增加的位置没有对应观察，重新识别前沿用原布局。
+    const primary=members.get(key(inheritedKey))?.layer;
+    if(index&&primary&&!metadata?.recognitionId)instances.push({...layer,versionId:primary.versionId,componentId:primary.componentId});
     continue;
    }
+   fresh.delete(identity);
+   const updated=member.layer;
+   if(metadata?.recognitionId&&member.z!==undefined)rank.set(layer.id,member.z);
    const review=plan.list.inheritance.barReview;
-   const delta=review||!metadata?.adjustment?[0,0,0,0]:[...metadata.adjustment];
-   const original=review?metadata?.previousBarBox:metadata?.referenceBBox;
+   const delta=review||index||!metadata?.adjustment?[0,0,0,0]:[...metadata.adjustment];
+   const original=index?metadata?.repeatBoxes?.[index-1]??layer.canvasPlacement?.referenceBBox:
+    review?metadata?.previousBarBox:metadata?.referenceBBox;
    if(original&&updated.canvasPlacement.referenceBBox){
     const placed=box=>observedPlacement(box,sourceToCanvas(design,source),{integerSize:true,source,canvas:design});
     const before=placed(original);
@@ -401,10 +413,18 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const merged={...layer,versionId:updated.versionId,componentId:updated.componentId,canvasPlacement:updated.canvasPlacement,
     restorationMember:updated.restorationMember,inheritedComponent:updated.inheritedComponent,restorationRank:updated.restorationRank,
     x:layer.x+delta[0],y:layer.y+delta[1],width:Math.max(1,layer.width+delta[2]),height:Math.max(1,layer.height+delta[3])};
+   if(metadata?.recognitionId&&!updated.progress){
+    delete merged.progress;
+    delete merged.clip;
+   }
    applyProgress(merged,updated);
    instances.push(merged);
   }
-  for(const {z,layer} of fresh.values())instances.splice(z==null?instances.length:Math.max(0,z),0,layer);
+  for(const {z,layer} of fresh.values()){
+   instances.push(layer);
+   rank.set(layer.id,z);
+  }
+  instances.sort((a,b)=>(rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity));
   const layout={...design,instances,groups:structuredClone(template.groups??[]),canvasSizeOverride:design};
   removeDegenerateGroups(layout,{preserveState:true});
   return {layout,components,versions,assets};

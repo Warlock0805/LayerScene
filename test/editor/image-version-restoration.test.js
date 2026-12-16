@@ -1709,6 +1709,50 @@ test('单页共用实例预览和重开保留各自层序，移动一个实例�
  assert.equal(after.assets.find(a=>a.versionId===extra.versionId).png,replacement.toString('base64'));
 });
 
+test('沿用布局时已有底槽和新增填充按新实例数量、内沿与方向装配',async t=>{
+ const remote=analysisProvider(body=>{
+  const {targets}=JSON.parse(body.input[1].content[0].text);
+  const components=targets.map(({id,englishName},i)=>({...recognizedPanel,id,englishName,artworkTexts:[],z:i,
+   ...(i?{name:'经验填充',referenceBBox:[5,6,75,16],repeatBoxes:[[5,26,75,36],[5,46,75,56]],
+    fill:{...barFix.fill,track:targets[0].englishName},
+    instanceDetails:[barFix.progress,{value:0,visibleBBox:null,direction:'left-to-right'},
+     {value:.3,visibleBBox:[54,46,75,56],direction:'right-to-left'}].map((progress,ownerInstance)=>({progress,owner:targets[0].englishName,ownerInstance,z:3}))
+   }:{name:'经验槽',referenceBBox:[2,4,78,18],repeatBoxes:[[2,24,78,38],[2,44,78,58]]})}));
+  return {components,ordinaryTexts:[]};
+ });
+ const f=await fixture(t,remote,undefined,{...panel,referenceBBox:[2,4,78,18],repeatBoxes:[[2,20,78,34]]});
+ const {projectId,pageId}=f,original={projectId,pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const png=solidPng(152,28,33);
+ await legacyReceipt(f,{...original,listSha256:sha(list),sourceSha256:sha(f.sourceBytes)},{C01:png},true);
+ const {restoration}=await planFor(f,original);
+ const {nodeId}=await f.ok(restorationApi+'generate-node',{...original,nodeId:f.source.id,imageVersionId:f.source.versionId,
+  versionId:restoration.versionId,revision:(await f.ok(f.projectPath)).revision});
+ const layout=(await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'新图.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const target={projectId,pageId,sourceVersionId:referenceId},path='/api/canvas/component-inheritance/';
+ const data={...target,fromId:f.source.id,fromRevision:f.revisionId,layoutId:layout.versionId,options:{auto:false}};
+ const plan=await f.ok(path+'preview',data);
+ await f.ok(path+'apply',{...data,digest:plan.digest,decisions:[{uid:plan.items[0].uid,action:'generate'}]});
+ const scope=async()=>{
+  const {source,list}=await f.ok(observation+'/prepare',target);
+  return {...target,componentRevision:list.id,listSha256:list.listSha256,sourceSha256:source.sha256,observationVersion:list.observationVersion};
+ };
+ await f.ok(observation+'/change-members',{...await scope(),operation:'add'});
+ const {recognitionScope:canvas}=await readAnalysis(f,target);
+ await f.ok(observation+'/recognize',{...target,...await enableAnalysis(f,remote),operationId:randomUUID(),canvas},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'completed',task.message);
+ await f.ok(observation+'/change-members',{...await scope(),operation:'recognize',taskId:task.id});
+ const revised=await scope();
+ await legacyReceipt(f,revised,{C01:png,C02:solidPng(140,20,87)},true);
+ const next=(await planFor(f,revised)).restoration;
+ const result=await f.ok(restorationApi+'preview',{...revised,versionId:next.versionId});
+ const images=id=>result.layout.layers.filter(l=>l.restorationMember?.id===id);
+ assert.deepEqual(images('C01').map(l=>l.y),[4,24,44]);
+ assert.deepEqual(images('C02').map(l=>[l.y,l.restorationMember.ownerInstance,l.clip.x,l.clip.width]),[[6,0,0,21],[26,1,0,0],[46,2,49,21]]);
+ assert.equal(new Set(images('C02').map(l=>l.versionId)).size,1);
+});
+
 test('组件观察展示共用实例的全部原图框、设计尺寸和层序，只列一项制作成员',async t=>{
  const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1},{z:3}]});
  const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
@@ -2040,7 +2084,7 @@ test('旧条重制单独展示成员、复用与待核对数量，取消后保�
 });
 
 async function legacyReceipt(f,scope,parts,reviewed=false){
- const folder=join(f.root,'projects',f.projectId,'reviewed-components',f.pageId,f.source.id,scope.componentRevision);
+ const folder=join(f.root,'projects',f.projectId,'reviewed-components',f.pageId,scope.sourceVersionId,scope.componentRevision);
  await mkdir(folder,{recursive:true});
  const requestId=randomUUID(),assets=[];
  for(const [componentId,png] of Object.entries(parts)){

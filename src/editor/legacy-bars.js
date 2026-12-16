@@ -61,6 +61,7 @@ export function applyBarChanges(list,items,changes,inheritance,key,error){
   if(link.layerId){
    const layer=inheritance.layout?.layers.find(l=>l.id===link.layerId);
    link.previousBarBox=previous.referenceBBox;
+   if(previous.repeatBoxes?.length)link.repeatBoxes=previous.repeatBoxes;
    if(layer?.clip){
     const old=list.rows.map(row=>({row,...position(list,row)})).filter(o=>o.referenceBBox);
     link.previousBarBox=fillBounds??fullBar({row:list.rows[rowIndex],...previous},old)??previous.referenceBBox;

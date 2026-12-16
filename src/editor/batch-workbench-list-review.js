@@ -68,7 +68,7 @@ export function saveListObservation(service,entry,input){
  const prior=entry.review?.positions??entry.provenance?.positions??[];
  const previous=prior.find(value=>value.componentId===input.componentId);
  if(input.evidence!=null&&!usableText(input.evidence))throw service.editError('请填写在此图版上的实际位置观察依据。');
- const next={componentId:input.componentId,referenceBBox:input.referenceBBox,
+ const next={...previous,componentId:input.componentId,referenceBBox:input.referenceBBox,
   evidence:input.evidence===null?null:input.evidence?.trim()??previous?.evidence??null};
  if(isDeepStrictEqual(previous,next))return false;
  const positions=entry.rows.map(row=>row.id===next.componentId?next:prior.find(value=>value.componentId===row.id)).filter(Boolean);

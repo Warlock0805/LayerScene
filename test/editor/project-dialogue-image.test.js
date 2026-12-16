@@ -167,6 +167,10 @@ test('原图分析的无媒体类型事件流保存组件清单，修订重开�
  const [image]=images;
  assert.deepEqual(Buffer.from(image.image_url.split(',')[1],'base64'),bytes);
  const input=JSON.parse(parts.find(part=>part.type==='input_text').text);
+ assert.equal(input.workflow?.name,'black-white-pair-ui-assets');
+ assert.deepEqual(task.workflow,input.workflow);
+ const original=await readFile(new URL('../../resources/component-workflow/'+input.workflow.version+'/references/component-identification.md',import.meta.url),'utf8');
+ assert.ok(sent[0].input[0].content.includes(original));
  assert.equal(input.imageSource.sha256,source.sha256);
  assert.equal(input.target.interfaceVersionId,source.id);
  assert.match(input.requirements,/拆出按钮底板/);

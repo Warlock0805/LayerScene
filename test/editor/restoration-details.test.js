@@ -71,3 +71,22 @@ test('历史进度填充由内槽确定满宽，角标只复用源图实际出�
  assert.equal(inferred.style.stroke,null);
  assert.equal(inferred.style.shadow,null);
 });
+
+test('加载页背景、弹窗和关闭按钮独立，保留主体比例依据和遮挡疑问，拒绝越界归属',()=>{
+ const appearance={structure:'金属细框',color:'深蓝内面',material:'哑光',direction:'正视',effects:'右侧发光属于关闭按钮',
+  bounds:'依据左侧同形边框，不含外投影与透明留白，右上被遮住'};
+ const part={description:'包含底板，排除文字',includes:'底板',excludes:'文字',evidence:'左侧实边',artworkTexts:[],outputType:'透明PNG'};
+ const components=[
+  {...part,id:'C01',name:'加载场景',outputType:'单图',englishName:'loading',referenceBBox:[0,0,300,200]},
+  {...part,id:'C02',name:'弹窗',englishName:'panel',referenceBBox:[40,50,210,170],overlays:['close'],appearance,question:'右上角被遮挡，是否保留金属细框？'},
+  {...part,id:'C03',name:'关闭',englishName:'close',referenceBBox:[190,40,220,70]}];
+ const source={width:300,height:200};
+ const read=rows=>validateCanvasAnalysis({components:rows,ordinaryTexts:[]},source);
+ assert.deepEqual(read(components).components[1].appearance,appearance);
+ assert.equal(read(components).components[1].question,components[1].question);
+ assert.deepEqual(read(components).components[1].overlays,['close']);
+ assert.equal(read(components.slice(0,2)),null);
+ for(const patch of [{overlays:['panel']},{overlays:['close','close']},{appearance:{...appearance,bounds:''}},
+  {artworkTexts:[{content:'签到',referenceBBox:[1,1,10,20]}]},{includes:'文字'}])
+  assert.equal(read([components[0],{...components[1],...patch},components[2]]),null);
+});

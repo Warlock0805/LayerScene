@@ -455,11 +455,7 @@ test('成组授权使用同一原契约和真实预留额度，未知结果重�
  assert.equal(stopped.members.find(row=>row.id==='C03').status,'missing');
 });
 
-test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成一次零额复用',async t=>{
- const f=await fixture(t),item=f.batch.items[0];
- let entry=await f.register(item,f.listPath,undefined,positions);
- const componentIds=['C02','C03'],productionIds=['C01',...componentIds];
- entry=await f.approve(entry,'production',productionIds,3);
+async function completeControlledBatch(f,entry,productionIds){
  const approval={listEntryId:entry.id,approvalId:entry.review.approval.id};
  const operate=(action,input={})=>f.ok(`${f.production}/${action}`,{...approval,...input});
  await operate('dispatch');
@@ -488,6 +484,50 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
     checks:checks(fields),transparency:checks(['light_background','dark_background','holes_edges'])},
    output:{mode:'透明PNG',status:'pass',details:'受控夹具透明边缘'}}}});
  }
+}
+
+test('批量共用实例跟随各自层序和尺寸，保存单次调整后可重开原稿',async t=>{
+ const f=await fixture(t),item=f.batch.items[0],layout='/api/batch-workbench/'+f.batch.id+'/layout';
+ const examples=[
+  {...positions[0],z:1,repeatBoxes:[[39,4,51,18]],instanceDetails:[{z:1},{z:4}]},
+  {...positions[1],z:3,referenceBBox:[40,6,50,16],repeatBoxes:[]},
+  {...positions[2],z:2,instanceDetails:[{owner:'settings-icon',ownerInstance:0}],referenceBBox:[6,2,11,7]}];
+ const registered=await f.register(item,f.listPath,undefined,examples);
+ assert.deepEqual(registered.review.observations[0].instanceDetails,examples[0].instanceDetails);
+ const ids=examples.map(item=>item.componentId);
+ const entry=await f.approve(registered,'production',ids,3,'layout');
+ await completeControlledBatch(f,entry,ids);
+ const {members}=(await f.ok(f.production)).pages[0];
+ assert.equal(members.length,3);
+ await f.ok(f.production+'/review',{listEntryId:entry.id,decisions:members.map(member=>({componentId:member.id,
+  artifactId:member.artifacts.find(a=>a.kind==='qualified').id,verdict:'adopt',note:'受控用例采用同一 PNG 的独立成员'}))});
+ const [page]=(await f.ok(layout)).pages,route='/api/projects/'+page.projectId;
+ const load=versionId=>f.ok(layout+'/'+page.itemId+'/versions/'+versionId);
+ const snapshot=await load(page.currentVersionId);
+ const layers=snapshot.layout.layers;
+ assert.deepEqual(layers.map(l=>[l.restorationMember.id,l.x,l.width,l.effectiveVisible]),
+  [['C01',0,8,true],['C03',6,5,true],['C02',40,10,true],['C01',39,12,true]]);
+ assert.equal(layers[0].versionId,layers[3].versionId);
+ assert.notEqual(layers[0].versionId,layers[1].versionId);
+ assert.equal(layers[1].restorationMember.owner,'settings-icon');
+ assert.equal(layers[1].restorationMember.ownerInstance,0);
+ assert.equal(snapshot.assets.length,3);
+ await f.ok(route+'/open',{});
+ await f.ok(route+'/transform',{pageId:page.pageId,instanceId:layers[3].id,changes:{x:57}});
+ const saved=await f.ok(route+'/save',{});
+ const next=await f.ok(layout+'/save',{itemId:page.itemId,projectId:page.projectId,pageId:page.pageId,revision:saved.revision});
+ const current=await load(next.pages[0].currentVersionId);
+ assert.deepEqual(current.layout.layers.map(l=>l.x),[0,6,40,57]);
+ assert.deepEqual(current.layout.layers.map(l=>l.versionId),layers.map(l=>l.versionId));
+ assert.deepEqual((await load(page.currentVersionId)).layout.layers,layers);
+});
+
+test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成一次零额复用',async t=>{
+ const f=await fixture(t),item=f.batch.items[0];
+ let entry=await f.register(item,f.listPath,undefined,positions);
+ const componentIds=['C02','C03'],productionIds=['C01',...componentIds];
+ entry=await f.approve(entry,'production',productionIds,3);
+ await completeControlledBatch(f,entry,productionIds);
  const canvas=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:f.filePath,createProject:true});
  const {projectId,pageId}=canvas,observation='/api/canvas/component-observation';
  const prepared=await f.ok(observation+'/prepare',{projectId,pageId});

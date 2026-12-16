@@ -512,15 +512,13 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    return {...item,...row,artworkTexts:artworkTexts.filter(t=>t.componentId===row.id)};
   });
   const texts=ordinaryTexts.map((item,i)=>({...item,layer:input.ordinaryTexts[i].layer}));
-  const checked=validateCanvasAnalysis({components,ordinaryTexts:texts},scope,message=>{throw invalid(message);});
+  validateCanvasAnalysis({components,ordinaryTexts:texts},{...scope,submittedList:true},message=>{throw invalid(message);});
   if(partial){
    result.ordinaryTexts=[...previous.ordinaryTexts,...ordinaryTexts.filter(item=>!previous.ordinaryTexts.some(old=>
     old.content===item.content&&isDeepStrictEqual(old.referenceBBox,item.referenceBBox)))];
    result.artworkTexts=[...previous.artworkTexts.filter(t=>!selected.has(t.componentId)),...artworkTexts];
    result.annotations=(previous.annotations??[]).filter(t=>!selected.has(t.componentId));
   }
-  for(const [index,item] of checked.components.entries())if(item.description!==members[index].description&&!/100%|满条/.test(members[index].description))
-   throw invalid(item.id+' 请在五列清单明确按 100% 满条制作填充，保留两端，排除底槽与文字。');
  }
  async function prepareObservation(input,requested,history=false){
   const {project,page,source}=await scope(input);

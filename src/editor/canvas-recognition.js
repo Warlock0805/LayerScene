@@ -99,7 +99,7 @@ export async function prepareCanvasAnalysis(service,observations,project,pageId,
   images:['data:'+mime+';base64,'+bytes.toString('base64')],details:{workflow:rules.workflow,canvas,previousRows:list?.rows,sourceSize:{width:source.width,height:source.height},targets}};
 }
 
-export function validateCanvasAnalysis(value,{width,height,changes,target,excluded=[],selectedRows},report=()=>{}){
+export function validateCanvasAnalysis(value,{width,height,changes,target,excluded=[],selectedRows,submittedList},report=()=>{}){
  const invalid=message=>{report(message);return null;};
  const text=(v,n=1000)=>typeof v==='string'&&v.trim()&&v.length<=n&&!/[\r\n\p{Cf}]/u.test(v);
  const box=b=>Array.isArray(b)&&b.length===4&&b.every(Number.isInteger)&&b[0]>=0&&b[1]>=0&&b[2]>b[0]&&b[3]>b[1]&&b[2]<=width&&b[3]<=height;
@@ -141,6 +141,8 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,exclud
   const issue=fillIssue(item,rows,rows,!!changes||!!target);
   if(issue)return invalid(id+' '+issue);
   const full=item.fillBounds||/进度填充|血量填充|血条填充|经验填充|(?:^|-)fill$/.test(name+' '+englishName);
+  if(submittedList&&(item.fill||full)&&!/100%|满条/.test(description))
+   return invalid(id+' 请在五列清单明确按 100% 满条制作填充，保留两端，排除底槽与文字。');
   const suffix=item.fill?'；'+fillSpec(item):full&&!/100%|满条/.test(description)?'；按 100% 满条制作填充，保留两端，排除底槽与文字':'';
   components.push({id,name:name.trim(),englishName,description:description.trim()+suffix,outputType,referenceBBox,
    ...placementDetails(item),...details,includes:includes+suffix,excludes:item.fill?excludes+'、底槽、外框、文字、标记及其他组件':excludes,evidence,z,

@@ -123,12 +123,13 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    reason:'原 skill 已验收此版效果图。请核对原图和版本后采用。'};
  }
 
- async function productionProof(evidence,basis,artifact,rows){
+ async function productionProof(evidence,basis,artifact,rows,previous){
   const root=await sourceDirectory(service,evidence.materialsRoot??dirname(artifact.path));
   const output=await sourceDirectory(service,evidence.outputDirectory);
   const contractPath=join(output,'two-stage-contract.json');
-  const {record}=await readJson(contractPath,root);
-  const authority=await production.readAuthority(output,root);
+  const {record,value}=await readJson(contractPath,root);
+  const prior=previous?.contractSha256===value.contract_sha256&&previous?.verificationWorkflow;
+  const authority=await production.readAuthority(output,root,prior?{workflow:prior}:undefined);
   const receipt=authority.confirmation,matchesEntry=receipt.entries.filter(entry=>
    pathEqual(entry.component_list_path,artifact.path)&&entry.component_list_sha256===artifact.sha256&&entry.revision===authority.listVersion);
   if(receipt.actor!=='user'||matchesEntry.length!==1||authority.sourceSha256!==basis.sha256||
@@ -152,7 +153,7 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
    confirmationRecord=source.record;
   }
   return {...evidence,record,...(confirmationRecord?{confirmationRecord}:{}),revision:authority.listVersion,positions,
-   contractSha256:authority.contractSha256,sourcePath:authority.sourcePath,listPath:authority.listPath,productionListSha256:authority.listSha256,
+   verificationWorkflow:authority.workflow,contractSha256:authority.contractSha256,sourcePath:authority.sourcePath,listPath:authority.listPath,productionListSha256:authority.listSha256,
    confirmation:{actor:receipt.actor,evidence:receipt.evidence_ref,confirmedAt:new Date(receipt.confirmed_at*1000).toISOString(),
     confirmationId:receipt.confirmation_id,componentIds,callLimit:authority.summary.call_limit,
     phaseCallLimits:authority.summary.phase_call_limits,routingPolicy:authority.route}};
@@ -296,7 +297,7 @@ export function createBatchWorkbenchResume(service,workbench,canvasRestyles,prod
   const entry={...previous,id:previous?.id??randomUUID(),kind:'list',itemId:item.id,original,basisId,basis,artifact,evidence,rows,canonical,
    ...(previous?.confirmation?{confirmation:previous.confirmation}:{})};
   if(canonical&&evidence){
-   try{entry.provenance=await productionProof(evidence,basis,artifact,rows);}
+   try{entry.provenance=await productionProof(evidence,basis,artifact,rows,previous?.provenance);}
    catch(error){entry.reason=error.status?error.message:'原组件清单确认凭据暂不可核对。';}
   }else if(!previous)entry.reason=canonical?'缺少原清单确认凭据，请核对成员和拆分范围。':'该清单与所选依据图的同级文件关联待核对。';
   if(selected){

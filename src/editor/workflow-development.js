@@ -1,16 +1,34 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {lstat,mkdir,readFile,writeFile} from 'node:fs/promises';
-import {dirname,join} from 'node:path';
+import {lstat,mkdir,readFile,readdir,realpath,writeFile} from 'node:fs/promises';
+import {basename,dirname,isAbsolute,join,posix,relative,resolve,sep} from 'node:path';
+
+import {productionWorkflow} from './component-production-workflow.js';
+import {componentAnalysisRules} from './component-analysis-rules.js';
+import {prepareCanvasAnalysis,recognitionScope} from './canvas-recognition.js';
+import {inspectBundledPlugin} from './plugin-compatibility.js';
 
 const component='black-white-pair-ui-assets';
 const names=[component,'change-ui-style','open-canvas'];
 const digest=value=>createHash('sha256').update(value).digest('hex');
 
+async function canonicalDirectory(path){
+ try{return await realpath(path);}
+ catch(error){
+  if(error.code!=='ENOENT'||dirname(path)===path)throw error;
+  return join(await canonicalDirectory(dirname(path)),basename(path));
+ }
+}
+
+function contains(parent,child){
+ const path=relative(parent,child);
+ return path!=='..'&&!path.startsWith('..'+sep)&&!isAbsolute(path);
+}
+
 async function plainDirectory(path){
  if(!(await lstat(path)).isDirectory())throw new Error('只接受本机普通目录，请检查链接或路径');
 }
 
-async function inspectSource(source,current){
+async function inspectSource(source,current,normalize=true){
  await plainDirectory(source);
  const changes=[],missing=[],contents=new Map();
  for(const [path,hash] of Object.entries(current.files)){
@@ -20,7 +38,7 @@ async function inspectSource(source,current){
    const stat=await lstat(file);
    if(!stat.isFile()||stat.nlink!==1||stat.size>4*1024*1024)throw new Error(path+' 需要 4 MiB 以内的独立普通文件');
    let content=await readFile(file);
-   if(current.name==='open-canvas')content=Buffer.from(content.toString('utf8').replaceAll('\r\n','\n'));
+   if(normalize&&current.name==='open-canvas')content=Buffer.from(content.toString('utf8').replaceAll('\r\n','\n'));
    contents.set(path,content);
    if(digest(content)!==hash)changes.push(path);
   }catch(error){
@@ -30,6 +48,101 @@ async function inspectSource(source,current){
  }
  const files=Object.fromEntries([...contents].map(([path,content])=>[path,digest(content)]));
  return {changes,missing,contents,files,fingerprint:digest(JSON.stringify(files))};
+}
+
+function manifestFor({version,files}){
+ return JSON.stringify({schema:'layerscene-component-workflow-v1',version,files,dependencies:{python:'>=3.10',pillow:'10.3.0'}});
+}
+
+function checkDistribution(path,content){
+ const text=content.toString('utf8');
+ if(text.includes('\0')||!Buffer.from(text).equals(content)||!text.trim())throw new Error(path+' 需要完整的 UTF-8 文本');
+ if(/-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|client_secret)["']?\s*[:=]|\b(?:Basic|Bearer)\s+\S+|\bsk-[\w-]{16,}|[a-z]:[\\/]Users[\\/]|\/(?:home|Users)\/[\w.-]+\/|data:image\/\w+;base64,/i.test(text)){
+  throw new Error(path+' 包含疑似凭据、个人路径或素材，请核对并移除个人数据');
+ }
+}
+
+function checkReferences(release,contents){
+ const entry=contents.get('SKILL.md').toString('utf8');
+ if(entry.match(/^name:\s*([\w-]+)\s*$/m)?.[1]!==release.name)throw new Error('SKILL.md 工作流名称不符');
+ for(const [path,content] of contents){
+  if(!path.endsWith('.md'))continue;
+  const text=content.toString('utf8');
+  for(const [,link] of text.matchAll(/\]\(([^)]+)\)/g)){
+   if(/^(?:https?:\/\/|#)/.test(link))continue;
+   const ref=posix.join(posix.dirname(path),link.split('#')[0]);
+   if(!contents.has(ref))throw new Error(path+' 引用未登记的 '+link);
+  }
+  for(const [ref] of text.matchAll(/(?:references|scripts)\/[\w.-]+\.(?:py|md)\b/g)){
+   if(!contents.has(ref))throw new Error(path+' 引用缺失 '+ref);
+  }
+ }
+}
+
+async function verifyFiles(release){
+ const {root,name,files}=release;
+ await plainDirectory(dirname(root));
+ await plainDirectory(root);
+ const paths=Object.keys(files);
+ if(name===component)paths.push('manifest.json');
+ const allowed=new Set(paths.concat(paths.map(p=>p.split('/')[0])));
+ for(const dir of new Set(paths.map(dirname))){
+  const folder=join(root,dir);
+  await plainDirectory(folder);
+  for(const child of await readdir(folder)){
+   const relative=posix.join(dir,child);
+   if(!allowed.has(relative))throw new Error(relative+' 未登记，不能分发');
+  }
+ }
+ if(name===component){
+  const path=join(root,'manifest.json');
+  if(!(await lstat(path)).isFile()||await readFile(path,'utf8')!==manifestFor(release))throw new Error('manifest.json 已变化');
+ }
+ const {contents,changes,missing}=await inspectSource(root,release,false);
+ if(missing.length||changes.length)throw new Error([...missing,...changes].join('、')+' 缺失或摘要已变化');
+ return contents;
+}
+
+// 在本地组装真实画布请求，冻结原版本后按候选目录重开。只返回可核对摘要。
+async function analysisRegression(runtime,release){
+ const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+ const source={id:'workflow-probe',width:1,height:1,sha256:digest(bytes)};
+ const scope=recognitionScope(source);
+ const observations={prepare:async()=>({source}),image:async()=>({bytes,mime:'image/png'})};
+ const preview={
+  requireBundledWorkflow(name,expected){
+   if(name===release.name&&(!expected||expected.version===release.version&&expected.fingerprint===release.fingerprint))return release;
+   return runtime.requireBundledWorkflow(name,expected);
+  }
+ };
+ async function build(resolver,{workflow,prompt}){
+  const input=await prepareCanvasAnalysis({workflowRuntime:resolver},observations,{id:'probe'},'page',scope,true,workflow);
+  if(input.images[0]!=='data:image/png;base64,'+bytes.toString('base64')||input.details.workflow.fingerprint!==workflow.fingerprint){
+   throw new Error('受控识别请求的原图或工作流指纹不符');
+  }
+  if(!prompt||!input.prompt.includes(prompt))throw new Error('受控识别请求缺少原版阶段规则');
+  return {version:workflow.version,fingerprint:workflow.fingerprint,request:digest(JSON.stringify([input.images,input.prompt]))};
+ }
+ const original=await componentAnalysisRules(runtime);
+ const frozen=await build(runtime,original);
+ const next=await componentAnalysisRules(preview);
+ const analysis=await build(preview,next);
+ const history=await build(preview,structuredClone(original));
+ if(release.name===component&&analysis.fingerprint!==release.fingerprint)throw new Error('受控请求没有使用候选版本');
+ if(history.request!==frozen.request)throw new Error('原工作流的识别请求无法恢复');
+ const service={workflowRuntime:preview,editError:message=>new Error(message)};
+ const current=await productionWorkflow(service);
+ const recovered=await productionWorkflow(service,{workflow:{...original.workflow,stage:'production'}});
+ if(current.workflow.fingerprint!==analysis.fingerprint||recovered.workflow.fingerprint!==original.workflow.fingerprint){
+  throw new Error('组件制作与原任务的工作流版本不符');
+ }
+ return {analysis,history,production:{current:current.workflow.version,original:recovered.workflow.version}};
+}
+
+function invalidate(candidate,error){
+ candidate.status='failed';
+ delete candidate.evidence;
+ candidate.message=error.message+'。请修正来源后重新同步，或恢复运行依赖后重新验证。';
 }
 
 export function createWorkflowDevelopment(runtime,{skillsDirectory,directory}){
@@ -54,7 +167,10 @@ export function createWorkflowDevelopment(runtime,{skillsDirectory,directory}){
   const {contents,changes,missing,files,fingerprint}=await inspectSource(join(skillsDirectory,name),current);
   if(missing.length)throw new Error('缺少 '+missing.join('、')+'，请补齐后重新检查');
   if(!changes.length||fingerprint!==expected)throw new Error('来源已变化，请重新检查后再同步');
+  for(const path of changes)checkDistribution(path,contents.get(path));
   const id=randomUUID(),root=join(directory,id),version=name+'-dev-'+fingerprint.slice(0,16);
+  const from=await realpath(skillsDirectory),to=await canonicalDirectory(resolve(directory));
+  if(contains(from,to)||contains(to,from))throw new Error('候选目录与个人来源重叠，请在独立目录准备候选');
   await mkdir(directory,{recursive:true});
   await plainDirectory(directory);
   await mkdir(root);
@@ -63,20 +179,94 @@ export function createWorkflowDevelopment(runtime,{skillsDirectory,directory}){
    await writeFile(join(root,path),content,{flag:'wx'});
   }
   if(name===component){
-   const manifest={schema:'layerscene-component-workflow-v1',version,files,dependencies:{python:'>=3.10',pillow:'10.3.0'}};
-   await writeFile(join(root,'manifest.json'),JSON.stringify(manifest),{flag:'wx'});
+   const manifest=manifestFor({version,files});
+   await writeFile(join(root,'manifest.json'),manifest,{flag:'wx'});
   }
   const candidate={id,name,version,fingerprint,changes,status:'pending'};
   candidates.set(name,{candidate,release:{name,version,fingerprint,files,root,skillFile:join(root,'SKILL.md')}});
   return candidate;
  }
- async function handle({action,name,sourceFingerprint}={}){
+ async function validate({candidate,release}){
+  if(candidate.status==='cancelled'||candidate.status==='checking')throw new Error('候选已取消或正在验证，请重新检查');
+  candidate.status='checking';
+  delete candidate.message;
+  delete candidate.evidence;
+  try{
+   const contents=await verifyFiles(release);
+   checkReferences(release,contents);
+   for(const path of candidate.changes){
+    if(path.endsWith('.py'))throw new Error(path+' 脚本已变化，需经代码审核并更新随附脚本清单');
+   }
+   const dependencies=await runtime.check();
+   if(!dependencies.ready)throw new Error(dependencies.issues.map(issue=>issue.message).join('。'));
+   if(candidate.status==='cancelled')return candidate;
+   const decoder=await runtime.imageDecoderStatus();
+   if(!decoder.ready)throw new Error(decoder.error);
+   const plugin=await inspectBundledPlugin();
+   for(const check of [plugin.imageEdit,plugin.observation]){
+    if(check.status!=='ready')throw new Error(check.message);
+   }
+   const entry=release.name==='open-canvas'?release:await runtime.requireBundledWorkflow('open-canvas');
+   const rules=await readFile(entry.skillFile,'utf8');
+   const tools=new Set(rules.match(/\blayerscene_\w+/g));
+   for(const tool of tools){
+    if(!plugin.names.includes(tool))throw new Error('插件未提供 '+tool);
+   }
+   for(const tool of ['layerscene_open_canvas','layerscene_component_observation','layerscene_image_version_edit']){
+    if(!tools.has(tool))throw new Error('插件 SKILL.md 缺少 '+tool+' 的调用指引');
+   }
+   const regression=await analysisRegression(runtime,release);
+   await verifyFiles(release);
+   if(candidate.status==='cancelled')return candidate;
+   const {python,pillow}=dependencies.dependencies;
+   candidate.evidence={...regression,plugin:plugin.version,python:python.actual,pillow:pillow.actual,
+    fileCount:contents.size,verifiedAt:new Date().toISOString()};
+   candidate.status='passed';
+  }catch(error){
+   if(candidate.status==='cancelled')return candidate;
+   invalidate(candidate,error);
+  }
+  return candidate;
+ }
+ async function handle({action,name,sourceFingerprint,id}={}){
   if(!names.includes(name))throw Object.assign(new Error('请选择受管理工作流'),{status:400});
   if(action==='sync')return sync(name,sourceFingerprint);
+  const entry=candidates.get(name);
+  if(!entry||entry.candidate.id!==id)throw new Error('候选已更新，请重新检查');
+  if(action==='validate')return validate(entry);
+  if(action==='cancel'){
+   entry.candidate.status='cancelled';
+   delete entry.candidate.message;
+   delete entry.candidate.evidence;
+   return entry.candidate;
+  }
   throw Object.assign(new Error('请选择工作流操作'),{status:400});
  }
- async function report(){
-  return Promise.all(names.map(async name=>({...await inspect(name),candidate:candidates.get(name)?.candidate})));
+ async function requireVerified({name,id,fingerprint}){
+  const entry=candidates.get(name);
+  const candidate=entry?.candidate;
+  if(!candidate||candidate.id!==id||candidate.fingerprint!==fingerprint||candidate.status!=='passed'){
+   throw new Error('请重新验证同一份候选');
+  }
+  const evidence=candidate.evidence;
+  try{await verifyFiles(entry.release);}
+  catch(error){
+   if(evidence===candidate.evidence)invalidate(candidate,error);
+   throw new Error(error.message+'。请重新同步并验证候选');
+  }
+  if(candidates.get(name)!==entry||evidence!==candidate.evidence)throw new Error('候选已更新，请重新检查');
+  return structuredClone(entry.release);
  }
- return {report,handle};
+ async function report(){
+  return Promise.all(names.map(async name=>{
+   const item=await inspect(name);
+   const entry=candidates.get(name);
+   if(entry?.candidate.status==='passed'){
+    try{await requireVerified(entry.candidate);}
+    catch{/* 失效原因已写入对应候选。 */}
+   }
+   return {...item,candidate:candidates.get(name)?.candidate};
+  }));
+ }
+ return {report,handle,requireVerified};
 }

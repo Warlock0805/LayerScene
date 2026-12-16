@@ -19,3 +19,4 @@
 /docs/scene-assembly.md -text whitespace=cr-at-eol
 /.scratch/workflow-reliability/execution/reward-takeover-20261109/09-assembly-source-blocked.json -text whitespace=cr-at-eol
 /.scratch/workflow-reliability/execution/reward-takeover-20261109/11-first-export-pixels.json -text whitespace=cr-at-eol
+/resources/style-workflow/** -text whitespace=cr-at-eol

@@ -337,6 +337,7 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
   const removeReference=editButton('image-version-edit-remove-reference','移除参考图');removeReference.hidden=true;
   const limit=editElement('input','image-version-edit-limit');Object.assign(limit,{type:'number',min:1,max:20,step:1,value:'1'});
   const status=editElement('p','image-version-edit-status','正在核对实际底图…');status.setAttribute('role','status');
+  const plugin=editElement('p','image-version-edit-plugin','正在核对叠境插件…');
   const submit=editButton('image-version-edit-submit','确认范围和额度，登记原请求');
   const cancel=editButton('image-version-edit-cancel','取消',()=>{
    root.remove();form=null;
@@ -344,7 +345,7 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
   });
   submit.disabled=true;
   root.append(title,basis,source,scope,requirements,editField('参考 PNG（可选）',reference),referencePreview,removeReference,
-   editField('新增图片调用上限',limit),status,submit,cancel);
+   editField('新增图片调用上限',limit),plugin,status,submit,cancel);
   editor.append(root);
   let selectedReference=null,referenceRead=0,readingReference=false,referenceError=null;
   let sourceReady=false,submitting=false,message=status.textContent;
@@ -380,7 +381,11 @@ export function registerImageVersionEdits(canvas,{api,address,loadLayered,region
   removeReference.onclick=()=>{reference.value='';return selectReference(null);};
   try{
    if(node.kind==='layered')await loadLayered?.(api,target,node);
-   const preview=await api(path+'/preview?'+new URLSearchParams(target));
+   const [preview,compatibility]=await Promise.all([
+    api(path+'/preview?'+new URLSearchParams(target)),api('/api/canvas/plugin-compatibility').catch(()=>null)
+   ]);
+   plugin.textContent=compatibility?.imageEdit.message??'改图工具待核对，请从「更多」重查叠境插件。';
+   if(compatibility?.imageEdit.status!=='ready')plugin.textContent+=' 登记只保存原请求，可用接续指令中的随附命令继续。';
    if(form!==state)return;
    source.src=preview.url;
    await source.decode().catch(()=>{throw new Error('请重新打开改图以读取实际底图。');});

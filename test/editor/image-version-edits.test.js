@@ -1,11 +1,12 @@
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {inflateSync} from 'node:zlib';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join,sep} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
@@ -18,8 +19,13 @@ import {composePngRows} from '../../src/editor/png-region-rows.js';
 const runFile=promisify(execFile);
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 
-async function imageEditClient(t){
+async function imageEditClient(t,{isolatedPlugin=false}={}){
  const root=await mkdtemp(join(tmpdir(),'ls-image-version-edit-'));
+ if(isolatedPlugin){
+  const home=process.env.CODEX_HOME;
+  process.env.CODEX_HOME=root;
+  t.after(()=>{if(home===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=home;});
+ }
  const service=new ProjectService(root);
  const {server,origin}=await startTestServer(()=>createEditorServer({root,service}));
  t.after(async()=>{
@@ -42,9 +48,9 @@ async function imageEditClient(t){
  };
  return {root,origin,call,ok,service};
 }
-async function fixture(t){
- const {root,origin,call,ok,service}=await imageEditClient(t);
- const project=await ok('/api/projects',{name:'奖励弹窗',width:30,height:20});
+async function fixture(t,options){
+ const {root,origin,call,ok,service}=await imageEditClient(t,options);
+ const project=await ok('/api/projects',{name:'奖励弹窗',width:30,height:20,...options?.designSize});
  const projectId=project.id,pageId=project.pages[0].id;
  const png=solidPng(30,20),reference=solidPng(12,18,60);
  await ok('/api/projects/'+projectId+'/references',{
@@ -59,6 +65,164 @@ async function fixture(t){
   callLimit:2,reference:{name:'配色.png',png:reference.toString('base64')}};
  return {root,origin,call,ok,service,graph,base,route:base+'/image-edits',target,png,reference,request};
 }
+
+async function installPlugin(f){
+ const {version}=JSON.parse(await readFile('plugins/layerscene/plugin.json','utf8'));
+ const directory=join(f.root,'plugins','cache','layerscene-local','layerscene',version);
+ const include=['plugin.json','mcp.json','.codex-plugin/plugin.json','.mcp.json','skills/open-canvas/SKILL.md',
+  'entry.html','confirm-continue.html','batch-workbench-panel.html','server.mjs','canvas-open.mjs',
+  'editor-launch.mjs','canvas-screen-review.mjs','canvas-sources.mjs','canvas-skill-results.mjs',
+  'canvas-batch-images.mjs','canvas-restyle.mjs','canvas-batch-restyle.mjs','canvas-component-batches.mjs',
+  'component-observation.mjs','component-production.mjs','component-production-summary.mjs',
+  'batch-workbench.mjs','batch-workbench-panel.mjs','batch-workbench-component-assets.mjs',
+  'batch-workbench-resume.mjs','batch-workbench-restyle.mjs','batch-workbench-style.mjs',
+  'confirmation-fixture.mjs','project-delivery.mjs','image-version-edits.mjs'];
+ for(const file of include)await cp(join('plugins/layerscene',file),join(directory,file));
+ await writeFile(join(directory,'canvas.json'),JSON.stringify({mode:'canvas',origin:f.origin}));
+ return directory;
+}
+
+test('隔离安装的叠境插件从工具清单核对图版改图与观察参数，无法确认的宿主保留待核对',async t=>{
+ const f=await fixture(t,{isolatedPlugin:true});
+ const status=()=>f.ok('/api/canvas/plugin-compatibility');
+ assert.equal((await status()).imageEdit.status,'unknown');
+ await installPlugin(f);
+ const installed=await status();
+ assert.equal(installed.imageEdit.status,'ready',installed.imageEdit.message);
+ assert.equal(installed.observation.status,'ready',installed.observation.message);
+ assert.deepEqual((await f.graph()).requests,[]);
+});
+
+test('较高版本安装缺改图工具或观察参数时，提交前显示受影响的操作与恢复方式',async t=>{
+ const f=await fixture(t,{isolatedPlugin:true}),dir=await installPlugin(f);
+ const server=join(dir,'server.mjs');
+ await writeFile(join(dir,'plugin.json'),JSON.stringify({name:'layerscene',version:'9.9.9'}));
+ const simulate=async code=>writeFile(server,`
+  import {createInterface} from 'node:readline';
+  import {imageVersionEditTool} from './image-version-edits.mjs';
+  import {componentObservationTool} from './component-observation.mjs';
+  const tools=[imageVersionEditTool,componentObservationTool];
+  ${code}
+  for await(const line of createInterface({input:process.stdin})){
+   const {id,method}=JSON.parse(line);
+   if(!id)continue;
+   const result=method==='initialize'?{serverInfo:{name:'layerscene',version:'9.9.9'}}:{tools};
+   console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
+  }`);
+ const status=()=>f.ok('/api/canvas/plugin-compatibility');
+ await simulate("tools.splice(tools.findIndex(tool=>tool.name==='layerscene_image_version_edit'),1);");
+ const missing=await status();
+ assert.equal(missing.version,'9.9.9');
+ assert.equal(missing.imageEdit.status,'blocked');
+ assert.equal(missing.observation.status,'ready');
+ const address=new URL(f.origin);
+ address.search=new URLSearchParams(f.target);
+ const editor=await openEditorPage({origin:address.href});
+ t.after(()=>editor.dispose());
+ await editor.waitFor(()=>editor.$('#image-version-edit-whole'));
+ await editor.click('#image-version-edit-whole');
+ const notice=()=>editor.$('#image-version-edit-plugin')?.textContent;
+ assert.match(notice(),/layerscene_image_version_edit/);
+ assert.match(notice(),/更新.*重查/);
+ await editor.click('#image-version-edit-cancel');
+ await simulate(`const fields=tools.find(tool=>tool.name==='layerscene_component_observation').inputSchema.properties;
+  delete fields.observations.items.properties.repeatBoxes;
+  delete fields.observations.items.properties.fillBounds;
+  delete fields.ordinaryTexts.items.properties.style.anyOf[0].properties.shadow;
+  delete fields.ordinaryTexts.items.properties.style.anyOf[0].properties.stroke;`);
+ const partial=await status();
+ assert.equal(partial.imageEdit.status,'ready');
+ assert.equal(partial.observation.status,'blocked');
+ for(const field of ['repeatBoxes','fillBounds','stroke','shadow'])assert.ok(partial.observation.message.includes(field));
+ await editor.click('#image-version-edit-region');
+ assert.match(notice(),/已核对/);
+ assert.equal(editor.$('#image-version-edit-submit').disabled,false);
+ await editor.click('#image-version-edit-cancel');
+ await editor.click('#image-version-component-observation');
+ await editor.click('#canvas-observation-start-analysis');
+ assert.match(editor.$('#canvas-observation-analysis-plugin')?.textContent,/repeatBoxes.*fillBounds.*stroke.*shadow/);
+ await editor.click('#canvas-observation-analysis-cancel');
+ await editor.click('#canvas-observation-close');
+ assert.equal(editor.document.activeElement.id,'image-version-component-observation');
+ await simulate(`const [edit,observe]=tools;
+  edit.inputSchema.properties.status.enum=['failed'];
+  delete observe.inputSchema.properties.ordinaryTexts.items.properties.style.anyOf[0].properties.shadow.anyOf[0].properties.blur;`);
+ const incomplete=await status();
+ assert.match(incomplete.imageEdit.message,/completed/);
+ assert.match(incomplete.observation.message,/shadow.blur/);
+ assert.deepEqual((await f.graph()).requests,[]);
+});
+
+async function installedEdits(t,f){
+ const dir=await installPlugin(f);
+ const {args}=JSON.parse(await readFile(join(dir,'mcp.json'),'utf8')).mcpServers.layerscene;
+ const proc=spawn(process.execPath,args.map(arg=>arg.replace('${PLUGIN_ROOT}',dir)),{windowsHide:true,timeout:20000});
+ const lines=createInterface({input:proc.stdout})[Symbol.asyncIterator]();
+ t.after(()=>proc.kill());
+ let id=0;
+ async function rpc(method,params={}){
+  proc.stdin.write(JSON.stringify({jsonrpc:'2.0',id:++id,method,params})+'\n');
+  const value=JSON.parse((await lines.next()).value);
+  assert.equal(value.id,id);
+  assert.equal(value.error,undefined);
+  return value.result;
+ }
+ await rpc('initialize');
+ proc.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})+'\n');
+ const {tools}=await rpc('tools/list');
+ assert.ok(tools.some(tool=>tool.name==='layerscene_image_version_edit'));
+ return async(requestId,args)=>{
+  const canvas=new URL(f.origin);
+  canvas.search=new URLSearchParams({...f.target,canvas:randomUUID(),view:'versions',imageEdit:requestId});
+  const result=await rpc('tools/call',{name:'layerscene_image_version_edit',arguments:{canvasUrl:canvas.href,requestId,...args}});
+  if(result.isError)throw Error(result.content[0].text);
+  return result.structuredContent;
+ };
+}
+
+test('已安装插件沿原额度按设计画幅接收整图，切换工程后重复回写只生成一个后继',{timeout:20000},async t=>{
+ const designSize={width:40,height:20};
+ const f=await fixture(t,{isolatedPlugin:true,designSize}),call=await installedEdits(t,f);
+ const {requestId}=f.request,attemptId=randomUUID();
+ await assert.rejects(call(requestId,{action:'begin',attemptId}),/没有该图版/);
+ const request=await f.ok(f.route,{...f.request,designSize});
+ const read=await call(requestId,{action:'read'});
+ assert.deepEqual(read.source,request.source);
+ assert.deepEqual(read.designSize,designSize);
+ assert.deepEqual(await readFile(read.input.path),f.png);
+ assert.deepEqual(await readFile(read.reference.path),f.reference);
+ assert.equal(read.callLimit,2);
+ const wrong=new URL(read.originalTaskUrl);
+ wrong.searchParams.set('nodeId',randomUUID());
+ await assert.rejects(call(requestId,{action:'begin',attemptId,canvasUrl:wrong.href}),/不符/);
+ assert.equal((await call(requestId,{action:'read'})).remainingCalls,2);
+ assert.equal((await call(requestId,{action:'begin',attemptId})).dispatchGranted,true);
+ assert.equal((await call(requestId,{action:'begin',attemptId})).dispatchGranted,false);
+ const resultPath=join(f.root,'未按设计画幅.png');
+ await writeFile(resultPath,f.png);
+ const failed=await call(requestId,{action:'sync',attemptId,status:'completed',resultPath});
+ assert.equal(failed.status,'failed');
+ assert.match(failed.reason,/设计画幅/);
+ assert.deepEqual(await f.ok(failed.attempts[0].result.raw.url),f.png);
+ const second=randomUUID();
+ assert.equal((await call(requestId,{action:'begin',attemptId:second})).dispatchGranted,true);
+ const other=await f.ok('/api/projects',{name:'另一工程',width:20,height:20});
+ const image=solidPng(80,40,212),path=join(f.root,'正确画幅.png');
+ await writeFile(path,image);
+ const receipt={action:'sync',attemptId:second,status:'completed',resultPath:path};
+ const success=await call(requestId,receipt);
+ assert.equal(success.status,'completed');
+ assert.deepEqual((await call(requestId,receipt)).attempts,success.attempts);
+ assert.equal(success.attempts.length,2);
+ const branch=(await f.graph()).nodes.filter(node=>node.parent?.nodeId===f.target.nodeId);
+ assert.equal(branch.length,1);
+ assert.deepEqual(await f.ok(branch[0].preview.url),image);
+ assert.deepEqual((await f.ok('/api/projects/'+other.id+'/pages/'+other.pages[0].id+'/image-version-canvas')).nodes,[]);
+ const back=await openEditorPage({origin:success.originalTaskUrl});
+ t.after(()=>back.dispose());
+ await back.waitFor(()=>back.$('#image-version-edit-task-'+requestId)?.open);
+ assert.equal(back.$('#image-version-node-'+f.target.nodeId).getAttribute('aria-pressed'),'true');
+});
 
 test('界面删除复核图版整图与局部重绘的原请求，拒绝单删、批删和重做后仍能回写',async t=>{
  for(const [kind,options] of [['整图改图',{}],['局部重绘',{mode:'region',region:{x:2,y:3,width:9,height:12}}]]){
@@ -880,28 +1044,31 @@ test('局部重绘审核图无法解码时保留原返回和失败证据，核�
  assert.equal((await f.call(route+'/begin',{attemptId:randomUUID()})).status,409);
 });
 
-test('局部回写逐轴容许正负两像素，优先审核图，校正后只改选区并集',async t=>{
- const f=await fixture(t);
+test('插件局部回写逐轴容许正负两像素，优先审核图，校正后只改选区并集',async t=>{
+ const f=await fixture(t,{isolatedPlugin:true}),plugin=await installedEdits(t,f);
  const regions=[{number:1,x:0,y:0,width:3,height:3,instructions:'左上角'},
   {number:2,x:25,y:15,width:5,height:5,instructions:'右下角'}];
  const base=pngRows(f.png);
  for(const [w,h,reviewW,reviewH,accepted] of [
+  [29,20,null,null,true],[31,20,null,null,true],[30,19,null,null,true],[30,21,null,null,true],
+  [28,20,null,null,true],[32,20,null,null,true],[30,18,null,null,true],[30,22,null,null,true],
   [29,20,30,20,true],[28,22,null,null,true],[32,18,null,null,true],[30,20,32,18,true],
   [27,20,30,20,false],[30,23,null,null,false],[30,20,33,20,false],[30,20,30,17,false]
  ]){
   const request=await f.ok(f.route,{...f.request,requestId:randomUUID(),mode:'region',regions,callLimit:1});
-  const route=f.route+'/'+request.requestId,attemptId=randomUUID();
+  const call=args=>plugin(request.requestId,args),attemptId=randomUUID();
+  assert.deepEqual((await call({action:'read'})).regions,regions);
   const raw=solidPng(w,h,112),resultPath=join(f.root,'返回.png');
   const reviewPath=reviewW?join(f.root,'审核.png'):undefined;
   await writeFile(resultPath,raw);
   if(reviewPath)await writeFile(reviewPath,solidPng(reviewW,reviewH,222));
-  await f.ok(route+'/begin',{attemptId});
-  const receipt={attemptId,status:'completed',resultPath,reviewPath};
-  const record=await f.ok(route+'/sync',receipt);
+  assert.equal((await call({action:'begin',attemptId})).dispatchGranted,true);
+  const receipt={action:'sync',attemptId,status:'completed',resultPath,reviewPath};
+  const record=await call(receipt);
   assert.equal(record.status,accepted?'completed':'failed',JSON.stringify([w,h,reviewW,reviewH,record.reason]));
   const {result}=record.attempts[0];
   assert.deepEqual(await f.ok(result.raw.url),raw);
-  assert.deepEqual((await f.ok(route+'/sync',receipt)).attempts,record.attempts);
+  assert.deepEqual((await call(receipt)).attempts,record.attempts);
   if(!accepted){
    assert.match(record.reason,/超过 2 像素/);
    assert.equal(result.nodeId,undefined);

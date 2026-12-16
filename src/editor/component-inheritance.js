@@ -1,3 +1,4 @@
+import {legacyFull,reviewedLocal} from './restoration-details.js';
 import {legacyBars,applyBarChanges} from './legacy-bars.js';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -200,6 +201,11 @@ export function createComponentInheritance(service,observations,production,resto
      }
     }
    }
+   if(review&&item?.fillBounds){
+    const qualified=member?.status==='adopted'?reviewedLocal(member.adopted,row.id,list.listSha256):
+     ['qualified','adopted'].includes(data.asset?.kind);
+    data.full=legacyFull({...item,row,qualified});
+   }
    items.push(data);
   }
   if(template){
@@ -339,7 +345,7 @@ export function createComponentInheritance(service,observations,production,resto
    const manual=link.asset?.kind==='manual';
    return {...item,manual:link.manual||manual,asset:material.asset,
     ...(conflict||manual?{status:'blocked',reason:manual?'保留人工替换，请在原分层稿核对':'成员或素材依据冲突，请核对原记录'}:
-     item.status==='full'&&link.asset&&['reuse','layout'].includes(link.action)?{status:'reuse',reason:'已有满条可复用'}:{})};
+     (material.full||item.status==='full')&&link.asset&&['reuse','layout'].includes(link.action)?{status:'reuse',reason:'已有满条可复用'}:{})};
   });
   const digest=hash([source.sha256,list.id,list.listSha256,list.observationVersion,inherited,items]);
   if(!changes)return {items,digest};

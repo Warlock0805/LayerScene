@@ -592,7 +592,7 @@ function barCard(parent,item,source,list,conversion,update){
  const section=make('section'),label=make('label'),checkbox=make('input');
  const old=list.observations.find(o=>o.componentId===id);
  checkbox.type='checkbox';checkbox.id='bar-'+id;checkbox.checked=false;
- checkbox.disabled=item.status!=='review'||!trackId||!old||!!old.repeatBoxes?.length;
+ checkbox.disabled=item.status!=='review'||!trackId||!old;
  checkbox.onchange=update;
  label.append(checkbox,make('strong',' '+id+' '+item.name+' · '+(trackId?'底槽 '+trackId:'待核对')));
  const note=make('p',(item.manual?'含人工调整 · ':'')+item.reason);
@@ -622,7 +622,6 @@ function barCard(parent,item,source,list,conversion,update){
   };
  };
  const fullBox=line('#46ffda'),brightBox=line('#ffce46');
- const result=make('p');result.id='bar-result-'+id;
  const proposal=source.recognition?.barReview?.includes(id)&&source.recognition.result?.components.find(c=>c.id===id);
  const track=list.rows.find(r=>r.id===trackId);
  const suggestion=proposal&&!proposal.question&&proposal.fill?.track===track?.englishName?proposal:item;
@@ -633,38 +632,56 @@ function barCard(parent,item,source,list,conversion,update){
   return {checkbox};
  }
  if(proposal)note.textContent+=proposal.question?' · '+proposal.question:suggestion===item?' · 识别的底槽不符，请手动核对':' · 已填入分析建议，请逐项核实';
- const controls=make('div');controls.className='canvas-observation-controls';
- const field=(key,name,value,tag='input')=>{
-  const l=make('label'),n=make(tag);n.id='bar-'+key+'-'+id;n.value=value??'';
-  l.append(make('span',name),n);controls.append(l);return n;
- };
- const full=field('full','满条内沿',suggestion.referenceBBox?.join(','));
- const bright=field('visible','亮段', (progress?.visibleBBox??visibleBBox)?.join(','));
- const direction=field('direction','进度方向','','select');
- for(const [value,text] of [['','核对方向'],['left-to-right','向右'],['right-to-left','向左'],['top-to-bottom','向下'],['bottom-to-top','向上']]){
-  const option=make('option',text);option.value=value;direction.append(option);
+ function fields(suffix){
+  const controls=make('div');controls.className='canvas-observation-controls';section.append(controls);
+  return (key,name,value,tag='input')=>{
+   const l=make('label'),n=make(tag);n.id='bar-'+key+'-'+id+suffix;n.value=value??'';
+   l.append(make('span',name),n);controls.append(l);return n;
+  };
  }
- direction.value=progress?.direction??'';
- const ends=field('ends','两端造型',suggestion.fill?.ends);
- const texture=field('texture','纹理与颜色',suggestion.fill?.texture);
- const basis=field('basis','内沿与补全依据',suggestion.fill?.basis);
- section.append(controls,result);
+ const shared=fields('');
+ const ends=shared('ends','两端造型',suggestion.fill?.ends);
+ const texture=shared('texture','纹理与颜色',suggestion.fill?.texture);
+ const basis=shared('basis','内沿与补全依据',suggestion.fill?.basis);
  const box=field=>{
   const b=field.value.trim().split(/[,，\s]+/).map(Number);
   return b.length===4&&b.every(Number.isInteger)&&b[0]<b[2]&&b[1]<b[3]?b:null;
  };
+ const readers=[old.referenceBBox,...(old.repeatBoxes??[])].map((prior,i)=>{
+  const suffix=i?'-'+(i+1):'',state=i?suggestion.instanceDetails?.[i]?.progress??old.instanceDetails?.[i]?.progress:progress;
+  const measured=i?suggestion.repeatBoxes?.[i]??(old.fill?prior:null):suggestion.referenceBBox;
+  const visible=state?state.visibleBBox:i?prior:visibleBBox;
+  if(old.repeatBoxes?.length)section.append(make('p','实例 '+(i+1)+' · 旧框 · '+metric(prior)));
+  const field=fields(suffix);
+  const full=field('full','满条内沿',measured?.join(','));
+  const bright=field('visible','亮段（空值填 0）',visible===null?'0':visible?.join(','));
+  const direction=field('direction','进度方向','','select');
+  for(const [value,text] of [['','核对方向'],['left-to-right','向右'],['right-to-left','向左'],['top-to-bottom','向下'],['bottom-to-top','向上']]){
+   const option=make('option',text);option.value=value;direction.append(option);
+  }
+  direction.value=state?.direction??'';
+  const result=make('p');result.id='bar-result-'+id+suffix;section.append(result);
+  function measure(){
+   const b=box(full),v=box(bright),axis=direction.value.includes('top')?1:0;
+   if(!i){brightBox(v);fullBox(b);}
+   const value=b&&direction.value?(v?(v[axis+2]-v[axis])/(b[axis+2]-b[axis]):bright.value.trim()==='0'?0:null):null;
+   const ready=value!==null&&value<=1&&ends.value.trim()&&texture.value.trim()&&basis.value.trim();
+   result.textContent=(b?'满条 · '+metric(b)+' · ':'')+(v?'亮段 · '+metric(v)+' · ':'')+
+    (value!==null?Math.round(value*10000)/100+'% · ':'')+(ready?'需要重制':'待核对');
+   if(ready)return {referenceBBox:b,progress:{visibleBBox:v,direction:direction.value,value}};
+  }
+  for(const field of [full,bright,direction])field.oninput=measure;
+  return measure;
+ });
  function read(){
-  const b=box(full),v=box(bright),axis=direction.value.includes('top')?1:0;
-  brightBox(v);fullBox(b);
-  const value=b&&v&&direction.value?(v[axis+2]-v[axis])/(b[axis+2]-b[axis]):null;
-  const ready=value>0&&value<=1&&ends.value.trim()&&texture.value.trim()&&basis.value.trim();
-  result.textContent=(b?'满条 · '+metric(b)+' · ':'')+(v?'亮段 · '+metric(v)+' · ':'')+
-   (value?Math.round(value*10000)/100+'% · ':'')+(ready?'需要重制':'待核对');
-  if(!ready)return null;
-  return {id,trackId,referenceBBox:b,progress:{visibleBBox:v,direction:direction.value,value},
+  const all=readers.map(measure=>measure());
+  if(all.some(value=>!value))return null;
+  const [first,...rest]=all;
+  return {id,trackId,referenceBBox:first.referenceBBox,
+   ...(rest.length?{repeatBoxes:rest.map(item=>item.referenceBBox),instanceDetails:all.map(({progress})=>({progress}))}:{progress:first.progress}),
    fill:{track:track.englishName,ends:ends.value.trim(),texture:texture.value.trim(),basis:basis.value.trim()}};
  }
- for(const field of [full,bright,direction,ends,texture,basis])field.oninput=read;
+ for(const field of [ends,texture,basis])field.oninput=read;
  read();
  return {checkbox,read,id,trackId};
 }

@@ -97,7 +97,9 @@ function bases(item,items,source,marks){
 
 const legacyFillName=row=>/进度填充|血量|血条填充|经验填充|(?:^|-)fill$/.test(row.name+' '+row.englishName);
 // 早期内沿记录只适用于按满条规格制作、已审核的素材。
-const legacyFull=item=>item.fillBounds&&!item.fill&&!item.question&&item.qualified&&/100%|满条/.test(item.row.description);
+export const reviewedLocal=(local,id,listSha256)=>local?.review?.verdict==='adopt'&&local.review.pngSha256===local.sha256&&
+ local.review.artifactId===local.artifactId&&local.review.componentId===id&&local.review.listSha256===listSha256;
+export const legacyFull=item=>item.fillBounds&&!item.fill&&!item.question&&item.qualified&&/100%|满条/.test(item.row.description);
 export function legacySegment(item){
  return !item.fill&&!legacyFull(item)&&(!!item.fillBounds||legacyFillName(item.row));
 }

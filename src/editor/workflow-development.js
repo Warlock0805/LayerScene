@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {lstat,mkdir,readFile,readdir,realpath,rename,writeFile} from 'node:fs/promises';
+import {createCanvasRestyles} from './canvas-restyle.js';
+import {lstat,mkdir,mkdtemp,readFile,readdir,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,isAbsolute,join,posix,relative,resolve,sep} from 'node:path';
 
 import {productionWorkflow} from './component-production-workflow.js';
@@ -110,7 +111,7 @@ async function analysisRegression(runtime,release){
  const scope=recognitionScope(source);
  const observations={prepare:async()=>({source}),image:async()=>({bytes,mime:'image/png'})};
  const preview={
-  requireBundledWorkflow(name,expected){
+  async requireBundledWorkflow(name,expected){
    if(name===release.name&&(!expected||expected.version===release.version&&expected.fingerprint===release.fingerprint))return release;
    return runtime.requireBundledWorkflow(name,expected);
   }
@@ -136,7 +137,29 @@ async function analysisRegression(runtime,release){
  if(current.workflow.fingerprint!==analysis.fingerprint||recovered.workflow.fingerprint!==original.workflow.fingerprint){
   throw new Error('组件制作与原任务的工作流版本不符');
  }
- return {analysis,history,production:{current:current.workflow.version,original:recovered.workflow.version}};
+ const result={analysis,history,production:{current:current.workflow.version,original:recovered.workflow.version}};
+ if(release.name==='change-ui-style'){
+  const root=await mkdtemp(join(dirname(release.root),'restyle-check-'));
+  try{
+   const input={stem:'示例',instructions:'按积木风格试做',sourcePath:join(root,'示例.png'),promptPath:join(root,'提示词.md')};
+   await writeFile(input.sourcePath,bytes);
+   await writeFile(input.promptPath,input.instructions);
+   const trials=workflowRuntime=>createCanvasRestyles({...service,workflowRuntime,root});
+   const original=await trials(runtime).start({...input,operationId:randomUUID()});
+   const next=await trials(preview).start({...input,operationId:randomUUID()});
+   async function reopen({requestId,workflow}){
+    const restored=await trials(preview).sync({requestId});
+    if(restored.workflowIssue||restored.source.sha256!==source.sha256||restored.prompt.text!==input.instructions||
+     restored.resources['SKILL.md']!==(await preview.requireBundledWorkflow(release.name,workflow)).skillFile)
+     throw new Error('换风格试做无法按原输入与规则恢复');
+    const {version,fingerprint}=restored.workflow;
+    return {version,fingerprint,request:digest(JSON.stringify([fingerprint,restored.source.sha256,restored.prompt.sha256]))};
+   }
+   if(next.workflow.fingerprint!==release.fingerprint)throw new Error('换风格试做没有使用候选规则');
+   result.restyle={current:await reopen(next),history:await reopen(original)};
+  }finally{await rm(root,{recursive:true,force:true});}
+ }
+ return result;
 }
 
 function invalidate(candidate,error){
@@ -178,11 +201,11 @@ export function createWorkflowDevelopment(bundled,{skillsDirectory,directory}){
   const found=index.history.find(record=>record.version===wanted.version&&record.fingerprint===wanted.fingerprint);
   if(!found)throw Object.assign(new Error(wanted.version+' 缺少已验证版本，请恢复开发版工作流目录'),{version:wanted.version});
   // 文件表以随附清单为准。个人副本只能更新文档，脚本始终核对发行摘要。
-  const base=await bundled.requireBundledWorkflow(name);
+  const base=await bundled.trustedWorkflowFiles(name);
   const {id,version,files,fingerprint}=found;
   if(!/^[0-9a-f-]{36}$/.test(id)||version!==name+'-dev-'+fingerprint.slice(0,16)||
-     digest(JSON.stringify(files))!==fingerprint||JSON.stringify(Object.keys(files))!==JSON.stringify(Object.keys(base.files))||
-     Object.keys(files).some(path=>path.endsWith('.py')&&files[path]!==base.files[path])){
+     digest(JSON.stringify(files))!==fingerprint||JSON.stringify(Object.keys(files))!==JSON.stringify(Object.keys(base))||
+     Object.keys(files).some(path=>path.endsWith('.py')&&files[path]!==base[path])){
    throw Object.assign(new Error(version+' 版本记录不符，请恢复已验证副本'),{version});
   }
   const root=join(releases,id);

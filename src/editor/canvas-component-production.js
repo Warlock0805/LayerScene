@@ -1,4 +1,4 @@
-import {fillRequirements} from './progress-fill.js';
+import {fillRequirements,isProgressFill} from './progress-fill.js';
 import {pendingRecognition} from './canvas-recognition.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
@@ -195,7 +195,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    observation:approval?approval.members.find(item=>item.row.id===row.id).observation:
     list.observations.find(item=>item.componentId===row.id)??null
   }));
-  const pendingFill=members.find(row=>row.observation?.fill&&row.observation.question);
+  const pendingFill=members.find(row=>row.observation?.question&&isProgressFill(row,row.observation));
   if(pendingFill)throw unavailable(pendingFill.id+' 满条待核对，'+pendingFill.observation.question);
   const {projectId,pageId,sourceVersionId,sourceSha256,filePath}=target;
   return {source,members,...(approval?{approval}:{}),target:{projectId,pageId,sourceVersionId,sourceSha256,filePath,
@@ -401,5 +401,5 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    requestId,artifactId,path:artifact.path,recordPath:artifact.recordPath,phase:artifact.phase,attemptId:artifact.attemptId,sha256:artifact.sha256}};
  }
  return {prepare,prepareFromObservation,start,sync,state,image,delivery,readAuthority,validateList,registerHistorical,workbenchOperation,
-  binding:async()=>(await resolveWorkflow()).workflow,recordNames:records,readRecord};
+  binding:resolveWorkflow,recordNames:records,readRecord};
 }

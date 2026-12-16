@@ -29,6 +29,16 @@ test('满条与独立标记分离，清单和制作要求依据实测内沿、�
  assert.equal(components[2].description,'独立移动指针');
 });
 
+test('聊天清单不能只按名称或旧亮段把未测量的填充标为满条',()=>{
+ for(const extra of [{},{fillBounds:[5,7,95,17]}]){
+  const bar={...base,id:'C02',name:'进度填充',description:'包含 100% 满条，排除底槽',englishName:'level-fill',referenceBBox:[5,7,41,17],...extra};
+  let message;
+  assert.equal(validateCanvasAnalysis({components:[track,bar],ordinaryTexts:[]},{width:100,height:100,submittedList:true},v=>{message=v;}),null);
+  assert.match(message,/C02.*待核对/);
+  assert.match(analyze(bar).components[1].question,/底槽内沿/);
+ }
+});
+
 test('经验填充的实测内沿、方向和可见段相符，缺少补全依据时保留问题供复核',()=>{
  const experience={...fill,name:'经验填充'};
  const hidden=analyze({...experience,fill:{track:'track'},progress:{value:0,visibleBBox:null,direction:'right-to-left'},

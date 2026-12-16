@@ -16,7 +16,7 @@ export function legacyBars(list){
   const track=item?.fill?rows.find(r=>r.englishName===item.fill.track):possible.length===1?possible[0]:null;
   const full=!!item?.fill&&!item.question;
   items.push({id:row.id,name:row.name,key:row.englishName,trackId:track?.id,trackBox:track&&position(list,track)?.referenceBBox,
-   visibleBBox:item?.progress?.visibleBBox??item?.referenceBBox,referenceBBox:full?item.referenceBBox:item?.fillBounds,
+   visibleBBox:(item?.progress??item?.instanceDetails?.[0]?.progress??{visibleBBox:item?.referenceBBox}).visibleBBox,referenceBBox:full?item.referenceBBox:item?.fillBounds,
    progress:item?.progress,fill:item?.fill,status:full?'full':'review',
    reason:item?.question??(full?'已有满条规格':!item?'缺少亮段位置':!track?possible.length?'底槽依据冲突':'缺少匹配底槽':'请核对底槽内沿与两端')});
  }
@@ -31,13 +31,23 @@ export function applyBarChanges(list,items,changes,inheritance,key,error){
    throw error('所选范围重复、已是满条或缺少可核对的底槽。');
   const index=observations.findIndex(o=>o.componentId===item.id);
   const previous=observations[index],track=rows.find(r=>r.id===item.trackId);
-  const {referenceBBox:b,fill,progress}=change;
-  if(!previous||previous.repeatBoxes?.length||!Array.isArray(b)||b.length!==4||!b.every(Number.isInteger)||
-    b[0]>=b[2]||b[1]>=b[3]||fill?.track!==track.englishName||!progress?.visibleBBox)
+  const {referenceBBox:b,fill,progress,repeatBoxes=[],instanceDetails}=change;
+  const single=!previous?.repeatBoxes?.length;
+  const valid=box=>Array.isArray(box)&&box.length===4&&box.every(Number.isInteger)&&box[0]<box[2]&&box[1]<box[3];
+  if(!previous||!Array.isArray(repeatBoxes)||repeatBoxes.length!==(previous.repeatBoxes?.length??0)||
+    ![b,...repeatBoxes].every(valid)||fill?.track!==track.englishName||
+    !single&&(!Array.isArray(instanceDetails)||instanceDetails.length!==repeatBoxes.length+1))
    throw error(item.id+' 请逐项核对填充两端、亮段与底槽。');
-  const {fillBounds,question,...rest}=previous;
-  const next={...rest,referenceBBox:b,fill:{track:fill.track,ends:fill.ends,texture:fill.texture,basis:fill.basis},
-   progress:{direction:progress.direction,value:progress.value,visibleBBox:progress.visibleBBox}};
+  const clean=state=>({direction:state?.direction,value:state?.value,visibleBBox:state?.visibleBBox});
+  const {fillBounds,question,progress:oldProgress,...rest}=previous;
+  const next={...rest,referenceBBox:b,fill:{track:fill.track,ends:fill.ends,texture:fill.texture,basis:fill.basis}};
+  if(single){
+   next.progress=clean(progress);
+   if(next.instanceDetails)next.instanceDetails=next.instanceDetails.map(({progress,...detail})=>detail);
+  }else{
+   next.repeatBoxes=repeatBoxes;
+   next.instanceDetails=instanceDetails.map((detail,i)=>({...previous.instanceDetails?.[i],progress:clean(detail?.progress)}));
+  }
   const issue=fillIssue(next,rows,observations);
   if(issue)throw error(item.id+' '+issue);
   const rowIndex=rows.findIndex(r=>r.id===item.id);

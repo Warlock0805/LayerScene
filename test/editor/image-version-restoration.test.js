@@ -1696,6 +1696,15 @@ async function progressFixture(t,patch={},track={}){
  return {f,saved,read,scope:scope(saved),bar:rows[1]};
 }
 
+test('经验填充只观察到亮段时保留疑问，仅阻止该项制作',async t=>{
+ const {f,saved,scope}=await progressFixture(t,{referenceBBox:[5,6,26,16],fill:undefined,progress:undefined,question:'右端内沿无法判断'});
+ assert.doesNotMatch(saved.rows[1].description,/按 100% 满条制作/);
+ assert.equal(saved.observations[1].question,'右端内沿无法判断');
+ const confirm=(id,status)=>f.ok(observation+'/confirm',{...scope,intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure',componentIds:[id]},status);
+ assert.match((await confirm('C02',409)).error,/C02.*待核对.*右端内沿/);
+ await confirm('C01',200);
+});
+
 test('经验满条冻结完整观察及显示进度，缺少依据只阻止对应填充制作',async t=>{
  const limits={intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure'};
  const {f,saved,read,scope,bar}=await progressFixture(t);
@@ -1785,10 +1794,10 @@ test('满条还原预览、保存重开和设计尺寸导出使用完整主体�
 const barsApi='/api/canvas/component-observation/review-bars';
 const barFix={id:'C02',trackId:'C01',referenceBBox:[5,6,75,16],progress:{value:.3,direction:'left-to-right',visibleBBox:[5,6,26,16]},
  fill:{track:'level-track',ends:'两端圆弧',texture:'渐变红色',basis:'金边内沿起止点完整可辨'}};
-async function oldBars(t,remote,{description='包含红色高光，排除金框',...extra}={}){
+async function oldBars(t,remote,{track={},description='包含红色高光，排除金框',...extra}={}){
  const f=await fixture(t,remote,undefined,undefined,{
   list:list.replace('签到底板','经验槽').replace('sign-in-panel','level-track')+'| C02 | 经验填充 | '+description+' | 透明PNG | level-fill |\n',
-  observations:[{...panel,referenceBBox:[2,4,78,18]},{...panel,componentId:'C02',includes:'红色高光',excludes:'金框',referenceBBox:[5,6,26,16],z:1,...extra}]});
+  observations:[{...panel,referenceBBox:[2,4,78,18],...track},{...panel,componentId:'C02',includes:'红色高光',excludes:'金框',referenceBBox:[5,6,26,16],z:1,...extra}]});
  const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
  const read=async()=>(await f.ok(observation+'/prepare',target)).list;
  const saved=await read(),scope={...target,componentRevision:saved.id,listSha256:saved.listSha256,observationVersion:0,sourceSha256:sha(f.sourceBytes)};
@@ -1885,6 +1894,34 @@ test('旧条复核从组件观察进入、取消、手填并保存，制作确�
  await page.click('#canvas-observation-bars');
  assert.equal(el('canvas-observation-bars').textContent,'复核旧进度条');
  assert.deepEqual((await read()).approvals,[]);
+});
+
+test('旧条复核同一素材逐处核对内沿，保留空值和反向显示进度',async t=>{
+ const {f,read,saved}=await oldBars(t,undefined,{track:{repeatBoxes:[[2,24,78,38]]},repeatBoxes:[[54,26,75,36]]});
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ await page.click('#canvas-observation-bars');
+ const el=id=>page.$('#bar-'+id);
+ assert.equal(el('C02').disabled,false);
+ el('C02').checked=true;el('C02').onchange();
+ for(const key of ['ends','texture','basis'])el(key+'-C02').value=barFix.fill[key];
+ el('full-C02').value='5,6,75,16';
+ el('direction-C02').value='left-to-right';
+ el('visible-C02').value='0';
+ el('full-C02-2').value='5,26,75,36';
+ await page.click('#bar-save');
+ assert.deepEqual(await read(),saved);
+ el('direction-C02-2').value='right-to-left';
+ el('direction-C02-2').oninput();
+ assert.match(el('result-C02').textContent,/0%/);
+ assert.match(el('result-C02-2').textContent,/30%/);
+ await page.click('#bar-save');
+ assert.equal(el('dialog').open,false,el('status').textContent);
+ const bar=(await read()).observations.find(o=>o.componentId==='C02');
+ assert.deepEqual(bar.repeatBoxes,[[5,26,75,36]]);
+ assert.deepEqual(bar.instanceDetails.map(i=>i.progress),[
+  {direction:'left-to-right',value:0,visibleBBox:null},{direction:'right-to-left',value:.3,visibleBBox:[54,26,75,36]}]);
 });
 
 test('旧条复核遇到缺底槽、无填充、保存失败及并发调整时保留原修订',async t=>{
@@ -2014,6 +2051,9 @@ test('旧亮段与核实后的原满条分别保存，重开可独立读取两�
  const parts={C01:solidPng(152,28,33),C02:solidPng(140,20,22)};
  const save=async reviewed=>{
   await legacyReceipt(f,scope,parts,reviewed);
+  const {items:[item],digest}=await f.ok(barsApi,scope);
+  assert.equal(item.status,reviewed?'reuse':'review');
+  if(reviewed)assert.match((await f.ok(barsApi,{...scope,digest,changes:[barFix]},409)).error,/已是满条/);
   const {restoration}=await planFor(f,scope);
   const revision=(await f.ok(f.projectPath)).revision;
   const {nodeId}=await f.ok(restorationApi+'generate-node',{...scope,nodeId:f.source.id,imageVersionId:f.source.versionId,

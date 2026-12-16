@@ -284,13 +284,20 @@ test('节点换图可选其他工程素材和历史版，缺失文件可重选�
 test('节点分层校验样式、分组引用和锁定保护',async t=>{
  const {call,ok,path}=await layeredFixture(t);
  const {layout}=await ok(path()+'/layers'),base=layout.layers[0],title=textLayer('测试'),other=textLayer('说明');
+ title.style.fontWeight=650;
  const group={id:randomUUID(),name:'说明组',locked:true};
  const layers=[base,{...title,groupId:group.id},{...other,groupId:group.id}];
  const save=(node,layers,groups)=>call(path(node)+'/save',{operationId:randomUUID(),layers,groups});
  assert.equal((await save(undefined,layers,[])).status,400);
  assert.equal((await save(undefined,[base,layers[1]],[group])).status,400);
- assert.equal((await save(undefined,[base,{...title,style:{fontWeight:650}}],[])).status,400);
+ for(const fontWeight of [99,901,650.5,'650']){
+  const rejected=await save(undefined,[base,{...title,style:{fontWeight}}],[]);
+  assert.equal(rejected.status,400);
+  assert.match(rejected.value.error,/字重/);
+ }
  const {node}=await ok(path()+'/save',{operationId:randomUUID(),layers,groups:[group]});
+ const saved=await ok(path(node)+'/layers');
+ assert.equal(saved.layout.layers.find(layer=>layer.id===title.id).style.fontWeight,650);
  assert.equal((await save(node,[base,title,other],[])).status,400);
  assert.equal((await save(node,[base,{...layers[1],style:{...title.style,lineHeight:2}},layers[2]],[group])).status,400);
  assert.equal((await save(node,[base,layers[1],layers[2]],[{...group,locked:false}])).status,200);

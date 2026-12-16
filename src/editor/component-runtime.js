@@ -10,6 +10,20 @@ const previousCanvasRelease={version:'black-white-pair-ui-assets-2026-12-16',fin
 export const canvasWorkflowVersion='black-white-pair-ui-assets-2026-12-16-optimized';
 const canvasRelease={version:canvasWorkflowVersion,fingerprint:'9e301f7217430cae45fb7bd0d6fabca92900859409aeb4506b1ef8eb04c3b0ba',
  root:fileURLToPath(new URL(`../../resources/component-workflow/${canvasWorkflowVersion}/`,import.meta.url))};
+const bundledReleases={
+  "change-ui-style": {
+    "version": "change-ui-style-2026-12-16",
+    "source": "change-ui-style 原始规则、引用、执行与验证脚本",
+    "folder": "resources/style-workflow/change-ui-style-2026-12-16",
+    "fingerprint": "55ceaa4d9e11fca38b6db0fd15879ae841051854c928701e93fc5145f20c7656"
+  },
+  "open-canvas": {
+    "version": "open-canvas-2026-12-16",
+    "source": "叠境插件随附入口",
+    "folder": "plugins/layerscene/skills/open-canvas",
+    "fingerprint": "da9f0b764ed5f2c9af17379ee4d3a908827268f86e53f2eb50a86b784b254068"
+  }
+};
 const managed=fileURLToPath(new URL('../../.runtime/component-runtime/',import.meta.url));
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const probe=fileURLToPath(new URL('./component-runtime-probe.py',import.meta.url));
@@ -31,7 +45,7 @@ function run(executable,args,{timeoutMs=30000}={}) {
  });
 }
 
-export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},previousCanvasRelease,canvasRelease,{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${singleVersion}/`,import.meta.url))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${solidSingleVersion}/`,import.meta.url))}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run}={}) {
+export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},previousCanvasRelease,canvasRelease,{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${singleVersion}/`,import.meta.url))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${solidSingleVersion}/`,import.meta.url))}],python=process.env.LAYERSCENE_PYTHON||'python',runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run,inspectCanvasPlugin}={}) {
  // 发布目录是工具自身的受验证资源表；任务中保存的旧绝对路径不参与定位。
  const catalog=structuredClone(releases);
  let preparation,installation,lastInstallation,selected=false,settingsPreparation,lastStatus,selectionBusy=false,decoderPreparations=0;
@@ -103,12 +117,47 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   let manifest;try{manifest=JSON.parse(await readFile(join(skillRoot,'manifest.json'),'utf8'));}
   catch(error){throw new Error(`工作流 ${release.version} 的 manifest.json ${error.code==='ENOENT'?'缺失':'不可读取'}，请恢复该版本的随附组件资源；已有 PNG 和原审核记录可继续查看`);}
   if(manifest.schema!=='layerscene-component-workflow-v1'||manifest.version!==release.version||manifest.dependencies?.pillow!=='10.3.0')throw new Error(`工作流 ${release.version} 的随附清单不兼容，请恢复对应 LayerScene 版本；已有 PNG 和原审核记录可继续查看`);
+  const listed=Object.keys(manifest.files).sort();
+  if(digest(JSON.stringify(Object.fromEntries(listed.map(path=>[path,manifest.files[path]]))))!==release.fingerprint)throw new Error('随附组件工作流不属于已验证发布版本，请恢复对应 LayerScene 版本');
   const paths=['SKILL.md',...(await readdir(join(skillRoot,'scripts'))).filter(p=>p.endsWith('.py')).map(p=>'scripts/'+p),...(await readdir(join(skillRoot,'references'))).filter(p=>p.endsWith('.md')).map(p=>'references/'+p)].sort();
-  if(JSON.stringify(paths)!==JSON.stringify(Object.keys(manifest.files).sort()))throw new Error('随附组件工作流资源不完整，请恢复对应 LayerScene 版本');
+  if(JSON.stringify(paths)!==JSON.stringify(listed)){
+   const missing=listed.find(path=>!paths.includes(path));
+   throw new Error('随附组件工作流资源不完整，'+(missing?missing+' 缺失':paths.find(path=>!listed.includes(path))+' 未登记')+'，请恢复对应 LayerScene 版本');
+  }
   for(const path of paths)if(digest(await readFile(join(skillRoot,path)))!==manifest.files[path])throw new Error(`随附组件工作流指纹不符：${path}，请恢复对应 LayerScene 版本`);
-  const actual=digest(JSON.stringify(Object.fromEntries(paths.map(p=>[p,manifest.files[p]]))));
-  if(actual!==release.fingerprint)throw new Error('随附组件工作流不属于已验证发布版本，请恢复对应 LayerScene 版本');
-  return {version:manifest.version,fingerprint:actual,root:skillRoot,skillFile:join(skillRoot,'SKILL.md'),files:manifest.files};
+  return {version:manifest.version,fingerprint:release.fingerprint,root:skillRoot,skillFile:join(skillRoot,'SKILL.md'),files:manifest.files};
+ }
+ async function requireBundledWorkflow(name,expected) {
+  try{
+   if(name==='black-white-pair-ui-assets'){
+    const current=catalog.find(r=>r.version===canvasWorkflowVersion);
+    const result=await workflow(expected??{version:canvasWorkflowVersion,fingerprint:current?.fingerprint});
+    return {name,...result};
+   }
+   const release=Object.hasOwn(bundledReleases,name)&&bundledReleases[name];
+   if(!release||expected&&(release.version!==expected.version||release.fingerprint!==expected.fingerprint))throw new Error('无法核对原工作流版本和指纹 '+(expected?.version??name));
+   const {version,fingerprint}=release;
+   const manifest=JSON.parse(await readFile(new URL('./bundled-workflows.json',import.meta.url),'utf8'));
+   const files=manifest[name]?.files;
+   if(!files||digest(JSON.stringify(files))!==fingerprint)throw new Error(version+' 清单指纹不符');
+   const root=fileURLToPath(new URL('../../'+release.folder+'/',import.meta.url));
+   if(name==='change-ui-style'){
+    for(const path of await readdir(join(root,'scripts'))){
+     if(path!=='__pycache__'&&!Object.hasOwn(files,'scripts/'+path))throw new Error('scripts/'+path+' 未登记');
+    }
+   }
+   for(const [path,hash] of Object.entries(files)){
+    let content;
+    try{content=await readFile(join(root,path));}
+    catch(error){throw new Error(path+(error.code==='ENOENT'?' 缺失':' 不可读取'));}
+    // 插件入口按 Git 文本格式核对，换风格和组件资源保留随附原始字节。
+    const input=name==='open-canvas'?content.toString('utf8').replaceAll('\r\n','\n'):content;
+    if(digest(input)!==hash)throw new Error(path+' 摘要不符');
+   }
+   return {name,version,fingerprint,root,skillFile:join(root,'SKILL.md'),files};
+  }catch(cause){
+   throw Object.assign(new Error(name+' 规则不可用，'+cause.message+'。请恢复原版本随附资源后重新检查'),{status:503});
+  }
  }
  async function check(expected) {
   await loaded;
@@ -154,13 +203,39 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   })();
   try{return await preparation;}finally{preparation=null;}
  }
+ async function workflowStatus(name,label){
+  const version=bundledReleases[name]?.version??canvasWorkflowVersion;
+  const source=bundledReleases[name]?.source??'叠境随附组件工作流';
+  try{
+   const release=await requireBundledWorkflow(name);
+   return {name,label,version,source,ready:true,fingerprint:release.fingerprint,fileCount:Object.keys(release.files).length};
+  }catch(error){
+   return {name,label,version,source,ready:false,message:label+' 受影响。'+error.message};
+  }
+ }
+ async function capabilityStatus(){
+  let plugin;
+  try{plugin=await inspectCanvasPlugin?.();}catch{/* 插件无法连接时仍可检查本地资源。 */}
+  const pluginTool=(id,label)=>({id,label:label+(plugin?.version?' · '+plugin.version:''),
+   status:plugin?.[id]?.status??'unknown',message:plugin?.[id]?.message??'未取得插件工具清单，请在原聊天核对已加载的工具和参数。'});
+  return [
+   pluginTool('imageEdit','插件图版改图'),pluginTool('observation','插件组件观察'),
+   {id:'analysis',label:'订阅直连分析',status:'unknown',message:'请从「更多 → ChatGPT 订阅」核对账号和模型。'},
+   {id:'imageGeneration',label:'宿主生图',status:'unknown',message:'请从「更多 → Codex 连接设置」核对连接，再在原聊天核对图片工具。'},
+   {id:'delegation',label:'独立委派',status:'unknown',message:'请在原聊天核对图片级委派和独立透明执行能力。'}
+  ];
+ }
  async function settingsStatus({refresh=false}={}){
   await loaded;
   if(!refresh&&settingsPreparation&&lastStatus)return {...lastStatus,operation:{...operation}};
   const component=await check(),decoder=await imageDecoderStatus();
   const pythonReady=!!component.dependencies?.python.actual&&!component.issues.some(i=>i.dependency==='python');
-  lastStatus={ready:component.ready&&decoder.ready,dependencies:component.dependencies??{},workflow:component.workflow,issues:component.issues,decoder,
-   checks:[{id:'python',name:'基础 Python 解释器',ready:pythonReady,detail:component.dependencies?.python.actual??guide},{id:'decoder',name:'JPEG / WebP 图片解码',ready:decoder.ready,detail:decoder.ready?'解码能力已就绪':decoder.error},{id:'transparency',name:'PNG 裁区与透明合成',ready:component.dependencies?.pillow.capabilities===true,detail:component.dependencies?.pillow.actual??'需要 Pillow 10.3.0+'},{id:'workflow',name:'随附组件规则',ready:!!component.workflow,detail:component.workflow?.version??component.issues.find(i=>i.dependency==='workflow')?.message}],
+  const [workflows,capabilities]=await Promise.all([
+   Promise.all([workflowStatus('black-white-pair-ui-assets','画布组件分析与制作'),workflowStatus('change-ui-style','换风格与历史复核'),workflowStatus('open-canvas','插件打开画布')]),
+   capabilityStatus()
+  ]);
+  lastStatus={workflows,capabilities,ready:component.ready&&decoder.ready,dependencies:component.dependencies??{},workflow:component.workflow,issues:component.issues,decoder,
+   checks:[{id:'python',name:'基础 Python 解释器',ready:pythonReady,detail:pythonReady?component.dependencies.python.actual:'图片解码、组件制作和换风格脚本受影响。'+guide},{id:'decoder',name:'JPEG / WebP 图片解码',ready:decoder.ready,detail:decoder.ready?'解码能力已就绪':decoder.error},{id:'transparency',name:'PNG 裁区与透明合成',ready:component.dependencies?.pillow.capabilities===true,detail:component.dependencies?.pillow.actual??'需要 Pillow 10.3.0+'},{id:'workflow',name:'随附组件规则（旧版任务）',ready:!!component.workflow,detail:component.workflow?.version??component.issues.find(i=>i.dependency==='workflow')?.message}],
    selectedPython:selected?python:(isAbsolute(component.dependencies?.python.executable??'')?component.dependencies.python.executable:''),runtimeDirectory,operation:{...operation},download:{package:'Pillow==10.3.0',source:'https://pypi.org/simple',description:'仅在工具管理的独立目录中安装 Pillow 10.3.0，需要网络和目录写入权限；兼容的已有环境直接复用。'},guide:{url:'https://www.python.org/downloads/',installerUrl:'https://docs.python.org/3/using/windows.html',message:guide}};
   return lastStatus;
  }
@@ -172,6 +247,9 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
    // 准备期间的状态查询返回最近检查结果及当前进度。
    const prior=await settingsStatus({refresh:true});if(prior.ready){progress('ready','图片与组件依赖已就绪，复用现有兼容环境');return;}
    try{
+    if(prior.decoder.ready&&prior.issues.every(issue=>issue.dependency==='workflow')){
+     progress('failed','图片依赖已就绪，请按规则检查结果恢复缺失的随附资源。');return;
+    }
     // 创建环境核对基础解释器；旧工具环境的失败正是本次准备要修复的状态。
     const base=JSON.parse(await runProcess(python,['-B',probe]));
     if(!supportedPython(base)||base.python[1]>12)throw new Error('工具管理的 Pillow 10.3.0 环境需要 Python 3.10–3.12；请选择 Python 3.12 后重试，兼容的现有完整环境可直接复用');
@@ -182,5 +260,5 @@ export function createWorkflowRuntime({skillRoot=bundle,currentVersion=version,r
   const result=await settingsStatus();if(operation.phase!=='failed')progress(result.ready?'ready':'failed',result.ready?'图片与组件依赖已就绪，可以继续导入和组件制作':'准备完成，部分能力仍不可用；请查看各项检查结果');
   return {...result,operation:{...operation}};
  }
- return {check,requireReady,requireWorkflow,requireWorkflowVersion:requested=>{const release=catalog.find(r=>r.version===requested);return requireWorkflow(release?{version:release.version,fingerprint:release.fingerprint}:{version:requested});},prepare,imagePython,imageDecoderStatus,prepareImageDecoder,settingsStatus,prepareSettings,selectPython};
+ return {check,requireBundledWorkflow,requireReady,requireWorkflow,requireWorkflowVersion:requested=>{const release=catalog.find(r=>r.version===requested);return requireWorkflow(release?{version:release.version,fingerprint:release.fingerprint}:{version:requested});},prepare,imagePython,imageDecoderStatus,prepareImageDecoder,settingsStatus,prepareSettings,selectPython};
 }

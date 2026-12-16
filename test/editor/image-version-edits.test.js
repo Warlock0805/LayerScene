@@ -90,6 +90,13 @@ test('隔离安装的叠境插件从工具清单核对图版改图与观察参�
  const installed=await status();
  assert.equal(installed.imageEdit.status,'ready',installed.imageEdit.message);
  assert.equal(installed.observation.status,'ready',installed.observation.message);
+ const settings=await f.ok('/api/image-runtime');
+ assert.equal(settings.workflows?.find(item=>item.name==='open-canvas')?.ready,true);
+ for(const id of ['imageEdit','observation']){
+  const capability=settings.capabilities.find(item=>item.id===id);
+  assert.equal(capability.status,'ready');
+  assert.ok(capability.label.includes(installed.version));
+ }
  assert.deepEqual((await f.graph()).requests,[]);
 });
 

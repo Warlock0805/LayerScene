@@ -199,6 +199,32 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const pageCloseout=createPageCloseout(service,{assertExpectedBinding:(...args)=>checkExpectedBinding(...args)});
   const componentRuntime=componentOptions.runtime??createWorkflowRuntime({inspectCanvasPlugin,runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
   service.workflowRuntime=componentRuntime;
+  async function runtimeReport(report,projectId){
+    if(!report.capabilities)return report;
+    const capabilities=structuredClone(report.capabilities);
+    const update=(id,status,message)=>Object.assign(capabilities.find(item=>item.id===id),{status,message});
+    try{
+      const {analysis,message,usage,status}=await subscription.state();
+      if(analysis.ready)update('analysis','ready','本机订阅和模型检查通过，实际使用以原请求结果为准。');
+      else if(analysis.code!=='subscription-model-unverified')update('analysis','blocked',(status==='connected'?usage.message:message)+' 请从「更多 → ChatGPT 订阅」核对。');
+    }catch{/* 本机记录不可读时保留待核对。 */}
+    // 仅读取当前工程、绑定和本次连接的有效诊断，检查不会唤起聊天。
+    if(projectId&&hostDiagnostics)try{
+      const role='editing';
+      const {availability}=await conversationAvailability.inspect(projectId,{role});
+      const binding=service.conversationState(projectId).editing?.current;
+      if(availability.status==='available'&&binding?.id===availability.bindingId){
+        const facts=await hostDiagnostics.checkCapabilities({workspaceId:projectId,role,binding});
+        for(const id of ['imageGeneration','delegation']){
+          const fact=facts[id];
+          if(fact?.status==='verified')update(id,'ready',fact.message??'当前工程聊天已核实可用。');
+          if(fact?.status==='unavailable')update(id,'blocked',fact.message??'当前聊天缺少所需能力，请核对 Codex 连接设置。');
+        }
+      }
+    }catch{/* 旧工程或损坏的诊断不影响本地依赖。 */}
+    return {...report,capabilities};
+  }
+
   const generation=createComponentGeneration(service,{...componentOptions,runtime:componentRuntime});
   const visual=createVisualDrafts(service,planning,{generatedImagesRoot});
   const sceneVisuals=createSceneVisuals(service,generation,{visual});
@@ -1574,9 +1600,9 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       if(url.pathname==='/api/client-connection'&&req.method==='GET')return send(200,await clientConnection.check());
       if(url.pathname==='/api/client-connection/program'&&req.method==='POST')return send(200,await clientConnection.select(body.executable));
       if(url.pathname==='/api/canvas/plugin-compatibility'&&req.method==='GET')return send(200,await inspectCanvasPlugin());
-      if(url.pathname==='/api/image-runtime'&&req.method==='GET')return send(200,await componentRuntime.settingsStatus());
-      if(url.pathname==='/api/image-runtime/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepareSettings());}catch(error){throw new ProjectError(error.message,error.status??503);}}
-      if(url.pathname==='/api/image-runtime/python'&&req.method==='POST'){try{return send(200,await componentRuntime.selectPython(body.executable));}catch(error){throw new ProjectError(error.message,error.status??503);}}
+      if(url.pathname==='/api/image-runtime'&&req.method==='GET')return send(200,await runtimeReport(await componentRuntime.settingsStatus(),url.searchParams.get('projectId')));
+      if(url.pathname==='/api/image-runtime/prepare'&&req.method==='POST'){try{return send(200,await runtimeReport(await componentRuntime.prepareSettings(),url.searchParams.get('projectId')));}catch(error){throw new ProjectError(error.message,error.status??503);}}
+      if(url.pathname==='/api/image-runtime/python'&&req.method==='POST'){try{return send(200,await runtimeReport(await componentRuntime.selectPython(body.executable),url.searchParams.get('projectId')));}catch(error){throw new ProjectError(error.message,error.status??503);}}
       if(url.pathname==='/api/component-workflow'&&req.method==='GET')return send(200,await componentRuntime.check());
       if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
       await dataLocation?.assertAvailable();

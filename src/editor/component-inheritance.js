@@ -7,6 +7,7 @@ import {storeLayeredAsset} from './image-version-layered.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {mapping,mapBox,compareComponents} from './component-differences.js';
 import {validId} from './canvas-sources.js';
+import {excludedMembers} from './canvas-recognition.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const pos=(list,id)=>list?.observations.find(o=>o.componentId===id)??list?.annotations?.find(o=>o.componentId===id);
@@ -79,6 +80,9 @@ export function createComponentInheritance(service,observations,production,resto
   const history=project.canvasComponentLists.filter(l=>l.pageId===pageId&&l.sourceVersionId===source.id&&l.sourceSha256===source.sha256&&l.version<=list.version);
   const first=history[0],baseline=options.manual?list:first;
   const basis=options.list?baseline:target.list;
+  // 重新继承及仅采用早期观察时，仍沿用两份清单已明确删除的成员。
+  const excluded=[...excludedMembers(target.list,project),...(options.list?excludedMembers(list,project):[])];
+  const omitted=new Set(excluded.map(row=>row.englishName));
   let snapshot,layoutChoice;
   if(layoutId&&(options.layout||options.assets)){
    const available=await choices(input);
@@ -138,6 +142,7 @@ export function createComponentInheritance(service,observations,production,resto
   const attachments=new Map();
   for(const row of basis.rows){
    const key=row.englishName;
+   if(omitted.has(key))continue;
    const old=list.rows.find(r=>r.englishName===key);
    const initial=first.rows.find(r=>r.englishName===key),item=old&&pos(list,old.id);
    const origin=old&&heritage(list,key),initialBox=initial&&pos(first,initial.id);
@@ -249,9 +254,13 @@ export function createComponentInheritance(service,observations,production,resto
   for(const box of diff.clusters){
    if(items.length>=200||box[2]-box[0]<4||box[3]-box[1]<4)continue;
    const uid=stableId(node.id,'change',box);
-   items.push({uid,key:'change-'+uid.slice(0,12),name:'疑似新增组件 '+(items.length+1),box,targetBox:newMap.toSource(box),kind:'added',action:'review',suggestion:true});
+   const key='change-'+uid.slice(0,12);
+   if(omitted.has(key))continue;
+   items.push({uid,key,name:'疑似新增组件 '+(items.length+1),box,targetBox:newMap.toSource(box),kind:'added',action:'review',suggestion:true});
   }
-  const data={canvas,source:refOf(source),target:refOf(target.source),fromRevision,listSha256:list.listSha256,
+  const emptyReason=!items.length&&omitted.size?'已排除删除过的组件，当前没有可继承的成员。请选择其他来源清单。':null;
+  if(commit&&emptyReason)throw error(emptyReason);
+  const data={...(emptyReason?{emptyReason}:{}),canvas,source:refOf(source),target:refOf(target.source),fromRevision,listSha256:list.listSha256,
    observationVersion:list.observationVersion,targetRevision:target.list?.id??null,targetObservationVersion:target.list?.observationVersion,
    layoutId:layoutChoice?.versionId,options,items,diff,revision};
   const digest=hash(data);
@@ -301,6 +310,7 @@ export function createComponentInheritance(service,observations,production,resto
     assets:snapshot.assets.map(({url,...meta})=>meta)},excluded:items.filter(i=>!links.some(l=>l.uid===i.uid)).map(i=>({uid:i.uid,key:i.key,kind:i.kind}))};
   if(revision!==project.revision)throw error('工程已有新修改，请重新核对。');
   const inherited={projectRevision:revision,inheritance,rows,observations:observationsOut,annotations,
+   ...(excluded.length?{excluded:[...new Map(excluded.map(row=>[row.englishName,row])).values()]}:{}),
    ordinaryTexts:basis.ordinaryTexts.map(transform),artworkTexts:basis.artworkTexts.filter(t=>ids.has(t.componentId)).map(t=>({...transform(t),componentId:ids.get(t.componentId)}))};
   return save(inherited);
  }

@@ -1,5 +1,6 @@
 import {createCanvasBatchExportView} from './canvas-batch-export.js';
 import {createCanvasBatchLayoutView} from './canvas-batch-layout.js';
+import {createComponentProgress,projectedCanvasProgress} from './component-production-progress.js';
 
 const canvasComponentBatchBase='/api/canvas/component-batches';
 const batchComponentStatuses={
@@ -18,6 +19,7 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
  const close=$('#canvas-component-batches-close'),refresh=$('#canvas-component-batches-refresh'),back=$('#canvas-component-batch-list');
  const behind=[$('header'),$('#home'),$('#editor'),$('#workflow-panel')];
  let active,returnFocus,busy=false;
+ let watched=[],watchTimer;
  function element(parent,tag,text){
   const node=document.createElement(tag);
   if(text)node.textContent=text;
@@ -40,6 +42,7 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
   history.replaceState(null,'',address.href);
  }
  function hide(restoreFocus=true){
+  stopWatching();
   active=null;root.hidden=true;updateAddress();
   for(const node of behind)node.inert=false;
   if(restoreFocus)(returnFocus?.isConnected?returnFocus:$('#canvas-component-batches-button')).focus();
@@ -113,7 +116,47 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
    }
   }
  }
+ function stopWatching(){
+  watched=[];clearTimeout(watchTimer);
+ }
+ function attachRun(row,member,status,run){
+  const progress=element(row,'div'),cards=element(row,'div');
+  const show=createComponentProgress(progress,requestId=>api('/api/canvas/component-production/usage?'+new URLSearchParams({requestId})));
+  let rendered;
+  function update(next){
+   show([projectedCanvasProgress(next)]);
+   const signature=JSON.stringify(next);
+   if(rendered===signature||cards.contains(document.activeElement)||cards.querySelector('details')?.open)return;
+   if(rendered){
+    const attention=next.authorityError||next.members.some(m=>m.status==='needs-attention');
+    const state=attention?'needs-attention':next.members.every(m=>m.status==='qualified')?'qualified':
+     next.members.some(m=>m.status==='in-progress')?'in-progress':'pending';
+    status.textContent=batchComponentStatuses[state];
+   }
+   rendered=signature;
+   cards.replaceChildren();
+   renderRun(cards,member,next);
+  }
+  update(run);
+  const {projectId,pageId,sourceVersionId,revisionId}=run.target;
+  const query=new URLSearchParams({projectId,pageId,sourceVersionId,componentRevision:revisionId});
+  watched.push(async()=>{
+   const result=await api('/api/canvas/component-production/state?'+query);
+   const next=result.runs.find(r=>r.requestId===run.requestId);
+   if(next&&row.isConnected&&!busy)update(next);
+  });
+ }
+ async function pollRuns(queue){
+  if(queue!==watched||root.hidden||!queue.length)return;
+  if(!document.hidden&&!busy&&!layout.isPreview()){
+   const pending=queue.splice(0,2);
+   queue.push(...pending);
+   await Promise.allSettled(pending.map(check=>check()));
+  }
+  if(queue===watched)watchTimer=setTimeout(()=>pollRuns(queue),3500);
+ }
  function renderBatch(batch){
+  stopWatching();
   heading.textContent='批量组件总览';back.hidden=false;refresh.textContent='核对原批次';
   approval.textContent=batch.approval?`原整批确认 ${batch.approval.confirmation_id} · ${batch.approval.batch_size} 份清单 · ${batch.approval.evidence_ref}`:
    '在聊天中按原 skill 核对清单、路线和额度并确认制作。';
@@ -123,7 +166,7 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
   for(const member of batch.items){
    const row=element(items,'li');
    element(row,'strong',member.name);
-   element(row,'span',batchComponentStatuses[member.status]);
+   const status=element(row,'span',batchComponentStatuses[member.status]);
    exports.renderPage(row,member);
    if(member.status==='reused'){
     const original=work.get(member.workItemId);
@@ -154,8 +197,10 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
     }
    }
    if(member.outputDirectory&&!member.runs.length)element(row,'p',member.outputDirectory);
-   for(const run of member.runs)renderRun(row,member,run);
+   for(const run of member.runs)attachRun(row,member,status,run);
   }
+  const queue=watched;
+  if(queue.length)watchTimer=setTimeout(()=>pollRuns(queue),3500);
   exports.render();
  }
  function setBusy(value){
@@ -185,6 +230,7 @@ export function initCanvasComponentBatches({address,api,onPage,applyLayout,onApp
  refresh.onclick=()=>withBusy(()=>load(!!active?.batchId));
  async function open(projectId,batchId){
   if(busy)return;
+  stopWatching();
   if(root.hidden)returnFocus=document.activeElement;
   active=batchId?{projectId,batchId}:{projectId};
   layout.setBatch(active);exports.setBatch(null);

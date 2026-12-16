@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'resources/component-workflow/black-white-pair-ui-assets-2026-12-16'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'resources/component-workflow/black-white-pair-ui-assets-2026-12-16-optimized'))
 from scripts import component_identity as ci, execution_ops as ops, result_receipt as rr
 from scripts import two_stage_workflow as t, workflow_guard as g, workflow_ops
 

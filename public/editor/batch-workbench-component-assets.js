@@ -1,4 +1,5 @@
 import {continueInCurrentChat,executionLabel,nativeWorkbenchAvailable} from './batch-workbench-host.js';
+import {createComponentProgress,projectedBatchProgress} from './component-production-progress.js';
 
 const memberStates={authorized:'已确认制作范围',queued:'待原聊天处理','out-of-scope':'本次范围外',
  missing:'缺件',unverified:'待核对','in-flight':'在途或原返回待核对','pending-review':'待审核',failed:'需处理',adopted:'已通过'};
@@ -25,8 +26,13 @@ export function renderBatchComponentAssets({entry,section,batchId,element,reques
  section.append(root);
  const message=element('p','','muted'),view=element('div');
  message.setAttribute('role','status');
- root.append(element('h4','组件 PNG 验收'),message,view);
+ const progress=element('div');
+ progress.id='batch-component-progress';
+ root.append(element('h4','组件 PNG 验收'),progress,message,view);
+ const params=new URLSearchParams({listEntryId:entry.id,approvalId:entry.review.approval?.id??''});
+ const showProgress=createComponentProgress(progress,()=>request(`${base}/usage?${params}`));
  let selectedComponent=null,selectedArtifact=null,tone='light',page=null,busy=false;
+ let version,delayedPage,sequence=0,retryAt=Infinity;
  const group=new Map();
  function control(label,id,action){
   const button=element('button',label);
@@ -37,19 +43,48 @@ export function renderBatchComponentAssets({entry,section,batchId,element,reques
  }
  async function update(action){
   if(busy)return;
+  ++sequence;
   busy=true;
   try{await action();}
   catch(error){message.textContent=error.message;message.setAttribute('role','alert');}
   finally{busy=false;}
  }
- async function load(){
-  const data=await request(`${base}?listEntryId=${entry.id}`);
-  page=data.pages[0];
-  if(root.isConnected&&page){
-   onAvailability?.(page.members.filter(member=>member.reusable).map(member=>member.id));
-   root.hidden=!showAssets&&!page.members.some(member=>member.artifacts.length);
-   render();
+ const watch=entry.review.approval?.intent==='production';
+ const readVersion=async()=>(await request(`${base}/version?listEntryId=${entry.id}`)).version;
+ const editing=()=>group.size||view.contains(document.activeElement)||
+  [...view.querySelectorAll('textarea')].some(field=>field.value)||[...view.querySelectorAll('details')].some(detail=>detail.open);
+ function applyPage(next){
+  if(!root.isConnected||!next)return;
+  page=next;delayedPage=null;
+  onAvailability?.(page.members.filter(member=>member.reusable).map(member=>member.id));
+  root.hidden=!showAssets&&!page.members.some(member=>member.artifacts.length);
+  render();
+ }
+ async function load(automatic=false){
+  const turn=++sequence;
+  const snapshot=watch?await readVersion().catch(()=>null):null;
+  if(turn!==sequence||!root.isConnected)return;
+  if(automatic&&snapshot!=null&&snapshot===version&&Date.now()<retryAt){
+   if(delayedPage&&!editing())applyPage(delayedPage);
+   return;
   }
+  const data=await request(`${base}?listEntryId=${entry.id}`);
+  const next=data.pages[0];
+  if(turn===sequence&&root.isConnected&&next){
+   version=snapshot;
+   retryAt=next.issues?.length?Date.now()+30000:Infinity;
+   const current=projectedBatchProgress(next);
+   showProgress(current?[current]:[]);
+   if(automatic&&editing())delayedPage=next;
+   else applyPage(next);
+  }
+ }
+ async function poll(){
+  if(!root.isConnected)return;
+  if(!busy&&!document.hidden){
+   try{await load(true);}catch{/* 保留最近一次已核验的结果，下一轮重连。 */}
+  }
+  if(root.isConnected)setTimeout(poll,3000);
  }
  function photo(url,label,native=false){
   const figure=element('figure');
@@ -104,11 +139,26 @@ export function renderBatchComponentAssets({entry,section,batchId,element,reques
     await onChange?.();
    })));
   }else if(page.approval?.intent==='production'){
+   if(!page.request?.claimedAt)header.append(element('p','发送制作指令即授权每张源图由一名独立子代理持续处理全部所选组件，每次 alpha 调用另派全新执行者。沿用本次确认的额度和停止条件。','muted'));
    if(nativeWorkbenchAvailable()&&!page.request?.claimedAt)header.append(control('接续此项制作','batch-component-continue',()=>update(async()=>{
     message.textContent=await continueBatchComponentAssets(request,batchId,entry);
     await load();
    })));
-   if(!nativeWorkbenchAvailable())header.append(element('p','制作授权可在 Codex 接续。','muted'));
+  }
+  if(page.approval?.intent==='production'&&!page.componentDeliveryComplete&&(!nativeWorkbenchAvailable()||page.request?.claimedAt)){
+   const args={action:'handoff',batchId,listEntryId:entry.id,approvalId:page.approval.id,compact:true};
+   const command=`@叠境 请调用 layerscene_batch_component_assets，参数 ${JSON.stringify(args)}。我授权每张源图交给一名全新上下文的图片级子代理持续处理全部已授权成员，只传任务包路径、SHA-256、taskId 和必要操作。每次 alpha 调用另派全新上下文执行者。沿用原预算、确认和停止条件，先核对已有执行者与原账本，不重复派发。`;
+   const copy=control('复制制作指令，发送到聊天','batch-component-copy',async()=>{
+    try{
+     await navigator.clipboard.writeText(command);
+     message.textContent='已复制。发送到原聊天后才授权独立子代理处理已确认的制作范围。';
+    }catch{
+     const field=element('textarea');
+     field.readOnly=true;field.value=command;field.setAttribute('aria-label','手动复制制作指令');
+     header.append(field);field.select();
+    }
+   });
+   header.append(copy);
   }
   header.append(control('核对原制作记录','batch-component-refresh',()=>update(load)));
   view.append(header);
@@ -180,5 +230,6 @@ export function renderBatchComponentAssets({entry,section,batchId,element,reques
   if(asset.kind==='qualified')view.append(control('采用此 PNG','batch-component-adopt',()=>decide('adopt')));
   view.append(control('记录缺陷并退回','batch-component-reject',()=>decide('reject')));
  }
+ if(watch)setTimeout(poll,3000);
  return update(load);
 }

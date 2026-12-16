@@ -34,7 +34,7 @@ export function createBatchWorkbenchExecution(service,workbench,{restyle,compone
   },
   'component-production':{
    grant:componentAssets.executionGrant,result:componentAssets.executionEvidence,title:'组件 PNG 制作',
-   use:'用原批次、listEntryId 和 approvalId 调用 layerscene_batch_component_assets 的 claim。先核对 reusable 的合格原件。所选范围已齐备时回接已有 PNG，新增生图 0 次。仍有缺件时，沿 black-white-pair-ui-assets 和同一原请求、清单版本、范围与额度接续。'
+   use:'用原批次、listEntryId 和 approvalId 调用 layerscene_batch_component_assets 的 handoff，先核对可复用的合格原件。已齐备时直接回接。仅在用户明确允许委派后，每图交给一名全新上下文的图片级子代理串行处理全部授权成员，含每次 alpha 独立委派。按任务包的派发指令执行，主对话只读 progress。'
   }
  };
 

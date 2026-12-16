@@ -1,6 +1,7 @@
 import {canvasTarget} from './canvas-sources.mjs';
 import {componentProductionTool} from './component-production.mjs';
 import {ensureCanvasEditor} from './editor-launch.mjs';
+import {compactOption,checkCompact,compactCanvasBatch} from './component-production-summary.mjs';
 
 const id={type:'string',pattern:'^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$'};
 const object=(properties,required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false});
@@ -8,9 +9,10 @@ const selection=object({pageId:id,sourceVersionId:id},['pageId']);
 const target=componentProductionTool.inputSchema.properties.target;
 export const batchComponentProductionTool={
  name:'layerscene_batch_component_production',
- description:'通过原 black-white-pair-ui-assets 整批分析和制作。prepare 冻结导入批次或明确界面的图片版本，使用原单页观察接口登记各图清单。原 skill 完成整批确认并初始化后，start 关联各图目录与一次确认。state 查看原批次，sync 按原请求核对进度，返回可在右侧打开的总览地址。',
+ description:'通过 black-white-pair-ui-assets 整批分析和制作。prepare 冻结图片版本，使用单页观察接口登记各图清单。用户一次整批确认并授权委派后，按每图一名全新上下文执行者处理授权范围，任务包引用同一完整整批确认回执。每次 alpha 使用全新执行者。初始化后 start 关联各图目录和原确认。state 查看批次，sync 按原请求核对进度。日常传 compact:true，items 中 id 等于 workItemId 的项目为独立任务。',
  inputSchema:object({
   action:{type:'string',enum:['prepare','state','start','sync']},
+  compact:compactOption,
   canvasUrl:{type:'string',description:'已核对的右侧画布完整地址'},
   batchId:{...id,description:'prepare 使用本次新 UUID，后续沿用本次批次 UUID 或总览实际定位'},
   importOperationId:{...id,description:'工单 03 原导入操作 UUID。默认纳入原导入的全范围并使用各界面已选用的图版'},
@@ -24,7 +26,8 @@ export const batchComponentProductionTool={
 };
 
 export async function useBatchComponentProduction(origin,args,api){
- const {action,canvasUrl,batchId,...input}=args;
+ const {action,canvasUrl,batchId,compact,...input}=args;
+ checkCompact(compact);
  const rules={prepare:['importOperationId','selections'],state:[],start:['items'],sync:['memberId']};
  if(!Object.hasOwn(rules,action)||Object.keys(input).some(key=>!rules[action].includes(key)))
   throw new Error('请提供明确的组件批次操作和对应参数。');
@@ -42,5 +45,5 @@ export async function useBatchComponentProduction(origin,args,api){
   await api(base,{...input,...fields},{},signal);
  for(const key of ['canvasBatch','canvasRestyleBatch','canvasComponentBatchFrom'])url.searchParams.delete(key);
  url.searchParams.set('canvasComponentBatch',actualBatchId);
- return {...result,url:url.href};
+ return {...(compact?compactCanvasBatch(result):result),url:url.href};
 }

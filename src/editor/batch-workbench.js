@@ -206,7 +206,7 @@ export function createBatchWorkbench(service,registry){
  }
 
  return {
-  registeredBatches,
+  registeredBatches,readRecord:id=>load(id),
   async list(){
    const batches=[];
    for await(const {index,record} of registeredBatches()){

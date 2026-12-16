@@ -63,6 +63,8 @@ import {createCurrentSession} from './current-session.js';
 import {canvasSourceContext,createCanvasFilePreviews,importSingleCanvasImage,rememberCanvasMaterialsDirectory,saveCanvasAttachment} from './canvas-sources.js';
 import {createCanvasComponentObservation} from './canvas-component-observation.js';
 import {createCanvasSkillResults} from './canvas-skill-results.js';
+import {installComponentAutoSync} from './component-auto-sync.js';
+import {createComponentHandoff} from './component-handoff.js';
 import {createCanvasComponentProduction} from './canvas-component-production.js';
 import {createCanvasComponentBatches} from './canvas-component-batches.js';
 import {createCanvasAssembly} from './canvas-assembly.js';
@@ -126,6 +128,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const projectStyleSample=createProjectStyleSample(service,batchWorkbench);
   const batchWorkbenchResume=createBatchWorkbenchResume(service,batchWorkbench,canvasRestyles,canvasComponentProduction);
   const workbenchComponentAssets=createBatchWorkbenchComponentAssets(service,batchWorkbench,batchWorkbenchResume,canvasComponentProduction);
+  const handoff=createComponentHandoff(service,canvasComponentProduction,batchWorkbench,workbenchComponentAssets);
   const workbenchLayout=createBatchWorkbenchLayout(service,batchWorkbench,batchWorkbenchResume,workbenchComponentAssets);
   const projectBatchAttachments=createProjectBatchAttachments(service,batchWorkbench,batchWorkbenchResume,workbenchLayout);
   const workbenchArtDelivery=createBatchWorkbenchArtDelivery(service,batchWorkbench,workbenchLayout);
@@ -1443,6 +1446,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       staticFiles['/layer-layout-review.js']='layer-layout-review.js';
       staticFiles['/layer-organization.js']='layer-organization.js';
       staticFiles['/component-inheritance.js']='component-inheritance.js';
+      staticFiles['/component-production-progress.js']='component-production-progress.js';
       staticFiles['/canvas-component-observation.js']='canvas-component-observation.js';
       staticFiles['/canvas-skill-results.js']='canvas-skill-results.js';
       staticFiles['/canvas-component-batches.js']='canvas-component-batches.js';
@@ -1778,9 +1782,19 @@ export function createEditorServer({ root, service = new ProjectService(root), c
           return send(200,bytes,mime);
         }
       }
-      const workbenchProduction=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/production(?:\/(dispatch|claim|initialize|advance|sync|resume|defer-infrastructure|accept|commit|reject|review))?$/);
+      const workbenchProduction=url.pathname.match(/^\/api\/batch-workbench\/([^/]+)\/production(?:\/(dispatch|claim|initialize|advance|sync|resume|defer-infrastructure|accept|commit|reject|review|version|handoff|progress|usage))?$/);
       if(workbenchProduction){
         const [,id,action]=workbenchProduction;
+        if(req.method==='GET'&&['version','progress','usage'].includes(action)){
+          const query=Object.fromEntries(url.searchParams);
+          return send(200,await (action==='version'?workbenchComponentAssets.version(id,query):handoff.batchRead(id,query,action)));
+        }
+        if(req.method==='POST'){
+          if(action==='handoff')return send(200,await handoff.batch(id,body));
+          if(['version','progress','usage'].includes(action)||body?.coordinator)throw service.editError('请核对制作入口。');
+          if(['initialize','advance','resume','defer-infrastructure','accept','commit','reject'].includes(action))
+            return send(200,await handoff.batchOperation(id,body,action));
+        }
         if(!action&&req.method==='GET')return send(200,await workbenchComponentAssets.read(id,Object.fromEntries(url.searchParams)));
         if(['review','claim'].includes(action)&&req.method==='POST'){
           const result=await workbenchComponentAssets[action](id,body);
@@ -1938,12 +1952,16 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         return send(200,await canvasBatchLayout.state(Object.fromEntries(url.searchParams)));
       if(batchLayout&&batchLayout[1]!=='state'&&req.method==='POST')
         return send(200,await canvasBatchLayout[batchLayout[1]](body));
-      const componentProduction=url.pathname.match(/^\/api\/canvas\/component-production\/(prepare|start|sync|state|image)$/);
+      const componentProduction=url.pathname.match(/^\/api\/canvas\/component-production\/(prepare|start|sync|state|image|handoff|progress|usage|execute)$/);
       const assembly=url.pathname.match(/^\/api\/canvas\/assembly\/(preview|apply)$/);
       if(assembly&&req.method==='POST')return send(200,await canvasAssembly[assembly[1]](body));
       if(componentProduction){
         const action=componentProduction[1],input=Object.fromEntries(url.searchParams);
-        if(req.method==='POST'&&['prepare','start','sync'].includes(action))return send(200,await canvasComponentProduction[action](body));
+        if(req.method==='GET'&&['progress','usage'].includes(action))return send(200,await handoff.canvasRead(input,action));
+        if(req.method==='POST'&&action==='handoff')return send(200,await handoff.canvas(body));
+        if(req.method==='POST'&&action==='execute')return send(200,await handoff.execute(body));
+        if(req.method==='POST'&&action==='start')return send(200,await handoff.start(body));
+        if(req.method==='POST'&&['prepare','sync'].includes(action))return send(200,await canvasComponentProduction[action](body));
         if(req.method==='GET'&&action==='state')return send(200,await canvasComponentProduction.state(input));
         if(req.method==='GET'&&action==='image')return send(200,await canvasComponentProduction.image(input),'image/png');
       }
@@ -2592,5 +2610,6 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   server.on('close',()=>service.globalStyles.clearUploads());
   server.on('close',()=>{visualRepairsClosed=true;projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();batchStyleBridge.dispose();archivedReviewBridge.dispose();});
   server.on('close',()=>{preparationClosed=true;for(const timers of [preparationTimers,batchVisualPollTimers]){for(const timer of timers.values())clearTimeout(timer);timers.clear();}});
+  installComponentAutoSync({server,service,canvasComponentProduction,workbenchComponentAssets,batchWorkbench,beginMutation});
   return server;
 }

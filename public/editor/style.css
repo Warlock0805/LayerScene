@@ -796,3 +796,27 @@ body:has(#project-more[open]) #canvas-current-action:not([data-menu-action=""]){
  .inherit-right{height:70vh;min-height:470px}
  #inherit-dialog h2{width:100%}
 }
+.component-progress {
+ min-width:0;
+ padding:10px 14px;
+ margin-block:8px;
+ border:1px solid #425372;
+ border-radius:8px;
+ background:#1c273c;
+ color:#edf2ff;
+ font-size:13px;
+ line-height:1.6;
+}
+.component-progress-overview {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.component-progress-overview>div {display:flex;align-items:center;flex-wrap:wrap;gap:4px 18px;min-width:0}
+.component-progress-overview select {width:auto;max-width:100%}
+.component-progress .component-progress-overview p {margin:0}
+.component-progress-latest:not([hidden]) {display:flex;align-items:center;gap:8px;color:#bedbff}
+.component-progress-latest img {width:50px;height:42px;border-radius:4px;object-fit:contain;background:#101726}
+.component-usage {min-width:0;margin-top:4px}
+.component-usage summary {cursor:pointer;color:#a7d5ff}
+.component-usage>div {max-height:38vh;overflow:auto;overscroll-behavior:contain}
+.component-usage table {border-collapse:collapse;min-width:100%;font-variant-numeric:tabular-nums}
+.component-usage :is(th,td) {padding:4px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid #425372}
+.component-usage :is(th,td):first-child {text-align:left}
+.component-usage th {color:#bfcde8}

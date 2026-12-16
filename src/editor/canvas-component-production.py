@@ -6,6 +6,26 @@ from pathlib import Path
 from canvas_skill_file_scope import restrict_reads
 
 
+def modified_ms(path):
+    try:
+        return Path(path).stat().st_mtime_ns // 1_000_000
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def stage_usage(component, record, receipts):
+    # 只复用本次已验证的冻结输入和调用证据。文件时间跨度包含等待，不能当作模型耗时。
+    ids = component.get('reserved_attempt_ids', [])
+    start = min((modified_ms(b['path']) or 0 for b in component.get('generation_input_bindings', [])), default=0)
+    end = modified_ms(record)
+    return dict(reserved=component.get('lifetime_imagegen_calls'), attemptIds=ids,
+                receipts=sum((str(Path(record).parent), aid) in receipts for aid in ids),
+                images=[dict(attemptId=item['attempt_id'], sha256=item['dispatch_receipt']['image_sha256'])
+                        for item in [*component.get('rejection_history', []), component]
+                        if (str(Path(record).parent), item.get('attempt_id')) in receipts and item.get('dispatch_receipt')],
+                startedAtMs=start or None, finishedAtMs=end if start and end and end >= start else None)
+
+
 def main():
     sys.path.insert(0, sys.argv[1])
     from scripts import delivery_qualification as dq, two_stage_workflow as t, workflow_guard as g
@@ -16,6 +36,8 @@ def main():
     def read():
         output, contract = t._contract(Path(sys.argv[2]))
         summary = t.status(output)
+        receipts = {(a['scope'], a['attempt_id']) for a in summary['call_evidence'].get('attempts', [])
+                    if a.get('recorded_return_receipt')}
         qualification = {item['component_id']: item for item in dq.project(output, contract, summary)['entries']}
         pause = output / 'workflow-paused.json'
         paused = g.validation_snapshot.exists(pause, g._assert_no_reparse_chain)
@@ -36,6 +58,7 @@ def main():
                 resume = g.build_resume_plan(progress)[0]
                 reason = component.get('failure_reason')
                 stages.append(dict(phase=phase, status=state, attemptId=attempt, recordPath=record,
+                                   usage=stage_usage(component, record, receipts),
                                    reason=reason, nextAction=resume['action'],
                                    resultFingerprint=(component.get('dispatch_receipt') or {}).get('result_fingerprint')))
                 rejected = component.get('rejection_history', [])
@@ -61,6 +84,7 @@ def main():
                 record = stage['recordPath'] if stage else str(output / (
                     'standalone-acceptance.json' if contract.get('routing_policy') else 'delivery-qualification.json'))
                 assets.insert(0, dict(kind='qualified', phase=phase, attemptId=stage['attemptId'] if stage else None,
+                                      modifiedAtMs=modified_ms(path),
                                       path=str(path), sha256=g.sha256_file(path), recordPath=record, reason=final['reason']))
             identity = contract.get('component_identities', {}).get(cid, {})
             observation = identity.get('observation', {})
@@ -73,7 +97,8 @@ def main():
                 'stop_reason', 'can_finish', 'workflow_ended', 'all_components_delivered', 'all_preferred_format',
                 'pending_delivery', 'failed', 'blocked', 'circuit_open',
                 'infrastructure_failure_limit', 'consecutive_infrastructure_failures', 'policy_sha256')
-        receipt_keys = ('recorded_return_receipts', 'verified_saved_candidates', 'unknown_dispatch_calls')
+        receipt_keys = ('recorded_return_receipts', 'verified_saved_candidates', 'unknown_dispatch_calls',
+                        'externally_confirmed_return_lower_bound')
         return dict(contractSha256=contract['contract_sha256'], sourcePath=contract['source_path'],
                     sourceSha256=contract['source_sha256'], listPath=contract['component_list_path'],
                     listSha256=contract['component_list_sha256'], listVersion=contract['revision'],

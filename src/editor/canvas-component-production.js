@@ -3,6 +3,7 @@ import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {link,lstat,mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {canvasWorkflowVersion} from './component-runtime.js';
+import {latestQualified,regressed} from './component-auto-sync.js';
 import {dirname,join,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual,promisify} from 'node:util';
@@ -111,7 +112,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    const {stdout}=await new Promise((resolve,reject)=>{
     const child=execFile(python,['-B',workbenchAdapter,skillDirectory,action],{timeout:45000,windowsHide:true,
      maxBuffer:8*1024*1024,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}},
-    (error,stdout)=>error?reject(error):resolve({stdout}));
+    (error,stdout)=>error?reject(Object.assign(error,{stdout})):resolve({stdout}));
     child.stdin.on('error',()=>{});
     child.stdin.end(JSON.stringify(input),'utf8');
    });
@@ -203,7 +204,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    });
    return {componentId:row.id,stageComponentId,row,...memberState(member,summary,paused),stages:member.stages,artifacts};
   });
-  return {summary,paused,members:projected};
+  return {summary,paused,members:projected,latestQualified:latestQualified(projected)};
  }
  async function start({target,outputDirectory},{checkConfirmation,allowLegacyListPath=false}={}){
   if(!target||!validId(target.revisionId)||!Array.isArray(target.componentIds))
@@ -255,15 +256,17 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    return record;
   });
  }
- async function sync({requestId}){
+ async function sync({requestId},automatic){
   return exclusive(requestId,async()=>{
    const name=await locate(requestId);
    if(!name)throw service.editError('找不到原组件制作请求，请核对聊天中的请求标识。',404);
    const record=await readRecord(name);
+   if(record.requestId!==requestId||name!==`${record.target.projectId}_${record.target.pageId}_${requestId}.json`)
+    throw unavailable('原组件请求与工程或界面标识不一致。');
    let current;
    try{
     const authority=await readAuthority(record.outputDirectory,record.materialsRoot);
-    if(record.contractSha256!==authority.contractSha256||record.summary.reserved_calls>authority.summary.reserved_calls)
+    if(record.contractSha256!==authority.contractSha256||regressed(record,authority))
      throw unavailable('原契约或调用历史发生变化，请沿原工作目录核对。');
     if(record.summary.policy_sha256&&record.summary.policy_sha256!==authority.summary.policy_sha256||
        authority.summary.policy_sha256&&(authority.confirmation.confirmation_id!==record.target.approvalId||
@@ -276,7 +279,14 @@ export function createCanvasComponentProduction(service,observation,overrideDire
     const recovery=backup?` 原确认仍绑定原清单路径「${record.target.listPath}」。已核对同一修订的原字节备份「${backup}」，可用于核对原确认路径；原 skill 仍须校验该路径上的原字节。`:'';
     current={...record,authorityError:error.message+recovery};
    }
-   if(!isDeepStrictEqual(current,record))await persist(name,current);
+   if(!isDeepStrictEqual(current,record)){
+    if(automatic&&!automatic.active())return record;
+    const release=await automatic?.beginMutation?.();
+    try{
+     if(automatic&&(!automatic.active()||!isDeepStrictEqual(await readRecord(name),record)))return record;
+     await persist(name,current);
+    }finally{release?.();}
+   }
    return current;
   });
  }
@@ -331,5 +341,6 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    sourceSha256:target.sourceSha256,listSha256:target.listSha256,contractSha256:record.contractSha256,
    requestId,artifactId,path:artifact.path,recordPath:artifact.recordPath,phase:artifact.phase,attemptId:artifact.attemptId,sha256:artifact.sha256}};
  }
- return {prepare,prepareFromObservation,start,sync,state,image,delivery,readAuthority,validateList,registerHistorical,workbenchOperation};
+ return {prepare,prepareFromObservation,start,sync,state,image,delivery,readAuthority,validateList,registerHistorical,workbenchOperation,
+  recordNames:records,readRecord};
 }

@@ -5,6 +5,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,readSource,sourceDirectory,textLimit,validId} from './canvas-sources.js';
 import {pngSize} from './png.js';
 import {listReview} from './batch-workbench-list-review.js';
+import {latestQualified,ledgerVersion,regressed} from './component-auto-sync.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const samePath=(left,right)=>typeof left==='string'&&typeof right==='string'&&relative(left,right)==='';
@@ -18,10 +19,12 @@ const frozenList=scope=>header+scope.members.map(({row},index)=>
  '| '+[skillId(index),row.name,row.description,row.outputType,row.englishName].map(markdownCell).join(' | ')+' |\n').join('');
 const listPath=request=>join(request.inputDirectory,'component-list.md');
 const evidence=request=>`叠境批次工作台组件制作确认 ${request.approvalId} SHA-256 ${sha(JSON.stringify(request.scope))}`;
+export {frozenList,evidence,listPath};
 const skillArguments={
  'defer-infrastructure':['component_id','phase','attempt_id','kind','observed_error'],
- advance:['retry_check'],resume:['circuit_reset_reason'],
- accept:['component_id','phase','attempt_id','result_json_path','expected_result_fingerprint','expected_image_sha256','forwarded'],
+ timeout:['component_id','phase','attempt_id','elapsed_seconds'],
+ advance:['retry_check','seen_sha256'],resume:['circuit_reset_reason'],
+ accept:['component_id','phase','attempt_id','result_json_path','expected_result_fingerprint','expected_image_sha256','forwarded','seen_sha256'],
  commit:['component_id','phase','attempt_id','review_note'],
  reject:['component_id','phase','attempt_id','candidate_sha256','reason','review']
 };
@@ -40,6 +43,7 @@ function reviewRecord(asset,verdict,note){
 
 export function createBatchWorkbenchComponentAssets(service,workbench,resume,production){
  const error=(message,status=409)=>service.editError(message,status);
+ const verified=new Map();
  const stored=batch=>batch.componentProduction??{requests:[],reviews:[]};
  const requestFor=(record,input)=>stored(record).requests.find(request=>keys.every(key=>request[key]===input[key]));
  const reference=(batch,request)=>({batchId:batch.id,kind:'component-production',listEntryId:request.listEntryId,approvalId:request.approvalId});
@@ -109,7 +113,10 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
  async function activeAuthority(request){
   if(request.scope.intent==='reuse')return null;
   const {scope,outputDirectory}=request;
-  if(!await hasFile(join(outputDirectory,'two-stage-contract.json')))return null;
+  if(!await hasFile(join(outputDirectory,'two-stage-contract.json'))){
+   if(request.contractSha256||verified.has(scope.id))throw error('原制作目录暂不可用，请恢复后核对。');
+   return null;
+  }
   const authority=await production.readAuthority(outputDirectory);
   const {confirmation,summary,members}=authority;
   if(request.contractSha256&&request.contractSha256!==authority.contractSha256||
@@ -123,6 +130,10 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
     row[column]!== (field==='id'?skillId(index):scope.members[index].row[field]))||
     !isDeepStrictEqual(position?.referenceBBox,scope.members[index].observation.referenceBBox)))
    throw error('原 skill 契约与右侧确认的图版、清单、成员或调用额度不一致。');
+  const previous=verified.get(scope.id);
+  if(previous&&(previous.contractSha256!==authority.contractSha256||regressed(previous,authority)))
+   throw error('原调用或审核记录出现回退，请核对制作目录。');
+  verified.set(scope.id,authority);
   return authority;
  }
 
@@ -136,7 +147,7 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
    const authority=await activeAuthority(request);
    const entry=selectedList(record,input);
    const current=entry&&currentRecord(record,entry)&&entry.review.approval?.id===request.approvalId;
-   const operation={scope,outputDirectory,frozenListPath:listPath(request)};
+   const operation={scope,outputDirectory,frozenListPath:listPath(request),...(input.coordinator?{coordinator:input.coordinator}:{})};
    if(action==='initialize'){
     if(authority){step={initialized:true};return false;}
     if(!current||entry.review.version!==scope.observationVersion+1)throw error('原确认对应的清单或观察已更换。');
@@ -269,6 +280,13 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
     members.length>0&&adopted.length===members.length,
    originalCalls:authority?{reserved:authority.summary.reserved_calls,actual:authority.summary.actual_calls,
     consecutiveInfrastructureFailures:authority.summary.consecutive_infrastructure_failures,
+    infrastructureFailureLimit:authority.summary.infrastructure_failure_limit,receipts:authority.summary.call_evidence.recorded_return_receipts,
+    nextComponentId:request.scope.componentIds.find((_,index)=>skillId(index)===authority.summary.next?.component_id)??null,
+    nextPhase:authority.summary.next?.phase??null,
+    skippedComponentIds:request.scope.componentIds.filter((_,index)=>authority.summary.blocked?.some(item=>
+     item.state==='blocked_infrastructure'&&item.component_id===skillId(index))),
+    latestQualified:latestQualified(members.map(member=>({...member,
+     artifacts:member.artifacts.filter(asset=>asset.requestId===request.approvalId)}))),
     limit:authority.summary.call_limit,nextAction:authority.summary.next_action,stopReason:firstFailure?'first-failure':authority.summary.stop_reason}:null};
  }
 
@@ -397,6 +415,18 @@ export function createBatchWorkbenchComponentAssets(service,workbench,resume,pro
   return read(id,input);
  }
 
- return {dispatch,enqueue,claim,read,sync,review,image,delivery,executionEvidence,executionGrant,resolveReuse,
+ async function version(id,{listEntryId}={}){
+  const batch=await workbench.readRecord(id);
+  const requests=stored(batch).requests.filter(r=>r.scope.intent==='production'&&(!listEntryId||r.listEntryId===listEntryId));
+  const versions=[];
+  for(const request of requests){
+   const files=verified.get(request.scope.id)?.members.flatMap(member=>member.assets.map(asset=>asset.path))??[];
+   versions.push(await ledgerVersion(service,request.outputDirectory,[
+    request.scope.sourcePath,request.scope.listPath,listPath(request),...files]));
+  }
+  return {version:sha(JSON.stringify([batch.id,batch.updatedAt,versions]))};
+ }
+
+ return {dispatch,enqueue,claim,read,sync,version,review,image,delivery,executionEvidence,executionGrant,resolveReuse,activeAuthority,
   ...Object.fromEntries(['initialize',...Object.keys(skillArguments)].map(action=>[action,(id,input)=>workflows(id,input,action)]))};
 }

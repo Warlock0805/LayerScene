@@ -212,6 +212,7 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
    options:[['stop-on-first-failure','首次内容审核失败即停止'],['within-approved-retries','额度内按原 skill 处理失败']]});
   const perMember=make('p','member-limits','muted');
   details.append(perMember,element('p','选定成员完成、额度用完或连续 5 次基础设施异常时停止。前 4 次暂跳过异常组件，收到图片后重新计数。','muted'));
+  details.append(element('p','在原聊天发送制作指令时，授权每张源图由一名独立子代理持续制作已确认的全部成员，每次 alpha 调用另派全新执行者。仅传任务包路径、SHA-256、任务标识和必要操作。','muted'));
   const members=()=>choices.filter(row=>row.checkbox.checked).map(row=>row.id);
   const canReuse=ids=>ids.length>0&&ids.every(id=>reusableIds?.has(id));
   const approve=newButton('确认所选清单范围','approve',()=>{

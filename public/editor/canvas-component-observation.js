@@ -1,6 +1,7 @@
 import {bindSubscriptionAnalysisChoices} from './subscription-settings.js';
 import {componentInheritance,inheritedStatus,inheritedMaterial} from './component-inheritance.js';
 import {observedPlacement,sourceToCanvas,visualCanvasFit} from './page-state.js';
+import {createComponentProgress,projectedCanvasProgress} from './component-production-progress.js';
 
 const sourceKindLabels={original:'原图','selected-visual':'已选用视觉稿',candidate:'视觉候选',revision:'返修稿'};
 const textTypeLabels={fixed:'普通文字',variable:'动态值',uncertain:'用途待核对'};
@@ -81,11 +82,20 @@ function renderProduction(root,source,list,runs,reviews,assembly,resolve){
  for(const row of list?.rows??[]){
   const card=root.querySelector(`#canvas-observation-row-${row.id}`);
   if(!card)continue;
-  card.querySelector('.canvas-production-members')?.remove();
   const entries=runs.flatMap(run=>run.members.filter(member=>member.componentId===row.id).map(member=>({run,member})));
-  const production=document.createElement('section');production.className='canvas-production-members';
   const review=reviews.find(member=>member.id===row.id),box=list.observations.find(item=>item.componentId===row.id)?.referenceBBox;
   const inherited=list.inheritance?.items.find(item=>item.key===row.englishName);
+  const previous=card.querySelector('.canvas-production-members');
+  const stamp=JSON.stringify([entries.map(({run,member})=>[run.requestId,run.authorityError,member]),review,inherited,!!assembly,!!resolve]);
+  if(previous?.productionStamp===stamp){
+   for(const {run} of entries){
+    const budget=previous.querySelector('#canvas-budget-'+run.requestId+'-'+row.id);
+    if(budget)budget.textContent=productionBudget(run);
+   }
+   continue;
+  }
+  const production=document.createElement('section');production.className='canvas-production-members';
+  production.productionStamp=stamp;
   if(inherited){
    const note=document.createElement('p'),asset=inherited.asset;
    const failed=entries.length&&productionFailed(entries.at(-1).run,entries.at(-1).member);
@@ -134,7 +144,8 @@ function renderProduction(root,source,list,runs,reviews,assembly,resolve){
    const details=document.createElement('details'),summary=document.createElement('summary');
    summary.textContent='原制作记录';details.append(summary);
    const budget=document.createElement('p');
-   budget.textContent=`已预留 ${run.summary.reserved_calls} / ${run.summary.call_limit} · 已记录返回 ${run.summary.call_evidence.recorded_return_receipts}`;
+   budget.id='canvas-budget-'+run.requestId+'-'+row.id;
+   budget.textContent=productionBudget(run);
    const request=document.createElement('p'),copy=document.createElement('button');
    request.textContent='原请求 · '+run.requestId;
    copy.type='button';copy.textContent='复制原请求标识';
@@ -154,8 +165,17 @@ function renderProduction(root,source,list,runs,reviews,assembly,resolve){
     if(assembly&&eligible(run,member,artifact))production.append(assembly.card(handoff(run,artifact),row));
    }
   }
+  if(previous){
+   const opened=[...previous.querySelectorAll('details')].filter(d=>d.open).map(d=>d.querySelector('summary')?.textContent);
+   for(const d of production.querySelectorAll('details'))if(opened.includes(d.querySelector('summary')?.textContent))d.open=true;
+   previous.remove();
+  }
   card.append(production);
  }
+}
+
+function productionBudget(run){
+ return `已预留 ${run.summary.reserved_calls} / ${run.summary.call_limit} · 已记录返回 ${run.summary.call_evidence.recorded_return_receipts}`;
 }
 
 function revealObservationRow(rows,card){
@@ -288,8 +308,8 @@ function canvasListConfirmation(get,api,address){
   find('select-all').disabled=current.working||rows.length===list.rows.length;
   find('select-none').disabled=current.working||!rows.length;
   find('prepare-selected').disabled=current.working||!rows.length||!!list.inheritance?.items.some(needsRecognition);
-  find('making').hidden=!list.inheritance||!production;
-  if(list.inheritance&&production)find('making').textContent='已选 '+rows.length+' 项 · 本批最多新增生图 '+(limit.value||'待填写')+' 次。确认后可复制制作指令，确认本身不会生图。';
+  find('making').hidden=!production;
+  if(production)find('making').textContent='已选 '+rows.length+' 项 · 本批最多新增生图 '+(limit.value||'待填写')+' 次。确认后可复制制作指令，确认本身不会生图。发送指令即授权每张源图交给一名独立子代理持续制作，透明处理阶段每次另用全新执行者。';
   const match=reuseChoice.value===''?null:choices?.[Number(reuseChoice.value)];
   reuseField.hidden=!reuse;
   const versions=find('reuse-versions'),assets=find('reuse-assets');
@@ -383,7 +403,7 @@ function canvasListConfirmation(get,api,address){
      url.searchParams.delete('componentApproval');
      if(approval.intent==='production')url.searchParams.set('componentApproval',approval.id);
      const command=approval.intent==='reuse'?`@叠境 打开此界面的复用确认。工程画布 ${url.href} 批次 ${approval.batchId} 复用范围 ${approval.reuseId}`:
-      `@叠境 按工程画布 ${url.href} 已冻结的组件制作范围继续。`;
+      `@叠境 按工程画布 ${url.href} 已冻结的组件制作范围继续。我授权委派图片级子代理，每张源图由一名全新上下文的子代理持续处理全部已授权成员。先调用 layerscene_component_production 的 handoff，只传任务包路径、SHA-256、taskId 和必要操作。每次 alpha 调用另派全新上下文的执行者。沿用原确认、预算和停止条件，保留原调用，禁止重发未核实的请求。`;
      return copyText(row,command,button);
     };
     row.append(button);
@@ -672,6 +692,8 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  const close=get('canvas-observation-close'),copy=get('canvas-observation-copy'),refreshButton=get('canvas-production-refresh');
  const reuseButton=get('canvas-observation-reuse');
  const productionStatus=get('canvas-production-status'),observation=get('canvas-observation');
+ const showProgress=createComponentProgress(get('canvas-component-progress'),requestId=>
+  api('/api/canvas/component-production/usage?'+new URLSearchParams({requestId})));
  const restorePanel=get('canvas-component-restoration'),restoreStatus=get('canvas-restoration-status');
  const generate=get('canvas-restoration-generate'),original=get('canvas-restoration-original');
  const versions=get('canvas-restoration-versions'),issues=get('canvas-restoration-issues'),issueList=get('canvas-restoration-issues-list');
@@ -923,6 +945,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    ...(parent?{nodeId:parent.nodeId,imageVersionId:parent.versionId}:{})};
   if(key!==productionScope||(!key&&!restorePanel.hidden)){
    productionScope=key;productionRuns=[];reviewedMembers=[];restoration=null;productionReading=null;
+   showProgress([]);
    reviewReadAt=0;
    productionStatus.textContent=restoreStatus.textContent='';
    refreshButton.disabled=true;
@@ -938,10 +961,12 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   const read=Promise.allSettled([api('/api/canvas/component-production/state?'+params),
    readReview?api('/api/canvas/component-restoration/state?'+params):null]).then(([production,review])=>{
    if(key!==productionScope||turn!==session||root.hidden)return;
-   const runs=production.value?.runs??[],members=review.value?.members??reviewedMembers;
+   const runs=production.value?.runs??productionRuns,members=review.value?.members??reviewedMembers;
    confirmation.progress(list,runs,members);
    if(JSON.stringify(runs)!==JSON.stringify(productionRuns)||JSON.stringify(members)!==JSON.stringify(reviewedMembers)){
-    productionRuns=runs;reviewedMembers=members;renderProduction(observation,source,list,runs,members,activeAssembly,resolve);
+    productionRuns=runs;reviewedMembers=members;
+    showProgress(runs.toReversed().map(projectedCanvasProgress));
+    renderProduction(observation,source,list,runs,members,activeAssembly,resolve);
    }
    if(review.value&&JSON.stringify(restoration)!==JSON.stringify(review.value.restoration)){
     restoration=review.value?.restoration;renderRestoration(readOnly?null:list,input);
@@ -1215,6 +1240,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   reuseButton.hidden=true;reuseButton.onclick=null;onReviewScope();
   assembly?.setScope(null);
   productionScope=null;productionReading=null;productionRuns=[];reviewedMembers=[];restoration=null;
+  showProgress([]);
   confirmation.show(null,null);
  }
  function returnToCanvas(){

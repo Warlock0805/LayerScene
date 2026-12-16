@@ -1093,7 +1093,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   const label=incremental?'重新识别变化组件':'组件分析';
   button.disabled=busy;
   button.textContent=(busy?'正在识别…':result?'核对识别结果':label)+(incremental?'（'+(task?.changes??changes).length+' 项）':'');
-  feedback.textContent=busy?'已提交订阅分析，完成后可在这里核对结果。':result?'识别完成。请核对位置、大小和拆分信息，应用后保存为新修订。':
+  feedback.textContent=busy?'已提交订阅分析，完成后可在这里核对结果。':result?'识别完成。请核对位置、大小和拆分信息，应用后将变更保存为新修订。':
    task?'识别未完成。'+task.message+' 请重新识别。':'';
   button.onclick=()=>openAnalysis(result);
   async function openAnalysis(result){
@@ -1117,7 +1117,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    function describeSelection(){
     const names=selectedRows()?.map(labelFor).join('、');
     find('analysis-info').textContent=(incremental?names?'仅更新 '+names+'。其余组件保持原样。':'请勾选要重新识别的组件。':'识别整张图版的组件和文字。')+
-     (result?'应用后可撤销。':'将当前图版发送到 ChatGPT，使用订阅分析用量，生图 0 次。')+
+     (result?'变更可撤销。':'将当前图版发送到 ChatGPT，使用订阅分析用量，生图 0 次。')+
      (scope.excluded?.length?' 已排除 '+scope.excluded.map(row=>row.name??row.englishName).join('、')+'。':'');
    }
    describeSelection();

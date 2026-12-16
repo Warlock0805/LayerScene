@@ -208,7 +208,9 @@ export function createComponentInheritance(service,observations,production,resto
    if(omitted.has(key))continue;
    items.push({uid,key,name:'疑似新增组件 '+(items.length+1),box,targetBox:newMap.toSource(box),kind:'added',action:'review',suggestion:true});
   }
-  const data={canvas,source:refOf(source),target:refOf(target.source),fromRevision,listSha256:list.listSha256,
+  const emptyReason=!items.length&&omitted.size?'已排除删除过的组件，当前没有可继承的成员。请选择其他来源清单。':null;
+  if(commit&&emptyReason)throw error(emptyReason);
+  const data={...(emptyReason?{emptyReason}:{}),canvas,source:refOf(source),target:refOf(target.source),fromRevision,listSha256:list.listSha256,
    observationVersion:list.observationVersion,targetRevision:target.list?.id??null,targetObservationVersion:target.list?.observationVersion,
    layoutId:layoutChoice?.versionId,options,items,diff,revision};
   const digest=hash(data);

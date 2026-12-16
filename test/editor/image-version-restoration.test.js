@@ -921,6 +921,9 @@ test('增量识别与再次继承均沿用手动删除记录，保留历史清�
   fromRevision:f.revisionId,options:{auto:false},...data});
  const again=await preview();
  assert.ok(!again.items.some(row=>row.key==='sign-in-panel'));
+ await f.ok('/api/canvas/component-inheritance/apply',{...target,fromId:f.source.id,fromRevision:f.revisionId,
+  options:{auto:false},digest:again.digest,decisions:[]},409);
+ assert.equal((await read()).lists.at(-1).id,saved.lists.at(-1).id);
  const {referenceId}=await f.ok(f.projectPath+'/references',{pageId:f.pageId,name:'第三张.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
  const inherited=await preview({sourceVersionId:referenceId,fromId:target.sourceVersionId,fromRevision:saved.lists.at(-1).id,options:{auto:false,manual:false}});
  assert.ok(!inherited.items.some(row=>row.key==='sign-in-panel'));

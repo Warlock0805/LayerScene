@@ -1,3 +1,4 @@
+import {fillPrompt,fillSpec,fillIssue} from './progress-fill.js';
 import {componentAnalysisRules} from './component-analysis-rules.js';
 import {isDeepStrictEqual} from 'node:util';
 import {validObservedTextStyle} from './batch-workbench-list-review.js';
@@ -59,7 +60,7 @@ const prompt=`你是 UI 组件观察员。只分析输入图，不生成图片�
 组件观察字段 appearance、question、overlays 直接写入对应的 components 条目。
 只输出 JSON 对象 {"components":[{"id":"C01","name":"组件中文名","englishName":"kebab-case","description":"包含…，排除…","outputType":"透明PNG","referenceBBox":[0,0,20,20],"includes":"包含的可见元素","excludes":"排除的相邻内容","evidence":"本图定位依据","z":1,"artworkTexts":[{"content":"标题","referenceBBox":[1,1,19,19]}]}],"ordinaryTexts":[{"content":"文字","classification":"fixed","referenceBBox":[1,1,19,19],"purpose":"用途","evidence":"定位依据"}]}。
 共用底座、资源条底板、加号、红点和角标每种外观只建一项，referenceBBox 为第一个实例，repeatBoxes 列出其余所有实际可见实例的独立原图框。只在有红点的位置记录红点。图标和底座分层，底座在图标下。
-进度条、血条、经验条必须分开记录空槽与填充。填充 referenceBBox 记录实际亮起部分，fillBounds 记录满条内沿范围，描述和包含范围必须要求独立制作 100% 满条，保留两端造型，排除底槽和文字。显示比例由布局裁切。
+${fillPrompt}
 普通和动态文字均填写 z 和 style，按实际原图估计 fontFamily、fontSize、fontWeight、textAlign、color、stroke:{width,color} 和 shadow:{offsetX,offsetY,blur,color}。颜色用 #RRGGBB，尺寸为原图像素，没有描边或阴影用 null。
 组件名称和描述必须含中文，名称不超过 80 个字符，逐个拆分，不使用合集。每一项必须有非空名称、描述、包含、排除、依据，层序 z 为整数，越小越在底层。输出类型仅用“透明PNG”或“单图”。只将与造型不可拆的艺术字放入 artworkTexts，普通文字独立，动态文字分类 variable，不确定用 uncertain。无文字用空数组。英文名用小写英文数字和连字符，不能重复。`;
 
@@ -137,10 +138,12 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,exclud
    value.ordinaryTexts.some(o=>o.content===t.content&&isDeepStrictEqual(o.referenceBBox,t.referenceBBox))))
    return invalid(id+' 的艺术字位置或文字归属冲突');
   seen.add(id);keys.add(englishName);
+  const issue=fillIssue(item,rows,rows,!!changes||!!target);
+  if(issue)return invalid(id+' '+issue);
   const full=item.fillBounds||/进度填充|血量填充|血条填充|经验填充|(?:^|-)fill$/.test(name+' '+englishName);
-  const suffix=full&&!/100%|满条/.test(description)?'；按 100% 满条制作填充，保留两端，排除底槽与文字':'';
+  const suffix=item.fill?'；'+fillSpec(item):full&&!/100%|满条/.test(description)?'；按 100% 满条制作填充，保留两端，排除底槽与文字':'';
   components.push({id,name:name.trim(),englishName,description:description.trim()+suffix,outputType,referenceBBox,
-   ...placementDetails(item),...details,includes:includes+suffix,excludes,evidence,z,
+   ...placementDetails(item),...details,includes:includes+suffix,excludes:item.fill?excludes+'、底槽、外框、文字、标记及其他组件':excludes,evidence,z,
    artworkTexts:artworkTexts.map(({content,referenceBBox})=>({content,referenceBBox}))});
  }
  const owners=new Map(components.map(item=>[item.englishName,item.overlays??[]]));

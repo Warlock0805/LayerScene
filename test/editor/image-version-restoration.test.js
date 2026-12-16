@@ -55,7 +55,7 @@ async function resultFor(f,target){
  assert.fail('未收到识别结果');
 }
 
-async function fixture(t,remote,componentOptions){
+async function fixture(t,remote,componentOptions,observedPanel=panel){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-image-version-restoration-')));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentOptions,
   ...(remote?{subscriptionOptions:{...remote.options,privateDirectory:join(root,'private')}}:{}),
@@ -82,7 +82,7 @@ async function fixture(t,remote,componentOptions){
  const projectPath='/api/projects/'+projectId,route=projectPath+'/pages/'+pageId+'/image-version-canvas';
  const {nodes:[source]}=await ok(route);
  const prepared=await ok(observation+'/prepare',{projectId,pageId,sourceVersionId:source.id});
- const {revisionId}=await ok(observation+'/publish',{target:prepared.target,listPath,listSha256:sha(list),observations:[panel],ordinaryTexts:[
+ const {revisionId}=await ok(observation+'/publish',{target:prepared.target,listPath,listSha256:sha(list),observations:[observedPanel],ordinaryTexts:[
   {content:'每日签到',classification:'fixed',purpose:'标题',referenceBBox:[4,34,36,46],evidence:'核对标题位置',z:2,
    style:{fontFamily:'sans-serif',fontSize:12,color:'#a45124',textAlign:'center',fontWeight:700}}]});
  const url=new URL(origin);url.search=new URLSearchParams({projectId,pageId,view:'versions'});
@@ -1337,8 +1337,67 @@ test('安装插件聊天沿用已有观察也保留本次请求和规则依据',
  assert.deepEqual((await readAnalysis(f,target)).lists.at(-1),latest);
 });
 
-async function progressFixture(t,patch={}){
- const rows=[{...recognizedPanel,artworkTexts:[],englishName:'level-track',name:'经验槽',z:0,referenceBBox:[2,4,78,18]},
+test('单页共用实例预览和重开保留各自层序，移动一个实例不影响旧稿',async t=>{
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1},{z:3}]});
+ const base='/api/canvas/component-restoration';
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const artifact=await qualifyRestorationComponent({ok:f.ok,...target,directory:f.root});
+ const node={...target,nodeId:f.source.id,imageVersionId:f.source.versionId};
+ const {restoration}=await f.ok(base+'/state?'+new URLSearchParams(node));
+ const input={...node,versionId:restoration.versionId};
+ const preview=await f.ok(base+'/preview',input);
+ const geometry=layout=>layout.layers.map(l=>[l.type,l.x,l.width,l.effectiveVisible]);
+ assert.deepEqual(geometry(preview.layout),[['image',4,30,true],['text',4,32,true],['image',40,38,true]]);
+ assert.equal(preview.assets.length,1);
+ const {revision}=await f.ok(f.projectPath);
+ const {nodeId}=await f.ok(base+'/generate-node',{...input,revision});
+ const current=async()=>(await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ const child=await current(),old=await f.ok(child.preview.layoutUrl);
+ assert.deepEqual(geometry(old.layout),geometry(preview.layout));
+ const {layers}=old.layout;
+ assert.equal(layers[0].versionId,layers[2].versionId);
+ assert.notEqual(layers[0].id,layers[2].id);
+ const replacement=solidPng(36,30,195),id=randomUUID();
+ layers[2].x=35;
+ layers[2].versionId=id;
+ const {projectId,pageId}=f;
+ await f.ok(f.route+'/nodes/'+nodeId+'/versions/'+child.versionId+'/save',{operationId:randomUUID(),layers,
+  images:[{id,componentId:layers[2].componentId,png:replacement.toString('base64')}]});
+ const edited=await current(),latest=await f.ok(edited.preview.layoutUrl);
+ assert.deepEqual(latest.layout.layers.map(l=>l.x),[4,4,35]);
+ assert.deepEqual(geometry((await f.ok(child.preview.layoutUrl)).layout),geometry(preview.layout));
+ assert.equal(sha(await f.ok(artifact.imageUrl)),artifact.sha256);
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'新图.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const destination={projectId,pageId,sourceVersionId:referenceId};
+ const inherit='/api/canvas/component-inheritance',data={...destination,fromId:f.source.id,fromRevision:f.revisionId,layoutId:edited.versionId};
+ const plan=await f.ok(inherit+'/preview',data);
+ const {revisionId}=await f.ok(inherit+'/apply',{...data,digest:plan.digest,decisions:[{uid:plan.items[0].uid,action:'reuse'}]});
+ const inherited={...destination,componentRevision:revisionId};
+ const {restoration:next}=await f.ok(base+'/state?'+new URLSearchParams(inherited));
+ const after=await f.ok(base+'/preview',{...inherited,versionId:next.versionId});
+ assert.deepEqual(after.layout.layers.map(l=>l.x),[4,4,35]);
+ const [first,,extra]=after.layout.layers;
+ assert.notEqual(first.versionId,extra.versionId);
+ assert.equal(extra.restorationMember.instance,1);
+ assert.equal(after.assets.find(a=>a.versionId===extra.versionId).png,replacement.toString('base64'));
+});
+
+test('组件观察展示共用实例的全部原图框、设计尺寸和层序，只列一项制作成员',async t=>{
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1},{z:3}]});
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ const get=key=>page.$('#canvas-observation-'+key);
+ assert.equal(get('boxes').children.length,2);
+ assert.equal(get('rows').children.length,1);
+ const label=[...get('row-C01').children].find(item=>item.textContent.includes('实例 2'));
+ assert.match(label.textContent,/设计 · X 40.*38 × 30.*原图 · X 40.*层序 3/);
+ await get('boxes').children[1].onclick();
+ assert.equal(get('select-C01').getAttribute('aria-pressed'),'true');
+});
+
+async function progressFixture(t,patch={},track={}){
+ const rows=[{...recognizedPanel,artworkTexts:[],englishName:'level-track',name:'经验槽',z:0,referenceBBox:[2,4,78,18],...track},
   {...recognizedPanel,id:'C02',englishName:'level-fill',name:'经验填充',description:'包含红色高光，排除金框',includes:'红色高光',excludes:'金框',
    artworkTexts:[],referenceBBox:[5,6,75,16],z:1,fill:{track:'level-track',ends:'两端圆弧',texture:'渐变红色',basis:'金边内沿起止点完整可辨'},
    progress:{value:.3,direction:'right-to-left',visibleBBox:[54,6,75,16]},...patch}];
@@ -1388,7 +1447,16 @@ test('经验满条冻结完整观察及显示进度，缺少依据只阻止对�
 });
 
 test('满条还原预览、保存重开和设计尺寸导出使用完整主体，实际进度独立裁切',async t=>{
- const {f,scope,bar}=await progressFixture(t);
+ const instanceDetails=[
+  {owner:'level-track',ownerInstance:0,progress:{value:.3,direction:'right-to-left',visibleBBox:[54,6,75,16]}},
+  {owner:'level-track',ownerInstance:1,progress:{value:1,direction:'left-to-right',visibleBBox:[5,26,75,36]}},
+  {owner:'level-track',ownerInstance:2,progress:{value:0,direction:'left-to-right',visibleBBox:null}}];
+ const {f,scope,read}=await progressFixture(t,{progress:undefined,repeatBoxes:[[5,26,75,36],[5,46,75,56]],instanceDetails},
+  {repeatBoxes:[[2,24,78,38],[2,44,78,58]]});
+ await f.ok(observation+'/confirm',{...scope,intent:'production',componentIds:['C01','C02'],callLimit:2,attemptPolicy:'stop-on-first-failure'});
+ const {members}=(await read()).approvals.at(-1);
+ assert.equal(members.length,2);
+ assert.deepEqual(members[1].observation.instanceDetails,instanceDetails);
  const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:scope.componentRevision};
  const receipts=join(f.root,'projects',f.projectId,'reviewed-components',f.pageId,f.source.id,scope.componentRevision);
  await mkdir(receipts,{recursive:true});
@@ -1406,8 +1474,12 @@ test('满条还原预览、保存重开和设计尺寸导出使用完整主体�
  const input={...target,versionId:restoration.versionId};
  const preview=await f.ok(base+'/preview',input);
  const check=layers=>{
-  const layer=layers.find(l=>l.restorationMember?.id==='C02');
-  assert.deepEqual(layer.progress,bar.progress);
+  const fills=layers.filter(l=>l.restorationMember?.id==='C02');
+  assert.equal(fills.length,3);
+  assert.equal(new Set(fills.map(l=>l.versionId)).size,1);
+  assert.deepEqual(fills.map(l=>[l.y,l.clip.x,l.clip.width,l.progress.value]),[[6,49,21,.3],[26,0,70,1],[46,0,0,0]]);
+  const layer=fills[0];
+  assert.deepEqual(layer.progress,instanceDetails[0].progress);
   assert.deepEqual([layer.x,layer.y,layer.width,layer.height],[5,6,70,10]);
   assert.deepEqual(layer.clip,{x:49,y:0,width:21,height:10});
   return layer;

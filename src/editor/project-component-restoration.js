@@ -9,7 +9,7 @@ import {layersOnCanvas,observedPlacement,sourceToCanvas} from './canvas-assembly
 import {componentPng,pngSize,samplePng} from './png.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {applyProgress} from './progress-fill.js';
-import {appendInstances,componentPlacements,legacySegment,sourceTextStyle} from './restoration-details.js';
+import {appendInstances,componentPlacements,legacySegment,reviewedLocal,sourceTextStyle} from './restoration-details.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {isImageVersionNodeDeleted} from './page-state.js';
 import {writeLayeredImageVersionSnapshot} from './image-version-layered.js';
@@ -194,8 +194,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
      '原审核 PNG 可用，请先在此界面确认复用范围。':'等待必要组件通过原审核。')});
     continue;
    }
-   const qualified=local?local.review?.verdict==='adopt'&&local.review.pngSha256===local.sha256&&
-    local.review.artifactId===local.artifactId&&local.review.componentId===row.id&&local.review.listSha256===list.listSha256:
+   const qualified=local?reviewedLocal(local,row.id,list.listSha256):
     !!direct||['qualified','adopted'].includes(carried?.kind);
    selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question,qualified,sha256:asset.sha256,artifactId:local?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
   }

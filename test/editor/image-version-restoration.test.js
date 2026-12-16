@@ -2023,6 +2023,9 @@ test('旧亮段与核实后的原满条分别保存，重开可独立读取两�
  const parts={C01:solidPng(152,28,33),C02:solidPng(140,20,22)};
  const save=async reviewed=>{
   await legacyReceipt(f,scope,parts,reviewed);
+  const {items:[item],digest}=await f.ok(barsApi,scope);
+  assert.equal(item.status,reviewed?'reuse':'review');
+  if(reviewed)assert.match((await f.ok(barsApi,{...scope,digest,changes:[barFix]},409)).error,/已是满条/);
   const {restoration}=await planFor(f,scope);
   const revision=(await f.ok(f.projectPath)).revision;
   const {nodeId}=await f.ok(restorationApi+'generate-node',{...scope,nodeId:f.source.id,imageVersionId:f.source.versionId,

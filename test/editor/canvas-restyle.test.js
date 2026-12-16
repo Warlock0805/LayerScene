@@ -78,6 +78,174 @@ async function recordFormal(w,call,bytes){
  return {output,components};
 }
 
+async function singlePlugin(f){
+ const scope=join(f.materials,'test-plugin-scope.json');
+ await writeFile(scope,JSON.stringify({origin:f.origin,mode:'canvas'}));
+ return async args=>{
+  const script=fileURLToPath(new URL('../../plugins/layerscene/server.mjs',import.meta.url));
+  const {stdout}=await runFile(process.execPath,[script,'--canvas-config',scope,'--call',JSON.stringify({name:'layerscene_single_restyle',arguments:args})],{windowsHide:true});
+  return JSON.parse(stdout);
+ };
+}
+
+test('单页插件在空目录和个人同名规则冲突时都可核对随附的准备、审核及清单入口',async t=>{
+ const f=await fixture(t),plugin=await singlePlugin(f),prior=process.env.CODEX_HOME;
+ t.after(()=>{if(prior===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=prior;});
+ process.env.CODEX_HOME=join(f.materials,'home');
+ const empty=await plugin({action:'workflow'});
+ const conflict=join(process.env.CODEX_HOME,'skills','change-ui-style');
+ await mkdir(join(conflict,'scripts'),{recursive:true});
+ await writeFile(join(conflict,'SKILL.md'),'同名的个人规则');
+ await writeFile(join(conflict,'scripts','ui_style_job.py'),'raise RuntimeError("conflict")');
+ const {workflow,resources}=await plugin({action:'workflow'});
+ assert.deepEqual(workflow,empty.workflow);
+ assert.equal(workflow.name,'change-ui-style');
+ assert.match(workflow.fingerprint,/^[a-f0-9]{64}$/);
+ for(const name of ['SKILL.md','references/prompt-templates.md','references/workflow-state.md','references/output-contract.md','scripts/ui_style_job.py','scripts/verify_ui_output.py']){
+  assert.equal(hash(await readFile(resources[name])),workflow.files[name]);
+  assert.equal(resources[name].includes(conflict),false);
+ }
+ assert.deepEqual((await f.call('/api/projects')).value,[]);
+});
+
+test('单页参考沿原脚本核对预算和提示词，重复确认和未知调用只保留一次登记',async t=>{
+ const f=await fixture(t),w=await work(f),plugin=await singlePlugin(f);
+ const {workflow,resources}=await plugin({action:'workflow'});
+ const script=resources['scripts/ui_style_job.py'];
+ const command=(...args)=>runFile(process.env.LAYERSCENE_PYTHON||'python',['-B',script,...args],
+  {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+ const manifestPath=join(f.materials,'原清单.json'),sourceDir=join(f.materials,'源图');
+ await mkdir(sourceDir);
+ const sourcePath=join(sourceDir,'首页.png');
+ await writeFile(sourcePath,await readFile(w.source.path));
+ await command('init','--source-dir',sourceDir,'--manifest',manifestPath,'--style-ref',w.style.path,
+  '--prompt-dir',w.manifest.prompt_dir,'--output-dir',w.manifest.output_dir,'--candidate-dir',w.manifest.candidate_dir,
+  '--page-limit','2','--batch-limit','1','--budget-note','只做一页一次','--decision','delivery=image','--decision','target=keep',
+  '--decision','layout=in_place','--decision','language=original','--decision','style=彩色积木');
+ await command('configure',manifestPath,'--stem','首页','--kind','loading');
+ const start=await plugin({action:'start',manifestPath,stem:w.stem,sourcePath,styleReferencePath:w.style.path,
+  instructions:'本次仅首页按参考图重绘',workflowFingerprint:workflow.fingerprint});
+ assert.deepEqual(start.workflow,workflow);
+ assert.equal(start.budget.remaining,1);
+ assert.equal(start.prompt.text,await readFile(w.item.prompt.path,'utf8'));
+ assert.equal(start.outputPath,join(w.manifest.output_dir,'首页.png'));
+ const {requestId}=start;
+ const planPath=join(f.materials,'计划.json');
+ await writeFile(planPath,JSON.stringify({route:'first_redraw',method:'full_screen_generate',edit_object:sourcePath,
+  tool:'image_gen',scope:'仅当前页面',base_compatibility:'按确认的参考图重绘'}));
+ const action={action:'begin',requestId,planPath,confirmed:true};
+ assert.equal((await f.call('/api/canvas/restyle/begin',{requestId,planPath})).status,400);
+ await writeFile(w.item.prompt.path,'改变要求');
+ assert.equal((await f.call('/api/canvas/restyle/begin',{requestId,planPath,confirmed:true})).status,409);
+ await writeFile(w.item.prompt.path,start.prompt.text);
+ assert.deepEqual(JSON.parse(await readFile(manifestPath)).calls,[]);
+ const before=await readFile(manifestPath);
+ const first=await plugin(action),again=await plugin(action);
+ assert.equal(first.dispatch.maySubmit,true);
+ assert.equal(again.dispatch.maySubmit,false);
+ const synced=await plugin({action:'sync',requestId});
+ assert.deepEqual(synced.workflow,workflow);
+ assert.equal(synced.budget.remaining,0);
+ assert.equal(synced.calls.length,1);
+ assert.match(synced.reason,/核对/);
+ const submitted=await readFile(manifestPath);
+ await writeFile(manifestPath,before);
+ const stale=await f.call('/api/canvas/restyle/begin',{requestId,confirmed:true,planPath});
+ assert.equal(stale.status,409);
+ assert.deepEqual(await readFile(manifestPath),before);
+ await writeFile(manifestPath,submitted);
+ const raw=join(f.materials,'返回.png');
+ await writeFile(raw,solidPng(33,21,32));
+ await command('return-result',manifestPath,'--call-id',first.dispatch.callId,'--result',raw);
+ assert.equal((await plugin({action:'sync',requestId})).status,'returned');
+ assert.equal(JSON.parse(await readFile(manifestPath)).calls.length,1);
+});
+
+test('单页试做冻结一张源图，只允许一次确认，切页后按请求回接样图和试做依据',async t=>{
+ const f=await fixture(t),w=await work(f),plugin=await singlePlugin(f);
+ const {workflow}=await plugin({action:'workflow'});
+ const {value:{projectId,pageId}}=await f.call('/api/canvas/single-image',{filePath:w.source.path,operationId:randomUUID(),createProject:true});
+ const canvas=new URL(f.origin);
+ canvas.search=new URLSearchParams({projectId,pageId,canvas:randomUUID()});
+ const start={action:'start',canvasUrl:canvas.href,delivery:'page',stem:w.stem,sourcePath:w.source.path,
+  instructions:'仅这页探索积木风格',promptPath:w.item.prompt.path,workflowFingerprint:workflow.fingerprint,operationId:randomUUID()};
+ const request=await plugin(start),{requestId}=request;
+ assert.deepEqual(request.workflow,workflow);
+ assert.equal(request.budget.remaining,1);
+ assert.equal(request.styleReference,null);
+ assert.equal((await plugin(start)).requestId,requestId);
+ const begin={action:'begin',requestId,confirmed:true};
+ const first=await plugin(begin);
+ assert.equal(first.dispatch.maySubmit,true);
+ assert.equal((await plugin(begin)).dispatch.maySubmit,false);
+ const {value:other}=await f.call('/api/projects/'+projectId+'/pages',{operationId:randomUUID(),name:'另一个界面',width:80,height:40});
+ canvas.searchParams.set('pageId',other.pages.at(-1).id);
+ const sync=()=>plugin({action:'sync',requestId,canvasUrl:canvas.href});
+ assert.match((await sync()).reason,/核对/);
+ const resultPath=join(f.materials,'candidate','样图.png');
+ await writeFile(resultPath,solidPng(33,21,79));
+ const receipt={action:'return',requestId,callId:first.dispatch.callId,resultPath};
+ await plugin(receipt);
+ await plugin(receipt);
+ const result=await sync();
+ assert.equal(new URL(result.originalPageUrl).searchParams.get('pageId'),pageId);
+ assert.equal(result.budget.remaining,0);
+ assert.equal(result.candidates.length,1);
+ const [candidate]=result.candidates;
+ assert.equal(candidate.skillStatus,'returned');
+ assert.equal(candidate.pageId,pageId);
+ assert.equal((await f.call('/api/canvas/restyle/adopt',{projectId,pageId,candidateId:candidate.id,expectedSelectionId:null})).status,409);
+ const url=new URL(result.originalPageUrl);
+ url.searchParams.set('nodeId',candidate.id);
+ url.searchParams.set('view','versions');
+ const view=await openEditorPage({origin:url.href});t.after(()=>view.dispose());
+ await view.click('#image-version-read-legacy-request');
+ const details=view.$('#image-version-legacy-request').children.map(node=>node.textContent).join(' ');
+ assert.ok(details.includes(workflow.version),details);
+ assert.match(details,/剩余 0/);
+ assert.match(details,/仅这页探索积木风格/);
+ assert.match(details,/参考彩色积木风格/);
+});
+
+test('单页试做取消保留零消耗，已在途调用不能取消后重发，失败回执不改变工程采用',async t=>{
+ const f=await fixture(t),w=await work(f),plugin=await singlePlugin(f);
+ const start=()=>plugin({action:'start',stem:w.stem,sourcePath:w.source.path,instructions:'仅试做首页',
+  promptPath:w.item.prompt.path,operationId:randomUUID()});
+ const {requestId}=await start();
+ const cancelled=await plugin({action:'cancel',requestId});
+ assert.equal(cancelled.status,'cancelled');
+ assert.equal(cancelled.budget.used,0);
+ assert.equal((await f.call('/api/canvas/restyle/begin',{requestId,confirmed:true})).status,409);
+ const trial=await start();
+ const started=await plugin({action:'begin',requestId:trial.requestId,confirmed:true});
+ assert.equal((await f.call('/api/canvas/restyle/cancel',{requestId:trial.requestId})).status,409);
+ const failed=await plugin({action:'return',requestId:trial.requestId,callId:started.dispatch.callId,failure:'工具明确返回失败'});
+ assert.equal(failed.status,'failed');
+ assert.equal(failed.budget.remaining,0);
+ assert.equal(failed.reason,'工具明确返回失败');
+ assert.deepEqual((await f.call('/api/projects')).value,[]);
+ const reference=(await begin(f,w)).value;
+ assert.equal((await plugin({action:'cancel',requestId:reference.requestId})).status,'cancelled');
+ assert.equal((await plugin({action:'sync',requestId:reference.requestId})).budget.used,0);
+ assert.equal((await f.call('/api/canvas/restyle/begin',{requestId:reference.requestId,confirmed:true})).status,409);
+});
+
+test('单页参考重新核对时不采用被换过的提示词和新额度',async t=>{
+ const f=await fixture(t),w=await work(f);
+ w.manifest.budget={page_limit:1,batch_limit:1};
+ await w.save();
+ const {value:request}=await begin(f,w);
+ const sync=()=>f.call('/api/canvas/restyle/sync',{requestId:request.requestId});
+ w.manifest.budget.page_limit=3;
+ w.manifest.budget.batch_limit=3;
+ const bytes=solidPng(33,21,77);
+ w.item.prompt=await w.artifact(w.item.prompt.path,'与原请求不同的提示词');
+ await recordFormal(w,await recordCandidate(w,bytes),bytes);
+ const result=await sync();
+ assert.equal(result.status,409);
+ assert.match(result.value.error,/提示词/);
+});
+
 test('文件交付登记原图片、风格依据和原 skill，并保持当前工程界面',async t=>{
  const f=await fixture(t),w=await work(f);
  const before=(await f.call('/api/projects')).value;
@@ -433,9 +601,6 @@ test('迟到的历史稿需要完整晋级证据才可采用',async t=>{
 });
 
 async function historicalRestyleFixture(t,schemaVersion=4,promptText='# 原换风格提示词\n保留签到按钮的原位置，使用青色描边。\n'){
- const {access}=await import('node:fs/promises'),{homedir}=await import('node:os');
- const legacySkill=join(process.env.CODEX_HOME??join(homedir(),'.codex'),'skills','change-ui-style','scripts','ui_style_job.py');
- if(!await access(legacySkill).then(()=>true,()=>false)){t.skip('本机没有旧版换风格核验脚本');return;}
  const f=await fixture(t),w=await work(f);
  const prompt=await w.artifact(w.item.prompt.path,promptText);
  const output=await w.artifact(join(w.manifest.output_dir,w.stem+'.png'),solidPng(33,21,88));

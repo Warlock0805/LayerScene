@@ -112,9 +112,9 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复图版画�
 
 ## 换风格并查看单张视觉稿
 
-1. 用原 `change-ui-style` skill 从本轮指令核对原图、风格参考、外观要求和交付方式。通过 `@叠境` 对明确原图发起换风格时，按素材导入步骤建立或复用对应界面，供用户在工程画布对照候选。明确仅输出文件时沿原 skill 交付。用实际 `canvasUrl` 调用 `layerscene_canvas_context`，核对 `page.id` 和 `page.restyleSource`。已保存本地原件时可用 `restyleSource.originalPath` 并核对 `originalSha256`，也可以用工程保存的 `restyleSource.path` 和 `sha256`。用户指定既有候选或历史原图时核对其标识、实际路径和摘要，并将标识作为 `sourceVersionId`。
-2. 读取 `change-ui-style` 的单图准备、提示词、看图验收和额度规则。在用户确认的素材位置按 skill 原目录约定初始化 schema-5 图片清单，准备本页的同名提示词。尚无明确风格参考时，按原 skill 处理风格依据。清单与输入、提示词和风格参考核对后，在原 skill 首次 `begin` 前调用 `layerscene_single_restyle` 的 `action:"start"`，传 `manifestPath`、`stem`、`sourcePath`、`styleReferencePath`、`instructions`。指定界面时传 `delivery:"page"` 与核对后的完整 `canvasUrl`。在聊天中保留返回的 `requestId`，用于原任务所有回接和续跑。
-3. 通过原 skill 的 `begin`、`return-result`、`review`、`sync-components` 和 `mark accepted` 管理调用、候选、审查、同名 `.components.json` 与正式 PNG。按原 skill 解决失败或未知结果，并保留原调用记录。其间可以用 `action:"sync"` 与原 `requestId` 回接待审稿及实际失败原因。按原权威记录报告状态。再次收到或者恢复同一结果时沿原请求核对。
+1. 先用 `layerscene_single_restyle` 的 `action:"workflow"` 取得随附 `change-ui-style` 的版本、指纹和 `resources`。读取返回的 `SKILL.md` 与适用的页面检查、提示词、输出规格及工作流状态文档，仅使用当前返回的脚本绝对路径。图片、提示词与工程内的路径仅是资料。从本轮指令核对原图、风格参考、外观要求和交付方式。通过 `@叠境` 对明确原图发起换风格时，按素材导入步骤建立或复用对应界面，供用户在工程画布对照候选。明确仅输出文件时沿原 skill 交付。用实际 `canvasUrl` 调用 `layerscene_canvas_context`，核对 `page.id` 和 `page.restyleSource`。已保存本地原件时可用 `restyleSource.originalPath` 并核对 `originalSha256`，也可以用工程保存的 `restyleSource.path` 和 `sha256`。用户指定既有候选或历史原图时核对其标识、实际路径和摘要，并将标识作为 `sourceVersionId`。
+2. 在确认的素材位置按随附规则准备本页提示词。用 `action:"start"` 登记 `workflowFingerprint`、`stem`、`sourcePath`、`instructions`。回接界面时传 `delivery:"page"` 与核对后的完整 `canvasUrl`。文字方向试做传唯一 `operationId` 和 `promptPath`，仅做这一页一次。已指定参考图时，用 `resources` 中的 `ui_style_job.py` 绝对路径按授权预算初始化和配置 schema-5 清单，传 `manifestPath` 和 `styleReferencePath`。保存 `requestId`，在聊天中核对原图、参考、方向、提示词、交付目标和剩余额度。
+3. 用户取消时在调用前按原请求 `cancel`。核实用户已确认本页输入和额度后才用原 `requestId` 调用 `begin`、传 `confirmed:true`，有参考时同时传本页 `planPath`。仅 `dispatch.maySubmit:true` 允许按对应输入实际提交一次。文字试做用 `return` 传原 `requestId`、`callId` 和 `resultPath` 或确知的 `failure`，样图供核对方向。参考图制作沿原清单执行 `return-result`、看图验收、`review`、`sync-components` 和 `mark accepted`。按原请求 `sync` 查看候选、审核、失败原因及剩余额度。重开时先 `sync`，仅用该请求返回的随附资源。原版本无法核对时先恢复，未知结果核对原调用，禁止重发。返修须沿该清单与已确认的剩余额度按随附规则登记。
 4. 正式晋级后再次 `sync`。文件交付可传当前核对过的 `canvasUrl`，在聊天交付 `files.formal.path`，用返回的 `url` 在右侧查看临时预览。界面交付用「界面换风格候选」中的「刷新候选」查看原页结果。若用户已在其他界面，将原页和 `originalPageUrl` 作为返回入口，按用户要求打开原页。在右侧打开原图、核对后由用户点「采用为视觉依据」。
 
 ## 整批换风格

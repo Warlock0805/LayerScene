@@ -2,9 +2,10 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,realpath,readFile,rm,copyFile} from 'node:fs/promises';
+import {mkdtemp,realpath,readFile,rm,copyFile,cp,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {createWorkflowRuntime} from '../../src/editor/component-runtime.js';
 import {randomUUID} from 'node:crypto';
 import {openHandoffFixture,fixtureSpecs} from '../../test-support/component-handoff-fixture.js';
 
@@ -59,6 +60,13 @@ test('透明阶段仅交接一次，协调者以独立执行者的同一合成�
  const handoff={attemptId:alpha.attemptId,alphaSha256:alpha.packageSha256};
  await assert.rejects(act(actor,'alpha-take',{},handoff),/全新透明/);
  await assert.rejects(act(parent,'alpha-take',{},handoff),/独立线程/);
+ const {returnPath}=JSON.parse(await readFile(alpha.packagePath));
+ await rename(alpha.packagePath,alpha.packagePath+'.offline');
+ await copyFile(mock.result_json_path,returnPath);
+ await assert.rejects(act(actor,'accept',{phase:'alpha',component_id:'C01',attempt_id:alpha.attemptId,forwarded:true,
+  result_json_path:returnPath,expected_result_fingerprint:mock.expected_result_fingerprint,expected_image_sha256:mock.expected_image_sha256}),/独立透明执行者/);
+ await rename(returnPath,returnPath+'.unverified');
+ await rename(alpha.packagePath+'.offline',alpha.packagePath);
  const fresh=await act(randomUUID(),'alpha-take',{},handoff);
  assert.deepEqual(Object.keys(fresh.frozenInput).sort(),['prompt','reference_path','reference_sha256','tool_options']);
  await assert.rejects(act(randomUUID(),'alpha-take',{},handoff));
@@ -72,4 +80,97 @@ test('透明阶段仅交接一次，协调者以独立执行者的同一合成�
  assert(saved.visual_inputs.intermediate);assert(saved.visual_inputs.local);
  const result=await act(actor,'finish');assert.equal(result.reserved,3);assert.equal(result.receipts,3);
  assert.equal(result.qualified,0);
+});
+
+test('确认时固定随附规则，切换后原排队任务仍交给同一版本的图片协调者',async t=>{
+ const root=await realpath(await mkdtemp(join(tmpdir(),'ls-pinned-')));
+ const runtime=createWorkflowRuntime(),name='black-white-pair-ui-assets';
+ const previous=await runtime.requireWorkflowVersion(name+'-2026-12-16');
+ const installed=runtime.requireBundledWorkflow;
+ const first=await openHandoffFixture(root,{...runtime,requireBundledWorkflow:(id,expected)=>installed(id,expected??previous)});
+ t.after(async()=>{await first.close();await rm(root,{recursive:true,force:true,maxRetries:6});});
+ const input=await first.confirm('排队',1,73);
+ const {list}=await first.api('component-observation/prepare',input);
+ const {workflow}=list.approvals[0];
+ assert.equal(workflow?.version,previous.version);
+ assert.equal(workflow.fingerprint,previous.fingerprint);
+ assert.ok(workflow.files['SKILL.md']);
+ assert.equal(workflow.root,undefined);
+ await first.close();
+ const second=await openHandoffFixture(root);
+ try{
+  const handoff=await second.api('component-production/handoff',input);
+  const {taskId,packageSha256}=handoff;
+  const execute=action=>second.api('component-production/execute',{actor:randomUUID(),taskId,packageSha256,action});
+  await execute('assign');
+  const taken=await execute('take');
+  assert.equal(taken.workflow.skillFile,previous.skillFile);
+  assert.equal(taken.workflow.fingerprint,previous.fingerprint);
+  const next=await second.confirm('新任务',1,74);
+  const fresh=await second.api('component-observation/prepare',next);
+  assert.notEqual(fresh.list.approvals[0].workflow.fingerprint,workflow.fingerprint);
+ }finally{await second.close();}
+});
+
+test('调用中断后仅原指纹可恢复，缺失时保全额度与回执，重开并发刷新不重发未知调用',async t=>{
+ const root=await realpath(await mkdtemp(join(tmpdir(),'ls-interrupt-')));
+ const current=await createWorkflowRuntime().requireBundledWorkflow('black-white-pair-ui-assets');
+ const old={...current,root:join(root,'原工作流')};
+ const alternate=await createWorkflowRuntime().requireWorkflowVersion(current.name+'-2026-12-16');
+ await cp(current.root,old.root,{recursive:true});
+ const runtime=createWorkflowRuntime({releases:[old,alternate]});
+ let editor=await openHandoffFixture(root,runtime);
+ t.after(async()=>{await editor.close();await rm(root,{recursive:true,force:true,maxRetries:6});});
+ const queued=await editor.make('待执行',1,80);
+ const {taskId,packageSha256,input}=await editor.make('原调用',3,81);
+ const api=(path,body)=>editor.api('component-production/'+path,body);
+ const coordinator=randomUUID();
+ const execute=(action,params,actor=coordinator)=>api('execute',{taskId,packageSha256,actor,action,params});
+ await execute('assign',{},randomUUID());
+ const claim=await execute('take');
+ const {requestId}=await execute('initialize',fixtureSpecs(claim.scope));
+ const first=await execute('advance');
+ await execute('defer-infrastructure',{component_id:'C01',attempt_id:first.prepared.attempt_id,phase:'direct',kind:'service_error',observed_error:'503'});
+ const second=await execute('advance');
+ const {owner,run_id,fencing_token}=JSON.parse(await readFile(join(claim.outputDirectory,'.workflow.lock')));
+ await promisify(execFile)(process.env.LAYERSCENE_PYTHON??'python',
+  ['-X','utf8','-B',join(old.root,'scripts','workflow_ops.py'),'pause',claim.outputDirectory,
+   '--owner',owner,'--run-id',run_id,'--fencing-token',fencing_token],{windowsHide:true});
+ const before=await api('sync',{requestId});
+ assert.equal(before.paused,true);
+ assert.equal(before.summary.reserved_calls,2);
+ assert.equal(before.summary.consecutive_infrastructure_failures,1);
+ await editor.close();
+ await rename(old.root,old.root+'暂缺');
+ editor=await openHandoffFixture(root,{...runtime,requireBundledWorkflow:(id,expected)=>runtime.requireBundledWorkflow(id,expected??alternate)});
+ const frozen=await api('sync',{requestId});
+ assert.match(frozen.authorityError,/恢复.*版本/);
+ assert.deepEqual(frozen.summary,before.summary);
+ assert.equal(frozen.target.approvalId,input.componentApproval);
+ assert.equal(frozen.workflow.fingerprint,old.fingerprint);
+ const notice=await api('progress?requestId='+requestId);
+ assert.equal(notice.reserved,2);
+ assert.equal(notice.remaining,1);
+ assert.equal(notice.nextAction,'verify');
+ await assert.rejects(api('handoff',queued.input),/恢复.*版本/);
+ await assert.rejects(api('execute',{actor:randomUUID(),action:'assign',taskId:queued.taskId,packageSha256:queued.packageSha256}),/恢复.*版本/);
+ await assert.rejects(execute('advance'),/恢复.*版本/);
+ const other=await editor.confirm('另一图',1,83);
+ assert.notEqual(other.componentApproval,input.componentApproval);
+ await rename(old.root+'暂缺',old.root);
+ assert.equal((await api('handoff',queued.input)).packageSha256,queued.packageSha256);
+ const [a,b]=await Promise.all([api('sync',{requestId}),api('sync',{requestId})]);
+ assert.equal(a.authorityError,null);
+ assert.deepEqual(a,b);
+ assert.deepEqual(a.summary,before.summary);
+ assert.equal(a.members[1].stages.at(-1).attemptId,second.prepared.attempt_id);
+ assert.equal(a.paused,true);
+ assert.equal((await api('progress?requestId='+requestId)).nextAction,'paused');
+ await execute('resume');
+ assert.equal((await execute('advance')).boundary,'reconcile');
+ const progress=await api('progress?requestId='+requestId);
+ assert.equal(progress.reserved,2);
+ assert.equal(progress.remaining,1);
+ assert.equal(progress.consecutive,1);
+ assert.equal(progress.workflow.fingerprint,old.fingerprint);
 });

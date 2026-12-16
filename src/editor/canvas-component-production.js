@@ -2,9 +2,9 @@ import {pendingRecognition} from './canvas-recognition.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {link,lstat,mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
-import {canvasWorkflowVersion} from './component-runtime.js';
+import {productionWorkflow} from './component-production-workflow.js';
 import {latestQualified,regressed} from './component-auto-sync.js';
-import {dirname,join,relative} from 'node:path';
+import {basename,dirname,join,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual,promisify} from 'node:util';
 import {componentProductionListPath} from './canvas-component-observation.js';
@@ -60,7 +60,8 @@ function memberState(member,summary,paused){
 }
 
 export function createCanvasComponentProduction(service,observation,overrideDirectory){
- const workflowRoot=async()=>overrideDirectory??(await service.workflowRuntime.requireWorkflowVersion(canvasWorkflowVersion)).root;
+ // 安装选择仅指定工具内的已验证版本，脚本路径由随附清单解析。
+ const resolveWorkflow=request=>productionWorkflow(service,request,overrideDirectory&&basename(overrideDirectory));
  const base='/api/canvas/component-production';
  const directory=()=>productionDirectory(service);
  const operations=new Map();
@@ -84,12 +85,13 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    await rename(temp,join(directory(),name));
   }finally{await rm(temp,{force:true});}
  }
- async function readAuthority(outputDirectory,materialsRoot){
+ async function readAuthority(outputDirectory,materialsRoot,request){
+  const {workflow,root}=await resolveWorkflow(request);
   try{
    const python=await service.workflowRuntime.imagePython();
-   const {stdout}=await exec(python,['-B',adapter,await workflowRoot(),outputDirectory,...(materialsRoot?[materialsRoot]:[])],{timeout:35000,windowsHide:true,maxBuffer:8*1024*1024,
+   const {stdout}=await exec(python,['-B',adapter,root,outputDirectory,...(materialsRoot?[materialsRoot]:[])],{timeout:35000,windowsHide:true,maxBuffer:8*1024*1024,
     encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
-   return JSON.parse(stdout);
+   return {...JSON.parse(stdout),workflow};
   }catch(error){
    let detail;
    try{detail=JSON.parse(error.stdout).error;}catch{}
@@ -97,16 +99,17 @@ export function createCanvasComponentProduction(service,observation,overrideDire
   }
  }
  async function validateList(path,allowEmpty=false){
+  const {root}=await resolveWorkflow();
   try{
    const python=await service.workflowRuntime.imagePython();
-   await exec(python,['-B',join(await workflowRoot(),'scripts','workflow_guard.py'),'validate-list',path,...(allowEmpty?['--allow-empty']:[])],
+   await exec(python,['-B',join(root,'scripts','workflow_guard.py'),'validate-list',path,...(allowEmpty?['--allow-empty']:[])],
     {timeout:35000,windowsHide:true,encoding:'utf8',env:{...process.env,PYTHONIOENCODING:'utf-8'}});
   }catch(error){
    throw service.editError('原 skill 无法校验五列清单：'+(error.stderr?.trim()||'请核对原 skill 与 Python 运行环境。'),409);
   }
  }
  async function workbenchOperation(action,input){
-  const skillDirectory=await workflowRoot();
+  const skillDirectory=(await resolveWorkflow(input.scope)).root;
   const python=await service.workflowRuntime.imagePython();
   try{
    const {stdout}=await new Promise((resolve,reject)=>{
@@ -206,7 +209,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
   });
   return {summary,paused,members:projected,latestQualified:latestQualified(projected)};
  }
- async function start({target,outputDirectory},{checkConfirmation,allowLegacyListPath=false}={}){
+ async function start({target,outputDirectory},{checkConfirmation,allowLegacyListPath=false,batch}={}){
   if(!target||!validId(target.revisionId)||!Array.isArray(target.componentIds))
    throw service.editError('请沿用准备时冻结的图片版本、清单修订和成员。');
   const path=await sourceDirectory(service,outputDirectory);
@@ -230,7 +233,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    const prepared=await observation.prepare({...target,componentRevision:target.revisionId},target.filePath);
    const ready=await prepareFromObservation(prepared,target.componentIds,{legacy:allowLegacyListPath&&!target.authorityListPath,approvalId:target.approvalId});
    if(!isDeepStrictEqual(ready.target,target))throw unavailable('制作发起时的源图、清单或修订已变化，请核对后再继续。');
-   const authority=await readAuthority(path);
+   const authority=await readAuthority(path,undefined,ready.approval??batch);
    if(authority.summary.reserved_calls!==0)throw unavailable('该目录已有调用记录，请恢复原请求或从已有成果入口查看。');
    if(ready.approval){
     const {approval}=ready;
@@ -243,7 +246,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    const members=ready.members.map(({observation,...row})=>row);
    const production=projectAuthority(authority,target,members,requestId);
    await checkConfirmation?.(authority.confirmation);
-   const record={requestId,target,outputDirectory:path,contractPath:join(path,'two-stage-contract.json'),
+   const record={requestId,target,workflow:authority.workflow,outputDirectory:path,contractPath:join(path,'two-stage-contract.json'),
     contractSha256:authority.contractSha256,route:authority.route,confirmation:authority.confirmation,
     ...production,registeredAt:new Date().toISOString()};
    await service.candidateOperation(target.projectId,async()=>{
@@ -265,7 +268,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
     throw unavailable('原组件请求与工程或界面标识不一致。');
    let current;
    try{
-    const authority=await readAuthority(record.outputDirectory,record.materialsRoot);
+    const authority=await readAuthority(record.outputDirectory,record.materialsRoot,record);
     if(record.contractSha256!==authority.contractSha256||regressed(record,authority))
      throw unavailable('原契约或调用历史发生变化，请沿原工作目录核对。');
     if(record.summary.policy_sha256&&record.summary.policy_sha256!==authority.summary.policy_sha256||
@@ -303,7 +306,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
   const frozen={...target,revisionId:list.id,listPath:list.filePath,listSha256:list.listSha256,
    listVersion:authority.listVersion,componentIds:members.map(row=>row.id)};
   const requestId=sha(JSON.stringify(['historical',frozen.projectId,frozen.pageId,frozen.sourceVersionId,frozen.revisionId,outputDirectory,authority.contractSha256]));
-  const record={requestId,target:frozen,outputDirectory,materialsRoot,contractPath:join(outputDirectory,'two-stage-contract.json'),
+  const record={requestId,target:frozen,workflow:authority.workflow,outputDirectory,materialsRoot,contractPath:join(outputDirectory,'two-stage-contract.json'),
    contractSha256:authority.contractSha256,route:authority.route,confirmation:authority.confirmation,
    ...projectAuthority(authority,frozen,members,requestId),registeredAt:new Date().toISOString()};
   return exclusive(requestId,async()=>{
@@ -349,5 +352,5 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    requestId,artifactId,path:artifact.path,recordPath:artifact.recordPath,phase:artifact.phase,attemptId:artifact.attemptId,sha256:artifact.sha256}};
  }
  return {prepare,prepareFromObservation,start,sync,state,image,delivery,readAuthority,validateList,registerHistorical,workbenchOperation,
-  recordNames:records,readRecord};
+  binding:async()=>(await resolveWorkflow()).workflow,recordNames:records,readRecord};
 }

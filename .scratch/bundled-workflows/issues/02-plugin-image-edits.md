@@ -6,9 +6,11 @@
 
 **Status:** ready-for-agent
 
+**Resolution:** completed
+
 [工作流内置与组件识别统一规格](../spec.md) · 用户故事 6、13、14、15
 
-- [ ] 通过真实插件核对改图工具和组件观察参数。模拟版本号较高但缺工具或参数的安装，提交前能看到受影响操作和恢复方式，其他可用操作可继续。
+- [x] 通过真实插件核对改图工具和组件观察参数。模拟版本号较高但缺工具或参数的安装，提交前能看到受影响操作和恢复方式，其他可用操作可继续。
 - [x] 验证兼容的插件可读取已确认的图版、原图、设计画幅、范围及调用上限。缺少批准、目标不符或重复提交时不新增调用。
 - [x] 使用隔离工程和合成返回完成整图及多选区回写。整图遵循设计画幅比例，局部按原图坐标合成，保留原始返回及选区依据。
 - [x] 对宽、高各自偏差 1、2 像素和超出既有容差的样本验证处理结果。允许校正的合成件尺寸与原图一致，全部选区外逐像素一致，超限按原异常流程保全证据。
@@ -30,3 +32,7 @@ node --input-type=module -e "import {inspectCanvasPlugin} from './src/editor/plu
 node --test --test-concurrency=2 test/editor/image-version-edits.test.js test/editor/bundled-workflows.test.js test/editor/runtime-settings.test.js
 node --test --test-concurrency=1 --test-name-pattern='横屏设计尺寸|从分层节点发起改图|待审图先在原页查看|聊天组件观察工具' test/editor/image-version-layered.test.js test/editor/project-style-sample.test.js test/editor/codex-plugin.test.js
 ```
+
+### 2026-12-16 · 综合验收
+
+`e3f593dc` 在统一编辑器核对安装缓存 0.1.22。整图和选区入口均提示缺少 `layerscene_image_version_edit`，组件分析提示观察字段缺失、更新插件及重开聊天后重查。取消回到原节点，重查后工程摘要一致。兼容路径采用独立安装的 0.1.21 及合成 PNG。当前聊天工具仍受限。见[综合验收 A、B](../acceptance.md#实机证据)。

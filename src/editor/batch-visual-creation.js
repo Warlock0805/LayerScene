@@ -1,3 +1,4 @@
+import {restyleWorkflow,boundRestyleWorkflow} from './batch-restyle-skill.js';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { digest } from './reference-planning.js';
@@ -7,7 +8,7 @@ import { assertVisualCandidateReviewed, visualArtifact } from './visual-preserva
 import { saveTaskControl, taskControlFor, withWorkflowAdmission } from './workflow-task-control.js';
 import { requestArtifact } from './portable-project.js';
 import { frozenVisualStyleReferences } from './visual-drafts.js';
-import { approvedStyleBase, batchStylePage, batchStylePlanInstructions, readBatchStyleSkill, validateBatchStylePlan } from './batch-visual-style.js';
+import { approvedStyleBase, batchStylePage, batchStylePlanInstructions, validateBatchStylePlan } from './batch-visual-style.js';
 
 const copy=v=>structuredClone(v);
 const now=()=>new Date().toISOString();
@@ -21,7 +22,7 @@ const styleBasisFor=input=>digest({savedStyle:input.savedStyle?.digest??null,sty
  references:(input.referenceBindings??[]).filter(binding=>binding.purpose==='style').map(binding=>[binding.reference.sha256,binding.scope,binding.notes]),
  primary:(input.referenceResolutions??[]).filter(binding=>binding.purpose==='style')});
 const fields=new Set(['width','height','detailTarget','preservation','functions','visualRequirements','creationControls','referenceBindings','referenceResolutions','savedStyleId','expectedSavedStyleDigest','scope','maxCalls','stopCondition']);
-export function createBatchVisualCreation(service,visual,planning,canEndWaiting,styleSkillDirectory) {
+export function createBatchVisualCreation(service,visual,planning,canEndWaiting,batchStylePlanning) {
  const operations=new Map(),sessionDispatchQueues=new Set(),sessionRetries=new Set();
  // 仅本次服务内登记或明确恢复的队列可自动续派。独立重试只放行所选请求。
  const queueKey=(id,r)=>id+':'+r.id;
@@ -256,8 +257,12 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    await visual.saveInput(id,value);
    members.push({itemId,name:item.name,source:sourceFor(sourceBatch,item),effective:copy(effective),input:copy(visualPageState(service.current(id),item.pageId).input),requestId:randomUUID()});
   }
-  const r={id:randomUUID(),createdAt:now(),phase,workflowVersion:batchWorkflowVersion,autoRepair:true,repairPolicy:batchVisualRepairPolicy,...(canvasOperationId?{canvasOperationId}:{}),...(supersedesReviewId?{supersedesReviewId}:{}),plannedItemIds:copy(ids),...(plannedSources?{plannedSources}:{}),...(skippedMembers.length?{skippedMembers}:{}),settings:copy(settings),overrides:copy(overrides),...(representative?{representative:copy(representative)}:{}),totalMaxCalls:members.reduce((n,m)=>n+(m.effective?.maxCalls??0),0),members};r.digest=digest(r);
-  if(styleSkillDirectory&&members.some(member=>member.input?.structureReference&&!member.input.detailTarget))r.styleWorkflow=true;
+  const r={id:randomUUID(),createdAt:now(),phase,workflowVersion:batchWorkflowVersion,autoRepair:true,repairPolicy:batchVisualRepairPolicy,...(canvasOperationId?{canvasOperationId}:{}),...(supersedesReviewId?{supersedesReviewId}:{}),plannedItemIds:copy(ids),...(plannedSources?{plannedSources}:{}),...(skippedMembers.length?{skippedMembers}:{}),settings:copy(settings),overrides:copy(overrides),...(representative?{representative:copy(representative)}:{}),totalMaxCalls:members.reduce((n,m)=>n+(m.effective?.maxCalls??0),0),members};
+  if(batchStylePlanning&&members.some(member=>member.input?.structureReference&&!member.input.detailTarget)){
+   r.styleWorkflow=true;
+   r.workflow=(await restyleWorkflow(service)).workflow;
+  }
+  r.digest=digest(r);
   b.reviews.push(r);try{await save(id);}catch(e){b.reviews=b.reviews.filter(v=>v!==r);throw e;}return r;
  }
  async function review(id,input) {return locked(id,async()=>{
@@ -344,7 +349,10 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
  async function prepareStylePlan(id,input,{recover=false}={}){
   const review=reviewFor(id,input),project=service.current(id);
   if(review.cancelledAt||superseded(id,review)||!review.dispatchQueue||!review.styleWorkflow||!recover&&!stylePlanPending(review))fail('原批次已取消、已更改或计划已保存。',409);
-  const members=styleMembers(review),skillFiles=await readBatchStyleSkill(styleSkillDirectory),pages=[],checkedPaths=new Map();
+  const {workflow,resources}=await boundRestyleWorkflow(service,review.workflow);
+  const skillFiles=Object.entries(workflow.files).filter(([name])=>name.endsWith('.md'))
+   .map(([name,sha256])=>({name,path:resources[name],sha256}));
+  const members=styleMembers(review),pages=[],checkedPaths=new Map();
   async function checked(image){
    const {path,sha256,name}=image;
    let observed=checkedPaths.get(path);
@@ -383,7 +391,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    reusableBases.push({pageId:page.id,name:page.name,candidateId:candidate.id,path:artifact.path,sha256:candidate.sha256,
     ...(previous.batchStyle?.kind?{kind:previous.batchStyle.kind}:{}),width:previous.input.width,height:previous.input.height,styleBasis:styleBasisFor(previous.input),source});
   }
-  const scope={pages,reusableBases,skillFiles};
+  const scope={pages,reusableBases,workflow,skillFiles};
   return {...input,...scope,planDigest:digest(scope),maxCalls:0};
  }
  async function acceptStylePlan(record,event){return locked(record.context.projectId,async()=>{
@@ -394,12 +402,14 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
    fail('原批次已有不同的逐页计划。',409);
   }
   const actual=await prepareStylePlan(id,{kind:c.kind,projectId:id,batchId:c.batchId,reviewId:c.reviewId,pageId:c.pageId,inputDigest:c.inputDigest,imageRead:true},{recover:true});
-  const sameInputs=digest(actual.pages)===digest(c.pages)&&digest(actual.skillFiles)===digest(c.skillFiles);
+  const rules=files=>files.map(({name,sha256})=>[name,sha256]);
+  const sameInputs=digest(actual.pages)===digest(c.pages)&&digest(actual.workflow)===digest(c.workflow)&&
+   digest(rules(actual.skillFiles))===digest(rules(c.skillFiles));
   const reusedPages=new Set(event.result?.pages?.map?.(page=>page?.basePageId)??[]);
   if(r.cancelledAt||superseded(id,r)||!sameInputs||c.reusableBases.some(base=>reusedPages.has(base.pageId)&&!actual.reusableBases.some(other=>digest(other)===digest(base))))
    fail('原批次、原图、风格、底图或 Skill 已更改，请重新审阅批次。',409);
   const pages=validateBatchStylePlan(c,event.result),previous=r.stylePlan;
-  r.stylePlan={status:'ready',requestId:record.requestId,digest:c.planDigest,pages,reusableBases:c.reusableBases,skillDigest:digest(c.skillFiles)};
+  r.stylePlan={status:'ready',requestId:record.requestId,digest:c.planDigest,pages,reusableBases:c.reusableBases,skillDigest:digest(rules(c.skillFiles))};
   try{await save(id);}catch(error){r.stylePlan=previous;throw error;}
   return {status:'style-plan-ready',pages:pages.length};
  });}
@@ -453,6 +463,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
  }
  async function queueRecovery(id,input,drafts){return locked(id,async()=>{
   const {checks,continueQueue}=planRecovery(id,input,drafts),r=reviewFor(id,input),q=r.dispatchQueue;
+  if(r.styleWorkflow&&continueQueue)await boundRestyleWorkflow(service,r.workflow);
   const previousChecks=q.recoveryChecks;
   const previousError=q.error,previousPageChecks=q.checkPendingPages;
   const checkPages=continueQueue||checks.length>0;
@@ -488,6 +499,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   if(r.cancelledAt||superseded(id,r))fail('原批量任务已取消或更换，请核对当前总览。',409);
   if(!r.confirmedAt)fail('请先在总览确认本批次范围与预算。',409);
   if(r.dispatchQueue)return result(id,input.batchId,r);
+  if(r.styleWorkflow)await boundRestyleWorkflow(service,r.workflow);
   const pageIds=r.members.filter(m=>!m.priorRequestId&&(!input.readyPageIds||input.readyPageIds.includes(m.source.pageId))&&!hasRequest(id,m)).map(m=>m.source.pageId);
   if(pageIds.length){
    r.dispatchQueue={pageIds,...copy(owner),authorizedAt:now()};
@@ -634,6 +646,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   if(typeof input.paused!=='boolean'||!q||r.cancelledAt||superseded(id,r)||r.adoption)
    fail('当前批次无法调整派发状态，请刷新详情。',409);
   if(!!q.pausedAt===input.paused)return;
+  if(!input.paused&&r.styleWorkflow)await boundRestyleWorkflow(service,r.workflow);
   const {pausedAt,resumeTurnId}=q,revision=service.current(id).revision;
   if(input.paused)q.pausedAt=now();
   else{
@@ -652,6 +665,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   const r=reviewFor(id,input),q=r.dispatchQueue;
   if(input.confirmed!==true||r.cancelledAt||superseded(id,r)||!q?.interruption||q.error||q.pausedAt)
    fail('当前批次没有等待恢复的主聊天队列，请刷新详情。',409);
+  if(r.styleWorkflow)await boundRestyleWorkflow(service,r.workflow);
   if(q.resumeTurnId===q.interruption.turnId){sessionDispatchQueues.add(queueKey(id,r));return result(id,input.batchId,r);}
   q.resumeTurnId=q.interruption.turnId;
   try{await save(id);}catch(error){delete q.resumeTurnId;throw error;}
@@ -666,6 +680,7 @@ export function createBatchVisualCreation(service,visual,planning,canEndWaiting,
   if(retries.some(control=>control.requestId===input.requestId))return result(id,input.batchId,r);
   if(q.error||q.sendingId||currentRequestId(project,member)!==input.requestId||!memberState(id,member,r).canRetry)
    fail('未能确认本图可以重试，请核对原请求。',409);
+  if(r.styleWorkflow&&member.input.structureReference&&!member.input.detailTarget)await boundRestyleWorkflow(service,r.workflow);
   checkSource(id,member.source);
   await validate(project,member.source.pageId,input.requestId,q.binding);
   // 结束原等待与登记接续编号一起原子保存，队列只认接续编号。

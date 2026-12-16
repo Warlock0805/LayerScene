@@ -17,6 +17,7 @@ import { isVisualCandidateRemoved } from './page-state.js';
 import { archivedReviewRequestId } from './routed-request-store.js';
 import { scopedReferenceInput, checkScopedReference, isPrimaryScopedReference } from './scoped-references.js';
 import { freezeDetailTarget, detailTargetPrompt } from './detail-target.js';
+import {boundRestyleWorkflow} from './batch-restyle-skill.js';
 import { batchLayoutContentRule, batchStyleReferenceRule, freezeVisualPreservation, customVisualPreservation, assertVisualSource, assertVisualCandidateReviewed, visualReviewResult, visualArtifact, visualCandidateSourceConflict, canvasRevisionReview, canvasRestyleReview, canvasRestyleReviewResult, quickVisualUsesFrozenImage, matchesVisualSourcePage, visualDisplayRule, visualRegionalLayoutRule, visualSourcePageDigest } from './visual-preservation.js';
 import { visualDetailSourceConflict } from '../../public/editor/detail-target.js';
 import {hostImageCapacity,withHostImageAdmission} from './host-image-capacity.js';
@@ -579,11 +580,12 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    if(!(await hostImageCapacity(service,{excludeVisualId:attempt.id,excludePlanningRequestId:record.requestId})).available)fail('设计与组件制作共享的两个图片执行位置已占用，等待原调用结束或核对未知记录',409);
    if(automaticScopeChanged())return automaticStopped;
    if(c.batchStyle)try{
+    await boundRestyleWorkflow(service,c.batchStyle.workflow);
     assertFrozenBatchStyle(project,c);
     if(c.batchStyle.base&&digest(await image(c.projectId,c.batchStyle.base.id,{original:true}))!==c.batchStyle.base.sha256)
      fail('同族底图的原文件与逐页规格不一致。',409);
    }catch(error){
-    if(error.status!==409&&error.code!=='ENOENT')throw error;
+    if(error.status!==409&&error.status!==503&&error.code!=='ENOENT')throw error;
     return {status:'batch-style-basis-changed',requestStatus:'failed',dispatchGranted:false,
      message:error.code==='ENOENT'?'同族底图文件已缺失，本图尚未生图。':error.message};
    }
@@ -817,6 +819,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   const batchSpec=batchStyleScope?.spec;
   if(batchStyleScope&&(!batchSpec||!structureReference||batchSpec.sourceSha256!==structureReference.sha256||batchSpec.blockedReason))
    fail(batchSpec?.blockedReason??'本图需要完成整批逐页规划，并核对同一次原图。',409);
+  if(batchSpec)await boundRestyleWorkflow(service,batchStyleScope.review.workflow);
   const familyBase=batchSpec?.basePageId?approvedStyleBase(p,batchStyleScope.review,batchSpec):null;
   if(batchSpec?.basePageId&&!familyBase)fail('同族底图尚未通过独立审核。',409);
   const familyImage=familyBase?{id:familyBase.id,path:resolve(service.directory(p.id),familyBase.file),file:familyBase.file,sha256:familyBase.sha256,purpose:'family-base'}:null;
@@ -924,7 +927,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   const attemptId=randomUUID(),directory=resolve(service.directory(p.id),'visual-drafts',attemptId),parameters={prompt,...(imagesByPath.size?{referenced_image_paths:[...imagesByPath.keys()]}:{}),transparent_background:false};
   const frozen={kind:'visual-draft',...(canvasReview?{canvasReview}:{}),...(referenceBindings.length?{referenceBindings}:{}),...(i.savedStyle?{savedStyle:clone(i.savedStyle),styleReferences}:{}),...(creationSource?{creationSourceCandidate:{id:creationSource.id,file:creationSource.file,path:creationSourcePath,sha256:creationSource.sha256}}:{}),...(stylePage?{styleVersionId:stylePage.styleVersionId,styleDigest:stylePage.style.digest,styleReferences}:{}),...(structureReference?{...(stylePage?{styleCreationId:stylePage.id,styleCreationDigest:stylePage.digest}:{}),structureReference}:{}),projectId:p.id,pageId:page.id,interfaceId:p.conversationBindings.interfaces.find(v=>v.pageIds.includes(page.id))?.id,interfaceVersionId:attemptId,parentVersionId:i.detailTarget?.source.interfaceVersionId??parent?.id??creationSource?.id??visualPageState(p,page.id).selection?.candidateId??null,inputDigest:i.digest,input:clone(i),approvalId:approval.id,approval:clone(approval),attemptId,parameters,toolContract:clone(visualToolContract),parentCandidateId:parent?.id??null,parentCandidate:parent?{id:parent.id,file:parent.file,path:parentPath,sha256:parent.sha256}:null,revisionMessage:c.revisionMessage??null,revisionScope:c.revisionScope??null,storage:{directory,rawResultPath:join(directory,'raw-result.json'),candidatePngPath:join(directory,'original.png')}};
   const parameterBytes=Buffer.from(JSON.stringify(parameters),'utf8');
-  if(batchSpec)frozen.batchStyle={...clone(batchSpec),planDigest:batchStyleScope.review.stylePlan.digest,...(familyImage?{base:familyImage}:{})};
+  if(batchSpec)frozen.batchStyle={...clone(batchSpec),workflow:clone(batchStyleScope.review.workflow),planDigest:batchStyleScope.review.stylePlan.digest,...(familyImage?{base:familyImage}:{})};
   frozen.storage.parametersSha256=digest(parameterBytes);
   frozen.storage.returnProtocol=visualReturnProtocol;
   if(automatic)frozen.autoRepairOf=c.autoRepairOf;

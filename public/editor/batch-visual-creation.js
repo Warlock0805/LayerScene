@@ -503,6 +503,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   resumeInterrupted.disabled=busy;
   if(interrupted)openInterruptedChat.setAttribute('href',`codex://threads/${interrupted.threadId}`);
   if(r?.cancelledAt)next.textContent='批量任务已取消。已有成果保留，已获生图许可的返回将保留为候选。';
+  if(r?.workflow)next.textContent+=` 换风格工作流 ${r.workflow.version} · ${r.workflow.fingerprint.slice(0,12)}`;
   next.hidden=visibleStep==='settings'||!next.textContent;
  }
  function showStep(){

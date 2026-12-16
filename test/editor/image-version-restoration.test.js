@@ -1598,5 +1598,63 @@ test('旧条复核从组件观察进入、取消、手填并保存，制作确�
  assert.equal(el('canvas-observation-member-C02').checked,true);
  await page.click('#canvas-observation-changes');
  assert.equal(el('canvas-observation-limit').value,'1');
+ const revision=el('canvas-observation-revision');
+ revision.value=saved.id;await revision.onchange();
+ assert.match(el('canvas-observation-bars').textContent,/返回当前修订/);
+ await page.click('#canvas-observation-bars');
+ assert.equal(el('canvas-observation-bars').textContent,'复核旧进度条');
  assert.deepEqual((await read()).approvals,[]);
+});
+
+test('旧条复核遇到缺底槽、无填充、保存失败及并发调整时保留原修订',async t=>{
+ const {f,scope,saved,read}=await oldBars(t);
+ const {digest}=await f.ok(barsApi,scope);
+ const request={...scope,digest,changes:[barFix]};
+ const backup=saved.filePath.replace(/\.md$/,'.rev-1.md');
+ await writeFile(backup,'保留用户文件',{flag:'wx'});
+ await f.ok(barsApi,request,409);
+ assert.equal((await read()).id,saved.id);
+ await rename(backup,backup+'.saved');
+ await f.ok(barsApi,request);
+ const now=await read();
+ const next={...scope,componentRevision:now.id,listSha256:now.listSha256};
+ await f.ok(observation+'/save-position',{...next,componentId:'C01',referenceBBox:[1,4,78,18],evidence:'调整底槽位置'});
+ await f.ok(barsApi,next,409);
+ const other=await oldBars(t);
+ await other.f.ok(observation+'/save-position',{...other.scope,componentId:'C01',clearPosition:true});
+ const missing={...other.scope,observationVersion:1};
+ assert.match((await other.f.ok(barsApi,missing)).items[0].reason,/缺少匹配底槽/);
+ const plain=await fixture(t);
+ const page=await openEditorPage({origin:plain.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+plain.source.id);
+ await page.click('#image-version-component-observation');
+ await page.click('#canvas-observation-bars');
+ assert.match(page.$('#bar-status').textContent,/没有待复核/);
+ await page.click('#bar-cancel');
+ assert.equal(page.$('#bar-dialog').open,false);
+ assert.deepEqual((await plain.ok(barsApi,{projectId:plain.projectId,pageId:plain.pageId,sourceVersionId:plain.source.id,
+  sourceSha256:sha(plain.sourceBytes),listSha256:sha(list),componentRevision:plain.revisionId,observationVersion:0})).items,[]);
+});
+
+test('旧条复核继承清单仅分析勾选填充，保留待核对的底槽身份和原观察',async t=>{
+ const remote=analysisProvider(()=>({components:[{...recognizedPanel,...barFix,englishName:'level-fill',name:'经验填充',artworkTexts:[]}],ordinaryTexts:[]}));
+ const {f}=await oldBars(t,remote),inherit='/api/canvas/component-inheritance';
+ const selection=await enableAnalysis(f,remote),{projectId,pageId}=f;
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'目标.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const target={projectId,pageId,sourceVersionId:referenceId};
+ const data={...target,fromId:f.source.id,fromRevision:f.revisionId,options:{auto:false}};
+ const preview=await f.ok(inherit+'/preview',data);
+ await f.ok(inherit+'/apply',{...data,digest:preview.digest,decisions:preview.items.map(({uid})=>({uid,action:'review'}))});
+ const {recognitionScope:base,lists:[before]}=await readAnalysis(f,target);
+ const canvas={...base,changes:[{id:'C02',englishName:'level-fill'}],barReview:['C02']};
+ await f.ok(observation+'/recognize',{...target,...selection,operationId:randomUUID(),canvas},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'completed',task.message);
+ const {changes,...identity}=base;
+ const scope={...target,...identity},review=await f.ok(barsApi,scope);
+ await f.ok(barsApi,{...scope,digest:review.digest,changes:[barFix]});
+ const {list:updated}=await f.ok(observation+'/prepare',target);
+ assert.deepEqual(updated.inheritance.items[0],before.inheritance.items[0]);
+ assert.deepEqual(updated.observations[0].referenceBBox,before.observations[0].referenceBBox);
+ assert.deepEqual(updated.inheritance.barReview.keys,['level-fill']);
 });

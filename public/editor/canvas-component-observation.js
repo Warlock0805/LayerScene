@@ -316,6 +316,7 @@ export function renderComponentObservation(root,{source,list,componentId,convers
 
 export const canvasObservationParams=['componentSource','componentRevision','componentId','componentApproval','componentNode','componentNodeVersion'];
 
+const selectedChange=(list,item)=>item?.action==='generate'&&(!list.inheritance?.barReview||list.inheritance.barReview.keys.includes(item.key));
 const needsRecognition=item=>item.action==='generate'&&!item.recognitionId;
 function canvasListConfirmation(get,api,address){
  const find=suffix=>get('canvas-observation-'+suffix);
@@ -339,7 +340,7 @@ function canvasListConfirmation(get,api,address){
   find('select-count').textContent='已选 '+rows.length+' / '+list.rows.length;
   find('select-all').disabled=current.working||rows.length===list.rows.length;
   find('select-none').disabled=current.working||!rows.length;
-  find('prepare-selected').disabled=current.working||!rows.length||!!list.inheritance?.items.some(needsRecognition);
+  find('prepare-selected').disabled=current.working||!rows.length||!!list.inheritance?.items.some(i=>selectedChange(list,i)&&needsRecognition(i));
   find('making').hidden=!production;
   if(production)find('making').textContent='已选 '+rows.length+' 项 · 本批最多新增生图 '+(limit.value||'待填写')+' 次。确认后可复制制作指令，确认本身不会生图。发送指令即授权每张源图交给一名独立子代理持续制作，透明处理阶段每次另用全新执行者。';
   const match=reuseChoice.value===''?null:choices?.[Number(reuseChoice.value)];
@@ -404,7 +405,7 @@ function canvasListConfirmation(get,api,address){
   const params={...target,sourceVersionId:source.id,componentRevision:list.id};
   const id=new URLSearchParams(params).toString();
   if(current?.id!==id){
-   current={id,list,selected:new Set(list.rows.filter(row=>!list.inheritance||list.inheritance.items.some(item=>item.key===row.englishName&&item.action==='generate'&&(!list.inheritance.barReview||list.inheritance.barReview.keys.includes(item.key)))).map(row=>row.id)),
+   current={id,list,selected:new Set(list.rows.filter(row=>!list.inheritance||list.inheritance.items.some(item=>item.key===row.englishName&&selectedChange(list,item))).map(row=>row.id)),
     choices:null,working:false,completed:new Set(),failed:new Set()};
    intent.value='list-only';limit.value='1';stop.value='stop-on-first-failure';
   }
@@ -499,11 +500,11 @@ function canvasListConfirmation(get,api,address){
  function selectWork(mode){
   if(!current?.onSave||current.working)return;
   const {list,failed,completed}=current;
-  if(list.inheritance?.items.some(needsRecognition))return;
+  if(list.inheritance?.items.some(i=>selectedChange(list,i)&&needsRecognition(i)))return;
   if(mode!=='selected')setSelection(row=>{
    const item=list.inheritance.items.find(item=>item.key===row.englishName);
    if(mode==='retry')return failed.has(row.id);
-   return !completed.has(row.id)&&(item?.action==='generate'||mode==='pending'&&item?.action==='missing');
+   return !completed.has(row.id)&&(selectedChange(list,item)||mode==='pending'&&item?.action==='missing');
   });
   if(!current.selected.size)return;
   intent.value='production';limit.value=String(current.selected.size);refresh();
@@ -543,13 +544,13 @@ function canvasListConfirmation(get,api,address){
   const items=list.inheritance.items;
   const finished=new Set(list.rows.filter(row=>completed.has(row.id)).map(row=>row.englishName));
   const pending=items.filter(i=>!finished.has(i.key));
-  const needed=pending.filter(i=>i.action==='generate').length;
+  const needed=pending.filter(i=>selectedChange(list,i)).length;
   const missing=pending.filter(i=>i.action==='missing').length;
   const review=pending.filter(i=>i.action==='review').length;
   const reused=pending.filter(i=>['reuse','layout'].includes(i.action)).length;
   find('counts').textContent=['已继承清单 '+list.rows.length+' 项','复用图片 '+reused+' 张',needed+' 项新增或变化',
    missing&&missing+' 项缺图',review&&review+' 项待确认',completed.size&&'已制作 '+completed.size+' 项',failed.size&&'失败 '+failed.size+' 项'].filter(Boolean).join(' · ');
-  const locked=items.some(needsRecognition);
+  const locked=items.some(i=>selectedChange(list,i)&&needsRecognition(i));
   find('all-pending').hidden=!missing;
   find('all-pending').textContent=(needed?'制作变化和缺图组件':'制作缺图组件')+'（'+(needed+missing)+' 项）';
   find('all-pending').disabled=find('changes').disabled=find('retry').disabled=locked;
@@ -1238,7 +1239,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   const label=incremental?'重新识别变化组件':'组件分析';
   button.disabled=busy;
   button.textContent=(busy?'正在识别…':result?'核对识别结果':label)+(incremental?'（'+changes.length+' 项）':'');
-  feedback.textContent=busy?'已提交订阅分析，完成后可在这里核对结果。':result?'识别完成。请核对位置、大小和拆分信息，应用后保存为新修订。':
+  if(!source.recognition?.barReview)feedback.textContent=busy?'已提交订阅分析，完成后可在这里核对结果。':result?'识别完成。请核对位置、大小和拆分信息，应用后保存为新修订。':
    task?'识别未完成。'+task.message+' 请重新识别。':'';
   button.onclick=()=>openAnalysis(result);
   async function openAnalysis(result,chosen){

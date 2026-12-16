@@ -201,7 +201,7 @@ export function createComponentInheritance(service,observations,production,resto
    for(const layer of template.layers)if(attachments.has(layer.id))layer.inheritedKey=attachments.get(layer.id);
   }
   if(review){
-   const links=[];
+   const links=[],copies=[];
    for(const item of items){
     const prior=heritage(list,item.key);
     const link=prior?{...prior}:{uid:item.uid,key:item.key,sourceComponentId:item.id,kind:'unchanged',
@@ -213,7 +213,8 @@ export function createComponentInheritance(service,observations,production,resto
       if(createHash('sha256').update(bytes).digest('hex')!==item.asset.sha256)throw error('素材摘要不符');
       if(review.changes){
        const {sha256,versionId,componentId}=item.asset;
-       await storeLayeredAsset(service,projectId,bytes,versionId??stableId(item.uid,sha256),componentId??item.uid,sha256);
+       copies.push(async()=>storeLayeredAsset(service,projectId,await readers.get(item.uid)(),
+        versionId??stableId(item.uid,sha256),componentId??item.uid,sha256));
       }
       const {imageUrl,...asset}=item.asset;
       link.asset=asset;
@@ -235,7 +236,7 @@ export function createComponentInheritance(service,observations,production,resto
     inherited.layout={width:template.width,height:template.height,groups:template.groups,layers:template.layers,
      assets:snapshot.assets.map(({url,...meta})=>meta)};
    }
-   return {items,inherited,revision};
+   return {items,inherited,revision,copies};
   }
   const diff=options.auto?compareComponents({canvas,source,target:target.source,from:await pixels(projectId,pageId,source.id),
    to:await pixels(projectId,pageId,node.id),items,regions}):{areas:[],clusters:[],changed:null};
@@ -315,7 +316,7 @@ export function createComponentInheritance(service,observations,production,resto
   if(!candidates.length)return {items:[]};
   const {layouts}=await choices(input);
   const layout=layouts.find(l=>l.current&&l.revisionId===list.id&&l.parents.includes(source.id));
-  const {items:materials,inherited,revision}=await preview({projectId,pageId,sourceVersionId,fromId:source.id,
+  const {items:materials,inherited,revision,copies}=await preview({projectId,pageId,sourceVersionId,fromId:source.id,
    fromRevision:list.id,layoutId:layout?.versionId,options:{auto:false}},false,{changes});
   const items=candidates.map(item=>{
    const material=materials.find(m=>m.id===item.id);
@@ -331,6 +332,7 @@ export function createComponentInheritance(service,observations,production,resto
   if(input.digest!==digest)throw error('素材、布局或观察依据已变化，请重新核对。');
   const key=hash([digest,changes]);
   const next=applyBarChanges(list,items,changes,inherited,key,error);
+  for(const copy of copies)await copy();
   return observations.changeMembers({projectId,pageId,sourceVersionId,componentRevision:list.id,sourceSha256:source.sha256,
    listSha256:list.listSha256,observationVersion:list.observationVersion,operation:'review-bars'},production.validateList,
    {...next,projectRevision:revision});

@@ -29,9 +29,11 @@ export function initRuntimeSettings({root,api,getProjectId=()=>null,onBack=()=>{
     node.disabled=true;
     if(action==='validate')node.textContent='正在验证…';
     try{
-     await runtimeApi('/api/image-runtime/workflows',{name,action,sourceFingerprint,id:candidate?.id});
+     const target=action==='rollback'?item.previous:candidate;
+     await runtimeApi('/api/image-runtime/workflows',{name,action,sourceFingerprint,id:candidate?.id,version:target?.version,fingerprint:target?.fingerprint});
      if(own===session)await act(()=>runtimeApi('/api/image-runtime'));
     }catch(error){
+     if(own===session&&['activate','rollback'].includes(action))await act(()=>runtimeApi('/api/image-runtime'));
      if(own===session){status.textContent=error.message+'。请核对后重新检查。';node.disabled=false;node.textContent=label;}
     }
    });
@@ -39,6 +41,7 @@ export function initRuntimeSettings({root,api,getProjectId=()=>null,onBack=()=>{
    checks.append(node);
   };
   if(item.status==='changed'&&candidate?.status!=='checking')control('sync','从本机同步');
+  if(item.previous)control('rollback','切回 '+item.previous.version);
   if(!candidate)return;
   const state={pending:'待验证',cancelled:'已取消',checking:'正在验证',passed:'验证通过',failed:'验证失败'};
   const evidence=candidate.evidence;
@@ -50,6 +53,7 @@ export function initRuntimeSettings({root,api,getProjectId=()=>null,onBack=()=>{
   ]:[];
   checks.append(el('p',[state[candidate.status],candidate.version,'SHA-256 '+candidate.fingerprint,'候选变化 '+candidate.changes.join('、'),
     ...details,candidate.message].filter(Boolean).join(' · '),'workflow-candidate-'+name));
+  if(candidate.status==='passed')control('activate','启用');
   if(!['checking','cancelled'].includes(candidate.status))control('validate',candidate.status==='pending'?'验证候选':'重新验证');
   if(candidate.status!=='cancelled')control('cancel','取消候选');
  }
@@ -65,7 +69,7 @@ export function initRuntimeSettings({root,api,getProjectId=()=>null,onBack=()=>{
   }
   maintenance=[];
   if(result.development){
-   checks.append(el('h3','开发版工作流维护'),el('p','仅检查登记文件。同步创建独立候选，现行规则继续生效。'));
+   checks.append(el('h3','开发版工作流维护'),el('p','同步创建独立候选。启用或切回只影响后续新任务，已提交的任务沿用原版本。'));
    for(const item of result.development)renderDevelopment(item);
   }
   if(result.capabilities?.length){

@@ -137,6 +137,7 @@ test('文字区分未辨认与关闭效果，按设计尺寸标出需复核的�
  assert.deepEqual(render({...explicit,shadow:null}).restorationText.missingStyle,[]);
  const extreme=render({...explicit,stroke:{width:15,color:'#110000'},shadow:null});
  assert.deepEqual(extreme.restorationText.missingStyle,['stroke']);
+ assert.match(extreme.restorationText.scaleWarning,/设计画幅.*描边/);
  const source={width:60,height:40},rgba=Buffer.alloc(60*40*4);
  for(let i=0;i<60*40;i++)rgba.set(i%2?[235,219,8,255]:[10,6,2,255],4*i);
  const estimated=sourceTextStyle(text,source,rgba);

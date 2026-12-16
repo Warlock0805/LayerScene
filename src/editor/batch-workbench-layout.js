@@ -47,7 +47,10 @@ export function restorationTextLayer(projectId,text,index,conversion){
   fontSize:observed.fontSize*scale<1||observed.fontSize*scale>1000,
   stroke:observed.stroke?.width*scale>20,
   shadow:['offsetX','offsetY','blur'].some(key=>Math.abs(observed.shadow?.[key])*scale>100)};
- for(const [key,outside] of Object.entries(clipped))if(outside&&!missingStyle.includes(key))missingStyle.push(key);
+ const limited=Object.keys(clipped).filter(key=>clipped[key]);
+ for(const key of limited)if(!missingStyle.includes(key))missingStyle.push(key);
+ const labels={fontSize:'字号',stroke:'描边',shadow:'阴影'};
+ const scaleWarning=limited.length?'换算至设计画幅后，'+limited.map(key=>labels[key]).join('、')+'超出可编辑范围，已限制在允许范围内，请复核。':null;
  return {id:stableId(projectId,'text',index),name:content.replace(/\s+/g,' ').slice(0,120),type:'text',content,
   role:classification==='variable'?'value':'ordinary',purpose, ...placement,
   style:{fontFamily:observed.fontFamily??'sans-serif',fontSize,color:observed.color??'#ffffff',
@@ -55,7 +58,7 @@ export function restorationTextLayer(projectId,text,index,conversion){
    ...(observed.shadow?{shadow:{color:observed.shadow.color,...Object.fromEntries(['offsetX','offsetY','blur'].map(k=>
     [k,Math.max(-100,Math.min(100,observed.shadow[k]*conversion.scale))]))}}:{}),
    textAlign:observed.textAlign??'left',fontWeight:observed.fontWeight??400,lineHeight:1.2},
-  restorationText:{referenceBBox,evidence,classification,appearance:observed.appearance??null,missingStyle}};
+  restorationText:{referenceBBox,evidence,classification,appearance:observed.appearance??null,missingStyle,...(scaleWarning?{scaleWarning}:{})}};
 }
 
 export function createBatchWorkbenchLayout(service,workbench,resume,production){

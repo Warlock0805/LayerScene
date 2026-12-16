@@ -215,14 +215,16 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    for(const [index,item] of texts.entries()){
     const name=item.content||'待识别文字';
     if(!item.referenceBBox||!item.content)issues.push({textIndex:index,name,reason:'文字内容或位置待核对。'});
-    else if(item.classification==='uncertain'||!item.purpose||!item.evidence||
-     restorationTextLayer(target.projectId,item,index,sourceToCanvas(design,source)).restorationText.missingStyle.length)
-     issues.push({textIndex:index,name,reason:'请在可编辑文字层核对用途及样式。'});
+    else{
+     const {missingStyle,scaleWarning}=restorationTextLayer(target.projectId,item,index,sourceToCanvas(design,source)).restorationText;
+     if(item.classification==='uncertain'||!item.purpose||!item.evidence||missingStyle.length)
+      issues.push({textIndex:index,name,reason:scaleWarning??'请在可编辑文字层核对用途及样式。'});
+    }
    }
   }else{
    for(const layer of saved.version.layout.layers){
     if(layer.restorationText&&(layer.restorationText.classification==='uncertain'||layer.restorationText.missingStyle?.length))
-     issues.push({name:layer.name,reason:'请在可编辑文字层核对用途及样式。'});
+     issues.push({name:layer.name,reason:layer.restorationText.scaleWarning??'请在可编辑文字层核对用途及样式。'});
    }
   }
   const sameBytes=new Set(selected.map(item=>item.sha256)).size<selected.length;

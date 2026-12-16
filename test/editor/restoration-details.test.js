@@ -55,7 +55,7 @@ test('识别保存满条范围、共用位置和文字效果，拒绝越界、�
  assert.equal(validateCanvasAnalysis({components:items,ordinaryTexts},source),null);
 });
 
-test('历史进度填充由内槽确定满宽，角标只复用源图实际出现的位置',()=>{
+test('历史进度填充保留原亮段，角标只复用源图实际出现的位置',()=>{
  const source={width:200,height:80},rgba=Buffer.alloc(200*80*4,25);
  for(const x of [10,110])for(let i=0;i<20;i++)for(let j=0;j<20;j++)
   rgba.set(i>6&&i<13?[240,240,240,255]:[220,0,0,255],4*((10+j)*200+x+i));
@@ -64,7 +64,7 @@ test('历史进度填充由内槽确定满宽，角标只复用源图实际出�
  const placements=componentPlacements(selected,source,rgba);
  assert.equal(placements.get('0').boxes.length,1);
  assert.equal(placements.get('0').boxes[0][0],110);
- assert.deepEqual(placements.get('2').full,[8,42,192,58]);
+ assert.equal(placements.get('2').full,undefined);
  const manual={content:'文本',referenceBBox:[10,10,30,30],style:{color:'#112233',stroke:null,shadow:null}};
  const inferred=sourceTextStyle(manual,source,rgba);
  assert.equal(inferred.style.color,'#112233');

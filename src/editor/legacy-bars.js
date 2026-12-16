@@ -49,8 +49,12 @@ export function applyBarChanges(list,items,changes,inheritance,key,error){
   delete link.asset;
   // 旧稿按可见段或历史推算框摆放。只用旧框分离人工偏移，满条位置始终来自本次实测。
   if(link.layerId){
-   const old=list.rows.map(row=>({row,...position(list,row)})).filter(o=>o.referenceBBox);
-   link.previousBarBox=fillBounds??fullBar({row:list.rows[rowIndex],...previous},old)??previous.referenceBBox;
+   const layer=inheritance.layout?.layers.find(l=>l.id===link.layerId);
+   link.previousBarBox=previous.referenceBBox;
+   if(layer?.clip){
+    const old=list.rows.map(row=>({row,...position(list,row)})).filter(o=>o.referenceBBox);
+    link.previousBarBox=fillBounds??fullBar({row:list.rows[rowIndex],...previous},old)??previous.referenceBBox;
+   }
   }
   Object.assign(link,{referenceAsset:asset,referenceBBox:b,kind:'appearance',action:'generate',recognitionId:key,manual:true});
   keys.push(item.key);

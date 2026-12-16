@@ -42,7 +42,7 @@ export function fillIssue(item,rows,observations,partial=false){
 }
 
 export function fillReviewPosition({componentId,referenceBBox,evidence,fill,progress,repeatBoxes,instanceDetails,question,z,fillBounds}){
- return {componentId,referenceBBox,evidence,...(fill?{fill,progress,question}:{}),...(fillBounds?{fillBounds}:{}),
+ return {componentId,referenceBBox,evidence,...(fill?{fill,progress,question}:{}),...(fillBounds?{fillBounds,question}:{}),
   ...(repeatBoxes!==undefined?{repeatBoxes}:{}),...(instanceDetails!==undefined?{instanceDetails}:{}),...(z!==undefined?{z}:{})};
 }
 

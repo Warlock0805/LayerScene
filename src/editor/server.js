@@ -42,6 +42,7 @@ import {pendingComponentResult} from './pending-component-result.js';
 import {createComponentBatchScheduling} from './component-batch-scheduling.js';
 import {createDirectionReplacement} from './direction-replacement.js';
 import {hostImageCapacity,imageOccupancy,releaseImageOccupancy} from './host-image-capacity.js';
+import { inspectCanvasPlugin } from './plugin-compatibility.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
 import { createSceneRedesign } from './scene-redesign.js';
@@ -89,6 +90,7 @@ import {createBatchWorkbenchAdaptation} from './batch-workbench-adaptation.js';
 import {createBatchWorkbenchProgramDelivery} from './batch-workbench-program-delivery.js';
 import {reviewLayerLayout} from './layer-layout-review.js';
 import {createCanvasBatchExports} from './canvas-batch-export.js';
+import {restyleWorkflow} from './batch-restyle-skill.js';
 import {createCanvasRestyles} from './canvas-restyle.js';
 import {createBatchWorkbenchStyle} from './batch-workbench-style.js';
 import {createBatchWorkbenchRestyle} from './batch-workbench-restyle.js';
@@ -196,7 +198,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
   const planning=createReferencePlanning(service);
   const continuous=createContinuousCreation(service,planning);
   const pageCloseout=createPageCloseout(service,{assertExpectedBinding:(...args)=>checkExpectedBinding(...args)});
-  const componentRuntime=componentOptions.runtime??createWorkflowRuntime({runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
+  const componentRuntime=componentOptions.runtime??createWorkflowRuntime({inspectCanvasPlugin,runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
   service.workflowRuntime=componentRuntime;
   async function runtimeReport(report,projectId){
     if(!report.capabilities)return report;
@@ -1598,6 +1600,7 @@ export function createEditorServer({ root, service = new ProjectService(root), c
       }
       if(url.pathname==='/api/client-connection'&&req.method==='GET')return send(200,await clientConnection.check());
       if(url.pathname==='/api/client-connection/program'&&req.method==='POST')return send(200,await clientConnection.select(body.executable));
+      if(url.pathname==='/api/canvas/plugin-compatibility'&&req.method==='GET')return send(200,await inspectCanvasPlugin());
       if(url.pathname==='/api/image-runtime'&&req.method==='GET')return send(200,await runtimeReport(await componentRuntime.settingsStatus(),url.searchParams.get('projectId')));
       if(url.pathname==='/api/image-runtime/prepare'&&req.method==='POST'){try{return send(200,await runtimeReport(await componentRuntime.prepareSettings(),url.searchParams.get('projectId')));}catch(error){throw new ProjectError(error.message,error.status??503);}}
       if(url.pathname==='/api/image-runtime/python'&&req.method==='POST'){try{return send(200,await runtimeReport(await componentRuntime.selectPython(body.executable),url.searchParams.get('projectId')));}catch(error){throw new ProjectError(error.message,error.status??503);}}
@@ -1924,6 +1927,10 @@ export function createEditorServer({ root, service = new ProjectService(root), c
         const {bytes,mime}=await batchWorkbenchStyle.inputReference(workbenchStyleInput[1],workbenchStyleInput[2]);
         return send(200,bytes,mime);
       }
+      if(url.pathname==='/api/canvas/restyle/workflow'&&req.method==='POST')return send(200,await restyleWorkflow(service));
+      if(url.pathname==='/api/canvas/restyle/begin'&&req.method==='POST')return send(200,await canvasRestyles.begin(body));
+      if(url.pathname==='/api/canvas/restyle/return'&&req.method==='POST')return send(200,await canvasRestyles.returned(body));
+      if(url.pathname==='/api/canvas/restyle/cancel'&&req.method==='POST')return send(200,await canvasRestyles.cancel(body));
       if(url.pathname==='/api/canvas/restyle/start'&&req.method==='POST')return send(200,await canvasRestyles.start(body));
       if(url.pathname==='/api/canvas/restyle/sync'&&req.method==='POST')return send(200,await canvasRestyles.sync(body));
       if(url.pathname==='/api/canvas/restyle/adopt'&&req.method==='POST')return send(200,await canvasRestyles.adopt(body));

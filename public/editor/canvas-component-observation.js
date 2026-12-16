@@ -1100,6 +1100,10 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
     (result?'应用后可撤销。':'将当前图版发送到 ChatGPT，使用订阅分析用量，生图 0 次。');
    preview.replaceChildren();
    analyze.hidden=incremental||!!result;
+   const plugin=find('analysis-plugin');
+   plugin.hidden=analyze.hidden;
+   analyze.disabled=!analyze.hidden;
+   plugin.textContent='正在核对聊天组件观察工具…';
    find('analysis-settings').hidden=!!result;
    const layer=find('analysis-layer'),exclude=find('analysis-exclude');
    find('analysis-range').hidden=!!result||incremental;
@@ -1195,7 +1199,14 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
     finally{if(active())checkButton.disabled=false;}
    }
    checkButton.onclick=()=>readSubscription(true);
-   await readSubscription(false);
+   async function checkObservation(){
+    if(plugin.hidden)return;
+    const status=await api('/api/canvas/plugin-compatibility').catch(()=>null);
+    if(!active())return;
+    plugin.textContent=status?.observation.message??'聊天组件观察工具待核对，请从「更多」重查叠境插件。';
+    analyze.disabled=false;
+   }
+   await Promise.all([readSubscription(false),checkObservation()]);
   };
  }
  function renderReview(){
@@ -1236,7 +1247,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    cancelAnalysis();
    copyStatus.textContent='请将指令提交到聊天，收到清单后可在这里核对。';
    setAddress({componentSource:source.id,componentRevision:list?.id,componentId:query().get('componentId')});
-   return copyText(copyStatus,`@叠境 识别此图版的组件，并将清单登记到本工程页。工程画布 ${address.href}`,analyze);
+   return copyText(copyStatus,`@叠境 识别此图版的组件，并将清单登记到本工程页。先核对当前聊天实际提供的 layerscene_component_observation 及 repeatBoxes、fillBounds、style.stroke 和 style.shadow，缺少所需字段时保留观察依据并提示更新插件。工程画布 ${address.href}`,analyze);
   };
   if(!source)status.textContent=sources.length?'请选择用于组件分析的图片版本。':'当前界面暂无可观察图片。';
   else if(source.removed)status.textContent=list?`图版已删除 · 只读查看历史清单第 ${list.version} 版和制作记录`:'图版已删除 · 当前没有登记的组件清单';

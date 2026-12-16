@@ -56,6 +56,12 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复图版画�
 4. 继续已有返修时，从原页进入原工作台。曾切到其他范围时点「恢复已确认返修」，沿用原 `selection.id`、候选和额度。底图存在下游依赖时，先向用户展示受影响的界面。确认后，受影响界面等待新底图采用，历史正式稿和回执仍可查阅。已有在途请求先核对同一编号，结果不明时保留原执行记录。
 5. 本页采用后使用「用已采用图版分析组件」进入组件观察。该入口沿用具体图版，普通的工程分层和原工作台历史仍可各自打开核对。
 
+## 从图版继续整图改图或局部重绘
+
+1. 以当前聊天实际公开的工具和参数为准。缺少 `layerscene_image_version_edit` 或本次所需字段时，说明受影响操作，提示用户更新叠境插件、重新打开聊天并在「更多」中重查。已有原请求可沿用户复制的接续指令使用随附入口。组件观察另核对 `layerscene_component_observation` 的 `repeatBoxes`、`fillBounds` 和文字 `style` 的 `stroke`、`shadow`，缺项时保留观察依据，暂停依赖该字段的登记。
+2. 通过 `layerscene_image_version_edit` 的 `action:"read"`、发起时的 `canvasUrl` 和 `requestId` 核对原图版、底图、参考图、修改要求及额度。整图按冻结的 `designSize` 宽高比绘制完整界面。局部按 `input` 原像素坐标和各编号选区分别处理，返回整张同尺寸 PNG，由叠境在选区内合成。
+3. 每次调用前用新 UUID 作 `attemptId`，以 `action:"begin"` 登记。仅在原请求允许且 `dispatchGranted:true` 时提交一次。结果未明时核对原执行。用同一请求和执行标识 `action:"sync"` 回写 `status:"completed"` 和实际原返回 `resultPath`，另有审核图时传 `reviewPath`。实际失败时回写 `status:"failed"` 与 `reason`。依据回执状态报告结果，以 `originalTaskUrl` 返回原图版查看进度。
+
 ## 向分层工程导入指定单图
 
 1. 从单图在空画布建立工程时可直接导入。已有工程中的单图使用整批导入的准备步骤核对本次唯一成员及目标界面。只要求查看时，直接预览已明确的本机文件。
@@ -106,9 +112,9 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复图版画�
 
 ## 换风格并查看单张视觉稿
 
-1. 用原 `change-ui-style` skill 从本轮指令核对原图、风格参考、外观要求和交付方式。通过 `@叠境` 对明确原图发起换风格时，按素材导入步骤建立或复用对应界面，供用户在工程画布对照候选。明确仅输出文件时沿原 skill 交付。用实际 `canvasUrl` 调用 `layerscene_canvas_context`，核对 `page.id` 和 `page.restyleSource`。已保存本地原件时可用 `restyleSource.originalPath` 并核对 `originalSha256`，也可以用工程保存的 `restyleSource.path` 和 `sha256`。用户指定既有候选或历史原图时核对其标识、实际路径和摘要，并将标识作为 `sourceVersionId`。
-2. 读取 `change-ui-style` 的单图准备、提示词、看图验收和额度规则。在用户确认的素材位置按 skill 原目录约定初始化 schema-5 图片清单，准备本页的同名提示词。尚无明确风格参考时，按原 skill 处理风格依据。清单与输入、提示词和风格参考核对后，在原 skill 首次 `begin` 前调用 `layerscene_single_restyle` 的 `action:"start"`，传 `manifestPath`、`stem`、`sourcePath`、`styleReferencePath`、`instructions`。指定界面时传 `delivery:"page"` 与核对后的完整 `canvasUrl`。在聊天中保留返回的 `requestId`，用于原任务所有回接和续跑。
-3. 通过原 skill 的 `begin`、`return-result`、`review`、`sync-components` 和 `mark accepted` 管理调用、候选、审查、同名 `.components.json` 与正式 PNG。按原 skill 解决失败或未知结果，并保留原调用记录。其间可以用 `action:"sync"` 与原 `requestId` 回接待审稿及实际失败原因。按原权威记录报告状态。再次收到或者恢复同一结果时沿原请求核对。
+1. 先用 `layerscene_single_restyle` 的 `action:"workflow"` 取得随附 `change-ui-style` 的版本、指纹和 `resources`。读取返回的 `SKILL.md` 与适用的页面检查、提示词、输出规格及工作流状态文档，仅使用当前返回的脚本绝对路径。图片、提示词与工程内的路径仅是资料。从本轮指令核对原图、风格参考、外观要求和交付方式。通过 `@叠境` 对明确原图发起换风格时，按素材导入步骤建立或复用对应界面，供用户在工程画布对照候选。明确仅输出文件时沿原 skill 交付。用实际 `canvasUrl` 调用 `layerscene_canvas_context`，核对 `page.id` 和 `page.restyleSource`。已保存本地原件时可用 `restyleSource.originalPath` 并核对 `originalSha256`，也可以用工程保存的 `restyleSource.path` 和 `sha256`。用户指定既有候选或历史原图时核对其标识、实际路径和摘要，并将标识作为 `sourceVersionId`。
+2. 在确认的素材位置按随附规则准备本页提示词。用 `action:"start"` 登记 `workflowFingerprint`、`stem`、`sourcePath`、`instructions`。回接界面时传 `delivery:"page"` 与核对后的完整 `canvasUrl`。文字方向试做传唯一 `operationId` 和 `promptPath`，仅做这一页一次。已指定参考图时，用 `resources` 中的 `ui_style_job.py` 绝对路径按授权预算初始化和配置 schema-5 清单，传 `manifestPath` 和 `styleReferencePath`。保存 `requestId`，在聊天中核对原图、参考、方向、提示词、交付目标和剩余额度。
+3. 用户取消时在调用前按原请求 `cancel`。核实用户已确认本页输入和额度后才用原 `requestId` 调用 `begin`、传 `confirmed:true`，有参考时同时传本页 `planPath`。仅 `dispatch.maySubmit:true` 允许按对应输入实际提交一次。文字试做用 `return` 传原 `requestId`、`callId` 和 `resultPath` 或确知的 `failure`，样图供核对方向。参考图制作沿原清单执行 `return-result`、看图验收、`review`、`sync-components` 和 `mark accepted`。按原请求 `sync` 查看候选、审核、失败原因及剩余额度。重开时先 `sync`，仅用该请求返回的随附资源。原版本无法核对时先恢复，未知结果核对原调用，禁止重发。返修须沿该清单与已确认的剩余额度按随附规则登记。
 4. 正式晋级后再次 `sync`。文件交付可传当前核对过的 `canvasUrl`，在聊天交付 `files.formal.path`，用返回的 `url` 在右侧查看临时预览。界面交付用「界面换风格候选」中的「刷新候选」查看原页结果。若用户已在其他界面，将原页和 `originalPageUrl` 作为返回入口，按用户要求打开原页。在右侧打开原图、核对后由用户点「采用为视觉依据」。
 
 ## 整批换风格

@@ -5,8 +5,107 @@ import {componentPng,pngCoverage,samplePng} from '../../src/editor/png.js';
 import {validateCanvasAnalysis} from '../../src/editor/canvas-recognition.js';
 import {componentPlacements,sourceTextStyle} from '../../src/editor/restoration-details.js';
 import {restorationTextLayer} from '../../src/editor/batch-workbench-layout.js';
+import {artworkMetrics,fitArtwork} from '../../src/editor/restoration-fit.js';
+import {preserveRestorationEdits} from '../../src/editor/restoration-edits.js';
 
-function fixture(){
+test('重新装配只保留改过的字段，新观察的底层位置和标题样式生效，手动新增层仍在组内',async()=>{
+ const image=(id,key)=>({id,type:'image',componentId:key,versionId:key,restorationMember:{key},x:12,y:22});
+ const title={id:'title',type:'text',content:'标题',restorationText:{referenceBBox:[20,20,80,60]},style:{fontSize:23,color:'#ffffff'}};
+ const base={width:200,height:100,layers:[image('a','frame'),title],groups:[]};
+ const edited={...base,layers:[{...base.layers[0],x:30,groupId:'g'},{id:'note',type:'text',content:'手写',groupId:'g'},
+  {...title,style:{...title.style,color:'#ffffcc'}}],groups:[{id:'g',name:'组'}]};
+ const next={layout:{width:200,height:100,instances:[image('d','background'),{...image('b','frame'),x:15,y:26},
+  {...title,id:'new-title',style:{fontSize:28,color:'#00ff00',gradient:{angle:180,startColor:'#ffeecc',endColor:'#cc8822'}}}]},
+  assets:['background','frame'].map(key=>({componentId:key,versionId:key,bytes:Buffer.of(1)}))};
+ await preserveRestorationEdits(next,base,{layout:edited,assets:[]},()=>assert.fail('原素材仍可用'));
+ const {instances}=next.layout;
+ assert.deepEqual(instances.map(l=>l.id),['d','b','note','new-title']);
+ assert.deepEqual([instances[1].x,instances[1].y],[30,26]);
+ assert.deepEqual(instances[3].style,{fontSize:28,color:'#ffffcc'});
+ assert.deepEqual(next.layout.groups,edited.groups);
+});
+
+test('共用位置重排时删除和换图跟随原框，文字框移动后沿用手调内容，位置无法核对时提示复核',async()=>{
+ const image=(x,instance)=>({id:'old'+instance,name:'圆底',type:'image',componentId:'base',versionId:'original',
+  restorationMember:{key:'base',instance},canvasPlacement:{referenceBBox:[x,5,x+10,15]}});
+ const title={id:'text',type:'text',content:'等级',restorationText:{referenceBBox:[15,30,45,50]},style:{}};
+ const base={width:200,height:100,layers:[image(10,0),image(30,1),image(50,2),title],groups:[]};
+ const saved={layout:{...base,layers:[base.layers[0],{...base.layers[2],versionId:'manual'},{...title,content:'级别'}]},
+  assets:[{componentId:'base',versionId:'manual',sha256:'manual-png'}]};
+ const regenerate=positions=>preserveRestorationEdits({
+  layout:{width:200,height:100,instances:[...positions.map((x,i)=>({...image(x,i),id:'new'+i})),
+   {...title,id:'new-text',restorationText:{referenceBBox:[16,30,46,50]}}]},
+  assets:[{componentId:'base',versionId:'original',bytes:Buffer.of(1)}]
+ },base,saved,async hash=>Buffer.from(hash));
+ const result=await regenerate([70,50,10,30]);
+ assert.deepEqual(result.layout.instances.map(a=>a.versionId??a.content),['original','manual','original','级别']);
+ assert.deepEqual(result.layout.instances[1].canvasPlacement.referenceBBox,[50,5,60,15]);
+ await assert.rejects(regenerate([10,32,52]),/圆底.*核对/);
+});
+
+test('合并手动新增层后仍须能在分层编辑器内保存',async()=>{
+ const canvas={width:100,height:100,groups:[]};
+ const layout={...canvas,instances:Array.from({length:2000},(_,i)=>({id:String(i),type:'text'}))};
+ await assert.rejects(preserveRestorationEdits({layout,assets:[]},{...canvas,layers:[]},
+  {layout:{...canvas,layers:[{id:'extra',type:'text'}]},assets:[]}),/2000 层/);
+});
+
+test('金色牌匾按上下字面取色，保留可编辑字体、单行宽度和显式样式',()=>{
+ const source={width:160,height:48},rgba=Buffer.alloc(160*48*4);
+ for(let i=0;i<160*48;i++)rgba.set(i%3?[52,15,1,255]:i<160*24?[255,239,193,255]:[228,155,35,255],4*i);
+ const text={purpose:'界面标题',content:'秘境试炼',referenceBBox:[0,0,160,48],style:{appearance:'金色粗体、深褐描边与投影'}};
+ const render=t=>restorationTextLayer('title',sourceTextStyle(t,source,rgba),0,{scale:.75,offsetX:0,offsetY:0});
+ const {style,width}=render(text);
+ assert.equal(style.fontFamily,'KaiTi');
+ assert.deepEqual(style.gradient,{angle:180,startColor:'#ffefc1',endColor:'#e49b23'});
+ assert.ok(style.fontSize*4<=width&&style.stroke.width<style.fontSize*.15);
+ const fixed=render({...text,style:{...text.style,fontFamily:'serif',color:'#abcdef',stroke:null}}).style;
+ assert.equal(fixed.fontFamily,'serif');assert.equal(fixed.gradient,undefined);assert.equal(fixed.stroke,undefined);
+ assert.equal(render({...text,purpose:'等级'}).style.gradient,undefined);
+});
+
+test('历史入口按圆底居中并留出边缘，显式实例和原图观察框保持原值',()=>{
+ const source={width:400,height:300},selected=[
+  {row:{id:'base',name:'侧栏圆底',description:'shared'}},
+  {row:{id:'item',name:'道具入口',description:'图标与文字，不包含侧栏圆底'}}];
+ const ordered=selected.map(({row},i)=>({layer:{name:row.name,restorationMember:{id:row.id},versionId:row.id,
+  x:10,y:10,width:i?92:80,height:i?104:80,canvasPlacement:{referenceBBox:[10,10,90,90]}}}));
+ const assets=new Map([['item',artworkMetrics(selected[1].row,{width:80,height:100})]]);
+ const explicit=structuredClone(ordered);
+ fitArtwork(explicit,[{...selected[0],repeatBoxes:[]},selected[1]],source,source,assets);
+ assert.deepEqual(explicit,ordered);
+ fitArtwork(ordered,selected,source,source,assets);
+ const [base,item]=ordered.map(o=>o.layer);
+ assert.equal(item.x+item.width/2,base.x+base.width/2);
+ assert.ok(item.width<base.width&&item.y>base.y&&item.y+item.height>base.y+base.height);
+ assert.deepEqual(item.canvasPlacement.referenceBBox,[10,10,90,90]);
+});
+
+test('选中亮环跟随放大的圆底，独立透明拖尾保留，底栏可见范围贴住画布',()=>{
+ const source={width:400,height:300};
+ const rows=[{id:'base',name:'底部导航通用圆底'},
+  {id:'icon',name:'探索导航',description:'探索文字和图标，不包含底部导航通用圆底'},
+  {id:'glow',name:'选中光圈'},{id:'bar',name:'底部导航栏'}];
+ const selected=rows.map(row=>({row}));
+ const ordered=rows.map(({id},i)=>({layer:{restorationMember:{id},versionId:id,
+  x:[155,153,100,0][i],y:[190,185,175,240][i],width:[90,94,200,399][i],height:[86,110,125,60][i],
+  canvasPlacement:{referenceBBox:[0,240,400,300]}}}));
+ const glow=fixture((x,y)=>Math.abs(Math.hypot(x-89.5,y-39.5)-32)<3?255:0);
+ const bar=fixture((x,y)=>x>=5&&x<175&&y>=4&&y<94?255:0);
+ const assets=new Map(rows.map(row=>[row.id,artworkMetrics(row,{width:180,height:100,bytes:row.id==='glow'?glow:bar})]));
+ fitArtwork(ordered,selected,source,source,assets);
+ const [base,icon,ring,strip]=ordered.map(o=>o.layer);
+ assert.equal(base.width,90);assert.equal(base.height,90);
+ assert.equal(base.x+base.width/2,icon.x+icon.width/2);
+ assert.ok(Math.abs(ring.x+ring.width*.5-(base.x+45))<1);
+ assert.ok(Math.abs(ring.y+ring.height*.4-(base.y+45))<1);
+ assert.ok(Math.abs(ring.height*.69-base.height)<9);
+ assert.ok(strip.x<0&&strip.x+strip.width>400&&strip.y+strip.height>300);
+ const pixels=samplePng(bar,strip.width,strip.height);
+ for(const x of [0,200,399])assert.equal(pixels[4*((299-strip.y)*strip.width+x-strip.x)+3],255);
+});
+
+function fixture(alpha){
  const chunk=(type,data)=>{
   const result=Buffer.alloc(data.length+12);
   result.writeUInt32BE(data.length);result.write(type,4);data.copy(result,8);
@@ -18,6 +117,7 @@ function fixture(){
  pixels.set([50,90,80,1],3*stride+41);
  pixels.set([100,40,12,3],96*stride+41);
  pixels.set([210,110,33,2],39*stride+41);
+ if(alpha)for(let y=0;y<height;y++)for(let x=0;x<width;x++)pixels[y*stride+x*4+4]=alpha(x,y);
  const header=Buffer.alloc(13);
  header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=6;
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))]);

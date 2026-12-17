@@ -1664,6 +1664,67 @@ test('安装插件聊天沿用已有观察也保留本次请求和规则依据',
  assert.deepEqual((await readAnalysis(f,target)).lists.at(-1),latest);
 });
 
+test('同图版重新还原保留删除、单实例换图、手动排序和分组，预览与保存重开一致',async t=>{
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1},{z:3}]});
+ const base='/api/canvas/component-restoration',target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ await qualifyRestorationComponent({ok:f.ok,...target,directory:f.root});
+ const node={...target,nodeId:f.source.id,imageVersionId:f.source.versionId};
+ const plan=async()=>(await f.ok(base+'/state?'+new URLSearchParams(node))).restoration;
+ const generate=async versionId=>{
+  const {revision}=await f.ok(f.projectPath);
+  const {nodeId}=await f.ok(base+'/generate-node',{...node,versionId,revision});
+  return (await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ };
+ const first=await generate((await plan()).versionId);
+ const {layout:{layers}}=await f.ok(first.preview.layoutUrl);
+ const [,text,second]=layers,replacement=solidPng(36,30,195),id=randomUUID(),groupId=randomUUID();
+ const edited=[{...second,versionId:id,x:31,rotation:12,groupId},{...text,content:'手动标题',groupId}];
+ const groups=[{id:groupId,name:'手动组',visible:false,locked:true}];
+ await f.ok(first.preview.layoutUrl.replace(/\/layers$/,'/save'),{operationId:randomUUID(),layers:edited,groups,
+  images:[{id,componentId:second.componentId,png:replacement.toString('base64')}]});
+ const next=await plan();
+ assert.equal(next.status,'ready');
+ assert.notEqual(next.versionId,first.versionId);
+ const preview=await f.ok(base+'/preview',{...node,versionId:next.versionId});
+ const verify=layout=>{
+  assert.deepEqual(layout.layers.map(l=>l.type),['image','text']);
+  const [image,title]=layout.layers;
+  assert.deepEqual([image.restorationMember.instance,image.x,image.rotation,image.effectiveLocked,image.effectiveVisible],[1,31,12,true,false]);
+  assert.equal(title.content,'手动标题');assert.equal(layout.groups[0].name,'手动组');
+ };
+ verify(preview.layout);
+ assert.deepEqual(preview.assets.map(a=>a.png),[replacement.toString('base64')]);
+ const regenerated=await generate(next.versionId);
+ const actual=await f.ok(regenerated.preview.layoutUrl);
+ verify(actual.layout);
+ assert.deepEqual(await f.ok(actual.assets[0].url),replacement);
+ assert.equal((await plan()).versionId,next.versionId);
+ assert.equal((await plan()).status,'generated');
+ assert.equal((await f.ok(first.preview.layoutUrl)).layout.layers.length,3);
+ const unlocked=actual.layout.layers.map(layer=>({...layer,locked:false}));
+ unlocked[0].y=18;
+ await f.ok(regenerated.preview.layoutUrl.replace(/\/layers$/,'/save'),{operationId:randomUUID(),layers:unlocked,
+  groups:[{...groups[0],locked:false}]});
+ const again=await plan();
+ assert.equal(again.status,'ready');
+ const secondPass=await f.ok(base+'/preview',{...node,versionId:again.versionId});
+ assert.deepEqual(secondPass.layout.layers.map(l=>[l.x,l.y,l.content]),[[31,18,undefined],[text.x,text.y,'手动标题']]);
+ assert.deepEqual(secondPass.assets.map(a=>a.png),[replacement.toString('base64')]);
+ const legacy=(await f.ok(base+'/state?'+new URLSearchParams(target))).restoration;
+ assert.equal(legacy.versionId,again.versionId);
+ const {project}=await f.ok(base+'/generate',{...target,versionId:legacy.versionId,revision:(await f.ok(f.projectPath)).revision});
+ const page=project.pages.find(p=>p.id===f.pageId);
+ assert.deepEqual(page.instances.map(l=>l.name),secondPass.layout.layers.map(l=>l.name));
+ const savedAsset=project.versions.find(v=>v.id===page.instances[0].versionId);
+ assert.equal(savedAsset.sha256,sha(replacement));
+ assert.equal(page.groups[0].name,'手动组');
+ const originalNode=(await f.ok(f.route)).nodes.find(n=>n.id===first.id);
+ const lastEdit=await f.ok(originalNode.preview.layoutUrl.replace(/\/layers$/,'/save'),{
+  operationId:randomUUID(),layers:unlocked.map((layer,index)=>({...layer,id:edited[index].id,x:index?layer.x:28})),
+  groups:[{...groups[0],locked:false}]});
+ assert.equal((await plan()).retainedVersionId,lastEdit.node.versionId);
+});
+
 test('单页共用实例预览和重开保留各自层序，移动一个实例不影响旧稿',async t=>{
  const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1},{z:3}]});
  const base='/api/canvas/component-restoration';

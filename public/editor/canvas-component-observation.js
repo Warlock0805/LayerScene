@@ -1092,7 +1092,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   const warnings=(plan?.issues.length??0)-blocking;
   restoreStatus.textContent=!plan?'':changes.length&&!tools.hidden?'自动分析只补空缺，可撤销。已有层序和观察框保持不变。':
    blocking?plan.issues[0].reason:plan.status==='generated'?'打开已有版本继续编辑。':
-   '预览不保存新稿。'+(warnings?`有 ${warnings} 项文字可在生成后核对。`:'');
+   (plan.retainedVersionId?'新稿将保留手动调整、换图、删除和分组。':'预览不保存新稿。')+(warnings?`有 ${warnings} 项文字可在生成后核对。`:'');
   locateIssues.hidden=!blocking;
   locateIssues.onclick=()=>{issues.open=true;issues.scrollIntoView({block:'center'});};
   autoOrder.onclick=()=>applyEdit('change-order',{changes});

@@ -83,7 +83,7 @@ export async function readLayeredImageVersionEvidence(service,projectId,evidence
  return bytes;
 }
 
-export async function writeLayeredImageVersionSnapshot(service,ref,{layout,assets,restoration,evidence=[]}){
+export async function writeLayeredImageVersionSnapshot(service,ref,{layout,assets,restoration,evidence=[],automaticLayout}){
  if(!ownedRef(ref))throw service.editError('请选择此界面的有效图版。',400);
  const frozen=await Promise.all(assets.map(({bytes,versionId,componentId,sha256})=>
   storeLayeredAsset(service,ref.projectId,bytes,versionId,componentId,sha256)));
@@ -92,7 +92,7 @@ export async function writeLayeredImageVersionSnapshot(service,ref,{layout,asset
   if(digest(bytes)!==item.sha256)throw service.editError('图版还原依据的摘要已变化。',409);
   await storeLayeredFile(service,evidenceRoot(service,ref.projectId),file,bytes);
  }));
- const snapshot={layout,assets:frozen,...(restoration?{restoration}:{})};
+ const snapshot={layout,assets:frozen,...(restoration?{restoration}:{}),...(automaticLayout?{automaticLayout}:{})};
  await storeLayeredFile(service,versionRoot(service,ref),'layout.json',Buffer.from(JSON.stringify(snapshot)));
  return snapshot;
 }
@@ -811,7 +811,29 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return actual;
  }
 
- return {decorateCanvas,savedVersions,adopt,asset,image,uploadImage,save,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
+ // 初始生成版不一定有预览图，只在已登记的还原节点内部读取它作为手调对照。
+ async function restorationEdits(project,page,node){
+  const ref=refFor(project,page,node),initial={...ref,versionId:node.componentRestoration.id};
+  requireRef(ref);requireRef(initial);
+  const original=(await readSnapshot(initial))?.snapshot,saved=(await readSnapshot(ref))?.snapshot;
+  if(!original||!saved||original.restoration?.generated?.id!==initial.versionId||
+   saved.restoration?.generated?.id!==initial.versionId)
+   throw error('原还原稿或手动保存版已缺失，请核对图版备份后重试。');
+  return {baseline:original.automaticLayout??original.layout,saved};
+ }
+ // 节点按创建顺序排列，编辑旧节点时不会改变它的位置。
+ async function latestEdit(project,page,candidates){
+  let latest,revision=-1;
+  for(const node of candidates){
+   const ref=refFor(project,page,node);
+   requireRef(ref);
+   const value=(await readSnapshot(ref))?.snapshot.layout.revision;
+   if(!Number.isSafeInteger(value))throw error('手动保存版缺失，请核对图版备份。');
+   if(value>=revision){latest=node;revision=value;}
+  }
+  return latest;
+ }
+ return {decorateCanvas,savedVersions,adopt,asset,image,uploadImage,save,restorationEdits,latestEdit,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
   const {project,page,node}=await versionContext(ref);
   const saved=await readSnapshot(ref);
   const attached=!saved&&node?.kind==='layered'&&attachedLayout(project,ref);
@@ -855,7 +877,8 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   const restoration=await resolvedRestoration(project,ref,record,adoption).catch(cause=>
    withoutUnverifiedList(cause,adoption?.attachedRestoration??snapshot.restoration));
   const assets=new Map(snapshot.assets.map(item=>[item.versionId,item]));
-  return {...snapshot,...(restoration?{restoration}:{}),
+  const {automaticLayout,...visibleSnapshot}=snapshot;
+  return {...visibleSnapshot,...(restoration?{restoration}:{}),
    ...(history?{history:Object.fromEntries(snapshot.layout.layers.map(layer=>[layer.id,signLayer(ref,layer,assets.get(layer.versionId))]))}:{}),
    layout:{...snapshot.layout,projectId:project.id,projectName:project.name,pageId:page.id,pageName:page.name},
    assets:snapshot.assets.map(asset=>({...asset,url:assetRoute(project.id,asset.sha256)}))};

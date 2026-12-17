@@ -56,6 +56,7 @@ function matchMarks(box,{width:W,height:H},rgba){
 }
 
 const shared=/通用|共用|共享|复用|shared/i;
+export const sharedBase=row=>shared.test(row.name+row.description)&&/底|衬|base|track/.test(row.name+row.englishName);
 const mark=/角标|红点|加号|badge|plus/i;
 const within=(x,y,b)=>x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3];
 
@@ -126,7 +127,7 @@ export function componentPlacements(selected,source,rgba){
  }
  for(const item of items){
   const {row}=item;
-  if(item.repeatBoxes===undefined&&shared.test(row.name+row.description)&&/底|衬|base|track/.test(row.name+row.englishName))
+  if(item.repeatBoxes===undefined&&sharedBase(row))
    result.get(row.id).boxes=bases(item,items,source,plus);
  }
  // 已单列为独立组件的实例沿用它自己的素材。
@@ -162,14 +163,25 @@ export function appendInstances(ordered,base,item,{boxes,full},place,makeId){
 const hex=rgb=>'#'+rgb.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
 const light=([r,g,b])=>.3*r+.6*g+.1*b;
 
+export const goldTitle=text=>/标题|牌匾|横匾/.test(text.purpose??'')&&/金色|金字/.test(text.style?.appearance??'')&&/^[\p{Script=Han}]+$/u.test(text.content);
+
 // 历史清单的文字只有位置或外观描述。对比字面和底色取样，显式样式（含关闭的效果）优先。
 export function sourceTextStyle(text,source,rgba){
  const {style,referenceBBox:b}=text;
  if(!rgba||!b||!text.content)return text;
- const values=[],step=Math.max(1,Math.ceil(Math.sqrt(width(b)*height(b)/16000)));
+ const title=goldTitle(text);
+ const bands=[[],[]],values=[],step=Math.max(1,Math.ceil(Math.sqrt(width(b)*height(b)/16000)));
  for(let y=b[1];y<b[3];y+=step)for(let x=b[0];x<b[2];x+=step){
   const p=4*(y*source.width+x);
-  if(rgba[p+3]>=128)values.push([rgba[p],rgba[p+1],rgba[p+2]]);
+  if(rgba[p+3]<128)continue;
+  const rgb=[rgba[p],rgba[p+1],rgba[p+2]];
+  values.push(rgb);
+  if(title){
+   // 在字面上、下端取样，避开匾额边沿和中部高光过渡。
+   const fraction=(y-b[1])/height(b);
+   if(fraction>=.1&&fraction<.35)bands[0].push(rgb);
+   if(fraction>=.72&&fraction<.91)bands[1].push(rgb);
+  }
  }
  if(values.length<12)return text;
  values.sort((a,b)=>light(a)-light(b));
@@ -182,8 +194,17 @@ export function sourceTextStyle(text,source,rgba){
  const shade=hex(edge.map(v=>Math.min(v,65)));
  const size=Math.min(height(b)*.8,width(b)/Math.max(1,[...text.content].reduce((s,c)=>s+(/[\x00-\x7f]/.test(c) ? .56 : 1),0)));
  const inferred={color:hex(fill),fontWeight:strong?700:400,textAlign:'center',fontSize:Math.max(1,Math.round(size))};
+ if(title&&!dark&&bands.every(band=>band.length>=6)){
+  const [top,bottom]=bands.map(band=>band.sort((a,b)=>light(a)-light(b))[Math.floor(band.length*.93)]);
+  if(light(top)-light(bottom)>20&&bottom[0]>bottom[2]+50&&bottom[1]>100){
+   inferred.fontFamily='KaiTi';
+   inferred.fontSize=Math.max(1,Math.floor(Math.min(height(b)*.94,width(b)/[...text.content].length)));
+   inferred.lineHeight=1.08;
+   if(style.color===undefined)inferred.gradient={angle:180,startColor:hex(top),endColor:hex(bottom)};
+  }
+ }
  if(strong||!dark&&light(edge)<40){
-  inferred.stroke={width:Math.min(20,Math.max(1,Math.round(size*(strong ? .18 : .10)))),color:shade};
+  inferred.stroke={width:Math.min(20,Math.max(1,Math.round(size*(strong&&!inferred.fontFamily ? .18 : .10)))),color:shade};
   inferred.shadow={offsetX:0,offsetY:Math.min(100,Math.max(1,Math.round(size*.08))),blur:Math.min(100,Math.max(1,Math.round(size*.1))),color:shade};
  }
  const estimatedStyle=Object.keys(inferred).filter(key=>style?.[key]===undefined);

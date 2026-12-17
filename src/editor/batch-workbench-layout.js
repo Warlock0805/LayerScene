@@ -7,6 +7,7 @@ import {describePageLayout} from './page-export.js';
 import {componentPng,pngSize,samplePng} from './png.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {appendInstances,componentPlacements,sourceTextStyle} from './restoration-details.js';
+import {artworkMetrics,fitArtwork} from './restoration-fit.js';
 import {adaptationBasis} from './adaptation-layout.js';
 import {createArtRevisions} from './batch-workbench-art-revisions.js';
 
@@ -56,10 +57,11 @@ export function restorationTextLayer(projectId,text,index,conversion){
  return {id:stableId(projectId,'text',index),name:content.replace(/\s+/g,' ').slice(0,120),type:'text',content,
   role:classification==='variable'?'value':'ordinary',purpose, ...placement,
   style:{fontFamily:observed.fontFamily??'sans-serif',fontSize,color:observed.color??'#ffffff',
+   ...(observed.gradient?{gradient:{...observed.gradient}}:{}),
    ...(observed.stroke?{stroke:{color:observed.stroke.color,width:Math.min(20,observed.stroke.width*conversion.scale)}}:{}),
    ...(observed.shadow?{shadow:{color:observed.shadow.color,...Object.fromEntries(['offsetX','offsetY','blur'].map(k=>
     [k,Math.max(-100,Math.min(100,observed.shadow[k]*conversion.scale))]))}}:{}),
-   textAlign:observed.textAlign??'left',fontWeight:observed.fontWeight??400,lineHeight:1.2},
+   textAlign:observed.textAlign??'left',fontWeight:observed.fontWeight??400,lineHeight:observed.lineHeight??1.2},
   restorationText:{referenceBBox,evidence,classification,appearance:observed.appearance??null,missingStyle,...(scaleWarning?{scaleWarning}:{})}};
 }
 
@@ -111,6 +113,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
    rgba=samplePng(png,source.width,source.height);
   }
   const placements=componentPlacements(selected,source,rgba);
+  const artwork=new Map();
   const place=box=>observedPlacement(box,conversion,{integerSize:true,source,canvas:context.designSize});
   for(const [index,member] of page.members.entries()){
    const {adopted,observation}=member;
@@ -137,6 +140,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
     width,height,originalFile:`assets/${versionId}.png`,canvasDelivery:{pageId,revisionId:page.listEntryId,
      row,artifactId,recordPath,requestId,attemptId,sourceVersionId,sourceSha256,listSha256,sha256:asset.sha256}});
    assets.set(versionId,bytes);
+   artwork.set(versionId,artworkMetrics(member,{width,height,bytes}));
    const referenceBBox=observation.referenceBBox;
    const layer={id:stableId(projectId,'image',member.englishName),name:member.name,type:'image',componentId,versionId,
     ...place(referenceBBox),canvasPlacement:{referenceBBox,sourceVersionId},
@@ -145,6 +149,7 @@ export function createBatchWorkbenchLayout(service,workbench,resume,production){
     i=>stableId(projectId,'instance',member.englishName,i));
   }
   if(ordered.length+page.ordinaryTexts.length>2000)throw error('共用实例超出分层上限，请核对重复位置。');
+  fitArtwork(ordered,selected,source,context.designSize,artwork);
   for(const [index,text] of page.ordinaryTexts.entries())
    ordered.push({z:text.z,layer:restorationTextLayer(projectId,sourceTextStyle(text,source,rgba),index,conversion)});
   for(const [i,item] of ordered.entries())item.layer.restorationRank=item.z??10001+i;

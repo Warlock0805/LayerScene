@@ -70,7 +70,8 @@ export async function suggestions(service,project,pages,cache){
    const rank=overlay?1.3+overlay:score+(direct?0.2:0)+(previous?0.03:result[page.pageId]?-0.09:0);
    if(!best||rank>best.rank)best={rank,score:overlay||score,page,overlay};
   }
-  if(best)result[p.pageId]={baseId:best.page.pageId,kind:kind(p.name),score:Math.round(best.score*100),
+  if(best)result[p.pageId]={baseId:best.page.pageId,kind:kind(p.name)!=='same_family_variant'?kind(p.name):best.overlay?'floating_reward_overlay':
+   family(best.page.name)!==family(p.name)?'shared_frame_page':'same_family_variant',score:Math.round(best.score*100),
    masked:!!best.overlay,
    delta:best.overlay?'对照「'+best.page.name+'」核对浮层类型、遮罩下的数字与状态，沿用已验收底图，仅修改差异区、遮罩和前景。':'对照「'+best.page.name+'」与「'+p.name+'」，仅重绘变化的内容、状态和遮罩。'};
   seen.push({page:p,thumb:pixels});
@@ -115,7 +116,8 @@ export async function comparisonImage(service,project,task,{pageId,type}){
  const item=task.items.find(p=>p.pageId===pageId);
  if(type==='base'&&item){
   const base=task.items.find(i=>i.pageId===(item.link?.baseId??item.suggestedBase?.baseId));
-  const ref=base&&candidate(project,base);
+  const anchor=task.anchors?.[item.link?.baseId];
+  const ref=anchor?project.visualDrafts?.candidates?.find(c=>c.id===anchor.resultVersionId&&c.sha256===anchor.sourceSha256&&c.pageId===anchor.pageId):base&&candidate(project,base);
   if(!ref||item.base&&(item.base.sha256!==ref.sha256||item.base.versionId!==ref.id))throw service.editError('对照底图版本不可用。',409);
   return readStyleImage(service,project.id,ref);
  }

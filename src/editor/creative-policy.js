@@ -7,8 +7,9 @@ import {currentImageAdoption} from './page-state.js';
 
 export const defaults={layout:'reflow',language:'zh-CN',glossary:'Loading...=加载中…\nVIP=贵宾\nLv.=等级\nEXP=经验',
  art:'按目标游戏题材重设计角色、场景、道具、图标、文字、按钮、面板和特效。保留业务职责、功能和状态，替换原 IP 造型与标志。',qualityLimit:3,repeatLimit:2};
-const legacyBinding={version:'project-restyle-v1',sha256:'8c91514100d65e271b06f3e21355de809541f3fc48f2711e93ad566ae4859949'};
-export const designBinding={version:'project-restyle-v2',sha256:'ab405c32565900678ff83528e5b7966b69e2820c26fc195fc57491cc173ef868'};
+export const legacyBinding={version:'project-restyle-v1',sha256:'8c91514100d65e271b06f3e21355de809541f3fc48f2711e93ad566ae4859949'};
+export const designBinding={version:'project-restyle-v3',sha256:'7fca8d0a79230b9d728cd44a8f01bfa650c8821219484480a1f783df19ac17dd'};
+const secondBinding={version:'project-restyle-v2',sha256:'ab405c32565900678ff83528e5b7966b69e2820c26fc195fc57491cc173ef868'};
 export const currentArt=art=>art==='角色、场景、图标、文字、按钮、面板和特效按目标风格完整重设计，保留身份与功能。'?defaults.art:art;
 
 export function themeDesign(service,input,step,edge,rules,baseTheme){
@@ -21,7 +22,9 @@ export function themeDesign(service,input,step,edge,rules,baseTheme){
  if(edge&&(!text(delta)||!text(preserve)||delta===preserve))
   throw service.editError('请对照合格底图，分别说明实际状态差异和需继承的区域。',409);
  const {role,scene,props}=theme;
- const retire=[...new Set([...(baseTheme?.retire??[]),...theme.retire].map(t=>t.trim()))];
+ const list=s=>(s??'').split(/[、,，\n]/).map(x=>x.trim()).filter(Boolean);
+ const locked=list(rules.direction?.exceptions);
+ const retire=[...new Set([...(baseTheme?.retire??[]),...theme.retire,...list(rules.direction?.forbidden)].map(t=>t.trim()).filter(t=>!locked.includes(t)))];
  if(retire.length>48)throw service.editError('请精简原题材替换清单。',400);
  const positive=[role,scene,props,step.designNote,rules.art,edge?.delta,delta,preserve].join('\n');
  if(retire.some(term=>positive.toLowerCase().includes(term.trim().toLowerCase())))
@@ -33,13 +36,27 @@ export function themeDesign(service,input,step,edge,rules,baseTheme){
   retire.length?'排除原题材标志：'+retire.join('、'):'',
   edge?'本次实际变化：'+delta+'。保持不变：'+preserve:''].filter(Boolean).join('\n');
 }
-export async function designGuide(service,binding=designBinding){
- const known=binding.version===legacyBinding.version?legacyBinding:designBinding;
+export async function designGuide(service,binding=legacyBinding){
+ const known=binding.version===legacyBinding.version?legacyBinding:binding.version===secondBinding.version?secondBinding:designBinding;
  const path=fileURLToPath(new URL('../../resources/style-workflow/'+known.version+'/SKILL.md',import.meta.url));
  if(binding.version!==known.version||binding.sha256!==known.sha256||
     digest((await readFile(path,'utf8')).replaceAll('\r\n','\n'))!==binding.sha256)
   throw service.editError('工程换风格设计规则版本不符，请恢复原内置规则。',409);
  return {...binding,path};
+}
+export function directionSuggestion(style,profile){
+ const rules=style?.rules??{};
+ return {world:[style?.name||'工程参考',rules.palette,profile?.palette?.slice(0,3).join(' ')].filter(Boolean).join(' · ').slice(0,600),
+  roles:('原创职业与轮廓，保留人物业务职责。'+(rules.shape??'')).slice(0,600),
+  scene:('按参考的光线与环境重构场景。'+(rules.effects??'')).slice(0,600),
+  props:('统一道具和资源图标。'+(rules.material??'')).slice(0,600),
+  source:'替换原题材人物、服饰、阵营与场景标志',protect:'保留功能、状态、数值、文字与操作路径',forbidden:'',exceptions:''};
+}
+export function projectRules(service,project){
+ const settings=project.projectStyles??{};
+ const rules=rulesFor(service,{firstReview:'manual',direction:directionSuggestion(settings.default,settings.profile),...settings.production});
+ rules.art=currentArt(rules.art);
+ return rules;
 }
 export function rulesFor(service,input={}){
  const {layout,language,glossary,art,qualityLimit,repeatLimit}={...defaults,...input};
@@ -48,7 +65,10 @@ export function rulesFor(service,input={}){
    ![art,glossary].every(t=>typeof t==='string'&&t.length<=1500)||
    glossary.split(/\r?\n/).some(line=>line.trim()&&!/^[^=\n]+=[^=\n]+$/.test(line.trim())))
   throw service.editError('请核对制作规则，阈值为 1 到 20，词表每行填写原文=译文。',400);
- return {layout,language,glossary,art,qualityLimit,repeatLimit};
+ const {direction,firstReview='auto'}=input;
+ if(!['manual','auto'].includes(firstReview)||direction&&Object.keys(directionSuggestion()).some(k=>typeof direction[k]!=='string'||direction[k].length>600))
+  throw service.editError('请核对首图审核方式及题材各项内容，每项最多 600 字。',400);
+ return {layout,language,glossary,art,qualityLimit,repeatLimit,firstReview,...(direction?{direction}: {})};
 }
 export async function styleProfile(service,project,style){
  if(!style)return null;
@@ -91,7 +111,8 @@ export async function styleProfile(service,project,style){
  return profile;
 }
 export function productionNote(rules,profile,variant=false){
- return [variant?'继承底图的构图、题材与全部未变化视觉，禁止重新设计共享区域。'+(rules.art===defaults.art?'':'仅新增内容适用：'+rules.art):rules.art,variant?'仅对明确变动的新增内容使用目标风格。':'当前层角色重塑五官、体型、服饰与武器，逐一重绘小头像、徽章、图标、字形、描边与交互状态。核对弹窗遮罩、进度与选中态。',
+ const d=rules.direction;
+ return [d&&['目标题材 '+d.world,d.roles,d.scene,d.props,d.source,d.protect,'用户锁定例外 '+d.exceptions].join('。'),variant?'继承底图的构图、题材与全部未变化视觉，禁止重新设计共享区域。'+(rules.art===defaults.art?'':'仅新增内容适用：'+rules.art):rules.art,variant?'仅对明确变动的新增内容使用目标风格。':'当前层角色重塑五官、体型、服饰与武器，逐一重绘小头像、徽章、图标、字形、描边与交互状态。核对弹窗遮罩、进度与选中态。',
   rules.language==='zh-CN'?'英文全部中文化，核对缩写、角标、图标及装饰字，保留数值。词表\n'+rules.glossary:'保留原文和数值。',
   profile?.palette?.length?'主参考采样色 '+profile.palette.join(' '):'',
   profile?.components?.length?'沿用基准共用件及字效，按工作单的原图存档核对。':''].filter(Boolean).join('。');

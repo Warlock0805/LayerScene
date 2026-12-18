@@ -2075,8 +2075,14 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(creativeRoute){
         const [,id,action]=creativeRoute,query=Object.fromEntries(url.searchParams);
         if(action==='comparison'&&req.method==='GET')return send(200,await creativeBatches.comparison(id,query),'image/png');
-        if(['scope','task','drift'].includes(action)&&req.method==='GET')return send(200,await creativeBatches[action](id,query));
-        if(['freeze','control'].includes(action)&&req.method==='POST')return send(200,await creativeBatches[action](id,body));
+        if(['scope','task','drift','revision'].includes(action)&&req.method==='GET')return send(200,await creativeBatches[action](id,query));
+        if(action==='revision'&&req.method==='POST')return send(200,await creativeBatches.createRevision(id,body));
+        if(action==='editor-control'&&req.method==='POST'){
+         if(!['review','pause','resume','retry','amend','handover','cancelRevision','rework'].includes(body?.action))throw new ProjectError('请通过执行对话领取制作。',409);
+         return send(200,await creativeBatches.control(id,{...body,editor:true,executor:undefined}));
+        }
+        if(action==='control'&&req.method==='POST')return send(200,await creativeBatches.control(id,{...body,editor:false}));
+        if(action==='freeze'&&req.method==='POST')return send(200,await creativeBatches.freeze(id,body));
         if(action==='style'&&req.method==='POST')return send(200,await creative.bind(id,body));
         if(action==='rules'&&req.method==='POST')return send(200,await creative.rules(id,body));
         if(action==='layered-style'&&req.method==='POST')return send(200,await creative.layered(id,body));

@@ -22,3 +22,18 @@ export function creativeBudget(page,stage,limit){
  if(stage==='produce')return Math.min(limit,page.list.maximum);
  return 0;
 }
+
+// 返工范围按当前确认的依赖计算。外部底图只提供已验收的依据。
+export function revisionRangeFor(pageId,mode,links,anchors={}){
+ const ids=new Set([pageId]);
+ if(mode==='single')return ids;
+ let size;
+ do{
+  size=ids.size;
+  for(const [key,{baseId}] of Object.entries(links)){
+   if(ids.has(baseId)&&!anchors[key])ids.add(key);
+   if(mode==='family'&&ids.has(key)&&!anchors[baseId])ids.add(baseId);
+  }
+ }while(size!==ids.size);
+ return ids;
+}

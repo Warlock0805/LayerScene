@@ -16,6 +16,10 @@ async function fixture(t){
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  async function ok(path,body,status=200){
+  if(path.endsWith('/creative/control')){
+   body={executor:'fixture-thread',editor:['pause','resume','review','retry','amend','rework'].includes(body.action),...body};
+   if(body.editor)path=path.replace('/creative/control','/creative/editor-control');
+  }
   const r=await fetch(new URL(path,origin),{method:body?'POST':'GET',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
   const result=r.headers.get('content-type')?.includes('json')?await r.json():Buffer.from(await r.arrayBuffer());
   assert.equal(r.status,status,path+' '+result?.error);return result;
@@ -458,7 +462,7 @@ test('首次重绘要求题材替换说明，源角色标志不能再进入正�
  assert.match(ready.prompt.text,/原创重甲战士/);
  assert.match(ready.prompt.text,/赤铜护腕/);
  assert.doesNotMatch(ready.prompt.text,/保留身份与功能/);
- assert.equal(ready.designSkill.version,'project-restyle-v2');
+ assert.equal(ready.designSkill.version,'project-restyle-v3');
  assert.equal((await w.read()).used,0);
 });
 
@@ -518,6 +522,159 @@ test('结果遮罩透出的控件决定底图，其他业务的暗色浮层不�
  assert.equal(result[d],undefined);
 });
 
+test('批次执行权按对话互斥，用户暂停保留来源，移交后旧票不能发起',async t=>{
+ const f=await family(t),pack=await f.freeze(),act=f.action(pack);
+ const a=await act('next',{executor:'conversation-a'});
+ await act('next',{executor:'conversation-b'},409);
+ const other=await act('status',{executor:'conversation-b'});
+ assert.equal(other.readOnly,true);
+ assert.equal(other.pages[0].recover,undefined);
+ await act('pause',{editor:false,executor:'conversation-a'},409);
+ const pause=await act('pause',{editor:true,note:'核对原图'});
+ assert.equal(pause.pauseInfo.source,'编辑器用户');
+ assert.equal(pause.pauseInfo.reason,'核对原图');
+ await act('resume',{executor:'conversation-a',editor:false},409);
+ await act('retry',{executor:'conversation-a',editor:false},409);
+ await act('handover',{editor:true,confirmed:true,expectedOwner:'conversation-a'});
+ await act('resume',{editor:true});
+ await act('next',{executor:'conversation-a'},409);
+ const info=await act('claim',{executor:'conversation-b',confirmed:true});
+ assert.equal(info.execution.owner,'conversation-b');
+ await act('prepare',{executor:'conversation-a',pageId:a.pageId,ticket:a.ticket,confirmed:true,theme},409);
+ await act('recover',{executor:'conversation-b',pageId:a.pageId,ticket:a.ticket},409);
+ assert.ok(info.pages[0].recover&&!info.pages[0].recover.includes(a.ticket));
+});
+test('题材按工程版本冻结，自动建议基于实际风格，旧批次独立展示差异',async t=>{
+ const f=await family(t);
+ const pack=await f.freeze(f.scope.suggestions);
+ const r=f.scope.rules;
+ assert.match(r.direction.world,/战役/);
+ assert.equal(r.firstReview,'manual');
+ const p=await f.ok(f.path+'/rules',{revision:f.scope.revision,rules:{...r,firstReview:'auto',direction:{...r.direction,world:'原创沙城',forbidden:'羽扇、轮车',exceptions:'轮车'}}});
+ assert.equal(p.projectStyles.directionHistory.at(-1).version,1);
+ const plan=await f.ok(f.path+'/scope');
+ assert.equal(plan.rules.direction.world,'原创沙城');
+ assert.equal(plan.rules.firstReview,'auto');
+ const old=await f.ok(f.path+'/task?batchId='+pack.batchId);
+ assert.notEqual(old.rules.direction.world,'原创沙城');
+ assert.equal(old.differences.skill.original.version,'project-restyle-v3');
+ assert.equal(old.differences.requirement,1);
+ assert.ok(old.differences.changed.includes('题材替换'));
+});
+test('独立返工基于原图重新建树，双向关联，取消后原任务保留预算与暂停',async t=>{
+ const f=await family(t,3),[a,b,c]=f.pageIds;
+ const pack=await f.freeze({[b]:f.scope.suggestions[b],[c]:{...f.scope.suggestions[c],baseId:a}});
+ const act=f.action(pack);
+ await act('pause');
+ const preview=await f.ok(f.path+'/revision?batchId='+pack.batchId+'&pageId='+b);
+ assert.equal(preview.links[c].baseId,b);
+ assert.equal(preview.originalLinks[c].baseId,a);
+ const body={batchId:pack.batchId,hash:pack.hash,operationId:randomUUID(),pageId:b,mode:'latest',range:'family',confirmed:true,
+  reasons:['底图错误','题材残留'],note:'修正',links:preview.links,digest:preview.digest};
+ const create=(data,status=200)=>f.ok(f.path+'/revision',{...body,...data},status);
+ await create({range:'single'},409);
+ await create({links:{...body.links,[a]:{...body.links[b],baseId:c}}},409);
+ const child=await create();
+ assert.equal(child.revisionOf.batchId,pack.batchId);
+ assert.equal(child.budget,3);
+ assert.equal(child.used,0);
+ assert.match(child.prompt,/题材残留/);
+ assert.equal((await create()).hash,child.hash);
+ await create({operationId:randomUUID()},409);
+ const parent=await f.ok(f.path+'/task?batchId='+pack.batchId);
+ assert.equal(parent.children[0].batchId,child.batchId);
+ assert.equal(parent.items[1].displayState,'transferred');
+ const plugin=await f.ok('/api/canvas/context?projectId='+f.projectId);
+ assert.equal(plugin.creativeBatches.find(i=>i.batchId===child.batchId).parentId,pack.batchId);
+ const ch=f.action(child);
+ await ch('cancelRevision',{editor:true,confirmed:true});
+ await ch('cancelRevision',{editor:true,confirmed:true});
+ await ch('next',{},409);
+ const result=await f.ok(f.path+'/task?batchId='+pack.batchId);
+ assert(result.paused);assert.equal(result.remaining,3);assert.equal(result.items[1].displayState,'waiting_base');
+});
+test('仅重做状态页复用原底图，独立预算与审核，原批次恢复跳过已验收页',async t=>{
+ const f=await family(t,3),[a,b,c]=f.pageIds;
+ const pack=await f.freeze(f.scope.suggestions),act=f.action(pack);
+ async function make(run,pageId,base){
+  const work=await run('next');
+  assert.equal(work.pageId,pageId);
+  const call=(action,data,status)=>run(action,{pageId,ticket:work.ticket,...data},status);
+  const ready=await call('prepare',{confirmed:true,theme,designNote:'保留签到状态',...(base?{regions:[[2,2,50,35]],delta:'显示签到奖励',preserve:'资源栏与底座'}:{})});
+  const {dispatch,reviewForm}=await call('begin',{confirmed:true,planPath:ready.planPath});
+  if(base)assert.equal(dispatch.images.edit_object.sha256,base.sha256);
+  const file=join(f.root,'回执.png');await writeFile(file,solidPng(960,720,base?85:72));
+  await call('receipt',{callId:dispatch.callId,resultPath:file});
+  const evidence=Object.fromEntries(Object.keys(reviewForm.evidence).map(k=>[k,'合成测试，无此类项目']));
+  if(base){
+   assert.deepEqual(reviewForm.revisionEvidence,{'文字内容样式':''});
+   await call('assess',{decision:'pass',checks:reviewForm.checks,note:'合成纯色',evidence},400);
+  }
+  await call('assess',{decision:'pass',revisionEvidence:{'文字内容样式':'合成样本无文字'},checks:reviewForm.checks,note:'合成纯色',evidence,risk:'合成',anchor:'色板',themeReview:'题材核对',continuity:'保持底座',components:[{id:'C01',name:'合成底图',role:'button'}]});
+ }
+ await make(act,a);
+ const root=(await act('pause')).items[0].candidateId;
+ await act('review',{pageId:a,decision:'pass',verified:true,candidateId:root,note:'核对样本'});
+ const before=await f.ok(f.path+'/task?batchId='+pack.batchId);
+ const preview=await f.ok(f.path+'/revision?batchId='+pack.batchId+'&pageId='+b+'&mode=original');
+ const child=await f.ok(f.path+'/revision',{batchId:pack.batchId,hash:pack.hash,operationId:randomUUID(),pageId:b,mode:'original',range:'single',confirmed:true,reasons:['文字内容样式'],note:'',links:preview.links,digest:preview.digest});
+ assert.equal(child.budget,1);
+ await make(f.action(child),b,before.items[0].candidate);
+ const recheck=await f.ok(f.path+'/revision?batchId='+child.batchId+'&pageId='+b);
+ assert.equal(recheck.links[b].baseId,a);
+ const following=await f.ok(f.path+'/revision?batchId='+pack.batchId+'&pageId='+c);
+ assert.equal(following.pages.find(p=>p.pageId===b).eligible,true);
+ const next=await f.ok(f.path+'/revision',{batchId:pack.batchId,hash:pack.hash,operationId:randomUUID(),pageId:c,mode:'latest',range:'single',confirmed:true,reasons:['布局'],note:'',links:following.links,digest:following.digest});
+ assert.equal(next.anchors[b].resultVersionId,following.pages.find(p=>p.pageId===b).candidate.id);
+ await f.action(child)('cancelRevision',{confirmed:true,editor:true});
+ const resumed=await act('resume');
+ assert.equal(resumed.items[1].displayState,'replaced');
+ assert.equal(resumed.used,1);assert.equal(resumed.children.find(i=>i.batchId===child.batchId).used,1);
+ await act('next',{},409);
+});
+test('历史任务一级入口能打开最新规则返工，查看依赖与预算，返回仍保持暂停',async t=>{
+ const f=await family(t,3),parent=await f.freeze(f.scope.suggestions);
+ await f.action(parent)('pause');
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.url.href});
+ await page.waitFor(()=>page.$('#project-style-current')?.textContent.includes('战役'),'顶部工程风格');
+ await page.click('#creative-batch-open');
+ await page.waitFor(()=>page.$('#creative-current')?.textContent.includes('已暂停'),'任务');
+ assert.equal(page.$('#creative-redo').hidden,false);
+ await page.click('#creative-redo');
+ await page.waitFor(()=>page.$('#creative-revision-size')?.textContent.includes('3 页'),'返工范围');
+ assert.equal(page.$('#creative-version').value,'latest');
+ await page.click('#creative-revision-close');
+ assert.equal(page.$('#creative-revision').open,false);
+ assert.equal((await f.ok(f.path+'/task?batchId='+parent.batchId)).paused,true);
+});
+test('旧对话只能回接已发原件，接管后旧凭据和只读会话不能启动制作',async t=>{
+ const {work,ready,root}=await designBatch(t);
+ const {dispatch}=await work.run('begin',{confirmed:true,planPath:ready.planPath});
+ await work.run('pause');
+ await work.run('handover',{confirmed:true,editor:true,expectedOwner:'fixture-thread'});
+ await work.run('claim',{executor:'thread-two',confirmed:true});
+ const resultPath=join(root,'原件.png');await writeFile(resultPath,solidPng(1672,941,70));
+ await work.run('begin',{confirmed:true,planPath:ready.planPath},409);
+ await work.run('receipt',{resultPath,callId:dispatch.callId,executor:'outsider'},409);
+ const receipt=await work.run('receipt',{resultPath,callId:dispatch.callId});
+ assert.equal(receipt.readOnly,true);assert.equal(receipt.pages[0].recover,undefined);
+ const current=await work.read();assert.equal(current.used,1);assert(current.paused);
+ assert.equal(current.items[0].candidate.width,1672);
+});
+test('纠正指定根底图及错连后仅冻结相连范围，变更须有核对依据',async t=>{
+ const f=await family(t,3),[a,b,c]=f.pageIds;
+ const p=await f.freeze(f.scope.suggestions);
+ await f.action(p)('pause');
+ const plan=await f.ok(f.path+'/revision?batchId='+p.batchId+'&pageId='+b);
+ const body={operationId:randomUUID(),batchId:p.batchId,hash:p.hash,pageId:b,range:'family',pageIds:[a,b],mode:'latest',confirmed:true,
+  digest:plan.digest,reasons:['底图错误'],note:'',links:{[a]:{baseId:b,kind:'same_family_variant',delta:'同一页未领取'}}};
+ await f.ok(f.path+'/revision',body,409);
+ const child=await f.ok(f.path+'/revision',{...body,corrections:{[b]:'已领取状态才是全量底图',[c]:'已核对为其他不相关页面'}});
+ assert.deepEqual(child.items.map(i=>i.pageId),[a,b]);
+ assert.equal(child.links[a].baseId,b);
+ assert.equal((await f.action(child)('next')).pageId,b);
+});
 async function family(t,n=2){
  const f=await fixture(t);await f.bind(f.style);
  const pageIds=[f.pageId];
@@ -583,6 +740,11 @@ test('合成回执与实际审核逐页入账，合格底图在同一清单驱�
  await job('assess',review,400);
  review.themeReview='合成纯色样本，无旧角色、场景及道具造型';
  assert.equal((await job('assess',review)).pages[0].state,'completed');
+ const pending=await f.ok(f.path+'/task?batchId='+task.batchId);
+ assert.equal(pending.items[1].displayState,'waiting_confirmation');
+ await act('next',{},409);
+ await act('review',{editor:false,pageId:a,candidateId:pending.items[0].candidate.id,verified:true,decision:'pass',note:'自动确认'},409);
+ await act('review',{pageId:a,candidateId:pending.items[0].candidate.id,verified:true,decision:'pass',note:'首图确认'});
  const take=await act('next');assert.equal(take.pageId,b);
  const child=(action,extra={},status)=>act(action,{pageId:b,ticket:take.ticket,...extra},status);
  assert.deepEqual(take.base.theme,theme);

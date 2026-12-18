@@ -883,6 +883,7 @@
   <select id="creative-filter" aria-label="审核筛选" hidden></select>
   <button id="creative-refresh">刷新范围</button>
   <label>查看任务 <select id="creative-history"></select></label>
+  <button class="primary" id="creative-redo" hidden>按最新规则重新制作</button>
  </div>
  <div class="creative-body">
   <section class="creative-list"><div id="creative-totals"></div><div id="creative-pages"></div></section>
@@ -904,7 +905,10 @@
      <button id="creative-retry">仅重试失败项目</button><button id="creative-check">更新进度</button>
      <button class="primary" id="creative-recopy">复制接续提示词</button>
     </div>
+    <div id="creative-ownership"></div>
     <div id="creative-audit">
+     <div id="creative-versions"></div>
+     <div id="creative-linked"></div>
      <p id="creative-stop"></p>
      <button id="creative-remake">选择返修页新建批次</button>
      <details id="creative-amendments"><summary id="creative-amend-title">追加要求</summary>
@@ -921,6 +925,27 @@
   </aside>
  </div>
 </dialog>
+<dialog id="creative-revision" class="creative-dialog" aria-labelledby="creative-revision-title">
+ <div class="creative-header"><h2 id="creative-revision-title">重新制作</h2><button id="creative-revision-close">关闭</button></div>
+ <section>
+  <div class="creative-actions">
+   <label>当前页 <select id="creative-focus"></select></label>
+   <label>规则 <select id="creative-version"></select></label>
+   <label>范围 <select id="creative-extent"></select></label>
+  </div>
+  <div id="creative-revision-size"></div>
+  <div class="revision-grid">
+   <div><h3>原图与底图依赖</h3><div id="creative-tree"></div></div>
+   <div id="creative-branch"></div>
+  </div>
+  <h3>返工原因与审核重点</h3>
+  <div class="creative-actions" id="creative-reasons"></div>
+  <textarea rows="2" id="creative-extra" aria-label="补充原因" maxlength="800" placeholder="可补充具体问题、允许变化和需保护的区域"></textarea>
+  <label><input type="checkbox" id="creative-authorize-scope"> 确认新任务范围与预算，保留原任务和历史成果</label>
+  <button class="primary" id="creative-create-revision">冻结返工并复制到 Codex</button>
+  <p id="creative-revision-status" role="status"></p>
+ </section>
+</dialog>
 <dialog id="creative-compare" class="creative-dialog" aria-labelledby="creative-compare-title">
  <div class="creative-header"><h2 id="creative-compare-title">审核对照</h2>
   <label>同步缩放 <input type="range" id="creative-zoom" min="100" max="400" step="25" value="100"><output id="creative-scale"></output></label>
@@ -928,9 +953,13 @@
  <section>
   <div class="creative-actions">
    <label id="creative-peer-field">同族对照 <select id="creative-peer"></select></label>
+   <label id="creative-visual-field">查看方式 <select id="creative-visual"></select></label>
+   <label id="creative-blend-field" hidden>候选透明度 <input type="range" min="0" max="100" value="50" id="creative-blend"></label>
    <span id="creative-drift" role="status"></span>
   </div>
   <div id="creative-images"></div>
+  <div id="creative-overlay" hidden><canvas id="creative-pixels"></canvas></div>
+  <p>逐区核对人物身份与造型、背景、资源栏、按钮和底座边框、文字效果、遮罩下的状态、越界修改及题材残留。高亮仅表示像素差异，仍需目视判断。</p>
   <p id="creative-diagnosis"></p>
   <label><input type="checkbox" id="creative-verified"> 已核对角色、场景、道具符合目标题材，功能与状态正确，共享区域与底图一致</label>
   <label>审核意见<textarea rows="2" maxlength="1500" id="creative-note"></textarea></label>
@@ -940,9 +969,9 @@
   <details id="creative-family-actions">
    <summary>整组返工</summary>
    <p id="creative-family-names"></p>
-   <p>先暂停批次并填写审核意见。保留原候选、审核和调用记录，关闭本组未调用的准备请求。确认后可核对新范围与预算。</p>
+   <p>原任务保留，进入重新制作面板核对底图、范围与独立预算。</p>
    <label><input type="checkbox" id="creative-rework-confirm"> 确认按以上范围返工</label>
-   <button id="creative-rework">转入返工并预选同族页</button>
+   <button id="creative-rework">核对同族返工范围</button>
   </details>
   <p id="creative-feedback" role="status"></p>
  </section>

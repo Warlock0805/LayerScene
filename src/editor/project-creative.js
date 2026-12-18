@@ -31,7 +31,7 @@ export function createProjectCreative(service,restoration){
    if(!pageId){
     settings.default=style;
     settings.profile=await styleProfile(service,project,style);
-    settings.production??=rulesFor(service);
+    settings.production??=rulesFor(service,{firstReview:'manual'});
    }
    else if(style)settings.overrides[pageId]=style;
    else delete settings.overrides[pageId];
@@ -72,6 +72,13 @@ export function createProjectCreative(service,restoration){
    service.checkEditorRevision(id,revision);
    const project=service.current(id),settings=structuredClone(project.projectStyles??{default:null,overrides:{}});
    settings.production=rulesFor(service,rules);
+   if(settings.production.direction){
+    const history=settings.directionHistory??=[];
+    const direction={...settings.production.direction};
+    delete direction.version;
+    if(digest(direction)!==history.at(-1)?.digest)history.push({version:history.length+1,digest:digest(direction),direction,at:new Date().toISOString()});
+    settings.production.direction={...direction,version:history.length};
+   }
    settings.profile=await styleProfile(service,project,settings.default);
    return service.save(id,{projectStyles:settings},revision);
   });

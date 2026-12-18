@@ -5,6 +5,7 @@ export const defects=['style','layout','text','state','mask','frame','content','
 export function checkLinks(service,items,input={}){
  const byId=new Map(items.map(i=>[i.pageId,i])),links={};
  const fail=message=>{throw service.editError(message,409);};
+ if(!input||typeof input!=='object'||Array.isArray(input))fail('请核对底图依赖列表。');
  for(const [id,edge] of Object.entries(input)){
   const page=byId.get(id),base=byId.get(edge?.baseId);
   if(!page||!base||!kinds.includes(edge.kind)||page.style?.digest!==base.style?.digest||
@@ -71,14 +72,29 @@ export function relatedPages(record,id){
  return [...ids];
 }
 
+export function awaitingFirst(r,id){
+ const s=r.progress[id];
+ return latest(r).rules?.firstReview==='manual'&&!linkOf(r,id)&&s.resultVersionId&&
+  Object.values(latest(r).links??{}).some(link=>link.baseId===id)&&
+  !(s.review?.decision==='pass'&&s.review.candidateId===s.resultVersionId);
+}
 export function blocked(r,id){
- if(r.progress[id].rework)return '此页已转入返工范围，原请求仅供查阅。';
- if(r.legacyHints?.[id]&&!linkOf(r,id)&&!latest(r).independent?.[id])return '疑似同族状态，先核对底图关系或选择同族返工。';
+ return dependencyStatus(r,id)?.reason;
+}
+function dependencyStatus(r,id){
+ const block=(reason,code='base')=>({reason,code});
+ if(r.cancelled)return block('已取消返工');
+ if(r.transfers?.[id])return block(r.transfers[id].accepted?'返工已验收，原任务跳过':'已转入返工批次');
+ if(r.progress[id].rework)return block('此页已转入返工范围，原请求仅供查阅。');
+ if(r.legacyHints?.[id]&&!linkOf(r,id)&&!latest(r).independent?.[id])return block('疑似同族状态，先核对底图关系或选择同族返工。','relation');
  for(let edge=linkOf(r,id);edge;edge=linkOf(r,edge.baseId)){
-  const base=r.progress[edge.baseId];
-  if(r.legacyHints?.[edge.baseId]&&!linkOf(r,edge.baseId)&&!latest(r).independent?.[edge.baseId])return '历史底图缺少同族核对，请先复核或返工。';
+  const base=r.progress[edge.baseId]??r.scope.anchors?.[edge.baseId];
+  if(base?.external)continue;
+  if(r.transfers?.[edge.baseId])return block('底图已转入返工，请重新核对下游','relation');
+  if(r.legacyHints?.[edge.baseId]&&!linkOf(r,edge.baseId)&&!latest(r).independent?.[edge.baseId])return block('历史底图缺少同族核对，请先复核或返工。','relation');
+  if(awaitingFirst(r,edge.baseId)&&!base.review)return block('等待底图确认 · '+r.scope.items.find(i=>i.pageId===edge.baseId).name,'confirmation');
   if(base.rework||!base.resultVersionId||!base.sourceSha256||base.review?.decision==='repair'||base.review?.decision==='hold'||base.needsReview)
-   return '等待合格底图 · '+r.scope.items.find(i=>i.pageId===edge.baseId).name;
+   return block('等待合格底图 · '+r.scope.items.find(i=>i.pageId===edge.baseId).name);
  }
 }
 export function available(r,id){
@@ -86,15 +102,18 @@ export function available(r,id){
  return !r.paused&&s.state==='waiting'&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
 }
 export function annotate(record,item){
- const s=record.progress[item.pageId],dependency=blocked(record,item.pageId);
- const displayState=s.rework?'repair':s.unknown?'unknown':dependency?'waiting_base':s.review?.decision==='hold'?'hold':s.needsReview?'review':
+ const s=record.progress[item.pageId],gate=dependencyStatus(record,item.pageId),dependency=gate?.reason;
+ const transfer=record.transfers?.[item.pageId];
+ const displayState=record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown?'unknown':gate?.code==='confirmation'?'waiting_confirmation':
+  dependency?'waiting_base':awaitingFirst(record,item.pageId)&&!s.review?'review':s.review?.decision==='hold'?'hold':s.needsReview?'review':
   s.review?.decision==='pass'?'approved':s.review?.decision==='repair'||s.defect?'repair':s.state==='failed'&&s.phase==='restyle'&&s.used?'repair':
   s.waitingReview?'review':s.returned&&s.phase==='restyle'&&!s.resultVersionId?'candidate':s.state==='running'&&!s.used?'claimed':s.state==='completed'?'passed':s.state;
- return {...item,...s,displayState,dependency,relatedIds:relatedPages(record,item.pageId),suggestedBase:record.legacyHints?.[item.pageId],link:linkOf(record,item.pageId),
+ return {...item,...s,transfer,displayState,dependency,dependencyCode:gate?.code,relatedIds:relatedPages(record,item.pageId),suggestedBase:record.legacyHints?.[item.pageId],link:linkOf(record,item.pageId),
   exhausted:s.phase==='restyle'&&s.used>=1,dependents:record.scope.items.filter(i=>linkOf(record,i.pageId)?.baseId===item.pageId).map(i=>i.name)};
 }
 export function amend(service,r,input,profiles){
  if(!['restyle','full'].includes(r.scope.stage)||input.expectedVersion!==version(r))throw service.editError('要求版本已变化，请刷新后重新核对。',409);
+ if(r.scope.revisionOf||Object.keys(r.transfers??{}).length)throw service.editError('关联返工已冻结，修改范围需从原任务重新选择。',409);
  const old=latest(r),rules=rulesFor(service,{...old.rules,...input.rules});
  const links=checkLinks(service,r.scope.items,input.links??old.links);
  const independent=classification(service,r.scope.items,links,r.scope.familyHints??r.legacyHints,input.independent??old.independent);
@@ -136,7 +155,7 @@ export function amend(service,r,input,profiles){
   if(s.state==='waiting')s.reason='待按新要求准备';
  }
  (r.amendments??=[]).push({...entry,digest:digest(entry)});
- r.paused=true;r.stopReason='制作要求已更新，请核对已生成候选和待处理范围。';
+ r.paused=true;r.pauseSource='要求修订';r.stopReason='制作要求已更新，请核对已生成候选和待处理范围。';
 }
 export function checkHistory(service,r){
  let parent=r.hash;

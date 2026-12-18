@@ -7,13 +7,13 @@ async function run(){
  const html=await (await fetch(origin,{redirect:'error'})).text();
  const token=html.match(/name="editor-token" content="([^"]+)"/)?.[1];
  if(!token)throw Error('请先打开叠境工程。');
- const body={batchId,hash,action,pageId,ticket,confirmed:option==='--confirmed'};
+ const body={batchId,hash,action,pageId,ticket,executor:process.env.CODEX_THREAD_ID,confirmed:(['claim','pause'].includes(action)?pageId:option)==='--confirmed'};
  if(action==='begin')body.planPath=file;
  if(action==='fail')Object.assign(body,{reason:option,unknown:file==='unknown',defect:file==='unknown'?undefined:file});
  if(action==='receipt')Object.assign(body,{callId:option,resultPath:file});
  if(action==='assess'||action==='prepare'&&file){
   const data=JSON.parse((await readFile(action==='assess'?option:file,'utf8')).replace(/^\uFEFF/,''));
-  for(const key of action==='prepare'?['designNote','regions','theme','delta','preserve']:['decision','checks','evidence','risk','anchor','components','note','defect','severe','themeReview','continuity'])body[key]=data[key];
+  for(const key of action==='prepare'?['designNote','regions','theme','delta','preserve']:['decision','checks','evidence','risk','anchor','components','note','defect','severe','themeReview','continuity','revisionEvidence'])body[key]=data[key];
  }
  if(action==='publish')body.observation=JSON.parse(await readFile(option,'utf8'));
  const res=await fetch(origin+'/api/projects/'+projectId+'/creative/control',{method:'POST',redirect:'error',

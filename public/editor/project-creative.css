@@ -70,3 +70,33 @@
 #creative-revisions{max-height:150px;overflow:auto}
 #project-style-profile img{height:42px;width:52px;object-fit:contain;background:#111926;margin:3px}
 #project-style-profile span{display:inline-block;width:34px;height:18px}
+
+#creative-revision{width:min(1120px,96vw)}
+.revision-grid{display:grid;grid-template-columns:minmax(260px,2fr) minmax(0,3fr);gap:20px;margin:14px 0}
+#creative-tree{max-height:45dvh;overflow:auto}
+#creative-tree button{display:block;width:100%;text-align:left;margin:4px 0;white-space:normal}
+#creative-tree [aria-pressed=true]{background:#284573;border-color:#83adff}
+#creative-revision-size,#creative-ownership,#creative-versions{background:#1d293e;padding:10px 14px;margin:10px 0;border-radius:8px;line-height:1.6}
+#creative-ownership:empty,#creative-versions:empty{display:none}
+#creative-branch{background:#101722;padding:14px;border-radius:10px}
+#creative-branch figure{flex:1;margin:0;min-width:0}
+#creative-branch img{width:100%;height:22dvh;object-fit:contain}
+#creative-branch label,#creative-ownership label,#creative-revision label{white-space:normal}
+#creative-branch select{max-width:74%}
+#creative-versions details p{font-size:13px}
+#creative-overlay{overflow:auto;height:54dvh;background:#080e18}
+#creative-overlay canvas{display:block;max-width:none;max-height:none;object-fit:contain}
+#creative-images[hidden]{display:none}
+#creative-tools button,#creative-ownership button,#creative-linked button{white-space:normal}
+#creative-focus{max-width:230px}
+@media(max-width:740px){.revision-grid{grid-template-columns:1fr}#creative-tree{max-height:22dvh}}
+
+#creative-revision .creative-actions label,#creative-branch label{white-space:nowrap}
+#creative-revision .creative-actions select{width:auto}
+#creative-revision section{padding-block:8px}
+#creative-branch label{margin:6px 0}
+#creative-branch img{height:18dvh}
+#creative-revision .revision-grid{margin:7px 0}
+#creative-revision h3{margin:6px 0}
+#creative-branch label:has(textarea){display:block}
+#creative-branch label textarea{margin-top:6px}

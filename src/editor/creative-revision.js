@@ -1,3 +1,4 @@
+import {makeQuick} from './creative-quick.js';
 import {digest} from './reference-planning.js';
 import {designBinding,legacyBinding,projectRules,designGuide,styleProfile,rulesFor} from './creative-policy.js';
 import {effectiveProjectStyle} from './project-creative.js';
@@ -84,7 +85,7 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
    basisBatch:owner.scope.batchId,source:item.source,style:item.style,design:item.design,candidate:c,
    resultVersionId:c.id,sourceSha256:c.sha256,external:true,stem:'screen',state:'completed',used:0};
  }
- async function preview(id,{batchId,pageId,mode='latest'}){
+ async function preview(id,{batchId,pageId,mode='latest'},all=false){
   const r=await inspectRecord(id,batchId),s=r.scope;
   if(!s.workflows.restyle||!s.items.some(i=>i.pageId===pageId)||!['original','latest'].includes(mode))bad('请选择原换风格任务中的界面。');
   const p=await service.readCanvasProject(id),old=latest(r);
@@ -101,6 +102,7 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
    for(const [key,e] of [...Object.entries(hints),...Object.entries(old.links??{})])
     if(group.has(key)||group.has(e.baseId)){group.add(key);group.add(e.baseId);}
   }while(count!==group.size);
+  if(all)for(const i of items)group.add(i.pageId);
   const rows=items.filter(i=>group.has(i.pageId));
   const select=links=>Object.fromEntries(Object.entries(links??{}).filter(([key])=>group.has(key)));
   const originalLinks=select(old.links);
@@ -124,9 +126,11 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
  }
  async function revision(id,query){return (await preview(id,query)).data;}
  async function createRevision(id,input){
-  return service.candidateOperation('creative:'+id,async()=>{
+  return service.candidateOperation('creative:'+id,()=>commitRevision(id,input));
+ }
+ async function commitRevision(id,input,auto){
    const {operationId:batchId,pageId,mode,range}=input;
-   if(!validId(batchId)||!['single','family','downstream'].includes(range)||!['latest','original'].includes(mode)||
+   if(!validId(batchId)||!(auto||['single','family','downstream'].includes(range))||!['latest','original'].includes(mode)||
     input.confirmed!==true||!Array.isArray(input.reasons)||!input.reasons.length||input.reasons.some(x=>!reasons.includes(x))||
     typeof input.note!=='string'||input.note.length>800||input.reasons.includes('其他')&&!input.note.trim())bad('请选择范围、原因并确认新增预算。');
    const prior=await load(id,batchId).catch(e=>{if(e.code!=='ENOENT')throw e;});
@@ -134,14 +138,14 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
     if(prior.request!==digest(input))bad('操作编号已冻结，请重开原返工任务。');
     return view(prior);
    }
-   const {r,p,rows,bases,data}=await preview(id,input);
-   if(r.cancelled||!r.paused||input.hash!==r.hash||input.digest!==data.digest)bad('请先暂停原任务并刷新规则与返工范围。');
+   const {r,p,rows,bases,data}=auto?.pack??await preview(id,input);
+   if(r.cancelled||!auto&&!r.paused||input.hash!==r.hash||input.digest!==data.digest)bad('请先暂停原任务并刷新规则与返工范围。');
    const graph=checkLinks(service,rows,input.links);
    for(const [key,hint] of Object.entries(data.links)){
     const note=input.corrections?.[key];
     if(graph[key]?.baseId!==hint.baseId&&(typeof note!=='string'||note.trim().length<4||note.length>500))bad('底图关系缺漏或与建议不符，请查看原图并说明纠正依据。');
    }
-   const ids=revisionRangeFor(pageId,range,graph,r.scope.anchors);
+   const ids=auto?new Set(input.pageIds):revisionRangeFor(pageId,range,graph,r.scope.anchors);
    for(const [key,h] of Object.entries(r.scope.links??{})){
     if(ids.has(key)&&!graph[key]&&!data.links[key]&&!(typeof input.corrections?.[key]==='string'&&input.corrections[key].trim().length>=4))
      bad('与历史底图关系不同，请确认改为独立页的依据。');
@@ -176,15 +180,22 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
     anchors[baseId]=bases[baseId];
    }
    const revisionOf={batchId:r.scope.batchId,hash:r.hash,requirement:version(r),mode,range,oldRequests,origin:pageId,used:data.used,
-    reasons:[...new Set(input.reasons)],note:input.note.trim(),originalLinks:data.originalLinks,corrections:input.corrections,
+    reasons:[...new Set(input.reasons)],note:input.note.trim(),originalLinks:data.originalLinks,corrections:input.corrections,perPage:auto?.perPage,quick:auto?true:undefined,
     evidence:data.pages.filter(i=>ids.has(i.pageId)).map(({pageId,candidate,defect,note})=>({pageId,candidateId:candidate?.id,sha256:candidate?.sha256,defect,note}))};
    const scope=JSON.parse(JSON.stringify({projectId:id,batchId,name:p.name,style:mode==='latest'?p.projectStyles?.default:r.scope.style,stage:'restyle',
     items,workflows,rules,profiles,links,anchors,revisionOf,familyHints:data.links,total:items.length,skipped:0,budget:items.length,createdAt:new Date().toISOString()}));
    const record={scope,hash:digest(scope),request:digest(input),progress,paused:false};
+   if(auto){
+    record.quickRequest=auto.key;
+    if(!r.paused){
+     r.paused=true;r.stopReason='已确认关联返工，原任务暂停。';r.pauseSource='编辑器用户';
+     await save(r);
+    }
+   }
    await save(record);return view(record);
-  });
  }
- return {revision,createRevision,approved};
+ const quick=makeQuick({service,index,load,inspectRecord,save,view,preview,commitRevision,differences,bad});
+ return {revision,createRevision,approved,quick};
 }
 
 

@@ -10,7 +10,7 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {prepareImageVersionAdoption,prepareAdoptionRestoration} from '../../test-support/image-version-restoration-fixture.js';
 
-async function fixture(t){
+async function fixture(t,externalStyle=false){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-style-batch-'))),service=new ProjectService(join(root,'projects'));
  const {origin,server}=await startTestServer(()=>createEditorServer({service,root:service.root}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
@@ -27,7 +27,7 @@ async function fixture(t){
  const f=await prepareImageVersionAdoption({ok,origin,directory:root});
  const rules={palette:'金色',shape:'圆形',material:'铜',effects:'外发光'};
  const {style}=await service.globalStyles.create(service.current(f.projectId),{operationId:randomUUID(),name:'战役',rules},async()=>({
-  source:{projectId:f.projectId,pageId:f.pageId},sources:[{name:'示例',bytes:solidPng(80,60,55)}],validate(){}}));
+  source:{projectId:externalStyle?randomUUID():f.projectId,pageId:f.pageId},sources:[{name:'示例',bytes:solidPng(80,60,55)}],validate(){}}));
  const path=f.projectPath+'/creative',bind=async(s,pageId)=>ok(path+'/style',{pageId,revision:(await ok(f.projectPath)).revision,
   styleId:s?.id??null,expectedDigest:s?.digest});
  return {...f,root,origin,ok,style,bind,path,service};
@@ -462,7 +462,7 @@ test('首次重绘要求题材替换说明，源角色标志不能再进入正�
  assert.match(ready.prompt.text,/原创重甲战士/);
  assert.match(ready.prompt.text,/赤铜护腕/);
  assert.doesNotMatch(ready.prompt.text,/保留身份与功能/);
- assert.equal(ready.designSkill.version,'project-restyle-v3');
+ assert.equal(ready.designSkill.version,'project-restyle-v4');
  assert.equal((await w.read()).used,0);
 });
 
@@ -557,7 +557,7 @@ test('题材按工程版本冻结，自动建议基于实际风格，旧批次�
  assert.equal(plan.rules.firstReview,'auto');
  const old=await f.ok(f.path+'/task?batchId='+pack.batchId);
  assert.notEqual(old.rules.direction.world,'原创沙城');
- assert.equal(old.differences.skill.original.version,'project-restyle-v3');
+ assert.equal(old.differences.skill.original.version,'project-restyle-v4');
  assert.equal(old.differences.requirement,1);
  assert.ok(old.differences.changed.includes('题材替换'));
 });
@@ -594,7 +594,7 @@ test('独立返工基于原图重新建树，双向关联，取消后原任务�
  assert(result.paused);assert.equal(result.remaining,3);assert.equal(result.items[1].displayState,'waiting_base');
 });
 test('仅重做状态页复用原底图，独立预算与审核，原批次恢复跳过已验收页',async t=>{
- const f=await family(t,3),[a,b,c]=f.pageIds;
+ const f=await family(t,3,true),[a,b,c]=f.pageIds;
  const pack=await f.freeze(f.scope.suggestions),act=f.action(pack);
  async function make(run,pageId,base){
   const work=await run('next');
@@ -614,7 +614,11 @@ test('仅重做状态页复用原底图，独立预算与审核，原批次恢�
  }
  await make(act,a);
  const root=(await act('pause')).items[0].candidateId;
+ await act('review',{pageId:a,decision:'repair',defect:'style',candidateId:root,note:'检查题材'});
+ const {plan}=quickApi(f);
+ assert((await plan({intent:'latest'})).targets.some(x=>x.pageId===a&&x.category==='返工'));
  await act('review',{pageId:a,decision:'pass',verified:true,candidateId:root,note:'核对样本'});
+ assert((await plan({intent:'latest'})).skipped.some(x=>x.pageId===a));
  const before=await f.ok(f.path+'/task?batchId='+pack.batchId);
  const preview=await f.ok(f.path+'/revision?batchId='+pack.batchId+'&pageId='+b+'&mode=original');
  const child=await f.ok(f.path+'/revision',{batchId:pack.batchId,hash:pack.hash,operationId:randomUUID(),pageId:b,mode:'original',range:'single',confirmed:true,reasons:['文字内容样式'],note:'',links:preview.links,digest:preview.digest});
@@ -629,6 +633,7 @@ test('仅重做状态页复用原底图，独立预算与审核，原批次恢�
  await f.action(child)('cancelRevision',{confirmed:true,editor:true});
  const resumed=await act('resume');
  assert.equal(resumed.items[1].displayState,'replaced');
+ assert.match(resumed.prompt,/冻结生图总上限 3 次，已用 1 次，剩余 2 次/);
  assert.equal(resumed.used,1);assert.equal(resumed.children.find(i=>i.batchId===child.batchId).used,1);
  await act('next',{},409);
 });
@@ -675,8 +680,138 @@ test('纠正指定根底图及错连后仅冻结相连范围，变更须有核�
  assert.equal(child.links[a].baseId,b);
  assert.equal((await f.action(child)('next')).pageId,b);
 });
-async function family(t,n=2){
- const f=await fixture(t);await f.bind(f.style);
+function quickApi(f){
+ const run=(body,status)=>f.ok(f.path+'/quick',body,status);
+ return {plan:run,confirm:(plan,extra={},status)=>run({...plan.request,confirmed:true,operationId:randomUUID(),digest:plan.digest,...extra},status)};
+}
+test('一句话建议同族范围，预览只读，确认暂停原任务并独立冻结，重复确认只读原结果',async t=>{
+ const f=await family(t,3,true),[a,b,c]=f.pageIds;
+ const origin=await f.freeze(f.scope.suggestions),{plan,confirm}=quickApi(f);
+ const note='人物还是诸葛亮，没有改成传奇风格，而且几个猜拳界面的共用区域不一致。';
+ const only=await plan({intent:'redo',pageId:b,note:'只修本页文字'});
+ assert.equal(only.range,'single');assert(!only.canConfirm);
+ const show=await plan({intent:'redo',pageId:b,note});
+ assert.equal(show.batchId,origin.batchId);assert.equal(show.range,'family');
+ assert.deepEqual(show.targets.map(x=>x.pageId),[a,b,c]);
+ assert(show.reasons.includes('题材残留')&&show.reasons.includes('共用区域不一致'));
+ assert(show.pause&&show.canConfirm);assert.equal(show.budget,3);
+ assert(!(await f.action(origin)('status')).paused);
+ const operationId=randomUUID();
+ await confirm(show,{operationId,note:'不同要求'},409);
+ const revision=await confirm(show,{operationId});
+ assert.equal(revision.revisionOf.batchId,origin.batchId);
+ assert(revision.prompt.includes(note)&&revision.prompt.includes(revision.hash)&&revision.prompt.includes(origin.batchId));
+ assert.equal((await confirm(show,{operationId})).batchId,revision.batchId);
+ const prior=await f.action(origin)('status');
+ assert(prior.paused);assert.equal(prior.used??0,0);assert.equal(prior.children.length,1);
+ const duplicate=await plan({intent:'redo',pageId:b,note});
+ assert.equal(duplicate.budget,0);assert.equal((await confirm(duplicate)).batchId,revision.batchId);
+ const reopened=await plan({intent:'continue',pageId:b});
+ assert.equal(reopened.batchId,revision.batchId);assert.equal(reopened.budget,0);
+ assert.equal(reopened.rootId,origin.batchId);
+ const latest=await plan({intent:'latest'});
+ assert.equal(latest.batchId,origin.batchId);assert.equal(latest.targets.length,0);
+ assert.equal((await confirm(reopened)).hash,revision.hash);
+});
+test('继续制作预览检测状态变化，自动接续原暂停任务，复用预算并保护执行权',async t=>{
+ const f=await family(t),b=await f.freeze(f.scope.suggestions),act=f.action(b),{plan,confirm}=quickApi(f);
+ const pre=await plan({intent:'continue'});
+ await act('pause');await confirm(pre,{},409);
+ const resume=await plan({intent:'continue'});
+ assert.equal(resume.budget,0);assert.equal(resume.remaining,b.budget);assert(resume.resume&&resume.canConfirm);
+ const operationId=randomUUID(),active=await confirm(resume,{operationId});
+ assert(!active.paused);assert.equal(active.batchId,b.batchId);
+ assert.equal((await confirm(resume,{operationId})).hash,b.hash);
+ await act('next');
+ const conflict=await plan({intent:'latest'});
+ assert(!conflict.canConfirm);assert.match(conflict.blockers.join(''),/执行对话/);
+ await confirm(conflict,{},409);
+ assert(!(await act('status')).paused);
+});
+test('整批最新规则区分待制作和返工，新增预算只覆盖选中页，过期计划无法确认',async t=>{
+ const f=await family(t,3,true),[a,b,c]=f.pageIds;
+ const p=await f.freeze(f.scope.suggestions),act=f.action(p),{plan,confirm}=quickApi(f);
+ const work=await act('next');
+ await act('fail',{pageId:a,ticket:work.ticket,reason:'未按设计尺寸排版',defect:'layout'});
+ await act('pause');
+ const preview=await plan({intent:'latest'});
+ assert.equal(preview.targets.find(x=>x.pageId===a).category,'返工');
+ assert.equal(preview.targets.find(x=>x.pageId===b).category,'未完成');
+ assert.equal(preview.budget,3);assert.equal(preview.pause,false);
+ const rev=await confirm(preview);
+ assert.equal(rev.budget,3);assert.equal(rev.revisionOf.batchId,p.batchId);
+ assert.equal(rev.links[c].baseId,b);assert((await act('status')).paused);
+ await confirm(preview,{},409);
+});
+test('调用结果未知时三个快捷入口均不改变暂停和预算',async t=>{
+ const f=await designBatch(t),{work,ready}=f;
+ await work.run('begin',{confirmed:true,planPath:ready.planPath});
+ await work.run('fail',{reason:'等待原图',unknown:true});
+ const {plan,confirm}=quickApi(f);
+ for(const intent of ['continue','redo','latest']){
+  const view=await plan({intent,pageId:f.pageId,note:'题材不符'});
+  assert(!view.canConfirm);assert.match(view.blockers.join(''),/回执/);
+  await confirm(view,{},409);
+ }
+ const result=await work.read();assert(result.paused);assert.equal(result.used,1);assert.equal(result.children.length,0);
+});
+test('编辑器当前页一句话重新制作，摘要确认后可手动复制，新任务可从继续制作找回',async t=>{
+ const f=await family(t,3,true),original=await f.freeze(f.scope.suggestions);
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.url.href});
+ const el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
+ await page.waitFor(()=>el('page-redo')&&!el('page-redo').hidden,'当前页重新制作');
+ await click('page-redo');
+ const note=el('problem');note.value='全系列角色和共用按钮不一致';note.oninput();await page.advanceTimers(400);
+ await page.waitFor(()=>el('brief').querySelector('h3')?.textContent.includes('3 页')&&!el('confirm-quick').disabled,'自动建议');
+ assert(!(await f.action(original)('status')).paused);
+ await click('confirm-quick');
+ await page.waitFor(()=>el('quick-prompt').value?.includes(original.batchId),'手动交接');
+ const task=await f.action(original)('status');
+ assert(task.paused);assert.equal(task.children.length,1);
+ assert(el('quick-prompt').value.includes(task.children[0].batchId));
+ await click('quick-close');await click('continue');
+ await page.waitFor(()=>el('brief').querySelector('h3')?.textContent.includes('原任务')&&!el('confirm-quick').disabled,'接续');
+ await click('quick-close');await click('batch-open');
+ await page.waitFor(()=>el('batch').open&&!el('latest').hidden,'整批按最新规则继续');
+});
+test('设计尺寸已变时接续阻断，原任务保持暂停，最新规则使用新尺寸',async t=>{
+ const f=await family(t,1,true),batch=await f.freeze({});
+ await f.action(batch)('pause');
+ await f.ok(f.projectPath+'/resize-page',{pageId:f.pageId,expectedRevision:f.scope.revision,width:160,height:120});
+ const {plan,confirm}=quickApi(f),original=await plan({intent:'continue'});
+ assert(!original.canConfirm);assert.match(original.checks[0].reason,/尺寸/);
+ await confirm(original,{},409);
+ assert((await f.action(batch)('status')).paused);
+ const next=await plan({intent:'latest'});assert.equal(next.size,'160×120');
+});
+test('快捷接续重试后恢复等待范围，明确移交后旧执行者不能接管',async t=>{
+ const f=await family(t,2,true),pack=await f.freeze(f.scope.suggestions),act=f.action(pack);
+ const first=await act('next');
+ await act('fail',{pageId:first.pageId,ticket:first.ticket,reason:'受控中断'});await act('retry');await act('pause');
+ const {plan,confirm}=quickApi(f),resume=await plan({intent:'continue'});
+ assert(resume.transfer);await confirm(resume,{},409);
+ const state=await confirm(resume,{transfer:true});
+ assert(!state.paused);assert.equal(state.retryOnly,undefined);assert(state.execution.pending);
+ await act('claim',{confirmed:true},409);
+ await act('claim',{confirmed:true,executor:'new-thread'});
+ assert.equal((await act('next',{executor:'new-thread'})).pageId,first.pageId);
+});
+test('旧任务没有执行者记录但已领取，确认移交才可接续并更换凭据',async t=>{
+ const f=await family(t,2,true),pack=await f.freeze(f.scope.suggestions),act=f.action(pack);
+ const work=await act('next');
+ await act('pause');
+ const path=join(f.service.directory(f.projectId),'.creative-batches',pack.batchId+'.json');
+ const old=JSON.parse(await readFile(path));delete old.execution;await writeFile(path,JSON.stringify(old));
+ const {plan,confirm}=quickApi(f),resume=await plan({intent:'continue'});
+ assert(resume.transfer);await confirm(resume,{},409);
+ const state=await confirm(resume,{transfer:true});
+ assert(state.execution.pending);assert(!state.paused);
+ await act('claim',{confirmed:true,executor:'new-thread'});
+ assert.notEqual(JSON.parse(await readFile(path)).progress[work.pageId].ticket,work.ticket);
+});
+async function family(t,n=2,externalStyle=false){
+ const f=await fixture(t,externalStyle);await f.bind(f.style);
  const pageIds=[f.pageId];
  for(let i=1;i<n;i++){
   const filePath=join(f.root,'签到'+i+'.png');await writeFile(filePath,solidPng(80,60,20+i));

@@ -2498,7 +2498,7 @@ function returnToProjectList(){
   projectOnboarding.close(false);
   inlineEditor?.preserve();rememberPageView();closePanel(false);closePageRename();
   imageVersionCompare.scope();updateCanvasAddress();$('#project-more').open=false;
-  for(const id of ['canvas-link-fallback','save-button','history-actions','style-button','project-style-current','creative-batch-open','project-title','home-button',
+  for(const id of ['canvas-link-fallback','save-button','history-actions','style-button','project-style-current','creative-batch-open','creative-continue','creative-page-redo','project-title','home-button',
    'canvas-project-tools','canvas-copy-link','task-recovery-button','editor','reference-planning','component-generation','visual-drafts']){
    $('#'+id).hidden=true;
   }

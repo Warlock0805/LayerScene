@@ -9,6 +9,11 @@ export function effectiveProjectStyle(project,pageId){
  return project.projectStyles?.overrides?.[pageId]??project.projectStyles?.default;
 }
 
+export function isStyleBaseline(project,pageId){
+ const style=effectiveProjectStyle(project,pageId);
+ return style?.baselineId===pageId||!!style?.references.some(r=>r.source?.projectId===project.id&&r.source.pageId===pageId);
+}
+
 export function createProjectCreative(service,restoration){
  const fail=(message,status=409)=>{throw service.editError(message,status);};
  async function bind(id,{styleId,expectedDigest,pageId,revision,baselineId,shared}){

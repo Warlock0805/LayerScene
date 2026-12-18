@@ -50,6 +50,15 @@ export function executionAccess(r,input,bad){
  r.execution={owner:identity,lastActivity:now(),pageId:input.pageId,phase:step?.phase};
  return {};
 }
+export function resumeBatch(record,retry=false){
+ if(record.paused){
+  if(record.qualityStopped){record.quality=[];delete record.qualityStopped;}
+  record.infrastructure=0;
+  delete record.stopReason;
+ }
+ record.paused=false;
+ if(!retry)delete record.retryOnly;
+}
 export function recordPause(r){
  const source=r.pauseSource;delete r.pauseSource;
  if(!r.paused){delete r.pauseInfo;return;}

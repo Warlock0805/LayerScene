@@ -1,0 +1,236 @@
+import {digest} from './reference-planning.js';
+import {validId} from './canvas-sources.js';
+import {imageVersionCanvas} from './image-version-canvas.js';
+import {latest,version,blocked,awaitingFirst} from './creative-schedule.js';
+import {executionAccess,resumeBatch} from './creative-execution.js';
+import {isStyleBaseline} from './project-creative.js';
+import {sourceVersions} from './canvas-component-observation.js';
+import {frozenStyleArtifacts,readStyleImage} from './saved-styles.js';
+import {designGuide} from './creative-policy.js';
+import {boundRestyleWorkflow} from './batch-restyle-skill.js';
+import {compare} from './creative-comparison.js';
+import {revisionRangeFor,creativeStages} from '../../public/editor/creative-scope.js';
+
+// 本地只给出可纠正的建议，原话与原图一并交给冻结的设计规则复核。
+const patterns=[
+ ['画幅尺寸',/画幅|横屏|竖屏|横版|竖版|分辨率|设计尺寸|宽高比|\d{3,4}\s*[x×*]\s*\d{3,4}/i],
+ ['布局',/布局|排版|构图|位置关系/],['风格',/风格|美术|色调|配色|材质/],
+ ['题材残留',/题材|角色|人物|造型|世界观|原作|服饰|道具|场景没|还是原|残留|没[有]?改成/],
+ ['共用区域不一致',/共[用享]|公[共用]|不一致|不统一|漂移|没有复用|保持一致/],
+ ['底图错误',/底图|依赖|遮罩下|母版/],['控件位置尺寸',/控件|按钮|位置|大小|偏移|错位|缩放/],
+ ['文字内容样式',/文字|字体|文案|错字|字号|字效|标题/],['业务状态',/状态|选中|禁用|功能|数字|数量|数值|奖励/]
+];
+function recommend(note){
+ const reasons=patterns.filter(([,pattern])=>pattern.test(note)).map(([reason])=>reason);
+ const limited=/只(?:改|修|重做|处理|要.*这页)|仅(?:此|本|当前|改|修|重做|处理)|不要改其他/.test(note);
+ const range=limited?'single':
+  /后续|下游|之后的|后面的/.test(note)?'downstream':
+  /整组|同族|全套|系列|几个界面|所有界面/.test(note)||reasons.some(x=>['题材残留','共用区域不一致'].includes(x))?'family':
+  reasons.includes('底图错误')?'downstream':'single';
+ return {limited,range,reasons:reasons.length?reasons:['其他']};
+}
+const done=s=>s.state==='completed'&&!s.needsReview&&!['hold','repair'].includes(s.review?.decision);
+const flight=s=>s.unknown||s.state==='running'&&(s.used||s.callId)&&!s.returned;
+function protection(project,item){
+ const p=project.pages.find(x=>x.id===item.pageId);
+ if(!p)return '界面已移除';
+ const g=imageVersionCanvas(project,p.id);
+ if(g.adoptedLayered||g.adoptedWhole)return '保护人工采用版本';
+ if(p.canvasLayoutVersions||p.instances.some(i=>!i.sourceImage)||g.nodes.some(n=>n.kind==='layered'))return '保护分层和手动调整';
+ if(item.baseline||isStyleBaseline(project,p.id))return '保护风格基准';
+}
+function defect(x,oldLink,newLink){
+ if(x.candidate?.frame)return ['画幅尺寸',x.candidate.frame];
+ const reviewed=x.review?.decision==='pass'&&x.review.verified&&x.review.candidateId===x.resultVersionId;
+ if(x.review?.decision==='repair'||x.defect&&!reviewed||x.state==='failed'){
+  const reason=({frame:'画幅尺寸',layout:'布局',style:'风格',state:'业务状态',text:'文字内容样式',mask:'底图错误'})[x.defect]??'其他';
+  return [reason,x.review?.note||x.reason||'上次制作或审核未通过'];
+ }
+ if(!x.resultVersionId)return;
+ if(newLink&&(!x.base||oldLink?.baseId!==newLink.baseId))return ['底图错误','缺少对应底图的版本或继承依据'];
+ if(x.needsReview)return ['其他','原审核依据已失效'];
+}
+export function makeQuick({service,index,load,inspectRecord,save,view,preview,commitRevision,differences,bad}){
+ async function locate(id,{batchId,intent,pageId}){
+  const tasks=await index(id);
+  // 优先最近未完成的工作；整批更新从原始批次计算，已关联的页由各子任务接续。
+  for(const t of tasks){
+   if(t.cancelled||batchId&&t.batchId!==batchId||!batchId&&intent==='latest'&&t.parentId)continue;
+   const r=await inspectRecord(id,t.batchId);
+   if(intent!=='continue'&&!r.scope.workflows.restyle)continue;
+   const pending=r.scope.items.some(i=>{
+    const key=i.pageId,x=r.progress[key];
+    if(x.rework||r.transfers[key])return false;
+    if(intent==='redo')return key===pageId&&x.phase==='restyle';
+    return !done(x)||awaitingFirst(r,key);
+   });
+   if(pending||intent==='latest'||batchId&&intent==='continue')return r;
+  }
+  bad(intent==='redo'?'当前页没有可关联的换风格任务，请先在批量处理中选择制作范围。':'没有可接续的任务，请在批量处理中查看已完成结果。');
+ }
+ async function propose(id,input){
+  const {intent,pageId,range:choice='auto'}=input,note=String(input.note??'').trim();
+  if(!['redo','continue','latest'].includes(intent)||!['auto','single','downstream','family'].includes(choice)||note.length>800)bad('请核对操作与问题描述。',400);
+  const r=await locate(id,input),s=r.scope,old=latest(r);
+  let rootId=s.batchId;
+  if(s.revisionOf){
+   const parents=new Map((await index(id)).map(i=>[i.batchId,i.parentId]));
+   while(parents.get(rootId)){
+    const parent=parents.get(rootId);parents.delete(rootId);rootId=parent;
+   }
+  }
+  const focus=intent==='redo'?pageId:s.items[0].pageId;
+  const request={intent,pageId:focus,batchId:s.batchId,note,range:choice};
+  const pack=s.workflows.restyle?await preview(id,{batchId:s.batchId,pageId:focus,mode:intent==='continue'?'original':'latest'},intent!=='redo'):null;
+  const p=pack?.p??await service.readCanvasProject(id),data=pack?.data;
+  const current=compare(p,view(r)),links=data?.links??{};
+  const diff=data?await differences(service,p,r,links):null;
+  const suggestion=recommend(note),targets=[],checks=[],skipped=[],blockers=[];
+  const reasons=intent==='redo'?suggestion.reasons:[];
+  const active=Object.values(r.progress).filter(x=>x.state==='running');
+  if(Object.values(r.progress).some(flight))blockers.push('在途调用或结果未知，先在原对话核对原始回执。');
+  if(r.execution?.pending)blockers.push('正在移交，请先由指定的新对话接管原任务。');
+  if(r.execution?.owner&&active.length&&!r.paused)blockers.push('执行对话仍在处理，请先核实执行进度并暂停。');
+  const add=(rows,i,reason,category)=>rows.push({pageId:i.pageId,name:i.name,reason,category});
+  let range=intent==='latest'?'all':intent==='continue'?'remaining':choice==='auto'?suggestion.range:choice;
+  let ids=intent==='redo'?revisionRangeFor(focus,range,links,s.anchors):new Set(s.items.map(i=>i.pageId));
+  const missingBase=()=>[...ids].some(key=>links[key]&&!ids.has(links[key].baseId)&&!pack.bases[links[key].baseId]);
+  let expanded=false;
+  if(intent==='redo'&&choice==='auto'&&range!=='family'&&missingBase()&&!suggestion.limited){
+   range='family';ids=revisionRangeFor(focus,range,links,s.anchors);expanded=true;
+  }
+  const perPage={};
+  for(const x of current.items){
+   const key=x.pageId,edge=links[key],prior=old.links?.[key];
+   if(!ids.has(key))continue;
+   if(x.transfer||x.rework){add(skipped,x,'已转入关联返工');continue;}
+   const issue=defect(x,prior,edge);
+   const held=awaitingFirst(r,key)&&x.review?.decision!=='repair'||x.review?.decision==='hold';
+   if(intent==='continue'){
+    if(held){add(checks,x,'请先核对底图或暂缓项');continue;}
+    if(done(x)){add(skipped,x,'已完成');continue;}
+    const page=p.pages.find(i=>i.id===key);
+    if(!page||page.width!==x.design.width||page.height!==x.design.height){
+     add(checks,x,page?'设计尺寸已变，请按最新规则继续':'界面已移除');continue;
+    }
+    if(x.needsReview||x.state==='failed'||x.review?.decision==='repair'||x.dependencyCode==='relation'){
+     add(checks,x,x.dependency||issue?.[1]||'需复核原候选');continue;
+    }
+    if(x.state==='running'&&x.returned){add(checks,x,'等待原候选审核');continue;}
+    add(targets,x,x.dependency||'使用原冻结规则','未完成');continue;
+   }
+   const locked=protection(p,x);
+   if(locked){add(skipped,x,locked);continue;}
+   if(x.phase!=='restyle'){add(skipped,x,'已进入后续阶段，沿原任务接续');continue;}
+   if(held||x.state==='running'&&x.used||x.candidate&&!x.resultVersionId&&!issue){
+    add(checks,x,held?'等待人工核对':'已有候选或原始回执，先完成审核');continue;
+   }
+   const row=data.pages.find(i=>i.pageId===key);
+   const page=p.pages.find(i=>i.id===key);
+   const source=page&&row?.source&&sourceVersions(p,key).sources.find(i=>i.id===row.source.versionId&&i.sha256===row.source.sha256);
+   if(!row?.style||!source||prior&&!edge){
+    add(checks,x,!row?.style?'缺少工程风格':!source?'原图不可用':'原依赖与新建议冲突，需核对底图');continue;
+   }
+   if(intent==='latest'&&done(x)&&!issue){
+    if(row.eligible)add(skipped,x,'已通过，保留原成果');
+    else add(checks,x,'已完成，需核对版次、风格或原件证据');
+    continue;
+   }
+   if(intent==='latest'&&issue)perPage[key]=[issue[0]];
+   add(targets,x,intent==='redo'?note:issue?.[1]||'尚未完成，按最新规则准备',intent==='redo'||issue?'返工':'未完成');
+  }
+  if(intent!=='continue'){
+   // 只允许计划内的底图或已验证的精确外部原件，逐层剔除不可执行的分支。
+   let count;
+   do{
+    count=targets.length;
+    for(const x of [...targets]){
+     const base=links[x.pageId]?.baseId;
+     if(!base||targets.some(i=>i.pageId===base)||pack.bases[base]&&!checks.some(i=>i.pageId===base))continue;
+     targets.splice(targets.indexOf(x),1);add(checks,x,'缺少已验收底图，请核对同族关系或选择整个同族');
+    }
+   }while(targets.length!==count);
+   if(intent==='redo'&&!targets.some(x=>x.pageId===focus))blockers.push('当前页受保护或缺少底图，请查看下方核对项。');
+   if(intent==='redo'&&!note)blockers.push('请简述要修正的问题。');
+  }
+  if(!targets.length)blockers.push(checks.length?'请先处理待核对项。':'没有需要重复制作的页面。');
+  const unchanged=intent==='latest'&&!diff.changed.length&&!checks.length&&!targets.some(x=>x.category==='返工')&&
+   targets.every(x=>!blocked(r,x.pageId)||r.progress[x.pageId].state==='waiting')&&!skipped.some(x=>!done(r.progress[x.pageId])&&!r.transfers[x.pageId]);
+  const duplicate=intent==='redo'&&s.revisionOf?.note===note&&s.revisionOf.mode==='latest'&&
+   targets.length===s.items.length&&targets.every(x=>!r.progress[x.pageId].used&&r.progress[x.pageId].state==='waiting')&&
+   s.workflows.design?.sha256===data.workflows.design.sha256&&s.workflows.restyle.fingerprint===data.workflows.restyle.fingerprint&&
+   !diff.changed.some(x=>x!=='底图关系')&&targets.every(x=>old.links?.[x.pageId]?.baseId===links[x.pageId]?.baseId);
+  const reuse=intent==='continue'||unchanged||duplicate;
+  if(reuse&&s.workflows.restyle&&targets.some(x=>r.progress[x.pageId].phase==='restyle')){
+   try{
+    await designGuide(service,s.workflows.design);
+    await boundRestyleWorkflow(service,s.workflows.restyle);
+    const verified=new Set();
+    for(const x of targets){
+     const item=s.items.find(i=>i.pageId===x.pageId),step=r.progress[x.pageId];
+     if(step.phase!=='restyle')continue;
+     if(!verified.has(item.style.digest)){
+      await frozenStyleArtifacts(service,id,item.style);
+      verified.add(item.style.digest);
+     }
+     const ref=sourceVersions(p,x.pageId).sources.find(i=>i.id===item.source.versionId&&i.sha256===item.source.sha256);
+     if(!ref)throw Error(x.name+' 的原图版本已变化');
+     await readStyleImage(service,id,ref);
+    }
+   }catch(e){blockers.push('原冻结依据无法核实，请先恢复原件或按最新规则继续。'+e.message);}
+  }
+  if(reuse&&checks.length)blockers.push('原任务有阻断，请先核对或选择按最新规则继续。');
+  if(reuse&&r.qualityStopped)blockers.push('已触发质量停止，请在批量处理中先复核候选。');
+  const transfer=!!(reuse&&(r.execution?.owner||active.length));
+  const selected=new Set(targets.map(x=>x.pageId)),rows=(pack?.rows??s.items).filter(i=>selected.has(i.pageId));
+  const styles=[...new Set(rows.map(i=>reuse?s.items.find(x=>x.pageId===i.pageId).style:i.style).filter(Boolean).map(t=>t.name+' v'+t.number))];
+  const sizes=[...new Set((reuse?s.items.filter(i=>selected.has(i.pageId)):rows).map(i=>i.design.width+'×'+i.design.height))];
+  const focusNotes=targets.flatMap(x=>perPage[x.pageId]??[]);
+  if(intent==='latest')reasons.push(...new Set(focusNotes));
+  const plan={request,rootId,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
+   changed:diff?.changed??[],requirement:version(r),skill:(reuse?diff?.skill.original:data?.workflows.design)?.version,
+   style:styles.join('、'),size:sizes.join('、'),manual:(reuse?old.rules:data?.rules)?.firstReview==='manual',
+   paused:r.paused,owner:r.execution?.owner,transfer,used:current.used,remaining:current.remaining,budget:reuse?0:targets.length,
+   resume:reuse&&r.paused,pause:!reuse&&!r.paused,reuse,canConfirm:!blockers.length,canUpdate:!!data,
+   links:Object.fromEntries(Object.entries(links).filter(([key])=>selected.has(key)))};
+  return {r,pack,perPage,plan:{...plan,digest:digest([plan,r,p.revision,data?.digest])}};
+ }
+ return async function quick(id,input){
+  if(!input?.confirmed)return (await propose(id,input??{})).plan;
+  return service.candidateOperation('creative:'+id,async()=>{
+   const {operationId,batchId}=input;
+   if(input.confirmed!==true||!validId(operationId)||!validId(batchId))bad('确认操作无效。');
+   const key=digest(input);
+   const previous=await load(id,operationId).catch(e=>{if(e.code!=='ENOENT')throw e;});
+   if(previous){
+    if(previous.quickRequest!==key||previous.cancelled)bad('请重新读取已有任务。');
+    return view(await inspectRecord(id,operationId));
+   }
+   const original=await inspectRecord(id,batchId);
+   if(original.lastQuick?.id===operationId){
+    if(original.lastQuick.key!==key||original.cancelled)bad('任务状态已变更。');
+    return view(original);
+   }
+   const {r,pack,plan,perPage}=await propose(id,input);
+   if(!plan.canConfirm||plan.digest!==input.digest)bad('任务、范围或规则已变化，请重新分析后确认。');
+   if(plan.reuse){
+    if(plan.transfer){
+     if(input.transfer!==true)bad('请确认移交给新对话。');
+     r.paused=true;
+     executionAccess(r,{action:'handover',editor:true,confirmed:true,expectedOwner:plan.owner??null},bad);
+    }
+    if(plan.resume||plan.transfer||r.retryOnly){
+     resumeBatch(r);
+     r.lastQuick={id:operationId,key};
+     await save(r);
+    }
+    return view(r);
+   }
+   const {data}=pack;
+   return commitRevision(id,{operationId,batchId,hash:r.hash,pageId:plan.request.pageId,range:plan.range,mode:'latest',
+    reasons:plan.reasons.length?plan.reasons:['其他'],note:plan.request.note||'按最新规则继续未完成项，依据原候选证据逐项核对。',
+    digest:data.digest,links:data.links,confirmed:true,pageIds:plan.targets.map(x=>x.pageId)},
+    {pack,key,perPage:input.intent==='latest'?perPage:undefined});
+  });
+ };
+}

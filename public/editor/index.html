@@ -12,6 +12,8 @@
   <button id="save-button" type="button" disabled hidden>保存工程</button>
   <button id="project-style-current" aria-haspopup="dialog" hidden>工程风格</button>
   <button id="style-button" type="button" aria-haspopup="dialog" aria-controls="style-management" aria-expanded="false" disabled hidden>风格</button>
+  <button id="creative-continue" aria-haspopup="dialog" hidden>继续制作</button>
+  <button id="creative-page-redo" aria-haspopup="dialog" hidden>重新制作</button>
   <button id="creative-batch-open" aria-haspopup="dialog" hidden>批量处理</button>
   <button id="task-recovery-button" type="button" aria-controls="task-recovery" disabled hidden>工程任务</button>
   <details id="project-more"><summary class="button" id="project-more-toggle">更多</summary><div class="canvas-menu-actions project-more-actions">
@@ -878,12 +880,15 @@
 <dialog class="creative-dialog" id="creative-batch" aria-labelledby="creative-title">
  <div class="creative-header"><h2 id="creative-title">批量处理</h2><span id="creative-identity"></span><button id="creative-close">关闭</button></div>
  <div class="creative-actions creative-tools">
+  <button id="creative-batch-continue" class="primary">继续制作</button>
+  <button id="creative-batch-redo">重新制作</button>
+  <button id="creative-latest">全部按最新规则继续</button>
   <label>处理阶段 <select id="creative-stage"></select></label>
   <label>选择范围 <select id="creative-range"></select></label>
   <select id="creative-filter" aria-label="审核筛选" hidden></select>
   <button id="creative-refresh">刷新范围</button>
   <label>查看任务 <select id="creative-history"></select></label>
-  <button class="primary" id="creative-redo" hidden>按最新规则重新制作</button>
+  <details><summary>高级返工</summary><button id="creative-redo" hidden>按最新规则重新制作</button></details>
  </div>
  <div class="creative-body">
   <section class="creative-list"><div id="creative-totals"></div><div id="creative-pages"></div></section>
@@ -924,6 +929,29 @@
    <p role="status" id="creative-message"></p>
   </aside>
  </div>
+</dialog>
+<dialog id="creative-quick" class="creative-dialog" aria-labelledby="creative-quick-title">
+ <div class="creative-header"><h2 id="creative-quick-title">继续制作</h2><button id="creative-quick-close">关闭</button></div>
+ <section>
+  <div id="creative-question">
+   <label for="creative-problem">想改哪里？</label>
+   <textarea id="creative-problem" rows="3" maxlength="800" placeholder="例如：角色还保留原来的造型，几个界面的共用按钮也不一致。"></textarea>
+  </div>
+  <div id="creative-brief" aria-live="polite"></div>
+  <details id="creative-breakdown"><summary>查看范围、依据与预算明细</summary><div id="creative-breakdown-list"></div></details>
+  <details id="creative-quick-options"><summary>高级调整</summary>
+   <label id="creative-adjust-range">影响范围 <select id="creative-quick-range"></select></label>
+   <button id="creative-adjust">核对原图、底图和规则版本</button>
+   <button id="creative-original">查看原任务与审核记录</button>
+  </details>
+  <p id="creative-quick-feedback" role="status"></p>
+  <textarea aria-label="可手动复制的接续提示词" rows="6" readonly hidden id="creative-quick-prompt"></textarea>
+ </section>
+ <footer class="creative-actions">
+  <button id="creative-quick-latest">全部按最新规则继续</button>
+  <button id="creative-recheck">重新分析</button>
+  <button class="primary" id="creative-confirm-quick">确认并复制到 Codex</button>
+ </footer>
 </dialog>
 <dialog id="creative-revision" class="creative-dialog" aria-labelledby="creative-revision-title">
  <div class="creative-header"><h2 id="creative-revision-title">重新制作</h2><button id="creative-revision-close">关闭</button></div>

@@ -21,7 +21,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const current=s&&catalog.find(s.id);
   button.textContent='工程风格 · '+label(s)+(current&&s.libraryDigest!==current.digest?' · 可更新':'');
   button.title=button.textContent+'，查看或更换';
-  button.hidden=batch('batch-open').hidden=false;
+  button.hidden=batch('batch-open').hidden=batch('continue').hidden=batch('page-redo').hidden=false;
  }
  let busy=false;
  function connect(button,status,fn){
@@ -522,7 +522,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   revision.close();await freshTask(child.batchId);await copy();
  });
  connect(batch('rework'),batch('feedback'),async()=>{
-  batch('compare').close();await openRevision(comparing.pageId,batch('note').value);
+  batch('compare').close();await openQuick('redo',comparing.pageId,task.batchId,batch('note').value);
  });
  connect(batch('remake'),message,()=>openRevision(task.items.find(p=>p.review?.decision==='repair')?.pageId));
  function describe(p){
@@ -551,7 +551,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    link.target='_blank';link.rel='noopener';line.append(link);
    state.textContent=[labels[p.displayState]??stateLabel(p.state),creativeStages[p.phase],p.used+'/'+p.limit+' 次',p.exhausted&&'额度已用完',p.adopted&&'已采用整图'].filter(Boolean).join(' · ');
    if(p.phase==='restyle'&&task.differences&&!task.cancelled&&!p.transfer&&!p.rework){
-    const redo=node('button','重新制作');connect(redo,message,()=>openRevision(p.pageId));info.append(redo);
+    const redo=node('button','重新制作');redo.onclick=()=>openQuick('redo',p.pageId,task.batchId);info.append(redo);
    }
    if(p.candidate){
     const compare=node('button','审核对照');compare.className='creative-inspect';compare.onclick=()=>inspect(p);
@@ -712,7 +712,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   await fresh(true);
   const poll=async()=>{
    if(!panel.open)return;
-   if(task&&!busy&&!revision.open&&!batch('compare').open&&!batch('amendments').open)try{
+   if(task&&!busy&&!quick.open&&!revision.open&&!batch('compare').open&&!batch('amendments').open)try{
     const current=task,next=await request('task?batchId='+task.batchId);
     if(panel.open&&!busy&&task===current&&JSON.stringify(current)!==JSON.stringify(next))show(next);
    }catch(e){message.textContent=e.message;}
@@ -722,5 +722,136 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  });
  batch('close').onclick=()=>panel.close();
  panel.onclose=()=>{clearTimeout(timer);};
+ const quick=batch('quick'),problem=batch('problem'),brief=batch('brief'),feedback=batch('quick-feedback'),confirmQuick=batch('confirm-quick');
+ const intents={continue:'继续制作',redo:'重新制作',latest:'全部按最新规则继续'};
+ const rangesQuick={auto:'自动判断',family:'整个同族',single:'仅当前页',downstream:'当前页及受影响下游'};
+ options(batch('quick-range'),Object.entries(rangesQuick),'auto');
+ let quickContext,quickPlan,quickTimer,analysisId=0,receipt,sending=false;
+ function paintQuick(d){
+  const card=node('div');card.className='quick-card';
+  const list=batch('breakdown-list'),target=d.targets;
+  const summary=target.length<=6?target.map(x=>x.name).join('、'):target.slice(0,4).map(x=>x.name).join('、')+' 等';
+  card.append(node('strong',d.name+' · '+d.stage),node('p',[d.style,d.size,d.skill,d.manual?'用户先确认首图':'沿用工作流审核'].filter(Boolean).join(' · ')));
+  card.append(node('h3',(d.reuse?'原任务接续':rangesQuick[d.range]??'整批更新')+' '+target.length+' 页 · 新增上限 '+d.budget+' 次'));
+  if(summary)card.append(node('p',summary));
+  if(d.reasons.length)card.append(node('p','建议核对 · '+d.reasons.join('、')));
+  if(d.expanded)card.append(node('p','缺少已验收底图，建议从同族首图开始。'));
+  if(d.changed.length)card.append(node('p','检测到更新 · '+d.changed.join('、')+(d.reuse?'。接续沿用冻结规则。':'。本次按最新规则准备。')));
+  brief.replaceChildren(card);
+  const n=target.filter(x=>x.category==='返工').length;
+  brief.append(node('p','未完成 '+(target.length-n)+' 页 · 返工 '+n+' 页 · 保留 '+d.skipped.length+' 页 · 待核对 '+d.checks.length+' 页'));
+  const redoReasons=d.request.intent==='latest'?target.filter(x=>x.category==='返工'):[];
+  for(const rows of [redoReasons,d.skipped,d.checks]){
+   const counts=new Map();
+   for(const x of rows){
+    const reason=x.reason.startsWith('画幅不合格')?'画幅不符合设计尺寸':x.reason.includes('同族')?'同族依赖待核对':x.reason.slice(0,28);
+    counts.set(reason,(counts.get(reason)??0)+1);
+   }
+   if(rows.length)brief.append(node('p',(rows===redoReasons?'返工依据 · ':'')+[...counts].slice(0,3).map(([reason,count])=>reason+' × '+count).join(' · ')));
+  }
+  list.replaceChildren(node('p','批次 '+d.batchId+' · 要求 v'+d.requirement+' · 已用 '+d.used+' 次 · 原预算剩余 '+d.remaining+' 次'));
+  const names=new Map([...target,...d.skipped,...d.checks].map(x=>[x.pageId,x.name]));
+  for(const [title,rows] of [['计划',target],['保留',d.skipped],['待核对',d.checks]])for(const x of rows){
+   const edge=d.links[x.pageId];
+   list.append(node('p',(x.category||title)+' · '+x.name+(edge?' ← '+(names.get(edge.baseId)??'已验收底图'):'')+' · '+x.reason));
+  }
+  if(d.duplicate)brief.append(node('p','相同要求已经冻结，本次直接接续。'));
+  if(d.allWaiting&&d.reuse)brief.append(node('p','确认后继续所有等待项，结束仅重试失败页的限制。'));
+  if(d.owner)brief.append(node('p','执行对话 '+d.owner));
+  if(d.canConfirm){
+   brief.append(node('p',d.reuse?(d.resume?'确认后恢复原任务，':'使用原任务，')+'沿用剩余预算。':
+    (d.pause?'确认后暂停原任务，':'原任务保持暂停，')+'独立冻结以上范围和预算，保留历史成果。'));
+   if(d.transfer)brief.append(node('p','确认后移交给新对话，原对话无法再发起调用。'));
+   brief.append(node('p','自动建议仍需核对原图。复制不会授权或启动生图。'));
+  }
+  feedback.textContent=d.blockers.join('\n');
+  batch('quick-latest').hidden=!d.canUpdate||d.request.intent!=='continue';
+  batch('breakdown').hidden=false;
+  batch('quick-options').hidden=false;
+  batch('recheck').hidden=d.canConfirm;
+  confirmQuick.textContent=d.transfer&&d.canConfirm?'确认移交并复制到 Codex':'确认并复制到 Codex';
+  confirmQuick.disabled=!d.canConfirm;
+ }
+ function analyze(delay=0){
+  const seq=++analysisId;
+  clearTimeout(quickTimer);
+  quickPlan=null;confirmQuick.disabled=true;batch('recheck').hidden=true;
+  batch('breakdown').hidden=batch('quick-latest').hidden=true;
+  brief.replaceChildren();feedback.textContent='';
+  if(quickContext.intent==='redo'&&!problem.value.trim()){feedback.textContent='写下问题，自动判断影响范围。';return;}
+  feedback.textContent='正在核对原图、已完成结果和任务进度…';
+  const run=async()=>{
+   try{
+    const d=await request('quick',{...quickContext,note:problem.value,range:batch('quick-range').value});
+    if(seq!==analysisId||!quick.open)return;
+    quickPlan={...d,operationId:crypto.randomUUID()};paintQuick(d);
+   }catch(e){if(seq===analysisId){feedback.textContent=e.message;batch('recheck').hidden=false;}}
+  };
+  if(delay)quickTimer=setTimeout(run,delay);else return run();
+ }
+ function openQuick(intent,id=getPage().id,batchId,note=''){
+  if(sending)return;
+  quickContext={intent,pageId:id,batchId,projectId:getProject().id};
+  receipt=null;
+  batch('quick-title').textContent=intents[intent]+(intent==='redo'?' · '+(getProject().pages.find(p=>p.id===id)?.name??'当前页'):'');
+  batch('quick-range').value='auto';batch('question').hidden=batch('adjust-range').hidden=batch('adjust').hidden=intent!=='redo';
+  batch('quick-options').open=batch('breakdown').open=false;
+  batch('quick-options').hidden=true;
+  batch('quick-prompt').value='';batch('quick-prompt').hidden=true;
+  problem.value=note;confirmQuick.textContent='确认并复制到 Codex';
+  if(!quick.open)quick.showModal();
+  if(intent==='redo')problem.focus();
+  return analyze();
+ }
+ problem.oninput=()=>analyze(350);
+ batch('quick-range').onchange=batch('recheck').onclick=()=>analyze();
+ batch('quick-close').onclick=()=>quick.close();
+ quick.oncancel=e=>{if(sending)e.preventDefault();};
+ quick.onclose=()=>{++analysisId;clearTimeout(quickTimer);};
+ batch('quick-latest').onclick=()=>openQuick('latest',quickContext.pageId,quickPlan.rootId);
+ for(const [button,intent] of [['page-redo','redo'],['continue','continue'],['batch-continue','continue'],['batch-redo','redo'],['latest','latest']]){
+  batch(button).onclick=()=>openQuick(intent,getPage().id,button==='latest'&&!task?.revisionOf?task?.batchId:undefined);
+ }
+ async function copyQuick(){
+  const field=batch('quick-prompt');field.value=receipt.prompt;
+  try{
+   await navigator.clipboard.writeText(receipt.prompt);
+   feedback.textContent='已复制到剪贴板，请粘贴到 Codex。尚未授权生图。';
+  }catch{
+   field.hidden=false;field.select();feedback.textContent='请按 Ctrl+C 复制已选中的提示词。';
+  }
+ }
+ confirmQuick.onclick=async()=>{
+  if(sending||!quickPlan?.canConfirm)return;
+  if(receipt)return copyQuick();
+  const d=quickPlan;
+  sending=true;
+  for(const el of [confirmQuick,problem,batch('quick-range'),batch('quick-close'),batch('quick-latest'),batch('original'),batch('adjust')])el.disabled=true;
+  try{
+   checkSaved();
+   if(getProject().id!==quickContext.projectId)throw Error('工程已切换，请重新打开。');
+   feedback.textContent='正在核对并准备交接…';
+   receipt=await request('quick',{...d.request,operationId:d.operationId,digest:d.digest,transfer:d.transfer,confirmed:true});
+   batch('question').hidden=batch('quick-options').hidden=batch('quick-latest').hidden=batch('recheck').hidden=true;
+   brief.replaceChildren(node('h3','已准备 '+d.targets.length+' 页的'+(receipt.revisionOf?'关联任务':'原任务')+' · '+short(receipt.batchId)),
+    node('p','只接续未完成项。已有结果、调用记录和原冻结版本保留。'));
+   confirmQuick.textContent='再次复制到 Codex';await copyQuick();
+   if(panel.open)await freshTask(receipt.batchId).catch(()=>{message.textContent='任务已保存，请刷新查看进度。';});
+  }catch(e){feedback.textContent=e.message;batch('recheck').hidden=false;}
+  finally{
+   sending=false;
+   for(const el of [confirmQuick,problem,batch('quick-range'),batch('quick-close'),batch('quick-latest'),batch('original'),batch('adjust')])el.disabled=false;
+  }
+ };
+ for(const key of ['original','adjust'])batch(key).onclick=async()=>{
+  if(!quickPlan||sending)return;
+  const d=quickPlan;
+  quick.close();
+  if(!panel.open)await batch('batch-open').onclick();
+  try{
+   await freshTask(d.batchId);
+   if(key==='adjust')await openRevision(d.request.pageId,d.request.note);
+  }catch(e){message.textContent=e.message;}
+ };
  return {render,openStyle};
 }

@@ -2076,6 +2076,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         const [,id,action]=creativeRoute,query=Object.fromEntries(url.searchParams);
         if(action==='comparison'&&req.method==='GET')return send(200,await creativeBatches.comparison(id,query),'image/png');
         if(['scope','task','drift','revision'].includes(action)&&req.method==='GET')return send(200,await creativeBatches[action](id,query));
+        if(action==='quick'&&req.method==='POST')return send(200,await creativeBatches.quick(id,body));
         if(action==='revision'&&req.method==='POST')return send(200,await creativeBatches.createRevision(id,body));
         if(action==='editor-control'&&req.method==='POST'){
          if(!['review','pause','resume','retry','amend','handover','cancelRevision','rework'].includes(body?.action))throw new ProjectError('请通过执行对话领取制作。',409);

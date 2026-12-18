@@ -597,3 +597,19 @@ export function layerReviewSource(project,page,candidateId){
     source?.id!==ref.id||source.sha256!==ref.sha256||page.width!==approval.input.width||page.height!==approval.input.height)return;
  return {candidate,ref};
 }
+
+// 旧工程按采用记录顺序恢复每类最后一次选择，重新采用旧版时保留原时间和来源。
+export function currentImageAdoption(page,layered){
+ const canvas=page?.imageVersionCanvas,history=canvas?.adoptions??[];
+ const matches=item=>!!item?.nodeId&&!!item.versionId&&(item.kind==='layered')===layered&&
+  !page.deletedImageVersionNodes?.includes(item.nodeId);
+ const selected=canvas?.[layered?'adoptedLayered':'adoptedWhole'];
+ const exact=pointer=>pointer&&history.findLast(item=>matches(item)&&item.nodeId===pointer.nodeId&&item.versionId===pointer.versionId);
+ return exact(selected)??exact({nodeId:canvas?.adoptedNodeId,versionId:canvas?.adoptedVersionId})??history.findLast(matches)??null;
+}
+export function visualAdoption(page){
+ return currentImageAdoption(page,false)??currentImageAdoption(page,true);
+}
+export function layoutAdoption(page){
+ return currentImageAdoption(page,true)??currentImageAdoption(page,false);
+}

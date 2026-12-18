@@ -44,7 +44,7 @@ export function createGlobalStyleCatalog(api){
  };
 }
 
-export function initGlobalStyleLibrary({root,api,catalog,trigger}){
+export function initGlobalStyleLibrary({root,api,catalog,trigger,canApply,apply}){
  const el=(tag,text,id)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(id)node.id='global-style-'+id;return node;};
  const field=(label,control)=>{const node=el('label',label);node.append(control);return node;};
  const button=(label,id,onClick)=>{const node=el('button',label,id);node.type='button';node.onclick=onClick;return node;};
@@ -64,7 +64,8 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
  const keep=button('取消删除','keep',()=>{confirmation.hidden=true;remove.focus();});
  confirmation.className='card';confirmation.hidden=true;
  confirmation.append(el('p','删除后，所有工程的后续创作都无法再选择此风格。已提交任务继续使用提交时的风格版本，已有结果仍可查看。'),confirmDelete,keep);
- const closeButton=button('关闭','close',close),actions=el('div');actions.className='modal-actions';actions.append(remove,save,closeButton);
+ const closeButton=button('关闭','close',close),actions=el('div');actions.className='modal-actions';const use=button('应用到当前工程','apply-project',()=>beforeLeaving(()=>apply(style.id)));
+ actions.append(use,remove,save,closeButton);
  form.append(source,field('风格名称',name),...Object.values(fields).map(({label,control})=>field(label,control)),
   el('h3','风格参考图'),referenceList,field('添加 PNG 参考图',upload),confirmation);
  const recheck=button('重新核对最新版','recheck',reviewLatest);
@@ -91,6 +92,7 @@ export function initGlobalStyleLibrary({root,api,catalog,trigger}){
  root.append(card,unsaved);root.setAttribute('aria-labelledby',heading.id);
  let style,items=[],cover,busy=false,loading=false,session=0;
  function updateButtons(){
+  use.hidden=!canApply?.()||!style;use.disabled=busy||loading||!style?.available;
   save.hidden=remove.hidden=!style;
   save.disabled=remove.disabled=confirmDelete.disabled=busy||loading||!recheck.hidden;
   recheck.disabled=select.disabled=upload.disabled=busy||loading;

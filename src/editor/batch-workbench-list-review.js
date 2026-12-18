@@ -142,7 +142,7 @@ export function registeredReview(service,entry,input){
  if(!isDeepStrictEqual(content,prior))entry.review=next;
 }
 
-export async function confirmListReview(service,entry,input,resolveReuse,projectReuseId){
+export async function confirmListReview(service,entry,input,resolveReuse,projectReuseId,originalWorkflow){
  const {componentIds,callLimit,attemptPolicy,intent,endAt='components'}=input;
  const listOnly=intent==='list-only',reuseOnly=intent==='reuse';
  if(!['list-only','reuse','production'].includes(intent)||!Array.isArray(componentIds)||
@@ -179,7 +179,7 @@ export async function confirmListReview(service,entry,input,resolveReuse,project
    members:chosen.map(row=>({row,observation:review.observations.find(item=>item.componentId===row.id)}))})};
  const {id,confirmedAt,observationVersion,workflow,...prior}=review.approval??{};
  if(isDeepStrictEqual(prior,authorization)&&observationVersion===review.version-1)return false;
- if(intent==='production')authorization.workflow=(await productionWorkflow(service)).workflow;
+ if(intent==='production')authorization.workflow=(await productionWorkflow(service,originalWorkflow)).workflow;
  const approval={...authorization,id:randomUUID(),confirmedAt:new Date().toISOString(),observationVersion:review.version};
  const approvals=[...(entry.review?.approvals??[]),approval];
  entry.review={...entry.review,version:reviewVersion(entry)+1,approval,approvals};

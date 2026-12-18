@@ -30,30 +30,85 @@ function viewportChoices(designSize,batch,page){
  }));
 }
 
-function regionFor(layer,layout,groups){
- const group=groups.get(layer.groupId)?.name??'';
- const name=[layer.name,layer.restorationMember?.key,group].filter(Boolean).join(' ');
+const navigation=/导航|(?:^|[-_\s])(?:nav|navigation|tab)(?:[-_\s]|$)/i;
+const attachment=/角标|红点|加号|(?:^|[-_\s])(?:badge|plus|add|dot)(?:[-_\s]|$)/i;
+
+function regionFor(layer,layout,name){
  if(isReturn(layer)&&layer.y<layout.height*.25)return 'top';
  if(/弹窗|浮层|对话框|(?:^|[-_\s])(?:modal|dialog|popup)(?:[-_\s]|$)/i.test(name))return 'modal';
  if(layer.type==='image'&&(/背景|(?:^|[-_\s])(?:background|backdrop|bg)(?:[-_\s]|$)/i.test(name)||
   layer.z===0&&layer.width>=layout.width*.8&&layer.height>=layout.height*.8))return 'background';
+ const compact=layer.height<=layout.height*.22&&layer.width<=layout.width*.35;
  if(/顶栏|顶部控件|(?:^|[-_\s])(?:header|top-bar)(?:[-_\s]|$)/i.test(name)||
-  layer.y<=layout.height*.1&&layer.height<=layout.height*.22&&layer.type==='image'&&layer.width<=layout.width*.35)return 'top';
+  compact&&layer.y<=layout.height*.12)return 'top';
  if(/底栏|底部控件|(?:^|[-_\s])(?:footer|bottom-bar)(?:[-_\s]|$)/i.test(name)||
-  layer.y+layer.height>=layout.height*.9&&layer.height<=layout.height*.22&&layer.type==='image'&&layer.width<=layout.width*.35)return 'bottom';
+  layer.y>=layout.height*.7&&navigation.test(name)||compact&&layer.y+layer.height>=layout.height*.9)return 'bottom';
  return 'body';
+}
+
+// 只延展原图中横跨底边的装饰条。还原时为透明边缘预留的出血随画幅保留。
+function bottomStrip(layer,name,{layout,source}){
+ const box=layer.canvasPlacement?.referenceBBox;
+ return layer.type==='image'&&!layer.rotation&&!layer.clip&&/底部导航栏|底栏|(?:navigation|bottom)[-_ ]bar|footer/i.test(name)&&
+  box?.[0]===0&&box[2]===source?.width&&box[3]===source?.height&&
+  layer.height<=layout.height*.25&&layer.x<=0&&layer.x>=-layout.width*.02&&
+  layer.x+layer.width>=layout.width&&layer.x+layer.width<=layout.width*1.02&&
+  layer.y+layer.height>=layout.height&&layer.y+layer.height<=layout.height*1.02;
+}
+
+// 历史还原稿缺少 owner，按每个实例与小底板的实际交叠识别归属。
+function nearbyControl(layer,controls){
+ let best,score=.15;
+ for(const candidate of controls){
+  if(candidate.z>=layer.z)continue;
+  const ratio=overlap(layer,candidate)/(layer.width*layer.height);
+  if(ratio>score){score=ratio;best=candidate;}
+ }
+ return best;
+}
+
+function assignLayers(version,batch,page){
+ const {layout}=version,groups=new Map(layout.groups.map(group=>[group.id,group.name]));
+ const members=new Map(),controls=[],byId=new Map();
+ const assignments=layout.layers.map(layer=>{
+  const member=layer.restorationMember;
+  if(member?.key)members.set(member.key+'#'+(member.instance??0),layer);
+  const name=[layer.name,member?.key,groups.get(layer.groupId)].filter(Boolean).join(' ');
+  const manual=page.assignments?.[layer.id];
+  const region=manual??regionFor(layer,layout,name);
+  const item={instanceId:layer.id,name:layer.name,type:layer.type,region};
+  byId.set(layer.id,item);
+  const custom={...batch.rules?.[region],...page.rules?.[region]};
+  const x=center(layer.x,layer.width)/layout.width;
+  if(!manual&&!custom.anchorX){
+   if(region==='bottom'&&navigation.test(name))item.anchorX='center';
+   if(region==='body'&&(x<.12||x>.88)&&/侧栏|入口|side[-_ ]button/i.test(name))item.anchorX=x<.5?'start':'end';
+  }
+  if(!manual&&region==='bottom'&&!Object.keys(custom).length&&bottomStrip(layer,name,version))item.fitWidth=true;
+  if(layer.effectiveVisible&&layer.type==='image'&&region!=='background'&&!attachment.test(name)&&
+   layer.width<=layout.width*.4&&layer.height<=layout.height*.25)controls.push(layer);
+  return item;
+ });
+ for(const layer of layout.layers){
+  if(page.assignments?.[layer.id]||isReturn(layer))continue;
+  const member=layer.restorationMember,item=byId.get(layer.id);
+  const explicit=member?.owner&&members.get(member.owner+'#'+(member.ownerInstance??0));
+  const owner=explicit||(layer.type==='text'||attachment.test(layer.name+' '+member?.key)?nearbyControl(layer,controls):null);
+  if(!owner)continue;
+  const parent=byId.get(owner.id);
+  item.region=parent.region;
+  delete item.anchorX;
+  item.anchorInstanceId=parent.anchorInstanceId??parent.instanceId;
+ }
+ return assignments;
 }
 
 export function adaptationBasis(record,entry,version){
  const batch=record.adaptationRules??{},page=entry.adaptationRules??{};
- const {layout,designSize}=version;
+ const {designSize}=version;
  const batchRules=Object.fromEntries(Object.entries(regionDefaults).map(([id,rule])=>[id,{...rule,...batch.rules?.[id]}]));
  const rules=Object.fromEntries(Object.entries(batchRules).map(([id,rule])=>[id,{...rule,...page.rules?.[id]}]));
- const groups=new Map(layout.groups.map(group=>[group.id,group]));
- const assignments=layout.layers.map(layer=>({
-  instanceId:layer.id,name:layer.name,type:layer.type,
-  region:page.assignments?.[layer.id]??regionFor(layer,layout,groups)
- }));
+ const assignments=assignLayers(version,batch,page);
  const viewports=viewportChoices(designSize,batch,page);
  const reviewDigest=hash({schemaVersion:1,version:version.fingerprint,rules,assignments,viewports});
  return {batchRules,rules,assignments,viewports,reviewDigest};
@@ -120,12 +175,18 @@ function anchor(value,point,size){
  return {start:0,center:.5,end:1}[value];
 }
 
-function place(layer,region,rule,design,viewport,safeBounds){
+function place(layer,assignment,origin,rule,design,viewport,safeBounds){
+ const {region}=assignment;
+ if(assignment.fitWidth){
+  const factor=viewport.width/design.width;
+  return {instanceId:layer.id,region,scale:1,x:round(layer.x*factor),y:round(viewport.height+layer.y-design.height),
+   width:round(layer.width*factor),height:layer.height};
+ }
  const frame=rule.safeArea?safeBounds:{x:0,y:0,width:viewport.width,height:viewport.height};
  const scales=[frame.width/design.width,frame.height/design.height];
  const scale=rule.scale==='fixed'?1:rule.scale==='cover'?Math.max(...scales):Math.min(...scales);
- const fx=anchor(rule.anchorX,center(layer.x,layer.width),design.width);
- const fy=anchor(rule.anchorY,center(layer.y,layer.height),design.height);
+ const fx=anchor(origin.anchorX??rule.anchorX,center(origin.layer.x,origin.layer.width),design.width);
+ const fy=anchor(rule.anchorY,center(origin.layer.y,origin.layer.height),design.height);
  return {instanceId:layer.id,region,scale:round(scale),
   x:round(frame.x+fx*frame.width+(layer.x-fx*design.width)*scale),
   y:round(frame.y+fy*frame.height+(layer.y-fy*design.height)*scale),
@@ -161,6 +222,7 @@ function diagnose(stack,screen,safeBounds,rules){
   const {layer,region,box}=item;
   if(!layer.effectiveVisible)continue;
   const rule=rules[region],critical=layer.type==='text'||isReturn(layer);
+  if(item.fitWidth&&box.y>=0)continue;
   if((critical||rule.overflow==='keep-visible')&&outside(box,screen)){
    issues.push({kind:'viewport-clip',region,instanceId:layer.id,name:layer.name,bounds:box,
     message:'图层超出画面边界。'});
@@ -186,17 +248,19 @@ function diagnose(stack,screen,safeBounds,rules){
 export function buildAdaptationReview(record,entry,version){
  const basis=adaptationBasis(record,entry,version),{designSize,layout,source,conversion}=version;
  const original=layout.layers.map(layer=>bounds(layer,{...layer,scale:1}));
+ const origins=new Map(layout.layers.map((layer,i)=>[layer.id,{layer,anchorX:basis.assignments[i].anchorX}]));
  const hasVisibleLayers=layout.layers.some(layer=>layer.effectiveVisible);
  const viewports=basis.viewports.map(viewport=>{
   const safeBounds=frameFor(viewport);
   if(safeBounds.width<=0||safeBounds.height<=0)
    return {...viewport,safeBounds,layers:[],issues:[{kind:'safe-area-size',message:'安全区没有可用空间，请调整设备边距。'}]};
   const layers=layout.layers.map((layer,index)=>{
-   const {region}=basis.assignments[index];
-   const placement=place(layer,region,basis.rules[region],designSize,viewport,safeBounds);
+   const assignment=basis.assignments[index],origin=origins.get(assignment.anchorInstanceId??layer.id);
+   const placement=place(layer,assignment,origin,basis.rules[assignment.region],designSize,viewport,safeBounds);
    return {...placement,bounds:bounds(layer,placement)};
   });
-  const stack=layers.map(({region,bounds:box},index)=>({layer:layout.layers[index],region,box,original:original[index]}));
+  const stack=layers.map(({region,bounds:box},index)=>({layer:layout.layers[index],region,box,original:original[index],
+   fitWidth:basis.assignments[index].fitWidth}));
   const screen={x:0,y:0,width:viewport.width,height:viewport.height};
   const issues=hasVisibleLayers?diagnose(stack,screen,safeBounds,basis.rules):[{kind:'empty-layout',message:'此版本没有可见图层。'}];
   return {...viewport,safeBounds,layers,issues};

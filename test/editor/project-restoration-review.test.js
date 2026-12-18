@@ -843,7 +843,7 @@ test('恢复后首次采用和正式双交付拒绝同布局中另一份真实�
  const original=(await ok(graph)).nodes.find(node=>node.kind==='original');
  await ok(graph+'/nodes/'+original.id+'/versions/'+original.versionId+'/adopt',{});
  assert.match((await call(route+'/adopt',{})).value.error,/清单.*待核对/);
- assert.equal((await ok(graph)).adoption.nodeId,original.id);
+ assert.equal((await ok(graph)).adoptedWhole.nodeId,original.id);
 });
 
 test('已解析却无效的恢复补录只影响清单，分层编辑、另存和普通保存仍可用',async t=>{

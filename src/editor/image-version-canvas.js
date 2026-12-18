@@ -1,3 +1,4 @@
+import {currentImageAdoption} from './page-state.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {visualPageState} from './page-state.js';
 import {stableId} from './batch-workbench-layout.js';
@@ -23,7 +24,10 @@ export function imageVersionEditSummary(project,request){
 export function withImageVersionAdoption(stored,adoption){
  const {nodeId,versionId}=adoption;
  const earlier=(stored?.adoptions??[]).filter(item=>item.nodeId!==nodeId||item.versionId!==versionId);
- return {...stored,adoptions:[...earlier,adoption],adoptedNodeId:nodeId,adoptedVersionId:versionId};
+ const key=adoption.kind==='layered'?'adoptedLayered':'adoptedWhole';
+ const event={nodeId,versionId,kind:adoption.kind,selectedAt:new Date().toISOString()};
+ return {...stored,adoptions:[...earlier,adoption],[key]:{nodeId,versionId},
+  adoptionHistory:[...(stored?.adoptionHistory??[]),event],adoptedNodeId:nodeId,adoptedVersionId:versionId};
 }
 
 export function legacyImageVersionLayout(page,key){
@@ -50,12 +54,13 @@ export function imageVersionCanvas(project,pageId,{includeDeleted=false}={}){
  // 已放置的原图以当前图层为准，另存的分支不会把撤销的原图重新设为当前。
  const followsLayers=storedOriginalSource?.kind==='page-source'&&storedOriginalSource.pageId===pageId&&storedOriginalSource.canvasLayer;
  const currentOriginalId=originalSourceId??(followsLayers?null:storedOriginalId);
+ const adoptedWhole=currentImageAdoption(page,false),adoptedLayered=currentImageAdoption(page,true);
  const adoptedNodeId=stored?.adoptedNodeId??(defaultSourceId===originalSourceId?null:defaultSourceId);
 
  for(const source of sources){
   const {id,kind,name,width,height,sha256}=source;
   const query=new URLSearchParams({projectId:project.id,pageId,sourceVersionId:id});
-  const status=kind==='original'?(id===currentOriginalId?'当前原图':'历史原图'):id===adoptedNodeId?'已采用整图':'整图候选';
+  const status=kind==='original'?(id===currentOriginalId?'当前原图':'历史原图'):id===(adoptedWhole?.nodeId??adoptedNodeId)?'已采用整图':'整图候选';
   nodes.set(id,{id,versionId:id,kind:kind==='original'?'original':'candidate',name,status,
    preview:{url:'/api/canvas/component-observation/image?'+query,width,height,sha256},parent:null});
   if(source.referenceAlias)aliases.set(source.referenceAlias,id);
@@ -113,7 +118,10 @@ export function imageVersionCanvas(project,pageId,{includeDeleted=false}={}){
  }
  const requests=pageRequests.map(request=>imageVersionEditSummary(project,request));
  const deleted=new Set(includeDeleted?[]:page.deletedImageVersionNodes);
- return {nodes:[...nodes.values()].filter(node=>!deleted.has(node.id)),currentOriginalId,adoptedNodeId,requests,
+ const pointer=nodes.get(adoptedNodeId);
+ const legacy=pointer?.kind==='layered'?nodes.get(sources.find(s=>s.kind==='selected-visual')?.id):pointer;
+ const implicit=legacy&&legacy.kind!=='layered'&&!deleted.has(legacy.id)?{nodeId:legacy.id,versionId:legacy.versionId,kind:legacy.kind,implicit:true}:null;
+ return {nodes:[...nodes.values()].filter(node=>!deleted.has(node.id)),currentOriginalId,adoptedNodeId,adoptedWhole:adoptedWhole??implicit,adoptedLayered,requests,
   layout:project.imageVersionLayouts?.[pageId]??{}};
 }
 

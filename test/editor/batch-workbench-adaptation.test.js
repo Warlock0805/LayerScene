@@ -8,8 +8,81 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {delay,openIsolatedEdge} from '../../test-support/isolated-edge.js';
+import {buildAdaptationReview} from '../../src/editor/adaptation-layout.js';
+import {adaptedLayoutSnapshot} from '../../public/editor/batch-workbench-adaptation.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+
+test('战役三画幅的标题、数值、加号和角标跟随各自底板，侧栏贴边，底部导航整排居中',()=>{
+ const designSize={width:1280,height:720};
+ const layers=[];
+ function add(name,x,y,width,height,fields={}){
+  layers.push({id:name,name,x,y,width,height,rotation:0,type:'image',effectiveVisible:true,z:layers.length,...fields});
+ }
+ add('天空',0,0,1280,720);
+ add('浮岛',280,67,720,464);
+ add('标题底板',505,6,269,75);
+ add('试炼',567,23,145,38,{type:'text',style:{fontSize:35}});
+ add('资源底板',348,12,123,27);
+ add('资源加号',444,12,27,28);
+ add('数量',378,15,57,21,{type:'text',style:{fontSize:18}});
+ add('等级进度槽',20,73,230,21);
+ add('等级进度填充',25,77,220,12,{clip:{x:0,y:0,width:80,height:12}});
+ add('侧栏通用圆底',1162,102,63,63);
+ add('招将入口',1169,109,49,69);
+ add('提醒角标',1209,97,24,24);
+ add('底部导航栏',-4,620,1288,108,{canvasPlacement:{referenceBBox:[0,814,1672,941]}});
+ add('底部导航通用圆底',419,601,80,80);
+ add('英雄导航',430,608,58,90);
+ add('提醒角标 · 2',482,601,24,24);
+ add('底部导航选中外发光',536,580,211,133);
+ const layout={...designSize,layers,groups:[]};
+ const version={layout,designSize,source:{width:1672,height:941}};
+ const review=buildAdaptationReview({},{},version);
+ for(const view of review.viewports){
+  const dx=view.width-1280,dy=view.height-720;
+  assert.deepEqual(view.issues,[]);
+  const output=adaptedLayoutSnapshot({layout},view).layout.layers;
+  for(const [index,layer] of layers.entries()){
+   const actual=output[index];
+   if(layer.name==='天空')continue;
+   if(layer.name==='底部导航栏'){
+    assert.ok(actual.x<=0&&actual.x+actual.width>=view.width);
+    assert.equal(actual.y,620+dy);assert.equal(actual.height,108);
+    continue;
+   }
+   const sidebar=['侧栏通用圆底','招将入口','提醒角标'].includes(layer.name);
+   const footer=['底部导航通用圆底','英雄导航','提醒角标 · 2','底部导航选中外发光'].includes(layer.name);
+   const shiftX=sidebar?dx:footer||['浮岛','标题底板','试炼'].includes(layer.name)?dx/2:0;
+   const shiftY=sidebar||layer.name==='浮岛'?dy/2:footer?dy:0;
+   assert.deepEqual([actual.x,actual.y,actual.width,actual.height],[layer.x+shiftX,layer.y+shiftY,layer.width,layer.height],layer.name);
+  }
+ }
+ const manual=buildAdaptationReview({},{adaptationRules:{assignments:{'试炼':'body','底部导航栏':'body'}}},version);
+ assert.equal(manual.viewports[1].layers.find(a=>a.instanceId==='试炼').y,63);
+ assert.ok(manual.viewports[0].issues.some(a=>a.name==='底部导航栏'&&a.kind==='viewport-clip'));
+});
+
+test('重复角标按指定的实例锚定，手动分区与批次锚点优先，偏移底栏仍报越界',()=>{
+ const designSize={width:1280,height:720};
+ const layers=[
+  {name:'资源底板',x:10,restorationMember:{key:'resource'}},
+  {name:'资源底板 · 2',x:880,restorationMember:{key:'resource',instance:1}},
+  {name:'标志',x:830,restorationMember:{owner:'resource',ownerInstance:1}},
+  {name:'底部导航栏',x:-40,y:620,width:1288,height:108,canvasPlacement:{referenceBBox:[0,814,1672,941]}},
+  {name:'英雄导航',x:430,y:608}
+ ].map((layer,z)=>({id:layer.name,z,y:12,width:48,height:40,type:'image',effectiveVisible:true,...layer}));
+ const version={designSize,source:{width:1672,height:941},layout:{...designSize,layers,groups:[]}};
+ const review=buildAdaptationReview({},{},version);
+ const wide=review.viewports[2];
+ assert.equal(wide.layers[2].x,1110);
+ assert.ok(wide.issues.some(issue=>issue.name==='底部导航栏'&&issue.kind==='viewport-clip'));
+ const batch={adaptationRules:{rules:{bottom:{anchorX:'end'}}}};
+ const page={adaptationRules:{assignments:{'标志':'body'},rules:{bottom:{safeArea:false}}}};
+ const customized=buildAdaptationReview(batch,page,version).viewports[2];
+ assert.equal(customized.layers[2].x,970);
+ assert.equal(customized.layers[4].x,710);
+});
 
 async function fixture(t,{source=solidPng(1672,941),name='官职'}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-batch-adaptation-')));

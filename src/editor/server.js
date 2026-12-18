@@ -104,6 +104,8 @@ import {createTaskContinuation} from './task-continuation.js';
 import { createBatchComponentProduction } from './batch-component-production.js';
 import { createBatchVisualCreation } from './batch-visual-creation.js';
 import { approvedStyleBase, stylePageForApproval } from './batch-visual-style.js';
+import {createCreativeBatches} from './creative-batches.js';
+import {createProjectCreative} from './project-creative.js';
 import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
@@ -164,6 +166,10 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
   });
   const projectComponentRestoration=createProjectComponentRestoration(service,canvasComponents,projectCanvasReuse,workbenchComponentAssets,
     {production:canvasComponentProduction,attachments:projectBatchAttachments,layeredImageVersions});
+  service.layeredImageVersions=layeredImageVersions;
+  const creative=createProjectCreative(service,projectRestoration);
+  const creativeBatches=createCreativeBatches(service,{restoration:projectRestoration,components:canvasComponents,batches:canvasComponentBatches,restyles:canvasRestyles,
+    assembly:projectComponentRestoration,production:canvasComponentProduction,handoff,layeredImageVersions});
   const inheritance=createComponentInheritance(service,canvasComponents,canvasComponentProduction,projectComponentRestoration,layeredImageVersions,workbenchComponentAssets);
   if(dataLocation){
     service.resolveDataArtifact=dataLocation.resolveArtifact;service.dataMigration=dataLocation.hasMigration;
@@ -1468,6 +1474,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       staticFiles['/preflight-actions.js']='preflight-actions.js';
       staticFiles['/batch-task-management.js']='batch-task-management.js';
       staticFiles['/global-style-library.js']='global-style-library.js';
+      for(const file of ['creative-scope.js','project-creative.js','project-creative.css'])staticFiles['/'+file]=file;
       staticFiles['/image-version-edits.js']='image-version-edits.js';
       staticFiles['/image-version-canvas.js']='image-version-canvas.js';
       staticFiles['/image-version-compare.js']='image-version-compare.js';
@@ -1957,6 +1964,10 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(url.pathname==='/api/canvas/save-attachment'&&req.method==='POST')return send(200,await saveCanvasAttachment(service,body));
       if(url.pathname==='/api/canvas/context'&&req.method==='GET'){
         const context=await canvasSourceContext(service,{projectId:url.searchParams.get('projectId'),pageId:url.searchParams.get('pageId'),pageName:url.searchParams.get('pageName')});
+        if(context.projectId){
+          const tasks=await creativeBatches.index(context.projectId);
+          if(tasks.length)context.creativeBatches=tasks;
+        }
         if(context.page&&url.searchParams.get('screenReview')==='1'){
           const {pages,scopes,receipts}=await projectScreenReview.read(context.projectId);
           context.screenReview={page:pages.find(page=>page.pageId===context.page.id),scopes:scopes.filter(scope=>scope.pageIds.includes(context.page.id)),
@@ -2060,6 +2071,15 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(url.pathname==='/api/local-folders/open'&&req.method==='POST')return send(200,await openLocalFolder(service.root,body,openDirectory));
       if(url.pathname==='/api/projects'&&req.method==='GET') return send(200,await service.list({includeDeleted:url.searchParams.get('includeDeleted')==='1'}));
       if(url.pathname==='/api/projects'&&req.method==='POST') return send(201,await service.create(body));
+      const creativeRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/creative\/([\w-]+)$/);
+      if(creativeRoute){
+        const [,id,action]=creativeRoute,query=Object.fromEntries(url.searchParams);
+        if(['scope','task'].includes(action)&&req.method==='GET')return send(200,await creativeBatches[action](id,query));
+        if(['freeze','control'].includes(action)&&req.method==='POST')return send(200,await creativeBatches[action](id,body));
+        if(action==='style'&&req.method==='POST')return send(200,await creative.bind(id,body));
+        if(action==='layered-style'&&req.method==='POST')return send(200,await creative.layered(id,body));
+        if(action==='image'&&req.method==='GET')return send(200,await creative.image(id,query),'image/png');
+      }
       const projectSample=url.pathname.match(/^\/api\/projects\/([^/]+)\/style-sample$/);
       if(projectSample){
         if(req.method==='GET')return send(200,await projectStyleSample.read(projectSample[1],url.searchParams.get('pageId')));

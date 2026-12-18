@@ -1,3 +1,4 @@
+import {frozenStyleArtifacts} from './saved-styles.js';
 import {productionWorkflow} from './component-production-workflow.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,writeFile,lstat,readdir,rename,link,unlink} from 'node:fs/promises';
@@ -367,7 +368,9 @@ export function createComponentHandoff(service,production,workbench,assets){
    if(action==='take'){
     await checkInputs(scope);
     const initialized=await exists(join(outputDirectory,'two-stage-contract.json'));
-    return {taskId,workflow:{...release.workflow,skillFile:release.skillFile},scope:scope.componentIds,callLimit:scope.callLimit,stopConditions:scope.stopConditions,
+    const style=scope.projectStyle;
+    const projectStyle=style&&{...style,references:await frozenStyleArtifacts(service,target.projectId,style)};
+    return {taskId,...(projectStyle?{projectStyle}:{}),workflow:{...release.workflow,skillFile:release.skillFile},scope:scope.componentIds,callLimit:scope.callLimit,stopConditions:scope.stopConditions,
      receiptSha256:task.receiptSha256,returns:task.returns,outputDirectory,
      nextAction:initialized?(!isCanvas||record?'resume':'initialize'):'observe',
      instruction:'请读取 workflow.skillFile 及该目录的随附资料，按任务包操作，使用本命令的 observe、initialize、advance、accept、commit、reject、defer-infrastructure、resume、finish。每次 alpha 必须交给新的全新线程。'};

@@ -318,7 +318,8 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
   let count=0;
   for(const button of document.getElementById('page-list').children){
    const page=statuses.find(item=>item.pageId===button.dataset.pageId);
-   const needsReview=page?.needsReview||button.dataset.needsReview==='true';
+   const historicalCandidates=button.dataset.layered==='true'&&page?.stage==='visual-review'&&!page.candidates?.some(c=>c.pendingReview&&Date.parse(c.createdAt)>Date.parse(button.dataset.adoptedAt));
+   const needsReview=button.dataset.needsReview==='true'||(!historicalCandidates&&page?.needsReview);
    button.hidden=filter.checked&&!needsReview;
    if(needsReview)count++;
   }

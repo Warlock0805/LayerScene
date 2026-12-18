@@ -1,0 +1,24 @@
+export const creativeStages={restyle:'批量换风格',observe:'批量识别组件',produce:'批量制作组件',restore:'批量生成分层还原稿',adapt:'批量检查屏幕适配',full:'完整流程连续制作'};
+export function creativeSkip(page,stage,explicit=false){
+ if(!page.source&&stage!=='adapt')return '缺少可用原图';
+ if(page.active)return '已有任务在处理，请先接续';
+ if(!explicit){
+  if(page.baseline)return '风格基准界面';
+  if(page.confirmed)return '屏幕适配已确认';
+  if(stage!=='adapt'&&(page.layered||page.manual))return '保护已有分层与手调';
+  if(['restyle','full'].includes(stage)&&page.styled)return '保护已有图版';
+  if(stage==='observe'&&page.list)return '已有组件清单';
+  if(stage==='produce'&&page.complete)return '组件已完成';
+ }
+ if(['restyle','full'].includes(stage)&&!page.style)return '请先应用工程风格';
+ if(['produce','restore'].includes(stage)&&!page.list)return '请先识别组件';
+ if(stage==='restore'&&!page.complete)return '组件尚未齐备';
+ if(stage==='adapt'&&!page.layered)return '缺少分层稿';
+ return '';
+}
+export function creativeBudget(page,stage,limit){
+ if(stage==='restyle')return 1;
+ if(stage==='full')return 1+limit;
+ if(stage==='produce')return Math.min(limit,page.list.maximum);
+ return 0;
+}

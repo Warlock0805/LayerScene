@@ -1,3 +1,4 @@
+import {currentImageAdoption} from './page-state.js';
 import {layerReviewState} from './layer-layout-state.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, writeFile, readFile, readdir, rename, rm, stat, lstat } from 'node:fs/promises';
@@ -125,6 +126,27 @@ export function describePageLayout(project,page,revision=project.revision){
 }
 export async function capturePageExport(service,id,project,page,{existingAssets,revision=project.revision}={}){
  const projectDigest=pageExportFingerprint(project,page.id),exportId=randomUUID(),issues=[],files=new Map(),assets=[],qualifications=new Map();
+ const adopted=!existingAssets&&currentImageAdoption(page,true);
+ if(adopted){
+  const {nodeId,versionId}=adopted;
+  const frozen=await service.layeredImageVersions.layers({projectId:id,pageId:page.id,nodeId,versionId},{design:true});
+  const layout={...frozen.layout,revision,adoptedVersionId:versionId};
+  const paths=assetPaths({instances:layout.layers},project);
+  for(const layer of layout.layers.filter(l=>l.type==='image')){
+   const asset=frozen.assets.find(a=>a.versionId===layer.versionId);
+   if(!asset||!paths.has(asset.versionId))throw service.editError('采用版素材缺失，请先核对 '+layer.name,409);
+   layer.asset=paths.get(asset.versionId);layer.assetStatus='available';
+   if(files.has(layer.asset))continue;
+   const bytes=await service.layeredImageVersions.asset(id,asset.sha256);
+   files.set(layer.asset,bytes);
+   assets.push({versionId:asset.versionId,path:layer.asset,outputType:layer.outputType,sha256:asset.sha256,...pngSize(bytes),png:bytes.toString('base64'),source:'original'});
+  }
+  const list=frozen.restoration?.list;
+  if(list?.rows)files.set('components.md',Buffer.from(table(list.rows)));
+  const quality={status:'unreviewed',issues,unreviewed:[],assembly:[],currentBatchIds:[],fonts:'pending-browser-check'};
+  const snapshot={id:exportId,projectId:id,pageId:page.id,revision,layout,quality,assets,layerLayoutReview:null,listDigest:list?.sha256??null};
+  return {snapshot,record:{...clone({...snapshot,assets:assets.map(({png,...asset})=>asset)}),projectDigest,files}};
+ }
  const plan=project.referencePlanning,listing=pageDraft(project,page.id),paths=assetPaths(page,project);
  const layout=describePageLayout(project,page,revision);
  for(const item of layout.layers){

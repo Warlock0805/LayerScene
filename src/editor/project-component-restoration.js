@@ -14,7 +14,7 @@ import {preserveRestorationEdits} from './restoration-edits.js';
 import {appendInstances,componentPlacements,goldTitle,legacySegment,reviewedLocal,sourceTextStyle} from './restoration-details.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {isImageVersionNodeDeleted} from './page-state.js';
-import {writeLayeredImageVersionSnapshot} from './image-version-layered.js';
+import {storeLayeredAsset,writeLayeredImageVersionSnapshot} from './image-version-layered.js';
 import {describePageLayout} from './page-export.js';
 import {overlaps,suggestOrder} from './restoration-order.js';
 
@@ -182,7 +182,8 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const direct=runs.flatMap(run=>run.authorityError?[]:run.members.filter(value=>value.componentId===row.id&&value.status==='qualified')
     .flatMap(value=>value.artifacts.filter(asset=>asset.kind==='qualified').map(asset=>({...asset,requestId:run.requestId})))).at(-1);
    const inherited=list.inheritance?.items.find(item=>item.key===row.englishName);
-   const carried=!local&&!direct&&['reuse','layout'].includes(inherited?.action)?inherited.asset:null;
+   const shared=list.sharedAssets?.findLast(a=>a.componentId===row.id&&a.targetRevision===list.id&&a.observationVersion===(list.observationVersion??0));
+   const carried=local||direct?null:(['reuse','layout'].includes(inherited?.action)?inherited.asset:null)??shared;
    if(inherited?.action==='review'){
     missing.push({componentId:row.id,name:row.name,reason:'继承差异待确认。'});continue;
    }
@@ -601,5 +602,68 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   });
  }
 
- return {reconnect,image,state,preview,generate,generateNode,select,inspect};
+ // 同批只继承已通过审核且定义、边界、原始像素一致的图件。保留目标页自己的摆放与文字。
+ async function share(target,donors,batchId){
+  const {projectId,pageId,componentRevision}=target;
+  const inspected=await inspect(target),plan=await proposal(inspected);
+  const {list,project}=plan;
+  const available=new Set(plan.selected.map(item=>item.row.id)),links=[];
+  const keys=list.rows.filter(r=>!available.has(r.id));
+  if(!keys.length||!donors.length)return [];
+  async function fingerprints(input,rows){
+   const {list,source}=input.prepared;
+   const {bytes,mime}=await observations.image(input.target);
+   const png=mime==='image/png'?bytes:(await decodeImportImage(service,bytes,mime.split('/').at(-1))).png;
+   const pixels=samplePng(png,source.width,source.height),matches=new Map();
+   for(const row of rows){
+    const position=list.observations.find(o=>o.componentId===row.id);
+    if(!position?.referenceBBox||position.question||position.fill||position.progress||
+     list.inheritance?.items.some(item=>item.key===row.englishName&&!['reuse','layout'].includes(item.action)))continue;
+    const [x,y,r,b]=position.referenceBBox;
+    if(![x,y,r,b].every(Number.isInteger)||x<0||y<0||x>=r||y>=b||r>source.width||b>source.height)continue;
+    const {id,...definition}=row;
+    const hash=createHash('sha256').update(JSON.stringify([definition,position.includes,position.excludes,r-x,b-y]));
+    for(let line=y;line<b;line++)hash.update(pixels.subarray((line*source.width+x)*4,(line*source.width+r)*4));
+    matches.set(hash.digest('hex'),id);
+   }
+   return matches;
+  }
+  const needed=await fingerprints(inspected,keys);
+  for(const donor of donors){
+   if(!needed.size)break;
+   const prior=await inspect(donor,{history:true}),original=prior.prepared.list;
+   if(prior.prepared.listFileStatus!=='verified'||original.listSha256!==donor.sha256||
+    (original.observationVersion??0)!==donor.observationVersion)continue;
+   const {selected}=await proposal(prior);
+   if(!selected.length&&!donor.reserved)continue;
+   const images=await fingerprints(prior,original.rows);
+   for(const [hash,id] of images){
+    const componentId=needed.get(hash);
+    if(!componentId)continue;
+    const member=selected.find(m=>m.row.id===id&&m.qualified);
+    if(!member){
+     if(donor.reserved?.includes(id))throw error('共用组件已在同批另一页制作，请先同步该页回执。');
+     continue;
+    }
+    const {sha256,requestId,artifactId}=member;
+    const bytes=member.carried?await layeredImageVersions.asset(projectId,sha256):member.local?await assetBytes(prior.target,sha256):
+     await production.image({requestId,artifactId});
+    await storeLayeredAsset(service,projectId,bytes,artifactId,componentId,sha256);
+    links.push({batchId,pageId:donor.pageId,revisionId:donor.componentRevision,sourceComponentId:id,componentId,hash,
+     targetRevision:componentRevision,observationVersion:list.observationVersion??0,kind:'qualified',requestId,artifactId,sha256});
+    needed.delete(hash);
+   }
+  }
+  if(links.length){
+   const canvasComponentLists=project.canvasComponentLists.map(entry=>entry.id!==componentRevision||entry.pageId!==pageId?entry:
+    {...entry,sharedAssets:[...(entry.sharedAssets??[]),...links]});
+   await service.protectHistoryDuring(projectId,()=>service.save(projectId,{canvasComponentLists},project.revision));
+  }
+  return links;
+ }
+ async function inventory(target){
+  const {selected,restoration}=await proposal(await inspect(target,{history:true}));
+  return {available:selected.map(member=>member.row.id),issues:restoration.issues};
+ }
+ return {reconnect,image,state,preview,generate,generateNode,select,inspect,inventory,share};
 }

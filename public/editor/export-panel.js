@@ -109,6 +109,7 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
    const next=retry?.snapshot??await api(`/api/projects/${p.id}/prepare-export`,{pageId:page.id,revision:p.revision});
    if(turn!==epoch||getProject()?.id!==p.id||getPage()?.id!==page.id)return;
    if(getProject().revision!==next.revision)throw Object.assign(new Error('页面已更新，请重新核对后导出。'),{status:409});
+   if(next.layout.adoptedVersionId)scope.textContent=page.name+' · '+next.layout.width+' × '+next.layout.height+' 像素 · 已采用分层稿 '+next.layout.adoptedVersionId;
    next.fonts=next.layout.layers.filter(l=>l.type==='text').map(l=>({instanceId:l.id,fontFamily:l.style.fontFamily,available:fontAvailable(l.style.fontFamily)}));
    const missingFonts=next.fonts.filter(f=>!f.available).map(f=>({kind:'font',instanceId:f.instanceId,message:`缺失字体：${f.fontFamily}；预览将使用浏览器替代字体。点击定位。`}));
    layerReview.hidden=!next.layerLayoutReview;layerReview.textContent=layerReviewLabel(next.layerLayoutReview);

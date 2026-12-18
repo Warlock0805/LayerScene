@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,open,readdir,realpath,rm,stat} from 'node:fs/promises';
 import {basename,extname,isAbsolute,join,normalize,relative,resolve,sep} from 'node:path';
-import {imageUploadLimit,imageUploadIssue,canvasPageInputPath,canvasPageSources,canvasRelocatedSource,pageSourceImage} from './page-state.js';
+import {currentImageAdoption,imageUploadLimit,imageUploadIssue,canvasPageInputPath,canvasPageSources,canvasRelocatedSource,pageSourceImage} from './page-state.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {checkedBusinessState} from './batch-image-import.js';
 
@@ -123,6 +123,9 @@ export function checkContext(service,projectId,pageId){
 }
 
 export function canvasRestyleSource(service,project,pageId){
+ const selected=currentImageAdoption(project.pages.find(p=>p.id===pageId),false)?.componentSource;
+ if(selected?.file&&/^image-version-canvas\/evidence\/[a-f0-9]{64}\.(png|jpg|webp)$/.test(selected.file))
+  return {id:selected.versionId,sha256:selected.sha256,width:selected.width,height:selected.height,path:join(service.directory(project.id),selected.file)};
  const image=pageSourceImage(project,pageId);
  if(!image)return null;
  if(image.kind==='asset')return {...image,path:join(service.directory(project.id),'assets',`${image.id}.png`)};
@@ -148,8 +151,11 @@ export async function canvasSourceContext(service,{projectId,pageId,pageName}){
   if(matches.length!==1)throw service.editError(matches.length?'指定工程有多个同名界面，请指定界面标识。':'指定工程中未找到该界面，请核对完整界面名称。',matches.length?409:404);
   page=matches[0];
  }
- return {projectId,projectName:project.name,materialsDirectory:project.canvasMaterialsDirectory??null,
-  page:page?{id:page.id,name:page.name,width:page.width,height:page.height,businessState:page.businessState??null,
+ const style=project.projectStyles?.overrides?.[pageId]??project.projectStyles?.default;
+ const pointer=a=>a&&({nodeId:a.nodeId,versionId:a.versionId,kind:a.kind,sourceVersionId:a.componentSource?.versionId,listId:a.componentSource?.listId});
+ const whole=pointer(currentImageAdoption(page,false)),layered=pointer(currentImageAdoption(page,true));
+ return {projectId,projectName:project.name,...(style?{projectStyle:{name:style.name,id:style.id,number:style.number,digest:style.digest}}:{}),materialsDirectory:project.canvasMaterialsDirectory??null,
+  page:page?{...(whole||layered?{adoptedWhole:whole,adoptedLayered:layered}:{}),id:page.id,name:page.name,width:page.width,height:page.height,businessState:page.businessState??null,
    sourcePath:canvasPageInputPath(project,page.id),sources:canvasPageSources(project,page.id),restyleSource:canvasRestyleSource(service,project,page.id)}:null};
 }
 

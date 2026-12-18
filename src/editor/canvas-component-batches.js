@@ -221,7 +221,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
    return view(record);
   });
  }
- async function prepare({projectId,batchId,importOperationId, selections=[],chatAnalysis=false}){
+ async function prepare({projectId,batchId,importOperationId, selections=[],chatAnalysis=false},frozen){
   if(importOperationId!==undefined&&!validId(importOperationId))throw invalid('请指定已确认的原图导入批次');
   const selection=choices(selections,!importOperationId),request={importOperationId:importOperationId??null,selections:selection};
   return exclusive(projectId,batchId,async()=>{
@@ -240,7 +240,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
     const page=project.pages.find(item=>item.id===pageId);
     return {id:randomUUID(),pageId,pageName:page?.name,name:page?.name??pageId,pageAvailable:!!page};
    });
-   const batch=chatAnalysis?{...await componentAnalysisRules(service.workflowRuntime),batchId}:null;
+   const batch=chatAnalysis?{...await (frozen?componentAnalysisRules(service.workflowRuntime,frozen.components):componentAnalysisRules(service.workflowRuntime)),batchId}:null;
    const members=[],seen=new Map();
    for(const {id,name,pageId,pageName,pageAvailable,filePath,sourcePath,error} of entries){
     const item={id,name,pageId:pageId??null,pageName:pageName??null,importPath:filePath??sourcePath??null,
@@ -262,7 +262,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
      item.reason=error.message;
     }
    }
-   const {workflow}=await production.binding();
+   const {workflow}=await production.binding(frozen?{workflow:frozen.production}:undefined);
    const record={projectId,batchId,workflow,importOperationId:request.importOperationId,request,members,createdAt:new Date().toISOString()};
    if(batch){
     record.analysisWorkflow=batch.workflow;

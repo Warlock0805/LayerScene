@@ -129,6 +129,8 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
  const zoomValue=viewTools.querySelector('#image-version-zoom-value');
  const fitButton=viewTools.querySelector('#image-version-fit');
  const locateOriginal=viewTools.querySelector('#image-version-locate-original');
+ const locateLayered=viewTools.querySelector('#image-version-locate-layered');
+ const adoptedFor=node=>node.kind==='layered'?graph?.adoptedLayered:graph?.adoptedWhole;
  const locateAdopted=viewTools.querySelector('#image-version-locate-adopted');
  let owner=null,graph=null,selectedId=null,detailOpen=false,request=0,position=null;
  let view={...imageVersionDefaultView},revealed=new Set();
@@ -295,7 +297,8 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
  zoomOut.onclick=()=>zoomBy(.8);
  fitButton.onclick=fit;
  locateOriginal.onclick=()=>locateVersion(graph?.currentOriginalId);
- locateAdopted.onclick=()=>locateVersion(graph?.adoptedNodeId);
+ locateAdopted.onclick=()=>locateVersion(graph?.adoptedWhole?.nodeId);
+ locateLayered.onclick=()=>locateVersion(graph?.adoptedLayered?.nodeId);
  viewport.onwheel=event=>{
   if(!cards.size||!event.deltaY||drag||event.target&&empty.contains(event.target))return;
   event.preventDefault();
@@ -432,7 +435,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
    records.append(source);
    if(node.parent)records.append(disclosure('source:'+node.parent.versionId,()=>sourceVersionDisclosure(node,parent)));
   }
-  const adoptedVersion=graph.adoptedNodeId===node.id?graph.adoptedVersionId:null;
+  const adoptedVersion=adoptedFor(node)?.nodeId===node.id?adoptedFor(node).versionId:null;
   records.append(disclosure('version',()=>versionDisclosure(node,adoptedVersion),adoptedVersion));
   const isCurrent=()=>actionContainer.isConnected&&!details.hidden&&selectedId===node.id;
   const context={node,graph,projectId:owner.projectId,pageId:owner.pageId,container:actionContainer,
@@ -735,9 +738,9 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
     }
    }else if(path){path.remove();paths.delete(node.id);}
    const collapsed=placement.children.has(node.id)?!!layout[node.id]?.collapsed&&!revealed.has(node.id):null;
-   const current=graph.currentOriginalId===node.id,adopted=graph.adoption?.nodeId??graph.adoptedNodeId;
-   const version=graph.adoption?.versionId??graph.adoptedVersionId;
-   const adoptionLabel=adopted!==node.id?'':version&&version!==node.versionId?' · 已采用较早保存版':' · 已采用';
+   const current=graph.currentOriginalId===node.id,adopted=adoptedFor(node)?.nodeId;
+   const version=adoptedFor(node)?.versionId;
+   const adoptionLabel=adopted!==node.id?'':version&&version!==node.versionId?' · 已采用较早保存版':node.kind==='layered'?' · 已采用分层稿':' · 已采用整图';
    const previous=cards.get(node.id);
    const signature=JSON.stringify([node,current,adoptionLabel,collapsed]);
    if(previous?.signature===signature){
@@ -813,7 +816,8 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
   else if(focusedBranch)branches.get(focusedBranch)?.focus({preventScroll:true});
   else if(focusedPreview)previewButtons.get(focusedPreview)?.focus({preventScroll:true});
   locateOriginal.disabled=!positions.has(graph.currentOriginalId);
-  locateAdopted.disabled=!positions.has(graph.adoptedNodeId);
+  locateAdopted.disabled=!positions.has(graph.adoptedWhole?.nodeId);
+  locateLayered.disabled=!positions.has(graph.adoptedLayered?.nodeId);
   if(!layoutOnly)showDetail();
   applyView();
  }
@@ -906,7 +910,7 @@ export function initImageVersionCanvas({root,viewTools,api,scope,positionStorage
    visiblePreviews?.disconnect();
    cards.clear();branches.clear();previewButtons.clear();paths.clear();edges.clear();positions.clear();
    links.replaceChildren();surface.replaceChildren(links);details.hidden=true;empty.hidden=true;
-   locateOriginal.disabled=true;locateAdopted.disabled=true;
+   locateOriginal.disabled=true;locateAdopted.disabled=true;locateLayered.disabled=true;
    delete viewport.dataset.dragging;
    applyView();
   }else if(owner.routeNodeId!==nodeId){

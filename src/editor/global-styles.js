@@ -197,6 +197,17 @@ export function createGlobalStyles(service,directory){
  }
  return {
   create,update,remove,uploadReference,
+  appendLayered(input,reference,validate){
+   return serialized(async()=>{
+    const catalog=await load(),entry=latest(catalog,input.styleId),style=entry.style;
+    checkVersion(style,input);
+    const added=await storeImage(reference.bytes,reference);
+    if(style.references.some(ref=>ref.sha256===added.sha256))fail('此合成图已在该风格中。');
+    validate();
+    entry.style=recorded({...style,references:[...style.references,added],number:style.number+1,updatedAt:now()});
+    await save(catalog);return {style:clone(entry.style)};
+   });
+  },
   clearUploads:()=>serialized(()=>Promise.all([...uploads.keys()].map(clearUpload))),
   async list(){return serialized(async()=>{
    const {catalog,warnings}=await catalogWithMigration();
@@ -233,7 +244,7 @@ export function createGlobalStyles(service,directory){
   async checkNewUse(projectId,input){
    if(!input?.savedStyleId||!input.savedStyle?.libraryDigest)return;
    const current=await this.current(input.savedStyleId,projectId);
-   if(current.digest!==input.savedStyle.libraryDigest)fail('所选风格已更新，请重新保存创作要求后提交。');
+   if(!input.savedStyle.projectDefault&&current.digest!==input.savedStyle.libraryDigest)fail('所选风格已更新，请重新保存创作要求后提交。');
   },
   async freeze(id,projectId){
    const style=await this.current(id,projectId),references=[];

@@ -1,3 +1,4 @@
+import {layoutAdoption} from './page-state.js';
 import {adaptedLayoutSnapshot} from './batch-workbench-adaptation.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
@@ -142,8 +143,13 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   await load();
  }
  trigger.onclick=()=>open();
+ async function readPage(project,page){
+  const versionId=layoutAdoption(page)?.versionId;
+  const result=await request('/api/projects/'+project.id+'/delivery?pageId='+page.id);
+  return {ready:formal(result),adaptationConfirmed:versionId===result.versionId?!!result.confirmationId:undefined};
+ }
  async function refreshPage(project,page,notify,{force=false,poll=false}={}){
-  const adoption=page.imageVersionCanvas?.adoptions?.at(-1),layout=page.canvasLayoutVersions?.current;
+  const adoption=layoutAdoption(page),layout=page.canvasLayoutVersions?.current;
   const key=[project.id,page.id,project.revision,adoption?.versionId??layout].join(':');
   const refresh=force||context?.key!==key;
   if(!refresh&&(!poll||context.reading))return;
@@ -151,12 +157,12 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   active.reading=true;
   const url='/api/projects/'+project.id+'/delivery',query='?pageId='+page.id;
   const [readiness,history]=await Promise.allSettled([
-   refresh&&(adoption?adoption.kind==='layered':layout&&layout!=='manual')?request(url+query):null,
+   refresh&&(adoption?adoption.kind==='layered':layout&&layout!=='manual')?readPage(project,page):null,
    request(url+'/receipts'+query+'&summary=1'),
   ]);
   if(context!==active)return;
   active.reading=false;
-  if(refresh)active.ready=readiness.status==='fulfilled'&&!!readiness.value&&formal(readiness.value);
+  if(refresh&&readiness.status==='fulfilled'&&readiness.value)Object.assign(active,readiness.value);
   const previousIndex=active.receiptIndex,previousReceipts=active.receipts,previousFormal=active.formalPages;
   if(history.status==='fulfilled'){
    const {receipts,receiptIndex}=history.value;
@@ -227,5 +233,5 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   }catch(error){if(turn===run)report(error.message,true);}
   finally{if(turn===run){busy=false;draw();}}
  };
- return {open,refreshPage,resetPage(){context=null;}};
+ return {open,readPage,refreshPage,resetPage(){context=null;}};
 }

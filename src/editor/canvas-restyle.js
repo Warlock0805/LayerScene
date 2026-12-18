@@ -1,3 +1,4 @@
+import {currentImageAdoption} from './page-state.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readdir,readFile,realpath,rename,rm,stat,writeFile} from 'node:fs/promises';
@@ -616,7 +617,7 @@ export function createCanvasRestyles(service,previews){
    const candidate=state.candidates.find(item=>item.id===candidateId&&item.skill?.kind==='change-ui-style');
    if(!candidate||candidate.skillStatus!=='accepted'||isVisualCandidateRemoved(project,page,candidate.id))throw service.editError('该界面只能采用原 skill 已验收晋级且可用的正式视觉稿',409);
    await verifyAdoptedFile(candidate,project);
-   const adopted=page.imageVersionCanvas?.adoptions?.at(-1);
+   const adopted=currentImageAdoption(page,false);
    if(state.selection?.candidateId===candidateId&&(!adopted||adopted.versionId===candidateId))return structuredClone(project);
    if((state.selection?.candidateId??null)!==expectedSelectionId)throw service.editError('当前已采用视觉稿发生变化，请刷新、核对后再采用',409);
    const bytes=await matchedArtifact(service,{path:join(service.directory(projectId),candidate.file),sha256:candidate.sha256},{limit:imageLimit,label:'已归档的视觉稿 PNG'});

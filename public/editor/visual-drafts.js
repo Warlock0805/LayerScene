@@ -500,7 +500,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
    if(k==='referenceResolutions')return i[k]??[];
    return i[k];
   };
-  if(!i||(i.savedStyleId??'')!==savedStyle.value||i.sourceCandidate?.id!==v.sourceCandidateId||savedStructure!==v.structureReferenceId||JSON.stringify(i.detailTarget?{kind:i.detailTarget.kind,description:i.detailTarget.description,...(i.detailTarget.kind==='region'?{region:i.detailTarget.region}:{}),...(i.detailTarget.source.kind==='candidate'?{sourceCandidateId:i.detailTarget.source.id}:{})}:null)!==JSON.stringify(v.detailTarget??null)||Object.keys(v).filter(k=>k!=='detailTarget').some(k=>JSON.stringify(savedValue(k))!==JSON.stringify(v[k])))throw new Error('创作需求存在未保存修改，请先保存后审阅范围与预算');return i;}
+  if(!i||(i.savedStyle?.projectDefault?'':i.savedStyleId??'')!==savedStyle.value||i.sourceCandidate?.id!==v.sourceCandidateId||savedStructure!==v.structureReferenceId||JSON.stringify(i.detailTarget?{kind:i.detailTarget.kind,description:i.detailTarget.description,...(i.detailTarget.kind==='region'?{region:i.detailTarget.region}:{}),...(i.detailTarget.source.kind==='candidate'?{sourceCandidateId:i.detailTarget.source.id}:{})}:null)!==JSON.stringify(v.detailTarget??null)||Object.keys(v).filter(k=>k!=='detailTarget').some(k=>JSON.stringify(savedValue(k))!==JSON.stringify(v[k])))throw new Error('创作需求存在未保存修改，请先保存后审阅范围与预算');return i;}
  const batchResult=()=>resultContext?.range?.kind==='batch';
  function candidateState(project,id){
   const state=visualPageState(project,id),page=project.pages.find(item=>item.id===id);
@@ -758,7 +758,7 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
   let initialStyleId;
   if(initial){const persisted=[...(p.sceneRedesign?.versions??[]).filter(v=>v.pageId===pageId||v.sourcePage.id===pageId).map(v=>({...v,creationSettings:v.creationSettings??{mode:'scene-redesign',input:{visualRequirements:v.requirements},approval:{scope:v.scope,maxCalls:v.maxCalls,stopCondition:v.stopCondition}}})),...(p.sceneVisuals?.proposals??[]).filter(v=>v.pageId===pageId)].filter(v=>v.creationSettings).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).at(-1)?.creationSettings,input=creationInput(s),creation=p.stylePages?.creations.find(c=>c.pageId===pageId),values={...defaults,structureReferenceId:sourceReference.value,width:getPage().width,height:getPage().height,...(persisted?{...persisted.input,...controlValues(persisted.input),...persisted.approval,creationMode:persisted.mode}:{}),...(creation?{...creation.creationSettings?.input,...creation.creationSettings?.approval,functions:creation.content,visualRequirements:creation.instructions,creationMode:'visual-draft',layoutControl:creation.mode==='restyle'?'preserve':'change'}:{}),...input,...controlValues(input),...(!input&&creation?{layoutControl:creation.mode==='restyle'?'preserve':'change'}:{}),...(s.input?.revisionOf?s.approvals.findLast(approval=>approval.inputDigest===input?.digest):approvalFor(s))};let cached;try{cached=JSON.parse(localStorage.getItem(key())??(getProject().pages[0].id===pageId?localStorage.getItem(`layerscene-visual-input-${projectId}`):null)??'null');}catch{}
    for(const [k,n]of Object.entries(controls)){if(cached?.[k]!==undefined)n.value=cached[k];else if(values[k]!==undefined)n.value=String(values[k]);}
-   initialStyleId=cached?.savedStyleId??values.savedStyleId??'';
+   initialStyleId=cached?.savedStyleId??(values.savedStyle?.projectDefault?'':values.savedStyleId??'');
    setImageCallLimit(cached?.imageCallLimit??cached?.quickMaxCalls??cached?.revisionMaxCalls??quickBudget.value);
    referenceEditor.load(cached?.referenceBindings!==undefined?cached:input?.referenceBindings!==undefined?input:persisted?.input?.referenceBindings!==undefined?persisted.input:creation?.creationSettings?.input?.referenceBindings!==undefined?creation.creationSettings.input:p.referencePlanning?.pageReferenceUsages?.[pageId]??{});cachedWorkspace=cached?.workspace??null;visualDraft=cachedWorkspace?.visualDraft;styleImageChoice=cachedWorkspace?.styleImageChoice??null;loadRevisionDraft(!settingsSession&&!resultContext&&!focusTask?(cachedWorkspace?.revision??(s.input?.revisionOf?storedRevisionDraft(s.input):null)):null);detail.restore(cachedWorkspace?.detailTarget??input?.detailTarget);sameScope.checked=cachedWorkspace?.sameScope??false;}
 
@@ -819,17 +819,19 @@ export function initVisualDrafts({root,getProject,getPage=()=>getProject().pages
  function renderSavedPreview(){
   renderStyleImagePicker();
   if(creationMode.value.startsWith('style-')){renderFormalPreview();return;}
-  const style=styleCatalog.find(savedStyle.value);
+  const state=getProject().projectStyles;
+  const style=savedStyle.value?styleCatalog.find(savedStyle.value):state?.overrides?.[pageId]??state?.default;
   savedStyleSummary.textContent=style?`${style.name} · 配色：${style.rules.palette}；造型：${style.rules.shape}；材质：${style.rules.material}。`:
    savedStyle.value?'原选风格已删除或不可用，请重新选择。':'按本次需求填写视觉要求，也可从全局风格库选择。';
   savedStylePreview.replaceChildren();
-  for(const ref of style?.references??[]){const img=el('img');img.src=globalStyleImage(style,ref);img.alt=ref.name;savedStylePreview.append(img);}
+  for(const ref of style?.references??[]){const img=el('img');img.src=style.projectDefault?'/api/projects/'+getProject().id+'/creative/image?version='+style.digest+'&pageId='+pageId+'&referenceId='+ref.id:globalStyleImage(style,ref);img.alt=ref.name;savedStylePreview.append(img);}
  }
  function renderStyles(p,initial,previous=savedStyle.value){
   const list=styleCatalog.styles,next=JSON.stringify(list);
   if(initial||styleKey!==next){
    styleKey=next;savedStyle.replaceChildren();
-   const empty=el('option','按本次视觉要求创作');empty.value='';savedStyle.append(empty);
+   const inherited=p.projectStyles?.overrides?.[pageId]??p.projectStyles?.default;
+   const empty=el('option',inherited?'默认 · '+inherited.name+' v'+inherited.number:'按本次视觉要求创作');empty.value='';savedStyle.append(empty);
    for(const style of list){
     const option=el('option',styleCatalog.optionLabel(style));option.value=style.id;option.disabled=!style.available;savedStyle.append(option);
    }

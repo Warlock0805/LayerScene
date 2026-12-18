@@ -67,7 +67,8 @@ export async function imageVersionDeletionBlocker(service,project,page,nodeId,{r
  const node=canvas.nodes.find(item=>item.id===nodeId);
  if(!node)return '此图版已删除或不可用，请刷新画布。';
  if(canvas.currentOriginalId===nodeId)return '这是当前原图，请先切换或添加另一版原图。';
- if(canvas.adoptedNodeId===nodeId)return '这是当前采用版，请先采用另一版。';
+ if(canvas.adoptedLayered?.nodeId===nodeId&&(await formalVersions(service,project,page.id)).has(canvas.adoptedLayered.versionId))return '此节点的保存版已用于正式交付。';
+ if(canvas.adoptedNodeId===nodeId||canvas.adoptedWhole?.nodeId===nodeId||canvas.adoptedLayered?.nodeId===nodeId)return '这是当前采用版，请先采用另一版。';
  const child=canvas.nodes.find(item=>item.parent?.nodeId===nodeId&&!removing.includes(item.id));
  if(child)return '此节点有后续分支「'+child.name+'」，请先处理后续节点。';
  const review=node.kind==='candidate'&&await pendingArchivedReview(service,project.id,page.id,node.id,node.preview.sha256);

@@ -1,3 +1,5 @@
+import {effectiveProjectStyle} from './project-creative.js';
+import {visualAdoption} from './page-state.js';
 import {componentAnalysisBinding,componentAnalysisRules,validateAnalyzedList} from './component-analysis-rules.js';
 import {applyAnalysisTarget,validateCanvasAnalysis,mergeObservedTexts,latestRecognition,recognizedList,pendingRecognition,recognitionScope} from './canvas-recognition.js';
 import {createHash,randomUUID} from 'node:crypto';
@@ -85,7 +87,8 @@ export function sourceVersions(project,pageId){
    sources.push({id,name,sha256,width,height,file,kind:adoption.kind});
   }
  }
- const defaultSourceId=adoptions.at(-1)?.componentSource?.versionId??
+ const page=project.pages.find(item=>item.id===pageId);
+ const defaultSourceId=visualAdoption(page)?.componentSource?.versionId??
   sources.find(item=>item.kind==='selected-visual')?.id??originalSourceId;
  return {sources,defaultSourceId,originalSourceId};
 }
@@ -143,7 +146,7 @@ function visibleList(record,filePath=record?.backupPath??record?.listPath,archiv
   return {componentId:row.id,includes,excludes};
  });
  return {id,version,listSha256,filePath,rows,observations,ordinaryTexts,artworkTexts,
-  ...(record.analysisTarget?{analysisTarget:record.analysisTarget}:{}),...(record.excluded?{excluded:record.excluded}:{}),
+  ...(record.sharedAssets?{sharedAssets:record.sharedAssets}:{}),...(record.analysisTarget?{analysisTarget:record.analysisTarget}:{}),...(record.excluded?{excluded:record.excluded}:{}),
   ...(record.seriesReview?{seriesReview:record.seriesReview}:{}),
   ...(record.chatRequestId?{chatRequestId:record.chatRequestId,workflow:record.workflow}:{}),
   ...(record.analysisTaskId?{analysisTaskId:record.analysisTaskId,workflow:record.workflow}:{}),
@@ -532,7 +535,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   if(!source)throw invalid('当前界面暂无可观察图片，请设置原图或明确选择视觉稿',404);
   if(!history)assertAvailableSource(page,source,input.sourceVersionId);
   const records=listState(project,page.id,source),latest=records.at(-1)??null;
-  const adopted=page.imageVersionCanvas?.adoptions?.at(-1)?.componentSource;
+  const adopted=visualAdoption(page)?.componentSource;
   const revision=input.componentRevision??(!input.sourceVersionId&&source.id===adopted?.versionId?adopted.listId:null);
   const selected=revision?records.find(record=>record.id===revision):latest;
   if(revision&&!selected)throw invalid('这份清单修订不属于所选图片版本',409);
@@ -558,8 +561,8 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   return {...prepared,workflow,workflowRoot:root,canvas,target:{...target,requestId:chatTargetId(target)}};
  }
  return {
-  confirm(input,reserveReuse,readProduction){
-   return editReview(input,async({current,page,source,filePath})=>{
+  confirm(input,reserveReuse,readProduction,batch){
+   return editReview(input,async({project,current,page,source,filePath})=>{
     const {intent,componentIds,callLimit,attemptPolicy,reuse}=input;
     if(intent==='production'&&current.inheritance?.items.some(item=>pendingRecognition(item)&&
      current.rows.some(row=>row.englishName===item.key&&componentIds?.includes(row.id))))
@@ -585,9 +588,11 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
       const {componentId,artifactId,sha256}=asset;
       return {componentId,artifactId,sha256};
      });
-    });
+    },undefined,batch?.workflow?{workflow:batch.workflow}:undefined);
     const {id,confirmedAt,...authorization}=entry.review.approval;
-    let frozen={...authorization,componentNames:entry.rows.filter(row=>authorization.componentIds.includes(row.id)).map(row=>row.name)};
+    const style=batch?batch.style:effectiveProjectStyle(project,page.id);
+    if(style&&intent==='production'&&!batch)await service.globalStyles.checkNewUse(project.id,{savedStyleId:style.id,savedStyle:style});
+    let frozen={...authorization,...(intent==='production'&&style?{projectStyle:style}:{}),componentNames:entry.rows.filter(row=>authorization.componentIds.includes(row.id)).map(row=>row.name)};
     if(intent==='reuse'){
      const {reuseId}=await reserveReuse({projectId:input.projectId,pageId:page.id,sourceVersionId:source.id,sourceSha256:source.sha256,
       revisionId:current.id,listSha256:current.listSha256,listVersion:current.version,observationVersion:current.observationVersion??0,
@@ -609,7 +614,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
      if(retryOf.size)frozen.retryOf=[...retryOf];
     }
     const {workflow,...scope}=frozen;
-    if(approvals.some(({id,confirmedAt,workflow,...prior})=>isDeepStrictEqual(prior,scope)))return null;
+    if(approvals.some(({id,confirmedAt,workflow,...prior})=>isDeepStrictEqual(prior,scope)&&(!batch?.workflow||isDeepStrictEqual(workflow,batch.workflow))))return null;
     return {...current,approvals:[...approvals,{...frozen,id,confirmedAt}]};
    });
   },
@@ -763,7 +768,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    const {project,page,sources,defaultSourceId,source:selected,unchanged}=await scope(input,true);
    const projectRevision=project.revision;
    if(unchanged)return {unchanged,projectRevision};
-   const adopted=page.imageVersionCanvas?.adoptions?.at(-1)?.componentSource;
+   const adopted=visualAdoption(page)?.componentSource;
    const defaultComponentRevision=adopted?.versionId===defaultSourceId?adopted?.listId:null;
    const describeWithLists=async source=>{
     const records=listState(project,page.id,source);

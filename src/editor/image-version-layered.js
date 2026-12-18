@@ -1,3 +1,4 @@
+import {layoutAdoption} from './page-state.js';
 import {createHash,createHmac,randomBytes} from 'node:crypto';
 import {mkdir,readFile,readdir,realpath,rm,stat} from 'node:fs/promises';
 import {basename,dirname,join,relative} from 'node:path';
@@ -22,7 +23,7 @@ const sameOrigin=(left,right)=>['batchId','itemId','versionId'].every(field=>lef
 const validList=list=>validId(list?.id)&&validHash(list?.sha256)&&Number.isSafeInteger(list.version)&&list.version>0;
 const sameList=(left,right)=>left?.id===right?.id&&left?.sha256===right?.sha256&&left?.version===right?.version;
 const uuid='[a-f0-9-]{36}';
-export const imageVersionAdoption=page=>page?.imageVersionCanvas?.adoptions?.at(-1)??null;
+export const imageVersionAdoption=layoutAdoption;
 export const imageVersionFilePattern=new RegExp('^image-version-canvas/(?:assets/[a-f0-9]{64}\\.png|'+uuid+'/'+uuid+'/'+uuid+'/(?:(?:layout|restoration|restoration-evidence)\\.json|preview\\.png|thumbnail\\.png)|evidence/[a-f0-9]{64}\\.(?:png|jpg|webp|md))$');
 const base='/api/projects/';
 const canvasRoute=({projectId,pageId})=>base+projectId+'/pages/'+pageId+'/image-version-canvas';
@@ -365,7 +366,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
     }
    }catch(cause){if(!cause.status||cause.status>=500)throw cause;}
   }
-  return {...canvas,nodes,designSize:{width:page.width,height:page.height},adoption:marker,adoptedVersionId:adoption?.versionId??storedGraph(page).adoptedVersionId??null};
+  return {...canvas,nodes,designSize:{width:page.width,height:page.height},adoption:marker,adoptedVersionId:storedGraph(page).adoptedVersionId??adoption?.versionId??null};
  }
 
  // A superseded snapshot can be removed after saving. Only trust layer metadata
@@ -442,7 +443,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const project=service.current(ref.projectId),page=service.pageFor(project,ref.pageId),revision=project.revision;
    const canvas=graph(project,page),stored=storedGraph(page);
    const adoptedVersionId=stored.adoptedVersionId??canvas.nodes.find(node=>node.id===canvas.adoptedNodeId)?.versionId??null;
-   const adoption=canvas.adoptedNodeId===ref.nodeId&&adoptedVersionId===ref.versionId;
+   const adoption=canvas.adoptedLayered?.nodeId===ref.nodeId&&canvas.adoptedLayered.versionId===ref.versionId;
    const nodeId=branch?stableId(ref.nodeId,input.operationId,'分层节点'):ref.nodeId;
    const versionId=stableId(nodeId,input.operationId,'分层保存版');
    const nextRef={...ref,nodeId,versionId};
@@ -728,8 +729,8 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   return service.candidateOperation(ref.projectId,async()=>{
    await service.open(ref.projectId,{onlyIfClosed:true});
    const project=service.current(ref.projectId),page=service.pageFor(project,ref.pageId),revision=project.revision;
-   const canvas=graph(project,page),stored=storedGraph(page),previous=stored.adoptions?.at(-1);
-   const repeated=previous?.nodeId===ref.nodeId&&previous.versionId===ref.versionId;
+   const canvas=graph(project,page),stored=storedGraph(page),previous=canvas.nodes.find(n=>n.id===ref.nodeId)?.kind==='layered'?canvas.adoptedLayered:canvas.adoptedWhole;
+   const repeated=!previous?.implicit&&previous?.nodeId===ref.nodeId&&previous.versionId===ref.versionId;
    const node=byVersion(canvas.nodes,ref);
    if(!node&&!repeated)throw error('该图版已有新保存版，请重新核对后采用。');
    const saved=stored.adoptions?.find(item=>item.versionId===ref.versionId&&item.nodeId===ref.nodeId);

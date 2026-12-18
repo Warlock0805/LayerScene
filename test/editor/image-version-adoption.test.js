@@ -192,7 +192,7 @@ test('浏览第二张原图后明确采用旧原图，组件观察仍呈现这�
  assert.equal(editor.$('#image-version-node-'+f.source.id).getAttribute('aria-pressed'),'true');
  assert.equal((await f.ok(f.route)).currentOriginalId,newId);
  assert.equal((await f.ok(f.route)).adoptedNodeId,null);
- assert.equal(editor.$('#image-version-adopt').textContent,'采用这版');
+ assert.equal(editor.$('#image-version-adopt').textContent,'采用整图');
  await editor.click('#image-version-adopt');
  const graph=await f.ok(f.route);
  assert.equal(graph.adoptedNodeId,f.source.id);
@@ -228,7 +228,7 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
  };
  const directPictureAction=action=>assert.equal($(by(action)).parentElement,$('.image-version-picture-actions'));
  await pick(f.source);
- assert.equal($(by('adopt')).textContent,'采用这版');
+ assert.equal($(by('adopt')).textContent,'采用整图');
  assert.equal($(by('compare-start')),null);
  assert.match($(by('compare-reason'))?.textContent??'',/对比.*另一张/);
  assert.match($(by('style-reason'))?.textContent??'',/采用.*风格/);
@@ -240,7 +240,7 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
  assert.equal($(by('read-legacy-request')),null);
  await editor.click(by('adopt'));
  assert.equal($(by('adopt')),null);
- assert.equal($(by('detail-adoption')).textContent,'已采用');
+ assert.equal($(by('detail-adoption')).textContent,'已采用整图');
  assert.equal($(by('style-reason')),null);
  directPictureAction('save-style');
 
@@ -257,7 +257,7 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
  const {node:layered}=await prepareAdoptionRestoration(f.ok,f,f.root);
  editor=await open();
  await pick(candidate);
- assert.equal($(by('adopt')).textContent,'采用这版');
+ assert.equal($(by('adopt')).textContent,'采用整图');
  assert.equal($(by('component-observation')).textContent,'组件观察');
  assert.equal($(by('compare-start')).hidden,false);
  assert.ok(!$(by('compare-reason'))||$(by('compare-reason')).hidden);
@@ -270,7 +270,7 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
  await editor.click(by('adopt'));
  await pick(f.source);
  const candidateStatus=$(card(candidate)).querySelector('.image-version-node-status').textContent;
- assert.equal(candidateStatus,'整图候选 · 已采用');
+ assert.equal(candidateStatus,'整图候选 · 已采用整图');
  assert.equal($(card(candidate)).getAttribute('aria-pressed'),'false');
 
  await pick(layered);
@@ -282,7 +282,7 @@ test('图版详情按素材、冻结来源和采用版次显示可用动作',asy
  await editor.click(by('component-observation'));
  assert.deepEqual(await f.ok($('#canvas-observation-image').getAttribute('src')),f.sourceBytes);
  await editor.click('#canvas-observation-close');
- assert.equal($(by('adopt')).textContent,'采用这版');
+ assert.equal($(by('adopt')).textContent,'采用分层稿');
  await editor.click(by('adopt'));
  assert.equal($(by('adopt')),null);
  const layerPath=f.route+'/nodes/'+layered.id+'/versions/'+layered.versionId;
@@ -337,6 +337,8 @@ test('采用分层保存版后用同一版完成三画幅确认，并消费正�
  const nodePath=node.preview.layoutUrl.replace(/\/layers$/,'');
  await f.ok(nodePath+'/component-list-folder',{},409);
  await editor.click('#image-version-adopt');
+ const pageStatus=()=>editor.$('#page-list').children.find(row=>row.dataset.pageId===f.pageId).textContent;
+ await editor.waitFor(()=>pageStatus().includes('屏幕适配待确认'),'采用分层稿后列表切换至适配阶段');
  assert.match(editor.$('#canvas-version').textContent,new RegExp(node.versionId.slice(0,8)));
  assert.ok(!editor.$('.canvas-next-step').contains(editor.$('#canvas-stage')));
  assert.ok(editor.$('#image-version-canvas-open').hidden);
@@ -376,6 +378,8 @@ test('采用分层保存版后用同一版完成三画幅确认，并消费正�
  const directory=join(f.root,'双包');await mkdir(directory);
  editor=await open();
  await editor.waitFor(()=>!editor.$('#canvas-project-delivery-actions').hidden);
+ assert.match(pageStatus(),/屏幕适配已确认/);
+ assert.equal(editor.$('#canvas-stage').textContent,'屏幕适配已确认');
  assert.equal(editor.$('#canvas-adaptation-recheck').hidden,false);
  assert.equal(editor.$('#canvas-current-action').hidden,true);
  assert.equal(editor.$('#image-version-delivery'),null);
@@ -437,7 +441,44 @@ test('采用分层保存版后用同一版完成三画幅确认，并消费正�
  assert.equal(adaptation.viewports.length,3);
  await f.ok(f.route+'/nodes/'+f.source.id+'/versions/'+f.source.versionId+'/adopt',{});
  assert.equal((await f.ok(f.route)).adoptedNodeId,f.source.id);
+ editor=await open();
+ await editor.waitFor(()=>pageStatus().includes('屏幕适配已确认'));
+ const both=await f.ok(f.route);
+ assert.equal(both.adoptedLayered.versionId,node.versionId);
+ assert.equal(both.adoptedWhole.versionId,f.source.versionId);
+ assert.equal((await f.ok(restoration)).adaptation.confirmationId,scope.confirmationId);
+ assert.match(editor.$('#image-version-node-'+node.id).querySelector('.image-version-node-status').textContent,/已采用分层稿/);
+ assert.match(editor.$('#image-version-node-'+f.source.id).querySelector('.image-version-node-status').textContent,/已采用整图/);
+ assert.equal((await f.ok(delivery)).pages[0].versionId,node.versionId);
  assert.match((await deleteNode(f,node,409)).error,/已用于正式交付/);
+});
+
+test('从其他界面打开工程，已采用分层稿的列表状态跟随该页的适配确认和规则变化',async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ await f.ok(f.route+'/nodes/'+node.id+'/versions/'+node.versionId+'/adopt',{});
+ const {pages}=await f.ok(f.projectPath+'/pages',{name:'其他界面',width:80,height:60,operationId:randomUUID()});
+ const other=pages.find(page=>page.id!==f.pageId),url=new URL(f.url);
+ url.searchParams.set('pageId',other.id);
+ const route=f.projectPath+'/pages/'+f.pageId+'/restoration';
+ await confirmRestoration(f,route,node.versionId);
+ const editor=await openEditorPage({origin:url.href});t.after(()=>editor.dispose());
+ const row=id=>editor.$('#page-list').children.find(button=>button.dataset.pageId===id);
+ await editor.waitFor(()=>row(f.pageId)?.textContent.includes('屏幕适配已确认'));
+ assert.equal(row(other.id).getAttribute('aria-current'),'true');
+ assert.doesNotMatch(row(other.id).textContent,/屏幕适配/);
+ const filter=editor.$('#project-screen-review-filter');
+ filter.checked=true;filter.onchange();
+ assert.equal(row(f.pageId).hidden,true);
+ await editor.click(editor.$('#canvas-adaptation-recheck').hidden?'#project-adaptation-button':'#canvas-adaptation-recheck');
+ await editor.click('#project-adaptation-page-'+f.pageId);
+ const revision=await editor.waitFor(()=>editor.$('#adaptation-revision'));
+ revision.value='';await revision.onchange();
+ await editor.waitFor(()=>editor.$('#adaptation-anchor-x'));
+ editor.$('#adaptation-anchor-x').value='start';
+ await editor.click('#adaptation-save-rule');
+ await editor.waitFor(()=>row(f.pageId).textContent.includes('屏幕适配待确认'));
+ assert.equal(row(f.pageId).hidden,false);
+ assert.equal(row(other.id).getAttribute('aria-current'),'true');
 });
 
 async function confirmRestoration(f,route,versionId,tone=91){

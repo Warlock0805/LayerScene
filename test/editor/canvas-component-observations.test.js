@@ -609,6 +609,7 @@ test('宽窄窗口从图版核对摘要，取消分析后保留选择，从聊�
   assert.equal(await edge.evaluate('window.copied'),source.sha256);
   if(width===1280){
    await press(obs('start-analysis'));
+   await edge.wait(obs('analyze')+'.disabled===false');
    await press(obs('analyze'));
    const command=await edge.evaluate('window.copied');
    assert.match(command,/识别此图版的组件/);

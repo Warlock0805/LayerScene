@@ -1,3 +1,4 @@
+import {currentImageAdoption} from './page-state.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
@@ -20,7 +21,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   const original=sources.find(source=>source.id===originalSourceId),selected=sources.find(source=>source.id===defaultSourceId&&source.kind==='selected-visual');
   const describe=({id,sha256})=>({id,sha256,imageUrl:observationUrl(project.id,page.id,id)});
   const source=original?describe(original):null;
-  const adopted=page.imageVersionCanvas?.adoptions?.at(-1);
+  const adopted=currentImageAdoption(page,false);
   const selection=selected&&visual.selection&&(!adopted||adopted.kind==='candidate')&&
     ![selected.id,visual.selection.candidateId].some(id=>isVisualCandidateRemoved(project,page,id))?
    {...describe(selected),candidateId:visual.selection.candidateId,confirmedAt:visual.selection.confirmedAt}:null;
@@ -381,7 +382,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   const current=await state(project),reviewed=current.pages.find(row=>row.pageId===pageId);
   const candidate=reviewed.candidates.find(row=>row.id===nodeId&&row.sha256===node.preview.sha256);
   if(candidate?.status!=='formal')return null;
-  const adopted=page.imageVersionCanvas?.adoptions?.at(-1);
+  const adopted=currentImageAdoption(page,false);
   if(adopted?.nodeId===nodeId&&adopted.versionId===versionId&&reviewed.selection?.candidateId===nodeId&&
    current.receipts.some(receipt=>receipt.action==='adopt'&&receipt.pages.some(row=>row.pageId===pageId&&row.id===nodeId&&row.sha256===candidate.sha256)))
    return adopted;

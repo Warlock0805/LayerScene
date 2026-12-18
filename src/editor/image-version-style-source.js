@@ -15,7 +15,7 @@ export function createImageVersionStyleSource(service,{readImage,readLegacyEvide
    !/^[0-9a-f]{64}$/.test(sha256??'')||!project.pages.some(page=>page.id===pageId))throw unavailable();
   const canvas=imageVersionCanvas(project,pageId),node=canvas.nodes.find(item=>item.id===nodeId);
   if(!node||node.versionId!==versionId||node.preview.sha256!==sha256||
-   !(node.kind==='candidate'||node.kind==='original'&&canvas.adoptedNodeId===nodeId))throw unavailable();
+   !(node.kind==='candidate'||node.kind==='original'&&(canvas.adoptedWhole?.nodeId??canvas.adoptedNodeId)===nodeId))throw unavailable();
   return node;
  }
  async function read(project,target){

@@ -11,6 +11,7 @@ import { pngSize } from './png.js';
 import { guardRedesignInput, guardRedesignVisualApproval, guardRedesignRequest, guardRedesignSelection } from './scene-redesign.js';
 import { batchVisualRepairIssues,batchVisualRepairPolicy,batchVisualRetryControls,cancelledBatchVisualApproval,canvasReviewHasUnconfirmedRequirements,canvasReviewIssueRows,legacyVisualScreenshotFunctions,matchesVisualDetailSource,pausedBatchVisualApproval,requiresCanvasRestyleReview,visualCanvasFit,visualCanvasReviewPending,visualDetailCandidate,visualDetailForkFor,visualDetailSourceFor,visualFunctionsForSource,visualPageState,visualRevisionParts,visualScreenshotFunctions,visualUnresolvedAttempt } from './page-state.js';
 import { assertApprovalExecution, requestArtifact } from './portable-project.js';
+import {effectiveProjectStyle} from './project-creative.js';
 import { frozenStyleArtifacts } from './saved-styles.js';
 import { stylePageFor } from './style-pages.js';
 import { isVisualCandidateRemoved } from './page-state.js';
@@ -125,6 +126,8 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   }
   if(value.referenceBindings===undefined){const usage=planning.state(id).pageReferenceUsages?.[value.pageId];if(usage)value={...value,...usage};}
   if(!layeredSource)guardRedesignInput(service,id,value);
+  const inherited=!value.savedStyleId&&!revisionOf&&!value.detailTarget&&value.creationControls?.style!=='preserve'&&effectiveProjectStyle(service.current(id),value.pageId);
+  if(inherited)value={...value,savedStyleId:inherited.id};
   const missing=[];
   if(!Number.isInteger(value.width)||value.width<1||value.width>8192)missing.push('目标宽度（1 至 8192 的整数）');
   if(!Number.isInteger(value.height)||value.height<1||value.height>8192)missing.push('目标高度（1 至 8192 的整数）');
@@ -169,7 +172,8 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   Object.assign(body,await scopedReferenceInput(service,planning,id,value,{revision:revisionOf!==undefined}));
   if(service.current(id)!==p)fail('保存期间工程已变化，请重新核对参考与输入',409);
   if(value.savedStyleId){
-   const style=validateOnly?await service.globalStyles.current(value.savedStyleId,id):await service.globalStyles.freeze(value.savedStyleId,id);
+   const style=inherited?structuredClone(inherited):validateOnly?await service.globalStyles.current(value.savedStyleId,id):await service.globalStyles.freeze(value.savedStyleId,id);
+   if(inherited)await frozenStyleArtifacts(service,id,style);
    if(service.current(id)!==p)fail('保存期间工程已变化，请重新选择风格',409);
    if(value.expectedSavedStyleDigest!==undefined&&value.expectedSavedStyleDigest!==(style.libraryDigest??style.digest))
     fail('所选风格已更新，请重新预览并选择风格版本',409);

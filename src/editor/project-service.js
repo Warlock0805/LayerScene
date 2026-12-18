@@ -701,6 +701,7 @@ export class ProjectService {
     if(before.versionSync)p.versionSync=before.versionSync;
     if(before.sceneVisuals)p.sceneVisuals=before.sceneVisuals;
     if(before.savedStyles)p.savedStyles=copy(before.savedStyles);
+    if(before.projectStyles)p.projectStyles=copy(before.projectStyles);else delete p.projectStyles;
     if(before.styleLibrary)p.styleLibrary=copy(before.styleLibrary);
     if(before.projectDialogue)p.projectDialogue=before.projectDialogue;
     if(before.suitePlanning)p.suitePlanning=copy(before.suitePlanning);
@@ -947,6 +948,7 @@ export class ProjectService {
     else if(canvasRestyle)applyCanvasRestyle(p);
     else if(visualPlacement)applyVisualPlacement(p);
     else if(pageSourceEdit)applyPageSource(p);
+    else if(bindingChange?.projectStyles)p.projectStyles=copy(bindingChange.projectStyles);
     else if(applyPageRename)applyPageRename(p);
     else if(applyComponentRename)applyComponentRename(p);
     else if(applyPageResize)applyPageResize(p);
@@ -1000,6 +1002,7 @@ export class ProjectService {
             else if(canvasRestyle)applyCanvasRestyle(current);
             else if(visualPlacement){this.history.record(current);applyVisualPlacement(current);}
             else if(pageSourceEdit){this.history.record(current);applyPageSource(current);}
+            else if(bindingChange.projectStyles)current.projectStyles=p.projectStyles;
             else if(applyPageRename){this.history.record(current);applyPageRename(current);}
             else if(applyComponentRename){this.history.record(current);applyComponentRename(current);}
             else if(applyPageResize){this.history.record(current);applyPageResize(current);}

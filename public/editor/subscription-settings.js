@@ -100,15 +100,17 @@ export function initSubscriptionSettings({root,api,onClose}) {
  const comparison=element('p',initialComparison,'subscription-account-comparison');comparison.setAttribute('role','status');
  let generation=0,busy=false,timer,background,returnFocus,state,comparisonRevision=0;
  const back=button('返回原界面','subscription-back',close);
- const authorize=button('Continue with ChatGPT','subscription-authorize',()=>run('/authorize',{}));
+ const authorize=button('添加新账号','subscription-authorize',()=>run('/authorize',{addAccount:true}));
+ const registrationHint=element('p','','subscription-registration-hint');
+ const statusLabels={connected:'已连接',expired:'已过期','signed-out':'已退出','identity-only':'未授权订阅用量',ineligible:'订阅不可用'};
  const renew=button('重新授权所选账号','subscription-renew',()=>run('/authorize',{accountId:accounts.value}));
  const cancel=button('取消授权','subscription-cancel',()=>run('/cancel',{}));
  const check=button('检查当前账号的模型目录','subscription-check',()=>run('/check',{}));
  const signOut=button('退出当前账号','subscription-sign-out',()=>run('/sign-out',{}));
  const compare=button('检查绑定账号','subscription-compare-account',compareAccounts);
- const actions=[authorize,renew,cancel,check,signOut,compare];
+ const actions=[renew,authorize,cancel,check,signOut,compare];
  const accountCheck=element('section');accountCheck.append(element('h3','核对 Codex 账号'),codexEmailLabel,compare,comparison);
- panel.append(element('h2','ChatGPT 订阅'),back,status,feedback,accountLabel,authorize,renew,cancel,check,signOut,analysisOptions,
+ panel.append(element('h2','ChatGPT 订阅'),back,status,feedback,accountLabel,renew,authorize,cancel,registrationHint,check,signOut,analysisOptions,
   accountCheck,element('p','分析使用你已授权的 ChatGPT 订阅连接。'),usage,manage);
  root.append(panel);
  const normalizeEmail=value=>String(value??'').trim().toLowerCase();
@@ -131,10 +133,11 @@ export function initSubscriptionSettings({root,api,onClose}) {
  }
 
  function render(value) {
+  const selectedAccount=value.account?.id===state?.account?.id?accounts.value:value.account?.id;
   if(value.account?.id!==state?.account?.id||value.status!==state?.status)resetComparison();
   state=value;
   status.textContent=[value.message,value.account?.label].filter(Boolean).join(' ');
-  feedback.textContent=value.feedback??'';
+  feedback.textContent=value.feedback===value.message?'':value.feedback??'';
   analysisChoices.setOptions(value.analysisOptions);
   const counts=value.usage.lastReported?.counts;
   const reported=counts?['input_tokens','output_tokens','total_tokens'].filter(key=>counts[key]!==undefined).map(key=>({
@@ -142,13 +145,17 @@ export function initSubscriptionSettings({root,api,onClose}) {
   })[key]).join('、'):'';
   usage.textContent=value.usage.message+' 剩余订阅用量以 ChatGPT 为准。'+
    (value.usage.canTryOnce?' 核对用量后，可在工程对话明确提交一次新分析。':'')+(reported?' 最近一次收到的模型用量（token）：'+reported+'。':'');
-  const previous=accounts.value;
+  authorize.textContent=value.registrationPending?'继续添加新账号':'添加新账号';
+  renew.className=value.accounts.length?'primary':'';
+  authorize.className=value.accounts.length?'':'primary';
+  registrationHint.textContent=value.registrationPending?'上次添加尚未完成。继续添加会复用已取得的应用注册。':
+   value.accounts.length?'登录已有账号或续期，请选择账号并重新授权。只有添加新账号才会申请新注册。':'首次连接请选择「添加新账号」，在浏览器中使用 ChatGPT 登录。';
   accounts.replaceChildren(...value.accounts.map((item,index)=>{
-   const option=element('option',item.label+' · '+(index+1));
+   const option=element('option',[item.label,index+1,item.id===value.account?.id?'当前':'',statusLabels[item.status]??'待核对'].filter(Boolean).join(' · '));
    option.value=item.id;
    return option;
   }));
-  accounts.value=value.accounts.some(item=>item.id===previous)?previous:value.account?.id??'';
+  accounts.value=value.accounts.some(item=>item.id===selectedAccount)?selectedAccount:value.account?.id??value.accounts[0]?.id??'';
   refreshControls();
  }
  function refreshControls() {
@@ -216,6 +223,7 @@ export function initSubscriptionSettings({root,api,onClose}) {
   background=[...document.body.children].filter(node=>node!==root).map(node=>[node,node.inert]);
   for (const [node] of background) node.inert=true;
   root.hidden=false;
+  accounts.value='';
   back.focus();
   await run();
  }};

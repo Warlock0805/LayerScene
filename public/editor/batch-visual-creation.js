@@ -264,7 +264,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
    referenceUpload.value='';d.restyleReferenceId=result.referenceId;acceptProject(result.project);persistQuick(d);paintSettings();
   });
  };
- for(const [value,text]of [['preserve','保留布局'],['change','调整布局']]){const o=el('option',text);o.value=value;quickMethod.append(o);}
+ for(const [value,text]of [['preserve','保留布局'],['change','修改布局']]){const o=el('option',text);o.value=value;quickMethod.append(o);}
  quickRequirements.rows=3;quickRequirements.maxLength=10000;quickRequirements.placeholder='例如：改为清爽的浅色扁平风格，保留原文字和功能';
  quickMethod.onchange=quickRequirements.oninput=()=>{cache();updateActions();};
  savedStyle.onchange=()=>{
@@ -425,12 +425,12 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
  function updateActions(){
   const r=currentReview(),candidates=r?.members.some(m=>m.candidates?.length),unknown=r?.members.some(m=>m.status==='unknown');
   const d=drafts.get(key()),quick=!!r?.canvasOperationId,placed=quick?r.members.filter(m=>m.candidates?.some(c=>c.canvasPlacement)).length:0;
-  layoutHint.hidden=restyle||quickMethod.value!=='change';
   range.disabled=openHistory.disabled=savedStyle.disabled=busy;
   adoptDirection.hidden=r?.phase!=='representative'||!!r.adoption||!!r.cancelledAt;adoptDirection.disabled=busy||!r?.members[0]?.selection;approve.disabled=busy||!r?.members.length||!!r.confirmedAt||!!r.cancelledAt;advance.disabled=busy||!r?.confirmedAt||!!r.cancelledAt||!!r.dispatchQueue?.pausedAt||checkingReviewId===r.id||!r.members.some(canSubmit);choose.disabled=busy||!candidates;
   const styleId=d?.settings.savedStyleId;
   const stepped=!!d?.stepped,maxCalls=Number(d?.quickBudget),validBudget=validCallLimit(maxCalls);
   const continuing=restyle&&!!d?.continuationReviewId;
+  layoutHint.hidden=continuing||quickMethod.value!=='change';
   const sample=restyle&&!continuing&&d?.restyleChoice==='sample',useSaved=restyle&&!continuing&&d?.restyleChoice==='saved';
   const canReviewStyle=continuing||(useSaved?!!styleCatalog.choice(styleId,projectId)?.available:
    sample&&d.itemIds.includes(d.representativeItemId)&&!!(quickRequirements.value.trim()||restyleReferences().some(ref=>ref.id===d.restyleReferenceId)));
@@ -440,7 +440,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   useSavedOption.disabled=sampleOption.disabled=dismissSource.disabled=busy;textOption.disabled=busy||!textSampleScope;
   quickRequirements.placeholder=restyle?'例如：改成浅色纸质风格。也可以只选择上方参考图。':'例如：改为清爽的浅色扁平风格，保留原文字和功能';
   quickBudgetField.hidden=quickBudgetHint.hidden=restyle&&!sample&&!useSaved&&!continuing;
-  layoutField.hidden=restyle;
+  layoutField.hidden=continuing;
   advanced.hidden=returnQuick.hidden=!stepped;generate.hidden=enterStepped.hidden=stepped;
   if(restyle||d?.continuationReviewId)returnQuick.hidden=true;
   quickBudget.disabled=busy;
@@ -593,7 +593,7 @@ export function initBatchVisualCreation({root,api,styleCatalog,getProject,accept
   const saved=data(),r=currentReview();let d=drafts.get(key());
   const importedIds=scopedItems().filter(i=>i.status==='imported').map(i=>i.id);
   if(!fromImport&&r?.phase==='remaining'&&!r.cancelledAt&&d?.copiedReviewId!==r.id&&d?.continuationReviewId!==r.id)d={settings:structuredClone(r.settings),overrides:structuredClone(r.overrides),itemIds:r.plannedItemIds,mode:'direct',stepped:true,quickBudget:d?.quickBudget,continuationReviewId:r.id};
-  d??={settings:{...defaults,...(restyle?{}:saved?.settings),creationControls:{...defaults.creationControls,...(restyle?{}:saved?.settings?.creationControls)}},overrides:restyle?{}:saved?.overrides??{},mode:r?.phase==='direct'?'direct':saved?.settings?.savedStyleId?'saved-style':'representative',representativeItemId:r?.phase==='representative'?r.members[0]?.itemId:undefined,itemIds:fromImport||restyle?importedIds:r?.plannedItemIds??importedIds};
+  d??={settings:{...defaults,...(restyle?{}:saved?.settings),creationControls:{...defaults.creationControls,...(restyle?{layout:getProject()?.projectStyles?.production?.layout==='in_place'?'preserve':'change'}:saved?.settings?.creationControls)}},overrides:restyle?{}:saved?.overrides??{},mode:r?.phase==='direct'?'direct':saved?.settings?.savedStyleId?'saved-style':'representative',representativeItemId:r?.phase==='representative'?r.members[0]?.itemId:undefined,itemIds:fromImport||restyle?importedIds:r?.plannedItemIds??importedIds};
   if(!restyle)d.representativeItemId??=d.itemIds[0];drafts.set(key(),d);
   if(d.stepped===undefined){
    let stored;try{stored=JSON.parse(localStorage.getItem(quickKey())||'null');}catch{}

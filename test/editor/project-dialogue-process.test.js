@@ -124,7 +124,7 @@ async function fixture(t,{holdFirstHeaders=false,beforeSecondLimit}={}){
    return result;
   }
   async function authorize(){
-   await api('/api/subscription/authorize',{});
+   await api('/api/subscription/authorize',{addAccount:true});
    const callback=nextMessage();
    child.send('authorize');
    assert.equal((await callback)[0].status,200);

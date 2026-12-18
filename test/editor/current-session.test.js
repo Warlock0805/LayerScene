@@ -2515,7 +2515,7 @@ async function directVisualFixture(t,requestId,{fromDialogue=false,text='制作�
  }};
  if(subscription){
   const dialogue=base+'/project-dialogue',revisionId='direct-handoff-plan';
-  assert.equal((await f.call('/api/subscription/authorize',{})).httpStatus,200);
+  assert.equal((await f.call('/api/subscription/authorize',{addAccount:true})).httpStatus,200);
   assert.equal((await subscription.callback()).status,200);
   assert.equal((await f.call('/api/subscription/check',{})).httpStatus,200);
   const {context}=await f.call(dialogue+'?pageId='+pageId);
@@ -2748,7 +2748,7 @@ async function directComponentFixture(t,{componentCount=1,direct=true,fromDialog
  let created;
  if(fromDialogue){
   const dialogue=base+'/project-dialogue',revisionId='direct-single-component-plan';
-  assert.equal((await f.call('/api/subscription/authorize',{})).httpStatus,200);
+  assert.equal((await f.call('/api/subscription/authorize',{addAccount:true})).httpStatus,200);
   assert.equal((await subscription.callback()).status,200);
   assert.equal((await f.call('/api/subscription/check',{})).httpStatus,200);
   const {context}=await f.call(dialogue+'?pageId='+pageId);

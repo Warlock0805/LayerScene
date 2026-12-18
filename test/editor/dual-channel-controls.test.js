@@ -40,7 +40,7 @@ async function fixture(t,responses) {
  });
  const first=await start(),project=await first.api('/api/projects',{name:'双通道排队',width:360,height:640});
  async function authorize(options){
-  await first.api('/api/subscription/authorize',{});
+  await first.api('/api/subscription/authorize',{addAccount:true});
   const callback=await remote.callback(options);
   assert.equal(callback.status,200,await callback.text());
   return first.api('/api/subscription/check',{});

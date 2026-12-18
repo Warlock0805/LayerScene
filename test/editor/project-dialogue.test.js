@@ -73,7 +73,7 @@ async function fixture(t, responses, {subscriptionOptions={},projectFileIO,proje
  });
  const first=await start();
  const project=existingProjectId?await first.api('/api/projects/'+existingProjectId+'/open',{}):await first.api('/api/projects',{name:'签到样本',width:360,height:640});
- await first.api('/api/subscription/authorize',{});
+ await first.api('/api/subscription/authorize',{addAccount:true});
  const callback=await remote.callback();
  assert.equal(callback.status,200,await callback.text());
  await first.api('/api/subscription/check',{});
@@ -332,7 +332,7 @@ test('工程对话按账号记住模型和推理强度，重开恢复，目录�
   await reopened.click('#subscription-settings-button');
   await reopened.click('#subscription-back');
  }
- await f.api('/api/subscription/authorize',{});
+ await f.api('/api/subscription/authorize',{addAccount:true});
  assert.equal((await f.remote.callback({clientId:'oaiapp_second',code:'wrong-account'})).status,200);
  await f.api('/api/subscription/check',{});
  await refreshOptions();

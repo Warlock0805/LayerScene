@@ -41,6 +41,7 @@ const usageMessages = {
  'subscription-platform-rate-limit':'ChatGPT 返回速率限制，已暂停此账号的分析派发。请稍后尝试。',
  'subscription-usage-receipt-unverified':'原分析用量回执待核对。请在订阅设置重新检查，原记录会继续保留。'
 };
+const validClientId=id=>typeof id==='string'&&/^oaiapp_[A-Za-z0-9_-]+$/.test(id);
 function activeAccount(data) {return data.accounts.find(account=>account.id===data.activeId);}
 function scopes(value) {return typeof value==='string'?value.split(/\s+/).filter(Boolean):[];}
 function tokenSet(value, now, previous) {
@@ -199,7 +200,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    message:usageMessages[block]??messages[block?.replace(/^subscription-/,'')]??'订阅限额和额外积分偏好由 ChatGPT 用量设置管理。',
    lastReported:usageRecordForAccount?.lastReportedUsage??account?.lastReportedUsage??null};
   return {
-   status,message,feedback:feedback??null,pending:authorizing,
+   status,message,feedback:feedback??null,pending:authorizing,registrationPending:!!data.pendingClientId,
    account:account?{id:account.id,label:account.email??'ChatGPT 账号'}:null,
    accounts:data.accounts.map(item=>({id:item.id,label:item.email??'ChatGPT 账号',status:effectiveStatus(item)})),
    models,usage,analysisOptions:analysisOptionsFor(account),
@@ -209,17 +210,25 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
  async function getState() {
   return view(await read());
  }
- async function begin(origin, accountId) {
+ async function begin(origin, accountId, addAccount=false) {
   const data = await read();
   if (currentAttempt()) return view(data);
-  const account = accountId?data.accounts.find(item=>item.id===accountId):undefined;
-  if (accountId && !account) throw subscriptionError('subscription-account-unknown','未找到此本机 ChatGPT 账号。',404);
+  if (typeof addAccount!=='boolean'||(addAccount&&accountId!==undefined))
+   throw subscriptionError('subscription-account-selection','添加账号与重新授权请分别操作。',400);
+  const account=addAccount?undefined:accountId===undefined?activeAccount(data):data.accounts.find(item=>item.id===accountId);
+  if (!addAccount&&!account) {
+   if (accountId!==undefined) throw subscriptionError('subscription-account-unknown','未找到此本机 ChatGPT 账号。',404);
+   throw subscriptionError('subscription-account-selection','请选择已有账号，首次连接请点击「添加新账号」。',409);
+  }
+  const registrationId=account?account.clientId:data.pendingClientId;
+  if ((account||registrationId!==undefined)&&!validClientId(registrationId))
+   throw subscriptionError('subscription-registration-missing','所选账号的应用注册信息不完整，请核对本机订阅设置。',409);
   if (!data.hostId) {
    data.hostId = 'urn:uuid:'+randomUUID();
    await write(data);
   }
-  const attempt = authorizationRequest({origin,hostId:data.hostId,account});
-  pending = {...attempt,expiresAt:now()+10*60*1000};
+  const attempt = authorizationRequest({origin,hostId:data.hostId,account,registrationId});
+  pending = {...attempt,registrationId,expiresAt:now()+10*60*1000};
   feedback = '请在浏览器中完成 ChatGPT 授权，然后回到 LayerScene。';
   try {await openBrowser(attempt.url);}
   catch {
@@ -238,23 +247,34 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    feedback = query.get('error')==='access_denied'?'已取消 ChatGPT 授权或拒绝授予权限。':'ChatGPT 未完成本次授权，请重新检查。';
    return {status:200,message:feedback};
   }
-  const code = query.get('code'), returnedId = query.get('client_id'), clientId = attempt.account?.clientId ?? returnedId;
+  const code = query.get('code'), returnedId = query.get('client_id'), clientId = attempt.registrationId ?? returnedId;
   try {
    if (!code || query.getAll('code').length!==1 || query.getAll('client_id').length>1 ||
-       !/^oaiapp_[A-Za-z0-9_-]+$/.test(clientId??'') || (returnedId!==null&&returnedId!==clientId)) {
+       !validClientId(clientId) || (returnedId!==null&&returnedId!==clientId)) {
     throw subscriptionError('subscription-callback-invalid','ChatGPT 授权回调缺少有效的应用注册，请重新发起授权。',422);
+   }
+   // 注册完成后先单独保存标识。兑换或验签中断时，保留原账号和重试所需的注册。
+   if (!attempt.registrationId) {
+    const registration=await read();
+    if (!registration.accounts.some(item=>item.clientId===clientId)) {
+     registration.pendingClientId=clientId;
+     await write(registration);
+    }
    }
    const result = await provider.exchange(attempt,code,clientId);
    const identity = await provider.validateIdentity(result?.id_token,{clientId,nonce:attempt.nonce,now:now()});
    const data = await read();
    const saved = data.accounts.find(account=>account.clientId===clientId);
    if (saved && !verifiedIdentity(saved,identity)) throw subscriptionError('subscription-account-mismatch','此次授权身份与所选账号不一致，已保留原账号。',422);
+   if (!saved && data.accounts.some(item=>verifiedIdentity(item,identity)))
+    throw subscriptionError('subscription-account-exists','本次登录与已有账号相同。请选择原账号并点击「重新授权所选账号」，或使用另一个账号继续添加。',422);
    const tokens = tokenSet(result,now());
    const account = {...saved,...identity,clientId,id:saved?.id??randomUUID(),tokens,
     status:hasPlan(tokens)?'connected':'identity-only',models:null};
    if (!tokens) account.tokens = {idToken:result.id_token,scopes:[],accessToken:null,refreshToken:null,expiresAt:0};
    if (saved) data.accounts[data.accounts.indexOf(saved)] = account;
    else data.accounts.push(account);
+   if (data.pendingClientId===clientId) delete data.pendingClientId;
    data.activeId = account.id;
    await write(data);
    const usage=usageRecord(account.id);
@@ -449,7 +469,7 @@ export function createSubscription({privateDirectory,projectRoot,fetchImpl=fetch
    const {canTryOnce}=usageGate(account,await connectedEvidence(account));
    return effectiveStatus(account)==='connected'&&canTryOnce?{canTryOnce:true,link:usageLink}:null;
   }),
-  begin:(origin,id)=>serial(()=>begin(origin,id)),
+  begin:(origin,id,addAccount)=>serial(()=>begin(origin,id,addAccount)),
   finish:query=>serial(()=>finish(query)),
   cancel:()=>serial(async()=>{
    if (currentAttempt()) {pending=null;feedback='已取消本次 ChatGPT 授权。';}

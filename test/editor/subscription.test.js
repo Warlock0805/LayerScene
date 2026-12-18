@@ -37,6 +37,126 @@ async function fixture(t, options = {}) {
  return {start,remote,...await start()};
 }
 
+test('已有账号默认复用当前注册，明确添加才能新建，重开后可选择旧账号且不撤销',async t=>{
+ const f=await fixture(t),url='/api/subscription/authorize',start=body=>f.api(url,body);
+ const last=()=>f.remote.authorizations.at(-1).searchParams;
+ await assert.rejects(start({}),/添加/);
+ assert.equal(f.remote.authorizations.length,0);
+ await start({addAccount:true});
+ assert.equal(last().get('client_id'),'dynamic_agent_client');
+ assert.equal((await f.remote.callback()).status,200);
+ const first=(await f.api('/api/subscription')).account;
+ await start({});
+ assert.equal(last().get('client_id'),'oaiapp_controlled');
+ assert.equal(last().has('agent_name_hint'),false);
+ assert.equal((await f.remote.callback({clientId:'oaiapp_foreign'})).status,422);
+ await assert.rejects(start({accountId:first.id,addAccount:true}),/添加/);
+ await assert.rejects(start({accountId:'missing'}),/未找到/);
+ await assert.rejects(start({addAccount:'true'}),/添加/);
+ assert.equal(f.remote.authorizations.length,2);
+ await start({addAccount:true});
+ assert.equal(last().get('client_id'),'dynamic_agent_client');
+ assert.equal((await f.remote.callback({clientId:'oaiapp_second',code:'wrong-account'})).status,200);
+ const cold=await f.start();
+ const second=await cold.api('/api/subscription');
+ assert.equal(second.accounts.length,2);
+ assert.notEqual(second.account.id,first.id);
+ await cold.api(url,{});
+ assert.equal(last().get('client_id'),'oaiapp_second');
+ await cold.api('/api/subscription/cancel',{});
+ await cold.api(url,{accountId:first.id});
+ assert.equal(last().get('client_id'),'oaiapp_controlled');
+ assert.equal((await f.remote.callback({clientId:null})).status,200);
+ const end=await cold.api('/api/subscription');
+ assert.deepEqual(end.account,first);
+ assert.equal(end.accounts.length,2);
+ assert.ok(f.remote.calls.every(url=>!url.endsWith('/revoke')));
+});
+
+test('新增账号回调失败跨重启复用已签发的注册，原账号续期与未完成的添加互不干扰',async t=>{
+ const f=await fixture(t),url='/api/subscription/authorize',add={addAccount:true};
+ const last=()=>f.remote.authorizations.at(-1).searchParams;
+ await f.api(url,add);
+ assert.equal((await f.remote.callback()).status,200);
+ const first=(await f.api('/api/subscription')).account;
+ await f.api(url,add);
+ assert.equal((await f.remote.callback({clientId:'oaiapp_new',code:'wrong-nonce'})).status,422);
+ const cold=await f.start();
+ const before=await cold.api('/api/subscription');
+ assert.deepEqual(before.account,first);
+ assert.equal(before.accounts.length,1);
+ assert.doesNotMatch(JSON.stringify(before),/oaiapp_new/);
+ await cold.api(url,{});
+ assert.equal(last().get('client_id'),'oaiapp_controlled');
+ assert.equal((await f.remote.callback({clientId:null})).status,200);
+ await cold.api(url,add);
+ assert.equal(last().get('client_id'),'oaiapp_new');
+ assert.equal(last().has('agent_name_hint'),false);
+ assert.equal(last().has('id_token_hint'),false);
+ assert.equal((await f.remote.callback({clientId:'oaiapp_unexpected'})).status,422);
+ await cold.api(url,add);
+ assert.equal(last().get('client_id'),'oaiapp_new');
+ assert.equal((await f.remote.callback({clientId:null,code:'wrong-account'})).status,200);
+ const end=await cold.api('/api/subscription');
+ assert.equal(end.accounts.length,2);
+ assert.equal(end.accounts[0].id,first.id);
+ assert.equal(end.registrationPending,false);
+ await cold.api(url,add);
+ assert.equal(last().get('client_id'),'dynamic_agent_client');
+});
+
+test('订阅面板默认续授权，新增与重试分开显示，切换后定位新账号并可返回原账号',async t=>{
+ const f=await fixture(t);
+ await f.api('/api/subscription/authorize',{addAccount:true});
+ assert.equal((await f.remote.callback()).status,200);
+ const first=(await f.api('/api/subscription')).account;
+ const page=await openEditorPage({origin:f.origin}),{$}=page;t.after(()=>page.dispose());
+ await page.click('#subscription-settings-button');
+ assert.match($('#subscription-authorize').textContent,/添加新账号/);
+ assert.match($('#subscription-accounts').children[0].textContent,/当前.*已连接/);
+ assert.equal($('#subscription-accounts').value,first.id);
+ await page.click('#subscription-renew');
+ assert.equal(f.remote.authorizations.at(-1).searchParams.get('client_id'),'oaiapp_controlled');
+ assert.equal($('#subscription-authorize').disabled,true);
+ await page.click('#subscription-cancel');
+ await page.click('#subscription-authorize');
+ assert.equal(f.remote.authorizations.at(-1).searchParams.get('client_id'),'dynamic_agent_client');
+ assert.equal((await f.remote.callback({clientId:'oaiapp_second',code:'wrong-account'})).status,200);
+ await page.advanceTimers(800);
+ const second=(await f.api('/api/subscription')).account;
+ assert.equal($('#subscription-accounts').value,second.id);
+ assert.notEqual(second.id,first.id);
+ $('#subscription-accounts').value=first.id;
+ await page.click('#subscription-renew');
+ assert.equal(f.remote.authorizations.at(-1).searchParams.get('client_id'),'oaiapp_controlled');
+ await page.click('#subscription-cancel');
+ await page.click('#subscription-back');
+ assert.equal($('#subscription-settings').hidden,true);
+ assert.equal((await f.api('/api/subscription')).account.id,second.id);
+});
+
+test('误用添加新账号登录已有身份时保留原注册并提示重新授权，换另一身份可继续',async t=>{
+ const f=await fixture(t),url='/api/subscription/authorize';
+ await f.api(url,{addAccount:true});
+ assert.equal((await f.remote.callback()).status,200);
+ const original=await f.api('/api/subscription');
+ await f.api(url,{addAccount:true});
+ assert.equal((await f.remote.callback({clientId:'oaiapp_another'})).status,422);
+ const state=await f.api('/api/subscription');
+ assert.match(state.feedback,/已有账号.*重新授权/);
+ assert.deepEqual(state.accounts,original.accounts);
+ assert.deepEqual(state.account,original.account);
+ assert.deepEqual(state.usage,original.usage);
+ await f.api(url,{});
+ assert.equal(f.remote.authorizations.at(-1).searchParams.get('client_id'),'oaiapp_controlled');
+ await f.api('/api/subscription/cancel',{});
+ await f.api(url,{addAccount:true});
+ assert.equal(f.remote.authorizations.at(-1).searchParams.get('client_id'),'oaiapp_another');
+ assert.equal((await f.remote.callback({clientId:null,code:'wrong-account'})).status,200);
+ assert.equal((await f.api('/api/subscription')).accounts.length,2);
+ assert.ok(f.remote.calls.every(url=>!url.endsWith('/revoke')));
+});
+
 test('在工程中完成授权、检查目录并返回，重开保留本机账号且工程备份隔离', async t=>{
  const f = await fixture(t);
  const project = await f.api('/api/projects',{name:'订阅隔离样本',width:128,height:128});
@@ -174,7 +294,7 @@ test('授权回调接受轻微时差，仍拒绝过期、过早和错误的一�
 test('读取登录配置或验签公钥被拒绝时提示网络环节并保护隐私',async t=>{
  for(const [endpoint,reason] of [['openid-configuration',/登录配置/],['jwks',/验签公钥/]]){
   const f=await fixture(t,{blockedEndpoint:endpoint});
-  await f.api('/api/subscription/authorize',{});
+  await f.api('/api/subscription/authorize',{addAccount:true});
   const rejected=await f.remote.callback();
   assert.equal(rejected.status,503);
   const message=await rejected.text();
@@ -214,9 +334,11 @@ test('授权码交换失败后展示安全诊断，保留工程且不再次交�
  assert.equal(state.analysis.ready,false);
  assert.equal((await f.remote.callback({code:'private-first-code'})).status,400);
  assert.equal(exchanges,1);
-
+ assert.equal(state.registrationPending,true);
+ assert.match(page.$('#subscription-authorize').textContent,/继续添加/);
  await page.click('#subscription-authorize');
- const second=await f.remote.callback({code:'private-second-code'});
+ assert.equal(f.remote.authorizations.at(-1).searchParams.get('client_id'),'oaiapp_controlled');
+ const second=await f.remote.callback({code:'private-second-code',clientId:null});
  assert.equal(second.status,503);
  const secondMessage=await second.text();
  assert.match(secondMessage,/HTTP 502/);
@@ -233,7 +355,7 @@ test('授权服务的非 JSON 403 仅公开 HTTP 状态和安全请求编号',as
  const f=await fixture(t,{tokenFailure:()=>new Response('<html>private gateway details</html>',{
   status:403,headers:{'content-type':'text/html','x-request-id':requestId}
  })});
- await f.api('/api/subscription/authorize',{});
+ await f.api('/api/subscription/authorize',{addAccount:true});
  const callback=await f.remote.callback({code:'private-authorization-code'});
  assert.equal(callback.status,503);
  const state=await f.api('/api/subscription');
@@ -248,7 +370,7 @@ test('授权服务的非 JSON 403 仅公开 HTTP 状态和安全请求编号',as
 test('明确检查过期订阅时保留工程并显示重新授权入口',async t=>{
  const f=await fixture(t);
  const project=await f.api('/api/projects',{name:'授权续期样本',width:128,height:128});
- await f.api('/api/subscription/authorize',{});
+ await f.api('/api/subscription/authorize',{addAccount:true});
  assert.equal((await f.remote.callback({code:'expires'})).status,200);
  const page=await openEditorPage({origin:f.origin,projectId:project.id});
  t.after(()=>page.dispose());

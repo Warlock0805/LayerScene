@@ -132,6 +132,8 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
   if(!Number.isInteger(value.width)||value.width<1||value.width>8192)missing.push('目标宽度（1 至 8192 的整数）');
   if(!Number.isInteger(value.height)||value.height<1||value.height>8192)missing.push('目标高度（1 至 8192 的整数）');
   if(!text(value.functions))missing.push('功能内容（页面元素、文案与数值）');
+  if(!value.creationControls&&!revisionOf&&!value.detailTarget&&value.savedStyleId&&value.structureReferenceId)
+   value={...value,creationControls:{style:'change',layout:service.current(id).projectStyles?.production?.layout==='in_place'?'preserve':'change'}};
   const controls=value.creationControls??(value.detailTarget?{style:'preserve',layout:'preserve'}:null);
   if(controls){
    if(!['preserve','change'].includes(controls.style)||!['preserve','change'].includes(controls.layout))fail('请选择风格与布局各自的保留或修改方式');
@@ -922,6 +924,7 @@ export function createVisualDrafts(service,planning,{generatedImagesRoot}={}) {
    ...(controls.style==='preserve'&&!i.detailTarget?['风格控制：保留选定风格，按明确要求修改。']:[]),
    ...(styleRule?[styleRule]:[]),
    ...(controls.layout==='preserve'&&!i.detailTarget&&!familyImage?['布局控制：保留关键功能控件的外框位置和宽高。画布比例变化时按原布局等比例适配。']:[]),
+   ...(controls.layout==='change'&&!controls.layoutRequirements&&structureReference&&!familyImage&&!i.detailTarget?['布局控制：修改布局，按目标画幅重新组织功能区、层级和阅读顺序，保留全部入口、文字含义、数值与交互状态。']:[]),
    ...(controls.layout==='change'&&controls.layoutRequirements?[`布局控制：按本次要求执行${familyImage?'，调整限于已列明的变化区域':''}。${controls.layoutRequirements}`]:[]),
    ...(lockContent?[]:preservationPrompt),
    ...(i.detailTarget?['成品感规则应用于指定的细节或圈选区域。']:familyImage?['成品感规则只应用于列出的变化区域。']:[]),

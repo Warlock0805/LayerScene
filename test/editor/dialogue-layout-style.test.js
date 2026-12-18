@@ -84,7 +84,7 @@ async function planningFixture(t, source, respond=()=>completed()) {
  });
  const first=await start();
  const project=source?await first.api('/api/projects/'+source.id+'/open',{}):await first.api('/api/projects',{name:'活动界面',width:360,height:640});
- await first.api('/api/subscription/authorize',{});
+ await first.api('/api/subscription/authorize',{addAccount:true});
  assert.equal((await subscription.callback()).status,200);
  await first.api('/api/subscription/check',{});
  const path='/api/projects/'+project.id;

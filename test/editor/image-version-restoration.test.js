@@ -35,7 +35,7 @@ function analysisProvider(result){
  }});
 }
 async function enableAnalysis(f,remote){
- await f.ok('/api/subscription/authorize',{});
+ await f.ok('/api/subscription/authorize',{addAccount:true});
  assert.equal((await remote.callback()).status,200);
  await f.ok('/api/subscription/check',{});
  const {analysisOptions:{accountId,models}}=await f.ok('/api/subscription');

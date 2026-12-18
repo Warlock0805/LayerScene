@@ -30,8 +30,8 @@ export async function openSubscriptionBrowser(url) {
  }
 }
 
-export function authorizationRequest({origin,hostId,account}) {
- const clientId = account?.clientId ?? 'dynamic_agent_client';
+export function authorizationRequest({origin,hostId,account,registrationId}) {
+ const clientId = account?.clientId ?? registrationId ?? 'dynamic_agent_client';
  const nonce = randomBytes(32).toString('base64url');
  const state = randomBytes(32).toString('base64url');
  const verifier = randomBytes(32).toString('base64url');
@@ -42,7 +42,7 @@ export function authorizationRequest({origin,hostId,account}) {
   scope:requestedScopes,resource,state,nonce,code_challenge_method:'S256',
   code_challenge:createHash('sha256').update(verifier).digest('base64url')
  };
- if (!account) fields.agent_name_hint = 'LayerScene';
+ if (clientId==='dynamic_agent_client') fields.agent_name_hint = 'LayerScene';
  if (account?.tokens?.idToken) fields.id_token_hint = account.tokens.idToken;
  if (account?.email) fields.login_hint = account.email;
  if (account?.tokens && !account.tokens.scopes.includes(planScope)) fields.prompt = 'consent';

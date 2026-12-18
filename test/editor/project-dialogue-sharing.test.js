@@ -45,7 +45,7 @@ async function fixture(t,{responses}={}) {
    running.delete(server);
   }
   async function authorize(clientId,code) {
-   await api('/api/subscription/authorize',{});
+   await api('/api/subscription/authorize',{addAccount:true});
    const callback=await remote.callback({clientId,code});
    assert.equal(callback.status,200,await callback.text());
    return api('/api/subscription/check',{});

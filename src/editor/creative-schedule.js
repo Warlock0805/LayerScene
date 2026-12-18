@@ -1,0 +1,160 @@
+import {rulesFor} from './creative-policy.js';
+import {digest} from './reference-planning.js';
+const kinds=['shared_frame_page','same_family_variant','modal_panel','floating_reward_overlay','guide_overlay'];
+export const defects=['style','layout','text','state','mask','frame','content','other'];
+export function checkLinks(service,items,input={}){
+ const byId=new Map(items.map(i=>[i.pageId,i])),links={};
+ const fail=message=>{throw service.editError(message,409);};
+ for(const [id,edge] of Object.entries(input)){
+  const page=byId.get(id),base=byId.get(edge?.baseId);
+  if(!page||!base||!kinds.includes(edge.kind)||page.style?.digest!==base.style?.digest||
+    page.design.width!==base.design.width||page.design.height!==base.design.height)fail('请勾选同风格、同设计尺寸的底图与关联页。');
+  if(typeof edge.delta!=='string'||!edge.delta.trim()||edge.delta.length>1500)fail('请核对本页的变化内容。');
+  links[id]={baseId:edge.baseId,kind:edge.kind,delta:edge.delta.trim()};
+ }
+ for(const id of Object.keys(links)){
+  const seen=new Set();
+  for(let at=id;at;at=links[at]?.baseId){
+   if(seen.has(at))fail('底图依赖形成循环，请核对。');
+   seen.add(at);
+  }
+ }
+ return links;
+}
+export const version=r=>1+(r.amendments?.length??0);
+export const latest=r=>r.amendments?.at(-1)??r.scope;
+export const linkOf=(r,id)=>latest(r).links?.[id];
+export function familyRoot(r,id){
+ while(linkOf(r,id))id=linkOf(r,id).baseId;
+ return id;
+}
+export function familyOf(r,id){
+ const root=familyRoot(r,id);
+ return r.scope.items.filter(i=>familyRoot(r,i.pageId)===root);
+}
+// 建议只用于要求明确分类。已确认的依赖可以改变方向或通过中间状态继承。
+export function classification(service,items,links,hints={},independent={}){
+ const decisions={},tree={scope:{links}};
+ for(const item of items){
+  const id=item.pageId,hint=hints[id];
+  if(!hint||links[id]||familyRoot(tree,hint.baseId)===id)continue;
+  const reason=independent?.[id];
+  if(typeof reason!=='string'||reason.trim().length<4||reason.length>500)
+   throw service.editError(item.name+' 疑似同族状态，请选择底图，或核对画面后说明独立页依据。',409);
+  decisions[id]=reason.trim();
+ }
+ return decisions;
+}
+
+export function invalidateDependents(record,id){
+ for(const item of record.scope.items){
+  for(let edge=linkOf(record,item.pageId);edge;edge=linkOf(record,edge.baseId)){
+   if(edge.baseId!==id)continue;
+   const child=record.progress[item.pageId];
+   if(child.used||child.candidateId||child.resultVersionId){
+    child.needsReview=true;
+    child.invalidatedBy=id;
+   }
+   break;
+  }
+ }
+}
+// 历史批次未冻结分类结论。运行时只提示，绝不把新建议写回原范围。
+export function relatedPages(record,id){
+ const ids=new Set([id]);
+ const edges=Object.entries({...record.legacyHints,...latest(record).links});
+ let size;
+ do{
+  size=ids.size;
+  for(const [key,{baseId}] of edges)if(ids.has(key)||ids.has(baseId)){ids.add(key);ids.add(baseId);}
+ }while(ids.size!==size);
+ return [...ids];
+}
+
+export function blocked(r,id){
+ if(r.progress[id].rework)return '此页已转入返工范围，原请求仅供查阅。';
+ if(r.legacyHints?.[id]&&!linkOf(r,id)&&!latest(r).independent?.[id])return '疑似同族状态，先核对底图关系或选择同族返工。';
+ for(let edge=linkOf(r,id);edge;edge=linkOf(r,edge.baseId)){
+  const base=r.progress[edge.baseId];
+  if(r.legacyHints?.[edge.baseId]&&!linkOf(r,edge.baseId)&&!latest(r).independent?.[edge.baseId])return '历史底图缺少同族核对，请先复核或返工。';
+  if(base.rework||!base.resultVersionId||!base.sourceSha256||base.review?.decision==='repair'||base.review?.decision==='hold'||base.needsReview)
+   return '等待合格底图 · '+r.scope.items.find(i=>i.pageId===edge.baseId).name;
+ }
+}
+export function available(r,id){
+ const s=r.progress[id];
+ return !r.paused&&s.state==='waiting'&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
+}
+export function annotate(record,item){
+ const s=record.progress[item.pageId],dependency=blocked(record,item.pageId);
+ const displayState=s.rework?'repair':s.unknown?'unknown':dependency?'waiting_base':s.review?.decision==='hold'?'hold':s.needsReview?'review':
+  s.review?.decision==='pass'?'approved':s.review?.decision==='repair'||s.defect?'repair':s.state==='failed'&&s.phase==='restyle'&&s.used?'repair':
+  s.waitingReview?'review':s.returned&&s.phase==='restyle'&&!s.resultVersionId?'candidate':s.state==='running'&&!s.used?'claimed':s.state==='completed'?'passed':s.state;
+ return {...item,...s,displayState,dependency,relatedIds:relatedPages(record,item.pageId),suggestedBase:record.legacyHints?.[item.pageId],link:linkOf(record,item.pageId),
+  exhausted:s.phase==='restyle'&&s.used>=1,dependents:record.scope.items.filter(i=>linkOf(record,i.pageId)?.baseId===item.pageId).map(i=>i.name)};
+}
+export function amend(service,r,input,profiles){
+ if(!['restyle','full'].includes(r.scope.stage)||input.expectedVersion!==version(r))throw service.editError('要求版本已变化，请刷新后重新核对。',409);
+ const old=latest(r),rules=rulesFor(service,{...old.rules,...input.rules});
+ const links=checkLinks(service,r.scope.items,input.links??old.links);
+ const independent=classification(service,r.scope.items,links,r.scope.familyHints??r.legacyHints,input.independent??old.independent);
+ for(const i of r.scope.items){
+  const id=i.pageId,base=r.progress[id];
+  // 失败且已结束的底图只作等待条件，不向原清单写入新成员。
+  if(!base.used||base.state==='failed'&&!base.resultVersionId)continue;
+  const members=familyOf(r,id);
+  if(members.length===1&&!Object.values(links).some(e=>e.baseId===id))continue;
+  if(members.some(m=>!r.progress[m.pageId].used)&&
+     (rules.layout!==old.rules?.layout||rules.language!==old.rules?.language))
+   throw service.editError('已执行的同族清单需沿用原布局和语言。',409);
+  for(const j of r.scope.items){
+   if((links[j.pageId]?.baseId===id||old.links?.[j.pageId]?.baseId===id)&&links[j.pageId]?.baseId!==old.links?.[j.pageId]?.baseId)
+    throw service.editError('已调用的底图清单不能增减成员。',409);
+  }
+ }
+ for(const i of r.scope.items){
+  const s=r.progress[i.pageId];
+  if(s.used||s.phase!=='restyle'){
+   if(digest(links[i.pageId]??null)!==digest(old.links?.[i.pageId]??null))throw service.editError('已调用页面的依赖不能更改。',409);
+   continue;
+  }
+  if(s.rework)continue;
+  if(s.designPrepared){
+   if(linkOf(r,i.pageId)&&r.progress[familyRoot(r,i.pageId)].used)s.reviseStem=true;
+   s.supersededFolder=s.jobFolder;
+   for(const key of ['designPrepared','jobFolder','designNote','theme','preserve','delta','regions','base','stem','ruleVersion'])delete s[key];
+  }
+  if(s.ticket){delete s.ticket;if(s.state==='running')s.state='waiting';}
+ }
+ const entry={...(Object.keys(profiles).length?{profiles:JSON.parse(JSON.stringify(profiles))}:{}),version:version(r)+1,at:new Date().toISOString(),rules,links,independent,parent:old.digest??r.hash};
+ for(const [pageId,s] of Object.entries(r.progress)){
+  if(s.rework)continue;
+  if(s.used||s.phase!=='restyle'){
+   if(s.candidateId||s.resultVersionId||s.phase==='restyle')s.needsReview=true;
+   continue;
+  }
+  if(s.state==='waiting')s.reason='待按新要求准备';
+ }
+ (r.amendments??=[]).push({...entry,digest:digest(entry)});
+ r.paused=true;r.stopReason='制作要求已更新，请核对已生成候选和待处理范围。';
+}
+export function checkHistory(service,r){
+ let parent=r.hash;
+ for(const {digest:sha,...entry} of r.amendments??[]){
+  if(entry.parent!==parent||digest(entry)!==sha)throw service.editError('制作要求修订记录不完整。',409);
+  parent=sha;
+ }
+}
+export function quality(service,r,id,defect,severe=false){
+ const step=r.progress[id],rules=rulesFor(service,latest(r).rules);
+ if(!defect){r.quality=[];return;}
+ if(!defects.includes(defect))throw service.editError('缺陷分类无效。',400);
+ step.defect=defect;
+ const recent=r.quality??=[];
+ if(!recent.some(x=>x.id===id))recent.push({id,defect});
+ let reason;
+ if(defect==='frame'||defect==='style'&&severe)reason='画幅错误或严重风格偏差';
+ else if(recent.length>=rules.qualityLimit)reason='连续 '+recent.length+' 页未通过视觉审核';
+ else if(recent.filter(x=>x.defect===defect).length>=rules.repeatLimit)reason='重复出现同类缺陷';
+ if(reason){r.paused=true;r.qualityStopped=true;r.stopReason=reason+'，请核对候选与制作规则。';}
+}

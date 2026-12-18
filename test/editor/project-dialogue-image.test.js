@@ -67,7 +67,7 @@ async function fixture(t, responses, {subscriptionOptions={},projectFileIO,workf
  });
  const first=await start();
  const project=await first.api('/api/projects',{name:'签到样本',width:360,height:640});
- await first.api('/api/subscription/authorize',{});
+ await first.api('/api/subscription/authorize',{addAccount:true});
  const callback=await remote.callback();
  assert.equal(callback.status,200,await callback.text());
  await first.api('/api/subscription/check',{});

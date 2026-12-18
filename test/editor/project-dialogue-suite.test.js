@@ -63,7 +63,7 @@ async function fixture(t, respond, {allowProduction=false,contentType='text/even
   return {origin,api,request};
  }
  const server=await start(formal.service);
- await server.api('/api/subscription/authorize',{});
+ await server.api('/api/subscription/authorize',{addAccount:true});
  assert.equal((await remote.callback()).status,200);
  await server.api('/api/subscription/check',{});
  return {...formal,...server,base,style,requests,requestIds,prompts,production,

@@ -49,10 +49,15 @@ for(const mode of ['style-new-page','style-restyle'])test(`${mode}首次明确�
  const instructions='把领取底板与左上角木纹装饰分别列为组件，100仍为独立普通文字';
  $('#planning-instruction').value='  '+instructions+'  ';$('#planning-instruction').oninput();
  assert.equal(f.envelopes.length,0);await page.click('#continuous-adopt');assert.equal(f.envelopes.length,1,$('#planning-status').textContent);
- const e=f.envelopes[0];assert.ok(e.text.includes(instructions),'外部规划实际提示词消费用户明确提交的拆分要求');assert.equal(e.context.instructions,instructions);
+ const e=f.envelopes[0];
+ if(mode==='style-restyle'){
+  assert.match(e.text,/按目标设计尺寸修改布局/);
+  assert.doesNotMatch(e.text,/仅将外观转换/);
+ }
+ assert.ok(e.text.includes(instructions),'外部规划实际提示词消费用户明确提交的拆分要求');assert.equal(e.context.instructions,instructions);
  const call=await http(f.origin),base=`/api/projects/${f.id}`,p=await call(base),c=p.stylePages.creations[0];
  assert.equal(c.analyses[0].instructions,instructions);assert.equal(c.analyses[0].inputDigest,e.context.inputDigest);assert.equal(p.referencePlanning.requests.at(-1).context.instructions,instructions);
- assert.equal(e.context.requirements.instructions,'沿用青绿木纹\n风格控制：采用正式风格并结合本次要求；布局控制：保留源图组织与布局');assert.equal(e.context.styleVersionId,f.formal.id);assert.equal(e.context.pageId,c.pageId);
+ assert.equal(e.context.requirements.instructions,'沿用青绿木纹\n风格控制：采用正式风格并结合本次要求；布局控制：按本次布局要求调整');assert.equal(e.context.styleVersionId,f.formal.id);assert.equal(e.context.pageId,c.pageId);
  assert.match($('#planning-status').textContent,/已排队/);
  $('#planning-instruction').value='后来编辑的草稿要求';$('#planning-instruction').oninput();await page.click('#continuous-adopt');assert.equal(f.envelopes.length,1);assert.equal((await call(base)).referencePlanning.requests.at(-1).context.instructions,instructions);
  const cold=await coldReopen(t,f,c.pageId);await cold.page.click('#reference-button');assert.equal(f.envelopes.length,1,'全新服务与空浏览器缓存仅查看不派发');

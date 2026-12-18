@@ -1,4 +1,5 @@
 import {currentImageAdoption} from './page-state.js';
+import {rulesFor,styleProfile} from './creative-policy.js';
 import {pngSize} from './png.js';
 import {validId} from './canvas-sources.js';
 import {digest} from './reference-planning.js';
@@ -27,7 +28,11 @@ export function createProjectCreative(service,restoration){
     const body={...details,projectDefault:true,baselineId:base,shared:shared?.trim()||source?.shared||'复用已确认的同类组件，保持按钮、底座、角标、文字效果和交互状态一致。'};
     style={...body,digest:digest(body)};
    }
-   if(!pageId)settings.default=style;
+   if(!pageId){
+    settings.default=style;
+    settings.profile=await styleProfile(service,project,style);
+    settings.production??=rulesFor(service);
+   }
    else if(style)settings.overrides[pageId]=style;
    else delete settings.overrides[pageId];
    return service.save(id,{projectStyles:settings},revision);
@@ -62,5 +67,14 @@ export function createProjectCreative(service,restoration){
    material:'保持参考图的表面纹理与边缘材质',effects:'对齐实际字形、描边、光圈、角标与选中状态'};
   return service.globalStyles.create(project,{operationId,name,rules,source},async()=>({source,sources:[reference],validate}));
  }
- return {bind,image,layered};
+ async function rules(id,{revision,rules}){
+  return service.protectHistoryDuring(id,async()=>{
+   service.checkEditorRevision(id,revision);
+   const project=service.current(id),settings=structuredClone(project.projectStyles??{default:null,overrides:{}});
+   settings.production=rulesFor(service,rules);
+   settings.profile=await styleProfile(service,project,settings.default);
+   return service.save(id,{projectStyles:settings},revision);
+  });
+ }
+ return {bind,image,layered,rules};
 }

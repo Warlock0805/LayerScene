@@ -27,6 +27,7 @@ async function fixture(t){
 
 async function submit(f){
  const {$}=f.page;
+ $('#visual-layout-control').value='preserve';$('#visual-layout-control').onchange();
  $('#visual-requirements').value='将当前奖励截图改为青蓝纸质，保留全部功能内容、原位置、文字与数值';$('#visual-requirements').oninput();
  $('#visual-preserve-overlay').value='保留原图全部蒙层与模态前后关系';$('#visual-preserve-overlay').oninput();
  await f.page.click('#visual-save-input');
@@ -50,7 +51,8 @@ async function complete(f,e,{claimed=false}={}){
 
 test('固定截图换风格从画布审阅保留项到比较采用，明确分析使用同一选稿且保存原图与人工编辑',async t=>{
  const f=await fixture(t),{page,service,project,png}=f,{$}=page;
- assert.equal($('#visual-source-mode').value,'screenshot');assert.equal($('#visual-layout-control').value,'preserve');assert.equal($('#visual-text-control').value,'preserve');
+ assert.equal($('#visual-source-mode').value,'screenshot');assert.equal($('#visual-layout-control').value,'change');
+ assert.equal($('#visual-text-control').value,'preserve');
  assert.equal($('#visual-advanced').open??false,false);
  await page.click('#visual-back');await page.click('#add-text');
  const text=$('#text-form');text.elements.content.value='人工保留标题';await text.onsubmit({preventDefault(){},target:text});await page.idle();

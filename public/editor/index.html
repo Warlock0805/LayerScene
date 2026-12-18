@@ -862,6 +862,10 @@
   <label>基准界面 <select id="project-style-base"></select></label>
   <label>共用组件视觉规范<textarea rows="2" maxlength="4000" id="project-style-shared"></textarea></label>
   <div class="creative-actions"><button class="primary" id="project-style-apply">应用到当前工程</button><button id="project-style-sync">同步最新版本</button><button id="project-style-clear">解除关联</button></div>
+  <details><summary>工程制作规则与风格规范</summary>
+   <div id="project-style-policy"></div><button id="project-style-rules">保存制作规则</button>
+   <div id="project-style-profile"></div>
+  </details>
   <h3 id="project-style-page"></h3>
   <div class="creative-actions"><button id="project-style-override">仅当前界面使用所选风格</button><button id="project-style-follow">恢复跟随工程</button></div>
   <div id="project-style-layered"><h3>已采用分层稿</h3><p id="project-style-source"></p>
@@ -876,6 +880,7 @@
  <div class="creative-actions creative-tools">
   <label>处理阶段 <select id="creative-stage"></select></label>
   <label>选择范围 <select id="creative-range"></select></label>
+  <select id="creative-filter" aria-label="审核筛选" hidden></select>
   <button id="creative-refresh">刷新范围</button>
   <label>查看任务 <select id="creative-history"></select></label>
  </div>
@@ -887,6 +892,7 @@
     <details id="creative-settings"><summary>高级设置</summary>
      <label>每页组件生图上限 <input id="creative-limit" type="number" min="1" max="1200" value="6"></label>
     </details>
+    <div id="creative-policy"></div>
     <p id="creative-warnings"></p>
     <p>勾选受保护的界面表示明确重做，保留原版和手工调整。复制时冻结本次范围，执行生图前仍需确认授权和预算。</p>
     <button class="primary" id="creative-copy">复制到 Codex</button>
@@ -898,10 +904,47 @@
      <button id="creative-retry">仅重试失败项目</button><button id="creative-check">更新进度</button>
      <button class="primary" id="creative-recopy">复制接续提示词</button>
     </div>
+    <div id="creative-audit">
+     <p id="creative-stop"></p>
+     <button id="creative-remake">选择返修页新建批次</button>
+     <details id="creative-amendments"><summary id="creative-amend-title">追加要求</summary>
+      <div id="creative-revisions"></div><div id="creative-update"></div>
+      <button id="creative-suggest">填入待处理页的底图建议</button>
+      <p id="creative-suggest-status"></p>
+      <p>只更新未调用的页面，保留旧版、原始回执和预算。保存后批次暂停，已生成的候选需复核。</p>
+      <button id="creative-amend">保存新要求并暂停</button>
+     </details>
+    </div>
     <label id="creative-fallback">执行提示词<textarea id="creative-prompt" rows="9" readonly></textarea></label>
    </div>
    <p role="status" id="creative-message"></p>
   </aside>
  </div>
+</dialog>
+<dialog id="creative-compare" class="creative-dialog" aria-labelledby="creative-compare-title">
+ <div class="creative-header"><h2 id="creative-compare-title">审核对照</h2>
+  <label>同步缩放 <input type="range" id="creative-zoom" min="100" max="400" step="25" value="100"><output id="creative-scale"></output></label>
+  <button id="creative-return">关闭</button></div>
+ <section>
+  <div class="creative-actions">
+   <label id="creative-peer-field">同族对照 <select id="creative-peer"></select></label>
+   <span id="creative-drift" role="status"></span>
+  </div>
+  <div id="creative-images"></div>
+  <p id="creative-diagnosis"></p>
+  <label><input type="checkbox" id="creative-verified"> 已核对角色、场景、道具符合目标题材，功能与状态正确，共享区域与底图一致</label>
+  <label>审核意见<textarea rows="2" maxlength="1500" id="creative-note"></textarea></label>
+  <div class="creative-actions"><label>缺陷 <select id="creative-defect"></select></label>
+   <button id="creative-pass">人工通过</button><button id="creative-repair">需要返修</button><button id="creative-hold">暂不处理</button></div>
+  <p>人工标记独立保存。底图继承仍需通过画幅和工作流审核。返修需要另行选择范围并确认预算。</p>
+  <details id="creative-family-actions">
+   <summary>整组返工</summary>
+   <p id="creative-family-names"></p>
+   <p>先暂停批次并填写审核意见。保留原候选、审核和调用记录，关闭本组未调用的准备请求。确认后可核对新范围与预算。</p>
+   <label><input type="checkbox" id="creative-rework-confirm"> 确认按以上范围返工</label>
+   <button id="creative-rework">转入返工并预选同族页</button>
+  </details>
+  <p id="creative-feedback" role="status"></p>
+ </section>
 </dialog>
 <script type="module" src="/app.js"></script></body></html>

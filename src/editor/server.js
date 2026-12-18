@@ -1603,7 +1603,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       }
       if(url.pathname==='/api/subscription'&&req.method==='GET')return send(200,await subscription.state());
       if(req.method==='POST'){
-        if(url.pathname==='/api/subscription/authorize')return send(200,await subscription.begin('http://'+host,body?.accountId));
+        if(url.pathname==='/api/subscription/authorize')return send(200,await subscription.begin('http://'+host,body?.accountId,body?.addAccount));
         if(url.pathname==='/api/subscription/cancel')return send(200,await subscription.cancel());
         if(url.pathname==='/api/subscription/check')return send(200,await subscription.check());
         if(url.pathname==='/api/subscription/sign-out')return send(200,await subscription.signOut());
@@ -2074,9 +2074,11 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       const creativeRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/creative\/([\w-]+)$/);
       if(creativeRoute){
         const [,id,action]=creativeRoute,query=Object.fromEntries(url.searchParams);
-        if(['scope','task'].includes(action)&&req.method==='GET')return send(200,await creativeBatches[action](id,query));
+        if(action==='comparison'&&req.method==='GET')return send(200,await creativeBatches.comparison(id,query),'image/png');
+        if(['scope','task','drift'].includes(action)&&req.method==='GET')return send(200,await creativeBatches[action](id,query));
         if(['freeze','control'].includes(action)&&req.method==='POST')return send(200,await creativeBatches[action](id,body));
         if(action==='style'&&req.method==='POST')return send(200,await creative.bind(id,body));
+        if(action==='rules'&&req.method==='POST')return send(200,await creative.rules(id,body));
         if(action==='layered-style'&&req.method==='POST')return send(200,await creative.layered(id,body));
         if(action==='image'&&req.method==='GET')return send(200,await creative.image(id,query),'image/png');
       }

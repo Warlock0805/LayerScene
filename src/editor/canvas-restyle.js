@@ -1,4 +1,5 @@
 import {currentImageAdoption} from './page-state.js';
+import {creativePlan,creativeFrame,frameIssue} from './creative-frame.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readdir,readFile,realpath,rename,rm,stat,writeFile} from 'node:fs/promises';
@@ -60,7 +61,7 @@ async function readRegisteredRestyle(service,id){
  catch(error){if(error.code==='ENOENT')return null;throw error;}
 }
 
-export async function pendingCanvasRestyle(service,project,pageId,versionIds){
+export async function pendingCanvasRestyle(service,project,pageId,versionIds,{allowReviewed=false}={}){
  const files=await readdir(requestDirectory(service)).catch(error=>{
   if(error.code!=='ENOENT')throw error;
   return [];
@@ -83,8 +84,11 @@ export async function pendingCanvasRestyle(service,project,pageId,versionIds){
   const {job,item}=member;
   if(job.calls.some(call=>call?.item_id===request.stem&&call.version===request.requirementVersion&&call.status==='submitted'))return request;
   if(item.requirement_version!==request.requirementVersion||['rejected','blocked'].includes(item.status))continue;
-  if(item.status!=='accepted')return request;
   const summary=project.visualDrafts?.canvasRestyleRequests?.find(item=>item.id===request.requestId);
+  if(allowReviewed&&item.status==='needs_repair'&&summary?.status==='needs_repair'&&
+     !pageBudget(job,item,request.requirementVersion,request.budget).remaining&&
+     project.visualDrafts.candidates?.some(c=>c.pageId===pageId&&c.skill?.requestId===request.requestId&&c.skillStatus==='needs_repair'))continue;
+  if(item.status!=='accepted')return request;
   const synced=summary?.status==='accepted'&&project.visualDrafts.candidates?.some(candidate=>
    candidate.id===restyleId([request.requestId,item.active_call])&&candidate.sha256===item.output?.sha256&&candidate.skillStatus==='accepted');
   if(!synced)return request;
@@ -380,7 +384,7 @@ export function createCanvasRestyles(service,previews){
    call.snapshot?.sha256===first.snapshotSha256&&aiSubmission(call)))
    throw service.editError('原清单未包含已登记的调用或输入快照，请先恢复原清单并核对回执。',409);
  }
- async function start({manifestPath,stem,sourcePath,styleReferencePath,instructions,projectId=null,pageId=null,sourceVersionId,workflowFingerprint,promptPath,operationId},{loaded,batchId,styleEvidence,workflow:expected}={}){
+ async function start({manifestPath,stem,sourcePath,styleReferencePath,instructions,projectId=null,pageId=null,sourceVersionId,workflowFingerprint,promptPath,operationId},{loaded,batchId,styleEvidence,workflow:expected,creativeBatchId}={}){
   if((projectId!=null||pageId!=null)&&(!idPattern.test(projectId??'')||!idPattern.test(pageId??''))||
    sourceVersionId!==undefined&&(!projectId||!idPattern.test(sourceVersionId))||!text(instructions,10000))
    throw service.editError('请提供明确的换风格指令及已核对的工程和界面目标');
@@ -397,7 +401,7 @@ export function createCanvasRestyles(service,previews){
   return exclusive(requestId,async()=>{
    const delivery=projectId?'page':'file',old=await load(requestId);
    const binding={requestId,manifestPath:actualManifest,stem,requirementVersion:item.requirement_version,source,styleReference,instructions,...(batchId?{batchId}:{}),
-    projectId,pageId,requestedSourceVersionId:sourceVersionId??null,delivery,directories:{candidate:localPath(service,job.candidate_dir),
+    ...(creativeBatchId?{creativeBatchId}:{}),projectId,pageId,requestedSourceVersionId:sourceVersionId??null,delivery,directories:{candidate:localPath(service,job.candidate_dir),
      output:localPath(service,job.output_dir),prompt:localPath(service,job.prompt_dir)}};
    if(old){
     const {sourceVersionId:previousVersion,designSize,workflow,prompt,outputPath,decisions,budget,status,reason,firstCall,repairs,...previous}=old;
@@ -495,26 +499,33 @@ export function createCanvasRestyles(service,previews){
   }
   return response;
  }
- async function cancel({requestId}){
+ async function cancel({requestId},supersededManifest,creativeBatchId){
   return exclusive(requestId,async()=>{
    const request=await load(requestId);
    if(!request?.workflow||request.batchId)throw service.editError('请从原单页请求取消。',409);
+   if(supersededManifest&&(request.creativeBatchId!==creativeBatchId||request.manifestPath!==supersededManifest||!creativeBatchId&&request.decisions?.target!=='keep'))
+    throw service.editError('旧画幅请求与原批次不符，请核对原清单。',409);
    if(request.status==='cancelled')return request;
    if(request.call||request.firstCall||request.manifestPath&&(await readRestyleJob(service,request.manifestPath)).calls.some(call=>
     call.item_id===request.stem&&call.version===request.requirementVersion))
     throw service.editError('本页已有调用，请核对原请求及回执。',409);
-   Object.assign(request,{status:'cancelled',reason:'已取消本页试做，未新增调用。'});
+   Object.assign(request,{status:'cancelled',reason:creativeBatchId?'制作要求已修订，原计划未调用。':supersededManifest?'原画幅计划尚未调用，已改用设计画幅。':'已取消本页试做，未新增调用。'});
    await persist(request);
    if(request.projectId)await savePageResult(service,request,{...request,calls:[]},[]);
    return request;
   });
  }
- async function begin({requestId,confirmed,planPath,operationId,retryOf}){
+ async function begin({requestId,confirmed,planPath,operationId,retryOf},creative){
   if(confirmed!==true)throw service.editError('请先确认本页原图、风格方向、提示词、交付目标和调用额度。');
   return exclusive(requestId,async()=>{
    const request=await load(requestId);
    if(!request?.workflow||request.batchId)throw service.editError('请沿原请求核对工作流与授权范围。',409);
    if(request.status==='cancelled')throw service.editError(request.reason,409);
+   if(request.creativeBatchId||creative||request.projectId&&request.manifestPath&&within(join(service.directory(request.projectId),'.creative-batches'),request.manifestPath)){
+    if(!creative||!request.creativeBatchId||request.creativeBatchId!==creative.batchId||
+     request.projectId!==creative.projectId||request.pageId!==creative.pageId||!isDeepStrictEqual(request.designSize,creative.design))
+     throw service.editError('请从原批次重新准备并核对设计画幅，暂停期间不能发起调用。',409);
+   }
    if(request.mode==='trial'){
     if(request.call)return {requestId,dispatch:{maySubmit:false,callId:request.call.id},reason:'请核对原试做回执。'};
     await restyleWorkflow(service,request.workflow);
@@ -546,6 +557,13 @@ export function createCanvasRestyles(service,previews){
    await checkInputRecord(service,item.source,request.source);
    await checkInputRecord(service,job.style_ref,request.styleReference);
    const path=localPath(service,planPath),plan=await readJSON(service,path);
+   if(creative){
+    const frame=creativeFrame(request.designSize,request.source,creative.layout,creative.base);
+    if(request.decisions.target!==frame.target||request.decisions.layout!==frame.layout||
+     !request.prompt.text.startsWith(frame.instruction)||item.expected_size!=null||
+     !isDeepStrictEqual(plan,creativePlan(request.designSize,request.source,request.prompt.text,creative.layout,creative.base)))
+     throw service.editError('计划与冻结的设计画幅或布局不符，请使用批次准备的原计划。',409);
+   }
    if(!aiSubmission(plan)||plan.tool!=='image_gen')throw service.editError('请核对原生图片调用计划。',409);
    const call=JSON.parse(await runBoundRestyleSkill(service,workflow,'begin',manifestPath,'--stem',stem,'--plan',path));
    const receipt={id:call.id,snapshotSha256:call.snapshot.sha256};
@@ -590,7 +608,21 @@ export function createCanvasRestyles(service,previews){
     for(const [index,call] of calls.entries()){
      if(!call.result)continue;
      const formal=call===active?output:null;
-     try{results.push({call,image:formal??await readCandidate(service,request,call),formal});}
+     try{
+      const image=formal??await readCandidate(service,request,call);
+      if(request.creativeBatchId){
+       const reason=frameIssue(request.designSize,image);
+       if(reason){
+        response.status='needs_repair';response.reason=reason;
+        Object.assign(response.files,{formal:null,components:null,verification:null});
+        response.calls[index].reason=reason;
+        results.push({call:{...call,status:'needs_repair',review:{note:reason}},image});
+        continue;
+       }
+       if(!formal&&call.status==='returned')response.reason='画幅通过，原图 '+image.width+'×'+image.height+'，等待内容和布局审核。';
+      }
+      results.push({call,image,formal});
+     }
      catch(error){response.calls[index].reason=[response.calls[index].reason,error.message].filter(Boolean).join('。');}
     }
     if(request.delivery==='page')response.candidates=await savePageResult(service,request,response,results);

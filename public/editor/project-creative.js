@@ -437,6 +437,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   management.replaceChildren();own.replaceChildren();links.replaceChildren();
   const button=(root,title,run)=>{const b=node('button',title);connect(b,message,run);root.append(b);};
   own.append(node('p','批次 '+value.batchId));
+  if(value.generationApproval)own.append(node('p','已授权 '+value.generationApproval.pageIds.length+' 页生图和自动返修 · 整批上限 '+value.generationApproval.budget+' 次'+(value.paused?' · 已暂停':'')));
   own.append(node('p',e?.pending?'待新对话接管 · 复制提示词到新对话':e?.owner?'执行对话 '+e.owner+' · '+(creativeStages[e.phase]??'已接管')+' · '+(value.items.find(i=>i.pageId===e.pageId)?.name??'')+' · '+new Date(e.lastActivity).toLocaleString():'尚未绑定执行对话'));
   if(e?.interrupted&&!e.pending)own.append(node('p','执行者可能中断 · 超过 30 分钟未活动。核实原对话后暂停并移交。'));
   if(value.paused)own.append(node('p',(p?.source??'历史暂停，来源未记录')+(p?.at?' · '+new Date(p.at).toLocaleString():'')+' · '+(p?.reason??value.stopReason??'已暂停')+' · '+(p?.condition??'先核对在途调用')));
@@ -825,7 +826,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const box=node('fieldset');box.className='quick-card';box.id='creative-budget-options';
   const update=(extra,includeRepairs=d.request.includeRepairs)=>{
    if(sending||receipt)return;
-   Object.assign(quickContext,{batchId:d.batchId,extra,includeRepairs});
+   Object.assign(quickContext,{batchId:d.batchId,extra,includeRepairs,authorizeGeneration:false});
    return analyze();
   };
   if(repairCount){
@@ -864,6 +865,17 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    custom.append(node('summary','自定追加次数'),amount,more);box.append(custom);
   }
   box.append(node('strong','确认后可用 '+available+' 次 · 整批总上限 '+(d.used+available)+' 次（已用 '+d.used+' 次）'));
+  if(d.canAuthorize){
+   const label=node('label'),check=node('input');
+   check.type='checkbox';check.id='creative-authorize-generation';check.checked=!!d.request.authorizeGeneration;
+   check.onchange=()=>{
+    if(sending||receipt)return;
+    Object.assign(quickContext,{batchId:d.batchId,authorizeGeneration:check.checked});
+    return analyze();
+   };
+   label.append(check,node('strong','授权'+(d.owner?'原制作对话':'首个领取任务的对话')+'对这 '+first+' 页真实生图和自动返修（最多 '+maximum+' 次）'));
+   box.append(label,node('small','含每图独立子代理。确认时记录授权，发送提示词后执行。未勾选时只确认范围和预算。'));
+  }
   if(available<first)box.append(node('p','每页一次还差 '+(first-available)+' 次。余额用完后停止派发。'));
   brief.append(box);
  }
@@ -949,14 +961,14 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(d.canConfirm){
    if(!d.amend||d.resume)brief.append(node('p',d.reuse?(d.resume?'确认后恢复原任务，':'使用原任务，')+(d.budget?'追加预算需明确确认。':'沿用剩余预算。'):
     (d.pause?'确认后暂停原任务，':'原任务保持暂停，')+'独立冻结以上范围和预算，保留历史成果。'));
-   brief.append(node('p','自动建议仍需核对原图。复制不会授权或启动生图。'));
+   brief.append(node('p',d.request.authorizeGeneration?'确认后可在上述范围内连续制作，完成后集中审核。':'自动建议仍需核对原图。复制本身不会授权或启动生图。'));
   }
   feedback.textContent=d.blockers.join('\n');
   batch('quick-latest').hidden=!d.canUpdate||d.request.intent!=='continue';
   batch('breakdown').hidden=false;
   batch('quick-options').hidden=false;
   batch('recheck').hidden=d.canConfirm;
-  confirmQuick.textContent=(d.upgrade&&d.budget?'追加 '+d.budget+' 次 · ':'')+(d.transfer?'确认移交并复制到 Codex':d.owner&&d.reuse?(d.upgrade&&d.changed.length?'原对话继续 · 确认升级并复制':'继续原对话并复制提示词'):'确认并复制到 Codex');
+  confirmQuick.textContent=(d.upgrade&&d.budget?'追加 '+d.budget+' 次 · ':'')+(d.request.authorizeGeneration?'确认授权生图并复制到 Codex':d.transfer?'确认移交并复制到 Codex':d.owner&&d.reuse?(d.upgrade&&d.changed.length?'原对话继续 · 确认升级并复制':'继续原对话并复制提示词'):'确认并复制到 Codex');
   confirmQuick.disabled=!d.canConfirm;
  }
  function analyze(delay=0){
@@ -974,8 +986,10 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
     const d=await request('quick',{...quickContext,note:problem.value,range:batch('quick-range').value,transfer});
     if(seq!==analysisId||!quick.open)return;
     if(quickContext.intent==='latest'&&problem.value.trim()&&!Array.isArray(d.supplements))throw Error('当前服务尚未加载补充制作要求，请更新服务后重新分析。');
+    if(quickContext.authorizeGeneration&&!d.request.authorizeGeneration)throw Error('当前服务未确认生图授权选项，请刷新后重新核对。');
     if(d.transfer&&!transfer)throw Error('当前服务仍要求移交，请先更新服务再继续。');
     quickPlan={...d,operationId:crypto.randomUUID()};paintQuick(d);
+    if(d.canAuthorize)batch('budget-options')?.scrollIntoView?.({block:'nearest'});
    }catch(e){if(seq===analysisId){feedback.textContent=e.message;batch('recheck').hidden=false;}}
    finally{if(seq===analysisId)transferChat.disabled=false;}
   };
@@ -1001,10 +1015,11 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  }
  transferChat.onchange=()=>{
   if(sending||receipt)return;
+  quickContext.authorizeGeneration=false;
   if(quickPlan)quickContext.batchId=quickPlan.batchId;
   return analyze();
  };
- problem.oninput=()=>{delete quickContext.extra;transferChat.checked=false;chatChoice.hidden=true;analyze(350);};
+ problem.oninput=()=>{quickContext.authorizeGeneration=false;delete quickContext.extra;transferChat.checked=false;chatChoice.hidden=true;analyze(350);};
  batch('quick-range').onchange=batch('recheck').onclick=()=>analyze();
  batch('quick-close').onclick=()=>quick.close();
  quick.oncancel=e=>{if(sending)e.preventDefault();};
@@ -1015,12 +1030,13 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  }
  async function copyQuick(){
   const field=batch('quick-prompt');field.value=receipt.prompt;
+  const authorization=receipt.generationApproval?'已授权本批次指定页面生图和自动返修，尚未发起调用。':'本次复制未新增生图授权。';
   const destination=receipt.execution?.pending?'新对话':receipt.execution?.owner?'原制作对话':'Codex';
   try{
    await navigator.clipboard.writeText(receipt.prompt);
-   feedback.textContent='已复制到剪贴板，请粘贴到'+destination+'。尚未授权生图。';
+   feedback.textContent=authorization+'已复制到剪贴板，请粘贴到'+destination+'。';
   }catch{
-   field.hidden=false;field.select();feedback.textContent='请按 Ctrl+C 复制已选中的提示词，粘贴到'+destination+'。';
+   field.hidden=false;field.select();feedback.textContent=authorization+'请按 Ctrl+C 复制已选中的提示词，粘贴到'+destination+'。';
   }
  }
  confirmQuick.onclick=async()=>{
@@ -1035,6 +1051,9 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    if(getProject().id!==quickContext.projectId)throw Error('工程已切换，请重新打开。');
    feedback.textContent='正在核对并准备交接…';
    receipt=await request('quick',{...d.request,operationId:d.operationId,digest:d.digest,transfer:d.transfer,confirmed:true});
+   if(d.request.authorizeGeneration&&receipt.generationApproval?.id!==d.operationId){
+    receipt=null;throw Error('未核实本次生图授权，请重新查看任务状态。');
+   }
    chatChoice.hidden=batch('question').hidden=batch('quick-options').hidden=batch('quick-latest').hidden=batch('recheck').hidden=true;
    brief.replaceChildren(node('h3',d.upgrade?'原批次 '+short(receipt.batchId)+' · '+d.skill+' · 剩余 '+receipt.remaining+' 次':'已准备 '+d.targets.length+' 页的'+(receipt.revisionOf?'关联任务':'原任务')+' · '+short(receipt.batchId)),
     node('p',(d.prepay?'本轮 '+d.targets.length+' 页，含返工 '+d.targets.filter(x=>x.category==='返工').length+' 页。':'只接续未完成项。')+'已有结果、调用记录和原冻结版本保留。'));

@@ -2,7 +2,7 @@ import {digest} from './reference-planning.js';
 import {validId} from './canvas-sources.js';
 import {isVisualCandidateRemoved} from './page-state.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
-import {continuous,pageLimit,remainingOf,priorUsed,idleClaim,designOf,budgetOf,upgradeOf,latest,version,blocked,awaitingFirst} from './creative-schedule.js';
+import {generationApproval,continuous,pageLimit,remainingOf,priorUsed,idleClaim,designOf,budgetOf,upgradeOf,latest,version,blocked,awaitingFirst} from './creative-schedule.js';
 import {canContinue,continuationInfo} from './creative-continuation.js';
 import {executionAccess,resumeBatch} from './creative-execution.js';
 import {isStyleBaseline} from './project-creative.js';
@@ -128,7 +128,9 @@ export function autoTarget(r){
  if(!continuous(r)||r.paused||r.cancelled||r.retryOnly||!remainingOf(r))return;
  const steps=Object.values(r.progress);
  if(steps.some(x=>x.unknown||x.state==='running'))return;
+ const approval=generationApproval(r);
  const ready=r.scope.items.filter(({pageId:id})=>{
+  if(approval&&!approval.pageIds.includes(id))return false;
   const x=r.progress[id];
   return repairable(x)&&!blocked(r,id)&&x.used+priorUsed(r,id)<pageLimit(r,id);
  });
@@ -151,7 +153,7 @@ export async function queueAutomatic(service,r,id,bad){
  await readStyleImage(service,project.id,c);
  const repair={automatic:true,used:step.used,requestId:step.requestId,callId:step.callId,candidateId:c.id,candidateSha256:c.sha256,
   category:queued?.category??'主体缺陷',defect:step.assessment.defect??step.defect,reason:step.assessment.note,sha256:digest(step)};
- const upgrade={design:designOf(r),rules:old.rules,budget:budgetOf(r),pageLimit:upgradeOf(r)?.pageLimit,extra:0,repairs:{[id]:repair}};
+ const upgrade={design:designOf(r),rules:old.rules,budget:budgetOf(r),pageLimit:upgradeOf(r)?.pageLimit,approvalId:generationApproval(r)?.id,extra:0,repairs:{[id]:repair}};
  (r.archivedSteps??={})[version(r)+1]={[id]:step};
  r.progress[id]={phase:'restyle',state:'waiting',used:0,repair,popup:step.popup};
  addRequirements(r,old.supplements,upgrade);
@@ -414,7 +416,12 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    request.extra=extra;
    if(!Number.isSafeInteger(extra)||extra<=0||extra>(prepay?.full??extraNeeded))blockers.push('请先核对剩余预算，确认要追加的次数。');
   }
-  const plan={upgrade,collect,prepay,batchMode:batchMode||intent==='continue'&&continuous(r),extraNeeded,continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
+  const canAuthorize=!!prepay?.first&&extra===prepay.full&&!transfer&&!blockers.length;
+  if(input.authorizeGeneration===true){
+   request.authorizeGeneration=true;
+   if(!canAuthorize)blockers.push('请使用完整自动制作预算，核对范围并保留当前执行对话。');
+  }
+  const plan={upgrade,collect,prepay,canAuthorize,batchMode:batchMode||intent==='continue'&&continuous(r),extraNeeded,continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
    changed:diff?.changed??[],requirement:version(r),skill:(reuse&&(!upgrade||collect)?diff?.skill.original:data?.workflows.design)?.version,
    style:styles.join('、'),size:sizes.join('、'),manual:(reuse&&!upgrade?old.rules:data?.rules)?.firstReview==='manual',
    paused:r.paused,owner:r.execution?.owner,canTransfer,transfer,used:current.used,remaining:current.remaining,budget:reuse?extra:targets.length,
@@ -438,6 +445,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
     if(original.lastQuick.key!==key||original.cancelled)bad('任务状态已变更。');
     return view(original);
    }
+   if(original.amendments?.some(a=>a.upgrade?.generationApproval?.id===operationId))bad('该授权编号已经使用，请重新读取任务。');
    const {r,pack,plan,perPage,repairs,additions}=await propose(id,input);
    if(!plan.canConfirm||plan.digest!==input.digest)bad('任务、范围或规则已变化，请重新分析后确认。');
    if(plan.reuse){
@@ -451,12 +459,21 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
      if(!queuedRepair(r,id)&&!r.progress[id].assessment?.autoRepair)queuedRepairs[id]=repair;
      delete repairs[id];
     }
-    const revise=plan.upgrade&&(!upgradeOf(r)||plan.changed.length||plan.budget||Object.keys(queuedRepairs).length||Object.keys(repairs).length||
+    const authorize=plan.request.authorizeGeneration;
+    const revise=plan.upgrade&&(authorize||!upgradeOf(r)||plan.changed.length||plan.budget||Object.keys(queuedRepairs).length||Object.keys(repairs).length||
      Object.entries(r.progress).some(([id,step])=>!step.used&&!done(step)&&selected.has(id)===!!step.retained));
     if(plan.amend||revise){
      const upgrade=revise?{design:plan.collect?designOf(r):pack.data.workflows.design,rules:plan.collect?latest(r).rules:pack.data.rules,
       pageLimit:upgradeOf(r)?.pageLimit??(plan.batchMode&&designOf(r)?.version!=='project-restyle-v6'?5:undefined),
       budget:budgetOf(r)+plan.budget,extra:plan.budget,repairs,...(Object.keys(queuedRepairs).length?{queuedRepairs}:{})}:undefined;
+     if(authorize){
+      const pages=plan.targets.filter(x=>x.category!=='待审核');
+      upgrade.approvalId=operationId;
+      upgrade.generationApproval={id:operationId,at:new Date().toISOString(),hash:r.hash,owner:plan.owner,
+       handoffs:r.executionHistory?.length??0,version:version(r)+1,budget:upgrade.budget,used:plan.used,
+       pageIds:pages.map(x=>x.pageId),repairs:pages.filter(x=>x.category==='返工').length,
+       pageLimit:plan.prepay.pageLimit,maximum:plan.prepay.maximum};
+     }
      if(upgrade){
       for(const [id,step] of Object.entries(r.progress)){
        if(!selected.has(id)){

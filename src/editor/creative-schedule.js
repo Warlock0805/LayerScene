@@ -81,6 +81,15 @@ export const remainingOf=r=>Math.max(0,budgetOf(r)-Object.entries(r.progress).re
 export const continuous=r=>r.scope.stage==='restyle'&&designOf(r)?.version==='project-restyle-v6'&&latest(r).rules.firstReview==='batch';
 export const graded=r=>['project-restyle-v5','project-restyle-v6'].includes(designOf(r)?.version)||!!r.continuation;
 export const pageLimit=(r,id)=>upgradeOf(r)?.pageLimit??r.scope.items.find(i=>i.pageId===id)?.limit??1;
+// 用户授权只随同一批次的自动返修延续。新要求、独立返工或执行权移交都要重新核对。
+export function generationApproval(r){
+ const entry=latest(r),id=entry.upgrade?.approvalId;
+ if(!id||r.cancelled||r.execution?.pending)return;
+ const approval=r.amendments.find(a=>a.upgrade?.generationApproval?.id===id)?.upgrade.generationApproval;
+ if(!approval||approval.hash!==r.hash||approval.budget!==budgetOf(r)||
+    approval.handoffs!==(r.executionHistory?.length??0)||approval.owner&&approval.owner!==r.execution?.owner)return;
+ return approval;
+}
 export function popupPage(r,id){
  const step=r.progress[id],edge=linkOf(r,id);
  if(typeof step.popup==='boolean')return step.popup;
@@ -148,7 +157,8 @@ function dependencyStatus(r,id){
 }
 export function available(r,id){
  const s=r.progress[id];
- return !r.paused&&(!(upgradeOf(r)||continuous(r))||remainingOf(r)>0)&&(s.state==='waiting'||s.reclaim&&resumableClaim(s))&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
+ const approval=generationApproval(r);
+ return (!approval||approval.pageIds.includes(id))&&!r.paused&&(!(upgradeOf(r)||continuous(r))||remainingOf(r)>0)&&(s.state==='waiting'||s.reclaim&&resumableClaim(s))&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
 }
 // 只沿实际使用的版次向下追溯。弹窗背景和已切换底图的分支不自动联动。
 export function consumers(r,id){

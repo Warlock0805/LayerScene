@@ -1,5 +1,23 @@
 # 叠境 Codex 插件
 
+## 升级与注册验收
+
+已有叠境安装时，在仓库根目录运行一条命令即可完成本机升级。首次安装沿用下文的本地来源注册步骤。
+
+```powershell
+npm run plugin:upgrade
+```
+
+命令按仓库插件版本在 `.runtime/codex-plugin-release/<版本>/plugins` 准备本地发布源。通过版本、工具、参数、可见范围、面板地址和运行文件校验后，自动备份当前安装和来源记录，通过 Codex CLI 切换 `layerscene-local`、安装新版并复查实际缓存和来源。重复运行会跳过已经匹配的步骤。同版本目录发生冲突时保留原文件，请核对版本后再试。
+
+切换或安装失败时，命令尝试恢复原来源。若缓存已变化，只有原来源与备份逐文件一致时才从原来源重装。恢复未完成时按错误提示核对原来源和 `.runtime/codex-plugin-backups/` 中的备份。
+
+聊天由 Codex 加载。升级后重新打开目标聊天，可让 Codex「读取当前会话实际公开的叠境工具名称，传给 npm run plugin:verify，核对升级结果」。该命令从标准输入读取 JSON 字符串数组，接受 `mcp__layerscene__layerscene_…` 或 `layerscene_…` 格式。只传当前聊天的叠境工具名，保留宿主返回的实际集合。程序自动排除 MCP 清单中仅供面板调用的工具。
+
+日常只读检查使用 `npm run plugin:check`，可独立核对仓库、发布源和本机安装。聊天清单由 Codex 宿主提供，单独执行本机检查会显示聊天待核对。最终验收以 `plugin:verify` 退出码 0 为准。若本机三处一致而聊天缺项，重新打开聊天或重启 Codex 再验。仍有差异时核对插件启用状态和宿主可见范围。
+
+维护新版时，同步 `plugin.json`、`.codex-plugin/plugin.json` 和 MCP `initialize` 返回的版本。聊天工具在 `skills/open-canvas/SKILL.md` 中保留调用指引，面板专用工具由 `batch-workbench-panel.html` 引用。运行 `node --test test/editor/plugin-upgrade.test.js` 核对注册与升级逻辑。
+
 ## 在当前聊天打开工程画布
 
 在 Codex 聊天中通过 `@` 选择叠境，发送「打开画布」。叠境在当前聊天右侧打开图版画布，与独立网页共用同一工程和界面。首次打开时显示工程列表和「导入界面图片」。也可以发送「打开桃园乱斗21的1-loading界面」一类包含完整工程名与界面名的指令。
@@ -136,15 +154,13 @@ W06 专用面板 `ui://layerscene/existing-assets-v1.html` 由 `mode: "existing-
 
 范围文件只是授权范围，工具返回的 `hostIdentity: unverified` 明确表示尚未从插件宿主取得当前调用聊天证明。现有业务入口仍执行生产核验。本机身份适配见 `src/editor/local-codex-identity.js`：仅查询原操作或绑定明确指定的线程，读取本机原生项目关系与接收事件，不向调用者返回聊天正文。此私有索引适配依赖当前 schema，漂移时返回未知；它不是官方公开身份 API。
 
-官方[插件打包说明](https://developers.openai.com/plugins/build/plugins)和[本机 STDIO 说明](https://developers.openai.com/plugins/deploy/desktop-only)提供本地安装方式。`plugins/.agents/plugins/marketplace.json` 提供 `layerscene-local` 本地来源；本机 CLI 从来源根下这一标准位置发现清单。当前安装版 `codex plugin marketplace add --help` 与 `codex plugin add --help` 已确认支持下列命令：
+### 首次安装
+
+官方[插件打包说明](https://developers.openai.com/plugins/build/plugins)和[本机 STDIO 说明](https://developers.openai.com/plugins/deploy/desktop-only)介绍本地插件接入。仓库的 `plugins/.agents/plugins/marketplace.json` 声明 `layerscene-local`。首次安装时在仓库根目录运行以下命令。
 
 ```powershell
-codex plugin marketplace add E:\LayerScene\plugins --json
+codex plugin marketplace add ./plugins --json
 codex plugin add layerscene@layerscene-local --json
 ```
 
-2026-11-06，主代理已按上述方式成功注册并安装 `layerscene@layerscene-local`，版本 `0.1.1`，安装缓存位于 `C:\Users\Administrator\.codex\plugins\cache\layerscene-local\layerscene\0.1.1`。正式 CLI 确认已启用，已安装包可通过同一公开工具读取批准工程。
-
-当前开发会话的实际工具目录已列出 `layerscene_read_target`、`layerscene_request_state` 与 `layerscene_submit_text_edit`，并实际调用只读工具成功读取批准工程 revision 10 的同一文字目标。安装后曾观察到组件测试聊天一个新回合的工具目录为空；后续开发会话发现工具表明存在延迟加载，不能由此推定两条测试聊天均已加载。
-
-已安装包的 STDIO 资源清单与 `resources/read` 实际返回 `ui://layerscene/canvas-v1.html`，MIME 为 `text/html;profile=mcp-app`；读取工具声明聊天与全屏入口。上述事实证明工具可用及资源可读取，Codex 对该 UI 资源的实际获取、面板显示与完整工作区采用仍待验证。当前 CLI 没有插件重载命令。完整画布当前可通过 Codex 已有浏览器面板打开统一 `4325` 地址；该入口与 MCP Apps 插件面板分别记录。实际加载证据见 `.scratch/usability-and-integration/evidence/02-plugin-live-discovery.json`。
+已有安装按[升级与注册验收](#升级与注册验收)操作。2026-11-06 的[早期宿主加载记录](../../.scratch/usability-and-integration/evidence/02-plugin-live-discovery.json)对应当时的工程范围工具和面板。

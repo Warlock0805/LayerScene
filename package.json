@@ -5,6 +5,9 @@
   "scripts": {
     "start": "node src/editor/start.js",
     "editor": "node src/editor/start.js",
+    "plugin:check": "node scripts/check-plugin.mjs",
+    "plugin:verify": "node scripts/check-plugin.mjs --chat-stdin",
+    "plugin:upgrade": "node scripts/check-plugin.mjs --upgrade",
     "test": "node --test",
     "test:browser": "node --test --test-concurrency=1 test/editor/export-browser.test.js test/editor/two-workspaces-browser.test.js test/editor/complete-interface-delivery.test.js test/editor/image-version-canvas-browser.test.js test/editor/image-version-compare-browser.test.js test/editor/import-preview-browser.test.js test/editor/canvas-component-observations.test.js"
   },

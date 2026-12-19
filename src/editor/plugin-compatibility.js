@@ -8,8 +8,8 @@ const readJson=async path=>JSON.parse(await readFile(path,'utf8'));
 const recovery='请在 Codex 更新叠境插件，重新打开聊天后从「更多」重查。';
 const unknown=reason=>({status:'unknown',message:reason+'。'+recovery});
 
-async function installedPlugin(){
- const cache=join(process.env.CODEX_HOME||join(homedir(),'.codex'),'plugins','cache','layerscene-local','layerscene');
+export async function installedPlugin(home=process.env.CODEX_HOME||join(homedir(),'.codex')){
+ const cache=join(home,'plugins','cache','layerscene-local','layerscene');
  const installs=[];
  for(const entry of await readdir(cache,{withFileTypes:true})){
   if(!entry.isDirectory())continue;
@@ -21,14 +21,17 @@ async function installedPlugin(){
  }
  if(installs.length!==1)return null;
  const [dir]=installs;
- const command=(await readJson(join(dir,'mcp.json'))).mcpServers.layerscene;
- if(command.type!=='stdio'||command.command!=='node'||command.cwd!=='${PLUGIN_ROOT}'||
-  JSON.stringify(command.args)!==JSON.stringify(['${PLUGIN_ROOT}/server.mjs','--canvas-config','${PLUGIN_ROOT}/canvas.json']))return null;
+ if(!validCanvasCommand((await readJson(join(dir,'mcp.json'))).mcpServers.layerscene))return null;
  return dir;
 }
 
+export function validCanvasCommand(command){
+ return command?.type==='stdio'&&command.command==='node'&&command.cwd==='${PLUGIN_ROOT}'&&
+  JSON.stringify(command.args)===JSON.stringify(['${PLUGIN_ROOT}/server.mjs','--canvas-config','${PLUGIN_ROOT}/canvas.json']);
+}
+
 // 仅向已安装画布入口请求公开清单。限定本地读取范围，不继承宿主的凭据和启动选项。
-async function listTools(dir){
+export async function listTools(dir){
  const args=[process.allowedNodeEnvironmentFlags.has('--permission')?'--permission':'--experimental-permission',
   '--allow-fs-read='+dir,'server.mjs','--canvas-config','canvas.json'];
  const input=[{id:1,method:'initialize',params:{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'layerscene',version:'1'}}},
@@ -92,7 +95,7 @@ export async function inspectCanvasPlugin(){
  return unknownCompatibility();
 }
 
-function compatibility(version,tools){
+export function compatibility(version,tools){
    const imageEdit=checkTool(tools,'layerscene_image_version_edit','整图改图与局部重绘',
     {action:['read','begin','sync'],status:['completed','failed']},
     ['canvasUrl','requestId','attemptId','resultPath','reviewPath','reason']);

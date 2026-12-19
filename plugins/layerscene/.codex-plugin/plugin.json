@@ -1,6 +1,6 @@
 {
   "name": "layerscene",
-  "version": "0.1.21",
+  "version": "0.1.23",
   "description": "在 Codex 聊天旁打开叠境画布，管理单图和批量原图、组件与交付。",
   "mcpServers": "./.mcp.json",
   "interface": {

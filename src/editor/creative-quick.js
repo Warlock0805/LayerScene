@@ -112,23 +112,33 @@ function defect(x,oldLink,newLink){
  if(newLink&&(!x.base||oldLink?.baseId!==newLink.baseId))return ['底图错误','缺少对应底图的版本或继承依据'];
  if(x.needsReview)return ['其他','原审核依据已失效'];
 }
-// 自动返修只处理本轮工作流明确退回的主体缺陷。已冻结的原件、旧调用和原审核按修订归档。
+// 合并返修先绑定原候选，首轮仍可继承该底图。真正领取时才归档调用。
+export function queuedRepair(r,id){
+ const step=r.progress[id];
+ if(!step.candidateId||step.state!=='failed'||step.review||step.needsReview||step.protectedResult||step.rework||r.transfers?.[id])return;
+ const bound=r.amendments?.findLast(a=>a.upgrade?.queuedRepairs?.[id])?.upgrade.queuedRepairs[id];
+ if(bound&&bound.candidateId===step.candidateId&&bound.sha256===digest(step))return bound;
+}
+function repairable(x){
+ const a=x.assessment;
+ return a?.decision==='repair'&&!a.severe&&!x.review&&!x.needsReview&&x.state==='failed'&&
+  x.used&&x.candidateId&&x.returned&&!x.unknown&&!x.protectedResult&&x.repair?.defect!==a.defect;
+}
 export function autoTarget(r){
  if(!continuous(r)||r.paused||r.cancelled||r.retryOnly||!remainingOf(r))return;
  const steps=Object.values(r.progress);
  if(steps.some(x=>x.unknown||x.state==='running'))return;
- return r.scope.items.find(({pageId:id})=>{
-  const x=r.progress[id],a=x.assessment;
-  return a?.autoRepair&&a.decision==='repair'&&!a.severe&&!x.review&&!x.needsReview&&x.state==='failed'&&
-   x.used&&x.candidateId&&x.returned&&!blocked(r,id)&&!x.protectedResult&&
-   x.used+priorUsed(r,id)<pageLimit(r,id)&&x.repair?.defect!==a.defect;
+ const ready=r.scope.items.filter(({pageId:id})=>{
+  const x=r.progress[id];
+  return repairable(x)&&!blocked(r,id)&&x.used+priorUsed(r,id)<pageLimit(r,id);
  });
+ return ready.find(i=>queuedRepair(r,i.pageId))??ready.find(i=>r.progress[i.pageId].assessment.autoRepair);
 }
 export function protectResults(r,project){
  if(!continuous(r))return;
  for(const item of r.scope.items){
   const step=r.progress[item.pageId];
-  if(!step.assessment?.autoRepair)continue;
+  if(!step.assessment?.autoRepair&&!queuedRepair(r,item.pageId))continue;
   const locked=protection(project,{...item,...step});
   if(locked)Object.defineProperty(step,'protectedResult',{value:locked,configurable:true});
  }
@@ -136,14 +146,30 @@ export function protectResults(r,project){
 export async function queueAutomatic(service,r,id,bad){
  const project=await service.readCanvasProject(r.scope.projectId),step=r.progress[id],old=latest(r);
  const c=project.visualDrafts.candidates.find(c=>c.pageId===id&&c.id===step.candidateId&&c.skill?.callId===step.callId&&c.skill.requestId===step.requestId);
- if(!c||c.skillStatus!=='needs_repair'||protection(project,{...step,pageId:id}))bad('返修前请核对原候选和人工成果。');
+ const queued=queuedRepair(r,id);
+ if(!c||queued&&queued.candidateSha256!==c.sha256||c.skillStatus!=='needs_repair'||protection(project,{...step,pageId:id}))bad('返修前请核对原候选和人工成果。');
  await readStyleImage(service,project.id,c);
  const repair={automatic:true,used:step.used,requestId:step.requestId,callId:step.callId,candidateId:c.id,candidateSha256:c.sha256,
-  category:'主体缺陷',defect:step.defect,reason:step.assessment.note,sha256:digest(step)};
+  category:queued?.category??'主体缺陷',defect:step.assessment.defect??step.defect,reason:step.assessment.note,sha256:digest(step)};
  const upgrade={design:designOf(r),rules:old.rules,budget:budgetOf(r),pageLimit:upgradeOf(r)?.pageLimit,extra:0,repairs:{[id]:repair}};
  (r.archivedSteps??={})[version(r)+1]={[id]:step};
  r.progress[id]={phase:'restyle',state:'waiting',used:0,repair,popup:step.popup};
  addRequirements(r,old.supplements,upgrade);
+}
+// 只为本轮可调用页留额度。旧请求即使已经归档，也占用该页的累计上限。
+const plannedLimit=(r,id)=>continuous(r)?pageLimit(r,id):5;
+function prepayPlan(r,targets,remaining){
+ const limits=new Set();
+ const costs=targets.filter(x=>x.category!=='待审核').map(({pageId:id})=>{
+  const limit=plannedLimit(r,id);
+  limits.add(limit);
+  return Math.max(0,limit-r.progress[id].used-priorUsed(r,id));
+ });
+ const maximum=costs.reduce((n,cost)=>n+cost,0);
+ const first=costs.filter(Boolean).length;
+ const extra=n=>Math.max(0,n-remaining);
+ // 均衡方案按每页约两次、整批向上取整到二十次，始终受实际可用次数限制。
+ return {first,maximum,pageLimit:limits.size===1?[...limits][0]:undefined,minimum:extra(first),balanced:extra(Math.min(maximum,Math.ceil(first/10)*20)),full:extra(maximum)};
 }
 export function makeQuick({service,index,load,inspectRecord,save,view,preview,commitRevision,differences,bad}){
  async function locate(id,{batchId,intent,pageId}){
@@ -198,9 +224,15 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   const reasons=intent==='redo'?suggestion.reasons:[];
   const upgrade=collect||intent==='latest'&&s.stage==='restyle'&&
    (designOf(r)?.version==='project-restyle-v4'||!!upgradeOf(r)||
-     designOf(r)?.version==='project-restyle-v5'||continuous(r)&&(current.remaining===0||current.items.some(i=>i.used&&i.candidate)))&&
+     designOf(r)?.version==='project-restyle-v5'||continuous(r)&&(s.budget<s.items.reduce((n,i)=>n+i.limit,0)||current.remaining===0||current.items.some(i=>i.used&&i.candidate)))&&
    diff.changed.every(key=>['内置 Skill','审核规则'].includes(key));
   const batchMode=upgrade&&(collect||data?.rules.firstReview==='batch');
+  const includeRepairs=input.includeRepairs===true;
+  if(includeRepairs){
+   if(!batchMode||collect)blockers.push('请在原批次的连续制作预览中合并待返修页。');
+   request.includeRepairs=true;
+  }
+  let repairCount=0;
   const impacts=new Map();
   if(collect)for(const row of current.items){
    if(!row.review||row.review.candidateId!==row.candidate?.id)continue;
@@ -266,8 +298,13 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    if(upgrade&&x.recoverFrame){
     add(targets,x,'优先同步原回执并审核画幅校正版，不新增调用','待审核');continue;
    }
-   if(batchMode&&!collect&&x.used&&x.candidate&&issue){
-    add(checks,x,'保留候选，集中审核后统一返修');continue;
+   const historical=batchMode&&!collect&&x.used&&x.candidate&&issue;
+   if(historical){
+    const step=r.progress[key],limit=plannedLimit(r,key);
+    if(step.used+priorUsed(r,key)>=limit){add(checks,x,'已达本页累计上限');continue;}
+    if(!repairable(step)||continuous(r)&&step.assessment.autoRepair===false&&!queuedRepair(r,key)){
+     add(checks,x,'保留候选，集中审核后统一返修');continue;
+    }
    }
    const row=data.pages.find(i=>i.pageId===key);
    const page=p.pages.find(i=>i.id===key);
@@ -288,8 +325,15 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
       add(checks,x,'请核对原候选和返修依据');continue;
      }
      const candidate=p.visualDrafts.candidates.find(c=>c.id===x.candidate.id);
+     if(historical&&(candidate?.skillStatus!=='needs_repair'||candidate.skill?.requestId!==step.requestId||candidate.skill?.callId!==step.callId||candidate.pageId!==key)){
+      add(checks,x,'候选与原调用不符，请核对');continue;
+     }
      try{await readStyleImage(service,id,candidate);}
      catch{add(checks,x,'原候选缺失或已变化，请先核实回执');continue;}
+     if(historical&&!queuedRepair(r,key)&&!step.assessment.autoRepair){
+      repairCount++;
+      if(!includeRepairs){add(checks,x,'保留候选，集中审核后统一返修');continue;}
+     }
      repairs[key]={used:step.used,requestId:step.requestId,callId:step.callId,candidateId:x.candidate.id,
       candidateSha256:candidate.sha256,reason:impact||step.review?.note||step.assessment?.note||issue[1],category:issue[0],sha256:digest(step)};
     }
@@ -364,12 +408,13 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   })))blockers.push('关联页已领取或准备，请先核对原请求。');
   const billable=targets.filter(x=>x.category!=='待审核').length;
   const extraNeeded=upgrade&&!current.remaining&&!targets.some(x=>x.category==='待审核')&&!blockers.length?billable:0;
+  const prepay=batchMode&&!collect?{...prepayPlan(r,targets,current.remaining),repairCount}:undefined;
   const extra=input.extra??0;
-  if(extraNeeded||extra){
+  if(extraNeeded||extra!==0){
    request.extra=extra;
-   if(!Number.isSafeInteger(extra)||extra<=0||extra>extraNeeded)blockers.push('请先核对剩余预算，确认要追加的次数。');
+   if(!Number.isSafeInteger(extra)||extra<=0||extra>(prepay?.full??extraNeeded))blockers.push('请先核对剩余预算，确认要追加的次数。');
   }
-  const plan={upgrade,collect,batchMode:batchMode||intent==='continue'&&continuous(r),extraNeeded,continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
+  const plan={upgrade,collect,prepay,batchMode:batchMode||intent==='continue'&&continuous(r),extraNeeded,continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
    changed:diff?.changed??[],requirement:version(r),skill:(reuse&&(!upgrade||collect)?diff?.skill.original:data?.workflows.design)?.version,
    style:styles.join('、'),size:sizes.join('、'),manual:(reuse&&!upgrade?old.rules:data?.rules)?.firstReview==='manual',
    paused:r.paused,owner:r.execution?.owner,canTransfer,transfer,used:current.used,remaining:current.remaining,budget:reuse?extra:targets.length,
@@ -401,12 +446,17 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
      executionAccess(r,{action:'handover',editor:true,confirmed:true,expectedOwner:plan.owner??null},bad);
     }
     const selected=new Set(plan.targets.map(i=>i.pageId));
-    const revise=plan.upgrade&&(!upgradeOf(r)||plan.changed.length||plan.budget||Object.keys(repairs).length||
+    const queuedRepairs={};
+    if(plan.batchMode&&!plan.collect)for(const [id,repair] of Object.entries(repairs)){
+     if(!queuedRepair(r,id)&&!r.progress[id].assessment?.autoRepair)queuedRepairs[id]=repair;
+     delete repairs[id];
+    }
+    const revise=plan.upgrade&&(!upgradeOf(r)||plan.changed.length||plan.budget||Object.keys(queuedRepairs).length||Object.keys(repairs).length||
      Object.entries(r.progress).some(([id,step])=>!step.used&&!done(step)&&selected.has(id)===!!step.retained));
     if(plan.amend||revise){
      const upgrade=revise?{design:plan.collect?designOf(r):pack.data.workflows.design,rules:plan.collect?latest(r).rules:pack.data.rules,
       pageLimit:upgradeOf(r)?.pageLimit??(plan.batchMode&&designOf(r)?.version!=='project-restyle-v6'?5:undefined),
-      budget:budgetOf(r)+plan.budget,extra:plan.budget,repairs}:undefined;
+      budget:budgetOf(r)+plan.budget,extra:plan.budget,repairs,...(Object.keys(queuedRepairs).length?{queuedRepairs}:{})}:undefined;
      if(upgrade){
       for(const [id,step] of Object.entries(r.progress)){
        if(!selected.has(id)){

@@ -1,4 +1,4 @@
-import {autoTarget,protectResults,queueAutomatic} from './creative-quick.js';
+import {queuedRepair,autoTarget,protectResults,queueAutomatic} from './creative-quick.js';
 import {inspectContinuation,continuationInfo,effectiveBase} from './creative-continuation.js';
 import {executionAccess,executionView,recordPause,resumeBatch} from './creative-execution.js';
 import {pendingCanvasRestyle} from './canvas-restyle.js';
@@ -202,11 +202,13 @@ export function createCreativeBatches(service,{restoration,components,batches,as
    '。读取 status 的 revisionOf、pages、anchors 和 rules，逐页核对原图、风格、底图、旧缺陷、允许差异与共享保护区。旧候选仅供比对，原任务保持暂停。':'';
   const items=s.items.map(item=>{
    const {ticket,receiptTickets,...row}=annotate(record,item);
-   return {...row,previousUsed:priorUsed(record,item.pageId),frameCaption:frameCaption(item,effectiveRules(record,item.pageId))};
+   return {...row,queuedRepair:queuedRepair(record,item.pageId),previousUsed:priorUsed(record,item.pageId),frameCaption:frameCaption(item,effectiveRules(record,item.pageId))};
   });
   const used=s.budget-remainingOf(record);
+  const count=items.filter(i=>i.queuedRepair).length;
+  const queue=count?'\n合并返修 '+count+' 页。先完成可制作页首轮，再按 status.next 领取历史待修页和自动返修。每页上限包含历史调用，最后集中审核。':'';
   return {...s,automaticRepair:autoTarget(record)?.pageId,budgetNotice:budgetNotice(record),workflows:{...s.workflows,design:designOf(record)},items,hash,paused,continuity:continuationInfo(record),cancelled:record.cancelled,children:record.children,execution:executionView(record),pauseInfo:record.pauseInfo,pauseHistory:record.pauseHistory,rules,supplements:latest(record).supplements,links:latest(record).links,independent:latest(record).independent,ruleVersion:version(record),amendments:record.amendments,
-   stopReason:record.stopReason,retryOnly:record.retryOnly,used,remaining:Math.max(0,s.budget-used),prompt:prompt({...s,rules},hash,used,record.execution)+(record.continuation?'\n按已确认的分级策略接续，原设计依据不变。领取后先读 continuationSkill 的分级接续章节。先同步并审核已返回的原件，有校正版需对照原件并核实摘要。零调用页重新核对同族，关系不明用 defer 暂挂该页，继续 next。':'')+extra+supplementalPrompt(record)+'\n当前要求 v'+version(record)+'，先读 status 的有效要求、暂停原因与依赖，仅按 next 领取。'};
+   stopReason:record.stopReason,retryOnly:record.retryOnly,used,remaining:Math.max(0,s.budget-used),prompt:prompt({...s,rules},hash,used,record.execution)+(record.continuation?'\n按已确认的分级策略接续，原设计依据不变。领取后先读 continuationSkill 的分级接续章节。先同步并审核已返回的原件，有校正版需对照原件并核实摘要。零调用页重新核对同族，关系不明用 defer 暂挂该页，继续 next。':'')+extra+queue+supplementalPrompt(record)+'\n当前要求 v'+version(record)+'，先读 status 的有效要求、暂停原因与依赖，仅按 next 领取。'};
  }
  async function freeze(id,input){
   const {operationId:batchId,scopeDigest,stage,pageIds,limit=stage==='restyle'?5:6,explicitIds=[]}=input;
@@ -440,7 +442,7 @@ export function createCreativeBatches(service,{restoration,components,batches,as
    instructions:(continuous(record)?'连续生成，优先首轮。临时参考仅供继承，弹窗以主体为准，自动返修只按 next 执行。':'')+'先核对用户授权。' + '按 next.command 优先同步待校正回执，校正版按 reviewForm.correctionSha256 核对后走原 assess，工具自动衔接同族审核与晋级，无需因微小尺寸差异询问用户、复制定稿或重画。运行中先同步，核对原执行者已结束后才可 recover。局部待修和缺底图页面留待复核，按 next 继续独立页。暂停时停止派发。严禁另建任务。',
    pages:s.items.map(({name,pageId,source})=>{
     const {phase,state,reason,ticket,used}=record.progress[pageId];
-    return {name,pageId,phase,state,used:used+priorUsed(record,pageId),limit:pageLimit(record,pageId),popup:continuous(record)?popupPage(record,pageId):undefined,review:record.progress[pageId].review,repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState:annotate(record,{pageId}).displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
+    return {name,pageId,phase,state,used:used+priorUsed(record,pageId),limit:pageLimit(record,pageId),popup:continuous(record)?popupPage(record,pageId):undefined,review:record.progress[pageId].review,queuedRepair:queuedRepair(record,pageId),repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState:annotate(record,{pageId}).displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework?{sync:cmd+' sync '+pageId+' '+ticket,recover:cmd+' recover '+pageId+' '+ticket}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework&&phase==='restyle'&&record.progress[pageId].callId?
       reviewCommands(record,pageId,ticket):{})};

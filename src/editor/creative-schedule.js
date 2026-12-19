@@ -72,7 +72,13 @@ export function relatedPages(record,id){
  return [...ids];
 }
 
-export const graded=r=>r.scope.workflows.design?.version==='project-restyle-v5'||!!r.continuation;
+export const upgradeOf=r=>r.amendments?.findLast(a=>a.upgrade)?.upgrade;
+export const designOf=r=>upgradeOf(r)?.design??r.scope.workflows.design;
+// 修订保留原范围摘要。历史调用与当前请求分开计数，每次新请求仍受单页上限约束。
+export const budgetOf=r=>upgradeOf(r)?.budget??r.scope.budget;
+export const priorUsed=(r,id)=>r.amendments?.reduce((n,a)=>n+(a.upgrade?.repairs?.[id]?.used??0),0)??0;
+export const remainingOf=r=>Math.max(0,budgetOf(r)-Object.entries(r.progress).reduce((n,[id,s])=>n+s.used+priorUsed(r,id),0));
+export const graded=r=>designOf(r)?.version==='project-restyle-v5'||!!r.continuation;
 export const idleClaim=s=>s.phase==='restyle'&&s.state==='running'&&!s.used&&!s.callId&&!s.requestId&&!s.returned&&!s.unknown&&!s.candidateId&&!s.designPrepared;
 export const resumableClaim=s=>idleClaim(s)||s.phase==='restyle'&&s.state==='running'&&s.requestId&&s.designPrepared&&s.ticket&&
  !s.used&&!s.callId&&!s.returned&&!s.unknown&&!s.candidateId;
@@ -87,6 +93,7 @@ export function blocked(r,id){
 }
 function dependencyStatus(r,id){
  const block=(reason,code='base')=>({reason,code});
+ if(r.progress[id].retained)return block(r.progress[id].retained,'protected');
  if(r.cancelled)return block('已取消返工');
  if(r.transfers?.[id])return block(r.transfers[id].accepted?'返工已验收，原任务跳过':'已转入返工批次');
  if(r.progress[id].rework)return block('此页已转入返工范围，原请求仅供查阅。');
@@ -113,7 +120,7 @@ function dependencyStatus(r,id){
 }
 export function available(r,id){
  const s=r.progress[id];
- return !r.paused&&(s.state==='waiting'||s.reclaim&&resumableClaim(s))&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
+ return !r.paused&&(!upgradeOf(r)||remainingOf(r)>0)&&(s.state==='waiting'||s.reclaim&&resumableClaim(s))&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
 }
 export function annotate(record,item){
  const s=record.progress[item.pageId],gate=dependencyStatus(record,item.pageId),dependency=gate?.reason;
@@ -176,6 +183,10 @@ export function checkHistory(service,r){
  let parent=r.hash;
  for(const {digest:sha,...entry} of r.amendments??[]){
   if(entry.parent!==parent||digest(entry)!==sha)throw service.editError('制作要求修订记录不完整。',409);
+  for(const [id,repair] of Object.entries(entry.upgrade?.repairs??{})){
+   const snapshot=r.archivedSteps?.[entry.version]?.[id];
+   if(!snapshot||digest(snapshot)!==repair.sha256)throw service.editError('返修前的调用记录不完整，请核对原请求。',409);
+  }
   parent=sha;
  }
 }

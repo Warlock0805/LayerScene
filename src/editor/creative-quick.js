@@ -1,7 +1,8 @@
 import {digest} from './reference-planning.js';
 import {validId} from './canvas-sources.js';
+import {isVisualCandidateRemoved} from './page-state.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
-import {latest,version,blocked,awaitingFirst} from './creative-schedule.js';
+import {idleClaim,designOf,budgetOf,upgradeOf,latest,version,blocked,awaitingFirst} from './creative-schedule.js';
 import {canContinue,continuationInfo} from './creative-continuation.js';
 import {executionAccess,resumeBatch} from './creative-execution.js';
 import {isStyleBaseline} from './project-creative.js';
@@ -82,10 +83,10 @@ function mergeRequirements(prior,added){
  for(const row of added)if(!groups.some(old=>old.text===row.text&&old.pageIds.length===row.pageIds.length&&row.pageIds.every(id=>old.pageIds.includes(id))))groups.push(row);
  return groups;
 }
-function addRequirements(r,supplements){
+function addRequirements(r,supplements,upgrade){
  const old=latest(r);
  const entry={version:version(r)+1,at:new Date().toISOString(),parent:old.digest??r.hash,
-  rules:old.rules,links:old.links,independent:old.independent,supplements};
+  rules:upgrade?.rules??old.rules,links:old.links,independent:old.independent,supplements,...(upgrade?{upgrade}:{})};
  (r.amendments??=[]).push({...entry,digest:digest(entry)});
 }
 const done=s=>s.state==='completed'&&!s.needsReview&&!['hold','repair'].includes(s.review?.decision);
@@ -93,6 +94,7 @@ const flight=s=>s.unknown||s.state==='running'&&(s.used||s.callId)&&!s.returned;
 function protection(project,item){
  const p=project.pages.find(x=>x.id===item.pageId);
  if(!p)return '界面已移除';
+ if(item.candidateId&&isVisualCandidateRemoved(project,p,item.candidateId))return '保留人工删除记录';
  const g=imageVersionCanvas(project,p.id);
  if(g.adoptedLayered||g.adoptedWhole)return '保护人工采用版本';
  if(p.canvasLayoutVersions||p.instances.some(i=>!i.sourceImage)||g.nodes.some(n=>n.kind==='layered'))return '保护分层和手动调整';
@@ -158,7 +160,11 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   const diff=data?await differences(service,p,r,links):null;
   const suggestion=recommend(note),targets=[],checks=[],skipped=[],blockers=[];
   const reasons=intent==='redo'?suggestion.reasons:[];
-  const continuity=intent==='continue'&&canContinue(r)?continuationInfo(r):undefined;
+  const upgrade=intent==='latest'&&s.stage==='restyle'&&
+   (designOf(r)?.version==='project-restyle-v4'||!!upgradeOf(r)||
+     designOf(r)?.version==='project-restyle-v5'&&current.items.some(x=>x.used&&x.state==='failed'))&&
+   diff.changed.every(key=>['内置 Skill','审核规则'].includes(key));
+  const continuity=(intent==='continue'||upgrade)&&canContinue(r)?continuationInfo(r):undefined;
   const active=Object.values(r.progress).filter(x=>x.state==='running');
   if(Object.values(r.progress).some(flight))blockers.push('在途调用或结果未知，先在原对话核对原始回执。');
   if(r.execution?.pending)blockers.push('正在移交，请先由指定的新对话接管原任务。');
@@ -171,12 +177,12 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   if(intent==='redo'&&choice==='auto'&&range!=='family'&&missingBase()&&!suggestion.limited){
    range='family';ids=revisionRangeFor(focus,range,links,s.anchors);expanded=true;
   }
-  const perPage={};
+  const perPage={},repairs={};
   for(const x of current.items){
    const key=x.pageId,edge=links[key],prior=old.links?.[key];
    if(!ids.has(key))continue;
    if(x.transfer||x.rework){add(skipped,x,'已转入关联返工');continue;}
-   const issue=defect(x,prior,edge);
+   const issue=defect(x,prior,edge)??(upgrade&&x.repair&&!x.used?[x.repair.category,x.repair.reason]:undefined);
    const held=awaitingFirst(r,key)&&x.review?.decision!=='repair'||x.review?.decision==='hold';
    if(intent==='continue'){
     if(continuity&&x.recoverFrame){add(targets,x,'同步原回执并审核画幅校正版，不新增调用','待审核');continue;}
@@ -203,6 +209,9 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    if(held||x.state==='running'&&x.used||x.candidate&&!x.resultVersionId&&!issue){
     add(checks,x,held?'等待人工核对':'已有候选或原始回执，先完成审核');continue;
    }
+   if(upgrade&&x.recoverFrame){
+    add(targets,x,'优先同步原回执并审核画幅校正版，不新增调用','待审核');continue;
+   }
    const row=data.pages.find(i=>i.pageId===key);
    const page=p.pages.find(i=>i.id===key);
    const source=page&&row?.source&&sourceVersions(p,key).sources.find(i=>i.id===row.source.versionId&&i.sha256===row.source.sha256);
@@ -213,6 +222,20 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
     if(row.eligible)add(skipped,x,'已通过，保留原成果');
     else add(checks,x,'已完成，需核对版次、风格或原件证据');
     continue;
+   }
+   if(upgrade&&issue){
+    const step=r.progress[key];
+    if(step.used){
+     if(!step.returned||!x.candidate||step.needsReview||!step.requestId||!step.callId||
+        !(step.assessment?.decision==='repair'||step.review?.decision==='repair'||step.defect==='frame'&&x.candidate.frame)){
+      add(checks,x,'请核对原候选和返修依据');continue;
+     }
+     const candidate=p.visualDrafts.candidates.find(c=>c.id===x.candidate.id);
+     try{await readStyleImage(service,id,candidate);}
+     catch{add(checks,x,'原候选缺失或已变化，请先核实回执');continue;}
+     repairs[key]={used:step.used,requestId:step.requestId,callId:step.callId,candidateId:x.candidate.id,
+      candidateSha256:candidate.sha256,reason:step.review?.note||step.assessment?.note||issue[1],category:issue[0],sha256:digest(step)};
+    }
    }
    if(intent==='latest'&&issue)perPage[key]=[issue[0]];
    add(targets,x,intent==='redo'?note:issue?.[1]||'尚未完成，按最新规则准备',intent==='redo'||issue?'返工':'未完成');
@@ -231,17 +254,19 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    if(intent==='redo'&&!targets.some(x=>x.pageId===focus))blockers.push('当前页受保护或缺少底图，请查看下方核对项。');
    if(intent==='redo'&&!note)blockers.push('请简述要修正的问题。');
   }
+  for(const key of Object.keys(repairs))if(!targets.some(x=>x.pageId===key))delete repairs[key];
   if(!targets.length)blockers.push(checks.length?'请先处理待核对项。':'没有需要重复制作的页面。');
   const unchanged=intent==='latest'&&!diff.changed.length&&!checks.length&&!targets.some(x=>x.category==='返工')&&
    targets.every(x=>!blocked(r,x.pageId)||r.progress[x.pageId].state==='waiting')&&!skipped.some(x=>!done(r.progress[x.pageId])&&!r.transfers[x.pageId]);
   const duplicate=intent==='redo'&&s.revisionOf?.note===note&&s.revisionOf.mode==='latest'&&
    targets.length===s.items.length&&targets.every(x=>!r.progress[x.pageId].used&&r.progress[x.pageId].state==='waiting')&&
-   s.workflows.design?.sha256===data.workflows.design.sha256&&s.workflows.restyle.fingerprint===data.workflows.restyle.fingerprint&&
+   designOf(r)?.sha256===data.workflows.design.sha256&&s.workflows.restyle.fingerprint===data.workflows.restyle.fingerprint&&
    !diff.changed.some(x=>x!=='底图关系')&&targets.every(x=>old.links?.[x.pageId]?.baseId===links[x.pageId]?.baseId);
-  const reuse=intent==='continue'||unchanged||duplicate;
+  const reuse=intent==='continue'||upgrade||unchanged||duplicate;
   if(reuse&&s.workflows.restyle&&targets.some(x=>r.progress[x.pageId].phase==='restyle')){
    try{
-    await designGuide(service,s.workflows.design);
+    await designGuide(service,designOf(r));
+    if(upgrade)await designGuide(service,data.workflows.design);
     await boundRestyleWorkflow(service,s.workflows.restyle);
     const verified=new Set();
     for(const x of targets){
@@ -276,15 +301,23 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   const amend=reuse&&supplements.length>prior.length;
   if(amend&&supplements.slice(prior.length).some(g=>g.pageIds.some(key=>{
    const step=r.progress[key];
+   if(upgrade&&(repairs[key]||idleClaim(step)))return false;
    return step.state!=='waiting'||step.used||step.requestId||step.designPrepared;
   })))blockers.push('关联页已领取或准备，请先核对原请求。');
-  const plan={continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
-   changed:diff?.changed??[],requirement:version(r),skill:(reuse?diff?.skill.original:data?.workflows.design)?.version,
-   style:styles.join('、'),size:sizes.join('、'),manual:(reuse?old.rules:data?.rules)?.firstReview==='manual',
-   paused:r.paused,owner:r.execution?.owner,canTransfer,transfer,used:current.used,remaining:current.remaining,budget:reuse?0:targets.length,
+  const billable=targets.filter(x=>x.category!=='待审核').length;
+  const extraNeeded=upgrade&&!current.remaining&&!targets.some(x=>x.category==='待审核')&&!blockers.length?billable:0;
+  const extra=input.extra??0;
+  if(extraNeeded||extra){
+   request.extra=extra;
+   if(!Number.isSafeInteger(extra)||extra<=0||extra>extraNeeded)blockers.push('请先核对剩余预算，确认要追加的次数。');
+  }
+  const plan={upgrade,extraNeeded,continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
+   changed:diff?.changed??[],requirement:version(r),skill:(reuse&&!upgrade?diff?.skill.original:data?.workflows.design)?.version,
+   style:styles.join('、'),size:sizes.join('、'),manual:(reuse&&!upgrade?old.rules:data?.rules)?.firstReview==='manual',
+   paused:r.paused,owner:r.execution?.owner,canTransfer,transfer,used:current.used,remaining:current.remaining,budget:reuse?extra:targets.length,
    resume:reuse&&r.paused,pause:!reuse&&!r.paused,reuse,canConfirm:!blockers.length,canUpdate:!!data,
    links:Object.fromEntries(Object.entries(links).filter(([key])=>selected.has(key)))};
-  return {r,pack,perPage,additions:supplements.slice(prior.length),plan:{...plan,digest:digest([plan,r,p.revision,data?.digest])}};
+  return {r,pack,perPage,repairs,additions:supplements.slice(prior.length),plan:{...plan,digest:digest([plan,r,p.revision,data?.digest])}};
  }
  return async function quick(id,input){
   if(!input?.confirmed)return (await propose(id,input??{})).plan;
@@ -302,15 +335,40 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
     if(original.lastQuick.key!==key||original.cancelled)bad('任务状态已变更。');
     return view(original);
    }
-   const {r,pack,plan,perPage,additions}=await propose(id,input);
+   const {r,pack,plan,perPage,repairs,additions}=await propose(id,input);
    if(!plan.canConfirm||plan.digest!==input.digest)bad('任务、范围或规则已变化，请重新分析后确认。');
    if(plan.reuse){
     if(plan.transfer){
      r.paused=true;
      executionAccess(r,{action:'handover',editor:true,confirmed:true,expectedOwner:plan.owner??null},bad);
     }
-    if(plan.amend)addRequirements(r,mergeRequirements(latest(r).supplements??[],additions));
-    if(plan.amend||plan.resume||plan.transfer||r.retryOnly){
+    const selected=new Set(plan.targets.map(i=>i.pageId));
+    const revise=plan.upgrade&&(!upgradeOf(r)||plan.changed.length||plan.budget||Object.keys(repairs).length||
+     Object.entries(r.progress).some(([id,step])=>!step.used&&!done(step)&&selected.has(id)===!!step.retained));
+    if(plan.amend||revise){
+     const upgrade=revise?{design:pack.data.workflows.design,rules:pack.data.rules,
+      budget:budgetOf(r)+plan.budget,extra:plan.budget,repairs}:undefined;
+     if(upgrade){
+      for(const [id,step] of Object.entries(r.progress)){
+       if(!selected.has(id)){
+        if(!step.used&&!done(step)||step.recoverFrame)step.retained='保留已有成果或等待核对';
+        continue;
+       }
+       const repair=repairs[id];
+       if(repair){
+        ((r.archivedSteps??={})[version(r)+1]??={})[id]=step;
+        r.progress[id]={phase:'restyle',state:'waiting',used:0,repair};
+       }else{
+        delete step.retained;
+        if(idleClaim(step)||!step.used&&step.state==='failed'&&!step.requestId){
+         step.state='waiting';delete step.ticket;delete step.defect;delete step.reason;
+        }
+       }
+      }
+     }
+     addRequirements(r,mergeRequirements(latest(r).supplements??[],additions),upgrade);
+    }
+    if(revise||plan.amend||plan.resume||plan.transfer||r.retryOnly){
      resumeBatch(r);
      r.lastQuick={id:operationId,key};
      await save(r);

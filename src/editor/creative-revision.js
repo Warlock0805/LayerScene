@@ -3,7 +3,7 @@ import {makeQuick} from './creative-quick.js';
 import {digest} from './reference-planning.js';
 import {designBinding,legacyBinding,projectRules,designGuide,styleProfile,rulesFor} from './creative-policy.js';
 import {effectiveProjectStyle} from './project-creative.js';
-import {latest,version,checkLinks,blocked,awaitingFirst} from './creative-schedule.js';
+import {budgetOf,priorUsed,designOf,latest,version,checkLinks,blocked,awaitingFirst} from './creative-schedule.js';
 import {restyleWorkflow} from './batch-restyle-skill.js';
 
 import {randomUUID} from 'node:crypto';
@@ -19,7 +19,7 @@ const workflowInfo=w=>w&&{version:w.version,sha256:w.fingerprint};
 const size=d=>d.width+'×'+d.height;
 export async function differences(service,project,r,hints){
  const s=r.scope,prior=latest(r),rules=prior.rules??{},active=projectRules(service,project);
- const original=s.workflows.design??legacyBinding;
+ const original=designOf(r)??legacyBinding;
  const current=await restyleWorkflow(service).then(x=>workflowInfo(x.workflow)).catch(()=>null);
  const changed=[],missing=[],pages=s.items.map(i=>{
   const p=project.pages.find(p=>p.id===i.pageId),style=effectiveProjectStyle(project,i.pageId);
@@ -40,7 +40,7 @@ export async function differences(service,project,r,hints){
  if(pages.some(i=>i.oldStyle!==i.newStyle))changed.push('工程风格');
  if(pages.some(i=>i.original!==i.current))changed.push('设计尺寸');
  if(pages.some(i=>i.oldBase!==i.newBase||i.oldKind!==i.newKind))changed.push('底图关系');
- return {requirement:version(r),skill,compatibility:!s.workflows.design,workflow,layout,direction,audit,language,pages,missing,changed};
+ return {requirement:version(r),skill,compatibility:!designOf(r),workflow,layout,direction,audit,language,pages,missing,changed};
 }
 
 export const reasons=['画幅尺寸','布局','风格','题材残留','共用区域不一致','底图错误','控件位置尺寸','文字内容样式','业务状态','其他'];
@@ -50,11 +50,11 @@ export function transferState(r){
  const review=Object.create(r);review.cancelled=false;
  const states=s.items.map(i=>{
   const p=r.progress[i.pageId],nested=r.transfers?.[i.pageId];
-  if(nested)return {pageId:i.pageId,accepted:nested.accepted,result:nested.result,used:p.used};
+  if(nested)return {pageId:i.pageId,accepted:nested.accepted,result:nested.result,used:p.used+priorUsed(r,i.pageId)};
   const accepted=p.resultVersionId&&!p.needsReview&&!['repair','hold'].includes(p.review?.decision)&&!awaitingFirst(review,i.pageId)&&!blocked(review,i.pageId);
-  return {pageId:i.pageId,accepted:!!accepted,result:accepted?p.resultVersionId:undefined,used:p.used};
+  return {pageId:i.pageId,accepted:!!accepted,result:accepted?p.resultVersionId:undefined,used:p.used+priorUsed(r,i.pageId)};
  });
- return {batchId:s.batchId,parentId:s.revisionOf?.batchId,states,cancelled:r.cancelled,used:states.reduce((n,p)=>n+p.used,0),budget:s.budget};
+ return {batchId:s.batchId,parentId:s.revisionOf?.batchId,states,cancelled:r.cancelled,used:states.reduce((n,p)=>n+p.used,0),budget:budgetOf(r)};
 }
 export function attachTransfers(record,children){
  // 反向索引从独立冻结文件派生。父任务和预算原样保留，创建无需跨文件提交。
@@ -115,7 +115,7 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
   for(const [key,h] of Object.entries(links))if(h.masked&&h.kind==='same_family_variant')h.kind='floating_reward_overlay';
   const rules=mode==='latest'?projectRules(service,p):rulesFor(service,old.rules);
   const workflows=mode==='latest'?{design:designBinding,restyle:(await restyleWorkflow(service)).workflow}:
-   {design:s.workflows.design??legacyBinding,restyle:s.workflows.restyle};
+   {design:designOf(r)??legacyBinding,restyle:s.workflows.restyle};
   const prior=compare(p,view(r));
   const bases={};
   const pages=await Promise.all(rows.map(async i=>{

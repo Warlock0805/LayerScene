@@ -53,9 +53,10 @@ export function executionAccess(r,input,bad){
 }
 export function resumeBatch(record,retry=false){
  if(record.paused){
-  if(!retry&&record.scope.workflows.design?.version==='project-restyle-v4')
+  if(!retry&&!graded(record)&&record.scope.workflows.design?.version==='project-restyle-v4')
    record.continuation??={at:now(),policy:'graded-v1'};
   if(!retry&&graded(record))for(const [id,s] of Object.entries(record.progress)){
+   if(s.retained)continue;
    if(s.recoverFrame){
     s.frameRecovery={candidateId:s.candidateId,reason:s.reason,at:now()};
     Object.assign(s,{state:'running',ticket:randomUUID(),reason:'先同步原回执校正画幅，再审核校正版。'});

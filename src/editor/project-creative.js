@@ -36,7 +36,7 @@ export function createProjectCreative(service,restoration){
    if(!pageId){
     settings.default=style;
     settings.profile=await styleProfile(service,project,style);
-    settings.production??=rulesFor(service,{firstReview:'manual'});
+    settings.production??=rulesFor(service,{firstReview:'batch'});
    }
    else if(style)settings.overrides[pageId]=style;
    else delete settings.overrides[pageId];

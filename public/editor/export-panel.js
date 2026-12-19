@@ -84,12 +84,19 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
  const originalLabel=element('label'),originals=element('input',null,'export-originals');
  originalLabel.className='export-backup-option';originals.type='checkbox';
  originalLabel.append(originals,element('span','同时导出高清原始素材（保留工程素材原始像素）'));
- const backupLabel=element('label'),includeBackup=element('input',null,'export-project-backup');backupLabel.className='export-backup-option';includeBackup.type='checkbox';includeBackup.checked=true;backupLabel.append(includeBackup,element('span','附上完整可编辑工程备份（所有界面、原始素材与历史版本）'));
+ const backupLabel=element('label'),includeBackup=element('input',null,'export-project-backup');backupLabel.className='export-backup-option';includeBackup.type='checkbox';includeBackup.checked=false;backupLabel.append(includeBackup,element('span','附上完整可编辑工程备份（所有界面、原始素材与历史版本）'));
  function restoreActionFocus(turn,focused){if(focused===null||turn!==epoch||focused!==focusEpoch||generate.disabled)return;const active=document.activeElement;if(active&&active!==document.body&&active!==generate&&active.isConnected)return;for(let node=root;node;node=node.parentElement)if(node.hidden)return;generate.focus();}
  const detail=element('details'),summary=element('summary','高级：五列组件清单与交付说明'),help=element('p','交付记录当前已应用的页面状态。整屏预览独立合成，组件 PNG 尺寸与布局宽高一致，旋转和裁切由布局记录；文字字体随布局记录，字体文件需接收方安装。隐藏图层保留在布局与素材中。');
  const advanced=element('div','','export-advanced');detail.append(summary,help,advanced);root.append(title,scope,quality,layerReview,issues,originalLabel,backupLabel,generate,status,files,detail,back);
  const label=status=>({qualified:'组件与布局已合格',unreviewed:'待审核',partial:'部分交付'}[status]??status);
- function showIssues(items){issues.replaceChildren();for(const issue of items){const n=element(issue.instanceId?'button':'p',issue.message);if(issue.instanceId)n.onclick=()=>{select(issue.instanceId);onBack();};issues.append(n);}}
+ function showIssues(items){
+  issues.replaceChildren();
+  const pending=items.filter(i=>i.kind==='review');
+  const list=element('details');
+  if(pending.length)list.append(element('summary','待审核组件（'+pending.length+'）'));
+  for(const issue of items){const n=element(issue.instanceId?'button':'p',issue.message);if(issue.instanceId)n.onclick=()=>{select(issue.instanceId);onBack();};(issue.kind==='review'?list:issues).append(n);}
+  if(pending.length)issues.append(list);
+ }
  async function open(options={}){
   returnAction=options.onReturn??null;back.textContent=returnAction?'返回批量总览':'返回画布';
   const turn=++epoch,projectId=getProject().id,pageId=getPage().id,focused=document.activeElement===generate?focusEpoch:null;snapshot=null;busy=false;generate.disabled=true;includeBackup.disabled=originals.disabled=false;generate.textContent='导出设计尺寸组件、整屏预览与布局';files.replaceChildren();advanced.replaceChildren();issues.replaceChildren();status.textContent='正在核对当前页面与原始素材…';
@@ -147,23 +154,35 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
    if(failedExport?.snapshot.id===frozen.id)failedExport=null;
    if(turn!==epoch)return;
    files.replaceChildren();advanced.replaceChildren();
+   const copy=element('button','复制交付目录');files.append(copy);
+   const components=element('details'),originalFiles=element('details');
+   components.append(element('summary','设计尺寸组件 · '+result.assets.length+' 张'));
+   originalFiles.append(element('summary','高清原始素材'));
    for(const path of result.files){
     const original=path.startsWith('originals/');
     const info=result.assets?.find(asset=>asset.path===path.replace(/^originals\//,'assets/'));
     const image=frozen.layout.layers.find(l=>info?l.versionId===info.versionId:l.asset===path);
     const size=original?frozen.assets.find(asset=>asset.versionId===info?.versionId):info;
-    const link=element('a',path==='preview.png'?'整屏预览 PNG':path==='layout.json'?'通用布局 JSON':path==='project.layerscene.json'?'完整可编辑工程备份 · 所有界面与历史素材':path==='manifest.json'?'质量状态与文件摘要':path==='components.md'?'五列权威组件清单':`${original?'高清原始素材':'设计尺寸 PNG'} · ${image?.name??'图片组件'}${size?' · '+size.width+' × '+size.height:''}`);link.href=`/api/projects/${frozen.projectId}/exports/${result.id}/${path}`;link.download=(original?'原始-':'')+path.split('/').at(-1);link.target='_blank';link.rel='noopener';const row=element('p');row.append(link);(path==='components.md'?advanced:files).append(row);}
+    const link=element('a',path==='preview.png'?'整屏预览 PNG':path==='layout.json'?'通用布局 JSON':path==='project.layerscene.json'?'完整可编辑工程备份 · 所有界面与历史素材':path==='manifest.json'?'质量状态与文件摘要':path==='components.md'?'五列权威组件清单':`${original?'高清原始素材':'设计尺寸 PNG'} · ${image?.name??'图片组件'}${size?' · '+size.width+' × '+size.height:''}`);link.href=`/api/projects/${frozen.projectId}/exports/${result.id}/${path}`;link.download=(original?'原始-':'')+path.split('/').at(-1);link.target='_blank';link.rel='noopener';const row=element('p');row.append(link);(path==='components.md'?advanced:original?originalFiles:path.startsWith('assets/')?components:files).append(row);}
+   if(components.children.length>1)files.append(components);
+   if(originalFiles.children.length>1)files.append(originalFiles);
    const preview=element('img');preview.src=`/api/projects/${frozen.projectId}/exports/${result.id}/preview.png`;preview.alt=`${frozen.layout.pageName} · 本次整屏预览`;preview.style.maxWidth='100%';files.append(preview);
    quality.textContent=`本次交付：${label(result.quality.status)} · 页面版本 ${result.revision}`;showIssues([...result.quality.issues,...result.quality.unreviewed]);
-   status.textContent='导出已完成。可打开或下载下列交付文件，返回画布继续编辑。';
+   status.textContent='导出已完成。\n'+result.directory+'\n组件 PNG 在 assets/ 目录。'+(includeOriginals?'高清原件在 originals/ 目录。':'');
    generate.textContent='导出设计尺寸组件、整屏预览与布局';
-   const location=element('details'),heading=element('summary','本机交付目录'),path=element('p',result.directory);location.append(heading,path);files.append(location);
+   copy.onclick=async()=>{
+    try{await navigator.clipboard.writeText(result.directory);copy.textContent='已复制交付目录';}
+    catch{const field=element('textarea');field.readOnly=true;field.value=result.directory;files.append(field);field.select();copy.textContent='目录已选中，请按 Ctrl+C';}
+   };
+
   }catch(error){
-   const recheck=error.status>=400&&error.status<500;
+   const backupTooLarge=includeProjectBackup&&/工程备份超过/.test(error.message);
+   if(backupTooLarge)includeBackup.checked=false;
+   const recheck=!backupTooLarge&&error.status>=400&&error.status<500;
    const action=recheck?'重新核对页面':'重试本次导出';
-   const message=`导出失败：${error.message} 可点击“${action}”。`;
+   const message=backupTooLarge?'完整工程备份超限，已取消附带备份。点击重试可单独导出当前页。':`导出失败：${error.message} 可点击“${action}”。`;
    if(attempt===attemptSequence){
-    if(!recheck)failedExport={snapshot:frozen,includeProjectBackup,includeOriginals,message};
+    if(!recheck)failedExport={snapshot:frozen,includeProjectBackup:includeBackup.checked,includeOriginals,message};
     else if(failedExport?.snapshot.id===frozen.id)failedExport=null;
    }
    if(turn===epoch){

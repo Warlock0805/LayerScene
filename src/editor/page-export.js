@@ -66,11 +66,15 @@ function coversReviewedPage(project,state,page){
   return member?.status==='placed'&&member.instanceId===layer.id&&member.versionId===layer.versionId&&(item.instanceId??batch.imageBindings?.[item.componentId])===layer.id&&(item.versionId??batch.imageVersions?.[item.componentId])===layer.versionId;
  }):layer.type==='text'&&plan.texts.some(item=>state.texts.some(text=>text.textRef===item.textRef&&text.status==='placed'&&text.instanceId===layer.id)&&(item.instanceId??batch.textBindings?.[item.textRef])===layer.id));
 }
-function assetPaths(page,project){
+function assetPaths(page,project,rows=[]){
  const ids=new Set(page.instances.filter(layer=>layer.type==='image').map(layer=>layer.versionId));
  const names=new Set(ids),paths=new Map([...ids].map(id=>[id,`assets/${id}.png`])),repeated=[];
- for(const {id,canvasDelivery} of project.versions){
-  const slug=canvasDelivery?.row?.englishName;
+ const labels=new Map(project.versions.map(v=>[v.id,v.canvasDelivery?.row?.englishName]));
+ const frozen=new Map(rows.map(r=>[r.id,r.englishName]));
+ for(const {versionId,restorationMember:ref} of page.instances){
+  if(ref?.key&&frozen.get(ref.id)===ref.key)labels.set(versionId,ref.key);
+ }
+ for(const [id,slug] of labels){
   if(!ids.has(id)||typeof slug!=='string'||slug.length>251||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))continue;
   if(names.has(slug)||/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(slug)){repeated.push({id,slug});continue;}
   names.add(slug);paths.set(id,`assets/${slug}.png`);
@@ -131,7 +135,7 @@ export async function capturePageExport(service,id,project,page,{existingAssets,
   const {nodeId,versionId}=adopted;
   const frozen=await service.layeredImageVersions.layers({projectId:id,pageId:page.id,nodeId,versionId},{design:true});
   const layout={...frozen.layout,revision,adoptedVersionId:versionId};
-  const paths=assetPaths({instances:layout.layers},project);
+  const paths=assetPaths({instances:layout.layers},project,frozen.restoration?.list?.rows);
   for(const layer of layout.layers.filter(l=>l.type==='image')){
    const asset=frozen.assets.find(a=>a.versionId===layer.versionId);
    if(!asset||!paths.has(asset.versionId))throw service.editError('采用版素材缺失，请先核对 '+layer.name,409);

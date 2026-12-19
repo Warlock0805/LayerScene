@@ -17,7 +17,7 @@ export function creativeSkip(page,stage,explicit=false){
  return '';
 }
 export function creativeBudget(page,stage,limit){
- if(stage==='restyle')return 1;
+ if(stage==='restyle')return limit??5;
  if(stage==='full')return 1+limit;
  if(stage==='produce')return Math.min(limit,page.list.maximum);
  return 0;

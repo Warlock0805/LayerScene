@@ -5,7 +5,7 @@ import {readStyleImage} from './saved-styles.js';
 import {correctionSize,frameIssue} from './creative-frame.js';
 import {digest} from './reference-planning.js';
 import {pngSize} from './png.js';
-import {graded,idleClaim,latest} from './creative-schedule.js';
+import {continuous,graded,idleClaim,latest} from './creative-schedule.js';
 
 // 运行时核对的建议不写入冻结清单。准备页按确切原件另建继承清单。
 const hint=(s,key,value)=>Object.defineProperty(s,key,{value,configurable:true});
@@ -58,6 +58,16 @@ export async function inspectContinuation(service,r){
   const key=item.pageId,x=r.progress[key];
   if(x.rework||r.transfers[key])continue;
   const versions=project.visualDrafts?.candidates?.filter(c=>c.pageId===key)??[];
+  if(parents.has(key)&&continuous(r)&&x.returned&&!x.unknown&&!x.resultVersionId&&x.assessment?.decision==='repair'&&!x.assessment.severe){
+   const c=versions.find(c=>c.id===x.candidateId&&c.skill?.callId===x.callId&&c.skill.requestId===x.requestId&&c.skillStatus==='needs_repair');
+   const page=project.pages.find(p=>p.id===key);
+   if(c&&page&&!isVisualCandidateRemoved(project,page,c.id)&&!frameIssue(item.design,c)&&page.width===item.design.width&&page.height===item.design.height){
+    try{
+     await readStyleImage(service,id,c);
+     hint(x,'temporaryBase',{resultVersionId:c.id,sourceSha256:c.sha256,path:join(service.directory(id),c.file),temporary:true});
+    }catch{hint(x,'baseIssue','临时底图文件与原回执不符。');}
+   }
+  }
   if(parents.has(key)&&x.resultVersionId){
    try{await checkBase(service,project,item,x,versions,project.pages.find(p=>p.id===key));}
    catch{hint(x,'baseIssue','已采用底图原件或尺寸不符，请复核该分支。');}
@@ -83,6 +93,7 @@ export async function inspectContinuation(service,r){
 export function effectiveBase(r,key){
  const step=r.progress[key]??r.scope.anchors?.[key];
  if(!step||step.external)return step;
+ if(step.temporaryBase)return {...step,...step.temporaryBase,derived:true};
  const adopted=step.adoptedBase;
  if(adopted&&step.resultVersionId!==adopted.versionId)
   return {...step,resultVersionId:adopted.versionId,sourceSha256:adopted.sha256,path:adopted.path,derived:true};

@@ -302,3 +302,17 @@ test('HTTP导出入口校验凭据，迟到预览不覆盖新编辑，交付文�
  assert.equal(finished.status,409);assert.match((await finished.json()).error,/工程已变化/);
  assert.equal(service.current(p.id).pages[0].instances[1].content,'新编辑');
 });
+
+test('采用分层稿优先按冻结清单的英文名导出，重复尺寸共用，无法核实的图层保留版本标识',async()=>{
+ const {capturePageExport}=await import('../../src/editor/page-export.js');
+ const page={id:'page',instances:[],imageVersionCanvas:{adoptions:[{kind:'layered',nodeId:'node',versionId:'saved'}]}};
+ const project={id:'project',pages:[page],versions:[],components:[]};
+ const rows=[{id:'C01',englishName:'mountain-sky'},{id:'C02',englishName:'item-icon'}];
+ const layers=['one','one','two','three'].map((versionId,i)=>({type:'image',versionId,
+  restorationMember:i<3?{id:'C01',key:'mountain-sky'}:{id:'C02',key:'unverified'}}));
+ const frozen={layout:{layers},assets:layers.map(l=>({versionId:l.versionId})),restoration:{list:{rows}}};
+ const png=await readFile(new URL('../fixtures/panel.png',import.meta.url));
+ const api={layeredImageVersions:{layers:async()=>frozen,asset:async()=>png}};
+ const {snapshot}=await capturePageExport(api,project.id,project,page);
+ assert.deepEqual(snapshot.layout.layers.map(l=>l.asset),['assets/mountain-sky.png','assets/mountain-sky.png','assets/mountain-sky-2.png','assets/three.png']);
+});

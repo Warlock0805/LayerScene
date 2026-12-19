@@ -907,7 +907,9 @@
    <div id="creative-plan">
     <h3>本次范围</h3><p id="creative-estimate"></p>
     <details id="creative-settings"><summary>高级设置</summary>
-     <label>每页组件生图上限 <input id="creative-limit" type="number" min="1" max="1200" value="6"></label>
+     <label id="creative-attempts-label">换风格每页上限（含首轮和自动返修） <input id="creative-attempts" type="number" min="1" max="5" value="5"></label>
+     <label id="creative-ceiling-label">整批共享上限（次） <input id="creative-ceiling" type="number" min="1" placeholder="默认按每页上限合计"></label>
+     <label id="creative-components-label">每页组件生图上限 <input id="creative-limit" type="number" min="1" max="1200" value="6"></label>
     </details>
     <div id="creative-policy"></div>
     <p id="creative-warnings"></p>
@@ -916,6 +918,8 @@
    </div>
    <div id="creative-task" hidden>
     <h3 id="creative-current"></h3><p id="creative-stats"></p>
+    <div class="creative-actions"><button id="creative-central" class="primary" hidden>集中审核</button><button id="creative-collect" hidden>统一返修</button></div>
+    <p id="creative-review-summary" hidden></p>
     <div id="creative-saved-requirements"></div>
     <div id="creative-ownership"></div>
     <div id="creative-audit">
@@ -990,6 +994,7 @@
 <dialog id="creative-compare" class="creative-dialog" aria-labelledby="creative-compare-title">
  <div class="creative-header"><h2 id="creative-compare-title">审核对照</h2>
   <label>同步缩放 <input type="range" id="creative-zoom" min="100" max="400" step="25" value="100"><output id="creative-scale"></output></label>
+  <button id="creative-prior-page" hidden>上一页</button><button id="creative-next-page" hidden>下一页</button>
   <button id="creative-return">关闭</button></div>
  <section>
   <div class="creative-actions">
@@ -1000,13 +1005,14 @@
   </div>
   <div id="creative-images"></div>
   <div id="creative-overlay" hidden><canvas id="creative-pixels"></canvas></div>
-  <p>逐区核对人物身份与造型、背景、资源栏、按钮和底座边框、文字效果、遮罩下的状态、越界修改及题材残留。高亮仅表示像素差异，仍需目视判断。</p>
-  <p id="creative-diagnosis"></p>
-  <label><input type="checkbox" id="creative-verified"> 已核对角色、场景、道具符合目标题材，功能与状态正确，共享区域与底图一致</label>
+  <p id="creative-review-help">逐区核对人物身份与造型、背景、资源栏、按钮和底座边框、文字效果、遮罩下的状态、越界修改及题材残留。高亮仅表示像素差异，仍需目视判断。</p>
+  <details id="creative-proof"><summary id="creative-review-result">审核依据</summary><p id="creative-diagnosis"></p></details>
+  <label><input type="checkbox" id="creative-verified"><span id="creative-verify-caption">已核对角色、场景、道具符合目标题材，功能与状态正确，共享区域与底图一致</span></label>
+  <div id="creative-impact"></div>
   <label>审核意见<textarea rows="2" maxlength="1500" id="creative-note"></textarea></label>
   <div class="creative-actions"><label>缺陷 <select id="creative-defect"></select></label>
    <button id="creative-pass">人工通过</button><button id="creative-repair">需要返修</button><button id="creative-hold">暂不处理</button></div>
-  <p>人工标记独立保存。底图继承仍需通过画幅和工作流审核。返修需要另行选择范围并确认预算。</p>
+  <p id="creative-review-info">人工标记独立保存。底图继承仍需通过画幅和工作流审核。返修需要另行选择范围并确认预算。</p>
   <details id="creative-family-actions">
    <summary>整组返工</summary>
    <p id="creative-family-names"></p>

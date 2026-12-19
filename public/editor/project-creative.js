@@ -118,7 +118,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  const states={waiting:'等待处理',running:'正在处理',failed:'失败',completed:'已完成'};
  const message=batch('message');
  const size=ref=>ref?.width?ref.width+' × '+ref.height:'未知';
- const stage=()=>batch('stage').value,limit=()=>Number(batch('limit').value);
+ const stage=()=>batch('stage').value,limit=()=>Number(batch(stage()==='restyle'?'attempts':'limit').value);
  let plan,task,selected=new Set(),explicit=new Set(),operationId,timer;
  const stateLabel=state=>task?.paused&&state==='running'?'已领取':states[state];
  options(batch('stage'),Object.entries(creativeStages));
@@ -147,7 +147,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   };
   container.replaceChildren();
   field('layout','布局',{reflow:'修改布局',in_place:'同画幅保留布局'},'reflow');
-  field('firstReview','同族首图',{manual:'用户确认后继续',auto:'自动审核后继续'},'manual');
+  field('firstReview','换风格审核',{batch:'连续生成、集中审核、统一返修',manual:'用户确认首图后继续',auto:'自动审核后继续'},'batch');
   field('language','文字',{'zh-CN':'简体中文',original:'保留原文'},'zh-CN');
   field('glossary','词表（每行原文=译文）',null,'Loading...=加载中…\nVIP=贵宾\nLv.=等级\nEXP=经验');
   field('art','重设计要求',null,'按目标游戏题材重设计角色、场景、道具、图标、文字、按钮、面板和特效。保留业务职责、功能和状态，替换原 IP 造型与标志。');
@@ -255,25 +255,47 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   ...Object.entries(defects).map(([id,text])=>[id,'缺陷 · '+text])]);
  batch('filter').onchange=rows;
  options(batch('defect'),Object.entries(defects));
- function inspect(p){
+ const reviewable=()=>task.items.filter(p=>p.candidate&&!p.transfer&&!p.rework);
+ const continuous=()=>task?.stage==='restyle'&&task.rules?.firstReview==='batch'&&task.workflows.design?.version==='project-restyle-v6';
+ let affected=[];
+ function inspect(p,group=false){
   comparing={pageId:p.pageId,candidateId:p.candidate.id,batchId:task.batchId,hash:task.hash};
   const c=p.candidate;
-  batch('compare-title').textContent=p.name+' · 设计 '+size(p.design);
+  const sequence=reviewable(),at=sequence.indexOf(p),popup=continuous()&&p.popup;
+  comparing.group=group;
+  batch('compare-title').textContent=(group?'集中审核 '+(at+1)+' / '+sequence.length+' · ':'')+p.name+' · 设计 '+size(p.design);
+  for(const [button,dir] of [['prior-page',-1],['next-page',1]]){
+   const b=batch(button);b.hidden=!group;b.disabled=!sequence[at+dir];
+   b.onclick=()=>{if(!busy&&sequence[at+dir])inspect(sequence[at+dir],true);};
+  }
+  batch('review-help').textContent=popup?'弹窗只核对前景主体、文字数字、道具、按钮和可读性。遮罩下背景差异可接受。':'逐区核对人物、状态、文字、共享区域与题材。像素变化只作提示。';
+  batch('verify-caption').textContent=popup?'已核对弹窗主体及交互，接受背景差异':'已核对题材、功能、状态和共用区域';
+  batch('pass').textContent=popup?'主体通过，忽略背景差异':'人工通过';
+  batch('review-info').textContent=continuous()?'仅保存审核意见。请在统一返修中确认范围和预算。':'工作流与底图审核通过后可确认。';
+  const impact=batch('impact');impact.replaceChildren();affected=[];
+  if(p.consumers?.length){
+   impact.append(node('p','沿用此版底图 · 只勾选主体确实受影响的页面，随本页一起返修。'));
+   for(const ref of p.consumers){
+    if(ref.popup){impact.append(node('small',ref.name+' · 弹窗背景免联动　'));continue;}
+    const label=node('label'),check=node('input');check.type='checkbox';check.checked=!!p.review?.affected?.some(i=>i.candidateId===ref.candidateId);
+    label.append(check,node('span',ref.name+(ref.changed?' · 仍使用旧版，核实后可单独返修':'')));impact.append(label);affected.push({check,ref});
+   }
+  }
   batch('feedback').textContent='';
   const peers=task.items.filter(i=>i.candidate&&i.pageId!==p.pageId&&p.relatedIds?.includes(i.pageId));
   const anchor=task.anchors?.[p.link?.baseId];
   if(anchor)peers.unshift({...anchor,candidate:{...anchor,skillStatus:'accepted'}});
-  const primary=peers.find(i=>p.link?.baseId===i.pageId)??peers.find(i=>i.candidate.skillStatus==='accepted')??peers[0];
+  const primary=p.popupSource?undefined:peers.find(i=>p.link?.baseId===i.pageId)??peers.find(i=>i.candidate.skillStatus==='accepted')??peers[0];
   const peer=batch('peer');
   options(peer,peers.map(i=>[i.pageId,i.name+' · '+(p.link?.baseId===i.pageId?'绑定底图':'仅对照')]),primary?.pageId);
-  batch('peer-field').hidden=!peers.length;
+  batch('peer-field').hidden=!primary;
   batch('verified').checked=batch('rework-confirm').checked=false;
   batch('family-actions').open=false;
   batch('family-actions').hidden=!!p.rework||!!task.differences||!p.relatedIds?.length||p.phase!=='restyle';
   batch('family-names').textContent=task.items.filter(i=>p.relatedIds?.includes(i.pageId)).map(i=>i.name).join('、');
   batch('rework').disabled=!!p.transfer||!!task.cancelled;
   for(const action of ['pass','repair','hold'])batch(action).disabled=!!p.rework;
-  const cannotApprove=!!p.transfer||!!task.cancelled||!!p.rework||!!p.dependency||!!c.frame||c.skillStatus!=='accepted'||!!p.link&&!primary;
+  const cannotApprove=!!p.transfer||!!task.cancelled||!!p.rework||!!p.dependency||!!c.frame||c.skillStatus!=='accepted'&&!(popup&&p.assessment&&c.skillStatus==='needs_repair')||!!p.link&&!p.popupSource&&!primary;
   batch('pass').disabled=batch('verified').disabled=true;
   const panes=[],images=[];
   batch('images').replaceChildren();
@@ -322,7 +344,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    if(comparing!==selection)return;
    const complete=images.every(img=>img.complete&&img.naturalWidth>0);
    batch('verified').disabled=!complete;
-   batch('pass').disabled=!complete||cannotApprove||!!p.link&&p.link.baseId!==peer.value;
+   batch('pass').disabled=!complete||cannotApprove||!!p.link&&!p.popupSource&&p.link.baseId!==peer.value;
   }
   for(const image of images)image.onload=()=>{updateApproval();overlay();};
   updateApproval();
@@ -344,6 +366,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const zoom=batch('zoom');zoom.value='100';
   zoom.oninput=()=>{batch('scale').textContent=zoom.value+'%';for(const img of [...images,canvas])img.style.width=img.style.height=zoom.value+'%';};
   zoom.oninput();
+  batch('proof').open=false;
+  batch('review-result').textContent=[c.frame||'画幅通过',p.review?.foregroundOnly?'主体已确认':c.skillStatus==='accepted'?'工作流已通过':'工作流待核对',p.base?.temporary&&'使用临时底图',p.assessment?.decision==='repair'&&p.assessment.note?.slice(0,60),'查看审核依据'].filter(Boolean).join(' · ');
   batch('diagnosis').textContent=[c.frame||'画幅校验通过',c.skillStatus==='accepted'?'工作流已通过':'工作流未通过',p.adopted?'已采用整图':'未采用',
    p.dependency,p.theme&&'主题 · '+[p.theme.role,p.theme.scene,p.theme.props].join(' / '),p.theme?.retire.length&&'排除 · '+p.theme.retire.join('、'),p.preserve&&'保护区域 · '+p.preserve,p.delta&&'变化 · '+p.delta,p.assessment?.themeReview,p.assessment?.continuity,
    ...(task.supplements??[]).filter(g=>g.pageIds.includes(p.pageId)).map(g=>'补充制作要求 · '+g.text),
@@ -352,14 +376,23 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    p.assessment?.note||c.reason||p.reason,p.review?.note,p.dependents.length?'关联页 '+p.dependents.join('、'):''].filter(Boolean).join(' · ');
   batch('note').value=p.review?.note??'';
   batch('defect').value=p.defect??'other';
-  batch('compare').showModal();
+  if(!batch('compare').open)batch('compare').showModal();
+  batch('compare').scrollTop=0;
  }
+ batch('central').onclick=()=>{const pages=reviewable(),start=pages.find(i=>!i.review)??pages[0];if(start)inspect(start,true);};
+ batch('collect').onclick=()=>openQuick('latest',getPage().id,task.batchId,'',true);
  batch('return').onclick=()=>batch('compare').close();
  for(const decision of ['pass','repair','hold'])connect(batch(decision),batch('feedback'),async()=>{
+  const popup=continuous()&&task.items.find(i=>i.pageId===comparing.pageId)?.popup;
+  if(!batch('note').value.trim()&&decision==='pass')batch('note').value=popup?'弹窗主体已核对，接受背景差异':'已逐项核对通过';
   if(!batch('note').value.trim())throw Error('请填写本次审核意见。');
   if(decision==='pass'&&!batch('verified').checked)throw Error('请先核对题材、功能状态和共享区域。');
-  await request('control',{action:'review',...comparing,decision,verified:batch('verified').checked,note:batch('note').value,defect:decision==='repair'?batch('defect').value:undefined});
-  await read(comparing.batchId);batch('compare').close();message.textContent='已保存审核意见。';
+  await request('control',{action:'review',...comparing,decision,foregroundOnly:!!popup&&decision==='pass',affected:affected.filter(x=>x.check.checked&&(decision==='repair'||decision==='pass'&&x.ref.changed)).map(x=>x.ref),verified:batch('verified').checked,note:batch('note').value,defect:decision==='repair'?batch('defect').value:undefined});
+  const previous=comparing;
+  await read(previous.batchId);message.textContent='已保存审核意见。';
+  const pages=reviewable(),at=pages.findIndex(p=>p.pageId===previous.pageId);
+  if(previous.group&&at>=0&&pages[at+1])inspect(pages[at+1],true);
+  else batch('compare').close();
  });
  batch('suggest').onclick=()=>{
   let count=0,waiting=0;
@@ -439,7 +472,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   tree.replaceChildren();branch.replaceChildren();
   revisionRange=[...ids];batch('authorize-scope').checked=false;
   batch('revision-size').textContent='原批次要求 v'+preview.requirement+' · '+preview.workflows.design.version+' · 历史已用 '+preview.used+
-   ' 次 · 重新制作 '+ids.size+' 页 · 新增上限 '+ids.size+' 次 · '+(preview.rules.firstReview==='manual'?'用户先确认首图':'首图自动审核')+'。只冻结和复制，不会生图。';
+   ' 次 · 重新制作 '+ids.size+' 页 · 新增上限 '+ids.size+' 次 · '+(preview.rules.firstReview==='manual'?'用户先确认首图':preview.rules.firstReview==='batch'?'连续生成、集中审核':'首图自动审核')+'。只冻结和复制，不会生图。';
   const visited=new Set();
   function add(p,depth){
    const key=p.pageId;
@@ -553,7 +586,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }else{
    const link=node('a','查看结果');link.href='/?'+new URLSearchParams({projectId:task.projectId,pageId:p.pageId,view:'versions',...(p.resultVersionId?{nodeId:p.resultVersionId}:{})});
    link.target='_blank';link.rel='noopener';line.append(link);
-   state.textContent=[labels[p.displayState]??stateLabel(p.state),creativeStages[p.phase],p.used+'/'+p.limit+' 次',p.previousUsed&&'历史已用 '+p.previousUsed+' 次',p.repair&&'返修 · '+p.repair.category,p.exhausted&&'额度已用完',p.adopted&&'已采用整图'].filter(Boolean).join(' · ');
+   state.textContent=[labels[p.displayState]??stateLabel(p.state),creativeStages[p.phase],(continuous()?p.used+p.previousUsed:p.used)+'/'+p.limit+' 次',!continuous()&&p.previousUsed&&'历史已用 '+p.previousUsed+' 次',p.repair&&'返修 · '+p.repair.category,p.exhausted&&'额度已用完',p.adopted&&'已采用整图'].filter(Boolean).join(' · ');
    if(p.phase==='restyle'&&task.differences&&!task.cancelled&&!p.transfer&&!p.rework){
     const redo=node('button','重新制作');redo.onclick=()=>openQuick('redo',p.pageId,task.batchId);info.append(redo);
    }
@@ -613,7 +646,10 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  function estimate(){
   operationId=crypto.randomUUID();
   const rows=plan.pages.filter(p=>selected.has(p.pageId));
-  const budget=rows.reduce((total,p)=>total+creativeBudget(p,stage(),limit()),0);
+  const max=rows.reduce((total,p)=>total+creativeBudget(p,stage(),limit()),0);
+  const budget=stage()==='restyle'&&batch('ceiling').value?Number(batch('ceiling').value):max;
+  const invalid=stage()==='restyle'&&(!Number.isInteger(budget)||budget<1||budget>max);
+  batch('ceiling-label').hidden=stage()!=='restyle';batch('ceiling').max=String(Math.max(1,max));
   const reasons=new Map();
   for(const p of plan.pages){
    const reason=creativeSkip(p,stage()),checked=selected.has(p.pageId);
@@ -628,13 +664,15 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   for(const p of unclassified)batch('state-'+p.pageId).textContent='请核对底图或说明独立依据';
   const missing=restyling()?rows.filter(i=>links[i.pageId]&&!selected.has(links[i.pageId].baseId)):[];
   for(const page of missing)batch('state-'+page.pageId).textContent='需选择底图或改为独立页';
-  batch('settings').hidden=!['produce','full'].includes(stage());
+  batch('settings').hidden=!['restyle','produce','full'].includes(stage());
+  batch('attempts-label').hidden=stage()!=='restyle';batch('components-label').hidden=stage()==='restyle';
   batch('totals').textContent='全部 '+plan.pages.length+'　预计处理 '+rows.length+'　跳过 '+(plan.pages.length-rows.length);
-  batch('estimate').textContent=rows.length+' 个界面 · 新增生图上限 '+budget+' 次';
+  batch('estimate').textContent=rows.length+' 个界面 · 新增生图上限 '+(rows.length?budget:0)+' 次'+(stage()==='restyle'?' · 每页最多 '+limit()+' 次，含首轮和返修。确认范围不消耗额度。':'');
   batch('warnings').textContent=[...reasons].map(([why,n])=>why+' '+n).join(' · ')+(rows.some(p=>creativeSkip(p,stage()))?'　请确认重做范围。':'');
   if(missing.length)batch('warnings').textContent+='　'+missing.length+' 页缺少底图，请核对依赖。';
   if(unclassified.length)batch('warnings').textContent+='　'+unclassified.length+' 页需核对同族分类。';
-  batch('copy').disabled=!!unclassified.length||!!missing.length||!rows.length||!Number.isInteger(limit())||limit()<1||limit()>1200;
+  if(invalid&&rows.length)batch('warnings').textContent+='　整批预算请填写 1 到 '+max+' 次。';
+  batch('copy').disabled=invalid||!!unclassified.length||!!missing.length||!rows.length||!Number.isInteger(limit())||limit()<1||limit()>(stage()==='restyle'?5:1200);
  }
  function selectRange(){
   if(!plan||task)return;
@@ -678,6 +716,11 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('current').textContent=(task.paused?'已暂停 · ':task.retryOnly?'仅重试失败 · ':'')+creativeStages[task.stage]+' · '+short(task.batchId);
   const running=task.items.filter(p=>p.state==='running'&&!p.rework&&!p.reclaim&&!p.waitingReview).map(p=>p.name+' · '+creativeStages[p.phase]);
   batch('stats').textContent='已消耗 '+task.used+' 次 · 剩余预算 '+task.remaining+' 次 · 已有候选 '+task.items.filter(p=>p.candidate||p.repair?.candidateId).length+' 页'+(task.budgetNotice?' · '+task.budgetNotice:'')+(running.length?'　'+stateLabel('running')+' '+running.join('、'):'');
+  const candidates=reviewable(),pending=candidates.filter(p=>!p.review),repairs=candidates.filter(p=>(p.review??p.assessment)?.decision==='repair');
+  batch('central').hidden=!restyling()||!candidates.length;
+  batch('collect').hidden=!continuous()||!repairs.length&&!candidates.some(p=>p.review?.affected?.length)||!!task.cancelled;
+  batch('review-summary').hidden=!continuous();
+  batch('review-summary').textContent='连续生成 · 待人工审核 '+pending.length+' 页 · 待返修 '+repairs.length+' 页。先完成首轮，保留历史版本。';
   const counts=new Map();
   for(const p of task.items)counts.set(p.displayState,(counts.get(p.displayState)??0)+1);
   batch('totals').textContent='共 '+task.total+' 页　'+[...counts].map(([k,n])=>(labels[k]??stateLabel(k))+' '+n).join('　')+'　跳过 '+task.skipped;
@@ -686,17 +729,17 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   executionPanel(task);showDifferences(task);
   batch('audit').hidden=!restyling();
   batch('amendments').hidden=!!task.revisionOf||!!task.children?.some(c=>!c.cancelled);
-  batch('remake').hidden=!task.items.some(p=>!p.transfer&&p.review?.decision==='repair');
+  batch('remake').hidden=continuous()||!task.items.some(p=>!p.transfer&&p.review?.decision==='repair');
   batch('recopy').disabled=!!task.cancelled;
   batch('stop').textContent=task.stopReason||(!task.workflows.design&&restyling()?'历史批次 · 继续前请核对最新要求与底图关系。':'');
   batch('amend-title').textContent='追加要求 · 当前 v'+task.ruleVersion;
   batch('revisions').replaceChildren(...(task.amendments??[]).map(a=>node('p','v'+a.version+' · '+new Date(a.at).toLocaleString()+' · '+a.rules.art)));
   updateRules=ruleForm(batch('update'),task.rules);
   rows();
-  batch('pause').disabled=task.paused||!count('running')&&!count('waiting');
+  batch('pause').disabled=task.paused||!count('running')&&!count('waiting')&&!task.automaticRepair;
   batch('resume').textContent=task.continuity?'按分级策略继续':'继续未完成任务';
   batch('resume').disabled=!!task.cancelled||!task.paused&&!task.retryOnly||task.items.some(p=>p.unknown);
-  batch('retry').disabled=!!task.cancelled||!task.items.some(i=>i.state==='failed'&&!i.exhausted);
+  batch('retry').disabled=!!task.cancelled||!task.items.some(i=>i.state==='failed'&&!(i.phase==='restyle'&&i.used));
   for(const id of ['pause','resume','retry'])batch(id).hidden=batch(id).disabled;
  }
  async function read(id){
@@ -716,7 +759,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(recent)await read(recent);else selectRange();
  }
  batch('range').onchange=batch('stage').onchange=selectRange;
- batch('limit').oninput=()=>{if(plan&&!task)estimate();};
+ batch('ceiling').oninput=batch('attempts').oninput=batch('limit').oninput=()=>{if(plan&&!task)estimate();};
  batch('history').onchange=async()=>{
   message.textContent='';
   try{if(batch('history').value)await read(batch('history').value);else await fresh();}
@@ -734,7 +777,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  connect(batch('copy'),message,async()=>{
   checkSaved();
   const dependencies=Object.fromEntries(Object.entries(links).filter(([id])=>selected.has(id)));
-  const frozen=await request('freeze',{operationId,links:dependencies,independent,rules:planRules(),scopeDigest:plan.scopeDigest,stage:stage(),limit:limit(),pageIds:[...selected],explicitIds:[...explicit]});
+  const frozen=await request('freeze',{operationId,links:dependencies,independent,rules:planRules(),scopeDigest:plan.scopeDigest,stage:stage(),limit:limit(),batchLimit:stage()==='restyle'&&batch('ceiling').value?Number(batch('ceiling').value):undefined,pageIds:[...selected],explicitIds:[...explicit]});
   plan.batches.unshift({...frozen,items:undefined,total:frozen.items.length});
   history(frozen.batchId);show(frozen);await copy();
  });
@@ -787,9 +830,12 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const card=node('div');card.className='quick-card';
   const list=batch('breakdown-list'),target=d.targets;
   const summary=target.length<=6?target.map(x=>x.name).join('、'):target.slice(0,4).map(x=>x.name).join('、')+' 等';
-  card.append(node('strong',d.name+' · '+d.stage),node('p',[d.style,d.size,d.skill,d.manual?'用户先确认首图':'沿用工作流审核'].filter(Boolean).join(' · ')));
-  if(d.reuse&&d.request.intent==='latest')card.append(node('h3',(d.upgrade&&d.changed.length?'原地升级批次 ':'沿用批次 ')+short(d.batchId)+' · '+target.length+' 页 · 剩余 '+d.remaining+' 次'));
+  card.append(node('strong',d.name+' · '+d.stage),node('p',[d.style,d.size,d.skill,d.batchMode?'连续生成':d.manual?'用户先确认首图':'沿用工作流审核'].filter(Boolean).join(' · ')));
+  if(d.collect)card.append(node('h3','统一返修 '+target.length+' 页 · 剩余 '+d.remaining+' 次'),node('p','保留未选页，按底图顺序返修明确受影响的页面。'));
+  else if(d.reuse&&d.request.intent==='latest')card.append(node('h3',(d.upgrade&&d.changed.length?'原地升级批次 ':'沿用批次 ')+short(d.batchId)+' · '+target.length+' 页 · 剩余 '+d.remaining+' 次'));
   else card.append(node('h3',(d.reuse?'原任务接续':rangesQuick[d.range]??'整批更新')+' '+target.length+' 页 · 新增上限 '+d.budget+' 次'));
+  if(d.batchMode)card.append(node('p','连续生成、集中审核、统一返修。优先首轮，弹窗只核对主体，局部待修不阻断全批。'));
+  if(d.batchMode&&!d.collect&&target.length>d.remaining)card.append(node('p','首轮预计至少还需 '+(target.length-d.remaining)+' 次。先用原余额，用完后再确认追加。'));
   if(summary)card.append(node('p',summary));
   if(d.reasons.length)card.append(node('p','建议核对 · '+d.reasons.join('、')));
   if(d.expanded)card.append(node('p','缺少已验收底图，建议从同族首图开始。'));
@@ -823,7 +869,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    saved.append(node('summary','沿用已保存的补充制作要求 · '+d.supplements.length+' 条'),body);
    showSupplements(body,d.supplements,target);matches.replaceChildren(saved);
   }else showSupplements(matches,d.supplements,target);
-  if(d.continuity){
+  if(d.continuity&&!d.batchMode){
    const {idle,frames,bases,waiting}=d.continuity;
    if(waiting)brief.append(node('p','另有 '+waiting+' 页等待前序，底图通过后仍在本批次内自动接续。'));
    brief.append(node('p','分级接续 · 局部待修和缺底图分支单独等待，其他页继续。严重重复异常或结果未知时整批暂停。'));
@@ -887,13 +933,13 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   };
   if(delay)quickTimer=setTimeout(run,delay);else return run();
  }
- function openQuick(intent,id=getPage().id,batchId,note=''){
+ function openQuick(intent,id=getPage().id,batchId,note='',collect=false){
   if(sending)return;
-  quickContext={intent,pageId:id,batchId,projectId:getProject().id};
+  quickContext={intent,pageId:id,batchId,collect,projectId:getProject().id};
   receipt=null;chatChoice.hidden=true;transferChat.checked=false;
-  batch('quick-title').textContent=intents[intent]+(intent==='redo'?' · '+(getProject().pages.find(p=>p.id===id)?.name??'当前页'):'');
+  batch('quick-title').textContent=collect?'统一返修':intents[intent]+(intent==='redo'?' · '+(getProject().pages.find(p=>p.id===id)?.name??'当前页'):'');
   batch('quick-range').value='auto';batch('adjust-range').hidden=batch('adjust').hidden=intent!=='redo';
-  batch('question').hidden=intent==='continue';
+  batch('question').hidden=collect||intent==='continue';
   batch('hint').hidden=intent!=='latest';
   batch('question-label').textContent=intent==='latest'?'补充制作要求（选填）':'想改哪里？';
   problem.placeholder=intent==='latest'?'例如：猜拳系列的人物还是诸葛亮，共用区域不一致。请按传奇题材重新设计角色。':'例如：角色还保留原来的造型，几个界面的共用按钮不一致。';

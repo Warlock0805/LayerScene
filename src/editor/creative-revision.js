@@ -156,7 +156,7 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
      bad('与历史底图关系不同，请确认改为独立页的依据。');
    }
    if(input.pageIds&&(ids.size!==input.pageIds.length||[...ids].some(key=>!input.pageIds.includes(key))))bad('预计范围与所选页面不符。');
-   const items=rows.filter(i=>ids.has(i.pageId)).map(i=>({...i,limit:1,analysisBatchId:randomUUID()}));
+   const items=rows.filter(i=>ids.has(i.pageId)).map(i=>({...i,limit:data.rules.firstReview==='batch'?5:1,analysisBatchId:randomUUID()}));
    const links=Object.fromEntries(Object.entries(graph).filter(([key])=>ids.has(key)));
    const history=await index(id);
    for(const b of history){
@@ -209,20 +209,24 @@ const json=async path=>JSON.parse(await readFile(path,'utf8'));
 export async function seedSource(anchor,sourceDir,bad){
  const job=await json(join(anchor.folder,'ui-style-job.json'));
  const item=job.items.find(i=>i.stem===anchor.oldStem);
- if(item?.status!=='accepted'||item.output?.sha256!==(anchor.originalSha256??anchor.sourceSha256)||!item.components)bad('原底图与组件核验记录不完整。');
- const bytes=await readFile(item.source.path),parts=await readFile(item.components.path);
- if(digest(bytes)!==item.source.sha256||digest(parts)!==item.components.sha256)bad('原底图素材记录有变化。');
+ if(anchor.temporary){
+  const call=job.calls.find(c=>c.id===anchor.callId&&c.item_id===anchor.oldStem);
+  const sha=anchor.correction?.original.sha256??anchor.sourceSha256;
+  if(!item||call?.status!=='needs_repair'||call.result?.sha256!==sha||digest(await readFile(call.result.path))!==sha)bad('临时参考与原回执不符。');
+ }else if(item?.status!=='accepted'||item.output?.sha256!==(anchor.originalSha256??anchor.sourceSha256)||!item.components)bad('原底图与组件核验记录不完整。');
+ const bytes=await readFile(item.source.path),parts=anchor.temporary?null:await readFile(item.components.path);
+ if(digest(bytes)!==item.source.sha256||parts&&digest(parts)!==item.components.sha256)bad('原底图素材记录有变化。');
  const path=join(sourceDir,'screen.png');
  await writeFile(path,bytes,{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e;});
  if(digest(await readFile(path))!==item.source.sha256)bad('返工底图原图有变化。');
- return JSON.parse(parts).components;
+ return parts?JSON.parse(parts).components:[{id:'reference',role:'background',name:'临时整屏参考'}];
 }
 export async function seedAccepted(anchor,parts,path,invoke,bad){
  const member=async()=> (await json(path)).items.find(i=>i.stem==='screen');
  let item=await member();
  if(item.status==='pending'){
-  await invoke('copy-final',path,'--stem','screen','--source',anchor.path,'--authorization','已确认返工范围，复用验收原件 '+anchor.resultVersionId,
-   '--review-note','同工程、同风格与同设计尺寸，继承已通过的原始完整底图');
+  await invoke('copy-final',path,'--stem','screen','--source',anchor.path,'--authorization',(anchor.temporary?'连续生成，仅复制参考图，不晋级原件 ':'已确认返工范围，复用验收原件 ')+anchor.resultVersionId,
+   '--review-note',anchor.temporary?'仅核实参考副本字节，原候选仍待修':'同工程、同风格与同设计尺寸，继承已通过的原始完整底图');
   item=await member();
  }
  if(item.status==='components_pending'){

@@ -8,7 +8,8 @@ import {currentImageAdoption} from './page-state.js';
 export const defaults={layout:'reflow',language:'zh-CN',glossary:'Loading...=加载中…\nVIP=贵宾\nLv.=等级\nEXP=经验',
  art:'按目标游戏题材重设计角色、场景、道具、图标、文字、按钮、面板和特效。保留业务职责、功能和状态，替换原 IP 造型与标志。',qualityLimit:3,repeatLimit:2};
 export const legacyBinding={version:'project-restyle-v1',sha256:'8c91514100d65e271b06f3e21355de809541f3fc48f2711e93ad566ae4859949'};
-export const designBinding={version:'project-restyle-v5',sha256:'f88c497638081427b5b2807deefa2327022c7fd09d865dde01cba43ec63dbbef'};
+export const designBinding={version:'project-restyle-v6',sha256:'d470435cc6e350694ea74756f956b0096f8981b6c975b8bc979cda63fbbfedb7'};
+const fifthBinding={version:'project-restyle-v5',sha256:'f88c497638081427b5b2807deefa2327022c7fd09d865dde01cba43ec63dbbef'};
 const fourthBinding={version:'project-restyle-v4',sha256:'c48b7441bc8bd8f34c392aa188071cea5e7c3392cba6f4f6df76f6e32ea2de66'};
 const thirdBinding={version:'project-restyle-v3',sha256:'7fca8d0a79230b9d728cd44a8f01bfa650c8821219484480a1f783df19ac17dd'};
 const secondBinding={version:'project-restyle-v2',sha256:'ab405c32565900678ff83528e5b7966b69e2820c26fc195fc57491cc173ef868'};
@@ -39,7 +40,7 @@ export function themeDesign(service,input,step,edge,rules,baseTheme){
   edge?'本次实际变化：'+delta+'。保持不变：'+preserve:''].filter(Boolean).join('\n');
 }
 export async function designGuide(service,binding=legacyBinding){
- const known=binding.version===legacyBinding.version?legacyBinding:binding.version===secondBinding.version?secondBinding:binding.version===thirdBinding.version?thirdBinding:binding.version===fourthBinding.version?fourthBinding:designBinding;
+ const known=binding.version===legacyBinding.version?legacyBinding:binding.version===secondBinding.version?secondBinding:binding.version===thirdBinding.version?thirdBinding:binding.version===fourthBinding.version?fourthBinding:binding.version===fifthBinding.version?fifthBinding:designBinding;
  const path=fileURLToPath(new URL('../../resources/style-workflow/'+known.version+'/SKILL.md',import.meta.url));
  if(binding.version!==known.version||binding.sha256!==known.sha256||
     digest((await readFile(path,'utf8')).replaceAll('\r\n','\n'))!==binding.sha256)
@@ -56,7 +57,7 @@ export function directionSuggestion(style,profile){
 }
 export function projectRules(service,project){
  const settings=project.projectStyles??{};
- const rules=rulesFor(service,{firstReview:'manual',direction:directionSuggestion(settings.default,settings.profile),...settings.production});
+ const rules=rulesFor(service,{firstReview:'batch',direction:directionSuggestion(settings.default,settings.profile),...settings.production});
  rules.art=currentArt(rules.art);
  return rules;
 }
@@ -68,7 +69,7 @@ export function rulesFor(service,input={}){
    glossary.split(/\r?\n/).some(line=>line.trim()&&!/^[^=\n]+=[^=\n]+$/.test(line.trim())))
   throw service.editError('请核对制作规则，阈值为 1 到 20，词表每行填写原文=译文。',400);
  const {direction,firstReview='auto'}=input;
- if(!['manual','auto'].includes(firstReview)||direction&&Object.keys(directionSuggestion()).some(k=>typeof direction[k]!=='string'||direction[k].length>600))
+ if(!['manual','auto','batch'].includes(firstReview)||direction&&Object.keys(directionSuggestion()).some(k=>typeof direction[k]!=='string'||direction[k].length>600))
   throw service.editError('请核对首图审核方式及题材各项内容，每项最多 600 字。',400);
  return {layout,language,glossary,art,qualityLimit,repeatLimit,firstReview,...(direction?{direction}: {})};
 }

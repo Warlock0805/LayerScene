@@ -78,7 +78,16 @@ export const designOf=r=>upgradeOf(r)?.design??r.scope.workflows.design;
 export const budgetOf=r=>upgradeOf(r)?.budget??r.scope.budget;
 export const priorUsed=(r,id)=>r.amendments?.reduce((n,a)=>n+(a.upgrade?.repairs?.[id]?.used??0),0)??0;
 export const remainingOf=r=>Math.max(0,budgetOf(r)-Object.entries(r.progress).reduce((n,[id,s])=>n+s.used+priorUsed(r,id),0));
-export const graded=r=>designOf(r)?.version==='project-restyle-v5'||!!r.continuation;
+export const continuous=r=>r.scope.stage==='restyle'&&designOf(r)?.version==='project-restyle-v6'&&latest(r).rules.firstReview==='batch';
+export const graded=r=>['project-restyle-v5','project-restyle-v6'].includes(designOf(r)?.version)||!!r.continuation;
+export const pageLimit=(r,id)=>upgradeOf(r)?.pageLimit??r.scope.items.find(i=>i.pageId===id)?.limit??1;
+export function popupPage(r,id){
+ const step=r.progress[id],edge=linkOf(r,id);
+ if(typeof step.popup==='boolean')return step.popup;
+ if(edge)return ['modal_panel','floating_reward_overlay'].includes(edge.kind);
+ const name=r.scope.items.find(i=>i.pageId===id)?.name??'';
+ return !/引导/.test(name)&&/弹窗|弹框|弹层|浮窗|浮层|遮罩|面板|叠加|下方|下层|领取|获得|奖励|设置|不足|tips|特权|提升|解锁/i.test(name+(step.deferralHistory?.at(-1)?.reason??''));
+}
 export const idleClaim=s=>s.phase==='restyle'&&s.state==='running'&&!s.used&&!s.callId&&!s.requestId&&!s.returned&&!s.unknown&&!s.candidateId&&!s.designPrepared;
 export const resumableClaim=s=>idleClaim(s)||s.phase==='restyle'&&s.state==='running'&&s.requestId&&s.designPrepared&&s.ticket&&
  !s.used&&!s.callId&&!s.returned&&!s.unknown&&!s.candidateId;
@@ -87,6 +96,14 @@ export function awaitingFirst(r,id){
  return !s.adoptedBase&&latest(r).rules?.firstReview==='manual'&&!linkOf(r,id)&&s.resultVersionId&&
   Object.values(latest(r).links??{}).some(link=>link.baseId===id)&&
   !(s.review?.decision==='pass'&&s.review.candidateId===s.resultVersionId);
+}
+// 仅在原底图已明确暂挂或失败，且没有可绑定候选时，允许弹窗用本页原图与工程风格制作。
+export function popupSource(r,id){
+ const step=r.progress[id],baseId=linkOf(r,id)?.baseId,base=r.progress[baseId];
+ if(!continuous(r)||!base||!popupPage(r,id)||step.base||base.unknown||base.rework||r.transfers?.[baseId]||base.review?.decision==='hold'||base.baseIssue)return;
+ if(step.popupSource?.baseId===baseId)return step.popupSource;
+ if((base.deferred||base.state==='failed')&&!base.temporaryBase&&!base.resultVersionId&&!step.requestId)
+  return {baseId,reason:base.deferred?.reason??base.reason??'无可用底图'};
 }
 export function blocked(r,id){
  return dependencyStatus(r,id)?.reason;
@@ -97,12 +114,23 @@ function dependencyStatus(r,id){
  if(r.cancelled)return block('已取消返工');
  if(r.transfers?.[id])return block(r.transfers[id].accepted?'返工已验收，原任务跳过':'已转入返工批次');
  if(r.progress[id].rework)return block('此页已转入返工范围，原请求仅供查阅。');
+ // 结束的候选沿用制作时绑定的底图，返修或切换新版后按实际影响复核。
+ if(continuous(r)&&r.progress[id].base&&r.progress[id].returned&&['failed','completed'].includes(r.progress[id].state))return;
  if(r.progress[id].deferred)return block(r.progress[id].deferred.reason,'relation');
  if(r.legacyHints?.[id]&&!linkOf(r,id)&&!latest(r).independent?.[id])return block('疑似同族状态，先核对底图关系或选择同族返工。','relation');
  for(let edge=linkOf(r,id);edge;edge=linkOf(r,edge.baseId)){
   const base=r.progress[edge.baseId]??r.scope.anchors?.[edge.baseId];
   if(base?.external)continue;
   if(base.baseIssue)return block(base.baseIssue,'relation');
+  if(continuous(r)){
+   if(popupSource(r,id))break;
+   if(r.transfers?.[edge.baseId]||base.rework||base.unknown||base.deferred||base.review?.decision==='hold')return block('底图暂不可用，请核实原请求。');
+   const versionId=base.adoptedBase?.versionId??base.temporaryBase?.resultVersionId??base.resultVersionId;
+   if(!versionId||!base.temporaryBase&&(!base.sourceSha256||base.needsReview))return block('等待底图候选 · '+r.scope.items.find(i=>i.pageId===edge.baseId).name);
+   const child=r.progress[id];
+   if(child.base&&!child.used&&child.base.versionId!==versionId&&!resumableClaim(child))return block('已准备的请求绑定旧底图，请核对新版本。','relation');
+   break;
+  }
   if(base.base&&linkOf(r,edge.baseId)&&!base.adoptedBase){
    const ancestor=r.progress[linkOf(r,edge.baseId).baseId];
    if(ancestor?.adoptedBase&&ancestor.adoptedBase.versionId!==base.base.versionId)
@@ -120,17 +148,39 @@ function dependencyStatus(r,id){
 }
 export function available(r,id){
  const s=r.progress[id];
- return !r.paused&&(!upgradeOf(r)||remainingOf(r)>0)&&(s.state==='waiting'||s.reclaim&&resumableClaim(s))&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
+ return !r.paused&&(!(upgradeOf(r)||continuous(r))||remainingOf(r)>0)&&(s.state==='waiting'||s.reclaim&&resumableClaim(s))&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
+}
+// 只沿实际使用的版次向下追溯。弹窗背景和已切换底图的分支不自动联动。
+export function consumers(r,id){
+ const rows=[],seen=new Set([id]);
+ function visit(parent){
+  const s=r.progress[parent];
+  for(const {pageId:key,name} of r.scope.items){
+   if(seen.has(key)||linkOf(r,key)?.baseId!==parent)continue;
+   const child=r.progress[key];
+   if(!child.base||!child.candidateId||child.unknown||child.rework||r.transfers?.[key])continue;
+   const baseVersionId=child.base.versionId;
+   const latestVersion=s.adoptedBase?.versionId??s.candidateId;
+   const changed=baseVersionId!==latestVersion;
+   if(changed&&baseVersionId!==s.candidateId&&!Object.values(r.archivedSteps??{}).some(snapshot=>snapshot[parent]?.candidateId===baseVersionId))continue;
+   const popup=popupPage(r,key);
+   seen.add(key);
+   rows.push({pageId:key,name,candidateId:child.candidateId,baseVersionId,popup,changed});
+   if(!popup)visit(key);
+  }
+ }
+ visit(id);
+ return rows;
 }
 export function annotate(record,item){
  const s=record.progress[item.pageId],gate=dependencyStatus(record,item.pageId),dependency=gate?.reason;
  const transfer=record.transfers?.[item.pageId];
- const displayState=record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown?'unknown':gate?.code==='confirmation'?'waiting_confirmation':
+ const displayState=record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown?'unknown':s.review?.foregroundOnly&&s.review.decision==='pass'?'approved':gate?.code==='confirmation'?'waiting_confirmation':
   dependency?'waiting_base':awaitingFirst(record,item.pageId)&&!s.review?'review':s.review?.decision==='hold'?'hold':s.needsReview?'review':
   s.review?.decision==='pass'?'approved':s.review?.decision==='repair'||s.defect?'repair':s.state==='failed'&&s.phase==='restyle'&&s.used?'repair':
   s.waitingReview?'review':s.returned&&s.phase==='restyle'&&!s.resultVersionId?'candidate':s.reclaim?'waiting':s.state==='running'&&!s.used?'claimed':s.state==='completed'?'passed':s.state;
- return {...item,...s,adoptedBase:s.adoptedBase,baseIssue:s.baseIssue,recoverFrame:s.recoverFrame,transfer,displayState,dependency,dependencyCode:gate?.code,relatedIds:relatedPages(record,item.pageId),suggestedBase:record.legacyHints?.[item.pageId],link:linkOf(record,item.pageId),
-  exhausted:s.phase==='restyle'&&s.used>=1,dependents:record.scope.items.filter(i=>linkOf(record,i.pageId)?.baseId===item.pageId).map(i=>i.name)};
+ return {...item,...s,...(continuous(record)?{popup:popupPage(record,item.pageId),limit:pageLimit(record,item.pageId),usableReference:!!s.temporaryBase}:{}),adoptedBase:s.adoptedBase,baseIssue:s.baseIssue,recoverFrame:s.recoverFrame,transfer,displayState,dependency,dependencyCode:gate?.code,relatedIds:relatedPages(record,item.pageId),suggestedBase:record.legacyHints?.[item.pageId],link:linkOf(record,item.pageId),
+  exhausted:s.phase==='restyle'&&(continuous(record)?s.used+priorUsed(record,item.pageId)>=pageLimit(record,item.pageId):s.used>=1),dependents:record.scope.items.filter(i=>linkOf(record,i.pageId)?.baseId===item.pageId).map(i=>i.name)};
 }
 export function amend(service,r,input,profiles){
  if(!['restyle','full'].includes(r.scope.stage)||input.expectedVersion!==version(r))throw service.editError('要求版本已变化，请刷新后重新核对。',409);

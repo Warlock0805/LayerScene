@@ -35,9 +35,11 @@ test('可见交付入口可选同快照完整工程备份，下载后能返回�
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const png=await readFile(new URL('../fixtures/panel.png',import.meta.url)),page=await openEditorPage({origin,projectId:p.id,previewPng:png.toString('base64')}),{$}=page;t.after(()=>page.dispose());
  await page.click('#export-button');
- assert.equal($('#export-project-backup')?.checked,true,'交付默认包含可继续编辑的完整工程');
+ assert.equal($('#export-project-backup')?.checked,false,'默认只导出当前页');
+ $('#export-project-backup').checked=true;
  await page.click('#export-generate');assert.match($('#export-status').textContent,/导出已完成/);
  const link=$('#export-files').querySelectorAll('a').find(n=>n.download==='project.layerscene.json');
+ assert.match($('#export-status').textContent,/exports/);
  assert.equal(link?.textContent,'完整可编辑工程备份 · 所有界面与历史素材');
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  const response=await fetch(origin+link.href,{headers:{'X-LayerScene-Token':token}});assert.equal(response.status,200);

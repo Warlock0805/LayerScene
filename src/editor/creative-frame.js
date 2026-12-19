@@ -1,3 +1,6 @@
+import {pngSize,designComponentPng} from './png.js';
+import {digest} from './reference-planning.js';
+
 const orientation=({width,height})=>width>height?'landscape':width<height?'portrait':'square';
 const directions={landscape:'横屏',portrait:'竖屏',square:'正方形'};
 const gcd=(a,b)=>b?gcd(b,a%b):a;
@@ -27,6 +30,26 @@ export function creativePlan(design,source,prompt,preference,base){
  return {route:'first_redraw',method:'full_screen_generate',tool:'image_gen',edit_object:source.path,
   designSize:design,target,layout,scope:'完整界面按 '+label+' 高清重绘',
   base_compatibility:'原图提供功能与内容，工程设计尺寸确定画幅，参考图只提供风格。',prompt};
+}
+
+// 按最近的整数边校正。优先对齐同族原件，不用补像素绕过高清下限。
+export function correctionSize(design,image,base){
+ const {width:w,height:h}=image;
+ if(orientation(design)!==orientation(image)||w<design.width||h<design.height||Math.min(w,h)<720)return;
+ const possible=({width,height})=>Math.abs(width-w)<=2&&Math.abs(height-h)<=2&&!frameIssue(design,{width,height});
+ if(base)return possible(base)&&(w!==base.width||h!==base.height)?{width:base.width,height:base.height}:undefined;
+ if(proportional(design,image))return;
+ for(const d of [1,2])for(const k of [d,-d]){
+  for(const target of [{width:w+k,height:h},{width:w,height:h+k}])if(possible(target))return target;
+ }
+}
+
+export function correctFrame(design,bytes,base){
+ const {width,height}=pngSize(bytes),target=correctionSize(design,{width,height},base);
+ if(!target)return;
+ const normalized=designComponentPng(bytes,target.width,target.height);
+ if(frameIssue(design,pngSize(normalized)))throw Error('画幅校正后仍不合格。');
+ return {bytes:normalized,...target,correction:{original:{width,height,sha256:digest(bytes)},...target,sha256:digest(normalized)}};
 }
 
 export function frameIssue(design,image){

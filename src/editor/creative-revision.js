@@ -1,3 +1,4 @@
+import {effectiveBase} from './creative-continuation.js';
 import {makeQuick} from './creative-quick.js';
 import {digest} from './reference-planning.js';
 import {designBinding,legacyBinding,projectRules,designGuide,styleProfile,rulesFor} from './creative-policy.js';
@@ -79,11 +80,15 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
      !transferState(owner).states.find(x=>x.pageId===key)?.accepted)return;
   const row=compare(p,{items:[{...origin,...step}]}).items[0],c=row.candidate;
   if(!c||c.skillStatus!=='accepted'||c.id!==step.resultVersionId||c.sha256!==step.sourceSha256||frameIssue(item.design,c))return;
-  const folder=join(directory(id),owner.scope.batchId,step.jobFolder),path=join(folder,'output',step.stem+'.png');
-  if(digest(await readFile(path).catch(()=>Buffer.alloc(0)))!==c.sha256)return;
+  if(step.baseIssue)return;
+  const selected=effectiveBase(owner,key);
+  const folder=join(directory(id),owner.scope.batchId,step.jobFolder),path=selected.path??join(folder,'output',step.stem+'.png');
+  if(digest(await readFile(path).catch(()=>Buffer.alloc(0)))!==selected.sourceSha256)return;
   return {width:c.width,height:c.height,pageId:key,name:item.name,path,folder,oldStem:step.stem,requestId:step.requestId,theme:step.theme,
-   basisBatch:owner.scope.batchId,source:item.source,style:item.style,design:item.design,candidate:c,
-   resultVersionId:c.id,sourceSha256:c.sha256,external:true,stem:'screen',state:'completed',used:0};
+   basisBatch:owner.scope.batchId,source:item.source,style:item.style,design:item.design,
+   candidate:{...c,id:selected.resultVersionId,sha256:selected.sourceSha256},
+   originalSha256:step.correction?.original.sha256??step.sourceSha256,
+   resultVersionId:selected.resultVersionId,sourceSha256:selected.sourceSha256,external:true,stem:'screen',state:'completed',used:0};
  }
  async function preview(id,{batchId,pageId,mode='latest'},all=false){
   const r=await inspectRecord(id,batchId),s=r.scope;
@@ -204,7 +209,7 @@ const json=async path=>JSON.parse(await readFile(path,'utf8'));
 export async function seedSource(anchor,sourceDir,bad){
  const job=await json(join(anchor.folder,'ui-style-job.json'));
  const item=job.items.find(i=>i.stem===anchor.oldStem);
- if(item?.status!=='accepted'||item.output?.sha256!==anchor.sourceSha256||!item.components)bad('原底图与组件核验记录不完整。');
+ if(item?.status!=='accepted'||item.output?.sha256!==(anchor.originalSha256??anchor.sourceSha256)||!item.components)bad('原底图与组件核验记录不完整。');
  const bytes=await readFile(item.source.path),parts=await readFile(item.components.path);
  if(digest(bytes)!==item.source.sha256||digest(parts)!==item.components.sha256)bad('原底图素材记录有变化。');
  const path=join(sourceDir,'screen.png');
@@ -227,7 +232,7 @@ export async function seedAccepted(anchor,parts,path,invoke,bad){
   if(!item.components){
    const file=join(job.candidate_dir,'inherited-parts.json');
    await writeFile(file,JSON.stringify({schema_version:1,item_id:'screen',image_sha256:anchor.sourceSha256,source_sha256:item.source.sha256,
-    spec_sha256:proof.review_inputs.spec_sha256,coordinate_space:'source',canvas_size:item.source_size,components:parts,review_note:'原审核版组件随图逐字节继承，版本 '+anchor.resultVersionId}));
+    spec_sha256:proof.review_inputs.spec_sha256,coordinate_space:'source',canvas_size:item.source_size,components:parts,review_note:'继承原清单的源图坐标，实际视觉以绑定底图为准，版本 '+anchor.resultVersionId}));
    await invoke('sync-components',path,'--stem','screen','--file',file);
   }
   await invoke('mark',path,'--stem','screen','--status','accepted','--promote-from',call.result.path,'--verification',call.verification.path);

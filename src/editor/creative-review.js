@@ -5,7 +5,7 @@ import {promisify} from 'node:util';
 import {execFile} from 'node:child_process';
 import {boundRestyleWorkflow,runBoundRestyleSkill} from './batch-restyle-skill.js';
 import {digest} from './reference-planning.js';
-import {frameIssue} from './creative-frame.js';
+import {frameIssue,correctFrame} from './creative-frame.js';
 import {pngSize} from './png.js';
 
 const checks=['function_text_values','state_and_layering','composition_and_style','style_reference_fidelity','source_style_residue',
@@ -50,7 +50,13 @@ export async function recordResult(service,record,item,step,input){
    !roles.every(key=>complete(input.evidence?.[key]))||!complete(input.anchor)||!complete(input.risk)||
    !Array.isArray(input.components)||!input.components.length)fail('请实际审核功能、布局、风格和七类重绘证据，补齐组件记录。',400);
  const bytes=await readSource(service,localPath(service,call.result.path),25*1024*1024,join(dirname(path),'candidates'));
- if(digest(bytes)!==call.result.sha256||frameIssue(item.design,pngSize(bytes)))fail('原件摘要或画幅不符，已保留候选。');
+ if(digest(bytes)!==call.result.sha256)fail('原件摘要不符，已保留候选。');
+ if(step.correction){
+  const base=step.base&&pngSize(await readFile(step.base.path));
+  const fixed=correctFrame(item.design,bytes,base);
+  if(!fixed||fixed.correction.sha256!==step.correction.sha256||input.correctionSha256!==step.correction.sha256||
+    digest(await readFile(step.correction.path))!==step.correction.sha256)fail('请对照原回执与校正版，核实校正版摘要后审核。');
+ }else if(frameIssue(item.design,pngSize(bytes)))fail('原件画幅不符，已保留候选。');
  const folder=dirname(call.result.path),report=join(folder,'review.json'),parts=join(folder,'parts.json');
  if(call.status==='returned'){
   const {resources}=await boundRestyleWorkflow(service,workflows.restyle);

@@ -72,9 +72,13 @@ export function relatedPages(record,id){
  return [...ids];
 }
 
+export const graded=r=>r.scope.workflows.design?.version==='project-restyle-v5'||!!r.continuation;
+export const idleClaim=s=>s.phase==='restyle'&&s.state==='running'&&!s.used&&!s.callId&&!s.requestId&&!s.returned&&!s.unknown&&!s.candidateId&&!s.designPrepared;
+export const resumableClaim=s=>idleClaim(s)||s.phase==='restyle'&&s.state==='running'&&s.requestId&&s.designPrepared&&s.ticket&&
+ !s.used&&!s.callId&&!s.returned&&!s.unknown&&!s.candidateId;
 export function awaitingFirst(r,id){
  const s=r.progress[id];
- return latest(r).rules?.firstReview==='manual'&&!linkOf(r,id)&&s.resultVersionId&&
+ return !s.adoptedBase&&latest(r).rules?.firstReview==='manual'&&!linkOf(r,id)&&s.resultVersionId&&
   Object.values(latest(r).links??{}).some(link=>link.baseId===id)&&
   !(s.review?.decision==='pass'&&s.review.candidateId===s.resultVersionId);
 }
@@ -86,20 +90,30 @@ function dependencyStatus(r,id){
  if(r.cancelled)return block('已取消返工');
  if(r.transfers?.[id])return block(r.transfers[id].accepted?'返工已验收，原任务跳过':'已转入返工批次');
  if(r.progress[id].rework)return block('此页已转入返工范围，原请求仅供查阅。');
+ if(r.progress[id].deferred)return block(r.progress[id].deferred.reason,'relation');
  if(r.legacyHints?.[id]&&!linkOf(r,id)&&!latest(r).independent?.[id])return block('疑似同族状态，先核对底图关系或选择同族返工。','relation');
  for(let edge=linkOf(r,id);edge;edge=linkOf(r,edge.baseId)){
   const base=r.progress[edge.baseId]??r.scope.anchors?.[edge.baseId];
   if(base?.external)continue;
+  if(base.baseIssue)return block(base.baseIssue,'relation');
+  if(base.base&&linkOf(r,edge.baseId)&&!base.adoptedBase){
+   const ancestor=r.progress[linkOf(r,edge.baseId).baseId];
+   if(ancestor?.adoptedBase&&ancestor.adoptedBase.versionId!==base.base.versionId)
+    return block('中间状态仍基于旧底图，先复核该分支。','relation');
+  }
+  const child=r.progress[id];
+  if(edge===linkOf(r,id)&&child.base&&!child.used&&child.base.versionId!==(base.adoptedBase?.versionId??base.resultVersionId)&&!(graded(r)&&resumableClaim(child)))
+   return block('已准备的请求绑定旧底图，请核对新版本后重新准备。','relation');
   if(r.transfers?.[edge.baseId])return block('底图已转入返工，请重新核对下游','relation');
   if(r.legacyHints?.[edge.baseId]&&!linkOf(r,edge.baseId)&&!latest(r).independent?.[edge.baseId])return block('历史底图缺少同族核对，请先复核或返工。','relation');
   if(awaitingFirst(r,edge.baseId)&&!base.review)return block('等待底图确认 · '+r.scope.items.find(i=>i.pageId===edge.baseId).name,'confirmation');
-  if(base.rework||!base.resultVersionId||!base.sourceSha256||base.review?.decision==='repair'||base.review?.decision==='hold'||base.needsReview)
+  if(base.deferred||base.rework||!base.resultVersionId||!base.sourceSha256||base.review?.decision==='repair'||base.review?.decision==='hold'||base.needsReview)
    return block('等待合格底图 · '+r.scope.items.find(i=>i.pageId===edge.baseId).name);
  }
 }
 export function available(r,id){
  const s=r.progress[id];
- return !r.paused&&s.state==='waiting'&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
+ return !r.paused&&(s.state==='waiting'||s.reclaim&&resumableClaim(s))&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
 }
 export function annotate(record,item){
  const s=record.progress[item.pageId],gate=dependencyStatus(record,item.pageId),dependency=gate?.reason;
@@ -107,8 +121,8 @@ export function annotate(record,item){
  const displayState=record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown?'unknown':gate?.code==='confirmation'?'waiting_confirmation':
   dependency?'waiting_base':awaitingFirst(record,item.pageId)&&!s.review?'review':s.review?.decision==='hold'?'hold':s.needsReview?'review':
   s.review?.decision==='pass'?'approved':s.review?.decision==='repair'||s.defect?'repair':s.state==='failed'&&s.phase==='restyle'&&s.used?'repair':
-  s.waitingReview?'review':s.returned&&s.phase==='restyle'&&!s.resultVersionId?'candidate':s.state==='running'&&!s.used?'claimed':s.state==='completed'?'passed':s.state;
- return {...item,...s,transfer,displayState,dependency,dependencyCode:gate?.code,relatedIds:relatedPages(record,item.pageId),suggestedBase:record.legacyHints?.[item.pageId],link:linkOf(record,item.pageId),
+  s.waitingReview?'review':s.returned&&s.phase==='restyle'&&!s.resultVersionId?'candidate':s.reclaim?'waiting':s.state==='running'&&!s.used?'claimed':s.state==='completed'?'passed':s.state;
+ return {...item,...s,adoptedBase:s.adoptedBase,baseIssue:s.baseIssue,recoverFrame:s.recoverFrame,transfer,displayState,dependency,dependencyCode:gate?.code,relatedIds:relatedPages(record,item.pageId),suggestedBase:record.legacyHints?.[item.pageId],link:linkOf(record,item.pageId),
   exhausted:s.phase==='restyle'&&s.used>=1,dependents:record.scope.items.filter(i=>linkOf(record,i.pageId)?.baseId===item.pageId).map(i=>i.name)};
 }
 export function amend(service,r,input,profiles){
@@ -138,6 +152,7 @@ export function amend(service,r,input,profiles){
    continue;
   }
   if(s.rework)continue;
+  if(s.deferred&&(links[i.pageId]?.baseId!==old.links?.[i.pageId]?.baseId||independent[i.pageId]!==old.independent?.[i.pageId]))delete s.deferred;
   if(s.designPrepared){
    if(linkOf(r,i.pageId)&&r.progress[familyRoot(r,i.pageId)].used)s.reviseStem=true;
    s.supersededFolder=s.jobFolder;
@@ -170,10 +185,13 @@ export function quality(service,r,id,defect,severe=false){
  if(!defects.includes(defect))throw service.editError('缺陷分类无效。',400);
  step.defect=defect;
  const recent=r.quality??=[];
+ if(graded(r)&&defect!=='frame'&&!severe){
+  r.quality=[];return;
+ }
  if(!recent.some(x=>x.id===id))recent.push({id,defect});
  let reason;
- if(defect==='frame'||defect==='style'&&severe)reason='画幅错误或严重风格偏差';
- else if(recent.length>=rules.qualityLimit)reason='连续 '+recent.length+' 页未通过视觉审核';
+ if((!graded(r)&&defect==='frame')||(defect==='style'&&severe))reason='画幅错误或严重风格偏差';
+ else if(recent.length>=rules.qualityLimit)reason='连续 '+recent.length+' 页出现严重偏差';
  else if(recent.filter(x=>x.defect===defect).length>=rules.repeatLimit)reason='重复出现同类缺陷';
  if(reason){r.paused=true;r.qualityStopped=true;r.stopReason=reason+'，请核对候选与制作规则。';}
 }

@@ -151,8 +151,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   field('language','文字',{'zh-CN':'简体中文',original:'保留原文'},'zh-CN');
   field('glossary','词表（每行原文=译文）',null,'Loading...=加载中…\nVIP=贵宾\nLv.=等级\nEXP=经验');
   field('art','重设计要求',null,'按目标游戏题材重设计角色、场景、道具、图标、文字、按钮、面板和特效。保留业务职责、功能和状态，替换原 IP 造型与标志。');
-  field('qualityLimit','连续未通过页数',null,3);
-  field('repeatLimit','重复缺陷页数',null,2);
+  field('qualityLimit','连续严重偏差页数',null,3);
+  field('repeatLimit','同类严重偏差页数',null,2);
   container.append(group);
   const readRules=()=>({...r,...Object.fromEntries(Object.entries(controls).map(([key,el])=>[key,el.type==='number'?Number(el.value):el.value]))});
   if(container!==style('policy'))return readRules;
@@ -280,7 +280,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const url=(type,pageId=p.pageId)=>path()+'/creative/comparison?'+new URLSearchParams({batchId:task.batchId,pageId,type});
   const reference=p.style.references.find(r=>r.id===p.style.previewReferenceId);
   const views=[['候选 · '+p.name+' · '+size(c),url('candidate')],['原图 · '+size(p.source),p.source.url],['主参考 · '+size(reference),url('style')]];
-  if(primary)views.unshift([primary.name,primary.external?url('base'):url('candidate',primary.pageId)]);
+  if(p.correction)views.push(['原始回执 · '+size(p.correction.original),url('raw')]);
+  if(primary)views.unshift([primary.name,p.link?.baseId===primary.pageId?url('base'):url('candidate',primary.pageId)]);
   for(const [title,src] of views){
    const fig=node('figure'),pane=node('div'),img=node('img');
    img.alt=title;img.onerror=()=>{batch('feedback').textContent='对照图读取失败，请核对原文件与版本。';};img.src=src;
@@ -565,6 +566,18 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }
   title.textContent=p.name;info.append(title,node('p',describe(p)));
   relation(info,p);
+  if(p.adoptedBase)info.append(node('p',(p.adoptedBase.versionId===p.resultVersionId?'已采用底图':'已采用新版底图')+' · '+short(p.adoptedBase.versionId)+' · 后续页按此版继承'));
+  if(p.baseIssue)info.append(node('p',p.baseIssue));
+  if(p.recoverFrame)info.append(node('p','接续时可校正到 '+size(p.recoverFrame)+'，保留原件，不重复调用。'));
+  if(p.correction)info.append(node('p','原回执 '+size(p.correction.original)+' → 校正版 '+size(p.correction)+' · '+(p.resultVersionId?'已审核':'请对照边缘及文字')));
+  if(p.deferred&&!p.transfer&&!p.rework&&!task.cancelled){
+   const resume=node('button','重新核对底图');
+   connect(resume,message,async()=>{
+    await request('control',{action:'recheck',pageId:p.pageId,batchId:task.batchId,hash:task.hash});
+    await read(task.batchId);message.textContent='已回到待核对队列，原底图要求和预算不变。';
+   });
+   info.append(node('p','本页暂挂，其他独立页继续。'),resume);
+  }
   if(p.dependency)info.append(node('p',p.dependency));
   if(task){
    const hint=p.transfer?'请打开关联返工批次，原页不重复制作。':p.unknown?'调用结果未知 · 核对原始回执后再继续。':
@@ -573,6 +586,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
     p.dependency?'等待底图制作 · 检查底图及审核结果。':
     p.state==='running'&&p.used&&!p.returned?'等待原始回执 · 从原对话接续，勿重复调用。':
     p.defect||p.review?.decision==='repair'?'质量未通过 · 查看对照并选择返工原因。':
+    p.waitingReview?'等待审核 · 先核对已登记回执。':
     p.exhausted&&p.state!=='completed'?'预算用完 · 核对候选后另行确认返工预算。':'';
    if(hint)info.append(node('p',hint));
    const base=task.items.find(r=>r.pageId===p.link?.baseId);
@@ -662,7 +676,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('prompt').value=task.prompt;
   showSupplements(batch('saved-requirements'),task.supplements,task.items);
   batch('current').textContent=(task.paused?'已暂停 · ':task.retryOnly?'仅重试失败 · ':'')+creativeStages[task.stage]+' · '+short(task.batchId);
-  const running=task.items.filter(p=>p.state==='running'&&!p.rework).map(p=>p.name+' · '+creativeStages[p.phase]);
+  const running=task.items.filter(p=>p.state==='running'&&!p.rework&&!p.reclaim&&!p.waitingReview).map(p=>p.name+' · '+creativeStages[p.phase]);
   batch('stats').textContent='已消耗 '+task.used+' 次 · 剩余预算 '+task.remaining+' 次 · 已有候选 '+task.items.filter(p=>p.candidate).length+' 页'+(running.length?'　'+stateLabel('running')+' '+running.join('、'):'');
   const counts=new Map();
   for(const p of task.items)counts.set(p.displayState,(counts.get(p.displayState)??0)+1);
@@ -680,6 +694,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   updateRules=ruleForm(batch('update'),task.rules);
   rows();
   batch('pause').disabled=task.paused||!count('running')&&!count('waiting');
+  batch('resume').textContent=task.continuity?'按分级策略继续':'继续未完成任务';
   batch('resume').disabled=!!task.cancelled||!task.paused&&!task.retryOnly||task.items.some(p=>p.unknown);
   batch('retry').disabled=!!task.cancelled||!task.items.some(i=>i.state==='failed'&&!i.exhausted);
   for(const id of ['pause','resume','retry'])batch(id).hidden=batch(id).disabled;
@@ -785,6 +800,12 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    list.append(node('p',(x.category||title)+' · '+x.name+(edge?' ← '+(names.get(edge.baseId)??'已验收底图'):'')+' · '+x.reason));
   }
   showSupplements(batch('matches'),d.supplements,target);
+  if(d.continuity){
+   const {idle,frames,bases,waiting}=d.continuity;
+   if(waiting)brief.append(node('p','另有 '+waiting+' 页等待前序，底图通过后仍在本批次内自动接续。'));
+   brief.append(node('p','分级接续 · 局部待修和缺底图分支单独等待，其他页继续。严重重复异常或结果未知时整批暂停。'));
+   if(idle||frames||bases)brief.append(node('p',[idle&&idle+' 页未准备，重新排队',frames&&frames+' 页用原回执校正后复核',bases&&bases+' 张已采用底图供后续页继承'].filter(Boolean).join(' · ')));
+  }
   if(d.amend&&d.canConfirm)brief.append(node('p','确认后保存为本批次要求 v'+(d.requirement+1)+'，不新建批次，不增加预算。'));
   if(d.duplicate)brief.append(node('p','相同要求已经冻结，本次直接接续。'));
   if(d.allWaiting&&d.reuse)brief.append(node('p','确认后继续所有等待项，结束仅重试失败页的限制。'));

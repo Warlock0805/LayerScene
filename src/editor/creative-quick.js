@@ -2,6 +2,7 @@ import {digest} from './reference-planning.js';
 import {validId} from './canvas-sources.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {latest,version,blocked,awaitingFirst} from './creative-schedule.js';
+import {canContinue,continuationInfo} from './creative-continuation.js';
 import {executionAccess,resumeBatch} from './creative-execution.js';
 import {isStyleBaseline} from './project-creative.js';
 import {sourceVersions} from './canvas-component-observation.js';
@@ -157,6 +158,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   const diff=data?await differences(service,p,r,links):null;
   const suggestion=recommend(note),targets=[],checks=[],skipped=[],blockers=[];
   const reasons=intent==='redo'?suggestion.reasons:[];
+  const continuity=intent==='continue'&&canContinue(r)?continuationInfo(r):undefined;
   const active=Object.values(r.progress).filter(x=>x.state==='running');
   if(Object.values(r.progress).some(flight))blockers.push('在途调用或结果未知，先在原对话核对原始回执。');
   if(r.execution?.pending)blockers.push('正在移交，请先由指定的新对话接管原任务。');
@@ -177,11 +179,17 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    const issue=defect(x,prior,edge);
    const held=awaitingFirst(r,key)&&x.review?.decision!=='repair'||x.review?.decision==='hold';
    if(intent==='continue'){
+    if(continuity&&x.recoverFrame){add(targets,x,'同步原回执并审核画幅校正版，不新增调用','待审核');continue;}
     if(held){add(checks,x,'请先核对底图或暂缓项');continue;}
     if(done(x)){add(skipped,x,'已完成');continue;}
     const page=p.pages.find(i=>i.id===key);
     if(!page||page.width!==x.design.width||page.height!==x.design.height){
+     if(continuity)blockers.push(x.name+' 的设计尺寸或页面已变更，请核对原范围。');
      add(checks,x,page?'设计尺寸已变，请按最新规则继续':'界面已移除');continue;
+    }
+    if(continuity&&x.dependency){
+     if(x.dependencyCode==='base'&&x.state==='waiting')continuity.waiting=(continuity.waiting??0)+1;
+     add(checks,x,x.dependency);continue;
     }
     if(x.needsReview||x.state==='failed'||x.review?.decision==='repair'||x.dependencyCode==='relation'){
      add(checks,x,x.dependency||issue?.[1]||'需复核原候选');continue;
@@ -249,8 +257,8 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
     }
    }catch(e){blockers.push('原冻结依据无法核实，请先恢复原件或按最新规则继续。'+e.message);}
   }
-  if(reuse&&checks.length)blockers.push('原任务有阻断，请先核对或选择按最新规则继续。');
-  if(reuse&&r.qualityStopped)blockers.push('已触发质量停止，请在批量处理中先复核候选。');
+  if(reuse&&checks.length&&!continuity)blockers.push('原任务有阻断，请先核对或选择按最新规则继续。');
+  if(reuse&&r.qualityStopped&&!(continuity?.frames&&r.quality?.length===1&&r.quality[0].defect==='frame'))blockers.push('已触发质量停止，请在批量处理中先复核候选。');
   const transfer=!!(reuse&&(r.execution?.owner||active.length));
   const selected=new Set(targets.map(x=>x.pageId)),rows=(pack?.rows??s.items).filter(i=>selected.has(i.pageId));
   const styles=[...new Set(rows.map(i=>reuse?s.items.find(x=>x.pageId===i.pageId).style:i.style).filter(Boolean).map(t=>t.name+' v'+t.number))];
@@ -265,7 +273,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    const step=r.progress[key];
    return step.state!=='waiting'||step.used||step.requestId||step.designPrepared;
   })))blockers.push('关联页已领取或准备，请先核对原请求。');
-  const plan={request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
+  const plan={continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
    changed:diff?.changed??[],requirement:version(r),skill:(reuse?diff?.skill.original:data?.workflows.design)?.version,
    style:styles.join('、'),size:sizes.join('、'),manual:(reuse?old.rules:data?.rules)?.firstReview==='manual',
    paused:r.paused,owner:r.execution?.owner,transfer,used:current.used,remaining:current.remaining,budget:reuse?0:targets.length,

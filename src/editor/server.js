@@ -2079,7 +2079,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         if(action==='quick'&&req.method==='POST')return send(200,await creativeBatches.quick(id,body));
         if(action==='revision'&&req.method==='POST')return send(200,await creativeBatches.createRevision(id,body));
         if(action==='editor-control'&&req.method==='POST'){
-         if(!['review','pause','resume','retry','amend','handover','cancelRevision','rework'].includes(body?.action))throw new ProjectError('请通过执行对话领取制作。',409);
+         if(!['review','pause','resume','retry','amend','handover','cancelRevision','rework','recheck'].includes(body?.action))throw new ProjectError('请通过执行对话领取制作。',409);
          return send(200,await creativeBatches.control(id,{...body,editor:true,executor:undefined}));
         }
         if(action==='control'&&req.method==='POST')return send(200,await creativeBatches.control(id,{...body,editor:false}));

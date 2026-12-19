@@ -1,10 +1,11 @@
+import {graded,idleClaim,resumableClaim} from './creative-schedule.js';
 import {randomUUID} from 'node:crypto';
 
-const management=['pause','resume','retry','review','amend','rework','handover','cancelRevision'];
+const management=['pause','resume','retry','review','amend','rework','handover','cancelRevision','recheck'];
 const now=()=>new Date().toISOString();
 export function executionView(r){
  const e=r.execution;
- return e&&{...e,interrupted:!!e.pending||!r.paused&&Object.values(r.progress).some(x=>x.state==='running')&&Date.now()-Date.parse(e.lastActivity)>30*60000};
+ return e&&{...e,interrupted:!!e.pending||!r.paused&&Object.values(r.progress).some(x=>x.state==='running'&&!x.reclaim&&!x.waitingReview)&&Date.now()-Date.parse(e.lastActivity)>30*60000};
 }
 export function executionAccess(r,input,bad){
  const {executor,action,editor}=input,owner=r.execution?.owner;
@@ -52,6 +53,18 @@ export function executionAccess(r,input,bad){
 }
 export function resumeBatch(record,retry=false){
  if(record.paused){
+  if(!retry&&record.scope.workflows.design?.version==='project-restyle-v4')
+   record.continuation??={at:now(),policy:'graded-v1'};
+  if(!retry&&graded(record))for(const [id,s] of Object.entries(record.progress)){
+   if(s.recoverFrame){
+    s.frameRecovery={candidateId:s.candidateId,reason:s.reason,at:now()};
+    Object.assign(s,{state:'running',ticket:randomUUID(),reason:'先同步原回执校正画幅，再审核校正版。'});
+    delete s.defect;delete s.drift;
+   }
+   if(!resumableClaim(s)||record.transfers?.[id]||s.rework||s.deferred)continue;
+   if(record.execution?.pending||!idleClaim(s))s.reclaim=true;
+   else {s.state='waiting';delete s.ticket;}
+  }
   if(record.qualityStopped){record.quality=[];delete record.qualityStopped;}
   record.infrastructure=0;
   delete record.stopReason;

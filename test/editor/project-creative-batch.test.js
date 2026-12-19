@@ -462,7 +462,7 @@ test('首次重绘要求题材替换说明，源角色标志不能再进入正�
  assert.match(ready.prompt.text,/原创重甲战士/);
  assert.match(ready.prompt.text,/赤铜护腕/);
  assert.doesNotMatch(ready.prompt.text,/保留身份与功能/);
- assert.equal(ready.designSkill.version,'project-restyle-v4');
+ assert.equal(ready.designSkill.version,'project-restyle-v5');
  assert.equal((await w.read()).used,0);
 });
 
@@ -557,7 +557,7 @@ test('题材按工程版本冻结，自动建议基于实际风格，旧批次�
  assert.equal(plan.rules.firstReview,'auto');
  const old=await f.ok(f.path+'/task?batchId='+pack.batchId);
  assert.notEqual(old.rules.direction.world,'原创沙城');
- assert.equal(old.differences.skill.original.version,'project-restyle-v4');
+ assert.equal(old.differences.skill.original.version,'project-restyle-v5');
  assert.equal(old.differences.requirement,1);
  assert.ok(old.differences.changed.includes('题材替换'));
 });
@@ -907,11 +907,11 @@ test('依赖成环或超出范围拒绝，缺底图时不允许领取，独立�
  assert.equal((await act('next')).pageId,c);
  assert.equal((await act('status')).pages[1].take,undefined);
 });
-test('追加规则保留已用调用与冻结摘要，原接续凭据失效，重复缺陷自动暂停',async t=>{
+test('追加规则保留已用调用与冻结摘要，原接续凭据失效，重复严重缺陷自动暂停',async t=>{
  const f=await family(t,3),[a,b]=f.pageIds;
  const task=await f.freeze(),act=f.action(task);
  const first=await act('next');
- await act('fail',{pageId:a,ticket:first.ticket,reason:'底栏不一致',defect:'layout'});
+ await act('fail',{pageId:a,ticket:first.ticket,reason:'全局布局无法保留底栏',defect:'layout',severe:true});
  const paused=await act('amend',{expectedVersion:1,rules:{...task.rules,art:'写实人物'}});
  assert.equal(paused.hash,task.hash);
  assert.equal(paused.paused,true);
@@ -921,7 +921,7 @@ test('追加规则保留已用调用与冻结摘要，原接续凭据失效，�
  const next=await act('next');
  assert.equal(next.pageId,b);
  assert.equal(next.rules.art,'写实人物');
- const result=await act('fail',{pageId:b,ticket:next.ticket,reason:'人物裁切',defect:'layout'});
+ const result=await act('fail',{pageId:b,ticket:next.ticket,reason:'全局布局导致主体缺失',defect:'layout',severe:true});
  assert.equal(result.paused,true);
  assert.match(result.stopReason,/重复/);
  await act('next',{},409);
@@ -1043,7 +1043,7 @@ test('严重风格缺陷经合成回执记录，冻结预算不重置，明确�
  assert.equal(linked.items[1].displayState,'waiting_base');
  await act('resume');await act('next',{},409);
 });
-test('三类连续视觉问题暂停，工程保留布局策略对同画幅生效',async t=>{
+test('三类连续局部问题独立排队，工程保留布局策略对同画幅生效',async t=>{
  const f=await family(t,3),[pageId]=f.pageIds;
  await f.ok(f.path+'/rules',{revision:f.scope.revision,rules:{layout:'in_place'}});
  const scope=await f.ok(f.path+'/scope');
@@ -1058,8 +1058,131 @@ test('三类连续视觉问题暂停，工程保留布局策略对同画幅生�
   await act('fail',{pageId:w.pageId,ticket:w.ticket,reason:'合成验收',defect});
  }
  const status=await act('status');
- assert.equal(status.paused,true);
- assert.match(status.stopReason,/连续 3/);
+ assert.equal(status.paused,false);
+ assert.equal(status.pages.filter(i=>i.displayState==='repair').length,3);
+});
+
+test('重复系统性偏差整批停止，已领取零请求页恢复后轮转凭据，缺底图只挂起关联分支',async t=>{
+ const f=await family(t,4),[a,b,c,d]=f.pageIds;
+ const pack=await f.freeze({[b]:{kind:'same_family_variant',baseId:a,delta:'第二天签到'}}),act=f.action(pack);
+ const w=await act('next');
+ await act('pause');
+ const resumed=await act('resume');
+ assert.equal(resumed.items[0].state,'waiting');
+ const fresh=await act('next');assert.notEqual(w.ticket,fresh.ticket);
+ await act('defer',{pageId:a,ticket:w.ticket,reason:'缺少合格底图'},409);
+ const held=await act('defer',{pageId:a,ticket:fresh.ticket,reason:'缺少合格底图'});
+ assert.equal(held.next.pageId,c);
+ assert.equal(held.pages[1].displayState,'waiting_base');
+ assert.equal(held.remaining,4);
+ await act('recheck',{pageId:a,editor:false},409);
+ const reopened=await act('recheck',{pageId:a,editor:true});
+ assert.equal(reopened.items[0].state,'waiting');
+ assert.equal(reopened.items[0].deferred,undefined);
+ const checked=await act('next');
+ assert.equal(checked.pageId,a);assert.notEqual(checked.ticket,fresh.ticket);
+ await act('defer',{pageId:a,ticket:checked.ticket,reason:'未满足条件'});
+ for(const pageId of [c,d]){
+  const work=await act('next');assert.equal(work.pageId,pageId);
+  await act('fail',{pageId,ticket:work.ticket,reason:'全屏构图错位',defect:'layout',severe:true});
+ }
+ const status=await act('status');assert.equal(status.paused,true);assert.match(status.stopReason,/重复/);
+});
+
+test('采用局部修订底图后已准备的零调用页核对新版，旧清单保留，原计划不能派发',async t=>{
+ const f=await family(t,2,true),[a,b]=f.pageIds,pack=await f.freeze(f.scope.suggestions),act=f.action(pack);
+ const parent=await act('next'),run=(action,data)=>act(action,{pageId:a,ticket:parent.ticket,...data});
+ const ready=await run('prepare',{confirmed:true,theme});
+ const {dispatch,reviewForm}=await run('begin',{confirmed:true,planPath:ready.planPath});
+ const file=join(f.root,'合成.png');await writeFile(file,solidPng(960,720,71));
+ await run('receipt',{callId:dispatch.callId,resultPath:file});
+ const evidence=Object.fromEntries(Object.keys(reviewForm.evidence).map(k=>[k,'纯色样本']));
+ const root=(await run('assess',{decision:'pass',checks:reviewForm.checks,note:'合成',evidence,risk:'合成',anchor:'色板',themeReview:'合成',components:[{id:'C01',name:'合成',role:'button'}]})).pages[0];
+ await act('review',{pageId:a,decision:'pass',verified:true,candidateId:root.candidateId,note:'首图通过'});
+ const child=await act('next'),params={pageId:b,ticket:child.ticket,confirmed:true,theme,regions:[[0,0,20,20]],delta:'增加奖励',preserve:'保留界面'};
+ const old=await act('prepare',params),archive=await readFile(old.manifestPath);
+ const project=f.service.current(f.projectId),page=project.pages.find(i=>i.id===a);
+ const prior=project.visualDrafts.candidates.find(i=>i.id===root.candidateId),id=randomUUID();
+ const bytes=solidPng(960,720,83),{digest}=await import('../../src/editor/reference-planning.js');
+ const replacement={id,pageId:a,file:'visual-drafts/'+id+'/original.png',width:960,height:720,sha256:digest(bytes),status:'candidate',
+  imageVersionEdit:{parent:{nodeId:prior.id,versionId:prior.id,sha256:prior.sha256}}};
+ const folder=join(f.service.directory(f.projectId),'visual-drafts',id);
+ await mkdir(folder);await writeFile(join(folder,'original.png'),bytes);
+ project.visualDrafts.candidates.push(replacement);
+ page.imageVersionCanvas={...page.imageVersionCanvas,adoptedWhole:{nodeId:id,versionId:id},adoptions:[{nodeId:id,versionId:id,kind:'candidate',designSize:{width:page.width,height:page.height},componentSource:{...replacement,versionId:id}}]};
+ await act('begin',{...params,planPath:old.planPath},409);
+ await act('pause');await act('resume');
+ const recheck=await act('next');
+ assert.equal(recheck.base.versionId,id);
+ const updated=await act('prepare',{...params,ticket:recheck.ticket});
+ assert.notEqual(updated.requestId,old.requestId);
+ assert.deepEqual(await readFile(old.manifestPath),archive);
+ const issued=await act('begin',{pageId:b,ticket:recheck.ticket,confirmed:true,planPath:updated.planPath});
+ assert.equal(issued.dispatch.images.edit_object.sha256,replacement.sha256);
+ assert.equal((await act('status')).remaining,0);
+});
+
+test('接续时批次文件被短暂占用只重试写回同一快照，原预算与请求保持不变',{skip:process.platform!=='win32'},async t=>{
+ const f=await family(t),pack=await f.freeze(),act=f.action(pack);
+ await act('next');await act('pause');
+ const rename=f.service.requestFileIO.rename,files=[];
+ f.service.requestFileIO.rename=async(source,destination)=>{
+  if(destination.endsWith(pack.batchId+'.json')){
+   files.push(source);
+   if(files.length===1)throw Object.assign(Error('模拟短暂占用'),{code:'EBUSY'});
+  }
+  await rename(source,destination);
+ };
+ const resumed=await act('resume');
+ assert.equal(files.length,2);
+ assert.equal(files[0],files[1]);
+ assert.equal(resumed.used,0);
+ assert.equal(resumed.remaining,pack.budget);
+ assert.equal(resumed.hash,pack.hash);
+});
+
+test('暂停前已准备零调用页通过 next 接续同一请求，重复接续只返回原凭据',async t=>{
+ const f=await family(t),pack=await f.freeze(),act=f.action(pack);
+ const first=await act('next'),pageId=first.pageId;
+ const one=await act('prepare',{pageId,ticket:first.ticket,confirmed:true,theme});
+ await act('pause');await act('resume');
+ const resumed=await act('next');
+ assert.equal(resumed.pageId,pageId);
+ assert.equal(resumed.requestId,one.requestId);
+ const two=await act('prepare',{pageId,ticket:resumed.ticket,confirmed:true});
+ assert.equal(two.requestId,one.requestId);
+ assert.equal(two.budget.used,0);
+ assert.notEqual((await act('next')).pageId,pageId);
+});
+
+test('同族校正限制在两像素内，低清原件、反向与更大偏差不尝试放大',async()=>{
+ const {correctionSize}=await import('../../src/editor/creative-frame.js');
+ const design={width:1280,height:720},base={width:1672,height:941};
+ for(const width of [1670,1671,1673,1674])assert.deepEqual(correctionSize(design,{width,height:941},base),base);
+ for(const width of [1669,1675])assert.equal(correctionSize(design,{width,height:941},base),undefined);
+ for(const [width,height] of [[1279,720],[1280,719],[720,1280],[1672,941],[1672,945]])
+  assert.equal(correctionSize(design,{width,height}),undefined);
+});
+
+test('微小画幅偏差另存校正版，原回执保持原样，审核后仅晋级校正版',async t=>{
+ const f=await designBatch(t);
+ const row=await returnFrame(f,1671,941);
+ assert.equal(row.state,'running');
+ assert.equal(row.correction.original.width,1671);
+ assert.equal(row.correction.width,1672);
+ const job=JSON.parse(await readFile(f.ready.manifestPath));
+ assert.deepEqual(await readFile(job.calls[0].result.path),solidPng(1671,941,72));
+ const repeat=(await f.work.run('sync')).pages[0];
+ assert.equal(repeat.candidateId,row.candidateId);
+ const {reviewForm:form}=repeat;
+ const evidence=Object.fromEntries(Object.keys(form.evidence).map(k=>[k,'纯色无其他项目']));
+ const payload={decision:'pass',checks:form.checks,note:'合成纯色',evidence,risk:'合成',anchor:'色板',themeReview:'题材核对',components:[{id:'C01',name:'合成底图',role:'button'}]};
+ await f.work.run('assess',payload,409);
+ const done=await f.work.run('assess',{...payload,correctionSha256:repeat.correction.sha256});
+ assert.equal(done.pages[0].state,'completed');
+ assert.equal(done.remaining,0);
+ assert.equal(done.pages[0].sourceVersionId,row.candidateId);
+ assert.deepEqual(await readFile(job.calls[0].result.path),solidPng(1671,941,72));
 });
 
 test('仅重试失败项不会连带开放原来等待的页，显式继续后恢复整批',async t=>{

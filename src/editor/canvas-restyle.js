@@ -1,5 +1,5 @@
 import {currentImageAdoption} from './page-state.js';
-import {creativePlan,creativeFrame,frameIssue} from './creative-frame.js';
+import {creativePlan,creativeFrame,frameIssue,correctFrame} from './creative-frame.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readdir,readFile,realpath,rename,rm,stat,writeFile} from 'node:fs/promises';
@@ -90,7 +90,8 @@ export async function pendingCanvasRestyle(service,project,pageId,versionIds,{al
      project.visualDrafts.candidates?.some(c=>c.pageId===pageId&&c.skill?.requestId===request.requestId&&c.skillStatus==='needs_repair'))continue;
   if(item.status!=='accepted')return request;
   const synced=summary?.status==='accepted'&&project.visualDrafts.candidates?.some(candidate=>
-   candidate.id===restyleId([request.requestId,item.active_call])&&candidate.sha256===item.output?.sha256&&candidate.skillStatus==='accepted');
+   candidate.skill?.requestId===request.requestId&&candidate.skill.callId===item.active_call&&
+   (candidate.skill.correction?.original.sha256??candidate.sha256)===item.output?.sha256&&candidate.skillStatus==='accepted');
   if(!synced)return request;
  }
  return null;
@@ -301,13 +302,15 @@ async function savePageResult(service,request,response,results,checkHistoricalIn
   else if(operations[index].status!=='accepted'||summary.status!=='historical')operations[index]=summary;
   const candidates=[];
   for(const {call,image,formal} of results){
-   const id=restyleId([requestId,call.id]),previous=visualDrafts.candidates.find(item=>item.id===id);
-   if(previous?.sha256&&previous.sha256!==call.result.sha256)throw service.editError('原调用已关联不同字节，需按原候选核对',409);
+   const {correction}=image,sha256=correction?.sha256??call.result.sha256;
+   const id=restyleId(correction?[requestId,call.id,'frame',sha256]:[requestId,call.id]),previous=visualDrafts.candidates.find(item=>item.id===id);
+   if(previous?.sha256&&previous.sha256!==sha256)throw service.editError('原调用已关联不同字节，需按原候选核对',409);
    if(previous?.skillStatus==='accepted'&&!formal){candidates.push(previous);continue;}
    const file=`visual-drafts/${id}/original.png`,sourceFilePath=formal?.path??call.result.path;
    await keepProjectFile(service,projectId,file,image.bytes);
    const skill={kind:'change-ui-style',requestId,callId:call.id,stem:request.stem,manifestPath:request.manifestPath,
     sourceVersionId:request.sourceVersionId,sourceSha256:request.source.sha256,styleReference:request.styleReference};
+   if(correction)skill.correction=correction;
    if(request.materialsRoot)skill.materialsRoot=request.materialsRoot;
    const legacyEvidence=previous?previous.skill?.legacyEvidence:request.legacyEvidence;
    if(legacyEvidence)skill.legacyEvidence=legacyEvidence;
@@ -322,7 +325,7 @@ async function savePageResult(service,request,response,results,checkHistoricalIn
    }
    const skillStatus=formal?'accepted':call.historical_return||call.status==='accepted'?'historical':call.status;
    const candidate={id,pageId,file,requestId,sourceFilePath,skill,skillStatus,
-    status:previous?.status??'candidate',reason:call.review?.note??call.resolution_note??null,sha256:call.result.sha256,width:image.width,height:image.height,
+    status:previous?.status??'candidate',reason:call.review?.note??call.resolution_note??null,sha256,width:image.width,height:image.height,
     createdAt:previous?.createdAt??call.returned_at??new Date().toISOString()};
    if(previous)visualDrafts.candidates[visualDrafts.candidates.indexOf(previous)]=candidate;
    else visualDrafts.candidates.push(candidate);
@@ -573,7 +576,7 @@ export function createCanvasRestyles(service,previews){
    return {requestId,dispatch:{maySubmit:true,callId:call.id,plan:call.plan,images:call.images,prompt:call.prompt_text}};
   });
  }
- async function sync({requestId},{loaded,batch=false}={}){
+ async function sync({requestId},{loaded,batch=false,normalize=false}={}){
   return exclusive(requestId,async()=>{
    const request=await load(requestId);
    if(!request)throw service.editError('找不到原换风格请求，请核对聊天中的请求标识',404);
@@ -609,8 +612,20 @@ export function createCanvasRestyles(service,previews){
      if(!call.result)continue;
      const formal=call===active?output:null;
      try{
-      const image=formal??await readCandidate(service,request,call);
+      let image=formal??await readCandidate(service,request,call);
       if(request.creativeBatchId){
+       // 继续使用原工作流的原件和证明。校正版独立归档，普通同步只能复用已经登记的校正。
+       const project=await service.readCanvasProject(request.projectId);
+       const previous=project.visualDrafts?.candidates?.find(c=>
+        c.skill?.requestId===requestId&&c.skill.callId===call.id&&c.skill.correction);
+       if((normalize&&call.status==='returned')||previous){
+        const base=job.items.find(i=>i.stem===item.base_stem)?.output;
+        const size=base&&await imageEvidence(service,base.path,request.directories.output);
+        if(base&&size.sha256!==base.sha256)throw service.editError('底图摘要不符。',409);
+        const fixed=correctFrame(request.designSize,image.bytes,size);
+        if(previous&&previous.sha256!==fixed?.correction.sha256)throw service.editError('校正版摘要不符。',409);
+        if(fixed)image={...image,...fixed};
+       }
        const reason=frameIssue(request.designSize,image);
        if(reason){
         response.status='needs_repair';response.reason=reason;
@@ -619,7 +634,7 @@ export function createCanvasRestyles(service,previews){
         results.push({call:{...call,status:'needs_repair',review:{note:reason}},image});
         continue;
        }
-       if(!formal&&call.status==='returned')response.reason='画幅通过，原图 '+image.width+'×'+image.height+'，等待内容和布局审核。';
+       if(!formal&&call.status==='returned')response.reason=(image.correction?'画幅已校正，校正版 ':'画幅通过，原图 ')+image.width+'×'+image.height+'，等待内容和布局审核。';
       }
       results.push({call,image,formal});
      }

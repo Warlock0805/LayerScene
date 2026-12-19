@@ -1,3 +1,5 @@
+import {readSource} from './canvas-sources.js';
+import {digest} from './reference-planning.js';
 import {samplePng} from './png.js';
 import {readStyleImage} from './saved-styles.js';
 import {sourceVersions} from './canvas-component-observation.js';
@@ -114,10 +116,19 @@ export function driftReport(base,image,referenceSha256){
 
 export async function comparisonImage(service,project,task,{pageId,type}){
  const item=task.items.find(p=>p.pageId===pageId);
+ if(type==='raw'&&item?.correction){
+  const ref=candidate(project,item);
+  if(ref?.skill?.correction?.original.sha256!==item.correction.original.sha256)throw service.editError('原回执摘要不符。',409);
+  const bytes=await readSource(service,item.correction.originalPath,25*1024*1024,service.directory(project.id));
+  if(digest(bytes)!==item.correction.original.sha256)throw service.editError('原回执字节已变化。',409);
+  return bytes;
+ }
  if(type==='base'&&item){
   const base=task.items.find(i=>i.pageId===(item.link?.baseId??item.suggestedBase?.baseId));
   const anchor=task.anchors?.[item.link?.baseId];
-  const ref=anchor?project.visualDrafts?.candidates?.find(c=>c.id===anchor.resultVersionId&&c.sha256===anchor.sourceSha256&&c.pageId===anchor.pageId):base&&candidate(project,base);
+  const exact=item.base??base?.adoptedBase;
+  const ref=exact?project.visualDrafts?.candidates?.find(c=>c.id===exact.versionId&&c.sha256===exact.sha256&&c.pageId===item.link?.baseId):
+   anchor?project.visualDrafts?.candidates?.find(c=>c.id===anchor.resultVersionId&&c.sha256===anchor.sourceSha256&&c.pageId===anchor.pageId):base&&candidate(project,base);
   if(!ref||item.base&&(item.base.sha256!==ref.sha256||item.base.versionId!==ref.id))throw service.editError('对照底图版本不可用。',409);
   return readStyleImage(service,project.id,ref);
  }

@@ -183,7 +183,7 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
     reasons:[...new Set(input.reasons)],note:input.note.trim(),originalLinks:data.originalLinks,corrections:input.corrections,perPage:auto?.perPage,quick:auto?true:undefined,
     evidence:data.pages.filter(i=>ids.has(i.pageId)).map(({pageId,candidate,defect,note})=>({pageId,candidateId:candidate?.id,sha256:candidate?.sha256,defect,note}))};
    const scope=JSON.parse(JSON.stringify({projectId:id,batchId,name:p.name,style:mode==='latest'?p.projectStyles?.default:r.scope.style,stage:'restyle',
-    items,workflows,rules,profiles,links,anchors,revisionOf,familyHints:data.links,total:items.length,skipped:0,budget:items.length,createdAt:new Date().toISOString()}));
+    items,workflows,rules,profiles,links,anchors,revisionOf,supplements:auto?.supplements?.length?auto.supplements:undefined,familyHints:data.links,total:items.length,skipped:0,budget:items.length,createdAt:new Date().toISOString()}));
    const record={scope,hash:digest(scope),request:digest(input),progress,paused:false};
    if(auto){
     record.quickRequest=auto.key;

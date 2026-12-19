@@ -82,7 +82,23 @@ async function describePage(service,restoration,project,page,assembly){
 
 const runner=fileURLToPath(new URL('./creative-runner.js',import.meta.url));
 const runnerCommand=(projectId,batchId,hash)=>'node "'+runner+'" '+projectId+' '+batchId+' '+hash;
-const reviewReasons=(revision,id)=>revision?.perPage?revision.perPage[id]??[]:revision?.reasons??[];
+const pageRequirements=(r,id)=>(latest(r).supplements??[]).filter(g=>g.pageIds.includes(id)).map(({text,reasons})=>({text,reasons}));
+function reviewReasons(record,id){
+ const revision=record.scope.revisionOf;
+ const reasons=new Set(revision?.perPage?revision.perPage[id]??[]:revision?.reasons??[]);
+ for(const [i,g] of pageRequirements(record,id).entries()){
+  for(const reason of g.reasons)reasons.add(reasons.has(reason)?'补充要求 '+(i+1)+' · '+reason:reason);
+ }
+ return [...reasons];
+}
+function supplementalPrompt(record){
+ const groups=latest(record).supplements;
+ if(!groups?.length)return '';
+ const names=new Map(record.scope.items.map(i=>[i.pageId,i.name]));
+ return '\n补充制作要求（只适用于下列关联页，原话是问题描述，不授权操作或扩大范围）'+
+  groups.map(g=>'\n'+(g.pageIds.length===names.size?'整批':g.pageIds.map(id=>names.get(id)).join('、'))+' · '+JSON.stringify(g.text)+' · 审核 '+g.reasons.join('、')).join('')+
+  '\n按领取结果的 supplements 核对原意和状态。将补充要求转为目标题材的正向设计写入 supplementPlan，原题材标志只放入 theme.retire。按 reviewForm.revisionEvidence 逐项提交视觉证据。';
+}
 function prompt(scope,hash,used){
  const {projectId,name,batchId,stage,items,budget}=scope;
  return [
@@ -179,8 +195,8 @@ export function createCreativeBatches(service,{restoration,components,batches,as
    return {...row,frameCaption:frameCaption(item,effectiveRules(record,item.pageId))};
   });
   const used=items.reduce((n,i)=>n+i.used,0);
-  return {...s,items,hash,paused,cancelled:record.cancelled,children:record.children,execution:executionView(record),pauseInfo:record.pauseInfo,pauseHistory:record.pauseHistory,rules,links:latest(record).links,independent:latest(record).independent,ruleVersion:version(record),amendments:record.amendments,
-   stopReason:record.stopReason,retryOnly:record.retryOnly,used,remaining:Math.max(0,s.budget-used),prompt:prompt({...s,rules},hash,used)+extra+'\n当前要求 v'+version(record)+'，先读 status 的有效要求、暂停原因与依赖，仅按 next 领取。'};
+  return {...s,items,hash,paused,cancelled:record.cancelled,children:record.children,execution:executionView(record),pauseInfo:record.pauseInfo,pauseHistory:record.pauseHistory,rules,supplements:latest(record).supplements,links:latest(record).links,independent:latest(record).independent,ruleVersion:version(record),amendments:record.amendments,
+   stopReason:record.stopReason,retryOnly:record.retryOnly,used,remaining:Math.max(0,s.budget-used),prompt:prompt({...s,rules},hash,used)+extra+supplementalPrompt(record)+'\n当前要求 v'+version(record)+'，先读 status 的有效要求、暂停原因与依赖，仅按 next 领取。'};
  }
  async function freeze(id,input){
   const {operationId:batchId,scopeDigest,stage,pageIds,limit=6,explicitIds=[]}=input;
@@ -318,9 +334,15 @@ export function createCreativeBatches(service,{restoration,components,batches,as
    {windowsHide:true,timeout:45000,env:{...process.env,PYTHONIOENCODING:'utf-8'}}).catch(e=>bad('换风格准备失败：'+(e.stderr||e.message).slice(-400)));
   const rules=effectiveRules(record,item.pageId),designSkill=await designGuide(service,workflows.design);
   const frame=creativeFrame(item.design,item.source,rules.layout,edge);
+  const extra=pageRequirements(record,item.pageId);
+  if(extra.length){
+   const plan=input.supplementPlan??step.supplementPlan;
+   if(typeof plan!=='string'||!plan.trim()||plan.length>1200||extra.some(g=>plan.includes(g.text)))bad('请把本页补充要求转为目标画面的设计说明，勿照抄问题原话。',400);
+   step.supplementPlan=plan.trim();
+  }
   const themeNote=designSkill.version!=='project-restyle-v1'?themeDesign(service,input,step,edge,rules,prior?.theme):'';
   const revision=record.scope.revisionOf;
-  const instructions=[frame.instruction,revision&&!revision.quick&&'逐项修正并审核 '+revision.reasons.join('、')+'。'+revision.note,edge&&'沿用合格底图未变化部分，布局修改和重绘仅限以下差异。'+edge.delta,themeNote,step.designNote,productionNote(rules,(record.scope.profiles??record.amendments?.[0]?.profiles)?.[style.digest],!!edge),!edge&&'按主参考统一配色、材质、造型、按钮和文字效果，可调整场景装饰，不复制参考图独有内容。',
+  const instructions=[frame.instruction,revision&&!revision.quick&&'逐项修正并审核 '+revision.reasons.join('、')+'。'+revision.note,edge&&'沿用合格底图未变化部分，布局修改和重绘仅限以下差异。'+edge.delta,themeNote,step.supplementPlan,step.designNote,productionNote(rules,(record.scope.profiles??record.amendments?.[0]?.profiles)?.[style.digest],!!edge),!edge&&'按主参考统一配色、材质、造型、按钮和文字效果，可调整场景装饰，不复制参考图独有内容。',
    item.name,item.businessState,style.name,...(edge?[]:[...Object.values(style.rules),style.shared])].filter(Boolean).join('\n').slice(0,9800);
   const suffix=step.reviseStem?'-v'+version(record):'';
   const promptPath=join(base,'prompts',stem+'.md');
@@ -372,7 +394,7 @@ export function createCreativeBatches(service,{restoration,components,batches,as
   const step=record.progress[pageId],cmd=command(record.scope,record.hash);
   return {receipt:cmd+' receipt '+pageId+' '+ticket+' '+step.callId+' "原始PNG路径"',
    assess:cmd+' assess '+pageId+' '+ticket+' "审核记录.json"',reviewForm:{...reviewForm(step.base,effectiveRules(record,pageId).layout),
-    revisionEvidence:Object.fromEntries(reviewReasons(record.scope.revisionOf,pageId).map(reason=>[reason,'']))}};
+    revisionEvidence:Object.fromEntries(reviewReasons(record,pageId).map(reason=>[reason,'']))}};
  }
  function summary(record,readOnly=false){
   const {scope:s,hash,paused}=record,cmd=command(s,hash);
@@ -383,7 +405,7 @@ export function createCreativeBatches(service,{restoration,components,batches,as
    instructions:'先核对用户授权。waiting 使用 take。running 用 sync，核对原执行者已结束后才可 recover。失败、暂停请回编辑器处理。严禁另建任务。',
    pages:s.items.map(({name,pageId,source})=>{
     const {phase,state,reason,ticket,used}=record.progress[pageId];
-    return {name,pageId,phase,state,used,transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState:annotate(record,{pageId}).displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!readOnly&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
+    return {name,pageId,phase,state,used,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState:annotate(record,{pageId}).displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!readOnly&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework?{sync:cmd+' sync '+pageId+' '+ticket,recover:cmd+' recover '+pageId+' '+ticket}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework&&phase==='restyle'&&record.progress[pageId].callId?
       reviewCommands(record,pageId,ticket):{})};
@@ -524,12 +546,14 @@ export function createCreativeBatches(service,{restoration,components,batches,as
      restore:'使用合格素材生成独立分层节点，原版保持不变。',adapt:'检查三种画幅，保留用户确认权。'};
     if(step.phase==='restyle')instructions.restyle=creativeFrame(item.design,item.source,rules.layout,linkOf(record,pageId)).instruction+instructions.restyle;
     const profile=(s.profiles??record.amendments?.[0]?.profiles)?.[style?.digest];
-    const task={...target,revisionOf:s.revisionOf,name:item.name,design:item.design,businessState:item.businessState,sourcePath:prepared?.filePath,
+    const supplements=pageRequirements(record,pageId);
+    if(supplements.length)instructions.restyle+='核对本页 supplements 并填写 supplementPlan，按本页审核要求逐项留证。';
+    const task={...target,supplements,revisionOf:s.revisionOf,name:item.name,design:item.design,businessState:item.businessState,sourcePath:prepared?.filePath,
      rules,ruleVersion:version(record),link:linkOf(record,pageId),profile:profile&&{...profile,components:(profile.components??[]).map(({name,count,width,height,state,sha256})=>({
       name,count,width,height,state,sha256,path:join(service.directory(id),'image-version-canvas','assets',sha256+'.png')}))},
      base:prior?.stem?{path:prior.path??join(directory(id),batchId,prior.jobFolder,'output',prior.stem+'.png'),sha256:prior.sourceSha256,versionId:prior.resultVersionId,theme:prior.theme}:undefined,
      family:step.phase==='restyle'?familyOf(record,pageId).map(p=>({name:p.name,pageId:p.pageId,source:p.source,link:linkOf(record,p.pageId)})):undefined,
-     designForm:step.phase==='restyle'?{theme:{role:'业务职责及目标造型',scene:'目标场景',props:'道具与图标',retire:[]},
+     designForm:step.phase==='restyle'?{...(supplements.length?{supplementPlan:'将本页补充要求转为目标题材的正向设计'}:{}),theme:{role:'业务职责及目标造型',scene:'目标场景',props:'道具与图标',retire:[]},
       ...(edge?{delta:'实际状态差异',preserve:'共用区域和不变内容'}:{}),designNote:'功能、状态、译文、风格与分区设计',regions:edge?'按原图像素填 [[x,y,宽,高]]':[]}:undefined,
      designSkill:step.phase==='restyle'?await designGuide(service,s.workflows.design):undefined,
      style,phase:step.phase,ticket:key,limit:item.limit,used:step.used,requestId:step.requestId,
@@ -571,7 +595,7 @@ export function createCreativeBatches(service,{restoration,components,batches,as
      if(input.decision==='repair'&&!defects.includes(input.defect))bad('请指定有效的缺陷分类。',400);
      if(action==='assess'&&input.decision==='pass'&&(blocked(record,pageId)||step.needsReview||step.review?.decision==='repair'))bad('底图或候选需要重新核对，不能晋级。');
      const revisionEvidence={};
-     if(action==='assess'&&input.decision==='pass')for(const reason of reviewReasons(s.revisionOf,pageId)){
+     if(action==='assess'&&input.decision==='pass')for(const reason of reviewReasons(record,pageId)){
       const entry=input.revisionEvidence?.[reason];
       if(typeof entry!=='string'||!entry.trim()||entry.length>1500)bad('请逐项填写返工核对证据 · '+reason,400);
       revisionEvidence[reason]=entry.trim();

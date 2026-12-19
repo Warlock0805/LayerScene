@@ -810,6 +810,76 @@ test('旧任务没有执行者记录但已领取，确认移交才可接续并�
  await act('claim',{confirmed:true,executor:'new-thread'});
  assert.notEqual(JSON.parse(await readFile(path)).progress[work.pageId].ticket,work.ticket);
 });
+test('整批补充要求按行关联同族与单页，未命中时不确认，原预算内修订可重开且审核逐项留证',async t=>{
+ const f=await family(t,3,true),[a,b,c]=f.pageIds;
+ const batch=await f.freeze(f.scope.suggestions),act=f.action(batch),{plan,confirm}=quickApi(f);
+ const intent='latest',note='签到系列的人物还是诸葛亮，共用区域不一致。\n签到2：按钮文字不对';
+ const unknown=await plan({intent,note:'其他系列的布局不对'});
+ assert(!unknown.canConfirm);await confirm(unknown,{},409);
+ for(const invalid of ['签到22：文字问题','除了签到系列，其他页改成红色','签到1、未命名页：改按钮']){
+  assert(!(await plan({intent,note:invalid})).canConfirm,invalid);
+ }
+ const several=await plan({intent,note:'签到1、签到2：按钮错位\n整批：保持原文'});
+ assert.deepEqual(several.supplements.map(g=>g.pageIds),[[b,c],[a,b,c]]);
+ const preview=await plan({intent,note});
+ assert(preview.canConfirm);assert.equal(preview.budget,0);
+ assert.deepEqual(preview.supplements.map(i=>i.pageIds),[[a,b,c],[c]]);
+ assert(preview.supplements[0].reasons.includes('题材残留'));
+ assert.equal((await act('status')).ruleVersion,1);
+ const result=await confirm(preview);
+ assert.equal(result.batchId,batch.batchId);assert.equal(result.hash,batch.hash);assert.equal(result.ruleVersion,2);
+ assert(result.prompt.includes('签到系列'));assert.equal(result.remaining,3);
+ await confirm(preview,{},409);
+ const repeated=await plan({intent,note});
+ assert.equal((await confirm(repeated)).ruleVersion,2);
+ const status=await act('status');assert.equal(status.pages[0].supplements.length,1);assert.equal(status.pages[2].supplements.length,2);
+ const first=await act('next');assert.equal(first.supplements.length,1);
+ const base={pageId:a,ticket:first.ticket,confirmed:true,theme,designNote:'保留签到状态'};
+ await act('prepare',base,400);
+ const ready=await act('prepare',{...base,supplementPlan:'原创重甲武将，按钮底座与资源栏保持统一'});
+ const {dispatch,reviewForm}=await act('begin',{...base,planPath:ready.planPath});
+ assert(dispatch.prompt.includes('原创重甲武将'));assert(!dispatch.prompt.includes('诸葛亮'));
+ assert.deepEqual(Object.keys(reviewForm.revisionEvidence).sort(),['共用区域不一致','题材残留'].sort());
+ const file=join(f.root,'回执.png');await writeFile(file,solidPng(960,720,85));
+ await act('receipt',{...base,callId:dispatch.callId,resultPath:file});
+ const review={...base,decision:'pass',note:'隔离测试',checks:reviewForm.checks,evidence:Object.fromEntries(Object.keys(reviewForm.evidence).map(k=>[k,'合成测试，无此类项目'])),risk:'合成',anchor:'色板',themeReview:'题材核对',continuity:'保持底座',components:[{id:'C01',name:'合成底图',role:'button'}]};
+ await act('assess',review,400);
+ await act('assess',{...review,revisionEvidence:{'共用区域不一致':'合成底板','题材残留':'合成测试无角色'}});
+});
+test('整批要求可随新批次冻结，重开自动定位整批子任务，补充制作不影响其余页',async t=>{
+ const f=await family(t,3,true),[a,b,c]=f.pageIds;
+ const batch=await f.freeze(f.scope.suggestions),act=f.action(batch),{plan,confirm}=quickApi(f);
+ const work=await act('next');await act('fail',{pageId:a,ticket:work.ticket,reason:'尺寸错误',defect:'frame'});await act('pause');
+ const intent='latest',note='签到1：按钮偏移';
+ const first=await plan({intent,note});
+ assert.deepEqual(first.supplements[0].pageIds,[b]);
+ const child=await confirm(first);assert.equal(child.budget,3);
+ assert.equal(child.revisionOf.batchId,batch.batchId);
+ const update=await plan({intent,note:'签到2：标题字体不对'});
+ assert.equal(update.batchId,child.batchId);assert.equal(update.budget,0);
+ const updated=await confirm(update);assert.equal(updated.ruleVersion,2);
+ const status=await f.action(child)('status');
+ assert.deepEqual(status.pages.map(p=>p.supplements?.length??0),[0,1,1]);
+ assert.equal(status.remaining,3);assert.equal(status.children.length,0);
+ assert((await act('status')).paused);
+});
+test('全部按最新规则继续可选填补充制作要求，显示关联页，重新打开查看已保存的本页要求',async t=>{
+ const f=await family(t,3,true);await f.freeze(f.scope.suggestions);
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.url.href});
+ const el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
+ await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden,'批量处理');
+ await click('batch-open');await click('latest');
+ assert(!el('question').hidden);
+ const note=el('problem');note.value='签到2：按钮和文字位置偏移';note.oninput();await page.advanceTimers(400);
+ await page.waitFor(()=>el('matches').querySelector('p')?.textContent.includes('签到2')&&!el('confirm-quick').disabled,'单页匹配');
+ assert(!el('matches').querySelector('p').textContent.includes('签到1'));
+ await click('confirm-quick');
+ await page.waitFor(()=>el('quick-prompt').value?.includes('按钮和文字位置偏移'),'复制补充要求');
+ await click('quick-close');
+ await page.waitFor(()=>el('saved-requirements').querySelector('p')?.textContent.includes('按钮和文字位置偏移'),'查看已保存要求');
+ await click('close');
+});
 async function family(t,n=2,externalStyle=false){
  const f=await fixture(t,externalStyle);await f.bind(f.style);
  const pageIds=[f.pageId];

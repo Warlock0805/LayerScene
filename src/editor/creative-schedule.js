@@ -145,7 +145,7 @@ export function amend(service,r,input,profiles){
   }
   if(s.ticket){delete s.ticket;if(s.state==='running')s.state='waiting';}
  }
- const entry={...(Object.keys(profiles).length?{profiles:JSON.parse(JSON.stringify(profiles))}:{}),version:version(r)+1,at:new Date().toISOString(),rules,links,independent,parent:old.digest??r.hash};
+ const entry={...(Object.keys(profiles).length?{profiles:JSON.parse(JSON.stringify(profiles))}:{}),version:version(r)+1,at:new Date().toISOString(),rules,links,independent,supplements:old.supplements,parent:old.digest??r.hash};
  for(const [pageId,s] of Object.entries(r.progress)){
   if(s.rework)continue;
   if(s.used||s.phase!=='restyle'){

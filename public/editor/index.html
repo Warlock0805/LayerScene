@@ -883,12 +883,23 @@
   <button id="creative-batch-continue" class="primary">继续制作</button>
   <button id="creative-batch-redo">重新制作</button>
   <button id="creative-latest">全部按最新规则继续</button>
-  <label>处理阶段 <select id="creative-stage"></select></label>
-  <label>选择范围 <select id="creative-range"></select></label>
+  <button id="creative-pause" hidden>暂停后续制作</button>
+  <label id="creative-stage-label">处理阶段 <select id="creative-stage"></select></label>
+  <label id="creative-range-label">选择范围 <select id="creative-range"></select></label>
   <select id="creative-filter" aria-label="审核筛选" hidden></select>
   <button id="creative-refresh">刷新范围</button>
   <label>查看任务 <select id="creative-history"></select></label>
-  <details><summary>高级返工</summary><button id="creative-redo" hidden>按最新规则重新制作</button></details>
+  <details id="creative-manage" hidden>
+   <summary>更多操作</summary>
+   <div class="creative-actions">
+    <button id="creative-check">更新进度</button>
+    <button id="creative-recopy">仅复制已有提示词</button>
+    <button id="creative-resume">仅恢复原任务</button>
+    <button id="creative-retry">仅重试失败项目</button>
+    <button id="creative-redo" hidden>高级返工</button>
+    <div id="creative-owner-actions"></div>
+   </div>
+  </details>
  </div>
  <div class="creative-body">
   <section class="creative-list"><div id="creative-totals"></div><div id="creative-pages"></div></section>
@@ -905,11 +916,7 @@
    </div>
    <div id="creative-task" hidden>
     <h3 id="creative-current"></h3><p id="creative-stats"></p>
-    <div class="creative-actions">
-     <button id="creative-pause">暂停后续制作</button><button id="creative-resume">继续未完成任务</button>
-     <button id="creative-retry">仅重试失败项目</button><button id="creative-check">更新进度</button>
-     <button class="primary" id="creative-recopy">复制接续提示词</button>
-    </div>
+    <div id="creative-saved-requirements"></div>
     <div id="creative-ownership"></div>
     <div id="creative-audit">
      <div id="creative-versions"></div>
@@ -924,7 +931,7 @@
       <button id="creative-amend">保存新要求并暂停</button>
      </details>
     </div>
-    <label id="creative-fallback">执行提示词<textarea id="creative-prompt" rows="9" readonly></textarea></label>
+    <details id="creative-fallback"><summary>查看执行提示词</summary><textarea id="creative-prompt" aria-label="执行提示词" rows="9" readonly></textarea></details>
    </div>
    <p role="status" id="creative-message"></p>
   </aside>
@@ -934,9 +941,11 @@
  <div class="creative-header"><h2 id="creative-quick-title">继续制作</h2><button id="creative-quick-close">关闭</button></div>
  <section>
   <div id="creative-question">
-   <label for="creative-problem">想改哪里？</label>
+   <label id="creative-question-label" for="creative-problem">想改哪里？</label>
+   <p id="creative-hint" hidden>每行一条，写明界面名或系列名。要应用到全部待制作页，请以“整批：”开头。</p>
    <textarea id="creative-problem" rows="3" maxlength="800" placeholder="例如：角色还保留原来的造型，几个界面的共用按钮也不一致。"></textarea>
   </div>
+  <div id="creative-matches" aria-live="polite"></div>
   <div id="creative-brief" aria-live="polite"></div>
   <details id="creative-breakdown"><summary>查看范围、依据与预算明细</summary><div id="creative-breakdown-list"></div></details>
   <details id="creative-quick-options"><summary>高级调整</summary>

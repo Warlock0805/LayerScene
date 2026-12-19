@@ -29,6 +29,64 @@ function recommend(note){
   reasons.includes('底图错误')?'downstream':'single';
  return {limited,range,reasons:reasons.length?reasons:['其他']};
 }
+// 每行只从明确的名称、系列或整批范围推导对象。制作语义和视觉结论由执行者核对。
+function matchRequirements(note,items,links,anchors,targets,blockers){
+ const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/gu,'');
+ const aliases=new Map();
+ for(const item of items){
+  const name=normalize(item.name),short=name.replace(/^\d+[-_.、]/,'');
+  for(const key of new Set([name,short])){
+   if(!key)continue;
+   if(!aliases.has(key))aliases.set(key,[]);
+   aliases.get(key).push(item.pageId);
+  }
+ }
+ const names=[...aliases.keys()].sort((a,b)=>b.length-a.length);
+ const rows=[],selected=new Set(targets.map(x=>x.pageId));
+ for(const text of new Set(note.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))){
+  const value=normalize(text),ids=new Set();
+  let error='';
+  if(/^(?:除了?|排除|跳过|不要改|不含)|(?:以外|之外|除外)/.test(value)){
+   error='请直接写出需要处理的界面或系列，避免误选排除项';
+  }else if(/^(?:整批|全部界面|所有界面|全工程|全局)(?:[:，、]|都|统一|需要|的)/.test(value)){
+   for(const id of selected)ids.add(id);
+  }else{
+   const head=value.split(':',1)[0];
+   if(value.includes(':')&&/[、,\/]/.test(head)&&head.split(/[、,\/]/).some(name=>!aliases.has(name.replace(/系列$/,'')))){
+    error='界面列表中有未匹配的名称，请核对或分行填写';
+   }
+   for(let at=0;at<value.length;at++){
+    const key=names.find(name=>value.startsWith(name,at)&&!/^\d/.test(value.slice(at+name.length)));
+    if(!key)continue;
+    const family=/^(?:系列|同族|全套|整组)/.test(value.slice(at+key.length))||/^(?:整个|整组|全套)/.test(value);
+    if(at>0&&!/[,。;:、/和与及「【“(]/.test(value[at-1])&&!family&&!/^(?:请|仅|只|修改|调整|针对|关于|请将|把|将|只改|只修|仅改|界面|请把|请修改)$/.test(value.slice(0,at)))continue;
+    const matches=aliases.get(key);
+    if(matches.length!==1){error='名称有重名，请写完整界面名';break;}
+    for(const id of revisionRangeFor(matches[0],family?'family':'single',links,anchors))ids.add(id);
+    at+=key.length-1;
+    if(family&&value.startsWith('系列',at+1))at+=2;
+    if(!/^(?:、|,|和|与|及|\/)/.test(value.slice(at+1)))break;
+   }
+  }
+  const pageIds=items.filter(x=>ids.has(x.pageId)&&selected.has(x.pageId)).map(x=>x.pageId);
+  if(!ids.size)error||='未识别界面，请在行首写明界面名、系列名或“整批：”';
+  else if(pageIds.length!==ids.size)error='含已保留或待核对页，请缩小范围或单独重新制作';
+  if(error)blockers.push('第 '+(rows.length+1)+' 条 · '+error);
+  rows.push({text,pageIds,reasons:recommend(text).reasons});
+ }
+ return rows;
+}
+function mergeRequirements(prior,added){
+ const groups=[...prior];
+ for(const row of added)if(!groups.some(old=>old.text===row.text&&old.pageIds.length===row.pageIds.length&&row.pageIds.every(id=>old.pageIds.includes(id))))groups.push(row);
+ return groups;
+}
+function addRequirements(r,supplements){
+ const old=latest(r);
+ const entry={version:version(r)+1,at:new Date().toISOString(),parent:old.digest??r.hash,
+  rules:old.rules,links:old.links,independent:old.independent,supplements};
+ (r.amendments??=[]).push({...entry,digest:digest(entry)});
+}
 const done=s=>s.state==='completed'&&!s.needsReview&&!['hold','repair'].includes(s.review?.decision);
 const flight=s=>s.unknown||s.state==='running'&&(s.used||s.callId)&&!s.returned;
 function protection(project,item){
@@ -64,7 +122,19 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
     if(intent==='redo')return key===pageId&&x.phase==='restyle';
     return !done(x)||awaitingFirst(r,key);
    });
-   if(pending||intent==='latest'||batchId&&intent==='continue')return r;
+   if(intent==='latest'){
+    // 整批已转入同一个关联任务时，直接接续那份清单，不重新占用整批预算。
+    let current=r;
+    while(current.scope.items.length){
+     const child=current.transfers[current.scope.items[0].pageId]?.batchId;
+     if(!child||!current.scope.items.every(i=>current.transfers[i.pageId]?.batchId===child))break;
+     const next=await inspectRecord(id,child);
+     if(next.cancelled||next.scope.revisionOf?.range!=='all')break;
+     current=next;
+    }
+    return current;
+   }
+   if(pending||batchId&&intent==='continue')return r;
   }
   bad(intent==='redo'?'当前页没有可关联的换风格任务，请先在批量处理中选择制作范围。':'没有可接续的任务，请在批量处理中查看已完成结果。');
  }
@@ -187,13 +257,21 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   const sizes=[...new Set((reuse?s.items.filter(i=>selected.has(i.pageId)):rows).map(i=>i.design.width+'×'+i.design.height))];
   const focusNotes=targets.flatMap(x=>perPage[x.pageId]??[]);
   if(intent==='latest')reasons.push(...new Set(focusNotes));
-  const plan={request,rootId,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
+  const prior=(old.supplements??[]).map(group=>({...group,pageIds:group.pageIds.filter(key=>selected.has(key))})).filter(group=>group.pageIds.length);
+  const additions=intent==='latest'&&note?matchRequirements(note,s.items,links,s.anchors,targets,blockers):[];
+  const supplements=mergeRequirements(prior,additions);
+  const amend=reuse&&supplements.length>prior.length;
+  if(amend&&supplements.slice(prior.length).some(g=>g.pageIds.some(key=>{
+   const step=r.progress[key];
+   return step.state!=='waiting'||step.used||step.requestId||step.designPrepared;
+  })))blockers.push('关联页已领取或准备，请先核对原请求。');
+  const plan={request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
    changed:diff?.changed??[],requirement:version(r),skill:(reuse?diff?.skill.original:data?.workflows.design)?.version,
    style:styles.join('、'),size:sizes.join('、'),manual:(reuse?old.rules:data?.rules)?.firstReview==='manual',
    paused:r.paused,owner:r.execution?.owner,transfer,used:current.used,remaining:current.remaining,budget:reuse?0:targets.length,
    resume:reuse&&r.paused,pause:!reuse&&!r.paused,reuse,canConfirm:!blockers.length,canUpdate:!!data,
    links:Object.fromEntries(Object.entries(links).filter(([key])=>selected.has(key)))};
-  return {r,pack,perPage,plan:{...plan,digest:digest([plan,r,p.revision,data?.digest])}};
+  return {r,pack,perPage,additions:supplements.slice(prior.length),plan:{...plan,digest:digest([plan,r,p.revision,data?.digest])}};
  }
  return async function quick(id,input){
   if(!input?.confirmed)return (await propose(id,input??{})).plan;
@@ -211,7 +289,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
     if(original.lastQuick.key!==key||original.cancelled)bad('任务状态已变更。');
     return view(original);
    }
-   const {r,pack,plan,perPage}=await propose(id,input);
+   const {r,pack,plan,perPage,additions}=await propose(id,input);
    if(!plan.canConfirm||plan.digest!==input.digest)bad('任务、范围或规则已变化，请重新分析后确认。');
    if(plan.reuse){
     if(plan.transfer){
@@ -219,7 +297,8 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
      r.paused=true;
      executionAccess(r,{action:'handover',editor:true,confirmed:true,expectedOwner:plan.owner??null},bad);
     }
-    if(plan.resume||plan.transfer||r.retryOnly){
+    if(plan.amend)addRequirements(r,mergeRequirements(latest(r).supplements??[],additions));
+    if(plan.amend||plan.resume||plan.transfer||r.retryOnly){
      resumeBatch(r);
      r.lastQuick={id:operationId,key};
      await save(r);
@@ -228,9 +307,9 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    }
    const {data}=pack;
    return commitRevision(id,{operationId,batchId,hash:r.hash,pageId:plan.request.pageId,range:plan.range,mode:'latest',
-    reasons:plan.reasons.length?plan.reasons:['其他'],note:plan.request.note||'按最新规则继续未完成项，依据原候选证据逐项核对。',
+    reasons:plan.reasons.length?plan.reasons:['其他'],note:input.intent==='redo'?plan.request.note:'按最新规则继续未完成项，依据原候选证据逐项核对。',
     digest:data.digest,links:data.links,confirmed:true,pageIds:plan.targets.map(x=>x.pageId)},
-    {pack,key,perPage:input.intent==='latest'?perPage:undefined});
+    {pack,key,supplements:plan.supplements,perPage:input.intent==='latest'?perPage:undefined});
   });
  };
 }

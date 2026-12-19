@@ -345,6 +345,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   zoom.oninput();
   batch('diagnosis').textContent=[c.frame||'画幅校验通过',c.skillStatus==='accepted'?'工作流已通过':'工作流未通过',p.adopted?'已采用整图':'未采用',
    p.dependency,p.theme&&'主题 · '+[p.theme.role,p.theme.scene,p.theme.props].join(' / '),p.theme?.retire.length&&'排除 · '+p.theme.retire.join('、'),p.preserve&&'保护区域 · '+p.preserve,p.delta&&'变化 · '+p.delta,p.assessment?.themeReview,p.assessment?.continuity,
+   ...(task.supplements??[]).filter(g=>g.pageIds.includes(p.pageId)).map(g=>'补充制作要求 · '+g.text),
+   p.supplementPlan&&'本页补充设计 · '+p.supplementPlan,
    ...Object.entries(p.assessment?.revisionEvidence??{}).map(([key,text])=>key+' · '+text),
    p.assessment?.note||c.reason||p.reason,p.review?.note,p.dependents.length?'关联页 '+p.dependents.join('、'):''].filter(Boolean).join(' · ');
   batch('note').value=p.review?.note??'';
@@ -397,15 +399,16 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  }
  function executionPanel(value){
   const own=batch('ownership'),e=value.execution,p=value.pauseInfo,links=batch('linked');
-  own.replaceChildren();links.replaceChildren();
+  const management=batch('owner-actions');
+  management.replaceChildren();own.replaceChildren();links.replaceChildren();
   const button=(root,title,run)=>{const b=node('button',title);connect(b,message,run);root.append(b);};
   own.append(node('p','批次 '+value.batchId));
   own.append(node('p',e?.pending?'待新对话接管 · 复制提示词到新对话':e?.owner?'执行对话 '+e.owner+' · '+(creativeStages[e.phase]??'已接管')+' · '+(value.items.find(i=>i.pageId===e.pageId)?.name??'')+' · '+new Date(e.lastActivity).toLocaleString():'尚未绑定执行对话'));
   if(e?.interrupted&&!e.pending)own.append(node('p','执行者可能中断 · 超过 30 分钟未活动。核实原对话后暂停并移交。'));
   if(value.paused)own.append(node('p',(p?.source??'历史暂停，来源未记录')+(p?.at?' · '+new Date(p.at).toLocaleString():'')+' · '+(p?.reason??value.stopReason??'已暂停')+' · '+(p?.condition??'先核对在途调用')));
   const confirmAction=(title,action)=>{
-   const label=node('label'),check=node('input');check.type='checkbox';label.append(check,node('span','确认'+title));own.append(label);
-   button(own,title,async()=>{
+   const label=node('label'),check=node('input');check.type='checkbox';label.append(check,node('span','确认'+title));management.append(label);
+   button(management,title,async()=>{
     if(!check.checked)throw Error('请勾选确认'+title+'。');
     await request('control',{action,confirmed:true,expectedOwner:e?.owner??null,batchId:value.batchId,hash:value.hash});await freshTask(value.batchId);
    });
@@ -580,6 +583,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
     const b=node('button','打开关联返工');connect(b,message,()=>freshTask(p.transfer.batchId));info.append(b);
    }
   }
+  for(const group of task?.supplements??[])if(group.pageIds.includes(p.pageId))info.append(node('p','补充要求 · '+group.text));
   if(p.dependents?.length)info.append(node('p','关联页 · '+p.dependents.join('、')));
   if(p.ruleVersion)info.append(node('p','制作要求 v'+p.ruleVersion+(p.needsReview?' · 新要求待复核':'')));
   if(p.review?.note)info.append(node('p','人工审核 · '+p.review.note));
@@ -628,7 +632,25 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   options(batch('history'),[['','新建批次'],...plan.batches.map(b=>[b.batchId,
    (b.parentId?'返工 · ':'')+creativeStages[b.stage]+' · '+b.total+' 页 · '+new Date(b.createdAt).toLocaleString()])],id);
  }
+ function showSupplements(container,groups,items){
+  container.replaceChildren();
+  if(!groups?.length)return;
+  const names=new Map(items.map(p=>[p.pageId,p.name]));
+  container.append(node('strong','补充要求 · 关联 '+new Set(groups.flatMap(g=>g.pageIds)).size+' 页'));
+  for(const g of groups){
+   const pages=g.pageIds.map(id=>names.get(id)).filter(Boolean);
+   const summary=pages.length>6?pages.slice(0,4).join('、')+' 等 '+pages.length+' 页':pages.join('、');
+   container.append(node('p',(summary||'未匹配')+' · '+g.text));
+   if(pages.length>6){
+    const detail=node('details');detail.append(node('summary','查看关联页'),node('p',pages.join('、')));container.append(detail);
+   }
+   container.append(node('p','制作与审核 · '+g.reasons.join('、')));
+  }
+ }
  function setMode(next){
+  if(task?.batchId!==next?.batchId)batch('fallback').open=batch('manage').open=false;
+  for(const id of ['range-label','stage-label','refresh'])batch(id).hidden=!!next;
+  batch('manage').hidden=!next;batch('pause').hidden=!next;
   if(task?.batchId!==next?.batchId)batch('filter').value='';
   task=next;batch('redo').hidden=!next?.differences||!!next.cancelled||next.items.every(p=>p.transfer||p.rework||p.phase!=='restyle');batch('filter').hidden=!task;
   for(const key of ['range','stage'])batch(key).disabled=!!task;
@@ -638,6 +660,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   setMode(next);batch('stage').value=next.stage;
   const count=state=>task.items.filter(p=>p.state===state).length;
   batch('prompt').value=task.prompt;
+  showSupplements(batch('saved-requirements'),task.supplements,task.items);
   batch('current').textContent=(task.paused?'已暂停 · ':task.retryOnly?'仅重试失败 · ':'')+creativeStages[task.stage]+' · '+short(task.batchId);
   const running=task.items.filter(p=>p.state==='running'&&!p.rework).map(p=>p.name+' · '+creativeStages[p.phase]);
   batch('stats').textContent='已消耗 '+task.used+' 次 · 剩余预算 '+task.remaining+' 次 · 已有候选 '+task.items.filter(p=>p.candidate).length+' 页'+(running.length?'　'+stateLabel('running')+' '+running.join('、'):'');
@@ -659,6 +682,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('pause').disabled=task.paused||!count('running')&&!count('waiting');
   batch('resume').disabled=!!task.cancelled||!task.paused&&!task.retryOnly||task.items.some(p=>p.unknown);
   batch('retry').disabled=!!task.cancelled||!task.items.some(i=>i.state==='failed'&&!i.exhausted);
+  for(const id of ['pause','resume','retry'])batch(id).hidden=batch(id).disabled;
  }
  async function read(id){
   const value=await request('task?batchId='+id);
@@ -688,7 +712,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    await navigator.clipboard.writeText(task.prompt);
    message.textContent='已复制到剪贴板，可直接发送给 Codex。';
   }catch{
-   batch('prompt').focus();batch('prompt').select();
+   batch('fallback').open=true;batch('prompt').focus();batch('prompt').select();
    message.textContent='剪贴板不可用，提示词已选中，请按 Ctrl+C 复制。';
   }
  }
@@ -712,7 +736,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   await fresh(true);
   const poll=async()=>{
    if(!panel.open)return;
-   if(task&&!busy&&!quick.open&&!revision.open&&!batch('compare').open&&!batch('amendments').open)try{
+   if(task&&!busy&&!batch('manage').open&&!quick.open&&!revision.open&&!batch('compare').open&&!batch('amendments').open)try{
     const current=task,next=await request('task?batchId='+task.batchId);
     if(panel.open&&!busy&&task===current&&JSON.stringify(current)!==JSON.stringify(next))show(next);
    }catch(e){message.textContent=e.message;}
@@ -721,7 +745,11 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(panel.open)timer=setTimeout(poll,5000);
  });
  batch('close').onclick=()=>panel.close();
- panel.onclose=()=>{clearTimeout(timer);};
+ panel.onclose=()=>{clearTimeout(timer);batch('manage').open=false;};
+ panel.onclick=event=>{
+  const menu=batch('manage');
+  if(menu.open&&(!menu.contains(event.target)||event.target.tagName==='BUTTON'))menu.open=false;
+ };
  const quick=batch('quick'),problem=batch('problem'),brief=batch('brief'),feedback=batch('quick-feedback'),confirmQuick=batch('confirm-quick');
  const intents={continue:'继续制作',redo:'重新制作',latest:'全部按最新规则继续'};
  const rangesQuick={auto:'自动判断',family:'整个同族',single:'仅当前页',downstream:'当前页及受影响下游'};
@@ -732,7 +760,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const list=batch('breakdown-list'),target=d.targets;
   const summary=target.length<=6?target.map(x=>x.name).join('、'):target.slice(0,4).map(x=>x.name).join('、')+' 等';
   card.append(node('strong',d.name+' · '+d.stage),node('p',[d.style,d.size,d.skill,d.manual?'用户先确认首图':'沿用工作流审核'].filter(Boolean).join(' · ')));
-  card.append(node('h3',(d.reuse?'原任务接续':rangesQuick[d.range]??'整批更新')+' '+target.length+' 页 · 新增上限 '+d.budget+' 次'));
+  if(d.reuse&&d.request.intent==='latest')card.append(node('h3','沿用批次 '+short(d.batchId)+' · '+target.length+' 页 · 剩余 '+d.remaining+' 次'));
+  else card.append(node('h3',(d.reuse?'原任务接续':rangesQuick[d.range]??'整批更新')+' '+target.length+' 页 · 新增上限 '+d.budget+' 次'));
   if(summary)card.append(node('p',summary));
   if(d.reasons.length)card.append(node('p','建议核对 · '+d.reasons.join('、')));
   if(d.expanded)card.append(node('p','缺少已验收底图，建议从同族首图开始。'));
@@ -755,11 +784,13 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    const edge=d.links[x.pageId];
    list.append(node('p',(x.category||title)+' · '+x.name+(edge?' ← '+(names.get(edge.baseId)??'已验收底图'):'')+' · '+x.reason));
   }
+  showSupplements(batch('matches'),d.supplements,target);
+  if(d.amend&&d.canConfirm)brief.append(node('p','确认后保存为本批次要求 v'+(d.requirement+1)+'，不新建批次，不增加预算。'));
   if(d.duplicate)brief.append(node('p','相同要求已经冻结，本次直接接续。'));
   if(d.allWaiting&&d.reuse)brief.append(node('p','确认后继续所有等待项，结束仅重试失败页的限制。'));
   if(d.owner)brief.append(node('p','执行对话 '+d.owner));
   if(d.canConfirm){
-   brief.append(node('p',d.reuse?(d.resume?'确认后恢复原任务，':'使用原任务，')+'沿用剩余预算。':
+   if(!d.amend||d.resume)brief.append(node('p',d.reuse?(d.resume?'确认后恢复原任务，':'使用原任务，')+'沿用剩余预算。':
     (d.pause?'确认后暂停原任务，':'原任务保持暂停，')+'独立冻结以上范围和预算，保留历史成果。'));
    if(d.transfer)brief.append(node('p','确认后移交给新对话，原对话无法再发起调用。'));
    brief.append(node('p','自动建议仍需核对原图。复制不会授权或启动生图。'));
@@ -777,13 +808,14 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   clearTimeout(quickTimer);
   quickPlan=null;confirmQuick.disabled=true;batch('recheck').hidden=true;
   batch('breakdown').hidden=batch('quick-latest').hidden=true;
-  brief.replaceChildren();feedback.textContent='';
+  batch('matches').replaceChildren();brief.replaceChildren();feedback.textContent='';
   if(quickContext.intent==='redo'&&!problem.value.trim()){feedback.textContent='写下问题，自动判断影响范围。';return;}
   feedback.textContent='正在核对原图、已完成结果和任务进度…';
   const run=async()=>{
    try{
     const d=await request('quick',{...quickContext,note:problem.value,range:batch('quick-range').value});
     if(seq!==analysisId||!quick.open)return;
+    if(quickContext.intent==='latest'&&problem.value.trim()&&!Array.isArray(d.supplements))throw Error('当前服务尚未加载补充制作要求，请更新服务后重新分析。');
     quickPlan={...d,operationId:crypto.randomUUID()};paintQuick(d);
    }catch(e){if(seq===analysisId){feedback.textContent=e.message;batch('recheck').hidden=false;}}
   };
@@ -794,7 +826,11 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   quickContext={intent,pageId:id,batchId,projectId:getProject().id};
   receipt=null;
   batch('quick-title').textContent=intents[intent]+(intent==='redo'?' · '+(getProject().pages.find(p=>p.id===id)?.name??'当前页'):'');
-  batch('quick-range').value='auto';batch('question').hidden=batch('adjust-range').hidden=batch('adjust').hidden=intent!=='redo';
+  batch('quick-range').value='auto';batch('adjust-range').hidden=batch('adjust').hidden=intent!=='redo';
+  batch('question').hidden=intent==='continue';
+  batch('hint').hidden=intent!=='latest';
+  batch('question-label').textContent=intent==='latest'?'补充制作要求（选填）':'想改哪里？';
+  problem.placeholder=intent==='latest'?'例如：猜拳系列的人物还是诸葛亮，共用区域不一致。请按传奇题材重新设计角色。':'例如：角色还保留原来的造型，几个界面的共用按钮不一致。';
   batch('quick-options').open=batch('breakdown').open=false;
   batch('quick-options').hidden=true;
   batch('quick-prompt').value='';batch('quick-prompt').hidden=true;
@@ -810,7 +846,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  quick.onclose=()=>{++analysisId;clearTimeout(quickTimer);};
  batch('quick-latest').onclick=()=>openQuick('latest',quickContext.pageId,quickPlan.rootId);
  for(const [button,intent] of [['page-redo','redo'],['continue','continue'],['batch-continue','continue'],['batch-redo','redo'],['latest','latest']]){
-  batch(button).onclick=()=>openQuick(intent,getPage().id,button==='latest'&&!task?.revisionOf?task?.batchId:undefined);
+  batch(button).onclick=()=>openQuick(intent,getPage().id,button==='batch-continue'||button==='latest'&&(!task?.revisionOf||task.revisionOf.range==='all')?task?.batchId:undefined);
  }
  async function copyQuick(){
   const field=batch('quick-prompt');field.value=receipt.prompt;

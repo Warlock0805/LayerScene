@@ -27,7 +27,7 @@ export function themeDesign(service,input,step,edge,rules,baseTheme){
  const locked=list(rules.direction?.exceptions);
  const retire=[...new Set([...(baseTheme?.retire??[]),...theme.retire,...list(rules.direction?.forbidden)].map(t=>t.trim()).filter(t=>!locked.includes(t)))];
  if(retire.length>48)throw service.editError('请精简原题材替换清单。',400);
- const positive=[role,scene,props,step.designNote,rules.art,edge?.delta,delta,preserve].join('\n');
+ const positive=[role,scene,props,step.designNote,step.supplementPlan,rules.art,edge?.delta,delta,preserve].join('\n');
  if(retire.some(term=>positive.toLowerCase().includes(term.trim().toLowerCase())))
   throw service.editError('设计说明仍要求绘制已列为替换的原题材标志，请改用目标题材的正向描述。',409);
  step.theme={role,scene,props,retire};

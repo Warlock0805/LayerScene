@@ -1269,6 +1269,46 @@ test('重复系统性偏差整批停止，已领取零请求页恢复后轮转�
  const status=await act('status');assert.equal(status.paused,true);assert.match(status.stopReason,/重复/);
 });
 
+test('同族状态页少一像素时自动衔接校正审核、原调用晋级和后续页继承',async t=>{
+ const f=await family(t,3,true),[a,b,c]=f.pageIds,pack=await f.freeze(f.scope.suggestions),act=f.action(pack);
+ const file=join(f.root,'状态页.png');
+ const variant={confirmed:true,theme,regions:[[2,2,20,20]],delta:'改变领取按钮',preserve:'保持资源栏和背景'};
+ const work=async(pageId,width)=>{
+  const take=await act('next');assert.equal(take.pageId,pageId);
+  const run=(action,extra={},status)=>act(action,{pageId,ticket:take.ticket,...extra},status);
+  const ready=await run('prepare',pageId===a?{confirmed:true,theme}:variant);
+  const {dispatch,reviewForm}=await run('begin',{confirmed:true,planPath:ready.planPath});
+  const raw=solidPng(width,720,72);await writeFile(file,raw);
+  const result=await run('receipt',{callId:dispatch.callId,resultPath:file});
+  const review={decision:'pass',checks:reviewForm.checks,note:'合成回执',risk:'合成',anchor:'色板',themeReview:'纯色样本',continuity:'合成底色延续',
+   evidence:Object.fromEntries(Object.keys(reviewForm.evidence).map(k=>[k,'合成测试'])),components:[{id:'C01',name:'测试',role:'button'}]};
+  return {run,review,ready,raw,dispatch,row:result.pages.find(p=>p.pageId===pageId)};
+ };
+ const parent=await work(a,960);
+ const root=(await parent.run('assess',parent.review)).pages[0];
+ await act('review',{pageId:a,decision:'pass',verified:true,candidateId:root.candidateId,note:'确认合成首图'});
+ const {run,row,raw,ready,dispatch,review}=await work(b,959);
+ assert.equal(row.correction.width,960);
+ const correctionSha256=row.correction.sha256;
+ await run('assess',{...review,correctionSha256:'0'.repeat(64)},409);
+ await run('assess',{...review,correctionSha256,continuity:''},400);
+ const result=await run('assess',{...review,correctionSha256});
+ assert.equal(result.pages[1].state,'completed');assert.equal(result.remaining,1);
+ assert.equal(result.pages[1].candidateId,row.candidateId);
+ const job=JSON.parse(await readFile(ready.manifestPath)),call=job.calls.find(i=>i.id===dispatch.callId);
+ assert.equal(job.calls.length,2);assert.equal(call.status,'accepted');
+ assert.deepEqual(await readFile(call.result.path),raw);assert.deepEqual(await readFile(ready.outputPath),raw);
+ const report=JSON.parse(await readFile(call.verification.path));
+ assert.equal(report.input_sha256,digest(raw));assert.equal(report.frame_correction.sha256,correctionSha256);
+ assert.deepEqual(report.frame_correction.original_report.failures,['full-canvas output dimensions must match its accepted base']);
+ assert.equal(report.frame_correction.aligned_report.ok,true);
+ const repeat=await f.ok('/api/canvas/restyle/sync',{requestId:ready.requestId});
+ assert.equal(repeat.candidates.at(-1).sha256,correctionSha256);
+ const next=await act('next');assert.equal(next.pageId,c);assert.equal(next.base.sha256,correctionSha256);
+ const prepared=await act('prepare',{pageId:c,ticket:next.ticket,...variant});
+ assert.equal(digest(await readFile(JSON.parse(await readFile(prepared.planPath)).edit_object)),correctionSha256);
+ assert.equal((await act('status')).remaining,1);
+});
 test('采用局部修订底图后已准备的零调用页核对新版，旧清单保留，原计划不能派发',async t=>{
  const f=await family(t,2,true),[a,b]=f.pageIds,pack=await f.freeze(f.scope.suggestions),act=f.action(pack);
  const parent=await act('next'),run=(action,data)=>act(action,{pageId:a,ticket:parent.ticket,...data});

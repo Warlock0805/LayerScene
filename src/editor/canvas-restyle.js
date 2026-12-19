@@ -193,7 +193,16 @@ async function readFormal(service,request,job,item,call){
   components.source_sha256!==request.source.sha256||components.spec_sha256!==review.review_inputs.spec_sha256||
   components.coordinate_space!=='source'||!isDeepStrictEqual(components.canvas_size,[request.source.width,request.source.height])||
   !Array.isArray(components.components)||!components.components.length)fail();
- return {path,components:item.components,componentBytes,verification:item.verification,bytes:formal,width:raw.width,height:raw.height};
+ const correction=review.frame_correction;
+ if(correction||report.frame_correction){
+  const aligned=correction?.aligned_report,original=correction?.original_report;
+  if(!request.creativeBatchId||call.method!=='full_canvas_edit'||!isDeepStrictEqual(correction,report.frame_correction)||
+     original?.input_sha256!==call.result.sha256||correction.original?.sha256!==call.result.sha256||
+     aligned?.input_sha256!==correction.sha256||aligned?.ok!==true||aligned.machine_checks?.status!=='passed'||
+     aligned.metrics?.base_sha256!==call.images.edit_object.sha256||
+     !isDeepStrictEqual(aligned.review_inputs,review.review_inputs)||!isDeepStrictEqual(aligned.visual_review,review.visual_review))fail();
+ }
+ return {path,components:item.components,componentBytes,verification:item.verification,bytes:formal,width:raw.width,height:raw.height,correctionHash:correction?.sha256};
 }
 
 async function keepProjectFile(service,projectId,file,bytes){
@@ -618,12 +627,13 @@ export function createCanvasRestyles(service,previews){
        const project=await service.readCanvasProject(request.projectId);
        const previous=project.visualDrafts?.candidates?.find(c=>
         c.skill?.requestId===requestId&&c.skill.callId===call.id&&c.skill.correction);
-       if((normalize&&call.status==='returned')||previous){
+       if((normalize&&call.status==='returned')||previous||formal?.correctionHash){
         const base=job.items.find(i=>i.stem===item.base_stem)?.output;
         const size=base&&await imageEvidence(service,base.path,request.directories.output);
         if(base&&size.sha256!==base.sha256)throw service.editError('底图摘要不符。',409);
         const fixed=correctFrame(request.designSize,image.bytes,size);
-        if(previous&&previous.sha256!==fixed?.correction.sha256)throw service.editError('校正版摘要不符。',409);
+        if(previous&&previous.sha256!==fixed?.correction.sha256||formal?.correctionHash&&formal.correctionHash!==fixed?.correction.sha256)
+         throw service.editError('校正版摘要不符。',409);
         if(fixed)image={...image,...fixed};
        }
        const reason=frameIssue(request.designSize,image);

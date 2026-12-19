@@ -116,7 +116,7 @@ function prompt(scope,hash,used,execution){
   '按工程风格与明确的单页覆盖统一配色、造型、材质、边框、按钮、图标、标题、字体效果与交互状态。换风格以每页设计画幅为准，按设计比例生成高清原图。'+(scope.rules.layout==='in_place'?'同画幅保留布局，比例冲突时重新布局。':'首张底图默认修改布局，按业务分区重新布局。')+(scope.rules.language==='zh-CN'?'按冻结词表将英文转为简体中文。':'保留原文。')+'保留全部功能、文字含义、数字、业务状态、功能层级和控件数量。场景与装饰可调整，排除基准页独有的人物、建筑、场景和业务内容。使用 prepare 返回的计划和 begin 命令，回执先同步核对画幅再审核晋级，画幅不合格时保留原件并停止该页。',
   '按目标游戏题材重新设计原创角色、场景、道具和小图标，保留业务功能、职责与状态，排除原 IP 造型。先核对同族原图，关系缺失在准备前用 defer 暂挂该页并接续 next。后续状态必须以绑定的已验收完整底图为第一输入，使用 family_extension 和 full_canvas_edit，只编辑差异，禁止重新分区。逐区并排审核并填写 themeReview、continuity。',
   '先读 designSkill、工程规范 profile 和底图关系。实际看图后按 designForm 填写 theme、designNote，同族填写 delta、preserve 与差异区域，再用 prepare 和 begin。仅 maySubmit=true 可调用一次。按返回命令 receipt 登记原件、assess 提交真实审核，返工原因逐项填写 revisionEvidence，缺陷填 style/layout/text/state/mask/frame/content/other，严重偏差标记 severe。未知回执用 fail "原因" unknown，停止新调用。未核实底图不得独立重画。',
-  '优先复用已确认共用组件及同批已审素材，核实继承关系后只增量识别和制作差异。恢复所有实例、普通文字效果、层序和完整满条，显示比例单记。保护原图、历史版本、手动修改替换删除与布局。每页单独留存候选、调用记录和审核结果，自动同步并做本地检查，不自动采用。',
+  '同族画幅微差由工具自动校正并关联原调用。按 status 的 correction 和 reviewForm 对照原件与校正版，核验内容后走原 assess，无需因像素微差询问、改用 copy-final 或重新生图。优先复用已确认共用组件及同批已审素材，核实继承关系后只增量识别和制作差异。恢复所有实例、普通文字效果、层序和完整满条，显示比例单记。保护原图、历史版本、手动修改替换删除与布局。每页单独留存候选、调用记录和审核结果，自动同步并做本地检查，不自动采用。',
   '冻结生图总上限 '+budget+' 次，已用 '+used+' 次，剩余 '+Math.max(0,budget-used)+' 次，以最新 status 为准。逐页受清单与原审批双重约束。复制不授权生图或委派。执行前核对用户明确授权、冻结范围和预算，缺少授权先停在确认处。达到上限、连续五次基础设施异常、原流程停止或结果不明即停。中断只从原账本接续，失败单独重试。'
  ].join('\n');
 }
@@ -429,7 +429,7 @@ export function createCreativeBatches(service,{restoration,components,batches,as
   return {budgetNotice:budgetNotice(record),batchId:s.batchId,hash,paused,readOnly,revisionOf:s.revisionOf,children:record.children,anchors:s.anchors,skill:designOf(record),workflow:s.workflows.restyle?.fingerprint,execution:executionView(record),pauseInfo:record.pauseInfo,budget:s.budget,remaining,rules:rulesFor(service,latest(record).rules),
    ruleVersion:version(record),stopReason:record.stopReason,next:pending?{pageId:pending.pageId,command:cmd+' sync '+pending.pageId+' '+record.progress[pending.pageId].ticket}:next&&{pageId:next.pageId,command:cmd+' next'},
    continuity:continuationInfo(record),continuationPolicy:record.continuation?.policy,
-   instructions:'先核对用户授权。按 next.command 优先同步待校正回执，审核校正版需核实 correctionSha256。运行中先同步，核对原执行者已结束后才可 recover。局部待修和缺底图页面留待复核，按 next 继续独立页。暂停时停止派发。严禁另建任务。',
+   instructions:'先核对用户授权。按 next.command 优先同步待校正回执，校正版按 reviewForm.correctionSha256 核对后走原 assess，工具自动衔接同族审核与晋级，无需因微小尺寸差异询问用户、复制定稿或重画。运行中先同步，核对原执行者已结束后才可 recover。局部待修和缺底图页面留待复核，按 next 继续独立页。暂停时停止派发。严禁另建任务。',
    pages:s.items.map(({name,pageId,source})=>{
     const {phase,state,reason,ticket,used}=record.progress[pageId];
     return {name,pageId,phase,state,used:used+priorUsed(record,pageId),repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState:annotate(record,{pageId}).displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),

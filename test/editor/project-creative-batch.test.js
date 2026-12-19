@@ -302,7 +302,11 @@ test('顶部打开批量处理，冻结后可手动复制，重新打开可接�
  await page.click('#creative-close');
  assert.equal(page.$('#creative-batch').open,false);
  await page.click('#creative-batch-open');
- await page.waitFor(()=>page.$('#creative-prompt').value===text,'接续');
+ await page.waitFor(()=>page.$('#creative-prompt').value?.includes('原制作对话 fixture-thread'),'按原对话接续');
+ const reopened=page.$('#creative-prompt').value;
+ assert.doesNotMatch(reopened,/claim --confirmed/);
+ const frozen=prompt=>prompt.split('\n').filter(line=>!line.includes('开发、测试、提交只查看'));
+ assert.deepEqual(frozen(reopened),frozen(text));
 });
 
 test('分层稿成为单页导出依据，组件与文字来自准确保存版',async t=>{
@@ -785,13 +789,59 @@ test('设计尺寸已变时接续阻断，原任务保持暂停，最新规则�
  assert((await f.action(batch)('status')).paused);
  const next=await plan({intent:'latest'});assert.equal(next.size,'160×120');
 });
+test('继续制作默认保留原制作对话，移交必须重新预览，重复确认不改变凭据',async t=>{
+ const f=await family(t,2,true),pack=await f.freeze(f.scope.suggestions),act=f.action(pack);
+ const first=await act('next');await act('pause');
+ const {plan,confirm}=quickApi(f),resume=await plan({intent:'continue'});
+ assert.equal(resume.transfer,false);assert.equal(resume.canTransfer,true);
+ assert.equal(resume.owner,'fixture-thread');assert(resume.canConfirm);
+ await confirm(resume,{transfer:true},409);
+ assert((await act('status')).paused);
+ const operationId=randomUUID(),state=await confirm(resume,{operationId});
+ assert.equal(state.execution.owner,'fixture-thread');assert(!state.execution.pending&&!state.paused);
+ assert.equal(state.remaining,pack.budget);assert.match(state.prompt,/原制作对话/);assert.doesNotMatch(state.prompt,/claim --confirmed/);
+ await act('claim',{executor:'another-chat',confirmed:true},409);
+ await act('next',{executor:'another-chat'},409);
+ const take=await act('next');
+ assert.equal(take.pageId,first.pageId);
+ await confirm(resume,{operationId});
+ assert((await act('status')).pages[0].recover.includes(take.ticket));
+});
+
+test('快捷面板默认原制作对话，移交可撤选且重开重置，复制失败保留原对话提示词',async t=>{
+ const f=await family(t,2,true),pack=await f.freeze(f.scope.suggestions),act=f.action(pack);
+ await act('next');await act('pause');
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.url.href});
+ const el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
+ await page.waitFor(()=>!el('batch-open').hidden);
+ await click('batch-open');await click('batch-continue');
+ await page.waitFor(()=>!el('confirm-quick').disabled);
+ const choice=el('transfer-chat');
+ assert(choice&&!choice.checked&&!el('chat-choice').hidden);
+ assert.match(el('confirm-quick').textContent,/原对话/);
+ const choose=async value=>{choice.checked=value;await choice.onchange();await page.waitFor(()=>!el('confirm-quick').disabled);};
+ await choose(true);assert.match(el('confirm-quick').textContent,/确认移交/);
+ await choose(false);assert.match(el('confirm-quick').textContent,/原对话/);
+ await choose(true);await click('quick-close');assert((await act('status')).paused);
+ await click('batch-continue');await page.waitFor(()=>!el('confirm-quick').disabled);
+ assert(!choice.checked);
+ await click('confirm-quick');await page.waitFor(()=>el('quick-prompt').value.includes('原制作对话'));
+ assert(!el('quick-prompt').hidden);assert.doesNotMatch(el('quick-prompt').value,/claim --confirmed/);
+ assert.equal((await act('status')).execution.owner,'fixture-thread');
+ await click('quick-close');await click('close');
+});
+
 test('快捷接续重试后恢复等待范围，明确移交后旧执行者不能接管',async t=>{
  const f=await family(t,2,true),pack=await f.freeze(f.scope.suggestions),act=f.action(pack);
  const first=await act('next');
  await act('fail',{pageId:first.pageId,ticket:first.ticket,reason:'受控中断'});await act('retry');await act('pause');
  const {plan,confirm}=quickApi(f),resume=await plan({intent:'continue'});
- assert(resume.transfer);await confirm(resume,{},409);
- const state=await confirm(resume,{transfer:true});
+ assert(!resume.transfer);await confirm(resume,{transfer:true},409);
+ const handoff=await plan({intent:'continue',transfer:true});
+ assert(handoff.transfer);await confirm(handoff,{transfer:false},409);
+ const state=await confirm(handoff);
+ assert.match(state.prompt,/claim --confirmed/);
  assert(!state.paused);assert.equal(state.retryOnly,undefined);assert(state.execution.pending);
  await act('claim',{confirmed:true},409);
  await act('claim',{confirmed:true,executor:'new-thread'});
@@ -804,8 +854,8 @@ test('旧任务没有执行者记录但已领取，确认移交才可接续并�
  const path=join(f.service.directory(f.projectId),'.creative-batches',pack.batchId+'.json');
  const old=JSON.parse(await readFile(path));delete old.execution;await writeFile(path,JSON.stringify(old));
  const {plan,confirm}=quickApi(f),resume=await plan({intent:'continue'});
- assert(resume.transfer);await confirm(resume,{},409);
- const state=await confirm(resume,{transfer:true});
+ assert(!resume.transfer&&resume.canTransfer&&!resume.canConfirm);await confirm(resume,{},409);
+ const state=await confirm(await plan({intent:'continue',transfer:true}));
  assert(state.execution.pending);assert(!state.paused);
  await act('claim',{confirmed:true,executor:'new-thread'});
  assert.notEqual(JSON.parse(await readFile(path)).progress[work.pageId].ticket,work.ticket);

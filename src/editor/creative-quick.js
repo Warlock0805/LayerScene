@@ -259,7 +259,12 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   }
   if(reuse&&checks.length&&!continuity)blockers.push('原任务有阻断，请先核对或选择按最新规则继续。');
   if(reuse&&r.qualityStopped&&!(continuity?.frames&&r.quality?.length===1&&r.quality[0].defect==='frame'))blockers.push('已触发质量停止，请在批量处理中先复核候选。');
-  const transfer=!!(reuse&&(r.execution?.owner||active.length));
+  // 目标对话纳入预览摘要，确认时不能临时切换执行权。
+  const canTransfer=!!(reuse&&!r.execution?.pending&&(r.execution?.owner||active.length));
+  const transfer=input.transfer===true;
+  if(transfer&&!canTransfer)blockers.push('原执行状态已变化，请重新核对接续对话。');
+  if(canTransfer&&!r.execution?.owner&&!transfer)blockers.push('旧任务已领取，但没有原制作对话记录。请核对后选择移交给新对话。');
+  request.transfer=transfer;
   const selected=new Set(targets.map(x=>x.pageId)),rows=(pack?.rows??s.items).filter(i=>selected.has(i.pageId));
   const styles=[...new Set(rows.map(i=>reuse?s.items.find(x=>x.pageId===i.pageId).style:i.style).filter(Boolean).map(t=>t.name+' v'+t.number))];
   const sizes=[...new Set((reuse?s.items.filter(i=>selected.has(i.pageId)):rows).map(i=>i.design.width+'×'+i.design.height))];
@@ -276,7 +281,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   const plan={continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
    changed:diff?.changed??[],requirement:version(r),skill:(reuse?diff?.skill.original:data?.workflows.design)?.version,
    style:styles.join('、'),size:sizes.join('、'),manual:(reuse?old.rules:data?.rules)?.firstReview==='manual',
-   paused:r.paused,owner:r.execution?.owner,transfer,used:current.used,remaining:current.remaining,budget:reuse?0:targets.length,
+   paused:r.paused,owner:r.execution?.owner,canTransfer,transfer,used:current.used,remaining:current.remaining,budget:reuse?0:targets.length,
    resume:reuse&&r.paused,pause:!reuse&&!r.paused,reuse,canConfirm:!blockers.length,canUpdate:!!data,
    links:Object.fromEntries(Object.entries(links).filter(([key])=>selected.has(key)))};
   return {r,pack,perPage,additions:supplements.slice(prior.length),plan:{...plan,digest:digest([plan,r,p.revision,data?.digest])}};
@@ -301,7 +306,6 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    if(!plan.canConfirm||plan.digest!==input.digest)bad('任务、范围或规则已变化，请重新分析后确认。');
    if(plan.reuse){
     if(plan.transfer){
-     if(input.transfer!==true)bad('请确认移交给新对话。');
      r.paused=true;
      executionAccess(r,{action:'handover',editor:true,confirmed:true,expectedOwner:plan.owner??null},bad);
     }

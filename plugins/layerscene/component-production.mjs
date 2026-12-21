@@ -17,7 +17,7 @@ export const componentProductionTool={
   canvasUrl:{type:'string',description:'从当前右侧组件观察复制的完整定位'},
   componentIds:{...componentIds,description:'仅在用户明确指定范围时填写，默认使用画布点选成员或所选修订全部成员'},
   target:{type:'object',additionalProperties:false,required:Object.keys(scopeFields),properties:{...scopeFields,
-   authorityListPath:{...path,description:'画布观察与后续修订使用的源图同级权威清单路径'},approvalId:id},description:'prepare 返回的原目标'},
+   productionListSha256:{...sha256,description:'批次实际制作子清单的原字节摘要'},productionPlanDigest:sha256,authorityListPath:{...path,description:'画布观察与后续修订使用的源图同级权威清单路径'},approvalId:id},description:'prepare 返回的原目标'},
   outputDirectory:{...path,description:'图级切图目录。handoff 续作沿原目录，start 须已初始化原契约。'},
   requestId:{...sha256,description:'start 返回的原请求标识'}
  }},

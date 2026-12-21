@@ -39,9 +39,9 @@ const style=object({stroke:nullable(object({width:{type:'number',minimum:0,maxim
 
 export const componentObservationTool={
  name:'layerscene_component_observation',
- description:'prepare 取得原图、清单、冻结目标与已验证组件规则。按 workflowRoot 下的 workflow.stage 核对实际图像。publish 传回原 target 和逐件观察，appearance 记录外观，overlays 列独立覆盖物英文名，question 记疑问，repeatBoxes 列其余位置，instanceDetails 从主框起逐个记录。同用途同造型同材质仅换色时，每种配色一行，palette 用相同 group、difference=color、目标中间色 target、同款依据 evidence 与可选母版像素保护区 protect。实例遮挡率 occlusion 与轮廓完整度 completeness 取 0 到 1。正常与纯置灰共用一行，正常框优先，observations 和 seriesObservations 的 instanceDetails[] 支持 placementId、z、owner、ownerInstance、progress、presentation.grayscale、controlId、interactable、condition、actionHint、restoreWhen。ordinaryTexts 支持同样的状态字段。交互未知用 interactable:null。缺字段时暂停相关写回并重开聊天。填充 referenceBBox 为满条内沿，fill 描述补全依据，progress 记录实际亮段、方向和比例。普通文字记录 style 和 z。preview 临时查看文件。',
+ description:'prepare 取得原图、清单、冻结目标与已验证组件规则。按 workflowRoot 下的 workflow.stage 核对实际图像。publish 传回原 target 和逐件观察，appearance 记录外观，overlays 列独立覆盖物英文名，question 记疑问，repeatBoxes 列其余位置，instanceDetails 从主框起逐个记录。同用途同造型同材质仅换色时，每种配色一行，palette 用相同 group、difference=color、目标中间色 target、同款依据 evidence 与可选母版像素保护区 protect。实例遮挡率 occlusion 与轮廓完整度 completeness 取 0 到 1。正常与纯置灰共用一行，正常框优先，observations 和 seriesObservations 的 instanceDetails[] 支持 placementId、z、owner、ownerInstance、progress、presentation.grayscale、controlId、interactable、condition、actionHint、restoreWhen。ordinaryTexts 支持同样的状态字段。交互未知用 interactable:null。缺字段时暂停相关写回并重开聊天。填充 referenceBBox 为满条内沿，fill 描述补全依据，progress 记录实际亮段、方向和比例。普通文字记录 style 和 z。preview 临时查看文件。probe 仅回显合成样本的逐实例、配色与文字状态，每类至多两项，用于重开聊天后核对字段，禁止传画布或文件目标。',
  inputSchema:object({
-  action:{type:'string',enum:['prepare','publish','preview']},
+  action:{type:'string',enum:['prepare','publish','preview','probe']},
   canvasUrl:{type:'string',description:'当前右侧画布的完整地址，点选组件后可从组件观察面板复制定位'},
   sourceVersionId:{...id,description:'仅在用户明确指定图版时传入；默认使用画布选择'},
   analysisTarget,
@@ -73,10 +73,28 @@ export const componentObservationTool={
 export async function useComponentObservation(origin,args,api){
  const {action,canvasUrl,sourceVersionId,...body}=args;
  const content=['listPath','listSha256','observations','ordinaryTexts','artworkTexts'];
- const allowed={prepare:['analysisTarget'],publish:['target','backupPath','seriesObservations',...content],preview:['filePath','sourceSha256',...content]};
+ const allowed={probe:['observations','seriesObservations','ordinaryTexts'],prepare:['analysisTarget'],publish:['target','backupPath','seriesObservations',...content],preview:['filePath','sourceSha256',...content]};
  if(!Object.hasOwn(allowed,action)||Object.keys(body).some(key=>!allowed[action].includes(key))||
   sourceVersionId!==undefined&&(action!=='prepare'||typeof sourceVersionId!=='string'||!new RegExp(uuid).test(sourceVersionId)))
   throw new Error('请提供明确的组件观察操作及其对应的输入。');
+ if(action==='probe'){
+  if(canvasUrl!==undefined||!Object.keys(body).length)throw new Error('请仅传入合成观察样本。');
+  return Object.fromEntries(Object.entries(body).map(([key,values])=>{
+   if(!Array.isArray(values)||!values.length||values.length>2)throw new Error('每类请传入一到两条合成观察样本。');
+   return [key,values.map(value=>{
+    const text=key==='ordinaryTexts',details=text?[value]:value?.instanceDetails;
+    if(!Array.isArray(details)||!details.length)throw new Error('未收到 instanceDetails，请重开聊天核对。');
+    for(const item of details){
+     const gray=item?.presentation?.grayscale;
+     if(typeof gray!=='number'||gray<0||gray>1)throw new Error('请核对 presentation.grayscale，重开聊天后重试。');
+    }
+    if(key==='observations'&&value.palette!==undefined&&!new RegExp(color.pattern).test(value.palette?.target))
+     throw new Error('请核对 palette.target 的 #RRGGBB 色值，重开聊天后重试。');
+    if(text)return Object.fromEntries(Object.keys(state).filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
+    return {instanceDetails:details,...(key==='observations'?{palette:value.palette}:{})};
+   })];
+  }));
+ }
  const canvas=canvasUrl===undefined&&action!=='prepare'?null:canvasTarget(origin,canvasUrl);
  const {url=new URL(origin),projectId,pageId}=canvas??{};
  const endpoint='/api/canvas/component-observation',signal=AbortSignal.timeout(45000);

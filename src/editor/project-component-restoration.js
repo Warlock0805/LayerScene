@@ -275,7 +275,20 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const variantRun=runs.findLast(run=>run.variants?.some(v=>v.id===row.id));
    const variant=variantRun?.variants.find(v=>v.id===row.id);
    let palette;
-   if(!binding&&!local&&!direct&&!carried&&variant){
+   const existing=list.localPalette?.items.find(item=>item.id===row.id);
+   if(existing&&!binding&&!local&&!carried){
+    const version=project.versions.find(v=>v.id===existing.versionId);
+    const base=project.versions.find(v=>v.id===existing.baseVersionId);
+    const planned=productionMembers(list).find(m=>m.id===row.id);
+    if(!version||!base||version.sha256!==existing.sha256||base.sha256!==existing.baseSha256||
+       version.componentId!==existing.componentId||base.componentId!==version.componentId||
+       [base,version].some(v=>project.libraryTrash?.includes(v.id))||planned.action==='review'||
+       list.localPalette.sourceSha256!==source.sha256||list.localPalette.styleVersionId!==componentStyleId(project,page.id)){
+     missing.push({componentId:row.id,name:row.name,reason:existing.reason??'请核对已选母版、配色与风格。'});continue;
+    }
+    palette={...existing,artifactId:version.id,requestId:base.canvasDelivery?.requestId??base.id,adopted:true};
+   }
+   if(!palette&&!binding&&!local&&!direct&&!carried&&variant){
     const decision=variantRun.colorReviews?.[variant.baseId];
     const version=project.versions.find(v=>v.id===variant.versionId);
     const origin=list.observations.find(o=>o.componentId===row.id)?.palette;
@@ -288,7 +301,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     }
     palette={...variant,artifactId:version.id,adopted:decision?.verdict==='adopt'};
    }
-   const asset=binding?.source??local??direct??carried??palette;
+   const asset=binding?.source??local??palette??direct??carried;
    const {referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question}=list.observations.find(observation=>observation.componentId===row.id)??{};
    if(fill&&question){
     missing.push({componentId:row.id,name:row.name,reason:'满条待核对，'+question});continue;
@@ -300,7 +313,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    }
    const qualified=binding?true:local?reviewedLocal(local,row.id,list.listSha256):
     !!direct||palette?.adopted||['qualified','adopted'].includes(carried?.kind);
-   selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question,qualified,sha256:asset.sha256,binding,palette,artifactId:binding?.source.artifactId??local?.artifactId??direct?.id??palette?.artifactId??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index,imageUrl:direct?.imageUrl??palette?.imageUrl});
+   selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question,qualified,sha256:asset.sha256,binding,palette,artifactId:binding?.source.artifactId??local?.artifactId??palette?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index,imageUrl:direct?.imageUrl??palette?.imageUrl});
   }
   const saved=missing.length||list.inheritance||selected.some(s=>s.binding)?null:savedLayout(inspected,selected);
   if(!saved){

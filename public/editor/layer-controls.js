@@ -417,6 +417,10 @@ export function createLayerImagePicker({prefix,trigger,onLocal,onVersion,onClose
  };
  status.setAttribute('role','status');
  const scope=make('fieldset','scope');
+ const gray=make('input','gray'),merge=make('label',null,'将独立灰图合并到所选正常版，保留交互并应用程序置灰');
+ const impact=make('p','impact');
+ gray.type='checkbox';gray.onchange=showImpact;
+ merge.append(gray);
  const apply=button('confirm','使用所选版本',confirmChoice);
  const cancel=button('cancel','取消',close);
  const local=button('local','选择本地 PNG',()=>{
@@ -424,7 +428,7 @@ export function createLayerImagePicker({prefix,trigger,onLocal,onVersion,onClose
  });
  const actions=make('div');actions.className='modal-actions';
  actions.append(cancel,local,apply);
- dialog.append(title,assetLabel,versionLabel,preview,scope,status,actions);
+ dialog.append(title,assetLabel,versionLabel,preview,scope,merge,impact,status,actions);
  dialog.oncancel=event=>{event.preventDefault();event.stopPropagation();if(!busy)close();};
  dialog.onkeydown=event=>event.stopPropagation();
  assetSelect.onchange=()=>renderVersions();
@@ -442,15 +446,28 @@ export function createLayerImagePicker({prefix,trigger,onLocal,onVersion,onClose
     const input=make('input');input.type='checkbox';input.disabled=isLocked(page,item);
     const label=make('label',null,page.name+' · '+item.name+' · 第 '+(index+1)+' 层'+(input.disabled?'（已锁定）':''));
     label.append(input);scope.append(label);
-    targets.push({input,pageId:page.id,instanceId:item.id});
+    input.onchange=showImpact;
+    targets.push({input,pageId:page.id,instanceId:item.id,name:label.textContent});
    });
   }
   scope.hidden=!targets.length;
  }
 
+ function showImpact(){
+  if(!selection)return;
+  const checked=targets.filter(t=>t.input.checked&&!t.input.disabled);
+  const asset=assets.find(a=>a.id===assetSelect.value);
+  merge.hidden=!allowSync||!!retryPng||!asset||versionSelect.value===selection.originalVersionId;
+  if(merge.hidden)gray.checked=false;
+  impact.hidden=!gray.checked;
+  local.disabled=gray.checked;
+  preview.style.filter=gray.checked?'grayscale(1)':'';
+  if(gray.checked)impact.textContent=selection.name+' → '+asset.name+' · '+(checked.length+1)+' 个实例，'+
+   [selection.pageName,...checked.map(t=>t.name)].join('、')+'。请核对同款轮廓和材质，原文件仍保留。';
+ }
  function chosenTarget(){
   const sync=targets.filter(({input})=>input.checked&&!input.disabled).map(({pageId,instanceId})=>({pageId,instanceId}));
-  return {...selection,sync};
+  return {...selection,sync,...(gray.checked?{mergeGray:true}:{})};
  }
 
  function projectAssets(project,pageId){
@@ -474,7 +491,9 @@ export function createLayerImagePicker({prefix,trigger,onLocal,onVersion,onClose
  function open(project,pageId,layer,digest,retry){
   assets=projectAssets(project,pageId);
   showScope(project,layer);
-  selection={projectId:project.id,expectedRevision:project.revision,pageId,instanceId:layer.id};
+  selection={projectId:project.id,expectedRevision:project.revision,pageId,instanceId:layer.id,
+   originalVersionId:layer.versionId,name:layer.name,pageName:project.pages.find(p=>p.id===pageId)?.name};
+  gray.checked=false;
   retryPng=retry?.png;
   const matched=retry?.versionId?assets.find(component=>component.versions.some(v=>v.id===retry.versionId)):assets.find(component=>component.id===layer.componentId)??
    assets.find(component=>component.versions.some(version=>version.sha256&&version.sha256===digest));
@@ -487,6 +506,7 @@ export function createLayerImagePicker({prefix,trigger,onLocal,onVersion,onClose
    apply.disabled=preview.hidden=false;
    preview.src='data:image/png;base64,'+retryPng;
   }else renderVersions(digest,retry?.versionId??layer.versionId);
+  showImpact();
   if(retry)status.textContent=retry.versionId&&!matched?'所选版本已移除，请重新选择。':'请核对最新图层和替换图片，重新选择需要同步的实例。';
   dialog.showModal();
   (retryPng?cancel:assets.length?assetSelect:local).focus();
@@ -502,6 +522,7 @@ export function createLayerImagePicker({prefix,trigger,onLocal,onVersion,onClose
  }
 
  function renderPreview(){
+  showImpact();
   apply.disabled=preview.hidden=!versionSelect.value;
   if(versionSelect.value){
    status.textContent='';
@@ -516,7 +537,7 @@ export function createLayerImagePicker({prefix,trigger,onLocal,onVersion,onClose
  async function confirmChoice(){
   if(busy||!selection||!retryPng&&!versionSelect.value)return;
   const target=chosenTarget();
-  const controls=[assetSelect,versionSelect,apply,cancel,local,...targets.map(item=>item.input).filter(input=>!input.disabled)];
+  const controls=[assetSelect,versionSelect,apply,cancel,local,gray,...targets.map(item=>item.input).filter(input=>!input.disabled)];
   busy=true;
   for(const control of controls)control.disabled=true;
   status.textContent='正在读取所选素材…';
@@ -527,6 +548,7 @@ export function createLayerImagePicker({prefix,trigger,onLocal,onVersion,onClose
   finally{
    busy=false;
    for(const control of controls)control.disabled=false;
+   showImpact();
   }
  }
  return {dialog,open};

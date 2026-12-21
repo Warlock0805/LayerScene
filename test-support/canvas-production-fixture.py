@@ -35,7 +35,7 @@ if action in ('initialize', 'initialize-approved'):
                  phase_call_limits=approval['phaseCallLimits'] if approval else {'direct': 1, 'solid': 1, 'alpha': 1}, identity_specs={'C01': identity},
                  fallback_specs={'C01': {'background': 'black', 'reason': '受控流程使用浅色边框夹具'}})
 else:
-    if len(sys.argv) > 7:
+    if len(sys.argv) > 7 and sys.argv[7].startswith('{'):
         bound = json.loads(sys.argv[7])
         owner, run_id = bound['owner'], bound['runId']
     lock = dict(owner=owner, run_id=run_id, fencing_token=g._read_lock(output / '.workflow.lock')['fencing_token'])

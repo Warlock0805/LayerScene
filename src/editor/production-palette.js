@@ -1,3 +1,5 @@
+import {componentStyleId} from './project-creative.js';
+import {preferredVersion} from './preferred-version.js';
 import {createHash} from 'node:crypto';
 import {stableId} from './batch-workbench-layout.js';
 import {deriveColorVariants} from './color-variants.js';
@@ -38,7 +40,10 @@ export async function producePalette(service,run,readImage){
  const project=await service.readCanvasProject(projectId);
  const record=project.canvasComponentLists?.find(l=>l.id===revisionId&&l.pageId===pageId&&l.sourceVersionId===sourceVersionId);
  const approval=record?.approvals?.find(a=>a.id===target.approvalId);
- const valid=sha(JSON.stringify(plan))===digest&&approval?.colorPlan?.digest===digest&&
+ const approved=run.batchId?record&&paletteIsCurrent(record,plan)&&target.productionPlanDigest&&
+  run.confirmation.entries.some(e=>e.component_list_sha256===target.productionListSha256&&e.revision===target.listVersion):
+  approval?.colorPlan?.digest===digest;
+ const valid=sha(JSON.stringify(plan))===digest&&approved&&
   plan.algorithmVersion==='recolor-v1'&&plan.gamut==='sRGB'&&target.sourceSha256===plan.sourceSha256&&
   plan.workflowFingerprint===run.workflow.fingerprint&&target.listSha256===plan.listSha256&&
   sourceVersionId===plan.sourceVersionId&&revisionId===plan.listRevisionId&&plan.callLimit===summary.call_limit&&
@@ -76,4 +81,65 @@ export async function producePalette(service,run,readImage){
   }catch(error){hold(error.message);}
  }
  return variants;
+}
+
+function existingSource(project,list,group){
+ const style=componentStyleId(project,list.pageId),sources=[];
+ for(const original of project.versions){
+  const d=original.canvasDelivery;
+  if(!d?.row||!d.requestId||!d.artifactId||original.styleVersionId!==style||project.libraryTrash?.includes(original.id))continue;
+  const source=project.canvasComponentLists.find(l=>l.id===d.revisionId&&l.pageId===d.pageId&&l.sourceVersionId===d.sourceVersionId);
+  const page=project.pages.find(p=>p.id===d.pageId);
+  if(!source||!page||isImageVersionNodeDeleted(page,d.sourceVersionId))continue;
+  const observed=source.observations.find(o=>o.componentId===d.row.id);
+  if(!observed?.palette||observed.palette.structureChanged||observed.palette.materialChanged||observed.question)continue;
+  for(const member of group){
+   const link=list.componentPlan?.links.find(l=>l.componentId===member.id);
+   if(link&&(link.pageId!==source.pageId||link.sourceId!==d.row.id||link.revisionId!==source.id||
+      link.sourceVersionId!==d.sourceVersionId||link.sourceSha256!==source.sourceSha256||
+      link.sha256!==source.listSha256||link.observationVersion!==(source.observationVersion??0)))continue;
+   const row=list.rows.find(r=>r.id===member.id),current=list.observations.find(o=>o.componentId===member.id);
+   if(member.group!==observed.palette.group||member.target.toUpperCase()!==observed.palette.target.toUpperCase()||
+      ['englishName','name','description','outputType'].some(k=>row[k]!==d.row[k])||
+      current.includes!==observed.includes||current.excludes!==observed.excludes)continue;
+   const standard=preferredVersion(project,list.pageId,{componentId:original.componentId,purpose:row.englishName});
+   const adopted=project.pages.some(p=>p.instances.some(i=>i.versionId===original.id));
+   sources.push({version:standard??original,member,purpose:row.englishName,rank:standard?0:adopted?1:2});
+  }
+ }
+ return sources.sort((a,b)=>a.rank-b.rank||a.version.id.localeCompare(b.version.id))[0];
+}
+
+// 只在识别结果写入后处理本机派生。查看、预览及旧回执重放不发起新的制作。
+export async function applyAvailablePalette(service,projectId,revisionId){
+ const project=await service.readCanvasProject(projectId);
+ const list=project.canvasComponentLists?.find(l=>l.id===revisionId);
+ if(!list||list.approvals?.length||list.localPalette||!list.observations.some(o=>o.palette))return;
+ const members=productionMembers(list),items=[],bases=[];
+ const groups=new Map();
+ for(const m of members){
+  if(!m.group||m.action==='review')continue;
+  const key=JSON.stringify([m.group,m.outputType]);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(m);
+ }
+ for(const group of groups.values()){
+  if(group.length<2)continue;
+  const source=existingSource(project,list,group);
+  if(!source)continue;
+  const {version,member,purpose}=source;
+  const basis={componentId:version.componentId,baseVersionId:version.id,baseSha256:version.sha256,purpose,sourceColor:member.target,baseId:member.id};
+  bases.push({...member,...basis,versionId:version.id,sha256:version.sha256,status:'ready',action:'reuse'});
+  for(const target of group)if(target!==member&&target.action!=='reuse')items.push({...target,...basis,action:'recolor'});
+ }
+ if(!items.length)return;
+ const {project:saved,results}=await deriveColorVariants(service,projectId,{pageId:list.pageId,items,expectedRevision:project.revision});
+ const variants=results.map(({versionId,status,reason},index)=>{
+  const version=saved.versions.find(v=>v.id===versionId);
+  return {...items[index],status,...(version?{versionId,sha256:version.sha256}:{reason})};
+ });
+ const localPalette={items:[...bases,...variants],styleVersionId:componentStyleId(project,list.pageId),
+  sourceSha256:list.sourceSha256,listSha256:list.listSha256,observationVersion:list.observationVersion??0};
+ await service.protectHistoryDuring(projectId,()=>service.save(projectId,{canvasComponentLists:saved.canvasComponentLists.map(l=>
+  l.id===revisionId?{...l,localPalette}:l)},saved.revision));
 }

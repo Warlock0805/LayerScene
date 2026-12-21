@@ -2451,12 +2451,12 @@ reviseLayerImage.onclick=()=>{
 };
 const replaceLayerImage=$('#layer-replace-image'),replacementFile=$('#layer-replace-file');
 let replacementTarget;
-async function replaceProjectLayer({projectId,pageId,instanceId,expectedRevision,sync},source){
+async function replaceProjectLayer({projectId,pageId,instanceId,expectedRevision,sync,mergeGray},source){
  if(project?.id!==projectId||currentPage()?.id!==pageId||selectedId!==instanceId||pending||dragging||readOnlyCanvasPreview())
   throw new Error('请重新选择需要更换的图片图层。');
  await run(async()=>{
   let result;
-  try{result=await api(base()+'/layers',{action:'replace-image',pageId,instanceId,expectedRevision,sync,...source});}
+  try{result=await api(base()+'/layers',{action:'replace-image',pageId,instanceId,expectedRevision,sync,mergeGray,...source});}
   catch(error){
    return reviewProjectConflict(error,null,()=>{
     const layer=currentPage()?.id===pageId&&selectedId===instanceId&&targetFor(currentPage(),instanceId);
@@ -2466,7 +2466,7 @@ async function replaceProjectLayer({projectId,pageId,instanceId,expectedRevision
   }
   if(result.revision===expectedRevision)return notice('已在使用所选版本。');
   project=result;markDirty(true);render();
-  notice(sync.length?'已更换 '+(sync.length+1)+' 个图片实例，请保存工程。':'图片已更换，请保存工程。','success');
+  notice(mergeGray?'已合并 '+(sync.length+1)+' 个灰图实例，请保存工程。':sync.length?'已更换 '+(sync.length+1)+' 个图片实例，请保存工程。':'图片已更换，请保存工程。','success');
  },{propagate:true});
 }
 const layerPicker=createLayerImagePicker({prefix:'layer',allowSync:true,trigger:replaceLayerImage,

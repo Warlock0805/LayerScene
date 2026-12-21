@@ -27,3 +27,11 @@
 /.scratch/workflow-reliability/execution/reward-takeover-20261109/09-assembly-source-blocked.json -text whitespace=cr-at-eol
 /.scratch/workflow-reliability/execution/reward-takeover-20261109/11-first-export-pixels.json -text whitespace=cr-at-eol
 /resources/style-workflow/** -text whitespace=cr-at-eol
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21-p1/** -text whitespace=cr-at-eol
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21-p1/references/failure-checklist.md whitespace=cr-at-eol,-blank-at-eof
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21-p1/references/io-queue.md whitespace=cr-at-eol,-blank-at-eof
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21-p1/references/legacy-composition.md whitespace=cr-at-eol,-blank-at-eof
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21-p1/references/retry-policy.md whitespace=cr-at-eol,-blank-at-eof
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21-p1/scripts/alpha_repeat_workflow.py whitespace=cr-at-eol,-blank-at-eof
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21-p1/scripts/workflow_guard.py whitespace=cr-at-eol,-blank-at-eof
+/resources/creative-workflow/component-reuse-v3/SKILL.md -text

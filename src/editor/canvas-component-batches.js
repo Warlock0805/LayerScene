@@ -63,8 +63,8 @@ export function createCanvasComponentBatches(service,observations,production,imp
    const status=!list?'needs-analysis':listFileStatus!=='verified'?'needs-attention':!list.rows.length?'empty':'ready';
    const members=list?productionMembers(list):[];
    const reason=status==='needs-attention'?'原权威清单文件已变化或暂不可用，请先在原聊天核对。':members.find(m=>m.action==='review')?.reason??null;
-   const productionTarget=status==='ready'&&members.some(m=>m.action==='generate')&&(!record.analysisWorkflow||received(item,list))?(await production.prepareFromObservation(prepared)).target:null;
-   return {...item,corrections:prepared.corrections,analysisTarget:item.analysisTarget??analysisTarget,list,listFileStatus,status,reason,productionTarget};
+   const productionTarget=status==='ready'&&members.some(m=>m.action==='generate')&&(!record.analysisWorkflow||received(item,list))?(await production.prepareFromObservation(prepared,undefined,{batch:record})).target:null;
+   return {...item,corrections:prepared.corrections,analysisTarget:item.analysisTarget??analysisTarget,list,listFileStatus,status,reason,productionTarget,...(members.some(m=>m.baseId)?{productionPlan:members}:{})};
   }catch(error){
    if(!error.status)throw error;
    return {...item,status:'needs-attention',reason:error.message};
@@ -166,7 +166,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
   const targets=record.productionItems.map(item=>item.target);
   if(record.approval&&!isDeepStrictEqual(record.approval,confirmation)||confirmation.entries.length!==targets.length||
    !targets.every(target=>confirmation.entries.some(entry=>!relative(entry.component_list_path,target.listPath)&&
-    entry.component_list_sha256===target.listSha256&&entry.revision===target.listVersion)))
+    entry.component_list_sha256===(target.productionListSha256??target.listSha256)&&entry.revision===target.listVersion)))
    throw invalid('图级目录须使用同一份整批确认回执，原清单、实际成员与修订须符合该回执',409);
   if(!record.approval){record.approval=confirmation;await persist(record);}
  }

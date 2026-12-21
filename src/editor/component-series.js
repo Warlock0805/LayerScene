@@ -1,4 +1,4 @@
-import {canvasWorkflowVersion} from './component-runtime.js';
+import {canvasWorkflowVersion,stateWorkflowVersion} from './component-runtime.js';
 import {controlIssue} from './instance-presentation.js';
 import {stableId} from './batch-workbench-layout.js';
 import {instanceIssue} from './component-observations.js';
@@ -27,7 +27,7 @@ const detail=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=1000;
 export function reviewSeries(service,item,prior,values,result,scope){
  const fail=message=>{throw service.editError(message,409);};
  if(!Array.isArray(values)||!values.length||values.length>400)fail('请补充系列成员的外观和状态对照。');
- const current=item.analysisTarget.workflowVersion===canvasWorkflowVersion;
+ const current=[canvasWorkflowVersion,stateWorkflowVersion].includes(item.analysisTarget.workflowVersion);
  const seen=new Set(),known=new Map();
  for(const page of prior){
   for(const entry of page.list.seriesReview??[]){

@@ -72,6 +72,14 @@ export function productionMembers(list){
    gray===instances?'仅见程序置灰，请回到组件观察合并同款位置，用正常参考作首框或绑定已审核的正常版本。':
    details.some(d=>d.presentationReview)?'原实例位置待核对，请回到组件观察确认状态。':null;
   const palette=observed?.palette;
+  const bound=list.localPalette?.items.find(item=>item.id===id);
+  if(bound&&!reuse){
+   const current=list.localPalette.listSha256===list.listSha256&&bound.group===palette?.group&&bound.target===palette.target&&
+    !palette.structureChanged&&!palette.materialChanged&&!observed.question;
+   const ready=current&&bound.status==='ready';
+   return {...bound,instances,gray,action:ready?bound.action:'review',
+    reason:id+' '+(ready?(bound.action==='reuse'?'复用合格母版':'本机改色 '+bound.target)+'，新增调用 0 次。':bound.reason??'请重新核对配色来源。')};
+  }
   if(palette&&!palette.structureChanged&&!palette.materialChanged){
    const candidate=normalReference(observed,id);
    const issue=observed.question||(!candidate?'没有可核对的正常配色。':reason);

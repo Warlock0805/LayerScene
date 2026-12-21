@@ -48,7 +48,7 @@ export function compactCanvasBatch(result){
   const {seriesIndex,seriesId,name,canvas,componentCount,list}=item;
   return {id,workItemId,pageId,pageName,status,reason,analysisIssue,analysisTarget,seriesIndex,seriesId,name,canvas,
    componentCount,rowCount:list?.rows.length,seriesReview:list?.seriesReview,
-   productionTarget,approvedTarget,runs:runs.map(compactRun)};
+   productionTarget,approvedTarget,productionPlan:item.productionPlan,runs:runs.map(compactRun)};
  })};
 }
 

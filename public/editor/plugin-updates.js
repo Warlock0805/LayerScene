@@ -9,7 +9,49 @@ function describe(m){
  ].join('\n');
 }
 
-export function initPluginUpdates({api,token}){
+export function registerUpdateWindow(token,inspect,onActivated){
+ if(document.documentElement?.dataset?.updates!=='on')return;
+ const windowId=crypto.randomUUID(),path='/api/updates/window';
+ let frozen=false,closed=false,timer,challenge;
+ function send(input,keepalive=false){
+  return fetch(path,{method:'POST',headers:{'X-LayerScene-Token':token},body:JSON.stringify({windowId,...input}),keepalive});
+ }
+ const pause=event=>{if(frozen){event.stopImmediatePropagation();event.preventDefault();}};
+ for(const name of ['pointerdown','keydown','click','submit','beforeinput','drop'])window.addEventListener(name,pause,true);
+ async function poll(){
+  try{
+   const res=await send({});
+   if(closed)return;
+   if(res.status===403&&frozen){
+    const page=await fetch('/',{cache:'no-store'});
+    if(page.headers.get('X-LayerScene-Canvas')==='1'&&page.headers.get('X-LayerScene-Version')){
+     onActivated?.();sessionStorage.setItem('layerscene-switch','1');location.reload();return;
+    }
+   }
+   if(!res.ok)return;
+   const next=(await res.json()).challenge;
+   if(next!==challenge){
+    challenge=next;
+    document.body.inert=frozen=!!challenge;
+    if(frozen){
+     const state=inspect();
+     state.blocked=!!state.blocked||!!document.querySelector('dialog[open]:not(#about-dialog)');
+     await send({...state,challenge});
+    }
+   }
+  }catch{/* 交接时服务短暂离线，保留窗口等待同一地址恢复。 */}
+  finally{if(!closed)timer=setTimeout(poll,frozen?450:1300);}
+ }
+ window.addEventListener('pagehide',()=>{
+  closed=true;clearTimeout(timer);send({leave:true},true).catch(()=>{});
+ });
+ window.addEventListener('pageshow',()=>{if(closed){closed=false;poll();}});
+ poll();
+ return windowId;
+}
+
+export function initPluginUpdates({api,token,inspectWindow,onActivated}){
+ const windowId=registerUpdateWindow(token,inspectWindow,onActivated);
  const el=id=>document.getElementById('update-'+id);
  const dialog=document.getElementById('about-dialog');
  const request=(action,input={})=>api('/api/updates/'+action,input);
@@ -19,7 +61,7 @@ export function initPluginUpdates({api,token}){
   if(busy)return;
   busy=true;
   status.textContent=message;
-  const buttons=['save','check','download','files','close'];
+  const buttons=['save','check','download','files','close','confirm','staged','verify'];
   for(const id of buttons)el(id).disabled=true;
   try{await action();}
   catch(error){status.textContent=error.message;}
@@ -28,7 +70,15 @@ export function initPluginUpdates({api,token}){
    for(const id of buttons)el(id).disabled=false;
   }
  }
- function show({currentVersion,fingerprint}){
+ function show({currentVersion,fingerprint,staged=[],progress,unsaved,tasks}){
+  el('result').textContent=progress?[
+   '本机安装 '+(progress.installed??'待核对'),
+   '编辑器 '+(progress.editor===currentVersion?'已就绪 '+currentVersion:'待核对'),
+   '聊天待复验，请重开聊天核对工具和参数。',progress.message??progress.phase
+  ].join('\n'):'';
+  el('staged').replaceChildren();
+  el('candidate').hidden=el('switch').hidden=true;
+  for(const item of staged)ready({...item,unsaved,tasks});
   el('current').textContent='当前运行版本 '+currentVersion;
   el('setup').hidden=!!fingerprint;
   el('trust').textContent=fingerprint?'可信签名指纹 '+fingerprint:
@@ -56,11 +106,37 @@ export function initPluginUpdates({api,token}){
   el('offer').hidden=false;
   status.textContent='签名清单已验证，请确认是否下载。';
  });
- function ready({metadata,id}){
+ function ready({metadata,id,unsaved=[],tasks=[]}){
+  el('pending').textContent=['打开工程待保存 · '+(unsaved.join('、')||'无'),'待核对任务 · '+(tasks.join('、')||'无')].join('\n');
+  const option=document.createElement('option');
+  option.value=id;option.textContent=metadata.productVersion+' · '+id;
+  el('staged').append(option);
+  el('staged').value=id;
+  el('switch').hidden=!windowId;
   el('candidate').hidden=false;
   el('candidate').dataset.id=id;
   el('candidate').textContent='候选 '+metadata.productVersion+' 已暂存，尚未安装。';
   status.textContent='已验证签名、ZIP 和运行清单。当前服务保持运行。';
+ }
+ el('verify').onclick=()=>run('正在比对当前聊天…',async()=>{
+  let input;
+  try{input=JSON.parse(el('chat').value);}catch{throw Error('请粘贴完整的 JSON 核对结果。');}
+  const {message}=await request('chat',input);
+  status.textContent=message;
+  el('result').textContent=el('result').textContent.replace('聊天待复验，请重开聊天核对工具和参数。','');
+  el('chat').value='';
+ });
+ el('staged').onchange=()=>{
+  el('candidate').dataset.id=el('staged').value;
+  el('candidate').textContent='当前选择 '+el('staged').selectedOptions[0].textContent;
+ };
+ el('confirm').onclick=()=>run('正在核对窗口、工程和原任务…',async()=>{
+  const {folder,version}=await request('switch',{id:el('candidate').dataset.id,confirmed:true,windowId});
+  status.textContent='正在切换至 '+version+'，请等待同一地址恢复。若长时间无响应，请按安装与恢复说明核对 '+folder+' 中的 switch.json。';
+ });
+ if(windowId&&sessionStorage.getItem('layerscene-switch')){
+  sessionStorage.removeItem('layerscene-switch');
+  document.getElementById('about-button').click();
  }
  el('download').onclick=()=>run('正在下载并验证…',async()=>{
   el('offer').hidden=true;

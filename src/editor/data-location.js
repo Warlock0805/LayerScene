@@ -128,6 +128,26 @@ async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[])
  if(privateDirectory){await inspectRecords(join(privateDirectory,'.host-operations'),{hostOperations:true});await inspectRecords(join(privateDirectory,'.connection-orders'));await inspectRecords(join(privateDirectory,'.host-diagnostics'));}
 }
 
+function checkUpdateRecord(p,workflows,batch=false){
+ if(!batch){
+  if(p.requiredFeatures?.some(feature=>!['instance-grayscale-v1','recolor-v1','recolor-v2'].includes(feature)))fail('工程包含较新格式，请保留原件。');
+  if(pendingResourceWork(p,undefined,{includePendingReturns:true}).length||
+    p.visualDrafts?.imageVersionEdits?.some(item=>['queued','running','unknown','submitting'].includes(item.status))||
+    p.visualDrafts?.canvasRestyleRequests?.some(item=>item.status==='submitted'))fail('工程有在途任务或未知回执，请核对原请求。');
+ }
+ function visit(value,key){
+  if(!value||typeof value!=='object')return;
+  const fingerprint=value.workflowFingerprint??value.fingerprint;
+  const version=value.workflowVersion??value.version;
+  if(value.workflowFingerprint||fingerprint&&(key==='workflow'||typeof version==='string'&&/^(black-white-pair-ui-assets|change-ui-style|open-canvas|component-assembly|component-reuse|project-restyle)-/.test(version))){
+   if(!workflows.some(w=>w.fingerprint===fingerprint&&(!version||w.version===version)&&(!value.name||key!=='workflow'||w.name===value.name)))
+    fail('候选包缺少历史工作流 '+(version??fingerprint)+'，请保留原批准和预算，核对原版本。');
+  }
+  for(const [name,child] of Object.entries(value))visit(child,name);
+ }
+ visit(p);
+}
+
 const markerName='.layerscene-migration.json';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const inside=(parent,child)=>{const part=relative(parent,child);return !part||(!part.startsWith('..'+sep)&&part!=='..'&&!isAbsolute(part));};
@@ -172,8 +192,8 @@ async function assertSourceSafe(fs,directory,service,privateDirectory,selectedDi
 export {editorPrivateDirectory};
 
 // 用户配置独立于程序与工程目录；只检查明确配置的位置及当前安装的历史位置。
-export async function openDataLocation({env=process.env,platform=process.platform,userHome=homedir(),installationRoot=installation,fs=filesystem}={}){
- const privateDirectory=editorPrivateDirectory({env,platform,userHome});
+export async function openDataLocation({env=process.env,platform=process.platform,userHome=homedir(),installationRoot=installation,fs=filesystem,privateDirectory=editorPrivateDirectory({env,platform,userHome})}={}){
+
  async function checkLocation(directory){
   if(!releaseVersion)return;
   let current=resolve(directory);
@@ -223,7 +243,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
   await save(activated);config=activated;root=target.directory;pendingDirectory=null;status='ready';message='';
  }catch(error){message='待启用目录尚未切换：'+(error.status?error.message:'请检查目标目录、权限及原任务状态。');}
  const state=()=>({status,message,source,currentDirectory:root,backupDirectory:join(root,'.backups'),privateDirectory,runtimeDirectory:join(privateDirectory,'runtime'),configFile,canSelect:source!=='environment',pendingDirectory,migration:migrationState()});
- let selecting=false,inspection=null,migrating=false,activeWrites=0;
+ let updating=false,selecting=false,inspection=null,migrating=false,activeWrites=0;
  async function readMigrationIndex(){
   if(!config?.migrationIndex)return null;
   await noLinks(fs,join(root,markerName));const bytes=await fs.readFile(join(root,markerName));
@@ -249,7 +269,55 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    await noLinks(fs,destination);if(!artifact.sha256||hash(await fs.readFile(destination))!==artifact.sha256)fail('当前工程素材摘要不符，请恢复原图。');
    return {...result,path:destination};
   },
+  async prepareUpdate(service,{workflows,windows=[],batchWorkbench,batchWorkbenchExecution}){
+   if(status!=='ready'||pendingDirectory||selecting||migrating||activeWrites||service.saving.size||service.candidateLocks.size)
+    fail('数据位置或工程写入尚未完成，请稍后重试。');
+   selecting=updating=true;
+   const unlock=()=>{selecting=updating=false;};
+   try{
+    const {projects}=await inspectDirectory(fs,root);
+    const problems=[];
+    for(const [id,p] of service.projects){
+     const saved=projects.find(item=>item.id===id),file=join(root,id,'project.json');
+     await noLinks(fs,file);
+     if(saved?.requiredFeatures?.some(f=>!['instance-grayscale-v1','recolor-v1','recolor-v2'].includes(f)))fail('工程含较新格式，请保留原件。');
+     if(!saved||hash(await fs.readFile(file))!==service.savedDigests.get(id)||saved.revision>p.revision||
+      windows.some(w=>w.projectId===id&&w.revision!==p.revision)){
+      problems.push(p.name+' 保存冲突，请核对磁盘和所有窗口');continue;
+     }
+     if(p.revision!==saved.revision)await service.saveBeforeUpdate(id,p.revision,service.savedDigests.get(id));
+    }
+    if(windows.some(w=>w.blocked||w.projectId&&!service.projects.has(w.projectId)))problems.push('有未应用的草稿或未确认的窗口，请先处理');
+    if(problems.length)fail(problems.join('。'));
+    for(const saved of (await inspectDirectory(fs,root)).projects){
+     checkUpdateRecord(saved,workflows);
+     const {pendingCanvasRestyle}=await import('./canvas-restyle.js');
+     for(const page of saved.pages)if(await pendingCanvasRestyle(service,saved,page.id))fail('换风格任务待核对，请先检查原请求。');
+     const p=service.projects.get(saved.id);
+     if(p)checkUpdateRecord(p,workflows);
+    }
+    const production=join(root,'.canvas-component-production');
+    await noLinks(fs,production);
+    for(const name of await fs.readdir(production).catch(error=>{if(error.code!=='ENOENT')throw error;return [];})){
+     if(name.endsWith('.tmp'))fail('组件制作正在保存，请稍后重试。');
+     if(!name.endsWith('.json'))continue;
+     const file=join(production,name);
+     await noLinks(fs,file);
+     const record=JSON.parse(await fs.readFile(file));
+     if(record.authorityError||record.members?.some(member=>['call_reserved','dispatched','deferred_timeout','saved','reviewed'].includes(member.stages?.at(-1)?.status)))
+      fail('组件制作有在途调用或回执未核对，请检查原工作目录。');
+     checkUpdateRecord(record,workflows,true);
+    }
+    if(batchWorkbench)for await(const {record} of batchWorkbench.registeredBatches()){
+     if(!record||batchWorkbenchExecution.inFlight(record))fail('批次有在途任务或记录无法核对，请检查原批次。');
+     checkUpdateRecord(record,workflows,true);
+    }
+    await assertSafe(fs,root,service,privateDirectory);
+    return unlock;
+   }catch(error){unlock();throw error;}
+  },
   async beginMutation(){
+   if(updating)fail('正在更新，请等待切换完成。');
    if(migrating)fail('数据正在复制校验，请等待完成后再编辑或核对原请求。');
    if(selecting)fail('正在设置数据位置，请等待完成后再编辑。');
    activeWrites++;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="editor-token" content="__TOKEN__"><title>叠境 · 本地界面工程</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/image-version-canvas.css"><link rel="stylesheet" href="/image-version-compare.css"><link rel="stylesheet" href="/project-creative.css"></head>
+<html lang="zh-CN" data-updates="__WINDOWS__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="editor-token" content="__TOKEN__"><title>叠境 · 本地界面工程</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/image-version-canvas.css"><link rel="stylesheet" href="/image-version-compare.css"><link rel="stylesheet" href="/project-creative.css"></head>
 <body><header id="canvas-header">
  <a class="brand" href="/">叠境 <small>LayerScene</small></a>
  <div id="canvas-identity">
@@ -84,7 +84,22 @@
   <p>请用自己的账号从 <a href="https://github.com/Warlock0805/LayerScene/releases" target="_blank" rel="noreferrer">GitHub Releases</a> 的同一正式版下载 ZIP 和 LayerScene-release.json，按住 Ctrl 同时选择两个文件。</p>
   <input type="file" id="update-files" multiple accept=".zip,.json" aria-label="选择 ZIP 和签名清单">
  </section>
+ <pre id="update-result"></pre>
  <p id="update-candidate" hidden></p>
+ <section id="update-switch" hidden>
+  <p>将核对全部窗口，保存可安全保存的工程，备份当前安装与工程，再切换版本。请先应用草稿并核对未完成任务。失败时使用兼容副本恢复。</p>
+  <pre id="update-pending"></pre>
+  <label>已暂存版本<select id="update-staged"></select></label>
+  <button id="update-confirm" type="button" class="primary">确认保存并切换</button>
+ </section>
+ <details>
+  <summary>复验当前聊天</summary>
+  <p>请在要使用的聊天中运行下方核对请求，再将返回的 JSON 粘贴到这里。仅在本机检查本次结果。</p>
+  <textarea id="update-prompt" readonly rows="4" aria-label="聊天核对请求">请从当前聊天 ALL_TOOLS 提取全部 mcp__layerscene__ 真实工具名，不使用 tools/list 代替。提取 layerscene_component_production 的 target 及 layerscene_batch_component_production 的 items 含 target 的实际 TypeScript 声明。仅离线调用 layerscene_component_observation 的 action=probe，使用以下合成样本，不传画布和目标，不安装、不派单。返回一个 JSON 对象，names 为实际工具名数组，single 和 batch 为上述两段声明字符串，probe 为实际 structuredContent。缺失则保留 null。
+{"action":"probe","observations":[{"componentId":"C01","referenceBBox":[0,0,4,4],"includes":"框","excludes":"字","evidence":"样本","observationMethod":"actual-image-review","status":"observed","instanceDetails":[{"placementId":"A","presentation":{"grayscale":0.4},"interactable":false}],"palette":{"group":"claim","difference":"color","target":"#4b81bf","evidence":"同款","protect":[{"x":0,"y":0,"width":1,"height":1}],"structureChanged":false,"materialChanged":false}}],"seriesObservations":[{"englishName":"claim","subject":"领取","material":"金","color":"蓝","fixedText":"无","state":"灰","decoration":"无","instanceDetails":[{"placementId":"B","presentation":{"grayscale":0.4},"interactable":true}]}],"ordinaryTexts":[{"content":"领取","classification":"fixed","placementId":"T","presentation":{"grayscale":1},"interactable":null}]}</textarea>
+  <textarea id="update-chat" rows="3" aria-label="聊天核对结果" placeholder="粘贴本次返回的 JSON"></textarea>
+  <button type="button" id="update-verify">核对聊天与面板</button>
+ </details>
  <button id="update-cancel" type="button" hidden>取消下载</button>
  <p id="update-status" role="status" aria-live="polite"></p>
  <div class="modal-actions"><button id="update-close" type="button">关闭</button></div>

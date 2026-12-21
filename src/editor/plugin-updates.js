@@ -5,13 +5,14 @@ import {repository,compatible,newer,verifyManifest,verifyMarket,requireUpdate as
 
 const manifestName='LayerScene-release.json';
 const candidateId=/^candidate-[a-zA-Z0-9]{6}$/;
-export function createPluginUpdates({directory,currentVersion,platform=process.platform,arch=process.arch,fetchImpl=fetch}){
+export function createPluginUpdates({directory,currentVersion,recovery=false,platform=process.platform,arch=process.arch,fetchImpl=fetch}){
  const trustFile=join(directory,'trusted.sha256');
  async function pin(){
   try{return (await readFile(trustFile,'utf8')).trim();}
   catch(error){if(error.code!=='ENOENT')throw error;return null;}
  }
  async function trust({fingerprint,confirmed}){
+  ensure(!recovery,'请先核对恢复副本。');
   ensure(confirmed===true,'请确认已通过可信渠道核对指纹');
   ensure(typeof fingerprint==='string'&&/^[0-9a-f]{64}$/i.test(fingerprint),'请输入 64 位十六进制 SHA-256 指纹');
   await mkdir(directory,{recursive:true});
@@ -32,6 +33,7 @@ export function createPluginUpdates({directory,currentVersion,platform=process.p
   return result;
  }
  async function importPackage({name,bytes,envelope},signal){
+  ensure(!recovery,'请先核对恢复副本和原市场。');
   const verified=await validate(envelope);
   verifyMarket({name,bytes},verified);
   ensure(!signal?.aborted,'已取消下载');
@@ -131,7 +133,20 @@ export function createPluginUpdates({directory,currentVersion,platform=process.p
   const bytes=await get(zip,zip.size,signal?AbortSignal.any([signal,timeout]):timeout);
   return importPackage({bytes,name:zip.name,envelope},signal);
  }
- return {status,trust,importPackage,candidate,check,download};
+ async function overview(){
+  const result=await status(),staged=[];
+  for(const id of recovery?[]:result.candidates){
+   try{
+    const file=join(directory,id,manifestName);
+    if((await stat(file)).size>maxManifest)continue;
+    const {metadata}=await validate(JSON.parse(await readFile(file)));
+    staged.push({id,metadata});
+   }catch{/* 已安装或已失效的包不再提供切换。 */}
+  }
+  const progress=await readFile(join(directory,'switch.json'),'utf8').then(JSON.parse,()=>null);
+  return {...result,staged,progress};
+ }
+ return {status,overview,trust,importPackage,candidate,check,download};
 }
 
 // 手动选包按清单原始字节和 ZIP 顺序传入，避免大文件转成 base64。

@@ -822,3 +822,28 @@
 #image-version-return-branch {
   padding: 5px 8px;
 }
+
+#revision-dialog {
+  width: min(780px, 92vw);
+  max-height: 90vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: #edf1ff;
+  background: #1c2132;
+  border: 1px solid #414c6c;
+  border-radius: 14px;
+  padding: 20px;
+}
+#revision-dialog::backdrop { background: #090d19a8; }
+#revision-dialog p, #revision-dialog figcaption { font-size: 13px; line-height: 1.55; color: #c6cfe7; }
+#revision-dialog input, #revision-dialog select { max-width: 100%; }
+#revision-dialog button { margin-right: 8px; }
+#revision-comparison:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px; margin: 16px 0; }
+#revision-comparison figure { margin: 0; }
+#revision-comparison canvas {
+  width: 100%;
+  height: 160px;
+  object-fit: contain;
+  background: repeating-conic-gradient(#46506b 0 25%, #333c50 0 50%) 0 0 / 16px 16px;
+  margin-top: 6px;
+}

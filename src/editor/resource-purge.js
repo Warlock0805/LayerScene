@@ -31,6 +31,9 @@ function resource(s,p,kind,resourceId){
 }
 function dependencies(p,kind,resourceId,file,absolute,restorations){
  const keys=new Set([resourceId,...(file?[file]:[]),...(absolute?[absolute,absolute.replaceAll('\\','/'),absolute.replaceAll('/','\\')]:[])]),blockers=[],warnings=[];
+ if(kind==='version'&&p.versions.some(version=>version.origin==='manual-revision'&&
+    (version.parentVersionId===resourceId||version.id===resourceId&&version.protected)))
+  blockers.push('此版本是受保护的人工修订或其原件，请保留以便恢复。');
  if(kind!=='page')for(const page of [...p.pages,...(p.deletedPages??[]).map(r=>r.page)])if(mentions(page,keys))blockers.push('页面“'+page.name+'”仍在使用此素材，请先移除对应图层'+(p.deletedPages?.some(r=>r.page.id===page.id)?'或永久删除该页面':''));
  for(const style of p.styleLibrary?.versions??[])if(mentions(style,keys))blockers.push('正式风格“'+(style.name??style.id??'项目风格')+'”仍引用此资源，请保留该版本或处理对应风格依赖');
  if(kind!=='page'){

@@ -1,3 +1,4 @@
+import {projectRevision} from './manual-revision.js';
 import {withImageVersionAdoption} from './image-version-canvas.js';
 import {hasInstanceState,presentationFeature,stateIssue} from './instance-presentation.js';
 import {imageVersionDeletionBlocker} from './image-version-node-deletion.js';
@@ -605,6 +606,8 @@ export class ProjectService {
     return copy(project);
   }
   async layers(id, command) {
+    if(command?.action==='inspect-revision'||command?.action==='apply-revision')
+      return this.candidateOperation(id,()=>projectRevision(this,id,command));
     if(command?.action==='read-image'){
       const {bytes,size,source}=await this.readLayerImage(id,command);
       return source?{...size,png:bytes.toString('base64')}:size;

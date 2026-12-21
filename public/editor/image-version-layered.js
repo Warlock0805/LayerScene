@@ -1,3 +1,4 @@
+import {openRevisionDialog,rememberLayerOriginal} from './manual-revision.js';
 import {editLayers,layerIsLocked,layerStackUnits,removeDegenerateGroups} from './layer-organization.js';
 import {createLayerImagePicker,isLocked,layerFontFields,readLayerTextStyle,createLayerControls,targetFor,renderLayerProperties,createLayerCanvas,offerLayerMove,renderLayer,placeLayer,handleLayerShortcut} from './layer-controls.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
@@ -108,6 +109,9 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  const file=make('input','node-layer-file');
  file.type='file';file.accept='image/png,.png';file.hidden=true;
  const addPicture=button('node-layer-add-image','添加图片图层',()=>chooseImage());
+ const revisePicture=button('node-layer-revision','导入修订版',openRevision);
+ revisePicture.setAttribute('aria-haspopup','dialog');
+ const restorePicture=button('node-layer-parent','恢复上一版',restoreParent);
  const replacePicture=button('node-layer-replace-image','更换图片',openAssetChoice);
  replacePicture.setAttribute('aria-haspopup','dialog');
  const exportMode=setupLayerExportMode(make('select','node-layer-export-mode'));
@@ -120,6 +124,8 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
    const assets=layer.type==='image'?[
     await loadLayerImage({versionId:layer.versionId,url:pictures.get(layer.versionId)})
    ]:[];
+   if(current!==turn)return;
+   if(layer.type==='image'&&mode==='original')await rememberLayerOriginal(ref,layer,assetFor(layer.versionId),assets[0].png);
    await downloadLayerPng(layer,assets,layer.name,mode);
    if(current===turn)status.textContent='已开始下载此图层 PNG。';
   }catch(error){if(current===turn)status.textContent='导出图层失败：'+error.message;}
@@ -168,7 +174,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  const propertiesTitle=make('h3',null,'图层属性'),selectionMessage=make('p','node-layer-selection-message');
  propertiesTitle.className='layer-edit-properties-title';selectionMessage.className='muted';
  const imageActions=make('div');imageActions.className='layer-add-actions layer-image-actions';
- imageActions.append(replacePicture,exportMode,exportLayer);
+ imageActions.append(revisePicture,restorePicture,replacePicture,exportMode,exportLayer);
  sidebar.append(heading,addActions,list,propertiesTitle,selectionMessage,textForm,fields,imageActions);
  const controls=createLayerControls({list,historyBar:toolbar,prefix:'node-layer-',getPage:organization,
   getSelection:()=>selection,select,mutate:applyCommand,savedLock:layer=>savedLocks.has(layer.id),
@@ -223,6 +229,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   close.disabled=busy||uploading||!!drag;
   addText.disabled=blocked;
   addPicture.disabled=blocked;
+  revisePicture.disabled=restorePicture.disabled=blocked||replacePicture.dataset.locked==='true';
   replacePicture.disabled=blocked||replacePicture.dataset.locked==='true';
   zoomIn.disabled=zoomOut.disabled=fitButton.disabled=blocked;
   undo.disabled=blocked||!past.length;
@@ -315,6 +322,9 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   replacePicture.hidden=layer?.type!=='image';
   replacePicture.dataset.locked=String(!!layer&&isLocked(page,layer));
   replacePicture.disabled=replacePicture.dataset.locked==='true';
+  revisePicture.hidden=replacePicture.hidden;
+  revisePicture.disabled=restorePicture.disabled=replacePicture.disabled;
+  restorePicture.hidden=replacePicture.hidden||!assetFor(layer.versionId)?.parentVersionId;
   replacePicture.title=replacePicture.disabled?'解锁图片图层后可以更换图片。':'';
   exportLayer.hidden=!layer||groupSelected;
   exportMode.hidden=exportLayer.hidden||layer.type!=='image';
@@ -449,6 +459,37 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   changeControls();scheduleAutosave();
  }
 
+ function assetFor(id){
+  return snapshot.assets.find(item=>item.versionId===id)??snapshot.revisionHistory?.find(item=>item.versionId===id);
+ }
+
+ function restoreParent(){
+  if(restorePicture.disabled||restorePicture.hidden)return;
+  const layer=targetFor(organization(),selectedId),parent=assetFor(assetFor(layer.versionId)?.parentVersionId);
+  if(!parent)return;
+  checkpoint();
+  pictures.set(parent.versionId,'/api/projects/'+ref.projectId+'/image-version-canvas/assets/'+parent.sha256+'.png');
+  layer.versionId=parent.versionId;
+  select(layer.id);markChanged();
+ }
+
+ async function openRevision(){
+  if(revisePicture.disabled||revisePicture.hidden)return;
+  if(changed&&!await save(false))return;
+  const layer=targetFor(organization(),selectedId),parent=assetFor(layer.versionId);
+  clearTimeout(timer);
+  openRevisionDialog({target:ref,layer,parent,onClose:scheduleAutosave,
+   load:async()=>(await loadLayerImage({versionId:layer.versionId,url:pictures.get(layer.versionId)})).png,
+   inspect:input=>api(layerVersionRoute(ref)+'/inspect-revision',input),
+   apply:({png,operationId:id,...revision},preview)=>{
+    checkpoint();
+    uploads.set(id,{id,componentId:layer.componentId,png,revision});
+    pictures.set(id,'data:image/png;base64,'+png);
+    Object.assign(layer,preview.frames[revision.mode],{versionId:id});
+    select(layer.id);markChanged();
+   }});
+ }
+
  function openAssetChoice(){
   if(replacePicture.disabled||replacePicture.hidden)return;
   const layer=snapshot.layout.layers.find(layer=>layer.id===selectedId);
@@ -532,7 +573,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   setOrganization(organization);
   repairPending=groups.length!==organization.groups.length||layers.some((layer,index)=>layer!==organization.instances[index]);
   savedState=draft();
-  savedAssets=new Set(value.assets.map(asset=>asset.versionId));
+  savedAssets=new Set([...value.assets,...(value.revisionHistory??[])].map(asset=>asset.versionId));
   for(const asset of value.assets)pictures.set(asset.versionId,asset.url);
   changed=false;pendingMove=null;operationId=null;
  }
@@ -587,7 +628,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
     for(const [index,image] of images.entries()){
      if(!receipts.has(image.id))receipts.set(image.id,
       await api(layerVersionRoute(ref)+'/upload-image',{operationId:operationId.id,...image}));
-     images[index]=receipts.get(image.id);
+     images[index]={...receipts.get(image.id),revision:image.revision};
     }
    }
    const {width,height}=snapshot.layout;
@@ -596,7 +637,10 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
    ref={...ref,nodeId:result.node.id,versionId:result.node.versionId};
    changed=false;repairPending=false;operationId=null;pendingMove=null;
    savedState=draft();
-   savedAssets=new Set(layers.filter(layer=>layer.type==='image').map(layer=>layer.versionId));
+   snapshot.assets=result.assets;
+   snapshot.revisionHistory=result.revisionHistory;
+   savedAssets=new Set([...result.assets,...(result.revisionHistory??[])].map(asset=>asset.versionId));
+   restorePicture.hidden=replacePicture.hidden||!assetFor(targetFor(organization(),selectedId)?.versionId)?.parentVersionId;
    savedLocks=new Set(layers.filter(layer=>layerIsLocked(snapshot.layout,layer)).map(layer=>layer.id));
    // 保存会更新锁定状态和下一次输入的撤销边界，画布仍显示刚提交的草稿。
    if(!branch){editingField=null;controls.sync();}
@@ -648,7 +692,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   snapshot=null;focus=document.activeElement;changed=false;repairPending=false;busy=false;uploading=false;operationId=null;drag=null;selection=[];
   controls.reset();replacementLayerId=undefined;
   zoomLabel.textContent='';
-  pictures.clear();uploads.clear();design.replaceChildren();list.replaceChildren();fields.hidden=true;textForm.hidden=true;exportLayer.hidden=true;exportMode.hidden=true;replacePicture.hidden=true;
+  pictures.clear();uploads.clear();design.replaceChildren();list.replaceChildren();fields.hidden=true;textForm.hidden=true;exportLayer.hidden=true;exportMode.hidden=true;replacePicture.hidden=revisePicture.hidden=restorePicture.hidden=true;
   help.textContent='';
   selectionMessage.hidden=true;
   title.textContent=target.node.name+' · 编辑此节点分层';

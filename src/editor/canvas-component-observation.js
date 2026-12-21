@@ -606,7 +606,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     const {id,confirmedAt,...authorization}=entry.review.approval;
     const style=batch?batch.style:effectiveProjectStyle(project,page.id);
     if(style&&intent==='production'&&!batch)await service.globalStyles.checkNewUse(project.id,{savedStyleId:style.id,savedStyle:style});
-    let frozen={...authorization,...(intent==='production'&&style?{projectStyle:style}:{}),componentNames:entry.rows.filter(row=>authorization.componentIds.includes(row.id)).map(row=>row.name)};
+    let frozen={...authorization,...(batch?.assemblyGrant?{assemblyGrant:batch.assemblyGrant}:{}),...(intent==='production'&&style?{projectStyle:style}:{}),componentNames:entry.rows.filter(row=>authorization.componentIds.includes(row.id)).map(row=>row.name)};
     if(intent==='reuse'){
      const {reuseId}=await reserveReuse({projectId:input.projectId,pageId:page.id,sourceVersionId:source.id,sourceSha256:source.sha256,
       revisionId:current.id,listSha256:current.listSha256,listVersion:current.version,observationVersion:current.observationVersion??0,

@@ -539,6 +539,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const {list,source}=plan,nodeId=stableId('分层还原稿',parent.nodeId,parent.versionId,versionId);
    const graph=page.imageVersionCanvas??{};
    const deleted=graph.nodes?.findLast(node=>node.id===nodeId&&isImageVersionNodeDeleted(page,node.id));
+   if(deleted&&input.protectDeleted)throw error('该还原稿已手动删除，请到图版核对。');
    if(deleted){
     await layeredImageVersions.layers({projectId,pageId,nodeId,versionId:deleted.versionId});
     const updated=await service.save(projectId,{imageVersionNodePresence:{pageId,nodeId,deleted:false}},revision);
@@ -674,8 +675,10 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   return links;
  }
  async function inventory(target){
-  const {selected,restoration}=await proposal(await inspect(target,{history:true}));
-  return {available:selected.map(member=>member.row.id),issues:restoration.issues};
+  const inspected=await inspect(target,{history:true});
+  const {selected,restoration}=await proposal(inspected);
+  const {listFileStatus,listStatus}=inspected.prepared;
+  return {available:selected.map(member=>member.row.id),issues:restoration.issues,listFileStatus,listStatus};
  }
  return {reconnect,image,state,preview,generate,generateNode,select,inspect,inventory,share};
 }

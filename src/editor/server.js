@@ -105,6 +105,7 @@ import { createBatchComponentProduction } from './batch-component-production.js'
 import { createBatchVisualCreation } from './batch-visual-creation.js';
 import { approvedStyleBase, stylePageForApproval } from './batch-visual-style.js';
 import {createCreativeBatches} from './creative-batches.js';
+import {isCreativeManagement} from './creative-execution.js';
 import {createProjectCreative} from './project-creative.js';
 import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
@@ -133,7 +134,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
   const projectStyleSample=createProjectStyleSample(service,batchWorkbench);
   const batchWorkbenchResume=createBatchWorkbenchResume(service,batchWorkbench,canvasRestyles,canvasComponentProduction);
   const workbenchComponentAssets=createBatchWorkbenchComponentAssets(service,batchWorkbench,batchWorkbenchResume,canvasComponentProduction);
-  const handoff=createComponentHandoff(service,canvasComponentProduction,batchWorkbench,workbenchComponentAssets);
+  const handoff=createComponentHandoff(service,canvasComponentProduction,batchWorkbench,workbenchComponentAssets,(task,owner,epoch)=>creativeBatches.checkAssembly(task,owner,epoch));
   const workbenchLayout=createBatchWorkbenchLayout(service,batchWorkbench,batchWorkbenchResume,workbenchComponentAssets);
   const projectBatchAttachments=createProjectBatchAttachments(service,batchWorkbench,batchWorkbenchResume,workbenchLayout);
   const workbenchArtDelivery=createBatchWorkbenchArtDelivery(service,batchWorkbench,workbenchLayout);
@@ -1475,7 +1476,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       staticFiles['/preflight-actions.js']='preflight-actions.js';
       staticFiles['/batch-task-management.js']='batch-task-management.js';
       staticFiles['/global-style-library.js']='global-style-library.js';
-      for(const file of ['creative-scope.js','project-creative.js','project-creative.css'])staticFiles['/'+file]=file;
+      for(const file of ['creative-scope.js','creative-assembly.js','project-creative.js','project-creative.css'])staticFiles['/'+file]=file;
       staticFiles['/image-version-edits.js']='image-version-edits.js';
       staticFiles['/image-version-canvas.js']='image-version-canvas.js';
       staticFiles['/image-version-compare.js']='image-version-compare.js';
@@ -2080,10 +2081,11 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         if(action==='quick'&&req.method==='POST')return send(200,await creativeBatches.quick(id,body));
         if(action==='revision'&&req.method==='POST')return send(200,await creativeBatches.createRevision(id,body));
         if(action==='editor-control'&&req.method==='POST'){
-         if(!['review','pause','resume','retry','amend','handover','cancelRevision','rework','recheck','reassess','resolve'].includes(body?.action))throw new ProjectError('请通过执行对话领取制作。',409);
+         if(!isCreativeManagement(body?.action))throw new ProjectError('请通过执行对话领取制作。',409);
          return send(200,await creativeBatches.control(id,{...body,editor:true,executor:undefined}));
         }
         if(action==='control'&&req.method==='POST')return send(200,await creativeBatches.control(id,{...body,editor:false}));
+        if(action==='assembly-plan'&&req.method==='POST')return send(200,await creativeBatches.assemblyPlan(id,body));
         if(action==='freeze'&&req.method==='POST')return send(200,await creativeBatches.freeze(id,body));
         if(action==='style'&&req.method==='POST')return send(200,await creative.bind(id,body));
         if(action==='rules'&&req.method==='POST')return send(200,await creative.rules(id,body));

@@ -17,7 +17,7 @@ const command=fileURLToPath(new URL('./component-executor.js',import.meta.url));
 const taskKey=(kind,id)=>sha(kind+'/'+id);
 const hashPath=p=>sha(process.platform==='win32'?p.toLowerCase():p);
 const lockedActions=['initialize','advance','accept','defer-infrastructure','reject','commit','timeout','resume'];
-export function createComponentHandoff(service,production,workbench,assets){
+export function createComponentHandoff(service,production,workbench,assets,checkAssembly){
  const directory=()=>join(service.root,'.component-handoffs');
  const error=(message,status=409)=>service.editError(message,status);
  const home=id=>{if(!hex(id))throw error('制作任务标识不正确。',400);return join(directory(),id);};
@@ -338,13 +338,19 @@ export function createComponentHandoff(service,production,workbench,assets){
   const {target,kind,scope,outputDirectory}=task;
   const assignment=join(home(taskId),'assignment.json');
   return exclusive(taskId,async()=>{
+   let epoch;
+   if(scope.assemblyGrant&&['assign','take','initialize','advance','alpha-take'].includes(action)){
+    if(!checkAssembly)throw error('请在原制作与还原批次中核对授权。');
+    const main=action==='assign'?{actor}:await exists(assignment)?await json(assignment):{};
+    epoch=await checkAssembly(task,main.actor,main.epoch);
+   }
    if(action==='assign'){
     await productionWorkflow(service,scope);
     if(await exists(slot(taskId))&&(await json(slot(taskId))).until>Date.now())throw error('本图已有图片执行者。');
     const key=join(directory(),'role-'+actor);
     if(await exists(key)&&(await readFile(key,'utf8'))!=='main')throw error('图片或透明执行者不能兼任主对话。');
     await publish(key,'main');
-    await publish(assignment,JSON.stringify({actor,packageSha256}),true);
+    await publish(assignment,JSON.stringify({actor,packageSha256,epoch}),true);
     return {taskId,operation:'spawn_agent',fork_turns:'none',packageSha256,packagePath:taskFile(taskId)};
    }
    if(!await exists(assignment)||(await json(assignment)).actor===actor)

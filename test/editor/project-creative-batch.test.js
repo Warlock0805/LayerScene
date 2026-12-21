@@ -11,14 +11,14 @@ import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {prepareImageVersionAdoption,prepareAdoptionRestoration} from '../../test-support/image-version-restoration-fixture.js';
 
-async function fixture(t,externalStyle=false){
+async function fixture(t,externalStyle=false,executor='fixture-thread'){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-style-batch-'))),service=new ProjectService(join(root,'projects'));
  const {origin,server}=await startTestServer(()=>createEditorServer({service,root:service.root}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  async function ok(path,body,status=200){
   if(path.endsWith('/creative/control')){
-   body={executor:'fixture-thread',editor:['pause','resume','review','retry','amend','rework'].includes(body.action),...body};
+   body={executor,editor:['pause','resume','review','retry','amend','rework'].includes(body.action),...body};
    if(body.editor)path=path.replace('/creative/control','/creative/editor-control');
   }
   const r=await fetch(new URL(path,origin),{method:body?'POST':'GET',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -125,8 +125,8 @@ async function takePage(f,stage){
  const {ticket}=await act('take');
  return {plan,pack,run:(action='prepare',extra={},status)=>act(action,{ticket,...extra},status),read:()=>ok(path+'/task?batchId='+pack.batchId)};
 }
-async function designBatch(t,stage='restyle',width=1280,height=720,source=[575,1021]){
- const f=await fixture(t);
+async function designBatch(t,stage='restyle',width=1280,height=720,source=[575,1021],executor){
+ const f=await fixture(t,false,executor);
  await f.bind(f.style);
  const next=await f.ok(f.projectPath+'/pages',{name:'英雄',width,height,operationId:randomUUID()});
  const pageId=next.pages.at(-1).id;
@@ -269,6 +269,198 @@ test('已有审核件可批量生成独立分层稿及三画幅检查，复用�
  const page=(await adapt.read()).items[0];
  assert.equal(page.state,'completed');assert.equal(page.viewports.length,3);
  assert.equal((await f.ok(f.route)).adoptedLayered.versionId,node.versionId);
+});
+
+const assemblyOwner='0a3ca963-9c24-429e-8d10-60b0bc18f5c2';
+async function assemblyFixture(t){
+ const f=await designBatch(t,'observe',80,60,[80,60],assemblyOwner),{work,ready,ok,path,pageId}=f;
+ const {adoptionFixtureList}=await import('../../test-support/image-version-restoration-fixture.js');
+ const listPath=ready.filePath.replace(/\.[^.]+$/,'(组件列表).md');
+ await writeFile(listPath,adoptionFixtureList);
+ await work.run('publish',{observation:{listPath,listSha256:digest(adoptionFixtureList),planDigest:ready.incremental.digest,
+  observations:[{componentId:'C01',referenceBBox:[4,3,34,25],z:0,includes:'连续边框',excludes:'数字',
+   evidence:'合成底板',status:'observed',observationMethod:'actual-image-review'}]}});
+ const origin={batchId:work.pack.batchId,hash:work.pack.hash};
+ const preview=()=>ok(path+'/assembly-plan',origin);
+ const freeze=(plan,extra={},status)=>ok(path+'/freeze',{operationId:plan.operationId,stage:'assemble',pageIds:plan.pageIds,
+  scopeDigest:plan.scopeDigest,assembleFrom:origin,planHash:plan.planHash,batchLimit:plan.budget,authorizeGeneration:true,...extra},status);
+ const control=job=>(action,extra={},status)=>ok(path+'/control',{batchId:job.batchId,hash:job.hash,action,pageId,...extra},status);
+ return {...f,preview,freeze,control,origin,listPath};
+}
+
+test('一键制作并还原在确认前排除清单原件已变化的页面',async t=>{
+ const f=await assemblyFixture(t),plan=await f.preview();
+ await writeFile(f.listPath,'修订后清单');
+ const changed=await f.preview();
+ assert.equal(changed.budget,0);
+ assert.match(changed.skips[0].reason,/清单/);
+ await f.freeze(plan,{},409);
+});
+
+test('一键制作并还原核对识别清单，授权仅绑定本批范围及预算，重复准备复用任务包',async t=>{
+ const {preview,freeze,control,work,pageId,ok}=await assemblyFixture(t);
+ const plan=await preview();
+ assert.equal(plan.budget,6);assert.deepEqual(plan.pageIds,[pageId]);
+ await freeze(plan,{authorizeGeneration:false},409);
+ await freeze(plan,{batchLimit:7},409);
+ await freeze(plan,{planHash:'stale'},409);
+ const job=await freeze(plan);
+ assert.equal((await freeze(plan)).batchId,job.batchId);
+ assert.equal(job.budget,6);assert.equal(job.generationApproval.usable,true);
+ assert.match(job.prompt,/自动返修/);
+ assert.match(job.prompt,/集中审核/);
+ assert.equal((await preview()).existing,job.batchId);
+ const act=control(job);
+ const ticket=await act('next');
+ assert.equal(ticket.phase,'produce');
+ assert.equal(ticket.generationApproval.id,job.generationApproval.id);
+ assert.equal((await act('status',{executor:'other-thread'})).generationApproval.usable,false);
+ await act('pause');
+ await act('prepare',{ticket:ticket.ticket},409);
+ await act('resume');
+ const pack=await act('prepare',{ticket:ticket.ticket});
+ assert.ok(pack.packagePath);
+ assert.equal((await act('prepare',{ticket:ticket.ticket})).packageSha256,pack.packageSha256);
+ const assign={action:'assign',actor:randomUUID(),taskId:pack.taskId,packageSha256:pack.packageSha256};
+ await act('pause');
+ await act('next',{},409);
+ await ok('/api/canvas/component-production/execute',assign,409);
+ await act('resume');
+ await ok('/api/canvas/component-production/execute',assign,409);
+ assign.actor=assemblyOwner;
+ assert.equal((await ok('/api/canvas/component-production/execute',assign)).operation,'spawn_agent');
+ await act('pause');
+ await act('handover',{editor:true,confirmed:true,expectedOwner:assemblyOwner});
+ const nextOwner=randomUUID();
+ await act('claim',{executor:nextOwner,confirmed:true});
+ await act('resume');
+ await ok('/api/canvas/component-production/execute',assign,409);
+ await ok('/api/canvas/component-production/execute',{...assign,actor:randomUUID(),action:'take'},409);
+ await ok('/api/canvas/component-production/execute',{...assign,actor:nextOwner});
+ assert.equal((await work.read()).budget,0);
+});
+
+test('一键制作并还原按原授权同步合成回执，自动检查三画幅，集中审核绑定确切版次',async t=>{
+ const f=await assemblyFixture(t),{ok,path,pageId,projectId}=f;
+ const job=await f.freeze(await f.preview()),act=f.control(job);
+ const {ticket}=await act('next');
+ const packet=await act('prepare',{ticket});
+ const read=async()=>(await ok(path+'/task?batchId='+job.batchId)).items[0];
+ const {syntheticComponent}=await import('../../test-support/creative-assembly-fixture.js');
+ await syntheticComponent(ok,packet,{owner:assemblyOwner});
+ const synced=await act('sync',{ticket});
+ assert.equal(synced.pages[0].phase,'restore');assert.equal(synced.remaining,5);
+ for(const phase of ['restore','adapt']){
+  const n=await act('next');
+  assert.equal(n.phase,phase);
+  await act('prepare',{ticket:n.ticket});
+ }
+ const done=await read();
+ assert.equal(done.state,'completed');assert.equal(done.viewports.length,3);
+ assert.equal((await act('status')).remaining,5);
+ await act('next',{},409);
+ const review={batchId:job.batchId,hash:job.hash,pageId,action:'layerReview',decision:'pass',nodeId:done.layeredNodeId,versionId:done.layered};
+ await ok(path+'/control',review,409);
+ await ok(path+'/editor-control',{...review,versionId:randomUUID()},409);
+ await ok(path+'/editor-control',{...review,decision:'repair',note:'核对标题位置'});
+ await ok(path+'/editor-control',review);
+ await ok(path+'/editor-control',review);
+ assert.equal((await read()).layerReview.decision,'pass');
+ assert.equal((await read()).displayState,'approved');
+ assert.equal((await act('status')).pages[0].layerReview.versionId,done.layered);
+ assert.equal((await read()).layerReviews.length,2);
+ const graph=f.projectPath+'/pages/'+pageId+'/image-version-canvas';
+ const before=await ok(graph);
+ assert.equal(before.adoptedLayered,null);
+ await ok(path+'/editor-control',{...review,adopt:true});
+ const after=await ok(graph);
+ assert.equal(after.adoptedLayered.versionId,done.layered);
+ assert.deepEqual(after.adoptedWhole,before.adoptedWhole);
+});
+
+test('一键制作并还原全部已有合格原件时零预算，不要求生图权限并沿用识别对话',async t=>{
+ const f=await assemblyFixture(t),row=(await f.work.read()).items[0];
+ const {qualifyRestorationComponent}=await import('../../test-support/image-version-restoration-fixture.js');
+ await qualifyRestorationComponent({ok:f.ok,projectId:f.projectId,pageId:f.pageId,directory:f.root,
+  sourceVersionId:row.source.versionId,componentRevision:row.list.id});
+ const plan=await f.preview();
+ assert.equal(plan.budget,0);
+ const job=await f.freeze(plan,{authorizeGeneration:false});
+ assert.equal(job.generationApproval,undefined);
+ assert.match(job.prompt,/生图 0 次/);
+ assert.equal(job.execution.owner,assemblyOwner);
+ const act=f.control(job);
+ await act('next',{executor:'other-thread'},409);
+ for(const phase of ['produce','restore','adapt']){
+  const n=await act('next');
+  assert.equal(n.phase,phase);
+  assert.equal((await act('prepare',{ticket:n.ticket})).remaining,0);
+ }
+ assert.equal((await act('status')).pages[0].state,'completed');
+});
+
+test('一键制作并还原额度耗尽只可接续零调用流程',async t=>{
+ const f=await assemblyFixture(t),job=await f.freeze(await f.preview());
+ const file=join(f.service.directory(f.projectId),'.creative-batches',job.batchId+'.json');
+ const record=JSON.parse(await readFile(file));
+ Object.assign(record.progress[f.pageId],{phase:'restore',used:job.budget});
+ await writeFile(file,JSON.stringify(record));
+ const saved=await f.ok(f.path+'/task?batchId='+job.batchId);
+ assert.equal(saved.remaining,0);
+ assert.equal(saved.generationApproval.usable,false);
+ assert.match(saved.prompt,/仅接续零调用/);
+ const claim=await f.control(job)('next');
+ assert.equal(claim.phase,'restore');
+ assert.equal(claim.generationApproval.usable,false);
+});
+
+test('一键制作并还原按内置规则在授权内返修，原调用结果不明时保留凭据暂停',async t=>{
+ const f=await assemblyFixture(t);
+ const job=await f.freeze(await f.preview()),act=f.control(job);
+ const n=await act('next'),{ticket}=n,pack=await act('prepare',{ticket});
+ const {syntheticComponent}=await import('../../test-support/creative-assembly-fixture.js');
+ const retry=await syntheticComponent(f.ok,pack,{owner:assemblyOwner,reject:true,afterReject:async()=>{
+  const checkpoint=await act('sync',{ticket});
+  assert.equal(checkpoint.pages[0].state,'running');
+  assert.equal(checkpoint.paused,false);
+  assert.equal((await act('prepare',{ticket})).taskId,pack.taskId);
+ }});
+ assert.equal(retry.prepared.phase,'solid');
+ const pending=await act('sync',{ticket});
+ assert.equal(pending.paused,true);
+ assert.equal(pending.generationApproval.usable,false);
+ assert.equal(pending.pages[0].displayState,'unknown');
+ await act('resume',{},409);
+ await act('prepare',{ticket},409);
+ assert.match(n.assemblySkill.text,/审核驳回/);
+ assert.equal(digest(n.assemblySkill.text),n.assemblySkill.sha256);
+});
+
+test('一键制作并还原显示清单和预算，取消保持识别批次，勾选后才可复制并重开',async t=>{
+ const f=await assemblyFixture(t);
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const ui=await openEditorPage({origin:f.url.href}),el=id=>ui.$('#creative-'+id);
+ await ui.waitFor(()=>!el('batch-open')?.hidden,'批量处理');
+ await ui.click('#creative-batch-open');
+ await ui.waitFor(()=>el('current').textContent.includes('批量识别组件'),'识别批次');
+ assert.equal(el('assemble')?.hidden,false);
+ await ui.click('#creative-assemble');
+ await ui.waitFor(()=>el('assembly-plan').open,'制作和还原计划');
+ assert.match(el('assembly-summary').textContent,/6 次/);
+ assert.equal(el('assembly-confirm').disabled,true);
+ await ui.click('#creative-assembly-close');
+ assert.equal((await f.ok(f.path+'/scope')).batches.length,1);
+ await ui.click('#creative-assemble');
+ await ui.waitFor(()=>el('assembly-plan').open,'重新核对计划');
+ const grant=el('assembly-grant');grant.checked=true;grant.onchange();
+ await ui.click('#creative-assembly-confirm');
+ await ui.waitFor(()=>el('prompt').value.includes('授权编号'),'带已保存授权的提示词');
+ const prompt=el('prompt').value;
+ assert.match(prompt,/三种画幅/);
+ await ui.click('#creative-close');await ui.click('#creative-batch-open');
+ await ui.waitFor(()=>el('current').textContent.includes('一键制作并还原'),'可接续');
+ assert.match(el('stats').querySelector('strong').textContent,/已授权/);
+ assert.equal((await f.ok(f.path+'/scope')).batches.length,2);
 });
 
 test('制作确认使用冻结风格和组件预算，复读原图片任务包',async t=>{

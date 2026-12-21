@@ -918,7 +918,7 @@
    </div>
    <div id="creative-task" hidden>
     <h3 id="creative-current"></h3><p id="creative-stats"></p><p id="creative-component-summary" hidden></p>
-    <div class="creative-actions"><button id="creative-central" class="primary" hidden>集中审核</button><button id="creative-observe-reviewed" hidden>一键批量识别组件</button><button id="creative-reassess" hidden>按最新标准重新审核 · 0 次生图</button><button id="creative-collect" hidden>统一返修</button></div>
+    <div class="creative-actions"><button id="creative-central" class="primary" hidden>集中审核</button><button id="creative-assemble" class="primary" hidden>一键制作并还原</button><button id="creative-layer-central" class="primary" hidden>分层稿集中审核</button><button id="creative-observe-reviewed" hidden>一键批量识别组件</button><button id="creative-reassess" hidden>按最新标准重新审核 · 0 次生图</button><button id="creative-collect" hidden>统一返修</button></div>
     <p id="creative-review-status" role="status" aria-live="polite"></p>
     <p id="creative-review-summary" hidden></p>
     <button id="creative-show-corrections" hidden></button>
@@ -942,6 +942,44 @@
    </div>
    <p role="status" id="creative-message"></p>
   </aside>
+ </div>
+</dialog>
+<dialog id="creative-assembly-plan" class="creative-dialog" aria-labelledby="assembly-title">
+ <div class="creative-header"><h2 id="assembly-title">一键制作并还原</h2><button id="creative-assembly-close">关闭</button></div>
+ <section>
+  <p id="creative-assembly-origin"></p>
+  <h3 id="creative-assembly-summary"></h3>
+  <p id="creative-assembly-counts"></p>
+  <p>先复用合格素材。只为缺件生图，预算含自动返修。单图每件最多 4 次，透明 PNG 每件最多 6 次。组件预算单独确认，保留原图和已采用版本。</p>
+  <p>用户暂停、执行权冲突、回执不明、连续异常或达到调用上限时停止新增调用。原回执核清后再接续。</p>
+  <p>素材齐备后生成独立分层稿，检查三种画幅，最后集中审核。分层还原和适配检查消耗 0 次生图。</p>
+  <div id="creative-assembly-skips"></div>
+  <details><summary>查看每页预算和共用组件</summary><div id="creative-assembly-details"></div></details>
+  <label id="creative-assembly-choice"><input type="checkbox" id="creative-assembly-grant"><span id="creative-assembly-consent"></span></label>
+  <button class="primary" id="creative-assembly-confirm" disabled>确认并复制到 Codex</button>
+  <p role="status" id="creative-assembly-status"></p>
+ </section>
+</dialog>
+<dialog id="creative-layer-review" class="creative-dialog" aria-labelledby="creative-layer-title">
+ <div class="creative-header"><h2 id="creative-layer-title">分层稿集中审核</h2>
+  <select aria-label="对照方式" id="creative-layer-mode"><option value="pair">并排</option><option value="overlay">叠加</option><option value="difference">差异高亮</option></select>
+  <label id="creative-layer-fade" hidden>分层稿占比<input type="range" id="creative-layer-opacity" min="0" max="100" value="50"></label>
+  <button id="creative-layer-prev">上一页</button><button id="creative-layer-next">下一页</button><button id="creative-layer-close">关闭</button>
+ </div>
+ <section>
+  <div id="creative-layer-images" data-mode="pair">
+   <figure><figcaption>识别依据 · 整图</figcaption><img id="creative-layer-whole" alt="本页制作依据"></figure>
+   <figure><figcaption>分层还原稿</figcaption><img id="creative-layer-result" alt="本页分层还原稿"></figure>
+  </div>
+  <div id="creative-layer-viewports"></div>
+  <div id="creative-layer-fixes"></div>
+  <p>像素差异仅供参考。请核对每个共用实例、文字样式、进度和图层遮挡。审核不代替适配确认。</p>
+  <textarea id="creative-layer-note" aria-label="分层稿审核意见" placeholder="返修时请写明组件和问题位置" maxlength="1500" rows="2"></textarea>
+ </section>
+ <div class="creative-actions">
+  <button class="primary" id="creative-layer-adopt">通过并采用分层稿</button>
+  <button id="creative-layer-pass">仅通过</button><button id="creative-layer-repair">需要返修</button><button id="creative-layer-hold">暂不处理</button>
+  <span role="status" id="creative-layer-status"></span>
  </div>
 </dialog>
 <dialog id="creative-quick" class="creative-dialog" aria-labelledby="creative-quick-title">

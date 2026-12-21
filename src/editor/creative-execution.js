@@ -1,7 +1,7 @@
 import {graded,idleClaim,resumableClaim} from './creative-schedule.js';
 import {randomUUID} from 'node:crypto';
 
-const management=['pause','resume','retry','review','amend','rework','handover','cancelRevision','recheck','reassess','resolve'];
+export const isCreativeManagement=action=>['layerReview','pause','resume','retry','review','amend','rework','handover','cancelRevision','recheck','reassess','resolve'].includes(action);
 const now=()=>new Date().toISOString();
 export function executionView(r){
  const e=r.execution;
@@ -23,7 +23,7 @@ export function executionAccess(r,input,bad){
   r.execution={previous:owner,pending:true,lastActivity:now()};
   return {save:true};
  }
- if(management.includes(action)){
+ if(isCreativeManagement(action)){
   if(action!=='pause'&&editor!==true)bad('恢复、重试或人工审核只能由用户在编辑器确认。');
   if(!editor&&!same)bad('请在批量面板中操作，其他对话只读。');
   if(action==='pause'){

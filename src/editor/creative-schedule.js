@@ -84,6 +84,9 @@ export const graded=r=>['project-restyle-v5','project-restyle-v6','project-resty
 export const pageLimit=(r,id)=>upgradeOf(r)?.pageLimit??r.scope.items.find(i=>i.pageId===id)?.limit??1;
 // 用户授权只随同一批次的自动返修延续。新要求、独立返工或执行权移交都要重新核对。
 export function generationApproval(r){
+ const {assembly,items,budget}=r.scope;
+ if(assembly&&budget>0&&!r.cancelled&&!r.execution?.pending)
+  return {id:assembly.id,budget,hash:r.hash,owner:r.execution?.owner,pageIds:items.filter(i=>i.limit>0).map(i=>i.pageId),approvedAt:assembly.approvedAt};
  const entry=latest(r),id=entry.upgrade?.approvalId;
  if(!id||r.cancelled||r.execution?.pending)return;
  const approval=r.amendments.find(a=>a.upgrade?.generationApproval?.id===id)?.upgrade.generationApproval;
@@ -164,7 +167,7 @@ function dependencyStatus(r,id){
 export function available(r,id){
  const s=r.progress[id];
  const approval=generationApproval(r);
- return (!approval||approval.pageIds.includes(id))&&!r.paused&&(!(upgradeOf(r)||continuous(r))||remainingOf(r)>0)&&(s.state==='waiting'||s.reclaim&&resumableClaim(s))&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
+ return (r.scope.assembly||!approval||approval.pageIds.includes(id))&&!r.paused&&(!(upgradeOf(r)||continuous(r))||remainingOf(r)>0)&&(s.state==='waiting'||s.reclaim&&resumableClaim(s))&&(!r.retryOnly||r.retryOnly.includes(id))&&!blocked(r,id)&&!s.needsReview&&!['repair','hold'].includes(s.review?.decision);
 }
 // 只沿实际使用的版次向下追溯。弹窗背景和已切换底图的分支不自动联动。
 export function consumers(r,id){
@@ -191,7 +194,8 @@ export function consumers(r,id){
 export function annotate(record,item){
  const s=record.progress[item.pageId],gate=dependencyStatus(record,item.pageId),dependency=gate?.reason;
  const transfer=record.transfers?.[item.pageId];
- const displayState=record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown?'unknown':s.review?.stageAccepted?'approved':deferred(record,item.pageId)?followUp(record,item.pageId).route:s.review?.foregroundOnly&&s.review.decision==='pass'?'approved':gate?.code==='confirmation'?'waiting_confirmation':
+ const layerState=record.scope.assembly&&s.layerReview?.decision;
+ const displayState=layerState?(layerState==='pass'?'approved':layerState):record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown?'unknown':s.review?.stageAccepted?'approved':deferred(record,item.pageId)?followUp(record,item.pageId).route:s.review?.foregroundOnly&&s.review.decision==='pass'?'approved':gate?.code==='confirmation'?'waiting_confirmation':
   dependency&&s.phase==='observe'?'waiting_list':dependency&&s.phase==='produce'?'waiting_asset':dependency?'waiting_base':awaitingFirst(record,item.pageId)&&!s.review?'review':s.review?.decision==='hold'?'hold':s.needsReview?'review':
   s.review?.decision==='pass'?'approved':s.review?.decision==='repair'||s.defect?'repair':s.state==='failed'&&s.phase==='restyle'&&s.used?'repair':
   s.waitingReview?'review':s.returned&&s.phase==='restyle'&&!s.resultVersionId?'candidate':s.reclaim?'waiting':s.state==='running'&&!s.used?'claimed':s.state==='completed'?'passed':s.state;

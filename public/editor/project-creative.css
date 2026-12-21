@@ -194,3 +194,28 @@
 #creative-quick footer button{white-space:normal}
 #creative-quick-prompt{font-size:13px}
 #creative-quick-feedback:empty{display:none}
+#creative-assembly-plan h3{color:#eef5ff;font-size:19px;margin:18px 0 8px}
+#creative-assembly-counts{color:#99e0d0}
+#creative-assembly-choice{white-space:normal;background:#22334d;border:1px solid #456188;border-radius:8px;padding:14px;margin:18px 0}
+#creative-assembly-details,#creative-assembly-skips{max-height:24vh;overflow:auto}
+#creative-layer-review[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:97vw;max-width:97vw;height:94dvh;overflow:hidden}
+#creative-layer-review .creative-header button{margin-left:0}
+#creative-layer-title{margin-right:auto}
+#creative-layer-mode{width:auto;min-width:118px}
+#creative-layer-opacity{width:128px}
+#creative-layer-review .creative-header{gap:8px}
+#creative-layer-review .creative-header label{margin:0}
+#creative-layer-review section{overflow:auto}
+#creative-layer-images{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;isolation:isolate}
+#creative-layer-images figure{margin:0}
+#creative-layer-images figcaption{padding:0 0 9px;color:#c3d6f6}
+#creative-layer-images img{display:block;width:100%;height:clamp(210px,45dvh,65vw);object-fit:contain;background:#0a1019}
+#creative-layer-images:not([data-mode=pair]){grid-template-columns:1fr}
+#creative-layer-images:not([data-mode=pair]) figure{grid-area:1/1}
+#creative-layer-images:not([data-mode=pair]) figcaption{display:none}
+#creative-layer-images:not([data-mode=pair]) img{height:57dvh}
+#creative-layer-images[data-mode=difference] figure+figure{mix-blend-mode:difference}
+#creative-layer-viewports{display:flex;gap:14px;flex-wrap:wrap;color:#9ae4cb;margin:12px 0}
+#creative-layer-viewports summary,#creative-layer-fixes p{color:#ffd098}
+#creative-layer-review .creative-actions{padding:14px 22px;background:#1c2638}
+@media(max-width:740px){#creative-layer-images{grid-template-columns:1fr}#creative-layer-review[open]{height:98dvh}}

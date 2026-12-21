@@ -42,7 +42,7 @@ import { initSceneAssembly } from './scene-assembly.js';
 import { initStyleVersions } from './style-versions.js';
 import { createGlobalStyleCatalog, initGlobalStyleLibrary } from './global-style-library.js';
 import { initStylePages } from './style-pages.js';
-import { createLayerImagePicker, createLayerControls, targetFor, isLocked, isVisible, readLayerTextStyle, renderLayerProperties, createLayerCanvas, renderLayer, placeLayer, handleLayerShortcut } from './layer-controls.js';
+import { createLayerImagePicker, createLayerControls, targetFor, isLocked, isVisible, readLayerTextStyle, renderLayerProperties, createLayerCanvas, offerLayerMove, renderLayer, placeLayer, handleLayerShortcut } from './layer-controls.js';
 import { initCodexPanel } from './codex-panel.js';
 import { initReferencePlanning } from './reference-planning.js';
 import { initTaskRecovery, reuseReceiptLabels, taskProgressLabels } from './task-recovery.js';
@@ -423,7 +423,7 @@ for(const id of ['properties-form','text-form'])$('#'+id).oninput=event=>{
   if(!draftRevisions.has(fields))draftRevisions.set(fields,project.revision);
   fields[event.target.name]=event.target.value;drafts.set(key,draft);
 };
-async function reviewProjectConflict(error,fields,onReview){
+async function reviewProjectConflict(error,fields,onReview,cancelLabel){
  if(error.errorCode!=='project_revision_conflict')throw error;
  const latest=await rawApi(base());
  if(project?.id!==latest.id)return;
@@ -436,7 +436,7 @@ async function reviewProjectConflict(error,fields,onReview){
  }else if(fields)description+='当前图层已移除，输入保留在原图层的草稿中。';
  $('#project-conflict-latest').textContent=description;
  const review=$('#project-conflict-review'),cancel=$('#project-conflict-cancel');
- cancel.textContent=onReview?'取消本次换图':'保留输入并返回';
+ cancel.textContent=cancelLabel??(onReview?'取消本次换图':'保留输入并返回');
  const close=()=>{review.onclick=cancel.onclick=dialog.oncancel=null;dialog.close();};
  cancel.onclick=dialog.oncancel=close;
  review.onclick=()=>{
@@ -2306,7 +2306,7 @@ function render(){
       notice('素材缺失或无法显示：'+name+'（'+layer.versionId+'.png）。请恢复工程 assets 目录原图；其他布局仍可编辑。','error');
     }});
     layerCanvas.bind(node,layer,project.revision);
-    node.ondblclick=event=>{event.stopPropagation();select(layer.id);if(layer.type==='text')editInline(layer,node);};node.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();select(layer.groupId||layer.id,event.shiftKey);}};stage.append(node);
+    node.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();select(layer.groupId||layer.id,event.shiftKey);}};stage.append(node);
   }
   if(!showingPreview)canvasAssembly?.paint();
   for(const id of selectedIds)if(!targetFor(page,id))selectedIds.delete(id);
@@ -2331,23 +2331,34 @@ function showCandidate(candidate){
 const layerCanvas=createLayerCanvas({
  viewport:$('#viewport'),stage:$('#stage'),area:$('#stage-area'),zoomLabel:$('#zoom-label'),
  zoomIn:$('#zoom-in'),zoomOut:$('#zoom-out'),fitButton:$('#fit-button'),fields:$('#properties-form').elements,
- getPage:currentPage,getSelected:()=>selectedId,select,controls:layerControls,report:notice,onView:rememberLayerView,
+ getPage:currentPage,getSelection:()=>selectedIds,select,controls:layerControls,report:notice,onView:rememberLayerView,
+ doubleClick(layer,node){select(layer.id);if(layer.type==='text')editInline(layer,node);},
  blocked:()=>!project||dragging||inlineEditor,
  canMove(){
-  if(readOnlyCanvasPreview()||pending)return false;
-  if(candidatePreview)notice('正在比较候选，请先点击“返回当前显示”再移动对象。');
+  if(readOnlyCanvasPreview()){notice('当前为只读预览，请先打开工程分层再移动。');return false;}
+  if(pending){notice('正在提交操作，画布暂时只读，请稍后再移动。');return false;}
+  if(candidatePreview)notice('候选比较期间画布只读，请先点击“返回当前显示”再移动对象。');
   return !candidatePreview;
  },
  dragState(active){dragging=active;if(!active)Promise.resolve().then(flushProject);},
- commit({target,expectedRevision,dx,dy,reset}){
-  const pageId=currentPage().id,key=draftKey(),changes={x:target.x+dx,y:target.y+dy};
+ commit: function moveSelection({target,ids,members,expectedRevision,dx,dy,reset}){
+  const pageId=currentPage().id,key=draftKey(),changes=target&&{x:target.x+dx,y:target.y+dy};
   return run(async()=>{
    try{
-    project=await api(base()+'/transform',{pageId,instanceId:target.id,expectedRevision,changes});
+    project=await api(base()+'/layers',{pageId,action:'move',ids,expectedRevision,dx,dy});
     markDirty(true);render();notice('位置已更新，请保存工程。');
    }catch(error){
     reset();
     if(error.errorCode==='project_revision_conflict'){
+     if(!target)return reviewProjectConflict(error,null,()=>{
+      const source=project.id,revision=project.revision;
+      offerLayerMove($('#notice'),'project-layer-',currentPage(),{ids,members,dx,dy},()=>{
+       if(project.id!==source||currentPage().id!==pageId||!canvasEditing||project.revision!==revision||
+         ids.length!==selectedIds.size||ids.some(id=>!selectedIds.has(id)))
+        return notice('工程或选择已变化，请重新核对移动范围。');
+       return moveSelection({ids,members,expectedRevision:revision,dx,dy,reset:()=>{}});
+      });
+     },'取消本次移动');
      const draft=drafts.get(key)??{},fields=draft['properties-form']??={};
      if(dx)fields.x=String(changes.x);
      if(dy)fields.y=String(changes.y);
@@ -2359,7 +2370,6 @@ const layerCanvas=createLayerCanvas({
  }
 });
 $('#viewport').onscroll=rememberLayerView;
-$('#stage').onclick=event=>{if(event.target===$('#stage')||event.target.id==='empty-stage')select(null);};
 $('#create-form').onsubmit=event=>{event.preventDefault();run(async()=>{
  const f=event.target;
  showProject(await api('/api/projects',{name:f.elements.name.value,width:Number(f.elements.width.value),height:Number(f.elements.height.value)}));

@@ -25,6 +25,14 @@ export function editLayers(page, command, ErrorType, newId, {preserveState=false
     return;
   }
   assertEditable(page, members, ErrorType);
+  if (command.action === 'move') {
+    const {dx,dy}=command;
+    if (!Number.isFinite(dx)||!Number.isFinite(dy)||(!dx&&!dy)
+      ||members.some(layer=>Math.abs(layer.x+dx)>100000||Math.abs(layer.y+dy)>100000))
+      throw new ErrorType('图层位移无效或超出有效范围');
+    for (const layer of members) { layer.x+=dx; layer.y+=dy; }
+    return;
+  }
   if (command.action === 'delete') {
     const removed = new Set(members.map(layer=>layer.id));
     page.instances = page.instances.filter(layer=>!removed.has(layer.id));

@@ -1,5 +1,5 @@
 import {assemblyList,productionMembers} from '../../public/editor/creative-scope.js';
-import {effectiveProjectStyle} from './project-creative.js';
+import {componentStyleId,effectiveProjectStyle} from './project-creative.js';
 import {isDeepStrictEqual} from 'node:util';
 import {instanceState,stateFields} from './instance-presentation.js';
 import {createHash} from 'node:crypto';
@@ -491,7 +491,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    if(!plan.template)artwork.set(id,artworkMetrics(row,{width,height,bytes}));
    if(!existing){
     if(!project.components.some(component=>component.id===componentId))components.push({id:componentId,name:row.name});
-    versions.push({id,componentId,mime:'image/png',sha256:assetSha256,width,height,createdAt:local?.claimedAt??new Date().toISOString(),
+    versions.push({id,componentId,styleVersionId:componentStyleId(project,target.pageId),mime:'image/png',sha256:assetSha256,width,height,createdAt:local?.claimedAt??new Date().toISOString(),
      originalFile:`assets/${id}.png`,...(item.binding?{inheritedAsset:item.binding.source}:carried?{inheritedAsset:carried}:{canvasDelivery:{...(local??delivery.source),row,sha256,pageId:target.pageId,
       sourceVersionId:source.id,revisionId:target.componentRevision}})});
    }

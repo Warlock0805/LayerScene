@@ -1,0 +1,123 @@
+import {createHash,randomUUID} from 'node:crypto';
+import {backupProject} from './portable-project.js';
+import {open,readFile,unlink,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
+import {validId} from './canvas-sources.js';
+import {checkedQualifiedVersion} from './version-reuse.js';
+import {componentStyleId} from './project-creative.js';
+import {pngSize} from './png.js';
+import {recolorPng} from './recolor.js';
+
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+
+// 配色请求只提供用途与差异依据。合格、采用和制作标准均从本工程读取。
+async function selectSource(service,project,pageId,item){
+ const {componentId}=item,style=componentStyleId(project,pageId);
+ if(!project.components.some(c=>c.id===componentId)||item.projectId&&item.projectId!==project.id||
+    item.styleVersionId!==undefined&&item.styleVersionId!==style)
+  throw service.editError('组件用途、工程或风格不匹配。');
+ const candidates=[];
+ for(const version of project.versions){
+  if(version.componentId!==componentId||project.libraryTrash?.includes(version.id)||!version.sha256||
+     ['recolor','candidate'].includes(version.origin)||version.presentation?.grayscale>0)continue;
+  const task=version.generation&&project.componentGeneration?.tasks.find(t=>t.id===version.generation.taskId);
+  const delivery=version.canvasDelivery,manual=version.origin==='manual-revision';
+  const row=version.artRevision?.componentDefinition??delivery?.row??task?.row;
+  const purpose=row?.englishName??componentId;
+  if(item.purpose&&item.purpose!==purpose||row?.presentation?.grayscale>0)continue;
+  const sourcePage=delivery?.pageId??task?.pageId;
+  if(manual){
+   const standard=version.preferredVersion;
+   if(!standard||standard.projectId!==project.id||standard.componentId!==componentId||
+      standard.purpose!==purpose||standard.styleVersionId!==style||standard.color||
+      version.reviewStatus==='rejected')continue;
+  }else{
+   if(!row||!sourcePage||!project.pages.some(p=>p.id===sourcePage)||
+      version.reviewStatus&&!['approved','qualified'].includes(version.reviewStatus)||
+      (Object.hasOwn(version,'styleVersionId')?version.styleVersionId:delivery?.styleVersionId??componentStyleId(project,sourcePage))!==style||
+      !task&&(!delivery.requestId||!delivery.artifactId))continue;
+  }
+  const adopted=project.instanceEditing?.candidates?.some(c=>c.versionId===version.id&&c.status==='adopted')||
+   project.pages.some(page=>page.instances.some(i=>i.versionId===version.id));
+  candidates.push({version,rank:manual?0:adopted?1:2});
+ }
+ candidates.sort((a,b)=>a.rank-b.rank||a.version.id.localeCompare(b.version.id));
+ let problem='没有同工程同风格同用途的合格正常版，请核对组件来源。';
+ for(const {version} of candidates){
+  try{
+   if(version.generation)await checkedQualifiedVersion(service,project.id,componentId,version.id);
+   const bytes=await service.asset(project.id,version.id),{width,height}=pngSize(bytes);
+   if(sha(bytes)!==version.sha256||width!==version.width||height!==version.height)
+    throw service.editError('母版摘要或尺寸不符，请恢复原素材。');
+   return {base:version,...recolorPng(bytes,item)};
+  }catch(error){problem=error.message;}
+ }
+ throw service.editError(problem);
+}
+
+export function deriveColorVariants(service,id,{pageId,items,expectedRevision}){
+ return service.protectHistoryDuring(id,async()=>{
+  service.checkEditorRevision(id,expectedRevision);
+  const project=service.current(id),versions=[],results=[],files=[],groups=new Map();
+  let colorVariantBackup=project.colorVariantBackup;
+  if(typeof pageId!=='string')throw service.editError('请指定目标界面。');
+  service.pageFor(project,pageId);
+  if(!Array.isArray(items)||!items.length||items.length>200)throw service.editError('请选择 1 至 200 个配色目标。');
+  async function saveAsset(name,bytes){
+   const path=join(service.directory(id),'assets',name),file=await open(path,'wx');
+   files.push(path);
+   try{await file.writeFile(bytes);}finally{await file.close();}
+  }
+  try{
+   for(const item of items){
+    const componentId=item?.componentId;
+    let base,png,mask,recipe,prior;
+    try{
+     if(item?.difference!=='color'||item.structureChanged||item.materialChanged)
+      throw service.editError('结构、材质或其他差异请分开处理，仅配色变化可直接派生。');
+     if(item.occluded)throw service.editError('遮挡过多，请核对未遮挡的正常配色版本。');
+     ({base,png,mask,recipe}=await selectSource(service,project,pageId,item));
+     Object.assign(recipe,{baseVersionId:base.id,baseSha256:base.sha256,maskSha256:sha(mask)});
+     recipe.recipeDigest=sha(JSON.stringify(recipe));
+     prior=[...project.versions,...versions].find(v=>v.componentId===componentId&&v.recipe?.recipeDigest===recipe.recipeDigest);
+     if(prior){
+      if(!validId(prior.id)||prior.origin!=='recolor'||prior.parentVersionId!==base.id||
+         !isDeepStrictEqual(prior.recipe,{...recipe,maskFile:'assets/'+prior.id+'.mask.png'}))
+       throw service.editError('配方与原记录不符，请核对版本后再试。');
+      if(project.libraryTrash?.includes(prior.id))throw service.editError('相同配色已移入已删除素材，请先恢复。');
+      const stored=await readFile(join(service.directory(id),'assets',prior.id+'.mask.png'));
+      const image=await readFile(join(service.directory(id),'assets',prior.id+'.png'));
+      if(sha(stored)!==recipe.maskSha256||sha(image)!==prior.sha256||!image.equals(png))throw service.editError('已有配色文件摘要不符，请恢复蒙版和派生原图。');
+     }
+    }catch(error){
+     const reason=error.code?'已有配色文件缺失，请恢复蒙版和派生原图。':error.message;
+     results.push({componentId,status:'review',reason});continue;
+    }
+    const versionId=prior?.id??randomUUID();
+    if(!groups.has(base.id))groups.set(base.id,{componentId,baseVersionId:base.id,versionIds:[],imageCallLimit:0});
+    const group=groups.get(base.id);
+    if(!group.versionIds.includes(versionId))group.versionIds.push(versionId);
+    results.push({componentId,versionId,status:'ready',reused:!!prior});
+    if(prior)continue;
+    if(!colorVariantBackup){
+     const archive=await backupProject(service,id);
+     colorVariantBackup='LayerScene-'+archive.id+'.layerscene.json';
+     await writeFile(join(service.directory(id),colorVariantBackup),JSON.stringify(archive),{flag:'wx'});
+    }
+
+    recipe.maskFile='assets/'+versionId+'.mask.png';
+    await saveAsset(versionId+'.mask.png',mask);
+    await saveAsset(versionId+'.png',png);
+    versions.push({id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',
+     origin:'recolor',recipe,styleVersionId:componentStyleId(project,pageId),reviewStatus:'pending',parentVersionId:base.id,width:base.width,height:base.height,
+     sha256:sha(png),originalFile:'assets/'+versionId+'.png'});
+   }
+   const saved=versions.length?await service.save(id,{colorVariants:versions,colorVariantBackup},expectedRevision):structuredClone(project);
+   return {project:saved,results,groups:[...groups.values()]};
+  }catch(error){
+   await Promise.all(files.map(path=>unlink(path)));
+   throw error;
+  }
+ });
+}

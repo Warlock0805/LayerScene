@@ -122,7 +122,7 @@ async function placeImportedVersion(service,id,input,project,source,sha256){
  const {version,component}=importedVersion(service,project,input);
  if(!isDeepStrictEqual(source,version))throw service.editError('放置期间版本来源已变化，请重新选择',409);
  const page=service.pageFor(project,input.pageId),scale=Math.min(1,page.width/version.width,page.height/version.height);
- const instance={id:randomUUID(),type:'image',name:component.name,componentId:component.id,versionId:version.id,x:0,y:0,width:version.width*scale,height:version.height*scale,rotation:0,reuse:{kind:'imported-version',source:{versionId:version.id,sha256}}};
+ const instance={id:randomUUID(),type:'image',name:component.name,componentId:component.id,versionId:version.id,x:0,y:0,width:version.width*scale,height:version.height*scale,rotation:0,reuse:{kind:version.origin==='recolor'?'recolor':'imported-version',source:{versionId:version.id,sha256}}};
  const before=copy(project),revision=project.revision;page.instances.push(instance);project.importedPlacementOperations=[...operations,{operationId:input.operationId,input:copy(input),instanceId:instance.id}];project.revision++;
  try{await service.save(id);}catch(error){
   if(service.current(id)===project){

@@ -1,3 +1,4 @@
+import {installationRoot} from './installation.js';
 import {assemblyPreview,assemblyPrompt} from './creative-assembly.js';
 import {activeComponentPlan} from './canvas-component-observation.js';
 import {correctionsFor} from './creative-corrections.js';
@@ -358,7 +359,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    if(['observe','produce','restore','full','assemble'].includes(stage)){
     workflows.incremental=await componentGuide();
     if(assembly){
-     const text=await readFile(new URL('../../resources/creative-workflow/component-assembly-v1/SKILL.md',import.meta.url),'utf8');
+     const text=await readFile(new URL('resources/creative-workflow/component-assembly-v1/SKILL.md',installationRoot),'utf8');
      workflows.assembly={version:'component-assembly-v1',sha256:digest(text),text};
     }
     workflows.components=(await componentAnalysisBinding(service.workflowRuntime)).workflow;

@@ -16,7 +16,8 @@ export function initRuntimeSettings({root,api,getProjectId=()=>null,onBack=()=>{
  const back=button('返回原界面','runtime-settings-back',()=>{close();onBack();returnFocus?.focus();});
  let maintenance=[];
  const controls=()=>[back,...maintenance,download,installer,path,select,check,prepare].filter(n=>!n.disabled&&!n.hidden);
- panel.append(el('h2','随附工作流与图片依赖'),back,status,checks,el('h3','准备图片依赖'),guide,el('pre','pymanager install 3.12\npymanager list --format=exe 3.12'),download,el('span',' · '),installer,label,select,check,directory,note,prepare,el('p','PNG 导入、已有成果查看、手动编辑和保存可继续使用。环境准备完成后，由你回到原操作继续；原图随工程保留。'));root.append(panel);
+ const commands=el('pre','pymanager install 3.12\npymanager list --format=exe 3.12'),separator=el('span',' · ');
+ panel.append(el('h2','随附工作流与图片依赖'),back,status,checks,el('h3','准备图片依赖'),guide,commands,download,separator,installer,label,select,check,directory,note,prepare,el('p','PNG 导入、已有成果查看、手动编辑和保存可继续使用。环境准备完成后，由你回到原操作继续；原图随工程保留。'));root.append(panel);
  root.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();back.onclick();}if(event.key==='Tab'){event.preventDefault();event.stopPropagation();const available=controls(),index=available.indexOf(document.activeElement);available[index<0?(event.shiftKey?available.length-1:0):(index+(event.shiftKey?-1:1)+available.length)%available.length]?.focus();}};
  function renderDevelopment(item){
   const {name,source,sourceFingerprint,candidate}=item;
@@ -82,6 +83,12 @@ export function initRuntimeSettings({root,api,getProjectId=()=>null,onBack=()=>{
    }
   }
   if(!path.value)path.value=result.selectedPython??'';
+  if(result.bundled){
+   for(const node of [commands,download,separator,installer,prepare,directory])node.hidden=true;
+   guide.textContent='叠境随附 Python 和 Pillow，支持离线使用。'+(result.ready?'也可选择已有的兼容环境。':result.guide.message);
+   note.textContent='当前解释器 '+result.dependencies.python.executable;
+   return;
+  }
   note.textContent=result.download.description+' 下载内容：'+result.download.package+'；来源：'+result.download.source;directory.textContent='工具管理的运行目录：'+result.runtimeDirectory;
  }
  async function act(action,preparing=false){if(busy)return;const own=session,previousFocus=document.activeElement;busy=true;check.disabled=select.disabled=prepare.disabled=true;status.textContent=preparing?'正在检查并准备运行环境…':'正在检查运行环境…';

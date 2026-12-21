@@ -1,4 +1,5 @@
 import {fileURLToPath} from 'node:url';
+import {pluginRoot} from './installation.js';
 import {execFile} from 'node:child_process';
 import {readdir,readFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
@@ -26,7 +27,7 @@ export async function installedPlugin(home=process.env.CODEX_HOME||join(homedir(
 }
 
 export function validCanvasCommand(command){
- return command?.type==='stdio'&&command.command==='node'&&command.cwd==='${PLUGIN_ROOT}'&&
+ return command?.type==='stdio'&&['node','${PLUGIN_ROOT}/runtime/node/node.exe'].includes(command.command)&&command.cwd==='${PLUGIN_ROOT}'&&
   JSON.stringify(command.args)===JSON.stringify(['${PLUGIN_ROOT}/server.mjs','--canvas-config','${PLUGIN_ROOT}/canvas.json']);
 }
 
@@ -79,7 +80,7 @@ function checkTool(tools,name,operation,choices,fields){
 }
 
 export async function inspectBundledPlugin(){
- const directory=fileURLToPath(new URL('../../plugins/layerscene',import.meta.url));
+ const directory=fileURLToPath(pluginRoot);
  const {version,tools}=await listTools(directory);
  return {...compatibility(version,tools),names:tools.map(tool=>tool.name)};
 }

@@ -1,21 +1,22 @@
+import {installationRoot,pluginRoot,bundledPython} from './installation.js';
 import { readFile, readdir, access, mkdir, writeFile, rename, rm } from 'node:fs/promises';
 import { join, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
-const bundle=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
+const bundle=fileURLToPath(new URL('resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',installationRoot));
 const previousCanvasRelease={version:'black-white-pair-ui-assets-2026-12-16',fingerprint:'20e4716199146cf678f24ba2a8b91d79eb11809efd7379f9614dac0f88dcdbc3',
- root:fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-12-16/',import.meta.url))};
+ root:fileURLToPath(new URL('resources/component-workflow/black-white-pair-ui-assets-2026-12-16/',installationRoot))};
 export const stateWorkflowVersion='black-white-pair-ui-assets-2026-12-21';
 export const canvasWorkflowVersion=stateWorkflowVersion+'-p1';
 const stateRelease={version:stateWorkflowVersion,fingerprint:'a1349a97ad03ec12016bec0a745612102855124ba254209514fcb6de049dad2a',
- root:fileURLToPath(new URL('../../resources/component-workflow/'+stateWorkflowVersion+'/',import.meta.url))};
+ root:fileURLToPath(new URL('resources/component-workflow/'+stateWorkflowVersion+'/',installationRoot))};
 const canvasRelease={version:canvasWorkflowVersion,fingerprint:'ef6dd213ca31f13687349929476005f2d60ac8e1de22f88c43b4c42e88ac1eaf',
- root:fileURLToPath(new URL('../../resources/component-workflow/'+canvasWorkflowVersion+'/',import.meta.url))};
+ root:fileURLToPath(new URL('resources/component-workflow/'+canvasWorkflowVersion+'/',installationRoot))};
 const optimizedRelease={version:'black-white-pair-ui-assets-2026-12-16-optimized',fingerprint:'9e301f7217430cae45fb7bd0d6fabca92900859409aeb4506b1ef8eb04c3b0ba',
- root:fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-12-16-optimized/',import.meta.url))};
-const historicalReleases={
+ root:fileURLToPath(new URL('resources/component-workflow/black-white-pair-ui-assets-2026-12-16-optimized/',installationRoot))};
+export const historicalReleases={
   "change-ui-style": {
     "version": "change-ui-style-2026-12-16",
     "source": "change-ui-style 原始规则、引用、执行与验证脚本",
@@ -65,15 +66,15 @@ function run(executable,args,{timeoutMs=30000}={}) {
 }
 
 export function createWorkflowRuntime(options={}) {
- const {resolveDevelopment,skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},previousCanvasRelease,optimizedRelease,stateRelease,canvasRelease,{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${singleVersion}/`,import.meta.url))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${solidSingleVersion}/`,import.meta.url))}],runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run,inspectCanvasPlugin}=options;
- let {python=process.env.LAYERSCENE_PYTHON||'python'}=options;
+ const {resolveDevelopment,skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},previousCanvasRelease,optimizedRelease,stateRelease,canvasRelease,{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`resources/component-workflow/${successorVersion}/`,installationRoot))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`resources/component-workflow/${intermediateVersion}/`,installationRoot))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`resources/component-workflow/${singleVersion}/`,installationRoot))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`resources/component-workflow/${solidSingleVersion}/`,installationRoot))}],runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run,inspectCanvasPlugin}=options;
+ let {python=bundledPython||process.env.LAYERSCENE_PYTHON||'python'}=options;
  // 发布目录是工具自身的受验证资源表；任务中保存的旧绝对路径不参与定位。
  const catalog=structuredClone(releases);
  let preparation,installation,lastInstallation,selected=false,settingsPreparation,lastStatus,selectionBusy=false,decoderPreparations=0;
  let operation={phase:'idle',message:'尚未准备运行环境'};
  const progress=(phase,message)=>{operation={phase,message,updatedAt:new Date().toISOString()};};
  const loaded=(async()=>{try{const config=JSON.parse(await readFile(configFile,'utf8'));if(typeof config.python==='string'&&isAbsolute(config.python)){python=config.python;selected=true;}}catch(error){if(error.code!=='ENOENT')progress('configuration_error','解释器配置不可读取，请重新选择并保存解释器');}})();
- const guide='打开“图片与组件依赖”，按安装引导安装 Python 3.12，选择解释器后重新检查；无需设置环境变量';
+ const guide=bundledPython?'请从可信市场 ZIP 恢复完整运行时，或在“图片与组件依赖”中选择兼容的 Python 和 Pillow 解释器':'打开“图片与组件依赖”，按安装引导安装 Python 3.12，选择解释器后重新检查；无需设置环境变量';
  const supportedPython=observed=>observed.python?.[0]===3&&observed.python[1]>=10;
  const conflict=()=>Object.assign(new Error('解释器设置正在验证或运行依赖正在准备，请完成后重试'),{status:409});
  async function selectPython(executable){
@@ -91,6 +92,7 @@ export function createWorkflowRuntime(options={}) {
   }finally{selectionBusy=false;}
  }
  function installRuntime(previousInstallation) {
+  if(bundledPython)throw new Error(guide);
   // 同一轮检查即使晚于安装结束，也复用该轮结果；下一次主动准备仍可重试。
   if(installation)return installation;
   if(lastInstallation!==previousInstallation)return lastInstallation;
@@ -109,6 +111,7 @@ export function createWorkflowRuntime(options={}) {
   await loaded;
   await installation?.catch(()=>{});
   if(selected){try{const observed=JSON.parse(await runProcess(python,['-B',probe]));const parts=observed.pillow?.split('.').map(Number);if(supportedPython(observed)&&parts&&(parts[0]>10||parts[0]===10&&parts[1]>=3)&&observed.capabilities&&observed.jpeg&&observed.webp)return python;}catch{}}
+  if(bundledPython)return bundledPython;
   const executable=join(runtimeDirectory,process.platform==='win32'?'Scripts/python.exe':'bin/python');
   try{await access(executable);return executable;}catch{return python;}
  }
@@ -125,6 +128,7 @@ export function createWorkflowRuntime(options={}) {
   try{
   const previousInstallation=installation?null:lastInstallation;
   const prior=await imageDecoderStatus();if(prior.ready)return prior;
+   if(bundledPython)return {...prior,error:guide};
   try {
    await installRuntime(previousInstallation);
    return await imageDecoderStatus();
@@ -177,7 +181,8 @@ export function createWorkflowRuntime(options={}) {
    if(!release||expected&&(release.version!==expected.version||release.fingerprint!==expected.fingerprint))throw new Error('无法核对原工作流版本和指纹 '+(expected?.version??name));
    const {version,fingerprint}=release;
    const files=await trustedWorkflowFiles(name,release);
-   const root=fileURLToPath(new URL('../../'+release.folder+'/',import.meta.url));
+   const root=fileURLToPath(release.folder.startsWith('plugins/layerscene/')?
+    new URL('skills/open-canvas/',pluginRoot):new URL(release.folder+'/',installationRoot));
    if(name==='change-ui-style'){
     for(const path of await readdir(join(root,'scripts'))){
      if(path!=='__pycache__'&&!Object.hasOwn(files,'scripts/'+path))throw new Error('scripts/'+path+' 未登记');
@@ -203,7 +208,7 @@ export function createWorkflowRuntime(options={}) {
   try{rules=await workflow(expected);}catch(error){issues.push({dependency:'workflow',message:`组件规则不可用：${error.message}`,action:'恢复对应版本的 LayerScene 随附组件资源，然后重新检查'});}
   await installation?.catch(()=>{});
   const managedPython=join(runtimeDirectory,process.platform==='win32'?'Scripts/python.exe':'bin/python');
-  const executable=await imagePython(),source=executable===managedPython?'managed':selected?'selected':'system';
+  const executable=await imagePython(),source=executable===bundledPython?'bundled':executable===managedPython?'managed':selected?'selected':'system';
   const dependencies={python:{required:'>=3.10',executable,source},pillow:{required:'>=10.3.0',managedVersion:'10.3.0'}};
   try {
    const observed=JSON.parse(await runProcess(executable,['-B',probe]));
@@ -231,6 +236,7 @@ export function createWorkflowRuntime(options={}) {
   preparation=(async()=>{
    const previousInstallation=installation?null:lastInstallation;
    const prior=await check();if(prior.ready||!prior.workflow)return prior;
+   if(bundledPython)return prior;
    let base;try{base=JSON.parse(await runProcess(python,['-B',probe]));}catch{return prior;}
    if(base.python[0]!==3||base.python[1]<10)return prior;
    try {
@@ -272,7 +278,7 @@ export function createWorkflowRuntime(options={}) {
    Promise.all([workflowStatus('black-white-pair-ui-assets','画布组件分析与制作'),workflowStatus('change-ui-style','换风格与历史复核'),workflowStatus('open-canvas','插件打开画布')]),
    capabilityStatus()
   ]);
-  lastStatus={workflows,capabilities,ready:component.ready&&decoder.ready,dependencies:component.dependencies??{},workflow:component.workflow,issues:component.issues,decoder,
+  lastStatus={workflows,capabilities,bundled:!!bundledPython,ready:component.ready&&decoder.ready,dependencies:component.dependencies??{},workflow:component.workflow,issues:component.issues,decoder,
    checks:[{id:'python',name:'基础 Python 解释器',ready:pythonReady,detail:pythonReady?component.dependencies.python.actual:'图片解码、组件制作和换风格脚本受影响。'+guide},{id:'decoder',name:'JPEG / WebP 图片解码',ready:decoder.ready,detail:decoder.ready?'解码能力已就绪':decoder.error},{id:'transparency',name:'PNG 裁区与透明合成',ready:component.dependencies?.pillow.capabilities===true,detail:component.dependencies?.pillow.actual??'需要 Pillow 10.3.0+'},{id:'workflow',name:'随附组件规则（旧版任务）',ready:!!component.workflow,detail:component.workflow?.version??component.issues.find(i=>i.dependency==='workflow')?.message}],
    selectedPython:selected?python:(isAbsolute(component.dependencies?.python.executable??'')?component.dependencies.python.executable:''),runtimeDirectory,operation:{...operation},download:{package:'Pillow==10.3.0',source:'https://pypi.org/simple',description:'仅在工具管理的独立目录中安装 Pillow 10.3.0，需要网络和目录写入权限；兼容的已有环境直接复用。'},guide:{url:'https://www.python.org/downloads/',installerUrl:'https://docs.python.org/3/using/windows.html',message:guide}};
   return lastStatus;
@@ -288,6 +294,7 @@ export function createWorkflowRuntime(options={}) {
     if(prior.decoder.ready&&prior.issues.every(issue=>issue.dependency==='workflow')){
      progress('failed','图片依赖已就绪，请按规则检查结果恢复缺失的随附资源。');return;
     }
+    if(bundledPython){progress('failed',guide);return;}
     // 创建环境核对基础解释器；旧工具环境的失败正是本次准备要修复的状态。
     const base=JSON.parse(await runProcess(python,['-B',probe]));
     if(!supportedPython(base)||base.python[1]>12)throw new Error('工具管理的 Pillow 10.3.0 环境需要 Python 3.10–3.12；请选择 Python 3.12 后重试，兼容的现有完整环境可直接复用');

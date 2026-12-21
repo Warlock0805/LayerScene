@@ -1,5 +1,17 @@
 # 规格与任务适用关系
 
+## 组件状态、颜色派生、人工修订与插件分发
+
+[产品规格](component-states-and-plugin-delivery/spec.md)约定分层与组件观察手势、置灰复用、随资源交付说明、自动派生、人工修订、Windows x64 插件分发、本地反馈及 GitHub 更新。[确认版实施方案](component-states-and-plugin-delivery/implementation-plan.md)提供操作路径、数据示例和验收步骤。已有工程、任务授权、历史工作流与图版交付沿用下列专项约定。
+
+[19 张实施工单](component-states-and-plugin-delivery/issues/)按直接前置关系编号。分阶段入口如下，具体依赖和验收项见各工单。
+
+| 优先级 | 工单 |
+| --- | --- |
+| P0 | [01 分层拖动已有选择](component-states-and-plugin-delivery/issues/01-layer-selection-drag.md) · [02 观察框拖动已有选择](component-states-and-plugin-delivery/issues/02-observation-selection-drag.md) · [03 实例置灰与独立交互](component-states-and-plugin-delivery/issues/03-instance-presentation.md) · [04 单图识别共用彩色底图](component-states-and-plugin-delivery/issues/04-single-image-grayscale.md) · [05 系列与跨页复用状态](component-states-and-plugin-delivery/issues/05-series-state-reuse.md) · [06 选件和单页随资源交付说明](component-states-and-plugin-delivery/issues/06-resource-handoff.md) · [07 批量和正式程序包还原](component-states-and-plugin-delivery/issues/07-batch-program-delivery.md) |
+| P1 | [08 已有母版自动派生颜色](component-states-and-plugin-delivery/issues/08-color-variants.md) · [09 改色区域与差异修正](component-states-and-plugin-delivery/issues/09-color-mask-edit.md) · [10 缺母版时自动制作并派生](component-states-and-plugin-delivery/issues/10-automatic-base.md) · [11 手修导回当前实例](component-states-and-plugin-delivery/issues/11-manual-revision.md) · [12 跨页同步与整次撤销](component-states-and-plugin-delivery/issues/12-revision-sync.md) · [13 后续制作标准与手修保护](component-states-and-plugin-delivery/issues/13-preferred-revisions.md) · [14 母版修订联动颜色变体](component-states-and-plugin-delivery/issues/14-derived-revision-sync.md) · [15 多入口混合制作与历史续作](component-states-and-plugin-delivery/issues/15-mixed-workflow.md) |
+| P2 | [16 Windows x64 插件首次安装](component-states-and-plugin-delivery/issues/16-windows-plugin.md) · [17 本地问题反馈包](component-states-and-plugin-delivery/issues/17-local-feedback.md) · [18 GitHub 正式版本检查与验包](component-states-and-plugin-delivery/issues/18-github-release-check.md) · [19 安全切换、恢复与聊天复验](component-states-and-plugin-delivery/issues/19-plugin-upgrade-recovery.md) |
+
 ## 创作工作流内置与组件识别
 
 [工作流内置与组件识别统一规格](bundled-workflows/spec.md)规定随附规则来源、开发版同步与正式版升级、组件识别、旧进度条复核和分层还原的验收范围。[ADR 0016](../docs/adr/0016-bundled-creative-workflows.md)记录版本管理决策。工程归属及历史验收沿用现行编辑器规格和各专项约定。

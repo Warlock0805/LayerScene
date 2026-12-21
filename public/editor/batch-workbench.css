@@ -93,10 +93,11 @@
   margin: 0;
   touch-action: none;
 }
-.batch-observation .canvas-observation-box[aria-pressed=true] { cursor: move; }
-.batch-observation .canvas-observation-box[aria-pressed=true]::after {
+.batch-observation .canvas-observation-box[data-editable][aria-pressed=true] { cursor: move; }
+.batch-observation .canvas-observation-box[data-editable][aria-pressed=true]::after {
   content: "";
   position: absolute;
+  z-index: 1;
   right: 0;
   bottom: 0;
   width: 10px;

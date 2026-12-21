@@ -373,7 +373,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   });
  }
 
- async function adoptImageVersion({projectId,pageId,nodeId,versionId}){
+ async function adoptImageVersion({projectId,pageId,nodeId,versionId,expectedWholeId}){
   if(![projectId,pageId,nodeId,versionId].every(validId))return null;
   const project=await service.readCanvasProject(projectId),page=service.pageFor(project,pageId);
   const graph=imageVersionCanvas(project,pageId);
@@ -383,6 +383,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   const candidate=reviewed.candidates.find(row=>row.id===nodeId&&row.sha256===node.preview.sha256);
   if(candidate?.status!=='formal')return null;
   const adopted=currentImageAdoption(page,false);
+  if(expectedWholeId!==undefined&&(adopted?.versionId??null)!==expectedWholeId)throw error('已采用整图发生变化，请刷新审核。');
   if(adopted?.nodeId===nodeId&&adopted.versionId===versionId&&reviewed.selection?.candidateId===nodeId&&
    current.receipts.some(receipt=>receipt.action==='adopt'&&receipt.pages.some(row=>row.pageId===pageId&&row.id===nodeId&&row.sha256===candidate.sha256)))
    return adopted;

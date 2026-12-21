@@ -16,6 +16,12 @@ export function creativeSkip(page,stage,explicit=false){
  if(stage==='adapt'&&!page.layered)return '缺少分层稿';
  return '';
 }
+export function reviewedWhole(row){
+ const {candidate,review}=row;
+ return !!(candidate&&row.adopted&&!row.dependency&&!row.transfer&&!row.rework&&!row.unknown&&!row.needsReview&&
+  !candidate.frame&&review?.verified&&review.decision==='pass'&&review.candidateId===candidate.id&&
+  (candidate.skillStatus==='accepted'||candidate.skillStatus==='needs_repair'&&(review.stageAccepted||review.foregroundOnly)));
+}
 export function creativeBudget(page,stage,limit){
  if(stage==='restyle')return limit??5;
  if(stage==='full')return 1+limit;

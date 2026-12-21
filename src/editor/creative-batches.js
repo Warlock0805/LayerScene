@@ -17,7 +17,7 @@ import {promisify} from 'node:util';
 import {join,extname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
-import {creativeStages,creativeSkip,creativeBudget} from '../../public/editor/creative-scope.js';
+import {creativeStages,creativeSkip,creativeBudget,reviewedWhole} from '../../public/editor/creative-scope.js';
 import {effectiveProjectStyle,isStyleBaseline} from './project-creative.js';
 import {frozenStyleArtifacts,readStyleImage} from './saved-styles.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
@@ -106,6 +106,14 @@ function supplementalPrompt(record){
 }
 function prompt(scope,hash,used,execution,approval){
  const {projectId,name,batchId,stage,items,budget}=scope;
+ if(stage==='observe')return [
+  '请用 @叠境 为工程「'+name+'」 '+projectId+' 批量识别组件。批次 '+batchId+'，冻结 '+items.length+' 页，摘要 '+hash+'。',
+  '仅识别组件，生图预算 0 次。保留原图、图版、分层、人工调整及历史记录。'+(scope.observeFrom?'按集中审核批次 '+scope.observeFrom.batchId+' 已采用的确切版次及对应修正清单执行。':''),
+  '先调用 layerscene_canvas_context，canvasUrl=http://127.0.0.1:4325/?canvas='+batchId+'&projectId='+projectId+'，核对 creativeBatches。执行 '+runnerCommand(projectId,batchId,hash)+' status。',
+  execution?.pending?'已确认移交。新对话先执行 '+runnerCommand(projectId,batchId,hash)+' claim --confirmed，再核对执行权。':
+   execution?.owner?'仅在原执行对话 '+execution.owner+' 接续，其他对话只读。':'按当前对话身份独占执行，其他对话只读。',
+  '按 status 的 next 领取未完成页面，重复接续先查进度与回执。按 prepare 返回的工作流、原件与 corrections 核对，逐图隔离上下文，优先继承已确认组件，增量识别全部实例、文字样式、进度条完整内沿及实际进度。用 publish 提交观察，核对同步结果。暂停、版本冲突或回执不明时停止并说明。'
+ ].join('\n');
  return [
   '请用 @叠境 接续工程「'+name+'」 '+projectId+' 的'+creativeStages[stage]+'。批次 '+batchId+'，冻结 '+items.length+' 页，摘要 '+hash+'。',
   '工程默认风格 '+(scope.style?scope.style.name+' v'+scope.style.number:'未关联')+'。逐页执行前用 take 核对 sourceVersionId、style.references 和设计尺寸；单页覆盖以领取结果为准。',
@@ -127,7 +135,7 @@ function prompt(scope,hash,used,execution,approval){
  ].join('\n');
 }
 
-export function createCreativeBatches(service,{restoration,components,batches,assembly,production,handoff,restyles,layeredImageVersions}){
+export function createCreativeBatches(service,{adoptImageVersion,restoration,components,batches,assembly,production,handoff,restyles,layeredImageVersions}){
  const bad=(message,status=409)=>{throw service.editError(message,status);};
  const directory=id=>join(service.directory(id),'.creative-batches');
  const command=(s,hash)=>runnerCommand(s.projectId,s.batchId,hash);
@@ -181,6 +189,11 @@ export function createCreativeBatches(service,{restoration,components,batches,as
     if(transfer&&!step.unknown&&(step.state!=='running'||resumableClaim(step))){
      row.history.push({id:batch.batchId,status:transfer.accepted?'replaced':'transferred',stage:step.phase});
      continue;
+    }
+    if(step.phase==='restyle'&&step.state==='failed'&&!step.unknown&&!step.needsReview&&step.review?.foregroundOnly&&
+       step.review.verified&&step.review.decision==='pass'&&step.review.candidateId===step.candidateId){
+     row.history.push({id:batch.batchId,status:'approved',stage:step.phase});
+     row.styled=true;continue;
     }
     if(deferred(raw,row.pageId)&&!step.unknown&&step.state!=='running'){
      row.history.push({id:batch.batchId,status:followUp(raw,row.pageId).route,stage:step.phase});
@@ -255,12 +268,26 @@ export function createCreativeBatches(service,{restoration,components,batches,as
    }
    const plan=await scope(id),project=service.current(id);
    if(plan.scopeDigest!==scopeDigest)bad('界面、风格或制作进度已更新，请刷新范围。');
+   let reviewed,observeFrom;
+   if(input.observeFrom){
+    const {batchId:parent,hash}=input.observeFrom;
+    if(stage!=='observe'||explicitIds.length||!validId(parent))bad('请从集中审核发起组件识别。');
+    const source=await inspectRecord(id,parent);
+    if(source.cancelled||source.hash!==hash||source.scope.stage!=='restyle')bad('原审核批次已变化，请刷新。');
+    reviewed=compare(project,view(source)).items.filter(reviewedWhole);
+    observeFrom={batchId:parent,hash};
+   }
    const items=[],progress={};
    for(const pageId of pageIds){
     const page=plan.pages.find(p=>p.pageId===pageId);
     if(!page)bad('所选界面不属于当前工程。');
     const reason=creativeSkip(page,stage,explicitIds.includes(pageId));
     if(reason)bad(page.name+' · '+reason);
+    if(reviewed){
+     const row=reviewed.find(i=>i.pageId===pageId);
+     if(!row||page.source.versionId!==row.candidate.id||page.source.sha256!==row.candidate.sha256)
+      bad(page.name+' · 请重新核对人工通过和已采用整图版本。');
+    }
     const style=effectiveProjectStyle(project,pageId);
     if(style){
      await service.globalStyles.checkNewUse(id,{savedStyleId:style.id,savedStyle:style});
@@ -287,7 +314,7 @@ export function createCreativeBatches(service,{restoration,components,batches,as
    const ceiling=items.reduce((n,i)=>n+i.limit,0);
    const budget=stage==='restyle'?input.batchLimit??ceiling:ceiling;
    if(stage==='restyle'&&(!Number.isSafeInteger(budget)||budget<1||budget>ceiling))bad('整批预算需在 1 到 '+ceiling+' 次之间。',400);
-   const frozen=JSON.parse(JSON.stringify({projectId:id,name:plan.name,style:plan.style,stage,batchId,items,workflows,rules,profiles,links,familyHints,independent,createdAt:new Date().toISOString(),
+   const frozen=JSON.parse(JSON.stringify({projectId:id,name:plan.name,style:plan.style,stage,batchId,observeFrom,items,workflows,rules,profiles,links,familyHints,independent,createdAt:new Date().toISOString(),
     budget,total:plan.pages.length,skipped:plan.pages.length-items.length}));
    const record={scope:frozen,hash:digest(frozen),request:digest(input),progress,paused:false};
    await save(record);return view(record);
@@ -617,12 +644,31 @@ export function createCreativeBatches(service,{restoration,components,batches,as
     if(input.decision==='pass'&&(input.verified!==true||!stageAccepted&&!foregroundOnly&&row.candidate.skillStatus!=='accepted'||row.candidate.frame))
      bad('请先通过工作流审核，核对题材、业务状态与共享区域后再确认。');
     if(input.decision==='pass'&&blocked(record,pageId))bad('请先复核合格底图。');
+    if(input.adopt===true){
+     const {candidate,currentWholeId}=row;
+     if(!input.editor||input.decision!=='pass'||s.stage!=='restyle'||step.unknown||step.state==='running'||
+        !candidate.sha256||input.candidateSha256!==candidate.sha256)bad('请在集中审核中核对当前候选后采用整图。');
+     if(!row.adopted&&(input.expectedWholeId!==currentWholeId||currentWholeId&&input.replaceWholeId!==currentWholeId))
+      bad('已有其他采用版本，请确认要替换的整图。');
+     const original=exactCandidate(await service.readCanvasProject(id),pageId,step);
+     if(!original||original.sha256!==candidate.sha256)bad('候选已变化，请刷新审核。');
+     if(!stageAccepted)await readStyleImage(service,id,original);
+     if(!row.adopted)await adoptImageVersion({projectId:id,pageId,nodeId:candidate.id,versionId:candidate.id,expectedWholeId:currentWholeId});
+     const prior=step.review;
+     if(!step.needsReview&&prior?.decision==='pass'&&prior.verified&&prior.candidateId===candidate.id&&prior.note===input.note&&
+        !!prior.foregroundOnly===foregroundOnly&&!!prior.stageAccepted===stageAccepted&&digest(prior.affected??[])===digest(affected))return view(record);
+    }
     if(input.decision!=='pass'&&!continuous(record))invalidateDependents(record,pageId);
     else delete step.invalidatedBy;
     step.review={affected,foregroundOnly,...(stageAccepted?{stageAccepted}:{}),verified:input.verified===true,baseVersionId:step.base?.versionId,baseSha256:step.base?.sha256,decision:input.decision,defect:input.defect,note:input.note,at:new Date().toISOString(),candidateId:step.candidateId,version:version(record)};
     (step.reviews??=[]).push(step.review);
     step.needsReview=false;
-    await save(record);return view(record);
+    try{await save(record);}
+    catch(error){
+     if(input.adopt===true)bad('整图已采用，审核意见保存失败。请核对磁盘后重新确认本页。');
+     throw error;
+    }
+    return view(record);
    }
    if(!['sync','fail','receipt','assess'].includes(action)&&(blocked(record,pageId)||step.needsReview||['repair','hold'].includes(step.review?.decision)))bad(blocked(record,pageId)||'请先复核旧成果。');
    if(record.paused&&!['fail','sync','receipt','assess'].includes(action))bad('批次已暂停。');

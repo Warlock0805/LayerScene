@@ -1418,6 +1418,7 @@ test('统一返修按真实底图版本只联动明确受影响的非弹窗，�
  await act('review',{...pass,pageId:b,candidateId:child.candidate.id},409);
  await act('review',{...pass,pageId:c,candidateId:popup.candidate.id});
  assert.equal((await read()).items[2].candidate.skillStatus,'needs_repair');
+ assert.equal((await f.ok(f.path+'/scope')).pages.find(p=>p.pageId===c).active,false);
  const repair={pageId:a,candidateId:root.candidate.id,decision:'repair',note:'调整主按钮布局'};
  assert.equal(root.consumers.length,2);
  await act('review',{...repair,affected:root.consumers},409);
@@ -1621,8 +1622,28 @@ test('编辑器零生图预览关闭不改记录，确认后显示修正清单�
  el('visual').value='design';el('visual').onchange();
  assert.equal(el('design-preview').style.width,'80px');
  assert.equal(el('design-preview').style.height,'60px');
+ assert(el('adopt').disabled&&el('observe-reviewed').disabled);
+ for(const img of el('images').querySelectorAll('img')){
+  img.complete=true;img.naturalWidth=960;img.naturalHeight=720;img.onload();
+ }
+ assert(!el('adopt').disabled&&!el('verified').checked);
+ await click('adopt');
+ assert(!el('compare').open,el('feedback').textContent);
+ assert(!el('observe-reviewed').disabled);
+ const source=await f.ok(f.path+'/task?batchId='+pack.batchId);
+ assert(source.items[0].review.stageAccepted&&source.items[0].adopted);
+ await click('observe-reviewed');
+ assert.match(el('current').textContent,/批量识别组件/,el('review-status').textContent);
+ const target=await f.ok(f.path+'/task?batchId='+el('history').value);
+ assert.equal(target.items.length,1);
+ assert.equal(target.items[0].source.versionId,source.items[0].candidate.id);
+ assert.equal(target.budget,0);
+ assert.match(el('prompt').value,/仅识别组件/);
+ const next=await f.action(target)('next');
+ const prepared=await f.action(target)('prepare',{pageId:next.pageId,ticket:next.ticket});
+ assert.equal(prepared.corrections[0].progress,0);
  assert.equal((await act('status')).remaining,9);
- await click('return');await click('close');
+ await click('close');
 });
 test('已确认的修正沿用到下次复审，核销后还原仍使用校准值',async t=>{
  const {act,w,run,f}=await stageFixture(t);
@@ -1729,6 +1750,38 @@ test('复审请求中断时就地提示并恢复按钮，保存响应丢失后�
  assert.equal((await f.ok(f.path+'/task?batchId='+pack.batchId)).reviewHistory.length,1);
  await click('close');
 });
+test('集中审核可直接采用确切整图，单独通过不切图，重复确认只记一次，识别仅冻结通过且采用的候选',async t=>{
+ const {f,pack,act,w,run,proof}=await stageFixture(t);
+ await run('assess',{...proof,decision:'pass',note:'合成图已核对'});
+ const read=()=>f.ok(f.path+'/task?batchId='+pack.batchId);
+ const {candidate,currentWholeId}= (await read()).items[0];
+ const review={decision:'pass',verified:true,note:'核对通过',candidateId:candidate.id,pageId:w.pageId};
+ await act('review',review);
+ assert.equal((await read()).items[0].adopted,false);
+ const adopt={...review,adopt:true,candidateSha256:candidate.sha256,expectedWholeId:currentWholeId};
+ await act('review',{...adopt,candidateSha256:'错误摘要'},409);
+ await act('review',{...adopt,expectedWholeId:randomUUID()},409);
+ await act('review',{...adopt,editor:false},409);
+ const observeFrom={batchId:pack.batchId,hash:pack.hash};
+ const freeze=async(extra={},status=200)=>f.ok(f.path+'/freeze',{stage:'observe',operationId:randomUUID(),pageIds:[w.pageId],observeFrom,scopeDigest:(await f.ok(f.path+'/scope')).scopeDigest,...extra},status);
+ await freeze({},409);
+ await act('review',adopt);await act('review',adopt);
+ const result=await read();
+ assert.equal(result.items[0].currentWholeId,candidate.id);
+ assert.equal(result.items[0].reviews.length,1);
+ assert.equal(result.remaining,9);
+ await freeze({pageIds:f.pageIds},409);
+ const batch=await freeze();
+ assert.equal(batch.budget,0);
+ assert.equal(batch.items[0].source.versionId,candidate.id);
+ assert.deepEqual(batch.observeFrom,observeFrom);
+ assert.match(batch.prompt,/仅识别组件/);assert.doesNotMatch(batch.prompt,/maySubmit|修改布局/);
+ await freeze({},409);
+ const next=await f.action(batch)('next');
+ const ready=await f.action(batch)('prepare',{pageId:next.pageId,ticket:next.ticket});
+ assert.equal(ready.source.id,candidate.id);
+});
+
 async function family(t,n=2,externalStyle=false){
  const f=await fixture(t,externalStyle);await f.bind(f.style);
  const pageIds=[f.pageId];

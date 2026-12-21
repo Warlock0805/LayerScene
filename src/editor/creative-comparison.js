@@ -94,7 +94,8 @@ export function compare(project,task){
   item.candidateId=id;
   item.candidate={id,width,height,sha256,skillStatus,reason,frame:frameIssue(item.design,c)};
   item.defect??=item.candidate.frame?'frame':skillStatus==='needs_repair'?'other':undefined;
-  item.adopted=currentImageAdoption(project.pages.find(p=>p.id===item.pageId)??{},false)?.versionId===id;
+  item.currentWholeId=currentImageAdoption(project.pages.find(p=>p.id===item.pageId)??{},false)?.versionId??null;
+  item.adopted=item.currentWholeId===id;
  }
  return task;
 }

@@ -168,7 +168,8 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
     {production:canvasComponentProduction,attachments:projectBatchAttachments,layeredImageVersions});
   service.layeredImageVersions=layeredImageVersions;
   const creative=createProjectCreative(service,projectRestoration);
-  const creativeBatches=createCreativeBatches(service,{restoration:projectRestoration,components:canvasComponents,batches:canvasComponentBatches,restyles:canvasRestyles,
+  const adoptImageVersion=async ref=>await projectScreenReview.adoptImageVersion(ref)??await layeredImageVersions.adopt(ref);
+  const creativeBatches=createCreativeBatches(service,{adoptImageVersion,restoration:projectRestoration,components:canvasComponents,batches:canvasComponentBatches,restyles:canvasRestyles,
     assembly:projectComponentRestoration,production:canvasComponentProduction,handoff,layeredImageVersions});
   const inheritance=createComponentInheritance(service,canvasComponents,canvasComponentProduction,projectComponentRestoration,layeredImageVersions,workbenchComponentAssets);
   if(dataLocation){
@@ -2207,7 +2208,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
             catch{throw service.editError('无法打开组件清单文件夹，请检查本机文件管理器及目录权限。',500);}
             return send(200,folder);
           }
-          if(action==='adopt')return send(200,await projectScreenReview.adoptImageVersion(ref)??await layeredImageVersions.adopt(ref));
+          if(action==='adopt')return send(200,await adoptImageVersion(ref));
           if(action==='upload-image')return send(200,await layeredImageVersions.uploadImage(ref,body));
           if(action==='save'||action==='branch')return send(200,await layeredImageVersions.save(ref,body,action==='branch'));
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail',body));

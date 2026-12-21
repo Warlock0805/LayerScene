@@ -2,7 +2,7 @@ import {currentImageAdoption} from './page-state.js';
 import {globalStyleImage} from './global-style-library.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
-import {creativeStages,creativeSkip,creativeBudget,revisionRangeFor} from './creative-scope.js';
+import {creativeStages,creativeSkip,creativeBudget,reviewedWhole,revisionRangeFor} from './creative-scope.js';
 
 export function initProjectCreative({api,token,catalog,getProject,getPage,acceptProject,checkSaved}){
  const by=id=>document.querySelector('#'+id),style=id=>by('project-style-'+id),batch=id=>by('creative-'+id);
@@ -401,7 +401,14 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('review-help').textContent=popup?'弹窗只核对前景主体、文字数字、道具、按钮和可读性。遮罩下背景差异可接受。':'逐区核对人物、状态、文字、共享区域与题材。像素变化只作提示。';
   batch('verify-caption').textContent=popup?'已核对弹窗主体及交互，接受背景差异':'已核对题材、功能、状态和共用区域';
   batch('pass').textContent=popup?'主体通过，忽略背景差异':'人工通过';
-  batch('review-info').textContent=continuous()?'仅保存审核意见。请在统一返修中确认范围和预算。':'工作流与底图审核通过后可确认。';
+  const adopt=batch('adopt'),replace=batch('replace'),conflict=!!p.currentWholeId&&!p.adopted;
+  adopt.hidden=task.stage!=='restyle'||!Object.hasOwn(p,'currentWholeId');
+  adopt.textContent=reviewedWhole(p)?'已采用整图':p.review?.decision==='pass'&&!p.needsReview?'采用整图':'通过并采用整图';
+  batch('replace-field').hidden=adopt.hidden||!conflict;
+  replace.checked=false;
+  batch('replace-text').textContent='确认将已采用整图 '+short(p.currentWholeId)+' 切换为 '+short(c.id)+'，保留历史版与分层稿';
+  batch('review-info').textContent=adopt.hidden?'人工通过仅保存审核意见。':'点击采用即确认已核对画面。只切换整图，保留分层稿和修正清单。';
+  if(!adopt.hidden)batch('verify-caption').textContent+='（仅人工通过时勾选）';
   const impact=batch('impact');impact.replaceChildren();affected=[];
   if(p.consumers?.length){
    impact.append(node('p','沿用此版底图 · 只勾选主体确实受影响的页面，随本页一起返修。'));
@@ -506,11 +513,13 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    batch('motion').textContent='已排除 '+skip.length+' 个已定位动态区 · 其余变化占全图 '+(100*count/(w*h)).toFixed(1)+'%，高亮处请核对固定区域跳动。';
   }
   visual.onchange=blend.oninput=overlay;overlay();
+  replace.onchange=updateApproval;
   function updateApproval(){
    if(comparing!==selection)return;
    const complete=images.every(img=>img.complete&&img.naturalWidth>0);
    batch('verified').disabled=!complete;
    batch('pass').disabled=!complete||cannotApprove||!!p.link&&!p.popupSource&&p.link.baseId!==peer.value;
+   adopt.disabled=batch('pass').disabled||reviewedWhole(p)||!!p.unknown||p.state==='running'||conflict&&!replace.checked;
   }
   for(const image of images)image.onload=()=>{updateApproval();overlay();};
   updateApproval();
@@ -550,20 +559,38 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(!batch('compare').open)batch('compare').showModal();
   batch('compare').scrollTop=0;
  }
- batch('central').onclick=()=>{const pages=reviewable(),start=pages.find(i=>!i.review)??pages[0];if(start)inspect(start,true);};
+ batch('central').onclick=()=>{const pages=reviewable(),start=pages.find(i=>!i.review||i.needsReview||i.review.decision==='pass'&&!i.adopted)??pages[0];if(start)inspect(start,true);};
  batch('collect').onclick=()=>openQuick('latest',getPage().id,task.batchId,'',true);
- batch('return').onclick=()=>batch('compare').close();
- for(const decision of ['pass','repair','hold'])connect(batch(decision),batch('feedback'),async()=>{
-  const popup=continuous()&&task.items.find(i=>i.pageId===comparing.pageId)?.popup;
+ batch('return').onclick=()=>{if(!busy)batch('compare').close();};
+ batch('compare').oncancel=e=>{if(busy)e.preventDefault();};
+ for(const action of ['pass','adopt','repair','hold'])connect(batch(action),batch('feedback'),async()=>{
+  const adopt=action==='adopt',decision=adopt?'pass':action;
+  const previous=comparing,row=task.items.find(i=>i.pageId===previous.pageId),popup=continuous()&&row?.popup;
+  if(adopt)checkSaved();
   if(!batch('note').value.trim()&&decision==='pass')batch('note').value=popup?'弹窗主体已核对，接受背景差异':'已逐项核对通过';
   if(!batch('note').value.trim())throw Error('请填写本次审核意见。');
-  if(decision==='pass'&&!batch('verified').checked)throw Error('请先核对题材、功能状态和共享区域。');
-  await request('control',{action:'review',...comparing,decision,foregroundOnly:!!popup&&decision==='pass',affected:affected.filter(x=>x.check.checked&&(decision==='repair'||decision==='pass'&&x.ref.changed)).map(x=>x.ref),verified:batch('verified').checked,note:batch('note').value,defect:decision==='repair'?batch('defect').value:undefined});
-  const previous=comparing;
-  await read(previous.batchId);message.textContent='已保存审核意见。';
+  if(!adopt&&decision==='pass'&&!batch('verified').checked)throw Error('请先核对题材、功能状态和共享区域。');
+  const button=batch(action),caption=button.textContent;
+  button.textContent=adopt?'正在采用…':'正在保存…';
+  batch('feedback').textContent=adopt?'正在核对候选并保存整图…':'正在保存审核意见…';
+  try{
+   await request('control',{action:'review',...previous,decision,
+    ...(adopt?{adopt,candidateSha256:row.candidate.sha256,expectedWholeId:row.currentWholeId,replaceWholeId:batch('replace').checked?row.currentWholeId:undefined}:{}),
+    foregroundOnly:!!popup&&decision==='pass',affected:affected.filter(x=>x.check.checked&&(decision==='repair'||decision==='pass'&&x.ref.changed)).map(x=>x.ref),verified:adopt||batch('verified').checked,note:batch('note').value,defect:decision==='repair'?batch('defect').value:undefined});
+   if(adopt)acceptProject(await api(path()));
+   await read(previous.batchId);
+  }finally{button.textContent=caption;}
+  if(adopt&&!task.items.some(i=>i.pageId===row.pageId&&i.candidate?.id===row.candidate.id&&reviewedWhole(i)))
+   throw Error('采用或审核状态已变化，请更新进度后重新核对。');
+  const saved=adopt?row.name+' 已通过并采用整图。':'已保存审核意见。';
+  message.textContent=saved;
   const pages=reviewable(),at=pages.findIndex(p=>p.pageId===previous.pageId);
-  if(previous.group&&at>=0&&pages[at+1])inspect(pages[at+1],true);
-  else batch('compare').close();
+  if(previous.group&&at>=0&&pages[at+1]){
+   inspect(pages[at+1],true);batch('feedback').textContent=saved;
+  }else{
+   batch('compare').close();
+   reviewStatus.textContent=saved+(pages.some(reviewedWhole)?'可一键批量识别组件。':'');
+  }
  });
  batch('suggest').onclick=()=>{
   let count=0,waiting=0;
@@ -894,13 +921,18 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(task.stage==='restyle')batch('stats').append(node('strong','　'+approvalLabel(task)));
   const candidates=reviewable(),pending=candidates.filter(p=>!p.review),repairs=candidates.filter(p=>p.review?.decision==='repair'||!p.review&&p.assessment?.decision==='repair'&&!['layers','component','check'].includes(p.followUp?.route));
   batch('central').hidden=!restyling()||!candidates.length;
+  const reviewed=candidates.filter(reviewedWhole),observe=batch('observe-reviewed');
+  observe.hidden=task.stage!=='restyle'||!candidates.length||!!task.cancelled;
+  observe.disabled=!reviewed.length;
+  observe.textContent='一键批量识别组件 · 已通过并采用 '+reviewed.length+' 页';
+  observe.title='核对本批次已采用整图，跳过已有清单、受保护或正在处理的页面。自动复制提示词，0 次生图。';
   batch('reassess').hidden=batch('central').hidden||!!task.cancelled||!Object.hasOwn(task,'roles');
   const fixes=candidates.filter(p=>pendingCorrections(p).length),outstanding=fixes.flatMap(pendingCorrections).length;
   const saved=task.reviewHistory?.length>0;
   const focus=batch('show-corrections'),guide=batch('review-next');
   focus.hidden=!outstanding;focus.textContent='查看待修正的 '+fixes.length+' 页';
   guide.hidden=!outstanding;
-  guide.textContent='先在「审核对照」核对候选，再点「查看结果」，在图版中选择「采用整图」。新建「批量识别组件」批次时只勾选已采用的页面，修正清单随对应候选带入。';
+  guide.textContent='集中审核时点「通过并采用整图」，再一键批量识别组件。对应修正清单自动带入，保留原分层稿。';
   if(saved&&!reviewStatus.textContent)reviewStatus.textContent='已保存复审 · 生图 0 次';
   batch('collect').hidden=!continuous()||!repairs.length&&!candidates.some(p=>p.review?.affected?.length)||!!task.cancelled;
   batch('review-summary').hidden=!continuous()&&!saved&&!outstanding;
@@ -1001,7 +1033,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  };
  async function copy(){
   const saved=await checkedPrompt();
-  const status=approvalLabel(saved)+'。';
+  const status=saved.stage==='observe'?'组件识别 '+saved.items.length+' 页 · 0 次生图。':approvalLabel(saved)+'。';
   try{
    await navigator.clipboard.writeText(saved.prompt);
    message.textContent=status+'已复制到剪贴板，可直接发送给 Codex。';
@@ -1016,6 +1048,38 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const frozen=await request('freeze',{operationId,links:dependencies,independent,rules:planRules(),scopeDigest:plan.scopeDigest,stage:stage(),limit:limit(),batchLimit:stage()==='restyle'&&batch('ceiling').value?Number(batch('ceiling').value):undefined,pageIds:[...selected],explicitIds:[...explicit]});
   plan.batches.unshift({...frozen,items:undefined,total:frozen.items.length});
   history(frozen.batchId);show(frozen);await copy();
+ });
+ connect(batch('observe-reviewed'),reviewStatus,async()=>{
+  checkSaved();
+  const source=task,button=batch('observe-reviewed'),caption=button.textContent;
+  const reviewed=source.items.filter(reviewedWhole),pageIds=[],skips=new Map();
+  button.disabled=batch('history').disabled=true;button.textContent='正在准备识别…';
+  reviewStatus.textContent='正在核对采用版本、已有组件清单及进行中的任务…';
+  try{
+   const current=await request('scope');
+   if(!panel.open||task!==source||current.projectId!==source.projectId)throw Error('任务已切换，请重新核对。');
+   for(const row of reviewed){
+    const page=current.pages.find(p=>p.pageId===row.pageId);
+    if(!page||page.source?.versionId!==row.candidate.id||page.source.sha256!==row.candidate.sha256)
+     throw Error(row.name+' 的整图已变化，请更新进度再试。');
+    const reason=creativeSkip(page,'observe');
+    if(reason)skips.set(reason,(skips.get(reason)??0)+1);
+    else pageIds.push(row.pageId);
+   }
+   const skipped=[...skips].map(([reason,n])=>reason+' '+n+' 页').join(' · ');
+   if(!pageIds.length)throw Error('暂无需要识别的已采用整图。'+skipped);
+   reviewStatus.textContent='正在创建 '+pageIds.length+' 页识别任务并复制提示词…';
+   const frozen=await request('freeze',{operationId:crypto.randomUUID(),stage:'observe',pageIds,scopeDigest:current.scopeDigest,
+    observeFrom:{batchId:source.batchId,hash:source.hash}});
+   plan=current;
+   plan.batches.unshift({...frozen,items:undefined,total:frozen.items.length});
+   history(frozen.batchId);show(frozen);
+   await copy();
+   reviewStatus.textContent=message.textContent+(skipped?' 跳过 · '+skipped:'');
+  }finally{
+   button.disabled=batch('history').disabled=false;
+   if(task===source)button.textContent=caption;
+  }
  });
  connect(batch('recopy'),message,copy);
  connect(batch('check'),message,()=>read(task.batchId));

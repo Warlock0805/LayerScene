@@ -730,6 +730,8 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    await service.open(ref.projectId,{onlyIfClosed:true});
    const project=service.current(ref.projectId),page=service.pageFor(project,ref.pageId),revision=project.revision;
    const canvas=graph(project,page),stored=storedGraph(page),previous=canvas.nodes.find(n=>n.id===ref.nodeId)?.kind==='layered'?canvas.adoptedLayered:canvas.adoptedWhole;
+   if(ref.expectedWholeId!==undefined&&(previous?.implicit?null:previous?.versionId??null)!==ref.expectedWholeId)
+    throw error('已采用整图发生变化，请刷新审核。');
    const repeated=!previous?.implicit&&previous?.nodeId===ref.nodeId&&previous.versionId===ref.versionId;
    const node=byVersion(canvas.nodes,ref);
    if(!node&&!repeated)throw error('该图版已有新保存版，请重新核对后采用。');

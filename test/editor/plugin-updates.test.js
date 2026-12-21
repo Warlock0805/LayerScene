@@ -338,3 +338,94 @@ test('取消正在下载的更新会停止读取并保留旧版本',async t=>{
  await assert.rejects(updates.download({tag,confirmed:true},controller.signal),/取消/);
  assert.deepEqual((await updates.status()).candidates,[]);
 });
+
+import {openDataLocation} from '../../src/editor/data-location.js';
+import {ProjectService} from '../../src/editor/project-service.js';
+test('确认切换需所有窗口冻结并核对最新修订，草稿和冲突保留下载，交接前拒绝新写入',async t=>{
+ const root=await scratch(t);
+ const location=await openDataLocation({env:{LOCALAPPDATA:root},platform:'win32',installationRoot:join(root,'安装')});
+ const projects=location.root,directory=join(location.privateDirectory,'updates'),projectService=new ProjectService(projects);
+ const {id:projectId,revision}=await projectService.create({name:'工程',width:400,height:400});
+ const options={directory,currentVersion:'1.2.9',platform:'win32',arch:'x64'};
+ const updates=createPluginUpdates(options);
+ await updates.trust({fingerprint,confirmed:true});
+ const {id}=await updates.importPackage(market());
+ let handed=0;
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:projects,dataLocation:location,service:projectService,
+  updateOptions:{...options,prepareHandoff:async candidate=>{
+   assert.equal(candidate.id,id);
+   await assert.rejects(location.beginMutation(),/更新/);
+   return {folder:directory,commit:()=>handed++};
+  }}}));
+ t.after(()=>{server.closeAllConnections();server.close();});
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const send=async(action,body,secret=token)=>{
+  const res=await fetch(origin+'/api/updates/'+action,{method:'POST',headers:{'X-LayerScene-Token':secret},body:JSON.stringify(body)});
+  return {code:res.status,...await res.json()};
+ };
+ const p=projectService.current(projectId);
+ p.name='待保存';p.revision++;
+ const state=await send('status',{});
+ assert.deepEqual(state.unsaved,['待保存']);
+ p.revision=revision;p.name='工程';
+ const a='a'.repeat(36),b='b'.repeat(36);
+ await send('window',{windowId:a});
+ await send('window',{windowId:b});
+ const input={id,confirmed:true,windowId:a};
+ assert.equal((await send('switch',input,'bad')).code,403);
+ assert.match((await send('switch',{...input,confirmed:false})).error,/确认/);
+ async function attempt(value){
+  const pending=send('switch',input);
+  let challenge;
+  for(let n=0;n<40&&!challenge;n++){
+   await new Promise(done=>setTimeout(done,30));
+   challenge=(await send('window',{windowId:b})).challenge;
+  }
+  assert.ok(challenge);
+  for(const windowId of [a,b])await send('window',{windowId,challenge,projectId,revision,blocked:false,...(windowId===b?value:{})});
+  return pending;
+ }
+ assert.match((await attempt({blocked:true})).error,/草稿/);
+ assert.match((await attempt({revision:revision-1})).error,/冲突/);
+ assert.equal(handed,0);
+ assert.deepEqual((await updates.status()).candidates,[id]);
+ assert.equal((await attempt({})).code,202);
+ assert.equal(handed,1);
+});
+
+test('两扇真实画布先保护另一窗口草稿，保留候选可重试并进入独立交接',browserTestOptions,async t=>{
+ const root=await scratch(t);
+ const location=await openDataLocation({env:{LOCALAPPDATA:root},platform:'win32',installationRoot:join(root,'安装')});
+ const directory=join(location.privateDirectory,'updates');
+ const options={directory,currentVersion:'1.2.9',platform:'win32',arch:'x64'};
+ const updates=createPluginUpdates(options);
+ await updates.trust({fingerprint,confirmed:true});
+ const {id}=await updates.importPackage(market());
+ let committed=false;
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:location.root,dataLocation:location,
+  updateOptions:{...options,prepareHandoff:async candidate=>{
+   assert.equal(candidate.id,id);
+   return {folder:directory,commit:()=>{committed=true;}};
+  }}}));
+ t.after(()=>{server.closeAllConnections();server.close();});
+ const edge=await openIsolatedEdge(t,root);
+ if(!edge)return;
+ try{
+  const {call,evaluate,wait}=edge;
+  await call('Page.navigate',{url:origin+'/'});
+  await wait('document.getElementById("about-button")?.onclick');
+  await evaluate('window.second=document.createElement("iframe");second.src="/";document.body.append(second);true');
+  await wait('second.contentDocument?.getElementById("about-button")?.onclick');
+  await evaluate('second.contentDocument.getElementById("feedback-dialog").showModal()');
+  await evaluate('document.getElementById("about-button").click()');
+  await wait('document.getElementById("update-confirm")?.getClientRects().length && !document.getElementById("update-confirm").disabled');
+  await evaluate('document.getElementById("update-confirm").click()');
+  await wait('document.getElementById("update-status").innerText.includes("草稿")',350);
+  assert.equal(committed,false);
+  await wait('!second.contentDocument.body.inert');
+  await evaluate('second.contentDocument.getElementById("feedback-dialog").close()');
+  await evaluate('document.getElementById("update-confirm").click()');
+  await wait('document.getElementById("update-status").innerText.includes("正在切换")',350);
+  assert.ok(committed);
+ }finally{await edge.close();}
+});

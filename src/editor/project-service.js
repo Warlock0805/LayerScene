@@ -15,7 +15,7 @@ import { createGlobalStyles } from './global-styles.js';
 import { finalizeStyle, styleVersions, selectStyleVersion, styleReference } from './style-versions.js';
 import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, restoreVersion } from './instance-candidates.js';
 import { mkdir, mkdtemp, open, readFile, writeFile, rename, readdir, stat, rm } from 'node:fs/promises';
-import { renameSync, existsSync } from 'node:fs';
+import { renameSync, existsSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join, relative } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -270,6 +270,7 @@ export class ProjectService {
     (p.pageOperations??=[]).push({operationId:input.operationId,kind,input:copy(input),pageId:page.id});
     p.revision++;await this.save(id);return copy(p);
   }); }
+  savedDigests=new Map();
   async create({ name, width, height }) {
     const project=initialProject(randomUUID(),name);
     this.appendPage(project,{name:'页面 1',width,height});
@@ -360,7 +361,8 @@ export class ProjectService {
     if(onlyIfClosed&&this.projects.has(id))return copy(this.current(id));
     if(await purgeReceipt(this,id))throw new ProjectError('工程已进入永久删除流程，不能打开或恢复',409);
     if((await projectPresence(this,id)).deleted)throw new ProjectError('工程已删除，请先从已删除工程恢复',409);
-    const p = JSON.parse(await readFile(join(this.directory(id), 'project.json'), 'utf8'));
+    const original=await readFile(join(this.directory(id),'project.json'));
+    const p=JSON.parse(original);
     for(const page of p.pages)validateLayerOrganization(page,ProjectError);
     for (const page of p.pages) for (const layer of page.instances) {
       if (!['image','text'].includes(layer.type)) throw new ProjectError(`图层“${layer.name}”：无法识别的图层类型`);
@@ -378,6 +380,7 @@ export class ProjectService {
       if(legacyIds.length)p.imageImport.legacyLayerVersionIds=legacyIds;
     }
     this.bumpTargets(id, [...(this.projects.get(id)?.pages ?? []), ...p.pages].flatMap(page => page.instances.map(instance => instance.id)));
+    this.savedDigests.set(id,createHash('sha256').update(original).digest('hex'));
     this.projects.set(id, p);
     this.history.reset(id);
     const latest=p.revisionSync?.find(item=>item.revision===p.revision);
@@ -800,6 +803,9 @@ export class ProjectService {
     try { return await readFile(join(this.directory(id),'assets',`${version.id}.png`)); }
     catch { throw new ProjectError(`素材缺失：${version.id}.png。请恢复工程 assets 目录中的原图。`,404); }
   }
+  async saveBeforeUpdate(id,revision,digest){
+    return this.projectWriteOperation(id,()=>this.writeProject(id,undefined,revision,undefined,digest));
+  }
   async save(id, bindingChange, expectedRevision) {
     if(expectedRevision!==undefined&&!Number.isSafeInteger(expectedRevision))throw new ProjectError('需要已核对的工程版本');
     return this.projectWriteOperation(id,()=>this.writeProject(id,bindingChange,expectedRevision));
@@ -820,7 +826,7 @@ export class ProjectService {
     this.saving.set(id,operation);
     try{return await operation;}finally{if(this.saving.get(id)===operation)this.saving.delete(id);}
   }
-  async writeProject(id,bindingChange,expectedRevision,submitted) {
+  async writeProject(id,bindingChange,expectedRevision,submitted,diskDigest) {
     const current=this.current(id),revision=current.revision;
     const nodePresence=bindingChange?.imageVersionNodePresence;
     const applyNodePresence=nodePresence&&(project=>{
@@ -1053,7 +1059,8 @@ export class ProjectService {
         snapshot.requiredFeatures=[...(current.requiredFeatures??[]),presentationFeature];
       }
       if(this.preserveCanvasRestorations)await this.preserveCanvasRestorations(snapshot);
-      await this.projectFileIO.writeFile(temp, serialized());
+      const bytes=serialized();
+      await this.projectFileIO.writeFile(temp, bytes);
       const destination=join(dir,'project.json'),waits=[20,40,80,160,200];
       for(let attempt=0;;attempt++){
         try{
@@ -1111,8 +1118,14 @@ export class ProjectService {
             else if(applyMaterialRelocation)applyMaterialRelocation(current);
             else current.conversationBindings=p.conversationBindings;
             current.revision=p.revision;
-          }else if(verify){assertCurrent();renameSync(temp,destination);}
+          }else if(verify){
+            assertCurrent();
+            if(diskDigest&&createHash('sha256').update(readFileSync(destination)).digest('hex')!==diskDigest)
+              throw new ProjectError('保存冲突，原工程已改变，请核对磁盘内容。',409);
+            renameSync(temp,destination);
+          }
           else await rename(temp,destination);
+          this.savedDigests.set(id,createHash('sha256').update(bytes).digest('hex'));
           break;
         }
         catch(error){

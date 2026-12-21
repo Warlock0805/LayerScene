@@ -114,6 +114,8 @@ import {createProjectCreative} from './project-creative.js';
 import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
 
+import {verifyChatEvidence} from './plugin-chat-check.js';
+import {createSwitchRequest} from './plugin-switch-request.js';
 const developmentTools=releaseVersion?null:await import('./workflow-development.js');
 
 export function createEditorServer({ root, workflowDevelopment, service = new ProjectService(root), feedbackOptions, updateOptions, codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,componentProductionSkillDirectory } = {}) {
@@ -1339,6 +1341,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
     });
   }
   const imageComparisons=createImageVersionComparisons({service,layeredImageVersions,openBrowser:openComparisonBrowser});
+  const switchRequest=createSwitchRequest({pluginUpdates,dataLocation,service,batchWorkbench,batchWorkbenchExecution,prepareHandoff:updateOptions?.prepareHandoff});
   const server=createServer(async(req,res)=>{
     const send=(status,body,type='application/json; charset=utf-8')=>{
       const headers={'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
@@ -1350,12 +1353,29 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       }
       res.writeHead(status,headers);res.end(type.startsWith('application/json')?JSON.stringify(body):body);
     };
-    let releaseMutation;
+    let releaseMutation,endRequest;
     try {
       const host=`127.0.0.1:${server.address().port}`;
       if(req.headers.host!==host) throw new ProjectError('仅允许本机地址访问',403);
       if(req.headers.origin && req.headers.origin!==`http://${host}`) throw new ProjectError('访问来源不受信任',403);
       const url=new URL(req.url,`http://${host}`);
+      if(server.handoff){
+        if(req.method!=='GET'||url.pathname!=='/')throw new ProjectError('正在核对画布入口',503);
+        res.setHeader('X-LayerScene-Handoff',server.handoff);
+      }
+      if(req.method==='POST'&&['/api/updates/window','/api/updates/switch'].includes(url.pathname)){
+        if(!same(req.headers['x-layerscene-token']))throw new ProjectError('提交凭据已失效，请刷新编辑器',403);
+        const chunks=[];let size=0;
+        for await(const chunk of req){
+          if((size+=chunk.length)>4096)throw new ProjectError('请求过大');
+          chunks.push(chunk);
+        }
+        let input;
+        try{input=JSON.parse(Buffer.concat(chunks));}catch{throw new ProjectError('提交内容无效');}
+        if(url.pathname.endsWith('/window'))return send(200,switchRequest.windowState(input));
+        return send(202,await switchRequest.confirm(input,res));
+      }
+      endRequest=switchRequest.begin();
       if(req.method==='GET'&&url.pathname===callbackPath){
         if(req.headers['sec-fetch-mode']&&req.headers['sec-fetch-mode']!=='navigate')throw new ProjectError('授权结果须从浏览器页面打开',403);
         const result=await subscription.finish(url.searchParams);
@@ -1461,14 +1481,14 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         return bridge.handle(req,res,{reportPreDispatchRejection:internalDraft});
       }
       if(req.method==='GET'&&url.pathname==='/') {
-        const html=(await readFile(new URL('../../public/editor/index.html',import.meta.url),'utf8')).replace('__TOKEN__',token);
+        const html=(await readFile(new URL('../../public/editor/index.html',import.meta.url),'utf8')).replace('__TOKEN__',token).replace('__WINDOWS__',dataLocation?'on':'off');
         res.setHeader('X-LayerScene-Canvas','1');
         if(releaseVersion)res.setHeader('X-LayerScene-Version',releaseVersion);
         res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
         return send(200,html,'text/html; charset=utf-8');
       }
       if(req.method==='GET'&&url.pathname==='/batch-workbench'){
-        const html=(await readFile(new URL('../../public/editor/batch-workbench.html',import.meta.url),'utf8')).replace('__TOKEN__',token);
+        const html=(await readFile(new URL('../../public/editor/batch-workbench.html',import.meta.url),'utf8')).replace('__TOKEN__',token).replace('__WINDOWS__',dataLocation?'on':'off');
         res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
         return send(200,html,'text/html; charset=utf-8');
       }
@@ -1536,7 +1556,11 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       const update=url.pathname.match(/^\/api\/updates\/(status|trust|check|download|import)$/);
       if(update&&req.method==='POST'){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('提交凭据已失效，请刷新编辑器',403);
-        try{return send(200,await updateRequest(pluginUpdates,update[1],req,res));}
+        try{
+          const result=await updateRequest(pluginUpdates,update[1]==='status'?'overview':update[1],req,res);
+          if(result.id||result.staged?.length)Object.assign(result,await switchRequest.summary());
+          return send(200,result);
+        }
         catch(error){throw new ProjectError(error.message,400);}
       }
       const comparison=url.pathname.match(/^\/api\/image-version-comparisons\/([0-9a-f-]{36})(?:\/(left|right|open))?$/);
@@ -1558,6 +1582,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw new ProjectError(importing?'工程备份过大，请选择 256 MB 内容以内的工程':'图片过大，请选择 25 MB 以内的 PNG',413);chunks.push(chunk);}
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
         if(url.pathname==='/api/feedback/open')return send(200,await feedback.reveal(body));
+        if(url.pathname==='/api/updates/chat')return send(200,await verifyChatEvidence(body));
         if(url.pathname==='/api/feedback/export')return send(200,await feedback.save(body));
         if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
@@ -2727,8 +2752,12 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       }
       send(404,{error:'未找到此页面或工程入口'});
     }catch(error){send(error.status||500,{error:error instanceof ProjectError?error.message:(error.code==='ENOENT'?'未找到工程文件，请检查工程目录':'工程操作失败，请检查工程文件或本地目录权限'),...(error instanceof ProjectError&&error.errorCode?{errorCode:error.errorCode}:{}),...((error.partialSubmission||error.notDispatched)&&draftContext.getStore()?{dispatchStatus:error.partialSubmission?'partially-dispatched':'not-dispatched'}:{}),...(error.conversationWait?{conversationWait:error.conversationWait}:{}),...(error.preflight?{preflight:error.preflight}:{}),...(error.draftChanges?{draftChanges:error.draftChanges}:{}),...(error.batchExportPages?{batchExportPages:error.batchExportPages}:{})});}
-    finally{releaseMutation?.();}
+    finally{releaseMutation?.();endRequest?.();}
   });
+  server.checkUpdate=async()=>{
+    const status=await componentRuntime.settingsStatus();
+    if(!status.ready||status.workflows.some(item=>!item.ready))throw new Error('新版依赖或工作流未就绪。');
+  };
   server.on('close',()=>service.globalStyles.clearUploads());
   server.on('close',()=>{visualRepairsClosed=true;projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();batchStyleBridge.dispose();archivedReviewBridge.dispose();});
   server.on('close',()=>{preparationClosed=true;for(const timers of [preparationTimers,batchVisualPollTimers]){for(const timer of timers.values())clearTimeout(timer);timers.clear();}});

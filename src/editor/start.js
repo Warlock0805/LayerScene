@@ -1,3 +1,5 @@
+import {once} from 'node:events';
+import {prepareHandoff,startupOptions} from './plugin-handoff.js';
 import {createDesktopMainChat} from './desktop-main-chat.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +23,11 @@ try{await new Promise((accept,reject)=>{
 });}catch(error){console.error(error.message);process.exit(1);}
 try{if(!await configureEditorProxy())process.exit(process.exitCode);}
 catch(error){console.error(error.message);process.exit(1);}
-const dataLocation=await openDataLocation(),root=dataLocation.root;
+const startup=await startupOptions();
+const dataLocation=await openDataLocation(startup),root=dataLocation.root;
+const nonce=process.connected&&process.env.LAYERSCENE_UPDATE_NONCE;
+delete process.env.LAYERSCENE_UPDATE_NONCE;
+if(nonce)await dataLocation.assertAvailable();
 const messageDirectory=join(root,'.component-requests','queue-messages'),currentSessionDirectory=join(dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.current-sessions'),nativeIdentity=createLocalCodexIdentity({desktopPipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,requireDesktopConnection:true,codexHome:process.env.CODEX_HOME||join(homedir(),'.codex'),messageDirectory,currentSessionDirectory:join(currentSessionDirectory,'challenges'),currentSessionMessageDirectory:join(currentSessionDirectory,'delivery')});
 const desktop={codexHome:process.env.CODEX_HOME||join(homedir(),'.codex'),desktopPipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,callerThreadId:process.env.CODEX_THREAD_ID};
 const createMainThread=createDesktopMainChat({...desktop,verifyCaller:nativeIdentity.inspectInheritedCaller,readProjectCatalog:nativeIdentity.readProjectCatalog,inspectThreadProject:nativeIdentity.inspectThreadProject});
@@ -29,13 +35,30 @@ const workflowDevelopment=!releaseVersion&&process.argv.includes('--workflow-dev
  skillsDirectory:process.env.LAYERSCENE_WORKFLOW_SKILLS||join(desktop.codexHome,'skills'),
  directory:join(dataLocation.privateDirectory,'workflow-candidates')
 }:undefined;
-const server=createEditorServer({workflowDevelopment,root,dataLocation,currentSessionOptions:{directory:currentSessionDirectory},bindingOptions:{verifyIdentity:nativeIdentity.verifyIdentity},componentOptions:{runtimeOptions:{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}},codex:{routing:true,batchStylePlanning:true,createMainThread,moveCreatedMainThread:createMainThread?.moveCreatedThread,inspectThread:nativeIdentity.inspectThread,inspectThreadProject:nativeIdentity.inspectThreadProject,readProjectCatalog:nativeIdentity.readProjectCatalog,readProjectThreads:nativeIdentity.readProjectThreads,verifyCurrentSession:nativeIdentity.verifyCurrentSession,verifyCurrentSessionContinuity:nativeIdentity.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:nativeIdentity.recoverCurrentSessionIdentity,verifyAvailability:nativeIdentity.verifyAvailability,verifyTaskRecovery:nativeIdentity.verifyTaskRecovery,verifyVisualExecutorExit:nativeIdentity.verifyVisualExecutorExit,verifyArchivedVisualExecutorExit:nativeIdentity.verifyArchivedVisualExecutorExit,checkMissingVisualExecutor:nativeIdentity.checkMissingVisualExecutor,verifyHostProbe:nativeIdentity.verifyProbe,verifyDiagnosticDenial:nativeIdentity.verifyDiagnosticDenial,timeoutMs:Number(process.env.LAYERSCENE_RESPONSE_TIMEOUT_MS||120000),transport:createQueueTransport({executable:process.env.LAYERSCENE_CODEX_EXECUTABLE||'codex',messageDirectory})}});
+const updateOptions=startup.recovery?{directory:startup.directory,recovery:true}:releaseVersion?{prepareHandoff:candidate=>prepareHandoff(server,dataLocation,candidate)}:{};
+const server=createEditorServer({updateOptions,workflowDevelopment,root,dataLocation,currentSessionOptions:{directory:currentSessionDirectory},bindingOptions:{verifyIdentity:nativeIdentity.verifyIdentity},componentOptions:{runtimeOptions:{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}},codex:{routing:true,batchStylePlanning:true,createMainThread,moveCreatedMainThread:createMainThread?.moveCreatedThread,inspectThread:nativeIdentity.inspectThread,inspectThreadProject:nativeIdentity.inspectThreadProject,readProjectCatalog:nativeIdentity.readProjectCatalog,readProjectThreads:nativeIdentity.readProjectThreads,verifyCurrentSession:nativeIdentity.verifyCurrentSession,verifyCurrentSessionContinuity:nativeIdentity.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:nativeIdentity.recoverCurrentSessionIdentity,verifyAvailability:nativeIdentity.verifyAvailability,verifyTaskRecovery:nativeIdentity.verifyTaskRecovery,verifyVisualExecutorExit:nativeIdentity.verifyVisualExecutorExit,verifyArchivedVisualExecutorExit:nativeIdentity.verifyArchivedVisualExecutorExit,checkMissingVisualExecutor:nativeIdentity.checkMissingVisualExecutor,verifyHostProbe:nativeIdentity.verifyProbe,verifyDiagnosticDenial:nativeIdentity.verifyDiagnosticDenial,timeoutMs:Number(process.env.LAYERSCENE_RESPONSE_TIMEOUT_MS||120000),transport:createQueueTransport({executable:process.env.LAYERSCENE_CODEX_EXECUTABLE||'codex',messageDirectory})}});
 server.on('error',error=>{console.error(error.code==='EADDRINUSE'?`编辑器端口 ${port} 已被占用。请由主代理核对现有服务，保存工程后在同一地址重启。`:error.message);process.exitCode=1;});
+if(nonce){
+ await server.checkUpdate();
+ server.handoff=nonce;
+ process.once('disconnect',()=>{if(server.handoff)process.exit(1);});
+}
 server.listen(port,'127.0.0.1',async()=>{
  try{
+  if(nonce){
+   const activated=once(process,'message');
+   process.send({nonce,root,version:releaseVersion,port});
+   const [receipt]=await activated;
+   if(receipt.nonce!==nonce)process.exit(1);
+  }
   await recordEditorLaunch(dataLocation.privateDirectory,{
    port,entryPath:fileURLToPath(import.meta.url),dataRoot:dataLocation.state().source==='environment'?root:undefined
   });
- }catch(error){console.error(`叠境启动配置保存失败（${error.code??error.message}）。`);}
+  if(nonce){
+   server.handoff=null;
+   process.send({phase:'active'});
+   process.disconnect();
+  }
+ }catch(error){if(nonce)process.exit(1);console.error(`叠境启动配置保存失败（${error.code??error.message}）。`);}
  console.log(`LayerScene 编辑器：http://127.0.0.1:${port}\n工程目录：${root}`);
 });

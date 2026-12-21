@@ -74,7 +74,12 @@ const restorationTarget=project=>canvasIdPattern.test(restorationBatch)&&canvasI
  workspaceAddress.searchParams.get('restorationBatch')===restorationBatch&&workspaceAddress.searchParams.get('restorationItem')===restorationItem&&
  project?.restorationOrigin?.batchId===restorationBatch&&project?.restorationOrigin?.itemId===restorationItem;
 let project=null, selectedId=null, activePageId=null, dirty=false, pending=false, dragging=false, deferredProject=null, inlineEditor=null;
-initPluginUpdates({api:editorRequest,token});
+initPluginUpdates({api:editorRequest,token,onActivated:()=>{dirty=false;},inspectWindow:()=>({
+ projectId:project?.id,revision:project?.revision,
+ blocked:!!(pending||dragging||inlineEditor||deferredProject||saveError||pageCreation||pageRename||activePanelContext||
+  (!$('#home').hidden&&[...$('#create-form').querySelectorAll('input')].some(field=>field.value!==field.defaultValue))||
+  [...drafts.values()].some(forms=>Object.values(forms).some(fields=>Object.keys(fields).length)))
+})});
 const feedback=initFeedback({api:editorRequest,getProjectId:()=>project?.id});
 let candidatePreview=null,conversations=null,pendingDraftWorkbench=null,batchReadinessWorkbench=null;
 let canvasVersionView=null,canvasEditing=false,showImageVersions=false,returnToImageVersions=false,saveError=null;

@@ -904,6 +904,9 @@ body:has(#project-more[open]) #canvas-current-action:not([data-menu-action=""]){
 #about-dialog::backdrop{background:#060a13cc}
 #about-dialog section{border-top:1px solid #414c67;margin-top:14px}
 #about-dialog a{color:#9ccaff}
+#about-dialog pre:empty{display:none}
+#about-dialog textarea{display:block;width:100%;margin:8px 0;resize:vertical}
+#about-dialog summary{cursor:pointer;padding:10px 0}
 #about-dialog input{display:block;width:100%;margin:7px 0}
 #about-dialog pre{background:#141a29;border-radius:6px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:210px;overflow:auto;font:inherit}
 #update-status{color:#ffc785}

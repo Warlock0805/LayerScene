@@ -46,6 +46,8 @@ const detail=$('batch-detail');
 const stateInputs=new Map();
 let operationId=crypto.randomUUID();
 let batchId=address.searchParams.get('batchId');
+import {registerUpdateWindow} from './plugin-updates.js';
+registerUpdateWindow(token,()=>({blocked:true}));
 let pendingInputs=[];
 let busy=false;
 

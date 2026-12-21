@@ -6,12 +6,14 @@
 
 **Status:** ready-for-agent
 
+**Resolution:** completed
+
 [产品规格](../spec.md) · P0 · 用户故事 9、11、13、14、15、16、17、40
 
 - [x] 同款彩灰双实例在两条入口均只列一个基础件，状态随各自观察框写回，保持原五列清单。普通文字、锁标等独立保留。
 - [x] 识别天然银色、石雕和另有造型变化的样例不误合并。仅有灰态时可绑定确切的正常版本或补参考，缺依据时只标记相关项。
 - [x] 批准界面展示实际基础件、复用、置灰实例和调用上限。明确的纯灰重复生成项在派发前被拦截，可回到原位置修订。只识别或复用均新增生图 0 次。
-- [ ] 从实际聊天核对新增的逐实例字段。宿主缺少字段时提示刷新，已保存工程仍可打开，相关写回不静默丢失。旧工作流和既有批准仍能核对。
+- [x] 从实际聊天核对新增的逐实例字段。宿主缺少字段时提示刷新，已保存工程仍可打开，相关写回不静默丢失。旧工作流和既有批准仍能核对。
 
 ## Comments
 
@@ -21,3 +23,4 @@
 - 随附组件版 black-white-pair-ui-assets-2026-12-21 和增量规则 component-reuse-v2 启用，历史版保留。image-version-edits.test.js 的「较高版本安装」核对缺少嵌套字段时提示重开聊天。实际聊天注册与参数仍待插件统一升级后复核。
 - `npm run plugin:upgrade` 已将本机插件从 `0.1.23` 升至 `0.1.24`，旧版备份在 `E:/LayerScene/.runtime/codex-plugin-backups/upgrade-yVYZ3v/0.1.23`。`npm run plugin:check` 核对仓库、发布源和本机安装一致。
 - 从目标聊天的 `ALL_TOOLS` 提取全部叠境工具名，经标准输入传给 `npm run plugin:verify`，20 个聊天工具名称匹配，另有 7 个面板专用工具。当前聊天中 `layerscene_component_observation` 仍显示 `instanceDetails?: unknown`，未公开 `placementId`、`grayscale`、`interactable`、`actionHint` 和 `restoreWhen`。逐实例字段待重开聊天或重启 Codex 后复验。
+- 2026-12-21 · [0.1.25 宿主实测](../evidence/15/host-0.1.25.md)完成逐实例核对。新加载插件的子代理聊天实际调用 `probe`，两组样本的单图、系列和文字均保留位置、灰度及交互，四组错误输入均被拒绝。原主聊天仍缓存早期字段，需重开聊天或重启 Codex。旧宿主提示与恢复见 `image-version-edits.test.js`，历史规则、原批准和续作记录见[工单 15](15-mixed-workflow.md)。

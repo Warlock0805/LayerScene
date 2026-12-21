@@ -1,3 +1,4 @@
+import {createFeedback} from './feedback.js';
 import {createBatchReadiness} from './batch-readiness.js';
 import {exportLibrarySelection} from './page-export.js';
 import {createClientConnection} from './client-connection.js';
@@ -114,7 +115,8 @@ import {productionExperienceState,recordProductionFeedback,verifyProductionExper
 
 const developmentTools=releaseVersion?null:await import('./workflow-development.js');
 
-export function createEditorServer({ root, workflowDevelopment, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,componentProductionSkillDirectory } = {}) {
+export function createEditorServer({ root, workflowDevelopment, service = new ProjectService(root), feedbackOptions, codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,componentProductionSkillDirectory } = {}) {
+  const feedback=createFeedback({openDirectory,...feedbackOptions});
   const canvasFilePreviews=createCanvasFilePreviews(service);
   const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews,{
     readArchive:(...args)=>layeredImageVersions.readAttachedVisual(...args),
@@ -1522,6 +1524,8 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       staticFiles['/batch-workbench-adaptation.js']='batch-workbench-adaptation.js';
       staticFiles['/batch-workbench-program-delivery.js']='batch-workbench-program-delivery.js';
       staticFiles['/batch-workbench-art-revisions.js']='batch-workbench-art-revisions.js';
+      staticFiles['/feedback.js']='feedback.js';
+      staticFiles['/feedback-report.js']='feedback-report.js';
       staticFiles['/batch-workbench.css']='batch-workbench.css';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
@@ -1544,8 +1548,11 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         const importing=url.pathname==='/api/project-import',limit=importing?Math.ceil(PORTABLE_LIMIT*1.5):35*1024*1024;
         let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw new ProjectError(importing?'工程备份过大，请选择 256 MB 内容以内的工程':'图片过大，请选择 25 MB 以内的 PNG',413);chunks.push(chunk);}
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
+        if(url.pathname==='/api/feedback/open')return send(200,await feedback.reveal(body));
+        if(url.pathname==='/api/feedback/export')return send(200,await feedback.save(body));
         if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
+      if(req.method==='GET'&&url.pathname==='/api/feedback/environment')return send(200,await feedback.environment());
       const dialogueRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/project-dialogue(?:\/(recover|references|revise|production|component-list|history|open-history-chat|batch-repair))?$/);
       if(dialogueRoute){
         const id=dialogueRoute[1];

@@ -7,9 +7,11 @@ import { spawn } from 'node:child_process';
 const bundle=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
 const previousCanvasRelease={version:'black-white-pair-ui-assets-2026-12-16',fingerprint:'20e4716199146cf678f24ba2a8b91d79eb11809efd7379f9614dac0f88dcdbc3',
  root:fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-12-16/',import.meta.url))};
-export const canvasWorkflowVersion='black-white-pair-ui-assets-2026-12-16-optimized';
-const canvasRelease={version:canvasWorkflowVersion,fingerprint:'9e301f7217430cae45fb7bd0d6fabca92900859409aeb4506b1ef8eb04c3b0ba',
- root:fileURLToPath(new URL(`../../resources/component-workflow/${canvasWorkflowVersion}/`,import.meta.url))};
+export const canvasWorkflowVersion='black-white-pair-ui-assets-2026-12-21';
+const canvasRelease={version:canvasWorkflowVersion,fingerprint:'a1349a97ad03ec12016bec0a745612102855124ba254209514fcb6de049dad2a',
+ root:fileURLToPath(new URL('../../resources/component-workflow/'+canvasWorkflowVersion+'/',import.meta.url))};
+const optimizedRelease={version:'black-white-pair-ui-assets-2026-12-16-optimized',fingerprint:'9e301f7217430cae45fb7bd0d6fabca92900859409aeb4506b1ef8eb04c3b0ba',
+ root:fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-12-16-optimized/',import.meta.url))};
 const bundledReleases={
   "change-ui-style": {
     "version": "change-ui-style-2026-12-16",
@@ -46,7 +48,7 @@ function run(executable,args,{timeoutMs=30000}={}) {
 }
 
 export function createWorkflowRuntime(options={}) {
- const {resolveDevelopment,skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},previousCanvasRelease,canvasRelease,{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${singleVersion}/`,import.meta.url))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${solidSingleVersion}/`,import.meta.url))}],runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run,inspectCanvasPlugin}=options;
+ const {resolveDevelopment,skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},previousCanvasRelease,optimizedRelease,canvasRelease,{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${singleVersion}/`,import.meta.url))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${solidSingleVersion}/`,import.meta.url))}],runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run,inspectCanvasPlugin}=options;
  let {python=process.env.LAYERSCENE_PYTHON||'python'}=options;
  // 发布目录是工具自身的受验证资源表；任务中保存的旧绝对路径不参与定位。
  const catalog=structuredClone(releases);

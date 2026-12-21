@@ -1,3 +1,5 @@
+import {productionObservations} from './batch-workbench-list-review.js';
+import {productionMembers} from '../../public/editor/creative-scope.js';
 import {fillRequirements,isProgressFill} from './progress-fill.js';
 import {runListGuard} from './component-analysis-rules.js';
 import {pendingRecognition} from './canvas-recognition.js';
@@ -185,15 +187,22 @@ export function createCanvasComponentProduction(service,observation,overrideDire
      stopConditions:approval.stopConditions.map(condition=>condition==='unknown-result'?'five-consecutive-infrastructure-failures':condition)};
    }
   }
-  const componentIds=approval?.componentIds??selectedIds??(target.componentId?[target.componentId]:list.rows.map(row=>row.id));
+  // 已有批准只读取其冻结成员。新请求在准备与登记时核对同一组可制作基础件。
+  const scope=approval?[]:productionMembers(list);
+  const componentIds=approval?.componentIds??selectedIds??(target.componentId?[target.componentId]:
+   scope.filter(item=>item.action==='generate').map(item=>item.id));
+  const blocked=scope.find(item=>item.reason&&Array.isArray(componentIds)&&componentIds.includes(item.id));
+  if(blocked)throw unavailable(blocked.reason);
+  if(!componentIds?.length&&scope.length&&scope.every(item=>item.reason))throw unavailable(scope[0].reason);
   if(!Array.isArray(componentIds)||!componentIds.length||new Set(componentIds).size!==componentIds.length||
    componentIds.some(id=>!list.rows.some(row=>row.id===id)))
    throw service.editError('请核对本次制作所选的清单成员',409);
   if(list.inheritance?.items.some(item=>pendingRecognition(item)&&list.rows.some(row=>row.englishName===item.key&&componentIds.includes(row.id))))
    throw unavailable('请先重新识别变化组件并应用结果。');
+  const references=approval?[]:productionObservations(list.rows,list.observations);
   const members=list.rows.filter(row=>componentIds.includes(row.id)).map(row=>({...row,
    observation:approval?approval.members.find(item=>item.row.id===row.id).observation:
-    list.observations.find(item=>item.componentId===row.id)??null
+    references.find(item=>item.componentId===row.id)??null
   }));
   const pendingFill=members.find(row=>row.observation?.question&&isProgressFill(row,row.observation));
   if(pendingFill)throw unavailable(pendingFill.id+' 满条待核对，'+pendingFill.observation.question);

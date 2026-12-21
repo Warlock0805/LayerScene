@@ -3,8 +3,8 @@ import {digest} from './reference-planning.js';
 import {isDeepStrictEqual} from 'node:util';
 
 export async function componentGuide(){
- const text=await readFile(new URL('../../resources/creative-workflow/component-reuse-v1/SKILL.md',import.meta.url),'utf8');
- return {version:'component-reuse-v1',sha256:digest(text),text};
+ const text=await readFile(new URL('../../resources/creative-workflow/component-reuse-v2/SKILL.md',import.meta.url),'utf8');
+ return {version:'component-reuse-v2',sha256:digest(text),text};
 }
 
 function sourceOf({pageId,name,source,list,style}){

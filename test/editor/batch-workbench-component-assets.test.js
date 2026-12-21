@@ -586,7 +586,7 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
   {content:'37%',classification:'variable',purpose:'载入进度动态值',referenceBBox:[40,32,62,42],evidence:'夹具数值观察',z:4,
    style:{fontFamily:'monospace',fontSize:14,color:'#174526',textAlign:'right',fontWeight:900}}
  ];
- const overlapping=[{...positions[0],z:1},{...positions[1],referenceBBox:[2,4,18,17]},{...positions[2],z:2}];
+ const overlapping=[{...positions[0],z:1},{...positions[1],referenceBBox:[2,4,18,17],instanceDetails:[{presentation:{grayscale:1},interactable:true}]},{...positions[2],z:2}];
  const {revisionId}=await f.ok(observation+'/publish',{target:prepared.target,listPath:f.listPath,listSha256:sha(list),
   observations:overlapping.map(box=>({...box,includes:'图标底板',excludes:'相邻图标'})),ordinaryTexts});
  const legacy=`/api/batch-workbench/${f.batch.id}/project-canvas-reuse`;
@@ -620,6 +620,8 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.deepEqual(frozen.componentIds,componentIds);
  assert.equal(frozen.callLimit,0);
  assert.equal(frozen.listEntryId,revisionId);
+ assert.equal(frozen.assets.find(a=>a.componentId==='C02').artifactId,approvedPng[1].id);
+ assert.equal(frozen.assets.find(a=>a.componentId==='C02').sha256,sha(png));
  const chat=`/api/batch-workbench/${f.batch.id}/chat-execution`;
  assert.equal((await f.ok(chat)).requests.length,0);
  const oldClientScope={projectId,pageId},scope={...oldClientScope,reuseId};
@@ -764,6 +766,8 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  ]);
  assert.deepEqual(replayed.project.pages.find(page=>page.id===pageId).instances,generatedPage.instances);
  const imageLayers=generatedPage.instances.filter(layer=>layer.type==='image');
+ assert.equal(imageLayers[0].presentation.grayscale,1);
+ assert.equal(imageLayers[0].interactable,true);
  assert.equal(new Set(imageLayers.map(layer=>layer.componentId)).size,3);
  assert.equal(new Set(imageLayers.map(layer=>layer.versionId)).size,3);
  assert.equal((await f.ok(reviewUrl)).restoration.versions.length,1);

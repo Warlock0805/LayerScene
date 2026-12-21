@@ -502,3 +502,19 @@ test('插件系列定位旧清单的不兼容成员，保留旧文件及观察�
  assert.equal(result.workItems[0].list.rows[0].name,'星标合集（2件）');
  assert.equal(await readFile(listPath,'utf8'),legacy);
 });
+
+test('批量观察纯灰行保留疑问与原框，整图无可派发时不创建制作目标',async t=>{
+ const f=await fixture(t),{workItems:[item]}=await f.prepare();
+ const listPath=join(f.directory,item.name.slice(0,-4)+'(组件列表).md');
+ await writeFile(listPath,list);
+ await f.ok('/api/canvas/component-observation/publish',{target:item.analysisTarget,listPath,listSha256:sha(list),
+  observations:[{componentId:'C01',referenceBBox:[2,2,30,20],includes:'连续边框',excludes:'数字',
+   evidence:'只见灰态',instanceDetails:[{presentation:{grayscale:1}}],status:'observed',observationMethod:'actual-image-review'}]});
+ const {workItems:[ready]}=await f.state();
+ assert.equal(ready.productionTarget,null);
+ assert.equal(ready.status,'ready');
+ assert.match(ready.reason,/C01.*正常参考/);
+ assert.deepEqual(ready.list.observations[0].referenceBBox,[2,2,30,20]);
+ assert.deepEqual(ready.runs,[]);
+ assert.deepEqual(ready.list.approvals,[]);
+});

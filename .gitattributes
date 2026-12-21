@@ -1,5 +1,12 @@
 /.githooks/commit-msg text eol=lf
 /resources/component-workflow/** -text
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21/** -text whitespace=cr-at-eol
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21/references/failure-checklist.md whitespace=cr-at-eol,-blank-at-eof
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21/references/io-queue.md whitespace=cr-at-eol,-blank-at-eof
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21/references/legacy-composition.md whitespace=cr-at-eol,-blank-at-eof
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21/references/retry-policy.md whitespace=cr-at-eol,-blank-at-eof
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21/scripts/alpha_repeat_workflow.py whitespace=cr-at-eol,-blank-at-eof
+/resources/component-workflow/black-white-pair-ui-assets-2026-12-21/scripts/workflow_guard.py whitespace=cr-at-eol,-blank-at-eof
 /.scratch/unified-project-coordination/samples/** -text
 /.scratch/unified-project-coordination/evidence/successor-runtime/** -text whitespace=cr-at-eol
 /.scratch/unified-project-coordination/evidence/intermediate-runtime/** -text whitespace=cr-at-eol

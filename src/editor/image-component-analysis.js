@@ -1,5 +1,6 @@
 import {componentAnalysisRules} from './component-analysis-rules.js';
 import {isDeepStrictEqual} from 'node:util';
+import {stateFields} from './instance-presentation.js';
 import {validateAnnotations} from './component-observations.js';
 import {pageDraft, pageSourceImage, latestPageSourceReference, visualPageState} from './page-state.js';
 import {digest, validatePlan} from './reference-planning.js';
@@ -99,7 +100,7 @@ export function validateImageComponentResult(value,source,{modelResponse=false,r
   if(typeof visualNotes==='string'&&visualNotes.length>10000)return null;
   const mapped={rows:value.rows,visualNotes};
   for(const [key,keys] of Object.entries({
-   ordinaryTexts:['content','classification','owner'],artworkTexts:['content','componentId'],
+   ordinaryTexts:['content','classification','owner',...stateFields],artworkTexts:['content','componentId'],
    completions:['componentId','basis'],ambiguities:['question','componentIds']
   })){
    if(!Array.isArray(value[key])||value[key].length>200)return null;

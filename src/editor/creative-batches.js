@@ -21,7 +21,7 @@ import {promisify} from 'node:util';
 import {join,extname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
-import {creativeStages,creativeSkip,creativeBudget,reviewedWhole} from '../../public/editor/creative-scope.js';
+import {productionMembers,creativeStages,creativeSkip,creativeBudget,reviewedWhole} from '../../public/editor/creative-scope.js';
 import {effectiveProjectStyle,isStyleBaseline} from './project-creative.js';
 import {frozenStyleArtifacts,readStyleImage} from './saved-styles.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
@@ -63,7 +63,9 @@ async function describePage(service,restoration,project,page,assembly,transferre
  }catch(e){issue=e.message;}
  const pending=list?.rows.filter(r=>!qualified.has(r.id))??[];
  const links=activeComponentPlan(list)?.links??[];
- const fresh=pending.filter(r=>!links.some(link=>link.componentId===r.id));
+ const members=list?productionMembers(list):[];
+ const fresh=pending.filter(r=>members.some(item=>item.id===r.id&&item.action==='generate'));
+ const review=members.filter(item=>item.action==='review'&&!qualified.has(item.id)).map(item=>item.reason);
  const candidates=graph.nodes.filter(n=>n.kind==='candidate').map(n=>n.versionId);
  const layers=graph.nodes.filter(n=>n.kind==='layered');
  const layered=adoption?.kind==='layered'?adoption.versionId:layers.at(-1)?.versionId;
@@ -87,6 +89,7 @@ async function describePage(service,restoration,project,page,assembly,transferre
   baseline:isStyleBaseline(project,pageId),
   style:describeStyle(style),complete:!!list&&!pending.length,qualified:qualified.size,
   list:list?{id:list.id,count:list.rows.length,version:list.version,sha256:list.listSha256,observationVersion:list.observationVersion??0,
+   instances:members.reduce((sum,m)=>sum+m.instances,0),gray:members.reduce((sum,m)=>sum+m.gray,0),review,
    maximum:maximumCalls(fresh),newCount:fresh.length,pending:pending.map(r=>r.id),
    reuseSources:links.filter(l=>!qualified.has(l.componentId)).map(({pageId,sourceId,revisionId,sha256,observationVersion,sourceVersionId})=>({pageId,sourceId,revisionId,sha256,observationVersion,sourceVersionId})),reuseCount:links.length,keys:list.rows.map(r=>r.englishName),inherited:list.inheritance?.items?.length??0}:null,
   failed:!confirmed&&history.some(r=>['failed','interrupted','paused','quality_failed','save_failed'].includes(r.status))};
@@ -1003,7 +1006,8 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    const received=await operation(),current=received.workItems[0],list=current.list;
    if(received.seriesValidated&&list&&list.chatRequestId===member.analysisTarget.requestId&&current.listFileStatus==='verified'){
     if(s.workflows.incremental&&!list.componentPlan)bad('缺少增量观察依据，请用原识别任务提交。');
-    if(list.componentPlan)step.componentStats={reused:list.componentPlan.links.length,newCount:list.rows.length-list.componentPlan.links.length,
+    const members=productionMembers(list);
+    if(list.componentPlan)step.componentStats={reused:members.filter(m=>m.action==='reuse').length,newCount:members.filter(m=>m.action==='generate').length,
      fixes:list.componentPlan.fixes.length,pending:list.componentPlan.fixes.filter(x=>x.status==='pending').length};
     step.list={id:list.id,sha256:list.listSha256,observationVersion:list.observationVersion??0};
     advance(s,step,list.rows.length?'produce':'restore');
@@ -1070,7 +1074,9 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
       if(shared.length){step.reused=shared;await save(record);}
       const done=new Set((await assembly.inventory(scope)).available);
       if(spec.pending&&list.rows.some(r=>!spec.pending.includes(r.id)&&!done.has(r.id)))bad('原复用素材已变化，请先核对，暂不新增调用。');
-      const rows=list.rows.filter(r=>!done.has(r.id));
+      const pending=productionMembers(list).filter(m=>!done.has(m.id));
+      const rows=list.rows.filter(r=>pending.some(m=>m.id===r.id&&m.action==='generate'));
+      if(!rows.length&&pending.length)bad(pending[0].reason);
       if(!rows.length){advance(s,step,'restore');await save(record);return summary(record);}
       const componentIds=rows.map(r=>r.id);
       const callLimit=Math.min(item.limit-step.used,maximumCalls(rows));

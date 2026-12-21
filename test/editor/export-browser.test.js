@@ -1146,3 +1146,76 @@ test('沿用旧服务静态路径，两处换图并编辑文字，重开后独�
   assert.deepEqual((await request(base+'/delivery/receipts')).receipts,[]);
  }
 });
+
+test('工程和节点分层从高清原件导回手修，预览差异、纠错、等比适配并恢复上版',browserTestOptions,async t=>{
+ const {root,openWindow,request,route,pageId,reopen,source,readNode}=await nodeExportFixture(t);
+ const base=route.split('/pages/')[0],original=coloredPng(0,0,255);
+ const layer=(await request(base+'/import',{pageId,name:'修图',png:original.toString('base64')})).pages[0].instances.at(-1);
+ await request(base+'/save',{});
+ const w=await openWindow();if(!w)return;
+ const el=id=>'document.getElementById('+JSON.stringify(id)+')';
+ const choose=bytes=>w.evaluate(`(()=>{
+  const file=document.querySelector('#revision-file'),transfer=new DataTransfer();
+  transfer.items.add(new File([Uint8Array.from(atob('${bytes.toString('base64')}'),x=>x.charCodeAt(0))],'修图.png',{type:'image/png'}));
+  file.files=transfer.files;file.dispatchEvent(new Event('change'));
+ })()`);
+ for(const node of [false,true]){
+  const prefix=node?'node-layer-':'layer-';
+  await w.click(node?'#image-version-open-layered-node':'#canvas-edit-toggle');
+  if(node){
+   assert.equal(await w.evaluate(el(prefix+'revision')+'.disabled'),true);
+   await w.click('#node-layer-locked');
+   await w.click('#node-layer-save');
+  }else{
+   await w.click('#project-layer-select-'+layer.id);
+   await w.call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:root});
+   await w.evaluate(el('export-layer-mode')+".value='original'");
+   await w.click('#export-layer');
+   for(let i=0;i<80&&!(await readdir(root)).includes('修图-原始.png');i++)await delay(35);
+   assert.deepEqual(await readFile(join(root,'修图-原始.png')),original);
+  }
+  await w.click('#'+prefix+'revision');
+  await w.wait(el('revision-dialog')+'?.open');
+  if(!node)assert.match(await w.evaluate(el('revision-layer-source')+'.textContent'),/与最近导出的原件一致/);
+  await choose(original.subarray(0,31));
+  await w.wait(el('revision-status')+'.textContent.includes("重新选择")&&'+el('revision-apply')+'.disabled');
+  if(!node){
+   await choose(original);
+   await w.wait(el('revision-status')+'.textContent.includes("相同")');
+   assert.equal(await w.evaluate(el('revision-apply')+'.disabled'),true);
+  }
+  await choose(coloredPng(255,0,0,255,{width:8,height:4}));
+  await w.wait('!'+el('revision-apply')+'.disabled');
+  assert.equal(await w.evaluate(el('revision-mode')+'.value'),'keep');
+  assert.match(await w.evaluate(el('revision-status')+'.textContent'),/比例/);
+  assert.equal(await w.evaluate(el('revision-difference')+'.getContext("2d").getImageData(32,32,1,1).data[3]'),255);
+  await w.evaluate(el('revision-mode')+".value='fit';"+el('revision-mode')+".dispatchEvent(new Event('change'))");
+  await w.click('#revision-apply');
+  await w.wait('!'+el('revision-dialog'));
+  if(node){
+   await w.click('#node-layer-save');
+   await w.wait(el('node-layer-status')+'.textContent.includes("已保存")');
+   const after=(await readNode()).layers[0];
+   assert.deepEqual([after.width,after.height],[320,160]);
+   for(const action of ['undo','redo']){
+    await w.click('#node-layer-'+action);
+    await w.click('#node-layer-save');
+    await w.wait(el('node-layer-status')+'.textContent.includes("已保存")');
+    assert.equal((await readNode()).layers[0].height,action==='undo'?180:160);
+   }
+   await w.click('#node-layer-parent');
+   await w.click('#node-layer-save');
+   await w.wait(el('node-layer-status')+'.textContent.includes("已保存")');
+   const current=(await request(route)).nodes.find(item=>item.id===source.id);
+   const recovered=await request(current.preview.layoutUrl);
+   assert.equal(recovered.assets[0].versionId,recovered.revisionHistory[0].parentVersionId);
+   await w.click('#node-layer-return');
+  }else{
+   const project=await reopen(),next=project.pages[0].instances.at(-1);
+   assert.deepEqual([next.width,next.height],[4,2]);
+   assert.equal(project.versions.at(-1).parentVersionId,layer.versionId);
+   await w.click('#canvas-edit-return');
+   await w.click('#image-version-node-'+source.id);
+  }
+ }
+});

@@ -1509,6 +1509,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       staticFiles['/batch-workbench-host.js']='batch-workbench-host.js';
       staticFiles['/batch-workbench-resume.js']='batch-workbench-resume.js';
       staticFiles['/batch-workbench-list-review.js']='batch-workbench-list-review.js';
+      staticFiles['/manual-revision.js']='manual-revision.js';
       staticFiles['/batch-workbench-component-assets.js']='batch-workbench-component-assets.js';
       staticFiles['/batch-workbench-layout.js']='batch-workbench-layout.js';
       staticFiles['/batch-workbench-art-delivery.js']='batch-workbench-art-delivery.js';
@@ -2190,7 +2191,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         releaseMutation=await beginMutation();
         return send(200,await layeredImageVersions.asset(...versionAssetRoute.slice(1)),'image/png');
       }
-      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|upload-image|save|branch|preview|preview-info|thumbnail|adopt|component-list|component-list-folder|legacy-request|legacy-reference)$/);
+      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|inspect-revision|upload-image|save|branch|preview|preview-info|thumbnail|adopt|component-list|component-list-folder|legacy-request|legacy-reference)$/);
       if(imageVersionLayeredRoute){
         const [,projectId,pageId,nodeId,versionId,action]=imageVersionLayeredRoute;
         const ref={projectId,pageId,nodeId,versionId};
@@ -2215,6 +2216,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
             return send(200,folder);
           }
           if(action==='adopt')return send(200,await adoptImageVersion(ref));
+          if(action==='inspect-revision')return send(200,await layeredImageVersions.inspectRevision(ref,body));
           if(action==='upload-image')return send(200,await layeredImageVersions.uploadImage(ref,body));
           if(action==='save'||action==='branch')return send(200,await layeredImageVersions.save(ref,body,action==='branch'));
           if(action==='preview'||action==='thumbnail')return send(200,await layeredImageVersions.image(ref,action==='thumbnail',body));

@@ -1,0 +1,62 @@
+import {join} from 'node:path';
+import {validId} from './canvas-sources.js';
+import {stableId} from './batch-workbench-layout.js';
+import {storeVerifiedProjectFile} from './project-batch-attachments.js';
+import {createHash} from 'node:crypto';
+import {compareArtPng,readExternalArtPng} from './batch-workbench-art-revisions.js';
+import {pngCoverage} from './png.js';
+import {layerIsLocked} from '../../public/editor/layer-organization.js';
+
+export async function inspectRevision(service,layer,parent,readOriginal,input){
+ const {parentVersionId,parentSha256,fileName,png}=input;
+ if(layer?.type!=='image'||!parent||layer.versionId!==parentVersionId||parent.sha256!==parentSha256||
+    layer.componentId!==parent.componentId)
+  throw service.editError('原图层或版本已变化，请重新选择。',409);
+ const original=await readOriginal().catch(cause=>{
+  if(cause.status||cause.code==='ENOENT')throw service.editError('原 PNG 缺失或摘要异常，请重连原件或重新导入。',409);
+  throw cause;
+ });
+ if(createHash('sha256').update(original).digest('hex')!==parentSha256)
+  throw service.editError('原 PNG 摘要异常，请重连原件或重新导入。',409);
+ const before=pngCoverage(original);
+ const {source,bytes}=await readExternalArtPng(service,{fileName,png});
+ const {width,height,alphaBounds}=source,after={width,height,alphaBounds};
+ const scale=Math.min(layer.width/width,layer.height/height);
+ const frames={keep:{width:layer.width,height:layer.height},fit:{width:width*scale,height:height*scale},native:{width,height}};
+ const warnings=compareArtPng(before,after);
+ return {bytes,source,preview:{same:parentSha256===source.sha256,before,after,frames,warnings}};
+}
+
+export function revisionMetadata(layer,parent,{source,preview},{operationId,pageId,nodeId,mode='keep'}){
+ return {origin:'manual-revision',reviewStatus:'pending',protected:true,parentVersionId:layer.versionId,
+  artRevision:{candidateId:operationId,importedAt:new Date().toISOString(),pageId,...(nodeId?{nodeId}:{}),
+   instanceId:layer.id,replacesVersionId:layer.versionId,replacesSha256:parent.sha256,source,
+   componentDefinition:parent.artRevision?.componentDefinition??parent.canvasDelivery?.row??layer.componentDefinition??null,
+   comparison:preview.warnings,mode}};
+}
+
+export async function projectRevision(service,id,input){
+ const {pageId,instanceId,expectedRevision}=input;
+ service.checkEditorRevision(id,expectedRevision);
+ const project=service.current(id),page=service.pageFor(project,pageId);
+ const layer=page.instances.find(item=>item.id===instanceId);
+ if(!layer||layerIsLocked(page,layer))throw service.editError('请先解锁图片图层。',400);
+ const parent=project.versions.find(item=>item.id===layer.versionId);
+ const result=await inspectRevision(service,layer,parent,()=>service.asset(id,layer.versionId),input);
+ const {preview,source,bytes}=result;
+ if(input.action==='inspect-revision')return preview;
+ if(preview.same)return structuredClone(project);
+ const {operationId,mode='keep'}=input;
+ if(!validId(operationId)||!Object.hasOwn(preview.frames,mode))throw service.editError('请重新核对修订选项。',400);
+ const key=stableId(id,'manual-revision',operationId);
+ if(project.versions.some(item=>item.id===key))throw service.editError('该修订已保存，请刷新后核对。',409);
+ const version={id:key,componentId:layer.componentId,createdAt:new Date().toISOString(),mime:source.mime,
+  sha256:source.sha256,width:source.width,height:source.height,originalFile:'assets/'+key+'.png',
+  ...revisionMetadata(layer,parent,result,input)};
+ const instances=structuredClone(page.instances),target=instances.find(item=>item.id===instanceId);
+ delete target.reuse;
+ Object.assign(target,preview.frames[mode],{versionId:key});
+ await storeVerifiedProjectFile(service,join(service.directory(id),'assets'),key+'.png',bytes);
+ if(service.current(id)!==project)throw service.editError('工程已重开，请重新核对原图层。',409);
+ return service.save(id,{restorationAdditions:{components:[],versions:[version],pageId,instances,reboundInstances:[instanceId]}},expectedRevision);
+}

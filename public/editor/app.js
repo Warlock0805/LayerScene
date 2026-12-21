@@ -42,6 +42,7 @@ import { initSceneAssembly } from './scene-assembly.js';
 import { initStyleVersions } from './style-versions.js';
 import { createGlobalStyleCatalog, initGlobalStyleLibrary } from './global-style-library.js';
 import { initStylePages } from './style-pages.js';
+import {openRevisionDialog,rememberLayerOriginal} from './manual-revision.js';
 import { createLayerImagePicker, createLayerControls, targetFor, isLocked, isVisible, readLayerTextStyle, renderLayerProperties, createLayerCanvas, offerLayerMove, renderLayer, placeLayer, handleLayerShortcut } from './layer-controls.js';
 import { initCodexPanel } from './codex-panel.js';
 import { initReferencePlanning } from './reference-planning.js';
@@ -1148,6 +1149,9 @@ function properties(){
   layerExportMode.hidden=layerMaterialVersions.hidden;
   replaceLayerImage.hidden=layerMaterialVersions.hidden;
   replaceLayerImage.disabled=!replaceLayerImage.hidden&&isLocked(page,layer);
+  reviseLayerImage.hidden=replaceLayerImage.hidden;
+  reviseLayerImage.disabled=replaceLayerImage.disabled;
+  reviseLayerImage.title=reviseLayerImage.disabled?'解锁图片图层后可以导入修订版。':'';
   replaceLayerImage.title=replaceLayerImage.disabled?'解锁图片图层后可以更换图片。':'';
   if(!layer)return;
   $('#properties-form').querySelector('button').disabled=isLocked(page,layer);
@@ -2430,6 +2434,19 @@ $('#properties-form').onsubmit=event=>{event.preventDefault();if(readOnlyCanvasP
  }
  if(await applyLayerForm('properties-form',`${base()}/transform`,{pageId:currentPage().id,instanceId:selectedId,changes}))notice('布局已更新，请保存工程。');
 });};
+const reviseLayerImage=$('#layer-revision');
+reviseLayerImage.onclick=()=>{
+ if(reviseLayerImage.disabled||reviseLayerImage.hidden||pending||dragging||readOnlyCanvasPreview())return;
+ const page=currentPage(),layer=targetFor(page,selectedId),parent=project.versions.find(item=>item.id===layer.versionId);
+ const url=base()+'/layers',target={pageId:page.id,expectedRevision:project.revision};
+ openRevisionDialog({target:{projectId:project.id,pageId:page.id},layer,parent,
+  load:async()=>(await api(url,{action:'read-image',versionId:layer.versionId})).png,
+  inspect:input=>api(url,{...target,...input,action:'inspect-revision'}),
+  apply:input=>run(async()=>{
+   project=await api(url,{...target,...input,action:'apply-revision'});
+   markDirty(false);render();notice('当前实例的修订版已保存，待审核。','success');
+  },{propagate:true})});
+};
 const replaceLayerImage=$('#layer-replace-image'),replacementFile=$('#layer-replace-file');
 let replacementTarget;
 async function replaceProjectLayer({projectId,pageId,instanceId,expectedRevision,sync},source){
@@ -2471,6 +2488,7 @@ const layerExportMode=setupLayerExportMode($('#export-layer-mode'));
 $('#export-layer').onclick=async event=>{
  const button=event.currentTarget,page=currentPage(),layer=targetFor(page,selectedId);
  if(button.hidden||button.disabled||!layer)return;
+ const original={projectId:project.id,pageId:page.id},parent=project.versions.find(item=>item.id===layer.versionId);
  const path=`${base()}/assets/${layer.versionId}`,name=canvasLayerName(project,page.id,layer),mode=layerExportMode.value;
  button.disabled=true;
  try{
@@ -2480,6 +2498,7 @@ $('#export-layer').onclick=async event=>{
    if(!response.ok)throw new Error('找不到图层的原始图片，请恢复素材后重试。');
    assets.push({versionId:layer.versionId,png:await readPngBase64(await response.blob())});
   }
+  if(layer.type==='image'&&mode==='original')await rememberLayerOriginal(original,layer,parent,assets[0].png);
   await downloadLayerPng(layer,assets,name,mode);
   notice('已开始下载此图层 PNG。','success');
  }catch(error){notice('导出图层失败：'+error.message,'error');}

@@ -400,7 +400,7 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 .canvas-observation-box{position:absolute;display:flex;align-items:flex-start;justify-content:flex-start;padding:0 2px;border:1px solid #70d9f5;border-radius:0;box-shadow:inset 0 0 0 1px #10213a;background:#122e4340;color:#fff;font-size:10px;overflow:hidden;text-shadow:1px 1px 2px #07111e;pointer-events:auto}
 .canvas-observation-box:is(:hover,[aria-pressed=true],:focus-visible){background:#2a57a070;border-color:#fff6af}
 #canvas-observation .canvas-observation-box[data-editable]{cursor:move;touch-action:none}
-#canvas-observation .canvas-observation-box[data-editable][aria-pressed=true]::after{content:'';position:absolute;bottom:0;right:0;width:9px;height:9px;background:#fff6af;cursor:nwse-resize}
+#canvas-observation .canvas-observation-box[data-editable][aria-pressed=true]::after{content:'';position:absolute;z-index:1;bottom:0;right:0;width:9px;height:9px;background:#fff6af;cursor:nwse-resize}
 #canvas-observation-edit{margin:12px 0;min-width:0}
 #canvas-observation-comparison{flex:2 1 260px;margin:0 0 6px;font-variant-numeric:tabular-nums}
 #canvas-observation-edit .canvas-observation-controls:has(#canvas-observation-left) label{flex-basis:90px}

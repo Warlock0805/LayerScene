@@ -41,6 +41,7 @@ test('实际市场 ZIP 在中文空格目录从随附入口运行，无系统 PA
  for(const {path,size,sha256} of release.files){
   assert.doesNotMatch(path,/\b(?:test|scope\.json|\.env|node_modules|__pycache__|confirmation-fixture|\.runtime|auth\.json|project\.json|user-settings|\.git)\b|\.(log|tmp|bak|png|jpg|map)$/i);
   const bytes=await readFile(join(market,path));
+  if(/\.(?:md|json|html|js|mjs|py)$/i.test(path))assert.ok(!/[a-z]:[\\/](?:Users|LayerScene)[\\/]|01a[0-9a-f]{5}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|sk-[a-z0-9]{30,}/i.test(bytes.toString()),path);
   assert.equal(bytes.length,size,path);
   assert.equal(sha(bytes),sha256,path);
  }

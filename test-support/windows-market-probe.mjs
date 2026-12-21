@@ -68,6 +68,11 @@ try{
  await ensureCanvasEditor(origin);
  const html=await (await fetch(origin)).text();
  const token=html.match(/name="editor-token" content="([^"]+)"/)[1];
+ for(const name of ['app.js','feedback.js','feedback-report.js','runtime-settings.js','style.css']){
+  assert.equal((await fetch(new URL(name,origin))).status,200,name);
+ }
+ const environment=await (await fetch(new URL('/api/feedback/environment',origin),{headers:{'x-layerscene-token':token}})).json();
+ assert.equal(environment.productVersion,JSON.parse(await readFile('plugin.json')).version);
  const call=async(path,body)=>{
   const res=await fetch(new URL('/api/projects'+path,origin),{method:body?'POST':'GET',
    headers:{'content-type':'application/json','x-layerscene-token':token},body:JSON.stringify(body)});

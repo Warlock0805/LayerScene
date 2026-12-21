@@ -36,14 +36,43 @@ const files=new Map();
 const json=value=>Buffer.from(JSON.stringify(value,null,2)+'\n');
 const include=async (file,path='layerscene/app/'+file)=>files.set(path,await readFile(join(root,file)));
 
+// 仓库说明同时保存旧工程验收记录，按运行协议标题收集交接资料。
+async function collectProtocols(){
+ const sections={
+  'codex-editing':['启动与操作','提交与上下文','认证回写','保护与恢复'],
+  'reference-planning':['使用入口','清单与确认','文件与协议'],
+  'style-pages':['规划、预览与确认','制作与装配','公共接口','上传转换复用边界'],
+  'suite-plan':['当前界面设计建议','工作台操作','工程与公共接口','同聊天规划协议'],
+  'visual-drafts':['操作入口','工程状态与原文件','当前工具契约','一次实际调用协议'],
+  'scene-assembly':['编辑器操作','稳定归属与预算','公共工程接口','原子性与状态','页级文字与装配收尾'],
+  'component-generation':['使用入口','权威与文件','认证协调协议','已保全候选的零调用复核','批次业务确认','未开始批次永久停止'],
+  'component-image-coordination':['任务包与原成员映射','主聊天派发与图片协调者写入','原事务循环','收尾与扩展边界','独立后继的执行归属','原 owner 恢复核对','普通文字分类排除','原批次零新增调用接续']
+ };
+ for(const [name,titles] of Object.entries(sections)){
+  const file='docs/'+name+'.md';
+  const [heading,...parts]=(await readFile(join(root,file),'utf8')).split(/(?=^## )/m);
+  const selected=titles.map(title=>{
+   const item=parts.find(part=>part.split(/\r?\n/,1)[0]==='## '+title);
+   if(!item)throw new Error(file+' 缺少 '+title);
+   return item;
+  });
+  files.set('layerscene/app/'+file,Buffer.from([heading,...selected].join('')));
+ }
+ for(const adr of ['0003-project-and-interface-conversations','0006-design-and-component-conversations','0008-current-chat-coordination']){
+  const file='docs/adr/'+adr+'.md';
+  const content=(await readFile(join(root,file),'utf8')).split(/\r?\n/).filter(line=>!/^实施(状态|与验收)/.test(line));
+  files.set('layerscene/app/'+file,Buffer.from(content.join('\n')));
+ }
+ files.set('layerscene/app/AGENTS.md',Buffer.from('# 叠境工程操作\n\n通过当前账号的已绑定聊天，核对本次工程、目标页面、资料摘要和授权范围。按任务绑定的随附工作流执行，保留用户原图、编辑与工程版本。按原请求回写成果，遇到版本冲突或调用状态待确认时保留现场并提示核对。\n'));
+}
+
 async function collectApplication(){
  await include('plugins/.agents/plugins/marketplace.json','.agents/plugins/marketplace.json');
  await include('docs/plugin-install-windows.md','安装与恢复说明.md');
  files.set('layerscene/app/package.json',json({type:'module',version:product,layersceneRelease:true}));
  await inspectSource();
- for(const name of ['codex-editing','reference-planning','style-pages','suite-plan','visual-drafts','scene-assembly','component-generation','component-image-coordination',
-  'adr/0003-project-and-interface-conversations','adr/0006-design-and-component-conversations','adr/0008-current-chat-coordination'])await include('docs/'+name+'.md');
- for(const name of ['AGENTS.md','CONTEXT.md','scripts/open-editor-folder.ps1','src/editor/bundled-workflows.json'])await include(name);
+ await collectProtocols();
+ for(const name of ['CONTEXT.md','scripts/open-editor-folder.ps1','src/editor/bundled-workflows.json'])await include(name);
  for(const name of tracked){
   if(/^(?:src\/(?:editor|bridge)\/[\w-]+\.(?:js|mjs|py)|public\/(?:editor|bridge)\/[\w-]+\.(?:js|html|css))$/.test(name)&&
    !/(?:^|[/-])(?:test|fixture|debug|demo|mock|example|development)(?:[.-])/.test(name))await include(name);
@@ -127,6 +156,11 @@ try{
  await collectApplication();
  const workflows=await collectWorkflows();
  await collectRuntime();
+ for(const [name,data] of files){
+  if(!name.startsWith('layerscene/runtime/python/PIL/')&&/\.(?:md|json|html|js|mjs|py|css|ps1)$/i.test(name)&&
+   /[a-z]:[\\/](?:Users|LayerScene)[\\/]|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|sk-[a-z0-9]{30,}/i.test(data.toString()))
+   throw new Error(name+' 含本机路径、私有标识或凭据，请核对分发内容');
+ }
  const release={schemaVersion:1,productVersion:product,tag:'v'+product,commit:git('rev-parse','HEAD'),pluginVersion:product,editorVersion:product,
   protocolVersion:'2024-11-05',requiredCapabilities:['layerscene_open_canvas','layerscene_component_observation'],workflows,
   platform:'win32',arch:'x64',runtimeVersions:versions,minReadableSchema:1,writableSchema:1,requiredMigrations:[],

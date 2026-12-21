@@ -305,7 +305,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
       const record=JSON.parse(await fs.readFile(file));
       if(record.scope?.projectId!==saved.id||name!==record.scope.batchId+'.json'||hash(JSON.stringify(record.scope))!==record.hash)
        fail('创作批次冻结范围无法核对，请保留原记录。');
-      if(Object.values(record.progress??{}).some(step=>step.inFlight||step.pendingReturn||['running','unknown','submitting','dispatched'].includes(step.state)))
+      if(Object.values(record.progress??{}).some(step=>step.unknown||step.inFlight||step.pendingReturn||['running','unknown','submitting','dispatched'].includes(step.state)))
        fail('创作批次有在途任务或未知回执，请核对原请求。');
       checkUpdateRecord(record,workflows,true);
      }

@@ -24,3 +24,5 @@
 - 待独立 Windows x64 机器核对真实 Codex 市场首装、宿主命令展开及个人账号隔离、实际聊天工具与 4325 画布、断网使用、停用和重装。未操作本机安装、账号或外部发布。
 
 `project-creative-batch.test.js` 在 Windows 清空 PATH 后运行复制的命令，能进入实际命令行参数校验。无效批次在发起网络请求前退出。
+
+`LAYERSCENE_WINDOWS_INPUTS` 指向已核对的离线依赖，`plugin-market-package.test.js` 实际 ZIP 验证通过。中文空格目录、空 PATH 下用随包 Node 冻结零生图观察批次，命令指向当前随包可执行文件，提示与状态命令一致。`release.json` 含 `manual-revision-v1`。

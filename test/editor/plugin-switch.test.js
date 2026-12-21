@@ -301,6 +301,9 @@ test('切换核对工程冻结批次中的设计与增量工作流版本及摘�
  await assert.rejects(check(candidate[1]),/project-restyle-v7/);
  await assert.rejects(check(candidate[0],{...candidate[1],fingerprint:design.sha256}),/component-reuse-v3/);
  (await check(...candidate))();
+ await writeFile(join(dir,id+'.json'),JSON.stringify({scope,hash:sha(JSON.stringify(scope)),paused:true,
+  progress:{A:{state:'failed',unknown:true}}}));
+ await assert.rejects(check(...candidate),/未知回执/);
 });
 
 test('本地排队和已暂停订阅核对原工作流后允许切换，在途及待回执仍阻止',async t=>{

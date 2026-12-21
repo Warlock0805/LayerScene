@@ -984,6 +984,9 @@ export class ProjectService {
       p.versions.push(...bindingChange.colorVariants);
       p.requiredFeatures=[...new Set([...(p.requiredFeatures??[]),'recolor-v1'])];
       p.colorVariantBackup=bindingChange.colorVariantBackup;
+      if(bindingChange.colorVariantTracks)p.colorVariantTracks=bindingChange.colorVariantTracks;
+      if(bindingChange.colorVariantTracks||bindingChange.colorVariants.some(v=>v.recipe.algorithmVersion==='recolor-v2'))
+        p.requiredFeatures=[...new Set([...p.requiredFeatures,'recolor-v2'])];
     }
     else if(applyCanvasAssembly)applyCanvasAssembly(p);
     else if(applyRestoration)applyRestoration(p);
@@ -1055,6 +1058,7 @@ export class ProjectService {
             else if(bindingChange.colorVariants){
               this.history.record(current);current.versions=p.versions;
               current.requiredFeatures=p.requiredFeatures;current.colorVariantBackup=p.colorVariantBackup;
+              if(p.colorVariantTracks)current.colorVariantTracks=p.colorVariantTracks;
             }
             else if(applyCanvasAssembly){this.history.record(current);applyCanvasAssembly(current);}
             else if(applyRestoration){this.history.record(current);applyRestoration(current);}

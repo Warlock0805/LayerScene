@@ -864,3 +864,23 @@ body:has(#project-more[open]) #canvas-current-action:not([data-menu-action=""]){
 .component-usage :is(th,td) {padding:4px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid #425372}
 .component-usage :is(th,td):first-child {text-align:left}
 .component-usage th {color:#bfcde8}
+
+#color-editor {width:min(1060px,96vw);max-height:94dvh;padding:18px;border-radius:12px;border:1px solid #465b7e;background:#182133;color:#edf2fd;overflow:auto}
+#color-editor::backdrop {background:#060911d9}
+#color-editor h2 {font-size:18px;margin:0 0 12px}
+#color-editor fieldset {display:flex;gap:8px;align-items:end;flex-wrap:wrap;padding:0;border:0;min-width:0}
+#color-editor label {margin:0;flex:1 1 105px;font-size:12px;color:#bfcae3}
+#color-editor label:first-child {flex-basis:216px}
+#color-editor :is(input,select) {display:block;width:100%;height:34px;padding:5px;margin:4px 0 0}
+#color-editor button,.color-variant-previews button {margin:0;padding:8px 10px;font-size:13px}
+.color-variant-previews>div {display:grid;align-content:start;gap:6px}
+.color-views {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.color-views figure {margin:0;min-width:0}
+.color-views figcaption {margin-bottom:6px;font-size:13px}
+.color-views figure>div {display:flex;overflow:auto;height:clamp(112px,24dvh,320px);background:repeating-conic-gradient(#283246 0% 25%,#1a2233 0% 50%) 50% / 16px 16px}
+.color-views canvas {display:block;flex:none;max-width:none;max-height:none;height:auto;margin:auto;image-rendering:pixelated}
+#color-original {touch-action:none;cursor:crosshair}
+#color-editor footer {position:sticky;bottom:-18px;padding:10px 0;background:#182133;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#color-feedback {flex:1 1 230px;font-size:13px;color:#c9dafa}
+#color-save {background:#4459aa}
+@media (max-width:580px){.color-views {grid-template-columns:1fr}}

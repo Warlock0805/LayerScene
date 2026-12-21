@@ -537,7 +537,14 @@ test('同批相同图像及组件证据沿用已审核件，不再领取制作�
  const list=f.service.current(projectId).canvasComponentLists[0];
  await ok(observation+'/publish',{target,listPath,listSha256:list.listSha256,observations:[{componentId:'C01',referenceBBox:[4,3,34,25],z:0,includes:'连续边框',excludes:'数字',
    evidence:'核对底板在所选图版上的位置',status:'observed',observationMethod:'actual-image-review'}],ordinaryTexts:[]});
- const plan=await ok(path+'/scope'),pack=await ok(path+'/freeze',{stage:'produce',operationId:randomUUID(),scopeDigest:plan.scopeDigest,pageIds:[f.pageId,pageId]});
+ const differentPath=join(f.root,'独立来源.png'),differentList=join(f.root,'独立来源(组件列表).md');
+ await writeFile(differentPath,solidPng(81,60,20));await writeFile(differentList,adoptionFixtureList);
+ const {pageId:other}=await ok('/api/canvas/single-image',{operationId:randomUUID(),filePath:differentPath,projectId});
+ const independent=await ok(observation+'/prepare',{projectId,pageId:other});
+ await ok(observation+'/publish',{target:independent.target,listPath:differentList,listSha256:list.listSha256,observations:[{
+  componentId:'C01',referenceBBox:[4,3,34,25],z:0,includes:'连续边框',excludes:'数字',evidence:'独立来源，局部像素相同',
+  status:'observed',observationMethod:'actual-image-review'}]});
+ const plan=await ok(path+'/scope'),pack=await ok(path+'/freeze',{stage:'produce',operationId:randomUUID(),scopeDigest:plan.scopeDigest,pageIds:[f.pageId,pageId,other]});
  await qualifyRestorationComponent({ok,...f.target,directory:f.root});
  const act=(action,extra={})=>ok(path+'/control',{batchId:pack.batchId,hash:pack.hash,action,pageId,...extra});
  const {ticket}=await act('take');
@@ -547,6 +554,11 @@ test('同批相同图像及组件证据沿用已审核件，不再领取制作�
  assert.equal(progress.items[1].reused[0].pageId,f.pageId);
  assert.equal(progress.used,0);
  assert.equal((await ok(path+'/scope')).pages[1].complete,true);
+ const taken=await act('take',{pageId:other});
+ const handoff=await act('prepare',{pageId:other,ticket:taken.ticket,confirmed:true});
+ assert.ok(handoff.taskId,'同名同局部像素、整图来源不同，仍独立制作');
+ assert.equal((await ok(path+'/task?batchId='+pack.batchId)).used,0);
+ assert.equal(progress.items[1].reused[0].source.sourceSha256,f.source.preview.sha256);
 });
 
 for(const wrongFrame of [false,true])test(wrongFrame?'工作流已晋级的错误画幅不进入识别或正式候选':'连续流程按原工作流接回合成候选，逐段交接同一新图版，保留采用状态',async t=>{
@@ -2183,8 +2195,8 @@ test('同页无关图版、错误父摘要、循环、失效采用证据和退�
  await rejected();
 });
 
-async function family(t,n=2,externalStyle=false){
- const f=await fixture(t,externalStyle);await f.bind(f.style);
+async function family(t,n=2,externalStyle=false,executor){
+ const f=await fixture(t,externalStyle,executor);await f.bind(f.style);
  const pageIds=[f.pageId];
  for(let i=1;i<n;i++){
   const filePath=join(f.root,'签到'+i+'.png');await writeFile(filePath,solidPng(80,60,20+i));
@@ -2562,4 +2574,116 @@ test('一键制作区分彩灰共用与缺正常参考，独立基础件获批�
  assert.deepEqual(scope.componentIds,['C01']);
  assert.equal(scope.callLimit,6);
  assert.equal((await command('status')).pages[0].used,0);
+});
+
+test('工程增量跨页纯置灰一键还原，暂停后零调用且重开绑定同一彩色版本',async t=>{
+ const f=await family(t,2,true,assemblyOwner),{ok,path,projectId,pageIds:[a,b]}=f;
+ const {node}=await prepareAdoptionRestoration(ok,f,f.root);
+ const first=await ok(f.route+'/nodes/'+node.id+'/versions/'+node.versionId+'/layers');
+ const source=first.layout.layers.find(l=>l.type==='image');
+ const pack=await ok(path+'/freeze',{stage:'observe',pageIds:[b],operationId:randomUUID(),scopeDigest:(await ok(path+'/scope')).scopeDigest});
+ const work=f.action(pack),{ticket}=await work('take',{pageId:b}),m=await work('prepare',{pageId:b,ticket});
+ const {adoptionFixtureList}=await import('../../test-support/image-version-restoration-fixture.js');
+ const listPath=m.filePath.replace(/\.[^.]+$/,'(组件列表).md');
+ await writeFile(listPath,adoptionFixtureList);
+ const decision={pageId:a,sourceId:'C01',componentId:'C01',action:'layout',referenceBBox:[42,4,72,26],z:1,
+  instanceDetails:[{placementId:'reward',presentation:{grayscale:1},interactable:true}],evidence:'同一蓝色底板仅程序置灰，右移'};
+ const observation={listPath,listSha256:digest(adoptionFixtureList),observations:[],planDigest:m.incremental.digest,decisions:[decision],
+  ordinaryTexts:[{content:'查看条件',classification:'fixed',referenceBBox:[40,29,72,41],purpose:'提示',evidence:'按钮下方',z:2}]};
+ await work('publish',{pageId:b,ticket,observation});
+ await work('publish',{pageId:b,ticket,observation},409);
+ const origin={batchId:pack.batchId,hash:pack.hash};
+ const plan=await ok(path+'/assembly-plan',origin);
+ assert.deepEqual(plan.pageIds,[b],JSON.stringify(plan.skips));
+ assert.equal(plan.details[0].gray,1);
+ assert.equal(plan.budget,0);
+ const job=await ok(path+'/freeze',{operationId:plan.operationId,stage:'assemble',pageIds:[b],scopeDigest:plan.scopeDigest,
+  assembleFrom:origin,planHash:plan.planHash,batchLimit:0,authorizeGeneration:false});
+ assert.equal(job.generationApproval,undefined);
+ const run=f.action(job);
+ for(const phase of ['produce','restore','adapt']){
+  if(phase==='restore'){await run('pause');await run('resume');}
+  const take=await run('next');
+  assert.equal(take.phase,phase);
+  const result=await run('prepare',{pageId:b,ticket:take.ticket});
+  assert.equal(result.remaining,0);
+ }
+ const done=await run('status');
+ assert.equal(done.pages[0].state,'completed');
+ assert.equal(done.pages[0].used,0);
+ const reloaded=await ok(f.projectPath+'/open',{});
+ const child=reloaded.canvasComponentLists.find(l=>l.pageId===b);
+ assert.equal(child.componentPlan.links[0].sourceSha256,f.source.preview.sha256);
+ assert.equal(child.sharedAssets.length,1);
+ assert.equal(child.sharedAssets[0].source.versionId,source.versionId);
+ assert.equal(child.approvals?.length??0,0);
+ const route=f.projectPath+'/pages/'+b+'/image-version-canvas';
+ const saved=(await ok(route)).nodes.find(n=>n.kind==='layered');
+ const restored=await ok(route+'/nodes/'+saved.id+'/versions/'+saved.versionId+'/layers');
+ const [layer,text]=restored.layout.layers;
+ assert.equal(layer.versionId,source.versionId);
+ assert.equal(layer.presentation.grayscale,1);
+ assert.equal(layer.interactable,true);
+ assert.deepEqual(layer.canvasPlacement.referenceBBox,decision.referenceBBox);
+ assert.equal(text.content,'查看条件');
+ assert.equal(restored.assets[0].sha256,first.assets[0].sha256);
+ assert.equal((await ok(path+'/scope')).pages.find(p=>p.pageId===b).history.filter(r=>r.stage==='produce').length,0);
+});
+
+test('增量互相引用时独立同名行仍可领取，修正来源后按最新修订继续',async t=>{
+ const f=await family(t,3,true),{ok,path,pageIds:[a,b,c]}=f;
+ const {adoptionFixtureList}=await import('../../test-support/image-version-restoration-fixture.js');
+ const freeze=async(stage,pageIds)=>ok(path+'/freeze',{operationId:randomUUID(),stage,pageIds,explicitIds:pageIds,
+  scopeDigest:(await ok(path+'/scope')).scopeDigest});
+ async function identify(pageId,source){
+  const action=f.action(await freeze('observe',[pageId])),{ticket}=await action('take',{pageId});
+  const m=await action('prepare',{pageId,ticket}),listPath=m.filePath.replace(/\.[^.]+$/,'(组件列表).md');
+  await writeFile(listPath,adoptionFixtureList);
+  const item={componentId:'C01',referenceBBox:[4,3,34,25],z:0,evidence:'逐页核对相同边框'};
+  await action('publish',{pageId,ticket,observation:{listPath,listSha256:digest(adoptionFixtureList),planDigest:m.incremental.digest,
+   observations:source?[]:[{...item,includes:'连续边框',excludes:'数字',status:'observed',observationMethod:'actual-image-review'}],
+   decisions:source?[{...item,pageId:source,sourceId:'C01',action:'reuse'}]:[]}});
+ }
+ await identify(b,a);
+ await identify(a,b);
+ await identify(c);
+ const batch=await freeze('produce',[a,b,c]),run=f.action(batch);
+ const status=await run('status');
+ assert.equal(status.next.pageId,c);
+ for(const page of status.pages.filter(p=>p.pageId!==c))assert.match(page.reason,/成环/);
+ assert.equal(status.budget,6);
+ const independent=await run('take',{pageId:c});
+ assert.equal(independent.pageId,c);
+ const fail=await run('fail',{pageId:c,ticket:independent.ticket,reason:'仅验证独立领取'});
+ assert.equal(fail.remaining,6);
+ await identify(a);
+ await identify(b,a);
+ const checked=await freeze('produce',[b,a]),resumed=await f.action(checked)('status');
+ assert.equal(resumed.next.pageId,a);
+ assert.equal(resumed.budget,6);
+ assert.equal(resumed.pages.every(p=>p.used===0),true);
+});
+
+test('增量共用的正常版未通过时独立锁标仍能按本页预算制作',async t=>{
+ const f=await family(t,2,true),{ok,path,pageIds:[a,b]}=f;
+ const freeze=async stage=>f.action(await ok(path+'/freeze',{operationId:randomUUID(),stage,pageIds:[b],scopeDigest:(await ok(path+'/scope')).scopeDigest}));
+ const observe=await freeze('observe'),{ticket}=await observe('take',{pageId:b});
+ const m=await observe('prepare',{pageId:b,ticket});
+ const {adoptionFixtureList}=await import('../../test-support/image-version-restoration-fixture.js');
+ const list=adoptionFixtureList+'| C02 | 独立锁标 | 仅金锁排除底板 | 单图 | lock |\n';
+ const listPath=m.filePath.replace(/\.[^.]+$/,'(组件列表).md');
+ await writeFile(listPath,list);
+ const decision={pageId:a,sourceId:'C01',componentId:'C01',action:'reuse',referenceBBox:[4,3,34,25],z:0,
+  instanceDetails:[{presentation:{grayscale:1}}],evidence:'同一底板程序置灰'};
+ await observe('publish',{pageId:b,ticket,observation:{listPath,listSha256:digest(list),planDigest:m.incremental.digest,decisions:[decision],
+  observations:[{componentId:'C02',referenceBBox:[6,7,17,16],z:2,evidence:'单独锁标',includes:'锁标',excludes:'按钮',
+   instanceDetails:[{owner:'sign-in-panel',ownerInstance:0,z:2}],status:'observed',observationMethod:'actual-image-review'}]}});
+ const produce=await freeze('produce');
+ const next=await produce('take',{pageId:b});
+ assert.equal(next.limit,4);
+ const packet=await produce('prepare',{pageId:b,ticket:next.ticket,confirmed:true});
+ assert.ok(packet.taskId);
+ const child=(await ok(f.projectPath)).canvasComponentLists.find(l=>l.pageId===b);
+ assert.deepEqual(child.approvals.at(-1).componentIds,['C02']);
+ assert.equal((await produce('status')).pages[0].used,0);
 });

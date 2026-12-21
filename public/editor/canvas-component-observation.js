@@ -432,7 +432,7 @@ function canvasListConfirmation(get,api,address){
    const field=find('member-'+item.id);
    if(field)updateCheckbox(field,item.id);
   }
-  const available=list.rows.length-(production?current.reasons.size:0);
+  const available=production?list.rows.filter(row=>!current.reasons.has(row.id)).length:list.rows.length;
   find('select-count').textContent='已选 '+rows.length+' / '+available;
   find('select-all').disabled=current.working||rows.length===available;
   find('select-none').disabled=current.working||!rows.length;

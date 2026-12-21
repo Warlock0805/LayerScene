@@ -339,7 +339,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   // 回执重放只复用首次分配的实例标识，缺失的成员仍按发起时的原修订核对。
   const aligned=reconcilePlacements([...retained,...values],result.rows,previous,(item,index)=>
    replay?.observations.find(o=>o.componentId===item.componentId)?.instanceDetails?.[index]?.placementId??randomUUID());
-  return positionedObservations(aligned,{rows:result.rows,version,basis:{pageId,inputDigest:id}},source);
+  return positionedObservations(aligned,{rows:[...result.rows,...(result.references??[])],references:result.references,version,basis:{pageId,inputDigest:id}},source);
  }
  function positionedObservations(values,draft,source){
   const orders=new Map(values.map(({componentId,z})=>[componentId,z]));
@@ -517,7 +517,6 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    baseObservationVersion,componentId,workflowVersion,workflowFingerprint,target.analysisTarget?.layer,target.analysisTarget?.exclude,...(target.batchId?[target.batchId]:[])]));
  }
  function validateChatObservations(result,scope,previous,target,input){
-  applyAnalysisTarget(service,scope,target.analysisTarget);
   const {rows,ordinaryTexts,artworkTexts,observations}=result;
   const partial=previous&&(scope.target||target.componentId);
   const selected=new Set(observations.map(item=>item?.componentId));
@@ -540,7 +539,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   });
   const texts=ordinaryTexts.map((item,i)=>({...item,layer:input.ordinaryTexts[i].layer}));
   validateCanvasAnalysis({components,ordinaryTexts:texts},{...scope,submittedList:true,
-   retainedTexts:partial||input.ordinaryTexts===undefined?previous?.ordinaryTexts:[]},message=>{throw invalid(message);});
+   retainedTexts:partial||input.ordinaryTexts===undefined?previous?.ordinaryTexts:[]},message=>{throw invalid(message);},result.references);
   if(partial){
    result.ordinaryTexts=mergeObservedTexts(service,previous.ordinaryTexts,ordinaryTexts);
    result.artworkTexts=[...previous.artworkTexts.filter(t=>!selected.has(t.componentId)),...artworkTexts];
@@ -885,9 +884,14 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
       throw invalid('发起分析后已有新观察，请重新核对当前图版。',409);
      const scope=recognitionScope(source,previous,project);
      scope.emptyDifference=!!series?.item.seriesIndex&&!result.rows.length;
-     validateChatObservations(result,scope,previous,target,input);
-     if(series)binding.seriesReview=series.review(result,scope);
+     applyAnalysisTarget(service,scope,target.analysisTarget);
+     if(series){
+      if(!result.rows.length&&!scope.emptyDifference)throw invalid('组件清单缺项。');
+      binding.seriesReview=series.review(result,scope);
+      result.references=binding.seriesReview.filter(v=>v.definition).map(v=>({...v,id:v.componentId}));
+     }
      else if(input.seriesObservations!==undefined)throw invalid('请使用原批次的冻结目标核对系列。');
+     validateChatObservations(result,scope,previous,target,input);
      const {workflow}=await componentAnalysisBinding(service.workflowRuntime,{version:target.workflowVersion,fingerprint:target.workflowFingerprint});
      await validateAnalyzedList(service,result.listPath,workflow,scope.emptyDifference);
      if(await listStatus(result.listPath,result.listSha256)!=='verified')throw invalid('五列清单在校验期间发生变化，请核对原文件。',409);
@@ -908,7 +912,8 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
      const ordinaryTexts=input.ordinaryTexts===undefined?previous.ordinaryTexts:result.ordinaryTexts;
      const artworkTexts=input.artworkTexts===undefined?previous.artworkTexts:result.artworkTexts;
      const receipt={...request,projectId,pageId,sourceVersionId,revisionId:previous.id,listSha256:previous.listSha256,filePath:result.listPath};
-     if((!chat||previous.chatRequestId===target.requestId&&isDeepStrictEqual(previous.seriesReview,binding.seriesReview))&&isDeepStrictEqual(previous.observations,observations)&&isDeepStrictEqual(previous.ordinaryTexts,ordinaryTexts)&&
+     const samePlan=!binding.componentPlan||isDeepStrictEqual(previous.componentPlan,{...binding.componentPlan,version:previous.observationVersion??0});
+     if(samePlan&&(!chat||previous.chatRequestId===target.requestId&&isDeepStrictEqual(previous.seriesReview,binding.seriesReview))&&isDeepStrictEqual(previous.observations,observations)&&isDeepStrictEqual(previous.ordinaryTexts,ordinaryTexts)&&
       isDeepStrictEqual(previous.artworkTexts,artworkTexts))return receipt;
      if(target.baseObservationVersion!==undefined&&target.baseObservationVersion!==(previous.observationVersion??0))
       throw invalid('发起分析后已有新观察，请重新核对当前图版。',409);

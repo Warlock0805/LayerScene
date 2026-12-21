@@ -135,7 +135,7 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,barRev
   (t.purpose===undefined||text(t.purpose,250))&&(t.evidence===undefined||text(t.evidence)));
  const rows=value?.components;
  if(!Array.isArray(rows)||!emptyDifference&&!rows.length||rows.length>200)return invalid('组件清单缺项或超过 200 项');
- const members=changes?[...rows,...references]:rows;
+ const members=references?.length?[...rows,...references]:rows;
  const missing=changes?.find(row=>!rows.some(item=>item?.id===row.id));
  if(missing)return invalid(missing.id+' 缺少指定组件');
  if(!Array.isArray(value.ordinaryTexts)||value.ordinaryTexts.length>200||changes&&value.ordinaryTexts.length)return invalid('普通文字的位置、样式、归属或分析范围无效');

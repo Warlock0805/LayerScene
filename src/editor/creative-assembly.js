@@ -41,9 +41,9 @@ export function assemblyPreview(project,scope,source,bad){
     const donor=scope.pages.find(p=>p.pageId===ref.pageId);
     return !donor?.list||donor.issue||donor.style?.digest!==row.style?.digest||
      donor.list.id!==ref.revisionId||donor.list.sha256!==ref.sha256||donor.list.observationVersion!==ref.observationVersion||
-     donor.source.versionId!==ref.sourceVersionId||donor.list.pending.includes(ref.sourceId)&&!rows.some(p=>p.pageId===ref.pageId);
+     donor.source.versionId!==ref.sourceVersionId||ref.sourceSha256&&ref.sourceSha256!==donor.source.sha256||donor.list.pending.includes(ref.sourceId)&&!rows.some(p=>p.pageId===ref.pageId);
    });
-   if(missing){
+   if(missing&&!row.list.newCount){
     skips.push({name:row.name,reason:'共用组件来源未就绪'});
     rows.splice(rows.indexOf(row),1);changed=true;
    }

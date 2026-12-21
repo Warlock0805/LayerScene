@@ -2940,3 +2940,28 @@ test('首框置灰且重复框有正常依据时只冻结正常参考，原位�
  assert.deepEqual(after.observations[0].referenceBBox,panel.referenceBBox);
  assert.equal(after.observations[0].instanceDetails[0].interactable,false);
 });
+
+test('跨图版沿用分层时绑定旧版彩色组件并按目标观察呈现文字和底板状态',async t=>{
+ const f=await fixture(t),{projectId,pageId}=f,inherit='/api/canvas/component-inheritance';
+ const scope={projectId,pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId,sourceSha256:sha(f.sourceBytes),listSha256:sha(list)};
+ await legacyReceipt(f,scope,{C01:solidPng(30,22,88)},true);
+ const {restoration:{versionId}}=await planFor(f,scope);
+ const {nodeId}=await f.ok(restorationApi+'generate-node',{...scope,nodeId:f.source.id,imageVersionId:f.source.id,
+  revision:(await f.ok(f.projectPath)).revision,versionId});
+ const before=await f.ok(f.route+'/nodes/'+nodeId+'/versions/'+versionId+'/layers');
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'置灰.png',role:'structure',canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const input={projectId,pageId,sourceVersionId:referenceId,fromId:f.source.id,fromRevision:f.revisionId,layoutId:versionId};
+ const plan=await f.ok(inherit+'/preview',input);
+ const {revisionId}=await f.ok(inherit+'/apply',{...input,digest:plan.digest,decisions:[{uid:plan.items[0].uid,action:'reuse'}]});
+ const target={projectId,pageId,sourceVersionId:referenceId,componentRevision:revisionId};
+ const current=await f.ok(observation+'/prepare',target);
+ await f.ok(observation+'/save-position',{...target,sourceSha256:current.source.sha256,listSha256:current.list.listSha256,observationVersion:0,
+  presentationChanges:[{componentId:'C01',instance:0,presentation:{grayscale:1},interactable:true},{textIndex:0,presentation:{grayscale:0}}]});
+ const {restoration}=await planFor(f,target);
+ const {layout:{layers:[image,text]}}=await f.ok(restorationApi+'preview',{...target,versionId:restoration.versionId});
+ assert.equal(image.versionId,before.layout.layers[0].versionId);
+ assert.equal(image.interactable,true);
+ assert.equal(image.presentation.grayscale,1);
+ assert.equal(text.presentation.grayscale,0);
+ assert.equal(image.canvasPlacement.sourceVersionId,referenceId);
+});

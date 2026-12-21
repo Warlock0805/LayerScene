@@ -46,8 +46,17 @@ export function revisionRangeFor(pageId,mode,links,anchors={}){
  return ids;
 }
 
+// 系列差异清单的原始行和文件摘要保持不变，仅在核对实例和装配时展开共用项。
+export function assemblyList(list){
+ const shared=list?.seriesReview?.filter(v=>v.kind==='shared'&&v.definition&&v.source?.sourceSha256);
+ if(!shared?.length)return list;
+ return {...list,rows:[...list.rows,...shared.map(v=>v.definition)],observations:[...list.observations,...shared],
+  seriesLinks:shared.map(({source,componentId})=>({...source,observationRequestId:source.requestId,sourceId:source.componentId,componentId,sha256:source.listSha256}))};
+}
+
 // 只使用逐框声明和明确绑定。固有银灰材质、命名和交互均不能代替置灰依据。
 export function productionMembers(list){
+ if(!list.seriesLinks)list=assemblyList(list);
  const version=list.observationVersion??0,plan=list.componentPlan;
  const links=plan?.version===version&&plan.listSha256===list.listSha256?plan.links:[];
  return list.rows.map(row=>{
@@ -56,7 +65,7 @@ export function productionMembers(list){
   const instances=1+(observed?.repeatBoxes?.length??0);
   const gray=details.filter(d=>d.presentation?.grayscale>0).length;
   const inherited=list.inheritance?.items.find(i=>i.key===row.englishName);
-  const reuse=links.some(l=>l.componentId===id)||list.sharedAssets?.some(a=>
+  const reuse=list.seriesLinks?.some(l=>l.componentId===id)||links.some(l=>l.componentId===id)||list.sharedAssets?.some(a=>
    a.targetRevision===list.id&&a.observationVersion===version&&a.componentId===id)||
    (['reuse','layout'].includes(inherited?.action)&&!!inherited.asset);
   const reason=reuse?'已关联共用组件，请同步原件。外观有变化时请先修订对应组件。':

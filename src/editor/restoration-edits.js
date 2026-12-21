@@ -54,13 +54,13 @@ function applyFields(next,before,edited,fields){
  }
 }
 
-function applyChanges(next,before,edited){
+function applyChanges(next,before,edited,retainVersion){
  applyFields(next,before,edited,layoutFields);
  if(next.type==='text'){
   applyFields(next,before,edited,['content','role']);
   applyFields(next.style,before.style,edited.style,new Set([...Object.keys(before.style),...Object.keys(edited.style)]));
   if(before.style.color!==edited.style.color&&!edited.style.gradient)delete next.style.gradient;
- }else if(before.versionId!==edited.versionId||before.componentId!==edited.componentId){
+ }else if(retainVersion){
   next.versionId=edited.versionId;
   next.componentId=edited.componentId;
  }
@@ -84,7 +84,7 @@ function restoreOrder(fresh,edited,prior,byId){
 }
 
 // 保留用户改动过的字段，其他字段继续采用当前的观察、素材和装配算法。
-export async function preserveRestorationEdits(result,baseline,saved,readAsset,error=message=>new Error(message)){
+export async function preserveRestorationEdits(result,baseline,saved,readAsset,error=message=>new Error(message),useIncoming){
  const {layout}=result;
  const original=layersOnCanvas(layout,baseline,baseline.layers);
  const edited=layersOnCanvas(layout,saved.layout,saved.layout.layers);
@@ -93,13 +93,15 @@ export async function preserveRestorationEdits(result,baseline,saved,readAsset,e
  const reordered=!same(original.filter(layer=>current.has(layer.id)).map(layer=>layer.id),
   edited.filter(layer=>prior.has(layer.id)).map(layer=>layer.id));
  const matches=matchLayers(original,layout.instances,current,reordered,error);
+ const previous=new Map(saved.assets.map(asset=>[asset.versionId,asset]));
  const byId=new Map(),removed=new Set();
  for(const before of original){
   const next=matches.get(before.id);
   if(!next)continue;
   const change=current.get(before.id);
   if(!change){removed.add(next);continue;}
-  applyChanges(next,before,change);
+  const manuallyBound=previous.get(change.versionId)?.protected||before.versionId!==change.versionId||before.componentId!==change.componentId;
+  applyChanges(next,before,change,manuallyBound&&!useIncoming?.has(before.id));
   byId.set(before.id,next);
  }
  const added=edited.filter(layer=>!prior.has(layer.id));
@@ -112,7 +114,6 @@ export async function preserveRestorationEdits(result,baseline,saved,readAsset,e
  if(layout.instances.length>2000||layout.groups?.length>1000)throw error('保留手动调整后超出 2000 层或 1000 个分组，请精简后再还原。');
  validateLayerOrganization(layout,function(message){return error(message);});
  const assets=new Map(result.assets.map(asset=>[asset.versionId,asset]));
- const previous=new Map(saved.assets.map(asset=>[asset.versionId,asset]));
  const used=new Map();
  for(const layer of layout.instances){
   if(layer.type!=='image')continue;
@@ -122,5 +123,6 @@ export async function preserveRestorationEdits(result,baseline,saved,readAsset,e
   used.set(layer.versionId,asset.bytes?asset:{...asset,bytes:await readAsset(asset.sha256)});
  }
  result.assets=[...used.values()];
+ if(result.assets.some(a=>a.protected))result.revisionHistory=(saved.revisionHistory??[]).filter(a=>!used.has(a.versionId));
  return result;
 }

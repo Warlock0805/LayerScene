@@ -87,16 +87,18 @@ export async function readLayeredImageVersionEvidence(service,projectId,evidence
  return bytes;
 }
 
-export async function writeLayeredImageVersionSnapshot(service,ref,{layout,assets,restoration,evidence=[],automaticLayout}){
+export async function writeLayeredImageVersionSnapshot(service,ref,{layout,assets,restoration,evidence=[],automaticLayout,revisionHistory}){
  if(!ownedRef(ref))throw service.editError('请选择此界面的有效图版。',400);
- const frozen=await Promise.all(assets.map(({bytes,versionId,componentId,sha256})=>
-  storeLayeredAsset(service,ref.projectId,bytes,versionId,componentId,sha256)));
+ const frozen=await Promise.all(assets.map(async ({bytes,versionId,componentId,sha256,...metadata})=>{
+  const stored=await storeLayeredAsset(service,ref.projectId,bytes,versionId,componentId,sha256);
+  return metadata.protected?{...metadata,...stored}:stored;
+ }));
  await Promise.all(evidence.map(async ({bytes,...item})=>{
   const file=evidenceFile(service,item);
   if(digest(bytes)!==item.sha256)throw service.editError('图版还原依据的摘要已变化。',409);
   await storeLayeredFile(service,evidenceRoot(service,ref.projectId),file,bytes);
  }));
- const snapshot={layout,assets:frozen,...(restoration?{restoration}:{}),...(automaticLayout?{automaticLayout}:{})};
+ const snapshot={layout,assets:frozen,...(revisionHistory?{revisionHistory}:{}),...(restoration?{restoration}:{}),...(automaticLayout?{automaticLayout}:{})};
  await storeLayeredFile(service,versionRoot(service,ref),'layout.json',Buffer.from(JSON.stringify(snapshot)));
  return snapshot;
 }
@@ -291,7 +293,18 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
 
  async function snapshotFor(project,page,ref,node,attachmentArchive){
   const saved=await readSnapshot(ref);
-  if(saved)return saved;
+  if(saved){
+   // 恢复副本使用自己的标准范围。原归档及已签名快照按历史字节保留。
+   if(project.portableRecovery){
+    const {assets,revisionHistory=[]}=saved.snapshot;
+    for(const item of [...assets,...revisionHistory]){
+     if(!item.preferredVersion||item.preferredVersion.projectId===project.id)continue;
+     const known=project.versions.find(v=>v.id===item.versionId&&v.componentId===item.componentId&&v.sha256===item.sha256);
+     if(known?.preferredVersion?.projectId===project.id)item.preferredVersion=known.preferredVersion;
+    }
+   }
+   return saved;
+  }
   if(node?.legacyLayoutKey){
    const legacy=await readLegacyLayout(project,page,node.legacyLayoutKey);
    return {snapshot:await writeLayeredImageVersionSnapshot(service,ref,legacy)};
@@ -485,7 +498,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
      nextAssets.push(item.asset);
     }
    }
-   const components=new Set(nextAssets.map(asset=>asset.componentId));
+   const components=new Set(nextAssets.map(asset=>asset.componentId)),standards=[];
    for(const upload of input.images??[]){
     const componentId=upload?.componentId??upload?.id;
     if(!validId(upload?.id)||componentId!==upload.id&&!components.has(componentId))
@@ -510,10 +523,18 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
      if(targets?.length!==1||targets[0].id!==layer.id||layer.componentId!==componentId||result.preview.same)
       throw error('请核对当前实例和修订内容。');
      const saved=await storeAsset(project.id,result.bytes,upload.id,componentId);
-     const metadata=revisionMetadata(layer,parent,result,{...ref,operationId:input.operationId,mode:upload.revision.mode});
+     const metadata=revisionMetadata(layer,parent,result,{...ref,operationId:input.operationId,mode:upload.revision.mode,
+      preferred:upload.revision.preferred},project);
      // 工程落盘前中断时，本次操作的不可变分层稿可能已写好。沿用首次时间，整份快照仍需逐字节核对。
      const staged=(await readSnapshot(nextRef))?.snapshot.assets.find(item=>item.versionId===upload.id);
      if(staged?.artRevision?.candidateId===input.operationId)metadata.artRevision.importedAt=staged.artRevision.importedAt;
+     if(metadata.preferredVersion){
+      if(project.versions.some(v=>v.id===upload.id))throw error('手修标准与已有工程版本冲突，请重新导入。');
+      await storeVerifiedProjectFile(service,join(await realpath(service.directory(project.id)),'assets'),upload.id+'.png',result.bytes);
+      const {versionId,...asset}=saved;
+      standards.push({name:layer.name,version:{id:versionId,...asset,...metadata,
+       originalFile:'assets/'+versionId+'.png',createdAt:metadata.artRevision.importedAt}});
+     }
      nextAssets.push({...saved,...metadata});
     }else{
      nextAssets.push(await storeAsset(project.id,Buffer.from(png,'base64'),upload.id,componentId));
@@ -576,7 +597,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const nodes=[...(stored.nodes??[])];
    const index=nodes.findIndex(item=>item.id===nodeId);
    if(index<0)nodes.push(node);else nodes[index]=node;
-   const p=await service.save(project.id,{imageVersionCanvas:{pageId:page.id,graph:{...stored,nodes,
+   const p=await service.save(project.id,{imageVersionCanvas:{pageId:page.id,standards,graph:{...stored,nodes,
     currentOriginalId:canvas.currentOriginalId,adoptedNodeId:canvas.adoptedNodeId,adoptedVersionId}}},revision);
    const directory=versionRoot(service,ref);
    if(!branch&&!keepLayout&&!adoption&&source.layeredSnapshot&&!linked(stored,ref)&&!linked(canvas,ref)&&!await present(join(directory,'preview.png'))){

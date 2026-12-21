@@ -1176,6 +1176,8 @@ test('工程和节点分层从高清原件导回手修，预览差异、纠错�
   }
   await w.click('#'+prefix+'revision');
   await w.wait(el('revision-dialog')+'?.open');
+  assert.equal(await w.evaluate(el('revision-preferred')+'?.checked'),false);
+  if(node)await w.click('#revision-preferred');
   if(!node)assert.match(await w.evaluate(el('revision-layer-source')+'.textContent'),/与最近导出的原件一致/);
   await choose(original.subarray(0,31));
   await w.wait(el('revision-status')+'.textContent.includes("重新选择")&&'+el('revision-apply')+'.disabled');
@@ -1196,6 +1198,9 @@ test('工程和节点分层从高清原件导回手修，预览差异、纠错�
    await w.click('#node-layer-save');
    await w.wait(el('node-layer-status')+'.textContent.includes("已保存")');
    const after=(await readNode()).layers[0];
+   const standard=(await request(base)).versions.find(v=>v.id===after.versionId);
+   assert.equal(standard.preferredVersion.componentId,after.componentId);
+   assert.equal(standard.preferredVersion.projectId,(await request(base)).id);
    assert.deepEqual([after.width,after.height],[320,160]);
    for(const action of ['undo','redo']){
     await w.click('#node-layer-'+action);
@@ -1214,6 +1219,7 @@ test('工程和节点分层从高清原件导回手修，预览差异、纠错�
    const project=await reopen(),next=project.pages[0].instances.at(-1);
    assert.deepEqual([next.width,next.height],[4,2]);
    assert.equal(project.versions.at(-1).parentVersionId,layer.versionId);
+   assert.equal(project.versions.at(-1).preferredVersion,undefined);
    await w.click('#canvas-edit-return');
    await w.click('#image-version-node-'+source.id);
   }

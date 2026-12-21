@@ -8,6 +8,7 @@ import {createHash} from 'node:crypto';
 import {compareArtPng,readExternalArtPng} from './batch-workbench-art-revisions.js';
 import {pngCoverage} from './png.js';
 import {layerIsLocked} from '../../public/editor/layer-organization.js';
+import {revisionScope} from './preferred-version.js';
 
 export async function inspectRevision(service,layer,parent,readOriginal,input){
  const {parentVersionId,parentSha256,fileName,png}=input;
@@ -29,11 +30,13 @@ export async function inspectRevision(service,layer,parent,readOriginal,input){
  return {bytes,source,preview:{same:parentSha256===source.sha256,before,after,frames,warnings}};
 }
 
-export function revisionMetadata(layer,parent,{source,preview},{operationId,pageId,nodeId,mode='keep'}){
+export function revisionMetadata(layer,parent,{source,preview},{operationId,pageId,nodeId,mode='keep',preferred},project){
+ const {scope,componentDefinition}=revisionScope(project,pageId,layer,parent);
  return {origin:'manual-revision',reviewStatus:'pending',protected:true,parentVersionId:layer.versionId,
+  styleVersionId:scope.styleVersionId,...(preferred===true?{preferredVersion:scope}:{}),
   artRevision:{candidateId:operationId,importedAt:new Date().toISOString(),pageId,...(nodeId?{nodeId}:{}),
    instanceId:layer.id,replacesVersionId:layer.versionId,replacesSha256:parent.sha256,source,
-   componentDefinition:parent.artRevision?.componentDefinition??parent.canvasDelivery?.row??layer.componentDefinition??null,
+   componentDefinition,...(scope.color?{color:scope.color}:{}),
    comparison:preview.warnings,mode}};
 }
 

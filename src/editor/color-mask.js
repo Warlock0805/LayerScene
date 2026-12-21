@@ -6,6 +6,18 @@ import {pngSize} from './png.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 
+// 摘要仅覆盖配方输入，排除派生版本的本地文件名。
+export function bindColorRecipe(recipe,base,mask){
+ const bound={...recipe,baseVersionId:base.id,baseSha256:base.sha256,maskSha256:sha(mask)};
+ return {...bound,recipeDigest:sha(JSON.stringify(bound))};
+}
+
+export function colorVersion(id,base,recipe,png,styleVersionId,createdAt=new Date().toISOString()){
+ return {id,componentId:base.componentId,createdAt,mime:'image/png',origin:'recolor',
+  recipe:{...recipe,maskFile:'assets/'+id+'.mask.png'},styleVersionId,reviewStatus:'pending',parentVersionId:base.id,
+  width:base.width,height:base.height,sha256:sha(png),originalFile:'assets/'+id+'.png'};
+}
+
 export async function checkedColorMask(service,id,version){
  const {recipe}=version;
  const {maskFile,recipeDigest,...parameters}=recipe??{};

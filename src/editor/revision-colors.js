@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {samplePng} from './png.js';
 import {stableId} from './batch-workbench-layout.js';
-import {checkedColorMask} from './color-mask.js';
+import {checkedColorMask,bindColorRecipe,colorVersion} from './color-mask.js';
 import {recolorPng} from './recolor.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -53,12 +53,7 @@ export function stageColorUpdates(project,rows,base,result){
   if(!row.color||updates.has(row.to))continue;
   const original=project.versions.find(v=>v.id===row.from);
   const {png,mask,recipe}=recolorPng(result.bytes,original.recipe);
-  Object.assign(recipe,{baseVersionId:base.id,baseSha256:base.sha256,maskSha256:sha(mask)});
-  recipe.recipeDigest=sha(JSON.stringify(recipe));
-  recipe.maskFile='assets/'+row.to+'.mask.png';
-  const variant={id:row.to,componentId:base.componentId,createdAt:base.createdAt,mime:'image/png',
-   origin:'recolor',recipe,styleVersionId:original.styleVersionId,reviewStatus:'pending',parentVersionId:base.id,
-   width:base.width,height:base.height,sha256:sha(png),originalFile:'assets/'+row.to+'.png'};
+  const variant=colorVersion(row.to,base,bindColorRecipe(recipe,base,mask),png,original.styleVersionId,base.createdAt);
   const trackIds=Object.keys(project.colorVariantTracks??{}).filter(id=>project.colorVariantTracks[id].currentVersionId===row.from);
   const colors=(trackIds.length?trackIds:[row.from]).map(trackId=>({trackId,from:row.from,to:row.to}));
   updates.set(row.to,{variant,png,mask,colors});

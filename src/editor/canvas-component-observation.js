@@ -925,6 +925,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
       throw invalid('发起分析后已有新观察，请重新核对当前图版。',409);
      const annotations=(previous.annotations??[]).filter(item=>!observations.some(value=>value.componentId===item.componentId));
      const next={...previous,...binding,observations,ordinaryTexts,artworkTexts,annotations,observationVersion:(previous.observationVersion??0)+1};
+     delete next.localPalette;
      await service.save(projectId,{canvasComponentLists:project.canvasComponentLists.map(item=>item.id===previous.id?next:item)});
      return receipt;
     }

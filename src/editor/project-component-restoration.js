@@ -246,6 +246,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const {width,height}=choices.parked.manual??page,design={width,height};
   const template=mode==='rebuild'?null:list.inheritance?.layout;
   const {runs}=await production.state(target),missing=[],selected=[];
+  const sourceReviews=new Map();
   for(const [index,row] of list.rows.entries()){
    const member=members[index],local=member.status==='adopted'?member.adopted:null;
    const direct=runs.flatMap(run=>run.authorityError?[]:run.members.filter(value=>value.componentId===row.id&&value.status==='qualified')
@@ -286,7 +287,19 @@ export function createProjectComponentRestoration(service,observations,reuse,com
        list.localPalette.sourceSha256!==source.sha256||list.localPalette.styleVersionId!==componentStyleId(project,page.id)){
      missing.push({componentId:row.id,name:row.name,reason:existing.reason??'请核对已选母版、配色与风格。'});continue;
     }
-    palette={...existing,artifactId:version.id,requestId:base.canvasDelivery?.requestId??base.id,adopted:true};
+    const delivery=base.canvasDelivery;
+    if(delivery&&!sourceReviews.has(base.id)){
+     const source=await production.state({projectId:project.id,pageId:delivery.pageId,
+      sourceVersionId:delivery.sourceVersionId,componentRevision:delivery.revisionId});
+     const run=source.runs.find(r=>r.requestId===delivery.requestId);
+     sourceReviews.set(base.id,run?.colorReviews?.[delivery.row.id]);
+    }
+    const review=sourceReviews.get(base.id);
+    if(review?.baseVersionId===base.id&&review.verdict==='reject'){
+     missing.push({componentId:row.id,name:row.name,reason:'来源配色组已退回，请重新审核。'});continue;
+    }
+    palette={...existing,artifactId:version.id,requestId:delivery?.requestId??base.id,
+     adopted:review?.verdict==='adopt'&&(base===version||review.versionIds.includes(version.id))};
    }
    if(!palette&&!binding&&!local&&!direct&&!carried&&variant){
     const decision=variantRun.colorReviews?.[variant.baseId];

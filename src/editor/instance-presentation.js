@@ -76,6 +76,7 @@ export function changePresentation(current,changes,invalid){
  const previous=current.observationVersion??0,observationVersion=previous+1;
  const next={...current,observations,ordinaryTexts,observationVersion};
  // 单独调整表现时仍沿用当前修订核实过的复用关系。
+ if(current.localPalette?.observationVersion===previous)next.localPalette={...current.localPalette,observationVersion};
  if(current.sharedAssets)next.sharedAssets=current.sharedAssets.map(a=>
   a.targetRevision===current.id&&a.observationVersion===previous?{...a,observationVersion}:a);
  if(current.componentPlan?.version===previous&&current.componentPlan.listSha256===current.listSha256)

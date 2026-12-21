@@ -1,3 +1,4 @@
+import {supportsProject} from './project-features.js';
 import {cp,mkdir,mkdtemp,readFile,readdir,writeFile,rename,lstat} from 'node:fs/promises';
 import {join,resolve,relative,dirname,isAbsolute,sep,basename} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -172,7 +173,7 @@ async function recoveryCopy(plan){
   if(!await info(path))continue;
   const value=JSON.parse(await readFile(path));
   const {name,schemaVersion,revision,pages,components,versions,requiredFeatures}=value;
-  ensure(value.id===id&&schemaVersion===1&&!(requiredFeatures??[]).some(f=>!['instance-grayscale-v1','recolor-v1','recolor-v2'].includes(f)),'工程备份格式不兼容。');
+  ensure(value.id===id&&supportsProject(value),'工程备份格式不兼容。');
   const project={id,name:name+' · 恢复副本',schemaVersion,revision,pages,components,versions,requiredFeatures};
   const dest=join(root,id);
   await mkdir(dest);

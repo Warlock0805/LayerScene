@@ -1,3 +1,4 @@
+import {legacyFeatures} from './project-features.js';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -57,7 +58,7 @@ export function createSwitchRequest({pluginUpdates,dataLocation,service,batchWor
     }
     locked=true;
     if(requests)fail('仍有请求正在处理，请稍后重试。');
-    unlock=await dataLocation.prepareUpdate(service,{windows:[...windows.values()],workflows:candidate.release.workflows,batchWorkbench,batchWorkbenchExecution});
+    unlock=await dataLocation.prepareUpdate(service,{windows:[...windows.values()],workflows:candidate.release.workflows,projectFeatures:candidate.release.projectFeatures??legacyFeatures,batchWorkbench,batchWorkbenchExecution});
     helper=await prepareHandoff(candidate);
     if(changed||res.destroyed)fail('窗口已变化，请重新确认。');
     res.once('close',()=>{if(!committed)release();});

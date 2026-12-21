@@ -25,3 +25,5 @@
 - 验证手修标准、已采用版、普通合格版与并列顺序，排除异工程、异风格、异用途、单色标准、灰图和待核实候选。相同输入在同批及重开后复用，备份恢复保留原件、蒙版、母版摘要和配方。结构、材质、遮挡、分区、极端明度和损坏配方分别提示，其他配色继续。
 - `npm_lifecycle_event=test:browser` 下运行 `node --test test/editor/color-variants.test.js test/editor/assets-management.test.js`，18 项通过。短临时路径下运行 `node --test --test-name-pattern "单次背景合格后达到预算上限|合格组件按有效像素裁边|明确生成分层还原后得到" test/editor/canvas-component-production.test.js test/editor/component-generation.test.js test/editor/image-version-restoration.test.js`，3 项通过。
 - 分组依据为同一组件定义及仅配色变化声明。当前以 sRGB 目标和原尺寸蒙版派生，16 位通道或附加 ICC、cICP 色域配置提示核对。手修标准的设置操作由工单 13 接续，跨入口制作范围由工单 15 接续。
+
+术语表补充母版、颜色变体与后续制作标准的定义及应用范围。

@@ -20,3 +20,5 @@
 - 2026-12-21 工程分层和节点分层均可从图片属性打开「导入修订版」。同一会话保留高清取图来源，按版本和 SHA-256 核对。手修记录保留前驱、原件摘要、比较结果及待审核状态。工程分层提交后落盘，节点沿用保存和另存分支。
 - 无头 Edge 在独立测试工程运行 `test/editor/export-browser.test.js` 中的「高清原件导回」「真实浏览器下载单个」「沿用旧服务静态路径」三例通过。核对了原始下载字节、锁定状态、错误重选、同图复用、橙色差异像素、等比适配、普通换图、撤销重做、上版恢复。
 - `node --test test/editor/manual-revision.test.js test/editor/image-version-layered.test.js test/editor/portable-project.test.js` 通过 52 项。另以 `LAYERSCENE_IMAGE_VERSION_PERF=history` 和 `--expose-gc` 补测历史内存释放通过。工程与节点模拟落盘中断后复测通过，重试保留原件和其他引用，备份导入独立目录后可读回原 PNG 并切换。
+
+审查回归 `manual-revision`、`revision-sync`、`plugin-switch` 共 28 通过、1 个外部 ZIP 用例待随包验证。首次手修备份恢复旧实例，无未知能力补写。工程、切换与恢复共用支持项，发行清单记录项目能力。

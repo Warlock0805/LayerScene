@@ -1,3 +1,4 @@
+import {supportsProject} from './project-features.js';
 import * as filesystem from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {launchModule,installationRoot as location,releaseVersion} from './installation.js';
@@ -130,7 +131,7 @@ async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[])
 
 function checkUpdateRecord(p,workflows,batch=false){
  if(!batch){
-  if(p.requiredFeatures?.some(feature=>!['instance-grayscale-v1','recolor-v1','recolor-v2'].includes(feature)))fail('工程包含较新格式，请保留原件。');
+  if(!supportsProject(p))fail('工程包含较新格式，请保留原件。');
   if(pendingResourceWork(p,undefined,{includePendingReturns:true}).length||
     p.visualDrafts?.imageVersionEdits?.some(item=>['queued','running','unknown','submitting'].includes(item.status))||
     p.visualDrafts?.canvasRestyleRequests?.some(item=>item.status==='submitted'))fail('工程有在途任务或未知回执，请核对原请求。');
@@ -269,7 +270,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    await noLinks(fs,destination);if(!artifact.sha256||hash(await fs.readFile(destination))!==artifact.sha256)fail('当前工程素材摘要不符，请恢复原图。');
    return {...result,path:destination};
   },
-  async prepareUpdate(service,{workflows,windows=[],batchWorkbench,batchWorkbenchExecution}){
+  async prepareUpdate(service,{workflows,projectFeatures,windows=[],batchWorkbench,batchWorkbenchExecution}){
    if(status!=='ready'||pendingDirectory||selecting||migrating||activeWrites||service.saving.size||service.candidateLocks.size)
     fail('数据位置或工程写入尚未完成，请稍后重试。');
    selecting=updating=true;
@@ -280,7 +281,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
     for(const [id,p] of service.projects){
      const saved=projects.find(item=>item.id===id),file=join(root,id,'project.json');
      await noLinks(fs,file);
-     if(saved?.requiredFeatures?.some(f=>!['instance-grayscale-v1','recolor-v1','recolor-v2'].includes(f)))fail('工程含较新格式，请保留原件。');
+     if(saved&&!supportsProject(saved,projectFeatures))fail('工程含较新格式，请保留原件。');
      if(!saved||hash(await fs.readFile(file))!==service.savedDigests.get(id)||saved.revision>p.revision||
       windows.some(w=>w.projectId===id&&w.revision!==p.revision)){
       problems.push(p.name+' 保存冲突，请核对磁盘和所有窗口');continue;
@@ -290,6 +291,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
     if(windows.some(w=>w.blocked||w.projectId&&!service.projects.has(w.projectId)))problems.push('有未应用的草稿或未确认的窗口，请先处理');
     if(problems.length)fail(problems.join('。'));
     for(const saved of (await inspectDirectory(fs,root)).projects){
+     if(!supportsProject(saved,projectFeatures))fail('候选包不支持工程所需能力，请保留原件。');
      checkUpdateRecord(saved,workflows);
      const {pendingCanvasRestyle}=await import('./canvas-restyle.js');
      for(const page of saved.pages)if(await pendingCanvasRestyle(service,saved,page.id))fail('换风格任务待核对，请先检查原请求。');

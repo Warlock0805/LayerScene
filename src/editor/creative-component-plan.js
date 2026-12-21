@@ -30,12 +30,19 @@ export function componentScope(items,pages,reviewed,bad,stage){
  }
  const seen=new Set(),active=new Set(),ordered=[];
  function visit(i){
-  if(active.has(i))bad('组件继承关系成环，请先核对父清单。');
+  if(active.has(i)){
+   const path=[...active];
+   for(const member of path.slice(path.indexOf(i)))member.componentIssue='组件继承关系成环，请修正来源后重新核对清单。';
+   return;
+  }
   if(seen.has(i))return;
   active.add(i);
   for(const id of [...i.waitFor,i.componentBase?.pageId]){
    const parent=items.find(p=>p.pageId===id);
-   if(parent)visit(parent);
+   if(parent){
+    visit(parent);
+    if(parent.componentIssue)i.componentIssue??='来源页待核对，'+parent.componentIssue;
+   }
   }
   active.delete(i);seen.add(i);ordered.push(i);
  }
@@ -83,7 +90,7 @@ export async function incrementalPlan({record,item,step,prepared,components,proj
  }
  const hash=digest([s.batchId,item.pageId,prepared.source.sha256,s.workflows.incremental.sha256,base,sources,corrections]);
  return {sources,catalog,corrections,output:{base,parent,digest:hash,skill:s.workflows.incremental,
-  project:catalog.filter(x=>x!==parent).map(({pageId,name,revisionId,rows})=>({pageId,name,revisionId,rows}))}};
+  project:catalog.filter(x=>x!==parent).map(({observations,...source})=>source)}};
 }
 
 const evidence=s=>typeof s==='string'&&s.trim().length>0&&s.length<=500;
@@ -112,7 +119,7 @@ export function incrementalReceipt(plan,input,bad){
   expanded.push({componentId,referenceBBox,z,repeatBoxes,instanceDetails,evidence:proof,includes:o.includes,excludes:o.excludes,
    status:'observed',observationMethod:'actual-image-review'});
   links.push({pageId:d.pageId,sourceId:d.sourceId,componentId,revisionId:source.revisionId,sha256:source.sha256,
-   observationVersion:source.observationVersion,sourceVersionId:source.sourceVersionId});
+   observationVersion:source.observationVersion,sourceVersionId:source.sourceVersionId,sourceSha256:source.sourceSha256});
  }
  if(output.parent?.rows.some(r=>!used.has(output.parent.pageId+':'+r.id)))bad('同族父清单有未核对的组件。');
  return {observation:{...input,observations:expanded},bind(result){

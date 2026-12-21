@@ -518,3 +518,77 @@ test('批量观察纯灰行保留疑问与原框，整图无可派发时不创�
  assert.deepEqual(ready.runs,[]);
  assert.deepEqual(ready.list.approvals,[]);
 });
+
+test('系列纯置灰页用零行清单还原原版，重开保留本页文字、层序和可点击状态',async t=>{
+ const f=await fixture(t,{series:true}),{projectId}=f.base;
+ const [base,child,next,other]=(await f.plugin('prepare')).workItems;
+ const source=await publishPage(f,base,list,[normal]);
+ assert.equal((await f.plugin('state')).workItems[0].reason,null);
+ const gray={...shared,state:'程序置灰',z:2,evidence:'蓝色同款底板仅程序置灰，轮廓材质及边框一致',
+  instanceDetails:[{placementId:'left',presentation:{grayscale:1},interactable:false,z:3},
+   {placementId:'right',presentation:{grayscale:1},interactable:true,z:1}]};
+ const listPath=join(f.directory,'activity2(组件列表).md');
+ await writeFile(listPath,emptyList);
+ const receipt={target:child.analysisTarget,listPath,listSha256:sha(emptyList),observations:[],seriesObservations:[gray],
+  ordinaryTexts:[{content:'已领取',classification:'fixed',purpose:'提示',referenceBBox:[5,29,35,41],evidence:'底板下方',z:2}]};
+ const copied=await f.plugin('publish',receipt);
+ assert.equal((await f.plugin('publish',receipt)).revisionId,copied.revisionId);
+ await publishPage(f,next,variant,[selected]);
+ await publishPage(f,other,list);
+ const {workItems,seriesValidated}=await f.plugin('state');
+ assert.equal(seriesValidated,true);
+ assert.equal(workItems[1].list.rows.length,0);
+ assert.equal(workItems[1].productionTarget,null);
+ assert.equal(workItems[1].list.seriesReview[0].source.sourceSha256,base.source.sha256);
+ const target=(item,r)=>({projectId,pageId:item.pageId,sourceVersionId:item.source.id,componentRevision:r.revisionId});
+ const origin=target(base,source),dest=target(child,copied);
+ const api='/api/canvas/component-restoration',state=async scope=>(await f.ok(api+'/state?'+new URLSearchParams(scope))).restoration;
+ assert.equal((await state(dest)).status,'missing');
+ const {qualifyRestorationComponent}=await import('../../test-support/image-version-restoration-fixture.js');
+ await qualifyRestorationComponent({ok:f.ok,...origin,directory:f.root});
+ const save=async scope=>{
+  const {versionId,issues}=await state(scope);
+  assert.ok(versionId,JSON.stringify(issues));
+  const {revision}=await f.ok('/api/projects/'+projectId);
+  const {nodeId}=await f.ok(api+'/generate-node',{...scope,nodeId:scope.sourceVersionId,imageVersionId:scope.sourceVersionId,versionId,revision});
+  return '/api/projects/'+projectId+'/pages/'+scope.pageId+'/image-version-canvas/nodes/'+nodeId+'/versions/'+versionId+'/layers';
+ };
+ const first=await save(origin),second=await save(dest);
+ await f.restart();
+ const before=await f.ok(first),after=await f.ok(second);
+ const [right,text,left]=after.layout.layers;
+ assert.deepEqual([right.placementId,text.content,left.placementId],['right','已领取','left']);
+ assert.deepEqual([right.interactable,left.interactable],[true,false]);
+ assert.deepEqual([right.presentation.grayscale,left.presentation.grayscale],[1,1]);
+ assert.deepEqual([left.canvasPlacement.referenceBBox,right.canvasPlacement.referenceBBox],[gray.referenceBBox,...gray.repeatBoxes]);
+ assert.equal(left.versionId,before.layout.layers[0].versionId);
+ assert.equal(right.versionId,left.versionId);
+ assert.equal(after.assets[0].sha256,before.assets[0].sha256);
+ assert.equal(after.restoration.list.sha256,sha(emptyList));
+ assert.equal(after.restoration.generated.assets[0].source.revisionId,source.revisionId);
+ assert.deepEqual((await f.plugin('state')).workItems[1].runs,[]);
+});
+
+test('系列独立锁标能归属共用底板，来源观察变化只暂停共用件',async t=>{
+ const f=await fixture(t,{series:true}),{projectId}=f.base;
+ const [base,child]=(await f.plugin('prepare')).workItems;
+ const {revisionId}=await publishPage(f,base,list,[normal]);
+ const plate={...shared,state:'置灰',instanceDetails:[{z:1,presentation:{grayscale:1}},{z:1}]};
+ const lock=list.replace('小底板','锁标').replace('连续边框','独立金锁').replace('panel','lock');
+ const icon={...normal,englishName:'lock',subject:'金锁',color:'金色'};
+ const link={...observed,referenceBBox:[9,7,19,17],z:4,includes:'金锁',excludes:'底板',instanceDetails:[{owner:'panel',ownerInstance:0,z:4}]};
+ await assert.rejects(publishPage(f,child,lock,[plate,icon],[{...link,instanceDetails:[{owner:'panel',ownerInstance:2}]}]),/归属/);
+ const result=await publishPage(f,child,lock,[plate,icon],[link]);
+ const current=(await f.plugin('state')).workItems[1].list;
+ assert.equal(current.observations[0].instanceDetails[0].owner,'panel');
+ assert.deepEqual(current.rows.map(r=>r.englishName),['lock']);
+ await f.ok('/api/canvas/component-observation/save-position',{projectId,pageId:base.pageId,sourceVersionId:base.source.id,
+  sourceSha256:base.source.sha256,componentRevision:revisionId,listSha256:sha(list),observationVersion:0,
+  componentId:'C01',presentationChanges:[{componentId:'C01',instance:0,interactable:false}]});
+ const target={projectId,pageId:child.pageId,sourceVersionId:child.source.id,componentRevision:result.revisionId};
+ const {restoration}=await f.ok('/api/canvas/component-restoration/state?'+new URLSearchParams(target));
+ assert.match(restoration.issues.find(i=>i.componentId==='S-panel').reason,/已变化/);
+ assert.equal(restoration.total,2);
+ const {target:production}=await f.ok('/api/canvas/component-production/prepare',target);
+ assert.deepEqual(production.componentIds,['C01']);
+});

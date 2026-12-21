@@ -21,7 +21,7 @@ import {promisify} from 'node:util';
 import {join,extname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
-import {productionMembers,creativeStages,creativeSkip,creativeBudget,reviewedWhole} from '../../public/editor/creative-scope.js';
+import {assemblyList,productionMembers,creativeStages,creativeSkip,creativeBudget,reviewedWhole} from '../../public/editor/creative-scope.js';
 import {effectiveProjectStyle,isStyleBaseline} from './project-creative.js';
 import {frozenStyleArtifacts,readStyleImage} from './saved-styles.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
@@ -51,7 +51,7 @@ async function describePage(service,restoration,project,page,assembly,transferre
  const node=graph.nodes.find(n=>n.versionId===adopted&&n.kind!=='layered')??original;
  const style=effectiveProjectStyle(project,pageId);
  const lists=(project.canvasComponentLists??[]).filter(l=>l.pageId===pageId);
- const list=lists.findLast(l=>l.sourceVersionId===node?.versionId&&l.sourceSha256===node?.preview.sha256);
+ const list=assemblyList(lists.findLast(l=>l.sourceVersionId===node?.versionId&&l.sourceSha256===node?.preview.sha256));
  const records=await readCanvasProductionRecords(service,projectId,pageId);
  let issue;
  const qualified=new Set();
@@ -62,7 +62,7 @@ async function describePage(service,restoration,project,page,assembly,transferre
   inventory.available.forEach(id=>qualified.add(id));
  }catch(e){issue=e.message;}
  const pending=list?.rows.filter(r=>!qualified.has(r.id))??[];
- const links=activeComponentPlan(list)?.links??[];
+ const links=list?.seriesLinks??activeComponentPlan(list)?.links??[];
  const members=list?productionMembers(list):[];
  const fresh=pending.filter(r=>members.some(item=>item.id===r.id&&item.action==='generate'));
  const review=members.filter(item=>item.action==='review'&&!qualified.has(item.id)).map(item=>item.reason);
@@ -91,7 +91,7 @@ async function describePage(service,restoration,project,page,assembly,transferre
   list:list?{id:list.id,count:list.rows.length,version:list.version,sha256:list.listSha256,observationVersion:list.observationVersion??0,
    instances:members.reduce((sum,m)=>sum+m.instances,0),gray:members.reduce((sum,m)=>sum+m.gray,0),review,
    maximum:maximumCalls(fresh),newCount:fresh.length,pending:pending.map(r=>r.id),
-   reuseSources:links.filter(l=>!qualified.has(l.componentId)).map(({pageId,sourceId,revisionId,sha256,observationVersion,sourceVersionId})=>({pageId,sourceId,revisionId,sha256,observationVersion,sourceVersionId})),reuseCount:links.length,keys:list.rows.map(r=>r.englishName),inherited:list.inheritance?.items?.length??0}:null,
+   reuseSources:links.filter(l=>!qualified.has(l.componentId)).map(({pageId,sourceId,revisionId,sha256,observationVersion,sourceVersionId,sourceSha256})=>({pageId,sourceId,revisionId,sha256,observationVersion,sourceVersionId,sourceSha256})),reuseCount:links.length,keys:list.rows.map(r=>r.englishName),inherited:list.inheritance?.items?.length??0}:null,
   failed:!confirmed&&history.some(r=>['failed','interrupted','paused','quality_failed','save_failed'].includes(r.status))};
 }
 
@@ -232,6 +232,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
     if(step.rework||step.state==='failed'&&step.phase==='restyle'&&step.used&&step.review?.decision==='repair'){
      row.failed=true;row.styled=true;continue;
     }
+    if(step.componentIssue){row.failed=true;continue;}
     if(step.state!=='completed'){
      row.active=true;row.activeBatch=batch.batchId;
      if(batch.paused||step.state==='failed')row.failed=true;
@@ -343,6 +344,8 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
     progress[pageId]={state:'waiting',phase:assembly?'produce':stage==='full'?'restyle':stage,used:0};
    }
    const componentSources=['observe','produce','restore','full','assemble'].includes(stage)?componentScope(items,plan.pages,reviewed,bad,stage):undefined;
+   for(const {pageId,componentIssue} of items)if(componentIssue)
+    Object.assign(progress[pageId],{state:'failed',reason:componentIssue,componentIssue});
    const workflows={},profiles={},rules=rulesFor(service,{...plan.rules,...input.rules});
    if(['restyle','full'].includes(stage)){
     rules.art=currentArt(rules.art);
@@ -1024,7 +1027,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    step.confirmationId=review.confirmationId;
    advance(s,step);
   }else{
-   const spec=step.list??item.list,list=prepared.list;
+   const spec=step.list??item.list,list=assemblyList(prepared.list);
    if(s.assembly&&(prepared.listFileStatus!=='verified'||prepared.listStatus!=='current'))bad('清单原件已变化，请核对后接续。');
    if(!list||spec?.id!==list.id||spec.sha256!==list.listSha256||(list.observationVersion??0)!==spec.observationVersion)
     bad('冻结清单或观察已变化，请重新核对制作依据。');

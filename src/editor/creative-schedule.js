@@ -124,6 +124,7 @@ export function blocked(r,id){
 function dependencyStatus(r,id){
  const block=(reason,code='base')=>({reason,code});
  const item=r.scope.items.find(i=>i.pageId===id);
+ if(item?.componentIssue&&['observe','produce'].includes(r.progress[id].phase))return block(item.componentIssue);
  if(r.progress[id].phase==='observe'&&item?.componentBase?.inBatch&&!r.progress[item.componentBase.pageId]?.list)
   return block('等待父页识别 · '+item.componentBase.name);
  if(r.progress[id].phase==='produce'&&item?.waitFor?.some(key=>r.progress[key]?.state!=='completed'))

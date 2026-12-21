@@ -195,6 +195,8 @@ export function createComponentInheritance(service,observations,production,resto
      const recorded=snapshot.restoration?.generated?.assets?.find(a=>a.componentId===layer.restorationMember?.id);
      const manualAsset=layer.inheritedComponent?.asset?.kind==='manual'||!recorded||stableId(layer.componentId,snapshot.restoration.generated.revisionId,recorded.artifactId,recorded.sha256,
       ...(recorded.sha256===saved.sha256?[]:[saved.sha256]))!==saved.versionId;
+     if(!manualAsset&&data.asset?.sha256===recorded.sha256&&data.asset.artifactId===recorded.artifactId)
+      Object.assign(data.asset,{versionId:saved.versionId,componentId:saved.componentId,assetSha256:saved.sha256});
      if(manualAsset||!data.asset){
       register({kind:manualAsset?'manual':'saved',sha256:saved.sha256,imageUrl:saved.url,versionId:saved.versionId,componentId:saved.componentId},()=>layered.asset(projectId,saved.sha256));
       data.manual=true;

@@ -79,7 +79,7 @@ export function validateObservations(input,draft,source){
   seen.add(value.componentId);
   if(value.sourceReferenceId!==source?.id||value.sourceSha256!==source?.sha256)throw new ProjectError('观察来源须匹配当前整体视觉依据及摘要');
   if(!validBox(value.referenceBBox,source))throw new ProjectError('观察框须使用源图范围内的原始像素坐标');
-  const issue=instanceIssue(value,source,draft.rows,input.observations);
+  const issue=instanceIssue(value,source,draft.rows,draft.references?[...input.observations,...draft.references]:input.observations);
   if(issue)throw new ProjectError(issue);
   if(value.z!==undefined&&(!Number.isInteger(value.z)||Math.abs(value.z)>10000))throw new ProjectError(row.id+' 的层序无效');
   if(!validPlacementDetails(value,source))throw new ProjectError('共用实例或完整进度条的范围无效');

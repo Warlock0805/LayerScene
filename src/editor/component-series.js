@@ -1,3 +1,6 @@
+import {canvasWorkflowVersion} from './component-runtime.js';
+import {controlIssue} from './instance-presentation.js';
+import {stableId} from './batch-workbench-layout.js';
 import {instanceIssue} from './component-observations.js';
 import {relative} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -24,15 +27,17 @@ const detail=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=1000;
 export function reviewSeries(service,item,prior,values,result,scope){
  const fail=message=>{throw service.editError(message,409);};
  if(!Array.isArray(values)||!values.length||values.length>400)fail('请补充系列成员的外观和状态对照。');
+ const current=item.analysisTarget.workflowVersion===canvasWorkflowVersion;
  const seen=new Set(),known=new Map();
  for(const page of prior){
   for(const entry of page.list.seriesReview??[]){
    if(entry.kind==='shared')continue;
    const source={pageId:page.pageId,sourceVersionId:page.source.id,revisionId:page.list.id,listSha256:page.list.listSha256,
+    ...(current?{sourceSha256:page.source.sha256,observationVersion:page.list.observationVersion??0}:{}),
     requestId:page.list.chatRequestId,componentId:entry.componentId,name:page.name,englishName:entry.englishName};
    const original=page.list.rows.find(row=>row.id===entry.componentId&&row.englishName===entry.englishName);
    if(!original)fail(page.name+' '+entry.componentId+' 已变化，请重新核对系列。');
-   known.set(entry.englishName,{...entry,source,componentName:original.name});
+   known.set(entry.englishName,{...entry,source,componentName:original.name,original,observation:page.list.observations.find(o=>o.componentId===original.id)});
   }
  }
  const review=values.map(value=>{
@@ -42,24 +47,42 @@ export function reviewSeries(service,item,prior,values,result,scope){
   const entry=Object.fromEntries(['englishName',...dimensions].map(k=>[k,value[k]]));
   const same=other=>dimensions.every(k=>entry[k]===other[k]);
   const ref=known.get(key);
+  const gray=current&&Array.isArray(value.instanceDetails)&&value.instanceDetails.some(d=>d?.presentation?.grayscale>0);
+  const matches=old=>same(old)||gray&&dimensions.every(k=>k==='state'||entry[k]===old[k]);
   if(row){
    const similar=[...known.values()].filter(old=>old.subject===entry.subject);
-   const equal=similar.find(same);
+   const equal=similar.find(matches);
    if(ref||equal)fail(row.id+' '+key+' 与 '+(ref??equal).source.name+' 的 '+(ref??equal).englishName+' 重复，请核对共用项或状态变化。');
    const base=similar[0];
    return {...entry,componentId:row.id,kind:base?'changed':'new',...(base?{source:base.source}:{})};
   }
-  if(!ref||!same(ref))fail(key+' 没有外观和状态相同的前图成员，请将变化项独立列入本图清单。');
+  if(!ref||!matches(ref))fail(key+' 没有外观和状态相同的前图成员，请将变化项独立列入本图清单。');
   const excluded=[key,ref.componentName].some(name=>scope.target?.exclude.includes(name)||
    scope.excluded?.some(row=>row.englishName===name||row.name===name));
   if(scope.target?.layer&&scope.target.layer!==value.layer||excluded)
    fail(key+' 超出指定层或属于排除项。');
   const {referenceBBox,repeatBoxes=[],evidence,question}=value;
-  const issue=instanceIssue({componentId:key,referenceBBox,repeatBoxes},item.source);
-  if(issue)fail(issue);
+  const {layer,z,instanceDetails}=value;
+  if(z!==undefined&&(!Number.isInteger(z)||Math.abs(z)>10000))fail(key+' 层序无效。');
+  if(!current&&(instanceDetails||z!==undefined))fail(key+' 请使用支持实例状态的系列工作流。');
   if(!detail(evidence)||question!==undefined&&!detail(question))fail(key+' 缺少本图位置依据或疑问无效。');
-  return {...entry,kind:'shared',source:ref.source,referenceBBox,repeatBoxes,evidence,...(question?{question}:{})};
+  const componentId='S-'+key;
+  const extras=current?{componentId,definition:{...ref.original,id:componentId},includes:ref.observation?.includes,excludes:ref.observation?.excludes,
+   ...(layer?{layer}:{}),...(z!==undefined?{z}:{}),...(instanceDetails?{instanceDetails}:{})}:{};
+  return {...entry,kind:'shared',source:ref.source,referenceBBox,repeatBoxes,evidence,...extras,...(question?{question}:{})};
  });
+ const shared=review.filter(v=>v.kind==='shared');
+ const rows=[...result.rows,...shared.map(v=>v.definition).filter(Boolean)],observations=[...result.observations,...shared];
+ for(const v of shared){
+  const issue=instanceIssue({...v,componentId:v.componentId??v.englishName},item.source,rows,observations);
+  if(issue)fail(issue);
+  for(const [i,d] of (v.instanceDetails??[]).entries()){
+   if(d.progress)fail(v.englishName+' 请单独核对进度填充。');
+   d.placementId??=stableId(item.analysisTarget.requestId,v.componentId,i?[...v.repeatBoxes[i-1]]:v.referenceBBox);
+  }
+ }
+ const conflict=controlIssue([...observations.flatMap(o=>o.instanceDetails??[]),...result.ordinaryTexts]);
+ if(conflict)fail(conflict);
  const missing=result.rows.find(row=>!seen.has(row.englishName));
  if(missing)fail(missing.id+' 缺少系列核对。');
  return review;
@@ -77,7 +100,8 @@ export async function validateSeries(service,root,items){
    if(!source)continue;
    const original=items.find(page=>page.seriesId===item.seriesId&&page.pageId===source.pageId&&page.source.id===source.sourceVersionId);
    if(!original||original.seriesIndex>=item.seriesIndex||original.list.id!==source.revisionId||
-      original.list.listSha256!==source.listSha256||original.list.chatRequestId!==source.requestId)
+      original.list.listSha256!==source.listSha256||original.list.chatRequestId!==source.requestId||
+      source.sourceSha256&&(source.sourceSha256!==original.source.sha256||source.observationVersion!==(original.list.observationVersion??0)))
     throw service.editError(item.name+' 引用的 '+source.name+' '+source.componentId+' 已变化，请重新核对。',409);
   }
  }

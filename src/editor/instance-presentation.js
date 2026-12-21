@@ -9,7 +9,7 @@ export function instanceState(detail){
 export const presentationFeature='instance-grayscale-v1';
 const identifier=v=>typeof v==='string'&&v.trim()===v&&v.length>0&&v.length<=128&&!/[\x00-\x1f]/.test(v);
 const hasState=d=>stateFields.some(k=>d?.[k]!==undefined);
-export const hasInstanceState=list=>list.observations?.some(o=>o.instanceDetails?.some(hasState))||list.ordinaryTexts?.some(hasState);
+export const hasInstanceState=list=>list.seriesReview?.some(o=>o.instanceDetails?.some(hasState))||list.observations?.some(o=>o.instanceDetails?.some(hasState))||list.ordinaryTexts?.some(hasState);
 
 export function stateIssue(d){
  const {placementId,controlId,presentation,interactable}=d;

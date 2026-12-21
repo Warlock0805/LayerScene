@@ -287,3 +287,70 @@ test('临时文件写入时另一程序改动原工程，切换保存拒绝替�
  assert.deepEqual(await read(),external);
  assert.equal(p.name,'待确认编辑');
 });
+
+test('切换核对工程冻结批次中的设计与增量工作流版本及摘要',async t=>{
+ const {service,id,location}=await fixture(t);
+ const dir=join(service.directory(id),'.creative-batches');
+ await mkdir(dir);
+ const design={version:'project-restyle-v7',sha256:'a'.repeat(64)};
+ const incremental={version:'component-reuse-v3',sha256:'b'.repeat(64)};
+ const scope={batchId:id,projectId:id,workflows:{design,incremental}};
+ await writeFile(join(dir,id+'.json'),JSON.stringify({scope,hash:sha(JSON.stringify(scope)),paused:true}));
+ const check=(...workflows)=>location.prepareUpdate(service,{workflows});
+ const candidate=[design,incremental].map(({version,sha256})=>({version,fingerprint:sha256}));
+ await assert.rejects(check(candidate[1]),/project-restyle-v7/);
+ await assert.rejects(check(candidate[0],{...candidate[1],fingerprint:design.sha256}),/component-reuse-v3/);
+ (await check(...candidate))();
+});
+
+test('本地排队和已暂停订阅核对原工作流后允许切换，在途及待回执仍阻止',async t=>{
+ const {service,id,location}=await fixture(t);
+ const p=service.current(id);
+ const workflow={name:'change-ui-style',version:'change-ui-style-v1',fingerprint:'a'.repeat(64)};
+ const task={context:{projectId:id},id:'A',status:'queued',workflow};
+ p.projectDialogue={tasks:[task],controls:[{stage:'dialogue-analysis',requestId:'A',state:'paused'}]};
+ const check=async(workflows=[workflow])=>{
+  await service.save(id);
+  return location.prepareUpdate(service,{workflows});
+ };
+ await assert.rejects(check([]),/工作流/);
+ (await check())();
+ task.inFlight=true;
+ await assert.rejects(check(),/在途/);
+ task.inFlight=false;
+ task.pendingReturn=true;
+ await assert.rejects(check(),/回执/);
+ task.pendingReturn=false;
+ task.status='unknown';
+ await assert.rejects(check(),/回执/);
+});
+
+import {randomUUID} from 'node:crypto';
+import {createLayeredImageVersions,writeLayeredImageVersionSnapshot} from '../../src/editor/image-version-layered.js';
+import {describePageLayout} from '../../src/editor/page-export.js';
+
+test('回退副本保留斜线文字、图版布局与本机修订图片，清除外部路径',async t=>{
+ const {options,read,version}=await switchSetup(t);
+ const {id}=await read(),service=new ProjectService(options.root);
+ await service.open(id);
+ const bytes=encodeRgbaPng(1,1,Buffer.from([180,40,20,255]));
+ await service.importPng(id,{name:'手修图',bytes});
+ await service.addText(id,{content:'/100'});
+ const project=service.current(id),page=project.pages[0],instance=page.instances.find(l=>l.type==='image');
+ project.components[0].sourcePath=join(options.root,'外部.png');
+ const node={id:randomUUID(),versionId:randomUUID(),kind:'layered',name:'/帮助',layeredSnapshot:true,preview:{width:640,height:480}};
+ page.imageVersionCanvas={nodes:[node]};
+ const ref={projectId:id,pageId:page.id,nodeId:node.id,versionId:node.versionId};
+ await writeLayeredImageVersionSnapshot(service,ref,{layout:describePageLayout(project,page),assets:[{versionId:instance.versionId,componentId:instance.componentId,bytes}]});
+ await service.save(id);
+ const plan=await prepareSwitch(options);
+ const result=await activateSwitch(plan,{run:options.run,launch:async input=>{if(input.version===version)throw Error('启动超时');}});
+ const copy=new ProjectService(result.recoveryRoot),opened=await copy.open(id);
+ assert.equal(opened.pages[0].instances.find(l=>l.type==='text').content,'/100');
+ assert.equal(opened.pages[0].imageVersionCanvas.nodes[0].name,'/帮助');
+ assert.equal(opened.components[0].sourcePath,undefined);
+ const layered=createLayeredImageVersions(copy,{});
+ const {layout}=await layered.layers(ref);
+ assert.equal(layout.layers.find(l=>l.type==='image').versionId,instance.versionId);
+ assert.deepEqual(await layered.asset(id,sha(bytes)),bytes);
+});

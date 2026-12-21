@@ -181,7 +181,13 @@ async function recoveryCopy(plan){
    const dir=join(snapshot,id,folder);
    if(await info(dir))await copy(dir,join(dest,folder));
   }
-  const bytes=JSON.stringify(project,(key,v)=>typeof v==='string'&&(isAbsolute(v)||/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(v))?undefined:v);
+  const canvas=join(snapshot,id,'image-version-canvas');
+  if(await info(canvas)){
+   // 保留本地可编辑分层稿，不携带批次执行记录。
+   await cp(canvas,join(dest,'image-version-canvas'),{recursive:true,force:false,errorOnExist:true,
+    filter:async path=>(await lstat(path)).isDirectory()||/^(?:layout\.json|(?:preview|thumbnail|[a-f0-9]{64})\.png)$/.test(basename(path))});
+  }
+  const bytes=JSON.stringify(project,(key,v)=>/(?:path|file|directory|root)$/i.test(key)&&typeof v==='string'&&(isAbsolute(v)||/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(v))?undefined:v);
   await writeFile(join(dest,'project.json'),bytes,{flag:'wx'});
  }
  return root;

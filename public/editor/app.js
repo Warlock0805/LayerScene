@@ -42,7 +42,7 @@ import { initSceneAssembly } from './scene-assembly.js';
 import { initStyleVersions } from './style-versions.js';
 import { createGlobalStyleCatalog, initGlobalStyleLibrary } from './global-style-library.js';
 import { initStylePages } from './style-pages.js';
-import {openRevisionDialog,rememberLayerOriginal} from './manual-revision.js';
+import {openRevisionDialog,rememberLayerOriginal,revisionNotice} from './manual-revision.js';
 import { createLayerImagePicker, createLayerControls, targetFor, isLocked, isVisible, readLayerTextStyle, renderLayerProperties, createLayerCanvas, offerLayerMove, renderLayer, placeLayer, handleLayerShortcut } from './layer-controls.js';
 import { initCodexPanel } from './codex-panel.js';
 import { initReferencePlanning } from './reference-planning.js';
@@ -2024,7 +2024,9 @@ const layeredImageEditor=initLayeredImageEditor({api:rawApi,getProject:()=>proje
 },async onSaved(result,branch,{projectId,pageId}){
  if(project?.id!==projectId||currentPage()?.id!==pageId)return;
  // 本次写入只替换图版画布。跨过其他修订时，保留原修订供导出核对。
- if(result.revision===project.revision+1){
+ if(result.syncedProject){
+  project=result.syncedProject;markDirty(false);render();
+ }else if(result.revision===project.revision+1){
   currentPage().imageVersionCanvas=result.imageVersionCanvas;
   project.revision=result.revision;
   markDirty(false);
@@ -2444,7 +2446,7 @@ reviseLayerImage.onclick=()=>{
   inspect:input=>api(url,{...target,...input,action:'inspect-revision'}),
   apply:input=>run(async()=>{
    project=await api(url,{...target,...input,action:'apply-revision'});
-   markDirty(false);render();notice('当前实例的修订版已保存，待审核。','success');
+   markDirty(false);render();notice(revisionNotice(project,input.operationId),'success');
   },{propagate:true})});
 };
 const replaceLayerImage=$('#layer-replace-image'),replacementFile=$('#layer-replace-file');

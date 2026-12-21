@@ -1,4 +1,4 @@
-import {openRevisionDialog,rememberLayerOriginal} from './manual-revision.js';
+import {openRevisionDialog,rememberLayerOriginal,revisionNotice} from './manual-revision.js';
 import {editLayers,layerIsLocked,layerStackUnits,removeDegenerateGroups} from './layer-organization.js';
 import {createLayerImagePicker,isLocked,layerFontFields,readLayerTextStyle,createLayerControls,targetFor,renderLayerProperties,createLayerCanvas,offerLayerMove,renderLayer,placeLayer,handleLayerShortcut} from './layer-controls.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
@@ -232,8 +232,8 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   revisePicture.disabled=restorePicture.disabled=blocked||replacePicture.dataset.locked==='true';
   replacePicture.disabled=blocked||replacePicture.dataset.locked==='true';
   zoomIn.disabled=zoomOut.disabled=fitButton.disabled=blocked;
-  undo.disabled=blocked||!past.length;
-  redo.disabled=blocked||!future.length;
+  undo.disabled=blocked||!past.length&&!syncEntry('undo');
+  redo.disabled=blocked||!future.length&&!syncEntry('redo');
   // 删除或保存会禁用当前按钮，浏览器可能把焦点移回页面。
   if(root.open&&!blocked&&document.activeElement===document.body)viewport.focus({preventScroll:true});
  }
@@ -441,8 +441,39 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   future.length=0;
   editingField=null;
  }
- function restoreHistory(from,to){
-  if(busy||uploading||drag||!from.length)return;
+ function syncEntry(direction){
+  if(changed||!ref||!snapshot)return;
+  const project=getProject();
+  return project?.revisionSync?.find(entry=>entry.applied===(direction==='undo')&&entry.revision===project.revision&&
+   entry.changes.some(item=>item.pageId===ref.pageId&&item.nodeId===ref.nodeId));
+ }
+ async function loadSyncedProject(project,syncId){
+  const node=project.pages.find(item=>item.id===ref.pageId).imageVersionCanvas?.nodes.find(item=>item.id===ref.nodeId);
+  const graph=node?null:await api('/api/projects/'+ref.projectId+'/pages/'+ref.pageId+'/image-version-canvas');
+  const next=node??graph.nodes.find(item=>item.id===ref.nodeId);
+  const updated={...ref,versionId:next.versionId};
+  const value=await api(layerVersionRoute(updated)+'/layers?history=1');
+  ref=updated;
+  past.length=0;future.length=0;uploads.clear();pictures.clear();historySources.clear();
+  loadSnapshot(value);
+  select(selectedId);
+  await onSaved({syncedProject:project},false,ref);
+  status.textContent=project.revisionSync.find(entry=>entry.operationId===syncId).applied?
+   revisionNotice(project,syncId):'已撤销整次同步，原引用已恢复。';
+ }
+ async function restoreHistory(from,to){
+  if(busy||uploading||drag)return;
+  if(!from.length){
+   const action=from===past?'undo':'redo',entry=syncEntry(action);
+   if(!entry)return;
+   busy=true;changeControls();
+   try{
+    const project=await api('/api/projects/'+ref.projectId+'/'+action,{syncId:entry.operationId,expectedRevision:entry.revision});
+    await loadSyncedProject(project,entry.operationId);
+   }catch(error){status.textContent=error.message;}
+   finally{busy=false;changeControls();}
+   return;
+  }
   to.push(historyEntry());
   const entry=from.pop();
   Object.assign(snapshot.layout,JSON.parse(entry.state));
@@ -481,7 +512,15 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   openRevisionDialog({target:ref,layer,parent,onClose:scheduleAutosave,
    load:async()=>(await loadLayerImage({versionId:layer.versionId,url:pictures.get(layer.versionId)})).png,
    inspect:input=>api(layerVersionRoute(ref)+'/inspect-revision',input),
-   apply:({png,operationId:id,...revision},preview)=>{
+   apply:async({png,operationId:id,...revision},preview)=>{
+    if(revision.sync){
+     busy=true;changeControls();
+     try{
+      const project=await api(layerVersionRoute(ref)+'/sync-revision',{...revision,png,operationId:id});
+      await loadSyncedProject(project,id);
+     }finally{busy=false;changeControls();}
+     return;
+    }
     checkpoint();
     uploads.set(id,{id,componentId:layer.componentId,png,revision});
     pictures.set(id,'data:image/png;base64,'+png);

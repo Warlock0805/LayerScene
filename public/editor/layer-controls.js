@@ -204,13 +204,31 @@ export function renderLayer(node,layer,{name,url,onError}){
   }
 }
 
+export function offerLayerMove(status,prefix,page,{ids,members,dx,dy},apply){
+  const selected=new Set(ids);
+  const latest=page.instances.filter(item=>selected.has(item.id)||selected.has(item.groupId));
+  const original=new Set(members.map(item=>item.id));
+  status.textContent='已显示最新修订。';
+  if(latest.length!==original.size||latest.some(item=>!original.has(item.id))){
+    status.textContent+='图层成员已变化，请重新选择。';return;
+  }
+  if(latest.some(item=>isLocked(page,item))){
+    status.textContent+='图层已锁定，请先核对并解锁。';return;
+  }
+  status.textContent+='请核对 '+latest.length+' 个图层的移动量（X '+dx+'，Y '+dy+'）。';
+  const button=document.createElement('button');
+  button.type='button';button.id=prefix+'reapply-move';
+  button.textContent='重新应用移动';button.onclick=apply;
+  status.append(button);
+}
+
 export function createLayerCanvas({viewport,area,stage,zoomLabel,zoomIn,zoomOut,fitButton,getPage,blocked,onView,
-  controls,select,getSelected,fields,report,dragState,commit,items=stage,capture,canMove=()=>true}){
+  controls,select,getSelection,fields,report,dragState,commit,items=stage,capture,canMove=()=>true,doubleClick}){
   const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
   let zoom=1,panX=0,panY=0,fitted=true;
   viewport.tabIndex=0;
   viewport.setAttribute('aria-label','分层设计画幅');
-  zoomLabel.title='滚轮缩放，按住鼠标中键平移';
+  zoomLabel.title='单击选中图层，拖动已有选择。滚轮缩放，按住鼠标中键平移。';
   function apply(){
     const {width,height}=getPage();
     area.style.width=width*zoom+'px';area.style.height=height*zoom+'px';
@@ -254,7 +272,20 @@ export function createLayerCanvas({viewport,area,stage,zoomLabel,zoomIn,zoomOut,
     const unit=event.deltaMode===1?16:event.deltaMode===2?viewport.clientHeight:1;
     changeZoom(1.25**clamp(-event.deltaY*unit/100,-3,3),event);
   };
-  let gesture;
+  let gesture,lastClick;
+  function cancelGesture(){
+    if(!gesture)return;
+    const {element,pointerId,end}=gesture;
+    gesture=null;
+    if(element.hasPointerCapture?.(pointerId))element.releasePointerCapture(pointerId);
+    end(true);
+  }
+  window.addEventListener('blur',cancelGesture);
+  window.addEventListener('keydown',event=>{
+    if(!gesture||event.key!=='Escape')return;
+    event.preventDefault();event.stopPropagation?.();
+    cancelGesture();
+  },true);
   function listen(element){
     const active=event=>gesture?.element===element&&(event?.pointerId===undefined||event.pointerId===gesture.pointerId);
     const move=event=>{
@@ -272,6 +303,7 @@ export function createLayerCanvas({viewport,area,stage,zoomLabel,zoomIn,zoomOut,
     element.onpointercancel=element.onlostpointercapture=event=>finish(event,true);
   }
   function track(element,event,move,end){
+    lastClick=null;
     gesture={element,pointerId:event.pointerId,x:event.clientX,y:event.clientY,move,end};
     element.setPointerCapture(event.pointerId);
   }
@@ -289,8 +321,29 @@ export function createLayerCanvas({viewport,area,stage,zoomLabel,zoomIn,zoomOut,
     });
   };
   const additive=e=>e.shiftKey||e.ctrlKey||e.metaKey||controls.multi;
+  const background=event=>event.target===items||event.target.id==='empty-stage';
+  items.onclick=event=>{if(!event.detail&&background(event)&&!blocked())select(null);};
+  items.onpointerdown=event=>{
+    if(event.button!==0||!background(event)||blocked()||!canMove())return;
+    event.preventDefault();viewport.focus({preventScroll:true});
+    let dragged=false;
+    dragState(true);
+    track(viewport,event,(x,y)=>{dragged||=Math.hypot(x,y)>=3;},cancel=>{
+      dragState(false);
+      if(!cancel&&!dragged)select(null);
+    });
+  };
+  function edit(event,layer,node){
+    event.stopPropagation();
+    if(blocked()||(event.detail&&lastClick!==layer)||additive(event)||!canMove())return;
+    doubleClick(layer,node);
+  }
+  if(capture)capture.ondblclick=event=>{if(lastClick)edit(event,lastClick);};
   function bind(node,layer,expectedRevision){
-    if(!capture)listen(node);
+    if(!capture){
+      listen(node);
+      node.ondblclick=event=>edit(event,layer,node);
+    }
     node.onclick=event=>{
       event.stopPropagation?.();
       if(event.detail||blocked())return;
@@ -299,30 +352,40 @@ export function createLayerCanvas({viewport,area,stage,zoomLabel,zoomIn,zoomOut,
     node.onpointerdown=event=>{
       if(blocked()||event.button!==0||!canMove())return;
       event.preventDefault();
-      if(additive(event)){select(layer.id,true);viewport.focus({preventScroll:true});return;}
-      const page=getPage(),id=layer.groupId&&getSelected()!==layer.id&&!event.altKey?layer.groupId:layer.id;
-      const target=targetFor(page,id);
-      select(id);
+      const page=getPage(),ids=[...getSelection()],extend=additive(event);
+      const hit=layer.groupId&&ids.at(-1)!==layer.id&&!event.altKey&&!extend?layer.groupId:layer.id;
+      const target=ids.length===1?targetFor(page,ids[0]):null;
+      const updateX=target&&String(fields.x.value)===String(target.x);
+      const updateY=target&&String(fields.y.value)===String(target.y);
       const element=capture??node;
       element.focus({preventScroll:true});
-      if(isLocked(page,target)){report('图层已锁定，请在图层面板解锁后移动。');return;}
-      const members=target.type==='group'?page.instances.filter(item=>item.groupId===id):[layer];
+      const selected=new Set(ids);
+      const members=page.instances.filter(item=>selected.has(item.id)||selected.has(item.groupId));
+      const locked=members.some(item=>isLocked(page,item));
       const byId=new Map(members.map(item=>[item.id,item]));
       const preview=[...items.children].map(item=>[item,byId.get(item.dataset.layerId??item.dataset.id)]).filter(([,member])=>member);
-      let dx=0,dy=0;
+      let dx=0,dy=0,dragged=false;
       const delta=(distance,key)=>members.reduce((d,member)=>clamp(d,-100000-member[key],100000-member[key]),Math.round(distance/zoom*100)/100);
       const move=(x,y)=>{
+        if(!dragged){
+          if(Math.hypot(x,y)<3)return;
+          dragged=true;
+          if(locked)report('图层已锁定，请在图层面板解锁后移动。');
+        }
+        if(!members.length||locked)return;
         dx=delta(x,'x');dy=delta(y,'y');
         for(const [item,member] of preview){
           item.style.left=member.x+dx+'px';item.style.top=member.y+dy+'px';
         }
-        fields.x.value=target.x+dx;fields.y.value=target.y+dy;
+        if(updateX)fields.x.value=target.x+dx;
+        if(updateY)fields.y.value=target.y+dy;
       };
       dragState(true);
       track(element,event,move,cancel=>{
-        if(cancel)move(0,0);
+        if(cancel&&dragged)move(0,0);
         dragState(false);
-        if(dx||dy)commit({target,members,expectedRevision,dx,dy,reset:()=>move(0,0)});
+        if(!dragged&&!cancel){lastClick=layer;return select(hit,extend);}
+        if(dx||dy)commit({target,ids,members,expectedRevision,dx,dy,reset:()=>move(0,0)});
       });
     };
   }

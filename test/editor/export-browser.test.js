@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {startTestServer} from '../../test-support/test-server.js';
+import {readZip} from '../../test-support/read-zip.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, readdir, writeFile, mkdir, rmdir } from 'node:fs/promises';
@@ -35,6 +36,75 @@ test('设计尺寸贴图按透明度缩放，居中铺满只取中间像素',()=
  assert.deepEqual(pixels(8).slice(0,12),[0,0,0,0,0,96,200,64,0,96,200,191]);
  assert.deepEqual(designComponentPng(source,4,1),source);
  assert.throws(()=>designComponentPng(source,8193,1),/8192/);
+});
+
+test('组件库一次下载单件、多件和未装配版本，缺件可原地重试，其他页面与未选文字留在工程',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-selection-')),data=join(root,'projects'),service=new ProjectService(data);
+ const downloads=join(root,'downloads');await mkdir(downloads);
+ let edge;
+ t.after(async()=>{await edge?.close();await rm(root,{recursive:true,force:true,maxRetries:6,retryDelay:200});});
+ const {id,pages:[page]}=await service.create({name:'组件导出',width:160,height:96});
+ const blue=coloredPng(0,0,255),green=coloredPng(0,128,0);
+ const [a]=(await service.importPng(id,{name:'签到底板',bytes:blue})).pages[0].instances;
+ await service.transform(id,a.id,{x:7,y:9,width:31,height:16});
+ const [,b]=(await service.importPng(id,{name:'未放置',bytes:green})).pages[0].instances;
+ await service.layers(id,{pageId:page.id,action:'delete',ids:[b.id]});
+ await service.addText(id,{name:'未选文字',content:'保密内容'});
+ await service.importPng(id,{name:'未选组件',bytes:coloredPng(255,0,0)});
+ await service.save(id);
+ const other=(await service.createPage(id,{name:'无关页面',operationId:randomUUID(),width:70,height:70})).pages[1];
+ await service.placeImportedVersion(id,{pageId:other.id,componentId:a.componentId,versionId:a.versionId,operationId:randomUUID()});
+ const {origin,server}=await startTestServer(()=>createEditorServer({root:data,service}));
+ t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+ edge=await openIsolatedEdge(t,root);if(!edge)return;
+ await edge.call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+ await edge.call('Page.navigate',{url:origin+'/?'+new URLSearchParams({projectId:id,pageId:page.id})});
+ const el=id=>'document.getElementById('+JSON.stringify(id)+')';
+ const click=async id=>{await edge.wait(el(id)+'?.getClientRects().length && !'+el(id)+'.disabled');await edge.evaluate(el(id)+'.click()');};
+ await click('project-more-toggle');await click('assets-button');
+ await edge.wait(el('library-version-'+a.versionId)+'?.getClientRects().length');
+ assert.equal(await edge.evaluate(el('library-export')+'?.disabled'),true);
+ const previous=new Set();
+ async function download(ids){
+  await click('library-export');
+  let file;
+  for(let n=0;!file&&n<100;n++){
+   await delay(40);file=(await readdir(downloads)).find(name=>name.endsWith('.zip')&&!previous.has(name));
+  }
+  assert.ok(file,await edge.evaluate(el('library-export-status')+'.textContent'));previous.add(file);
+  const files=readZip(await readFile(join(downloads,file)));
+  const layout=JSON.parse(files.get('layout.json')),manifest=JSON.parse(files.get('manifest.json'));
+  assert.equal(files.size,ids.length+3);
+  assert.deepEqual(layout.layers.map(l=>l.versionId),ids);
+  assert.equal(layout.pageId,page.id);
+  assert.equal(layout.layers[0].x,7);
+  assert.equal(layout.layers[0].width,31);
+  assert.deepEqual(files.get(layout.layers[0].asset),designComponentPng(blue,31,16));
+  assert.equal(manifest.guide,'程序实现说明.md');
+  for(const entry of manifest.files){
+   const bytes=files.get(entry.path);assert.equal(entry.bytes,bytes.length);
+   assert.equal(entry.sha256,createHash('sha256').update(bytes).digest('hex'));
+  }
+  const all=[...files.values()].join('');
+  assert.doesNotMatch(all,/未选组件|保密内容|无关页面/);
+  assert.ok(!all.includes(other.id));
+  if(ids.length===2){
+   assert.deepEqual(files.get(layout.layers[1].asset),green);
+   assert.equal(layout.layers[1].x,null);
+   assert.match(files.get(manifest.guide).toString(),/位置待核对/);
+  }
+ }
+ await click('library-select-'+a.versionId);
+ await download([a.versionId]);
+ await click('library-select-'+b.versionId);
+ const path=join(service.directory(id),'assets',b.versionId+'.png');
+ await writeFile(path,blue);
+ await click('library-export');
+ await edge.wait(el('library-export-status')+".textContent.includes('摘要')");
+ assert.equal((await readdir(downloads)).length,1);
+ await writeFile(path,green);
+ await download([a.versionId,b.versionId]);
+ await click('assets-back');
 });
 
 test('真实浏览器下载单个图片和文字图层，滚轮跟随指针，快捷键保留输入框的编辑历史',browserTestOptions,async t=>{
@@ -412,6 +482,8 @@ test('真实浏览器从顶部导出，原快照可重试且保留透明、图�
  const destination=join(service.directory(p.id),'exports',exportId),occupied=join(destination,'occupied.txt');
  assert.equal(await browserPage.evaluate("document.querySelector('#export-originals').checked"),false);
  await browserPage.evaluate("document.querySelector('#export-originals').click()");
+ assert.equal(await browserPage.evaluate("document.querySelector('#export-project-backup').checked"),false);
+ await browserPage.evaluate("document.querySelector('#export-project-backup').click()");
  await mkdir(destination,{recursive:true});
  await writeFile(occupied,'受控目录占用');
  await browserPage.evaluate(`document.querySelector('#export-generate').click()`);

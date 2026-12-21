@@ -47,6 +47,17 @@ test('同一素材的多种设计尺寸分别导出，高清原件可选且冻�
   assert.equal(layers[0].asset,layers[3].asset);
   assert.notEqual(layers[0].asset,layers[2].asset);
   assert.equal(manifest.assets.length,2);
+  assert.equal(manifest.guide,'程序实现说明.md');
+  const guide=(await file(manifest.guide)).toString();
+  assert.match(guide,/全部使用正常贴图/);
+  assert.match(guide,/交互.*待核对/);
+  for(const value of [page.id,versionId,text.id,'120',layers[0].asset,layers[2].asset,layers[3].id])assert.ok(guide.includes(value),value);
+  assert.deepEqual(manifest.files.map(f=>f.path),result.files.filter(p=>p!=='manifest.json'));
+  for(const entry of manifest.files){
+   const bytes=await file(entry.path);
+   assert.equal(entry.bytes,bytes.length);
+   assert.equal(entry.sha256,createHash('sha256').update(bytes).digest('hex'));
+  }
   for(const layer of layers.filter(l=>l.type==='image')){
    const bytes=await file(layer.asset);
    assert.deepEqual(pngSize(bytes),{width:layer.width,height:layer.height});

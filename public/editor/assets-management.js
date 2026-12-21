@@ -1,6 +1,7 @@
 import {initScopedReferences,readEditorPng} from './scoped-references.js';
 import {preserveDetails} from './disclosure-state.js';
 import {componentLibraryVersions} from './page-state.js';
+import {downloadSelection} from './export-panel.js';
 
 export function initAssetsManagement({root,api,getProject,getPage,updateProject,onBack,onImportSource,onBatchDelete,canEdit,notice}){
  const $=selector=>root.querySelector(selector),el=(tag,text,id)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(id)n.id=id;return n;};
@@ -72,6 +73,20 @@ function renderLibraryContent(){
   const help=document.createElement('p');help.textContent='移入已删除素材后可恢复；也可点红色“永久删除”清理具体版本与原PNG，仍在使用的素材会列出引用。';trash.append(help);
   if(!activeVersions.length){const empty=document.createElement('p');empty.textContent='组件库暂无图片，可展开“已删除素材”恢复。';list.append(empty);}
   const editableComponents=new Set();
+  const selected=new Set(),originals=input('library-export-originals','','checkbox');
+  const feedback=el('p','导出勾选版本和当前页对应实例。未装配版本按原尺寸交付。','library-export-status');
+  feedback.setAttribute('role','status');
+  const download=button('library-export','下载选件包 ZIP',()=>guard(async own=>{
+   const active=()=>current(own)&&project.id===getProject().id&&project.revision===getProject().revision;
+   download.disabled=true;
+   try{
+    await downloadSelection(own.base+'/export-selection',{pageId:own.pageId,revision:project.revision,versionIds:[...selected],includeOriginals:originals.checked},active);
+    if(active())feedback.textContent='已下载选件包，内含图片、布局、程序实现说明和文件清单。';
+   }catch(error){if(current(own))feedback.textContent=error.message;}
+   finally{download.disabled=!selected.size;}
+  }));
+  download.disabled=true;
+  if(activeVersions.length)list.append(field('附带高清原件',originals),download,feedback);
   for(const version of [...activeVersions,...deletedVersions]){
     const deleted=deletedIds.has(version.id);
     const item=document.createElement('article'),card=document.createElement('a'),img=document.createElement('img'),label=document.createElement('span');
@@ -81,6 +96,15 @@ function renderLibraryContent(){
     img.onerror=()=>{label.textContent=`${img.alt} · 原始素材暂不可用`;};
     const number=project.versions.filter(v=>v.componentId===version.componentId).findIndex(v=>v.id===version.id)+1;
     label.textContent=`${img.alt} · 版本 ${number} · ${version.width} × ${version.height} · ${deleted?'已删除':'组件库'}`;card.title='查看原图';card.append(img,label);item.append(card);
+    if(!deleted){
+     const check=input('library-select-'+version.id,'','checkbox');
+     check.onchange=()=>{
+      if(check.checked)selected.add(version.id);else selected.delete(version.id);
+      download.disabled=!selected.size;
+      download.textContent='下载选件包 ZIP（'+selected.size+'）';
+     };
+     item.append(field('选取 '+img.alt+' · 版本 '+number,check));
+    }
     if(!deleted&&component&&!editableComponents.has(component.id)){
      editableComponents.add(component.id);
      const name=input('library-display-name-'+component.id,img.alt);

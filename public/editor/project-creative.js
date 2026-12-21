@@ -403,10 +403,13 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('pass').textContent=popup?'主体通过，忽略背景差异':'人工通过';
   const adopt=batch('adopt'),replace=batch('replace'),conflict=!!p.currentWholeId&&!p.adopted;
   adopt.hidden=task.stage!=='restyle'||!Object.hasOwn(p,'currentWholeId');
-  adopt.textContent=reviewedWhole(p)?'已采用整图':p.review?.decision==='pass'&&!p.needsReview?'采用整图':'通过并采用整图';
+  batch('review-target').textContent='当前操作 · '+p.name;
+  const verb=reviewedWhole(p)?'已采用':p.review?.decision==='pass'&&!p.needsReview?'采用':'通过并采用';
+  adopt.textContent=verb+'「'+p.name+'」整图';
   batch('replace-field').hidden=adopt.hidden||!conflict;
   replace.checked=false;
-  batch('replace-text').textContent='确认将已采用整图 '+short(p.currentWholeId)+' 切换为 '+short(c.id)+'，保留历史版与分层稿';
+  batch('replace-text').textContent='确认替换已采用整图';
+  batch('replace-field').title=p.name+' · '+short(p.currentWholeId)+' → '+short(c.id)+'，保留历史版与分层稿';
   batch('review-info').textContent=adopt.hidden?'人工通过仅保存审核意见。':'点击采用即确认已核对画面。只切换整图，保留分层稿和修正清单。';
   if(!adopt.hidden)batch('verify-caption').textContent+='（仅人工通过时勾选）';
   const impact=batch('impact');impact.replaceChildren();affected=[];
@@ -425,7 +428,9 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const primary=p.popupSource?undefined:peers.find(i=>p.link?.baseId===i.pageId)??peers.find(i=>i.candidate.skillStatus==='accepted')??peers[0];
   const peer=batch('peer');
   options(peer,peers.map(i=>[i.pageId,i.name+' · '+(p.link?.baseId===i.pageId?'绑定底图':'仅对照')]),primary?.pageId);
-  batch('peer-field').hidden=!primary;
+  const toggle=batch('peer-toggle'),gallery=batch('images');
+  const boundId=p.popupSource?undefined:p.link?.baseId;
+  toggle.hidden=!primary;
   batch('verified').checked=batch('rework-confirm').checked=false;
   batch('family-actions').open=false;
   batch('family-actions').hidden=!!p.rework||!!task.differences||!p.relatedIds?.length||p.phase!=='restyle';
@@ -435,30 +440,69 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const canConfirm=!!p.followUp?.candidateSha256&&['layers','component'].includes(p.followUp.route)&&!p.unknown&&!p.needsReview&&!p.assessment?.severe;
   const cannotApprove=!!p.transfer||!!task.cancelled||!!p.rework||!!p.dependency||!!c.frame||c.skillStatus!=='accepted'&&!((canConfirm||popup&&p.assessment)&&c.skillStatus==='needs_repair')||!!p.link&&!p.popupSource&&!primary;
   batch('pass').disabled=batch('verified').disabled=true;
-  const panes=[],images=[];
-  batch('images').replaceChildren();
+  const panes=[],images=[],synced=new WeakMap();
+  // 候选与参考图的可滚动距离不同，按相对位置同步，忽略程序滚动产生的回传。
+  function syncScroll(pane){
+   const last=synced.get(pane);
+   if(last&&last.x===pane.scrollLeft&&last.y===pane.scrollTop)return;
+   synced.delete(pane);
+   const x=pane.scrollLeft/Math.max(1,pane.scrollWidth-pane.clientWidth);
+   const y=pane.scrollTop/Math.max(1,pane.scrollHeight-pane.clientHeight);
+   for(const other of panes){
+    if(other===pane||other.parentElement.hidden)continue;
+    other.scrollLeft=x*(other.scrollWidth-other.clientWidth);
+    other.scrollTop=y*(other.scrollHeight-other.clientHeight);
+    synced.set(other,{x:other.scrollLeft,y:other.scrollTop});
+   }
+  }
+  gallery.replaceChildren();
   const url=(type,pageId=p.pageId)=>path()+'/creative/comparison?'+new URLSearchParams({batchId:task.batchId,pageId,type});
   const reference=p.style.references.find(r=>r.id===p.style.previewReferenceId);
-  const views=[['候选 · '+p.name+' · '+size(c),url('candidate')],['原图 · '+size(p.source),p.source.url],['主参考 · '+size(reference),url('style')]];
-  if(p.correction)views.push(['原始回执 · '+size(p.correction.original),url('raw')]);
-  if(primary)views.unshift([primary.name,p.link?.baseId===primary.pageId?url('base'):url('candidate',primary.pageId)]);
-  for(const [title,src] of views){
-   const fig=node('figure'),pane=node('div'),img=node('img');
-   img.alt=title;img.onerror=()=>{batch('feedback').textContent='对照图读取失败，请核对原文件与版本。';};img.src=src;
-   pane.onscroll=()=>{for(const other of panes)if(other!==pane){other.scrollLeft=pane.scrollLeft;other.scrollTop=pane.scrollTop;}};
-   panes.push(pane);images.push(img);pane.append(img);fig.append(node('figcaption',title),pane);batch('images').append(fig);
-  }
-  const diagnosis=batch('drift');diagnosis.textContent='';
   const selection=comparing;
+  function picture(title,src,kind){
+   const fig=node('figure'),pane=node('div'),img=node('img'),caption=node('figcaption',title);
+   fig.className=kind;
+   img.alt=title;
+   img.onerror=()=>{
+    if(comparing!==selection||fig.hidden&&!boundId)return;
+    batch('feedback').textContent=img.alt+' 读取失败，请核对原文件与版本。';
+    updateApproval();
+   };
+   if(src)img.src=src;
+   pane.onscroll=()=>syncScroll(pane);
+   panes.push(pane);images.push(img);pane.append(img);fig.append(caption,pane);gallery.append(fig);
+   return {fig,caption,img};
+  }
+  const candidate=picture('当前审核 · '+p.name+' · '+size(c),url('candidate'),'review-current');
+  const comparison=primary&&picture('',null,'review-peer');
+  picture('原图 · '+size(p.source),p.source.url,'review-reference');
+  picture('风格参考 · '+size(reference),url('style'),'review-reference');
+  if(p.correction)picture('原始回执 · '+size(p.correction.original),url('raw'),'review-reference');
+  const diagnosis=batch('drift');
   const visual=batch('visual'),canvas=batch('pixels'),blend=batch('blend');
   const designPreview=batch('design-preview');
   designPreview.src=url('candidate');
-  options(visual,[['pair','并排'],['design','设计尺寸'],...(primary?[['mix','叠加'],['diff','差异高亮'],['only','仅看变化区'],['cycle','同族循环切换']]:[])]);
+  let expanded=false;
+  function setComparison(open){
+   expanded=open;
+   toggle.setAttribute('aria-expanded',String(open));
+   toggle.textContent=open?'收起同族对照':'展开同族对照';
+   gallery.classList.toggle('with-peer',open);
+   if(comparison)comparison.fig.hidden=!open;
+   batch('peer-field').hidden=diagnosis.hidden=!open;
+   diagnosis.textContent='';
+   options(visual,[['pair',open?'并排':'当前候选'],['design','设计尺寸'],...(open?[['mix','叠加'],['diff','差异高亮'],['only','仅看变化区'],['cycle','同族循环切换']]:[])]);
+   if(!open&&primary)peer.value=primary.pageId;
+   if(open||boundId&&primary)void peer.onchange();
+   else{overlay();updateApproval();}
+  }
+  toggle.onclick=()=>{if(!busy&&primary)setComparison(!expanded);};
   batch('visual-field').hidden=false;
   const masks=row=>[...(row.followUp?.items??[]),...(row.followUp?.dynamicRegions??[])].filter(x=>x.rect&&x.basis!=='inferred'&&['config','number','time','progress'].includes(x.kind)).map(x=>x.rect);
   function overlay(){
+   if(comparing!==selection)return;
    stopCycle();batch('motion').textContent='';
-   const design=visual.value==='design',pair=visual.value==='pair'||!primary;
+   const design=visual.value==='design',pair=visual.value==='pair'||!expanded;
    batch('design').hidden=!design;
    batch('overlay').hidden=pair||design;batch('images').hidden=!pair||design;
    if(design){
@@ -467,22 +511,22 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
     return;
    }
    batch('blend-field').hidden=pair||visual.value!=='mix';
-   if(pair||comparing!==selection)return;
-   const [a,b]=images;
+   if(pair)return;
+   const a=comparison.img,b=candidate.img;
    if(!a.complete||!b.complete||!a.naturalWidth||!b.naturalWidth){canvas.width=1;return;}
    const w=canvas.width=Math.min(2048,b.naturalWidth),h=canvas.height=Math.min(2048,Math.round(w*b.naturalHeight/b.naturalWidth));
    const ctx=canvas.getContext('2d',{willReadFrequently:true});
    ctx.drawImage(a,0,0,w,h);
    if(visual.value==='cycle'){
-    const frames=[{img:a,name:a.alt},{img:b,name:p.name}];
+    const frames=[{img:b,name:'当前审核 · '+p.name},{img:a,name:a.alt}];
     for(const row of peers.filter(i=>i.pageId!==peer.value&&task.items.includes(i))){
-     const img=node('img');img.src=url('candidate',row.pageId);frames.push({img,name:row.name});
+     const img=node('img');img.src=url('candidate',row.pageId);frames.push({img,name:'仅供对照 · '+row.name});
     }
     let at=0;
     const next=()=>{
      if(comparing!==selection||!batch('compare').open||visual.value!=='cycle')return;
      const {img,name}=frames[at++%frames.length];
-     if(img.naturalWidth){ctx.clearRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);batch('motion').textContent='当前 · '+name;}
+     if(img.naturalWidth){ctx.clearRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);batch('motion').textContent=name;}
      else if(img.complete)batch('motion').textContent=name+' · 读取失败';
      cycleTimer=setTimeout(next,850);
     };
@@ -512,13 +556,13 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    ctx.putImageData(out,0,0);
    batch('motion').textContent='已排除 '+skip.length+' 个已定位动态区 · 其余变化占全图 '+(100*count/(w*h)).toFixed(1)+'%，高亮处请核对固定区域跳动。';
   }
-  visual.onchange=blend.oninput=overlay;overlay();
+  visual.onchange=blend.oninput=overlay;
   replace.onchange=updateApproval;
   function updateApproval(){
    if(comparing!==selection)return;
-   const complete=images.every(img=>img.complete&&img.naturalWidth>0);
+   const complete=images.every(img=>(img===comparison?.img&&!expanded&&!boundId)||(img.complete&&img.naturalWidth>0));
    batch('verified').disabled=!complete;
-   batch('pass').disabled=!complete||cannotApprove||!!p.link&&!p.popupSource&&p.link.baseId!==peer.value;
+   batch('pass').disabled=!complete||cannotApprove||!!boundId&&boundId!==peer.value;
    adopt.disabled=batch('pass').disabled||reviewedWhole(p)||!!p.unknown||p.state==='running'||conflict&&!replace.checked;
   }
   for(const image of images)image.onload=()=>{updateApproval();overlay();};
@@ -526,18 +570,24 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   peer.onchange=async()=>{
    const id=peer.value,row=peers.find(i=>i.pageId===id);
    if(!row)return;
-   const bound=p.link?.baseId===id;
-   const title=(bound?'绑定底图 · ':'同族候选 · ')+row.name+' · '+size(row.candidate);
-   images[0].alt=title;images[0].src=bound?url('base'):url('candidate',id);overlay();
-   batch('images').querySelector('figcaption').textContent=title;
-   batch('verified').checked=false;updateApproval();
-   diagnosis.textContent='核对画面差异…';
+   const bound=boundId===id;
+   const title='仅供对照 · '+row.name+(bound?' · 绑定底图':'')+' · '+size(row.candidate);
+   comparison.caption.textContent=comparison.img.alt=title;
+   if(comparison.img.dataset.page!==id){
+    comparison.img.dataset.page=id;
+    comparison.img.src=bound?url('base'):url('candidate',id);
+    batch('verified').checked=false;
+   }
+   overlay();updateApproval();
+   if(!expanded)return;
+   const hint=boundId&&!bound?'切回绑定底图或收起对照后可审核。':'';
+   diagnosis.textContent=hint+'核对画面差异…';
    try{
     const result=await request('drift?'+new URLSearchParams({batchId:task.batchId,pageId:p.pageId,peerId:id}));
-    if(comparing===selection&&peer.value===id)diagnosis.textContent=result.message+'（抽样仅作提示）';
-   }catch(e){if(comparing===selection&&peer.value===id)diagnosis.textContent=e.message;}
+    if(comparing===selection&&expanded&&peer.value===id)diagnosis.textContent=hint+result.message+'（抽样仅作提示）';
+   }catch(e){if(comparing===selection&&expanded&&peer.value===id)diagnosis.textContent=e.message;}
   };
-  if(primary)void peer.onchange();
+  setComparison(false);
   const zoom=batch('zoom');zoom.value='100';
   zoom.oninput=()=>{
    batch('scale').textContent=zoom.value+'%';
@@ -557,7 +607,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('note').value=p.review?.note??'';
   batch('defect').value=p.defect??'other';
   if(!batch('compare').open)batch('compare').showModal();
-  batch('compare').scrollTop=0;
+  batch('compare').scrollTop=batch('review-body').scrollTop=0;
  }
  batch('central').onclick=()=>{const pages=reviewable(),start=pages.find(i=>!i.review||i.needsReview||i.review.decision==='pass'&&!i.adopted)??pages[0];if(start)inspect(start,true);};
  batch('collect').onclick=()=>openQuick('latest',getPage().id,task.batchId,'',true);
@@ -586,7 +636,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   message.textContent=saved;
   const pages=reviewable(),at=pages.findIndex(p=>p.pageId===previous.pageId);
   if(previous.group&&at>=0&&pages[at+1]){
-   inspect(pages[at+1],true);batch('feedback').textContent=saved;
+   inspect(pages[at+1],true);batch('feedback').textContent='上一页 · '+saved;
   }else{
    batch('compare').close();
    reviewStatus.textContent=saved+(pages.some(reviewedWhole)?'可一键批量识别组件。':'');

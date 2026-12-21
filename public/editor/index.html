@@ -1008,9 +1008,10 @@
   <label>同步缩放 <input type="range" id="creative-zoom" min="100" max="400" step="25" value="100"><output id="creative-scale"></output></label>
   <button id="creative-prior-page" hidden>上一页</button><button id="creative-next-page" hidden>下一页</button>
   <button id="creative-return">关闭</button></div>
- <section>
+ <section id="creative-review-body">
   <div class="creative-actions">
-   <label id="creative-peer-field">同族对照 <select id="creative-peer"></select></label>
+   <button type="button" id="creative-peer-toggle" aria-expanded="false" aria-controls="creative-peer-field creative-images" hidden>展开同族对照</button>
+   <label id="creative-peer-field" hidden>仅供对照 <select id="creative-peer"></select></label>
    <label id="creative-visual-field">查看方式 <select id="creative-visual"></select></label>
    <label id="creative-blend-field" hidden>候选透明度 <input type="range" min="0" max="100" value="50" id="creative-blend"></label>
    <span id="creative-motion"></span><span id="creative-drift" role="status"></span>
@@ -1020,14 +1021,10 @@
   <div id="creative-overlay" hidden><canvas id="creative-pixels"></canvas></div>
   <p id="creative-review-help">逐区核对人物身份与造型、背景、资源栏、按钮和底座边框、文字效果、遮罩下的状态、越界修改及题材残留。高亮仅表示像素差异，仍需目视判断。</p>
   <details id="creative-proof"><summary id="creative-review-result">审核依据</summary><p id="creative-diagnosis"></p></details>
-  <label id="creative-replace-field" hidden><input type="checkbox" id="creative-replace"><span id="creative-replace-text"></span></label>
   <label><input type="checkbox" id="creative-verified"><span id="creative-verify-caption">已核对角色、场景、道具符合目标题材，功能与状态正确，共享区域与底图一致</span></label>
   <div id="creative-corrections"></div>
   <div id="creative-impact"></div>
   <label>审核意见<textarea rows="2" maxlength="1500" id="creative-note"></textarea></label>
-  <div id="creative-decisions" class="creative-actions"><label>缺陷 <select id="creative-defect"></select></label>
-   <button id="creative-adopt" class="primary" disabled>通过并采用整图</button><button id="creative-pass">人工通过</button><button id="creative-repair">需要返修</button><button id="creative-hold">暂不处理</button>
-   <span id="creative-feedback" role="status"></span></div>
   <p id="creative-review-info">人工标记独立保存。底图继承仍需通过画幅和工作流审核。返修需要另行选择范围并确认预算。</p>
   <details id="creative-family-actions">
    <summary>整组返工</summary>
@@ -1036,7 +1033,17 @@
    <label><input type="checkbox" id="creative-rework-confirm"> 确认按以上范围返工</label>
    <button id="creative-rework">核对同族返工范围</button>
   </details>
-
  </section>
+ <div id="creative-decisions" class="creative-actions">
+  <strong id="creative-review-target"></strong>
+  <div class="creative-actions review-adoption">
+   <label id="creative-replace-field" hidden><input type="checkbox" id="creative-replace"><span id="creative-replace-text"></span></label>
+   <button id="creative-adopt" class="primary" disabled>通过并采用整图</button>
+  </div>
+  <button id="creative-pass">人工通过</button>
+  <label>缺陷 <select id="creative-defect"></select></label>
+  <button id="creative-repair">需要返修</button><button id="creative-hold">暂不处理</button>
+  <span id="creative-feedback" role="status"></span>
+ </div>
 </dialog>
 <script type="module" src="/app.js"></script></body></html>

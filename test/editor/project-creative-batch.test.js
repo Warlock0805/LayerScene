@@ -1383,8 +1383,34 @@ test('连续换风格默认每页最多五次，优先首轮，待修候选作�
  await page.waitFor(()=>el('central')&&!el('central').hidden,'集中审核');
  await click('central');assert(el('compare').open);
  assert.match(el('compare-title').textContent,/2.*2/);
+ const [rootPage,childPage]=state.items;
+ const caption=()=>el('images').querySelector('figcaption').textContent;
+ assert(caption().startsWith('当前审核 · '+childPage.name+' · '));
+ assert(el('adopt').textContent.includes(childPage.name));
+ assert(el('decisions').contains(el('replace-field')));
+ assert(el('review-target').textContent.includes(childPage.name));
+ el('replace').checked=true;
+ assert(el('peer-field').hidden);
+ assert.equal(el('peer-toggle').getAttribute('aria-expanded'),'false');
+ await click('peer-toggle');
+ assert(!el('peer-field').hidden);
+ assert.equal(el('peer').value,a);
+ const [mainPane,peerPane,originalPane]=el('images').querySelectorAll('figure').map(fig=>fig.querySelector('div'));
+ for(const pane of [mainPane,peerPane,originalPane]){
+  pane.clientWidth=pane===originalPane?300:750;pane.scrollWidth=2*pane.clientWidth;
+  pane.clientHeight=pane===originalPane?200:420;pane.scrollHeight=2*pane.clientHeight;
+ }
+ mainPane.scrollLeft=375;mainPane.scrollTop=420;mainPane.onscroll();
+ assert.deepEqual([peerPane.scrollLeft,peerPane.scrollTop],[375,420]);
+ assert.deepEqual([originalPane.scrollLeft,originalPane.scrollTop],[150,200]);
+ assert(el('images').querySelectorAll('figcaption').some(x=>x.textContent.includes('仅供对照')&&x.textContent.includes(rootPage.name)));
  assert(el('visual').querySelectorAll('option').some(opt=>opt.value==='cycle'));
  await click('prior-page');assert.match(el('compare-title').textContent,/1.*2/);
+ assert(caption().startsWith('当前审核 · '+rootPage.name+' · '));
+ assert(el('review-target').textContent.includes(rootPage.name));
+ assert.equal(el('replace').checked,false);
+ assert(el('peer-field').hidden);
+ assert.equal(el('peer-toggle').getAttribute('aria-expanded'),'false');
  await click('return');await click('collect');
  await page.waitFor(()=>!el('confirm-quick').disabled&&el('brief').querySelector('h3')?.textContent.includes('统一返修'),'统一返修');
  await click('quick-close');await click('close');

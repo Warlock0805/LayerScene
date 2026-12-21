@@ -1,3 +1,4 @@
+import {productionMembers} from './creative-scope.js';
 import {renderPagePreview} from './export-panel.js';
 import {showPresentation,inversePresentation,presentationDraft} from './instance-presentation.js';
 import {bindSubscriptionAnalysisChoices} from './subscription-settings.js';
@@ -406,7 +407,15 @@ function canvasListConfirmation(get,api,address){
  const intent=find('intent'),limit=find('limit'),stop=find('stop'),submit=find('confirm'),status=find('confirm-status');
  const reuseField=find('reuse-field'),reuseChoice=find('reuse-choice'),approvals=find('approvals');
  let current;
- function activeRows(){return current.list.rows.filter(row=>current.selected.has(row.id));}
+ function activeRows(){
+  return current.list.rows.filter(row=>current.selected.has(row.id)&&
+   (intent.value!=='production'||!current.reasons.has(row.id)));
+ }
+ function updateCheckbox(input,id){
+  input.disabled=intent.value==='production'&&current.reasons.has(id);
+  input.checked=!input.disabled&&current.selected.has(id);
+  input.title=input.disabled?current.reasons.get(id):'';
+ }
  function productionScope(rows,limits,total,policy,threshold=true){
   const members=rows.map(row=>{
    const route=row.outputType==='透明PNG'?'透明PNG · 透明优先':row.outputType;
@@ -419,8 +428,13 @@ function canvasListConfirmation(get,api,address){
   if(!current)return;
   const rows=activeRows(),action=intent.value,production=action==='production',reuse=action==='reuse';
   const {list,choices}=current;
-  find('select-count').textContent='已选 '+rows.length+' / '+list.rows.length;
-  find('select-all').disabled=current.working||rows.length===list.rows.length;
+  for(const item of current.members){
+   const field=find('member-'+item.id);
+   if(field)updateCheckbox(field,item.id);
+  }
+  const available=list.rows.length-(production?current.reasons.size:0);
+  find('select-count').textContent='已选 '+rows.length+' / '+available;
+  find('select-all').disabled=current.working||rows.length===available;
   find('select-none').disabled=current.working||!rows.length;
   find('prepare-selected').disabled=current.working||!rows.length||!!list.inheritance?.items.some(i=>selectedChange(list,i)&&needsRecognition(i));
   const cancel=find('cancel-production');
@@ -457,6 +471,13 @@ function canvasListConfirmation(get,api,address){
   const summary=production?productionScope(rows,limits,limit.value||'待填写',stop.value):
    `${rows.map(row=>`${row.id} ${row.name}（${row.outputType}）`).join('、')||'清单无独立制作项'} · ${reviewIntents[action]} · 新增生图 0 次`;
   let scopeText=`选定 ${rows.length} 项 · ${summary}`;
+  if(production){
+   const total=key=>current.members.reduce((sum,m)=>sum+m[key],0);
+   const count=type=>current.members.filter(m=>m.action===type).length;
+   scopeText='全页实例 '+total('instances')+' · 复用 '+count('reuse')+' 件 · 需生成基础件 '+count('generate')+
+    ' 件 · 程序置灰 '+total('gray')+' 处 · 待核对 '+count('review')+' 件 · '+scopeText;
+   if(current.reasons.size)scopeText+=' · '+[...current.reasons.values()].join(' ');
+  }
   if(production&&list.inheritance){
    const groups={generate:[],reuse:[],missing:[],review:[]};
    for(const row of list.rows){
@@ -476,7 +497,8 @@ function canvasListConfirmation(get,api,address){
   const max=Object.values(limits).reduce((sum,value)=>sum+value,0);
   limit.max=String(max);
   let warning='';
-  if((list.rows.length||action!=='list-only')&&!rows.length)warning='请选择本次确认的组件。';
+  if(production&&!available)warning='无可制作的基础件，新增生图 0 次。请核对复用或原色依据。';
+  else if((list.rows.length||action!=='list-only')&&!rows.length)warning='请选择本次确认的组件。';
   else if(production&&rows.some(row=>list.inheritance?.items.some(item=>item.key===row.englishName&&needsRecognition(item))))warning='请先重新识别变化组件并应用结果。';
   else if(production&&rows.some(row=>list.inheritance?.items.some(item=>item.key===row.englishName&&item.action==='review')))warning='请先核对待确认组件。';
   else if(production&&rows.some(row=>!supportsProduction(row)))warning='请核对所选组件的位置、拆分边界和制作类型。';
@@ -490,7 +512,7 @@ function canvasListConfirmation(get,api,address){
   if(!current?.onSave)return;
   const label=document.createElement('label'),input=document.createElement('input'),copy=document.createElement('span');
   label.className='canvas-observation-member';input.type='checkbox';input.id='canvas-observation-member-'+row.id;
-  input.checked=current.selected.has(row.id);copy.textContent='纳入本次范围';
+  updateCheckbox(input,row.id);copy.textContent='纳入本次范围';
   input.onchange=()=>{if(input.checked)current.selected.add(row.id);else current.selected.delete(row.id);refresh();};
   label.append(input,copy);card.append(label);
  }
@@ -512,7 +534,9 @@ function canvasListConfirmation(get,api,address){
     choices:null,working:false,completed:new Set(),failed:new Set()};
    intent.value='list-only';limit.value='1';stop.value='stop-on-first-failure';
   }
-  Object.assign(current,{list,onSave});
+  const members=productionMembers(list);
+  const reasons=new Map(members.filter(item=>item.reason).map(item=>[item.id,item.reason]));
+  Object.assign(current,{list,onSave,members,reasons});
   if(list.inheritance){
    find('changes').onclick=()=>selectWork('changes');
    find('all-pending').onclick=()=>selectWork('pending');
@@ -610,7 +634,7 @@ function canvasListConfirmation(get,api,address){
    return !completed.has(row.id)&&(selectedChange(list,item)||mode==='pending'&&item?.action==='missing');
   });
   if(!current.selected.size)return;
-  intent.value='production';limit.value=String(current.selected.size);refresh();
+  intent.value='production';limit.value=String(activeRows().length);refresh();
   if(!current.expanded){
    root.remove();
    if(list.inheritance)find('incremental').after(root);

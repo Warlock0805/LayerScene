@@ -114,7 +114,8 @@ test('原图分析的无媒体类型事件流保存组件清单，修订重开�
  const rawResult=JSON.stringify({...result,rows:[{...result.rows[0],description:'蓝色按钮底板，不包含居中的白色“确认”文案'},result.rows[1]],ordinaryTexts:[{
   ...result.ordinaryTexts[0],owner:ownerWithNote
  }],annotations:[{
-  ...result.annotations[0],includes:['蓝色底板','浅色描边'],excludes:['确认文字','外部阴影']
+  ...result.annotations[0],repeatBoxes:[[10,230,215,287]],instanceDetails:[
+   {z:0,presentation:{grayscale:0}},{z:2,presentation:{grayscale:1},interactable:false}],includes:['蓝色底板','浅色描边'],excludes:['确认文字','外部阴影']
  }],visualNotes:['金点紧邻标题描边','制作前核对金点是否单独成层']});
  let blockListSave=true;
  const f=await fixture(t,(_,options)=>{sent.push(JSON.parse(options.body));return completed(rawResult,{});},{
@@ -155,6 +156,8 @@ test('原图分析的无媒体类型事件流保存组件清单，修订重开�
  assert.equal(task.result.annotations[0].sourceReferenceId,source.id);
  assert.deepEqual(task.result.annotations[0].referenceBBox,[218,230,423,287]);
  assert.equal(task.result.annotations[0].includes,'蓝色底板；浅色描边');
+ assert.deepEqual(task.result.annotations[0].repeatBoxes,[[10,230,215,287]]);
+ assert.deepEqual(task.result.annotations[0].instanceDetails[1],{z:2,presentation:{grayscale:1},interactable:false});
  assert.equal(task.result.annotations[0].excludes,'确认文字；外部阴影');
  assert.equal(task.result.visualNotes,'金点紧邻标题描边；制作前核对金点是否单独成层');
  assert.equal(sent.length,1);

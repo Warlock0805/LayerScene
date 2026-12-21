@@ -1450,6 +1450,12 @@ test('安装插件聊天与订阅识别共享图版、阶段原文与冻结清�
  assert.equal(task.status,'completed',task.message);
  const {workflow,canvas}=JSON.parse(sent.input[1].content[0].text);
  assert.deepEqual(prepared.workflow,workflow);
+ const rules=await readFile(join(prepared.workflowRoot,'references/component-identification.md'),'utf8');
+ for(const text of ['presentation.grayscale','instanceDetails','interactable','银色','石雕','原色依据','重新打开聊天']){
+  assert.ok(rules.includes(text),text);
+  assert.ok(sent.input[0].content.includes(text),text);
+ }
+ assert.doesNotMatch(sent.input[0].content,/外观或交互状态不同的素材分别列项/);
  assert.deepEqual(prepared.canvas,canvas);
  assert.equal(prepared.target.workflowFingerprint,workflow.fingerprint);
  assert.equal(prepared.target.workflowVersion,workflow.version);
@@ -1469,6 +1475,11 @@ test('安装插件聊天回接保留拆分、实例、图层、文字和旧修�
   'question','overlays','z','fillBounds','instanceDetails','progress','fill'])assert.ok(fields[key],key);
  for(const key of ['structure','color','material','direction','effects','bounds'])assert.ok(fields.appearance.properties[key],key);
  assert.ok(fields.instanceDetails.items.properties.progress.properties.visibleBBox);
+ for(const collection of [fields,schema.seriesObservations.items.properties,schema.ordinaryTexts.items.properties]){
+  const states=collection===schema.ordinaryTexts.items.properties?collection:collection.instanceDetails.items.properties;
+  assert.equal(states.presentation?.properties.grayscale.maximum,1);
+  for(const key of ['placementId','controlId','interactable','condition','actionHint','restoreWhen'])assert.ok(states[key],key);
+ }
  assert.ok(schema.ordinaryTexts.items.properties.style.anyOf[0].properties.shadow);
  const appearance={structure:'双层边框',color:'蓝色',material:'金属',direction:'正面',effects:'边框光晕',bounds:'排除外部阴影'};
  const ordinaryTexts=[{content:'1/7',referenceBBox:[15,38,39,53],classification:'variable',purpose:'签到次数',
@@ -2707,4 +2718,110 @@ test('实例状态兼容既有独立灰图，打开不改写，新增点击行�
  const {layout:{layers:[updated]},assets:[result]}=await f.ok(restorationApi+'preview',{...node,versionId:next.restoration.versionId});
  assert.deepEqual([updated.x,updated.rotation,updated.interactable,updated.presentation.grayscale],[11,6,false,0]);
  assert.equal(sha(Buffer.from(result.png,'base64')),sha(silver));
+});
+
+for(const channel of ['聊天','订阅'])test(channel+'彩灰双实例共用基础件，锁标和文字保持独立',async t=>{
+ const positions={repeatBoxes:[[44,3,74,25]],instanceDetails:[
+  {z:0,presentation:{grayscale:0},interactable:null},
+  {z:1,presentation:{grayscale:1},interactable:true,controlId:'claimed',actionHint:'查看条件'}]};
+ const lock={referenceBBox:[51,7,58,14],instanceDetails:[{owner:'sign-in-panel',ownerInstance:1,z:3}]};
+ const ordinaryTexts=[{content:'已领取',referenceBBox:[44,32,73,44],classification:'fixed',z:4,
+  presentation:{grayscale:0},controlId:'claimed',interactable:true}];
+ const remote=analysisProvider(()=>({components:[{...recognizedPanel,...positions,overlays:['lock']},
+  {...recognizedPanel,...lock,id:'C02',englishName:'lock',name:'金锁',description:'锁标，排除文字',artworkTexts:[]}],ordinaryTexts}));
+ const f=await fixture(t,remote),{call,canvasUrl}=await chatObservation(t,f);
+ const {target,canvas}=await call({action:'prepare',canvasUrl});
+ if(channel==='聊天'){
+  const backupPath=join(f.root,'签到(组件列表).rev-1.md'),revised=list+'| C02 | 金锁 | 锁标，排除文字 | 透明PNG | lock |\n';
+  await writeFile(backupPath,list);await writeFile(f.listPath,revised);
+  const publish={action:'publish',target,listPath:f.listPath,listSha256:sha(revised),backupPath,
+   observations:[{...panel,...positions,overlays:['lock']},{...panel,...lock,componentId:'C02'}],ordinaryTexts};
+  const receipt=await call(publish);
+  assert.deepEqual(await call(publish),receipt);
+ }else{
+  const destination={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+  await f.ok(observation+'/recognize',{...destination,...await enableAnalysis(f,remote),operationId:randomUUID(),canvas},202);
+  const task=await resultFor(f,destination);
+  assert.equal(task.status,'completed',task.message);
+  await f.ok(observation+'/change-members',{...destination,operation:'recognize',taskId:task.id,componentRevision:f.revisionId,
+   listSha256:sha(list),sourceSha256:target.sourceSha256,observationVersion:0});
+ }
+ const latest=(await readAnalysis(f,target)).lists.at(-1);
+ assert.deepEqual(latest.rows.map(row=>row.englishName),['sign-in-panel','lock']);
+ assert.deepEqual(latest.observations[0].repeatBoxes,positions.repeatBoxes);
+ assert.ok(latest.observations[0].instanceDetails.every(d=>d.placementId));
+ assert.deepEqual(latest.observations[0].instanceDetails.map(({placementId,...d})=>d),positions.instanceDetails);
+ assert.deepEqual(latest.observations[1].instanceDetails,lock.instanceDetails);
+ assert.equal(latest.ordinaryTexts[0].controlId,'claimed');
+ assert.equal(latest.ordinaryTexts[0].presentation.grayscale,0);
+ assert.deepEqual(latest.approvals,[]);
+ assert.equal((await f.ok(f.projectPath)).componentGeneration?.tasks?.length??0,0);
+});
+
+test('纯灰独立行仅阻止本件派发，固有银色、石雕和破损造型各自制作',async t=>{
+ const rows=list+'| C02 | 领取底板 | 包含连续边框，排除数字 | 透明PNG | claimed |\n'+
+  '| C03 | 银色按钮 | 包含银边，排除数字 | 透明PNG | silver |\n'+
+  '| C04 | 石雕 | 包含石纹，排除数字 | 单图 | stone |\n'+
+  '| C05 | 破损按钮 | 包含缺口，排除文字 | 透明PNG | chipped |\n';
+ const observations=[panel,{...panel,componentId:'C02',referenceBBox:[42,3,72,25],instanceDetails:[{presentation:{grayscale:1},interactable:true}]},
+  ...['银色金属','石雕纹理','破损缺口'].map((evidence,i)=>({...panel,componentId:'C0'+(3+i),referenceBBox:[i*22,28,i*22+20,53],evidence}))];
+ const f=await fixture(t,null,undefined,panel,{list:rows,observations});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const scope={...target,listSha256:sha(rows),sourceSha256:sha(f.sourceBytes),observationVersion:0};
+ const prepare='/api/canvas/component-production/prepare';
+ const confirmation={...scope,componentIds:['C02'],intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure'};
+ for(const [path,input] of [[observation+'/confirm',confirmation],[prepare,{...target,componentIds:['C02']}]]){
+  const {status,value}=await f.call(path,input);
+  assert.equal(status,409);
+  assert.match(value.error,/C02.*置灰.*正常/);
+ }
+ const {members}=await f.ok(prepare,target);
+ assert.deepEqual(members.map(m=>m.id),['C01','C03','C04','C05']);
+ const {list:before}=await f.ok(observation+'/prepare',target);
+ assert.deepEqual(before.approvals,[]);
+ await f.ok(observation+'/confirm',{...confirmation,componentIds:['C03','C04','C05'],callLimit:16,attemptPolicy:'within-approved-retries'});
+ const {list:after}=await f.ok(observation+'/prepare',target);
+ assert.deepEqual(after.approvals[0].componentCallLimits,{C03:6,C04:4,C05:6});
+ assert.equal((await f.ok(f.projectPath)).componentGeneration?.tasks?.length??0,0);
+});
+
+test('置灰制作面板按基础件展示预算，待核对件可返回原行修订',async t=>{
+ const rows=list+'| C02 | 领取底板 | 包含边框，排除文字 | 单图 | claim |\n';
+ const observations=[{...panel,repeatBoxes:[[44,3,75,25]],instanceDetails:[{z:0},{z:1,presentation:{grayscale:1}}]},
+  {...panel,componentId:'C02',referenceBBox:[40,30,75,54],instanceDetails:[{presentation:{grayscale:1}}]}];
+ const f=await fixture(t,null,undefined,panel,{list:rows,observations});
+ const page=await openEditorPage({origin:f.url.href});t.after(()=>page.dispose());
+ await page.click('#image-version-node-'+f.source.id);
+ await page.click('#image-version-component-observation');
+ const get=key=>page.$('#canvas-observation-'+key);
+ get('intent').value='production';await get('intent').onchange();
+ get('stop').value='within-approved-retries';get('stop').onchange();
+ assert.match(get('scope').textContent,/实例 3.*复用 0.*需生成基础件 1.*程序置灰 2.*待核对 1/);
+ assert.equal(get('limit').max,'6');
+ assert.equal(get('member-C02').disabled,true);
+ assert.match(get('scope').textContent,/C02.*正常参考/);
+ assert.equal(get('confirm').disabled,false);
+ await get('confirm').onclick();
+ const {list:result}=await f.ok(observation+'/prepare',{projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id});
+ assert.deepEqual(result.approvals[0].componentIds,['C01']);
+ get('intent').value='list-only';await get('intent').onchange();
+ assert.equal(get('member-C02').disabled,false);
+ await page.click('#canvas-observation-select-C02');
+ assert.equal(get('select-C02').getAttribute('aria-pressed'),'true');
+});
+
+test('首框置灰且重复框有正常依据时只冻结正常参考，原位置与状态保留',async t=>{
+ const normal=[42,3,72,25];
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[normal],instanceDetails:[
+  {presentation:{grayscale:1},z:1,interactable:false},{presentation:{grayscale:0},z:3}]});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ await f.ok(observation+'/confirm',{...target,listSha256:sha(list),sourceSha256:sha(f.sourceBytes),observationVersion:0,
+  componentIds:['C01'],intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure'});
+ const {list:after}=await f.ok(observation+'/prepare',target);
+ assert.equal(after.approvals[0].members.length,1);
+ const source=after.approvals[0].members[0].observation;
+ assert.deepEqual(source.referenceBBox,normal);
+ assert.equal(source.instanceDetails[0].presentation.grayscale,0);
+ assert.deepEqual(after.observations[0].referenceBBox,panel.referenceBBox);
+ assert.equal(after.observations[0].instanceDetails[0].interactable,false);
 });

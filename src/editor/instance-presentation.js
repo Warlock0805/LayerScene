@@ -88,7 +88,7 @@ const boxes=item=>[item.referenceBBox,...(item.repeatBoxes??[])];
 const review='原实例位置待核对';
 const boxKey=box=>JSON.stringify(box);
 // 仅在同一个来源图版内按成员和稳定位置重放。旧观察没有身份时，完整原图框必须唯一对应。
-export function reconcilePlacements(values,rows,previous){
+export function reconcilePlacements(values,rows,previous,allocate=()=>randomUUID()){
  const groups=new Map();
  for(const item of values){
   if(!item||!Array.isArray(item.repeatBoxes??[])||item.instanceDetails!==undefined&&
@@ -113,7 +113,7 @@ export function reconcilePlacements(values,rows,previous){
    const before=index>=0&&matches.indexOf(index)===matches.lastIndexOf(index)?prior?.[index]:undefined;
    const result={...before,...incoming};
    if(!before&&prior?.some(hasState)&&!stateFields.slice(1).some(k=>incoming[k]!==undefined))result.presentationReview=review;
-   result.placementId??=randomUUID();
+   result.placementId??=allocate(item,i);
    if(before?.owner&&incoming.ownerInstance===undefined&&groups.has(before.owner)){
     const parent=groups.get(before.owner).matches.indexOf(before.ownerInstance??0);
     if(parent<0){

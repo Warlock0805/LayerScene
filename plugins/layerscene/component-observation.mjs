@@ -21,6 +21,10 @@ const progress=object({visibleBBox:nullable(referenceBBox),value:{type:'number',
  direction:{type:'string',enum:['left-to-right','right-to-left','top-to-bottom','bottom-to-top']}});
 const textObservation={content:nullable({type:'string'}),purpose:{type:'string'},referenceBBox,evidence:{type:'string'}};
 const z={type:'integer',minimum:-10000,maximum:10000,description:'已实际核对的图层顺序，数字小的在底层'};
+const identifier={type:'string',minLength:1,maxLength:128};
+const state={placementId:identifier,controlId:identifier,presentation:object({grayscale:{type:'number',minimum:0,maximum:1}}),
+ interactable:nullable({type:'boolean'}),condition:detail,actionHint:detail,restoreWhen:detail};
+const instanceDetails={type:'array',maxItems:101,items:object({z,owner:detail,ownerInstance:{type:'integer',minimum:0},progress,...state},[])};
 const color={type:'string',pattern:'^#[0-9a-fA-F]{6}$'};
 const offset={type:'number',minimum:-100,maximum:100};
 const style=object({stroke:nullable(object({width:{type:'number',minimum:0,maximum:20},color})),
@@ -30,7 +34,7 @@ const style=object({stroke:nullable(object({width:{type:'number',minimum:0,maxim
 
 export const componentObservationTool={
  name:'layerscene_component_observation',
- description:'prepare 取得原图、清单、冻结目标与已验证组件规则。按 workflowRoot 下的 workflow.stage 核对实际图像。publish 传回原 target 和逐件观察，appearance 记录外观，overlays 列独立覆盖物英文名，question 记疑问，repeatBoxes 列其余位置，instanceDetails 从主框起逐个记录。填充 referenceBBox 为满条内沿，fill 描述补全依据，progress 记录实际亮段、方向和比例。普通文字记录 style 和 z。preview 临时查看文件。',
+ description:'prepare 取得原图、清单、冻结目标与已验证组件规则。按 workflowRoot 下的 workflow.stage 核对实际图像。publish 传回原 target 和逐件观察，appearance 记录外观，overlays 列独立覆盖物英文名，question 记疑问，repeatBoxes 列其余位置，instanceDetails 从主框起逐个记录。正常与纯置灰共用一行，正常框优先，observations 和 seriesObservations 的 instanceDetails[] 支持 placementId、z、owner、ownerInstance、progress、presentation.grayscale、controlId、interactable、condition、actionHint、restoreWhen。ordinaryTexts 支持同样的状态字段。交互未知用 interactable:null。缺字段时暂停相关写回并重开聊天。填充 referenceBBox 为满条内沿，fill 描述补全依据，progress 记录实际亮段、方向和比例。普通文字记录 style 和 z。preview 临时查看文件。',
  inputSchema:object({
   action:{type:'string',enum:['prepare','publish','preview']},
   canvasUrl:{type:'string',description:'当前右侧画布的完整地址，点选组件后可从组件观察面板复制定位'},
@@ -44,18 +48,18 @@ export const componentObservationTool={
   backupPath:{...path,description:'原 skill 修订权威清单后保存的旧修订原字节备份路径'},
   seriesObservations:{type:'array',maxItems:400,description:'同名系列逐图核对。新增和状态变化项用本图英文名，共用项用前图英文名并填写本图 referenceBBox、repeatBoxes 和 evidence。subject 写主体造型和用途，固定画面文字单列，状态与装饰据实填写。',items:object({
    englishName:detail,subject:detail,color:detail,material:detail,fixedText:detail,decoration:detail,state:detail,
-   referenceBBox,repeatBoxes:{type:'array',maxItems:100,items:referenceBBox},evidence:detail,question:detail,layer
+   referenceBBox,repeatBoxes:{type:'array',maxItems:100,items:referenceBBox},z,instanceDetails,evidence:detail,question:detail,layer
   },['englishName','subject','color','material','fixedText','decoration','state'])},
   observations:{type:'array',items:object({componentId,layer,
    referenceBBox,repeatBoxes:{type:'array',items:referenceBBox,maxItems:100,description:'共用素材的其他实际出现位置，不重复主框'},
    appearance,question:detail,overlays:{type:'array',maxItems:200,items:detail},
-   instanceDetails:{type:'array',maxItems:101,items:object({z,owner:detail,ownerInstance:{type:'integer',minimum:0},progress},[])},
+   instanceDetails,
    fill:object({track:detail,ends:detail,texture:detail,basis:detail},['track']),progress,
    fillBounds:{...referenceBBox,description:'早期观察中记录的满条范围'},
    includes:{type:'string'},excludes:{type:'string'},evidence:{type:'string',description:'实际查看原图得到的可核对观察依据'},
    observationMethod:{type:'string',const:'actual-image-review'},status:{type:'string',const:'observed'},z,
   },['componentId','referenceBBox','includes','excludes','evidence','observationMethod','status']),description:'逐项提交原图观察。限定层或选中单件时只提交指定范围，证据不足在 question 说明。'},
-  ordinaryTexts:{type:'array',items:object({...textObservation,layer,classification:{type:'string',enum:['fixed','variable','uncertain']},z,style:nullable(style)},['content','classification'])},
+  ordinaryTexts:{type:'array',items:object({...textObservation,...state,layer,classification:{type:'string',enum:['fixed','variable','uncertain']},z,style:nullable(style)},['content','classification'])},
   artworkTexts:{type:'array',items:object({...textObservation,componentId},['content','componentId'])}
  },['action']),
  annotations:{readOnlyHint:false,destructiveHint:false}

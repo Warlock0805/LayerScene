@@ -240,7 +240,7 @@ test('同一受控图片核对新识别规则与原请求，验证结论绑定�
  const result=await call(development,{action:'validate',name,id});
  assert.equal(result.status,'passed',result.message);
  assert.equal(result.evidence.analysis.fingerprint,fingerprint);
- assert.equal(result.evidence.history.fingerprint,'9e301f7217430cae45fb7bd0d6fabca92900859409aeb4506b1ef8eb04c3b0ba');
+ assert.equal(result.evidence.history.fingerprint,'a1349a97ad03ec12016bec0a745612102855124ba254209514fcb6de049dad2a');
  assert.equal(result.evidence.production.original,result.evidence.history.version);
  assert.equal(result.evidence.production.current,result.version);
  assert.match(result.evidence.analysis.request,/^[a-f0-9]{64}$/);

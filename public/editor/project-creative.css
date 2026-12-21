@@ -49,6 +49,13 @@
 .creative-tools label{white-space:nowrap}.creative-tools select{width:auto}
 .creative-dialog .creative-row label{white-space:normal;font-size:14px;color:#edf2fa}
 #creative-reassessment{width:min(1200px,96vw)}
+#creative-review-status:empty{display:none}
+#creative-task #creative-review-status,#creative-task #creative-review-next{margin:9px 0;line-height:1.55}
+#creative-review-alert{flex:1 1 200px;overflow-wrap:anywhere}
+#creative-batch #creative-reassess[aria-busy=true],#creative-reassessment #creative-save-review[aria-busy=true]{cursor:progress;opacity:1}
+.creative-dialog button[aria-busy=true]::before{content:"";display:inline-block;vertical-align:-.12em;width:.85em;height:.85em;margin-right:7px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:creative-progress .85s linear infinite}
+@keyframes creative-progress{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.creative-dialog button[aria-busy=true]::before{animation:none}}
 #creative-reassessment section{padding:4px 22px 20px}
 #creative-reassessment footer{position:sticky;bottom:0;background:#1b2538;border-top:1px solid #384969;padding:14px 22px;justify-content:flex-end}
 #creative-audit-rows details{border-top:1px solid #34445c;padding:12px 0}

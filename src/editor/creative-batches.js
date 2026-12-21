@@ -170,11 +170,19 @@ export function createCreativeBatches(service,{restoration,components,batches,as
   const work=await index(id);
   for(const batch of work){
    if(batch.cancelled)continue;
-   const raw=await load(id,batch.batchId),{progress}=raw;
+   // 与领取时使用同一份返工归属。原批次保留记录，由实际承接的批次判断占用。
+   const parent=work.some(child=>child.parentId===batch.batchId);
+   const raw=parent?await inspectRecord(id,batch.batchId,work):await load(id,batch.batchId);
+   const {progress}=raw;
    for(const row of pages){
     const step=progress[row.pageId];
     if(!step)continue;
-    if(deferred(raw,row.pageId)){
+    const transfer=raw.transfers?.[row.pageId];
+    if(transfer&&!step.unknown&&(step.state!=='running'||resumableClaim(step))){
+     row.history.push({id:batch.batchId,status:transfer.accepted?'replaced':'transferred',stage:step.phase});
+     continue;
+    }
+    if(deferred(raw,row.pageId)&&!step.unknown&&step.state!=='running'){
      row.history.push({id:batch.batchId,status:followUp(raw,row.pageId).route,stage:step.phase});
      row.styled=true;continue;
     }

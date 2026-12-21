@@ -246,14 +246,19 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }
   box.append(pick,kind,delta,reason);info.append(box);
  }
+ const pendingCorrections=p=>p.candidate&&!p.transfer&&!p.rework?(p.followUp?.items??[]).filter(x=>x.route!=='whole'&&!x.resolution):[];
  function rows(){
   const filter=batch('filter').value;
-  const shown=task.items.filter(i=>!filter||i.displayState===filter||i.defect===filter||filter==='generated'&&i.candidate||filter==='exhausted'&&i.exhausted);
+  const shown=task.items.filter(i=>!filter||filter==='corrections'&&pendingCorrections(i).length||i.displayState===filter||i.defect===filter||filter==='generated'&&i.candidate||filter==='exhausted'&&i.exhausted);
   batch('pages').replaceChildren(...(shown.length?shown.map(row):[node('p','没有符合条件的页面。')]));
  }
- options(batch('filter'),[['','全部状态'],['generated','已有候选'],['exhausted','额度已用完'],...Object.entries(labels),
+ options(batch('filter'),[['','全部状态'],['corrections','待修正'],['generated','已有候选'],['exhausted','额度已用完'],...Object.entries(labels),
   ...Object.entries(defects).map(([id,text])=>[id,'缺陷 · '+text])]);
  batch('filter').onchange=rows;
+ batch('show-corrections').onclick=()=>{
+  batch('filter').value='corrections';rows();
+  batch('pages').parentElement.scrollTop=0;
+ };
  options(batch('defect'),Object.entries(defects));
  const reviewable=()=>task.items.filter(p=>p.candidate&&!p.transfer&&!p.rework);
  const continuous=()=>task?.stage==='restyle'&&task.rules?.firstReview==='batch'&&['project-restyle-v6','project-restyle-v7'].includes(task.workflows.design?.version);
@@ -306,7 +311,28 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   });
   return details;
  }
- connect(batch('reassess'),message,async()=>{
+ const reviewStatus=batch('review-status');
+ function reviewAction(id,status,label,hint,run){
+  const button=batch(id),saving=id==='save-review';
+  connect(button,status,async()=>{
+   const previous=button.textContent;
+   button.disabled=true;button.setAttribute('aria-busy','true');
+   button.textContent=label;status.textContent=hint();
+   if(saving){batch('review-close').disabled=true;batch('audit-rows').inert=true;}
+   else batch('history').disabled=true;
+   try{await run();}
+   catch(error){
+    if(error.name!=='TypeError')throw error;
+    status.textContent=saving?'暂未收到保存结果。请保持修正内容不变并重试，系统会核对已有记录。':'复审预览连接中断，请重试。';
+   }
+   finally{
+    button.disabled=false;button.setAttribute('aria-busy','false');button.textContent=previous;
+    if(saving){batch('review-close').disabled=false;batch('audit-rows').inert=false;}
+    else batch('history').disabled=false;
+   }
+  });
+ }
+ reviewAction('reassess',reviewStatus,'正在复审…',()=>`正在核对 ${task.items.length} 页的候选和历史审核记录，请稍候。生图 0 次。`,async()=>{
   const expected=task;
   const data=await request('editor-control',{action:'reassess',batchId:task.batchId,hash:task.hash});
   if(expected!==task||!panel.open)return;
@@ -317,15 +343,22 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   reviewAlert.textContent='';
   const order=Object.keys(stageNames);
   batch('audit-rows').replaceChildren(...data.pages.sort((a,b)=>order.indexOf(a.route)-order.indexOf(b.route)).map(auditEntry));
+  reviewStatus.textContent='复审预览已生成，尚未保存。';
   reviewDialog.showModal();reviewDialog.scrollTop=0;
  });
  batch('review-close').onclick=()=>{if(!busy)reviewDialog.close();};
  reviewDialog.oncancel=e=>{if(busy)e.preventDefault();};
- connect(batch('save-review'),reviewAlert,async()=>{
+ reviewAction('save-review',reviewAlert,'正在保存…',()=> '正在校验候选并保存复审与修正清单，请稍候。生图 0 次。',async()=>{
   const changes=adjustments.flatMap(fn=>fn());
   await request('editor-control',{action:'reassess',...previewReview,confirmed:true,changes});
-  await read(previewReview.batchId);reviewDialog.close();
-  message.textContent='复审已保存 · 生图 0 次，原候选和审核记录已保留。';
+  reviewAlert.textContent='复审已保存，正在更新批次进度…';
+  try{
+   await read(previewReview.batchId);
+   reviewStatus.textContent='复审已保存 · 生图 0 次，原候选和审核记录已保留。';
+  }catch(error){
+   reviewStatus.textContent='复审已保存，但进度未刷新。请重新打开批量处理，无需重复保存。'+error.message;
+  }
+  reviewDialog.close();
  });
  function showCorrections(p){
   const root=batch('corrections');root.replaceChildren();
@@ -723,7 +756,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    };
    title.htmlFor=check.id;line.append(check);state.id='creative-state-'+p.pageId;
   }else{
-   const link=node('a','查看结果');link.href='/?'+new URLSearchParams({projectId:task.projectId,pageId:p.pageId,view:'versions',...(p.resultVersionId?{nodeId:p.resultVersionId}:{})});
+   const link=node('a','查看结果');link.href='/?'+new URLSearchParams({projectId:task.projectId,pageId:p.pageId,view:'versions',...(p.candidate?.id||p.resultVersionId?{nodeId:p.candidate?.id??p.resultVersionId}:{})});
    link.target='_blank';link.rel='noopener';line.append(link);
    state.textContent=[labels[p.displayState]??stateLabel(p.state),creativeStages[p.phase],(continuous()?p.used+p.previousUsed:p.used)+'/'+p.limit+' 次',!continuous()&&p.previousUsed&&'历史已用 '+p.previousUsed+' 次',p.queuedRepair?'首轮后返修':p.repair&&'历史返修 · '+p.repair.category,p.exhausted&&'额度已用完',p.adopted&&'已采用整图'].filter(Boolean).join(' · ');
    if(p.phase==='restyle'&&task.differences&&!task.cancelled&&!p.transfer&&!p.rework){
@@ -844,7 +877,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(task?.batchId!==next?.batchId)batch('fallback').open=batch('manage').open=false;
   for(const id of ['range-label','stage-label','refresh'])batch(id).hidden=!!next;
   batch('manage').hidden=!next;batch('pause').hidden=!next;
-  if(task?.batchId!==next?.batchId)batch('filter').value='';
+  if(task?.batchId!==next?.batchId){batch('filter').value='';reviewStatus.textContent='';}
   task=next;batch('redo').hidden=!next?.differences||!!next.cancelled||next.items.every(p=>p.transfer||p.rework||p.phase!=='restyle');batch('filter').hidden=!task;
   for(const key of ['range','stage'])batch(key).disabled=!!task;
   batch('task').hidden=!task;batch('plan').hidden=!!task;
@@ -862,10 +895,16 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const candidates=reviewable(),pending=candidates.filter(p=>!p.review),repairs=candidates.filter(p=>p.review?.decision==='repair'||!p.review&&p.assessment?.decision==='repair'&&!['layers','component','check'].includes(p.followUp?.route));
   batch('central').hidden=!restyling()||!candidates.length;
   batch('reassess').hidden=batch('central').hidden||!!task.cancelled||!Object.hasOwn(task,'roles');
-  const outstanding=candidates.flatMap(p=>p.followUp?.items??[]).filter(x=>x.route!=='whole'&&!x.resolution).length;
+  const fixes=candidates.filter(p=>pendingCorrections(p).length),outstanding=fixes.flatMap(pendingCorrections).length;
+  const saved=task.reviewHistory?.length>0;
+  const focus=batch('show-corrections'),guide=batch('review-next');
+  focus.hidden=!outstanding;focus.textContent='查看待修正的 '+fixes.length+' 页';
+  guide.hidden=!outstanding;
+  guide.textContent='先在「审核对照」核对候选，再点「查看结果」，在图版中选择「采用整图」。新建「批量识别组件」批次时只勾选已采用的页面，修正清单随对应候选带入。';
+  if(saved&&!reviewStatus.textContent)reviewStatus.textContent='已保存复审 · 生图 0 次';
   batch('collect').hidden=!continuous()||!repairs.length&&!candidates.some(p=>p.review?.affected?.length)||!!task.cancelled;
-  batch('review-summary').hidden=!continuous();
-  batch('review-summary').textContent='连续生成 · 待人工审核 '+pending.length+' 页 · 待返修 '+repairs.length+' 页 · 待修正 '+outstanding+' 项。先完成首轮，保留历史版本。';
+  batch('review-summary').hidden=!continuous()&&!saved&&!outstanding;
+  batch('review-summary').textContent='待人工审核 '+pending.length+' 页 · 待返修 '+repairs.length+' 页 · 待修正 '+outstanding+' 项。'+(count('waiting')||running.length?'先完成首轮，保留历史版本。':'');
   const counts=new Map();
   for(const p of task.items)counts.set(p.displayState,(counts.get(p.displayState)??0)+1);
   batch('totals').textContent='共 '+task.total+' 页　'+[...counts].map(([k,n])=>(labels[k]??stateLabel(k))+' '+n).join('　')+'　跳过 '+task.skipped;

@@ -589,6 +589,9 @@ test('独立返工基于原图重新建树，双向关联，取消后原任务�
  const parent=await f.ok(f.path+'/task?batchId='+pack.batchId);
  assert.equal(parent.children[0].batchId,child.batchId);
  assert.equal(parent.items[1].displayState,'transferred');
+ const active=(await f.ok(f.path+'/scope')).pages.find(p=>p.pageId===b);
+ assert.equal(active.activeBatch,child.batchId);
+ assert(active.active);
  const plugin=await f.ok('/api/canvas/context?projectId='+f.projectId);
  assert.equal(plugin.creativeBatches.find(i=>i.batchId===child.batchId).parentId,pack.batchId);
  const ch=f.action(child);
@@ -597,6 +600,7 @@ test('独立返工基于原图重新建树，双向关联，取消后原任务�
  await ch('next',{},409);
  const result=await f.ok(f.path+'/task?batchId='+pack.batchId);
  assert(result.paused);assert.equal(result.remaining,3);assert.equal(result.items[1].displayState,'waiting_base');
+ assert.equal((await f.ok(f.path+'/scope')).pages.find(p=>p.pageId===b).activeBatch,pack.batchId);
 });
 test('仅重做状态页复用原底图，独立预算与审核，原批次恢复跳过已验收页',async t=>{
  const f=await family(t,3,true),[a,b,c]=f.pageIds;
@@ -629,6 +633,9 @@ test('仅重做状态页复用原底图，独立预算与审核，原批次恢�
  const child=await f.ok(f.path+'/revision',{batchId:pack.batchId,hash:pack.hash,operationId:randomUUID(),pageId:b,mode:'original',range:'single',confirmed:true,reasons:['文字内容样式'],note:'',links:preview.links,digest:preview.digest});
  assert.equal(child.budget,1);
  await make(f.action(child),b,before.items[0].candidate);
+ const finished=(await f.ok(f.path+'/scope')).pages.find(p=>p.pageId===b);
+ assert(!finished.active,'完成返工后不能再被旧任务占用');
+ assert(finished.history.some(x=>x.id===pack.batchId&&x.status==='replaced'));
  const recheck=await f.ok(f.path+'/revision?batchId='+child.batchId+'&pageId='+b);
  assert.equal(recheck.links[b].baseId,a);
  const following=await f.ok(f.path+'/revision?batchId='+pack.batchId+'&pageId='+c);
@@ -1583,9 +1590,32 @@ test('编辑器零生图预览关闭不改记录，确认后显示修正清单�
  await click('reassess');assert(el('reassessment').open);
  assert.match(el('reassessment-summary').textContent,/分层修正 1/);
  await click('review-close');assert(!(await act('status')).pages[0].followUp.items.length);
- await click('reassess');await click('save-review');
+ const delay=()=>page.delayNextResponse({path:f.path+'/editor-control'});
+ const check=delay(),opening=click('reassess');
+ await check.arrived;
+ try{
+  assert(el('reassess').disabled);
+  assert.match(el('reassess').textContent,/正在复审/);
+  assert.match(el('review-status').textContent,/2 页/);
+ }finally{check.release();await opening;}
+ const save=delay(),saving=click('save-review');
+ await save.arrived;
+ try{
+  assert(el('save-review').disabled&&el('review-close').disabled);
+  assert.match(el('save-review').textContent,/正在保存/);
+  assert.match(el('review-alert').textContent,/修正清单/);
+  await click('save-review');
+ }finally{save.release();await saving;}
  assert(!el('reassessment').open);
+ assert(!el('save-review').disabled&&!el('reassess').disabled);
+ assert.match(el('review-status').textContent,/已保存/);
  assert.match(el('review-summary').textContent,/待修正 1/);
+ assert.match(el('review-next').textContent,/采用整图/);
+ assert.match(el('show-corrections').textContent,/1 页/);
+ await click('show-corrections');
+ assert.equal(el('filter').value,'corrections');
+ assert.equal(el('pages').children.length,1);
+ assert.equal((await f.ok(f.path+'/task?batchId='+pack.batchId)).reviewHistory.length,1);
  await click('central');assert(el('corrections').querySelector('button'));
  assert(!el('visual-field').hidden);
  el('visual').value='design';el('visual').onchange();
@@ -1677,6 +1707,27 @@ test('历史审核意见按实际百分数和数值上限识别，不把其他�
  assert.equal(suggest('经验条填充偏长，应为 6/20')[0].expected,'6/20');
  assert.equal(suggest('经验条填充偏长，应为 6/20')[0].target,'显示进度');
  assert.equal(suggest('经验条填充有误，应为 180%')[0].basis,'inferred');
+});
+test('复审请求中断时就地提示并恢复按钮，保存响应丢失后重试沿用同一份复审',async t=>{
+ const {f,pack,run}=await stageFixture(t);
+ await run('assess',{decision:'repair',autoRepair:false,defect:'text',note:'战力 277483 应为 377483'});
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.url.href}),el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
+ await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden);
+ await click('batch-open');
+ const lose=async id=>{
+  const gate=page.delayNextResponse({path:f.path+'/editor-control'}),pending=click(id);
+  await gate.arrived;gate.disconnect();await pending;
+  assert(!el(id).disabled);assert.equal(el(id).getAttribute('aria-busy'),'false');
+ };
+ await lose('reassess');
+ assert.match(el('review-status').textContent,/复审预览.*重试/);
+ await click('reassess');await lose('save-review');
+ assert(el('reassessment').open&&!el('review-close').disabled);
+ assert.match(el('review-alert').textContent,/保存结果.*重试/);
+ await click('save-review');assert(!el('reassessment').open);
+ assert.equal((await f.ok(f.path+'/task?batchId='+pack.batchId)).reviewHistory.length,1);
+ await click('close');
 });
 async function family(t,n=2,externalStyle=false){
  const f=await fixture(t,externalStyle);await f.bind(f.style);

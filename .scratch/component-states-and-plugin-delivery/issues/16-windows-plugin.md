@@ -26,3 +26,8 @@
 `project-creative-batch.test.js` 在 Windows 清空 PATH 后运行复制的命令，能进入实际命令行参数校验。无效批次在发起网络请求前退出。
 
 `LAYERSCENE_WINDOWS_INPUTS` 指向已核对的离线依赖，`plugin-market-package.test.js` 实际 ZIP 验证通过。中文空格目录、空 PATH 下用随包 Node 冻结零生图观察批次，命令指向当前随包可执行文件，提示与状态命令一致。`release.json` 含 `manual-revision-v1`。
+
+### 2026-12-21 · 0.1.26 最终包
+
+- [最终本机验收包](../acceptance.md)由提交 `b2667ae6` 构建。独立核对 958 个文件，其中 957 项清单长度及 SHA-256 均匹配。随包运行环境、24 份工作流、工程能力、反馈和切换文件均已核对。
+- [本机与宿主验证](../evidence/19/host-0.1.26.md)覆盖既有安装升级和新会话离线参数。仍需独立 Windows x64 机器或虚拟机验证无开发环境首装、账号隔离、真实聊天打开画布、离线编辑交付及停用重装后沿用原数据目录。

@@ -19,8 +19,9 @@ export function creativeSkip(page,stage,explicit=false){
 export function reviewedWhole(row){
  const {candidate,review}=row;
  return !!(candidate&&row.adopted&&!row.dependency&&!row.transfer&&!row.rework&&!row.unknown&&!row.needsReview&&
-  !candidate.frame&&review?.verified&&review.decision==='pass'&&review.candidateId===candidate.id&&
-  (candidate.skillStatus==='accepted'||candidate.skillStatus==='needs_repair'&&(review.stageAccepted||review.foregroundOnly)));
+  !candidate.frame&&(row.editedFrom&&row.currentWholeId===candidate.id&&row.editedFrom.id===row.candidateId||
+   review?.verified&&review.decision==='pass'&&review.candidateId===candidate.id&&
+  (candidate.skillStatus==='accepted'||candidate.skillStatus==='needs_repair'&&(review.stageAccepted||review.foregroundOnly))));
 }
 export function creativeBudget(page,stage,limit){
  if(stage==='restyle')return limit??5;

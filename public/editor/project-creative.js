@@ -404,16 +404,28 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const adopt=batch('adopt'),replace=batch('replace'),conflict=!!p.currentWholeId&&!p.adopted;
   adopt.hidden=task.stage!=='restyle'||!Object.hasOwn(p,'currentWholeId');
   batch('review-target').textContent='当前操作 · '+p.name;
+  const linked=!!p.editedFrom;
+  for(const id of ['verification','note-field','defect-field','pass','repair','hold'])batch(id).hidden=linked;
   const verb=reviewedWhole(p)?'已采用':p.review?.decision==='pass'&&!p.needsReview?'采用':'通过并采用';
   adopt.textContent=verb+'「'+p.name+'」整图';
-  batch('replace-field').hidden=adopt.hidden||!conflict;
+  batch('replace-field').hidden=adopt.hidden||!conflict||!!p.editIssue;
   replace.checked=false;
   batch('replace-text').textContent='确认替换已采用整图';
   batch('replace-field').title=p.name+' · '+short(p.currentWholeId)+' → '+short(c.id)+'，保留历史版与分层稿';
   batch('review-info').textContent=adopt.hidden?'人工通过仅保存审核意见。':'点击采用即确认已核对画面。只切换整图，保留分层稿和修正清单。';
-  if(!adopt.hidden)batch('verify-caption').textContent+='（仅人工通过时勾选）';
+  if(linked){
+   batch('review-target').textContent=p.name+' · 已采用修改版 '+short(c.id);
+   adopt.hidden=true;
+   const history=node('a','查看批次原候选 '+short(p.editedFrom.id));
+   history.href=pastUrl(p,{candidateId:p.editedFrom.id,sha256:p.editedFrom.sha256});
+   history.target='_blank';history.rel='noopener';
+   batch('review-target').append('　',history);
+   batch('review-info').textContent='已在图版中采用修改版，批量识别沿用此版。原候选及审核记录已保留。';
+   batch('review-help').textContent='此页已计入通过并采用，无需再次确认。';
+  }else if(p.editIssue)batch('review-info').textContent=p.editIssue;
+  else if(!adopt.hidden)batch('verify-caption').textContent+='（仅人工通过时勾选）';
   const impact=batch('impact');impact.replaceChildren();affected=[];
-  if(p.consumers?.length){
+  if(!linked&&p.consumers?.length){
    impact.append(node('p','沿用此版底图 · 只勾选主体确实受影响的页面，随本页一起返修。'));
    for(const ref of p.consumers){
     if(ref.popup){impact.append(node('small',ref.name+' · 弹窗背景免联动　'));continue;}
@@ -438,7 +450,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('rework').disabled=!!p.transfer||!!task.cancelled;
   for(const action of ['pass','repair','hold'])batch(action).disabled=!!p.rework;
   const canConfirm=!!p.followUp?.candidateSha256&&['layers','component'].includes(p.followUp.route)&&!p.unknown&&!p.needsReview&&!p.assessment?.severe;
-  const cannotApprove=!!p.transfer||!!task.cancelled||!!p.rework||!!p.dependency||!!c.frame||c.skillStatus!=='accepted'&&!((canConfirm||popup&&p.assessment)&&c.skillStatus==='needs_repair')||!!p.link&&!p.popupSource&&!primary;
+  const cannotApprove=linked||!!p.editIssue||!!p.transfer||!!task.cancelled||!!p.rework||!!p.dependency||!!c.frame||c.skillStatus!=='accepted'&&!((canConfirm||popup&&p.assessment)&&c.skillStatus==='needs_repair')||!!p.link&&!p.popupSource&&!primary;
   batch('pass').disabled=batch('verified').disabled=true;
   const panes=[],images=[],synced=new WeakMap();
   // 候选与参考图的可滚动距离不同，按相对位置同步，忽略程序滚动产生的回传。
@@ -456,7 +468,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    }
   }
   gallery.replaceChildren();
-  const url=(type,pageId=p.pageId)=>path()+'/creative/comparison?'+new URLSearchParams({batchId:task.batchId,pageId,type});
+  const url=(type,pageId=p.pageId)=>path()+'/creative/comparison?'+new URLSearchParams({batchId:task.batchId,pageId,type,
+   ...(type==='candidate'?{candidateId:task.items.find(i=>i.pageId===pageId).candidate.id}:{})});
   const reference=p.style.references.find(r=>r.id===p.style.previewReferenceId);
   const selection=comparing;
   function picture(title,src,kind){
@@ -473,7 +486,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    panes.push(pane);images.push(img);pane.append(img);fig.append(caption,pane);gallery.append(fig);
    return {fig,caption,img};
   }
-  const candidate=picture('当前审核 · '+p.name+' · '+size(c),url('candidate'),'review-current');
+  const candidate=picture((linked?'已采用修改版 · ':'当前审核 · ')+p.name+' · '+size(c),url('candidate'),'review-current');
   const comparison=primary&&picture('',null,'review-peer');
   picture('原图 · '+size(p.source),p.source.url,'review-reference');
   picture('风格参考 · '+size(reference),url('style'),'review-reference');
@@ -491,7 +504,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    if(comparison)comparison.fig.hidden=!open;
    batch('peer-field').hidden=diagnosis.hidden=!open;
    diagnosis.textContent='';
-   options(visual,[['pair',open?'并排':'当前候选'],['design','设计尺寸'],...(open?[['mix','叠加'],['diff','差异高亮'],['only','仅看变化区'],['cycle','同族循环切换']]:[])]);
+   options(visual,[['pair',open?'并排':linked?'已采用修改版':'当前候选'],['design','设计尺寸'],...(open?[['mix','叠加'],['diff','差异高亮'],['only','仅看变化区'],['cycle','同族循环切换']]:[])]);
    if(!open&&primary)peer.value=primary.pageId;
    if(open||boundId&&primary)void peer.onchange();
    else{overlay();updateApproval();}
@@ -561,7 +574,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   function updateApproval(){
    if(comparing!==selection)return;
    const complete=images.every(img=>(img===comparison?.img&&!expanded&&!boundId)||(img.complete&&img.naturalWidth>0));
-   batch('verified').disabled=!complete;
+   batch('verified').disabled=linked||!complete;
    batch('pass').disabled=!complete||cannotApprove||!!boundId&&boundId!==peer.value;
    adopt.disabled=batch('pass').disabled||reviewedWhole(p)||!!p.unknown||p.state==='running'||conflict&&!replace.checked;
   }
@@ -597,8 +610,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   };
   zoom.oninput();
   batch('proof').open=false;
-  batch('review-result').textContent=[c.frame||'画幅通过',p.review?.stageAccepted?'整图已确认，保留修正项':p.review?.foregroundOnly?'主体已确认':c.skillStatus==='accepted'?'工作流已通过':'工作流待核对',p.base?.temporary&&'使用临时底图',p.assessment?.decision==='repair'&&p.assessment.note?.slice(0,60),'查看审核依据'].filter(Boolean).join(' · ');
-  batch('diagnosis').textContent=[c.frame||'画幅校验通过',c.skillStatus==='accepted'?'工作流已通过':'工作流未通过',p.adopted?'已采用整图':'未采用',
+  batch('review-result').textContent=[c.frame||'画幅通过',linked?'已采用修改版':p.review?.stageAccepted?'整图已确认，保留修正项':p.review?.foregroundOnly?'主体已确认':c.skillStatus==='accepted'?'工作流已通过':'工作流待核对',p.base?.temporary&&'使用临时底图',p.assessment?.decision==='repair'&&p.assessment.note?.slice(0,60),'查看审核依据'].filter(Boolean).join(' · ');
+  batch('diagnosis').textContent=[c.frame||'画幅校验通过',linked?'批次原候选 '+short(p.editedFrom.id):c.skillStatus==='accepted'?'工作流已通过':'工作流未通过',p.adopted?'已采用整图':'未采用',
    p.dependency,p.theme&&'主题 · '+[p.theme.role,p.theme.scene,p.theme.props].join(' / '),p.theme?.retire.length&&'排除 · '+p.theme.retire.join('、'),p.preserve&&'保护区域 · '+p.preserve,p.delta&&'变化 · '+p.delta,p.assessment?.themeReview,p.assessment?.continuity,
    ...(task.supplements??[]).filter(g=>g.pageIds.includes(p.pageId)).map(g=>'补充制作要求 · '+g.text),
    p.supplementPlan&&'本页补充设计 · '+p.supplementPlan,
@@ -609,7 +622,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(!batch('compare').open)batch('compare').showModal();
   batch('compare').scrollTop=batch('review-body').scrollTop=0;
  }
- batch('central').onclick=()=>{const pages=reviewable(),start=pages.find(i=>!i.review||i.needsReview||i.review.decision==='pass'&&!i.adopted)??pages[0];if(start)inspect(start,true);};
+ batch('central').onclick=()=>{const pages=reviewable(),start=pages.find(i=>!i.editedFrom&&(!i.review||i.needsReview||i.review.decision==='pass'&&!i.adopted))??pages[0];if(start)inspect(start,true);};
  batch('collect').onclick=()=>openQuick('latest',getPage().id,task.batchId,'',true);
  batch('return').onclick=()=>{if(!busy)batch('compare').close();};
  batch('compare').oncancel=e=>{if(busy)e.preventDefault();};
@@ -635,8 +648,9 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const saved=adopt?row.name+' 已通过并采用整图。':'已保存审核意见。';
   message.textContent=saved;
   const pages=reviewable(),at=pages.findIndex(p=>p.pageId===previous.pageId);
-  if(previous.group&&at>=0&&pages[at+1]){
-   inspect(pages[at+1],true);batch('feedback').textContent='上一页 · '+saved;
+  const next=pages.slice(at+1).find(i=>!i.editedFrom);
+  if(previous.group&&at>=0&&next){
+   inspect(next,true);batch('feedback').textContent='上一页 · '+saved;
   }else{
    batch('compare').close();
    reviewStatus.textContent=saved+(pages.some(reviewedWhole)?'可一键批量识别组件。':'');
@@ -855,6 +869,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }
   title.textContent=p.name;info.append(title,node('p',describe(p)));
   relation(info,p);
+  if(p.editedFrom)info.append(node('p','已采用修改版 '+short(p.candidate.id)+' · 批量识别沿用此版'));
+  if(p.editIssue)info.append(node('p',p.editIssue));
   if(p.componentBase)info.append(node('p','增量识别 · '+p.componentBase.name+(p.componentBase.changed?' · 底图版次已更新，逐件比对':'')+(p.componentBase.delta?' · '+p.componentBase.delta:'')));
   if(p.componentNotice)info.append(node('p',p.componentNotice));
   if(p.componentStats)info.append(node('p','复用关联 '+p.componentStats.reused+' 件 · 独立观察 '+p.componentStats.newCount+' 件 · 待定位修正 '+p.componentStats.pending+' 项'));
@@ -882,7 +898,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
     p.state==='running'&&p.used&&!p.returned?'等待原始回执 · 从原对话接续，勿重复调用。':
     p.followUp?.noImprovement&&!p.review?'同一问题仍存在，已停止本页自动返修。请对照历史候选。':
     ['layers','component','check'].includes(p.displayState)?'保留整图 · 打开审核对照核对修正清单。':
-    p.review?.decision==='pass'?'已人工确认。':p.defect||p.review?.decision==='repair'?'质量未通过 · 查看对照并选择返工原因。':
+    p.editedFrom?'':p.review?.decision==='pass'?'已人工确认。':p.defect||p.review?.decision==='repair'?'质量未通过 · 查看对照并选择返工原因。':
     p.waitingReview?'等待审核 · 先核对已登记回执。':
     p.exhausted&&p.state!=='completed'?'预算用完 · 核对候选后另行确认返工预算。':'';
    if(hint)info.append(node('p',hint));
@@ -992,7 +1008,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    ' 件 · 独立观察 '+componentTotal(p=>p.componentStats?.newCount)+' 件 · 修正 '+componentTotal(p=>p.corrections?.length)+' 项（待定位 '+componentTotal(p=>p.componentStats?.pending??p.corrections?.length)+' 项）':
    '复用关联 '+componentTotal(p=>p.list?.reuseCount)+' 件 · 本批已复用 '+componentTotal(p=>p.reused?.length)+' 件 · 待验修正 '+componentTotal(p=>p.corrections?.length)+' 项';
   if(task.stage==='restyle')batch('stats').append(node('strong','　'+approvalLabel(task)));
-  const candidates=reviewable(),pending=candidates.filter(p=>!p.review),repairs=candidates.filter(p=>p.review?.decision==='repair'||!p.review&&p.assessment?.decision==='repair'&&!['layers','component','check'].includes(p.followUp?.route));
+  const candidates=reviewable(),pending=candidates.filter(p=>!p.editedFrom&&!p.review),repairs=candidates.filter(p=>!p.editedFrom&&(p.review?.decision==='repair'||!p.review&&p.assessment?.decision==='repair'&&!['layers','component','check'].includes(p.followUp?.route)));
   batch('central').hidden=!restyling()||!candidates.length;
   const reviewed=candidates.filter(reviewedWhole),observe=batch('observe-reviewed');
   observe.hidden=task.stage!=='restyle'||!candidates.length||!!task.cancelled;

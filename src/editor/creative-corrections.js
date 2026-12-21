@@ -1,12 +1,14 @@
 import {readFile,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
+import {editOrigin} from './creative-adopted-edit.js';
 import {followUp,exactCandidate} from './creative-stage.js';
 import {checkHistory} from './creative-schedule.js';
 import {digest} from './reference-planning.js';
 
 // 清单中的绝对路径可能来自迁移前的电脑。只用批次标识在本工程内定位。
 export async function correctionsFor(service,project,pageId,sourceId){
- const candidate=project.visualDrafts?.candidates?.find(c=>c.pageId===pageId&&c.id===sourceId);
+ const source=project.visualDrafts?.candidates?.find(c=>c.pageId===pageId&&c.id===sourceId);
+ const candidate=source?.imageVersionEdit?editOrigin(project,pageId,source):source;
  const id=candidate?.skill?.manifestPath?.replaceAll('\\','/').match(/\/\.creative-batches\/([a-f0-9-]{36})\//i)?.[1];
  if(!id)return [];
  const dir=join(service.directory(project.id),'.creative-batches'),file=join(dir,id+'.json');
@@ -21,7 +23,7 @@ export async function correctionsFor(service,project,pageId,sourceId){
  if(exactCandidate(project,pageId,s)!==candidate||r.cancelled||s.review?.decision==='hold')return [];
  const list=followUp(r,pageId);
  if(!list||list.route==='whole'||list.candidateSha256&&list.candidateSha256!==candidate.sha256)return [];
- return list.items.map(x=>({...x,batchId:id,candidateId:sourceId}));
+ return list.items.map(x=>({...x,batchId:id,candidateId:sourceId,...(source!==candidate?{originalCandidateId:candidate.id}:{})}));
 }
 
 // 仅在有明确依据且目标实例唯一时修改自动布局输入，保留原观察、历史版与后续人工覆盖。

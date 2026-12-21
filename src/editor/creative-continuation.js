@@ -1,3 +1,4 @@
+import {editOrigin} from './creative-adopted-edit.js';
 import {join} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {currentImageAdoption,isVisualCandidateRemoved} from './page-state.js';
@@ -17,24 +18,12 @@ export function continuationInfo(r){
   bases:rows.filter(x=>x.adoptedBase).length};
 }
 
-function descendant(page,versions,current,original){
- const seen=new Set();
- while(current&&current.id!==original.id){
-  if(seen.has(current.id)||page.deletedImageVersionNodes?.includes(current.id))return false;
-  seen.add(current.id);
-  const parent=current.imageVersionEdit?.parent;
-  if(!parent||parent.nodeId!==parent.versionId)return false;
-  current=versions.find(c=>c.id===parent.versionId&&c.sha256===parent.sha256);
- }
- return current===original;
-}
-
 async function checkBase(service,project,item,step,versions,page){
  const adopted=currentImageAdoption(page,false);
  if(!adopted||adopted.kind!=='candidate'||step.needsReview||['hold','repair'].includes(step.review?.decision))return;
  const original=versions.find(c=>c.id===step.resultVersionId&&c.sha256===step.sourceSha256&&c.skillStatus==='accepted'&&c.skill?.callId===step.callId);
  const current=versions.find(c=>c.id===adopted.versionId);
- if(!original||!current||!descendant(page,versions,current,original)){
+ if(!original||!current||editOrigin(project,item.pageId,current)!==original){
   // 旧工程可能仍采用本次换风格前的源图。无关版次不能替代本次审核结果。
   if(current?.imageVersionEdit?.parent?.versionId===step.resultVersionId)throw Error();
   return;

@@ -1902,6 +1902,89 @@ test('七项复审清单绑定文字、前后层、头像和三条独立进度�
  assert.deepEqual(restoreValues([{...bound[2],binding:{status:'pending'}}],texts,selected),[]);
 });
 
+async function adoptedRevision(f,pageId,parent,shade){
+ const project=f.service.current(f.projectId),page=project.pages.find(p=>p.id===pageId);
+ const bytes=solidPng(960,720,shade),{digest}=await import('../../src/editor/reference-planning.js');
+ const id=randomUUID(),file='visual-drafts/'+id+'/original.png';
+ const c={id,pageId,file,width:960,height:720,sha256:digest(bytes),status:'candidate',
+  imageVersionEdit:{parent:{nodeId:parent.id,versionId:parent.id,sha256:parent.sha256}}};
+ await mkdir(join(f.service.directory(f.projectId),'visual-drafts',id));
+ await writeFile(join(f.service.directory(f.projectId),file),bytes);
+ project.visualDrafts.candidates.push(c);
+ const selection={nodeId:id,versionId:id,kind:'candidate',designSize:{width:page.width,height:page.height},componentSource:{...c,versionId:id}};
+ page.imageVersionCanvas={...page.imageVersionCanvas,adoptedWhole:selection,adoptions:[...(page.imageVersionCanvas?.adoptions??[]),selection]};
+ return c;
+}
+
+test('原候选经连续修改后采用，集中审核和识别读取同一版，历史图和修正证据保留',async t=>{
+ const {f,pack,act,w,run,proof}=await stageFixture(t),pageId=w.pageId;
+ await run('assess',{...proof,decision:'repair',defect:'state',note:'战力分层修正',
+  findings:[{kind:'number',target:'战力',actual:'277483',expected:'377483',basis:'source'}]});
+ const read=async()=>(await f.ok(f.path+'/task?batchId='+pack.batchId)).items[0];
+ const prior=await read(),original=prior.candidate;
+ const middle=await adoptedRevision(f,pageId,original,84);
+ const edited=await adoptedRevision(f,pageId,middle,85);
+ const linked=await read();
+ assert.equal(linked.candidate.id,edited.id);
+ assert.equal(linked.editedFrom.id,original.id);
+ assert(linked.adopted);
+ assert.deepEqual(linked.review,prior.review);
+ const url=f.path+'/comparison?batchId='+pack.batchId+'&pageId='+pageId;
+ assert.deepEqual(await f.ok(url+'&type=candidate'),solidPng(960,720,85));
+ assert.deepEqual(await f.ok(url+'&type=history&candidateId='+original.id+'&sha256='+original.sha256),solidPng(960,720,73));
+ await act('review',{pageId,candidateId:original.id,verified:true,note:'旧页面请求',decision:'pass',adopt:true,
+  expectedWholeId:edited.id,replaceWholeId:edited.id,candidateSha256:original.sha256},409);
+ const batch=await f.ok(f.path+'/freeze',{stage:'observe',operationId:randomUUID(),pageIds:[pageId],
+  observeFrom:{batchId:pack.batchId,hash:pack.hash},scopeDigest:(await f.ok(f.path+'/scope')).scopeDigest});
+ assert.equal(batch.budget,0);
+ assert.equal(batch.items[0].source.versionId,edited.id);
+ const work=f.action(batch),next=await work('next');
+ const ready=await work('prepare',{pageId,ticket:next.ticket});
+ assert.equal(ready.source.sha256,edited.sha256);
+ assert.equal(ready.corrections[0].id,prior.followUp.items[0].id);
+ assert.equal(ready.corrections[0].expected,'377483');
+ assert.equal(ready.corrections[0].candidateId,edited.id);
+ const resolve={batchId:pack.batchId,hash:pack.hash,action:'resolve',pageId,candidateId:edited.id,
+  itemId:ready.corrections[0].id,confirmed:true,evidence:'合成校验'};
+ await f.ok(f.path+'/editor-control',{...resolve,candidateId:original.id},409);
+ await f.ok(f.path+'/editor-control',resolve);
+ const check=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId,sourceVersionId:edited.id});
+ assert.equal(check.corrections[0].resolution.evidence,'合成校验');
+ assert.equal((await act('status')).pages[0].candidateId,original.id);
+});
+
+test('同页无关图版、错误父摘要、循环、失效采用证据和退回审核均不代替批次候选',async t=>{
+ const {f,pack,act,w,run,proof}=await stageFixture(t),pageId=w.pageId;
+ await run('assess',{...proof,decision:'pass',note:'合成通过'});
+ const read=async()=>(await f.ok(f.path+'/task?batchId='+pack.batchId)).items[0];
+ const original=(await read()).candidate;
+ const edited=await adoptedRevision(f,pageId,original,86);
+ const {parent}=edited.imageVersionEdit;
+ const freeze=async()=>f.ok(f.path+'/freeze',{stage:'observe',operationId:randomUUID(),pageIds:[pageId],
+  observeFrom:{batchId:pack.batchId,hash:pack.hash},scopeDigest:(await f.ok(f.path+'/scope')).scopeDigest},409);
+ async function rejected(){
+  const row=await read();
+  assert.equal(row.candidate.id,original.id);
+  assert(!row.adopted&&!row.editedFrom);
+  await freeze();
+ }
+ const other=randomUUID();
+ edited.imageVersionEdit.parent={...parent,nodeId:other,versionId:other};await rejected();
+ edited.imageVersionEdit.parent={...parent,sha256:edited.sha256};await rejected();
+ edited.imageVersionEdit.parent={nodeId:edited.id,versionId:edited.id,sha256:edited.sha256};await rejected();
+ edited.imageVersionEdit.parent=parent;
+ const page=f.service.current(f.projectId).pages.find(p=>p.id===pageId);
+ const chosen=page.imageVersionCanvas.adoptions.at(-1);
+ chosen.componentSource.sha256=original.sha256;await rejected();
+ chosen.componentSource.sha256=edited.sha256;
+ assert.equal((await read()).candidate.id,edited.id);
+ page.imageVersionCanvas.adoptions.pop();
+ await f.ok(f.path+'/comparison?batchId='+pack.batchId+'&pageId='+pageId+'&type=candidate&candidateId='+edited.id,undefined,409);
+ await act('review',{pageId,decision:'hold',candidateId:original.id,note:'等用户复核'});
+ page.imageVersionCanvas.adoptions.push(chosen);
+ await rejected();
+});
+
 async function family(t,n=2,externalStyle=false){
  const f=await fixture(t,externalStyle);await f.bind(f.style);
  const pageIds=[f.pageId];

@@ -1,3 +1,4 @@
+import {adoptedEdit} from './creative-adopted-edit.js';
 import {readSource} from './canvas-sources.js';
 import {digest} from './reference-planning.js';
 import {samplePng} from './png.js';
@@ -99,6 +100,29 @@ export function compare(project,task){
  }
  return task;
 }
+export async function reviewView(service,project,task,onlyPage){
+ compare(project,task);
+ if(task.stage!=='restyle'||task.cancelled)return task;
+ for(const row of task.items){
+  if(onlyPage&&onlyPage!==row.pageId||!row.candidate||row.adopted||!row.currentWholeId||row.transfer||row.rework||
+    row.unknown||row.state==='running'||row.needsReview||row.dependency||row.baseIssue||row.candidate.frame||
+    ['repair','hold'].includes(row.review?.decision))continue;
+  const eligible=row.candidate.skillStatus==='accepted'||row.candidate.skillStatus==='needs_repair'&&
+   ['layers','component'].includes(row.followUp?.route)&&!row.assessment?.severe;
+  if(!eligible)continue;
+  let edit;
+  try{edit=await adoptedEdit(service,project,row,candidate(project,row));}
+  catch{row.editIssue='修改版原件、画幅或采用证据无法核实，请检查图版。';continue;}
+  if(!edit)continue;
+  row.editedFrom=row.candidate;
+  row.candidate={id:edit.id,sha256:edit.sha256,width:edit.width,height:edit.height};
+  row.adopted=true;
+  row.displayState='approved';
+  delete row.drift;
+ }
+ return task;
+}
+
 // 对比两张已重排的完整成图。源图坐标只交给原工作流，不能套到横屏上排除差异。
 export function driftReport(base,image,referenceSha256){
  const w=72,h=48,a=samplePng(base,w,h),b=samplePng(image,w,h);
@@ -134,7 +158,8 @@ export async function comparisonImage(service,project,task,{pageId,type}){
   return readStyleImage(service,project.id,ref);
  }
  const ref=type==='style'?item?.style?.references.find(r=>r.id===item.style.previewReferenceId):
-  type==='candidate'&&item?candidate(project,item):null;
+  type==='candidate'&&item?(item.editedFrom?project.visualDrafts.candidates.find(c=>c.pageId===item.pageId&&
+   c.id===item.candidate.id&&c.sha256===item.candidate.sha256):candidate(project,item)):null;
  if(!ref)throw service.editError('此批次没有对应的对照图。',404);
  return readStyleImage(service,project.id,ref);
 }

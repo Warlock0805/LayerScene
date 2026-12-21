@@ -10,7 +10,7 @@ import {recordResult,reviewForm} from './creative-review.js';
 import {creativeFrame,creativePlan} from './creative-frame.js';
 import {seedSource,seedAccepted,differences,makeRevisions,transferState,attachTransfers} from './creative-revision.js';
 import {projectRules,directionSuggestion,rulesFor,styleProfile,productionNote,themeDesign,currentArt,designBinding,designGuide} from './creative-policy.js';
-import {suggestions,compare,comparisonImage,driftReport} from './creative-comparison.js';
+import {suggestions,reviewView,comparisonImage,driftReport} from './creative-comparison.js';
 import {generationApproval,consumers,continuous,popupPage,popupSource,pageLimit,remainingOf,budgetOf,priorUsed,designOf,upgradeOf,graded,idleClaim,resumableClaim,annotate,defects,amend,checkHistory,version,latest,blocked,available,quality,checkLinks,relatedPages,invalidateDependents,classification,linkOf,familyOf,familyRoot} from './creative-schedule.js';
 import {buildAdaptationReview} from './adaptation-layout.js';
 import {replaceRequestSnapshot} from './request-snapshot.js';
@@ -296,7 +296,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
     if(stage!=='observe'||explicitIds.length||!validId(parent))bad('请从集中审核发起组件识别。');
     const source=await inspectRecord(id,parent);
     if(source.cancelled||source.hash!==hash||source.scope.stage!=='restyle')bad('原审核批次已变化，请刷新。');
-    reviewed=compare(project,view(source)).items.filter(reviewedWhole);
+    reviewed=(await reviewView(service,project,view(source))).items.filter(reviewedWhole);
     observeFrom={batchId:parent,hash};
    }
    const items=[],progress={};
@@ -368,7 +368,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
  }
  async function task(id,{batchId}){
   const record=await inspectRecord(id,batchId);
-  const project=await service.readCanvasProject(id),result=compare(project,view(record));
+  const project=await service.readCanvasProject(id),result=await reviewView(service,project,view(record));
   if(continuous(record))for(const row of result.items)if(row.candidate)row.consumers=consumers(record,row.pageId);
   if(record.scope.workflows.restyle){
    const hints=record.legacyHints??await suggestions(service,project,record.scope.items,thumbnails);
@@ -377,7 +377,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   return result;
  }
  async function drift(id,{batchId,pageId,peerId}){
-  const project=await service.readCanvasProject(id),task=compare(project,view(await inspectRecord(id,batchId)));
+  const project=await service.readCanvasProject(id),task=await reviewView(service,project,view(await inspectRecord(id,batchId)));
   const row=task.items.find(i=>i.pageId===pageId),peer=task.items.find(i=>i.pageId===peerId);
   const anchor=task.anchors?.[peerId];
   if((anchor||row?.base)&&row?.candidate&&row.link?.baseId===peerId){
@@ -396,7 +396,10 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    if(!ref||ref.sha256!==query.sha256)bad('历史候选已变化。');
    return readStyleImage(service,id,ref);
   }
-  return comparisonImage(service,project,view(record),query);
+  const task=query.type==='candidate'?await reviewView(service,project,view(record),query.pageId):view(record);
+  if(query.type==='candidate'&&query.candidateId&&task.items.find(i=>i.pageId===query.pageId)?.candidate?.id!==query.candidateId)
+   bad('当前审核图版已变化，请刷新。');
+  return comparisonImage(service,project,task,query);
  }
  async function restyle(record,item,step,prepared,style,input){
   const {projectId,batchId,workflows}=record.scope;
@@ -568,6 +571,14 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    if(access.save){await save(record);return summary(record,action==='handover');}
    if(['reassess','resolve'].includes(action)){
     if(!input.editor||!['restyle','full'].includes(s.stage))bad('请在编辑器换风格任务中复审。');
+    if(action==='resolve'){
+     const project=await service.readCanvasProject(id);
+     const row=(await reviewView(service,project,view(record),pageId)).items.find(i=>i.pageId===pageId);
+     if(row?.editedFrom){
+      if(row.candidate.id!==input.candidateId)bad('采用版本已变化，请刷新后核对修正项。');
+      input={...input,candidateId:row.editedFrom.id};
+     }
+    }
     const preview=await reviewAction(service,record,input,bad,save);
     return preview??view(record);
    }
@@ -648,6 +659,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    if(action==='review'){
     const row=(await task(id,input)).items.find(i=>i.pageId===pageId);
     if(!row.candidate)bad('未找到原始候选，请刷新任务。');
+    if(row.editedFrom||row.editIssue)bad('当前已采用修改版，原候选仅供对照，请刷新审核。');
     step.candidateId=row.candidate.id;
     if(input.defect&&!defects.includes(input.defect))bad('请选择有效缺陷。');
     if(input.defect)step.defect=input.defect;

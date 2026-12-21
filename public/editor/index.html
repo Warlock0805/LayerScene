@@ -1021,10 +1021,10 @@
   <div id="creative-overlay" hidden><canvas id="creative-pixels"></canvas></div>
   <p id="creative-review-help">逐区核对人物身份与造型、背景、资源栏、按钮和底座边框、文字效果、遮罩下的状态、越界修改及题材残留。高亮仅表示像素差异，仍需目视判断。</p>
   <details id="creative-proof"><summary id="creative-review-result">审核依据</summary><p id="creative-diagnosis"></p></details>
-  <label><input type="checkbox" id="creative-verified"><span id="creative-verify-caption">已核对角色、场景、道具符合目标题材，功能与状态正确，共享区域与底图一致</span></label>
+  <label id="creative-verification"><input type="checkbox" id="creative-verified"><span id="creative-verify-caption">已核对角色、场景、道具符合目标题材，功能与状态正确，共享区域与底图一致</span></label>
   <div id="creative-corrections"></div>
   <div id="creative-impact"></div>
-  <label>审核意见<textarea rows="2" maxlength="1500" id="creative-note"></textarea></label>
+  <label id="creative-note-field">审核意见<textarea rows="2" maxlength="1500" id="creative-note"></textarea></label>
   <p id="creative-review-info">人工标记独立保存。底图继承仍需通过画幅和工作流审核。返修需要另行选择范围并确认预算。</p>
   <details id="creative-family-actions">
    <summary>整组返工</summary>
@@ -1041,7 +1041,7 @@
    <button id="creative-adopt" class="primary" disabled>通过并采用整图</button>
   </div>
   <button id="creative-pass">人工通过</button>
-  <label>缺陷 <select id="creative-defect"></select></label>
+  <label id="creative-defect-field">缺陷 <select id="creative-defect"></select></label>
   <button id="creative-repair">需要返修</button><button id="creative-hold">暂不处理</button>
   <span id="creative-feedback" role="status"></span>
  </div>

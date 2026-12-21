@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {cp,mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readdir,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {test} from 'node:test';
 import {createEditorServer} from '../../src/editor/server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
-import {delay,openIsolatedEdge} from '../../test-support/isolated-edge.js';
+import {browserTestOptions,delay,openIsolatedEdge} from '../../test-support/isolated-edge.js';
 import {startTestServer} from '../../test-support/test-server.js';
 
 import {pngSize} from '../../src/editor/png.js';
@@ -47,7 +47,7 @@ async function fixture(t,materials=[{name:'官职',original:solidPng(1672,941),b
  const prefix='/api/batch-workbench/'+batch.id,layout=prefix+'/layout',delivery=prefix+'/program-delivery';
  const destination=join(root,'delivery');
  await mkdir(destination);
- async function attach(index,layers,{group=[]}={}){
+ async function attach(index,layers,{group=[],states=[]}={}){
   const {name}=materials[index],itemId=batch.items[index].id;
   let project=await ok('/api/projects',{name,width:1280,height:720});
   const projectRoute='/api/projects/'+project.id,pageId=project.pages[0].id;
@@ -63,8 +63,15 @@ async function fixture(t,materials=[{name:'官职',original:solidPng(1672,941),b
    project=await ok(projectRoute+'/layers',{pageId,ids,action:'group'});
   }
   await ok(projectRoute+'/save',{expectedRevision:project.revision});
-  const saved=await ok(layout+'/project-pages',{projectId:project.id});
-  const attached=await ok(layout+'/attach',{itemId,sourcePageId:pageId,sourceProjectId:project.id,sha256:saved.sha256});
+  // 外部提供的已保存工程，可带同图各实例的独立状态。
+  const filePath=join(root,'projects',project.id,'交付样例.json');
+  if(states.length){
+   states.forEach((state,index)=>Object.assign(project.pages[0].instances[index],state));
+   await writeFile(filePath,JSON.stringify(project));
+  }
+  const saved=await ok(layout+'/project-pages',states.length?{filePath}:{projectId:project.id});
+  const attached=await ok(layout+'/attach',{itemId,sourcePageId:pageId,
+   ...(states.length?{filePath}:{sourceProjectId:project.id}),sha256:saved.sha256});
   return attached.pages.find(page=>page.itemId===itemId);
  }
  async function stage(page,previewBytes=view=>solidPng(view.width,view.height)){
@@ -105,6 +112,10 @@ test('程序整批交付设计尺寸 PNG、文字、画幅换算和三张确认�
  assert.equal(manifest.kind,'layerscene-program-delivery');
  assert.deepEqual(manifest.excluded,[]);
  const [delivered]=manifest.pages;
+ const guide=await readFile(join(moved,manifest.guide),'utf8');
+ assert.match(guide,/## 组件状态与资源复用/);
+ assert.match(guide,/全部使用正常贴图/);
+ for(const key of [delivered.versionId,delivered.layout.path,delivered.adaptation.path])assert.ok(guide.includes(key),key);
  assert.equal(delivered.status,'confirmed');
  assert.equal(delivered.name,'官职.png');
  assert.equal(delivered.confirmationId,confirmed.adaptation.confirmationId);
@@ -132,7 +143,58 @@ test('程序整批交付设计尺寸 PNG、文字、画幅换算和三张确认�
   assert.equal(sha(await readFile(join(local,preview.path))),proof.previews.find(value=>value.viewportId===preview.viewportId).sha256);
  }
  assert.equal(sha(await readFile(join(local,layout.source.path))),layout.source.sha256);
- for(const file of manifest.files)assert.equal(sha(await readFile(join(moved,file.path))),file.sha256);
+ for(const file of manifest.files){
+  const bytes=await readFile(join(moved,file.path));
+  assert.equal(bytes.length,file.bytes);
+  assert.equal(sha(bytes),file.sha256);
+ }
+});
+
+test('业务条件未知可独立交付，缺少基础 PNG 时报告对应页并保留已交付文件',async t=>{
+ const f=await fixture(t),png=solidPng(14,10);
+ const page=await f.attach(0,[{name:'背包',png,x:40,y:40,width:14,height:10}],{states:[{presentation:{grayscale:1}}]});
+ await f.ok(f.layout+'/adaptation/confirm',{selected:[await f.stage(page)]});
+ const {pages}=await f.ok(f.delivery);
+ const request={directory:f.destination,mode:'all',selected:pages.map(selection)};
+ const first=await f.ok(f.delivery,request);
+ assert.match(await readFile(join(first.directory,first.guide),'utf8'),/灰度 1 · 交互 待核对/);
+ const original=await readdir(f.destination);
+ const path=join(dirname(f.batch.recordPath),'layout-assets',sha(png)+'.png');
+ await rename(path,path+'.offline');
+ try{
+  const response=await f.api(f.delivery,request);
+  assert.equal(response.status,409);
+  assert.match(response.value.error,/官职.*背包.*缺失/);
+  assert.deepEqual(await readdir(f.destination),original);
+ }finally{await rename(path+'.offline',path);}
+ const retry=await f.ok(f.delivery,request);
+ for(const result of [first,retry])for(const file of first.files)
+  assert.equal(sha(await readFile(join(result.directory,file.path))),file.sha256);
+});
+
+test('同图同名的多个实例按位置标识比较，灰度和交互单独变化都进入替换索引',async t=>{
+ const colors=[solidPng(100,90),solidPng(100,91)];
+ const f=await fixture(t,colors.map((original,i)=>({name:'签到'+i,original,businessState:i?'已领取':'可领取'})));
+ for(const [index,png] of colors.entries())await f.adoptVisual(index,png);
+ await f.ok(f.prefix+'/restyle/share',{operationId:randomUUID(),name:'签到',itemIds:f.batch.items.map(i=>i.id),parts:['签到按钮']});
+ const proofs=[];
+ for(const i of [0,1]){
+  const buttons=[20,100,180].map(x=>({name:'签到',png:solidPng(20,20),x,y:10,width:20,height:20}));
+  const page=await f.attach(i,buttons,{states:[
+   {placementId:'normal'},{placementId:'color',presentation:{grayscale:i}},
+   {placementId:'action',controlId:'award',interactable:!i}
+  ]});
+  proofs.push(await f.stage(page));
+ }
+ await f.ok(f.layout+'/adaptation/confirm',{selected:proofs});
+ const {pages}=await f.ok(f.delivery);
+ const result=await f.ok(f.delivery,{directory:f.destination,mode:'all',selected:pages.map(selection)});
+ const {families:[{states:[,target]}]}=await load(result.directory,result.stateFamilies.path);
+ const {layers,controls}=await load(result.directory,target.layout);
+ const placements=pairs=>pairs.map(pair=>layers.find(l=>l.id===pair.layerId).placementId);
+ assert.deepEqual(placements(target.delta.shared),['normal']);
+ assert.deepEqual(placements(target.delta.replaced),['color','action']);
+ assert.equal(controls[0].interactable,false);
 });
 
 test('经确认的两种业务状态提供稳定层、替换、增删和各自经审核的界面',async t=>{
@@ -206,6 +268,20 @@ test('经确认的两种业务状态提供稳定层、替换、增删和各自�
  const plan=await f.ok(projectPath+'/delivery');
  const packageResult=await f.ok(projectPath+'/delivery',{directory:f.destination,mode:'partial',planDigest:plan.planDigest,selected:projectProofs});
  const delivered=await load(packageResult.program.directory,'manifest.json');
+ assert.equal(plan.programGuideVersion,1);
+ assert.equal(delivered.programGuideVersion,1);
+ const guide=await readFile(join(packageResult.program.directory,delivered.guide),'utf8');
+ for(const page of delivered.pages){
+  assert.ok(guide.includes(page.layout.path));
+  assert.ok(guide.includes(page.versionId));
+ }
+ const guideFile=join(packageResult.program.directory,delivered.guide);
+ await rename(guideFile,guideFile+'.offline');
+ try{
+  const receipt=await f.ok(projectPath+'/delivery/receipts/'+packageResult.deliveryId);
+  assert.equal(receipt.availability,'needs-review');
+  assert.match(receipt.issue,/还原说明.md.*缺失/);
+ }finally{await rename(guideFile+'.offline',guideFile);}
  const {families:[projectFamily]}=await load(packageResult.program.directory,delivered.stateFamilies.path);
  assert.equal(projectFamily.baseItemId,pageIds[0]);
  assert.deepEqual(projectFamily.states.map(({itemId,businessState})=>[itemId,businessState]),
@@ -268,8 +344,17 @@ test('返修改件经联合确认后随新版程序包传递原 PNG 与前驱摘
  const revisions=f.layout+'/art-revisions';
  const candidate=await f.ok(revisions,{itemId:before.itemId,versionId:before.currentVersionId,instanceId:layer.id,filePath:revisionPath});
  const {pages:[current]}=await f.ok(revisions+'/'+candidate.id+'/adopt',{selected:[{itemId:before.itemId,instanceId:layer.id}]});
- assert.equal((await f.ok(f.delivery)).pages[0].status,'preview');
+ const [draft]=(await f.ok(f.delivery)).pages;
+ assert.equal(draft.status,'preview');
+ assert.deepEqual(selection(draft.lastConfirmed),selection(first.pages[0]));
+ assert.equal((await f.api(f.delivery,{directory:f.destination,mode:'all',selected:[selection(draft)]})).status,409);
+ const confirmed=await f.ok(f.delivery,{directory:f.destination,mode:'all',includeOriginals:true,selected:[selection(draft.lastConfirmed)]});
+ for(const file of first.files){
+  const bytes=await readFile(join(confirmed.directory,file.path));
+  assert.equal(sha(bytes),file.sha256);
+ }
  await f.ok(f.layout+'/adaptation/confirm',{selected:[await f.stage(current)]});
+ assert.equal((await f.api(f.delivery,{directory:f.destination,mode:'all',selected:[selection(draft.lastConfirmed)]})).status,409);
  const second=await deliver(),item=second.pages[0];
  const layout=await load(second.directory,item.layout.path),[asset]=layout.assets;
  assert.deepEqual(await readFile(join(second.directory,item.directory,asset.original.path)),changed);
@@ -278,6 +363,38 @@ test('返修改件经联合确认后随新版程序包传递原 PNG 与前驱摘
  assert.ok(!JSON.stringify(layout).includes(revisionPath));
  const previous=await load(first.directory,first.pages[0].layout.path);
  assert.deepEqual(await readFile(join(first.directory,first.pages[0].directory,previous.assets[0].original.path)),original);
+});
+
+test('工作台展示上次确认版，整批按确认版交付，选页可切换为新草稿联调',browserTestOptions,async t=>{
+ const f=await fixture(t),b=await f.openBrowser();
+ if(!b)return;
+ const button={name:'签到',png:solidPng(14,10),x:40,y:40,width:14,height:10};
+ const page=await f.attach(0,[button]);
+ await f.ok(f.layout+'/adaptation/confirm',{selected:[await f.stage(page)]});
+ const draft=await f.attach(0,[{...button,x:180}]);
+ await b.call('Page.navigate',{url:f.origin+'/batch-workbench?batchId='+f.batch.id});
+ const field=id=>'document.getElementById("batch-program-'+id+'")';
+ await b.wait('document.querySelector("#batch-detail")?.hidden===false');
+ await b.evaluate(field('delivery')+'.querySelector("summary").click()');
+ await b.wait(field('pages')+'.innerText.includes("上次确认版")');
+ assert.ok((await b.evaluate(field('pages')+'.innerText')).includes(page.currentVersionId));
+ await b.evaluate(field('directory')+'.value='+JSON.stringify(f.destination));
+ async function send(){
+  await b.wait('!'+field('submit')+'.disabled');
+  await b.evaluate(field('submit')+'.click()');
+  await b.wait(field('result')+'.querySelector("input")?.value');
+  const directory=await b.evaluate(field('result')+'.querySelector("input").value');
+  return (await load(directory,'manifest.json')).pages[0];
+ }
+ assert.equal((await send()).versionId,page.currentVersionId);
+ await b.evaluate(`(()=>{const mode=${field('mode')};mode.value="partial";mode.dispatchEvent(new Event("change"));})()`);
+ const select=field('pages')+'.querySelector("select")';
+ assert.equal(await b.evaluate(select+'?.value'),page.currentVersionId);
+ await b.evaluate(`(()=>{const version=${select};version.value="${draft.currentVersionId}";version.dispatchEvent(new Event("change"));
+  ${field('pages')}.querySelector("input").click();})()`);
+ const sent=await send();
+ assert.equal(sent.versionId,draft.currentVersionId);
+ assert.equal(sent.status,'preview');
 });
 
 const sampleDirectory=process.env.LAYERSCENE_TEST_PROGRAM_SAMPLE;

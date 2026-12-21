@@ -1,5 +1,5 @@
 import {withImageVersionAdoption} from './image-version-canvas.js';
-import {hasInstanceState,presentationFeature} from './instance-presentation.js';
+import {hasInstanceState,presentationFeature,stateIssue} from './instance-presentation.js';
 import {imageVersionDeletionBlocker} from './image-version-node-deletion.js';
 import { purgeProject, purgeReceipt, pendingPurges, retireProject, previewProjectRetirement, previewProjectPurge } from './project-purge.js';
 import { previewResourcePurge, purgeResource } from './resource-purge.js';
@@ -492,15 +492,21 @@ export class ProjectService {
   async transform(id, instanceId, changes, pageId) {
     const p=this.current(id), page=this.pageFor(p,pageId,instanceId), target=layerTarget(page,instanceId,ProjectError), instance=target.layer;
     const allowed=['x','y','width','height','rotation',...(instance?.type==='image'?['name']:[])];
+    if(instance&&p.artDelivery?.pageId===page.id&&p.requiredFeatures?.includes(presentationFeature))allowed.push('presentation','interactable');
     if (!changes || Object.keys(changes).some(key=>!allowed.includes(key))) throw new ProjectError('布局属性无效');
+    const issue=stateIssue(changes);
+    if(issue)throw new ProjectError(issue);
     for(const [key,value] of Object.entries(changes)) {
+      if(key==='presentation'||key==='interactable')continue;
       if(key==='name'){
         if(typeof value!=='string'||!value.trim()||value.trim().length>120)throw new ProjectError('图层名称须为 1 至 120 个字符');
         continue;
       }
       if(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>100000||(['width','height'].includes(key)&&value<=0)) throw new ProjectError('位置与旋转须为有限数字，显示尺寸须大于零');
     }
-    assertEditable(page,target.members,ProjectError);
+    const affected=changes.interactable!==undefined&&instance.controlId?
+      page.instances.filter(layer=>layer.controlId===instance.controlId):target.members;
+    assertEditable(page,affected,ProjectError);
     if (target.group) {
       if (Object.keys(changes).some(key=>!['x','y'].includes(key))) throw new ProjectError('图层组支持 X、Y 平移；尺寸与旋转请编辑成员');
       const x=Math.min(...target.members.map(n=>n.x)), y=Math.min(...target.members.map(n=>n.y));
@@ -509,6 +515,7 @@ export class ProjectService {
       for (const member of target.members) { member.x+=(changes.x??x)-x; member.y+=(changes.y??y)-y; }
     } else {
       this.history.record(p);Object.assign(instance,changes);
+      if(changes.interactable!==undefined)for(const layer of affected)layer.interactable=changes.interactable;
       const version=instance.type==='image'?p.versions.find(item=>item.id===instance.versionId):null;
       const restoredComponent=instance.type==='image'&&!instance.sourceImage&&
         page.canvasLayoutVersions?.current&&page.canvasLayoutVersions.current!=='manual';
@@ -516,7 +523,7 @@ export class ProjectService {
         for(const key of ['width','height'])if(changes[key]!==undefined)instance[key]=Math.max(1,Math.round(changes[key]));
       if(changes.name!==undefined)instance.name=changes.name.trim();
     }
-    p.revision++; this.bumpTargets(id,target.members.map(member=>member.id)); return copy(p);
+    p.revision++; this.bumpTargets(id,affected.map(member=>member.id)); return copy(p);
   }
   async addText(id, { name = '普通文字', content = '文字', role = 'ordinary', pageId } = {}) {
     const p = this.current(id),page=this.pageFor(p,pageId);

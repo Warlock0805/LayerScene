@@ -1137,6 +1137,9 @@ async function historyCommand(action){
   notice(action==='undo'?'已撤销上一步操作。':'已重做上一步操作。','success');
  });
 }
+function artInteraction(page,layer){
+  return layer.interactable??(layer.controlId?page.instances.find(item=>item.controlId===layer.controlId&&item.interactable!=null)?.interactable:null)??null;
+}
 function properties(){
   const page=currentPage(),layer=renderLayerProperties({page,selection:[...selectedIds],message:$('#selection-empty'),
     fields:$('#properties-form'),textForm:$('#text-form')});
@@ -1148,6 +1151,17 @@ function properties(){
   replaceLayerImage.title=replaceLayerImage.disabled?'解锁图片图层后可以更换图片。':'';
   if(!layer)return;
   $('#properties-form').querySelector('button').disabled=isLocked(page,layer);
+  const state=$('#art-layer-state');
+  state.hidden=layer.type==='group'||project.artDelivery?.pageId!==page.id||!project.requiredFeatures?.includes('instance-grayscale-v1');
+  if(!state.hidden){
+    const {grayscale,interactable}=$('#properties-form').elements;
+    grayscale.disabled=interactable.disabled=isLocked(page,layer);
+    const gray=layer.presentation?.grayscale??0;
+    if(grayscale.options.length>2)grayscale.remove(2);
+    if(gray>0&&gray<1)grayscale.add(new Option('保留灰度 '+gray,String(gray)));
+    grayscale.value=String(gray);
+    interactable.value=String(artInteraction(page,layer)??'');
+  }
   const layerName=$('#properties-form').elements.name;
   $('#image-layer-name').hidden=layer.type!=='image';layerName.disabled=isLocked(page,layer)||layer.type!=='image';layerName.value=layer.name;
   $('#selected-name').textContent=canvasLayerName(project,page.id,layer);
@@ -2408,6 +2422,12 @@ $('#properties-form').onsubmit=event=>{event.preventDefault();if(readOnlyCanvasP
  const changes={},fields=event.target.elements;
  for(const key of ['x','y','width','height','rotation'])if(!fields[key].disabled)changes[key]=Number(fields[key].value);
  if(!fields.name.disabled)changes.name=fields.name.value;
+ if(!$('#art-layer-state').hidden){
+  const layer=currentPage().instances.find(item=>item.id===selectedId);
+  const grayscale=Number(fields.grayscale.value),interactable=fields.interactable.value;
+  if(grayscale!==(layer.presentation?.grayscale??0))changes.presentation={grayscale};
+  if(interactable!==String(artInteraction(currentPage(),layer)??''))changes.interactable=interactable===''?null:interactable==='true';
+ }
  if(await applyLayerForm('properties-form',`${base()}/transform`,{pageId:currentPage().id,instanceId:selectedId,changes}))notice('布局已更新，请保存工程。');
 });};
 const replaceLayerImage=$('#layer-replace-image'),replacementFile=$('#layer-replace-file');

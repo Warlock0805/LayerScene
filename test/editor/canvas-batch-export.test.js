@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename,dirname,join} from 'node:path';
 import {test} from 'node:test';
@@ -54,6 +54,38 @@ async function fixture(t,{projectFileIO}={}){
  const base=projectPath+'/canvas-batch-exports';
  return {project,projectId,projectPath,operationId,items,pages,png,sources,components,opened,
   origin:()=>origin,canvasPost:(action,body)=>ok('/api/canvas/'+action,body),call:(action,body)=>call(base+'/'+action,body),ok:(action,body)=>ok(base+'/'+action,body),projectPost:(action,body)=>ok(projectPath+'/'+action,body)};
+}
+
+async function checkBatch({directory,pages}){
+ async function verified(root,{path,bytes,sha256}){
+  assert.doesNotMatch(path,/^[/\\]|\.\.|:/);
+  const data=await readFile(join(root,path));
+  assert.equal(data.length,bytes);
+  assert.equal(createHash('sha256').update(data).digest('hex'),sha256);
+  return data;
+ }
+ const receipt=JSON.parse(await readFile(join(directory,'manifest.json')));
+ assert.deepEqual(receipt.pages,pages);
+ for(const page of pages){
+  assert.equal(page.revision,receipt.revision);
+  assert.equal(page.manifest.path,page.folder+'/manifest.json');
+  assert.equal(page.guide.path,page.folder+'/程序实现说明.md');
+  const manifest=JSON.parse(await verified(directory,page.manifest));
+  assert.equal(manifest.pageId,page.pageId);
+  assert.equal(manifest.pageDigest,page.pageDigest);
+  const guide=await verified(directory,page.guide);
+  assert.ok(guide.toString().includes(page.pageId));
+  const detached=join(dirname(dirname(directory)),'独立收件',manifest.exportId);
+  await cp(join(directory,page.folder),detached,{recursive:true});
+  for(const file of manifest.files)await verified(detached,file);
+  const layout=JSON.parse(await readFile(join(detached,'layout.json')));
+  for(const layer of layout.layers.filter(layer=>layer.type==='image')){
+   const asset=manifest.files.find(file=>file.path===layer.asset);
+   assert.ok(asset,layer.asset);
+   assert.ok(guide.toString().includes(layer.asset));
+   assert.ok(guide.toString().includes(layer.versionId));
+  }
+ }
 }
 
 async function checkComponent(f,directory,index){
@@ -154,7 +186,7 @@ test('上一交付在单页写入失败或已暂存页面变化后仍完整，�
  const failed=await start(f.project.revision);
  await writePage(failed,pageIds[0]);await f.ok('prepare-page',{exportId:failed,pageId:pageIds[1]});
  const staging=(await readdir(root)).find(name=>name.includes(failed));
- await mkdir(join(root,staging,original.pages[1].folder,'assets','close-button.png'),{recursive:true});
+ await mkdir(join(root,staging,original.pages[1].folder,'程序实现说明.md'),{recursive:true});
  const writeError=await f.call('write-page',input(failed,pageIds[1]));
  assert.equal(writeError.status,500);
  assert.deepEqual(writeError.value.batchExportPages.map(page=>page.pageId),[pageIds[1]]);
@@ -173,6 +205,8 @@ test('上一交付在单页写入失败或已暂存页面变化后仍完整，�
  await f.projectPost('rename-page',{pageId:f.pages[2],name:'未选界面修改'});
  await writePage(retried,pageIds[1]);
  const delivered=await f.ok('finish',{exportId:retried});
+ await checkBatch(original);
+ await checkBatch(delivered);
  assert.deepEqual(delivered.pages.map(page=>page.pageId),pageIds);
  assert.deepEqual(await f.ok('finish',{exportId:retried}),delivered,'发布回执可在响应中断后恢复');
  for(const [index,page] of original.pages.entries()){

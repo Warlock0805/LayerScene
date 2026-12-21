@@ -3,7 +3,7 @@ import {lstat,mkdir,mkdtemp,readFile,readdir,rename,rm,writeFile} from 'node:fs/
 import {basename,join} from 'node:path';
 import {localPath,readSource,sourceDirectory,validId} from './canvas-sources.js';
 import {writeArtDeliveryManifest,writeArtDeliveryPage} from './batch-workbench-art-delivery.js';
-import {writeProgramDeliveryManifest,writeProgramDeliveryPage} from './batch-workbench-program-delivery.js';
+import {programGuideVersion,writeProgramDeliveryManifest,writeProgramDeliveryPage} from './batch-workbench-program-delivery.js';
 import {archivedProjectDeliveryReceipts} from './portable-project.js';
 import {imageVersionAdoption} from './image-version-layered.js';
 import {deliveryDigestPattern as digestPattern,deliveryFolders as folder,deliveryIdPattern as deliveryPattern,
@@ -115,7 +115,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   const pages=[];
   for(const page of project.pages)pages.push(await reviewPage(id,page));
   const shares=await projectShares(project,pages);
-  const plan={projectId:id,projectName:project.name,pages,shares,componentSizing:'design'};
+  const plan={projectId:id,projectName:project.name,pages,shares,componentSizing:'design',programGuideVersion};
   return {...plan,planDigest:digest(plan)};
  }
 
@@ -188,6 +188,9 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
    }
    const {art,program}=manifests;
    const inventory=new Map(program.files.map(file=>[file.path,file]));
+   if(program.programGuideVersion!==receipt.programGuideVersion||
+    program.programGuideVersion&&(program.guide!=='还原说明.md'||!inventory.has(program.guide)))
+    throw error('程序包的还原说明缺失或版本不一致，请核对原交付目录。');
    for(const scope of receipt.pages){
     const a=art.pages.find(value=>value.itemId===scope.itemId),p=program.pages.find(value=>value.itemId===scope.itemId);
     if(!a||!p||a.versionId!==scope.versionId||digest(scopeOf(p))!==digest(scopeOf(scope))||
@@ -384,7 +387,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
     const manifests={};
     for(const [key,name] of Object.entries(folder))manifests[key]={path:name+'/manifest.json',
      sha256:sha(await readFile(join(staging,name,'manifest.json')))};
-    const receipt={schemaVersion:1,kind:'layerscene-project-delivery',projectId:id,deliveryId,planDigest,mode,
+    const receipt={schemaVersion:1,kind:'layerscene-project-delivery',programGuideVersion,projectId:id,deliveryId,planDigest,mode,
      ...(input.includeOriginals?{includeOriginals:true}:{}),pages:included.map(scopeOf),...manifests};
     await writeFile(join(staging,'manifest.json'),json(receipt),{flag:'wx'});
     if((await review(id)).planDigest!==planDigest)throw error('交付期间的页面或确认版次已变化，请重新核对。');

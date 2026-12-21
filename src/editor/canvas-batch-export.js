@@ -1,9 +1,10 @@
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {renameSync} from 'node:fs';
 import {lstat,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {validId} from './canvas-sources.js';
 import {buildPageExportFiles,capturePageExport,pageExportFingerprint,writePageExportFiles} from './page-export.js';
+import {guidePath} from './program-guide.js';
 
 const lifetime=30*60*1000;
 const exportRoot=(service,id)=>join(service.directory(id),'exports');
@@ -129,7 +130,10 @@ export function createCanvasBatchExports(service,openDirectory,componentBatches)
    }
    await writePageExportFiles(join(batch.temp,page.folder),files);
    assertPages(service.current(id),[page]);
-   page.delivery={pageId,pageName:page.pageName,folder:page.folder,pageDigest:batch.active.layout.pageDigest,quality:quality.status};
+   const index=path=>({path:page.folder+'/'+path,bytes:files.get(path).length,sha256:createHash('sha256').update(files.get(path)).digest('hex')});
+   const {pageDigest,adoptedVersionId}=batch.active.layout;
+   page.delivery={pageId,pageName:page.pageName,folder:page.folder,pageDigest,revision:batch.revision,
+    ...(adoptedVersionId?{adoptedVersionId}:{}),manifest:index('manifest.json'),guide:index(guidePath),quality:quality.status};
    batch.active=null;
    return page.delivery;
   }catch(error){

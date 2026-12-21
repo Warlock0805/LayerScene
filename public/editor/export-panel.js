@@ -165,7 +165,7 @@ export function initExportPanel({root,api,getProject,getPage,onBack,fontAvailabl
     const info=result.assets?.find(asset=>asset.path===path.replace(/^originals\//,'assets/'));
     const image=frozen.layout.layers.find(l=>info?l.versionId===info.versionId:l.asset===path);
     const size=original?frozen.assets.find(asset=>asset.versionId===info?.versionId):info;
-    const link=element('a',path==='preview.png'?'整屏预览 PNG':path==='layout.json'?'通用布局 JSON':path==='project.layerscene.json'?'完整可编辑工程备份 · 所有界面与历史素材':path==='manifest.json'?'质量状态与文件摘要':path==='components.md'?'五列权威组件清单':`${original?'高清原始素材':'设计尺寸 PNG'} · ${image?.name??'图片组件'}${size?' · '+size.width+' × '+size.height:''}`);link.href=`/api/projects/${frozen.projectId}/exports/${result.id}/${path}`;link.download=(original?'原始-':'')+path.split('/').at(-1);link.target='_blank';link.rel='noopener';const row=element('p');row.append(link);(path==='components.md'?advanced:original?originalFiles:path.startsWith('assets/')?components:files).append(row);}
+    const link=element('a',path==='preview.png'?'整屏预览 PNG':path==='layout.json'?'通用布局 JSON':path==='project.layerscene.json'?'完整可编辑工程备份 · 所有界面与历史素材':path==='manifest.json'?'质量状态与文件摘要':path==='程序实现说明.md'?'程序实现说明 · 实例状态与资源复用':path==='components.md'?'五列权威组件清单':`${original?'高清原始素材':'设计尺寸 PNG'} · ${image?.name??'图片组件'}${size?' · '+size.width+' × '+size.height:''}`);link.href=`/api/projects/${frozen.projectId}/exports/${result.id}/${path}`;link.download=(original?'原始-':'')+path.split('/').at(-1);link.target='_blank';link.rel='noopener';const row=element('p');row.append(link);(path==='components.md'?advanced:original?originalFiles:path.startsWith('assets/')?components:files).append(row);}
    if(components.children.length>1)files.append(components);
    if(originalFiles.children.length>1)files.append(originalFiles);
    const preview=element('img');preview.src=`/api/projects/${frozen.projectId}/exports/${result.id}/preview.png`;preview.alt=`${frozen.layout.pageName} · 本次整屏预览`;preview.style.maxWidth='100%';files.append(preview);
@@ -203,4 +203,15 @@ export function layerReviewLabel(review){
  const status=review.status==='missing'?'分层复验依据缺失，请恢复原素材':review.status==='confirmed'?'分层复验已确认 · '+review.count+' 层':'分层复验已失效，请重新核对';
  return status+' · 工程修订 '+review.savedRevision+' · '+new Date(review.confirmedAt).toLocaleString()+
   '。原生图审核未通过，分层纠偏新增生图 0 次。正式交付仍需独立审核。来源图版 '+review.candidateId+'，原请求 '+review.requestId+'。';
+}
+
+export async function downloadSelection(path,body,current){
+ const token=document.querySelector('meta[name="editor-token"]').content;
+ const response=await fetch(path,{method:'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ if(!response.ok)throw new Error((await response.json()).error);
+ const zip=await response.blob();
+ if(!current())return;
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(zip);link.download='组件选件-'+crypto.randomUUID().slice(0,8)+'.zip';link.click();
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }

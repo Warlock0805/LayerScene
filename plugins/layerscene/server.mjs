@@ -269,7 +269,7 @@ async function saveWorkflow(){
  return {...await readWorkflow(),savedRevision:saved.revision};
 }
 const chunkSize=128*1024;
-const exportFiles=/^(?:preview\.png|layout\.json|manifest\.json|components\.md|project\.layerscene\.json|assets\/[-\w]+\.png)$/;
+const exportFiles=/^(?:preview\.png|layout\.json|manifest\.json|components\.md|程序实现说明\.md|project\.layerscene\.json|assets\/[-\w]+\.png)$/;
 let deliverySnapshot;
 const allAssets=()=>[...workflow.layout.retained,...workflow.members];
 const deliveryScope=()=>({operationId:workflow.operationId,scopeDigest:digest(assemblyInput)});
@@ -303,8 +303,8 @@ async function prepareDelivery(){
 }
 function deliveryDescriptor(snapshot){
  const layout={width:snapshot.layout.width,height:snapshot.layout.height,layers:snapshot.layout.layers.map(layer=>{
-  const {id,type,versionId,content,style,x,y,width,height,rotation,effectiveVisible,clip}=layer;
-  return {id,type,versionId,content,style,x,y,width,height,rotation,effectiveVisible,clip};
+  const {id,type,versionId,content,style,x,y,width,height,rotation,effectiveVisible,clip,imageFit,presentation}=layer;
+  return {id,type,versionId,content,style,x,y,width,height,rotation,effectiveVisible,clip,imageFit,presentation};
  })};
  return {exportId:snapshot.id,revision:snapshot.revision,layout,assets:snapshot.assets.map(({versionId,png})=>({versionId,length:png.length})),chunkSize};
 }
@@ -324,8 +324,12 @@ function storeDeliveryPreview({exportId,offset,part}){
  else if(offset>snapshot.preview.length||snapshot.preview.slice(offset,offset+part.length)!==part)throw new Error('本次预览内容已变化，请核对原交付');
  return {exportId,received:snapshot.preview.length};
 }
-function projectDelivery({id:exportId,revision,quality,files,directory}){
+function projectDelivery({id:exportId,revision,quality,files,directory,guide}){
  const expected=['preview.png','layout.json','manifest.json','components.md','project.layerscene.json',...allAssets().map(m=>'assets/'+m.versionId+'.png')];
+ if(guide!==undefined){
+  if(guide!=='程序实现说明.md')throw new Error('正式交付说明待核对');
+  expected.push(guide);
+ }
  if(typeof directory!=='string'||!Array.isArray(files)||files.length!==expected.length||!files.every(path=>typeof path==='string'&&exportFiles.test(path))||!expected.every(path=>files.includes(path)))throw new Error('正式交付文件待核对');
  return {exportId,projectId:scope.projectId,localEntry:origin.href,revision,quality,directory,files:files.map(name=>({name,url:new URL(`/deliveries/${scope.projectId}/${exportId}/${name}`,origin).href}))};
 }
@@ -454,6 +458,7 @@ async function call(name,args={},meta){
 const panel=await readFile(new URL('./entry.html',import.meta.url),'utf8');
 const workbenchPanel=globalCanvas?await readBatchWorkbenchPanel(origin):null;
 const verifiedRendererDigests=new Set([
+ 'cc0cbb5ef7547999e53b42f8258b6834f5e7a1751230212a893d016890418c71:fec49722326d8d371e22c20ad3ffe56be60ab8ef76373c8136e1f51d96edc74c',
  '4d85afb5ee104d3c6a8c9c221e544a2d81969361b88412457f3922710c752481:d8f43de70cfcdf633ec335c02a252db7bda373294ab17caae5abd1b2905d24be',
  'cc0cbb5ef7547999e53b42f8258b6834f5e7a1751230212a893d016890418c71:dccdd3e4e50c44305f16212a0f541186723c416b748ed3027cd5240727a96951',
  'cc0cbb5ef7547999e53b42f8258b6834f5e7a1751230212a893d016890418c71:496e6eb585a7a3bd306985e1a47206327c72e4b93e3d6ce8160d00cf9bb50508',

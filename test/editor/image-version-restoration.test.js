@@ -1,10 +1,11 @@
 import {installedCanvasPlugin} from '../../test-support/installed-canvas-plugin.js';
+import {readZip} from '../../test-support/read-zip.js';
 import {fixtureSpecs} from '../../test-support/component-handoff-fixture.js';
 import {samplePng,pngSize} from '../../src/editor/png.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {cp,mkdir,mkdtemp,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readdir,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -2605,6 +2606,120 @@ test('实例状态在观察中选择图标与文字，保留红点和锁标原�
  assert.equal(lock.instanceDetails,undefined);
 });
 
+
+test('观察清单未装配时可单独下载已审核组件和重复框，其他缺件不阻塞，旧修订拒绝下载',browserTestOptions,async t=>{
+ const rows=list+'| C02 | 待制作 | 绿色金边，排除数字 | 透明PNG | green-panel |\n';
+ const observations=[{...panel,repeatBoxes:[[44,3,74,25]],instanceDetails:[{z:0},{z:1,presentation:{grayscale:1},controlId:'award',interactable:false}]}];
+ const f=await fixture(t,null,undefined,panel,{list:rows,observations});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ await legacyReceipt(f,{...target,sourceSha256:sha(f.sourceBytes),listSha256:sha(rows)},{C01:solidPng(30,22,78)},true);
+ const profile=await mkdtemp(join(tmpdir(),'ls-unplaced-')),downloads=join(profile,'downloads');
+ await mkdir(downloads);
+ const edge=await openIsolatedEdge(t,profile);
+ t.after(async()=>{await edge?.close();await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:200});});
+ if(!edge)return;
+ await edge.call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+ await edge.call('Page.navigate',{url:f.url.href});
+ const click=async id=>{
+  const el='document.getElementById('+JSON.stringify(id)+')';
+  await edge.wait(el+'?.getClientRects().length && !'+el+'.disabled');
+  await edge.evaluate(el+'.click()');
+ };
+ await click('image-version-node-'+f.source.id);
+ await click('image-version-component-observation');
+ await edge.wait("document.querySelector('#restoration-summary').textContent.includes('1 / 2')");
+ assert.ok(await edge.evaluate("document.getElementById('restoration-export-open')?.getClientRects().length"));
+ await click('restoration-export-open');
+ await click('restoration-select-C01');
+ await click('restoration-export');
+ let archive;
+ for(let i=0;!archive&&i<100;i++){
+  await new Promise(resolve=>setTimeout(resolve,40));archive=(await readdir(downloads)).find(name=>name.endsWith('.zip'));
+ }
+ assert.ok(archive,await edge.evaluate("document.querySelector('#restoration-export-status').textContent"));
+ const zip=readZip(await readFile(join(downloads,archive))),layout=JSON.parse(zip.get('layout.json'));
+ assert.equal(zip.size,4);
+ assert.deepEqual(layout.layers.map(l=>[l.x,l.presentation?.grayscale??0]),[[4,0],[44,1]]);
+ assert.equal(layout.controls[0].interactable,false);
+ assert.equal(layout.layers[0].versionId,layout.layers[1].versionId);
+ assert.equal(layout.source.componentRevision,f.revisionId);
+ assert.doesNotMatch([...zip.values()].join(''),/每日签到|待制作/);
+ assert.equal((await f.ok(f.route)).nodes.length,1);
+ const {restoration}=await f.ok('/api/canvas/component-restoration/state?'+new URLSearchParams(target));
+ assert.match((await f.ok('/api/canvas/component-restoration/export-selection',{...target,componentIds:['C01'],selectionDigest:'x'},409)).error,/变化/);
+ assert.ok(restoration.selectionDigest);
+});
+
+test('从单页面板读取程序说明与布局，独立重建两色四实例和交互',browserTestOptions,async t=>{
+ const rows=list+'| C02 | 绿色底板 | 绿色金边，排除数字 | 透明PNG | green-panel |\n';
+ const observations=['C01','C02'].map((componentId,i)=>({
+  ...panel,componentId,referenceBBox:[4,3+i*16,34,16+i*16],repeatBoxes:[[44,3+i*16,74,16+i*16]],
+  instanceDetails:[{z:i*2,placementId:'normal-'+i},{z:i*2+1,placementId:'gray-'+i,presentation:{grayscale:1},
+    controlId:'control-'+i,interactable:i===1,condition:i?'未解锁':'已领取',restoreWhen:i?'达到等级':'次日',actionHint:i?'查看条件':''}]
+ }));
+ const f=await fixture(t,null,undefined,panel,{list:rows,observations});
+ const profile=await mkdtemp(join(tmpdir(),'ls-export-state-'));
+ const edge=await openIsolatedEdge(t,profile);
+ t.after(async()=>{await edge?.close();await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:200});});
+ if(!edge)return;
+ const parts={};
+ for(const [id,color] of [['C01','blue'],['C02','green']]){
+  parts[id]=Buffer.from(await edge.evaluate(`(()=>{
+   const c=document.createElement('canvas'),ctx=c.getContext('2d');c.width=30;c.height=13;ctx.fillStyle='${color}';
+   ctx.fillRect(0,0,30,13);return c.toDataURL().split(',')[1];
+  })()`),'base64');
+ }
+ await legacyReceipt(f,{pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId,sourceSha256:sha(f.sourceBytes),listSha256:sha(rows)},parts,true);
+ await edge.call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+ await edge.call('Page.navigate',{url:f.url.href});
+ const click=async id=>{
+  const el='document.getElementById('+JSON.stringify(id)+')';
+  await edge.wait(el+'?.getClientRects().length && !'+el+'.disabled');
+  await edge.evaluate(el+'.click()');
+ };
+ await click('image-version-node-'+f.source.id);
+ await click('image-version-component-observation');
+ await click('restoration-preview');
+ await click('restoration-confirm');
+ await edge.wait("document.querySelector('#canvas-component-review').hidden");
+ await click('image-version-adopt');
+ await edge.wait("document.querySelector('#page-list').textContent.includes('屏幕适配待确认')");
+ await click('export-button');
+ await click('export-originals');
+ await click('export-generate');
+ await edge.wait("document.querySelector('#export-status').textContent.includes('导出已完成')");
+ const links=await edge.evaluate("Array.from(document.querySelectorAll('#export-files a,#export-advanced a'),a=>[decodeURI(a.href.split('/exports/')[1].split('/').slice(1).join('/')),a.href,a.textContent])");
+ const files=new Map();
+ for(const [path,url] of links)files.set(path,await f.ok(url));
+ const layout=files.get('layout.json'),manifest=files.get('manifest.json'),guide=files.get(manifest.guide).toString();
+ assert.deepEqual(layout.requiredFeatures,['instance-grayscale-v1']);
+ assert.equal(layout.schemaVersion,2);
+ assert.equal(manifest.assets.length,2);
+ assert.equal(files.size,manifest.files.length+1);
+ assert.match(links.find(([path])=>path===manifest.guide)[2],/程序实现说明/);
+ for(const text of ['绿','未解锁','查看条件','达到等级','次日','已领取','可点击','不可点击','每日签到','共用'])assert.ok(guide.includes(text),text);
+ const preview=samplePng(files.get('preview.png'),80,60);
+ for(const [i,color] of [[0,[0,0,255]],[1,[0,128,0]]]){
+  const [normal,gray]=['normal','gray'].map(key=>layout.layers.find(l=>l.placementId===key+'-'+i));
+  assert.equal(normal.asset,gray.asset);
+  assert.equal(gray.presentation.grayscale,1);
+  const control=layout.controls.find(c=>c.id===gray.controlId);
+  assert.deepEqual(control.layerIds,[gray.id]);
+  assert.equal(control.interactable,i===1);
+  const asset=manifest.assets.find(a=>a.path===gray.asset);
+  assert.equal(sha(files.get(asset.original.path)),sha(parts['C0'+(i+1)]));
+  for(const layer of [normal,gray]){
+   const {x,y,width,height}=layer,texture=samplePng(files.get(layer.asset),width,height);
+   assert.deepEqual([...texture.slice(0,3)],color);
+   for(let row=0;row<height;row++)for(let col=0;col<width;col++){
+    const p=(row*width+col)*4,q=((row+y)*80+col+x)*4;
+    const value=Math.round(.2126*texture[p]+.7152*texture[p+1]+.0722*texture[p+2]);
+    for(let k=0;k<3;k++)assert.ok(Math.abs(preview[q+k]-(layer.presentation?.grayscale?value:texture[p+k]))<=1);
+    assert.equal(preview[q+3],texture[p+3]);
+   }
+  }
+ }
+});
 
 test('实例状态在图版预览、分层与屏幕适配共用原图，灰度保持透明度，切回正常完整恢复',browserTestOptions,async t=>{
  const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[44,3,74,25]],instanceDetails:[

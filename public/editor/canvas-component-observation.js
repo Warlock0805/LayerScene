@@ -1,4 +1,4 @@
-import {renderPagePreview} from './export-panel.js';
+import {renderPagePreview,downloadSelection} from './export-panel.js';
 import {showPresentation,inversePresentation,presentationDraft} from './instance-presentation.js';
 import {bindSubscriptionAnalysisChoices} from './subscription-settings.js';
 import {componentInheritance,inheritedStatus,inheritedMaterial} from './component-inheritance.js';
@@ -907,6 +907,49 @@ function observationEditor(get){
  return {show,startDrag};
 }
 
+function observationSelection(preview){
+ const open=document.createElement('button'),dialog=document.createElement('dialog');
+ open.id='restoration-export-open';open.textContent='导出选件';open.type='button';open.hidden=true;
+ dialog.id='restoration-export-dialog';dialog.setAttribute('aria-label','导出选件');
+ preview.before(open);preview.before(dialog);
+ return (plan,input,current)=>{
+  if(dialog.open)dialog.close();
+  open.hidden=!plan?.exportable?.length;
+  open.onclick=()=>{
+   const selected=new Set(),feedback=document.createElement('p'),save=document.createElement('button'),back=document.createElement('button');
+   save.id='restoration-export';save.type=back.type='button';save.disabled=true;save.textContent='下载选件包 ZIP';
+   feedback.id='restoration-export-status';feedback.setAttribute('role','status');
+   back.textContent='返回观察';back.onclick=()=>dialog.close();
+   dialog.replaceChildren('选取组件，按当前观察框导出图片、布局、程序实现说明和清单。');
+   const option=(id,name)=>{
+    const line=document.createElement('label'),check=document.createElement('input');
+    check.id='restoration-select-'+id;check.type='checkbox';line.append(check,name);dialog.append(line);
+    return check;
+   };
+   for(const {id,name} of plan.exportable){
+    const check=option(id,id+' · '+name);
+    check.onchange=()=>{
+     if(check.checked)selected.add(id);else selected.delete(id);
+     save.disabled=!selected.size;
+    };
+   }
+   const originals=option('originals','附带高清原件');
+   dialog.append(feedback,save,back);
+   save.onclick=async()=>{
+    save.disabled=true;
+    const active=()=>current()&&dialog.open&&save.isConnected;
+    try{
+     await downloadSelection('/api/canvas/component-restoration/export-selection',{...input,componentIds:[...selected],
+      selectionDigest:plan.selectionDigest,includeOriginals:originals.checked},active);
+     if(active())feedback.textContent='已开始下载选件包。';
+    }catch(error){if(active())feedback.textContent=error.message;}
+    finally{save.disabled=!selected.size;}
+   };
+   dialog.showModal();
+  };
+ };
+}
+
 export function initCanvasComponentObservation({address,api,visible,showProjectEntry,projectPage,assembly,labelVersion,showVersion,onReuse,onReviewScope,applyRestoration,onRestorationApplied,onReturnToNode}){
  const get=id=>document.getElementById(id),root=get('canvas-component-review'),trigger=get('canvas-component-observations');
  const sourceChoice=get('canvas-observation-source'),revisionChoice=get('canvas-observation-revision');
@@ -922,6 +965,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  const versions=get('canvas-restoration-versions'),issues=get('canvas-restoration-issues'),issueList=get('canvas-restoration-issues-list');
  const bar=get('restoration-bar'),summary=get('restoration-summary'),autoOrder=get('restoration-analyze');
  const preview=get('restoration-preview'),dialog=get('restoration-dialog'),compare=get('restoration-compare');
+ const renderSelection=observationSelection(preview);
  const image=get('restoration-image'),detail=get('restoration-detail'),confirm=get('restoration-confirm'),locateIssues=get('restoration-locate');
  let restoring=false;
  get('restoration-back').onclick=()=>dialog.close();
@@ -1186,6 +1230,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   issues.hidden=!available.length;
   const key=productionScope,turn=session;
   const active=()=>key===productionScope&&turn===session&&!root.hidden;
+  renderSelection(list&&plan,input,active);
   preview.onclick=async()=>{
    if(restoring||preview.disabled)return;
    restoring=true;updateRestorationTools();

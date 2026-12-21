@@ -16,7 +16,7 @@ import {appendInstances,componentPlacements,goldTitle,legacySegment,reviewedLoca
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {isImageVersionNodeDeleted} from './page-state.js';
 import {storeLayeredAsset,writeLayeredImageVersionSnapshot} from './image-version-layered.js';
-import {describePageLayout} from './page-export.js';
+import {describePageLayout,selectionPackage} from './page-export.js';
 import {overlaps,suggestOrder} from './restoration-order.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -254,7 +254,11 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     ...(legacySegment(item)?['visible-segment']:[]),...(item.progress?[item.progress]:[]),...(item.instanceDetails?[item.instanceDetails]:[])])]),...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]));
   const versions=Object.values(choices.restorations??{}).filter(version=>version.sourceVersionId===target.sourceVersionId&&
    version.revisionId===target.componentRevision).map(version=>({...version,current:choices.current===layoutKey(version.id)}));
+  const eligible=listStatus==='current'&&listFileStatus==='verified'?selected:[];
+  const selectionDigest=sha(JSON.stringify([project.revision,target,design,source.sha256,list.listSha256,list.observationVersion,
+   eligible.map(({row,artifactId,sha256,instanceDetails})=>[row.id,artifactId,sha256,instanceDetails])]));
   return {project,page,choices,design,selected,source,list,saved,template,texts,restoration:{versionId,corrections,applied,
+   selectionDigest,exportable:eligible.map(({row})=>({id:row.id,name:row.name})),
    available:selected.length,total:list.rows.length,blockingCount:missing.length,orderChanges,
    status:versionId?(versions.some(version=>version.id===versionId)?'generated':'ready'):'missing',issues,versions,
    canReturnToOriginal:choices.current!=='manual'&&!!choices.parked.manual}};
@@ -512,6 +516,32 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     ...(local?{batchId:local.batchId,listEntryId:local.listEntryId}:{})})),issues:plan.restoration.issues};
  }
 
+ async function exportSelection(input){
+  const target=scope(input),{componentIds,selectionDigest,includeOriginals}=input;
+  const check=async()=>{
+   const plan=await proposal(await inspect(target),input.layoutMode);
+   if(plan.restoration.selectionDigest!==selectionDigest)throw error('原图、组件或观察修订已变化，请刷新后重新选择。');
+   return plan;
+  };
+  const plan=await check(),{project,page,list,source}=plan;
+  const ids=new Set(Array.isArray(componentIds)?componentIds:[]);
+  if(!ids.size||ids.size!==componentIds.length||!componentIds.every(id=>plan.restoration.exportable.some(c=>c.id===id)))
+   throw error('请从当前修订的可用组件中选择。');
+  const selected=plan.selected.filter(s=>ids.has(s.row.id));
+  const controls=new Set(selected.flatMap(s=>s.instanceDetails?.map(d=>d.controlId).filter(Boolean)??[]));
+  const texts=plan.texts.filter(t=>controls.has(t.controlId));
+  // 只按所选观察实例制作内存布局，不生成或替换工程中的分层稿。
+  const {layout,assets,versions}=await makeLayout(target,{...plan,selected,texts,saved:null,template:null},
+   stableId('selected-observations',target,list.observationVersion),{detached:true});
+  for(const layer of layout.instances)if(layer.type==='image'&&!layer.canvasPlacement.referenceBBox){
+   const bytes=assets.find(a=>a.versionId===layer.versionId).bytes;
+   Object.assign(layer,pngSize(bytes),{x:null,y:null,rotation:0,unplaced:true});
+  }
+  await check();
+  return selectionPackage({...project,versions:[...project.versions,...versions]},
+   {id:page.id,name:page.name,...layout},assets,{includeOriginals:includeOriginals===true,
+    source:{...target,sourceSha256:source.sha256,listSha256:list.listSha256,observationVersion:list.observationVersion??0}});
+ }
  async function preview(input){
   const target=scope(input),{versionId}=input;
   const plan=await restorationPlan(await inspect(target),input);
@@ -680,5 +710,5 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const {listFileStatus,listStatus}=inspected.prepared;
   return {available:selected.map(member=>member.row.id),issues:restoration.issues,listFileStatus,listStatus};
  }
- return {reconnect,image,state,preview,generate,generateNode,select,inspect,inventory,share};
+ return {reconnect,image,state,preview,exportSelection,generate,generateNode,select,inspect,inventory,share};
 }

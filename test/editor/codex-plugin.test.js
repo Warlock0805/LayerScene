@@ -2164,7 +2164,7 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  await mkdir(priorStage,{recursive:true});
  await writeFile(join(priorStage,'preview.png'),'上次中断的未发布文件');
  const exported=await run('layerscene_finish_delivery',{exportId:delivery.exportId,fonts,confirmed:true});
- assert.equal(exported.files.length,9);
+ assert.equal(exported.files.length,10);
  const deliveredLayout=JSON.parse(await readFile(join(exported.directory,'layout.json'),'utf8'));
  for(const {versionId,sha256} of [...retained,...members]){
   const layer=deliveredLayout.layers.find(item=>item.versionId===versionId);
@@ -2190,6 +2190,12 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  assert.equal(opened.status,200);
  assert.match(opened.body,new RegExp(new URL(endpoint).pathname));
  const cookie=opened.cookie.split(';')[0];
+ const guide=exported.files.find(file=>file.name==='程序实现说明.md');
+ assert.equal((await fetch(guide.url)).status,200);
+ const guideResponse=await fetch(endpoint.replace('preview.png',encodeURIComponent(guide.name)),{headers:{cookie}});
+ assert.equal(guideResponse.status,200);
+ assert.match(guideResponse.headers.get('content-disposition'),/filename\*=UTF-8''/);
+ assert.match(await guideResponse.text(),/金币 \+100/);
  const file=await fetch(endpoint,{headers:{cookie}});
  assert.equal(file.status,200);
  assert.deepEqual(Buffer.from(await file.arrayBuffer()),png);
@@ -2226,6 +2232,11 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  const reopenedCopy=await new ProjectService(root).open(copy.id);
  assert.equal(reward(reopenedCopy).content,'金币 +200');
  assert.equal(reward(service.current(id)).content,'金币 +100');
+ const guideFile=join(exported.directory,guide.name),originalGuide=await readFile(guideFile);
+ await writeFile(guideFile,Buffer.alloc(originalGuide.length,0x41));
+ assert.equal((await cold.tool('layerscene_delivery_state',{exportId:delivery.exportId})).isError,true);
+ await writeFile(guideFile,originalGuide);
+ assert.deepEqual((await cold.tool('layerscene_delivery_state',{exportId:delivery.exportId})).structuredContent,exported);
  assert.equal(envelopes.length,3,'只派发原设计、装配和整屏审核，无图片制作请求');
 });
 

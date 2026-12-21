@@ -1,4 +1,5 @@
 import {createBatchReadiness} from './batch-readiness.js';
+import {exportLibrarySelection} from './page-export.js';
 import {createClientConnection} from './client-connection.js';
 import {createSubscription} from './subscription.js';
 import {createProjectDialogue,dialogueContext} from './project-dialogue.js';
@@ -1358,8 +1359,9 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(req.headers['sec-fetch-site']==='cross-site'&&!localNavigation) throw new ProjectError('请从本机编辑器打开工程',403);
       if(deliveryLink){
         const [,id,exportId,path]=deliveryLink;
-        await service.verifyExistingAssetsExportFile(id,exportId,path);
-        const file=`/api/projects/${id}/exports/${exportId}/${path}`;
+        const decoded=decodeURI(path);
+        await service.verifyExistingAssetsExportFile(id,exportId,decoded);
+        const file=`/api/projects/${id}/exports/${exportId}/${encodeURI(decoded)}`;
         res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
         res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
         return send(200,`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${file}"><title>打开正式交付</title><a href="${file}">打开原交付文件</a>`,'text/html; charset=utf-8');
@@ -1981,12 +1983,13 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(url.pathname==='/api/canvas/project-reuse'&&req.method==='GET')return send(200,await projectCanvasReuse.list(Object.fromEntries(url.searchParams)));
       const inheritAction=url.pathname.match(/^\/api\/canvas\/component-inheritance\/(choices|preview|apply)$/);
       if(inheritAction&&req.method==='POST')return send(200,await inheritance[inheritAction[1]](body));
-      const componentRestoration=url.pathname.match(/^\/api\/canvas\/component-restoration\/(state|image|preview|generate|generate-node|select)$/);
+      const componentRestoration=url.pathname.match(/^\/api\/canvas\/component-restoration\/(state|image|preview|export-selection|generate|generate-node|select)$/);
       if(componentRestoration){
         const [,action]=componentRestoration;
         const input=Object.fromEntries(url.searchParams);
         if(req.method==='GET'&&action==='image')return send(200,await projectComponentRestoration.image(input),'image/png');
         if(req.method==='GET'&&action==='state')return send(200,await projectComponentRestoration.state(input));
+        if(req.method==='POST'&&action==='export-selection')return send(200,await projectComponentRestoration.exportSelection(body),'application/zip');
         if(req.method==='POST'&&action==='generate-node')return send(200,await projectComponentRestoration.generateNode(body));
         if(req.method==='POST'&&['generate','select','preview'].includes(action))return send(200,await projectComponentRestoration[action](body));
       }
@@ -2533,12 +2536,22 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       }
       const canvasBatchExport=url.pathname.match(/^\/api\/projects\/([^/]+)\/canvas-batch-exports\/(start|prepare-page|write-page|finish|cancel|open)$/);
       if(canvasBatchExport&&req.method==='POST')return send(200,await canvasBatchExports(canvasBatchExport[1],canvasBatchExport[2],body));
+      const selection=url.pathname.match(/^\/api\/projects\/([^/]+)\/export-selection$/);
+      if(selection&&req.method==='POST'){
+        const id=selection[1];
+        const zip=await service.candidateOperation(id,()=>exportLibrarySelection(service,id,body));
+        return send(200,zip,'application/zip');
+      }
       const exporting=url.pathname.match(/^\/api\/projects\/([^/]+)\/(prepare-export|finish-export|exports)(?:\/([^/]+)\/(.+))?$/);
       if(exporting){
         const [,id,action,exportId,path]=exporting;
         if(req.method==='POST'&&action==='prepare-export')return send(200,await service.preparePageExport(id,body));
         if(req.method==='POST'&&action==='finish-export')return send(200,await service.finishPageExport(id,body));
-        if(req.method==='GET'&&action==='exports'&&exportId&&path){const file=await service.exportFile(id,exportId,path);res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Disposition':`inline; filename="${path.split('/').at(-1)}"`});return res.end(file.bytes);}
+        if(req.method==='GET'&&action==='exports'&&exportId&&path){
+          const decoded=decodeURI(path),file=await service.exportFile(id,exportId,decoded),name=decoded.split('/').at(-1);
+          const disposition=name===encodeURIComponent(name)?`inline; filename="${name}"`:`inline; filename*=UTF-8''${encodeURIComponent(name)}`;
+          res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Disposition':disposition});return res.end(file.bytes);
+        }
       }
       const projectPurgePreview=url.pathname.match(/^\/api\/projects\/([^/]+)\/preview-project-purge$/);
       if(projectPurgePreview&&req.method==='POST')return send(200,await service.previewProjectPurge(projectPurgePreview[1],body));

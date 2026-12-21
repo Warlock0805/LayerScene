@@ -165,3 +165,29 @@ test('工程层与节点同次同步时复核图版快照，外部改写则整�
  assert.equal(next.layout.layers[0].versionId,saved.pages[0].instances[0].versionId);
  assert.equal((await service.undo(id)).pages[1].imageVersionCanvas.nodes[0].versionId,node.versionId);
 });
+
+for(const step of ['预览后','替换前','撤销时'])test(step+'磁盘被其他窗口修改，保留磁盘内容和当前全部绑定',async t=>{
+ const context=await setup(t),{service,id}=context;
+ const submitted=select(context,[0,2]);
+ if(step==='撤销时')await service.layers(id,submitted);
+ const file=join(service.directory(id),'project.json');
+ const before=structuredClone(service.current(id));
+ const concurrent=JSON.stringify({...before,name:'其他窗口的版本'});
+ if(step==='预览后')await writeFile(file,concurrent);
+ else service.projectFileIO={async writeFile(...args){await writeFile(...args);await writeFile(file,concurrent);}};
+ await assert.rejects(step==='撤销时'?service.undo(id):service.layers(id,submitted),{status:409});
+ assert.equal(await readFile(file,'utf8'),concurrent);
+ assert.deepEqual(service.current(id),before);
+});
+
+test('同步设定的后续制作标准可整次撤销并在重开后重做',async t=>{
+ const context=await setup(t),{service,id}=context;
+ const saved=await service.layers(id,{...select(context,[0,2]),preferred:true});
+ const version=saved.versions.at(-1);
+ assert.equal(version.preferredVersion.projectId,id);
+ await service.undo(id);
+ const read=async()=>(await service.open(id)).versions.find(v=>v.id===version.id).preferredVersion;
+ assert.equal(await read(),undefined);
+ await service.redo(id);
+ assert.deepEqual(await read(),version.preferredVersion);
+});

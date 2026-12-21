@@ -21,3 +21,5 @@
 - `test/editor/color-variants.test.js` 的「导回时独立设为标准」「仅配色修订」通过。实测未选实例仍指向原件，其他用途、风格和工程不复用手修，其他颜色从正常母版派生。`test/editor/image-version-layered.test.js` 核对节点单独保存、跨图版同步、写入中断重传、重开和离线恢复的标准范围、版本引用和原 PNG。
 - `test/editor/image-version-restoration.test.js` 使用隔离工程、模拟识别和本地审核回执，核对底板从 X 4 移到 12 后手修原件及前版不变。迟到图保留原请求，分别验证默认保留、独立分支、明确替换、继承后再编辑及同款重复位置。无头 Edge 验证观察面板两图可见、可另存分支。`test/editor/export-browser.test.js` 的「高清原件导回手修」与两项跨页手修测试验证开关、作用范围与保存。
 - 合并配色编辑和跨页同步后，配色、手修、同步、节点、备份和候选 6 个测试文件通过 83 项。独立使用 `LAYERSCENE_IMAGE_VERSION_PERF=history`、`--expose-gc` 补验历史内存项通过。最后针对继承保护和节点保存复验 12 项全部通过。
+
+审查回归 `test/editor/revision-sync.test.js` 13/13。同步并设后续标准、撤销重开、重做重开依次核对标准范围存在、清除、恢复。

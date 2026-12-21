@@ -828,6 +828,7 @@ export class ProjectService {
   }
   async writeProject(id,bindingChange,expectedRevision,submitted,diskDigest) {
     const current=this.current(id),revision=current.revision;
+    if(bindingChange?.syncId)diskDigest=this.savedDigests.get(id);
     const nodePresence=bindingChange?.imageVersionNodePresence;
     const applyNodePresence=nodePresence&&(project=>{
       const {pageId,nodeId,deleted}=nodePresence,page=this.pageFor(project,pageId);
@@ -1064,6 +1065,8 @@ export class ProjectService {
       const destination=join(dir,'project.json'),waits=[20,40,80,160,200];
       for(let attempt=0;;attempt++){
         try{
+          if(diskDigest&&(!existsSync(destination)||createHash('sha256').update(readFileSync(destination)).digest('hex')!==diskDigest))
+            throw new ProjectError('保存冲突，原工程已改变，请核对磁盘内容。',409);
           if(bindingChange){
             bindingChange.validate?.();
             if(projectDialogue&&(this.current(id)!==current||current.revision!==revision||JSON.stringify(current)!==dialogueBase))throw new ProjectError('工程在保存分析期间已更新，请重新核对。',409);
@@ -1120,8 +1123,6 @@ export class ProjectService {
             current.revision=p.revision;
           }else if(verify){
             assertCurrent();
-            if(diskDigest&&createHash('sha256').update(readFileSync(destination)).digest('hex')!==diskDigest)
-              throw new ProjectError('保存冲突，原工程已改变，请核对磁盘内容。',409);
             renameSync(temp,destination);
           }
           else await rename(temp,destination);

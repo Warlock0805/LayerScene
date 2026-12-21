@@ -637,6 +637,311 @@ test('旧缩略图迟到后，卡片、详情、对比和改图显示同一个�
  assert.ok(await w.evaluate('document.querySelector("#image-version-edit-source").src.includes("'+latest.versionId+'")'));
 });
 
+async function layerGestureFixture(t,node){
+ const fixture=await nodeExportFixture(t),w=await fixture.openWindow();if(!w)return;
+ if(node){
+  await w.edit('下层');
+  await w.click('#node-layer-add-text');
+ }else{
+  await w.click('#canvas-edit-toggle');
+  const n=await w.evaluate('document.querySelectorAll("#stage .instance").length');
+  await w.click('#add-text');
+  await w.wait(`document.querySelectorAll("#stage .instance").length===${n+1}`);
+  await w.click('#add-text');
+  await w.wait(`document.querySelectorAll("#stage .instance").length===${n+2}`);
+ }
+ const prefix=node?'#node-layer-':'#project-layer-';
+ const stage=node?'#node-layer-design':'#stage',rows=node?'#node-layer-list button':'#layer-list button';
+ const layers=node?'#node-layer-design button':'#stage .instance';
+ const selected=()=>w.evaluate(`[...document.querySelectorAll('${rows}')].flatMap((row,i)=>row.getAttribute("aria-pressed")==="true"?[i]:[])`);
+ const positions=()=>w.evaluate(`[...document.querySelectorAll('${layers}')].slice(-2).map(item=>[parseFloat(item.style.left),parseFloat(item.style.top)])`);
+ const start=node?[[40,23],[40,23]]:[[24,24],[24,24]];
+ assert.deepEqual(await positions(),start);
+ const chooseA=async()=>{
+  const row=rows+':nth-child(2)';
+  await w.evaluate(`document.querySelector('${row}').scrollIntoView({block:"nearest"})`);
+  await (await pointer(await point(row))).release();
+  assert.deepEqual(await selected(),[1]);
+ };
+ const point=(selector=layers+':last-child')=>w.evaluate(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:Math.round(r.left+8),y:Math.round(r.top+8)}})()`);
+ const pointer=async (origin,modifiers=0,count=1)=>{
+  const send=(type,x=0,y=0)=>w.call('Input.dispatchMouseEvent',{type,x:origin.x+x,y:origin.y+y,button:'left',
+   buttons:type==='mouseReleased'?0:1,clickCount:count,modifiers});
+  await send('mousePressed');
+  return {move:(x,y)=>send('mouseMoved',x,y),release:(x,y)=>send('mouseReleased',x,y)};
+ };
+ const drag=async (x,y=0,modifiers=0)=>{
+  const p=await pointer(await point(),modifiers);await p.move(x,y);await p.release(x,y);
+ };
+ return {...fixture,w,prefix,stage,rows,layers,selected,positions,start,chooseA,point,pointer,drag};
+}
+
+for(const node of [false,true])test(`${node?'节点':'工程'}分层按下保留选择，微抖单击与拖动在 3 像素处分界`,browserTestOptions,async t=>{
+ const f=await layerGestureFixture(t,node);if(!f)return;
+ const {w,chooseA,selected,positions,start,point,pointer,drag,prefix}=f;
+ await chooseA();
+ const micromove=await pointer(await point());
+ assert.deepEqual(await selected(),[1]);
+ await micromove.move(2,0);await micromove.release(2,0);
+ assert.deepEqual(await selected(),[0]);
+ assert.deepEqual(await positions(),start);
+ await chooseA();
+ const back=await pointer(await point());
+ await back.move(3,0);await back.move(0,0);await back.release();
+ assert.deepEqual(await selected(),[1]);
+ assert.deepEqual(await positions(),start);
+ await w.click(prefix+'clear');
+ await drag(12);
+ assert.deepEqual(await selected(),[]);
+ assert.deepEqual(await positions(),start);
+ await chooseA();
+ await drag(3);
+ if(!node)await w.wait('document.querySelector("#notice").textContent.includes("位置已更新")');
+ assert.deepEqual(await selected(),[1]);
+ assert.deepEqual(await positions(),node?[[43,23],[40,23]]:[[27,24],[24,24]]);
+ await drag(0);
+ assert.deepEqual(await selected(),[0]);
+ await drag(0,95);
+ if(!node)await w.wait('!document.querySelector("#page-source-file").disabled');
+ await chooseA();
+ await drag(4,0);
+ if(!node)await w.wait('!document.querySelector("#page-source-file").disabled');
+ assert.deepEqual(await positions(),node?[[47,23],[40,118]]:[[31,24],[24,119]]);
+ assert.deepEqual(await selected(),[1]);
+ await drag(0);
+ assert.deepEqual(await selected(),[0]);
+});
+
+for(const node of [false,true])test(`${node?'节点':'工程'}分层多选和组去重同移，锁定成员阻止整次移动`,browserTestOptions,async t=>{
+ const f=await layerGestureFixture(t,node);if(!f)return;
+ const {w,chooseA,selected,positions,start,drag,prefix,rows}=f;
+ const waitChange=async message=>{
+  if(!node)await w.wait(`document.querySelector('#notice').textContent.includes('${message}')`);
+ };
+ await chooseA();
+ await drag(0,0,8);
+ assert.deepEqual(await selected(),[0,1]);
+ await drag(9,5);
+ const moved=node?[[49,28],[49,28]]:[[33,29],[33,29]];
+ assert.deepEqual(await positions(),moved);
+ await waitChange('位置已更新');
+ assert.deepEqual(await selected(),[0,1]);
+ await w.click(prefix+'undo');
+ await waitChange('已撤销');
+ assert.deepEqual(await positions(),start);
+ await w.click(prefix+'redo');
+ await waitChange('已重做');
+ assert.deepEqual(await positions(),moved);
+ await w.click(prefix+'group');
+ await w.wait(`document.querySelector('${rows}').textContent.startsWith("组")`);
+ await drag(7);
+ await waitChange('位置已更新');
+ assert.deepEqual(await positions(),node?[[56,28],[56,28]]:[[40,29],[40,29]]);
+ if(node){
+  await w.evaluate(`(()=>{
+   const input=document.querySelector('#node-layer-x');input.value='49';input.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+ }else{
+  await w.click(prefix+'undo');await waitChange('已撤销');
+ }
+ assert.deepEqual(await positions(),moved);
+ await drag(0,0,1);
+ assert.deepEqual(await selected(),[1]);
+ await w.click(rows);
+ await drag(0,0,8);
+ assert.deepEqual(await selected(),[0,1]);
+ await drag(-9,-5);
+ await waitChange('位置已更新');
+ assert.deepEqual(await positions(),start);
+ await drag(0,0,1);
+ await w.click(prefix+'lock-selection');
+ await w.wait(`document.querySelector('${rows}:nth-child(2)').textContent.includes("锁定")`);
+ await w.click(rows);
+ await drag(8);
+ assert.deepEqual(await positions(),start);
+ assert.match(await w.evaluate(`document.querySelector('${node?'#node-layer-status':'#notice'}').innerText`),/已锁定/);
+});
+
+for(const node of [false,true])test(`${node?'节点':'工程'}分层取消及丢失捕获还原预览和属性草稿`,browserTestOptions,async t=>{
+ const f=await layerGestureFixture(t,node);if(!f)return;
+ const {w,chooseA,selected,positions,start,point,pointer,layers,drag}=f;
+ await chooseA();
+ const content=node?'#node-layer-text':'#text-form [name=content]';
+ const x=node?'#node-layer-x':'#properties-form [name=x]';
+ const name=node?'#node-layer-name':'#text-form [name=name]';
+ const edit=(selector,value)=>w.evaluate(`(()=>{
+  const input=document.querySelector('${selector}');input.value='${value}';input.dispatchEvent(new Event('input',{bubbles:true}));
+ })()`);
+ const values=()=>w.evaluate(`['${content}','${x}','${name}'].map(s=>document.querySelector(s).value)`);
+ await edit(content,'文字草稿');
+ await edit(name,node?'':'名称草稿');
+ await edit(x,node?'':'75');
+ const draft=['文字草稿',node?'':'75',node?'':'名称草稿'];
+ for(const reason of ['Escape','lostpointercapture','pointercancel','blur']){
+  const p=await pointer(await point());
+  await p.move(18,0);
+  assert.deepEqual(await positions(),node?[[58,23],[40,23]]:[[42,24],[24,24]]);
+  if(reason==='Escape'){
+   for(const type of ['keyDown','keyUp'])await w.call('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  }else if(reason==='blur')await w.evaluate('window.dispatchEvent(new Event("blur"))');
+  else{
+   const capture=node?'#node-layer-viewport':layers+':last-child';
+   assert.ok(await w.evaluate(`document.querySelector('${capture}').hasPointerCapture(1)`));
+   await w.evaluate(`document.querySelector('${capture}').${reason==='pointercancel'?'dispatchEvent(new PointerEvent("pointercancel",{pointerId:1}))':'releasePointerCapture(1)'}`);
+  }
+  await p.move(20,0);await p.release(20,0);
+  assert.deepEqual(await positions(),start,reason);
+  assert.deepEqual(await selected(),[1],reason);
+  assert.deepEqual(await values(),draft,reason);
+ }
+ await drag(8);
+ if(!node)await w.wait('document.querySelector("#notice").textContent.includes("位置已更新")');
+ assert.deepEqual(await values(),draft);
+});
+
+for(const node of [false,true])test(`${node?'节点':'工程'}分层缩放后按设计坐标移动并保存重开`,browserTestOptions,async t=>{
+ const f=await layerGestureFixture(t,node);if(!f)return;
+ const {w,chooseA,selected,positions,start,point,pointer,drag,prefix,reopen,readNode}=f;
+ const zoom=node?'#node-layer-zoom':'#zoom-label';
+ const saved=()=>w.wait(node?'document.querySelector("#node-layer-status").textContent.includes("已保存")&&!document.querySelector("#node-layer-save").disabled':'document.querySelector("#save-state").textContent==="已保存"');
+ await w.click(node?'#node-layer-save':'#save-button');
+ await saved();
+ await chooseA();
+ const evidence=process.env.LAYERSCENE_GESTURE_EVIDENCE;
+ async function screenshot(label){
+  if(!evidence)return;
+  await mkdir(evidence,{recursive:true});
+  const {data}=await w.call('Page.captureScreenshot',{format:'png'});
+  await writeFile(join(evidence,(node?'node':'project')+'-'+label+'.png'),Buffer.from(data,'base64'));
+ }
+ const [a,b]=start;
+ for(const [scale,expected] of [[50,48],[100,72],[200,84]]){
+  await w.click(node?'#node-layer-fit':'#fit-button');
+  if(scale!==100){
+   const direction=scale===50?1:-1;
+   for(const delta of [200,110.62837])await w.call('Input.dispatchMouseEvent',{type:'mouseWheel',...await point(),deltaX:0,deltaY:delta*direction});
+  }
+  await w.wait(`document.querySelector('${zoom}').textContent==='${scale}%'`);
+  if(scale===50){
+   await screenshot('before');
+   const back=await pointer(await point());
+   await back.move(3);await back.move(0);await back.release();
+  }
+  await drag(24);
+  if(!node)await w.wait(`!document.querySelector('#page-source-file').disabled&&document.querySelector('#notice').textContent.includes("位置已更新")&&Number(document.querySelector('#properties-form [name=x]').value)===${a[0]+expected}`);
+  assert.deepEqual(await selected(),[1]);
+  assert.deepEqual(await positions(),[[a[0]+expected,a[1]],b]);
+  if(scale===200)await screenshot('after');
+ }
+ await w.click(prefix+'undo');
+ if(!node)await w.wait('document.querySelector("#notice").textContent.includes("已撤销")');
+ assert.deepEqual(await positions(),[[a[0]+72,a[1]],b]);
+ await w.click(prefix+'redo');
+ if(!node)await w.wait('document.querySelector("#notice").textContent.includes("已重做")');
+ if(!node)await w.click('#save-button');
+ await saved();
+ await w.click(node?'#node-layer-return':'#canvas-edit-return');
+ const layers=node?(await readNode()).layers:(await reopen()).pages[0].instances;
+ assert.deepEqual(layers.slice(-2).map(l=>[l.x,l.y]),[[a[0]+84,a[1]],b]);
+});
+
+for(const node of [false,true])test(`${node?'节点':'工程'}分层多选移动发生冲突时核对新版后再应用`,browserTestOptions,async t=>{
+ const f=await layerGestureFixture(t,node);if(!f)return;
+ const {w,readNode,reopen,openWindow,chooseA,drag,positions,start}=f;
+ const save=async browser=>{
+  await browser.click(node?'#node-layer-save':'#save-button');
+  await browser.wait(node?'document.querySelector("#node-layer-status").textContent.includes("已保存")&&!document.querySelector("#node-layer-save").disabled':'document.querySelector("#save-state").textContent==="已保存"');
+ };
+ await save(w);
+ const peer=await openWindow();
+ await peer.click(node?'#image-version-open-layered-node':'#canvas-edit-toggle');
+ await peer.click(node?'#node-layer-list button':'#layer-list button');
+ await chooseA();
+ await drag(0,0,8);
+ if(node)await drag(4);
+ const distance=node?6:10;
+ const pointer=await f.pointer(await f.point());
+ await pointer.move(distance,0);
+ await peer.evaluate(`(()=>{
+  const input=document.querySelector('${node?'#node-layer-x':'#properties-form [name=x]'}');
+  input.value='66';input.dispatchEvent(new Event('input',{bubbles:true}));
+ })()`);
+ if(!node){
+  await peer.click('#properties-form button');
+  await peer.wait('document.querySelector("#save-state").textContent.includes("未保存")');
+ }
+ await save(peer);
+ await pointer.release(distance,0);
+ if(node)await w.click('#node-layer-save');
+ else{
+  await w.wait('document.querySelector("#project-conflict").open');
+  await w.click('#project-conflict-review');
+ }
+ const action=node?'#node-layer-reapply-move':'#project-layer-reapply-move';
+ await w.wait(`document.querySelector('${action}')?.getClientRects().length`);
+ const read=async()=>(node?(await readNode()).layers:(await reopen()).pages[0].instances).slice(-2).map(l=>[l.x,l.y]);
+ const latest=[start[0],[66,start[1][1]]];
+ assert.deepEqual(await read(),latest);
+ assert.deepEqual(await positions(),latest);
+ await w.click(action);
+ if(!node)await w.wait('document.querySelector("#notice").textContent.includes("位置已更新")');
+ await save(w);
+ assert.deepEqual(await read(),node?[[50,23],[76,23]]:[[34,24],[76,24]]);
+});
+
+for(const node of [false,true])test(`${node?'节点':'工程'}分层只读期间提示原因，提交完成后可继续拖动`,browserTestOptions,async t=>{
+ const f=await layerGestureFixture(t,node);if(!f)return;
+ const {w,chooseA,selected,positions,start,drag}=f;
+ await chooseA();
+ await w.evaluate(`(()=>{
+  const original=window.fetch;
+  window.fetch=async (...args)=>{
+   if(String(args[0]).endsWith('${node?'/save':'/layers'}')&&args[1]?.method==='POST'){
+    window.fetch=original;
+    await new Promise(resolve=>window.resumeSave=resolve);
+   }
+   return original(...args);
+  };
+ })()`);
+ await w.click(node?'#node-layer-save':'#project-layer-up');
+ await w.wait('!!window.resumeSave');
+ try{
+  await drag(12);
+  assert.deepEqual(await positions(),start);
+  assert.deepEqual(await selected(),[1]);
+  assert.match(await w.evaluate(`document.querySelector('${node?'#node-layer-status':'#notice'}').innerText`),/只读/);
+ }finally{await w.evaluate('window.resumeSave()');}
+ await w.wait(node?'document.querySelector("#node-layer-status").textContent.includes("已保存")&&!document.querySelector("#node-layer-save").disabled':'document.querySelector("#notice").textContent.includes("图层已更新")');
+ await chooseA();
+ await drag(5);
+ assert.deepEqual(await positions(),node?[[45,23],[40,23]]:[[29,24],[24,24]]);
+});
+
+for(const node of [false,true])test(`${node?'节点':'工程'}分层空白清选，双击改字与拖回原点互不干扰`,browserTestOptions,async t=>{
+ const f=await layerGestureFixture(t,node);if(!f)return;
+ const {w,chooseA,selected,positions,start,point,pointer,prefix,rows,stage}=f;
+ await w.click(rows+':nth-child(3)');
+ await w.click(prefix+'visibility');
+ if(!node)await w.wait('document.querySelector("#notice").textContent.includes("图层已更新")');
+ await chooseA();
+ const blank=await point(stage);
+ await (await pointer({...blank,x:blank.x+290,y:blank.y+155})).release();
+ assert.deepEqual(await selected(),[]);
+ await chooseA();
+ const second=await pointer(await point(),0,2);
+ await second.move(3);await second.move(0);await second.release();
+ assert.deepEqual(await positions(),start);
+ assert.deepEqual(await selected(),[1]);
+ await w.click(prefix+'undo');
+ if(!node)await w.wait('document.querySelector("#notice").textContent.includes("已撤销")');
+ assert.doesNotMatch(await w.evaluate(`document.querySelector('${rows}:nth-child(3)').innerText`),/隐藏/);
+ await (await pointer(await point())).release();
+ await (await pointer(await point(),0,2)).release();
+ assert.equal(await w.evaluate('document.activeElement.id'),node?'node-layer-text':'inline-text-content');
+ await w.call('Input.insertText',{text:'改字'});
+ assert.ok(await w.evaluate('document.activeElement.value.includes("改字")'));
+});
+
 test('两种分层用中键平移、缩放后拖动并以键盘删除、撤销、重做及保存',browserTestOptions,async t=>{
  const {openWindow,readNode,source,reopen}=await nodeExportFixture(t),w=await openWindow();if(!w)return;
  const key=async(key,code,windowsVirtualKeyCode,modifiers=2)=>{

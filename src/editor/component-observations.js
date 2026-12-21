@@ -1,4 +1,5 @@
 import {fillIssue} from './progress-fill.js';
+import {stateFields,stateIssue,controlIssue} from './instance-presentation.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ProjectError } from './project-service.js';
@@ -38,8 +39,11 @@ export function instanceIssue(item,source,rows,values){
   seen.add(box.join(','));
   if(!instanceDetails)continue;
   const detail=instanceDetails[i];
-  if(!detail||typeof detail!=='object'||Array.isArray(detail)||Object.keys(detail).some(k=>!['owner','ownerInstance','z','progress'].includes(k)))
+  if(!detail||typeof detail!=='object'||Array.isArray(detail)||Object.keys(detail).some(k=>!['owner','ownerInstance','z','progress','presentationReview',...stateFields].includes(k))||
+    detail.presentationReview!==undefined&&!text(detail.presentationReview))
    return label+' 的实例详情无效';
+  const issue=stateIssue(detail);
+  if(issue)return label+' 的'+issue;
   const {owner,ownerInstance=0,z=item.z}=detail;
   if(z!==undefined&&(!Number.isInteger(z)||Math.abs(z)>10000))return label+' 的层序无效';
   if(owner===undefined&&detail.ownerInstance===undefined)continue;
@@ -66,7 +70,7 @@ export function validateObservations(input,draft,source){
  if(input.observations===undefined||input.observations===null)return [];
  if(!Array.isArray(input.observations))throw new ProjectError('观察旁表须为独立列表');
  const seen=new Set();
- return input.observations.map(value=>{
+ const validated=input.observations.map(value=>{
   if(!value||typeof value!=='object')throw new ProjectError('观察条目无效');
   const row=draft.rows.find(row=>row.id===value.componentId);
   if(!row||seen.has(value.componentId))throw new ProjectError('观察条目须唯一绑定当前清单成员');
@@ -84,6 +88,9 @@ export function validateObservations(input,draft,source){
   if(!observed(value))return null;
   return {componentId:row.id,sourceReferenceId:source.id,sourceSha256:source.sha256,referenceBBox:[...value.referenceBBox],...placementDetails(value),...(value.z===undefined?{}:{z:value.z}),...observationDetails(value,draft.rows,row.id),includes:value.includes,excludes:value.excludes,evidence:value.evidence,observationMethod:value.observationMethod,status:'observed',version:draft.version,pageId:draft.basis?.pageId,inputDigest:draft.basis?.inputDigest,row:rowValue(row),rowDigest:rowDigest(row)};
  }).filter(Boolean);
+ const issue=controlIssue(validated.flatMap(item=>item.instanceDetails??[]));
+ if(issue)throw new ProjectError(issue);
+ return validated;
 }
 
 // 用户划分可以先保存为待核验标注，只有明确实际观察才能进入 observations。

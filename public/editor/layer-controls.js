@@ -193,12 +193,14 @@ export function placeLayer(node,layer){
 export function renderLayer(node,layer,{name,url,onError}){
   node.setAttribute('aria-label',name);
   placeLayer(node,layer);
+  const gray=layer.presentation?.grayscale;
+  const filter=Number.isFinite(gray)&&gray>0&&gray<=1?'grayscale('+gray+')':'';
   if(layer.type==='text'){
     const text=document.createElement('span');text.className='text-content';
-    renderTextContent(text,layer);node.append(text);
+    renderTextContent(text,layer);text.style.filter=filter;node.append(text);
   }else{
     const image=document.createElement('img');
-    image.alt=name;image.draggable=false;image.onerror=onError;
+    image.alt=name;image.draggable=false;image.onerror=onError;image.style.filter=filter;
     if(layer.imageFit==='cover')image.style.objectFit='cover';
     image.src=url;node.append(image);
   }

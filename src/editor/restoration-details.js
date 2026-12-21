@@ -1,4 +1,5 @@
 import {applyProgress} from './progress-fill.js';
+import {instanceState} from './instance-presentation.js';
 const width=b=>b[2]-b[0],height=b=>b[3]-b[1];
 const center=b=>(b[0]+b[2])/2;
 const mid=b=>(b[1]+b[3])/2;
@@ -146,8 +147,9 @@ export function appendInstances(ordered,base,item,{boxes,full},place,makeId){
   const detail=item.instanceDetails?.[index],z=detail?.z??item.z;
   const referenceBBox=index?boxes[index-1]:base.canvasPlacement.referenceBBox;
   const layer={...base,...(index?{...place(referenceBBox),id:makeId(index),name:base.name+' · '+(index+1)}:{}),
-   canvasPlacement:{...base.canvasPlacement,referenceBBox},
+   ...instanceState(detail),canvasPlacement:{...base.canvasPlacement,referenceBBox},
    restorationMember:{...base.restorationMember,...(index?{instance:index}:{}),
+    ...(detail?.placementId?{placementId:detail.placementId}:{}),
     ...(detail?.owner?{owner:detail.owner,ownerInstance:detail.ownerInstance??0}:{})}};
   if(!index&&full){
    const visible=base;

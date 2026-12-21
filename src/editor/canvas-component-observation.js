@@ -1,4 +1,5 @@
 import {correctionsFor} from './creative-corrections.js';
+import {changePresentation,instanceState,controlIssue,reconcilePlacements} from './instance-presentation.js';
 import {effectiveProjectStyle} from './project-creative.js';
 import {visualAdoption} from './page-state.js';
 import {componentAnalysisBinding,componentAnalysisRules,validateAnalyzedList} from './component-analysis-rules.js';
@@ -317,11 +318,13 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   if(!Array.isArray(artworkTexts)||artworkTexts.length>200||artworkTexts.some(item=>!validText(item)||!rows.some(row=>row.id===item.componentId))||
    !Array.isArray(observations)||observations.length>rows.length||observations.some(item=>item?.z!==undefined&&!validLayerOrder(item.z)))
    throw invalid('请核对普通文字、艺术字及实际组件观察和清单成员');
+  const issue=controlIssue([...ordinaryTexts,...observations.flatMap(o=>Array.isArray(o?.instanceDetails)?o.instanceDetails.filter(Boolean):[])]);
+  if(issue)throw invalid(issue);
   const fields=({content,purpose,referenceBBox,evidence})=>Object.fromEntries(Object.entries({content,purpose,referenceBBox,evidence})
    .filter(([,value])=>value!==undefined));
   return {
    listPath,listSha256,bytes,rows,
-   ordinaryTexts:ordinaryTexts.map(({classification,style,z,...item})=>({...fields(item),classification,
+   ordinaryTexts:ordinaryTexts.map(({classification,style,z,...item})=>({...fields(item),...instanceState(item),classification,
     ...(style!==undefined?{style}:{}),...(z!==undefined?{z}:{})})),
    artworkTexts:artworkTexts.map(item=>({...fields(item),componentId:item.componentId})),
    observations:observations.map(value=>({...value,sourceReferenceId:value?.sourceReferenceId??source.id,sourceSha256:value?.sourceSha256??source.sha256}))
@@ -332,7 +335,8 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   const retained=previous?rebaseObservations(previous,result.rows).filter(item=>!values.some(value=>value.componentId===item.componentId))
    .map(({componentId,referenceBBox,includes,excludes,evidence,observationMethod,status,z,...extra})=>({componentId,referenceBBox,...placementDetails(extra),...observationDetails(extra,result.rows,componentId),includes,excludes,
     evidence,observationMethod,status,z,sourceReferenceId:source.id,sourceSha256:source.sha256})):[];
-  return positionedObservations([...retained,...values],{rows:result.rows,version,basis:{pageId,inputDigest:id}},source);
+  const aligned=reconcilePlacements([...retained,...values],result.rows,previous);
+  return positionedObservations(aligned,{rows:result.rows,version,basis:{pageId,inputDigest:id}},source);
  }
  function positionedObservations(values,draft,source){
   const orders=new Map(values.map(({componentId,z})=>[componentId,z]));
@@ -679,6 +683,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   },
   savePosition(input){
    return editReview(input,({source,current,page})=>{
+    if(input.presentationChanges!==undefined)return changePresentation(current,input.presentationChanges,invalid);
     const {componentId,referenceBBox,evidence,textIndex,z}=input;
     if(input.designSize&&(input.designSize.width!==page.width||input.designSize.height!==page.height))
      throw invalid('界面设计尺寸已变化，请重新核对观察框。',409);

@@ -1,4 +1,5 @@
 import {layoutAdoption} from './page-state.js';
+import {controlIssue} from './instance-presentation.js';
 import {createHash,createHmac,randomBytes} from 'node:crypto';
 import {mkdir,readFile,readdir,realpath,rm,stat} from 'node:fs/promises';
 import {basename,dirname,join,relative} from 'node:path';
@@ -393,6 +394,12 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const {z,effectiveVisible,effectiveLocked,...existing}=old??{};
    const {id,type,name,x,y,width,height,rotation}=layer;
    const result={...existing,id,type,name,x,y,width,height,rotation,visible:layer.visible!==false,locked:layer.locked===true};
+   if(existing.placementId){
+    if(layer.placementId!==undefined&&layer.placementId!==existing.placementId||
+      layer.controlId!==undefined&&layer.controlId!==existing.controlId)throw error('实例已变化，请核对当前页作用层。',400);
+    if(layer.presentation!==undefined)result.presentation=layer.presentation;
+    if(layer.interactable!==undefined)result.interactable=layer.interactable;
+   }
    if(explicitGroups){
     if(layer.groupId===undefined)delete result.groupId;
     else result.groupId=layer.groupId;
@@ -485,6 +492,8 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    }
    const explicitGroups=input.groups!==undefined;
    const instances=checkedLayers(input.layers,{layers:priorLayers},nextAssets,explicitGroups);
+   const conflict=controlIssue(instances);
+   if(conflict)throw error(conflict,400);
    const {width,height}=snapshot.layout;
    const previous={instances:structuredClone(snapshot.layout.layers),groups:structuredClone(snapshot.layout.groups??[])};
    if(explicitGroups)removeDegenerateGroups(previous,{preserveState:true});
@@ -496,7 +505,8 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
     const updated=next.get(layer.id);
     if(!updated){assertEditable(previous,[layer],fieldError);continue;}
     // Lock and visibility can be toggled explicitly. Layout and content follow the effective lock.
-    const changed=['name','x','y','width','height','rotation','componentId','versionId','content','groupId'].some(key=>updated[key]!==layer[key])||
+    const changed=['name','x','y','width','height','rotation','componentId','versionId','content','groupId','interactable'].some(key=>updated[key]!==layer[key])||
+     !isDeepStrictEqual(updated.presentation,layer.presentation)||
      layer.type==='text'&&(updated.role!==(layer.role??'ordinary')||!isDeepStrictEqual(updated.style,layer.style??defaultImageVersionTextStyle));
     if(changed)assertEditable(groupState,[{...layer,locked:layer.locked&&updated.locked}],fieldError);
    }

@@ -1,4 +1,5 @@
 import {renderPagePreview} from './export-panel.js';
+import {showPresentation,inversePresentation,presentationDraft} from './instance-presentation.js';
 import {bindSubscriptionAnalysisChoices} from './subscription-settings.js';
 import {componentInheritance,inheritedStatus,inheritedMaterial} from './component-inheritance.js';
 import {observedPlacement,sourceToCanvas,visualCanvasFit} from './page-state.js';
@@ -255,6 +256,8 @@ export function renderComponentObservation(root,{source,list,componentId,convers
     const info=document.createElement('p');
     info.className='muted';
     info.textContent=[positions.length>1?'实例 '+(index+1):null,metrics(box),
+     detail?.presentationReview??(detail?.presentation?.grayscale?'程序置灰':'正常'),
+     detail?.interactable==null?'点击待核对':detail.interactable?'可点击':'不可点击',
      detail?.owner?'归属 '+detail.owner+' · '+((detail.ownerInstance??0)+1):null,
      positions.length>1&&z!==undefined?'层序 '+z:null].filter(Boolean).join(' ｜ ');
     card.append(info);
@@ -788,6 +791,7 @@ function observationEditor(get){
    catch(error){feedback.textContent=error.message;}
    finally{save.disabled=split.disabled=false;}
   }
+  showPresentation(get('canvas-presentation'),list,row.id,submit);
   save.onclick=()=>{
    const referenceBBox=coordinates();
    if(!valid(source,referenceBBox)){feedback.textContent=invalidPosition;return;}
@@ -965,6 +969,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   revisionChoice.disabled=editing||!source?.lists.length;
  }
  function inverseEdit(list,action,input){
+  if(input.presentationChanges)return {action,input:{componentId:input.componentId,presentationChanges:inversePresentation(list,input.presentationChanges)}};
   if(action==='change-order')return {action,input:{changes:input.changes.map(({from,to,...ref})=>({...ref,from:to,to:from}))}};
   const componentId=action==='save-position'?input.componentId:query().get('componentId');
   if(action==='save-position'){
@@ -979,6 +984,8 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   if(editing||tools.hidden)return false;
   const source=getSource(),list=getList(source),prior=editKey(source,list);
   const inverse=inverseEdit(list,action,input);
+  const restorePresentation=action==='save-position'&&!input.presentationChanges&&input.componentId===query().get('componentId')?
+   presentationDraft(get('canvas-presentation')):null;
   // 保存位置后会重建编辑区，保留同一组件尚未提交的拆分字段。
   const draft=action==='save-position'&&input.componentId===query().get('componentId')?
    ['name','output','includes','excludes'].map(key=>get('canvas-observation-'+key)).map(field=>[field,field.value]):[];
@@ -993,6 +1000,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    const current=getList(getSource());
    if(current?.id===list?.id&&input.componentId===query().get('componentId')){
     for(const [field,value] of draft)field.value=value;
+    restorePresentation?.();
    }
    historyKey=editKey(getSource(),current);
    if(historyKey!==prior){

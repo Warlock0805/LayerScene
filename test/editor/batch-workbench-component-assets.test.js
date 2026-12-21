@@ -89,7 +89,7 @@ test('从尺寸预览选页正式交付，独立重开美术包并仅凭程序�
   instanceDetails:[{z:3,placementId:'C',progress:{value:1,direction:'left-to-right',visibleBBox:[6,8,30,12]}},
    {z:4,placementId:'D',progress:{value:.5,direction:'left-to-right',visibleBBox:[46,8,58,12]},
     presentation:{grayscale:1},controlId:'claimed',interactable:false,condition:'已领取',restoreWhen:'次日'}]};
- const target=await prepareImageVersionAdoption({...f,directory:f.root,list,observations:[track,fill]});
+ const target=await prepareImageVersionAdoption({...f,directory:f.root,list,observations:[track,fill],textBox:[4,34,74,54]});
  const {projectPath,route,pageId,url}=target;
  const parts={};
  for(const [id,color,w,h] of [['C01','blue',30,22],['C02','green',24,4]]){

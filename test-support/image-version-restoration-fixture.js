@@ -33,7 +33,7 @@ export const adoptionFixtureList='| 组件编号 | 组件名称 | 组件描述 |
  '| --- | --- | --- | --- | --- |\n'+
  '| C01 | 签到底板 | 包含连续边框，排除数字 | 透明PNG | sign-in-panel |\n';
 
-export async function prepareImageVersionAdoption({ok,origin,directory,list=adoptionFixtureList,observations}){
+export async function prepareImageVersionAdoption({ok,origin,directory,list=adoptionFixtureList,observations,textBox=[4,34,36,46]}){
  const sourceBytes=solidPng(80,60,20),filePath=join(directory,'签到.png'),listPath=join(directory,'签到(组件列表).md');
  await Promise.all([writeFile(filePath,sourceBytes),writeFile(listPath,list)]);
  const {projectId,pageId}=await ok('/api/canvas/single-image',{operationId:randomUUID(),filePath,createProject:true});
@@ -43,7 +43,7 @@ export async function prepareImageVersionAdoption({ok,origin,directory,list=adop
  const {revisionId}=await ok(observation+'/publish',{target:prepared.target,listPath,listSha256:sha(list),
   observations:observations??[{componentId:'C01',referenceBBox:[4,3,34,25],z:0,includes:'连续边框',excludes:'数字',
    evidence:'核对底板在所选图版上的位置',status:'observed',observationMethod:'actual-image-review'}],
-  ordinaryTexts:[{content:'每日签到',classification:'fixed',purpose:'标题',referenceBBox:[4,34,36,46],evidence:'核对标题位置',z:2,
+  ordinaryTexts:[{content:'每日签到',classification:'fixed',purpose:'标题',referenceBBox:textBox,evidence:'核对标题位置',z:2,
    style:{fontFamily:'sans-serif',fontSize:12,color:'#a45124',textAlign:'center',fontWeight:700}}]});
  const target={projectId,pageId,sourceVersionId:source.id,componentRevision:revisionId};
  const url=new URL(origin);url.search=new URLSearchParams({projectId,pageId,view:'versions'});

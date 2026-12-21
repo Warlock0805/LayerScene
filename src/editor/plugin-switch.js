@@ -1,3 +1,4 @@
+import {supportsProject} from './project-features.js';
 import {cp,mkdir,mkdtemp,readFile,readdir,writeFile,rename,lstat} from 'node:fs/promises';
 import {join,resolve,relative,dirname,isAbsolute,sep,basename} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -172,7 +173,7 @@ async function recoveryCopy(plan){
   if(!await info(path))continue;
   const value=JSON.parse(await readFile(path));
   const {name,schemaVersion,revision,pages,components,versions,requiredFeatures}=value;
-  ensure(value.id===id&&schemaVersion===1&&!(requiredFeatures??[]).some(f=>!['instance-grayscale-v1','recolor-v1','recolor-v2'].includes(f)),'工程备份格式不兼容。');
+  ensure(value.id===id&&supportsProject(value),'工程备份格式不兼容。');
   const project={id,name:name+' · 恢复副本',schemaVersion,revision,pages,components,versions,requiredFeatures};
   const dest=join(root,id);
   await mkdir(dest);
@@ -180,7 +181,13 @@ async function recoveryCopy(plan){
    const dir=join(snapshot,id,folder);
    if(await info(dir))await copy(dir,join(dest,folder));
   }
-  const bytes=JSON.stringify(project,(key,v)=>typeof v==='string'&&(isAbsolute(v)||/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(v))?undefined:v);
+  const canvas=join(snapshot,id,'image-version-canvas');
+  if(await info(canvas)){
+   // 保留本地可编辑分层稿，不携带批次执行记录。
+   await cp(canvas,join(dest,'image-version-canvas'),{recursive:true,force:false,errorOnExist:true,
+    filter:async path=>(await lstat(path)).isDirectory()||/^(?:layout\.json|(?:preview|thumbnail|[a-f0-9]{64})\.png)$/.test(basename(path))});
+  }
+  const bytes=JSON.stringify(project,(key,v)=>/(?:path|file|directory|root)$/i.test(key)&&typeof v==='string'&&(isAbsolute(v)||/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(v))?undefined:v);
   await writeFile(join(dest,'project.json'),bytes,{flag:'wx'});
  }
  return root;

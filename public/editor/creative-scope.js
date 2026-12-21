@@ -74,7 +74,9 @@ export function productionMembers(list){
   const palette=observed?.palette;
   const bound=list.localPalette?.items.find(item=>item.id===id);
   if(bound&&!reuse){
-   const current=list.localPalette.listSha256===list.listSha256&&bound.group===palette?.group&&bound.target===palette.target&&
+   const current=list.localPalette.observationVersion===version&&
+    JSON.stringify(bound.protect??[])===JSON.stringify(palette?.protect??[])&&
+    list.localPalette.listSha256===list.listSha256&&bound.group===palette?.group&&bound.target===palette.target&&
     !palette.structureChanged&&!palette.materialChanged&&!observed.question;
    const ready=current&&bound.status==='ready';
    return {...bound,instances,gray,action:ready?bound.action:'review',

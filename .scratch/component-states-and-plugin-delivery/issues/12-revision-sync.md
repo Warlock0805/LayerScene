@@ -21,3 +21,5 @@
 - `test/editor/revision-sync.test.js` 9 项通过。两页多实例逐一对比实际绑定、布局、跳过原因、未选页及原件摘要，并核对单页交付目录所有文件的 SHA-256。并发改页、外部改写图版、提交和撤销中断均保留原绑定。重传复用原操作，重新打开工程可继续撤销或重做最后一次同步。
 - `test/editor/image-version-layered.test.js` 的「节点同步」通过。已采用分层稿的保存版、布局和原 PNG 保留，断写重传后整次撤销、重开及重做一致。`test/editor/export-browser.test.js` 的「跨页手修」「高清原件导回」共 3 项在独立无头 Edge 通过，覆盖默认选择、按页勾选、保存和节点内整次撤销重做。
 - 扩大回归覆盖工程服务、手修、图版、旧版同步、还原复验、工程备份和颜色变体，119 项通过，2 项需独立环境。合入配色修订后用 `npm_lifecycle_event=test:browser`、`LAYERSCENE_IMAGE_VERSION_PERF=history` 和 `--expose-gc` 补验，含上述两项、配色画笔和同步回归共 14 项通过。
+
+审查回归 `node --test test/editor/revision-sync.test.js` 13/13。预览后、临替换和撤销时外部改写均从覆盖改为 409 拒绝，磁盘及内存绑定各自保持原样。

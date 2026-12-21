@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {projectFeatures} from '../src/editor/project-features.js';
 import {zipFiles} from '../src/editor/zip.js';
 import {inspectSource} from './check-plugin.mjs';
 
@@ -163,7 +164,7 @@ try{
  }
  const release={schemaVersion:1,productVersion:product,tag:'v'+product,commit:git('rev-parse','HEAD'),pluginVersion:product,editorVersion:product,
   protocolVersion:'2024-11-05',requiredCapabilities:['layerscene_open_canvas','layerscene_component_observation'],workflows,
-  platform:'win32',arch:'x64',runtimeVersions:versions,minReadableSchema:1,writableSchema:1,requiredMigrations:[],
+  platform:'win32',arch:'x64',runtimeVersions:versions,minReadableSchema:1,writableSchema:1,projectFeatures,requiredMigrations:[],
   files:[...files].map(([path,data])=>({path,size:data.length,sha256:sha(data)}))};
  files.set('release.json',json(release));
  const zip=zipFiles(files);

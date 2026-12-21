@@ -1,3 +1,4 @@
+import {assemblyList} from '../../public/editor/creative-scope.js';
 import {randomUUID} from 'node:crypto';
 
 export const stateFields=['placementId','presentation','controlId','interactable','condition','actionHint','restoreWhen'];
@@ -43,7 +44,8 @@ export function controlIssue(layers){
 }
 
 export function changePresentation(current,changes,invalid){
- const observations=structuredClone(current.observations),ordinaryTexts=structuredClone(current.ordinaryTexts??[]);
+ const next=structuredClone(current);
+ const {observations,ordinaryTexts=[]}=assemblyList(next);
  if(!Array.isArray(changes)||!changes.length||changes.length>2000)throw invalid('请核对实例作用图层。');
  const seen=new Set();
  for(const change of changes){
@@ -74,8 +76,9 @@ export function changePresentation(current,changes,invalid){
  const issue=controlIssue([...observations.flatMap(o=>o.instanceDetails??[]),...ordinaryTexts]);
  if(issue)throw invalid(issue);
  const previous=current.observationVersion??0,observationVersion=previous+1;
- const next={...current,observations,ordinaryTexts,observationVersion};
+ next.observationVersion=observationVersion;
  // 单独调整表现时仍沿用当前修订核实过的复用关系。
+ if(current.localPalette?.observationVersion===previous)next.localPalette={...current.localPalette,observationVersion};
  if(current.sharedAssets)next.sharedAssets=current.sharedAssets.map(a=>
   a.targetRevision===current.id&&a.observationVersion===previous?{...a,observationVersion}:a);
  if(current.componentPlan?.version===previous&&current.componentPlan.listSha256===current.listSha256)

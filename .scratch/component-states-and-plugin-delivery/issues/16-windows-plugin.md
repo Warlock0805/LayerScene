@@ -22,3 +22,7 @@
 - `test/editor/plugin-market-package.test.js` 两项通过。中文空格目录、空 PATH、隔离用户目录、模拟宿主展开两份 MCP 命令，验证初始化、工具清单、依赖设置页、工作流脚本、失效启动记录、缺少 Python 及不兼容端口占用。随包 Node 运行独立 `listen(0)` 测试，核对反馈页面与环境版本、本地改色像素、图片导入、文字编辑和保存，重新解压到新位置后从自定义目录重开，核对备份与选中组件导出 ZIP，两个安装目录均未产生额外文件。
 - 插件升级、依赖、工作流、反馈和数据目录联合回归 86 项通过，1 项独立浏览器用例未启用。另 5 项画布和历史任务入口通过。记录位于 `.runtime/impl19/evidence/16/` 下的 `artifact.json`、`inspection.json`、`package-test.log`、`regression.log`、`launch-regression.log`。
 - 待独立 Windows x64 机器核对真实 Codex 市场首装、宿主命令展开及个人账号隔离、实际聊天工具与 4325 画布、断网使用、停用和重装。未操作本机安装、账号或外部发布。
+
+`project-creative-batch.test.js` 在 Windows 清空 PATH 后运行复制的命令，能进入实际命令行参数校验。无效批次在发起网络请求前退出。
+
+`LAYERSCENE_WINDOWS_INPUTS` 指向已核对的离线依赖，`plugin-market-package.test.js` 实际 ZIP 验证通过。中文空格目录、空 PATH 下用随包 Node 冻结零生图观察批次，命令指向当前随包可执行文件，提示与状态命令一致。`release.json` 含 `manual-revision-v1`。

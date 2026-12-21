@@ -1,6 +1,7 @@
 import {restoreRevision} from './revision-sync.js';
 import {projectRevision} from './manual-revision.js';
 import {withImageVersionAdoption} from './image-version-canvas.js';
+import {supportsProject,manualRevisionFeature} from './project-features.js';
 import {hasInstanceState,presentationFeature,stateIssue} from './instance-presentation.js';
 import {imageVersionDeletionBlocker} from './image-version-node-deletion.js';
 import { purgeProject, purgeReceipt, pendingPurges, retireProject, previewProjectRetirement, previewProjectPurge } from './project-purge.js';
@@ -363,6 +364,7 @@ export class ProjectService {
     if((await projectPresence(this,id)).deleted)throw new ProjectError('工程已删除，请先从已删除工程恢复',409);
     const original=await readFile(join(this.directory(id),'project.json'));
     const p=JSON.parse(original);
+    if(!supportsProject(p))throw new ProjectError('工程包含较新格式，请升级叠境或打开兼容副本。',409);
     for(const page of p.pages)validateLayerOrganization(page,ProjectError);
     for (const page of p.pages) for (const layer of page.instances) {
       if (!['image','text'].includes(layer.type)) throw new ProjectError(`图层“${layer.name}”：无法识别的图层类型`);
@@ -761,6 +763,10 @@ export class ProjectService {
       p.colorVariantBackup=before.colorVariantBackup;
       p.requiredFeatures=copy(before.requiredFeatures);
     }
+    if(before.manualRevisionBackup){
+      p.manualRevisionBackup=before.manualRevisionBackup;
+      p.requiredFeatures=copy(before.requiredFeatures);
+    }
     if(before.presentationBackup){
       p.presentationBackup=before.presentationBackup;
       p.requiredFeatures=copy(before.requiredFeatures);
@@ -828,6 +834,8 @@ export class ProjectService {
   }
   async writeProject(id,bindingChange,expectedRevision,submitted,diskDigest) {
     const current=this.current(id),revision=current.revision;
+    if(!supportsProject(current))throw new ProjectError('工程包含较新格式，请升级叠境或打开兼容副本。',409);
+    diskDigest??=this.savedDigests.get(id);
     const nodePresence=bindingChange?.imageVersionNodePresence;
     const applyNodePresence=nodePresence&&(project=>{
       const {pageId,nodeId,deleted}=nodePresence,page=this.pageFor(project,pageId);
@@ -1051,6 +1059,15 @@ export class ProjectService {
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `${randomUUID()}.tmp`);
     try {
+      if(!current.requiredFeatures?.includes(manualRevisionFeature)&&
+         (bindingChange?.syncId||bindingChange?.imageVersionCanvas?.manualRevision||
+          restorationAdditions?.versions?.some(v=>v.origin==='manual-revision'))){
+        const archive=await backupProject(this,id);
+        const file='LayerScene-'+archive.id+'.layerscene.json';
+        await writeFile(join(dir,file),JSON.stringify(archive),{flag:'wx'});
+        snapshot.manualRevisionBackup=file;
+        snapshot.requiredFeatures=[...(snapshot.requiredFeatures??[]),manualRevisionFeature];
+      }
       if(canvasComponentLists&&!current.requiredFeatures?.includes(presentationFeature)&&canvasComponentLists.some(hasInstanceState)){
         const archive=await backupProject(this,id);
         const file='LayerScene-'+archive.id+'.layerscene.json';
@@ -1064,6 +1081,8 @@ export class ProjectService {
       const destination=join(dir,'project.json'),waits=[20,40,80,160,200];
       for(let attempt=0;;attempt++){
         try{
+          if(diskDigest&&(!existsSync(destination)||createHash('sha256').update(readFileSync(destination)).digest('hex')!==diskDigest))
+            throw new ProjectError('保存冲突，原工程已改变，请核对磁盘内容。',409);
           if(bindingChange){
             bindingChange.validate?.();
             if(projectDialogue&&(this.current(id)!==current||current.revision!==revision||JSON.stringify(current)!==dialogueBase))throw new ProjectError('工程在保存分析期间已更新，请重新核对。',409);
@@ -1117,11 +1136,13 @@ export class ProjectService {
             else if(canvasSkillResults)applyCanvasSkillResults(current);
             else if(applyMaterialRelocation)applyMaterialRelocation(current);
             else current.conversationBindings=p.conversationBindings;
+            if(p.manualRevisionBackup){
+              current.manualRevisionBackup=p.manualRevisionBackup;
+              current.requiredFeatures=p.requiredFeatures;
+            }
             current.revision=p.revision;
           }else if(verify){
             assertCurrent();
-            if(diskDigest&&createHash('sha256').update(readFileSync(destination)).digest('hex')!==diskDigest)
-              throw new ProjectError('保存冲突，原工程已改变，请核对磁盘内容。',409);
             renameSync(temp,destination);
           }
           else await rename(temp,destination);

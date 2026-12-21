@@ -90,6 +90,14 @@ try{
   await call('/'+p.id+'/import',{name:'线框.png',png,pageId:p.pages[0].id});
   const changed=await call('/'+p.id+'/text',{content:'重开可见'});
   await call('/'+p.id+'/save',{expectedRevision:changed.revision});
+  const pageId=p.pages[0].id,creative='/'+p.id+'/creative';
+  await call('/'+p.id+'/references',{pageId,name:'原图.png',role:'structure',canvasAction:'replace',png});
+  const {scopeDigest}=await call(creative+'/scope');
+  const batch=await call(creative+'/freeze',{operationId:crypto.randomUUID(),stage:'observe',pageIds:[pageId],explicitIds:[pageId],scopeDigest});
+  const {batches:[{command}]}=await call(creative+'/scope');
+  assert.ok(command.startsWith("& '"+process.execPath+"' "),command);
+  assert.ok(batch.prompt.includes(command));
+  assert.equal(batch.budget,0);
   console.log('已保存');
  }else{
   const projects=await call('');

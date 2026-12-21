@@ -597,7 +597,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const nodes=[...(stored.nodes??[])];
    const index=nodes.findIndex(item=>item.id===nodeId);
    if(index<0)nodes.push(node);else nodes[index]=node;
-   const p=await service.save(project.id,{imageVersionCanvas:{pageId:page.id,standards,graph:{...stored,nodes,
+   const p=await service.save(project.id,{imageVersionCanvas:{pageId:page.id,standards,manualRevision:input.images?.some(image=>image.revision),graph:{...stored,nodes,
     currentOriginalId:canvas.currentOriginalId,adoptedNodeId:canvas.adoptedNodeId,adoptedVersionId}}},revision);
    const directory=versionRoot(service,ref);
    if(!branch&&!keepLayout&&!adoption&&source.layeredSnapshot&&!linked(stored,ref)&&!linked(canvas,ref)&&!await present(join(directory,'preview.png'))){

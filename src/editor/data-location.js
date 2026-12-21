@@ -1,3 +1,4 @@
+import {supportsProject} from './project-features.js';
 import * as filesystem from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {launchModule,installationRoot as location,releaseVersion} from './installation.js';
@@ -63,17 +64,18 @@ async function inspectDirectory(fs,directory,{existing=false,writable=false}={})
  return {directory:actual,projects};
 }
 
-async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[]){
+async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[],allowQueued=false){
+ const busy=p=>pendingResourceWork(p,undefined,{allowQueued,includePendingReturns:allowQueued}).length;
  if(service?.saving.size||service?.candidateLocks.size)fail('工程正在保存或处理，请等待当前操作完成后重试。');
  for(const p of service?.projects.values()??[]){
   if(p.editorDirty)fail('工程有未保存的修改，请先保存工程。');
-  if(pendingResourceWork(p).length)fail('工程有在途或结果未确认的任务，请先在任务中心核对原请求。');
+  if(busy(p))fail('工程有在途或结果未确认的任务，请先在任务中心核对原请求。');
  }
  const {projects}=directory?await inspectDirectory(fs,directory):{projects:[]};
  for(const p of service?.projects.values()??[])if(!projects.some(saved=>saved.id===p.id))fail('已加载工程的原目录或工程文件缺失，无法核对保存状态；请恢复原位置并保存工程、核对原请求后重试。');
  for(const saved of projects){const p=service?.projects.get(saved.id)??saved;
   if(p.editorDirty||p.revision!==saved.revision)fail('工程有未保存的修改，请先保存工程。');
-  if(pendingResourceWork(p).length||pendingResourceWork(saved).length)fail('工程有在途或结果未确认的任务，请先在任务中心核对原请求。');
+  if(busy(p)||busy(saved))fail('工程有在途或结果未确认的任务，请先在任务中心核对原请求。');
  }
  const sameRoot=(a,b)=>process.platform==='win32'?resolve(a).toLowerCase()===resolve(b).toLowerCase():resolve(a)===resolve(b);
  const retiredRecord=async(record,recordDirectory)=>{
@@ -130,16 +132,17 @@ async function assertSafe(fs,directory,service,privateDirectory,receiptRoots=[])
 
 function checkUpdateRecord(p,workflows,batch=false){
  if(!batch){
-  if(p.requiredFeatures?.some(feature=>!['instance-grayscale-v1','recolor-v1','recolor-v2'].includes(feature)))fail('工程包含较新格式，请保留原件。');
-  if(pendingResourceWork(p,undefined,{includePendingReturns:true}).length||
-    p.visualDrafts?.imageVersionEdits?.some(item=>['queued','running','unknown','submitting'].includes(item.status))||
+  if(!supportsProject(p))fail('工程包含较新格式，请保留原件。');
+  if(pendingResourceWork(p,undefined,{includePendingReturns:true,allowQueued:true}).length||
+    p.visualDrafts?.imageVersionEdits?.some(item=>item.inFlight||item.pendingReturn||['running','unknown','submitting'].includes(item.status))||
     p.visualDrafts?.canvasRestyleRequests?.some(item=>item.status==='submitted'))fail('工程有在途任务或未知回执，请核对原请求。');
  }
  function visit(value,key){
   if(!value||typeof value!=='object')return;
-  const fingerprint=value.workflowFingerprint??value.fingerprint;
   const version=value.workflowVersion??value.version;
-  if(value.workflowFingerprint||fingerprint&&(key==='workflow'||typeof version==='string'&&/^(black-white-pair-ui-assets|change-ui-style|open-canvas|component-assembly|component-reuse|project-restyle)-/.test(version))){
+  const guide=typeof version==='string'&&/^(component-assembly|component-reuse|project-restyle)-/.test(version);
+  const fingerprint=value.workflowFingerprint??value.fingerprint??(guide?value.sha256:undefined);
+  if(guide||value.workflowFingerprint||fingerprint&&(key==='workflow'||typeof version==='string'&&/^(black-white-pair-ui-assets|change-ui-style|open-canvas|component-assembly|component-reuse|project-restyle)-/.test(version))){
    if(!workflows.some(w=>w.fingerprint===fingerprint&&(!version||w.version===version)&&(!value.name||key!=='workflow'||w.name===value.name)))
     fail('候选包缺少历史工作流 '+(version??fingerprint)+'，请保留原批准和预算，核对原版本。');
   }
@@ -269,7 +272,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    await noLinks(fs,destination);if(!artifact.sha256||hash(await fs.readFile(destination))!==artifact.sha256)fail('当前工程素材摘要不符，请恢复原图。');
    return {...result,path:destination};
   },
-  async prepareUpdate(service,{workflows,windows=[],batchWorkbench,batchWorkbenchExecution}){
+  async prepareUpdate(service,{workflows,projectFeatures,windows=[],batchWorkbench,batchWorkbenchExecution}){
    if(status!=='ready'||pendingDirectory||selecting||migrating||activeWrites||service.saving.size||service.candidateLocks.size)
     fail('数据位置或工程写入尚未完成，请稍后重试。');
    selecting=updating=true;
@@ -280,7 +283,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
     for(const [id,p] of service.projects){
      const saved=projects.find(item=>item.id===id),file=join(root,id,'project.json');
      await noLinks(fs,file);
-     if(saved?.requiredFeatures?.some(f=>!['instance-grayscale-v1','recolor-v1','recolor-v2'].includes(f)))fail('工程含较新格式，请保留原件。');
+     if(saved&&!supportsProject(saved,projectFeatures))fail('工程含较新格式，请保留原件。');
      if(!saved||hash(await fs.readFile(file))!==service.savedDigests.get(id)||saved.revision>p.revision||
       windows.some(w=>w.projectId===id&&w.revision!==p.revision)){
       problems.push(p.name+' 保存冲突，请核对磁盘和所有窗口');continue;
@@ -290,7 +293,22 @@ export async function openDataLocation({env=process.env,platform=process.platfor
     if(windows.some(w=>w.blocked||w.projectId&&!service.projects.has(w.projectId)))problems.push('有未应用的草稿或未确认的窗口，请先处理');
     if(problems.length)fail(problems.join('。'));
     for(const saved of (await inspectDirectory(fs,root)).projects){
+     if(!supportsProject(saved,projectFeatures))fail('候选包不支持工程所需能力，请保留原件。');
      checkUpdateRecord(saved,workflows);
+     const directory=join(root,saved.id,'.creative-batches');
+     await noLinks(fs,directory);
+     for(const name of await fs.readdir(directory).catch(error=>{if(error.code!=='ENOENT')throw error;return [];})){
+      if(name.endsWith('.tmp'))fail('创作批次正在保存，请稍后重试。');
+      if(!name.endsWith('.json'))continue;
+      const file=join(directory,name);
+      await noLinks(fs,file);
+      const record=JSON.parse(await fs.readFile(file));
+      if(record.scope?.projectId!==saved.id||name!==record.scope.batchId+'.json'||hash(JSON.stringify(record.scope))!==record.hash)
+       fail('创作批次冻结范围无法核对，请保留原记录。');
+      if(Object.values(record.progress??{}).some(step=>step.unknown||step.inFlight||step.pendingReturn||['running','unknown','submitting','dispatched'].includes(step.state)))
+       fail('创作批次有在途任务或未知回执，请核对原请求。');
+      checkUpdateRecord(record,workflows,true);
+     }
      const {pendingCanvasRestyle}=await import('./canvas-restyle.js');
      for(const page of saved.pages)if(await pendingCanvasRestyle(service,saved,page.id))fail('换风格任务待核对，请先检查原请求。');
      const p=service.projects.get(saved.id);
@@ -312,7 +330,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
      if(!record||batchWorkbenchExecution.inFlight(record))fail('批次有在途任务或记录无法核对，请检查原批次。');
      checkUpdateRecord(record,workflows,true);
     }
-    await assertSafe(fs,root,service,privateDirectory);
+    await assertSafe(fs,root,service,privateDirectory,[],true);
     return unlock;
    }catch(error){unlock();throw error;}
   },

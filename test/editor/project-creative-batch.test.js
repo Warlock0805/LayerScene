@@ -87,6 +87,16 @@ test('批量处理从工程确定范围和基准，冻结任务幂等，插件�
  assert.ok(pack.prompt.includes(pack.batchId)&&pack.prompt.includes('布局')&&pack.prompt.includes('layerscene_canvas_context'));
  const context=await ok('/api/canvas/context?projectId='+f.projectId);
  assert.equal(context.creativeBatches[0].batchId,pack.batchId);
+ if(process.platform==='win32'){
+  const command=context.creativeBatches[0].command;
+  assert.ok(pack.prompt.includes(command));
+  const {spawnSync}=await import('node:child_process');
+  const shell=join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
+  // 用无效批次标识在任何网络请求前确认已进入随包命令行程序。
+  const result=spawnSync(shell,['-NoProfile','-Command','[Console]::OutputEncoding=[Text.Encoding]::UTF8; '+command.replace(pack.batchId,'invalid')],{
+   env:{...process.env,Path:'',PATH:''},windowsHide:true,encoding:'utf8'});
+  assert.match(result.stderr,/编辑器复制的完整任务命令/);
+ }
  await bind(null);
  const frozen=await ok(path+'/task?batchId='+pack.batchId);
  assert.equal(frozen.items[0].style.number,1);

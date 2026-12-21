@@ -108,6 +108,7 @@ export async function saveRevision(service,project,input,plan,version,result,rev
  }
  const pageIds=[...new Set(selected.filter(row=>!row.library).map(row=>row.pageId))];
  const entry={operationId:input.operationId,signature:signature(input),pageIds,changes};
+ if(version.preferredVersion)entry.standard={versionId:version.id,scope:version.preferredVersion};
  if(updates.size)entry.colors=[...updates.values()].flatMap(update=>update.colors);
  return publish(service,project,entry,versions,revision,undefined,selected.find(row=>row.current).name);
 }
@@ -125,6 +126,8 @@ function publish(service,project,entry,versions,revision,direction,componentName
  const validate=()=>{
   if(service.current(id)!==project||direction&&service.history.revisionTarget(id,direction)!==syncId)
    throw service.editError('同步历史已变化，请刷新后核对。',409);
+  if(direction&&entry.standard&&!project.versions.some(v=>v.id===entry.standard.versionId))
+   throw service.editError('后续制作标准已变化，请重新核对。',409);
   for(const change of entry.changes){
    const page=service.pageFor(project,change.pageId);
    const layer=change.nodeId?page.imageVersionCanvas?.nodes?.find(item=>item.id===change.nodeId):
@@ -140,6 +143,11 @@ function publish(service,project,entry,versions,revision,direction,componentName
     target.components.push({id:version.componentId,name:componentName});
   }
   target.versions.push(...versions);
+  if(entry.standard){
+   const standard=target.versions.find(item=>item.id===entry.standard.versionId);
+   if(applied)standard.preferredVersion={...entry.standard.scope,projectId:target.id};
+   else delete standard.preferredVersion;
+  }
   if(entry.colors){
    target.requiredFeatures=[...new Set([...(target.requiredFeatures??[]),'recolor-v1','recolor-v2'])];
    for(const {trackId,from,to} of entry.colors){

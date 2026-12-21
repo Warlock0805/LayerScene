@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ProjectService} from '../../src/editor/project-service.js';
@@ -79,4 +79,25 @@ test('写入中断不发布半次修订，原件摘要异常时要求重连，�
  await service.library(id,{versionId:version.id,deleted:true});
  const purge=await service.previewResourcePurge(id,{kind:'version',resourceId:version.id});
  assert.match(purge.blockers.join(' '),/人工修订/);
+});
+
+test('首次手修声明工程能力，并能从兼容备份独立恢复旧绑定',async t=>{
+ const {root,service,id,command,before}=await setup(t);
+ const saved=await service.layers(id,{...command,action:'apply-revision'});
+ assert.deepEqual(saved.requiredFeatures,['manual-revision-v1']);
+ const reopened=await service.open(id);
+ const archive=JSON.parse(await readFile(join(service.directory(id),reopened.manualRevisionBackup)));
+ const {project}=await new ProjectService(join(root,'previous')).importProject({archive});
+ assert.deepEqual(project.pages,before.pages);
+ assert.equal(project.requiredFeatures,undefined);
+});
+
+test('未知工程能力拒绝自动补写和直接保存，保留原始字节',async t=>{
+ const {service,id,before}=await setup(t);
+ const file=join(service.directory(id),'project.json');
+ const bytes=JSON.stringify({...before,conversationBindings:undefined,requiredFeatures:['future-v9']});
+ await writeFile(file,bytes);
+ await assert.rejects(service.open(id),/升级/);
+ await assert.rejects(service.save(id),{status:409});
+ assert.equal(await readFile(file,'utf8'),bytes);
 });

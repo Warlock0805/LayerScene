@@ -1,4 +1,4 @@
-import {productionMembers} from './creative-scope.js';
+import {assemblyList,productionMembers} from './creative-scope.js';
 import {renderPagePreview,downloadSelection} from './export-panel.js';
 import {showPresentation,inversePresentation,presentationDraft} from './instance-presentation.js';
 import {bindSubscriptionAnalysisChoices} from './subscription-settings.js';
@@ -391,7 +391,7 @@ export function renderComponentObservation(root,{source,list,componentId,convers
    if(issues.length){const pending=document.createElement('p');pending.textContent=issues.join(' · ');card.append(pending);}
   }
   for(const textContent of appearanceNotes(positioned))card.append(Object.assign(document.createElement('p'),{textContent}));
-  onRow?.(row,card,observation);
+  if(observation?.kind!=='shared')onRow?.(row,card,observation);
  }
  const area=([x1,y1,x2,y2])=>(x2-x1)*(y2-y1);
  const frames=[...list.observations,...(list.annotations??[])].flatMap(observation=>
@@ -407,7 +407,7 @@ export function renderComponentObservation(root,{source,list,componentId,convers
   box.onclick=()=>onSelect(id,box);
   boxes.append(box);buttons.get(id).frames.push(box);
   if(onRow){
-   if(!index&&startDrag){buttons.get(id).main=box;box.dataset.editable='true';}
+   if(!index&&startDrag&&observation.kind!=='shared'){buttons.get(id).main=box;box.dataset.editable='true';}
    bindObservationPointer(box,source,picture,()=>{
     if(index&&id===componentId)return;
     const main=buttons.get(componentId)?.main;
@@ -892,7 +892,9 @@ function observationEditor(get){
   design=space.value!=='source';
   const observed=list.observations.find(value=>value.componentId===row.id)??list.annotations?.find(value=>value.componentId===row.id);
   const boundary=list.boundaries.find(value=>value.componentId===row.id);
-  title.textContent=`观察框 · ${row.id} ${row.name}`;
+  const shared=observed?.kind==='shared';
+  for(const group of root.children)if(group.className==='canvas-observation-controls')group.hidden=shared;
+  title.textContent=shared?'共用实例 · '+row.name:`观察框 · ${row.id} ${row.name}`;
   const inherited=list.inheritance?.items.find(item=>item.key===row.englishName);
   const resize=get('canvas-observation-resize'),images=get('canvas-observation-resize-images');
   const before=inherited?.referenceBBox,after=observed?.referenceBBox;
@@ -1146,7 +1148,7 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   revisionChoice.disabled=editing||!source?.lists.length;
  }
  function inverseEdit(list,action,input){
-  if(input.presentationChanges)return {action,input:{componentId:input.componentId,presentationChanges:inversePresentation(list,input.presentationChanges)}};
+  if(input.presentationChanges)return {action,input:{componentId:input.componentId,presentationChanges:inversePresentation(assemblyList(list),input.presentationChanges)}};
   if(action==='change-order')return {action,input:{changes:input.changes.map(({from,to,...ref})=>({...ref,from:to,to:from}))}};
   const componentId=action==='save-position'?input.componentId:query().get('componentId');
   if(action==='save-position'){
@@ -1660,7 +1662,8 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
  function renderReview(){
   const source=getSource(),list=getList(source),selected=query().get('componentId');
   const designSize=state.designSize??source,conversion=source&&{...sourceToCanvas(designSize,source),source,canvas:designSize};
-  const current=source?.lists.at(-1),selectedId=list?.rows.some(row=>row.id===selected)?selected:null;
+  const displayed=assemblyList(list);
+  const current=source?.lists.at(-1),selectedId=displayed?.rows.some(row=>row.id===selected)?selected:null;
   const sources=state.sources.map(item=>[item.id,`${labelVersion(item)??sourceKindLabels[item.kind]} · ${item.name}`]);
   if(sources.length&&(!state.defaultSourceId||source?.removed))sources.unshift(['','选择图片版本']);
   options(sourceChoice,sources,source?.id);
@@ -1718,18 +1721,18 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    if(editing)return;
    const previous=query().get('componentId');
    select(source,list,id);
-   if(previous!==id)editor.show(source,list,id,save,designSize,conversion);
+   if(previous!==id)editor.show(source,displayed,id,save,designSize,conversion);
    if(from){
     const next=get('canvas-observation-'+(from.className==='canvas-observation-box'?'select-':'box-')+id);
     next?.focus({preventScroll:true});
     if(from.className==='canvas-observation-box')revealObservationRow(get('canvas-observation-rows'),get('canvas-observation-row-'+id));
    }
   }
-  selectionUpdater=renderComponentObservation(observation,{source,list,componentId:selectedId,conversion,
+  selectionUpdater=renderComponentObservation(observation,{source,list:displayed,componentId:selectedId,conversion,
    onSelect:pick,onRow:confirmation.checkbox,
    startDrag:editable?button=>editing?null:editor.startDrag(source,button):null,
    onImageError:()=>{status.textContent='源图暂时无法显示，请核对工程内的原图文件。';}});
-  editor.show(source,list,selectedId,save,designSize,conversion);
+  editor.show(source,displayed,selectedId,save,designSize,conversion);
   renderProduction(observation,source,list,productionRuns,reviewedMembers,imageVersion()||source?.removed||list?.fileIssue?null:assembly,save);
   reviewReadAt=0;
   return refreshProduction(source,list);

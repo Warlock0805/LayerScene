@@ -7,7 +7,7 @@ import {validId} from './canvas-sources.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
 import {componentStyleId} from './project-creative.js';
 import {pngSize,encodeRgbaPng,samplePng} from './png.js';
-import {checkedColorMask} from './color-mask.js';
+import {checkedColorMask,bindColorRecipe,colorVersion} from './color-mask.js';
 export {checkedColorMask} from './color-mask.js';
 import {recolorPng} from './recolor.js';
 import {preferredColor} from './preferred-version.js';
@@ -176,8 +176,7 @@ export function deriveColorVariants(service,id,{pageId,items,expectedRevision,ac
       base=productionBase.version;
       ({png,mask,recipe}=recolorPng(productionBase.bytes,item));
      }else ({base,png,mask,recipe}=await selectSource(service,project,pageId,item));
-     Object.assign(recipe,{baseVersionId:base.id,baseSha256:base.sha256,maskSha256:sha(mask)});
-     recipe.recipeDigest=sha(JSON.stringify(recipe));
+     recipe=bindColorRecipe(recipe,base,mask);
      prior=[...project.versions,...versions].findLast(v=>v.componentId===componentId&&v.recipe?.recipeDigest===recipe.recipeDigest);
      if(prior){
       if(!validId(prior.id)||prior.origin!=='recolor'||prior.parentVersionId!==base.id||
@@ -211,12 +210,9 @@ export function deriveColorVariants(service,id,{pageId,items,expectedRevision,ac
     if(prior)continue;
     await preserve();
 
-    recipe.maskFile='assets/'+versionId+'.mask.png';
     await saveAsset(versionId+'.mask.png',mask);
     await saveAsset(versionId+'.png',png);
-    versions.push({id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',
-     origin:'recolor',recipe,styleVersionId:productionBase?base.styleVersionId:componentStyleId(project,pageId),reviewStatus:'pending',parentVersionId:base.id,width:base.width,height:base.height,
-     sha256:sha(png),originalFile:'assets/'+versionId+'.png'});
+    versions.push(colorVersion(versionId,base,recipe,png,productionBase?base.styleVersionId:componentStyleId(project,pageId)));
    }
    const saved=await save();
    return {project:saved,results,groups:[...groups.values()]};

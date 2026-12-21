@@ -33,6 +33,7 @@ test('实际市场 ZIP 在中文空格目录从随附入口运行，无系统 PA
  execFileSync('tar',['-xf',zip],{cwd:market});
  const release=await json(join(market,'release.json'));
  assert.equal(release.productVersion,product.version);
+ assert.ok(release.projectFeatures.includes('manual-revision-v1'));
  assert.equal((await json(join(market,'.agents/plugins/marketplace.json'))).plugins[0].source.path,'./layerscene');
  const names=release.files.map(f=>f.path);
  for(const name of ['安装与恢复说明.md','layerscene/app/src/editor/start.js','layerscene/app/public/editor/index.html','layerscene/app/scripts/open-editor-folder.ps1',

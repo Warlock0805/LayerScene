@@ -832,10 +832,7 @@ test('同一原请求中第二组母版结果未知，第一组仍可审核采�
  assert.equal(latest.variants[1].remaining,0);
 });
 
-test('已有签到母版时新页自动复用并派生，四个实例与两个版本不增加生图',async t=>{
- const f=await paletteFixture(t),{sync,receipt}=await dispatchPalette(f);
- for(const action of qualifiedActions.slice(1))await receipt(action);
- const {variants:[first]}=await sync();
+async function publishPalettePage(f){
  const {projectId}=f,filePath=join(f.root,'签到二.png'),listPath=join(f.root,'签到二(组件列表).md');
  await writeFile(filePath,solidPng(83,63));
  await writeFile(listPath,colors);
@@ -849,6 +846,55 @@ test('已有签到母版时新页自动复用并派生，四个实例与两个�
  const input={target:prepared.target,listPath,listSha256:sha(colors),observations};
  const {revisionId}=await f.ok(api+'/publish',input);
  const target={projectId,pageId,sourceVersionId:prepared.target.sourceVersionId,componentRevision:revisionId};
+ return {target,observations,api,listPath,pageId,projectId};
+}
+
+test('退回配色组后，新页禁止自动采用同一配方，重新采用后可继续',async t=>{
+ const f=await paletteFixture(t),{sync,receipt,api,requestId}=await dispatchPalette(f);
+ for(const action of qualifiedActions.slice(1))await receipt(action);
+ const {variants:[variant],colorPlan}=await sync();
+ const review={requestId,planDigest:colorPlan.digest,baseId:'C01',versionIds:[variant.versionId]};
+ await api('review',{...review,verdict:'reject'});
+ const {target}=await publishPalettePage(f);
+ const state=async()=>(await f.ok('/api/canvas/component-restoration/state?'+new URLSearchParams(target))).restoration;
+ const blocked=await state();
+ assert.equal(blocked.status,'missing');
+ assert.match(JSON.stringify(blocked.issues),/退回/);
+ await api('review',{...review,verdict:'adopt'});
+ assert.equal((await state()).status,'ready');
+ assert.equal((await sync()).summary.reserved_calls,1);
+});
+
+test('同五列重新识别保护区与目标色时替换旧配方并保持零新增调用',async t=>{
+ const f=await paletteFixture(t),{sync,receipt}=await dispatchPalette(f);
+ for(const action of qualifiedActions.slice(1))await receipt(action);
+ const {variants:[first]}=await sync();
+ const {projectId,pageId,target,api,listPath,observations}=await publishPalettePage(f);
+ async function update(patch){
+  Object.assign(observations[1].palette,patch);
+  const prepared=await f.ok(api+'/prepare',{projectId,pageId,chatAnalysis:true});
+  await f.ok(api+'/publish',{target:prepared.target,listPath,listSha256:sha(colors),observations});
+  const {list}=await f.ok(api+'/prepare',target);
+  const item=list.localPalette.items.find(i=>i.id==='C02');
+  assert.equal(item.status,'ready',item.reason);
+  const project=await f.ok('/api/projects/'+projectId);
+  return project.versions.find(v=>v.id===item.versionId);
+ }
+ const protect=[{x:1,y:1,width:1,height:1}];
+ const corrected=await update({protect});
+ assert.notEqual(corrected.id,first.versionId);
+ assert.deepEqual(corrected.recipe.protect,protect);
+ const updated=await update({target:'#bb5566'});
+ assert.equal(updated.recipe.regions[0].target,'#BB5566');
+ assert.notEqual(updated.id,corrected.id);
+ assert.equal((await sync()).summary.reserved_calls,1);
+});
+
+test('已有签到母版时新页自动复用并派生，四个实例与两个版本不增加生图',async t=>{
+ const f=await paletteFixture(t),{sync,receipt}=await dispatchPalette(f);
+ for(const action of qualifiedActions.slice(1))await receipt(action);
+ const {variants:[first]}=await sync();
+ const {projectId,pageId,target,api}=await publishPalettePage(f);
  const current=await f.ok(api+'/prepare',target);
  assert.deepEqual(current.list.approvals,[]);
  assert.equal((await f.call('/api/canvas/component-production/prepare',target)).status,409);

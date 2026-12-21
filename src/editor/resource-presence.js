@@ -28,7 +28,7 @@ function queuedVisualWork(project){
  return queued;
 }
 
-export function pendingResourceWork(p,referenceId,{matches,includePendingReturns=false}={}){
+export function pendingResourceWork(p,referenceId,{matches,includePendingReturns=false,allowQueued=false}={}){
  const archivedRequests=new Set(p.portableRecovery?.requestIds??[]),archivedTasks=new Set(p.portableRecovery?.taskIds??[]),result=[];
  const knownRequests=[...(p.referencePlanning?.requests??[]),...(p.instanceEditing?.requests??[]),...(p.visualDrafts?.requests??[])];
  const mirrors=(p.continuousCreation?.analyses??[]).filter(a=>!knownRequests.some(r=>r.requestId&&r.requestId===a.requestId));
@@ -41,6 +41,8 @@ export function pendingResourceWork(p,referenceId,{matches,includePendingReturns
    kind==='组件制作'&&['saved_pending_review','reviewed'].includes(r.status));
   if(kind==='组件制作'&&!r.inFlight&&!unresolved&&finishedComponents.has(r.status))continue;
   const state=unresolved?'unknown':r.requestStatus??r.status;if(!r.inFlight&&!pending.has(state))continue;
+  if(allowQueued&&state==='queued'&&!r.inFlight&&!r.submittedAt&&!r.dispatchedAt&&!r.request?.inFlight&&
+   !['running','unknown','submitting','dispatched'].includes(r.status))continue;
   const dialogue=kind==='订阅分析',requestId=r.requestId??(dialogue?r.id:null);
   if(dialogue&&r.context?.projectId!==p.id)continue;
   if(dialogue&&state==='queued'&&['stopped','replaced'].includes(taskControlFor(p,analysisStage,r.id)?.state))continue;

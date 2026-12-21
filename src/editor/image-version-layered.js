@@ -898,7 +898,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
     if(!record)return;
     const {snapshot}=record;
     const assets=new Map(snapshot.assets.map(item=>[item.versionId,item]));
-    async function stage(rows,version,result,frame){
+    async function stage(rows,version,result,frame,updates){
      for(const id of new Set(rows.map(row=>row.from)))await asset(project.id,assets.get(id).sha256);
      const byId=new Map(rows.map(row=>[row.instanceId,row]));
      const instances=snapshot.layout.layers.map(layer=>byId.has(layer.id)?bindRevision(layer,byId.get(layer.id),frame):layer);
@@ -910,6 +910,12 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
      const revision={...saved,origin,protected:keep,reviewStatus,parentVersionId:version.parentVersionId,
       artRevision:{...artRevision,importedAt:prior?.artRevision?.importedAt??artRevision.importedAt},preferredVersion};
      const all=[...snapshot.assets,...(snapshot.revisionHistory??[]),revision];
+     for(const id of new Set(rows.filter(row=>row.color).map(row=>row.to))){
+      const {variant,png}=updates.get(id);
+      const asset=await storeAsset(project.id,png,id,variant.componentId);
+      all.push({...asset,origin:variant.origin,reviewStatus:variant.reviewStatus,
+       parentVersionId:version.id,recipe:variant.recipe});
+     }
      const {width,height,groups}=snapshot.layout;
      const layout=describePageLayout(project,{id:page.id,name:page.name,width,height,groups:groups??[],instances},project.revision+1);
      if(!record.path)await publishSnapshot(ref,snapshot);

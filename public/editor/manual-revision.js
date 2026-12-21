@@ -56,7 +56,7 @@ export function revisionNotice(project,operationId){
  return names?.length?'已同步。请重新复验并采用修订版（'+names.join('、')+'）。':'当前实例的修订版已保存，待审核。';
 }
 
-function scopePanel(make){
+function scopePanel(make,confirm){
  const panel=make('fieldset','scope-panel'),scope=make('select','scope'),count=make('p','count');
  scope.setAttribute('aria-label','同步范围');
  for(const [value,label] of [['current','当前实例'],['page','本页同款'],['custom','勾选界面和实例'],['all','全工程符合条件的引用']]){
@@ -68,10 +68,13 @@ function scopePanel(make){
  let rows=[],token;
  function selected(){return rows.filter(item=>item.box.checked).map(item=>item.row);}
  function update(){
-  const items=selected(),pages=new Set(items.map(row=>row.pageId));
-  count.textContent='已选 '+pages.size+' 页 · '+items.length+' 处 · 跳过 '+rows.filter(item=>item.row.reason).length+' 处。其他实例保留各自显示框。';
+  const items=selected(),placed=items.filter(row=>!row.library),pages=new Set(placed.map(row=>row.pageId));
+  const colors=new Set(items.filter(row=>row.color).map(row=>row.to));
+  const summary=rows.some(item=>item.row.color)?' · 重算 '+colors.size+' 个配色（逐项勾选）':'';
+  count.textContent='已选 '+pages.size+' 页 · '+placed.length+' 处'+summary+' · 跳过 '+rows.filter(item=>item.row.reason).length+' 项。其他实例保留各自显示框。';
+  confirm.textContent=colors.size?'同步并重算配色':items.length>1?'同步所选实例':'应用到当前实例';
   for(const group of references.querySelectorAll('input[data-page]')){
-   const choices=rows.filter(({row})=>row.pageId===group.dataset.page&&!row.reason&&!row.current);
+   const choices=rows.filter(({row})=>row.pageId===group.dataset.page&&!row.color&&!row.reason&&!row.current);
    group.disabled=scope.value!=='custom'||!choices.length;
    group.checked=choices.length>0&&choices.every(item=>item.box.checked);
    group.indeterminate=!group.checked&&choices.some(item=>item.box.checked);
@@ -80,8 +83,8 @@ function scopePanel(make){
  scope.onchange=()=>{
   const currentPage=rows.find(item=>item.row.current)?.row.pageId;
   for(const {row,box} of rows){
-   box.disabled=scope.value!=='custom'||!!row.reason||row.current;
-   box.checked=!row.reason&&(row.current||scope.value==='all'||scope.value==='page'&&row.pageId===currentPage);
+   box.disabled=!!row.reason||!!row.current||!row.color&&scope.value!=='custom';
+   box.checked=!row.color&&!row.reason&&(row.current||scope.value==='all'||scope.value==='page'&&row.pageId===currentPage);
   }
   update();
  };
@@ -97,21 +100,24 @@ function scopePanel(make){
     const group=make('input'),title=make('label');
     group.type='checkbox';group.dataset.page=row.pageId;
     group.onchange=()=>{
-     for(const item of rows)if(item.row.pageId===row.pageId&&!item.box.disabled)item.box.checked=group.checked;
+     for(const item of rows)if(item.row.pageId===row.pageId&&!item.row.color&&!item.box.disabled)item.box.checked=group.checked;
      update();
     };
-    title.append(group,make('strong',null,row.pageName));section.append(title);references.append(section);
+    if(!row.library)title.append(group);
+    title.append(make('strong',null,row.pageName));section.append(title);references.append(section);
    }
    const box=make('input'),label=make('label');
    box.type='checkbox';box.onchange=update;
-   label.append(box,make('span',null,row.boardName+' · '+row.name+(row.current?'（当前实例）':'')+(row.reason?' · 跳过（'+row.reason+'）':'')),
+   if(row.color)box.dataset.color=row.color;
+   const color=row.color?(row.reason?'配色 ':'重算 ')+row.color+' · ':'';
+   label.append(box,make('span',null,color+row.boardName+' · '+row.name+(row.current?'（当前实例）':'')+(row.reason?' · 跳过（'+row.reason+'）':'')),
     make('small',null,(row.boardVersionId?'图版 '+row.boardVersionId+' · ':'')+(row.instanceId?'实例 '+row.instanceId:'')));
    if(row.from)label.append(make('small',null,'原版 '+row.from+(row.reason?'':' → '+row.to)));
    section.append(label);rows.push({row,box});
   }
   scope.onchange();
  }
- return {panel,show,value:()=>panel.hidden||scope.value==='current'?{}:{sync:{token,keys:selected().map(row=>row.key)}}};
+ return {panel,show,value:()=>panel.hidden||scope.value==='current'&&selected().length===1?{}:{sync:{token,keys:selected().map(row=>row.key)}}};
 }
 
 export function openRevisionDialog({target,layer,parent,load,inspect,apply,onClose}){
@@ -143,7 +149,7 @@ export function openRevisionDialog({target,layer,parent,load,inspect,apply,onClo
  mode.setAttribute('aria-label','修订版显示方式');
  cancel.type=confirm.type='button';confirm.className='primary';
  confirm.disabled=true;comparison.hidden=mode.hidden=true;
- const scope=scopePanel(make);
+ const scope=scopePanel(make,confirm);
  dialog.append(title,info,version,file,comparison,mode,scope.panel,status,cancel,confirm);
  document.body.append(dialog);
  let selection;

@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile, readdir, lstat, rm } from 'node:fs/promises';
 import { resolve, join, isAbsolute, dirname } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
+import {checkedColorMask} from './color-mask.js';
 import {imageVersionFilePattern} from './image-version-layered.js';
 import {reviewedComponentFilePattern} from './canvas-component-observation.js';
 import {restorationReviewFilePattern,restorationReviewRoot} from './project-restoration-review.js';
@@ -427,6 +428,13 @@ export async function recoveryStatus(s,id) {
  const p=s.current(id),issues=[];
  const fonts=p.pages.flatMap(page=>page.instances.filter(n=>n.type==='text').map(n=>({pageId:page.id,pageName:page.name,instanceId:n.id,name:n.name,fontFamily:n.style.fontFamily})));
  for(const version of p.versions) {
+  if(version.origin==='recolor'){
+   try{
+    await checkedColorMask(s,id,version);
+    const base=p.versions.find(v=>v.id===version.parentVersionId&&v.componentId===version.componentId);
+    if(!base||base.sha256!==version.recipe.baseSha256)throw new Error('请重连原配色母版。');
+   }catch(error){issues.push({kind:'recolor',versionId:version.id,message:'配色 '+version.id+' · '+error.message});}
+  }
   try{const bytes=await s.asset(id,version.id);if(version.sha256&&digest(bytes)!==version.sha256)throw new Error('原图摘要不符');}
   catch(e){issues.push({kind:'asset',versionId:version.id,message:`素材 ${version.id}：${e.message}`});}
  }

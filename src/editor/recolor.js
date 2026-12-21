@@ -41,7 +41,7 @@ function color(value){
  if(typeof value!=='string'||!/^#[\da-f]{6}$/i.test(value))throw new Error('请提供 sRGB 色域内的 #RRGGBB 颜色。');
  return lab(...Buffer.from(value.slice(1),'hex'));
 }
-export function recolorPng(bytes,item){
+export function recolorPng(bytes,item,{maskOnly=false}={}){
  const {width,height}=pngSize(bytes);
  const editing=item.regions!==undefined&&item.algorithmVersion!=='recolor-v1';
  if(item.algorithmVersion&&!['recolor-v1','recolor-v2'].includes(item.algorithmVersion))throw new Error('配方版本不兼容。');
@@ -107,6 +107,7 @@ export function recolorPng(bytes,item){
   const map=maps[editing?weights[i+2]-1:0];
   map.lights[Math.round(lab(pixels[i],pixels[i+1],pixels[i+2]).L*4095)]++;map.count++;
  }
+ if(maskOnly)return weights;
  const definitions=maps.map((map,i)=>{
   if(!map.count)throw new Error('色区 '+(i+1)+' · 原色与分区不符或区域已清空，请重新取色或用画笔补选。');
   let sum=0;

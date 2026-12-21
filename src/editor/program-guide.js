@@ -29,12 +29,16 @@ function literal(value){
  return fence+' '+text+' '+fence;
 }
 
-export function programGuide(layout){
+export function programGuide(layout,page){
  const {pageName,pageId,revision,adoptedVersionId,layers}=layout;
- const lines=['# 程序实现说明','',`页面 ${literal(pageName)} · ${literal(pageId)} · 修订 ${literal(revision)}`];
+ const lines=page?[`### ${literal(page.name)} · ${page.status==='confirmed'?'确认版':'联调预览'} ${literal(page.versionId)}`,
+  '',`[布局](${page.layout.path}) · [适配](${page.adaptation.path}) · 资源相对目录 ${literal(page.directory)}`]:
+  ['# 程序实现说明'];
+ lines.push('',`页面 ${literal(pageName)} · ${literal(pageId)} · 修订 ${literal(revision)}`);
  if(adoptedVersionId)lines.push('采用版 '+literal(adoptedVersionId));
  if(layout.source?.componentRevision)lines.push('清单修订 '+literal(layout.source.componentRevision)+' · 原图版本 '+literal(layout.source.sourceVersionId));
- lines.push('','以同目录的 `layout.json` 为准。按 layers 数组顺序从底层绘制到顶层，保留可见性、透明度、裁切与绕中心旋转。普通文字按独立图层绘制。');
+ if(!page)lines.push('','以同目录的 `layout.json` 为准。按 layers 数组顺序从底层绘制到顶层，保留可见性、透明度、裁切与绕中心旋转。普通文字按独立图层绘制。');
+ else for(const issue of layout.issues)lines.push('- 待处理 '+literal(issue));
  lines.push(layers.some(l=>l.presentation?.grayscale)?'使用原色贴图，逐层应用 presentation.grayscale（0 正常，1 全灰），保留原有透明度。':'全部使用正常贴图。');
  lines.push('交互与灰度、图层锁定独立，未注明的行为、触发及恢复条件待核对。');
  const controls=new Map(layout.controls?.map(c=>[c.id,c]));
@@ -46,7 +50,7 @@ export function programGuide(layout){
  for(const [asset,ids] of uses)if(ids.length>1)lines.push('- 共用资源 '+literal(asset)+' · 实例 '+ids.map(literal).join('、'));
  for(const {id,layerIds} of controls.values())lines.push('- 控件 '+literal(id)+' · 关联图层 '+layerIds.map(literal).join('、'));
  for(const layer of layers){
-  lines.push('',`## ${literal(layer.name)} · 实例 ${literal(layer.id)}`,'');
+  lines.push('',`${page?'####':'##'} ${literal(layer.name)} · 实例 ${literal(layer.id)}`,'');
   if(layer.unplaced)lines.push('- 未装配，位置待核对');
   if(layer.type==='text')lines.push('- 文字 '+literal(layer.content));
   else{

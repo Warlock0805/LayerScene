@@ -13,7 +13,7 @@ import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {browserTestOptions,delay,openIsolatedEdge} from '../../test-support/isolated-edge.js';
-import {prepareImageVersionAdoption,prepareAdoptionRestoration} from '../../test-support/image-version-restoration-fixture.js';
+import {adoptionFixtureList,legacyReceipt,prepareImageVersionAdoption,prepareAdoptionRestoration} from '../../test-support/image-version-restoration-fixture.js';
 import {pngCoverage,pngSize,samplePng} from '../../src/editor/png.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -77,13 +77,38 @@ async function fixture(t,files){
 }
 
 test('从尺寸预览选页正式交付，独立重开美术包并仅凭程序包逐像素复现三画幅',browserTestOptions,async t=>{
- const f=await fixture(t),target=await prepareImageVersionAdoption({...f,directory:f.root});
+ const f=await fixture(t),b=await f.openBrowser();
+ if(!b)return;
+ const list=adoptionFixtureList+'| C02 | 经验填充 | 按 100% 满条制作，排除底槽和文字 | 透明PNG | level-fill |\n';
+ const track={componentId:'C01',z:0,referenceBBox:[4,3,34,25],repeatBoxes:[[44,3,74,25]],includes:'连续边框',excludes:'数字',
+  evidence:'核对底板和填充位置',status:'observed',observationMethod:'actual-image-review',instanceDetails:[
+   {z:0,placementId:'A'},{z:1,placementId:'B',controlId:'locked',presentation:{grayscale:1},interactable:true,
+    condition:'未解锁',actionHint:'查看条件',restoreWhen:'达到等级'}]};
+ const fill={...track,componentId:'C02',z:3,referenceBBox:[6,8,30,12],repeatBoxes:[[46,8,70,12]],
+  fill:{track:'sign-in-panel',ends:'直角',texture:'纯色',basis:'两处满条内沿完整可辨'},
+  instanceDetails:[{z:3,placementId:'C',progress:{value:1,direction:'left-to-right',visibleBBox:[6,8,30,12]}},
+   {z:4,placementId:'D',progress:{value:.5,direction:'left-to-right',visibleBBox:[46,8,58,12]},
+    presentation:{grayscale:1},controlId:'claimed',interactable:false,condition:'已领取',restoreWhen:'次日'}]};
+ const target=await prepareImageVersionAdoption({...f,directory:f.root,list,observations:[track,fill],textBox:[4,34,74,54]});
  const {projectPath,route,pageId,url}=target;
- const {node}=await prepareAdoptionRestoration(f.ok,target,f.root);
+ const parts={};
+ for(const [id,color,w,h] of [['C01','blue',30,22],['C02','green',24,4]]){
+  parts[id]=Buffer.from(await b.evaluate(`(()=>{
+   const c=document.createElement('canvas');c.width=${w};c.height=${h};
+   const ctx=c.getContext('2d');ctx.fillStyle='${color}';ctx.fillRect(0,0,c.width,c.height);
+   return c.toDataURL().split(',')[1];
+  })()`),'base64');
+ }
+ await legacyReceipt({...f,projectId:target.projectId,pageId},{...target.target,listSha256:sha(list),sourceSha256:sha(target.sourceBytes)},parts,true);
+ const endpoint='/api/canvas/component-restoration';
+ const {restoration}=await f.ok(endpoint+'/state?'+new URLSearchParams(target.target));
+ const {versionId}=restoration;
+ assert.ok(versionId,JSON.stringify(restoration));
+ const {nodeId}=await f.ok(endpoint+'/generate-node',{...target.target,nodeId:target.source.id,imageVersionId:target.source.versionId,
+  versionId,revision:(await f.ok(projectPath)).revision});
+ const node=(await f.ok(route)).nodes.find(item=>item.id===nodeId);
  await f.ok(route+'/nodes/'+node.id+'/versions/'+node.versionId+'/adopt',{});
  const {pages:[,missing]}=await f.ok(projectPath+'/pages',{operationId:randomUUID(),name:'待还原界面',width:80,height:60});
- const b=await f.openBrowser();
- if(!b)return;
  const field=id=>'document.getElementById('+JSON.stringify(id)+')';
  const click=async id=>{
   await b.wait(field(id)+'?.getClientRects().length>0&&!'+field(id)+'.disabled');
@@ -137,21 +162,52 @@ test('从尺寸预览选页正式交付，独立重开美术包并仅凭程序�
    const value=await res.json();assert.ok(res.ok,JSON.stringify(value));return value;
   };
   const {project}=await post('/api/project-import',{archive});
-  const [picture,text]=project.pages[0].instances,edit='/api/projects/'+project.id;
+  const [picture,locked,text]=project.pages[0].instances,edit='/api/projects/'+project.id;
+  assert.ok(project.requiredFeatures?.includes('instance-grayscale-v1'));
+  assert.deepEqual([locked.presentation.grayscale,locked.interactable],[1,true]);
   await post(edit+'/transform',{pageId,instanceId:picture.id,changes:{x:17}});
   await post(edit+'/text/'+text.id,{pageId,content:'签到成功'});
   await post(edit+'/save');
-  const [moved,changed]=(await post(edit+'/open')).pages[0].instances;
+  await b.call('Page.navigate',{url:origin+'?'+new URLSearchParams({projectId:project.id,pageId,view:'layers'})});
+  const row=`document.querySelector('#layer-list button[data-id="${locked.id}"]')`;
+  await b.wait(row+'?.getClientRects().length');
+  await b.evaluate(row+'.click()');
+  const form=field('properties-form');
+  assert.deepEqual(await b.evaluate(`[${form}.elements.grayscale?.value,${form}.elements.interactable?.value]`),['1','true']);
+  await b.evaluate(`(()=>{const form=${form};form.elements.grayscale.value='0';form.elements.interactable.value='false';
+   form.querySelector('button').click();})()`);
+  await b.wait(field('notice')+'.textContent.includes("布局已更新")');
+  await click('save-button');
+  await b.wait(field('notice')+'.textContent.includes("工程已保存")');
+  const [moved,unlocked,changed,,claimed]=(await post(edit+'/open')).pages[0].instances;
   assert.deepEqual([moved.x,changed.content],[17,'签到成功']);
+  assert.deepEqual([unlocked.presentation.grayscale,unlocked.interactable,claimed.presentation.grayscale],[0,false,1]);
+  assert.equal(moved.presentation,undefined);
  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 
  await b.call('Page.navigate',{url:'about:blank'});
  await b.wait('location.href==="about:blank"');
- const {pages}=await read(program,'manifest.json');
+ const {pages,files,guide}=await read(program,'manifest.json');
+ const instructions=await readFile(join(program,guide),'utf8');
+ for(const expected of ['组件状态与资源复用','共用资源','可点击','不可点击','查看条件','次日','待核对',node.versionId])
+  assert.ok(instructions.includes(expected),expected);
+ for(const file of files){
+  const bytes=await readFile(join(program,file.path));
+  assert.equal(bytes.length,file.bytes);assert.equal(sha(bytes),file.sha256);
+ }
  assert.equal(pages.length,1);
  for(const page of pages){
   const directory=join(program,page.directory),layout=await read(program,page.layout.path);
   const adaptation=await read(program,page.adaptation.path);
+  assert.equal(layout.assets.length,2);
+  const [base,locked,text,full,half]=layout.layers;
+  assert.deepEqual(layout.layers.map(l=>l.placementId??l.type),['A','B','text','C','D']);
+  assert.equal(base.asset,locked.asset);assert.equal(full.asset,half.asset);
+  assert.equal(text.content,'每日签到');
+  assert.deepEqual(half.clip,{x:0,y:0,width:12,height:4});
+  assert.deepEqual(layout.controls.map(c=>[c.layerIds,c.interactable]),[[[locked.id],true],[[half.id],false]]);
+  assert.equal(sha(await readFile(join(directory,base.asset))),sha(parts.C01));
+  assert.equal(sha(await readFile(join(directory,full.asset))),sha(parts.C02));
   assert.equal(adaptation.versionId,node.versionId);
   assert.equal(adaptation.id,sent.pages[0].confirmationId);
   assert.equal(layout.verification.versionId,adaptation.versionId);
@@ -161,7 +217,12 @@ test('从尺寸预览选页正式交付，独立重开美术包并仅凭程序�
    const layers=[];
    for(const layer of layout.layers.filter(layer=>layer.effectiveVisible)){
     const {x,y,width,height,scale}=view.layers.find(position=>position.instanceId===layer.id);
-    const box='position:absolute;left:'+x+'px;top:'+y+'px;width:'+width+'px;height:'+height+'px;overflow:hidden;';
+    let box='position:absolute;left:'+x+'px;top:'+y+'px;width:'+width+'px;height:'+height+'px;overflow:hidden;';
+    if(layer.presentation?.grayscale)box+='filter:grayscale('+layer.presentation.grayscale+');';
+    if(layer.clip){
+     const {x:left,y:top,width:w,height:h}=layer.clip;
+     box+='clip-path:inset('+[top*scale,width-(left+w)*scale,height-(top+h)*scale,left*scale].map(x=>x+'px').join(' ')+');';
+    }
     if(layer.type==='image'){
      const png=await readFile(join(directory,layer.asset));
      assert.equal(sha(png),layout.assets.find(asset=>asset.versionId===layer.versionId).sha256);
@@ -182,6 +243,11 @@ test('从尺寸预览选页正式交付，独立重开美术包并仅凭程序�
    const preview=adaptation.previews.find(item=>item.viewportId===view.id);
    assert.equal(sha(await readFile(join(directory,preview.path))),sha(approved.get(view.id)));
    assert.equal(sha(Buffer.from(pixels,'base64')),sha(approved.get(view.id)),view.id);
+   const evidence=process.env.LAYERSCENE_TEST_RECONSTRUCTION_EVIDENCE;
+   if(evidence){
+    await mkdir(evidence,{recursive:true});
+    await writeFile(join(evidence,view.id+'.png'),Buffer.from(pixels,'base64'));
+   }
   }
  }
 });

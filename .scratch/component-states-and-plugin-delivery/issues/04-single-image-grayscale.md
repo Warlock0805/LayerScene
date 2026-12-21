@@ -19,3 +19,5 @@
 - 「纯灰独立行」「首框置灰」「置灰制作面板」核对原色待确认、返回原行、银色、石雕、破损件分列。正常参考位于重复框时制作使用正常框，原画布次序不变。batch-workbench-component-assets.test.js 的「工程画布成组冻结」核对确切审核 PNG 版本与摘要、置灰可点及新增 0 次，含子项 4 项通过。
 - canvas-batch-component-production.test.js 的「批量观察纯灰」核对无任务目标。project-creative-batch.test.js 的「一键制作区分」核对 3 个实例、2 处置灰、1 个待确认、1 个基础件，冻结 C01 上限 6 次，实际使用 0 次。
 - 随附组件版 black-white-pair-ui-assets-2026-12-21 和增量规则 component-reuse-v2 启用，历史版保留。image-version-edits.test.js 的「较高版本安装」核对缺少嵌套字段时提示重开聊天。实际聊天注册与参数仍待插件统一升级后复核。
+- `npm run plugin:upgrade` 已将本机插件从 `0.1.23` 升至 `0.1.24`，旧版备份在 `E:/LayerScene/.runtime/codex-plugin-backups/upgrade-yVYZ3v/0.1.23`。`npm run plugin:check` 核对仓库、发布源和本机安装一致。
+- 从目标聊天的 `ALL_TOOLS` 提取全部叠境工具名，经标准输入传给 `npm run plugin:verify`，20 个聊天工具名称匹配，另有 7 个面板专用工具。当前聊天中 `layerscene_component_observation` 仍显示 `instanceDetails?: unknown`，未公开 `placementId`、`grayscale`、`interactable`、`actionHint` 和 `restoreWhen`。逐实例字段待重开聊天或重启 Codex 后复验。

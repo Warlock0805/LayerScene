@@ -4,12 +4,14 @@ import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {sourceDirectory,validId} from './canvas-sources.js';
 import {exportDesignComponents,writePageExportFiles} from './page-export.js';
+import {deliveryLayout,programGuide} from './program-guide.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const json=value=>Buffer.from(JSON.stringify(value,null,2)+'\n');
 const extensions={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};
 const fileInfo=(path,bytes)=>({path,sha256:sha(bytes),bytes:bytes.length});
 const scopeOf=({itemId,versionId,reviewDigest,confirmationId})=>({itemId,versionId,reviewDigest,confirmationId});
+export const programGuideVersion=1;
 const guide=`# 程序还原说明
 
 从 \`manifest.json\` 查看纳入、未纳入及各页的确认版本。按页打开 \`layout.json\` 和 \`adaptation.json\`。总清单路径相对于包根目录，页内的资源路径相对于该页目录。总清单记录交付文件的原始字节摘要，核对用 SHA-256。
@@ -37,12 +39,16 @@ function provenance(version){
  return {kind:'saved-project'};
 }
 
-const stateLayerKey=layer=>`${layer.type}:${layer.restorationMember?.key??layer.name}`;
+const stateLayerKey=layer=>layer.placementId?`${layer.type}:placement:${layer.placementId}`:
+ `${layer.type}:layer:${layer.restorationMember?.key??layer.name}`;
 
-function stateLayer({layers,groups,assets},layer){
+function stateLayer({layers,groups,assets,controls},layer){
  const {type,name,x,y,width,height,rotation,clip,visible,effectiveVisible,locked,effectiveLocked,groupId}=layer;
  const group=groups.find(group=>group.id===groupId);
+ const control=controls?.find(item=>item.id===layer.controlId)??layer;
  const placement={type,name,x,y,width,height,rotation,clip,visible,effectiveVisible,locked,effectiveLocked,
+  grayscale:layer.presentation?.grayscale??0,controlId:layer.controlId,interactable:control.interactable??null,
+  condition:control.condition,actionHint:control.actionHint,restoreWhen:control.restoreWhen,progress:layer.progress,
   group:group&&{name:group.name,visible:group.visible!==false,locked:group.locked===true,
    members:layers.filter(member=>member.groupId===groupId).map(stateLayerKey)}};
  return type==='image'?{...placement,imageFit:layer.imageFit??'stretch',outputType:layer.outputType,
@@ -108,9 +114,15 @@ export async function writeProgramDeliveryPage(service,staging,selected,index,{
   for(const asset of assets){
    const {url,...metadata}=asset;
    const path=`assets/${asset.versionId}.png`;
-   const bytes=await assetBytes(asset);
+   const layer=layout.layers.find(layer=>layer.versionId===asset.versionId);
+   let bytes;
+   try{bytes=await assetBytes(asset);}
+   catch(cause){
+    if(!cause.status||cause.status>=500)throw cause;
+    throw service.editError(`「${selected.name}」的「${layer.name}」基础贴图不可用。${cause.message}`,409);
+   }
    files.set(path,bytes);
-   originals.push({...metadata,path,provenance:provenance(layout.layers.find(layer=>layer.versionId===asset.versionId).version)});
+   originals.push({...metadata,path,provenance:provenance(layer.version)});
   }
   const {layers,assets:components}=exportDesignComponents(layout.layers.map(({version,sourceImage,...layer})=>layer),
    originals,files,includeOriginals);
@@ -130,8 +142,8 @@ export async function writeProgramDeliveryPage(service,staging,selected,index,{
     pending.push({instanceId:layer.id,kind:'text-appearance',message:`核对「${layer.name}」的文字内容或样式。`});
   }
   pending.push({kind:'interaction',message:'核对目标工程的点击动作、触发条件与页面跳转。'});
-  const description={...layout,layers,designSize:version.designSize,source:comparison,conversion:version.conversion,assets:components,
-   fonts,verification,issues,pending};
+  const description=deliveryLayout({...layout,layers,designSize:version.designSize,source:comparison,conversion:version.conversion,assets:components,
+   fonts,verification,issues,pending});
   files.set('layout.json',json(description));
   const previews=[];
   for(const {url,...image} of adapted.previews){
@@ -148,11 +160,12 @@ export async function writeProgramDeliveryPage(service,staging,selected,index,{
  }
 
 export async function writeProgramDeliveryManifest(staging,{deliveryId,batchId,batchName,mode,writtenPages,excluded,shares,...metadata}){
-   const instructions=Buffer.from(guide),instructionsPath='还原说明.md';
+   const sections=writtenPages.map(({description,page})=>programGuide(description,page));
+   const instructions=Buffer.from([guide,'## 组件状态与资源复用','',...sections].join('\n')),instructionsPath='还原说明.md';
    const families=stateFamilies(shares,writtenPages),familiesPath='state-families.json';
    const familiesBytes=json({schemaVersion:1,families}),familyFile=fileInfo(familiesPath,familiesBytes);
    const pages=writtenPages.map(written=>written.page);
-   const manifest={schemaVersion:1,kind:'layerscene-program-delivery',deliveryId,batchId,batchName,mode,
+   const manifest={schemaVersion:1,kind:'layerscene-program-delivery',programGuideVersion,deliveryId,batchId,batchName,mode,
     createdAt:new Date().toISOString(),pages,excluded,...metadata,guide:instructionsPath,stateFamilies:familyFile,
     files:[fileInfo(instructionsPath,instructions),familyFile,...writtenPages.flatMap(page=>page.files)]};
    await writeFile(join(staging,instructionsPath),instructions,{flag:'wx'});
@@ -175,8 +188,15 @@ export function createBatchWorkbenchProgramDelivery(service,workbench,restoratio
    const {reviewDigest,confirmationId}=page.adaptation;
    if(confirmedVersionId!==versionId)issues.push('当前保存的还原版本待确认。');
    if(!confirmationId)issues.push('当前保存版本的分区适配待确认。');
-   return {itemId,name,businessState,versionId,reviewDigest,confirmationId:issues.length?null:confirmationId,
+   const current={itemId,name,businessState,versionId,reviewDigest,confirmationId:issues.length?null:confirmationId,
     status:issues.length?'preview':'confirmed',issues};
+   const entry=batch.pageRestorations?.find(value=>value.itemId===itemId);
+   const last=entry?.adaptationConfirmations?.at(-1);
+   if(last&&last.versionId===confirmedVersionId&&versionId!==confirmedVersionId&&!page.impacts?.length&&
+    last.source.versionId===page.source.versionId&&last.source.sha256===page.source.sha256)
+    current.lastConfirmed={itemId,name,businessState,versionId:confirmedVersionId,reviewDigest:last.reviewDigest,
+     confirmationId:last.id,status:'confirmed',issues:[]};
+   return current;
   });
   const pending=batch.pending.map(({name,relativePath})=>({name,relativePath,issues:['尚未纳入素材批次。']}));
   const {shares}=await restyle.read(id);
@@ -199,18 +219,20 @@ export function createBatchWorkbenchProgramDelivery(service,workbench,restoratio
   const {mode='all',selected}=input;
   if(!['all','partial'].includes(mode))throw error('请选择整批或部分交付。',400);
   const plan=await review(id);
-  const blocked=plan.pages.filter(page=>page.status!=='confirmed');
+  const selectedByItem=new Map(Array.isArray(selected)?selected.map(value=>[value?.itemId,value]):[]);
+  const pages=plan.pages.map(({lastConfirmed,...page})=>
+   lastConfirmed&&selectedByItem.get(page.itemId)?.versionId===lastConfirmed.versionId?lastConfirmed:page);
+  const blocked=pages.filter(page=>page.status!=='confirmed');
   if(mode==='all'&&blocked.length)
    throw error('整批交付等待以下页面完成确认：'+blocked.map(page=>`「${page.name}」${page.issues.join('；')}`).join('；'));
   if(!Array.isArray(selected)||!selected.length||selected.length>plan.pages.length||
    selected.some(page=>!validId(page?.itemId))||new Set(selected.map(page=>page.itemId)).size!==selected.length)
    throw error('请核对本次交付的页面和确认版本。',400);
-  const selectedByItem=new Map(selected.map(value=>[value.itemId,value]));
-  const included=plan.pages.filter(page=>selectedByItem.has(page.itemId));
+  const included=pages.filter(page=>selectedByItem.has(page.itemId));
   if(included.length!==selected.length||mode==='all'&&included.length!==plan.pages.length||
    included.some(page=>page.status==='unavailable'||!isDeepStrictEqual(scopeOf(page),scopeOf(selectedByItem.get(page.itemId)))))
    throw error('页面或确认版本已变化，请重新核对交付范围。');
-  const excluded=plan.pages.filter(page=>!selectedByItem.has(page.itemId)).map(page=>
+  const excluded=pages.filter(page=>!selectedByItem.has(page.itemId)).map(page=>
    ({...page,issues:page.issues.length?page.issues:['本次未选入。']}));
   excluded.push(...plan.pending);
   const parent=await sourceDirectory(service,input.directory),deliveryId=randomUUID();

@@ -16,7 +16,7 @@ import {controlledSubscription} from '../../test-support/subscription.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
-import {qualifyRestorationComponent} from '../../test-support/image-version-restoration-fixture.js';
+import {legacyReceipt,qualifyRestorationComponent} from '../../test-support/image-version-restoration-fixture.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const observation='/api/canvas/component-observation';
@@ -2196,20 +2196,6 @@ test('旧条重制单独展示成员、复用与待核对数量，取消后保�
  assert.deepEqual(await read(),saved);
 });
 
-async function legacyReceipt(f,scope,parts,reviewed=false){
- const folder=join(f.root,'projects',f.projectId,'reviewed-components',f.pageId,scope.sourceVersionId,scope.componentRevision);
- await mkdir(folder,{recursive:true});
- const requestId=randomUUID(),assets=[];
- for(const [componentId,png] of Object.entries(parts)){
-  const sha256=sha(png);
-  await writeFile(join(folder,sha256+'.png'),png);
-  const artifactId=sha(componentId);
-  const review=reviewed?{componentId,artifactId,verdict:'adopt',pngSha256:sha256,listSha256:scope.listSha256}:undefined;
-  assets.push({componentId,artifactId,sha256,review});
- }
- await writeFile(join(folder,requestId+'.json'),JSON.stringify({requestId,batchId:randomUUID(),itemId:randomUUID(),listEntryId:randomUUID(),
-  approvalId:randomUUID(),claimedAt:reviewed?'2026-12-10T08:01:00Z':'2026-12-10T08:00:00Z',sourceSha256:scope.sourceSha256,listSha256:scope.listSha256,assets}));
-}
 const restorationApi='/api/canvas/component-restoration/';
 const planFor=(f,scope)=>f.ok(restorationApi+'state?'+new URLSearchParams(scope));
 

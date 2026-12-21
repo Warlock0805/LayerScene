@@ -196,10 +196,10 @@ import {createEditorServer} from '../../src/editor/server.js';
 test('关于叠境可配置指纹、取消、重试、下载及手动选包。查询和验签保留当前状态',browserTestOptions,async t=>{
  const root=await scratch(t),directory=join(root,'updates'),projects=join(root,'projects');
  const sample=market(),source=github();
- let offline=false,pause=true,aborted=false;
+ let simulated=null,pause=true,aborted=false;
  const {server,origin}=await startTestServer(()=>createEditorServer({root:projects,
   updateOptions:{directory,currentVersion:'1.2.9',platform:'win32',arch:'x64',fetchImpl:(...args)=>{
-   if(offline)throw new TypeError('offline');
+   if(simulated)return simulated();
    if(pause&&args[0]===api+'assets/456'){
     pause=false;
     return new Promise((resolve,reject)=>args[1].signal.addEventListener('abort',()=>{aborted=true;reject(args[1].signal.reason);}));
@@ -220,6 +220,12 @@ test('关于叠境可配置指纹、取消、重试、下载及手动选包。�
   }
   const text=(id,str)=>wait(el(id)+'?.innerText.includes('+JSON.stringify(str)+')');
   await wait(el('project-more-toggle')+'?.onclick || '+el('feedback-button')+'?.onclick');
+  const token=(await (await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+  const create=await fetch(origin+'/api/projects',{method:'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},
+   body:JSON.stringify({name:'升级前的独立工程',width:128,height:128})});
+  assert.ok(create.ok);
+  const project=join(projects,(await create.json()).id,'project.json');
+  const snapshot=sha(await readFile(project));
   const before=await readdir(projects);
   await click('project-more-toggle');
   await click('about-button');
@@ -229,10 +235,18 @@ test('关于叠境可配置指纹、取消、重试、下载及手动选包。�
   await evaluate(el('update-pin')+'.value='+JSON.stringify(fingerprint));
   await click('update-save');
   await text('update-trust',fingerprint);
-  offline=true;
-  await click('update-check');
-  await text('update-status','网络');
-  offline=false;
+  for(const [response,expected] of [
+   [()=>Response.json({...source.release,tag_name:'v1.2.9'}),'暂无'],
+   [()=>new Response(null,{status:404}),'私有仓库'],
+   [()=>new Response(null,{status:429}),'限流'],
+   [()=>{throw new DOMException('timed out','TimeoutError');},'超时'],
+   [()=>{throw new TypeError('offline');},'网络']
+  ]){
+   simulated=response;
+   await click('update-check');
+   await text('update-status',expected);
+  }
+  simulated=null;
   await click('update-check');
   await text('update-target','1.2.10');
   await text('update-target','<b>说明</b>');
@@ -266,6 +280,7 @@ test('关于叠境可配置指纹、取消、重试、下载及手动选包。�
   await click('update-close');
   assert.equal((await service(directory).status()).candidates.length,2);
   assert.deepEqual(await readdir(projects),before);
+  assert.equal(sha(await readFile(project)),snapshot);
  }finally{await edge.close();}
 });
 

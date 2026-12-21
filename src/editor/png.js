@@ -56,6 +56,17 @@ export function samplePng(bytes,width,height){
  return pixels;
 }
 
+export function encodeRgbaPng(width,height,pixels){
+ const header=Buffer.alloc(13),stride=width*4;
+ header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=6;
+ const rows=Buffer.alloc(height*(stride+1));
+ for(let y=0;y<height;y++)rows.set(pixels.subarray(y*stride,(y+1)*stride),y*(stride+1)+1);
+ const png=Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),pngChunk('IHDR',header),
+  pngChunk('IDAT',deflateSync(rows)),pngChunk('IEND',Buffer.alloc(0))]);
+ if(png.length>pngLimit)throw new ProjectError('图片超过 25 MB，请核对尺寸和分区。');
+ return png;
+}
+
 export function pngSize(bytes) { return inspectPng(bytes); }
 export function designComponentPng(bytes,width,height,cover=false){
  const issue=imageDecodeIssue({width,height});

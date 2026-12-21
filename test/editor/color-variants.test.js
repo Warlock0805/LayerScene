@@ -1,0 +1,255 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash,randomUUID} from 'node:crypto';
+import {crc32,deflateSync} from 'node:zlib';
+import {ProjectService} from '../../src/editor/project-service.js';
+import {createEditorServer} from '../../src/editor/server.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
+import {pngSize,samplePng} from '../../src/editor/png.js';
+
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const width=24,height=16;
+const targets=['#D44952','#37A565','#9753C6'];
+function pixel(x,y){
+ if(!x||!y)return [20,40,160,0];
+ if(y>=14||x>=22)return [15,60,200,125];
+ if(x<3||x>=20||y<3||y>=12)return [231,180,46,255];
+ if(x===8&&y===5)return [250,250,250,255];
+ if(x>=11&&x<=13&&y>=5&&y<=7)return [55,212,176,255];
+ return y<=4?[96,166,250,255]:y>=10?[18,51,122,255]:[44,109,214,255];
+}
+function fixturePng(at=pixel){
+ const chunk=(name,data)=>{
+  const bytes=Buffer.alloc(data.length+12);
+  bytes.writeUInt32BE(data.length);bytes.write(name,4);data.copy(bytes,8);
+  bytes.writeUInt32BE(crc32(bytes.subarray(4,-4)),bytes.length-4);return bytes;
+ };
+ const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=6;
+ const rows=[];
+ for(let y=0;y<height;y++){rows.push(0);for(let x=0;x<width;x++)rows.push(...at(x,y));}
+ return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(Buffer.from(rows))),chunk('IEND',Buffer.alloc(0))]);
+}
+
+async function setup(t,prepare=()=>{}){
+ const root=await mkdtemp(join(tmpdir(),'ls-color-')),service=new ProjectService(root),calls=[];
+ const {id}=await service.create({name:'金边按钮',width:480,height:320});
+ await service.importPng(id,{name:'领奖按钮',bytes:fixturePng()});
+ const project=service.current(id),pageId=project.pages[0].id,base=project.versions[0],{componentId}=base;
+ base.canvasDelivery={pageId,revisionId:randomUUID(),requestId:randomUUID(),artifactId:randomUUID(),sha256:base.sha256,
+  row:{id:'C01',name:'领奖按钮',englishName:'RewardButton',description:'蓝底金边，宝石装饰',outputType:'透明PNG'}};
+ await prepare({project,base,service,id,pageId,componentId});
+ await service.save(id);
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,service,codex:{transport:{async submit(e){calls.push(e);return {};}}}}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:150});});
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const api=origin+'/api/projects/'+id;
+ const post=async(action,body)=>{
+  const response=await fetch(api+'/'+action,{method:'POST',headers:{'content-type':'application/json','x-layerscene-token':token},body:JSON.stringify(body)});
+  const value=await response.json();assert.equal(response.status,200,JSON.stringify(value.error??value.message));return value;
+ };
+ const derive=items=>post('color-variants',{pageId,expectedRevision:service.current(id).revision,items:items.map(item=>({componentId,difference:'color',...item}))});
+ const asset=async versionId=>Buffer.from(await(await fetch(api+'/assets/'+versionId,{headers:{'x-layerscene-token':token}})).arrayBuffer());
+ return {root,origin,service,id,pageId,base,componentId,calls,derive,post,asset};
+}
+
+test('从组件库的合格正常版直接派生三色，母版原件、金边、宝石、高光、阴影及全部 Alpha 保持',async t=>{
+ const {derive,base,asset,calls}=await setup(t);
+ const {results,project}=await derive(targets.map(target=>({target})));
+ assert.equal(results.length,3);assert.equal(project.versions.length,4);
+ for(const [index,{versionId}] of results.entries()){
+  const version=project.versions.find(v=>v.id===versionId);
+  assert.equal(version.origin,'recolor');assert.equal(version.reviewStatus,'pending');
+  assert.equal(version.parentVersionId,base.id);assert.equal(version.generation,undefined);
+  const bytes=await asset(versionId);
+  assert.deepEqual(pngSize(bytes),{width,height});
+  const rgba=samplePng(bytes,width,height),read=(x,y)=>[...rgba.subarray((y*width+x)*4,(y*width+x)*4+4)];
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+   const source=pixel(x,y),actual=read(x,y);
+   assert.equal(actual[3],source[3]);
+   if(x<3||x>=20||y<3||y>=12||x===8&&y===5||x>=11&&x<=13&&y>=5&&y<=7)assert.deepEqual(actual,source);
+   // 中间色每个像素精确匹配 sRGB 目标，故 ΔE00 中位数为 0。
+   else if(y>=5&&y<=9)assert.deepEqual(actual,[...Buffer.from(targets[index].slice(1),'hex'),255]);
+  }
+  const light=y=>read(6,y).slice(0,3).reduce((sum,n)=>sum+n,0);
+  assert.ok(light(4)>light(6)&&light(6)>light(10));
+ }
+ assert.deepEqual(await asset(base.id),fixturePng());
+ assert.equal(project.componentGeneration?.tasks.length??0,0);assert.deepEqual(calls,[]);
+});
+
+test('指定保护区优先，重开和恢复保留配方、蒙版与原件，同一配方只创建一个版本',async t=>{
+ const {root,id,base,service,derive,post,asset}=await setup(t);
+ const protect=[{x:5,y:5,width:2,height:2}],item={target:targets[0],protect};
+ const first=await derive([item,item]);
+ assert.equal(first.results[0].versionId,first.results[1].versionId);
+ const {versionId}=first.results[0];
+ const reopened=await service.open(id);
+ const {recipe}=reopened.versions.find(v=>v.id===versionId);
+ assert.equal(recipe.baseVersionId,base.id);assert.equal(recipe.baseSha256,sha(fixturePng()));
+ assert.equal(recipe.algorithmVersion,'recolor-v1');assert.equal(recipe.colorSpace,'OKLCH');
+ assert.equal(recipe.gamut,'sRGB');assert.equal(recipe.regions[0].target,item.target);
+ assert.deepEqual(recipe.protect,protect);assert.match(recipe.recipeDigest,/^[0-9a-f]{64}$/);
+ const file=join(service.directory(id),recipe.maskFile);
+ const mask=await readFile(file),pixels=samplePng(await asset(versionId),width,height),weights=samplePng(mask,width,height);
+ assert.equal(sha(mask),recipe.maskSha256);assert.deepEqual(pngSize(mask),{width,height});
+ let area=0;
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const i=(y*width+x)*4;
+  if(x>=5&&x<=6&&y>=5&&y<=6)assert.deepEqual([...weights.subarray(i,i+2)],[0,255]);
+  if(!weights[i])assert.deepEqual([...pixels.subarray(i,i+4)],pixel(x,y));else area++;
+ }
+ assert.equal(area,139);
+ const replay=await derive([item]);assert.equal(replay.results[0].versionId,versionId);
+ assert.equal(replay.project.revision,reopened.revision);assert.equal(replay.project.versions.length,2);
+ assert.deepEqual(samplePng(await asset(versionId),width,height),pixels);
+ const archive=await post('backup',{}),copy=new ProjectService(join(root,'restored'));
+ const {project}=await copy.importProject({archive});
+ assert.deepEqual(project.versions[1].recipe,recipe);
+ assert.deepEqual(await readFile(join(copy.directory(project.id),recipe.maskFile)),mask);
+ assert.deepEqual(await copy.asset(project.id,base.id),fixturePng());
+ assert.ok(reopened.requiredFeatures.includes('recolor-v1'));
+ const backup=JSON.parse(await readFile(join(service.directory(id),reopened.colorVariantBackup),'utf8'));
+ assert.equal(JSON.parse(Buffer.from(backup.files.find(f=>f.path==='project.json').base64,'base64')).versions.length,1);
+});
+
+test('同款按适用手修标准、已采用合格版、其他合格版依次选源，同级按稳定标识排序',async t=>{
+ for(const priority of ['standard','adopted','qualified']){
+  const wanted='80000000-0000-4000-8000-000000000001';
+  const {derive}=await setup(t,async({project,base,service,id,componentId,pageId})=>{
+   const standard={projectId:id,componentId,styleVersionId:'harbour',purpose:'RewardButton'};
+   project.projectStyles={default:{id:'harbour'},overrides:{}};
+   project.instanceEditing={candidates:[],operations:[],requests:[]};
+   const add=async(key,kind,changes={})=>{
+    const versionId=key+'0000000-0000-4000-8000-000000000001';
+    const manual=kind==='standard';
+    const metadata=manual?{canvasDelivery:undefined,origin:'manual-revision',protected:true,reviewStatus:'pending',
+     parentVersionId:base.id,artRevision:{componentDefinition:base.canvasDelivery.row},preferredVersion:standard}:{};
+    const next={...base,...metadata,id:versionId,originalFile:'assets/'+versionId+'.png',...changes};
+    if(kind==='adopted')project.instanceEditing.candidates.push({versionId,status:'adopted',pageId,adoptedAt:new Date().toISOString()});
+    project.versions.push(next);
+    await writeFile(join(service.directory(id),next.originalFile),fixturePng());
+   };
+   await add(1,'standard',{preferredVersion:{...standard,projectId:randomUUID()}});
+   await add(2,'standard',{preferredVersion:{...standard,purpose:'Close'}});
+   await add(3,'standard',{preferredVersion:{...standard,styleVersionId:'forest'}});
+   await add(4,'standard',{preferredVersion:{...standard,color:'#267BC3'}});
+   await add(5,'adopted',{presentation:{grayscale:1}});
+   await add(6,'adopted',{styleVersionId:'forest'});
+   await add(7,'qualified',{reviewStatus:'pending'});
+   if(priority!=='qualified')await add(0,'qualified');
+   await add(9,priority);
+   await add(8,priority);
+   if(priority==='standard')await add('a','adopted');
+   delete base.canvasDelivery;
+  });
+  const {results,project}=await derive([{target:targets[0]}]);
+  assert.equal(project.versions.find(v=>v.id===results[0].versionId)?.parentVersionId,wanted,priority);
+ }
+});
+
+test('结构、材质、遮挡、色域、灰态和分区异常单独待核对，其他组继续且预算未变',async t=>{
+ const {derive,calls,componentId,base}=await setup(t,async({project,base,service,id})=>{
+  for(const key of ['gray','uncertain','unverified']){
+   const versionId=randomUUID(),originalFile='assets/'+versionId+'.png';
+   const bytes=fixturePng((x,y)=>key==='gray'?[145,145,145,255]:x<12?[0,0,190,255]:[0,195,0,255]);
+   project.components.push({id:key,name:key});
+   project.versions.push({...base,id:versionId,componentId:key,originalFile,sha256:sha(bytes),
+    canvasDelivery:key==='unverified'?undefined:{...base.canvasDelivery,sha256:sha(bytes)}});
+   await writeFile(join(service.directory(id),originalFile),bytes);
+  }
+ });
+ const issues=[{difference:'structure'},{difference:'material'},{occluded:true},{target:'color(display-p3 1 0 0)'},
+  {componentId:'gray'},{componentId:'uncertain'},{componentId:'unverified'},{purpose:'Close'},{sourceColor:'#00AA00'}];
+ const {results,project,groups}=await derive([...issues.map(issue=>({target:targets[0],...issue})),
+  {target:targets[1]},{componentId:'uncertain',target:targets[2],sourceColor:'#0000BE'},{target:targets[2]}]);
+ for(const [index,reason] of [/结构/,/材质/,/遮挡/,/色域/,/正常/,/分区/,/合格/,/用途/,/分区/].entries()){
+  assert.equal(results[index].status,'review');assert.match(results[index].reason,reason);
+  assert.equal(results[index].versionId,undefined);
+ }
+ assert.equal(project.versions.length,7);assert.deepEqual(calls,[]);
+ assert.equal(groups.length,2);
+ const group=groups.find(g=>g.componentId===componentId);
+ assert.equal(group.baseVersionId,base.id);assert.deepEqual(group.versionIds,[results[9].versionId,results[11].versionId]);
+ assert.equal(group.imageCallLimit,0);
+});
+
+test('画布「更多」进入组件库，查看整组颜色变体、错误提示与原图，放入当前页并重开',browserTestOptions,async t=>{
+ const {root,id,pageId,origin,componentId,base,calls,service}=await setup(t);
+ const browser=await openIsolatedEdge(t,root);if(!browser)return;
+ try{
+  const {evaluate,wait,call}=browser;
+  const click=async id=>{
+   const selector='document.getElementById('+JSON.stringify(id)+')';
+   await wait(selector+'?.getClientRects().length');
+   await evaluate(selector+'.scrollIntoView({block:"center"})');
+   await evaluate(selector+'.click()');
+  };
+  await call('Emulation.setDeviceMetricsOverride',{width:1366,height:820,deviceScaleFactor:1,mobile:false});
+  await call('Page.navigate',{url:origin+'?projectId='+id+'&pageId='+pageId});
+  await wait('!document.getElementById("image-version-canvas").hidden && !document.getElementById("assets-button").disabled');
+  await click('project-more-toggle');await click('assets-button');
+  const key='color-variants-'+componentId;
+  await wait('!document.getElementById("assets-management").hidden');
+  assert.ok(await evaluate('!!document.getElementById("'+key+'")'),'需要颜色变体入口');
+  await click(key+'-toggle');
+  const run=async value=>{
+   await evaluate('document.getElementById("'+key+'-targets").value='+JSON.stringify(value));
+   await click(key+'-create');
+  };
+  await run('#FFFFFFF');
+  await wait('document.getElementById("'+key+'-status").textContent.includes("色域")');
+  await run(targets.join(' '));
+  await wait('document.querySelectorAll("#'+key+' img").length===4 && [...document.querySelectorAll("#'+key+' img")].every(img=>img.naturalWidth===24 && img.getClientRects().length)');
+  assert.match(await evaluate('document.getElementById("'+key+'-status").textContent'),/3.*0 次/);
+  const [{id:variant}]=service.current(id).versions.filter(v=>v.recipe?.regions[0].target===targets[1]);
+  await click('place-imported-version-'+variant);
+  await wait('document.getElementById("assets-status").textContent.includes("配色")');
+  await click('assets-back');
+  const saved=await service.open(id);
+  assert.deepEqual(saved.pages[0].instances.map(i=>i.versionId),[base.id,variant]);
+  assert.deepEqual(calls,[]);
+ }finally{await browser.close();}
+});
+
+test('不跨工程风格版本派生，原始风格为空也不得在套用其他风格后误用',async t=>{
+ const {derive}=await setup(t,({project,base})=>{
+  project.projectStyles={default:{id:'island',digest:'island-v2'},overrides:{}};
+  base.styleVersionId=null;
+ });
+ const {results,project}=await derive([{target:targets[0]}]);
+ assert.match(results[0].reason,/风格/);assert.equal(project.versions.length,1);
+});
+
+test('灰图与未核实候选让位给彩色正常版，极端明度目标明确提示偏差',async t=>{
+ const {derive}=await setup(t,async({project,base,service,id})=>{
+  const gray=fixturePng(()=>[100,100,100,255]);
+  await writeFile(join(service.directory(id),base.originalFile),gray);
+  base.sha256=base.canvasDelivery.sha256=sha(gray);
+  for(const key of ['1','2']){
+   const versionId=key+'0000000-0000-4000-8000-000000000001';
+   const originalFile='assets/'+versionId+'.png',sha256=sha(fixturePng());
+   project.versions.push({...base,id:versionId,sha256,originalFile,canvasDelivery:{...base.canvasDelivery,sha256},
+    ...(key==='1'?{origin:'candidate'}:{})});
+   await writeFile(join(service.directory(id),originalFile),fixturePng());
+  }
+ });
+ const {results,project}=await derive([{target:targets[1]},{target:'#FFFFFF'},{target:'#000000'}]);
+ assert.equal(project.versions.find(v=>v.id===results[0].versionId)?.parentVersionId,'20000000-0000-4000-8000-000000000001');
+ for(const item of results.slice(1))assert.match(item.reason,/明度|色域/);
+});
+
+test('分区依据须为可辨识的原色，重复派生时已损坏的配方不可复用',async t=>{
+ const {derive,id,service}=await setup(t);
+ const {results}=await derive([{target:targets[0],sourceColor:'#000000'},{target:targets[0]}]);
+ assert.match(results[0].reason,/原色/);
+ const version=service.current(id).versions.find(v=>v.id===results[1].versionId);
+ version.recipe.regions[0].target='#5F6240';
+ await service.save(id);
+ const retry=await derive([{target:targets[0]},{target:targets[1]}]);
+ assert.match(retry.results[0].reason,/配方/);
+ assert.equal(retry.results[1].status,'ready');
+});

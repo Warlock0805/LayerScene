@@ -3,6 +3,7 @@ import {mkdir,open,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {validId} from './canvas-sources.js';
+import {componentStyleId} from './project-creative.js';
 import {componentPng,pngCoverage} from './png.js';
 import {defaultImageVersionTextStyle} from '../../public/editor/text-renderer.js';
 import {componentPixelSize,observedPlacement,sourceToCanvas} from './page-state.js';
@@ -127,7 +128,7 @@ export function createCanvasAssembly(service,observation,production){
      const componentId=(previous??sameComponent)?.componentId??randomUUID();
      const component=previous||sameComponent?null:{id:componentId,name:row.name};
      const versionId=previous?.id??randomUUID();
-     const version=previous?null:{id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',
+     const version=previous?null:{id:versionId,componentId,styleVersionId:componentStyleId(project,pageId),createdAt:new Date().toISOString(),mime:'image/png',
       sha256,width:assetWidth,height:assetHeight,originalFile:`assets/${versionId}.png`,canvasDelivery:{...source,row}};
      if(version){
       const file=join(assetDir,`${version.id}.png`),handle=await open(file,'wx');

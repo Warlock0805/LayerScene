@@ -719,6 +719,10 @@ export class ProjectService {
     if(before.imageImport)p.imageImport=copy(before.imageImport);
     if(before.canvasMaterialsDirectory)p.canvasMaterialsDirectory=before.canvasMaterialsDirectory;
     if(before.canvasComponentLists)p.canvasComponentLists=copy(before.canvasComponentLists);
+    if(before.colorVariantBackup){
+      p.colorVariantBackup=before.colorVariantBackup;
+      p.requiredFeatures=copy(before.requiredFeatures);
+    }
     if(before.presentationBackup){
       p.presentationBackup=before.presentationBackup;
       p.requiredFeatures=copy(before.requiredFeatures);
@@ -973,6 +977,11 @@ export class ProjectService {
     }
     else if(componentList)applyComponentList(p);
     else if(canvasComponentLists)p.canvasComponentLists=copy(canvasComponentLists);
+    else if(bindingChange?.colorVariants){
+      p.versions.push(...bindingChange.colorVariants);
+      p.requiredFeatures=[...new Set([...(p.requiredFeatures??[]),'recolor-v1'])];
+      p.colorVariantBackup=bindingChange.colorVariantBackup;
+    }
     else if(applyCanvasAssembly)applyCanvasAssembly(p);
     else if(applyRestoration)applyRestoration(p);
     else if(applyLayerReview)applyLayerReview(p);
@@ -1039,6 +1048,10 @@ export class ProjectService {
                 current.presentationBackup=p.presentationBackup;
                 current.requiredFeatures=p.requiredFeatures;
               }
+            }
+            else if(bindingChange.colorVariants){
+              this.history.record(current);current.versions=p.versions;
+              current.requiredFeatures=p.requiredFeatures;current.colorVariantBackup=p.colorVariantBackup;
             }
             else if(applyCanvasAssembly){this.history.record(current);applyCanvasAssembly(current);}
             else if(applyRestoration){this.history.record(current);applyRestoration(current);}

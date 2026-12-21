@@ -59,6 +59,53 @@ export function initAssetsManagement({root,api,getProject,getPage,updateProject,
   if(deleted.length){trashRoot.append(el('h3','参考图'),button('batch-restore-references','恢复参考图',()=>guard(()=>onBatchDelete('reference','restore'))),button('batch-purge-references','永久删除参考图',()=>guard(()=>onBatchDelete('reference','purge'))),trash);}
   const key=`${p.id}:${getPage().id}`;if(usageKey!==key){projectId=p.id;pageId=getPage().id;usageKey=key;usage.load(drafts.get(key)??p.referencePlanning?.pageReferenceUsages?.[pageId]??{});}else usage.render();
  }
+ function colorVariants(componentId,versions){
+  const key='color-variants-'+componentId,section=el('details',null,key);
+  const targets=input(key+'-targets'),source=input(key+'-source');
+  targets.placeholder='#D44952 #37A565 #9753C6';source.placeholder='自动识别';
+  const status=el('p','将自动选择本工程同风格的合格母版。仅调整配色，保留结构与材质。',key+'-status');
+  status.setAttribute('role','status');
+  const create=button(key+'-create','本机派生并保存',()=>guard(async own=>{
+   const colors=targets.value.trim().split(/[，,\s]+/).filter(Boolean);
+   if(!colors.length){status.textContent='请先输入目标颜色。';return;}
+   const items=colors.map(target=>({componentId,target,difference:'color',sourceColor:source.value.trim()||undefined}));
+   const expectedRevision=getProject().revision;
+   create.disabled=true;status.textContent='正在提取蒙版并生成预览…';
+   try{
+    const result=await api(own.base+'/color-variants',{pageId:own.pageId,items,expectedRevision});
+    if(!current(own))return;
+    if(result.project.revision!==expectedRevision){updateProject(result.project,false);render();}
+    const feedback=$('#'+key+'-status'),issues=[];
+    const ready=result.results.filter(({status})=>status==='ready');
+    result.results.forEach(({reason},i)=>{if(reason)issues.push(colors[i]+' · '+reason);});
+    feedback.textContent=['配色就绪 '+ready.length+' 项，新增生图 0 次。',...issues].join(' ');
+    $('#'+key+'-targets').value=targets.value;
+    $('#'+key+'-source').value=source.value;
+    feedback.scrollIntoView({block:'nearest'});
+   }catch(error){status.textContent=error.message;}
+   finally{create.disabled=false;}
+  }));
+  section.append(el('summary','颜色变体',key+'-toggle'),field('目标色（#RRGGBB，多个用空格隔开）',targets),
+   field('参与改色的原色（可选）',source),create,status);
+  const groups=new Map();
+  for(const v of versions){
+   if(v.origin!=='recolor')continue;
+   if(!groups.has(v.parentVersionId))groups.set(v.parentVersionId,[]);
+   groups.get(v.parentVersionId).push(v);
+  }
+  for(const [parent,variants] of groups){
+   const gallery=el('div');gallery.className='color-variant-previews';
+   for(const v of [versions.find(v=>v.id===parent),...variants]){
+    if(!v){gallery.append(el('span','母版待恢复'));continue;}
+    const caption=v.id===parent?'母版':v.recipe.regions.map(r=>r.target).join(' / ');
+    const link=el('a'),image=el('img');
+    link.href=base()+'/assets/'+v.id;link.target='_blank';link.rel='noopener';
+    image.src=link.href;image.alt=caption;link.append(image,el('span',caption));gallery.append(link);
+   }
+   section.append(gallery);
+  }
+  return section;
+ }
 function renderLibrary(){return preserveDetails($('#component-library'),getProject().id,renderLibraryContent);}
 function renderLibraryContent(){
   let project=getProject();
@@ -116,10 +163,13 @@ function renderLibraryContent(){
       $('#library-save-name-'+component.id)?.focus();
      }));
      item.append(field('组件显示名',name),saveName);
+     const versions=activeVersions.filter(v=>v.componentId===component.id);
+     if(versions.some(v=>v.generation||v.canvasDelivery||v.preferredVersion||v.origin==='recolor'))
+      item.append(colorVariants(component.id,versions));
     }
     const task=project.componentGeneration?.tasks.find(t=>t.id===version.generation?.taskId),source=document.createElement('p'),uses=project.pages.flatMap(p=>p.instances).filter(i=>i.versionId===version.id),reused=uses.filter(i=>['reuse','state-variant'].includes(i.reuse?.usage)||i.reuse?.kind==='qualified-version'&&i.reuse.usage===undefined).length,variants=uses.filter(i=>i.reuse?.usage==='state-variant').length;
-    const delivery=version.canvasDelivery;
-    source.className='library-usage';source.textContent=(delivery?'已采用合格 PNG':task?.row?version.generation.productionMethod==='raw_reuse'?'已有合格版本':task.instance?'修订合格版本':'新增制作合格版本':'导入原图 · 待审核')+` · 使用 ${uses.length} 处 · 复用 ${reused} 处${variants?` · 已有状态变体 ${variants} 处`:''}`;
+    const delivery=version.canvasDelivery,variant=version.origin==='recolor';
+    source.className='library-usage';source.textContent=(variant?'本机配色 · 待审核':delivery?'已采用合格 PNG':task?.row?version.generation.productionMethod==='raw_reuse'?'已有合格版本':task.instance?'修订合格版本':'新增制作合格版本':'导入原图 · 待审核')+` · 使用 ${uses.length} 处 · 复用 ${reused} 处${variants?` · 已有状态变体 ${variants} 处`:''}`;
     for(const page of project.pages){
      const count=page.instances.filter(layer=>layer.versionId===version.id).length;
      if(count)source.textContent+=` · ${page.name}${page.businessState?'（'+page.businessState+'）':''} ${count} 处`;
@@ -127,14 +177,14 @@ function renderLibraryContent(){
     item.append(source);
     const details=document.createElement('details'),summary=document.createElement('summary'),identity=document.createElement('p'),specification=document.createElement('p');summary.textContent='版本来源与高级复用';identity.textContent=`组件 ${version.componentId}；具体版本 ${version.id}；状态与固定内容以来源规格为准。`;specification.className='library-source';
     const basis=delivery??task;
-    specification.textContent=basis?.row?`来源：${basis.row.name}；页面 ${basis.pageId}；${basis.row.description}`:'原始导入图片，尚无组件制作合格审核';details.dataset.disclosureKey='library-version:'+version.id;details.append(summary,identity,specification);
+    specification.textContent=variant?'母版 '+version.parentVersionId+' · '+version.recipe.regions.map(r=>r.target).join(' / ')+' · '+version.recipe.algorithmVersion+' · '+version.recipe.colorSpace+' / '+version.recipe.gamut:basis?.row?`来源：${basis.row.name}；页面 ${basis.pageId}；${basis.row.description}`:'原始导入图片，尚无组件制作合格审核';details.dataset.disclosureKey='library-version:'+version.id;details.append(summary,identity,specification);
     if(task?.row&&!deleted){
       const usageField=document.createElement('label'),usage=document.createElement('select');usageField.textContent='版本用途';usage.id=`reuse-usage-${version.id}`;for(const [value,text]of [['reuse','复用现有组件'],['state-variant','复用已有状态变体']]){const option=document.createElement('option');option.value=value;option.textContent=text;usage.append(option);}usageField.append(usage);const field=document.createElement('label'),assessment=document.createElement('textarea'),place=document.createElement('button');field.textContent='补充复用说明（可选）：造型、功能、固定内容、颜色、材质和状态';assessment.id=`reuse-assessment-${version.id}`;assessment.maxLength=4000;assessment.rows=3;const key=`${project.id}:${currentPage().id}:${version.id}`,draft=reuseDrafts.get(key);usage.value=draft?.usage??'reuse';assessment.value=draft?.assessment??'';const cacheReuse=()=>reuseDrafts.set(key,{usage:usage.value,assessment:assessment.value});usage.onchange=assessment.oninput=cacheReuse;field.append(assessment);place.id=`place-version-${version.id}`;place.textContent='放入当前页面';
       let operation=null;place.onclick=()=>guard(async own=>{const body={operationId:operation??=crypto.randomUUID(),pageId:own.pageId,componentId:version.componentId,versionId:version.id,usage:usage.value,assessment:assessment.value};cacheReuse();const before=new Set(currentPage().instances.map(n=>n.id));project=await api(`${own.base}/place-version`,body);if(!current(own))return;const instance=project.pages.find(p=>p.id===body.pageId).instances.find(n=>!before.has(n.id));updateProject(project,false,instance?.id);render();notice('已复用所选原版，创建独立实例并保存；可直接调整布局，普通文案独立编辑。','success');});item.append(place);details.append(usageField,field);
     }
-    if(!version.generation&&!deleted){let operation;const place=button('place-imported-version-'+version.id,'放置导入素材',()=>guard(async own=>{
+    if(!version.generation&&!deleted){let operation;const place=button('place-imported-version-'+version.id,variant?'放入当前页 · '+version.recipe.regions.map(r=>r.target).join(' / '):'放置导入素材',()=>guard(async own=>{
      const before=new Set(getPage().instances.map(i=>i.id)),p=await api(own.base+'/place-imported-version',{pageId:own.pageId,componentId:version.componentId,versionId:version.id,operationId:operation??=crypto.randomUUID()});if(!current(own))return;
-     const instance=p.pages.find(p=>p.id===own.pageId).instances.find(i=>!before.has(i.id));updateProject(p,false,instance?.id);render();message('已放置导入素材并保存，创建独立实例；素材保持原有审核状态。');
+     const instance=p.pages.find(p=>p.id===own.pageId).instances.find(i=>!before.has(i.id));updateProject(p,false,instance?.id);render();message(variant?'已将配色版本放入当前页并保存。':'已放置导入素材并保存，创建独立实例；素材保持原有审核状态。');
     }));item.append(place);}
     item.append(details);(deleted?trash:list).append(item);
   }

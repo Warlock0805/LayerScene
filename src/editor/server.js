@@ -97,6 +97,7 @@ import {createCanvasRestyles} from './canvas-restyle.js';
 import {createBatchWorkbenchStyle} from './batch-workbench-style.js';
 import {createBatchWorkbenchRestyle} from './batch-workbench-restyle.js';
 import {createCanvasBatchRestyles} from './canvas-batch-restyle.js';
+import {deriveColorVariants} from './color-variants.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
 import { archivedReviewRequestId, routedRequestStore } from './routed-request-store.js';
 import { createPlanningScheduling } from './planning-scheduling.js';
@@ -2553,6 +2554,8 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
           res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Disposition':disposition});return res.end(file.bytes);
         }
       }
+      const colors=url.pathname.match(/^\/api\/projects\/([^/]+)\/color-variants$/);
+      if(colors&&req.method==='POST')return send(200,await deriveColorVariants(service,colors[1],body));
       const projectPurgePreview=url.pathname.match(/^\/api\/projects\/([^/]+)\/preview-project-purge$/);
       if(projectPurgePreview&&req.method==='POST')return send(200,await service.previewProjectPurge(projectPurgePreview[1],body));
       const match=url.pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview-resource-batch|delete-resource-batch|preview-resource-purge|purge-resource|purge-project|delete-project|restore-project|reference-presence|reference-usage|preview-version-sync|apply-version-sync|pages|delete-page|rename-page|resize-page|restore-page|place-version|place-imported-version|place-page-source|redesign-proposal|reconcile-redesign-source|approve-redesign|redesign-visual|redesign-plan|adopt-redesign|activate-redesign|restore-redesign-source|open|save|import|library|transform|assets|text|layers|undo|redo|references|plan|approve-plan|visual-input|approve-visual|visual-images|visual-original-images|prepare-visual-composition|finish-visual-composition|review-visual|select-visual|restore-visual-input|fork-visual-detail|instance-candidates|adopt-candidate|restore-version|revision-proposal|approve-revision|reuse-proposal|approve-reuse|review-reuse|generation-recovery|generation-candidate|recover-generation|continue-generation|saved-styles|saved-style-sources|saved-style-source-image|import-saved-style|save-style|saved-style-image|style-reference|style-versions|finalize-style|select-style|scene-visuals-proposal|approve-scene-visuals|advance-scene-visuals|scene-visuals-state|assembly-batches|assembly-state|assembly-plan|apply-assembly|review-assembly|advance-assembly)(?:\/([^/]+))?)?$/);

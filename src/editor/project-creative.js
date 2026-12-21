@@ -9,6 +9,11 @@ export function effectiveProjectStyle(project,pageId){
  return project.projectStyles?.overrides?.[pageId]??project.projectStyles?.default;
 }
 
+export function componentStyleId(project,pageId){
+ const style=effectiveProjectStyle(project,pageId);
+ return style?.digest??style?.id??null;
+}
+
 export function isStyleBaseline(project,pageId){
  const style=effectiveProjectStyle(project,pageId);
  return style?.baselineId===pageId||!!style?.references.some(r=>r.source?.projectId===project.id&&r.source.pageId===pageId);

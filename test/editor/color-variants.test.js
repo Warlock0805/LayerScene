@@ -253,3 +253,45 @@ test('分区依据须为可辨识的原色，重复派生时已损坏的配方�
  assert.match(retry.results[0].reason,/配方/);
  assert.equal(retry.results[1].status,'ready');
 });
+test('导回时独立设为标准，当前工程的后续配色和离线副本使用相同受保护版本',async t=>{
+ const {service,id,base,componentId,derive,pageId,root}=await setup(t);
+ const page=service.current(id).pages[0],layer=page.instances[0];
+ await service.placeImportedVersion(id,{pageId,componentId,versionId:base.id,operationId:randomUUID()});
+ const input={pageId,instanceId:layer.id,action:'apply-revision',parentVersionId:base.id,parentSha256:base.sha256,
+  fileName:'手修版.png',png:fixturePng((x,y)=>x===6&&y===6?[41,103,225,255]:pixel(x,y)).toString('base64')};
+ const apply=preferred=>service.layers(id,{...input,preferred,expectedRevision:service.current(id).revision,operationId:randomUUID()});
+ const saved=await apply(true),version=saved.versions.at(-1);
+ const standard={projectId:id,componentId,styleVersionId:null,purpose:'RewardButton'};
+ assert.deepEqual(version.preferredVersion,standard);
+ assert.equal(saved.pages[0].instances[1].versionId,base.id);
+ assert.equal((await service.open(id)).versions.at(-1).protected,true);
+ const [group]=(await derive([{target:targets[0]}])).groups;
+ assert.equal(group.baseVersionId,version.id);
+ const copy=new ProjectService(join(root,'copy')),archive=await service.backupProject(id);
+ const {project}=await copy.importProject({archive});
+ assert.deepEqual(project.versions.find(v=>v.id===version.id).preferredVersion,{...standard,projectId:project.id});
+ assert.deepEqual(project.pages[0].instances.map(l=>l.versionId),[version.id,base.id]);
+});
+
+test('仅配色修订只供该色复用，连续导回仍绑定原用途，其他色从正常母版派生',async t=>{
+ const {service,id,base,componentId,derive,pageId}=await setup(t);
+ const {results:[{versionId}]}=await derive([{target:targets[0]}]);
+ const placed=await service.placeImportedVersion(id,{pageId,componentId,versionId,operationId:randomUUID()});
+ const layer=placed.pages[0].instances.at(-1);
+ const apply=async (parentVersionId,preferred,n)=>{
+  const p=service.current(id);
+  return (await service.layers(id,{action:'apply-revision',instanceId:layer.id,pageId,fileName:'红色.png',preferred,
+   expectedRevision:p.revision,parentVersionId,parentSha256:p.versions.find(v=>v.id===parentVersionId).sha256,
+   png:fixturePng((x,y)=>x===6&&y===6?[175,n,12,255]:pixel(x,y)).toString('base64'),operationId:randomUUID()})).versions.at(-1);
+ };
+ const initial=await apply(versionId,undefined,40);
+ assert.equal(initial.preferredVersion,undefined);
+ const fixed=await apply(initial.id,true,41);
+ assert.deepEqual(fixed.preferredVersion,{projectId:id,componentId,styleVersionId:null,purpose:'RewardButton',color:targets[0]});
+ const {project,results}=await derive([{target:targets[0].toLowerCase()},{target:targets[1]},
+  {target:targets[0],purpose:'Close'},{target:targets[0],styleVersionId:'other'},{target:targets[0],projectId:randomUUID()}]);
+ assert.equal(results[0].versionId,fixed.id);
+ assert.equal(results[0].reused,true);
+ assert.equal(project.versions.find(v=>v.id===results[1].versionId).parentVersionId,base.id);
+ assert.deepEqual(results.slice(2).map(r=>r.status),['review','review','review']);
+});

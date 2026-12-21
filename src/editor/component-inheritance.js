@@ -9,6 +9,7 @@ import {decodeImportImage} from './import-image-decode.js';
 import {mapping,mapBox,compareComponents} from './component-differences.js';
 import {validId} from './canvas-sources.js';
 import {excludedMembers} from './canvas-recognition.js';
+import {preferredBytes,preferredVersion} from './preferred-version.js';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const pos=(list,id)=>list?.observations.find(o=>o.componentId===id)??list?.annotations?.find(o=>o.componentId===id);
@@ -189,6 +190,15 @@ export function createComponentInheritance(service,observations,production,resto
     if(member?.status==='adopted'){
      const {sha256,imageUrl,artifactId,requestId}=member.adopted;
      register({kind:'adopted',sha256,imageUrl,artifactId,requestId},()=>restoration.image({...original,sha256}));
+    }
+    if(!review&&options.manual){
+     const componentId=data.asset?.componentId??stableId(projectId,'canvas-component',pageId,source.id,key);
+     const standard=preferredVersion(project,pageId,{componentId,purpose:key,color:observed?.palette?.target?.toUpperCase()});
+     if(standard){
+      register({kind:'manual',sha256:standard.sha256,versionId:standard.id,componentId,
+       imageUrl:'/api/projects/'+projectId+'/assets/'+standard.id},()=>preferredBytes(service,project,standard));
+      data.manual=true;
+     }
     }
     const saved=layer&&snapshot.assets.find(a=>a.versionId===layer.versionId);
     if(saved&&options.manual){

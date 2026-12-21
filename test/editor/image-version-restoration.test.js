@@ -2965,3 +2965,146 @@ test('跨图版沿用分层时绑定旧版彩色组件并按目标观察呈现�
  assert.equal(text.presentation.grayscale,0);
  assert.equal(image.canvasPlacement.sourceVersionId,referenceId);
 });
+
+async function repairedRestoration(t,recognize=true,preferred=false){
+ const remote=analysisProvider(()=>({components:[{...recognizedPanel,name:'签到底板',description:'包含连续边框，排除数字',
+  includes:panel.includes,excludes:panel.excludes,referenceBBox:[12,5,42,27],artworkTexts:[]}],ordinaryTexts:[]}));
+ const f=await fixture(t,remote),{projectId,pageId,source}=f;
+ const target={projectId,pageId,sourceVersionId:source.id};
+ const scope=async()=>{
+  const {list}=await f.ok(observation+'/prepare',target);
+  return {...target,componentRevision:list.id,sourceSha256:sha(f.sourceBytes),listSha256:list.listSha256,observationVersion:list.observationVersion};
+ };
+ const before=await scope(),raw=solidPng(30,22,42);
+ await legacyReceipt(f,before,{C01:raw},recognize);
+ const node={nodeId:source.id,imageVersionId:source.versionId};
+ const generate=async(input,versionId)=>{
+  const {nodeId}=await f.ok(restorationApi+'generate-node',{...input,versionId,revision:(await f.ok(f.projectPath)).revision});
+  return (await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ };
+ const first=await generate({...before,...node},(await planFor(f,before)).restoration.versionId);
+ const {layout:{layers},assets:[parent]}=await f.ok(first.preview.layoutUrl);
+ const fixed=solidPng(30,22,115),id=randomUUID(),layer=layers[0];
+ const {node:edited}=await f.ok(first.preview.layoutUrl.replace(/\/layers$/,'/save'),{operationId:randomUUID(),
+  layers:[{...layer,versionId:id},...layers.slice(1)],images:[{id,componentId:layer.componentId,png:fixed.toString('base64'),
+   revision:{instanceId:layer.id,parentVersionId:layer.versionId,parentSha256:parent.sha256,fileName:'手修.png',preferred}}]});
+ if(!recognize)return {f,input:{...before,...node},id,fixed,generate,edited,raw};
+ const {recognitionScope:canvas}=await readAnalysis(f,target);
+ await f.ok(observation+'/recognize',{...target,...await enableAnalysis(f,remote),operationId:randomUUID(),canvas},202);
+ const task=await resultFor(f,target);
+ assert.equal(task.status,'completed',task.message);
+ await f.ok(observation+'/change-members',{...before,operation:'recognize',taskId:task.id});
+ return {f,input:{...await scope(),...node},id,fixed,generate,edited,raw};
+}
+
+test('重新识别仅移动底板时沿用对应手修原件和保护记录，不要求重复制作',async t=>{
+ const {f,input,id,fixed,generate,raw}=await repairedRestoration(t);
+ const {restoration}=await planFor(f,input);
+ assert.equal(restoration.status,'ready',JSON.stringify(restoration.issues));
+ const preview=await f.ok(restorationApi+'preview',{...input,versionId:restoration.versionId});
+ assert.equal(preview.layout.layers[0].x,12);
+ assert.equal(preview.layout.layers[0].versionId,id);
+ assert.equal(preview.assets[0].png,fixed.toString('base64'));
+ const saved=await f.ok((await generate(input,restoration.versionId)).preview.layoutUrl);
+ assert.equal(saved.assets[0].protected,true);
+ assert.equal(saved.revisionHistory[0].sha256,sha(raw));
+});
+
+test('迟到的审核图仍归原请求，冲突先保留手修，另存分支独立，明确替换后打开新版',async t=>{
+ const {f,input,id,generate,edited,fixed}=await repairedRestoration(t);
+ const incoming=solidPng(30,22,201);
+ await legacyReceipt(f,input,{C01:incoming},true);
+ const {members,restoration}=await planFor(f,input);
+ const [receipt]=members[0].history;
+ assert.ok(receipt.requestId);
+ assert.equal(receipt.sha256,sha(incoming));
+ const conflict=restoration.manualConflicts?.[0];
+ assert.equal(conflict?.versionId,id);
+ assert.equal(conflict?.incomingSha256,receipt.sha256);
+ assert.deepEqual(await f.ok(conflict.previousUrl),fixed);
+ assert.deepEqual(await f.ok(conflict.incomingUrl),incoming);
+ const preview=await f.ok(restorationApi+'preview',{...input,versionId:restoration.versionId});
+ assert.equal(preview.layout.layers[0].versionId,id);
+ const {branch,replace}=restoration.resolutions;
+ assert.notEqual(branch,replace);
+ await f.ok(restorationApi+'preview',{...input,versionId:replace},409);
+ const fork=await generate({...input,manualDecision:'branch'},branch);
+ assert.equal((await f.ok(fork.preview.layoutUrl)).assets[0].sha256,receipt.sha256);
+ assert.equal((await planFor(f,input)).restoration.versionId,restoration.versionId);
+ const updated=await generate({...input,manualDecision:'replace'},replace);
+ assert.equal((await f.ok(updated.preview.layoutUrl)).assets[0].sha256,receipt.sha256);
+ assert.equal((await planFor(f,input)).restoration.versionId,replace);
+ assert.equal((await f.ok(edited.preview.layoutUrl)).assets[0].versionId,id);
+ assert.deepEqual((await planFor(f,input)).members[0].history,[receipt]);
+});
+
+test('观察面板对照手修和新图，默认保留手修，可直接另存分支',browserTestOptions,async t=>{
+ const {f,input}=await repairedRestoration(t,false);
+ const incoming=solidPng(30,22,165);
+ await legacyReceipt(f,input,{C01:incoming},true);
+ const profile=await mkdtemp(join(tmpdir(),'ls-repair-browser-'));
+ const edge=await openIsolatedEdge(t,profile);
+ t.after(async()=>{await edge?.close();await rm(profile,{recursive:true,force:true,maxRetries:8,retryDelay:150});});
+ if(!edge)return;
+ const el=id=>'document.getElementById('+JSON.stringify(id)+')';
+ async function click(id){
+  await edge.wait(el(id)+'?.getClientRects().length && !'+el(id)+'.disabled');
+  await edge.evaluate(el(id)+'.click()');
+ }
+ await edge.call('Page.navigate',{url:f.url.href});
+ await click('image-version-node-'+f.source.id);
+ await click('image-version-component-observation');
+ await edge.wait(el('canvas-restoration-generate')+'?.getClientRects().length && !'+el('canvas-restoration-generate')+'.disabled');
+ const panel=el('canvas-manual-conflicts');
+ assert.match(await edge.evaluate(panel+'?.innerText ?? ""'),/签到底板.*手修/s);
+ await edge.wait('[...'+panel+'.querySelectorAll("img")].filter(img=>img.naturalWidth===30).length===2');
+ await click('canvas-manual-branch');
+ await edge.wait(el('canvas-component-review')+'.hidden');
+ const fork=(await f.ok(f.route)).nodes.find(n=>n.name.includes('手修对比分支'));
+ assert.equal((await f.ok(fork.preview.layoutUrl)).assets[0].sha256,sha(incoming));
+});
+
+test('工程稿同款重复位置只保护手修的那一层，换位后仍按实例匹配，迟到图可显式替换',async t=>{
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1,placementId:'one'},{z:3,placementId:'two'}]});
+ const {projectId,pageId}=f;
+ const target={projectId,pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId,sourceSha256:sha(f.sourceBytes),listSha256:sha(list)};
+ const original=solidPng(30,22,88);
+ await legacyReceipt(f,target,{C01:original});
+ const {restoration}=await planFor(f,target);
+ const {project}=await f.ok(restorationApi+'generate',{...target,versionId:restoration.versionId,revision:(await f.ok(f.projectPath)).revision});
+ const layer=project.pages[0].instances.at(-1);
+ assert.equal(layer.placementId,'two');
+ const fixed=solidPng(30,22,112);
+ const manual=await f.ok(f.projectPath+'/layers',{action:'apply-revision',instanceId:layer.id,pageId,operationId:randomUUID(),
+  parentVersionId:layer.versionId,parentSha256:sha(original),fileName:'修订.png',png:fixed.toString('base64'),expectedRevision:project.revision});
+ const versionId=manual.versions.at(-1).id;
+ const fresh=solidPng(30,22,177);
+ await legacyReceipt(f,target,{C01:fresh},true);
+ const next=(await planFor(f,target)).restoration;
+ assert.deepEqual(next.manualConflicts?.map(c=>c.instanceId),[layer.id]);
+ const keep=await f.ok(restorationApi+'preview',{...target,versionId:next.versionId});
+ const [first,,other]=keep.layout.layers;
+ assert.equal(other.versionId,versionId);
+ assert.equal(keep.assets.find(a=>a.versionId===first.versionId).png,fresh.toString('base64'));
+ const replaced=await f.ok(restorationApi+'generate',{...target,versionId:next.resolutions.replace,
+  manualDecision:'replace',revision:manual.revision});
+ assert.equal(replaced.project.pages[0].instances.at(-1).versionId,first.versionId);
+});
+
+test('新图版制作同用途组件，未指定来源布局也优先引用已选手修标准，原节点不变',async t=>{
+ const {f,id,edited,fixed}=await repairedRestoration(t,false,true);
+ const {projectId,pageId}=f;
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'新图版.png',role:'structure',
+  canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const data={projectId,pageId,sourceVersionId:referenceId,fromId:f.source.id,fromRevision:f.revisionId};
+ const api='/api/canvas/component-inheritance/';
+ const {items:[item],digest}=await f.ok(api+'preview',data);
+ assert.equal(item.asset.versionId,id);
+ const {revisionId}=await f.ok(api+'apply',{...data,digest,decisions:[{uid:item.uid,action:'reuse'}]});
+ const target={projectId,pageId,sourceVersionId:referenceId,componentRevision:revisionId};
+ const {restoration}=await planFor(f,target);
+ const saved=await f.ok(restorationApi+'preview',{...target,versionId:restoration.versionId});
+ assert.equal(saved.layout.layers[0].versionId,id);
+ assert.equal(saved.assets[0].png,fixed.toString('base64'));
+ assert.equal((await f.ok(edited.preview.layoutUrl)).assets[0].versionId,id);
+});

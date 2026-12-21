@@ -906,7 +906,11 @@ export class ProjectService {
       }
     });
     const applyImageVersionCanvas=bindingChange?.imageVersionCanvas&&(project=>{
-      const {pageId,graph}=bindingChange.imageVersionCanvas;
+      const {pageId,graph,standards=[]}=bindingChange.imageVersionCanvas;
+      for(const {name,version} of standards){
+        if(!project.components.some(c=>c.id===version.componentId))project.components.push({id:version.componentId,name});
+        project.versions.push(copy(version));
+      }
       this.pageFor(project,pageId).imageVersionCanvas=copy(graph);
     });
     const applyLayerReview=bindingChange?.applyLayerReview&&(project=>{

@@ -1283,12 +1283,38 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    }catch(error){if(active())restoreStatus.textContent=error.message;}
    finally{restoring=false;updateRestorationTools();}
   };
-  async function apply(action,versionId){
+  const conflicts=get('canvas-manual-conflicts');
+  conflicts.replaceChildren();
+  conflicts.hidden=!plan?.manualConflicts?.length;
+  if(!conflicts.hidden){
+   for(const change of plan.manualConflicts){
+    const text=document.createElement('p');
+    text.textContent=change.name+' · 实例 '+(change.placementId??change.instanceId)+' 有新图，默认保留手修。';
+    conflicts.append(text);
+    for(const [label,url,digest] of [['手修',change.previousUrl,change.sha256],['新图',change.incomingUrl,change.incomingSha256]]){
+     const figure=document.createElement('figure'),caption=document.createElement('figcaption');
+     caption.textContent=label+' · '+digest.slice(0,10);
+     if(url){
+      const image=document.createElement('img');
+      image.src=url;image.alt=change.name+' · '+label;figure.append(image);
+     }
+     figure.append(caption);conflicts.append(figure);
+    }
+   }
+   for(const [key,label] of [['keep','保留手修'],['branch','新图另存分支'],['replace','确认用新图替换']]){
+    const button=document.createElement('button');
+    button.type='button';button.id='canvas-manual-'+key;
+    button.textContent=label+'（'+plan.manualConflicts.length+'）';
+    button.onclick=()=>apply('generate',plan.resolutions[key],key);
+    conflicts.append(button);
+   }
+  }
+  async function apply(action,versionId,manualDecision){
    if(restoring||!active())return;
    restoring=true;updateRestorationTools();
    restoreStatus.textContent='正在保存分层版本…';
    try{
-    const result=await applyRestoration(action,{...input,versionId});
+    const result=await applyRestoration(action,{...input,versionId,...(manualDecision?{manualDecision}:{})});
     if(key!==productionScope||turn!==session)return;
     returnToCanvas();
     await onRestorationApplied(result);

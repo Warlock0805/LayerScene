@@ -8,6 +8,7 @@ import {checkedQualifiedVersion} from './version-reuse.js';
 import {componentStyleId} from './project-creative.js';
 import {pngSize} from './png.js';
 import {recolorPng} from './recolor.js';
+import {preferredColor} from './preferred-version.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 
@@ -42,7 +43,8 @@ async function selectSource(service,project,pageId,item){
    project.pages.some(page=>page.instances.some(i=>i.versionId===version.id));
   candidates.push({version,rank:manual?0:adopted?1:2});
  }
- candidates.sort((a,b)=>a.rank-b.rank||a.version.id.localeCompare(b.version.id));
+ candidates.sort((a,b)=>a.rank-b.rank||(a.rank===0?
+  (b.version.artRevision?.importedAt??'').localeCompare(a.version.artRevision?.importedAt??''):0)||a.version.id.localeCompare(b.version.id));
  let problem='没有同工程同风格同用途的合格正常版，请核对组件来源。';
  for(const {version} of candidates){
   try{
@@ -77,6 +79,11 @@ export function deriveColorVariants(service,id,{pageId,items,expectedRevision}){
      if(item?.difference!=='color'||item.structureChanged||item.materialChanged)
       throw service.editError('结构、材质或其他差异请分开处理，仅配色变化可直接派生。');
      if(item.occluded)throw service.editError('遮挡过多，请核对未遮挡的正常配色版本。');
+     const fixed=await preferredColor(service,project,pageId,item);
+     if(fixed){
+      results.push({componentId,versionId:fixed.id,status:'ready',reused:true,preferred:true});
+      continue;
+     }
      ({base,png,mask,recipe}=await selectSource(service,project,pageId,item));
      Object.assign(recipe,{baseVersionId:base.id,baseSha256:base.sha256,maskSha256:sha(mask)});
      recipe.recipeDigest=sha(JSON.stringify(recipe));

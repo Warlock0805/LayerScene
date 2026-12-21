@@ -54,13 +54,13 @@ function applyFields(next,before,edited,fields){
  }
 }
 
-function applyChanges(next,before,edited){
+function applyChanges(next,before,edited,useIncoming){
  applyFields(next,before,edited,layoutFields);
  if(next.type==='text'){
   applyFields(next,before,edited,['content','role']);
   applyFields(next.style,before.style,edited.style,new Set([...Object.keys(before.style),...Object.keys(edited.style)]));
   if(before.style.color!==edited.style.color&&!edited.style.gradient)delete next.style.gradient;
- }else if(before.versionId!==edited.versionId||before.componentId!==edited.componentId){
+ }else if(!useIncoming&&(before.versionId!==edited.versionId||before.componentId!==edited.componentId)){
   next.versionId=edited.versionId;
   next.componentId=edited.componentId;
  }
@@ -84,7 +84,7 @@ function restoreOrder(fresh,edited,prior,byId){
 }
 
 // 保留用户改动过的字段，其他字段继续采用当前的观察、素材和装配算法。
-export async function preserveRestorationEdits(result,baseline,saved,readAsset,error=message=>new Error(message)){
+export async function preserveRestorationEdits(result,baseline,saved,readAsset,error=message=>new Error(message),useIncoming){
  const {layout}=result;
  const original=layersOnCanvas(layout,baseline,baseline.layers);
  const edited=layersOnCanvas(layout,saved.layout,saved.layout.layers);
@@ -99,7 +99,7 @@ export async function preserveRestorationEdits(result,baseline,saved,readAsset,e
   if(!next)continue;
   const change=current.get(before.id);
   if(!change){removed.add(next);continue;}
-  applyChanges(next,before,change);
+  applyChanges(next,before,change,useIncoming?.has(before.id));
   byId.set(before.id,next);
  }
  const added=edited.filter(layer=>!prior.has(layer.id));
@@ -122,5 +122,6 @@ export async function preserveRestorationEdits(result,baseline,saved,readAsset,e
   used.set(layer.versionId,asset.bytes?asset:{...asset,bytes:await readAsset(asset.sha256)});
  }
  result.assets=[...used.values()];
+ if(result.assets.some(a=>a.protected))result.revisionHistory=(saved.revisionHistory??[]).filter(a=>!used.has(a.versionId));
  return result;
 }

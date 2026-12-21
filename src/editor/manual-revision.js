@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {compareArtPng,readExternalArtPng} from './batch-workbench-art-revisions.js';
 import {pngCoverage} from './png.js';
 import {layerIsLocked} from '../../public/editor/layer-organization.js';
+import {revisionScope} from './preferred-version.js';
 
 export async function inspectRevision(service,layer,parent,readOriginal,input){
  const {parentVersionId,parentSha256,fileName,png}=input;
@@ -27,11 +28,13 @@ export async function inspectRevision(service,layer,parent,readOriginal,input){
  return {bytes,source,preview:{same:parentSha256===source.sha256,before,after,frames,warnings}};
 }
 
-export function revisionMetadata(layer,parent,{source,preview},{operationId,pageId,nodeId,mode='keep'}){
+export function revisionMetadata(layer,parent,{source,preview},{operationId,pageId,nodeId,mode='keep',preferred},project){
+ const {scope,componentDefinition}=revisionScope(project,pageId,layer,parent);
  return {origin:'manual-revision',reviewStatus:'pending',protected:true,parentVersionId:layer.versionId,
+  styleVersionId:scope.styleVersionId,...(preferred===true?{preferredVersion:scope}:{}),
   artRevision:{candidateId:operationId,importedAt:new Date().toISOString(),pageId,...(nodeId?{nodeId}:{}),
    instanceId:layer.id,replacesVersionId:layer.versionId,replacesSha256:parent.sha256,source,
-   componentDefinition:parent.artRevision?.componentDefinition??parent.canvasDelivery?.row??layer.componentDefinition??null,
+   componentDefinition,...(scope.color?{color:scope.color}:{}),
    comparison:preview.warnings,mode}};
 }
 
@@ -52,7 +55,7 @@ export async function projectRevision(service,id,input){
  if(project.versions.some(item=>item.id===key))throw service.editError('该修订已保存，请刷新后核对。',409);
  const version={id:key,componentId:layer.componentId,createdAt:new Date().toISOString(),mime:source.mime,
   sha256:source.sha256,width:source.width,height:source.height,originalFile:'assets/'+key+'.png',
-  ...revisionMetadata(layer,parent,result,input)};
+  ...revisionMetadata(layer,parent,result,input,project)};
  const instances=structuredClone(page.instances),target=instances.find(item=>item.id===instanceId);
  delete target.reuse;
  Object.assign(target,preview.frames[mode],{versionId:key});

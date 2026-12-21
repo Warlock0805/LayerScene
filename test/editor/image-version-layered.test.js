@@ -1098,7 +1098,7 @@ test('节点手修导回可另存分支，保留上版 PNG 和人工来源，重
  const {ok,call,base,path,projectId,pageId,service,root}=await layeredFixture(t);
  const {layout,assets:[original]}=await ok(path()+'/layers');
  const [layer]=layout.layers,edited=solidPng(20,20,75);
- const revision={instanceId:layer.id,parentVersionId:original.versionId,parentSha256:original.sha256,fileName:'原画.png'};
+ const revision={instanceId:layer.id,parentVersionId:original.versionId,parentSha256:original.sha256,fileName:'原画.png',preferred:true};
  const png=edited.toString('base64');
  assert.equal((await call(path()+'/inspect-revision',{...revision,png})).status,400);
  const {node}=await ok(path()+'/save',{operationId:randomUUID(),layers:[{...layer,locked:false,rotation:18}]});
@@ -1128,6 +1128,9 @@ test('节点手修导回可另存分支，保留上版 PNG 和人工来源，重
  const versions=createLayeredImageVersions(copy,{});
  const ref={projectId:project.id,pageId,nodeId:branch.id,versionId:branch.versionId};
  const recovered=await versions.layers(ref);
+ assert.equal(recovered.assets[0].preferredVersion.projectId,project.id);
+ assert.deepEqual(recovered.assets[0].preferredVersion,project.versions.find(v=>v.id===id).preferredVersion);
+ assert.equal(snapshot.assets[0].preferredVersion.projectId,projectId);
  assert.deepEqual(await versions.asset(project.id,recovered.revisionHistory[0].sha256),solidPng(80,40));
  const restored=await versions.save(ref,{operationId:randomUUID(),layers:[{...layers[0],versionId:original.versionId}]});
  const saved=await versions.layers({...ref,versionId:restored.node.versionId});

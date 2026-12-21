@@ -1,4 +1,5 @@
 import {withImageVersionAdoption} from './image-version-canvas.js';
+import {hasInstanceState,presentationFeature} from './instance-presentation.js';
 import {imageVersionDeletionBlocker} from './image-version-node-deletion.js';
 import { purgeProject, purgeReceipt, pendingPurges, retireProject, previewProjectRetirement, previewProjectPurge } from './project-purge.js';
 import { previewResourcePurge, purgeResource } from './resource-purge.js';
@@ -711,6 +712,10 @@ export class ProjectService {
     if(before.imageImport)p.imageImport=copy(before.imageImport);
     if(before.canvasMaterialsDirectory)p.canvasMaterialsDirectory=before.canvasMaterialsDirectory;
     if(before.canvasComponentLists)p.canvasComponentLists=copy(before.canvasComponentLists);
+    if(before.presentationBackup){
+      p.presentationBackup=before.presentationBackup;
+      p.requiredFeatures=copy(before.requiredFeatures);
+    }
     if(before.canvasAssemblyOperations)p.canvasAssemblyOperations=copy(before.canvasAssemblyOperations);
     if(before.canvasBatchAttachments)p.canvasBatchAttachments=copy(before.canvasBatchAttachments);
     if(before.canvasSkillResults)p.canvasSkillResults=copy(before.canvasSkillResults);
@@ -981,6 +986,13 @@ export class ProjectService {
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `${randomUUID()}.tmp`);
     try {
+      if(canvasComponentLists&&!current.requiredFeatures?.includes(presentationFeature)&&canvasComponentLists.some(hasInstanceState)){
+        const archive=await backupProject(this,id);
+        const file='LayerScene-'+archive.id+'.layerscene.json';
+        await writeFile(join(dir,file),JSON.stringify(archive),{flag:'wx'});
+        snapshot.presentationBackup=file;
+        snapshot.requiredFeatures=[...(current.requiredFeatures??[]),presentationFeature];
+      }
       if(this.preserveCanvasRestorations)await this.preserveCanvasRestorations(snapshot);
       await this.projectFileIO.writeFile(temp, serialized());
       const destination=join(dir,'project.json'),waits=[20,40,80,160,200];
@@ -1014,7 +1026,13 @@ export class ProjectService {
               if(taskContinuation)current.taskContinuation=p.taskContinuation;
             }
             else if(componentList)applyComponentList(current);
-            else if(canvasComponentLists)current.canvasComponentLists=p.canvasComponentLists;
+            else if(canvasComponentLists){
+              current.canvasComponentLists=p.canvasComponentLists;
+              if(p.presentationBackup){
+                current.presentationBackup=p.presentationBackup;
+                current.requiredFeatures=p.requiredFeatures;
+              }
+            }
             else if(applyCanvasAssembly){this.history.record(current);applyCanvasAssembly(current);}
             else if(applyRestoration){this.history.record(current);applyRestoration(current);}
             else if(applyLayerReview){this.history.record(current);applyLayerReview(current);}

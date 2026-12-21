@@ -108,6 +108,7 @@ export function createCanvasBatchLayoutView({api,root,items,feedback,element,but
   for(const layer of [...instances.filter(layer=>isVisible(canvas,layer)),...entries]){
    const frame=element(stage,'div'),auto=!!layer.imageUrl;
    frame.className=auto?'canvas-batch-layout-piece proposed':'canvas-batch-layout-piece';
+   if(layer.presentation?.grayscale)frame.style.filter='grayscale('+layer.presentation.grayscale+')';
    Object.assign(frame.style,{left:`${layer.x}px`,top:`${layer.y}px`,width:`${layer.width}px`,height:`${layer.height}px`,
     transform:`rotate(${layer.rotation}deg)`});
    if(layer.clip){

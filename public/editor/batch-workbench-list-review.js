@@ -100,40 +100,14 @@ export function renderBatchListReview({entry,section,sourceUrl,rawUrl,selectedId
   Object.assign(button.style,{left:100*left/basis.width+'%',top:100*top/basis.height+'%',
    width:100*(right-left)/basis.width+'%',height:100*(bottom-top)/basis.height+'%'});
  }
- function bindDrag(observation,button){
-  if(!editable)return;
-  let drag;
-  button.onpointerdown=event=>{
-   if(event.button!==0)return;
-   select(observation.componentId);
-   const rect=picture.getBoundingClientRect(),edge=button.getBoundingClientRect(),box=toBox(componentFields);
-   if(!validEdit(box))return;
-   drag={box,pointerId:event.pointerId,x:event.clientX,y:event.clientY,
-    width:rect.right-rect.left,height:rect.bottom-rect.top,
-    resize:event.clientX>=edge.right-13&&event.clientY>=edge.bottom-13};
-   if(!drag.width||!drag.height){drag=null;return;}
-   button.setPointerCapture(event.pointerId);
-  };
-  button.onpointermove=event=>{
-   if(!drag||drag.pointerId!==event.pointerId)return;
-   const [left,top,right,bottom]=drag.box;
-   const dx=Math.round((event.clientX-drag.x)*basis.width/drag.width),dy=Math.round((event.clientY-drag.y)*basis.height/drag.height);
-   const clamp=(value,min,max)=>Math.min(max,Math.max(value,min));
-   const moveX=clamp(dx,-left,basis.width-right),moveY=clamp(dy,-top,basis.height-bottom);
-   const box=drag.resize?[left,top,clamp(right+dx,left+1,basis.width),clamp(bottom+dy,top+1,basis.height)]:
-    [left+moveX,top+moveY,right+moveX,bottom+moveY];
-   positionBox(button,box);putBox(componentFields,box);
-  };
-  button.onpointerup=()=>{drag=null;};
-  button.onpointercancel=()=>{
-   if(drag){positionBox(button,drag.box);putBox(componentFields,drag.box);}
-   drag=null;
-  };
+ function startDrag(button){
+  const box=toBox(componentFields);
+  if(!working&&validEdit(box))return {button,box,preview:next=>putBox(componentFields,next)};
  }
  updateSelection=renderComponentObservation(root,{
   source:{...basis,name:basis.path.split(/[\\/]/).at(-1),imageUrl:sourceUrl},
   list:{rows:entry.rows,observations:review.observations,annotations:review.annotations,ordinaryTexts:review.ordinaryTexts,artworkTexts:[]},
-  onSelect:select,onBox:bindDrag,
+  onSelect:select,startDrag:editable?startDrag:null,
   onImageError:()=>{status.textContent='确认图版暂无法显示，请核对文件版本。';},
   onRow:(row,card,observation)=>{
    const pending=notes.get(row.id);

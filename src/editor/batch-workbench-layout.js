@@ -9,6 +9,7 @@ import {decodeImportImage} from './import-image-decode.js';
 import {appendInstances,componentPlacements,sourceTextStyle} from './restoration-details.js';
 import {artworkMetrics,fitArtwork} from './restoration-fit.js';
 import {adaptationBasis} from './adaptation-layout.js';
+import {instanceState} from './instance-presentation.js';
 import {createArtRevisions} from './batch-workbench-art-revisions.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -55,7 +56,7 @@ export function restorationTextLayer(projectId,text,index,conversion){
  const labels={fontSize:'字号',stroke:'描边',shadow:'阴影'};
  const scaleWarning=limited.length?'换算至设计画幅后，'+limited.map(key=>labels[key]).join('、')+'超出可编辑范围，已限制在允许范围内，请复核。':null;
  return {id:stableId(projectId,'text',index),name:content.replace(/\s+/g,' ').slice(0,120),type:'text',content,
-  role:classification==='variable'?'value':'ordinary',purpose, ...placement,
+  role:classification==='variable'?'value':'ordinary',purpose,...instanceState(text),...placement,
   style:{fontFamily:observed.fontFamily??'sans-serif',fontSize,color:observed.color??'#ffffff',
    ...(observed.gradient?{gradient:{...observed.gradient}}:{}),
    ...(observed.stroke?{stroke:{color:observed.stroke.color,width:Math.min(20,observed.stroke.width*conversion.scale)}}:{}),

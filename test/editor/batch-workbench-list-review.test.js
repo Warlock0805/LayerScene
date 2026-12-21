@@ -9,6 +9,8 @@ import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {taoyuanFixture} from '../../test-support/taoyuan-fixture.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
+import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
+import {observationPointer} from '../../test-support/observation-pointer.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const workbenchModules=['canvas-component-observation','batch-workbench-list-review','batch-workbench-host','batch-workbench-style',
@@ -20,7 +22,7 @@ const markdown=[
  '| C02 | 返回箭头 | 返回页面用的箭头。 | 透明PNG | back-arrow |'
 ].join('\n')+'\n';
 
-async function setup(t){
+async function setup(t,width=30,height=20){
  const root=await mkdtemp(join(tmpdir(),'ls-list-review-'));
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),
   componentProductionSkillDirectory:process.env.LAYERSCENE_COMPONENT_SKILL}));
@@ -33,7 +35,7 @@ async function setup(t){
   assert.equal(response.status,200,text);
   return JSON.parse(text);
  };
- const image=Buffer.from(solidPng(30,20,[44,54,64,255]),'base64'),sourcePath=join(root,'官职.png');
+ const image=Buffer.from(solidPng(width,height,[44,54,64,255]),'base64'),sourcePath=join(root,'官职.png');
  const listPath=join(root,'官职(组件列表).md');
  await Promise.all([writeFile(sourcePath,image),writeFile(listPath,markdown)]);
  const batch=await call('/api/batch-workbench',{operationId:randomUUID(),files:[{filePath:sourcePath}]});
@@ -148,6 +150,54 @@ test('真正的工作台脚本把编号框放到确切图版，清单与框可�
  const reopened=await openEditorPage({origin:url,modules});
  t.after(()=>reopened.dispose());
  await reopened.waitFor(()=>reopened.$('#batch-observation-box-C01')?.style.width==='50%','重开后恢复观察框');
+});
+
+test('批次观察框用实际指针拖过相隔组件，保存按钮提交一版',browserTestOptions,async t=>{
+ const f=await setup(t,240,160),profile=await mkdtemp(join(tmpdir(),'ls-review-mouse-'));
+ let edge;
+ t.after(async()=>{
+  await edge?.close();
+  await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:200});
+ });
+ edge=await openIsolatedEdge(t,profile);
+ if(!edge)return;
+ const save={...f.target,action:'save-observation',evidence:'在源图逐项圈定'};
+ await f.call(f.route,{...save,componentId:'C01',referenceBBox:[12,9,100,86]});
+ await f.call(f.route,{...save,reviewVersion:1,componentId:'C02',referenceBBox:[135,55,196,108]});
+ const url=f.origin+'/batch-workbench?batchId='+f.batch.id+'&resumeEntryId='+f.target.entryId;
+ const current=async()=>(await f.call(f.route)).entries[0].review;
+ await edge.call('Emulation.setDeviceMetricsOverride',{width:1560,height:1080,deviceScaleFactor:1,mobile:false});
+ await edge.call('Page.navigate',{url});
+ const {obs,point,gesture,click,capture}=await observationPointer(edge,'batch');
+ const values=()=>edge.evaluate('['+['x','y','width','height'].map(id=>obs(id)+'.value').join(',')+']');
+ await gesture(await point(24,20,'C01'));
+ assert.equal(await edge.evaluate('document.activeElement.id'),'batch-observation-select-C01');
+ const handle=await point(194,106,'C02',1);
+ await capture('before');
+ await gesture(handle,3);
+ assert.deepEqual(await values(),['15','9','88','77']);
+ assert.equal((await current()).version,2);
+ await gesture(await point(102,85,'C01',1),12);
+ assert.deepEqual(await values(),['15','9','100','77']);
+ await gesture(await point(146,84,'C02',0.5),-24);
+ assert.deepEqual(await values(),['0','9','100','77']);
+ assert.equal((await current()).version,2);
+ await click('save');
+ await edge.wait("document.body.innerText.includes('已保存图版观察框')");
+ const saved=await current();
+ assert.equal(saved.version,3);
+ assert.deepEqual(saved.observations[0].referenceBBox,[0,9,100,86]);
+ assert.deepEqual(saved.annotations[0].referenceBBox,[135,55,196,108]);
+ await edge.call('Page.reload');
+ await edge.wait(obs('box-C02')+'?.getClientRects().length && !document.body.innerText.includes("已保存图版观察框")');
+ assert.deepEqual(await values(),['0','9','100','77']);
+ await point(194,106,'C02',1);
+ await capture('reopened');
+ await gesture(await point(170,84,'C02'),24);
+ assert.deepEqual(await values(),['12','9','100','77']);
+ await gesture(await point(146,84,'C02',1),2);
+ assert.deepEqual(await values(),['135','55','61','53']);
+ assert.equal(await edge.evaluate('document.activeElement.id'),'batch-observation-select-C02');
 });
 
 const evidenceRoot=process.env.LAYERSCENE_RESUME_EVIDENCE_ROOT;

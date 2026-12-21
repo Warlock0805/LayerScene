@@ -537,7 +537,9 @@ test('图版分层的撤销和重做覆盖新增文字、图片、拖动及已�
  assert.deepEqual(await ok(saved.assets.find(asset=>asset.versionId===saved.layout.layers.at(-1).versionId).url),png);
 
  const base=$('#node-layer-design').children[0];
- base.onpointerdown(coordinates(400,350));
+ await editor.click('#node-layer-select-'+base.dataset.layerId);
+ const locked=$('#node-layer-design').children[0];
+ locked.onpointerdown(coordinates(400,350));
  viewport.onpointermove(coordinates(460,374));
  viewport.onpointerup(coordinates(460,374));
  assert.match($('#node-layer-status').textContent,/已锁定/);
@@ -857,6 +859,7 @@ test('工程分层旧窗口拖动保留位置草稿，核对最新布局后才�
  const {$}=editor;
  await editor.click('#canvas-edit-toggle');
  const node=$('#stage').children.find(item=>item.dataset.id===layer.id);
+ await editor.click('#project-layer-select-'+layer.id);
  const pointer=x=>({button:0,clientX:x,clientY:30,pointerId:1,preventDefault(){}});
  node.onpointerdown(pointer(30));
  node.onpointermove(pointer(40));

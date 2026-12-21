@@ -8,8 +8,9 @@ import { createEditorServer } from './server.js';
 import { openDataLocation } from './data-location.js';
 import { createQueueTransport } from '../bridge/queue-transport.js';
 import { configureEditorProxy } from './proxy-env.js';
-import { recordEditorLaunch } from '../../plugins/layerscene/editor-launch.mjs';
-const port=Number(process.env.LAYERSCENE_EDITOR_PORT||4325);
+import {launchModule,releaseVersion} from './installation.js';
+const {recordEditorLaunch}=await import(launchModule);
+const port=releaseVersion?4325:Number(process.env.LAYERSCENE_EDITOR_PORT||4325);
 if(!Number.isInteger(port)||port<1||port>65535)throw new Error('编辑器端口配置不正确。');
 // 先核对正在运行的服务，避免重复启动在端口绑定失败前发布待启用的数据位置。
 try{await new Promise((accept,reject)=>{
@@ -24,7 +25,7 @@ const dataLocation=await openDataLocation(),root=dataLocation.root;
 const messageDirectory=join(root,'.component-requests','queue-messages'),currentSessionDirectory=join(dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.current-sessions'),nativeIdentity=createLocalCodexIdentity({desktopPipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,requireDesktopConnection:true,codexHome:process.env.CODEX_HOME||join(homedir(),'.codex'),messageDirectory,currentSessionDirectory:join(currentSessionDirectory,'challenges'),currentSessionMessageDirectory:join(currentSessionDirectory,'delivery')});
 const desktop={codexHome:process.env.CODEX_HOME||join(homedir(),'.codex'),desktopPipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,callerThreadId:process.env.CODEX_THREAD_ID};
 const createMainThread=createDesktopMainChat({...desktop,verifyCaller:nativeIdentity.inspectInheritedCaller,readProjectCatalog:nativeIdentity.readProjectCatalog,inspectThreadProject:nativeIdentity.inspectThreadProject});
-const workflowDevelopment=process.argv.includes('--workflow-development')?{
+const workflowDevelopment=!releaseVersion&&process.argv.includes('--workflow-development')?{
  skillsDirectory:process.env.LAYERSCENE_WORKFLOW_SKILLS||join(desktop.codexHome,'skills'),
  directory:join(dataLocation.privateDirectory,'workflow-candidates')
 }:undefined;

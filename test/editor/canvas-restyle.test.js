@@ -348,7 +348,7 @@ test('已有成果可查看换风格原参考、提示词、候选审核和晋�
 test('历史正式稿遇随附规则缺失或同名替换时保留文件并暂停采用，恢复后原位复核',async t=>{
  const installation=await mkdtemp(join(tmpdir(),'ls-history-'));
  t.after(()=>rm(installation,{recursive:true,force:true}));
- for(const path of ['package.json','src/editor/component-runtime.js','src/editor/bundled-workflows.json','resources/style-workflow'])
+ for(const path of ['package.json','src/editor/installation.js','src/editor/component-runtime.js','src/editor/bundled-workflows.json','resources/style-workflow'])
   await cp(path,join(installation,path),{recursive:true});
  const {createWorkflowRuntime}=await import(pathToFileURL(join(installation,'src/editor/component-runtime.js')));
  const runtime=createWorkflowRuntime(),f=await fixture(t,{runtime}),w=await work(f);

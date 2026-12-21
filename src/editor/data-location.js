@@ -1,6 +1,6 @@
 import * as filesystem from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {editorPrivateDirectory} from '../../plugins/layerscene/editor-launch.mjs';
+import {launchModule,installationRoot as location,releaseVersion} from './installation.js';
 import {join,resolve,isAbsolute,dirname,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID,createHash} from 'node:crypto';
@@ -9,7 +9,8 @@ import {pendingResourceWork} from './resource-presence.js';
 import {isProjectRemovalReceipt} from './project-purge.js';
 import {diagnosticProtocol} from '../bridge/diagnostic-loader.js';
 
-const installation=resolve(fileURLToPath(new URL('../../',import.meta.url)));
+const installation=resolve(fileURLToPath(location));
+const {editorPrivateDirectory}=await import(launchModule);
 const fail=(message,status=409)=>{throw new ProjectError(message,status);};
 const projectId=/^[0-9a-f-]{36}$/;
 
@@ -173,11 +174,27 @@ export {editorPrivateDirectory};
 // 用户配置独立于程序与工程目录；只检查明确配置的位置及当前安装的历史位置。
 export async function openDataLocation({env=process.env,platform=process.platform,userHome=homedir(),installationRoot=installation,fs=filesystem}={}){
  const privateDirectory=editorPrivateDirectory({env,platform,userHome});
+ async function checkLocation(directory){
+  if(!releaseVersion)return;
+  let current=resolve(directory);
+  for(;;){
+   if(inside(installationRoot,current))fail('用户数据必须存放在叠境安装目录以外。');
+   try{
+    if(inside(installationRoot,await fs.realpath(current)))fail('用户数据必须存放在叠境安装目录以外。');
+    return;
+   }catch(error){
+    if(error.code!=='ENOENT'||dirname(current)===current)throw error;
+    current=dirname(current);
+   }
+  }
+ }
+ await checkLocation(privateDirectory);
  const configFile=join(privateDirectory,'data-location.json'),defaultRoot=join(privateDirectory,'projects');
  let config=null,status='ready',message='',source='configuration';
  try{if(!env.LAYERSCENE_EDITOR_ROOT){config=JSON.parse(await fs.readFile(configFile,'utf8'));if(config.schemaVersion!==1||typeof config.directory!=='string'||!isAbsolute(config.directory))throw new Error('format');}}
  catch(error){config=null;if(error.code!=='ENOENT'){status='unavailable';message='数据位置配置无法读取，请在设置中选择正确的既有工程目录。';}}
  let root=resolve(env.LAYERSCENE_EDITOR_ROOT||config?.directory||defaultRoot),pendingDirectory=env.LAYERSCENE_EDITOR_ROOT?null:config?.pendingDirectory??null;
+ await checkLocation(root);
  if(env.LAYERSCENE_EDITOR_ROOT)source='environment';else if(!config)source='default';
  async function save(value){
   const temporary=join(privateDirectory,'.data-location-'+randomUUID()+'.tmp');
@@ -196,6 +213,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
   if(status==='ready')await inspectDirectory(fs,root,{existing:source!=='environment',writable:true});
  }catch(error){status='unavailable';message=error.status?error.message:'已配置的工程目录不可用，请在设置中检查目录是否存在及访问权限；原配置已保留。';}
  if(pendingDirectory)try{
+  await checkLocation(pendingDirectory);
   if(config?.migration)await verifyMigration(fs,root,pendingDirectory,config.migration,privateDirectory);
   // 冷启动重新核对原位置；保存选择以后新增的未决工作也不能被遗留。
   await assertSourceSafe(fs,root,undefined,privateDirectory,pendingDirectory);
@@ -244,6 +262,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    return ()=>{activeWrites--;};
   },
   async inspectMigration(input,service){
+   if(input?.directory)await checkLocation(input.directory);
    if(source==='environment')fail('当前目录由启动设置指定，请先调整启动设置后重新启动。');
    if(status!=='ready')fail('当前数据目录不可用，请先恢复原工程目录。');
    if(selecting||migrating)fail('正在处理数据位置，请等待当前操作完成。');
@@ -266,6 +285,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    }catch(error){if(error.status)throw error;fail('迁移目录无法核对，请检查源和目标目录的容量及读写权限。');}
   },
   async checkMigration(input,service){
+   if(input?.directory)await checkLocation(input.directory);
    if(source==='environment'||status!=='ready')fail('请先恢复可用的本机数据位置，再核对迁移。');
    if(selecting||migrating)fail('正在处理数据位置，请等待完成。');
    if(typeof input?.directory!=='string'||!isAbsolute(input.directory))fail('请输入未完成迁移目标的完整绝对路径。',400);
@@ -329,6 +349,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    }finally{migrating=false;selecting=false;inspection=null;}
   },
   async selectExisting(input,service){
+   if(input?.directory)await checkLocation(input.directory);
    if(source==='environment')fail('当前目录由 LAYERSCENE_EDITOR_ROOT 启动配置指定，请先调整该配置；保存的目录不能覆盖它。');
    if(selecting)fail('正在保存数据位置，请等待当前操作完成。');
    if(typeof input?.directory!=='string'||!isAbsolute(input.directory))fail('请输入既有工程目录的完整绝对路径。',400);

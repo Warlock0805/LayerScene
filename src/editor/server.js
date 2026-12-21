@@ -43,7 +43,7 @@ import {pendingComponentResult} from './pending-component-result.js';
 import {createComponentBatchScheduling} from './component-batch-scheduling.js';
 import {createDirectionReplacement} from './direction-replacement.js';
 import {hostImageCapacity,imageOccupancy,releaseImageOccupancy} from './host-image-capacity.js';
-import {createWorkflowDevelopment} from './workflow-development.js';
+import {releaseVersion} from './installation.js';
 import { inspectCanvasPlugin } from './plugin-compatibility.js';
 import { createWorkflowRuntime } from './component-runtime.js';
 import { createVisualDrafts } from './visual-drafts.js';
@@ -111,6 +111,8 @@ import {isCreativeManagement} from './creative-execution.js';
 import {createProjectCreative} from './project-creative.js';
 import { createGlobalStyles } from './global-styles.js';
 import {productionExperienceState,recordProductionFeedback,verifyProductionExperience,prepareProductionExperience,controlProductionExperience,acquireProductionExperience,productionExperienceImage} from './production-experience.js';
+
+const developmentTools=releaseVersion?null:await import('./workflow-development.js');
 
 export function createEditorServer({ root, workflowDevelopment, service = new ProjectService(root), codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,componentProductionSkillDirectory } = {}) {
   const canvasFilePreviews=createCanvasFilePreviews(service);
@@ -211,7 +213,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
   const continuous=createContinuousCreation(service,planning);
   const pageCloseout=createPageCloseout(service,{assertExpectedBinding:(...args)=>checkExpectedBinding(...args)});
   const bundledRuntime=componentOptions.runtime??createWorkflowRuntime({inspectCanvasPlugin,runtimeDirectory:join(root,'.image-runtime'),configFile:join(root,'.image-runtime.json'),...(dataLocation?{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}:{}),...componentOptions.runtimeOptions});
-  const development=workflowDevelopment&&createWorkflowDevelopment(bundledRuntime,workflowDevelopment);
+  const development=workflowDevelopment&&developmentTools?.createWorkflowDevelopment(bundledRuntime,workflowDevelopment);
   const componentRuntime=development?.runtime??bundledRuntime;
   service.workflowRuntime=componentRuntime;
   async function runtimeReport(report,projectId){
@@ -1457,6 +1459,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(req.method==='GET'&&url.pathname==='/') {
         const html=(await readFile(new URL('../../public/editor/index.html',import.meta.url),'utf8')).replace('__TOKEN__',token);
         res.setHeader('X-LayerScene-Canvas','1');
+        if(releaseVersion)res.setHeader('X-LayerScene-Version',releaseVersion);
         res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
         return send(200,html,'text/html; charset=utf-8');
       }

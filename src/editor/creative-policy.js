@@ -1,3 +1,4 @@
+import {installationRoot} from './installation.js';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {digest} from './reference-planning.js';
@@ -42,7 +43,7 @@ export function themeDesign(service,input,step,edge,rules,baseTheme){
 }
 export async function designGuide(service,binding=legacyBinding){
  const known=binding.version===legacyBinding.version?legacyBinding:binding.version===secondBinding.version?secondBinding:binding.version===thirdBinding.version?thirdBinding:binding.version===fourthBinding.version?fourthBinding:binding.version===fifthBinding.version?fifthBinding:binding.version===sixthBinding.version?sixthBinding:designBinding;
- const path=fileURLToPath(new URL('../../resources/style-workflow/'+known.version+'/SKILL.md',import.meta.url));
+ const path=fileURLToPath(new URL('resources/style-workflow/'+known.version+'/SKILL.md',installationRoot));
  if(binding.version!==known.version||binding.sha256!==known.sha256||
     digest((await readFile(path,'utf8')).replaceAll('\r\n','\n'))!==binding.sha256)
   throw service.editError('工程换风格设计规则版本不符，请恢复原内置规则。',409);

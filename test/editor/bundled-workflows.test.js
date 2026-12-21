@@ -41,7 +41,7 @@ async function installation(t){
  const home=await mkdtemp(join(tmpdir(),'ls-install-'));
  t.after(()=>rm(home,{recursive:true,force:true}));
  const root=join(home,'叠境 安装');
- await Promise.all(['package.json','src/editor/component-runtime.js','src/editor/bundled-workflows.json',
+ await Promise.all(['package.json','src/editor/installation.js','src/editor/component-runtime.js','src/editor/bundled-workflows.json',
   'resources/component-workflow','resources/style-workflow','plugins/layerscene/skills/open-canvas']
   .map(p=>cp(p,join(root,p),{recursive:true})));
  const load=async path=>(await import(pathToFileURL(join(path,'src/editor/component-runtime.js')))).createWorkflowRuntime;

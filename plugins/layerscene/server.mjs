@@ -1,4 +1,5 @@
 import {readFile} from 'node:fs/promises';
+import {packaged} from './editor-launch.mjs';
 import {createInterface} from 'node:readline';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
@@ -19,7 +20,6 @@ import {batchWorkbenchComponentAssetsTool,useBatchWorkbenchComponentAssets} from
 import {batchWorkbenchRestyleTool,useBatchWorkbenchRestyle} from './batch-workbench-restyle.mjs';
 import {batchRestyleTool,useBatchRestyle} from './canvas-batch-restyle.mjs';
 import {batchComponentProductionTool,useBatchComponentProduction} from './canvas-component-batches.mjs';
-import {createConfirmationFixture} from './confirmation-fixture.mjs';
 import {projectDeliveryTool,useProjectDelivery} from './project-delivery.mjs';
 
 const scopeIndex=process.argv.indexOf('--scope'),canvasIndex=process.argv.indexOf('--canvas-config');
@@ -29,6 +29,8 @@ if(scopeIndex>=0&&!scopePath||canvasIndex>=0&&!canvasPath||!scopePath&&!canvasPa
  throw new Error('请明确选择画布配置 --canvas-config 或已批准的单工程范围 --scope / LAYERSCENE_PLUGIN_SCOPE');
 const globalCanvas=Boolean(canvasPath);
 const config=JSON.parse(await readFile(canvasPath??scopePath,'utf8'));
+if(packaged&&(!globalCanvas||!isDeepStrictEqual(config,{mode:'canvas',origin:'http://127.0.0.1:4325/'})))
+ throw new Error('请恢复随附的 4325 画布配置并重新启用插件');
 if(globalCanvas&&(config?.mode!=='canvas'||Object.keys(config).some(key=>!['mode','origin','confirmationFixtureState'].includes(key))))
  throw new Error('全局画布配置须明确声明 canvas 模式及本机入口');
 const scope=globalCanvas?{}:config,origin=new URL(config.origin??'http://127.0.0.1:4325/');
@@ -70,7 +72,7 @@ if(existingAssets){
 }
 const panelUri=globalCanvas?'ui://layerscene/confirm-continue-v1.html':existingAssets?'ui://layerscene/existing-assets-v1.html':'ui://layerscene/canvas-v1.html';
 const confirmationFixture=globalCanvas&&Object.hasOwn(config,'confirmationFixtureState')
- ?await createConfirmationFixture(config.confirmationFixtureState,panelUri):[];
+ ?await (await import('./confirmation-fixture.mjs')).createConfirmationFixture(config.confirmationFixtureState,panelUri):[];
 const metadata={ui:{resourceUri:panelUri},'openai/ui':{entrypoints:[{type:'thread'},{type:'global'}]}};
 const identity={projectId:scope.projectId,pageId:scope.pageId,instanceId:scope.instanceId,role:scope.role,targetThreadId:scope.targetThreadId,hostIdentity:'unverified',localEntry:origin.href};
 const base=`/api/projects/${scope.projectId}`;

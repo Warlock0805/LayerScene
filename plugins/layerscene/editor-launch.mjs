@@ -6,6 +6,10 @@ import {homedir} from 'node:os';
 import {isAbsolute,join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
+import plugin from './plugin.json' with {type:'json'};
+
+export const packaged=plugin.extensions?.['com.openai']?.requires_local_executor===true;
+const restore='请保留用户数据目录，核对 Codex 中的市场来源，从可信 ZIP 完整解压并重新启用叠境。';
 
 export function editorPrivateDirectory({env=process.env,platform=process.platform,userHome=homedir()}={}){
  if(platform==='win32')return join(env.LOCALAPPDATA||join(userHome,'AppData','Local'),'LayerScene');
@@ -24,8 +28,25 @@ export async function recordEditorLaunch(directory,{entryPath,dataRoot,port}){
  }finally{await rm(temporary,{force:true});}
 }
 
-async function readEditorLaunch(port){
+export async function resolveEditorLaunch(port){
  const file=launchFile(editorPrivateDirectory(),port);
+ if(packaged){
+  const entryPath=fileURLToPath(new URL('./app/src/editor/start.js',import.meta.url));
+  for(const path of ['app/src/editor/start.js','app/package.json','app/public/editor/index.html','runtime/node/node.exe']){
+   if(!(await stat(new URL(path,import.meta.url)).catch(()=>null))?.isFile())throw new Error('叠境随包入口缺失 '+path+'。'+restore);
+  }
+  // 保留用户明确选定的数据位置。旧版记录中的可执行入口始终不参与发行版定位。
+  let dataRoot=process.env.LAYERSCENE_EDITOR_ROOT;
+  try{
+   const previous=JSON.parse(await readFile(file,'utf8'));
+   if(previous.schemaVersion!==1||previous.dataRoot!==undefined&&
+    (typeof previous.dataRoot!=='string'||!isAbsolute(previous.dataRoot)))throw new Error('配置格式无效');
+   dataRoot||=previous.dataRoot;
+  }catch(error){
+   if(error.code!=='ENOENT')throw new Error('叠境启动记录无法核对。请保留工程并从备份恢复 '+file+' 中的数据位置。');
+  }
+  return {entryPath,dataRoot};
+ }
  let config;
  try{config=JSON.parse(await readFile(file,'utf8'));}
  catch(error){
@@ -50,8 +71,11 @@ function probeCanvas(origin){
  return new Promise((resolve,reject)=>{
   const request=get(origin,{agent:false,signal:AbortSignal.timeout(1500)},response=>{
    response.resume();
-   if(response.statusCode===200&&response.headers['x-layerscene-canvas']==='1')resolve();
-   else reject(new Error(`本机地址 ${origin.href} 的服务未提供叠境画布入口（HTTP ${response.statusCode}）。请核对编辑器版本和端口。`));
+   if(response.statusCode===200&&response.headers['x-layerscene-canvas']==='1'){
+    if(packaged&&response.headers['x-layerscene-version']!==plugin.version)
+     reject(new Error('现有画布版本不兼容。请保存所有工程，完成任务后关闭已核实的旧版服务，再从新聊天打开。'));
+    else resolve();
+   }else reject(new Error(`本机地址 ${origin.href} 的服务未提供叠境画布入口（HTTP ${response.statusCode}）。请联系维护者核对占用并释放端口，保留未知进程。`));
   });
   request.on('error',reject);
  });
@@ -62,10 +86,10 @@ export async function ensureCanvasEditor(origin){
  catch(error){
   if(error.code!=='ECONNREFUSED'){
    if(!error.code)throw error;
-   throw new Error(`无法连接叠境服务 ${origin.href}（${error.code}）。`);
+   throw new Error(`无法连接叠境服务 ${origin.href}（${error.code}）。请联系维护者核对端口和本机访问权限，保留未知进程。`);
   }
  }
- const port=Number(origin.port||80),{entryPath,dataRoot}=await readEditorLaunch(port);
+ const port=Number(origin.port||80),{entryPath,dataRoot}=await resolveEditorLaunch(port);
  const env={...process.env,LAYERSCENE_EDITOR_PORT:String(port)};
  if(dataRoot)env.LAYERSCENE_EDITOR_ROOT=dataRoot;
  else delete env.LAYERSCENE_EDITOR_ROOT;
@@ -83,7 +107,7 @@ export async function ensureCanvasEditor(origin){
    await Promise.race([exited,delay(150)]);
    try{await probeCanvas(origin);return;}
    catch(error){if(error.code!=='ECONNREFUSED')throw error;}
-   if(startupError)throw new Error(`叠境服务启动失败：${startupError}`);
+   if(startupError)throw new Error(`叠境服务启动失败：${startupError}`+(packaged?restore:''));
   }
   throw new Error(`等待叠境服务 ${origin.href} 启动超时。请在当前聊天重试。${output.trim()?' '+output.trim():''}`);
  }finally{child.stderr.destroy();}

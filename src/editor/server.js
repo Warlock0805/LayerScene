@@ -153,6 +153,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
     readLegacyLayout:(...args)=>projectRestoration.legacyImageVersion(...args)});
   const projectRestoration=createProjectRestorationReview(service,{workbenchLayout,workbenchAdaptation,observations:canvasComponents,layeredImageVersions});
   service.preserveCanvasRestorations=projectRestoration.preserveBeforeSave;
+  service.revisionBoards=layeredImageVersions.revisionBoards;
   service.archiveImageVersionAttachments=layeredImageVersions.archiveAttachments;
   service.archiveCanvasComponentLists=canvasComponents.archiveLists;
   const imageVersionEdits=createImageVersionEdits(service,{
@@ -1475,6 +1476,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(req.method==='GET'&&url.pathname==='/project-dialogue-handoff.js')return send(200,await readFile(new URL('../../public/editor/project-dialogue-handoff.js',import.meta.url)),'text/javascript; charset=utf-8');
       const staticFiles={'/project-dialogue.js':'project-dialogue.js','/business-operation.js':'business-operation.js','/batch-readiness.js':'batch-readiness.js','/project-onboarding.js':'project-onboarding.js','/client-settings.js':'client-settings.js','/data-location-settings.js':'data-location-settings.js','/saved-style-management.js':'saved-style-management.js','/assets-management.js':'assets-management.js','/workspace-navigation.js':'workspace-navigation.js','/task-recovery.js':'task-recovery.js','/production-experience.js':'production-experience.js','/batch-image-import.js':'batch-image-import.js','/scoped-references.js':'scoped-references.js','/analysis-feedback.js':'analysis-feedback.js','/disclosure-state.js':'disclosure-state.js','/batch-resource-deletion.js':'batch-resource-deletion.js','/conversation-workbench.js':'conversation-workbench.js','/text-renderer.js':'text-renderer.js','/restyle-pages.js':'restyle-pages.js','/style-pages.js':'style-pages.js','/suite-plan.js':'suite-plan.js','/version-sync.js':'version-sync.js','/portable-project.js':'portable-project.js','/scene-visuals.js':'scene-visuals.js','/export-panel.js':'export-panel.js','/app.js':'app.js','/scene-redesign.js':'scene-redesign.js','/style-versions.js':'style-versions.js','/scene-assembly.js':'scene-assembly.js','/codex-panel.js':'codex-panel.js','/reference-planning.js':'reference-planning.js','/component-generation.js':'component-generation.js','/visual-drafts.js':'visual-drafts.js','/layer-controls.js':'layer-controls.js','/style.css':'style.css'};
       staticFiles['/dialogue-layout-style.js']='dialogue-layout-style.js';
+      staticFiles['/color-editor.js']='color-editor.js';
       staticFiles['/image-picker.js']='image-picker.js';
       staticFiles['/preflight-actions.js']='preflight-actions.js';
       staticFiles['/batch-task-management.js']='batch-task-management.js';
@@ -2192,7 +2194,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         releaseMutation=await beginMutation();
         return send(200,await layeredImageVersions.asset(...versionAssetRoute.slice(1)),'image/png');
       }
-      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|inspect-revision|upload-image|save|branch|preview|preview-info|thumbnail|adopt|component-list|component-list-folder|legacy-request|legacy-reference)$/);
+      const imageVersionLayeredRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pages\/([^/]+)\/image-version-canvas\/nodes\/([^/]+)\/versions\/([^/]+)\/(layers|inspect-revision|sync-revision|upload-image|save|branch|preview|preview-info|thumbnail|adopt|component-list|component-list-folder|legacy-request|legacy-reference)$/);
       if(imageVersionLayeredRoute){
         const [,projectId,pageId,nodeId,versionId,action]=imageVersionLayeredRoute;
         const ref={projectId,pageId,nodeId,versionId};
@@ -2217,6 +2219,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
             return send(200,folder);
           }
           if(action==='adopt')return send(200,await adoptImageVersion(ref));
+          if(action==='sync-revision')return send(200,await layeredImageVersions.syncRevision(ref,body));
           if(action==='inspect-revision')return send(200,await layeredImageVersions.inspectRevision(ref,body));
           if(action==='upload-image')return send(200,await layeredImageVersions.uploadImage(ref,body));
           if(action==='save'||action==='branch')return send(200,await layeredImageVersions.save(ref,body,action==='branch'));
@@ -2699,8 +2702,8 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         if(req.method==='POST'&&action==='layers')return send(200,await service.layers(id,body));
         if(req.method==='POST'&&action==='library'&&body.action==='rename')return send(200,await service.renameComponent(id,body));
         if(req.method==='POST'&&action==='library')return send(200,await service.library(id,body));
-        if(req.method==='POST'&&action==='undo')return send(200,await service.undo(id));
-        if(req.method==='POST'&&action==='redo')return send(200,await service.redo(id));
+        if(req.method==='POST'&&action==='undo')return send(200,await service.undo(id,body));
+        if(req.method==='POST'&&action==='redo')return send(200,await service.redo(id,body));
         if(req.method==='GET'&&action==='assets'&&assetId)return send(200,await service.asset(id,assetId),'image/png');
       }
       send(404,{error:'未找到此页面或工程入口'});

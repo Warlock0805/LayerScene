@@ -10,25 +10,28 @@ export function createBatchProgramDeliveryPanel({request,element}){
  const el=name=>document.getElementById(`batch-program-${name}`);
  const disclosure=el('delivery'),mode=el('mode'),directory=el('directory'),list=el('pages');
  const submit=el('submit'),refresh=el('refresh'),status=el('status'),output=el('result');
- const checked=new Map();
+ const checked=new Map(),drafts=new Map();
  let batch,plan,busy=false,loading=false,turn=0;
- const selected=()=>plan?.pages.filter(page=>mode.value==='all'?page.status==='confirmed':
-  page.versionId&&checked.get(page.itemId)===programVersion(page))??[];
+ const chosen=page=>page.lastConfirmed&&drafts.get(page.itemId)!==page.versionId?page.lastConfirmed:page;
+ const pages=()=>plan?.pages.map(chosen)??[];
+ const selected=()=>pages().filter(page=>mode.value==='all'?page.status==='confirmed':
+  page.versionId&&checked.get(page.itemId)===programVersion(page));
  function feedback(message='',failed=false){
   status.textContent=message;
   status.setAttribute('role',failed?'alert':'status');
  }
  function controls(){
   const all=mode.value==='all';
-  submit.disabled=busy||loading||!selected().length||all&&plan.pages.some(page=>page.status!=='confirmed');
+  submit.disabled=busy||loading||!selected().length||all&&pages().some(page=>page.status!=='confirmed');
   submit.textContent=all?'生成整批程序还原包':'生成部分程序还原包';
   refresh.disabled=busy||loading;
   mode.disabled=directory.disabled=el('originals').disabled=busy;
-  for(const input of list.querySelectorAll('input'))input.disabled=busy||loading;
+  for(const input of list.querySelectorAll('input,select'))input.disabled=busy||loading;
  }
  function render(){
   list.replaceChildren();
-  for(const page of plan?.pages??[]){
+  for(const current of plan?.pages??[]){
+   const page=chosen(current);
    const row=element('article',undefined,'batch-layout-row');
    const label=[page.name,page.businessState,programStatus[page.status]].filter(Boolean).join(' · ');
    if(mode.value==='partial'&&page.versionId){
@@ -44,6 +47,24 @@ export function createBatchProgramDeliveryPanel({request,element}){
     choice.append(checkbox,element('span','纳入 '+label));
     row.append(choice);
    }else row.append(element('p',label));
+   if(current.lastConfirmed){
+    if(mode.value==='all')row.append(element('p','另有未确认草稿。整批交付使用上次确认版 '+page.versionId+'，部分交付可预览草稿。','muted'));
+    else{
+     const version=element('select');
+     version.setAttribute('aria-label',page.name+'交付版次');
+     for(const item of [current.lastConfirmed,current]){
+      const option=element('option',(item===current?'草稿联调预览 ':'上次确认版 ')+item.versionId);
+      option.value=item.versionId;version.append(option);
+     }
+     version.value=page.versionId;
+     version.onchange=()=>{
+      drafts.set(page.itemId,version.value);
+      if(checked.has(page.itemId))checked.set(page.itemId,programVersion(chosen(current)));
+      render();
+     };
+     row.append(version);
+    }
+   }
    if(page.issues.length){
     const issues=element('ul',undefined,'batch-warning');
     for(const issue of page.issues)issues.append(element('li',issue));
@@ -82,9 +103,9 @@ export function createBatchProgramDeliveryPanel({request,element}){
    const latest=await request(`/${batch.id}/program-delivery`);
    if(check!==turn)return;
    plan=latest;
-   for(const [id,version] of checked)if(!plan.pages.some(page=>page.itemId===id&&programVersion(page)===version))checked.delete(id);
+   for(const [id,version] of checked)if(!pages().some(page=>page.itemId===id&&programVersion(page)===version))checked.delete(id);
    render();
-   feedback(plan.pages.every(page=>page.status==='confirmed')?'当前批次可以整批交付。':'待确认页可在部分交付中选作联调预览。');
+   feedback(plan.pages.every(page=>page.status==='confirmed'||page.lastConfirmed)?'当前批次可以整批交付。':'待确认页可在部分交付中选作联调预览。');
   }catch(error){if(check===turn){plan=null;render();feedback(error.message,true);}}
   finally{if(check===turn){loading=false;controls();}}
  }
@@ -103,7 +124,7 @@ export function createBatchProgramDeliveryPanel({request,element}){
  }
  disclosure.ontoggle=()=>{if(disclosure.open)void review();};
  refresh.onclick=review;
- mode.onchange=()=>{checked.clear();render();};
+ mode.onchange=()=>{checked.clear();drafts.clear();render();};
  el('form').onsubmit=async event=>{
   event.preventDefault();
   const parent=directory.value.trim().replace(/^"(.*)"$/,'$1');
@@ -131,7 +152,7 @@ export function createBatchProgramDeliveryPanel({request,element}){
   finally{busy=false;controls();if(batch.id!==batchId)void review();}
  };
  return {review,show(value){
-  if(batch?.id!==value.id){turn++;loading=false;plan=null;checked.clear();output.replaceChildren();render();}
+  if(batch?.id!==value.id){turn++;loading=false;plan=null;checked.clear();drafts.clear();output.replaceChildren();render();}
   batch=value;
   return review();
  }};

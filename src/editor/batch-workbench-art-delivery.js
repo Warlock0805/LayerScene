@@ -4,6 +4,7 @@ import {dirname,join} from 'node:path';
 import {sourceDirectory,validId} from './canvas-sources.js';
 import {checkedPagePreview,writePageExportFiles} from './page-export.js';
 import {packageArtDeliveryProject} from './portable-project.js';
+import {deliveryLayout} from './program-guide.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const json=value=>Buffer.from(JSON.stringify(value,null,2)+'\n');
@@ -73,14 +74,16 @@ export async function writeArtDeliveryPage(service,staging,selected,index,input,
      sha256:version.sourceProject.sha256}:null,mode};
   const reference=originalSource?{id:source.versionId,file:portableReference,name:referencePath,role:'structure',mime:source.mime,
    width:source.width,height:source.height,sha256:source.sha256}:null;
+  const delivered=deliveryLayout(layout);
   const project={schemaVersion:1,id:layout.projectId,name:layout.pageName,revision:layout.revision,
+   ...(delivered.requiredFeatures?{requiredFeatures:delivered.requiredFeatures}:{}),
    pages:[{id:layout.pageId,name:layout.pageName,createdAt:version.createdAt,width:layout.width,height:layout.height,instances,groups:layout.groups}],
    components:[...components.values()],versions,
    referencePlanning:{references:reference?[reference]:[],requests:[],versions:[],approvals:[],draft:null},
    artDelivery:{...revision,pageId:layout.pageId,referenceId:reference?.id??null,fonts}};
   const archive=packageArtDeliveryProject(service,project,archiveFiles),projectPath='project.layerscene.json';
   files.set(projectPath,Buffer.from(JSON.stringify(archive)));
-  files.set('layout.json',json({...layout,layers:layout.layers.map(({version,sourceImage,...layer})=>({...layer,
+  files.set('layout.json',json({...delivered,layers:layout.layers.map(({version,sourceImage,...layer})=>({...layer,
    effectiveVisible:layer.effectiveVisible,effectiveLocked:layer.effectiveLocked,...(layer.type==='image'?
     {asset:paths.get(layer.versionId),outputType:layer.outputType}:{})})),
    revisionEvidence:revision,comparison,conversion:version.conversion}));

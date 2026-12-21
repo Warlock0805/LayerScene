@@ -139,6 +139,11 @@ function manualChange(list,key){
  return {inheritance:{...list.inheritance,items}};
 }
 
+export function activeComponentPlan(record){
+ const plan=record?.componentPlan;
+ return plan&&plan.listSha256===record.listSha256&&plan.version===(record.observationVersion??0)?plan:undefined;
+}
+
 function visibleList(record,filePath=record?.backupPath??record?.listPath,archived=false,projectId){
  if(!record)return null;
  const {id,version,listSha256,rows,observations,ordinaryTexts,artworkTexts}=record;
@@ -147,7 +152,7 @@ function visibleList(record,filePath=record?.backupPath??record?.listPath,archiv
   return {componentId:row.id,includes,excludes};
  });
  return {id,version,listSha256,filePath,rows,observations,ordinaryTexts,artworkTexts,
-  ...(record.sharedAssets?{sharedAssets:record.sharedAssets}:{}),...(record.analysisTarget?{analysisTarget:record.analysisTarget}:{}),...(record.excluded?{excluded:record.excluded}:{}),
+  ...(activeComponentPlan(record)?{componentPlan:record.componentPlan}:{}),...(record.sharedAssets?{sharedAssets:record.sharedAssets}:{}),...(record.analysisTarget?{analysisTarget:record.analysisTarget}:{}),...(record.excluded?{excluded:record.excluded}:{}),
   ...(record.seriesReview?{seriesReview:record.seriesReview}:{}),
   ...(record.chatRequestId?{chatRequestId:record.chatRequestId,workflow:record.workflow}:{}),
   ...(record.analysisTaskId?{analysisTaskId:record.analysisTaskId,workflow:record.workflow}:{}),
@@ -555,7 +560,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     baseRevisionId:selected?.id??null,baseListSha256:selected?.listSha256??null,componentId:component?.id??null,
     ...(selected?{baseObservationVersion:selected.observationVersion??0}:{})}};
   const corrections=await correctionsFor(service,project,page.id,source.id);
-  if(corrections.length)prepared.corrections=corrections;
+  if(corrections.length)prepared.corrections=corrections.map(c=>({...c,binding:list?.componentPlan?.fixes.find(x=>x.id===c.id)}));
   if(!input.chatAnalysis)return prepared;
   const {workflow,root}=batch??await componentAnalysisRules(service.workflowRuntime);
   const canvas=recognitionScope(source,list,project);
@@ -567,6 +572,12 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   confirm(input,reserveReuse,readProduction,batch){
    return editReview(input,async({project,current,page,source,filePath})=>{
     const {intent,componentIds,callLimit,attemptPolicy,reuse}=input;
+    if(intent==='production'&&Array.isArray(componentIds)){
+     const plan=activeComponentPlan(current);
+     if(plan?.links.some(l=>componentIds.includes(l.componentId))||current.sharedAssets?.some(a=>
+      a.targetRevision===current.id&&a.observationVersion===(current.observationVersion??0)&&componentIds.includes(a.componentId)))
+      throw invalid('已关联共用组件，请在批量制作中同步原件。外观有变化时请先修订对应组件。',409);
+    }
     if(intent==='production'&&current.inheritance?.items.some(item=>pendingRecognition(item)&&
      current.rows.some(row=>row.englishName===item.key&&componentIds?.includes(row.id))))
      throw invalid('请先重新识别变化组件，核对并应用结果后再制作。',409);
@@ -839,7 +850,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     return visibleList(record);
    });
   },
-  async publish(input,series){
+  async publish(input,series,bindPlan){
    const target=input.target??{},{projectId,pageId,sourceVersionId,sourceSha256,baseRevisionId,baseListSha256}=target;
    const chat=input.chatAnalysis||target.requestId!==undefined||target.workflowFingerprint!==undefined||target.workflowVersion!==undefined;
    if(chat&&(!target.requestId||target.requestId!==chatTargetId(target)))throw invalid('原请求冻结的目标或工作流摘要不符，请核对原图版。',409);
@@ -858,7 +869,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     if(previous?.inheritance?.items.some(pendingRecognition))
      throw invalid('请在组件观察中重新识别变化组件，保留其他组件及素材。',409);
     const result=await snapshot({...input,filePath},source);
-    let binding={};
+    let binding=typeof bindPlan==='function'?{componentPlan:{...bindPlan(result),listSha256:result.listSha256,version:previous?.listSha256===result.listSha256?(previous.observationVersion??0)+1:0}}:{};
     if(chat){
      if(previous&&previous.listSha256!==result.listSha256&&target.baseObservationVersion!==(previous.observationVersion??0))
       throw invalid('发起分析后已有新观察，请重新核对当前图版。',409);

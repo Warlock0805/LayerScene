@@ -125,7 +125,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  options(batch('range'),Object.entries(ranges).map(([key,[text]])=>[key,text]));
  const defects={frame:'画幅',style:'风格',layout:'布局',text:'文字',content:'内容',state:'状态',mask:'遮罩',other:'其他'};
  const labels={layers:'分层修正',component:'组件修正',check:'集中复核',unknown:'调用待核对',waiting:'等待制作',running:'制作中',failed:'执行失败',passed:'审核通过',approved:'人工通过',claimed:'已领取',
-  waiting_base:'等待底图制作',waiting_confirmation:'等待底图确认',cancelled:'已取消',transferred:'已转入返工批次',replaced:'返工已验收，原任务跳过',candidate:'候选已生成',hold:'暂不处理',repair:'需要返修',review:'待审核'};
+  waiting_list:'等待父页识别',waiting_asset:'等待共用素材',waiting_base:'等待底图制作',waiting_confirmation:'等待底图确认',cancelled:'已取消',transferred:'已转入返工批次',replaced:'返工已验收，原任务跳过',candidate:'候选已生成',hold:'暂不处理',repair:'需要返修',review:'待审核'};
  const kinds={same_family_variant:'同族状态',shared_frame_page:'共用框架',modal_panel:'弹窗',floating_reward_overlay:'奖励或结果',guide_overlay:'引导遮罩'};
  const restyling=()=>['restyle','full'].includes(stage());
  let projectRules,planRules,updateRules,links={},edits={},independent={},comparing;
@@ -811,13 +811,20 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('compare').close();await openQuick('redo',comparing.pageId,task.batchId,batch('note').value);
  });
  connect(batch('remake'),message,()=>openRevision(task.items.find(p=>p.review?.decision==='repair')?.pageId));
+ function progressLabel(state){
+  if(state==='passed'&&task?.stage==='observe')return '已识别';
+  if(state==='passed'&&task?.stage==='produce')return '已制作';
+  if(state==='passed'&&task?.stage==='restore')return '已生成';
+  return labels[state]??stateLabel(state);
+ }
  function describe(p){
   const target=task?p.phase==='restyle'&&!p.used:['restyle','full'].includes(stage());
   const inherited=target&&(task?p.link:links[p.pageId]);
   const caption=inherited?'设计 '+size(p.design)+' · 继承底图布局，仅修改差异':!task&&target&&p.layoutOptional?p.frameCaption.replace(/重新布局|保持布局/,planRules().layout==='reflow'?'重新布局':'保持布局'):p.frameCaption;
   return [p.businessState,'原图 '+size(p.original??p.source),target&&caption||'设计 '+size(p.design),
    p.whole&&'已采用整图 '+short(p.whole.versionId),p.layered&&(p.adoption?.kind==='layered'?'已采用分层稿 ':'分层稿 ')+short(p.layered),
-   p.list?'组件 '+p.qualified+'/'+p.list.count+' · 可继承 '+p.list.inherited:'待识别',p.confirmed?'适配已确认':null,
+   p.componentStats?'已识别 '+(p.componentStats.reused+p.componentStats.newCount)+' 件':
+    p.list?(Number.isInteger(p.list.count)?'组件 '+p.qualified+'/'+p.list.count+' · 可继承 '+(p.list.inherited??0):'已有组件清单'):'待识别',p.confirmed?'适配已确认':null,
    p.style&&label(p.style),p.history.length?p.history.length+' 条任务':null,p.issue].filter(Boolean).join(' · ');
  }
  function row(p){
@@ -835,7 +842,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }else{
    const link=node('a','查看结果');link.href='/?'+new URLSearchParams({projectId:task.projectId,pageId:p.pageId,view:'versions',...(p.candidate?.id||p.resultVersionId?{nodeId:p.candidate?.id??p.resultVersionId}:{})});
    link.target='_blank';link.rel='noopener';line.append(link);
-   state.textContent=[labels[p.displayState]??stateLabel(p.state),creativeStages[p.phase],(continuous()?p.used+p.previousUsed:p.used)+'/'+p.limit+' 次',!continuous()&&p.previousUsed&&'历史已用 '+p.previousUsed+' 次',p.queuedRepair?'首轮后返修':p.repair&&'历史返修 · '+p.repair.category,p.exhausted&&'额度已用完',p.adopted&&'已采用整图'].filter(Boolean).join(' · ');
+   state.textContent=[progressLabel(p.displayState??p.state),creativeStages[p.phase],(continuous()?p.used+p.previousUsed:p.used)+'/'+p.limit+' 次',!continuous()&&p.previousUsed&&'历史已用 '+p.previousUsed+' 次',p.queuedRepair?'首轮后返修':p.repair&&'历史返修 · '+p.repair.category,p.exhausted&&'额度已用完',p.adopted&&'已采用整图'].filter(Boolean).join(' · ');
    if(p.phase==='restyle'&&task.differences&&!task.cancelled&&!p.transfer&&!p.rework){
     const redo=node('button','重新制作');redo.onclick=()=>openQuick('redo',p.pageId,task.batchId);info.append(redo);
    }
@@ -848,6 +855,11 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }
   title.textContent=p.name;info.append(title,node('p',describe(p)));
   relation(info,p);
+  if(p.componentBase)info.append(node('p','增量识别 · '+p.componentBase.name+(p.componentBase.changed?' · 底图版次已更新，逐件比对':'')+(p.componentBase.delta?' · '+p.componentBase.delta:'')));
+  if(p.componentNotice)info.append(node('p',p.componentNotice));
+  if(p.componentStats)info.append(node('p','复用关联 '+p.componentStats.reused+' 件 · 独立观察 '+p.componentStats.newCount+' 件 · 待定位修正 '+p.componentStats.pending+' 项'));
+  if(p.reused?.length)info.append(node('p','已复用合格素材 '+p.reused.length+' 件'));
+  for(const fix of p.corrections??[])info.append(node('p','修正 · '+fix.target+' → '+fix.expected));
   if(p.adoptedBase)info.append(node('p',(p.adoptedBase.versionId===p.resultVersionId?'已采用底图':'已采用新版底图')+' · '+short(p.adoptedBase.versionId)+' · 后续页按此版继承'));
   if(p.baseIssue)info.append(node('p',p.baseIssue));
   if(p.recoverFrame)info.append(node('p','接续时可校正到 '+size(p.recoverFrame)+'，保留原件，不重复调用。'));
@@ -865,6 +877,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    const hint=p.transfer?'请打开关联返工批次，原页不重复制作。':p.unknown?'调用结果未知 · 核对原始回执后再继续。':
     p.displayState==='waiting_confirmation'?'等待底图确认 · 打开底图审核对照并确认。':
     p.dependencyCode==='relation'?'同族关系待修复 · 先核对依赖或重新制作。':
+    p.dependency&&p.phase==='observe'?'父清单核实后自动放行。':p.dependency&&p.phase==='produce'?'同步来源素材后继续。':
     p.dependency?'等待底图制作 · 检查底图及审核结果。':
     p.state==='running'&&p.used&&!p.returned?'等待原始回执 · 从原对话接续，勿重复调用。':
     p.followUp?.noImprovement&&!p.review?'同一问题仍存在，已停止本页自动返修。请对照历史候选。':
@@ -919,6 +932,10 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('attempts-label').hidden=stage()!=='restyle';batch('components-label').hidden=stage()==='restyle';
   batch('totals').textContent='全部 '+plan.pages.length+'　预计处理 '+rows.length+'　跳过 '+(plan.pages.length-rows.length);
   batch('estimate').textContent=rows.length+' 个界面 · 新增生图上限 '+(rows.length?budget:0)+' 次'+(stage()==='restyle'?' · 每页最多 '+limit()+' 次，含首轮和返修。确认范围不消耗额度。':'');
+  if(stage()==='produce'){
+   const total=fn=>rows.reduce((n,p)=>n+(fn(p.list)??0),0);
+   batch('estimate').textContent+=' · 待复用 '+total(l=>l?.reuseSources?.length)+' 件 · 预计需制作 '+total(l=>l?.newCount)+' 件（准备时再核对相同素材）';
+  }
   batch('warnings').textContent=[...reasons].map(([why,n])=>why+' '+n).join(' · ')+(rows.some(p=>creativeSkip(p,stage()))?'　请确认重做范围。':'');
   if(missing.length)batch('warnings').textContent+='　'+missing.length+' 页缺少底图，请核对依赖。';
   if(unclassified.length)batch('warnings').textContent+='　'+unclassified.length+' 页需核对同族分类。';
@@ -967,7 +984,13 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   showSupplements(batch('saved-requirements'),task.supplements,task.items);
   batch('current').textContent=(task.paused?'已暂停 · ':task.retryOnly?'仅重试失败 · ':'')+creativeStages[task.stage]+' · '+short(task.batchId);
   const running=task.items.filter(p=>p.state==='running'&&!p.rework&&!p.reclaim&&!p.waitingReview).map(p=>p.name+' · '+creativeStages[p.phase]);
-  batch('stats').textContent='已消耗 '+task.used+' 次 · 剩余预算 '+task.remaining+' 次 · 已有候选 '+task.items.filter(p=>p.candidate||p.repair?.candidateId).length+' 页'+(task.budgetNotice?' · '+task.budgetNotice:'')+(running.length?'　'+stateLabel('running')+' '+running.join('、'):'');
+  batch('stats').textContent='已消耗 '+task.used+' 次 · 剩余预算 '+task.remaining+' 次'+(['restyle','full'].includes(task.stage)?' · 已有候选 '+task.items.filter(p=>p.candidate||p.repair?.candidateId).length+' 页':'')+(task.budgetNotice?' · '+task.budgetNotice:'')+(running.length?'　'+stateLabel('running')+' '+running.join('、'):'');
+  const summary=batch('component-summary');
+  summary.hidden=!['observe','produce','restore'].includes(task.stage);
+  const componentTotal=fn=>task.items.reduce((n,p)=>n+(fn(p)??0),0);
+  summary.textContent=task.stage==='observe'?'同族增量 '+componentTotal(p=>p.componentBase?1:0)+' 页 · 复用关联 '+componentTotal(p=>p.componentStats?.reused)+
+   ' 件 · 独立观察 '+componentTotal(p=>p.componentStats?.newCount)+' 件 · 修正 '+componentTotal(p=>p.corrections?.length)+' 项（待定位 '+componentTotal(p=>p.componentStats?.pending??p.corrections?.length)+' 项）':
+   '复用关联 '+componentTotal(p=>p.list?.reuseCount)+' 件 · 本批已复用 '+componentTotal(p=>p.reused?.length)+' 件 · 待验修正 '+componentTotal(p=>p.corrections?.length)+' 项';
   if(task.stage==='restyle')batch('stats').append(node('strong','　'+approvalLabel(task)));
   const candidates=reviewable(),pending=candidates.filter(p=>!p.review),repairs=candidates.filter(p=>p.review?.decision==='repair'||!p.review&&p.assessment?.decision==='repair'&&!['layers','component','check'].includes(p.followUp?.route));
   batch('central').hidden=!restyling()||!candidates.length;
@@ -989,7 +1012,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('review-summary').textContent='待人工审核 '+pending.length+' 页 · 待返修 '+repairs.length+' 页 · 待修正 '+outstanding+' 项。'+(count('waiting')||running.length?'先完成首轮，保留历史版本。':'');
   const counts=new Map();
   for(const p of task.items)counts.set(p.displayState,(counts.get(p.displayState)??0)+1);
-  batch('totals').textContent='共 '+task.total+' 页　'+[...counts].map(([k,n])=>(labels[k]??stateLabel(k))+' '+n).join('　')+'　跳过 '+task.skipped;
+  batch('totals').textContent='共 '+task.total+' 页　'+[...counts].map(([k,n])=>progressLabel(k)+' '+n).join('　')+'　跳过 '+task.skipped;
   edits=structuredClone(task.links??{});independent=structuredClone(task.independent??{});
   batch('suggest-status').textContent='';
   executionPanel(task);showDifferences(task);

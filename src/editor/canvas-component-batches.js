@@ -126,7 +126,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
   }
   return result;
  }
- async function publish(input){
+ async function publish(input,bindPlan){
   const {projectId,batchId,pageId}=input.target;
   return exclusive(projectId,batchId,async()=>{
    const record=await required(projectId,batchId);
@@ -143,7 +143,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
     }
     const series=group.length>1||input.seriesObservations!==undefined?
      {item,review:(result,scope)=>reviewSeries(service,item,prior,input.seriesObservations,result,scope)}:null;
-    const result=await observations.publish(input,series);
+    const result=await observations.publish(input,series,bindPlan);
     const {list}=await observations.inspect({projectId,pageId,sourceVersionId:item.source.id});
     if(list?.id!==result.revisionId||list.chatRequestId!==item.analysisTarget.requestId)
      throw invalid('当前清单已变化，请重新核对本次回执。',409);

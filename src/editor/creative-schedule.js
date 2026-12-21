@@ -120,6 +120,11 @@ export function blocked(r,id){
 }
 function dependencyStatus(r,id){
  const block=(reason,code='base')=>({reason,code});
+ const item=r.scope.items.find(i=>i.pageId===id);
+ if(r.progress[id].phase==='observe'&&item?.componentBase?.inBatch&&!r.progress[item.componentBase.pageId]?.list)
+  return block('等待父页识别 · '+item.componentBase.name);
+ if(r.progress[id].phase==='produce'&&item?.waitFor?.some(key=>r.progress[key]?.state!=='completed'))
+  return block('等待共用组件来源页完成制作。');
  if(r.progress[id].retained)return block(r.progress[id].retained,'protected');
  if(r.cancelled)return block('已取消返工');
  if(r.transfers?.[id])return block(r.transfers[id].accepted?'返工已验收，原任务跳过':'已转入返工批次');
@@ -187,7 +192,7 @@ export function annotate(record,item){
  const s=record.progress[item.pageId],gate=dependencyStatus(record,item.pageId),dependency=gate?.reason;
  const transfer=record.transfers?.[item.pageId];
  const displayState=record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown?'unknown':s.review?.stageAccepted?'approved':deferred(record,item.pageId)?followUp(record,item.pageId).route:s.review?.foregroundOnly&&s.review.decision==='pass'?'approved':gate?.code==='confirmation'?'waiting_confirmation':
-  dependency?'waiting_base':awaitingFirst(record,item.pageId)&&!s.review?'review':s.review?.decision==='hold'?'hold':s.needsReview?'review':
+  dependency&&s.phase==='observe'?'waiting_list':dependency&&s.phase==='produce'?'waiting_asset':dependency?'waiting_base':awaitingFirst(record,item.pageId)&&!s.review?'review':s.review?.decision==='hold'?'hold':s.needsReview?'review':
   s.review?.decision==='pass'?'approved':s.review?.decision==='repair'||s.defect?'repair':s.state==='failed'&&s.phase==='restyle'&&s.used?'repair':
   s.waitingReview?'review':s.returned&&s.phase==='restyle'&&!s.resultVersionId?'candidate':s.reclaim?'waiting':s.state==='running'&&!s.used?'claimed':s.state==='completed'?'passed':s.state;
  return {...item,...s,...(continuous(record)?{popup:popupPage(record,item.pageId),limit:pageLimit(record,item.pageId),usableReference:!!s.temporaryBase}:{}),adoptedBase:s.adoptedBase,baseIssue:s.baseIssue,recoverFrame:s.recoverFrame,transfer,displayState,dependency,dependencyCode:gate?.code,relatedIds:relatedPages(record,item.pageId),suggestedBase:record.legacyHints?.[item.pageId],link:linkOf(record,item.pageId),

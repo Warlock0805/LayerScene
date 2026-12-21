@@ -28,6 +28,26 @@ export async function correctionsFor(service,project,pageId,sourceId){
 export function restoreValues(items,texts,selected){
  const applied=[];
  for(const item of items){
+  const link=item.binding;
+  if(link){
+   if(link.status!=='bound')continue;
+   const member=selected.find(m=>m.row.id===link.componentId);
+   if(link.textIndex!==undefined){
+    const text=texts[link.textIndex];
+    if(!text||text.content!==link.content||!item.expected||item.expected.length>250||/[\r\n]/.test(item.expected))continue;
+    text.content=item.expected;
+   }else if(!member?.qualified||member.question)continue;
+   else if(item.kind==='progress'){
+    if(!member.fill||!member.progress||member.repeatBoxes?.length||member.instanceDetails?.length||
+     !Number.isFinite(item.progress)||item.progress<0||item.progress>1)continue;
+    member.progress={...member.progress,value:item.progress};
+   }else if(item.kind==='layer'){
+    const behind=selected.find(m=>m.row.id===link.behindId);
+    if(!behind?.qualified||!(member.z>behind.z))continue;
+   }else if(item.route!=='component')continue;
+   applied.push(item.id);
+   continue;
+  }
   if(item.basis==='inferred'||item.route!=='layers')continue;
   const {target,expected,actual}=item;
   if(item.kind==='progress'&&Number.isFinite(item.progress)){

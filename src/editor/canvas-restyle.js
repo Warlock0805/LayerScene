@@ -61,7 +61,7 @@ async function readRegisteredRestyle(service,id){
  catch(error){if(error.code==='ENOENT')return null;throw error;}
 }
 
-export async function pendingCanvasRestyle(service,project,pageId,versionIds,{allowReviewed=false}={}){
+export async function pendingCanvasRestyle(service,project,pageId,versionIds,{allowReviewed=false,transferred}={}){
  const files=await readdir(requestDirectory(service)).catch(error=>{
   if(error.code!=='ENOENT')throw error;
   return [];
@@ -85,6 +85,8 @@ export async function pendingCanvasRestyle(service,project,pageId,versionIds,{al
   if(job.calls.some(call=>call?.item_id===request.stem&&call.version===request.requirementVersion&&call.status==='submitted'))return request;
   if(item.requirement_version!==request.requirementVersion||['rejected','blocked'].includes(item.status))continue;
   const summary=project.visualDrafts?.canvasRestyleRequests?.find(item=>item.id===request.requestId);
+  if(transferred?.has(request.requestId)&&item.status==='prompt_ready'&&summary?.status==='prompt_ready'&&
+     summary.calls?.length===0&&!job.calls.some(call=>call.item_id===request.stem))continue;
   if(allowReviewed&&item.status==='needs_repair'&&summary?.status==='needs_repair'&&
      !pageBudget(job,item,request.requirementVersion,request.budget).remaining&&
      project.visualDrafts.candidates?.some(c=>c.pageId===pageId&&c.skill?.requestId===request.requestId&&c.skillStatus==='needs_repair'))continue;

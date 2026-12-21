@@ -1808,6 +1808,100 @@ test('集中审核可直接采用确切整图，单独通过不切图，重复�
  assert.equal(ready.source.id,candidate.id);
 });
 
+test('已采用同族先识别根页，增量回执继承定位并跨批复用已审核素材',async t=>{
+ const f=await family(t,2,true),[a,b]=f.pageIds;
+ const pack=await f.freeze({[b]:{baseId:a,kind:'same_family_variant',delta:'改变签到状态'}},200,true);
+ const act=f.action(pack);
+ for(const pageId of [a,b]){
+  const {ticket}=await act('take',{pageId});
+  const run=(action,extra)=>act(action,{ticket,pageId,...extra});
+  const ready=await run('prepare',{confirmed:true,theme,delta:'状态切换',preserve:'保留奖励区',regions:[[2,2,32,23]]});
+  const {dispatch,reviewForm:form}=await run('begin',{confirmed:true,planPath:ready.planPath});
+  const file=join(f.root,pageId+'.png');await writeFile(file,solidPng(960,720,84));
+  await run('receipt',{callId:dispatch.callId,resultPath:file});
+  await run('assess',{decision:'pass',checks:form.checks,note:'合成',risk:'合成',anchor:'色板',themeReview:'合成',continuity:'合成底色延续',
+    evidence:Object.fromEntries(Object.keys(form.evidence).map(k=>[k,'合成测试'])),components:[{id:'C01',name:'测试',role:'button'}]});
+ }
+ for(const row of (await f.ok(f.path+'/task?batchId='+pack.batchId)).items){
+  await act('review',{pageId:row.pageId,candidateId:row.candidate.id,candidateSha256:row.candidate.sha256,
+   decision:'pass',verified:true,note:'合成核验',adopt:true,expectedWholeId:row.currentWholeId,replaceWholeId:row.currentWholeId});
+ }
+ const freeze=async(stage,pageIds,extra={})=>f.ok(f.path+'/freeze',{stage,pageIds,operationId:randomUUID(),scopeDigest:(await f.ok(f.path+'/scope')).scopeDigest,...extra});
+ const task=await freeze('observe',[b,a],{observeFrom:{batchId:pack.batchId,hash:pack.hash}});
+ const work=f.action(task);
+ assert.equal((await work('status')).next.pageId,a);
+ await work('take',{pageId:b},409);
+ const {adoptionFixtureList,qualifyRestorationComponent}=await import('../../test-support/image-version-restoration-fixture.js');
+ const prepare=async pageId=>{
+  const {ticket}=await work('take',{pageId});
+  const m=await work('prepare',{pageId,ticket});
+  const listPath=m.filePath.replace(/\.[^.]+$/,'(组件列表).md');
+  await writeFile(listPath,adoptionFixtureList);
+  return {m,publish:(values,status)=>work('publish',{pageId,ticket,observation:{listPath,listSha256:f.service.current(f.projectId).canvasComponentLists[0].listSha256,...values}},status)};
+ };
+ const parent=await prepare(a);
+ await parent.publish({observations:[{componentId:'C01',referenceBBox:[4,3,34,25],z:0,includes:'连续边框',excludes:'数字',
+   evidence:'核对合成色块的位置',status:'observed',observationMethod:'actual-image-review'}]});
+ const {m,publish}=await prepare(b);
+ assert.equal(m.incremental.base.pageId,a);
+ const shared={pageId:a,sourceId:'C01',componentId:'C01',action:'layout',referenceBBox:[40,3,70,25],z:1,evidence:'同形同色同状态，边框位置右移'};
+ const receipt={observations:[],planDigest:m.incremental.digest,decisions:[shared]};
+ await publish({...receipt,decisions:[]},409);
+ await publish({...receipt,planDigest:'stale'},409);
+ await publish(receipt);
+ const [root,child]=[a,b].map(pageId=>f.service.current(f.projectId).canvasComponentLists.filter(i=>i.pageId===pageId).at(-1));
+ assert.deepEqual(child.observations[0].referenceBBox,shared.referenceBBox);
+ assert.equal(child.componentPlan.links[0].revisionId,root.id);
+ await f.ok('/api/canvas/component-observation/confirm',{projectId:f.projectId,pageId:b,sourceVersionId:m.source.id,
+  sourceSha256:m.source.sha256,componentRevision:child.id,listSha256:child.listSha256,observationVersion:0,
+  componentIds:['C01'],intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure'},409);
+ const production=await freeze('produce',[b]),run=f.action(production);
+ assert.match(production.prompt,/只对剩余组件/);
+ assert.equal(production.budget,0,'仅继承的页面不占新预算');
+ const {ticket}=await run('take',{pageId:b});
+ await run('prepare',{pageId:b,ticket,confirmed:true},409);
+ assert.equal((await run('status')).remaining,production.budget);
+ await qualifyRestorationComponent({ok:f.ok,...f.target,directory:f.root,sourceVersionId:parent.m.source.id,componentRevision:root.id});
+ const result=await run('prepare',{pageId:b,ticket,confirmed:true});
+ assert.equal(result.pages[0].state,'completed');
+ assert.equal(result.remaining,production.budget);
+ assert.equal(f.service.current(f.projectId).canvasComponentLists.find(i=>i.id===child.id).sharedAssets[0].revisionId,root.id);
+ const layered=await freeze('restore',[b]),restore=f.action(layered);
+ const next=await restore('take',{pageId:b});
+ const done=await restore('prepare',{pageId:b,ticket:next.ticket});
+ assert.equal(done.pages[0].state,'completed');
+ assert.equal(done.remaining,0);
+});
+
+test('七项复审清单绑定文字、前后层、头像和三条独立进度，只修正有定位依据的实例',async()=>{
+ const {incrementalReceipt}=await import('../../src/editor/creative-component-plan.js');
+ const {restoreValues}=await import('../../src/editor/creative-corrections.js');
+ const corrections=[
+  {kind:'config',actual:'笔画偏差',expected:'孙邕碎片'},
+  {kind:'layer',expected:'前景在后方道具之上'},
+  {kind:'progress',progress:0,expected:'0%'},
+  {kind:'number',actual:'277483',expected:'377483'},
+  {kind:'avatar',expected:'紫金法师'},
+  {kind:'progress',progress:9367/9666,expected:'9367/9666'},
+  {kind:'progress',progress:247/12258,expected:'247/12258'}
+ ].map((x,i)=>({...x,route:i===4?'component':'layers',basis:'inferred',id:String(i)}));
+ const texts=[{content:'孙邕碎片'},{content:'277483',size:20},{content:'277483'}];
+ const observations=['前景','后方','头像','空','红','蓝'].map((componentId,i)=>({componentId,z:7-i,...(i>=3?{fill:true,progress:{value:.17}}:{})}));
+ const result={ordinaryTexts:texts,observations};
+ const targets=[{textIndex:0},{componentId:'前景',behindId:'后方'},{componentId:'空'},{textIndex:1},{componentId:'头像'},{componentId:'红'},{componentId:'蓝'}];
+ const reviews=corrections.map(({id,expected},i)=>({id,expected,status:'bound',evidence:'合成观察',...targets[i]}));
+ const bind=correctionReview=>incrementalReceipt({corrections,catalog:[],output:{digest:'sha'}},{planDigest:'sha',correctionReview},msg=>{throw Error(msg);}).bind(result);
+ assert.throws(()=>bind(reviews.slice(1)));
+ assert.throws(()=>bind(reviews.map((v,i)=>i===6?{...v,componentId:'红'}:v)));
+ const plan=bind(reviews);
+ const selected=observations.map(o=>({...o,row:{id:o.componentId},qualified:true}));
+ const bound=corrections.map((x,i)=>({...x,binding:plan.fixes[i]}));
+ assert.deepEqual(restoreValues(bound,texts,selected),['0','1','2','3','4','5','6']);
+ assert.deepEqual(texts,[{content:'孙邕碎片'},{content:'377483',size:20},{content:'277483'}]);
+ assert.deepEqual(selected.slice(3).map(x=>x.progress.value),[0,9367/9666,247/12258]);
+ assert.deepEqual(restoreValues([{...bound[2],binding:{status:'pending'}}],texts,selected),[]);
+});
+
 async function family(t,n=2,externalStyle=false){
  const f=await fixture(t,externalStyle);await f.bind(f.style);
  const pageIds=[f.pageId];

@@ -217,11 +217,12 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    return matches?{...old,...item}:item;
   }):sourceTexts);
   const corrections=inspected.prepared.corrections??[];
-  const applied=saved||template?[]:restoreValues(corrections,texts,selected);
+  let applied=[];
   let orderChanges=[];
   if(!saved&&!template){
    missing.push(...stackingIssues(selected,texts));
    orderChanges=suggestOrder(selected,texts,source);
+   applied=restoreValues(corrections,texts,selected);
   }
   if(template){
    const unplaced=selected.filter(s=>!s.inherited?.layerId);
@@ -605,14 +606,17 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   });
  }
 
- // 同批只继承已通过审核且定义、边界、原始像素一致的图件。保留目标页自己的摆放与文字。
+ // 显式继承锁定原修订和审核素材。无关联时仅按相同定义、边界和像素匹配。
  async function share(target,donors,batchId){
   const {projectId,pageId,componentRevision}=target;
   const inspected=await inspect(target),plan=await proposal(inspected);
   const {list,project}=plan;
   const available=new Set(plan.selected.map(item=>item.row.id)),links=[];
   const keys=list.rows.filter(r=>!available.has(r.id));
-  if(!keys.length||!donors.length)return [];
+  if(!keys.length)return [];
+  const required=new Map((list.componentPlan?.links??[]).filter(l=>!available.has(l.componentId)).map(l=>[l.componentId,l]));
+  const protectedIds=new Set([...(list.componentPlan?.changes??[]),...(list.componentPlan?.fixes??[]).map(f=>f.componentId)]);
+  const candidates=keys.filter(r=>!required.has(r.id)&&!protectedIds.has(r.id));
   async function fingerprints(input,rows){
    const {list,source}=input.prepared;
    const {bytes,mime}=await observations.image(input.target);
@@ -631,17 +635,21 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    }
    return matches;
   }
-  const needed=await fingerprints(inspected,keys);
+  const needed=candidates.length&&donors.length?await fingerprints(inspected,candidates):new Map();
   for(const donor of donors){
-   if(!needed.size)break;
+   if(!needed.size&&!required.size)break;
+   const bound=[...required.values()].filter(l=>l.pageId===donor.pageId&&l.revisionId===donor.componentRevision&&
+    l.sourceVersionId===donor.sourceVersionId&&l.sha256===donor.sha256&&l.observationVersion===donor.observationVersion);
+   if(!needed.size&&!bound.length)continue;
    const prior=await inspect(donor,{history:true}),original=prior.prepared.list;
-   if(prior.prepared.listFileStatus!=='verified'||original.listSha256!==donor.sha256||
+   if(prior.prepared.listFileStatus!=='verified'||prior.prepared.listStatus!=='current'||original.listSha256!==donor.sha256||
     (original.observationVersion??0)!==donor.observationVersion)continue;
    const {selected}=await proposal(prior);
    if(!selected.length&&!donor.reserved)continue;
-   const images=await fingerprints(prior,original.rows);
-   for(const [hash,id] of images){
-    const componentId=needed.get(hash);
+   const images=needed.size?await fingerprints(prior,original.rows):new Map();
+   const pairs=bound.map(l=>[list.componentPlan.digest,l.sourceId,l.componentId]);
+   for(const [hash,id] of images)pairs.push([hash,id,needed.get(hash)]);
+   for(const [hash,id,componentId] of pairs){
     if(!componentId)continue;
     const member=selected.find(m=>m.row.id===id&&m.qualified);
     if(!member){
@@ -654,9 +662,10 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     await storeLayeredAsset(service,projectId,bytes,artifactId,componentId,sha256);
     links.push({batchId,pageId:donor.pageId,revisionId:donor.componentRevision,sourceComponentId:id,componentId,hash,
      targetRevision:componentRevision,observationVersion:list.observationVersion??0,kind:'qualified',requestId,artifactId,sha256});
-    needed.delete(hash);
+    needed.delete(hash);required.delete(componentId);
    }
   }
+  if(required.size)throw error('共用组件 '+[...required.keys()].join('、')+' 等待来源页的原修订通过审核，请先同步来源素材。');
   if(links.length){
    const canvasComponentLists=project.canvasComponentLists.map(entry=>entry.id!==componentRevision||entry.pageId!==pageId?entry:
     {...entry,sharedAssets:[...(entry.sharedAssets??[]),...links]});

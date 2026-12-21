@@ -3064,7 +3064,7 @@ test('观察面板对照手修和新图，默认保留手修，可直接另存�
  assert.equal((await f.ok(fork.preview.layoutUrl)).assets[0].sha256,sha(incoming));
 });
 
-test('工程稿同款重复位置只保护手修的那一层，换位后仍按实例匹配，迟到图可显式替换',async t=>{
+test('工程稿同款重复位置只保护手修的那一层，按实例匹配，迟到图可显式替换',async t=>{
  const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1,placementId:'one'},{z:3,placementId:'two'}]});
  const {projectId,pageId}=f;
  const target={projectId,pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId,sourceSha256:sha(f.sourceBytes),listSha256:sha(list)};
@@ -3107,4 +3107,34 @@ test('新图版制作同用途组件，未指定来源布局也优先引用已�
  assert.equal(saved.layout.layers[0].versionId,id);
  assert.equal(saved.assets[0].png,fixed.toString('base64'));
  assert.equal((await f.ok(edited.preview.layoutUrl)).assets[0].versionId,id);
+});
+
+test('继承手修版后保存图层位置，新到的审核图不能越过保护，替换选择仅改变新稿',async t=>{
+ const {f,id,edited,fixed}=await repairedRestoration(t,false);
+ const {projectId,pageId}=f;
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId,name:'活动第二天.png',role:'structure',
+  canvasAction:'replace',png:f.sourceBytes.toString('base64')});
+ const target={projectId,pageId,sourceVersionId:referenceId};
+ const data={...target,fromId:f.source.id,fromRevision:f.revisionId,layoutId:edited.versionId};
+ const api='/api/canvas/component-inheritance/';
+ const {items:[item],digest}=await f.ok(api+'preview',data);
+ const {revisionId}=await f.ok(api+'apply',{...data,digest,decisions:[{uid:item.uid,action:'reuse'}]});
+ const {list,source}=await f.ok(observation+'/prepare',target);
+ const input={...target,componentRevision:revisionId,nodeId:referenceId,imageVersionId:referenceId};
+ const {restoration}=await planFor(f,input);
+ const {nodeId}=await f.ok(restorationApi+'generate-node',{...input,versionId:restoration.versionId,revision:(await f.ok(f.projectPath)).revision});
+ const node=(await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ const saved=await f.ok(node.preview.layoutUrl);
+ assert.equal(saved.assets[0].protected,true);
+ const {layers}=saved.layout;
+ await f.ok(node.preview.layoutUrl.replace(/\/layers$/,'/save'),{operationId:randomUUID(),layers:[{...layers[0],x:13},...layers.slice(1)]});
+ const incoming=solidPng(30,22,167);
+ await legacyReceipt(f,{...input,listSha256:list.listSha256,sourceSha256:source.sha256},{C01:incoming},true);
+ const plan=(await planFor(f,input)).restoration;
+ const keep=await f.ok(restorationApi+'preview',{...input,versionId:plan.versionId});
+ assert.equal(keep.layout.layers[0].versionId,id);
+ assert.equal(keep.assets[0].png,fixed.toString('base64'));
+ const replace=await f.ok(restorationApi+'preview',{...input,versionId:plan.resolutions.replace,manualDecision:'replace'});
+ assert.equal(replace.layout.layers[0].x,13);
+ assert.equal(replace.assets[0].png,incoming.toString('base64'));
 });

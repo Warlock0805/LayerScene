@@ -530,7 +530,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
      if(staged?.artRevision?.candidateId===input.operationId)metadata.artRevision.importedAt=staged.artRevision.importedAt;
      if(metadata.preferredVersion){
       if(project.versions.some(v=>v.id===upload.id))throw error('手修标准与已有工程版本冲突，请重新导入。');
-      await storeVerifiedProjectFile(service,join(service.directory(project.id),'assets'),upload.id+'.png',result.bytes);
+      await storeVerifiedProjectFile(service,join(await realpath(service.directory(project.id)),'assets'),upload.id+'.png',result.bytes);
       const {versionId,...asset}=saved;
       standards.push({name:layer.name,version:{id:versionId,...asset,...metadata,
        originalFile:'assets/'+versionId+'.png',createdAt:metadata.artRevision.importedAt}});

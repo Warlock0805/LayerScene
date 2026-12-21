@@ -81,7 +81,7 @@ export async function saveRevision(service,project,input,plan,version,result,rev
   return {pageId:row.pageId,instanceId:row.instanceId,before:structuredClone(before),after:bindRevision(before,row,frame)};
  });
  const versions=[];
- if(changes.length){
+ if(changes.length||version.preferredVersion){
   if(project.versions.some(item=>item.id===version.id))throw service.editError('工程中已有此版本，请重新核对。',409);
   await storeVerifiedProjectFile(service,join(await realpath(service.directory(project.id)),'assets'),version.id+'.png',result.bytes);
   versions.push(version);
@@ -92,7 +92,7 @@ export async function saveRevision(service,project,input,plan,version,result,rev
   if(rows.length)changes.push(await board.stage(rows,version,result,frame));
  }
  const entry={operationId:input.operationId,signature:signature(input),pageIds:[...new Set(selected.map(row=>row.pageId))],changes};
- return publish(service,project,entry,versions,revision);
+ return publish(service,project,entry,versions,revision,undefined,selected.find(row=>row.current).name);
 }
 
 export function restoreRevision(service,id,syncId,direction){
@@ -101,7 +101,7 @@ export function restoreRevision(service,id,syncId,direction){
  return publish(service,project,entry,[],project.revision,direction).then(saved=>({...saved,editorDirty:false}));
 }
 
-function publish(service,project,entry,versions,revision,direction){
+function publish(service,project,entry,versions,revision,direction,componentName){
  const {id}=project;
  const {operationId:syncId}=entry,applied=direction!=='undo';
  const changed=[...new Set(entry.changes.flatMap(item=>item.instanceIds??[item.instanceId]))];
@@ -118,6 +118,10 @@ function publish(service,project,entry,versions,revision,direction){
  };
  validate();
  function applyLayerReview(target){
+  for(const version of versions){
+   if(version.preferredVersion&&!target.components.some(c=>c.id===version.componentId))
+    target.components.push({id:version.componentId,name:componentName});
+  }
   target.versions.push(...versions);
   for(const {pageId,nodeId,instanceId,before,after} of entry.changes){
    const page=service.pageFor(target,pageId);

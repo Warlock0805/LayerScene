@@ -1153,7 +1153,7 @@ test('节点同步只变更勾选保存版，历史采用与原 PNG 保留，断
  assert.equal(sync.count,2);
  assert.ok(sync.rows.some(row=>row.reason==='历史定稿'&&row.nodeId===b.id));
  const selected=sync.rows.filter(row=>!row.reason);
- const submit={...input,sync:{token:sync.token,keys:selected.map(row=>row.key)}};
+ const submit={...input,preferred:true,sync:{token:sync.token,keys:selected.map(row=>row.key)}};
  const io=service.projectFileIO;
  service.projectFileIO={async writeFile(){throw new Error('中断');}};
  assert.ok((await call(path(a)+'/sync-revision',submit)).status>=400);
@@ -1161,6 +1161,8 @@ test('节点同步只变更勾选保存版，历史采用与原 PNG 保留，断
  await ok(base+'/open',{});
  assert.deepEqual((await ok(route)).nodes,prior.nodes);
  const saved=await ok(path(a)+'/sync-revision',submit);
+ assert.equal(saved.versions.find(v=>v.id===selected[0].to)?.preferredVersion?.projectId,saved.id);
+ assert.ok(saved.components.some(c=>c.id===layer.componentId));
  assert.equal((await ok(path(a)+'/sync-revision',submit)).revision,saved.revision);
  const next=await ok(route);
  assert.equal(next.adoptedLayered.versionId,b.versionId);

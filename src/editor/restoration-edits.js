@@ -54,13 +54,13 @@ function applyFields(next,before,edited,fields){
  }
 }
 
-function applyChanges(next,before,edited,useIncoming){
+function applyChanges(next,before,edited,retainVersion){
  applyFields(next,before,edited,layoutFields);
  if(next.type==='text'){
   applyFields(next,before,edited,['content','role']);
   applyFields(next.style,before.style,edited.style,new Set([...Object.keys(before.style),...Object.keys(edited.style)]));
   if(before.style.color!==edited.style.color&&!edited.style.gradient)delete next.style.gradient;
- }else if(!useIncoming&&(before.versionId!==edited.versionId||before.componentId!==edited.componentId)){
+ }else if(retainVersion){
   next.versionId=edited.versionId;
   next.componentId=edited.componentId;
  }
@@ -93,13 +93,15 @@ export async function preserveRestorationEdits(result,baseline,saved,readAsset,e
  const reordered=!same(original.filter(layer=>current.has(layer.id)).map(layer=>layer.id),
   edited.filter(layer=>prior.has(layer.id)).map(layer=>layer.id));
  const matches=matchLayers(original,layout.instances,current,reordered,error);
+ const previous=new Map(saved.assets.map(asset=>[asset.versionId,asset]));
  const byId=new Map(),removed=new Set();
  for(const before of original){
   const next=matches.get(before.id);
   if(!next)continue;
   const change=current.get(before.id);
   if(!change){removed.add(next);continue;}
-  applyChanges(next,before,change,useIncoming?.has(before.id));
+  const manuallyBound=previous.get(change.versionId)?.protected||before.versionId!==change.versionId||before.componentId!==change.componentId;
+  applyChanges(next,before,change,manuallyBound&&!useIncoming?.has(before.id));
   byId.set(before.id,next);
  }
  const added=edited.filter(layer=>!prior.has(layer.id));
@@ -112,7 +114,6 @@ export async function preserveRestorationEdits(result,baseline,saved,readAsset,e
  if(layout.instances.length>2000||layout.groups?.length>1000)throw error('保留手动调整后超出 2000 层或 1000 个分组，请精简后再还原。');
  validateLayerOrganization(layout,function(message){return error(message);});
  const assets=new Map(result.assets.map(asset=>[asset.versionId,asset]));
- const previous=new Map(saved.assets.map(asset=>[asset.versionId,asset]));
  const used=new Map();
  for(const layer of layout.instances){
   if(layer.type!=='image')continue;

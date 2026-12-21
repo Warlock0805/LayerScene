@@ -1,3 +1,4 @@
+import {initFeedback} from './feedback.js';
 import {initProjectCreative} from './project-creative.js';
 import {imageEditTaskUrl,registerImageVersionEdits,selectImageVersionRegions} from './image-version-edits.js';
 import {initImageVersionCanvas} from './image-version-canvas.js';
@@ -72,6 +73,7 @@ const restorationTarget=project=>canvasIdPattern.test(restorationBatch)&&canvasI
  workspaceAddress.searchParams.get('restorationBatch')===restorationBatch&&workspaceAddress.searchParams.get('restorationItem')===restorationItem&&
  project?.restorationOrigin?.batchId===restorationBatch&&project?.restorationOrigin?.itemId===restorationItem;
 let project=null, selectedId=null, activePageId=null, dirty=false, pending=false, dragging=false, deferredProject=null, inlineEditor=null;
+const feedback=initFeedback({api:editorRequest,getProjectId:()=>project?.id});
 let candidatePreview=null,conversations=null,pendingDraftWorkbench=null,batchReadinessWorkbench=null;
 let canvasVersionView=null,canvasEditing=false,showImageVersions=false,returnToImageVersions=false,saveError=null;
 let saveSequence=0;
@@ -473,9 +475,11 @@ function notice(message,kind=''){
  const status=$('#notice');
  clearTimeout(noticeTimer);
  status.hidden=false;status.textContent=message;status.className=kind;
+ if(kind==='error')feedback.errorEntry(status);
  if(kind==='success')noticeTimer=setTimeout(()=>{status.hidden=true;},3200);
 }
-async function rawApi(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,errorCode:data.errorCode,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges,batchExportPages:data.batchExportPages});return data;}
+async function rawApi(path,body){return feedback.request(path,body);}
+async function editorRequest(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,errorCode:data.errorCode,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges,batchExportPages:data.batchExportPages});return data;}
 const assemblyViewport=$('#viewport'),assemblyCanvas=$('#canvas-observation-assembly-canvas');
 const assemblyArea=$('#canvas-observation-assembly'),viewportHome=assemblyViewport.parentElement;
 let assemblyPreviousScroll;
@@ -3040,6 +3044,7 @@ function returnFromContext(){
 $('#style-back').onclick=returnFromContext;
 styleManagement.oncancel=event=>{event.preventDefault();returnFromContext();};
 document.addEventListener('keydown',event=>{
+  if($('#feedback-dialog').open)return;
   if($('#layer-layout-dialog').open||projectAdaptation.open||canvasVersionModal.open||projectListReturn.open||projectLayerClosePrompt.open||$('#project-style-sample').open)return;
   if(imageVersionCompare.escape(event))return;
   if(!$('#global-style-library').hidden){if(event.key==='Escape'){event.preventDefault();globalStyleLibrary.close();}return;}

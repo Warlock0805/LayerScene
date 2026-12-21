@@ -45,6 +45,7 @@
     <button id="runtime-settings-button" type="button">随附工作流与图片依赖</button>
     <button id="subscription-settings-button" type="button">ChatGPT 订阅</button>
     <button id="client-settings-button" type="button">Codex 连接设置</button>
+    <button id="feedback-button" type="button" aria-haspopup="dialog">问题反馈</button>
     <button id="global-style-button" type="button" aria-controls="global-style-library">风格库</button>
    </section>
    <section aria-labelledby="menu-legacy">
@@ -60,6 +61,41 @@
   </div></details>
  </nav>
 </header>
+<dialog id="feedback-dialog" class="card modal-card" aria-labelledby="feedback-title">
+ <h2 id="feedback-title">问题反馈</h2>
+ <form id="feedback-form" autocomplete="off" spellcheck="false">
+  <p>反馈包仅保存到本机，由你自行分享。填写时请隐去账号、密钥和内部资料。</p>
+  <div class="property-grid">
+   <label>问题类型<select id="feedback-category"><option>工程</option><option>图版</option><option>组件</option><option>导出</option><option>插件</option><option>其他</option></select></label>
+   <label>复现频率<select id="feedback-frequency"><option>未知</option><option>每次</option><option>偶尔</option><option>仅一次</option></select></label>
+  </div>
+  <label>问题描述<input id="feedback-problem" required maxlength="300"></label>
+  <label>复现步骤<textarea id="feedback-steps" rows="3" maxlength="4000"></textarea></label>
+  <div class="property-grid">
+   <label>期望结果<textarea id="feedback-expected" maxlength="2000"></textarea></label>
+   <label>实际结果<textarea id="feedback-actual" maxlength="2000"></textarea></label>
+  </div>
+  <label>可选截图 · 请先遮挡敏感内容（PNG / JPEG，最多 12 MB）<input type="file" accept="image/png,image/jpeg" id="feedback-image"></label>
+  <img id="feedback-thumbnail" hidden alt="已选截图">
+  <button type="button" id="feedback-remove" hidden>移除截图</button>
+  <button id="feedback-preview" type="submit" class="primary">预览反馈包</button>
+ </form>
+ <section id="feedback-review" hidden>
+  <p>请检查文字和附件。清单始终记录产品版本、反馈编号、时间、文件大小、摘要和遗漏原因。</p>
+  <img id="feedback-review-image" hidden alt="将附在反馈包中的截图">
+  <h3>问题描述.md</h3><pre id="feedback-description"></pre>
+  <label><input id="feedback-use-environment" type="checkbox">环境与版本 · environment.json</label><pre id="feedback-environment"></pre>
+  <label><input id="feedback-use-operations" type="checkbox">最近 30 分钟的匿名操作 · operations.json</label><pre id="feedback-operations"></pre>
+  <label><input id="feedback-use-errors" type="checkbox">错误码与摘要 · errors.log</label><pre id="feedback-errors"></pre>
+  <div class="modal-actions"><button id="feedback-edit">返回修改</button><button id="feedback-export" class="primary">导出到本机</button></div>
+ </section>
+ <section id="feedback-result" hidden>
+  <p>已导出到本机</p><pre id="feedback-path"></pre>
+  <div class="modal-actions"><button id="feedback-open">打开所在文件夹</button><button id="feedback-copy">复制路径</button></div>
+ </section>
+ <p id="feedback-status" role="status"></p>
+ <button id="feedback-cancel">取消</button>
+</dialog>
 <dialog id="project-list-return" class="card modal-card" aria-labelledby="project-list-return-title" aria-describedby="project-list-return-message">
  <h2 id="project-list-return-title">返回工程列表？</h2>
  <p id="project-list-return-message"></p>

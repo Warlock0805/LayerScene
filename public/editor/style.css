@@ -888,3 +888,14 @@ body:has(#project-more[open]) #canvas-current-action:not([data-menu-action=""]){
 #color-feedback {flex:1 1 230px;font-size:13px;color:#c9dafa}
 #color-save {background:#4459aa}
 @media (max-width:580px){.color-views {grid-template-columns:1fr}}
+#feedback-error{padding:4px 8px;margin-inline-start:10px;font-size:12px}
+#feedback-dialog{width:min(620px,96vw);color:#e5eaf5;padding:20px}
+#feedback-dialog::backdrop{background:#060a13cc}
+#feedback-dialog select,#feedback-dialog textarea{display:block;width:100%;font:inherit;font-size:14px;color:#edf1ff;background:#141a29;border:1px solid #414c67;border-radius:6px;padding:9px;margin:7px 0 15px;resize:vertical}
+#feedback-dialog pre{background:#141a29;border-radius:6px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
+#feedback-dialog input[type=checkbox]{width:auto;margin:0 6px 0 0}
+#feedback-dialog label,#feedback-dialog h3{font-size:14px}
+#feedback-dialog .modal-actions{flex-wrap:wrap}
+#feedback-status{color:#ffc785}
+#feedback-dialog img{display:block;max-width:100%;height:auto;margin-bottom:12px}
+#feedback-dialog img[hidden]{display:none}

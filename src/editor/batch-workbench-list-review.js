@@ -1,3 +1,4 @@
+import {productionMembers} from '../../public/editor/creative-scope.js';
 import {fillReviewPosition,isProgressFill} from './progress-fill.js';
 import {productionWorkflow} from './component-production-workflow.js';
 import {createHash,randomUUID} from 'node:crypto';
@@ -142,6 +143,32 @@ export function registeredReview(service,entry,input){
  if(!isDeepStrictEqual(content,prior))entry.review=next;
 }
 
+// 仅调整制作副本。按原顺序交换正常参考和首框，同时更新覆盖物指向的底座序号。
+export function productionObservations(rows,observations){
+ const normal=new Map();
+ for(const row of rows){
+  const details=observations.find(o=>o.componentId===row.id)?.instanceDetails;
+  const index=details?.findIndex(d=>!d.presentation?.grayscale);
+  if(index>0)normal.set(row.englishName,index);
+ }
+ if(!normal.size)return observations;
+ const copy=structuredClone(observations);
+ for(const item of copy){
+  const index=normal.get(rows.find(row=>row.id===item.componentId)?.englishName);
+  if(index){
+   const details=item.instanceDetails;
+   [item.referenceBBox,item.repeatBoxes[index-1]]=[item.repeatBoxes[index-1],item.referenceBBox];
+   if(item.progress){details[0].progress??=item.progress;delete item.progress;}
+   [details[0],details[index]]=[details[index],details[0]];
+  }
+  for(const detail of item.instanceDetails??[]){
+   const moved=normal.get(detail.owner),prior=detail.ownerInstance??0;
+   if(moved&&(prior===0||prior===moved))detail.ownerInstance=prior===0?moved:0;
+  }
+ }
+ return copy;
+}
+
 export async function confirmListReview(service,entry,input,resolveReuse,projectReuseId,originalWorkflow){
  const {componentIds,callLimit,attemptPolicy,intent,endAt='components'}=input;
  const listOnly=intent==='list-only',reuseOnly=intent==='reuse';
@@ -152,6 +179,10 @@ export async function confirmListReview(service,entry,input,resolveReuse,project
  const chosen=entry.rows.filter(row=>componentIds.includes(row.id)),review=listReview(entry);
  const pendingFill=review.observations.find(item=>item.question&&componentIds.includes(item.componentId)&&isProgressFill(entry.rows.find(row=>row.id===item.componentId),item));
  if(!listOnly&&pendingFill)throw service.editError(pendingFill.componentId+' 满条待核对，'+pendingFill.question,409);
+ if(intent==='production'){
+  const blocked=productionMembers({rows:chosen,observations:review.observations}).find(item=>item.reason);
+  if(blocked)throw service.editError(blocked.reason,409);
+ }
  const first=attemptPolicy==='stop-on-first-failure';
  if(!listOnly&&(!reuseOnly||endAt==='layout')&&(review.pending.some(row=>componentIds.includes(row.componentId))||
   chosen.some(row=>!['透明PNG','单图'].includes(row.outputType))))
@@ -171,12 +202,13 @@ export async function confirmListReview(service,entry,input,resolveReuse,project
   ...(chosen.some(row=>row.outputType==='透明PNG')?{direct:1,solid:first?1:2,alpha:first?1:2}:{}),
   ...(chosen.some(row=>row.outputType==='单图')?{single:first?1:3,recovery:first?0:1}:{})
  };
+ const references=intent==='production'?productionObservations(entry.rows,review.observations):[];
  const authorization={actor:'user',intent,sourcePath:entry.basis.path,sourceSha256:entry.basis.sha256,sourceVersionId:reviewSource(entry).id,
   listPath:entry.artifact.path,listSha256:entry.artifact.sha256,listVersion:review.listVersion,listEntryId:entry.id,
   componentIds:chosen.map(row=>row.id),componentCallLimits,callLimit:listOnly?0:callLimit,phaseCallLimits,stopConditions,
   ...(reuseOnly?{endAt,assets,...(projectReuseId?{projectReuseId}:{})}:{}),
   ...(intent!=='production'?{}:{routingPolicy:'transparent-first-v3',attemptPolicy,endAt,
-   members:chosen.map(row=>({row,observation:review.observations.find(item=>item.componentId===row.id)}))})};
+   members:chosen.map(row=>({row,observation:references.find(item=>item.componentId===row.id)}))})};
  const {id,confirmedAt,observationVersion,workflow,...prior}=review.approval??{};
  if(isDeepStrictEqual(prior,authorization)&&observationVersion===review.version-1)return false;
  if(intent==='production')authorization.workflow=(await productionWorkflow(service,originalWorkflow)).workflow;

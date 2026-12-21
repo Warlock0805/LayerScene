@@ -1,3 +1,4 @@
+import {productionMembers} from '../../public/editor/creative-scope.js';
 import {componentAnalysisRules} from './component-analysis-rules.js';
 import {componentSeries,reviewSeries,validateSeries} from './component-series.js';
 import {randomUUID} from 'node:crypto';
@@ -60,8 +61,9 @@ export function createCanvasComponentBatches(service,observations,production,imp
    if(filePath!==item.filePath||analysisTarget.sourceSha256!==item.source.sha256)
     throw invalid('原请求绑定的源图路径或摘要已变化，请核对原文件',409);
    const status=!list?'needs-analysis':listFileStatus!=='verified'?'needs-attention':!list.rows.length?'empty':'ready';
-   const reason=status==='needs-attention'?'原权威清单文件已变化或暂不可用，请先在原聊天核对。':null;
-   const productionTarget=status==='ready'&&(!record.analysisWorkflow||received(item,list))?(await production.prepareFromObservation(prepared)).target:null;
+   const members=list?productionMembers(list):[];
+   const reason=status==='needs-attention'?'原权威清单文件已变化或暂不可用，请先在原聊天核对。':members.find(m=>m.action==='review')?.reason??null;
+   const productionTarget=status==='ready'&&members.some(m=>m.action==='generate')&&(!record.analysisWorkflow||received(item,list))?(await production.prepareFromObservation(prepared)).target:null;
    return {...item,corrections:prepared.corrections,analysisTarget:item.analysisTarget??analysisTarget,list,listFileStatus,status,reason,productionTarget};
   }catch(error){
    if(!error.status)throw error;

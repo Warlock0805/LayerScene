@@ -255,6 +255,8 @@ test('识别直接复用原图和内置批次，恢复时返回同一工作流�
  const prepared=await work.run();
  assert.equal(prepared.analysisTarget.pageId,f.pageId);
  assert.ok(prepared.workflowRoot&&prepared.publish);
+ assert.equal(prepared.incremental.skill.version,'component-reuse-v2');
+ assert.match(prepared.incremental.skill.text,/纯置灰.*instanceDetails.*presentation.grayscale/);
  assert.deepEqual((await work.run()).analysisTarget,prepared.analysisTarget);
  assert.equal((await work.run('sync')).pages[0].state,'running');
 });
@@ -272,14 +274,18 @@ test('已有审核件可批量生成独立分层稿及三画幅检查，复用�
 });
 
 const assemblyOwner='0a3ca963-9c24-429e-8d10-60b0bc18f5c2';
-async function assemblyFixture(t){
+async function assemblyFixture(t,gray=false){
  const f=await designBatch(t,'observe',80,60,[80,60],assemblyOwner),{work,ready,ok,path,pageId}=f;
  const {adoptionFixtureList}=await import('../../test-support/image-version-restoration-fixture.js');
  const listPath=ready.filePath.replace(/\.[^.]+$/,'(组件列表).md');
- await writeFile(listPath,adoptionFixtureList);
- await work.run('publish',{observation:{listPath,listSha256:digest(adoptionFixtureList),planDigest:ready.incremental.digest,
-  observations:[{componentId:'C01',referenceBBox:[4,3,34,25],z:0,includes:'连续边框',excludes:'数字',
-   evidence:'合成底板',status:'observed',observationMethod:'actual-image-review'}]}});
+ const rows=adoptionFixtureList+(gray?'| C02 | 宝石 | 包含蓝宝石，排除边框 | 单图 | gem |\n':'');
+ const panel={componentId:'C01',referenceBBox:[4,3,34,25],z:0,includes:'连续边框',excludes:'数字',
+  evidence:'合成底板',status:'observed',observationMethod:'actual-image-review'};
+ const observations=gray?[{...panel,repeatBoxes:[[42,3,72,25]],instanceDetails:[{z:1},{z:2,presentation:{grayscale:1}}]},
+  {...panel,componentId:'C02',includes:'蓝宝石',excludes:'边框',referenceBBox:[4,34,14,44],
+   instanceDetails:[{presentation:{grayscale:1}}],question:'仅见灰态，需要原色依据'}]:[panel];
+ await writeFile(listPath,rows);
+ await work.run('publish',{observation:{listPath,listSha256:digest(rows),planDigest:ready.incremental.digest,observations}});
  const origin={batchId:work.pack.batchId,hash:work.pack.hash};
  const preview=()=>ok(path+'/assembly-plan',origin);
  const freeze=(plan,extra={},status)=>ok(path+'/freeze',{operationId:plan.operationId,stage:'assemble',pageIds:plan.pageIds,
@@ -2537,4 +2543,23 @@ test('仅重试失败项不会连带开放原来等待的页，显式继续后�
  await act('take',{pageId:second.pageId},409);
  await act('resume');
  assert.ok((await act('status')).pages[1].take);
+});
+
+test('一键制作区分彩灰共用与缺正常参考，独立基础件获批，灰态零额度',async t=>{
+ const f=await assemblyFixture(t,true);
+ const plan=await f.preview();
+ assert.equal(plan.budget,6);
+ const [page]=plan.details;
+ assert.equal(page.instances,3);
+ assert.equal(page.gray,2);
+ assert.equal(page.fresh,1);
+ assert.match(page.review[0],/C02.*正常参考/);
+ const job=await f.freeze(plan);
+ const command=f.control(job);
+ const {ticket}=await command('next');
+ const pack=await command('prepare',{ticket});
+ const {scope}=JSON.parse(await readFile(pack.packagePath));
+ assert.deepEqual(scope.componentIds,['C01']);
+ assert.equal(scope.callLimit,6);
+ assert.equal((await command('status')).pages[0].used,0);
 });

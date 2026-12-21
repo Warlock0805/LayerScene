@@ -1,3 +1,4 @@
+import {productionMembers} from '../../public/editor/creative-scope.js';
 import {correctionsFor} from './creative-corrections.js';
 import {changePresentation,instanceState,controlIssue,reconcilePlacements} from './instance-presentation.js';
 import {effectiveProjectStyle} from './project-creative.js';
@@ -330,12 +331,14 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    observations:observations.map(value=>({...value,sourceReferenceId:value?.sourceReferenceId??source.id,sourceSha256:value?.sourceSha256??source.sha256}))
   };
  }
- function bindObservations(result,source,{id,version,pageId,previous}){
+ function bindObservations(result,source,{id,version,pageId,previous,replay}){
   const values=result.observations;
   const retained=previous?rebaseObservations(previous,result.rows).filter(item=>!values.some(value=>value.componentId===item.componentId))
    .map(({componentId,referenceBBox,includes,excludes,evidence,observationMethod,status,z,...extra})=>({componentId,referenceBBox,...placementDetails(extra),...observationDetails(extra,result.rows,componentId),includes,excludes,
     evidence,observationMethod,status,z,sourceReferenceId:source.id,sourceSha256:source.sha256})):[];
-  const aligned=reconcilePlacements([...retained,...values],result.rows,previous);
+  // 回执重放只复用首次分配的实例标识，缺失的成员仍按发起时的原修订核对。
+  const aligned=reconcilePlacements([...retained,...values],result.rows,previous,(item,index)=>
+   replay?.observations.find(o=>o.componentId===item.componentId)?.instanceDetails?.[index]?.placementId??randomUUID());
   return positionedObservations(aligned,{rows:result.rows,version,basis:{pageId,inputDigest:id}},source);
  }
  function positionedObservations(values,draft,source){
@@ -435,10 +438,14 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   });
   const move=items=>(items??[]).filter(item=>ids.has(item.componentId)).map(item=>({...item,componentId:ids.get(item.componentId)}));
   const draft={rows,version,basis:{pageId:page.id,inputDigest:id}};
-  const observations=positionedObservations(move(base.observations).map(({row,rowDigest,pageId,inputDigest,...item})=>{
+  const positions=move(base.observations).map(({row,rowDigest,pageId,inputDigest,...item})=>{
    if(item.overlays)item.overlays=item.overlays.filter(key=>rows.some(r=>r.englishName===key));
    return item;
-  }),draft,source);
+  });
+  if(operation==='recognize')reconcilePlacements(positions,rows,current.id?current:null);
+  const observations=positionedObservations(positions,draft,source);
+  const stateConflict=controlIssue([...observations.flatMap(item=>item.instanceDetails??[]),...(base.ordinaryTexts??[])]);
+  if(stateConflict)throw invalid(stateConflict);
   const annotations=move(base.annotations);
   if(added){
    annotations.push(...validateAnnotations({annotations:[{componentId:rows.at(-1).id,...added}]},draft,source));
@@ -577,10 +584,8 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    return editReview(input,async({project,current,page,source,filePath})=>{
     const {intent,componentIds,callLimit,attemptPolicy,reuse}=input;
     if(intent==='production'&&Array.isArray(componentIds)){
-     const plan=activeComponentPlan(current);
-     if(plan?.links.some(l=>componentIds.includes(l.componentId))||current.sharedAssets?.some(a=>
-      a.targetRevision===current.id&&a.observationVersion===(current.observationVersion??0)&&componentIds.includes(a.componentId)))
-      throw invalid('已关联共用组件，请在批量制作中同步原件。外观有变化时请先修订对应组件。',409);
+     const blocked=productionMembers(current).find(item=>item.reason&&componentIds.includes(item.id));
+     if(blocked)throw invalid(blocked.reason,409);
     }
     if(intent==='production'&&current.inheritance?.items.some(item=>pendingRecognition(item)&&
      current.rows.some(row=>row.englishName===item.key&&componentIds?.includes(row.id))))
@@ -916,7 +921,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
      samePath(listPaths(project,pageId,source,filePath,record).listPath,result.listPath));
     const id=priorCommit?.id??randomUUID(),version=priorCommit?.version??((latest?.version??0)+1);
     const record={...binding,id,version,pageId,sourceVersionId,sourceSha256,baseRevisionId,listPath:result.listPath,listSha256:result.listSha256,
-     rows:result.rows,ordinaryTexts:result.ordinaryTexts,artworkTexts:result.artworkTexts,observations:bindObservations(result,source,{id,version,pageId,previous})};
+     rows:result.rows,ordinaryTexts:result.ordinaryTexts,artworkTexts:result.artworkTexts,observations:bindObservations(result,source,{id,version,pageId,previous,replay:priorCommit})};
     if(priorCommit){
      const {backupPath,listPath}=listPaths(project,pageId,source,filePath,priorCommit);
      const {backupPath:ignored,...existing}=priorCommit;

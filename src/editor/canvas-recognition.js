@@ -1,3 +1,4 @@
+import {instanceState,controlIssue,stateFields} from './instance-presentation.js';
 import {legacyBars} from './legacy-bars.js';
 import {fillPrompt,fillSpec,fillIssue,isProgressFill} from './progress-fill.js';
 import {componentAnalysisRules} from './component-analysis-rules.js';
@@ -111,13 +112,15 @@ export async function prepareCanvasAnalysis(service,observations,project,pageId,
   return references;
  }
  const rules=await componentAnalysisRules(service.workflowRuntime,workflow);
+ const instruction=rules.prompt.includes('presentation.grayscale')?
+  prompt.replace('外观或交互状态不同的素材分别列项。','仅程序置灰或交互变化时共用正常基础件。'):prompt;
  const {bytes,mime}=await observations.image(input);
  const targets=changes?.map(({id})=>{
   const row=list.rows.find(r=>r.id===id),box=observation(list,id);
   return {...row,referenceBBox:box?.referenceBBox,includes:box?.includes,excludes:box?.excludes,z:box?.z,
    artworkTexts:list.artworkTexts.filter(t=>t.componentId===id)};
  });
- return {prompt:rules.prompt+(scope.barReview?'仅复核旧条。每项返回满条 fill、进度 progress 和内沿依据，不确定时填写 question。':'')+'\n'+prompt+(changes?'仅返回 targets 指定的全部组件，保持各自 id 和 englishName。references 中未选成员仅供核对实例归属、覆盖物和底槽。旧框和描述仅用于定位。逐项根据当前图版重新判断可见内容的上下左右四边，再更新原图坐标和描述。边界紧贴图标、文字及其可辨认光效，排除无关留白和相邻控件，按钮的框不要包含底栏本身。仅当组件本身延伸至图边时才贴边。ordinaryTexts 留空，保留原独立文字层。':
+ return {prompt:rules.prompt+(scope.barReview?'仅复核旧条。每项返回满条 fill、进度 progress 和内沿依据，不确定时填写 question。':'')+'\n'+instruction+(changes?'仅返回 targets 指定的全部组件，保持各自 id 和 englishName。references 中未选成员仅供核对实例归属、覆盖物和底槽。旧框和描述仅用于定位。逐项根据当前图版重新判断可见内容的上下左右四边，再更新原图坐标和描述。边界紧贴图标、文字及其可辨认光效，排除无关留白和相邻控件，按钮的框不要包含底栏本身。仅当组件本身延伸至图边时才贴边。ordinaryTexts 留空，保留原独立文字层。':
   '仅识别 canvas.target.layer 所指层，未指定时识别完整界面。指定层时每个组件和普通文字在 layer 字段填该层名。canvas.target.exclude 和 canvas.excluded 为排除项，已删除成员不得补回。previousRows 作为原边界依据，已有成员保持 englishName。从 C01 起连续编号，按层序列出独立图片组件以及普通文字。'),
   images:['data:'+mime+';base64,'+bytes.toString('base64')],details:{workflow:rules.workflow,canvas,previousRows:scope.barReview?references:list?.rows,sourceSize:{width:source.width,height:source.height},targets,...(references?{references}:{})}};
 }
@@ -213,6 +216,8 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,barRev
    ...placementDetails(item),...details,includes:includes+suffix,excludes:omitted,evidence,z,
    artworkTexts:artworkTexts.map(({content,referenceBBox})=>({content,referenceBBox}))});
  }
+ const conflict=controlIssue([...components.flatMap(item=>item.instanceDetails??[]),...value.ordinaryTexts]);
+ if(conflict)return invalid(conflict);
  const owners=new Map([...components,...references].map(item=>[item.englishName,item.overlays??[]]));
  const checked=new Set(),checking=new Set();
  function cyclic(key){
@@ -225,7 +230,7 @@ export function validateCanvasAnalysis(value,{width,height,changes,target,barRev
   return false;
  }
  for(const item of components)if(cyclic(item.englishName))return invalid(item.id+' 的覆盖物归属存在循环');
- return {components,ordinaryTexts:value.ordinaryTexts.map(({content,classification,referenceBBox,purpose,evidence,z,style})=>({content,classification,referenceBBox,purpose,evidence,z,...(style?{style}:{})}))};
+ return {components,ordinaryTexts:value.ordinaryTexts.map(({content,classification,referenceBBox,purpose,evidence,z,style,...item})=>({content,classification,referenceBBox,purpose,evidence,z,...instanceState(item),...(style?{style}:{})}))};
 }
 
 export function mergeObservedTexts(service,existing,incoming){
@@ -237,6 +242,12 @@ export function mergeObservedTexts(service,existing,incoming){
    if(old.style?.[key]!==undefined&&!isDeepStrictEqual(old.style[key],value))
     throw service.editError('「'+item.content+'」的 '+key+' 与原文字样式冲突，请核对后保留原值。',409);
    (old.style??={})[key]=value;
+  }
+  for(const key of stateFields){
+   if(item[key]===undefined)continue;
+   if(old[key]!==undefined&&!isDeepStrictEqual(old[key],item[key]))
+    throw service.editError('「'+item.content+'」的实例状态与原文字冲突，请核对后保留原值。',409);
+   old[key]=item[key];
   }
   for(const key of ['purpose','evidence','z'])if(item[key]!==undefined)old[key]??=item[key];
  }

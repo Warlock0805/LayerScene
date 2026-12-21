@@ -25,7 +25,8 @@ export function assemblyPreview(project,scope,source,bad){
     const position=entry.observations.find(o=>o.componentId===r.id);
     return !position?.evidence||position.question&&isProgressFill(r,position)||!position.includes||!position.excludes||!['透明PNG','单图'].includes(r.outputType);
    });
-   if(missing)reason=missing.id+' 位置、边界或输出类型待核对';
+   if(list.review.length&&!list.newCount&&!list.reuseSources.length)reason=list.review[0];
+   else if(missing)reason=missing.id+' 位置、边界或输出类型待核对';
    else if(source.scope.workflows.incremental&&!activeComponentPlan(entry))reason='增量识别依据待核对';
   }
   if(reason)skips.push({name:item.name,reason});
@@ -50,6 +51,7 @@ export function assemblyPreview(project,scope,source,bad){
  }while(changed);
  componentScope(rows,scope.pages,null,bad,'assemble');
  const details=rows.map(p=>({pageId:p.pageId,name:p.name,available:p.qualified,reuse:p.list.reuseSources.length,
+  instances:p.list.instances,gray:p.list.gray,review:p.list.review,
   fresh:p.list.newCount,limit:p.list.maximum,fixes:p.fixes.length,pending:p.fixes.filter(x=>x.status==='pending').length}));
  const plan={batchId,hash:source.hash,owner:source.execution?.owner,scopeDigest:scope.scopeDigest,details,skips,pageIds:rows.map(p=>p.pageId),
   budget:details.reduce((n,p)=>n+p.limit,0)};

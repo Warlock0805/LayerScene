@@ -45,3 +45,23 @@ export function revisionRangeFor(pageId,mode,links,anchors={}){
  }while(size!==ids.size);
  return ids;
 }
+
+// 只使用逐框声明和明确绑定。固有银灰材质、命名和交互均不能代替置灰依据。
+export function productionMembers(list){
+ const version=list.observationVersion??0,plan=list.componentPlan;
+ const links=plan?.version===version&&plan.listSha256===list.listSha256?plan.links:[];
+ return list.rows.map(row=>{
+  const id=row.id,observed=list.observations.find(o=>o.componentId===id);
+  const details=observed?.instanceDetails??[];
+  const instances=1+(observed?.repeatBoxes?.length??0);
+  const gray=details.filter(d=>d.presentation?.grayscale>0).length;
+  const inherited=list.inheritance?.items.find(i=>i.key===row.englishName);
+  const reuse=links.some(l=>l.componentId===id)||list.sharedAssets?.some(a=>
+   a.targetRevision===list.id&&a.observationVersion===version&&a.componentId===id)||
+   (['reuse','layout'].includes(inherited?.action)&&!!inherited.asset);
+  const reason=reuse?'已关联共用组件，请同步原件。外观有变化时请先修订对应组件。':
+   gray===instances?'仅见程序置灰，请回到组件观察合并同款位置，用正常参考作首框或绑定已审核的正常版本。':
+   details.some(d=>d.presentationReview)?'原实例位置待核对，请回到组件观察确认状态。':null;
+  return {id,instances,gray,action:reuse?'reuse':reason?'review':'generate',reason:reason?id+' '+reason:null};
+ });
+}

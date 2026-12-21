@@ -116,6 +116,11 @@ export function compatibility(version,tools){
      ...['content','classification','layer','purpose','style.appearance','evidence','referenceBBox','z','style.color','style.fontFamily',
       'style.fontSize','style.textAlign','style.fontWeight','style.stroke.width','style.stroke.color',
       'style.shadow.offsetX','style.shadow.offsetY','style.shadow.blur','style.shadow.color'].map(key=>'ordinaryTexts.'+key),
+     ...['observations.instanceDetails','seriesObservations.instanceDetails','ordinaryTexts'].flatMap(prefix=>
+      ['placementId','controlId','presentation.grayscale','interactable','condition','actionHint','restoreWhen'].map(key=>prefix+'.'+key)),
+     'seriesObservations.z','seriesObservations.instanceDetails.z','seriesObservations.instanceDetails.owner',
+     'seriesObservations.instanceDetails.ownerInstance','seriesObservations.instanceDetails.progress.value',
+     'seriesObservations.instanceDetails.progress.direction','seriesObservations.instanceDetails.progress.visibleBBox',
      'artworkTexts.componentId','artworkTexts.content','artworkTexts.referenceBBox'
     ]);
    const singleRestyle=checkTool(tools,'layerscene_single_restyle','单页换风格',

@@ -140,11 +140,15 @@ test('较高版本安装缺改图工具或观察参数时，提交前显示受�
   delete observe.inputSchema.properties.observations.items.properties.appearance.properties.material;
   delete observe.inputSchema.properties.observations.items.properties.instanceDetails.items.properties.owner;
   delete observe.inputSchema.properties.observations.items.properties.progress.properties.visibleBBox;
+  delete observe.inputSchema.properties.observations.items.properties.instanceDetails.items.properties.presentation.properties.grayscale;
+  delete observe.inputSchema.properties.seriesObservations.items.properties.instanceDetails.items.properties.interactable;
+  delete observe.inputSchema.properties.ordinaryTexts.items.properties.controlId;
   delete observe.inputSchema.properties.target.properties.workflowFingerprint;
   delete observe.inputSchema.properties.ordinaryTexts.items.properties.style.anyOf[0].properties.shadow.anyOf[0].properties.blur;`);
  const incomplete=await status();
  assert.match(incomplete.imageEdit.message,/completed/);
- for(const key of ['shadow.blur','appearance.material','instanceDetails.owner','progress.visibleBBox','target.workflowFingerprint'])
+ for(const key of ['shadow.blur','appearance.material','instanceDetails.owner','progress.visibleBBox','target.workflowFingerprint','observations.instanceDetails.presentation.grayscale',
+  'seriesObservations.instanceDetails.interactable','ordinaryTexts.controlId','重新打开聊天'])
   assert.ok(incomplete.observation.message.includes(key),incomplete.observation.message);
  assert.deepEqual((await f.graph()).requests,[]);
 });

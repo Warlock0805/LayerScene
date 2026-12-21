@@ -561,7 +561,7 @@ export class ProjectService {
       throw new ProjectError('素材文件与所选版本不符，请恢复原图。',409);
     return {bytes,size,source};
   }
-  async replaceLayerImage(id,{pageId,instanceId,expectedRevision,versionId,png,sync=[]}) {
+  async replaceLayerImage(id,{pageId,instanceId,expectedRevision,versionId,png,sync=[],mergeGray=false}) {
     this.checkEditorRevision(id,expectedRevision);
     const project=this.current(id),page=this.pageFor(project,pageId),layer=page.instances.find(item=>item.id===instanceId);
     if(!layer||layer.type!=='image')throw new ProjectError('请先选择图片图层');
@@ -577,6 +577,17 @@ export class ProjectService {
       targets.add(target);
     }
     const {bytes,size,source}=await this.readLayerImage(id,{png,versionId});
+    let presentationBackup;
+    if(mergeGray){
+      if(mergeGray!==true||!source||source.id===layer.versionId||source.presentation?.grayscale||
+         project.versions.find(v=>v.id===layer.versionId)?.protected)
+        throw new ProjectError('请选择同款正常版进行合并，独立手修版请保留原绑定。',409);
+      if(!project.requiredFeatures?.includes(presentationFeature)){
+        const archive=await backupProject(this,id);
+        presentationBackup='LayerScene-'+archive.id+'.layerscene.json';
+        await writeFile(join(this.directory(id),presentationBackup),JSON.stringify(archive),{flag:'wx'});
+      }
+    }
     let version=source;
     if(!source){
       const key=randomUUID();
@@ -600,9 +611,14 @@ export class ProjectService {
       if(created)await rm(created,{force:true});
       throw error;
     }
+    if(presentationBackup){
+      project.presentationBackup=presentationBackup;
+      project.requiredFeatures=[...(project.requiredFeatures??[]),presentationFeature];
+    }
     if(!source)project.versions.push(version);
     for(const target of targets){
       target.componentId=version.componentId;target.versionId=version.id;
+      if(mergeGray)target.presentation={grayscale:1};
       delete target.reuse;
     }
     this.bumpTargets(id,[...targets].map(target=>target.id));project.revision++;
@@ -615,7 +631,7 @@ export class ProjectService {
       const {bytes,size,source}=await this.readLayerImage(id,command);
       return source?{...size,png:bytes.toString('base64')}:size;
     }
-    if(command?.action==='replace-image')return this.replaceLayerImage(id,command);
+    if(command?.action==='replace-image')return command.mergeGray?this.candidateOperation(id,()=>this.replaceLayerImage(id,command)):this.replaceLayerImage(id,command);
     if(command.expectedRevision!==undefined)this.checkEditorRevision(id,command.expectedRevision);
     const p=this.current(id),page=this.pageFor(p,command.pageId),next=copy(page);
     editLayers(next,command,ProjectError,randomUUID);

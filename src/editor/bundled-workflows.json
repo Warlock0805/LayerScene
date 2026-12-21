@@ -1,7 +1,7 @@
 {
   "change-ui-style": {
     "files": {
-      "SKILL.md": "65a5fc750c9257be6f368ba8303a1869b4f0778e1fe192cd007e6c86d96e27c3",
+      "SKILL.md": "0628c8be3f3f165dd5a8940256a05ce48971adafcc75a4fb7c516d5e98f2492a",
       "references/output-contract.md": "dcb7b3bcd79ad9c654a983acca66f7cc54968e4cef1ebd037f7a739323608e08",
       "references/prompt-templates.md": "6b64803f375d0fadc04ddf59ad321b69ad2dad5f67542dd2cfaf0fe23baefbc1",
       "references/screen-checkpoints.md": "3cf94b3a7fd0f1a481cd34448ce3ec864283218fc77a9de0c6934a3952e0204c",
@@ -18,6 +18,29 @@
     }
   },
   "open-canvas": {
+    "files": {
+      "SKILL.md": "714f8dd3f047db4b824cd411072532b8de57bf951e7832a7fedff572f2163d8b"
+    }
+  },
+  "change-ui-style-2026-12-16": {
+    "files": {
+      "SKILL.md": "65a5fc750c9257be6f368ba8303a1869b4f0778e1fe192cd007e6c86d96e27c3",
+      "references/output-contract.md": "dcb7b3bcd79ad9c654a983acca66f7cc54968e4cef1ebd037f7a739323608e08",
+      "references/prompt-templates.md": "6b64803f375d0fadc04ddf59ad321b69ad2dad5f67542dd2cfaf0fe23baefbc1",
+      "references/screen-checkpoints.md": "3cf94b3a7fd0f1a481cd34448ce3ec864283218fc77a9de0c6934a3952e0204c",
+      "references/theme-and-asset-profiles.md": "383d86fcb695dd2cfe2799b059c821b956e35e4d9a588b954e306b4f45d10f8e",
+      "references/workflow-state.md": "6e7002335fb8b486f362bdb2c0256cec8e401f13a6c22165f375c54e6c0e3d2c",
+      "scripts/adversarial_self_test.py": "5a9bf716a6a7c34111def4043854a3c3d995b36d3bfba5abd485a55f26febffa",
+      "scripts/compose_popup.py": "bac5459c68001ca65057a9035c75f2f3e8fd8424fb88c3966b59a9848c8dc5c3",
+      "scripts/compose_ui_variant.py": "b7d025896ded5592566f14fb8b69b7b05125efcd6948a52b582ab59199a9a8b2",
+      "scripts/make_review_sheet.py": "6ae6e317a6ed5fcf9cc35743e07d8038c01438854577e1d4bb03df6ccaf8be16",
+      "scripts/ui_style_job.py": "6774aa8f0c75e408e921d7735690ed50ad660c771786ecb073b3e7b4c7d9b170",
+      "scripts/ui_workflow.py": "280f17de7e62410a8042d7fe8829393e62b727a4e26ee5f7e2ac906fe1d499e5",
+      "scripts/verify_ui_output.py": "5ad250203e0b69505ddae5ee7458b5b986ce1d99ccdc2e10a64dac63f39c3ef6",
+      "scripts/workflow_self_test.py": "6641f10c62502c7d7aa4a09dee0856b92e3bafe82f83c6a718a147b35eda4cc0"
+    }
+  },
+  "open-canvas-2026-12-16": {
     "files": {
       "SKILL.md": "3483dcb94631eb51abb575d6c8bdba151ea71a49d33da117d9a9116c422be72f"
     }

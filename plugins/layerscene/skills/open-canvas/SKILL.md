@@ -136,3 +136,9 @@ description: 用户在 Codex 聊天中选中 @叠境，打开或恢复图版画�
 3. `state` 读取本批冻结的 `productionWorkflow` 和 `productionRoot`，按该目录内的原版规则和脚本初始化。遇到 `productionIssue` 时先恢复原制作依据。从各图 `productionTarget` 核对本次实际制作的各图权威清单、修订、成员和方法。通过原 skill 核对依赖、路线、逐件与整批额度和停止条件，按其规则取得用户整批确认。使用各图 `productionTarget.listPath` 的冻结清单生成原 skill 整批确认回执。依原技能每图委派一名全新执行者，共用完整回执，按系列顺序初始化图级目录并交回绑定。首次预留前使用 `start` 传原 `batchId` 和整批实际制作的 `items`。每项传 `memberId`、该图的完整 `productionTarget` 作为 `target`、以及经原 skill 初始化的 `outputDirectory`。只识别清单的请求做到第二步。现有批次确认按原记录继续。
 4. 按原 skill 执行、审核及交付。某个目录暂不可用时核对该项，符合原依赖和预算条件的独立项可以继续。沿同一 `batchId` 和原 `items` 恢复登记；遇到结果未知，使用该项原 `requestId` 和原 attempt 核对。用 `sync` 或总览的「核对原批次」读取原记录，也可用 `sync` 提供 `memberId` 只核对一图。总览可查看候选、失败、备用图和经审核交付的原 PNG，点击组件定位到原界面的具体图版、清单修订和卡片。
 5. 从该页的「返回组件批次」回到同一总览。换聊天或重开工程后，从「组件批次」列表或原总览 URL 恢复，继续沿用已冻结的 `batchId`、各图 `requestId` 和原确认范围。新选用的视觉稿使用新的组件分析批次，已有结果保持原图版归属。
+
+## 组件配色与状态核对
+
+同用途、同轮廓、同材质且仅色区变化时，每个固有配色占一行，observations[].palette 填同一 group、difference 为 color、target 为 #RRGGBB 中间色、evidence 说明对应部位和目标色依据。可选 protect 按母版原像素填写 x、y、width、height 矩形。instanceDetails 按位置填写 occlusion 遮挡率、completeness 完整度（均为 0 到 1）。造型或材质有变时单独列件。疑问记入 question。同色纯置灰使用实例 presentation.grayscale，交互独立填写。普通文字和独立覆盖层按原归属保留。先核对同工程同风格同用途及对应配色的手修标准与合格版本，保留已有手修绑定。只对制作计划中缺少的基础件确认调用，母版技术合格后由叠境自动派生。复用、改色、置灰均新增调用 0 次。派生失败仅核对相应组，禁止改为逐色生图。批次按 productionTarget.componentIds 和原确认回执核对实际制作范围。重识别保留 placementId，手修默认只对应当前实例，跨页变更先核对范围。程序交付随布局和贴图核对实例效果与交互说明。
+
+聊天字段未展开时，用 layerscene_component_observation 的 probe 操作，仅传合成 observations、seriesObservations 和 ordinaryTexts，每类一至两项，各位置带 presentation.grayscale。逐项核对返回的 instanceDetails、palette 与文字状态。字段缺失时保留原请求及额度，重开聊天或重启 Codex 后复验，只暂停受影响的写回。

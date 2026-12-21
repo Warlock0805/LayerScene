@@ -1,4 +1,4 @@
-import {freezeColorPlan} from './production-palette.js';
+import {freezeColorPlan,applyAvailablePalette} from './production-palette.js';
 import {productionMembers} from '../../public/editor/creative-scope.js';
 import {correctionsFor} from './creative-corrections.js';
 import {changePresentation,instanceState,controlIssue,reconcilePlacements} from './instance-presentation.js';
@@ -156,7 +156,7 @@ function visibleList(record,filePath=record?.backupPath??record?.listPath,archiv
  });
  return {id,version,listSha256,filePath,rows,observations,ordinaryTexts,artworkTexts,
   ...(activeComponentPlan(record)?{componentPlan:record.componentPlan}:{}),...(record.sharedAssets?{sharedAssets:record.sharedAssets}:{}),...(record.analysisTarget?{analysisTarget:record.analysisTarget}:{}),...(record.excluded?{excluded:record.excluded}:{}),
-  ...(record.seriesReview?{seriesReview:record.seriesReview}:{}),
+  ...(record.localPalette?{localPalette:record.localPalette}:{}),...(record.seriesReview?{seriesReview:record.seriesReview}:{}),
   ...(record.chatRequestId?{chatRequestId:record.chatRequestId,workflow:record.workflow}:{}),
   ...(record.analysisTaskId?{analysisTaskId:record.analysisTaskId,workflow:record.workflow}:{}),
   ...(record.inheritance?{inheritance:{...record.inheritance,projectId:projectId??record.inheritance.projectId}}:{}),...(archived?{archived}:{}),
@@ -737,11 +737,10 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     return {...current,...manualChange(current,row.englishName),observations,annotations,observationVersion:(current.observationVersion??0)+1};
    });
   },
-  changeMembers(input,validateList,inherited){
+  async changeMembers(input,validateList,inherited){
    const request=digest(JSON.stringify(['members',input.componentRevision,input.sourceSha256,input.listSha256,input.observationVersion,
     input.operation,input.componentId,input.restoreRevisionId,inherited?.inheritance.key,...(input.operation==='recognize'?[input.taskId]:[]),...(input.operation==='resolve'?[input.action]:[])]));
-   if(!input.componentRevision)return firstMember(input,validateList,request,inherited);
-   return editReview(input,context=>exclusiveRevision(context.current.listPath,async()=>{
+   const receipt=await (!input.componentRevision?firstMember(input,validateList,request,inherited):editReview(input,context=>exclusiveRevision(context.current.listPath,async()=>{
     const {current,saveRecords}=context;
     let revision=current.pendingBoundary?.revision;
     if(!revision){
@@ -762,7 +761,9 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     await replaceAuthorityList(service,{artifact:{path:current.listPath,sha256:current.listSha256}},revision);
     const {pendingBoundary,...previous}=current;
     return {previous:{...previous,backupPath:revision.backupPath},next:memberRecord(current,revision,request)};
-   }),request);
+   }),request));
+   if(input.operation==='recognize')await applyAvailablePalette(service,input.projectId,receipt.revisionId);
+   return receipt;
   },
   reviseBoundaries(input,validateList){
    const request=digest(JSON.stringify([input.componentRevision,input.sourceSha256,input.listSha256,input.observationVersion,
@@ -871,7 +872,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    if(!idPattern.test(projectId??'')||!idPattern.test(sourceVersionId??'')||!shaPattern.test(sourceSha256??'')||
     (baseRevisionId===null?baseListSha256!==null:!idPattern.test(baseRevisionId??'')||!shaPattern.test(baseListSha256??'')))
     throw invalid('请使用分析或修订发起时返回的原目标');
-   return service.protectHistoryDuring(projectId,async()=>{
+   const published=await service.protectHistoryDuring(projectId,async()=>{
     await service.open(projectId,{onlyIfClosed:true});
     const {project,page,source}=await scope(target);
     assertAvailableSource(page,source,sourceVersionId);
@@ -960,6 +961,8 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
     }});
     return {...request,projectId,pageId,sourceVersionId,revisionId:id,listSha256:record.listSha256,filePath:record.listPath};
    });
+   if(input.observations?.some(o=>o.palette))await applyAvailablePalette(service,projectId,published.revisionId);
+   return published;
   },
   async preview(input){
    const filePath=localPath(service,await realpath(localPath(service,input.filePath)).catch(()=>input.filePath));

@@ -2835,6 +2835,47 @@ test('实例状态兼容既有独立灰图，打开不改写，新增点击行�
  assert.equal(sha(Buffer.from(result.png,'base64')),sha(silver));
 });
 
+for(const channel of ['聊天','订阅'])test(channel+'签到混合计划保留独立文字、锁标和逐实例交互，只批准蓝色母版',async t=>{
+ const palette={group:'sign',difference:'color',target:'#4b81bf',evidence:'金边相同，仅底板颜色不同'};
+ const positions={referenceBBox:[4,3,34,25],repeatBoxes:[[4,30,34,52]],instanceDetails:[
+  {placementId:'A',z:0,interactable:true},{placementId:'B',z:1,presentation:{grayscale:1},interactable:false}]};
+ const green={referenceBBox:[40,3,70,25],repeatBoxes:[[40,30,70,52]],instanceDetails:[
+  {placementId:'C',z:0,completeness:.8},{placementId:'D',z:1,presentation:{grayscale:1},interactable:true}],
+  palette:{...palette,target:'#269e58'},z:1};
+ const lock={referenceBBox:[51,7,58,14],instanceDetails:[{owner:'panel-green',ownerInstance:0,z:3}],z:3};
+ const ordinaryTexts=[{content:'领取',referenceBBox:[36,53,70,58],classification:'fixed',purpose:'提示',evidence:'下方',z:4}];
+ const remote=analysisProvider(()=>({components:[{...recognizedPanel,...positions,palette,z:0,artworkTexts:[]},
+  {...recognizedPanel,...green,id:'C02',englishName:'panel-green',name:'绿底板',description:'绿色边框，排除文字',overlays:['lock'],artworkTexts:[]},
+  {...recognizedPanel,...lock,id:'C03',englishName:'lock',name:'金锁',description:'锁标，排除文字',artworkTexts:[]}],ordinaryTexts}));
+ const f=await fixture(t,remote),{call,canvasUrl}=await chatObservation(t,f);
+ const {target,canvas}=await call({action:'prepare',canvasUrl});
+ const destination={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ if(channel==='聊天'){
+  const backupPath=join(f.root,'签到(组件列表).rev-1.md');
+  const revised=list+'| C02 | 绿底板 | 绿色边框，排除文字 | 透明PNG | panel-green |\n| C03 | 金锁 | 锁标，排除文字 | 透明PNG | lock |\n';
+  await writeFile(backupPath,list);await writeFile(f.listPath,revised);
+  await call({action:'publish',target,listPath:f.listPath,listSha256:sha(revised),backupPath,
+   observations:[{...panel,...positions,palette},{...panel,...green,componentId:'C02',overlays:['lock']},{...panel,...lock,componentId:'C03'}],ordinaryTexts});
+ }else{
+  await f.ok(observation+'/recognize',{...destination,...await enableAnalysis(f,remote),operationId:randomUUID(),canvas},202);
+  const task=await resultFor(f,destination);
+  assert.equal(task.status,'completed',task.message);
+  await f.ok(observation+'/change-members',{...destination,operation:'recognize',taskId:task.id,componentRevision:f.revisionId,
+   listSha256:sha(list),sourceSha256:target.sourceSha256,observationVersion:0});
+ }
+ const current=(await readAnalysis(f,target)).lists.at(-1);
+ assert.deepEqual(current.observations.slice(0,2).map(o=>o.palette.target),['#4b81bf','#269e58']);
+ assert.deepEqual(current.observations.map(o=>o.instanceDetails),[positions.instanceDetails,green.instanceDetails,lock.instanceDetails]);
+ assert.equal(current.ordinaryTexts[0].content,'领取');
+ const scope={...destination,componentRevision:current.id};
+ const {members}=await f.ok('/api/canvas/component-production/prepare',scope);
+ assert.deepEqual(members.map(m=>m.id),['C01','C03']);
+ await f.ok(observation+'/confirm',{...scope,listSha256:current.listSha256,sourceSha256:target.sourceSha256,observationVersion:0,
+  componentIds:['C01'],intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure'});
+ const {list:after}=await f.ok(observation+'/prepare',scope);
+ assert.deepEqual(after.approvals[0].colorPlan.items.map(m=>[m.id,m.action,m.gray]),[['C01','generate',1],['C02','recolor',1]]);
+});
+
 for(const channel of ['聊天','订阅'])test(channel+'彩灰双实例共用基础件，锁标和文字保持独立',async t=>{
  const positions={repeatBoxes:[[44,3,74,25]],instanceDetails:[
   {z:0,presentation:{grayscale:0},interactable:null},

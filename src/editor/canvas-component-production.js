@@ -1,4 +1,6 @@
-import {producePalette,paletteIsCurrent} from './production-palette.js';
+import {stableId} from './batch-workbench-layout.js';
+import {componentStyleId} from './project-creative.js';
+import {freezeColorPlan,producePalette,paletteIsCurrent} from './production-palette.js';
 import {productionObservations} from './batch-workbench-list-review.js';
 import {productionMembers} from '../../public/editor/creative-scope.js';
 import {fillRequirements,isProgressFill} from './progress-fill.js';
@@ -142,8 +144,8 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    throw unavailable(`原组件制作需核对：${detail??'请检查原工作目录和原 skill 运行环境。'}`);
   }
  }
- async function frozenListPath(list,authorityListPath){
-  const path=componentProductionListPath(authorityListPath,list.id),folder=dirname(path);
+ async function frozenListPath(list,authorityListPath,subset){
+  const path=componentProductionListPath(authorityListPath,subset?stableId(list.id,subset.digest):list.id),folder=dirname(path);
   try{
    await mkdir(folder,{recursive:true});
    const actual=await sourceDirectory(service,folder);
@@ -154,11 +156,11 @@ export function createCanvasComponentProduction(service,observation,overrideDire
     if(sha(bytes)!==list.listSha256)throw unavailable('冻结制作清单时，原清单字节已变化，请重新核对。');
     const temporary=join(folder,randomUUID()+'.tmp');
     try{
-     await writeFile(temporary,bytes,{flag:'wx'});
+     await writeFile(temporary,subset?.bytes??bytes,{flag:'wx'});
      await link(temporary,path).catch(error=>{if(error.code!=='EEXIST')throw error;});
     }finally{await rm(temporary,{force:true});}
    }
-   if(!(await exists())?.isFile()||sha(await readSource(service,path,textLimit,folder))!==list.listSha256)
+   if(!(await exists())?.isFile()||sha(await readSource(service,path,textLimit,folder))!==(subset?.sha256??list.listSha256))
     throw unavailable('原冻结制作清单已变化，请核对对应修订和已确认的文件。');
   }catch(error){
    if(error.status)throw error;
@@ -169,7 +171,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
  async function prepare(input){
   return prepareFromObservation(await observation.prepare(input),input.componentIds,{approvalId:input.componentApproval});
  }
- async function prepareFromObservation(prepared,selectedIds,{legacy=false,approvalId}={}){
+ async function prepareFromObservation(prepared,selectedIds,{legacy=false,approvalId,batch}={}){
   const {source,list,target,authorityListPath}=prepared;
   if(source.removed)throw unavailable('来源图版已删除，请先恢复节点。');
   if(list?.archived)throw service.editError('归档清单可查看。请在当前工程登记清单并确认制作范围。',409);
@@ -208,23 +210,34 @@ export function createCanvasComponentProduction(service,observation,overrideDire
   const pendingFill=members.find(row=>row.observation?.question&&isProgressFill(row,row.observation));
   if(pendingFill)throw unavailable(pendingFill.id+' 满条待核对，'+pendingFill.observation.question);
   const {projectId,pageId,sourceVersionId,sourceSha256,filePath}=target;
-  return {source,members,...(prepared.corrections?{corrections:prepared.corrections}:{}),...(approval?{approval}:{}),target:{projectId,pageId,sourceVersionId,sourceSha256,filePath,
-   revisionId:list.id,...(!legacy?{authorityListPath}:{}),listPath:legacy?list.filePath:await frozenListPath(list,authorityListPath),
+  let subset;
+  if(batch&&!approval&&!legacy&&members.length!==list.rows.length){
+   const lines=['| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |','| --- | --- | --- | --- | --- |'];
+   for(const [i,row] of members.entries())lines.push('| '+['C'+String(i+1).padStart(2,'0'),row.name,row.description,row.outputType,row.englishName]
+    .map(value=>value.replaceAll('|','\\|')).join(' | ')+' |');
+   const bytes=Buffer.from(lines.join('\n')+'\n');
+   const style=componentStyleId(await service.readCanvasProject(projectId),pageId);
+   const digest=sha(JSON.stringify([batch.batchId,batch.workflow?.fingerprint,list.id,list.observationVersion,list.listSha256,scope,members,style]));
+   subset={bytes,sha256:sha(bytes),digest,style};
+  }
+  return {source,members,...(subset?{style:subset.style}:{}),...(prepared.corrections?{corrections:prepared.corrections}:{}),...(approval?{approval}:{}),target:{projectId,pageId,sourceVersionId,sourceSha256,filePath,
+   revisionId:list.id,...(!legacy?{authorityListPath}:{}),listPath:legacy?list.filePath:await frozenListPath(list,authorityListPath,subset),
+   ...(subset?{productionListSha256:subset.sha256,productionPlanDigest:subset.digest}:{}),
    listSha256:list.listSha256,listVersion:list.version,componentIds:members.map(row=>row.id),...(approval?{approvalId:approval.id}:{})
   }};
  }
  function projectAuthority(authority,target,members,requestId){
   const original=authority.confirmation.entries.some(entry=>samePath(entry.component_list_path,target.listPath)&&
-   entry.component_list_sha256===target.listSha256&&entry.revision===target.listVersion);
+   entry.component_list_sha256===(target.productionListSha256??target.listSha256)&&entry.revision===target.listVersion);
   const sameList=samePath(authority.listPath,target.listPath);
   if(!samePath(authority.sourcePath,target.filePath)||authority.sourceSha256!==target.sourceSha256||
-   !original||authority.listVersion!==target.listVersion||sameList&&authority.listSha256!==target.listSha256||
+   !original||authority.listVersion!==target.listVersion||sameList&&authority.listSha256!==(target.productionListSha256??target.listSha256)||
    authority.members.length!==members.length)
    throw unavailable('原 skill 的源图、确认清单、修订或制作范围与发起目标不符。');
   const {summary,paused}=authority;
   const projected=authority.members.map((member,index)=>{
    const row=members[index],stageComponentId=member.row['组件编号'];
-   if(sameList&&stageComponentId!==row.id||Object.entries(rowFields).some(([key,column])=>row[key]!==member.row[column]))
+   if(sameList&&stageComponentId!==(target.productionListSha256?'C'+String(index+1).padStart(2,'0'):row.id)||Object.entries(rowFields).some(([key,column])=>row[key]!==member.row[column]))
     throw unavailable('原 skill 制作成员与冻结清单不符，请核对五列原文及成员顺序。');
    const artifacts=member.assets.map(item=>{
     const id=sha(JSON.stringify([item.kind,item.phase,item.attemptId,item.path,item.sha256]));
@@ -256,9 +269,9 @@ export function createCanvasComponentProduction(service,observation,overrideDire
     }
    }
    const prepared=await observation.prepare({...target,componentRevision:target.revisionId},target.filePath);
-   const ready=await prepareFromObservation(prepared,target.componentIds,{legacy:allowLegacyListPath&&!target.authorityListPath,approvalId:target.approvalId});
+   const ready=await prepareFromObservation(prepared,target.componentIds,{legacy:allowLegacyListPath&&!target.authorityListPath,approvalId:target.approvalId,batch});
    if(!isDeepStrictEqual(ready.target,target))throw unavailable('制作发起时的源图、清单或修订已变化，请核对后再继续。');
-   if(!ready.approval&&productionMembers(prepared.list).some(m=>m.baseId&&target.componentIds.includes(m.baseId)))
+   if(!ready.approval&&!batch&&productionMembers(prepared.list).some(m=>m.baseId&&target.componentIds.includes(m.baseId)))
     throw unavailable('母版及改色依赖须在画布确认后再制作。');
    const authority=await readAuthority(path,undefined,ready.approval??batch);
    if(authority.summary.reserved_calls!==0)throw unavailable('该目录已有调用记录，请恢复原请求或从已有成果入口查看。');
@@ -280,8 +293,17 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    }
    const members=ready.members.map(({observation,...row})=>row);
    const production=projectAuthority(authority,target,members,requestId);
+   let colorPlan=ready.approval?.colorPlan;
+   if(batch&&target.productionListSha256){
+    const callLimit=authority.summary.call_limit;
+    if(!samePath(authority.listPath,target.listPath)||!Number.isInteger(callLimit)||callLimit<1||
+       callLimit>members.reduce((n,row)=>n+(row.outputType==='单图'?4:6),0)||
+       authority.members.some(({position},i)=>!isDeepStrictEqual(position?.referenceBBox,ready.members[i].observation?.referenceBBox)))
+     throw unavailable('请核对整批确认内实际制作成员、正常观察位置与调用上限。');
+    colorPlan=freezeColorPlan(prepared.list,ready.source,{componentIds:target.componentIds,callLimit,workflow:authority.workflow},ready.style);
+   }
    await checkConfirmation?.(authority.confirmation);
-   const record={requestId,target,workflow:authority.workflow,...(ready.approval?.colorPlan?{colorPlan:ready.approval.colorPlan}:{}),outputDirectory:path,contractPath:join(path,'two-stage-contract.json'),
+   const record={requestId,target,workflow:authority.workflow,...(colorPlan?{colorPlan,...(batch?{batchId:batch.batchId}:{})}:{}),outputDirectory:path,contractPath:join(path,'two-stage-contract.json'),
     contractSha256:authority.contractSha256,route:authority.route,confirmation:authority.confirmation,
     ...production,registeredAt:new Date().toISOString()};
    await service.candidateOperation(target.projectId,async()=>{

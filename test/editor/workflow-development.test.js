@@ -54,7 +54,7 @@ test('正式版不开放同步。开发版只读检测三种来源，缺少个�
  assert.deepEqual(sources.map(item=>item.name).sort(),[component,style,plugin]);
  const changed=sources.find(item=>item.name===style);
  assert.equal(changed.source,source);
- assert.equal(changed.version,'change-ui-style-2026-12-16');
+ assert.equal(changed.version,'change-ui-style-2026-12-21-p1');
  assert.deepEqual(changed.changes,['references/prompt-templates.md']);
  assert.equal(sources.find(item=>item.name===component).status,'missing');
  await assert.rejects(readdir(directory),{code:'ENOENT'});
@@ -240,7 +240,7 @@ test('同一受控图片核对新识别规则与原请求，验证结论绑定�
  const result=await call(development,{action:'validate',name,id});
  assert.equal(result.status,'passed',result.message);
  assert.equal(result.evidence.analysis.fingerprint,fingerprint);
- assert.equal(result.evidence.history.fingerprint,'a1349a97ad03ec12016bec0a745612102855124ba254209514fcb6de049dad2a');
+ assert.equal(result.evidence.history.fingerprint,'ef6dd213ca31f13687349929476005f2d60ac8e1de22f88c43b4c42e88ac1eaf');
  assert.equal(result.evidence.production.original,result.evidence.history.version);
  assert.equal(result.evidence.production.current,result.version);
  assert.match(result.evidence.analysis.request,/^[a-f0-9]{64}$/);
@@ -297,7 +297,7 @@ test('换风格候选用自身规则组装试做，并按原指纹重开切换�
  const {status,message,evidence}=await fixture.call(development,{action:'validate',name:style,id:candidate.id});
  assert.equal(status,'passed',message);
  assert.equal(evidence.restyle?.current.fingerprint,candidate.fingerprint);
- assert.equal(evidence.restyle.history.version,'change-ui-style-2026-12-16');
+ assert.equal(evidence.restyle.history.version,'change-ui-style-2026-12-21-p1');
  assert.notEqual(evidence.restyle.history.request,evidence.restyle.current.request);
 });
 
@@ -380,15 +380,15 @@ test('从更多启用、重开后切回上一版并返回原工程',async t=>{
  await fixture.close();
  const next=await setup(t,{existing:home});
  const reopened=await open(next.origin);
- assert.match(reopened.$('#workflow-rollback-'+style)?.textContent,/切回.*change-ui-style-2026-12-16/);
+ assert.match(reopened.$('#workflow-rollback-'+style)?.textContent,/切回.*change-ui-style-2026-12-21-p1/);
  await reopened.click('#workflow-rollback-'+style);
- assert.match(reopened.$('#workflow-source-'+style).textContent,/change-ui-style-2026-12-16/);
+ assert.match(reopened.$('#workflow-source-'+style).textContent,/change-ui-style-2026-12-21-p1/);
  await reopened.click('#runtime-settings-back');
  assert.equal(reopened.$('#project-title').textContent,'切回验证');
  await reopened.dispose();
  await next.close();
  const after=await setup(t,{existing:home});
- assert.equal((await after.report()).workflows.find(item=>item.name===style).version,'change-ui-style-2026-12-16');
+ assert.equal((await after.report()).workflows.find(item=>item.name===style).version,'change-ui-style-2026-12-21-p1');
 });
 
 test('切换打开画布规则后，插件新开与复用地址均指向已验证的独立入口',async t=>{
@@ -453,7 +453,7 @@ test('切换失败保留现行版本，退回后原试做仍能核对原规则�
  await fixture.close();
  const official=await setup(t,{existing:home,official:true});
  const release=await official.call('/api/canvas/restyle/workflow',{});
- assert.equal(release.workflow.version,'change-ui-style-2026-12-16');
+ assert.equal(release.workflow.version,'change-ui-style-2026-12-21-p1');
  assert.equal((await official.report()).development,undefined);
  await official.call(development,rollback,404);
 });

@@ -37,7 +37,7 @@ async function fixture(t,{observations=[observation],listing=list,businessState,
  async function call(path,body){
   const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token},
    body:body===undefined?undefined:JSON.stringify(body)});
-  const value=response.headers.get('content-type')?.startsWith('image/')?Buffer.from(await response.arrayBuffer()):await response.json();
+  const value=response.headers.get('content-type')?.includes('application/json')?await response.json():Buffer.from(await response.arrayBuffer());
   return {status:response.status,value};
  }
  async function ok(path,body){
@@ -830,4 +830,59 @@ test('同一原请求中第二组母版结果未知，第一组仍可审核采�
  assert.equal(latest.summary.reserved_calls,2);
  assert.equal(latest.colorReviews.C01.verdict,'adopt');
  assert.equal(latest.variants[1].remaining,0);
+});
+
+test('已有签到母版时新页自动复用并派生，四个实例与两个版本不增加生图',async t=>{
+ const f=await paletteFixture(t),{sync,receipt}=await dispatchPalette(f);
+ for(const action of qualifiedActions.slice(1))await receipt(action);
+ const {variants:[first]}=await sync();
+ const {projectId}=f,filePath=join(f.root,'签到二.png'),listPath=join(f.root,'签到二(组件列表).md');
+ await writeFile(filePath,solidPng(83,63));
+ await writeFile(listPath,colors);
+ const {pageId}=await f.ok('/api/canvas/single-image',{operationId:randomUUID(),projectId,filePath});
+ const api='/api/canvas/component-observation',prepared=await f.ok(api+'/prepare',{projectId,pageId,chatAnalysis:true});
+ const palette={group:'签到',difference:'color',target:'#4b81bf',evidence:'相同金边和纹理，仅色相变化'};
+ const observations=[{...observation,palette,z:1,repeatBoxes:[[4,30,34,52]],instanceDetails:[{placementId:'A',interactable:true},
+  {placementId:'B',controlId:'claimed',condition:'已领取',interactable:false,presentation:{grayscale:1}}]},
+  {...observation,z:2,componentId:'C02',referenceBBox:[40,3,70,25],repeatBoxes:[[40,30,70,52]],palette:{...palette,target:'#269e58'},
+   instanceDetails:[{placementId:'C'},{placementId:'D',controlId:'locked',actionHint:'查看条件',interactable:true,presentation:{grayscale:1}}]}];
+ const input={target:prepared.target,listPath,listSha256:sha(colors),observations};
+ const {revisionId}=await f.ok(api+'/publish',input);
+ const target={projectId,pageId,sourceVersionId:prepared.target.sourceVersionId,componentRevision:revisionId};
+ const current=await f.ok(api+'/prepare',target);
+ assert.deepEqual(current.list.approvals,[]);
+ assert.equal((await f.call('/api/canvas/component-production/prepare',target)).status,409);
+ const {runs}=await f.ok('/api/canvas/component-production/state?'+new URLSearchParams(target));
+ assert.deepEqual(runs,[]);
+ const rest='/api/canvas/component-restoration',base='/api/projects/'+projectId;
+ const {restoration}=await f.ok(rest+'/state?'+new URLSearchParams(target));
+ assert.ok(restoration.versionId,JSON.stringify(restoration.issues));
+ const {revision}=await f.ok(base);
+ const {project}=await f.ok(rest+'/generate',{...target,versionId:restoration.versionId,revision});
+ const layers=project.pages.find(p=>p.id===pageId).instances;
+ assert.deepEqual(layers.map(l=>l.versionId),[first.baseVersionId,first.baseVersionId,first.versionId,first.versionId]);
+ assert.deepEqual(layers.map(l=>l.presentation?.grayscale??0),[0,1,0,1]);
+ assert.equal((await sync()).summary.reserved_calls,1);
+ const snapshot=await f.ok(base+'/prepare-export',{pageId,revision:project.revision});
+ const {id}=await f.ok(base+'/finish-export',{exportId:snapshot.id,png:solidPng(83,63).toString('base64'),fonts:[],includeOriginals:true});
+ const read=path=>f.ok(base+'/exports/'+id+'/'+path);
+ const layout=await read('layout.json'),manifest=await read('manifest.json');
+ assert.equal(manifest.assets.length,2);
+ assert.deepEqual(layout.layers.map(l=>[l.placementId,l.presentation?.grayscale??0]),[['A',0],['B',1],['C',0],['D',1]]);
+ assert.equal(layout.controls.find(c=>c.id==='claimed').interactable,false);
+ assert.equal(layout.controls.find(c=>c.id==='locked').interactable,true);
+ const guide=(await read(manifest.guide)).toString();
+ for(const word of ['查看条件','已领取','可点击','不可点击','共用'])assert.ok(guide.includes(word),word+guide);
+ for(const asset of manifest.assets)assert.equal(sha(await read(asset.path)),asset.sha256);
+ const archive=await f.ok(base+'/backup',{});
+ const {ProjectService}=await import('../../src/editor/project-service.js');
+ const service=new ProjectService(join(f.root,'copy'));
+ const {project:copy}=await service.importProject({archive});
+ const color=copy.versions.find(v=>v.id===first.versionId);
+ const {deriveColorVariants}=await import('../../src/editor/color-variants.js');
+ const {results}=await deriveColorVariants(service,copy.id,{pageId,expectedRevision:copy.revision,items:[{
+  componentId:color.componentId,editVersionId:color.id,baseVersionId:first.baseVersionId,difference:'color',sourceColor:'#4b81bf',target:'#bb5566'}]});
+ assert.equal(results[0].status,'ready',results[0].reason);
+ assert.notEqual(results[0].versionId,color.id);
+ assert.deepEqual(copy.pages.find(p=>p.id===pageId).instances.map(l=>l.versionId),layers.map(l=>l.versionId));
 });

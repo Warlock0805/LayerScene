@@ -100,7 +100,7 @@ export function compatibility(version,tools){
     {action:['read','begin','sync'],status:['completed','failed']},
     ['canvasUrl','requestId','attemptId','resultPath','reviewPath','reason']);
    const observation=checkTool(tools,'layerscene_component_observation','聊天组件观察',
-    {action:['prepare','publish','preview']},[
+    {action:['prepare','publish','preview','probe']},[
      'canvasUrl','sourceVersionId','listPath','listSha256','backupPath','filePath','sourceSha256',
      ...['projectId','pageId','sourceVersionId','sourceSha256','filePath','baseRevisionId','baseListSha256',
       'componentId','baseObservationVersion','requestId','workflowVersion','workflowFingerprint','analysisTarget.layer','analysisTarget.exclude'].map(key=>'target.'+key),
@@ -120,6 +120,7 @@ export function compatibility(version,tools){
       'style.shadow.offsetX','style.shadow.offsetY','style.shadow.blur','style.shadow.color'].map(key=>'ordinaryTexts.'+key),
      ...['observations.instanceDetails','seriesObservations.instanceDetails','ordinaryTexts'].flatMap(prefix=>
       ['placementId','controlId','presentation.grayscale','interactable','condition','actionHint','restoreWhen'].map(key=>prefix+'.'+key)),
+     'seriesObservations.instanceDetails.occlusion','seriesObservations.instanceDetails.completeness',
      'seriesObservations.z','seriesObservations.instanceDetails.z','seriesObservations.instanceDetails.owner',
      'seriesObservations.instanceDetails.ownerInstance','seriesObservations.instanceDetails.progress.value',
      'seriesObservations.instanceDetails.progress.direction','seriesObservations.instanceDetails.progress.visibleBBox',

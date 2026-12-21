@@ -255,7 +255,7 @@ test('识别直接复用原图和内置批次，恢复时返回同一工作流�
  const prepared=await work.run();
  assert.equal(prepared.analysisTarget.pageId,f.pageId);
  assert.ok(prepared.workflowRoot&&prepared.publish);
- assert.equal(prepared.incremental.skill.version,'component-reuse-v2');
+ assert.equal(prepared.incremental.skill.version,'component-reuse-v3');
  assert.match(prepared.incremental.skill.text,/纯置灰.*instanceDetails.*presentation.grayscale/);
  assert.deepEqual((await work.run()).analysisTarget,prepared.analysisTarget);
  assert.equal((await work.run('sync')).pages[0].state,'running');
@@ -2742,4 +2742,78 @@ test('一键制作按配色合格回执继续还原与适配，整组只消耗�
  assert.equal(repeat.variants[0].versionId,finish.variants[0].versionId);
  assert.deepEqual(after.versions,before.versions);
  assert.deepEqual(after.canvasComponentLists,before.canvasComponentLists);
+});
+
+test('工程增量签到清单按四实例两配色两灰态只预算一个母版，拒绝过期方案',async t=>{
+ const f=await family(t,2,true,assemblyOwner),{ok,path,pageIds:[,pageId]}=f;
+ const pack=await ok(path+'/freeze',{stage:'observe',pageIds:[pageId],operationId:randomUUID(),scopeDigest:(await ok(path+'/scope')).scopeDigest});
+ const work=f.action(pack),{ticket}=await work('take',{pageId}),m=await work('prepare',{pageId,ticket});
+ const {adoptionFixtureList}=await import('../../test-support/image-version-restoration-fixture.js');
+ const listing=adoptionFixtureList+'| C02 | 绿色底板 | 连续边框 | 透明PNG | panel-green |\n';
+ const listPath=m.filePath.replace(/\.[^.]+$/,'(组件列表).md');
+ await writeFile(listPath,listing);
+ const palette={group:'sign',difference:'color',target:'#4b81bf',evidence:'金边相同，仅底板颜色不同'};
+ const blue={componentId:'C01',referenceBBox:[4,3,34,25],z:1,includes:'连续边框',excludes:'数字',evidence:'底板轮廓',
+  status:'observed',observationMethod:'actual-image-review',palette,repeatBoxes:[[4,30,34,52]],
+  instanceDetails:[{placementId:'A',interactable:true},{placementId:'B',interactable:false,presentation:{grayscale:1}}]};
+ const green={...blue,componentId:'C02',referenceBBox:[40,3,70,25],repeatBoxes:[[40,30,70,52]],palette:{...palette,target:'#269e58'},
+  instanceDetails:[{placementId:'C',completeness:.8},{placementId:'D',interactable:true,presentation:{grayscale:1}}]};
+ const observation={listPath,listSha256:digest(listing),observations:[blue,green],planDigest:m.incremental.digest,decisions:[]};
+ await work('publish',{pageId,ticket,observation:{...observation,planDigest:'0'.repeat(64)}},409);
+ await work('publish',{pageId,ticket,observation});
+ const origin={batchId:pack.batchId,hash:pack.hash};
+ const plan=await ok(path+'/assembly-plan',origin);
+ assert.deepEqual(plan.pageIds,[pageId],JSON.stringify(plan.skips));
+ const [{instances,gray,recolor,fresh}]=plan.details;
+ assert.deepEqual({instances,gray,recolor,fresh},{instances:4,gray:2,recolor:[{id:'C02',baseId:'C01',target:'#269e58'}],fresh:1});
+ assert.equal(plan.budget,6);
+ assert.equal((await work('status')).pages[0].used,0);
+});
+
+test('工程增量引用父页已交付母版，子页只新增绿色配方与灰态，无需新增调用',async t=>{
+ const f=await family(t,2,true,assemblyOwner),{ok,path,pageIds:[a,b]}=f;
+ const {adoptionFixtureList,qualifyRestorationComponent}=await import('../../test-support/image-version-restoration-fixture.js');
+ const palette={group:'sign',difference:'color',target:'#4b81bf',evidence:'金边和透明轮廓一致'};
+ const api='/api/canvas/component-observation',rest='/api/canvas/component-restoration';
+ const prepared=await ok(api+'/prepare',f.target);
+ const blue={componentId:'C01',referenceBBox:[4,3,34,25],z:0,includes:'连续边框',excludes:'数字',evidence:'底板轮廓',
+  status:'observed',observationMethod:'actual-image-review',palette};
+ await ok(api+'/publish',{target:prepared.target,listPath:prepared.list.filePath,listSha256:digest(adoptionFixtureList),observations:[blue]});
+ await qualifyRestorationComponent({ok,...f.target,directory:f.root});
+ const {restoration}=await ok(rest+'/state?'+new URLSearchParams(f.target));
+ const {project}=await ok(rest+'/generate',{...f.target,versionId:restoration.versionId,revision:(await ok(f.projectPath)).revision});
+ const original=project.pages.find(p=>p.id===a).instances.find(i=>i.restorationMember);
+ const pack=await ok(path+'/freeze',{stage:'observe',pageIds:[b],operationId:randomUUID(),scopeDigest:(await ok(path+'/scope')).scopeDigest});
+ const work=f.action(pack),{ticket}=await work('take',{pageId:b}),m=await work('prepare',{pageId:b,ticket});
+ const listing=adoptionFixtureList+'| C02 | 绿色底板 | 连续边框 | 透明PNG | panel-green |\n';
+ const listPath=m.filePath.replace(/\.[^.]+$/,'(组件列表).md');
+ await writeFile(listPath,listing);
+ const decision={pageId:a,sourceId:'C01',componentId:'C01',action:'layout',referenceBBox:[4,3,34,25],z:1,
+  instanceDetails:[{placementId:'A',interactable:true},{placementId:'B',interactable:false,presentation:{grayscale:1}}],
+  repeatBoxes:[[4,30,34,52]],evidence:'同款仅程序置灰'};
+ const green={...blue,componentId:'C02',referenceBBox:[40,3,70,25],repeatBoxes:[[40,30,70,52]],palette:{...palette,target:'#269e58'},
+  instanceDetails:[{placementId:'C',completeness:.8},{placementId:'D',interactable:true,presentation:{grayscale:1}}]};
+ await work('publish',{pageId:b,ticket,observation:{listPath,listSha256:digest(listing),observations:[green],
+  planDigest:m.incremental.digest,decisions:[decision]}});
+ const origin={batchId:pack.batchId,hash:pack.hash},plan=await ok(path+'/assembly-plan',origin);
+ assert.deepEqual(plan.pageIds,[b],JSON.stringify(plan.skips));
+ assert.equal(plan.budget,0);
+ const job=await ok(path+'/freeze',{operationId:plan.operationId,stage:'assemble',pageIds:[b],scopeDigest:plan.scopeDigest,
+  assembleFrom:origin,planHash:plan.planHash,batchLimit:0,authorizeGeneration:false});
+ const run=f.action(job);
+ for(const phase of ['produce','restore','adapt']){
+  const take=await run('next');
+  assert.equal(take.phase,phase);
+  await run('prepare',{pageId:b,ticket:take.ticket});
+ }
+ const done=await run('status');
+ assert.equal(done.pages[0].state,'completed',done.pages[0].reason);
+ assert.equal(done.pages[0].used,0);
+ const reloaded=await ok(f.projectPath+'/open',{});
+ const derived=reloaded.versions.find(v=>v.origin==='recolor');
+ assert.equal(derived.recipe.baseVersionId,original.versionId);
+ const route=f.projectPath+'/pages/'+b+'/image-version-canvas';
+ const node=(await ok(route)).nodes.find(n=>n.kind==='layered');
+ const {layout}=await ok(route+'/nodes/'+node.id+'/versions/'+node.versionId+'/layers');
+ assert.deepEqual(layout.layers.map(l=>[l.placementId,l.versionId]).sort(),[['A',original.versionId],['B',original.versionId],['C',derived.id],['D',derived.id]]);
 });

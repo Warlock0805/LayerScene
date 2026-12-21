@@ -1181,3 +1181,37 @@ test('节点同步只变更勾选保存版，历史采用与原 PNG 保留，断
  await ok(base+'/redo',{});
  assert.deepEqual((await ok(route)).nodes,next.nodes);
 });
+
+test('独立灰图合并先预览本页和勾选范围，取消不改绑定，保存后可回到原始版本',async t=>{
+ const {service,projectId,pageId,origin,base,ok}=await layeredFixture(t);
+ const initial=await service.importPng(projectId,{pageId,name:'旧灰图',bytes:solidPng(9,9,100)});
+ const gray=initial.versions.at(-1),target=initial.pages[0].instances.at(-1);
+ const blue=(await service.importPng(projectId,{pageId,name:'正常蓝底',bytes:solidPng(9,9,170)})).versions.at(-1);
+ const second=(await service.createPage(projectId,{operationId:randomUUID(),name:'第二页',width:80,height:40})).pages.at(-1);
+ for(let i=0;i<2;i++)await service.placeImportedVersion(projectId,{pageId:second.id,versionId:gray.id,componentId:gray.componentId,operationId:randomUUID()});
+ const editor=await openEditorPage({origin,projectId});t.after(()=>editor.dispose());
+ const {$}=editor;
+ await editor.click('#canvas-edit-toggle');
+ await $('#layer-list').children.find(row=>row.dataset.id===target.id).onclick({});
+ const open=async()=>{
+  await editor.click('#layer-replace-image');
+  const asset=$('#layer-replace-asset');asset.value=blue.componentId;asset.onchange();
+  const merge=$('#layer-replace-gray');
+  assert.equal(merge?.checked,false);
+  merge.checked=true;merge.onchange();
+  const choice=$('#layer-replace-scope').querySelectorAll('input')[0];
+  choice.checked=true;choice.onchange();
+  assert.match($('#layer-replace-impact').textContent,/旧灰图.*正常蓝底.*2 个实例.*第二页/);
+ };
+ await open();await editor.click('#layer-replace-cancel');
+ assert.equal((await ok(base)).pages[0].instances.at(-2).versionId,gray.id);
+ await open();await editor.click('#layer-replace-confirm');
+ await editor.click('#save-button');
+ const saved=await new ProjectService(service.root).open(projectId);
+ const layers=[saved.pages[0].instances.at(-2),...saved.pages[1].instances];
+ assert.deepEqual(layers.map(l=>[l.versionId,l.presentation?.grayscale,l.interactable]),[[blue.id,1,undefined],[blue.id,1,undefined],[gray.id,undefined,undefined]]);
+ assert.ok(saved.presentationBackup);
+ assert.deepEqual(await service.asset(projectId,gray.id),solidPng(9,9,100));
+ await $('#history-actions').querySelectorAll('button').find(item=>item.textContent==='撤销').onclick();await editor.idle();
+ assert.equal((await ok(base)).pages[0].instances.at(-2).versionId,gray.id);
+});

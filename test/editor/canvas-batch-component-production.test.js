@@ -592,3 +592,55 @@ test('系列独立锁标能归属共用底板，来源观察变化只暂停共�
  const {target:production}=await f.ok('/api/canvas/component-production/prepare',target);
  assert.deepEqual(production.componentIds,['C01']);
 });
+
+test('系列混合制作冻结蓝色母版，绿色和两处灰态不占调用，重开后按原回执恢复两页',async t=>{
+ const f=await fixture(t,{series:true}),{projectId}=f.base;
+ const [base,child,next,other]=(await f.plugin('prepare')).workItems;
+ const palette={group:'sign',difference:'color',target:'#4b81bf',evidence:'金边相同，仅底板颜色不同'};
+ const green={...normal,englishName:'panel-green',color:'绿色'};
+ const listing=list+'| C02 | 绿色底板 | 连续边框 | 透明PNG | panel-green |\n';
+ const first=await publishPage(f,base,listing,[normal,green],[
+  {...observed,palette,repeatBoxes:[[4,30,34,52]],instanceDetails:[{placementId:'A',interactable:true,z:1},
+   {placementId:'B',presentation:{grayscale:1},interactable:false,z:2}]},
+  {...observed,componentId:'C02',referenceBBox:[40,3,70,25],palette:{...palette,target:'#269e58'},
+   instanceDetails:[{placementId:'C',completeness:.8,interactable:true,z:3}]}]);
+ const second=await publishPage(f,child,emptyList,[{...green,state:'灰态',referenceBBox:[5,5,35,27],evidence:'同款仅置灰',
+  instanceDetails:[{placementId:'D',presentation:{grayscale:1},interactable:true,actionHint:'查看解锁条件'}]}],[]);
+ await publishPage(f,next,variant,[selected]);
+ await publishPage(f,other,list);
+ const state=await f.plugin('state'),target=state.workItems[0].productionTarget;
+ assert.equal(state.seriesValidated,true,state.analysisIssue);
+ assert.equal(state.workItems[1].productionTarget,null);
+ assert.deepEqual(target.componentIds,['C01']);
+ assert.equal(await readFile(target.authorityListPath,'utf8'),listing);
+ assert.equal(await readFile(target.listPath,'utf8'),list);
+ const outputDirectory=join(f.root,'切图');
+ const act=action=>runFile(process.env.LAYERSCENE_PYTHON??'python',['-B',workflow,state.productionRoot,action,f.root,base.filePath,target.listPath,outputDirectory],
+  {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+ await act('initialize');
+ const started=await f.plugin('start',{items:[{memberId:base.id,target,outputDirectory}]});
+ assert.equal(started.workItems[0].runs.length,1,started.workItems[0].reason);
+ await act('reserve');
+ await f.restart();
+ for(const action of ['interrupt-save','accept','approve'])await act(action);
+ const [run]=(await f.plugin('sync')).workItems[0].runs;
+ assert.equal(run.summary.reserved_calls,1);
+ assert.equal(run.variants[0].status,'ready',run.variants[0].reason);
+ assert.equal(run.variants[0].id,'C02');
+ const {requestId}=run;
+ await f.ok('/api/canvas/component-production/review',{requestId,planDigest:run.colorPlan.digest,baseId:'C01',versionIds:[run.variants[0].versionId],verdict:'adopt'});
+ async function save(item,{revisionId}){
+  const scope={projectId,pageId:item.pageId,sourceVersionId:item.source.id,componentRevision:revisionId};
+  const api='/api/canvas/component-restoration';
+  const {restoration:{versionId,issues}}=await f.ok(api+'/state?'+new URLSearchParams(scope));
+  assert.ok(versionId,JSON.stringify(issues));
+  const {revision}=await f.ok('/api/projects/'+projectId);
+  const {nodeId}=await f.ok(api+'/generate-node',{...scope,nodeId:item.source.id,imageVersionId:item.source.id,versionId,revision});
+  return (await f.ok('/api/projects/'+projectId+'/pages/'+item.pageId+'/image-version-canvas/nodes/'+nodeId+'/versions/'+versionId+'/layers')).layout.layers;
+ }
+ const layers=[...await save(base,first),...await save(child,second)];
+ assert.deepEqual(layers.map(l=>[l.placementId,l.presentation?.grayscale??0,l.interactable]),[['A',0,true],['B',1,false],['C',0,true],['D',1,true]]);
+ assert.equal(layers[0].versionId,layers[1].versionId);
+ assert.equal(layers[2].versionId,layers[3].versionId);
+ assert.equal(new Set(layers.map(l=>l.versionId)).size,2);
+});

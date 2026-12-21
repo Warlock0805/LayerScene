@@ -12,8 +12,9 @@ import {openEditorPage} from '../../test-support/editor-page.js';
 test('随附版本提供画布组件、换风格、插件的规则和实际执行入口',async()=>{
  const runtime=createWorkflowRuntime();
  const component=await runtime.requireBundledWorkflow('black-white-pair-ui-assets');
- assert.equal(component.version,'black-white-pair-ui-assets-2026-12-21');
- assert.equal(component.fingerprint,'a1349a97ad03ec12016bec0a745612102855124ba254209514fcb6de049dad2a');
+ assert.equal(component.version,'black-white-pair-ui-assets-2026-12-21-p1');
+ const p0=await runtime.requireWorkflowVersion('black-white-pair-ui-assets-2026-12-21');
+ assert.equal(p0.fingerprint,'a1349a97ad03ec12016bec0a745612102855124ba254209514fcb6de049dad2a');
  const history=await runtime.requireWorkflowVersion('black-white-pair-ui-assets-2026-12-16-optimized');
  assert.equal(history.fingerprint,'9e301f7217430cae45fb7bd0d6fabca92900859409aeb4506b1ef8eb04c3b0ba');
  assert.ok(component.files['references/component-identification.md']);
@@ -22,6 +23,12 @@ test('随附版本提供画布组件、换风格、插件的规则和实际执�
  assert.ok(style.files['scripts/verify_ui_output.py']);
  assert.ok(style.files['references/workflow-state.md']);
  const canvas=await runtime.requireBundledWorkflow('open-canvas');
+ for(const [item,fingerprint] of [[style,'55ceaa4d9e11fca38b6db0fd15879ae841051854c928701e93fc5145f20c7656'],
+  [canvas,'e8feabb245e09b2e00a0f4f0d542047ef656fadf8a60cb3f69b1ea9414e77f17']]){
+  assert.equal(item.version,item.name+'-2026-12-21-p1');
+  const old=await runtime.requireBundledWorkflow(item.name,{version:item.name+'-2026-12-16',fingerprint});
+  assert.notEqual(item.root,old.root);
+ }
  assert.ok(canvas.files['SKILL.md']);
  for(const item of [component,style,canvas]){
   assert.match(item.fingerprint,/^[0-9a-f]{64}$/);
@@ -133,7 +140,7 @@ test('个人 Skill 为空、冲突和安装迁移，工程重开后引用相同�
  assert.deepEqual(after.workflows,before.workflows);
  assert.ok(after.workflows.every(w=>w.ready));
  assert.equal(after.capabilities.find(c=>c.id==='analysis').status,'blocked');
- const broken=join(moved,'resources/style-workflow/change-ui-style-2026-12-16/references/workflow-state.md');
+ const broken=join(moved,'resources/style-workflow/change-ui-style-2026-12-21-p1/references/workflow-state.md');
  await writeFile(broken,'已改变');
  const status=await second.call('/api/image-runtime');
  assert.match(status.workflows.find(w=>!w.ready).message,/workflow-state.md.*摘要/);
@@ -170,7 +177,7 @@ test('更多显示随附版本、受影响操作与修复路径，返回后仍�
  assert.match(rows(),/换风格.*verify_ui_output.py.*恢复/);
  assert.match(rows(),/独立委派.*待核对/);
  assert.match(rows(),/Python.*受影响/);
- assert.match(rows(),/black-white-pair-ui-assets.*a1349a97/);
+ assert.match(rows(),/black-white-pair-ui-assets.*ef6dd213/);
  await page.click('#runtime-settings-back');
  assert.equal(page.$('#project-title').textContent,project.name);
  await rename(join(root,'verify-backup'),missing);

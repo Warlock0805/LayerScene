@@ -2317,3 +2317,28 @@ test('宿主忙碌时原请求保持排队，重复提交与查询均不增加�
  await f.tool('layerscene_submit_text_edit',input);await f.tool('layerscene_request_state',{requestId:input.requestId});
  assert.equal(f.envelopes.length,1);assert.equal((await f.call(`/api/projects/${f.p.id}`)).pages[0].instances[0].content,'原始文字');
 });
+
+test('聊天离线核对状态和配色样本，原样返回嵌套参数并拒绝写入目标',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-probe-')),config=join(root,'canvas.json');
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ await writeFile(config,JSON.stringify({mode:'canvas',origin:'http://127.0.0.1:4325/'}));
+ const f=plugin(t,config,{canvas:true}),name='layerscene_component_observation';
+ const detail={placementId:'A',z:2,controlId:'claim',presentation:{grayscale:.4},interactable:false,
+  occlusion:0,completeness:1,condition:'已领取',actionHint:'不可重复领取',restoreWhen:'次日'};
+ const palette={group:'claim',difference:'color',target:'#4b81bf',evidence:'同款',
+  protect:[{x:0,y:0,width:1,height:1}],structureChanged:false,materialChanged:false};
+ const sample={observations:[{componentId:'C01',referenceBBox:[0,0,4,4],includes:'框',excludes:'字',evidence:'样本',
+  observationMethod:'actual-image-review',status:'observed',instanceDetails:[detail],palette}],
+  seriesObservations:[{englishName:'claim',subject:'领取',material:'金',color:'蓝',fixedText:'无',state:'灰',decoration:'无',
+   instanceDetails:[{...detail,placementId:'B',interactable:true}]}],
+  ordinaryTexts:[{content:'领取',classification:'fixed',placementId:'T',presentation:{grayscale:1},interactable:null}]};
+ const args={action:'probe',...sample};
+ assert.deepEqual((await f.tool(name,args)).structuredContent,{observations:[{instanceDetails:[detail],palette}],
+  seriesObservations:[{instanceDetails:sample.seriesObservations[0].instanceDetails}],ordinaryTexts:[{placementId:'T',presentation:{grayscale:1},interactable:null}]});
+ assert.ok((await f.tool(name,{...args,target:{}})).isError);
+ detail.presentation.grayscale='invalid';
+ assert.match((await f.tool(name,args)).content[0].text,/grayscale/);
+ detail.presentation.grayscale=0;
+ palette.target='blue';
+ assert.match((await f.tool(name,args)).content[0].text,/palette\.target/);
+});

@@ -7,12 +7,15 @@ import { spawn } from 'node:child_process';
 const bundle=fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url));
 const previousCanvasRelease={version:'black-white-pair-ui-assets-2026-12-16',fingerprint:'20e4716199146cf678f24ba2a8b91d79eb11809efd7379f9614dac0f88dcdbc3',
  root:fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-12-16/',import.meta.url))};
-export const canvasWorkflowVersion='black-white-pair-ui-assets-2026-12-21';
-const canvasRelease={version:canvasWorkflowVersion,fingerprint:'a1349a97ad03ec12016bec0a745612102855124ba254209514fcb6de049dad2a',
+export const stateWorkflowVersion='black-white-pair-ui-assets-2026-12-21';
+export const canvasWorkflowVersion=stateWorkflowVersion+'-p1';
+const stateRelease={version:stateWorkflowVersion,fingerprint:'a1349a97ad03ec12016bec0a745612102855124ba254209514fcb6de049dad2a',
+ root:fileURLToPath(new URL('../../resources/component-workflow/'+stateWorkflowVersion+'/',import.meta.url))};
+const canvasRelease={version:canvasWorkflowVersion,fingerprint:'ef6dd213ca31f13687349929476005f2d60ac8e1de22f88c43b4c42e88ac1eaf',
  root:fileURLToPath(new URL('../../resources/component-workflow/'+canvasWorkflowVersion+'/',import.meta.url))};
 const optimizedRelease={version:'black-white-pair-ui-assets-2026-12-16-optimized',fingerprint:'9e301f7217430cae45fb7bd0d6fabca92900859409aeb4506b1ef8eb04c3b0ba',
  root:fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-12-16-optimized/',import.meta.url))};
-const bundledReleases={
+const historicalReleases={
   "change-ui-style": {
     "version": "change-ui-style-2026-12-16",
     "source": "change-ui-style 原始规则、引用、执行与验证脚本",
@@ -22,8 +25,22 @@ const bundledReleases={
   "open-canvas": {
     "version": "open-canvas-2026-12-16",
     "source": "叠境插件随附入口",
-    "folder": "plugins/layerscene/skills/open-canvas",
+    "folder": "resources/canvas-workflow/open-canvas-2026-12-16",
     "fingerprint": "e8feabb245e09b2e00a0f4f0d542047ef656fadf8a60cb3f69b1ea9414e77f17"
+  }
+};
+const bundledReleases={
+  "change-ui-style": {
+    "version": "change-ui-style-2026-12-21-p1",
+    "source": "change-ui-style 原始规则、引用、执行与验证脚本",
+    "folder": "resources/style-workflow/change-ui-style-2026-12-21-p1",
+    "fingerprint": "b3985644d909774962244ebfc4b68f2f0bc6b902f642251173ae344f353b3680"
+  },
+  "open-canvas": {
+    "version": "open-canvas-2026-12-21-p1",
+    "source": "叠境插件随附入口",
+    "folder": "plugins/layerscene/skills/open-canvas",
+    "fingerprint": "abccc0bcd59b03ff57a6e201f2bdd0a23dc9ca57761fb5df869ffb5b9668e7c5"
   }
 };
 const managed=fileURLToPath(new URL('../../.runtime/component-runtime/',import.meta.url));
@@ -48,7 +65,7 @@ function run(executable,args,{timeoutMs=30000}={}) {
 }
 
 export function createWorkflowRuntime(options={}) {
- const {resolveDevelopment,skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},previousCanvasRelease,optimizedRelease,canvasRelease,{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${singleVersion}/`,import.meta.url))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${solidSingleVersion}/`,import.meta.url))}],runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run,inspectCanvasPlugin}=options;
+ const {resolveDevelopment,skillRoot=bundle,currentVersion=version,releases=[{version,fingerprint,root:skillRoot},previousCanvasRelease,optimizedRelease,stateRelease,canvasRelease,{version:successorVersion,fingerprint:successorFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${successorVersion}/`,import.meta.url))},{version:intermediateVersion,fingerprint:intermediateFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${intermediateVersion}/`,import.meta.url))},{version:singleVersion,fingerprint:singleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${singleVersion}/`,import.meta.url))},{version:solidSingleVersion,fingerprint:solidSingleFingerprint,root:fileURLToPath(new URL(`../../resources/component-workflow/${solidSingleVersion}/`,import.meta.url))}],runtimeDirectory=managed,configFile=runtimeDirectory+'.json',runProcess=run,inspectCanvasPlugin}=options;
  let {python=process.env.LAYERSCENE_PYTHON||'python'}=options;
  // 发布目录是工具自身的受验证资源表；任务中保存的旧绝对路径不参与定位。
  const catalog=structuredClone(releases);
@@ -139,11 +156,11 @@ export function createWorkflowRuntime(options={}) {
   if(digest(JSON.stringify(Object.fromEntries(listed.map(path=>[path,manifest.files[path]]))))!==release.fingerprint)throw new Error('随附组件工作流不属于已验证发布版本，请恢复对应 LayerScene 版本');
   return manifest;
  }
- async function trustedWorkflowFiles(name){
+ async function trustedWorkflowFiles(name,release=bundledReleases[name]){
   if(name==='black-white-pair-ui-assets')return (await componentManifest(catalog.find(r=>r.version===canvasWorkflowVersion))).files;
-  const {version,fingerprint}=bundledReleases[name];
+  const {version,fingerprint}=release;
   const manifest=JSON.parse(await readFile(new URL('./bundled-workflows.json',import.meta.url),'utf8'));
-  const files=manifest[name]?.files;
+  const files=manifest[release===historicalReleases[name]?version:name]?.files;
   if(!files||digest(JSON.stringify(files))!==fingerprint)throw new Error(version+' 清单指纹不符');
   return files;
  }
@@ -156,10 +173,10 @@ export function createWorkflowRuntime(options={}) {
     const result=await workflow(expected??{version:canvasWorkflowVersion,fingerprint:current?.fingerprint});
     return {name,...result};
    }
-   const release=Object.hasOwn(bundledReleases,name)&&bundledReleases[name];
+   const release=Object.hasOwn(bundledReleases,name)&&(expected?.version===historicalReleases[name].version?historicalReleases[name]:bundledReleases[name]);
    if(!release||expected&&(release.version!==expected.version||release.fingerprint!==expected.fingerprint))throw new Error('无法核对原工作流版本和指纹 '+(expected?.version??name));
    const {version,fingerprint}=release;
-   const files=await trustedWorkflowFiles(name);
+   const files=await trustedWorkflowFiles(name,release);
    const root=fileURLToPath(new URL('../../'+release.folder+'/',import.meta.url));
    if(name==='change-ui-style'){
     for(const path of await readdir(join(root,'scripts'))){

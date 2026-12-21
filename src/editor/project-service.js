@@ -1,3 +1,4 @@
+import {restoreRevision} from './revision-sync.js';
 import {projectRevision} from './manual-revision.js';
 import {withImageVersionAdoption} from './image-version-canvas.js';
 import {hasInstanceState,presentationFeature,stateIssue} from './instance-presentation.js';
@@ -379,6 +380,8 @@ export class ProjectService {
     this.bumpTargets(id, [...(this.projects.get(id)?.pages ?? []), ...p.pages].flatMap(page => page.instances.map(instance => instance.id)));
     this.projects.set(id, p);
     this.history.reset(id);
+    const latest=p.revisionSync?.find(item=>item.revision===p.revision);
+    if(latest)this.history.recordRevision(id,latest.operationId,latest.applied?undefined:'undo');
     const bindingsBefore=JSON.stringify(p.conversationBindings);
     ensureConversationBindings(p);
     if(JSON.stringify(p.conversationBindings)!==bindingsBefore)await this.save(id);
@@ -639,11 +642,23 @@ export class ProjectService {
     p.libraryTrash=deleted?[...trash,versionId]:trash.filter(value=>value!==versionId);
     p.revision++;return copy(p);
   }
-  async undo(id) { return this.restoreEdit(id,'undo'); }
-  async redo(id) { return this.restoreEdit(id,'redo'); }
+  async undo(id,input) { return this.restoreHistoryAction(id,'undo',input); }
+  async redo(id,input) { return this.restoreHistoryAction(id,'redo',input); }
+  restoreHistoryAction(id,direction,input){
+    if(input?.syncId===undefined)return this.restoreEdit(id,direction);
+    return this.protectHistoryDuring(id,()=>{
+      this.checkEditorRevision(id,input.expectedRevision);
+      return restoreRevision(this,id,input.syncId,direction);
+    });
+  }
   async restoreEdit(id,direction,checkingDeletion=false) {
     // 资源状态保存或回滚结束后，再读取当前工程和历史。
     while(this.historyBarriers.has(id))await this.historyBarriers.get(id).catch(()=>{});
+    const syncId=this.history.revisionTarget(id,direction);
+    if(syncId){
+      const restore=()=>restoreRevision(this,id,syncId,direction);
+      return checkingDeletion?this.withHistoryBarrier(id,restore):this.protectHistoryDuring(id,restore);
+    }
     const move=this.history.positionTarget(id,direction);
     if(move){
       const restore=async()=>{
@@ -710,6 +725,7 @@ export class ProjectService {
     if(before.imageVersionLayouts)p.imageVersionLayouts=before.imageVersionLayouts;
     if(before.reuseOperations)p.reuseOperations=before.reuseOperations;
     if(before.versionSync)p.versionSync=before.versionSync;
+    if(before.revisionSync)p.revisionSync=before.revisionSync;
     if(before.sceneVisuals)p.sceneVisuals=before.sceneVisuals;
     if(before.savedStyles)p.savedStyles=copy(before.savedStyles);
     if(before.projectStyles)p.projectStyles=copy(before.projectStyles);else delete p.projectStyles;
@@ -1058,7 +1074,11 @@ export class ProjectService {
             }
             else if(applyCanvasAssembly){this.history.record(current);applyCanvasAssembly(current);}
             else if(applyRestoration){this.history.record(current);applyRestoration(current);}
-            else if(applyLayerReview){this.history.record(current);applyLayerReview(current);}
+            else if(applyLayerReview){
+              if(bindingChange.syncId)this.history.recordRevision(id,bindingChange.syncId,bindingChange.direction);
+              else this.history.record(current);
+              applyLayerReview(current);
+            }
             else if(applyPageLayout){this.history.record(current);applyPageLayout(current);}
             else if(applyImageVersionCanvas)applyImageVersionCanvas(current);
             else if(bindingChange.canvasBatchAttachments)current.canvasBatchAttachments=p.canvasBatchAttachments;

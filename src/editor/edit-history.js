@@ -24,9 +24,22 @@ export class EditHistory {
   record(project, positionEdit) {
     if (!this.entries.has(project.id)) this.reset(project.id);
     const entry = this.entries.get(project.id);
-    entry.past.push(positionEdit ? {positionEdit} : snapshotOf(project, entry.past.findLast(item => !item.positionEdit)));
+    entry.past.push(positionEdit ? {positionEdit} : snapshotOf(project, entry.past.findLast(item => !item.positionEdit && !item.syncId)));
     if (entry.past.length > 100) entry.past.shift();
     entry.future = [];
+  }
+  revisionTarget(id,direction){
+    return this.entries.get(id)?.[direction==='undo'?'past':'future'].at(-1)?.syncId;
+  }
+  recordRevision(id,syncId,direction){
+    if(!this.entries.has(id))this.reset(id);
+    const {past,future}=this.entries.get(id);
+    if(direction==='undo')past.pop();
+    else if(direction==='redo')future.pop();
+    else future.length=0;
+    const stack=direction==='undo'?future:past;
+    stack.push({syncId});
+    if(stack.length>100)stack.shift();
   }
   positionTarget(id, direction) {
     return this.entries.get(id)?.[direction === 'undo' ? 'past' : 'future'].at(-1)?.positionEdit;
@@ -45,6 +58,7 @@ export class EditHistory {
     if (!entry) return;
     const removed = new Set(resourceIds);
     for (const key of ['past','future']) entry[key] = entry[key].filter(snapshot => {
+      if (snapshot.syncId) return true;
       if (snapshot.positionEdit) return kind !== 'page' || !removed.has(snapshot.positionEdit.pageId);
       if (kind === 'reference') return !snapshot.referencePlanning?.references.some(ref => removed.has(ref.id));
       if (kind === 'version') return !snapshot.versions.some(version => removed.has(version.id));

@@ -45,6 +45,7 @@
     <button id="runtime-settings-button" type="button">随附工作流与图片依赖</button>
     <button id="subscription-settings-button" type="button">ChatGPT 订阅</button>
     <button id="client-settings-button" type="button">Codex 连接设置</button>
+    <button id="about-button" type="button" aria-haspopup="dialog" aria-controls="about-dialog">关于叠境</button>
     <button id="feedback-button" type="button" aria-haspopup="dialog">问题反馈</button>
     <button id="global-style-button" type="button" aria-controls="global-style-library">风格库</button>
    </section>
@@ -61,6 +62,33 @@
   </div></details>
  </nav>
 </header>
+<dialog id="about-dialog" class="card modal-card" aria-labelledby="about-title">
+ <h2 id="about-title">关于叠境</h2>
+ <p id="update-current"></p>
+ <section>
+  <p id="update-trust"></p>
+  <div id="update-setup" hidden>
+   <label>可信签名指纹<input id="update-pin" autocomplete="off" spellcheck="false" maxlength="64" placeholder="64 位 SHA-256 指纹"></label>
+   <button id="update-save" type="button">已独立核对，保存指纹</button>
+  </div>
+ </section>
+ <p>检查更新将读取 GitHub 正式发布信息与签名清单。确认后下载 Windows x64 插件包，验证通过后暂存。</p>
+ <button id="update-check" type="button">检查更新</button>
+ <section id="update-offer" hidden>
+  <h3>可用更新</h3>
+  <pre id="update-target"></pre>
+  <button id="update-download" type="button" class="primary">确认下载并验证</button>
+ </section>
+ <section>
+  <h3>手动选包</h3>
+  <p>请用自己的账号从 <a href="https://github.com/Warlock0805/LayerScene/releases" target="_blank" rel="noreferrer">GitHub Releases</a> 的同一正式版下载 ZIP 和 LayerScene-release.json，按住 Ctrl 同时选择两个文件。</p>
+  <input type="file" id="update-files" multiple accept=".zip,.json" aria-label="选择 ZIP 和签名清单">
+ </section>
+ <p id="update-candidate" hidden></p>
+ <button id="update-cancel" type="button" hidden>取消下载</button>
+ <p id="update-status" role="status" aria-live="polite"></p>
+ <div class="modal-actions"><button id="update-close" type="button">关闭</button></div>
+</dialog>
 <dialog id="feedback-dialog" class="card modal-card" aria-labelledby="feedback-title">
  <h2 id="feedback-title">问题反馈</h2>
  <form id="feedback-form" autocomplete="off" spellcheck="false">

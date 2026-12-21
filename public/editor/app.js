@@ -1,3 +1,4 @@
+import {initPluginUpdates} from './plugin-updates.js';
 import {initFeedback} from './feedback.js';
 import {initProjectCreative} from './project-creative.js';
 import {imageEditTaskUrl,registerImageVersionEdits,selectImageVersionRegions} from './image-version-edits.js';
@@ -73,6 +74,7 @@ const restorationTarget=project=>canvasIdPattern.test(restorationBatch)&&canvasI
  workspaceAddress.searchParams.get('restorationBatch')===restorationBatch&&workspaceAddress.searchParams.get('restorationItem')===restorationItem&&
  project?.restorationOrigin?.batchId===restorationBatch&&project?.restorationOrigin?.itemId===restorationItem;
 let project=null, selectedId=null, activePageId=null, dirty=false, pending=false, dragging=false, deferredProject=null, inlineEditor=null;
+initPluginUpdates({api:editorRequest,token});
 const feedback=initFeedback({api:editorRequest,getProjectId:()=>project?.id});
 let candidatePreview=null,conversations=null,pendingDraftWorkbench=null,batchReadinessWorkbench=null;
 let canvasVersionView=null,canvasEditing=false,showImageVersions=false,returnToImageVersions=false,saveError=null;
@@ -479,7 +481,7 @@ function notice(message,kind=''){
  if(kind==='success')noticeTimer=setTimeout(()=>{status.hidden=true;},3200);
 }
 async function rawApi(path,body){return feedback.request(path,body);}
-async function editorRequest(path,body){const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,errorCode:data.errorCode,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges,batchExportPages:data.batchExportPages});return data;}
+async function editorRequest(path,body,signal){const response=await fetch(path,{signal,method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,errorCode:data.errorCode,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges,batchExportPages:data.batchExportPages});return data;}
 const assemblyViewport=$('#viewport'),assemblyCanvas=$('#canvas-observation-assembly-canvas');
 const assemblyArea=$('#canvas-observation-assembly'),viewportHome=assemblyViewport.parentElement;
 let assemblyPreviousScroll;

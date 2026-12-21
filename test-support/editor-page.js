@@ -74,7 +74,7 @@ export async function openEditorPage({origin, projectId, previewPng, storage=new
     const dependencies=file==='batch-workbench'?['text-renderer','export-panel','batch-workbench-art-revisions','batch-workbench-adaptation','batch-workbench-layout','batch-workbench-art-delivery','batch-workbench-program-delivery'].filter(name=>!modules?.includes(name)):[];
     if(['canvas-component-observation','canvas-component-batches','batch-workbench-component-assets'].includes(file)&&
        !editorModules.has('./component-production-progress.js'))dependencies.push('component-production-progress');
-    if(file==='app')dependencies.push('feedback-report','feedback');
+    if(file==='app')dependencies.push('feedback-report','feedback','plugin-updates');
     if(file==='canvas-component-observation')dependencies.push('instance-presentation');
     for(const name of [...dependencies,file]){
       const source=await readFile(new URL(name==='page-state'?'../src/editor/page-state.js':`../public/editor/${name}.js`,import.meta.url),'utf8');

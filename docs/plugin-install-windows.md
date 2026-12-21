@@ -2,7 +2,20 @@
 
 ## 首次安装
 
-使用 Windows 10 或 11 x64 及支持本地插件市场和本地 MCP 的 Codex 桌面端。通过团队可信渠道核对正式版本、签名指纹和 ZIP 摘要。完整解压到长期保留的短路径，保留隐藏的 `.agents` 等目录。工程、备份和更新使用独立位置。
+使用 Windows 10 或 11 x64 及支持本地插件市场和本地 MCP 的 Codex 桌面端。通过团队可信渠道核对正式版本、签名指纹和 ZIP 摘要。请从 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases) 的同一正式版下载原名 ZIP 和 LayerScene-release.json。先通过独立可信渠道取得团队公布的版本、ZIP 的 SHA-256 和签名公钥指纹。缺少任一项时先联系维护者。
+
+在下载目录打开 PowerShell，核对以下两行输出是否分别与团队提供的 ZIP 摘要和 64 位公钥指纹一致。签名指纹取自公钥 DER SPKI 的 SHA-256。只在两项都一致且版本正确时继续。下载页与附件中的自报指纹不能代替团队确认。
+
+```powershell
+$zip = Read-Host '输入官网下载的完整 ZIP 文件名'
+(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+$key = (Get-Content -LiteralPath .\LayerScene-release.json -Raw -Encoding UTF8 | ConvertFrom-Json).publicKey
+$hash = [System.Security.Cryptography.SHA256]::Create()
+try { [BitConverter]::ToString($hash.ComputeHash([Convert]::FromBase64String($key))).Replace('-', '') }
+finally { $hash.Dispose() }
+```
+
+完整解压到长期保留的短路径，保留隐藏的 `.agents` 等目录。工程、备份和更新使用独立位置。
 
 在包含 `release.json` 的解压目录打开 PowerShell。先在 Codex 的插件管理中查看已有来源。若已存在 `layerscene-local`，请按下文核对来源，避免重复注册。首次安装使用当前账号的 Codex CLI 依次执行
 
@@ -18,6 +31,12 @@ codex plugin add layerscene@layerscene-local --json
 - **本机安装**　在插件管理中确认来源路径及版本和 `release.json` 一致。保留该市场目录。
 - **聊天工具**　在新聊天选择「@叠境」，发送「打开画布」。缺少工具或字段时重新打开聊天，必要时重启 Codex。插件安装成功仅说明本机已安装。
 - **编辑器**　画布和 [网页编辑器](http://127.0.0.1:4325/) 共用一个本机服务。「更多」中检查图片与组件依赖、工作流版本及能力。导入样例，编辑、保存、重开后导出，确认可读。已就绪的本地编辑和导出可离线使用。订阅、聊天和生成需要使用者自己的 Codex 账号、权限及相应网络连接。
+
+## 检查正式版本
+
+首次打开「更多 → 关于叠境」，输入团队独立提供的签名公钥指纹，核对后点「已独立核对，保存指纹」。暂未收到可信指纹时可以继续本地编辑。
+
+点「检查更新」查看当前运行版本、目标版本、兼容范围和变更说明。点「确认下载并验证」才开始下载 ZIP。网络中断、限流或私有仓库无法匿名读取时，可用自己的 GitHub 账号取得同一正式版的两个附件，在「手动选包」按住 Ctrl 同时选中。两种方式都验证签名、版本和包内文件。验证成功后显示已暂存的候选版本，现有工程和服务保持原状。
 
 ## 恢复
 

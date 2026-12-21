@@ -14,3 +14,26 @@ if ($LASTEXITCODE -eq 0) { node scripts/build-plugin-market.mjs $env:LAYERSCENE_
 ```
 
 保留命令输出中的提交、附件名、大小、SHA-256 和文件数。输出目录中存在同名 ZIP 时改用新目录。包内 `release.json` 记录除自身外所有文件。独立签名清单应覆盖完整 ZIP。外部分发前核对第三方许可与再分发条款，并在独立 Windows x64 环境按随包说明实装，核实宿主展开 MCP 命令、当前聊天工具、固定 4325 服务和停用重装。构建与隔离测试不会注册市场或发布附件。
+
+## 准备正式签名清单
+
+仅限已获授权的维护者在受控签名机上操作。先确认 ZIP 来自审核过的干净提交，产品版本、提交和摘要与构建记录一致。需要独立保管的 Ed25519 私钥和通过可信渠道预先分发的公钥指纹。指纹使用公钥 DER 编码的 SPKI 字节的 SHA-256，写成 64 位十六进制。签名工具通过标准输入接收 PEM 格式的私钥，不从 Git、GitHub 或用户配置中取密钥。
+
+在构建用的 PowerShell 窗口中执行。签名机使用能输出 PEM 的密钥管理工具时，可将其标准输出直接接入同一管道。下例使用签名机受控目录中的既有私钥。禁止将私钥放入工作树、构建输入或输出目录。
+
+```powershell
+$zip = (Get-ChildItem -LiteralPath $output -Filter 'LayerScene-*-win-x64.zip' -File)
+if (@($zip).Count -ne 1) { throw '请核对唯一的待签名 ZIP' }
+$keyFile = Read-Host '输入授权签名机的 Ed25519 PEM 文件路径'
+$manifest = Join-Path $output 'LayerScene-release.json'
+Get-Content -LiteralPath $keyFile -Raw | node scripts/sign-plugin-market.mjs $zip.FullName $manifest
+if ($LASTEXITCODE -ne 0) { throw '签名未完成，请核对密钥、附件和输出目录' }
+```
+
+该命令先检查市场包，再签署 UTF-8 编码的 `payload` 字符串原文，输出仅含公钥、签名和正文的外部清单。核对输出的 `signingKeyId`、`tag`、`commit` 和 `assets`。正式发布需另行授权。在 [Warlock0805/LayerScene](https://github.com/Warlock0805/LayerScene/releases) 使用与清单一致的提交和标签 `v主.次.补丁`，保留两个原名附件，并通过独立可信渠道向同事提供版本、ZIP 摘要与公钥指纹。草稿和预发布使用独立测试密钥，不得使用正式签名。
+
+## 本机验证与切换交接
+
+- 运行 `node --test test/editor/plugin-updates.test.js`。可设置 `LAYERSCENE_TEST_ZIP` 为真实市场 ZIP 的绝对路径，检查一次性测试签名、导入与复验。将 `npm_lifecycle_event` 设为 `test:browser` 可同时运行隔离 Edge 用例。用例以模拟发布响应替代 GitHub 联网，仅在临时目录保存测试包。
+- 更新模块位于 `src/editor/plugin-updates.js`。编辑器用私有数据目录下的 `updates` 保存 `trusted.sha256` 和独立候选目录。受信任指纹由使用者首次确认后写入，更换时由管理员先独立核对并归档旧配置，再配置新指纹。旧指纹签名的候选会失效。
+- `createPluginUpdates({directory})` 的 `status()` 返回当前运行版本、指纹和本机候选标识。标识仅供定位。切换前再次调用 `candidate(id)`，用返回的 `release`、`signingKeyId` 及 `files` 中的原始已核验内容完成版本对照和独立目录准备。校验失败时保留现有服务，禁止复用上次校验结果。未配置指纹时不能导入或下载候选。

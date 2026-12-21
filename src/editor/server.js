@@ -1,3 +1,4 @@
+import {createPluginUpdates,updateRequest} from './plugin-updates.js';
 import {createFeedback} from './feedback.js';
 import {createBatchReadiness} from './batch-readiness.js';
 import {exportLibrarySelection} from './page-export.js';
@@ -115,7 +116,8 @@ import {productionExperienceState,recordProductionFeedback,verifyProductionExper
 
 const developmentTools=releaseVersion?null:await import('./workflow-development.js');
 
-export function createEditorServer({ root, workflowDevelopment, service = new ProjectService(root), feedbackOptions, codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,componentProductionSkillDirectory } = {}) {
+export function createEditorServer({ root, workflowDevelopment, service = new ProjectService(root), feedbackOptions, updateOptions, codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,componentProductionSkillDirectory } = {}) {
+  const pluginUpdates=createPluginUpdates({directory:join(dataLocation?.privateDirectory??service.root,'updates'),...updateOptions});
   const feedback=createFeedback({openDirectory,...feedbackOptions});
   const canvasFilePreviews=createCanvasFilePreviews(service);
   const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews,{
@@ -1524,12 +1526,19 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       staticFiles['/batch-workbench-adaptation.js']='batch-workbench-adaptation.js';
       staticFiles['/batch-workbench-program-delivery.js']='batch-workbench-program-delivery.js';
       staticFiles['/batch-workbench-art-revisions.js']='batch-workbench-art-revisions.js';
+      staticFiles['/plugin-updates.js']='plugin-updates.js';
       staticFiles['/feedback.js']='feedback.js';
       staticFiles['/feedback-report.js']='feedback-report.js';
       staticFiles['/batch-workbench.css']='batch-workbench.css';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
       const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
       if(!same(req.headers['x-layerscene-token'])&&!same(cookie)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
+      const update=url.pathname.match(/^\/api\/updates\/(status|trust|check|download|import)$/);
+      if(update&&req.method==='POST'){
+        if(!same(req.headers['x-layerscene-token']))throw new ProjectError('提交凭据已失效，请刷新编辑器',403);
+        try{return send(200,await updateRequest(pluginUpdates,update[1],req,res));}
+        catch(error){throw new ProjectError(error.message,400);}
+      }
       const comparison=url.pathname.match(/^\/api\/image-version-comparisons\/([0-9a-f-]{36})(?:\/(left|right|open))?$/);
       if(comparison){
         const [,id,action]=comparison;

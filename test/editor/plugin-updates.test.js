@@ -1,0 +1,325 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createHash,generateKeyPairSync,verify,sign} from 'node:crypto';
+import {mkdtemp,readFile,writeFile,rm,readdir} from 'node:fs/promises';
+import {basename,join} from 'node:path';
+import {tmpdir} from 'node:os';
+
+const zip=process.env.LAYERSCENE_TEST_ZIP;
+const sha=data=>createHash('sha256').update(data).digest('hex');
+const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+const spki=publicKey.export({format:'der',type:'spki'});
+const fingerprint=sha(spki);
+async function scratch(t){
+ const dir=await mkdtemp(join(tmpdir(),'ls-up-'));
+ t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:5}));
+ return dir;
+}
+test('隔离签名工具核对真实市场包，外清单签名覆盖完整附件身份且只写新文件',{skip:!zip},async t=>{
+ const dir=await scratch(t),file=join(dir,'LayerScene-release.json');
+ const run=()=>execFileSync(process.execPath,['scripts/sign-plugin-market.mjs',zip,file],{
+  input:privateKey.export({format:'pem',type:'pkcs8'}),stdio:'pipe',encoding:'utf8'});
+ assert.ok(run().includes(fingerprint));
+ const {payload,signature,publicKey:key}=JSON.parse(await readFile(file));
+ assert.equal(key,spki.toString('base64'));
+ assert.ok(verify(null,Buffer.from(payload),publicKey,Buffer.from(signature,'base64')));
+ const manifest=JSON.parse(payload);
+ assert.equal(manifest.signingKeyId,fingerprint);
+ const bytes=await readFile(zip);
+ assert.deepEqual(manifest.assets,[{name:basename(zip),size:bytes.length,sha256:sha(bytes)}]);
+ assert.equal(manifest.repository,'Warlock0805/LayerScene');
+ assert.equal(manifest.channel,'stable');
+ assert.throws(run,/EEXIST/);
+ assert.deepEqual(await readdir(dir),['LayerScene-release.json']);
+ const updates=service(join(dir,'updates'),{currentVersion:'0.0.0'});
+ await updates.trust({fingerprint,confirmed:true});
+ const {id}=await updates.importPackage({name:basename(zip),bytes,envelope:JSON.parse(await readFile(file))});
+ const candidate=await updates.candidate(id);
+ assert.equal(candidate.files.size,candidate.release.files.length+1);
+ assert.equal(candidate.release.tag,manifest.metadata.tag);
+ assert.ok(candidate.files.has('layerscene/runtime/python/python.exe'));
+});
+
+import {zipFiles} from '../../src/editor/zip.js';
+import {createPluginUpdates} from '../../src/editor/plugin-updates.js';
+
+const version='1.2.10',name='LayerScene-1.2.10-win-x64.zip',tag='v1.2.10';
+const json=data=>Buffer.from(JSON.stringify(data));
+function market(change=()=>{}){
+ const files=new Map();
+ function add(path,data='ok'){files.set(path,typeof data==='string'?Buffer.from(data):json(data));}
+ add('.agents/plugins/marketplace.json',{name:'layerscene-local',plugins:[{name:'layerscene',source:{source:'local',path:'./layerscene'}}]});
+ for(const p of ['','.codex-plugin/']){
+  add('layerscene/'+p+'plugin.json',{name:'layerscene',version});
+ }
+ for(const prefix of ['','.'])add('layerscene/'+prefix+'mcp.json',{mcpServers:{layerscene:{
+  command:'${PLUGIN_ROOT}/runtime/node/node.exe',args:['${PLUGIN_ROOT}/server.mjs','--canvas-config','${PLUGIN_ROOT}/canvas.json'],cwd:'${PLUGIN_ROOT}'}}});
+ add('layerscene/app/package.json',{version,layersceneRelease:true,type:'module'});
+ add('layerscene/server.mjs',"protocolVersion:'2024-11-05',serverInfo:{name:'layerscene',version:'1.2.10'} layerscene_open_canvas layerscene_component_observation");
+ for(const file of ['canvas.json','app/src/editor/start.js','app/public/editor/index.html','runtime/node/node.exe','runtime/python/python.exe','runtime/python/PIL/__init__.py','runtime/python/PIL/_imaging.cp311-win_amd64.pyd'])add('layerscene/'+file);
+ const workflows=[],bundled={};
+ for(const [skill,folder] of Object.entries({'black-white-pair-ui-assets':'component','change-ui-style':'style','open-canvas':'canvas',
+  'component-assembly':'creative','component-reuse':'creative','project-restyle':'style'})){
+  const v=skill+'-v1',path=skill==='open-canvas'?'layerscene/skills/open-canvas':'layerscene/resources/'+folder+'-workflow/'+v;
+  add(path+'/SKILL.md');
+  const hashes={'SKILL.md':sha('ok')};
+  if(folder==='component')add(path+'/manifest.json',{schema:'layerscene-component-workflow-v1',version:v,files:hashes,dependencies:{pillow:'10.3.0'}});
+  if(['open-canvas','change-ui-style'].includes(skill))bundled[skill]={files:hashes};
+  workflows.push({name:skill,version:v,path,fingerprint:folder==='component'||bundled[skill]?sha(json(hashes)):sha('ok')});
+ }
+ add('layerscene/app/src/editor/bundled-workflows.json',bundled);
+ const release={schemaVersion:1,productVersion:version,tag,commit:'a'.repeat(40),pluginVersion:version,editorVersion:version,
+  protocolVersion:'2024-11-05',requiredCapabilities:['layerscene_open_canvas','layerscene_component_observation'],workflows,
+  platform:'win32',arch:'x64',runtimeVersions:{node:'24.22.2',python:'3.11.9',pillow:'10.3.0'},minReadableSchema:1,writableSchema:1,requiredMigrations:[],
+  files:[...files].map(([path,data])=>({path,size:data.length,sha256:sha(data)}))};
+ change(release,files);
+ add('release.json',release);
+ const {files:list,...metadata}=release;
+ return signed(zipFiles(files),metadata);
+}
+function signed(bytes,metadata){
+ const payload=JSON.stringify({repository:'Warlock0805/LayerScene',channel:'stable',signingKeyId:fingerprint,
+  assets:[{name,size:bytes.length,sha256:sha(bytes)}],metadata});
+ const envelope={publicKey:spki.toString('base64'),payload,signature:sign(null,Buffer.from(payload),privateKey).toString('base64')};
+ return {name,bytes,envelope};
+}
+const service=(directory,options={})=>createPluginUpdates({directory,currentVersion:'1.2.9',platform:'win32',arch:'x64',...options});
+test('手动选包需要独立确认可信指纹，拒绝清单篡改和损坏附件，候选重开后再次验签',async t=>{
+ const dir=await scratch(t),updates=service(dir),sample=market();
+ await assert.rejects(updates.importPackage(sample),/指纹/);
+ await assert.rejects(updates.trust({fingerprint}),/确认/);
+ await updates.trust({fingerprint,confirmed:true});
+ await assert.rejects(updates.trust({fingerprint:'0'.repeat(64),confirmed:true}),/已配置/);
+ for(const change of [{signature:'AA=='},{payload:sample.envelope.payload+' '},{publicKey:'AA=='}])
+  await assert.rejects(updates.importPackage({...sample,envelope:{...sample.envelope,...change}}),/签名|指纹/);
+ await assert.rejects(updates.importPackage({...sample,name:'wrong.zip'}),/附件/);
+ await assert.rejects(updates.importPackage({...sample,bytes:sample.bytes.subarray(1)}),/长度/);
+ await assert.rejects(updates.importPackage({...sample,bytes:Buffer.alloc(sample.bytes.length)}),/摘要/);
+ const {id}=await updates.importPackage(sample);
+ assert.equal((await updates.status()).currentVersion,'1.2.9');
+ const candidate=await service(dir).candidate(id);
+ assert.equal(candidate.signingKeyId,fingerprint);
+ assert.equal(candidate.release.productVersion,version);
+ assert.ok(candidate.files.has('layerscene/server.mjs'));
+ await writeFile(join(dir,id,name),'bad');
+ await assert.rejects(updates.candidate(id),/长度/);
+});
+
+test('拒绝有可信签名但运行清单不兼容、越界、缺件或降级的版本',async t=>{
+ const dir=await scratch(t),updates=service(dir);
+ await updates.trust({fingerprint,confirmed:true});
+ for(const [change,pattern] of [
+  [r=>r.platform='linux',/平台/],[r=>r.arch='arm64',/平台/],[r=>r.tag='v1.2.10-rc',/版本/],
+  [r=>r.pluginVersion='2.0.0',/版本/],[r=>r.editorVersion='1.0.1',/版本/],[r=>r.commit='',/版本/],
+  [r=>r.protocolVersion='未知',/协议/],[r=>r.requiredCapabilities.push('unknown'),/能力/],
+  [r=>r.runtimeVersions.python='3.9.0',/依赖/],[r=>r.workflows=[],/工作流/],
+  [r=>r.workflows[0].fingerprint='a'.repeat(64),/工作流/],
+  [r=>r.requiredMigrations=['rewrite'],/工程/],[r=>r.minReadableSchema=2,/工程/],
+  [r=>r.files[0].sha256='a'.repeat(64),/摘要/],[(r,files)=>files.delete('layerscene/server.mjs'),/清单/],
+  [(r,files)=>files.delete('layerscene/runtime/node/node.exe')&&r.files.splice(r.files.findIndex(f=>f.path.endsWith('node.exe')),1),/依赖|入口/]
+ ])await assert.rejects(updates.importPackage(market(change)),pattern);
+ const sample=market();
+ await assert.rejects(service(dir,{currentVersion:'1.3.0'}).importPackage(sample),/版本/);
+ await assert.rejects(service(dir,{arch:'arm64'}).importPackage(sample),/平台/);
+ const meta=JSON.parse(sample.envelope.payload).metadata;
+ const broken=Buffer.from(sample.bytes);
+ broken.write('../evil',30);
+ await assert.rejects(updates.importPackage(signed(broken,meta)),/路径/);
+ await assert.rejects(updates.importPackage(signed(sample.bytes,{...meta,commit:'b'.repeat(40)})),/清单/);
+ assert.deepEqual((await updates.status()).candidates,[]);
+});
+
+const api='https://api.github.com/repos/Warlock0805/LayerScene/releases/';
+function github(sample=market()){
+ const history=[];
+ const release={tag_name:tag,draft:false,prerelease:false,body:'新的功能 <b>说明</b>',assets:[
+  {id:123,state:'uploaded',name:'LayerScene-release.json',size:json(sample.envelope).length},
+  {id:456,state:'uploaded',name,size:sample.bytes.length}
+ ]};
+ const fetchImpl=async(url,options)=>{
+  history.push(url);
+  assert.equal(options.credentials,'omit');
+  assert.equal(options.redirect,'manual');
+  assert.equal(new Headers(options.headers).has('Authorization'),false);
+  if(url===api+'latest')return Response.json(release);
+  if(url===api+'assets/123')return Response.json(sample.envelope);
+  if(url===api+'assets/456')return Response.redirect('https://release-assets.githubusercontent.com/example');
+  if(url==='https://release-assets.githubusercontent.com/example')return new Response(sample.bytes);
+  throw Error('意外请求');
+ };
+ return {history,release,fetchImpl};
+}
+test('只查询正式版及签名清单，确认特定版本后才取得 ZIP 并交接已复核候选',async t=>{
+ const dir=await scratch(t),source=github(),updates=service(dir,source);
+ await updates.trust({fingerprint,confirmed:true});
+ assert.equal(source.history.length,0);
+ const result=await updates.check();
+ assert.equal(result.metadata.productVersion,version);
+ assert.equal(result.notes,source.release.body);
+ await assert.rejects(updates.download({tag,confirmed:false}),/确认/);
+ await assert.rejects(updates.download({tag:'v1.2.11',confirmed:true}),/检查/);
+ assert.deepEqual(source.history,[api+'latest',api+'assets/123']);
+ const ready=await updates.download({tag,confirmed:true});
+ assert.equal((await updates.candidate(ready.id)).release.tag,tag);
+ assert.equal((await updates.status()).currentVersion,'1.2.9');
+ assert.equal(source.history.at(-1),'https://release-assets.githubusercontent.com/example');
+});
+
+test('无更新、预发布、草稿、旧标签不发起附件请求。私有仓库、限流、断网和超时可重试',async t=>{
+ const dir=await scratch(t);
+ for(const change of [{draft:true},{prerelease:true},{tag_name:'v1.2.9'},{tag_name:'v1.2.8'}]){
+  const source=github();
+  Object.assign(source.release,change);
+  assert.equal((await service(dir,source).check()).upToDate,true);
+  assert.deepEqual(source.history,[api+'latest']);
+ }
+ for(const [response,message] of [
+  [()=>new Response(null,{status:404}),/私有仓库/],[()=>new Response(null,{status:401}),/权限/],
+  [()=>new Response(null,{status:403,headers:{'x-ratelimit-remaining':'0'}}),/限流/],
+  [()=>new Response(null,{status:429}),/限流/],[()=>{throw new TypeError('secret');},/网络/],
+  [()=>{throw new DOMException('timeout','TimeoutError');},/超时/]
+ ]){
+  let error=true;
+  const source=github(),updates=service(dir,{fetchImpl:(...args)=>error?response():source.fetchImpl(...args)});
+  await assert.rejects(updates.check(),message);
+  error=false;source.release.tag_name='v1.2.8';
+  assert.equal((await updates.check()).upToDate,true);
+ }
+ assert.deepEqual(await readdir(dir),[]);
+});
+
+import {openIsolatedEdge,browserTestOptions} from '../../test-support/isolated-edge.js';
+import {startTestServer} from '../../test-support/test-server.js';
+import {createEditorServer} from '../../src/editor/server.js';
+
+test('关于叠境可配置指纹、取消、重试、下载及手动选包。查询和验签保留当前状态',browserTestOptions,async t=>{
+ const root=await scratch(t),directory=join(root,'updates'),projects=join(root,'projects');
+ const sample=market(),source=github();
+ let offline=false,pause=true,aborted=false;
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:projects,
+  updateOptions:{directory,currentVersion:'1.2.9',platform:'win32',arch:'x64',fetchImpl:(...args)=>{
+   if(offline)throw new TypeError('offline');
+   if(pause&&args[0]===api+'assets/456'){
+    pause=false;
+    return new Promise((resolve,reject)=>args[1].signal.addEventListener('abort',()=>{aborted=true;reject(args[1].signal.reason);}));
+   }
+   return source.fetchImpl(...args);
+  }}}));
+ t.after(()=>{server.closeAllConnections();server.close();});
+ const edge=await openIsolatedEdge(t,root);
+ if(!edge)return;
+ try{
+  const {call,evaluate,wait}=edge;
+  await call('Emulation.setDeviceMetricsOverride',{width:390,height:720,deviceScaleFactor:1,mobile:false});
+  await call('Page.navigate',{url:origin+'/'});
+  const el=id=>'document.getElementById('+JSON.stringify(id)+')';
+  async function click(id){
+   await wait(el(id)+'?.getClientRects().length && !'+el(id)+'.disabled');
+   await evaluate(el(id)+'.click()');
+  }
+  const text=(id,str)=>wait(el(id)+'?.innerText.includes('+JSON.stringify(str)+')');
+  await wait(el('project-more-toggle')+'?.onclick || '+el('feedback-button')+'?.onclick');
+  const before=await readdir(projects);
+  await click('project-more-toggle');
+  await click('about-button');
+  await text('update-current','1.2.9');
+  await text('update-trust','可信');
+  assert.equal(source.history.length,0);
+  await evaluate(el('update-pin')+'.value='+JSON.stringify(fingerprint));
+  await click('update-save');
+  await text('update-trust',fingerprint);
+  offline=true;
+  await click('update-check');
+  await text('update-status','网络');
+  offline=false;
+  await click('update-check');
+  await text('update-target','1.2.10');
+  await text('update-target','<b>说明</b>');
+  assert.ok(await evaluate(el('about-dialog')+'.scrollWidth<='+el('about-dialog')+'.clientWidth'));
+  await click('update-close');
+  assert.deepEqual(source.history,[api+'latest',api+'assets/123']);
+  await click('project-more-toggle');
+  await click('about-button');
+  await click('update-check');
+  await click('update-download');
+  await click('update-cancel');
+  await text('update-status','取消');
+  await click('update-check');
+  await click('update-download');
+  await text('update-status','已验证');
+  await text('update-current','1.2.9');
+  assert.ok(aborted);
+  const manifest=join(root,'LayerScene-release.json'),archive=join(root,name);
+  await writeFile(manifest,json(sample.envelope));
+  await writeFile(archive,'bad');
+  async function select(){
+   const {root:{nodeId}}=await call('DOM.getDocument');
+   const input=await call('DOM.querySelector',{nodeId,selector:'#update-files'});
+   await call('DOM.setFileInputFiles',{nodeId:input.nodeId,files:[archive,manifest]});
+  }
+  await select();
+  await text('update-status','长度');
+  await writeFile(archive,sample.bytes);
+  await select();
+  await text('update-status','已验证');
+  await click('update-close');
+  assert.equal((await service(directory).status()).candidates.length,2);
+  assert.deepEqual(await readdir(projects),before);
+ }finally{await edge.close();}
+});
+
+import {openEditorPage} from '../../test-support/editor-page.js';
+test('更新操作要求编辑器提交凭据，打开关于页仅显示实际版本',async t=>{
+ const root=await scratch(t),source=github();
+ const {server,origin}=await startTestServer(()=>createEditorServer({root,updateOptions:source}));
+ try{
+  const page=await openEditorPage({origin});
+  try{
+   const version=JSON.parse(await readFile('plugins/layerscene/plugin.json')).version;
+   await page.click('#about-button');
+   assert.equal(page.$('#update-current').textContent,'当前运行版本 '+version);
+   const response=await fetch(origin+'/api/updates/check',{method:'POST',body:'{}'});
+   assert.equal(response.status,403);
+   assert.deepEqual(source.history,[]);
+  }finally{await page.dispose();}
+ }finally{server.closeAllConnections();await new Promise(done=>server.close(done));}
+});
+
+test('签名清单、同一 Release 的附件与下载字节必须一致，重定向仅限 GitHub',async t=>{
+ const dir=await scratch(t);
+ await service(dir).trust({fingerprint,confirmed:true});
+ for(const [mutate,expected] of [
+  [s=>s.release.tag_name='v1.2.11',/标签/],
+  [s=>s.release.assets[1].name='other.zip',/附件/],
+  [s=>s.release.assets[1].size++,/长度/],
+  [s=>s.release.assets[1].digest='sha256:bad',/摘要/]
+ ]){
+  const source=github();
+  mutate(source);
+  await assert.rejects(service(dir,source).check(),expected);
+ }
+ for(const [response,message] of [[Response.redirect('https://example.org/'),/跳转/],
+  [new Response(Buffer.alloc(market().bytes.length)),/摘要/],[new Response('bad'),/长度/]]){
+  const source=github();
+  const updates=service(dir,{fetchImpl:(url,options)=>url===api+'assets/456'?response:source.fetchImpl(url,options)});
+  await updates.check();
+  await assert.rejects(updates.download({tag,confirmed:true}),message);
+  assert.deepEqual((await updates.status()).candidates,[]);
+ }
+});
+
+test('取消正在下载的更新会停止读取并保留旧版本',async t=>{
+ const dir=await scratch(t),source=github(),controller=new AbortController();
+ await service(dir).trust({fingerprint,confirmed:true});
+ const updates=service(dir,{fetchImpl:(url,opts)=>{
+  if(url===api+'assets/456'){
+   controller.abort();
+   opts.signal.throwIfAborted();
+  }
+  return source.fetchImpl(url,opts);
+ }});
+ await updates.check();
+ await assert.rejects(updates.download({tag,confirmed:true},controller.signal),/取消/);
+ assert.deepEqual((await updates.status()).candidates,[]);
+});

@@ -219,7 +219,78 @@ function appearanceNotes(item){
   overlays?.length&&'独立覆盖物 '+overlays.join('、'),question&&'待核对 '+question].filter(Boolean);
 }
 
-export function renderComponentObservation(root,{source,list,componentId,conversion,onSelect,onImageError,onRow,onBox}){
+function bindObservationPointer(button,source,picture,begin){
+ let drag,suppressClick=false;
+ const click=button.onclick;
+ function finish(){
+  drag=null;
+  window.removeEventListener('keydown',escape,true);
+  window.removeEventListener('blur',cancel);
+  document.removeEventListener('lostpointercapture',cancel,true);
+ }
+ function restore(target){
+  if(!target.button.isConnected)return;
+  positionBox(target.button,source,target.box);
+  if(target.restore)target.restore();
+  else target.preview(target.box);
+ }
+ function cancel(event){
+  if(!drag||event?.pointerId!=null&&event.pointerId!==drag.pointerId)return;
+  const {target,next}=drag;
+  suppressClick=true;
+  finish();
+  if(next)restore(target);
+ }
+ function escape(event){
+  if(event.key!=='Escape')return;
+  event.preventDefault();event.stopPropagation();cancel();
+ }
+ button.onclick=event=>{
+  if(suppressClick&&event?.detail){event.preventDefault();return;}
+  return click();
+ };
+ button.onpointerdown=event=>{
+  if(event.button!==0||event.isPrimary===false||drag)return;
+  // 单击由清单定位处理焦点，拖动时保留原来的输入焦点。
+  event.preventDefault?.();
+  suppressClick=false;
+  const rect=picture.getBoundingClientRect();
+  const target=begin(),edge=target?.button.getBoundingClientRect();
+  drag={target,pointerId:event.pointerId,x:event.clientX,y:event.clientY,
+   width:rect.right-rect.left,height:rect.bottom-rect.top,
+   resize:target?.button===button&&event.clientX>=edge.right-13&&event.clientY>=edge.bottom-13};
+  button.setPointerCapture(event.pointerId);
+  window.addEventListener('keydown',escape,true);
+  window.addEventListener('blur',cancel);
+  document.addEventListener('lostpointercapture',cancel,true);
+ };
+ button.onpointermove=event=>{
+  if(!drag||event.pointerId!==drag.pointerId)return;
+  const {target,width,height}=drag;
+  const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+  if(Math.hypot(dx,dy)>=3)suppressClick=true;
+  if(!suppressClick||!target||!target.button.isConnected||!width||!height)return;
+  const [left,top,right,bottom]=target.box;
+  const px=Math.round(dx*source.width/width),py=Math.round(dy*source.height/height);
+  const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
+  const x=clamp(px,-left,source.width-right),y=clamp(py,-top,source.height-bottom);
+  drag.next=drag.resize?[left,top,clamp(right+px,left+1,source.width),clamp(bottom+py,top+1,source.height)]:
+   [left+x,top+y,right+x,bottom+y];
+  positionBox(target.button,source,drag.next);target.preview(drag.next);
+ };
+ button.onpointerup=async event=>{
+  if(!drag||event&&event.pointerId!==drag.pointerId)return;
+  if(Number.isFinite(event?.clientX)&&Number.isFinite(event.clientY))button.onpointermove(event);
+  const {target,next}=drag;
+  finish();
+  if(!next||!target.button.isConnected)return;
+  if(next.every((value,i)=>value===target.box[i]))return restore(target);
+  if(target.commit&&!await target.commit(next))restore(target);
+ };
+ button.onpointercancel=button.onlostpointercapture=cancel;
+}
+
+export function renderComponentObservation(root,{source,list,componentId,conversion,onSelect,onImageError,onRow,startDrag}){
  const find=id=>root.querySelector('#'+id),image=find(root.id+'-image'),boxes=find(root.id+'-boxes');
  const rows=find(root.id+'-rows'),ordinary=find(root.id+'-ordinary'),artwork=find(root.id+'-artwork');
  const picture=find(root.id+'-picture'),ordinarySection=find(root.id+'-ordinary-section'),artworkSection=find(root.id+'-artwork-section');
@@ -285,13 +356,20 @@ export function renderComponentObservation(root,{source,list,componentId,convers
   const id=observation.componentId,row=list.rows.find(item=>item.id===id);
   const box=document.createElement('button');
   box.type='button';box.className='canvas-observation-box';box.textContent=id;
-  if(onBox)box.id=root.id+'-box-'+id+(index?'-'+(index+1):'');
+  if(onRow)box.id=root.id+'-box-'+id+(index?'-'+(index+1):'');
   if(observation.status==='pending')box.dataset.status='pending';
   box.setAttribute('aria-label',`${id} ${row.name}`+(index?' · 实例 '+(index+1):''));
   positionBox(box,source,referenceBBox);
   box.onclick=()=>onSelect(id,box);
   boxes.append(box);buttons.get(id).frames.push(box);
-  if(!index)onBox?.(observation,box);
+  if(onRow){
+   if(!index&&startDrag){buttons.get(id).main=box;box.dataset.editable='true';}
+   bindObservationPointer(box,source,picture,()=>{
+    if(index&&id===componentId)return;
+    const main=buttons.get(componentId)?.main;
+    return main&&startDrag(main);
+   });
+  }
  }
  for(const item of list.ordinaryTexts){
   const entry=document.createElement('li');
@@ -308,6 +386,7 @@ export function renderComponentObservation(root,{source,list,componentId,convers
   artwork.append(entry);
  }
  function updateSelection(selected){
+  componentId=selected;
   for(const [id,{frames,card}] of buttons){
    card.setAttribute('aria-pressed',String(id===selected));
    for(const box of frames)box.setAttribute('aria-pressed',String(id===selected));
@@ -698,7 +777,7 @@ function observationEditor(get){
  const includes=get('canvas-observation-includes'),excludes=get('canvas-observation-excludes');
  const save=get('canvas-observation-save-position'),split=get('canvas-observation-save-boundaries');
  const space=get('canvas-observation-coordinates'),comparison=get('canvas-observation-comparison');
- let conversion,original,design;
+ let conversion,original,design,commitMove;
  const inputValues=()=>fields.map(field=>field.value.trim()?Number(field.value):NaN);
  function coordinates(){
   const values=inputValues();
@@ -800,46 +879,32 @@ function observationEditor(get){
    return submit('save-position',{referenceBBox,designSize,evidence:evidence.value.trim()||null,z},'已保存观察框。');
   };
   split.onclick=()=>submit('revise-boundaries',{name:name.value.trim(),outputType:output.value,includes:includes.value.trim(),excludes:excludes.value.trim()},'已保存拆分修订。');
- }
- function bindDrag(source,picture,button,observation,onSelect,busy){
-  let drag;
-  button.dataset.editable='true';
-  button.onpointerdown=event=>{
-   if(event.button!==0||save.disabled||busy())return;
-   onSelect(observation.componentId);
-   const bounds=picture.getBoundingClientRect(),edge=button.getBoundingClientRect(),box=coordinates();
-   const width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
-   if(!width||!height||!valid(source,box))return;
-   drag={box,width,height,pointerId:event.pointerId,x:event.clientX,y:event.clientY,
-    resize:event.clientX>=edge.right-13&&event.clientY>=edge.bottom-13};
-   button.setPointerCapture(event.pointerId);
-  };
-  button.onpointermove=event=>{
-   if(!drag||drag.pointerId!==event.pointerId)return;
-   const [left,top,right,bottom]=drag.box;
-   const dx=Math.round((event.clientX-drag.x)*source.width/drag.width);
-   const dy=Math.round((event.clientY-drag.y)*source.height/drag.height);
-   const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
-   const x=clamp(dx,-left,source.width-right),y=clamp(dy,-top,source.height-bottom);
-   const next=drag.resize?[left,top,clamp(right+dx,left+1,source.width),clamp(bottom+dy,top+1,source.height)]:[left+x,top+y,right+x,bottom+y];
-   drag.next=next;
-   positionBox(button,source,next);putBox(next);
-  };
-  button.onpointerup=async()=>{
-   if(!drag)return;
-   const {box,next}=drag;
-   drag=null;
-   if(!next||next.every((value,index)=>value===box[index]))return;
-   if(!await save.onclick()&&get(button.id)===button){
-    positionBox(button,source,box);putBox(box);
+  commitMove=async function move(referenceBBox){
+   if(commitMove!==move||!box?.isConnected||save.disabled)return false;
+   const saved=await submit('save-position',{referenceBBox,designSize,
+    evidence:observed?.evidence??null,z:observed?.z??null},'已保存观察框。');
+   if(!saved&&commitMove===move&&box.isConnected){
+    const retry=document.createElement('button');
+    retry.type='button';retry.id='canvas-observation-retry-move';
+    retry.textContent='重试保存观察框 · '+observationLabel(referenceBBox);
+    retry.onclick=()=>{retry.remove();return move(referenceBBox);};
+    feedback.append(retry);
    }
-  };
-  button.onpointercancel=()=>{
-   if(drag){positionBox(button,source,drag.box);putBox(drag.box);}
-   drag=null;
+   return saved;
   };
  }
- return {show,bindDrag};
+ function startDrag(source,button){
+  if(save.disabled)return;
+  const box=coordinates();
+  if(!valid(source,box))return;
+  const baseline=original,values=fields.map(field=>field.value);
+  return {button,box,preview:putBox,commit:commitMove,restore(){
+   original=baseline;
+   fields.forEach((field,i)=>field.value=values[i]);
+   compare(box);
+  }};
+ }
+ return {show,startDrag};
 }
 
 export function initCanvasComponentObservation({address,api,visible,showProjectEntry,projectPage,assembly,labelVersion,showVersion,onReuse,onReviewScope,applyRestoration,onRestorationApplied,onReturnToNode}){
@@ -986,9 +1051,20 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
   const inverse=inverseEdit(list,action,input);
   const restorePresentation=action==='save-position'&&!input.presentationChanges&&input.componentId===query().get('componentId')?
    presentationDraft(get('canvas-presentation')):null;
-  // 保存位置后会重建编辑区，保留同一组件尚未提交的拆分字段。
+  // 保存位置后会重建编辑区，保留同一组件尚未提交的字段。
   const draft=action==='save-position'&&input.componentId===query().get('componentId')?
    ['name','output','includes','excludes'].map(key=>get('canvas-observation-'+key)).map(field=>[field,field.value]):[];
+  if(draft.length){
+   if(input.presentationChanges)for(const key of ['left','top','width','height']){
+    const field=get('canvas-observation-'+key);
+    draft.push([field,field.value]);
+   }
+   const previous=[...list.observations,...list.annotations].find(item=>item.componentId===input.componentId);
+   for(const [id,value] of [['layer-order',previous?.z],['evidence',previous?.evidence]]){
+    const field=get('canvas-observation-'+id);
+    if(field.value!==String(value??''))draft.push([field,field.value]);
+   }
+  }
   const turn=session;
   editing=true;updateTools();
   status.textContent='正在保存组件编辑…';
@@ -1506,9 +1582,9 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    }
   }
   selectionUpdater=renderComponentObservation(observation,{source,list,componentId:selectedId,conversion,
-   onSelect:pick,onRow:confirmation.checkbox,onBox:(value,box)=>{
-    if(editable)editor.bindDrag(source,get('canvas-observation-picture'),box,value,pick,()=>editing);
-   },onImageError:()=>{status.textContent='源图暂时无法显示，请核对工程内的原图文件。';}});
+   onSelect:pick,onRow:confirmation.checkbox,
+   startDrag:editable?button=>editing?null:editor.startDrag(source,button):null,
+   onImageError:()=>{status.textContent='源图暂时无法显示，请核对工程内的原图文件。';}});
   editor.show(source,list,selectedId,save,designSize,conversion);
   renderProduction(observation,source,list,productionRuns,reviewedMembers,imageVersion()||source?.removed||list?.fileIssue?null:assembly,save);
   reviewReadAt=0;

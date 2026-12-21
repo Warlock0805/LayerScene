@@ -9,6 +9,7 @@ import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
 import {startTestServer} from '../../test-support/test-server.js';
+import {observationPointer} from '../../test-support/observation-pointer.js';
 
 const listText=description=>`| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |
 | --- | --- | --- | --- | --- |
@@ -190,6 +191,11 @@ test('观察框默认使用设计坐标，原图核对、单项编辑和拖动�
  assert.deepEqual((await f.prepare()).list.observations[0].referenceBBox,[20,9,108,86]);
  setLeft('30.1');
  assert.match(field('comparison').textContent,/保存后.*X 30\s/u);
+ const draft=field('box-C01');
+ draft.onpointerdown({button:0,pointerId:1,clientX:120,clientY:160});
+ draft.onpointermove({pointerId:1,clientX:210,clientY:160});
+ draft.onpointercancel();
+ assert.equal(field('left').value,'30.1');
  await page.click('#canvas-observation-save-position');
  assert.equal(field('left').value,'30');
  const box=field('box-C01');
@@ -240,20 +246,29 @@ test('拖动、增删与快捷键共用组件历史，重排保留艺术字、�
  };
  await press('select-C01');
  field('name').value='保留未提交的名称';
+ field('evidence').value='核对中的观察依据';
+ field('layer-order').value='35';
  await writeFile(f.listPath,f.markdown+'\n');
- await drag('C01',90);
+ await drag('C02',90);
  assert.equal(field('left').value,'12');
  assert.equal(field('box-C01').style.left,'5%');
  assert.equal(field('undo').disabled,true);
  assert.match(field('status').textContent,/清单.*变化/);
+ assert.match(field('retry-move')?.textContent??'',/原图.*X 36.*Y 9/);
  await writeFile(f.listPath,f.markdown);
- await drag('C01',90);
+ await press('retry-move');
  assert.equal(field('left').value,'36');
  assert.equal(field('name').value,'保留未提交的名称');
+ const moved=(await current()).observations.find(item=>item.componentId==='C01');
+ assert.equal(moved.evidence,panels.evidence);
+ assert.equal(moved.z,undefined);
+ assert.equal(field('evidence').value,'核对中的观察依据');
+ assert.equal(field('layer-order').value,'35');
  assert.equal(field('undo').disabled,false);
  await key('z',{ctrlKey:true});
  assert.equal(field('left').value,'12');
  assert.equal(field('name').value,'保留未提交的名称');
+ assert.equal(field('layer-order').value,'35');
  assert.equal(field('undo').disabled,true);
  await key('Z',{ctrlKey:true,shiftKey:true});
  assert.equal(field('left').value,'36');
@@ -389,6 +404,12 @@ test('工程页修改拆分边界后采用新修订，原清单和旧观察仍�
  const choice=page.$('#canvas-observation-revision');
  choice.value=initial.revisionId;choice.onchange();
  assert.equal(page.$('#canvas-observation-edit').hidden,true);
+ const box=page.$('#canvas-observation-box-C01');
+ box.onpointerdown({button:0,pointerId:1,clientX:120,clientY:160});
+ box.onpointermove({pointerId:1,clientX:210,clientY:160});
+ assert.equal(box.style.left,'5%');
+ await box.onpointerup();
+ assert.deepEqual((await f.prepare({componentRevision:initial.revisionId})).list.observations[0].referenceBBox,panels.referenceBBox);
 });
 
 test('组件观察拒绝错配的节点定位，原清单变更后保留历史记录并阻止继续操作',async t=>{
@@ -556,6 +577,114 @@ test('文件任务临时预览源图与实际观察并下载原清单，返回�
  assert.equal(page.location.searchParams.get('pageId'),f.pageId);
  assert.equal(page.location.searchParams.has('canvasPreview'),false);
  assert.deepEqual(await f.call('/api/projects/'+f.projectId),before);
+});
+
+test('观察框用实际指针区分单击和拖动，重叠处只移原选择',browserTestOptions,async t=>{
+ const f=await fixture(t),profile=await mkdtemp(join(tmpdir(),'ls-observation-mouse-'));
+ let edge;
+ t.after(async()=>{
+  await edge?.close();
+  await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:200});
+ });
+ edge=await openIsolatedEdge(t,profile);
+ if(!edge)return;
+ const {source,target}=await f.prepare(),url=new URL(f.origin);
+ const second={...panels,componentId:'C02',referenceBBox:[70,55,134,108]};
+ const first={...panels,repeatBoxes:[[140,9,228,86]]};
+ await f.publish({target,listPath:f.listPath,listSha256:sha256(f.markdown),observations:[first,second]});
+ const current=async()=>(await f.prepare()).list;
+ const initial=await current();
+ url.search=new URLSearchParams({projectId:f.projectId,pageId:f.pageId,view:'versions',componentSource:source.id});
+ await edge.call('Emulation.setDeviceMetricsOverride',{width:1560,height:1080,deviceScaleFactor:1,mobile:false});
+ await edge.call('Page.navigate',{url:url.href});
+ const {obs,point,gesture,mouse,click,capture}=await observationPointer(edge,'canvas');
+ const selected=()=>edge.evaluate('new URL(location).searchParams.get("componentId")');
+ await gesture(await point(80,65,'C02'),24);
+ assert.equal(await selected(),null);
+ assert.equal((await current()).observationVersion,initial.observationVersion);
+ await gesture(await point(22,20,'C01'));
+ assert.equal(await edge.evaluate('document.activeElement.id'),'canvas-observation-select-C01');
+ await gesture(await point(180,20,'C01-2'),24);
+ assert.equal(await edge.evaluate(obs('left')+'.value'),'12','拖动重复框不能更改首框');
+ assert.equal((await current()).observationVersion,initial.observationVersion);
+ const overlap=await point(80,65,'C02');
+ await capture('before');
+ await gesture(overlap,24,0);
+ assert.equal(await selected(),'C01');
+ assert.equal((await current()).observationVersion,initial.observationVersion);
+ for(const stop of ['Escape','lostpointercapture','blur']){
+  await edge.evaluate(`${obs('box-C02')}.addEventListener('gotpointercapture',e=>window.captured=e.pointerId,{once:true})`);
+  await mouse('mousePressed',overlap);
+  await mouse('mouseMoved',overlap,24);
+  assert.equal(await edge.evaluate(obs('left')+'.value'),'24');
+  if(stop==='Escape'){
+   for(const type of ['keyDown','keyUp'])await edge.call('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  }else if(stop==='lostpointercapture'){
+   await edge.evaluate(obs('box-C02')+'.releasePointerCapture(window.captured)');
+  }else await edge.evaluate("window.dispatchEvent(new Event('blur'))");
+  await mouse('mouseMoved',overlap,26);
+  await mouse('mouseReleased',overlap,26);
+  assert.equal(await edge.evaluate('document.getElementById("canvas-component-review").open'),true,stop);
+  assert.equal(await edge.evaluate(obs('left')+'.value'),'12',stop);
+  assert.equal(await selected(),'C01',stop);
+  assert.equal((await current()).observationVersion,initial.observationVersion,stop);
+ }
+ await mouse('mousePressed',overlap);
+ await mouse('mouseMoved',overlap,3);
+ assert.equal(await edge.evaluate(obs('left')+'.value'),'14');
+ await mouse('mouseMoved',overlap,24);
+ assert.equal((await current()).observationVersion,initial.observationVersion);
+ await mouse('mouseReleased',overlap,24);
+ await edge.wait('!'+obs('undo')+'.disabled');
+ assert.equal(await selected(),'C01');
+ const moved=await current();
+ assert.equal(moved.observationVersion,initial.observationVersion+1);
+ assert.deepEqual(moved.observations.find(o=>o.componentId==='C01').referenceBBox,[24,9,112,86]);
+ assert.deepEqual(moved.observations.find(o=>o.componentId==='C02').referenceBBox,second.referenceBBox);
+ assert.deepEqual(moved.observations.find(o=>o.componentId==='C01').repeatBoxes,first.repeatBoxes);
+ await point(80,65,'C02');
+ await capture('saved');
+ await click('undo');
+ await edge.wait('!'+obs('redo')+'.disabled');
+ assert.equal(await edge.evaluate(obs('left')+'.value'),'12');
+ assert.equal(await edge.evaluate(obs('undo')+'.disabled'),true);
+ await click('redo');
+ await edge.wait('!'+obs('undo')+'.disabled');
+ assert.equal(await edge.evaluate(obs('left')+'.value'),'24');
+ assert.equal(await edge.evaluate(obs('redo')+'.disabled'),true);
+ await edge.call('Page.reload');
+ await edge.wait(obs('box-C01')+'?.getClientRects().length && '+obs('left')+'.value==="24" && '+obs('undo')+'.disabled');
+ assert.equal(await readFile(f.listPath,'utf8'),f.markdown);
+ await gesture(await point(109,83,'C01',1),180);
+ await edge.wait('!'+obs('undo')+'.disabled');
+ assert.equal(await edge.evaluate(obs('width')+'.value'),'216');
+ assert.deepEqual((await current()).observations.find(o=>o.componentId==='C01').referenceBBox,[24,9,240,86]);
+ await gesture(await point(80,65,'C02'),2);
+ assert.equal(await selected(),'C02');
+ assert.equal(await edge.evaluate('document.activeElement.id'),'canvas-observation-select-C02');
+ const other=await point(32,24,'C01',0.5);
+ await mouse('mousePressed',other);
+ await mouse('mouseMoved',other,12);
+ assert.equal(await edge.evaluate(obs('left')+'.value'),'94');
+ await mouse('mouseMoved',other,0);
+ await mouse('mouseReleased',other,0);
+ assert.equal(await selected(),'C02');
+ assert.equal(await edge.evaluate('document.activeElement.id'),'canvas-observation-select-C02','拖回原点保留焦点');
+ await edge.evaluate(`(()=>{
+  const send=window.fetch;
+  window.fetch=(path,...rest)=>{
+   if(!String(path).endsWith('/component-observation/save-position'))return send(path,...rest);
+   window.fetch=send;
+   return Promise.reject(new TypeError('Failed to fetch'));
+  };
+ })()`);
+ await gesture(other,12);
+ await edge.wait(obs('retry-move')+'?.getClientRects().length');
+ assert.match(await edge.evaluate(obs('edit-status')+'.innerText'),/未收到保存结果.*重试保存观察框.*X 94/s);
+ assert.equal(await edge.evaluate(obs('left')+'.value'),'70');
+ await click('retry-move');
+ await edge.wait(obs('left')+'.value==="94" && !'+obs('save-position')+'.disabled');
+ assert.deepEqual((await current()).observations.find(o=>o.componentId==='C02').referenceBBox,[94,55,158,108]);
 });
 
 test('宽窄窗口从图版核对摘要，取消分析后保留选择，从聊天回接清单并返回原节点',browserTestOptions,async t=>{

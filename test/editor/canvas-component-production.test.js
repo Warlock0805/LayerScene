@@ -629,20 +629,23 @@ test('缺少观察位置的合格卡待手动放置，两个同名版本分别�
 });
 
 const colors=list+'| C02 | 绿色底板 | 包含绿色连续边框，排除数字 | 透明PNG | sign-in-green |\n';
-async function paletteFixture(t){
+async function paletteFixture(t,secondGroup=false){
  const palette={group:'签到',difference:'color',target:'#4b81bf',evidence:'底板轮廓、纹理和用途一致，仅底色不同'};
- const f=await fixture(t,{listing:colors,observations:[
+ const extras=secondGroup?'| C03 | 购买面板 | 包含蓝色购买面板，排除文字 | 透明PNG | buy-panel |\n| C04 | 红色面板 | 包含红色购买面板，排除文字 | 透明PNG | buy-red |\n':'';
+ const f=await fixture(t,{listing:colors+extras,observations:[
   {...observation,palette,referenceBBox:[4,30,34,52],repeatBoxes:[[4,3,34,25]],
    instanceDetails:[{placementId:'a',occlusion:.4},{placementId:'b',occlusion:0,completeness:1}]},
   {...observation,componentId:'C02',referenceBBox:[40,3,70,25],repeatBoxes:[[40,30,70,52]],
    instanceDetails:[{placementId:'c',completeness:.8},{placementId:'d',presentation:{grayscale:1}}],
-   palette:{...palette,target:'#269e58'}}
+   palette:{...palette,target:'#269e58'}},
+  ...(secondGroup?['C03','C04'].map((componentId,index)=>({...observation,componentId,referenceBBox:[36,26+index,42,29+index],z:3,
+   palette:{...palette,group:'购买',target:index?'#ff4400':'#4b81bf'}})):[])
  ]});
  const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.canvas.searchParams.get('componentSource'),componentRevision:f.revisionId};
  const prepare=()=>f.ok('/api/canvas/component-observation/prepare',target);
  const {list,source}=await prepare();
  const confirm=componentIds=>f.call('/api/canvas/component-observation/confirm',{...target,componentIds,sourceSha256:source.sha256,
-  listSha256:list.listSha256,observationVersion:list.observationVersion,intent:'production',callLimit:1,attemptPolicy:'stop-on-first-failure'});
+  listSha256:list.listSha256,observationVersion:list.observationVersion,intent:'production',callLimit:componentIds.length,attemptPolicy:'stop-on-first-failure'});
  return {...f,target,prepare,confirm};
 }
 
@@ -669,8 +672,8 @@ test('画布只批准遮挡少且完整的正常母版，冻结改色依赖与�
  assert.deepEqual(runs,[]);
 });
 
-async function dispatchPalette(f){
- const result=await f.confirm(['C01']);
+async function dispatchPalette(f,ids=['C01']){
+ const result=await f.confirm(ids);
  assert.equal(result.status,200,JSON.stringify(result.value));
  const {list}=await f.prepare(),componentApproval=list.approvals[0].id;
  const api=(action,input)=>f.ok('/api/canvas/component-production/'+action,input);
@@ -680,7 +683,7 @@ async function dispatchPalette(f){
  const act=(action,params)=>api('execute',{action,taskId,packageSha256,actor:action==='assign'?randomUUID():actor,params});
  await act('assign');
  const claim=await act('take');
- assert.deepEqual(claim.scope,['C01']);
+ assert.deepEqual(claim.scope,ids);
  const {requestId}=await act('initialize',fixtureSpecs(claim.scope));
  const first=await act('advance');
  assert.equal(first.componentId,'C01');
@@ -812,4 +815,19 @@ test('同款母版按面积与稳定身份定序，结构变化保持独立，�
  const ready=await f.ok('/api/canvas/component-production/prepare',f.target);
  assert.deepEqual(ready.members.map(m=>m.id),['C01','C02']);
  assert.deepEqual(ready.members[0].observation.referenceBBox,[4,3,34,25]);
+});
+
+test('同一原请求中第二组母版结果未知，第一组仍可审核采用，核对不重复派发',async t=>{
+ const f=await paletteFixture(t,true),{sync,receipt,requestId,api,act}=await dispatchPalette(f,['C01','C03']);
+ for(const action of qualifiedActions.slice(1))await receipt(action);
+ assert.equal((await act('advance')).componentId,'C03');
+ const run=await sync();
+ assert.deepEqual(run.variants.map(v=>[v.id,v.status]),[['C02','ready'],['C04','paused']]);
+ const input={requestId,planDigest:run.colorPlan.digest,baseId:'C01',versionIds:[run.variants[0].versionId],verdict:'adopt'};
+ await api('review',input);
+ assert.equal((await act('advance')).boundary,'reconcile');
+ const latest=await sync();
+ assert.equal(latest.summary.reserved_calls,2);
+ assert.equal(latest.colorReviews.C01.verdict,'adopt');
+ assert.equal(latest.variants[1].remaining,0);
 });

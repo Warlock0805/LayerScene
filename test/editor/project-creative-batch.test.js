@@ -2734,4 +2734,12 @@ test('一键制作按配色合格回执继续还原与适配，整组只消耗�
  assert.equal(done.pages[0].state,'completed');
  assert.equal(done.remaining,5);
  assert.equal(done.pages[0].used,1);
+ const before=await f.ok(f.projectPath);
+ await f.bind(null);
+ const repeat=await f.ok('/api/canvas/component-production/sync',{requestId:finish.requestId});
+ const after=await f.ok(f.projectPath);
+ assert.equal(repeat.summary.reserved_calls,1);
+ assert.equal(repeat.variants[0].versionId,finish.variants[0].versionId);
+ assert.deepEqual(after.versions,before.versions);
+ assert.deepEqual(after.canvasComponentLists,before.canvasComponentLists);
 });

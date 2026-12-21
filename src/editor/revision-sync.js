@@ -3,6 +3,7 @@ import {realpath} from 'node:fs/promises';
 import {join} from 'node:path';
 import {storeVerifiedProjectFile} from './project-batch-attachments.js';
 import {stableId} from './batch-workbench-layout.js';
+import {planColorUpdates,stageColorUpdates} from './revision-colors.js';
 import {layerIsLocked} from '../../public/editor/layer-organization.js';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -19,12 +20,13 @@ export function replayRevision(service,project,input){
  return true;
 }
 
-function skipReason(board,layer,version,parent,current){
+function skipReason(board,layer,version,parent,current,color){
  if(board.historical)return '历史定稿';
  if(layerIsLocked(board.layout,layer))return '已锁定';
  if(!version)return '缺少版本';
  if(current)return null;
  if(layer.versionId!==parent.id&&(version.origin==='manual-revision'||version.protected||version.artRevision))return '独立手修';
+ if(color)return version.sha256===color.sha256?color.reason:'配色素材摘要不符，请重连原件。';
  if(layer.versionId!==parent.id&&version.origin==='recolor')return '不同配色';
  if(layer.versionId!==parent.id||version.sha256!==parent.sha256)return '其他版本';
  return null;
@@ -36,6 +38,7 @@ export async function planRevision(service,project,input,result,parent){
  if(service.revisionBoards)boards.push(...await service.revisionBoards(project,input));
  const versions=new Map(project.versions.map(version=>[version.id,version]));
  const rows=[],to=stableId(project.id,'manual-revision',input.operationId);
+ const colors=await planColorUpdates(service,project,parent,to,result);
  for(const board of boards){
   const {page,layers,node,historical}=board;
   if(board.unavailable){
@@ -48,12 +51,17 @@ export async function planRevision(service,project,input,result,parent){
    const current=!historical&&page.id===input.pageId&&layer.id===input.instanceId&&
     node?.id===input.nodeId&&(!node||node.versionId===input.versionId);
    const version=board.assets?.get(layer.versionId)??versions.get(layer.versionId);
-   const reason=skipReason(board,layer,version,parent,current);
+   const color=colors.get(layer.versionId);
+   const reason=skipReason(board,layer,version,parent,current,color);
    const key=stableId(page.id,node?.id??'project',node?.versionId??'',historical?'adopted':'active',layer.id);
    rows.push({key,current,pageId:page.id,pageName:page.name,boardName:node?.name??(node?'已采用分层稿':'工程分层'),
     nodeId:node?.id,boardVersionId:node?.versionId,
-    instanceId:layer.id,name:layer.name,from:layer.versionId,to,reason});
+    instanceId:layer.id,name:layer.name,from:layer.versionId,to,...color,reason});
   }
+ }
+ for(const color of colors.values()){
+  if(!rows.some(row=>row.from===color.from))
+   rows.push({...color,key:color.to,name:'尚未放置',boardName:'组件库',pageName:'组件库',library:true});
  }
  const token=digest([project.id,project.revision,project.pages,result.source.sha256,rows,boards.map(board=>board.snapshotDigest)]);
  return {boards,preview:{token,rows,count:rows.filter(row=>!row.reason).length}};
@@ -76,22 +84,31 @@ export function bindRevision(layer,row,frame){
 export async function saveRevision(service,project,input,plan,version,result,revision){
  const selected=checkSelection(service,plan.preview,input);
  const frame=result.preview.frames[input.mode??'keep'];
- const changes=selected.filter(row=>!row.nodeId).map(row=>{
+ const changes=selected.filter(row=>!row.nodeId&&!row.library).map(row=>{
   const before=service.pageFor(project,row.pageId).instances.find(layer=>layer.id===row.instanceId);
   return {pageId:row.pageId,instanceId:row.instanceId,before:structuredClone(before),after:bindRevision(before,row,frame)};
  });
  const versions=[];
- if(changes.length||version.preferredVersion){
+ const updates=stageColorUpdates(project,selected,version,result);
+ if(changes.length||updates.size||version.preferredVersion){
   if(project.versions.some(item=>item.id===version.id))throw service.editError('工程中已有此版本，请重新核对。',409);
-  await storeVerifiedProjectFile(service,join(await realpath(service.directory(project.id)),'assets'),version.id+'.png',result.bytes);
+  const directory=join(await realpath(service.directory(project.id)),'assets');
+  await storeVerifiedProjectFile(service,directory,version.id+'.png',result.bytes);
   versions.push(version);
+  for(const {variant,png,mask} of updates.values()){
+   await storeVerifiedProjectFile(service,directory,variant.id+'.mask.png',mask);
+   await storeVerifiedProjectFile(service,directory,variant.id+'.png',png);
+   versions.push(variant);
+  }
  }
  for(const board of plan.boards){
   if(!board.node||board.historical)continue;
   const rows=selected.filter(row=>row.nodeId===board.node.id&&row.pageId===board.page.id);
-  if(rows.length)changes.push(await board.stage(rows,version,result,frame));
+  if(rows.length)changes.push(await board.stage(rows,version,result,frame,updates));
  }
- const entry={operationId:input.operationId,signature:signature(input),pageIds:[...new Set(selected.map(row=>row.pageId))],changes};
+ const pageIds=[...new Set(selected.filter(row=>!row.library).map(row=>row.pageId))];
+ const entry={operationId:input.operationId,signature:signature(input),pageIds,changes};
+ if(updates.size)entry.colors=[...updates.values()].flatMap(update=>update.colors);
  return publish(service,project,entry,versions,revision,undefined,selected.find(row=>row.current).name);
 }
 
@@ -123,6 +140,15 @@ function publish(service,project,entry,versions,revision,direction,componentName
     target.components.push({id:version.componentId,name:componentName});
   }
   target.versions.push(...versions);
+  if(entry.colors){
+   target.requiredFeatures=[...new Set([...(target.requiredFeatures??[]),'recolor-v1','recolor-v2'])];
+   for(const {trackId,from,to} of entry.colors){
+    const tracks=target.colorVariantTracks??={};
+    const track=tracks[trackId]??={versionIds:[from],detached:false};
+    if(!track.versionIds.includes(to))track.versionIds.push(to);
+    track.currentVersionId=applied?to:from;
+   }
+  }
   for(const {pageId,nodeId,instanceId,before,after} of entry.changes){
    const page=service.pageFor(target,pageId);
    const replacement=structuredClone(applied?after:before);

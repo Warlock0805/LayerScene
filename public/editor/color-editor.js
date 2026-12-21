@@ -1,7 +1,7 @@
 // 修正草稿只在弹窗内存在。每次将原图坐标和配方交给与保存相同的本机像素处理。
 export function openColorEditor({version,trackId,versions,componentId,base,api,pageId,expectedRevision,el,field,input,button,options,canEdit,onSave}){
  const dialog=el('dialog',null,'color-editor'),recipe=version?.recipe;
- const bases=versions.flatMap((v,i)=>v.origin!=='recolor'&&(v.generation||v.canvasDelivery||v.preferredVersion)?
+ const bases=versions.flatMap((v,i)=>v.origin!=='recolor'&&(v.generation||v.canvasDelivery||v.preferredVersion||v.id===recipe?.baseVersionId)?
   [[v.id,'版本 '+(i+1)+' · '+v.width+' × '+v.height+' · '+v.id.slice(0,8)]]:[]);
  const origin=options('color-origin',bases),region=options('color-region',[]),source=input('color-source'),target=input('color-target');
  if(recipe)origin.value=recipe.baseVersionId;

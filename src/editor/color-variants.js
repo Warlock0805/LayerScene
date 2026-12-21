@@ -7,6 +7,8 @@ import {validId} from './canvas-sources.js';
 import {checkedQualifiedVersion} from './version-reuse.js';
 import {componentStyleId} from './project-creative.js';
 import {pngSize,encodeRgbaPng,samplePng} from './png.js';
+import {checkedColorMask} from './color-mask.js';
+export {checkedColorMask} from './color-mask.js';
 import {recolorPng} from './recolor.js';
 import {preferredColor} from './preferred-version.js';
 
@@ -17,19 +19,6 @@ function variant(service,project,componentId,id){
  if(!validId(id)||version?.origin!=='recolor'||version.componentId!==componentId||project.libraryTrash?.includes(id))
   throw service.editError('请重新选择可用的配色版本。');
  return version;
-}
-
-export async function checkedColorMask(service,id,version){
- const {recipe}=version,label='色区 '+recipe.regions.map((_,index)=>index+1).join('、')+' 的蒙版';
- const fail=reason=>{throw service.editError(label+reason+'，请重连原文件或重建蒙版。');};
- if(!validId(version.id)||recipe.maskFile!=='assets/'+version.id+'.mask.png')fail('路径无效');
- const mask=await readFile(join(service.directory(id),recipe.maskFile)).catch(()=>fail('缺失'));
- let size;
- try{size=pngSize(mask);}catch{fail('损坏');}
- if(size.width!==recipe.width||size.height!==recipe.height||size.width!==version.width||size.height!==version.height)
-  fail('尺寸不匹配');
- if(sha(mask)!==recipe.maskSha256)fail('摘要不一致');
- return mask;
 }
 
 // 合格、采用和制作标准均从本工程读取。指定来源也经过同一套校验。
@@ -56,9 +45,10 @@ async function selectSource(service,project,pageId,item){
   const sourcePage=delivery?.pageId??task?.pageId;
   if(manual){
    const standard=version.preferredVersion;
-   if(!standard||standard.projectId!==project.id||standard.componentId!==componentId||
-      standard.purpose!==purpose||standard.styleVersionId!==style||standard.color||
-      version.reviewStatus==='rejected')continue;
+   const editingSource=previous?.parentVersionId===version.id&&previous.recipe.baseVersionId===version.id&&
+    previous.recipe.baseSha256===version.sha256&&previous.styleVersionId===style&&!version.artRevision?.color;
+   if(version.reviewStatus==='rejected'||!editingSource&&(!standard||standard.projectId!==project.id||
+      standard.componentId!==componentId||standard.purpose!==purpose||standard.styleVersionId!==style||standard.color))continue;
   }else{
    if(!row||!sourcePage||!project.pages.some(p=>p.id===sourcePage)||
       version.reviewStatus&&!['approved','qualified'].includes(version.reviewStatus)||

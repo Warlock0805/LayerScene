@@ -59,7 +59,7 @@ export function productionMembers(list){
  if(!list.seriesLinks)list=assemblyList(list);
  const version=list.observationVersion??0,plan=list.componentPlan;
  const links=plan?.version===version&&plan.listSha256===list.listSha256?plan.links:[];
- return list.rows.map(row=>{
+ const members=list.rows.map(row=>{
   const id=row.id,observed=list.observations.find(o=>o.componentId===id);
   const details=observed?.instanceDetails??[];
   const instances=1+(observed?.repeatBoxes?.length??0);
@@ -71,6 +71,44 @@ export function productionMembers(list){
   const reason=reuse?'已关联共用组件，请同步原件。外观有变化时请先修订对应组件。':
    gray===instances?'仅见程序置灰，请回到组件观察合并同款位置，用正常参考作首框或绑定已审核的正常版本。':
    details.some(d=>d.presentationReview)?'原实例位置待核对，请回到组件观察确认状态。':null;
+  const palette=observed?.palette;
+  if(palette&&!palette.structureChanged&&!palette.materialChanged){
+   const candidate=normalReference(observed,id);
+   const issue=observed.question||(!candidate?'没有可核对的正常配色。':reason);
+   return {id,instances,gray,...palette,outputType:row.outputType,reference:candidate,
+    action:reuse?'reuse':issue?'review':'generate',reason:issue?id+' '+issue:null};
+  }
   return {id,instances,gray,action:reuse?'reuse':reason?'review':'generate',reason:reason?id+' '+reason:null};
  });
+ const groups=new Map();
+ for(const member of members){
+  if(!member.group||member.action!=='generate')continue;
+  const key=JSON.stringify([member.group,member.outputType]);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(member);
+ }
+ for(const group of groups.values()){
+  if(group.length<2)continue;
+  const [base,...rest]=group.sort((a,b)=>compareReference(a.reference,b.reference));
+  base.baseId=base.id;
+  for(const member of rest){
+   member.baseId=base.id;
+   member.action='recolor';
+   member.reason=member.id+' 依赖 '+base.id+' 本机改色 '+member.target+'，新增调用 0 次。';
+  }
+ }
+ return members;
+}
+
+export function normalReference(observed,id){
+ const boxes=[observed.referenceBBox,...(observed.repeatBoxes??[])];
+ return boxes.flatMap(([x,y,r,b],index)=>{
+  const d=observed.instanceDetails?.[index]??{};
+  if(d.presentation?.grayscale||d.presentationReview||d.occlusion===1||d.completeness===0)return [];
+  return [{index,occlusion:d.occlusion??0,completeness:d.completeness??1,area:(r-x)*(b-y),
+   key:d.placementId??id+'/'+index}];
+ }).sort(compareReference)[0];
+}
+function compareReference(a,b){
+ return a.occlusion-b.occlusion||b.completeness-a.completeness||b.area-a.area||(a.key<b.key?-1:a.key>b.key?1:0);
 }

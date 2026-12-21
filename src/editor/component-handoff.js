@@ -164,6 +164,7 @@ export function createComponentHandoff(service,production,workbench,assets,check
   const failed=[...new Set(failures.map(toId))].filter(id=>!skipped.includes(id));
   const qualified=run.members.filter(m=>m.status==='qualified'||m.qualification==='qualified').length;
   return {requestId:run.requestId,contractSha256:run.contractSha256,items:ids.length,qualified,
+   ...(run.variants?{variants:run.variants.map(({id,baseId,status,reason,versionId})=>({id,baseId,status,reason,versionId}))}:{}),
    pending:ids.length-qualified-failed.length-skipped.length,failed,skipped,reserved:s.reserved_calls,remaining:s.call_limit-s.reserved_calls,
    receipts:s.call_evidence.recorded_return_receipts,unknown:s.call_evidence.unknown_dispatch_calls,
    consecutive:s.consecutive_infrastructure_failures??s.consecutive_timeouts,limit:s.infrastructure_failure_limit??2,
@@ -286,6 +287,7 @@ export function createComponentHandoff(service,production,workbench,assets,check
   }
   const result=await production.workbenchOperation(action,{...value,arguments:args,
    expectedContract:record.contractSha256,expectedPolicy:scope.policySha256});
+  if(scope.colorPlan&&['commit','reject'].includes(action))await production.sync({requestId:record.requestId});
   const stage=result.prepared?.component_id??result.component_id;
   result.componentId=record.members.find(m=>m.stageComponentId===stage)?.componentId;
   return result;

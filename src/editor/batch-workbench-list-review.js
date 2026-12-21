@@ -1,4 +1,4 @@
-import {productionMembers} from '../../public/editor/creative-scope.js';
+import {productionMembers,normalReference} from '../../public/editor/creative-scope.js';
 import {fillReviewPosition,isProgressFill} from './progress-fill.js';
 import {productionWorkflow} from './component-production-workflow.js';
 import {createHash,randomUUID} from 'node:crypto';
@@ -147,8 +147,8 @@ export function registeredReview(service,entry,input){
 export function productionObservations(rows,observations){
  const normal=new Map();
  for(const row of rows){
-  const details=observations.find(o=>o.componentId===row.id)?.instanceDetails;
-  const index=details?.findIndex(d=>!d.presentation?.grayscale);
+  const observed=observations.find(o=>o.componentId===row.id);
+  const index=observed?.palette?normalReference(observed,row.id)?.index:observed?.instanceDetails?.findIndex(d=>!d.presentation?.grayscale);
   if(index>0)normal.set(row.englishName,index);
  }
  if(!normal.size)return observations;
@@ -180,7 +180,7 @@ export async function confirmListReview(service,entry,input,resolveReuse,project
  const pendingFill=review.observations.find(item=>item.question&&componentIds.includes(item.componentId)&&isProgressFill(entry.rows.find(row=>row.id===item.componentId),item));
  if(!listOnly&&pendingFill)throw service.editError(pendingFill.componentId+' 满条待核对，'+pendingFill.question,409);
  if(intent==='production'){
-  const blocked=productionMembers({rows:chosen,observations:review.observations}).find(item=>item.reason);
+  const blocked=productionMembers({rows:entry.rows,observations:review.observations}).find(item=>item.reason&&componentIds.includes(item.id));
   if(blocked)throw service.editError(blocked.reason,409);
  }
  const first=attemptPolicy==='stop-on-first-failure';

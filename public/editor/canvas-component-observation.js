@@ -77,7 +77,42 @@ function productionFailed(run,member){
  return !run.authorityError&&member.status!=='qualified'&&
   (run.summary?.failed?.includes(member.stageComponentId)||['failed','rejected_content'].includes(member.stages?.at(-1)?.status));
 }
-function renderProduction(root,source,list,runs,reviews,assembly,resolve){
+function paletteGroup(run,member,review){
+ const id=member.componentId,variants=run.variants.filter(item=>item.baseId===id);
+ const group=document.createElement('section'),heading=document.createElement('strong'),status=document.createElement('p');
+ group.id='canvas-palette-'+run.requestId+'-'+id;
+ heading.textContent=variants[0].group+' · 母版与本机改色 · 派生调用 0 次';
+ group.append(heading);
+ const base=member.artifacts.find(a=>a.kind==='qualified');
+ for(const item of [base,...variants]){
+  if(!item)continue;
+  const label=document.createElement('p');
+  label.textContent=item===base?id+' 母版':item.id+' '+item.target+' · '+(item.reason??'本机改色');
+  group.append(label);
+  if(item.imageUrl){
+   const image=document.createElement('img');
+   image.alt=label.textContent;image.src=item.imageUrl;image.className='canvas-reviewed-png';group.append(image);
+  }
+ }
+ const verdict=run.colorReviews?.[id]?.verdict;
+ status.textContent=run.authorityError??(verdict==='adopt'?'已采用整组':verdict==='reject'?'已退回整组':'待整组审核');
+ group.append(status);
+ if(review&&!run.authorityError&&variants.every(v=>v.status==='ready')){
+  for(const [action,text] of [['adopt','采用整组'],['reject','退回整组']]){
+   const button=document.createElement('button');
+   button.type='button';button.id='canvas-palette-'+action+'-'+run.requestId+'-'+id;button.textContent=text;
+   button.disabled=verdict===action;
+   button.onclick=async()=>{
+    button.disabled=true;
+    try{await review({requestId:run.requestId,baseId:id,planDigest:run.colorPlan.digest,versionIds:variants.map(v=>v.versionId),verdict:action});}
+    catch(error){status.textContent=error.message;button.disabled=false;}
+   };
+   group.append(button);
+  }
+ }
+ return group;
+}
+function renderProduction(root,source,list,runs,reviews,assembly,resolve,reviewPalette){
  const handoff=(run,artifact)=>({requestId:run.requestId,artifactId:artifact.id});
  const eligible=(run,member,artifact)=>!run.authorityError&&member.status==='qualified'&&artifact.kind==='qualified';
  assembly?.updateAvailable(runs.flatMap(run=>run.members.flatMap(member=>member.artifacts
@@ -89,7 +124,7 @@ function renderProduction(root,source,list,runs,reviews,assembly,resolve){
   const review=reviews.find(member=>member.id===row.id),box=list.observations.find(item=>item.componentId===row.id)?.referenceBBox;
   const inherited=list.inheritance?.items.find(item=>item.key===row.englishName);
   const previous=card.querySelector('.canvas-production-members');
-  const stamp=JSON.stringify([entries.map(({run,member})=>[run.requestId,run.authorityError,member]),review,inherited,!!assembly,!!resolve]);
+  const stamp=JSON.stringify([entries.map(({run,member})=>[run.requestId,run.authorityError,member]),runs.map(r=>[r.variants,r.colorReviews]),review,inherited,!!assembly,!!resolve]);
   if(previous?.productionStamp===stamp){
    for(const {run} of entries){
     const budget=previous.querySelector('#canvas-budget-'+run.requestId+'-'+row.id);
@@ -117,7 +152,14 @@ function renderProduction(root,source,list,runs,reviews,assembly,resolve){
    if(asset)production.append(archivedPng(source,box,{...asset,imageUrl:'/api/projects/'+list.inheritance.projectId+'/image-version-canvas/assets/'+asset.sha256+'.png'},
     row,['reuse','layout'].includes(inherited.action)?'查看继承的 PNG':'查看原素材参考'));
   }
-  if(!entries.length&&!inherited||review?.status&&review.status!=='pending')
+  const variant=runs.flatMap(run=>run.variants??[]).findLast(v=>v.id===row.id);
+  if(variant){
+   const label=document.createElement('p');
+   label.textContent='本机改色 · 母版 '+variant.baseId+' · '+(variant.reason??variant.target);
+   production.append(label);
+   if(variant.imageUrl)production.append(archivedPng(source,box,variant,row,'核对派生 PNG'));
+  }
+  if(!variant&&!entries.length&&!inherited||review?.status&&review.status!=='pending')
    production.append(...canvasProductionStatus(review?.status??'pending',review?.reason));
   if(review?.adopted){
    const {adopted}=review;
@@ -143,6 +185,7 @@ function renderProduction(root,source,list,runs,reviews,assembly,resolve){
    production.append(details);
   }
   for(const {run,member} of entries.toReversed()){
+   if(run.variants?.some(v=>v.baseId===row.id))production.append(paletteGroup(run,member,reviewPalette));
    production.append(...canvasProductionStatus(run.authorityError?'invalid':member.status,run.authorityError??member.reason));
    const details=document.createElement('details'),summary=document.createElement('summary');
    summary.textContent='原制作记录';details.append(summary);
@@ -475,7 +518,7 @@ function canvasListConfirmation(get,api,address){
    const total=key=>current.members.reduce((sum,m)=>sum+m[key],0);
    const count=type=>current.members.filter(m=>m.action===type).length;
    scopeText='全页实例 '+total('instances')+' · 复用 '+count('reuse')+' 件 · 需生成基础件 '+count('generate')+
-    ' 件 · 程序置灰 '+total('gray')+' 处 · 待核对 '+count('review')+' 件 · '+scopeText;
+    ' 件'+(count('recolor')?' · 本机改色 '+count('recolor')+' 件':'')+' · 程序置灰 '+total('gray')+' 处 · 待核对 '+count('review')+' 件 · '+scopeText;
    if(current.reasons.size)scopeText+=' · '+[...current.reasons.values()].join(' ');
   }
   if(production&&list.inheritance){
@@ -553,7 +596,8 @@ function canvasListConfirmation(get,api,address){
     productionScope(approval.members.map(member=>member.row),approval.componentCallLimits,approval.callLimit,approval.attemptPolicy,approval.stopConditions?.includes('five-consecutive-infrastructure-failures')??false):
     `${names||'空差异清单'} · ${reviewIntents[approval.intent]} · 新增生图 ${approval.callLimit} 次`;
    row.dataset.approvalId=approval.id;
-   row.textContent=`已确认 · ${source.name} · 清单第 ${approval.listVersion} 版 · ${summary}`;
+   const colors=approval.colorPlan?.items.filter(m=>m.action==='recolor').map(m=>m.baseId+' → '+m.id+' '+m.target);
+   row.textContent=`已确认 · ${source.name} · 清单第 ${approval.listVersion} 版 · ${summary}`+(colors?.length?' · 本机改色 '+colors.join('、'):'');
    if(!source.removed&&!list.archived&&!list.fileIssue&&approval.intent!=='list-only'){
     const button=document.createElement('button');button.type='button';button.textContent=approval.intent==='production'&&list.inheritance?'复制制作指令，发送到聊天':'复制继续指令';
     button.onclick=()=>{
@@ -1380,7 +1424,12 @@ export function initCanvasComponentObservation({address,api,visible,showProjectE
    if(JSON.stringify(runs)!==JSON.stringify(productionRuns)||JSON.stringify(members)!==JSON.stringify(reviewedMembers)){
     productionRuns=runs;reviewedMembers=members;
     showProgress(runs.toReversed().map(projectedCanvasProgress));
-    renderProduction(observation,source,list,runs,members,activeAssembly,resolve);
+    renderProduction(observation,source,list,runs,members,activeAssembly,resolve,resolve&&asyncReview);
+    async function asyncReview(decision){
+     await api('/api/canvas/component-production/review',decision);
+     if(turn!==session||key!==productionScope)return;
+     reviewReadAt=0;await refreshProduction();
+    }
    }
    if(review.value&&JSON.stringify(restoration)!==JSON.stringify(review.value.restoration)){
     restoration=review.value?.restoration;renderRestoration(readOnly?null:list,input);

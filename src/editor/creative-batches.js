@@ -64,6 +64,7 @@ async function describePage(service,restoration,project,page,assembly,transferre
  const pending=list?.rows.filter(r=>!qualified.has(r.id))??[];
  const links=list?.seriesLinks??activeComponentPlan(list)?.links??[];
  const members=list?productionMembers(list):[];
+ const palette=members.filter(m=>m.baseId);
  const fresh=pending.filter(r=>members.some(item=>item.id===r.id&&item.action==='generate'));
  const review=members.filter(item=>item.action==='review'&&!qualified.has(item.id)).map(item=>item.reason);
  const candidates=graph.nodes.filter(n=>n.kind==='candidate').map(n=>n.versionId);
@@ -90,6 +91,7 @@ async function describePage(service,restoration,project,page,assembly,transferre
   style:describeStyle(style),complete:!!list&&!pending.length,qualified:qualified.size,
   list:list?{id:list.id,count:list.rows.length,version:list.version,sha256:list.listSha256,observationVersion:list.observationVersion??0,
    instances:members.reduce((sum,m)=>sum+m.instances,0),gray:members.reduce((sum,m)=>sum+m.gray,0),review,
+   ...(palette.length?{palette}:{}),
    maximum:maximumCalls(fresh),newCount:fresh.length,pending:pending.map(r=>r.id),
    reuseSources:links.filter(l=>!qualified.has(l.componentId)).map(({pageId,sourceId,revisionId,sha256,observationVersion,sourceVersionId,sourceSha256})=>({pageId,sourceId,revisionId,sha256,observationVersion,sourceVersionId,sourceSha256})),reuseCount:links.length,keys:list.rows.map(r=>r.englishName),inherited:list.inheritance?.items?.length??0}:null,
   failed:!confirmed&&history.some(r=>['failed','interrupted','paused','quality_failed','save_failed'].includes(r.status))};
@@ -570,7 +572,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    const safe=!readOnly&&!record.paused&&!Object.values(record.progress).some(p=>p.unknown);
    const usable=safe&&remainingOf(record)>0&&record.scope.items.some(({pageId,limit})=>{
     const step=record.progress[pageId];
-    return step.phase==='produce'&&step.used<limit&&['waiting','running'].includes(step.state);
+    return step.phase==='produce'&&!step.colorHold&&step.used<limit&&['waiting','running'].includes(step.state);
    });
    return {...grant,usable,continuationOnly:safe&&!usable&&record.scope.items.some(({pageId})=>
     record.progress[pageId].state==='running'||available(record,pageId))};
@@ -785,6 +787,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
     if(record.retryOnly&&!record.retryOnly.includes(pageId))bad('本轮只重试已失败项目。');
     if(step.state!=='waiting')bad('该页已领取或已结束，请核对原回执。');
    }else if(!ticket||ticket!==step.ticket||step.state!=='running')bad('领取凭据已失效，请重新读取进度。');
+   if(step.colorHold&&['prepare','recover'].includes(action))bad(step.reason);
    if(action==='defer'){
     if(!idleClaim(step)||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)bad('仅可暂挂未准备、零调用页面，请说明缺少的底图关系。');
     step.deferred={reason:input.reason.trim(),at:new Date().toISOString()};
@@ -1047,6 +1050,16 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
      step.used=Math.max(step.used,(s.stage==='full'?1:0)+(run.summary?.actual_calls??run.summary?.reserved_calls??0));
      if(s.assembly){
       const unknown=run.authorityError||run.members.find(m=>['call_reserved','dispatched','deferred_timeout'].includes(m.stages.at(-1)?.status));
+      const held=unknown&&run.colorPlan?.items.filter(m=>m.action==='recolor'&&m.baseId===unknown.componentId);
+      if(held?.length&&step.used<=item.limit&&run.summary.reserved_calls<=item.limit&&!run.summary?.circuit_open){
+       // 原请求仍须核对。仅此页保留预留与领取凭据，其他页按各自冻结预算继续。
+       step.used=Math.max(step.used,run.summary?.reserved_calls??0);
+       step.colorHold=run.requestId;
+       const ids=held.map(v=>v.id);
+       step.reason=[unknown.componentId,...ids].join('、')+' 等待原回执，请核对 '+run.requestId;
+       await save(record);return summary(record);
+      }
+      delete step.colorHold;
       if(unknown||step.used>item.limit||run.summary?.circuit_open){
        step.used=Math.max(step.used,run.summary?.reserved_calls??0);
        step.unknown=true;record.paused=true;
@@ -1061,7 +1074,11 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
      if(run.authorityError||run.members.some(m=>m.status==='needs-attention'&&
        !(retryable&&m.stages.at(-1)?.status==='rejected_content'&&!run.summary.failed?.includes(m.stageComponentId)))){
       Object.assign(step,{state:'failed',reason:run.authorityError??'请核对原组件执行记录'});
-     }else if(run.members.every(m=>m.status==='qualified'))advance(s,step,'restore');
+     }else if(run.members.every(m=>m.status==='qualified')){
+      const problem=run.variants?.find(v=>v.status!=='ready'||run.colorReviews?.[v.baseId]?.verdict==='reject');
+      if(problem)Object.assign(step,{state:'failed',reason:problem.id+' '+(problem.reason??'配色组待核对。')});
+      else advance(s,step,'restore');
+     }
     }
     if(action==='prepare'&&step.phase==='produce'&&step.state==='running'){
      if(s.assembly&&step.approvalId)await save(record);
@@ -1118,7 +1135,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   if(!owner||record.execution?.owner!==owner||epoch!==undefined&&epoch!==generation)
    bad('请由当前批次的执行对话重新登记图片委派。');
   if(!record.scope.assembly||record.hash!==hash||!generationApproval(record)||record.paused||
-     step?.state!=='running'||step.phase!=='produce'||step.approvalId!==scope.id||
+     step?.state!=='running'||step.colorHold||step.phase!=='produce'||step.approvalId!==scope.id||
      Object.values(record.progress).some(p=>p.unknown))
    bad('制作批次已暂停、结束或授权已变化，请先核对原批次。');
   return generation;

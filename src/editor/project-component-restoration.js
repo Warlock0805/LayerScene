@@ -1,3 +1,4 @@
+import {paletteIsCurrent} from './production-palette.js';
 import {assemblyList,productionMembers} from '../../public/editor/creative-scope.js';
 import {componentStyleId,effectiveProjectStyle} from './project-creative.js';
 import {isDeepStrictEqual} from 'node:util';
@@ -261,7 +262,23 @@ export function createProjectComponentRestoration(service,observations,reuse,com
      missing.push({componentId:row.id,name:row.name,reason:e.message});continue;
     }
    }
-   const asset=binding?.source??local??direct??carried;
+   const variantRun=runs.findLast(run=>run.variants?.some(v=>v.id===row.id));
+   const variant=variantRun?.variants.find(v=>v.id===row.id);
+   let palette;
+   if(!binding&&!local&&!direct&&!carried&&variant){
+    const decision=variantRun.colorReviews?.[variant.baseId];
+    const version=project.versions.find(v=>v.id===variant.versionId);
+    const origin=list.observations.find(o=>o.componentId===row.id)?.palette;
+    if(variantRun.authorityError||variant.status!=='ready'||decision?.verdict==='reject'||
+       !version||version.sha256!==variant.sha256||project.libraryTrash?.includes(version.id)||
+       origin?.target!==variant.target||origin.group!==variant.group||origin.structureChanged||origin.materialChanged||
+       !paletteIsCurrent(list,variantRun.colorPlan)){
+     missing.push({componentId:row.id,name:row.name,reason:variantRun.authorityError??variant.reason??
+      (decision?.verdict==='reject'?'配色组已退回，请重新审核。':'配色依据或派生版本已变化，请核对。')});continue;
+    }
+    palette={...variant,artifactId:version.id,adopted:decision?.verdict==='adopt'};
+   }
+   const asset=binding?.source??local??direct??carried??palette;
    const {referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question}=list.observations.find(observation=>observation.componentId===row.id)??{};
    if(fill&&question){
     missing.push({componentId:row.id,name:row.name,reason:'满条待核对，'+question});continue;
@@ -272,8 +289,8 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     continue;
    }
    const qualified=binding?true:local?reviewedLocal(local,row.id,list.listSha256):
-    !!direct||['qualified','adopted'].includes(carried?.kind);
-   selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question,qualified,sha256:asset.sha256,binding,artifactId:binding?.source.artifactId??local?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
+    !!direct||palette?.adopted||['qualified','adopted'].includes(carried?.kind);
+   selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question,qualified,sha256:asset.sha256,binding,palette,artifactId:binding?.source.artifactId??local?.artifactId??direct?.id??palette?.artifactId??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
   }
   const saved=missing.length||list.inheritance||selected.some(s=>s.binding)?null:savedLayout(inspected,selected);
   if(!saved){
@@ -437,6 +454,12 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   if(binding){
    const {versionId,componentId,assetSha256}=binding.source;
    return {bytes:binding.bytes,versionId,componentId,sha256:assetSha256,...pngSize(binding.bytes)};
+  }
+  if(item.palette){
+   const {versionId,componentId}=item.palette;
+   const bytes=await service.asset(target.projectId,versionId);
+   if(sha(bytes)!==sha256)throw error(row.id+' 派生文件摘要已变化。');
+   return {bytes,versionId,componentId,sha256,...pngSize(bytes)};
   }
   const delivery=local||carried?null:await production.delivery({...target,revisionId:target.componentRevision,requestId,artifactId},checked);
   const original=carried?await layeredImageVersions.asset(target.projectId,sha256):local?await assetBytes(target,sha256):await delivery.readBytes();
@@ -602,7 +625,8 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   return {id:versionId,sourceVersionId:target.sourceVersionId,revisionId:target.componentRevision,
    sourceSha256:plan.source.sha256,layerCount,
    ...(plan.saved?{originalLayout:{batchId:plan.saved.batchId,itemId:plan.saved.itemId,id:plan.saved.version.id}}:{}),
-   assets:plan.selected.map(({row,local,artifactId,requestId,sha256,binding})=>({componentId:row.id,artifactId,requestId,sha256,
+   assets:plan.selected.map(({row,local,artifactId,requestId,sha256,binding,palette})=>({componentId:row.id,artifactId,requestId,sha256,
+    ...(palette?{source:palette}:{}),
     ...(binding?{source:binding.source}:{}),
     ...(local?{batchId:local.batchId,listEntryId:local.listEntryId}:{})})),issues:plan.restoration.issues};
  }

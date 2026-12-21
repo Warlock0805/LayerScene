@@ -1,3 +1,4 @@
+import {correctionsFor} from './creative-corrections.js';
 import {currentImageAdoption} from './page-state.js';
 import {layerReviewState} from './layer-layout-state.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -145,6 +146,8 @@ export async function capturePageExport(service,id,project,page,{existingAssets,
    files.set(layer.asset,bytes);
    assets.push({versionId:asset.versionId,path:layer.asset,outputType:layer.outputType,sha256:asset.sha256,...pngSize(bytes),png:bytes.toString('base64'),source:'original'});
   }
+  const pending=await correctionsFor(service,project,page.id,adopted.componentSource?.versionId);
+  for(const fix of pending.filter(x=>!x.resolution))issues.push({kind:'review',message:'修正项待核对 · '+fix.target+' → '+fix.expected});
   const list=frozen.restoration?.list;
   if(list?.rows)files.set('components.md',Buffer.from(table(list.rows)));
   const quality={status:'unreviewed',issues,unreviewed:[],assembly:[],currentBatchIds:[],fonts:'pending-browser-check'};

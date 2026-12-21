@@ -62,7 +62,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
    const status=!list?'needs-analysis':listFileStatus!=='verified'?'needs-attention':!list.rows.length?'empty':'ready';
    const reason=status==='needs-attention'?'原权威清单文件已变化或暂不可用，请先在原聊天核对。':null;
    const productionTarget=status==='ready'&&(!record.analysisWorkflow||received(item,list))?(await production.prepareFromObservation(prepared)).target:null;
-   return {...item,analysisTarget:item.analysisTarget??analysisTarget,list,listFileStatus,status,reason,productionTarget};
+   return {...item,corrections:prepared.corrections,analysisTarget:item.analysisTarget??analysisTarget,list,listFileStatus,status,reason,productionTarget};
   }catch(error){
    if(!error.status)throw error;
    return {...item,status:'needs-attention',reason:error.message};
@@ -256,6 +256,7 @@ export function createCanvasComponentBatches(service,observations,production,imp
      const input={projectId,pageId,...selected.get(pageId)};
      const prepared=batch?await observations.prepareBatch(input,batch):await observations.prepare(input);
      if(batch){item.analysisTarget=prepared.target;item.canvas=prepared.canvas;}
+     if(prepared.corrections)item.corrections=prepared.corrections;
      item.source=prepared.source;item.filePath=prepared.filePath;
     }catch(error){
      if(!error.status)throw error;

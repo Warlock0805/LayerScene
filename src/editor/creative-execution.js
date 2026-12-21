@@ -1,7 +1,7 @@
 import {graded,idleClaim,resumableClaim} from './creative-schedule.js';
 import {randomUUID} from 'node:crypto';
 
-const management=['pause','resume','retry','review','amend','rework','handover','cancelRevision','recheck'];
+const management=['pause','resume','retry','review','amend','rework','handover','cancelRevision','recheck','reassess','resolve'];
 const now=()=>new Date().toISOString();
 export function executionView(r){
  const e=r.execution;

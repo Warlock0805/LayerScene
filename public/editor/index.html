@@ -918,7 +918,7 @@
    </div>
    <div id="creative-task" hidden>
     <h3 id="creative-current"></h3><p id="creative-stats"></p>
-    <div class="creative-actions"><button id="creative-central" class="primary" hidden>集中审核</button><button id="creative-collect" hidden>统一返修</button></div>
+    <div class="creative-actions"><button id="creative-central" class="primary" hidden>集中审核</button><button id="creative-reassess" hidden>按最新标准重新审核 · 0 次生图</button><button id="creative-collect" hidden>统一返修</button></div>
     <p id="creative-review-summary" hidden></p>
     <div id="creative-saved-requirements"></div>
     <div id="creative-ownership"></div>
@@ -991,6 +991,15 @@
   <p id="creative-revision-status" role="status"></p>
  </section>
 </dialog>
+<dialog class="creative-dialog" id="creative-reassessment" aria-labelledby="creative-audit-title">
+ <div class="creative-header"><h2 id="creative-audit-title">按最新标准重新审核</h2><button id="creative-review-close">关闭</button></div>
+ <section>
+  <h3 id="creative-reassessment-summary"></h3>
+  <p>依据历史审核记录和候选原件提出建议。展开可对照各版或调整修正项。保留原审核和人工决定，不自动采用、发起返修或变更预算。</p>
+  <div id="creative-audit-rows"></div>
+ </section>
+ <footer class="creative-actions"><span id="creative-review-alert" role="status"></span><button class="primary" id="creative-save-review">保存复审与修正清单 · 0 次生图</button></footer>
+</dialog>
 <dialog id="creative-compare" class="creative-dialog" aria-labelledby="creative-compare-title">
  <div class="creative-header"><h2 id="creative-compare-title">审核对照</h2>
   <label>同步缩放 <input type="range" id="creative-zoom" min="100" max="400" step="25" value="100"><output id="creative-scale"></output></label>
@@ -1001,13 +1010,15 @@
    <label id="creative-peer-field">同族对照 <select id="creative-peer"></select></label>
    <label id="creative-visual-field">查看方式 <select id="creative-visual"></select></label>
    <label id="creative-blend-field" hidden>候选透明度 <input type="range" min="0" max="100" value="50" id="creative-blend"></label>
-   <span id="creative-drift" role="status"></span>
+   <span id="creative-motion"></span><span id="creative-drift" role="status"></span>
   </div>
+  <div id="creative-design" hidden><img id="creative-design-preview" alt="按设计尺寸核对候选"></div>
   <div id="creative-images"></div>
   <div id="creative-overlay" hidden><canvas id="creative-pixels"></canvas></div>
   <p id="creative-review-help">逐区核对人物身份与造型、背景、资源栏、按钮和底座边框、文字效果、遮罩下的状态、越界修改及题材残留。高亮仅表示像素差异，仍需目视判断。</p>
   <details id="creative-proof"><summary id="creative-review-result">审核依据</summary><p id="creative-diagnosis"></p></details>
   <label><input type="checkbox" id="creative-verified"><span id="creative-verify-caption">已核对角色、场景、道具符合目标题材，功能与状态正确，共享区域与底图一致</span></label>
+  <div id="creative-corrections"></div>
   <div id="creative-impact"></div>
   <label>审核意见<textarea rows="2" maxlength="1500" id="creative-note"></textarea></label>
   <div class="creative-actions"><label>缺陷 <select id="creative-defect"></select></label>

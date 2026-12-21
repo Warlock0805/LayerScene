@@ -1,3 +1,4 @@
+import {correctionsFor} from './creative-corrections.js';
 import {effectiveProjectStyle} from './project-creative.js';
 import {visualAdoption} from './page-state.js';
 import {componentAnalysisBinding,componentAnalysisRules,validateAnalyzedList} from './component-analysis-rules.js';
@@ -553,6 +554,8 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    target:{projectId:project.id,pageId:page.id,sourceVersionId:source.id,sourceSha256:source.sha256,filePath,
     baseRevisionId:selected?.id??null,baseListSha256:selected?.listSha256??null,componentId:component?.id??null,
     ...(selected?{baseObservationVersion:selected.observationVersion??0}:{})}};
+  const corrections=await correctionsFor(service,project,page.id,source.id);
+  if(corrections.length)prepared.corrections=corrections;
   if(!input.chatAnalysis)return prepared;
   const {workflow,root}=batch??await componentAnalysisRules(service.workflowRuntime);
   const canvas=recognitionScope(source,list,project);

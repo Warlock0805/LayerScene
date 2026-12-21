@@ -198,7 +198,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
   const pendingFill=members.find(row=>row.observation?.question&&isProgressFill(row,row.observation));
   if(pendingFill)throw unavailable(pendingFill.id+' 满条待核对，'+pendingFill.observation.question);
   const {projectId,pageId,sourceVersionId,sourceSha256,filePath}=target;
-  return {source,members,...(approval?{approval}:{}),target:{projectId,pageId,sourceVersionId,sourceSha256,filePath,
+  return {source,members,...(prepared.corrections?{corrections:prepared.corrections}:{}),...(approval?{approval}:{}),target:{projectId,pageId,sourceVersionId,sourceSha256,filePath,
    revisionId:list.id,...(!legacy?{authorityListPath}:{}),listPath:legacy?list.filePath:await frozenListPath(list,authorityListPath),
    listSha256:list.listSha256,listVersion:list.version,componentIds:members.map(row=>row.id),...(approval?{approvalId:approval.id}:{})
   }};

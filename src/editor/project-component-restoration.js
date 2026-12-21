@@ -8,6 +8,7 @@ import {removeDegenerateGroups} from '../../public/editor/layer-organization.js'
 import {layersOnCanvas,observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {componentPng,pngSize,samplePng} from './png.js';
 import {decodeImportImage} from './import-image-decode.js';
+import {restoreValues} from './creative-corrections.js';
 import {applyProgress} from './progress-fill.js';
 import {artworkMetrics,fitArtwork,needsArtworkFit} from './restoration-fit.js';
 import {preserveRestorationEdits} from './restoration-edits.js';
@@ -211,10 +212,12 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    missing.push({name:'组件清单',reason:listFileStatus==='verified'?'此清单没有需要装配的独立组件。':'当前清单原字节待核对。'});
   if(listStatus!=='current')missing.push({name:'组件清单',reason:'此处显示历史修订，请打开当前修订生成还原稿。'});
   const sourceTexts=originals.find(({page})=>page.ordinaryTexts.length)?.page.ordinaryTexts??[];
-  const texts=list.ordinaryTexts.length?list.ordinaryTexts.map((item,index)=>{
+  const texts=structuredClone(list.ordinaryTexts.length?list.ordinaryTexts.map((item,index)=>{
    const old=sourceTexts[index],matches=old?.content===item.content&&old.classification===item.classification;
    return matches?{...old,...item}:item;
-  }):sourceTexts;
+  }):sourceTexts);
+  const corrections=inspected.prepared.corrections??[];
+  const applied=saved||template?[]:restoreValues(corrections,texts,selected);
   let orderChanges=[];
   if(!saved&&!template){
    missing.push(...stackingIssues(selected,texts));
@@ -225,7 +228,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    missing.push(...stackingIssues(unplaced,[]));
    orderChanges=suggestOrder(unplaced,[],source);
   }
-  const issues=[...missing];
+  const issues=[...missing,...corrections.filter(x=>!x.resolution).map(x=>({name:x.target,reason:(applied.includes(x.id)?'自动修正待核对':'待修正')+' · '+x.expected}))];
   if(!saved){
    for(const [index,item] of texts.entries()){
     const name=item.content||'待识别文字';
@@ -250,7 +253,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     ...(legacySegment(item)?['visible-segment']:[]),...(item.progress?[item.progress]:[]),...(item.instanceDetails?[item.instanceDetails]:[])])]),...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]));
   const versions=Object.values(choices.restorations??{}).filter(version=>version.sourceVersionId===target.sourceVersionId&&
    version.revisionId===target.componentRevision).map(version=>({...version,current:choices.current===layoutKey(version.id)}));
-  return {project,page,choices,design,selected,source,list,saved,template,texts,restoration:{versionId,
+  return {project,page,choices,design,selected,source,list,saved,template,texts,restoration:{versionId,corrections,applied,
    available:selected.length,total:list.rows.length,blockingCount:missing.length,orderChanges,
    status:versionId?(versions.some(version=>version.id===versionId)?'generated':'ready'):'missing',issues,versions,
    canReturnToOriginal:choices.current!=='manual'&&!!choices.parked.manual}};

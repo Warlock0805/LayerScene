@@ -124,7 +124,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  options(batch('stage'),Object.entries(creativeStages));
  options(batch('range'),Object.entries(ranges).map(([key,[text]])=>[key,text]));
  const defects={frame:'画幅',style:'风格',layout:'布局',text:'文字',content:'内容',state:'状态',mask:'遮罩',other:'其他'};
- const labels={unknown:'调用待核对',waiting:'等待制作',running:'制作中',failed:'执行失败',passed:'审核通过',approved:'人工通过',claimed:'已领取',
+ const labels={layers:'分层修正',component:'组件修正',check:'集中复核',unknown:'调用待核对',waiting:'等待制作',running:'制作中',failed:'执行失败',passed:'审核通过',approved:'人工通过',claimed:'已领取',
   waiting_base:'等待底图制作',waiting_confirmation:'等待底图确认',cancelled:'已取消',transferred:'已转入返工批次',replaced:'返工已验收，原任务跳过',candidate:'候选已生成',hold:'暂不处理',repair:'需要返修',review:'待审核'};
  const kinds={same_family_variant:'同族状态',shared_frame_page:'共用框架',modal_panel:'弹窗',floating_reward_overlay:'奖励或结果',guide_overlay:'引导遮罩'};
  const restyling=()=>['restyle','full'].includes(stage());
@@ -256,13 +256,110 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  batch('filter').onchange=rows;
  options(batch('defect'),Object.entries(defects));
  const reviewable=()=>task.items.filter(p=>p.candidate&&!p.transfer&&!p.rework);
- const continuous=()=>task?.stage==='restyle'&&task.rules?.firstReview==='batch'&&task.workflows.design?.version==='project-restyle-v6';
- let affected=[];
+ const continuous=()=>task?.stage==='restyle'&&task.rules?.firstReview==='batch'&&['project-restyle-v6','project-restyle-v7'].includes(task.workflows.design?.version);
+ const stageNames={layers:'分层修正',component:'组件修正',check:'集中复核',whole:'整图返修',pass:'保留通过',protected:'保护原记录'};
+ const findingNames={number:'动态数字',time:'倒计时',config:'配置文字',quality:'品质标签',progress:'显示进度',layer:'层级布局',component:'独立组件',avatar:'头像对应',check:'待核实',whole:'整图问题'};
+ const reviewDialog=batch('reassessment'),summary=batch('reassessment-summary'),reviewAlert=batch('review-alert');
+ const pastUrl=(row,c)=>path()+'/creative/comparison?'+new URLSearchParams({
+  type:'history',batchId:task.batchId,pageId:row.pageId,candidateId:c.candidateId,sha256:c.sha256});
+ let previewReview,adjustments;
+ function auditEntry(row){
+  const details=node('details'),title=node('summary',row.name+'　'+(row.before==='repair'?'原待修 → ':'')+stageNames[row.route]+
+   (row.recommended&&row.candidateId!==row.recommended?' · 推荐历史候选':''));
+  details.append(title,node('p',row.note));
+  if(row.added.length||row.resolved.length)details.append(node('p','记录对比 · 新增 '+(row.added.map(k=>findingNames[k]).join('、')||'无')+' · 本版未再报告 '+(row.resolved.map(k=>findingNames[k]).join('、')||'无')));
+  const gallery=node('div');gallery.className='candidate-strip';details.append(gallery);
+  details.ontoggle=()=>{
+   if(!details.open||gallery.childElementCount)return;
+   for(const c of row.candidates){
+    const fig=node('figure'),img=node('img'),a=node('a');
+    a.href=pastUrl(row,c);a.target='_blank';a.rel='noopener';img.src=a.href;img.alt=row.name+' v'+c.version;
+    a.append(img);fig.append(a,node('figcaption','v'+c.version+(c.candidateId===row.candidateId?' · 当前':'')+(c.candidateId===row.recommended?' · 建议优先核对':'')+' · '+stageNames[c.route]),node('small',c.note));gallery.append(fig);
+   }
+  };
+  const editable=row.route!=='protected'&&row.candidates.some(c=>c.candidateId===row.candidateId);
+  if(!editable)return details;
+  const controls=[];
+  const make=(item={kind:'check',target:'',actual:'',expected:'',basis:'inferred'})=>{
+   const div=node('div'),kind=node('select'),basis=node('select');
+   div.className='finding-fields';
+   options(kind,Object.entries(findingNames),item.kind);
+   options(basis,[['source','原图示例'],['config','已核实配置'],['inferred','待核实']],item.basis);
+   const fields=[['target','对象'],['actual','当前表现'],['expected','目标值或要求']].map(([key,label])=>{
+    const input=node('input');input.value=item[key];input.placeholder=label;input.setAttribute('aria-label',label);return input;
+   });
+   kind.setAttribute('aria-label','差异类型');basis.setAttribute('aria-label','依据');
+   div.append(kind,...fields,basis);details.append(div);
+   const value=()=>({...item,kind:kind.value,target:fields[0].value,actual:fields[1].value,expected:fields[2].value,basis:basis.value});
+   controls.push(value);
+  };
+  for(const item of row.items)make(item);
+  const add=node('button','增加修正项'),note=node('input');
+  note.placeholder='修改时填写依据，整图问题请说明影响和重绘原因';note.maxLength=600;
+  add.onclick=()=>make();details.append(add,note);
+  adjustments.push(()=>{
+   const items=controls.map(fn=>fn());
+   if(JSON.stringify(items)===JSON.stringify(row.items))return [];
+   if(!note.value.trim())throw Error('请补充修改依据 · '+row.name);
+   for(const x of items)if(x.kind==='whole'){x.impact=x.actual;x.reason=note.value;}
+   return [{pageId:row.pageId,candidateId:row.candidateId,note:note.value,items}];
+  });
+  return details;
+ }
+ connect(batch('reassess'),message,async()=>{
+  const expected=task;
+  const data=await request('editor-control',{action:'reassess',batchId:task.batchId,hash:task.hash});
+  if(expected!==task||!panel.open)return;
+  previewReview={batchId:task.batchId,hash:task.hash,digest:data.digest,operationId:crypto.randomUUID()};
+  adjustments=[];
+  const count=k=>data.pages.filter(x=>x.route===k).length;
+  summary.textContent='共 '+data.pages.length+' 页 · '+Object.keys(stageNames).map(k=>stageNames[k]+' '+count(k)).join('　');
+  reviewAlert.textContent='';
+  const order=Object.keys(stageNames);
+  batch('audit-rows').replaceChildren(...data.pages.sort((a,b)=>order.indexOf(a.route)-order.indexOf(b.route)).map(auditEntry));
+  reviewDialog.showModal();reviewDialog.scrollTop=0;
+ });
+ batch('review-close').onclick=()=>{if(!busy)reviewDialog.close();};
+ reviewDialog.oncancel=e=>{if(busy)e.preventDefault();};
+ connect(batch('save-review'),reviewAlert,async()=>{
+  const changes=adjustments.flatMap(fn=>fn());
+  await request('editor-control',{action:'reassess',...previewReview,confirmed:true,changes});
+  await read(previewReview.batchId);reviewDialog.close();
+  message.textContent='复审已保存 · 生图 0 次，原候选和审核记录已保留。';
+ });
+ function showCorrections(p){
+  const root=batch('corrections');root.replaceChildren();
+  const list=p.followUp?.items??[];
+  if(list.length)root.append(node('strong','修正清单 · '+stageNames[p.followUp.route]));
+  for(const x of list){
+   const row=node('div');
+   row.append(node('p',findingNames[x.kind]+' · '+x.target+'　'+x.actual+' → '+x.expected+' · '+({config:'已核实配置',source:'原图示例',inferred:'待核实'})[x.basis]));
+   if(x.resolution)row.append(node('small','已核销 · '+x.resolution.evidence));
+   else if(x.kind!=='whole'){
+    const evidence=node('input'),close=node('button','核销此项');
+    evidence.placeholder='完成后的核对依据';evidence.maxLength=600;
+    connect(close,batch('feedback'),async()=>{
+     if(!evidence.value.trim())throw Error('请先填写实际完成依据。');
+     await request('editor-control',{action:'resolve',...comparing,itemId:x.id,evidence:evidence.value,confirmed:true});
+     await read(task.batchId);showCorrections(task.items.find(x=>x.pageId===p.pageId));
+     batch('feedback').textContent='已保存核销记录。';
+    });
+    row.append(evidence,close);
+   }
+   root.append(row);
+  }
+  for(const x of p.followUp?.roles??[])root.append(node('small',x.slot+' · '+x.identity+' → '+x.asset+'　'));
+ }
+ let affected=[],cycleTimer;
+ const stopCycle=()=>{if(cycleTimer)clearTimeout(cycleTimer);cycleTimer=null;};
+ batch('compare').onclose=stopCycle;
  function inspect(p,group=false){
+  stopCycle();
   comparing={pageId:p.pageId,candidateId:p.candidate.id,batchId:task.batchId,hash:task.hash};
   const c=p.candidate;
   const sequence=reviewable(),at=sequence.indexOf(p),popup=continuous()&&p.popup;
   comparing.group=group;
+  showCorrections(p);
   batch('compare-title').textContent=(group?'集中审核 '+(at+1)+' / '+sequence.length+' · ':'')+p.name+' · 设计 '+size(p.design);
   for(const [button,dir] of [['prior-page',-1],['next-page',1]]){
    const b=batch(button);b.hidden=!group;b.disabled=!sequence[at+dir];
@@ -295,7 +392,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('family-names').textContent=task.items.filter(i=>p.relatedIds?.includes(i.pageId)).map(i=>i.name).join('、');
   batch('rework').disabled=!!p.transfer||!!task.cancelled;
   for(const action of ['pass','repair','hold'])batch(action).disabled=!!p.rework;
-  const cannotApprove=!!p.transfer||!!task.cancelled||!!p.rework||!!p.dependency||!!c.frame||c.skillStatus!=='accepted'&&!(popup&&p.assessment&&c.skillStatus==='needs_repair')||!!p.link&&!p.popupSource&&!primary;
+  const canConfirm=!!p.followUp?.candidateSha256&&['layers','component'].includes(p.followUp.route)&&!p.unknown&&!p.needsReview&&!p.assessment?.severe;
+  const cannotApprove=!!p.transfer||!!task.cancelled||!!p.rework||!!p.dependency||!!c.frame||c.skillStatus!=='accepted'&&!((canConfirm||popup&&p.assessment)&&c.skillStatus==='needs_repair')||!!p.link&&!p.popupSource&&!primary;
   batch('pass').disabled=batch('verified').disabled=true;
   const panes=[],images=[];
   batch('images').replaceChildren();
@@ -313,11 +411,21 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const diagnosis=batch('drift');diagnosis.textContent='';
   const selection=comparing;
   const visual=batch('visual'),canvas=batch('pixels'),blend=batch('blend');
-  options(visual,[['pair','并排'],['mix','叠加'],['diff','差异高亮'],['only','仅看变化区']]);
-  batch('visual-field').hidden=!primary;
+  const designPreview=batch('design-preview');
+  designPreview.src=url('candidate');
+  options(visual,[['pair','并排'],['design','设计尺寸'],...(primary?[['mix','叠加'],['diff','差异高亮'],['only','仅看变化区'],['cycle','同族循环切换']]:[])]);
+  batch('visual-field').hidden=false;
+  const masks=row=>[...(row.followUp?.items??[]),...(row.followUp?.dynamicRegions??[])].filter(x=>x.rect&&x.basis!=='inferred'&&['config','number','time','progress'].includes(x.kind)).map(x=>x.rect);
   function overlay(){
-   const pair=visual.value==='pair'||!primary;
-   batch('overlay').hidden=pair;batch('images').hidden=!pair;
+   stopCycle();batch('motion').textContent='';
+   const design=visual.value==='design',pair=visual.value==='pair'||!primary;
+   batch('design').hidden=!design;
+   batch('overlay').hidden=pair||design;batch('images').hidden=!pair||design;
+   if(design){
+    batch('blend-field').hidden=true;
+    batch('motion').textContent='按 '+size(p.design)+' 核对可读性、遮挡和操作区域。100% 为设计原大。';
+    return;
+   }
    batch('blend-field').hidden=pair||visual.value!=='mix';
    if(pair||comparing!==selection)return;
    const [a,b]=images;
@@ -325,19 +433,44 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    const w=canvas.width=Math.min(2048,b.naturalWidth),h=canvas.height=Math.min(2048,Math.round(w*b.naturalHeight/b.naturalWidth));
    const ctx=canvas.getContext('2d',{willReadFrequently:true});
    ctx.drawImage(a,0,0,w,h);
+   if(visual.value==='cycle'){
+    const frames=[{img:a,name:a.alt},{img:b,name:p.name}];
+    for(const row of peers.filter(i=>i.pageId!==peer.value&&task.items.includes(i))){
+     const img=node('img');img.src=url('candidate',row.pageId);frames.push({img,name:row.name});
+    }
+    let at=0;
+    const next=()=>{
+     if(comparing!==selection||!batch('compare').open||visual.value!=='cycle')return;
+     const {img,name}=frames[at++%frames.length];
+     if(img.naturalWidth){ctx.clearRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);batch('motion').textContent='当前 · '+name;}
+     else if(img.complete)batch('motion').textContent=name+' · 读取失败';
+     cycleTimer=setTimeout(next,850);
+    };
+    next();return;
+   }
    if(visual.value==='mix'){
     ctx.globalAlpha=Number(blend.value)/100;ctx.drawImage(b,0,0,w,h);return;
    }
    const base=ctx.getImageData(0,0,w,h).data;
    ctx.clearRect(0,0,w,h);ctx.drawImage(b,0,0,w,h);
    const out=ctx.getImageData(0,0,w,h),v=out.data;
+   const ignored=new Uint8Array(w*h);
+   const other=peers.find(i=>i.pageId===peer.value);
+   const projectMask=(row,img)=>masks(row).map(([x,y,width,height])=>[x*w/img.naturalWidth,y*h/img.naturalHeight,width*w/img.naturalWidth,height*h/img.naturalHeight]);
+   const skip=[...projectMask(p,b),...(p.base&&peer.value===p.link?.baseId&&p.base.versionId!==other?.candidate?.id?[]:projectMask(other??{},a))];
+   for(const [x,y,width,height] of skip){
+    for(let j=Math.floor(y);j<Math.min(h,y+height);j++)ignored.fill(1,j*w+Math.min(w,Math.floor(x)),j*w+Math.min(w,Math.ceil(x+width)));
+   }
+   let count=0;
    for(let i=0;i<v.length;i+=4){
-    const changed=Math.abs(v[i]-base[i])+Math.abs(v[i+1]-base[i+1])+Math.abs(v[i+2]-base[i+2])>120;
+    const changed=!ignored[i/4]&&Math.abs(v[i]-base[i])+Math.abs(v[i+1]-base[i+1])+Math.abs(v[i+2]-base[i+2])>120;
+    if(changed)count++;
     if(visual.value==='only'){if(!changed)v[i+3]=0;}
     else if(changed){v[i]=(v[i]+255)/2;v[i+1]*=0.42;v[i+2]*=0.55;}
     else v[i+3]=85;
    }
    ctx.putImageData(out,0,0);
+   batch('motion').textContent='已排除 '+skip.length+' 个已定位动态区 · 其余变化占全图 '+(100*count/(w*h)).toFixed(1)+'%，高亮处请核对固定区域跳动。';
   }
   visual.onchange=blend.oninput=overlay;overlay();
   function updateApproval(){
@@ -364,10 +497,15 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   };
   if(primary)void peer.onchange();
   const zoom=batch('zoom');zoom.value='100';
-  zoom.oninput=()=>{batch('scale').textContent=zoom.value+'%';for(const img of [...images,canvas])img.style.width=img.style.height=zoom.value+'%';};
+  zoom.oninput=()=>{
+   batch('scale').textContent=zoom.value+'%';
+   designPreview.style.width=Math.round(p.design.width*zoom.value/100)+'px';
+   designPreview.style.height=Math.round(p.design.height*zoom.value/100)+'px';
+   for(const img of [...images,canvas])img.style.width=img.style.height=zoom.value+'%';
+  };
   zoom.oninput();
   batch('proof').open=false;
-  batch('review-result').textContent=[c.frame||'画幅通过',p.review?.foregroundOnly?'主体已确认':c.skillStatus==='accepted'?'工作流已通过':'工作流待核对',p.base?.temporary&&'使用临时底图',p.assessment?.decision==='repair'&&p.assessment.note?.slice(0,60),'查看审核依据'].filter(Boolean).join(' · ');
+  batch('review-result').textContent=[c.frame||'画幅通过',p.review?.stageAccepted?'整图已确认，保留修正项':p.review?.foregroundOnly?'主体已确认':c.skillStatus==='accepted'?'工作流已通过':'工作流待核对',p.base?.temporary&&'使用临时底图',p.assessment?.decision==='repair'&&p.assessment.note?.slice(0,60),'查看审核依据'].filter(Boolean).join(' · ');
   batch('diagnosis').textContent=[c.frame||'画幅校验通过',c.skillStatus==='accepted'?'工作流已通过':'工作流未通过',p.adopted?'已采用整图':'未采用',
    p.dependency,p.theme&&'主题 · '+[p.theme.role,p.theme.scene,p.theme.props].join(' / '),p.theme?.retire.length&&'排除 · '+p.theme.retire.join('、'),p.preserve&&'保护区域 · '+p.preserve,p.delta&&'变化 · '+p.delta,p.assessment?.themeReview,p.assessment?.continuity,
    ...(task.supplements??[]).filter(g=>g.pageIds.includes(p.pageId)).map(g=>'补充制作要求 · '+g.text),
@@ -437,7 +575,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   management.replaceChildren();own.replaceChildren();links.replaceChildren();
   const button=(root,title,run)=>{const b=node('button',title);connect(b,message,run);root.append(b);};
   own.append(node('p','批次 '+value.batchId));
-  if(value.generationApproval)own.append(node('p','已授权 '+value.generationApproval.pageIds.length+' 页生图和自动返修 · 整批上限 '+value.generationApproval.budget+' 次'+(value.paused?' · 已暂停':'')));
+  if(value.approvalState==='pending'&&!value.cancelled)button(own,'补充生图授权',()=>openQuick('latest',getPage().id,value.batchId));
   own.append(node('p',e?.pending?'待新对话接管 · 复制提示词到新对话':e?.owner?'执行对话 '+e.owner+' · '+(creativeStages[e.phase]??'已接管')+' · '+(value.items.find(i=>i.pageId===e.pageId)?.name??'')+' · '+new Date(e.lastActivity).toLocaleString():'尚未绑定执行对话'));
   if(e?.interrupted&&!e.pending)own.append(node('p','执行者可能中断 · 超过 30 分钟未活动。核实原对话后暂停并移交。'));
   if(value.paused)own.append(node('p',(p?.source??'历史暂停，来源未记录')+(p?.at?' · '+new Date(p.at).toLocaleString():'')+' · '+(p?.reason??value.stopReason??'已暂停')+' · '+(p?.condition??'先核对在途调用')));
@@ -587,7 +725,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }else{
    const link=node('a','查看结果');link.href='/?'+new URLSearchParams({projectId:task.projectId,pageId:p.pageId,view:'versions',...(p.resultVersionId?{nodeId:p.resultVersionId}:{})});
    link.target='_blank';link.rel='noopener';line.append(link);
-   state.textContent=[labels[p.displayState]??stateLabel(p.state),creativeStages[p.phase],(continuous()?p.used+p.previousUsed:p.used)+'/'+p.limit+' 次',!continuous()&&p.previousUsed&&'历史已用 '+p.previousUsed+' 次',p.queuedRepair?'首轮后返修':p.repair&&'返修 · '+p.repair.category,p.exhausted&&'额度已用完',p.adopted&&'已采用整图'].filter(Boolean).join(' · ');
+   state.textContent=[labels[p.displayState]??stateLabel(p.state),creativeStages[p.phase],(continuous()?p.used+p.previousUsed:p.used)+'/'+p.limit+' 次',!continuous()&&p.previousUsed&&'历史已用 '+p.previousUsed+' 次',p.queuedRepair?'首轮后返修':p.repair&&'历史返修 · '+p.repair.category,p.exhausted&&'额度已用完',p.adopted&&'已采用整图'].filter(Boolean).join(' · ');
    if(p.phase==='restyle'&&task.differences&&!task.cancelled&&!p.transfer&&!p.rework){
     const redo=node('button','重新制作');redo.onclick=()=>openQuick('redo',p.pageId,task.batchId);info.append(redo);
    }
@@ -619,7 +757,9 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
     p.dependencyCode==='relation'?'同族关系待修复 · 先核对依赖或重新制作。':
     p.dependency?'等待底图制作 · 检查底图及审核结果。':
     p.state==='running'&&p.used&&!p.returned?'等待原始回执 · 从原对话接续，勿重复调用。':
-    p.defect||p.review?.decision==='repair'?'质量未通过 · 查看对照并选择返工原因。':
+    p.followUp?.noImprovement&&!p.review?'同一问题仍存在，已停止本页自动返修。请对照历史候选。':
+    ['layers','component','check'].includes(p.displayState)?'保留整图 · 打开审核对照核对修正清单。':
+    p.review?.decision==='pass'?'已人工确认。':p.defect||p.review?.decision==='repair'?'质量未通过 · 查看对照并选择返工原因。':
     p.waitingReview?'等待审核 · 先核对已登记回执。':
     p.exhausted&&p.state!=='completed'?'预算用完 · 核对候选后另行确认返工预算。':'';
    if(hint)info.append(node('p',hint));
@@ -712,16 +852,20 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  function show(next){
   setMode(next);batch('stage').value=next.stage;
   const count=state=>task.items.filter(p=>p.state===state).length;
-  batch('prompt').value=task.prompt;
+  batch('prompt').value=task.approvalState==='none'?task.prompt:'';
+  if(!batch('prompt').value)batch('fallback').open=false;
   showSupplements(batch('saved-requirements'),task.supplements,task.items);
   batch('current').textContent=(task.paused?'已暂停 · ':task.retryOnly?'仅重试失败 · ':'')+creativeStages[task.stage]+' · '+short(task.batchId);
   const running=task.items.filter(p=>p.state==='running'&&!p.rework&&!p.reclaim&&!p.waitingReview).map(p=>p.name+' · '+creativeStages[p.phase]);
   batch('stats').textContent='已消耗 '+task.used+' 次 · 剩余预算 '+task.remaining+' 次 · 已有候选 '+task.items.filter(p=>p.candidate||p.repair?.candidateId).length+' 页'+(task.budgetNotice?' · '+task.budgetNotice:'')+(running.length?'　'+stateLabel('running')+' '+running.join('、'):'');
-  const candidates=reviewable(),pending=candidates.filter(p=>!p.review),repairs=candidates.filter(p=>(p.review??p.assessment)?.decision==='repair');
+  if(task.stage==='restyle')batch('stats').append(node('strong','　'+approvalLabel(task)));
+  const candidates=reviewable(),pending=candidates.filter(p=>!p.review),repairs=candidates.filter(p=>p.review?.decision==='repair'||!p.review&&p.assessment?.decision==='repair'&&!['layers','component','check'].includes(p.followUp?.route));
   batch('central').hidden=!restyling()||!candidates.length;
+  batch('reassess').hidden=batch('central').hidden||!!task.cancelled||!Object.hasOwn(task,'roles');
+  const outstanding=candidates.flatMap(p=>p.followUp?.items??[]).filter(x=>x.route!=='whole'&&!x.resolution).length;
   batch('collect').hidden=!continuous()||!repairs.length&&!candidates.some(p=>p.review?.affected?.length)||!!task.cancelled;
   batch('review-summary').hidden=!continuous();
-  batch('review-summary').textContent='连续生成 · 待人工审核 '+pending.length+' 页 · 待返修 '+repairs.length+' 页。先完成首轮，保留历史版本。';
+  batch('review-summary').textContent='连续生成 · 待人工审核 '+pending.length+' 页 · 待返修 '+repairs.length+' 页 · 待修正 '+outstanding+' 项。先完成首轮，保留历史版本。';
   const counts=new Map();
   for(const p of task.items)counts.set(p.displayState,(counts.get(p.displayState)??0)+1);
   batch('totals').textContent='共 '+task.total+' 页　'+[...counts].map(([k,n])=>(labels[k]??stateLabel(k))+' '+n).join('　')+'　跳过 '+task.skipped;
@@ -766,13 +910,65 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   try{if(batch('history').value)await read(batch('history').value);else await fresh();}
   catch(e){message.textContent=e.message;}
  };
+ const outdatedApproval=value=>!value.approvalState&&value.amendments?.some(a=>a.upgrade?.extra||a.upgrade?.generationApproval);
+ function approvalLabel(value){
+  const grant=value.generationApproval;
+  if(outdatedApproval(value))return '当前服务尚未加载授权校验';
+  if(value.approvalState==='pending')return '预算已保存 · 未授权生图，请先补充授权';
+  if(!grant)return value.execution?.pending?'移交后需新对话核对授权':'未记录本批次生图授权';
+  const detail=grant.pageIds.length+' 页 · 授权编号 '+short(grant.id);
+  if(value.paused)return '已暂停 · 授权暂不可用 · '+detail;
+  if(!grant.usable)return '授权暂不可用 · 请检查回执、余额和进度 · '+detail;
+  return '已授权生图和自动返修 · '+detail;
+ }
+ // 所有剪贴板和手动复制入口共用磁盘回读。不能用弹窗缓存代替当前授权。
+ async function verifiedHandoff(expected,d){
+  const projectId=getProject().id;
+  const saved=await request('task?batchId='+expected.batchId);
+  if(projectId!==getProject().id||projectId!==saved.projectId||saved.batchId!==expected.batchId||
+     saved.hash!==expected.hash||saved.cancelled||saved.execution?.owner!==expected.execution?.owner||
+     !!saved.execution?.pending!==!!expected.execution?.pending||saved.ruleVersion!==expected.ruleVersion||saved.budget!==expected.budget)
+   throw Error('工程、批次或执行对话已变化，请刷新任务后重新核对授权。');
+  const grant=saved.generationApproval;
+  const id=d?.request.authorizeGeneration?d.operationId:expected.generationApproval?.id;
+  if(outdatedApproval(saved))
+   throw Error('当前服务尚未加载授权校验，未复制。请在制作结束并更新服务后重试。');
+  if(saved.approvalState==='pending'||grant&&!grant.usable)throw Error(approvalLabel(saved)+'。未复制提示词。');
+  if(grant?.id!==id||d?.existingApprovalId&&d.reuse&&!d.transfer&&!d.request.authorizeGeneration&&id!==d.existingApprovalId)
+   throw Error('原授权已变化，请重新核对授权和批次范围。');
+  if(grant){
+   const pages=d?.request.authorizeGeneration?d.targets.filter(x=>x.category!=='待审核').map(x=>x.pageId):expected.generationApproval.pageIds;
+   if(saved.approvalState!=='authorized'||saved.paused||saved.remaining<=0||grant.hash!==saved.hash||
+      grant.budget!==saved.budget||grant.owner!==saved.execution?.owner||!pages.length||
+      JSON.stringify(grant.pageIds)!==JSON.stringify(pages)||!saved.prompt.includes('授权编号 '+id)||
+      d?.request.authorizeGeneration&&(saved.batchId!==d.batchId||grant.version!==d.requirement+1||
+       grant.used!==d.used||grant.owner!==d.owner||grant.maximum!==d.prepay.maximum||grant.budget!==d.used+d.remaining+d.budget))
+    throw Error('保存的授权与本次确认不一致，请刷新并核对执行对话、范围和预算。');
+  }
+  if(!saved.prompt)throw Error('没有可复制的提示词，请刷新任务。');
+  return saved;
+ }
+ async function checkedPrompt(){
+  const expected=task;
+  batch('prompt').value='';
+  const saved=await verifiedHandoff(expected);
+  if(task!==expected||!panel.open)throw Error('任务已切换，请重新查看。');
+  batch('prompt').value=saved.prompt;
+  return saved;
+ }
+ batch('fallback').ontoggle=async()=>{
+  if(!batch('fallback').open){batch('prompt').value='';return;}
+  if(!batch('prompt').value)try{await checkedPrompt();}catch(e){message.textContent=e.message;}
+ };
  async function copy(){
+  const saved=await checkedPrompt();
+  const status=approvalLabel(saved)+'。';
   try{
-   await navigator.clipboard.writeText(task.prompt);
-   message.textContent='已复制到剪贴板，可直接发送给 Codex。';
+   await navigator.clipboard.writeText(saved.prompt);
+   message.textContent=status+'已复制到剪贴板，可直接发送给 Codex。';
   }catch{
    batch('fallback').open=true;batch('prompt').focus();batch('prompt').select();
-   message.textContent='剪贴板不可用，提示词已选中，请按 Ctrl+C 复制。';
+   message.textContent=status+'剪贴板不可用，提示词已选中，请按 Ctrl+C 复制。';
   }
  }
  connect(batch('copy'),message,async()=>{
@@ -821,12 +1017,23 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   link.href='codex://threads/'+owner;
   link.title=owner;container.append(link);
  }
+ function approvalScope(d){
+  return JSON.stringify([d.batchId,d.requirement,d.skill,d.owner,d.remaining,d.budget,d.used,d.prepay?.maximum,
+   d.targets.map(x=>[x.pageId,x.category])]);
+ }
+ function resetApproval(){
+  quickContext.resetNotice=quickContext.authorizeGeneration||quickContext.budgetOnly;
+  quickContext.authorizeGeneration=quickContext.budgetOnly=false;
+  delete quickContext.approvalScope;
+ }
  function showPrepay(d){
   const {repairCount,minimum,balanced,full,first,maximum}=d.prepay;
   const box=node('fieldset');box.className='quick-card';box.id='creative-budget-options';
   const update=(extra,includeRepairs=d.request.includeRepairs)=>{
    if(sending||receipt)return;
-   Object.assign(quickContext,{batchId:d.batchId,extra,includeRepairs,authorizeGeneration:false});
+   const scopeChanged=!!includeRepairs!==!!d.request.includeRepairs;
+   if(scopeChanged||extra!==d.budget)resetApproval();
+   Object.assign(quickContext,{batchId:d.batchId,extra,includeRepairs,fullBudget:scopeChanged&&full>0&&d.budget===full});
    return analyze();
   };
   if(repairCount){
@@ -852,6 +1059,11 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    amount.type='number';amount.min='1';amount.max=String(full);
    amount.value=String(d.budget||minimum||full);amount.setAttribute('aria-label','追加次数');
    amount.oninput=()=>{
+    resetApproval();
+    for(const key of ['authorize-generation','budget-only']){
+     const option=batch(key);
+     if(option){option.checked=false;option.disabled=true;}
+    }
     quickPlan=null;confirmQuick.disabled=true;
     confirmQuick.textContent='请先核对追加预算';
     feedback.textContent='点击「核对追加预算」更新本次追加次数，或重新选择预算方案。';
@@ -866,15 +1078,20 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }
   box.append(node('strong','确认后可用 '+available+' 次 · 整批总上限 '+(d.used+available)+' 次（已用 '+d.used+' 次）'));
   if(d.canAuthorize){
-   const label=node('label'),check=node('input');
-   check.type='checkbox';check.id='creative-authorize-generation';check.checked=!!d.request.authorizeGeneration;
-   check.onchange=()=>{
-    if(sending||receipt)return;
-    Object.assign(quickContext,{batchId:d.batchId,authorizeGeneration:check.checked});
-    return analyze();
+   if(!full&&d.approvalState==='pending')box.append(node('strong','已有预算，无需再次追加。请核对本次生图授权。'));
+   const choice=(id,key,title)=>{
+    const label=node('label'),check=node('input');
+    check.type='checkbox';check.id='creative-'+id;check.checked=!!d.request[key];
+    check.onchange=()=>{
+     if(sending||receipt||!quickPlan)return;
+     Object.assign(quickContext,{batchId:d.batchId,approvalScope:check.checked?approvalScope(d):undefined,authorizeGeneration:false,budgetOnly:false,[key]:check.checked});
+     return analyze();
+    };
+    label.append(check,node('strong',title));box.append(label);
    };
-   label.append(check,node('strong','授权'+(d.owner?'原制作对话':'首个领取任务的对话')+'对这 '+first+' 页真实生图和自动返修（最多 '+maximum+' 次）'));
-   box.append(label,node('small','含每图独立子代理。确认时记录授权，发送提示词后执行。未勾选时只确认范围和预算。'));
+   choice('authorize-generation','authorizeGeneration','授权'+(d.owner?'原制作对话':'首个领取任务的对话')+'对这 '+first+' 页真实生图和自动返修（最多 '+maximum+' 次）');
+   box.append(node('small','含每图独立子代理。确认时保存授权，发送提示词后执行。'));
+   if(d.requiresChoice&&d.budget)choice('budget-only','budgetOnly','仅保存范围和预算，不授权、不复制');
   }
   if(available<first)box.append(node('p','每页一次还差 '+(first-available)+' 次。余额用完后停止派发。'));
   brief.append(box);
@@ -959,17 +1176,22 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(d.allWaiting&&d.reuse)brief.append(node('p','确认后继续所有等待项，结束仅重试失败页的限制。'));
   if(d.owner&&!d.canTransfer)brief.append(node('p','执行对话 '+d.owner));
   if(d.canConfirm){
-   if(!d.amend||d.resume)brief.append(node('p',d.reuse?(d.resume?'确认后恢复原任务，':'使用原任务，')+(d.budget?'追加预算需明确确认。':'沿用剩余预算。'):
+   if(!d.request.budgetOnly&&(!d.amend||d.resume))brief.append(node('p',d.reuse?(d.resume?'确认后恢复原任务，':'使用原任务，')+(d.budget?'追加预算需明确确认。':'沿用剩余预算。'):
     (d.pause?'确认后暂停原任务，':'原任务保持暂停，')+'独立冻结以上范围和预算，保留历史成果。'));
    brief.append(node('p',d.request.authorizeGeneration?'确认后可在上述范围内连续制作，完成后集中审核。':'自动建议仍需核对原图。复制本身不会授权或启动生图。'));
   }
-  feedback.textContent=d.blockers.join('\n');
+  const missing=d.requiresChoice&&!d.request.authorizeGeneration&&!d.request.budgetOnly;
+  const notice=quickContext.resetNotice?'范围、预算或执行对话已变化，请重新核对授权。':'';
+  quickContext.resetNotice=false;
+  feedback.textContent=d.blockers.join('\n')||notice||(missing?'待选择 · 请确认生图授权'+(d.budget?'或仅保存预算':'')+'。':
+   d.request.authorizeGeneration?'待确认授权 · 保存后将自动核验并复制。':d.request.budgetOnly?'仅保存预算 · 不授权生图。':
+   d.existingApprovalId&&!d.transfer?'已有授权 · 复制前重新校验。':'');
   batch('quick-latest').hidden=!d.canUpdate||d.request.intent!=='continue';
   batch('breakdown').hidden=false;
   batch('quick-options').hidden=false;
   batch('recheck').hidden=d.canConfirm;
-  confirmQuick.textContent=(d.upgrade&&d.budget?'追加 '+d.budget+' 次 · ':'')+(d.request.authorizeGeneration?'确认授权生图并复制到 Codex':d.transfer?'确认移交并复制到 Codex':d.owner&&d.reuse?(d.upgrade&&d.changed.length?'原对话继续 · 确认升级并复制':'继续原对话并复制提示词'):'确认并复制到 Codex');
-  confirmQuick.disabled=!d.canConfirm;
+  confirmQuick.textContent=(d.upgrade&&d.budget?'追加 '+d.budget+' 次 · ':'')+(missing?'请先选择生图授权方式':d.request.budgetOnly?'确认仅保存预算':d.request.authorizeGeneration?'确认授权生图并复制到 Codex':d.transfer?'确认移交并复制到 Codex':d.owner&&d.reuse?(d.upgrade&&d.changed.length?'原对话继续 · 确认升级并复制':'继续原对话并复制提示词'):'确认并复制到 Codex');
+  confirmQuick.disabled=!d.canConfirm||missing;
  }
  function analyze(delay=0){
   const seq=++analysisId;
@@ -986,10 +1208,15 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
     const d=await request('quick',{...quickContext,note:problem.value,range:batch('quick-range').value,transfer});
     if(seq!==analysisId||!quick.open)return;
     if(quickContext.intent==='latest'&&problem.value.trim()&&!Array.isArray(d.supplements))throw Error('当前服务尚未加载补充制作要求，请更新服务后重新分析。');
-    if(quickContext.authorizeGeneration&&!d.request.authorizeGeneration)throw Error('当前服务未确认生图授权选项，请刷新后重新核对。');
+    if(d.prepay?.first&&d.budget===d.prepay.full&&typeof d.requiresChoice!=='boolean')throw Error('当前服务尚未加载授权校验，请在制作结束并更新服务后重新打开。');
+    if(quickContext.approvalScope&&quickContext.approvalScope!==approvalScope(d)){
+     resetApproval();return analyze();
+    }
+    if(quickContext.fullBudget){quickContext.extra=d.budget;quickContext.fullBudget=false;}
+    if(!!quickContext.authorizeGeneration!==!!d.request.authorizeGeneration||!!quickContext.budgetOnly!==!!d.request.budgetOnly)throw Error('当前服务未确认生图授权选项，请刷新后重新核对。');
     if(d.transfer&&!transfer)throw Error('当前服务仍要求移交，请先更新服务再继续。');
     quickPlan={...d,operationId:crypto.randomUUID()};paintQuick(d);
-    if(d.canAuthorize)batch('budget-options')?.scrollIntoView?.({block:'nearest'});
+    if(d.canAuthorize)batch('budget-options')?.scrollIntoView?.({block:'center'});
    }catch(e){if(seq===analysisId){feedback.textContent=e.message;batch('recheck').hidden=false;}}
    finally{if(seq===analysisId)transferChat.disabled=false;}
   };
@@ -1015,41 +1242,57 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  }
  transferChat.onchange=()=>{
   if(sending||receipt)return;
-  quickContext.authorizeGeneration=false;
+  resetApproval();
   if(quickPlan)quickContext.batchId=quickPlan.batchId;
   return analyze();
  };
- problem.oninput=()=>{quickContext.authorizeGeneration=false;delete quickContext.extra;transferChat.checked=false;chatChoice.hidden=true;analyze(350);};
+ problem.oninput=()=>{resetApproval();delete quickContext.extra;quickContext.fullBudget=false;transferChat.checked=false;chatChoice.hidden=true;analyze(350);};
  batch('quick-range').onchange=batch('recheck').onclick=()=>analyze();
  batch('quick-close').onclick=()=>quick.close();
  quick.oncancel=e=>{if(sending)e.preventDefault();};
  quick.onclose=()=>{++analysisId;clearTimeout(quickTimer);};
- batch('quick-latest').onclick=()=>openQuick('latest',quickContext.pageId,quickPlan.rootId);
+ batch('quick-latest').onclick=()=>openQuick('latest',quickContext.pageId,quickPlan.approvalState==='pending'?quickPlan.batchId:quickPlan.rootId);
  for(const [button,intent] of [['page-redo','redo'],['continue','continue'],['batch-continue','continue'],['batch-redo','redo'],['latest','latest']]){
   batch(button).onclick=()=>openQuick(intent,getPage().id,button==='batch-continue'||button==='latest'&&(!task?.revisionOf||task.revisionOf.range==='all')?task?.batchId:undefined);
  }
- async function copyQuick(){
-  const field=batch('quick-prompt');field.value=receipt.prompt;
-  const authorization=receipt.generationApproval?'已授权本批次指定页面生图和自动返修，尚未发起调用。':'本次复制未新增生图授权。';
+ async function copyQuick(d){
+  const field=batch('quick-prompt');
+  field.hidden=true;field.value='';
+  const fresh=await verifiedHandoff(receipt,d);
+  if(!quick.open||quickPlan!==d)throw Error('窗口已切换，请重新读取任务。');
+  receipt=fresh;
+  const authorization=receipt.generationApproval?approvalLabel(receipt)+'。':'本次复制未新增生图授权。';
   const destination=receipt.execution?.pending?'新对话':receipt.execution?.owner?'原制作对话':'Codex';
   try{
    await navigator.clipboard.writeText(receipt.prompt);
    feedback.textContent=authorization+'已复制到剪贴板，请粘贴到'+destination+'。';
   }catch{
-   field.hidden=false;field.select();feedback.textContent=authorization+'请按 Ctrl+C 复制已选中的提示词，粘贴到'+destination+'。';
+   field.value=receipt.prompt;field.hidden=false;field.select();feedback.textContent=authorization+'请按 Ctrl+C 复制已选中的提示词，粘贴到'+destination+'。';
   }
  }
  confirmQuick.onclick=async()=>{
-  if(sending||!quickPlan?.canConfirm)return;
-  if(receipt)return copyQuick();
+  if(sending||confirmQuick.disabled||!quickPlan?.canConfirm)return;
   const d=quickPlan,controls=batch('budget-options');
+  if(!receipt&&(
+   !!quickContext.authorizeGeneration!==!!d.request.authorizeGeneration||
+   !!quickContext.budgetOnly!==!!d.request.budgetOnly||
+   !!batch('authorize-generation')?.checked!==!!d.request.authorizeGeneration||
+   !!batch('budget-only')?.checked!==!!d.request.budgetOnly||
+   !!batch('include-repairs')?.checked!==!!d.request.includeRepairs||
+   batch('prepay')&&Number(batch('prepay').value)!==d.budget||
+   transferChat.checked!==d.transfer)){
+   resetApproval();
+   feedback.textContent='授权选择、预算或范围与预览不一致，请重新核对。';
+   batch('recheck').hidden=false;return;
+  }
   if(controls)controls.disabled=true;
   sending=true;
   for(const el of [confirmQuick,transferChat,problem,batch('quick-range'),batch('quick-close'),batch('quick-latest'),batch('original'),batch('adjust')])el.disabled=true;
   try{
    checkSaved();
    if(getProject().id!==quickContext.projectId)throw Error('工程已切换，请重新打开。');
-   feedback.textContent='正在核对并准备交接…';
+   feedback.textContent='正在回读并核对批次和授权…';
+   if(receipt){await copyQuick(d);return;}
    receipt=await request('quick',{...d.request,operationId:d.operationId,digest:d.digest,transfer:d.transfer,confirmed:true});
    if(d.request.authorizeGeneration&&receipt.generationApproval?.id!==d.operationId){
     receipt=null;throw Error('未核实本次生图授权，请重新查看任务状态。');
@@ -1058,13 +1301,21 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    brief.replaceChildren(node('h3',d.upgrade?'原批次 '+short(receipt.batchId)+' · '+d.skill+' · 剩余 '+receipt.remaining+' 次':'已准备 '+d.targets.length+' 页的'+(receipt.revisionOf?'关联任务':'原任务')+' · '+short(receipt.batchId)),
     node('p',(d.prepay?'本轮 '+d.targets.length+' 页，含返工 '+d.targets.filter(x=>x.category==='返工').length+' 页。':'只接续未完成项。')+'已有结果、调用记录和原冻结版本保留。'));
    if(receipt.execution?.owner)chatTarget(brief,receipt.execution.owner);
-   confirmQuick.textContent='再次复制到 Codex';await copyQuick();
+   if(d.request.budgetOnly){
+    quickPlan=null;
+    confirmQuick.textContent='预算已保存';
+    feedback.textContent='预算已保存 · 未授权生图，未复制。需要执行时请在批次中补充生图授权。';
+   }else{
+    confirmQuick.textContent='再次复制到 Codex';
+    await copyQuick(d);
+   }
    if(panel.open)await freshTask(receipt.batchId).catch(()=>{message.textContent='任务已保存，请刷新查看进度。';});
-  }catch(e){feedback.textContent=e.message;batch('recheck').hidden=false;}
+  }catch(e){feedback.textContent=e.message;batch('recheck').hidden=!!receipt;}
   finally{
    sending=false;
    if(controls)controls.disabled=false;
    for(const el of [confirmQuick,transferChat,problem,batch('quick-range'),batch('quick-close'),batch('quick-latest'),batch('original'),batch('adjust')])el.disabled=false;
+   if(!quickPlan)confirmQuick.disabled=true;
   }
  };
  for(const key of ['original','adjust'])batch(key).onclick=async()=>{

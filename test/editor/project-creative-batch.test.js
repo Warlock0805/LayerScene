@@ -467,7 +467,7 @@ test('首次重绘要求题材替换说明，源角色标志不能再进入正�
  assert.match(ready.prompt.text,/原创重甲战士/);
  assert.match(ready.prompt.text,/赤铜护腕/);
  assert.doesNotMatch(ready.prompt.text,/保留身份与功能/);
- assert.equal(ready.designSkill.version,'project-restyle-v6');
+ assert.equal(ready.designSkill.version,'project-restyle-v7');
  assert.equal((await w.read()).used,0);
 });
 
@@ -562,7 +562,7 @@ test('题材按工程版本冻结，自动建议基于实际风格，旧批次�
  assert.equal(plan.rules.firstReview,'auto');
  const old=await f.ok(f.path+'/task?batchId='+pack.batchId);
  assert.notEqual(old.rules.direction.world,'原创沙城');
- assert.equal(old.differences.skill.original.version,'project-restyle-v6');
+ assert.equal(old.differences.skill.original.version,'project-restyle-v7');
  assert.equal(old.differences.requirement,1);
  assert.ok(old.differences.changed.includes('题材替换'));
 });
@@ -747,7 +747,7 @@ test('整批原地升级保留摘要、对话和余额，重复确认与重开�
  const claimed=await act('next');await act('pause');
  const preview=await plan({intent:'latest'});
  assert(preview.reuse&&preview.canConfirm);assert.equal(preview.budget,0);
- assert.equal(preview.skill,'project-restyle-v6');
+ assert.equal(preview.skill,'project-restyle-v7');
  assert.equal((await act('status')).skill.version,'project-restyle-v4');
  const operationId=randomUUID(),rev=await confirm(preview,{operationId});
  assert.equal(rev.batchId,p.batchId);assert.equal(rev.hash,p.hash);
@@ -758,10 +758,10 @@ test('整批原地升级保留摘要、对话和余额，重复确认与重开�
  assert.deepEqual(reopened.differences.changed,[]);assert.equal(reopened.children.length,0);
  const repeat=await plan({intent:'latest'});
  assert.equal((await confirm(repeat)).ruleVersion,2);
- assert.equal((await act('status')).skill.version,'project-restyle-v6');
+ assert.equal((await act('status')).skill.version,'project-restyle-v7');
  await act('next',{executor:'another-thread'},409);
  const next=await act('next');assert.notEqual(next.ticket,claimed.ticket);
- assert.equal(next.designSkill.version,'project-restyle-v6');
+ assert.equal(next.designSkill.version,'project-restyle-v7');
 });
 test('原地升级先同步微偏画幅，直接领取不能跳过校正，不消耗第二次调用',async t=>{
  const f=await family(t,2,true);
@@ -804,7 +804,7 @@ test('整批入口显示原地升级预算和原对话，关闭预览保留暂�
  await click('latest');await page.waitFor(()=>!el('confirm-quick').disabled);
  await click('confirm-quick');
  await page.waitFor(()=>el('quick-prompt').value?.includes('原制作对话'));
- assert.match(el('quick-prompt').value,/project-restyle-v6/);
+ assert.match(el('quick-prompt').value,/project-restyle-v7/);
  assert.match(el('quick-prompt').value,/剩余 2 次/);
  await click('quick-close');await click('close');
 });
@@ -1071,13 +1071,15 @@ test('提前追加按待制页累计上限扣除余额，预览不入账，确�
  assert.equal(preview.budget,0);assert.equal(preview.remaining,2);
  assert.equal(preview.prepay.pageLimit,5);assert.equal(preview.prepay.maximum,10);assert.equal(preview.prepay.full,8);
  for(const extra of [-1,0.5,9,'8'])assert.equal((await plan({...request,extra})).canConfirm,false);
- const full=await plan({...request,extra:8});
+ const full=await plan({...request,extra:8,budgetOnly:true});
  assert(full.canConfirm);assert.equal((await act('status')).budget,2);
  await confirm(full,{extra:3},409);
  const operationId=randomUUID(),next=await confirm(full,{operationId});
  assert.equal(next.hash,p.hash);assert.equal(next.remaining,10);
  assert(!next.generationApproval);assert.doesNotMatch(next.prompt,/已在编辑器明确授权/);
- assert.match(next.prompt,/局部问题暂缓该页/);
+ assert.equal(next.prompt,'');
+ assert(!(await act('status')).next);
+ await act('next',{},409);
  assert.equal((await confirm(full,{operationId})).budget,10);
  assert.equal((await plan(request)).prepay.full,0);
  await confirm(full,{},409);
@@ -1092,13 +1094,15 @@ test('合并待返修保留临时底图，首轮后接续原退回页并累计�
   const {dispatch}=await run('begin',{confirmed:true,planPath:ready.planPath});
   const resultPath=join(f.root,level+'.png');await writeFile(resultPath,solidPng(960,720,level));
   await run('receipt',{callId:dispatch.callId,resultPath});
-  return run('assess',{decision:'repair',defect:'text',note:'需要修正资源数字'});
+  return run('assess',{decision:'repair',defect:'text',note:'资源栏整块缺失',findings:wholeIssue});
  };
  const failed=await send(first,75);
  await act('pause');
  const request={intent:'latest',batchId:p.batchId};
  const base=await plan(request);
  assert.equal(base.prepay.repairCount,1);assert.equal(base.targets.length,1);
+ const combined=await plan({...request,includeRepairs:true,fullBudget:true});
+ assert.equal(combined.request.extra,8);assert(combined.requiresChoice);
  const joined=await plan({...request,includeRepairs:true,extra:8,authorizeGeneration:true});
  assert(joined.canConfirm);assert.equal(joined.prepay.maximum,9);assert.equal(joined.targets.length,2);
  await confirm(joined,{includeRepairs:false},409);
@@ -1117,7 +1121,7 @@ test('合并待返修保留临时底图，首轮后接续原退回页并累计�
  const retry=await act('next');
  assert.equal(retry.pageId,a);assert.equal(retry.used,1);assert.equal(retry.limit,5);
  assert.equal(retry.repair.candidateId,failed.pages[0].candidateId);
- assert.match(retry.repair.reason,/修正资源数字/);
+ assert.match(retry.repair.reason,/资源栏整块缺失/);
  await send(retry,77);
  const result=await act('status');
  assert.equal(result.pages[0].used,2);assert.equal(result.remaining,7);
@@ -1169,6 +1173,8 @@ test('完整自动制作在原批次单独确认授权，预览、改额和移�
  assert.equal(approved.remaining,10);
  assert.match(approved.prompt,/已在编辑器明确授权真实生图和自动返修/);
  assert.match(approved.prompt,/无需逐页询问/);
+ assert.match(approved.prompt,/无需在聊天重复确认/);
+ assert.doesNotMatch(approved.prompt,/原审批双重约束|复制不授权/);
  assert.match(approved.prompt,/不自动替换/);
  const status=await act('status');
  assert.equal(status.generationApproval.id,operationId);
@@ -1197,7 +1203,14 @@ test('完整自动制作的授权默认关闭，改动预算清除选择，明�
  await page.waitFor(()=>!!el('prepay'));
  const choose=async n=>{el('prepay').value=String(n);await el('prepay').onchange();};
  const allow=async()=>{const check=el('authorize-generation');assert(check&&!check.checked);check.checked=true;await check.onchange();};
- await choose(8);await allow();
+ await choose(8);assert(el('confirm-quick').disabled);
+ await allow();await choose(8);
+ assert(el('authorize-generation').checked);
+ el('authorize-generation').checked=false;
+ await click('confirm-quick');
+ assert.equal((await act('status')).budget,2);
+ assert.match(el('quick-feedback').textContent,/授权/);
+ await allow();
  assert.match(el('confirm-quick').textContent,/授权生图/);
  assert(!(await act('status')).generationApproval);
  await choose(0);assert(!el('authorize-generation'));
@@ -1209,7 +1222,111 @@ test('完整自动制作的授权默认关闭，改动预算清除选择，明�
  assert.match(el('quick-feedback').textContent,/已授权/);
  await click('confirm-quick');
  assert.equal((await act('status')).ruleVersion,granted.ruleVersion);
+ await act('pause');await click('confirm-quick');
+ assert.equal(el('quick-prompt').value,'');
+ assert.match(el('quick-feedback').textContent,/暂停/);
+ await click('recopy');
+ assert.equal(el('prompt').value,'');
  await click('quick-close');await click('close');
+});
+test('完整预算明确选择仅保存或授权，旧页面遗漏授权时拒绝写入，已保存的预算可以原地补授权',async t=>{
+ const f=await family(t,2,true),p=await frozenV4(f,await f.freeze(f.scope.suggestions)),act=f.action(p);
+ const {plan,confirm}=quickApi(f),args={intent:'latest',batchId:p.batchId,extra:8};
+ await act('next');await act('pause');
+ const missing=await plan(args);
+ assert(!(await plan({...args,transfer:true})).canConfirm);
+ await confirm(missing,{},409);
+ assert.equal((await act('status')).budget,2);
+ const only=await plan({...args,budgetOnly:true});
+ assert(only.canConfirm&&only.request.budgetOnly);
+ assert(!(await plan({...args,budgetOnly:true,authorizeGeneration:true})).canConfirm);
+ const saved=await confirm(only);
+ assert.equal(saved.remaining,10);
+ assert.equal(saved.approvalState,'pending');
+ assert(saved.paused);assert.equal(saved.prompt,'');
+ assert(!(await plan({intent:'continue',batchId:p.batchId})).canConfirm);
+ assert(!saved.generationApproval);
+ const again=await plan({batchId:p.batchId,intent:'latest',authorizeGeneration:true});
+ assert.equal(again.budget,0);assert(again.canConfirm);
+ const joined=await confirm(again);
+ assert.equal(joined.approvalState,'authorized');
+ const disk=await f.ok(f.path+'/task?batchId='+p.batchId);
+ assert.deepEqual(disk.generationApproval,joined.generationApproval);
+ assert.equal(disk.remaining,10);assert.equal(disk.hash,p.hash);
+ assert.deepEqual(disk.generationApproval.pageIds,f.pageIds);
+ assert(disk.prompt.includes(joined.generationApproval.id));
+});
+test('保存授权后回包前暂停时拦截首次复制，恢复后仅回读原授权',async t=>{
+ const f=await family(t,2,true),p=await frozenV4(f,await f.freeze(f.scope.suggestions)),act=f.action(p);
+ await act('next');await act('pause');
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.url.href}),el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
+ await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden);
+ await click('batch-open');await click('latest');
+ await page.waitFor(()=>!!el('prepay'));
+ const choose=async n=>{el('prepay').value=String(n);await el('prepay').onchange();};
+ const allow=async()=>{const check=el('authorize-generation');assert(check&&!check.checked);check.checked=true;await check.onchange();};
+ await choose(8);await allow();
+ const gate=page.delayNextResponse({path:f.path+'/quick'});
+ const clickInFlight=click('confirm-quick');
+ await gate.arrived;
+ try{
+  const granted=await act('status');
+  assert(granted.generationApproval.usable);
+  await act('pause');
+ }finally{gate.release();}
+ await clickInFlight;
+ assert.match(el('quick-feedback').textContent,/暂停/);
+ assert.equal(el('quick-prompt').value,'');
+ const saved=await act('status');
+ await act('resume');await click('confirm-quick');
+ assert(el('quick-prompt').value.includes(saved.generationApproval.id));
+ assert.equal((await act('status')).ruleVersion,saved.ruleVersion);
+ await click('quick-close');await click('close');
+});
+test('仅保存预算保留暂停，重开批次可以原额补授权再复制',async t=>{
+ const f=await family(t,2,true),p=await frozenV4(f,await f.freeze(f.scope.suggestions)),act=f.action(p);
+ await act('next');await act('pause');
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.url.href}),el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
+ await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden);
+ await click('batch-open');await click('latest');
+ await page.waitFor(()=>!!el('prepay'));
+ const choose=async n=>{el('prepay').value=String(n);await el('prepay').onchange();};
+ const allow=async()=>{const check=el('authorize-generation');assert(check&&!check.checked);check.checked=true;await check.onchange();};
+ await choose(8);
+ const save=el('budget-only');save.checked=true;await save.onchange();
+ assert.match(el('confirm-quick').textContent,/仅保存预算/);
+ await click('confirm-quick');
+ assert.match(el('quick-feedback').textContent,/预算已保存.*未授权/);
+ assert(!el('quick-prompt').value);
+ assert((await act('status')).paused);
+ await click('quick-close');await click('close');await click('batch-open');
+ await page.waitFor(()=>el('ownership').querySelector('button')?.textContent==='补充生图授权');
+ await el('ownership').querySelector('button').onclick();
+ await page.waitFor(()=>!!el('authorize-generation'));
+ assert(!el('prepay'));assert(el('confirm-quick').disabled);
+ await allow();await click('confirm-quick');
+ const after=await act('status');
+ assert.equal(after.remaining,10);
+ assert(after.generationApproval.usable);
+ assert(el('quick-prompt').value.includes(after.generationApproval.id));
+ await click('quick-close');await click('close');
+});
+test('旧版完整预算缺少授权字段且没有合并返修时仍拦截无授权交接',async t=>{
+ const f=await family(t,2,true),p=await frozenV4(f,await f.freeze(f.scope.suggestions));
+ const {plan,confirm}=quickApi(f);
+ await confirm(await plan({intent:'latest',batchId:p.batchId,extra:8,budgetOnly:true}));
+ const file=join(f.service.directory(f.projectId),'.creative-batches',p.batchId+'.json');
+ const record=JSON.parse(await readFile(file)),entry=record.amendments.at(-1);
+ delete entry.upgrade.budgetOnly;delete entry.upgrade.fullBudget;
+ delete entry.digest;entry.digest=digest(entry);
+ await writeFile(file,JSON.stringify(record));
+ const saved=await f.ok(f.path+'/task?batchId='+p.batchId);
+ assert.equal(saved.approvalState,'pending');
+ assert.equal(saved.prompt,'');
+ const choice=await plan({intent:'latest',batchId:p.batchId});
+ assert(choice.requiresChoice&&choice.budget===0);
 });
 test('连续换风格默认每页最多五次，优先首轮，待修候选作临时底图供弹窗继承',async t=>{
  const f=await family(t,2,true),[a,b]=f.pageIds;
@@ -1221,7 +1338,7 @@ test('连续换风格默认每页最多五次，优先首轮，待修候选作�
  const ready=await run('prepare',{confirmed:true,theme}),issued=await run('begin',{confirmed:true,planPath:ready.planPath});
  const resultPath=join(f.root,'可参考.png');await writeFile(resultPath,solidPng(960,720,74));
  await run('receipt',{callId:issued.dispatch.callId,resultPath});
- const failed=await run('assess',{decision:'repair',defect:'text',note:'资源数字错误'});
+ const failed=await run('assess',{decision:'repair',defect:'text',note:'资源栏整块缺失',findings:wholeIssue});
  assert.equal(failed.next?.pageId,b);
  const take=await act('next');assert.equal(take.base.temporary,true);assert(take.popup);
  const child=(action,extra={})=>act(action,{pageId:b,ticket:take.ticket,...extra});
@@ -1245,7 +1362,7 @@ test('连续换风格默认每页最多五次，优先首轮，待修候选作�
  assert(sent.dispatch.maySubmit);assert.equal((await act('status')).remaining,7);
  await act('next',{},409);
  await act('receipt',{pageId:a,ticket:retry.ticket,callId:sent.dispatch.callId,resultPath});
- await act('assess',{pageId:a,ticket:retry.ticket,decision:'repair',defect:'text',note:'资源数字错误'});
+ await act('assess',{pageId:a,ticket:retry.ticket,decision:'repair',defect:'text',note:'资源栏整块缺失',findings:wholeIssue});
  assert(!(await act('status')).next,'相同缺陷无进展时停止本页');
  const state=await f.ok(f.path+'/task?batchId='+pack.batchId);
  assert.equal(state.items[1].candidate.id,reviewed.pages[1].candidateId);
@@ -1259,6 +1376,7 @@ test('连续换风格默认每页最多五次，优先首轮，待修候选作�
  await page.waitFor(()=>el('central')&&!el('central').hidden,'集中审核');
  await click('central');assert(el('compare').open);
  assert.match(el('compare-title').textContent,/2.*2/);
+ assert(el('visual').querySelectorAll('option').some(opt=>opt.value==='cycle'));
  await click('prior-page');assert.match(el('compare-title').textContent,/1.*2/);
  await click('return');await click('collect');
  await page.waitFor(()=>!el('confirm-quick').disabled&&el('brief').querySelector('h3')?.textContent.includes('统一返修'),'统一返修');
@@ -1319,7 +1437,7 @@ test('连续模式下整批上限独立约束单页次数，已用尽时不派�
  const {dispatch}=await act('begin',{pageId,ticket,confirmed:true,planPath:ready.planPath});
  const resultPath=join(f.root,'失败.png');await writeFile(resultPath,solidPng(960,720,74));
  await act('receipt',{pageId,ticket,callId:dispatch.callId,resultPath});
- const summary=await act('assess',{pageId,ticket,decision:'repair',defect:'state',note:'主状态错误'});
+ const summary=await act('assess',{pageId,ticket,decision:'repair',defect:'state',note:'主状态错误',findings:wholeIssue});
  assert.equal(summary.remaining,0);assert(!summary.next);
  await act('next',{},409);
  const plan=await quickApi(f).plan({intent:'latest',batchId:pack.batchId,collect:true});
@@ -1376,6 +1494,189 @@ test('新建批次高级设置预览默认五次和整批预算，未选页面�
  }
  assert.match(el('estimate').textContent,/上限 0 次/);assert(el('copy').disabled);
  await click('close');
+});
+const wholeIssue=[{kind:'whole',target:'资源栏',actual:'缺失',expected:'完整展示',basis:'source',impact:'缺少主要操作',reason:'需要为操作区重新布局'}];
+async function stageFixture(t){
+ const f=await family(t,2,true),pack=await f.freeze({},200,true),act=f.action(pack);
+ const w=await act('next'),run=(action,extra={},status)=>act(action,{pageId:w.pageId,ticket:w.ticket,...extra},status);
+ const ready=await run('prepare',{confirmed:true,theme}),issued=await run('begin',{confirmed:true,planPath:ready.planPath});
+ const resultPath=join(f.root,'分层复核.png');await writeFile(resultPath,solidPng(960,720,73));
+ await run('receipt',{callId:issued.dispatch.callId,resultPath});
+ const form=issued.reviewForm;
+ const proof={checks:form.checks,evidence:Object.fromEntries(Object.keys(form.evidence).map(k=>[k,'合成测试'])),
+  risk:'合成',anchor:'底板',themeReview:'合成题材',components:[{id:'C01',name:'底座',role:'button'}]};
+ return {f,pack,act,w,run,proof,form};
+}
+test('分阶段审核把示例战力和进度转成修正项，保留实际证据，不重复领取',async t=>{
+ const {f,pack,act,w,run,proof,form}=await stageFixture(t);
+ assert.match(form.policy,/显示进度/);
+ const findings=[
+  {kind:'number',target:'战力',actual:'277483',expected:'377483',basis:'source'},
+  {kind:'progress',target:'等级',actual:'17%',expected:'0%',basis:'source',rect:[10,20,80,8]}];
+ const result=await run('assess',{...proof,decision:'repair',defect:'state',note:'战力和等级进度可分层恢复',roles:[{identity:'主将',slot:'上阵1',asset:'银甲'}],findings});
+ assert.equal(result.pages[0].state,'completed');
+ assert.equal(result.pages[0].followUp.route,'layers');
+ assert.equal(result.pages[0].followUp.items[1].progress,0);
+ assert.equal(result.remaining,9);
+ assert.equal((await act('status')).next.pageId,f.pageIds[1]);
+ const task=await f.ok(f.path+'/task?batchId='+pack.batchId);
+ assert.equal(task.items[0].followUp.items[0].expected,'377483');
+ const observed=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId:w.pageId,sourceVersionId:task.items[0].candidateId});
+ assert.equal(observed.corrections[0].expected,'377483');assert.equal(observed.corrections[1].progress,0);
+ assert.equal(task.items[0].assessment.requested,'repair');
+ assert.equal(task.items[0].assessment.autoRepair,false);
+ const child=await act('next');
+ assert.equal(child.roleCatalog[0].identity,'主将');
+ const send=(action,extra)=>act(action,{pageId:child.pageId,ticket:child.ticket,...extra});
+ const ready=await send('prepare',{confirmed:true,theme});
+ const sent=await send('begin',{confirmed:true,planPath:ready.planPath});
+ const resultPath=join(f.root,'新角色.png');await writeFile(resultPath,solidPng(960,720,98));
+ await send('receipt',{callId:sent.dispatch.callId,resultPath});
+ const final=await send('assess',{...proof,decision:'pass',note:'新阵营',roles:[{identity:'副将',slot:'敌方',asset:'银甲'}]});
+ assert.equal(final.pages[1].followUp.route,'component');
+ assert(!final.next);
+});
+test('零生图复审绑定审核、候选和历史，确认后保留原结论，重复操作不扣费',async t=>{
+ const {f,pack,act,w,run}=await stageFixture(t);
+ const failed=await run('assess',{decision:'repair',autoRepair:false,defect:'text',note:'战力 277483 应为 377483'});
+ const doReview=(body={},status)=>act('reassess',{editor:true,...body},status);
+ const preview=await doReview();
+ const row=preview.pages[0];
+ assert.equal(row.route,'layers');assert.equal(row.items[0].expected,'377483');
+ assert.equal(preview.calls,0);assert.equal(failed.remaining,9);
+ const input={confirmed:true,digest:preview.digest,operationId:randomUUID()};
+ await act('reassess',input,409);
+ await doReview({...input,digest:'stale'},409);
+ const saved=await doReview(input);
+ assert.equal(saved.remaining,9);assert.equal(saved.items[0].assessment.decision,'repair');
+ assert.equal(saved.items[0].followUp.route,'layers');
+ assert.equal(saved.items[0].displayState,'layers');
+ assert.equal((await doReview(input)).reviewHistory.length,1);
+ assert.equal((await act('status')).remaining,9);
+ const plan=await quickApi(f).plan({intent:'latest',batchId:pack.batchId,collect:true});
+ assert(!plan.targets.some(i=>i.pageId===w.pageId));
+ const close={editor:true,pageId:w.pageId,candidateId:row.candidateId,itemId:saved.items[0].followUp.items[0].id};
+ await act('resolve',close,409);
+ await act('resolve',{...close,confirmed:true,evidence:'已核对独立文字层'});
+ const task=await f.ok(f.path+'/task?batchId='+pack.batchId);
+ assert.equal(task.items[0].followUp.items[0].resolution.evidence,'已核对独立文字层');
+});
+test('v7 旧式动态数字退回不能隐式触发整图，混合问题保留组件清单与重绘理由',async t=>{
+ const {act,run,pack}=await stageFixture(t);
+ assert.match(pack.prompt,/配置文字/);
+ await run('assess',{decision:'repair',note:'战力 277483 应为 377483',defect:'text'},400);
+ await run('assess',{decision:'repair',note:'标题缺失',defect:'text',findings:[{kind:'whole',target:'标题',actual:'无',expected:'完整',basis:'source'}]},400);
+ const summary=await run('assess',{decision:'repair',note:'主操作缺失',defect:'layout',findings:[
+  {kind:'whole',target:'按钮',actual:'缺失',expected:'领取',basis:'source',impact:'无法领取',reason:'整块操作区被角色占用'},
+  {kind:'avatar',target:'阵营头像',actual:'重复',expected:'按角色替换',basis:'inferred'}]});
+ assert.equal(summary.pages[0].followUp.route,'whole');
+ assert.equal((await act('status')).pages[0].followUp.items.length,2);
+});
+test('编辑器零生图预览关闭不改记录，确认后显示修正清单与原候选',async t=>{
+ const {f,pack,act,run}=await stageFixture(t);
+ await run('assess',{decision:'repair',autoRepair:false,defect:'state',note:'原图为空槽，左端新增约17%红色填充'});
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.url.href}),el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
+ await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden);
+ await click('batch-open');await page.waitFor(()=>el('central')&&!el('central').hidden);
+ assert(el('reassess')&&!el('reassess').hidden);
+ await click('reassess');assert(el('reassessment').open);
+ assert.match(el('reassessment-summary').textContent,/分层修正 1/);
+ await click('review-close');assert(!(await act('status')).pages[0].followUp.items.length);
+ await click('reassess');await click('save-review');
+ assert(!el('reassessment').open);
+ assert.match(el('review-summary').textContent,/待修正 1/);
+ await click('central');assert(el('corrections').querySelector('button'));
+ assert(!el('visual-field').hidden);
+ el('visual').value='design';el('visual').onchange();
+ assert.equal(el('design-preview').style.width,'80px');
+ assert.equal(el('design-preview').style.height,'60px');
+ assert.equal((await act('status')).remaining,9);
+ await click('return');await click('close');
+});
+test('已确认的修正沿用到下次复审，核销后还原仍使用校准值',async t=>{
+ const {act,w,run,f}=await stageFixture(t);
+ await run('assess',{decision:'repair',autoRepair:false,defect:'text',note:'战力 277483 应为 377483'});
+ const preview=()=>act('reassess',{editor:true});
+ const {digest,pages:[row]}=await preview();
+ const edit={pageId:w.pageId,candidateId:row.candidateId,note:'核对配置',items:[{...row.items[0],expected:'477483',basis:'config'}]};
+ const saved=await act('reassess',{editor:true,confirmed:true,digest,changes:[edit],operationId:randomUUID()});
+ const next=await preview();
+ assert.equal(next.pages[0].items[0].expected,'477483');
+ const item=saved.items[0].followUp.items[0];
+ await act('resolve',{editor:true,pageId:w.pageId,candidateId:row.candidateId,itemId:item.id,confirmed:true,evidence:'实际校准'});
+ const source=await f.ok('/api/canvas/component-observation/prepare',{projectId:f.projectId,pageId:w.pageId,sourceVersionId:row.candidateId});
+ assert.equal(source.corrections[0].resolution.evidence,'实际校准');
+});
+test('自动还原区分精确数值和更长数字，保留样式和共用实例',async()=>{
+ const {restoreValues}=await import('../../src/editor/creative-corrections.js');
+ const num={kind:'number',actual:'10',target:'战力',expected:'15',route:'layers',basis:'source',id:'a'};
+ const fill={kind:'progress',progress:0,target:'显示进度',route:'layers',basis:'source',id:'b'};
+ const texts=[{content:'战力 100',size:24}],bar={fill:true,row:{id:'C01'},progress:{value:.17,fullBBox:[1,2,3,4]}};
+ assert.deepEqual(restoreValues([num,fill],texts,[bar]),['b']);
+ assert.deepEqual(bar.progress,{value:0,fullBBox:[1,2,3,4]});
+ assert.equal(texts[0].content,'战力 100');
+ texts[0].content='战力 10';
+ assert.deepEqual(restoreValues([num,fill],texts,[bar,bar]),['a']);
+ assert.deepEqual(texts[0],{content:'战力 15',size:24});
+});
+test('审核只忽略有依据的动态区，区分头像和立绘，保留固定操作错误',async()=>{
+ const {evaluate,suggest}=await import('../../src/editor/creative-stage.js');
+ const bad=msg=>{throw Error(msg);},record={progress:{}},size={width:1280,height:720};
+ const region={kind:'time',rect:[5,6,70,20],basis:'source',target:'倒计时'};
+ const input={decision:'pass',roles:[{identity:'主角',slot:'一',asset:'金甲',form:'portrait'},{identity:'主角',slot:'二',asset:'金盔',form:'avatar'}],dynamicRegions:[region]};
+ const result=evaluate(input,bad,record,'page',size);
+ assert.equal(result.route,'pass');
+ assert.deepEqual(result.dynamicRegions,[region]);
+ for(const change of [{kind:'layer'},{basis:'inferred'},{rect:[1279,719,2,3]}])
+  assert.throws(()=>evaluate({...input,dynamicRegions:[{...region,...change}]},bad,record,'page',size),/动态区/);
+ assert.deepEqual(suggest('空槽填充多余，主操作按钮缺失'),[]);
+ assert.equal(suggest('倒计时 10:30 应为 12:30')[0].expected,'12:30');
+ assert.equal(suggest('品质标签文字笔画错误')[0].kind,'quality');
+});
+test('只有人工核实复审后可确认旧整图，保留原工作流、修正项和额度',async t=>{
+ const {w,act,run}=await stageFixture(t);
+ await run('assess',{decision:'repair',autoRepair:false,defect:'text',note:'战力 277483 应为 377483'});
+ const preview=await act('reassess',{editor:true});
+ const body={pageId:w.pageId,candidateId:preview.pages[0].candidateId,editor:true,verified:true,decision:'pass',note:'版面和业务状态已检查'};
+ await act('review',body,409);
+ await act('reassess',{editor:true,confirmed:true,digest:preview.digest,operationId:randomUUID()});
+ await act('review',{...body,verified:false},409);
+ const approved=await act('review',body);
+ assert.equal(approved.items[0].displayState,'approved');
+ assert.equal(approved.items[0].assessment.decision,'repair');
+ assert.equal(approved.items[0].followUp.route,'layers');
+ assert.equal(approved.remaining,9);
+});
+test('已删除的历史候选不能返回对照和修正清单',async()=>{
+ const {exactCandidate}=await import('../../src/editor/creative-stage.js');
+ const project={pages:[{id:'a'}],visualSourceTrash:['trash'],visualDrafts:{candidates:[{pageId:'a',id:'trash',skill:{callId:'1',requestId:'2'}}]}};
+ assert.equal(exactCandidate(project,'a',{candidateId:'trash',callId:'1',requestId:'2'}),undefined);
+});
+test('同一主体重绘问题换了分类仍停止自动派发，跨页配置不复用示例数字',async()=>{
+ const {evaluate,configurationHints}=await import('../../src/editor/creative-stage.js');
+ const whole={kind:'whole',target:'主操作区',actual:'缺少按钮',expected:'领取',basis:'source',impact:'无法领取',reason:'主体覆盖整个区域'};
+ const prior={candidateId:'old',followUp:{items:[whole]}};
+ const config={kind:'config',target:'道具',expected:'宝箱',actual:'宝相',basis:'config'};
+ const r={progress:{p:{candidateId:'new'},q:{candidateId:'other',followUp:{items:[config,{...config,kind:'number'}]}}},archivedSteps:{2:{p:prior}}};
+ const stage=evaluate({decision:'repair',defect:'layout',findings:[whole]},msg=>{throw Error(msg);},r,'p');
+ assert.equal(stage.noImprovement,true);
+ assert.deepEqual(configurationHints(r,'p').map(x=>[x.actual,x.expected,x.pageId]),[['宝相','宝箱','q']]);
+});
+test('旧审核缺少整图重绘依据时先集中复核，复审不会自动排入返修',async t=>{
+ const {run,act}=await stageFixture(t);
+ await run('assess',{decision:'repair',autoRepair:false,defect:'other',note:'需要再看一下主体'});
+ const preview=await act('reassess',{editor:true});
+ assert.equal(preview.pages[0].route,'check');
+ const saved=await act('reassess',{editor:true,confirmed:true,digest:preview.digest,operationId:randomUUID()});
+ assert.equal(saved.items[0].displayState,'check');
+ assert.equal(saved.automaticRepair,undefined);
+});
+test('历史审核意见按实际百分数和数值上限识别，不把其他比例都当兵力',async()=>{
+ const {suggest}=await import('../../src/editor/creative-stage.js');
+ assert.equal(suggest('经验条填充偏长，应为 6/20')[0].expected,'6/20');
+ assert.equal(suggest('经验条填充偏长，应为 6/20')[0].target,'显示进度');
+ assert.equal(suggest('经验条填充有误，应为 180%')[0].basis,'inferred');
 });
 async function family(t,n=2,externalStyle=false){
  const f=await fixture(t,externalStyle);await f.bind(f.style);

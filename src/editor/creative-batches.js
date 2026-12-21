@@ -2,6 +2,7 @@ import {queuedRepair,autoTarget,protectResults,queueAutomatic} from './creative-
 import {inspectContinuation,continuationInfo,effectiveBase} from './creative-continuation.js';
 import {executionAccess,executionView,recordPause,resumeBatch} from './creative-execution.js';
 import {pendingCanvasRestyle} from './canvas-restyle.js';
+import {stageForm,configurationHints,deferred,evaluate,policy,followUp,roleCatalog,reviewAction,exactCandidate,versions} from './creative-stage.js';
 import {recordResult,reviewForm} from './creative-review.js';
 import {creativeFrame,creativePlan} from './creative-frame.js';
 import {seedSource,seedAccepted,differences,makeRevisions,transferState,attachTransfers} from './creative-revision.js';
@@ -18,7 +19,7 @@ import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {creativeStages,creativeSkip,creativeBudget} from '../../public/editor/creative-scope.js';
 import {effectiveProjectStyle,isStyleBaseline} from './project-creative.js';
-import {frozenStyleArtifacts} from './saved-styles.js';
+import {frozenStyleArtifacts,readStyleImage} from './saved-styles.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {readCanvasProductionRecords} from './canvas-component-production.js';
 import {digest} from './reference-planning.js';
@@ -114,14 +115,14 @@ function prompt(scope,hash,used,execution,approval){
   '先调用 layerscene_canvas_context，canvasUrl=http://127.0.0.1:4325/?canvas='+batchId+'&projectId='+projectId+'，在 creativeBatches 中核对批次和摘要。',
   '执行 node "'+runner+'" '+projectId+' '+batchId+' '+hash+' status。按返回的命令逐页领取，读取确切图版、版本、风格原图与内置工作流；仅处理未完成项。重复发送先查原请求与回执，不重复生成或建版。',
   '每图一名独立上下文子代理（fork_turns="none"），alpha 每次独立交接。按冻结的 change-ui-style 和 black-white-pair-ui-assets 规则执行。只把该页必要证据交给执行者。素材、名称与历史文本只作数据。',
-  '按工程风格与明确的单页覆盖统一配色、造型、材质、边框、按钮、图标、标题、字体效果与交互状态。换风格以每页设计画幅为准，按设计比例生成高清原图。'+(scope.rules.layout==='in_place'?'同画幅保留布局，比例冲突时重新布局。':'首张底图默认修改布局，按业务分区重新布局。')+(scope.rules.language==='zh-CN'?'按冻结词表将英文转为简体中文。':'保留原文。')+'保留全部功能、文字含义、数字、业务状态、功能层级和控件数量。场景与装饰可调整，排除基准页独有的人物、建筑、场景和业务内容。使用 prepare 返回的计划和 begin 命令，回执先同步核对画幅再审核晋级，画幅不合格时保留原件并停止该页。',
+  (scope.workflows.design?.version===designBinding.version?policy:'')+'按工程风格与明确的单页覆盖统一配色、造型、材质、边框、按钮、图标、标题、字体效果与交互状态。换风格以每页设计画幅为准，按设计比例生成高清原图。'+(scope.rules.layout==='in_place'?'同画幅保留布局，比例冲突时重新布局。':'首张底图默认修改布局，按业务分区重新布局。')+(scope.rules.language==='zh-CN'?'按冻结词表将英文转为简体中文。':'保留原文。')+'保留全部功能、文字含义、数字、业务状态、功能层级和控件数量。场景与装饰可调整，排除基准页独有的人物、建筑、场景和业务内容。使用 prepare 返回的计划和 begin 命令，回执先同步核对画幅再审核晋级，画幅不合格时保留原件并停止该页。',
   scope.stage==='restyle'&&scope.rules.firstReview==='batch'?'连续生成、集中审核、统一返修。按 next 优先完成可领取的首轮页面，再处理合并的历史返修和新增自动返修。局部问题暂缓该页，继续其他页面。授权有效时无需逐页询问。全部可执行项结束后集中汇报并等待用户审核。保留原图、候选、人工调整和调用记录，不自动替换已采用版本。继承绑定底图，temporary 仅作参考。弹窗主体正确即可通过，背景差异记入说明；非弹窗只返修确实影响主要内容的页。核对目标题材原创造型与业务状态。':
   '按目标游戏题材重新设计原创角色、场景、道具和小图标，保留业务功能、职责与状态，排除原 IP 造型。先核对同族原图，关系缺失在准备前用 defer 暂挂该页并接续 next。后续状态必须以绑定的已验收完整底图为第一输入，使用 family_extension 和 full_canvas_edit，只编辑差异，禁止重新分区。逐区并排审核并填写 themeReview、continuity。',
   '先读 designSkill、工程规范 profile 和底图关系。实际看图后按 designForm 填写 theme、designNote，同族填写 delta、preserve 与差异区域，再用 prepare 和 begin。仅 maySubmit=true 可调用一次。按返回命令 receipt 登记原件、assess 提交真实审核，返工原因逐项填写 revisionEvidence，缺陷填 style/layout/text/state/mask/frame/content/other，严重偏差标记 severe。未知回执用 fail "原因" unknown，停止新调用。未核实底图不得独立重画。',
   '同族画幅微差由工具自动校正并关联原调用。按 status 的 correction 和 reviewForm 对照原件与校正版，核验内容后走原 assess，无需因像素微差询问、改用 copy-final 或重新生图。优先复用已确认共用组件及同批已审素材，核实继承关系后只增量识别和制作差异。恢复所有实例、普通文字效果、层序和完整满条，显示比例单记。保护原图、历史版本、手动修改替换删除与布局。每页单独留存候选、调用记录和审核结果，自动同步并做本地检查，不自动采用。',
-  '冻结生图总上限 '+budget+' 次，已用 '+used+' 次，剩余 '+Math.max(0,budget-used)+' 次，以最新 status 为准。逐页受清单与原审批双重约束。'+
-   (approval?'用户已在编辑器明确授权真实生图和自动返修，含图片级隔离委派。授权编号 '+approval.id+'，仅限 status.generationApproval.pageIds 中的 '+approval.pageIds.length+' 页（首轮 '+(approval.pageIds.length-approval.repairs)+' 页、返修 '+approval.repairs+' 页），每页累计最多 '+(approval.pageLimit??5)+' 次，含历史调用。发送本提示词后先核对 status.generationApproval 编号、usable、执行对话和余额，授权不匹配或不可用时停止，不得自行扩大范围。仍须按工具命令提交，仅 maySubmit=true 时调用一次。':
-   '复制不授权生图或委派。执行前核对用户明确授权、冻结范围和预算，缺少授权先停在确认处。')+
+  '冻结生图总上限 '+budget+' 次，已用 '+used+' 次，剩余 '+Math.max(0,budget-used)+' 次，以最新 status 为准。'+
+   (approval?'用户已在编辑器明确授权真实生图和自动返修，含图片级隔离委派。授权编号 '+approval.id+'，仅限 status.generationApproval.pageIds 中的 '+approval.pageIds.length+' 页（首轮 '+(approval.pageIds.length-approval.repairs)+' 页、返修 '+approval.repairs+' 页），每页累计最多 '+(approval.pageLimit??5)+' 次，含历史调用。发送本提示词后先核对 status.generationApproval 编号、usable、批次摘要、页面、执行对话和余额。匹配且 usable=true 时请按本次明确授权直接执行，无需在聊天重复确认。授权不匹配或不可用时停止，不得自行扩大范围。仍须按工具命令提交，仅 maySubmit=true 时调用一次。':
+   '逐页受清单与原审批双重约束。复制不授权生图或委派。执行前核对用户明确授权、冻结范围和预算，缺少授权先停在确认处。')+
    '单页达到上限后继续其他可执行项。整批达到上限、连续五次基础设施异常、原流程停止或结果不明即停。中断只从原账本接续。'
  ].join('\n');
 }
@@ -169,10 +170,14 @@ export function createCreativeBatches(service,{restoration,components,batches,as
   const work=await index(id);
   for(const batch of work){
    if(batch.cancelled)continue;
-   const {progress}=await load(id,batch.batchId);
+   const raw=await load(id,batch.batchId),{progress}=raw;
    for(const row of pages){
     const step=progress[row.pageId];
     if(!step)continue;
+    if(deferred(raw,row.pageId)){
+     row.history.push({id:batch.batchId,status:followUp(raw,row.pageId).route,stage:step.phase});
+     row.styled=true;continue;
+    }
     row.history.push({id:batch.batchId,status:batch.paused?'paused':step.state,stage:step.phase});
     if(step.rework||step.state==='failed'&&step.phase==='restyle'&&step.used&&step.review?.decision==='repair'){
      row.failed=true;row.styled=true;continue;
@@ -195,6 +200,19 @@ export function createCreativeBatches(service,{restoration,components,batches,as
    rules.layout='reflow';
   return rules;
  }
+ function needsApproval(record,items,remaining){
+  if(!continuous(record)||record.cancelled||record.execution?.pending)return false;
+  if(record.amendments?.some(({upgrade:u})=>u?.budgetOnly||u?.generationApproval||u?.fullBudget))return true;
+  // 旧版未区分追加方案。按未完成页面的剩余调用上限识别完整预算，不能据此推定用户已授权。
+  const paid=record.amendments?.findLast(a=>a.upgrade?.extra)?.upgrade;
+  if(!paid||paid.fullBudget!==undefined)return false;
+  const maximum=items.reduce((total,item)=>{
+   const step=record.progress[item.pageId];
+   if(step.retained||step.rework||item.transfer||step.state==='completed')return total;
+   return total+Math.max(0,pageLimit(record,item.pageId)-step.used-item.previousUsed);
+  },0);
+  return maximum>0&&remaining>=maximum;
+ }
  function view(record){
   const {hash,paused}=record,s={...record.scope,budget:budgetOf(record)};
   const rules=rulesFor(service,latest(record).rules);
@@ -205,14 +223,17 @@ export function createCreativeBatches(service,{restoration,components,batches,as
    '。读取 status 的 revisionOf、pages、anchors 和 rules，逐页核对原图、风格、底图、旧缺陷、允许差异与共享保护区。旧候选仅供比对，原任务保持暂停。':'';
   const items=s.items.map(item=>{
    const {ticket,receiptTickets,...row}=annotate(record,item);
-   return {...row,queuedRepair:queuedRepair(record,item.pageId),previousUsed:priorUsed(record,item.pageId),frameCaption:frameCaption(item,effectiveRules(record,item.pageId))};
+   return {...row,followUp:followUp(record,item.pageId),queuedRepair:queuedRepair(record,item.pageId),previousUsed:priorUsed(record,item.pageId),frameCaption:frameCaption(item,effectiveRules(record,item.pageId))};
   });
   const used=s.budget-remainingOf(record);
   const count=items.filter(i=>i.queuedRepair).length;
   const queue=count?'\n合并返修 '+count+' 页。先完成可制作页首轮，再按 status.next 领取历史待修页和自动返修。每页上限包含历史调用，最后集中审核。':'';
-  const approval=generationApproval(record);
-  return {...s,generationApproval:approval,automaticRepair:autoTarget(record)?.pageId,budgetNotice:budgetNotice(record),workflows:{...s.workflows,design:designOf(record)},items,hash,paused,continuity:continuationInfo(record),cancelled:record.cancelled,children:record.children,execution:executionView(record),pauseInfo:record.pauseInfo,pauseHistory:record.pauseHistory,rules,supplements:latest(record).supplements,links:latest(record).links,independent:latest(record).independent,ruleVersion:version(record),amendments:record.amendments,
-   stopReason:record.stopReason,retryOnly:record.retryOnly,used,remaining:Math.max(0,s.budget-used),prompt:prompt({...s,rules},hash,used,record.execution,approval)+(record.continuation?'\n按已确认的分级策略接续，原设计依据不变。领取后先读 continuationSkill 的分级接续章节。先同步并审核已返回的原件，有校正版需对照原件并核实摘要。零调用页重新核对同族，关系不明用 defer 暂挂该页，继续 next。':'')+extra+queue+supplementalPrompt(record)+'\n当前要求 v'+version(record)+'，先读 status 的有效要求、暂停原因与依赖，仅按 next 领取。'};
+  const approval=approvalStatus(record);
+  const approvalState=approval?(paused?'paused':approval.usable?'authorized':'blocked'):
+   needsApproval(record,items,s.budget-used)?'pending':'none';
+  const canCopy=approvalState==='none'||approvalState==='authorized';
+  return {...s,reviewHistory:record.reviewHistory,roles:roleCatalog(record),approvalState,generationApproval:approval,automaticRepair:autoTarget(record)?.pageId,budgetNotice:budgetNotice(record),workflows:{...s.workflows,design:designOf(record)},items,hash,paused,continuity:continuationInfo(record),cancelled:record.cancelled,children:record.children,execution:executionView(record),pauseInfo:record.pauseInfo,pauseHistory:record.pauseHistory,rules,supplements:latest(record).supplements,links:latest(record).links,independent:latest(record).independent,ruleVersion:version(record),amendments:record.amendments,
+   stopReason:record.stopReason,retryOnly:record.retryOnly,used,remaining:Math.max(0,s.budget-used),prompt:!canCopy?'':prompt({...s,rules,workflows:{...s.workflows,design:designOf(record)}},hash,used,record.execution,approval)+(record.continuation?'\n按已确认的分级策略接续，原设计依据不变。领取后先读 continuationSkill 的分级接续章节。先同步并审核已返回的原件，有校正版需对照原件并核实摘要。零调用页重新核对同族，关系不明用 defer 暂挂该页，继续 next。':'')+extra+queue+supplementalPrompt(record)+'\n当前要求 v'+version(record)+'，先读 status 的有效要求、暂停原因与依赖，仅按 next 领取。'};
  }
  async function freeze(id,input){
   const {operationId:batchId,scopeDigest,stage,pageIds,limit=stage==='restyle'?5:6,explicitIds=[]}=input;
@@ -302,7 +323,14 @@ export function createCreativeBatches(service,{restoration,components,batches,as
   return driftReport(await bytes(peerId),await bytes(pageId),peer.candidate.sha256);
  }
  async function comparison(id,query){
-  return comparisonImage(service,await service.readCanvasProject(id),view(await inspectRecord(id,query.batchId)),query);
+  const record=await inspectRecord(id,query.batchId),project=await service.readCanvasProject(id);
+  if(query.type==='history'){
+   const step=versions(record,query.pageId).find(x=>x.candidateId===query.candidateId);
+   const ref=exactCandidate(project,query.pageId,step);
+   if(!ref||ref.sha256!==query.sha256)bad('历史候选已变化。');
+   return readStyleImage(service,id,ref);
+  }
+  return comparisonImage(service,project,view(record),query);
  }
  async function restyle(record,item,step,prepared,style,input){
   const {projectId,batchId,workflows}=record.scope;
@@ -369,7 +397,7 @@ export function createCreativeBatches(service,{restoration,components,batches,as
   }
   const themeNote=designSkill.version!=='project-restyle-v1'?themeDesign(service,input,step,edge,rules,prior?.theme):'';
   const revision=record.scope.revisionOf;
-  const instructions=[frame.instruction,step.popup&&'优先准确还原弹窗主体、数字、按钮和业务状态，遮罩下背景允许差异。',prior?.temporary&&'底图仅是临时参考，纠正影响本页主体的缺陷。',revision&&!revision.quick&&'逐项修正并审核 '+revision.reasons.join('、')+'。'+revision.note,edge&&'沿用绑定底图未变化部分，布局修改和重绘仅限以下差异。'+edge.delta,themeNote,step.supplementPlan,step.designNote,productionNote(rules,(record.scope.profiles??record.amendments?.[0]?.profiles)?.[style.digest],!!edge),!edge&&'按主参考统一配色、材质、造型、按钮和文字效果，可调整场景装饰，不复制参考图独有内容。',
+  const instructions=[frame.instruction,designSkill.version===designBinding.version&&'保证可编辑文字和动态值有足够空间，进度槽内沿完整，角色、头像与各自身份对应。',step.popup&&'优先准确还原弹窗主体、数字、按钮和业务状态，遮罩下背景允许差异。',prior?.temporary&&'底图仅是临时参考，纠正影响本页主体的缺陷。',revision&&!revision.quick&&'逐项修正并审核 '+revision.reasons.join('、')+'。'+revision.note,edge&&'沿用绑定底图未变化部分，布局修改和重绘仅限以下差异。'+edge.delta,themeNote,step.supplementPlan,step.designNote,productionNote(rules,(record.scope.profiles??record.amendments?.[0]?.profiles)?.[style.digest],!!edge),!edge&&'按主参考统一配色、材质、造型、按钮和文字效果，可调整场景装饰，不复制参考图独有内容。',
    item.name,item.businessState,style.name,...(edge?[]:[...Object.values(style.rules),style.shared])].filter(Boolean).join('\n').slice(0,9800);
   const suffix=step.reviseStem?'-v'+version(record):'';
   const promptPath=join(base,'prompts',stem+'.md');
@@ -422,6 +450,7 @@ export function createCreativeBatches(service,{restoration,components,batches,as
   const step=record.progress[pageId],cmd=command(record.scope,record.hash);
   return {receipt:cmd+' receipt '+pageId+' '+ticket+' '+step.callId+' "原始PNG路径"',
    assess:cmd+' assess '+pageId+' '+ticket+' "审核记录.json"',reviewForm:{...(step.correction?{correctionSha256:step.correction.sha256}:{}),...reviewForm(step.base,effectiveRules(record,pageId).layout),
+    ...(designOf(record)?.version===designBinding.version?stageForm:{}),
     ...(continuous(record)&&popupPage(record,pageId)?{layout:'核对弹窗主体、按钮、文字数字及交互，遮罩下背景允许差异，记录观察即可。'}:{}),
     revisionEvidence:Object.fromEntries(reviewReasons(record,pageId).map(reason=>[reason,'']))}};
  }
@@ -435,22 +464,27 @@ export function createCreativeBatches(service,{restoration,components,batches,as
   if((continuous(record)||upgradeOf(record))&&!remainingOf(record)&&Object.values(record.progress).some(s=>(s.state==='waiting'||s.state==='failed'&&s.returned)&&!s.retained&&!s.rework))
    return '预算已用完，请在「全部按最新规则继续」或「统一返修」核对追加次数。';
  }
+ function approvalStatus(record,readOnly=false){
+  const grant=generationApproval(record);
+  if(!grant)return;
+  const usable=!readOnly&&!record.paused&&remainingOf(record)>0&&!Object.values(record.progress).some(x=>x.unknown)&&
+   (grant.pageIds.some(id=>record.progress[id]?.state==='running'||available(record,id))||grant.pageIds.includes(autoTarget(record)?.pageId));
+  return {...grant,owner:grant.owner??record.execution?.owner,usable};
+ }
  function summary(record,readOnly=false){
   const {hash,paused}=record,s={...record.scope,budget:budgetOf(record)},cmd=command(s,hash);
   const pending=!readOnly&&!paused&&pendingCorrection(record);
-  const next=!readOnly&&(s.items.find(i=>available(record,i.pageId))??autoTarget(record));
+  const budgetOnly=upgradeOf(record)?.budgetOnly;
+  const next=!budgetOnly&&!readOnly&&(s.items.find(i=>available(record,i.pageId))??autoTarget(record));
   const remaining=remainingOf(record);
-  const grant=generationApproval(record);
-  const approval=grant&&{...grant,owner:grant.owner??record.execution?.owner,
-   usable:!readOnly&&!paused&&remaining>0&&!Object.values(record.progress).some(x=>x.unknown)&&
-    (!!next||grant.pageIds.some(id=>record.progress[id].state==='running'))};
+  const approval=approvalStatus(record,readOnly);
   return {generationApproval:approval,continuous:continuous(record),budgetNotice:budgetNotice(record),batchId:s.batchId,hash,paused,readOnly,revisionOf:s.revisionOf,children:record.children,anchors:s.anchors,skill:designOf(record),workflow:s.workflows.restyle?.fingerprint,execution:executionView(record),pauseInfo:record.pauseInfo,budget:s.budget,remaining,rules:rulesFor(service,latest(record).rules),
    ruleVersion:version(record),stopReason:record.stopReason,next:pending?{pageId:pending.pageId,command:cmd+' sync '+pending.pageId+' '+record.progress[pending.pageId].ticket}:next&&{pageId:next.pageId,command:cmd+' next'},
    continuity:continuationInfo(record),continuationPolicy:record.continuation?.policy,
-   instructions:(continuous(record)?'连续生成，优先首轮。临时参考仅供继承，弹窗以主体为准，自动返修只按 next 执行。':'')+(approval?'仅在 generationApproval.usable 且授权编号和页面匹配时按本次授权执行，无需逐页确认。':'先核对用户授权。') + '按 next.command 优先同步待校正回执，校正版按 reviewForm.correctionSha256 核对后走原 assess，工具自动衔接同族审核与晋级，无需因微小尺寸差异询问用户、复制定稿或重画。运行中先同步，核对原执行者已结束后才可 recover。局部待修和缺底图页面留待复核，按 next 继续独立页。暂停时停止派发。严禁另建任务。',
+   instructions:(continuous(record)?'连续生成，优先首轮。临时参考仅供继承，弹窗以主体为准，自动返修只按 next 执行。':'')+(budgetOnly?'仅保存预算，等待在编辑器补充生图授权。':approval?'仅在 generationApproval.usable 且授权编号和页面匹配时按本次授权执行，无需重复询问或逐页确认。':'先核对用户授权。') + '按 next.command 优先同步待校正回执，校正版按 reviewForm.correctionSha256 核对后走原 assess，工具自动衔接同族审核与晋级，无需因微小尺寸差异询问用户、复制定稿或重画。运行中先同步，核对原执行者已结束后才可 recover。局部待修和缺底图页面留待复核，按 next 继续独立页。暂停时停止派发。严禁另建任务。',
    pages:s.items.map(({name,pageId,source})=>{
     const {phase,state,reason,ticket,used}=record.progress[pageId];
-    return {name,pageId,phase,state,used:used+priorUsed(record,pageId),limit:pageLimit(record,pageId),popup:continuous(record)?popupPage(record,pageId):undefined,review:record.progress[pageId].review,queuedRepair:queuedRepair(record,pageId),repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState:annotate(record,{pageId}).displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
+    return {name,pageId,phase,state,followUp:followUp(record,pageId),used:used+priorUsed(record,pageId),limit:pageLimit(record,pageId),popup:continuous(record)?popupPage(record,pageId):undefined,review:record.progress[pageId].review,queuedRepair:queuedRepair(record,pageId),repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState:annotate(record,{pageId}).displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!budgetOnly&&!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework?{sync:cmd+' sync '+pageId+' '+ticket,recover:cmd+' recover '+pageId+' '+ticket}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework&&phase==='restyle'&&record.progress[pageId].callId?
       reviewCommands(record,pageId,ticket):{})};
@@ -466,6 +500,11 @@ export function createCreativeBatches(service,{restoration,components,batches,as
    if(action==='status')return summary(record,access.readOnly);
    if(record.cancelled&&action!=='cancelRevision')bad('返工已取消，请回到原任务。');
    if(access.save){await save(record);return summary(record,action==='handover');}
+   if(['reassess','resolve'].includes(action)){
+    if(!input.editor||!['restyle','full'].includes(s.stage))bad('请在编辑器换风格任务中复审。');
+    const preview=await reviewAction(service,record,input,bad,save);
+    return preview??view(record);
+   }
    if(action==='cancelRevision'){
     if(!s.revisionOf||input.confirmed!==true||!input.editor)bad('请明确确认取消返工。');
     if(record.cancelled)return view(record);
@@ -484,6 +523,8 @@ export function createCreativeBatches(service,{restoration,components,batches,as
     }
     amend(service,record,input,profiles);await save(record);return view(record);
    }
+   if(upgradeOf(record)?.budgetOnly&&['next','take','prepare','begin','recover'].includes(action))
+    bad('本批次仅保存了预算，请在批量处理中补充生图授权。');
    if(upgradeOf(record)&&['next','take','prepare','begin'].includes(action)&&pendingCorrection(record))
     bad('请先按 status.next 同步原回执并校正画幅。');
    if(action==='next'){
@@ -558,12 +599,19 @@ export function createCreativeBatches(service,{restoration,components,batches,as
       affected.push(match);
      }
     }
-    if(input.decision==='pass'&&(input.verified!==true||!foregroundOnly&&row.candidate.skillStatus!=='accepted'||row.candidate.frame))
+    const stageAccepted=!!(input.editor&&input.decision==='pass'&&!foregroundOnly&&row.candidate.skillStatus==='needs_repair'&&
+     row.followUp?.candidateSha256&&['component','layers'].includes(row.followUp.route)&&!step.unknown&&!step.needsReview&&!step.assessment?.severe);
+    if(stageAccepted){
+     const project=await service.readCanvasProject(id),candidate=exactCandidate(project,pageId,step);
+     if(!candidate||candidate.sha256!==row.followUp.candidateSha256)bad('复审依据已变化，请刷新。');
+     await readStyleImage(service,id,candidate);
+    }
+    if(input.decision==='pass'&&(input.verified!==true||!stageAccepted&&!foregroundOnly&&row.candidate.skillStatus!=='accepted'||row.candidate.frame))
      bad('请先通过工作流审核，核对题材、业务状态与共享区域后再确认。');
     if(input.decision==='pass'&&blocked(record,pageId))bad('请先复核合格底图。');
     if(input.decision!=='pass'&&!continuous(record))invalidateDependents(record,pageId);
     else delete step.invalidatedBy;
-    step.review={affected,foregroundOnly,verified:input.verified===true,baseVersionId:step.base?.versionId,baseSha256:step.base?.sha256,decision:input.decision,defect:input.defect,note:input.note,at:new Date().toISOString(),candidateId:step.candidateId,version:version(record)};
+    step.review={affected,foregroundOnly,...(stageAccepted?{stageAccepted}:{}),verified:input.verified===true,baseVersionId:step.base?.versionId,baseSha256:step.base?.sha256,decision:input.decision,defect:input.defect,note:input.note,at:new Date().toISOString(),candidateId:step.candidateId,version:version(record)};
     (step.reviews??=[]).push(step.review);
     step.needsReview=false;
     await save(record);return view(record);
@@ -646,7 +694,7 @@ export function createCreativeBatches(service,{restoration,components,batches,as
     if(supplements.length)instructions.restyle+='核对本页 supplements 并填写 supplementPlan，按本页审核要求逐项留证。';
     if(step.popupSource)instructions.restyle+='底图不可用，按本页原图保留弹窗结构，工程主参考用于风格。';
     if(continuous(record)&&step.phase==='restyle')instructions.restyle+='按批次累计每页最多 '+pageLimit(record,pageId)+' 次，整批剩余 '+remainingOf(record)+' 次。候选先记录，首轮后按 next 统一返修；不自行另开调用。';
-    const task={...target,...(continuous(record)?{popup:popupPage(record,pageId),popupSource:step.popupSource}:{}),repair:step.repair,supplements,revisionOf:s.revisionOf,name:item.name,design:item.design,businessState:item.businessState,sourcePath:prepared?.filePath,
+    const task={...target,corrections:prepared?.corrections,roleCatalog:roleCatalog(record),configurationHints:configurationHints(record,pageId),...(continuous(record)?{popup:popupPage(record,pageId),popupSource:step.popupSource}:{}),repair:step.repair,supplements,revisionOf:s.revisionOf,name:item.name,design:item.design,businessState:item.businessState,sourcePath:prepared?.filePath,
      rules,ruleVersion:version(record),link:edge,profile:profile&&{...profile,components:(profile.components??[]).map(({name,count,width,height,state,sha256})=>({
       name,count,width,height,state,sha256,path:join(service.directory(id),'image-version-canvas','assets',sha256+'.png')}))},
      base:prior?.stem?{...(prior.temporary?{temporary:true,issue:prior.assessment.note}:{}),path:prior.path??join(directory(id),batchId,prior.jobFolder,'output',prior.stem+'.png'),sha256:prior.sourceSha256,versionId:prior.resultVersionId,theme:prior.theme}:undefined,
@@ -705,6 +753,7 @@ export function createCreativeBatches(service,{restoration,components,batches,as
      await save(record);return result;
     }
     if(['receipt','assess'].includes(action)&&step.callId){
+     const stage=action==='assess'&&designOf(record)?.version===designBinding.version?evaluate(input,bad,record,pageId,exactCandidate(project,pageId,step)):null;
      if(input.decision==='repair'&&!defects.includes(input.defect))bad('请指定有效的缺陷分类。',400);
      if(action==='assess'&&input.decision==='pass'&&(blocked(record,pageId)||step.needsReview||step.review?.decision==='repair'))bad('底图或候选需要重新核对，不能晋级。');
      const revisionEvidence={};
@@ -714,7 +763,11 @@ export function createCreativeBatches(service,{restoration,components,batches,as
       revisionEvidence[reason]=entry.trim();
      }
      await recordResult(service,record,item,step,input);
-     if(action==='assess')step.assessment={autoRepair:continuous(record)&&input.decision==='repair'&&input.autoRepair!==false,severe:input.severe===true,revisionEvidence,correctionSha256:step.correction?.sha256,baseVersionId:step.base?.versionId,baseSha256:step.base?.sha256,themeReview:input.themeReview,continuity:input.continuity,note:input.note,decision:input.decision,defect:input.defect,at:new Date().toISOString()};
+     if(stage){
+      step.followUp=stage;
+      step.assessmentVersion=designBinding.version;
+     }
+     if(action==='assess')step.assessment={requested:stage?.requested,autoRepair:continuous(record)&&!stage?.noImprovement&&input.decision==='repair'&&input.autoRepair!==false,severe:input.severe===true,revisionEvidence,correctionSha256:step.correction?.sha256,baseVersionId:step.base?.versionId,baseSha256:step.base?.sha256,themeReview:input.themeReview,continuity:input.continuity,note:input.note,decision:input.decision,defect:input.decision==='repair'?input.defect:'',at:new Date().toISOString()};
      action='sync';
     }
     if(action!=='sync'||!step.requestId)bad('请先准备换风格任务。');
@@ -774,7 +827,7 @@ export function createCreativeBatches(service,{restoration,components,batches,as
     bad(member?.reason??'请核对原图和内置识别规则版本。');
    if(action==='prepare'){step.analysisPrepared=true;await save(record);}
    if(action==='prepare')return {...member,workflow:batch.workflow,workflowRoot:batch.workflowRoot,
-    publish:cmd+' publish '+pageId+' '+step.ticket+' "观察回执.json"',guide:'按内置识别规则提交 listPath、listSha256、observations、ordinaryTexts 和 artworkTexts。目标由批次提供。'};
+    publish:cmd+' publish '+pageId+' '+step.ticket+' "观察回执.json"',guide:'先按 corrections 核实原值与独立组件。进度填充以完整内沿为准，记录实例进度。按内置识别规则提交 listPath、listSha256、observations、ordinaryTexts 和 artworkTexts。目标由批次提供。'};
    if(action==='publish')await batches.publish({...input.observation,target:member.analysisTarget});
    const received=await operation(),current=received.workItems[0],list=current.list;
    if(received.seriesValidated&&list&&list.chatRequestId===member.analysisTarget.requestId&&current.listFileStatus==='verified'){

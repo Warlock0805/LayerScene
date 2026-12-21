@@ -1,11 +1,9 @@
 import {digest} from './reference-planning.js';
 import {validId} from './canvas-sources.js';
-import {isVisualCandidateRemoved} from './page-state.js';
-import {imageVersionCanvas} from './image-version-canvas.js';
+import {deferred,protection} from './creative-stage.js';
 import {generationApproval,continuous,pageLimit,remainingOf,priorUsed,idleClaim,designOf,budgetOf,upgradeOf,latest,version,blocked,awaitingFirst} from './creative-schedule.js';
 import {canContinue,continuationInfo} from './creative-continuation.js';
 import {executionAccess,resumeBatch} from './creative-execution.js';
-import {isStyleBaseline} from './project-creative.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {frozenStyleArtifacts,readStyleImage} from './saved-styles.js';
 import {designGuide} from './creative-policy.js';
@@ -91,15 +89,6 @@ function addRequirements(r,supplements,upgrade){
 }
 const done=s=>s.review?.foregroundOnly&&s.review.decision==='pass'||s.state==='completed'&&!s.needsReview&&!['hold','repair'].includes(s.review?.decision);
 const flight=s=>s.unknown||s.state==='running'&&(s.used||s.callId)&&!s.returned;
-function protection(project,item){
- const p=project.pages.find(x=>x.id===item.pageId);
- if(!p)return '界面已移除';
- if(item.candidateId&&isVisualCandidateRemoved(project,p,item.candidateId))return '保留人工删除记录';
- const g=imageVersionCanvas(project,p.id);
- if(g.adoptedLayered||g.adoptedWhole)return '保护人工采用版本';
- if(p.canvasLayoutVersions||p.instances.some(i=>!i.sourceImage)||g.nodes.some(n=>n.kind==='layered'))return '保护分层和手动调整';
- if(item.baseline||isStyleBaseline(project,p.id))return '保护风格基准';
-}
 function defect(x,oldLink,newLink){
  if(x.review?.foregroundOnly&&x.review.decision==='pass')return;
  if(x.candidate?.frame)return ['画幅尺寸',x.candidate.frame];
@@ -115,13 +104,13 @@ function defect(x,oldLink,newLink){
 // 合并返修先绑定原候选，首轮仍可继承该底图。真正领取时才归档调用。
 export function queuedRepair(r,id){
  const step=r.progress[id];
- if(!step.candidateId||step.state!=='failed'||step.review||step.needsReview||step.protectedResult||step.rework||r.transfers?.[id])return;
+ if(deferred(r,id)||!step.candidateId||step.state!=='failed'||step.review||step.needsReview||step.protectedResult||step.rework||r.transfers?.[id])return;
  const bound=r.amendments?.findLast(a=>a.upgrade?.queuedRepairs?.[id])?.upgrade.queuedRepairs[id];
  if(bound&&bound.candidateId===step.candidateId&&bound.sha256===digest(step))return bound;
 }
 function repairable(x){
  const a=x.assessment;
- return a?.decision==='repair'&&!a.severe&&!x.review&&!x.needsReview&&x.state==='failed'&&
+ return a?.decision==='repair'&&!x.followUp?.noImprovement&&!a.severe&&!x.review&&!x.needsReview&&x.state==='failed'&&
   x.used&&x.candidateId&&x.returned&&!x.unknown&&!x.protectedResult&&x.repair?.defect!==a.defect;
 }
 export function autoTarget(r){
@@ -130,7 +119,7 @@ export function autoTarget(r){
  if(steps.some(x=>x.unknown||x.state==='running'))return;
  const approval=generationApproval(r);
  const ready=r.scope.items.filter(({pageId:id})=>{
-  if(approval&&!approval.pageIds.includes(id))return false;
+  if(deferred(r,id)||approval&&!approval.pageIds.includes(id))return false;
   const x=r.progress[id];
   return repairable(x)&&!blocked(r,id)&&x.used+priorUsed(r,id)<pageLimit(r,id);
  });
@@ -264,6 +253,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    if(!ids.has(key))continue;
    if(x.transfer||x.rework){add(skipped,x,'已转入关联返工');continue;}
    const impact=impacts.get(key);
+   if(!impact&&intent!=='redo'&&deferred(r,key)){add(skipped,x,'保留整图，按修正清单处理');continue;}
    const issue=impact?['底图错误',impact]:defect(x,prior,edge)??(upgrade&&x.repair&&!x.used?[x.repair.category,x.repair.reason]:undefined);
    const held=awaitingFirst(r,key)&&x.review?.decision!=='repair'||x.review?.decision==='hold';
    if(intent==='continue'){
@@ -391,6 +381,8 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   // 目标对话纳入预览摘要，确认时不能临时切换执行权。
   const canTransfer=!!(reuse&&!r.execution?.pending&&(r.execution?.owner||active.length));
   const transfer=input.transfer===true;
+  if(intent==='continue'&&!transfer&&current.approvalState==='pending')
+   blockers.push('预算已保存，尚未授权生图。请通过「全部按最新规则继续」补充授权。');
   if(transfer&&!canTransfer)blockers.push('原执行状态已变化，请重新核对接续对话。');
   if(canTransfer&&!r.execution?.owner&&!transfer)blockers.push('旧任务已领取，但没有原制作对话记录。请核对后选择移交给新对话。');
   request.transfer=transfer;
@@ -411,17 +403,24 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   const billable=targets.filter(x=>x.category!=='待审核').length;
   const extraNeeded=upgrade&&!current.remaining&&!targets.some(x=>x.category==='待审核')&&!blockers.length?billable:0;
   const prepay=batchMode&&!collect?{...prepayPlan(r,targets,current.remaining),repairCount}:undefined;
-  const extra=input.extra??0;
+  const extra=input.fullBudget===true&&prepay?prepay.full:input.extra??0;
   if(extraNeeded||extra!==0){
    request.extra=extra;
    if(!Number.isSafeInteger(extra)||extra<=0||extra>(prepay?.full??extraNeeded))blockers.push('请先核对剩余预算，确认要追加的次数。');
   }
+  if(transfer&&extra&&extra===prepay?.full)blockers.push('请先完成移交，再由新对话核对完整自动制作预算和授权。');
   const canAuthorize=!!prepay?.first&&extra===prepay.full&&!transfer&&!blockers.length;
   if(input.authorizeGeneration===true){
    request.authorizeGeneration=true;
    if(!canAuthorize)blockers.push('请使用完整自动制作预算，核对范围并保留当前执行对话。');
   }
-  const plan={upgrade,collect,prepay,canAuthorize,batchMode:batchMode||intent==='continue'&&continuous(r),extraNeeded,continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
+  // 完整预算必须明确区分执行与只保存，旧标签页漏传选择时拒绝确认。
+  const requiresChoice=canAuthorize&&(extra>0||current.approvalState==='pending');
+  if(input.budgetOnly===true){
+   request.budgetOnly=true;
+   if(!requiresChoice||!extra||request.authorizeGeneration)blockers.push('请分别选择授权生图或仅保存预算。');
+  }
+  const plan={existingApprovalId:current.generationApproval?.id,upgrade,collect,prepay,canAuthorize,requiresChoice,approvalState:current.approvalState,batchMode:batchMode||intent==='continue'&&continuous(r),extraNeeded,continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
    changed:diff?.changed??[],requirement:version(r),skill:(reuse&&(!upgrade||collect)?diff?.skill.original:data?.workflows.design)?.version,
    style:styles.join('、'),size:sizes.join('、'),manual:(reuse&&!upgrade?old.rules:data?.rules)?.firstReview==='manual',
    paused:r.paused,owner:r.execution?.owner,canTransfer,transfer,used:current.used,remaining:current.remaining,budget:reuse?extra:targets.length,
@@ -448,6 +447,8 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    if(original.amendments?.some(a=>a.upgrade?.generationApproval?.id===operationId))bad('该授权编号已经使用，请重新读取任务。');
    const {r,pack,plan,perPage,repairs,additions}=await propose(id,input);
    if(!plan.canConfirm||plan.digest!==input.digest)bad('任务、范围或规则已变化，请重新分析后确认。');
+   if(plan.requiresChoice&&!plan.request.authorizeGeneration&&!plan.request.budgetOnly)
+    bad('未收到生图授权选择。请刷新编辑器，明确选择授权生图或仅保存预算。');
    if(plan.reuse){
     if(plan.transfer){
      r.paused=true;
@@ -464,8 +465,10 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
      Object.entries(r.progress).some(([id,step])=>!step.used&&!done(step)&&selected.has(id)===!!step.retained));
     if(plan.amend||revise){
      const upgrade=revise?{design:plan.collect?designOf(r):pack.data.workflows.design,rules:plan.collect?latest(r).rules:pack.data.rules,
-      pageLimit:upgradeOf(r)?.pageLimit??(plan.batchMode&&designOf(r)?.version!=='project-restyle-v6'?5:undefined),
+      pageLimit:upgradeOf(r)?.pageLimit??(plan.batchMode&&!continuous(r)?5:undefined),
       budget:budgetOf(r)+plan.budget,extra:plan.budget,repairs,...(Object.keys(queuedRepairs).length?{queuedRepairs}:{})}:undefined;
+     if(upgrade&&plan.prepay&&plan.budget)upgrade.fullBudget=plan.budget===plan.prepay.full;
+     if(plan.request.budgetOnly&&upgrade)upgrade.budgetOnly=true;
      if(authorize){
       const pages=plan.targets.filter(x=>x.category!=='待审核');
       upgrade.approvalId=operationId;
@@ -499,9 +502,16 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
      addRequirements(r,mergeRequirements(latest(r).supplements??[],additions),upgrade);
     }
     if(revise||plan.amend||plan.resume||plan.transfer||r.retryOnly){
-     resumeBatch(r);
+     if(!plan.request.budgetOnly)resumeBatch(r);
      r.lastQuick={id:operationId,key};
      await save(r);
+     const saved=await inspectRecord(id,r.scope.batchId);
+     if(authorize){
+      const grant=generationApproval(saved);
+      if(grant?.id!==operationId||digest(grant)!==digest(generationApproval(r)))
+       bad('未能核实已保存的授权。请重新读取批次，核对原预算和授权记录。');
+     }
+     return view(saved);
     }
     return view(r);
    }

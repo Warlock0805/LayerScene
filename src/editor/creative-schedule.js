@@ -1,3 +1,4 @@
+import {deferred,followUp} from './creative-stage.js';
 import {rulesFor} from './creative-policy.js';
 import {digest} from './reference-planning.js';
 const kinds=['shared_frame_page','same_family_variant','modal_panel','floating_reward_overlay','guide_overlay'];
@@ -78,8 +79,8 @@ export const designOf=r=>upgradeOf(r)?.design??r.scope.workflows.design;
 export const budgetOf=r=>upgradeOf(r)?.budget??r.scope.budget;
 export const priorUsed=(r,id)=>r.amendments?.reduce((n,a)=>n+(a.upgrade?.repairs?.[id]?.used??0),0)??0;
 export const remainingOf=r=>Math.max(0,budgetOf(r)-Object.entries(r.progress).reduce((n,[id,s])=>n+s.used+priorUsed(r,id),0));
-export const continuous=r=>r.scope.stage==='restyle'&&designOf(r)?.version==='project-restyle-v6'&&latest(r).rules.firstReview==='batch';
-export const graded=r=>['project-restyle-v5','project-restyle-v6'].includes(designOf(r)?.version)||!!r.continuation;
+export const continuous=r=>r.scope.stage==='restyle'&&['project-restyle-v6','project-restyle-v7'].includes(designOf(r)?.version)&&latest(r).rules.firstReview==='batch';
+export const graded=r=>['project-restyle-v5','project-restyle-v6','project-restyle-v7'].includes(designOf(r)?.version)||!!r.continuation;
 export const pageLimit=(r,id)=>upgradeOf(r)?.pageLimit??r.scope.items.find(i=>i.pageId===id)?.limit??1;
 // 用户授权只随同一批次的自动返修延续。新要求、独立返工或执行权移交都要重新核对。
 export function generationApproval(r){
@@ -185,7 +186,7 @@ export function consumers(r,id){
 export function annotate(record,item){
  const s=record.progress[item.pageId],gate=dependencyStatus(record,item.pageId),dependency=gate?.reason;
  const transfer=record.transfers?.[item.pageId];
- const displayState=record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown?'unknown':s.review?.foregroundOnly&&s.review.decision==='pass'?'approved':gate?.code==='confirmation'?'waiting_confirmation':
+ const displayState=record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown?'unknown':s.review?.stageAccepted?'approved':deferred(record,item.pageId)?followUp(record,item.pageId).route:s.review?.foregroundOnly&&s.review.decision==='pass'?'approved':gate?.code==='confirmation'?'waiting_confirmation':
   dependency?'waiting_base':awaitingFirst(record,item.pageId)&&!s.review?'review':s.review?.decision==='hold'?'hold':s.needsReview?'review':
   s.review?.decision==='pass'?'approved':s.review?.decision==='repair'||s.defect?'repair':s.state==='failed'&&s.phase==='restyle'&&s.used?'repair':
   s.waitingReview?'review':s.returned&&s.phase==='restyle'&&!s.resultVersionId?'candidate':s.reclaim?'waiting':s.state==='running'&&!s.used?'claimed':s.state==='completed'?'passed':s.state;

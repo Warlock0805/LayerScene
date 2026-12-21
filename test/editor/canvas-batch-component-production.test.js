@@ -644,3 +644,43 @@ test('系列混合制作冻结蓝色母版，绿色和两处灰态不占调用�
  assert.equal(layers[2].versionId,layers[3].versionId);
  assert.equal(new Set(layers.map(l=>l.versionId)).size,2);
 });
+
+import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
+test('系列全复用页可改共享件状态，跨文字校验交互并保存重开',browserTestOptions,async t=>{
+ const f=await fixture(t,{series:true}),{projectId}=f.base;
+ const [base,child]=(await f.plugin('prepare')).workItems;
+ await publishPage(f,base,list,[normal]);
+ const gray={...shared,instanceDetails:[{placementId:'left',controlId:'button',presentation:{grayscale:1},interactable:false},
+   {placementId:'right',interactable:true}]};
+ const listPath=join(f.directory,'activity2(组件列表).md');
+ await writeFile(listPath,emptyList);
+ const {revisionId}=await f.plugin('publish',{target:child.analysisTarget,listPath,listSha256:sha(emptyList),observations:[],seriesObservations:[gray],
+  ordinaryTexts:[{content:'已领取',classification:'fixed',purpose:'提示',referenceBBox:[5,29,35,41],evidence:'底板下方',z:2,controlId:'button',interactable:false}]});
+ const target={projectId,pageId:child.pageId,sourceVersionId:child.source.id,componentRevision:revisionId};
+ const conflict=await f.call('/api/canvas/component-observation/save-position',{...target,sourceSha256:child.source.sha256,
+  listSha256:sha(emptyList),observationVersion:0,presentationChanges:[{textIndex:0,controlId:'button',interactable:true}]});
+ assert.match(conflict.value.error??'',/交互提示矛盾/);
+ const browser=await openIsolatedEdge(t,f.root);if(!browser)return;
+ try{
+  const {call,evaluate,wait}=browser,url=new URL(f.origin());
+  url.search=new URLSearchParams({canvas:randomUUID(),projectId,pageId:child.pageId,componentSource:child.source.id,componentRevision:revisionId});
+  await call('Page.navigate',{url:url.href});
+  const field=id=>'document.getElementById("'+id+'")';
+  const select=field('canvas-observation-select-S-panel');
+  await wait(select+'?.getClientRects().length');
+  await evaluate(select+'.click()');
+  await evaluate(field('presentation-panel')+'.click()');
+  await wait(field('presentation-gray-0')+'?.getClientRects().length');
+  await evaluate(field('presentation-gray-0')+'.value="0";'+field('presentation-click-0')+'.value="true";'+field('presentation-save-0')+'.click()');
+  await wait(field('canvas-observation-edit-status')+'.textContent.includes("已保存实例状态")');
+ }finally{await browser.close();}
+ await f.restart();
+ const {list:reopened}=await f.ok('/api/canvas/component-observation/prepare',target);
+ assert.equal(reopened.rows.length,0);
+ const [left,right]=reopened.seriesReview[0].instanceDetails;
+ assert.equal(left.presentation.grayscale,0);
+ assert.equal(left.interactable,true);
+ assert.equal(right.interactable,true);
+ assert.equal(reopened.ordinaryTexts[0].interactable,true);
+ assert.equal(reopened.approvals.length,0);
+});

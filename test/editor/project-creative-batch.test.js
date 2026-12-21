@@ -274,14 +274,17 @@ test('已有审核件可批量生成独立分层稿及三画幅检查，复用�
 });
 
 const assemblyOwner='0a3ca963-9c24-429e-8d10-60b0bc18f5c2';
-async function assemblyFixture(t,gray=false){
+async function assemblyFixture(t,gray=false,palette=false){
  const f=await designBatch(t,'observe',80,60,[80,60],assemblyOwner),{work,ready,ok,path,pageId}=f;
  const {adoptionFixtureList}=await import('../../test-support/image-version-restoration-fixture.js');
  const listPath=ready.filePath.replace(/\.[^.]+$/,'(组件列表).md');
- const rows=adoptionFixtureList+(gray?'| C02 | 宝石 | 包含蓝宝石，排除边框 | 单图 | gem |\n':'');
+ const rows=adoptionFixtureList+(palette?'| C02 | 绿色底板 | 包含绿色连续边框，排除数字 | 透明PNG | sign-in-green |\n':gray?'| C02 | 宝石 | 包含蓝宝石，排除边框 | 单图 | gem |\n':'');
  const panel={componentId:'C01',referenceBBox:[4,3,34,25],z:0,includes:'连续边框',excludes:'数字',
   evidence:'合成底板',status:'observed',observationMethod:'actual-image-review'};
- const observations=gray?[{...panel,repeatBoxes:[[42,3,72,25]],instanceDetails:[{z:1},{z:2,presentation:{grayscale:1}}]},
+ const colors={group:'签到',evidence:'相同底板，只换颜色',difference:'color',target:'#389ae8'};
+ const observations=palette?[{...panel,instanceDetails:[{placementId:'a'}],palette:colors},
+  {...panel,componentId:'C02',referenceBBox:[42,3,72,25],instanceDetails:[{placementId:'b'}],palette:{...colors,target:'#269e58'}}]:
+  gray?[{...panel,repeatBoxes:[[42,3,72,25]],instanceDetails:[{z:1},{z:2,presentation:{grayscale:1}}]},
   {...panel,componentId:'C02',includes:'蓝宝石',excludes:'边框',referenceBBox:[4,34,14,44],
    instanceDetails:[{presentation:{grayscale:1}}],question:'仅见灰态，需要原色依据'}]:[panel];
  await writeFile(listPath,rows);
@@ -2686,4 +2689,49 @@ test('增量共用的正常版未通过时独立锁标仍能按本页预算制�
  const child=(await ok(f.projectPath)).canvasComponentLists.find(l=>l.pageId===b);
  assert.deepEqual(child.approvals.at(-1).componentIds,['C02']);
  assert.equal((await produce('status')).pages[0].used,0);
+});
+
+test('一键制作按配色计划冻结一件生成和一件本机派生，失败或未知仅等待原组回执',async t=>{
+ const f=await assemblyFixture(t,false,true);
+ const plan=await f.preview();
+ assert.equal(plan.budget,6);
+ assert.equal(plan.details[0].fresh,1);
+ assert.deepEqual(plan.details[0].recolor,[{id:'C02',baseId:'C01',target:'#269e58'}]);
+ const job=await f.freeze(plan),act=f.control(job),{ticket}=await act('next');
+ const pack=await act('prepare',{ticket});
+ const {scope}=JSON.parse(await readFile(pack.packagePath));
+ assert.deepEqual(scope.componentIds,['C01']);
+ assert.deepEqual(scope.phaseCallLimits,{direct:1,solid:2,alpha:2});
+ const {syntheticComponent}=await import('../../test-support/creative-assembly-fixture.js');
+ const retry=await syntheticComponent(f.ok,pack,{owner:assemblyOwner,reject:true});
+ assert.equal(retry.prepared.phase,'solid');
+ const pending=await act('sync',{ticket});
+ assert.equal(pending.paused,false);
+ assert.equal(pending.generationApproval.usable,false);
+ assert.equal(pending.pages[0].state,'running');
+ assert.equal(pending.pages[0].used,2);
+ assert.match(pending.pages[0].reason,/C01.*C02/);
+ assert.equal((await act('sync',{ticket})).remaining,4);
+ await act('prepare',{ticket},409);
+});
+
+test('一键制作按配色合格回执继续还原与适配，整组只消耗母版额度',async t=>{
+ const f=await assemblyFixture(t,false,true);
+ const job=await f.freeze(await f.preview()),act=f.control(job),{ticket}=await act('next');
+ const pack=await act('prepare',{ticket});
+ const {syntheticComponent}=await import('../../test-support/creative-assembly-fixture.js');
+ const finish=await syntheticComponent(f.ok,pack,{owner:assemblyOwner});
+ assert.equal(finish.qualified,1);
+ assert.deepEqual(finish.variants.map(v=>[v.id,v.status]),[['C02','ready']]);
+ const synced=await act('sync',{ticket});
+ assert.equal(synced.pages[0].phase,'restore');
+ for(const phase of ['restore','adapt']){
+  const n=await act('next');
+  assert.equal(n.phase,phase);
+  await act('prepare',{ticket:n.ticket});
+ }
+ const done=await act('status');
+ assert.equal(done.pages[0].state,'completed');
+ assert.equal(done.remaining,5);
+ assert.equal(done.pages[0].used,1);
 });

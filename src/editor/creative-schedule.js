@@ -196,7 +196,7 @@ export function annotate(record,item){
  const s=record.progress[item.pageId],gate=dependencyStatus(record,item.pageId),dependency=gate?.reason;
  const transfer=record.transfers?.[item.pageId];
  const layerState=record.scope.assembly&&s.layerReview?.decision;
- const displayState=layerState?(layerState==='pass'?'approved':layerState):record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown?'unknown':s.review?.stageAccepted?'approved':deferred(record,item.pageId)?followUp(record,item.pageId).route:s.review?.foregroundOnly&&s.review.decision==='pass'?'approved':gate?.code==='confirmation'?'waiting_confirmation':
+ const displayState=layerState?(layerState==='pass'?'approved':layerState):record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown||s.colorHold?'unknown':s.review?.stageAccepted?'approved':deferred(record,item.pageId)?followUp(record,item.pageId).route:s.review?.foregroundOnly&&s.review.decision==='pass'?'approved':gate?.code==='confirmation'?'waiting_confirmation':
   dependency&&s.phase==='observe'?'waiting_list':dependency&&s.phase==='produce'?'waiting_asset':dependency?'waiting_base':awaitingFirst(record,item.pageId)&&!s.review?'review':s.review?.decision==='hold'?'hold':s.needsReview?'review':
   s.review?.decision==='pass'?'approved':s.review?.decision==='repair'||s.defect?'repair':s.state==='failed'&&s.phase==='restyle'&&s.used?'repair':
   s.waitingReview?'review':s.returned&&s.phase==='restyle'&&!s.resultVersionId?'candidate':s.reclaim?'waiting':s.state==='running'&&!s.used?'claimed':s.state==='completed'?'passed':s.state;

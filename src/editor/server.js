@@ -2017,7 +2017,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         return send(200,await canvasBatchLayout.state(Object.fromEntries(url.searchParams)));
       if(batchLayout&&batchLayout[1]!=='state'&&req.method==='POST')
         return send(200,await canvasBatchLayout[batchLayout[1]](body));
-      const componentProduction=url.pathname.match(/^\/api\/canvas\/component-production\/(prepare|start|sync|state|image|handoff|progress|usage|execute)$/);
+      const componentProduction=url.pathname.match(/^\/api\/canvas\/component-production\/(prepare|start|sync|state|image|handoff|progress|usage|execute|review)$/);
       const assembly=url.pathname.match(/^\/api\/canvas\/assembly\/(preview|apply)$/);
       if(assembly&&req.method==='POST')return send(200,await canvasAssembly[assembly[1]](body));
       if(componentProduction){
@@ -2026,7 +2026,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         if(req.method==='POST'&&action==='handoff')return send(200,await handoff.canvas(body));
         if(req.method==='POST'&&action==='execute')return send(200,await handoff.execute(body));
         if(req.method==='POST'&&action==='start')return send(200,await handoff.start(body));
-        if(req.method==='POST'&&['prepare','sync'].includes(action))return send(200,await canvasComponentProduction[action](body));
+        if(req.method==='POST'&&['prepare','sync','review'].includes(action))return send(200,await canvasComponentProduction[action](body));
         if(req.method==='GET'&&action==='state')return send(200,await canvasComponentProduction.state(input));
         if(req.method==='GET'&&action==='image')return send(200,await canvasComponentProduction.image(input),'image/png');
       }

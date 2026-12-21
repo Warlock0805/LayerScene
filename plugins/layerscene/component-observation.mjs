@@ -24,8 +24,13 @@ const z={type:'integer',minimum:-10000,maximum:10000,description:'已实际核�
 const identifier={type:'string',minLength:1,maxLength:128};
 const state={placementId:identifier,controlId:identifier,presentation:object({grayscale:{type:'number',minimum:0,maximum:1}}),
  interactable:nullable({type:'boolean'}),condition:detail,actionHint:detail,restoreWhen:detail};
-const instanceDetails={type:'array',maxItems:101,items:object({z,owner:detail,ownerInstance:{type:'integer',minimum:0},progress,...state},[])};
+const ratio={type:'number',minimum:0,maximum:1};
+const instanceDetails={type:'array',maxItems:101,items:object({z,occlusion:ratio,completeness:ratio,owner:detail,ownerInstance:{type:'integer',minimum:0},progress,...state},[])};
 const color={type:'string',pattern:'^#[0-9a-fA-F]{6}$'};
+const axis={type:'integer',minimum:0},size={type:'integer',minimum:1};
+const palette=object({group:identifier,difference:{type:'string',const:'color'},target:color,evidence:detail,
+ protect:{type:'array',maxItems:100,items:object({x:axis,y:axis,width:size,height:size})},
+ structureChanged:{type:'boolean'},materialChanged:{type:'boolean'}},['group','difference','target','evidence']);
 const offset={type:'number',minimum:-100,maximum:100};
 const style=object({stroke:nullable(object({width:{type:'number',minimum:0,maximum:20},color})),
  shadow:nullable(object({offsetX:offset,offsetY:offset,blur:{type:'number',minimum:0,maximum:100},color})),appearance:{type:'string',maxLength:300},fontFamily:{type:'string',maxLength:200},
@@ -34,7 +39,7 @@ const style=object({stroke:nullable(object({width:{type:'number',minimum:0,maxim
 
 export const componentObservationTool={
  name:'layerscene_component_observation',
- description:'prepare 取得原图、清单、冻结目标与已验证组件规则。按 workflowRoot 下的 workflow.stage 核对实际图像。publish 传回原 target 和逐件观察，appearance 记录外观，overlays 列独立覆盖物英文名，question 记疑问，repeatBoxes 列其余位置，instanceDetails 从主框起逐个记录。正常与纯置灰共用一行，正常框优先，observations 和 seriesObservations 的 instanceDetails[] 支持 placementId、z、owner、ownerInstance、progress、presentation.grayscale、controlId、interactable、condition、actionHint、restoreWhen。ordinaryTexts 支持同样的状态字段。交互未知用 interactable:null。缺字段时暂停相关写回并重开聊天。填充 referenceBBox 为满条内沿，fill 描述补全依据，progress 记录实际亮段、方向和比例。普通文字记录 style 和 z。preview 临时查看文件。',
+ description:'prepare 取得原图、清单、冻结目标与已验证组件规则。按 workflowRoot 下的 workflow.stage 核对实际图像。publish 传回原 target 和逐件观察，appearance 记录外观，overlays 列独立覆盖物英文名，question 记疑问，repeatBoxes 列其余位置，instanceDetails 从主框起逐个记录。同用途同造型同材质仅换色时，每种配色一行，palette 用相同 group、difference=color、目标中间色 target、同款依据 evidence 与可选母版像素保护区 protect。实例遮挡率 occlusion 与轮廓完整度 completeness 取 0 到 1。正常与纯置灰共用一行，正常框优先，observations 和 seriesObservations 的 instanceDetails[] 支持 placementId、z、owner、ownerInstance、progress、presentation.grayscale、controlId、interactable、condition、actionHint、restoreWhen。ordinaryTexts 支持同样的状态字段。交互未知用 interactable:null。缺字段时暂停相关写回并重开聊天。填充 referenceBBox 为满条内沿，fill 描述补全依据，progress 记录实际亮段、方向和比例。普通文字记录 style 和 z。preview 临时查看文件。',
  inputSchema:object({
   action:{type:'string',enum:['prepare','publish','preview']},
   canvasUrl:{type:'string',description:'当前右侧画布的完整地址，点选组件后可从组件观察面板复制定位'},
@@ -52,7 +57,7 @@ export const componentObservationTool={
   },['englishName','subject','color','material','fixedText','decoration','state'])},
   observations:{type:'array',items:object({componentId,layer,
    referenceBBox,repeatBoxes:{type:'array',items:referenceBBox,maxItems:100,description:'共用素材的其他实际出现位置，不重复主框'},
-   appearance,question:detail,overlays:{type:'array',maxItems:200,items:detail},
+   appearance,palette,question:detail,overlays:{type:'array',maxItems:200,items:detail},
    instanceDetails,
    fill:object({track:detail,ends:detail,texture:detail,basis:detail},['track']),progress,
    fillBounds:{...referenceBBox,description:'早期观察中记录的满条范围'},

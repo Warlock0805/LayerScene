@@ -56,8 +56,12 @@ async function selectSource(service,project,pageId,item){
  throw service.editError(problem);
 }
 
-export function deriveColorVariants(service,id,{pageId,items,expectedRevision}){
+export function deriveColorVariants(service,id,{pageId,items,expectedRevision},productionBase){
  return service.protectHistoryDuring(id,async()=>{
+  if(productionBase){
+   await service.open(id,{onlyIfClosed:true});
+   expectedRevision=service.current(id).revision;
+  }
   service.checkEditorRevision(id,expectedRevision);
   const project=service.current(id),versions=[],results=[],files=[],groups=new Map();
   let colorVariantBackup=project.colorVariantBackup;
@@ -69,7 +73,28 @@ export function deriveColorVariants(service,id,{pageId,items,expectedRevision}){
    files.push(path);
    try{await file.writeFile(bytes);}finally{await file.close();}
   }
+  const components=[];
+  async function preserve(){
+   if(colorVariantBackup)return;
+   const archive=await backupProject(service,id);
+   colorVariantBackup='LayerScene-'+archive.id+'.layerscene.json';
+   await writeFile(join(service.directory(id),colorVariantBackup),JSON.stringify(archive),{flag:'wx'});
+  }
   try{
+   if(productionBase){
+    const {version,bytes,name}=productionBase;
+    const existing=project.versions.find(v=>v.id===version.id);
+    if(project.libraryTrash?.includes(version.id)||existing&&
+       (existing.componentId!==version.componentId||existing.sha256!==version.sha256||
+        !(await service.asset(id,existing.id)).equals(bytes)))
+     throw service.editError('母版原件已变化，请核对工程版本。');
+    if(!existing){
+     await preserve();
+     await saveAsset(version.id+'.png',bytes);
+     versions.push(version);
+     if(!project.components.some(c=>c.id===version.componentId))components.push({id:version.componentId,name});
+    }
+   }
    for(const item of items){
     const componentId=item?.componentId;
     let base,png,mask,recipe,prior;
@@ -77,7 +102,10 @@ export function deriveColorVariants(service,id,{pageId,items,expectedRevision}){
      if(item?.difference!=='color'||item.structureChanged||item.materialChanged)
       throw service.editError('结构、材质或其他差异请分开处理，仅配色变化可直接派生。');
      if(item.occluded)throw service.editError('遮挡过多，请核对未遮挡的正常配色版本。');
-     ({base,png,mask,recipe}=await selectSource(service,project,pageId,item));
+     if(productionBase){
+      base=productionBase.version;
+      ({png,mask,recipe}=recolorPng(productionBase.bytes,item));
+     }else ({base,png,mask,recipe}=await selectSource(service,project,pageId,item));
      Object.assign(recipe,{baseVersionId:base.id,baseSha256:base.sha256,maskSha256:sha(mask)});
      recipe.recipeDigest=sha(JSON.stringify(recipe));
      prior=[...project.versions,...versions].find(v=>v.componentId===componentId&&v.recipe?.recipeDigest===recipe.recipeDigest);
@@ -100,20 +128,16 @@ export function deriveColorVariants(service,id,{pageId,items,expectedRevision}){
     if(!group.versionIds.includes(versionId))group.versionIds.push(versionId);
     results.push({componentId,versionId,status:'ready',reused:!!prior});
     if(prior)continue;
-    if(!colorVariantBackup){
-     const archive=await backupProject(service,id);
-     colorVariantBackup='LayerScene-'+archive.id+'.layerscene.json';
-     await writeFile(join(service.directory(id),colorVariantBackup),JSON.stringify(archive),{flag:'wx'});
-    }
+    await preserve();
 
     recipe.maskFile='assets/'+versionId+'.mask.png';
     await saveAsset(versionId+'.mask.png',mask);
     await saveAsset(versionId+'.png',png);
     versions.push({id:versionId,componentId,createdAt:new Date().toISOString(),mime:'image/png',
-     origin:'recolor',recipe,styleVersionId:componentStyleId(project,pageId),reviewStatus:'pending',parentVersionId:base.id,width:base.width,height:base.height,
+     origin:'recolor',recipe,styleVersionId:productionBase?base.styleVersionId:componentStyleId(project,pageId),reviewStatus:'pending',parentVersionId:base.id,width:base.width,height:base.height,
      sha256:sha(png),originalFile:'assets/'+versionId+'.png'});
    }
-   const saved=versions.length?await service.save(id,{colorVariants:versions,colorVariantBackup},expectedRevision):structuredClone(project);
+   const saved=versions.length?await service.save(id,{colorVariants:versions,colorComponents:components,colorVariantBackup},expectedRevision):structuredClone(project);
    return {project:saved,results,groups:[...groups.values()]};
   }catch(error){
    await Promise.all(files.map(path=>unlink(path)));

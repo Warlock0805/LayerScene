@@ -52,6 +52,8 @@ export function assemblyPreview(project,scope,source,bad){
  componentScope(rows,scope.pages,null,bad,'assemble');
  const details=rows.map(p=>({pageId:p.pageId,name:p.name,available:p.qualified,reuse:p.list.reuseSources.length,
   instances:p.list.instances,gray:p.list.gray,review:p.list.review,
+  ...(p.list.palette?{recolor:p.list.palette.filter(m=>m.action==='recolor'&&p.list.pending.includes(m.id))
+   .map(({id,baseId,target})=>({id,baseId,target}))}:{}),
   fresh:p.list.newCount,limit:p.list.maximum,fixes:p.fixes.length,pending:p.fixes.filter(x=>x.status==='pending').length}));
  const plan={batchId,hash:source.hash,owner:source.execution?.owner,scopeDigest:scope.scopeDigest,details,skips,pageIds:rows.map(p=>p.pageId),
   budget:details.reduce((n,p)=>n+p.limit,0)};

@@ -1,3 +1,4 @@
+import {producePalette,paletteIsCurrent} from './production-palette.js';
 import {productionObservations} from './batch-workbench-list-review.js';
 import {productionMembers} from '../../public/editor/creative-scope.js';
 import {fillRequirements,isProgressFill} from './progress-fill.js';
@@ -257,6 +258,8 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    const prepared=await observation.prepare({...target,componentRevision:target.revisionId},target.filePath);
    const ready=await prepareFromObservation(prepared,target.componentIds,{legacy:allowLegacyListPath&&!target.authorityListPath,approvalId:target.approvalId});
    if(!isDeepStrictEqual(ready.target,target))throw unavailable('制作发起时的源图、清单或修订已变化，请核对后再继续。');
+   if(!ready.approval&&productionMembers(prepared.list).some(m=>m.baseId&&target.componentIds.includes(m.baseId)))
+    throw unavailable('母版及改色依赖须在画布确认后再制作。');
    const authority=await readAuthority(path,undefined,ready.approval??batch);
    if(authority.summary.reserved_calls!==0)throw unavailable('该目录已有调用记录，请恢复原请求或从已有成果入口查看。');
    for(const [index,member] of ready.members.entries()){
@@ -278,7 +281,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    const members=ready.members.map(({observation,...row})=>row);
    const production=projectAuthority(authority,target,members,requestId);
    await checkConfirmation?.(authority.confirmation);
-   const record={requestId,target,workflow:authority.workflow,outputDirectory:path,contractPath:join(path,'two-stage-contract.json'),
+   const record={requestId,target,workflow:authority.workflow,...(ready.approval?.colorPlan?{colorPlan:ready.approval.colorPlan}:{}),outputDirectory:path,contractPath:join(path,'two-stage-contract.json'),
     contractSha256:authority.contractSha256,route:authority.route,confirmation:authority.confirmation,
     ...production,registeredAt:new Date().toISOString()};
    await service.candidateOperation(target.projectId,async()=>{
@@ -291,8 +294,8 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    return record;
   });
  }
- async function sync({requestId},automatic){
-  return exclusive(requestId,async()=>{
+ async function sync({requestId},automatic,derive=true){
+  const run=await exclusive(requestId,async()=>{
    const name=await locate(requestId);
    if(!name)throw service.editError('找不到原组件制作请求，请核对聊天中的请求标识。',404);
    const record=await readRecord(name);
@@ -329,6 +332,42 @@ export function createCanvasComponentProduction(service,observation,overrideDire
     }finally{release?.();}
    }
    return current;
+  });
+  if(!run.colorPlan||!derive||automatic&&!automatic.active())return run;
+  // 先释放原请求锁，避免与还原时持有的工程写锁互相等待。
+  const release=await automatic?.beginMutation?.();
+  try{
+   const variants=await producePalette(service,run,image);
+   if(isDeepStrictEqual(variants,run.variants))return run;
+   return await exclusive(requestId,async()=>{
+    const name=await locate(requestId),latest=await readRecord(name);
+    if(!isDeepStrictEqual(latest,run))return latest;
+    const updated={...run,variants};
+    await persist(name,updated);
+    return updated;
+   });
+  }finally{release?.();}
+ }
+ async function review({requestId,planDigest,baseId,versionIds,verdict}){
+  const run=await sync({requestId});
+  const approved=run.variants?.filter(v=>v.baseId===baseId);
+  if(!approved?.length||run.authorityError||!['adopt','reject'].includes(verdict)||
+     run.colorPlan.digest!==planDigest||approved.some(v=>v.status!=='ready')||
+     !isDeepStrictEqual(approved.map(v=>v.versionId),versionIds))
+   throw unavailable('请核对母版和全部派生件的原版本后再审核。');
+  return exclusive(requestId,async()=>{
+   const name=await locate(requestId);
+   if(!isDeepStrictEqual(run,await readRecord(name)))throw unavailable('原请求已变化，请刷新后审核。');
+   const {projectId,pageId,sourceVersionId,revisionId}=run.target;
+   const {list,listStatus}=await observation.prepare({projectId,pageId,sourceVersionId,componentRevision:revisionId});
+   if(listStatus!=='current'||!paletteIsCurrent(list,run.colorPlan))
+    throw unavailable('原清单或观察已变化，请先核对最新范围。');
+   const decision={verdict,baseVersionId:approved[0].baseVersionId,versionIds,planDigest};
+   if(!isDeepStrictEqual(run.colorReviews?.[baseId],decision)){
+    run.colorReviews={...run.colorReviews,[baseId]:decision};
+    await persist(name,run);
+   }
+   return decision;
   });
  }
  async function registerHistorical({target,list,outputDirectory,materialsRoot,contractSha256,verificationWorkflow}){
@@ -398,7 +437,7 @@ export function createCanvasComponentProduction(service,observation,overrideDire
   return trim==='1'&&artifact.kind==='qualified'?componentPng(bytes,artifact.sha256,member.row).bytes:bytes;
  }
  async function delivery({projectId,pageId,sourceVersionId,revisionId,requestId,artifactId},checked){
-  if(!checked.has(requestId))checked.set(requestId,sync({requestId}));
+  if(!checked.has(requestId))checked.set(requestId,sync({requestId},undefined,false));
   const record=await checked.get(requestId),target=record.target;
   if(record.authorityError)throw unavailable(record.authorityError);
   if(target.projectId!==projectId||target.pageId!==pageId||target.sourceVersionId!==sourceVersionId||target.revisionId!==revisionId)
@@ -415,6 +454,6 @@ export function createCanvasComponentProduction(service,observation,overrideDire
    sourceSha256:target.sourceSha256,listSha256:target.listSha256,contractSha256:record.contractSha256,
    requestId,artifactId,path:artifact.path,recordPath:artifact.recordPath,phase:artifact.phase,attemptId:artifact.attemptId,sha256:artifact.sha256}};
  }
- return {prepare,prepareFromObservation,start,sync,state,image,delivery,readAuthority,validateList,registerHistorical,workbenchOperation,
+ return {prepare,prepareFromObservation,start,sync,state,image,review,delivery,readAuthority,validateList,registerHistorical,workbenchOperation,
   binding:resolveWorkflow,recordNames:records,readRecord};
 }

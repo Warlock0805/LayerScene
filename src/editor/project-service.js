@@ -981,6 +981,7 @@ export class ProjectService {
     else if(componentList)applyComponentList(p);
     else if(canvasComponentLists)p.canvasComponentLists=copy(canvasComponentLists);
     else if(bindingChange?.colorVariants){
+      p.components.push(...bindingChange.colorComponents);
       p.versions.push(...bindingChange.colorVariants);
       p.requiredFeatures=[...new Set([...(p.requiredFeatures??[]),'recolor-v1'])];
       p.colorVariantBackup=bindingChange.colorVariantBackup;
@@ -1053,7 +1054,7 @@ export class ProjectService {
               }
             }
             else if(bindingChange.colorVariants){
-              this.history.record(current);current.versions=p.versions;
+              this.history.record(current);current.versions=p.versions;current.components=p.components;
               current.requiredFeatures=p.requiredFeatures;current.colorVariantBackup=p.colorVariantBackup;
             }
             else if(applyCanvasAssembly){this.history.record(current);applyCanvasAssembly(current);}

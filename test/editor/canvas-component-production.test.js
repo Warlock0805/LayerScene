@@ -13,7 +13,7 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
-import {pngCoverage} from '../../src/editor/png.js';
+import {pngCoverage,samplePng,encodeRgbaPng} from '../../src/editor/png.js';
 
 const run=promisify(execFile);
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -885,4 +885,19 @@ test('已有签到母版时新页自动复用并派生，四个实例与两个�
  assert.equal(results[0].status,'ready',results[0].reason);
  assert.notEqual(results[0].versionId,color.id);
  assert.deepEqual(copy.pages.find(p=>p.id===pageId).instances.map(l=>l.versionId),layers.map(l=>l.versionId));
+ const {width,height}=color,pixels=samplePng(await service.asset(copy.id,color.id),width,height);
+ const visible=pixels.findIndex((v,i)=>i%4===3&&v>0);
+ assert.ok(visible>0);
+ pixels[visible-1]^=127;
+ const fixed=await service.layers(copy.id,{action:'apply-revision',instanceId:layers[2].id,pageId,operationId:randomUUID(),
+  expectedRevision:service.current(copy.id).revision,parentVersionId:color.id,parentSha256:color.sha256,
+  fileName:'绿色手修.png',preferred:true,png:encodeRgbaPng(width,height,pixels).toString('base64')});
+ const standard=fixed.versions.at(-1);
+ assert.equal(standard.preferredVersion.color,'#269E58');
+ assert.deepEqual(fixed.pages.find(p=>p.id===pageId).instances.map(l=>l.versionId),
+  [first.baseVersionId,first.baseVersionId,standard.id,color.id]);
+ const reused=await deriveColorVariants(service,copy.id,{pageId,expectedRevision:fixed.revision,items:[{
+  componentId:color.componentId,baseVersionId:first.baseVersionId,difference:'color',sourceColor:'#4b81bf',target:'#269e58'}]});
+ assert.equal(reused.results[0].versionId,standard.id,reused.results[0].reason);
+ assert.equal(sha(await service.asset(copy.id,color.id)),color.sha256);
 });

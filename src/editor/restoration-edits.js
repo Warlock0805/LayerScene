@@ -18,7 +18,7 @@ function matchLayers(original,fresh,current,reordered,error){
  for(const [key,oldLayers] of previous){
   const candidates=updated.get(key);
   if(!candidates)continue;
-  if(oldLayers.length===1&&candidates.length===1){
+  if(oldLayers.length===1&&candidates.length===1&&!oldLayers[0].placementId){
    matches.set(oldLayers[0].id,candidates[0]);
    continue;
   }
@@ -26,6 +26,11 @@ function matchLayers(original,fresh,current,reordered,error){
   const location=layer=>JSON.stringify(box(layer));
   const oldBoxes=Map.groupBy(oldLayers,location),newBoxes=Map.groupBy(candidates,location);
   for(const before of oldLayers){
+   if(before.placementId){
+    const next=candidates.find(l=>l.placementId===before.placementId);
+    if(next)matches.set(before.id,next);
+    continue;
+   }
    const k=location(before),hits=newBoxes.get(k);
    if(k&&hits?.length===1&&oldBoxes.get(k).length===1)matches.set(before.id,hits[0]);
   }
@@ -40,7 +45,7 @@ function matchLayers(original,fresh,current,reordered,error){
  return matches;
 }
 
-const layoutFields=['name','x','y','width','height','rotation','visible','locked','groupId','clip','progress'];
+const layoutFields=['name','x','y','width','height','rotation','visible','locked','groupId','clip','progress','presentation','interactable'];
 function applyFields(next,before,edited,fields){
  for(const key of fields){
   if(same(before[key],edited[key]))continue;

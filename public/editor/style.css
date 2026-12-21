@@ -429,6 +429,11 @@ body{height:100dvh;display:flex;flex-direction:column}header,#notice{flex-shrink
 #canvas-observation-incremental button:disabled { opacity:1; background:#30384c; color:#a6afc0; border-color:#465169; cursor:not-allowed }
 #canvas-observation-copy-status input,#canvas-observation-copy-fallback input{width:100%}
 #canvas-observation-edit-status:empty{display:none}
+#canvas-presentation fieldset{min-width:0;margin:8px 0}
+#canvas-presentation details{margin:8px 0}
+#canvas-presentation details div{max-height:180px;overflow:auto}
+#canvas-presentation details label{display:flex;gap:6px;align-items:center;overflow-wrap:anywhere}
+#canvas-presentation details input{width:auto}
 #canvas-observation-confirmation{margin-top:16px}
 #canvas-observation-incremental + #canvas-observation-confirmation { background:#1d2638; border:1px solid #3c5273; padding:14px; margin:0 0 16px; border-radius:8px }
 #canvas-observation-incremental + #canvas-observation-confirmation h3 { margin:0 }

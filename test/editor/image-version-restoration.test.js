@@ -2456,3 +2456,255 @@ test('旧条重制拒绝旧短条候选后仅追加一次重试确认，原请�
  assert.deepEqual(approvals[1].retryOf,[requestId]);
  assert.equal((await f.ok(production+'progress?requestId='+requestId)).reserved,1);
 });
+
+test('实例状态随同一版彩色贴图还原，独立于锁定，重开和备份导入后可继续保存',async t=>{
+ const details=[{placementId:'left',z:1,presentation:{grayscale:0},interactable:false},
+  {placementId:'right',z:3,presentation:{grayscale:1},controlId:'award',interactable:true,
+   condition:'尚未解锁',actionHint:'查看条件',restoreWhen:'已解锁'}];
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:details});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ await qualifyRestorationComponent({ok:f.ok,...target,directory:f.root});
+ const node={...target,nodeId:f.source.id,imageVersionId:f.source.versionId},base='/api/canvas/component-restoration';
+ const {restoration:{versionId}}=await f.ok(base+'/state?'+new URLSearchParams(node));
+ const {revision}=await f.ok(f.projectPath);
+ const {nodeId}=await f.ok(base+'/generate-node',{...node,versionId,revision});
+ const getUrl=async route=>(await f.ok(route)).nodes.find(n=>n.id===nodeId).preview.layoutUrl;
+ const check=async(url,locked,restored=false)=>{
+  const {layout:{layers},assets}=await f.ok(url);
+  assert.equal(assets.length,1);
+  const [a,text,b]=layers;
+  assert.equal(a.versionId,b.versionId);
+  assert.equal(text.interactable??null,null);
+  assert.equal(text.presentation,undefined);
+  assert.equal(b.locked,locked);
+  for(const [index,l] of [a,b].entries()){
+   const {z,placementId,...state}=details[index];
+   assert.equal(l.restorationMember.placementId,placementId);
+   for(const [k,v] of Object.entries(state))assert.deepEqual(l[k],v);
+  }
+  const changed=restored?{...b,presentation:{grayscale:0},interactable:null}:{...b,locked:!locked};
+  await f.ok(url.replace(/\/layers$/,'/save'),{operationId:randomUUID(),layers:[a,text,changed],groups:[],images:[]});
+ };
+ await check(await getUrl(f.route),false);
+ await check(await getUrl(f.route),true);
+ const archive=await f.ok(f.projectPath+'/backup',{});
+ const {project}=await f.ok('/api/project-import',{archive},201);
+ const route=f.route.replace(f.projectId,project.id);
+ await check(await getUrl(route),false,true);
+ const {layout:{layers:[,,changed]}}=await f.ok(await getUrl(route));
+ assert.equal(changed.presentation.grayscale,0);
+ assert.equal(changed.interactable,null);
+});
+
+
+test('实例状态修改核对当前页作用层，异常可修正，首次写入前保存可恢复工程',async t=>{
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[40,29,78,59]],instanceDetails:[{z:1},{z:3}]});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ const read=async()=>(await readAnalysis(f,target)).lists.at(-1);
+ const {listSha256,observationVersion}=await read();
+ const edit=(presentationChanges,status)=>f.ok(observation+'/save-position',{...target,componentRevision:f.revisionId,
+  listSha256,sourceSha256:sha(f.sourceBytes),observationVersion,componentId:'C01',presentationChanges},status);
+ const first={componentId:'C01',instance:0,controlId:'claim',presentation:{grayscale:1},interactable:true};
+ const second={...first,instance:1,presentation:{grayscale:0},controlId:'claimed',interactable:false};
+ const title={textIndex:0,controlId:'claim',presentation:{grayscale:1},interactable:true};
+ for(const [change,pattern] of [[{...title,pageId:randomUUID()},/当前页/],[{...title,interactable:false},/交互/],
+  [{...title,presentation:{grayscale:1.1}},/灰度/],[{...title,presentation:{grayscale:-0.1}},/灰度/],
+  [{...second,instance:2},/核对/],[{...title,interactable:'false'},/交互/]]){
+  assert.match((await edit([first,change],400)).error,pattern);
+ }
+ assert.equal((await read()).observationVersion,observationVersion);
+ await edit([first,second,title]);
+ const next=await read(),[a,b]=next.observations[0].instanceDetails;
+ assert.ok(a.placementId&&b.placementId&&a.placementId!==b.placementId);
+ assert.deepEqual([a.z,b.z,a.interactable,b.interactable,next.ordinaryTexts[0].presentation.grayscale],[1,3,true,false,1]);
+ const project=await f.ok(f.projectPath);
+ assert.ok(project.requiredFeatures.includes('instance-grayscale-v1'));
+ const archive=JSON.parse(await readFile(join(f.root,'projects',f.projectId,project.presentationBackup),'utf8'));
+ const {project:old}=await f.ok('/api/project-import',{archive},201);
+ assert.deepEqual(old.canvasComponentLists.at(-1).observations[0].instanceDetails,[{z:1},{z:3}]);
+});
+
+
+test('实例状态重排按身份和原图框保留进度、归属与层序，无法定位只标记受影响位置',async t=>{
+ const a=[4,3,34,25],b=[44,3,74,25],left=[6,8,30,12],right=[46,8,70,12];
+ const track={...panel,referenceBBox:a,repeatBoxes:[b],instanceDetails:[
+  {z:0,placementId:'A',interactable:null},{z:1,placementId:'B',presentation:{grayscale:1}}]};
+ const bar={...panel,componentId:'C02',referenceBBox:left,repeatBoxes:[right],
+  fill:{track:'sign-in-panel',ends:'圆弧',texture:'高光',basis:'两处满条内沿完整可辨'},
+  instanceDetails:[{z:3,placementId:'C',owner:'sign-in-panel',ownerInstance:0,progress:{value:.5,direction:'left-to-right',visibleBBox:[6,8,18,12]}},
+   {z:4,placementId:'D',owner:'sign-in-panel',ownerInstance:1,progress:{value:0,direction:'left-to-right',visibleBBox:null},presentation:{grayscale:1}}]};
+ const source=list+'| C02 | 经验填充 | 按 100% 满条制作，排除底槽和文字 | 透明PNG | level-fill |\n';
+ const f=await fixture(t,null,undefined,null,{list:source,observations:[track,bar]});
+ const scope={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ const publish=async observations=>{
+  const {target}=await f.ok(observation+'/prepare',scope);
+  await f.ok(observation+'/publish',{target,listPath:f.listPath,listSha256:sha(source),observations});
+  return (await readAnalysis(f,scope)).lists.at(-1).observations;
+ };
+ const reversed={...track,referenceBBox:b,repeatBoxes:[a],instanceDetails:undefined};
+ const [first,second]=await publish([reversed,{...bar,referenceBBox:right,repeatBoxes:[left],instanceDetails:[{placementId:'D'},{placementId:'C'}]}]);
+ assert.deepEqual(first.instanceDetails,[track.instanceDetails[1],track.instanceDetails[0]]);
+ assert.deepEqual(second.instanceDetails,[{...bar.instanceDetails[1],ownerInstance:0},{...bar.instanceDetails[0],ownerInstance:1}]);
+ const moved=(await publish([{...reversed,referenceBBox:[43,3,74,25]}])).find(o=>o.componentId==='C01');
+ assert.equal(moved.instanceDetails[0].presentation,undefined);
+ assert.match(moved.instanceDetails[0].presentationReview,/待核对/);
+ assert.deepEqual(moved.instanceDetails[1],track.instanceDetails[0]);
+});
+
+
+test('实例状态在观察中选择图标与文字，保留红点和锁标原色，支持撤销、重做和重开',browserTestOptions,async t=>{
+ const extra=['图标','红点','锁标'];
+ const additional=extra.map((name,i)=>'| C0'+(i+2)+' | '+name+' | 包含独立造型，排除底板 | 透明PNG | overlay-'+i+' |\n').join('');
+ const overlays=extra.map((name,i)=>({...panel,componentId:'C0'+(i+2),referenceBBox:[45+i*7,4,50+i*7,9],z:i+3}));
+ const f=await fixture(t,null,undefined,null,{list:list+additional,observations:[{...panel,repeatBoxes:[[44,3,74,25]]},...overlays]});
+ const profile=await mkdtemp(join(tmpdir(),'ls-placement-'));
+ const edge=await openIsolatedEdge(t,profile);
+ t.after(async()=>{await edge?.close();await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:200});});
+ if(!edge)return;
+ const field=id=>'document.getElementById('+JSON.stringify(id)+')';
+ async function click(id){
+  const el=field(id);
+  await edge.wait(el+'?.getClientRects().length && !'+el+'.disabled',160);
+  await edge.evaluate(el+'.click()');
+ }
+ const open=async()=>{
+  await edge.call('Page.navigate',{url:f.url.href});
+  await click('image-version-node-'+f.source.id);
+  await click('image-version-component-observation');
+  await click('canvas-observation-select-C01');
+  await click('presentation-panel');
+ };
+ await open();
+ await click('presentation-scope-1');
+ await click('presentation-1-C02-0');
+ await click('presentation-1-text-0');
+ await edge.evaluate(`${field('presentation-gray-1')}.value="1";${field('presentation-click-1')}.value="true"`);
+ await edge.evaluate(field('presentation-action-1')+'.focus()');
+ await edge.call('Input.insertText',{text:'查看解锁条件'});
+ await edge.evaluate(field('canvas-observation-left')+'.value="5"');
+ await click('canvas-observation-save-position');
+ await edge.wait(field('canvas-observation-edit-status')+'.textContent.includes("已保存观察框")');
+ assert.equal(await edge.evaluate(field('presentation-action-1')+'.value'),'查看解锁条件');
+ await click('presentation-save-1');
+ const row=field('canvas-observation-row-C01')+'.textContent';
+ await edge.wait(row+'.includes("程序置灰")');
+ await click('canvas-observation-undo');
+ await edge.wait('!'+row+'.includes("程序置灰")');
+ await click('canvas-observation-redo');
+ await edge.wait(row+'.includes("程序置灰")');
+ await open();
+ assert.equal(await edge.evaluate(field('presentation-click-1')+'.value'),'true');
+ assert.equal(await edge.evaluate(field('presentation-action-1')+'.value'),'查看解锁条件');
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id};
+ const {ordinaryTexts,observations}=(await readAnalysis(f,target)).lists.at(-1);
+ const [base,icon,red,lock]=observations.toSorted((a,b)=>a.componentId.localeCompare(b.componentId));
+ const group=[base.instanceDetails[1],icon.instanceDetails[0],ordinaryTexts[0]];
+ assert.ok(group.every(l=>l.presentation.grayscale===1&&l.interactable===true&&l.controlId===group[0].controlId));
+ assert.equal(base.instanceDetails[0].presentation,undefined);
+ assert.equal(red.instanceDetails,undefined);
+ assert.equal(lock.instanceDetails,undefined);
+});
+
+
+test('实例状态在图版预览、分层与屏幕适配共用原图，灰度保持透明度，切回正常完整恢复',browserTestOptions,async t=>{
+ const f=await fixture(t,null,undefined,{...panel,repeatBoxes:[[44,3,74,25]],instanceDetails:[
+  {placementId:'first',z:0},{placementId:'second',z:1,presentation:{grayscale:1},interactable:true}]});
+ const profile=await mkdtemp(join(tmpdir(),'ls-placement-preview-'));
+ const edge=await openIsolatedEdge(t,profile);
+ t.after(async()=>{await edge?.close();await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:200});});
+ if(!edge)return;
+ const bytes=Buffer.from(await edge.evaluate(`(()=>{
+  const canvas=document.createElement('canvas');canvas.width=30;canvas.height=22;
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#3264dc';ctx.fillRect(0,0,30,11);
+  ctx.fillStyle='rgba(50,100,220,0.5)';ctx.fillRect(0,11,30,11);
+  return canvas.toDataURL().split(',')[1];
+ })()`),'base64');
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ await legacyReceipt(f,{...target,sourceSha256:sha(f.sourceBytes),listSha256:sha(list)},{C01:bytes},true);
+ const field=id=>'document.getElementById('+JSON.stringify(id)+')';
+ async function click(id){
+  const el=field(id);
+  await edge.wait(el+'?.getClientRects().length && !'+el+'.disabled');
+  await edge.evaluate(el+'.click()');
+ }
+ const verify=async(id,gray)=>{
+  await edge.wait(field(id)+'?.naturalWidth===80');
+  const png=Buffer.from(await edge.evaluate(field(id)+'.src.split(",")[1]'),'base64');
+  const pixels=samplePng(png,80,60),original=samplePng(bytes,30,22);
+  for(let y=0;y<22;y++)for(let x=0;x<30;x++){
+   const p=((y+3)*80+x+4)*4;
+   assert.deepEqual(pixels.subarray(p,p+4),original.subarray((y*30+x)*4,(y*30+x)*4+4));
+   const [r,g,b,a]=pixels.subarray(p+160,p+164);
+   assert.equal(a,y<11?255:128);
+   if(gray)assert.ok(Math.max(r,g,b)-Math.min(r,g,b)<=1,id+' '+[r,g,b]);
+   else assert.deepEqual(pixels.subarray(p+160,p+164),pixels.subarray(p,p+4));
+  }
+ };
+ await edge.call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+ await edge.call('Page.navigate',{url:f.url.href});
+ await click('image-version-node-'+f.source.id);
+ await click('image-version-component-observation');
+ await click('restoration-preview');
+ await verify('restoration-image',true);
+ await click('restoration-confirm');
+ await edge.wait(field('canvas-component-review')+'.hidden');
+ const child=(await f.ok(f.route)).nodes.find(n=>n.kind==='layered');
+ const {assets:[asset],layout:{layers:[a,b]}}=await f.ok(child.preview.layoutUrl);
+ assert.equal(sha(await f.ok(asset.url)),sha(bytes));
+ await click('image-version-open-layered-node');
+ await click('node-layer-select-'+b.id);
+ const screenshot=async layer=>{
+  const clip=await edge.evaluate(`(()=>{const {x,y,width,height}=document.querySelector('[data-layer-id="${layer.id}"] img').getBoundingClientRect();return {x:x+width*.3,y:y+height*.2,width:2,height:2,scale:1}})()`);
+  return samplePng(Buffer.from((await edge.call('Page.captureScreenshot',{clip})).data,'base64'),1,1);
+ };
+ const rgb=await screenshot(b);
+ assert.ok(Math.max(...rgb.slice(0,3))-Math.min(...rgb.slice(0,3))<=1);
+ assert.deepEqual([...(await screenshot(a)).slice(0,3)],[50,100,220]);
+ await click('node-layer-gray');
+ assert.deepEqual([...(await screenshot(b)).slice(0,3)],[50,100,220]);
+ await click('node-layer-undo');
+ await edge.wait(field('node-layer-gray')+'.checked');
+ await click('node-layer-return');
+ await click('image-version-adopt');
+ await edge.wait(field('page-list')+'.textContent.includes("屏幕适配待确认")');
+ await click('canvas-adaptation-recheck');
+ await verify('adaptation-current-image',true);
+ await click('project-adaptation-close');
+ await click('image-version-node-'+f.source.id);
+ await click('image-version-component-observation');
+ await click('canvas-observation-select-C01');
+ await click('presentation-panel');
+ await edge.evaluate(field('presentation-gray-1')+'.value="0"');
+ await click('presentation-save-1');
+ await edge.wait('!'+field('canvas-observation-row-C01')+'.textContent.includes("程序置灰")');
+ await click('restoration-preview');
+ await verify('restoration-image',false);
+ assert.equal(sha(await f.ok(asset.url)),sha(bytes));
+});
+
+
+test('实例状态兼容既有独立灰图，打开不改写，新增点击行为保留手动位置和原始像素',async t=>{
+ const f=await fixture(t);
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId};
+ const scope={...target,sourceSha256:sha(f.sourceBytes),listSha256:sha(list)};
+ const silver=solidPng(30,22,128);
+ await legacyReceipt(f,scope,{C01:silver},true);
+ const node={...target,nodeId:f.source.id,imageVersionId:f.source.versionId};
+ const {restoration:{versionId}}=await planFor(f,node);
+ const {nodeId}=await f.ok(restorationApi+'generate-node',{...node,versionId,revision:(await f.ok(f.projectPath)).revision});
+ const {preview:{layoutUrl}}=(await f.ok(f.route)).nodes.find(n=>n.id===nodeId);
+ const {layout:{layers:[image,text]},assets:[asset]}=await f.ok(layoutUrl);
+ assert.equal(image.presentation,undefined);
+ assert.equal(image.interactable??null,null);
+ assert.equal(sha(await f.ok(asset.url)),sha(silver));
+ await f.ok(layoutUrl.replace(/\/layers$/,'/save'),{operationId:randomUUID(),layers:[{...image,x:11,rotation:6},text],groups:[],images:[]});
+ const path=join(f.root,'projects',f.projectId,'project.json'),before=await readFile(path);
+ await f.ok(f.projectPath+'/open',{});
+ assert.deepEqual(await readFile(path),before);
+ await f.ok(observation+'/save-position',{...scope,observationVersion:0,componentId:'C01',presentationChanges:[
+  {componentId:'C01',instance:0,interactable:false,presentation:{grayscale:0}}]});
+ const next=await planFor(f,node);
+ const {layout:{layers:[updated]},assets:[result]}=await f.ok(restorationApi+'preview',{...node,versionId:next.restoration.versionId});
+ assert.deepEqual([updated.x,updated.rotation,updated.interactable,updated.presentation.grayscale],[11,6,false,0]);
+ assert.equal(sha(Buffer.from(result.png,'base64')),sha(silver));
+});

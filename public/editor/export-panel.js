@@ -9,7 +9,9 @@ export async function pagePreviewSource(snapshot,{maxEdge}={}){
  await document.fonts?.ready;
  const layers=layout.layers.filter(l=>l.effectiveVisible).map(layer=>{
   const clip=layer.clip?`clip-path:inset(${layer.clip.y}px ${layer.width-layer.clip.x-layer.clip.width}px ${layer.height-layer.clip.y-layer.clip.height}px ${layer.clip.x}px);`:'';
-  const position=`position:absolute;left:${layer.x}px;top:${layer.y}px;width:${layer.width}px;height:${layer.height}px;transform:rotate(${layer.rotation}deg);transform-origin:center center;${clip}`;
+  const gray=layer.presentation?.grayscale;
+  const effect=Number.isFinite(gray)&&gray>0&&gray<=1?`filter:grayscale(${gray});`:'';
+  const position=`position:absolute;left:${layer.x}px;top:${layer.y}px;width:${layer.width}px;height:${layer.height}px;transform:rotate(${layer.rotation}deg);transform-origin:center center;${clip}${effect}`;
   if(layer.type==='image'){
    const asset=assets.find(a=>a.versionId===layer.versionId);if(!asset)return '';
    const fit=layer.imageFit==='cover'?'object-fit:cover;object-position:center;':'';
@@ -63,7 +65,7 @@ export async function downloadLayerPng(layer,assets,name=layer.name,mode='design
   blob=new Blob([Uint8Array.from(atob(source.png),ch=>ch.charCodeAt(0))],{type:'image/png'});
  }else{
   const design=layer.type==='image'&&mode==='design';
-  const target=design?{...layer,width:Math.max(1,Math.round(layer.width)),height:Math.max(1,Math.round(layer.height)),rotation:0,clip:undefined}:layer;
+  const target=design?{...layer,width:Math.max(1,Math.round(layer.width)),height:Math.max(1,Math.round(layer.height)),rotation:0,clip:undefined,presentation:undefined}:layer;
   blob=await renderLayerPng(target,assets);
  }
  const url=URL.createObjectURL(blob);

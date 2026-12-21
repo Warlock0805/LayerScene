@@ -133,6 +133,13 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  const {x,y,width,height,rotation}=fields.elements;
  const visible=property('显示图层','node-layer-visible','checkbox');
  const locked=property('锁定图层','node-layer-locked','checkbox');
+ const gray=property('程序置灰','node-layer-gray','checkbox');
+ const interactionLabel=make('label',null,'点击行为');
+ const interaction=make('select','node-layer-interactable');
+ for(const [value,title] of [['','待核对'],['true','可点击'],['false','不可点击']]){
+  const option=make('option',null,title);option.value=value;interaction.append(option);
+ }
+ interactionLabel.append(interaction);fields.append(interactionLabel);
  const props=[['name',name],['x',x],['y',y],['width',width],['height',height],['rotation',rotation],['visible',visible],['locked',locked]];
  for(const [key,input] of props){
   input.id='node-layer-'+key;
@@ -299,6 +306,25 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
   replacePicture.title=replacePicture.disabled?'解锁图片图层后可以更换图片。':'';
   exportLayer.hidden=!layer||groupSelected;
   exportMode.hidden=exportLayer.hidden||layer.type!=='image';
+  gray.parentElement.hidden=interactionLabel.hidden=!layer?.placementId;
+  if(layer?.placementId){
+   const related=layer.controlId?page.instances.filter(item=>item.controlId===layer.controlId):[layer];
+   gray.disabled=isLocked(page,layer);
+   interaction.disabled=related.some(item=>isLocked(page,item));
+   gray.checked=!!layer.presentation?.grayscale;
+   interaction.value=String(layer.interactable??'');
+   gray.onchange=()=>{
+    if(gray.disabled||busy||uploading||drag)return;
+    checkpoint();layer.presentation={grayscale:gray.checked?1:0};
+    renderStage();markChanged();
+   };
+   interaction.onchange=()=>{
+    if(interaction.disabled||busy||uploading||drag)return;
+    checkpoint();
+    for(const target of related)target.interactable=interaction.value===''?null:interaction.value==='true';
+    markChanged();
+   };
+  }
   if(layer){
    for(const [key,input] of props){
     if(input.type==='checkbox')input.checked=key==='locked'?layer.locked===true:layer.visible!==false;

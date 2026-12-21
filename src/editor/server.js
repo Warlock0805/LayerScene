@@ -1488,6 +1488,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       staticFiles['/component-inheritance.js']='component-inheritance.js';
       staticFiles['/component-production-progress.js']='component-production-progress.js';
       staticFiles['/canvas-component-observation.js']='canvas-component-observation.js';
+      staticFiles['/instance-presentation.js']='instance-presentation.js';
       staticFiles['/canvas-skill-results.js']='canvas-skill-results.js';
       staticFiles['/canvas-component-batches.js']='canvas-component-batches.js';
       staticFiles['/canvas-assembly.js']='canvas-assembly.js';

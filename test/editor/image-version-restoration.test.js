@@ -2699,6 +2699,7 @@ test('从单页面板读取程序说明与布局，独立重建两色四实例�
  assert.match(links.find(([path])=>path===manifest.guide)[2],/程序实现说明/);
  for(const text of ['绿','未解锁','查看条件','达到等级','次日','已领取','可点击','不可点击','每日签到','共用'])assert.ok(guide.includes(text),text);
  const preview=samplePng(files.get('preview.png'),80,60);
+ const rebuilt=Buffer.alloc(80*32*4);
  for(const [i,color] of [[0,[0,0,255]],[1,[0,128,0]]]){
   const [normal,gray]=['normal','gray'].map(key=>layout.layers.find(l=>l.placementId===key+'-'+i));
   assert.equal(normal.asset,gray.asset);
@@ -2714,10 +2715,23 @@ test('从单页面板读取程序说明与布局，独立重建两色四实例�
    for(let row=0;row<height;row++)for(let col=0;col<width;col++){
     const p=(row*width+col)*4,q=((row+y)*80+col+x)*4;
     const value=Math.round(.2126*texture[p]+.7152*texture[p+1]+.0722*texture[p+2]);
-    for(let k=0;k<3;k++)assert.ok(Math.abs(preview[q+k]-(layer.presentation?.grayscale?value:texture[p+k]))<=1);
-    assert.equal(preview[q+3],texture[p+3]);
+    for(let k=0;k<3;k++)rebuilt[q+k]=layer.presentation?.grayscale?value:texture[p+k];
+    rebuilt[q+3]=texture[p+3];
    }
   }
+ }
+ for(let i=0;i<rebuilt.length;i++)assert.ok(Math.abs(rebuilt[i]-preview[i])<=(i%4===3?0:1));
+ const evidence=process.env.LAYERSCENE_EXPORT_EVIDENCE;
+ if(evidence){
+  await mkdir(evidence,{recursive:true});
+  const comparison=Buffer.concat([preview.subarray(0,rebuilt.length),rebuilt]);
+  const png=await edge.evaluate(`(()=>{
+   const canvas=document.createElement('canvas');canvas.width=80;canvas.height=64;
+   const bytes=Uint8ClampedArray.from(atob('${comparison.toString('base64')}'),c=>c.charCodeAt(0));
+   canvas.getContext('2d').putImageData(new ImageData(bytes,80,64),0,0);
+   return canvas.toDataURL().split(',')[1];
+  })()`);
+  await writeFile(join(evidence,'preview-and-reconstruction.png'),Buffer.from(png,'base64'));
  }
 });
 

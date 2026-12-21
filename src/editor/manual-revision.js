@@ -1,3 +1,5 @@
+import {planRevision,saveRevision,replayRevision} from './revision-sync.js';
+import {realpath} from 'node:fs/promises';
 import {join} from 'node:path';
 import {validId} from './canvas-sources.js';
 import {stableId} from './batch-workbench-layout.js';
@@ -38,28 +40,41 @@ export function revisionMetadata(layer,parent,{source,preview},{operationId,page
    comparison:preview.warnings,mode}};
 }
 
+export function manualVersion(id,layer,parent,result,input,project){
+ const {source}=result,key=stableId(id,'manual-revision',input.operationId);
+ return {id:key,componentId:layer.componentId,createdAt:new Date().toISOString(),mime:source.mime,
+  sha256:source.sha256,width:source.width,height:source.height,originalFile:'assets/'+key+'.png',
+  ...revisionMetadata(layer,parent,result,input,project)};
+}
+
 export async function projectRevision(service,id,input){
  const {pageId,instanceId,expectedRevision}=input;
+ if(input.nodeId!==undefined)throw service.editError('请从对应的图版编辑器导入修订。',400);
+ if(input.action==='apply-revision'&&replayRevision(service,service.current(id),input))return structuredClone(service.current(id));
  service.checkEditorRevision(id,expectedRevision);
  const project=service.current(id),page=service.pageFor(project,pageId);
  const layer=page.instances.find(item=>item.id===instanceId);
  if(!layer||layerIsLocked(page,layer))throw service.editError('请先解锁图片图层。',400);
  const parent=project.versions.find(item=>item.id===layer.versionId);
  const result=await inspectRevision(service,layer,parent,()=>service.asset(id,layer.versionId),input);
- const {preview,source,bytes}=result;
- if(input.action==='inspect-revision')return preview;
+ const {preview,bytes}=result;
+ if(input.action==='inspect-revision'){
+  if(!preview.same&&validId(input.operationId))preview.sync=(await planRevision(service,project,input,result,parent)).preview;
+  return preview;
+ }
  if(preview.same)return structuredClone(project);
  const {operationId,mode='keep'}=input;
  if(!validId(operationId)||!Object.hasOwn(preview.frames,mode))throw service.editError('请重新核对修订选项。',400);
- const key=stableId(id,'manual-revision',operationId);
+ const version=manualVersion(id,layer,parent,result,input,project),key=version.id;
  if(project.versions.some(item=>item.id===key))throw service.editError('该修订已保存，请刷新后核对。',409);
- const version={id:key,componentId:layer.componentId,createdAt:new Date().toISOString(),mime:source.mime,
-  sha256:source.sha256,width:source.width,height:source.height,originalFile:'assets/'+key+'.png',
-  ...revisionMetadata(layer,parent,result,input,project)};
+ if(input.sync){
+  const plan=await planRevision(service,project,input,result,parent);
+  return saveRevision(service,project,input,plan,version,result,expectedRevision);
+ }
  const instances=structuredClone(page.instances),target=instances.find(item=>item.id===instanceId);
  delete target.reuse;
  Object.assign(target,preview.frames[mode],{versionId:key});
- await storeVerifiedProjectFile(service,join(service.directory(id),'assets'),key+'.png',bytes);
+ await storeVerifiedProjectFile(service,join(await realpath(service.directory(id)),'assets'),key+'.png',bytes);
  if(service.current(id)!==project)throw service.editError('工程已重开，请重新核对原图层。',409);
  return service.save(id,{restorationAdditions:{components:[],versions:[version],pageId,instances,reboundInstances:[instanceId]}},expectedRevision);
 }

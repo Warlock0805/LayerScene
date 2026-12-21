@@ -1225,3 +1225,76 @@ test('工程和节点分层从高清原件导回手修，预览差异、纠错�
   }
  }
 });
+
+test('工程跨页手修默认只改当前实例，可预览本页、全工程和按界面勾选后保存',browserTestOptions,async t=>{
+ const {openWindow,request,route,pageId,reopen}=await nodeExportFixture(t);
+ const base=route.split('/pages/')[0];
+ const layer=(await request(base+'/import',{pageId,name:'按钮',png:coloredPng(0,0,255).toString('base64')})).pages[0].instances.at(-1);
+ const second=(await request(base+'/pages',{name:'奖励',width:320,height:180,operationId:randomUUID()})).pages[1];
+ for(const id of [pageId,second.id])
+  await request(base+'/place-imported-version',{operationId:randomUUID(),componentId:layer.componentId,versionId:layer.versionId,pageId:id});
+ await request(base+'/save',{});
+ const w=await openWindow();if(!w)return;
+ await w.click('#canvas-edit-toggle');
+ await w.click('#project-layer-select-'+layer.id);
+ await w.click('#layer-revision');
+ await w.evaluate(`(()=>{
+  const file=document.querySelector('#revision-file'),transfer=new DataTransfer();
+  transfer.items.add(new File([Uint8Array.from(atob('${coloredPng(255,0,0).toString('base64')}'),x=>x.charCodeAt(0))],'修订.png',{type:'image/png'}));
+  file.files=transfer.files;file.dispatchEvent(new Event('change'));
+ })()`);
+ await w.wait('!document.querySelector("#revision-apply").disabled');
+ assert.equal(await w.evaluate('document.querySelector("#revision-scope")?.value'),'current');
+ const choose=scope=>w.evaluate(`(()=>{
+  const select=document.querySelector('#revision-scope');
+  select.value='${scope}';select.dispatchEvent(new Event('change'));
+  return document.querySelector('#revision-count').textContent;
+ })()`);
+ assert.match(await choose('page'),/1 页.*2 处/);
+ assert.match(await choose('all'),/2 页.*3 处/);
+ assert.match(await choose('custom'),/1 页.*1 处/);
+ await w.click('#revision-references input[data-page="'+second.id+'"]');
+ assert.match(await w.evaluate('document.querySelector("#revision-count").textContent'),/2 页.*2 处/);
+ await w.click('#revision-apply');
+ await w.wait('!document.getElementById("revision-dialog")');
+ const {pages,versions}=await reopen();
+ const next=versions.at(-1);
+ assert.deepEqual(pages.flatMap(p=>p.instances.filter(l=>l.componentId===layer.componentId).map(l=>l.versionId)),
+  [next.id,layer.versionId,next.id]);
+});
+
+test('节点跨页手修入口可同步同款分支，留在原选择并整次撤销和重做',browserTestOptions,async t=>{
+ const {openWindow,request,route,source}=await nodeExportFixture(t);
+ const path=node=>route+'/nodes/'+node.id+'/versions/'+node.versionId;
+ const {layout}=await request(path(source)+'/layers');
+ const layers=[{...layout.layers[0],locked:false}];
+ const {node}=await request(path(source)+'/save',{operationId:randomUUID(),layers});
+ const {node:branch}=await request(path(node)+'/branch',{operationId:randomUUID(),layers});
+ const w=await openWindow();if(!w)return;
+ await w.click('#image-version-open-layered-node');
+ await w.click('#node-layer-revision');
+ await w.evaluate(`(()=>{
+  const file=document.querySelector('#revision-file'),transfer=new DataTransfer();
+  transfer.items.add(new File([Uint8Array.from(atob('${coloredPng(255,0,0).toString('base64')}'),x=>x.charCodeAt(0))],'修订.png',{type:'image/png'}));
+  file.files=transfer.files;file.dispatchEvent(new Event('change'));
+ })()`);
+ await w.wait('!document.querySelector("#revision-apply").disabled');
+ await w.evaluate(`(()=>{const select=document.querySelector('#revision-scope');
+  select.value='all';select.dispatchEvent(new Event('change'));})()`);
+ assert.match(await w.evaluate('document.querySelector("#revision-count").textContent'),/1 页.*2 处/);
+ await w.click('#revision-apply');
+ await w.wait('!document.querySelector("#revision-dialog")');
+ const versions=async()=>Promise.all((await request(route)).nodes.filter(n=>[node.id,branch.id].includes(n.id)).map(async n=>
+  (await request(path(n)+'/layers')).layout.layers[0].versionId));
+ const updated=await versions();
+ assert.notEqual(updated[0],layers[0].versionId);
+ assert.equal(updated[0],updated[1]);
+ assert.match(await w.evaluate('document.querySelector("#node-layer-status").textContent'),/复验.*采用/);
+ await w.click('#node-layer-undo');
+ await w.wait('!document.querySelector("#node-layer-redo").disabled');
+ assert.deepEqual(await versions(),[layers[0].versionId,layers[0].versionId]);
+ await w.click('#node-layer-redo');
+ await w.wait('!document.querySelector("#node-layer-undo").disabled');
+ assert.deepEqual(await versions(),updated);
+ await w.click('#node-layer-return');
+});

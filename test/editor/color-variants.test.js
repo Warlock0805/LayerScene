@@ -9,7 +9,7 @@ import {ProjectService} from '../../src/editor/project-service.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
-import {pngSize,samplePng} from '../../src/editor/png.js';
+import {pngSize,samplePng,encodeRgbaPng} from '../../src/editor/png.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const width=24,height=16;
@@ -253,6 +253,7 @@ test('分区依据须为可辨识的原色，重复派生时已损坏的配方�
  assert.match(retry.results[0].reason,/配方/);
  assert.equal(retry.results[1].status,'ready');
 });
+
 test('导回时独立设为标准，当前工程的后续配色和离线副本使用相同受保护版本',async t=>{
  const {service,id,base,componentId,derive,pageId,root}=await setup(t);
  const page=service.current(id).pages[0],layer=page.instances[0];
@@ -294,4 +295,183 @@ test('仅配色修订只供该色复用，连续导回仍绑定原用途，其�
  assert.equal(results[0].reused,true);
  assert.equal(project.versions.find(v=>v.id===results[1].versionId).parentVersionId,base.id);
  assert.deepEqual(results.slice(2).map(r=>r.status),['review','review','review']);
+});
+
+const brushItem=(base,editVersionId)=>({
+ componentId:base.componentId,difference:'color',baseVersionId:base.id,editVersionId,
+ regions:[{sourceColor:'#2C6DD6',target:'#D44952'},{sourceColor:'#37D4B0',target:'#9753C6'}],
+ strokes:[
+  {mode:'protect',radius:1,softness:0,region:0,points:[[5,6]]},
+  {mode:'paint',radius:1,softness:0,region:1,points:[[5,6]]},
+  {mode:'erase',radius:2,softness:1,region:0,points:[[8,8]]}
+ ]
+});
+test('多色区只读预览和保存均按母版重算，保护优先、软边与差异像素一致',async t=>{
+ const {derive,post,pageId,base,service,id,asset,calls}=await setup(t);
+ const first=await derive([{target:targets[1]}]),item=brushItem(base,first.results[0].versionId);
+ const preview=await post('color-variants',{action:'preview',pageId,item,expectedRevision:first.project.revision});
+ assert.equal(preview.status,'ready',preview.reason);
+ assert.equal(service.current(id).revision,first.project.revision);
+ const read=(bytes,x,y)=>[...samplePng(bytes,width,height).subarray((y*width+x)*4,(y*width+x+1)*4)];
+ const image=Buffer.from(preview.png,'base64'),mask=Buffer.from(preview.mask,'base64'),diff=Buffer.from(preview.diff,'base64');
+ assert.deepEqual(read(image,5,6),pixel(5,6));
+ assert.deepEqual(read(mask,5,6),[0,255,0,255]);
+ assert.deepEqual(read(diff,5,6),[0,0,0,0]);
+ assert.equal(read(diff,7,6)[3],255);
+ assert.deepEqual(read(image,7,6),[212,73,82,255]);
+ assert.deepEqual(read(image,12,6),[151,83,198,255]);
+ assert.deepEqual(read(image,8,8),pixel(8,8));
+ assert.deepEqual(read(image,9,8),[128,91,148,255]);
+ assert.deepEqual(read(mask,9,8),[127,0,1,255]);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++)assert.equal(read(image,x,y)[3],pixel(x,y)[3]);
+ const {results}=await derive([item]),saved=await service.open(id);
+ assert.deepEqual(await asset(results[0].versionId),image);
+ const {recipe}=saved.versions.find(v=>v.id===results[0].versionId);
+ assert.equal(recipe.baseVersionId,base.id);assert.deepEqual(recipe.strokes,item.strokes);
+ assert.deepEqual(await readFile(join(service.directory(id),recipe.maskFile)),mask);
+ const second=await derive([{...item,editVersionId:results[0].versionId}]);
+ assert.equal(second.results[0].versionId,results[0].versionId);
+ assert.deepEqual(calls,[]);
+});
+
+test('配方异常指出色区，显式重建缺失或失配蒙版后重试，保留旧图和同组结果',async t=>{
+ const {derive,post,pageId,base,service,id,asset,calls}=await setup(t);
+ const first=await derive([{target:targets[1]},{target:targets[2]}]);
+ const item=brushItem(base,first.results[0].versionId);
+ const saved=await derive([item]),version=saved.project.versions.at(-1);
+ const old=await asset(version.id),path=join(service.directory(id),version.recipe.maskFile);
+ const retry={...item,editVersionId:version.id};
+ const preview=()=>post('color-variants',{action:'preview',pageId,item:retry,expectedRevision:saved.project.revision});
+ await rm(path);
+ assert.match((await preview()).reason,/色区 1、2.*蒙版.*缺失/);
+ assert.equal((await derive([retry])).results[0].status,'review');
+ const narrow=encodeRgbaPng(12,height,Buffer.alloc(12*height*4));
+ await writeFile(path,narrow);
+ assert.match((await preview()).reason,/色区 1、2.*尺寸/);
+ retry.rebuildMask=true;
+ retry.regions[1].target='#FFFFFF';
+ assert.match((await preview()).reason,/色区 2.*色域/);
+ retry.regions[1].target=targets[2];
+ assert.equal((await preview()).status,'ready');
+ const result=await derive([retry,{target:targets[2]}]);
+ assert.equal(result.results[0].status,'ready',result.results[0].reason);
+ assert.notEqual(result.results[0].versionId,version.id);
+ assert.equal(result.results[1].versionId,first.results[1].versionId);
+ assert.deepEqual(await asset(version.id),old);
+ assert.deepEqual(await readFile(path),narrow);
+ assert.deepEqual(await asset(result.results[0].versionId),old);
+ assert.deepEqual(calls,[]);
+});
+
+test('变体历史独立换来源、拆组、恢复，重开与备份保留已绑定版本并可再算',async t=>{
+ const alternate=randomUUID();
+ const {root,id,base,derive,post,pageId,componentId,service,asset}=await setup(t,async({project,base,id,service})=>{
+  const originalFile='assets/'+alternate+'.png',bytes=fixturePng((x,y)=>x===4&&y===5?[20,40,180,255]:pixel(x,y));
+  await writeFile(join(service.directory(id),originalFile),bytes);
+  project.versions.push({...base,id:alternate,originalFile,sha256:sha(bytes),canvasDelivery:{...base.canvasDelivery,sha256:sha(bytes)}});
+ });
+ const {results}=await derive([{target:targets[1],baseVersionId:base.id},{target:targets[2]}]);
+ const versionId=results[0].versionId,old=await asset(versionId);
+ await post('place-imported-version',{pageId,componentId,versionId,operationId:randomUUID()});
+ const item={...brushItem(base,versionId),baseVersionId:alternate};
+ const next=await derive([item]),current=next.results[0].versionId;
+ assert.deepEqual(next.project.colorVariantTracks?.[versionId],{versionIds:[versionId,current],currentVersionId:current,detached:false});
+ assert.equal(next.project.versions.at(-1).parentVersionId,alternate);
+ const change=action=>post('color-variants',{pageId,action,componentId,trackId:versionId,versionId:action==='restore'?versionId:current,expectedRevision:service.current(id).revision});
+ await change('detach');
+ assert.equal((await service.open(id)).colorVariantTracks[versionId].detached,true);
+ await change('restore');
+ const reopened=await service.open(id);
+ assert.deepEqual(reopened.colorVariantTracks,{[versionId]:{versionIds:[versionId,current],currentVersionId:versionId,detached:true}});
+ assert.equal(reopened.pages[0].instances.at(-1).versionId,versionId);
+ assert.deepEqual(await asset(versionId),old);
+ assert.ok(reopened.requiredFeatures.includes('recolor-v2'));
+ const archive=await post('backup',{}),copy=new ProjectService(join(root,'copy'));
+ const {project}=await copy.importProject({archive});
+ assert.deepEqual(project.colorVariantTracks,reopened.colorVariantTracks);
+ const recipe=project.versions.at(-1).recipe;
+ const {recolorPng}=await import('../../src/editor/recolor.js');
+ const replay=recolorPng(await copy.asset(project.id,recipe.baseVersionId),recipe);
+ assert.deepEqual(replay.png,await copy.asset(project.id,current));
+ assert.deepEqual(replay.mask,await readFile(join(copy.directory(project.id),recipe.maskFile)));
+});
+
+test('组件库画笔按原图取色并实时预览，跨缩放修正、取消、重建、拆组及恢复历史',browserTestOptions,async t=>{
+ const {root,id,pageId,origin,componentId,service,derive,calls,asset}=await setup(t);
+ const first=await derive([{target:targets[1]}]),version=first.project.versions.at(-1);
+ const browser=await openIsolatedEdge(t,root);if(!browser)return;
+ try{
+  const {evaluate,wait,call}=browser,node=id=>'document.getElementById('+JSON.stringify(id)+')';
+  const click=async id=>{
+   await wait(node(id)+'?.getClientRects().length && !'+node(id)+'.disabled');
+   await evaluate(node(id)+'.scrollIntoView({block:"center"})');
+   await evaluate(node(id)+'.click()');
+  };
+  const change=async (key,value)=>evaluate('(()=>{const el='+node('color-'+key)+';el.value='+JSON.stringify(value)+';el.dispatchEvent(new Event("input",{bubbles:true}));})()');
+  const ready=()=>wait(node('color-save')+'?.disabled===false');
+  const position=(x,y)=>evaluate('(()=>{const c='+node('color-original')+';c.scrollIntoView({block:"center",inline:"center"});const b=c.getBoundingClientRect();return {x:b.left+b.width*'+(x+.5)+'/24,y:b.top+b.height*'+(y+.5)+'/16};})()');
+  const point=async (x,y)=>{
+   const pos=await position(x,y);
+   for(const type of ['mousePressed','mouseReleased'])await call('Input.dispatchMouseEvent',{type,...pos,button:'left',clickCount:1});
+  };
+  const read=(key,x,y)=>evaluate('[...'+node('color-'+key)+'.getContext("2d").getImageData('+x+','+y+',1,1).data]');
+  await call('Emulation.setDeviceMetricsOverride',{width:1366,height:820,deviceScaleFactor:1,mobile:false});
+  await call('Page.navigate',{url:origin+'?projectId='+id+'&pageId='+pageId});
+  await wait('!document.getElementById("image-version-canvas").hidden && !document.getElementById("assets-button").disabled');
+  await click('project-more-toggle');await click('assets-button');await click('color-variants-'+componentId+'-toggle');
+  const edit='color-edit-'+version.id;
+  assert.equal(await evaluate('!!'+node(edit)),true,'需要修正入口');
+  await click(edit);await ready();
+  await change('target','#FFFFFF');await wait(node('color-feedback')+'.textContent.includes("色域")');
+  await change('target','#D44952');await ready();
+  assert.deepEqual(await read('result',6,6),[212,73,82,255]);
+  await change('tool','protect');await change('radius','1');
+  const start=await position(4,6),end=await position(10,6);
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',...start,button:'left',clickCount:1});
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',...end,button:'left',buttons:1});
+  await wait(node('color-result')+'.getContext("2d").getImageData(7,6,1,1).data[0]===44');
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',...end,button:'left',clickCount:1});
+  await ready();await click('color-undo');await ready();
+  assert.deepEqual(await read('result',7,6),[212,73,82,255]);
+  await click('color-cancel');
+  assert.equal(service.current(id).revision,first.project.revision);
+  await rm(join(service.directory(id),version.recipe.maskFile));
+  await click(edit);await wait(node('color-feedback')+'.textContent.includes("缺失")');
+  await click('color-rebuild');await ready();
+  await change('tool','protect');await change('radius','1');await change('zoom','4');
+  await point(5,6);await ready();
+  assert.deepEqual(await read('result',5,6),pixel(5,6));
+  assert.equal((await read('diff',5,6))[3],0);
+  await change('zoom','8');await change('tool','paint');await point(5,6);await ready();
+  assert.deepEqual(await read('result',5,6),pixel(5,6));
+  await click('color-add');await point(12,6);
+  assert.equal(await evaluate(node('color-source')+'.value'),'#37D4B0');
+  await change('target','#9753C6');await ready();
+  assert.deepEqual(await read('result',12,6),[151,83,198,255]);
+  await change('region','0');await change('tool','erase');await change('radius','2');
+  await point(8,8);await ready();
+  assert.deepEqual(await read('result',9,8),pixel(9,8));
+  await change('softness','100');await ready();
+  assert.deepEqual(await read('result',9,8),[49,137,158,255]);
+  await click('color-save');await wait('!'+node('color-save'));
+  const current=service.current(id).versions.at(-1);
+  assert.deepEqual(current.recipe.strokes.map(s=>s.points[0]),[[5,6],[5,6],[8,8]]);
+  const offset=(6*width+5)*4;
+  assert.deepEqual([...samplePng(await asset(current.id),width,height).subarray(offset,offset+4)],pixel(5,6));
+  await click('color-detach-'+version.id);await wait(node('color-attach-'+version.id)+'?.getClientRects().length');
+  await click('color-restore-'+version.id);await wait(node('color-restore-'+current.id)+'?.getClientRects().length');
+  assert.equal((await service.open(id)).colorVariantTracks[version.id].currentVersionId,version.id);
+  assert.deepEqual(calls,[]);
+ }finally{await browser.close();}
+});
+
+test('目标中间色可达但亮部超出 sRGB 时指出具体压缩色区，可改目标色重试',async t=>{
+ const {post,base,pageId,service,id}=await setup(t);
+ const item=brushItem(base);item.regions[0].target='#FF0000';
+ const preview=()=>post('color-variants',{action:'preview',pageId,item,expectedRevision:service.current(id).revision});
+ const first=await preview();
+ assert.equal(first.status,'ready');
+ assert.match(first.warnings?.[0],/色区 1.*色域.*压缩/);
+ item.regions[0].target='#777777';
+ assert.deepEqual((await preview()).warnings,[]);
 });

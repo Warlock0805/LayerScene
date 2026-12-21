@@ -1137,3 +1137,45 @@ test('节点手修导回可另存分支，保留上版 PNG 和人工来源，重
  assert.equal(saved.assets[0].versionId,original.versionId);
  assert.equal(saved.revisionHistory[0].protected,true);
 });
+
+test('节点同步只变更勾选保存版，历史采用与原 PNG 保留，断写重传及整次撤销重做可重开',async t=>{
+ const {ok,call,path,base,route,service,pageId}=await layeredFixture(t);
+ const {layout,assets:[original]}=await ok(path()+'/layers');
+ const layer={...layout.layers[0],locked:false};
+ const {node:a}=await ok(path()+'/save',{operationId:randomUUID(),layers:[layer]});
+ const {node:b}=await ok(path(a)+'/branch',{operationId:randomUUID(),layers:[{...layer,x:8,rotation:15}]});
+ await ok(path(b)+'/preview',{png:solidPng(80,40).toString('base64')});
+ await ok(path(b)+'/adopt',{});
+ const prior=await ok(route),before=await ok(path(b)+'/layers');
+ const input={operationId:randomUUID(),instanceId:layer.id,parentVersionId:original.versionId,
+  parentSha256:original.sha256,fileName:'修订.png',png:solidPng(80,40,42).toString('base64')};
+ const {sync}=await ok(path(a)+'/inspect-revision',input);
+ assert.equal(sync.count,2);
+ assert.ok(sync.rows.some(row=>row.reason==='历史定稿'&&row.nodeId===b.id));
+ const selected=sync.rows.filter(row=>!row.reason);
+ const submit={...input,sync:{token:sync.token,keys:selected.map(row=>row.key)}};
+ const io=service.projectFileIO;
+ service.projectFileIO={async writeFile(){throw new Error('中断');}};
+ assert.ok((await call(path(a)+'/sync-revision',submit)).status>=400);
+ service.projectFileIO=io;
+ await ok(base+'/open',{});
+ assert.deepEqual((await ok(route)).nodes,prior.nodes);
+ const saved=await ok(path(a)+'/sync-revision',submit);
+ assert.equal((await ok(path(a)+'/sync-revision',submit)).revision,saved.revision);
+ const next=await ok(route);
+ assert.equal(next.adoptedLayered.versionId,b.versionId);
+ assert.deepEqual(await ok(path(b)+'/layers'),before);
+ assert.deepEqual(await ok(original.url),solidPng(80,40));
+ for(const row of selected){
+  const node=next.nodes.find(item=>item.id===row.nodeId);
+  const current=await ok(path(node)+'/layers');
+  assert.equal(current.layout.layers[0].versionId,row.to);
+  assert.equal(current.layout.layers[0].rotation,node.id===a.id?0:15);
+  assert.equal(current.revisionHistory[0].versionId,original.versionId);
+ }
+ await ok(base+'/undo',{});
+ await ok(base+'/open',{});
+ assert.deepEqual((await ok(route)).nodes,prior.nodes);
+ await ok(base+'/redo',{});
+ assert.deepEqual((await ok(route)).nodes,next.nodes);
+});

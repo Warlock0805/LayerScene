@@ -87,20 +87,61 @@ export function initAssetsManagement({root,api,getProject,getPage,updateProject,
   }));
   section.append(el('summary','颜色变体',key+'-toggle'),field('目标色（#RRGGBB，多个用空格隔开）',targets),
    field('参与改色的原色（可选）',source),create,status);
-  const groups=new Map();
-  for(const v of versions){
-   if(v.origin!=='recolor')continue;
-   if(!groups.has(v.parentVersionId))groups.set(v.parentVersionId,[]);
-   groups.get(v.parentVersionId).push(v);
+  const project=getProject(),tracks=Object.entries(project.colorVariantTracks??{}),groups=new Map();
+  const ids=new Set(tracks.flatMap(([,track])=>track.versionIds));
+  const version=id=>versions.find(v=>v.id===id);
+  const number=id=>project.versions.filter(v=>v.componentId===componentId).findIndex(v=>v.id===id)+1;
+  function open(v,trackId){
+   return guard(async own=>{
+    const {openColorEditor}=await import('./color-editor.js');
+    if(!current(own))return;
+    openColorEditor({version:v,trackId,versions,componentId,base:own.base,api,el,field,input,button,options,
+     pageId:own.pageId,expectedRevision:project.revision,canEdit,
+     onSave(saved){
+      if(!current(own))return;
+      updateProject(saved,false);render();
+      $('#'+key+'-status').textContent='已保存配色，原有实例保持原版本。新增生图 0 次。';
+     }});
+   });
   }
-  for(const [parent,variants] of groups){
+  section.append(button(key+'-manual','手动选源与修正',()=>open()));
+  for(const v of versions){
+   if(v.origin==='recolor'&&!ids.has(v.id))tracks.push([v.id,{versionIds:[v.id],currentVersionId:v.id}]);
+  }
+  for(const [trackId,track] of tracks){
+   const v=version(track.currentVersionId)??track.versionIds.map(version).find(Boolean);
+   if(!v)continue;
+   const parent=track.detached?trackId:v.parentVersionId;
+   if(!groups.has(parent))groups.set(parent,[]);
+   groups.get(parent).push({v,track,trackId});
+  }
+  function thumbnail(v,caption){
+   if(!v)return el('span','母版待恢复');
+   const link=el('a'),image=el('img');
+   link.href=base()+'/assets/'+v.id;link.target='_blank';link.rel='noopener';
+   image.src=link.href;image.alt=caption;link.append(image,el('span',caption));return link;
+  }
+  for(const [parent,entries] of groups){
    const gallery=el('div');gallery.className='color-variant-previews';
-   for(const v of [versions.find(v=>v.id===parent),...variants]){
-    if(!v){gallery.append(el('span','母版待恢复'));continue;}
-    const caption=v.id===parent?'母版':v.recipe.regions.map(r=>r.target).join(' / ');
-    const link=el('a'),image=el('img');
-    link.href=base()+'/assets/'+v.id;link.target='_blank';link.rel='noopener';
-    image.src=link.href;image.alt=caption;link.append(image,el('span',caption));gallery.append(link);
+   if(entries[0].track.detached)gallery.append(el('span','已拆组 · 独立配色'));
+   else gallery.append(thumbnail(version(parent),'母版 · 版本 '+number(parent)));
+   for(const {v,track,trackId} of entries){
+    const change=(action,versionId)=>guard(async own=>{
+     try{
+      const result=await api(own.base+'/color-variants',{action,componentId,trackId,versionId,pageId:own.pageId,expectedRevision:project.revision});
+      if(!current(own))return;
+      updateProject(result.project,false);render();
+      $('#'+key+'-status').textContent=(action==='restore'?'已恢复配色版本 '+number(versionId):action==='detach'?'已拆组独立处理':'已并回母版组')+'，已绑定实例保持不变。';
+     }catch(error){status.textContent=error.message;}
+    });
+    const card=el('div'),action=track.detached?'attach':'detach';
+    card.append(thumbnail(v,'版本 '+number(v.id)+' · '+v.recipe.regions.map(r=>r.target).join(' / ')),
+     button('color-edit-'+trackId,'修正配色',()=>open(v,trackId)),
+     button('color-'+action+'-'+trackId,track.detached?'并回母版组':'拆组',()=>change(action,v.id)));
+    for(const id of track.versionIds){
+     if(id!==v.id&&version(id))card.append(button('color-restore-'+id,'恢复版本 '+number(id),()=>change('restore',id)));
+    }
+    gallery.append(card);
    }
    section.append(gallery);
   }

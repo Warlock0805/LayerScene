@@ -1,4 +1,5 @@
-import {inspectRevision,revisionMetadata} from './manual-revision.js';
+import {planRevision,replayRevision,saveRevision,bindRevision} from './revision-sync.js';
+import {inspectRevision,revisionMetadata,manualVersion} from './manual-revision.js';
 import {layoutAdoption} from './page-state.js';
 import {controlIssue} from './instance-presentation.js';
 import {createHash,createHmac,randomBytes} from 'node:crypto';
@@ -907,9 +908,83 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   }
   return latest;
  }
- return {async inspectRevision(ref,input){
-  const {snapshot}=await load(ref);
-  return (await revisionFor(ref,snapshot,input)).result.preview;
+ async function revisionBoards(project,input){
+  const boards=[];
+  for(const page of project.pages){
+   const canvas=graph(project,page);
+   async function collect(node,historical=false){
+    const ref=refFor(project,page,node);
+    requireRef(ref);
+    const record=historical?await readSnapshot(ref):await snapshotFor(project,page,ref,node);
+    if(!record)return;
+    const {snapshot}=record;
+    const assets=new Map(snapshot.assets.map(item=>[item.versionId,item]));
+    async function stage(rows,version,result,frame){
+     for(const id of new Set(rows.map(row=>row.from)))await asset(project.id,assets.get(id).sha256);
+     const byId=new Map(rows.map(row=>[row.instanceId,row]));
+     const instances=snapshot.layout.layers.map(layer=>byId.has(layer.id)?bindRevision(layer,byId.get(layer.id),frame):layer);
+     const used=new Set(instances.map(item=>item.versionId));
+     const versionId=stableId(node.id,input.operationId,'同步保存版'),nextRef={...ref,versionId};
+     const saved=await storeAsset(project.id,result.bytes,version.id,version.componentId);
+     const prior=(await readSnapshot(nextRef))?.snapshot.assets.find(item=>item.versionId===version.id);
+     const {origin,protected:keep,reviewStatus,artRevision,preferredVersion}=version;
+     const revision={...saved,origin,protected:keep,reviewStatus,parentVersionId:version.parentVersionId,
+      artRevision:{...artRevision,importedAt:prior?.artRevision?.importedAt??artRevision.importedAt},preferredVersion};
+     const all=[...snapshot.assets,...(snapshot.revisionHistory??[]),revision];
+     const {width,height,groups}=snapshot.layout;
+     const layout=describePageLayout(project,{id:page.id,name:page.name,width,height,groups:groups??[],instances},project.revision+1);
+     if(!record.path)await publishSnapshot(ref,snapshot);
+     await publishSnapshot(nextRef,{...snapshot,layout,assets:all.filter(item=>used.has(item.versionId)),
+      revisionHistory:all.filter(item=>!used.has(item.versionId))});
+     const {legacyLayoutKey,...metadata}=node;
+     const after={...metadata,versionId,layeredSnapshot:true,status:'分层稿',preview:{width,height},
+      componentLayoutHistory:[...(node.componentLayoutHistory??[]),ref.versionId]};
+     const before=storedGraph(page).nodes?.find(item=>item.id===node.id)??null;
+     return {pageId:page.id,nodeId:node.id,instanceIds:rows.map(row=>row.instanceId),before,after};
+    }
+    boards.push({page,node,layout:snapshot.layout,layers:snapshot.layout.layers,assets,stage,historical,
+     snapshotDigest:digest(JSON.stringify(snapshot))});
+   }
+   for(const node of canvas.nodes){
+    if(node.kind!=='layered')continue;
+    if(node.legacyLayoutKey&&input.nodeId!==node.id)continue;
+    try{await collect(node);}
+    catch(cause){
+     if(node.id===input.nodeId||!cause.status&&cause.code!=='ENOENT')throw cause;
+     boards.push({page,node,unavailable:true});
+    }
+   }
+   for(const entry of storedGraph(page).adoptions??[]){
+    if(entry.kind==='layered')await collect({id:entry.nodeId,versionId:entry.versionId,name:entry.name},true);
+   }
+  }
+  return boards;
+ }
+
+ async function syncRevision(ref,input){
+  requireRef(ref);
+  return service.protectHistoryDuring(ref.projectId,async()=>{
+   const {projectId:id}=ref;
+   await service.open(id,{onlyIfClosed:true});
+   const project=service.current(id),revision=project.revision;
+   const command={...input,...ref};
+   if(replayRevision(service,project,command))return structuredClone(project);
+   if(!validId(input.operationId))throw error('请重新核对修订选项。',400);
+   const {snapshot}=await load(ref);
+   const {layer,parent,result}=await revisionFor(ref,snapshot,input);
+   if(result.preview.same||!Object.hasOwn(result.preview.frames,input.mode??'keep'))throw error('请核对修订内容。');
+   const plan=await planRevision(service,project,command,result,parent);
+   const version=manualVersion(id,layer,parent,result,command,project);
+   return saveRevision(service,project,command,plan,version,result,revision);
+  });
+ }
+
+ return {syncRevision,revisionBoards,async inspectRevision(ref,input){
+  const {project,snapshot}=await load(ref);
+  const {parent,result}=await revisionFor(ref,snapshot,input);
+  if(!result.preview.same&&validId(input.operationId))
+   result.preview.sync=(await planRevision(service,project,{...input,...ref},result,parent)).preview;
+  return result.preview;
  },decorateCanvas,savedVersions,adopt,asset,image,uploadImage,save,restorationEdits,latestEdit,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
   const {project,page,node}=await versionContext(ref);
   const saved=await readSnapshot(ref);

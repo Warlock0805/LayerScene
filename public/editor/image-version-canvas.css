@@ -847,3 +847,10 @@
   background: repeating-conic-gradient(#46506b 0 25%, #333c50 0 50%) 0 0 / 16px 16px;
   margin-top: 6px;
 }
+
+#revision-scope-panel { margin: 12px 0; border: 1px solid #414c6c; border-radius: 8px; min-width: 0; }
+#revision-references { max-height: 25vh; overflow: auto; }
+#revision-references section + section { margin-top: 10px; }
+#revision-references label { display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; padding: 4px; }
+#revision-references small { grid-column: 2; color: #bbc6df; }
+#revision-references input { width: auto; margin: 3px 0; }

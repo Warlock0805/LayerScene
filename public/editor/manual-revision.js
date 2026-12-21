@@ -50,6 +50,70 @@ export async function rememberLayerOriginal(target,layer,parent,png){
  catch{/* 无会话存储时，导回仍核对所选图层的当前版本。 */}
 }
 
+export function revisionNotice(project,operationId){
+ const saved=project.revisionSync?.find(entry=>entry.operationId===operationId);
+ const names=saved?.pageIds.map(id=>project.pages.find(page=>page.id===id)?.name).filter(Boolean);
+ return names?.length?'已同步。请重新复验并采用修订版（'+names.join('、')+'）。':'当前实例的修订版已保存，待审核。';
+}
+
+function scopePanel(make){
+ const panel=make('fieldset','scope-panel'),scope=make('select','scope'),count=make('p','count');
+ scope.setAttribute('aria-label','同步范围');
+ for(const [value,label] of [['current','当前实例'],['page','本页同款'],['custom','勾选界面和实例'],['all','全工程符合条件的引用']]){
+  const option=make('option',null,label);option.value=value;scope.append(option);
+ }
+ const references=make('div','references');
+ panel.append(make('legend',null,'同步范围'),scope,count,references);
+ panel.hidden=true;
+ let rows=[],token;
+ function selected(){return rows.filter(item=>item.box.checked).map(item=>item.row);}
+ function update(){
+  const items=selected(),pages=new Set(items.map(row=>row.pageId));
+  count.textContent='已选 '+pages.size+' 页 · '+items.length+' 处 · 跳过 '+rows.filter(item=>item.row.reason).length+' 处。其他实例保留各自显示框。';
+  for(const group of references.querySelectorAll('input[data-page]')){
+   const choices=rows.filter(({row})=>row.pageId===group.dataset.page&&!row.reason&&!row.current);
+   group.disabled=scope.value!=='custom'||!choices.length;
+   group.checked=choices.length>0&&choices.every(item=>item.box.checked);
+   group.indeterminate=!group.checked&&choices.some(item=>item.box.checked);
+  }
+ }
+ scope.onchange=()=>{
+  const currentPage=rows.find(item=>item.row.current)?.row.pageId;
+  for(const {row,box} of rows){
+   box.disabled=scope.value!=='custom'||!!row.reason||row.current;
+   box.checked=!row.reason&&(row.current||scope.value==='all'||scope.value==='page'&&row.pageId===currentPage);
+  }
+  update();
+ };
+ function show(plan){
+  panel.hidden=!plan||!plan.rows.some(row=>row.current);
+  if(panel.hidden)return;
+  token=plan.token;scope.value='current';references.replaceChildren();rows=[];
+  const pages=new Map();
+  for(const row of plan.rows){
+   let section=pages.get(row.pageId);
+   if(!section){
+    section=make('section');pages.set(row.pageId,section);
+    const group=make('input'),title=make('label');
+    group.type='checkbox';group.dataset.page=row.pageId;
+    group.onchange=()=>{
+     for(const item of rows)if(item.row.pageId===row.pageId&&!item.box.disabled)item.box.checked=group.checked;
+     update();
+    };
+    title.append(group,make('strong',null,row.pageName));section.append(title);references.append(section);
+   }
+   const box=make('input'),label=make('label');
+   box.type='checkbox';box.onchange=update;
+   label.append(box,make('span',null,row.boardName+' · '+row.name+(row.current?'（当前实例）':'')+(row.reason?' · 跳过（'+row.reason+'）':'')),
+    make('small',null,(row.boardVersionId?'图版 '+row.boardVersionId+' · ':'')+(row.instanceId?'实例 '+row.instanceId:'')));
+   if(row.from)label.append(make('small',null,'原版 '+row.from+(row.reason?'':' → '+row.to)));
+   section.append(label);rows.push({row,box});
+  }
+  scope.onchange();
+ }
+ return {panel,show,value:()=>panel.hidden||scope.value==='current'?{}:{sync:{token,keys:selected().map(row=>row.key)}}};
+}
+
 export function openRevisionDialog({target,layer,parent,load,inspect,apply,onClose}){
  const make=(tag,id,text)=>{
   const element=document.createElement(tag);
@@ -66,7 +130,7 @@ export function openRevisionDialog({target,layer,parent,load,inspect,apply,onClo
    ' · 与最近导出的原件一致':' · 图层版本已变化，最近导出版本为 '+prior.versionId+'，请先核对来源。';
  }catch{/* 此会话未记录取图来源。 */}
  const version=make('p',null,'来源版本 '+layer.versionId+' · SHA-256 '+parent.sha256);
- const file=make('input','file'),status=make('p','status','选择外部修改的 PNG 副本。新版本仅用于当前实例，保留原件和其他引用。');
+ const file=make('input','file'),status=make('p','status','选择外部修改的 PNG 副本。默认只修改当前实例，保留原件。');
  status.setAttribute('role','status');
  file.type='file';file.accept='image/png,.png';file.setAttribute('aria-label','选择修订版 PNG');
  const comparison=make('div','comparison'),canvases=[],captions=[];
@@ -83,7 +147,8 @@ export function openRevisionDialog({target,layer,parent,load,inspect,apply,onClo
  preferred.type='checkbox';
  const color=parent.artRevision?.color??parent.recipe?.regions.map(r=>r.target).join(',');
  standard.append(preferred,'设为后续制作标准（本工程同风格、同款用途'+(color?'，仅 '+color:'')+'）');
- dialog.append(title,info,version,file,comparison,standard,mode,status,cancel,confirm);
+ const scope=scopePanel(make);
+ dialog.append(title,info,version,file,comparison,standard,mode,scope.panel,status,cancel,confirm);
  document.body.append(dialog);
  let selection;
  function close(){
@@ -104,14 +169,16 @@ export function openRevisionDialog({target,layer,parent,load,inspect,apply,onClo
   const selected=file.files?.[0];
   if(!selected)return;
   file.value='';file.disabled=confirm.disabled=comparison.hidden=mode.hidden=true;
-  selection=null;status.textContent='正在校验原件与修订版…';
+  scope.show(null);selection=null;status.textContent='正在校验原件与修订版…';
   try{
    const png=await readEditorPng(selected);
    const input={instanceId:layer.id,parentVersionId:layer.versionId,parentSha256:parent.sha256,fileName:selected.name,png};
-   const preview=await inspect(input);
+   const operationId=crypto.randomUUID();
+   const preview=await inspect({...input,operationId});
    const images=await Promise.all([load().then(decode),decode(png)]);
    if(!dialog.open)return;
-   selection={input,preview,images,operationId:crypto.randomUUID()};
+   selection={input,preview,images,operationId};
+   scope.show(preview.sync);
    [preview.before,preview.after].forEach((frame,i)=>captions[i].textContent=size(frame)+' px · '+margins(frame));
    mode.replaceChildren();
    for(const [key,label] of [['keep','保留显示框'],['fit','等比适配'],['native','采用新尺寸']]){
@@ -124,13 +191,13 @@ export function openRevisionDialog({target,layer,parent,load,inspect,apply,onClo
  };
  confirm.onclick=async()=>{
   if(!selection||confirm.disabled)return;
-  confirm.disabled=file.disabled=cancel.disabled=mode.disabled=true;
+  confirm.disabled=file.disabled=cancel.disabled=mode.disabled=scope.panel.disabled=true;
   try{
-   await apply({...selection.input,mode:mode.value,operationId:selection.operationId,preferred:preferred.checked},selection.preview);
+   await apply({...selection.input,...scope.value(),preferred:preferred.checked,mode:mode.value,operationId:selection.operationId},selection.preview);
    close();
   }catch(error){
    status.textContent='修订未应用。'+error.message;
-   confirm.disabled=file.disabled=cancel.disabled=mode.disabled=false;
+   confirm.disabled=file.disabled=cancel.disabled=mode.disabled=scope.panel.disabled=false;
   }
  };
  dialog.showModal();file.focus();

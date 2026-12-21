@@ -1,0 +1,20 @@
+import {createPrivateKey,createPublicKey,sign} from 'node:crypto';
+import {readFile,writeFile} from 'node:fs/promises';
+import {basename} from 'node:path';
+import {inspectMarket,repository,sha} from '../src/editor/plugin-release.js';
+
+if(process.argv.length!==4)throw Error('请指定市场 ZIP 和新的签名清单文件，通过标准输入提供 Ed25519 私钥');
+const [file,output]=process.argv.slice(2);
+const bytes=await readFile(file),name=basename(file);
+const {metadata}=inspectMarket(name,bytes);
+const chunks=[];
+for await(const chunk of process.stdin)chunks.push(chunk);
+const key=createPrivateKey(Buffer.concat(chunks));
+if(key.asymmetricKeyType!=='ed25519')throw Error('需要 Ed25519 签名密钥');
+const publicKey=createPublicKey(key).export({format:'der',type:'spki'});
+const signingKeyId=sha(publicKey);
+const assets=[{name,size:bytes.length,sha256:sha(bytes)}];
+const payload=JSON.stringify({repository,channel:'stable',signingKeyId,metadata,assets});
+const signature=sign(null,Buffer.from(payload),key).toString('base64');
+await writeFile(output,JSON.stringify({payload,signature,publicKey:publicKey.toString('base64')})+'\n',{flag:'wx'});
+console.log(JSON.stringify({signingKeyId,assets,tag:metadata.tag,commit:metadata.commit}));

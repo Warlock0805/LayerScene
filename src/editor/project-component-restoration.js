@@ -1,3 +1,4 @@
+import {paletteIsCurrent} from './production-palette.js';
 import {assemblyList,productionMembers} from '../../public/editor/creative-scope.js';
 import {componentStyleId,effectiveProjectStyle} from './project-creative.js';
 import {isDeepStrictEqual} from 'node:util';
@@ -16,6 +17,8 @@ import {restoreValues} from './creative-corrections.js';
 import {applyProgress} from './progress-fill.js';
 import {artworkMetrics,fitArtwork,needsArtworkFit} from './restoration-fit.js';
 import {preserveRestorationEdits} from './restoration-edits.js';
+import {protectedBindings,applyProtectedBindings,resolveProtectedRestoration} from './protected-restoration.js';
+import {preferredBytes,preferredVersion} from './preferred-version.js';
 import {appendInstances,componentPlacements,goldTitle,legacySegment,reviewedLocal,sourceTextStyle} from './restoration-details.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {isImageVersionNodeDeleted} from './page-state.js';
@@ -191,7 +194,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
  }
 
  // 跨页只读取已核对的具体修订。预览时不写入来源或目标工程文件。
- async function resolveLink(project,target,row,link,trail){
+ async function resolveLink(project,target,row,link,trail,frozen){
   const {pageId,sourceVersionId,revisionId:componentRevision,sourceId}=link;
   const donor={projectId:project.id,pageId,sourceVersionId,componentRevision};
   const key=[pageId,sourceVersionId,componentRevision,sourceId].join('/');
@@ -222,13 +225,21 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    asset=result.assets.find(a=>a.versionId===layer?.versionId);
    if(!asset)throw error('共用组件在来源保存稿中已删除。');
   }else asset=await material(donor,project,item,new Map());
+  const preferred=frozen?project.versions.find(v=>v.id===frozen.versionId&&v.componentId===asset.componentId&&
+   v.sha256===frozen.assetSha256&&v.preferredVersion?.projectId===project.id&&!project.libraryTrash?.includes(v.id)):
+   preferredVersion(project,target.pageId,{componentId:asset.componentId,purpose:original.englishName,
+    color:observed.palette?.target?.toUpperCase()});
+  if(preferred){
+   asset={versionId:preferred.id,componentId:preferred.componentId,sha256:preferred.sha256,
+    bytes:await preferredBytes(service,project,preferred)};
+  }
   const {versionId,componentId}=asset;
   return {bytes:asset.bytes,source:{pageId,sourceVersionId,sourceSha256:source.sha256,revisionId:componentRevision,
    listSha256:list.listSha256,observationVersion:link.observationVersion,sourceComponentId:sourceId,
    requestId,artifactId,sha256,versionId,componentId,assetSha256:asset.sha256}};
  }
 
- async function proposal(inspected,mode,trail=new Set(),only){
+ async function proposal(inspected,mode,trail=new Set(),only,retained=new Map()){
   const {target,members,originals,prepared:{source,list,listStatus,listFileStatus}}=inspected;
   const project=await service.readCanvasProject(target.projectId),page=service.pageFor(project,target.pageId);
   const choices=structuredClone(page.canvasLayoutVersions??{current:'manual',parked:{}});
@@ -241,7 +252,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     .flatMap(value=>value.artifacts.filter(asset=>asset.kind==='qualified').map(asset=>({...asset,requestId:run.requestId})))).at(-1);
    const inherited=list.inheritance?.items.find(item=>item.key===row.englishName);
    const shared=list.sharedAssets?.findLast(a=>a.componentId===row.id&&a.targetRevision===list.id&&a.observationVersion===(list.observationVersion??0));
-   const carried=local||direct?null:(['reuse','layout'].includes(inherited?.action)?inherited.asset:null)??shared;
+   const carried=local||direct?null:(['reuse','layout'].includes(inherited?.action)?inherited.asset:null)??shared??retained.get(row.englishName);
    if(inherited?.action==='review'){
     missing.push({componentId:row.id,name:row.name,reason:'继承差异待确认。'});continue;
    }
@@ -253,7 +264,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     if(only&&only!==row.id)continue;
     try{
      if(list.observations.find(o=>o.componentId===row.id)?.question)throw error('本页共用位置待核对。');
-     binding=await resolveLink(project,target,row,link,trail);
+     binding=await resolveLink(project,target,row,link,trail,shared?.source);
      if(shared?.source&&(!isDeepStrictEqual(shared.source,binding.source)||shared.targetSha256!==source.sha256||
         shared.targetVersionId!==source.id||shared.targetListSha256!==list.listSha256))
       throw error('共用组件绑定已变化，请核对来源和当前修订。');
@@ -261,7 +272,23 @@ export function createProjectComponentRestoration(service,observations,reuse,com
      missing.push({componentId:row.id,name:row.name,reason:e.message});continue;
     }
    }
-   const asset=binding?.source??local??direct??carried;
+   const variantRun=runs.findLast(run=>run.variants?.some(v=>v.id===row.id));
+   const variant=variantRun?.variants.find(v=>v.id===row.id);
+   let palette;
+   if(!binding&&!local&&!direct&&!carried&&variant){
+    const decision=variantRun.colorReviews?.[variant.baseId];
+    const version=project.versions.find(v=>v.id===variant.versionId);
+    const origin=list.observations.find(o=>o.componentId===row.id)?.palette;
+    if(variantRun.authorityError||variant.status!=='ready'||decision?.verdict==='reject'||
+       !version||version.sha256!==variant.sha256||project.libraryTrash?.includes(version.id)||
+       origin?.target!==variant.target||origin.group!==variant.group||origin.structureChanged||origin.materialChanged||
+       !paletteIsCurrent(list,variantRun.colorPlan)){
+     missing.push({componentId:row.id,name:row.name,reason:variantRun.authorityError??variant.reason??
+      (decision?.verdict==='reject'?'配色组已退回，请重新审核。':'配色依据或派生版本已变化，请核对。')});continue;
+    }
+    palette={...variant,artifactId:version.id,adopted:decision?.verdict==='adopt'};
+   }
+   const asset=binding?.source??local??direct??carried??palette;
    const {referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question}=list.observations.find(observation=>observation.componentId===row.id)??{};
    if(fill&&question){
     missing.push({componentId:row.id,name:row.name,reason:'满条待核对，'+question});continue;
@@ -272,8 +299,8 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     continue;
    }
    const qualified=binding?true:local?reviewedLocal(local,row.id,list.listSha256):
-    !!direct||['qualified','adopted'].includes(carried?.kind);
-   selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question,qualified,sha256:asset.sha256,binding,artifactId:binding?.source.artifactId??local?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index});
+    !!direct||palette?.adopted||['qualified','adopted'].includes(carried?.kind);
+   selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question,qualified,sha256:asset.sha256,binding,palette,artifactId:binding?.source.artifactId??local?.artifactId??direct?.id??palette?.artifactId??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index,imageUrl:direct?.imageUrl??palette?.imageUrl});
   }
   const saved=missing.length||list.inheritance||selected.some(s=>s.binding)?null:savedLayout(inspected,selected);
   if(!saved){
@@ -350,50 +377,63 @@ export function createProjectComponentRestoration(service,observations,reuse,com
  }
 
  async function restorationPlan(inspected,input){
-  const plan=await proposal(inspected,input.layoutMode);
-  if(!plan.restoration.versionId)return plan;
   const {target}=inspected;
+  const project=await service.readCanvasProject(target.projectId),page=service.pageFor(project,target.pageId);
   const parent=input.nodeId===undefined&&input.imageVersionId===undefined?null:nodeScope(input,target);
   // 仅沿当前清单的前置修订查找同一整图的手调稿。独立试验分支和其他图版互不影响。
-  const revisions=new Map(plan.project.canvasComponentLists.filter(list=>list.pageId===target.pageId&&
+  const revisions=new Map(project.canvasComponentLists.filter(list=>list.pageId===target.pageId&&
    list.sourceVersionId===target.sourceVersionId).map(list=>[list.id,list]));
   const seen=new Set();
   let edited;
   for(let id=target.componentRevision;id&&!seen.has(id);id=revisions.get(id)?.baseRevisionId){
    seen.add(id);
-   const candidates=plan.page.imageVersionCanvas?.nodes?.filter(node=>
+   const candidates=page.imageVersionCanvas?.nodes?.filter(node=>
     node.parent?.versionId===target.sourceVersionId&&(!parent||node.parent.nodeId===parent.nodeId)&&
     node.componentRestoration?.revisionId===id&&node.componentRestoration.id!==node.versionId&&
-    !isImageVersionNodeDeleted(plan.page,node.id))??[];
-   edited=candidates.length>1?await layeredImageVersions.latestEdit(plan.project,plan.page,candidates):candidates[0];
+    !isImageVersionNodeDeleted(page,node.id))??[];
+   edited=candidates.length>1?await layeredImageVersions.latestEdit(project,page,candidates):candidates[0];
    if(edited||revisions.get(id)?.inheritance?.layout)break;
   }
+  const edits=edited&&await layeredImageVersions.restorationEdits(project,page,edited);
+  const {guards,retained}=protectedBindings(project,page,target,inspected.prepared.list,edits);
+  const plan=await proposal(inspected,input.layoutMode,new Set(),undefined,retained);
+  if(!plan.restoration.versionId)return plan;
   if(edited){
    plan.edited=edited;
+   plan.edits=edits;
    plan.restoration.versionId=stableId('保留分层调整',plan.restoration.versionId,edited.id,edited.versionId);
    plan.restoration.retainedVersionId=edited.versionId;
    plan.restoration.status=plan.restoration.versions.some(v=>v.id===plan.restoration.versionId)?'generated':'ready';
+  }
+  if(guards.length){
+   plan.guards=guards;
+   if(!edits){
+    plan.restoration.versionId=stableId('保留手修',plan.restoration.versionId,
+     guards.map(({layer})=>[layer.placementId??layer.restorationMember,layer.versionId]));
+    plan.restoration.status=plan.restoration.versions.some(v=>v.id===plan.restoration.versionId)?'generated':'ready';
+   }
+   resolveProtectedRestoration(plan,input,parent?nodeVersions(imageVersionCanvas(project,page.id),parent,target):plan.restoration.versions,error);
   }
   return plan;
  }
 
  async function nodeLayout(target,plan,versionId){
   const result=await makeLayout(target,plan,versionId,{detached:true});
-  if(!plan.edited)return result;
-  const {baseline,saved}=await layeredImageVersions.restorationEdits(plan.project,plan.page,plan.edited);
+  if(!plan.edited)return plan.guards?applyProtectedBindings(service,{...plan,readAsset:hash=>layeredImageVersions.asset(target.projectId,hash)},result,error):result;
+  const {baseline,saved}=plan.edits;
   // 再次编辑此稿时仍与纯自动布局比较，防止上一次保留的手动调整被视为自动值。
   result.automaticLayout=describePageLayout(plan.project,{id:plan.page.id,name:plan.page.name,...result.layout},0);
-  return preserveRestorationEdits(result,baseline,saved,hash=>layeredImageVersions.asset(target.projectId,hash),error);
+  return preserveRestorationEdits(result,baseline,saved,hash=>layeredImageVersions.asset(target.projectId,hash),error,plan.useIncoming);
  }
 
  // 工程分层与图版预览使用同一份合并结果。手动换图只登记实际绑定的 PNG，不继承制作审核。
  async function projectLayout(target,plan,versionId){
-  if(!plan.edited)return makeLayout(target,plan,versionId);
+  if(!plan.edited&&!plan.guards)return makeLayout(target,plan,versionId);
   const {project}=plan,{layout,assets,versions,components}=await nodeLayout(target,plan,versionId);
   const directory=join(service.directory(project.id),'assets');
   const bindings=new Map(layout.instances.filter(layer=>layer.type==='image').map(layer=>[layer.versionId,layer]));
   const usedVersions=[],usedComponents=new Map();
-  for(const {versionId:id,componentId,bytes,sha256} of assets){
+  for(const {versionId:id,componentId,bytes,sha256,...metadata} of assets){
    if(!validId(id)||!validId(componentId)||sha(bytes)!==sha256)throw error('手动保存版的素材标识或摘要待核对。');
    const existing=project.versions.find(v=>v.id===id);
    if(existing&&(existing.componentId!==componentId||existing.sha256!==sha256||project.libraryTrash?.includes(id)))
@@ -402,7 +442,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    await storeVerifiedProjectFile(service,directory,id+'.png',bytes);
    if(!project.components.some(c=>c.id===componentId))
     usedComponents.set(componentId,components.find(c=>c.id===componentId)??{id:componentId,name:bindings.get(id).name});
-   usedVersions.push(versions.find(v=>v.id===id)??{id,componentId,sha256,mime:'image/png',...pngSize(bytes),
+   usedVersions.push(versions.find(v=>v.id===id)??{...(metadata.protected?metadata:{}),id,componentId,sha256,mime:'image/png',...pngSize(bytes),
     originalFile:'assets/'+id+'.png',createdAt:new Date().toISOString()});
   }
   return {layout,components:[...usedComponents.values()],versions:usedVersions};
@@ -438,8 +478,15 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const {versionId,componentId,assetSha256}=binding.source;
    return {bytes:binding.bytes,versionId,componentId,sha256:assetSha256,...pngSize(binding.bytes)};
   }
+  if(item.palette){
+   const {versionId,componentId}=item.palette;
+   const bytes=await service.asset(target.projectId,versionId);
+   if(sha(bytes)!==sha256)throw error(row.id+' 派生文件摘要已变化。');
+   return {bytes,versionId,componentId,sha256,...pngSize(bytes)};
+  }
   const delivery=local||carried?null:await production.delivery({...target,revisionId:target.componentRevision,requestId,artifactId},checked);
-  const original=carried?await layeredImageVersions.asset(target.projectId,sha256):local?await assetBytes(target,sha256):await delivery.readBytes();
+  const original=carried?.projectAsset?await service.asset(project.id,carried.versionId):
+   carried?await layeredImageVersions.asset(target.projectId,sha256):local?await assetBytes(target,sha256):await delivery.readBytes();
   if(sha(original)!==sha256)throw error(row.id+' 原审核 PNG 的摘要已变化。');
   const png=carried&&['manual','saved'].includes(carried.kind)?{bytes:original,sha256,...pngSize(original)}:componentPng(original,sha256,row);
   if(carried?.versionId&&carried.componentId&&png.sha256===(carried.assetSha256??carried.sha256))
@@ -486,7 +533,11 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const existing=project.versions.find(value=>value.id===id);
    if(existing&&(existing.sha256!==assetSha256||existing.componentId!==componentId||project.libraryTrash?.includes(id)))
     throw error(`「${row.name}」的工程素材版本待核对。`);
-   if(detached)assets.push({bytes,versionId:id,componentId,sha256:assetSha256});
+   if(detached){
+    const manual=existing?.protected?existing:plan.guards?.find(g=>g.layer.versionId===id)?.version;
+    const {originalFile,id:projectVersionId,createdAt,...metadata}=manual??{};
+    assets.push({...metadata,bytes,versionId:id,componentId,sha256:assetSha256});
+   }
    else await storeVerifiedProjectFile(service,directory,id+'.png',bytes);
    if(!plan.template)artwork.set(id,artworkMetrics(row,{width,height,bytes}));
    if(!existing){
@@ -602,7 +653,8 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   return {id:versionId,sourceVersionId:target.sourceVersionId,revisionId:target.componentRevision,
    sourceSha256:plan.source.sha256,layerCount,
    ...(plan.saved?{originalLayout:{batchId:plan.saved.batchId,itemId:plan.saved.itemId,id:plan.saved.version.id}}:{}),
-   assets:plan.selected.map(({row,local,artifactId,requestId,sha256,binding})=>({componentId:row.id,artifactId,requestId,sha256,
+   assets:plan.selected.map(({row,local,artifactId,requestId,sha256,binding,palette})=>({componentId:row.id,artifactId,requestId,sha256,
+    ...(palette?{source:palette}:{}),
     ...(binding?{source:binding.source}:{}),
     ...(local?{batchId:local.batchId,listEntryId:local.listEntryId}:{})})),issues:plan.restoration.issues};
  }
@@ -666,7 +718,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     const updated=await service.save(projectId,{imageVersionNodePresence:{pageId,nodeId,deleted:false}},revision);
     return {nodeId,revision:updated.revision};
    }
-   const {layout,assets,automaticLayout}=await nodeLayout(target,plan,versionId);
+   const {layout,assets,automaticLayout,revisionHistory}=await nodeLayout(target,plan,versionId);
    const {width,height}=layout;
    const generated=describeRestoration(target,plan,versionId,layout.instances.length);
    const [sourceImage,listFile]=await Promise.all([observations.image(target),
@@ -682,10 +734,11 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     if(row)Object.assign(layer,{componentDefinition:row,outputType:row.outputType});
    }
    await writeLayeredImageVersionSnapshot(service,{projectId,pageId,nodeId,versionId},{
-    layout:layoutSnapshot,assets,automaticLayout,restoration:{source:frozenSource,list:frozenList,generated},
+    layout:layoutSnapshot,assets,automaticLayout,revisionHistory,restoration:{source:frozenSource,list:frozenList,generated},
     evidence:[{...frozenSource,bytes:sourceImage.bytes},{...frozenList,mime:'text/markdown',bytes:listFile}]
    });
-   const node={id:nodeId,versionId,kind:'layered',layeredSnapshot:true,name:source.name+' · 分层还原稿',status:'分层还原稿',
+   const title=plan.manualDecision==='branch'?'手修对比分支':plan.manualDecision==='replace'?'替换后还原稿':'分层还原稿';
+   const node={id:nodeId,versionId,kind:'layered',layeredSnapshot:true,name:source.name+' · '+title,status:'分层还原稿',
     parent:{...parent,sha256:source.sha256},preview:{width,height},
     componentRestoration:{id:versionId,revisionId:list.id,layerCount:generated.layerCount}};
    const updated=await service.save(projectId,{imageVersionCanvas:{pageId,graph:{...graph,nodes:[...(graph.nodes??[]),node]}}},revision);

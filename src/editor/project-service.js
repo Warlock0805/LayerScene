@@ -922,7 +922,11 @@ export class ProjectService {
       }
     });
     const applyImageVersionCanvas=bindingChange?.imageVersionCanvas&&(project=>{
-      const {pageId,graph}=bindingChange.imageVersionCanvas;
+      const {pageId,graph,standards=[]}=bindingChange.imageVersionCanvas;
+      for(const {name,version} of standards){
+        if(!project.components.some(c=>c.id===version.componentId))project.components.push({id:version.componentId,name});
+        project.versions.push(copy(version));
+      }
       this.pageFor(project,pageId).imageVersionCanvas=copy(graph);
     });
     const applyLayerReview=bindingChange?.applyLayerReview&&(project=>{
@@ -997,11 +1001,12 @@ export class ProjectService {
     else if(componentList)applyComponentList(p);
     else if(canvasComponentLists)p.canvasComponentLists=copy(canvasComponentLists);
     else if(bindingChange?.colorVariants){
+      p.components.push(...bindingChange.colorComponents);
       p.versions.push(...bindingChange.colorVariants);
       p.requiredFeatures=[...new Set([...(p.requiredFeatures??[]),'recolor-v1'])];
       p.colorVariantBackup=bindingChange.colorVariantBackup;
       if(bindingChange.colorVariantTracks)p.colorVariantTracks=bindingChange.colorVariantTracks;
-      if(bindingChange.colorVariantTracks||bindingChange.colorVariants.some(v=>v.recipe.algorithmVersion==='recolor-v2'))
+      if(bindingChange.colorVariantTracks||bindingChange.colorVariants.some(v=>v.recipe?.algorithmVersion==='recolor-v2'))
         p.requiredFeatures=[...new Set([...p.requiredFeatures,'recolor-v2'])];
     }
     else if(applyCanvasAssembly)applyCanvasAssembly(p);
@@ -1072,7 +1077,7 @@ export class ProjectService {
               }
             }
             else if(bindingChange.colorVariants){
-              this.history.record(current);current.versions=p.versions;
+              this.history.record(current);current.versions=p.versions;current.components=p.components;
               current.requiredFeatures=p.requiredFeatures;current.colorVariantBackup=p.colorVariantBackup;
               if(p.colorVariantTracks)current.colorVariantTracks=p.colorVariantTracks;
             }

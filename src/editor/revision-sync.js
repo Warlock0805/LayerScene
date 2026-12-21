@@ -90,7 +90,7 @@ export async function saveRevision(service,project,input,plan,version,result,rev
  });
  const versions=[];
  const updates=stageColorUpdates(project,selected,version,result);
- if(changes.length||updates.size){
+ if(changes.length||updates.size||version.preferredVersion){
   if(project.versions.some(item=>item.id===version.id))throw service.editError('工程中已有此版本，请重新核对。',409);
   const directory=join(await realpath(service.directory(project.id)),'assets');
   await storeVerifiedProjectFile(service,directory,version.id+'.png',result.bytes);
@@ -109,7 +109,7 @@ export async function saveRevision(service,project,input,plan,version,result,rev
  const pageIds=[...new Set(selected.filter(row=>!row.library).map(row=>row.pageId))];
  const entry={operationId:input.operationId,signature:signature(input),pageIds,changes};
  if(updates.size)entry.colors=[...updates.values()].flatMap(update=>update.colors);
- return publish(service,project,entry,versions,revision);
+ return publish(service,project,entry,versions,revision,undefined,selected.find(row=>row.current).name);
 }
 
 export function restoreRevision(service,id,syncId,direction){
@@ -118,7 +118,7 @@ export function restoreRevision(service,id,syncId,direction){
  return publish(service,project,entry,[],project.revision,direction).then(saved=>({...saved,editorDirty:false}));
 }
 
-function publish(service,project,entry,versions,revision,direction){
+function publish(service,project,entry,versions,revision,direction,componentName){
  const {id}=project;
  const {operationId:syncId}=entry,applied=direction!=='undo';
  const changed=[...new Set(entry.changes.flatMap(item=>item.instanceIds??[item.instanceId]))];
@@ -135,6 +135,10 @@ function publish(service,project,entry,versions,revision,direction){
  };
  validate();
  function applyLayerReview(target){
+  for(const version of versions){
+   if(version.preferredVersion&&!target.components.some(c=>c.id===version.componentId))
+    target.components.push({id:version.componentId,name:componentName});
+  }
   target.versions.push(...versions);
   if(entry.colors){
    target.requiredFeatures=[...new Set([...(target.requiredFeatures??[]),'recolor-v1','recolor-v2'])];

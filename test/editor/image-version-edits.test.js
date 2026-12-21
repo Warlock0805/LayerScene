@@ -137,6 +137,8 @@ test('较高版本安装缺改图工具或观察参数时，提交前显示受�
  assert.equal(editor.document.activeElement.id,'image-version-component-observation');
  await simulate(`const [edit,observe]=tools;
   edit.inputSchema.properties.status.enum=['failed'];
+  delete observe.inputSchema.properties.observations.items.properties.palette.properties.protect.items.properties.width;
+  delete observe.inputSchema.properties.observations.items.properties.instanceDetails.items.properties.occlusion;
   delete observe.inputSchema.properties.observations.items.properties.appearance.properties.material;
   delete observe.inputSchema.properties.observations.items.properties.instanceDetails.items.properties.owner;
   delete observe.inputSchema.properties.observations.items.properties.progress.properties.visibleBBox;
@@ -147,7 +149,7 @@ test('较高版本安装缺改图工具或观察参数时，提交前显示受�
   delete observe.inputSchema.properties.ordinaryTexts.items.properties.style.anyOf[0].properties.shadow.anyOf[0].properties.blur;`);
  const incomplete=await status();
  assert.match(incomplete.imageEdit.message,/completed/);
- for(const key of ['shadow.blur','appearance.material','instanceDetails.owner','progress.visibleBBox','target.workflowFingerprint','observations.instanceDetails.presentation.grayscale',
+ for(const key of ['palette.protect.width','instanceDetails.occlusion','shadow.blur','appearance.material','instanceDetails.owner','progress.visibleBBox','target.workflowFingerprint','observations.instanceDetails.presentation.grayscale',
   'seriesObservations.instanceDetails.interactable','ordinaryTexts.controlId','重新打开聊天'])
   assert.ok(incomplete.observation.message.includes(key),incomplete.observation.message);
  assert.deepEqual((await f.graph()).requests,[]);

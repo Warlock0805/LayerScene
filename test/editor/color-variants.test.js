@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {crc32,deflateSync} from 'node:zlib';
 import {ProjectService} from '../../src/editor/project-service.js';
+import {deriveColorVariants} from '../../src/editor/color-variants.js';
 import {createEditorServer} from '../../src/editor/server.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
@@ -252,6 +253,55 @@ test('分区依据须为可辨识的原色，重复派生时已损坏的配方�
  const retry=await derive([{target:targets[0]},{target:targets[1]}]);
  assert.match(retry.results[0].reason,/配方/);
  assert.equal(retry.results[1].status,'ready');
+});
+
+test('导回时独立设为标准，当前工程的后续配色和离线副本使用相同受保护版本',async t=>{
+ const {service,id,base,componentId,derive,pageId,root}=await setup(t);
+ const page=service.current(id).pages[0],layer=page.instances[0];
+ await service.placeImportedVersion(id,{pageId,componentId,versionId:base.id,operationId:randomUUID()});
+ const input={pageId,instanceId:layer.id,action:'apply-revision',parentVersionId:base.id,parentSha256:base.sha256,
+  fileName:'手修版.png',png:fixturePng((x,y)=>x===6&&y===6?[41,103,225,255]:pixel(x,y)).toString('base64')};
+ const apply=preferred=>service.layers(id,{...input,preferred,expectedRevision:service.current(id).revision,operationId:randomUUID()});
+ const saved=await apply(true),version=saved.versions.at(-1);
+ const standard={projectId:id,componentId,styleVersionId:null,purpose:'RewardButton'};
+ assert.deepEqual(version.preferredVersion,standard);
+ assert.equal(saved.pages[0].instances[1].versionId,base.id);
+ assert.equal((await service.open(id)).versions.at(-1).protected,true);
+ const [group]=(await derive([{target:targets[0]}])).groups;
+ assert.equal(group.baseVersionId,version.id);
+ const copy=new ProjectService(join(root,'copy')),archive=await service.backupProject(id);
+ const {project}=await copy.importProject({archive});
+ assert.deepEqual(project.versions.find(v=>v.id===version.id).preferredVersion,{...standard,projectId:project.id});
+ assert.deepEqual(project.pages[0].instances.map(l=>l.versionId),[version.id,base.id]);
+});
+
+test('仅配色修订只供该色复用，连续导回仍绑定原用途，其他色从正常母版派生',async t=>{
+ const {service,id,base,componentId,derive,pageId}=await setup(t);
+ const {results:[{versionId}]}=await derive([{target:targets[0]}]);
+ const placed=await service.placeImportedVersion(id,{pageId,componentId,versionId,operationId:randomUUID()});
+ const layer=placed.pages[0].instances.at(-1);
+ const apply=async (parentVersionId,preferred,n)=>{
+  const p=service.current(id);
+  return (await service.layers(id,{action:'apply-revision',instanceId:layer.id,pageId,fileName:'红色.png',preferred,
+   expectedRevision:p.revision,parentVersionId,parentSha256:p.versions.find(v=>v.id===parentVersionId).sha256,
+   png:fixturePng((x,y)=>x===6&&y===6?[175,n,12,255]:pixel(x,y)).toString('base64'),operationId:randomUUID()})).versions.at(-1);
+ };
+ const initial=await apply(versionId,undefined,40);
+ assert.equal(initial.preferredVersion,undefined);
+ const fixed=await apply(initial.id,true,41);
+ assert.deepEqual(fixed.preferredVersion,{projectId:id,componentId,styleVersionId:null,purpose:'RewardButton',color:targets[0]});
+ const {project,results}=await derive([{target:targets[0].toLowerCase()},{target:targets[1]},
+  {target:targets[0],purpose:'Close'},{target:targets[0],styleVersionId:'other'},{target:targets[0],projectId:randomUUID()}]);
+ assert.equal(results[0].versionId,fixed.id);
+ assert.equal(results[0].reused,true);
+ assert.equal(project.versions.find(v=>v.id===results[1].versionId).parentVersionId,base.id);
+ assert.deepEqual(results.slice(2).map(r=>r.status),['review','review','review']);
+ const items=[targets[0],targets[2]].map(target=>({target,componentId,purpose:'RewardButton',difference:'color',sourceColor:'#2C6DD6'}));
+ const batch=await deriveColorVariants(service,id,{pageId,items},{version:{...base,styleVersionId:null},bytes:fixturePng()});
+ assert.equal(batch.results[0].versionId,fixed.id);
+ assert.equal(batch.results[0].preferred,true);
+ assert.equal(batch.project.versions.find(v=>v.id===batch.results[1].versionId).parentVersionId,base.id);
+ assert.equal((await service.open(id)).versions.length,project.versions.length+1);
 });
 
 const brushItem=(base,editVersionId)=>({
@@ -585,7 +635,7 @@ test('修订母版的多区配方、蒙版和原件可在独立备份副本继�
 });
 
 test('修订母版界面按颜色逐项选择，直接显示手修保护和实际重算数量',browserTestOptions,async t=>{
- const {root,id,origin,pageId,service,before,green}=await revisionSetup(t);
+ const {root,id,origin,pageId,service,before,green,derive}=await revisionSetup(t);
  const browser=await openIsolatedEdge(t,root);if(!browser)return;
  const {evaluate,wait,call}=browser;
  try{
@@ -611,6 +661,7 @@ test('修订母版界面按颜色逐项选择，直接显示手修保护和实�
   assert.match(text,/重算.*#37A565/);
   assert.match(text,/独立手修/);
   assert.equal(await evaluate('document.querySelectorAll("#revision-references input[data-color]:checked").length'),0);
+  await click('#revision-preferred');
   await click('#revision-references input[data-color]');
   assert.match(await evaluate('document.querySelector("#revision-count").textContent'),/2 处.*重算 1/);
   await click('#revision-apply');
@@ -619,6 +670,11 @@ test('修订母版界面按颜色逐项选择，直接显示手修保护和实�
   assert.equal(saved.pages[0].instances[1].versionId,saved.colorVariantTracks[green].currentVersionId);
   assert.notEqual(saved.pages[0].instances[1].versionId,green);
   assert.deepEqual(saved.pages[0].instances.slice(2),before.pages[0].instances.slice(2));
+  const baseId=saved.pages[0].instances[0].versionId;
+  const reused=await derive([{target:targets[1]}]);
+  assert.equal(reused.results[0].versionId,saved.pages[0].instances[1].versionId);
+  assert.equal(reused.project.versions.length,saved.versions.length);
+  assert.equal(reused.groups[0].baseVersionId,baseId);
  }finally{await browser.close();}
 });
 

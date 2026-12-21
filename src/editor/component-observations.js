@@ -11,7 +11,7 @@ const text=value=>typeof value==='string'&&value.trim().length>0&&value.length<=
 const observed=value=>value?.status==='observed'&&value.observationMethod==='actual-image-review'&&['includes','excludes','evidence'].every(key=>text(value[key]));
 
 const visualFields=['structure','color','material','direction','effects','bounds'];
-export function observationDetails({appearance,question,overlays}={},rows,owner){
+export function observationDetails({appearance,question,overlays,palette}={},rows,owner){
  const note=value=>text(value)&&value.length<=1000;
  if(appearance!==undefined&&(!appearance||visualFields.some(key=>!note(appearance[key]))))
   throw new ProjectError(owner+' 的结构、颜色、材质、朝向、效果归属或边界依据缺失');
@@ -19,7 +19,17 @@ export function observationDetails({appearance,question,overlays}={},rows,owner)
  if(overlays!==undefined&&(!Array.isArray(overlays)||overlays.length>200||new Set(overlays).size!==overlays.length||
     overlays.some(key=>!rows.some(row=>row?.englishName===key&&row?.id!==owner))))
   throw new ProjectError(owner+' 的独立覆盖物缺项、重复或归属冲突');
- return {...(appearance?{appearance:Object.fromEntries(visualFields.map(key=>[key,appearance[key]]))}:{}),
+ if(palette!==undefined){
+  const ratio=v=>Number.isInteger(v)&&v>=0;
+  if(!palette||!note(palette.group)||palette.group.length>128||!note(palette.evidence)||palette.difference!=='color'||
+    typeof palette.target!=='string'||!/^#[a-f\d]{6}$/i.test(palette.target)||
+    ['structureChanged','materialChanged'].some(k=>palette[k]!==undefined&&typeof palette[k]!=='boolean')||
+    Object.keys(palette).some(k=>!['group','evidence','difference','target','protect','structureChanged','materialChanged'].includes(k))||
+    palette.protect!==undefined&&(!Array.isArray(palette.protect)||palette.protect.length>100||
+     palette.protect.some(r=>!r||!ratio(r.x)||!ratio(r.y)||!ratio(r.width)||!ratio(r.height)||!r.width||!r.height||Object.keys(r).length!==4)))
+   throw new ProjectError(owner+' 的同款依据、目标色或母版保护区无效');
+ }
+ return {...(palette?{palette:structuredClone(palette)}:{}),...(appearance?{appearance:Object.fromEntries(visualFields.map(key=>[key,appearance[key]]))}:{}),
   ...(question?{question}:{}),...(overlays?{overlays:[...overlays]}:{})};
 }
 
@@ -39,9 +49,10 @@ export function instanceIssue(item,source,rows,values){
   seen.add(box.join(','));
   if(!instanceDetails)continue;
   const detail=instanceDetails[i];
-  if(!detail||typeof detail!=='object'||Array.isArray(detail)||Object.keys(detail).some(k=>!['owner','ownerInstance','z','progress','presentationReview',...stateFields].includes(k))||
+  if(!detail||typeof detail!=='object'||Array.isArray(detail)||Object.keys(detail).some(k=>!['owner','ownerInstance','z','progress','presentationReview','occlusion','completeness',...stateFields].includes(k))||
     detail.presentationReview!==undefined&&!text(detail.presentationReview))
    return label+' 的实例详情无效';
+  if([detail.occlusion,detail.completeness].some(v=>v!==undefined&&(!Number.isFinite(v)||v<0||v>1)))return label+' 的遮挡率与完整度应在 0 到 1 之间';
   const issue=stateIssue(detail);
   if(issue)return label+' 的'+issue;
   const {owner,ownerInstance=0,z=item.z}=detail;

@@ -149,8 +149,12 @@ export function openRevisionDialog({target,layer,parent,load,inspect,apply,onClo
  mode.setAttribute('aria-label','修订版显示方式');
  cancel.type=confirm.type='button';confirm.className='primary';
  confirm.disabled=true;comparison.hidden=mode.hidden=true;
+ const standard=make('label'),preferred=make('input','preferred');
+ preferred.type='checkbox';
+ const color=parent.artRevision?.color??parent.recipe?.regions.map(r=>r.target).join(',');
+ standard.append(preferred,'设为后续制作标准（本工程同风格、同款用途'+(color?'，仅 '+color:'')+'）');
  const scope=scopePanel(make,confirm);
- dialog.append(title,info,version,file,comparison,mode,scope.panel,status,cancel,confirm);
+ dialog.append(title,info,version,file,comparison,standard,mode,scope.panel,status,cancel,confirm);
  document.body.append(dialog);
  let selection;
  function close(){
@@ -195,7 +199,7 @@ export function openRevisionDialog({target,layer,parent,load,inspect,apply,onClo
   if(!selection||confirm.disabled)return;
   confirm.disabled=file.disabled=cancel.disabled=mode.disabled=scope.panel.disabled=true;
   try{
-   await apply({...selection.input,...scope.value(),mode:mode.value,operationId:selection.operationId},selection.preview);
+   await apply({...selection.input,...scope.value(),preferred:preferred.checked,mode:mode.value,operationId:selection.operationId},selection.preview);
    close();
   }catch(error){
    status.textContent='修订未应用。'+error.message;

@@ -1,4 +1,6 @@
 import {test} from 'node:test';
+import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
+import {fixtureSpecs} from '../../test-support/component-handoff-fixture.js';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
@@ -27,7 +29,7 @@ test('连续五次异常暂停，超时回执、过期租约与已冻结任务�
 
 const qualifiedActions=['reserve','interrupt-save','accept','approve'];
 
-async function fixture(t,{observations=[observation],businessState,relocatable=false}={}){
+async function fixture(t,{observations=[observation],listing=list,businessState,relocatable=false}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-canvas-production-')));
  const {server,origin}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),componentProductionSkillDirectory:process.env.LAYERSCENE_TEST_CANVAS_COMPONENT_SKILL}));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
@@ -44,7 +46,7 @@ async function fixture(t,{observations=[observation],businessState,relocatable=f
  const materials=relocatable?join(root,'素材'):root,operationId=randomUUID(),intake='/api/canvas/image-batches';
  await mkdir(materials,{recursive:true});
  const filePath=join(materials,'签到.png'),listPath=join(materials,'签到(组件列表).md'),bytes=solidPng(80,60);
- await writeFile(filePath,bytes);await writeFile(listPath,list);
+ await writeFile(filePath,bytes);await writeFile(listPath,listing);
  let projectId,pageId;
  if(relocatable){
   await ok(intake+'/prepare',{operationId,createProject:true,directory:materials});
@@ -53,7 +55,7 @@ async function fixture(t,{observations=[observation],businessState,relocatable=f
   pageId=imported.items[0].pageId;
  }else ({projectId,pageId}=await ok('/api/canvas/single-image',{operationId,filePath,createProject:true,businessState}));
  const prepared=await ok('/api/canvas/component-observation/prepare',{projectId,pageId});
- const {revisionId}=await ok('/api/canvas/component-observation/publish',{target:prepared.target,listPath,listSha256:sha(list),observations});
+ const {revisionId}=await ok('/api/canvas/component-observation/publish',{target:prepared.target,listPath,listSha256:sha(listing),observations});
  const canvas=new URL(origin);
  for(const [key,value] of Object.entries({canvas:randomUUID(),projectId,pageId,componentSource:prepared.target.sourceVersionId,componentRevision:revisionId,componentId:'C01'}))
   canvas.searchParams.set(key,value);
@@ -624,4 +626,208 @@ test('缺少观察位置的合格卡待手动放置，两个同名版本分别�
  const {id}=await f.ok(base+'/finish-export',{exportId:next.id,png:f.bytes.toString('base64'),fonts:[]});
  for(const [index,path] of ['sign-in-panel.png','sign-in-panel-2.png'].entries())
   assert.deepEqual(await f.ok(base+'/exports/'+id+'/assets/'+path),assets[index]);
+});
+
+const colors=list+'| C02 | 绿色底板 | 包含绿色连续边框，排除数字 | 透明PNG | sign-in-green |\n';
+async function paletteFixture(t,secondGroup=false){
+ const palette={group:'签到',difference:'color',target:'#4b81bf',evidence:'底板轮廓、纹理和用途一致，仅底色不同'};
+ const extras=secondGroup?'| C03 | 购买面板 | 包含蓝色购买面板，排除文字 | 透明PNG | buy-panel |\n| C04 | 红色面板 | 包含红色购买面板，排除文字 | 透明PNG | buy-red |\n':'';
+ const f=await fixture(t,{listing:colors+extras,observations:[
+  {...observation,palette,referenceBBox:[4,30,34,52],repeatBoxes:[[4,3,34,25]],
+   instanceDetails:[{placementId:'a',occlusion:.4},{placementId:'b',occlusion:0,completeness:1}]},
+  {...observation,componentId:'C02',referenceBBox:[40,3,70,25],repeatBoxes:[[40,30,70,52]],
+   instanceDetails:[{placementId:'c',completeness:.8},{placementId:'d',presentation:{grayscale:1}}],
+   palette:{...palette,target:'#269e58'}},
+  ...(secondGroup?['C03','C04'].map((componentId,index)=>({...observation,componentId,referenceBBox:[36,26+index,42,29+index],z:3,
+   palette:{...palette,group:'购买',target:index?'#ff4400':'#4b81bf'}})):[])
+ ]});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.canvas.searchParams.get('componentSource'),componentRevision:f.revisionId};
+ const prepare=()=>f.ok('/api/canvas/component-observation/prepare',target);
+ const {list,source}=await prepare();
+ const confirm=componentIds=>f.call('/api/canvas/component-observation/confirm',{...target,componentIds,sourceSha256:source.sha256,
+  listSha256:list.listSha256,observationVersion:list.observationVersion,intent:'production',callLimit:componentIds.length,attemptPolicy:'stop-on-first-failure'});
+ return {...f,target,prepare,confirm};
+}
+
+test('画布只批准遮挡少且完整的正常母版，冻结改色依赖与额度，保留原观察顺序',async t=>{
+ const f=await paletteFixture(t);
+ const preview=await f.ok('/api/canvas/component-production/prepare',f.target);
+ const bypass=await f.call('/api/canvas/component-production/start',{target:preview.target,outputDirectory:f.root});
+ assert.equal(bypass.status,409);
+ assert.match(bypass.value.error,/母版.*确认/);
+ const blocked=await f.confirm(['C02']);
+ assert.equal(blocked.status,409);
+ assert.match(blocked.value.error,/改色/);
+ assert.equal((await f.confirm(['C01'])).status,200);
+ const {list}=await f.prepare(),[approval]=list.approvals;
+ assert.deepEqual(list.observations[0].referenceBBox,[4,30,34,52]);
+ assert.deepEqual(approval.members.map(m=>m.observation.referenceBBox),[[4,3,34,25]]);
+ assert.deepEqual(approval.componentCallLimits,{C01:1});
+ assert.deepEqual(approval.colorPlan.items.map(m=>[m.id,m.action,m.baseId,m.target]),
+  [['C01','generate','C01','#4b81bf'],['C02','recolor','C01','#269e58']]);
+ assert.equal(approval.colorPlan.workflowFingerprint,approval.workflow.fingerprint);
+ assert.equal(approval.colorPlan.styleVersionId,null);
+ assert.match(approval.colorPlan.digest,/^[a-f0-9]{64}$/);
+ const {runs}=await f.ok('/api/canvas/component-production/state?'+new URLSearchParams(f.target));
+ assert.deepEqual(runs,[]);
+});
+
+async function dispatchPalette(f,ids=['C01']){
+ const result=await f.confirm(ids);
+ assert.equal(result.status,200,JSON.stringify(result.value));
+ const {list}=await f.prepare(),componentApproval=list.approvals[0].id;
+ const api=(action,input)=>f.ok('/api/canvas/component-production/'+action,input);
+ const input={...f.target,componentApproval};
+ const {taskId,packagePath,packageSha256}=await api('handoff',input);
+ const actor=randomUUID();
+ const act=(action,params)=>api('execute',{action,taskId,packageSha256,actor:action==='assign'?randomUUID():actor,params});
+ await act('assign');
+ const claim=await act('take');
+ assert.deepEqual(claim.scope,ids);
+ const {requestId}=await act('initialize',fixtureSpecs(claim.scope));
+ const first=await act('advance');
+ assert.equal(first.componentId,'C01');
+ const task=JSON.parse(await readFile(packagePath));
+ const receipt=async action=>run(process.env.LAYERSCENE_PYTHON??'python',
+  ['-B',fileURLToPath(new URL('../../test-support/canvas-production-fixture.py',import.meta.url)),dirname(claim.workflow.skillFile),action,
+   f.root,f.filePath,task.frozenListPath,claim.outputDirectory,JSON.stringify({owner:task.owner+'-'+actor,runId:task.runId})],
+  {windowsHide:true,env:{...process.env,PYTHONIOENCODING:'utf-8'}});
+ return {sync:()=>api('sync',{requestId}),receipt,act,requestId,api,packageSha256,input};
+}
+
+test('母版技术通过后自动派生，重复同步沿用原请求、配方和图片消耗',async t=>{
+ const f=await paletteFixture(t),{sync,receipt,requestId}=await dispatchPalette(f);
+ for(const action of qualifiedActions.slice(1))await receipt(action);
+ const first=await sync();
+ assert.deepEqual(first.members.map(m=>m.status),['qualified']);
+ assert.equal(first.summary.reserved_calls,1);
+ assert.equal(first.summary.call_evidence.recorded_return_receipts,1);
+ assert.equal(first.variants?.length,1,JSON.stringify(first.variants));
+ const [variant]=first.variants;
+ assert.equal(variant.status,'ready',variant.reason);
+ assert.equal(variant.id,'C02');
+ const project=await f.ok('/api/projects/'+f.projectId);
+ const base=project.versions.find(v=>v.canvasDelivery?.requestId===requestId);
+ const derived=project.versions.find(v=>v.id===variant.versionId);
+ assert.equal(derived.origin,'recolor');
+ assert.equal(derived.reviewStatus,'pending');
+ assert.equal(derived.recipe.baseVersionId,base.id);
+ assert.equal(derived.recipe.baseSha256,base.sha256);
+ assert.equal(derived.recipe.regions[0].target,'#269E58');
+ assert.equal(sha(await f.ok(variant.imageUrl)),derived.sha256);
+ const repeat=await sync();
+ assert.deepEqual(repeat.variants,first.variants);
+ assert.equal(repeat.summary.reserved_calls,1);
+ assert.equal((await f.ok('/api/projects/'+f.projectId)).revision,project.revision);
+});
+
+test('整组审核与采用母版和变体，四个实例按配色与灰度分别还原',async t=>{
+ const f=await paletteFixture(t),{sync,receipt,requestId,api}=await dispatchPalette(f);
+ for(const action of qualifiedActions.slice(1))await receipt(action);
+ const {variants:[variant],colorPlan}=await sync();
+ const review={requestId,planDigest:colorPlan.digest,baseId:'C01',versionIds:[variant.versionId]};
+ const rest='/api/canvas/component-restoration';
+ const state=async()=>(await f.ok(rest+'/state?'+new URLSearchParams(f.target))).restoration;
+ assert.equal((await f.call('/api/canvas/component-production/review',{...review,verdict:'adopt',versionIds:[]})).status,409);
+ await api('review',{...review,verdict:'reject'});
+ assert.equal((await state()).status,'missing');
+ const page=await openEditorPage({origin:f.canvas.href,previewPng:f.bytes.toString('base64')});
+ t.after(()=>page.dispose());
+ const adopt=await page.waitFor(()=>page.$('#canvas-palette-adopt-'+requestId+'-C01'),'整组采用按钮');
+ const group=page.$('#canvas-palette-'+requestId+'-C01');
+ assert.match(group.querySelector('strong').textContent,/签到.*本机改色/);
+ assert.equal(group.querySelectorAll('img').length,2);
+ await adopt.onclick();
+ const run=await sync();
+ assert.equal(run.colorReviews.C01.verdict,'adopt');
+ const restored=await state();
+ assert.equal(restored.status,'ready',JSON.stringify(restored.issues));
+ const project=await f.ok('/api/projects/'+f.projectId);
+ const {project:result}=await f.ok(rest+'/generate',{...f.target,versionId:restored.versionId,revision:project.revision});
+ assert.deepEqual(result.pages[0].instances.map(i=>[i.placementId,i.versionId,i.presentation?.grayscale??0]).sort(),[
+  ['a',variant.baseVersionId,0],['b',variant.baseVersionId,0],['c',variant.versionId,0],['d',variant.versionId,1]]);
+});
+
+test('母版待回执或审核失败时暂停该组，保留原调用与剩余额度',async t=>{
+ const f=await paletteFixture(t),{sync,receipt,act,api,input,packageSha256,requestId}=await dispatchPalette(f);
+ const pending=await sync();
+ const [variant]=pending.variants;
+ assert.equal(variant.status,'paused');
+ assert.match(variant.reason,/核对/);
+ assert.equal(variant.remaining,0);
+ assert.equal(variant.requestId,requestId);
+ assert.equal((await act('advance')).boundary,'reconcile');
+ assert.equal((await api('handoff',input)).packageSha256,packageSha256);
+ await receipt('interrupt-save');await receipt('accept');await receipt('reject');
+ const failed=await sync();
+ assert.equal(failed.variants[0].status,'paused');
+ assert.match(failed.variants[0].reason,/边框|失败/);
+ assert.equal(failed.variants[0].remaining,0);
+ assert.equal(failed.summary.reserved_calls,1);
+ assert.equal(failed.members.length,1);
+ assert.equal((await f.ok('/api/projects/'+f.projectId)).versions.filter(v=>v.origin==='recolor').length,0);
+ assert.equal((await f.confirm(['C02'])).status,409);
+});
+
+test('工程画布实际显示母版预算、原稿与改色图，退回后可重新采用',browserTestOptions,async t=>{
+ const f=await paletteFixture(t),{sync,receipt,requestId}=await dispatchPalette(f);
+ for(const action of qualifiedActions.slice(1))await receipt(action);
+ await sync();
+ const browser=await openIsolatedEdge(t,f.root);if(!browser)return;
+ try{
+  const {call,evaluate,wait}=browser;
+  await call('Page.navigate',{url:f.canvas.href});
+  const group='document.getElementById("canvas-palette-'+requestId+'-C01")';
+  await wait(group+'?.getClientRects().length');
+  await wait('[...'+group+'.querySelectorAll("img")].filter(i=>i.naturalWidth&&i.getClientRects().length).length===2');
+  const scope='document.getElementById("canvas-observation-scope")';
+  await evaluate('const choice=document.getElementById("canvas-observation-intent");choice.value="production";choice.dispatchEvent(new Event("change"))');
+  assert.match(await evaluate(scope+'.textContent'),/需生成基础件 1 件.*本机改色 1 件.*C02 依赖 C01/);
+  assert.equal(await evaluate('document.getElementById("canvas-observation-member-C02").disabled'),true);
+  const button=action=>'document.getElementById("canvas-palette-'+action+'-'+requestId+'-C01")';
+  await evaluate(button('reject')+'.click()');
+  await wait(group+'.textContent.includes("已退回整组")');
+  await wait('document.getElementById("canvas-restoration-generate").disabled');
+  await evaluate(button('adopt')+'.click()');
+  await wait(group+'.textContent.includes("已采用整组")');
+  await wait('!document.getElementById("canvas-restoration-generate").disabled');
+ }finally{await browser.close();}
+});
+
+test('同款母版按面积与稳定身份定序，结构变化保持独立，文案更新沿用原配色',async t=>{
+ const f=await paletteFixture(t),{sync,receipt}=await dispatchPalette(f);
+ for(const action of qualifiedActions.slice(1))await receipt(action);
+ const {variants}=await sync();
+ const prepared=await f.prepare();
+ const publish=fields=>f.ok('/api/canvas/component-observation/publish',{target:prepared.target,listPath:f.listPath,listSha256:sha(colors),...fields});
+ await publish({ordinaryTexts:[{content:'领取',classification:'variable',purpose:'按钮标签',referenceBBox:[6,7,18,11],evidence:'蓝色底板上的标签'}]});
+ const state=await f.ok('/api/canvas/component-restoration/state?'+new URLSearchParams(f.target));
+ assert.equal(state.restoration.available,2,JSON.stringify(state.restoration.issues));
+ assert.deepEqual((await sync()).variants,variants);
+ const next=await f.prepare();
+ assert.deepEqual(next.list.observations.map(o=>o.instanceDetails),prepared.list.observations.map(o=>o.instanceDetails));
+ const observations=next.list.observations.map(({componentId,referenceBBox,palette})=>({...observation,componentId,referenceBBox,palette}));
+ const positions={repeatBoxes:[[4,3,34,25],[40,30,54,45]],instanceDetails:[{placementId:'z',presentation:{grayscale:0}},{placementId:'b'},{placementId:'aa',presentation:{grayscale:0}}]};
+ Object.assign(observations[0],positions);
+ observations[1].instanceDetails=[{placementId:'c'}];
+ observations[1].palette.structureChanged=true;
+ await f.ok('/api/canvas/component-observation/publish',{target:next.target,listPath:f.listPath,listSha256:sha(colors),observations});
+ const ready=await f.ok('/api/canvas/component-production/prepare',f.target);
+ assert.deepEqual(ready.members.map(m=>m.id),['C01','C02']);
+ assert.deepEqual(ready.members[0].observation.referenceBBox,[4,3,34,25]);
+});
+
+test('同一原请求中第二组母版结果未知，第一组仍可审核采用，核对不重复派发',async t=>{
+ const f=await paletteFixture(t,true),{sync,receipt,requestId,api,act}=await dispatchPalette(f,['C01','C03']);
+ for(const action of qualifiedActions.slice(1))await receipt(action);
+ assert.equal((await act('advance')).componentId,'C03');
+ const run=await sync();
+ assert.deepEqual(run.variants.map(v=>[v.id,v.status]),[['C02','ready'],['C04','paused']]);
+ const input={requestId,planDigest:run.colorPlan.digest,baseId:'C01',versionIds:[run.variants[0].versionId],verdict:'adopt'};
+ await api('review',input);
+ assert.equal((await act('advance')).boundary,'reconcile');
+ const latest=await sync();
+ assert.equal(latest.summary.reserved_calls,2);
+ assert.equal(latest.colorReviews.C01.verdict,'adopt');
+ assert.equal(latest.variants[1].remaining,0);
 });

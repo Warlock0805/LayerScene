@@ -28,7 +28,8 @@ export function initCreativeAssembly({batch,node,request,connect,checkSaved,api,
   batch('assembly-summary').textContent='制作并还原 '+details.length+' 页 · 跳过 '+skips.length+' 页 · 生图上限 '+budget+' 次';
   batch('assembly-counts').textContent='实例 '+total(details,'instances')+' 处 · 程序置灰 '+total(details,'gray')+' 处 · 已有 '+total(details,'available')+' 件 · 待复用 '+total(details,'reuse')+' 件 · 需制作 '+total(details,'fresh')+' 件 · 修正 '+total(details,'fixes')+' 项（待定位 '+total(details,'pending')+' 项）';
   batch('assembly-skips').replaceChildren(...skips.map(x=>node('p','跳过「'+x.name+'」 · '+x.reason)));
-  batch('assembly-details').replaceChildren(...details.map(x=>node('p',x.name+' · 复用 '+x.reuse+' 件 · 制作 '+x.fresh+' 件 · 上限 '+x.limit+' 次 · 程序置灰 '+x.gray+' 处'+(x.review.length?' · 待核对 '+x.review.join(' '):''))));
+  batch('assembly-details').replaceChildren(...details.map(x=>node('p',x.name+' · 复用 '+x.reuse+' 件 · 制作 '+x.fresh+' 件 · 上限 '+x.limit+' 次 · 程序置灰 '+x.gray+' 处'+
+   (x.recolor?.length?' · 本机改色 '+x.recolor.map(v=>v.id+' '+v.target+'（母版 '+v.baseId+'）').join('、'):'')+(x.review.length?' · 待核对 '+x.review.join(' '):''))));
   batch('assembly-choice').hidden=!budget;
   batch('assembly-consent').textContent='授权本批 '+details.length+' 页在 '+budget+' 次上限内制作组件并自动返修';
   grant.checked=false;updateGrant();

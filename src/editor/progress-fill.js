@@ -45,8 +45,8 @@ export function fillIssue(item,rows,observations,partial=false){
  }
 }
 
-export function fillReviewPosition({componentId,referenceBBox,evidence,fill,progress,repeatBoxes,instanceDetails,question,z,fillBounds}){
- return {componentId,referenceBBox,evidence,...(question?{question}:{}),...(fill?{fill,progress}:{}),...(fillBounds?{fillBounds}:{}),
+export function fillReviewPosition({palette,componentId,referenceBBox,evidence,fill,progress,repeatBoxes,instanceDetails,question,z,fillBounds}){
+ return {componentId,referenceBBox,evidence,...(palette?{palette}:{}),...(question?{question}:{}),...(fill?{fill,progress}:{}),...(fillBounds?{fillBounds}:{}),
   ...(repeatBoxes!==undefined?{repeatBoxes}:{}),...(instanceDetails!==undefined?{instanceDetails}:{}),...(z!==undefined?{z}:{})};
 }
 

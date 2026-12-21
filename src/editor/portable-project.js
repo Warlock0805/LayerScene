@@ -398,6 +398,9 @@ export async function importProject(s,input) {
   copyConversationSources(project,archive.id);
   delete project.onboarding;
   rebindProductionExperienceImages(project,archive.source.projectId,id);
+  for(const version of project.versions){
+   if(version.origin==='manual-revision'&&version.preferredVersion?.projectId===project.id)version.preferredVersion.projectId=id;
+  }
   project.id=id;project.name=`${project.name} · ${archive.source.kind==='art-delivery'?'美术编辑':'恢复副本'}`;
   project.portableRecovery={archiveId:archive.id,sourceProjectId:archive.source.projectId,sourceDirectory:archive.source.directory,indexSha256:digest(indexBytes),taskIds:rows(project.componentGeneration?.tasks).filter(t=>t&&typeof t.id==='string').map(t=>t.id),approvalIds:[...rows(project.referencePlanning?.approvals),...rows(project.componentGeneration?.revisionApprovals),...rows(project.visualDrafts?.approvals)].filter(a=>a&&typeof a.id==='string').map(a=>a.id),requestIds:historicalRequestIds(project),
    canvasListIds:rows(project.canvasComponentLists).filter(item=>item&&typeof item.id==='string').map(item=>item.id)};

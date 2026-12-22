@@ -1,3 +1,4 @@
+import {latestPopupReview,popupRoute} from './creative-popup.js';
 import {readStyleImage} from './saved-styles.js';
 import {isVisualCandidateRemoved} from './page-state.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
@@ -116,9 +117,14 @@ export function followUp(r,id){
  });
  return {...result,items};
 }
+export function deferredRoute(r,id){
+ const popup=latestPopupReview(r.popupReviews,id,r.progress[id]?.candidateId);
+ if(popup&&popup.route!=='skip')return popupRoute(popup);
+ return followUp(r,id)?.route;
+}
 export function deferred(r,id){
  const s=r.progress[id];
- return s?.phase==='restyle'&&(!s.review||s.review.stageAccepted)&&!s.rework&&['layers','component','check'].includes(followUp(r,id)?.route);
+ return s?.phase==='restyle'&&(!s.review||s.review.stageAccepted)&&!s.rework&&['layers','component','check'].includes(deferredRoute(r,id));
 }
 // 跨页仅复用已核实的配置映射，时刻、数值和角色实例均需逐页复核。
 export function configurationHints(r,id){

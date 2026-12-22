@@ -34,6 +34,8 @@ const navigation=/导航|(?:^|[-_\s])(?:nav|navigation|tab)(?:[-_\s]|$)/i;
 const attachment=/角标|红点|加号|(?:^|[-_\s])(?:badge|plus|add|dot)(?:[-_\s]|$)/i;
 
 function regionFor(layer,layout,name){
+ if(layer.restorationMember?.key==='__popup_mask__')return 'background';
+ if(layer.restorationMember?.popupForeground)return 'modal';
  if(isReturn(layer)&&layer.y<layout.height*.25)return 'top';
  if(/弹窗|浮层|对话框|(?:^|[-_\s])(?:modal|dialog|popup)(?:[-_\s]|$)/i.test(name))return 'modal';
  if(layer.type==='image'&&(/背景|(?:^|[-_\s])(?:background|backdrop|bg)(?:[-_\s]|$)/i.test(name)||
@@ -177,6 +179,8 @@ function anchor(value,point,size){
 
 function place(layer,assignment,origin,rule,design,viewport,safeBounds){
  const {region}=assignment;
+ if(region==='background'&&layer.restorationMember?.key==='__popup_mask__'&&layer.x===0&&layer.y===0&&layer.width===design.width&&layer.height===design.height)
+  return {instanceId:layer.id,region,scale:1,x:0,y:0,width:viewport.width,height:viewport.height};
  if(assignment.fitWidth){
   const factor=viewport.width/design.width;
   return {instanceId:layer.id,region,scale:1,x:round(layer.x*factor),y:round(viewport.height+layer.y-design.height),

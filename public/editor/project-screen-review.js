@@ -361,6 +361,7 @@ export function initProjectScreenReview({api,address,getProject,getPage,isVisibl
     onProgress();
    }).catch(()=>{if(sequence===generation)cache=null;});
   },
+  invalidate(){if(cache)cache.revision=null;this.render();},
   refreshFilter:onChangeFilter,
   restore(){if(address?.searchParams.get('screenReview')==='1')return open('page',address.searchParams.get('screenReviewBatch'));}
  };

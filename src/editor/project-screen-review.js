@@ -13,7 +13,7 @@ const observationUrl=(projectId,pageId,sourceVersionId)=>'/api/canvas/component-
 const workbenchHref=(batchId,itemId,entryId)=>'/batch-workbench?'+new URLSearchParams({batchId,...(entryId?{resumeEntryId:entryId}:{})})+
  (entryId?'#batch-resume':itemId?'#batch-restyle-'+itemId:'#batch-restyle');
 
-export function createProjectScreenReview(service,workbench,restyle,resume,style,canvasRestyle){
+export function createProjectScreenReview(service,workbench,restyle,resume,style,canvasRestyle,screenDecisions){
  const error=(message,status=409)=>service.editError(message,status);
 
  function describeProjectPage(project,page){
@@ -22,7 +22,9 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
   const describe=({id,sha256})=>({id,sha256,imageUrl:observationUrl(project.id,page.id,id)});
   const source=original?describe(original):null;
   const adopted=currentImageAdoption(page,false);
-  const selection=selected&&visual.selection&&(!adopted||adopted.kind==='candidate')&&
+  const exact=adopted?.kind==='candidate'&&sources.find(s=>s.id===adopted.componentSource?.versionId&&s.sha256===adopted.componentSource.sha256&&
+   visual.candidates.some(c=>c.id===s.id)&&!isVisualCandidateRemoved(project,page,s.id));
+  const selection=exact?{...describe(exact),candidateId:exact.id,confirmedAt:adopted.adoptedAt}:selected&&visual.selection&&(!adopted||adopted.kind==='candidate')&&
     ![selected.id,visual.selection.candidateId].some(id=>isVisualCandidateRemoved(project,page,id))?
    {...describe(selected),candidateId:visual.selection.candidateId,confirmedAt:visual.selection.confirmedAt}:null;
   const candidates=visual.candidates.filter(candidate=>!candidate.screenReview&&!isVisualCandidateRemoved(project,page,candidate.id)&&
@@ -147,6 +149,7 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
     }
    }
   }
+  const decisions=!batchId&&screenDecisions?await screenDecisions(project):new Map();
   const receipts=project.visualDrafts?.screenReviews??[];
   const pages=[...byPage.values()].filter(page=>!batchId||scopes[0].pageIds.includes(page.pageId));
   for(const page of pages){
@@ -161,11 +164,17 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
      imageUrl:observationUrl(project.id,page.pageId,candidate.id),status:'candidate',batchId:candidate.screenReview.batchId});
    }
    for(const candidate of page.candidates){
+    const decision=decisions.get(candidate.id);
+    if(decision){
+     candidate.status=decision.decision==='repair'?'needs_repair':'formal';
+     candidate.reason=decision.note;
+     candidate.batchDecision=decision.decision;
+    }
     candidate.repair=receipts.findLast(receipt=>receipt.action==='repair'&&receipt.pages.some(row=>row.pageId===page.pageId&&row.id===candidate.id))?.pages[0]??null;
     if(candidate.repair)candidate.repairSchedule=receipts.findLast(receipt=>receipt.action==='repair-schedule'&&
      receipt.request.pageId===page.pageId&&receipt.request.candidateId===candidate.id)??null;
    }
-   const selectionRepair=page.candidates.some(candidate=>candidate.id===page.selection?.candidateId&&candidate.repair);
+   const selectionRepair=page.candidates.some(candidate=>candidate.id===page.selection?.candidateId&&(candidate.repair||candidate.batchDecision==='repair'));
    if(page.selection)page.selection.needsRepair=selectionRepair;
    const repair=page.candidates.some(candidate=>(candidate.status==='needs_repair'||candidate.repair)&&candidate.id!==page.selection?.candidateId);
    const adopted=new Set(receipts.filter(receipt=>receipt.action==='adopt').flatMap(receipt=>
@@ -181,7 +190,9 @@ export function createProjectScreenReview(service,workbench,restyle,resume,style
    const selectedOrigin=project.visualDrafts?.candidates.find(candidate=>candidate.id===page.selection?.id)?.screenReview;
    const waiting=page.runs.filter(row=>row.active&&(!page.selection||
     row.batchId===selectedOrigin?.batchId&&row.itemId===selectedOrigin?.itemId)).flatMap(row=>row.waitingFor);
-   page.stage=waiting.length?'awaiting-base':formal?'visual-review':selectionRepair||repair&&!page.selection?'needs-repair':
+   const latest=page.candidates.filter(c=>c.local).at(-1);
+   const currentRepair=latest?.batchDecision==='repair'&&(!selectedCandidate||latest.versionNumber>=selectedCandidate.versionNumber);
+   page.stage=currentRepair?'needs-repair':waiting.length?'awaiting-base':formal?'visual-review':selectionRepair||repair&&!page.selection?'needs-repair':
     page.selection?.needsRebuild?'visual-production':page.selection?'component-analysis':
     page.issues.length||page.runs.some(row=>row.status==='blocked')||page.requests.at(-1)?.status==='blocked'?'blocked':
     page.candidates.length?'visual-review':page.runs.length||page.requests.length?'visual-production':page.source?'original':null;

@@ -1,5 +1,6 @@
 import {readFile,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
+import {popupFor,popupCorrection} from './creative-popup.js';
 import {editOrigin} from './creative-adopted-edit.js';
 import {followUp,exactCandidate} from './creative-stage.js';
 import {checkHistory} from './creative-schedule.js';
@@ -22,8 +23,10 @@ export async function correctionsFor(service,project,pageId,sourceId){
  const s=r.progress[pageId];
  if(exactCandidate(project,pageId,s)!==candidate||r.cancelled||s.review?.decision==='hold')return [];
  const list=followUp(r,pageId);
- if(!list||list.route==='whole'||list.candidateSha256&&list.candidateSha256!==candidate.sha256)return [];
- return list.items.map(x=>({...x,batchId:id,candidateId:sourceId,...(source!==candidate?{originalCandidateId:candidate.id}:{})}));
+ const items=list&&list.route!=='whole'&&(!list.candidateSha256||list.candidateSha256===candidate.sha256)?[...list.items]:[];
+ const popup=popupFor(r.popupReviews,pageId,source,s);
+ if(popup)items.push(popupCorrection(popup));
+ return items.map(x=>({...x,batchId:id,candidateId:sourceId,...(source!==candidate?{originalCandidateId:candidate.id}:{})}));
 }
 
 // 仅在有明确依据且目标实例唯一时修改自动布局输入，保留原观察、历史版与后续人工覆盖。

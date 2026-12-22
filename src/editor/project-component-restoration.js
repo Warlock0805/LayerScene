@@ -12,6 +12,7 @@ import {restorationTextLayer,stableId} from './batch-workbench-layout.js';
 import {removeDegenerateGroups} from '../../public/editor/layer-organization.js';
 import {layersOnCanvas,observedPlacement,sourceToCanvas} from './canvas-assembly.js';
 import {componentPng,pngSize,samplePng} from './png.js';
+import {popupComposition,isPopupForeground} from './restoration-popup.js';
 import {decodeImportImage} from './import-image-decode.js';
 import {restoreValues} from './creative-corrections.js';
 import {applyProgress} from './progress-fill.js';
@@ -44,12 +45,14 @@ function applyObservedText(layer,texts){
  if(matches.length===1)applyObservedState(layer,matches[0]);
 }
 
-function stackingIssues(selected,texts){
+function stackingIssues(selected,texts,popup){
+ const foreground=layer=>isPopupForeground(popup,layer.componentId,layer.textIndex);
  const layers=[...selected.map(({row,referenceBBox,z})=>({name:row.name,componentId:row.id,referenceBBox,z})),
   ...texts.flatMap(({content,referenceBBox,z},textIndex)=>content?[{name:content,textIndex,referenceBBox,z}]:[])]
   .filter(layer=>layer.referenceBBox);
  const issues=new Map();
  for(const [index,first] of layers.entries())for(const second of layers.slice(index+1)){
+  if(popup&&foreground(first)!==foreground(second))continue;
   if(!overlaps(first.referenceBBox,second.referenceBBox))continue;
   for(const [layer,other] of [[first,second],[second,first]]){
    if(layer.z!==undefined&&layer.z!==other.z)continue;
@@ -343,12 +346,15 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    return matches?{...old,...item}:item;
   }):sourceTexts);
   const corrections=inspected.prepared.corrections??[];
+  const partition=!saved&&!template&&corrections.find(x=>x.kind==='popup'&&x.binding?.status==='bound'&&x.binding.popup);
+  const popup=partition?.binding?.popup;
   let applied=[];
   let orderChanges=[];
   if(!saved&&!template){
-   missing.push(...stackingIssues(selected,texts));
+   missing.push(...stackingIssues(selected,texts,popup));
    orderChanges=suggestOrder(selected,texts,source);
    applied=restoreValues(corrections,texts,selected);
+   if(popup)applied.push(partition.id);
   }
   if(template){
    const unplaced=selected.filter(s=>!s.inherited?.layerId);
@@ -377,13 +383,13 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const versionId=missing.length?null:stableId('component-restoration',target,source.sha256,list.listSha256,design,
    selected.map(({row,referenceBBox,artifactId,sha256,z,binding})=>[row.id,referenceBBox,artifactId,sha256,...(binding?[binding.source]:[]),...(z===undefined||saved?[]:[z])]),
    texts,saved?.version.fingerprint,...(saved&&selected.some(s=>s.instanceDetails)?[selected.map(s=>s.instanceDetails)]:[]),...(saved?[]:[fit?'instance-layout-v3':'instance-layout-v2',selected.map(item=>[item.repeatBoxes,item.fillBounds,
-    ...(legacySegment(item)?['visible-segment']:[]),...(item.progress?[item.progress]:[]),...(item.instanceDetails?[item.instanceDetails]:[])])]),...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]));
+    ...(legacySegment(item)?['visible-segment']:[]),...(item.progress?[item.progress]:[]),...(item.instanceDetails?[item.instanceDetails]:[])])]),...(template?[list.inheritance.key]:[]),...(sameBytes?['separate-members']:[]),...(popup?[popup]:[]));
   const versions=Object.values(choices.restorations??{}).filter(version=>version.sourceVersionId===target.sourceVersionId&&
    version.revisionId===target.componentRevision).map(version=>({...version,current:choices.current===layoutKey(version.id)}));
   const eligible=listStatus==='current'&&listFileStatus==='verified'?selected:[];
   const selectionDigest=sha(JSON.stringify([project.revision,target,design,source.sha256,list.listSha256,list.observationVersion,
    eligible.map(({row,artifactId,sha256,instanceDetails})=>[row.id,artifactId,sha256,instanceDetails])]));
-  return {project,page,choices,design,selected,source,list,saved,template,texts,restoration:{versionId,corrections,applied,
+  return {project,page,choices,design,selected,source,list,saved,template,texts,popup,restoration:{versionId,corrections,applied,
    selectionDigest,exportable:eligible.map(({row})=>({id:row.id,name:row.name})),
    available:selected.length,total:list.rows.length,blockingCount:missing.length,orderChanges,
    status:versionId?(versions.some(version=>version.id===versionId)?'generated':'ready'):'missing',issues,versions,
@@ -584,10 +590,22 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   fitArtwork(ordered,selected,source,design,artwork);
   for(const [index,text] of texts.entries()){
    if(!text.content||!text.referenceBBox)continue;
-   ordered.push({z:text.z,layer:restorationTextLayer(versionId,sourceTextStyle(text,source,rgba),index,conversion)});
+   ordered.push({z:text.z,textIndex:index,layer:restorationTextLayer(versionId,sourceTextStyle(text,source,rgba),index,conversion)});
   }
   ordered.sort((a,b)=>(a.z??Infinity)-(b.z??Infinity));
-  return {layout:{...design,instances:ordered.map(item=>item.layer),groups:[],canvasSizeOverride:design},components,versions,assets};
+  const {groups,instances,mask}=plan.popup?popupComposition(ordered,plan.popup,design,target.pageId,versionId):
+   {groups:[],instances:ordered.map(item=>item.layer)};
+  if(mask){
+   const {versionId:id,componentId,bytes,sha256}=mask;
+   const existing=project.versions.find(v=>v.id===id);
+   if(existing&&(existing.sha256!==sha256||existing.componentId!==componentId||project.libraryTrash?.includes(id)))
+    throw error('请核对已有遮罩素材版本。');
+   if(detached)assets.push(mask);
+   else await storeVerifiedProjectFile(service,directory,id+'.png',bytes);
+   if(!project.components.some(c=>c.id===componentId))components.push({id:componentId,name:'全屏遮罩'});
+   if(!existing)versions.push({id,componentId,styleVersionId:componentStyleId(project,target.pageId),mime:'image/png',sha256,width:design.width,height:design.height,createdAt:new Date().toISOString(),originalFile:'assets/'+id+'.png'});
+  }
+  return {layout:{...design,instances,groups,canvasSizeOverride:design},components,versions,assets};
  }
 
  async function inheritedLayout(plan,ordered,components,versions,assets,detached,versionId){
@@ -700,7 +718,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const controls=new Set(selected.flatMap(s=>s.instanceDetails?.map(d=>d.controlId).filter(Boolean)??[]));
   const texts=plan.texts.filter(t=>controls.has(t.controlId));
   // 只按所选观察实例制作内存布局，不生成或替换工程中的分层稿。
-  const {layout,assets,versions}=await makeLayout(target,{...plan,selected,texts,saved:null,template:null},
+  const {layout,assets,versions}=await makeLayout(target,{...plan,selected,texts,popup:null,saved:null,template:null},
    stableId('selected-observations',target,list.observationVersion),{detached:true});
   for(const layer of layout.instances)if(layer.type==='image'&&!layer.canvasPlacement.referenceBBox){
    const bytes=assets.find(a=>a.versionId===layer.versionId).bytes;

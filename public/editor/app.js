@@ -767,7 +767,7 @@ async function api(path,body){
  return conversations?conversations.request(path,body):rawApi(path,body);
 }
 const styleCatalog=createGlobalStyleCatalog(rawApi);
-const projectCreative=initProjectCreative({api:rawApi,token,catalog:styleCatalog,getProject:()=>project,getPage:currentPage,acceptProject,
+const projectCreative=initProjectCreative({api:rawApi,token,catalog:styleCatalog,getProject:()=>project,getPage:currentPage,acceptProject,onReview:()=>projectScreenReview.invalidate(),
  checkSaved(){
   if(dirty||inlineEditor||pending||dragging||[...drafts.values()].some(value=>Object.keys(value).length))throw Error('请先完成编辑并保存工程。');
  }});
@@ -1244,17 +1244,21 @@ function pageProgress(page){
  }
  if(requests.at(-1)?.status==='stopped')return {label:'已停止'};
  if(requests.at(-1)?.status==='failed')return {label:'需要处理',needsReview:true,task:true};
- if(adoptedImageVersion(page)?.kind==='layered')return layeredPageProgress(page);
  const screen=projectScreenReview.page(page.id),screenLabel=projectScreenReview.label(page.id);
+ if(adoptedImageVersion(page)?.kind==='layered'){
+  const progress=layeredPageProgress(page);
+  return screen?.stage==='needs-repair'?{...progress,label:'整图需返修 · '+progress.label,needsReview:true}:progress;
+ }
+ if(screen?.stage==='needs-repair')return {label:screenLabel,needsReview:true};
  if(!placedVisual&&screenLabel&&screen.stage!=='component-analysis')return {label:screenLabel};
  const analysis=project.referencePlanning?.requests.filter(r=>r.context?.pageId===page.id&&belongsToCurrentVersion(project,page.id,r.context)).at(-1),issue=analysisResultIssue(analysis);
  if(issue)return {label:issue,needsReview:true,task:true};
  const draft=pageDraft(project,page.id),visual=visualPageState(project,page.id);
  if(draft){const assembly=currentAssemblyProgress(page);if(assembly)return assembly;if(!project.referencePlanning.approvals.some(a=>a.digest===draft.digest&&a.pageId===page.id&&belongsToCurrentVersion(project,page.id,a)))return {label:'清单待确认',needsReview:true};}
  if(placedVisual)return {label:'已入画布'};
- if(screen?.stage==='component-analysis'&&visual.selection){
-  const candidate=visual.candidates.find(item=>item.id===visual.selection.candidateId);
-  const reference=project.referencePlanning?.references.find(item=>item.id===visual.selection.referenceId);
+ if(screen?.stage==='component-analysis'&&screen.selection){
+  const candidate=visual.candidates.find(item=>item.id===screen.selection.candidateId);
+  const reference=project.referencePlanning?.references.find(item=>item.id===visual.selection?.referenceId&&visual.selection?.candidateId===candidate?.id);
   const list=(project.canvasComponentLists??[]).findLast(item=>item.pageId===page.id&&
    (candidate&&item.sourceVersionId===candidate.id&&item.sourceSha256===candidate.sha256||
     reference&&item.sourceVersionId===reference.id&&item.sourceSha256===reference.sha256));
@@ -2246,10 +2250,11 @@ function renderCanvasStep(page){
  const previewState=[labels[kind],marker].filter(Boolean).join(' · ');
  const versionLabel=adoption&&adopted?.id===adoption.versionId?screenVersionName(adopted):adoption?.versionId.slice(0,8);
  const adoptionState=adoption?[(adoption.kind==='layered'?'已采用分层稿':'已采用整图'),versionLabel,adoption.name].join(' · '):null;
- const graphStatus=adoptionState??(adopted?'已采用整图 · '+screenVersionName(adopted):pendingVersions.length?'整图待确认':phase);
+ const repair=review?.stage==='needs-repair';
+ const graphStatus=repair?['整图需返修',adoptionState].filter(Boolean).join(' · '):adoptionState??(adopted?'已采用整图 · '+screenVersionName(adopted):pendingVersions.length?'整图待确认':phase);
  $('#current-page-name').textContent=$('#current-page-name').title=page.name;
  $('#canvas-version').textContent=$('#canvas-version').title=showImageVersions?graphStatus:previewState;
- $('#canvas-stage').textContent=adoption?adoption.kind==='layered'?
+ $('#canvas-stage').textContent=repair?(adoption?.kind==='layered'?layeredPageProgress(page).label:showImageVersions?'':'整图需返修'):adoption?adoption.kind==='layered'?
   layeredPageProgress(page).label:'分层还原稿待生成':
   delivery?.ready&&restoration&&!pendingVersions.length&&review?.stage!=='needs-repair'?'已确认三种画幅':
   adopted&&!restoration&&!deliveryPreview?'分层还原稿待生成':showImageVersions?'':phase;
@@ -2266,10 +2271,11 @@ function renderCanvasStep(page){
     const {id,sha256}=pendingVersions[0];setCanvasVersion({kind:'candidate',id,sha256});
    }else openCanvasVersions({pendingOnly:true,origin:action});
   };
+ }else if(repair){
+  label='查看返修';runAction=()=>$('#project-screen-review-page').onclick();
+  showAdaptation=adoption?.kind==='layered';
  }else if(adoption?.kind==='layered'){
   showAdaptation=true;
- }else if(!adoption&&review?.stage==='needs-repair'){
-  label='查看返修';runAction=()=>$('#project-screen-review-page').onclick();
  }else if(!adoption&&restoration){
   showAdaptation=true;
  }else if(!adoption&&!adopted){
@@ -2284,7 +2290,7 @@ function renderCanvasStep(page){
  if(menuAction)runAction=()=>menuAction.onclick();
  action.dataset.menuAction=menuAction?.id??'';
  const showDelivery=showAdaptation&&!!delivery?.ready;
- action.hidden=canvasEditing||showAdaptation||!runAction;
+ action.hidden=canvasEditing||showAdaptation&&!repair||!runAction;
  canvasAdaptationRecheck.hidden=canvasEditing||!(showImageVersions||showAdaptation);
  canvasAdaptationRecheck.classList.toggle('primary',showAdaptation&&!showDelivery);
  canvasDeliveryActions.hidden=canvasEditing||!showDelivery;

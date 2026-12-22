@@ -5,7 +5,7 @@ import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
 import {creativeStages,creativeSkip,creativeBudget,reviewedWhole,revisionRangeFor} from './creative-scope.js';
 
-export function initProjectCreative({api,token,catalog,getProject,getPage,acceptProject,checkSaved}){
+export function initProjectCreative({api,token,catalog,getProject,getPage,acceptProject,checkSaved,onReview}){
  const by=id=>document.querySelector('#'+id),style=id=>by('project-style-'+id),batch=id=>by('creative-'+id);
  const node=(tag,text)=>{const el=document.createElement(tag);if(text!=null)el.textContent=text;return el;};
  const options=(select,entries,value)=>{
@@ -262,7 +262,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  };
  options(batch('defect'),Object.entries(defects));
  const reviewable=()=>task.items.filter(p=>p.candidate&&!p.transfer&&!p.rework);
- const continuous=()=>task?.stage==='restyle'&&task.rules?.firstReview==='batch'&&['project-restyle-v6','project-restyle-v7'].includes(task.workflows.design?.version);
+ const continuous=()=>task?.continuous===true;
  const stageNames={layers:'分层修正',component:'组件修正',check:'集中复核',whole:'整图返修',pass:'保留通过',protected:'保护原记录'};
  const findingNames={number:'动态数字',time:'倒计时',config:'配置文字',quality:'品质标签',progress:'显示进度',layer:'层级布局',component:'独立组件',avatar:'头像对应',check:'待核实',whole:'整图问题'};
  const reviewDialog=batch('reassessment'),summary=batch('reassessment-summary'),reviewAlert=batch('review-alert');
@@ -333,6 +333,65 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    }
   });
  }
+ const popup=id=>batch('popup-'+id),audit=popup('audit');
+ let auditData;
+ const popupWritable=p=>!p.disabled&&(!p.stale||p.reselected);
+ function updateCount(){
+  popup('count').textContent='已选 '+auditData.pages.filter(p=>p.route!=='skip'&&popupWritable(p)).length+' / '+auditData.pages.length+' 页';
+ }
+ function showPopup(){
+  const {pages,batchId}=auditData,select=popup('page'),p=pages.find(x=>x.pageId===select.value);
+  const choices=[...pages,...auditData.references];
+  const base=choices.find(x=>x.pageId===p.baseId);
+  const pending=p.stale&&!p.reselected;
+  options(popup('base'),[...pending?[['pending','底图已变化 · 暂保留原记录']]:[],['','本页识别 · 核对底图'],...choices.filter(x=>p.baseIds.includes(x.pageId)).map(x=>[x.pageId,x.name+(x.external?' · 工程采用版':'')])],pending?'pending':p.baseId);
+  if(pending)popup('base').options[0].disabled=true;
+  for(const key of ['route','opacity','note','base']){
+   popup(key).disabled=p.disabled||pending&&key!=='base';
+   if(key!=='base')popup(key).value=p[key]??'';
+   popup(key).oninput=()=>{
+    p[key==='base'?'baseId':key]=key==='opacity'?popup(key).value===''?null:popup(key).valueAsNumber:popup(key).value|| (key==='base'?null:'');
+    if(key==='base'){if(p.stale)p.reselected=true;p.opacity=null;p.sample=null;p.suggestedOpacity=null;showPopup();}
+    updateCount();
+   };
+  }
+  const images=popup('pictures');
+  images.replaceChildren();
+  const candidate=row=>row.url??path()+'/creative/comparison?'+new URLSearchParams({batchId,pageId:row.pageId,type:'candidate',candidateId:row.candidateId});
+  for(const [title,src] of [['候选 · '+p.name,candidate(p)],['原图',p.source],['底图 · '+base?.name,base&&candidate(base)]]){
+   if(!src)continue;
+   const a=node('a',title),img=node('img');
+   a.href=img.src=src;a.target='_blank';a.rel='noopener';img.alt=title;a.append(img);images.append(a);
+  }
+  popup('hints').textContent=[...p.warnings,p.suggestedOpacity!=null&&'原图估计压暗 '+p.suggestedOpacity+'%',p.sample&&'候选周边估计压暗 '+p.sample.opacity+'% · 亮区 '+p.sample.bright+'%'].filter(Boolean).join(' · ')||'核对底图元素是否穿过遮罩或遮挡前景。';
+  updateCount();
+ }
+ popup('page').onchange=showPopup;
+ popup('next').onclick=()=>{const s=popup('page');s.selectedIndex=(s.selectedIndex+1)%auditData.pages.length;showPopup();};
+ popup('close').onclick=()=>audit.close();
+ audit.oncancel=e=>{if(popup('save').disabled)e.preventDefault();};
+ reviewAction('popup-open',reviewStatus,'正在核对层级…',()=> '正在比对原图、候选和同族底图，生图 0 次。',async()=>{
+  const expected=task,ref={action:'popupAudit',batchId:task.batchId,hash:task.hash};
+  const {pages,stamp,references}=await request('editor-control',ref);
+  if(expected!==task||!panel.open)return;
+  if(!pages.length)throw Error('没有可复审的候选。');
+  auditData={...ref,pages,stamp,references};
+  options(popup('page'),pages.map(p=>[p.pageId,(p.disabled?'待核实 · ':p.recommended?'建议 · ':'')+p.name]),pages.find(p=>p.recommended&&!p.disabled)?.pageId);
+  popup('only').checked=false;showPopup();popup('status').textContent='';reviewStatus.textContent='预览完成，尚未保存。';audit.showModal();
+ });
+ reviewAction('popup-save',popup('status'),'正在保存…',()=> '正在核对候选和依赖，生图 0 次。',async()=>{
+  const {pages,references,...ref}=auditData;
+  const changes=pages.filter(p=>(!popup('only').checked||p.pageId===popup('page').value)&&popupWritable(p)&&(p.route!=='skip'||p.registered)).map(({pageId,baseId,opacity,route,note,reselected})=>({pageId,baseId,opacity,route,note,reselected}));
+  if(!changes.length)throw Error('请选择需要处理的页面。');
+  const invalid=changes.find(p=>p.route==='whole'&&!p.note.trim());
+  if(invalid){popup('page').value=invalid.pageId;showPopup();throw Error('请说明必须整图复核的原因。');}
+  popup('body').inert=popup('close').disabled=popup('only').disabled=true;
+  try{
+   const {saved}=await request('editor-control',{...ref,changes,confirmed:true});
+   await read(ref.batchId);audit.close();
+   reviewStatus.textContent='专项清单已保存 · '+saved+' 页 · 生图 0 次。识别组件时逐页核对。';
+  }finally{popup('body').inert=popup('close').disabled=popup('only').disabled=false;}
+ });
  reviewAction('reassess',reviewStatus,'正在复审…',()=>`正在核对 ${task.items.length} 页的候选和历史审核记录，请稍候。生图 0 次。`,async()=>{
   const expected=task;
   const data=await request('editor-control',{action:'reassess',batchId:task.batchId,hash:task.hash});
@@ -367,9 +426,9 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(list.length)root.append(node('strong','修正清单 · '+stageNames[p.followUp.route]));
   for(const x of list){
    const row=node('div');
-   row.append(node('p',findingNames[x.kind]+' · '+x.target+'　'+x.actual+' → '+x.expected+' · '+({config:'已核实配置',source:'原图示例',inferred:'待核实'})[x.basis]));
+   row.append(node('p',(x.kind==='popup'?'专项复审':findingNames[x.kind])+' · '+x.target+'　'+x.actual+' → '+x.expected+' · '+({config:'已核实配置',source:'原图示例',inferred:'待核实'})[x.basis]));
    if(x.resolution)row.append(node('small','已核销 · '+x.resolution.evidence));
-   else if(x.kind!=='whole'){
+   else if(x.kind!=='whole'&&x.kind!=='popup'){
     const evidence=node('input'),close=node('button','核销此项');
     evidence.placeholder='完成后的核对依据';evidence.maxLength=600;
     connect(close,batch('feedback'),async()=>{
@@ -642,6 +701,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
     ...(adopt?{adopt,candidateSha256:row.candidate.sha256,expectedWholeId:row.currentWholeId,replaceWholeId:batch('replace').checked?row.currentWholeId:undefined}:{}),
     foregroundOnly:!!popup&&decision==='pass',affected:affected.filter(x=>x.check.checked&&(decision==='repair'||decision==='pass'&&x.ref.changed)).map(x=>x.ref),verified:adopt||batch('verified').checked,note:batch('note').value,defect:decision==='repair'?batch('defect').value:undefined});
    if(adopt)acceptProject(await api(path()));
+   onReview?.();
    await read(previous.batchId);
   }finally{button.textContent=caption;}
   if(adopt&&!task.items.some(i=>i.pageId===row.pageId&&i.candidate?.id===row.candidate.id&&reviewedWhole(i)))
@@ -1025,7 +1085,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   observe.disabled=!reviewed.length;
   observe.textContent='一键批量识别组件 · 已通过并采用 '+reviewed.length+' 页';
   observe.title='核对本批次已采用整图，跳过已有清单、受保护或正在处理的页面。自动复制提示词，0 次生图。';
-  batch('reassess').hidden=batch('central').hidden||!!task.cancelled||!Object.hasOwn(task,'roles');
+  batch('popup-open').hidden=batch('reassess').hidden=batch('central').hidden||!!task.cancelled||!Object.hasOwn(task,'roles');
   const fixes=candidates.filter(p=>pendingCorrections(p).length),outstanding=fixes.flatMap(pendingCorrections).length;
   const saved=task.reviewHistory?.length>0;
   const focus=batch('show-corrections'),guide=batch('review-next');

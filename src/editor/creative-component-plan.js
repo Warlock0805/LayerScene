@@ -4,8 +4,8 @@ import {digest} from './reference-planning.js';
 import {isDeepStrictEqual} from 'node:util';
 
 export async function componentGuide(){
- const text=await readFile(new URL('resources/creative-workflow/component-reuse-v3/SKILL.md',installationRoot),'utf8');
- return {version:'component-reuse-v3',sha256:digest(text),text};
+ const text=await readFile(new URL('resources/creative-workflow/component-reuse-v4/SKILL.md',installationRoot),'utf8');
+ return {version:'component-reuse-v4',sha256:digest(text),text};
 }
 
 function sourceOf({pageId,name,source,list,style}){
@@ -17,13 +17,16 @@ export function componentScope(items,pages,reviewed,bad,stage){
  const sources=pages.filter(p=>p.list&&!p.issue).map(sourceOf);
  for(const item of items){
   const row=reviewed?.find(r=>r.pageId===item.pageId)??(stage==='observe'?item.componentOrigin:null);
-  const edge=row?.link;
+  const popup=stage==='observe'&&item.corrections?.find(c=>c.kind==='popup')?.popup;
+  const edge=popup?(popup.base&&{baseId:popup.base.pageId,kind:'modal_panel',delta:'复用可见底图组件，独立识别弹窗与遮罩'}) :row?.link;
   if(edge){
    const parent=pages.find(p=>p.pageId===edge.baseId);
    const inBatch=items.some(p=>p.pageId===edge.baseId);
-   if(parent?.source&&(inBatch||sources.some(x=>x.pageId===edge.baseId))&&parent.style?.digest===item.style?.digest){
+   if(popup&&(parent?.source?.versionId!==popup.base.versionId||parent.source.sha256!==popup.base.sha256)){
+    item.componentIssue='专项底图版本已变化，请核对最新采用版后重新复审。';
+   }else if(parent?.source&&(inBatch||sources.some(x=>x.pageId===edge.baseId))&&parent.style?.digest===item.style?.digest){
     item.componentBase={pageId:parent.pageId,name:parent.name,versionId:parent.source.versionId,inBatch,kind:edge.kind,delta:edge.delta,
-     historicalVersion:row.base?.versionId,changed:!!row.base?.versionId&&row.base.versionId!==parent.source.versionId};
+     historicalVersion:row?.base?.versionId,changed:!!row?.base?.versionId&&row.base.versionId!==parent.source.versionId};
    }else item.componentNotice='父页未纳入或没有同风格可核对清单，按本页整图完整识别';
   }
   const refs=item.list?.reuseSources??[];
@@ -118,7 +121,7 @@ export function incrementalReceipt(plan,input,bad){
    bad('请独立观察进度、存疑或变化组件。');
   const {componentId,referenceBBox,z,repeatBoxes,instanceDetails,evidence:proof}=d;
   expanded.push({componentId,referenceBBox,z,repeatBoxes,instanceDetails,evidence:proof,
-   ...(o.palette&&output.skill.version==='component-reuse-v3'?{palette:o.palette}:{}),includes:o.includes,excludes:o.excludes,
+   ...(o.palette&&['component-reuse-v3','component-reuse-v4'].includes(output.skill.version)?{palette:o.palette}:{}),includes:o.includes,excludes:o.excludes,
    status:'observed',observationMethod:'actual-image-review'});
   links.push({pageId:d.pageId,sourceId:d.sourceId,componentId,revisionId:source.revisionId,sha256:source.sha256,
    observationVersion:source.observationVersion,sourceVersionId:source.sourceVersionId,sourceSha256:source.sourceSha256});
@@ -133,7 +136,7 @@ export function incrementalReceipt(plan,input,bad){
   if(changes.some(id=>!observations.some(o=>o.componentId===id)))bad('变化件需要本页实际观察。');
   if(correctionReview.length!==pending.length)bad('请逐项核对修正清单，依据不足时保留待核对。');
   const fixes=pending.map(c=>bindCorrection(c,correctionReview.find(x=>x?.id===c.id),result,links,bad));
-  const unique=fixes.filter(x=>x.status==='bound').map(x=>x.componentId??'text:'+x.textIndex);
+  const unique=fixes.filter(x=>x.status==='bound'&&!x.popup).map(x=>x.componentId??'text:'+x.textIndex);
   if(new Set(unique).size!==unique.length)bad('多条修正指向相同实例，请拆分或保留待核对。');
   return {digest:output.digest,base:output.base,links,changes,fixes,decisions:decisions.map(({pageId,sourceId,action,componentId,evidence})=>({pageId,sourceId,action,componentId,evidence}))};
  }};
@@ -144,6 +147,20 @@ function bindCorrection(c,r,result,links,bad){
  const fix={id:c.id,status:r.status,evidence:r.evidence};
  if(r.status==='pending')return fix;
  if(c.expected!==r.expected)bad('修正目标值与复审不一致。');
+ if(c.kind==='popup'){
+  const {foreground,foregroundTexts,opacity}=r;
+  if(!['layers','component'].includes(c.popup.route))bad('专项仍待核对，请先完成复审。');
+  if(!Number.isInteger(opacity)||opacity<0||opacity>100||c.popup.opacity!==null&&opacity!==c.popup.opacity)
+   bad('请核对遮罩浓度与专项清单。');
+  if(!Array.isArray(foreground)||!foreground.length||!Array.isArray(foregroundTexts)||
+   new Set(foreground).size!==foreground.length||new Set(foregroundTexts).size!==foregroundTexts.length||
+   foreground.some(id=>!result.observations.some(o=>o.componentId===id&&!o.question))||
+   foregroundTexts.some(i=>!Number.isInteger(i)||!result.ordinaryTexts[i]))
+   bad('请按清单逐件核对弹窗前景和独立文字。');
+  if(c.popup.route==='component'&&foreground.every(id=>links.some(l=>l.componentId===id)))
+   bad('请单独观察需补全的前景组件。');
+  return {...fix,popup:{foreground,foregroundTexts,opacity,base:c.popup.base}};
+ }
  if(['config','number','time','quality'].includes(c.kind)){
   const t=result.ordinaryTexts[r.textIndex];
   if(!Number.isInteger(r.textIndex)||!t||!t.content||![c.actual,c.expected].includes(t.content))bad('请定位需修正的独立普通文字。');

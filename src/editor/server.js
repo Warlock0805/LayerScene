@@ -170,7 +170,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
   });
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
   const projectDelivery=createProjectDelivery(service,projectRestoration,batchWorkbenchRestyle,{workbench:batchWorkbench,workbenchLayout,openDirectory});
-  const projectScreenReview=createProjectScreenReview(service,batchWorkbench,batchWorkbenchRestyle,batchWorkbenchResume,batchWorkbenchStyle,canvasRestyles);
+  const projectScreenReview=createProjectScreenReview(service,batchWorkbench,batchWorkbenchRestyle,batchWorkbenchResume,batchWorkbenchStyle,canvasRestyles,project=>creativeBatches.screenDecisions(project));
   const workbenchProgramDelivery=createBatchWorkbenchProgramDelivery(service,batchWorkbench,workbenchLayout,workbenchAdaptation,batchWorkbenchRestyle);
   const batchWorkbenchExecution=createBatchWorkbenchExecution(service,batchWorkbench,{restyle:batchWorkbenchRestyle,componentAssets:workbenchComponentAssets});
   const projectCanvasReuse=createProjectCanvasReuse(service,batchWorkbench,{

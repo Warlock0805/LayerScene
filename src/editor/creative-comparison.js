@@ -1,3 +1,4 @@
+import {popupFor,popupCorrection,edgeMatch,perimeter} from './creative-popup.js';
 import {adoptedEdit} from './creative-adopted-edit.js';
 import {readSource} from './canvas-sources.js';
 import {digest} from './reference-planning.js';
@@ -77,7 +78,28 @@ export async function suggestions(service,project,pages,cache){
    family(best.page.name)!==family(p.name)?'shared_frame_page':'same_family_variant',score:Math.round(best.score*100),
    masked:!!best.overlay,
    delta:best.overlay?'对照「'+best.page.name+'」核对浮层类型、遮罩下的数字与状态，沿用已验收底图，仅修改差异区、遮罩和前景。':'对照「'+best.page.name+'」与「'+p.name+'」，仅重绘变化的内容、状态和遮罩。'};
-  seen.push({page:p,thumb:pixels});
+  seen.push({page:p,thumb:pixels,edges:perimeter(pixels)});
+ }
+ // 名称长度不代表层级。保留已有同族关系，只为独立页补充高置信的跨名称暗罩建议。
+ for(const {page,edges,thumb} of seen){
+  if(result[page.pageId])continue;
+  const matches=[];
+  for(const other of seen){
+   const base=other.page;
+   if(page===base||base.style.digest!==page.style.digest||base.design.width!==page.design.width||
+     base.design.height!==page.design.height||family(page.name)===family(base.name)||result[base.pageId]?.masked)continue;
+   const fit=edgeMatch(edges,other.edges);
+   if(!fit||fit.opacity<22||fit.score<85||!structured(other.thumb)||veilMatch(thumb,other.thumb)<.55)continue;
+   let id=base.pageId;
+   while(result[id]&&id!==page.pageId)id=result[id].baseId;
+   if(id!==page.pageId)matches.push({base,score:fit.score});
+  }
+  matches.sort((a,b)=>b.score-a.score);
+  if(matches.length&&(!matches[1]||matches[0].score-matches[1].score>=4)){
+   const {base,score}=matches[0];
+   result[page.pageId]={baseId:base.pageId,score,kind:'modal_panel',masked:true,
+    delta:'跨名称遮罩匹配，核对「'+base.name+'」的状态，保留底图，新增遮罩与前景。'};
+  }
  }
  return result;
 }
@@ -119,6 +141,14 @@ export async function reviewView(service,project,task,onlyPage){
   row.adopted=true;
   row.displayState='approved';
   delete row.drift;
+ }
+ for(const row of task.items){
+  const popup=popupFor(task.popupReviews,row.pageId,row.candidate,row);
+  if(!popup)continue;
+  row.popupPlan=popup;
+  const correction=popupCorrection(popup);
+  const items=row.followUp?.route==='whole'?[]:row.followUp?.items??[];
+  row.followUp={...row.followUp,route:correction.route,items:[...items,correction]};
  }
  return task;
 }

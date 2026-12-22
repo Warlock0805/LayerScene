@@ -2,7 +2,9 @@
 
 ## 升级与注册验收
 
-已有叠境安装时，在仓库根目录运行一条命令即可完成本机升级。首次安装沿用下文的本地来源注册步骤。
+使用 Windows x64 市场 ZIP 时，按[安装与恢复说明](../../docs/plugin-install-windows.md)核对签名指纹、注册市场并启用插件。已安装的用户从「更多 → 关于叠境」检查正式版本。维护者参阅[构建与签名](../../docs/plugin-market-build.md)。
+
+下面的命令用于从开发仓库升级本机插件。首次接入开发仓库时先[注册仓库来源](#首次安装)。
 
 ```powershell
 npm run plugin:upgrade
@@ -14,7 +16,7 @@ npm run plugin:upgrade
 
 聊天由 Codex 加载。升级后重新打开目标聊天，可让 Codex「读取当前会话实际公开的叠境工具名称，传给 npm run plugin:verify，核对升级结果」。该命令从标准输入读取 JSON 字符串数组，接受 `mcp__layerscene__layerscene_…` 或 `layerscene_…` 格式。只传当前聊天的叠境工具名，保留宿主返回的实际集合。程序自动排除 MCP 清单中仅供面板调用的工具。
 
-日常只读检查使用 `npm run plugin:check`，可独立核对仓库、发布源和本机安装。聊天清单由 Codex 宿主提供，单独执行本机检查会显示聊天待核对。最终验收以 `plugin:verify` 退出码 0 为准。若本机三处一致而聊天缺项，重新打开聊天或重启 Codex 再验。仍有差异时核对插件启用状态和宿主可见范围。
+日常只读检查使用 `npm run plugin:check`，可独立核对仓库、发布源和本机安装。聊天清单由 Codex 宿主提供，单独执行本机检查会显示聊天待核对。工具名核对通过后，还需检查变更的参数。若宿主把嵌套类型显示为 `unknown`，用 `layerscene_component_observation` 的 `action=probe` 传入合成样本，并核对单件与批量制作目标中的 `productionListSha256` 和 `productionPlanDigest`。参见[实际聊天核验记录](../../.scratch/component-states-and-plugin-delivery/evidence/19/host-0.1.26.md)。若本机三处一致而聊天缺项，重新打开聊天或重启 Codex 再验。仍有差异时核对插件启用状态和宿主可见范围。
 
 维护新版时，同步 `plugin.json`、`.codex-plugin/plugin.json` 和 MCP `initialize` 返回的版本。聊天工具在 `skills/open-canvas/SKILL.md` 中保留调用指引，面板专用工具由 `batch-workbench-panel.html` 引用。运行 `node --test test/editor/plugin-upgrade.test.js` 核对注册与升级逻辑。
 
@@ -46,7 +48,7 @@ npm run plugin:upgrade
 
 `layerscene_batch_workbench` 返回当前工作台的完整地址。用原 `batchId`、链接或「已保存批次」在其他聊天或重开 Codex 后继续。工作台顶部的工程入口可返回分层编辑器。
 
-插件复用 `http://127.0.0.1:4325/` 上运行的叠境编辑器。正常 `npm start` 将启动入口与显式配置的工程目录记录到 LayerScene 本机私有目录的 `editor-launch.json`，供已安装到 Codex 缓存中的插件冷启动时使用。编辑器按原数据位置配置打开工程。初次安装后请从叠境安装目录启动一次编辑器，以便登记该安装的启动入口；更换安装目录后同样从新目录启动一次。打开失败时可按工具提示检查现有地址或启动配置，再在当前聊天重试。
+插件优先复用 [4325 上的叠境服务](http://127.0.0.1:4325/)。服务未运行时，完整市场包从插件内的 `app/src/editor/start.js` 启动。开发仓库的 `npm start` 会将启动入口和显式配置的工程目录登记到本机私有目录的 `editor-launch.json`。使用仓库来源的缓存插件时，若启动记录失效，请先保存工程，再从当前仓库启动一次编辑器更新记录。
 
 ## 向分层工程导入图片
 
@@ -156,7 +158,7 @@ W06 专用面板 `ui://layerscene/existing-assets-v1.html` 由 `mode: "existing-
 
 ### 首次安装
 
-官方[插件打包说明](https://developers.openai.com/plugins/build/plugins)和[本机 STDIO 说明](https://developers.openai.com/plugins/deploy/desktop-only)介绍本地插件接入。仓库的 `plugins/.agents/plugins/marketplace.json` 声明 `layerscene-local`。首次安装时在仓库根目录运行以下命令。
+官方[插件打包说明](https://developers.openai.com/plugins/build/plugins)和[本机 STDIO 说明](https://developers.openai.com/plugins/deploy/desktop-only)介绍本地插件接入。仓库的 `plugins/.agents/plugins/marketplace.json` 声明 `layerscene-local`。开发者首次使用仓库来源时，在仓库根目录运行以下命令。
 
 ```powershell
 codex plugin marketplace add ./plugins --json

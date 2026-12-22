@@ -1,5 +1,7 @@
 # 叠境 · LayerScene 验收清单
 
+组件状态、配色、手修与 Windows 插件交付按[专项规格](../.scratch/component-states-and-plugin-delivery/spec.md)验收，[逐项结果](../.scratch/component-states-and-plugin-delivery/acceptance.md)区分隔离测试、本机安装和独立设备验证。
+
 编辑器按[重构规格](../.scratch/editor-refactor/spec.md)验收，覆盖范围与限制见[全量回归记录](../.scratch/editor-refactor/issues/36-editor-regression.md)。网页消息闭环已通过原产品任务 01 的实际验证；工程主聊天增量以[稳定编号 A01 至 A13](../.scratch/unified-project-coordination/spec.md)及[专项验收矩阵](../.scratch/unified-project-coordination/evidence/06-acceptance-matrix.md)为准，各项完成状态以对应任务证据为准。
 
 当前分类结论见[批次工作流实施与验收索引](../.scratch/workflow-reliability/evidence/08-implementation-acceptance-status.md)：R01–R06已有完成记录，R08交付当前文档，R07插件完整同任务比较保持开放。工程主聊天原10项专项已完成；奖励确认弹窗在其独立批准下完成两件透明 PNG、三条独立文字、七层装配与整屏审核，以及保存、导出和独立恢复。软件回归、真实宿主、实际浏览器、图片质量及完整体验分别留证；专项整屏 `revise`、奖励底图与蒙层的原 `unreviewed` 元数据及各历史失败继续保留。以下是全产品验收要求，奖励样本不代表所有创作起点、多界面并发或局部版本均已真实通过；插件最终采用结论由[工作流07](../.scratch/workflow-reliability/issues/07-plugin-entry-comparison.md)维护。
@@ -37,7 +39,7 @@
 - 文字可双击直接编辑；同修订轮询不会清空草稿或打断拖动，关闭面板保留页面、选择与视图。
 - 局部候选在原位置比较、采用与恢复，采用前原版本保留；等待期间的新编辑受到版本前提保护。
 
-- 页面和图层可到达，目标对象可准确选中。
+- 分层和组件观察中单击切换选择，从重叠对象上起拖仍移动原选择。取消后位置和草稿保持。
 - 移动、缩放、排序、显示隐藏、锁定、编组及文字修改按所选对象生效。
 - 画布及 Codex 操作基于同一工程状态，保存后刷新可以恢复。
 - 固定目标尺寸下，结构、主要比例和整体观感符合已确认依据，轻微差异可以微调。
@@ -68,7 +70,7 @@
 
 ## 7. 导出与工程恢复
 
-- 导出独立组件原始 PNG、整屏预览、可编辑工程和通用布局数据。
+- 按[资源与布局导出约定](page-export.md)检查原色贴图、程序实现说明、整屏预览和通用布局。独立还原可点击与不可点击的置灰实例，导入完整工程备份后能继续编辑。
 - 原始 PNG 的尺寸、像素和 alpha 保持；布局改变不修改原始素材文件。
 - 布局包含对象引用、坐标与单位、尺寸和层级；文字层包含文本及样式。
 - 工程重新打开后，页面、组件版本、文字和素材绑定一致；缺失依赖可定位。

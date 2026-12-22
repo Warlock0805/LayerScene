@@ -4,7 +4,7 @@
 
 [产品规格](component-states-and-plugin-delivery/spec.md)约定分层与组件观察手势、置灰复用、随资源交付说明、自动派生、人工修订、Windows x64 插件分发、本地反馈及 GitHub 更新。[确认版实施方案](component-states-and-plugin-delivery/implementation-plan.md)提供操作路径、数据示例和验收步骤。已有工程、任务授权、历史工作流与图版交付沿用下列专项约定。
 
-[19 张实施工单](component-states-and-plugin-delivery/issues/)按直接前置关系编号。分阶段入口如下，具体依赖和验收项见各工单。
+[19 张实施工单](component-states-and-plugin-delivery/issues/)按直接前置关系编号。[验收汇总](component-states-and-plugin-delivery/acceptance.md)列出各项状态、复验记录和实机缺口。
 
 | 优先级 | 工单 |
 | --- | --- |

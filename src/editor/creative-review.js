@@ -4,6 +4,7 @@ import {join,dirname} from 'node:path';
 import {promisify,isDeepStrictEqual} from 'node:util';
 import {execFile} from 'node:child_process';
 import {boundRestyleWorkflow,runBoundRestyleSkill} from './batch-restyle-skill.js';
+import {restyleOf} from './creative-schedule.js';
 import {digest} from './reference-planning.js';
 import {frameIssue,correctFrame} from './creative-frame.js';
 import {pngSize} from './png.js';
@@ -47,14 +48,15 @@ export function reviewForm(base,layout){
   evidence:Object.fromEntries(roles.map(key=>[key,''])),risk:'',anchor:'',components:[],componentFormat:'按源图坐标登记组件，至少填写 id、name 和 role。'};
 }
 export async function recordResult(service,record,item,step,input){
- const {workflows,projectId,batchId}=record.scope;
+ const {projectId,batchId}=record.scope;
+ const workflow=restyleOf(record,step.ruleVersion??1);
  const path=join(service.directory(projectId),'.creative-batches',batchId,step.jobFolder,'ui-style-job.json');
  const manifest=JSON.parse(await readFile(path,'utf8')),stem=step.stem;
  const page=manifest.items.find(row=>row.stem===stem);
  const call=manifest.calls.find(c=>c.id===step.callId&&c.item_id===stem);
  const fail=(msg,status=409)=>{throw service.editError(msg,status);};
  if(!call||!page||input.callId&&input.callId!==call.id)fail('请核对原始调用编号。');
- const run=(cmd,...args)=>runBoundRestyleSkill(service,workflows.restyle,cmd,path,...args);
+ const run=(cmd,...args)=>runBoundRestyleSkill(service,workflow,cmd,path,...args);
  if(input.action==='receipt'){
   if(!complete(input.resultPath)||input.callId!==call.id)fail('请提供本次原始 PNG 和调用编号。',400);
   const original=await readSource(service,localPath(service,input.resultPath),25*1024*1024);
@@ -89,7 +91,7 @@ export async function recordResult(service,record,item,step,input){
  const align=step.base&&fixed&&call.method==='full_canvas_edit';
  const folder=dirname(call.result.path),report=join(folder,align?'frame-review.json':'review.json'),parts=join(folder,'parts.json');
  if(call.status==='returned'){
-  const {resources}=await boundRestyleWorkflow(service,workflows.restyle);
+  const {resources}=await boundRestyleWorkflow(service,workflow);
   const args=['-B',resources['scripts/verify_ui_output.py'],'--role','candidate','--candidate-dir',manifest.candidate_dir,
    '--method',call.method,'--manifest',path,'--manifest-stem',stem,'--style-ref',manifest.style_ref.path,
    '--review-note',[input.note,input.themeReview,input.continuity].filter(Boolean).join('。'),'--style-risk',input.risk,'--style-anchor',input.anchor,

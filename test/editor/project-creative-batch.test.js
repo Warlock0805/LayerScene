@@ -984,6 +984,86 @@ async function frozenV4(f,pack){
  await writeFile(path,JSON.stringify(old));
  return {...pack,hash:old.hash};
 }
+async function frozenV6(f,budget){
+ const pack=await f.freeze(f.scope.suggestions,200,true);
+ const path=join(f.service.directory(f.projectId),'.creative-batches',pack.batchId+'.json');
+ const old=JSON.parse(await readFile(path));
+ if(budget)old.scope.budget=budget;
+ const version='change-ui-style-2026-12-16';
+ const {files}=JSON.parse(await readFile('src/editor/bundled-workflows.json'))[version];
+ old.scope.workflows={design:{version:'project-restyle-v6',sha256:'d470435cc6e350694ea74756f956b0096f8981b6c975b8bc979cda63fbbfedb7'},
+  restyle:{name:'change-ui-style',version,files,fingerprint:'55ceaa4d9e11fca38b6db0fd15879ae841051854c928701e93fc5145f20c7656'}};
+ old.hash=digest(old.scope);
+ await writeFile(path,JSON.stringify(old));
+ return {...pack,hash:old.hash};
+}
+test('跨工作流原地升级遇已准备的旧请求时保留原对话和冻结绑定',async t=>{
+ const f=await family(t,1,true),p=await frozenV6(f,4),act=f.action(p),{plan,confirm}=quickApi(f);
+ const request={intent:'latest',batchId:p.batchId};
+ const preview=await plan(request);
+ assert.equal(preview.upgrade,true);assert.equal(preview.canConfirm,true);
+ const {pageId,ticket}=await act('next');
+ const prepared=await act('prepare',{pageId,ticket,confirmed:true,theme});
+ await act('pause');
+ const blocked=await plan(request);
+ assert.equal(blocked.canConfirm,false);
+ assert.match(blocked.blockers.join('、'),/已准备的原请求/);
+ await confirm(preview,{},409);await confirm(blocked,{},409);
+ const old=await f.ok(f.path+'/task?batchId='+p.batchId);
+ assert.equal(old.workflows.restyle.version,'change-ui-style-2026-12-16');
+ assert.equal(old.items[0].requestId,prepared.requestId);
+ assert.equal(old.execution.owner,'fixture-thread');assert.equal(old.remaining,4);assert(old.paused);
+});
+test('跨工作流原地升级只返修人工退回的弹窗，沿用对话、预算和历史上限',async t=>{
+ const f=await family(t,1,true),p=await frozenV6(f),act=f.action(p),{plan,confirm}=quickApi(f);
+ const {pageId,ticket}=await act('next');
+ const old=await act('prepare',{pageId,ticket,confirmed:true,theme,popup:true});
+ const call=await act('begin',{pageId,ticket,confirmed:true,planPath:old.planPath});
+ const resultPath=join(f.root,'原弹窗.png');await writeFile(resultPath,solidPng(960,720,52));
+ await act('receipt',{pageId,ticket,callId:call.dispatch.callId,resultPath});
+ const form=call.reviewForm;
+ const proof={decision:'pass',note:'主体正确',checks:form.checks,evidence:Object.fromEntries(Object.keys(form.evidence).map(k=>[k,'合成测试'])),
+  risk:'合成',anchor:'色板',themeReview:'题材核对',components:[{id:'C01',name:'合成底图',role:'button'}]};
+ const initial=await act('assess',{pageId,ticket,...proof});
+ const candidateId=initial.pages[0].candidateId,note='底图盖住卡牌，调整卡牌文字';
+ await act('review',{pageId,candidateId,decision:'repair',defect:'other',note});
+ const input={intent:'latest',batchId:p.batchId};
+ const preview=await plan(input);
+ assert.equal(preview.reuse,true);
+ assert.equal(preview.canConfirm,true,JSON.stringify(preview.blockers));
+ assert.equal(preview.remaining,4);assert.equal(preview.prepay.maximum,4);
+ assert.equal(preview.budget,0);assert.equal(preview.automaticPopup,true);
+ assert.deepEqual(preview.targets.map(x=>x.pageId),[pageId]);
+ assert.equal((await act('status')).skill.version,'project-restyle-v6');
+ const grant=await plan({...input,authorizeGeneration:true}),operationId=randomUUID();
+ const task=await confirm(grant,{operationId});
+ assert.equal(task.batchId,p.batchId);assert.equal(task.hash,p.hash);assert.equal(task.execution.owner,'fixture-thread');
+ assert.equal(task.generationApproval.maximum,4);assert.equal(task.remaining,4);
+ assert.equal((await confirm(grant,{operationId})).ruleVersion,task.ruleVersion);
+ const reopen=await f.ok(f.path+'/task?batchId='+p.batchId);
+ assert.deepEqual(reopen.differences.changed,[]);assert.equal(reopen.workflows.restyle.version,'change-ui-style-2026-12-21-p1');
+ assert.equal((await act('status')).workflow,p.workflows.restyle.fingerprint);
+ const next=await act('next');assert.equal(next.repair.candidateId,candidateId);assert.equal(next.repair.reason,note);
+ const ready=await act('prepare',{pageId,ticket:next.ticket,confirmed:true,theme,popupLayers});
+ assert.notEqual(ready.requestId,old.requestId);assert.match(ready.resources['SKILL.md'],/2026-12-21-p1/);
+ assert.equal(ready.pageBudget.limit,5);assert.equal(ready.pageBudget.used,1);
+ const rerun=(action,extra={})=>act(action,{pageId,ticket:next.ticket,...extra});
+ const {dispatch,reviewForm}=await rerun('begin',{confirmed:true,planPath:ready.planPath});
+ const result=join(f.root,'返修弹窗.png');await writeFile(result,solidPng(960,720,62));
+ await rerun('receipt',{callId:dispatch.callId,resultPath:result});
+ const failed=await rerun('assess',{...proof,checks:reviewForm.checks,popupChecks:{...popupChecks,occlusion:false},
+  evidence:Object.fromEntries(Object.keys(reviewForm.evidence).map(k=>[k,k==='occlusion'?'遮罩盖住标题':'合成证据']))});
+ assert.equal(failed.next.pageId,pageId);
+ const retry=await act('next');
+ assert.equal(retry.repair.reviewNote,note);
+ assert.match(retry.repair.reason,/遮罩盖住标题/);
+ assert.equal(retry.used,2);
+ const prepared=await act('prepare',{pageId,ticket:retry.ticket,theme,confirmed:true});
+ assert.match(prepared.resources['SKILL.md'],/2026-12-21-p1/);
+ const audit=await act('begin',{pageId,ticket:retry.ticket,confirmed:true,planPath:prepared.planPath});
+ assert.ok(Object.hasOwn(audit.reviewForm.revisionEvidence,'集中审核意见'));
+ assert.equal((await act('status')).generationApproval.id,operationId);
+});
 test('整批原地升级保留摘要、对话和余额，重复确认与重开沿用同一修订',async t=>{
  const f=await family(t,2,true),p=await frozenV4(f,await f.freeze(f.scope.suggestions));
  const act=f.action(p),{plan,confirm}=quickApi(f);

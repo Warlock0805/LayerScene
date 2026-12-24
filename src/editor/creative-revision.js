@@ -3,7 +3,7 @@ import {makeQuick} from './creative-quick.js';
 import {digest} from './reference-planning.js';
 import {designBinding,legacyBinding,projectRules,designGuide,styleProfile,rulesFor} from './creative-policy.js';
 import {effectiveProjectStyle} from './project-creative.js';
-import {budgetOf,priorUsed,designOf,latest,version,checkLinks,blocked,awaitingFirst} from './creative-schedule.js';
+import {budgetOf,priorUsed,restyleOf,designOf,latest,version,checkLinks,blocked,awaitingFirst} from './creative-schedule.js';
 import {restyleWorkflow} from './batch-restyle-skill.js';
 
 import {randomUUID} from 'node:crypto';
@@ -31,7 +31,7 @@ export async function differences(service,project,r,hints){
  });
  const pair=(key,a,b)=>{if(JSON.stringify(a)!==JSON.stringify(b))changed.push(key);return {original:a,current:b};};
  const skill=pair('内置 Skill',original,designBinding);
- const workflow=pair('换风格工作流',workflowInfo(s.workflows.restyle),current);
+ const workflow=pair('换风格工作流',workflowInfo(restyleOf(r)),current);
  const layout=pair('布局策略',rules.layout??'未记录',active.layout);
  const direction=pair('题材替换',[rules.art,rules.direction],[active.art,active.direction]);
  const audit=pair('审核规则',[rules.firstReview??'auto',rules.qualityLimit,rules.repeatLimit,original.version],
@@ -115,7 +115,7 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
   for(const [key,h] of Object.entries(links))if(h.masked&&h.kind==='same_family_variant')h.kind='floating_reward_overlay';
   const rules=mode==='latest'?projectRules(service,p):rulesFor(service,old.rules);
   const workflows=mode==='latest'?{design:designBinding,restyle:(await restyleWorkflow(service)).workflow}:
-   {design:designOf(r)??legacyBinding,restyle:s.workflows.restyle};
+   {design:designOf(r)??legacyBinding,restyle:restyleOf(r)};
   const prior=compare(p,view(r));
   const bases={};
   const pages=await Promise.all(rows.map(async i=>{

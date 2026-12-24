@@ -1,7 +1,7 @@
 import {digest} from './reference-planning.js';
 import {validId} from './canvas-sources.js';
 import {deferred,protection} from './creative-stage.js';
-import {generationApproval,continuous,pageLimit,remainingOf,priorUsed,idleClaim,designOf,budgetOf,upgradeOf,latest,version,blocked,awaitingFirst} from './creative-schedule.js';
+import {generationApproval,continuous,pageLimit,remainingOf,priorUsed,idleClaim,restyleOf,designOf,budgetOf,upgradeOf,latest,version,blocked,awaitingFirst} from './creative-schedule.js';
 import {canContinue,continuationInfo} from './creative-continuation.js';
 import {executionAccess,resumeBatch} from './creative-execution.js';
 import {sourceVersions} from './canvas-component-observation.js';
@@ -143,7 +143,7 @@ export async function queueAutomatic(service,r,id,bad){
  const queued=queuedRepair(r,id);
  if(!c||queued&&queued.candidateSha256!==c.sha256||c.skillStatus!=='needs_repair'||protection(project,{...step,pageId:id}))bad('返修前请核对原候选和人工成果。');
  await readStyleImage(service,project.id,c);
- const repair={automatic:true,used:step.used,requestId:step.requestId,callId:step.callId,candidateId:c.id,candidateSha256:c.sha256,
+ const repair={automatic:true,reviewNote:step.repair?.reviewNote,used:step.used,requestId:step.requestId,callId:step.callId,candidateId:c.id,candidateSha256:c.sha256,
   category:queued?.category??(step.popupChecks&&step.assessment.defect==='mask'?'弹窗层级':'主体缺陷'),defect:step.assessment.defect??step.defect,reason:step.assessment.note,sha256:digest(step)};
  const upgrade={design:designOf(r),rules:old.rules,budget:budgetOf(r),pageLimit:upgradeOf(r)?.pageLimit,approvalId:generationApproval(r)?.id,extra:0,repairs:{[id]:repair}};
  (r.archivedSteps??={})[version(r)+1]={[id]:step};
@@ -164,6 +164,12 @@ function prepayPlan(r,targets,remaining){
  const extra=n=>Math.max(0,n-remaining);
  // 均衡方案按每页约两次、整批向上取整到二十次，始终受实际可用次数限制。
  return {first,maximum,pageLimit:limits.size===1?[...limits][0]:undefined,minimum:extra(first),balanced:extra(Math.min(maximum,Math.ceil(first/10)*20)),full:extra(maximum)};
+}
+// 仅允许说明更新。脚本、引用、输出契约及文件集合必须一致。
+function compatibleRestyle(old,next){
+ if(!old?.files||!next?.files||old.name!==next.name||!old.files['SKILL.md']||!next.files['SKILL.md'])return false;
+ const paths=new Set([...Object.keys(old.files),...Object.keys(next.files)]);
+ return [...paths].every(path=>path==='SKILL.md'||old.files[path]===next.files[path]);
 }
 export function makeQuick({service,index,load,inspectRecord,save,view,preview,commitRevision,differences,bad}){
  async function locate(id,{batchId,intent,pageId}){
@@ -219,7 +225,8 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   const upgrade=collect||intent==='latest'&&s.stage==='restyle'&&
    (designOf(r)?.version==='project-restyle-v4'||!!upgradeOf(r)||
      designOf(r)?.version==='project-restyle-v5'||continuous(r)&&(s.budget<s.items.reduce((n,i)=>n+i.limit,0)||current.remaining===0||current.items.some(i=>i.used&&i.candidate)))&&
-   diff.changed.every(key=>['内置 Skill','审核规则'].includes(key));
+   diff.changed.every(key=>['内置 Skill','审核规则'].includes(key)||
+    key==='换风格工作流'&&compatibleRestyle(restyleOf(r),data.workflows.restyle));
   const batchMode=upgrade&&(collect||data?.rules.firstReview==='batch');
   const includeRepairs=input.includeRepairs===true;
   if(includeRepairs){
@@ -293,7 +300,10 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    if(upgrade&&x.recoverFrame){
     add(targets,x,'优先同步原回执并审核画幅校正版，不新增调用','待审核');continue;
    }
-   const historical=batchMode&&!collect&&x.used&&x.candidate&&issue;
+   // 人工退回绑定确切候选，允许工作流已通过的原件进入本轮，机器判退仍由原队列控制。
+   const manual=batchMode&&!collect&&x.review?.decision==='repair'&&x.review.candidateId===x.candidate?.id;
+   if(manual&&x.used+priorUsed(r,key)>=plannedLimit(r,key)){add(checks,x,'已达本页累计上限');continue;}
+   const historical=batchMode&&!collect&&!manual&&x.used&&x.candidate&&issue;
    if(historical){
     const step=r.progress[key],limit=plannedLimit(r,key);
     if(step.used+priorUsed(r,key)>=limit){add(checks,x,'已达本页累计上限');continue;}
@@ -320,7 +330,8 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
       add(checks,x,'请核对原候选和返修依据');continue;
      }
      const candidate=p.visualDrafts.candidates.find(c=>c.id===x.candidate.id);
-     if(historical&&(candidate?.skillStatus!=='needs_repair'||candidate.skill?.requestId!==step.requestId||candidate.skill?.callId!==step.callId||candidate.pageId!==key)){
+     if((historical||manual)&&(!candidate||candidate.skill?.requestId!==step.requestId||candidate.skill?.callId!==step.callId||
+        candidate.pageId!==key||historical&&candidate.skillStatus!=='needs_repair')){
       add(checks,x,'候选与原调用不符，请核对');continue;
      }
      try{await readStyleImage(service,id,candidate);}
@@ -330,6 +341,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
       if(!includeRepairs){add(checks,x,'保留候选，集中审核后统一返修');continue;}
      }
      repairs[key]={used:step.used,requestId:step.requestId,callId:step.callId,candidateId:x.candidate.id,
+      ...(manual&&step.review.note?{reviewNote:step.review.note}:{}),
       candidateSha256:candidate.sha256,reason:impact||step.review?.note||step.assessment?.note||issue[1],category:issue[0],sha256:digest(step)};
     }
    }
@@ -357,14 +369,20 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    targets.every(x=>!blocked(r,x.pageId)||r.progress[x.pageId].state==='waiting')&&!skipped.some(x=>!done(r.progress[x.pageId])&&!r.transfers[x.pageId]);
   const duplicate=intent==='redo'&&s.revisionOf?.note===note&&s.revisionOf.mode==='latest'&&
    targets.length===s.items.length&&targets.every(x=>!r.progress[x.pageId].used&&r.progress[x.pageId].state==='waiting')&&
-   designOf(r)?.sha256===data.workflows.design.sha256&&s.workflows.restyle.fingerprint===data.workflows.restyle.fingerprint&&
+   designOf(r)?.sha256===data.workflows.design.sha256&&restyleOf(r).fingerprint===data.workflows.restyle.fingerprint&&
    !diff.changed.some(x=>x!=='底图关系')&&targets.every(x=>old.links?.[x.pageId]?.baseId===links[x.pageId]?.baseId);
   const reuse=intent==='continue'||upgrade||unchanged||duplicate;
   if(reuse&&s.workflows.restyle&&targets.some(x=>r.progress[x.pageId].phase==='restyle')){
    try{
     await designGuide(service,designOf(r));
     if(upgrade&&!collect)await designGuide(service,data.workflows.design);
-    await boundRestyleWorkflow(service,s.workflows.restyle);
+    await boundRestyleWorkflow(service,restyleOf(r));
+    if(upgrade&&!collect&&diff.changed.includes('换风格工作流')){
+     await boundRestyleWorkflow(service,data.workflows.restyle);
+     if(Object.values(r.progress).some(step=>step.phase==='restyle'&&
+       (step.requestId&&!step.used||step.state==='running'&&!idleClaim(step))))
+      blockers.push('存在已准备的原请求，请先在原制作对话中核对回执或完成审核。');
+    }
     const verified=new Set();
     for(const x of targets){
      const item=s.items.find(i=>i.pageId===x.pageId),step=r.progress[x.pageId];
@@ -462,6 +480,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
     const selected=new Set(plan.targets.map(i=>i.pageId));
     const queuedRepairs={};
     if(plan.batchMode&&!plan.collect)for(const [id,repair] of Object.entries(repairs)){
+     if(r.progress[id].review?.decision==='repair')continue;
      if(!queuedRepair(r,id)&&!r.progress[id].assessment?.autoRepair)queuedRepairs[id]=repair;
      delete repairs[id];
     }
@@ -470,6 +489,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
      Object.entries(r.progress).some(([id,step])=>!step.used&&!done(step)&&selected.has(id)===!!step.retained));
     if(plan.amend||revise){
      const upgrade=revise?{design:plan.collect?designOf(r):pack.data.workflows.design,rules:plan.collect?latest(r).rules:pack.data.rules,
+      ...(!plan.collect&&plan.changed.includes('换风格工作流')?{restyle:pack.data.workflows.restyle}:{}),
       pageLimit:upgradeOf(r)?.pageLimit??(plan.batchMode&&!continuous(r)?5:undefined),
       budget:budgetOf(r)+plan.budget,extra:plan.budget,repairs,...(Object.keys(queuedRepairs).length?{queuedRepairs}:{})}:undefined;
      if(upgrade&&plan.prepay&&plan.budget)upgrade.fullBudget=plan.budget===plan.prepay.full;

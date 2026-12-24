@@ -74,6 +74,8 @@ export function relatedPages(record,id){
 }
 
 export const upgradeOf=r=>r.amendments?.findLast(a=>a.upgrade)?.upgrade;
+// 批次原始范围保持不变，旧请求按准备时的修订解析工作流。
+export const restyleOf=(r,at=Infinity)=>r.amendments?.findLast(a=>a.version<=at&&a.upgrade?.restyle)?.upgrade.restyle??r.scope.workflows.restyle;
 export const designOf=r=>upgradeOf(r)?.design??r.scope.workflows.design;
 // 修订保留原范围摘要。历史调用与当前请求分开计数，每次新请求仍受单页上限约束。
 export const budgetOf=r=>upgradeOf(r)?.budget??r.scope.budget;

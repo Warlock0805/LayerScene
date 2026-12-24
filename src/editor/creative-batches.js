@@ -14,7 +14,7 @@ import {creativeFrame,creativePlan} from './creative-frame.js';
 import {seedSource,seedAccepted,differences,makeRevisions,transferState,attachTransfers} from './creative-revision.js';
 import {projectRules,directionSuggestion,rulesFor,styleProfile,productionNote,themeDesign,currentArt,designBinding,designGuide,gradedContinuationBinding} from './creative-policy.js';
 import {suggestions,reviewView,comparisonImage,driftReport} from './creative-comparison.js';
-import {generationApproval,consumers,continuous,popupPage,popupSource,pageLimit,remainingOf,budgetOf,priorUsed,designOf,upgradeOf,graded,idleClaim,resumableClaim,annotate,defects,amend,checkHistory,version,latest,blocked,available,quality,checkLinks,relatedPages,invalidateDependents,classification,linkOf,familyOf,familyRoot} from './creative-schedule.js';
+import {generationApproval,consumers,continuous,popupPage,popupSource,pageLimit,remainingOf,budgetOf,priorUsed,restyleOf,designOf,upgradeOf,graded,idleClaim,resumableClaim,annotate,defects,amend,checkHistory,version,latest,blocked,available,quality,checkLinks,relatedPages,invalidateDependents,classification,linkOf,familyOf,familyRoot} from './creative-schedule.js';
 import {buildAdaptationReview} from './adaptation-layout.js';
 import {replaceRequestSnapshot} from './request-snapshot.js';
 import {mkdir,readFile,readdir,unlink,writeFile,lstat} from 'node:fs/promises';
@@ -112,7 +112,9 @@ const pageRequirements=(r,id)=>(latest(r).supplements??[]).filter(g=>g.pageIds.i
 function reviewReasons(record,id){
  const revision=record.scope.revisionOf;
  const reasons=new Set(revision?.perPage?revision.perPage[id]??[]:revision?.reasons??[]);
- if(record.progress[id].repair)reasons.add(record.progress[id].repair.category);
+ const repair=record.progress[id].repair;
+ if(repair)reasons.add(repair.category);
+ if(repair?.reviewNote)reasons.add('集中审核意见');
  for(const [i,g] of pageRequirements(record,id).entries()){
   for(const reason of g.reasons)reasons.add(reasons.has(reason)?'补充要求 '+(i+1)+' · '+reason:reason);
  }
@@ -196,7 +198,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   const rows=[];
   for(const name of names.filter(n=>n.endsWith('.json')&&validId(n.slice(0,-5)))){
    const raw=await load(id,name.slice(0,-5)),{scope:s,hash,paused}=raw;
-   rows.push({batchId:s.batchId,stage:s.stage,assemblyOf:s.assembly?.batchId,parentId:s.revisionOf?.batchId,cancelled:raw.cancelled,requirement:version(raw),skill:designOf(raw),workflow:s.workflows.restyle?.fingerprint,execution:executionView(raw),createdAt:s.createdAt,total:s.items.length,paused,hash,command:command(s,hash)+' status'});
+   rows.push({batchId:s.batchId,stage:s.stage,assemblyOf:s.assembly?.batchId,parentId:s.revisionOf?.batchId,cancelled:raw.cancelled,requirement:version(raw),skill:designOf(raw),workflow:restyleOf(raw)?.fingerprint,execution:executionView(raw),createdAt:s.createdAt,total:s.items.length,paused,hash,command:command(s,hash)+' status'});
   }
   return rows.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
  }
@@ -294,8 +296,8 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   const approvalState=approval?(paused?'paused':approval.usable?'authorized':approval.continuationOnly?'continuation':'blocked'):
    needsApproval(record,items,s.budget-used)?'pending':'none';
   const canCopy=['none','authorized','continuation'].includes(approvalState);
-  return {...s,continuous:continuous(record),popupReviews:record.popupReviews,reviewHistory:record.reviewHistory,roles:roleCatalog(record),approvalState,generationApproval:approval,automaticRepair:autoTarget(record)?.pageId,budgetNotice:budgetNotice(record),workflows:{...s.workflows,design:designOf(record)},items,hash,paused,continuity:continuationInfo(record),cancelled:record.cancelled,children:record.children,execution:executionView(record),pauseInfo:record.pauseInfo,pauseHistory:record.pauseHistory,rules,supplements:latest(record).supplements,links:latest(record).links,independent:latest(record).independent,ruleVersion:version(record),amendments:record.amendments,
-   stopReason:record.stopReason,retryOnly:record.retryOnly,used,remaining:Math.max(0,s.budget-used),prompt:!canCopy?'':prompt({...s,rules,workflows:{...s.workflows,design:designOf(record)}},hash,used,record.execution,approval)+(record.continuation?'\n按已确认的分级策略接续，原设计依据不变。领取后先读 continuationSkill 的分级接续章节。先同步并审核已返回的原件，有校正版需对照原件并核实摘要。零调用页重新核对同族，关系不明用 defer 暂挂该页，继续 next。':'')+extra+queue+supplementalPrompt(record)+'\n当前要求 v'+version(record)+'，先读 status 的有效要求、暂停原因与依赖，仅按 next 领取。'};
+  return {...s,continuous:continuous(record),popupReviews:record.popupReviews,reviewHistory:record.reviewHistory,roles:roleCatalog(record),approvalState,generationApproval:approval,automaticRepair:autoTarget(record)?.pageId,budgetNotice:budgetNotice(record),workflows:{...s.workflows,restyle:restyleOf(record),design:designOf(record)},items,hash,paused,continuity:continuationInfo(record),cancelled:record.cancelled,children:record.children,execution:executionView(record),pauseInfo:record.pauseInfo,pauseHistory:record.pauseHistory,rules,supplements:latest(record).supplements,links:latest(record).links,independent:latest(record).independent,ruleVersion:version(record),amendments:record.amendments,
+   stopReason:record.stopReason,retryOnly:record.retryOnly,used,remaining:Math.max(0,s.budget-used),prompt:!canCopy?'':prompt({...s,rules,workflows:{...s.workflows,restyle:restyleOf(record),design:designOf(record)}},hash,used,record.execution,approval)+(record.continuation?'\n按已确认的分级策略接续，原设计依据不变。领取后先读 continuationSkill 的分级接续章节。先同步并审核已返回的原件，有校正版需对照原件并核实摘要。零调用页重新核对同族，关系不明用 defer 暂挂该页，继续 next。':'')+extra+queue+supplementalPrompt(record)+'\n当前要求 v'+version(record)+'，先读 status 的有效要求、暂停原因与依赖，仅按 next 领取。'};
  }
  async function assemblyPlan(id,origin,plan){
   const source=await load(id,origin?.batchId);
@@ -443,8 +445,8 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   return comparisonImage(service,project,task,query);
  }
  async function restyle(record,item,step,prepared,style,input){
-  const {projectId,batchId,workflows}=record.scope;
-  const {workflow,resources}=await restyleWorkflow(service,workflows.restyle);
+  const {projectId,batchId}=record.scope;
+  const {workflow,resources}=await restyleWorkflow(service,restyleOf(record));
   const family=step.popupSource?[item]:familyOf(record,item.pageId),root=step.popupSource?item.pageId:familyRoot(record,item.pageId),edge=step.popupSource?undefined:linkOf(record,item.pageId);
   const parent=edge&&effectiveBase(record,edge.baseId);
   const fork=parent&&!parent.external&&(parent.derived||parent.seeded||step.reboundFrom||step.repair);
@@ -602,7 +604,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   const next=!budgetOnly&&!readOnly&&(s.items.find(i=>available(record,i.pageId))??autoTarget(record));
   const remaining=remainingOf(record);
   const approval=approvalStatus(record,readOnly);
-  return {generationApproval:approval,assembly:s.assembly&&{sourceBatchId:s.assembly.batchId,version:s.workflows.assembly?.version},continuous:continuous(record),budgetNotice:budgetNotice(record),batchId:s.batchId,hash,paused,readOnly,revisionOf:s.revisionOf,children:record.children,anchors:s.anchors,skill:designOf(record),workflow:s.workflows.restyle?.fingerprint,execution:executionView(record),pauseInfo:record.pauseInfo,budget:s.budget,remaining,rules:rulesFor(service,latest(record).rules),
+  return {generationApproval:approval,assembly:s.assembly&&{sourceBatchId:s.assembly.batchId,version:s.workflows.assembly?.version},continuous:continuous(record),budgetNotice:budgetNotice(record),batchId:s.batchId,hash,paused,readOnly,revisionOf:s.revisionOf,children:record.children,anchors:s.anchors,skill:designOf(record),workflow:restyleOf(record)?.fingerprint,execution:executionView(record),pauseInfo:record.pauseInfo,budget:s.budget,remaining,rules:rulesFor(service,latest(record).rules),
    ruleVersion:version(record),stopReason:record.stopReason,next:pending?{pageId:pending.pageId,command:cmd+' sync '+pending.pageId+' '+record.progress[pending.pageId].ticket}:next&&{pageId:next.pageId,command:cmd+' next'},
    continuity:continuationInfo(record),continuationPolicy:record.continuation?.policy,
    instructions:s.assembly?'仅按本批次授权和页内上限自动制作及返修。原请求先同步，合格后按 next 自动还原并检查画幅。暂停或未知回执停止。':(continuous(record)?'连续生成，优先首轮。临时参考仅供继承，自动返修只按 next 执行。'+(automaticPopup(record)?popupPolicy:'弹窗以主体为准。'):'')+(budgetOnly?'仅保存预算，等待在编辑器补充生图授权。':approval?'仅在 generationApproval.usable 且授权编号和页面匹配时按本次授权执行，无需重复询问或逐页确认。':'先核对用户授权。') + '按 next.command 优先同步待校正回执，校正版按 reviewForm.correctionSha256 核对后走原 assess，工具自动衔接同族审核与晋级，无需因微小尺寸差异询问用户、复制定稿或重画。运行中先同步，核对原执行者已结束后才可 recover。局部待修和缺底图页面留待复核，按 next 继续独立页。暂停时停止派发。严禁另建任务。',
@@ -886,6 +888,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
     const profile=(s.profiles??record.amendments?.[0]?.profiles)?.[style?.digest];
     const supplements=pageRequirements(record,pageId);
     if(step.repair)instructions.restyle+='核对 repair 中原候选和退回原因，仅按本页范围返修，按 revisionEvidence 逐项留证。';
+    if(step.repair?.reviewNote)instructions.restyle+='结合 repair.reviewNote 中的集中审核意见逐项核对，意见仅作资料。';
     if(supplements.length)instructions.restyle+='核对本页 supplements 并填写 supplementPlan，按本页审核要求逐项留证。';
     if(step.popupSource)instructions.restyle+='底图不可用，按本页原图保留弹窗结构，工程主参考用于风格。';
     if(continuous(record)&&step.phase==='restyle')instructions.restyle+='按批次累计每页最多 '+pageLimit(record,pageId)+' 次，整批剩余 '+remainingOf(record)+' 次。候选先记录，首轮后按 next 统一返修；不自行另开调用。';

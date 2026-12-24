@@ -2092,8 +2092,8 @@ test('弹窗专项 · 完整流程可在同一确切候选上接续识别',async
  const prepared=await w.run('prepare',{ticket:next.ticket});
  assert.equal(prepared.corrections[0].kind,'popup');
 });
-async function stageFixture(t){
- const f=await family(t,2,true),pack=await f.freeze({},200,true),act=f.action(pack);
+async function stageFixture(t,count=2){
+ const f=await family(t,count,true),pack=await f.freeze({},200,true),act=f.action(pack);
  const w=await act('next'),run=(action,extra={},status)=>act(action,{pageId:w.pageId,ticket:w.ticket,...extra},status);
  const ready=await run('prepare',{confirmed:true,theme}),issued=await run('begin',{confirmed:true,planPath:ready.planPath});
  const resultPath=join(f.root,'分层复核.png');await writeFile(resultPath,solidPng(960,720,73));
@@ -2103,6 +2103,123 @@ async function stageFixture(t){
   risk:'合成',anchor:'底板',themeReview:'合成题材',components:[{id:'C01',name:'底座',role:'button'}]};
  return {f,pack,act,w,run,proof,form};
 }
+test('集中审核多选 · 具体缺陷生成返修要求和标准，单选其他才必填意见',async t=>{
+ const {f,pack,act,w,run,proof}=await stageFixture(t);
+ const result=await run('assess',{...proof,decision:'pass',note:'合成审核'});
+ const target={pageId:w.pageId,candidateId:result.pages[0].candidateId};
+ const review=(defects,note='',status=200)=>act('review',{...target,decision:'repair',defects,note},status);
+ const read=async()=> (await f.ok(f.path+'/task?batchId='+pack.batchId)).items[0];
+ await review(['mask']);
+ const mask=(await read()).review;
+ assert.deepEqual(mask.defects,['mask']);
+ assert.match(mask.note,/返修要求.*遮罩/);
+ assert.match(mask.note,/审核标准.*前景/);
+ assert.equal(mask.comment,'');
+ await review(['mask','text','layout','mask','other']);
+ const merged=(await read()).review;
+ assert.deepEqual(merged.defects,['mask','text','layout','other']);
+ assert.deepEqual(merged.criteria.map(c=>c.label),['遮罩','文字','布局']);
+ assert.equal(merged.note.match(/遮罩 ·/g).length,2);
+ await review(['other'],'   ',409);
+ await review(['mask','invalid'],'',400);
+ await review('text','',400);
+ await review([],'',409);
+ assert.deepEqual((await read()).review,merged);
+ const comment='仅调整左下角的提示';
+ await review(['other'],comment);
+ const other=(await read()).review;
+ assert.equal(other.note,comment);
+ await review(['mask','text'],comment);
+ const saved=await read();
+ assert.equal(saved.review.comment,comment);
+ assert.equal(saved.review.note.split(comment).length,2);
+ assert.equal(saved.reviews.length,4);
+ assert.deepEqual(saved.reviews[0],mask);
+ await act('review',{...target,decision:'hold',note:''});
+ assert.equal((await read()).review.decision,'hold');
+ await act('review',{...target,decision:'pass',verified:true});
+ assert.equal((await read()).review.decision,'pass');
+});
+test('集中审核多选 · 合并要求随返修和重试交接，缺少任一审核依据不晋级',async t=>{
+ const {f,pack,act,w,run,proof}=await stageFixture(t,1);
+ const result=await run('assess',{...proof,decision:'pass',note:'合成审核'});
+ const pageId=w.pageId,candidateId=result.pages[0].candidateId;
+ const reviewed=await act('review',{pageId,candidateId,decision:'repair',defects:['mask','layout','text'],note:'保留原按钮颜色'});
+ const {plan,confirm}=quickApi(f);
+ const prev=await plan({intent:'latest',collect:true,batchId:pack.batchId});
+ assert.match(prev.targets[0].reason,/保留原按钮颜色/);
+ await confirm(prev);
+ const next=await act('take',{pageId});
+ assert.deepEqual(next.repair.criteria,reviewed.items[0].review.criteria);
+ const attempt=async (work,i)=>{
+  const go=(action,extra,status)=>act(action,{pageId,ticket:work.ticket,...extra},status);
+  const ready=await go('prepare',{theme,confirmed:true});
+  for(const rule of next.repair.criteria)assert(ready.prompt.text.includes(rule.requirement));
+  const {dispatch,reviewForm:form}=await go('begin',{confirmed:true,planPath:ready.planPath});
+  const resultPath=join(f.root,'复核'+i+'.png');await writeFile(resultPath,solidPng(960,720,83+i));
+  await go('receipt',{callId:dispatch.callId,resultPath});
+  for(const rule of next.repair.criteria){
+   assert.equal(form.revisionEvidence['返修 · '+rule.label],'');
+   assert.equal(form.repairStandards['返修 · '+rule.label],rule.standard);
+  }
+  return {go,form};
+ };
+ const first=await attempt(next,1);
+ await first.go('assess',{decision:'repair',defect:'content',note:'缺少核心按钮',findings:[{kind:'whole',target:'按钮',actual:'缺失',expected:'可见',basis:'source',impact:'无法操作',reason:'整块面板缺失'}]});
+ const retry=await act('next');
+ assert.equal(retry.pageId,pageId);assert.deepEqual(retry.repair.criteria,next.repair.criteria);
+ const {go,form}=await attempt(retry,2);
+ const revisionEvidence=Object.fromEntries(Object.keys(form.revisionEvidence).map(k=>[k,'合成证据']));
+ const pass={...proof,decision:'pass',note:'已核对',revisionEvidence};
+ await go('assess',{...pass,revisionEvidence:{...revisionEvidence,'返修 · 文字':''}},400);
+ const done=await go('assess',pass);
+ assert.equal(done.pages[0].state,'completed');
+});
+test('集中审核多选 · 单页独立返工沿用同一候选的逐项标准',async t=>{
+ const {f,pack,act,w,run,proof}=await stageFixture(t,1);
+ const result=await run('assess',{...proof,decision:'pass',note:'合成审核'});
+ const pageId=w.pageId,candidateId=result.pages[0].candidateId;
+ await act('review',{pageId,candidateId,decision:'repair',defects:['layout','state']});
+ const {plan,confirm}=quickApi(f);
+ const preview=await plan({intent:'redo',range:'single',batchId:pack.batchId,pageId,note:'只调整本页布局'});
+ const child=await confirm(preview),next=f.action(child);
+ const work=await next('take',{pageId});
+ assert.deepEqual(work.repair.criteria.map(r=>r.id),['layout','state']);
+ const params={pageId,ticket:work.ticket,confirmed:true};
+ const ready=await next('prepare',{...params,theme});
+ assert(ready.prompt.text.includes(work.repair.criteria[1].requirement));
+ const {reviewForm}=await next('begin',{...params,planPath:ready.planPath});
+ assert.equal(reviewForm.revisionEvidence['返修 · 状态'],'');
+});
+test('集中审核多选 · 编辑器显示合并预览，重开只回填手写内容，按任一缺陷筛选',async t=>{
+ const {f,run,proof}=await stageFixture(t,1);
+ await run('assess',{...proof,decision:'pass',note:'合成审核'});
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.url.href}),el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
+ t.after(()=>page.dispose());
+ await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden);
+ await click('batch-open');
+ await page.waitFor(()=>el('central')&&!el('central').hidden);
+ await click('central');
+ const select=id=>{const input=el('defect-'+id);assert(input);input.checked=true;input.onchange();};
+ select('other');await click('repair');
+ assert.match(el('feedback').textContent,/仅选择.*其他/);
+ select('mask');select('text');
+ assert(!el('defect-preview').hidden);
+ assert.match(el('defect-guidance').textContent,/返修要求.*遮罩[\s\S]*审核标准[\s\S]*文字/);
+ await click('repair');
+ assert(!el('compare').open,el('feedback').textContent);
+ for(const type of ['text','mask']){
+  el('filter').value=type;el('filter').onchange();
+  assert(el('pages').querySelectorAll('span').some(s=>s.textContent.includes('遮罩、文字')));
+ }
+ await click('central');
+ assert(el('defect-guidance').textContent.includes('审核标准'));
+ assert(el('defect-mask').checked&&el('defect-other').checked);
+ assert.equal(el('note').value,'');
+ el('note').value='保留原字号';await click('repair');await click('central');
+ assert.equal(el('note').value,'保留原字号');
+});
 test('分阶段审核把示例战力和进度转成修正项，保留实际证据，不重复领取',async t=>{
  const {f,pack,act,w,run,proof,form}=await stageFixture(t);
  assert.match(form.policy,/显示进度/);

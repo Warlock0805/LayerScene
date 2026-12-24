@@ -3,7 +3,7 @@ import {currentImageAdoption} from './page-state.js';
 import {globalStyleImage} from './global-style-library.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
-import {creativeStages,creativeSkip,creativeBudget,reviewedWhole,revisionRangeFor} from './creative-scope.js';
+import {creativeDefectLabels,reviewGuidance,creativeStages,creativeSkip,creativeBudget,reviewedWhole,revisionRangeFor} from './creative-scope.js';
 
 export function initProjectCreative({api,token,catalog,getProject,getPage,acceptProject,checkSaved,onReview}){
  const by=id=>document.querySelector('#'+id),style=id=>by('project-style-'+id),batch=id=>by('creative-'+id);
@@ -124,7 +124,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  const stateLabel=state=>task?.paused&&state==='running'?'已领取':states[state];
  options(batch('stage'),Object.entries(creativeStages).filter(([key])=>key!=='assemble'));
  options(batch('range'),Object.entries(ranges).map(([key,[text]])=>[key,text]));
- const defects={frame:'画幅',style:'风格',layout:'布局',text:'文字',content:'内容',state:'状态',mask:'遮罩',other:'其他'};
+ const defects=creativeDefectLabels;
  const labels={layers:'分层修正',component:'组件修正',check:'集中复核',unknown:'调用待核对',waiting:'等待制作',running:'制作中',failed:'执行失败',passed:'审核通过',approved:'人工通过',claimed:'已领取',
   waiting_list:'等待父页识别',waiting_asset:'等待共用素材',waiting_base:'等待底图制作',waiting_confirmation:'等待底图确认',cancelled:'已取消',transferred:'已转入返工批次',replaced:'返工已验收，原任务跳过',candidate:'候选已生成',hold:'暂不处理',repair:'需要返修',review:'待审核'};
  const kinds={same_family_variant:'同族状态',shared_frame_page:'共用框架',modal_panel:'弹窗',floating_reward_overlay:'奖励或结果',guide_overlay:'引导遮罩'};
@@ -250,7 +250,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  const pendingCorrections=p=>task?.assembly?(p.corrections??[]):p.candidate&&!p.transfer&&!p.rework?(p.followUp?.items??[]).filter(x=>x.route!=='whole'&&!x.resolution):[];
  function rows(){
   const filter=batch('filter').value;
-  const shown=task.items.filter(i=>!filter||filter==='corrections'&&pendingCorrections(i).length||i.displayState===filter||i.defect===filter||filter==='generated'&&i.candidate||filter==='exhausted'&&i.exhausted);
+  const shown=task.items.filter(i=>!filter||filter==='corrections'&&pendingCorrections(i).length||i.displayState===filter||rowDefects(i).includes(filter)||filter==='generated'&&i.candidate||filter==='exhausted'&&i.exhausted);
   batch('pages').replaceChildren(...(shown.length?shown.map(row):[node('p','没有符合条件的页面。')]));
  }
  options(batch('filter'),[['','全部状态'],['corrections','待修正'],['generated','已有候选'],['exhausted','额度已用完'],...Object.entries(labels),
@@ -260,7 +260,27 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('filter').value='corrections';rows();
   batch('pages').parentElement.scrollTop=0;
  };
- options(batch('defect'),Object.entries(defects));
+ const defectChecks=Object.entries(defects).map(([id,text])=>{
+  const label=node('label'),check=node('input');
+  check.type='checkbox';check.value=id;check.id='creative-defect-'+id;
+  check.onchange=()=>{batch('feedback').textContent='';refreshGuidance();};
+  label.append(check,node('span',text));batch('defect').append(label);
+  return check;
+ });
+ const selectedDefects=()=>defectChecks.filter(input=>input.checked).map(input=>input.value);
+ const rowDefects=p=>p.review?.defects??[p.review?.defect||p.defect].filter(Boolean);
+ function refreshGuidance(){
+  const selection=selectedDefects(),other=selection.length===1&&selection[0]==='other';
+  const row=task.items.find(p=>p.pageId===comparing.pageId);
+  const guide=reviewGuidance(selection,!!row?.popup,batch('note').value.trim());
+  batch('note-label').textContent=other?'审核意见（返修必填）':'审核意见（选填）';
+  batch('add-note').textContent=other?'填写意见（必填）':guide.comment?'编辑意见':'补充意见（选填）';
+  batch('defect-preview').hidden=!guide.criteria.length;
+  batch('defect-summary').textContent='查看返修要求和审核标准 · '+guide.criteria.length+' 项';
+  batch('defect-guidance').textContent=guide.note;
+ }
+ batch('note').oninput=refreshGuidance;
+ batch('add-note').onclick=()=>batch('note').focus();
  const reviewable=()=>task.items.filter(p=>p.candidate&&!p.transfer&&!p.rework);
  const continuous=()=>task?.continuous===true;
  const stageNames={layers:'分层修正',component:'组件修正',check:'集中复核',whole:'整图返修',pass:'保留通过',protected:'保护原记录'};
@@ -683,8 +703,12 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    p.supplementPlan&&'本页补充设计 · '+p.supplementPlan,
    ...Object.entries(p.assessment?.revisionEvidence??{}).map(([key,text])=>key+' · '+text),
    p.assessment?.note||c.reason||p.reason,p.review?.note,p.dependents.length?'关联页 '+p.dependents.join('、'):''].filter(Boolean).join(' · ');
-  batch('note').value=p.review?.note??'';
-  batch('defect').value=p.defect??'other';
+  const prior=p.review?.decision==='repair'?p.review:null;
+  batch('note').value=prior?.comment??prior?.note??'';
+  const selected=prior?rowDefects(p):!p.review&&p.defect!=='other'?[p.defect]:[];
+  for(const check of defectChecks)check.checked=selected.includes(check.value);
+  batch('defect-preview').open=false;
+  refreshGuidance();
   if(!batch('compare').open)batch('compare').showModal();
   batch('compare').scrollTop=batch('review-body').scrollTop=0;
  }
@@ -696,8 +720,15 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const adopt=action==='adopt',decision=adopt?'pass':action;
   const previous=comparing,row=task.items.find(i=>i.pageId===previous.pageId),popup=continuous()&&row?.popup;
   if(adopt)checkSaved();
-  if(!batch('note').value.trim()&&decision==='pass')batch('note').value=popup?'弹窗主体已核对，接受背景差异':'已逐项核对通过';
-  if(!batch('note').value.trim())throw Error('请填写本次审核意见。');
+  const selected=selectedDefects(),comment=batch('note').value.trim();
+  if(decision==='repair'&&!comment){
+   if(!selected.length)throw Error('请选择缺陷类型或填写审核意见。');
+   if(selected.every(id=>id==='other')){
+    batch('note').focus();
+    throw Error('仅选择「其他」时，请填写审核意见。');
+   }
+  }
+  const note=comment||(decision==='pass'?(popup?'弹窗主体已核对，接受背景差异':'已逐项核对通过'):'');
   if(!adopt&&decision==='pass'&&!batch('verified').checked)throw Error('请先核对题材、功能状态和共享区域。');
   const button=batch(action),caption=button.textContent;
   button.textContent=adopt?'正在采用…':'正在保存…';
@@ -705,14 +736,14 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   try{
    await request('control',{action:'review',...previous,decision,
     ...(adopt?{adopt,candidateSha256:row.candidate.sha256,expectedWholeId:row.currentWholeId,replaceWholeId:batch('replace').checked?row.currentWholeId:undefined}:{}),
-    foregroundOnly:!!popup&&decision==='pass',affected:affected.filter(x=>x.check.checked&&(decision==='repair'||decision==='pass'&&x.ref.changed)).map(x=>x.ref),verified:adopt||batch('verified').checked,note:batch('note').value,defect:decision==='repair'?batch('defect').value:undefined});
+    foregroundOnly:!!popup&&decision==='pass',affected:affected.filter(x=>x.check.checked&&(decision==='repair'||decision==='pass'&&x.ref.changed)).map(x=>x.ref),verified:adopt||batch('verified').checked,note,defects:decision==='repair'?selected:undefined});
    if(adopt)acceptProject(await api(path()));
    onReview?.();
    await read(previous.batchId);
   }finally{button.textContent=caption;}
   if(adopt&&!task.items.some(i=>i.pageId===row.pageId&&i.candidate?.id===row.candidate.id&&reviewedWhole(i)))
    throw Error('采用或审核状态已变化，请更新进度后重新核对。');
-  const saved=adopt?row.name+' 已通过并采用整图。':'已保存审核意见。';
+  const saved=adopt?row.name+' 已通过并采用整图。':decision==='repair'?row.name+' 已标记返修 · '+(selected.map(id=>defects[id]).join('、')||'其他')+'。':'已保存审核意见。';
   message.textContent=saved;
   const pages=reviewable(),at=pages.findIndex(p=>p.pageId===previous.pageId);
   const next=pages.slice(at+1).find(i=>!i.editedFrom);
@@ -936,7 +967,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    if(p.candidate){
     const compare=node('button','审核对照');compare.className='creative-inspect';compare.onclick=()=>inspect(p);
     const group=node('div');group.className='creative-actions';
-    group.append(compare,node('span','候选已生成 · '+size(p.candidate)+(p.defect?' · '+defects[p.defect]:'')));
+    group.append(compare,node('span','候选已生成 · '+size(p.candidate)+(rowDefects(p).length?' · '+rowDefects(p).map(id=>defects[id]).join('、'):'')));
     info.append(group);
    }
   }
@@ -987,7 +1018,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   for(const group of task?.supplements??[])if(group.pageIds.includes(p.pageId))info.append(node('p','补充要求 · '+group.text));
   if(p.dependents?.length)info.append(node('p','关联页 · '+p.dependents.join('、')));
   if(p.ruleVersion)info.append(node('p','制作要求 v'+p.ruleVersion+(p.needsReview?' · 新要求待复核':'')));
-  if(p.review?.note)info.append(node('p','人工审核 · '+p.review.note));
+  const opinion=p.review?.comment??p.review?.note;
+  if(opinion)info.append(node('p','人工审核 · '+opinion));
   const more=p.history.map(h=>[creativeStages[h.stage]??'历史',states[h.status]??({accepted:'已审核',paused:'已暂停',interrupted:'已中断',submitted:'等待回执'})[h.status]??h.status,h.id].join(' · '));
   if(p.reason?.length>90)more.unshift(p.reason);
   if(p.reused)for(const link of p.reused)more.unshift(link.componentId+' · 复用 '+(task.items.find(i=>i.pageId===link.pageId)?.name??link.pageId)+' '+link.sourceComponentId);

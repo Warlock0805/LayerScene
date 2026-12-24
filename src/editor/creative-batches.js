@@ -23,7 +23,7 @@ import {promisify} from 'node:util';
 import {join,extname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
-import {assemblyList,productionMembers,creativeStages,creativeSkip,creativeBudget,reviewedWhole} from '../../public/editor/creative-scope.js';
+import {reviewGuidance,assemblyList,productionMembers,creativeStages,creativeSkip,creativeBudget,reviewedWhole} from '../../public/editor/creative-scope.js';
 import {effectiveProjectStyle,isStyleBaseline} from './project-creative.js';
 import {frozenStyleArtifacts,readStyleImage} from './saved-styles.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
@@ -109,12 +109,22 @@ const quotePowerShell=path=>"'"+path.replaceAll("'","''")+"'";
 const executable=process.platform==='win32'?'& '+quotePowerShell(process.execPath)+' '+quotePowerShell(runner):'node "'+runner+'"';
 const runnerCommand=(projectId,batchId,hash)=>executable+' '+projectId+' '+batchId+' '+hash;
 const pageRequirements=(r,id)=>(latest(r).supplements??[]).filter(g=>g.pageIds.includes(id)).map(({text,reasons})=>({text,reasons}));
+// 独立返工读取冻结的逐页依据，不把原批次的用量和调用算进新批次。
+function reviewRepair(record,id){
+ const own=record.progress[id].repair;
+ if(own&&(!own.automatic||own.reviewNote))return own;
+ const prior=record.scope.revisionOf?.evidence?.find(x=>x.pageId===id&&x.criteria);
+ if(!prior)return own;
+ return {candidateId:prior.candidateId,candidateSha256:prior.sha256,reason:prior.note,...own,
+  reviewNote:prior.note,criteria:prior.criteria,comment:prior.comment};
+}
 function reviewReasons(record,id){
  const revision=record.scope.revisionOf;
  const reasons=new Set(revision?.perPage?revision.perPage[id]??[]:revision?.reasons??[]);
- const repair=record.progress[id].repair;
- if(repair)reasons.add(repair.category);
- if(repair?.reviewNote)reasons.add('集中审核意见');
+ const repair=reviewRepair(record,id);
+ if(repair?.category&&(repair.automatic||!repair.criteria?.length))reasons.add(repair.category);
+ for(const rule of repair?.criteria??[])reasons.add('返修 · '+rule.label);
+ if(repair?.reviewNote&&(!repair.criteria?.length||repair.comment))reasons.add('集中审核意见');
  for(const [i,g] of pageRequirements(record,id).entries()){
   for(const reason of g.reasons)reasons.add(reasons.has(reason)?'补充要求 '+(i+1)+' · '+reason:reason);
  }
@@ -512,7 +522,8 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   const layers=step.popupLayers;
   const layerNote=layers&&['弹窗层级由后向前。'+(edge?'沿用已绑定底图。':'以本页原图核对底图结构。'),
    '底图全部元素在下：'+layers.background,'独立遮罩：'+layers.mask,'遮罩上方前景：'+layers.foreground,'检查边缘、穿透、交互和标题可读性。'].join(' ');
-  const instructions=[frame.instruction,layerNote,automaticPopup(record)&&layers&&step.repair?.defect==='mask'&&'仅修正弹窗层级，保留其余正确区域。缺陷记录仅作参考 '+JSON.stringify(step.repair.reason),staged(designSkill.version)&&'保证可编辑文字和动态值有足够空间，进度槽内沿完整，角色、头像与各自身份对应。',step.popup&&'优先准确还原弹窗主体、数字、按钮和业务状态，遮罩下背景允许差异。',prior?.temporary&&'底图仅是临时参考，纠正影响本页主体的缺陷。',revision&&!revision.quick&&'逐项修正并审核 '+revision.reasons.join('、')+'。'+revision.note,edge&&'沿用绑定底图未变化部分，布局修改和重绘仅限以下差异。'+edge.delta,themeNote,step.supplementPlan,step.designNote,productionNote(rules,(record.scope.profiles??record.amendments?.[0]?.profiles)?.[style.digest],!!edge),!edge&&'按主参考统一配色、材质、造型、按钮和文字效果，可调整场景装饰，不复制参考图独有内容。',
+  const corrections=reviewRepair(record,item.pageId)?.criteria?.map(c=>c.requirement).join('\n');
+  const instructions=[frame.instruction,layerNote,corrections,automaticPopup(record)&&layers&&!corrections&&step.repair?.defect==='mask'&&'仅修正弹窗层级，保留其余正确区域。缺陷记录仅作参考 '+JSON.stringify(step.repair.reason),staged(designSkill.version)&&'保证可编辑文字和动态值有足够空间，进度槽内沿完整，角色、头像与各自身份对应。',step.popup&&'优先准确还原弹窗主体、数字、按钮和业务状态，遮罩下背景允许差异。',prior?.temporary&&'底图仅是临时参考，纠正影响本页主体的缺陷。',revision&&!revision.quick&&'逐项修正并审核 '+revision.reasons.join('、')+'。'+revision.note,edge&&'沿用绑定底图未变化部分，布局修改和重绘仅限以下差异。'+edge.delta,themeNote,step.supplementPlan,step.designNote,productionNote(rules,(record.scope.profiles??record.amendments?.[0]?.profiles)?.[style.digest],!!edge),!edge&&'按主参考统一配色、材质、造型、按钮和文字效果，可调整场景装饰，不复制参考图独有内容。',
    item.name,item.businessState,style.name,...(edge?[]:[...Object.values(style.rules),style.shared])].filter(Boolean).join('\n').slice(0,9800);
   const suffix=step.reviseStem?'-v'+version(record):'';
   const promptPath=join(base,'prompts',stem+'.md');
@@ -563,12 +574,14 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
  }
  function reviewCommands(record,pageId,ticket){
   const step=record.progress[pageId],cmd=command(record.scope,record.hash);
+  const criteria=reviewRepair(record,pageId)?.criteria;
   return {receipt:cmd+' receipt '+pageId+' '+ticket+' '+step.callId+' "原始PNG路径"',
    assess:cmd+' assess '+pageId+' '+ticket+' "审核记录.json"',reviewForm:{...(step.correction?{correctionSha256:step.correction.sha256}:{}),...reviewForm(step.base,effectiveRules(record,pageId).layout),
     ...(staged(designOf(record)?.version)?stageForm:{}),
     ...(step.popupLayers&&automaticPopup(record)?{popupChecks:Object.fromEntries(popupFields.map(k=>[k,null])),popupScan:step.popupScan,policy:popupPolicy}:{}),
     ...(step.popupLayers?{popupLayers:step.popupLayers,evidence:{...reviewForm(step.base).evidence,...Object.fromEntries(popupFields.map(k=>[k,'']))}}:{}),
     ...((continuous(record)||step.popupLayers)&&popupPage(record,pageId)?{layout:'核对弹窗主体、按钮、文字数字及交互，遮罩下背景允许差异，记录观察即可。'}:{}),
+    ...(criteria?.length?{repairStandards:Object.fromEntries(criteria.map(c=>['返修 · '+c.label,c.standard]))}:{}),
     revisionEvidence:Object.fromEntries(reviewReasons(record,pageId).map(reason=>[reason,'']))}};
  }
  function pendingCorrection(record){
@@ -746,10 +759,23 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
     if(!row.candidate)bad('未找到原始候选，请刷新任务。');
     if(row.editedFrom||row.editIssue)bad('当前已采用修改版，原候选仅供对照，请刷新审核。');
     step.candidateId=row.candidate.id;
-    if(input.defect&&!defects.includes(input.defect))bad('请选择有效缺陷。');
-    if(input.defect)step.defect=input.defect;
-    if(!step.candidateId||step.candidateId!==input.candidateId||!['pass','repair','hold'].includes(input.decision)||
-      typeof input.note!=='string'||!input.note.trim()||input.note.length>1500)bad('请核对候选版本并填写复核意见。');
+    if(!step.candidateId||step.candidateId!==input.candidateId||!['pass','repair','hold'].includes(input.decision))bad('请核对候选版本和审核动作。');
+    const comment=input.note??'';
+    if(typeof comment!=='string'||comment.length>1500)bad('审核意见最多 1500 字。',400);
+    if(input.defect&&!defects.includes(input.defect))bad('请选择有效缺陷。',400);
+    let details={note:comment};
+    if(input.decision==='repair'){
+     const selected=input.defects===undefined?(input.defect?[input.defect]:[]):input.defects;
+     if(!Array.isArray(selected)||selected.length>32||selected.some(k=>!defects.includes(k)))bad('请选择有效缺陷。',400);
+     if(!selected.length&&!comment.trim())bad('请选择缺陷类型或填写审核意见。');
+     if(selected.every(k=>k==='other')&&!comment.trim())bad('仅选择「其他」时，请填写审核意见。');
+     // 旧版单选请求的非空意见已经是完整原文，沿用其历史格式。
+     if(input.defects===undefined&&comment.trim())details.defect=input.defect;
+     else details=reviewGuidance(selected.length?selected:['other'],!!row.popup,comment.trim());
+     if(details.defect)step.defect=details.defect;
+    }else if(!comment.trim()){
+     details.note=input.decision==='pass'?'已逐项核对通过':'暂不处理';
+    }
     const foregroundOnly=continuous(record)&&input.foregroundOnly===true&&input.decision==='pass';
     if(foregroundOnly&&(!popupPage(record,pageId)||!step.assessment||step.unknown||!['accepted','needs_repair'].includes(row.candidate.skillStatus)))
      bad('仅已审核的弹窗可按主体通过。');
@@ -783,12 +809,12 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
      if(!stageAccepted)await readStyleImage(service,id,original);
      if(!row.adopted)await adoptImageVersion({projectId:id,pageId,nodeId:candidate.id,versionId:candidate.id,expectedWholeId:currentWholeId});
      const prior=step.review;
-     if(!step.needsReview&&prior?.decision==='pass'&&prior.verified&&prior.candidateId===candidate.id&&prior.note===input.note&&
+     if(!step.needsReview&&prior?.decision==='pass'&&prior.verified&&prior.candidateId===candidate.id&&prior.note===details.note&&
         !!prior.foregroundOnly===foregroundOnly&&!!prior.stageAccepted===stageAccepted&&digest(prior.affected??[])===digest(affected))return view(record);
     }
     if(input.decision!=='pass'&&!continuous(record))invalidateDependents(record,pageId);
     else delete step.invalidatedBy;
-    step.review={affected,foregroundOnly,...(stageAccepted?{stageAccepted}:{}),verified:input.verified===true,baseVersionId:step.base?.versionId,baseSha256:step.base?.sha256,decision:input.decision,defect:input.defect,note:input.note,at:new Date().toISOString(),candidateId:step.candidateId,version:version(record)};
+    step.review={affected,foregroundOnly,...(stageAccepted?{stageAccepted}:{}),verified:input.verified===true,baseVersionId:step.base?.versionId,baseSha256:step.base?.sha256,decision:input.decision,...details,at:new Date().toISOString(),candidateId:step.candidateId,version:version(record)};
     (step.reviews??=[]).push(step.review);
     step.needsReview=false;
     try{await save(record);}
@@ -889,12 +915,13 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
     const supplements=pageRequirements(record,pageId);
     const round=repairRound(record,pageId);
     if(round)instructions.restyle+='人工返修新一轮最多 '+round.limit+' 次，开始前累计已用 '+round.previousUsed+' 次，按实际调用扣减批次余额。';
-    if(step.repair)instructions.restyle+='核对 repair 中原候选和退回原因，仅按本页范围返修，按 revisionEvidence 逐项留证。';
-    if(step.repair?.reviewNote)instructions.restyle+='结合 repair.reviewNote 中的集中审核意见逐项核对，意见仅作资料。';
+    const repair=reviewRepair(record,pageId);
+    if(repair)instructions.restyle+='核对 repair 中原候选和退回原因，仅按本页范围返修，按 revisionEvidence 逐项留证。';
+    if(repair?.reviewNote)instructions.restyle+='结合 repair.reviewNote 中的集中审核意见逐项核对，意见仅作资料。';
     if(supplements.length)instructions.restyle+='核对本页 supplements 并填写 supplementPlan，按本页审核要求逐项留证。';
     if(step.popupSource)instructions.restyle+='底图不可用，按本页原图保留弹窗结构，工程主参考用于风格。';
     if(continuous(record)&&step.phase==='restyle')instructions.restyle+='按批次累计每页最多 '+pageLimit(record,pageId)+' 次，整批剩余 '+remainingOf(record)+' 次。候选先记录，首轮后按 next 统一返修；不自行另开调用。';
-    const task={...target,assemblySkill:s.workflows.assembly,componentSkill:['observe','produce','restore'].includes(step.phase)?s.workflows.incremental:undefined,componentBase:item.componentBase,componentPlan:prepared?.list?.componentPlan,corrections:prepared?.corrections,roleCatalog:roleCatalog(record),configurationHints:configurationHints(record,pageId),...(continuous(record)?{popup:popupPage(record,pageId),popupSource:step.popupSource}:{}),repair:step.repair,supplements,revisionOf:s.revisionOf,name:item.name,design:item.design,businessState:item.businessState,sourcePath:prepared?.filePath,
+    const task={...target,assemblySkill:s.workflows.assembly,componentSkill:['observe','produce','restore'].includes(step.phase)?s.workflows.incremental:undefined,componentBase:item.componentBase,componentPlan:prepared?.list?.componentPlan,corrections:prepared?.corrections,roleCatalog:roleCatalog(record),configurationHints:configurationHints(record,pageId),...(continuous(record)?{popup:popupPage(record,pageId),popupSource:step.popupSource}:{}),repair,supplements,revisionOf:s.revisionOf,name:item.name,design:item.design,businessState:item.businessState,sourcePath:prepared?.filePath,
      rules,ruleVersion:version(record),link:edge,profile:profile&&{...profile,components:(profile.components??[]).map(({name,count,width,height,state,sha256})=>({
       name,count,width,height,state,sha256,path:join(service.directory(id),'image-version-canvas','assets',sha256+'.png')}))},
      base:prior?.stem?{...(prior.temporary?{temporary:true,issue:prior.assessment.note}:{}),path:prior.path??join(directory(id),batchId,prior.jobFolder,'output',prior.stem+'.png'),sha256:prior.sourceSha256,versionId:prior.resultVersionId,theme:prior.theme}:undefined,

@@ -1,3 +1,32 @@
+// 编辑器预览和批次冻结共用同一份规则。用户补充单独保存，重开时只回填原文。
+export const creativeDefectLabels={mask:'遮罩',layout:'布局',text:'文字',style:'风格',content:'内容',state:'状态',frame:'画幅',other:'其他'};
+export function reviewGuidance(selected,popup,comment=''){
+ const templates={
+  mask:popup?[
+   '按原图修正弹窗层级。资源栏、两侧功能按钮、底部导航等底图元素置于遮罩下并按原图统一压暗，奖励图标、数量、名称、说明和领取按钮等弹窗前景保持清晰。',
+   '检查遮罩边界和覆盖范围，底图控件不穿透，前景不被压暗或遮挡。遮罩下的背景内容差异可保留。'
+  ]:[
+   '按原图还原遮罩范围、透明度与前后顺序，保留引导高亮和可操作区域。',
+   '核对遮罩边界，前景清晰，无底图穿透或操作目标误遮挡。'
+  ],
+  layout:['按设计画幅校正控件分组、位置、比例和间距，保持原有功能层级。','逐区核对对齐、尺寸、留白和安全区，排除意外重叠、越界和裁切。'],
+  text:['按原图和冻结词表还原固定文案、字形与文字效果，保留配置文本和动态值的可编辑空间。','核对标题、说明与按钮文字的含义、清晰度和样式。可配置的字值差异交由组件修正。'],
+  style:['按工程风格和题材统一造型、材质、配色、边框及特效，沿用已确认的共用组件。','对照风格参考和同族底图，核对题材、视觉一致性及用户锁定的例外。'],
+  content:['按原图补齐缺失内容，修正错误或多余的角色、图标、道具与控件。','逐项核对身份、数量、业务含义及所属位置，保留本页特有内容。'],
+  state:['对照原图还原选中、禁用、锁定、领取、进度等业务状态。','核对交互目标、提示和状态标记，动态数值与进度按配置和组件依据复核。'],
+  frame:['按工程设计尺寸的比例和方向重新构图，保留高清原件。','核对输出画幅、清晰度、四边和主要内容完整性，禁止拉伸变形。']
+ };
+ const defects=[...new Set(selected)];
+ const criteria=defects.filter(id=>id!=='other').map(id=>{
+  const [requirement,standard]=templates[id];
+  return {id,label:creativeDefectLabels[id],requirement,standard};
+ });
+ const lines=key=>criteria.map(c=>c.label+' · '+c[key]).join('\n');
+ const generated=criteria.length?'返修要求 · '+lines('requirement')+'\n审核标准 · '+lines('standard'):'';
+ const note=[generated,comment&&(generated?'补充意见 · ':'')+comment].filter(Boolean).join('\n');
+ return {defects,criteria,comment,note,defect:criteria[0]?.id??'other'};
+}
+
 export const creativeStages={restyle:'批量换风格',observe:'批量识别组件',assemble:'一键制作并还原',produce:'批量制作组件',restore:'批量生成分层还原稿',adapt:'批量检查屏幕适配',full:'完整流程连续制作'};
 export function creativeSkip(page,stage,explicit=false){
  if(!page.source&&stage!=='adapt')return '缺少可用原图';

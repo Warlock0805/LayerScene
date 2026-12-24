@@ -143,7 +143,7 @@ export async function queueAutomatic(service,r,id,bad){
  const queued=queuedRepair(r,id);
  if(!c||queued&&queued.candidateSha256!==c.sha256||c.skillStatus!=='needs_repair'||protection(project,{...step,pageId:id}))bad('返修前请核对原候选和人工成果。');
  await readStyleImage(service,project.id,c);
- const repair={automatic:true,reviewNote:step.repair?.reviewNote,used:step.used,requestId:step.requestId,callId:step.callId,candidateId:c.id,candidateSha256:c.sha256,
+ const repair={automatic:true,reviewNote:step.repair?.reviewNote,criteria:step.repair?.criteria,comment:step.repair?.comment,used:step.used,requestId:step.requestId,callId:step.callId,candidateId:c.id,candidateSha256:c.sha256,
   category:queued?.category??(step.popupChecks&&step.assessment.defect==='mask'?'弹窗层级':'主体缺陷'),defect:step.assessment.defect??step.defect,reason:step.assessment.note,sha256:digest(step)};
  const upgrade={design:designOf(r),rules:old.rules,budget:budgetOf(r),pageLimit:upgradeOf(r)?.pageLimit,approvalId:generationApproval(r)?.id,extra:0,repairs:{[id]:repair}};
  (r.archivedSteps??={})[version(r)+1]={[id]:step};
@@ -349,7 +349,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
       if(!includeRepairs){add(checks,x,'保留候选，集中审核后统一返修');continue;}
      }
      repairs[key]={used:step.used,requestId:step.requestId,callId:step.callId,candidateId:x.candidate.id,
-      ...(manual&&step.review.note?{reviewNote:step.review.note}:{}),
+      ...(manual&&step.review.note?{reviewNote:step.review.note,criteria:step.review.criteria,comment:step.review.comment}:{}),
       ...(manual&&exhausted?{round:{previousUsed:alreadyUsed,limit:5}}:{}),
       candidateSha256:candidate.sha256,reason:impact||step.review?.note||step.assessment?.note||issue[1],category:issue[0],sha256:digest(step)};
     }
@@ -419,7 +419,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   const selected=new Set(targets.map(x=>x.pageId)),rows=(pack?.rows??s.items).filter(i=>selected.has(i.pageId));
   const styles=[...new Set(rows.map(i=>reuse?s.items.find(x=>x.pageId===i.pageId).style:i.style).filter(Boolean).map(t=>t.name+' v'+t.number))];
   const sizes=[...new Set((reuse?s.items.filter(i=>selected.has(i.pageId)):rows).map(i=>i.design.width+'×'+i.design.height))];
-  const focusNotes=targets.flatMap(x=>perPage[x.pageId]??[]);
+  const focusNotes=targets.flatMap(x=>repairs[x.pageId]?.criteria?.length?repairs[x.pageId].criteria.map(c=>c.label):perPage[x.pageId]??[]);
   if(intent==='latest')reasons.push(...new Set(focusNotes));
   const prior=(old.supplements??[]).map(group=>({...group,pageIds:group.pageIds.filter(key=>selected.has(key))})).filter(group=>group.pageIds.length);
   const additions=intent==='latest'&&note?matchRequirements(note,s.items,links,s.anchors,targets,blockers):[];

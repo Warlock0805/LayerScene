@@ -124,7 +124,9 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
    const anchor=bases[i.pageId];
    return {pageId:i.pageId,name:i.name,source:i.source,design:i.design,style:i.style?.digest,
     eligible:!!anchor,basisBatch:anchor?.basisBatch,external:!!i.external,
-    defect:x.defect,note:x.review?.note??x.assessment?.note??x.reason,candidate:anchor?.candidate??x.candidate,adopted:x.adopted};
+    defect:x.defect,note:x.review?.note??x.assessment?.note??x.reason,candidate:anchor?.candidate??x.candidate,adopted:x.adopted,
+    ...(x.review?.decision==='repair'&&x.review.defects&&x.review.candidateId===(anchor?.candidate??x.candidate)?.id?
+     {criteria:x.review.criteria,comment:x.review.comment}:{})};
   }));
   const data={mode,batchId,pageId,hash:r.hash,requirement:version(r),pages,originalLinks,links,rules,workflows,used:prior.used,reasons};
   return {r,p,rows,bases,data:{...data,digest:digest(data)}};
@@ -186,7 +188,7 @@ export function makeRevisions({service,load,inspectRecord,save,view,index,thumbn
    }
    const revisionOf={batchId:r.scope.batchId,hash:r.hash,requirement:version(r),mode,range,oldRequests,origin:pageId,used:data.used,
     reasons:[...new Set(input.reasons)],note:input.note.trim(),originalLinks:data.originalLinks,corrections:input.corrections,perPage:auto?.perPage,quick:auto?true:undefined,
-    evidence:data.pages.filter(i=>ids.has(i.pageId)).map(({pageId,candidate,defect,note})=>({pageId,candidateId:candidate?.id,sha256:candidate?.sha256,defect,note}))};
+    evidence:data.pages.filter(i=>ids.has(i.pageId)).map(({pageId,candidate,defect,note,criteria,comment})=>({pageId,candidateId:candidate?.id,sha256:candidate?.sha256,defect,note,criteria,comment}))};
    const scope=JSON.parse(JSON.stringify({projectId:id,batchId,name:p.name,style:mode==='latest'?p.projectStyles?.default:r.scope.style,stage:'restyle',
     items,workflows,rules,profiles,links,anchors,revisionOf,supplements:auto?.supplements?.length?auto.supplements:undefined,familyHints:data.links,total:items.length,skipped:0,budget:items.length,createdAt:new Date().toISOString()}));
    const record={scope,hash:digest(scope),request:digest(input),progress,paused:false};

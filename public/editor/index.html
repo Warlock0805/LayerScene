@@ -1170,7 +1170,7 @@
   <label id="creative-verification"><input type="checkbox" id="creative-verified"><span id="creative-verify-caption">已核对角色、场景、道具符合目标题材，功能与状态正确，共享区域与底图一致</span></label>
   <div id="creative-corrections"></div>
   <div id="creative-impact"></div>
-  <label id="creative-note-field">审核意见<textarea rows="2" maxlength="1500" id="creative-note"></textarea></label>
+  <label id="creative-note-field"><span id="creative-note-label">审核意见（选填）</span><textarea placeholder="可补充具体位置、期望效果或需要保留的内容" rows="2" maxlength="1500" id="creative-note"></textarea></label>
   <p id="creative-review-info">人工标记独立保存。底图继承仍需通过画幅和工作流审核。返修需要另行选择范围并确认预算。</p>
   <details id="creative-family-actions">
    <summary>整组返工</summary>
@@ -1181,13 +1181,21 @@
   </details>
  </section>
  <div id="creative-decisions" class="creative-actions">
+  <div id="creative-defect-field">
+   <span>返修缺陷（可多选）</span>
+   <div id="creative-defect" role="group" aria-label="返修缺陷，可多选"></div>
+   <button type="button" id="creative-add-note">补充意见（选填）</button>
+   <details id="creative-defect-preview" hidden>
+    <summary id="creative-defect-summary">查看返修要求和审核标准</summary>
+    <div id="creative-defect-guidance"></div>
+   </details>
+  </div>
   <strong id="creative-review-target"></strong>
   <div class="creative-actions review-adoption">
    <label id="creative-replace-field" hidden><input type="checkbox" id="creative-replace"><span id="creative-replace-text"></span></label>
    <button id="creative-adopt" class="primary" disabled>通过并采用整图</button>
   </div>
   <button id="creative-pass">人工通过</button>
-  <label id="creative-defect-field">缺陷 <select id="creative-defect"></select></label>
   <button id="creative-repair">需要返修</button><button id="creative-hold">暂不处理</button>
   <span id="creative-feedback" role="status"></span>
  </div>

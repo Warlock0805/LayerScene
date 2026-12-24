@@ -27,6 +27,15 @@ export function reviewGuidance(selected,popup,comment=''){
  return {defects,criteria,comment,note,defect:criteria[0]?.id??'other'};
 }
 
+// 旧单选交接曾回填通过时的默认意见。只派生当前要求，保留原始审核记录。
+export function effectiveReview(review,popup){
+ const key=review?.defect;
+ if(review?.decision!=='repair'||review.defects||key==='other'||!Object.hasOwn(creativeDefectLabels,key))return review;
+ const raw=review.note?.trim()??'';
+ const comment=['弹窗主体已核对，接受背景差异','已逐项核对通过'].includes(raw)?'':raw;
+ return {...review,...reviewGuidance([key],popup,comment)};
+}
+
 export const creativeStages={restyle:'批量换风格',observe:'批量识别组件',assemble:'一键制作并还原',produce:'批量制作组件',restore:'批量生成分层还原稿',adapt:'批量检查屏幕适配',full:'完整流程连续制作'};
 export function creativeSkip(page,stage,explicit=false){
  if(!page.source&&stage!=='adapt')return '缺少可用原图';

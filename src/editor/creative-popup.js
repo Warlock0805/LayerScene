@@ -1,3 +1,4 @@
+import {effectiveReview} from '../../public/editor/creative-scope.js';
 import {digest} from './reference-planning.js';
 import {comparisonImage} from './creative-comparison.js';
 import {currentImageAdoption} from './page-state.js';
@@ -48,7 +49,7 @@ export function edgeMatch(a,b){
 function repairNote(step,candidateId){
  const matches=r=>r?.candidateId===candidateId&&r.decision==='repair'&&r.note?.trim();
  const review=matches(step.review)?step.review:step.reviews?.findLast(matches);
- return review?.note.trim()??'';
+ return effectiveReview(review,step.popup??true)?.note.trim()??'';
 }
 
 // 只有明确要求明显压暗、底图原件可核实、纹理和亮度都高度一致时才判断漏罩。

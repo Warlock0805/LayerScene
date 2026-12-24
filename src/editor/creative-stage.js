@@ -15,6 +15,7 @@ function progressOf(value){
  if(/^\d+(\.\d+)?%$/.test(value))return Number(value.slice(0,-1))/100;
  if(/^\d+\/\d+$/.test(value)){const [a,b]=value.split('/');return a/b;}
 }
+const routeFor=items=>['whole','check','component','layers'].find(k=>items.some(x=>x.route===k))??'pass';
 export function classify(raw,bad){
  if(!Array.isArray(raw)||raw.length>128)bad('请逐项记录修正内容。',400);
  const items=raw.map(entry=>{
@@ -29,7 +30,7 @@ export function classify(raw,bad){
   return {kind,target,actual,expected,basis,rect,impact,reason,route,progress,
    stage:route==='component'?'produce':route==='layers'?'restore':'review'};
  });
- return {items,route:['whole','check','component','layers'].find(k=>items.some(x=>x.route===k))??'pass'};
+ return {items,route:routeFor(items)};
 }
 export function evaluate(input,bad,record,pageId,size){
  const regions=input.dynamicRegions??[];
@@ -56,6 +57,15 @@ export function evaluate(input,bad,record,pageId,size){
  if(requested==='repair'&&findings.length&&result.route!=='whole')input.decision='pass';
  if(requested==='repair'&&!findings.length)result.route='whole';
  if(result.items.some(i=>i.rect&&!(i.rect[0]+i.rect[2]<=size?.width&&i.rect[1]+i.rect[3]<=size?.height)))bad('修正项超出候选画幅。',400);
+ // 新版先采纳本次实测。旧版未核销项只作复核提示，不沿用旧图坐标或自动改值。
+ const prior=record.progress[pageId]?.repair?.priorCorrections;
+ if(prior&&input.decision==='pass'&&result.route!=='whole'){
+  for(const {kind,target,actual,expected,stage,route} of prior.items){
+   if(!result.items.some(x=>x.kind===kind&&x.target===target))
+    result.items.push({kind,target,actual,expected,stage,route,basis:'inferred',priorCandidateId:prior.candidateId});
+  }
+  result.route=routeFor(result.items);
+ }
  const previous=Object.values(record.archivedSteps??{}).map(snapshot=>snapshot[pageId]).filter(Boolean).at(-1);
  const noImprovement=result.items.some(i=>i.kind==='whole'&&previous?.followUp?.items.some(old=>
   old.kind==='whole'&&old.target.trim()===i.target.trim()&&old.expected.trim()===i.expected.trim()&&
@@ -171,12 +181,13 @@ function assessVersion(step,popup,bad,previous){
 export function versions(r,id){
  return [...Object.values(r.archivedSteps??{}).map(group=>group[id]),r.progress[id]].filter(s=>s?.candidateId);
 }
-export function protection(project,item){
+export function protection(project,item,preservedWholeId){
  const p=project.pages.find(x=>x.id===item.pageId);
  if(!p)return '界面已移除';
  if(item.candidateId&&isVisualCandidateRemoved(project,p,item.candidateId))return '保留人工删除记录';
  const g=imageVersionCanvas(project,p.id);
- if(g.adoptedLayered||g.adoptedWhole)return '保护人工采用版本';
+ if(preservedWholeId&&g.adoptedWhole?.versionId!==preservedWholeId)return '已采用整图发生变化，请重新核对返修范围';
+ if(g.adoptedLayered||g.adoptedWhole&&!preservedWholeId)return '保护人工采用版本';
  if(p.canvasLayoutVersions||p.instances.some(i=>!i.sourceImage)||g.nodes.some(n=>n.kind==='layered'))return '保护分层和手动调整';
  if(item.baseline||isStyleBaseline(project,p.id))return '保护风格基准';
 }

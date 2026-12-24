@@ -129,8 +129,9 @@ export function protectResults(r,project){
  if(!continuous(r))return;
  for(const item of r.scope.items){
   const step=r.progress[item.pageId];
-  if(!step.assessment?.autoRepair&&!queuedRepair(r,item.pageId))continue;
-  const locked=protection(project,{...item,...step});
+  const pending=step.repair?.preservedWholeId&&!step.used;
+  if(!pending&&!step.assessment?.autoRepair&&!queuedRepair(r,item.pageId))continue;
+  const locked=protection(project,{...item,...step},step.repair?.preservedWholeId);
   if(locked)Object.defineProperty(step,'protectedResult',{value:locked,configurable:true});
  }
 }
@@ -141,9 +142,9 @@ export async function queueAutomatic(service,r,id,bad){
  const project=await service.readCanvasProject(r.scope.projectId),step=r.progress[id],old=latest(r);
  const c=project.visualDrafts.candidates.find(c=>c.pageId===id&&c.id===step.candidateId&&c.skill?.callId===step.callId&&c.skill.requestId===step.requestId);
  const queued=queuedRepair(r,id);
- if(!c||queued&&queued.candidateSha256!==c.sha256||c.skillStatus!=='needs_repair'||protection(project,{...step,pageId:id}))bad('返修前请核对原候选和人工成果。');
+ if(!c||queued&&queued.candidateSha256!==c.sha256||c.skillStatus!=='needs_repair'||protection(project,{...step,pageId:id},step.repair?.preservedWholeId))bad('返修前请核对原候选和人工成果。');
  await readStyleImage(service,project.id,c);
- const repair={automatic:true,reviewNote:step.repair?.reviewNote,criteria:step.repair?.criteria,comment:step.repair?.comment,used:step.used,requestId:step.requestId,callId:step.callId,candidateId:c.id,candidateSha256:c.sha256,
+ const repair={automatic:true,priorCorrections:step.repair?.priorCorrections,preservedWholeId:step.repair?.preservedWholeId,reviewNote:step.repair?.reviewNote,criteria:step.repair?.criteria,comment:step.repair?.comment,used:step.used,requestId:step.requestId,callId:step.callId,candidateId:c.id,candidateSha256:c.sha256,
   category:queued?.category??(step.popupChecks&&step.assessment.defect==='mask'?'弹窗层级':'主体缺陷'),defect:step.assessment.defect??step.defect,reason:step.assessment.note,sha256:digest(step)};
  const upgrade={design:designOf(r),rules:old.rules,budget:budgetOf(r),pageLimit:upgradeOf(r)?.pageLimit,approvalId:generationApproval(r)?.id,extra:0,repairs:{[id]:repair}};
  (r.archivedSteps??={})[version(r)+1]={[id]:step};
@@ -256,7 +257,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   if(Object.values(r.progress).some(flight))blockers.push('在途调用或结果未知，先在原对话核对原始回执。');
   if(r.execution?.pending)blockers.push('正在移交，请先由指定的新对话接管原任务。');
   if(r.execution?.owner&&active.length&&!r.paused)blockers.push('执行对话仍在处理，请先核实执行进度并暂停。');
-  const add=(rows,i,reason,category)=>rows.push({pageId:i.pageId,name:i.name,reason,category});
+  const add=(rows,i,reason,category,preservedWholeId)=>rows.push({pageId:i.pageId,name:i.name,reason,category,...(preservedWholeId?{preservedWholeId}:{})});
   let range=intent==='latest'?'all':intent==='continue'?'remaining':choice==='auto'?suggestion.range:choice;
   let ids=intent==='redo'?revisionRangeFor(focus,range,links,s.anchors):new Set(s.items.map(i=>i.pageId));
   const missingBase=()=>[...ids].some(key=>links[key]&&!ids.has(links[key].baseId)&&!pack.bases[links[key].baseId]);
@@ -296,7 +297,10 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    if(collect&&!impact&&!(x.candidate&&(x.review?.decision==='repair'||!x.review&&x.assessment?.decision==='repair'))){
     add(skipped,x,!x.candidate?'无候选，保留原排程':x.popup?'保留弹窗主体':'未标记返修');continue;
    }
-   const locked=protection(p,x);
+   // 仅对明确退回的本页候选另存新版。后续重试继续核对原采用版。
+   const manual=batchMode&&x.review?.decision==='repair'&&x.review.candidateId===x.candidate?.id;
+   const preservedWholeId=manual&&x.adopted?x.currentWholeId:batchMode&&x.repair?.preservedWholeId;
+   const locked=protection(p,x,preservedWholeId);
    if(locked){add(skipped,x,locked);continue;}
    if(x.phase!=='restyle'){add(skipped,x,'已进入后续阶段，沿原任务接续');continue;}
    if(x.review?.foregroundOnly&&x.review.decision==='pass'&&intent==='latest'&&!impact){add(skipped,x,'弹窗主体已通过');continue;}
@@ -307,7 +311,6 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
     add(targets,x,'优先同步原回执并审核画幅校正版，不新增调用','待审核');continue;
    }
    // 人工退回绑定确切候选，允许工作流已通过的原件进入本轮，机器判退仍由原队列控制。
-   const manual=batchMode&&x.review?.decision==='repair'&&x.review.candidateId===x.candidate?.id;
    const alreadyUsed=x.used+priorUsed(r,key);
    const exhausted=batchMode&&alreadyUsed>=plannedLimit(r,key);
    if(collect&&exhausted&&!manual){add(checks,x,'已达本页上限，请在集中审核中明确标记需要返修');continue;}
@@ -348,14 +351,17 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
       repairCount++;
       if(!includeRepairs){add(checks,x,'保留候选，集中审核后统一返修');continue;}
      }
-     repairs[key]={used:step.used,requestId:step.requestId,callId:step.callId,candidateId:x.candidate.id,
-      ...(manual&&step.review.note?{reviewNote:step.review.note,criteria:step.review.criteria,comment:step.review.comment}:{}),
+     const pending=manual?x.followUp?.items.filter(c=>!c.resolution&&['component','layers'].includes(c.route)):undefined;
+     repairs[key]={used:step.used,
+      ...(pending?.length?{priorCorrections:{candidateId:x.candidate.id,items:pending}}:{}),requestId:step.requestId,callId:step.callId,candidateId:x.candidate.id,
+      ...(preservedWholeId?{preservedWholeId}:{}),
+      ...(manual&&x.review.note?{reviewNote:x.review.note,criteria:x.review.criteria,comment:x.review.comment}:{}),
       ...(manual&&exhausted?{round:{previousUsed:alreadyUsed,limit:5}}:{}),
-      candidateSha256:candidate.sha256,reason:impact||step.review?.note||step.assessment?.note||issue[1],category:issue[0],sha256:digest(step)};
+      candidateSha256:candidate.sha256,reason:impact||x.review?.note||step.assessment?.note||issue[1],category:issue[0],sha256:digest(step)};
     }
    }
    if(intent==='latest'&&issue)perPage[key]=[issue[0]];
-   add(targets,x,intent==='redo'?note:issue?.[1]||'尚未完成，按最新规则准备',intent==='redo'||issue?'返工':'未完成');
+   add(targets,x,intent==='redo'?note:issue?.[1]||'尚未完成，按最新规则准备',intent==='redo'||issue?'返工':'未完成',preservedWholeId);
   }
   if(intent!=='continue'){
    // 只允许计划内的底图或已验证的精确外部原件，逐层剔除不可执行的分支。

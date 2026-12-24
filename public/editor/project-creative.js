@@ -247,7 +247,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }
   box.append(pick,kind,delta,reason);info.append(box);
  }
- const pendingCorrections=p=>task?.assembly?(p.corrections??[]):p.candidate&&!p.transfer&&!p.rework?(p.followUp?.items??[]).filter(x=>x.route!=='whole'&&!x.resolution):[];
+ const pendingCorrections=p=>task?.assembly?(p.corrections??[]):(p.candidate||p.repair?.priorCorrections)&&!p.transfer&&!p.rework?(p.followUp?.items??[]).filter(x=>x.route!=='whole'&&!x.resolution):[];
  function rows(){
   const filter=batch('filter').value;
   const shown=task.items.filter(i=>!filter||filter==='corrections'&&pendingCorrections(i).length||i.displayState===filter||rowDefects(i).includes(filter)||filter==='generated'&&i.candidate||filter==='exhausted'&&i.exhausted);
@@ -974,6 +974,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   title.textContent=p.name;info.append(title,node('p',describe(p)));
   relation(info,p);
   if(task?.assembly)assembly.row(info,p);
+  if(p.repair?.preservedWholeId&&!p.adopted)info.append(node('p','原整图仍在采用 · '+(p.candidate?'返修候选需确认后替换':'返修将另存候选')));
+  if(!p.candidate&&p.repair?.priorCorrections)info.append(node('p','保留待核对修正项 · '+p.repair.priorCorrections.items.map(c=>c.target).join('、')));
   if(p.editedFrom)info.append(node('p','已采用修改版 '+short(p.candidate.id)+' · 批量识别沿用此版'));
   if(p.editIssue)info.append(node('p',p.editIssue));
   if(p.componentBase)info.append(node('p','增量识别 · '+p.componentBase.name+(p.componentBase.changed?' · 底图版次已更新，逐件比对':'')+(p.componentBase.delta?' · '+p.componentBase.delta:'')));
@@ -1124,7 +1126,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   observe.textContent='一键批量识别组件 · 已通过并采用 '+reviewed.length+' 页';
   observe.title='核对本批次已采用整图，跳过已有清单、受保护或正在处理的页面。自动复制提示词，0 次生图。';
   batch('popup-open').hidden=batch('reassess').hidden=batch('central').hidden||!!task.cancelled||!Object.hasOwn(task,'roles');
-  const fixes=candidates.filter(p=>pendingCorrections(p).length),outstanding=fixes.flatMap(pendingCorrections).length;
+  const fixes=(task.assembly?candidates:task.items).filter(p=>pendingCorrections(p).length),outstanding=fixes.flatMap(pendingCorrections).length;
   const saved=task.reviewHistory?.length>0;
   const focus=batch('show-corrections'),guide=batch('review-next');
   focus.hidden=!outstanding;focus.textContent='查看待修正的 '+fixes.length+' 页';
@@ -1430,6 +1432,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   else card.append(node('h3',(d.reuse?'原任务接续':rangesQuick[d.range]??'整批更新')+' '+target.length+' 页 · 新增上限 '+d.budget+' 次'));
   if(d.batchMode)card.append(node('p','连续生成、集中审核、统一返修。优先首轮，局部待修不阻断全批。'+
    (d.automaticPopup?'弹窗出图后自动检查层级，在授权和页内剩余额度内返修。':'')));
+  const preserved=target.filter(x=>x.preservedWholeId);
+  if(preserved.length)card.append(node('p','保留 '+preserved.length+' 页已采用整图，返修另存候选，审核确认后才会替换。涉及 '+preserved.map(x=>x.name).join('、')+'。'));
   if(d.batchMode&&!d.prepay&&!d.collect&&target.length>d.remaining)card.append(node('p','首轮预计至少还需 '+(target.length-d.remaining)+' 次。先用原余额，用完后再确认追加。'));
   if(summary)card.append(node('p',summary));
   if(d.reasons.length)card.append(node('p','建议核对 · '+d.reasons.join('、')));

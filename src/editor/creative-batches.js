@@ -8,7 +8,7 @@ import {queuedRepair,autoTarget,protectResults,queueAutomatic} from './creative-
 import {inspectContinuation,continuationInfo,effectiveBase} from './creative-continuation.js';
 import {executionAccess,executionView,recordPause,resumeBatch} from './creative-execution.js';
 import {pendingCanvasRestyle} from './canvas-restyle.js';
-import {stageForm,configurationHints,deferred,deferredRoute,evaluate,policy,followUp,roleCatalog,reviewAction,exactCandidate,versions} from './creative-stage.js';
+import {stageForm,protection,configurationHints,deferred,deferredRoute,evaluate,policy,followUp,roleCatalog,reviewAction,exactCandidate,versions} from './creative-stage.js';
 import {recordResult,reviewForm} from './creative-review.js';
 import {creativeFrame,creativePlan} from './creative-frame.js';
 import {seedSource,seedAccepted,differences,makeRevisions,transferState,attachTransfers} from './creative-revision.js';
@@ -297,7 +297,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    '。读取 status 的 revisionOf、pages、anchors 和 rules，逐页核对原图、风格、底图、旧缺陷、允许差异与共享保护区。旧候选仅供比对，原任务保持暂停。':'';
   const items=s.items.map(item=>{
    const {ticket,receiptTickets,...row}=annotate(record,item);
-   return {...row,followUp:followUp(record,item.pageId),queuedRepair:queuedRepair(record,item.pageId),previousUsed:priorUsed(record,item.pageId),frameCaption:frameCaption(item,effectiveRules(record,item.pageId))};
+   return {...row,followUp:followUp(record,item.pageId)??(!row.candidateId?row.repair?.priorCorrections:undefined),queuedRepair:queuedRepair(record,item.pageId),previousUsed:priorUsed(record,item.pageId),frameCaption:frameCaption(item,effectiveRules(record,item.pageId))};
   });
   const used=s.budget-remainingOf(record);
   const count=items.filter(i=>i.queuedRepair).length;
@@ -623,7 +623,8 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    instructions:s.assembly?'仅按本批次授权和页内上限自动制作及返修。原请求先同步，合格后按 next 自动还原并检查画幅。暂停或未知回执停止。':(continuous(record)?'连续生成，优先首轮。临时参考仅供继承，自动返修只按 next 执行。'+(automaticPopup(record)?popupPolicy:'弹窗以主体为准。'):'')+(budgetOnly?'仅保存预算，等待在编辑器补充生图授权。':approval?'仅在 generationApproval.usable 且授权编号和页面匹配时按本次授权执行，无需重复询问或逐页确认。':'先核对用户授权。') + '按 next.command 优先同步待校正回执，校正版按 reviewForm.correctionSha256 核对后走原 assess，工具自动衔接同族审核与晋级，无需因微小尺寸差异询问用户、复制定稿或重画。运行中先同步，核对原执行者已结束后才可 recover。局部待修和缺底图页面留待复核，按 next 继续独立页。暂停时停止派发。严禁另建任务。',
    pages:s.items.map(({name,pageId,source,componentBase})=>{
     const {phase,state,reason,ticket,used}=record.progress[pageId];
-    return {name,pageId,phase,state,componentBase,componentStats:record.progress[pageId].componentStats,layerReview:record.progress[pageId].layerReview,layeredVersionId:record.progress[pageId].layered,followUp:followUp(record,pageId),used:used+priorUsed(record,pageId),limit:pageLimit(record,pageId),repairRound:repairRound(record,pageId),popup:continuous(record)?popupPage(record,pageId):undefined,review:record.progress[pageId].review,queuedRepair:queuedRepair(record,pageId),repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState:annotate(record,{pageId}).displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!budgetOnly&&!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
+    const {review,displayState}=annotate(record,{pageId});
+    return {name,pageId,phase,state,componentBase,componentStats:record.progress[pageId].componentStats,layerReview:record.progress[pageId].layerReview,layeredVersionId:record.progress[pageId].layered,followUp:followUp(record,pageId),used:used+priorUsed(record,pageId),limit:pageLimit(record,pageId),repairRound:repairRound(record,pageId),popup:continuous(record)?popupPage(record,pageId):undefined,review,queuedRepair:queuedRepair(record,pageId),repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!budgetOnly&&!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework?{sync:cmd+' sync '+pageId+' '+ticket,recover:cmd+' recover '+pageId+' '+ticket}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework&&phase==='restyle'&&record.progress[pageId].callId?
       reviewCommands(record,pageId,ticket):{})};
@@ -830,6 +831,10 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    const approval=generationApproval(record);
    if(!s.assembly&&approval&&['take','recover','prepare','begin'].includes(action)&&!approval.pageIds.includes(pageId))
     bad('该页不在本次生图授权范围内，请重新核对制作范围。');
+   if(step.repair?.preservedWholeId&&!step.used&&['take','recover','prepare','begin'].includes(action)){
+    const reason=protection(await service.readCanvasProject(id),{...item,...step},step.repair.preservedWholeId);
+    if(reason)bad(reason);
+   }
    if(action==='take'){
     if(record.retryOnly&&!record.retryOnly.includes(pageId))bad('本轮只重试已失败项目。');
     if(step.state!=='waiting')bad('该页已领取或已结束，请核对原回执。');

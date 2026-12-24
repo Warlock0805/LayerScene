@@ -1,3 +1,4 @@
+import {effectiveReview} from '../../public/editor/creative-scope.js';
 import {deferred,deferredRoute} from './creative-stage.js';
 import {rulesFor,designBinding} from './creative-policy.js';
 import {digest} from './reference-planning.js';
@@ -131,6 +132,8 @@ export function blocked(r,id){
 function dependencyStatus(r,id){
  const block=(reason,code='base')=>({reason,code});
  const item=r.scope.items.find(i=>i.pageId===id);
+ const step=r.progress[id];
+ if(!step.used&&step.repair?.preservedWholeId&&step.protectedResult)return block(step.protectedResult,'protected');
  if(item?.componentIssue&&['observe','produce'].includes(r.progress[id].phase))return block(item.componentIssue);
  if(r.progress[id].phase==='observe'&&item?.componentBase?.inBatch&&!r.progress[item.componentBase.pageId]?.list)
   return block('等待父页识别 · '+item.componentBase.name);
@@ -204,11 +207,13 @@ export function annotate(record,item){
  const s=record.progress[item.pageId],gate=dependencyStatus(record,item.pageId),dependency=gate?.reason;
  const transfer=record.transfers?.[item.pageId];
  const layerState=record.scope.assembly&&s.layerReview?.decision;
- const displayState=layerState?(layerState==='pass'?'approved':layerState):record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown||s.colorHold?'unknown':s.review?.stageAccepted?'approved':deferred(record,item.pageId)?deferredRoute(record,item.pageId):s.review?.foregroundOnly&&s.review.decision==='pass'?'approved':gate?.code==='confirmation'?'waiting_confirmation':
+ const displayState=layerState?(layerState==='pass'?'approved':layerState):record.cancelled?'cancelled':transfer?(transfer.accepted?'replaced':'transferred'):s.rework?'repair':s.unknown||s.colorHold?'unknown':s.review?.stageAccepted?'approved':
+  s.repair?.preservedWholeId&&!s.review&&s.state==='completed'?'review':deferred(record,item.pageId)?deferredRoute(record,item.pageId):s.review?.foregroundOnly&&s.review.decision==='pass'?'approved':gate?.code==='confirmation'?'waiting_confirmation':
   dependency&&s.phase==='observe'?'waiting_list':dependency&&s.phase==='produce'?'waiting_asset':dependency?'waiting_base':awaitingFirst(record,item.pageId)&&!s.review?'review':s.review?.decision==='hold'?'hold':s.needsReview?'review':
   s.review?.decision==='pass'?'approved':s.review?.decision==='repair'||s.defect?'repair':s.state==='failed'&&s.phase==='restyle'&&s.used?'repair':
   s.waitingReview?'review':s.returned&&s.phase==='restyle'&&!s.resultVersionId?'candidate':s.reclaim?'waiting':s.state==='running'&&!s.used?'claimed':s.state==='completed'?'passed':s.state;
- return {...item,...s,...(continuous(record)?{popup:popupPage(record,item.pageId),limit:pageLimit(record,item.pageId),repairRound:repairRound(record,item.pageId),usableReference:!!s.temporaryBase}:{}),adoptedBase:s.adoptedBase,baseIssue:s.baseIssue,recoverFrame:s.recoverFrame,transfer,displayState,dependency,dependencyCode:gate?.code,relatedIds:relatedPages(record,item.pageId),suggestedBase:record.legacyHints?.[item.pageId],link:linkOf(record,item.pageId),
+ const popup=popupPage(record,item.pageId);
+ return {...item,...s,review:effectiveReview(s.review,popup),...(continuous(record)?{popup,limit:pageLimit(record,item.pageId),repairRound:repairRound(record,item.pageId),usableReference:!!s.temporaryBase}:{}),adoptedBase:s.adoptedBase,baseIssue:s.baseIssue,recoverFrame:s.recoverFrame,transfer,displayState,dependency,dependencyCode:gate?.code,relatedIds:relatedPages(record,item.pageId),suggestedBase:record.legacyHints?.[item.pageId],link:linkOf(record,item.pageId),
   exhausted:s.phase==='restyle'&&(continuous(record)?s.used+priorUsed(record,item.pageId)>=pageLimit(record,item.pageId):s.used>=1),dependents:record.scope.items.filter(i=>linkOf(record,i.pageId)?.baseId===item.pageId).map(i=>i.name)};
 }
 export function amend(service,r,input,profiles){

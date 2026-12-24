@@ -2291,6 +2291,43 @@ test('集中审核多选 · 单页独立返工沿用同一候选的逐项标准'
  const {reviewForm}=await next('begin',{...params,planPath:ready.planPath});
  assert.equal(reviewForm.revisionEvidence['返修 · 状态'],'');
 });
+test('集中审核 · 更多操作收起人工通过和核对框，仅记录通过时保留原整图',async t=>{
+ const {f,pack,run,proof}=await stageFixture(t,1);
+ await run('assess',{...proof,decision:'pass',note:'合成审核'});
+ const read=async()=> (await f.ok(f.path+'/task?batchId='+pack.batchId)).items[0];
+ const before=await read();
+ const {openEditorPage}=await import('../../test-support/editor-page.js');
+ const page=await openEditorPage({origin:f.url.href}),el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
+ t.after(()=>page.dispose());
+ await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden);
+ await click('batch-open');
+ await page.waitFor(()=>el('central')&&!el('central').hidden);
+ await click('central');
+ const more=el('review-more'),panel=el('manual-review');
+ assert(more&&!more.hidden&&panel?.hidden);
+ assert(panel.contains(el('pass'))&&panel.contains(el('verified')));
+ for(const id of ['adopt','repair','hold'])assert(!el(id).hidden&&!panel.contains(el(id)));
+ for(const img of el('images').querySelectorAll('img')){
+  img.complete=true;img.naturalWidth=960;img.naturalHeight=720;img.onload();
+ }
+ await click('review-more');
+ assert(!panel.hidden&&more.getAttribute('aria-expanded')==='true');
+ await click('pass');
+ assert.match(el('feedback').textContent,/请先核对/);
+ el('verified').checked=true;
+ await click('review-more');
+ assert(panel.hidden&&!el('verified').checked);
+ await click('review-more');
+ el('verified').checked=true;
+ await click('pass');
+ assert(!el('compare').open,el('feedback').textContent);
+ const after=await read();
+ assert.equal(after.review.decision,'pass');
+ assert.equal(after.currentWholeId,before.currentWholeId);
+ assert(!after.adopted);
+ await click('central');
+ assert(panel.hidden&&!el('verified').checked&&more.getAttribute('aria-expanded')==='false');
+});
 test('集中审核多选 · 编辑器显示合并预览，重开只回填手写内容，按任一缺陷筛选',async t=>{
  const {f,run,proof}=await stageFixture(t,1);
  await run('assess',{...proof,decision:'pass',note:'合成审核'});

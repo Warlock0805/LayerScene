@@ -1167,7 +1167,6 @@
   <div id="creative-overlay" hidden><canvas id="creative-pixels"></canvas></div>
   <p id="creative-review-help">逐区核对人物身份与造型、背景、资源栏、按钮和底座边框、文字效果、遮罩下的状态、越界修改及题材残留。高亮仅表示像素差异，仍需目视判断。</p>
   <details id="creative-proof"><summary id="creative-review-result">审核依据</summary><p id="creative-diagnosis"></p></details>
-  <label id="creative-verification"><input type="checkbox" id="creative-verified"><span id="creative-verify-caption">已核对角色、场景、道具符合目标题材，功能与状态正确，共享区域与底图一致</span></label>
   <div id="creative-corrections"></div>
   <div id="creative-impact"></div>
   <label id="creative-note-field"><span id="creative-note-label">审核意见（选填）</span><textarea placeholder="可补充具体位置、期望效果或需要保留的内容" rows="2" maxlength="1500" id="creative-note"></textarea></label>
@@ -1195,9 +1194,14 @@
    <label id="creative-replace-field" hidden><input type="checkbox" id="creative-replace"><span id="creative-replace-text"></span></label>
    <button id="creative-adopt" class="primary" disabled>通过并采用整图</button>
   </div>
-  <button id="creative-pass">人工通过</button>
   <button id="creative-repair">需要返修</button><button id="creative-hold">暂不处理</button>
+  <button type="button" id="creative-review-more" aria-expanded="false" aria-controls="creative-manual-review">更多操作</button>
   <span id="creative-feedback" role="status"></span>
+  <div id="creative-manual-review" hidden>
+   <small>仅记录审核结果，保留当前采用的整图。</small>
+   <label id="creative-verification"><input type="checkbox" id="creative-verified"><span id="creative-verify-caption">已核对角色、场景、道具符合目标题材，功能与状态正确，共享区域与底图一致</span></label>
+   <button id="creative-pass">人工通过</button>
+  </div>
  </div>
 </dialog>
 <script type="module" src="/app.js"></script></body></html>

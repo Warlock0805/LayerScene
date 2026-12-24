@@ -470,6 +470,12 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  let affected=[],cycleTimer;
  const stopCycle=()=>{if(cycleTimer)clearTimeout(cycleTimer);cycleTimer=null;};
  batch('compare').onclose=stopCycle;
+ function showManualReview(open){
+  batch('review-more').setAttribute('aria-expanded',String(open));
+  batch('manual-review').hidden=!open;
+  if(!open)batch('verified').checked=false;
+ }
+ batch('review-more').onclick=()=>showManualReview(batch('manual-review').hidden);
  function inspect(p,group=false){
   stopCycle();
   comparing={pageId:p.pageId,candidateId:p.candidate.id,batchId:task.batchId,hash:task.hash};
@@ -491,7 +497,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   adopt.hidden=task.stage!=='restyle'||!Object.hasOwn(p,'currentWholeId');
   batch('review-target').textContent='当前操作 · '+p.name;
   const linked=!!p.editedFrom;
-  for(const id of ['verification','note-field','defect-field','pass','repair','hold'])batch(id).hidden=linked;
+  for(const id of ['review-more','note-field','defect-field','repair','hold'])batch(id).hidden=linked;
   const verb=reviewedWhole(p)?'已采用':p.review?.decision==='pass'&&!p.needsReview?'采用':'通过并采用';
   adopt.textContent=verb+'「'+p.name+'」整图';
   batch('replace-field').hidden=adopt.hidden||!conflict||!!p.editIssue;
@@ -509,7 +515,6 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    batch('review-info').textContent='已在图版中采用修改版，批量识别沿用此版。原候选及审核记录已保留。';
    batch('review-help').textContent='此页已计入通过并采用，无需再次确认。';
   }else if(p.editIssue)batch('review-info').textContent=p.editIssue;
-  else if(!adopt.hidden)batch('verify-caption').textContent+='（仅人工通过时勾选）';
   const impact=batch('impact');impact.replaceChildren();affected=[];
   if(!linked&&p.consumers?.length){
    impact.append(node('p','沿用此版底图 · 只勾选主体确实受影响的页面，随本页一起返修。'));
@@ -529,7 +534,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const toggle=batch('peer-toggle'),gallery=batch('images');
   const boundId=p.popupSource?undefined:p.link?.baseId;
   toggle.hidden=!primary;
-  batch('verified').checked=batch('rework-confirm').checked=false;
+  showManualReview(false);
+  batch('rework-confirm').checked=false;
   batch('family-actions').open=false;
   batch('family-actions').hidden=!!p.rework||!!task.differences||!p.relatedIds?.length||p.phase!=='restyle';
   batch('family-names').textContent=task.items.filter(i=>p.relatedIds?.includes(i.pageId)).map(i=>i.name).join('、');

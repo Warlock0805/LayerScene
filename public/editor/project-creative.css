@@ -100,6 +100,13 @@
 #creative-adopt{white-space:normal;overflow-wrap:anywhere}
 #creative-feedback{flex:1 1 180px;line-height:1.5;overflow-wrap:anywhere;color:#c7ddff}
 #creative-feedback:empty{display:none}
+#creative-review-more{background:transparent;border-color:transparent;color:#b8d5ff}
+#creative-review-more:hover,#creative-review-more[aria-expanded=true]{background:#283752}
+#creative-review-more::after{content:"▾";margin-left:6px}
+#creative-review-more[aria-expanded=true]::after{content:"▴"}
+#creative-manual-review:not([hidden]){display:flex;flex:1 0 100%;box-sizing:border-box;min-width:0;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:#141d2c;border-radius:6px}
+#creative-manual-review small{color:#b8cbe6}
+#creative-manual-review #creative-verification{white-space:normal;cursor:pointer}
 #creative-replace-field{color:#ffd9a1;cursor:pointer;padding:8px 10px;background:#382f27;border:1px solid #83613b;border-radius:6px}
 @media(max-width:920px){#creative-decisions{padding:8px 12px;gap:7px}}
 @media(max-height:560px),(max-width:600px){#creative-compare[open]{display:block;overflow:auto}#creative-review-body{overflow:visible}}

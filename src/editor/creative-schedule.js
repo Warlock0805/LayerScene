@@ -1,5 +1,5 @@
 import {deferred,deferredRoute} from './creative-stage.js';
-import {rulesFor} from './creative-policy.js';
+import {rulesFor,designBinding} from './creative-policy.js';
 import {digest} from './reference-planning.js';
 const kinds=['shared_frame_page','same_family_variant','modal_panel','floating_reward_overlay','guide_overlay'];
 export const defects=['style','layout','text','state','mask','frame','content','other'];
@@ -79,8 +79,8 @@ export const designOf=r=>upgradeOf(r)?.design??r.scope.workflows.design;
 export const budgetOf=r=>upgradeOf(r)?.budget??r.scope.budget;
 export const priorUsed=(r,id)=>r.amendments?.reduce((n,a)=>n+(a.upgrade?.repairs?.[id]?.used??0),0)??0;
 export const remainingOf=r=>Math.max(0,budgetOf(r)-Object.entries(r.progress).reduce((n,[id,s])=>n+s.used+priorUsed(r,id),0));
-export const continuous=r=>r.scope.stage==='restyle'&&['project-restyle-v6','project-restyle-v7','project-restyle-v8'].includes(designOf(r)?.version)&&latest(r).rules.firstReview==='batch';
-export const graded=r=>['project-restyle-v5','project-restyle-v6','project-restyle-v7','project-restyle-v8'].includes(designOf(r)?.version)||!!r.continuation;
+export const continuous=r=>r.scope.stage==='restyle'&&['project-restyle-v6','project-restyle-v7','project-restyle-v8',designBinding.version].includes(designOf(r)?.version)&&latest(r).rules.firstReview==='batch';
+export const graded=r=>['project-restyle-v5','project-restyle-v6','project-restyle-v7','project-restyle-v8',designBinding.version].includes(designOf(r)?.version)||!!r.continuation;
 export const pageLimit=(r,id)=>upgradeOf(r)?.pageLimit??r.scope.items.find(i=>i.pageId===id)?.limit??1;
 // 用户授权只随同一批次的自动返修延续。新要求、独立返工或执行权移交都要重新核对。
 export function generationApproval(r){

@@ -17,7 +17,7 @@ export function componentScope(items,pages,reviewed,bad,stage){
  const sources=pages.filter(p=>p.list&&!p.issue).map(sourceOf);
  for(const item of items){
   const row=reviewed?.find(r=>r.pageId===item.pageId)??(stage==='observe'?item.componentOrigin:null);
-  const popup=stage==='observe'&&item.corrections?.find(c=>c.kind==='popup')?.popup;
+  const popup=stage==='observe'&&item.corrections?.find(c=>c.kind==='popup'&&!c.popup?.implicit)?.popup;
   const edge=popup?(popup.base&&{baseId:popup.base.pageId,kind:'modal_panel',delta:'复用可见底图组件，独立识别弹窗与遮罩'}) :row?.link;
   if(edge){
    const parent=pages.find(p=>p.pageId===edge.baseId);

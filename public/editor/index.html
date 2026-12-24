@@ -987,6 +987,7 @@
     <button id="creative-resume">仅恢复原任务</button>
     <button id="creative-retry">仅重试失败项目</button>
     <button id="creative-redo" hidden>高级返工</button>
+    <button id="creative-popup-open" hidden>调整弹窗层级要求 · 0 次生图</button>
     <div id="creative-owner-actions"></div>
    </div>
   </details>
@@ -1008,7 +1009,7 @@
    </div>
    <div id="creative-task" hidden>
     <h3 id="creative-current"></h3><p id="creative-stats"></p><p id="creative-component-summary" hidden></p>
-    <div class="creative-actions"><button id="creative-central" class="primary" hidden>集中审核</button><button id="creative-assemble" class="primary" hidden>一键制作并还原</button><button id="creative-layer-central" class="primary" hidden>分层稿集中审核</button><button id="creative-observe-reviewed" hidden>一键批量识别组件</button><button id="creative-popup-open" hidden>弹窗层级专项复审 · 0 次生图</button><button id="creative-reassess" hidden>按最新标准重新审核 · 0 次生图</button><button id="creative-collect" hidden>统一返修</button></div>
+    <div class="creative-actions"><button id="creative-central" class="primary" hidden>集中审核</button><button id="creative-assemble" class="primary" hidden>一键制作并还原</button><button id="creative-layer-central" class="primary" hidden>分层稿集中审核</button><button id="creative-observe-reviewed" hidden>一键批量识别组件</button><button id="creative-reassess" hidden>按最新标准重新审核 · 0 次生图</button><button id="creative-collect" hidden>统一返修</button></div>
     <p id="creative-review-status" role="status" aria-live="polite"></p>
     <p id="creative-review-summary" hidden></p>
     <button id="creative-show-corrections" hidden></button>
@@ -1045,7 +1046,8 @@
    <label>复用底图<select id="creative-popup-base"></select></label>
    <label>遮罩浓度 %<input id="creative-popup-opacity" type="number" min="0" max="100" placeholder="识别时核对"></label>
   </div>
-  <textarea rows="2" maxlength="1600" id="creative-popup-note" placeholder="补充遮挡位置、主体缺失或需整图复核的原因"></textarea>
+  <div id="creative-popup-inherited" hidden><strong>已关联集中审核返修意见 · 识别、制作和分层还原时自动带入</strong><div id="creative-popup-feedback"></div></div>
+  <textarea rows="2" maxlength="1600" id="creative-popup-note" placeholder="可选 · 只需补充新的要求"></textarea>
   <p>周边采样仅供参考。识别时核实底图、独立遮罩和前景。保存只更新专项清单，保留已有审核、人工返修和原修正项。</p>
  </section>
  <section class="creative-actions"><label><input type="checkbox" id="creative-popup-only">只保存当前页</label><button id="creative-popup-save" class="primary">保存专项清单</button><span id="creative-popup-status" role="status"></span></section>

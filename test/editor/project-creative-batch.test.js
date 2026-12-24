@@ -690,7 +690,7 @@ test('首次重绘要求题材替换说明，源角色标志不能再进入正�
  assert.match(ready.prompt.text,/原创重甲战士/);
  assert.match(ready.prompt.text,/赤铜护腕/);
  assert.doesNotMatch(ready.prompt.text,/保留身份与功能/);
- assert.equal(ready.designSkill.version,'project-restyle-v8');
+ assert.equal(ready.designSkill.version,'project-restyle-v9');
  assert.equal((await w.read()).used,0);
 });
 
@@ -798,7 +798,7 @@ test('题材按工程版本冻结，自动建议基于实际风格，旧批次�
  assert.equal(plan.rules.firstReview,'auto');
  const old=await f.ok(f.path+'/task?batchId='+pack.batchId);
  assert.notEqual(old.rules.direction.world,'原创沙城');
- assert.equal(old.differences.skill.original.version,'project-restyle-v8');
+ assert.equal(old.differences.skill.original.version,'project-restyle-v9');
  assert.equal(old.differences.requirement,1);
  assert.ok(old.differences.changed.includes('题材替换'));
 });
@@ -990,7 +990,7 @@ test('整批原地升级保留摘要、对话和余额，重复确认与重开�
  const claimed=await act('next');await act('pause');
  const preview=await plan({intent:'latest'});
  assert(preview.reuse&&preview.canConfirm);assert.equal(preview.budget,0);
- assert.equal(preview.skill,'project-restyle-v8');
+ assert.equal(preview.skill,'project-restyle-v9');
  assert.equal((await act('status')).skill.version,'project-restyle-v4');
  const operationId=randomUUID(),rev=await confirm(preview,{operationId});
  assert.equal(rev.batchId,p.batchId);assert.equal(rev.hash,p.hash);
@@ -1001,10 +1001,10 @@ test('整批原地升级保留摘要、对话和余额，重复确认与重开�
  assert.deepEqual(reopened.differences.changed,[]);assert.equal(reopened.children.length,0);
  const repeat=await plan({intent:'latest'});
  assert.equal((await confirm(repeat)).ruleVersion,2);
- assert.equal((await act('status')).skill.version,'project-restyle-v8');
+ assert.equal((await act('status')).skill.version,'project-restyle-v9');
  await act('next',{executor:'another-thread'},409);
  const next=await act('next');assert.notEqual(next.ticket,claimed.ticket);
- assert.equal(next.designSkill.version,'project-restyle-v8');
+ assert.equal(next.designSkill.version,'project-restyle-v9');
 });
 test('原地升级先同步微偏画幅，直接领取不能跳过校正，不消耗第二次调用',async t=>{
  const f=await family(t,2,true);
@@ -1047,7 +1047,7 @@ test('整批入口显示原地升级预算和原对话，关闭预览保留暂�
  await click('latest');await page.waitFor(()=>!el('confirm-quick').disabled);
  await click('confirm-quick');
  await page.waitFor(()=>el('quick-prompt').value?.includes('原制作对话'));
- assert.match(el('quick-prompt').value,/project-restyle-v8/);
+ assert.match(el('quick-prompt').value,/project-restyle-v9/);
  assert.match(el('quick-prompt').value,/剩余 2 次/);
  await click('quick-close');await click('close');
 });
@@ -1571,7 +1571,127 @@ test('旧版完整预算缺少授权字段且没有合并返修时仍拦截无�
  const choice=await plan({intent:'latest',batchId:p.batchId});
  assert(choice.requiresChoice&&choice.budget===0);
 });
-const popupLayers={background:'原场景与资源栏',mask:'全屏半透明暗罩',foreground:'独立面板和操作按钮'};
+const popupLayers={maskMode:'dark',background:'原场景与资源栏',mask:'全屏半透明暗罩',foreground:'独立面板和操作按钮'};
+test('弹窗自动检查 · 工具只对明确压暗且底图纹理一致的漏罩判错，不把局部遮罩与背景差异当缺陷',async()=>{
+ const {inspectMask}=await import('../../src/editor/creative-popup.js');
+ const {encodeRgbaPng}=await import('../../src/editor/png.js');
+ const image=(level,center)=>{
+  const pixels=Buffer.alloc(48*48*4,255);
+  for(let i=0;i<48*48;i++){
+   const x=i%48,y=Math.floor(i/48);
+   const value=center&&x>9&&x<38&&y>9&&y<38?255:Math.round((100+i%6*28)*level);
+   pixels.fill(value,i*4,i*4+3);
+  }
+  return encodeRgbaPng(48,48,pixels);
+ };
+ const base=image(1,false),unmasked=image(1,true);
+ assert.equal(inspectMask(base,unmasked,'dark').missing,true);
+ assert.equal(inspectMask(base,image(.5,true),'dark').missing,false);
+ for(const mode of ['custom','none'])assert.equal(inspectMask(base,unmasked,mode).missing,false);
+ assert.equal(inspectMask(solidPng(48,48,60),unmasked,'dark').matched,false);
+});
+const popupChecks={maskCoverage:true,occlusion:true,foregroundIntegrity:true};
+test('弹窗自动检查 · 层级错误自动转返修，沿用底图要求与页内预算，复验通过后停止',async t=>{
+ const f=await family(t,1,true),pack=await f.freeze({},200,true),act=f.action(pack),[pageId]=f.pageIds;
+ const file=join(f.root,'示例弹窗.png');
+ async function issue(iteration){
+  const next=await act('next');
+  const run=(action,extra={},status)=>act(action,{pageId,ticket:next.ticket,...extra},status);
+  const ready=await run('prepare',{confirmed:true,theme,...(!iteration?{popup:true,popupLayers}:{})});
+  const {dispatch,reviewForm:form}=await run('begin',{confirmed:true,planPath:ready.planPath});
+  await writeFile(file,solidPng(960,720,73+iteration));
+  const result=await run('receipt',{callId:dispatch.callId,resultPath:file});
+  const proof={decision:'pass',note:'合成回执',checks:form.checks,popupChecks,
+   evidence:Object.fromEntries(Object.keys(form.evidence).map(k=>[k,'合成证据'])),
+   risk:'合成',anchor:'底板',themeReview:'合成题材',components:[{id:'C01',name:'底板',role:'button'}]};
+  return {run,proof,next,ready,result};
+ }
+ const a=await issue(0);
+ await a.run('assess',{...a.proof,popupChecks:undefined},400);
+ const fail=await a.run('assess',{...a.proof,popupChecks:{...popupChecks,occlusion:false},
+  evidence:{...a.proof.evidence,occlusion:'背景资源栏压住卡牌'}});
+ assert.equal(fail.pages[0].state,'failed');
+ assert.equal(fail.remaining,4);
+ assert.equal(fail.next.pageId,pageId);
+ const b=await issue(1);
+ assert.match(b.ready.prompt.text,/背景资源栏压住卡牌/);
+ assert.equal(b.next.repair.candidateId,fail.pages[0].candidateId);
+ assert.equal(b.next.repair.category,'弹窗层级');
+ const pass=await b.run('assess',{...b.proof,revisionEvidence:{弹窗层级:'底图已在卡牌下方'}});
+ assert.equal(pass.pages[0].state,'completed');
+ assert.equal(pass.remaining,3);
+ assert(!pass.next);
+});
+test('弹窗自动检查 · 连续出现不同层级问题最多用完本页五次，重开后保留历史',async t=>{
+ const f=await family(t,1,true),pack=await f.freeze({},200,true),act=f.action(pack),[pageId]=f.pageIds;
+ const file=join(f.root,'连续返修.png');
+ for(let i=1;i<=5;i++){
+  const {ticket}=await act('next'),run=(action,extra)=>act(action,{pageId,ticket,...extra});
+  const ready=await run('prepare',{confirmed:true,theme,popup:true,popupLayers});
+  const {dispatch}=await run('begin',{confirmed:true,planPath:ready.planPath});
+  await writeFile(file,solidPng(960,720,75+i));
+  await run('receipt',{callId:dispatch.callId,resultPath:file});
+  const checks={...popupChecks,occlusion:false};
+  const result=await run('assess',{decision:'repair',note:'合成测试',popupChecks:checks,
+   evidence:{maskCoverage:'核对覆盖范围',occlusion:'第'+i+'个奖励框被角色遮挡',foregroundIntegrity:'核对按钮完整性'}});
+  assert.equal(result.remaining,5-i);
+  assert.equal(!!result.next,i<5);
+ }
+ await act('next',{},409);
+ const saved=await f.ok(f.path+'/task?batchId='+pack.batchId);
+ assert.equal(saved.used,5);
+ assert.equal(saved.remaining,0);
+ assert.equal(saved.items[0].previousUsed,4);
+ assert.equal(saved.items[0].displayState,'repair');
+});
+test('弹窗自动检查 · 同位置同一问题连续未改善时停在本页，保留剩余次数',async t=>{
+ const f=await family(t,1,true),pack=await f.freeze({},200,true),act=f.action(pack);
+ for(let i=0;i<2;i++){
+  const {pageId,ticket}=await act('next'),run=(action,extra)=>act(action,{pageId,ticket,...extra});
+  const ready=await run('prepare',{confirmed:true,theme,popup:true,popupLayers});
+  const {dispatch}=await run('begin',{confirmed:true,planPath:ready.planPath});
+  const resultPath=join(f.root,'未改善.png');await writeFile(resultPath,solidPng(960,720,54+i));
+  await run('receipt',{callId:dispatch.callId,resultPath});
+  const status=await run('assess',{decision:'repair',popupChecks:{...popupChecks,occlusion:false},
+   evidence:{...popupProof,occlusion:'右上角资源栏挡住关闭按钮'}});
+  assert.equal(!!status.next,i===0);
+  assert.equal(status.remaining,4-i);
+ }
+ await act('next',{},409);
+});
+test('弹窗自动检查 · 严重风格错误合并遮挡证据并保留停批保护',async t=>{
+ const f=await family(t,2,true),pack=await f.freeze({},200,true),act=f.action(pack);
+ const {pageId,ticket}=await act('next'),run=(action,extra)=>act(action,{pageId,ticket,...extra});
+ const ready=await run('prepare',{confirmed:true,theme,popup:true,popupLayers});
+ const {dispatch}=await run('begin',{confirmed:true,planPath:ready.planPath});
+ const resultPath=join(f.root,'混合问题.png');await writeFile(resultPath,solidPng(960,720,57));
+ await run('receipt',{callId:dispatch.callId,resultPath});
+ const status=await run('assess',{decision:'repair',defect:'style',severe:true,note:'严重风格偏差',
+  popupChecks:{...popupChecks,occlusion:false},evidence:{...popupProof,occlusion:'角色挡住关闭按钮'}});
+ assert(status.paused);
+ assert(!status.next);
+ const [row]=(await f.ok(f.path+'/task?batchId='+pack.batchId)).items;
+ assert.equal(row.assessment.defect,'style');
+ assert.match(row.assessment.note,/严重风格偏差/);
+ assert.match(row.assessment.note,/角色挡住关闭按钮/);
+});
+test('弹窗自动检查 · v8 冻结任务仍使用原审核表',async t=>{
+ const f=await family(t,1,true),pack=await f.freeze({},200,true);
+ const path=join(f.service.directory(f.projectId),'.creative-batches',pack.batchId+'.json');
+ const old=JSON.parse(await readFile(path));
+ old.progress[f.pageIds[0]].repair={defect:'mask',reason:'原底图版本错误',category:'底图错误'};
+ old.scope.workflows.design={version:'project-restyle-v8',sha256:'010ca333bc2d38d0da765505387102216e1e1f4d5f6cb5410a91bca795a25c3c'};
+ old.hash=digest(old.scope);await writeFile(path,JSON.stringify(old));
+ const act=f.action({...pack,hash:old.hash}),w=await act('next');
+ assert.equal(w.designSkill.version,'project-restyle-v8');
+ const {maskMode,...legacyLayers}=popupLayers;
+ const args={pageId:w.pageId,ticket:w.ticket,confirmed:true};
+ const ready=await act('prepare',{...args,theme,popup:true,popupLayers:legacyLayers});
+ assert.doesNotMatch(ready.prompt.text,/仅修正弹窗层级/);
+ const {reviewForm}=await act('begin',{...args,planPath:ready.planPath});
+ assert.deepEqual(reviewForm.popupLayers,legacyLayers);
+ assert.equal(reviewForm.popupChecks,undefined);
+});
 const popupProof={maskCoverage:'边缘覆盖完整',occlusion:'底图在下',foregroundIntegrity:'关闭和按钮清晰'};
 test('连续换风格默认每页最多五次，优先首轮，待修候选作临时底图供弹窗继承',async t=>{
  const f=await family(t,2,true),[a,b]=f.pageIds;
@@ -1598,7 +1718,7 @@ test('连续换风格默认每页最多五次，优先首轮，待修候选作�
  assert.match(form.layout,/弹窗主体/);
  assert.deepEqual(form.popupLayers.foreground,popupLayers.foreground);
  await child('assess',{decision:'pass',checks:form.checks,note:'未核实层级',evidence:{}},400);
- const reviewed=await child('assess',{decision:'pass',note:'主体正确，遮罩下资源不同',checks:form.checks,evidence:Object.fromEntries(Object.keys(form.evidence).map(k=>[k,'合成样本'])),
+ const reviewed=await child('assess',{popupChecks,decision:'pass',note:'主体正确，遮罩下资源不同',checks:form.checks,evidence:Object.fromEntries(Object.keys(form.evidence).map(k=>[k,'合成样本'])),
   risk:'合成',anchor:'底板',themeReview:'合成题材',continuity:'弹窗主体正确，忽略背景差异',components:[{id:'C01',name:'弹窗',role:'button'}]});
  assert.equal(reviewed.pages[1].state,'completed');
  const after=(await f.ok(f.path+'/task?batchId='+pack.batchId)).items[1];
@@ -1678,7 +1798,7 @@ test('统一返修按真实底图版本只联动明确受影响的非弹窗，�
   const {dispatch,reviewForm:form}=await run('begin',{confirmed:true,planPath:ready.planPath});
   const file=join(f.root,pageId+'.png');await writeFile(file,solidPng(960,720,84));
   await run('receipt',{callId:dispatch.callId,resultPath:file});
-  await run('assess',pageId===c?{decision:'repair',defect:'state',note:'旧背景资源差异',autoRepair:false}:
+  await run('assess',pageId===c?{popupChecks,evidence:popupProof,decision:'repair',defect:'state',note:'旧背景资源差异',autoRepair:false}:
    {decision:'pass',checks:form.checks,note:'合成',risk:'合成',anchor:'色板',themeReview:'合成',continuity:'合成底色延续',
     evidence:Object.fromEntries(Object.keys(form.evidence).map(k=>[k,'合成测试'])),components:[{id:'C01',name:'测试',role:'button'}]});
  }
@@ -1805,7 +1925,7 @@ test('弹窗专项 · 完整流程可在同一确切候选上接续识别',async
  const {dispatch,reviewForm:form}=await w.run('begin',{confirmed:true,planPath:ready.planPath});
  const resultPath=join(f.root,'弹窗.png');await writeFile(resultPath,solidPng(960,720,73));
  await w.run('receipt',{callId:dispatch.callId,resultPath});
- await w.run('assess',{decision:'pass',note:'合成测试',checks:form.checks,
+ await w.run('assess',{popupChecks,decision:'pass',note:'合成测试',checks:form.checks,
   evidence:Object.fromEntries(Object.keys(form.evidence).map(k=>[k,'合成测试'])),
   risk:'合成',anchor:'底板',themeReview:'合成题材',components:[{id:'C01',name:'底座',role:'button'}]});
  const next=await w.run('next');
@@ -2117,6 +2237,8 @@ test('弹窗专项 · 零生图预览只读、确认绑定确切候选并保留�
  assert.equal(preview.calls,0);
  assert.equal(preview.pages[0].candidateId,candidate.id);
  assert.equal(preview.pages[0].route,'layers');
+ assert.equal(preview.pages[0].reviewNote,'卡牌层级不对，底图遮挡');
+ assert.equal(preview.pages[0].note,'');
  assert.deepEqual((await read()).items[0].review,before.items[0].review);
  const save={editor:true,confirmed:true,stamp:preview.stamp,changes:[{pageId:w.pageId,route:'layers',opacity:64,baseId:null}]};
  await act('popupAudit',{...save,stamp:'old'},409);
@@ -2127,6 +2249,7 @@ test('弹窗专项 · 零生图预览只读、确认绑定确切候选并保留�
  assert.equal(result.remaining,before.remaining);
  assert.deepEqual(result.items[0].review,before.items[0].review);
  assert.equal(result.items[0].followUp.items.at(-1).popup.opacity,64);
+ assert.match(result.items[0].followUp.items.at(-1).expected,/卡牌层级不对，底图遮挡/);
  assert.equal(result.items[0].displayState,'repair');
 });
 
@@ -2137,16 +2260,21 @@ test('弹窗专项 · 单独导出选件只含选中组件，保留完整还原�
  const {pageId}=w,{ok,projectId}=f;
  await run('assess',{...proof,decision:'pass',note:'合成图已核对'});
  const {candidate,currentWholeId}=(await ok(f.path+'/task?batchId='+pack.batchId)).items[0];
+ const note='层级不对，卡牌文字要去掉或改为符合题材的文字';
+ await act('review',{pageId,candidateId:candidate.id,decision:'repair',note});
+ const {stamp}=await act('popupAudit',{editor:true});
+ await act('popupAudit',{editor:true,confirmed:true,stamp,changes:[{pageId,route:'layers',opacity:58,baseId:null,note:'核对边框'}]});
  await act('review',{decision:'pass',verified:true,adopt:true,pageId,candidateId:candidate.id,
   note:'合成测试',candidateSha256:candidate.sha256,expectedWholeId:currentWholeId});
- const {stamp}=await act('popupAudit',{editor:true});
- await act('popupAudit',{editor:true,confirmed:true,stamp,changes:[{pageId,route:'layers',opacity:58,baseId:null}]});
  const job=await ok(f.path+'/freeze',{stage:'observe',operationId:randomUUID(),pageIds:[pageId],
   observeFrom:{batchId:pack.batchId,hash:pack.hash},scopeDigest:(await ok(f.path+'/scope')).scopeDigest});
  const work=f.action(job),{ticket}=await work('next'),ready=await work('prepare',{pageId,ticket});
  const listPath=ready.filePath.replace(/\.[^.]+$/,'(组件列表).md');
  await writeFile(listPath,adoptionFixtureList);
  const [fix]=ready.corrections;
+ assert.equal(fix.expected,job.items[0].corrections[0].expected);
+ assert.equal(fix.expected.split(note).length,2);
+ assert.match(fix.expected,/核对边框/);
  await work('publish',{pageId,ticket,observation:{listPath,listSha256:digest(adoptionFixtureList),planDigest:ready.incremental.digest,
   correctionReview:[{id:fix.id,status:'bound',expected:fix.expected,foreground:['C01'],foregroundTexts:[],opacity:58,evidence:'前景独立'}],
   observations:[{componentId:'C01',referenceBBox:[4,3,34,25],z:0,evidence:'合成定位',includes:'连续边框',excludes:'数字',status:'observed',observationMethod:'actual-image-review'}],decisions:[]}});
@@ -2155,12 +2283,30 @@ test('弹窗专项 · 单独导出选件只含选中组件，保留完整还原�
  await qualifyRestorationComponent({ok,...target,directory:f.root});
  const {restoration}=await ok(api+'/state?'+new URLSearchParams(target));
  assert.ok(restoration.applied.includes(fix.id));
+ assert.equal(restoration.corrections[0].expected,fix.expected);
+ assert.ok(restoration.issues.some(x=>x.reason.includes(note)));
  const zip=readZip(await ok(api+'/export-selection',{...target,componentIds:['C01'],selectionDigest:restoration.selectionDigest}));
  const {layers}=JSON.parse(zip.get('layout.json'));
  assert.equal(layers.length,1);
  assert.notEqual(layers[0].name,'全屏遮罩');
 });
 
+test('弹窗专项 · 旧页人工通过后直接识别也带入同一候选返修意见',async t=>{
+ const {f,pack,w,act,run,proof}=await stageFixture(t);
+ await run('assess',{...proof,decision:'pass',note:'合成测试'});
+ const {pageId}=w;
+ const {candidate,currentWholeId}=(await f.ok(f.path+'/task?batchId='+pack.batchId)).items[0];
+ const note='弹窗层级不对，卡牌压住按钮';
+ await act('review',{pageId,candidateId:candidate.id,decision:'repair',note});
+ await act('review',{pageId,candidateId:candidate.id,decision:'pass',note:'采用此版',verified:true,adopt:true,
+  candidateSha256:candidate.sha256,expectedWholeId:currentWholeId});
+ const job=await f.ok(f.path+'/freeze',{stage:'observe',operationId:randomUUID(),pageIds:[pageId],
+  observeFrom:{batchId:pack.batchId,hash:pack.hash},scopeDigest:(await f.ok(f.path+'/scope')).scopeDigest});
+ const work=f.action(job),{ticket}=await work('next');
+ const ready=await work('prepare',{pageId,ticket});
+ assert.ok(ready.corrections.some(x=>x.expected.includes(note)));
+ assert.equal(job.budget,0);
+});
 test('弹窗专项 · 历史底图失效时默认保留绑定，只允许明确重选',async t=>{
  const {f,pack,act,w,run,proof}=await stageFixture(t);
  await run('assess',{...proof,decision:'pass',note:'合成测试'});
@@ -2515,7 +2661,7 @@ test('合成回执与实际审核逐页入账，合格底图在同一清单驱�
  assert.equal(issued.dispatch.maySubmit,true);
  await writeFile(raw,solidPng(960,720,85));
  await child('receipt',{callId:issued.dispatch.callId,resultPath:raw});
- const linkedReview={...review,evidence:{...review.evidence,...popupProof},checks:[...checks,'base_visual_continuity','foreground_base_style_cohesion']};
+ const linkedReview={...review,popupChecks,evidence:{...review.evidence,...popupProof},checks:[...checks,'base_visual_continuity','foreground_base_style_cohesion']};
  await child('assess',linkedReview,400);
  const done=await child('assess',{...linkedReview,continuity:'合成底图各边布局一致，色块明暗有差异'});
  assert.equal(done.pages[1].state,'completed');

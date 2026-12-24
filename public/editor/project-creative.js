@@ -351,10 +351,14 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    if(key!=='base')popup(key).value=p[key]??'';
    popup(key).oninput=()=>{
     p[key==='base'?'baseId':key]=key==='opacity'?popup(key).value===''?null:popup(key).valueAsNumber:popup(key).value|| (key==='base'?null:'');
+    if(key==='route')showPopup();
     if(key==='base'){if(p.stale)p.reselected=true;p.opacity=null;p.sample=null;p.suggestedOpacity=null;showPopup();}
     updateCount();
    };
   }
+  popup('inherited').hidden=!p.reviewNote;
+  popup('feedback').textContent=p.reviewNote??'';
+  popup('note').placeholder=p.route==='whole'&&!p.reviewNote?'请说明必须整图复核的原因':'可选 · 只需补充新的要求';
   const images=popup('pictures');
   images.replaceChildren();
   const candidate=row=>row.url??path()+'/creative/comparison?'+new URLSearchParams({batchId,pageId:row.pageId,type:'candidate',candidateId:row.candidateId});
@@ -383,7 +387,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const {pages,references,...ref}=auditData;
   const changes=pages.filter(p=>(!popup('only').checked||p.pageId===popup('page').value)&&popupWritable(p)&&(p.route!=='skip'||p.registered)).map(({pageId,baseId,opacity,route,note,reselected})=>({pageId,baseId,opacity,route,note,reselected}));
   if(!changes.length)throw Error('请选择需要处理的页面。');
-  const invalid=changes.find(p=>p.route==='whole'&&!p.note.trim());
+  const invalid=changes.find(p=>p.route==='whole'&&!p.note.trim()&&!pages.find(row=>row.pageId===p.pageId)?.reviewNote);
   if(invalid){popup('page').value=invalid.pageId;showPopup();throw Error('请说明必须整图复核的原因。');}
   popup('body').inert=popup('close').disabled=popup('only').disabled=true;
   try{
@@ -458,7 +462,9 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    const b=batch(button);b.hidden=!group;b.disabled=!sequence[at+dir];
    b.onclick=()=>{if(!busy&&sequence[at+dir])inspect(sequence[at+dir],true);};
   }
-  batch('review-help').textContent=popup?'弹窗只核对前景主体、文字数字、道具、按钮和可读性。遮罩下背景差异可接受。':'逐区核对人物、状态、文字、共享区域与题材。像素变化只作提示。';
+  batch('review-help').textContent=popup&&p.popupChecks?
+   (p.assessment?.defect==='mask'?'层级检查未通过 · '+p.assessment.note:'已检查弹窗层级，遮罩下背景内容差异可接受。'):
+   popup?'核对前景主体、文字数字、道具、按钮和可读性。遮罩下背景差异可接受。':'逐区核对人物、状态、文字、共享区域与题材。像素变化只作提示。';
   batch('verify-caption').textContent=popup?'已核对弹窗主体及交互，接受背景差异':'已核对题材、功能、状态和共用区域';
   batch('pass').textContent=popup?'主体通过，忽略背景差异':'人工通过';
   const adopt=batch('adopt'),replace=batch('replace'),conflict=!!p.currentWholeId&&!p.adopted;
@@ -1381,7 +1387,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(d.collect)card.append(node('h3','统一返修 '+target.length+' 页 · 剩余 '+d.remaining+' 次'),node('p','保留未选页，按底图顺序返修明确受影响的页面。'));
   else if(d.reuse&&d.request.intent==='latest')card.append(node('h3',(d.upgrade&&d.changed.length?'原地升级批次 ':'沿用批次 ')+short(d.batchId)+' · '+target.length+' 页 · 剩余 '+d.remaining+' 次'));
   else card.append(node('h3',(d.reuse?'原任务接续':rangesQuick[d.range]??'整批更新')+' '+target.length+' 页 · 新增上限 '+d.budget+' 次'));
-  if(d.batchMode)card.append(node('p','连续生成、集中审核、统一返修。优先首轮，弹窗只核对主体，局部待修不阻断全批。'));
+  if(d.batchMode)card.append(node('p','连续生成、集中审核、统一返修。优先首轮，局部待修不阻断全批。'+
+   (d.automaticPopup?'弹窗出图后自动检查层级，在授权和页内剩余额度内返修。':'')));
   if(d.batchMode&&!d.prepay&&!d.collect&&target.length>d.remaining)card.append(node('p','首轮预计至少还需 '+(target.length-d.remaining)+' 次。先用原余额，用完后再确认追加。'));
   if(summary)card.append(node('p',summary));
   if(d.reasons.length)card.append(node('p','建议核对 · '+d.reasons.join('、')));

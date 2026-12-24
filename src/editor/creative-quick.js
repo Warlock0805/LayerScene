@@ -6,7 +6,7 @@ import {canContinue,continuationInfo} from './creative-continuation.js';
 import {executionAccess,resumeBatch} from './creative-execution.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {frozenStyleArtifacts,readStyleImage} from './saved-styles.js';
-import {designGuide} from './creative-policy.js';
+import {designGuide,designBinding} from './creative-policy.js';
 import {boundRestyleWorkflow} from './batch-restyle-skill.js';
 import {compare} from './creative-comparison.js';
 import {revisionRangeFor,creativeStages} from '../../public/editor/creative-scope.js';
@@ -111,7 +111,7 @@ export function queuedRepair(r,id){
 function repairable(x){
  const a=x.assessment;
  return a?.decision==='repair'&&!x.followUp?.noImprovement&&!a.severe&&!x.review&&!x.needsReview&&x.state==='failed'&&
-  x.used&&x.candidateId&&x.returned&&!x.unknown&&!x.protectedResult&&x.repair?.defect!==a.defect;
+  x.used&&x.candidateId&&x.returned&&!x.unknown&&!x.protectedResult&&(x.repair?.defect!==a.defect||a.defect==='mask'&&!!x.popupChecks);
 }
 export function autoTarget(r){
  if(!continuous(r)||r.paused||r.cancelled||r.retryOnly||!remainingOf(r))return;
@@ -134,6 +134,9 @@ export function protectResults(r,project){
   if(locked)Object.defineProperty(step,'protectedResult',{value:locked,configurable:true});
  }
 }
+function repairStep(step,repair){
+ return {phase:'restyle',state:'waiting',used:0,repair,popup:step.popup,...(step.popupChecks?{popupLayers:step.popupLayers}:{})};
+}
 export async function queueAutomatic(service,r,id,bad){
  const project=await service.readCanvasProject(r.scope.projectId),step=r.progress[id],old=latest(r);
  const c=project.visualDrafts.candidates.find(c=>c.pageId===id&&c.id===step.candidateId&&c.skill?.callId===step.callId&&c.skill.requestId===step.requestId);
@@ -141,10 +144,10 @@ export async function queueAutomatic(service,r,id,bad){
  if(!c||queued&&queued.candidateSha256!==c.sha256||c.skillStatus!=='needs_repair'||protection(project,{...step,pageId:id}))bad('返修前请核对原候选和人工成果。');
  await readStyleImage(service,project.id,c);
  const repair={automatic:true,used:step.used,requestId:step.requestId,callId:step.callId,candidateId:c.id,candidateSha256:c.sha256,
-  category:queued?.category??'主体缺陷',defect:step.assessment.defect??step.defect,reason:step.assessment.note,sha256:digest(step)};
+  category:queued?.category??(step.popupChecks&&step.assessment.defect==='mask'?'弹窗层级':'主体缺陷'),defect:step.assessment.defect??step.defect,reason:step.assessment.note,sha256:digest(step)};
  const upgrade={design:designOf(r),rules:old.rules,budget:budgetOf(r),pageLimit:upgradeOf(r)?.pageLimit,approvalId:generationApproval(r)?.id,extra:0,repairs:{[id]:repair}};
  (r.archivedSteps??={})[version(r)+1]={[id]:step};
- r.progress[id]={phase:'restyle',state:'waiting',used:0,repair,popup:step.popup};
+ r.progress[id]=repairStep(step,repair);
  addRequirements(r,old.supplements,upgrade);
 }
 // 只为本轮可调用页留额度。旧请求即使已经归档，也占用该页的累计上限。
@@ -420,8 +423,10 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    request.budgetOnly=true;
    if(!requiresChoice||!extra||request.authorizeGeneration)blockers.push('请分别选择授权生图或仅保存预算。');
   }
+  const skill=(reuse&&(!upgrade||collect)?diff?.skill.original:data?.workflows.design)?.version;
   const plan={existingApprovalId:current.generationApproval?.id,upgrade,collect,prepay,canAuthorize,requiresChoice,approvalState:current.approvalState,batchMode:batchMode||intent==='continue'&&continuous(r),extraNeeded,continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
-   changed:diff?.changed??[],requirement:version(r),skill:(reuse&&(!upgrade||collect)?diff?.skill.original:data?.workflows.design)?.version,
+   changed:diff?.changed??[],requirement:version(r),skill,
+   automaticPopup:skill===designBinding.version,
    style:styles.join('、'),size:sizes.join('、'),manual:(reuse&&!upgrade?old.rules:data?.rules)?.firstReview==='manual',
    paused:r.paused,owner:r.execution?.owner,canTransfer,transfer,used:current.used,remaining:current.remaining,budget:reuse?extra:targets.length,
    resume:reuse&&r.paused,pause:!reuse&&!r.paused,reuse,canConfirm:!blockers.length,canUpdate:!!data,
@@ -486,7 +491,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
        const repair=repairs[id];
        if(repair){
         ((r.archivedSteps??={})[version(r)+1]??={})[id]=step;
-        r.progress[id]={phase:'restyle',state:'waiting',used:0,repair,popup:step.popup};
+        r.progress[id]=repairStep(step,repair);
        }else{
         delete step.retained;
         if(step.deferred&&/底图|绑定|背景/.test(step.deferred.reason)&&plan.batchMode&&!step.used&&!step.requestId&&!step.callId&&!continuous(r)){

@@ -146,7 +146,7 @@ export async function reviewView(service,project,task,onlyPage){
   const popup=popupFor(task.popupReviews,row.pageId,row.candidate,row);
   if(!popup)continue;
   row.popupPlan=popup;
-  const correction=popupCorrection(popup);
+  const correction=popupCorrection(popup,row);
   const items=row.followUp?.route==='whole'?[]:row.followUp?.items??[];
   row.followUp={...row.followUp,route:correction.route,items:[...items,correction]};
  }

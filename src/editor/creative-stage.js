@@ -58,7 +58,8 @@ export function evaluate(input,bad,record,pageId,size){
  if(result.items.some(i=>i.rect&&!(i.rect[0]+i.rect[2]<=size?.width&&i.rect[1]+i.rect[3]<=size?.height)))bad('修正项超出候选画幅。',400);
  const previous=Object.values(record.archivedSteps??{}).map(snapshot=>snapshot[pageId]).filter(Boolean).at(-1);
  const noImprovement=result.items.some(i=>i.kind==='whole'&&previous?.followUp?.items.some(old=>
-  old.kind==='whole'&&old.target.trim()===i.target.trim()&&old.expected.trim()===i.expected.trim()));
+  old.kind==='whole'&&old.target.trim()===i.target.trim()&&old.expected.trim()===i.expected.trim()&&
+  (!record.progress[pageId].popupChecks||input.defect!=='mask'||old.actual.trim()===i.actual.trim())));
  return {...result,noImprovement,requested,dynamicRegions,roles:roles.map(({identity,slot,asset,form})=>({identity,slot,asset,form}))};
 }
 

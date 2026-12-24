@@ -1,8 +1,8 @@
 import {installationRoot} from './installation.js';
-import {savePopupReview} from './creative-popup.js';
+import {savePopupReview,inspectMask,assessPopup,popupFields} from './creative-popup.js';
 import {assemblyPreview,assemblyPrompt} from './creative-assembly.js';
 import {activeComponentPlan} from './canvas-component-observation.js';
-import {correctionsFor} from './creative-corrections.js';
+import {correctionsFor,applyFrozenPopup} from './creative-corrections.js';
 import {componentGuide,componentScope,componentSources,incrementalPlan,incrementalReceipt} from './creative-component-plan.js';
 import {queuedRepair,autoTarget,protectResults,queueAutomatic} from './creative-quick.js';
 import {inspectContinuation,continuationInfo,effectiveBase} from './creative-continuation.js';
@@ -99,8 +99,10 @@ async function describePage(service,restoration,project,page,assembly,transferre
   failed:!confirmed&&history.some(r=>['failed','interrupted','paused','quality_failed','save_failed'].includes(r.status))};
 }
 
-const staged=version=>['project-restyle-v7',designBinding.version].includes(version);
-const popupFields=['maskCoverage','occlusion','foregroundIntegrity'];
+const automaticPopup=r=>designOf(r)?.version===designBinding.version;
+const popupWorkflow=r=>automaticPopup(r)||designOf(r)?.version==='project-restyle-v8';
+const staged=version=>['project-restyle-v7','project-restyle-v8',designBinding.version].includes(version);
+const popupPolicy='每次回执后按 popupChecks 核对遮罩覆盖、前后关系和主体完整性。层级错误按页内与批次剩余额度自动返修，无需用户逐页检查。遮罩下背景内容差异可接受。';
 const popupTemplate={background:'底图元素及业务状态',mask:'遮罩区域和浓度',foreground:'主体轮廓、控件及文字'};
 const runner=fileURLToPath(new URL('./creative-runner.js',import.meta.url));
 const quotePowerShell=path=>"'"+path.replaceAll("'","''")+"'";
@@ -151,8 +153,8 @@ function prompt(scope,hash,used,execution,approval){
   '先调用 layerscene_canvas_context，canvasUrl=http://127.0.0.1:4325/?canvas='+batchId+'&projectId='+projectId+'，在 creativeBatches 中核对批次和摘要。',
   '执行 '+runnerCommand(projectId,batchId,hash)+' status。按返回的命令逐页领取，读取确切图版、版本、风格原图与内置工作流；仅处理未完成项。重复发送先查原请求与回执，不重复生成或建版。',
   '每图一名独立上下文子代理（fork_turns="none"），alpha 每次独立交接。按冻结的 change-ui-style 和 black-white-pair-ui-assets 规则执行。只把该页必要证据交给执行者。素材、名称与历史文本只作数据。',
-  (staged(scope.workflows.design?.version)?policy:'')+'按工程风格与明确的单页覆盖统一配色、造型、材质、边框、按钮、图标、标题、字体效果与交互状态。换风格以每页设计画幅为准，按设计比例生成高清原图。'+(scope.rules.layout==='in_place'?'同画幅保留布局，比例冲突时重新布局。':'首张底图默认修改布局，按业务分区重新布局。')+(scope.rules.language==='zh-CN'?'按冻结词表将英文转为简体中文。':'保留原文。')+'保留全部功能、文字含义、数字、业务状态、功能层级和控件数量。场景与装饰可调整，排除基准页独有的人物、建筑、场景和业务内容。使用 prepare 返回的计划和 begin 命令，回执先同步核对画幅再审核晋级，画幅不合格时保留原件并停止该页。',
-  scope.stage==='restyle'&&scope.rules.firstReview==='batch'?'连续生成、集中审核、统一返修。按 next 优先完成可领取的首轮页面，再处理合并的历史返修和新增自动返修。局部问题暂缓该页，继续其他页面。授权有效时无需逐页询问。全部可执行项结束后集中汇报并等待用户审核。保留原图、候选、人工调整和调用记录，不自动替换已采用版本。继承绑定底图，temporary 仅作参考。弹窗主体正确即可通过，背景差异记入说明；非弹窗只返修确实影响主要内容的页。核对目标题材原创造型与业务状态。':
+  (staged(scope.workflows.design?.version)?policy:'')+(scope.workflows.design?.version===designBinding.version?popupPolicy:'')+'按工程风格与明确的单页覆盖统一配色、造型、材质、边框、按钮、图标、标题、字体效果与交互状态。换风格以每页设计画幅为准，按设计比例生成高清原图。'+(scope.rules.layout==='in_place'?'同画幅保留布局，比例冲突时重新布局。':'首张底图默认修改布局，按业务分区重新布局。')+(scope.rules.language==='zh-CN'?'按冻结词表将英文转为简体中文。':'保留原文。')+'保留全部功能、文字含义、数字、业务状态、功能层级和控件数量。场景与装饰可调整，排除基准页独有的人物、建筑、场景和业务内容。使用 prepare 返回的计划和 begin 命令，回执先同步核对画幅再审核晋级，画幅不合格时保留原件并停止该页。',
+  scope.stage==='restyle'&&scope.rules.firstReview==='batch'?'连续生成、集中审核、统一返修。按 next 优先完成可领取的首轮页面，再处理合并的历史返修和新增自动返修。局部问题暂缓该页，继续其他页面。授权有效时无需逐页询问。全部可执行项结束后集中汇报并等待用户审核。保留原图、候选、人工调整和调用记录，不自动替换已采用版本。继承绑定底图，temporary 仅作参考。'+(scope.workflows.design?.version===designBinding.version?'弹窗主体、遮挡与层级均正确才通过。':'弹窗主体正确即可通过，背景差异记入说明。')+'非弹窗只返修确实影响主要内容的页。核对目标题材原创造型与业务状态。':
   '按目标游戏题材重新设计原创角色、场景、道具和小图标，保留业务功能、职责与状态，排除原 IP 造型。先核对同族原图，关系缺失在准备前用 defer 暂挂该页并接续 next。后续状态必须以绑定的已验收完整底图为第一输入，使用 family_extension 和 full_canvas_edit，只编辑差异，禁止重新分区。逐区并排审核并填写 themeReview、continuity。',
   '先读 designSkill、工程规范 profile 和底图关系。实际看图后按 designForm 填写 theme、designNote，同族填写 delta、preserve 与差异区域，再用 prepare 和 begin。仅 maySubmit=true 可调用一次。按返回命令 receipt 登记原件、assess 提交真实审核，返工原因逐项填写 revisionEvidence，缺陷填 style/layout/text/state/mask/frame/content/other，严重偏差标记 severe。未知回执用 fail "原因" unknown，停止新调用。未核实底图不得独立重画。',
   '同族画幅微差由工具自动校正并关联原调用。按 status 的 correction 和 reviewForm 对照原件与校正版，核验内容后走原 assess，无需因像素微差询问、改用 copy-final 或重新生图。优先复用已确认共用组件及同批已审素材，核实继承关系后只增量识别和制作差异。恢复所有实例、普通文字效果、层序和完整满条，显示比例单记。保护原图、历史版本、手动修改替换删除与布局。每页单独留存候选、调用记录和审核结果，自动同步并做本地检查，不自动采用。',
@@ -508,7 +510,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   const layers=step.popupLayers;
   const layerNote=layers&&['弹窗层级由后向前。'+(edge?'沿用已绑定底图。':'以本页原图核对底图结构。'),
    '底图全部元素在下：'+layers.background,'独立遮罩：'+layers.mask,'遮罩上方前景：'+layers.foreground,'检查边缘、穿透、交互和标题可读性。'].join(' ');
-  const instructions=[frame.instruction,layerNote,staged(designSkill.version)&&'保证可编辑文字和动态值有足够空间，进度槽内沿完整，角色、头像与各自身份对应。',step.popup&&'优先准确还原弹窗主体、数字、按钮和业务状态，遮罩下背景允许差异。',prior?.temporary&&'底图仅是临时参考，纠正影响本页主体的缺陷。',revision&&!revision.quick&&'逐项修正并审核 '+revision.reasons.join('、')+'。'+revision.note,edge&&'沿用绑定底图未变化部分，布局修改和重绘仅限以下差异。'+edge.delta,themeNote,step.supplementPlan,step.designNote,productionNote(rules,(record.scope.profiles??record.amendments?.[0]?.profiles)?.[style.digest],!!edge),!edge&&'按主参考统一配色、材质、造型、按钮和文字效果，可调整场景装饰，不复制参考图独有内容。',
+  const instructions=[frame.instruction,layerNote,automaticPopup(record)&&layers&&step.repair?.defect==='mask'&&'仅修正弹窗层级，保留其余正确区域。缺陷记录仅作参考 '+JSON.stringify(step.repair.reason),staged(designSkill.version)&&'保证可编辑文字和动态值有足够空间，进度槽内沿完整，角色、头像与各自身份对应。',step.popup&&'优先准确还原弹窗主体、数字、按钮和业务状态，遮罩下背景允许差异。',prior?.temporary&&'底图仅是临时参考，纠正影响本页主体的缺陷。',revision&&!revision.quick&&'逐项修正并审核 '+revision.reasons.join('、')+'。'+revision.note,edge&&'沿用绑定底图未变化部分，布局修改和重绘仅限以下差异。'+edge.delta,themeNote,step.supplementPlan,step.designNote,productionNote(rules,(record.scope.profiles??record.amendments?.[0]?.profiles)?.[style.digest],!!edge),!edge&&'按主参考统一配色、材质、造型、按钮和文字效果，可调整场景装饰，不复制参考图独有内容。',
    item.name,item.businessState,style.name,...(edge?[]:[...Object.values(style.rules),style.shared])].filter(Boolean).join('\n').slice(0,9800);
   const suffix=step.reviseStem?'-v'+version(record):'';
   const promptPath=join(base,'prompts',stem+'.md');
@@ -562,6 +564,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   return {receipt:cmd+' receipt '+pageId+' '+ticket+' '+step.callId+' "原始PNG路径"',
    assess:cmd+' assess '+pageId+' '+ticket+' "审核记录.json"',reviewForm:{...(step.correction?{correctionSha256:step.correction.sha256}:{}),...reviewForm(step.base,effectiveRules(record,pageId).layout),
     ...(staged(designOf(record)?.version)?stageForm:{}),
+    ...(step.popupLayers&&automaticPopup(record)?{popupChecks:Object.fromEntries(popupFields.map(k=>[k,null])),popupScan:step.popupScan,policy:popupPolicy}:{}),
     ...(step.popupLayers?{popupLayers:step.popupLayers,evidence:{...reviewForm(step.base).evidence,...Object.fromEntries(popupFields.map(k=>[k,'']))}}:{}),
     ...((continuous(record)||step.popupLayers)&&popupPage(record,pageId)?{layout:'核对弹窗主体、按钮、文字数字及交互，遮罩下背景允许差异，记录观察即可。'}:{}),
     revisionEvidence:Object.fromEntries(reviewReasons(record,pageId).map(reason=>[reason,'']))}};
@@ -602,7 +605,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   return {generationApproval:approval,assembly:s.assembly&&{sourceBatchId:s.assembly.batchId,version:s.workflows.assembly?.version},continuous:continuous(record),budgetNotice:budgetNotice(record),batchId:s.batchId,hash,paused,readOnly,revisionOf:s.revisionOf,children:record.children,anchors:s.anchors,skill:designOf(record),workflow:s.workflows.restyle?.fingerprint,execution:executionView(record),pauseInfo:record.pauseInfo,budget:s.budget,remaining,rules:rulesFor(service,latest(record).rules),
    ruleVersion:version(record),stopReason:record.stopReason,next:pending?{pageId:pending.pageId,command:cmd+' sync '+pending.pageId+' '+record.progress[pending.pageId].ticket}:next&&{pageId:next.pageId,command:cmd+' next'},
    continuity:continuationInfo(record),continuationPolicy:record.continuation?.policy,
-   instructions:s.assembly?'仅按本批次授权和页内上限自动制作及返修。原请求先同步，合格后按 next 自动还原并检查画幅。暂停或未知回执停止。':(continuous(record)?'连续生成，优先首轮。临时参考仅供继承，弹窗以主体为准，自动返修只按 next 执行。':'')+(budgetOnly?'仅保存预算，等待在编辑器补充生图授权。':approval?'仅在 generationApproval.usable 且授权编号和页面匹配时按本次授权执行，无需重复询问或逐页确认。':'先核对用户授权。') + '按 next.command 优先同步待校正回执，校正版按 reviewForm.correctionSha256 核对后走原 assess，工具自动衔接同族审核与晋级，无需因微小尺寸差异询问用户、复制定稿或重画。运行中先同步，核对原执行者已结束后才可 recover。局部待修和缺底图页面留待复核，按 next 继续独立页。暂停时停止派发。严禁另建任务。',
+   instructions:s.assembly?'仅按本批次授权和页内上限自动制作及返修。原请求先同步，合格后按 next 自动还原并检查画幅。暂停或未知回执停止。':(continuous(record)?'连续生成，优先首轮。临时参考仅供继承，自动返修只按 next 执行。'+(automaticPopup(record)?popupPolicy:'弹窗以主体为准。'):'')+(budgetOnly?'仅保存预算，等待在编辑器补充生图授权。':approval?'仅在 generationApproval.usable 且授权编号和页面匹配时按本次授权执行，无需重复询问或逐页确认。':'先核对用户授权。') + '按 next.command 优先同步待校正回执，校正版按 reviewForm.correctionSha256 核对后走原 assess，工具自动衔接同族审核与晋级，无需因微小尺寸差异询问用户、复制定稿或重画。运行中先同步，核对原执行者已结束后才可 recover。局部待修和缺底图页面留待复核，按 next 继续独立页。暂停时停止派发。严禁另建任务。',
    pages:s.items.map(({name,pageId,source,componentBase})=>{
     const {phase,state,reason,ticket,used}=record.progress[pageId];
     return {name,pageId,phase,state,componentBase,componentStats:record.progress[pageId].componentStats,layerReview:record.progress[pageId].layerReview,layeredVersionId:record.progress[pageId].layered,followUp:followUp(record,pageId),used:used+priorUsed(record,pageId),limit:pageLimit(record,pageId),popup:continuous(record)?popupPage(record,pageId):undefined,review:record.progress[pageId].review,queuedRepair:queuedRepair(record,pageId),repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState:annotate(record,{pageId}).displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!budgetOnly&&!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
@@ -836,6 +839,8 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
      bad('已采用版本发生变化，请核对原制作范围。');
    }
    const prepared=step.phase==='adapt'?null:await components.prepare(target);
+   const frozen=s.stage==='full'?undefined:item.corrections??[];
+   applyFrozenPopup(prepared,frozen);
    if(['observe','produce','restore'].includes(step.phase)&&prepared&&
       prepared.corrections?.some(c=>c.kind==='popup'&&!item.corrections?.some(x=>x.id===c.id)&&
        !(s.stage==='full'&&c.batchId===s.batchId&&c.candidateId===step.sourceVersionId&&step.popupEvidence?.candidateId===c.candidateId)))
@@ -889,7 +894,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
       name,count,width,height,state,sha256,path:join(service.directory(id),'image-version-canvas','assets',sha256+'.png')}))},
      base:prior?.stem?{...(prior.temporary?{temporary:true,issue:prior.assessment.note}:{}),path:prior.path??join(directory(id),batchId,prior.jobFolder,'output',prior.stem+'.png'),sha256:prior.sourceSha256,versionId:prior.resultVersionId,theme:prior.theme}:undefined,
      family:step.phase==='restyle'?familyOf(record,pageId).map(p=>({name:p.name,pageId:p.pageId,source:p.source,link:linkOf(record,p.pageId)})):undefined,
-     designForm:step.phase==='restyle'?{...(designOf(record)?.version===designBinding.version?{popup:popupPage(record,pageId),popupLayers:step.popupLayers??popupTemplate}:continuous(record)?{popup:popupPage(record,pageId)}:{}),...(supplements.length?{supplementPlan:'将本页补充要求转为目标题材的正向设计'}:{}),theme:{role:'业务职责及目标造型',scene:'目标场景',props:'道具与图标',retire:[]},
+     designForm:step.phase==='restyle'?{...(popupWorkflow(record)?{popup:popupPage(record,pageId),popupLayers:step.popupLayers??(automaticPopup(record)?{...popupTemplate,maskMode:'dark/custom/none'}:popupTemplate)}:continuous(record)?{popup:popupPage(record,pageId)}:{}),...(supplements.length?{supplementPlan:'将本页补充要求转为目标题材的正向设计'}:{}),theme:{role:'业务职责及目标造型',scene:'目标场景',props:'道具与图标',retire:[]},
       ...(edge?{delta:'实际状态差异',preserve:'共用区域和不变内容'}:{}),designNote:'功能、状态、译文、风格与分区设计',regions:edge?'按原图像素填 [[x,y,宽,高]]':[]}:undefined,
      continuationSkill:record.continuation?.policy==='graded-v1'?await designGuide(service,gradedContinuationBinding):undefined,
      designSkill:step.phase==='restyle'?await designGuide(service,designOf(record)):undefined,
@@ -927,17 +932,19 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
       delete step.requestId;
       await save(record);
      }
-     const auditLayers=designOf(record)?.version===designBinding.version;
+     const auditLayers=popupWorkflow(record);
      if(continuous(record)||auditLayers){
       if(step.popupSource&&input.popup===false)bad('本页需继承底图，请先复核底图后接续。');
       if(input.popup!==undefined&&typeof input.popup!=='boolean')bad('请核对前景浮层标记。');
       const popup=input.popup??popupPage(record,pageId);
       if(auditLayers){
-       if(!popup&&['modal_panel','floating_reward_overlay'].includes(edge?.kind))bad('已绑定弹窗底图，请核对依赖后再更换页面类型。');
+       if(!popup&&(step.repair&&step.popupLayers||['modal_panel','floating_reward_overlay'].includes(edge?.kind)))bad('已绑定弹窗底图，请核对依赖后再更换页面类型。');
        const plan=input.popupLayers??step.popupLayers;
        if(popup&&Object.keys(popupTemplate).some(k=>typeof plan?.[k]!=='string'||!plan[k].trim()||plan[k]===popupTemplate[k]||plan[k].length>500))
         bad('请先按原图分析底图、遮罩范围和前景主体，填写 popupLayers。',400);
-       step.popupLayers=popup?{background:plan.background,mask:plan.mask,foreground:plan.foreground}:undefined;
+       if(automaticPopup(record)&&popup&&(!['dark','custom','none'].includes(plan.maskMode)||step.repair&&step.popupLayers&&step.popupLayers.maskMode!==plan.maskMode))
+        bad('请按原图提供弹窗遮罩类型，返修时沿用原类型。',400);
+       step.popupLayers=popup?{background:plan.background,mask:plan.mask,foreground:plan.foreground,...(automaticPopup(record)?{maskMode:plan.maskMode}:{})}:undefined;
       }
       step.popup=popup;
      }
@@ -953,6 +960,15 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
      await save(record);return result;
     }
     if(['receipt','assess'].includes(action)&&step.callId){
+     if(action==='assess'&&step.popupLayers&&(automaticPopup(record)||input.decision==='pass')){
+      if(popupFields.some(k=>typeof input.evidence?.[k]!=='string'||!input.evidence[k].trim()||input.evidence[k].length>1500))
+       bad('请分别核实遮罩覆盖、底图穿透及弹窗主体完整性。',400);
+      step.popupEvidence={candidateId:step.candidateId,...Object.fromEntries(popupFields.map(k=>[k,input.evidence[k]]))};
+     }
+     if(action==='assess'&&step.popupLayers&&automaticPopup(record)){
+      assessPopup(step,input,bad);
+      step.popupChecks=Object.fromEntries(popupFields.map(k=>[k,input.popupChecks[k]]));
+     }
      const stage=action==='assess'&&staged(designOf(record)?.version)?evaluate(input,bad,record,pageId,exactCandidate(project,pageId,step)):null;
      if(input.decision==='repair'&&!defects.includes(input.defect))bad('请指定有效的缺陷分类。',400);
      if(action==='assess'&&input.decision==='pass'&&(blocked(record,pageId)||step.needsReview||step.review?.decision==='repair'))bad('底图或候选需要重新核对，不能晋级。');
@@ -961,11 +977,6 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
       const entry=input.revisionEvidence?.[reason];
       if(typeof entry!=='string'||!entry.trim()||entry.length>1500)bad('请逐项填写返工核对证据 · '+reason,400);
       revisionEvidence[reason]=entry.trim();
-     }
-     if(action==='assess'&&step.popupLayers&&input.decision==='pass'){
-      if(popupFields.some(k=>typeof input.evidence?.[k]!=='string'||!input.evidence[k].trim()||input.evidence[k].length>1500))
-       bad('请分别核实遮罩覆盖、底图穿透及弹窗主体完整性。',400);
-      step.popupEvidence={candidateId:step.candidateId,...Object.fromEntries(popupFields.map(k=>[k,input.evidence[k]]))};
      }
      await recordResult(service,record,item,step,input);
      if(stage){
@@ -992,6 +1003,8 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
       const original=await readFile(step.base.path);
       if(digest(original)!==step.base.sha256)bad('底图已变化。');
       step.drift=driftReport(original,bytes,step.base.sha256);
+      if(step.popupLayers&&automaticPopup(record)&&!step.base.temporary)
+       step.popupScan=inspectMask(original,bytes,step.popupLayers.maskMode);
      }catch{
       step.needsReview=true;step.reason='底图或候选无法核对，已保留原回执。';
      }
@@ -1019,10 +1032,10 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
     if(step.state==='failed'&&returned)quality(service,record,pageId,/画幅不合格/.test(step.reason)?'frame':input.defect||'other',input.severe===true);
     await save(record);return summary(record,access.readOnly);
    }
-   return continuePage({record,item,step,project,page,target,prepared,input,cmd,style});
+   return continuePage({record,item,step,project,target,prepared,frozen,input,cmd,style});
   });
  }
- async function continuePage({record,item,step,project,target,prepared,input,cmd,style}){
+ async function continuePage({record,item,step,project,target,prepared,frozen,input,cmd,style}){
   const s=record.scope,{projectId,pageId,sourceVersionId}=target,{action}=input;
   if(!['prepare','sync','publish'].includes(action)||action==='publish'&&step.phase!=='observe')bad('请核对当前执行阶段。');
   if(step.phase==='observe'){
@@ -1071,9 +1084,9 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    const scope={...target,componentRevision:list.id};
    if(step.phase==='restore'){
     const parent={...scope,nodeId:step.sourceVersionId??item.source.nodeId,imageVersionId:sourceVersionId};
-    const {restoration:plan}=await assembly.state(parent);
+    const {restoration:plan}=await assembly.state(parent,frozen);
     if(!plan?.versionId)bad(plan?.issues[0]?.reason??'请先核对缺失或未审核的组件。');
-    const result=await assembly.generateNode({...parent,protectDeleted:!!s.assembly,versionId:plan.versionId,revision:project.revision});
+    const result=await assembly.generateNode({...parent,protectDeleted:!!s.assembly,versionId:plan.versionId,revision:project.revision},frozen);
     step.layeredNodeId=result.nodeId;step.layered=plan.versionId;
     advance(s,step,'adapt');
    }else if(step.phase==='produce'){

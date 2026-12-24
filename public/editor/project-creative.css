@@ -7,6 +7,8 @@
 #creative-popup-pictures a{color:#dceaff}
 #creative-popup-opacity{width:120px}
 #creative-popup-hints{color:#ffcd8b}
+#creative-popup-inherited{padding:10px 12px;border-left:3px solid #69cbba;background:#192d39}
+#creative-popup-feedback{margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}
 .creative-dialog::backdrop{background:#070d19bd}
 .creative-dialog .creative-header,.creative-dialog .creative-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .creative-dialog .creative-header{position:sticky;top:0;z-index:2;background:#1c2638;border-bottom:1px solid #34425b;padding:12px 24px}

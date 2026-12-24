@@ -14,7 +14,7 @@ import {layersOnCanvas,observedPlacement,sourceToCanvas} from './canvas-assembly
 import {componentPng,pngSize,samplePng} from './png.js';
 import {popupComposition,isPopupForeground} from './restoration-popup.js';
 import {decodeImportImage} from './import-image-decode.js';
-import {restoreValues} from './creative-corrections.js';
+import {restoreValues,applyFrozenPopup} from './creative-corrections.js';
 import {applyProgress} from './progress-fill.js';
 import {artworkMetrics,fitArtwork,needsArtworkFit} from './restoration-fit.js';
 import {preserveRestorationEdits} from './restoration-edits.js';
@@ -126,8 +126,9 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   return assetBytes(target,sha256);
  }
 
- async function inspect(input,{history=false}={}){
+ async function inspect(input,{history=false,frozen}={}){
   const target=scope(input),prepared=history?await observations.inspect(target):await observations.prepare(target);
+  applyFrozenPopup(prepared,frozen);
   const {source,list,listFileStatus}=prepared;
   const originals=listFileStatus==='verified'&&!list.archived?await reuse.sourcePages(prepared):[];
   const saved=(await recorded(target)).filter(record=>record.sourceSha256===source.sha256&&record.listSha256===list.listSha256);
@@ -489,8 +490,8 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   if(!current&&!frozen)throw error('整图图版已变化，请重新打开要还原的版本。');
  }
 
- async function state(input){
-  const inspected=await inspect(input,{history:true});
+ async function state(input,frozen){
+  const inspected=await inspect(input,{history:true,frozen});
   if(inspected.prepared.source.removed)return {members:inspected.members,restoration:null};
   const plan=await restorationPlan(inspected,input),{restoration}=plan;
   if(input.nodeId!==undefined||input.imageVersionId!==undefined){
@@ -741,7 +742,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    assets:assets.map(({versionId,bytes})=>({versionId,png:bytes.toString('base64')}))};
  }
 
- async function generateNode(input){
+ async function generateNode(input,frozen){
   const target=scope(input),parent=nodeScope(input,target),{projectId,pageId}=target,{revision,versionId}=input;
   if(!Number.isSafeInteger(revision)||!validId(versionId))throw error('请先核对当前还原范围。',400);
   return service.candidateOperation(projectId,async()=>{
@@ -750,7 +751,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const prior=nodeVersions(canvas,parent,target).find(node=>node.id===versionId);
    if(prior)return {nodeId:prior.nodeId,revision:project.revision};
    if(project.revision!==revision)throw error('工程已有新编辑，请刷新并重新核对还原范围。');
-   const inspected=await inspect(target),plan=await restorationPlan(inspected,input);
+   const inspected=await inspect(target,{frozen}),plan=await restorationPlan(inspected,input);
    requireSource(canvas,page,parent,plan.source);
    if(plan.restoration.versionId!==versionId)throw error(plan.restoration.issues[0]?.reason??'原审核 PNG 或观察已变化，请重新核对。');
    const {list,source}=plan,nodeId=stableId('分层还原稿',parent.nodeId,parent.versionId,versionId);

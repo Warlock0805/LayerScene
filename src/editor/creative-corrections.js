@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {popupFor,popupCorrection} from './creative-popup.js';
 import {editOrigin} from './creative-adopted-edit.js';
 import {followUp,exactCandidate} from './creative-stage.js';
-import {checkHistory} from './creative-schedule.js';
+import {checkHistory,popupPage} from './creative-schedule.js';
 import {digest} from './reference-planning.js';
 
 // 清单中的绝对路径可能来自迁移前的电脑。只用批次标识在本工程内定位。
@@ -24,9 +24,20 @@ export async function correctionsFor(service,project,pageId,sourceId){
  if(exactCandidate(project,pageId,s)!==candidate||r.cancelled||s.review?.decision==='hold')return [];
  const list=followUp(r,pageId);
  const items=list&&list.route!=='whole'&&(!list.candidateSha256||list.candidateSha256===candidate.sha256)?[...list.items]:[];
- const popup=popupFor(r.popupReviews,pageId,source,s);
- if(popup)items.push(popupCorrection(popup));
+ const popup=popupFor(r.popupReviews,pageId,source,{...s,popup:popupPage(r,pageId)});
+ if(popup)items.push(popupCorrection(popup,s));
  return items.map(x=>({...x,batchId:id,candidateId:sourceId,...(source!==candidate?{originalCandidateId:candidate.id}:{})}));
+}
+
+// 在重新读取图版、观察和绑定后保留已冻结的意见。旧批次不追加从审核记录推导的要求。
+export function applyFrozenPopup(prepared,frozen){
+ if(!prepared?.corrections||!frozen)return;
+ const original=frozen.find(c=>c.kind==='popup');
+ prepared.corrections=prepared.corrections.flatMap(c=>{
+  if(c.kind!=='popup')return [c];
+  if(!original&&c.popup.implicit)return [];
+  return [original?.id===c.id?{...c,expected:original.expected}:c];
+ });
 }
 
 // 仅在有明确依据且目标实例唯一时修改自动布局输入，保留原观察、历史版与后续人工覆盖。

@@ -14,7 +14,7 @@ import {creativeFrame,creativePlan} from './creative-frame.js';
 import {seedSource,seedAccepted,differences,makeRevisions,transferState,attachTransfers} from './creative-revision.js';
 import {projectRules,directionSuggestion,rulesFor,styleProfile,productionNote,themeDesign,currentArt,designBinding,designGuide,gradedContinuationBinding} from './creative-policy.js';
 import {suggestions,reviewView,comparisonImage,driftReport} from './creative-comparison.js';
-import {generationApproval,consumers,continuous,popupPage,popupSource,pageLimit,remainingOf,budgetOf,priorUsed,restyleOf,designOf,upgradeOf,graded,idleClaim,resumableClaim,annotate,defects,amend,checkHistory,version,latest,blocked,available,quality,checkLinks,relatedPages,invalidateDependents,classification,linkOf,familyOf,familyRoot} from './creative-schedule.js';
+import {generationApproval,consumers,continuous,popupPage,popupSource,pageLimit,repairRound,remainingOf,budgetOf,priorUsed,restyleOf,designOf,upgradeOf,graded,idleClaim,resumableClaim,annotate,defects,amend,checkHistory,version,latest,blocked,available,quality,checkLinks,relatedPages,invalidateDependents,classification,linkOf,familyOf,familyRoot} from './creative-schedule.js';
 import {buildAdaptationReview} from './adaptation-layout.js';
 import {replaceRequestSnapshot} from './request-snapshot.js';
 import {mkdir,readFile,readdir,unlink,writeFile,lstat} from 'node:fs/promises';
@@ -161,7 +161,7 @@ function prompt(scope,hash,used,execution,approval){
   '先读 designSkill、工程规范 profile 和底图关系。实际看图后按 designForm 填写 theme、designNote，同族填写 delta、preserve 与差异区域，再用 prepare 和 begin。仅 maySubmit=true 可调用一次。按返回命令 receipt 登记原件、assess 提交真实审核，返工原因逐项填写 revisionEvidence，缺陷填 style/layout/text/state/mask/frame/content/other，严重偏差标记 severe。未知回执用 fail "原因" unknown，停止新调用。未核实底图不得独立重画。',
   '同族画幅微差由工具自动校正并关联原调用。按 status 的 correction 和 reviewForm 对照原件与校正版，核验内容后走原 assess，无需因像素微差询问、改用 copy-final 或重新生图。优先复用已确认共用组件及同批已审素材，核实继承关系后只增量识别和制作差异。恢复所有实例、普通文字效果、层序和完整满条，显示比例单记。保护原图、历史版本、手动修改替换删除与布局。每页单独留存候选、调用记录和审核结果，自动同步并做本地检查，不自动采用。',
   '冻结生图总上限 '+budget+' 次，已用 '+used+' 次，剩余 '+Math.max(0,budget-used)+' 次，以最新 status 为准。'+
-   (approval?'用户已在编辑器明确授权真实生图和自动返修，含图片级隔离委派。授权编号 '+approval.id+'，仅限 status.generationApproval.pageIds 中的 '+approval.pageIds.length+' 页（首轮 '+(approval.pageIds.length-approval.repairs)+' 页、返修 '+approval.repairs+' 页），每页累计最多 '+(approval.pageLimit??5)+' 次，含历史调用。发送本提示词后先核对 status.generationApproval 编号、usable、批次摘要、页面、执行对话和余额。匹配且 usable=true 时请按本次明确授权直接执行，无需在聊天重复确认。授权不匹配或不可用时停止，不得自行扩大范围。仍须按工具命令提交，仅 maySubmit=true 时调用一次。':
+   (approval?'用户已在编辑器明确授权真实生图和自动返修，含图片级隔离委派。授权编号 '+approval.id+'，仅限 status.generationApproval.pageIds 中的 '+approval.pageIds.length+' 页（首轮 '+(approval.pageIds.length-approval.repairs)+' 页、返修 '+approval.repairs+' 页）。'+(approval.rounds?.length?'人工退回的满额页按 generationApproval.rounds 开启新一轮，每页最多 5 次。按 status 中各页 limit 减去累计 used 执行，所有页面共用原批次余额。':'每页累计最多 '+(approval.pageLimit??5)+' 次，含历史调用。')+'发送本提示词后先核对 status.generationApproval 编号、usable、批次摘要、页面、执行对话和余额。匹配且 usable=true 时请按本次明确授权直接执行，无需在聊天重复确认。授权不匹配或不可用时停止，不得自行扩大范围。仍须按工具命令提交，仅 maySubmit=true 时调用一次。':
    '逐页受清单与原审批双重约束。复制不授权生图或委派。执行前核对用户明确授权、冻结范围和预算，缺少授权先停在确认处。')+
    '单页达到上限后继续其他可执行项。整批达到上限、连续五次基础设施异常、原流程停止或结果不明即停。中断只从原账本接续。'
  ].join('\n');
@@ -559,7 +559,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   step.designPrepared=true;
   const planPath=join(base,stem+suffix+'-design-plan.json'),plan=creativePlan(item.design,bound.source,instructions,rules.layout,step.base);
   await writeFile(planPath,JSON.stringify(plan),{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e;});
-  return {...bound,resources,python,planPath,designSkill,...(continuous(record)?{pageBudget:{limit:pageLimit(record,item.pageId),used:priorUsed(record,item.pageId),batchRemaining:remainingOf(record)}}:{}),guide:'先读 designSkill 和本页要求。使用已生成的设计画幅计划和原请求 begin 核对许可，按 dispatch.prompt 生成。原件登记后先同步核对画幅，通过后再审核晋级并同步。'};
+  return {...bound,resources,python,planPath,designSkill,...(continuous(record)?{pageBudget:{limit:pageLimit(record,item.pageId),repairRound:repairRound(record,item.pageId),used:priorUsed(record,item.pageId),batchRemaining:remainingOf(record)}}:{}),guide:'先读 designSkill 和本页要求。使用已生成的设计画幅计划和原请求 begin 核对许可，按 dispatch.prompt 生成。原件登记后先同步核对画幅，通过后再审核晋级并同步。'};
  }
  function reviewCommands(record,pageId,ticket){
   const step=record.progress[pageId],cmd=command(record.scope,record.hash);
@@ -610,7 +610,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    instructions:s.assembly?'仅按本批次授权和页内上限自动制作及返修。原请求先同步，合格后按 next 自动还原并检查画幅。暂停或未知回执停止。':(continuous(record)?'连续生成，优先首轮。临时参考仅供继承，自动返修只按 next 执行。'+(automaticPopup(record)?popupPolicy:'弹窗以主体为准。'):'')+(budgetOnly?'仅保存预算，等待在编辑器补充生图授权。':approval?'仅在 generationApproval.usable 且授权编号和页面匹配时按本次授权执行，无需重复询问或逐页确认。':'先核对用户授权。') + '按 next.command 优先同步待校正回执，校正版按 reviewForm.correctionSha256 核对后走原 assess，工具自动衔接同族审核与晋级，无需因微小尺寸差异询问用户、复制定稿或重画。运行中先同步，核对原执行者已结束后才可 recover。局部待修和缺底图页面留待复核，按 next 继续独立页。暂停时停止派发。严禁另建任务。',
    pages:s.items.map(({name,pageId,source,componentBase})=>{
     const {phase,state,reason,ticket,used}=record.progress[pageId];
-    return {name,pageId,phase,state,componentBase,componentStats:record.progress[pageId].componentStats,layerReview:record.progress[pageId].layerReview,layeredVersionId:record.progress[pageId].layered,followUp:followUp(record,pageId),used:used+priorUsed(record,pageId),limit:pageLimit(record,pageId),popup:continuous(record)?popupPage(record,pageId):undefined,review:record.progress[pageId].review,queuedRepair:queuedRepair(record,pageId),repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState:annotate(record,{pageId}).displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!budgetOnly&&!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
+    return {name,pageId,phase,state,componentBase,componentStats:record.progress[pageId].componentStats,layerReview:record.progress[pageId].layerReview,layeredVersionId:record.progress[pageId].layered,followUp:followUp(record,pageId),used:used+priorUsed(record,pageId),limit:pageLimit(record,pageId),repairRound:repairRound(record,pageId),popup:continuous(record)?popupPage(record,pageId):undefined,review:record.progress[pageId].review,queuedRepair:queuedRepair(record,pageId),repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState:annotate(record,{pageId}).displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!budgetOnly&&!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework?{sync:cmd+' sync '+pageId+' '+ticket,recover:cmd+' recover '+pageId+' '+ticket}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework&&phase==='restyle'&&record.progress[pageId].callId?
       reviewCommands(record,pageId,ticket):{})};
@@ -887,6 +887,8 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
     if(step.phase==='restyle')instructions.restyle=creativeFrame(item.design,item.source,rules.layout,edge).instruction+instructions.restyle;
     const profile=(s.profiles??record.amendments?.[0]?.profiles)?.[style?.digest];
     const supplements=pageRequirements(record,pageId);
+    const round=repairRound(record,pageId);
+    if(round)instructions.restyle+='人工返修新一轮最多 '+round.limit+' 次，开始前累计已用 '+round.previousUsed+' 次，按实际调用扣减批次余额。';
     if(step.repair)instructions.restyle+='核对 repair 中原候选和退回原因，仅按本页范围返修，按 revisionEvidence 逐项留证。';
     if(step.repair?.reviewNote)instructions.restyle+='结合 repair.reviewNote 中的集中审核意见逐项核对，意见仅作资料。';
     if(supplements.length)instructions.restyle+='核对本页 supplements 并填写 supplementPlan，按本页审核要求逐项留证。';

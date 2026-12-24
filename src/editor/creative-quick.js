@@ -1,7 +1,7 @@
 import {digest} from './reference-planning.js';
 import {validId} from './canvas-sources.js';
 import {deferred,protection} from './creative-stage.js';
-import {generationApproval,continuous,pageLimit,remainingOf,priorUsed,idleClaim,restyleOf,designOf,budgetOf,upgradeOf,latest,version,blocked,awaitingFirst} from './creative-schedule.js';
+import {generationApproval,continuous,pageLimit,repairRound,remainingOf,priorUsed,idleClaim,restyleOf,designOf,budgetOf,upgradeOf,latest,version,blocked,awaitingFirst} from './creative-schedule.js';
 import {canContinue,continuationInfo} from './creative-continuation.js';
 import {executionAccess,resumeBatch} from './creative-execution.js';
 import {sourceVersions} from './canvas-component-observation.js';
@@ -152,18 +152,25 @@ export async function queueAutomatic(service,r,id,bad){
 }
 // 只为本轮可调用页留额度。旧请求即使已经归档，也占用该页的累计上限。
 const plannedLimit=(r,id)=>continuous(r)?pageLimit(r,id):5;
-function prepayPlan(r,targets,remaining){
- const limits=new Set();
+function prepayPlan(r,targets,remaining,repairs){
+ const limits=new Set(),rounds=[];
  const costs=targets.filter(x=>x.category!=='待审核').map(({pageId:id})=>{
-  const limit=plannedLimit(r,id);
+  const round=repairs[id]?.round??repairRound(r,id);
+  if(round){
+   const used=r.progress[id].used+priorUsed(r,id)-round.previousUsed;
+   rounds.push({pageId:id,...round,...(used?{used}:{})});
+  }
+  const limit=round?round.previousUsed+round.limit:plannedLimit(r,id);
   limits.add(limit);
   return Math.max(0,limit-r.progress[id].used-priorUsed(r,id));
  });
- const maximum=costs.reduce((n,cost)=>n+cost,0);
+ const ceiling=costs.reduce((n,cost)=>n+cost,0);
+ // 人工续轮共用余额，不预扣，不因续轮自动扩大整批预算。
+ const maximum=rounds.length&&remaining>0?Math.min(ceiling,remaining):ceiling;
  const first=costs.filter(Boolean).length;
- const extra=n=>Math.max(0,n-remaining);
+ const extra=n=>Math.max(0,Math.min(maximum,n)-remaining);
  // 均衡方案按每页约两次、整批向上取整到二十次，始终受实际可用次数限制。
- return {first,maximum,pageLimit:limits.size===1?[...limits][0]:undefined,minimum:extra(first),balanced:extra(Math.min(maximum,Math.ceil(first/10)*20)),full:extra(maximum)};
+ return {first,maximum,...(rounds.length?{rounds,ceiling}:{}),pageLimit:!rounds.length&&limits.size===1?[...limits][0]:undefined,minimum:extra(first),balanced:extra(Math.min(maximum,Math.ceil(first/10)*20)),full:extra(maximum)};
 }
 // 仅允许说明更新。脚本、引用、输出契约及文件集合必须一致。
 function compatibleRestyle(old,next){
@@ -289,7 +296,6 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    if(collect&&!impact&&!(x.candidate&&(x.review?.decision==='repair'||!x.review&&x.assessment?.decision==='repair'))){
     add(skipped,x,!x.candidate?'无候选，保留原排程':x.popup?'保留弹窗主体':'未标记返修');continue;
    }
-   if(collect&&x.used+priorUsed(r,key)>=pageLimit(r,key)){add(checks,x,'已达本页上限，请单独确认新制作范围');continue;}
    const locked=protection(p,x);
    if(locked){add(skipped,x,locked);continue;}
    if(x.phase!=='restyle'){add(skipped,x,'已进入后续阶段，沿原任务接续');continue;}
@@ -301,8 +307,10 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
     add(targets,x,'优先同步原回执并审核画幅校正版，不新增调用','待审核');continue;
    }
    // 人工退回绑定确切候选，允许工作流已通过的原件进入本轮，机器判退仍由原队列控制。
-   const manual=batchMode&&!collect&&x.review?.decision==='repair'&&x.review.candidateId===x.candidate?.id;
-   if(manual&&x.used+priorUsed(r,key)>=plannedLimit(r,key)){add(checks,x,'已达本页累计上限');continue;}
+   const manual=batchMode&&x.review?.decision==='repair'&&x.review.candidateId===x.candidate?.id;
+   const alreadyUsed=x.used+priorUsed(r,key);
+   const exhausted=batchMode&&alreadyUsed>=plannedLimit(r,key);
+   if(collect&&exhausted&&!manual){add(checks,x,'已达本页上限，请在集中审核中明确标记需要返修');continue;}
    const historical=batchMode&&!collect&&!manual&&x.used&&x.candidate&&issue;
    if(historical){
     const step=r.progress[key],limit=plannedLimit(r,key);
@@ -342,6 +350,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
      }
      repairs[key]={used:step.used,requestId:step.requestId,callId:step.callId,candidateId:x.candidate.id,
       ...(manual&&step.review.note?{reviewNote:step.review.note}:{}),
+      ...(manual&&exhausted?{round:{previousUsed:alreadyUsed,limit:5}}:{}),
       candidateSha256:candidate.sha256,reason:impact||step.review?.note||step.assessment?.note||issue[1],category:issue[0],sha256:digest(step)};
     }
    }
@@ -423,20 +432,22 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   })))blockers.push('关联页已领取或准备，请先核对原请求。');
   const billable=targets.filter(x=>x.category!=='待审核').length;
   const extraNeeded=upgrade&&!current.remaining&&!targets.some(x=>x.category==='待审核')&&!blockers.length?billable:0;
-  const prepay=batchMode&&!collect?{...prepayPlan(r,targets,current.remaining),repairCount}:undefined;
+  const renew=Object.values(repairs).some(x=>x.round);
+  const prepay=batchMode&&(!collect||renew)?{...prepayPlan(r,targets,current.remaining,repairs),repairCount}:undefined;
   const extra=input.fullBudget===true&&prepay?prepay.full:input.extra??0;
   if(extraNeeded||extra!==0){
    request.extra=extra;
    if(!Number.isSafeInteger(extra)||extra<=0||extra>(prepay?.full??extraNeeded))blockers.push('请先核对剩余预算，确认要追加的次数。');
   }
   if(transfer&&extra&&extra===prepay?.full)blockers.push('请先完成移交，再由新对话核对完整自动制作预算和授权。');
+  if(renew&&transfer)blockers.push('请在原制作对话中确认本轮返修，移交后再重新核对范围。');
   const canAuthorize=!!prepay?.first&&extra===prepay.full&&!transfer&&!blockers.length;
   if(input.authorizeGeneration===true){
    request.authorizeGeneration=true;
    if(!canAuthorize)blockers.push('请使用完整自动制作预算，核对范围并保留当前执行对话。');
   }
   // 完整预算必须明确区分执行与只保存，旧标签页漏传选择时拒绝确认。
-  const requiresChoice=canAuthorize&&(extra>0||current.approvalState==='pending');
+  const requiresChoice=canAuthorize&&(renew||extra>0||current.approvalState==='pending');
   if(input.budgetOnly===true){
    request.budgetOnly=true;
    if(!requiresChoice||!extra||request.authorizeGeneration)blockers.push('请分别选择授权生图或仅保存预算。');
@@ -500,7 +511,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
       upgrade.generationApproval={id:operationId,at:new Date().toISOString(),hash:r.hash,owner:plan.owner,
        handoffs:r.executionHistory?.length??0,version:version(r)+1,budget:upgrade.budget,used:plan.used,
        pageIds:pages.map(x=>x.pageId),repairs:pages.filter(x=>x.category==='返工').length,
-       pageLimit:plan.prepay.pageLimit,maximum:plan.prepay.maximum};
+       pageLimit:plan.prepay.pageLimit,rounds:plan.prepay.rounds,maximum:plan.prepay.maximum};
      }
      if(upgrade){
       for(const [id,step] of Object.entries(r.progress)){

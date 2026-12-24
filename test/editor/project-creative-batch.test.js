@@ -1702,6 +1702,85 @@ test('弹窗自动检查 · 层级错误自动转返修，沿用底图要求与�
  assert.equal(pass.remaining,3);
  assert(!pass.next);
 });
+test('人工返修新一轮 · 余额只够两次时沿用原余额，自动返修在整批上限停止',async t=>{
+ const f=await family(t,3,true),pack=await f.freeze(),act=f.action(pack),{plan,confirm}=quickApi(f);
+ const [pageId]=f.pageIds,file=join(f.root,'有限余额.png');
+ const issue=async i=>{
+  const next=await act(i===1?'take':'next',i===1?{pageId}:{});assert.equal(next.pageId,pageId);
+  const {ticket}=next,run=(action,extra)=>act(action,{pageId,ticket,...extra});
+  const ready=await run('prepare',{confirmed:true,theme,popup:true,popupLayers});
+  const {dispatch}=await run('begin',{confirmed:true,planPath:ready.planPath});
+  await writeFile(file,solidPng(960,720,40+i));
+  await run('receipt',{callId:dispatch.callId,resultPath:file});
+  return run('assess',{decision:'repair',note:'核实层级',popupChecks:{...popupChecks,occlusion:false},
+   evidence:{maskCoverage:'遮罩正确',occlusion:'第'+i+'个目标被遮挡',foregroundIntegrity:'按钮完整'}});
+ };
+ const initial=await issue(1);
+ await act('review',{pageId,candidateId:initial.pages[0].candidateId,decision:'repair',note:'调整层级'});
+ const request={intent:'latest',collect:true,batchId:pack.batchId,authorizeGeneration:true};
+ const preview=await plan(request);
+ assert.equal(preview.prepay.maximum,2);
+ assert.equal(preview.budget,0);assert(preview.canConfirm);
+ const task=await confirm(preview);
+ assert.equal(task.generationApproval.maximum,2);
+ assert.equal(task.remaining,2);
+ for(let i=2;i<=3;i++){
+  const result=await issue(i);assert.equal(result.remaining,3-i);
+ }
+ await act('next',{},409);
+});
+test('人工返修新一轮 · 用尽五次后与普通页共用原预算，重开与连续重试不重置',async t=>{
+ const f=await family(t,4,true),pack=await f.freeze({},200,true),act=f.action(pack),{plan,confirm}=quickApi(f);
+ const read=()=>f.ok(f.path+'/task?batchId='+pack.batchId);
+ const file=join(f.root,'合成返修.png'),[normal,,,spent]=f.pageIds;
+ async function receipt(pageId,i,pass=false){
+  const next=await act('next');
+  assert.equal(next.pageId,pageId);
+  const run=(action,extra)=>act(action,{pageId,ticket:next.ticket,...extra});
+  const ready=await run('prepare',{confirmed:true,theme,popup:true,popupLayers});
+  const {dispatch,reviewForm:form}=await run('begin',{confirmed:true,planPath:ready.planPath});
+  await writeFile(file,solidPng(960,720,60+i));
+  await run('receipt',{callId:dispatch.callId,resultPath:file});
+  const evidence=Object.fromEntries(Object.keys(form.evidence).map(k=>[k,k==='occlusion'?'核对第'+i+'个按钮遮挡':'合成证据']));
+  return run('assess',pass?{decision:'pass',checks:form.checks,note:'合成',risk:'合成',anchor:'色板',themeReview:'合成',popupChecks,evidence,
+   revisionEvidence:Object.fromEntries(Object.keys(form.revisionEvidence).map(k=>[k,'已按意见修正'])),components:[{id:'C01',name:'底板',role:'button'}]}:
+   {decision:'repair',note:'合成',popupChecks:{...popupChecks,occlusion:false},evidence});
+ }
+ for(const [i,pageId] of f.pageIds.slice(0,3).entries())await receipt(pageId,i+20,true);
+ for(let i=1;i<=5;i++)await receipt(spent,i);
+ const original=await read(),request={intent:'latest',batchId:pack.batchId,collect:true};
+ assert.equal(original.remaining,12);
+ assert.equal((await plan(request)).targets.length,0);
+ const review=pageId=>act('review',{pageId,candidateId:original.items.find(x=>x.pageId===pageId).candidate.id,decision:'repair',note:'调整卡牌层级'});
+ await review(normal);await review(spent);
+ const preview=await plan(request);
+ assert.deepEqual(preview.targets.map(x=>x.pageId),[normal,spent]);
+ assert.deepEqual(preview.prepay.rounds,[{pageId:spent,previousUsed:5,limit:5}]);
+ assert.equal(preview.prepay.maximum,9);assert.equal(preview.budget,0);
+ assert.equal((await read()).items.at(-1).limit,5);
+ await confirm(preview,{},409);
+ const approved=await plan({...request,authorizeGeneration:true}),operationId=randomUUID();
+ const task=await confirm(approved,{operationId});
+ assert.equal(task.batchId,pack.batchId);assert.equal(task.remaining,12);assert.equal(task.budget,20);
+ assert.deepEqual(task.generationApproval.rounds,preview.prepay.rounds);
+ assert.match(task.prompt,/新一轮.*5 次/);
+ assert.equal((await confirm(approved,{operationId})).ruleVersion,task.ruleVersion);
+ await confirm(approved,{},409);
+ const reopened=await read();
+ assert.equal(reopened.items[0].limit,5);assert.equal(reopened.items.at(-1).limit,10);
+ assert.equal(reopened.items.at(-1).previousUsed,5);
+ await receipt(normal,31,true);
+ for(let i=6;i<=10;i++){
+  const result=await receipt(spent,i);
+  assert.equal(result.pages.at(-1).used,i);
+  assert.equal(result.pages.at(-1).limit,10);
+  assert.equal(result.remaining,16-i);
+  assert.equal(!!result.next,i<10);
+ }
+ await act('next',{},409);
+ assert.equal((await plan(request)).targets.length,0);
+ assert.equal((await read()).remaining,6);
+});
 test('弹窗自动检查 · 连续出现不同层级问题最多用完本页五次，重开后保留历史',async t=>{
  const f=await family(t,1,true),pack=await f.freeze({},200,true),act=f.action(pack),[pageId]=f.pageIds;
  const file=join(f.root,'连续返修.png');

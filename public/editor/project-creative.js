@@ -929,7 +929,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }else{
    const link=node('a','查看结果');link.href='/?'+new URLSearchParams({projectId:task.projectId,pageId:p.pageId,view:'versions',...(task.assembly&&p.layeredNodeId?{nodeId:p.layeredNodeId}:p.candidate?.id||p.resultVersionId?{nodeId:p.candidate?.id??p.resultVersionId}:{})});
    link.target='_blank';link.rel='noopener';line.append(link);
-   state.textContent=[progressLabel(p.displayState??p.state),creativeStages[p.phase],(continuous()?p.used+p.previousUsed:p.used)+'/'+p.limit+' 次',!continuous()&&p.previousUsed&&'历史已用 '+p.previousUsed+' 次',p.queuedRepair?'首轮后返修':p.repair&&'历史返修 · '+p.repair.category,p.exhausted&&'额度已用完',p.adopted&&'已采用整图'].filter(Boolean).join(' · ');
+   state.textContent=[progressLabel(p.displayState??p.state),creativeStages[p.phase],p.repairRound?'本轮 '+(p.used+p.previousUsed-p.repairRound.previousUsed)+'/'+p.repairRound.limit+' 次 · 累计 '+(p.used+p.previousUsed)+' 次':(continuous()?p.used+p.previousUsed:p.used)+'/'+p.limit+' 次',!continuous()&&p.previousUsed&&'历史已用 '+p.previousUsed+' 次',p.queuedRepair?'首轮后返修':p.repair&&'历史返修 · '+p.repair.category,p.exhausted&&(p.review?.decision==='repair'&&continuous()?'已标记返修 · 待确认新一轮':'本页次数已用完'),p.adopted&&'已采用整图'].filter(Boolean).join(' · ');
    if(p.phase==='restyle'&&task.differences&&!task.cancelled&&!p.transfer&&!p.rework){
     const redo=node('button','重新制作');redo.onclick=()=>openQuick('redo',p.pageId,task.batchId);info.append(redo);
    }
@@ -974,7 +974,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
     ['layers','component','check'].includes(p.displayState)?'保留整图 · 打开审核对照核对修正清单。':
     p.editedFrom?'':p.review?.decision==='pass'?'已人工确认。':p.defect||p.review?.decision==='repair'?'质量未通过 · 查看对照并选择返工原因。':
     p.waitingReview?'等待审核 · 先核对已登记回执。':
-    p.exhausted&&p.state!=='completed'?'预算用完 · 核对候选后另行确认返工预算。':'';
+    p.exhausted&&p.state!=='completed'?'本页次数已用完 · 集中审核标记需要返修后，可使用批次余额。':'';
    if(hint)info.append(node('p',hint));
    const base=task.items.find(r=>r.pageId===p.link?.baseId);
    if(p.dependency&&base?.candidate){
@@ -1182,7 +1182,8 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
       grant.budget!==saved.budget||grant.owner!==saved.execution?.owner||!pages.length||
       JSON.stringify(grant.pageIds)!==JSON.stringify(pages)||!saved.prompt.includes('授权编号 '+id)||
       d?.request.authorizeGeneration&&(saved.batchId!==d.batchId||grant.version!==d.requirement+1||
-       grant.used!==d.used||grant.owner!==d.owner||grant.maximum!==d.prepay.maximum||grant.budget!==d.used+d.remaining+d.budget))
+       grant.used!==d.used||grant.owner!==d.owner||grant.maximum!==d.prepay.maximum||
+       JSON.stringify(grant.rounds)!==JSON.stringify(d.prepay.rounds)||grant.budget!==d.used+d.remaining+d.budget))
     throw Error('保存的授权与本次确认不一致，请刷新并核对执行对话、范围和预算。');
   }
   if(!saved.prompt)throw Error('没有可复制的提示词，请刷新任务。');
@@ -1295,7 +1296,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   link.title=owner;container.append(link);
  }
  function approvalScope(d){
-  return JSON.stringify([d.batchId,d.requirement,d.skill,d.owner,d.remaining,d.budget,d.used,d.prepay?.maximum,
+  return JSON.stringify([d.batchId,d.requirement,d.skill,d.owner,d.remaining,d.budget,d.used,d.prepay?.maximum,d.prepay?.rounds,
    d.targets.map(x=>[x.pageId,x.category])]);
  }
  function resetApproval(){
@@ -1320,6 +1321,14 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    label.append(check,node('strong','合并 '+repairCount+' 页历史待返修界面'));box.append(label);
   }
   const available=d.remaining+d.budget;
+  if(d.prepay.rounds?.length){
+   const names=new Map(d.targets.map(x=>[x.pageId,x.name]));
+   for(const r of d.prepay.rounds){
+    const used=r.used??0;
+    box.append(node('strong',names.get(r.pageId)+' · 历史已用 '+r.previousUsed+' 次 · '+(used?'本轮已用 '+used+' 次，剩余 '+(r.limit-used):'新一轮最多 '+r.limit)+' 次'));
+   }
+   box.append(node('p','与其他页面共用批次余额，按实际调用扣减。'+(maximum<d.prepay.ceiling?'本次仅使用剩余 '+maximum+' 次，余额用完后停止。':'')));
+  }
   box.append(node('p',(d.prepay.pageLimit?'每页累计最多 '+d.prepay.pageLimit+' 次，含历史调用。':'')+'本轮 '+first+' 页各做一次需 '+first+' 次，含自动返修最多 '+maximum+' 次。'));
   if(full){
    const label=node('label','预算方案 '),select=node('select');
@@ -1355,7 +1364,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }
   box.append(node('strong','确认后可用 '+available+' 次 · 整批总上限 '+(d.used+available)+' 次（已用 '+d.used+' 次）'));
   if(d.canAuthorize){
-   if(!full&&d.approvalState==='pending')box.append(node('strong','已有预算，无需再次追加。请核对本次生图授权。'));
+   if(!full&&(d.approvalState==='pending'||d.prepay.rounds?.length))box.append(node('strong','已有预算，无需再次追加。请核对本次生图授权。'));
    const choice=(id,key,title)=>{
     const label=node('label'),check=node('input');
     check.type='checkbox';check.id='creative-'+id;check.checked=!!d.request[key];

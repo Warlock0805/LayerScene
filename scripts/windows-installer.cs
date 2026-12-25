@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -15,10 +16,35 @@ using System.Windows.Forms;
 
 public sealed class Installer {
     const string Market = "layerscene-local", Plugin = "layerscene@layerscene-local";
-    readonly string cli, target, cache;
-    readonly Action<string> status;
+    string cli, temporaryCli, step="准备安装";
+    readonly string target, cache, userDir;
+    readonly Action<string> progress;
+    public string LogPath { get; private set; }
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
 
+    void Log(string text) {
+        if(LogPath==null)return;
+        try { File.AppendAllText(LogPath,DateTime.Now.ToString("HH:mm:ss")+" "+text+Environment.NewLine,Encoding.UTF8); }
+        catch(IOException) { LogPath=null; }
+        catch(UnauthorizedAccessException) { LogPath=null; }
+    }
+    void OpenLog() {
+        foreach(var dir in new[]{Path.GetTempPath(),Path.Combine(userDir,"logs")}) {
+            try {
+                Directory.CreateDirectory(dir);
+                string path=Path.Combine(dir,"LayerScene-install-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,8)+".log");
+                using(File.Create(path)) {}
+                LogPath=path;
+                Log("LayerScene "+Build.Version+" "+Build.Commit);
+                return;
+            } catch(IOException) {} catch(UnauthorizedAccessException) {}
+        }
+    }
+    void Status(string text) {
+        step=(text.StartsWith("正在")?text.Substring(2):text).TrimEnd('…');
+        Log(step);
+        progress(text);
+    }
     static string Run(string file, string args) {
         var info = new ProcessStartInfo(file, args) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
@@ -33,9 +59,12 @@ public sealed class Installer {
                 throw new Exception("等待 Codex 响应超时。请检查插件管理页，确认状态后重试。");
             }
             if (p.ExitCode != 0) {
-                var lines = error.Result.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
-                throw new Exception("Codex 命令未完成。请检查桌面版更新及本地插件权限。\n" +
-                    String.Join(" ",lines.Where(x => !x.StartsWith("WARNING:")).Take(2)));
+                string detail=error.Result;
+                string reason=detail.IndexOf("access is denied",StringComparison.OrdinalIgnoreCase)>=0 ||
+                    detail.Contains("拒绝访问") || detail.Contains("os error 5")
+                    ? "请检查当前用户对 Codex 配置和插件目录的读写权限。"
+                    : "请核对 Codex 版本、本地插件策略和插件管理页。";
+                throw new InvalidOperationException("Codex 命令退出码 "+p.ExitCode+"。"+reason);
             }
             return output.Result.Trim();
         }
@@ -48,29 +77,77 @@ public sealed class Installer {
             var path = Run(shell,@"-NoProfile -NonInteractive -Command ""[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation""");
             if (Path.IsPathRooted(path) && File.Exists(Path.Combine(path,exe))) return Path.Combine(path,exe);
         } catch (Exception) { /* 也支持单独安装的 Codex CLI。 */ }
+        return UserCommands().FirstOrDefault();
+    }
+    static IEnumerable<string> UserCommands() {
         foreach (var entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')) {
             string dir = entry.Trim().Trim('"');
             if (dir.Length < 3 || dir[1] != ':' || dir[2] != '\\') continue;
             var path = Path.Combine(dir,"codex.exe");
-            if (File.Exists(path)) return path;
+            if (File.Exists(path)) yield return path;
         }
-        throw new Exception("没有找到 Codex。请先安装并打开 Codex 桌面版，或将支持本地插件的 codex.exe 加入 PATH，再重试。");
+    }
+    // 各入口只用只读查询探测。开始写入后固定使用同一命令，避免重复登记或覆盖已有状态。
+    bool SelectCommand() {
+        var paths=new[]{cli}.Concat(UserCommands()).Where(p=>p!=null).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        for(int i=0;i<paths.Length;i++) {
+            cli=paths[i];
+            Log("探测本机命令 "+(i+1));
+            try { return Registered(); }
+            catch(Win32Exception e) {
+                if(!new[]{2,3,5,193,216}.Contains(e.NativeErrorCode))throw;
+                Log("本机命令无法启动 Win32="+e.NativeErrorCode);
+            }
+        }
+        Status("正在准备随附命令，核对本地插件…");
+        var dir=Path.Combine(userDir,"installer");
+        Directory.CreateDirectory(dir);
+        CheckFolder(dir);
+        string notice=Path.Combine(dir,"Codex-0.180.0-NOTICE.txt");
+        if(!File.Exists(notice)){
+            using(var text=Assembly.GetExecutingAssembly().GetManifestResourceStream("notices.txt"))
+            using(var f=new FileStream(notice,FileMode.CreateNew,FileAccess.Write)) text.CopyTo(f);
+        }
+        temporaryCli=Path.Combine(dir,Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temporaryCli);
+        cli=Path.Combine(temporaryCli,"codex.exe");
+        using(var resource=Assembly.GetExecutingAssembly().GetManifestResourceStream("cli.gz"))
+        using(var gzip=new GZipStream(resource,CompressionMode.Decompress))
+        using(var output=new FileStream(cli,FileMode.CreateNew,FileAccess.Write)) gzip.CopyTo(output);
+        using(var input=File.OpenRead(cli))
+            if(Hash(input)!=Build.CliDigest)throw new InvalidDataException("随附命令校验失败，请重新获取安装器。");
+        Log("随附命令 SHA-256 核对通过");
+        return Registered();
+    }
+    void CleanupCommand() {
+        if(temporaryCli==null)return;
+        try {
+            File.Delete(Path.Combine(temporaryCli,"codex.exe"));
+            Directory.Delete(temporaryCli);
+        } catch(IOException) { Log("临时命令文件仍被占用"); }
+          catch(UnauthorizedAccessException) { Log("临时命令文件清理权限不足"); }
+        temporaryCli=null;
+        cli=null;
     }
 
     public Installer(string local, Action<string> progress) {
-        status = progress ?? delegate {};
+        this.progress = progress ?? delegate {};
         cli = FindCodex();
         string home = Environment.GetEnvironmentVariable("CODEX_HOME");
         if (String.IsNullOrWhiteSpace(home))
             home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
         if (!Path.IsPathRooted(home) || !Path.IsPathRooted(local)) throw new Exception("请核对用户目录和 CODEX_HOME。");
-        target = Path.Combine(local,"LayerScene","markets",Build.Version+"-"+Build.Commit);
+        userDir=Path.Combine(local,"LayerScene");
+        target = Path.Combine(userDir,"markets",Build.Version+"-"+Build.Commit);
         cache = Path.Combine(home,"plugins","cache",Market,"layerscene");
         if (target.Contains("#")) throw new Exception("本机安装路径包含 #，Codex 无法登记此路径。");
     }
 
     Dictionary<string,object> Cli(string args) {
-        string output = Run(cli, "plugin " + args + " --json");
+        Log("plugin "+(args.StartsWith("marketplace add ")?"marketplace add":args));
+        string output;
+        try { output=Run(cli, "plugin " + args + " --json"); }
+        catch(InvalidOperationException e) { Log(e.Message); throw; }
         try { return json.Deserialize<Dictionary<string,object>>(output); }
         catch (ArgumentException) { throw new Exception("无法读取插件状态。请更新支持本地市场的 Codex 桌面版。"); }
     }
@@ -152,6 +229,22 @@ public sealed class Installer {
         } else Verify(archive,target,"");
     }
     public bool Install() {
+        OpenLog();
+        try {
+            bool result=LockedInstall();
+            Log("核对完成");
+            return result;
+        } catch(Exception e) {
+            var win=e as Win32Exception;
+            Log("失败 "+step+" "+e.GetType().Name+" HRESULT="+e.HResult.ToString("X8")+
+                (win==null?"":" Win32="+win.NativeErrorCode));
+            string reason=e.Message;
+            if(win!=null) reason="Windows 错误 "+win.NativeErrorCode+"。"+win.Message+" 请核对本机应用执行策略。";
+            else if(e is UnauthorizedAccessException) reason="当前用户无法访问所需目录。"+e.Message;
+            throw new Exception(step+"失败。\n"+reason,e);
+        } finally { CleanupCommand(); }
+    }
+    bool LockedInstall() {
         using (var mutex=new Mutex(false,@"Local\LayerScene.Codex.Install")) {
             try {
                 if (!mutex.WaitOne(0)) throw new Exception("另一个叠境安装程序正在运行，请等待它完成。");
@@ -160,12 +253,12 @@ public sealed class Installer {
         }
     }
     bool InstallCore() {
-        status("正在核对 Codex 的本地插件与来源…");
-        bool registered=Registered(), installed=registered && Installed();
+        Status("正在核对 Codex 的本地插件与来源…");
+        bool registered=SelectCommand(), installed=registered && Installed();
         string current=Path.Combine(cache,Build.Version);
         if (Directory.Exists(cache) && Directory.GetFileSystemEntries(cache).Any(p=>!installed || !Same(p,current)))
             throw new Exception("发现已有叠境插件文件。请在 Codex 插件管理中核对原安装，或联系维护者。");
-        status("正在校验随附的编辑器、工作流与运行环境…");
+        Status("正在校验随附的编辑器、工作流与运行环境…");
         using (var data=new MemoryStream()) {
             using (var packed=Assembly.GetExecutingAssembly().GetManifestResourceStream("market.gz"))
             using (var gzip=new GZipStream(packed,CompressionMode.Decompress)) gzip.CopyTo(data);
@@ -173,18 +266,18 @@ public sealed class Installer {
             if (Hash(data)!=Build.Digest) throw new Exception("安装包校验失败。请重新获取完整的安装文件。");
             data.Position=0;
             using (var archive=new ZipArchive(data,ZipArchiveMode.Read)) {
-                status("正在准备叠境 "+Build.Version+" 的本地文件…");
+                Status("正在准备叠境 "+Build.Version+" 的本地文件…");
                 Prepare(archive);
                 if (!registered) {
-                    status("正在登记本地插件市场…");
+                    Status("正在登记本地插件市场…");
                     if (!Registered()) Cli("marketplace add \""+target+"\"");
                 }
                 if (!Registered()) throw new Exception("Codex 尚未登记叠境来源。请重试。");
                 if (!installed && !Installed()) {
-                    status("正在为当前用户安装叠境插件…");
+                    Status("正在为当前用户安装叠境插件…");
                     Cli("add "+Plugin);
                 }
-                status("正在核对安装版本、启用状态和插件文件…");
+                Status("正在核对安装版本、启用状态和插件文件…");
                 if (!Registered() || !Installed()) throw new Exception("Codex 尚未确认安装成功，请检查插件管理页后重试。");
                 Verify(archive,current,"layerscene/");
             }
@@ -196,6 +289,8 @@ public sealed class Installer {
 sealed class Setup : Form {
     readonly Label headline=new Label(), details=new Label(), note=new Label();
     readonly Button action=new Button();
+    readonly LinkLabel logLink=new LinkLabel();
+    string logPath;
     readonly ProgressBar bar=new ProgressBar();
     bool busy,done;
     static readonly Color Ink=Color.FromArgb(27,41,58), Teal=Color.FromArgb(0,108,101);
@@ -224,11 +319,19 @@ sealed class Setup : Form {
         Block(headline,30,65,520,46,27,Ink,true);
         headline.Text="将叠境安装到 Codex";
         Block(details,32,127,516,105,16,Ink);
-        details.Text="为当前用户添加本地插件市场并安装叠境。编辑器、图片处理环境和工作流已随包提供。已有其他来源时会保留原安装。\n\n请先安装 Codex 桌面版。";
+        details.Text="请先安装 Codex 桌面版。叠境将为当前用户登记本地市场并安装插件，无需管理员权限。\n\n本机命令无法启动时，将使用随附的 Codex CLI 管理插件。";
         bar.SetBounds(34,238,510,5);
         bar.Visible=false;
         Controls.Add(bar);
-        Block(note,32,276,320,64,14,Color.DimGray);
+        Block(note,32,274,324,52,14,Color.DimGray);
+        Block(logLink,32,323,245,26,14,Teal);
+        logLink.Text="查看安装日志";
+        logLink.LinkColor=Teal;
+        logLink.Visible=false;
+        logLink.LinkClicked+=(s,e)=>{
+            try { Process.Start(Path.Combine(Environment.SystemDirectory,"notepad.exe"),"\""+logPath+"\""); }
+            catch(Exception) { MessageBox.Show(this,logPath,"安装日志位置"); }
+        };
         note.Text="安装程序未进行 Windows 代码签名。\n请先向维护者核对安装文件的 SHA-256。";
         action.SetBounds(368,275,178,47);
         action.FlatStyle=FlatStyle.Flat;
@@ -246,15 +349,20 @@ sealed class Setup : Form {
         if(done){Close();return;}
         if(busy)return;
         busy=true;
+        logLink.Visible=false;
         action.Enabled=false;
         action.Text="安装中…";
         headline.Text="正在安装叠境";
         details.Text="正在查找 Codex 桌面版…";
         bar.Style=ProgressBarStyle.Marquee;
         bar.Visible=true;
+        Installer installer=null;
         try {
             string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            bool added=await Task.Run(()=>new Installer(local,msg=>Invoke(new Action(()=>details.Text=msg))).Install());
+            bool added=await Task.Run(()=>{
+                installer=new Installer(local,msg=>Invoke(new Action(()=>details.Text=msg)));
+                return installer.Install();
+            });
             done=true;
             headline.Text=added?"叠境已安装并启用":"叠境已安装，文件核对通过";
             details.Text="在 Codex 新建聊天，选择 @叠境 并发送「打开画布」。\n\n若列表里还没有叠境，请保存工作后重启 Codex。";
@@ -264,9 +372,11 @@ sealed class Setup : Form {
             headline.Text="安装需要处理";
             details.Text=ex.Message;
             details.AutoEllipsis=true;
-            note.Text="核对插件管理页后可再次安装。\n如需帮助，请将提示提供给维护者。";
+            note.Text="核对后可重试。需要帮助时，请将失败步骤和错误码提供给维护者。";
             action.Text="重试";
         } finally {
+            logPath=installer==null?null:installer.LogPath;
+            logLink.Visible=logPath!=null;
             bar.Visible=false;
             busy=false;
             action.Enabled=true;

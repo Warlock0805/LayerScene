@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$Exe,[Parameter(Mandatory=$true)][string]$Root)
+﻿param([Parameter(Mandatory=$true)][string]$Exe,[Parameter(Mandatory=$true)][string]$Root,[switch]$Denied)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 # 仅在新建目录调用插件管理命令，不启动桌面会话或 Windows 沙箱。
@@ -12,7 +12,22 @@ Set-Location -LiteralPath $Root
 $cli=[Installer]::FindCodex()
 $progress=[Action[string]]{param($message) Write-Host $message}
 $setup=[Installer]::new($local,$progress)
+if($Denied){
+    # Windows 对目录执行返回 ERROR_ACCESS_DENIED。保留真实管理命令供独立复查。
+    $setup.GetType().GetField('cli','Instance,NonPublic').SetValue($setup,[string]$Root)
+    $originalPath=$env:PATH
+    $env:PATH="$env:SystemRoot\System32"
+    $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    Write-Host ('Administrator='+$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
+}
 if(!$setup.Install()){throw '首次安装未完成'}
+if($Denied){
+    $env:PATH=$originalPath
+    $log=[IO.File]::ReadAllText($setup.LogPath)
+    if($log -notmatch 'Win32=5\b' -or $log -notmatch '随附命令' -or $log -notmatch '核对完成'){throw '缺少切换或验收日志'}
+    if($log.Contains($Root) -or $log.Contains($env:USERPROFILE)){throw '诊断中包含个人路径'}
+    if(Get-ChildItem -LiteralPath $local -Recurse -Filter 'codex.exe'){throw '临时管理工具未回收'}
+}
 function Read-SetupState {
     $reply=& $cli plugin list --marketplace layerscene-local --json
     if($LASTEXITCODE){throw 'Codex 查询失败'}
@@ -24,6 +39,7 @@ function Read-SetupState {
 $initial=Read-SetupState
 $version=([Diagnostics.FileVersionInfo]::GetVersionInfo($Exe)).FileVersion -replace '\.0$',''
 if($initial.version -ne $version){throw '安装版本不匹配'}
+if($Denied){Write-Host "PASS $version";return}
 $config=Join-Path $env:CODEX_HOME 'config.toml'
 $before=[Convert]::ToBase64String([IO.File]::ReadAllBytes($config))
 if($setup.Install()){throw '重复安装未跳过'}
@@ -37,7 +53,15 @@ function Assert-SetupBlocked($instance,$reason) {
     throw '未拦截冲突'
 }
 $other=Join-Path $Root '其他目录'
-Assert-SetupBlocked ([Installer]::new($other,$progress)) '已有其他来源'
+$conflict=[Installer]::new($other,$progress)
+$conflict.GetType().GetField('cli','Instance,NonPublic').SetValue($conflict,[string]$Root)
+$oldPath=$env:PATH
+try {
+    $env:PATH=Split-Path -LiteralPath $cli
+    Assert-SetupBlocked $conflict '已有其他来源'
+    $log=[IO.File]::ReadAllText($conflict.LogPath)
+    if($log -notmatch '探测本机命令 2' -or $log -match '随附命令'){throw '未正确切换至可用本机入口'}
+} finally { $env:PATH=$oldPath }
 if(Test-Path -LiteralPath $other){throw '冲突时仍写入目标目录'}
 $source=Join-Path $local 'LayerScene\markets'
 $market=Get-ChildItem -LiteralPath $source -Directory | Select-Object -First 1

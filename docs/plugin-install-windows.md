@@ -2,6 +2,16 @@
 
 ## 首次安装
 
+### 单文件安装器
+
+在 Windows 10 或 11 x64 上先安装支持本地插件的 Codex 桌面版。进入 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases/latest)，下载以 `-Setup-x64.exe` 结尾的文件。请用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 核对文件与维护者通过独立渠道提供的摘要。安装器没有 Windows 代码签名，请遵守设备的应用安装策略。
+
+双击安装器，点击「安装到 Codex」。安装成功后可删除收到的 EXE，保留 `%LOCALAPPDATA%\LayerScene\markets` 目录。新建聊天，选择「@叠境」并发送「打开画布」。若已有其他来源，请保留原安装并按下文检查正式版本。
+
+更新时请独立核对维护者提供的 Ed25519 公钥指纹。在私有仓库中，请登录有访问权限的 GitHub 账号，在同一正式版下载 `-win-x64.zip` 和 `LayerScene-release.json`，通过「更多 → 关于叠境 → 手动选包」一起选中。更新签名覆盖完整的市场 ZIP。编辑器不会读取你的 GitHub 登录凭据。
+
+### 手动安装市场包
+
 使用 Windows 10 或 11 x64 及支持本地插件市场和本地 MCP 的 Codex 桌面端。通过团队可信渠道核对正式版本、签名指纹和 ZIP 摘要。请从 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases) 的同一正式版下载原名 ZIP 和 LayerScene-release.json。先通过独立可信渠道取得团队公布的版本、ZIP 的 SHA-256 和签名公钥指纹。缺少任一项时先联系维护者。
 
 在下载目录打开 PowerShell，核对以下两行输出是否分别与团队提供的 ZIP 摘要和 64 位公钥指纹一致。签名指纹取自公钥 DER SPKI 的 SHA-256。只在两项都一致且版本正确时继续。下载页与附件中的自报指纹不能代替团队确认。

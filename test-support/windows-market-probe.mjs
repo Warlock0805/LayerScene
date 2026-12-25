@@ -16,7 +16,7 @@ assert.ok(result.ready,JSON.stringify(result.issues));
 assert.equal(result.dependencies.python.executable.toLowerCase(),join(process.cwd(),'runtime/python/python.exe').toLowerCase());
 assert.equal(result.dependencies.pillow.actual,'10.3.0');
 for(const rule of result.workflows)assert.ok(rule.ready,rule.message);
-assert.equal((await componentGuide()).version,'component-reuse-v3');
+assert.equal((await componentGuide()).version,'component-reuse-v4');
 assert.equal((await designGuide()).version,'project-restyle-v1');
 const commands=JSON.parse(await readFile('mcp.json'));
 assert.ok(validCanvasCommand(commands.mcpServers.layerscene));

@@ -15,11 +15,35 @@ if ($LASTEXITCODE -eq 0) { node scripts/build-plugin-market.mjs $env:LAYERSCENE_
 
 保留命令输出中的提交、附件名、大小、SHA-256 和文件数。输出目录中存在同名 ZIP 时改用新目录。包内 `release.json` 记录除自身外所有文件。独立签名清单应覆盖完整 ZIP。外部分发前核对第三方许可与再分发条款，并在独立 Windows x64 环境按随包说明实装，核实宿主展开 MCP 命令、当前聊天工具、固定 4325 服务和停用重装。构建与隔离测试不会注册市场或发布附件。
 
+## 制作单文件安装器
+
+在 Windows x64 上，用上一步生成的唯一市场 ZIP 构建单文件 EXE。构建工具会核对市场清单与文件摘要，调用系统 .NET Framework 64 位编译器并嵌入压缩后的完整市场包。请保留原 ZIP 用于正式签名。安装器没有 Windows 代码签名，需单独核对 EXE 的 SHA-256。
+
+```powershell
+$packages = @(Get-ChildItem -LiteralPath $output -Filter 'LayerScene-*-win-x64.zip' -File)
+if ($packages.Count -ne 1) { throw '请核对唯一的市场 ZIP' }
+node scripts/build-windows-installer.mjs $packages[0].FullName $output
+if ($LASTEXITCODE -ne 0) { throw '安装器构建失败' }
+$env:LAYERSCENE_TEST_SETUP = Join-Path $output ($packages[0].Name.Replace('-win-x64.zip','-Setup-x64.exe'))
+node --test test/editor/windows-installer.test.js
+```
+
+实装测试要求本机已有支持本地插件的 Codex。测试仅在新建的临时用户目录调用插件管理命令，验证首次安装、重复运行、来源冲突以及文件保护。安装器优先定位 Codex 桌面版随附的命令行，也支持 PATH 中的 `codex.exe`。
+
+向用户提供核对过的 EXE，另行告知 SHA-256。用户双击并选择「安装到 Codex」。市场目录保存在 `%LOCALAPPDATA%\LayerScene\markets` 下，安装后可删除收到的 EXE。首次安装中断时，保留已准备的目录并重试。同名来源冲突时保留原安装，升级沿用正式版签名流程。安装完成后在 Codex 新聊天中选择「@叠境」并发送「打开画布」。若插件未出现，保存工作后重启 Codex。
+
 ## 准备正式签名清单
 
 仅限已获授权的维护者在受控签名机上操作。先确认 ZIP 来自审核过的干净提交，产品版本、提交和摘要与构建记录一致。需要独立保管的 Ed25519 私钥和通过可信渠道预先分发的公钥指纹。指纹使用公钥 DER 编码的 SPKI 字节的 SHA-256，写成 64 位十六进制。签名工具通过标准输入接收 PEM 格式的私钥，不从 Git、GitHub 或用户配置中取密钥。
 
-在构建用的 PowerShell 窗口中执行。签名机使用能输出 PEM 的密钥管理工具时，可将其标准输出直接接入同一管道。下例使用签名机受控目录中的既有私钥。禁止将私钥放入工作树、构建输入或输出目录。
+在已配置 Windows DPAPI 密钥的签名机上，用原 Windows 用户运行以下命令。脚本读取 `%USERPROFILE%\.layerscene-signing\Warlock0805-LayerScene.ed25519.dpapi`，核对公钥指纹，通过标准输入向签名程序提供密钥。请在更换账号、迁移设备或重装系统前按团队密钥管理流程安全备份和测试恢复。仅复制 DPAPI 文件到其他机器无法保证恢复。
+
+```powershell
+$fingerprint = Read-Host '输入独立核对的 64 位公钥指纹'
+& .\scripts\sign-windows-release.ps1 -Zip $packages[0].FullName -Fingerprint $fingerprint
+```
+
+也可在使用其他密钥管理工具的签名机上按下例操作。两种方式选用一种。禁止将私钥放入工作树、构建输入或输出目录。
 
 ```powershell
 $zip = (Get-ChildItem -LiteralPath $output -Filter 'LayerScene-*-win-x64.zip' -File)

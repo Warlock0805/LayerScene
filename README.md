@@ -4,7 +4,7 @@
 
 ## 使用入口
 
-- **Windows x64 插件用户**　取得正式签名的市场 ZIP 和同版清单后，按[安装与恢复说明](docs/plugin-install-windows.md)在 Codex 启用叠境。市场包自带编辑器、运行依赖与 Skill。在「更多 → 关于叠境」手动检查 GitHub 更新。
+- **Windows x64 插件用户**　从 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases/latest) 下载单文件安装器，核对摘要后点击「安装到 Codex」。已安装用户可在「更多 → 关于叠境」验证更新包。具体步骤见[安装与恢复说明](docs/plugin-install-windows.md)。
 - **源码开发者**　按[启动编辑器](#启动编辑器)运行本地服务。插件开发安装见[仓库来源注册](plugins/layerscene/README.md#首次安装)，制作发行附件见[构建与签名](docs/plugin-market-build.md)。
 - **问题反馈**　在「更多 → 问题反馈」或错误详情中填写复现步骤，预览诊断信息，按需添加截图。点「导出到本机」得到 ZIP，检查内容后自行发送。
 

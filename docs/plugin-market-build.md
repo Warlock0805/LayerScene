@@ -17,7 +17,7 @@ if ($LASTEXITCODE -eq 0) { node scripts/build-plugin-market.mjs $env:LAYERSCENE_
 
 ## 制作单文件安装器
 
-把 [Codex CLI 0.180.0 Windows x64 原始归档](https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-win32-x64.tgz) 放入上述输入目录，或将 `LAYERSCENE_CODEX_ARCHIVE` 设为该文件的完整路径。构建时校验归档 SHA-512 和可执行文件 SHA-256。安装器仅嵌入原版 `codex.exe` 和[许可声明](../scripts/codex-cli-notices.txt)，市场更新 ZIP 保持独立。升级此依赖时同步核对 [OpenAI Codex](https://github.com/openai/codex/tree/rust-v0.180.0) 的许可、NOTICE 和 Windows 文件签名。
+安装器嵌入[许可声明](../scripts/codex-cli-notices.txt)。只有本机命令不可用且用户同意时，才下载 [Codex CLI 0.180.0 Windows x64 原始归档](https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-win32-x64.tgz)。升级依赖时更新 `scripts/windows-installer.cs` 中的版本、归档大小、SHA-512 和程序 SHA-256，核对 [OpenAI Codex](https://github.com/openai/codex/tree/rust-v0.180.0) 的许可、NOTICE、Windows 文件签名和提示中的下载大小。
 
 在 Windows x64 上，用上一步生成的唯一市场 ZIP 构建单文件 EXE。构建工具会核对市场清单与文件摘要，调用系统 .NET Framework 64 位编译器并嵌入压缩后的完整市场包。请保留原 ZIP 用于正式签名。安装器没有 Windows 代码签名，需单独核对 EXE 的 SHA-256。
 
@@ -30,7 +30,7 @@ $env:LAYERSCENE_TEST_SETUP = Join-Path $output ($packages[0].Name.Replace('-win-
 node --test test/editor/windows-installer.test.js
 ```
 
-实装测试要求本机已有支持本地插件的 Codex。请用普通用户权限运行，测试仅在新建的临时用户目录调用插件管理命令，验证首次安装、重复运行、来源冲突以及文件保护。另一个用例令首选入口触发 Windows 错误 5，清空 PATH 中的备用入口，检查随附命令完成安装、临时程序回收和日志脱敏，再用本机命令独立核对安装状态。
+实装测试要求本机已有支持本地插件的 Codex。请用普通用户权限运行，测试仅在新建的临时用户目录调用插件管理命令，验证首次安装、重复运行、来源冲突以及文件保护。另一个用例令首选入口触发 Windows 错误 5，清空 PATH 中的备用入口，检查取消下载和拦截残缺包。发布验收时，在运行测试前设置 `$env:LAYERSCENE_TEST_CLI_DOWNLOAD = '1'`，允许测试在模拟用户确认后实际下载约 165 MiB，检查备用命令完成安装、临时文件回收和日志脱敏，再用本机命令独立核对安装状态。
 
 向用户提供核对过的 EXE，另行告知 SHA-256。用户双击并选择「安装到 Codex」。市场目录保存在 `%LOCALAPPDATA%\LayerScene\markets` 下，安装后可删除收到的 EXE。首次安装中断时，保留已准备的目录并重试。同名来源冲突时保留原安装，升级沿用正式版签名流程。安装完成后在 Codex 新聊天中选择「@叠境」并发送「打开画布」。若插件未出现，保存工作后重启 Codex。
 

@@ -12,6 +12,7 @@ Set-Location -LiteralPath $Root
 $cli=[Installer]::FindCodex()
 $progress=[Action[string]]{param($message) Write-Host $message}
 $setup=[Installer]::new($local,$progress)
+$setup.ConfirmDownload=[Func[bool]]{throw '本机命令可用时不应请求下载'}
 if($Denied){
     # Windows 对目录执行返回 ERROR_ACCESS_DENIED。保留真实管理命令供独立复查。
     $setup.GetType().GetField('cli','Instance,NonPublic').SetValue($setup,[string]$Root)
@@ -19,14 +20,28 @@ if($Denied){
     $env:PATH="$env:SystemRoot\System32"
     $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     Write-Host ('Administrator='+$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
+    $answers=[Collections.Generic.List[bool]]::new()
+    $setup.ConfirmDownload=[Func[bool]]{ $answers.Add($false); return $false }
+    try { [void]$setup.Install(); throw '取消后仍继续' }
+    catch { if($_.Exception.GetBaseException() -isnot [OperationCanceledException]){throw} }
+    $cancelled=[IO.File]::ReadAllText($setup.LogPath)
+    if($answers.Count -ne 1 -or $cancelled -notmatch 'Win32=5\b' -or
+        $cancelled -notmatch '已取消下载' -or $cancelled -match 'registry.npmjs.org' -or
+        (Get-ChildItem -Force -LiteralPath $local,$env:CODEX_HOME)){throw '取消下载未生效'}
+    $copy=$setup.GetType().GetMethod('CopyArchive',[Reflection.BindingFlags]'Instance,NonPublic')
+    try { $copy.Invoke($setup,@([IO.MemoryStream]::new([byte[]](1,2,3)),[IO.Stream]::Null)); throw '接受了不完整的下载包' }
+    catch { if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw} }
+    if($env:LAYERSCENE_TEST_CLI_DOWNLOAD -ne '1'){Write-Host 'PASS cancel';return}
+    $setup.ConfirmDownload=[Func[bool]]{ $answers.Add($true); return $true }
 }
 if(!$setup.Install()){throw '首次安装未完成'}
 if($Denied){
     $env:PATH=$originalPath
     $log=[IO.File]::ReadAllText($setup.LogPath)
-    if($log -notmatch 'Win32=5\b' -or $log -notmatch '随附命令' -or $log -notmatch '核对完成'){throw '缺少切换或验收日志'}
+    if($answers.Count -ne 2 -or $log -notmatch 'Win32=5\b' -or $log -notmatch '备用命令 SHA-256 核对通过' -or $log -notmatch '核对完成'){throw '缺少确认、切换或验收日志'}
     if($log.Contains($Root) -or $log.Contains($env:USERPROFILE)){throw '诊断中包含个人路径'}
-    if(Get-ChildItem -LiteralPath $local -Recurse -Filter 'codex.exe'){throw '临时管理工具未回收'}
+    $remaining=@(Get-ChildItem -LiteralPath (Join-Path $local 'LayerScene\installer') -Force)
+    if($remaining.Count -ne 1 -or $remaining[0].Name -notlike 'Codex-*-NOTICE.txt'){throw '临时管理工具未回收'}
 }
 function Read-SetupState {
     $reply=& $cli plugin list --marketplace layerscene-local --json
@@ -60,13 +75,25 @@ try {
     $env:PATH=Split-Path -LiteralPath $cli
     Assert-SetupBlocked $conflict '已有其他来源'
     $log=[IO.File]::ReadAllText($conflict.LogPath)
-    if($log -notmatch '探测本机命令 2' -or $log -match '随附命令'){throw '未正确切换至可用本机入口'}
+    if($log -notmatch '探测本机命令 2' -or $log -match '等待确认下载'){throw '未正确切换至可用本机入口'}
 } finally { $env:PATH=$oldPath }
 if(Test-Path -LiteralPath $other){throw '冲突时仍写入目标目录'}
 
 # 当前测试账号已经登记隔离目录，窗口使用默认安装位置时必须停在来源冲突。
 Add-Type -AssemblyName System.Windows.Forms
 [Windows.Forms.Application]::EnableVisualStyles()
+foreach($choice in @('取消','下载并继续')){
+    $dialog=[Activator]::CreateInstance([Installer].Assembly.GetType('DownloadPrompt'),$true)
+    try {
+        $dialog.Opacity=0
+        $dialog.Show()
+        if($dialog.AcceptButton.Text -ne '取消' -or $dialog.CancelButton.Text -ne '取消' -or
+            !($dialog.Controls | Where-Object Text -Like '*registry.npmjs.org*165 MiB*')){throw '下载确认提示或默认操作异常'}
+        ($dialog.Controls | Where-Object Text -EQ $choice).PerformClick()
+        $expected=if($choice -eq '取消'){'Cancel'}else{'OK'}
+        if($dialog.DialogResult.ToString() -ne $expected){throw '下载确认按钮无效'}
+    } finally { $dialog.Dispose() }
+}
 $form=[Activator]::CreateInstance([Installer].Assembly.GetType('Setup'),$true)
 try {
     $form.Opacity=0

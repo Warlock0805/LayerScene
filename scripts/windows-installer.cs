@@ -6,6 +6,7 @@ using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -16,6 +17,12 @@ using System.Windows.Forms;
 
 public sealed class Installer {
     const string Market = "layerscene-local", Plugin = "layerscene@layerscene-local";
+    internal const string CliVersion = "0.180.0";
+    const string CliUrl = "https://registry.npmjs.org/@openai/codex/-/codex-"+CliVersion+"-win32-x64.tgz";
+    const int ArchiveSize = 173135347;
+    const string ArchiveHash = "d2lvL89PG2IqUOoF66EeGOUP9swhXcXDrjcEUqf0oEwa6jUWbGGpi6pnZWugr4UsqsHNcPgMlA5JnHINRH6g0Q==";
+    const string CliHash = "1ced3037c27ab68bd7e53e7ef5801293fea743ec7474b6318d2788c8d0bbf9a2";
+    public Func<bool> ConfirmDownload { private get; set; }
     string cli, temporaryCli, step="准备安装";
     readonly string target, cache, userDir;
     readonly Action<string> progress;
@@ -99,29 +106,84 @@ public sealed class Installer {
                 Log("本机命令无法启动 Win32="+e.NativeErrorCode);
             }
         }
-        Status("正在准备随附命令，核对本地插件…");
+        Status("本机 Codex 命令无法启动，等待确认下载…");
+        if(ConfirmDownload==null || !ConfirmDownload())throw new OperationCanceledException("已取消下载");
+        Status("正在准备下载备用 Codex CLI…");
+        var tar=Path.Combine(Environment.SystemDirectory,"tar.exe");
+        if(!File.Exists(tar))throw new Exception("缺少 Windows 自带的 tar.exe。请更新 Windows 或修复本机 Codex 命令后重试。");
         var dir=Path.Combine(userDir,"installer");
         Directory.CreateDirectory(dir);
         CheckFolder(dir);
-        string notice=Path.Combine(dir,"Codex-0.180.0-NOTICE.txt");
+        string notice=Path.Combine(dir,"Codex-"+CliVersion+"-NOTICE.txt");
         if(!File.Exists(notice)){
             using(var text=Assembly.GetExecutingAssembly().GetManifestResourceStream("notices.txt"))
             using(var f=new FileStream(notice,FileMode.CreateNew,FileAccess.Write)) text.CopyTo(f);
         }
         temporaryCli=Path.Combine(dir,Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temporaryCli);
+        CheckFolder(temporaryCli);
         cli=Path.Combine(temporaryCli,"codex.exe");
-        using(var resource=Assembly.GetExecutingAssembly().GetManifestResourceStream("cli.gz"))
-        using(var gzip=new GZipStream(resource,CompressionMode.Decompress))
-        using(var output=new FileStream(cli,FileMode.CreateNew,FileAccess.Write)) gzip.CopyTo(output);
+        using(var archive=new FileStream(Path.Combine(temporaryCli,"cli.tgz"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.Read)) {
+            Download(archive);
+            Status("正在校验备用 Codex CLI 下载包…");
+            archive.Position=0;
+            using(var hash=SHA512.Create())
+                if(Convert.ToBase64String(hash.ComputeHash(archive))!=ArchiveHash)
+                    throw new InvalidDataException("下载包校验失败，已停止。请检查网络后重试。");
+            Status("正在解压备用 Codex CLI…");
+            var info=new ProcessStartInfo(tar,"-xf cli.tgz --strip-components 4 package/vendor/x86_64-pc-windows-msvc/bin/codex.exe") {
+                WorkingDirectory=temporaryCli,UseShellExecute=false,CreateNoWindow=true
+            };
+            using(var process=Process.Start(info)) {
+                if(!process.WaitForExit(120000)) {
+                    try { process.Kill(); process.WaitForExit(5000); } catch(InvalidOperationException) {}
+                    throw new Exception("解压超时，请检查磁盘空间后重试。");
+                }
+                if(process.ExitCode!=0)throw new Exception("解压失败，请检查磁盘空间及系统 tar.exe。");
+            }
+        }
         using(var input=File.OpenRead(cli))
-            if(Hash(input)!=Build.CliDigest)throw new InvalidDataException("随附命令校验失败，请重新获取安装器。");
-        Log("随附命令 SHA-256 核对通过");
+            if(Hash(input)!=CliHash)throw new InvalidDataException("备用命令校验失败，已停止。请联系维护者。");
+        Log("备用命令 SHA-256 核对通过");
+        Status("正在使用备用命令核对本地插件…");
         return Registered();
+    }
+    void Download(Stream output) {
+        Status("正在从 registry.npmjs.org 下载备用 Codex CLI（约 165 MiB）…");
+        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+        var request=(HttpWebRequest)WebRequest.Create(CliUrl);
+        request.AllowAutoRedirect=false;
+        request.Timeout=request.ReadWriteTimeout=60000;
+        try {
+            using(var response=(HttpWebResponse)request.GetResponse()) {
+                if(response.StatusCode!=HttpStatusCode.OK ||
+                   (response.ContentLength>=0 && response.ContentLength!=ArchiveSize))
+                    throw new InvalidDataException("服务器返回的下载包不符合预期，请检查网络后重试。");
+                using(var input=response.GetResponseStream())CopyArchive(input,output);
+            }
+        } catch(WebException e) {
+            throw new Exception("无法下载备用命令（"+e.Status+"）。请检查网络或修复本机 Codex 命令后重试。",e);
+        }
+    }
+    void CopyArchive(Stream input,Stream output) {
+        var buffer=new byte[81920];
+        int total=0,count,last=-1;
+        while((count=input.Read(buffer,0,buffer.Length))>0) {
+            total+=count;
+            if(total>ArchiveSize)throw new InvalidDataException("下载包大小超出预期，已停止。");
+            output.Write(buffer,0,count);
+            int percent=(int)(100L*total/ArchiveSize);
+            if(percent!=last) {
+                progress("正在下载备用 Codex CLI（约 165 MiB）… "+percent+"%");
+                last=percent;
+            }
+        }
+        if(total!=ArchiveSize)throw new InvalidDataException("下载未完成，请检查网络后重试。");
     }
     void CleanupCommand() {
         if(temporaryCli==null)return;
         try {
+            File.Delete(Path.Combine(temporaryCli,"cli.tgz"));
             File.Delete(Path.Combine(temporaryCli,"codex.exe"));
             Directory.Delete(temporaryCli);
         } catch(IOException) { Log("临时命令文件仍被占用"); }
@@ -234,6 +296,9 @@ public sealed class Installer {
             bool result=LockedInstall();
             Log("核对完成");
             return result;
+        } catch(OperationCanceledException) {
+            Log("已取消下载");
+            throw;
         } catch(Exception e) {
             var win=e as Win32Exception;
             Log("失败 "+step+" "+e.GetType().Name+" HRESULT="+e.HResult.ToString("X8")+
@@ -286,6 +351,29 @@ public sealed class Installer {
     }
 }
 
+sealed class DownloadPrompt : Form {
+    public DownloadPrompt() {
+        AutoScaleDimensions=new SizeF(96,96);
+        AutoScaleMode=AutoScaleMode.Dpi;
+        ClientSize=new Size(526,245);
+        FormBorderStyle=FormBorderStyle.FixedDialog;
+        MaximizeBox=MinimizeBox=ShowInTaskbar=false;
+        StartPosition=FormStartPosition.CenterParent;
+        BackColor=Color.White;
+        Text="叠境 · 下载备用 Codex CLI";
+        Font=new Font("Microsoft YaHei UI",15,GraphicsUnit.Pixel);
+        var explanation=new Label {Text="本机 Codex 命令无法启动。是否从 registry.npmjs.org 下载 OpenAI Codex CLI "+Installer.CliVersion+"（约 165 MiB）？\n\n安装器将校验文件，仅用于管理本地插件，结束后删除下载包和临时程序。取消将停止本次安装。"};
+        explanation.SetBounds(24,22,478,145);
+        var cancel=new Button {Text="取消",DialogResult=DialogResult.Cancel};
+        cancel.SetBounds(220,178,115,43);
+        var confirm=new Button {Text="下载并继续",DialogResult=DialogResult.OK,BackColor=Color.FromArgb(0,108,101),ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
+        confirm.SetBounds(350,178,150,43);
+        Controls.AddRange(new Control[]{explanation,cancel,confirm});
+        AcceptButton=CancelButton=cancel;
+        ActiveControl=cancel;
+    }
+}
+
 sealed class Setup : Form {
     readonly Label headline=new Label(), details=new Label(), note=new Label();
     readonly Button action=new Button();
@@ -319,7 +407,7 @@ sealed class Setup : Form {
         Block(headline,30,65,520,46,27,Ink,true);
         headline.Text="将叠境安装到 Codex";
         Block(details,32,127,516,105,16,Ink);
-        details.Text="请先安装 Codex 桌面版。叠境将为当前用户登记本地市场并安装插件，无需管理员权限。\n\n本机命令无法启动时，将使用随附的 Codex CLI 管理插件。";
+        details.Text="请先安装 Codex 桌面版。叠境将为当前用户登记本地市场并安装插件，无需管理员权限。\n\n本机命令无法启动时，会先询问是否下载备用 Codex CLI。";
         bar.SetBounds(34,238,510,5);
         bar.Visible=false;
         Controls.Add(bar);
@@ -367,6 +455,9 @@ sealed class Setup : Form {
             string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             bool added=await Task.Run(()=>{
                 installer=new Installer(local,msg=>Invoke(new Action(()=>details.Text=msg)));
+                installer.ConfirmDownload=()=> (bool)Invoke(new Func<bool>(()=>{
+                    using(var prompt=new DownloadPrompt())return prompt.ShowDialog(this)==DialogResult.OK;
+                }));
                 return installer.Install();
             });
             done=true;
@@ -374,6 +465,11 @@ sealed class Setup : Form {
             details.Text="在 Codex 新建聊天，选择 @叠境 并发送「打开画布」。\n\n若列表里还没有叠境，请保存工作后重启 Codex。";
             note.Text="安装文件已保存到本机。\n可删除收到的安装程序。";
             action.Text="完成";
+        } catch(OperationCanceledException) {
+            headline.Text="已取消安装";
+            details.Text="未下载备用命令。你可以先修复本机 Codex 命令，或重试并允许下载。";
+            note.Text="可以关闭此窗口，或重新开始安装。";
+            action.Text="重试";
         } catch(Exception ex) {
             headline.Text="安装需要处理";
             details.Text=ex.Message;

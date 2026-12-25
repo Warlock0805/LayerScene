@@ -2,7 +2,7 @@
 
 ## 升级与注册验收
 
-使用 Windows x64 市场 ZIP 时，按[安装与恢复说明](../../docs/plugin-install-windows.md)核对签名指纹、注册市场并启用插件。已安装的用户从「更多 → 关于叠境」检查正式版本。维护者参阅[构建与签名](../../docs/plugin-market-build.md)。
+Windows x64 用户首次安装请使用单文件安装器，手动安装市场 ZIP 或恢复旧来源也请参阅[安装与恢复说明](../../docs/plugin-install-windows.md)。已安装的用户从「更多 → 关于叠境」检查正式版本。维护者参阅[构建与签名](../../docs/plugin-market-build.md)。
 
 下面的命令用于从开发仓库升级本机插件。首次接入开发仓库时先[注册仓库来源](#首次安装)。
 

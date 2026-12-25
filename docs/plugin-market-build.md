@@ -6,33 +6,39 @@
 - [python-3.11.9-embed-amd64.zip](https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip)，[发行说明](https://www.python.org/downloads/release/python-3119/)
 - [pillow-10.3.0-cp311-cp311-win_amd64.whl](https://files.pythonhosted.org/packages/0a/16/c83877524c47976f16703d2e05c363244bc1e60ab439e078b3cd046d07db/pillow-10.3.0-cp311-cp311-win_amd64.whl)，[PyPI 文件列表](https://pypi.org/project/pillow/10.3.0/#files)
 
+在同一 PowerShell 会话中依次执行。先展开临时目录的 Windows 短路径，保证实装测试与编辑器使用同一路径核对工程位置。
+
 ```powershell
+$env:TEMP = node -p "require('node:fs').realpathSync.native(require('node:os').tmpdir())"
+$env:TMP = $env:TEMP
 $env:LAYERSCENE_WINDOWS_INPUTS = Read-Host '原始依赖目录'
 $output = Read-Host '新的输出目录'
 node --test test/editor/plugin-upgrade.test.js test/editor/plugin-market-package.test.js
-if ($LASTEXITCODE -eq 0) { node scripts/build-plugin-market.mjs $env:LAYERSCENE_WINDOWS_INPUTS $output }
+if ($LASTEXITCODE -ne 0) { throw '市场包测试失败' }
+node scripts/build-plugin-market.mjs $env:LAYERSCENE_WINDOWS_INPUTS $output
+if ($LASTEXITCODE -ne 0) { throw '市场包构建失败' }
 ```
 
-保留命令输出中的提交、附件名、大小、SHA-256 和文件数。输出目录中存在同名 ZIP 时改用新目录。包内 `release.json` 记录除自身外所有文件。独立签名清单应覆盖完整 ZIP。外部分发前核对第三方许可与再分发条款，并在独立 Windows x64 环境按随包说明实装，核实宿主展开 MCP 命令、当前聊天工具、固定 4325 服务和停用重装。构建与隔离测试不会注册市场或发布附件。
+保留构建输出中的提交、附件名、大小、SHA-256 和文件数。存在同名附件时改用新目录。包内 `release.json` 记录除自身外的文件。外部分发前核对第三方许可与再分发条款，在独立 Windows x64 环境按[安装与恢复说明](plugin-install-windows.md)实装，核实宿主展开 MCP 命令、当前聊天工具、固定 4325 服务和停用重装。
 
 ## 制作单文件安装器
 
 安装器嵌入[许可声明](../scripts/codex-cli-notices.txt)。只有本机命令不可用且用户同意时，才下载 [Codex CLI 0.180.0 Windows x64 原始归档](https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-win32-x64.tgz)。升级依赖时更新 `scripts/windows-installer.cs` 中的版本、归档大小、SHA-512 和程序 SHA-256，核对 [OpenAI Codex](https://github.com/openai/codex/tree/rust-v0.180.0) 的许可、NOTICE、Windows 文件签名和提示中的下载大小。
 
-在 Windows x64 上，用上一步生成的唯一市场 ZIP 构建单文件 EXE。构建工具会核对市场清单与文件摘要，调用系统 .NET Framework 64 位编译器并嵌入压缩后的完整市场包。请保留原 ZIP 用于正式签名。安装器没有 Windows 代码签名，需单独核对 EXE 的 SHA-256。
+构建工具核对市场清单与文件摘要，调用系统 .NET Framework 64 位编译器，将压缩后的市场 ZIP 嵌入 EXE。请在已安装 Codex 的 Windows x64 机器上，用普通用户权限执行以下步骤。发布验收时，如允许测试实际下载约 165 MiB 的备用 CLI，请先在本次 PowerShell 会话设置 `$env:LAYERSCENE_TEST_CLI_DOWNLOAD = '1'`。
 
 ```powershell
 $packages = @(Get-ChildItem -LiteralPath $output -Filter 'LayerScene-*-win-x64.zip' -File)
 if ($packages.Count -ne 1) { throw '请核对唯一的市场 ZIP' }
 node scripts/build-windows-installer.mjs $packages[0].FullName $output
 if ($LASTEXITCODE -ne 0) { throw '安装器构建失败' }
-$env:LAYERSCENE_TEST_SETUP = Join-Path $output ($packages[0].Name.Replace('-win-x64.zip','-Setup-x64.exe'))
-node --test test/editor/windows-installer.test.js
+$env:LAYERSCENE_TEST_ZIP = $packages[0].FullName
+$env:LAYERSCENE_TEST_SETUP = Join-Path $packages[0].DirectoryName ($packages[0].Name.Replace('-win-x64.zip','-Setup-x64.exe'))
+node --test test/editor/windows-installer.test.js test/editor/plugin-updates.test.js test/editor/plugin-switch.test.js
+if ($LASTEXITCODE -ne 0) { throw '安装与更新测试失败' }
 ```
 
-实装测试要求本机已有支持本地插件的 Codex。请用普通用户权限运行，测试仅在新建的临时用户目录调用插件管理命令，验证首次安装、重复运行、来源冲突以及文件保护。另一个用例令首选入口触发 Windows 错误 5，清空 PATH 中的备用入口，检查取消下载和拦截残缺包。发布验收时，在运行测试前设置 `$env:LAYERSCENE_TEST_CLI_DOWNLOAD = '1'`，允许测试在模拟用户确认后实际下载约 165 MiB，检查备用命令完成安装、临时文件回收和日志脱敏，再用本机命令独立核对安装状态。
-
-向用户提供核对过的 EXE，另行告知 SHA-256。用户双击并选择「安装到 Codex」。市场目录保存在 `%LOCALAPPDATA%\LayerScene\markets` 下，安装后可删除收到的 EXE。首次安装中断时，保留已准备的目录并重试。同名来源冲突时保留原安装，升级沿用正式版签名流程。安装完成后在 Codex 新聊天中选择「@叠境」并发送「打开画布」。若插件未出现，保存工作后重启 Codex。
+安装测试在隔离的 `CODEX_HOME` 中登记市场，验证首次安装、重复运行、来源冲突、文件保护和 55 MiB 体积上限。模拟 Windows 错误 5 时，默认验证取消下载和拒绝残缺包。启用实际下载后，还会模拟再次确认、下载并安装，检查临时文件回收和日志脱敏，再用本机命令复查插件状态。记录是否启用了实际下载，单看通过数无法区分两种范围。
 
 ## 准备正式签名清单
 
@@ -56,10 +62,27 @@ Get-Content -LiteralPath $keyFile -Raw | node scripts/sign-plugin-market.mjs $zi
 if ($LASTEXITCODE -ne 0) { throw '签名未完成，请核对密钥、附件和输出目录' }
 ```
 
-该命令先检查市场包，再签署 UTF-8 编码的 `payload` 字符串原文，输出仅含公钥、签名和正文的外部清单。核对输出的 `signingKeyId`、`tag`、`commit` 和 `assets`。正式发布需另行授权。在 [Warlock0805/LayerScene](https://github.com/Warlock0805/LayerScene/releases) 使用与清单一致的提交和标签 `v主.次.补丁`，保留两个原名附件，并通过独立可信渠道向同事提供版本、ZIP 摘要与公钥指纹。草稿和预发布使用独立测试密钥，不得使用正式签名。
+签名工具检查市场包，签署 UTF-8 编码的 `payload` 字符串原文。核对输出的 `signingKeyId`、`tag`、`commit` 和 `assets`。签名覆盖完整 ZIP。EXE 没有 Windows 代码签名。
+
+## 核对正式发布附件
+
+正式发布需另行授权。测试草稿和预发布使用独立测试密钥。正式版从同一输出目录取四个原名附件，先为安装器、市场包和签名清单生成校验文件。
+
+```powershell
+$files = @($env:LAYERSCENE_TEST_SETUP, $env:LAYERSCENE_TEST_ZIP, (Join-Path $output 'LayerScene-release.json'))
+$sums = foreach ($file in $files) {
+    $digest = Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop
+    '{0}  {1}' -f $digest.Hash.ToLowerInvariant(), (Split-Path -Leaf $file)
+}
+$sums | Out-File -LiteralPath (Join-Path $output 'SHA256SUMS.txt') -Encoding ascii -NoClobber
+```
+
+在 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases) 核对正式标签 `v主.次.补丁`、提交与签名清单一致。上传以上三个文件和 `SHA256SUMS.txt`，从公开链接下载并逐一比对大小和 SHA-256。通过独立可信渠道提供版本、EXE 和 ZIP 摘要及公钥指纹。
+
+2026-12-25 重发的 [v0.1.28](https://github.com/Warlock0805/LayerScene/releases/tag/v0.1.28) 对应提交 `2a86f672`。本机构建目录为 `dist/0.1.28-setup/`，安装器为 53,969,920 字节。`dist/0.1.28/` 保留旧版同名附件供恢复。内置更新只接受更高版本。
 
 ## 本机验证与切换交接
 
-- 运行 `node --test test/editor/plugin-updates.test.js`。可设置 `LAYERSCENE_TEST_ZIP` 为真实市场 ZIP 的绝对路径，检查一次性测试签名、导入与复验。将 `npm_lifecycle_event` 设为 `test:browser` 可同时运行隔离 Edge 用例。用例以模拟发布响应替代 GitHub 联网，仅在临时目录保存测试包。
+- 上述更新与切换测试用真实 ZIP 和一次性测试签名验证导入与交接。运行前设置 `$env:npm_lifecycle_event = 'test:browser'` 可同时执行隔离 Edge 用例。更新测试使用模拟的 GitHub 响应。
 - 更新模块位于 `src/editor/plugin-updates.js`。编辑器用私有数据目录下的 `updates` 保存 `trusted.sha256` 和独立候选目录。受信任指纹由使用者首次确认后写入，更换时由管理员先独立核对并归档旧配置，再配置新指纹。旧指纹签名的候选会失效。
 - `createPluginUpdates({directory})` 的 `status()` 返回当前运行版本、指纹和本机候选标识。标识仅供定位。切换前再次调用 `candidate(id)`，用返回的 `release`、`signingKeyId` 及 `files` 中的原始已核验内容完成版本对照和独立目录准备。校验失败时保留现有服务，禁止复用上次校验结果。未配置指纹时不能导入或下载候选。

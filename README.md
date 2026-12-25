@@ -4,13 +4,13 @@
 
 ## 使用入口
 
-- **Windows x64 插件用户**　从 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases/latest) 下载单文件安装器，核对摘要后点击「安装到 Codex」。已安装用户可在「更多 → 关于叠境」验证更新包。具体步骤见[安装与恢复说明](docs/plugin-install-windows.md)。
+- **Windows x64 插件用户**　先安装 Codex 桌面版，从 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases/latest) 下载以 `-Setup-x64.exe` 结尾的安装器。核对摘要后双击，选择「安装到 Codex」。仅在本机命令不可用时才会询问是否下载备用 CLI。已安装用户在「更多 → 关于叠境」检查更新。详见[安装与恢复说明](docs/plugin-install-windows.md)。
 - **源码开发者**　按[启动编辑器](#启动编辑器)运行本地服务。插件开发安装见[仓库来源注册](plugins/layerscene/README.md#首次安装)，制作发行附件见[构建与签名](docs/plugin-market-build.md)。
 - **问题反馈**　在「更多 → 问题反馈」或错误详情中填写复现步骤，预览诊断信息，按需添加截图。点「导出到本机」得到 ZIP，检查内容后自行发送。
 
 ## 项目文档
 
-- [组件状态与插件分发验收](.scratch/component-states-and-plugin-delivery/acceptance.md)列出 19 张工单的结果，以及 Windows 独立实装和真实升级回退的复验范围。
+- [0.1.26 组件状态与插件分发验收记录](.scratch/component-states-and-plugin-delivery/acceptance.md)列出该阶段 19 张工单的结果及独立实装、升级回退的复验范围。
 - [编辑器重构规格](.scratch/editor-refactor/spec.md)和[全量回归与实机验收](.scratch/editor-refactor/issues/36-editor-regression.md)涵盖图版、分层、批量制作及交付。
 - [规格与任务适用关系](.scratch/spec-ticket-applicability.md)说明[基础产品规格](.scratch/layerscene/spec.md)与各阶段增量的关系。
 - [工程画布使用手册](docs/editor.md#工程画布中的审核返修和交付)：查看图版分支、继续创作、编辑分层、确认屏幕适配和生成正式双包。产品约定见[叠境无限画布规格](.scratch/image-version-canvas/spec.md)。

@@ -63,6 +63,26 @@ try {
     if($log -notmatch '探测本机命令 2' -or $log -match '随附命令'){throw '未正确切换至可用本机入口'}
 } finally { $env:PATH=$oldPath }
 if(Test-Path -LiteralPath $other){throw '冲突时仍写入目标目录'}
+
+# 当前测试账号已经登记隔离目录，窗口使用默认安装位置时必须停在来源冲突。
+Add-Type -AssemblyName System.Windows.Forms
+[Windows.Forms.Application]::EnableVisualStyles()
+$form=[Activator]::CreateInstance([Installer].Assembly.GetType('Setup'),$true)
+try {
+    $form.Opacity=0
+    $form.ShowInTaskbar=$false
+    $form.Show()
+    $button=$form.Controls | Where-Object Text -EQ '安装到 Codex'
+    $button.PerformClick()
+    $limit=[DateTime]::UtcNow.AddSeconds(90)
+    while(!$button.Enabled -and [DateTime]::UtcNow -lt $limit){
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 50
+    }
+    $link=$form.Controls | Where-Object Text -EQ '查看安装日志'
+    if(!$link.Visible -or !$link.Enabled -or $button.Text -ne '重试' -or
+        !($form.Controls | Where-Object Text -Like '*已有其他来源*')){throw '来源冲突时缺少操作提示或可用日志入口'}
+} finally { $form.Dispose() }
 $source=Join-Path $local 'LayerScene\markets'
 $market=Get-ChildItem -LiteralPath $source -Directory | Select-Object -First 1
 $sentinel=Join-Path $market.FullName 'layerscene\canvas.json'

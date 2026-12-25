@@ -289,7 +289,7 @@ public sealed class Installer {
 sealed class Setup : Form {
     readonly Label headline=new Label(), details=new Label(), note=new Label();
     readonly Button action=new Button();
-    readonly LinkLabel logLink=new LinkLabel();
+    readonly Button logLink=new Button();
     string logPath;
     readonly ProgressBar bar=new ProgressBar();
     bool busy,done;
@@ -323,12 +323,18 @@ sealed class Setup : Form {
         bar.SetBounds(34,238,510,5);
         bar.Visible=false;
         Controls.Add(bar);
-        Block(note,32,274,324,52,14,Color.DimGray);
-        Block(logLink,32,323,245,26,14,Teal);
+        Block(note,32,264,324,47,14,Color.DimGray);
+        logLink.SetBounds(32,313,145,32);
+        logLink.Font=note.Font;
+        logLink.ForeColor=Teal;
+        logLink.BackColor=Color.White;
+        logLink.FlatStyle=FlatStyle.Flat;
+        logLink.FlatAppearance.BorderSize=0;
+        logLink.TextAlign=ContentAlignment.MiddleLeft;
         logLink.Text="查看安装日志";
-        logLink.LinkColor=Teal;
-        logLink.Visible=false;
-        logLink.LinkClicked+=(s,e)=>{
+        logLink.Enabled=false;
+        Controls.Add(logLink);
+        logLink.Click+=(s,e)=>{
             try { Process.Start(Path.Combine(Environment.SystemDirectory,"notepad.exe"),"\""+logPath+"\""); }
             catch(Exception) { MessageBox.Show(this,logPath,"安装日志位置"); }
         };
@@ -349,7 +355,7 @@ sealed class Setup : Form {
         if(done){Close();return;}
         if(busy)return;
         busy=true;
-        logLink.Visible=false;
+        logLink.Enabled=false;
         action.Enabled=false;
         action.Text="安装中…";
         headline.Text="正在安装叠境";
@@ -376,7 +382,7 @@ sealed class Setup : Form {
             action.Text="重试";
         } finally {
             logPath=installer==null?null:installer.LogPath;
-            logLink.Visible=logPath!=null;
+            logLink.Enabled=logPath!=null;
             bar.Visible=false;
             busy=false;
             action.Enabled=true;

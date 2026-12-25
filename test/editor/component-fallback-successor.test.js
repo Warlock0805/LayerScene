@@ -191,7 +191,7 @@ test('已审direct失败可独立批准后继且重复批准和并发提交保�
  assert.equal(starts[0].status,200,JSON.stringify(starts[0].value));assert.equal(starts[1].status,200,JSON.stringify(starts[1].value));
  const after=(await f.call(f.base)).value,tasks=after.componentGeneration.tasks;
  assert.equal(tasks.length,2);assert.deepEqual(tasks.find(task=>task.id===f.a.e.context.id),before.componentGeneration.tasks[0]);
- const successor=tasks.find(task=>task.predecessor?.taskId===f.a.e.context.id);assert.ok(successor);assert.equal(successor.maxCalls,3);assert.notEqual(successor.imageCoordinationId,f.a.e.context.imageCoordinationId);
+ const successor=tasks.find(task=>task.predecessor?.taskId===f.a.e.context.id);assert.ok(successor);assert.equal(successor.skill,successor.workflow.skillFile);assert.equal(successor.maxCalls,3);assert.notEqual(successor.imageCoordinationId,f.a.e.context.imageCoordinationId);
  const oldImage=before.componentImageCoordination.images[0];assert.deepEqual(after.componentImageCoordination.images.find(i=>i.id===oldImage.id),oldImage);
  assert.equal(f.envelopes.filter(e=>e.requestId===successor.requestId).length,1);
  assert.equal((await f.call(f.base+'/fallback-successor/proposal',{predecessorTaskId:f.a.e.context.id})).status,409);

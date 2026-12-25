@@ -9,6 +9,7 @@ import {pendingRecognition} from './canvas-recognition.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {link,lstat,mkdir,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
+import {workflowSource} from './workflow-source.js';
 import {productionWorkflow} from './component-production-workflow.js';
 import {latestQualified,regressed} from './component-auto-sync.js';
 import {basename,dirname,join,relative} from 'node:path';
@@ -169,7 +170,8 @@ export function createCanvasComponentProduction(service,observation,overrideDire
   return path;
  }
  async function prepare(input){
-  return prepareFromObservation(await observation.prepare(input),input.componentIds,{approvalId:input.componentApproval});
+  const result=await prepareFromObservation(await observation.prepare(input),input.componentIds,{approvalId:input.componentApproval});
+  return {...result,workflowSource:workflowSource(await resolveWorkflow(result.approval))};
  }
  async function prepareFromObservation(prepared,selectedIds,{legacy=false,approvalId,batch}={}){
   const {source,list,target,authorityListPath}=prepared;

@@ -11,7 +11,7 @@ const actionFields={read:['listEntryId'],claim:['listEntryId','approvalId','requ
 
 export const batchWorkbenchComponentAssetsTool={
  name:'layerscene_batch_component_assets',title:'接续组件制作与 PNG 审核',
- description:'复用通过 claim 回接原审核 PNG，额度为 0。制作须用户确认并授权委派，handoff 取得任务包，按返回命令 assign，每图一名全新上下文执行者连续处理全图授权成员，只传包路径、摘要、taskId 和必要操作。图片执行者用任务包命令 take，后续写入仅用该命令，按 black-white-pair-ui-assets 执行。日常传 compact:true，initialize 按实际观察初始化一次，保存链路就绪后才 advance，仅 generate 边界授权一次冻结请求。每次 alpha 使用全新执行者。保全完整返回到任务指定的 returns，原 attempt accept，真实审核后 commit 或 reject。进度自动回接，按需 progress、usage 查看摘要或消耗，read、sync 取完整详情。五次策略下，工具结束且连接、断流或服务异常时用 defer-infrastructure 登记，连续 5 次暂停。reconcile 只恢复原调用，resume 须确认旧执行者已结束。',
+ description:'复用通过 claim 回接原审核 PNG，额度为 0。制作须用户确认并授权委派，handoff 取得任务包，按返回命令 assign，每图一名全新上下文执行者连续处理全图授权成员，只传包路径、摘要、taskId 和必要操作。图片执行者用任务包命令 take，后续写入仅用该命令，核对 workflowSource 后仅按 take 返回的内置规则执行，禁止读取个人 Skill。日常传 compact:true，initialize 按实际观察初始化一次，保存链路就绪后才 advance，仅 generate 边界授权一次冻结请求。每次 alpha 使用全新执行者。保全完整返回到任务指定的 returns，原 attempt accept，真实审核后 commit 或 reject。进度自动回接，按需 progress、usage 查看摘要或消耗，read、sync 取完整详情。五次策略下，工具结束且连接、断流或服务异常时用 defer-infrastructure 登记，连续 5 次暂停。reconcile 只恢复原调用，resume 须确认旧执行者已结束。',
  inputSchema:{type:'object',required:['action','batchId'],additionalProperties:false,properties:{
   action:{type:'string',enum:Object.keys(actionFields)},batchId:uuid,listEntryId:uuid,approvalId:uuid,requestId:uuid,authorization:digest,
   compact:compactOption,taskId:digest,packageSha256:digest,

@@ -5,8 +5,18 @@ import {randomUUID} from 'node:crypto';
 import {startTestServer} from '../../test-support/test-server.js';
 import {componentProductionTool,useComponentProduction} from '../../plugins/layerscene/component-production.mjs';
 import {batchWorkbenchComponentAssetsTool,useBatchWorkbenchComponentAssets} from '../../plugins/layerscene/batch-workbench-component-assets.mjs';
-import {useBatchComponentProduction} from '../../plugins/layerscene/canvas-component-batches.mjs';
+import {readFile} from 'node:fs/promises';
+import {batchComponentProductionTool,useBatchComponentProduction} from '../../plugins/layerscene/canvas-component-batches.mjs';
 
+test('主聊天、图片级与历史复审只沿绑定位置读取，插件不按同名技能派发',async()=>{
+ const entry=await readFile(new URL('../../plugins/layerscene/skills/open-canvas/SKILL.md',import.meta.url),'utf8');
+ assert.ok(entry.includes('workflowSource')&&entry.includes('禁止')&&entry.includes('个人 Skill'));
+ for(const tool of [componentProductionTool,batchWorkbenchComponentAssetsTool,batchComponentProductionTool]){
+  assert.match(tool.description,/workflowSource/);
+  assert.doesNotMatch(tool.description,/black-white-pair-ui-assets/);
+ }
+ assert.doesNotMatch(entry,/先读 .black-white-pair-ui-assets/);
+});
 const identifiers={batchId:randomUUID(),listEntryId:randomUUID(),approvalId:randomUUID()};
 const binding={taskId:'1'.repeat(64),packageSha256:'2'.repeat(64)};
 const requestId='3'.repeat(64);

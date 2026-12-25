@@ -1,4 +1,5 @@
 import {productionMembers} from '../../public/editor/creative-scope.js';
+import {workflowSource} from './workflow-source.js';
 import {componentAnalysisRules} from './component-analysis-rules.js';
 import {componentSeries,reviewSeries,validateSeries} from './component-series.js';
 import {randomUUID} from 'node:crypto';
@@ -97,7 +98,8 @@ export function createCanvasComponentBatches(service,observations,production,imp
    result.workflow=record.analysisWorkflow;
    result.seriesValidated=false;
    try{
-    result.workflowRoot=(await componentAnalysisRules(service.workflowRuntime,result.workflow)).root;
+    result.workflowSource=workflowSource(await componentAnalysisRules(service.workflowRuntime,result.workflow));
+    result.workflowRoot=result.workflowSource.root;
     const missing=workItems.find(i=>!i.list||i.listFileStatus!=='verified'||i.source?.removed);
     if(missing)result.analysisIssue=missing.name+' 缺少已核对的独立清单。';
     else if(workItems.length){
@@ -118,12 +120,12 @@ export function createCanvasComponentBatches(service,observations,production,imp
   }
   if(record.workflow){
    result.productionWorkflow=record.workflow;
-   if(workItems.some(item=>item.productionTarget)){
-    try{result.productionRoot=(await production.binding(record)).root;}
-    catch(error){
-     result.productionIssue=error.message;
-     for(const item of workItems)item.productionTarget=null;
-    }
+   try{
+    result.productionSource=workflowSource(await production.binding(record));
+    result.productionRoot=result.productionSource.root;
+   }catch(error){
+    result.productionIssue=error.message;
+    for(const item of workItems)item.productionTarget=null;
    }
   }
   return result;

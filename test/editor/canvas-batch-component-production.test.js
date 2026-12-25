@@ -376,7 +376,11 @@ test('整图批次只认本次已接回的观察，同图另批核对后须重�
 
 test('插件系列按基准和数字顺序冻结同一版本，各图直接交回原目标',async t=>{
  const f=await fixture(t,{series:true});
- const {workItems,workflow,workflowRoot}=await f.plugin('prepare');
+ const {workItems,workflow,workflowRoot,workflowSource,productionSource}=await f.plugin('prepare');
+ assert.equal(workflowSource?.root,workflowRoot);
+ assert.equal(workflowSource.fingerprint,workflow.fingerprint);
+ assert.equal(productionSource?.stage,'production');
+ assert.equal(sha(await readFile(productionSource.skillFile)),productionSource.files['SKILL.md']);
  assert.deepEqual(workItems.map(i=>i.name),['activity.png','activity2.png','activity10.png','other.png']);
  assert.deepEqual(workItems.map(i=>i.seriesIndex),[0,1,2,0]);
  for(const {analysisTarget:target,pageId,source} of workItems){

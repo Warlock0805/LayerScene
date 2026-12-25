@@ -6,7 +6,7 @@ const actions={read:[],begin:['explorationId','operationId','promptPath','scope'
 
 export const batchWorkbenchStyleTool={
  name:'layerscene_batch_style',title:'接续已确认的样图探索',
- description:'读取工作台明确确认的样图和额度。按 change-ui-style 执行。文字探索使用 begin 登记真实提示词并取得单次提交许可，随后用 return 回接原结果。有参考的本次试做在原清单首个调用前用 sync 绑定，再沿同一原清单接续。已有结果也可用 sync 核对原清单。采用与授权由工作台中的用户确认。',
+ description:'读取工作台明确确认的样图和额度。只按绑定的内置换风格规则执行，禁止按名称查找个人 Skill。文字探索使用 begin 登记真实提示词并取得单次提交许可，随后用 return 回接原结果。有参考的本次试做在原清单首个调用前用 sync 绑定，再沿同一原清单接续。已有结果也可用 sync 核对原清单。采用与授权由工作台中的用户确认。',
  inputSchema:{type:'object',properties:{
   action:{type:'string',enum:Object.keys(actions)},batchId:idField,explorationId:idField,operationId:idField,
   promptPath:{...path,description:'文字探索的原 UTF-8 提示词文件'},scope:{type:'string',maxLength:4000},

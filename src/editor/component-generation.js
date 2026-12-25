@@ -513,7 +513,7 @@ export function createComponentGeneration(service,{adapter,runtime=adapter?.runt
   if(c.batchId&&!batch)reject('组件装配归属与原批次成员不符');
   assertBatchAuthorization(service,p,batch);
   const assemblyScope=batch?{batchId:batch.id,listDigest:batch.listDigest,authorization:copy(batch.confirmation?.authorization??null),productionReview:copy(batch.confirmation?.productionReview??null),source:copy(batch.source),page:{id:batch.pageId,width:batch.pageWidth,height:batch.pageHeight},texts:copy(batch.texts),textTargets:p.pages.find(page=>page.id===c.pageId).instances.filter(n=>n.type==='text').map(n=>({instance:copy(n),targetVersion:service.targetVersion(p.id,n)}))}:null;
-  const context={...t,workflow,...(assemblyScope?{assemblyScope}:{}),taskDirectory:rootOf(t),protocol:'docs/component-generation.md',skill:'black-white-pair-ui-assets',tool:'image_gen.imagegen',toolSchema:['prompt','referenced_image_paths','num_last_images_to_include','transparent_background']};
+  const context={...t,workflow,...(assemblyScope?{assemblyScope}:{}),taskDirectory:rootOf(t),protocol:'docs/component-generation.md',skill:workflow.skillFile,tool:'image_gen.imagegen',toolSchema:['prompt','referenced_image_paths','num_last_images_to_include','transparent_background']};
   assertRequestExecution(service,p.id,input.requestId);
   if(!local)assertApprovalExecution(service,p.id,a.id);
   tasks.push(copy(context));await service.save(p.id);

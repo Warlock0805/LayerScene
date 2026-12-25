@@ -95,7 +95,7 @@ async function collectApplication(){
 }
 
 async function collectWorkflows(){
- const {createWorkflowRuntime,historicalReleases}=await import('../src/editor/component-runtime.js');
+ const {createWorkflowRuntime,historicalReleases,previousCanvasEntry}=await import('../src/editor/component-runtime.js');
  const runtime=createWorkflowRuntime({configFile:join(stage,'unused.json')});
  const workflows=[];
  async function add({version,fingerprint,root:directory,files:resources},name){
@@ -125,6 +125,7 @@ async function collectWorkflows(){
   await add(await runtime.requireBundledWorkflow(name),name);
   await add(await runtime.requireBundledWorkflow(name,historicalReleases[name]),name);
  }
+ await add(await runtime.requireBundledWorkflow('open-canvas',previousCanvasEntry),'open-canvas');
  return workflows;
 }
 

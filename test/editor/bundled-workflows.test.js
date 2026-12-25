@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, cp, writeFile, readFile, readdir, rename } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, cp, symlink, writeFile, readFile, readdir, rename } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -25,10 +25,13 @@ test('随附版本提供画布组件、换风格、插件的规则和实际执�
  const canvas=await runtime.requireBundledWorkflow('open-canvas');
  for(const [item,fingerprint] of [[style,'55ceaa4d9e11fca38b6db0fd15879ae841051854c928701e93fc5145f20c7656'],
   [canvas,'e8feabb245e09b2e00a0f4f0d542047ef656fadf8a60cb3f69b1ea9414e77f17']]){
-  assert.equal(item.version,item.name+'-2026-12-21-p1');
+  assert.equal(item.version,item===canvas?'open-canvas-2026-12-24':item.name+'-2026-12-21-p1');
   const old=await runtime.requireBundledWorkflow(item.name,{version:item.name+'-2026-12-16',fingerprint});
   assert.notEqual(item.root,old.root);
  }
+ const previous=await runtime.requireBundledWorkflow('open-canvas',{version:'open-canvas-2026-12-21-p1',
+  fingerprint:'abccc0bcd59b03ff57a6e201f2bdd0a23dc9ca57761fb5df869ffb5b9668e7c5'});
+ assert.notEqual(previous.root,canvas.root);
  assert.ok(canvas.files['SKILL.md']);
  for(const item of [component,style,canvas]){
   assert.match(item.fingerprint,/^[0-9a-f]{64}$/);
@@ -47,6 +50,16 @@ async function installation(t){
  const load=async path=>(await import(pathToFileURL(join(path,'src/editor/component-runtime.js')))).createWorkflowRuntime;
  return {home,root,load,runtime:(await load(root))()};
 }
+
+test('任务绑定目录拒绝以相同内容的个人规则目录替换随附引用',async t=>{
+ const {home,runtime}=await installation(t);
+ const source=await runtime.requireBundledWorkflow('black-white-pair-ui-assets');
+ const refs=join(source.root,'references'),personal=join(home,'skills',source.name,'references');
+ await mkdir(join(home,'skills',source.name),{recursive:true});
+ await rename(refs,personal);
+ await symlink(personal,refs,process.platform==='win32'?'junction':'dir');
+ await assert.rejects(runtime.requireBundledWorkflow(source.name,source),/链接|独立目录/);
+});
 
 test('缺件、内容篡改和伪造清单仅阻止该版本，恢复文件后可继续核对原请求',async t=>{
  const {root,runtime}=await installation(t);

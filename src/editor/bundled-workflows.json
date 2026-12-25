@@ -19,7 +19,7 @@
   },
   "open-canvas": {
     "files": {
-      "SKILL.md": "714f8dd3f047db4b824cd411072532b8de57bf951e7832a7fedff572f2163d8b"
+      "SKILL.md": "6ca76c1027f631ee8cdb473b9760c4bc4bb4e490e861b139e4d5b9bf701a529e"
     }
   },
   "change-ui-style-2026-12-16": {
@@ -43,6 +43,11 @@
   "open-canvas-2026-12-16": {
     "files": {
       "SKILL.md": "3483dcb94631eb51abb575d6c8bdba151ea71a49d33da117d9a9116c422be72f"
+    }
+  },
+  "open-canvas-2026-12-21-p1": {
+    "files": {
+      "SKILL.md": "714f8dd3f047db4b824cd411072532b8de57bf951e7832a7fedff572f2163d8b"
     }
   }
 }

@@ -16,7 +16,7 @@ const properties={
 };
 export const batchRestyleTool={
  name:'layerscene_batch_restyle',
- description:'为 change-ui-style 整批换风格核对原取图范围并冻结每张图的回接目标，读取原批次的调用、候选和正式 PNG。只对 workItems 中的 stem 按原 skill 的 ready 顺序和已批准额度制作。界面交付按各项 designSize 的宽高比构图。打开返回的 url 可逐图核对。',
+ description:'仅按返回的 workflow 和 resources 执行，禁止读取个人 Skill。为整批换风格核对原取图范围并冻结每张图的回接目标，读取原批次的调用、候选和正式 PNG。只对 workItems 中的 stem 按原 skill 的 ready 顺序和已批准额度制作。界面交付按各项 designSize 的宽高比构图。打开返回的 url 可逐图核对。',
  inputSchema:{type:'object',properties,required:['action'],additionalProperties:false},
  annotations:{readOnlyHint:false,destructiveHint:false},
 };

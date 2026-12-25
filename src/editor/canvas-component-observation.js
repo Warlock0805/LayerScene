@@ -4,6 +4,7 @@ import {correctionsFor} from './creative-corrections.js';
 import {changePresentation,instanceState,controlIssue,reconcilePlacements} from './instance-presentation.js';
 import {effectiveProjectStyle} from './project-creative.js';
 import {visualAdoption} from './page-state.js';
+import {workflowSource} from './workflow-source.js';
 import {componentAnalysisBinding,componentAnalysisRules,validateAnalyzedList} from './component-analysis-rules.js';
 import {applyAnalysisTarget,validateCanvasAnalysis,mergeObservedTexts,latestRecognition,recognizedList,pendingRecognition,recognitionScope} from './canvas-recognition.js';
 import {createHash,randomUUID} from 'node:crypto';
@@ -577,7 +578,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   const canvas=recognitionScope(source,list,project);
   applyAnalysisTarget(service,canvas,input.analysisTarget);
   const target={...prepared.target,...(batch?{batchId:batch.batchId}:{}),...(canvas.target?{analysisTarget:canvas.target}:{}),workflowVersion:workflow.version,workflowFingerprint:workflow.fingerprint};
-  return {...prepared,workflow,workflowRoot:root,canvas,target:{...target,requestId:chatTargetId(target)}};
+  return {...prepared,workflow,workflowRoot:root,workflowSource:workflowSource({workflow,root}),canvas,target:{...target,requestId:chatTargetId(target)}};
  }
  return {
   confirm(input,reserveReuse,readProduction,batch){

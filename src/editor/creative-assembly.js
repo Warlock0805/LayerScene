@@ -68,7 +68,7 @@ export function assemblyPrompt(scope,hash,cmd,execution,approval){
   execution?.pending?'已移交，先执行 '+cmd+' claim --confirmed 并核对执行权。':execution?.owner?'沿用执行对话 '+execution.owner+'，其他对话只读。':'按当前对话身份独占执行。',
   approval?.continuationOnly?'授权编号 '+assembly.id+'，仅接续零调用步骤，核对原回执、复用、还原与适配，禁止新增生图。':
   budget?'编辑器已确认组件生图和自动返修，授权编号 '+assembly.id+'，独立上限 '+budget+' 次。仅在 generationApproval.usable 且编号、页面、清单和剩余预算匹配时调用，无需逐页询问。':'全部复用，生图 0 次。',
-  '按领取的 assemblySkill、componentSkill、componentPlan 和 corrections 逐页核对，图片级子代理隔离（fork_turns="none"）。执行 prepare 自动复用合格素材。仅对剩余组件使用冻结的 black-white-pair-ui-assets 任务包，独立 alpha、逐件视觉审核和限额内自动返修，按原请求同步。',
+  '按领取的 assemblySkill、componentSkill、componentPlan 和 corrections 逐页核对，图片级子代理隔离（fork_turns="none"）。执行 prepare 自动复用合格素材。仅对剩余组件使用冻结的内置组件任务包，独立 alpha、逐件视觉审核和限额内自动返修，按原请求同步。',
   '每页合格后继续 next，执行 restore 与 adapt 的 prepare，生成独立分层稿并检查三种画幅。保留整图、人工修改、替换、删除和布局，修正项留待核验。局部质量问题留待集中审核，继续其他页。暂停、授权冲突、未知回执或超限时停止派发。完成后汇总，保留人工采用权。'
  ].join('\n');
 }

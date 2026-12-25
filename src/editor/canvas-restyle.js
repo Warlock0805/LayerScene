@@ -499,7 +499,7 @@ export function createCanvasRestyles(service,previews){
   const {call,projectId,delivery}=request;
   const reason=call?.reason??(call?.status==='submitted'?'本页已登记一次试做，请核对原调用回执。':call?.result?'样图供核对方向，确认参考后再进入正式制作。':null);
   const response={...request,reason,calls:call?[call]:[],files:{prompt:request.prompt,candidate:call?.result??null,formal:null}};
-  try{response.resources=(await restyleWorkflow(service,request.workflow)).resources;}
+  try{const bound=await restyleWorkflow(service,request.workflow);response.resources=bound.resources;response.workflowSource=bound.workflowSource;}
   catch(error){response.workflowIssue=error.message;}
   if(delivery==='file'&&call?.result){
    response.previewId=(await previews.create({filePath:call.result.path},call.result.sha256)).previewId;
@@ -607,7 +607,7 @@ export function createCanvasRestyles(service,previews){
     files:{prompt:current?item.prompt:null,formal:output?item.output:null,components:output?.components??null,verification:output?.verification??null},
     calls:calls.map(call=>({id:call.id,status:call.status,path:call.result?.path??null,reason:call.review?.note??call.resolution_note??null}))};
    if(request.workflow&&!batch){
-    try{response.resources=(await restyleWorkflow(service,request.workflow)).resources;}
+    try{const bound=await restyleWorkflow(service,request.workflow);response.resources=bound.resources;response.workflowSource=bound.workflowSource;}
     catch(error){response.workflowIssue=error.message;}
     if(request.budget)response.budget=pageBudget(job,item,request.requirementVersion,request.budget);
    }else if(!request.workflow)response.workflowIssue='此原请求没有可核对的工作流版本，仅可查看和回接原有记录。';

@@ -10,7 +10,7 @@ const scopeFields={projectId:id,pageId:id,sourceVersionId:id,sourceSha256:sha256
  revisionId:id,listPath:{...path,description:'原 skill 确认和实际制作使用的冻结清单路径'},listSha256:sha256,listVersion:{type:'integer',minimum:1},componentIds};
 export const componentProductionTool={
  name:'layerscene_component_production',
- description:'prepare 核对画布范围。用户已确认制作并授权委派后，用 handoff 取得任务包，按返回命令 assign，每图一名全新上下文执行者连续制作该图全部授权成员，只传包路径、摘要、taskId 和必要操作。图片执行者用任务包命令 take，后续写入仅用该命令，按 black-white-pair-ui-assets 执行。每次 alpha 另用全新执行者。旧任务未交接时在初始化后、首个调用前用 start 绑定原目录。日常传 compact:true，进度自动回接，按需 progress 查摘要、usage 查统计、sync 手动核对原账本。恢复仅沿原任务。',
+ description:'prepare 核对画布范围。用户已确认制作并授权委派后，用 handoff 取得任务包，按返回命令 assign，每图一名全新上下文执行者连续制作该图全部授权成员，只传包路径、摘要、taskId 和必要操作。图片执行者用任务包命令 take，后续写入仅用该命令，先核对 workflowSource，再按 take 绑定的内置版本执行，禁止读取个人 Skill。每次 alpha 另用全新执行者。旧任务未交接时在初始化后、首个调用前用 start 绑定原目录。日常传 compact:true，进度自动回接，按需 progress 查摘要、usage 查统计、sync 手动核对原账本。恢复仅沿原任务。',
  inputSchema:{type:'object',additionalProperties:false,required:['action'],properties:{
   action:{type:'string',enum:['prepare','start','sync','handoff','progress','usage']},
   compact:compactOption,taskId:sha256,packageSha256:sha256,
@@ -53,7 +53,7 @@ export async function useComponentProduction(origin,{action,canvasUrl,compact,..
  if(action==='handoff')return result;
  if(action==='prepare'){
   // 已确认时 approval.members 与所选成员相同，保留完整授权，不重复发送观察内容。
-  if(compact&&result.approval?.members)return {target:result.target,approval:result.approval};
+  if(compact&&result.approval?.members)return {target:result.target,approval:result.approval,...(result.workflowSource?{workflowSource:result.workflowSource}:{})};
   return result;
  }
  const response=compact?compactRun(result):result;

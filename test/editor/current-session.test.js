@@ -1304,6 +1304,7 @@ for(const baseline of ['通过','失败','缺底图','恢复旧规划缺底图',
  const {envelope,receipt:planReceipt}=await claim(await wait(()=>wakes[0]));
  assert.equal(planReceipt.batchStylePlan,true);
  assert.equal(envelope.context.kind,'batch-style-plan');
+ assert.match(envelope.text,/禁止.*个人 Skill/);
  const {workflow,resources}=await f.call('/api/canvas/restyle/workflow',{});
  assert.deepEqual(envelope.context.workflow,workflow);
  assert.deepEqual(review.workflow,workflow);

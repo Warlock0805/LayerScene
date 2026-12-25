@@ -11,7 +11,7 @@ const fields={
 
 export const batchWorkbenchRestyleTool={
  name:'layerscene_batch_visuals',title:'接续已确认的余图换风格',
- description:'读取已锁定样图、授权余图及对应的原 change-ui-style 制作记录。首次调用前用 bind 绑定唯一 schema-5 清单，已有成果用 mode=reuse 核对原记录。read 先处理原在途或未知调用，再处理已有候选。begin 由原清单分配调用 ID，只有 maySubmit=true 才允许按返回的编辑对象、内容、风格和底图实际提交一次 image_gen。仅持有同一 coordinatorLease 的协调者可传入亲自核实仍在执行的 inFlightCallIds 以开始独立页。立即用 recover 回接同一次原始返回。新审查和晋级仍使用原 skill 的命令，issue 登记确切疑点。正式采用、样图原样复用及共享关系在右侧由用户确认。',
+ description:'读取已锁定样图、授权余图及对应的内置换风格制作记录，禁止按名称读取个人 Skill。首次调用前用 bind 绑定唯一 schema-5 清单，已有成果用 mode=reuse 核对原记录。read 先处理原在途或未知调用，再处理已有候选。begin 由原清单分配调用 ID，只有 maySubmit=true 才允许按返回的编辑对象、内容、风格和底图实际提交一次 image_gen。仅持有同一 coordinatorLease 的协调者可传入亲自核实仍在执行的 inFlightCallIds 以开始独立页。立即用 recover 回接同一次原始返回。新审查和晋级仍使用原 skill 的命令，issue 登记确切疑点。正式采用、样图原样复用及共享关系在右侧由用户确认。',
  inputSchema:{type:'object',additionalProperties:false,required:['action','batchId'],properties:{
   action:{type:'string',enum:Object.keys(fields)},batchId:uuid,referenceId:uuid,selectionId:uuid,itemId:uuid,operationId:uuid,runId:uuid,
   manifestPath:path,mode:{type:'string',enum:['current','reuse']},

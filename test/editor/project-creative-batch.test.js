@@ -265,6 +265,14 @@ test('识别直接复用原图和内置批次，恢复时返回同一工作流�
  const prepared=await work.run();
  assert.equal(prepared.analysisTarget.pageId,f.pageId);
  assert.ok(prepared.workflowRoot&&prepared.publish);
+ assert.match(work.pack.prompt,/禁止.*个人 Skill/);
+ const status=await work.run('status'),taken=await work.run('recover');
+ assert.deepEqual(status.workflowSources.observe,taken.workflowSource);
+ assert.equal(status.workflowSources.produce.fingerprint,work.pack.workflows.production.fingerprint);
+ assert.deepEqual(taken.workflowSource,prepared.workflowSource);
+ assert.equal(prepared.workflowSource.root,prepared.workflowRoot);
+ assert.equal(prepared.workflowSource.fingerprint,prepared.analysisTarget.workflowFingerprint);
+ assert.deepEqual(prepared.workflowSource.stage,prepared.workflow.stage);
  assert.equal(prepared.incremental.skill.version,'component-reuse-v4');
  assert.match(prepared.incremental.skill.text,/纯置灰.*instanceDetails.*presentation.grayscale/);
  assert.deepEqual((await work.run()).analysisTarget,prepared.analysisTarget);
@@ -1012,6 +1020,7 @@ test('跨工作流原地升级遇已准备的旧请求时保留原对话和冻�
  const old=await f.ok(f.path+'/task?batchId='+p.batchId);
  assert.equal(old.workflows.restyle.version,'change-ui-style-2026-12-16');
  assert.equal(old.items[0].requestId,prepared.requestId);
+ assert.equal(prepared.workflowSource.version,old.workflows.restyle.version);
  assert.equal(old.execution.owner,'fixture-thread');assert.equal(old.remaining,4);assert(old.paused);
 });
 test('跨工作流原地升级只返修人工退回的弹窗，沿用对话、预算和历史上限',async t=>{

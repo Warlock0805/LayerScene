@@ -1,3 +1,4 @@
+import {workflowSource} from './workflow-source.js';
 import {execFile} from 'node:child_process';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
@@ -8,7 +9,8 @@ export async function restyleWorkflow(service,expected){
  const {name,version,fingerprint,files,root}=await service.workflowRuntime.requireBundledWorkflow('change-ui-style',expected)
   .catch(error=>{throw service.editError(error.message,error.status??503);});
  const resources=Object.fromEntries(Object.keys(files).map(key=>[key,join(root,key)]));
- return {workflow:{name,version,fingerprint,files},resources};
+ const workflow={name,version,fingerprint,files};
+ return {workflow,resources,workflowSource:workflowSource({workflow,root})};
 }
 
 export async function boundRestyleWorkflow(service,expected){

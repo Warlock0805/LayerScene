@@ -675,6 +675,7 @@ test('跨站画布不可嵌入时，原生面板仍可零额度确认、只派�
 
 test('MCP 入口读取限定工程与同一文字目标，并准确报告宿主身份尚未核验',async t=>{
  const f=await fixture(t);const init=await f.rpc('initialize',{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'controlled-test',version:'1'}});assert.equal(init.result.serverInfo.name,'layerscene');
+ assert.match(init.result.instructions,/主对话.*子代理.*禁止.*个人 Skill/);
  const result=await f.tool('layerscene_read_target');assert.equal(result.structuredContent.projectId,f.p.id);assert.equal(result.structuredContent.target.content,'原始文字');assert.equal(result.structuredContent.hostIdentity,'unverified');assert.equal(result.structuredContent.role,'component-production');assert.equal(f.envelopes.length,0);
  assert.deepEqual(result.structuredContent.page,{id:f.p.pages[0].id,width:128,height:128});
  const tools=await f.rpc('tools/list');assert.deepEqual(tools.result.tools[0]._meta['openai/ui'].entrypoints,[{type:'thread'},{type:'global'}]);

@@ -1,6 +1,6 @@
 import {installationRoot,pluginRoot,bundledPython} from './installation.js';
-import { readFile, readdir, access, mkdir, writeFile, rename, rm } from 'node:fs/promises';
-import { join, dirname, isAbsolute } from 'node:path';
+import { lstat, readFile, readdir, access, mkdir, writeFile, rename, rm } from 'node:fs/promises';
+import { join, dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -30,6 +30,9 @@ export const historicalReleases={
     "fingerprint": "e8feabb245e09b2e00a0f4f0d542047ef656fadf8a60cb3f69b1ea9414e77f17"
   }
 };
+export const previousCanvasEntry={version:'open-canvas-2026-12-21-p1',
+ folder:'resources/canvas-workflow/open-canvas-2026-12-21-p1',
+ fingerprint:'abccc0bcd59b03ff57a6e201f2bdd0a23dc9ca57761fb5df869ffb5b9668e7c5'};
 const bundledReleases={
   "change-ui-style": {
     "version": "change-ui-style-2026-12-21-p1",
@@ -38,10 +41,10 @@ const bundledReleases={
     "fingerprint": "b3985644d909774962244ebfc4b68f2f0bc6b902f642251173ae344f353b3680"
   },
   "open-canvas": {
-    "version": "open-canvas-2026-12-21-p1",
+    "version": "open-canvas-2026-12-24",
     "source": "叠境插件随附入口",
     "folder": "plugins/layerscene/skills/open-canvas",
-    "fingerprint": "abccc0bcd59b03ff57a6e201f2bdd0a23dc9ca57761fb5df869ffb5b9668e7c5"
+    "fingerprint": "dff008c6c7332c4054974433ac9de2d92b7f783a3cc08750adbc0d0c4d515eaa"
   }
 };
 const managed=fileURLToPath(new URL('../../.runtime/component-runtime/',import.meta.url));
@@ -54,6 +57,15 @@ const intermediateVersion='black-white-pair-ui-assets-2026-11-08-alpha-intermedi
 const singleVersion='black-white-pair-ui-assets-2026-11-09-alpha-single',singleFingerprint='e4921a0a848acb3b579f600da8587a3e0355f93d959dc470ab1dd5a43c6f674f';
 
 const solidSingleVersion='black-white-pair-ui-assets-2026-11-09-solid-alpha-single',solidSingleFingerprint='e395cd9e59a14ec851f24c9c36b23683cf68e8e6671d3b859c5f074af120770d';
+
+async function ruleDirectory(root){
+ if(!(await lstat(resolve(root))).isDirectory())throw new Error('工作流须使用独立目录，不能链接到其他规则目录');
+}
+async function readRule(root,path){
+ const file=join(root,path),stat=await lstat(file);
+ if(!stat.isFile()||stat.nlink!==1)throw new Error(path+' 需要独立的规则文件，不能使用链接');
+ return readFile(file);
+}
 
 function run(executable,args,{timeoutMs=30000}={}) {
  return new Promise((resolve,reject)=>{
@@ -142,18 +154,20 @@ export function createWorkflowRuntime(options={}) {
   if(!release)throw new Error(`原组件任务所需工作流 ${expected?.version??currentVersion} / ${expected?.fingerprint??'未知指纹'} 未随工具提供，请保全原成果并恢复对应版本的 LayerScene`);
   const skillRoot=release.root;
   const manifest=await componentManifest(release);
+  for(const sub of ['scripts','references'])await ruleDirectory(join(skillRoot,sub));
   const listed=Object.keys(manifest.files).sort();
   const paths=['SKILL.md',...(await readdir(join(skillRoot,'scripts'))).filter(p=>p.endsWith('.py')).map(p=>'scripts/'+p),...(await readdir(join(skillRoot,'references'))).filter(p=>p.endsWith('.md')).map(p=>'references/'+p)].sort();
   if(JSON.stringify(paths)!==JSON.stringify(listed)){
    const missing=listed.find(path=>!paths.includes(path));
    throw new Error('随附组件工作流资源不完整，'+(missing?missing+' 缺失':paths.find(path=>!listed.includes(path))+' 未登记')+'，请恢复对应 LayerScene 版本');
   }
-  for(const path of paths)if(digest(await readFile(join(skillRoot,path)))!==manifest.files[path])throw new Error(`随附组件工作流指纹不符：${path}，请恢复对应 LayerScene 版本`);
+  for(const path of paths)if(digest(await readRule(skillRoot,path))!==manifest.files[path])throw new Error(`随附组件工作流指纹不符：${path}，请恢复对应 LayerScene 版本`);
   return {version:manifest.version,fingerprint:release.fingerprint,root:skillRoot,skillFile:join(skillRoot,'SKILL.md'),files:manifest.files};
  }
  async function componentManifest(release){
   const skillRoot=release.root;
-  let manifest;try{manifest=JSON.parse(await readFile(join(skillRoot,'manifest.json'),'utf8'));}
+  await ruleDirectory(skillRoot);
+  let manifest;try{manifest=JSON.parse(await readRule(skillRoot,'manifest.json'));}
   catch(error){throw new Error(`工作流 ${release.version} 的 manifest.json ${error.code==='ENOENT'?'缺失':'不可读取'}，请恢复该版本的随附组件资源；已有 PNG 和原审核记录可继续查看`);}
   if(manifest.schema!=='layerscene-component-workflow-v1'||manifest.version!==release.version||manifest.dependencies?.pillow!=='10.3.0')throw new Error(`工作流 ${release.version} 的随附清单不兼容，请恢复对应 LayerScene 版本；已有 PNG 和原审核记录可继续查看`);
   const listed=Object.keys(manifest.files).sort();
@@ -164,7 +178,7 @@ export function createWorkflowRuntime(options={}) {
   if(name==='black-white-pair-ui-assets')return (await componentManifest(catalog.find(r=>r.version===canvasWorkflowVersion))).files;
   const {version,fingerprint}=release;
   const manifest=JSON.parse(await readFile(new URL('./bundled-workflows.json',import.meta.url),'utf8'));
-  const files=manifest[release===historicalReleases[name]?version:name]?.files;
+  const files=manifest[release===bundledReleases[name]?name:version]?.files;
   if(!files||digest(JSON.stringify(files))!==fingerprint)throw new Error(version+' 清单指纹不符');
   return files;
  }
@@ -177,20 +191,24 @@ export function createWorkflowRuntime(options={}) {
     const result=await workflow(expected??{version:canvasWorkflowVersion,fingerprint:current?.fingerprint});
     return {name,...result};
    }
-   const release=Object.hasOwn(bundledReleases,name)&&(expected?.version===historicalReleases[name].version?historicalReleases[name]:bundledReleases[name]);
+   const release=Object.hasOwn(bundledReleases,name)&&
+    (expected?.version===historicalReleases[name].version?historicalReleases[name]:
+     name==='open-canvas'&&expected?.version===previousCanvasEntry.version?previousCanvasEntry:bundledReleases[name]);
    if(!release||expected&&(release.version!==expected.version||release.fingerprint!==expected.fingerprint))throw new Error('无法核对原工作流版本和指纹 '+(expected?.version??name));
    const {version,fingerprint}=release;
    const files=await trustedWorkflowFiles(name,release);
    const root=fileURLToPath(release.folder.startsWith('plugins/layerscene/')?
     new URL('skills/open-canvas/',pluginRoot):new URL(release.folder+'/',installationRoot));
+   await ruleDirectory(root);
    if(name==='change-ui-style'){
+    for(const sub of ['scripts','references'])await ruleDirectory(join(root,sub));
     for(const path of await readdir(join(root,'scripts'))){
      if(path!=='__pycache__'&&!Object.hasOwn(files,'scripts/'+path))throw new Error('scripts/'+path+' 未登记');
     }
    }
    for(const [path,hash] of Object.entries(files)){
     let content;
-    try{content=await readFile(join(root,path));}
+    try{content=await readRule(root,path);}
     catch(error){throw new Error(path+(error.code==='ENOENT'?' 缺失':' 不可读取'));}
     // 插件入口按 Git 文本格式核对，换风格和组件资源保留随附原始字节。
     const input=name==='open-canvas'?content.toString('utf8').replaceAll('\r\n','\n'):content;

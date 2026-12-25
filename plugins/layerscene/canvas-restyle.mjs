@@ -4,7 +4,7 @@ import {ensureCanvasEditor} from './editor-launch.mjs';
 
 export const singleRestyleTool={
  name:'layerscene_single_restyle',
- description:'用 workflow 定位随附 change-ui-style，start 冻结单页文字试做或参考图清单。确认前可 cancel。确认后 begin 仅在 dispatch.maySubmit=true 时允许一次生图。文字试做用 return 回接，参考图按原清单回接。界面交付按 start 返回的 designSize 宽高比构图，原图保留原像素。文件交付默认不写入工程。',
+ description:'新任务用 workflow 定位随附规则，已有请求按 sync 返回的原 resources 接续，禁止读取个人 Skill。start 冻结单页文字试做或参考图清单。确认前可 cancel。确认后 begin 仅在 dispatch.maySubmit=true 时允许一次生图。文字试做用 return 回接，参考图按原清单回接。界面交付按 start 返回的 designSize 宽高比构图，原图保留原像素。文件交付默认不写入工程。',
  inputSchema:{type:'object',properties:{
   action:{type:'string',enum:['workflow','start','begin','return','cancel','sync'],description:'workflow 先读取随附规则、参考资料及脚本路径。start 在原 skill 首次 begin 前登记。sync 读取原请求和制作状态。'},
   delivery:{type:'string',enum:['file','page'],description:'仅用户明确要求给指定界面提供候选时传 page，其余默认 file。仅 start 使用。'},

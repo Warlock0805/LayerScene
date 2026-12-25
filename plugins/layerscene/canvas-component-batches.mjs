@@ -10,7 +10,7 @@ const selection=object({pageId:id,sourceVersionId:id,analysisTarget:componentObs
 const target=componentProductionTool.inputSchema.properties.target;
 export const batchComponentProductionTool={
  name:'layerscene_batch_component_production',
- description:'通过 black-white-pair-ui-assets 整批分析和制作。prepare 按系列顺序冻结图片版本、目标层和识别规则。使用单页观察 publish 原样传回各图 analysisTarget 作为 target，同名系列填写 seriesObservations。state 核对 seriesValidated 与逐图件数。用户一次整批确认并授权委派后，按每图一名全新上下文执行者处理授权范围，任务包引用同一完整整批确认回执。每次 alpha 使用全新执行者。按 state 的 productionWorkflow 和 productionRoot 初始化，再用 start 关联各图目录和原确认。state 查看批次，sync 按原请求核对进度。日常传 compact:true，items 中 id 等于 workItemId 的项目为独立任务。',
+ description:'分析仅用 workflowSource，制作、审核、返修和续作仅用原批次的 productionSource，禁止读取个人 Skill。prepare 按系列顺序冻结图片版本、目标层和识别规则。使用单页观察 publish 原样传回各图 analysisTarget 作为 target，同名系列填写 seriesObservations。state 核对 seriesValidated 与逐图件数。用户一次整批确认并授权委派后，按每图一名全新上下文执行者处理授权范围，任务包引用同一完整整批确认回执。每次 alpha 使用全新执行者。按 state 的 productionWorkflow 和 productionRoot 初始化，再用 start 关联各图目录和原确认。state 查看批次，sync 按原请求核对进度。日常传 compact:true，items 中 id 等于 workItemId 的项目为独立任务。',
  inputSchema:object({
   action:{type:'string',enum:['prepare','state','start','sync']},
   compact:compactOption,

@@ -102,8 +102,22 @@ test('确认时固定随附规则，切换后原排队任务仍交给同一版�
   const handoff=await second.api('component-production/handoff',input);
   const {taskId,packageSha256}=handoff;
   const execute=action=>second.api('component-production/execute',{actor:randomUUID(),taskId,packageSha256,action});
-  await execute('assign');
+  const prepared=await second.api('component-production/prepare',input);
+  const assigned=await execute('assign');
+  const packet=JSON.parse(await readFile(handoff.packagePath));
+  assert.equal(packet.workflowAudit?.fingerprint,previous.fingerprint);
+  assert.equal(packet.workflowAudit.skillSha256,workflow.files['SKILL.md']);
+  assert.match(assigned.instruction,/禁止.*个人/);
   const taken=await execute('take');
+  const progress=await second.api('component-production/progress?taskId='+taskId);
+  for(const result of [prepared,handoff,assigned,taken,progress]){
+   const source=result.workflowSource;
+   assert.equal(source?.skillFile,previous.skillFile);
+   assert.equal(source.fingerprint,previous.fingerprint);
+   assert.equal(source.files['SKILL.md'],workflow.files['SKILL.md']);
+   assert.equal(source.root,previous.root);
+   assert.match(source.instruction,/禁止.*个人/);
+  }
   assert.equal(taken.workflow.skillFile,previous.skillFile);
   assert.equal(taken.workflow.fingerprint,previous.fingerprint);
   const next=await second.confirm('新任务',1,74);

@@ -313,7 +313,10 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
       ]:envelope.executionContract?planningExecutionInstructions(coordinatorRole,undefined,fixedVisual):[];
       const artifactInstructions=artifactInstructionsFor(envelope);
       const callbackConnectionInstructions=!management&&!diagnostic&&envelope.callback?callbackInstructions:[];
-      const workflowVerificationInstructions=envelope.context?.workflow?[
+      const workflowVerificationInstructions=batchStyle?[
+        '只核对 context.workflow 与 context.skillFiles 中的批次绑定、路径和逐文件摘要，禁止读取个人 Skill。',
+      ]:envelope.context?.workflow?[
+        '主对话、图片执行者及审核返修均只使用 context.workflow 绑定的内置规则。禁止按名称查找个人 Skill。接续必须重新核对当前任务路径和摘要。',
         '工作流指纹按既有 component-runtime.js 的 workflow 定义核对：在 context.workflow.skillFile 同目录读取 manifest.json，核对 version；paths 为 SKILL.md、scripts/ 下全部 .py 与 references/ 下全部 .md 的相对路径组成并 sort()，须与 Object.keys(manifest.files).sort() 一致；逐文件原字节 SHA-256 须等于 manifest.files[p]。然后对 JSON.stringify(Object.fromEntries(paths.map(p=>[p,manifest.files[p]]))) 的 UTF-8 字节求 SHA-256，结果须等于 context.workflow.fingerprint。保持冻结版本与原任务身份，任一不符时报告具体文件或摘要限制。',
       ]:[];
       let message=[...artifactInstructions,...workflowVerificationInstructions,...callbackConnectionInstructions,...executionInstructions,...instructions,...(stylePage||component||envelope.context?.instanceId?[editableTextStyleInstructions]:[]),'LAYERSCENE_REQUEST_JSON',JSON.stringify(envelope)].join('\n');
@@ -338,7 +341,7 @@ export function createQueueTransport({ executable = 'codex', prefixArgs = [], co
             '这是 LayerScene 用户提交到本聊天的整体视觉稿请求。直接运行下方固定唤醒代码，由脚本核验通知和原信封的摘要及归属。':
             '这是 LayerScene 用户提交的本条同一既有聊天请求。先完整读取下列绝对 path 的 UTF-8 本地文件，核对原字节 SHA-256，再执行其中完整指令与 LAYERSCENE_REQUEST_JSON；核对 requestId、targetThreadId 与本消息一致。',
             ...(visualPreflightSummary?[visualPreflightSummary]:[]),
-            ...(batchStyleWake?['这是整批 change-ui-style 的只读逐页规划，生图上限为 0。原请求的直接领取回执返回 batchStylePlan=true 时，核对 handoff 的文件摘要，读取已冻结信封，按其中 text 与 context 在当前主聊天完成规划并回写。']:[]),
+            ...(batchStyleWake?['这是整批换风格的只读逐页规划，仅使用原信封 context.skillFiles 绑定的内置规则，禁止读取个人 Skill，生图上限为 0。原请求的直接领取回执返回 batchStylePlan=true 时，核对 handoff 的文件摘要，读取已冻结信封，按其中 text 与 context 在当前主聊天完成规划并回写。']:[]),
             ...(wake?['通知指针中的 requestId、targetThreadId 应分别与唤醒信封顶层的 requestId、targetThreadId 一致。currentSessionClaim.requestId 是被唤醒的原请求编号，用于状态查询、领取和核对交接，通常与顶层通知编号不同。']:[]),
             ...(wakeClaimCode?['使用下方 LAYERSCENE_WAKE_CLAIM_CODE 的公开 functions.exec 代码原样执行一次。固定脚本经平台审批，用原通知完成限定的状态查询及至多一次领取。整体视觉稿由脚本核对交接文件并确认接收，成功时返回 handoffConfirmation。审批拒绝或未取得回执时报告原状态并停止。']:[]),
             ...(wakeClaimCode&&visualHandoff?[

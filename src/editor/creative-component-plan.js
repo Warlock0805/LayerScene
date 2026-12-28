@@ -4,8 +4,8 @@ import {digest} from './reference-planning.js';
 import {isDeepStrictEqual} from 'node:util';
 
 export async function componentGuide(){
- const text=await readFile(new URL('resources/creative-workflow/component-reuse-v4/SKILL.md',installationRoot),'utf8');
- return {version:'component-reuse-v4',sha256:digest(text),text};
+ const text=await readFile(new URL('resources/creative-workflow/component-reuse-v5/SKILL.md',installationRoot),'utf8');
+ return {version:'component-reuse-v5',sha256:digest(text),text};
 }
 
 function sourceOf({pageId,name,source,list,style}){
@@ -121,7 +121,7 @@ export function incrementalReceipt(plan,input,bad){
    bad('请独立观察进度、存疑或变化组件。');
   const {componentId,referenceBBox,z,repeatBoxes,instanceDetails,evidence:proof}=d;
   expanded.push({componentId,referenceBBox,z,repeatBoxes,instanceDetails,evidence:proof,
-   ...(o.palette&&['component-reuse-v3','component-reuse-v4'].includes(output.skill.version)?{palette:o.palette}:{}),includes:o.includes,excludes:o.excludes,
+   ...(o.palette&&['component-reuse-v3','component-reuse-v4','component-reuse-v5'].includes(output.skill.version)?{palette:o.palette}:{}),includes:o.includes,excludes:o.excludes,
    status:'observed',observationMethod:'actual-image-review'});
   links.push({pageId:d.pageId,sourceId:d.sourceId,componentId,revisionId:source.revisionId,sha256:source.sha256,
    observationVersion:source.observationVersion,sourceVersionId:source.sourceVersionId,sourceSha256:source.sourceSha256});

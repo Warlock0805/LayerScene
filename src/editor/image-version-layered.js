@@ -991,6 +991,18 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
   if(!result.preview.same&&validId(input.operationId))
    result.preview.sync=(await planRevision(service,project,{...input,...ref},result,parent)).preview;
   return result.preview;
+ },async qualitySnapshot(ref){
+  requireRef(ref);
+  const record=await readSnapshot(ref);
+  if(!record)throw error('分层稿尚未保存到工程，请先核对图版。');
+  return record.snapshot;
+ },async saveQualitySnapshot(ref,snapshot,generated){
+  requireRef(ref);
+  for(const [hash,bytes] of generated){
+   if(digest(bytes)!==hash)throw error('修正素材校验失败。');
+   await store(assetsRoot(service,ref.projectId),hash+'.png',bytes);
+  }
+  await publishSnapshot(ref,snapshot);
  },decorateCanvas,savedVersions,adopt,asset,image,uploadImage,save,restorationEdits,latestEdit,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
   const {project,page,node}=await versionContext(ref);
   const saved=await readSnapshot(ref);

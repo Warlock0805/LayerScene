@@ -1009,7 +1009,7 @@
    </div>
    <div id="creative-task" hidden>
     <h3 id="creative-current"></h3><p id="creative-stats"></p><p id="creative-component-summary" hidden></p>
-    <div class="creative-actions"><button id="creative-central" class="primary" hidden>集中审核</button><button id="creative-assemble" class="primary" hidden>一键制作并还原</button><button id="creative-layer-central" class="primary" hidden>分层稿集中审核</button><button id="creative-observe-reviewed" hidden>一键批量识别组件</button><button id="creative-reassess" hidden>按最新标准重新审核 · 0 次生图</button><button id="creative-collect" hidden>统一返修</button></div>
+    <div class="creative-actions"><button id="creative-central" class="primary" hidden>集中审核</button><button id="creative-assemble" class="primary" hidden>一键制作并还原</button><button id="creative-quality" hidden>按最新标准检查并修正 · 0 次生图</button><button id="creative-layer-central" class="primary" hidden>分层稿集中审核</button><button id="creative-observe-reviewed" hidden>一键批量识别组件</button><button id="creative-reassess" hidden>按最新标准重新审核 · 0 次生图</button><button id="creative-collect" hidden>统一返修</button></div>
     <p id="creative-review-status" role="status" aria-live="polite"></p>
     <p id="creative-review-summary" hidden></p>
     <button id="creative-show-corrections" hidden></button>
@@ -1068,11 +1068,46 @@
   <p role="status" id="creative-assembly-status"></p>
  </section>
 </dialog>
+<dialog id="creative-quality-dialog" class="creative-dialog" aria-labelledby="creative-quality-title">
+ <div class="creative-header"><h2 id="creative-quality-title">分层稿复审</h2>
+  <span id="creative-quality-summary"></span><button id="creative-quality-close">关闭</button>
+ </div>
+ <div class="quality-main">
+  <aside>
+   <input type="search" id="creative-quality-search" placeholder="搜索界面、图层或问题" aria-label="搜索复审">
+   <select id="creative-quality-filter" aria-label="筛选结果"><option value="all">全部界面</option><option value="fix">可自动修正</option><option value="check">需核对</option><option value="saved">已生成修正版</option><option value="protected">已保护或跳过</option></select>
+   <div id="creative-quality-list"></div>
+  </aside>
+  <section>
+   <h3 id="creative-quality-name"></h3>
+   <div class="creative-actions">
+    <select id="creative-quality-mode" aria-label="分层稿对照"><option value="pair">并排</option><option value="difference">差异高亮</option><option value="overlay">叠加</option></select>
+    <label><input type="checkbox" id="creative-quality-before">对照修正前</label>
+    <label>同步缩放<input id="creative-quality-zoom" type="range" min="100" max="500" step="25" value="100"></label>
+    <button id="creative-quality-reset">查看全图</button>
+   </div>
+   <div id="creative-quality-scroll"><div id="creative-quality-images">
+    <div><div><img id="creative-quality-left" alt="采用整图或修正前分层稿"></div></div><div><div><img id="creative-quality-right" alt="当前分层稿"><span id="creative-quality-marker" hidden></span></div></div>
+   </div></div>
+   <p id="creative-quality-preview" role="status"></p>
+   <div id="creative-quality-findings"></div>
+   <div id="creative-quality-actions" class="creative-actions">
+    <input id="creative-quality-note" maxlength="1000" placeholder="审核意见（选填）" aria-label="复审意见">
+    <button id="creative-quality-pass">复核通过</button><button id="creative-quality-repair">待局部返修</button><button id="creative-quality-hold">暂不处理</button>
+   </div>
+  </section>
+ </div>
+ <div class="creative-actions quality-footer">
+  <button id="creative-quality-select">全选可修正页</button><button id="creative-quality-clear">清空</button>
+  <button id="creative-quality-apply" class="primary" disabled>保存修正候选</button>
+  <span id="creative-quality-status" role="status"></span>
+ </div>
+</dialog>
 <dialog id="creative-layer-review" class="creative-dialog" aria-labelledby="creative-layer-title">
  <div class="creative-header"><h2 id="creative-layer-title">分层稿集中审核</h2>
   <select aria-label="对照方式" id="creative-layer-mode"><option value="pair">并排</option><option value="overlay">叠加</option><option value="difference">差异高亮</option></select>
   <label id="creative-layer-fade" hidden>分层稿占比<input type="range" id="creative-layer-opacity" min="0" max="100" value="50"></label>
-  <button id="creative-layer-prev">上一页</button><button id="creative-layer-next">下一页</button><button id="creative-layer-close">关闭</button>
+  <button id="creative-layer-quality">按最新标准检查并修正 · 0 次生图</button><button id="creative-layer-prev">上一页</button><button id="creative-layer-next">下一页</button><button id="creative-layer-close">关闭</button>
  </div>
  <section>
   <div id="creative-layer-images" data-mode="pair">

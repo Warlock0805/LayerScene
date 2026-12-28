@@ -1,8 +1,10 @@
+import {initLayerQuality} from './creative-layer-quality.js';
 import {renderLayeredImageVersion} from './image-version-layered.js';
 
 export function initCreativeAssembly({batch,node,request,connect,checkSaved,api,path,acceptProject,panel,reviewStatus,current,show,freshTask,copy,select}){
  const plan=batch('assembly-plan'),launch=batch('assemble'),grant=batch('assembly-grant'),confirm=batch('assembly-confirm'),
   status=batch('assembly-status'),review=batch('layer-review'),central=batch('layer-central');
+ const quality=initLayerQuality({batch,node,request,checkSaved,api,path,acceptProject,current});
  let proposal,freezing=false;
  const total=(details,key)=>details.reduce((n,row)=>n+row[key],0);
  function updateGrant(){
@@ -100,6 +102,8 @@ export function initCreativeAssembly({batch,node,request,connect,checkSaved,api,
    feedback.textContent=(states[p.layerReview?.decision]||'待审核 · '+p.name)+(adopted?' · 已采用分层稿':adoptedLayered?' · 已采用其他分层稿，请到图版切换':'');
   }catch(e){if(sequence===key)feedback.textContent='预览失败，请刷新重试。'+e.message;}
  }
+ const recheck=batch('layer-quality');
+ recheck.onclick=()=>{if(!saving)quality.open(active?.pageId);};
  central.onclick=()=>{const list=pages();inspect(list.find(p=>!p.layerReview)??list.find(p=>p.layerReview.decision==='repair')??list[0]);};
  batch('layer-close').onclick=()=>{if(!saving)review.close();};
  review.oncancel=e=>{if(saving)e.preventDefault();};
@@ -125,6 +129,7 @@ export function initCreativeAssembly({batch,node,request,connect,checkSaved,api,
  };
  return {
   show(task){
+   quality.show(task);
    launch.hidden=task.stage!=='observe'||task.cancelled===true;
    launch.disabled=!!task.paused||task.items.some(r=>['waiting','running'].includes(r.state));
    launch.textContent=launch.disabled?'一键制作并还原 · 等待识别完成':'一键制作并还原';
@@ -137,6 +142,7 @@ export function initCreativeAssembly({batch,node,request,connect,checkSaved,api,
    const button=node('button','审核分层稿');
    button.onclick=()=>inspect(p);
    info.append(button,node('span','　'+(states[p.layerReview?.decision]||'待审核')+' · 三画幅待核对 '+p.viewports.reduce((n,v)=>n+v.issues.length,0)+' 项'));
+   if(p.layerQuality)info.append(node('p','组合检查 · 自动修正 '+p.layerQuality.changes.length+' 项 · 待核对 '+p.layerQuality.issues.length+' 项'));
    if(p.layerReview?.note)info.append(node('p',p.layerReview.note));
   }
  };

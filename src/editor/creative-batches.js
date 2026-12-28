@@ -1,5 +1,6 @@
 import {installationRoot} from './installation.js';
 import {savePopupReview,inspectMask,assessPopup,popupFields} from './creative-popup.js';
+import {assemblyGuide,createLayerQuality} from './creative-layer-quality.js';
 import {assemblyPreview,assemblyPrompt} from './creative-assembly.js';
 import {activeComponentPlan} from './canvas-component-observation.js';
 import {correctionsFor,applyFrozenPopup} from './creative-corrections.js';
@@ -380,8 +381,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    if(['observe','produce','restore','full','assemble'].includes(stage)){
     workflows.incremental=await componentGuide();
     if(assembly){
-     const text=await readFile(new URL('resources/creative-workflow/component-assembly-v1/SKILL.md',installationRoot),'utf8');
-     workflows.assembly={version:'component-assembly-v1',sha256:digest(text),text};
+     workflows.assembly=await assemblyGuide();
     }
     workflows.components=(await componentAnalysisBinding(service.workflowRuntime)).workflow;
     workflows.production=(await production.binding()).workflow;
@@ -649,7 +649,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    pages:s.items.map(({name,pageId,source,componentBase})=>{
     const {phase,state,reason,ticket,used}=record.progress[pageId];
     const {review,displayState}=annotate(record,{pageId});
-    return {name,pageId,phase,state,componentBase,componentStats:record.progress[pageId].componentStats,layerReview:record.progress[pageId].layerReview,layeredVersionId:record.progress[pageId].layered,followUp:followUp(record,pageId),used:used+priorUsed(record,pageId),limit:pageLimit(record,pageId),repairRound:repairRound(record,pageId),popup:continuous(record)?popupPage(record,pageId):undefined,review,queuedRepair:queuedRepair(record,pageId),repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!budgetOnly&&!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
+    return {name,pageId,phase,state,componentBase,componentStats:record.progress[pageId].componentStats,layerReview:record.progress[pageId].layerReview,layerQuality:record.progress[pageId].layerQuality,layeredVersionId:record.progress[pageId].layered,followUp:followUp(record,pageId),used:used+priorUsed(record,pageId),limit:pageLimit(record,pageId),repairRound:repairRound(record,pageId),popup:continuous(record)?popupPage(record,pageId):undefined,review,queuedRepair:queuedRepair(record,pageId),repair:record.progress[pageId].repair,frameRecovery:record.progress[pageId].frameRecovery,adoptedBase:record.progress[pageId].adoptedBase,correction:record.progress[pageId].correction,supplements:pageRequirements(record,pageId),transfer:record.transfers?.[pageId],original:source?.sha256,style:s.items.find(i=>i.pageId===pageId)?.style?.digest,displayState,link:linkOf(record,pageId),candidateId:record.progress[pageId].candidateId,drift:record.progress[pageId].drift,reason:blocked(record,pageId)||reason,sourceVersionId:record.progress[pageId].sourceVersionId??source?.versionId,...(!budgetOnly&&!readOnly&&!pending&&state==='waiting'&&available(record,pageId)?{take:cmd+' take '+pageId}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework?{sync:cmd+' sync '+pageId+' '+ticket,recover:cmd+' recover '+pageId+' '+ticket}:{}),
      ...(!readOnly&&!record.transfers?.[pageId]&&ticket&&state==='running'&&!record.progress[pageId].rework&&phase==='restyle'&&record.progress[pageId].callId?
       reviewCommands(record,pageId,ticket):{})};
@@ -1151,6 +1151,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
     if(!plan?.versionId)bad(plan?.issues[0]?.reason??'请先核对缺失或未审核的组件。');
     const result=await assembly.generateNode({...parent,protectDeleted:!!s.assembly,versionId:plan.versionId,revision:project.revision},frozen);
     step.layeredNodeId=result.nodeId;step.layered=plan.versionId;
+    await afterRestore(projectId,record,item,step);
     advance(s,step,'adapt');
    }else if(step.phase==='produce'){
     const {runs}=await production.state(scope);
@@ -1266,5 +1267,6 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   }
   return decisions;
  }
- return {scope,screenDecisions,checkAssembly,assemblyPlan,freeze,task,index,control,comparison,drift,quick:revisions.quick,revision:revisions.revision,createRevision:revisions.createRevision};
+ const {layerQuality,afterRestore}=createLayerQuality({service,components,layeredImageVersions,load,bad});
+ return {scope,layerQuality,screenDecisions,checkAssembly,assemblyPlan,freeze,task,index,control,comparison,drift,quick:revisions.quick,revision:revisions.revision,createRevision:revisions.createRevision};
 }

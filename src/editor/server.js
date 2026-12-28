@@ -1508,7 +1508,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       staticFiles['/preflight-actions.js']='preflight-actions.js';
       staticFiles['/batch-task-management.js']='batch-task-management.js';
       staticFiles['/global-style-library.js']='global-style-library.js';
-      for(const file of ['creative-scope.js','creative-assembly.js','project-creative.js','project-creative.css'])staticFiles['/'+file]=file;
+      for(const file of ['creative-scope.js','creative-layer-quality.js','creative-assembly.js','project-creative.js','project-creative.css'])staticFiles['/'+file]=file;
       staticFiles['/image-version-edits.js']='image-version-edits.js';
       staticFiles['/image-version-canvas.js']='image-version-canvas.js';
       staticFiles['/image-version-compare.js']='image-version-compare.js';
@@ -2137,6 +2137,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
          return send(200,await creativeBatches.control(id,{...body,editor:true,executor:undefined}));
         }
         if(action==='control'&&req.method==='POST')return send(200,await creativeBatches.control(id,{...body,editor:false}));
+        if(action==='layer-quality'&&req.method==='POST')return send(200,await creativeBatches.layerQuality(id,body));
         if(action==='assembly-plan'&&req.method==='POST')return send(200,await creativeBatches.assemblyPlan(id,body));
         if(action==='freeze'&&req.method==='POST')return send(200,await creativeBatches.freeze(id,body));
         if(action==='style'&&req.method==='POST')return send(200,await creative.bind(id,body));

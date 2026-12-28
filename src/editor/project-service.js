@@ -951,7 +951,9 @@ export class ProjectService {
         }
       }
     });
-    const applyImageVersionCanvas=bindingChange?.imageVersionCanvas&&(project=>{
+    const applyImageVersionCanvas=bindingChange?.qualityGraphs?(project=>{
+      for(const {pageId,graph} of bindingChange.qualityGraphs)this.pageFor(project,pageId).imageVersionCanvas=copy(graph);
+    }):bindingChange?.imageVersionCanvas&&(project=>{
       const {pageId,graph,standards=[]}=bindingChange.imageVersionCanvas;
       for(const {name,version} of standards){
         if(!project.components.some(c=>c.id===version.componentId))project.components.push({id:version.componentId,name});

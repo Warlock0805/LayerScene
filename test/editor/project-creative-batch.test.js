@@ -273,7 +273,7 @@ test('识别直接复用原图和内置批次，恢复时返回同一工作流�
  assert.equal(prepared.workflowSource.root,prepared.workflowRoot);
  assert.equal(prepared.workflowSource.fingerprint,prepared.analysisTarget.workflowFingerprint);
  assert.deepEqual(prepared.workflowSource.stage,prepared.workflow.stage);
- assert.equal(prepared.incremental.skill.version,'component-reuse-v4');
+ assert.equal(prepared.incremental.skill.version,'component-reuse-v5');
  assert.match(prepared.incremental.skill.text,/纯置灰.*instanceDetails.*presentation.grayscale/);
  assert.deepEqual((await work.run()).analysisTarget,prepared.analysisTarget);
  assert.equal((await work.run('sync')).pages[0].state,'running');
@@ -384,6 +384,12 @@ test('一键制作并还原按原授权同步合成回执，自动检查三画�
  }
  const done=await read();
  assert.equal(done.state,'completed');assert.equal(done.viewports.length,3);
+ assert.equal(job.workflows.assembly.version,'component-assembly-v2');
+ assert.equal(done.layerQuality.profile,'layer-quality-v1');
+ const quality=await ok(path+'/layer-quality',{batchId:job.batchId,hash:job.hash});
+ assert.equal(quality.rows[0].versionId,done.layered);
+ assert.equal(quality.calls,0);
+ await ok(path+'/layer-quality',{batchId:job.batchId,hash:job.hash,action:'apply',revision:quality.revision,planHash:'stale',pageIds:[pageId]},409);
  assert.equal((await act('status')).remaining,5);
  await act('next',{},409);
  const review={batchId:job.batchId,hash:job.hash,pageId,action:'layerReview',decision:'pass',nodeId:done.layeredNodeId,versionId:done.layered};

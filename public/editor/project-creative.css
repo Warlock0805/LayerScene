@@ -243,3 +243,34 @@
 #creative-layer-viewports summary,#creative-layer-fixes p{color:#ffd098}
 #creative-layer-review .creative-actions{padding:14px 22px;background:#1c2638}
 @media(max-width:740px){#creative-layer-images{grid-template-columns:1fr}#creative-layer-review[open]{height:98dvh}}
+
+#creative-quality-dialog{width:98vw;max-width:98vw;height:96dvh;max-height:96dvh}
+#creative-quality-dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#creative-quality-dialog [hidden]{display:none}
+.quality-main{display:grid;grid-template-columns:clamp(200px,21vw,320px) minmax(0,1fr);min-height:0}
+.quality-main aside,.quality-main section{overflow:auto}
+.quality-main aside{border-right:1px solid #38455d;padding:12px}
+.quality-main aside>input,.quality-main aside>select{width:100%;margin-bottom:9px}
+#creative-quality-list>div{display:flex;align-items:center;gap:8px;padding:6px;border-radius:7px}
+#creative-quality-list>div.selected{background:#324775}
+#creative-quality-list button{text-align:left;white-space:normal;flex:1;background:transparent;border-color:transparent}
+#creative-quality-list small{display:block;color:#a8c8ff;margin-top:5px}
+#creative-quality-scroll{overflow:auto;max-height:53dvh;margin:14px 0;background:#0a1019}
+#creative-quality-images{display:grid;grid-template-columns:1fr 1fr;gap:8px;isolation:isolate}
+#creative-quality-images>div{min-width:0;position:relative}
+#creative-quality-images img{width:100%;height:auto;display:block}
+#creative-quality-marker{position:absolute;outline:2px solid #ffca5f;box-shadow:0 0 0 2px #141b28}
+#creative-quality-images:is([data-mode=difference],[data-mode=overlay])>div{grid-area:1/1/2/3}
+#creative-quality-images[data-mode=difference]>div+div{mix-blend-mode:difference}
+#creative-quality-images[data-mode=overlay]>div+div{opacity:.52}
+#creative-quality-findings button{display:block;white-space:normal;text-align:left;margin:6px 0}
+#creative-quality-findings details{margin:8px 0}
+.quality-footer{background:#1c2638;padding:12px 22px;border-top:1px solid #38455d}
+#creative-quality-status{color:#b9e5e3}
+#creative-quality-list input[type=checkbox]{width:16px;flex:0 0 16px;margin:4px}
+#creative-quality-list button{min-width:0;overflow-wrap:anywhere}
+#creative-quality-dialog .creative-actions select,#creative-quality-dialog .creative-actions input{width:auto}
+#creative-quality-dialog #creative-quality-note{flex:1;min-width:145px}
+#creative-quality-images>div{overflow:auto;max-height:50dvh}
+#creative-quality-images>div>div{position:relative}
+#creative-quality-images:not([data-mode=pair])>div{grid-area:1/1/2/3}

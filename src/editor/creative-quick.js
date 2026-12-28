@@ -3,7 +3,7 @@ import {validId} from './canvas-sources.js';
 import {deferred,protection} from './creative-stage.js';
 import {generationApproval,continuous,pageLimit,repairRound,remainingOf,priorUsed,idleClaim,restyleOf,designOf,budgetOf,upgradeOf,latest,version,blocked,awaitingFirst} from './creative-schedule.js';
 import {canContinue,continuationInfo} from './creative-continuation.js';
-import {executionAccess,resumeBatch} from './creative-execution.js';
+import {executionAccess,resumeBatch,canRetryFailed,retryFailed} from './creative-execution.js';
 import {sourceVersions} from './canvas-component-observation.js';
 import {frozenStyleArtifacts,readStyleImage} from './saved-styles.js';
 import {designGuide,designBinding} from './creative-policy.js';
@@ -211,7 +211,8 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
  }
  async function propose(id,input){
   const {intent,pageId,range:choice='auto'}=input,note=String(input.note??'').trim();
-  if(!['redo','continue','latest'].includes(intent)||!['auto','single','downstream','family'].includes(choice)||note.length>800)bad('请核对操作与问题描述。',400);
+  const retry=intent==='continue'&&choice==='failed';
+  if(!['redo','continue','latest'].includes(intent)||!retry&&!['auto','single','downstream','family'].includes(choice)||note.length>800)bad('请核对操作与问题描述。',400);
   const r=await locate(id,input),s=r.scope,old=latest(r);
   let rootId=s.batchId;
   if(s.revisionOf){
@@ -252,13 +253,14 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    }
   }
   const continuity=(intent==='continue'||upgrade)&&canContinue(r)?continuationInfo(r):undefined;
-  const automatic=autoTarget(r);
+  const automatic=retry?undefined:autoTarget(r);
+  const hasFailures=Object.values(r.progress).some(canRetryFailed);
   const active=Object.values(r.progress).filter(x=>x.state==='running');
   if(Object.values(r.progress).some(flight))blockers.push('在途调用或结果未知，先在原对话核对原始回执。');
   if(r.execution?.pending)blockers.push('正在移交，请先由指定的新对话接管原任务。');
   if(r.execution?.owner&&active.length&&!r.paused)blockers.push('执行对话仍在处理，请先核实执行进度并暂停。');
   const add=(rows,i,reason,category,preservedWholeId)=>rows.push({pageId:i.pageId,name:i.name,reason,category,...(preservedWholeId?{preservedWholeId}:{})});
-  let range=intent==='latest'?'all':intent==='continue'?'remaining':choice==='auto'?suggestion.range:choice;
+  let range=retry?'failed':intent==='latest'?'all':intent==='continue'?'remaining':choice==='auto'?suggestion.range:choice;
   let ids=intent==='redo'?revisionRangeFor(focus,range,links,s.anchors):new Set(s.items.map(i=>i.pageId));
   const missingBase=()=>[...ids].some(key=>links[key]&&!ids.has(links[key].baseId)&&!pack.bases[links[key].baseId]);
   let expanded=false;
@@ -269,6 +271,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
   for(const x of current.items){
    const key=x.pageId,edge=links[key],prior=old.links?.[key];
    if(!ids.has(key))continue;
+   if(retry&&!canRetryFailed(r.progress[key])){add(skipped,x,'本轮仅重试失败页');continue;}
    if(x.transfer||x.rework){add(skipped,x,'已转入关联返工');continue;}
    const impact=impacts.get(key);
    if(!impact&&intent!=='redo'&&deferred(r,key)){add(skipped,x,'保留整图，按修正清单处理');continue;}
@@ -288,7 +291,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
      if(x.dependencyCode==='base'&&x.state==='waiting')continuity.waiting=(continuity.waiting??0)+1;
      add(checks,x,x.dependency);continue;
     }
-    if(x.needsReview||x.state==='failed'||x.review?.decision==='repair'||x.dependencyCode==='relation'){
+    if(x.needsReview||!retry&&x.state==='failed'||x.review?.decision==='repair'||x.dependencyCode==='relation'){
      add(checks,x,x.dependency||issue?.[1]||'需复核原候选');continue;
     }
     if(x.state==='running'&&x.returned){add(checks,x,'等待原候选审核');continue;}
@@ -459,7 +462,7 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
    if(!requiresChoice||!extra||request.authorizeGeneration)blockers.push('请分别选择授权生图或仅保存预算。');
   }
   const skill=(reuse&&(!upgrade||collect)?diff?.skill.original:data?.workflows.design)?.version;
-  const plan={existingApprovalId:current.generationApproval?.id,upgrade,collect,prepay,canAuthorize,requiresChoice,approvalState:current.approvalState,batchMode:batchMode||intent==='continue'&&continuous(r),extraNeeded,continuity,request,rootId,supplements,amend,duplicate,allWaiting:!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
+  const plan={existingApprovalId:current.generationApproval?.id,upgrade,collect,prepay,canAuthorize,requiresChoice,approvalState:current.approvalState,batchMode:batchMode||intent==='continue'&&continuous(r),extraNeeded,continuity,request,rootId,supplements,amend,duplicate,hasFailures,allWaiting:!retry&&!!r.retryOnly,batchId:s.batchId,name:p.name,stage:creativeStages[s.stage],range,targets,checks,skipped,blockers,reasons,expanded,
    changed:diff?.changed??[],requirement:version(r),skill,
    automaticPopup:skill===designBinding.version,
    style:styles.join('、'),size:sizes.join('、'),manual:(reuse&&!upgrade?old.rules:data?.rules)?.firstReview==='manual',
@@ -543,8 +546,9 @@ export function makeQuick({service,index,load,inspectRecord,save,view,preview,co
      }
      addRequirements(r,mergeRequirements(latest(r).supplements??[],additions),upgrade);
     }
-    if(revise||plan.amend||plan.resume||plan.transfer||r.retryOnly){
-     if(!plan.request.budgetOnly)resumeBatch(r);
+    if(revise||plan.amend||plan.resume||plan.transfer||r.retryOnly||plan.range==='failed'){
+     if(plan.range==='failed')retryFailed(r,plan.targets.map(x=>x.pageId));
+     else if(!plan.request.budgetOnly)resumeBatch(r);
      r.lastQuick={id:operationId,key};
      await save(r);
      const saved=await inspectRecord(id,r.scope.batchId);

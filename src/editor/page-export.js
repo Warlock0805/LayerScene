@@ -146,7 +146,7 @@ export async function capturePageExport(service,id,project,page,{existingAssets,
    if(files.has(layer.asset))continue;
    const bytes=await service.layeredImageVersions.asset(id,asset.sha256);
    files.set(layer.asset,bytes);
-   assets.push({versionId:asset.versionId,path:layer.asset,outputType:layer.outputType,sha256:asset.sha256,...pngSize(bytes),png:bytes.toString('base64'),source:'original'});
+   assets.push({versionId:asset.versionId,path:layer.asset,outputType:layer.outputType,...(asset.edgeCrop?{edgeCrop:asset.edgeCrop,qualityRule:asset.qualityRule}:{}),sha256:asset.sha256,...pngSize(bytes),png:bytes.toString('base64'),source:'original'});
   }
   const pending=await correctionsFor(service,project,page.id,adopted.componentSource?.versionId);
   for(const fix of pending.filter(x=>!x.resolution))issues.push({kind:'review',message:'修正项待核对 · '+fix.target+' → '+fix.expected});
@@ -281,7 +281,8 @@ export function exportDesignComponents(layers,originals,files,includeOriginals=f
     ...(includeOriginals?{path:asset.path.replace(/^assets\//,'originals/')}:{})};
    assets.push({...asset,path,width,height,sha256:hash(png),original});
   }
-  return {...layer,width,height,asset:path};
+  // PNG 尺寸必须为整数，裁边实例的布局保留补偿后的亚像素坐标与大小。
+  return asset.edgeCrop?{...layer,asset:path}:{...layer,width,height,asset:path};
  });
  return {layers:output,assets};
 }
@@ -325,10 +326,10 @@ const fileEntries=files=>[...files].map(([path,bytes])=>({path,sha256:hash(bytes
 export function selectionPackage(project,page,sources,{includeOriginals=false,source}={}){
  const files=new Map(),originals=[],paths=assetPaths(page,project);
  const layout=describePageLayout(project,page);
- for(const {versionId,bytes} of sources){
+ for(const {versionId,bytes,edgeCrop} of sources){
   const path=paths.get(versionId);
   files.set(path,bytes);
-  originals.push({versionId,path,...pngSize(bytes),sha256:hash(bytes)});
+  originals.push({versionId,path,...pngSize(bytes),sha256:hash(bytes),...(edgeCrop?{edgeCrop}:{})});
  }
  const output=exportDesignComponents(layout.layers,originals,files,includeOriginals);
  const selected=deliveryLayout({...layout,...output,source});

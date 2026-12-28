@@ -241,12 +241,27 @@ export async function reviewAction(service,r,input,bad,save){
   }
   return;
  }
+ if(input.automatic===true&&(action!=='reassess'||!/^[-a-f0-9]{36}$/i.test(operationId)||input.changes||confirmed))bad('请重新核对自动检查请求。',400);
  const prior=r.reviewHistory?.find(h=>h.operationId===operationId);
  if(prior){
   if(prior.key!==digest(input))bad('本次复审已保存，请刷新。');
+  if(prior.automatic)return {automatic:true,calls:0,count:0};
   return;
  }
  const preview=await previewReview(service,project,r,bad);
+ if(input.automatic===true){
+  if(input.revision!==project.revision||r.cancelled||Object.values(r.progress).some(x=>x.state==='running'||x.unknown))bad('工程已变化或有待核对的调用，请刷新批次。');
+  const pages=preview.pages.filter(x=>x.route!=='protected'&&x.candidates.some(c=>c.candidateId===x.candidateId))
+   .map(({candidates,...row})=>row).filter(row=>{
+    const old=priorReview(r,row.pageId,row.candidateId);
+    return !old?.edited&&(!old||digest(old)!==digest(row));
+   });
+  if(pages.length){
+   (r.reviewHistory??=[]).push({key:digest(input),operationId,digest:preview.digest,at:new Date().toISOString(),automatic:true,pages});
+   await save(r);
+  }
+  return {automatic:true,calls:0,count:pages.length};
+ }
  if(!confirmed)return preview;
  if(confirmed!==true||!/^[-a-f0-9]{36}$/i.test(operationId)||input.digest!==preview.digest)bad('复审依据已变化，请刷新。');
  const pages=preview.pages.filter(x=>x.route!=='protected'&&x.candidateId&&x.candidates.some(c=>c.candidateId===x.candidateId))
@@ -260,6 +275,11 @@ export async function reviewAction(service,r,input,bad,save){
   if(!revised.items.length)bad('请说明需核对或修正的问题。');
   Object.assign(row,revised,{note:edit.note,edited:true});
  }
- (r.reviewHistory??=[]).push({key:digest(input),operationId,digest:preview.digest,at:new Date().toISOString(),pages});
+ const changed=pages.filter(row=>{
+  const old=priorReview(r,row.pageId,row.candidateId);
+  return !old||(!old.edited||row.edited)&&digest(old)!==digest(row);
+ });
+ if(!changed.length)return;
+ (r.reviewHistory??=[]).push({key:digest(input),operationId,digest:preview.digest,at:new Date().toISOString(),pages:changed});
  await save(r);
 }

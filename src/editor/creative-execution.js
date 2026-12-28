@@ -51,6 +51,15 @@ export function executionAccess(r,input,bad){
  r.execution={owner:identity,lastActivity:now(),pageId:input.pageId,phase:step?.phase};
  return {};
 }
+export const canRetryFailed=step=>step.state==='failed'&&!(step.phase==='restyle'&&step.used);
+export function retryFailed(record,pageIds){
+ resumeBatch(record,true);
+ record.retryOnly=pageIds;
+ for(const id of pageIds){
+  const step=record.progress[id];
+  step.state='waiting';delete step.reason;delete step.ticket;delete step.defect;
+ }
+}
 export function resumeBatch(record,retry=false){
  if(record.paused){
   if(!retry&&!graded(record)&&record.scope.workflows.design?.version==='project-restyle-v4')

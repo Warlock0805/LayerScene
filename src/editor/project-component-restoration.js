@@ -126,7 +126,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   return assetBytes(target,sha256);
  }
 
- async function inspect(input,{history=false,frozen}={}){
+ async function inspect(input,{history=false,frozen,legacyTrim=false}={}){
   const target=scope(input),prepared=history?await observations.inspect(target):await observations.prepare(target);
   applyFrozenPopup(prepared,frozen);
   const {source,list,listFileStatus}=prepared;
@@ -183,7 +183,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    }
    return {id:row.id,name:row.name,status,reason,adopted,history,origin};
   }));
-  return {target,prepared:{...prepared,list:expanded},originals,members};
+  return {target,legacyTrim,prepared:{...prepared,list:expanded},originals,members};
  }
 
  function savedLayout({originals,target,prepared:{list,source}},selected){
@@ -198,14 +198,14 @@ export function createProjectComponentRestoration(service,observations,reuse,com
  }
 
  // 跨页只读取已核对的具体修订。预览时不写入来源或目标工程文件。
- async function resolveLink(project,target,row,link,trail,frozen){
+ async function resolveLink(project,target,row,link,trail,frozen,legacyTrim){
   const {pageId,sourceVersionId,revisionId:componentRevision,sourceId}=link;
   const donor={projectId:project.id,pageId,sourceVersionId,componentRevision};
   const key=[pageId,sourceVersionId,componentRevision,sourceId].join('/');
   if(trail.has(key))throw error('共用组件引用成环，请重新核对来源。');
   if(effectiveProjectStyle(project,pageId)?.digest!==effectiveProjectStyle(project,target.pageId)?.digest)
    throw error('共用组件的工程风格已变化。');
-  const prior=await inspect(donor,{history:true});
+  const prior=await inspect(donor,{history:true,legacyTrim});
   const {list,source,listStatus,listFileStatus}=prior.prepared;
   const original=list.rows.find(r=>r.id===sourceId);
   const observed=list.observations.find(o=>o.componentId===sourceId);
@@ -269,7 +269,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     if(only&&only!==row.id)continue;
     try{
      if(list.observations.find(o=>o.componentId===row.id)?.question)throw error('本页共用位置待核对。');
-     binding=await resolveLink(project,target,row,link,trail,shared?.source);
+     binding=await resolveLink(project,target,row,link,trail,shared?.source,inspected.legacyTrim);
      if(shared?.source&&(!isDeepStrictEqual(shared.source,binding.source)||shared.targetSha256!==source.sha256||
         shared.targetVersionId!==source.id||shared.targetListSha256!==list.listSha256))
       throw error('共用组件绑定已变化，请核对来源和当前修订。');
@@ -330,7 +330,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    }
    const qualified=binding?true:local?reviewedLocal(local,row.id,list.listSha256):
     !!direct||palette?.adopted||['qualified','adopted'].includes(carried?.kind);
-   selected.push({row,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question,qualified,sha256:asset.sha256,binding,palette,artifactId:binding?.source.artifactId??local?.artifactId??palette?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index,imageUrl:direct?.imageUrl??palette?.imageUrl});
+   selected.push({row,legacyTrim:inspected.legacyTrim,referenceBBox,z,repeatBoxes,instanceDetails,fillBounds,fill,progress,question,qualified,sha256:asset.sha256,binding,palette,artifactId:binding?.source.artifactId??local?.artifactId??palette?.artifactId??direct?.id??carried.artifactId??inherited.uid,requestId:asset.requestId??inherited?.uid,local,carried,inherited,index,imageUrl:direct?.imageUrl??palette?.imageUrl});
   }
   const saved=missing.length||list.inheritance||selected.some(s=>s.binding)?null:savedLayout(inspected,selected);
   if(!saved){
@@ -490,8 +490,8 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   if(!current&&!frozen)throw error('整图图版已变化，请重新打开要还原的版本。');
  }
 
- async function state(input,frozen){
-  const inspected=await inspect(input,{history:true,frozen});
+ async function state(input,frozen,legacyTrim){
+  const inspected=await inspect(input,{history:true,frozen,legacyTrim});
   if(inspected.prepared.source.removed)return {members:inspected.members,restoration:null};
   const plan=await restorationPlan(inspected,input),{restoration}=plan;
   if(input.nodeId!==undefined||input.imageVersionId!==undefined){
@@ -521,7 +521,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const original=carried?.projectAsset?await service.asset(project.id,carried.versionId):
    carried?await layeredImageVersions.asset(target.projectId,sha256):local?await assetBytes(target,sha256):await delivery.readBytes();
   if(sha(original)!==sha256)throw error(row.id+' 原审核 PNG 的摘要已变化。');
-  const png=carried&&['manual','saved'].includes(carried.kind)?{bytes:original,sha256,...pngSize(original)}:componentPng(original,sha256,row);
+  const png=carried&&['manual','saved'].includes(carried.kind)?{bytes:original,sha256,...pngSize(original)}:componentPng(original,sha256,row,item.legacyTrim);
   if(carried?.versionId&&carried.componentId&&png.sha256===(carried.assetSha256??carried.sha256))
    return {...png,componentId:carried.componentId,versionId:carried.versionId};
   const componentId=stableId(project.id,'canvas-component',target.pageId,target.sourceVersionId,row.englishName);
@@ -562,14 +562,14 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   const conversion=sourceToCanvas(design,source),directory=join(service.directory(project.id),'assets');
   for(const item of selected){
    const {row,referenceBBox,sha256,artifactId,requestId,local,carried,inherited,index}=item;
-   const {bytes,width,height,sha256:assetSha256,componentId,versionId:id,delivery}=await material(target,project,item,checked);
+   const {bytes,width,height,sha256:assetSha256,componentId,versionId:id,delivery,edgeCrop}=await material(target,project,item,checked);
    const existing=project.versions.find(value=>value.id===id);
    if(existing&&(existing.sha256!==assetSha256||existing.componentId!==componentId||project.libraryTrash?.includes(id)))
     throw error(`「${row.name}」的工程素材版本待核对。`);
    if(detached){
     const manual=existing?.protected?existing:plan.guards?.find(g=>g.layer.versionId===id)?.version;
     const {originalFile,id:projectVersionId,createdAt,...metadata}=manual??{};
-    assets.push({...metadata,bytes,versionId:id,componentId,sha256:assetSha256});
+    assets.push({...metadata,bytes,versionId:id,componentId,sha256:assetSha256,...(edgeCrop?{edgeCrop}:{})});
    }
    else await storeVerifiedProjectFile(service,directory,id+'.png',bytes);
    if(!plan.template)artwork.set(id,artworkMetrics(row,{width,height,bytes}));
@@ -742,7 +742,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    assets:assets.map(({versionId,bytes})=>({versionId,png:bytes.toString('base64')}))};
  }
 
- async function generateNode(input,frozen){
+ async function generateNode(input,frozen,legacyTrim){
   const target=scope(input),parent=nodeScope(input,target),{projectId,pageId}=target,{revision,versionId}=input;
   if(!Number.isSafeInteger(revision)||!validId(versionId))throw error('请先核对当前还原范围。',400);
   return service.candidateOperation(projectId,async()=>{
@@ -751,7 +751,7 @@ export function createProjectComponentRestoration(service,observations,reuse,com
    const prior=nodeVersions(canvas,parent,target).find(node=>node.id===versionId);
    if(prior)return {nodeId:prior.nodeId,revision:project.revision};
    if(project.revision!==revision)throw error('工程已有新编辑，请刷新并重新核对还原范围。');
-   const inspected=await inspect(target,{frozen}),plan=await restorationPlan(inspected,input);
+   const inspected=await inspect(target,{frozen,legacyTrim}),plan=await restorationPlan(inspected,input);
    requireSource(canvas,page,parent,plan.source);
    if(plan.restoration.versionId!==versionId)throw error(plan.restoration.issues[0]?.reason??'原审核 PNG 或观察已变化，请重新核对。');
    const {list,source}=plan,nodeId=stableId('分层还原稿',parent.nodeId,parent.versionId,versionId);

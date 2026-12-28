@@ -384,11 +384,23 @@ test('一键制作并还原按原授权同步合成回执，自动检查三画�
  }
  const done=await read();
  assert.equal(done.state,'completed');assert.equal(done.viewports.length,3);
- assert.equal(job.workflows.assembly.version,'component-assembly-v2');
- assert.equal(done.layerQuality.profile,'layer-quality-v1');
+ assert.equal(job.workflows.assembly.version,'component-assembly-v3');
+ assert.equal(done.layerQuality.profile,'layer-quality-v2');
  const quality=await ok(path+'/layer-quality',{batchId:job.batchId,hash:job.hash});
  assert.equal(quality.rows[0].versionId,done.layered);
  assert.equal(quality.calls,0);
+ const reviewPath=(action,revision,extra={},status=200)=>ok(path+'/layer-quality',{action,revision,batchId:job.batchId,hash:job.hash,...extra},status);
+ const list=await reviewPath('list');
+ assert.equal(list.rows[0].versionId,done.layered);
+ assert.equal(list.revision,quality.revision);
+ assert.deepEqual(list.repairs,[]);
+ await reviewPath('auto',quality.revision,{pageIds:[randomUUID()]},409);
+ await reviewPath('review',quality.revision,{pageId,nodeId:done.layeredNodeId,versionId:done.layered,decision:'repair',defects:['invalid'],note:'缺陷'},409);
+ assert.equal((await reviewPath('auto',quality.revision,{pageIds:[pageId]})).calls,0);
+ await reviewPath('auto',quality.revision-1,{},409);
+ const corrected=await reviewPath('auto',quality.revision);
+ assert.equal(corrected.calls,0);
+ assert.equal((await reviewPath('auto',corrected.revision)).count,0);
  await ok(path+'/layer-quality',{batchId:job.batchId,hash:job.hash,action:'apply',revision:quality.revision,planHash:'stale',pageIds:[pageId]},409);
  assert.equal((await act('status')).remaining,5);
  await act('next',{},409);
@@ -405,10 +417,38 @@ test('一键制作并还原按原授权同步合成回执，自动检查三画�
  const graph=f.projectPath+'/pages/'+pageId+'/image-version-canvas';
  const before=await ok(graph);
  assert.equal(before.adoptedLayered,null);
+ const choice={nodeId:done.layeredNodeId,versionId:done.layered,pageId,decision:'pass',adopt:true};
+ const current=await reviewPath('list');
+ await reviewPath('review',current.revision,{...choice,expectedAdopted:randomUUID()},409);
+ assert.equal((await ok(graph)).adoptedLayered,null);
+ await reviewPath('review',current.revision,{...choice,expectedAdopted:null});
+ assert.equal((await ok(graph)).adoptedLayered.versionId,done.layered);
  await ok(path+'/editor-control',{...review,adopt:true});
  const after=await ok(graph);
  assert.equal(after.adoptedLayered.versionId,done.layered);
  assert.deepEqual(after.adoptedWhole,before.adoptedWhole);
+});
+
+test('集中审核逐级追溯分层另存版，拒绝错连、循环和不匹配的整图',async()=>{
+ const {layerAncestry,reviewLayerNode,layerDecision}=await import('../../src/editor/creative-layer-quality.js');
+ const source={nodeId:'image',versionId:'image',sha256:'source'};
+ const draft={kind:'layered',layeredSnapshot:true,id:'a',versionId:'first',parent:source};
+ const parent={nodeId:'a',versionId:'first',sha256:'preview'};
+ const adapted={...draft,id:'b',versionId:'second',parent};
+ const corrected={...adapted,id:'c',versionId:'third',qualityOrigin:{batchId:'job',edgeOnly:true,profile:'layer-quality-v2',nodeId:'b',versionId:'second',result:'third'}};
+ const chosen=reviewLayerNode([draft,adapted,corrected],parent,{nodeId:'b',versionId:'second'},'job');
+ assert.equal(chosen,corrected);
+ const step={layerReview:{versionId:'first',decision:'pass'}};
+ assert.equal(layerDecision([],step,chosen.versionId),null);
+ assert.equal(layerDecision([{versionId:'third',decision:'repair'}],step,chosen.versionId).decision,'repair');
+ assert.equal(step.layerReview.decision,'pass');
+ const find=rows=>layerAncestry(rows,adapted,'image','source');
+ assert.deepEqual(find([draft,adapted]),[parent]);
+ assert.equal(find([adapted]),null);
+ assert.equal(find([{...draft,versionId:'changed'}]),null);
+ assert.equal(find([{...draft,parent:{...source,nodeId:'other'}}]),null);
+ assert.equal(find([{...draft,parent:{...source,sha256:'changed'}}]),null);
+ assert.equal(find([adapted,{...draft,parent:{nodeId:'b',versionId:'second',sha256:'cycle'}}]),null);
 });
 
 test('一键制作并还原全部已有合格原件时零预算，不要求生图权限并沿用识别对话',async t=>{
@@ -907,6 +947,7 @@ test('历史任务一级入口能打开最新规则返工，查看依赖与预�
  await page.waitFor(()=>page.$('#project-style-current')?.textContent.includes('战役'),'顶部工程风格');
  await page.click('#creative-batch-open');
  await page.waitFor(()=>page.$('#creative-current')?.textContent.includes('已暂停'),'任务');
+ await page.click('#creative-batch-redo');
  assert.equal(page.$('#creative-redo').hidden,false);
  await page.click('#creative-redo');
  await page.waitFor(()=>page.$('#creative-revision-size')?.textContent.includes('3 页'),'返工范围');
@@ -1133,13 +1174,13 @@ test('整批入口显示原地升级预算和原对话，关闭预览保留暂�
  const page=await openEditorPage({origin:f.url.href});
  const el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
  await page.waitFor(()=>!el('batch-open').hidden);
- await click('batch-open');await click('latest');
+ await click('batch-open');await click('batch-continue');await click('latest');
  await page.waitFor(()=>!el('confirm-quick').disabled);
  assert.match(el('brief').querySelector('h3').textContent,/原地升级/);
  assert.match(el('brief').querySelector('h3').textContent,/剩余 2 次/);
  assert.match(el('confirm-quick').textContent,/原对话/);
  await click('quick-close');assert((await act('status')).paused);
- await click('latest');await page.waitFor(()=>!el('confirm-quick').disabled);
+ await click('batch-continue');await click('latest');await page.waitFor(()=>!el('confirm-quick').disabled);
  await click('confirm-quick');
  await page.waitFor(()=>el('quick-prompt').value?.includes('原制作对话'));
  assert.match(el('quick-prompt').value,/project-restyle-v9/);
@@ -1189,7 +1230,7 @@ test('原地返修仅为审核退回页另存请求，旧调用计入总额，�
  const page=await openEditorPage({origin:f.url.href});
  const el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
  await page.waitFor(()=>!el('batch-open').hidden);
- await click('batch-open');await click('latest');
+ await click('batch-open');await click('batch-continue');await click('latest');
  await page.waitFor(()=>el('brief').querySelector('button')?.textContent==='核对追加预算');
  assert(el('confirm-quick').disabled);
  await el('brief').querySelector('button').onclick();
@@ -1248,7 +1289,7 @@ test('编辑器当前页一句话重新制作，摘要确认后可手动复制�
  await click('quick-close');await click('continue');
  await page.waitFor(()=>el('brief').querySelector('h3')?.textContent.includes('原任务')&&!el('confirm-quick').disabled,'接续');
  await click('quick-close');await click('batch-open');
- await page.waitFor(()=>el('batch').open&&!el('latest').hidden,'整批按最新规则继续');
+ await page.waitFor(()=>el('batch').open&&!el('batch-continue').hidden,'批量继续制作');
 });
 test('设计尺寸已变时接续阻断，原任务保持暂停，最新规则使用新尺寸',async t=>{
  const f=await family(t,1,true),batch=await f.freeze({});
@@ -1390,7 +1431,7 @@ test('全部按最新规则继续可选填补充制作要求，显示关联页�
  const page=await openEditorPage({origin:f.url.href});
  const el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
  await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden,'批量处理');
- await click('batch-open');await click('latest');
+ await click('batch-open');await click('batch-continue');await click('latest');
  assert(!el('question').hidden);
  const note=el('problem');note.value='签到2：按钮和文字位置偏移';note.oninput();await page.advanceTimers(400);
  await page.waitFor(()=>el('matches').querySelector('p')?.textContent.includes('签到2')&&!el('confirm-quick').disabled,'单页匹配');
@@ -1475,7 +1516,7 @@ test('整批预览选择完整自动制作可撤回，关闭窗口保留原额�
  const {openEditorPage}=await import('../../test-support/editor-page.js');
  const page=await openEditorPage({origin:f.url.href}),el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
  await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden);
- await click('batch-open');await click('latest');
+ await click('batch-open');await click('batch-continue');await click('latest');
  await page.waitFor(()=>!el('confirm-quick').disabled&&el('brief').querySelector('h3'));
  assert(el('prepay'));
  assert.equal(el('prepay').value,'0');
@@ -1537,7 +1578,7 @@ test('完整自动制作的授权默认关闭，改动预算清除选择，明�
  const {openEditorPage}=await import('../../test-support/editor-page.js');
  const page=await openEditorPage({origin:f.url.href}),el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
  await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden);
- await click('batch-open');await click('latest');
+ await click('batch-open');await click('batch-continue');await click('latest');
  await page.waitFor(()=>!!el('prepay'));
  const choose=async n=>{el('prepay').value=String(n);await el('prepay').onchange();};
  const allow=async()=>{const check=el('authorize-generation');assert(check&&!check.checked);check.checked=true;await check.onchange();};
@@ -1600,7 +1641,7 @@ test('保存授权后回包前暂停时拦截首次复制，恢复后仅回读�
  const {openEditorPage}=await import('../../test-support/editor-page.js');
  const page=await openEditorPage({origin:f.url.href}),el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
  await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden);
- await click('batch-open');await click('latest');
+ await click('batch-open');await click('batch-continue');await click('latest');
  await page.waitFor(()=>!!el('prepay'));
  const choose=async n=>{el('prepay').value=String(n);await el('prepay').onchange();};
  const allow=async()=>{const check=el('authorize-generation');assert(check&&!check.checked);check.checked=true;await check.onchange();};
@@ -1628,7 +1669,7 @@ test('仅保存预算保留暂停，重开批次可以原额补授权再复制',
  const {openEditorPage}=await import('../../test-support/editor-page.js');
  const page=await openEditorPage({origin:f.url.href}),el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
  await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden);
- await click('batch-open');await click('latest');
+ await click('batch-open');await click('batch-continue');await click('latest');
  await page.waitFor(()=>!!el('prepay'));
  const choose=async n=>{el('prepay').value=String(n);await el('prepay').onchange();};
  const allow=async()=>{const check=el('authorize-generation');assert(check&&!check.checked);check.checked=true;await check.onchange();};
@@ -2437,36 +2478,25 @@ test('v7 旧式动态数字退回不能隐式触发整图，混合问题保留�
  assert.equal(summary.pages[0].followUp.route,'whole');
  assert.equal((await act('status')).pages[0].followUp.items.length,2);
 });
-test('编辑器零生图预览关闭不改记录，确认后显示修正清单与原候选',async t=>{
+test('编辑器自动检查保存修正清单并进入集中审核，重复执行保留原候选和历史',async t=>{
  const {f,pack,act,run}=await stageFixture(t);
  await run('assess',{decision:'repair',autoRepair:false,defect:'state',note:'原图为空槽，左端新增约17%红色填充'});
  const {openEditorPage}=await import('../../test-support/editor-page.js');
  const page=await openEditorPage({origin:f.url.href}),el=id=>page.$('#creative-'+id),click=id=>page.click('#creative-'+id);
  await page.waitFor(()=>el('batch-open')&&!el('batch-open').hidden);
  await click('batch-open');await page.waitFor(()=>el('central')&&!el('central').hidden);
- assert(el('reassess')&&!el('reassess').hidden);
- await click('reassess');assert(el('reassessment').open);
- assert.match(el('reassessment-summary').textContent,/分层修正 1/);
- await click('review-close');assert(!(await act('status')).pages[0].followUp.items.length);
- const delay=()=>page.delayNextResponse({path:f.path+'/editor-control'});
- const check=delay(),opening=click('reassess');
+ assert.equal(el('reassess').textContent,'自动检查并修正 · 0 次生图');
+ const check=page.delayNextResponse({path:f.path+'/editor-control'}),opening=click('reassess');
  await check.arrived;
  try{
   assert(el('reassess').disabled);
-  assert.match(el('reassess').textContent,/正在复审/);
+  assert.match(el('reassess').textContent,/正在检查/);
   assert.match(el('review-status').textContent,/2 页/);
  }finally{check.release();await opening;}
- const save=delay(),saving=click('save-review');
- await save.arrived;
- try{
-  assert(el('save-review').disabled&&el('review-close').disabled);
-  assert.match(el('save-review').textContent,/正在保存/);
-  assert.match(el('review-alert').textContent,/修正清单/);
-  await click('save-review');
- }finally{save.release();await saving;}
- assert(!el('reassessment').open);
- assert(!el('save-review').disabled&&!el('reassess').disabled);
+ assert(!el('reassessment').open&&el('compare').open,el('review-status').textContent);
+ await click('return');
  assert.match(el('review-status').textContent,/已保存/);
+ await click('reassess');await click('return');
  assert.match(el('review-summary').textContent,/待修正 1/);
  assert.match(el('review-next').textContent,/采用整图/);
  assert.match(el('show-corrections').textContent,/1 页/);
@@ -2599,8 +2629,8 @@ test('复审请求中断时就地提示并恢复按钮，保存响应丢失后�
   assert(!el(id).disabled);assert.equal(el(id).getAttribute('aria-busy'),'false');
  };
  await lose('reassess');
- assert.match(el('review-status').textContent,/复审预览.*重试/);
- await click('reassess');await lose('save-review');
+ assert.match(el('review-status').textContent,/检查连接.*重试/);
+ await click('reassess');await click('return');await click('edit-corrections');await lose('save-review');
  assert(el('reassessment').open&&!el('review-close').disabled);
  assert.match(el('review-alert').textContent,/保存结果.*重试/);
  await click('save-review');assert(!el('reassessment').open);
@@ -3342,7 +3372,12 @@ test('仅重试失败项不会连带开放原来等待的页，显式继续后�
  const pack=await ok(path+'/freeze',{operationId:randomUUID(),stage:'restyle',scopeDigest:plan.scopeDigest,pageIds:[pageId,second.pageId],explicitIds:[pageId]});
  const act=(action,extra={},status=200)=>ok(path+'/control',{batchId:pack.batchId,hash:pack.hash,pageId,action,...extra},status);
  const {ticket}=await act('take');await act('fail',{ticket,reason:'受控中断'});await act('pause');
- await act('retry');
+ const {plan:preview,confirm}=quickApi(f);
+ const failed=await preview({intent:'continue',batchId:pack.batchId,range:'failed'});
+ assert.deepEqual(failed.targets.map(p=>p.pageId),[pageId]);
+ assert((await act('status')).paused);
+ await confirm(failed,{range:'auto'},409);
+ await confirm(failed);
  assert.ok(!(await act('status')).pages[1].take);
  await act('take',{pageId:second.pageId},409);
  await act('resume');

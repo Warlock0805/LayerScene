@@ -1,8 +1,24 @@
 import { renderTextMarkup } from './text-renderer.js';
 
+// 浏览器将图层两端分别对齐到像素。使用裁前两端计算缩放，避免紧缩后再次取整使细边偏移。
+export function edgeImageStyle(layer,asset){
+ const crop=asset?.edgeCrop;
+ if(!crop||asset.qualityRule!=='edge-trim'||layer.rotation||layer.clip||layer.imageFit==='cover')return null;
+ const {width,height}=asset;
+ const axis=(start,size,offset,pixels,full)=>{
+  const origin=start-offset*size/pixels;
+  const scale=(Math.round(origin+full*size/pixels)-Math.round(origin))/full;
+  return [scale,Math.round(origin)+offset*scale-Math.round(start)];
+ };
+ const [sx,x]=axis(layer.x,layer.width,crop.left,width,crop.sourceWidth);
+ const [sy,y]=axis(layer.y,layer.height,crop.top,height,crop.sourceHeight);
+ if(![width,height,sx,sy].every(v=>Number.isFinite(v)&&v>0)||!Number.isFinite(x+y))return null;
+ return {width:width+'px',height:height+'px',transformOrigin:'0 0',transform:'matrix('+[sx,0,0,sy,x,y].join(',')+')'};
+}
+
 // SVG foreignObject delegates text shaping, wrapping and image transforms to the browser.
 // Embedded source PNGs belong to the frozen snapshot, not the live canvas or comparison view.
-export async function pagePreviewSource(snapshot,{maxEdge}={}){
+export async function pagePreviewSource(snapshot,{maxEdge,isolated=false}={}){
  const {layout,assets}=snapshot;
  const scale=maxEdge?Math.min(1,maxEdge/Math.max(layout.width,layout.height)):1;
  const width=Math.max(1,Math.round(layout.width*scale)),height=Math.max(1,Math.round(layout.height*scale));
@@ -15,7 +31,9 @@ export async function pagePreviewSource(snapshot,{maxEdge}={}){
   if(layer.type==='image'){
    const asset=assets.find(a=>a.versionId===layer.versionId);if(!asset)return '';
    const fit=layer.imageFit==='cover'?'object-fit:cover;object-position:center;':'';
-   return `<div style="${position}"><img alt="" style="display:block;width:100%;height:100%;${fit}" src="data:image/png;base64,${asset.png}" /></div>`;
+   const align=!isolated&&edgeImageStyle(layer,asset);
+   const size=align?`width:${align.width};height:${align.height};transform-origin:0 0;transform:${align.transform};`:'width:100%;height:100%;';
+   return `<div style="${position}"><img alt="" style="display:block;${size}${fit}" src="data:image/png;base64,${asset.png}" /></div>`;
   }
   return `<div style="${position}">${renderTextMarkup(layer)}</div>`;
  }).join('');
@@ -44,7 +62,7 @@ export async function renderLayerPng(layer,assets){
  if(width>8192||height>8192||width*height>32_000_000)
   throw new Error('图层的导出尺寸过大，请缩小显示尺寸后重试。');
  const isolated={...layer,x:(width-layer.width)/2,y:(height-layer.height)/2,effectiveVisible:true};
- const canvas=await drawExportCanvas({layout:{width,height,layers:[isolated]},assets});
+ const canvas=await drawExportCanvas({layout:{width,height,layers:[isolated]},assets},{isolated:true});
  return new Promise((resolve,reject)=>canvas.toBlob(png=>{
   if(png)resolve(png);else reject(new Error('无法生成图层 PNG，请重试。'));
  },'image/png'));

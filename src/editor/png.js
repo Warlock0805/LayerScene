@@ -1,8 +1,7 @@
 import {imageDecodeIssue} from './page-state.js';
 import { createHash } from 'node:crypto';
-import { deflateSync, inflateSync } from 'node:zlib';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { ProjectError } from './project-service.js';
-function crc32(bytes) { let c=0xffffffff; for(const b of bytes){ c^=b; for(let i=0;i<8;i++) c=(c>>>1)^((c&1)?0xedb88320:0); } return (c^0xffffffff)>>>0; }
 import { cropPngRows, pngAlphaBounds, visitPngRows } from './png-alpha-bounds.js';
 import { composePngRows, rgbaReader } from './png-region-rows.js';
 import {resizePngRows} from './png-resize-rows.js';
@@ -84,13 +83,24 @@ export function designComponentPng(bytes,width,height,cover=false){
  return png;
 }
 // 光效本身可能由低透明度像素组成，保留它们的完整范围。
-const trimComponentNoise=row=>!!row&&!/(光晕|发光|光效|放射光|烟雾|阴影|glow|shadow)/i.test(row.name+' '+row.englishName);
+export const trimComponentNoise=row=>!!row&&!/(光|烟雾|雾气|火焰|阴影|投影|残影|暗影|倒影|反射|高亮|辉芒|拖尾|尾迹|星芒|粒子|特效|半透明|渐隐|羽化|glow|shadow|halo|smoke|spark|particle|flare|blur|trail|bloom|shine|aura|effect)/i.test([row.name,row.englishName,row.includes,String(row.description??'').split(/不包含|不含/)[0]].join(' '));
+// 保留原分辨率、色彩元数据及像素格式。边距相对于原件，供图层补偿位置。
+export function trimLayerPng(bytes,cleanNoise){
+ const {png,alphaBounds,width,height,noise}=inspectPng(bytes,'crop',cleanNoise);
+ if(!alphaBounds)return {empty:true};
+ if(png===bytes)return null;
+ const [left,top]=alphaBounds;
+ return {png,width,height,edgeCrop:{left,top,sourceWidth:bytes.readUInt32BE(16),sourceHeight:bytes.readUInt32BE(20),noise:!!noise}};
+}
 export function pngCoverage(bytes,row) { return inspectPng(bytes,'coverage',trimComponentNoise(row)); }
-export function componentPng(bytes,originalSha256,row) {
- const cropped=inspectPng(bytes,'crop',trimComponentNoise(row));
- if(!cropped.alphaBounds)throw new ProjectError('组件 PNG 完全透明，请核对原审核素材。');
- const {png,width,height}=cropped;
- return {bytes:png,width,height,sha256:png===bytes&&originalSha256?originalSha256:createHash('sha256').update(png).digest('hex')};
+export function componentPng(bytes,originalSha256,row,legacy=false) {
+ const policy=legacy?row&&!/(光晕|发光|光效|放射光|烟雾|阴影|glow|shadow)/i.test(row.name+' '+row.englishName)&&'legacy':trimComponentNoise(row);
+ const crop=trimLayerPng(bytes,policy);
+ if(crop?.empty)throw new ProjectError('组件 PNG 完全透明，请核对原审核素材。');
+ if(!crop)return {bytes,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),sha256:originalSha256||createHash('sha256').update(bytes).digest('hex')};
+ const {png,...metrics}=crop;
+ if(legacy)delete metrics.edgeCrop;
+ return {bytes:png,...metrics,sha256:createHash('sha256').update(png).digest('hex')};
 }
 function inspectPng(bytes,mode='size',trimNoise=false) {
   const coverage=mode!=='size',crop=mode==='crop',raster=mode==='raster',retained=[];
@@ -138,15 +148,7 @@ function inspectPng(bytes,mode='size',trimNoise=false) {
     if(coverage){
       const format={width,height,depth,color,channels,transparency,raw,passes};
       if(raster)return {...format,palette,retained};
-      let alphaBounds=pngAlphaBounds(format);
-      // 只对装配副本排除远离主体的极低透明度噪点。保留主体外沿和整张低透明度素材。
-      if(trimNoise&&alphaBounds&&Math.max(width,height)>=128){
-        const core=pngAlphaBounds(format,4);
-        if(core)alphaBounds=alphaBounds.map((v,i)=>{
-          const gap=Math.abs(core[i]-v),size=alphaBounds[2+i%2]-alphaBounds[i%2];
-          return gap>Math.max(8,size*.04)?core[i]+(i<2?-3:3):v;
-        });
-      }
+      const {alphaBounds,noise}=pngAlphaBounds(format,trimNoise);
       if(!crop)return {width,height,alphaBounds};
       if(!alphaBounds||alphaBounds[0]===0&&alphaBounds[1]===0&&alphaBounds[2]===width&&alphaBounds[3]===height)
         return {png:bytes,width,height,alphaBounds};
@@ -156,7 +158,7 @@ function inspectPng(bytes,mode='size',trimNoise=false) {
       const png=Buffer.concat([bytes.subarray(0,8),pngChunk('IHDR',header),...retained,
         pngChunk('IDAT',deflateSync(cropPngRows(format,alphaBounds))),pngChunk('IEND',Buffer.alloc(0))]);
       if(png.length>pngLimit)invalid();
-      return {png,width:croppedWidth,height:croppedHeight,alphaBounds};
+      return {png,width:croppedWidth,height:croppedHeight,alphaBounds,noise};
     }
   } catch { invalid(); }
   return {width,height};

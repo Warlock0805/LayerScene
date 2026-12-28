@@ -1,13 +1,13 @@
 import {installationRoot} from './installation.js';
 import {savePopupReview,inspectMask,assessPopup,popupFields} from './creative-popup.js';
-import {assemblyGuide,createLayerQuality} from './creative-layer-quality.js';
+import {assemblyGuide,createLayerQuality,layerAncestry,reviewLayerNode,layerDecision} from './creative-layer-quality.js';
 import {assemblyPreview,assemblyPrompt} from './creative-assembly.js';
 import {activeComponentPlan} from './canvas-component-observation.js';
 import {correctionsFor,applyFrozenPopup} from './creative-corrections.js';
 import {componentGuide,componentScope,componentSources,incrementalPlan,incrementalReceipt} from './creative-component-plan.js';
 import {queuedRepair,autoTarget,protectResults,queueAutomatic} from './creative-quick.js';
 import {inspectContinuation,continuationInfo,effectiveBase} from './creative-continuation.js';
-import {executionAccess,executionView,recordPause,resumeBatch} from './creative-execution.js';
+import {executionAccess,executionView,recordPause,resumeBatch,canRetryFailed,retryFailed} from './creative-execution.js';
 import {pendingCanvasRestyle} from './canvas-restyle.js';
 import {stageForm,protection,configurationHints,deferred,deferredRoute,evaluate,policy,followUp,roleCatalog,reviewAction,exactCandidate,versions} from './creative-stage.js';
 import {recordResult,reviewForm} from './creative-review.js';
@@ -27,6 +27,7 @@ import {randomUUID} from 'node:crypto';
 import {reviewGuidance,assemblyList,productionMembers,creativeStages,creativeSkip,creativeBudget,reviewedWhole} from '../../public/editor/creative-scope.js';
 import {effectiveProjectStyle,isStyleBaseline} from './project-creative.js';
 import {frozenStyleArtifacts,readStyleImage} from './saved-styles.js';
+import {editOrigin} from './creative-adopted-edit.js';
 import {imageVersionCanvas} from './image-version-canvas.js';
 import {readCanvasProductionRecords} from './canvas-component-production.js';
 import {digest} from './reference-planning.js';
@@ -423,7 +424,28 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
  async function task(id,{batchId}){
   const record=await inspectRecord(id,batchId);
   const project=await service.readCanvasProject(id),result=await reviewView(service,project,view(record));
-  if(continuous(record))for(const row of result.items)if(row.candidate)row.consumers=consumers(record,row.pageId);
+  result.projectRevision=project.revision;
+  result.layerCount=0;
+  for(const row of result.items){
+   const page=project.pages.find(p=>p.id===row.pageId);
+   let sourceId=row.candidate?.id??row.sourceVersionId;
+   if(result.stage==='restyle'&&row.currentWholeId&&row.currentWholeId!==sourceId){
+    const chosen=project.visualDrafts?.candidates?.find(c=>c.pageId===row.pageId&&c.id===row.currentWholeId);
+    sourceId=editOrigin(project,row.pageId,chosen)?.id===sourceId?row.currentWholeId:null;
+   }
+   const nodes=page?.imageVersionCanvas?.nodes?.filter(n=>!page.deletedImageVersionNodes?.includes(n.id))??[];
+   row.hasLayers=!!sourceId&&nodes.some(n=>layerAncestry(nodes,n,sourceId));
+   if(row.hasLayers)result.layerCount++;
+   if(row.hasLayers&&result.assembly){
+    const graph=imageVersionCanvas(project,row.pageId),step=record.progress[row.pageId];
+    const source=graph.nodes.find(n=>n.versionId===sourceId&&n.kind!=='layered');
+    const matches=graph.nodes.filter(n=>layerAncestry(graph.nodes,n,sourceId,source?.preview?.sha256));
+    const draft=step.layeredNodeId&&{nodeId:step.layeredNodeId,versionId:step.layered};
+    const current=reviewLayerNode(matches,draft,graph.adoptedLayered,batchId);
+    row.layerReview=current?layerDecision(page.imageVersionCanvas.qualityReviews??[],step,current.versionId):null;
+   }
+   if(continuous(record)&&row.candidate)row.consumers=consumers(record,row.pageId);
+  }
   if(record.scope.workflows.restyle){
    const hints=record.legacyHints??await suggestions(service,project,record.scope.items,thumbnails);
    result.differences=await differences(service,project,record,hints);
@@ -718,14 +740,11 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    if(['pause','resume','retry'].includes(action)){
     if(action!=='pause'&&Object.values(progress).some(p=>p.unknown))bad('调用结果不明，请先同步原始回执。');
     if(action==='pause')record.paused=true;
-    else resumeBatch(record,action==='retry');
-    if(action==='retry'){
-     record.retryOnly=Object.keys(progress).filter(id=>progress[id].state==='failed'&&!(progress[id].phase==='restyle'&&progress[id].used));
-     if(!record.retryOnly.length)bad('当前没有失败项目。');
-    }
-    for(const p of Object.values(progress)){
-     if(action==='retry'&&p.state==='failed'&&!(p.phase==='restyle'&&p.used)){p.state='waiting';delete p.reason;delete p.ticket;delete p.defect;}
-    }
+    else if(action==='retry'){
+     const ids=Object.keys(progress).filter(id=>canRetryFailed(progress[id]));
+     if(!ids.length)bad('当前没有失败项目。');
+     retryFailed(record,ids);
+    }else resumeBatch(record);
     await save(record);return view(record);
    }
    const item=s.items.find(row=>row.pageId===pageId);
@@ -1147,9 +1166,10 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    const scope={...target,componentRevision:list.id};
    if(step.phase==='restore'){
     const parent={...scope,nodeId:step.sourceVersionId??item.source.nodeId,imageVersionId:sourceVersionId};
-    const {restoration:plan}=await assembly.state(parent,frozen);
+    const legacyTrim=!!s.assembly&&s.workflows.assembly?.version!=='component-assembly-v3';
+    const {restoration:plan}=await assembly.state(parent,frozen,legacyTrim);
     if(!plan?.versionId)bad(plan?.issues[0]?.reason??'请先核对缺失或未审核的组件。');
-    const result=await assembly.generateNode({...parent,protectDeleted:!!s.assembly,versionId:plan.versionId,revision:project.revision},frozen);
+    const result=await assembly.generateNode({...parent,protectDeleted:!!s.assembly,versionId:plan.versionId,revision:project.revision},frozen,legacyTrim);
     step.layeredNodeId=result.nodeId;step.layered=plan.versionId;
     await afterRestore(projectId,record,item,step);
     advance(s,step,'adapt');
@@ -1267,6 +1287,6 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   }
   return decisions;
  }
- const {layerQuality,afterRestore}=createLayerQuality({service,components,layeredImageVersions,load,bad});
+ const {layerQuality,afterRestore}=createLayerQuality({service,components,layeredImageVersions,load,save,bad});
  return {scope,layerQuality,screenDecisions,checkAssembly,assemblyPlan,freeze,task,index,control,comparison,drift,quick:revisions.quick,revision:revisions.revision,createRevision:revisions.createRevision};
 }

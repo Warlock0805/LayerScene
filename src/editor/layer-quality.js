@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {stableId} from './batch-workbench-layout.js';
 import {sourceToCanvas} from './page-state.js';
-import {pngSize,samplePng} from './png.js';
+import {pngSize,samplePng,trimLayerPng,trimComponentNoise} from './png.js';
 import {applyProgress} from './progress-fill.js';
 import {appearance,bodyBounds,difference,glyphMatch,nativeFill,raster,shapeMask} from './layer-quality-pixels.js';
 
@@ -90,7 +90,7 @@ function repeatedGroups(list,layout,source,images,issue){
  }
  return groups;
 }
-export async function auditLayers({snapshot:input,source,list,bytes,readSource,tracks=new Map(),protectedPage=false,corrections=[]}){
+export async function auditLayers({snapshot:input,source,list,bytes,readSource,tracks=new Map(),protectedPage=false,corrections=[],trimEdges=false,edgeOnly=false,edgeCache=new Map()}){
  const snapshot=structuredClone(input),{layout,assets}=snapshot,{layers,width,height}=layout;
  const images=layers.filter(l=>l.type==='image'),texts=layers.filter(l=>l.type==='text');
  const generated=new Map(),changes=[],issues=[],probes=[],refs=[];
@@ -106,12 +106,12 @@ export async function auditLayers({snapshot:input,source,list,bytes,readSource,t
   if(!pixels)pixels=samplePng(await readSource(),width,height);
   return pixels;
  }
- function replace(l,data,rule){
+ function replace(l,data,rule,metadata){
   const original=byId.get(l.versionId),hash=sha(data);
   if(hash===original.sha256)return false;
   const versionId=stableId('quality',l.versionId,hash);
   if(!byId.has(versionId)){
-   const next={componentId:l.componentId,versionId,sha256:hash,mime:'image/png',...pngSize(data),derivedFrom:l.versionId,qualityRule:rule};
+   const next={componentId:l.componentId,versionId,sha256:hash,mime:'image/png',...pngSize(data),derivedFrom:l.versionId,qualityRule:rule,...metadata};
    assets.push(next);byId.set(versionId,next);generated.set(hash,data);
   }
   l.versionId=versionId;
@@ -245,6 +245,31 @@ export async function auditLayers({snapshot:input,source,list,bytes,readSource,t
    :change.kind==='overlap'?!visible(layer):layer.type==='text'&&!!layer.content;
   if(!verified)throw Error('修正结果未通过本地复核 · '+change.name);
   change.verified=true;
+ }
+ // 组合检查完成后再派生图层。各实例独立补偿，不改变其他实例与原图坐标系。
+ if(trimEdges&&(!protectedPage||edgeOnly)){
+  for(const l of images){
+   const asset=byId.get(l.versionId);
+   if(protectedLayer(input,l,asset)||asset.qualityRule||l.qualityBinding||l.clip||l.progress||
+      l.imageFit==='cover'||l.sourceImage||/遮罩|蒙层|九宫格/.test(l.name)||l.width<=0||l.height<=0)continue;
+   const row=list?.rows?.find(r=>r.id===l.restorationMember?.id||r.name===role(l));
+   const clean=trimComponentNoise({...row,name:l.name+' '+(row?.name??'')});
+   const key=asset.sha256+':'+clean;
+   if(!edgeCache.has(key))edgeCache.set(key,trimLayerPng(await get(l),clean));
+   const crop=edgeCache.get(key);
+   if(!crop)continue;
+   if(crop.empty){issue(l,'trim','整张素材完全透明，保留原件核对');continue;}
+   const {edgeCrop, png,width:w,height:h}=crop;
+   const {left,top,sourceWidth,sourceHeight,noise}=edgeCrop;
+   const before=rect(l),sx=l.width/sourceWidth,sy=l.height/sourceHeight;
+   if(w*sx<1||h*sy<1){issue(l,'trim','裁边后小于一个设计像素，保留原件核对');continue;}
+   if(!replace(l,png,'edge-trim',{edgeCrop}))continue;
+   Object.assign(l,{x:l.x+left*sx,y:l.y+top*sy,width:w*sx,height:h*sy});
+   if(!matches(before,{x:l.x-left*sx,y:l.y-top*sy,width:l.width/w*sourceWidth,height:l.height/h*sourceHeight},1e-6))
+    throw Error('裁边后位置或缩放不一致 · '+l.name);
+   changes.push({id:l.id,name:l.name,kind:'trim',reason:(noise?'清理远端噪点并裁边':'裁去全透明外边')+
+    ' · '+sourceWidth+' × '+sourceHeight+' → '+w+' × '+h+' · 保持主体位置和大小',before,box:rect(l),verified:true});
+  }
  }
  for(const i of issues.filter(x=>x.kind==='identity')){
   const target=images.find(l=>l.id===i.id);

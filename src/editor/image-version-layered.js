@@ -91,7 +91,8 @@ export async function writeLayeredImageVersionSnapshot(service,ref,{layout,asset
  if(!ownedRef(ref))throw service.editError('请选择此界面的有效图版。',400);
  const frozen=await Promise.all(assets.map(async ({bytes,versionId,componentId,sha256,...metadata})=>{
   const stored=await storeLayeredAsset(service,ref.projectId,bytes,versionId,componentId,sha256);
-  return metadata.protected?{...metadata,...stored}:stored;
+  if(metadata.protected)return {...metadata,...stored};
+  return metadata.edgeCrop?{...stored,edgeCrop:metadata.edgeCrop}:stored;
  }));
  await Promise.all(evidence.map(async ({bytes,...item})=>{
   const file=evidenceFile(service,item);
@@ -798,7 +799,11 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
 
  async function adopt(ref){
   requireRef(ref);
-  return service.candidateOperation(ref.projectId,async()=>{
+  return service.candidateOperation(ref.projectId,()=>adoptLocked(ref));
+ }
+ // 集中审核已持有工程锁，将审核记录与采用版本一次写入。
+ async function adoptLocked(ref,qualityReviews){
+   requireRef(ref);
    await service.open(ref.projectId,{onlyIfClosed:true});
    const project=service.current(ref.projectId),page=service.pageFor(project,ref.pageId),revision=project.revision;
    const canvas=graph(project,page),stored=storedGraph(page),previous=canvas.nodes.find(n=>n.id===ref.nodeId)?.kind==='layered'?canvas.adoptedLayered:canvas.adoptedWhole;
@@ -841,9 +846,9 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    const adoption=saved??{nodeId:ref.nodeId,versionId:ref.versionId,name,kind,adoptedAt:new Date().toISOString(),componentSource,
     ...(designSize?{designSize}:{}),...(attachedRestoration?{attachedRestoration}:{})};
    const nextGraph=withImageVersionAdoption(stored,adoption);
+   if(qualityReviews)nextGraph.qualityReviews=qualityReviews;
    await service.save(project.id,{imageVersionCanvas:{pageId:page.id,graph:nextGraph}},revision);
    return adoption;
-  });
  }
 
  async function asset(projectId,hash){
@@ -1003,7 +1008,7 @@ export function createLayeredImageVersions(service,{workbenchLayout,observations
    await store(assetsRoot(service,ref.projectId),hash+'.png',bytes);
   }
   await publishSnapshot(ref,snapshot);
- },decorateCanvas,savedVersions,adopt,asset,image,uploadImage,save,restorationEdits,latestEdit,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
+ },decorateCanvas,savedVersions,adopt,adoptLocked,asset,image,uploadImage,save,restorationEdits,latestEdit,readAttachedVisual,attachedList,archiveAttachments,async componentList(ref){
   const {project,page,node}=await versionContext(ref);
   const saved=await readSnapshot(ref);
   const attached=!saved&&node?.kind==='layered'&&attachedLayout(project,ref);

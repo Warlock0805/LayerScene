@@ -133,7 +133,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  function ruleForm(container,r={},change=()=>{}){
   if(r.art==='角色、场景、图标、文字、按钮、面板和特效按目标风格完整重设计，保留身份与功能。')r={...r,art:undefined};
   const controls={},group=node('details');
-  group.append(node('summary','语言、重设计与停止条件'));
+  group.append(node('summary',container===batch('policy')?'布局与制作规则':'语言、重设计与停止条件'));
   const field=(key,label,choices,value)=>{
    const el=node(choices?'select':typeof value==='number'?'input':'textarea'),line=node('label',label);
    if(choices)options(el,Object.entries(choices),r[key]??value);
@@ -143,7 +143,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
     el.value=r[key]??value;
    }
    controls[key]=el;el.id=container.id+'-'+key;
-   line.append(el);(key==='layout'?container:group).append(line);
+   line.append(el);(key==='layout'&&container!==batch('policy')?container:group).append(line);
    el.onchange=change;
   };
   container.replaceChildren();
@@ -344,7 +344,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    try{await run();}
    catch(error){
     if(error.name!=='TypeError')throw error;
-    status.textContent=saving?'暂未收到保存结果。请保持修正内容不变并重试，系统会核对已有记录。':'复审预览连接中断，请重试。';
+    status.textContent=saving?'暂未收到保存结果。请保持修正内容不变并重试，系统会核对已有记录。':'检查连接中断，请重试。已保存的结果会自动复用。';
    }
    finally{
     button.disabled=false;button.setAttribute('aria-busy','false');button.textContent=previous;
@@ -353,70 +353,24 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    }
   });
  }
- const popup=id=>batch('popup-'+id),audit=popup('audit');
- let auditData;
- const popupWritable=p=>!p.disabled&&(!p.stale||p.reselected);
- function updateCount(){
-  popup('count').textContent='已选 '+auditData.pages.filter(p=>p.route!=='skip'&&popupWritable(p)).length+' / '+auditData.pages.length+' 页';
- }
- function showPopup(){
-  const {pages,batchId}=auditData,select=popup('page'),p=pages.find(x=>x.pageId===select.value);
-  const choices=[...pages,...auditData.references];
-  const base=choices.find(x=>x.pageId===p.baseId);
-  const pending=p.stale&&!p.reselected;
-  options(popup('base'),[...pending?[['pending','底图已变化 · 暂保留原记录']]:[],['','本页识别 · 核对底图'],...choices.filter(x=>p.baseIds.includes(x.pageId)).map(x=>[x.pageId,x.name+(x.external?' · 工程采用版':'')])],pending?'pending':p.baseId);
-  if(pending)popup('base').options[0].disabled=true;
-  for(const key of ['route','opacity','note','base']){
-   popup(key).disabled=p.disabled||pending&&key!=='base';
-   if(key!=='base')popup(key).value=p[key]??'';
-   popup(key).oninput=()=>{
-    p[key==='base'?'baseId':key]=key==='opacity'?popup(key).value===''?null:popup(key).valueAsNumber:popup(key).value|| (key==='base'?null:'');
-    if(key==='route')showPopup();
-    if(key==='base'){if(p.stale)p.reselected=true;p.opacity=null;p.sample=null;p.suggestedOpacity=null;showPopup();}
-    updateCount();
-   };
+ reviewAction('reassess',reviewStatus,'正在检查…',()=>`正在检查并修正 ${task.items.length} 页，保留原稿和人工决定。生图 0 次。`,async()=>{
+  checkSaved();
+  if(task.projectRevision==null)await read(task.batchId);
+  if(task.projectRevision==null)throw Error('服务尚未加载自动修正功能，请在更新服务后重试。');
+  if(layeredReview()){
+   await assembly.open(undefined,true);
+   reviewStatus.textContent=batch('quality-status').textContent;
+   return;
   }
-  popup('inherited').hidden=!p.reviewNote;
-  popup('feedback').textContent=p.reviewNote??'';
-  popup('note').placeholder=p.route==='whole'&&!p.reviewNote?'请说明必须整图复核的原因':'可选 · 只需补充新的要求';
-  const images=popup('pictures');
-  images.replaceChildren();
-  const candidate=row=>row.url??path()+'/creative/comparison?'+new URLSearchParams({batchId,pageId:row.pageId,type:'candidate',candidateId:row.candidateId});
-  for(const [title,src] of [['候选 · '+p.name,candidate(p)],['原图',p.source],['底图 · '+base?.name,base&&candidate(base)]]){
-   if(!src)continue;
-   const a=node('a',title),img=node('img');
-   a.href=img.src=src;a.target='_blank';a.rel='noopener';img.alt=title;a.append(img);images.append(a);
-  }
-  popup('hints').textContent=[...p.warnings,p.suggestedOpacity!=null&&'原图估计压暗 '+p.suggestedOpacity+'%',p.sample&&'候选周边估计压暗 '+p.sample.opacity+'% · 亮区 '+p.sample.bright+'%'].filter(Boolean).join(' · ')||'核对底图元素是否穿过遮罩或遮挡前景。';
-  updateCount();
- }
- popup('page').onchange=showPopup;
- popup('next').onclick=()=>{const s=popup('page');s.selectedIndex=(s.selectedIndex+1)%auditData.pages.length;showPopup();};
- popup('close').onclick=()=>audit.close();
- audit.oncancel=e=>{if(popup('save').disabled)e.preventDefault();};
- reviewAction('popup-open',reviewStatus,'正在核对层级…',()=> '正在比对原图、候选和同族底图，生图 0 次。',async()=>{
-  const expected=task,ref={action:'popupAudit',batchId:task.batchId,hash:task.hash};
-  const {pages,stamp,references}=await request('editor-control',ref);
+  const expected=task;
+  const result=await request('editor-control',{action:'reassess',batchId:task.batchId,hash:task.hash,automatic:true,operationId:crypto.randomUUID(),revision:task.projectRevision});
+  if(!result.automatic)throw Error('服务尚未完成自动修正，请更新服务后核对。');
   if(expected!==task||!panel.open)return;
-  if(!pages.length)throw Error('没有可复审的候选。');
-  auditData={...ref,pages,stamp,references};
-  options(popup('page'),pages.map(p=>[p.pageId,(p.disabled?'待核实 · ':p.recommended?'建议 · ':'')+p.name]),pages.find(p=>p.recommended&&!p.disabled)?.pageId);
-  popup('only').checked=false;showPopup();popup('status').textContent='';reviewStatus.textContent='预览完成，尚未保存。';audit.showModal();
+  await read(expected.batchId);
+  reviewStatus.textContent='检查完成 · 已保存修正清单，保留原候选和审核记录。生图 0 次。';
+  openWholeReview();
  });
- reviewAction('popup-save',popup('status'),'正在保存…',()=> '正在核对候选和依赖，生图 0 次。',async()=>{
-  const {pages,references,...ref}=auditData;
-  const changes=pages.filter(p=>(!popup('only').checked||p.pageId===popup('page').value)&&popupWritable(p)&&(p.route!=='skip'||p.registered)).map(({pageId,baseId,opacity,route,note,reselected})=>({pageId,baseId,opacity,route,note,reselected}));
-  if(!changes.length)throw Error('请选择需要处理的页面。');
-  const invalid=changes.find(p=>p.route==='whole'&&!p.note.trim()&&!pages.find(row=>row.pageId===p.pageId)?.reviewNote);
-  if(invalid){popup('page').value=invalid.pageId;showPopup();throw Error('请说明必须整图复核的原因。');}
-  popup('body').inert=popup('close').disabled=popup('only').disabled=true;
-  try{
-   const {saved}=await request('editor-control',{...ref,changes,confirmed:true});
-   await read(ref.batchId);audit.close();
-   reviewStatus.textContent='专项清单已保存 · '+saved+' 页 · 生图 0 次。识别组件时逐页核对。';
-  }finally{popup('body').inert=popup('close').disabled=popup('only').disabled=false;}
- });
- reviewAction('reassess',reviewStatus,'正在复审…',()=>`正在核对 ${task.items.length} 页的候选和历史审核记录，请稍候。生图 0 次。`,async()=>{
+ reviewAction('edit-corrections',reviewStatus,'正在读取…',()=> '正在读取修正清单…',async()=>{
   const expected=task;
   const data=await request('editor-control',{action:'reassess',batchId:task.batchId,hash:task.hash});
   if(expected!==task||!panel.open)return;
@@ -427,7 +381,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   reviewAlert.textContent='';
   const order=Object.keys(stageNames);
   batch('audit-rows').replaceChildren(...data.pages.sort((a,b)=>order.indexOf(a.route)-order.indexOf(b.route)).map(auditEntry));
-  reviewStatus.textContent='复审预览已生成，尚未保存。';
+  reviewStatus.textContent='核对需要调整的修正项，保存后生效。';
   reviewDialog.showModal();reviewDialog.scrollTop=0;
  });
  batch('review-close').onclick=()=>{if(!busy)reviewDialog.close();};
@@ -718,7 +672,12 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(!batch('compare').open)batch('compare').showModal();
   batch('compare').scrollTop=batch('review-body').scrollTop=0;
  }
- batch('central').onclick=()=>{const pages=reviewable(),start=pages.find(i=>!i.editedFrom&&(!i.review||i.needsReview||i.review.decision==='pass'&&!i.adopted))??pages[0];if(start)inspect(start,true);};
+ const layeredReview=()=>!!task&&(!!task.assembly||task.stage==='restore'||!!task.layerCount&&!reviewable().some(p=>!p.hasLayers&&!reviewedWhole(p)));
+ const openWholeReview=()=>{const pages=reviewable(),start=pages.find(i=>!i.editedFrom&&(!i.review||i.needsReview||i.review.decision==='pass'&&!i.adopted))??pages[0];if(start)inspect(start,true);};
+ batch('central').onclick=()=>layeredReview()?assembly.open():openWholeReview();
+ batch('whole-review').onclick=openWholeReview;
+ batch('layer-review').onclick=()=>assembly.open();
+ batch('layer-check').onclick=()=>assembly.open(undefined,true);
  batch('collect').onclick=()=>openQuick('latest',getPage().id,task.batchId,'',true);
  batch('return').onclick=()=>{if(!busy)batch('compare').close();};
  batch('compare').oncancel=e=>{if(busy)e.preventDefault();};
@@ -752,7 +711,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   const saved=adopt?row.name+' 已通过并采用整图。':decision==='repair'?row.name+' 已标记返修 · '+(selected.map(id=>defects[id]).join('、')||'其他')+'。':'已保存审核意见。';
   message.textContent=saved;
   const pages=reviewable(),at=pages.findIndex(p=>p.pageId===previous.pageId);
-  const next=pages.slice(at+1).find(i=>!i.editedFrom);
+  const next=pages.slice(at+1).find(i=>!i.editedFrom&&!reviewedWhole(i)&&(!i.review||i.needsReview||i.review.decision==='pass'));
   if(previous.group&&at>=0&&next){
    inspect(next,true);batch('feedback').textContent='上一页 · '+saved;
   }else{
@@ -795,7 +754,9 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   detail.append(node('p','依赖待确认 '+d.missing.length+' 页'));
   const name=id=>d.pages.find(p=>p.pageId===id)?.name??'无底图';
   for(const p of d.pages)detail.append(node('p',p.name+' · '+p.originalName+' '+p.original+' / '+name(p.oldBase)+' → '+p.currentName+' '+p.current+' / '+name(p.newBase)));
-  parent.append(head,note,detail);
+  if(d.changed.length)parent.append(head,note);
+  else detail.append(head,note);
+  parent.append(detail);
  }
  function executionPanel(value){
   const own=batch('ownership'),e=value.execution,p=value.pauseInfo,links=batch('linked');
@@ -921,7 +882,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(batch('authorize-scope').checked)notice.textContent='已确认本次范围和预算。冻结后可复制执行提示词。';
   else notice.textContent='请核对并确认范围与独立预算。';
  };
- connect(batch('redo'),message,()=>openRevision());
+
  connect(batch('create-revision'),notice,async()=>{
   checkSaved();
   if(!batch('authorize-scope').checked)throw Error('请核对并确认范围与独立预算。');
@@ -933,7 +894,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  connect(batch('rework'),batch('feedback'),async()=>{
   batch('compare').close();await openQuick('redo',comparing.pageId,task.batchId,batch('note').value);
  });
- connect(batch('remake'),message,()=>openRevision(task.items.find(p=>p.review?.decision==='repair')?.pageId));
+ connect(batch('remake'),message,()=>openRevision(task.items.find(p=>p.phase==='restyle'&&!p.transfer&&!p.rework&&p.review?.decision==='repair')?.pageId));
  function progressLabel(state){
   if(state==='passed'&&task?.stage==='observe')return '已识别';
   if(state==='passed'&&task?.stage==='produce')return '已制作';
@@ -967,15 +928,16 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    const link=node('a','查看结果');link.href='/?'+new URLSearchParams({projectId:task.projectId,pageId:p.pageId,view:'versions',...(task.assembly&&p.layeredNodeId?{nodeId:p.layeredNodeId}:p.candidate?.id||p.resultVersionId?{nodeId:p.candidate?.id??p.resultVersionId}:{})});
    link.target='_blank';link.rel='noopener';line.append(link);
    state.textContent=[progressLabel(p.displayState??p.state),creativeStages[p.phase],p.repairRound?'本轮 '+(p.used+p.previousUsed-p.repairRound.previousUsed)+'/'+p.repairRound.limit+' 次 · 累计 '+(p.used+p.previousUsed)+' 次':(continuous()?p.used+p.previousUsed:p.used)+'/'+p.limit+' 次',!continuous()&&p.previousUsed&&'历史已用 '+p.previousUsed+' 次',p.queuedRepair?'首轮后返修':p.repair&&'历史返修 · '+p.repair.category,p.exhausted&&(p.review?.decision==='repair'&&continuous()?'已标记返修 · 待确认新一轮':'本页次数已用完'),p.adopted&&'已采用整图'].filter(Boolean).join(' · ');
+   const actions=node('div');actions.className='creative-actions';
    if(p.phase==='restyle'&&task.differences&&!task.cancelled&&!p.transfer&&!p.rework){
-    const redo=node('button','重新制作');redo.onclick=()=>openQuick('redo',p.pageId,task.batchId);info.append(redo);
+    const redo=node('button','重新制作');redo.onclick=()=>openQuick('redo',p.pageId,task.batchId);actions.append(redo);
    }
    if(p.candidate){
-    const compare=node('button','审核对照');compare.className='creative-inspect';compare.onclick=()=>inspect(p);
-    const group=node('div');group.className='creative-actions';
-    group.append(compare,node('span','候选已生成 · '+size(p.candidate)+(rowDefects(p).length?' · '+rowDefects(p).map(id=>defects[id]).join('、'):'')));
-    info.append(group);
+    const layers=p.hasLayers&&!task.cancelled;
+    const compare=node('button',layers?'审核分层稿':'审核对照');compare.className='creative-inspect';compare.onclick=()=>layers?assembly.open(p.pageId):inspect(p);
+    actions.append(compare,node('span','整图候选 · '+size(p.candidate)+(rowDefects(p).length?' · '+rowDefects(p).map(id=>defects[id]).join('、'):'')));
    }
+   if(actions.children.length)info.append(actions);
   }
   title.textContent=p.name;info.append(title,node('p',describe(p)));
   relation(info,p);
@@ -1023,12 +985,13 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
     const b=node('button','打开关联返工');connect(b,message,()=>freshTask(p.transfer.batchId));info.append(b);
    }
   }
-  for(const group of task?.supplements??[])if(group.pageIds.includes(p.pageId))info.append(node('p','补充要求 · '+group.text));
-  if(p.dependents?.length)info.append(node('p','关联页 · '+p.dependents.join('、')));
-  if(p.ruleVersion)info.append(node('p','制作要求 v'+p.ruleVersion+(p.needsReview?' · 新要求待复核':'')));
+  if(p.needsReview)info.append(node('p','制作要求 v'+p.ruleVersion+' · 新要求待复核'));
   const opinion=p.review?.comment??p.review?.note;
   if(opinion)info.append(node('p','人工审核 · '+opinion));
   const more=p.history.map(h=>[creativeStages[h.stage]??'历史',states[h.status]??({accepted:'已审核',paused:'已暂停',interrupted:'已中断',submitted:'等待回执'})[h.status]??h.status,h.id].join(' · '));
+  if(p.dependents?.length)more.unshift('关联页 · '+p.dependents.join('、'));
+  if(p.ruleVersion&&!p.needsReview)more.unshift('制作要求 v'+p.ruleVersion);
+  for(const group of task?.supplements??[])if(group.pageIds.includes(p.pageId))more.unshift('补充要求 · '+group.text);
   if(p.reason?.length>90)more.unshift(p.reason);
   if(p.reused)for(const link of p.reused)more.unshift(link.componentId+' · 复用 '+(task.items.find(i=>i.pageId===link.pageId)?.name??link.pageId)+' '+link.sourceComponentId);
   if(p.viewports)for(const v of p.viewports)more.unshift(size(v)+' · '+(v.issues.map(i=>i.message).join('，')||'检查通过'));
@@ -1099,10 +1062,10 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  }
  function setMode(next){
   if(task?.batchId!==next?.batchId)batch('fallback').open=batch('manage').open=false;
-  for(const id of ['range-label','stage-label','refresh'])batch(id).hidden=!!next;
+  for(const id of ['range-label','stage-label'])batch(id).hidden=!!next;
   batch('manage').hidden=!next;batch('pause').hidden=!next;
   if(task?.batchId!==next?.batchId){batch('filter').value='';reviewStatus.textContent='';}
-  task=next;batch('redo').hidden=!next?.differences||!!next.cancelled||next.items.every(p=>p.transfer||p.rework||p.phase!=='restyle');batch('filter').hidden=!task;
+  task=next;batch('filter').hidden=!task;
   for(const key of ['range','stage'])batch(key).disabled=!!task;
   batch('task').hidden=!task;batch('plan').hidden=!!task;
  }
@@ -1112,6 +1075,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   batch('prompt').value=task.approvalState==='none'?task.prompt:'';
   if(!batch('prompt').value)batch('fallback').open=false;
   showSupplements(batch('saved-requirements'),task.supplements,task.items);
+  batch('supplement-log').hidden=!task.supplements?.length;
   batch('current').textContent=(task.paused?'已暂停 · ':task.retryOnly?'仅重试失败 · ':'')+creativeStages[task.stage]+' · '+short(task.batchId);
   const running=task.items.filter(p=>p.state==='running'&&!p.rework&&!p.reclaim&&!p.waitingReview).map(p=>p.name+' · '+creativeStages[p.phase]);
   batch('stats').textContent='已消耗 '+task.used+' 次 · 剩余预算 '+task.remaining+' 次'+(['restyle','full'].includes(task.stage)?' · 已有候选 '+task.items.filter(p=>p.candidate||p.repair?.candidateId).length+' 页':'')+(task.budgetNotice?' · '+task.budgetNotice:'')+(running.length?'　'+stateLabel('running')+' '+running.join('、'):'');
@@ -1125,32 +1089,42 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   if(task.assembly)summary.textContent+=' · 还原完成 '+count('completed')+' 页 · 需返修 '+task.items.filter(p=>p.layerReview?.decision==='repair').length+' 页';
   if(task.stage==='restyle'||task.assembly&&task.budget>0)batch('stats').append(node('strong','　'+approvalLabel(task)));
   const candidates=reviewable(),pending=candidates.filter(p=>!p.editedFrom&&!p.review),repairs=candidates.filter(p=>!p.editedFrom&&(p.review?.decision==='repair'||!p.review&&p.assessment?.decision==='repair'&&!['layers','component','check'].includes(p.followUp?.route)));
-  batch('central').hidden=!restyling()||!candidates.length;
+  const whole=restyling()&&!!candidates.length,layered=layeredReview();
+  batch('central').hidden=layered?!task.layerCount||!!task.cancelled:!whole;
+  batch('central').textContent=layered?'集中审核分层稿':'集中审核';
+  batch('reassess').title=layered?'自动检查分层稿，另存修正候选并进入审核，保留原采用版。':'自动保存整图修正清单并进入审核，保留原候选。';
+  batch('whole-review').hidden=!whole||!layered;
+  batch('layer-review').hidden=batch('layer-check').hidden=layered||!task.layerCount||!!task.cancelled;
   const reviewed=candidates.filter(reviewedWhole),observe=batch('observe-reviewed');
   observe.hidden=task.stage!=='restyle'||!candidates.length||!!task.cancelled;
   observe.disabled=!reviewed.length;
   observe.textContent='一键批量识别组件 · 已通过并采用 '+reviewed.length+' 页';
   observe.title='核对本批次已采用整图，跳过已有清单、受保护或正在处理的页面。自动复制提示词，0 次生图。';
-  batch('popup-open').hidden=batch('reassess').hidden=batch('central').hidden||!!task.cancelled||!Object.hasOwn(task,'roles');
+  batch('edit-corrections').hidden=!whole||!!task.cancelled||!Object.hasOwn(task,'roles');
+  batch('reassess').hidden=layered?batch('central').hidden:batch('edit-corrections').hidden;
+  batch('reassess').textContent='自动检查并修正 · 0 次生图';
   const fixes=(task.assembly?candidates:task.items).filter(p=>pendingCorrections(p).length),outstanding=fixes.flatMap(pendingCorrections).length;
   const saved=task.reviewHistory?.length>0;
   const focus=batch('show-corrections'),guide=batch('review-next');
   focus.hidden=!outstanding;focus.textContent='查看待修正的 '+fixes.length+' 页';
-  guide.hidden=!outstanding;
+  const group=batch(layered&&task.layerCount===task.items.length?'earlier-stage':'task-actions');
+  if(observe.parentElement!==group)group.append(observe,focus);
+  guide.hidden=layered||!outstanding;
   guide.textContent='集中审核时点「通过并采用整图」，再一键批量识别组件。对应修正清单自动带入，保留原分层稿。';
-  if(saved&&!reviewStatus.textContent)reviewStatus.textContent='已保存复审 · 生图 0 次';
+  if(saved&&!layered&&!reviewStatus.textContent)reviewStatus.textContent='已保存复审 · 生图 0 次';
   batch('collect').hidden=!continuous()||!repairs.length&&!candidates.some(p=>p.review?.affected?.length)||!!task.cancelled;
-  batch('review-summary').hidden=!continuous()&&!saved&&!outstanding;
+  batch('review-summary').hidden=layered||!continuous()&&!saved&&!outstanding;
   batch('review-summary').textContent='待人工审核 '+pending.length+' 页 · 待返修 '+repairs.length+' 页 · 待修正 '+outstanding+' 项。'+(count('waiting')||running.length?'先完成首轮，保留历史版本。':'');
   const counts=new Map();
   for(const p of task.items)counts.set(p.displayState,(counts.get(p.displayState)??0)+1);
-  batch('totals').textContent='共 '+task.total+' 页　'+[...counts].map(([k,n])=>progressLabel(k)+' '+n).join('　')+'　跳过 '+task.skipped;
+  batch('totals').textContent=(layered&&whole?'分层稿 '+task.layerCount+' 页　整图进度 · ':'')+'共 '+task.total+' 页　'+[...counts].map(([k,n])=>progressLabel(k)+' '+n).join('　')+'　跳过 '+task.skipped;
   edits=structuredClone(task.links??{});independent=structuredClone(task.independent??{});
   batch('suggest-status').textContent='';
   executionPanel(task);showDifferences(task);
+  batch('task-log').open=!!(task.paused||task.execution?.pending||task.execution?.interrupted||task.approvalState==='pending');
   batch('audit').hidden=!restyling();
   batch('amendments').hidden=!!task.revisionOf||!!task.children?.some(c=>!c.cancelled);
-  batch('remake').hidden=continuous()||!task.items.some(p=>!p.transfer&&p.review?.decision==='repair');
+  batch('remake').hidden=!!task.cancelled||!task.items.some(p=>p.phase==='restyle'&&!p.transfer&&!p.rework&&p.review?.decision==='repair');
   batch('recopy').disabled=!!task.cancelled||!!task.assembly&&task.items.every(p=>p.state==='completed');
   batch('stop').textContent=task.stopReason||(!task.workflows.design&&restyling()?'历史批次 · 继续前请核对最新要求与底图关系。':'');
   batch('amend-title').textContent='追加要求 · 当前 v'+task.ruleVersion;
@@ -1158,10 +1132,9 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   updateRules=ruleForm(batch('update'),task.rules);
   rows();
   batch('pause').disabled=task.paused||!count('running')&&!count('waiting')&&!task.automaticRepair;
-  batch('resume').textContent=task.continuity?'按分级策略继续':'继续未完成任务';
+  batch('resume').textContent='仅恢复原任务';
   batch('resume').disabled=!!task.cancelled||!task.paused&&!task.retryOnly||task.items.some(p=>p.unknown);
-  batch('retry').disabled=!!task.cancelled||!task.items.some(i=>i.state==='failed'&&!(i.phase==='restyle'&&i.used));
-  for(const id of ['pause','resume','retry'])batch(id).hidden=batch(id).disabled;
+  for(const id of ['pause','resume'])batch(id).hidden=batch(id).disabled;
  }
  async function read(id){
   const value=await request('task?batchId='+id);
@@ -1260,7 +1233,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   history(frozen.batchId);show(frozen);await copy();
  });
  const assembly=initCreativeAssembly({batch,node,request,connect,checkSaved,api,path,acceptProject,panel,reviewStatus,
-  current:()=>task,show,freshTask,copy,select:frozen=>{
+  current:()=>task,read,freshTask,copy,select:frozen=>{
    plan.batches.unshift({...frozen,items:undefined,total:frozen.items.length});history(frozen.batchId);show(frozen);
   }});
  connect(batch('observe-reviewed'),reviewStatus,async()=>{
@@ -1296,10 +1269,11 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }
  });
  connect(batch('recopy'),message,copy);
- connect(batch('check'),message,()=>read(task.batchId));
- connect(batch('refresh'),message,()=>fresh());
- for(const action of ['pause','resume','retry'])connect(batch(action),message,async()=>{
+
+ for(const action of ['pause','resume'])connect(batch(action),message,async()=>{
+  if(action!=='pause'&&(!quick.open||sending||quickContext.intent!=='continue'||quickPlan?.batchId!==task?.batchId))return;
   await request('control',{batchId:task.batchId,hash:task.hash,action});await read(task.batchId);
+  if(action==='resume')quick.close();
   message.textContent=task.paused?'已暂停后续制作，已发出的调用仍需核对回执。':'已更新范围，复制接续提示词后继续。';
  });
  connect(batch('batch-open'),message,async()=>{
@@ -1309,7 +1283,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   try{await fresh(true);}finally{batch('history').disabled=false;}
   const poll=async()=>{
    if(!panel.open)return;
-   if(task&&!busy&&!batch('layer-review').open&&!batch('assembly-plan').open&&!batch('manage').open&&!quick.open&&!revision.open&&!batch('compare').open&&!batch('amendments').open)try{
+   if(task&&!busy&&!batch('quality-dialog').open&&!reviewDialog.open&&!batch('assembly-plan').open&&!batch('manage').open&&!quick.open&&!revision.open&&!batch('compare').open&&!batch('amendments').open)try{
     const current=task,next=await request('task?batchId='+task.batchId);
     if(panel.open&&!busy&&task===current&&JSON.stringify(current)!==JSON.stringify(next))show(next);
    }catch(e){message.textContent=e.message;}
@@ -1502,6 +1476,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }
   if(d.amend&&!d.upgrade&&d.canConfirm)brief.append(node('p','确认后保存为本批次要求 v'+(d.requirement+1)+'，不新建批次，不增加预算。'));
   if(d.duplicate)brief.append(node('p','相同要求已经冻结，本次直接接续。'));
+  if(d.range==='failed')brief.append(node('p','仅恢复本次列出的失败页，其他等待页保持原状。'));
   if(d.allWaiting&&d.reuse)brief.append(node('p','确认后继续所有等待项，结束仅重试失败页的限制。'));
   if(d.owner&&!d.canTransfer)brief.append(node('p','执行对话 '+d.owner));
   if(d.canConfirm){
@@ -1515,7 +1490,15 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   feedback.textContent=d.blockers.join('\n')||notice||(missing?'待选择 · 请确认生图授权'+(d.budget?'或仅保存预算':'')+'。':
    d.request.authorizeGeneration?'待确认授权 · 保存后将自动核验并复制。':d.request.budgetOnly?'仅保存预算 · 不授权生图。':
    d.existingApprovalId&&!d.transfer?'已有授权 · 复制前重新校验。':'');
-  batch('quick-latest').hidden=!d.canUpdate||d.request.intent!=='continue';
+  const continuing=d.request.intent==='continue';
+  batch('latest').hidden=!d.canUpdate||!continuing||d.range==='failed';
+  batch('latest').textContent=d.changed?.length?'按最新规则继续（推荐）':'按最新规则继续';
+  batch('resume').hidden=!continuing||d.range==='failed'||d.batchId!==task?.batchId||batch('resume').disabled;
+  if(continuing){
+   batch('adjust-range').hidden=!d.hasFailures;
+   options(batch('quick-range'),[['auto','继续未完成项'],['failed','仅重试失败项']],d.request.range);
+  }
+  batch('redo').hidden=d.request.intent!=='redo'||!d.canUpdate;
   batch('breakdown').hidden=false;
   batch('quick-options').hidden=false;
   batch('recheck').hidden=d.canConfirm;
@@ -1528,7 +1511,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   transferChat.disabled=true;
   clearTimeout(quickTimer);
   quickPlan=null;confirmQuick.disabled=true;batch('recheck').hidden=true;
-  batch('breakdown').hidden=batch('quick-latest').hidden=true;
+  batch('breakdown').hidden=batch('latest').hidden=true;
   batch('matches').replaceChildren();brief.replaceChildren();feedback.textContent='';
   if(quickContext.intent==='redo'&&!problem.value.trim()){feedback.textContent='写下问题，自动判断影响范围。';return;}
   feedback.textContent='正在核对原图、已完成结果和任务进度…';
@@ -1556,13 +1539,15 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   quickContext={intent,pageId:id,batchId,collect,projectId:getProject().id};
   receipt=null;chatChoice.hidden=true;transferChat.checked=false;
   batch('quick-title').textContent=collect?'统一返修':intents[intent]+(intent==='redo'?' · '+(getProject().pages.find(p=>p.id===id)?.name??'当前页'):'');
-  batch('quick-range').value='auto';batch('adjust-range').hidden=batch('adjust').hidden=intent!=='redo';
+  options(batch('quick-range'),Object.entries(rangesQuick),'auto');batch('adjust-range').hidden=intent!=='redo';
   batch('question').hidden=collect||intent==='continue';
   batch('hint').hidden=intent!=='latest';
   batch('question-label').textContent=intent==='latest'?'补充制作要求（选填）':'想改哪里？';
   problem.placeholder=intent==='latest'?'例如：猜拳系列的人物还是诸葛亮，共用区域不一致。请按传奇题材重新设计角色。':'例如：角色还保留原来的造型，几个界面的共用按钮不一致。';
   batch('quick-options').open=batch('breakdown').open=false;
-  batch('quick-options').hidden=true;
+  batch('quick-options').hidden=intent!=='redo';
+  batch('resume').hidden=true;
+  batch('redo').hidden=intent!=='redo'||!task?.differences||task.cancelled||task.items.every(p=>p.transfer||p.rework||p.phase!=='restyle');
   batch('quick-prompt').value='';batch('quick-prompt').hidden=true;
   problem.value=note;confirmQuick.textContent='确认并复制到 Codex';
   if(!quick.open)quick.showModal();
@@ -1580,9 +1565,9 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
  batch('quick-close').onclick=()=>quick.close();
  quick.oncancel=e=>{if(sending)e.preventDefault();};
  quick.onclose=()=>{++analysisId;clearTimeout(quickTimer);};
- batch('quick-latest').onclick=()=>openQuick('latest',quickContext.pageId,quickPlan.approvalState==='pending'?quickPlan.batchId:quickPlan.rootId);
- for(const [button,intent] of [['page-redo','redo'],['continue','continue'],['batch-continue','continue'],['batch-redo','redo'],['latest','latest']]){
-  batch(button).onclick=()=>openQuick(intent,getPage().id,button==='batch-continue'||button==='latest'&&(!task?.revisionOf||task.revisionOf.range==='all')?task?.batchId:undefined);
+ batch('latest').onclick=()=>openQuick('latest',quickContext.pageId,quickPlan.approvalState==='pending'?quickPlan.batchId:quickPlan.rootId);
+ for(const [button,intent] of [['page-redo','redo'],['continue','continue'],['batch-continue','continue'],['batch-redo','redo']]){
+  batch(button).onclick=()=>openQuick(intent,getPage().id,button==='batch-continue'?task?.batchId:undefined);
  }
  async function copyQuick(d){
   const field=batch('quick-prompt');
@@ -1616,7 +1601,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   }
   if(controls)controls.disabled=true;
   sending=true;
-  for(const el of [confirmQuick,transferChat,problem,batch('quick-range'),batch('quick-close'),batch('quick-latest'),batch('original'),batch('adjust')])el.disabled=true;
+  for(const el of [confirmQuick,transferChat,problem,batch('quick-range'),batch('quick-close'),batch('latest'),batch('original')])el.disabled=true;
   try{
    checkSaved();
    if(getProject().id!==quickContext.projectId)throw Error('工程已切换，请重新打开。');
@@ -1626,7 +1611,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
    if(d.request.authorizeGeneration&&receipt.generationApproval?.id!==d.operationId){
     receipt=null;throw Error('未核实本次生图授权，请重新查看任务状态。');
    }
-   chatChoice.hidden=batch('question').hidden=batch('quick-options').hidden=batch('quick-latest').hidden=batch('recheck').hidden=true;
+   chatChoice.hidden=batch('question').hidden=batch('quick-options').hidden=batch('latest').hidden=batch('recheck').hidden=true;
    brief.replaceChildren(node('h3',d.upgrade?'原批次 '+short(receipt.batchId)+' · '+d.skill+' · 剩余 '+receipt.remaining+' 次':'已准备 '+d.targets.length+' 页的'+(receipt.revisionOf?'关联任务':'原任务')+' · '+short(receipt.batchId)),
     node('p',(d.prepay?'本轮 '+d.targets.length+' 页，含返工 '+d.targets.filter(x=>x.category==='返工').length+' 页。':'只接续未完成项。')+'已有结果、调用记录和原冻结版本保留。'));
    if(receipt.execution?.owner)chatTarget(brief,receipt.execution.owner);
@@ -1643,18 +1628,24 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   finally{
    sending=false;
    if(controls)controls.disabled=false;
-   for(const el of [confirmQuick,transferChat,problem,batch('quick-range'),batch('quick-close'),batch('quick-latest'),batch('original'),batch('adjust')])el.disabled=false;
+   for(const el of [confirmQuick,transferChat,problem,batch('quick-range'),batch('quick-close'),batch('latest'),batch('original')])el.disabled=false;
    if(!quickPlan)confirmQuick.disabled=true;
   }
  };
- for(const key of ['original','adjust'])batch(key).onclick=async()=>{
+ batch('redo').onclick=async()=>{
+  if(sending)return;
+  const {pageId,batchId}=quickContext;
+  quick.close();
+  if(!panel.open)await batch('batch-open').onclick();
+  try{if(batchId&&batchId!==task?.batchId)await freshTask(batchId);await openRevision(pageId,problem.value);}catch(e){message.textContent=e.message;}
+ };
+ batch('original').onclick=async()=>{
   if(!quickPlan||sending)return;
   const d=quickPlan;
   quick.close();
   if(!panel.open)await batch('batch-open').onclick();
   try{
    await freshTask(d.batchId);
-   if(key==='adjust')await openRevision(d.request.pageId,d.request.note);
   }catch(e){message.textContent=e.message;}
  };
  return {render,openStyle};

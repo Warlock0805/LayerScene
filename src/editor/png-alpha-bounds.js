@@ -14,7 +14,9 @@ export function visitPngRows({width,height,depth,channels,raw,passes},visit){
   let previous=Buffer.alloc(stride),current=Buffer.alloc(stride);
   for(let row=0;row<h;row++){
    const filter=raw[offset++];
-   for(let column=0;column<stride;column++){
+   if(filter===0){
+    raw.copy(current,0,offset,offset+stride);offset+=stride;
+   }else for(let column=0;column<stride;column++){
     const a=column>=pixelBytes?current[column-pixelBytes]:0,b=previous[column],
      c=column>=pixelBytes?previous[column-pixelBytes]:0;
     const addition=filter===1?a:filter===2?b:filter===3?((a+b)>>1):filter===4?paeth(a,b,c):0;
@@ -33,31 +35,64 @@ export function pngRowSample(depth,row,index){
  return (row[bit>>3]>>(8-depth-(bit&7)))&((1<<depth)-1);
 }
 
-export function pngAlphaBounds(format,minAlpha=1){
+// 一次解码同时记录原轮廓和可靠主体。按行列投影，避免对高清原件反复解滤波。
+export function pngAlphaBounds(format,cleanNoise=false){
  const {width,height,depth,color,channels,transparency}=format;
- if(!transparency&&color!==4&&color!==6)return [0,0,width,height];
+ if(!transparency&&color!==4&&color!==6)return {alphaBounds:[0,0,width,height]};
  const sample=(row,index)=>pngRowSample(depth,row,index);
  const transparent=color===0?[transparency.readUInt16BE(0)]:
   color===2?[transparency.readUInt16BE(0),transparency.readUInt16BE(2),transparency.readUInt16BE(4)]:null;
- const pixelVisible=(row,x)=>{
-  const index=x*channels;
-  if(color===4||color===6)return sample(row,index+channels-1)>=(minAlpha===1?1:minAlpha*(depth===16?257:1));
-  if(color===3)return (transparency[sample(row,index)]??255)>=minAlpha;
-  return transparent.some((value,channel)=>sample(row,index+channel)!==value);
+ const alpha=(row,i)=>{
+  const index=i*channels;
+  if(color===4||color===6)return sample(row,index+channels-1);
+  if(color===3)return transparency[sample(row,index)]??255;
+  return transparent.some((value,channel)=>sample(row,index+channel)!==value)?255:0;
  };
- let left=width,top=height,right=0,bottom=0;
- visitPngRows(format,(current,w,x,y,dx)=>{
-   let first=0,last=w-1;
-   while(first<w&&!pixelVisible(current,first))first++;
-   if(first<w){
-    while(last>first&&!pixelVisible(current,last))last--;
-    left=Math.min(left,x+first*dx);
-    right=Math.max(right,x+last*dx+1);
-    top=Math.min(top,y);
-    bottom=Math.max(bottom,y+1);
-   }
+ const axes=[new Uint16Array(width),new Uint16Array(height)];
+ const faint=cleanNoise===true?[new Uint32Array(width),new Uint32Array(height)]:null;
+ const threshold=depth===16?257:1;
+ visitPngRows(format,(row,w,x,y,dx)=>{
+  let peak=axes[1][y];
+  for(let i=0;i<w;i++,x+=dx){
+   const a=color===6&&depth===8?row[i*4+3]:alpha(row,i);
+   if(faint&&a>threshold&&a<4*threshold){faint[0][x]++;faint[1][y]++;}
+   if(a>axes[0][x])axes[0][x]=a;
+   if(a>peak)peak=a;
+  }
+  axes[1][y]=peak;
  });
- return right?[left,top,right,bottom]:null;
+ const bounds=min=>{
+  const visible=v=>v>=min;
+  return [axes[0].findIndex(visible),axes[1].findIndex(visible),
+   axes[0].findLastIndex(visible)+1,axes[1].findLastIndex(visible)+1];
+ };
+ const outer=bounds(1);
+ if(!outer[2])return {alphaBounds:null};
+ if(!cleanNoise||Math.max(width,height)<128||transparent)return {alphaBounds:outer};
+ const core=bounds(depth===16?4*257:4);
+ if(!core[2])return {alphaBounds:outer};
+ if(cleanNoise==='legacy'){
+  const alphaBounds=outer.map((v,i)=>Math.abs(core[i]-v)>Math.max(8,(outer[2+i%2]-outer[i%2])*.04)
+   ?core[i]+(i<2?-3:3):v);
+  return {alphaBounds};
+ }
+ let noise=false;
+ const alphaBounds=outer.map((v,i)=>{
+  const axis=i%2,limit=Math.max(8,(outer[2+axis]-outer[axis])*.04);
+  const dir=i<2?-1:1;
+  let edge=core[i];
+  // 与主体分离但成片的微弱阴影也要保留。跳过全图散布的最低一级量化噪声。
+  for(let j=v;j!==edge;j-=dir){
+   const k=j+(i<2?0:-1),counts=faint[axis];
+   if(counts[k]>1||counts[k]&&counts[k-dir]){edge=j;break;}
+  }
+  // 只跨过完全透明的间隔清理远端散点，连续的低透明度尾迹完整保留。
+  while(edge!==v&&axes[axis][edge+(i<2?-1:0)])edge+=dir;
+  if(Math.abs(edge-v)<=limit)return v;
+  noise=true;
+  return core[i]+dir*Math.max(3,Math.abs(edge-core[i]));
+ });
+ return {alphaBounds,noise};
 }
 
 export function cropPngRows(format,[left,top,right,bottom]){

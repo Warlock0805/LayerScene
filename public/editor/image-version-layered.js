@@ -2,7 +2,7 @@ import {openRevisionDialog,rememberLayerOriginal,revisionNotice} from './manual-
 import {editLayers,layerIsLocked,layerStackUnits,removeDegenerateGroups} from './layer-organization.js';
 import {createLayerImagePicker,isLocked,layerFontFields,readLayerTextStyle,createLayerControls,targetFor,renderLayerProperties,createLayerCanvas,offerLayerMove,renderLayer,placeLayer,handleLayerShortcut} from './layer-controls.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
-import {downloadLayerPng,renderPagePreview,setupLayerExportMode} from './export-panel.js';
+import {downloadLayerPng,edgeImageStyle,renderPagePreview,setupLayerExportMode} from './export-panel.js';
 import {readEditorPng} from './scoped-references.js';
 import {defaultImageVersionTextStyle} from './text-renderer.js';
 
@@ -266,6 +266,13 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
  });
  const observer=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(snapshot&&canvas.fitted&&!drag)canvas.restore();}):null;
 
+ function alignImage(item,layer){
+  const image=item.querySelector('img');
+  const asset=snapshot.assets.find(a=>a.versionId===layer.versionId);
+  if(!image||asset?.qualityRule!=='edge-trim')return;
+  Object.assign(image.style,edgeImageStyle(layer,asset)??{width:'',height:'',transformOrigin:'',transform:''});
+ }
+
  function renderStage(){
   design.replaceChildren();
   if(!snapshot)return;
@@ -281,6 +288,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
    renderLayer(item,layer,{name:layer.name,url:pictures.get(layer.versionId),onError:()=>{
     if(item.isConnected)status.textContent='素材缺失或无法显示：'+layer.name;
    }});
+   if(layer.type==='image')alignImage(item,layer);
    canvas.bind(item,layer);
    design.append(item);
   }
@@ -297,6 +305,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
     renderLayer(item,layer,{name:layer.name});
    }else{
     placeLayer(item,layer);
+    alignImage(item,layer);
     item.setAttribute('aria-label',layer.name);
     item.querySelector('img').alt=layer.name;
    }

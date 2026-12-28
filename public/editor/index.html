@@ -972,22 +972,21 @@
  <div class="creative-actions creative-tools">
   <button id="creative-batch-continue" class="primary">继续制作</button>
   <button id="creative-batch-redo">重新制作</button>
-  <button id="creative-latest">全部按最新规则继续</button>
-  <button id="creative-pause" hidden>暂停后续制作</button>
+   <button id="creative-pause" hidden>暂停后续制作</button>
   <label id="creative-stage-label">处理阶段 <select id="creative-stage"></select></label>
   <label id="creative-range-label">选择范围 <select id="creative-range"></select></label>
   <select id="creative-filter" aria-label="审核筛选" hidden></select>
-  <button id="creative-refresh">刷新范围</button>
   <label>查看任务 <select id="creative-history"></select></label>
   <details id="creative-manage" hidden>
    <summary>更多操作</summary>
    <div class="creative-actions">
-    <button id="creative-check">更新进度</button>
     <button id="creative-recopy">仅复制已有提示词</button>
-    <button id="creative-resume">仅恢复原任务</button>
-    <button id="creative-retry">仅重试失败项目</button>
-    <button id="creative-redo" hidden>高级返工</button>
-    <button id="creative-popup-open" hidden>调整弹窗层级要求 · 0 次生图</button>
+    <button id="creative-whole-review" hidden>查看整图审核</button>
+    <button id="creative-layer-review" hidden>审核已有分层稿</button>
+    <button id="creative-layer-check" hidden>检查并修正已有分层稿 · 0 次生图</button>
+    <button id="creative-edit-corrections" hidden>调整修正清单</button>
+    <button id="creative-remake" hidden>选择返修页新建批次</button>
+    <div id="creative-earlier-stage"></div>
     <div id="creative-owner-actions"></div>
    </div>
   </details>
@@ -1009,18 +1008,23 @@
    </div>
    <div id="creative-task" hidden>
     <h3 id="creative-current"></h3><p id="creative-stats"></p><p id="creative-component-summary" hidden></p>
-    <div class="creative-actions"><button id="creative-central" class="primary" hidden>集中审核</button><button id="creative-assemble" class="primary" hidden>一键制作并还原</button><button id="creative-quality" hidden>按最新标准检查并修正 · 0 次生图</button><button id="creative-layer-central" class="primary" hidden>分层稿集中审核</button><button id="creative-observe-reviewed" hidden>一键批量识别组件</button><button id="creative-reassess" hidden>按最新标准重新审核 · 0 次生图</button><button id="creative-collect" hidden>统一返修</button></div>
+    <div class="creative-actions" id="creative-task-actions">
+     <button id="creative-central" class="primary" hidden>集中审核</button>
+     <button id="creative-assemble" class="primary" hidden>一键制作并还原</button>
+     <button id="creative-reassess" hidden>自动检查并修正 · 0 次生图</button>
+     <button id="creative-collect" hidden>统一返修</button>
+     <button id="creative-observe-reviewed" hidden>一键批量识别组件</button>
+     <button id="creative-show-corrections" hidden></button>
+    </div>
     <p id="creative-review-status" role="status" aria-live="polite"></p>
     <p id="creative-review-summary" hidden></p>
-    <button id="creative-show-corrections" hidden></button>
     <p id="creative-review-next" hidden></p>
-    <div id="creative-saved-requirements"></div>
-    <div id="creative-ownership"></div>
+    <details id="creative-supplement-log"><summary>已保存的补充要求</summary><div id="creative-saved-requirements"></div></details>
+    <details id="creative-task-log"><summary>执行对话与任务记录</summary><div id="creative-ownership"></div></details>
     <div id="creative-audit">
      <div id="creative-versions"></div>
      <div id="creative-linked"></div>
      <p id="creative-stop"></p>
-     <button id="creative-remake">选择返修页新建批次</button>
      <details id="creative-amendments"><summary id="creative-amend-title">追加要求</summary>
       <div id="creative-revisions"></div><div id="creative-update"></div>
       <button id="creative-suggest">填入待处理页的底图建议</button>
@@ -1034,23 +1038,6 @@
    <p role="status" id="creative-message"></p>
   </aside>
  </div>
-</dialog>
-<dialog id="creative-popup-audit" class="creative-dialog" aria-labelledby="popup-audit-title">
- <div class="creative-header"><strong id="popup-audit-title">弹窗层级专项复审 · 0 次生图</strong><button id="creative-popup-close">关闭</button></div>
- <section id="creative-popup-body">
-  <div class="creative-actions"><label>核对页面<select id="creative-popup-page"></select></label><button id="creative-popup-next">下一页</button><strong id="creative-popup-count"></strong></div>
-  <div id="creative-popup-pictures"></div>
-  <p id="creative-popup-hints"></p>
-  <div class="creative-actions">
-   <label>处理方式<select id="creative-popup-route"><option value="skip">跳过</option><option value="layers">分层还原</option><option value="component">补全前景组件</option><option value="check">待核对</option><option value="whole">需整图复核</option></select></label>
-   <label>复用底图<select id="creative-popup-base"></select></label>
-   <label>遮罩浓度 %<input id="creative-popup-opacity" type="number" min="0" max="100" placeholder="识别时核对"></label>
-  </div>
-  <div id="creative-popup-inherited" hidden><strong>已关联集中审核返修意见 · 识别、制作和分层还原时自动带入</strong><div id="creative-popup-feedback"></div></div>
-  <textarea rows="2" maxlength="1600" id="creative-popup-note" placeholder="可选 · 只需补充新的要求"></textarea>
-  <p>周边采样仅供参考。识别时核实底图、独立遮罩和前景。保存只更新专项清单，保留已有审核、人工返修和原修正项。</p>
- </section>
- <section class="creative-actions"><label><input type="checkbox" id="creative-popup-only">只保存当前页</label><button id="creative-popup-save" class="primary">保存专项清单</button><span id="creative-popup-status" role="status"></span></section>
 </dialog>
 <dialog id="creative-assembly-plan" class="creative-dialog" aria-labelledby="assembly-title">
  <div class="creative-header"><h2 id="assembly-title">一键制作并还原</h2><button id="creative-assembly-close">关闭</button></div>
@@ -1069,13 +1056,13 @@
  </section>
 </dialog>
 <dialog id="creative-quality-dialog" class="creative-dialog" aria-labelledby="creative-quality-title">
- <div class="creative-header"><h2 id="creative-quality-title">分层稿复审</h2>
+ <div class="creative-header"><h2 id="creative-quality-title">集中审核 · 分层稿</h2>
   <span id="creative-quality-summary"></span><button id="creative-quality-close">关闭</button>
  </div>
  <div class="quality-main">
   <aside>
    <input type="search" id="creative-quality-search" placeholder="搜索界面、图层或问题" aria-label="搜索复审">
-   <select id="creative-quality-filter" aria-label="筛选结果"><option value="all">全部界面</option><option value="fix">可自动修正</option><option value="check">需核对</option><option value="saved">已生成修正版</option><option value="protected">已保护或跳过</option></select>
+   <select id="creative-quality-filter" aria-label="审核状态"><option value="all">全部</option><option value="pending">待审核</option><option value="repair">需返修</option><option value="pass">已通过</option></select>
    <div id="creative-quality-list"></div>
   </aside>
   <section>
@@ -1090,39 +1077,21 @@
     <div><div><img id="creative-quality-left" alt="采用整图或修正前分层稿"></div></div><div><div><img id="creative-quality-right" alt="当前分层稿"><span id="creative-quality-marker" hidden></span></div></div>
    </div></div>
    <p id="creative-quality-preview" role="status"></p>
-   <div id="creative-quality-findings"></div>
-   <div id="creative-quality-actions" class="creative-actions">
-    <input id="creative-quality-note" maxlength="1000" placeholder="审核意见（选填）" aria-label="复审意见">
-    <button id="creative-quality-pass">复核通过</button><button id="creative-quality-repair">待局部返修</button><button id="creative-quality-hold">暂不处理</button>
-   </div>
+   <details id="creative-quality-record"><summary id="creative-quality-count">检查记录</summary><div id="creative-quality-findings"></div></details>
+   <details id="creative-quality-reasons"><summary>返修缺陷与补充意见</summary>
+    <div class="creative-actions" id="creative-quality-defects"></div>
+    <input id="creative-quality-note" maxlength="800" placeholder="审核意见（选填）" aria-label="审核意见">
+   </details>
   </section>
  </div>
  <div class="creative-actions quality-footer">
-  <button id="creative-quality-select">全选可修正页</button><button id="creative-quality-clear">清空</button>
-  <button id="creative-quality-apply" class="primary" disabled>保存修正候选</button>
-  <span id="creative-quality-status" role="status"></span>
- </div>
-</dialog>
-<dialog id="creative-layer-review" class="creative-dialog" aria-labelledby="creative-layer-title">
- <div class="creative-header"><h2 id="creative-layer-title">分层稿集中审核</h2>
-  <select aria-label="对照方式" id="creative-layer-mode"><option value="pair">并排</option><option value="overlay">叠加</option><option value="difference">差异高亮</option></select>
-  <label id="creative-layer-fade" hidden>分层稿占比<input type="range" id="creative-layer-opacity" min="0" max="100" value="50"></label>
-  <button id="creative-layer-quality">按最新标准检查并修正 · 0 次生图</button><button id="creative-layer-prev">上一页</button><button id="creative-layer-next">下一页</button><button id="creative-layer-close">关闭</button>
- </div>
- <section>
-  <div id="creative-layer-images" data-mode="pair">
-   <figure><figcaption>识别依据 · 整图</figcaption><img id="creative-layer-whole" alt="本页制作依据"></figure>
-   <figure><figcaption>分层还原稿</figcaption><img id="creative-layer-result" alt="本页分层还原稿"></figure>
+  <div id="creative-quality-actions" class="creative-actions" hidden>
+   <label id="creative-quality-replace-field" hidden><input type="checkbox" id="creative-quality-replace">确认替换已采用分层稿</label>
+   <button class="primary" id="creative-quality-adopt">通过并采用分层稿</button>
+   <button id="creative-quality-repair">需要返修</button><button id="creative-quality-hold">暂不处理</button>
+   <details id="creative-quality-more"><summary>更多操作</summary><button id="creative-quality-pass">仅通过</button><button id="creative-quality-check-page">仅检查并修正当前页 · 0 次生图</button></details>
   </div>
-  <div id="creative-layer-viewports"></div>
-  <div id="creative-layer-fixes"></div>
-  <p>像素差异仅供参考。请核对每个共用实例、文字样式、进度和图层遮挡。审核不代替适配确认。</p>
-  <textarea id="creative-layer-note" aria-label="分层稿审核意见" placeholder="返修时请写明组件和问题位置" maxlength="1500" rows="2"></textarea>
- </section>
- <div class="creative-actions">
-  <button class="primary" id="creative-layer-adopt">通过并采用分层稿</button>
-  <button id="creative-layer-pass">仅通过</button><button id="creative-layer-repair">需要返修</button><button id="creative-layer-hold">暂不处理</button>
-  <span role="status" id="creative-layer-status"></span>
+  <span id="creative-quality-status" role="status"></span>
  </div>
 </dialog>
 <dialog id="creative-quick" class="creative-dialog" aria-labelledby="creative-quick-title">
@@ -1142,14 +1111,15 @@
   <details id="creative-breakdown"><summary>查看范围、依据与预算明细</summary><div id="creative-breakdown-list"></div></details>
   <details id="creative-quick-options"><summary>高级调整</summary>
    <label id="creative-adjust-range">影响范围 <select id="creative-quick-range"></select></label>
-   <button id="creative-adjust">核对原图、底图和规则版本</button>
+   <button id="creative-redo" hidden>高级返工</button>
+   <button id="creative-resume" hidden>仅恢复原任务</button>
    <button id="creative-original">查看原任务与审核记录</button>
   </details>
   <p id="creative-quick-feedback" role="status"></p>
   <textarea aria-label="可手动复制的接续提示词" rows="6" readonly hidden id="creative-quick-prompt"></textarea>
  </section>
  <footer class="creative-actions">
-  <button id="creative-quick-latest">全部按最新规则继续</button>
+  <button id="creative-latest" hidden>按最新规则继续</button>
   <button id="creative-recheck">重新分析</button>
   <button class="primary" id="creative-confirm-quick">确认并复制到 Codex</button>
  </footer>
@@ -1176,13 +1146,13 @@
  </section>
 </dialog>
 <dialog class="creative-dialog" id="creative-reassessment" aria-labelledby="creative-audit-title">
- <div class="creative-header"><h2 id="creative-audit-title">按最新标准重新审核</h2><button id="creative-review-close">关闭</button></div>
+ <div class="creative-header"><h2 id="creative-audit-title">调整修正清单</h2><button id="creative-review-close">关闭</button></div>
  <section>
   <h3 id="creative-reassessment-summary"></h3>
   <p>依据历史审核记录和候选原件提出建议。展开可对照各版或调整修正项。保留原审核和人工决定，不自动采用、发起返修或变更预算。</p>
   <div id="creative-audit-rows"></div>
  </section>
- <footer class="creative-actions"><span id="creative-review-alert" role="status"></span><button class="primary" id="creative-save-review">保存复审与修正清单 · 0 次生图</button></footer>
+ <footer class="creative-actions"><span id="creative-review-alert" role="status"></span><button class="primary" id="creative-save-review">保存手动调整</button></footer>
 </dialog>
 <dialog id="creative-compare" class="creative-dialog" aria-labelledby="creative-compare-title">
  <div class="creative-header"><h2 id="creative-compare-title">审核对照</h2>

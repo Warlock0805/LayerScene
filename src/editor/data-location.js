@@ -1,4 +1,4 @@
-import {supportsProject} from './project-features.js';
+import {legacyFeatures,supportsProject} from './project-features.js';
 import * as filesystem from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {launchModule,installationRoot as location,releaseVersion} from './installation.js';
@@ -135,7 +135,7 @@ function checkUpdateRecord(p,workflows,batch=false){
   if(!supportsProject(p))fail('工程包含较新格式，请保留原件。');
   if(pendingResourceWork(p,undefined,{includePendingReturns:true,allowQueued:true}).length||
     p.visualDrafts?.imageVersionEdits?.some(item=>item.inFlight||item.pendingReturn||['running','unknown','submitting'].includes(item.status))||
-    p.visualDrafts?.canvasRestyleRequests?.some(item=>item.status==='submitted'))fail('工程有在途任务或未知回执，请核对原请求。');
+    p.visualDrafts?.canvasRestyleRequests?.some(item=>item.status==='submitted'))fail('工程 '+p.id+' 有在途任务或未知回执，请核对原请求。');
  }
  function visit(value,key){
   if(!value||typeof value!=='object')return;
@@ -194,8 +194,18 @@ async function assertSourceSafe(fs,directory,service,privateDirectory,selectedDi
 
 export {editorPrivateDirectory};
 
+// 预检只在持有本次写锁时有效。序列化的请求或旧回执不能充当凭据。
+const preflights=new WeakMap();
+export function requirePreflight(unlock,{root,privateDirectory,candidate,current,operationId}){
+ const check=preflights.get(unlock);
+ if(!check||check.root!==root||check.privateDirectory!==privateDirectory||check.candidate!==candidate||
+    check.current!==current||check.operationId!==operationId||check.release!==JSON.stringify(candidate.release)||
+    check.id!==candidate.id||check.sha256!==candidate.sha256)fail('请通过正式入口重新完成工程预检。');
+ return check;
+}
+
 // 用户配置独立于程序与工程目录；只检查明确配置的位置及当前安装的历史位置。
-export async function openDataLocation({env=process.env,platform=process.platform,userHome=homedir(),installationRoot=installation,fs=filesystem,privateDirectory=editorPrivateDirectory({env,platform,userHome})}={}){
+export async function openDataLocation({forUpdate=false,env=process.env,platform=process.platform,userHome=homedir(),installationRoot=installation,fs=filesystem,privateDirectory=editorPrivateDirectory({env,platform,userHome})}={}){
 
  async function checkLocation(directory){
   if(!releaseVersion)return;
@@ -231,10 +241,11 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    const exists=await fs.stat(legacy).then(()=>true,error=>{if(error.code!=='ENOENT')throw error;return false;});
    if(stableExists){await inspectDirectory(fs,root,{existing:true});await save({schemaVersion:1,directory:root});}
    else if(exists){status='selection-required';message='发现当前安装的既有工程目录，请在设置中明确选择后接入：'+legacy;}
-   else{await fs.mkdir(root,{recursive:true});await fs.writeFile(join(root,'.layerscene-data.json'),JSON.stringify({schemaVersion:1}),{flag:'wx'}).catch(error=>{if(error.code!=='EEXIST')throw error;});await save({schemaVersion:1,directory:root});}
+   else{await fs.mkdir(privateDirectory,{recursive:true});await fs.mkdir(root);await fs.writeFile(join(root,'.layerscene-data.json'),JSON.stringify({schemaVersion:1}),{flag:'wx'});await save({schemaVersion:1,directory:root});}
   }
-  if(status==='ready')await inspectDirectory(fs,root,{existing:source!=='environment',writable:true});
+  if(status==='ready')await inspectDirectory(fs,root,{existing:forUpdate||source!=='environment',writable:true});
  }catch(error){status='unavailable';message=error.status?error.message:'已配置的工程目录不可用，请在设置中检查目录是否存在及访问权限；原配置已保留。';}
+ if(forUpdate&&pendingDirectory)fail('数据位置待迁移或启用，请先在画布设置中核对。');
  if(pendingDirectory)try{
   await checkLocation(pendingDirectory);
   if(config?.migration)await verifyMigration(fs,root,pendingDirectory,config.migration,privateDirectory);
@@ -272,13 +283,20 @@ export async function openDataLocation({env=process.env,platform=process.platfor
    await noLinks(fs,destination);if(!artifact.sha256||hash(await fs.readFile(destination))!==artifact.sha256)fail('当前工程素材摘要不符，请恢复原图。');
    return {...result,path:destination};
   },
-  async prepareUpdate(service,{workflows,projectFeatures,windows=[],batchWorkbench,batchWorkbenchExecution}){
-   if(status!=='ready'||pendingDirectory||selecting||migrating||activeWrites||service.saving.size||service.candidateLocks.size)
+  async prepareUpdate(service,{workflows,projectFeatures,windows=[],batchWorkbench,batchWorkbenchExecution,candidate,current,operationId,preview=false}){
+   if(status!=='ready')fail(message);
+   if(pendingDirectory)fail('工程位置待迁移或启用，请在设置中核对后重试。');
+   if(candidate){
+    if(!current||!operationId||resolve(service.root)!==root)fail('工程预检的更新身份不完整。');
+    workflows=candidate.release.workflows;
+    projectFeatures=candidate.release.projectFeatures??legacyFeatures;
+   }
+   if(selecting||migrating||activeWrites||service.saving.size||service.candidateLocks.size)
     fail('数据位置或工程写入尚未完成，请稍后重试。');
    selecting=updating=true;
-   const unlock=()=>{selecting=updating=false;};
+   const unlock=()=>{preflights.delete(unlock);selecting=updating=false;};
    try{
-    const {projects}=await inspectDirectory(fs,root);
+    const {projects}=await inspectDirectory(fs,root,{existing:!!candidate});
     const problems=[];
     for(const [id,p] of service.projects){
      const saved=projects.find(item=>item.id===id),file=join(root,id,'project.json');
@@ -288,10 +306,13 @@ export async function openDataLocation({env=process.env,platform=process.platfor
       windows.some(w=>w.projectId===id&&w.revision!==p.revision)){
       problems.push(p.name+' 保存冲突，请核对磁盘和所有窗口');continue;
      }
+     if(preview&&p.revision!==saved.revision)fail(p.name+' 有未保存的修改，请先保存。');
      if(p.revision!==saved.revision)await service.saveBeforeUpdate(id,p.revision,service.savedDigests.get(id));
     }
     if(windows.some(w=>w.blocked||w.projectId&&!service.projects.has(w.projectId)))problems.push('有未应用的草稿或未确认的窗口，请先处理');
     if(problems.length)fail(problems.join('。'));
+    const inventoryReader=candidate&&!preview?(await import('./plugin-switch.js')).updateInventory:null;
+    const inventory=await inventoryReader?.(root,privateDirectory);
     for(const saved of (await inspectDirectory(fs,root)).projects){
      if(!supportsProject(saved,projectFeatures))fail('候选包不支持工程所需能力，请保留原件。');
      checkUpdateRecord(saved,workflows);
@@ -306,7 +327,7 @@ export async function openDataLocation({env=process.env,platform=process.platfor
       if(record.scope?.projectId!==saved.id||name!==record.scope.batchId+'.json'||hash(JSON.stringify(record.scope))!==record.hash)
        fail('创作批次冻结范围无法核对，请保留原记录。');
       if(Object.values(record.progress??{}).some(step=>step.unknown||step.inFlight||step.pendingReturn||['running','unknown','submitting','dispatched'].includes(step.state)))
-       fail('创作批次有在途任务或未知回执，请核对原请求。');
+       fail('创作批次 '+record.scope.batchId+' 有在途任务或未知回执，请核对原请求。');
       checkUpdateRecord(record,workflows,true);
      }
      const {pendingCanvasRestyle}=await import('./canvas-restyle.js');
@@ -331,6 +352,10 @@ export async function openDataLocation({env=process.env,platform=process.platfor
      checkUpdateRecord(record,workflows,true);
     }
     await assertSafe(fs,root,service,privateDirectory,[],true);
+    if(candidate&&!preview){
+     preflights.set(unlock,{root,privateDirectory,candidate,current,operationId,inventory,
+      id:candidate.id,sha256:candidate.sha256,release:JSON.stringify(candidate.release)});
+    }
     return unlock;
    }catch(error){unlock();throw error;}
   },

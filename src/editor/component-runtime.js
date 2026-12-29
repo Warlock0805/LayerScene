@@ -33,6 +33,9 @@ export const historicalReleases={
 export const previousCanvasEntry={version:'open-canvas-2026-12-21-p1',
  folder:'resources/canvas-workflow/open-canvas-2026-12-21-p1',
  fingerprint:'abccc0bcd59b03ff57a6e201f2bdd0a23dc9ca57761fb5df869ffb5b9668e7c5'};
+export const canvasEntry0129={version:'open-canvas-2026-12-24',
+ folder:'resources/canvas-workflow/open-canvas-2026-12-24',
+ fingerprint:'dff008c6c7332c4054974433ac9de2d92b7f783a3cc08750adbc0d0c4d515eaa'};
 const bundledReleases={
   "change-ui-style": {
     "version": "change-ui-style-2026-12-21-p1",
@@ -41,10 +44,10 @@ const bundledReleases={
     "fingerprint": "b3985644d909774962244ebfc4b68f2f0bc6b902f642251173ae344f353b3680"
   },
   "open-canvas": {
-    "version": "open-canvas-2026-12-24",
+    "version": "open-canvas-2026-12-25",
     "source": "叠境插件随附入口",
     "folder": "plugins/layerscene/skills/open-canvas",
-    "fingerprint": "dff008c6c7332c4054974433ac9de2d92b7f783a3cc08750adbc0d0c4d515eaa"
+    "fingerprint": "f806fd04b6c857be7bf25d35af1eefc1cde335c1f7020d294b46d60e52585065"
   }
 };
 const managed=fileURLToPath(new URL('../../.runtime/component-runtime/',import.meta.url));
@@ -193,6 +196,7 @@ export function createWorkflowRuntime(options={}) {
    }
    const release=Object.hasOwn(bundledReleases,name)&&
     (expected?.version===historicalReleases[name].version?historicalReleases[name]:
+     name==='open-canvas'&&expected?.version===canvasEntry0129.version?canvasEntry0129:
      name==='open-canvas'&&expected?.version===previousCanvasEntry.version?previousCanvasEntry:bundledReleases[name]);
    if(!release||expected&&(release.version!==expected.version||release.fingerprint!==expected.fingerprint))throw new Error('无法核对原工作流版本和指纹 '+(expected?.version??name));
    const {version,fingerprint}=release;

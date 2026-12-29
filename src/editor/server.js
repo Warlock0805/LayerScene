@@ -1363,7 +1363,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         if(req.method!=='GET'||url.pathname!=='/')throw new ProjectError('正在核对画布入口',503);
         res.setHeader('X-LayerScene-Handoff',server.handoff);
       }
-      if(req.method==='POST'&&['/api/updates/window','/api/updates/switch'].includes(url.pathname)){
+      if(req.method==='POST'&&['/api/updates/window','/api/updates/switch','/api/updates/preview','/api/updates/apply'].includes(url.pathname)){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('提交凭据已失效，请刷新编辑器',403);
         const chunks=[];let size=0;
         for await(const chunk of req){
@@ -1373,7 +1373,11 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         let input;
         try{input=JSON.parse(Buffer.concat(chunks));}catch{throw new ProjectError('提交内容无效');}
         if(url.pathname.endsWith('/window'))return send(200,switchRequest.windowState(input));
-        return send(202,await switchRequest.confirm(input,res));
+        const mode=url.pathname.split('/').at(-1);
+        if(mode==='switch')return send(202,await switchRequest.confirm(input,res));
+        if(!input||typeof input!=='object'||Array.isArray(input)||'windowId' in input||
+           mode==='apply'&&!input.operationId)throw new ProjectError('请核对聊天更新参数。');
+        return send(mode==='preview'?200:202,await switchRequest.confirm(input,res,mode));
       }
       endRequest=switchRequest.begin();
       if(req.method==='GET'&&url.pathname===callbackPath){

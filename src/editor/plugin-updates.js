@@ -1,12 +1,16 @@
 import {mkdir,mkdtemp,readFile,writeFile,rm,readdir,stat,rename} from 'node:fs/promises';
-import {join} from 'node:path';
-import {pluginRoot,releaseVersion} from './installation.js';
-import {repository,compatible,newer,verifyManifest,verifyMarket,requireUpdate as ensure,maxZip,maxManifest,UpdateError} from './plugin-release.js';
+import {homedir} from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {join,resolve} from 'node:path';
+import {pluginRoot,releaseVersion,launchModule} from './installation.js';
+import {sha,repository,compatible,newer,verifyManifest,verifyMarket,requireUpdate as ensure,maxZip,maxManifest,UpdateError} from './plugin-release.js';
 
 const manifestName='LayerScene-release.json';
 const candidateId=/^candidate-[a-zA-Z0-9]{6}$/;
 export function createPluginUpdates({directory,currentVersion,recovery=false,platform=process.platform,arch=process.arch,fetchImpl=fetch}){
  const trustFile=join(directory,'trusted.sha256');
+ const environmentId=sha(JSON.stringify([resolve(process.env.CODEX_HOME||join(homedir(),'.codex')),
+  resolve(fileURLToPath(pluginRoot)),resolve(directory)]));
  async function pin(){
   try{return (await readFile(trustFile,'utf8')).trim();}
   catch(error){if(error.code!=='ENOENT')throw error;return null;}
@@ -44,7 +48,7 @@ export function createPluginUpdates({directory,currentVersion,recovery=false,pla
    await writeFile(join(stage,manifestName),JSON.stringify(envelope),{flag:'wx'});
    ensure(!signal?.aborted,'已取消下载');
    await rename(stage,join(directory,id));
-   return {id,metadata:verified.metadata,signingKeyId:verified.signingKeyId};
+   return {id,sha256:verified.asset.sha256,metadata:verified.metadata,signingKeyId:verified.signingKeyId};
   }catch(error){await rm(stage,{recursive:true,force:true});throw error;}
  }
  async function candidate(id){
@@ -54,7 +58,7 @@ export function createPluginUpdates({directory,currentVersion,recovery=false,pla
   const verified=await validate(JSON.parse(await readFile(file)));
   const name=verified.asset.name,zip=join(dir,name);
   ensure((await stat(zip)).size===verified.asset.size,'ZIP 长度不符');
-  return {id,...verifyMarket({name,bytes:await readFile(zip)},verified)};
+  return {id,sha256:verified.asset.sha256,...verifyMarket({name,bytes:await readFile(zip)},verified)};
  }
  const api='https://api.github.com/repos/'+repository+'/releases/';
  let offer;
@@ -139,14 +143,14 @@ export function createPluginUpdates({directory,currentVersion,recovery=false,pla
    try{
     const file=join(directory,id,manifestName);
     if((await stat(file)).size>maxManifest)continue;
-    const {metadata}=await validate(JSON.parse(await readFile(file)));
-    staged.push({id,metadata});
+    const {metadata,asset}=await validate(JSON.parse(await readFile(file)));
+    staged.push({id,metadata,sha256:asset.sha256});
    }catch{/* 已安装或已失效的包不再提供切换。 */}
   }
   const progress=await readFile(join(directory,'switch.json'),'utf8').then(JSON.parse,()=>null);
   return {...result,staged,progress};
  }
- return {status,overview,trust,importPackage,candidate,check,download};
+ return {environmentId,status,overview,trust,importPackage,candidate,check,download};
 }
 
 // 手动选包按清单原始字节和 ZIP 顺序传入，避免大文件转成 base64。
@@ -172,5 +176,90 @@ export async function updateRequest(updates,action,req,res){
   if(error instanceof UpdateError)throw error;
   if(error instanceof SyntaxError)throw new UpdateError('无法读取版本清单，请重新获取正式版');
   throw new UpdateError('无法检查或暂存更新，请检查附件、磁盘空间和目录权限');
+ }
+}
+
+// 聊天只接受官方版本或已验签候选。检查和查询不连接画布，也不打开数据位置。
+export async function chatUpdate(action,args,{origin,api,ensureCanvasEditor,envOptions,fetchImpl,verify}){
+ const {editorPrivateDirectory}=await import(launchModule);
+ const {readOperation,validOperation}=await import('./plugin-update-status.js');
+ const {verifyEnvironment}=await import('./plugin-switch.js');
+ const directory=join(envOptions?.privateDirectory??editorPrivateDirectory(),'updates');
+ const home=process.env.CODEX_HOME||join(homedir(),'.codex');
+ const old=resolve(fileURLToPath(pluginRoot));
+ const updates=createPluginUpdates({directory,fetchImpl,...envOptions});
+ const currentVersion=envOptions?.currentVersion??releaseVersion??JSON.parse(await readFile(new URL('plugin.json',pluginRoot))).version;
+ const {operationId,candidateId,confirmed,targetVersion,sha256}=args;
+ ensure(operationId===undefined||validOperation(operationId),'请核对操作编号。');
+ if(action==='apply_update')ensure(operationId&&confirmed===true,'请明确确认本次候选和切换操作。');
+ const prior=await readOperation(directory,operationId);
+ if(action==='update_status'){
+  const state=prior??{operationId:operationId??null,phase:operationId?'未找到该操作':'暂无更新记录',chat:'待复验'};
+  if(prior&&!prior.active&&releaseVersion){
+   try{
+    await verifyEnvironment({home,old,current:currentVersion});
+    state.installationVerified=currentVersion===prior.installedVersion;
+   }catch{state.installationVerified=false;}
+   if(!state.installationVerified&&!state.protectedCopy)state.next='实际安装与回执尚未核对，请检查 Codex 市场来源、启用状态与版本，保留备份。';
+  }
+  if(state.installationVerified&&prior.phase==='已复验'&&args.chatEvidence){
+   const {verifyChatEvidence}=await import('./plugin-chat-check.js');
+   const result=await verifyChatEvidence(args.chatEvidence);
+   state.chat=result.ready?'已生效':'待复验';
+   state.next=result.message;
+  }
+  return {...state,currentVersion};
+ }
+ if(action==='apply_update'&&prior){
+  ensure(prior.candidateId===candidateId&&prior.sha256===sha256,'操作编号已用于其他候选，请核对原回执。');
+  return prior;
+ }
+ const latest=operationId?await readOperation(directory):prior;
+ if(latest?.active||latest?.protectedCopy)return {...latest,canPrepare:false};
+ const {fingerprint}=await updates.status();
+ const local={currentVersion,trusted:!!fingerprint,canPrepare:false};
+ if(action==='check_update'&&args.versionOnly)return local;
+ try{await (verify??verifyEnvironment)({home,old,current:currentVersion});}
+ catch{return {...local,next:'请核对当前账号的 Codex CLI、CODEX_HOME、唯一的 layerscene-local 来源、启用状态及安装版本。原登记已保留。'};}
+ if(action==='check_update'){
+  const {staged}=await updates.overview();
+  const candidates=staged.map(({id,metadata,sha256})=>({candidateId:id,targetVersion:metadata.productVersion,sha256}));
+  let offer;
+  try{offer=await updates.check();}
+  catch(error){
+   if(!(error instanceof UpdateError))throw error;
+   const next=!fingerprint&&error.message.includes('指纹')?
+    '请通过维护者独立渠道取得 Ed25519 公钥指纹，在「更多 → 关于叠境」核对并保存后重查。':error.message;
+   return {...local,candidates,next};
+  }
+  if(offer.upToDate)return {...local,upToDate:true,candidates,next:'暂无更高的正式版本。'};
+  return {...local,candidates,canPrepare:true,targetVersion:offer.metadata.productVersion,
+   sha256:offer.asset.sha256,size:offer.asset.size,releaseNotes:offer.notes};
+ }
+ ensure(confirmed===true&&typeof sha256==='string'&&/^[0-9a-f]{64}$/.test(sha256),'请确认本次目标及已验证的摘要。');
+ const preview=action==='prepare_update';
+ let id=candidateId;
+ if(preview&&!id){
+  const offer=await updates.check();
+  ensure(offer.metadata?.productVersion===targetVersion&&offer.asset.sha256===sha256,'目标版本或摘要已变化，请重新检查并确认下载。');
+  id=(await updates.download({tag:offer.metadata.tag,confirmed})).id;
+ }
+ const candidate=await updates.candidate(id);
+ ensure(candidate.sha256===sha256&&(!preview||candidate.release.productVersion===targetVersion),'暂存候选已变化，请重新核对。');
+ const staged={candidateId:id,targetVersion:candidate.release.productVersion,sha256,signingKeyId:candidate.signingKeyId};
+ try{
+  await ensureCanvasEditor(origin,{update:true});
+  const result=await api('/api/updates/'+(preview?'preview':'apply'),
+   {id,sha256,currentVersion,operationId,confirmed,environmentId:updates.environmentId},{},AbortSignal.timeout(180000));
+  return preview?{...staged,compatible:result.compatible,next:'请明确确认该候选与操作编号后切换。'}:result;
+ }catch(error){
+  const receipt=operationId&&await readOperation(directory,operationId);
+  if(receipt&&receipt.candidateId===id&&receipt.sha256===sha256)return receipt;
+  const reason=error.status===409&&error.message.startsWith('已延后切换')?error.message:
+   /没有可识别/.test(error.message)?'工程目录中没有可识别的叠境数据，请在设置中核对位置。':
+   /迁移|数据位置/.test(error.message)?'请在画布设置中核对数据位置、配置和待迁移状态。':
+   /端口|4325/.test(error.message)?'请核对端口 4325 上的画布身份和版本，保留未知进程。':
+   '画布交接尚未确认，请先查询原操作并核对本机服务。';
+  return {...staged,operationId,compatible:false,next:reason};
  }
 }

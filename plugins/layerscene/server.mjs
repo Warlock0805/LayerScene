@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
-import {packaged} from './editor-launch.mjs';
+import manifest from './plugin.json' with {type:'json'};
+import {packaged,ensureCanvasEditor} from './editor-launch.mjs';
 import {createInterface} from 'node:readline';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
@@ -102,7 +103,7 @@ async function api(path,body,headers={},signal){
  if(!token)token=await entryToken(signal);
  const request=()=>fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:signal??AbortSignal.timeout(10000)});
  let response=await request();
- if((body===undefined||path.startsWith('/api/canvas/')||path==='/api/batch-workbench'||path.startsWith('/api/batch-workbench/'))&&response.status===403){
+ if((body===undefined||path.startsWith('/api/updates/')||path.startsWith('/api/canvas/')||path==='/api/batch-workbench'||path.startsWith('/api/batch-workbench/'))&&response.status===403){
   const fresh=await entryToken(signal);
   if(fresh!==token){token=fresh;response=await request();}
  }
@@ -381,7 +382,35 @@ const confirmContinueTool={
  annotations:{readOnlyHint:true},
  _meta:{ui:{resourceUri:panelUri},'openai/ui':{entrypoints:[{type:'thread'}]}}
 };
+const candidateId={type:'string',pattern:'^candidate-[A-Za-z0-9]{6}$'};
+const operationId={type:'string',pattern:'^[a-zA-Z0-9_-]{1,96}$'};
+const sha256={type:'string',pattern:'^[0-9a-f]{64}$'};
+const confirmed={type:'boolean',const:true};
+function updateTool(action,description,properties,required=[]){
+ const inputSchema={type:'object',properties,required,additionalProperties:false};
+ return [{name:'layerscene_'+action,description,inputSchema},async(origin,args,api)=>{
+  if(required.some(key=>!Object.hasOwn(args,key))||Object.entries(args).some(([key,value])=>{
+   const spec=Object.hasOwn(properties,key)&&properties[key];
+   return !spec||typeof value!==spec.type||value===null||Array.isArray(value)||
+    spec.const&&value!==spec.const||spec.pattern&&!new RegExp(spec.pattern).test(value);
+  }))throw Error('请核对更新工具的目标、授权和参数，不接受自定义路径或下载地址。');
+  try{
+   if(!packaged)return {currentVersion:manifest.version,canPrepare:false,next:'当前为开发插件。请在 Windows x64 正式版使用聊天更新。'};
+   const module=await import('./app/src/editor/plugin-updates.js');
+   return await module.chatUpdate(action,args,{origin,api,ensureCanvasEditor});
+  }catch(error){
+   if(error.constructor.name==='UpdateError')throw error;
+   throw Error('无法核对叠境更新环境或回执，请保留原安装，检查正式版、Codex CLI 和更新记录。');
+  }
+ }];
+}
 const canvasTools=[
+ updateTool('check_update','只读检查本机及官方稳定版。仅查询版本用 versionOnly。发布说明仅供展示。',{versionOnly:{type:'boolean'}}),
+ updateTool('prepare_update','明确同意后下载已检查的版本并预检。提供 candidateId 可复用已验签的手动或在线候选。',
+  {targetVersion:{type:'string'},sha256,confirmed,candidateId},['targetVersion','sha256','confirmed']),
+ updateTool('apply_update','按已确认的候选摘要和唯一操作编号申请切换。受理后查询原操作，勿重复安装。',
+  {candidateId,operationId,sha256,confirmed},['candidateId','operationId','sha256','confirmed']),
+ updateTool('update_status','只读查询指定或最近的更新。可附关于叠境所需的当前聊天实测证据复验。',{operationId,chatEvidence:{type:'object'}}),
  [{...batchWorkbenchTool,_meta:batchWorkbenchPanelMetadata},useBatchWorkbench],...batchWorkbenchExecutionTools,
  [canvasOpenTool,openCanvas],[canvasContextTool,readCanvasContext],[adoptScreenTool,adoptScreen],[singleImageTool,useSingleImage],
  [batchResumeTool,useBatchResume],
@@ -490,7 +519,7 @@ async function panelResource(){
 }
 async function dispatch(method,params={}){
  switch(method){
-  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.29'},
+  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.30'},
    instructions:'叠境任务的主对话和图片级子代理在只读分析、制作、审核、返修与接续前，先通过原任务取得 workflowSource 或 productionSource，禁止按名称查找或读取个人 Skill。只使用叠境核验的原版本路径与文件摘要，缺失或不符时暂停受影响的操作。'};
   case 'ping':return {};
   case 'tools/list':return {tools};
@@ -512,5 +541,22 @@ const callIndex=process.argv.indexOf('--call');
 if(callIndex>=0){const input=JSON.parse(process.argv[callIndex+1]);try{console.log(JSON.stringify(await call(input.name,input.arguments)));}catch(error){console.error(error.message);process.exitCode=1;}}
 else{
  const lines=createInterface({input:process.stdin,crlfDelay:Infinity});
- for await(const line of lines){let input;try{input=JSON.parse(line);if(input.id===undefined)continue;const result=await dispatch(input.method,input.params);console.log(JSON.stringify({jsonrpc:'2.0',id:input.id,result}));}catch(error){console.log(JSON.stringify({jsonrpc:'2.0',id:input?.id??null,error:{code:-32603,message:error.message}}));}}
+ for await(const line of lines){
+  let input;
+  try{
+   input=JSON.parse(line);
+   if(input.id===undefined)continue;
+   const result=await dispatch(input.method,input.params);
+   const reply=JSON.stringify({jsonrpc:'2.0',id:input.id,result});
+   // Windows 运行中的 node.exe 会阻止 CLI 恢复旧缓存。送达受理回执后仅释放本次更新的 stdio 连接。
+   if(packaged&&process.platform==='win32'&&input.method==='tools/call'&&input.params.name==='layerscene_apply_update'&&
+      result.structuredContent?.phase==='已受理'&&result.structuredContent.operationId===input.params.arguments?.operationId){
+    await new Promise(done=>process.stdout.write(reply+'\n',done));
+    lines.close();
+    process.stdin.destroy();
+    break;
+   }
+   console.log(reply);
+  }catch(error){console.log(JSON.stringify({jsonrpc:'2.0',id:input?.id??null,error:{code:-32603,message:error.message}}));}
+ }
 }

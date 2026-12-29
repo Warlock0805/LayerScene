@@ -32,13 +32,13 @@ export function validCanvasCommand(command){
 }
 
 // 仅向已安装画布入口请求公开清单。限定本地读取范围，不继承宿主的凭据和启动选项。
-export async function listTools(dir){
+export async function listTools(dir,node=process.execPath){
  const args=[process.allowedNodeEnvironmentFlags.has('--permission')?'--permission':'--experimental-permission',
   '--allow-fs-read='+dir,'server.mjs','--canvas-config','canvas.json'];
  const input=[{id:1,method:'initialize',params:{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'layerscene',version:'1'}}},
   {method:'notifications/initialized'},{id:2,method:'tools/list'}];
  const output=await new Promise((resolve,reject)=>{
-  const child=execFile(process.execPath,args,{cwd:dir,env:{},windowsHide:true,timeout:5000},
+  const child=execFile(node,args,{cwd:dir,env:{},windowsHide:true,timeout:5000},
    (error,stdout)=>error?reject(error):resolve(stdout));
   child.stdin.on('error',reject);
   child.stdin.end(input.map(request=>JSON.stringify({jsonrpc:'2.0',...request})).join('\n')+'\n');
@@ -134,7 +134,14 @@ export function compatibility(version,tools){
    const batchRestyle=checkTool(tools,'layerscene_batch_restyle','批量换风格',
     {action:['start','sync'],delivery:['file','page']},['canvasUrl','workflowFingerprint','manifestPath','instructions',
      'importOperationId','targets.stem','targets.pageId','targets.sourceVersionId','batchId']);
-   return {version,imageEdit,observation,singleRestyle,batchRestyle};
+   const result={version,imageEdit,observation,singleRestyle,batchRestyle};
+   if(version.localeCompare('0.1.30','en',{numeric:true})>=0){
+    for(const [name,fields] of Object.entries({
+     check_update:[],prepare_update:['targetVersion','sha256','confirmed'],
+     apply_update:['candidateId','operationId','sha256','confirmed'],update_status:['operationId']
+    }))result[name]=checkTool(tools,'layerscene_'+name,'聊天更新',{},fields);
+   }
+   return result;
 }
 
 function unknownCompatibility(){

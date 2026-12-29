@@ -371,8 +371,9 @@ test('确认切换需所有窗口冻结并核对最新修订，草稿和冲突�
  const a='a'.repeat(36),b='b'.repeat(36);
  await send('window',{windowId:a});
  await send('window',{windowId:b});
- const input={id,confirmed:true,windowId:a};
+ const input={id,confirmed:true,windowId:a,sha256:(await updates.candidate(id)).sha256};
  assert.equal((await send('switch',input,'bad')).code,403);
+ assert.match((await send('switch',{...input,sha256:'0'.repeat(64)})).error,/摘要/);
  assert.match((await send('switch',{...input,confirmed:false})).error,/确认/);
  async function attempt(value){
   const pending=send('switch',input);
@@ -428,4 +429,127 @@ test('两扇真实画布先保护另一窗口草稿，保留候选可重试并�
   await wait('document.getElementById("update-status").innerText.includes("正在切换")',350);
   assert.ok(committed);
  }finally{await edge.close();}
+});
+
+import {chatUpdate} from '../../src/editor/plugin-updates.js';
+import {mkdir} from 'node:fs/promises';
+
+test('聊天检查与无窗口预检使用同一受保护服务，目标变化、未授权和冲突均保留原安装',async t=>{
+ const privateDirectory=await scratch(t),directory=join(privateDirectory,'updates');
+ const sample=market(),source=github(sample);
+ const envOptions={privateDirectory,currentVersion:'1.2.9',platform:'win32',arch:'x64'};
+ const options={envOptions,verify:async()=>{},fetchImpl:source.fetchImpl};
+ const call=(action,args={})=>chatUpdate(action,args,options);
+ assert.equal((await call('check_update',{versionOnly:true})).currentVersion,'1.2.9');
+ assert.deepEqual(source.history,[]);
+ assert.match((await call('check_update')).next,/独立渠道/);
+ assert.deepEqual(await readdir(privateDirectory),[]);
+ const updates=service(directory);
+ await updates.trust({fingerprint,confirmed:true});
+ const offer=await call('check_update');
+ assert.equal(offer.canPrepare,true);
+ assert.equal(offer.sha256,sha(sample.bytes));
+ assert.equal(offer.size,sample.bytes.length);
+ assert.deepEqual(await readdir(privateDirectory),['updates']);
+ const params={targetVersion:version,sha256:offer.sha256,confirmed:true};
+ await assert.rejects(call('prepare_update',{...params,confirmed:false}),/确认/);
+ await assert.rejects(call('prepare_update',{...params,sha256:'0'.repeat(64)}),/目标/);
+ assert.ok(!source.history.includes(api+'assets/456'));
+ let commits=0,server,token,location;
+ options.ensureCanvasEditor=async()=>{
+  if(server)return;
+  location=await openDataLocation({privateDirectory,installationRoot:join(privateDirectory,'app'),forUpdate:true,env:{}});
+  const running=await startTestServer(()=>createEditorServer({root:location.root,dataLocation:location,
+   updateOptions:{...envOptions,directory,prepareHandoff:async()=>({commit:()=>commits++})}}));
+  server=running.server;
+  t.after(()=>{server.closeAllConnections();server.close();});
+  token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+  options.api=async(path,body,headers,signal)=>{
+   const response=await fetch(running.origin+path,{method:'POST',signal,headers:{'X-LayerScene-Token':token,...headers},body:json(body)});
+   const data=await response.json();
+   if(!response.ok)throw Object.assign(Error(data.error),{status:response.status});
+   return data;
+  };
+ };
+ // 按插件实际调用方式，每次请求获取当前入口。
+ const request=(action,args)=>chatUpdate(action,args,{...options,api:(...input)=>options.api(...input)});
+ const staged=await request('prepare_update',params);
+ assert.equal(staged.compatible,true,JSON.stringify(staged));
+ assert.deepEqual(await readdir(location.root),['.layerscene-data.json']);
+ assert.equal((await openDataLocation({privateDirectory,env:{}})).root,location.root);
+ const candidateId=staged.candidateId;
+ const confirm={candidateId,operationId:'test-1',sha256:params.sha256,confirmed:true};
+ await assert.rejects(request('apply_update',{...confirm,confirmed:false}),/确认/);
+ await assert.rejects(options.api('/api/updates/apply',{}, {'X-LayerScene-Token':'no'}),/凭据/);
+ const release=await location.beginMutation();
+ const blocked=await request('apply_update',confirm);
+ assert.match(blocked.next,/写入/);
+ release();
+ assert.equal((await request('prepare_update',{...params,candidateId})).compatible,true);
+ assert.equal(source.history.filter(url=>url===api+'assets/456').length,1);
+ const receipt=await request('apply_update',confirm);
+ assert.equal(receipt.operationId,confirm.operationId);
+ assert.equal(receipt.phase,'已受理');
+ assert.equal(commits,1);
+});
+
+test('聊天更新保护首次目录、已配置的空目录、损坏配置与待启用位置',async t=>{
+ for(const kind of ['首次','默认','已配置','自定义','损坏','待启用','仅标记']){
+  const dir=await scratch(t),root=join(dir,kind==='自定义'?'selected':'projects');
+  const file=join(dir,'data-location.json'),input={privateDirectory:dir,installationRoot:join(dir,'app'),env:{},forUpdate:true};
+  if(kind!=='首次')await mkdir(root);
+  if(['仅标记','待启用'].includes(kind))await writeFile(join(root,'.layerscene-data.json'),'{"schemaVersion":1}');
+  const config=kind==='损坏'?'{':JSON.stringify({schemaVersion:1,directory:root,...kind==='待启用'?{pendingDirectory:root}:{}});
+  const configured=['已配置','自定义','损坏','待启用'].includes(kind);
+  if(configured)await writeFile(file,config);
+  if(kind==='待启用')await assert.rejects(openDataLocation(input),/待迁移/);
+  else{
+   const location=await openDataLocation(input);
+   if(['首次','仅标记'].includes(kind)){
+    await location.assertAvailable();
+    assert.equal((await openDataLocation(input)).root,root);
+    assert.deepEqual(await readdir(root),['.layerscene-data.json']);
+   }else{
+    await assert.rejects(location.assertAvailable(),/可识别|无法读取/);
+    assert.deepEqual(await readdir(root),[]);
+    if(!configured)await assert.rejects(readFile(file),{code:'ENOENT'});
+   }
+  }
+  if(configured)assert.equal(await readFile(file,'utf8'),config);
+ }
+});
+
+test('聊天室与画布竞争时只允许一次交接，备份中有新窗口就取消并解除工程锁',async t=>{
+ const privateDirectory=await scratch(t),directory=join(privateDirectory,'updates');
+ const location=await openDataLocation({privateDirectory,installationRoot:join(privateDirectory,'app'),env:{}});
+ const options={directory,currentVersion:'1.2.9',platform:'win32',arch:'x64'};
+ const updates=createPluginUpdates(options);
+ await updates.trust({confirmed:true,fingerprint});
+ const {id,sha256}=await updates.importPackage(market());
+ let cancel=0,commits=0;
+ const waiting=Promise.withResolvers(),resume=Promise.withResolvers();
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:location.root,dataLocation:location,
+  updateOptions:{...options,prepareHandoff:async()=>{
+   waiting.resolve();
+   await resume.promise;
+   return {commit:()=>commits++,cancel:()=>cancel++};
+  }}}));
+ t.after(()=>{server.closeAllConnections();server.close();});
+ const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const send=async(action,body)=>(await fetch(origin+'/api/updates/'+action,{method:'POST',headers:{'X-LayerScene-Token':token},body:json(body)})).json();
+ const args={id,sha256,operationId:'retry',confirmed:true,currentVersion:options.currentVersion,environmentId:updates.environmentId};
+ const pending=send('apply',args);
+ await waiting.promise;
+ const windowId='a'.repeat(36);
+ await send('window',{windowId});
+ assert.match((await send('switch',{id,sha256,windowId,confirmed:true})).error,/已有更新/);
+ resume.resolve();
+ assert.match((await pending).error,/窗口已变化/);
+ assert.equal(cancel,1);
+ assert.equal(commits,0);
+ (await location.beginMutation())();
+ const blocked=await send('apply',args);
+ assert.match(blocked.error,/aaaaaaaa.*未响应/);
+ assert.equal(commits,0);
+ assert.deepEqual((await updates.status()).candidates,[id]);
 });

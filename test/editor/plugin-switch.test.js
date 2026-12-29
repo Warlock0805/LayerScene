@@ -69,6 +69,8 @@ async function switchSetup(t){
  const calls=[];
  let market=previous,installed=old;
  const run=async args=>{
+  if(args[0]==='list')return {installed:[{pluginId:'layerscene@layerscene-local',enabled:true,installed:true,
+   version:basename(installed),source:{source:'local',path:join(market,'layerscene')}}]};
   if(args[1]==='list')return {marketplaces:market?[{name:'layerscene-local',root:market}]:[]};
   calls.push(args);
   if(args[1]==='remove')market=null;
@@ -82,13 +84,19 @@ async function switchSetup(t){
   }
   return {};
  };
- const options={home,old,run,root:location.root,privateDirectory:location.privateDirectory,current,
-  candidate:{id:'candidate-abcdef',files,release:{productVersion:version}}};
+ const options={home,old,run,root:location.root,privateDirectory:location.privateDirectory,current,operationId:randomUUID(),
+  candidate:{id:'candidate-abcdef',files,release:{productVersion:version,workflows:[],projectFeatures:['manual-revision-v1']}}};
+ options.location=location;
  return {options,version,previous,file,read,calls,market:()=>market};
+}
+async function prechecked(options){
+ options.preflight?.();
+ options.preflight=await options.location.prepareUpdate(new ProjectService(options.root),options);
+ return prepareSwitch(options);
 }
 test('宿主切换使用独立来源，保留备份并验证真实安装，重复执行仅核对',async t=>{
  const {options,previous,version,calls,market,read}=await switchSetup(t);
- const plan=await prepareSwitch(options);
+ const plan=await prechecked(options);
  assert.equal(calls.length,0);
  assert.equal(plan.previous,previous);
  const launch=async({version:active,root})=>{
@@ -107,7 +115,7 @@ test('宿主切换使用独立来源，保留备份并验证真实安装，重�
 
 for(const stage of ['安装','启动','恢复'])test(stage+'失败保留原件、备份与可执行的处置说明',async t=>{
  const {options,version,previous,file,market,read}=await switchSetup(t);
- const plan=await prepareSwitch(options);
+ const plan=await prechecked(options);
  const original=await read();
  let attempted=false;
  const run=async args=>{
@@ -125,6 +133,9 @@ for(const stage of ['安装','启动','恢复'])test(stage+'失败保留原件�
  };
  const result=await activateSwitch(plan,{run,launch});
  assert.match(result.message,new RegExp(stage+'失败'));
+ assert.equal(result.failure.stage,stage==='安装'?'安装':'启动');
+ assert.equal(result.rollback.ok,stage!=='恢复');
+ if(stage==='恢复')assert.equal(result.rollback.failure.stage,'恢复');
  assert.equal((await read()).schemaVersion,stage==='安装'?1:9);
  if(stage==='恢复'){
   assert.equal(result.editor,null);
@@ -143,7 +154,7 @@ for(const stage of ['安装','启动','恢复'])test(stage+'失败保留原件�
 });
 test('来源漂移不触碰第三方登记，已有同版本目录不能被覆盖',async t=>{
  const {options,calls}=await switchSetup(t);
- const plan=await prepareSwitch(options);
+ const plan=await prechecked(options);
  const manifest=join(plan.target,'layerscene/plugin.json');
  await writeFile(manifest,'changed');
  await assert.rejects(prepareSwitch(options),/冲突/);
@@ -157,7 +168,7 @@ test('来源漂移不触碰第三方登记，已有同版本目录不能被覆�
 
 test('独立交接程序使用备份入口，等待原服务交接后才执行，拒绝不一致的启动身份',async t=>{
  const {options}=await switchSetup(t);
- const plan=await prepareSwitch(options);
+ const plan=await prechecked(options);
  const {startWorker,launchEditor}=await import('../../src/editor/plugin-handoff.js');
  const script=join(plan.folder,'独立进程.mjs');
  await writeFile(script,"process.send({phase:'ready'});process.once('message',()=>{process.send({phase:'received'});process.disconnect()})");
@@ -221,6 +232,8 @@ test('随包 Node 从备份启动独立交接程序，隔离临时画布核对�
  await cp(source,old,{recursive:true});
  let registered=previous;
  const run=async args=>{
+  if(args[0]==='list')return {installed:[{pluginId:'layerscene@layerscene-local',enabled:true,installed:true,
+   version:registered===previous?current:version,source:{source:'local',path:join(registered,'layerscene')}}]};
   if(args[1]==='list')return {marketplaces:registered?[{name:'layerscene-local',root:registered}]:[]};
   if(args[1]==='remove')registered=null;
   if(args[1]==='add')registered=args[2];
@@ -231,7 +244,13 @@ test('随包 Node 从备份启动独立交接程序，隔离临时画布核对�
   }
  };
  const fromPackage=await import(pathToFileURL(join(old,'app/src/editor/plugin-switch.js')));
- const plan=await fromPackage.prepareSwitch({candidate:{...candidate,id:'candidate-abcdef'},current,home,old,privateDirectory:location.privateDirectory,root:location.root,run});
+ unlock();
+ const {openDataLocation:open}=await import(pathToFileURL(join(old,'app/src/editor/data-location.js')));
+ const local=await open({env:{LOCALAPPDATA:dir}});
+ const options={candidate:{...candidate,id:'candidate-abcdef'},operationId:randomUUID(),current,home,old,privateDirectory:local.privateDirectory,root:local.root,run};
+ const preflight=await local.prepareUpdate(service,options);
+ t.after(preflight);
+ const plan=await fromPackage.prepareSwitch({...options,preflight});
  const standby=await startWorker(plan);
  standby.cancel();
  const app=join(cache,version,'app/src/editor');
@@ -346,7 +365,7 @@ test('回退副本保留斜线文字、图版布局与本机修订图片，清�
  const ref={projectId:id,pageId:page.id,nodeId:node.id,versionId:node.versionId};
  await writeLayeredImageVersionSnapshot(service,ref,{layout:describePageLayout(project,page),assets:[{versionId:instance.versionId,componentId:instance.componentId,bytes}]});
  await service.save(id);
- const plan=await prepareSwitch(options);
+ const plan=await prechecked(options);
  const result=await activateSwitch(plan,{run:options.run,launch:async input=>{if(input.version===version)throw Error('启动超时');}});
  const copy=new ProjectService(result.recoveryRoot),opened=await copy.open(id);
  assert.equal(opened.pages[0].instances.find(l=>l.type==='text').content,'/100');
@@ -356,4 +375,154 @@ test('回退副本保留斜线文字、图版布局与本机修订图片，清�
  const {layout}=await layered.layers(ref);
  assert.equal(layout.layers.find(l=>l.type==='image').versionId,instance.versionId);
  assert.deepEqual(await layered.asset(id,sha(bytes)),bytes);
+});
+
+test('缺少工程预检时底层切换拒绝预建的空目录，保留原市场',async t=>{
+ const {options,calls}=await switchSetup(t);
+ const root=join(options.privateDirectory,'empty');
+ await mkdir(root);
+ await assert.rejects(prepareSwitch({...options,root}),/预检/);
+ assert.deepEqual(await readdir(root),[]);
+ assert.deepEqual(calls,[]);
+});
+
+test('正式启动入口通过 IPC 交回目录错误，保留退出码兜底且不泄露路径',async t=>{
+ const {dir,location}=await fixture(t);
+ const root=join(dir,'private-name');
+ await mkdir(root);
+ await writeFile(location.configFile,JSON.stringify({schemaVersion:1,directory:root}));
+ const {createServer}=await import('node:net');
+ const listener=createServer();
+ await new Promise(done=>listener.listen(0,'127.0.0.1',done));
+ const port=listener.address().port;
+ await new Promise(done=>listener.close(done));
+ const options={entry:resolve('src/editor/start.js'),node:process.execPath,port,
+  env:{...process.env,LOCALAPPDATA:dir,XDG_DATA_HOME:dir,LAYERSCENE_EDITOR_ROOT:'',LAYERSCENE_EDITOR_PORT:String(port)}};
+ await assert.rejects(launchEditor({dir,root,version:'1.0.0'},options),error=>
+  error.code==='DATA_UNRECOGNIZED'&&error.stage==='data'&&!error.message.includes(dir));
+ assert.deepEqual(await readdir(root),[]);
+ const entry=join(dir,'exit.mjs');
+ await writeFile(entry,"console.error('secret');process.exit(7)");
+ await assert.rejects(launchEditor({dir,root},{...options,entry}),/提前退出，代码 7/);
+});
+
+import {readOperation,reconcileStartup} from '../../src/editor/plugin-update-status.js';
+import {saveProgress,planHash,requireBackupSpace} from '../../src/editor/plugin-switch.js';
+
+test('仅允许有效的原预检，拦截工程、备份、来源和计划变化',async t=>{
+ const {options,file,calls,read}=await switchSetup(t);
+ const plan=await prechecked(options);
+ await assert.rejects(prepareSwitch({...options,operationId:'other'}),/预检/);
+ await assert.rejects(activateSwitch({...plan},{run:options.run}),/预检/);
+ const data=await readFile(file);
+ await writeFile(file,JSON.stringify({...await read(),name:'外部修改'}));
+ await assert.rejects(activateSwitch(plan,{run:options.run}),/工程内容变化/);
+ await writeFile(file,data);
+ await writeFile(join(plan.folder,'projects','.layerscene-data.json'),'modified');
+ await assert.rejects(activateSwitch(plan,{run:options.run}),/工程备份/);
+ options.preflight();
+ await assert.rejects(prepareSwitch(options),/预检/);
+ assert.deepEqual(calls,[]);
+});
+
+test('活动进程和安装中断保持保护，备份后安全中断可在原服务启动时核对收尾',async t=>{
+ const {options,calls}=await switchSetup(t);
+ const plan=await prechecked(options),directory=join(plan.privateDirectory,'updates');
+ const lock=join(directory,'active.json');
+ const mark=async pid=>writeFile(lock,JSON.stringify({owner:pid,worker:pid,folder:plan.folder,operationId:plan.operationId,planHash:planHash(plan)}));
+ await mark(process.pid);
+ await saveProgress(plan,{phase:'已受理',installed:plan.current,editor:plan.current});
+ const receipt=await readOperation(directory);
+ assert.equal(receipt.operationId,plan.operationId);
+ assert.equal(receipt.interrupted,false);
+ assert.ok(!JSON.stringify(receipt).includes('宿主'));
+ await assert.rejects(reconcileStartup(directory,options),/交接/);
+ await mark(2147483647);
+ for(const phase of ['安装','启动']){
+  await saveProgress(plan,{phase,installed:null,editor:null});
+  assert.equal((await readOperation(directory,plan.operationId)).interrupted,true);
+  await assert.rejects(reconcileStartup(directory,options),/保留/);
+  assert.ok(await readFile(lock));
+ }
+ await saveProgress(plan,{phase:'已受理',installed:plan.current,editor:plan.current});
+ await reconcileStartup(directory,options);
+ assert.equal((await readOperation(directory)).phase,'已停止');
+ assert.ok(await readFile(join(plan.folder,'reconciled.json')));
+ assert.deepEqual(calls,[]);
+});
+
+test('新版复验后中断只核对安装，按编号读取旧记录且兼容旧版画布成功回执',async t=>{
+ const {options,calls}=await switchSetup(t);
+ const plan=await prechecked(options),directory=join(plan.privateDirectory,'updates');
+ await activateSwitch(plan,{run:options.run,launch:async()=>{}});
+ await writeFile(join(directory,'active.json'),JSON.stringify({owner:2147483647,worker:2147483647,
+  folder:plan.folder,operationId:plan.operationId,planHash:planHash(plan)}));
+ await reconcileStartup(directory,{...options,old:join(plan.home,'plugins/cache/layerscene-local/layerscene',plan.version),current:plan.version});
+ assert.equal(calls.length,3);
+ await writeFile(join(directory,'switch.json'),JSON.stringify({folder:join(directory,'switch-old'),id:'legacy',
+  installed:plan.current,editor:plan.current,target:plan.current,message:'sensitive'}));
+ const latest=await readOperation(directory);
+ assert.equal(latest.operationId,'switch-old');
+ assert.equal(latest.phase,'已复验');
+ assert.ok(!JSON.stringify(latest).includes('sensitive'));
+ assert.equal((await readOperation(directory,plan.operationId)).installedVersion,plan.version);
+ assert.equal(await readOperation(directory,'missing'),null);
+});
+
+test('交接仅接受本次身份的首个错误，忽略子进程提供的任意详情',async t=>{
+ const {dir,location}=await fixture(t);
+ const entry=join(dir,'errors.mjs');
+ await writeFile(entry,[
+  "process.send({phase:'failed',nonce:'other',code:'PORT_IN_USE',stage:'port'});",
+  "process.send({phase:'failed',nonce:process.env.LAYERSCENE_UPDATE_NONCE,code:'DEPENDENCIES',stage:'dependencies',message:'private token'});",
+  "process.send({phase:'failed',nonce:process.env.LAYERSCENE_UPDATE_NONCE,code:'PORT_IN_USE',stage:'port'});"
+ ].join('\n'));
+ await assert.rejects(launchEditor({dir,root:location.root},{entry,node:process.execPath}),error=>
+  error.code==='DEPENDENCIES'&&!error.message.includes('private'));
+});
+
+test('备份按实际可用空间判断，不使用卷总容量',()=>{
+ assert.throws(()=>requireBackupSpace({bsize:4096,bavail:1,blocks:1000},4097),/空间不足/);
+ requireBackupSpace({bsize:4096,bavail:2},4097);
+});
+
+test('启动交接报告端口占用，原监听服务保持运行',async t=>{
+ const {dir,location}=await fixture(t);
+ const {createServer}=await import('node:net');
+ const listener=createServer(socket=>socket.end());
+ await new Promise(done=>listener.listen(0,'127.0.0.1',done));
+ t.after(()=>listener.close());
+ const port=listener.address().port;
+ await assert.rejects(launchEditor({dir,root:location.root},{entry:resolve('src/editor/start.js'),port,node:process.execPath,
+  env:{...process.env,LOCALAPPDATA:dir,XDG_DATA_HOME:dir,LAYERSCENE_EDITOR_PORT:String(port)}}),
+  error=>error.code==='PORT_IN_USE'&&error.stage==='port');
+ assert.ok(listener.listening);
+});
+
+for(const changed of [false,true])test('回退时旧 MCP 占用的缓存只允许原字节残留，外部修改保留 '+changed,async t=>{
+ const {options,version,previous}=await switchSetup(t);
+ const plan=await prechecked(options);
+ let installed=false;
+ const run=async args=>{
+  if(args[0]!=='add')return options.run(args);
+  // 模拟 CLI 重新安装时重新创建旧缓存，禁止它接触未经核对的文件。
+  if(installed)await rename(options.old,join(plan.folder,'residue'));
+  const result=await options.run(args);
+  if(result.version===version){
+   installed=true;
+   await mkdir(options.old);
+   await writeFile(join(options.old,'server.mjs'),changed?'other':await readFile(join(plan.backup,'server.mjs')));
+  }
+  return result;
+ };
+ const result=await activateSwitch(plan,{run,launch:async({version:active})=>{
+  if(active===version)throw Object.assign(Error('依赖失败'),{code:'DEPENDENCIES',stage:'dependencies'});
+ }});
+ assert.equal(plan.previous,previous);
+ assert.equal(result.failure.code,'DEPENDENCIES');
+ assert.equal(result.rollback.ok,!changed);
+ if(changed){
+  assert.equal(await readFile(join(options.old,'server.mjs'),'utf8'),'other');
+  assert.match(result.rollback.failure.reason,/未备份/);
+ }else assert.equal(result.editor,options.current);
 });

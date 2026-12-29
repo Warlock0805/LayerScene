@@ -11,23 +11,37 @@ import { openDataLocation } from './data-location.js';
 import { createQueueTransport } from '../bridge/queue-transport.js';
 import { configureEditorProxy } from './proxy-env.js';
 import {launchModule,releaseVersion} from './installation.js';
+const nonce=process.connected&&process.env.LAYERSCENE_UPDATE_NONCE;
+let stage='port',failed=false;
+function stop(error){
+ if(failed)return;
+ failed=true;
+ if(!nonce||!process.connected){console.error(error.message);process.exit(1);}
+ const code=stage==='port'?(error.code==='EADDRINUSE'?'PORT_IN_USE':'PORT_CHECK'):
+  stage==='data'?(/没有可识别/.test(error.message)?'DATA_UNRECOGNIZED':'DATA_UNAVAILABLE'):
+  stage==='dependencies'?'DEPENDENCIES':stage==='activation'?'ACTIVATION':'CONFIG';
+ process.send({phase:'failed',nonce,stage,code},()=>process.exit(1));
+}
+async function boot(){
 const {recordEditorLaunch}=await import(launchModule);
 const port=releaseVersion?4325:Number(process.env.LAYERSCENE_EDITOR_PORT||4325);
 if(!Number.isInteger(port)||port<1||port>65535)throw new Error('编辑器端口配置不正确。');
 // 先核对正在运行的服务，避免重复启动在端口绑定失败前发布待启用的数据位置。
-try{await new Promise((accept,reject)=>{
+await new Promise((accept,reject)=>{
  const socket=createConnection({host:'127.0.0.1',port});
- socket.once('connect',()=>{socket.destroy();reject(new Error(`编辑器端口 ${port} 已被占用。请由主代理核对现有服务，保存工程后在同一地址重启。`));});
+ socket.once('connect',()=>{socket.destroy();reject(Object.assign(new Error(`编辑器端口 ${port} 已被占用。请由主代理核对现有服务，保存工程后在同一地址重启。`),{code:'EADDRINUSE'}));});
  socket.once('error',error=>{socket.destroy();error.code==='ECONNREFUSED'?accept():reject(new Error('无法核对编辑器端口，请检查本机网络访问条件；数据位置配置保持不变。'));});
- socket.setTimeout(2000,()=>{socket.destroy();reject(new Error('核对编辑器端口超时，数据位置配置保持不变。'));});
-});}catch(error){console.error(error.message);process.exit(1);}
-try{if(!await configureEditorProxy())process.exit(process.exitCode);}
-catch(error){console.error(error.message);process.exit(1);}
+ socket.setTimeout(2000,()=>{socket.destroy();reject(Object.assign(new Error('核对编辑器端口超时，数据位置配置保持不变。'),{code:'ETIMEDOUT'}));});
+});
+stage='config';
+if(!await configureEditorProxy())process.exit(process.exitCode);
 const startup=await startupOptions();
-const dataLocation=await openDataLocation(startup),root=dataLocation.root;
-const nonce=process.connected&&process.env.LAYERSCENE_UPDATE_NONCE;
 delete process.env.LAYERSCENE_UPDATE_NONCE;
-if(nonce)await dataLocation.assertAvailable();
+stage='data';
+const forUpdate=!!nonce||process.argv.includes('--update-service');
+const dataLocation=await openDataLocation({...startup,forUpdate}),root=dataLocation.root;
+if(forUpdate)await dataLocation.assertAvailable();
+stage='dependencies';
 const messageDirectory=join(root,'.component-requests','queue-messages'),currentSessionDirectory=join(dataLocation.state().source!=='environment'?dataLocation.privateDirectory:root,'.current-sessions'),nativeIdentity=createLocalCodexIdentity({desktopPipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,requireDesktopConnection:true,codexHome:process.env.CODEX_HOME||join(homedir(),'.codex'),messageDirectory,currentSessionDirectory:join(currentSessionDirectory,'challenges'),currentSessionMessageDirectory:join(currentSessionDirectory,'delivery')});
 const desktop={codexHome:process.env.CODEX_HOME||join(homedir(),'.codex'),desktopPipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,callerThreadId:process.env.CODEX_THREAD_ID};
 const createMainThread=createDesktopMainChat({...desktop,verifyCaller:nativeIdentity.inspectInheritedCaller,readProjectCatalog:nativeIdentity.readProjectCatalog,inspectThreadProject:nativeIdentity.inspectThreadProject});
@@ -35,15 +49,17 @@ const workflowDevelopment=!releaseVersion&&process.argv.includes('--workflow-dev
  skillsDirectory:process.env.LAYERSCENE_WORKFLOW_SKILLS||join(desktop.codexHome,'skills'),
  directory:join(dataLocation.privateDirectory,'workflow-candidates')
 }:undefined;
-const updateOptions=startup.recovery?{directory:startup.directory,recovery:true}:releaseVersion?{prepareHandoff:candidate=>prepareHandoff(server,dataLocation,candidate)}:{};
+const updateOptions=startup.recovery?{directory:startup.directory,recovery:true}:releaseVersion?{prepareHandoff:(candidate,options)=>prepareHandoff(server,dataLocation,candidate,options)}:{};
 const server=createEditorServer({updateOptions,workflowDevelopment,root,dataLocation,currentSessionOptions:{directory:currentSessionDirectory},bindingOptions:{verifyIdentity:nativeIdentity.verifyIdentity},componentOptions:{runtimeOptions:{runtimeDirectory:dataLocation.runtimeDirectory,configFile:join(dataLocation.privateDirectory,'image-runtime.json')}},codex:{routing:true,batchStylePlanning:true,createMainThread,moveCreatedMainThread:createMainThread?.moveCreatedThread,inspectThread:nativeIdentity.inspectThread,inspectThreadProject:nativeIdentity.inspectThreadProject,readProjectCatalog:nativeIdentity.readProjectCatalog,readProjectThreads:nativeIdentity.readProjectThreads,verifyCurrentSession:nativeIdentity.verifyCurrentSession,verifyCurrentSessionContinuity:nativeIdentity.verifyCurrentSessionContinuity,recoverCurrentSessionIdentity:nativeIdentity.recoverCurrentSessionIdentity,verifyAvailability:nativeIdentity.verifyAvailability,verifyTaskRecovery:nativeIdentity.verifyTaskRecovery,verifyVisualExecutorExit:nativeIdentity.verifyVisualExecutorExit,verifyArchivedVisualExecutorExit:nativeIdentity.verifyArchivedVisualExecutorExit,checkMissingVisualExecutor:nativeIdentity.checkMissingVisualExecutor,verifyHostProbe:nativeIdentity.verifyProbe,verifyDiagnosticDenial:nativeIdentity.verifyDiagnosticDenial,timeoutMs:Number(process.env.LAYERSCENE_RESPONSE_TIMEOUT_MS||120000),transport:createQueueTransport({executable:process.env.LAYERSCENE_CODEX_EXECUTABLE||'codex',messageDirectory})}});
-server.on('error',error=>{console.error(error.code==='EADDRINUSE'?`编辑器端口 ${port} 已被占用。请由主代理核对现有服务，保存工程后在同一地址重启。`:error.message);process.exitCode=1;});
+server.on('error',error=>{if(nonce)return stop(error);console.error(error.code==='EADDRINUSE'?`编辑器端口 ${port} 已被占用。请由主代理核对现有服务，保存工程后在同一地址重启。`:error.message);process.exitCode=1;});
 if(nonce){
  await server.checkUpdate();
  server.handoff=nonce;
  process.once('disconnect',()=>{if(server.handoff)process.exit(1);});
 }
+stage='port';
 server.listen(port,'127.0.0.1',async()=>{
+ stage='activation';
  try{
   if(nonce){
    const activated=once(process,'message');
@@ -59,6 +75,8 @@ server.listen(port,'127.0.0.1',async()=>{
    process.send({phase:'active'});
    process.disconnect();
   }
- }catch(error){if(nonce)process.exit(1);console.error(`叠境启动配置保存失败（${error.code??error.message}）。`);}
+ }catch(error){if(nonce)return stop(error);console.error(`叠境启动配置保存失败（${error.code??error.message}）。`);}
  console.log(`LayerScene 编辑器：http://127.0.0.1:${port}\n工程目录：${root}`);
 });
+}
+await boot().catch(stop);

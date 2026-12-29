@@ -701,6 +701,11 @@ test('画布打开工具为同一编辑器提供独立的完整画布地址',asy
  const f=await fixture(t,{canvas:true});
  const tools=await f.rpc('tools/list');
  assert.ok(tools.result.tools.some(tool=>tool.name==='layerscene_open_canvas'));
+ for(const name of ['layerscene_check_update','layerscene_prepare_update','layerscene_apply_update','layerscene_update_status']){
+  assert.equal(tools.result.tools.find(tool=>tool.name===name).inputSchema.additionalProperties,false);
+  assert.equal((await f.tool(name,{url:'https://example.invalid/'})).isError,true);
+ }
+ assert.equal((await f.tool('layerscene_apply_update',{candidateId:'candidate-abcdef',sha256:'a'.repeat(64),operationId:'request',confirmed:false})).isError,true);
  assert.equal(tools.result.tools.some(tool=>tool.name==='layerscene_read_target'),false);
  assert.equal(tools.result.tools.some(tool=>tool.name==='layerscene_open_confirm_continue'),false);
  assert.deepEqual((await f.rpc('resources/list')).result.resources.map(resource=>resource.uri),[
@@ -1798,6 +1803,10 @@ test('已有素材入口只展示指定页面、同一主聊天的双职责及�
  const list=await f.rpc('tools/list');
  assert.equal(list.result.tools[0].name,'layerscene_read_workflow');
  assert.equal(list.result.tools.some(tool=>tool.name==='layerscene_open_canvas'),false);
+ for(const name of ['layerscene_check_update','layerscene_prepare_update','layerscene_apply_update','layerscene_update_status']){
+  assert.ok(!list.result.tools.some(tool=>tool.name===name));
+  assert.equal((await f.tool(name)).isError,true);
+ }
  assert.equal((await f.tool('layerscene_open_canvas')).isError,true);
  const readonlyScopePath=join(root,'readonly-scope.json');
  await writeFile(readonlyScopePath,JSON.stringify({...scope,origin:running.origin,allowSubmit:false,allowProjectBackup:false}));

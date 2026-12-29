@@ -81,7 +81,7 @@ function probeCanvas(origin){
  });
 }
 
-export async function ensureCanvasEditor(origin){
+export async function ensureCanvasEditor(origin,{update=false}={}){
  try{await probeCanvas(origin);return;}
  catch(error){
   if(error.code!=='ECONNREFUSED'){
@@ -93,7 +93,7 @@ export async function ensureCanvasEditor(origin){
  const env={...process.env,LAYERSCENE_EDITOR_PORT:String(port)};
  if(dataRoot)env.LAYERSCENE_EDITOR_ROOT=dataRoot;
  else delete env.LAYERSCENE_EDITOR_ROOT;
- const child=spawn(process.execPath,[entryPath],{env,detached:true,windowsHide:true,stdio:['ignore','ignore','pipe']});
+ const child=spawn(process.execPath,update?[entryPath,'--update-service']:[entryPath],{env,detached:true,windowsHide:true,stdio:['ignore','ignore','pipe']});
  child.unref();
  let output='',startupError;
  child.stderr.setEncoding('utf8').on('data',text=>{output=(output+text).slice(-2000);});

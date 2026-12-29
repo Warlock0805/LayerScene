@@ -32,5 +32,5 @@ export async function verifyChatEvidence({names,probe,single,batch}){
  const ready=registered&&passed&&visible&&(!releaseVersion||releaseVersion===version);
  const message=[ready?'聊天已生效':'聊天待刷新',registered?'工具名称匹配':'工具名称不符',passed?'嵌套字段通过':'请核对离线样本和制作目标字段',
   visible?'本机面板专用入口已核对':'面板入口待核对',ready?'':'重开聊天或重启 Codex 后复验，保留原安装和任务。'].filter(Boolean).join(' · ');
- return {message};
+ return {message,ready};
 }

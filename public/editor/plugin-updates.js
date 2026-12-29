@@ -106,10 +106,10 @@ export function initPluginUpdates({api,token,inspectWindow,onActivated}){
   el('offer').hidden=false;
   status.textContent='签名清单已验证，请确认是否下载。';
  });
- function ready({metadata,id,unsaved=[],tasks=[]}){
+ function ready({metadata,id,sha256,unsaved=[],tasks=[]}){
   el('pending').textContent=['打开工程待保存 · '+(unsaved.join('、')||'无'),'待核对任务 · '+(tasks.join('、')||'无')].join('\n');
   const option=document.createElement('option');
-  option.value=id;option.textContent=metadata.productVersion+' · '+id;
+  option.value=id;option.dataset.sha256=sha256;option.textContent=metadata.productVersion+' · '+id;
   el('staged').append(option);
   el('staged').value=id;
   el('switch').hidden=!windowId;
@@ -131,7 +131,7 @@ export function initPluginUpdates({api,token,inspectWindow,onActivated}){
   el('candidate').textContent='当前选择 '+el('staged').selectedOptions[0].textContent;
  };
  el('confirm').onclick=()=>run('正在核对窗口、工程和原任务…',async()=>{
-  const {folder,version}=await request('switch',{id:el('candidate').dataset.id,confirmed:true,windowId});
+  const {folder,version}=await request('switch',{id:el('candidate').dataset.id,sha256:el('staged').selectedOptions[0].dataset.sha256,confirmed:true,windowId});
   status.textContent='正在切换至 '+version+'，请等待同一地址恢复。若长时间无响应，请按安装与恢复说明核对 '+folder+' 中的 switch.json。';
  });
  if(windowId&&sessionStorage.getItem('layerscene-switch')){

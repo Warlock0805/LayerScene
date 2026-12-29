@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,rename,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -11,6 +12,20 @@ const png='image/png';
 const latest=frozen=>frozen.confirmations.at(-1);
 const summarize=({id,confirmedAt,reviewDigest})=>({id,confirmedAt,reviewDigest});
 const route=(base,versionId)=>base+'/versions/'+versionId+'/adaptation';
+
+export function assignmentBasis(review,remap=id=>id){
+ return review.assignments?.map(({name,instanceId,anchorInstanceId,...placement})=>({
+  ...placement,instanceId:remap(instanceId),...(anchorInstanceId?{anchorInstanceId:remap(anchorInstanceId)}:{})
+ }));
+}
+function sameAdaptation(record,review){
+ return ['schemaVersion','rules','designSize','source','conversion','viewports'].every(key=>isDeepStrictEqual(record[key],review[key]))&&
+  isDeepStrictEqual(assignmentBasis(record),assignmentBasis(review));
+}
+function samePreviews(images,accepted){
+ return images?.length===accepted.length&&accepted.every(view=>images.some(image=>
+  ['viewportId','width','height','sha256'].every(key=>image[key]===view[key])));
+}
 
 export function createProjectRestorationAdaptation(service,{directory,routeFor,json,lookup,saved,storedBytes,freezeAssets,legacyReview,dependencyIssues}){
  const error=(message,status=409)=>service.editError(message,status);
@@ -113,7 +128,7 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
    return image;
   });
  }
- async function confirm(id,pageId,{versionId,reviewDigest,previews,legacyConfirmationId,fonts}){
+ async function confirm(id,pageId,{versionId,reviewDigest,previews,legacyConfirmationId,fonts,reuseOnly=false}){
   return service.candidateOperation(id,async()=>{
    const checked=await scoped(id,pageId,versionId);
    liveVersion(checked);
@@ -123,8 +138,14 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
    if(version.missing.length||review.viewports.some(viewport=>viewport.issues.length))
     throw error('仍有还原或适配项待处理，请定位图层完成复核。');
    const observations=fonts===undefined?null:checkedPageFonts(service,version.layout,fonts);
-   if(previous?.reviewDigest===reviewDigest){
-    if(observations&&!previous.fonts){
+   const noText=!version.layout.layers.some(l=>l.type==='text');
+   const sameFonts=record=>isDeepStrictEqual(record.fonts??null,observations)||noText&&
+    !record.fonts?.length&&!observations?.length;
+   const currentProof=previous?.versionId===versionId&&previous.reviewDigest===reviewDigest;
+   if(currentProof&&(!reuseOnly||sameFonts(previous)&&
+    Array.isArray(previews)&&previews.length===previous.previews.length&&previous.previews.every(image=>
+     previews.some(p=>p?.viewportId===image.viewportId&&p.sha256===image.sha256)))){
+    if(observations?.length&&!previous.fonts){
      previous.fonts=observations;
      await save(id,pageId,document);
     }
@@ -140,12 +161,19 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
     accepted=stagedPreviews(document,review,previews);
     for(const image of accepted)await storedBytes(id,{mime:png,...image});
    }
+   const inherited=reuseOnly&&document.confirmations.findLast(record=>sameAdaptation(record,review)&&
+    sameFonts(record)&&samePreviews(record.previews,accepted));
+   // 旧工作台没有逐层字体观察，仅在没有文字依赖且本次三张合成都精确一致时自动接续。
+   const carryLegacy=reuseOnly&&!inherited&&legacyConfirmationId===undefined&&legacy?.eligible&&legacy.matches(review)&&
+    noText&&samePreviews(legacy.previews,accepted);
+   if(reuseOnly&&!inherited&&!carryLegacy)return {requiresReview:true};
    await freezeAssets(id,version);
    const current=await saved(id,pageId);
    if(current.needsSave||current.version.id!==versionId)throw error('确认期间还原稿已变化，请重新核对。');
    assertDependencies(pageId,current);
-   const approved={...review,id:randomUUID(),confirmedAt:new Date().toISOString(),actor:'user',previews:accepted,
-    ...(legacyConfirmationId?{legacyConfirmation:legacy.receipt}:{}),...(observations?{fonts:observations}:{})};
+   const approved={...review,id:randomUUID(),confirmedAt:new Date().toISOString(),actor:reuseOnly?'inherited':'user',previews:accepted,
+    ...(reuseOnly?{inheritedConfirmationId:inherited?.id??legacy.receipt.id}:{}),
+    ...(legacyConfirmationId||carryLegacy?{legacyConfirmation:legacy.receipt}:{}),...(observations?{fonts:observations}:{})};
    document.confirmations.push(approved);
    delete document.draft;
    await save(id,pageId,document);
@@ -161,7 +189,7 @@ export function createProjectRestorationAdaptation(service,{directory,routeFor,j
  }
  async function status(id,pageId,version,needsSave){
   const document=await load(id,pageId),previous=latest(document),{review,legacy}=await basis(id,pageId,version,document);
-  const confirmed=!needsSave&&previous?.reviewDigest===review.reviewDigest;
+  const confirmed=!needsSave&&previous?.versionId===version.id&&previous.reviewDigest===review.reviewDigest;
   return {status:confirmed?'confirmed':previous||legacy?'needs-review':'pending',confirmationId:confirmed?previous.id:null,
    previous:previous?summarize(previous):null,previousVersionId:previous?.versionId??null,legacyConfirmation:legacy?.receipt??null,
    reviewDigest:review.reviewDigest};

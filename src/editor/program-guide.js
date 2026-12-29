@@ -1,24 +1,34 @@
-import {controlIssue,presentationFeature} from './instance-presentation.js';
+import {controlStateFeature,layerFeatures} from './project-features.js';
+import {controlIssue,controlMetadata,presentationFeature} from './instance-presentation.js';
+import {deliveryLink} from './delivery-report.js';
+import {deliveryPageData} from './delivery-integration.js';
 
 export const guidePath='程序实现说明.md';
 
-export function deliveryLayout(layout){
+export function deliveryLayout(layout,controlSource=[]){
  const {layers}=layout;
- if(!layers.some(l=>l.presentation||l.controlId||l.interactable!=null||l.condition||l.actionHint||l.restoreWhen))return layout;
+ const features=layerFeatures(layers);
+ if(layers.some(l=>l.presentation||l.controlId||l.interactable!=null||l.condition||l.actionHint||l.restoreWhen))features.push(presentationFeature);
+ if(!features.length)return layout;
+ const controls=deliveryControls(layers,controlSource);
+ if(controls.some(c=>c.state))features.push(controlStateFeature);
+ return {...layout,schemaVersion:2,requiredFeatures:[...new Set([...(layout.requiredFeatures??[]),...features])],controls};
+}
+
+export function deliveryControls(layers,controlSource=[]){
  const issue=controlIssue(layers);
  if(issue)throw new Error(issue);
+ const inherited=new Map(controlSource.map(c=>[c.id,c]));
  const controls=new Map();
  for(const layer of layers){
   const id=layer.controlId;
   if(!id)continue;
-  if(!controls.has(id))controls.set(id,{id,layerIds:[],interactable:null});
+  if(!controls.has(id))controls.set(id,{interactable:null,...inherited.get(id),id,layerIds:[]});
   const group=controls.get(id);
-  group.layerIds.push(layer.id);
-  for(const key of ['interactable','condition','actionHint','restoreWhen']){
-   if(layer[key]!=null&&layer[key]!=='')group[key]=layer[key];
-  }
+  if(layer.id)group.layerIds.push(layer.id);
+  Object.assign(group,controlMetadata(layer));
  }
- return {...layout,schemaVersion:2,requiredFeatures:[...new Set([...(layout.requiredFeatures??[]),presentationFeature])],controls:[...controls.values()]};
+ return [...controls.values()];
 }
 
 // 将用户输入作为行内代码展示，条件和动作只供阅读。
@@ -29,10 +39,11 @@ function literal(value){
  return fence+' '+text+' '+fence;
 }
 
-export function programGuide(layout,page){
+export function programGuide(layout,page,view=deliveryPageData({description:layout}).view){
+ const interactions=new Map(view.controls.map(c=>[c.instanceId,c]));
  const {pageName,pageId,revision,adoptedVersionId,layers}=layout;
  const lines=page?[`### ${literal(page.name)} · ${page.status==='confirmed'?'确认版':'联调预览'} ${literal(page.versionId)}`,
-  '',`[布局](${page.layout.path}) · [适配](${page.adaptation.path}) · 资源相对目录 ${literal(page.directory)}`]:
+  '',`[布局 ${literal(page.layout.path)}](${deliveryLink(page.layout.path)}) · [适配 ${literal(page.adaptation.path)}](${deliveryLink(page.adaptation.path)}) · 资源相对目录 ${literal(page.directory)}`]:
   ['# 程序实现说明'];
  lines.push('',`页面 ${literal(pageName)} · ${literal(pageId)} · 修订 ${literal(revision)}`);
  if(adoptedVersionId)lines.push('采用版 '+literal(adoptedVersionId));
@@ -60,7 +71,12 @@ export function programGuide(layout,page){
   }
   const control=controls.get(layer.controlId)??layer;
   if(layer.controlId)lines.push('- 控件 '+literal(layer.controlId));
-  lines.push(`- 作用图层 ${literal(layer.id)} · 灰度 ${layer.presentation?.grayscale??0} · 交互 ${control.interactable==null?'待核对':control.interactable?'可点击':'不可点击'}`);
+  const actual=interactions.get(layer.id);
+  const interaction=actual?.reason==='modal-mask'?'遮罩下不可点击，关闭后按原页状态恢复':
+   actual?.enabled===false||control.state==='disabled'||layer.presentation?.state==='disabled'?'不可点击':
+   control.interactable==null?'待核对':control.interactable?'可点击':'不可点击';
+  lines.push(`- 作用图层 ${literal(layer.id)} · 灰度 ${layer.presentation?.grayscale??0} · 交互 ${interaction}`);
+  if(control.state||layer.presentation?.state)lines.push('- 控件状态 '+literal(control.state??layer.presentation.state));
   lines.push(`- 触发 ${literal(control.condition||null)} · 动作 ${literal(control.actionHint||null)} · 恢复 ${literal(control.restoreWhen||null)}`);
   if(layer.presentationReview)lines.push('- 待核对 '+literal(layer.presentationReview));
  }

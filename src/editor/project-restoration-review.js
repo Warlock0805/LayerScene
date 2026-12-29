@@ -1,3 +1,4 @@
+import {observationEvidence,observationConflict} from './component-list-evidence.js';
 import {createHash} from 'node:crypto';
 import {readFile,readdir,stat} from 'node:fs/promises';
 import {extname,join} from 'node:path';
@@ -10,7 +11,7 @@ import {imageLimit,readSource,textLimit,validId} from './canvas-sources.js';
 import {describePageLayout} from './page-export.js';
 import {selectedProjectLayout,storeVerifiedProjectFile} from './project-batch-attachments.js';
 import {createProjectRestorationArt} from './project-restoration-art.js';
-import {createProjectRestorationAdaptation} from './project-restoration-adaptation.js';
+import {assignmentBasis,createProjectRestorationAdaptation} from './project-restoration-adaptation.js';
 import {visualPageState} from './page-state.js';
 import {imageVersionAdoption,readLayeredImageVersionEvidence} from './image-version-layered.js';
 import {legacyImageVersionLayout} from './image-version-canvas.js';
@@ -26,7 +27,7 @@ const surface=({width,height,instances,groups,canvasSizeOverride})=>({width,heig
 const summary=({id,layoutKey,createdAt,designSize,imageVersion})=>({id,layoutKey,createdAt,designSize,...(imageVersion?{imageVersion}:{})});
 const suffixes={'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp','text/markdown':'.md'};
 const mediaType=file=>({'.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'}[extname(file).toLowerCase()]??'image/png');
-const visualLayer=({id,versionId,version,componentId,componentDefinition,outputType,sourceImage,...layer},groupId,sha256)=>
+const visualLayer=({id,name,versionId,version,componentId,componentDefinition,outputType,sourceImage,...layer},groupId,sha256)=>
  ({...layer,groupId:groupId??undefined,sha256});
 export const restorationReviewRoot='restoration-review';
 export const restorationReviewFilePattern=/^restoration-review\/(?:files\/[a-f0-9]{64}\.(?:png|jpg|webp|md)|[a-f0-9-]{36}\/(?:adaptation|[a-f0-9-]{36})\.json)$/;
@@ -132,7 +133,7 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
   const source=old?.source??{...designSize,versionId:original?.id??generated?.sourceVersionId??null,
    sha256:original?.sha256??generated?.sourceSha256??null,...(original?{width:original.width,height:original.height,
     file:original.file,mime:mediaType(original.file)}:{})};
-  const observed=generated&&project.canvasComponentLists?.find(record=>record.id===generated.revisionId);
+  const observed=generated&&project.canvasComponentLists?.find(record=>record.id===generated.revisionId&&!observationConflict(generated,record));
   const list=old?.list??(observed&&{...observed,sha256:observed.listSha256,path:observed.filePath??observed.listPath});
   const attached=legacy&&project.canvasBatchAttachments?.find(record=>record.pageId===page.id&&
    record.batchId===legacy.batchId&&record.itemId===legacy.itemId);
@@ -303,16 +304,20 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
   });
  }
  async function legacyReview(id,pageId,version){
-  const {legacy}=version;
+  const legacy=version.legacy??version.originalLayout;
   if(!legacy)return null;
   const {batchId,itemId,versionId}=legacy;
+  if(![batchId,itemId,versionId].every(validId))return null;
   try{
    const draft=await workbenchAdaptation.read(batchId,itemId,versionId);
    const history=draft.confirmations.at(-1);
    if(!history)return null;
    const approved=await workbenchAdaptation.read(batchId,itemId,versionId,history.id);
    const {version:original}=await workbenchLayout.readEditableVersion(batchId,itemId,versionId);
-   const remap=layerId=>layerId?stableId(id,pageId,batchId,itemId,versionId,layerId):undefined;
+   if(original.source?.sha256!==version.source?.sha256)return null;
+   // 直接采用原工作台稿保留原标识。经画布回接时，所有图层和组都使用同一映射。
+   const direct=!version.legacy&&original.layout.layers.every((layer,i)=>layer.id===version.layout.layers[i]?.id);
+   const remap=layerId=>layerId&&!direct?stableId(id,pageId,batchId,itemId,versionId,layerId):layerId??undefined;
    const page=structuredClone(approved.configuration.page);
    if(page.assignments)page.assignments=Object.fromEntries(Object.entries(page.assignments).map(([id,value])=>[remap(id),value]));
    const sameGroup=original.layout.groups.every((group,index)=>
@@ -325,7 +330,8 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
    });
    const eligible=original.layout.layers.length===version.layout.layers.length&&sameLayer&&
     original.layout.groups.length===version.layout.groups.length&&sameGroup&&isDeepStrictEqual(approved.designSize,version.designSize);
-   const matches=review=>isDeepStrictEqual(review.rules,approved.rules)&&isDeepStrictEqual(review.viewports,
+   const matches=review=>isDeepStrictEqual(review.rules,approved.rules)&&
+    isDeepStrictEqual(assignmentBasis(review),assignmentBasis(approved,remap))&&isDeepStrictEqual(review.viewports,
     approved.viewports.map(view=>({...view,layers:view.layers.map(layer=>({...layer,instanceId:remap(layer.instanceId)}))})));
    const url='/batch-workbench?batchId='+batchId+'&restoreItem='+itemId+'&layoutView=adaptation#batch-layout';
    return {configuration:{batch:approved.configuration.batch,page},eligible,matches,previews:approved.previews,
@@ -385,7 +391,8 @@ export function createProjectRestorationReview(service,{workbenchLayout,workbenc
   await keep(version.list&&{...version.list,mime:'text/markdown'},listBytes);
   const {source,list,generated,members,originalLayout,listEntryId,listVersion}=version;
   return {layout:version.layout,assets,evidence,restoration:{source,generated,members,originalLayout,
-   list:list?{id:listEntryId,sha256:list.sha256,version:listVersion}:null}};
+   list:list?{id:listEntryId,sha256:list.sha256,version:listVersion,
+    ...(Array.isArray(list.observations)?observationEvidence(list):{})}:null}};
  }
 
  async function freezeAssets(id,version){

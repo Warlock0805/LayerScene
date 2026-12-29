@@ -489,6 +489,7 @@ async function call(name,args={},meta){
 const panel=await readFile(new URL('./entry.html',import.meta.url),'utf8');
 const workbenchPanel=globalCanvas?await readBatchWorkbenchPanel(origin):null;
 const verifiedRendererDigests=new Set([
+ 'cc0cbb5ef7547999e53b42f8258b6834f5e7a1751230212a893d016890418c71:fc7c03182a62363c0126625e147b621bb0bc7dc4fbd1a35e15569c5e1b575f55',
  'cc0cbb5ef7547999e53b42f8258b6834f5e7a1751230212a893d016890418c71:fec49722326d8d371e22c20ad3ffe56be60ab8ef76373c8136e1f51d96edc74c',
  '4d85afb5ee104d3c6a8c9c221e544a2d81969361b88412457f3922710c752481:d8f43de70cfcdf633ec335c02a252db7bda373294ab17caae5abd1b2905d24be',
  'cc0cbb5ef7547999e53b42f8258b6834f5e7a1751230212a893d016890418c71:dccdd3e4e50c44305f16212a0f541186723c416b748ed3027cd5240727a96951',
@@ -509,9 +510,12 @@ async function panelResource(){
   // 优先核对整屏预览片段。旧版签名覆盖到导出面板入口，包含当时的单图层导出。
   const sha256=value=>createHash('sha256').update(value).digest('hex');
   const textDigest=sha256(textRenderer),start=exportPanel.indexOf('// SVG');
+  // 新版整屏预览还依赖 SVG 入口前的进度裁切和图像对齐函数，先验证完整片段再移除模块导入。
   const previewRenderer=['export async function renderLayerPng','export function initExportPanel']
-   .map(marker=>exportPanel.indexOf(marker)).filter(end=>end>start)
-   .map(end=>exportPanel.slice(start,end)).find(code=>verifiedRendererDigests.has(textDigest+':'+sha256(code)));
+   .map(marker=>exportPanel.indexOf(marker)).filter(end=>end>0)
+   .flatMap(end=>[exportPanel.slice(0,end),exportPanel.slice(start,end)])
+   .find(code=>verifiedRendererDigests.has(textDigest+':'+sha256(code)))
+   ?.replace("import { renderTextMarkup } from './text-renderer.js';",'');
   if(!previewRenderer)return view;
   const rendering=(textRenderer+'\n'+previewRenderer).replace(/^export (?=const |(?:async )?function )/gm,'');
   return view.replace('/* 正式整屏渲染资源 */',()=>rendering);
@@ -519,7 +523,7 @@ async function panelResource(){
 }
 async function dispatch(method,params={}){
  switch(method){
-  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.30'},
+  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.31'},
    instructions:'叠境任务的主对话和图片级子代理在只读分析、制作、审核、返修与接续前，先通过原任务取得 workflowSource 或 productionSource，禁止按名称查找或读取个人 Skill。只使用叠境核验的原版本路径与文件摘要，缺失或不符时暂停受影响的操作。'};
   case 'ping':return {};
   case 'tools/list':return {tools};

@@ -330,3 +330,29 @@ test('官职实图中独立返回素材、主体和文字在三画幅实际合�
   componentEvidence:{kind:'官职实图局部取样',regions:boxes,text:'可编辑主簿 100'},
   before:before.viewports.map(({id,issues})=>({id,issues})),after:archive.viewports,rules:archive.rules,verification},null,2));
 });
+
+test('窄屏仅平移可安全放入的默认锚点整组，保留设计、锁定、自定义和遮挡提示',()=>{
+ const designSize={width:1280,height:720};
+ const layers=[
+  {id:'plate',name:'资源底板',type:'image',x:390,y:10,width:300,height:45,z:1,restorationMember:{key:'panel'}},
+  {id:'label',name:'数量',type:'text',x:420,y:20,width:100,height:20,z:2,restorationMember:{owner:'panel'}}
+ ].map(l=>({...l,effectiveVisible:true}));
+ const version={designSize,source:designSize,layout:{...designSize,layers,groups:[]}};
+ const sizes={'typical-1':{width:420,height:300}},safeAreas={'typical-1':{left:10,right:10,top:0,bottom:0}};
+ const preview=(options={})=>buildAdaptationReview({},{adaptationRules:{sizes,safeAreas,...options}},version);
+ const result=preview(),small=result.viewports[1];
+ assert.deepEqual(small.issues,[]);
+ assert.deepEqual(small.layers.map(l=>l.x),[10,40]);
+ assert.deepEqual(result.viewports[0].layers.map(l=>l.x),[390,420]);
+ assert.deepEqual(layers.map(l=>l.x),[390,420]);
+ const custom=preview({assignments:{plate:'top'}});
+ assert.ok(custom.viewports[1].issues.some(i=>i.kind==='viewport-clip'));
+ assert.ok(preview({rules:{top:{anchorX:'center'}}}).viewports[1].issues.length);
+ layers[1].effectiveLocked=true;
+ const locked=preview();
+ assert.notEqual(result.reviewDigest,locked.reviewDigest);
+ assert.ok(locked.viewports[1].issues.length);
+ delete layers[1].effectiveLocked;
+ layers.push({id:'back',name:'返回',type:'image',x:45,y:20,width:60,height:20,z:3,effectiveVisible:true});
+ assert.ok(preview().viewports[1].issues.some(i=>i.kind==='viewport-clip'));
+});

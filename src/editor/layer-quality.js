@@ -1,8 +1,12 @@
+import {croppedFrame,anchorLayer} from './layer-frame.js';
+import {variableText} from './text-binding.js';
+import {popupPartition,frozenPopupMask} from './popup-layers.js';
 import {createHash} from 'node:crypto';
 import {stableId} from './batch-workbench-layout.js';
 import {sourceToCanvas} from './page-state.js';
-import {pngSize,samplePng,trimLayerPng,trimComponentNoise} from './png.js';
-import {applyProgress} from './progress-fill.js';
+import {pngSize,samplePng,trimLayerPng,edgeDefinition,edgePolicy} from './png.js';
+import {trimMode} from './png-alpha-bounds.js';
+import {applyProgress,radialDirection,linearDirections} from './progress-fill.js';
 import {appearance,bodyBounds,difference,glyphMatch,nativeFill,raster,shapeMask} from './layer-quality-pixels.js';
 
 const sha=buf=>createHash('sha256').update(buf).digest('hex');
@@ -12,8 +16,6 @@ const dist=(a,b)=>Math.hypot(a.x+a.width/2-b.x-b.width/2,a.y+a.height/2-b.y-b.he
 const within=(l,b,t=2)=>l.x>=b.x-t&&l.y>=b.y-t&&l.x+l.width<=b.x+b.width+t&&l.y+l.height<=b.y+b.height+t;
 const rect=({x,y,width,height})=>({x,y,width,height});
 const matches=(a,b,t=1)=>['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<=t);
-const barDirections=['left-to-right','right-to-left','top-to-bottom','bottom-to-top'];
-const variable=l=>l.restorationText?.classification==='variable'||/^[+×x]?\d[\d.,万亿%/]*$/.test(l.content);
 function overlap(a,b){
  const pad=l=>(l.style?.stroke?.width??0)+(l.style?.shadow?.blur??0);
  return ['x','y'].every(k=>Math.min(...[a,b].map(l=>l[k]+l[k==='x'?'width':'height']+pad(l)))-Math.max(a[k]-pad(a),b[k]-pad(b))>3);
@@ -52,8 +54,8 @@ export function indexTracks(pages){
  }
  return result;
 }
-function protectedLayer(snapshot,l,asset){
- if(l.locked||l.effectiveLocked||l.rotation||l.manual||l.protected||asset?.protected||asset?.origin==='manual-revision')return true;
+function protectedLayer(snapshot,l,asset,allowQuarterTurns=false){
+ if(l.locked||l.effectiveLocked||l.rotation&&(!allowQuarterTurns||l.rotation%90!==0)||l.manual||l.protected||asset?.protected||asset?.origin==='manual-revision')return true;
  const original=snapshot.automaticLayout?.layers??snapshot.automaticLayout?.instances;
  if(!original)return false;
  const prior=original.find(x=>x.id===l.id);
@@ -90,14 +92,85 @@ function repeatedGroups(list,layout,source,images,issue){
  }
  return groups;
 }
-export async function auditLayers({snapshot:input,source,list,bytes,readSource,tracks=new Map(),protectedPage=false,corrections=[],trimEdges=false,edgeOnly=false,edgeCache=new Map()}){
+function verifyCrop(original,{png,width,height,edgeCrop:{left,top,sourceWidth,sourceHeight,noise}}){
+ const source=samplePng(original,sourceWidth,sourceHeight),actual=samplePng(png,width,height);
+ let removed=0,maxDelta=0;
+ for(let y=0;y<sourceHeight;y++){
+  const inside=y>=top&&y<top+height;
+  const start=(y*sourceWidth+left)*4;
+  if(inside&&!source.subarray(start,start+width*4).equals(actual.subarray((y-top)*width*4,(y-top+1)*width*4)))
+   throw Error('裁边后主体像素已变化');
+  for(let x=0;x<sourceWidth;x++){
+   if(inside&&x>=left&&x<left+width)continue;
+   const i=(y*sourceWidth+x)*4,a=source[i+3];
+   if(!a)continue;
+   if(a>(noise?3:0))throw Error('裁边超出透明区域');
+   removed++;
+   // 被裁去的点用透明像素替代。黑、白两种底色下的通道误差覆盖所有实色底图。
+   for(let c=i;c<i+3;c++){
+    const premultiplied=Math.round(source[c]*a/255);
+    maxDelta=Math.max(maxDelta,premultiplied,a-premultiplied);
+   }
+  }
+ }
+ return {retained:width*height,removed,maxDelta};
+}
+
+function canvasPoint(l,x,y){
+ const a=(l.rotation??0)*Math.PI/180,dx=x-l.width/2,dy=y-l.height/2;
+ return [l.x+l.width/2+dx*Math.cos(a)-dy*Math.sin(a),l.y+l.height/2+dx*Math.sin(a)+dy*Math.cos(a)];
+}
+
+// 以保存版的实际尺寸量取四档进度。原满幅可能延伸到已裁掉的透明区域。
+function progressSamples(layer,progress){
+ const {value,direction,fullFrame}=progress;
+ const values=[0,value,.5,1];
+ if(radialDirection(direction)){
+  const f=fullFrame??{x:0,y:0,width:layer.width,height:layer.height};
+  const [cx,cy]=canvasPoint(layer,f.x+f.width/2,f.y+f.height/2);
+  return values.map(v=>({cx,cy,sweep:(direction==='clockwise'?360:-360)*v}));
+ }
+ return values.map(v=>{
+  const sample={width:layer.width,height:layer.height};
+  applyProgress(sample,{progress:{direction,value:v,fullFrame}});
+  return sample.clip;
+ });
+}
+
+// 分别将裁前和裁后可见范围投影到画布，核对实际旋转中心、独立裁切和满条，不依赖补偿公式的逆运算。
+function verifyPlacement(before,after,crop){
+ const {width,height,edgeCrop:{left,top,sourceWidth,sourceHeight}}=crop;
+ const sx=before.width/sourceWidth,sy=before.height/sourceHeight;
+ const removedX=left*sx,removedY=top*sy;
+ function check(x,y,u,v){
+  const prior=canvasPoint(before,x,y),next=canvasPoint(after,u,v);
+  if(!prior.every((p,i)=>Math.abs(p-next[i])<1e-6))throw Error('裁边后可见位置或缩放不一致 · '+after.name);
+ }
+ const clip=before.clip??{x:0,y:0,width:before.width,height:before.height};
+ const result=after.clip??{x:0,y:0,width:after.width,height:after.height};
+ for(const i of [0,1])for(const j of [0,1]){
+  check(removedX+i*width*sx,removedY+j*height*sy,i*after.width,j*after.height);
+  const x=removedX+Math.min(width*sx,Math.max(0,clip.x+clip.width*i-removedX));
+  const y=removedY+Math.min(height*sy,Math.max(0,clip.y+clip.height*j-removedY));
+  check(x,y,result.x+i*result.width,result.y+j*result.height);
+  if(before.progress){
+   const frame=before.progress.fullFrame??{x:0,y:0,width:before.width,height:before.height},next=after.progress.fullFrame;
+   check(frame.x+i*frame.width,frame.y+j*frame.height,next.x+i*next.width,next.y+j*next.height);
+  }
+ }
+}
+
+export async function auditLayers({snapshot:input,source,list,bytes,readSource,tracks=new Map(),protectedPage=false,corrections=[],trimEdges=false,trimClipped=true,
+ trimming=trimClipped?trimMode.connected:trimMode.projection,verifyPopup=true,edgeOnly=false,edgeCache=new Map()}){
  const snapshot=structuredClone(input),{layout,assets}=snapshot,{layers,width,height}=layout;
  const images=layers.filter(l=>l.type==='image'),texts=layers.filter(l=>l.type==='text');
  const generated=new Map(),changes=[],issues=[],probes=[],refs=[];
- const mask=images.findLast(l=>visible(l)&&/遮罩|蒙层/.test(l.name)&&l.width>=width*.95&&l.height>=height*.95);
+ const popup=verifyPopup&&popupPartition(layout);
+ const mask=verifyPopup?(popup?.verified?popup.mask:null):frozenPopupMask(layout);
  const byId=new Map(assets.map(a=>[a.versionId,a]));
  const immutable=l=>protectedPage||protectedLayer(input,l,byId.get(l.versionId));
  const issue=(l,kind,reason)=>issues.push({id:l.id,name:l.name,kind,reason,box:rect(l)});
+ for(const message of popup?.issues??[])issue(popup.mask??layers[0],'mask',message);
  const change=(l,kind,reason)=>changes.push({id:l.id,name:l.name,kind,reason,box:rect(l)});
  const get=l=>generated.get(byId.get(l.versionId)?.sha256)??bytes(byId.get(l.versionId));
  let pixels;
@@ -124,7 +197,18 @@ export async function auditLayers({snapshot:input,source,list,bytes,readSource,t
   if(!l.progress)continue;
   const {value,direction}=l.progress;
   const state={id:l.id,value,direction,hidden:!visible(l),underMask:!!mask&&mask.z>l.z};
-  if(!barDirections.includes(direction)||/连线|连接线|环形|里程碑节点/.test(l.name)||!Number.isFinite(value)||value<0||value>1){
+  if(trimClipped&&radialDirection(direction)&&Number.isFinite(value)&&value>=0&&value<=1){
+   probes.push({...state,basis:'环形满幅中心与扫角',startAngle:l.progress.startAngle??0,samples:progressSamples(l,l.progress)});
+   if(value<1&&(!l.progress.sector||!l.progress.fullFrame)){
+    const declared=l.componentDefinition;
+    if(!immutable(l)&&/完整环形|满环/.test(declared?.name)&&/100%|满条/.test(declared?.description)){
+     applyProgress(l,{progress:l.progress});
+     change(l,'sector','按完整环形及实际进度补齐扇形范围，保留独立裁切');
+    }else issue(l,'fill','原稿未记录扇形裁切，请核对环形满幅与实际进度');
+   }
+   continue;
+  }
+  if(!linearDirections.includes(direction)||/连线|连接线|环形|里程碑节点/.test(l.name)||!Number.isFinite(value)||value<0||value>1){
    probes.push({...state,basis:'独立连线、节点或环形状态'});continue;
   }
   const track=trackFor(l,images);
@@ -136,8 +220,8 @@ export async function auditLayers({snapshot:input,source,list,bytes,readSource,t
   const probe={...state,basis:basis?.inherited?'同版同槽':basis?'清单内沿':track?'原稿槽内范围 · 仅实测':'待定位',target:basis?.target,track:track&&rect(track)};
   probes.push(probe);
   const target=basis?.target??rect(l);
-  probe.samples=[0,value,.5,1].map(v=>{const layer={...target};applyProgress(layer,{progress:{direction,value:v}});return layer.clip;});
-  if(l.rotation||target.width<=0||target.height<=0)continue;
+  probe.samples=progressSamples(target,l.progress);
+  if(l.progress.fullFrame||l.rotation||target.width<=0||target.height<=0)continue;
   const image=raster(await get(l)),body=bodyBounds(image);
   if(!body){issue(l,'fill','未检测到有效填充主体');continue;}
   const actual={x:l.x+l.width*body.x/image.width,y:l.y+l.height*body.y/image.height,width:l.width*body.width/image.width,height:l.height*body.height/image.height};
@@ -182,7 +266,7 @@ export async function auditLayers({snapshot:input,source,list,bytes,readSource,t
    if(!top)continue;
    const owner=images.some(t=>t.z>mask.z&&t.z<top.z&&visible(t)&&within(top,t)&&within(l,t)&&t.width>width*.25);
    if(owner||/^\d/.test(l.content))continue;
-   if(immutable(l)||!l.groupId||!variable(l)||!/^第.+关$/.test(l.content)&&!/(关卡|关名|关数|关号)/.test(l.purpose??'')){issue(l,'overlap','核对底字与「'+top.content+'」的遮挡');continue;}
+   if(immutable(l)||!l.groupId||!variableText(l)||!/^第.+关$/.test(l.content)&&!/(关卡|关名|关数|关号)/.test(l.purpose??'')){issue(l,'overlap','核对底字与「'+top.content+'」的遮挡');continue;}
    l.visible=l.effectiveVisible=false;
    change(l,'overlap','仅在弹窗副本隐藏与「'+top.content+'」重叠的背景文字');
   }
@@ -241,6 +325,8 @@ export async function auditLayers({snapshot:input,source,list,bytes,readSource,t
   const layer=layers.find(l=>l.id===change.id);
   const check=probes.find(p=>p.id===change.id);
   const verified=change.kind==='fill'?check?.target&&matches(layer,check.target,.01)&&matches(layer.clip,check.samples[1],.01)
+   :change.kind==='sector'?layer.progress?.sector&&check?.value===layer.progress.value&&check.direction===layer.progress.direction&&
+    Math.abs(check.samples[1].sweep)===360*layer.progress.value&&layer.progress.fullFrame.width>0&&layer.progress.fullFrame.height>0
    :change.kind==='mask'?byId.get(layer.versionId)?.qualityRule?.startsWith('mask-')
    :change.kind==='overlap'?!visible(layer):layer.type==='text'&&!!layer.content;
   if(!verified)throw Error('修正结果未通过本地复核 · '+change.name);
@@ -250,26 +336,67 @@ export async function auditLayers({snapshot:input,source,list,bytes,readSource,t
  if(trimEdges&&(!protectedPage||edgeOnly)){
   for(const l of images){
    const asset=byId.get(l.versionId);
-   if(protectedLayer(input,l,asset)||asset.qualityRule||l.qualityBinding||l.clip||l.progress||
+   const refined=asset.edgeCrop?.refined&&(trimming!==trimMode.connected||asset.edgeCrop.mode===trimming);
+   if(protectedLayer(input,l,asset,trimClipped)||asset.qualityRule&&(!trimClipped||asset.qualityRule!=='edge-trim'||refined)||l.qualityBinding||!trimClipped&&(l.clip||l.progress)||
       l.imageFit==='cover'||l.sourceImage||/遮罩|蒙层|九宫格/.test(l.name)||l.width<=0||l.height<=0)continue;
-   const row=list?.rows?.find(r=>r.id===l.restorationMember?.id||r.name===role(l));
-   const clean=trimComponentNoise({...row,name:l.name+' '+(row?.name??'')});
-   const key=asset.sha256+':'+clean;
-   if(!edgeCache.has(key))edgeCache.set(key,trimLayerPng(await get(l),clean));
+   const row=list?.rows?.find(r=>l.restorationMember?.id&&r.id===l.restorationMember.id)??list?.rows?.find(r=>r.name===role(l));
+   const member=l.restorationMember?.id??row?.id;
+   const observation=member&&(list?.observations?.find(o=>o.componentId===member)??list?.seriesReview?.find(o=>o.componentId===member));
+   const definition=trimming===trimMode.connected?edgeDefinition({...l.componentDefinition,...observation?.definition,...row,
+    ...(l.edgeIncludes?{includes:l.edgeIncludes}:{}),
+    name:[...new Set([role(l),row?.name,l.componentDefinition?.name].filter(Boolean))].join(' ')},observation):
+    {...row,name:l.name+' '+(row?.name??'')};
+   const mode=edgePolicy(definition,trimming);
+   const key=asset.sha256+':'+mode;
+   if(!edgeCache.has(key)){
+    const original=await get(l),crop=trimLayerPng(original,mode);
+    if(crop?.png&&trimClipped)crop.pixelCheck=verifyCrop(original,crop);
+    edgeCache.set(key,crop);
+   }
    const crop=edgeCache.get(key);
    if(!crop)continue;
    if(crop.empty){issue(l,'trim','整张素材完全透明，保留原件核对');continue;}
    const {edgeCrop, png,width:w,height:h}=crop;
    const {left,top,sourceWidth,sourceHeight,noise}=edgeCrop;
-   const before=rect(l),sx=l.width/sourceWidth,sy=l.height/sourceHeight;
+   const placement={...l},before=rect(l),sx=l.width/sourceWidth,sy=l.height/sourceHeight;
    if(w*sx<1||h*sy<1){issue(l,'trim','裁边后小于一个设计像素，保留原件核对');continue;}
-   if(!replace(l,png,'edge-trim',{edgeCrop}))continue;
-   Object.assign(l,{x:l.x+left*sx,y:l.y+top*sy,width:w*sx,height:h*sy});
-   if(!matches(before,{x:l.x-left*sx,y:l.y-top*sy,width:l.width/w*sourceWidth,height:l.height/h*sourceHeight},1e-6))
-    throw Error('裁边后位置或缩放不一致 · '+l.name);
-   changes.push({id:l.id,name:l.name,kind:'trim',reason:(noise?'清理远端噪点并裁边':'裁去全透明外边')+
+   const dx=left*sx,dy=top*sy;
+   const clip=l.clip;
+   if(clip&&![clip.x,clip.y,clip.width,clip.height].every(Number.isFinite))continue;
+   const prior=asset.qualityRule==='edge-trim'&&asset.edgeCrop;
+   const footprint=prior?{...prior,left:prior.left+left,top:prior.top+top,noise:prior.noise||noise}:edgeCrop;
+   if(!replace(l,png,'edge-trim',{edgeCrop:trimClipped?{...footprint,refined:true,...(trimming===trimMode.connected?{mode:trimming}:{})}:footprint}))continue;
+   if(l.progress){
+    const frame=l.progress.fullFrame??{x:0,y:0,width:before.width,height:before.height};
+    l.progress={...l.progress,fullFrame:{...frame,x:frame.x-dx,y:frame.y-dy}};
+   }
+   if(clip){
+    const x=Math.max(0,Math.min(w*sx,clip.x-dx)),y=Math.max(0,Math.min(h*sy,clip.y-dy));
+    l.clip={...clip,x,y,width:Math.max(0,Math.min(w*sx,clip.x+clip.width-dx)-x),
+     height:Math.max(0,Math.min(h*sy,clip.y+clip.height-dy)-y)};
+   }
+   const angle=(l.rotation??0)*Math.PI/180,cs=Math.round(Math.cos(angle)),sn=Math.round(Math.sin(angle));
+   const cx=(before.width-w*sx)/2,cy=(before.height-h*sy)/2;
+   const ox=cx+cs*(dx-cx)-sn*(dy-cy),oy=cy+sn*(dx-cx)+cs*(dy-cy);
+   Object.assign(l,{x:l.x+ox,y:l.y+oy,width:w*sx,height:h*sy});
+   if(trimming===trimMode.connected){
+    l.trimFrame=croppedFrame(placement,l.width,l.height,dx,dy);
+    if(!matches(anchorLayer(placement),anchorLayer(l),1e-6))throw Error('裁边前后锚点范围不一致 · '+l.name);
+   }
+   verifyPlacement(placement,l,crop);
+   changes.push({id:l.id,name:l.name,kind:'trim',...(crop.pixelCheck?{pixelCheck:crop.pixelCheck}:{}),reason:(noise?'清理远端噪点并裁边':'裁去全透明外边')+
     ' · '+sourceWidth+' × '+sourceHeight+' → '+w+' × '+h+' · 保持主体位置和大小',before,box:rect(l),verified:true});
   }
+ }
+ // 装饰底板只裁去设计画面外的出血，原始像素、锚点和画内区域保持不变。
+ if(trimEdges&&trimClipped&&(!protectedPage||edgeOnly))for(const l of images){
+  if(protectedLayer(input,l,byId.get(l.versionId))||l.clip||l.progress||l.controlId||l.interactable||l.rotation||
+     !/底板|装饰条|横栏|花边|装饰框/.test(l.name)||/按钮|返回|导航栏/.test(l.name))continue;
+  const x=Math.max(0,-l.x),y=Math.max(0,-l.y);
+  const w=Math.min(width-l.x,l.width)-x,h=Math.min(height-l.y,l.height)-y;
+  if(!(w>=1&&h>=1)||w===l.width&&h===l.height)continue;
+  l.clip={x,y,width:w,height:h};
+  changes.push({id:l.id,name:l.name,kind:'bounds',box:rect(l),verified:true,reason:'按设计边界裁切装饰出血，画内区域不变'});
  }
  for(const i of issues.filter(x=>x.kind==='identity')){
   const target=images.find(l=>l.id===i.id);
@@ -279,9 +406,22 @@ export async function auditLayers({snapshot:input,source,list,bytes,readSource,t
   i.choices=images.filter(l=>eligibleVariant(target,l,kind)&&!byId.get(l.versionId)?.protected)
    .map(l=>({id:l.id,name:l.name,versionId:l.versionId,sha256:byId.get(l.versionId).sha256}));
  }
+ if(trimClipped)for(const probe of probes){
+  if(!probe.samples)continue;
+  const layer=images.find(l=>l.id===probe.id);
+  probe.samples=progressSamples(layer,layer.progress);
+  if(!layer.progress.fullFrame)continue;
+  probe.fullFrame={...layer.progress.fullFrame};
+  if(radialDirection(probe.direction))continue;
+  const actual=layer.clip??{x:0,y:0,width:layer.width,height:layer.height};
+  if(!matches(actual,probe.samples[1],.01)){
+   probe.actual=rect(actual);
+   issue(layer,'fill','实际裁切范围与原满幅的进度不符，保留当前效果核对');
+  }
+ }
  const used=new Set(images.map(l=>l.versionId));
  snapshot.assets=assets.filter(a=>used.has(a.versionId));
- return {snapshot,generated,changes,issues,refs,probes,summary:{groups,config,instances:images.length,labels:texts.length,configuration:texts.filter(variable).length,corrections:corrections.length}};
+ return {snapshot,generated,changes,issues,refs,probes,summary:{groups,config,instances:images.length,labels:texts.length,configuration:texts.filter(variableText).length,corrections:corrections.length}};
 }
 
 function family(l){

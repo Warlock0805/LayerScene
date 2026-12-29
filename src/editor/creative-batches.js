@@ -1,7 +1,9 @@
+import {creativeRecords} from './creative-records.js';
+import {layerReviewHistory} from './layer-review.js';
 import {installationRoot} from './installation.js';
 import {savePopupReview,inspectMask,assessPopup,popupFields} from './creative-popup.js';
-import {assemblyGuide,createLayerQuality,layerAncestry,reviewLayerNode,layerDecision} from './creative-layer-quality.js';
-import {assemblyPreview,assemblyPrompt} from './creative-assembly.js';
+import {assemblyGuide,createLayerQuality,layerAncestry,reviewLayerSelection,layerDecision} from './creative-layer-quality.js';
+import {assemblyPreview,assemblyPrompt,batchTrimMode} from './creative-assembly.js';
 import {activeComponentPlan} from './canvas-component-observation.js';
 import {correctionsFor,applyFrozenPopup} from './creative-corrections.js';
 import {componentGuide,componentScope,componentSources,incrementalPlan,incrementalReceipt} from './creative-component-plan.js';
@@ -15,10 +17,10 @@ import {creativeFrame,creativePlan} from './creative-frame.js';
 import {seedSource,seedAccepted,differences,makeRevisions,transferState,attachTransfers} from './creative-revision.js';
 import {projectRules,directionSuggestion,rulesFor,styleProfile,productionNote,themeDesign,currentArt,designBinding,designGuide,gradedContinuationBinding} from './creative-policy.js';
 import {suggestions,reviewView,comparisonImage,driftReport} from './creative-comparison.js';
-import {generationApproval,consumers,continuous,popupPage,popupSource,pageLimit,repairRound,remainingOf,budgetOf,priorUsed,restyleOf,designOf,upgradeOf,graded,idleClaim,resumableClaim,annotate,defects,amend,checkHistory,version,latest,blocked,available,quality,checkLinks,relatedPages,invalidateDependents,classification,linkOf,familyOf,familyRoot} from './creative-schedule.js';
+import {generationApproval,consumers,continuous,popupPage,popupSource,pageLimit,repairRound,remainingOf,budgetOf,priorUsed,restyleOf,designOf,upgradeOf,graded,idleClaim,resumableClaim,annotate,defects,amend,version,latest,blocked,available,quality,checkLinks,relatedPages,invalidateDependents,classification,linkOf,familyOf,familyRoot} from './creative-schedule.js';
 import {buildAdaptationReview} from './adaptation-layout.js';
 import {replaceRequestSnapshot} from './request-snapshot.js';
-import {mkdir,readFile,readdir,unlink,writeFile,lstat} from 'node:fs/promises';
+import {mkdir,readFile,unlink,writeFile} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {join,extname} from 'node:path';
@@ -182,23 +184,8 @@ function prompt(scope,hash,used,execution,approval){
 
 export function createCreativeBatches(service,{adoptImageVersion,restoration,components,batches,assembly,production,handoff,restyles,layeredImageVersions}){
  const bad=(message,status=409)=>{throw service.editError(message,status);};
- const directory=id=>join(service.directory(id),'.creative-batches');
+ const {directory,location,load,all}=creativeRecords(service);
  const command=(s,hash)=>runnerCommand(s.projectId,s.batchId,hash);
- async function location(id,batchId,create=false){
-  if(!validId(batchId))bad('批次标识不正确。',400);
-  const dir=directory(id);
-  if(create)await mkdir(dir,{recursive:true});
-  if((await lstat(dir)).isSymbolicLink())bad('批次目录不可使用链接。');
-  return join(dir,batchId+'.json');
- }
- async function load(id,batchId){
-  const file=await location(id,batchId);
-  if((await lstat(file)).isSymbolicLink())bad('任务文件不可使用链接。');
-  const record=JSON.parse(await readFile(file,'utf8'));
-  if(record.scope.projectId!==id||record.scope.batchId!==batchId||digest(record.scope)!==record.hash)bad('冻结范围校验失败，请核对原批次。');
-  checkHistory(service,record);
-  return record;
- }
  async function save(record){
   recordPause(record);
   const file=await location(record.scope.projectId,record.scope.batchId,true),temp=file+'.'+randomUUID()+'.tmp';
@@ -207,10 +194,9 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   catch(error){await unlink(temp).catch(()=>{});throw error;}
  }
  async function index(id){
-  const names=await readdir(directory(id)).catch(e=>{if(e.code==='ENOENT')return [];throw e;});
   const rows=[];
-  for(const name of names.filter(n=>n.endsWith('.json')&&validId(n.slice(0,-5)))){
-   const raw=await load(id,name.slice(0,-5)),{scope:s,hash,paused}=raw;
+  for(const raw of await all(id)){
+   const {scope:s,hash,paused}=raw;
    rows.push({batchId:s.batchId,stage:s.stage,assemblyOf:s.assembly?.batchId,parentId:s.revisionOf?.batchId,cancelled:raw.cancelled,requirement:version(raw),skill:designOf(raw),workflow:restyleOf(raw)?.fingerprint,execution:executionView(raw),createdAt:s.createdAt,total:s.items.length,paused,hash,command:command(s,hash)+' status'});
   }
   return rows.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
@@ -381,7 +367,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    }
    if(['observe','produce','restore','full','assemble'].includes(stage)){
     workflows.incremental=await componentGuide();
-    if(assembly){
+    if(assembly||stage==='restore'||stage==='full'){
      workflows.assembly=await assemblyGuide();
     }
     workflows.components=(await componentAnalysisBinding(service.workflowRuntime)).workflow;
@@ -421,14 +407,28 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
   if(continuous(record))protectResults(record,await service.readCanvasProject(id));
   return record;
  }
+ function currentLayerReview(project,record,reviews,row){
+  const {pageId}=row,step=record.progress[pageId];
+  const page=project.pages.find(p=>p.id===pageId);
+  const sourceId=step.sourceVersionId??row.sourceVersionId??row.source?.versionId;
+  if(!page||!sourceId)return;
+  const graph=imageVersionCanvas(project,pageId);
+  const {node}=reviewLayerSelection(graph,sourceId,step,record.scope.batchId);
+  if(step.layerReview)row.batchLayerReview=step.layerReview;
+  row.layerReview=node?layerDecision(layerReviewHistory(page,reviews),step,node.versionId):null;
+  const state=row.layerReview?.decision;
+  if(['pass','repair','hold'].includes(state))row.displayState=state==='pass'?'approved':state;
+  else if(step.layerReview)row.displayState='review';
+ }
  async function task(id,{batchId}){
   const record=await inspectRecord(id,batchId);
   const project=await service.readCanvasProject(id),result=await reviewView(service,project,view(record));
   result.projectRevision=project.revision;
+  const reviews=result.assembly?await all(id):[];
   result.layerCount=0;
   for(const row of result.items){
    const page=project.pages.find(p=>p.id===row.pageId);
-   let sourceId=row.candidate?.id??row.sourceVersionId;
+   let sourceId=row.candidate?.id??row.sourceVersionId??row.source?.versionId;
    if(result.stage==='restyle'&&row.currentWholeId&&row.currentWholeId!==sourceId){
     const chosen=project.visualDrafts?.candidates?.find(c=>c.pageId===row.pageId&&c.id===row.currentWholeId);
     sourceId=editOrigin(project,row.pageId,chosen)?.id===sourceId?row.currentWholeId:null;
@@ -436,14 +436,7 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    const nodes=page?.imageVersionCanvas?.nodes?.filter(n=>!page.deletedImageVersionNodes?.includes(n.id))??[];
    row.hasLayers=!!sourceId&&nodes.some(n=>layerAncestry(nodes,n,sourceId));
    if(row.hasLayers)result.layerCount++;
-   if(row.hasLayers&&result.assembly){
-    const graph=imageVersionCanvas(project,row.pageId),step=record.progress[row.pageId];
-    const source=graph.nodes.find(n=>n.versionId===sourceId&&n.kind!=='layered');
-    const matches=graph.nodes.filter(n=>layerAncestry(graph.nodes,n,sourceId,source?.preview?.sha256));
-    const draft=step.layeredNodeId&&{nodeId:step.layeredNodeId,versionId:step.layered};
-    const current=reviewLayerNode(matches,draft,graph.adoptedLayered,batchId);
-    row.layerReview=current?layerDecision(page.imageVersionCanvas.qualityReviews??[],step,current.versionId):null;
-   }
+   if(result.assembly&&(row.hasLayers||row.layerReview))currentLayerReview(project,record,reviews,row);
    if(continuous(record)&&row.candidate)row.consumers=consumers(record,row.pageId);
   }
   if(record.scope.workflows.restyle){
@@ -641,6 +634,11 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
  }
  async function workflowStatus(record,readOnly){
   const state=summary(record,readOnly),sources={},issues={};
+  if(state.assembly&&state.pages.some(p=>record.progress[p.pageId].layered)){
+   const {projectId}=record.scope;
+   const project=await service.readCanvasProject(projectId),reviews=await all(projectId);
+   for(const row of state.pages)if(record.progress[row.pageId].layered)currentLayerReview(project,record,reviews,row);
+  }
   const phases=new Set(Object.values(record.progress).map(p=>p.phase));
   const {workflows}=record.scope;
   if(workflows.restyle)phases.add('restyle');
@@ -789,9 +787,10 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
     if(input.adopt===true){
      if(input.decision!=='pass'||graph.adoptedLayered&&graph.adoptedLayered.versionId!==step.layered)
       bad('已有其他分层采用版，请到图版核对。');
-     if(!graph.adoptedLayered)await adoptImageVersion({projectId:id,pageId,nodeId:node.id,versionId:node.versionId,expectedWholeId:null});
+     if(!graph.adoptedLayered)await adoptImageVersion({projectId:id,pageId,nodeId:node.id,versionId:node.versionId,expectedAdoptedVersionId:null});
     }
-    const prior=step.layerReview,adopted=input.adopt===true||graph.adoptedLayered?.versionId===step.layered;
+    const history=layerReviewHistory(service.pageFor(project,pageId),await all(id));
+    const prior=layerDecision(history,step,step.layered),adopted=input.adopt===true||graph.adoptedLayered?.versionId===step.layered;
     if(!prior||prior.note!==note||prior.decision!==input.decision||prior.adopted!==adopted){
      step.layerReview={decision:input.decision,note,versionId:step.layered,at:new Date().toISOString(),adopted};
      (step.layerReviews??=[]).push(step.layerReview);
@@ -1166,10 +1165,11 @@ export function createCreativeBatches(service,{adoptImageVersion,restoration,com
    const scope={...target,componentRevision:list.id};
    if(step.phase==='restore'){
     const parent={...scope,nodeId:step.sourceVersionId??item.source.nodeId,imageVersionId:sourceVersionId};
-    const legacyTrim=!!s.assembly&&s.workflows.assembly?.version!=='component-assembly-v3';
-    const {restoration:plan}=await assembly.state(parent,frozen,legacyTrim);
+    const trimming=batchTrimMode(s);
+    if(trimming===undefined)bad('原装配工作流或摘要无法核实，保留原任务。');
+    const {restoration:plan}=await assembly.state(parent,frozen,trimming);
     if(!plan?.versionId)bad(plan?.issues[0]?.reason??'请先核对缺失或未审核的组件。');
-    const result=await assembly.generateNode({...parent,protectDeleted:!!s.assembly,versionId:plan.versionId,revision:project.revision},frozen,legacyTrim);
+    const result=await assembly.generateNode({...parent,protectDeleted:!!s.assembly,versionId:plan.versionId,revision:project.revision},frozen,trimming);
     step.layeredNodeId=result.nodeId;step.layered=plan.versionId;
     await afterRestore(projectId,record,item,step);
     advance(s,step,'adapt');

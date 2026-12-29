@@ -14,7 +14,7 @@ export function inversePresentation(list,changes){
  return changes.map(({componentId,instance,textIndex})=>{
   const {ref,detail}=targets.find(({ref:r})=>r.componentId===componentId&&r.instance===instance&&r.textIndex===textIndex);
   const {presentation,interactable,condition,actionHint,restoreWhen,controlId}=detail;
-  return {...ref,presentation,interactable,condition,actionHint,restoreWhen,controlId};
+  return {...ref,replaceState:true,presentation,interactable,condition,actionHint,restoreWhen,controlId};
  });
 }
 
@@ -93,10 +93,10 @@ export function showPresentation(host,list,id,submit){
    for(const other of rowTargets){
     const ref={...other.ref,placementId:other.detail.placementId};
     if(other===target||(checks.get(other)?.checked??linked(other))){
-     presentationChanges.push({...ref,controlId,presentation:{grayscale:Number(appearance.value)},
+     presentationChanges.push({...ref,controlId,presentation:{...other.detail.presentation,grayscale:Number(appearance.value)},
       interactable:click.value===''?null:click.value==='true',condition:condition.value.trim(),
       actionHint:action.value.trim(),restoreWhen:restore.value.trim()});
-    }else if(linked(other))presentationChanges.push({...ref,presentation:{grayscale:0},interactable:null});
+    }else if(linked(other))presentationChanges.push({...ref,replaceState:true,presentation:{...other.detail.presentation,grayscale:0},interactable:null});
    }
    save.disabled=true;
    try{await submit('save-position',{presentationChanges},'已保存实例状态。');}

@@ -1,3 +1,5 @@
+export const trimMode=Object.freeze({initial:'initial',projection:'projection',connected:'connected'});
+
 function paeth(left,up,corner){
  const estimate=left+up-corner;
  const a=Math.abs(estimate-left),b=Math.abs(estimate-up),c=Math.abs(estimate-corner);
@@ -49,12 +51,19 @@ export function pngAlphaBounds(format,cleanNoise=false){
   return transparent.some((value,channel)=>sample(row,index+channel)!==value)?255:0;
  };
  const axes=[new Uint16Array(width),new Uint16Array(height)];
+ const refine=cleanNoise==='refine'||cleanNoise==='soft';
+ const alphaMap=refine?new Uint8Array(width*height):null;
+ let quantized=color===6&&depth===8;
  const faint=cleanNoise===true?[new Uint32Array(width),new Uint32Array(height)]:null;
  const threshold=depth===16?257:1;
  visitPngRows(format,(row,w,x,y,dx)=>{
   let peak=axes[1][y];
   for(let i=0;i<w;i++,x+=dx){
    const a=color===6&&depth===8?row[i*4+3]:alpha(row,i);
+   if(alphaMap){
+    alphaMap[y*width+x]=Math.min(4,Math.ceil(a/threshold));
+    if(quantized&&a===1)for(let k=i*4;k<i*4+3;k++)if(row[k]!==0&&row[k]!==255)quantized=false;
+   }
    if(faint&&a>threshold&&a<4*threshold){faint[0][x]++;faint[1][y]++;}
    if(a>axes[0][x])axes[0][x]=a;
    if(a>peak)peak=a;
@@ -76,6 +85,18 @@ export function pngAlphaBounds(format,cleanNoise=false){
    ?core[i]+(i<2?-3:3):v);
   return {alphaBounds};
  }
+ if(refine){
+  const scattered=depth===8&&Math.max(width,height)>=512&&hasScatteredNoise(alphaMap,width,height);
+  if(!scattered&&cleanNoise==='soft')return {alphaBounds:outer};
+  const contour=scattered?bounds(2):core;
+  const kept=connectedEdges(alphaMap,width,height,outer,contour,scattered&&quantized);
+  const margin=scattered?4:3;
+  const alphaBounds=outer.map((v,i)=>{
+   const edge=contour[i],pad=Math.max(margin,Math.abs(edge-kept[i]));
+   return i<2?Math.max(v,edge-pad):Math.min(v,edge+pad);
+  });
+  return {alphaBounds,noise:alphaBounds.some((v,i)=>v!==outer[i])};
+ }
  let noise=false;
  const alphaBounds=outer.map((v,i)=>{
   const axis=i%2,limit=Math.max(8,(outer[2+axis]-outer[axis])*.04);
@@ -93,6 +114,82 @@ export function pngAlphaBounds(format,cleanNoise=false){
   return core[i]+dir*Math.max(3,Math.abs(edge-core[i]));
  });
  return {alphaBounds,noise};
+}
+
+function hasScatteredNoise(map,width,height){
+ let isolated=0;
+ for(let y=1;y<height-1;y++)for(let x=1;x<width-1;x++){
+  const i=y*width+x;
+  if(map[i]===1&&!map[i-1]&&!map[i+1]&&!map[i-width]&&!map[i+width]&&++isolated>=24)return true;
+ }
+ return false;
+}
+
+// 仅对大面积散布、黑白反解后只剩 0/255 通道的最低一档透明度生效。
+// 单独的斜线、连续薄阴影和有色线条仍是内容。贴着纹理边沿的短噪声按对应边长衡量。
+function quantizedSpeckle(map,width,height,queue,left,top,right,bottom){
+ const n=queue.length,dx=right-left,dy=bottom-top;
+ if(!dx||!dy){
+  const vertical=!dx;
+  const boundary=vertical?left===0||left===width-1:top===0||top===height-1;
+  if(n<12||boundary&&n<=(vertical?height:width)*.02)return true;
+  if(n>=24)return false;
+  const step=vertical?1:width,position=vertical?left:top,limit=vertical?width:height;
+  const parallel=(i,offset)=>{
+   if(position+offset<0||position+offset>=limit)return false;
+   const a=map[i+offset*step];
+   return a===1||a===255; // 255 标记已遍历的最低档量化像素。
+  };
+  if([-5,-4,-3,-2,2,3,4,5].some(offset=>queue.every(i=>parallel(i,offset))))return true;
+  // 断续短栅格须在两侧连续两个间距重复，合起来覆盖整条线。
+  return [2,4].every(gap=>{
+   let minus=0,plus=0;
+   for(const i of queue){
+    const a=parallel(i,-gap),b=parallel(i,gap);
+    if(!a&&!b)return false;
+    if(a)minus++;
+    if(b)plus++;
+   }
+   return Math.min(minus,plus)*2>=n;
+  });
+ }
+ if(dx===dy&&n===dx+1&&n>=12){
+  const start=map[top*width+left]?top:bottom;
+  if(queue.every(i=>i%width-left===Math.abs(Math.floor(i/width)-start)))return false;
+ }
+ return n<24||n/((dx+1)*(dy+1))<.8&&Math.min(dx,dy)>1;
+}
+
+// 八邻域保留斜向尾迹和薄阴影。每个连通块只遍历一次，超出核验上限时保留全部弱透明区域。
+function connectedEdges(map,width,height,outer,core,quantized){
+ const kept=[...core],queue=[];
+ for(let y=outer[1];y<outer[3];y++)for(let x=outer[0];x<outer[2];x++){
+  if(y>=core[1]&&y<core[3]&&x===core[0]){x=core[2]-1;continue;}
+  const i=y*width+x;
+  if(!map[i]||map[i]===255)continue;
+  queue.length=0;queue.push(i);
+  let left=x,top=y,right=x,bottom=y,peak=map[i],connected=false;
+  map[i]=255;
+  for(let n=0;n<queue.length;n++){
+   if(n>=524288)return outer;
+   const k=queue[n],px=k%width,py=Math.floor(k/width);
+   left=Math.min(left,px);top=Math.min(top,py);right=Math.max(right,px);bottom=Math.max(bottom,py);
+   for(let v=Math.max(0,py-1);v<=Math.min(height-1,py+1);v++)
+    for(let u=Math.max(0,px-1);u<=Math.min(width-1,px+1);u++){
+     const j=v*width+u,a=map[j];
+     if(!a||a===255)continue;
+     if(quantized?a>1:v>=core[1]&&v<core[3]&&u>=core[0]&&u<core[2]){connected=true;continue;}
+     peak=Math.max(peak,a);map[j]=255;queue.push(j);
+    }
+  }
+  if(!connected){
+   if(queue.length===1)continue;
+   if(quantized&&peak===1&&quantizedSpeckle(map,width,height,queue,left,top,right,bottom))continue;
+  }
+  kept[0]=Math.min(kept[0],left);kept[1]=Math.min(kept[1],top);
+  kept[2]=Math.max(kept[2],right+1);kept[3]=Math.max(kept[3],bottom+1);
+ }
+ return kept;
 }
 
 export function cropPngRows(format,[left,top,right,bottom]){

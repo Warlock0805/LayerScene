@@ -1,3 +1,14 @@
+// 裁切与满框是实例局部坐标。缩放只换算这两项，原图实测框和归一化锚框保持不变。
+export function resizedLayerGeometry(layer,width,height){
+ if(!layer||width===layer.width&&height===layer.height||!(layer.width>0&&layer.height>0&&width>0&&height>0))return {};
+ const sx=width/layer.width,sy=height/layer.height;
+ const scale=box=>({...box,x:box.x*sx,y:box.y*sy,width:box.width*sx,height:box.height*sy});
+ const changes={};
+ if(layer.clip)changes.clip=scale(layer.clip);
+ if(layer.progress?.fullFrame)changes.progress={...layer.progress,fullFrame:scale(layer.progress.fullFrame)};
+ return changes;
+}
+
 export function layerIsLocked(page,layer){
  return layer.locked===true||page.groups?.some(group=>group.id===layer.groupId&&group.locked===true)===true;
 }

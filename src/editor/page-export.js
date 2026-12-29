@@ -1,5 +1,6 @@
 import {correctionsFor} from './creative-corrections.js';
 import {deliveryLayout,guidePath,programGuide} from './program-guide.js';
+import {deliveryPageData} from './delivery-integration.js';
 import {zipFiles} from './zip.js';
 import {componentLibraryVersions,currentImageAdoption} from './page-state.js';
 import {layerReviewState} from './layer-layout-state.js';
@@ -253,7 +254,7 @@ export function checkedPagePreview(service,layout,input){
 }
 
 // 素材版本可复用在不同大小的图层上。按输出路径关联 PNG，保留版本标识供溯源。
-export function exportDesignComponents(layers,originals,files,includeOriginals=false){
+export function exportDesignComponents(layers,originals,files,includeOriginals=false,textureSize){
  const names=new Set(files.keys()),assets=[],variants=new Map();
  const sources=new Map(originals.map(asset=>[asset.versionId,{asset,bytes:files.get(asset.path)}]));
  for(const {asset,bytes} of sources.values()){
@@ -263,7 +264,8 @@ export function exportDesignComponents(layers,originals,files,includeOriginals=f
  const output=layers.map(layer=>{
   const source=layer.type==='image'&&sources.get(layer.versionId);
   if(!source)return layer;
-  const {asset,bytes}=source,{width,height}=componentPixelSize(layer.width,layer.height);
+  const {asset,bytes}=source,size=componentPixelSize(layer.width,layer.height);
+  const {width,height}=textureSize?textureSize(asset,layer,size):size;
   const cover=layer.imageFit==='cover',key=JSON.stringify([layer.versionId,width,height,cover]);
   let path=variants.get(key);
   if(!path){
@@ -281,8 +283,8 @@ export function exportDesignComponents(layers,originals,files,includeOriginals=f
     ...(includeOriginals?{path:asset.path.replace(/^assets\//,'originals/')}:{})};
    assets.push({...asset,path,width,height,sha256:hash(png),original});
   }
-  // PNG 尺寸必须为整数，裁边实例的布局保留补偿后的亚像素坐标与大小。
-  return asset.edgeCrop?{...layer,asset:path}:{...layer,width,height,asset:path};
+  // 共用贴图只决定取样分辨率。设计布局和裁边补偿继续使用每个实例自身的显示框。
+  return textureSize||asset.edgeCrop?{...layer,asset:path}:{...layer,width,height,asset:path};
  });
  return {layers:output,assets};
 }
@@ -323,7 +325,7 @@ export async function buildPageExportFiles(service,id,record,input){
 }
 const fileEntries=files=>[...files].map(([path,bytes])=>({path,sha256:hash(bytes),bytes:bytes.length}));
 
-export function selectionPackage(project,page,sources,{includeOriginals=false,source}={}){
+export function selectionPackage(project,page,sources,{includeOriginals=false,source,fullLayout,controls=fullLayout?.controls}={}){
  const files=new Map(),originals=[],paths=assetPaths(page,project);
  const layout=describePageLayout(project,page);
  for(const {versionId,bytes,edgeCrop} of sources){
@@ -332,9 +334,10 @@ export function selectionPackage(project,page,sources,{includeOriginals=false,so
   originals.push({versionId,path,...pngSize(bytes),sha256:hash(bytes),...(edgeCrop?{edgeCrop}:{})});
  }
  const output=exportDesignComponents(layout.layers,originals,files,includeOriginals);
- const selected=deliveryLayout({...layout,...output,source});
+ const selected=deliveryLayout({...layout,...output,source},controls);
+ const view=fullLayout&&deliveryPageData({description:fullLayout}).view;
  files.set('layout.json',Buffer.from(JSON.stringify(selected,null,2)));
- files.set(guidePath,Buffer.from(programGuide(selected)));
+ files.set(guidePath,Buffer.from(programGuide(selected,undefined,view)));
  const manifest={schemaVersion:1,guide:guidePath,projectId:project.id,pageId:page.id,revision:project.revision,
   pageDigest:layout.pageDigest,source,requiredFeatures:selected.requiredFeatures,assets:output.assets,files:fileEntries(files)};
  files.set('manifest.json',Buffer.from(JSON.stringify(manifest,null,2)));
@@ -366,12 +369,17 @@ export async function exportLibrarySelection(service,id,{pageId,revision,version
   }
  }
  assertCurrent(service,id,record);
- return selectionPackage(project,{id:page.id,name:page.name,width:page.width,height:page.height,instances:layers,groups},sources,{includeOriginals:includeOriginals===true});
+ const fullLayout=deliveryLayout(describePageLayout(project,page));
+ return selectionPackage(project,{id:page.id,name:page.name,width:page.width,height:page.height,instances:layers,groups},sources,{includeOriginals:includeOriginals===true,fullLayout});
 }
 export async function writePageExportFiles(directory,files){
- await mkdir(join(directory,'assets'),{recursive:true});
+ await mkdir([...files.keys()].some(path=>path.startsWith('assets/'))?join(directory,'assets'):directory,{recursive:true});
  if([...files.keys()].some(path=>path.startsWith('originals/')))await mkdir(join(directory,'originals'),{recursive:true});
- for(const [path,bytes] of files)await writeFile(join(directory,path),bytes,{flag:'wx'});
+ for(const [path,bytes] of files){
+  const spec=path.match(/^(assets|originals)\/(\d+x\d+(?:_\d+)?)\//);
+  if(spec)await mkdir(join(directory,spec[1],spec[2]),{recursive:true});
+  await writeFile(join(directory,path),bytes,{flag:'wx'});
+ }
 }
 async function deliveryManifest(service,id,exportId){
  if(!exportIdPattern.test(exportId))throw service.editError('导出标识无效',404);

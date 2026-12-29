@@ -1,8 +1,9 @@
 import {restoreRevision} from './revision-sync.js';
+import {textRoleChange} from './text-binding.js';
 import {projectRevision} from './manual-revision.js';
 import {withImageVersionAdoption} from './image-version-canvas.js';
-import {supportsProject,manualRevisionFeature} from './project-features.js';
-import {hasInstanceState,presentationFeature,stateIssue} from './instance-presentation.js';
+import {supportsProject,manualRevisionFeature,addedLayerFeatures} from './project-features.js';
+import {hasInstanceState,presentationFeature,stateIssue,controlIssue} from './instance-presentation.js';
 import {imageVersionDeletionBlocker} from './image-version-node-deletion.js';
 import { purgeProject, purgeReceipt, pendingPurges, retireProject, previewProjectRetirement, previewProjectPurge } from './project-purge.js';
 import { previewResourcePurge, purgeResource } from './resource-purge.js';
@@ -16,7 +17,7 @@ import { createGlobalStyles } from './global-styles.js';
 import { finalizeStyle, styleVersions, selectStyleVersion, styleReference } from './style-versions.js';
 import { targetVersion, stageCandidate, instanceCandidates, adoptCandidate, restoreVersion } from './instance-candidates.js';
 import { mkdir, mkdtemp, open, readFile, writeFile, rename, readdir, stat, rm } from 'node:fs/promises';
-import { renameSync, existsSync, readFileSync } from 'node:fs';
+import { renameSync, existsSync, readFileSync, lstatSync, linkSync, copyFileSync, constants } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join, relative } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -28,6 +29,7 @@ import { pngSize } from './png.js';
 import { EditHistory } from './edit-history.js';
 import { batchImageLayerVersions, cancelledBatchVisualApproval, directionReplacementFor, visualCanvasFit, visualPageState, visualStoppedBeforeExecution } from './page-state.js';
 import { layerTarget, assertEditable, editLayers, validateLayerOrganization, changedLayerIds } from './layer-operations.js';
+import {resizedLayerGeometry} from '../../public/editor/layer-organization.js';
 import { ensureConversationBindings, conversationState, selectCodexProject, beginConversationCreation, finishConversationCreation, bindConversation } from './conversation-bindings.js';
 import { startImageImport, uploadImageImportItem, imageImportState, imageImportSource, importCanvasImage } from './batch-image-import.js';
 
@@ -272,6 +274,7 @@ export class ProjectService {
     p.revision++;await this.save(id);return copy(p);
   }); }
   savedDigests=new Map();
+  interruptedWrites=new WeakMap();
   async create({ name, width, height }) {
     const project=initialProject(randomUUID(),name);
     this.appendPage(project,{name:'页面 1',width,height});
@@ -523,13 +526,22 @@ export class ProjectService {
       this.history.record(p);
       for (const member of target.members) { member.x+=(changes.x??x)-x; member.y+=(changes.y??y)-y; }
     } else {
+      const before={...instance};
+      if(instance.controlId&&changes.presentation?.state!==undefined){
+        const members=page.instances.filter(layer=>layer.controlId===instance.controlId);
+        const conflict=controlIssue(members.map(layer=>layer===instance?
+          {...layer,presentation:{...layer.presentation,...changes.presentation}}:layer));
+        if(conflict)throw new ProjectError(conflict);
+      }
       this.history.record(p);Object.assign(instance,changes);
+      if(changes.presentation)instance.presentation={...before.presentation,...changes.presentation};
       if(changes.interactable!==undefined)for(const layer of affected)layer.interactable=changes.interactable;
       const version=instance.type==='image'?p.versions.find(item=>item.id===instance.versionId):null;
       const restoredComponent=instance.type==='image'&&!instance.sourceImage&&
         page.canvasLayoutVersions?.current&&page.canvasLayoutVersions.current!=='manual';
       if(restoredComponent||instance.canvasPlacement||instance.restorationMember||version?.canvasDelivery||version?.generation)
         for(const key of ['width','height'])if(changes[key]!==undefined)instance[key]=Math.max(1,Math.round(changes[key]));
+      Object.assign(instance,resizedLayerGeometry(before,instance.width,instance.height));
       if(changes.name!==undefined)instance.name=changes.name.trim();
     }
     p.revision++; this.bumpTargets(id,affected.map(member=>member.id)); return copy(p);
@@ -548,7 +560,7 @@ export class ProjectService {
     assertEditable(page,[layer],ProjectError);
     this.history.record(p);
     const updated=copy(changes);
-    Object.assign(layer, updated, { style: { ...layer.style, ...updated.style } });
+    Object.assign(layer, textRoleChange(layer,updated.role), updated, { style: { ...layer.style, ...updated.style } });
     p.revision++; this.bumpTargets(id,[instanceId]); return copy(p);
   }
   async readLayerImage(id,{png,versionId}) {
@@ -623,7 +635,7 @@ export class ProjectService {
     if(!source)project.versions.push(version);
     for(const target of targets){
       target.componentId=version.componentId;target.versionId=version.id;
-      if(mergeGray)target.presentation={grayscale:1};
+      if(mergeGray)target.presentation={...target.presentation,grayscale:1};
       delete target.reuse;
     }
     this.bumpTargets(id,[...targets].map(target=>target.id));project.revision++;
@@ -771,6 +783,10 @@ export class ProjectService {
       p.presentationBackup=before.presentationBackup;
       p.requiredFeatures=copy(before.requiredFeatures);
     }
+    if(before.layerFeatureBackups){
+      p.layerFeatureBackups=copy(before.layerFeatureBackups);
+      p.requiredFeatures=copy(before.requiredFeatures);
+    }
     if(before.canvasAssemblyOperations)p.canvasAssemblyOperations=copy(before.canvasAssemblyOperations);
     if(before.canvasBatchAttachments)p.canvasBatchAttachments=copy(before.canvasBatchAttachments);
     if(before.canvasSkillResults)p.canvasSkillResults=copy(before.canvasSkillResults);
@@ -832,9 +848,31 @@ export class ProjectService {
     this.saving.set(id,operation);
     try{return await operation;}finally{if(this.saving.get(id)===operation)this.saving.delete(id);}
   }
+  // 只允许同一工程重试同一份写入。目录占位消失后用独占创建，外部恢复的文件仍按原摘要核对。
+  checkSaveDestination(current,{destination,temp,bytes,diskDigest,canResume,assertCurrent}) {
+    const info=lstatSync(destination,{throwIfNoEntry:false});
+    const prior=this.interruptedWrites.get(current);
+    this.interruptedWrites.delete(current);
+    if(info?.isDirectory()){
+      if(canResume)this.interruptedWrites.set(current,createHash('sha256').update(bytes).digest('hex'));
+      throw new Error('工程文件位置被目录占用');
+    }
+    if(!info&&canResume&&prior&&prior===createHash('sha256').update(bytes).digest('hex')){
+      assertCurrent();
+      try{linkSync(temp,destination);}
+      catch(error){
+        if(!['EPERM','ENOSYS','ENOTSUP'].includes(error.code))throw error;
+        copyFileSync(temp,destination,constants.COPYFILE_EXCL);
+      }
+      return prior;
+    }
+    if(!info?.isFile()||createHash('sha256').update(readFileSync(destination)).digest('hex')!==diskDigest)
+      throw new ProjectError('保存冲突，原工程已改变，请核对磁盘内容。',409);
+  }
   async writeProject(id,bindingChange,expectedRevision,submitted,diskDigest) {
     const current=this.current(id),revision=current.revision;
     if(!supportsProject(current))throw new ProjectError('工程包含较新格式，请升级叠境或打开兼容副本。',409);
+    const directSave=!bindingChange&&diskDigest===undefined;
     diskDigest??=this.savedDigests.get(id);
     const nodePresence=bindingChange?.imageVersionNodePresence;
     const applyNodePresence=nodePresence&&(project=>{
@@ -1056,7 +1094,9 @@ export class ProjectService {
     const changed=()=>new ProjectError('保存期间工程已变化，当前编辑已保留，请刷新后核对',409);
     if(expectedRevision!==undefined&&revision!==expectedRevision)throw changed();
     const snapshot=submitted??(bindingChange?p:copy(p)),serialized=()=>JSON.stringify(snapshot,null,2);
-    const assertCurrent=()=>{if(this.current(id)!==current||current.revision!==revision||!isDeepStrictEqual(current,snapshot))throw changed();};
+    const added=addedLayerFeatures(snapshot);
+    let expected=verify&&added.length?{...snapshot}:snapshot;
+    const assertCurrent=()=>{if(this.current(id)!==current||current.revision!==revision||!isDeepStrictEqual(current,expected))throw changed();};
     const dir = this.directory(id);
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `${randomUUID()}.tmp`);
@@ -1075,7 +1115,19 @@ export class ProjectService {
         const file='LayerScene-'+archive.id+'.layerscene.json';
         await writeFile(join(dir,file),JSON.stringify(archive),{flag:'wx'});
         snapshot.presentationBackup=file;
-        snapshot.requiredFeatures=[...(current.requiredFeatures??[]),presentationFeature];
+        snapshot.requiredFeatures=[...(snapshot.requiredFeatures??[]),presentationFeature];
+      }
+      if(added.length){
+        // 工程内快照引用原有的不可变版本和素材，保留切换能力之前的完整工程索引。
+        const prior=await readFile(join(dir,'project.json')).catch(error=>{if(error.code!=='ENOENT')throw error;});
+        if(prior){
+          const sha256=createHash('sha256').update(prior).digest('hex');
+          if(diskDigest&&sha256!==diskDigest)throw changed();
+          const file='LayerScene-'+randomUUID()+'.snapshot.json';
+          await writeFile(join(dir,file),prior,{flag:'wx'});
+          snapshot.layerFeatureBackups=[...(snapshot.layerFeatureBackups??[]),{file,sha256,features:added}];
+        }
+        snapshot.requiredFeatures=[...(snapshot.requiredFeatures??[]),...added];
       }
       if(this.preserveCanvasRestorations)await this.preserveCanvasRestorations(snapshot);
       const bytes=serialized();
@@ -1083,8 +1135,14 @@ export class ProjectService {
       const destination=join(dir,'project.json'),waits=[20,40,80,160,200];
       for(let attempt=0;;attempt++){
         try{
-          if(diskDigest&&(!existsSync(destination)||createHash('sha256').update(readFileSync(destination)).digest('hex')!==diskDigest))
-            throw new ProjectError('保存冲突，原工程已改变，请核对磁盘内容。',409);
+          if(diskDigest){
+            const restored=this.checkSaveDestination(current,{destination,temp,bytes,diskDigest,canResume:directSave&&!added.length,assertCurrent});
+            if(restored){
+              this.savedDigests.set(id,restored);
+              await rm(temp,{force:true}).catch(()=>{});
+              break;
+            }
+          }
           if(bindingChange){
             bindingChange.validate?.();
             if(projectDialogue&&(this.current(id)!==current||current.revision!==revision||JSON.stringify(current)!==dialogueBase))throw new ProjectError('工程在保存分析期间已更新，请重新核对。',409);
@@ -1148,6 +1206,11 @@ export class ProjectService {
             renameSync(temp,destination);
           }
           else await rename(temp,destination);
+          if(added.length){
+            current.requiredFeatures=copy(snapshot.requiredFeatures);
+            if(snapshot.layerFeatureBackups)current.layerFeatureBackups=copy(snapshot.layerFeatureBackups);
+            expected=snapshot;
+          }
           this.savedDigests.set(id,createHash('sha256').update(bytes).digest('hex'));
           break;
         }

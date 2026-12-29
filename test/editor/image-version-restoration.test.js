@@ -11,7 +11,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createWorkflowRuntime} from '../../src/editor/component-runtime.js';
 import {createEditorServer} from '../../src/editor/server.js';
-import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
+import {browserTestOptions,delay,openIsolatedEdge} from '../../test-support/isolated-edge.js';
 import {controlledSubscription} from '../../test-support/subscription.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
@@ -144,7 +144,17 @@ test('已删图版退出组件来源选择，旧定位仍可只读查看清单�
  assert.deepEqual(await f.ok(page.$('#canvas-observation-download').href),Buffer.from(list));
  await page.waitFor(()=>!page.$('#canvas-production-refresh').disabled,'先读取原制作记录');
  const {contractPath}=started.runs[0],offline=contractPath+'.offline';
- await rename(contractPath,offline);
+ // Windows 上后台读取可能短暂占用测试副本，移开成功后再模拟原件离线。
+ async function moveFixture(from,to){
+  for(let retry=0;;retry++){
+   try{return await rename(from,to);}
+   catch(error){
+    if(process.platform!=='win32'||error.code!=='EBUSY'||retry>=5)throw error;
+    await delay(20*2**retry);
+   }
+  }
+ }
+ await moveFixture(contractPath,offline);
  try{
   await page.click('#canvas-production-refresh');
   const statePath=production+'/state?'+new URLSearchParams(target);
@@ -160,7 +170,7 @@ test('已删图版退出组件来源选择，旧定位仍可只读查看清单�
    await Promise.all([poll,refreshing]);
    assert.deepEqual(await f.ok(statePath),started);
   }finally{gate.release();}
- }finally{await rename(offline,contractPath);}
+ }finally{await moveFixture(offline,contractPath);}
  await f.ok(f.projectPath+'/undo',{});
  assert.ok((await f.ok(state+new URLSearchParams(scope))).sources.some(item=>item.id===f.source.id));
  assert.equal((await f.ok(production+'/prepare',target)).target.revisionId,f.revisionId);
@@ -1277,6 +1287,8 @@ test('规则变动后新请求读取更新原文，旧请求仍按原工作流�
   sourceSha256:source.sha256,listSha256:list.listSha256,observationVersion:list.observationVersion});
  const current=await submit();
  assert.equal(requests[0].input[0].content.includes(marker),false);
+ assert.match(requests[0].input[0].content,/counterclockwise 之一/);
+ assert.match(requests[1].input[0].content,/counterclockwise 之一/);
  assert.ok(requests[1].input[0].content.includes(marker));
  assert.equal(current.workflow.fingerprint,fingerprint);
  const saved=(await f.ok(observation+'/prepare',target)).list;
@@ -1497,6 +1509,13 @@ test('安装插件聊天回接保留拆分、实例、图层、文字和旧修�
  const other=await f.ok('/api/projects',{name:'其他工程',width:80,height:60},201);
  const otherUrl=new URL(canvasUrl);otherUrl.search=new URLSearchParams({canvas:randomUUID(),projectId:other.id,pageId:other.pages[0].id});
  await assert.rejects(call({...publish,canvasUrl:otherUrl.href}),/冻结/);
+ const target=prepared.target;
+ const historical={...target,requestId:sha(JSON.stringify([target.projectId,target.pageId,target.sourceVersionId,target.sourceSha256,
+  target.filePath,target.baseRevisionId,target.baseListSha256,target.baseObservationVersion,target.componentId,target.workflowVersion,
+  target.workflowFingerprint,target.analysisTarget?.layer,target.analysisTarget?.exclude]))};
+ const disabled=ordinaryTexts.map(text=>({...text,presentation:{state:'disabled'}}));
+ await assert.rejects(call({...publish,target:historical,ordinaryTexts:disabled}),/原识别请求.*灰度/);
+ assert.notEqual(historical.requestId,target.requestId);
  const receipt=await call(publish);
  assert.equal(receipt.projectId,f.projectId);
  assert.equal(receipt.pageId,f.pageId);
@@ -3178,4 +3197,49 @@ test('继承手修版后保存图层位置，新到的审核图不能越过保�
  const replace=await f.ok(restorationApi+'preview',{...input,versionId:plan.resolutions.replace,manualDecision:'replace'});
  assert.equal(replace.layout.layers[0].x,13);
  assert.equal(replace.assets[0].png,incoming.toString('base64'));
+});
+
+test('批量保护已删除的历史手调稿、手修稿和明确替换稿时，匹配当时实际生成的最终标识',async()=>{
+ const {stableId}=await import('../../src/editor/batch-workbench-layout.js');
+ const {resolveProtectedRestoration}=await import('../../src/editor/protected-restoration.js');
+ const edited={id:'节点',versionId:'手调保存版'};
+ const guards=[{layer:{id:'位置',placementId:'槽位',versionId:'红框',restorationMember:{key:'btn'}},
+  version:{sha256:'原件',artRevision:{replacesSha256:'之前'}},projectAsset:true}];
+ for(const manual of [true,false])for(const choice of ['keep','branch','replace']){
+  const plan={project:{id:'工程'},legacyId:'历史',restoration:{versions:[],versionId:'新稿'},guards,
+   selected:[{row:{englishName:'btn',id:'C01'},sha256:'迟到原件'}],...(manual?{edited,edits:{}}:{})};
+  resolveProtectedRestoration(plan,{manualDecision:choice},[],Error);
+  const expected=base=>{
+   const kept=manual?stableId('保留分层调整',base,edited.id,edited.versionId):stableId('保留手修',base,[['槽位','红框']]);
+   return choice==='keep'?kept:stableId(kept,choice==='branch'?'手修对比分支':'明确替换手修');
+  };
+  assert.equal(plan.legacyId,expected('历史'));
+  assert.equal(plan.restoration.versionId,expected('新稿'));
+ }
+ const saved={legacyId:'旧',restoration:{versionId:'新',versions:[]},edited,guards:[]};
+ resolveProtectedRestoration(saved,{},[],Error);
+ assert.equal(saved.legacyId,stableId('保留分层调整','旧',edited.id,edited.versionId));
+});
+
+test('双组件撤回首项位置和层序时按清单认稿，观察内容改变时才更新稿件编号',async t=>{
+ const second={...panel,componentId:'C02',referenceBBox:[50,5,70,25],includes:'金色角标',z:1};
+ const text=list+'| C02 | 奖励角标 | 包含金色角标，排除数字 | 透明PNG | badge |\n';
+ const f=await fixture(t,undefined,undefined,undefined,{list:text,observations:[panel,second]});
+ const target={projectId:f.projectId,pageId:f.pageId,sourceVersionId:f.source.id,componentRevision:f.revisionId,
+  sourceSha256:sha(f.sourceBytes),listSha256:sha(text),observationVersion:0};
+ await legacyReceipt(f,target,{C01:solidPng(30,22,29),C02:solidPng(20,20,81)});
+ const state=async()=>(await planFor(f,target)).restoration.versionId;
+ const prior=await state();assert.ok(prior);
+ const change=async(action,values)=>{
+  await f.ok(observation+'/'+action,{...target,...values});
+  target.observationVersion++;
+  return state();
+ };
+ const move=referenceBBox=>change('save-position',{componentId:'C01',referenceBBox,evidence:panel.evidence,z:0});
+ const order=(from,to)=>change('change-order',{changes:[{componentId:'C01',from,to}]});
+ const moved=await move([5,3,35,25]);assert.ok(moved);assert.notEqual(moved,prior);
+ assert.equal(await move(panel.referenceBBox),prior);
+ await order(0,null);
+ assert.equal(await order(null,0),prior);
+ assert.equal(await move([5,3,35,25]),moved);
 });

@@ -9,7 +9,7 @@ import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 
-async function fixture(t,{legacyVisual=false,grouped=false,groupLocked=false,listEvidence}={}){
+async function fixture(t,{legacyVisual=false,grouped=false,groupLocked=false,listEvidence,noTexts=false,anchorPair=false}={}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-project-restoration-')));
  const opened=[];
  const {origin,server}=await startTestServer(()=>createEditorServer({root:join(root,'projects'),openDirectory:async directory=>{opened.push(directory);}}));
@@ -43,10 +43,15 @@ async function fixture(t,{legacyVisual=false,grouped=false,groupLocked=false,lis
  const source=await ok('/api/projects',{name:'历史装配',width:1280,height:720});
  const sourceBase='/api/projects/'+source.id,sourcePageId=source.pages[0].id;
  const oldPng=solidPng(16,12);
- let assembled=await ok(sourceBase+'/import',{name:'返回.png',pageId:sourcePageId,png:oldPng.toString('base64')});
+ let assembled=await ok(sourceBase+'/import',{name:anchorPair?'顶部按钮.png':'返回.png',pageId:sourcePageId,png:oldPng.toString('base64')});
  await ok(sourceBase+'/transform',{pageId:sourcePageId,instanceId:assembled.pages[0].instances[0].id,
-  changes:{x:25,y:15,width:57,height:51}});
- for(const [name,content,role,x] of [['官职标题','官职','ordinary',480],['官阶数值','100','value',620]]){
+  changes:anchorPair?{x:400,y:10,width:40,height:30}:{x:25,y:15,width:57,height:51}});
+ if(anchorPair){
+  const overlay=await ok(sourceBase+'/import',{name:'图标.png',pageId:sourcePageId,png:solidPng(12,12,61).toString('base64')});
+  await ok(sourceBase+'/transform',{pageId:sourcePageId,instanceId:overlay.pages[0].instances.at(-1).id,
+   changes:{x:410,y:15,width:12,height:12}});
+ }
+ for(const [name,content,role,x] of noTexts?[]:[['官职标题','官职','ordinary',480],['官阶数值','100','value',620]]){
   assembled=await ok(sourceBase+'/text',{pageId:sourcePageId,name,content,role});
   await ok(sourceBase+'/transform',{pageId:sourcePageId,instanceId:assembled.pages[0].instances.at(-1).id,
    changes:{x,y:275,width:120,height:40}});
@@ -321,6 +326,11 @@ test('从原工程选择待补页，失败后仍能按原范围一次生成美�
  assert.equal(art.mode,'draft');
  assert.equal(art.pages[0].versionId,versionId);
  assert.equal(program.mode,'partial');
+ assert.equal(program.pages[0].directory,'pages/'+art.pages[0].directory);
+ const artPage=JSON.parse(await readFile(join(shipment.art.directory,art.pages[0].manifest.path),'utf8'));
+ const programPage=JSON.parse(await readFile(join(shipment.program.directory,program.pages[0].layout.path),'utf8'));
+ assert.match(artPage.assets[0].path,/^assets\/[a-z][a-z0-9_]*\.png$/);
+ assert.equal(programPage.assets.find(a=>a.versionId===artPage.assets[0].versionId).path,artPage.assets[0].path);
  assert.equal(program.pages[0].versionId,versionId);
  assert.equal(program.pages[0].status,'preview');
  assert.equal(program.pages[0].confirmationId,null);
@@ -370,6 +380,8 @@ test('从原画布打开双交付，整批缺口可核对，选页写入后可�
  for(const view of adaptation.viewports)previews.push(await ok(route+'/adaptation/preview',{
   versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,viewportId:view.id,
   png:solidPng(view.width,view.height).toString('base64')}));
+ const reuse=await ok(route+'/adaptation/confirm',{versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,previews,reuseOnly:true});
+ assert.equal(reuse.requiresReview,true);
  await ok(route+'/adaptation/confirm',{versionId:currentVersionId,reviewDigest:adaptation.reviewDigest,previews});
  const address=new URL(origin);
  address.search=new URLSearchParams({canvas:randomUUID(),projectId:project.id,pageId});
@@ -1043,4 +1055,129 @@ test('未冻结回接稿通过原批次读回清单后，恢复状态与原清�
  await rename(batchIndex,batchIndex+'.offline');
  assert.ok((await ok(copyBase+'/recovery-status')).issues.some(issue=>issue.path===versionPath));
  assert.equal((await call(copyBase+version+'/component-list')).status,404);
+});
+
+test('旧分层稿按确切清单修订和成员归属补证，单个同名成员不足以覆盖冲突',async()=>{
+ const {matchRestorationList}=await import('../../src/editor/image-version-layered.js');
+ const source={versionId:'source',sha256:'a'.repeat(64)},row={id:'C01',name:'通用按钮',englishName:'button'};
+ const first={id:randomUUID(),version:1,listSha256:'1'.repeat(64),rows:[row,{id:'C02',name:'头像',englishName:'hero'}]};
+ const second={id:randomUUID(),version:2,baseRevisionId:first.id,listSha256:'2'.repeat(64),rows:[row,{id:'C03',name:'头像',englishName:'other'}]};
+ const images=first.rows.map(r=>({type:'image',id:r.englishName,name:r.name,restorationMember:{id:r.id,key:r.englishName}}));
+ const binding={...source,listId:first.id,listSha256:first.listSha256};
+ const pick=(lists,pin=undefined,ls=images)=>matchRestorationList(ls,lists,source,pin);
+ assert.equal(pick([first]).entry.id,first.id);
+ const extra={type:'image',id:'manual',name:row.name,componentId:'foreign',versionId:'manual'};
+ assert.equal(pick([{...first,rows:[row]}],undefined,[extra]),undefined);
+ assert.equal(pick([{...first,rows:[row]}],binding,[extra]),undefined);
+ assert.equal(pick([first,second]),undefined);
+ assert.equal(pick([second]),undefined);
+ assert.equal(pick([first,second],binding).entry.id,first.id);
+ assert.equal(pick([first],{...binding,listSha256:'f'.repeat(64)}),undefined);
+ assert.equal(pick([first],{...binding,versionId:'other'}),undefined);
+ assert.equal(pick([first],{...binding,listId:second.id}),undefined);
+ assert.equal(pick([first],binding,[images[0],{...images[1],restorationMember:{id:'C02',key:'another'}}]),undefined);
+ assert.equal(pick([first],undefined,images.slice(0,1)),undefined);
+ assert.equal(pick([first],binding,images.slice(0,1)).members.length,1);
+ assert.equal(pick([first],undefined,[{...images[0],canvasPlacement:{sourceVersionId:'other'}},images[1]]),undefined);
+});
+
+test('跨版回到已确认画面仅复用三幅、来源与字体核对一致的历史凭据，保留原记录',async t=>{
+ const {createProjectRestorationAdaptation}=await import('../../src/editor/project-restoration-adaptation.js');
+ const dir=await mkdtemp(join(tmpdir(),'ls-adaptation-return-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const service={editError:message=>Error(message),candidateOperation:(_,action)=>action()};
+ const designSize={width:1280,height:720},pageId=randomUUID(),id=randomUUID();
+ const layer={id:'img',name:'按钮',type:'image',effectiveVisible:true,x:40,y:20,width:40,height:40};
+ const data=key=>({id:key,fingerprint:key,layoutKey:key,missing:[],layout:{...designSize,layers:[layer],groups:[]},
+  source:{...designSize,versionId:key,sha256:key},conversion:{scale:1},designSize});
+ let active=data(randomUUID()),legacy=null;
+ const doc=join(dir,'adaptation.json');
+ const read=()=>readFile(doc,'utf8').then(JSON.parse,e=>{if(e.code!=='ENOENT')throw e;});
+ const adapter=createProjectRestorationAdaptation(service,{directory:()=>dir,routeFor:()=>'',json:read,
+  lookup:()=>({current:active,version:active}),saved:()=>({version:active}),storedBytes:()=>{},freezeAssets:()=>{},legacyReview:()=>legacy,dependencyIssues:()=>[]});
+ async function confirm(reuseOnly=false,shade=50,fonts){
+  const {reviewDigest,viewports}=await adapter.read(id,pageId,active.id),previews=[];
+  for(const {id:viewportId,width,height} of viewports)previews.push(await adapter.prepare(id,pageId,{versionId:active.id,
+   reviewDigest,viewportId,png:solidPng(width,height,shade).toString('base64')}));
+  return adapter.confirm(id,pageId,{versionId:active.id,reviewDigest,previews,reuseOnly,fonts});
+ }
+ const a=active,prior=await confirm();
+ active=data(randomUUID());await confirm();
+ const old=await read();
+ active=a;
+ assert.equal((await confirm(true,90)).requiresReview,true);
+ const reused=await confirm(true);
+ assert.equal(reused.inheritedConfirmationId,prior.id);
+ assert.equal((await adapter.read(id,pageId,a.id)).confirmationId,reused.id);
+ assert.equal((await adapter.status(id,pageId,a,false)).confirmationId,reused.id);
+ assert.equal((await confirm(true)).id,reused.id);
+ assert.equal((await confirm(true,90)).requiresReview,true);
+ const after=await read();
+ assert.deepEqual(after.confirmations.slice(0,2),old.confirmations);
+ assert.equal(after.confirmations.length,3);
+ active={...a,id:randomUUID(),fingerprint:'rename',layout:{...a.layout,layers:[{...layer,name:'按钮（手调）'}]}};
+ const named=await confirm(true,50,[]);
+ assert.equal(named.inheritedConfirmationId,reused.id);
+ assert.equal(named.assignments[0].name,'按钮（手调）');
+ active=data(randomUUID());
+ const priorBatch={id:randomUUID(),versionId:'历史确认'};
+ legacy={receipt:priorBatch,configuration:{},eligible:true,matches:()=>true,previews:prior.previews};
+ assert.ok((await adapter.read(id,pageId,active.id)).canClaimLegacy);
+ assert.equal((await confirm(true,85)).requiresReview,true);
+ legacy.eligible=false;
+ assert.equal((await confirm(true)).requiresReview,true);
+ legacy.eligible=true;
+ const carried=await confirm(true);
+ assert.equal(carried.legacyConfirmation?.id,priorBatch.id);
+ assert.equal(carried.inheritedConfirmationId,priorBatch.id);
+ assert.equal(carried.actor,'inherited');
+ assert.equal((await confirm(true)).id,carried.id);
+});
+
+for(const adoptedLayered of [false,true])test('旧工作台无文字页重合成三画幅后复用原确认编号，预览不一致时保留人工核对 · '+(adoptedLayered?'直接采用分层稿':'工作台回接'),async t=>{
+ const {ok,route,legacyId,batchBase,item,adoptLegacyVisual,base,pageId}=await fixture(t,{legacyVisual:true,noTexts:true});
+ const legacy=await ok(batchBase+'/'+item.id+'/versions/'+legacyId+'/adaptation');
+ async function submit(url,review,versionId,shade,scope={}){
+  const previews=[];
+  for(const v of review.viewports)previews.push(await ok(url+'/adaptation/preview',{
+   ...scope,versionId,reviewDigest:review.reviewDigest,viewportId:v.id,png:solidPng(v.width,v.height,shade).toString('base64')}));
+  return previews;
+ }
+ const previews=await submit(batchBase,legacy,legacyId,27,{itemId:item.id});
+ const receipt=await ok(batchBase+'/adaptation/confirm',{selected:[{itemId:item.id,versionId:legacyId,reviewDigest:legacy.reviewDigest,previews}]});
+ await adoptLegacyVisual();
+ if(adoptedLayered)await ok(base+'/pages/'+pageId+'/image-version-canvas/nodes/'+legacyId+'/versions/'+legacyId+'/adopt',{});
+ const {currentVersionId:versionId}=await ok(route),path=route+'/versions/'+versionId+'/adaptation';
+ if(adoptedLayered)assert.equal(versionId,legacyId);
+ const draft=await ok(path);
+ assert.ok(draft.canClaimLegacy);
+ const send=async shade=>ok(route+'/adaptation/confirm',{versionId,reviewDigest:draft.reviewDigest,fonts:[],reuseOnly:true,
+  previews:await submit(route,draft,versionId,shade)});
+ assert.equal((await send(62)).requiresReview,true);
+ const saved=await send(27);
+ assert.equal(saved.inheritedConfirmationId,receipt.pages[0].adaptation.confirmationId);
+ assert.equal(saved.actor,'inherited');
+ assert.equal((await ok(path)).confirmationId,saved.id);
+});
+
+test('回接时中性改名可沿用确认，改名引入新锚点即使三幅位置相同也要核对',async t=>{
+ const {ok,route,legacyId,batchBase,item,adoptLegacyVisual,base,pageId}=await fixture(t,{legacyVisual:true,noTexts:true,anchorPair:true});
+ const approved=await ok(batchBase+'/'+item.id+'/versions/'+legacyId+'/adaptation');
+ const previews=[];
+ for(const v of approved.viewports)previews.push(await ok(batchBase+'/adaptation/preview',{itemId:item.id,
+  versionId:legacyId,reviewDigest:approved.reviewDigest,viewportId:v.id,png:solidPng(v.width,v.height,27).toString('base64')}));
+ await ok(batchBase+'/adaptation/confirm',{selected:[{itemId:item.id,versionId:legacyId,reviewDigest:approved.reviewDigest,previews}]});
+ await adoptLegacyVisual();
+ const path=base+'/pages/'+pageId+'/image-version-canvas/nodes/'+legacyId+'/versions/';
+ let version=legacyId;
+ for(const name of ['装饰图标','红点']){
+  const {layout}=await ok(path+version+'/layers');
+  layout.layers[1].name=name;
+  const {node}=await ok(path+version+'/save',{operationId:randomUUID(),layers:layout.layers});
+  version=node.versionId;
+  await ok(path+version+'/adopt',{});
+  const draft=await ok(route+'/versions/'+version+'/adaptation');
+  assert.deepEqual(draft.viewports,approved.viewports);
+  assert.equal(!!draft.assignments[1].anchorInstanceId,name==='红点');
+  assert.equal(draft.canClaimLegacy,name==='装饰图标');
+ }
 });

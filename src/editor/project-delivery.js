@@ -1,11 +1,18 @@
+import {listIdentity} from './component-list-evidence.js';
+import {artOutput,deliveryTarget,publishDelivery} from './delivery-target.js';
+import {deliveryLayerDecision,comparisonOrigin} from './layer-review.js';
+import {creativeRecords} from './creative-records.js';
+import {creativeFamilies,popupEvidence} from './delivery-families.js';
+import {deliveryNames,programTextureSizes,interfaceFolders,interfaceOriginals} from './delivery-resources.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,mkdir,mkdtemp,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import {basename,join} from 'node:path';
-import {localPath,readSource,sourceDirectory,validId} from './canvas-sources.js';
+import {localPath,readSource,validId} from './canvas-sources.js';
 import {writeArtDeliveryManifest,writeArtDeliveryPage} from './batch-workbench-art-delivery.js';
 import {programGuideVersion,writeProgramDeliveryManifest,writeProgramDeliveryPage} from './batch-workbench-program-delivery.js';
 import {archivedProjectDeliveryReceipts} from './portable-project.js';
 import {imageVersionAdoption} from './image-version-layered.js';
+import {readLayeredComparison,comparisonEvidence} from './delivery-comparison.js';
 import {deliveryDigestPattern as digestPattern,deliveryFolders as folder,deliveryIdPattern as deliveryPattern,
  deliveryReceiptRoot,projectDeliveryId,readProjectDeliveryRecord} from './project-delivery-record.js';
 
@@ -28,7 +35,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   catch(cause){if(!cause.status||cause.status>=500)throw cause;return null;}
  }
 
- async function reviewPage(id,page){
+ async function reviewPage(id,page,names,project,records){
   const {id:itemId,name,instances,canvasLayoutVersions,businessState=null}=page;
   const adoption=imageVersionAdoption(page);
   const summary={itemId,name,businessState,versionId:adoption?.versionId??null,reviewDigest:null,confirmationId:null,
@@ -41,17 +48,28 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   const versionId=state.currentVersionId,{confirmationId,reviewDigest}=state.adaptation;
   const evidence=await restorations.reviewForDelivery(id,itemId,{versionId,confirmationId});
   const {version,review}=evidence;
+  for(const asset of version.assets)names?.name(asset);
   const issues=[...state.dependencies,...version.missing.map(({name,reason})=>name+' · '+reason)];
   const source=version.source.sha256&&version.source.mime?{versionId:version.source.versionId,sha256:version.source.sha256}:null;
   if(!source||adoption&&!await available(evidence.sourceBytes))issues.push('此保存版没有可核对的定稿图。');
   if(!confirmationId)issues.push('当前保存版的还原与三画幅适配待确认。');
   const artIssues=await available(evidence.listBytes)?[]:[listIssue];
+  const graph=page.imageVersionCanvas;
+  const node=graph?.nodes?.find(n=>n.versionId===versionId||n.id===adoption?.nodeId&&adoption.versionId===versionId);
+  const origin=comparisonOrigin(page,node);
+  const priorLayer=origin&&await comparisonEvidence(service,{projectId:id,pageId:itemId,...origin});
+  const decision=deliveryLayerDecision(page,versionId,records);
+  if(decision?.decision==='repair')issues.push('当前分层稿已标记需要返修。');
+  if(decision?.decision==='hold')issues.push('当前分层稿审核暂未处理。');
+  const popup=source&&popupEvidence(project,{itemId,source},records);
+  const componentSource=version.list&&listIdentity({...version.list,id:version.list.id??version.listEntryId});
   return {...summary,versionId,reviewDigest,confirmationId,
+   ...(componentSource?{componentSource}:{}),...(priorLayer?{priorLayer}:{}),...(decision?{visualReview:decision}:{}),...(popup?{popupEvidence:popup}:{}),
    businessState:version.businessState??businessState,status:issues.length?'preview':'confirmed',issues,artIssues,
    source,originalLayout:pageOrigin(version)??null,viewports:review.viewports.map(({id,width,height})=>({id,width,height}))};
  }
 
- async function projectShares(project,pages,selected){
+ async function projectShares(project,pages,records,selected){
   const batches=new Map();
   function addPage(page,origin){
    const byItem=batches.get(origin.batchId)??new Map();
@@ -106,23 +124,45 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
     if(matched)shares.push({...share,states});
    }
   }
-  return shares;
+  return [...shares,...await creativeFamilies(service,project,pages,records)];
  }
 
  async function review(id){
   if(!validId(id))throw error('请选择当前工程。',400);
   const project=structuredClone(await service.readCanvasProject(id));
-  const pages=[];
-  for(const page of project.pages)pages.push(await reviewPage(id,page));
-  const shares=await projectShares(project,pages);
-  const plan={projectId:id,projectName:project.name,pages,shares,componentSizing:'design',programGuideVersion};
-  return {...plan,planDigest:digest(plan)};
+  const records=await creativeRecords(service).all(project.id);
+  return buildPlan(project,records);
+ }
+
+ async function buildPlan(project,records){
+  const {id}=project;
+  let suggestedDirectory,latestAt;
+  for(const name of await receiptNames(id)){
+   const saved=await available(()=>storedReceipt(id,name.slice(0,-5)));
+   const output=artOutput(saved?.directory);
+   if(output&&(!latestAt||latestAt<saved.createdAt)){suggestedDirectory=output;latestAt=saved.createdAt;}
+  }
+  let seed=await readFile(join(receiptRoot(id),'component-names.json'),'utf8')
+   .then(JSON.parse).catch(e=>{if(e.code!=='ENOENT')throw e;return [];});
+  // 从隔离副本交付后，原工程首次重开沿用同工程的已发布名称表。
+  if(!seed.length&&suggestedDirectory){
+   const receipt=await readSource(service,join(suggestedDirectory,'manifest.json'),8*1024*1024,suggestedDirectory)
+    .then(bytes=>JSON.parse(bytes)).catch(()=>null);
+   if(receipt?.projectId===id&&receipt.kind==='layerscene-project-delivery'&&Array.isArray(receipt.catalog)&&
+      receipt.catalog.every(a=>validId(a?.componentId)&&typeof a.englishName==='string')&&digest(receipt.catalog)===receipt.catalogDigest)
+    seed=receipt.catalog;
+  }
+  const names=deliveryNames(seed),pages=[];
+  for(const page of project.pages)pages.push(await reviewPage(id,page,names,project,records));
+  const shares=await projectShares(project,pages,records),catalog=names.entries();
+  const plan={catalog,deliveryProfile:5,projectId:id,projectName:project.name,pages,shares,componentSizing:'design',programGuideVersion};
+  return {...plan,planDigest:digest(plan),suggestedDirectory};
  }
 
  async function page(id,pageId){
   if(![id,pageId].every(validId))throw error('请选择当前工程界面。',400);
   const project=await service.readCanvasProject(id);
-  return reviewPage(id,service.pageFor(project,pageId));
+  return reviewPage(id,service.pageFor(project,pageId),null,project,await creativeRecords(service).all(project.id));
  }
 
  const receiptRoot=id=>join(service.directory(id),deliveryReceiptRoot);
@@ -134,6 +174,11 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   await mkdir(receiptRoot(projectId),{recursive:true});
   const existing=await storedReceipt(projectId,deliveryId);
   if(existing)return;
+  if(result.catalog?.length&&digest(result.catalog)===result.catalogDigest){
+   const index=join(receiptRoot(projectId),'component-names.json'),temp=index+'.'+randomUUID()+'.tmp';
+   try{await writeFile(temp,json(result.catalog),{flag:'wx'});await rename(temp,index);}
+   finally{await rm(temp,{force:true});}
+  }
   const temporary=path+'.'+randomUUID()+'.tmp';
   try{await writeFile(temporary,json(result),{flag:'wx'});await rename(temporary,path);}
   finally{await rm(temporary,{force:true});}
@@ -219,7 +264,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
    const formal=art.pages.every(page=>page.status==='confirmed'&&page.confirmation?.id)&&
     program.pages.every(page=>page.status==='confirmed');
    if(saved&&saved.formal!==formal)throw error('正式交付状态与原回执不符，请核对双包清单。');
-   const artFiles=[...art.files];
+   const artFiles=[...art.files],artInventory=new Map(art.files.map(f=>[f.path,f.sha256]));
    for(const file of art.files)await verifyFile(packages.art.directory,file,'美术包');
    for(const entry of art.pages){
     const bytes=await verifyFile(packages.art.directory,entry.manifest,'美术包',entry);
@@ -229,6 +274,15 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
      page.version.confirmation?.id!==entry.confirmation?.id)
      throw error('美术包「'+entry.name+'」页清单版次不符，请核对原交付目录。');
     const index=new Map(page.files.map(item=>[item.path,item.sha256]));
+    if(receipt.deliveryProfile>=5&&entry.directory.split('/').length===2){
+     const folder=entry.directory.split('/')[0];
+     for(const asset of page.assets){
+      if(!/^\.\.\/assets\/(?:\d+x\d+(?:_\d+)?\/)?[a-z0-9_]+\.png$/.test(asset.path)||
+       !digestPattern.test(asset.sha256)||artInventory.get(folder+'/'+asset.path.slice(3))!==asset.sha256)
+       throw error('美术包「'+entry.name+'」界面素材与总清单不符。');
+      index.set(asset.path,asset.sha256);
+     }
+    }
     for(const item of [page.project,page.preview,{path:'layout.json'},...page.assets,
      ...(formal?[page.list,page.comparison]:[])])
      if(!index.has(item?.path)||item.sha256&&index.get(item.path)!==item.sha256)
@@ -263,7 +317,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   const {projectId,deliveryId,sourceProjectId}=saved;
   try{
    const directory=localPath(service,saved.directory);
-   if(basename(directory)!=='叠境工程交付-'+deliveryId)throw error('回执目录与交付编号不符，请核对原交付目录。');
+   if(basename(directory)!=='叠境工程交付-'+deliveryId&&directory!==artOutput(directory))throw error('回执目录与交付编号不符，请核对原交付目录。');
    const result=await resultAt(directory,deliveryId,sourceProjectId??projectId,{details,saved});
    if(!result)return {...saved,availability:sourceProjectId?'archived':'moved',
     issue:'原交付目录离线或已移动，请恢复原目录后重新核对回执。'};
@@ -320,9 +374,9 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   return service.candidateOperation(id,async()=>{
    const project=await service.readCanvasProject(id);
    const saved=await storedReceipt(id,deliveryId);
-   const parent=saved?null:await sourceDirectory(service,input.directory);
-   const directory=saved?.directory??join(parent,'叠境工程交付-'+deliveryId);
-   const prior=await resultAt(directory,deliveryId,id,{saved});
+   const target=saved??await deliveryTarget(service,input.directory,deliveryId);
+   const {parent,directory}=target;
+   const prior=!target.existingNames&&await resultAt(directory,deliveryId,id,{saved});
    if(prior){
     if(formalOnly&&!prior.formal)throw error('此回执对应联调预览，请先完成所选页面的待处理项。');
     if(prior.pages.some(page=>digest(scopeOf(page))!==digest(scopeOf(selected.find(item=>item.itemId===page.itemId)??{}))))
@@ -331,7 +385,8 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
     return prior;
    }
    if(saved)throw error('本次交付目录已移动，请沿原回执核对交付位置。');
-   const plan=await review(id);
+   const records=await creativeRecords(service).all(project.id);
+   const plan=await buildPlan(project,records);
    if(plan.planDigest!==planDigest)throw error('工程的页面或确认版次已变化，请重新核对交付范围。');
    const blocked=plan.pages.filter(page=>!isFormal(page));
    if(mode==='all'&&blocked.length)throw error('整批交付等待以下页面齐备：'+
@@ -346,17 +401,30 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
    const excluded=plan.pages.filter(page=>!submitted.has(page.itemId)).map(page=>({...page,
     issues:page.issues.length||page.artIssues.length?[...page.issues,...page.artIssues]:[excludedIssue]}));
    const artMode=mode==='preview'||included.every(page=>page.status!=='confirmed'||page.artIssues.length)?'draft':mode;
+   const evidenceByPage=new Map();
+   for(const {itemId,versionId,reviewDigest,confirmationId} of included){
+    const {previews}=submitted.get(itemId);
+    if(!confirmationId&&!Array.isArray(previews))throw error('请提交本次联调预览的实际合成。',400);
+    const evidence=await restorations.reviewForDelivery(id,itemId,{versionId,confirmationId,previews});
+    if(evidence.review.reviewDigest!==reviewDigest)throw error('适配确认已变化，请重新核对交付。');
+    evidenceByPage.set(itemId,evidence);
+   }
+   const textureSize=programTextureSizes([...evidenceByPage.values()].map(e=>e.version));
    let staging;
    try{
     staging=await mkdtemp(join(parent,'.pending-project-delivery-'));
+    const names=deliveryNames(plan.catalog);
     const artPath=join(staging,folder.art),programPath=join(staging,folder.program),artPages=[],writtenPages=[];
     await mkdir(artPath);await mkdir(programPath);
-    for(const [index,page] of included.entries()){
-     const {itemId,versionId,reviewDigest,confirmationId}=page,{fonts:submittedFonts,previews}=submitted.get(itemId);
-     if(!confirmationId&&!Array.isArray(previews))throw error('请提交本次联调预览的实际合成。',400);
-     const evidence=await restorations.reviewForDelivery(id,itemId,{versionId,confirmationId,previews});
+    const folders=interfaceFolders(plan.pages,plan.shares);
+    const artOriginals=interfaceOriginals(artPath,names,'assets');
+    const programOriginals=interfaceOriginals(join(programPath,'pages'),names,'originals');
+    for(const [index,page] of plan.pages.entries()){
+     if(!submitted.has(page.itemId))continue;
+     const {itemId,versionId,reviewDigest,confirmationId}=page,{fonts:submittedFonts}=submitted.get(itemId);
+     const evidence=evidenceByPage.get(itemId);
      const {version,review,previewBytes}=evidence;
-     if(review.reviewDigest!==reviewDigest)throw error('适配确认已变化，请重新核对交付。');
+     evidenceByPage.delete(itemId);
      const fonts=submittedFonts===undefined?review.fonts??(!version.layout.layers.some(layer=>layer.type==='text')?[]:null):submittedFonts;
      if(formalOnly&&fonts===null)throw error('「'+page.name+'」的当前确认版缺少字体观察，请从原画布核对字体或接续原交付回执。');
      const original=page.source&&await evidence.sourceBytes();
@@ -372,27 +440,31 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
      const preview=await previewBytes(design);
      const draft=mode==='preview'||page.status!=='confirmed'||page.artIssues.length>0;
      const confirmation=confirmationId?{id:confirmationId,versionId,reviewDigest,actor:review.actor,confirmedAt:review.confirmedAt}:null;
+     const artPaths=new Map(),interfaceFolder=folders.get(itemId);
+     const before=page.priorLayer&&await readLayeredComparison(service,{projectId:id,pageId:itemId,...page.priorLayer});
      artPages.push(await writeArtDeliveryPage(service,artPath,{...page,status:draft?'draft':'confirmed',
       issues:[...page.issues,...page.artIssues],confirmation},index,{png:preview.toString('base64'),fonts},
-     {...readers,snapshot:{...snapshot,version:{...version,list:list?version.list:null}},batchId:id,mode:artMode,draft}));
+     {...readers,before,names,artPaths,interfaceFolder,groupedOriginals:artOriginals,snapshot:{...snapshot,version:{...version,list:list?version.list:null}},batchId:id,mode:artMode,draft}));
      const {artIssues,viewports,source,...programPage}=page;
+     if(before)programPage.priorLayer={...page.priorLayer,path:artPages.at(-1).directory+'/'+before.path,sha256:before.sha256};
+     else if(page.priorLayer)programPage.issues=[...page.issues,'修正前的预览和分层快照缺失，请核对原备份。'];
      if(mode==='preview')programPage.status='preview';
      writtenPages.push(await writeProgramDeliveryPage(service,programPath,programPage,index,
-      {...readers,review,includeOriginals:input.includeOriginals,readPreview:view=>view===design?preview:previewBytes(view)}));
+      {...readers,names,artPaths,textureSize,interfaceFolder,groupedOriginals:programOriginals,pageDirectory:artPages.at(-1).directory,review,includeOriginals:input.includeOriginals,readPreview:view=>view===design?preview:previewBytes(view)}));
     }
     const common={deliveryId,batchId:id,batchName:plan.projectName,projectId:id,planDigest,excluded};
-    await writeArtDeliveryManifest(artPath,{...common,mode:artMode,pages:artPages});
-    const shares=await projectShares(project,plan.pages,submitted);
-    await writeProgramDeliveryManifest(programPath,{...common,mode,writtenPages,shares});
+    await writeArtDeliveryManifest(artPath,{...common,mode:artMode,pages:artPages,groupFiles:artOriginals.files});
+    const shares=await projectShares(project,plan.pages,records,submitted);
+    await writeProgramDeliveryManifest(programPath,{...common,mode,writtenPages,shares,groupFiles:programOriginals.files.map(f=>({...f,path:'pages/'+f.path}))});
     const manifests={};
     for(const [key,name] of Object.entries(folder))manifests[key]={path:name+'/manifest.json',
      sha256:sha(await readFile(join(staging,name,'manifest.json')))};
-    const receipt={schemaVersion:1,kind:'layerscene-project-delivery',programGuideVersion,projectId:id,deliveryId,planDigest,mode,
+    const receipt={schemaVersion:1,kind:'layerscene-project-delivery',deliveryProfile:plan.deliveryProfile,catalog:plan.catalog,catalogDigest:digest(plan.catalog),programGuideVersion,projectId:id,deliveryId,planDigest,mode,
      ...(input.includeOriginals?{includeOriginals:true}:{}),pages:included.map(scopeOf),...manifests};
     await writeFile(join(staging,'manifest.json'),json(receipt),{flag:'wx'});
     if((await review(id)).planDigest!==planDigest)throw error('交付期间的页面或确认版次已变化，请重新核对。');
-    const published=await resultAt(directory,deliveryId,id);
-    if(!published)await rename(staging,directory);
+    const published=target.existingNames?null:await resultAt(directory,deliveryId,id);
+    if(!published)await publishDelivery(service,staging,target);
     const result=published??await resultAt(directory,deliveryId,id);
     await remember(result);
     return result;
@@ -416,8 +488,8 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   let result;
   if(directory===undefined)result=await readReceipt(id,deliveryId);
   else{
-   const parent=await sourceDirectory(service,directory);
-   result=await resultAt(join(parent,'叠境工程交付-'+deliveryId),deliveryId,id,{saved:await storedReceipt(id,deliveryId)});
+   const target=await deliveryTarget(service,directory,deliveryId,false);
+   result=await resultAt(target.directory,deliveryId,id,{saved:await storedReceipt(id,deliveryId)});
   }
   if(!result)throw error('此交付目录已移动，请在原位置核对。',404);
   if(result.availability!=='available')throw error(result.issue);

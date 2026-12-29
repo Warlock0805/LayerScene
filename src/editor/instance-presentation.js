@@ -15,11 +15,32 @@ export const hasInstanceState=list=>list.seriesReview?.some(o=>o.instanceDetails
 export function stateIssue(d){
  const {placementId,controlId,presentation,interactable}=d;
  if(placementId!==undefined&&!identifier(placementId)||controlId!==undefined&&!identifier(controlId))return '实例或控件标识无效';
- if(presentation!==undefined&&(!Number.isFinite(presentation?.grayscale)||presentation.grayscale<0||
-    presentation.grayscale>1||Object.keys(presentation).some(k=>k!=='grayscale')))return '灰度须在 0 到 1 之间，作用层须为当前页实例';
+ if(presentation!==undefined){
+  if(presentation?.state!==undefined&&!['normal','selected','disabled'].includes(presentation.state))return '控件状态须为正常、选中或禁用';
+  if(!presentation||Array.isArray(presentation)||!Object.keys(presentation).length||
+     Object.keys(presentation).some(k=>!['grayscale','state'].includes(k))||
+     presentation.grayscale!==undefined&&(!Number.isFinite(presentation.grayscale)||presentation.grayscale<0||presentation.grayscale>1))
+   return '灰度须在 0 到 1 之间，作用层须为当前页实例';
+ }
  if(interactable!=null&&typeof interactable!=='boolean')return '交互须为可点击、不可点击或未知';
  for(const field of ['condition','actionHint','restoreWhen'])
   if(d[field]!==undefined&&(typeof d[field]!=='string'||d[field].length>1000))return '条件与动作须为千字以内的文字';
+}
+
+// 灰度和业务状态可以分别编辑。先校验传入值，避免空值被已有字段掩盖。
+export function updatedPresentation(current,presentation,invalid){
+ const issue=stateIssue({presentation});
+ if(issue)throw invalid(issue);
+ return {...current,...presentation};
+}
+
+export function controlMetadata(layer){
+ const details={};
+ if(layer.presentation?.state)details.state=layer.presentation.state;
+ for(const key of ['interactable','condition','actionHint','restoreWhen']){
+  if(layer[key]!=null&&layer[key]!=='')details[key]=layer[key];
+ }
+ return details;
 }
 
 export function controlIssue(layers){
@@ -34,10 +55,9 @@ export function controlIssue(layers){
   }
   if(!controlId)continue;
   const group=controls.get(controlId)??{};
-  for(const k of ['interactable','condition','actionHint','restoreWhen']){
-   if(layer[k]==null||layer[k]==='')continue;
-   if(group[k]!=null&&group[k]!==layer[k])return '同一控件的交互提示矛盾，请核对作用图层。';
-   group[k]=layer[k];
+  for(const [k,value] of Object.entries(controlMetadata(layer))){
+   if(group[k]!=null&&group[k]!==value)return '同一控件的交互提示矛盾，请核对作用图层。';
+   group[k]=value;
   }
   controls.set(controlId,group);
  }
@@ -50,7 +70,8 @@ export function changePresentation(current,changes,invalid){
  const seen=new Set();
  for(const change of changes){
   if(!change||change.pageId!==undefined&&change.pageId!==current.pageId||
-   Object.keys(change).some(k=>!['pageId','componentId','instance','textIndex',...stateFields].includes(k)))
+   change.replaceState!==undefined&&typeof change.replaceState!=='boolean'||
+   Object.keys(change).some(k=>!['pageId','componentId','instance','textIndex','replaceState',...stateFields].includes(k)))
    throw invalid('作用层须为当前页实例。');
   const {componentId,instance,textIndex}=change;
   let detail;
@@ -69,7 +90,9 @@ export function changePresentation(current,changes,invalid){
   delete detail.presentationReview;
   detail.placementId??=randomUUID();
   for(const key of stateFields)if(key!=='placementId'){
-   if(change[key]===undefined)delete detail[key];
+   if(change[key]===undefined){
+    if(change.replaceState)delete detail[key];
+   }else if(key==='presentation')detail.presentation=updatedPresentation(change.replaceState?undefined:detail.presentation,change.presentation,invalid);
    else detail[key]=change[key];
   }
  }
@@ -115,6 +138,8 @@ export function reconcilePlacements(values,rows,previous,allocate=()=>randomUUID
    const incoming=item.instanceDetails?.[i]??{};
    const before=index>=0&&matches.indexOf(index)===matches.lastIndexOf(index)?prior?.[index]:undefined;
    const result={...before,...incoming};
+   if(before?.presentation&&incoming.presentation&&!stateIssue({presentation:incoming.presentation}))
+    result.presentation={...before.presentation,...incoming.presentation};
    if(!before&&prior?.some(hasState)&&!stateFields.slice(1).some(k=>incoming[k]!==undefined))result.presentationReview=review;
    result.placementId??=allocate(item,i);
    if(before?.owner&&incoming.ownerInstance===undefined&&groups.has(before.owner)){

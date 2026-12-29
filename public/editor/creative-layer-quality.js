@@ -1,7 +1,23 @@
+import {deliveryProof} from './project-delivery.js';
 import {creativeDefectLabels,reviewGuidance} from './creative-scope.js';
 import {renderLayeredImageVersion} from './image-version-layered.js';
 
 const decisions={pass:'复核通过',repair:'待局部返修',hold:'暂不处理',corrected:'已生成修正版'};
+function progressSummary(probe){
+ const {samples,direction,basis,underMask,hidden,value,startAngle}=probe;
+ const state=[basis,underMask&&'遮罩下',hidden&&'隐藏',direction,Number.isFinite(value)&&'当前 '+Math.round(value*1000)/10+'%'].filter(Boolean);
+ if(samples?.length){
+  if(Number.isFinite(samples[0]?.sweep)){
+   const {cx,cy}=samples[0];
+   if(Number.isFinite(cx)&&Number.isFinite(cy))state.push('圆心 ('+cx.toFixed(1)+', '+cy.toFixed(1)+') · 起点 '+(startAngle??0)+'°');
+  }
+  const measures=samples.map(b=>Number.isFinite(b?.sweep)?b.sweep.toFixed(1)+'°':
+   Number.isFinite(b?.width)&&Number.isFinite(b?.height)?b.width.toFixed(1)+'×'+b.height.toFixed(1):'待核对');
+  state.push('空 / 当前 / 半满 / 满格 '+measures.join(' / '));
+ }
+ return state.join(' · ');
+}
+
 export function initLayerQuality({batch,node,request,checkSaved,api,path,acceptProject,current,refresh}){
  const el=id=>batch('quality-'+id),dialog=el('dialog'),status=el('status');
  const list=el('list'),findings=el('findings'),images=el('images'),marker=el('marker');
@@ -13,13 +29,27 @@ export function initLayerQuality({batch,node,request,checkSaved,api,path,acceptP
   return input;
  });
  const version=row=>row.candidate??row;
+ function reviewTarget(row){
+  const {nodeId,versionId}=version(row);
+  return {pageId:row.pageId,nodeId,versionId,expectedAdopted:row.adopted??null};
+ }
+ const states={pending:'待审核',repair:'需返修',pass:'已通过',adopted:'已采用未单独审核',skip:'已跳过'};
+ el('filter').replaceChildren(...Object.entries({all:'全部',...states}).map(([value,text])=>{
+  const option=node('option',text);option.value=value;return option;
+ }));
+ el('filter').value='all';
  const state=row=>{
   if(row.skip)return 'skip';
   const decision=row.decision?.decision;
   if(decision==='repair'||decision==='hold')return decision==='repair'?'repair':'pending';
-  return decision==='pass'||row.adopted===version(row).versionId?'pass':'pending';
+  if(decision==='pass')return 'pass';
+  return row.adopted&&row.adopted===version(row).versionId?'adopted':'pending';
  };
+ const passed=()=>plan?.rows.filter(r=>!r.skip&&r.decision?.decision==='pass')??[];
  function enable(){
+  const count=passed().length;
+  el('bulk').hidden=!count;el('bulk').disabled=loading;
+  el('bulk').textContent='采用已通过并核对适配（'+count+'）';
   for(const key of [...buttons,'check-page'])el(key).disabled=loading||!active||!ready;
   const same=active?.adopted&&active.adopted===version(active)?.versionId;
   const conflict=!!active?.adopted&&!same;
@@ -43,12 +73,12 @@ export function initLayerQuality({batch,node,request,checkSaved,api,path,acceptP
   list.replaceChildren(...rows.map(row=>{
    const line=node('div'),open=node('button',row.name);
    if(row===active)line.className='selected';
-   const label={skip:'已跳过',repair:'需返修',pass:'已通过',pending:row.decision?.decision==='hold'?'暂不处理':'待审核'}[state(row)];
-   open.append(node('small',label+(row.adopted===version(row).versionId&&row.adopted?' · 已采用':row.saved?' · 修正候选':'')));
+   const label=row.decision?.decision==='hold'&&!row.skip?'暂不处理':states[state(row)];
+   open.append(node('small',label+(state(row)==='adopted'?'':row.adopted===version(row).versionId&&row.adopted?' · 已采用':row.saved?' · 修正候选':'')));
    open.disabled=loading;open.onclick=()=>{if(!loading)inspect(row);};line.append(open);return line;
   }));
   if(!rows.length)list.append(node('p','无匹配界面'));
-  if(plan)el('summary').textContent=plan.rows.length+' 页 · '+[['pending','待审核'],['repair','需返修'],['pass','已通过'],['skip','跳过']].map(([s,label])=>label+' '+plan.rows.filter(r=>state(r)===s).length).join(' · ');
+  if(plan)el('summary').textContent=plan.rows.length+' 页 · '+Object.entries(states).map(([s,label])=>label+' '+plan.rows.filter(r=>state(r)===s).length).join(' · ');
   enable();
  }
  function zoom(box){
@@ -128,8 +158,7 @@ export function initLayerQuality({batch,node,request,checkSaved,api,path,acceptP
   }
   const details=node('details');
   details.append(node('summary','进度实测 '+row.probes.length+' 项 · 配置及动态文字 '+(row.summary.configuration??0)+' 层 · 原修正项 '+row.corrections.length+' 条'));
-  for(const p of row.probes)details.append(node('p',p.basis+(p.underMask?' · 遮罩下':'')+(p.hidden?' · 隐藏':'')+' · '+p.direction+' · 当前 '+Math.round(p.value*1000)/10+'%'+
-   (p.samples?' · 空 / 当前 / 半满 / 满格 '+p.samples.map(b=>b.width.toFixed(1)+'×'+b.height.toFixed(1)).join(' / '):'')));
+  for(const p of row.probes)details.append(node('p',progressSummary(p)));
   for(const c of row.corrections){
    const match=row.summary.config?.find(x=>c.id?x.id===c.id:x.target===c.target&&x.expected===c.expected);
    details.append(node('p',(c.target||c.kind)+' · '+(c.expected??c.note??'待核对')+(match?' · '+match.status:'')));
@@ -148,12 +177,13 @@ export function initLayerQuality({batch,node,request,checkSaved,api,path,acceptP
   if(repairs.length)queue.append(node('p','同一原件和尺寸合并列出。先核对高清原件，仅缺件时另行确认制作预算。'));
   findings.append(queue);
   const history=node('details');history.append(node('summary','三画幅与复核记录'));
+  if(row.inspectionVersion)history.append(node('p','制作依据 '+(row.productionVersion??'历史分层稿')+' · 本次检查 '+row.inspectionVersion));
   for(const v of row.viewports)history.append(node('p',v.width+' × '+v.height+' · '+(v.issues.map(i=>i.message||i.kind).join('、')||'未发现越界')));
   for(const r of row.history)history.append(node('p',r.versionId.slice(0,8)+' · '+decisions[r.decision]+' · '+r.at+' '+(r.note??'')));
   findings.append(history);
   el('preview').textContent='正在合成对照图…';
   try{
-   const [left,right]=await Promise.all([before.checked?picture(row.candidate?row:row.before):row.source.url,picture(version)]);
+   const [left,right]=await Promise.all([before.checked?picture(row.before??row):row.source.url,picture(version)]);
    if(key!==serial)return;
    el('left').src=left;el('right').src=right;
    await Promise.all([el('left').decode(),el('right').decode()]);
@@ -181,6 +211,7 @@ export function initLayerQuality({batch,node,request,checkSaved,api,path,acceptP
    checkSaved();
    if(current()?.batchId!==origin.batchId)throw Error('批次已变化，请重新检查。');
    const args={...origin,action,revision:opening&&!pageOnly?current().projectRevision:plan.revision};
+   if(action==='auto')args.inspection='latest';
    if(pageOnly)args.pageIds=[selection.pageId];
    if(review){
     const adopt=action==='adopt',selected=checks.filter(c=>c.checked).map(c=>c.value);
@@ -190,8 +221,8 @@ export function initLayerQuality({batch,node,request,checkSaved,api,path,acceptP
     }
     if(adopt&&active.adopted&&active.adopted!==version(active).versionId&&!el('replace').checked)throw Error('请先确认替换当前采用版。');
     const note=repair?reviewGuidance(selected,false,comment).note:comment;
-    Object.assign(args,{action:'review',decision:adopt?'pass':action,pageId:active.pageId,nodeId:version(active).nodeId,
-     versionId:version(active).versionId,note,comment,defects:repair?selected:[],adopt,expectedAdopted:active.adopted,replace:adopt&&el('replace').checked});
+    Object.assign(args,{action:'review',decision:adopt?'pass':action,...reviewTarget(active),
+     note,comment,defects:repair?selected:[],adopt,replace:adopt&&el('replace').checked});
    }
    if(action==='variant')Object.assign(args,selection,{pageId:active.pageId,nodeId:active.nodeId,versionId:active.versionId});
    status.textContent=action==='list'?'正在读取已保存分层稿…':action==='auto'?'正在检查并另存独立修正候选，保留原稿与当前采用。大批次可能需要几分钟。':'正在保存…';
@@ -221,6 +252,69 @@ export function initLayerQuality({batch,node,request,checkSaved,api,path,acceptP
   }catch(e){status.textContent=e.message;}
   finally{loading=false;render();}
  }
+ el('bulk').onclick=async()=>{
+  const rows=passed();
+  if(loading||!rows.length)return;
+  const pages=rows.map(reviewTarget);
+  const changes=rows.filter(r=>r.adopted!==version(r).versionId);
+
+  loading=true;enable();
+  const base=path(),token=document.querySelector('meta[name="editor-token"]').content;
+  const sheet=node('dialog'),journal=node('div'),summary=node('p'),confirm=node('button','确认本批三画幅'),cancel=node('button','稍后确认');
+  async function consent(title,label){
+   summary.textContent=title;confirm.textContent=label;
+   journal.style.cssText='max-height:68vh;overflow:auto';sheet.style.width='90vw';
+   confirm.id='creative-quality-approve-bulk';
+   sheet.append(summary,journal,confirm,cancel);dialog.append(sheet);sheet.showModal();
+   const agree=await new Promise(resolve=>{
+    confirm.onclick=()=>resolve(true);cancel.onclick=()=>resolve(false);sheet.oncancel=e=>{e.preventDefault();resolve(false);};
+   });
+   sheet.close();journal.replaceChildren();
+   return agree;
+  }
+  const staged=[],blocked=[];
+  let reused=0,approved=0;
+  try{
+   checkSaved();
+   if(current()?.batchId!==origin.batchId)throw Error('批次已变化，请刷新。');
+   if(changes.length){
+    for(const r of changes)journal.append(node('p',r.name+' · '+(r.adopted?'替换 '+r.adopted.slice(0,8):'首次采用')+' → '+version(r).versionId.slice(0,8)));
+    if(!await consent('将采用 '+changes.length+' 页已通过分层稿。原版留在历史中，跳过未通过和暂不处理页。','确认采用并核对适配'))return;
+    checkSaved();
+   }
+   status.textContent='正在核对审核记录及采用版本…';
+   const result=await request('layer-quality',{...origin,action:'adoptPassed',pages,replace:true,revision:plan.revision});
+   if(result.count){
+    acceptProject(await api(base));plan.revision=result.revision;
+    for(const r of rows)r.adopted=version(r).versionId;
+   }
+   for(const [index,r] of rows.entries()){
+    status.textContent='核对三画幅 '+(index+1)+' / '+rows.length+' · '+r.name;
+    try{
+     const versionId=version(r).versionId,route=base+'/pages/'+r.pageId+'/restoration';
+     const review=await api(route+'/versions/'+versionId+'/adaptation');
+     if(review.confirmationId){reused++;continue;}
+     if(review.needsSave||review.viewports.some(v=>v.issues.length))throw Error('请核对保存版和适配边界');
+     const section=node('section');section.append(node('h3',r.name));
+     const proof=await deliveryProof({itemId:r.pageId,versionId,reviewDigest:review.reviewDigest},base,api,token,(view,png)=>{
+      const img=node('img');img.style.width='32%';img.src='data:image/png;base64,'+png;img.alt=view.width+' × '+view.height;section.append(img);
+     });
+     const saved=await api(route+'/adaptation/confirm',{...proof,reuseOnly:true});
+     if(saved.id){reused++;continue;}
+     journal.append(section);staged.push({name:r.name,route,proof});
+    }catch(e){blocked.push(r.name+' · '+e.message);}
+   }
+   if(staged.length){
+    const agree=await consent('请核对 '+staged.length+' 页的三种画幅。已确认 '+reused+' 页，待处理 '+blocked.length+' 页。','确认本批三画幅');
+    if(agree)for(const {name,route,proof} of staged){
+     status.textContent='保存适配确认 · '+name;
+     try{await api(route+'/adaptation/confirm',proof);approved++;}catch(e){blocked.push(name+' · '+e.message);}
+    }
+   }
+   status.textContent='采用 '+result.count+' 页 · 沿用确认 '+reused+' 页 · 新确认 '+approved+' 页 · 待确认 '+(rows.length-reused-approved)+' 页。'+blocked.join('；');
+  }catch(e){status.textContent=e.message;}
+  finally{if(sheet.parentElement)sheet.remove();loading=false;render();}
+ };
  el('check-page').onclick=()=>{if(active&&ready)run('auto',{pageId:active.pageId});};
  for(const a of buttons)el(a).onclick=()=>run(a);
  el('close').onclick=()=>{if(!loading)dialog.close();};

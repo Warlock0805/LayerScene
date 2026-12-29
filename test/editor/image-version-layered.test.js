@@ -1215,3 +1215,39 @@ test('独立灰图合并先预览本页和勾选范围，取消不改绑定，�
  await $('#history-actions').querySelectorAll('button').find(item=>item.textContent==='撤销').onclick();await editor.idle();
  assert.equal((await ok(base)).pages[0].instances.at(-2).versionId,gray.id);
 });
+
+test('手工缩放环形进度并调灰度，分支保存与重开沿用原满框、独立裁剪和禁用态',async t=>{
+ const {readFile}=await import('node:fs/promises');
+ const {path,root,projectId,pageId,ok}=await layeredFixture(t);
+ const {layout}=await ok(path()+'/layers');
+ const {node}=await ok(path()+'/branch',{operationId:randomUUID(),layers:layout.layers});
+ const file=join(root,projectId,'image-version-canvas',pageId,node.id,node.versionId,'layout.json');
+ const snapshot=JSON.parse(await readFile(file)),[ring]=snapshot.layout.layers;
+ Object.assign(ring,{locked:false,effectiveLocked:false,placementId:'p',controlId:'r',interactable:true,presentation:{state:'disabled',grayscale:1},
+  width:80,height:40,clip:{x:2,y:3,width:65,height:28},progress:{direction:'clockwise',sector:true,value:.25,
+   fullFrame:{x:-5,y:-10,width:90,height:60}}});
+ await writeFile(file,JSON.stringify(snapshot));
+ const original=await ok(path(node)+'/layers'),[changed]=original.layout.layers;
+ Object.assign(changed,{width:160,height:120,presentation:{grayscale:0},clip:{x:0,y:0,width:20,height:30}});
+ changed.progress.fullFrame.x=300;
+ const {node:next}=await ok(path(node)+'/branch',{operationId:randomUUID(),layers:[changed]});
+ const [l]=(await ok(path(next)+'/layers')).layout.layers;
+ assert.deepEqual(l.progress.fullFrame,{x:-10,y:-30,width:180,height:180});
+ assert.deepEqual(l.clip,{x:4,y:9,width:130,height:84});
+ assert.deepEqual(l.presentation,{grayscale:0,state:'disabled'});
+ assert.equal((await ok(path(node)+'/layers')).layout.layers[0].progress.fullFrame.x,-5);
+});
+
+test('继续修正后从确切的上一版布局读取审核对照，未关联的版次仍然拒绝',async t=>{
+ const {path,ok,call,service,projectId,pageId}=await layeredFixture(t);
+ const {layout}=await ok(path()+'/layers');
+ const {node}=await ok(path()+'/branch',{operationId:randomUUID(),layers:layout.layers});
+ const before=await ok(path(node)+'/layers');
+ const project=service.current(projectId),graph=structuredClone(service.pageFor(project,pageId).imageVersionCanvas);
+ const current=graph.nodes.find(item=>item.id===node.id);
+ current.versionId=randomUUID();
+ current.qualityOrigin={previousVersionId:node.versionId,result:current.versionId};
+ await service.save(projectId,{qualityGraphs:[{pageId,graph}]},project.revision);
+ assert.deepEqual((await ok(path(node)+'/layers')).layout,before.layout);
+ assert.equal((await call(path({...node,versionId:randomUUID()})+'/layers')).status,404);
+});

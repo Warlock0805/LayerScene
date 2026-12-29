@@ -4,6 +4,27 @@ import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {renderPagePreview} from './export-panel.js';
 import {observePageFonts} from './project-restoration-review.js';
 
+export async function deliveryProof(page,base,request,token,onPreview){
+  const {itemId,versionId,reviewDigest,confirmationId}=page;
+  const route=base+'/pages/'+itemId+'/restoration';
+  const snapshot=await request(route+'/versions/'+versionId);
+  const fonts=await observePageFonts(snapshot.layout);
+  const scope={itemId,versionId,reviewDigest,confirmationId,fonts};
+  if(confirmationId)return scope;
+  const review=await request(route+'/versions/'+versionId+'/adaptation');
+  if(review.reviewDigest!==reviewDigest)throw new Error('适配规则已变化，请重新核对版次。');
+  const assets=await Promise.all(snapshot.assets.map(asset=>loadBatchLayoutAsset(asset,{headers:{'X-LayerScene-Token':token}})));
+  const previews=[];
+  for(const viewport of review.viewports){
+   const data=viewport.layers.length?adaptedLayoutSnapshot({...snapshot,assets},viewport):
+    {...snapshot,assets,layout:{...snapshot.layout,width:viewport.width,height:viewport.height,layers:[]}};
+   const png=await renderPagePreview(data);
+   onPreview?.(viewport,png);
+   previews.push(await request(route+'/adaptation/preview',{versionId,reviewDigest,viewportId:viewport.id,png}));
+  }
+  return {...scope,previews};
+ }
+
 export function initProjectDelivery({dialog,trigger,request,token,getProject,getPage,canOpen,onDelivered,onLocate}){
  const field=name=>dialog.querySelector('#project-delivery-'+name);
  const mode=field('mode'),directory=field('directory'),status=field('status'),submit=field('submit');
@@ -79,6 +100,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
    article.append(excluded);
   }
   article.append(element('p',shipped.directory));
+  if(shipped.deliveryProfile>=2)article.append(element('p','打开程序包中的「交付核验.html」查看三画幅、贴图复用和接入清单。'));
   const actions=element('div');actions.className='delivery-package-actions';
   for(const [key,name] of [['art','打开美术包'],['program','打开程序包'],['directory','打开交付目录']]){
    const button=element('button',name);button.type='button';button.disabled=shipped.availability!=='available';
@@ -124,6 +146,9 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
    }else{
     const value=await request(url);
     if(turn!==run)return;
+    if(directory.dataset.project!==value.projectId){
+     directory.value=value.suggestedDirectory??'';directory.dataset.project=value.projectId;
+    }
     plan=value;
     for(const page of value.pages)if(requested.has(page.itemId)&&selectable(page))selection.add(page.itemId);
     report(value.pages.length?'请核对纳入范围与交付版次。':'请先在工程中准备可交付界面。');
@@ -192,26 +217,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   turn++;busy=false;focusBack?.focus();
  };
 
- async function pageProof(page,base){
-  const {itemId,versionId,reviewDigest,confirmationId}=page;
-  const route=base+'/pages/'+itemId+'/restoration';
-  const snapshot=await request(route+'/versions/'+versionId);
-  const fonts=await observePageFonts(snapshot.layout);
-  const scope={itemId,versionId,reviewDigest,confirmationId,fonts};
-  if(confirmationId)return scope;
-  const review=await request(route+'/versions/'+versionId+'/adaptation');
-  if(review.reviewDigest!==reviewDigest)throw new Error('适配规则已变化，请重新核对版次。');
-  const assets=await Promise.all(snapshot.assets.map(asset=>loadBatchLayoutAsset(asset,{headers:{'X-LayerScene-Token':token}})));
-  const previews=[];
-  for(const viewport of review.viewports){
-   const data=viewport.layers.length?adaptedLayoutSnapshot({...snapshot,assets},viewport):
-    {...snapshot,assets,layout:{...snapshot.layout,width:viewport.width,height:viewport.height,layers:[]}};
-   const png=await renderPagePreview(data);
-   previews.push(await request(route+'/adaptation/preview',{versionId,reviewDigest,viewportId:viewport.id,png}));
-  }
-  return {...scope,previews};
- }
-
+ const pageProof=(page,base)=>deliveryProof(page,base,request,token);
  submit.onclick=async()=>{
   if(submit.disabled||busy)return;
   const run=turn,url=route(),base=url.slice(0,-'/delivery'.length),output=directory.value.trim(),pages=selected();

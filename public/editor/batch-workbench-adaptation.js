@@ -15,6 +15,7 @@ export function adaptedLayoutSnapshot(snapshot,viewport){
  const layers=snapshot.layout.layers.map(layer=>{
   const {x,y,width,height,scale}=placements.get(layer.id);
   const result={...layer,x,y,width,height};
+  if(layer.progress?.fullFrame)result.progress={...layer.progress,fullFrame:scaleProperties(layer.progress.fullFrame,['x','y','width','height'],scale)};
   if(layer.clip)result.clip=scaleProperties(layer.clip,['x','y','width','height'],scale);
   if(layer.type==='text'){
    const style=scaleProperties(layer.style,['fontSize'],scale);

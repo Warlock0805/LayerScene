@@ -983,7 +983,7 @@
     <button id="creative-recopy">仅复制已有提示词</button>
     <button id="creative-whole-review" hidden>查看整图审核</button>
     <button id="creative-layer-review" hidden>审核已有分层稿</button>
-    <button id="creative-layer-check" hidden>检查并修正已有分层稿 · 0 次生图</button>
+    <button id="creative-layer-check" hidden>按最新标准检查并修正分层稿 · 0 次生图</button>
     <button id="creative-edit-corrections" hidden>调整修正清单</button>
     <button id="creative-remake" hidden>选择返修页新建批次</button>
     <div id="creative-earlier-stage"></div>
@@ -1057,12 +1057,12 @@
 </dialog>
 <dialog id="creative-quality-dialog" class="creative-dialog" aria-labelledby="creative-quality-title">
  <div class="creative-header"><h2 id="creative-quality-title">集中审核 · 分层稿</h2>
-  <span id="creative-quality-summary"></span><button id="creative-quality-close">关闭</button>
+  <span id="creative-quality-summary"></span><button id="creative-quality-bulk" hidden>采用已通过并核对适配</button><button id="creative-quality-close">关闭</button>
  </div>
  <div class="quality-main">
   <aside>
    <input type="search" id="creative-quality-search" placeholder="搜索界面、图层或问题" aria-label="搜索复审">
-   <select id="creative-quality-filter" aria-label="审核状态"><option value="all">全部</option><option value="pending">待审核</option><option value="repair">需返修</option><option value="pass">已通过</option></select>
+   <select id="creative-quality-filter" aria-label="审核状态"></select>
    <div id="creative-quality-list"></div>
   </aside>
   <section>
@@ -1089,7 +1089,7 @@
    <label id="creative-quality-replace-field" hidden><input type="checkbox" id="creative-quality-replace">确认替换已采用分层稿</label>
    <button class="primary" id="creative-quality-adopt">通过并采用分层稿</button>
    <button id="creative-quality-repair">需要返修</button><button id="creative-quality-hold">暂不处理</button>
-   <details id="creative-quality-more"><summary>更多操作</summary><button id="creative-quality-pass">仅通过</button><button id="creative-quality-check-page">仅检查并修正当前页 · 0 次生图</button></details>
+   <details id="creative-quality-more"><summary>更多操作</summary><button id="creative-quality-pass">仅通过</button><button id="creative-quality-check-page">按最新标准修正当前页 · 0 次生图</button></details>
   </div>
   <span id="creative-quality-status" role="status"></span>
  </div>

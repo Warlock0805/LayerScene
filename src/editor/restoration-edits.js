@@ -38,7 +38,7 @@ function matchLayers(original,fresh,current,reordered,error){
   for(const before of oldLayers){
    if(matches.has(before.id))continue;
    const saved=current.get(before.id);
-   if(!saved||reordered||saved.groupId||[...layoutFields,'versionId','componentId','style','content','role'].some(k=>!same(saved[k],before[k])))
+   if(!saved||reordered||saved.groupId||[...layoutFields,'versionId','componentId','style','content','role','manualTextRole'].some(k=>!same(saved[k],before[k])))
     throw error(`「${before.name}」的共用位置已变化，请核对原图观察框和手动调整后再还原。`);
   }
  }
@@ -58,6 +58,10 @@ function applyChanges(next,before,edited,retainVersion){
  applyFields(next,before,edited,layoutFields);
  if(next.type==='text'){
   applyFields(next,before,edited,['content','role']);
+  if(edited.manualTextRole||before.role!==edited.role){
+   next.role=edited.role;
+   next.manualTextRole=true;
+  }
   applyFields(next.style,before.style,edited.style,new Set([...Object.keys(before.style),...Object.keys(edited.style)]));
   if(before.style.color!==edited.style.color&&!edited.style.gradient)delete next.style.gradient;
  }else if(retainVersion){

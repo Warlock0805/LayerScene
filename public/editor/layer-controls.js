@@ -1,3 +1,4 @@
+import {layerClip} from './export-panel.js';
 import {renderTextContent} from './text-renderer.js';
 import { layerStackUnits } from './layer-organization.js';
 
@@ -187,7 +188,7 @@ export function handleLayerShortcut(event,{history,remove,save}){
 export function placeLayer(node,layer){
   Object.assign(node.style,{left:layer.x+'px',top:layer.y+'px',width:layer.width+'px',height:layer.height+'px',transform:'rotate('+layer.rotation+'deg)'});
   node.classList.toggle('image-cover',layer.type==='image'&&layer.imageFit==='cover');
-  if(layer.clip)node.style.clipPath='inset('+layer.clip.y+'px '+(layer.width-layer.clip.x-layer.clip.width)+'px '+(layer.height-layer.clip.y-layer.clip.height)+'px '+layer.clip.x+'px)';
+  node.style.clipPath=layerClip(layer);
 }
 
 export function renderLayer(node,layer,{name,url,onError}){

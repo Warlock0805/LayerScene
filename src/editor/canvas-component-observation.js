@@ -12,7 +12,7 @@ import {lstat,realpath,unlink,writeFile} from 'node:fs/promises';
 import {basename,dirname,extname,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {imageLimit,imageName,localPath,readSource,textLimit} from './canvas-sources.js';
-import {fillReviewPosition} from './progress-fill.js';
+import {canvasProgressFormat,fillReviewPosition} from './progress-fill.js';
 import {observationDetails,placementDetails,rebaseObservations,validateAnnotations,validateObservations} from './component-observations.js';
 import {confirmListReview,describeReviewRow,exclusiveRevision,prepareBoundaryRevision,replaceAuthorityList,validateAuthorityRevision,validLayerOrder,textStyleIssue} from './batch-workbench-list-review.js';
 import {decodeImportImage} from './import-image-decode.js';
@@ -512,13 +512,15 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    });
   });
  }
- function chatTargetId(target){
+ // 将回执格式绑定到原目标摘要，保持已安装插件的目标结构和历史请求编号可读。
+ function chatTargetId(target,format=canvasProgressFormat){
   const {projectId,pageId,sourceVersionId,sourceSha256,filePath,baseRevisionId,baseListSha256,baseObservationVersion,
    componentId,workflowVersion,workflowFingerprint}=target;
   return digest(JSON.stringify([projectId,pageId,sourceVersionId,sourceSha256,filePath,baseRevisionId,baseListSha256,
-   baseObservationVersion,componentId,workflowVersion,workflowFingerprint,target.analysisTarget?.layer,target.analysisTarget?.exclude,...(target.batchId?[target.batchId]:[])]));
+   baseObservationVersion,componentId,workflowVersion,workflowFingerprint,target.analysisTarget?.layer,target.analysisTarget?.exclude,...(target.batchId?[target.batchId]:[]),
+   ...(format==='linear-v1'?[]:[{format}])]));
  }
- function validateChatObservations(result,scope,previous,target,input){
+ function validateChatObservations(result,scope,previous,target,input,format){
   const {rows,ordinaryTexts,artworkTexts,observations}=result;
   const partial=previous&&(scope.target||target.componentId);
   const selected=new Set(observations.map(item=>item?.componentId));
@@ -541,7 +543,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   });
   const texts=ordinaryTexts.map((item,i)=>({...item,layer:input.ordinaryTexts[i].layer}));
   validateCanvasAnalysis({components,ordinaryTexts:texts},{...scope,submittedList:true,
-   retainedTexts:partial||input.ordinaryTexts===undefined?previous?.ordinaryTexts:[]},message=>{throw invalid(message);},result.references);
+   retainedTexts:partial||input.ordinaryTexts===undefined?previous?.ordinaryTexts:[]},message=>{throw invalid(message);},result.references,format);
   if(partial){
    result.ordinaryTexts=mergeObservedTexts(service,previous.ordinaryTexts,ordinaryTexts);
    result.artworkTexts=[...previous.artworkTexts.filter(t=>!selected.has(t.componentId)),...artworkTexts];
@@ -869,7 +871,8 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
   async publish(input,series,bindPlan){
    const target=input.target??{},{projectId,pageId,sourceVersionId,sourceSha256,baseRevisionId,baseListSha256}=target;
    const chat=input.chatAnalysis||target.requestId!==undefined||target.workflowFingerprint!==undefined||target.workflowVersion!==undefined;
-   if(chat&&(!target.requestId||target.requestId!==chatTargetId(target)))throw invalid('原请求冻结的目标或工作流摘要不符，请核对原图版。',409);
+   const format=chat&&[canvasProgressFormat,'linear-v1'].find(value=>target.requestId===chatTargetId(target,value));
+   if(chat&&!format)throw invalid('原请求冻结的目标或工作流摘要不符，请核对原图版。',409);
    if(!idPattern.test(projectId??'')||!idPattern.test(sourceVersionId??'')||!shaPattern.test(sourceSha256??'')||
     (baseRevisionId===null?baseListSha256!==null:!idPattern.test(baseRevisionId??'')||!shaPattern.test(baseListSha256??'')))
     throw invalid('请使用分析或修订发起时返回的原目标');
@@ -898,7 +901,7 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
       result.references=binding.seriesReview.filter(v=>v.definition).map(v=>({...v,id:v.componentId}));
      }
      else if(input.seriesObservations!==undefined)throw invalid('请使用原批次的冻结目标核对系列。');
-     validateChatObservations(result,scope,previous,target,input);
+     validateChatObservations(result,scope,previous,target,input,format);
      const {workflow}=await componentAnalysisBinding(service.workflowRuntime,{version:target.workflowVersion,fingerprint:target.workflowFingerprint});
      await validateAnalyzedList(service,result.listPath,workflow,scope.emptyDifference);
      if(await listStatus(result.listPath,result.listSha256)!=='verified')throw invalid('五列清单在校验期间发生变化，请核对原文件。',409);

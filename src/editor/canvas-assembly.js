@@ -6,6 +6,7 @@ import {validId} from './canvas-sources.js';
 import {componentStyleId} from './project-creative.js';
 import {componentPng,pngCoverage} from './png.js';
 import {defaultImageVersionTextStyle} from '../../public/editor/text-renderer.js';
+import {resizedLayerGeometry} from '../../public/editor/layer-organization.js';
 import {componentPixelSize,observedPlacement,sourceToCanvas} from './page-state.js';
 export {observedPlacement,sourceToCanvas};
 
@@ -20,8 +21,8 @@ export function layersOnCanvas(canvas,source,layers){
  const copy=structuredClone(layers);
  for(const layer of copy){
   layer.x=offsetX+layer.x*scale;layer.y=offsetY+layer.y*scale;
-  layer.width=Math.max(.01,layer.width*scale);layer.height=Math.max(.01,layer.height*scale);
-  if(layer.clip)for(const key of ['x','y','width','height'])layer.clip[key]*=scale;
+  const width=Math.max(.01,layer.width*scale),height=Math.max(.01,layer.height*scale);
+  Object.assign(layer,resizedLayerGeometry(layer,width,height),{width,height});
   if(layer.type==='text'){
    const style=layer.style??=structuredClone(defaultImageVersionTextStyle);
    style.fontSize=Math.max(1,Math.min(1000,style.fontSize*scale));

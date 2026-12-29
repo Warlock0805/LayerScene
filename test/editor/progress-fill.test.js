@@ -73,3 +73,77 @@ test('经验填充的实测内沿、方向和可见段相符，缺少补全依�
   assert.match(error,/C02/);
  }
 });
+
+test('外部观察仅接受实测进度，内部扇形与裁边补偿不能越过底槽校验',()=>{
+ for(const direction of ['clockwise','left-to-right'])for(const field of [{fullFrame:{x:200,y:200,width:100,height:100}},{sector:true}]){
+  const progress={...fill.progress,direction,...field};
+  if(direction==='clockwise')progress.visibleBBox=null;
+  let message;
+  assert.equal(analyze({...fill,progress},issue=>{message=issue;}),null);
+  assert.match(message,/亮段|满条|扇形|进度/);
+ }
+});
+
+test('画布识别恢复沿用排队时的进度提示，新请求支持环形，未知约定阻断',async()=>{
+ const {recognitionScope,prepareCanvasAnalysis}=await import('../../src/editor/canvas-recognition.js');
+ const {createWorkflowRuntime}=await import('../../src/editor/component-runtime.js');
+ const {componentAnalysisBinding}=await import('../../src/editor/component-analysis-rules.js');
+ const {canvasProgressFormat}=await import('../../src/editor/progress-fill.js');
+ const service={workflowRuntime:createWorkflowRuntime(),editError:m=>Error(m)};
+ const {workflow}=await componentAnalysisBinding(service.workflowRuntime);
+ const source={id:'image',width:100,height:100,sha256:'a'.repeat(64)},project={id:'project'},canvas=recognitionScope(source,null,project);
+ const observations={prepare:()=>({source}),image:()=>({mime:'image/png',bytes:Buffer.from('sample')})};
+ const prepare=version=>prepareCanvasAnalysis(service,observations,project,'page',canvas,true,workflow,version);
+ const legacy=await prepare('linear-v1');
+ assert.match(legacy.prompt,/bottom-to-top 之一/);
+ assert.doesNotMatch(legacy.prompt,/counterclockwise 之一/);
+ assert.match((await prepare(canvasProgressFormat)).prompt,/counterclockwise 之一/);
+ await assert.rejects(prepare('future-v99'),/进度/);
+ const check=(bar,format)=>validateCanvasAnalysis({components:[track,bar,marker],ordinaryTexts:[]},canvas,undefined,[],format);
+ assert.ok(check(fill,'linear-v1'));
+ const caption={content:'奖励',classification:'fixed',referenceBBox:[3,30,30,60]};
+ for(const slot of ['instance','text']){
+  const verify=(presentation,format)=>validateCanvasAnalysis({
+   components:[slot==='instance'?{...track,instanceDetails:[{presentation}]}:track],
+   ordinaryTexts:[slot==='text'?{...caption,presentation}:caption]
+  },canvas,undefined,[],format);
+  assert.ok(verify({grayscale:.4},'linear-v1'));
+  assert.ok(verify({state:'disabled'},canvasProgressFormat));
+  assert.equal(verify({state:'disabled'},'linear-v1'),null);
+ }
+ assert.equal(check(fill,'future-v99'),null);
+ const progress={direction:'clockwise',value:.4,visibleBBox:null};
+ for(const bar of [{...fill,progress},{...fill,progress:undefined,instanceDetails:[{progress}]}]){
+  assert.ok(check(bar,canvasProgressFormat));
+  assert.equal(check(bar,'linear-v1'),null);
+ }
+});
+
+test('历史画幅切换统一换算满框和裁切，环形进度原图依据及锚点保持不变',async()=>{
+ const {layersOnCanvas}=await import('../../src/editor/canvas-assembly.js');
+ const {applyProgress}=await import('../../src/editor/progress-fill.js');
+ const layer={type:'image',x:10,y:10,width:40,height:40,clip:{x:4,y:1,width:32,height:38},trimFrame:{x:0,y:0,width:1,height:1}};
+ applyProgress(layer,{progress:{direction:'clockwise',value:.25,visibleBBox:null}});
+ const baseline=structuredClone(layer);
+ const [projected]=layersOnCanvas({width:220,height:200},{width:100,height:100},[layer]);
+ assert.deepEqual(projected.progress.fullFrame,{x:0,y:0,width:80,height:80});
+ assert.deepEqual(projected.clip,{x:8,y:2,width:64,height:76});
+ assert.deepEqual(projected.trimFrame,layer.trimFrame);
+ assert.equal(projected.progress.visibleBBox,null);
+ assert.deepEqual(layer,baseline);
+});
+
+test('保留文字手调时同步保留独立数值和普通文字的人工用途',async()=>{
+ const {preserveRestorationEdits}=await import('../../src/editor/restoration-edits.js');
+ const {deliveryBinding}=await import('../../src/editor/delivery-integration.js');
+ const {textRoleChange}=await import('../../src/editor/text-binding.js');
+ const frame={width:100,height:100,groups:[]};
+ const label={id:'label',type:'text',content:'01:20',name:'倒计时',role:'value',style:{fontSize:16},x:0,y:0,width:80,height:40,
+  restorationText:{classification:'variable',referenceBBox:[0,0,80,40]}};
+ const edited={...label,...textRoleChange(label,'ordinary'),role:'ordinary'};
+ const fresh={layout:{...frame,instances:[structuredClone(label)]},assets:[]};
+ const saved={layout:{...frame,layers:[edited]},assets:[]};
+ await preserveRestorationEdits(fresh,{...frame,layers:[label]},saved);
+ assert.equal(deliveryBinding(fresh.layout.instances[0]).source,'copy');
+ assert.equal(deliveryBinding(label).source,'runtime');
+});

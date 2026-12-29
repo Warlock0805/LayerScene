@@ -132,3 +132,160 @@ test('自动修正仅使用已核实的唯一值，保留用户新值与推断�
  corrections[0].basis='inferred';
  assert.deepEqual((await auditLayers(f)).changes,[]);
 });
+
+test('冻结工作流决定装配与复审依据，单独请求最新复审不修改原任务',async()=>{
+ const {qualityRules,assemblyVersion}=await import('../../src/editor/creative-assembly.js');
+ const {digest}=await import('../../src/editor/reference-planning.js');
+ const text='冻结版本',binding={version:'component-assembly-v3',text,sha256:digest(text)},before=structuredClone(binding);
+ assert.equal(qualityRules(binding).trimClipped,false);
+ assert.equal(qualityRules(binding).inspectionVersion,binding.version);
+ const upgraded=qualityRules(binding,'latest');
+ assert.equal(upgraded.inspectionVersion,assemblyVersion);
+ assert.equal(upgraded.productionVersion,binding.version);
+ assert.equal(upgraded.trimClipped,true);
+ assert.deepEqual(binding,before);
+ assert.equal(qualityRules({...binding,text:'被修改'}),undefined);
+ assert.equal(qualityRules({...binding,version:'unknown'}),undefined);
+ assert.equal(qualityRules(binding,'unlisted'),undefined);
+ assert.equal(qualityRules(undefined).inspectionVersion,assemblyVersion);
+});
+
+
+test('冻结装配裁边方式逐版匹配，首版同样校验正文，缺少绑定不能按新版制作',async()=>{
+ const {assemblyTrimMode,assemblyVersion}=await import('../../src/editor/creative-assembly.js');
+ const {digest}=await import('../../src/editor/reference-planning.js');
+ for(const [version,mode] of [['component-assembly-v1','initial'],['component-assembly-v2','initial'],['component-assembly-v3','projection'],['component-assembly-v4','projection'],[assemblyVersion,'connected']]){
+  const binding={version,text:version,sha256:digest(version)};
+  assert.equal(assemblyTrimMode(binding),mode);
+  assert.equal(assemblyTrimMode({...binding,text:'失配'}),undefined);
+ }
+ assert.equal(assemblyTrimMode(undefined),undefined);
+});
+
+test('复审精确绑定同源清单，保留早期观察，歧义或摘要漂移时停止该页修正',async()=>{
+ const {reviewList}=await import('../../src/editor/image-version-layered.js');
+ const original={id:'l1',version:1,listSha256:'first'},next={id:'l2',version:2,listSha256:'later'};
+ const list={id:original.id,version:1,sha256:original.listSha256};
+ assert.equal(reviewList([original,next],list),original);
+ assert.equal(reviewList([original,next]),undefined);
+ assert.equal(reviewList([{...original,listSha256:'changed'}],list),undefined);
+ assert.equal(reviewList([{...original,version:3}],list),undefined);
+ assert.equal(reviewList([original,next],list,{listId:next.id}),undefined);
+ assert.equal(reviewList([original,next],null,{listId:next.id}),next);
+ const changed={...original,observationVersion:2,observations:[{componentId:'C01',referenceBBox:[10,20,30,40]}]};
+ const saved={...list,observationVersion:1,observations:[{componentId:'C01',referenceBBox:[11,21,31,41]}]};
+ assert.equal(reviewList([changed],list),undefined);
+ assert.equal(reviewList([changed],{...list,observationVersion:1}),undefined);
+ assert.equal(reviewList([changed],null,{listId:list.id,observationVersion:1}),undefined);
+ assert.equal(reviewList([changed],saved,{listId:list.id,observationVersion:2}),undefined);
+ const restored=reviewList([changed],saved);
+ assert.equal(restored.observationVersion,1);
+ assert.deepEqual(restored.observations,saved.observations);
+ assert.equal(restored.listSha256,list.sha256);
+});
+
+test('相同保存版取实际时间较新的审核结论，修正记录不得覆盖人工意见',async()=>{
+ const {layerDecision}=await import('../../src/editor/creative-layer-quality.js');
+ const review=(decision,second)=>({versionId:'same',decision,at:'2026-01-01T00:00:0'+second+'Z'});
+ const pass=review('pass',2),repair=review('repair',3);
+ assert.equal(layerDecision([pass],{layerReview:repair},'same'),repair);
+ assert.equal(layerDecision([repair,pass],{layerReview:pass},'same'),repair);
+ assert.equal(layerDecision([review('corrected',4)],{layerReview:repair},'same'),repair);
+ assert.equal(layerDecision([repair],{layerReview:review('pass',4)},'same').decision,'pass');
+ assert.equal(layerDecision([pass],{layerReview:review('hold',2)},'same').decision,'hold');
+ assert.equal(layerDecision([],{layerReviews:[repair],layerReview:{...pass,versionId:'other'}},'same'),repair);
+});
+
+test('冻结版复核沿用原遮罩判定，明确的最新检查才写入层序问题',async()=>{
+ const {qualityRules}=await import('../../src/editor/creative-assembly.js');
+ const {digest}=await import('../../src/editor/reference-planning.js');
+ const text='冻结版本',binding={version:'component-assembly-v3',text,sha256:digest(text)};
+ const f=fixture([box('全屏遮罩',380,0,400,240)]);
+ const hasMask=r=>r.issues.some(i=>i.kind==='mask');
+ assert.equal(hasMask(await auditLayers({...f,...qualityRules(binding)})),false);
+ assert.equal(hasMask(await auditLayers({...f,...qualityRules(binding,'latest')})),true);
+});
+
+test('两个批次共用同一修正候选时都能精确重开和审核，原件与冻结版本独立保留',async t=>{
+ const {createLayerQuality}=await import('../../src/editor/creative-layer-quality.js');
+ const {digest}=await import('../../src/editor/reference-planning.js');
+ const {mkdtemp,rm,readFile}=await import('node:fs/promises'), {join}=await import('node:path'),{tmpdir}=await import('node:os');
+ const root=await mkdtemp(join(tmpdir(),'ls-layer-check-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const version='component-assembly-v4',text=await readFile(new URL('../../resources/creative-workflow/'+version+'/SKILL.md',import.meta.url),'utf8');
+ const binding={version,text,sha256:digest(text)};
+ const s={width:1280,height:720},hash='a'.repeat(64),source={nodeId:'W',versionId:'W',sha256:hash};
+ const whole={id:'W',versionId:'W',kind:'candidate',preview:{...s,sha256:hash}};
+ const layer={id:'L',versionId:'V',kind:'layered',layeredSnapshot:true,parent:source,preview:s};
+ const page={id:'p',name:'测试',...s,instances:[],imageVersionCanvas:{nodes:[whole,layer]}};
+ const project={id:'i',revision:1,pages:[page],versions:[]};
+ const record={scope:{stage:'assemble',assembly:{},workflows:{assembly:binding},items:[{pageId:'p',name:'测试',source,corrections:[]}]},
+  progress:{p:{layeredNodeId:'L',layered:'V',state:'completed',layerQuality:{profile:'layer-quality-v3',productionVersion:version,inspectionVersion:version,issues:[]}}}};
+ const records=new Map(['A','B','C'].map(batchId=>[batchId,structuredClone({...record,hash:digest(batchId),scope:{...record.scope,batchId}})]));
+ const service={directory:()=>root,candidateOperation:(id,fn)=>fn(),open:()=>{},current:()=>project,pageFor:()=>page,
+  save:(id,{qualityGraphs:[{graph}]})=>{page.imageVersionCanvas=graph;project.revision++}};
+ const pixel=Buffer.alloc(100*100*4);
+ for(let y=30;y<90;y++)for(let x=8;x<70;x++)pixel[(y*100+x)*4+3]=255;
+ const png=encodeRgbaPng(100,100,pixel),sha256=digest(png),assets=new Map([[sha256,png]]);
+ const img={id:'im',versionId:'m',componentId:'c',type:'image',name:'普通组件',z:1,x:0,y:0,width:100,height:100,effectiveVisible:true};
+ const snap={layout:{...s,layers:[img],groups:[]},assets:[{versionId:'m',componentId:'c',width:100,height:100,sha256}]};
+ const versions=new Map([['V',snap]]);
+ const {layerQuality,afterRestore}=createLayerQuality({service,load:(id,batchId)=>structuredClone(records.get(batchId)),save:r=>records.set(r.scope.batchId,structuredClone(r)),
+  bad:m=>{throw Error(m)},layeredImageVersions:{qualitySnapshot:r=>versions.get(r.versionId),asset:(id,h)=>assets.get(h),
+   saveQualitySnapshot:(r,snapshot,generated)=>{versions.set(r.versionId,snapshot);for(const [k,v] of generated)assets.set(k,v)}}});
+ const run=(batchId,action,extra)=>layerQuality('i',{batchId,hash:digest(batchId),action,revision:project.revision,...extra});
+ const live={pageId:'p',sourceVersionId:'W',sourceSha256:hash,id:'list',version:1,listSha256:hash,observationVersion:2,rows:[],observations:[]};
+ project.canvasComponentLists=[live];
+ snap.restoration={source,list:{id:live.id,version:1,sha256:live.listSha256}};
+ records.get('A').scope.items[0].list={id:live.id,sha256:live.listSha256,observationVersion:2};
+ assert.equal((await run('A','list')).rows[0].versionId,'V');
+ live.observationVersion++;
+ assert.match((await run('A','list')).rows[0].skip,/清单/);
+ delete project.canvasComponentLists;
+ delete snap.restoration;
+ delete records.get('A').scope.items[0].list;
+ const a=await run('A','auto',{inspection:'latest'});
+ const frozen=structuredClone(records.get('B'));
+ const clean=structuredClone(versions.get(a.rows[0].candidate.versionId));
+ const reuse=versions.get(a.rows[0].candidate.versionId);
+ reuse.layout.layers[0].width+=10;
+ const blocked=await run('B','auto',{inspection:'latest'});
+ assert.match(blocked.rows[0].skip,/不一致/);
+ versions.set(a.rows[0].candidate.versionId,clean);
+ assert.deepEqual(records.get('B'),frozen);
+ assert.equal((await run('B','list')).rows[0].versionId,'V');
+ const b=await run('B','auto',{inspection:'latest'});
+ assert.equal(a.count,1);
+ assert.equal(b.count,0);
+ const candidate=b.rows[0].candidate;
+ assert.deepEqual(candidate,a.rows[0].candidate);
+ assert.equal((await run('B','list')).rows[0].versionId,candidate.versionId);
+ await run('B','review',{decision:'hold',...candidate,pageId:'p',note:'核对'});
+ assert.equal((await run('A','list')).rows[0].versionId,candidate.versionId);
+ assert.equal(versions.size,2);
+ assert.equal(records.get('B').progress.p.layered,'V');
+ assert.equal(records.get('A').scope.batchId,'A');
+ const c=records.get('C'),step=c.progress.p;
+ const {assemblyGuide}=await import('../../src/editor/creative-layer-quality.js');
+ c.scope.workflows.assembly=await assemblyGuide();
+ await afterRestore('i',c,c.scope.items[0],step);
+ assert.equal(step.layered,candidate.versionId);
+ assert.deepEqual(step.qualityBase,{nodeId:'L',versionId:'V'});
+ assert.equal(versions.size,2);
+ // 手调另存仍可追溯旧报告，当前版本只显示自己的检查结果。
+ const graph=page.imageVersionCanvas,edited=graph.nodes.find(n=>n.id===candidate.nodeId);
+ graph.adoptedLayered=candidate;
+ graph.adoptions=[{...candidate,kind:'layered'}];
+ const snapshot=structuredClone(versions.get(candidate.versionId));
+ assert.ok(snapshot.quality.changes.length);
+ snapshot.layout.layers[0].x+=17;
+ edited.componentLayoutHistory=[candidate.versionId];
+ edited.versionId='手调版';
+ versions.set(edited.versionId,snapshot);
+ const updated=(await run('A','list')).rows[0];
+ assert.equal(updated.versionId,edited.versionId);
+ assert.equal(updated.adopted,candidate.versionId);
+ assert.deepEqual(updated.applied,[]);
+ assert.equal(updated.inspectionVersion,undefined);
+ assert.equal(updated.decision,null);
+});

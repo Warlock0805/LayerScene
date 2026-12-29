@@ -1,3 +1,4 @@
+import {pageDirectory} from './delivery-resources.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {lstat,mkdtemp,rename,rm,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
@@ -12,11 +13,6 @@ const inventory=files=>[...files].map(([path,bytes])=>({path,sha256:sha(bytes),b
 const sourceExtension={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};
 const lifetime=30*60*1000;
 
-function pageDirectory(name,index){
- const stem=Array.from(name.replace(/[\x00-\x1f<>:"/\\|?*]/g,'_').trim()).slice(0,48).join('').replace(/[. ]+$/,'');
- return `${String(index+1).padStart(3,'0')}-${stem||'界面'}`;
-}
-
 function assetProvenance(version){
  const {canvasDelivery,artRevision}=version;
  if(artRevision){
@@ -30,11 +26,12 @@ function assetProvenance(version){
  return {kind:'saved-project'};
 }
 
-export async function writeArtDeliveryPage(service,staging,selected,index,input,{batchId,mode,draft=mode==='draft',
+export async function writeArtDeliveryPage(service,staging,selected,index,input,{batchId,mode,names,artPaths,interfaceFolder,groupedOriginals,before,draft=mode==='draft',
  snapshot:{version,layout,source,assets},assetBytes,sourceBytes,listBytes}){
   const {itemId,versionId}=selected;
   const preview=checkedPagePreview(service,layout,input);
   const files=new Map([['preview.png',preview]]);
+  if(before)files.set(before.path,before.bytes);
   const fonts=layout.layers.filter(layer=>layer.type==='text').map(layer=>({
    instanceId:layer.id,name:layer.name,fontFamily:layer.style.fontFamily,fontSize:layer.style.fontSize,
    fontWeight:layer.style.fontWeight,available:input.fonts.find(font=>font?.instanceId===layer.id).available,
@@ -53,18 +50,20 @@ export async function writeArtDeliveryPage(service,staging,selected,index,input,
     if(!draft||!cause.status||cause.status>=500)throw cause;
    }
   }
-  const versions=[],components=new Map(),packaged=[],paths=new Map(),archiveFiles=new Map();
+  const versions=[],components=new Map(),packaged=[],paths=new Map(),used=new Set(),archiveFiles=new Map();
   if(originalSource)archiveFiles.set(portableReference,originalSource);
   for(const asset of assets){
    const {versionId:assetId,componentId,mime,sha256,width,height,englishName}=asset;
    const layer=layout.layers.find(layer=>layer.versionId===assetId);
-   const path=`assets/${assetId}.png`,provenance=assetProvenance(layer.version);
+   const internal=`assets/${assetId}.png`,provenance=assetProvenance(layer.version);
    const bytes=await assetBytes(asset);
-   files.set(path,bytes);archiveFiles.set(path,bytes);paths.set(assetId,path);
-   versions.push({id:assetId,componentId,mime,sha256,width,height,createdAt:layer.version.createdAt,originalFile:path,
+   const path=interfaceFolder?await groupedOriginals.store(interfaceFolder,asset,bytes):names?names.path(asset,used):internal;
+   if(!interfaceFolder)files.set(path,bytes);
+   archiveFiles.set(internal,bytes);paths.set(assetId,path);artPaths?.set(assetId,path);
+   versions.push({id:assetId,componentId,mime,sha256,width,height,createdAt:layer.version.createdAt,originalFile:internal,
     artDeliveryProvenance:provenance});
    if(!components.has(componentId))components.set(componentId,{id:componentId,name:layer.name});
-   packaged.push({versionId:assetId,componentId,englishName,path,mime,sha256,width,height,provenance});
+   packaged.push({versionId:assetId,componentId,englishName:names?.name(asset)??englishName,path,mime,sha256,width,height,provenance});
   }
   const instances=layout.layers.filter(layer=>layer.type==='text'||paths.has(layer.versionId)).map(({z,effectiveVisible,effectiveLocked,version,outputType,sourceImage,...layer})=>layer);
   const comparison=originalSource?{path:referencePath,mime:source.mime,versionId:source.versionId,sha256:source.sha256,width:source.width,height:source.height}:null;
@@ -94,17 +93,17 @@ export async function writeArtDeliveryPage(service,staging,selected,index,input,
    project:{path:projectPath,archiveId:archive.id,digest:archive.digest},preview:{path:'preview.png',kind:'browser-composite'},
    comparison,list,assets:packaged,fonts,files:inventory(files)};
   files.set('manifest.json',json(manifest));
-  const directory=pageDirectory(selected.name,index);
+  const directory=(interfaceFolder?interfaceFolder+'/':'')+pageDirectory(selected.name,index);
   await writePageExportFiles(join(staging,directory),files);
   return {itemId,versionId,confirmation:selected.confirmation,name:selected.name,directory,issues,
    ...(selected.status?{status:selected.status}:{}),
    manifest:{path:`${directory}/manifest.json`,sha256:sha(files.get('manifest.json'))},projectPath:`${directory}/${projectPath}`};
 }
 
-export async function writeArtDeliveryManifest(staging,{deliveryId,batchId,batchName,mode,pages,excluded,...metadata}){
-  const guide=Buffer.from('# 打开美术交付\n\n在叠境的「备份与恢复」中选择对应页面目录的 `project.layerscene.json`。叠境将打开独立的可编辑工程，可调整图层与文字并保存。\n\n在编辑器选择「查看交付定稿」对照原图版。页面目录还可直接查看 `preview.png`、定稿与五列组件清单。页内 `manifest.json` 记录还原版本、素材、字体及待核对事项。\n');
+export async function writeArtDeliveryManifest(staging,{deliveryId,batchId,batchName,mode,pages,excluded,groupFiles=[],...metadata}){
+  const guide=Buffer.from('# 打开美术交付\n\n在叠境的「备份与恢复」中选择对应页面目录的 `project.layerscene.json`。叠境将打开独立的可编辑工程，可调整图层与文字并保存。\n\n在编辑器选择「查看交付定稿」对照原图版。页面目录还可直接查看 `preview.png`、定稿与五列组件清单。同一界面的状态共用上一级 assets 目录，按 layout.json 的 asset 相对路径读取高清图片。页内 `manifest.json` 记录还原版本、素材、字体及待核对事项。\n');
   const manifest={schemaVersion:1,kind:'layerscene-art-delivery',deliveryId,batchId,batchName,mode,createdAt:new Date().toISOString(),
-   pages,excluded,...metadata,files:inventory(new Map([['打开说明.md',guide]]))};
+   pages,excluded,...metadata,files:[...inventory(new Map([['打开说明.md',guide]])),...groupFiles]};
   await writeFile(join(staging,'打开说明.md'),guide,{flag:'wx'});
   await writeFile(join(staging,'manifest.json'),json(manifest),{flag:'wx'});
   return manifest;

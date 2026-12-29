@@ -85,3 +85,62 @@ test('PNG校验拒绝解压后像素行缺失的素材，避免导入空组件',
   const root=await mkdtemp(join(tmpdir(),'layerscene-'));
   try{const service=new ProjectService(root);const p=await service.create({name:'坏像素',width:720,height:1280});await assert.rejects(service.importPng(p.id,{name:'损坏',bytes:broken}),/素材无效/);}finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('目录占用恢复只允许同一版缺失文件重试，外部写入和普通缺失继续阻断',async t=>{
+ const {mkdir,writeFile,readFile}=await import('node:fs/promises');
+ const root=await mkdtemp(join(tmpdir(),'ls-file-retry-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const service=new ProjectService(root);
+ const {id}=await service.create({name:'修复目录',width:1280,height:720});
+ const destination=join(root,id,'project.json');
+ await rm(destination);
+ await assert.rejects(service.save(id),/保存冲突/);
+ await mkdir(destination);
+ await assert.rejects(service.save(id),/保存失败/);
+ await rm(destination,{recursive:true});
+ await writeFile(destination,'外部写入');
+ await assert.rejects(service.save(id),/保存冲突/);
+ assert.equal(await readFile(destination,'utf8'),'外部写入');
+ await rm(destination);
+ await assert.rejects(service.save(id),/保存冲突/);
+});
+
+
+test('工程编辑人工改变文字用途，后续改字、存盘和重开沿用人工选择',async t=>{
+ const {deliveryBinding}=await import('../../src/editor/delivery-integration.js');
+ const root=await mkdtemp(join(tmpdir(),'ls-text-role-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const service=new ProjectService(root),{id}=await service.create({name:'标题',width:120,height:80});
+ await service.addText(id,{name:'剩余',content:'01:20',role:'value'});
+ const [layer]=service.current(id).pages[0].instances;
+ layer.restorationText={classification:'variable'};
+ await service.updateText(id,layer.id,{role:'ordinary'});
+ await service.updateText(id,layer.id,{content:'01:10'});
+ await service.save(id);
+ const [saved]=(await new ProjectService(root).open(id)).pages[0].instances;
+ assert.equal(saved.restorationText.classification,'variable');
+ assert.equal(deliveryBinding(saved).source,'copy');
+});
+
+test('工程编辑、撤销及重做按最终尺寸换算满框与裁切，控件灰度保留独立选中状态',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-frame-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const {readFile}=await import('node:fs/promises');
+ const service=new ProjectService(root);
+ const {id}=await service.create({name:'环形稿',width:1280,height:720});
+ await service.importPng(id,{name:'进度',bytes:await readFile(new URL('../fixtures/panel.png',import.meta.url))});
+ const project=service.current(id),page=project.pages[0],layer=page.instances[0];
+ project.artDelivery={pageId:page.id};project.requiredFeatures=['instance-grayscale-v1'];
+ Object.assign(layer,{width:80,height:40,clip:{x:8,y:3,width:65,height:28},presentation:{grayscale:1,state:'selected'},
+  progress:{sector:true,direction:'clockwise',value:.25,fullFrame:{x:-5,y:-10,width:90,height:60}}});
+ const changed=await service.transform(id,layer.id,{width:160,height:120,presentation:{grayscale:0}});
+ const [target]=changed.pages[0].instances;
+ assert.deepEqual(target.progress.fullFrame,{x:-10,y:-30,width:180,height:180});
+ assert.deepEqual(target.clip,{x:16,y:9,width:130,height:84});
+ assert.equal(target.presentation.state,'selected');
+ assert.equal((await service.undo(id)).pages[0].instances[0].progress.fullFrame.width,90);
+ assert.equal((await service.redo(id)).pages[0].instances[0].progress.fullFrame.width,180);
+ const [active]=service.current(id).pages,first=active.instances[0];
+ first.controlId='tab';
+ active.instances.push({...structuredClone(first),id:'another'});
+ await assert.rejects(service.transform(id,first.id,{presentation:{state:'disabled'}}),/控件.*矛盾/);
+ assert.deepEqual(active.instances.map(i=>i.presentation.state),['selected','selected']);
+});

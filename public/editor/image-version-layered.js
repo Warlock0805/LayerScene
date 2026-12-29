@@ -1,5 +1,5 @@
 import {openRevisionDialog,rememberLayerOriginal,revisionNotice} from './manual-revision.js';
-import {editLayers,layerIsLocked,layerStackUnits,removeDegenerateGroups} from './layer-organization.js';
+import {editLayers,layerIsLocked,layerStackUnits,removeDegenerateGroups,resizedLayerGeometry} from './layer-organization.js';
 import {createLayerImagePicker,isLocked,layerFontFields,readLayerTextStyle,createLayerControls,targetFor,renderLayerProperties,createLayerCanvas,offerLayerMove,renderLayer,placeLayer,handleLayerShortcut} from './layer-controls.js';
 import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 import {downloadLayerPng,edgeImageStyle,renderPagePreview,setupLayerExportMode} from './export-panel.js';
@@ -346,7 +346,7 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
    interaction.value=String(layer.interactable??'');
    gray.onchange=()=>{
     if(gray.disabled||busy||uploading||drag)return;
-    checkpoint();layer.presentation={grayscale:gray.checked?1:0};
+    checkpoint();layer.presentation={...layer.presentation,grayscale:gray.checked?1:0};
     renderStage();markChanged();
    };
    interaction.onchange=()=>{
@@ -377,7 +377,13 @@ export function initLayeredImageEditor({api,getProject,onSaved,onClose}){
       const delta=value-previous;
       for(const member of members)member[key]+=delta;
       layer[key]=value;
-     }else layer[key]=value;
+     }else{
+      if(key==='width'||key==='height'){
+       if(!(value>0))return;
+       Object.assign(layer,resizedLayerGeometry(layer,key==='width'?value:layer.width,key==='height'?value:layer.height));
+      }
+      layer[key]=value;
+     }
      markChanged();
      if(input.type!=='checkbox')updateStageLayers(groupSelected?members:[layer]);
      if(key==='name')controls.render();

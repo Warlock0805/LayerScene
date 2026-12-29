@@ -1,9 +1,52 @@
+// 用独立裁切框的四条边逐一裁剪扇形多边形。两者都在图层局部坐标中计算。
+function clipSector(vertices,{x,y,width,height}){
+ if(width<=0||height<=0)return [];
+ for(const [axis,edge,sign] of [[0,x,1],[1,y,1],[0,x+width,-1],[1,y+height,-1]]){
+  if(!vertices.length)break;
+  const next=[];
+  let previous=vertices.at(-1);
+  for(const point of vertices){
+   const inside=(point[axis]-edge)*sign>=0;
+   if(inside!==((previous[axis]-edge)*sign>=0)){
+    const t=(edge-previous[axis])/(point[axis]-previous[axis]);
+    const meet=point.map((v,i)=>previous[i]+t*(v-previous[i]));
+    meet[axis]=edge;
+    next.push(meet);
+   }
+   if(inside)next.push(point);
+   previous=point;
+  }
+  vertices=next;
+ }
+ return vertices;
+}
+
+// 十二点为零度，圆心使用裁边前完整画框。保留原有独立裁切框和满格状态。
+export function layerClip(layer){
+ const {progress:p,clip}=layer;
+ if(p?.sector&&p.fullFrame&&p.value<1){
+  if(!p.value)return 'inset(100%)';
+  const {x,y,width,height}=p.fullFrame,cx=x+width/2,cy=y+height/2;
+  const radius=2*Math.hypot(width,height),turn=p.direction==='counterclockwise'?-1:1;
+  const points=[[cx,cy]],start=(p.startAngle??0)*Math.PI/180;
+  const segments=Math.ceil(4*p.value);
+  for(let i=0;i<=segments;i++){
+   const angle=start+turn*2*Math.PI*Math.min(i/4,p.value);
+   points.push([cx+radius*Math.sin(angle),cy-radius*Math.cos(angle)]);
+  }
+  const clipped=clipSector(points,clip??{x:0,y:0,width:layer.width,height:layer.height});
+  if(clipped.length<3)return 'inset(100%)';
+  return 'polygon('+clipped.map(([x,y])=>Number(x.toFixed(6))+'px '+Number(y.toFixed(6))+'px').join(',')+')';
+ }
+ return clip?'inset('+clip.y+'px '+(layer.width-clip.x-clip.width)+'px '+(layer.height-clip.y-clip.height)+'px '+clip.x+'px)':'';
+}
+
 import { renderTextMarkup } from './text-renderer.js';
 
 // 浏览器将图层两端分别对齐到像素。使用裁前两端计算缩放，避免紧缩后再次取整使细边偏移。
 export function edgeImageStyle(layer,asset){
  const crop=asset?.edgeCrop;
- if(!crop||asset.qualityRule!=='edge-trim'||layer.rotation||layer.clip||layer.imageFit==='cover')return null;
+ if(!crop||asset.qualityRule!=='edge-trim'||layer.rotation||layer.imageFit==='cover')return null;
  const {width,height}=asset;
  const axis=(start,size,offset,pixels,full)=>{
   const origin=start-offset*size/pixels;
@@ -18,16 +61,15 @@ export function edgeImageStyle(layer,asset){
 
 // SVG foreignObject delegates text shaping, wrapping and image transforms to the browser.
 // Embedded source PNGs belong to the frozen snapshot, not the live canvas or comparison view.
-export async function pagePreviewSource(snapshot,{maxEdge,isolated=false}={}){
+export function pagePreviewSvg(snapshot,{maxEdge,isolated=false}={}){
  const {layout,assets}=snapshot;
  const scale=maxEdge?Math.min(1,maxEdge/Math.max(layout.width,layout.height)):1;
  const width=Math.max(1,Math.round(layout.width*scale)),height=Math.max(1,Math.round(layout.height*scale));
- await document.fonts?.ready;
  const layers=layout.layers.filter(l=>l.effectiveVisible).map(layer=>{
-  const clip=layer.clip?`clip-path:inset(${layer.clip.y}px ${layer.width-layer.clip.x-layer.clip.width}px ${layer.height-layer.clip.y-layer.clip.height}px ${layer.clip.x}px);`:'';
+  const shape=layerClip(layer),clip=shape?'clip-path:'+shape+';':'';
   const gray=layer.presentation?.grayscale;
   const effect=Number.isFinite(gray)&&gray>0&&gray<=1?`filter:grayscale(${gray});`:'';
-  const position=`position:absolute;left:${layer.x}px;top:${layer.y}px;width:${layer.width}px;height:${layer.height}px;transform:rotate(${layer.rotation}deg);transform-origin:center center;${clip}${effect}`;
+  const position=`position:absolute;left:${layer.x}px;top:${layer.y}px;width:${layer.width}px;height:${layer.height}px;transform:rotate(${layer.rotation??0}deg);transform-origin:center center;${clip}${effect}`;
   if(layer.type==='image'){
    const asset=assets.find(a=>a.versionId===layer.versionId);if(!asset)return '';
    const fit=layer.imageFit==='cover'?'object-fit:cover;object-position:center;':'';
@@ -38,6 +80,12 @@ export async function pagePreviewSource(snapshot,{maxEdge,isolated=false}={}){
   return `<div style="${position}">${renderTextMarkup(layer)}</div>`;
  }).join('');
  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${layout.width} ${layout.height}" preserveAspectRatio="none"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="position:relative;width:${layout.width}px;height:${layout.height}px;overflow:hidden;color-scheme:normal">${layers}</div></foreignObject></svg>`;
+ return {svg,width,height};
+}
+
+export async function pagePreviewSource(snapshot,options){
+ await document.fonts?.ready;
+ const {svg,width,height}=pagePreviewSvg(snapshot,options);
  return {src:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg),width,height};
 }
 
@@ -55,7 +103,7 @@ export async function renderPagePreview(snapshot,options){
 }
 
 export async function renderLayerPng(layer,assets){
- const angle=layer.rotation%360*Math.PI/180;
+ const angle=(layer.rotation??0)%360*Math.PI/180;
  const cos=Math.abs(Math.cos(angle)),sin=Math.abs(Math.sin(angle));
  const width=Math.max(1,Math.ceil(layer.width*cos+layer.height*sin-1e-7));
  const height=Math.max(1,Math.ceil(layer.width*sin+layer.height*cos-1e-7));
@@ -83,7 +131,7 @@ export async function downloadLayerPng(layer,assets,name=layer.name,mode='design
   blob=new Blob([Uint8Array.from(atob(source.png),ch=>ch.charCodeAt(0))],{type:'image/png'});
  }else{
   const design=layer.type==='image'&&mode==='design';
-  const target=design?{...layer,width:Math.max(1,Math.round(layer.width)),height:Math.max(1,Math.round(layer.height)),rotation:0,clip:undefined,presentation:undefined}:layer;
+  const target=design?{...layer,width:Math.max(1,Math.round(layer.width)),height:Math.max(1,Math.round(layer.height)),rotation:0,clip:undefined,progress:undefined,presentation:undefined}:layer;
   blob=await renderLayerPng(target,assets);
  }
  const url=URL.createObjectURL(blob);

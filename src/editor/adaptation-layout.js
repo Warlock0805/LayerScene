@@ -1,3 +1,4 @@
+import {anchorLayer} from './layer-frame.js';
 import {createHash} from 'node:crypto';
 
 export const adaptationRegions={background:'背景',body:'主体',modal:'弹窗',top:'顶部控件',bottom:'底部控件'};
@@ -110,8 +111,11 @@ export function adaptationBasis(record,entry,version){
  const {designSize}=version;
  const batchRules=Object.fromEntries(Object.entries(regionDefaults).map(([id,rule])=>[id,{...rule,...batch.rules?.[id]}]));
  const rules=Object.fromEntries(Object.entries(batchRules).map(([id,rule])=>[id,{...rule,...page.rules?.[id]}]));
- const assignments=assignLayers(version,batch,page);
+ const anchors={...version,layout:{...version.layout,layers:version.layout.layers.map(anchorLayer)}};
+ const assignments=assignLayers(anchors,batch,page);
  const viewports=viewportChoices(designSize,batch,page);
+ // 仅在默认固定区块放不下时补偿同锚点组，补偿量随适配依据一起冻结。
+ for(const viewport of viewports.slice(1))fitControlGroups(anchors,assignments,rules,batch,page,viewport);
  const reviewDigest=hash({schemaVersion:1,version:version.fingerprint,rules,assignments,viewports});
  return {batchRules,rules,assignments,viewports,reviewDigest};
 }
@@ -189,11 +193,12 @@ function place(layer,assignment,origin,rule,design,viewport,safeBounds){
  const frame=rule.safeArea?safeBounds:{x:0,y:0,width:viewport.width,height:viewport.height};
  const scales=[frame.width/design.width,frame.height/design.height];
  const scale=rule.scale==='fixed'?1:rule.scale==='cover'?Math.max(...scales):Math.min(...scales);
+ const offset=assignment.offsets?.[viewport.id];
  const fx=anchor(origin.anchorX??rule.anchorX,center(origin.layer.x,origin.layer.width),design.width);
  const fy=anchor(rule.anchorY,center(origin.layer.y,origin.layer.height),design.height);
  return {instanceId:layer.id,region,scale:round(scale),
-  x:round(frame.x+fx*frame.width+(layer.x-fx*design.width)*scale),
-  y:round(frame.y+fy*frame.height+(layer.y-fy*design.height)*scale),
+  x:round((offset?.x??0)+frame.x+fx*frame.width+(layer.x-fx*design.width)*scale),
+  y:round((offset?.y??0)+frame.y+fy*frame.height+(layer.y-fy*design.height)*scale),
   width:round(layer.width*scale),height:round(layer.height*scale)};
 }
 
@@ -218,6 +223,53 @@ function overlap(a,b){
 function outside(box,frame){
  return box.x<frame.x-.01||box.y<frame.y-.01||box.x+box.width>frame.x+frame.width+.01||
   box.y+box.height>frame.y+frame.height+.01;
+}
+
+function projectLayers(layout,assignments,rules,design,viewport,frame){
+ const origins=new Map(layout.layers.map((layer,i)=>[layer.id,{layer:anchorLayer(layer),anchorX:assignments[i].anchorX}]));
+ return layout.layers.map((layer,i)=>{
+  const item=assignments[i],origin=origins.get(item.anchorInstanceId??layer.id);
+  const placement=place(layer,item,origin,rules[item.region],design,viewport,frame);
+  return {...placement,bounds:bounds(layer,placement)};
+ });
+}
+
+function fitControlGroups({layout,designSize:design},assignments,rules,batch,page,viewport){
+ const frame=frameFor(viewport);
+ if(frame.width<=0||frame.height<=0||frame.width>=design.width&&frame.height>=design.height)return;
+ const groups=new Map(),projected=projectLayers(layout,assignments,rules,design,viewport,frame);
+ const stack=layout.layers.map((layer,i)=>{
+  const item=assignments[i],key=item.anchorInstanceId??layer.id;
+  const box=projected[i].bounds;
+  const part={layer,item,box,key,original:bounds(layer,{...layer,scale:1})};
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(part);
+  return part;
+ });
+ for(const [key,parts] of groups){
+  const region=parts[0].item.region;
+  if(!['top','bottom'].includes(region)||batch.rules?.[region]||page.rules?.[region]||
+   parts.some(({layer:l,item,original})=>item.region!==region||item.fitWidth||page.assignments?.[l.id]||
+    l.locked||l.effectiveLocked||l.manual||l.protected||outside(original,{x:0,y:0,...design})))continue;
+  const shown=parts.filter(p=>p.layer.effectiveVisible);
+  if(!shown.some(p=>outside(p.box,frame)))continue;
+  function offset(axis,size){
+   const low=frame[axis]-Math.min(...shown.map(p=>p.box[axis]));
+   const high=frame[axis]+frame[size]-Math.max(...shown.map(p=>p.box[axis]+p.box[size]));
+   return low>high?null:round(Math.max(low,Math.min(0,high)));
+  }
+  const x=offset('x','width'),y=offset('y','height');
+  if(x===null||y===null)continue;
+  const shift=b=>({...b,x:round(b.x+x),y:round(b.y+y)});
+  // 不把越界变成对其它控件的遮挡，也不拆开已编组的图层。
+  const conflicts=stack.filter(p=>p.key!==key&&p.layer.effectiveVisible&&p.item.region!=='background');
+  if(shown.some(p=>conflicts.some(c=>p.layer.groupId&&p.layer.groupId===c.layer.groupId||
+   overlap(shift(p.box),c.box)>overlap(p.box,c.box)+.01)))continue;
+  for(const part of parts){
+   (part.item.offsets??={})[viewport.id]={x,y};
+   part.box=shift(part.box);
+  }
+ }
 }
 
 function diagnose(stack,screen,safeBounds,rules){
@@ -252,17 +304,12 @@ function diagnose(stack,screen,safeBounds,rules){
 export function buildAdaptationReview(record,entry,version){
  const basis=adaptationBasis(record,entry,version),{designSize,layout,source,conversion}=version;
  const original=layout.layers.map(layer=>bounds(layer,{...layer,scale:1}));
- const origins=new Map(layout.layers.map((layer,i)=>[layer.id,{layer,anchorX:basis.assignments[i].anchorX}]));
  const hasVisibleLayers=layout.layers.some(layer=>layer.effectiveVisible);
  const viewports=basis.viewports.map(viewport=>{
   const safeBounds=frameFor(viewport);
   if(safeBounds.width<=0||safeBounds.height<=0)
    return {...viewport,safeBounds,layers:[],issues:[{kind:'safe-area-size',message:'安全区没有可用空间，请调整设备边距。'}]};
-  const layers=layout.layers.map((layer,index)=>{
-   const assignment=basis.assignments[index],origin=origins.get(assignment.anchorInstanceId??layer.id);
-   const placement=place(layer,assignment,origin,basis.rules[assignment.region],designSize,viewport,safeBounds);
-   return {...placement,bounds:bounds(layer,placement)};
-  });
+  const layers=projectLayers(layout,basis.assignments,basis.rules,designSize,viewport,safeBounds);
   const stack=layers.map(({region,bounds:box},index)=>({layer:layout.layers[index],region,box,original:original[index],
    fitWidth:basis.assignments[index].fitWidth}));
   const screen={x:0,y:0,width:viewport.width,height:viewport.height};

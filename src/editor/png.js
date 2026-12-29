@@ -2,7 +2,7 @@ import {imageDecodeIssue} from './page-state.js';
 import { createHash } from 'node:crypto';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { ProjectError } from './project-service.js';
-import { cropPngRows, pngAlphaBounds, visitPngRows } from './png-alpha-bounds.js';
+import { cropPngRows, pngAlphaBounds, visitPngRows, trimMode } from './png-alpha-bounds.js';
 import { composePngRows, rgbaReader } from './png-region-rows.js';
 import {resizePngRows} from './png-resize-rows.js';
 
@@ -92,14 +92,27 @@ export function trimLayerPng(bytes,cleanNoise){
  const [left,top]=alphaBounds;
  return {png,width,height,edgeCrop:{left,top,sourceWidth:bytes.readUInt32BE(16),sourceHeight:bytes.readUInt32BE(20),noise:!!noise}};
 }
-export function pngCoverage(bytes,row) { return inspectPng(bytes,'coverage',trimComponentNoise(row)); }
-export function componentPng(bytes,originalSha256,row,legacy=false) {
- const policy=legacy?row&&!/(光晕|发光|光效|放射光|烟雾|阴影|glow|shadow)/i.test(row.name+' '+row.englishName)&&'legacy':trimComponentNoise(row);
- const crop=trimLayerPng(bytes,policy);
+export function edgeDefinition(row,observation){
+ if(!observation?.includes)return row;
+ return {...row,includes:[observation.includes,row?.includes].filter(Boolean).join(' ')};
+}
+export function edgePolicy(row,mode=trimMode.connected){
+ if(mode===trimMode.initial)return row&&!/(光晕|发光|光效|放射光|烟雾|阴影|glow|shadow)/i.test(row.name+' '+row.englishName)&&'legacy';
+ if(mode===trimMode.projection)return trimComponentNoise(row);
+ const effects=[row?.includes,row?.description].map(text=>String(text??'').split(/不包含|不含|排除/)[0]);
+ if(effects.some(text=>/投影|阴影|拖尾|尾迹|星芒|粒子|光晕|光效|烟雾|glow|shadow/i.test(text)))return false;
+ if(trimComponentNoise(row))return 'refine';
+ // 材质描述中提到反光的底板仅检查成片量化噪声，独立特效保留所有非零像素。
+ return row&&trimComponentNoise({name:(row.name??'').replace(/^高亮(?=.{2,})/,''),englishName:row.englishName})?'soft':false;
+}
+export function pngCoverage(bytes,row) { return inspectPng(bytes,'coverage',edgePolicy(row)); }
+export function componentPng(bytes,originalSha256,row,mode=trimMode.connected) {
+ const initial=mode===trimMode.initial||mode===true;
+ const crop=trimLayerPng(bytes,edgePolicy(row,initial?trimMode.initial:mode));
  if(crop?.empty)throw new ProjectError('组件 PNG 完全透明，请核对原审核素材。');
  if(!crop)return {bytes,width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20),sha256:originalSha256||createHash('sha256').update(bytes).digest('hex')};
  const {png,...metrics}=crop;
- if(legacy)delete metrics.edgeCrop;
+ if(initial)delete metrics.edgeCrop;
  return {bytes:png,...metrics,sha256:createHash('sha256').update(png).digest('hex')};
 }
 function inspectPng(bytes,mode='size',trimNoise=false) {

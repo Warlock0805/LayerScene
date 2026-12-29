@@ -1,4 +1,5 @@
 import {componentAnalysisRules} from './component-analysis-rules.js';
+import {canvasProgressFormat} from './progress-fill.js';
 import {canvasAnalysisKind,prepareCanvasAnalysis,validateCanvasAnalysis} from './canvas-recognition.js';
 import {randomUUID} from 'node:crypto';
 import {lstatSync} from 'node:fs';
@@ -84,8 +85,10 @@ export function dialogueContext(service,project,pageId) {
  };
 }
 
+const frozenCanvasFormat=task=>task.canvasProgressFormat===undefined?'linear-v1':task.canvasProgressFormat;
+
 function validatedResult(kind,value,task,options) {
- if(kind===canvasAnalysisKind)return validateCanvasAnalysis(value,task.input.canvas,options?.report,task.canvasReferences);
+ if(kind===canvasAnalysisKind)return validateCanvasAnalysis(value,task.input.canvas,options?.report,task.canvasReferences,frozenCanvasFormat(task));
  if(kind===imageAnalysisKind)return validateImageComponentResult(value,task.imageSource,options);
  if(kind===layoutStyleKind)return validateLayoutStyleResult(value);
  const valid=list=>Array.isArray(list)&&list.length<=20&&list.every(item=>typeof item==='string'&&item.trim()&&item.length<=2000);
@@ -443,7 +446,7 @@ export function createProjectDialogue({service,planning,canvasComponents,subscri
      try{
       const project=service.current(id);
       originalTarget(project,task);
-      requestOptions=await prepareCanvasAnalysis(service,canvasComponents,project,task.context.pageId,task.input.canvas,true,task.workflow);
+      requestOptions=await prepareCanvasAnalysis(service,canvasComponents,project,task.context.pageId,task.input.canvas,true,task.workflow,frozenCanvasFormat(task));
      }catch(error){
       await replace(id,task.id,{status:'blocked',code:'analysis-image-stale',message:error.status?error.message:'无法核对图版或原清单，请刷新后重试。'});
       return false;
@@ -607,7 +610,7 @@ export function createProjectDialogue({service,planning,canvasComponents,subscri
    if(service.current(id)!==project||JSON.stringify(project)!==frozen)throw service.editError('工程在核对资料期间已更新，请重新核对分析目标及参考范围。',409);
    const previousList=imageSource?previousImageList(project,context,imageSource):null;
    const task={id:body.operationId,kind:body.kind??'text-analysis',input,context,references,...(workflow?{workflow}:{}),...(sourceRevision?{sourceRevision}:{}),
-    ...(canvasReferences?.length?{canvasReferences}:{}),
+    ...(input.canvas?{canvasProgressFormat}:{}),...(canvasReferences?.length?{canvasReferences}:{}),
     ...(imageSource?{imageSource,imageAnalysisBase:imageAnalysisBase(project,context)}:{}),...(previousList?{previousImageList:previousList}:{}),
     ...(planning?{planning:planning.details}:{}),...(suite?{suite}:{}),...(productionReview?{productionReview}:{}),
     accountId,status:'queued',usageStatus:'not-dispatched',response:{...notStartedResponse},validation:{status:'not-run'},saveStatus:'saved',createdAt:timestamp()};

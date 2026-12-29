@@ -1,3 +1,4 @@
+import {layerClip} from './export-panel.js';
 import {isVisible} from './layer-controls.js';
 import {renderTextContent} from './text-renderer.js';
 
@@ -111,10 +112,7 @@ export function createCanvasBatchLayoutView({api,root,items,feedback,element,but
    if(layer.presentation?.grayscale)frame.style.filter='grayscale('+layer.presentation.grayscale+')';
    Object.assign(frame.style,{left:`${layer.x}px`,top:`${layer.y}px`,width:`${layer.width}px`,height:`${layer.height}px`,
     transform:`rotate(${layer.rotation}deg)`});
-   if(layer.clip){
-    const {x,y,width,height}=layer.clip;
-    frame.style.clipPath=`inset(${y}px ${layer.width-x-width}px ${layer.height-y-height}px ${x}px)`;
-   }
+   frame.style.clipPath=layerClip(layer);
    if(layer.type==='text'){renderTextContent(element(frame,'span'),layer);continue;}
    const image=element(frame,'img');image.alt=layer.name;image.draggable=false;
    image.style.objectFit=layer.imageFit==='cover'?'cover':'fill';

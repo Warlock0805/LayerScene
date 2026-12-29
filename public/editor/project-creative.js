@@ -1102,7 +1102,7 @@ export function initProjectCreative({api,token,catalog,getProject,getPage,accept
   observe.title='核对本批次已采用整图，跳过已有清单、受保护或正在处理的页面。自动复制提示词，0 次生图。';
   batch('edit-corrections').hidden=!whole||!!task.cancelled||!Object.hasOwn(task,'roles');
   batch('reassess').hidden=layered?batch('central').hidden:batch('edit-corrections').hidden;
-  batch('reassess').textContent='自动检查并修正 · 0 次生图';
+  batch('reassess').textContent=layered?'按最新标准检查并修正 · 0 次生图':'自动检查并修正 · 0 次生图';
   const fixes=(task.assembly?candidates:task.items).filter(p=>pendingCorrections(p).length),outstanding=fixes.flatMap(pendingCorrections).length;
   const saved=task.reviewHistory?.length>0;
   const focus=batch('show-corrections'),guide=batch('review-next');

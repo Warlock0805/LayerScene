@@ -1,3 +1,4 @@
+import {trimMode} from './png-alpha-bounds.js';
 import {randomUUID} from 'node:crypto';
 import {isProgressFill} from './progress-fill.js';
 import {digest} from './reference-planning.js';
@@ -60,6 +61,40 @@ export function assemblyPreview(project,scope,source,bad){
  return {...plan,planHash:digest(plan),operationId:randomUUID()};
 }
 
+export const assemblyVersion='component-assembly-v5';
+const assemblyProfiles={
+ 'component-assembly-v2':{profile:'layer-quality-v1',trimming:trimMode.initial,trimEdges:false,trimClipped:false},
+ 'component-assembly-v3':{profile:'layer-quality-v2',trimming:trimMode.projection,trimEdges:true,trimClipped:false},
+ 'component-assembly-v4':{profile:'layer-quality-v3',trimming:trimMode.projection,trimEdges:true,trimClipped:true},
+ [assemblyVersion]:{profile:'layer-quality-v4',trimming:trimMode.connected,trimEdges:true,trimClipped:true}
+};
+export const assemblyProfile=version=>Object.hasOwn(assemblyProfiles,version)?assemblyProfiles[version]:undefined;
+
+// 一、二版使用初版裁边，三、四版使用当时的像素投影规则。未核实的正文无权选择算法。
+export function assemblyTrimMode(binding){
+ if(typeof binding?.text!=='string'||!binding.text||digest(binding.text)!==binding.sha256)return;
+ if(binding.version==='component-assembly-v1')return trimMode.initial;
+ return assemblyProfile(binding.version)?.trimming;
+}
+
+export function batchTrimMode(scope){
+ const binding=scope.workflows?.assembly;
+ if(binding)return assemblyTrimMode(binding);
+ if(!scope.assembly&&['restore','full'].includes(scope.stage))return trimMode.projection;
+}
+
+// 复审可显式选择新标准。冻结正文、原装配版本与复审版本分别留证。
+export function qualityRules(binding,inspection='frozen'){
+ if(!['frozen','latest'].includes(inspection))return;
+ if(binding&&assemblyTrimMode(binding)===undefined)return;
+ const productionVersion=binding?.version;
+ const inspectionVersion=inspection==='latest'||!binding?assemblyVersion:productionVersion;
+ if(inspectionVersion==='component-assembly-v1')return {productionVersion,inspectionVersion,profile:'manual',manual:true};
+ const rules=assemblyProfile(inspectionVersion);
+ if(rules)return {...rules,inspectionVersion,productionVersion,verifyPopup:inspectionVersion===assemblyVersion};
+}
+export const knownQualityProfile=profile=>Object.values(assemblyProfiles).some(r=>r.profile===profile);
+
 export function assemblyPrompt(scope,hash,cmd,execution,approval){
  const {name,projectId,batchId,budget,items,assembly}=scope;
  return [
@@ -69,8 +104,8 @@ export function assemblyPrompt(scope,hash,cmd,execution,approval){
   approval?.continuationOnly?'授权编号 '+assembly.id+'，仅接续零调用步骤，核对原回执、复用、还原与适配，禁止新增生图。':
   budget?'编辑器已确认组件生图和自动返修，授权编号 '+assembly.id+'，独立上限 '+budget+' 次。仅在 generationApproval.usable 且编号、页面、清单和剩余预算匹配时调用，无需逐页询问。':'全部复用，生图 0 次。',
   '按领取的 assemblySkill、componentSkill、componentPlan 和 corrections 逐页核对，图片级子代理隔离（fork_turns="none"）。执行 prepare 自动复用合格素材。仅对剩余组件使用冻结的内置组件任务包，独立 alpha、逐件视觉审核和限额内自动返修，按原请求同步。',
-  ...(scope.workflows.assembly?.version==='component-assembly-v3'?['由工具裁去透明外边并补偿位置。核对原件与裁后图层，保护光效、阴影和半透明尾迹，发现误裁保留原稿交复核。']:[]),
-  ...(['component-assembly-v2','component-assembly-v3'].includes(scope.workflows.assembly?.version)?['还原后由工具自动检查分层组合、零生图修正和三画幅适配。按 status.pages 的 layerQuality 对照采用整图复核身份、状态、满条、遮挡及重复元素。配置修正独立交接，禁止将机器结果当作人工通过。']:[]),
+  ...(assemblyProfile(scope.workflows.assembly?.version)?.trimEdges?['由工具裁去透明外边并补偿位置。核对原件与裁后图层，保护光效、阴影和半透明尾迹，发现误裁保留原稿交复核。']:[]),
+  ...(assemblyProfile(scope.workflows.assembly?.version)?['还原后由工具自动检查分层组合、零生图修正和三画幅适配。按 status.pages 的 layerQuality 对照采用整图复核身份、状态、满条、遮挡及重复元素。配置修正独立交接，禁止将机器结果当作人工通过。']:[]),
   '每页合格后继续 next，执行 restore 与 adapt 的 prepare，生成独立分层稿并检查三种画幅。保留整图、人工修改、替换、删除和布局，修正项留待核验。局部质量问题留待集中审核，继续其他页。暂停、授权冲突、未知回执或超限时停止派发。完成后汇总，保留人工采用权。'
  ].join('\n');
 }

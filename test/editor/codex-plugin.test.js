@@ -2058,6 +2058,12 @@ test('正式工程服务将两件已有 PNG 和三条文字经原主聊天职责
  const workflowPanel=resource.result.contents[0].text;
  assert.ok(workflowPanel.includes('const workflowMode=true;'));
  assert.ok(workflowPanel.includes('function renderPagePreview('),'当前编辑器的正式整屏渲染器应随插件面板加载');
+ const previewCode=workflowPanel.slice(workflowPanel.indexOf('function clipSector('),workflowPanel.indexOf('async function pagePreviewSource('));
+ const renderPanelSvg=vm.runInNewContext(previewCode+'\npagePreviewSvg');
+ const frame={x:0,y:0,width:64,height:64};
+ const {svg}=renderPanelSvg({layout:{...frame,layers:[{...frame,type:'image',versionId:'icon',effectiveVisible:true,
+  progress:{sector:true,fullFrame:frame,value:0.25}}]},assets:[{versionId:'icon',png:'AQ=='}]});
+ assert.match(svg,/clip-path:polygon\(/);
  assert.doesNotThrow(()=>new vm.Script(workflowPanel.match(/<script>([\s\S]*?)<\/script>/)[1]));
  const renderSources=new Map(await Promise.all(['text-renderer.js','export-panel.js'].map(async file=>[
   '/'+file,await readFile(new URL('../../public/editor/'+file,import.meta.url),'utf8'),

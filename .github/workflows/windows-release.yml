@@ -1,0 +1,100 @@
+name: 构建 Windows 发布附件
+run-name: Windows x64 · 草稿 ${{ inputs.draft_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft_id:
+        description: 正式版草稿的数字编号，草稿目标须为 main 历史中的完整提交号
+        required: true
+        type: string
+      zip_sha256:
+        description: 本机审核并签名的市场 ZIP 的 SHA-256
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ inputs.draft_id }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DRAFT_ID: ${{ inputs.draft_id }}
+      ZIP_SHA256: ${{ inputs.zip_sha256 }}
+    steps:
+      - name: 核对发布目标
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:DRAFT_ID -notmatch '^[1-9][0-9]{0,17}$' -or $env:ZIP_SHA256 -notmatch '^[a-f0-9]{64}$') { throw '请核对草稿编号和 ZIP 摘要' }
+          $repo = "repos/$env:GITHUB_REPOSITORY"
+          $r = gh api "$repo/releases/$env:DRAFT_ID" | ConvertFrom-Json
+          if (!$r.draft -or $r.prerelease -or $r.tag_name -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or $r.target_commitish -notmatch '^[0-9a-f]{40}$') { throw '请指定以完整提交号为目标的正式版草稿' }
+          $rev = $r.target_commitish
+          $status = gh api "$repo/compare/$rev...$env:GITHUB_SHA" --jq .status
+          if ($status -notin 'ahead','identical') { throw '目标提交不在当前 main 历史中' }
+          "REVISION=$rev" >> $env:GITHUB_ENV
+          "PRODUCT_VERSION=$($r.tag_name.Substring(1))" >> $env:GITHUB_ENV
+
+      - name: 签出原始文件并准备锁定的 Windows 依赖
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git init -q
+          git config core.autocrlf false
+          git config core.longpaths true
+          git fetch --quiet --depth=1 --no-tags "https://github.com/$env:GITHUB_REPOSITORY.git" $env:REVISION
+          git checkout --quiet --detach FETCH_HEAD
+          if ((git rev-parse HEAD) -ne $env:REVISION -or (git status --porcelain)) { throw '工作树与草稿不符' }
+          $version = (Get-Content plugins/layerscene/plugin.json -Raw | ConvertFrom-Json).version
+          if ($version -ne $env:PRODUCT_VERSION) { throw '插件版本与草稿标签不符' }
+          $inputs = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/inputs"
+          $urls = @(
+            'https://nodejs.org/dist/v24.22.2/node-v24.22.2-win-x64.zip'
+            'https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip'
+            'https://files.pythonhosted.org/packages/0a/16/c83877524c47976f16703d2e05c363244bc1e60ab439e078b3cd046d07db/pillow-10.3.0-cp311-cp311-win_amd64.whl'
+          )
+          foreach ($url in $urls) {
+            curl.exe --fail --silent --show-error --location --retry 3 --output (Join-Path $inputs ($url.Split('/')[-1])) $url
+          }
+
+      - name: 构建市场包和安装器
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = "$env:RUNNER_TEMP/release"
+          node scripts/build-plugin-market.mjs "$env:RUNNER_TEMP/inputs" $out
+          $zip = "$out/LayerScene-$env:PRODUCT_VERSION-win-x64.zip"
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $env:ZIP_SHA256) { throw '市场包与本机已签名原件不一致' }
+          node scripts/build-windows-installer.mjs $zip $out
+          if (git status --porcelain) { throw '构建期间源码变化' }
+
+      - name: 校验并补齐草稿附件
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; 'User-Agent' = 'LayerScene-Release' }
+          $url = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/$env:DRAFT_ID"
+          $r = Invoke-RestMethod -Uri $url -Headers $headers
+          if (!$r.draft -or $r.prerelease -or $r.target_commitish -ne $env:REVISION -or $r.tag_name -ne "v$env:PRODUCT_VERSION") { throw '草稿已改变' }
+          $assets = Invoke-RestMethod -Uri "$url/assets" -Headers $headers
+          foreach ($suffix in @('win-x64.zip','Setup-x64.exe')) {
+            $name = "LayerScene-$env:PRODUCT_VERSION-$suffix"
+            $file = Get-Item -LiteralPath "$env:RUNNER_TEMP/release/$name"
+            $hash = (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()
+            $asset = $assets | Where-Object name -eq $name
+            if (!$asset) {
+              $target = "https://uploads.github.com/repos/$env:GITHUB_REPOSITORY/releases/$env:DRAFT_ID/assets?name=$name"
+              $asset = Invoke-RestMethod -Uri $target -Headers $headers -Method Post -ContentType 'application/octet-stream' -InFile $file.FullName -TimeoutSec 360
+            }
+            if ($asset.state -ne 'uploaded' -or $asset.size -ne $file.Length -or $asset.digest -ne "sha256:$hash") { throw "核对失败，请检查草稿中的 $name" }
+            "$name  $hash" >> $env:GITHUB_STEP_SUMMARY
+          }

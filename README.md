@@ -4,13 +4,20 @@
 
 ## 使用入口
 
-- **Windows x64 插件用户**　先安装 Codex 桌面版，从 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases/latest) 下载以 `-Setup-x64.exe` 结尾的安装器。核对摘要后双击。首次使用请选择「安装到 Codex」。从 0.1.35 安装器起，可核实的旧正式版可直接点「立即升级」，同版本可修复安装。编辑器随当前 Windows 用户登录启动。也可在「更多 → 关于叠境」检查更新。详见[安装与恢复说明](docs/plugin-install-windows.md)。
+- **Windows x64 插件用户**　先安装 Codex 桌面版，从 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases/latest) 下载以 `-Setup-x64.exe` 结尾的安装器。核对摘要后，用平时运行 Codex 的 Windows 账号双击安装器。首次安装请选择「安装到 Codex」，已有正式版请选择「立即升级」，同版本可选择「修复安装」。编辑器随当前 Windows 用户登录启动。详见[安装与恢复说明](docs/plugin-install-windows.md)。
+- **离线查看工程**　下载[叠境查看器（HTML）](https://github.com/Warlock0805/LayerScene/releases/latest/download/LayerScene-Viewer.html)，用浏览器打开，再拖入 `.layerscene` 工程文件，即可查看整图、分层和图层参数。查看器可以重复使用，无需安装 Codex 或叠境。
 - **源码开发者**　按[启动编辑器](#启动编辑器)运行本地服务。插件开发安装见[仓库来源注册](plugins/layerscene/README.md#首次安装)，制作发行附件见[构建与签名](docs/plugin-market-build.md)。
 - **问题反馈**　在「更多 → 问题反馈」或错误详情中填写复现步骤，预览诊断信息，按需添加截图。点「导出到本机」或「浏览器下载 ZIP」，检查内容后自行发送。
 
-### 从工程列表提示 503 的旧版升级
+### 升级到 0.1.36
 
-请保存工作，确认没有正在制作或待核对的任务。用原 Windows 账号下载[更新后的 0.1.35 安装器](https://github.com/Warlock0805/LayerScene/releases/tag/v0.1.35)，核对新摘要后点击「立即升级」。如果已下载早期同名文件，请重新下载。
+如果 Codex 已显示「叠境」和 Open Canvas 技能，聊天却提示找不到 `layerscene_open_canvas`，请升级到 0.1.36。新版修复了 Windows 正式版的 MCP 启动路径，无需手动添加服务器。
+
+1. 从 0.1.29、0.1.31 或 0.1.35 升级时，直接下载 [0.1.36 安装器](https://github.com/Warlock0805/LayerScene/releases/download/v0.1.36/LayerScene-0.1.36-Setup-x64.exe)。旧版内置更新器可能提示「MCP 入口不符」。
+2. 保存工程，确认没有正在制作或待核对的任务，点击「立即升级」。若提示重启叠境服务，请先关闭已保存的画布，再确认继续。
+3. 在 Codex 新建聊天，通过 `@` 选择「叠境」，发送「打开画布」。若仍找不到工具，请保存工作并重启 Codex。
+
+### 旧版工程列表提示 503
 
 - 0.1.29 或 0.1.31 启动时无法打开工程，但当前账号已能访问原目录时，安装器会检查服务归属、未保存内容、任务和备份。通过后会自动继续升级。
 - 若提示「升级已暂停，原工程已保留」，可点「下次登录继续升级」。确认已安排后自行重启 Windows，用同一账号登录，等升级完成再打开 Codex。也可关闭窗口，重启后先手动运行安装器。

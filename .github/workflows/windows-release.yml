@@ -93,8 +93,11 @@ jobs:
           $env:LAYERSCENE_TEST_MARKET = $zip
           node --test test/editor/windows-upgrade.test.js test/editor/windows-session.test.js test/editor/windows-recovery.test.js
           node --test --test-name-pattern='同版重打' test/editor/plugin-updates.test.js
+          node --test test/editor/project-viewer.test.js
+          node scripts/viewer/build.mjs
+          Copy-Item -LiteralPath 'dist/viewer/叠境查看器.html' -Destination "$out/LayerScene-Viewer.html"
           $files = Get-ChildItem -LiteralPath $out -File | Sort-Object Name
-          if ($files.Count -ne 3) { throw '发布文件数量不符' }
+          if ($files.Count -ne 4) { throw '发布文件数量不符' }
           $sums = foreach ($file in $files) { (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant() + '  ' + $file.Name }
           $sums | Set-Content -LiteralPath "$out/SHA256SUMS.txt" -Encoding ascii
           if (git status --porcelain) { throw '构建期间源码变化' }
@@ -144,16 +147,23 @@ jobs:
           $r = Invoke-RestMethod -Uri $url -Headers $headers
           if (!$r.draft -or $r.prerelease -or $r.target_commitish -ne $env:REVISION -or $r.tag_name -ne "v$env:PRODUCT_VERSION") { throw '草稿已改变' }
           $assets = Invoke-RestMethod -Uri "$url/assets" -Headers $headers
-          foreach ($suffix in @('win-x64.zip','Setup-x64.exe','LayerScene-release.json','SHA256SUMS.txt')) {
-            $name = if ($suffix -in "LayerScene-release.json","SHA256SUMS.txt") { $suffix } else { "LayerScene-$env:PRODUCT_VERSION-$suffix" }
+          $viewer = 'LayerScene-Viewer.html'
+          $viewerLabel = '叠境查看器 · 离线查看工程（HTML）'
+          foreach ($name in @("LayerScene-$env:PRODUCT_VERSION-win-x64.zip","LayerScene-$env:PRODUCT_VERSION-Setup-x64.exe",'LayerScene-release.json',$viewer,'SHA256SUMS.txt')) {
             $file = Get-Item -LiteralPath "$env:RUNNER_TEMP/release/$name"
             $hash = (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()
             $asset = $assets | Where-Object name -eq $name
             if (!$asset -and $name -eq 'LayerScene-release.json') { throw '已签名的草稿附件发生变化' }
             if (!$asset) {
               $target = "https://uploads.github.com/repos/$env:GITHUB_REPOSITORY/releases/$env:DRAFT_ID/assets?name=$name"
-              $asset = Invoke-RestMethod -Uri $target -Headers $headers -Method Post -ContentType 'application/octet-stream' -InFile $file.FullName -TimeoutSec 360
+              $contentType = 'application/octet-stream'
+              if ($name -eq $viewer) {
+                $target += '&label=' + [Uri]::EscapeDataString($viewerLabel)
+                $contentType = 'text/html'
+              }
+              $asset = Invoke-RestMethod -Uri $target -Headers $headers -Method Post -ContentType $contentType -InFile $file.FullName -TimeoutSec 360
             }
+            if ($name -eq $viewer -and ($asset.label -cne $viewerLabel -or $asset.content_type -ne 'text/html')) { throw '查看器显示名称或文件类型不符' }
             if ($asset.state -ne 'uploaded' -or $asset.size -ne $file.Length -or $asset.digest -ne "sha256:$hash") { throw "核对失败，请检查草稿中的 $name" }
             $download = Join-Path $env:RUNNER_TEMP "verify-$name"
             Invoke-WebRequest -Uri $asset.url -Headers ($headers + @{Accept='application/octet-stream'}) -OutFile $download

@@ -49,7 +49,7 @@ if ($LASTEXITCODE -ne 0) { throw '签名未完成，请核对密钥、附件和�
 
 ## 手动构建 GitHub 草稿附件
 
-在本机完成 ZIP 签名后，核对固定公钥指纹，将 LayerScene-release.json 上传到指向同一完整提交的正式版草稿。只上传公开签名清单。选择 main 上的「构建 Windows 发布附件」，填写草稿编号和已签名 ZIP 的 SHA-256。工作流按草稿提交重新构建 ZIP，验证附件摘要和签名，嵌入清单及运行环境，再生成包含三个文件摘要的 SHA256SUMS.txt。上传后回读四个附件逐一比对。摘要不符时停止，核对源码提交、换行和输入依赖。保留草稿，下载 EXE 在隔离环境完成安装、升级和恢复验收，另行取得发布授权。
+在本机完成 ZIP 签名后，核对固定公钥指纹，将 LayerScene-release.json 上传到指向同一完整提交的正式版草稿。只上传公开签名清单。选择 main 上的「构建 Windows 发布附件」，填写草稿编号和已签名 ZIP 的 SHA-256。工作流按草稿提交重新构建 ZIP，验证附件摘要和签名，嵌入清单及运行环境，再从同一提交构建离线查看器，生成包含四个文件摘要的 SHA256SUMS.txt。上传后回读五个附件逐一比对。摘要不符时停止，核对源码提交、换行和输入依赖。保留草稿，下载 EXE 在隔离环境完成安装、升级和恢复验收，另行取得发布授权。
 
 ## 制作单文件安装器
 
@@ -81,10 +81,16 @@ if ($LASTEXITCODE -ne 0) { throw '安装与更新测试失败' }
 
 ## 核对正式发布附件
 
-正式发布需另行授权。测试草稿和预发布使用独立测试密钥。正式版从同一输出目录取四个原名附件，先为安装器、市场包和签名清单生成校验文件。
+正式发布需另行授权。测试草稿和预发布使用独立测试密钥。每个正式版均附带离线查看器。GitHub 工作流会构建、上传并回读查看器。手动发布时，按下方命令在签名包对应的干净提交中生成查看器并核对四个文件的摘要。
 
 ```powershell
-$files = @($env:LAYERSCENE_TEST_SETUP, $env:LAYERSCENE_TEST_ZIP, (Join-Path $output 'LayerScene-release.json'))
+node --test test/editor/project-viewer.test.js
+if ($LASTEXITCODE -ne 0) { throw '查看器测试失败' }
+node scripts/viewer/build.mjs
+if ($LASTEXITCODE -ne 0) { throw '查看器构建失败' }
+$viewer = Join-Path $output 'LayerScene-Viewer.html'
+[IO.File]::Copy((Resolve-Path 'dist/viewer/叠境查看器.html').Path, $viewer, $false)
+$files = @($env:LAYERSCENE_TEST_SETUP, $env:LAYERSCENE_TEST_ZIP, (Join-Path $output 'LayerScene-release.json'), $viewer)
 $sums = foreach ($file in $files) {
     $digest = Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop
     '{0}  {1}' -f $digest.Hash.ToLowerInvariant(), (Split-Path -Leaf $file)
@@ -92,7 +98,7 @@ $sums = foreach ($file in $files) {
 $sums | Out-File -LiteralPath (Join-Path $output 'SHA256SUMS.txt') -Encoding ascii -NoClobber
 ```
 
-在 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases) 核对正式标签 `v主.次.补丁`、提交与签名清单一致。上传以上三个文件和 `SHA256SUMS.txt`，从公开链接下载并逐一比对大小和 SHA-256。通过独立可信渠道提供版本、EXE 和 ZIP 摘要及公钥指纹。
+在 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases) 核对正式标签 `v主.次.补丁`、提交与签名清单一致。上传以上四个文件和 `SHA256SUMS.txt`。查看器的附件名固定为 `LayerScene-Viewer.html`，显示名称为「叠境查看器 · 离线查看工程（HTML）」，类型为 `text/html`。在版本说明中附上本版查看器下载链接。从公开链接下载全部附件，逐一比对大小和 SHA-256，并检查仓库首页的[最新查看器](https://github.com/Warlock0805/LayerScene/releases/latest/download/LayerScene-Viewer.html)指向本版。通过独立可信渠道提供版本、EXE 和 ZIP 摘要及公钥指纹。
 
 2026-12-25 重发的 [v0.1.28](https://github.com/Warlock0805/LayerScene/releases/tag/v0.1.28) 对应提交 `2a86f672`。本机构建目录为 `dist/0.1.28-setup/`，安装器为 53,969,920 字节。`dist/0.1.28/` 保留旧版同名附件供恢复。内置更新只接受更高版本。
 

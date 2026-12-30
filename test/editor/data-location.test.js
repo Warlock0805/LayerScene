@@ -38,6 +38,53 @@ async function setup(t){
  }};
 }
 
+async function existingDirectory(t){
+ const f=await setup(t),target=join(f.temporary,'已存在的 工程');
+ await mkdir(target);
+ await writeFile(join(target,'.layerscene-data.json'),'{"schemaVersion":1}');
+ return {f,target};
+}
+
+test('Windows 首次选择已有目录时可替换默认配置，重启后仍能正常接入',async t=>{
+ const {f,target}=await existingDirectory(t);
+ // 模拟 Windows 上由硬链接发布的文件随后无法被 MoveFileExW 替换。
+ const linked=new Set(),fs={...filesystem,
+  async link(from,to){await filesystem.copyFile(from,to,filesystem.constants.COPYFILE_EXCL);linked.add(to);},
+  async rename(from,to){
+   if(linked.has(to))throw Object.assign(new Error('access denied'),{syscall:'rename',code:'EPERM'});
+   return filesystem.rename(from,to);
+  },
+ };
+ const location=await openDataLocation({...f.options,fs});
+ assert.equal(location.state().status,'ready');
+ await location.selectExisting({directory:target});
+ assert.equal(JSON.parse(await readFile(location.configFile)).pendingDirectory,target);
+ const reopened=await openDataLocation({...f.options,fs});
+ assert.equal(reopened.state().status,'ready');
+ assert.equal(reopened.root,target);
+ assert.deepEqual(JSON.parse(await readFile(location.configFile)),{schemaVersion:1,directory:target});
+});
+
+test('首次发布配置遇到其他进程先保存选择时保留该选择',async t=>{
+ const {f,target}=await existingDirectory(t);
+ const original=JSON.stringify({schemaVersion:1,directory:target});
+ const configFile=join(f.options.env.LOCALAPPDATA,'LayerScene','data-location.json');
+ let raced=false;
+ const publish=async (method,from,to,...args)=>{
+  if(to===configFile&&!raced){
+   await writeFile(configFile,original,{flag:'wx'});
+   raced=true;
+  }
+  return filesystem[method](from,to,...args);
+ };
+ const fs={...filesystem,link:publish.bind(null,'link'),copyFile:publish.bind(null,'copyFile')};
+ const location=await openDataLocation({...f.options,fs});
+ assert.equal(raced,true);
+ assert.equal(location.state().status,'unavailable');
+ assert.equal(await readFile(configFile,'utf8'),original);
+ assert.equal((await openDataLocation(f.options)).root,target);
+});
+
 test('并发首次启动复用同一默认工程目录，两个服务均可读取列表',async t=>{
  const f=await setup(t);
  const [a,b]=await Promise.all([f.start(),f.start()]);

@@ -68,14 +68,18 @@ try{
  $before=if($Live){Get-TreeDigest $projectPath}
  $old=Join-Path $cache $OldVersion
  $entry=if($Unavailable){'"'+(Join-Path $old 'app\src\editor\start.js')+'"'}else{'app/src/editor/start.js'}
- $service=Start-Process -FilePath (Join-Path $old 'runtime\node\node.exe') -ArgumentList $entry -WorkingDirectory $old -PassThru -WindowStyle Hidden
- $ready=$false
- for($i=0;$i -lt 40 -and !$service.HasExited;$i++){
-  Start-Sleep -Milliseconds 500
-  try{$ready=(Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 2).Headers['X-LayerScene-Version'] -eq $OldVersion}catch{}
-  if($ready){break}
+ function Start-TestLegacyEditor {
+  $service=Start-Process -FilePath (Join-Path $old 'runtime\node\node.exe') -ArgumentList $entry -WorkingDirectory $old -PassThru -WindowStyle Hidden
+  $ready=$false
+  for($i=0;$i -lt 40 -and !$service.HasExited;$i++){
+   Start-Sleep -Milliseconds 500
+   try{$ready=(Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 2).Headers['X-LayerScene-Version'] -eq $OldVersion}catch{}
+   if($ready){break}
+  }
+  if(!$ready){throw 'Old service failed'}
+  return $service
  }
- if(!$ready){throw 'Old service failed'}
+ $service=Start-TestLegacyEditor
  if(!$Live){
   $page=Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 5
   if($page.Content -notmatch 'name="editor-token" content="([^"]+)"'){throw 'Missing service token'}
@@ -132,6 +136,33 @@ try{
    Stop-Process -InputObject $service -ErrorAction Stop
    if(!$service.WaitForExit(10000)){throw 'Test editor did not stop'}
    Write-Host "PASS $OldVersion unavailable 503: protected unverified process, original project and backups"
+   if($OldVersion -eq '0.1.31'){
+    # 旧画布重启后无法接续上次的拷贝。安装器必须保留检查点和备份直到旧服务退出。
+    $market=@(Get-ChildItem -LiteralPath "$base\markets" -Directory -Filter "$version-*")
+    if($market.Count -ne 1){throw 'Expected one extracted target market'}
+    node "$PSScriptRoot\windows-before-handoff.mjs" $Root $projectPath $market[0].FullName $old
+    if($LASTEXITCODE -ne 0){throw 'Could not prepare the isolated handoff fixture'}
+    $backup=Join-Path $base 'updates\switch-abc123'
+    $markers=@(Get-ChildItem -LiteralPath "$base\updates" -File -Filter 'legacy-*.json')
+    if($markers.Count -ne 1){throw 'Expected one original backup checkpoint'}
+    $checkpoint=(Get-FileHash -LiteralPath $markers[0].FullName).Hash
+    $service=Start-TestLegacyEditor
+    $livePage=Invoke-WebRequest -UseBasicParsing -Uri $url
+    if($livePage.Content -notmatch 'name="editor-token" content="([^"]+)"'){throw 'Expected a live editor token'}
+    $health=Invoke-RestMethod -Uri ($url+'api/data-location') -Headers @{'X-LayerScene-Token'=$Matches[1]}
+    if($health.status -ne 'ready'){throw 'Expected the old editor to reopen normally'}
+    if($setup.Detect() -ne $OldVersion){throw 'Wrong version after backup'}
+    try{[void]$setup.Install();throw 'Started a duplicate operation'}catch{
+     if($_.Exception.Message -notmatch '上次升级的备份'){throw}
+    }
+    if($service.HasExited -or $service.MainModule.FileName -ne (Join-Path $old 'runtime\node\node.exe') -or
+       (Get-FileHash -LiteralPath $markers[0].FullName).Hash -ne $checkpoint -or
+       (Get-TreeDigest "$backup\projects") -ne $before -or
+       @(Get-ChildItem -LiteralPath "$base\updates" -Directory -Filter 'switch-*').Count -ne 1){throw 'Changed prior checkpoint, service or backup'}
+    Stop-Process -InputObject $service -ErrorAction Stop
+    if(!$service.WaitForExit(10000)){throw 'Test editor did not stop after checkpoint test'}
+    Write-Host 'PASS 0.1.31 restarted old editor kept the pending backup and original checkpoint'
+   }
   }
  }
  if($setup.Detect() -ne $OldVersion){throw 'Wrong installed version'}
@@ -160,6 +191,8 @@ try{
   return
  }
  $folder=$backups[0].FullName
+ if($backup -and $folder -ne $backup){throw 'Original backup was not reused'}
+ if($backup){Write-Host 'PASS 0.1.31 rechecked and reused the same backup after exit'}
  $finished=Join-Path $folder 'finished.json'
  $active=Join-Path $base 'updates\active.json'
  function Resume-TestUpgrade {

@@ -275,12 +275,17 @@ public sealed partial class Installer {
             throw new Exception("安装文件路径异常。请重新获取安装包。");
         return result;
     }
-    static void Verify(ZipArchive archive,string dir,string prefix) {
+    static void Verify(ZipArchive archive,string dir,string prefix,bool initial=false) {
         var files = archive.Entries.Where(e=>e.FullName.StartsWith(prefix,StringComparison.Ordinal)).ToArray();
         if (CountFiles(dir)!=files.Length) throw new Exception("目录中的文件数量与安装包不同，已保留现场。\n"+dir);
         foreach (var file in files) {
             string path = Destination(dir,file.FullName.Substring(prefix.Length));
             CheckFolder(path);
+            if(initial && file.FullName=="layerscene/"+WindowsSession.LocationFile) {
+                if(WindowsSession.Snapshot(path)!=WindowsSession.InitialLocationHash)
+                    throw new Exception("已安装的目录设置文件与原发布清单不符，请保留现场并核对。");
+                continue;
+            }
             using (var disk=File.OpenRead(path))
             using (var expected=file.Open())
                 if (disk.Length!=file.Length || Hash(disk)!=Hash(expected))
@@ -373,6 +378,8 @@ public sealed partial class Installer {
                             }else if(registered&&Current==null&&originalMarket==null&&
                                      System.Text.RegularExpressions.Regex.IsMatch(line,"^"+gate+":source-[0-9a-f]{8}$")){
                                 originalMarket=Path.Combine(userDir,"markets",Build.Version+"-"+line.Substring(line.Length-8));
+                            }else if(line==gate+":resume-backup"&&registered&&editor==null&&RecoverableVersion){
+                                throw PauseUpgrade("发现上次升级的备份，正在运行的旧版编辑器无法接续。原备份和服务已保留。");
                             }else if(line==gate+":inspect"&&registered&&editor==null){
                                 editor=InspectEditor();
                             }else if(line==gate+":stop"&&editor!=null&&!stopped){
@@ -415,7 +422,7 @@ public sealed partial class Installer {
             try {
                 if (!mutex.WaitOne(0)) throw new Exception("另一个叠境安装程序正在运行，请等待它完成。");
             } catch (AbandonedMutexException) {}
-            registration=null;installationVerified=false;CanContinueAtLogin=false;
+            registration=null;installationVerified=false;PauseReason=null;
             try { return InstallCore(); }
             catch {
                 if(registration!=null&&!installationVerified&&!Pending())registration.CancelIfNotInstalled(cache);
@@ -512,7 +519,7 @@ public sealed partial class Installer {
                 }
                 Status("正在核对安装版本、启用状态和插件文件…");
                 if (!Registered() || !Installed()) throw new Exception("Codex 尚未确认安装成功，请检查插件管理页后重试。");
-                Verify(archive,current,"layerscene/");
+                Verify(archive,current,"layerscene/",WindowsSession.IsInitialMarket(userDir,market));
             }
         }
         installationVerified=true;
@@ -730,7 +737,7 @@ sealed class Setup : Form {
         } catch(Exception ex) {
             if(installer.CanContinueAtLogin){
                 headline.Text="升级已暂停，原工程已保留";
-                details.Text="旧版编辑器无法访问工程，当前用户不能安全关闭它。可安排下次登录时由安装器重新核对并继续升级。";
+                details.Text=installer.PauseReason+"可安排下次登录时由安装器重新核对并继续升级。";
                 note.Text="仅登记本账号一次，电脑不会自动重启。也可关闭窗口，重启后手动运行本安装器。";
                 prepared=installer;
                 operation=SetupAction.Defer;

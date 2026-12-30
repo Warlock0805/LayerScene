@@ -11,9 +11,10 @@ using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32;
 
-// 只有启动时就无法打开工程的两个旧正式版会进入这里。正常画布使用原有窗口交接。
+// 仅允许停止经核实且启动时就无法打开工程的旧版服务。旧画布不能复用原备份时保留进程。
 public sealed partial class Installer {
-    public bool CanContinueAtLogin { get; private set; }
+    public string PauseReason { get; private set; }
+    public bool CanContinueAtLogin { get { return !String.IsNullOrEmpty(PauseReason); } }
     string pausedProof,loginProof;
     bool RecoverableVersion { get { return Current=="0.1.29"||Current=="0.1.31"; } }
 
@@ -48,9 +49,12 @@ public sealed partial class Installer {
             throw new Exception("无法确认原编辑器进程，原服务已保留。请核对端口后重试。");
         return pid;
     }
+    Exception PauseUpgrade(string reason) {
+        if(EnableLogin){pausedProof=ExpectedProof();PauseReason=reason;}
+        return new Exception(reason);
+    }
     Exception ProtectedService() {
-        if(EnableLogin){pausedProof=ExpectedProof();CanContinueAtLogin=true;}
-        return new Exception("旧版编辑器无法打开工程，当前用户不能安全关闭这个进程。工程和原服务已保留。");
+        return PauseUpgrade("旧版编辑器无法访问工程，当前用户不能安全关闭它。");
     }
     void VerifyProcess(Process process) {
         if(process.HasExited||process.Id!=Listener())throw new Exception("旧编辑器已经变化，请保留现场并重新检查。");

@@ -160,7 +160,9 @@ export async function verifyOrigin({market,version,root,releaseSha,archiveSha,zi
  check(!names.size,'原来源包含未核验的额外文件。');
  if(archiveSha){
   archive.push(['release.json',source]);
-  check(hash(zipFiles(archive))===archiveSha,'本机来源与签名发布包不符。');
+  const packed=zipFiles(archive);
+  check(hash(packed)===archiveSha,'本机来源与签名发布包不符。');
+  return packed;
  }
 }
 
@@ -253,7 +255,9 @@ export function partialExecution(plan,raw,phase){
  return true;
 }
 
-// 同一版只重打安装器时，已签名市场的运行内容仍须逐字节相同。保留已登记的原证明和中断回执。
+// 正式发布的 0.1.35 首版 ZIP 与包内 release.json 摘要。原始签名仍须由同一可信指纹验证。
+const firstArchive='ff766ac18359390178be12ee762caa59059bc4abc23e860c92dbbe35db8381ef';
+const firstRelease='9423ab879d1c594e02196440d8e03b26ab24d6cedbb39b5c487aee68d08fdf1f';
 const proofPath=(directory,version,suffix='')=>join(directory,'verified-'+version+suffix+'.json');
 export async function versionProof(directory,version,releaseSha){
  const prior=await readJson(proofPath(directory,version));
@@ -280,35 +284,69 @@ export async function retainedPackage({directory,market,verified,bytes,envelope,
  const version=metadata.productVersion;
  const raw=await optional(proofPath(directory,version));
  const result={asset,files,bytes,envelope,market,priorSeal:raw&&hash(raw)};
- function restore(manifest){
+ function restore(manifest,id){
   const proof=verifyManifest(manifest,pin);
-  if(proof.asset.sha256===asset.sha256)return result;
+  if(proof.asset.sha256===asset.sha256)return {digest:hash(files.get('release.json')),open:()=>result};
   check(sameReleasePayload(proof.metadata,metadata),'同版本发布内容不同，原安装已保留，请核对原签名清单。');
-  const original={...release,commit:proof.metadata.commit};
+  const root=dirname(directory),source=join(root,'markets',version+'-'+proof.metadata.commit.slice(0,8));
+  function verifiedOriginal(packed){
+   const original=verifyMarket({name:proof.asset.name,bytes:packed},proof);
+   return {...result,asset:proof.asset,files:original.files,bytes:packed,envelope:manifest,market:source};
+  }
+  // 首版 0.1.35 的目录初始化文件与重发版不同。只按独立签名和已发布的精确摘要复用原件。
+  if(version==='0.1.35'&&proof.asset.sha256===firstArchive){
+   return {digest:firstRelease,async open(staged){
+    const candidate=id&&await optional(join(directory,id,proof.asset.name));
+    if(candidate)return verifiedOriginal(candidate);
+    const original=staged??(same(previous,join(directory,'markets',version))?previous:source);
+    const packed=await verifyOrigin({market:original,version,root,releaseSha:firstRelease,archiveSha:firstArchive,zipFiles});
+    return verifiedOriginal(packed);
+   }};
+  }
   const archive=new Map(files);
-  archive.set('release.json',Buffer.from(JSON.stringify(original,null,2)+'\n'));
-  const packed=zipFiles(archive);
-  verifyMarket({name:proof.asset.name,bytes:packed},proof);
-  const source=join(dirname(directory),'markets',version+'-'+proof.metadata.commit.slice(0,8));
-  return {...result,asset:proof.asset,files:archive,bytes:packed,envelope:manifest,market:source};
+  archive.set('release.json',Buffer.from(JSON.stringify({...release,commit:proof.metadata.commit},null,2)+'\n'));
+  const original=verifiedOriginal(zipFiles(archive));
+  return {digest:hash(original.files.get('release.json')),open:()=>original};
  }
  const prior=raw&&JSON.parse(raw);
  const first=prior&&restore(prior.manifest);
- if(raw)check(first&&prior.releaseSha===hash(first.files.get('release.json')),'同版本原始清单记录不符，请核对安装。');
- // 活动计划有自己的候选。若只写出了交接锁，用该计划而非上一次的全局回执。
+ if(raw)check(first&&prior.releaseSha===first.digest,'同版本原始清单记录不符，请核对安装。');
+ // 旧版的预检可能只留下签名记录。新发起的升级使用本次市场，已受理的操作继续使用原候选。
  const active=await readActive?.(directory);
- if(!active&&!current&&!previous)return result;
+ if(!active&&(readActive||current&&current!==version)){
+  // 市场先于备份和交接锁落盘。锁尚未发布或写入中断时，用目标清单区分两份同版签名。
+  const staged=join(directory,'markets',version);
+  const present=await optional(join(staged,'release.json'));
+  if(present){
+   const digest=hash(present);
+   if(digest===hash(files.get('release.json')))return result;
+   if(digest===first?.digest)return first.open(staged);
+   // 从画布发起的更新可能只有本机候选，没有 EXE 预检证明。
+   if(version==='0.1.35'&&digest===firstRelease){
+    for(const entry of await readdir(directory,{withFileTypes:true})){
+     if(!entry.isDirectory()||!/^candidate-[a-z0-9]{6}$/i.test(entry.name))continue;
+     const manifest=await readJson(join(directory,entry.name,'LayerScene-release.json')).catch(()=>null);
+     if(!manifest)continue;
+     let proof;
+     try{proof=verifyManifest(manifest,pin);}catch{continue;}
+     if(proof.asset.sha256===firstArchive)return restore(manifest,entry.name).open(staged);
+    }
+   }
+   throw Error('同版本市场来源冲突，已保留原目录和备份，请核对签名记录。');
+  }
+ }
+ if(!readActive&&(!previous||current&&current!==version))return result;
  if(!active&&previous&&(!current||current===version)){
   const digest=hash(await readFile(join(previous,'release.json')));
   if(digest===hash(files.get('release.json')))return result;
-  if(digest===prior?.releaseSha)return first;
+  if(digest===prior?.releaseSha)return first.open();
  }
  const receipt=active?.active?{target:active.targetVersion,id:active.candidateId}:await readJson(join(directory,'switch.json'));
  if(receipt?.target===version&&/^candidate-[a-z0-9]{6}$/i.test(receipt.id)){
   const manifest=await readJson(join(directory,receipt.id,'LayerScene-release.json'));
-  if(manifest)return restore(manifest);
+  if(manifest)return restore(manifest,receipt.id).open();
  }
- return first??result;
+ return first?first.open():result;
 }
 
 // 画布发起的交接只有候选和切换目标，可能没有 EXE 的原登记目录。
@@ -621,6 +659,11 @@ async function run(){
   check(!pending,'原更新中断，编辑器端口仍在使用，请先核对原服务。');
   check(launch,'现有画布缺少正式版启动记录，请保存并核对正在运行的服务。');
   const api=await inspectRunning(current,location.root);
+  // 旧画布重新打开后不能接续备份。保留原检查点，等服务退出后由本安装器核验并补齐。
+  if(await interruptedBackup()){
+   if(['0.1.29','0.1.31'].includes(current))await confirm('resume-backup');
+   throw Error('发现上次升级的备份。请保存工作，关闭旧编辑器后再运行安装器。');
+  }
   progress('正在核对编辑窗口、历史任务并备份工程…');
   if(legacyWindows(current)){await snapshotLegacySettings();await legacySwitch(api,id);}
   else{

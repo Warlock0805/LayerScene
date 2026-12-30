@@ -626,3 +626,100 @@ test('同版重打保留首次登记来源，也能从画布候选独立重验�
  await writeFile(proof,json({...evidence,releaseSha:'0'.repeat(64)}));
  await assert.rejects(retainedPackage(settings),/原始清单/);
 });
+
+test('同版重打在旧版重新发起时使用当前包，修复与接续时只接受原包',async t=>{
+ const {retainedPackage}=await import('../../scripts/windows-upgrade.mjs');
+ const {verifyManifest,verifyMarket}=await import('../../src/editor/plugin-release.js');
+ const {mkdir}=await import('node:fs/promises');
+ const directory=await scratch(t),marketRoot=join(directory,'current'),original=market();
+ const {files,release}=verifyMarket(original,verifyManifest(original.envelope,fingerprint));
+ const nextRelease={...release,commit:'f'.repeat(40)};
+ files.set('release.json',Buffer.from(JSON.stringify(nextRelease,null,2)+'\n'));
+ const {files:_,...metadata}=nextRelease;
+ const next=signed(zipFiles(files),metadata);
+ const settings={directory,market:marketRoot,verified:verifyManifest(next.envelope,fingerprint),
+  bytes:next.bytes,envelope:next.envelope,pin:fingerprint,verifyManifest,verifyMarket,zipFiles};
+ const priorBytes=Buffer.from(JSON.stringify(release,null,2)+'\n');
+ files.set('release.json',priorBytes);
+ const prior=signed(zipFiles(files),JSON.parse(original.envelope.payload).metadata);
+ const proof=join(directory,'verified-'+version+'.json');
+ await writeFile(proof,json({manifest:prior.envelope,releaseSha:sha(priorBytes)}));
+ const previous=join(directory,'previous');
+ await mkdir(previous);
+ await writeFile(join(previous,'release.json'),priorBytes);
+ const fresh=await retainedPackage({...settings,current:'0.1.31',previous});
+ assert.equal(fresh.asset.sha256,sha(next.bytes));
+ const staged=join(directory,'markets',version);
+ await mkdir(staged,{recursive:true});
+ const stagedFile=join(staged,'release.json');
+ await writeFile(stagedFile,priorBytes);
+ const retry=()=>retainedPackage({...settings,current:'0.1.31',previous});
+ assert.equal((await retry()).asset.sha256,sha(prior.bytes));
+ // 交接锁尚未写完时以已经落盘的签名市场为准，不能误用首次预检留下的旧证明。
+ await writeFile(stagedFile,Buffer.from(JSON.stringify(nextRelease,null,2)+'\n'));
+ const torn=await retainedPackage({...settings,current:'待恢复',readActive:async()=>null});
+ assert.equal(torn.asset.sha256,sha(next.bytes));
+ await writeFile(stagedFile,json({...nextRelease,commit:'c'.repeat(40)}));
+ await assert.rejects(retry(),/来源|冲突/);
+ await rm(stagedFile);
+ const repair=await retainedPackage({...settings,current:version,previous});
+ assert.equal(repair.asset.sha256,sha(prior.bytes));
+ const pending=await retainedPackage({...settings,readActive:async()=>null,current:'待恢复'});
+ assert.equal(pending.asset.sha256,sha(prior.bytes));
+ const path='layerscene/canvas.json',data=Buffer.from('{"changed":true}');
+ const changedBytes=Buffer.from(JSON.stringify({...release,files:release.files.map(file=>
+  file.path===path?{path,size:data.length,sha256:sha(data)}:file)},null,2)+'\n');
+ files.set(path,data);files.set('release.json',changedBytes);
+ const changed=signed(zipFiles(files),JSON.parse(original.envelope.payload).metadata);
+ verifyMarket(changed,verifyManifest(changed.envelope,fingerprint));
+ await writeFile(proof,json({manifest:changed.envelope,releaseSha:sha(changedBytes)}));
+ await assert.rejects(retainedPackage({...settings,current:version,previous}),/长度|摘要/);
+});
+
+// 仅在本机正式重发验收时同时提供首版归档目录和本次已签市场包。
+const originalFolder=process.env.LAYERSCENE_TEST_FIRST_035;
+test('0.1.35 首版正式签名可接续落盘和画布候选，混入另一版文件时保护原件',{skip:!zip||!originalFolder},async t=>{
+ const {retainedPackage}=await import('../../scripts/windows-upgrade.mjs');
+ const {verifyManifest,verifyMarket}=await import('../../src/editor/plugin-release.js');
+ const {mkdir,realpath,copyFile}=await import('node:fs/promises');
+ const {dirname}=await import('node:path');
+ const pin='fe22b635774f39387e2034092067e46ef555cac7fab6ab31e3f737c217b1f909';
+ const readSignature=async folder=>JSON.parse(await readFile(join(folder,'LayerScene-release.json')));
+ const folder=await realpath(await scratch(t)),directory=join(folder,'updates'),target='0.1.35';
+ const envelope=await readSignature(dirname(zip)),verified=verifyManifest(envelope,pin);
+ assert.equal(verified.metadata.productVersion,target);
+ const manifest=await readSignature(originalFolder),proof=verifyManifest(manifest,pin);
+ assert.equal(proof.asset.sha256,'ff766ac18359390178be12ee762caa59059bc4abc23e860c92dbbe35db8381ef');
+ assert.notEqual(verified.asset.sha256,proof.asset.sha256);
+ const source=join(originalFolder,proof.asset.name);
+ const prior=verifyMarket({name:proof.asset.name,bytes:await readFile(source)},proof);
+ const release=prior.files.get('release.json');
+ const previous=join(folder,'markets','0.1.31-aaaaaaaa'),market=join(folder,'markets',target+'-'+verified.metadata.commit.slice(0,8));
+ const setup={directory,market,verified,bytes:await readFile(zip),envelope,pin,verifyManifest,verifyMarket,zipFiles,current:'0.1.31',previous};
+ const staged=join(directory,'markets',target),record=join(directory,'verified-'+target+'.json');
+ await mkdir(directory);
+ await writeFile(record,json({manifest,releaseSha:sha(release)}));
+ assert.equal((await retainedPackage(setup)).asset.sha256,verified.asset.sha256);
+ for(const [name,bytes] of prior.files){
+  const file=join(staged,name);
+  await mkdir(dirname(file),{recursive:true});
+  await writeFile(file,bytes,{flag:'wx'});
+ }
+ assert.equal((await retainedPackage(setup)).asset.sha256,proof.asset.sha256);
+ const config='layerscene/app/src/editor/data-location.js';
+ await writeFile(join(staged,config),'changed');
+ await assert.rejects(retainedPackage(setup),/原市场文件校验/);
+ assert.equal(await readFile(join(staged,config),'utf8'),'changed');
+ await writeFile(join(staged,config),prior.files.get(config));
+ await rm(record);
+ const id='candidate-abc123',candidate=join(directory,id);
+ await mkdir(candidate);
+ await writeFile(join(candidate,'LayerScene-release.json'),json(manifest));
+ const archived=join(candidate,proof.asset.name);
+ await copyFile(source,archived);
+ assert.equal((await retainedPackage(setup)).asset.sha256,proof.asset.sha256);
+ const pending={...setup,current:'待恢复',readActive:async()=>({active:true,targetVersion:target,candidateId:id})};
+ assert.equal((await retainedPackage(pending)).asset.sha256,proof.asset.sha256);
+ await writeFile(archived,'invalid');
+ await assert.rejects(retainedPackage(pending),/长度|摘要/);
+});

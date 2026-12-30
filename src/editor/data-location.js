@@ -291,6 +291,8 @@ export async function openDataLocation({forUpdate=false,identity,inspectProjectO
   const temporary=join(privateDirectory,'.data-location-'+randomUUID()+'.tmp');
   try{
    await fs.writeFile(temporary,JSON.stringify(value),{flag:'wx',mode:0o600});
+   // Windows 上先建硬链接再移除临时名，可能导致下次替换配置时被拒绝。
+   if(platform==='win32')return await fs.copyFile(temporary,file,filesystem.constants.COPYFILE_EXCL);
    try{await fs.link(temporary,file);}
    catch(error){
     if(['ENOSYS','ENOTSUP','EPERM'].includes(error.code))await fs.copyFile(temporary,file,filesystem.constants.COPYFILE_EXCL);

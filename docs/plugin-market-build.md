@@ -57,7 +57,9 @@ if ($LASTEXITCODE -ne 0) { throw '签名未完成，请核对密钥、附件和�
 
 旧版启动时即返回 503 的验收应覆盖 0.1.29 和 0.1.31。分别核对磁盘缺失保护、同账号重新预检与备份、异账号原进程保留、用户点选后的 `HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce` 记录。复验登录前修改工程目录会暂停续办，原凭证不可重复使用。模拟执行登录命令和真实登录分别记录。
 
-若经授权同版本重打安装器，先归档初版的四个附件及发布记录。新旧市场包的运行文件和兼容性必须一致。用原签名清单重新验证初版 ZIP，检查已登记但未完成安装、同版修复和画布更新中断时的恢复。向已下载初版的用户提供新 EXE 摘要。
+若经授权同版本重打安装器，先归档初版的四个附件及发布记录。仅重打安装器时，新旧市场包的运行文件和兼容性必须一致。用原签名清单重新验证初版 ZIP，检查已登记但未完成安装、同版修复和画布更新中断时的恢复。向已下载初版的用户提供新 EXE 摘要。
+
+0.1.35 的修复版同时调整了 Windows 首次初始化时发布配置和工程标记的方式。与首版 `d3db3a9d` 逐项对照，除 `release.json` 和 `layerscene/app/src/editor/data-location.js` 外所有文件必须逐字节相同，兼容性保持一致。此例外只适用于已验签的首版 ZIP `ff766ac18359390178be12ee762caa59059bc4abc23e860c92dbbe35db8381ef`。首次安装和仅留下预检证明的升级使用修复版。已登记的首版、已落盘的切换目标和正在交接的首版按原清单继续，保留原配置和签名证明。分别核验两版的登录入口、备份及中断接续，拒绝混用文件。
 
 安装器嵌入[许可声明](../scripts/codex-cli-notices.txt)。只有本机命令不可用且用户同意时，才下载 [Codex CLI 0.180.0 Windows x64 原始归档](https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-win32-x64.tgz)。升级依赖时更新 `scripts/windows-installer.cs` 中的版本、归档大小、SHA-512 和程序 SHA-256，核对 [OpenAI Codex](https://github.com/openai/codex/tree/rust-v0.180.0) 的许可、NOTICE、Windows 文件签名和提示中的下载大小。
 

@@ -325,6 +325,25 @@ internal static class WindowsSession {
         if(String.IsNullOrEmpty(item)||item.Contains("\""))throw new Exception("安装位置无效。");
         return "\""+item.TrimEnd('\\')+"\"";
     }
+    // 原 0.1.35 已经登记的市场和启动中的升级使用各自的完整清单，修复安装保留已验签的原来源。
+    internal const string InitialRelease="9423ab879d1c594e02196440d8e03b26ab24d6cedbb39b5c487aee68d08fdf1f";
+    internal const string InitialLocationHash="9ca62e85bfab20ae74829c631ddc14223b62d02344390da0d74430ec77e9badb";
+    internal const string LocationFile="app/src/editor/data-location.js";
+    static readonly string[] InitialMarkets={@"markets\0.1.35-d3db3a9d",@"updates\markets\0.1.35"};
+    internal static bool IsInitialMarket(string root,string market) {
+        return Build.Version=="0.1.35" && InitialMarkets.Any(path=>Same(market,Path.Combine(root,path))) &&
+            Snapshot(Path.Combine(market,"release.json"))==InitialRelease;
+    }
+    internal static string InstalledMarket(string root,string home,string current) {
+        if(Build.Version=="0.1.35" &&
+            Snapshot(Path.Combine(home,@"plugins\cache\layerscene-local\layerscene\0.1.35",LocationFile))==InitialLocationHash){
+            foreach(var path in InitialMarkets){
+                string previous=Path.Combine(root,path);
+                if(IsInitialMarket(root,previous))return previous;
+            }
+        }
+        return current;
+    }
     static string launchStage="核对登录用户";
     static int Launch() {
         string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LayerScene");
@@ -348,7 +367,9 @@ internal static class WindowsSession {
         }
         launchStage="核对启动环境";
         string plugin=Path.Combine(market,"layerscene");
-        var args=new[]{Path.Combine(plugin,@"app\src\editor\windows-session.js"),root,home,market,Build.Version,Build.ReleaseDigest,Build.Pin,record==null?"feedback":"editor"};
+        string installed=InstalledMarket(root,home,market);
+        string digest=Same(installed,market)?Build.ReleaseDigest:InitialRelease;
+        var args=new[]{Path.Combine(plugin,@"app\src\editor\windows-session.js"),root,home,installed,Build.Version,digest,Build.Pin,record==null?"feedback":"editor"};
         var info=new ProcessStartInfo(Path.Combine(plugin,@"runtime\node\node.exe"),String.Join(" ",args.Select(Quote))) {
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=plugin,RedirectStandardError=true,StandardErrorEncoding=Encoding.UTF8
         };

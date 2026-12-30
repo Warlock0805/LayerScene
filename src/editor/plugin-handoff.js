@@ -1,7 +1,8 @@
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {join,relative,dirname,resolve} from 'node:path';
-import {readFile,writeFile,rename} from 'node:fs/promises';
+import {createUpdateFile} from './plugin-updates.js';
+import {readFile,rename} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {homedir} from 'node:os';
 import {releaseVersion,pluginRoot,launchModule} from './installation.js';
@@ -98,7 +99,7 @@ export async function prepareHandoff(server,location,candidate,{operationId,pref
  const lock=join(plan.privateDirectory,'updates','active.json');
  let acquired=false;
  try{
-  await writeFile(lock,JSON.stringify({folder:plan.folder,worker:worker.pid,owner:process.pid,operationId,planHash:planHash(plan)}),{flag:'wx'});
+  await createUpdateFile(lock,JSON.stringify({folder:plan.folder,worker:worker.pid,owner:process.pid,operationId,planHash:planHash(plan)}));
   acquired=true;
   await saveProgress(plan,{phase:'已受理',installed:plan.current,editor:plan.current});
  }catch(error){

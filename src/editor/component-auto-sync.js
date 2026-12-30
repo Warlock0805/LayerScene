@@ -101,7 +101,7 @@ export function installComponentAutoSync({server,service,canvasComponentProducti
   }
  }
  async function tick(){
-  try{await scan();}catch{ /* 数据目录暂不可用，稍后重试。 */ }
+  try{if(!server.sameRegistration||await server.sameRegistration())await scan();}catch{ /* 数据目录暂不可用，稍后重试。 */ }
   if(active())timer=setTimeout(tick,interval).unref();
  }
  server.once('listening',()=>{timer=setTimeout(tick,interval).unref();});

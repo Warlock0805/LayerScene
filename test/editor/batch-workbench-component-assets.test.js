@@ -892,6 +892,9 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
   const {mode,planDigest,selected}=preparedDelivery.scope;
   const scope=await f.ok(delivery+'/scope',{mode,planDigest,selected});
   assert.deepEqual(scope,preparedDelivery.scope);
+  const plain=await chatDelivery('prepare',{mode:'all',includeProject:false});
+  assert.equal(plain.scope.includeProject,false);
+  assert.notEqual(plain.scope.deliveryId,scope.deliveryId);
  });
  const liveReceiptPage=await openEditorPage({origin:address.href,projectId});
  t.after(()=>liveReceiptPage.dispose());
@@ -985,7 +988,7 @@ test('工程画布成组冻结原审核 PNG，原生确认后按原字节完成�
  assert.match(originalPage.$('#project-delivery-result').querySelector('h3').textContent,new RegExp(shipment.deliveryId));
  const actions=originalPage.$('#project-delivery-result').querySelector('.delivery-package-actions').children;
  for(const action of actions)await action.onclick();
- assert.deepEqual(f.openedDirectories,[shipment.art.directory,shipment.program.directory,shipment.directory]);
+ assert.deepEqual(f.openedDirectories,[shipment.art.directory,shipment.program.directory,shipment.shared.directory,shipment.directory]);
  await originalPage.click('#project-delivery-close');
  assert.equal(originalPage.document.activeElement,originalPage.$('#canvas-version-more'));
  await originalPage.click('#canvas-version-more');
@@ -1086,20 +1089,21 @@ async function checkRestoredButton(root,asset,bytes){
  const original=join(archive,'settings-confirm切图','settings-save-button.png');
  assert.equal(sha(await readFile(original)),'8d31e0081af3883f8041a29cf1a30c8258f8febb2cdd3dc70a05701d419bcb77');
  assert.equal(sha(bytes),asset.sha256);
- assert.deepEqual([asset.width,asset.height],[2108,556]);
+ assert.deepEqual([asset.width,asset.height],[2102,562]);
  const restored=join(root,'restored-button.png');
  await writeFile(restored,bytes);
- // 独立解码并核对上下两段噪点，逐像素比对主体和半透明边缘。
+ // 独立解码，核对连通边缘与透明度 1 的散点，逐像素比对保留区域。
  await exec(process.env.LAYERSCENE_PYTHON??'python',['-B','-c',`
 import sys
 from PIL import Image
 original, restored = (Image.open(path).convert('RGBA') for path in sys.argv[1:])
 alpha = original.getchannel('A')
 assert alpha.getbbox() == (34, 2, 2142, 708)
-assert alpha.crop((34, 2, 2142, 86)).getextrema()[1] == 1
-assert alpha.crop((34, 642, 2142, 708)).getextrema()[1] == 1
-assert restored.size == (2108, 556)
-assert restored.tobytes() == original.crop((34, 86, 2142, 642)).tobytes()
+assert alpha.point([0, 0] + [255] * 254).getbbox() == (39, 87, 2127, 639)
+for band in ((0, 0, 2164, 83), (0, 645, 2164, 726), (2136, 83, 2164, 645)):
+    assert alpha.crop(band).getextrema()[1] == 1
+assert restored.size == (2102, 562)
+assert restored.tobytes() == original.crop((34, 83, 2136, 645)).tobytes()
 `,original,restored]);
 }
 test('美术交付从真实批次导出确认页和待补稿，独立打开后可以保存图层与文字', {

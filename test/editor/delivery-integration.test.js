@@ -518,11 +518,22 @@ test('交付计划核对原保存版及所有审核入口，保留另存后的�
  const plan=await readPlan(),entry=plan.pages[0];
  assert.equal(entry.visualReview.decision,'repair');
  assert.equal(entry.status,'preview');
+ // 有适配确认的返修稿和暂缓稿都要保留正式交付检查，不能作为缺清单的联调包接续。
+ for(const decision of ['repair','hold']){
+  if(decision==='hold'){reviews.push({versionId,at:'2026-12-02T18:00:00Z',decision});await save();}
+  const current=await readPlan();
+  assert.equal(current.pages[0].visualReview.decision,decision);
+  const input={mode:'partial',planDigest:current.planDigest,selected:[{itemId:pageId,versionId,confirmationId:'ok'}]};
+  const selected=await delivery.scope(id,input);
+  assert.equal(selected.deliveryId,(await delivery.scope(id,{...input,includeProject:true})).deliveryId);
+  assert.notEqual(selected.deliveryId,(await delivery.scope(id,{...input,includeProject:false})).deliveryId);
+ }
  assert.equal(entry.priorLayer.versionId,ref.versionId);
  const before=()=>readLayeredComparison(service,{...ref,...entry.priorLayer});
  assert.equal((await before()).path,'before.svg');
+ const beforeResize=(await readPlan()).planDigest;
  await put(3);
- assert.notEqual((await readPlan()).planDigest,plan.planDigest);
+ assert.notEqual((await readPlan()).planDigest,beforeResize);
  await assert.rejects(before,/摘要|变化/);
  reviews.push({versionId,at:'2026-12-03',decision:'pass'});await save();
  const putPreview=v=>writeFile(join(folder,'preview.png'),encodeRgbaPng(2,2,Buffer.alloc(16,v)));

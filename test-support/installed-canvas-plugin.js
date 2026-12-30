@@ -9,7 +9,7 @@ export async function installPlugin(f){
  const directory=join(f.root,'plugins','cache','layerscene-local','layerscene',version);
  const include=['plugin.json','mcp.json','.codex-plugin/plugin.json','.mcp.json','skills/open-canvas/SKILL.md',
   'entry.html','confirm-continue.html','batch-workbench-panel.html','server.mjs','canvas-open.mjs',
-  'editor-launch.mjs','canvas-screen-review.mjs','canvas-sources.mjs','canvas-skill-results.mjs',
+  'editor-launch.mjs','windows-session.mjs','desktop-session.mjs','canvas-screen-review.mjs','canvas-sources.mjs','canvas-skill-results.mjs',
   'canvas-batch-images.mjs','canvas-restyle.mjs','canvas-batch-restyle.mjs','canvas-component-batches.mjs',
   'component-observation.mjs','component-production.mjs','component-production-summary.mjs',
   'batch-workbench.mjs','batch-workbench-panel.mjs','batch-workbench-component-assets.mjs',

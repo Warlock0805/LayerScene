@@ -46,6 +46,8 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  }
  function update(){
   const pages=selected(),unready=pages.filter(page=>!formal(page)).length,preview=mode.value==='preview';
+  field('share-option').hidden=preview;
+  field('share').disabled=busy||preview;
   summary.textContent=plan?('本次纳入 '+pages.length+' 页 · 未纳入 '+(plan.pages.length-pages.length)+' 页'+
    (unready?' · '+unready+' 页待齐备':'')):'';
   submit.textContent=preview?'生成美术稿和程序联调包':'生成美术包和程序包';
@@ -83,7 +85,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
  }
  function drawReceipt(shipped,url){
   const article=element('article');
-  const label=shipped.formal?'正式双包':'美术稿和程序联调包';
+  const label=shipped.shared?'正式双包及叠境工程':shipped.formal?'正式双包':'美术稿和程序联调包';
   article.append(element('h3',label+' · '+shipped.deliveryId));
   if(shipped.issue)article.append(element('p',shipped.issue));
   if(shipped.sourceProjectId)article.append(element('p','原工程 '+shipped.sourceProjectId));
@@ -102,7 +104,10 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   article.append(element('p',shipped.directory));
   if(shipped.deliveryProfile>=2)article.append(element('p','打开程序包中的「交付核验.html」查看三画幅、贴图复用和接入清单。'));
   const actions=element('div');actions.className='delivery-package-actions';
-  for(const [key,name] of [['art','打开美术包'],['program','打开程序包'],['directory','打开交付目录']]){
+  const packages=[['art','美术包'],['program','程序包']];
+  if(shipped.shared)packages.push(['shared','叠境工程']);
+  for(const [key,label] of [...packages,['directory','交付目录']]){
+   const name='打开'+label+(key==='shared'?'文件夹':'');
    const button=element('button',name);button.type='button';button.disabled=shipped.availability!=='available';
    button.onclick=async()=>{
     try{await request(url+'/open',{deliveryId:shipped.deliveryId,package:key});}
@@ -111,16 +116,16 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
    actions.append(button);
   }
   article.append(actions);
-  for(const [key,name] of [['art','美术包'],['program','程序包']])
+  for(const [key,name] of packages)
    article.append(element('p',name+'清单 '+shipped[key].path+' · SHA-256 '+shipped[key].sha256));
   const inventory=element('details'),files=element('div');
-  inventory.append(element('summary','核对两个包的文件清单'),files);
+  inventory.append(element('summary','核对交付文件清单'),files);
   inventory.ontoggle=async()=>{
    if(!inventory.open||files.children.length)return;
    try{
     const detail=await request(url+'/receipts/'+shipped.deliveryId);
     if(detail.availability!=='available')throw new Error(detail.issue);
-    for(const [key,name] of [['art','美术包'],['program','程序包']]){
+    for(const [key,name] of packages){
      const list=element('ul');
      for(const file of detail[key].files)list.append(element('li',file.path+' · SHA-256 '+file.sha256));
      files.append(element('h4',name+' · '+detail[key].files.length+' 个文件'),list);
@@ -162,7 +167,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   title.textContent=receipt?'当前界面交付回执':'工程交付';
   close.title=receipt?'关闭交付回执':'关闭工程交付';
   close.setAttribute('aria-label',close.title);
-  mode.value='all';
+  mode.value='all';field('share').checked=true;
   dialog.showModal();
   close.focus();
   await load();
@@ -210,6 +215,7 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
   if(page&&selectable(page))selection.add(page.itemId);
   result.replaceChildren();draw();
  };
+ field('share').onchange=()=>result.replaceChildren();
  directory.oninput=()=>{result.replaceChildren();update();};
  close.onclick=()=>dialog.close();
  dialog.onclose=()=>{
@@ -230,11 +236,12 @@ export function initProjectDelivery({dialog,trigger,request,token,getProject,get
     proofs.push(await pageProof(page,base));
     if(turn!==run)return;
    }
-   report('正在写入美术交付与程序还原包…');
-   const shipped=await request(url,{mode:deliveryMode,formalOnly,planDigest,directory:output,selected:proofs,includeOriginals});
+   const includeProject=formalOnly&&field('share').checked;
+   report(includeProject?'正在写入美术包、程序包和叠境工程…':'正在写入美术交付与程序还原包…');
+   const shipped=await request(url,{mode:deliveryMode,formalOnly,planDigest,directory:output,selected:proofs,includeOriginals,includeProject});
    onDelivered?.();
    if(turn!==run)return;
-   report((shipped.formal?'正式双包已生成':'美术稿和程序联调包已生成')+' · '+shipped.pages.length+' 页。');
+   report((shipped.shared?'正式双包已生成，已包含叠境工程':shipped.formal?'正式双包已生成':'美术稿和程序联调包已生成')+' · '+shipped.pages.length+' 页。');
    drawReceipt(shipped,url);
   }catch(error){if(turn===run)report(error.message,true);}
   finally{if(turn===run){busy=false;draw();}}

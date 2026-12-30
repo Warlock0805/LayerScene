@@ -185,7 +185,13 @@ export function createProjectComponentRestoration(service,observations,reuse,com
      }
     }
    }
-   return {id:row.id,name:row.name,status,reason,adopted,history,origin};
+   const imported=list.importedAssets?.find(a=>a.rowId===row.id);
+   if(imported&&!adopted&&!origin.length){
+    status='saved';
+    reason='已导入分层稿的组件，可继续还原。';
+   }
+   return {id:row.id,name:row.name,status,reason,adopted,history,origin,
+    ...(imported?{imported:{...imported,imageUrl:'/api/projects/'+target.projectId+'/assets/'+imported.versionId}}:{})};
   }));
   return {target,trimming,prepared:{...prepared,list:expanded},originals,members};
  }
@@ -261,7 +267,8 @@ export function createProjectComponentRestoration(service,observations,reuse,com
     .flatMap(value=>value.artifacts.filter(asset=>asset.kind==='qualified').map(asset=>({...asset,requestId:run.requestId})))).at(-1);
    const inherited=list.inheritance?.items.find(item=>item.key===row.englishName);
    const shared=list.sharedAssets?.findLast(a=>a.componentId===row.id&&a.targetRevision===list.id&&a.observationVersion===(list.observationVersion??0));
-   const carried=local||direct?null:(['reuse','layout'].includes(inherited?.action)?inherited.asset:null)??shared??retained.get(row.englishName);
+   const imported=list.importedAssets?.find(a=>a.rowId===row.id);
+   const carried=local||direct?null:(['reuse','layout'].includes(inherited?.action)?inherited.asset:null)??shared??retained.get(row.englishName)??imported;
    if(inherited?.action==='review'){
     missing.push({componentId:row.id,name:row.name,reason:'继承差异待确认。'});continue;
    }
@@ -922,11 +929,35 @@ export function createProjectComponentRestoration(service,observations,reuse,com
   }
   return links;
  }
+ // 整图和分层稿可以分别采用。按整图自己的清单读取当前可用素材，不生成图版或任务。
+ async function sharedSelection(target){
+  const inspected=await inspect(target,{history:true});
+  const {project,list,source,selected}=await proposal(inspected);
+  const digest=sha(JSON.stringify([source.sha256,list.id,list.listSha256,list.observationVersion,
+   selected.map(item=>[item.row.id,item.artifactId,item.sha256,item.binding?.source.assetSha256])]));
+  async function* assets(){
+   const checked=new Map();
+   for(const item of selected){
+    const {bytes,sha256}=await material(target,project,item,checked);
+    yield {rowId:item.row.id,bytes,sha256};
+   }
+  }
+  // 同一份清单也可单独采用新 PNG。原审核文件和已裁边的画布素材分别按自身摘要核对。
+  function changedSince(version){
+   return selected.some(({row,sha256,binding})=>{
+    const frozen=version.generated?.assets?.find(item=>item.componentId===row.id);
+    if(frozen)return binding?binding.source.assetSha256!==frozen.source?.assetSha256:sha256!==frozen.sha256;
+    const stored=version.assets.find(asset=>asset.englishName===row.englishName);
+    return stored?.sha256!==(binding?.source.assetSha256??sha256);
+   });
+  }
+  return {digest,list,assets,changedSince,listBytes:async()=>(await observations.download(target)).bytes};
+ }
  async function inventory(target){
   const inspected=await inspect(target,{history:true});
   const {selected,restoration}=await proposal(inspected);
   const {listFileStatus,listStatus}=inspected.prepared;
   return {available:selected.map(member=>member.row.id),issues:restoration.issues,listFileStatus,listStatus};
  }
- return {reconnect,image,state,preview,exportSelection,generate,generateNode,select,inspect,inventory,share};
+ return {reconnect,image,state,preview,exportSelection,generate,generateNode,select,inspect,inventory,share,sharedSelection};
 }

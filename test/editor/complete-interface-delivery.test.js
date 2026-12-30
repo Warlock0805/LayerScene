@@ -58,8 +58,10 @@ test('完整奖励弹窗由正式制作入口持续装配两件和三条文字�
  await callback(analysis,{projectId:id,pageId,inputDigest:analysis.context.inputDigest,rows:[{id:'C01',name:'弹窗底板',description:'完整弹窗底板和边框，排除领取奖励、金币 +100、确认、按钮、蒙层与外围',outputType:'透明PNG',englishName:'reward-panel'},{id:'C02',name:'确认按钮底板',description:'独立确认按钮美术底板，排除领取奖励、金币 +100、确认、蒙层与外围',outputType:'透明PNG',englishName:'confirm-button'}],ordinaryTexts:texts.map((content,i)=>({content,classification:i===1?'variable':'fixed',owner:'独立文字层'})),artworkTexts:[],completions:[],ambiguities:[],observations:['C01','C02'].map((componentId,i)=>({componentId,sourceReferenceId:ref.id,sourceSha256:ref.sha256,referenceBBox:referenceBoxes[i],includes:i?'确认按钮底板':'完整弹窗底板',excludes:'领取奖励、金币 +100、确认、外围背景及独立压暗蒙层',evidence:'受控结构观察；本测试不评价模型观察能力',observationMethod:'actual-image-review',status:'observed'}))});
  await b.evaluate(`localStorage.setItem('layerscene-last-project',${JSON.stringify(id)});location.reload()`);await b.wait(`document.querySelector('#generation-button')?.disabled===false`);
  await b.wait(`document.querySelector('#project-onboarding').hidden`);
- const exportPixels=async()=>{
-  await b.evaluate(`document.querySelector('#export-button').click()`);await b.wait(`document.querySelector('#export-generate')?.disabled===false`);await b.evaluate(`document.querySelector('#export-generate').click()`);await b.wait(`/导出已完成/.test(document.querySelector('#export-status').textContent)`);
+ const exportPixels=async({backup=false}={})=>{
+  await b.evaluate(`document.querySelector('#export-button').click()`);await b.wait(`document.querySelector('#export-generate')?.disabled===false`);
+  if(backup)await b.evaluate(`document.querySelector('#export-project-backup').click()`);
+  await b.evaluate(`document.querySelector('#export-generate').click()`);await b.wait(`/导出已完成/.test(document.querySelector('#export-status').textContent)`);
   const result=await b.evaluate(`(async()=>{const img=document.querySelector('#export-files img');await img.decode();const c=document.createElement('canvas');c.width=640;c.height=480;const x=c.getContext('2d');x.drawImage(img,0,0);return {pixels:[...x.getImageData(0,0,640,480).data],links:[...document.querySelectorAll('#export-files a')].map(a=>a.href)};})()`);
   await b.evaluate(`document.querySelector('#export-back').click()`);await b.wait(`document.querySelector('#workflow-panel').hidden`);return result;
  };
@@ -156,7 +158,7 @@ test('完整奖励弹窗由正式制作入口持续装配两件和三条文字�
  assert.deepEqual(saved.pages,p.pages);
  live.server.closeAllConnections();await new Promise(r=>live.server.close(r));service=new ProjectService(projects);await service.open(id);await start();
  await b.call('Page.navigate',{url:live.origin});await b.wait(`document.querySelector('#projects button')?.textContent==='打开'`);await b.evaluate(`document.querySelector('#projects button').click()`);await b.wait(`document.querySelectorAll('#stage .instance').length===7`);const reopened=await request(base);assert.deepEqual(reopened.pages,saved.pages);assert.equal((await request(base+'/assembly-state/'+batch.id)).status,'complete');
- const delivered=await exportPixels();const link=name=>delivered.links.find(h=>h.endsWith('/'+name));assert.ok(link('preview.png'));assert.ok(link('layout.json'));assert.ok(link('project.layerscene.json'));
+ const delivered=await exportPixels({backup:true});const link=name=>delivered.links.find(h=>h.endsWith('/'+name));assert.ok(link('preview.png'));assert.ok(link('layout.json'));assert.ok(link('project.layerscene.json'));
  const layout=JSON.parse(await get(link('layout.json'))),archive=JSON.parse(await get(link('project.layerscene.json'))),preview=await get(link('preview.png'));
  assert.equal(preview.readUInt32BE(16),640);assert.equal(preview.readUInt32BE(20),480);assert.deepEqual(layout.layers.map(n=>[n.id,n.versionId,n.content,n.x,n.y,n.width,n.height]),reopened.pages[0].instances.map(n=>[n.id,n.versionId,n.content,n.x,n.y,n.width,n.height]));
  const versions=reopened.componentGeneration.tasks.map(t=>t.binding.versionId);for(let i=0;i<2;i++)assert.deepEqual(await get(link('assets/'+versions[i]+'.png')),art[i]);

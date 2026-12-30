@@ -486,7 +486,13 @@ function notice(message,kind=''){
  if(kind==='success')noticeTimer=setTimeout(()=>{status.hidden=true;},3200);
 }
 async function rawApi(path,body){return feedback.request(path,body);}
-async function editorRequest(path,body,signal){const response=await fetch(path,{signal,method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,errorCode:data.errorCode,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges,batchExportPages:data.batchExportPages});return data;}
+async function editorRequest(path,body,signal){const response=await fetch(path,{signal,method:body===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+ if(response.ok&&path==='/api/feedback/download'){
+  const name=response.headers.get('Content-Disposition')?.match(/^attachment; filename="(LayerScene-[a-f0-9-]+\.zip)"$/)?.[1];
+  if(!name||response.headers.get('Content-Type')!=='application/zip')throw Error('反馈包格式不符，请重新预览。');
+  return {name,blob:await response.blob()};
+ }
+ const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error),{status:response.status,errorCode:data.errorCode,conversationWait:data.conversationWait,preflight:data.preflight,draftChanges:data.draftChanges,batchExportPages:data.batchExportPages});return data;}
 const assemblyViewport=$('#viewport'),assemblyCanvas=$('#canvas-observation-assembly-canvas');
 const assemblyArea=$('#canvas-observation-assembly'),viewportHome=assemblyViewport.parentElement;
 let assemblyPreviousScroll;
@@ -910,8 +916,18 @@ $('#canvas-copy-link').onclick=async()=>{
   fallback.hidden=false;field.select();
  }
 };
-async function list(){
- const entries=await api('/api/projects?includeDeleted=1');renderRecentProjects(entries);$('#projects').replaceChildren();$('#deleted-project-list').replaceChildren();$('#deleted-projects').hidden=!entries.some(p=>p.deleted);
+async function list(retry=false){
+ let entries;
+ try{entries=await api('/api/projects?includeDeleted=1'+(retry?'&retry=1':''));}
+ catch(error){
+  $('#projects').textContent='工程列表读取失败。请检查数据位置后点击“刷新列表”。';
+  $('#deleted-projects').hidden=true;
+  $('#batch-delete-projects').disabled=$('#batch-purge-projects').disabled=true;
+  listedProjects=[];
+  throw error;
+ }
+ if(retry)$('#notice').hidden=true;
+ renderRecentProjects(entries);$('#projects').replaceChildren();$('#deleted-project-list').replaceChildren();$('#deleted-projects').hidden=!entries.some(p=>p.deleted);
  listedProjects=entries;
  $('#batch-delete-projects').disabled=!entries.some(item=>!item.deleted);
  $('#batch-purge-projects').disabled=!entries.some(item=>item.deleted);
@@ -2602,7 +2618,7 @@ $('#project-list-return-confirm').onclick=()=>{
  projectListReturn.close();
  return returnToProjectList();
 };
-$('#refresh-list').onclick=()=>run(list);window.addEventListener('resize',()=>{if(project)layerCanvas.apply();});window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
+$('#refresh-list').onclick=()=>run(()=>list(true));window.addEventListener('resize',()=>{if(project)layerCanvas.apply();});window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 if(canvasAddress)$('.brand').onclick=event=>{event.preventDefault();return returnToProjectList();};
 let redesignStageObserver=()=>{};
 function acceptProject(p){
@@ -3461,6 +3477,21 @@ const batchTasksPanel=initBatchTaskManagement({root:$('#batch-task-management'),
 batchTasksButton.onclick=openBatchTasks;
 panelControllers.push(batchComponentPanel,recoveryPanel,experiencePanel,batchVisualPanel,batchTasksPanel,batchImportPanel,conversations,restylePanel,stylePagePanel,portablePanel,planningPanel,visualPanel,generationPanel,redesignPanel,exportPanel,stylePanel,sceneVisualsPanel,suitePanel);
 $('#backup-button').onclick=()=>openPanel('portable-project',portablePanel,$('#backup-button'));
+$('#import-shared-project').onclick=()=>$('#shared-project-file').click();
+$('#shared-project-file').onchange=event=>{
+ const file=event.target.files?.[0];event.target.value='';
+ if(!file||pending||dragging)return;
+ return run(async()=>{
+  if(!leave())return;
+  notice('正在核对叠境工程和素材…');
+  const response=await fetch('/api/shared-project-import',{method:'POST',headers:{'X-LayerScene-Token':token},body:file});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||'导入失败，请检查叠境工程文件。');
+  showProject(result.project);
+  const fonts=new Set(result.project.pages.flatMap(p=>p.instances.filter(l=>l.type==='text'&&!fontAvailable(l.style.fontFamily)).map(l=>l.style.fontFamily)));
+  notice('已导入独立工程，共 '+result.project.pages.length+' 个界面。'+(fonts.size?'本机缺少字体 '+[...fonts].join('、')+'，请安装或在文字属性中替换。':''),fonts.size?'warning':'success');
+ });
+};
 $('#project-archive-file').onchange=event=>{const input=event?.target??$('#project-archive-file');if(pending||dragging){input.value='';notice('请等待当前操作完成后重新选择同一备份文件。');return;}return run(async()=>{const file=input.files?.[0];if(!file)return;if(file.size>384*1024*1024)throw new Error('工程备份过大，请选择 256 MB 内容以内的备份');if(!leave())return;let archive;try{archive=JSON.parse(await file.text());}catch{throw new Error('工程备份 JSON 无法读取，请选择完整备份文件');}const result=await api('/api/project-import',{archive});showProject(result.project,undefined,result.recovery.sourceProjectId);input.value='';notice(`工程已恢复为独立副本。${result.recovery.issues.length?'部分依赖待恢复，请打开备份与恢复查看具体内容。':'页面、素材与历史已恢复。'}${result.recovery.tasks.some(t=>t.archived)?'历史任务保持原状态，原执行项请回原工程核对。':''}`,'success');});};
 $('#export-button').onclick=()=>openPanel('page-export',exportPanel,$('#export-button'));
 

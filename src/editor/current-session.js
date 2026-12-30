@@ -340,6 +340,7 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   if(!moveCreatedMainThread)fail(`当前桌面不支持自动补齐归属，请在 Codex 将原聊天移到「${projectName}」`);
   let moved=false;
   if(!r.creation.projectMoveAttempted){
+   if(moveCreatedMainThread.available?.()===false)fail('桌面尚未连接，请在 Codex 打开画布后核对原创建。',503);
    assertFrozen(r);
    r.creation.projectMoveAttempted=true;await save(r);
    try{await moveCreatedMainThread(query);moved=true;}
@@ -352,7 +353,8 @@ export function createCurrentSession({service,verifyCurrentSession,verifyCurrent
   fail(`Codex 尚未确认归属已补齐，请在 Codex 检查原聊天是否已归入「${projectName}」`);
  }
  async function create(id,input,{legacyOperationId}={}){
-  if(!createMainThread)fail('当前桌面尚未接入自动创建契约',503);if(input.confirmed!==true||!['planning','editing'].includes(input.role))fail('请明确准备本工程主聊天职责',400);
+  if(!createMainThread||createMainThread.available?.()===false)fail('当前桌面尚未接入自动创建契约',503);
+  if(input.confirmed!==true||!['planning','editing'].includes(input.role))fail('请明确准备本工程主聊天职责',400);
   const state=selection(id),continuation=input.previousBindingId!==undefined;
   if(!state.codexProject||state.codexProject.host!=='local')fail('请先选择本工程的本机 Codex 项目');
   if(continuation?state[input.role].current?.id!==input.previousBindingId:state.planning.current||state.editing.current)

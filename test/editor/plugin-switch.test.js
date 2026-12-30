@@ -425,6 +425,34 @@ test('仅允许有效的原预检，拦截工程、备份、来源和计划变�
  assert.deepEqual(calls,[]);
 });
 
+test('原配置仍完好时，配置备份丢失也必须在切换前停止',async t=>{
+ const {options,calls}=await switchSetup(t);
+ const name='client-connection.json';
+ await writeFile(join(options.privateDirectory,name),'{"connection":"local"}');
+ const plan=await prechecked(options);
+ await rm(join(plan.folder,name));
+ await assert.rejects(activateSwitch(plan,{run:options.run,launch:async()=>{}}),/配置备份/);
+ assert.deepEqual(calls,[]);
+});
+
+test('升级恢复只使用活动交接对应的计划，拒绝混用旧计划或失效的操作编号',async t=>{
+ const {options,calls}=await switchSetup(t);
+ const plan=await prechecked(options),directory=join(plan.privateDirectory,'updates');
+ const ticket={folder:plan.folder,owner:2147483647,worker:2147483647,operationId:plan.operationId,
+  migrated:true,planHash:planHash(plan)};
+ const active=join(directory,'active.json'),converted=join(plan.folder,'installer-plan.json');
+ await writeFile(active,JSON.stringify(ticket));
+ await writeFile(converted,JSON.stringify(plan));
+ await assert.rejects(readOperation(directory),/交接记录/);
+ const marked={...plan,migrated:true};
+ await writeFile(converted,JSON.stringify(marked));
+ await writeFile(active,JSON.stringify({...ticket,planHash:planHash(marked)}));
+ assert.equal((await readOperation(directory)).interrupted,true);
+ await writeFile(active,JSON.stringify({...ticket,planHash:planHash(marked),operationId:'other'}));
+ await assert.rejects(readOperation(directory),/交接记录/);
+ assert.deepEqual(calls,[]);
+});
+
 test('活动进程和安装中断保持保护，备份后安全中断可在原服务启动时核对收尾',async t=>{
  const {options,calls}=await switchSetup(t);
  const plan=await prechecked(options),directory=join(plan.privateDirectory,'updates');
@@ -525,4 +553,224 @@ for(const changed of [false,true])test('回退时旧 MCP 占用的缓存只允�
   assert.equal(await readFile(join(options.old,'server.mjs'),'utf8'),'other');
   assert.match(result.rollback.failure.reason,/未备份/);
  }else assert.equal(result.editor,options.current);
+});
+
+test('预检同时保护全局风格库和用户设置，备份后更改即停止',async t=>{
+ const {options}=await switchSetup(t);
+ const styles=join(options.privateDirectory,'.global-styles');
+ await mkdir(styles,{recursive:true});
+ await writeFile(join(styles,'styles.json'),'风格库');
+ await writeFile(join(options.privateDirectory,'image-runtime.json'),'配置');
+ await writeFile(join(options.privateDirectory,'client-connection.json'),'连接设置');
+ await writeFile(join(options.privateDirectory,'windows-session.json'),'登录记录');
+ const plan=await prechecked(options);
+ assert.equal(await readFile(join(plan.folder,'.global-styles','styles.json'),'utf8'),'风格库');
+ assert.equal(await readFile(join(plan.folder,'image-runtime.json'),'utf8'),'配置');
+ assert.equal(await readFile(join(plan.folder,'client-connection.json'),'utf8'),'连接设置');
+ assert.equal(await readFile(join(plan.folder,'windows-session.json'),'utf8'),'登录记录');
+ await writeFile(join(styles,'styles.json'),'外部变动');
+ await assert.rejects(activateSwitch(plan,{run:options.run}),/变化/);
+});
+
+for(const stage of ['已移除旧登记','已登记新版','已安装新版'])test('中断后沿用原备份继续切换 · '+stage,async t=>{
+ const {options,version,calls}=await switchSetup(t);
+ const plan=await prechecked(options);
+ const {run}=options;
+ await writeFile(join(plan.folder,'executing.json'),JSON.stringify({operationId:plan.operationId}));
+ await run(['marketplace','remove','layerscene-local']);
+ if(stage!=='已移除旧登记')await run(['marketplace','add',plan.target]);
+ if(stage==='已安装新版')await run(['add','layerscene@layerscene-local']);
+ let launched=0;
+ const result=await activateSwitch(plan,{run,resume:true,launch:async input=>{assert.equal(input.version,version);launched++;}});
+ assert.equal(launched,1);
+ assert.equal(result.phase,'已复验');
+ assert.equal(result.folder,plan.folder);
+ assert.equal(calls.filter(c=>c[0]==='add').length,1);
+});
+
+test('同一安装包重新运行复用已完成的备份文件，保留原操作号',async t=>{
+ const {options}=await switchSetup(t);
+ options.resumable=true;
+ const plan=await prechecked(options);
+ const file=join(plan.backup,'plugin.json');
+ const {stat}=await import('node:fs/promises');
+ const original=await stat(file);
+ await rm(join(plan.backup,'canvas.json'));
+ const next=await prechecked(options);
+ assert.deepEqual(next,plan);
+ assert.equal((await stat(file)).ino,original.ino);
+ assert.ok((await stat(join(plan.backup,'canvas.json'))).size);
+});
+
+test('旧画布备份后写计划中断，重验项目和插件后接续原目录并保留残缺记录',async t=>{
+ const {options}=await switchSetup(t);
+ const plan=await prechecked(options);
+ const partial='{"version":';
+ await writeFile(join(plan.folder,'plan.json'),partial);
+ options.resumable=true;
+ options.resumeFolder=plan.folder;
+ const restored=await prechecked(options);
+ assert.equal(restored.folder,plan.folder);
+ const saved=(await readdir(plan.folder)).find(name=>name.startsWith('legacy-'));
+ assert.equal(await readFile(join(plan.folder,saved),'utf8'),partial);
+ assert.deepEqual(JSON.parse(await readFile(join(plan.folder,'plan.json'))),JSON.parse(JSON.stringify(restored)));
+});
+
+test('升级标记仅在写入完成后独占发布，写入中断和并发竞争保留原操作',async t=>{
+ const {createUpdateFile}=await import('../../src/editor/plugin-updates.js');
+ const {dir}=await fixture(t);
+ const path=join(dir,'active.json');
+ const original='{"operationId":"ok"}';
+ async function* partial(){
+  yield '{"operationId":';
+  await assert.rejects(readFile(path),{code:'ENOENT'});
+  throw Error('写入中断');
+ }
+ await assert.rejects(createUpdateFile(path,partial()),/写入中断/);
+ await assert.rejects(readFile(path),{code:'ENOENT'});
+ await createUpdateFile(path,original);
+ await assert.rejects(createUpdateFile(path,'{}'),{code:'EEXIST'});
+ assert.equal(await readFile(path,'utf8'),original);
+ assert.equal((await readdir(dir)).filter(name=>name.startsWith('active.json.')).length,0);
+});
+
+for(const changed of ['原样','旧版记录','副本已编辑','操作不符','备份已改'])test('回退中断后只接续已核实的同一份兼容副本 · '+changed,async t=>{
+ const {resumeRollback}=await import('../../src/editor/plugin-switch.js');
+ const {options,version,previous,calls,market,read}=await switchSetup(t);
+ const plan=await prechecked(options),original=await read(),folder=plan.folder,dir=join(plan.privateDirectory,'updates');
+ const run=async args=>{
+  if(args[2]===previous)throw Error('模拟回退时中断');
+  return options.run(args);
+ };
+ const failed=await activateSwitch(plan,{run,launch:async input=>{
+  assert.equal(input.version,version);throw Error('模拟新版启动失败');
+ }});
+ assert.equal(failed.phase,'恢复失败');
+ const marker=join(dir,'recovery.json'),record=JSON.parse(await readFile(marker));
+ const file=join(record.root,original.id,'project.json');
+ const ticket={folder,operationId:plan.operationId,planHash:planHash(plan),worker:2147483647,owner:2147483647};
+ await writeFile(join(dir,'active.json'),JSON.stringify(ticket));
+ if(changed==='旧版记录'){
+  await writeFile(join(folder,'switch.json'),JSON.stringify({...failed,phase:'恢复'}));
+  await writeFile(marker,JSON.stringify({operationId:record.operationId,root:record.root,original:record.original,version:record.version}));
+ }
+ if(changed==='副本已编辑')await writeFile(file,JSON.stringify({...original,name:'手工调整'}));
+ if(changed==='操作不符')await writeFile(marker,JSON.stringify({...record,operationId:randomUUID()}));
+ if(changed==='备份已改')await writeFile(join(plan.backup,'plugin.json'),'{}');
+ const initial=calls.length,opened=[];
+ const retry=()=>resumeRollback(plan,{run:options.run,launch:async input=>opened.push(input)});
+ if(['原样','旧版记录'].includes(changed)){
+  const done=await retry();
+  assert.equal(done.phase,'已回退');
+  assert.equal(done.rollback.ok,true);
+  assert.equal(market(),previous);
+  assert.equal(done.editor,options.current);
+  assert.deepEqual(opened,[{dir:options.old,root:record.root,version:options.current,recovery:true}]);
+ }else{
+  await assert.rejects(retry(),/回退|兼容副本|备份/);
+  assert.equal(calls.length,initial);
+  assert.deepEqual(opened,[]);
+ }
+ assert.equal((await readdir(folder)).filter(name=>name.startsWith('recovery-')).length,1);
+ assert.deepEqual(await read(),original);
+});
+
+for(const kind of ['文件未写完','清单未写完','缺文件','内容被替换'])test('新版缓存写入中断后，核对过的残件通过原命令回退 · '+kind,async t=>{
+ const {options,version,calls,previous,market,read}=await switchSetup(t);
+ const plan=await prechecked(options),{run}=options,original=await read();
+ await writeFile(join(plan.folder,'executing.json'),JSON.stringify({operationId:plan.operationId}));
+ await run(['marketplace','remove','layerscene-local']);
+ await run(['marketplace','add',plan.target]);
+ await run(['add','layerscene@layerscene-local']);
+ const name=kind==='清单未写完'?'plugin.json':'server.mjs';
+ const file=join(plan.home,'plugins/cache/layerscene-local/layerscene',version,name);
+ const bytes=await readFile(file);
+ if(kind==='缺文件')await rename(file,join(plan.folder,'test-missing'));
+ else await writeFile(file,kind==='内容被替换'?'foreign':bytes.subarray(0,bytes.length-12));
+ const launch=[],before=calls.length;
+ const retry=()=>activateSwitch(plan,{run,resume:true,launch:async item=>launch.push(item)});
+ if(kind==='内容被替换'){
+  await assert.rejects(retry(),/缓存|未备份/);
+  assert.equal(calls.length,before);assert.equal((await readFile(file)).toString(),'foreign');
+  assert.equal(launch.length,0);
+ }else{
+  const result=await retry();
+  assert.equal(result.phase,'已回退',result.message);
+  assert.equal(market(),previous);
+  assert.deepEqual(launch.map(r=>[r.version,r.recovery]),[[plan.current,true]]);
+  assert.equal(calls.slice(before).filter(c=>c[0]==='add').length,1);
+ }
+ assert.deepEqual(await read(),original);
+});
+
+for(const scenario of ['直接回退','接续回退','新版缓存待核对'])test('新版市场文件丢失时按缓存状态保护原安装 · '+scenario,async t=>{
+ const {resumeRollback}=await import('../../src/editor/plugin-switch.js');
+ const {options,previous,calls,market,read}=await switchSetup(t);
+ const plan=await prechecked(options),original=await read(),opened=[];
+ const launch=async input=>opened.push(input);
+ const run=async args=>{
+  if(args[0]==='add'&&market()===plan.target){
+   if(scenario==='新版缓存待核对')await options.run(args);
+   await rename(join(plan.target,'layerscene','server.mjs'),join(plan.folder,'test-missing.mjs'));
+   throw Error('安装时目标市场文件丢失');
+  }
+  if(scenario==='接续回退'&&args[2]===previous)throw Error('回退时中断');
+  return options.run(args);
+ };
+ let result=await activateSwitch(plan,{run,launch});
+ if(scenario!=='直接回退'){
+  assert.equal(result.phase,'恢复失败');
+  const ticket={folder:plan.folder,operationId:plan.operationId,planHash:planHash(plan),worker:2147483647,owner:2147483647};
+  await writeFile(join(plan.privateDirectory,'updates','active.json'),JSON.stringify(ticket));
+  const retry=()=>resumeRollback(plan,{run:options.run,launch});
+  if(scenario==='新版缓存待核对'){
+   const before=calls.length;
+   await assert.rejects(retry(),/目标发布/);
+   assert.equal(calls.length,before);
+   assert.equal(market(),plan.target);
+   assert.equal(opened.length,0);
+   assert.deepEqual(await read(),original);
+   return;
+  }
+  result=await retry();
+ }
+ assert.equal(result.phase,'已回退',result.message);
+ assert.equal(market(),previous);
+ assert.equal(calls.filter(args=>args[0]==='add').length,0);
+ assert.deepEqual(opened,[{dir:options.old,root:result.recoveryRoot,version:plan.current,recovery:true}]);
+ assert.deepEqual(await read(),original);
+});
+
+for(const state of ['缺文件','原样','未知文件','执行编号变化','签名来源不符','已有新版缓存'])test('安装回执未写入恢复阶段，中断后核验签名包和现场 · '+state,async t=>{
+ const {resumeRollback,saveProgress}=await import('../../src/editor/plugin-switch.js');
+ const {options,previous,market,read,calls}=await switchSetup(t);
+ const plan=await prechecked(options),original=await read();
+ const signedMarket=join(plan.folder,'signed-market');
+ await cp(plan.target,signedMarket,{recursive:true});
+ const active={folder:plan.folder,operationId:plan.operationId,planHash:planHash(plan),worker:2147483647,owner:2147483647};
+ await writeFile(join(plan.privateDirectory,'updates','active.json'),JSON.stringify(active));
+ await writeFile(join(plan.folder,'executing.json'),JSON.stringify({operationId:state==='执行编号变化'?randomUUID():plan.operationId}));
+ await saveProgress(plan,{phase:'安装',installed:null,editor:null});
+ await options.run(['marketplace','remove','layerscene-local']);
+ await options.run(['marketplace','add',plan.target]);
+ if(state==='已有新版缓存')await options.run(['add','layerscene@layerscene-local']);
+ if(state!=='原样')await rename(join(plan.target,'layerscene','server.mjs'),join(plan.folder,'missing-file.mjs'));
+ if(state==='未知文件')await writeFile(join(plan.target,'custom.js'),'custom');
+ if(state==='签名来源不符')await writeFile(join(signedMarket,'layerscene','server.mjs'),'unrelated');
+ const opened=[],before=calls.length;
+ const retry=()=>resumeRollback(plan,{run:options.run,signedMarket,launch:async entry=>opened.push(entry)});
+ if(state==='缺文件'){
+  const result=await retry();
+  assert.equal(result.phase,'已回退',result.message);
+  assert.equal(market(),previous);
+  assert.deepEqual(opened,[{dir:options.old,root:result.recoveryRoot,version:plan.current,recovery:true}]);
+  assert.equal(calls.filter(c=>c[0]==='add').length,0);
+ }else{
+  await assert.rejects(retry(),/回退|原操作|执行|未备份|签名|候选/);
+  assert.equal(calls.length,before);
+  assert.equal(market(),plan.target);
+  assert.equal(opened.length,0);
+  assert.equal(JSON.parse(await readFile(join(plan.folder,'switch.json'))).phase,'安装');
+ }
+ assert.deepEqual(await read(),original);
 });

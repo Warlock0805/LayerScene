@@ -181,9 +181,10 @@ test('指定组件批次直达独立于工程列表，工具重试后仍指向�
  await block(['*/api/projects?includeDeleted=1','*canvas-component-batches.js*']);
  await edge.call('Page.navigate',{url});
  await edge.wait(by('image-version-node-'+referenceId)+'?.getClientRects().length');
- await edge.wait("document.querySelector('#notice button')?.innerText==='重试'");
+ const retry="[...document.querySelectorAll('#notice button')].find(button=>button.innerText==='重试')";
+ await edge.wait(retry+'?.getClientRects().length');
  await block(['*/api/projects?includeDeleted=1']);
- await edge.evaluate("document.querySelector('#notice button').click()");
+ await edge.evaluate(retry+'.click()');
  const target=by('canvas-component-batch-page-'+members[0].id);
  await edge.wait(target+'?.getClientRects().length');
  assert.equal(await edge.evaluate("new URL(location.href).searchParams.get('canvasComponentBatch')"),batchId);

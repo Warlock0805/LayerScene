@@ -19,11 +19,13 @@ function sampleResult(batch,id){
  return exploration?.candidates.length>0;
 }
 
+export const batchWorkInFlight=batch=>(batch.chatExecution??[]).find(entry=>!terminal.has(entry.status));
+
 export function createBatchWorkbenchExecution(service,workbench,{restyle,componentAssets}){
  const fail=(message,status=409)=>service.editError(message,status);
  const items=batch=>batch.chatExecution??[];
  const summarize=batch=>({batchId:batch.id,requests:items(batch).map(({authorizationHash,...entry})=>entry)});
- const inFlight=batch=>items(batch).find(entry=>!terminal.has(entry.status));
+ const inFlight=batchWorkInFlight;
  const stages={
   sample:{
    async grant(batch,id){

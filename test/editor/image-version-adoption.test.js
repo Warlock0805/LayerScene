@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,readdir,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -9,7 +9,7 @@ import {createEditorServer} from '../../src/editor/server.js';
 import {openEditorPage} from '../../test-support/editor-page.js';
 import {startTestServer} from '../../test-support/test-server.js';
 import {solidPng} from '../../test-support/alpha-continuation-fixture.js';
-import {adoptionFixtureList,prepareImageVersionAdoption,prepareAdoptionRestoration} from '../../test-support/image-version-restoration-fixture.js';
+import {adoptionFixtureList,legacyReceipt,prepareImageVersionAdoption,prepareAdoptionRestoration} from '../../test-support/image-version-restoration-fixture.js';
 
 async function fixture(t){
  const root=await realpath(await mkdtemp(join(tmpdir(),'ls-image-version-adoption-')));
@@ -18,7 +18,7 @@ async function fixture(t){
   componentProductionSkillDirectory:fileURLToPath(new URL('../../resources/component-workflow/black-white-pair-ui-assets-2026-10-27/',import.meta.url))}));
  t.after(async()=>{
   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
-  await rm(root,{recursive:true,force:true});
+  await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:150});
  });
  const token=(await(await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
  async function ok(path,body,expected=200){
@@ -654,4 +654,492 @@ test('普通保存及另存保留历次交付，恢复副本可查看两版原�
   assert.equal(restored.id,confirmation.id);
   assert.deepEqual(restored.previews.map(({sha256})=>sha256),confirmation.previews.map(({sha256})=>sha256));
  }
+});
+
+test('交付移走后可在原输出目录重导，保留旁边的文件，拒绝覆盖残缺包',async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ await f.ok(f.route+'/nodes/'+node.id+'/versions/'+node.versionId+'/adopt',{});
+ const scope=await confirmRestoration(f,f.projectPath+'/pages/'+f.pageId+'/restoration',node.versionId);
+ const delivery=f.projectPath+'/delivery',{planDigest}=await f.ok(delivery);
+ const art=join(f.root,'art'),directory=join(art,'UI','AI输出');
+ await mkdir(directory,{recursive:true});
+ const input={mode:'all',selected:[scope],formalOnly:true,planDigest,directory,includeProject:false};
+ const first=await f.ok(delivery,input);
+ const path=delivery+'/receipts/'+first.deliveryId;
+ await rename(directory,directory+'-离线');
+ await mkdir(directory);
+ const again=await f.ok(delivery,{...input,directory:art});
+ assert.equal(again.deliveryId,first.deliveryId);
+ assert.equal(again.directory,directory);
+ assert.equal(again.shared,undefined);
+ assert.equal(again.formal,true);
+ assert.deepEqual(again.pages,first.pages);
+ const detail=await f.ok(path);
+ assert.equal(detail.availability,'available',detail.issue);
+ assert.equal(detail.program.sha256,again.program.sha256);
+ assert.deepEqual(await f.ok(delivery,input),again);
+ await rename(directory,directory+'-留档');
+ await mkdir(directory);
+ const note=join(directory,'保留.txt');await writeFile(note,'已有资料');
+ assert.equal((await f.ok(path)).availability,'moved');
+ await f.ok(delivery,{...input,directory:f.root},409);
+ await f.ok(delivery,{...input,selected:[{...scope,confirmationId:randomUUID()}]},409);
+ assert.deepEqual(await readdir(directory),['保留.txt']);
+ const {useProjectDelivery}=await import('../../plugins/layerscene/project-delivery.mjs');
+ const canvasUrl=new URL(f.url);canvasUrl.searchParams.set('canvas',randomUUID());
+ const chat=args=>useProjectDelivery(new URL(f.url.origin),{canvasUrl:canvasUrl.href,...args},(path,body)=>f.ok(path,body));
+ const prepared=await chat({action:'prepare',mode:'all',includeProject:false});
+ assert.equal(prepared.status,'ready');
+ assert.equal(prepared.scope.deliveryId,first.deliveryId);
+ assert.deepEqual(await readdir(directory),['保留.txt']);
+ const retry=await chat({action:'submit',scope:prepared.scope,directory,confirmed:true});
+ assert.equal(retry.status,'completed');
+ const current=retry.receipt;
+ assert.equal(await readFile(note,'utf8'),'已有资料');
+ const index=join(directory,'manifest.json'),program=join(directory,'程序交付','manifest.json');
+ const original=await readFile(index),previous=await readFile(program);
+ await rm(index);
+ const missing=await f.ok(path);
+ assert.equal(missing.availability,'needs-review');
+ assert.match(missing.issue,/总清单.*缺失/);
+ assert.doesNotMatch(missing.issue,/ENOENT/);
+ await f.ok(delivery,input,409);
+ assert.deepEqual(await readFile(program),previous);
+ await writeFile(index,original,{flag:'wx'});
+ assert.equal((await f.ok(path)).availability,'available');
+ assert.equal((await f.ok(delivery,input)).program.sha256,current.program.sha256);
+ await rename(join(art,'UI'),join(art,'历史交付'));
+ const regenerated=await f.ok(delivery,{...input,directory:art});
+ assert.equal(regenerated.directory,directory);
+ assert.equal((await f.ok(path)).availability,'available');
+ const shared={...input,includeProject:true};
+ const nested=await f.ok(delivery,shared);
+ assert.equal(nested.directory,join(directory,'叠境工程交付-'+nested.deliveryId));
+ await rename(directory,directory+'-两次交付');
+ await mkdir(directory);
+ const rebuilt=await f.ok(delivery,shared);
+ assert.equal(rebuilt.directory,nested.directory);
+ assert.equal((await f.ok(delivery+'/receipts/'+nested.deliveryId)).availability,'available');
+ assert.deepEqual(await readdir(directory),['叠境工程交付-'+nested.deliveryId]);
+ const rootAgain=await f.ok(delivery,input);
+ assert.equal(rootAgain.directory,directory);
+ assert.equal((await f.ok(delivery+'/receipts/'+nested.deliveryId)).availability,'available');
+});
+
+test('0.1.31 双包全部移走后，原计划和回执均吻合才允许沿原编号重导',async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ await f.ok(f.route+'/nodes/'+f.source.id+'/versions/'+f.source.versionId+'/adopt',{});
+ await f.ok(f.route+'/nodes/'+node.id+'/versions/'+node.versionId+'/adopt',{});
+ const scope=await confirmRestoration(f,f.projectPath+'/pages/'+f.pageId+'/restoration',node.versionId);
+ const delivery=f.projectPath+'/delivery',plan=await f.ok(delivery);
+ const input={mode:'all',formalOnly:true,directory:join(f.root,'art'),selected:[scope],includeProject:false};
+ await mkdir(input.directory);
+ const current=await f.ok(delivery,{...input,planDigest:plan.planDigest});
+ await rename(current.directory,current.directory+'-留存');
+ const {planDigest:today,suggestedDirectory,...original}=plan;
+ original.pages=original.pages.map(({wholeVersionId,wholeSha256,wholeComponents,wholeObservationDigest,...page})=>page);
+ const planDigest=sha(JSON.stringify(original));
+ assert.notEqual(today,planDigest);
+ const request={...input,planDigest};
+ const {deliveryId}=await f.ok(delivery+'/scope',request);
+ await f.ok(delivery,request,409);
+ const previous={...current,deliveryId,planDigest};
+ const path=join(f.root,'projects',f.projectId,'.project-deliveries',deliveryId+'.json');
+ // 模拟只有 0.1.31 回执的工程。从当前画布和聊天重新取范围，两者都须接续原编号。
+ await rename(join(dirname(path),current.deliveryId+'.json'),join(dirname(path),current.deliveryId+'.test'));
+ await writeFile(path,JSON.stringify(previous),{flag:'wx'});
+ const fromCanvas={...input,planDigest:(await f.ok(delivery)).planDigest};
+ const canonical=await f.ok(delivery+'/scope',fromCanvas);
+ assert.equal(canonical.deliveryId,deliveryId);
+ assert.equal(canonical.planDigest,planDigest);
+ const canvasRetry=await f.ok(delivery,fromCanvas);
+ assert.equal(canvasRetry.deliveryId,deliveryId);
+ await rename(canvasRetry.directory,canvasRetry.directory+'-画布');
+ const retry=await f.ok(delivery,request);
+ assert.equal(retry.deliveryId,deliveryId);
+ assert.equal(retry.planDigest,planDigest);
+ assert.equal(retry.shared,undefined);
+ assert.equal((await f.ok(delivery+'/receipts/'+deliveryId)).availability,'available');
+ await rename(retry.directory,retry.directory+'-旧回执');
+ const changed='e'.repeat(64);
+ const stale={...request,planDigest:changed};
+ const bad=await f.ok(delivery+'/scope',stale);
+ await writeFile(join(dirname(path),bad.deliveryId+'.json'),JSON.stringify({...previous,deliveryId:bad.deliveryId,planDigest:changed}),{flag:'wx'});
+ await f.ok(delivery,stale,409);
+});
+
+test('只有采用整图及清单身份都一致的旧快照可以补入观察',()=>{
+ const page={itemId:randomUUID(),wholeVersionId:randomUUID(),wholeSha256:'a'.repeat(64)};
+ const list={id:randomUUID(),version:3,sha256:'b'.repeat(64)};
+ const version={source:{versionId:page.wholeVersionId,sha256:page.wholeSha256},list};
+ const current={id:list.id,listSha256:list.sha256,version:3,observationVersion:1,pageId:page.itemId,
+  sourceVersionId:page.wholeVersionId,sourceSha256:page.wholeSha256,
+  observations:[{componentId:'C01',referenceBBox:[1,2,3,4]}]};
+ const find=(patch={},frozen=list)=>sharedBoardObservations({canvasComponentLists:[{...current,...patch}]},
+  page,{...version,list:frozen});
+ assert.deepEqual(find(),{observationVersion:1,observations:current.observations});
+ const newer={...current,id:randomUUID(),version:4,observations:[]};
+ assert.deepEqual(sharedBoardObservations({canvasComponentLists:[current,newer]},page,version),find());
+ for(const patch of [{id:randomUUID()},{pageId:randomUUID()},{sourceVersionId:randomUUID()},
+  {sourceSha256:'c'.repeat(64)},{version:2},{listSha256:'d'.repeat(64)}])assert.equal(find(patch),undefined);
+ assert.equal(find({},{...list,observationVersion:0}),undefined);
+ assert.equal(find({},{...list,observations:[]}),undefined);
+});
+
+test('旧分层快照沿用原整图同一份清单的观察，接收后仍可重新装配',async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ const version=join(f.root,'projects',f.projectId,'image-version-canvas',f.pageId,node.id,node.versionId,'layout.json');
+ const legacy=JSON.parse(await readFile(version,'utf8'));
+ delete legacy.restoration.list.observations;
+ delete legacy.restoration.list.observationVersion;
+ await writeFile(version,JSON.stringify(legacy));
+ await f.ok(f.route+'/nodes/'+f.source.id+'/versions/'+f.source.versionId+'/adopt',{});
+ await f.ok(f.route+'/nodes/'+node.id+'/versions/'+node.versionId+'/adopt',{});
+ const scope=await confirmRestoration(f,f.projectPath+'/pages/'+f.pageId+'/restoration',node.versionId);
+ const delivery=f.projectPath+'/delivery',{planDigest}=await f.ok(delivery);
+ const sent=await f.ok(delivery,{directory:f.root,mode:'all',formalOnly:true,selected:[scope],planDigest});
+ const {files:[file]}=JSON.parse(await readFile(join(sent.shared.directory,'manifest.json')));
+ const service=new ProjectService(join(f.root,'接收方'));
+ const {project}=await importSharedProject(service,Readable.from([await readFile(join(sent.shared.directory,file.path))]));
+ const list=project.canvasComponentLists[0];
+ assert.deepEqual(list.observations.map(o=>o.referenceBBox),[[4,3,34,25]]);
+ assert.equal(list.observations[0].pageId,project.pages[0].id);
+ assert.equal(list.observations[0].sourceReferenceId,list.sourceVersionId);
+ assert.equal(list.importedAssets.length,1);
+ assert.deepEqual(JSON.parse(await readFile(version,'utf8')),legacy);
+});
+
+test('正式交付可关闭共享，单文件移到新目录后可观察、再装配、编辑和重开',async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ const base=f.route+'/nodes/'+node.id+'/versions/'+node.versionId;
+ await f.ok(f.route+'/nodes/'+f.source.id+'/versions/'+f.source.versionId+'/adopt',{});
+ await f.ok(base+'/adopt',{});
+ const scope=await confirmRestoration(f,f.projectPath+'/pages/'+f.pageId+'/restoration',node.versionId);
+ const delivery=f.projectPath+'/delivery',{planDigest}=await f.ok(delivery);
+ const input={directory:f.root,mode:'all',formalOnly:true,selected:[scope],planDigest};
+ const plain=await f.ok(delivery,{...input,includeProject:false});
+ assert.equal(plain.shared,undefined);
+ const {useProjectDelivery}=await import('../../plugins/layerscene/project-delivery.mjs');
+ const canvasUrl=new URL(f.url);canvasUrl.searchParams.set('canvas',randomUUID());
+ const retry=scope=>useProjectDelivery(new URL(f.url.origin),{action:'submit',canvasUrl:canvasUrl.href,
+  scope,directory:f.root,confirmed:true},(path,body)=>f.ok(path,body));
+ const legacy={mode:input.mode,selected:input.selected,planDigest,deliveryId:plain.deliveryId};
+ const recovered=await retry(legacy);
+ assert.equal(recovered.deliveryId,legacy.deliveryId);
+ assert.equal(recovered.status,'completed');
+ assert.equal(recovered.receipt.shared,undefined);
+ await assert.rejects(retry({...legacy,deliveryId:'0'.repeat(32)}),/请求编号/);
+ const sent=await f.ok(delivery,input);
+ assert.notEqual(plain.deliveryId,sent.deliveryId);
+ const {files:[file]}=JSON.parse(await readFile(join(sent.shared.directory,'manifest.json')));
+ const bytes=await readFile(join(sent.shared.directory,file.path));
+ const remote=await startTestServer(()=>createEditorServer({root:join(f.root,'接收端')}));
+ t.after(async()=>{remote.server.closeAllConnections();await new Promise(r=>remote.server.close(r));});
+ const token=(await(await fetch(remote.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ async function request(path,data,status=200){
+  const res=await fetch(remote.origin+path,{method:data===undefined?'GET':'POST',headers:{'X-LayerScene-Token':token},
+   body:Buffer.isBuffer(data)?data:JSON.stringify(data)});
+  const value=res.headers.get('content-type')?.includes('application/json')?await res.json():Buffer.from(await res.arrayBuffer());
+  assert.equal(res.status,status,JSON.stringify(value).slice(0,420));return value;
+ }
+ await rename(join(f.root,'projects'),join(f.root,'原工程离线'));
+ await rename(sent.directory,sent.directory+'-离线');
+ const bad=Buffer.from(bytes);bad[0]^=1;
+ await request('/api/shared-project-import',bad,400);
+ const {project:p}=await request('/api/shared-project-import',bytes,201);
+ assert.notEqual(p.id,f.projectId);
+ assert.ok(!JSON.stringify(p).includes(f.projectId));
+ const page=p.pages[0],project='/api/projects/'+p.id,route=project+'/pages/'+page.id+'/image-version-canvas';
+ const graph=await request(route);
+ assert.equal(graph.nodes.length,2);
+ const {adoptedLayered:layer,adoptedWhole:whole}=graph;
+ assert.deepEqual(await request(graph.nodes.find(n=>n.id===whole.nodeId).preview.url),f.sourceBytes);
+ const target={projectId:p.id,pageId:page.id,sourceVersionId:whole.versionId,componentRevision:p.canvasComponentLists[0].id};
+ const restoration='/api/canvas/component-restoration';
+ const state=await request(restoration+'/state?'+new URLSearchParams(target));
+ assert.equal(state.restoration.available,1,JSON.stringify(state.restoration));
+ assert.equal(state.restoration.status,'ready');
+ const generated=await request(restoration+'/generate-node',{...target,nodeId:whole.nodeId,imageVersionId:whole.versionId,
+  versionId:state.restoration.versionId,revision:p.revision});
+ assert.ok(generated.nodeId);
+ const version=route+'/nodes/'+layer.nodeId+'/versions/'+layer.versionId;
+ const {layout,assets}=await request(version+'/layers');
+ assert.ok((await request(assets[0].url)).length);
+ const [image,text]=layout.layers;
+ assert.equal(text.content,'每日签到');
+ image.x=17;text.content='接手编辑';text.style.stroke={width:2,color:'#123abc'};
+ const saved=await request(version+'/save',{operationId:randomUUID(),layers:layout.layers});
+ const reopened=await request(route+'/nodes/'+layer.nodeId+'/versions/'+saved.node.versionId+'/layers');
+ assert.equal(reopened.layout.layers[0].x,17);
+ assert.equal(reopened.layout.layers[1].content,'接手编辑');
+ assert.deepEqual(reopened.layout.layers[1].style.stroke,text.style.stroke);
+});
+
+import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-edge.js';
+test('真实浏览器交付和工程列表导入，逐层修改位置与文字效果后刷新',browserTestOptions,async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ await f.ok(f.route+'/nodes/'+node.id+'/versions/'+node.versionId+'/adopt',{});
+ await confirmRestoration(f,f.projectPath+'/pages/'+f.pageId+'/restoration',node.versionId);
+ const remote=await startTestServer(()=>createEditorServer({root:join(f.root,'全新接收端')}));
+ t.after(async()=>{remote.server.closeAllConnections();await new Promise(r=>remote.server.close(r));});
+ const browser=await openIsolatedEdge(t,f.root);
+ if(!browser)return;
+ const {call,evaluate,wait}=browser;
+ await call('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
+ const q=id=>'document.querySelector('+JSON.stringify('#'+id)+')';
+ const click=async id=>{
+  await wait(q(id)+'?.getClientRects().length&&!'+q(id)+'.disabled');
+  await evaluate(q(id)+'.click()');
+ };
+ const change=async(id,value)=>evaluate('(()=>{const el='+q(id)+';el.value='+JSON.stringify(value)+';for(const type of ["input","change"])el.dispatchEvent(new Event(type,{bubbles:true}));})()');
+ try{
+  await call('Page.navigate',{url:f.url.href});
+  await click('canvas-project-delivery-action');
+  await wait(q('project-delivery-pages')+'.children.length===1');
+  assert.equal(await evaluate(q('project-delivery-share')+'.checked'),true);
+  await change('project-delivery-directory',f.root);
+  await click('project-delivery-submit');
+  await wait(q('project-delivery-status')+'.textContent.includes("已包含叠境工程")');
+  const {receipts:[sent]}=await f.ok(f.projectPath+'/delivery/receipts');
+  const {files:[file]}=JSON.parse(await readFile(join(sent.shared.directory,'manifest.json')));
+  const input=join(f.root,'单独收到.layerscene');
+  await writeFile(input,await readFile(join(sent.shared.directory,file.path)));
+  await call('Page.navigate',{url:remote.origin});
+  await wait(q('import-shared-project')+'?.getClientRects().length&&'+q('shared-project-file')+'?.onchange&&'+q('projects')+'.textContent.includes("还没有本地工程")');
+  const {root}=await call('DOM.getDocument');
+  const {nodeId}=await call('DOM.querySelector',{nodeId:root.nodeId,selector:'#shared-project-file'});
+  await call('DOM.setFileInputFiles',{nodeId,files:[input]});
+  await wait('document.querySelectorAll(".image-version-node").length===2');
+  const [p]=await evaluate('fetch("/api/projects").then(r=>r.json()).then(v=>v.projects??v)');
+  const base=remote.origin+'/api/projects/'+p.id,read=path=>evaluate('fetch('+JSON.stringify(base+path)+').then(r=>r.json())');
+  const {pages:[page]}=await read('');
+  const route='/pages/'+page.id+'/image-version-canvas';
+  const graph=await read(route),id=graph.adoptedLayered.nodeId;
+  assert.ok(!graph.adoptedWhole);
+  await click('image-version-node-'+id);
+  await click('image-version-open-layered-node');
+  await click('node-layer-select-'+page.instances[0].id);
+  await change('node-layer-x',13);
+  await click('node-layer-select-'+page.instances[1].id);
+  await change('node-layer-text','独立编辑');
+  for(const name of ['strokeEnabled','shadowEnabled','gradientEnabled'])await change('node-layer-text-form [name='+name+']','on');
+  await click('node-layer-save');
+  await wait('fetch('+JSON.stringify(base+route)+').then(r=>r.json()).then(g=>g.nodes.find(n=>n.id==="'+id+'").versionId!=="'+graph.adoptedLayered.versionId+'")');
+  await call('Page.reload');
+  await wait(q('image-version-node-'+id)+'?.getClientRects().length');
+  await click('image-version-node-'+id);
+  await click('image-version-open-layered-node');
+  await click('node-layer-select-'+page.instances[0].id);
+  assert.equal(await evaluate(q('node-layer-x')+'.value'),'13');
+  await click('node-layer-select-'+page.instances[1].id);
+  assert.equal(await evaluate(q('node-layer-text')+'.value'),'独立编辑');
+  for(const name of ['strokeEnabled','shadowEnabled','gradientEnabled'])assert.equal(await evaluate(q('node-layer-text-form [name='+name+']')+'.value'),'on');
+ }finally{await browser.close();}
+});
+
+import {sharedBoardObservations,sharedWriter,importSharedProject} from '../../src/editor/shared-project.js';
+import {ProjectService} from '../../src/editor/project-service.js';
+import {applyProgress} from '../../src/editor/progress-fill.js';
+import {sha} from '../../src/editor/plugin-release.js';
+import {Readable} from 'node:stream';
+import {gunzipSync} from 'node:zlib';
+
+test('共享工程保留独立采用和线性进度裁剪，移除本机记录，缺失观察不按人工布局推断',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-shared-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const service=new ProjectService(join(root,'接收端')),folder=join(root,'叠境工程');
+ const name='界'.repeat(120)+' · 恢复副本';
+ const writer=await sharedWriter(service,folder,name);
+ const original=solidPng(100,30,25),adopted=solidPng(100,30,65),list=Buffer.from(adoptionFixtureList);
+ const image={id:randomUUID(),componentId:randomUUID(),versionId:randomUUID(),type:'image',name:'进度',
+  x:20,y:4,width:100,height:20,imageFit:'cover',componentDefinition:{englishName:'progress',localPath:'secret'}};
+ applyProgress(image,{progress:{value:0.3,direction:'left-to-right'}});
+ const version={layout:{width:100,height:30,layers:[image]},source:{sha256:sha(original),mime:'image/png'},
+  list:{sha256:sha(list),observations:[],ordinaryTexts:[],artworkTexts:[]},
+  assets:[{...image,sha256:sha(original)}]};
+ const input={version,original,list,assetBytes:async()=>original};
+ try{
+  await writer.page({name:'只有分层'},input);
+  await writer.page({name:'分别采用',wholeVersionId:randomUUID()},{...input,whole:{mime:'image/png',sha256:sha(adopted),bytes:adopted}});
+  await writer.finish({});
+ }finally{await writer.close();}
+ const bytes=await readFile(join(folder,'界'.repeat(70)+'.layerscene'));
+ const end=bytes.length-36-Buffer.byteLength('LayerScene/1'),size=bytes.readUInt32BE(end+32);
+ const index=gunzipSync(bytes.subarray(end-size,end)).toString('utf8');
+ assert.equal(JSON.parse(index).pages.length,2);
+ assert.doesNotMatch(index,/localPath|secret|revisionHistory|requestId|taskId|authorization/);
+ await assert.rejects(importSharedProject(service,Readable.from([bytes.subarray(1)])),/损坏/);
+ const {project}=await importSharedProject(service,Readable.from([bytes]));
+ assert.equal(project.name,name);
+ assert.equal(project.pages.length,2);
+ const [first,second]=project.pages;
+ assert.equal(first.imageVersionCanvas.adoptedWhole,undefined);
+ assert.equal(second.imageVersionCanvas.adoptions[0].componentSource.sha256,sha(adopted));
+ assert.equal(second.imageVersionCanvas.adoptions[1].componentSource.sha256,sha(original));
+ assert.equal(first.instances[0].imageFit,'cover');
+ assert.equal(first.instances[0].clip.width,30);
+ assert.equal(first.instances[0].componentDefinition.localPath,undefined);
+ assert.deepEqual(project.canvasComponentLists[0].observations,[]);
+ assert.equal(project.versions.length,1);
+});
+
+test('共享工程接收途中没有半成品工程目录，中断后保留原工程',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-shared-partial-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const service=new ProjectService(root);
+ const {id}=await service.create({name:'接收方原工程',width:100,height:100});
+ const before=await readdir(root);
+ let visible;
+ async function* interrupted(){
+  yield Buffer.from('LayerScene');
+  visible=(await readdir(root)).filter(n=>/^[0-9a-f-]{36}$/.test(n));
+  throw Error('传送中断');
+ }
+ await assert.rejects(importSharedProject(service,Readable.from(interrupted())),/无法导入/);
+ assert.deepEqual(visible,[id]);
+ assert.deepEqual(await readdir(root),before);
+});
+
+test('分别采用的整图带走自己的清单和组件，接收端能修改观察、增删组件再还原',async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ const source=solidPng(80,60,90),png=source.toString('base64');
+ const {referenceId}=await f.ok(f.projectPath+'/references',{pageId:f.pageId,name:'整图定稿.png',role:'structure',canvasAction:'replace',png});
+ const base='/api/canvas/component-observation',restoration='/api/canvas/component-restoration';
+ const whole={projectId:f.projectId,pageId:f.pageId,sourceVersionId:referenceId};
+ const {target}=await f.ok(base+'/prepare',whole);
+ const list=adoptionFixtureList+'| C02 | 确认按钮 | 按钮外边框，排除文字 | 透明PNG | confirm-button |\n';
+ const listPath=target.filePath.replace(/\.[^.]+$/,'(组件列表).md');
+ await writeFile(listPath,list);
+ const {revisionId}=await f.ok(base+'/publish',{target,listPath,listSha256:sha(list),
+  observations:['C01','C02'].map((componentId,z)=>({componentId,z,referenceBBox:z?[36,3,66,25]:[4,3,34,25],
+   includes:'连续边框',excludes:'按钮文字',evidence:'逐项核对实际边界',status:'observed',observationMethod:'actual-image-review'})),
+  ordinaryTexts:[{content:'确认',classification:'fixed',purpose:'标题',referenceBBox:[38,34,70,46],evidence:'核对文字',z:2,
+   style:{fontFamily:'sans-serif',fontSize:12,color:'#a45124',textAlign:'center',fontWeight:700}}]});
+ for(const [id,versionId] of [[referenceId,referenceId],[node.id,node.versionId]])
+  await f.ok(f.route+'/nodes/'+id+'/versions/'+versionId+'/adopt',{});
+ const scope=await confirmRestoration(f,f.projectPath+'/pages/'+f.pageId+'/restoration',node.versionId);
+ const delivery=f.projectPath+'/delivery',before=await f.ok(delivery);
+ const parts={C01:solidPng(30,22,77),C02:solidPng(30,22,117)};
+ await legacyReceipt(f,{...whole,componentRevision:revisionId,sourceSha256:sha(source),listSha256:sha(list)},parts,true);
+ const {planDigest}=await f.ok(delivery);
+ assert.notEqual(planDigest,before.planDigest);
+ const sent=await f.ok(delivery,{directory:f.root,mode:'all',formalOnly:true,selected:[scope],planDigest});
+ const {files:[file]}=JSON.parse(await readFile(join(sent.shared.directory,'manifest.json')));
+ const bytes=await readFile(join(sent.shared.directory,file.path));
+ const res=await fetch(f.url.origin+'/api/shared-project-import',{method:'POST',body:bytes,headers:{
+  'X-LayerScene-Token':(await(await fetch(f.url.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1]}});
+ const result=await res.json();
+ assert.equal(res.status,201,JSON.stringify(result.error));
+ const p=result.project,[page]=p.pages,original=page.imageVersionCanvas.adoptedWhole;
+ assert.equal(p.canvasComponentLists.length,2);
+ const next=p.canvasComponentLists.find(c=>c.sourceVersionId===original.versionId);
+ assert.equal(next.sourceSha256,sha(source));
+ assert.equal(next.ordinaryTexts[0].content,'确认');
+ assert.deepEqual(next.importedAssets.map(a=>a.sha256),Object.values(parts).map(sha));
+ assert.ok(!JSON.stringify(p).includes(f.pageId));
+ for(const o of next.observations){
+  assert.equal(o.sourceReferenceId,original.versionId);assert.equal(o.inputDigest,next.id);assert.equal(o.pageId,page.id);
+ }
+ const context={projectId:p.id,pageId:page.id,sourceVersionId:original.versionId};
+ const current=async()=>(await f.ok(base+'/prepare',context)).list;
+ const edit=l=>({...context,sourceSha256:next.sourceSha256,componentRevision:l.id,listSha256:l.listSha256,observationVersion:l.observationVersion??0});
+ const box=[3,3,33,25];
+ await f.ok(base+'/save-position',{...edit(next),componentId:'C01',referenceBBox:box,evidence:'接收端手工复核位置',z:0});
+ assert.deepEqual((await current()).observations.find(o=>o.componentId==='C01').referenceBBox,box);
+ const state=async item=>f.ok(restoration+'/state?'+new URLSearchParams({...context,componentRevision:item.id}));
+ const ready=await state(next);
+ assert.equal(ready.restoration.available,2);
+ assert.equal(ready.restoration.status,'ready');
+ const {revision}=await f.ok('/api/projects/'+p.id);
+ const made=await f.ok(restoration+'/generate-node',{...context,componentRevision:next.id,nodeId:original.nodeId,
+  imageVersionId:original.versionId,versionId:ready.restoration.versionId,revision});
+ assert.ok(made.nodeId);
+ await f.ok(base+'/change-members',{...edit(await current()),operation:'add'});
+ assert.equal((await state(await current())).restoration.available,2);
+ await f.ok(base+'/change-members',{...edit(await current()),operation:'remove',componentId:'C01'});
+ const changed=await current();
+ assert.equal(changed.rows[0].englishName,'confirm-button');
+ assert.deepEqual(changed.importedAssets.map(a=>[a.rowId,a.sha256]),[['C01',sha(parts.C02)]]);
+});
+
+test('采用同一整图后单独更新位置，交付分别保留当前清单和分层稿冻结依据',async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ const {assets:[rendered]}=await f.ok(f.route+'/nodes/'+node.id+'/versions/'+node.versionId+'/layers');
+ await f.ok(f.route+'/nodes/'+f.source.id+'/versions/'+f.source.versionId+'/adopt',{});
+ await f.ok(f.route+'/nodes/'+node.id+'/versions/'+node.versionId+'/adopt',{});
+ const scope=await confirmRestoration(f,f.projectPath+'/pages/'+f.pageId+'/restoration',node.versionId);
+ const delivery=f.projectPath+'/delivery',before=await f.ok(delivery),box=[9,3,39,25];
+ await f.ok('/api/canvas/component-observation/save-position',{...f.target,sourceSha256:sha(f.sourceBytes),
+  listSha256:sha(adoptionFixtureList),observationVersion:0,componentId:'C01',referenceBBox:box,z:0,evidence:'人工核对底板偏移'});
+ const {planDigest}=await f.ok(delivery);
+ assert.notEqual(planDigest,before.planDigest);
+ const sent=await f.ok(delivery,{directory:f.root,mode:'all',formalOnly:true,selected:[scope],planDigest});
+ const {files:[file]}=JSON.parse(await readFile(join(sent.shared.directory,'manifest.json')));
+ const service=new ProjectService(join(f.root,'接收方'));
+ const {project}=await importSharedProject(service,Readable.from([await readFile(join(sent.shared.directory,file.path))]));
+ assert.equal(project.referencePlanning.references.length,1);
+ assert.equal(project.canvasComponentLists.length,1);
+ const [list]=project.canvasComponentLists,[page]=project.pages,{adoptedLayered:layer,adoptedWhole:whole}=page.imageVersionCanvas;
+ assert.deepEqual(list.observations.map(o=>o.referenceBBox),[box]);
+ assert.equal(list.sourceVersionId,whole.versionId);
+ assert.deepEqual(list.importedAssets.map(a=>a.sha256),[rendered.sha256]);
+ const frozen=JSON.parse(await readFile(join(service.directory(project.id),'image-version-canvas',page.id,layer.nodeId,layer.versionId,'layout.json')));
+ assert.deepEqual(frozen.restoration.list.observations.map(o=>o.referenceBBox),[[4,3,34,25]]);
+ assert.equal(frozen.restoration.source.versionId,whole.versionId);
+});
+
+test('整图混合独立项和共用项时，组件归属、摆放及实际素材都归接收工程',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-shared-mixed-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const service=new ProjectService(join(root,'接收端')),folder=join(root,'分享');
+ const writer=await sharedWriter(service,folder,'混合页');
+ const image={id:randomUUID(),versionId:randomUUID(),componentId:randomUUID(),name:'底板',type:'image',x:0,y:0,width:50,height:50};
+ const original=solidPng(80,60),list=Buffer.from(adoptionFixtureList),part=solidPng(40,40,60);
+ const version={source:{mime:'image/png',sha256:sha(original)},layout:{width:80,height:60,layers:[image]},
+  assets:[{...image,sha256:sha(original)}],list:{sha256:sha(list)}};
+ const series={kind:'shared',componentId:'S-plate',source:{sourceSha256:sha(part),revisionId:'母版记录'},
+  definition:{id:'S-plate',englishName:'plate',name:'签到框',description:'连续边框',outputType:'透明PNG'},
+  referenceBBox:[0,0,40,40],z:1,includes:'边框',excludes:'图标',evidence:'核对本图左侧签到框'};
+ const own={componentId:'C01',referenceBBox:[1,1,20,20],z:2,instanceDetails:[{z:2,owner:'plate',ownerInstance:0}],
+  includes:'底板',excludes:'边框',evidence:'左侧小底板',status:'observed',observationMethod:'actual-image-review'};
+ const selection={list:{listSha256:sha(list),observations:[own,series],seriesReview:[series]},listBytes:async()=>list,
+  async *assets(){yield {rowId:'S-plate',bytes:part,sha256:sha(part)};yield {rowId:'C01',bytes:original,sha256:sha(original)};}};
+ try{
+  await writer.page({name:'签到',wholeVersionId:randomUUID()},{version,original,list,assetBytes:async()=>original,
+   whole:{mime:'image/png',sha256:sha(original),bytes:original,selection}});
+  await writer.finish({});
+ }finally{await writer.close();}
+ const {project}=await importSharedProject(service,Readable.from([await readFile(join(folder,'混合页.layerscene'))]));
+ const [received]=project.canvasComponentLists;
+ assert.deepEqual(received.rows.map(r=>[r.id,r.englishName]),[['C01','sign-in-panel'],['C02','plate']]);
+ assert.equal(received.observations[0].instanceDetails[0].owner,'plate');
+ assert.deepEqual(received.observations[1].referenceBBox,series.referenceBBox);
+ assert.deepEqual(received.importedAssets.map(a=>[a.rowId,a.sha256]),[['C02',sha(part)],['C01',sha(original)]]);
+ assert.ok(!JSON.stringify(project).includes('母版记录'));
+ assert.equal(series.componentId,'S-plate');
+});
+
+test('同图同清单只新采用组件时，交付当前组件并保留分层稿的旧素材',async t=>{
+ const f=await fixture(t),{node}=await prepareAdoptionRestoration(f.ok,f,f.root);
+ const base=f.route+'/nodes/'+node.id+'/versions/'+node.versionId;
+ const {assets:[original]}=await f.ok(base+'/layers');
+ await f.ok(f.route+'/nodes/'+f.source.id+'/versions/'+f.source.versionId+'/adopt',{});
+ await f.ok(base+'/adopt',{});
+ const scope=await confirmRestoration(f,f.projectPath+'/pages/'+f.pageId+'/restoration',node.versionId);
+ const delivery=f.projectPath+'/delivery',before=await f.ok(delivery);
+ const replacement=solidPng(30,22,101);
+ await legacyReceipt(f,{...f.target,sourceSha256:sha(f.sourceBytes),listSha256:sha(adoptionFixtureList)},{C01:replacement},true);
+ const {planDigest}=await f.ok(delivery);
+ assert.notEqual(planDigest,before.planDigest);
+ const sent=await f.ok(delivery,{directory:f.root,mode:'all',formalOnly:true,selected:[scope],planDigest});
+ const {files:[file]}=JSON.parse(await readFile(join(sent.shared.directory,'manifest.json')));
+ const service=new ProjectService(join(f.root,'接收方'));
+ const {project}=await importSharedProject(service,Readable.from([await readFile(join(sent.shared.directory,file.path))]));
+ const [list]=project.canvasComponentLists,[page]=project.pages;
+ assert.deepEqual(list.importedAssets.map(a=>a.sha256),[sha(replacement)]);
+ const layer=page.instances.find(l=>l.type==='image');
+ assert.equal(project.versions.find(v=>v.id===layer.versionId).sha256,original.sha256);
+ assert.notEqual(original.sha256,sha(replacement));
+ assert.equal(project.canvasComponentLists.length,1);
+ assert.equal(project.referencePlanning.references.length,1);
 });

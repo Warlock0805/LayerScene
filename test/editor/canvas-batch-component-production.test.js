@@ -4,6 +4,8 @@ import {execFile} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
+import {Readable} from 'node:stream';
+import {sharedWriter,importSharedProject} from '../../src/editor/shared-project.js';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
@@ -570,6 +572,23 @@ test('系列纯置灰页用零行清单还原原版，重开保留本页文字�
  assert.equal(after.assets[0].sha256,before.assets[0].sha256);
  assert.equal(after.restoration.list.sha256,sha(emptyList));
  assert.equal(after.restoration.generated.assets[0].source.revisionId,source.revisionId);
+ const folder=join(f.root,'跨机交付'),service=new ProjectService(join(f.root,'接收端'));
+ const writer=await sharedWriter(service,folder,'系列活动');
+ try{
+  await writer.page({itemId:child.pageId,name:'活动',wholeVersionId:child.source.id},{
+   version:{...after,...after.restoration},original:await readFile(child.analysisTarget.filePath),list:Buffer.from(emptyList),
+   assetBytes:async a=>Buffer.from(await (await f.request(a.url)).arrayBuffer())});
+  await writer.finish({});
+ }finally{await writer.close();}
+ const bytes=await readFile(join(folder,'系列活动.layerscene'));
+ const {project}=await importSharedProject(service,Readable.from([bytes]));
+ const [revision]=project.canvasComponentLists,[page]=project.pages;
+ assert.deepEqual(revision.rows.map(row=>[row.id,row.englishName]),[['C01','panel']]);
+ assert.deepEqual(revision.importedAssets.map(a=>[a.rowId,a.sha256]),[['C01',after.assets[0].sha256]]);
+ assert.deepEqual(revision.observations.map(o=>[o.componentId,o.referenceBBox,o.repeatBoxes]),[['C01',gray.referenceBBox,gray.repeatBoxes]]);
+ assert.deepEqual(page.instances.filter(l=>l.type==='image').map(l=>[l.restorationMember.id,l.componentDefinition.id,l.presentation.grayscale,l.placementId]),
+  [['C01','C01',1,'right'],['C01','C01',1,'left']]);
+ assert.ok(!JSON.stringify(project).includes(source.revisionId));
  assert.deepEqual((await f.plugin('state')).workItems[1].runs,[]);
 });
 

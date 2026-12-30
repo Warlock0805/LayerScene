@@ -17,14 +17,15 @@ const pageScope=({itemId,versionId,confirmationId,reviewDigest})=>({itemId,versi
 
 export const projectDeliveryTool={
  name:'layerscene_project_delivery',
- description:'生成或查询画布的正式美术包和程序包。prepare 核对整批或明确选页并返回保存版次与待处理项。用户明确要求交付后，submit 沿用返回的 scope 和用户选定的本机交付目录。state 沿原 deliveryId 读取同一回执。用 url 在原界面打开双包。',
+ description:'生成或查询画布的正式美术包、程序包和可继续编辑的叠境工程。prepare 核对整批或明确选页并返回保存版次与待处理项。用户明确要求交付后，submit 沿用返回的 scope 和用户选定的本机交付目录。state 沿原 deliveryId 读取同一回执。用 url 在原界面打开双包。',
  inputSchema:{type:'object',required:['action','canvasUrl'],additionalProperties:false,properties:{
   action:{type:'string',enum:['prepare','submit','state']},
   canvasUrl:{type:'string',description:'经核对的原工程画布完整地址'},
   mode,
+  includeProject:{type:'boolean',description:'prepare 时默认附带可编辑的叠境工程。用户选择仅交付双包时传 false。'},
   pageIds:{type:'array',minItems:1,uniqueItems:true,items:id,description:'部分交付时用户已明确选定的所有界面 ID'},
   scope:{type:'object',required:scopeFields,additionalProperties:false,properties:{
-   mode,planDigest:{type:'string',pattern:digestPattern},deliveryId,
+   mode,includeProject:{type:'boolean'},planDigest:{type:'string',pattern:digestPattern},deliveryId,
    selected:{type:'array',minItems:1,items:{type:'object',required:pageFields,properties:revision,additionalProperties:false}}
   },description:'prepare 返回的原交付范围及保存版次'},
   directory:{type:'string',minLength:1,description:'用户为此次双包指定的已有本机绝对目录'},
@@ -40,7 +41,7 @@ function uniqueIds(values){
 }
 
 function checkedScope(scope){
- if(!sameKeys(scope,scopeFields)||!mode.enum.includes(scope.mode)||!matches(digestPattern,scope.planDigest)||
+ if(!sameKeys(scope,typeof scope?.includeProject==='boolean'?[...scopeFields,'includeProject']:scopeFields)||!mode.enum.includes(scope.mode)||!matches(digestPattern,scope.planDigest)||
   !Array.isArray(scope.selected)||!scope.selected.every(page=>sameKeys(page,pageFields)&&
    pageFields.every(key=>matches(revision[key].pattern,page[key]))))
   throw new Error('请使用原交付范围、页面版次和适配确认。');
@@ -52,20 +53,20 @@ function checkedScope(scope){
 
 export async function useProjectDelivery(origin,args,api){
  const {action,canvasUrl,mode:requestedMode,pageIds,scope,directory,confirmed,deliveryId}=args;
- const accepted={prepare:['mode','pageIds'],submit:['scope','directory','confirmed'],state:['deliveryId']};
+ const accepted={prepare:['mode','pageIds','includeProject'],submit:['scope','directory','confirmed'],state:['deliveryId']};
  if(!Object.hasOwn(accepted,action)||Object.keys(args).some(key=>!['action','canvasUrl',...accepted[action]].includes(key))||
-  action==='prepare'&&(requestedMode!==undefined&&!mode.enum.includes(requestedMode)||
+  action==='prepare'&&(args.includeProject!==undefined&&typeof args.includeProject!=='boolean'||requestedMode!==undefined&&!mode.enum.includes(requestedMode)||
    pageIds!==undefined&&(requestedMode!=='partial'||!uniqueIds(pageIds)))||
   action==='submit'&&(typeof directory!=='string'||!directory.trim()||confirmed!==true)||
   action==='state'&&!matches(receiptPattern,deliveryId))
   throw new Error('请核对正式交付操作、原请求和明确的提交范围。');
  const {url,projectId,pageId}=canvasTarget(origin,canvasUrl);
  if(!projectId)throw new Error('请先核对正式交付所属的原工程。');
- const request=action==='submit'?checkedScope(scope):null;
+ let request=action==='submit'?checkedScope(scope):null;
  const base='/api/projects/'+projectId,delivery=base+'/delivery';
  const signal=AbortSignal.timeout(90000);
  const get=path=>api(path,undefined,{},signal);
- const canonicalScope=({mode,planDigest,selected})=>api(delivery+'/scope',{mode,planDigest,selected},{},signal);
+ const canonicalScope=({mode,planDigest,selected,includeProject})=>api(delivery+'/scope',{mode,planDigest,selected,...(includeProject===false?{includeProject}: {})},{},signal);
  function pageUrl(itemId,receipt){
   const address=new URL(origin);
   address.searchParams.set('canvas',url.searchParams.get('canvas'));
@@ -91,11 +92,12 @@ export async function useProjectDelivery(origin,args,api){
      item=>JSON.stringify(pageScope(item))===JSON.stringify(pageScope(page))))))
    return pending('回执的工程或保存版次与原请求不一致，请核对原交付记录。',{deliveryId:id});
   if(!value.formal)return pending('请在原界面核对正式交付所需的保存版次和适配确认。',{deliveryId:id});
-  const {art,program,...summary}=value;
+  if(expected&&value.availability==='moved')return null;
+  const {art,program,shared,...summary}=value;
   const pack=({path,sha256,directory})=>({path,sha256,directory});
   const itemId=value.pages.some(page=>page.itemId===pageId)?pageId:value.pages[0].itemId;
   return {status:value.availability==='available'?'completed':'pending',projectId,deliveryId:id,
-   originalPageUrl:pageUrl(itemId),url:pageUrl(itemId,id),receipt:{...summary,art:pack(art),program:pack(program)}};
+   originalPageUrl:pageUrl(itemId),url:pageUrl(itemId,id),receipt:{...summary,art:pack(art),program:pack(program),...(shared?{shared:pack(shared)}:{})}};
  }
  async function review(mode,pageIds){
   const plan=await get(delivery),selected=new Set(mode==='all'?plan.pages.map(page=>page.itemId):pageIds);
@@ -110,7 +112,7 @@ export async function useProjectDelivery(origin,args,api){
   if(missingPageIds.length)return pending('所选页面已不在此工程，请在原工程重新核对交付范围。',{...details,missingPageIds});
   if(included.some(item=>item.status!=='confirmed'||item.issues.length))
    return pending('请完成所选页面的待处理项，再核对正式交付。',details);
-  const scope=await canonicalScope({mode,planDigest:plan.planDigest,selected:included.map(pageScope)});
+  const scope=await canonicalScope({mode,planDigest:plan.planDigest,selected:included.map(pageScope),includeProject:args.includeProject??request?.includeProject});
   const saved=await receipt(scope.deliveryId,scope);
   if(saved?.receipt)return saved;
   for(const item of included){
@@ -134,13 +136,18 @@ export async function useProjectDelivery(origin,args,api){
   catch(error){if(!error.status||error.status>=500)return unknown(deliveryId);throw error;}
  }
  const id=request.deliveryId;
- if((await canonicalScope(request)).deliveryId!==id)
-  throw new Error('请求编号与原工程的交付范围不一致，请核对原请求。');
+ if((await canonicalScope(request)).deliveryId!==id){
+  // 旧版正式双包没有此选项。仅当原编号与双包范围严格匹配时沿用旧请求。
+  const original={...request,includeProject:false};
+  if(request.includeProject!==undefined||(await canonicalScope(original)).deliveryId!==id)
+   throw new Error('请求编号与原工程的交付范围不一致，请核对原请求。');
+  request=original;
+ }
  const saved=await receipt(id,request);
  if(saved)return saved;
  try{
   const {mode,planDigest,selected}=request;
-  await api(delivery,{mode,planDigest,selected,directory:directory.trim(),formalOnly:true},{},signal);
+  await api(delivery,{mode,planDigest,selected,...(request.includeProject===false?{includeProject:false}:{}),directory:directory.trim(),formalOnly:true},{},signal);
  }catch(error){
   if(!error.status||error.status>=500)return unknown(id);
   // The route may reject a plan that changed while it was being submitted.

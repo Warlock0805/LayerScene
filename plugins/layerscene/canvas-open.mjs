@@ -40,8 +40,18 @@ export async function openCanvas(origin,args,api){
   projectId&&projectName||pageId&&pageName||(pageId||pageName)&&!(projectId||projectName)){
   throw new Error('请提供明确的叠境工程及其界面。每项请选择标识或完整名称。');
  }
- await ensureCanvasEditor(origin);
+ const health=await ensureCanvasEditor(origin,{feedback:true});
+ if(health?.issue)return {url:origin.href,workflowIssue:health.issue};
  async function opened(url){
+  if(health?.challenge){
+   try{
+    const {sealDesktopOffer}=await import('./desktop-session.mjs');
+    const offer=await sealDesktopOffer(health.challenge);
+    if(offer)await api('/api/canvas/connect-desktop',offer);
+   }catch{
+    // 桌面接入不可用时仍可查看和编辑工程，创建或提交任务继续遵守既有连接核验。
+   }
+  }
   try{
    const {workflow,workflowIssue}=await api('/api/canvas/open-workflow');
    return workflow?{url,workflow}:{url,workflowIssue:workflowIssue||'请重新检查随附的打开画布规则'};

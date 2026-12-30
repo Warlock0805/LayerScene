@@ -1,18 +1,6 @@
 import {renderPagePreview} from './export-panel.js';
 import {fontAvailable} from './text-renderer.js';
-
-async function previewAsset(asset){
- const response=await fetch(asset.url);
- if(!response.ok)throw new Error('无法读取所选保存版本的组件原 PNG。');
- const blob=await response.blob();
- const png=await new Promise((resolve,reject)=>{
-  const reader=new FileReader();
-  reader.onload=()=>resolve(reader.result.split(',')[1]);
-  reader.onerror=()=>reject(new Error('无法读取组件原 PNG，请重试。'));
-  reader.readAsDataURL(blob);
- });
- return {...asset,png};
-}
+import {loadBatchLayoutAsset} from './batch-workbench-layout.js';
 
 export function createBatchArtDeliveryPanel({request,element}){
  const node=name=>document.getElementById(`batch-art-${name}`);
@@ -113,7 +101,7 @@ export function createBatchArtDeliveryPanel({request,element}){
    for(const [index,{itemId,versionId,name}] of prepared.pages.entries()){
     feedback(`正在合成「${name}」 · ${index+1} / ${prepared.pages.length}`);
     const snapshot=await request(`/${batch.id}/layout/${itemId}/versions/${versionId}`);
-    const assets=await Promise.all(snapshot.assets.map(previewAsset));
+    const assets=await Promise.all(snapshot.assets.map(loadBatchLayoutAsset));
     const png=await renderPagePreview({...snapshot,assets});
     const fonts=snapshot.layout.layers.filter(layer=>layer.type==='text').map(layer=>({
      instanceId:layer.id,fontFamily:layer.style.fontFamily,available:fontAvailable(layer.style.fontFamily),

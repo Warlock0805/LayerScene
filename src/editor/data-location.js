@@ -36,31 +36,66 @@ async function hasRemovalHistory(fs,root){
  return false;
 }
 
+const checkNames={
+ 'read-config':'读取数据位置配置','initialize':'初始化默认目录','resolve':'解析工程目录',
+ 'list':'列出工程目录','stat':'读取目录属性','read-project':'读取工程文件','read-marker':'读取工程标记',
+ 'test-write':'写入测试文件','test-cleanup':'清理测试文件','publish':'保存数据位置配置','check':'核对数据目录'
+};
+const systemErrors=new Set(('EACCES EAGAIN EBADF EBUSY EDQUOT EEXIST EFBIG EINVAL EIO EISDIR ELOOP EMFILE ENAMETOOLONG '+
+ 'ENFILE ENODEV ENOENT ENOMEM ENOSPC ENOTDIR ENOTEMPTY ENXIO EPERM EROFS ETIMEDOUT EXDEV UNKNOWN ERR_FS_FILE_TOO_LARGE').split(' '));
+function directoryDiagnostic(error,stage='check'){
+ const operation=error.stageName??stage;
+ const code=systemErrors.has(error.code)?error.code:error instanceof SyntaxError?'INVALID_JSON':'INVALID_DATA';
+ const syscall=['open','read','write','close','stat','lstat','realpath','scandir','mkdir','unlink','copyfile','link','rename','access','readlink','rmdir'].includes(error.syscall)?error.syscall:null;
+ return {stage:Object.hasOwn(checkNames,operation)?operation:stage,syscall,code};
+}
+async function checked(stage,action){
+ try{return await action();}
+ catch(error){error.stageName??=stage;throw error;}
+}
+function checkMessage(detail){
+ const code=[detail.syscall,detail.code].filter(Boolean).join(' ');
+ return checkNames[detail.stage]+'失败（'+code+'）。';
+}
+
+async function checkWritable(fs,directory){
+ const probe=join(directory,'.layerscene-check-'+randomUUID()+'.tmp');
+ try{await checked('test-write',()=>fs.writeFile(probe,'LayerScene',{flag:'wx',mode:0o600}));}
+ catch(error){
+  // 独占创建成功后的写入或关闭错误才属于本次探针。打开失败时保留同名文件。
+  if(['write','close'].includes(error.syscall))await fs.rm(probe,{force:true}).catch(()=>{});
+  throw error;
+ }
+ await checked('test-cleanup',()=>fs.rm(probe,{force:true}));
+}
 async function inspectDirectory(fs,directory,{existing=false,writable=false}={}){
  if(!isAbsolute(directory))fail('请输入既有工程目录的完整绝对路径。',400);
- const actual=await fs.realpath(directory),entries=await fs.readdir(actual,{withFileTypes:true}),projects=[];
- if(!(await fs.stat(actual)).isDirectory())fail('选择的位置不是文件夹。',400);
+ const actual=await checked('resolve',()=>fs.realpath(directory));
+ const entries=await checked('list',()=>fs.readdir(actual,{withFileTypes:true})),projects=[];
+ if(!(await checked('stat',()=>fs.stat(actual))).isDirectory())fail('选择的位置不是文件夹。',400);
  let recognizedRemoval=false;
  for(const entry of entries.filter(e=>projectId.test(e.name))){
   if(!entry.isDirectory()||entry.isSymbolicLink())fail('工程目录结构不符，请选择包含原始工程的目录。');
   let projectBytes;
-  try{projectBytes=await fs.readFile(join(actual,entry.name,'project.json'),'utf8');}
+  try{projectBytes=await checked('read-project',()=>fs.readFile(join(actual,entry.name,'project.json'),'utf8'));}
   catch(error){
    if(error.code!=='ENOENT'||!await hasPermanentRemovalReceipt(fs,actual,entry.name))throw error;
    // 旧版本可能在已清除目录中写入迟到回执，以同一工程的永久删除记录识别。
    recognizedRemoval=true;
    continue;
   }
-  const p=JSON.parse(projectBytes);
+  const p=await checked('read-project',()=>JSON.parse(projectBytes));
   if(p.id!==entry.name||p.schemaVersion!==1||typeof p.name!=='string'||!Array.isArray(p.pages)||!Array.isArray(p.versions)||!Array.isArray(p.components))fail('工程目录格式不符，请核对 project.json。');
   projects.push(p);
  }
  if(existing&&!projects.length&&!recognizedRemoval){
-  let marker;try{marker=JSON.parse(await fs.readFile(join(actual,'.layerscene-data.json'),'utf8'));}catch{}
+  let marker;
+  try{marker=await checked('read-marker',async()=>JSON.parse(await fs.readFile(join(actual,'.layerscene-data.json'),'utf8')));}
+  catch(error){if(error.code!=='ENOENT')throw error;}
   if(marker?.schemaVersion!==1&&!await hasRemovalHistory(fs,actual))
-   fail('所选目录没有可识别的 LayerScene 工程；请选择包含工程子目录的原数据目录。');
+   await checked('read-marker',()=>fail('所选目录没有可识别的 LayerScene 工程；请选择包含工程子目录的原数据目录。'));
  }
- if(writable){const probe=join(actual,'.layerscene-check-'+randomUUID()+'.tmp');try{await fs.writeFile(probe,'LayerScene',{flag:'wx',mode:0o600});}finally{await fs.rm(probe,{force:true}).catch(()=>{});}}
+ if(writable)await checkWritable(fs,actual);
  return {directory:actual,projects};
 }
 
@@ -205,8 +240,21 @@ export function requirePreflight(unlock,{root,privateDirectory,candidate,current
 }
 
 // 用户配置独立于程序与工程目录；只检查明确配置的位置及当前安装的历史位置。
-export async function openDataLocation({forUpdate=false,env=process.env,platform=process.platform,userHome=homedir(),installationRoot=installation,fs=filesystem,privateDirectory=editorPrivateDirectory({env,platform,userHome})}={}){
+export function restrictedDataLocation(privateDirectory,identity){
+  const root=join(privateDirectory,'projects');
+  const message=identity.role==='identity-mismatch'?
+   'Windows 登录用户与安装记录或数据目录不一致，已保护原工程。请切回原账号并核对 Codex 配置。仍有异常时请用浏览器下载反馈包，联系维护者核对。':
+   '编辑器未能核对 Windows 登录用户，已保护原工程。请使用原账号运行最新版安装程序核对安装，仍有异常时请用浏览器下载反馈包。';
+  const blocked=async()=>{throw Object.assign(new ProjectError(message,503),{errorCode:'EDITOR_IDENTITY'});};
+  const diagnostic={stage:'identity',syscall:null,code:identity.code??'EDITOR_IDENTITY'};
+  return {root,privateDirectory,runtimeDirectory:join(privateDirectory,'runtime'),sessionBlocked:true,
+   state:()=>({status:'unavailable',message,source:'unverified',identity,diagnostic,canSelect:false}),
+   assertAvailable:blocked,beginMutation:blocked,prepareUpdate:blocked};
+}
 
+export async function openDataLocation({forUpdate=false,identity,inspectProjectOwner,env=process.env,platform=process.platform,userHome=homedir(),installationRoot=installation,fs=filesystem,privateDirectory=editorPrivateDirectory({env,platform,userHome})}={}){
+
+ if(identity?.allowed===false)return restrictedDataLocation(privateDirectory,identity);
  async function checkLocation(directory){
   if(!releaseVersion)return;
   let current=resolve(directory);
@@ -221,30 +269,77 @@ export async function openDataLocation({forUpdate=false,env=process.env,platform
    }
   }
  }
- await checkLocation(privateDirectory);
  const configFile=join(privateDirectory,'data-location.json'),defaultRoot=join(privateDirectory,'projects');
- let config=null,status='ready',message='',source='configuration';
- try{if(!env.LAYERSCENE_EDITOR_ROOT){config=JSON.parse(await fs.readFile(configFile,'utf8'));if(config.schemaVersion!==1||typeof config.directory!=='string'||!isAbsolute(config.directory))throw new Error('format');}}
- catch(error){config=null;if(error.code!=='ENOENT'){status='unavailable';message='数据位置配置无法读取，请在设置中选择正确的既有工程目录。';}}
+ let config=null,status='ready',message='',source='configuration',diagnostic=null;
+ try{await checkLocation(privateDirectory);if(!env.LAYERSCENE_EDITOR_ROOT){config=JSON.parse(await fs.readFile(configFile,'utf8'));if(config.schemaVersion!==1||typeof config.directory!=='string'||!isAbsolute(config.directory))throw new Error('format');}}
+ catch(error){if(error.status)throw error;config=null;if(error.code!=='ENOENT'){status='unavailable';diagnostic=directoryDiagnostic(error,'read-config');message=checkMessage(diagnostic)+'数据位置配置无法读取，请在设置中核对原配置及访问权限。';}}
  let root=resolve(env.LAYERSCENE_EDITOR_ROOT||config?.directory||defaultRoot),pendingDirectory=env.LAYERSCENE_EDITOR_ROOT?null:config?.pendingDirectory??null;
- await checkLocation(root);
  if(env.LAYERSCENE_EDITOR_ROOT)source='environment';else if(!config)source='default';
  async function save(value){
   const temporary=join(privateDirectory,'.data-location-'+randomUUID()+'.tmp');
   try{await fs.mkdir(privateDirectory,{recursive:true});await fs.writeFile(temporary,JSON.stringify(value),{flag:'wx',mode:0o600});await fs.rename(temporary,configFile);}
-  catch{await fs.rm(temporary,{force:true}).catch(()=>{});fail('数据位置设置保存失败，原目录和原配置保持有效。请检查本机配置目录权限和磁盘空间。',500);}
- }
- if(status==='ready')try{
-  if(source==='default'){
-   const stableExists=await fs.stat(root).then(()=>true,error=>{if(error.code!=='ENOENT')throw error;return false;});
-   const legacy=join(installationRoot,'.runtime','editor-projects');
-   const exists=await fs.stat(legacy).then(()=>true,error=>{if(error.code!=='ENOENT')throw error;return false;});
-   if(stableExists){await inspectDirectory(fs,root,{existing:true});await save({schemaVersion:1,directory:root});}
-   else if(exists){status='selection-required';message='发现当前安装的既有工程目录，请在设置中明确选择后接入：'+legacy;}
-   else{await fs.mkdir(privateDirectory,{recursive:true});await fs.mkdir(root);await fs.writeFile(join(root,'.layerscene-data.json'),JSON.stringify({schemaVersion:1}),{flag:'wx'});await save({schemaVersion:1,directory:root});}
+  catch(error){
+   if(error.code!=='EEXIST')await fs.rm(temporary,{force:true}).catch(()=>{});
+   const detail=directoryDiagnostic(error,'publish');
+   const failure=new ProjectError(checkMessage(detail)+'数据位置设置保存失败，原目录和原配置保持有效。请检查本机配置目录权限和磁盘空间。',500);
+   throw Object.assign(failure,{stageName:detail.stage,code:detail.code,syscall:detail.syscall});
   }
-  if(status==='ready')await inspectDirectory(fs,root,{existing:forUpdate||source!=='environment',writable:true});
- }catch(error){status='unavailable';message=error.status?error.message:'已配置的工程目录不可用，请在设置中检查目录是否存在及访问权限；原配置已保留。';}
+ }
+ let issue=status==='unavailable'?'DATA_CONFIG_INVALID':null;
+ // 先写完整，再独占发布。并发启动只复用已经核对的结果，避免覆盖后来保存的设置。
+ async function publishInitial(file,value){
+  const temporary=join(privateDirectory,'.data-location-'+randomUUID()+'.tmp');
+  try{
+   await fs.writeFile(temporary,JSON.stringify(value),{flag:'wx',mode:0o600});
+   try{await fs.link(temporary,file);}
+   catch(error){
+    if(['ENOSYS','ENOTSUP','EPERM'].includes(error.code))await fs.copyFile(temporary,file,filesystem.constants.COPYFILE_EXCL);
+    else throw error;
+   }
+  }catch(error){if(error.code!=='EEXIST')throw error;}
+  finally{await fs.rm(temporary,{force:true}).catch(()=>{});}
+ }
+ async function prepareDefault(){
+  const info=await fs.lstat(root).catch(error=>{if(error.code!=='ENOENT')throw error;});
+  if(info&&(forUpdate||!info.isDirectory()||(await fs.readdir(root)).length))return;
+  const legacy=join(installationRoot,'.runtime','editor-projects');
+  if(await fs.stat(legacy).catch(error=>{if(error.code!=='ENOENT')throw error;})){
+   status='selection-required';message='发现当前安装的既有工程目录，请在设置中明确选择后接入：'+legacy;
+   return;
+  }
+  // 仅初始化没有配置、没有旧工程且仍为空的默认位置。其他实例可能也在首次启动。
+  await fs.mkdir(root,{recursive:true});
+  if(!(await fs.lstat(root)).isDirectory()||(await fs.readdir(root)).length)return;
+  await publishInitial(join(root,'.layerscene-data.json'),{schemaVersion:1});
+ }
+ async function checkRoot(){
+  try{
+   await checked('resolve',()=>checkLocation(root));
+   if(source==='default'&&!config){
+    await checked('initialize',prepareDefault);
+    if(status==='selection-required')return;
+   }
+   await inspectDirectory(fs,root,{existing:forUpdate||source!=='environment',writable:true});
+   if(source==='default'&&!config){
+    const initial={schemaVersion:1,directory:root};
+    await checked('publish',()=>publishInitial(configFile,initial));
+    if(await checked('read-config',()=>fs.readFile(configFile,'utf8'))!==JSON.stringify(initial))fail('数据位置配置已变化，请重新启动以核对原配置。');
+    config=initial;
+   }
+   status='ready';issue=null;diagnostic=null;message='';
+  }catch(error){
+   status='unavailable';diagnostic=directoryDiagnostic(error);
+   const reason={
+    ENOENT:['DATA_MISSING','工程目录不可用，目录或工程文件缺失。请恢复原位置后刷新列表，或在设置中选择既有工程目录。'],
+    ENOSPC:['DATA_FULL','工程目录所在磁盘空间不足，请清理空间后刷新列表。'],
+    EACCES:['DATA_ACCESS','工程目录不可用，请检查读写权限后刷新列表。'],
+    EPERM:['DATA_ACCESS','工程目录不可用，请检查读写权限后刷新列表。']
+   }[error.code];
+   issue=reason?.[0]??'DATA_UNAVAILABLE';
+   message=checkMessage(diagnostic)+(error.status?error.message:reason?.[1]??'工程目录不可用，请在设置中检查目录和工程文件后刷新列表。');
+  }
+ }
+ if(status==='ready')await checkRoot();
  if(forUpdate&&pendingDirectory)fail('数据位置待迁移或启用，请先在画布设置中核对。');
  if(pendingDirectory)try{
   await checkLocation(pendingDirectory);
@@ -254,9 +349,18 @@ export async function openDataLocation({forUpdate=false,env=process.env,platform
   const target=await inspectDirectory(fs,pendingDirectory,{existing:true,writable:true});await assertSafe(fs,target.directory);
   const activated={...(target.directory===root?config:{}),schemaVersion:1,directory:target.directory,...(config?.migration?{migrationIndex:{id:config.migration.id,sha256:hash(await fs.readFile(join(target.directory,markerName)))}}:{})};
   delete activated.pendingDirectory;delete activated.migration;
-  await save(activated);config=activated;root=target.directory;pendingDirectory=null;status='ready';message='';
- }catch(error){message='待启用目录尚未切换：'+(error.status?error.message:'请检查目标目录、权限及原任务状态。');}
- const state=()=>({status,message,source,currentDirectory:root,backupDirectory:join(root,'.backups'),privateDirectory,runtimeDirectory:join(privateDirectory,'runtime'),configFile,canSelect:source!=='environment',pendingDirectory,migration:migrationState()});
+  await save(activated);config=activated;root=target.directory;pendingDirectory=null;status='ready';issue=null;diagnostic=null;message='';
+ }catch(error){
+  diagnostic=directoryDiagnostic(error);
+  message='待启用目录尚未切换：'+(error.status?error.message:checkMessage(diagnostic)+'请检查目标目录、权限及原任务状态。');
+ }
+ async function refreshOwner(){
+  if(!identity||!inspectProjectOwner)return;
+  const projectOwner=await inspectProjectOwner(root).catch(()=>'unknown');
+  identity={...identity,projectOwner};
+ }
+ await refreshOwner();
+ const state=()=>({status,message,source,identity,diagnostic,currentDirectory:root,backupDirectory:join(root,'.backups'),privateDirectory,runtimeDirectory:join(privateDirectory,'runtime'),configFile,canSelect:source!=='environment',pendingDirectory,migration:migrationState()});
  let updating=false,selecting=false,inspection=null,migrating=false,activeWrites=0;
  async function readMigrationIndex(){
   if(!config?.migrationIndex)return null;
@@ -267,7 +371,18 @@ export async function openDataLocation({forUpdate=false,env=process.env,platform
  }
  const migrationState=()=>({targetDirectory:pendingDirectory,status:config?.migration?'verified':null});
  return {root,privateDirectory,runtimeDirectory:join(privateDirectory,'runtime'),configFile,state,
-  async assertAvailable(){if(status!=='ready')fail(message,503);try{await fs.readdir(root);}catch{fail('已配置的工程目录不可达，请打开设置核对；原配置已保留。',503);}},
+  async assertAvailable({retry=false}={}){
+   if(retry&&status==='unavailable'&&issue!=='DATA_CONFIG_INVALID'&&!pendingDirectory&&!selecting&&!updating&&!migrating){
+    selecting=true;
+    try{await checkRoot();await refreshOwner();}finally{selecting=false;}
+   }
+   if(status!=='ready')throw Object.assign(new ProjectError(message,503),{errorCode:issue});
+   try{await fs.readdir(root);}catch(error){
+    status='unavailable';diagnostic=directoryDiagnostic(error,'list');issue='DATA_UNAVAILABLE';
+    message=checkMessage(diagnostic)+'已配置的工程目录不可达，请打开设置核对，原配置已保留。';
+    throw Object.assign(new ProjectError(message,503),{errorCode:issue});
+   }
+  },
   hasMigration:!!config?.migrationIndex,
   async resolveArtifact(id,artifact,file){
    const index=await readMigrationIndex();if(!index)return structuredClone(artifact);
@@ -385,8 +500,7 @@ export async function openDataLocation({forUpdate=false,env=process.env,platform
     const entries=await fs.readdir(target).catch(error=>{if(error.code==='ENOENT')return [];throw error;});
     if(entries.length)fail('目标目录已有内容，请选择新的空目录；已有文件保持原样。');
     const parent=await fs.stat(target).then(()=>target,error=>{if(error.code==='ENOENT')return dirname(target);throw error;});
-    const probe=join(parent,'.layerscene-check-'+randomUUID()+'.tmp');
-    try{await fs.writeFile(probe,'check',{flag:'wx',mode:0o600});}finally{await fs.rm(probe,{force:true}).catch(()=>{});}
+    await checkWritable(fs,parent);
     const inventory=await snapshot(fs,root),requiredBytes=inventory.files.reduce((sum,f)=>sum+f.size,0),capacity=await fs.statfs(parent);
     const availableBytes=Number(capacity.bavail)*Number(capacity.bsize);
     if(availableBytes<requiredBytes+65536)fail('目标磁盘可用空间不足，请选择空间充足的位置。');
@@ -467,14 +581,18 @@ export async function openDataLocation({forUpdate=false,env=process.env,platform
    selecting=true;
    try{
     const target=await inspectDirectory(fs,input.directory,{existing:true,writable:true});
-    if(target.directory===root)return {...state(),message:'当前目录已在使用，数据位置设置保持。'};
+    if(target.directory===root){
+     if(status==='unavailable'&&issue!=='DATA_CONFIG_INVALID'&&!pendingDirectory)await checkRoot();
+     if(status!=='ready')fail(message);
+     return {...state(),message:'当前目录已在使用，数据位置设置保持。'};
+    }
     if(target.directory!==root&&await fs.stat(join(target.directory,markerName)).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error;}))fail('所选位置包含迁移记录，请通过“核对未完成迁移”核对源与目标，不能直接接入迁移快照。');
     await assertSourceSafe(fs,root,service,privateDirectory,target.directory);
     await assertSafe(fs,target.directory);
     if(activeWrites)fail('工程或原请求正在处理，请等待完成后重新核对。');
     const selected={schemaVersion:1,directory:root,pendingDirectory:target.directory};await save(selected);config=selected;
     pendingDirectory=target.directory;return {...state(),message:'数据位置已保存，将在下次启动时核对并启用。当前服务继续使用原位置，请先保存工程并完成任务核对。'};
-   }catch(error){if(error.status)throw error;fail('既有目录不可读取、格式不符或无法写入，请检查所选目录及权限；原配置已保留。');}
+   }catch(error){if(error.status)throw error;fail(checkMessage(directoryDiagnostic(error))+'请核对所选工程目录、格式和读写权限，原配置已保留。');}
    finally{selecting=false;}
   },
  };

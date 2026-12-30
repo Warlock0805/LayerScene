@@ -33,10 +33,13 @@ if($Denied){
     catch { if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw} }
     if($env:LAYERSCENE_TEST_CLI_DOWNLOAD -ne '1'){Write-Host 'PASS cancel';return}
     $setup.ConfirmDownload=[Func[bool]]{ $answers.Add($true); return $true }
+    if($setup.Detect() -or $answers.Count -ne 2){throw '备用命令探测结果不符'}
+    $detectedLog=$setup.LogPath
 }
 if(!$setup.Install()){throw '首次安装未完成'}
 if($Denied){
     $env:PATH=$originalPath
+    if($setup.LogPath -ne $detectedLog){throw '缺少完整的检查与安装日志'}
     $log=[IO.File]::ReadAllText($setup.LogPath)
     if($answers.Count -ne 2 -or $log -notmatch 'Win32=5\b' -or $log -notmatch '备用命令 SHA-256 核对通过' -or $log -notmatch '核对完成'){throw '缺少确认、切换或验收日志'}
     if($log.Contains($Root) -or $log.Contains($env:USERPROFILE)){throw '诊断中包含个人路径'}
@@ -58,6 +61,10 @@ if($Denied){Write-Host "PASS $version";return}
 $config=Join-Path $env:CODEX_HOME 'config.toml'
 $before=[Convert]::ToBase64String([IO.File]::ReadAllBytes($config))
 if($setup.Install()){throw '重复安装未跳过'}
+$cacheFile=Join-Path $env:CODEX_HOME "plugins\cache\layerscene-local\layerscene\$version\canvas.json"
+$hash=[Convert]::ToBase64String([IO.File]::ReadAllBytes($cacheFile))
+[IO.File]::WriteAllText($cacheFile,'{}')
+if($setup.Install() -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($cacheFile)) -ne $hash){throw '插件缓存修复失败'}
 
 function Assert-SetupBlocked($instance,$reason) {
     try { [void]$instance.Install() }
@@ -99,7 +106,13 @@ try {
     $form.Opacity=0
     $form.ShowInTaskbar=$false
     $form.Show()
-    $button=$form.Controls | Where-Object Text -EQ '安装到 Codex'
+    $button=$form.AcceptButton
+    $limit=[DateTime]::UtcNow.AddSeconds(60)
+    while(!$button.Enabled -and [DateTime]::UtcNow -lt $limit){
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 50
+    }
+    if($button.Text -ne '重试'){throw ('未识别来源冲突 '+$button.Text)}
     $button.PerformClick()
     $limit=[DateTime]::UtcNow.AddSeconds(90)
     while(!$button.Enabled -and [DateTime]::UtcNow -lt $limit){
@@ -112,6 +125,17 @@ try {
 } finally { $form.Dispose() }
 $source=Join-Path $local 'LayerScene\markets'
 $market=Get-ChildItem -LiteralPath $source -Directory | Select-Object -First 1
+# 单独的插件管理目录模拟登记市场后、安装插件前中断。
+$originalHome=$env:CODEX_HOME
+try {
+    $env:CODEX_HOME=Join-Path $Root '首次登记'
+    New-Item -ItemType Directory -Path $env:CODEX_HOME|Out-Null
+    & $cli plugin marketplace add $market.FullName --json|Out-Null
+    if($LASTEXITCODE){throw '未能准备仅登记市场的状态'}
+    $resume=[Installer]::new($local,$progress)
+    if($resume.Detect() -or !$resume.Install() -or (Read-SetupState).version -ne $version){throw '登记后继续安装失败'}
+    Write-Host 'PASS registered market before plugin install'
+} finally { $env:CODEX_HOME=$originalHome }
 $sentinel=Join-Path $market.FullName 'layerscene\canvas.json'
 $marker=[Guid]::NewGuid().ToString()
 [IO.File]::WriteAllText($sentinel,$marker)

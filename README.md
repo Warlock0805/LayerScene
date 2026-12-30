@@ -4,9 +4,9 @@
 
 ## 使用入口
 
-- **Windows x64 插件用户**　先安装 Codex 桌面版，从 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases/latest) 下载以 `-Setup-x64.exe` 结尾的安装器。核对摘要后双击，选择「安装到 Codex」。仅在本机命令不可用时才会询问是否下载备用 CLI。已安装用户在「更多 → 关于叠境」检查更新。详见[安装与恢复说明](docs/plugin-install-windows.md)。
+- **Windows x64 插件用户**　先安装 Codex 桌面版，从 [GitHub Releases](https://github.com/Warlock0805/LayerScene/releases/latest) 下载以 `-Setup-x64.exe` 结尾的安装器。核对摘要后双击。首次使用请选择「安装到 Codex」。从 0.1.35 安装器起，可核实的旧正式版可直接点「立即升级」，同版本可修复安装。编辑器随当前 Windows 用户登录启动。也可在「更多 → 关于叠境」检查更新。详见[安装与恢复说明](docs/plugin-install-windows.md)。
 - **源码开发者**　按[启动编辑器](#启动编辑器)运行本地服务。插件开发安装见[仓库来源注册](plugins/layerscene/README.md#首次安装)，制作发行附件见[构建与签名](docs/plugin-market-build.md)。
-- **问题反馈**　在「更多 → 问题反馈」或错误详情中填写复现步骤，预览诊断信息，按需添加截图。点「导出到本机」得到 ZIP，检查内容后自行发送。
+- **问题反馈**　在「更多 → 问题反馈」或错误详情中填写复现步骤，预览诊断信息，按需添加截图。点「导出到本机」或「浏览器下载 ZIP」，检查内容后自行发送。
 
 ## 项目文档
 

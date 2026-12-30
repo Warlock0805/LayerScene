@@ -24,7 +24,7 @@ jobs:
   windows:
     if: github.ref == 'refs/heads/main'
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
@@ -67,6 +67,20 @@ jobs:
             curl.exe --fail --silent --show-error --location --retry 3 --output (Join-Path $inputs ($url.Split('/')[-1])) $url
           }
 
+      - name: 读取草稿中的本机签名清单
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $assets = gh api "repos/$env:GITHUB_REPOSITORY/releases/$env:DRAFT_ID/assets" | ConvertFrom-Json
+          $manifest = @($assets | Where-Object name -eq 'LayerScene-release.json')
+          if ($manifest.Count -ne 1 -or $manifest[0].state -ne 'uploaded' -or $manifest[0].size -gt 131072) { throw '请先在本机签名并上传正式清单到草稿' }
+          $path = "$env:RUNNER_TEMP/LayerScene-release.json"
+          $headers = @{Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/octet-stream'}
+          Invoke-WebRequest -Uri $manifest[0].url -Headers $headers -OutFile $path
+          $hash = (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()
+          if ($manifest[0].digest -cne "sha256:$hash") { throw '签名清单附件摘要不符' }
+
       - name: 构建市场包和安装器
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -74,8 +88,51 @@ jobs:
           node scripts/build-plugin-market.mjs "$env:RUNNER_TEMP/inputs" $out
           $zip = "$out/LayerScene-$env:PRODUCT_VERSION-win-x64.zip"
           if ((Get-FileHash -LiteralPath $zip).Hash -ne $env:ZIP_SHA256) { throw '市场包与本机已签名原件不一致' }
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP/LayerScene-release.json" -Destination $out
           node scripts/build-windows-installer.mjs $zip $out
+          $env:LAYERSCENE_TEST_MARKET = $zip
+          node --test test/editor/windows-upgrade.test.js test/editor/windows-session.test.js
+          $files = Get-ChildItem -LiteralPath $out -File | Sort-Object Name
+          if ($files.Count -ne 3) { throw '发布文件数量不符' }
+          $sums = foreach ($file in $files) { (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant() + '  ' + $file.Name }
+          $sums | Set-Content -LiteralPath "$out/SHA256SUMS.txt" -Encoding ascii
           if (git status --porcelain) { throw '构建期间源码变化' }
+
+      - name: 准备隔离安装验收的命令和历史正式版
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $lab = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/upgrade"
+          $url = 'https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-win32-x64.tgz'
+          curl.exe --fail --silent --show-error --location --retry 3 --output "$lab/cli.tgz" $url
+          $cliHash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash "$lab/cli.tgz" -Algorithm SHA512).Hash))
+          if ($cliHash -cne 'd2lvL89PG2IqUOoF66EeGOUP9swhXcXDrjcEUqf0oEwa6jUWbGGpi6pnZWugr4UsqsHNcPgMlA5JnHINRH6g0Q==') { throw '命令归档摘要不符' }
+          tar.exe -xf "$lab/cli.tgz" -C $lab --strip-components 4 package/vendor/x86_64-pc-windows-msvc/bin/codex.exe
+          if ((Get-FileHash "$lab/codex.exe").Hash -ne '1ced3037c27ab68bd7e53e7ef5801293fea743ec7474b6318d2788c8d0bbf9a2') { throw '命令摘要不符' }
+          $history = @{
+            '0.1.29' = '0B2389E6B22015B56F2BBE75FEF69F5FA3B18276CB1DFFDB35D17EBFF6B49AE4'
+            '0.1.31' = 'EB724FB93623A730D6CD0A5F718349591E326DD0F503E2D7AF36FCF6BA308018'
+          }
+          foreach ($v in $history.Keys) {
+            $name = "LayerScene-$v-Setup-x64.exe"
+            curl.exe --fail --silent --show-error --location --retry 3 --output "$lab/$name" "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$v/$name"
+            if ((Get-FileHash "$lab/$name").Hash -ne $history[$v]) { throw "历史安装器摘要不符 $v" }
+          }
+
+      - name: 在独立 Windows 运行器验证新装、修复、离线和运行中升级
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $lab = "$env:RUNNER_TEMP/upgrade"
+          $env:PATH = "$lab;$env:PATH"
+          $env:LAYERSCENE_TEST_SETUP = "$env:RUNNER_TEMP/release/LayerScene-$env:PRODUCT_VERSION-Setup-x64.exe"
+          node --test test/editor/windows-installer.test.js
+          foreach ($v in '0.1.29','0.1.31') {
+            foreach ($mode in 'cold','live') {
+              $argsForTest = @('-NoProfile','-NonInteractive','-File','test-support/windows-upgrade.ps1','-Root',"$lab/$v-$mode",'-OldVersion',$v)
+              powershell.exe @argsForTest -Exe "$lab/LayerScene-$v-Setup-x64.exe" -Phase Install
+              $extra = @(if ($mode -eq 'live') { '-Live' })
+              powershell.exe @argsForTest -Exe $env:LAYERSCENE_TEST_SETUP -Phase Upgrade @extra
+            }
+          }
 
       - name: 校验并补齐草稿附件
         env:
@@ -86,15 +143,19 @@ jobs:
           $r = Invoke-RestMethod -Uri $url -Headers $headers
           if (!$r.draft -or $r.prerelease -or $r.target_commitish -ne $env:REVISION -or $r.tag_name -ne "v$env:PRODUCT_VERSION") { throw '草稿已改变' }
           $assets = Invoke-RestMethod -Uri "$url/assets" -Headers $headers
-          foreach ($suffix in @('win-x64.zip','Setup-x64.exe')) {
-            $name = "LayerScene-$env:PRODUCT_VERSION-$suffix"
+          foreach ($suffix in @('win-x64.zip','Setup-x64.exe','LayerScene-release.json','SHA256SUMS.txt')) {
+            $name = if ($suffix -in "LayerScene-release.json","SHA256SUMS.txt") { $suffix } else { "LayerScene-$env:PRODUCT_VERSION-$suffix" }
             $file = Get-Item -LiteralPath "$env:RUNNER_TEMP/release/$name"
             $hash = (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()
             $asset = $assets | Where-Object name -eq $name
+            if (!$asset -and $name -eq 'LayerScene-release.json') { throw '已签名的草稿附件发生变化' }
             if (!$asset) {
               $target = "https://uploads.github.com/repos/$env:GITHUB_REPOSITORY/releases/$env:DRAFT_ID/assets?name=$name"
               $asset = Invoke-RestMethod -Uri $target -Headers $headers -Method Post -ContentType 'application/octet-stream' -InFile $file.FullName -TimeoutSec 360
             }
             if ($asset.state -ne 'uploaded' -or $asset.size -ne $file.Length -or $asset.digest -ne "sha256:$hash") { throw "核对失败，请检查草稿中的 $name" }
+            $download = Join-Path $env:RUNNER_TEMP "verify-$name"
+            Invoke-WebRequest -Uri $asset.url -Headers ($headers + @{Accept='application/octet-stream'}) -OutFile $download
+            if ((Get-FileHash -LiteralPath $download).Hash.ToLowerInvariant() -cne $hash) { throw "回读附件摘要不符 $name" }
             "$name  $hash" >> $env:GITHUB_STEP_SUMMARY
           }

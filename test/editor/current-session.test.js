@@ -300,7 +300,11 @@ async function fixture(t,{codex={},currentSessionOptions={},clientOptions={},bin
  async function start(editorService,codexOverrides){
   const running=await startTestServer(()=>createEditorServer({root,service:editorService,bindingOptions:{privateDirectory:join(root,'.private'),...bindingOptions},clientOptions,currentSessionOptions,subscriptionOptions,codex:{routing:true,...codex,...codexOverrides}}));
   let closing;
-  const close=()=>closing??=new Promise(resolve=>{running.server.closeAllConnections();running.server.close(resolve);});
+  const close=()=>closing??=(async()=>{
+   await new Promise(resolve=>{running.server.closeAllConnections();running.server.close(resolve);});
+   // 关闭 HTTP 监听后，旧测试实例仍与重开的服务同处一个进程。等已进入的工程写入完成再读取磁盘。
+   await Promise.allSettled([...editorService.candidateLocks.values(),...editorService.saving.values()]);
+  })();
   activeServers.push(close);
   const token=(await(await fetch(running.origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
   const call=async(path,body,headers={})=>{const r=await fetch(new URL(path,running.origin),{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json','X-LayerScene-Token':token,...headers},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,...await r.json(),httpStatus:r.status};};
@@ -4512,12 +4516,12 @@ test('项目没有聊天时可明确创建，自动发送首条消息并选中�
  await page.click('#conversation-back');assert.equal(page.$('#conversation-workbench').hidden,true);assert.equal(creations.length,1);assert.equal(f.queue.length,1);
 });
 
-for(const mode of ['自动补齐','桌面归属索引','宿主拒绝','归属其他项目'])test('首次建聊核对原聊天的项目归属：'+mode,async t=>{
+for(const mode of ['自动补齐','桌面归属索引','宿主拒绝','归属其他项目','接入后核对'])test('首次建聊核对原聊天的项目归属：'+mode,async t=>{
  const {openEditorPage}=await import('../../test-support/editor-page.js'),moves=[];
- let creations=0;
+ let creations=0,connected=mode!=='接入后核对';
  const f=await nativeFixture(t,{unboundProject:true,codex:{async createMainThread(){
   creations++;assign(mode==='归属其他项目'?'other-project':null);return {threadId:currentThread,hostId:'local'};
- },async moveCreatedMainThread(input){
+ },moveCreatedMainThread:Object.assign(async input=>{
   moves.push(input);
   if(mode==='宿主拒绝')throw Object.assign(new Error('桌面审批拒绝移动聊天'),{delivery:'rejected'});
   if(mode==='桌面归属索引'){
@@ -4529,13 +4533,19 @@ for(const mode of ['自动补齐','桌面归属索引','宿主拒绝','归属其
     insert.run('global','thread-project-membership-host-ids',JSON.stringify({[currentThread]:'local'}));
    }finally{db.close();}
   }else assign('native-project');
- }}});
+ },{available:()=>connected})}});
  function assign(projectId){const db=new DatabaseSync(join(f.home,'state_5.sqlite'));try{db.prepare('UPDATE threads SET project_id=? WHERE id=?').run(projectId,currentThread);}finally{db.close();}}
  const page=await openEditorPage({origin:f.origin,projectId:f.project.id});t.after(()=>page.dispose());
  await page.click('#conversation-button');const project=page.$('#conversation-projects');
  project.value='native-project';await project.onchange();await page.idle();await page.click('#conversation-create-chat');
  await page.waitFor(()=>creations===1,'创建原聊天');
  for(let probe=0;probe<4;probe++)await page.advanceTimers(1200);
+ if(mode==='接入后核对'){
+  assert.equal(moves.length,0);assert.equal(f.queue.length,0);
+  assert.match(page.$('#conversation-status').textContent,/连接|接入/);
+  connected=true;
+  await page.click('#conversation-create-chat');
+ }
  if(['宿主拒绝','归属其他项目'].includes(mode)){
   assert.equal(f.queue.length,0);
   const message=page.$('#conversation-status').textContent;

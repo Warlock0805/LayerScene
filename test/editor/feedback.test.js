@@ -10,12 +10,13 @@ import {browserTestOptions,openIsolatedEdge} from '../../test-support/isolated-e
 import {startTestServer} from '../../test-support/test-server.js';
 import {readZip} from '../../test-support/read-zip.js';
 import {createEditorServer} from '../../src/editor/server.js';
+import {openDataLocation} from '../../src/editor/data-location.js';
 
 async function setup(t,options={}){
  const root=await mkdtemp(join(tmpdir(),'ls-fb-')),dir=join(root,'本地 反馈'),opened=[];
  await mkdir(dir);
  const {server,origin}=await startTestServer(()=>createEditorServer({
-  root:join(root,'data'),feedbackOptions:{chooseDirectory:async()=>dir,...options},
+  root:join(root,'data'),feedbackOptions:{privateDirectory:root,chooseDirectory:async()=>dir,...options},
   openDirectory:path=>opened.push(path)
  }));
  t.after(async()=>{
@@ -33,6 +34,58 @@ async function setup(t,options={}){
 }
 
 const fields={category:'工程',problem:'无法保存',expected:'写入',actual:'失败',frequency:'每次',steps:'按下保存'};
+test('直接导出不调用系统选择器，默认位置冲突保留原文件且可以另选位置',async t=>{
+ let calls=0;
+ const {request,root,dir}=await setup(t,{chooseDirectory:async()=>{calls++;return dir;}});
+ const target=join(root,'feedback');
+ await writeFile(target,'保留');
+ const input={fields,destination:'local',directory:dir};
+ assert.match((await request('export',input)).error,/另选文件夹/);
+ assert.equal(await readFile(target,'utf8'),'保留');
+ assert.equal(calls,0);
+ const other=await request('export',{...input,destination:'choose'});
+ assert.equal(other.path,join(dir,basename(other.path)));
+ await rm(target);
+ const local=await request('export',input);
+ assert.equal(local.path,join(target,basename(local.path)));
+ assert.ok(readZip(await readFile(local.path)).has('问题描述.md'));
+ assert.equal(calls,1);
+});
+test('工程目录离线时从错误条直接导出本机 ZIP，系统选择器失败后仍可继续',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-fb-offline-')),privateDirectory=join(root,'用户 目录');
+ const dataLocation=await openDataLocation({privateDirectory,env:{LAYERSCENE_EDITOR_ROOT:join(root,'离线工程')}});
+ let attempts=0;
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:dataLocation.root,dataLocation,
+  feedbackOptions:{chooseDirectory:async()=>{attempts++;throw new Error('picker unavailable');}}}));
+ t.after(async()=>{
+  server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
+  await rm(root,{force:true,recursive:true,maxRetries:5});
+ });
+ const edge=await openIsolatedEdge(t,root);
+ if(!edge)return;
+ try{
+  const {call,evaluate,wait}=edge;
+  await call('Page.navigate',{url:origin+'/?canvas=850660eb-283a-4fd4-a002-42b47f91b5e3'});
+  await wait('document.querySelector("#feedback-error")?.getClientRects().length');
+  await evaluate('document.querySelector("#feedback-error").click();document.querySelector("#feedback-problem").value="无法启动";document.querySelector("#feedback-preview").click()');
+  await wait('document.querySelector("#feedback-review")?.getClientRects().length');
+  assert.match(await evaluate('document.querySelector("#feedback-errors").textContent'),/工程目录/);
+  await evaluate('document.querySelector("#feedback-choose").click()');
+  await wait('document.querySelector("#feedback-status").textContent.includes("选择器") && !document.querySelector("#feedback-export").disabled');
+  await evaluate('document.querySelector("#feedback-export").click()');
+  await wait('document.querySelector("#feedback-path").textContent.endsWith(".zip")');
+  const path=await evaluate('document.querySelector("#feedback-path").textContent');
+  assert.equal(path,join(privateDirectory,'feedback',basename(path)));
+  const zip=await readFile(path),files=readZip(zip);
+  assert.match(files.get('问题描述.md').toString(),/无法启动/);
+  assert.match(files.get('errors.log').toString(),/工程目录/);
+  assert.equal(zip.includes(root),false);
+  assert.equal(attempts,1);
+  await assert.rejects(readdir(dataLocation.root),{code:'ENOENT'});
+  await evaluate('document.querySelector("#feedback-cancel").click()');
+  assert.equal(await evaluate('document.querySelector("#feedback-dialog").open'),false);
+ }finally{await edge.close();}
+});
 test('离线反馈按白名单重建受污染的诊断，匿名关联错误与操作，清单可逐项核验',async t=>{
  const {request,dir}=await setup(t);
  const fake='SECRET-Cookie Bearer E:\\Users\\Alice\\工程-原图.png 聊天内容 生成提示词';
@@ -207,9 +260,9 @@ test('隔离画布断网从更多取消，错误详情填写、预览和删减�
   await wait(el('feedback-path')+'?.innerText.includes(".zip")');
   await click('feedback-copy');await click('feedback-open');
   await wait(el('feedback-status')+'.innerText.includes("已打开")');
-  const path=await evaluate('window.copied');
-  assert.equal(path,join(dir,(await readdir(dir))[0]));
-  assert.deepEqual(opened,[dir]);
+  const path=await evaluate('window.copied'),local=join(root,'feedback');
+  assert.equal(path,join(local,(await readdir(local))[0]));
+  assert.deepEqual(opened,[local]);
   const zip=await readFile(path),files=readZip(zip);
   assert.ok(!zip.includes('PRIVATE'));
   assert.deepEqual([...files.keys()].sort(),['attachments/screenshot.png','environment.json','errors.log','manifest.json','问题描述.md']);
@@ -220,5 +273,161 @@ test('隔离画布断网从更多取消，错误详情填写、预览和删减�
   const requests=await evaluate("performance.getEntriesByType('resource').map(r=>r.name)");
   assert.ok(requests.includes(origin+'/api/feedback/export'));
   assert.deepEqual(requests.filter(url=>!url.startsWith(origin+'/api/feedback/')&&url!==origin+'/api/projects'),[]);
+ }finally{await edge.close();}
+});
+
+test('目录不可写时反馈 ZIP 可独立下载，诊断不含用户名、原始路径或未勾选记录',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-fb-download-'));
+ const privateDirectory=join(root,'私有路径'),dataRoot=join(root,'不可访问');
+ const dataLocation=await openDataLocation({privateDirectory,env:{LAYERSCENE_EDITOR_ROOT:dataRoot}});
+ await mkdir(privateDirectory,{recursive:true});
+ await writeFile(join(privateDirectory,'feedback'),'保留');
+ let calls=0;
+ const forbidden=async()=>{calls++;throw Error('不得调用系统选择器或本地文件写入');};
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:dataRoot,dataLocation,
+  feedbackOptions:{chooseDirectory:forbidden,openFile:forbidden}}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});});
+ const token=(await (await fetch(origin)).text()).match(/name="editor-token" content="([^"]+)"/)[1];
+ const download=(include,credential=token)=>fetch(origin+'/api/feedback/download',{
+  method:'POST',headers:{'X-LayerScene-Token':credential,'content-type':'application/json'},
+  body:JSON.stringify({fields,include,directory:root,environment:{identity:'SECRET'},operations:[]})});
+ assert.equal((await download({},'invalid')).status,403);
+ const response=await download({});
+ assert.equal(response.status,200);
+ assert.match(response.headers.get('content-type'),/^application\/zip/);
+ assert.match(response.headers.get('content-disposition'),/^attachment; filename="LayerScene-[a-f0-9-]+\.zip"$/);
+ const files=readZip(Buffer.from(await response.arrayBuffer()));
+ const env=JSON.parse(files.get('environment.json'));
+ assert.equal(env.dataLocation.status,'unavailable');
+ assert.equal(env.dataLocation.source,'environment');
+ assert.equal(env.dataLocation.diagnostic.code,'ENOENT');
+ assert.equal(env.dataLocation.diagnostic.stage,'resolve');
+ assert.doesNotMatch(JSON.stringify(env),/SECRET|私有路径|不可访问|[A-Za-z]:|Users|userName|accountName/i);
+ const excluded=readZip(Buffer.from(await (await download({environment:false})).arrayBuffer()));
+ assert.deepEqual([...excluded.keys()].sort(),['manifest.json','问题描述.md']);
+ assert.equal(calls,0);
+ assert.equal(await readFile(join(privateDirectory,'feedback'),'utf8'),'保留');
+});
+
+test('系统选目录未响应可直接改用浏览器下载，预览删减生效且不在服务端落盘',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-download-')),downloads=join(root,'浏览器 下载');
+ await mkdir(downloads);
+ const privateDirectory=join(root,'只读配置');
+ await writeFile(privateDirectory,'保留');
+ const dataLocation=await openDataLocation({privateDirectory,env:{LAYERSCENE_EDITOR_ROOT:join(root,'不存在')}});
+ let pending=false,cancelled=false;
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:dataLocation.root,dataLocation,
+  feedbackOptions:{chooseDirectory:({signal})=>new Promise(resolve=>{
+   pending=true;
+   signal.addEventListener('abort',()=>{cancelled=true;resolve('');},{once:true});
+  })}}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{force:true,recursive:true,maxRetries:5});});
+ const edge=await openIsolatedEdge(t,root);
+ if(!edge)return;
+ try{
+  const {call,evaluate,wait}=edge;
+  const click=name=>evaluate('document.querySelector("#feedback-'+name+'").click()');
+  await call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+  await call('Page.navigate',{url:origin});
+  await wait('document.querySelector("#feedback-error")?.getClientRects().length');
+  await click('error');
+  await evaluate('document.querySelector("#feedback-problem").value="打不开工程"');
+  await click('preview');
+  await wait('document.querySelector("#feedback-review")?.getClientRects().length');
+  assert.equal(await evaluate('!!document.querySelector("#feedback-download")?.getClientRects().length'),true);
+  await click('use-operations');
+  await click('export');
+  await wait('document.querySelector("#feedback-status").textContent.includes("反馈目录") && !document.querySelector("#feedback-download").disabled');
+  await click('choose');
+  for(let i=0;i<100&&!pending;i++)await new Promise(r=>setTimeout(r,20));
+  assert.ok(pending);
+  await click('download');
+  await wait('document.querySelector("#feedback-status").textContent.includes("浏览器下载") && !document.querySelector("#feedback-edit").disabled');
+  let file;
+  for(let i=0;i<150&&!file;i++){
+   await new Promise(r=>setTimeout(r,40));
+   file=(await readdir(downloads)).find(name=>name.endsWith('.zip'));
+  }
+  assert.ok(file,'浏览器实际写入 ZIP');
+  const files=readZip(await readFile(join(downloads,file)));
+  assert.match(files.get('问题描述.md').toString(),/打不开工程/);
+  assert.equal(files.has('operations.json'),false);
+  assert.equal(JSON.parse(files.get('environment.json')).dataLocation.status,'unavailable');
+  assert.equal(cancelled,true);
+  assert.equal(await readFile(privateDirectory,'utf8'),'保留');
+  await click('cancel');assert.equal(await evaluate('document.querySelector("#feedback-dialog").open'),false);
+ }finally{await edge.close();}
+});
+
+test('登录身份异常的画布可直接预览和实际下载反馈包，只显示可用的浏览器导出',browserTestOptions,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'ls-diagnostic-')),downloads=join(root,'下载'),privateDirectory=join(root,'原用户 配置');
+ await mkdir(downloads);
+ const identity={role:'identity-mismatch',allowed:false};
+ const dataLocation=await openDataLocation({privateDirectory,env:{},identity});
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:dataLocation.root,dataLocation}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{force:true,recursive:true,maxRetries:5});});
+ const edge=await openIsolatedEdge(t,root);
+ if(!edge)return;
+ try{
+  const {call,evaluate,wait}=edge;
+  await call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+  await call('Page.navigate',{url:origin});
+  await wait('document.querySelector("#feedback-error")?.getClientRects().length');
+  await evaluate('document.querySelector("#feedback-error").click();document.querySelector("#feedback-problem").value="身份异常";document.querySelector("#feedback-preview").click()');
+  await wait('document.querySelector("#feedback-review")?.getClientRects().length');
+  const preview=await evaluate('document.querySelector("#feedback-environment").textContent');
+  assert.match(preview,/identity-mismatch/);
+  assert.doesNotMatch(preview,/原用户|Users|[A-Z]:\\|S-1-5/);
+  assert.equal(await evaluate('["export","choose"].every(key=>!document.querySelector("#feedback-"+key).getClientRects().length)'),true);
+  await evaluate('document.querySelector("#feedback-download").click()');
+  await wait('document.querySelector("#feedback-status").textContent.includes("浏览器下载")');
+  let name;
+  for(let i=0;i<150&&!name;i++){
+   await new Promise(r=>setTimeout(r,40));
+   name=(await readdir(downloads)).find(s=>s.endsWith('.zip'));
+  }
+  assert.ok(name);
+  const zip=readZip(await readFile(join(downloads,name)));
+  assert.equal(zip.get('environment.json').toString(),preview);
+  assert.match(zip.get('问题描述.md').toString(),/身份异常/);
+  assert.equal((await readdir(root)).includes('原用户 配置'),false);
+ }finally{await edge.close();}
+});
+
+test('同一浏览器打开受限反馈页后，原画布仍能读取未缓存的图层图片',browserTestOptions,async t=>{
+ const {ProjectService}=await import('../../src/editor/project-service.js');
+ const root=await mkdtemp(join(tmpdir(),'ls-feedback-tabs-'));
+ const dataLocation=await openDataLocation({privateDirectory:root,installationRoot:join(root,'app'),env:{},identity:{allowed:true,role:'windows-user',interactive:true}});
+ assert.equal(dataLocation.state().status,'ready');
+ const service=new ProjectService(dataLocation.root);
+ const {id}=await service.create({name:'工作中的画布',width:100,height:80});
+ const image=await service.importPng(id,{name:'图层',bytes:encodeRgbaPng(3,2,Buffer.alloc(24,255))});
+ await service.save(id);
+ const {server,origin}=await startTestServer(()=>createEditorServer({root:dataLocation.root,dataLocation,service}));
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(root,{force:true,recursive:true,maxRetries:5});});
+ let active=true;
+ server.sameRegistration=async()=>active;
+ const edge=await openIsolatedEdge(t,root);
+ if(!edge)return;
+ try{
+  const {call,evaluate,wait}=edge;
+  await call('Page.navigate',{url:origin});
+  await wait('!!document.querySelector(\'meta[name="editor-token"]\')');
+  const url='/api/projects/'+id+'/assets/'+image.versions[0].id;
+  const readImage=index=>evaluate('new Promise(ok=>{const img=new Image();img.onload=()=>ok([img.naturalWidth,img.naturalHeight]);img.onerror=()=>ok([]);img.src="'+url+'?load='+index+'";})');
+  assert.deepEqual(await readImage(1),[3,2]);
+  active=false;
+  await call('Runtime.evaluate',{expression:'window.feedbackTab=window.open("/", "_blank");void 0',userGesture:true});
+  await wait('window.feedbackTab?.document.querySelector("#feedback-error")?.getClientRects().length');
+  assert.equal(await evaluate('window.feedbackTab.document.querySelector(\'meta[name="editor-token"]\').content!==document.querySelector(\'meta[name="editor-token"]\').content'),true);
+  assert.equal(await evaluate('feedbackTab.fetch("/api/projects").then(r=>r.status)'),503);
+  assert.equal(await evaluate('feedbackTab.fetch("/api/projects/'+id+'").then(r=>r.status)'),503);
+  assert.deepEqual(await readImage(2),[3,2]);
+  // 旧工作台的合成、适配和交付都使用相同的取图函数。
+  const load='import("/batch-workbench-layout.js").then(m=>m.loadBatchLayoutAsset({url:"'+url+'"})).then(v=>v.png)';
+  assert.equal(await evaluate(load),encodeRgbaPng(3,2,Buffer.alloc(24,255)).toString('base64'));
+  active=true;
+  assert.deepEqual(await readImage(3),[3,2]);
+  await evaluate('window.feedbackTab.close()');
  }finally{await edge.close();}
 });

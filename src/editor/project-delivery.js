@@ -1,5 +1,8 @@
+import {currentImageAdoption} from './page-state.js';
+import {sharedBoardObservations,sharedWriter,verifySharedFile} from './shared-project.js';
+import {projectFolder} from './project-delivery-record.js';
 import {listIdentity} from './component-list-evidence.js';
-import {artOutput,deliveryTarget,publishDelivery} from './delivery-target.js';
+import {artOutput,deliveryEntries,deliveryTarget,hasDeliveryFiles,publishDelivery,reissueTarget} from './delivery-target.js';
 import {deliveryLayerDecision,comparisonOrigin} from './layer-review.js';
 import {creativeRecords} from './creative-records.js';
 import {creativeFamilies,popupEvidence} from './delivery-families.js';
@@ -14,7 +17,7 @@ import {archivedProjectDeliveryReceipts} from './portable-project.js';
 import {imageVersionAdoption} from './image-version-layered.js';
 import {readLayeredComparison,comparisonEvidence} from './delivery-comparison.js';
 import {deliveryDigestPattern as digestPattern,deliveryFolders as folder,deliveryIdPattern as deliveryPattern,
- deliveryReceiptRoot,projectDeliveryId,readProjectDeliveryRecord} from './project-delivery-record.js';
+ deliveryReceiptRoot,projectDeliveryId,receiptDeliveryId,readProjectDeliveryRecord} from './project-delivery-record.js';
 
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const digest=value=>sha(JSON.stringify(value));
@@ -24,10 +27,15 @@ const listIssue='该还原版本的五列组件清单待补齐。';
 const excludedIssue='本次未选入。';
 const isFormal=page=>page.status==='confirmed'&&!page.artIssues.length;
 const scopeOf=({itemId,versionId,reviewDigest,confirmationId=null})=>({itemId,versionId,reviewDigest,confirmationId});
+// 0.1.31 的正式双包摘要只包含分层交付依据。仅用该格式核对已有的原回执。
+function priorDoubleDigest({planDigest,suggestedDirectory,...plan}){
+ const pages=plan.pages.map(({wholeVersionId,wholeSha256,wholeComponents,wholeObservationDigest,...page})=>page);
+ return digest({...plan,pages});
+}
 const pageOrigin=({originalLayout})=>originalLayout&&{batchId:originalLayout.batchId,itemId:originalLayout.itemId,
  versionId:originalLayout.versionId};
 
-export function createProjectDelivery(service,restorations,restyle,{workbench,workbenchLayout,openDirectory}){
+export function createProjectDelivery(service,restorations,restyle,{observations,components,workbench,workbenchLayout,openDirectory}){
  const error=(message,status=409)=>service.editError(message,status);
 
  async function available(read){
@@ -37,8 +45,8 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
 
  async function reviewPage(id,page,names,project,records){
   const {id:itemId,name,instances,canvasLayoutVersions,businessState=null}=page;
-  const adoption=imageVersionAdoption(page);
-  const summary={itemId,name,businessState,versionId:adoption?.versionId??null,reviewDigest:null,confirmationId:null,
+  const adoption=imageVersionAdoption(page),whole=currentImageAdoption(page,false);
+  const summary={itemId,name,businessState,...(whole?{wholeVersionId:whole.versionId,wholeSha256:whole.componentSource?.sha256}:{}),versionId:adoption?.versionId??null,reviewDigest:null,confirmationId:null,
    status:'unavailable',issues:[],artIssues:[],...(adoption?{adoptedName:adoption.name}:{})};
   const legacyLayout=instances.length&&canvasLayoutVersions?.current&&canvasLayoutVersions.current!=='manual';
   if(adoption?.kind!=='layered'&&!legacyLayout)
@@ -63,6 +71,21 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   if(decision?.decision==='hold')issues.push('当前分层稿审核暂未处理。');
   const popup=source&&popupEvidence(project,{itemId,source},records);
   const componentSource=version.list&&listIdentity({...version.list,id:version.list.id??version.listEntryId});
+  if(whole&&source){
+   const revision=project.canvasComponentLists?.findLast(item=>item.pageId===itemId&&
+    item.sourceVersionId===whole.versionId&&item.sourceSha256===summary.wholeSha256);
+   if(revision){
+    const target={projectId:id,pageId:itemId,sourceVersionId:whole.versionId,componentRevision:revision.id};
+    const selection=await available(()=>components.sharedSelection(target));
+    const independent=whole.versionId!==source.versionId||!componentSource||revision.id!==componentSource.listId||
+     revision.listSha256!==componentSource.listSha256||componentSource.observationVersion!=null&&
+     componentSource.observationVersion!==(revision.observationVersion??0);
+    if(independent||selection?.changedSince(version))
+     summary.wholeComponents={revisionId:revision.id,digest:selection?.digest??null};
+   }
+  }
+  const board=sharedBoardObservations(project,summary,version);
+  if(board)summary.wholeObservationDigest=digest(board);
   return {...summary,versionId,reviewDigest,confirmationId,
    ...(componentSource?{componentSource}:{}),...(priorLayer?{priorLayer}:{}),...(decision?{visualReview:decision}:{}),...(popup?{popupEvidence:popup}:{}),
    businessState:version.businessState??businessState,status:issues.length?'preview':'confirmed',issues,artIssues,
@@ -168,12 +191,15 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
  const receiptRoot=id=>join(service.directory(id),deliveryReceiptRoot);
  const receiptPath=(id,deliveryId)=>join(receiptRoot(id),deliveryId+'.json');
  const storedReceipt=(id,deliveryId)=>readProjectDeliveryRecord(service,id,deliveryId);
- async function remember(result){
+ async function remember(result,previous){
   const {projectId,deliveryId}=result;
   const path=receiptPath(projectId,deliveryId);
   await mkdir(receiptRoot(projectId),{recursive:true});
   const existing=await storedReceipt(projectId,deliveryId);
-  if(existing)return;
+  if(previous){
+   if(!existing||digest(existing)!==digest(previous))throw error('交付回执已变化，请重新核对原工程。');
+   await writeFile(path+'.'+randomUUID()+'.bak',json(existing),{flag:'wx'});
+  }else if(existing)return;
   if(result.catalog?.length&&digest(result.catalog)===result.catalogDigest){
    const index=join(receiptRoot(projectId),'component-names.json'),temp=index+'.'+randomUUID()+'.tmp';
    try{await writeFile(temp,json(result.catalog),{flag:'wx'});await rename(temp,index);}
@@ -201,15 +227,16 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
  }
 
  async function resultAt(directory,deliveryId,projectId,{details=false,saved}={}){
-  const occupied=await lstat(directory).catch(cause=>{if(cause.code!=='ENOENT')throw cause;return null;});
-  if(!occupied)return null;
-  if(!occupied.isDirectory()||occupied.isSymbolicLink())throw error('交付目录已被占用，请选择其他位置。');
+  const names=await deliveryEntries(service,directory);
+  if(!names||!hasDeliveryFiles(names))return null;
+  if(!names.includes('manifest.json'))
+   throw error('交付总清单缺失，目录中仍有交付文件。请恢复原清单，或将原交付文件完整移走后重新导出。');
   try{
    const receipt=JSON.parse(await readSource(service,join(directory,'manifest.json'),8*1024*1024,directory));
    if(receipt.kind!=='layerscene-project-delivery'||receipt.deliveryId!==deliveryId||receipt.projectId!==projectId)
     throw error('交付目录已存在，请核对该目录的清单。');
    const ids=receipt.pages.map(page=>page.itemId);
-   if(!ids.length||new Set(ids).size!==ids.length||projectDeliveryId(projectId,receipt.mode,receipt.planDigest,ids,receipt.includeOriginals)!==deliveryId)
+   if(!ids.length||new Set(ids).size!==ids.length||receiptDeliveryId(receipt,ids)!==deliveryId)
     throw error('总清单与原交付范围不符，请核对原交付目录。');
    if(saved){
     for(const page of saved.pages){
@@ -230,6 +257,18 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
      manifests[key].planDigest!==receipt.planDigest||manifests[key].kind!=='layerscene-'+key+'-delivery'||
      manifests[key].pages.length!==ids.length)
      throw error('两份包的版次与总交付清单不一致，请核对原交付目录。');
+   }
+   if(receipt.shared){
+    const entry=receipt.shared;
+    if(entry.path!==projectFolder+'/manifest.json'||saved&&saved.shared?.sha256!==entry.sha256)
+     throw error('叠境工程清单与原回执不符。');
+    const index=JSON.parse(await verifyFile(directory,entry,'叠境工程'));
+    if(index.kind!=='layerscene-shared-delivery'||index.deliveryId!==deliveryId||index.projectId!==projectId||
+     index.planDigest!==receipt.planDigest||digest(index.pages)!==digest(receipt.pages)||index.files.length!==1)
+     throw error('叠境工程与本次交付范围不符。');
+    const path=join(directory,projectFolder);
+    await verifySharedFile(service,path,index.files[0]);
+    packages.shared={...entry,directory:path,...(details?{files:index.files}:{})};
    }
    const {art,program}=manifests;
    const inventory=new Map(program.files.map(file=>[file.path,file]));
@@ -320,7 +359,8 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
    if(basename(directory)!=='叠境工程交付-'+deliveryId&&directory!==artOutput(directory))throw error('回执目录与交付编号不符，请核对原交付目录。');
    const result=await resultAt(directory,deliveryId,sourceProjectId??projectId,{details,saved});
    if(!result)return {...saved,availability:sourceProjectId?'archived':'moved',
-    issue:'原交付目录离线或已移动，请恢复原目录后重新核对回执。'};
+    issue:sourceProjectId?'原交付目录离线或已移动，请恢复原目录后重新核对回执。':
+     '原交付文件已移走或目录离线。请恢复文件后重新核对，或在工程交付中选择原位置重新导出。'};
    return {...result,projectId,...(sourceProjectId?{sourceProjectId}:{})};
   }catch(cause){
    return {...saved,availability:'needs-review',issue:cause.status?cause.message:'无法读取原交付目录，请检查权限或连接后重新核对回执。'};
@@ -354,49 +394,80 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
    ...(summaryOnly?{receiptIndex:digest(entries)}:{})};
  }
 
- function deliveryScope(id,{mode='all',planDigest,selected,includeOriginals=false}){
+ function deliveryScope(id,{mode='all',planDigest,selected,includeOriginals=false,includeProject=mode!=='preview'&&Array.isArray(selected)&&selected.every(page=>page?.confirmationId)}){
+  if(typeof includeProject!=='boolean'||includeProject&&mode==='preview')throw error('请核对叠境工程的交付选项。',400);
   if(typeof includeOriginals!=='boolean')throw error('请选择是否附带高清原始素材。',400);
   if(!validId(id)||!['all','partial','preview'].includes(mode)||typeof planDigest!=='string'||!digestPattern.test(planDigest)||
    !Array.isArray(selected)||!selected.length||selected.some(page=>!validId(page?.itemId))||
    new Set(selected.map(page=>page.itemId)).size!==selected.length)
    throw error('请核对本次交付的范围和版次。',400);
-  return {mode,planDigest,selected:selected.map(scopeOf),
-   deliveryId:projectDeliveryId(id,mode,planDigest,selected.map(page=>page.itemId),includeOriginals)};
+  return {mode,planDigest,includeProject,selected:selected.map(scopeOf),
+   deliveryId:projectDeliveryId(id,mode,planDigest,selected.map(page=>page.itemId),{includeOriginals,includeProject})};
+ }
+ // 画布会重新读取计划。关闭共享工程时，仍可接续完全匹配的旧版双包请求。
+ async function resolveScope(project,input,checked){
+  const {id}=project;
+  const saved=await storedReceipt(id,checked.deliveryId);
+  if(saved||checked.mode==='preview')return {checked,saved};
+  // 旧版选页联调请求未指定共享工程，适配已确认仍可能缺少正式美术清单。
+  const legacyPartial=checked.mode==='partial'&&input.includeProject===undefined&&!input.formalOnly;
+  if(checked.includeProject&&!legacyPartial)return {checked};
+  if(!checked.includeProject&&!(await receiptNames(id)).length)return {checked};
+  const records=await creativeRecords(service).all(id);
+  const plan=await buildPlan(project,records);
+  if(plan.planDigest===checked.planDigest){
+   if(checked.includeProject){
+    const ids=new Set(checked.selected.map(page=>page.itemId));
+    const pages=plan.pages.filter(page=>ids.has(page.itemId));
+    if(pages.length!==ids.size||pages.some(page=>page.status!=='confirmed')||!pages.some(page=>page.artIssues.length))
+     return {checked,plan,records};
+    checked=deliveryScope(id,{...input,includeProject:false});
+    const prior=await storedReceipt(id,checked.deliveryId);
+    if(prior)return {checked,saved:prior,plan,records};
+   }
+   const previous=deliveryScope(id,{...input,includeProject:false,planDigest:priorDoubleDigest(plan)});
+   const receipt=previous.deliveryId!==checked.deliveryId&&await storedReceipt(id,previous.deliveryId);
+   if(receipt?.formal&&!receipt.shared)return {checked:previous,saved:receipt,plan,records};
+  }
+  return {checked,plan,records};
  }
  async function scope(id,input){
-  const checked=deliveryScope(id,input);
-  await service.readCanvasProject(id);
-  return checked;
+  const request=deliveryScope(id,input);
+  const {checked:{includeProject,...checked}}=await resolveScope(await service.readCanvasProject(id),input,request);
+  return input.includeProject===false||request.includeProject!==includeProject?{...checked,includeProject}:checked;
  }
  async function deliver(id,input){
-  const {mode,planDigest,deliveryId}=deliveryScope(id,input),{selected,formalOnly=false}=input;
+  const request=deliveryScope(id,input),{mode}=request,{selected,formalOnly=false}=input;
   if(formalOnly&&mode==='preview')throw error('请选择整批或选页正式交付。',400);
   return service.candidateOperation(id,async()=>{
    const project=await service.readCanvasProject(id);
-   const saved=await storedReceipt(id,deliveryId);
-   const target=saved??await deliveryTarget(service,input.directory,deliveryId);
-   const {parent,directory}=target;
-   const prior=!target.existingNames&&await resultAt(directory,deliveryId,id,{saved});
+   const resolved=await resolveScope(project,input,request);
+   const {checked:{planDigest,deliveryId,includeProject},saved}=resolved;
+   let target=saved??await deliveryTarget(service,input.directory,deliveryId);
+   const prior=!target.existingNames&&await resultAt(target.directory,deliveryId,id,{saved});
+   const submitted=new Map(selected.map(value=>[value.itemId,value]));
+   const previous=prior||saved;
+   if(previous?.pages.some(page=>digest(scopeOf(page))!==digest(scopeOf(submitted.get(page.itemId)??{}))))
+    throw error('所选页面与原交付回执的保存版次不一致。');
    if(prior){
     if(formalOnly&&!prior.formal)throw error('此回执对应联调预览，请先完成所选页面的待处理项。');
-    if(prior.pages.some(page=>digest(scopeOf(page))!==digest(scopeOf(selected.find(item=>item.itemId===page.itemId)??{}))))
-     throw error('所选页面与原交付回执的保存版次不一致。');
     await remember(prior);
     return prior;
    }
-   if(saved)throw error('本次交付目录已移动，请沿原回执核对交付位置。');
-   const records=await creativeRecords(service).all(project.id);
-   const plan=await buildPlan(project,records);
-   if(plan.planDigest!==planDigest)throw error('工程的页面或确认版次已变化，请重新核对交付范围。');
+   if(saved)target=await reissueTarget(service,input.directory,saved);
+   const {parent,directory}=target;
+   const records=resolved.records??await creativeRecords(service).all(project.id);
+   const plan=resolved.plan??await buildPlan(project,records);
+   if(plan.planDigest!==planDigest&&(!saved||saved.shared||!saved.formal||priorDoubleDigest(plan)!==planDigest))
+    throw error('工程的页面或确认版次已变化，请重新核对交付范围。');
    const blocked=plan.pages.filter(page=>!isFormal(page));
    if(mode==='all'&&blocked.length)throw error('整批交付等待以下页面齐备：'+
     blocked.map(page=>'「'+page.name+'」'+[...page.issues,...page.artIssues].join('；')).join('；'));
-   const submitted=new Map(selected.map(value=>[value.itemId,value]));
    const included=plan.pages.filter(page=>submitted.has(page.itemId));
    if(included.length!==selected.length||mode==='all'&&included.length!==plan.pages.length||
     included.some(page=>page.status==='unavailable'||digest(scopeOf(page))!==digest(scopeOf(submitted.get(page.itemId)))))
     throw error('页面范围或保存版次已变化，请重新核对交付范围。');
-   if(formalOnly&&included.some(page=>blocked.includes(page)))
+   if((formalOnly||includeProject)&&included.some(page=>blocked.includes(page)))
     throw error('所选正式交付范围仍有待处理项，请核对所选页面。');
    const excluded=plan.pages.filter(page=>!submitted.has(page.itemId)).map(page=>({...page,
     issues:page.issues.length||page.artIssues.length?[...page.issues,...page.artIssues]:[excludedIssue]}));
@@ -410,9 +481,11 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
     evidenceByPage.set(itemId,evidence);
    }
    const textureSize=programTextureSizes([...evidenceByPage.values()].map(e=>e.version));
-   let staging;
+   let staging,writer;
    try{
+    if(target.createParent)await mkdir(parent,{recursive:true});
     staging=await mkdtemp(join(parent,'.pending-project-delivery-'));
+    if(includeProject)writer=await sharedWriter(service,join(staging,projectFolder),plan.projectName);
     const names=deliveryNames(plan.catalog);
     const artPath=join(staging,folder.art),programPath=join(staging,folder.program),artPages=[],writtenPages=[];
     await mkdir(artPath);await mkdir(programPath);
@@ -436,6 +509,20 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
        if(!assets.has(asset.versionId))assets.set(asset.versionId,evidence.assetBytes(asset));
        return assets.get(asset.versionId);
       }};
+     if(writer){
+      const target={projectId:id,pageId:itemId,sourceVersionId:page.wholeVersionId};
+      const whole=page.wholeVersionId&&(page.wholeComponents||page.wholeSha256!==version.source.sha256)?
+       {...await observations.image(target),sha256:page.wholeSha256}:null;
+      if(page.wholeComponents){
+       const {revisionId,digest}=page.wholeComponents;
+       const selection=await components.sharedSelection({...target,componentRevision:revisionId});
+       if(selection.digest!==digest)throw error('整图组件已变化，请重新核对交付范围。');
+       whole.selection=selection;
+      }
+      const board=sharedBoardObservations(project,page,version);
+      if((board&&digest(board))!==page.wholeObservationDigest)throw error('整图组件位置已变化，请重新核对交付范围。');
+      await writer.page(page,{version,original,list,assetBytes:readers.assetBytes,whole,board});
+     }
      const design=review.previews.find(view=>view.viewportId==='design');
      const preview=await previewBytes(design);
      const draft=mode==='preview'||page.status!=='confirmed'||page.artIssues.length>0;
@@ -456,33 +543,38 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
     await writeArtDeliveryManifest(artPath,{...common,mode:artMode,pages:artPages,groupFiles:artOriginals.files});
     const shares=await projectShares(project,plan.pages,records,submitted);
     await writeProgramDeliveryManifest(programPath,{...common,mode,writtenPages,shares,groupFiles:programOriginals.files.map(f=>({...f,path:'pages/'+f.path}))});
+    if(writer){
+     await writer.finish({...common,pages:included.map(scopeOf)});
+     await writer.close();writer=null;
+    }
     const manifests={};
-    for(const [key,name] of Object.entries(folder))manifests[key]={path:name+'/manifest.json',
+    for(const [key,name] of Object.entries(includeProject?{...folder,shared:projectFolder}:folder))manifests[key]={path:name+'/manifest.json',
      sha256:sha(await readFile(join(staging,name,'manifest.json')))};
     const receipt={schemaVersion:1,kind:'layerscene-project-delivery',deliveryProfile:plan.deliveryProfile,catalog:plan.catalog,catalogDigest:digest(plan.catalog),programGuideVersion,projectId:id,deliveryId,planDigest,mode,
      ...(input.includeOriginals?{includeOriginals:true}:{}),pages:included.map(scopeOf),...manifests};
     await writeFile(join(staging,'manifest.json'),json(receipt),{flag:'wx'});
-    if((await review(id)).planDigest!==planDigest)throw error('交付期间的页面或确认版次已变化，请重新核对。');
-    const published=target.existingNames?null:await resultAt(directory,deliveryId,id);
-    if(!published)await publishDelivery(service,staging,target);
+    if((await review(id)).planDigest!==plan.planDigest)throw error('交付期间的页面或确认版次已变化，请重新核对。');
+    const published=target.existingNames?null:await resultAt(directory,deliveryId,id,{saved});
+    if(!published)await publishDelivery(service,staging,target,includeProject);
     const result=published??await resultAt(directory,deliveryId,id);
-    await remember(result);
+    await remember(result,saved);
     return result;
    }catch(cause){
     if(cause.status)throw cause;
-    if(['EEXIST','ENOTEMPTY','EPERM'].includes(cause.code)){
+    if(!saved&&['EEXIST','ENOTEMPTY','EPERM'].includes(cause.code)){
      const existing=await resultAt(directory,deliveryId,id);
      if(existing){await remember(existing);return existing;}
     }
     throw error(`写入工程双交付失败（${cause.code??'文件操作异常'}），请核对目录与磁盘空间。`,500);
    }finally{
+    if(writer)await writer.close();
     if(staging)await rm(staging,{recursive:true,force:true}).catch(()=>{});
    }
   });
  }
 
  async function open(id,{directory,deliveryId,package:kind}){
-  if(!validId(id)||!deliveryPattern.test(deliveryId)||!(kind==='directory'||Object.hasOwn(folder,kind)))
+  if(!validId(id)||!deliveryPattern.test(deliveryId)||!(kind==='directory'||kind==='shared'||Object.hasOwn(folder,kind)))
    throw error('请选择已生成的交付。',400);
   await service.readCanvasProject(id);
   let result;
@@ -493,6 +585,7 @@ export function createProjectDelivery(service,restorations,restyle,{workbench,wo
   }
   if(!result)throw error('此交付目录已移动，请在原位置核对。',404);
   if(result.availability!=='available')throw error(result.issue);
+  if(kind==='shared'&&!result.shared)throw error('本次交付未包含叠境工程。',404);
   const target=kind==='directory'?result.directory:result[kind].directory;
   try{await openDirectory(target);}
   catch{throw error('无法打开交付目录，请检查本机文件管理器及目录权限后重试。',500);}

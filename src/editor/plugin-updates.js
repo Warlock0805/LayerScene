@@ -1,9 +1,21 @@
-import {mkdir,mkdtemp,readFile,writeFile,rm,readdir,stat,rename} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {link,open,mkdir,mkdtemp,readFile,writeFile,rm,readdir,stat,rename} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {join,resolve} from 'node:path';
 import {pluginRoot,releaseVersion,launchModule} from './installation.js';
 import {sha,repository,compatible,newer,verifyManifest,verifyMarket,requireUpdate as ensure,maxZip,maxManifest,UpdateError} from './plugin-release.js';
+
+// 先在同目录写完整内容。硬链接只创建新条目，不替换并发操作已占用的名字。
+export async function createUpdateFile(path,contents){
+ const temporary=path+'.'+randomUUID()+'.tmp';
+ const file=await open(temporary,'wx');
+ try{
+  try{await file.writeFile(contents);await file.sync();}
+  finally{await file.close();}
+  await link(temporary,path);
+ }finally{await rm(temporary,{force:true}).catch(()=>{});}
+}
 
 const manifestName='LayerScene-release.json';
 const candidateId=/^candidate-[a-zA-Z0-9]{6}$/;
@@ -20,7 +32,7 @@ export function createPluginUpdates({directory,currentVersion,recovery=false,pla
   ensure(confirmed===true,'请确认已通过可信渠道核对指纹');
   ensure(typeof fingerprint==='string'&&/^[0-9a-f]{64}$/i.test(fingerprint),'请输入 64 位十六进制 SHA-256 指纹');
   await mkdir(directory,{recursive:true});
-  try{await writeFile(trustFile,fingerprint.toLowerCase(),{flag:'wx'});}
+  try{await createUpdateFile(trustFile,fingerprint.toLowerCase());}
   catch(error){if(error.code!=='EEXIST')throw error;throw new UpdateError('已配置可信指纹，如需更换请联系管理员核对');}
   return status();
  }

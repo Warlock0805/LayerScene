@@ -17,6 +17,11 @@ function columnsOf(line){
  return cells.map(cell=>cell.trim());
 }
 
+export function componentMarkdown(rows){
+ const lines=[header,header.map(()=>'---'),...rows.map(row=>columns.map(key=>row[key].replaceAll('|','\\|')))];
+ return lines.map(values=>'| '+values.join(' | ')+' |\n').join('');
+}
+
 export function readRows(service,bytes){
  let markdown;
  try{markdown=decodeText.decode(bytes);}catch{throw service.editError('权威组件清单须为 UTF-8 Markdown');}

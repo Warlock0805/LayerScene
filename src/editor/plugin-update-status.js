@@ -1,7 +1,7 @@
 import {readFile,readdir,lstat,rename} from 'node:fs/promises';
 import {join,relative,basename,dirname} from 'node:path';
 import {requireUpdate as ensure} from './plugin-release.js';
-import {saveProgress,planHash,verifyEnvironment,updateInventory,codex} from './plugin-switch.js';
+import {saveProgress,readSwitchPlan,verifyEnvironment,updateInventory,codex} from './plugin-switch.js';
 
 export const validOperation=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,96}$/.test(id);
 const read=async(dir,name)=>readFile(join(dir,name+'.json'),'utf8').then(JSON.parse,error=>{
@@ -27,10 +27,9 @@ export async function readOperation(directory,operationId){
  if(active&&(!operationId||receiptId(active)===operationId)){
   ensure(typeof active.folder==='string'&&folderName.test(relative(directory,active.folder))&&
    (await lstat(active.folder)).isDirectory(),'交接目录异常。'+manual);
-  const plan=await read(active.folder,'plan');
+  const plan=await readSwitchPlan(active);
   const local=await read(active.folder,'switch');
-  ensure(plan&&plan.folder===active.folder&&(!active.planHash||active.planHash===planHash(plan))&&
-   active.operationId===plan.operationId&&(!local||local.operationId===plan.operationId&&local.id===plan.id),
+  ensure(!local||(local.operationId===plan.operationId||active.migrated&&!local.operationId)&&local.id===plan.id,
    '交接记录不一致。'+manual);
   receipt=local??{operationId:plan.operationId,folder:plan.folder,target:plan.version,id:plan.id,phase:'已备份'};
  }else if(operationId&&receiptId(receipt)!==operationId){
@@ -66,7 +65,7 @@ export async function reconcileStartup(directory,{old,current,home,run=codex}){
  if(!active)return;
  const state=await readOperation(directory);
  ensure(state.interrupted&&!state.protectedCopy&&active.planHash,'正在切换或交接未完成。'+state.next);
- const plan=await read(active.folder,'plan');
+ const plan=await readSwitchPlan(active);
  const complete=state.phase==='已复验';
  const untouched=['已备份','已受理','已停止','已取消'].includes(state.phase)&&!await read(plan.folder,'executing');
  ensure((complete||untouched)&&home===plan.home&&current===(complete?plan.version:plan.current)&&

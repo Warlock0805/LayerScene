@@ -33,7 +33,7 @@ import {once} from 'node:events';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {encodeRgbaPng,samplePng} from './app/src/editor/png.js';
 import {recolorPng} from './app/src/editor/recolor.js';
-import {ensureCanvasEditor,resolveEditorLaunch,recordEditorLaunch} from './editor-launch.mjs';
+import {ensureCanvasEditor,resolveEditorLaunch,recordEditorLaunch,installationReply} from './editor-launch.mjs';
 const oldRoot=join(process.env.USERPROFILE,'用户 工程');
 const data=await openDataLocation();
 const expected=join(process.cwd(),'app/src/editor/start.js');
@@ -48,7 +48,8 @@ if(data.state().source==='default'){
  await writeFile(join(oldRoot,'.layerscene-data.json'),'{"schemaVersion":1}');
  await data.selectExisting({directory:oldRoot});
 }
-const location=await openDataLocation();
+// 临时用户目录中的独立模块测试。真实用户与登录入口另由 Windows 安装验收覆盖。
+const location=await openDataLocation({identity:{allowed:true,role:'windows-user',interactive:true}});
 assert.equal(location.root.toLowerCase(),oldRoot.toLowerCase());
 await assert.rejects(location.inspectMigration({directory:join(process.cwd(),'runtime','数据')}),/安装目录/);
 const start=async server=>{
@@ -65,6 +66,8 @@ try{
 const server=createEditorServer({root:location.root,dataLocation:location});
 const origin=await start(server);
 try{
+ await assert.rejects(ensureCanvasEditor(origin),/登录用户或安装位置不符/);
+ server.installationReply=headers=>installationReply(headers,{directory:process.cwd(),privateDirectory:location.privateDirectory});
  await ensureCanvasEditor(origin);
  const html=await (await fetch(origin)).text();
  const token=html.match(/name="editor-token" content="([^"]+)"/)[1];

@@ -266,7 +266,16 @@ test('经确认的两种业务状态提供稳定层、替换、增删和各自�
   projectProofs.push({itemId:pageId,versionId,reviewDigest:review.reviewDigest,confirmationId:receipt.id,fonts});
  }
  const plan=await f.ok(projectPath+'/delivery');
- const packageResult=await f.ok(projectPath+'/delivery',{directory:f.destination,mode:'partial',planDigest:plan.planDigest,selected:projectProofs});
+ const legacyPartial={directory:f.destination,mode:'partial',planDigest:plan.planDigest,selected:projectProofs};
+ assert.ok(plan.pages.every(page=>page.status==='confirmed'&&page.artIssues.length>0));
+ assert.equal((await f.api(projectPath+'/delivery',{...legacyPartial,includeProject:true})).status,409);
+ assert.equal((await f.api(projectPath+'/delivery',{...legacyPartial,formalOnly:true})).status,409);
+ const scope=await f.ok(projectPath+'/delivery/scope',legacyPartial);
+ const packageResult=await f.ok(projectPath+'/delivery',legacyPartial);
+ assert.equal(packageResult.deliveryId,scope.deliveryId);
+ assert.equal(packageResult.formal,false);
+ assert.equal(packageResult.shared,undefined);
+ assert.equal((await f.ok(projectPath+'/delivery',{...legacyPartial,includeProject:false})).deliveryId,packageResult.deliveryId);
  const delivered=await load(packageResult.program.directory,'manifest.json');
  assert.equal(plan.programGuideVersion,1);
  assert.equal(delivered.programGuideVersion,1);

@@ -2,6 +2,8 @@ const summaries={
  '成功':'已完成', '操作失败':'操作未完成', '请求失败':'本地服务无响应',
  'HTTP_400':'参数无效', 'HTTP_403':'访问受限','HTTP_404':'内容缺失','HTTP_409':'状态冲突',
  'HTTP_413':'提交内容过大','HTTP_500':'本地服务异常','HTTP_503':'服务不可用',
+ EDITOR_IDENTITY:'编辑器运行账号与 Windows 登录用户不符',DATA_CONFIG_INVALID:'工程目录配置无法读取',DATA_MISSING:'工程目录或工程文件缺失',
+ DATA_ACCESS:'工程目录读写权限不足',DATA_FULL:'工程目录磁盘空间不足',DATA_UNAVAILABLE:'工程目录校验失败',
  project_revision_conflict:'工程修订冲突',GLOBAL_STYLE_VERSION_CHANGED:'风格版本变化',
  IMAGE_VERSION_STYLE_SOURCE_CHANGED:'风格来源变化'
 };

@@ -25,13 +25,13 @@ function toolIdentity(value,depth=0,withProject=false){
  return identities[0];
 }
 // 管理凭据与真实宿主结果只保存在服务私有目录，不进入工程导出。
-export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,createCurrentSession,prepareSelectedCurrentSession,inspectCurrentSessionSelection,currentSessionSelectionHistory,inspectCurrentSession,readProjectCatalog,readProjectThreads,inspectThread,openHistoryLink,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
+export function createHostOperations({service,availability,knownConnectionGeneration,transport,reuseCurrentSession,createCurrentSession,canCreateSession=()=>!!createCurrentSession,prepareSelectedCurrentSession,inspectCurrentSessionSelection,currentSessionSelectionHistory,inspectCurrentSession,readProjectCatalog,readProjectThreads,inspectThread,openHistoryLink,checkCapabilities,verifyIdentity,checkArtifacts,directory=join(service.root,'.host-operations'),beginMutation}) {
  let transaction=Promise.resolve(),origin;
  const serial=fn=>{const p=transaction.catch(()=>{}).then(fn);transaction=p;return p;};
  const file=id=>join(directory,`${hash(id)}.json`);
  const read=async id=>{try{return JSON.parse(await readFile(file(id),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw new ProjectError('宿主管理记录损坏，请核对原操作',409);}};
  const save=async record=>{record.updatedAt=new Date().toISOString();await mkdir(directory,{recursive:true});const temp=join(directory,`${randomUUID()}.tmp`);await writeFile(temp,JSON.stringify(record),{mode:0o600});await rename(temp,file(record.operationId));};
- const canContinueDirectly=r=>!!(createCurrentSession&&r.kind==='threads.create'&&r.previousBindingId&&
+ const canContinueDirectly=r=>!!(canCreateSession()&&r.kind==='threads.create'&&r.previousBindingId&&
   (r.continuedDirectly||r.state==='prepared'&&r.delivery?.status==='queued'&&!r.claimId&&!r.createStarted&&!r.result&&!r.reconciledOperationId));
  const view=r=>{
   if(!r)return null;
@@ -125,7 +125,7 @@ export function createHostOperations({service,availability,knownConnectionGenera
  async function candidates(id,input){
   const {selected,interfaceId}=selection(id,input),native=readProjectThreads?await readProjectThreads({projectId:selected.projectId}):null,cache=native?null:await read(candidateKey(selected)),threads=[];
   for(const t of native?.threads??cache?.threads??[])if(await availableThread(id,input.role,interfaceId,t.hostId,t.threadId))threads.push(t);
-  return {threads,canCreateFirstChat:!!createCurrentSession&&selected.host==='local',operation:cache?.operation??null,...(native?{source:native.source,selectionOnly:true}:{})};
+  return {threads,canCreateFirstChat:canCreateSession()&&selected.host==='local',operation:cache?.operation??null,...(native?{source:native.source,selectionOnly:true}:{})};
  }
  async function refreshCandidates(id,input){return serial(async()=>{
   const {selected,interfaceId}=selection(id,input);
@@ -198,11 +198,11 @@ export function createHostOperations({service,availability,knownConnectionGenera
   const {current,selected,slot,interfaceId}=selection(id,input);
   if(input.firstChat===true){
    if(continuation||input.expectedProjectId!==selected.projectId||selected.host!=='local'||current.planning.current||current.editing.current)fail('所选项目或工程主聊天已变化，请重新核对后操作');
-   if(!createCurrentSession)fail('当前桌面不支持直接创建主聊天，请选择已有聊天或恢复客户端连接',503);
+   if(!canCreateSession())fail('当前桌面不支持直接创建主聊天，请选择已有聊天或恢复客户端连接',503);
    return createCurrentSession(id,input);
   }
-  if(!continuation&&input.confirmed===true&&createCurrentSession&&!current.planning.current&&!current.editing.current)return createCurrentSession(id,input);
-  if(continuation&&createCurrentSession&&selected.host==='local'){
+  if(!continuation&&input.confirmed===true&&canCreateSession()&&!current.planning.current&&!current.editing.current)return createCurrentSession(id,input);
+  if(continuation&&canCreateSession()&&selected.host==='local'){
    if(input.confirmed!==true||!text(input.previousBindingId)||slot.current?.id!==input.previousBindingId)fail('请核对当前聊天后确认更换');
    const pending=slot.creations.find(item=>item.previousBindingId===input.previousBindingId&&['creating','unknown'].includes(item.status));
    const legacy=pending?await read(pending.operationId):text(input.operationId)?await read(input.operationId):null;

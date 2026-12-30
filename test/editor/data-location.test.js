@@ -38,6 +38,54 @@ async function setup(t){
  }};
 }
 
+test('并发首次启动复用同一默认工程目录，两个服务均可读取列表',async t=>{
+ const f=await setup(t);
+ const [a,b]=await Promise.all([f.start(),f.start()]);
+ for(const current of [a,b]){
+  const response=await current.request('/api/projects');
+  assert.equal(response.status,200,await response.text());
+  assert.equal(current.location.root,a.location.root);
+ }
+ assert.equal(JSON.parse(await readFile(a.location.configFile)).directory,a.location.root);
+});
+
+test('首次启动可完成空默认目录的初始化，保留未识别的非空目录和旧安装',async t=>{
+ const f=await setup(t),root=join(f.options.env.LOCALAPPDATA,'LayerScene','projects');
+ await mkdir(root,{recursive:true});
+ const foreign=join(root,'保留.txt');
+ await writeFile(foreign,'原文件');
+ assert.equal((await f.start()).location.state().status,'unavailable');
+ assert.deepEqual(await filesystem.readdir(root),['保留.txt']);
+ await rm(foreign);
+ const legacy=join(f.options.installationRoot,'.runtime','editor-projects');
+ await mkdir(legacy,{recursive:true});
+ assert.equal((await f.start()).location.state().status,'selection-required');
+ await filesystem.rmdir(legacy);
+ const first=await f.start();
+ assert.equal((await first.request('/api/projects')).status,200);
+ assert.equal((await first.request('/api/projects',{name:'首次创建',width:512,height:512})).status,201);
+ const next=await f.start(),projects=await (await next.request('/api/projects')).json();
+ assert.equal(projects[0].name,'首次创建');
+});
+
+test('启动时目录离线会结束读取提示，恢复后刷新列表重新核对原目录',async t=>{
+ const f=await setup(t),first=await f.start(),offline=join(f.temporary,'离线');
+ await first.request('/api/projects',{name:'原工程',width:512,height:512});
+ const {root,configFile}=first.location,before=await readFile(configFile);
+ await rename(root,offline);
+ const missing=await f.start(),page=await openEditorPage({origin:missing.origin});
+ t.after(()=>page.dispose());
+ assert.match(page.$('#projects').textContent,/刷新列表/);
+ assert.equal((await missing.request('/api/projects')).status,503);
+ await assert.rejects(stat(root),{code:'ENOENT'});
+ await rename(offline,root);
+ await page.click('#refresh-list');
+ assert.equal(page.$('#projects').children.length,1);
+ assert.equal(page.$('#notice').hidden,true);
+ assert.equal(missing.location.state().status,'ready');
+ assert.deepEqual(await readFile(configFile),before);
+});
+
 test('首次使用的稳定本机位置跨工作目录与程序升级保留工程，显式启动配置优先',async t=>{
  const f=await setup(t),first=await f.start();
  const state=await(await first.request('/api/data-location')).json();
@@ -91,6 +139,7 @@ test('首次检测到当前安装的历史目录时明确引导接入，保留�
  const first=await f.start(),page=await openEditorPage({origin:first.origin});t.after(()=>page.dispose());
  assert.equal((await(await first.request('/api/data-location')).json()).status,'selection-required');
  assert.equal((await first.request('/api/projects')).status,503);
+ assert.equal((await first.request('/api/shared-project-import',{})).status,503);
  assert.equal(await stat(first.location.root).then(()=>true,()=>false),false);
  const empty=join(f.temporary,'空目录');await mkdir(empty);
  assert.equal((await first.request('/api/data-location/existing',{directory:empty})).status,409);
@@ -315,6 +364,7 @@ test('已配置目录缺失或结构损坏时保留配置、明确失败，设�
  const originalConfig=await readFile(first.location.configFile,'utf8');
  await rm(first.location.root,{recursive:true,force:true});
  assert.equal((await first.request('/api/projects')).status,503);
+ assert.equal((await first.request('/api/shared-project-import',{})).status,503);
  assert.equal(await stat(first.location.root).then(()=>true,()=>false),false);
  const missing=await f.start(),page=await openEditorPage({origin:missing.origin});t.after(()=>page.dispose());
  assert.equal((await missing.request('/api/projects')).status,503);
@@ -397,4 +447,110 @@ test('显式目录重开保留同一管理原操作；本机配置接入其他�
  const switched=await f.start({serverOptions});
  await switched.request(`/api/projects/${sourceProject.id}/open`,{});assert.deepEqual((await(await switched.request('/api/host/projects?workspaceId='+sourceProject.id)).json()).projects,[]);assert.equal((await(await switched.request('/api/host/operations/local-original')).json()).operation.operationId,'local-original');
  assert.equal(envelopes.length,2);
+});
+
+test('已配置目录的进程写入被拒绝时，503 保留阶段、系统调用与错误码，刷新按当前权限重检',async t=>{
+ const f=await setup(t),first=await f.start();
+ const config=await readFile(first.location.configFile,'utf8');
+ let deny=true;
+ const failed=await f.start({fs:{...filesystem,async writeFile(path,...args){
+  if(deny&&path.startsWith(first.location.root))throw Object.assign(new Error('private path '+path),{code:'EACCES',syscall:'open'});
+  return filesystem.writeFile(path,...args);
+ }}});
+ const response=await failed.request('/api/projects');
+ assert.equal(response.status,503);
+ const state=await(await failed.request('/api/data-location')).json();
+ assert.equal(state.status,'unavailable');
+ assert.equal(state.source,'configuration');
+ assert.deepEqual(state.diagnostic,{stage:'test-write',syscall:'open',code:'EACCES'});
+ assert.match(state.message,/写入/);
+ assert.doesNotMatch(state.message,/private path/);
+ assert.equal(await readFile(first.location.configFile,'utf8'),config);
+ deny=false;
+ assert.equal((await failed.request('/api/projects?retry=1')).status,200);
+ const recovered=await(await failed.request('/api/data-location')).json();
+ assert.equal(recovered.status,'ready');
+ assert.equal(recovered.diagnostic,null);
+ assert.equal(await readFile(first.location.configFile,'utf8'),config);
+});
+
+test('写入探针部分失败时清理本次文件，保留同名文件并限制诊断字段',async t=>{
+ const f=await setup(t),first=await f.start();
+ for(const scenario of ['partial','conflict','untrusted']){
+  let probe;
+  const fs={...filesystem,async writeFile(path,...args){
+   if(!path.includes('.layerscene-check-'))return filesystem.writeFile(path,...args);
+   probe=path;
+   if(scenario==='partial'){
+    await filesystem.writeFile(path,'L',{flag:'wx'});
+    throw Object.assign(Error('disk'),{code:'ENOSPC',syscall:'write'});
+   }
+   if(scenario==='conflict'){
+    await filesystem.writeFile(path,'原文件',{flag:'wx'});
+    return filesystem.writeFile(path,...args);
+   }
+   throw Object.assign(Error('do not leak'),{code:'EUSER_NAME_SECRET',syscall:'private-user-name'});
+  }};
+  const location=await openDataLocation({privateDirectory:first.location.privateDirectory,env:{},fs});
+  const {status,diagnostic}=location.state();
+  assert.equal(status,'unavailable');
+  if(scenario==='partial'){
+   assert.deepEqual(diagnostic,{stage:'test-write',code:'ENOSPC',syscall:'write'});
+   await assert.rejects(stat(probe),{code:'ENOENT'});
+  }else if(scenario==='conflict')assert.equal(await readFile(probe,'utf8'),'原文件');
+  else assert.deepEqual(diagnostic,{stage:'test-write',code:'INVALID_DATA',syscall:null});
+ }
+});
+test('损坏的工程标记诊断保留解析阶段和失败种类，原内容保持不变',async t=>{
+ const f=await setup(t),first=await f.start();
+ const marker=join(first.location.root,'.layerscene-data.json');
+ await writeFile(marker,'{');
+ const state=(await openDataLocation({privateDirectory:first.location.privateDirectory,env:{}})).state();
+ assert.equal(state.status,'unavailable');
+ assert.deepEqual(state.diagnostic,{stage:'read-marker',syscall:null,code:'INVALID_JSON'});
+ assert.equal(await readFile(marker,'utf8'),'{');
+});
+
+test('首次配置发布后的同一进程不会在目录失联时重建空工程库',async t=>{
+ const f=await setup(t),first=await f.start(),moved=join(f.temporary,'已离线');
+ const project=await (await first.request('/api/projects',{name:'保留工程',width:512,height:512})).json();
+ const {root,configFile}=first.location,before=await readFile(configFile);
+ await rename(root,moved);
+ assert.equal((await first.request('/api/projects')).status,503);
+ for(let i=0;i<2;i++)assert.equal((await first.request('/api/projects?retry=1')).status,503);
+ await assert.rejects(stat(root),{code:'ENOENT'});
+ assert.deepEqual(await readFile(configFile),before);
+ await rename(moved,root);
+ assert.equal((await(await first.request('/api/projects?retry=1')).json())[0].id,project.id);
+});
+test('启用既有位置成功后按实际位置更新归属，失败时保留原目录并诊断目标',async t=>{
+ const f=await setup(t),first=await f.start(),other=join(f.temporary,'共用目录');
+ const {root,configFile}=first.location;
+ const identity={role:'windows-user',allowed:true,privateOwner:'current',projectOwner:'current'};
+ const config=JSON.stringify({schemaVersion:1,directory:root,pendingDirectory:other});
+ await writeFile(configFile,config);
+ const inspectProjectOwner=async directory=>directory===other?'other':'current';
+ const offline=await f.start({identity,inspectProjectOwner});
+ assert.equal(offline.location.root,root);
+ assert.equal(offline.location.state().identity.projectOwner,'current');
+ assert.deepEqual(offline.location.state().diagnostic,{stage:'resolve',syscall:'realpath',code:'ENOENT'});
+ assert.equal(await readFile(configFile,'utf8'),config);
+ await mkdir(other);
+ await writeFile(join(other,'.layerscene-data.json'),'{"schemaVersion":1}');
+ for(const [syscall,code] of [['rename','EACCES'],['rename','ENOSPC']]){
+  const fs={...filesystem,async rename(from,to){
+   if(to===configFile)throw Object.assign(new Error('私有调试信息'),{syscall,code});
+   return filesystem.rename(from,to);
+  }};
+  const denied=await f.start({identity,inspectProjectOwner,fs});
+  assert.equal(denied.location.root,root);
+  assert.deepEqual(denied.location.state().diagnostic,{stage:'publish',syscall,code});
+  assert.match(denied.location.state().message,new RegExp(code));
+  assert.doesNotMatch(denied.location.state().message,/私有调试信息/);
+  assert.equal(await readFile(configFile,'utf8'),config);
+ }
+ const selected=await f.start({identity,inspectProjectOwner});
+ assert.equal(selected.location.root,other);
+ assert.equal(selected.location.state().identity.projectOwner,'other');
+ assert.equal(selected.location.state().diagnostic,null);
 });

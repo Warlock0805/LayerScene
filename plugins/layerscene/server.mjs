@@ -1,6 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import manifest from './plugin.json' with {type:'json'};
-import {packaged,ensureCanvasEditor} from './editor-launch.mjs';
+import {packaged,ensureCanvasEditor,localProbe} from './editor-launch.mjs';
 import {createInterface} from 'node:readline';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
@@ -95,13 +95,15 @@ const assemblyInput=existingAssets?{
 }:undefined;
 let token;
 async function entryToken(signal=AbortSignal.timeout(5000)){
- const response=await fetch(origin,{redirect:'error',signal});if(!response.ok)throw new Error('本地入口不可用');
+ const probe=localProbe();
+ const response=await fetch(origin,{redirect:'error',signal,headers:probe?.headers});if(!response.ok)throw new Error('本地入口不可用');
+ probe?.verify(response.headers);
  const value=(await response.text()).match(/name="editor-token" content="([^"]+)"/)?.[1];if(!value)throw new Error('本地入口没有提供工程访问凭据');return value;
 }
 async function api(path,body,headers={},signal){
  signal?.throwIfAborted();
  if(!token)token=await entryToken(signal);
- const request=()=>fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:signal??AbortSignal.timeout(10000)});
+ const request=()=>fetch(new URL(path,origin),{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-layerscene-token':token,...headers,'x-layerscene-client':'mcp'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:signal??AbortSignal.timeout(10000)});
  let response=await request();
  if((body===undefined||path.startsWith('/api/updates/')||path.startsWith('/api/canvas/')||path==='/api/batch-workbench'||path.startsWith('/api/batch-workbench/'))&&response.status===403){
   const fresh=await entryToken(signal);
@@ -523,7 +525,7 @@ async function panelResource(){
 }
 async function dispatch(method,params={}){
  switch(method){
-  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.31'},
+  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.35'},
    instructions:'叠境任务的主对话和图片级子代理在只读分析、制作、审核、返修与接续前，先通过原任务取得 workflowSource 或 productionSource，禁止按名称查找或读取个人 Skill。只使用叠境核验的原版本路径与文件摘要，缺失或不符时暂停受影响的操作。'};
   case 'ping':return {};
   case 'tools/list':return {tools};

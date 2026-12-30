@@ -9,7 +9,7 @@ import {createComponentProgress,projectedCanvasProgress} from './component-produ
 const sourceKindLabels={original:'原图','selected-visual':'已选用视觉稿',candidate:'视觉候选',revision:'返修稿'};
 const textTypeLabels={fixed:'普通文字',variable:'动态值',uncertain:'用途待核对'};
 const productionLabels={pending:'待生成','in-progress':'制作中',qualified:'合格','needs-attention':'需处理',
- reviewed:'已审核 · 可复用',candidate:'待审候选',adopted:'已审核 · 本页已采用',invalid:'失效 · 需核对'};
+ reviewed:'已审核 · 可复用',candidate:'待审候选',saved:'已导入组件',adopted:'已审核 · 本页已采用',invalid:'失效 · 需核对'};
 const artifactLabels={candidate:'待审候选','reviewed-candidate':'已审候选',rejected:'失败候选',intermediate:'备用中间图',qualified:'合格 PNG'};
 const reviewIntents={'list-only':'交付组件清单',reuse:'复用已审核 PNG',production:'制作组件 PNG'};
 const positionBox=(box,source,[left,top,right,bottom])=>Object.assign(box.style,{
@@ -161,6 +161,7 @@ function renderProduction(root,source,list,runs,reviews,assembly,resolve,reviewP
   }
   if(!variant&&!entries.length&&!inherited||review?.status&&review.status!=='pending')
    production.append(...canvasProductionStatus(review?.status??'pending',review?.reason));
+  if(review?.imported)production.append(archivedPng(source,box,review.imported,row,'叠境工程中的组件 PNG'));
   if(review?.adopted){
    const {adopted}=review;
    production.append(archivedPng(source,box,adopted,row,'本页采用的 PNG · '+adopted.requestId));

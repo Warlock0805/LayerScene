@@ -1,5 +1,6 @@
 import {createPluginUpdates,updateRequest} from './plugin-updates.js';
 import {createFeedback} from './feedback.js';
+import {restrictedDataLocation} from './data-location.js';
 import {createBatchReadiness} from './batch-readiness.js';
 import {exportLibrarySelection} from './page-export.js';
 import {createClientConnection} from './client-connection.js';
@@ -83,6 +84,7 @@ import {createProjectBatchAttachments} from './project-batch-attachments.js';
 import {createComponentInheritance} from './component-inheritance.js';
 import {createProjectComponentRestoration} from './project-component-restoration.js';
 import {createProjectRestorationReview} from './project-restoration-review.js';
+import {importSharedProject} from './shared-project.js';
 import {createProjectDelivery} from './project-delivery.js';
 import {createProjectStyleSample} from './project-style-sample.js';
 import {createProjectScreenReview} from './project-screen-review.js';
@@ -118,9 +120,38 @@ import {verifyChatEvidence} from './plugin-chat-check.js';
 import {createSwitchRequest} from './plugin-switch-request.js';
 const developmentTools=releaseVersion?null:await import('./workflow-development.js');
 
+// 仅供登录记录变化前已打开的画布显示图片。完整匹配路径，避免进入草稿、工程与交付清单处理器。
+export function canvasImagePath(path){
+ const project=path.match(/^\/api\/projects\/[^/]+\/(.+)$/)?.[1];
+ if(project)return /^(?:assets|references|visual-images|visual-original-images|image-import-source|saved-style-image|saved-style-source-image|style-reference|generation-candidate)\/[^/]+$/.test(project)||
+  /^image-version-canvas\/assets\/[a-f0-9]{64}\.png$/.test(project)||
+  /^production-experience\/[^/]+\/evidence\/[^/]+\/(?:source|result)$/.test(project)||
+  /^creative\/(?:image|comparison)$/.test(project)||/^exports\/[^/]+\/preview\.png$/.test(project)||
+  /^pages\/[^/]+\/image-version-canvas\/nodes\/[^/]+\/versions\/[^/]+\/(?:preview|thumbnail|legacy-reference)$/.test(project)||
+  /^pages\/[^/]+\/restoration\/versions\/[^/]+\/(?:assets\/[^/]+|adaptation\/[^/]+\/[^/]+\.png)$/.test(project)||
+  /^pages\/[^/]+\/(?:restoration\/art-revisions\/[^/]+\/image|image-version-canvas\/style-preview\.png)$/.test(project)||
+  /^pages\/[^/]+\/image-edits\/(?:preview\.png|[^/]+\/(?:reference|source)|[^/]+\/[^/]+\/(?:returned|reviewed))$/.test(project);
+ const batch=path.match(/^\/api\/batch-workbench\/[^/]+\/(.+)$/)?.[1];
+ if(batch)return /^(?:sources|resume|layout\/art-revisions)\/[^/]+\/image$/.test(batch)||
+  /^layout\/[^/]+\/versions\/[^/]+\/(?:source|assets\/[^/]+|adaptation\/[^/]+\/[^/]+\.png)$/.test(batch)||
+  /^style\/(?:images\/[^/]+|references\/[^/]+\/image|explorations\/[^/]+\/reference)$/.test(batch)||
+  /^production\/[^/]+\/image\/[a-f0-9]{64}$/.test(batch)||/^restyle\/[^/]+\/images\/[a-f0-9]{32}$/.test(batch);
+ return /^\/api\/(?:global-styles\/[^/]+|canvas\/component-(?:production|restoration|observation)|canvas\/preview\/[^/]+)\/image$/.test(path)||
+  /^\/api\/image-version-comparisons\/[0-9a-f-]{36}\/(?:left|right)$/.test(path)||
+  /^\/api\/canvas\/restyle\/batches\/[^/]+\/images\/[^/]+\/[a-f0-9]{32}$/.test(path)||
+  path==='/api/canvas/skill-results/file';
+}
+
 export function createEditorServer({ root, workflowDevelopment, service = new ProjectService(root), feedbackOptions, updateOptions, codex = {}, componentOptions = {}, openDirectory = openSystemDirectory, dataLocation, clientOptions = {}, bindingOptions={},artifactOptions={},currentSessionOptions={},subscriptionOptions={},openComparisonBrowser=openSubscriptionBrowser,generatedImagesRoot,componentProductionSkillDirectory } = {}) {
+  if(dataLocation?.state().identity?.interactive===false){
+    openDirectory=async()=>{throw new ProjectError('当前服务无法显示文件夹窗口，请使用 Windows 登录桌面或复制路径打开。');};
+  }
   const pluginUpdates=createPluginUpdates({directory:join(dataLocation?.privateDirectory??service.root,'updates'),...updateOptions});
-  const feedback=createFeedback({openDirectory,...feedbackOptions});
+  const feedback=createFeedback({openDirectory,dataLocation,privateDirectory:dataLocation?.privateDirectory,...feedbackOptions});
+  const limitedToken=randomBytes(32).toString('hex');
+  const restricted=dataLocation?.privateDirectory&&restrictedDataLocation(dataLocation.privateDirectory,
+    {role:'identity-mismatch',allowed:false,code:'LOGIN_RECORD'});
+  const limitedFeedback=restricted&&createFeedback({...feedbackOptions,dataLocation:restricted});
   const canvasFilePreviews=createCanvasFilePreviews(service);
   const canvasComponents=createCanvasComponentObservation(service,canvasFilePreviews,{
     readArchive:(...args)=>layeredImageVersions.readAttachedVisual(...args),
@@ -169,7 +200,6 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
     regionalEdit:{freeze:({region},source)=>freezePixelRectangle(region,source),compose:composePngRegion},
   });
   const batchWorkbenchRestyle=createBatchWorkbenchRestyle(service,batchWorkbench,canvasRestyles,batchWorkbenchResume);
-  const projectDelivery=createProjectDelivery(service,projectRestoration,batchWorkbenchRestyle,{workbench:batchWorkbench,workbenchLayout,openDirectory});
   const projectScreenReview=createProjectScreenReview(service,batchWorkbench,batchWorkbenchRestyle,batchWorkbenchResume,batchWorkbenchStyle,canvasRestyles,project=>creativeBatches.screenDecisions(project));
   const workbenchProgramDelivery=createBatchWorkbenchProgramDelivery(service,batchWorkbench,workbenchLayout,workbenchAdaptation,batchWorkbenchRestyle);
   const batchWorkbenchExecution=createBatchWorkbenchExecution(service,batchWorkbench,{restyle:batchWorkbenchRestyle,componentAssets:workbenchComponentAssets});
@@ -178,6 +208,8 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
   });
   const projectComponentRestoration=createProjectComponentRestoration(service,canvasComponents,projectCanvasReuse,workbenchComponentAssets,
     {production:canvasComponentProduction,attachments:projectBatchAttachments,layeredImageVersions});
+  const projectDelivery=createProjectDelivery(service,projectRestoration,batchWorkbenchRestyle,{
+    observations:canvasComponents,components:projectComponentRestoration,workbench:batchWorkbench,workbenchLayout,openDirectory});
   service.layeredImageVersions=layeredImageVersions;
   const creative=createProjectCreative(service,projectRestoration);
   const adoptImageVersion=async ref=>await projectScreenReview.adoptImageVersion(ref)??await layeredImageVersions.adopt(ref);
@@ -279,7 +311,8 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
     }});
   // 已有聊天由系统处理协议关联，包括系统登记的打包版应用。
   const openHistoryLink=clientOptions.openLink??openCodexLink;
-  const hostOperations=codex.routing!==false?createHostOperations({service,inspectCurrentSession:currentSession.inspectBinding,readProjectCatalog:codex.readProjectCatalog,readProjectThreads:codex.readProjectThreads,inspectThread:codex.inspectThread,openHistoryLink,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse,...(codex.createMainThread?{createCurrentSession:currentSession.create}:{}),prepareSelectedCurrentSession:currentSession.prepareSelected,inspectCurrentSessionSelection:currentSession.inspectSelection,currentSessionSelectionHistory:currentSession.selectionHistory}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
+  const canCreateMainThread=()=>!!codex.createMainThread&&codex.createMainThread.available?.()!==false;
+  const hostOperations=codex.routing!==false?createHostOperations({service,inspectCurrentSession:currentSession.inspectBinding,readProjectCatalog:codex.readProjectCatalog,readProjectThreads:codex.readProjectThreads,inspectThread:codex.inspectThread,openHistoryLink,...(codex.verifyCurrentSession?{reuseCurrentSession:currentSession.reuse,...(codex.createMainThread?{createCurrentSession:currentSession.create,canCreateSession:canCreateMainThread}:{}),prepareSelectedCurrentSession:currentSession.prepareSelected,inspectCurrentSessionSelection:currentSession.inspectSelection,currentSessionSelectionHistory:currentSession.selectionHistory}:{}),availability:conversationAvailability,knownConnectionGeneration:codex.knownConnectionGeneration??clientConnection.knownGeneration,transport:codex.transport,checkCapabilities,checkArtifacts:scopedArtifacts.check,verifyIdentity:bindingOptions.verifyIdentity??codex.verifyIdentity,beginMutation,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.host-operations')}:{})}):null;
   const batchReadiness=hostOperations?createBatchReadiness({service,hostOperations,getConnectionGeneration:clientConnection.getConnectionGeneration,...(dataLocation&&dataLocation.state().source!=='environment'?{directory:join(dataLocation.privateDirectory,'.batch-readiness')}:{})}):null;
   const businessTransport=codex.transport?{async submit(envelope,options){
     const c=envelope.conversation,manifest=envelope.context?.artifactManifest??c?.handoff?.artifacts;
@@ -1098,7 +1131,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
           batchContexts:automatic.batchContexts,
           visualRequestId:draft.operation.path==='/api/visual-codex/requests'?draft.operation.input.requestId:undefined});
       const previous=draft.preparation.operation,current=service.conversationState(draft.projectId);
-      if(codex.createMainThread&&!current.planning.current&&!current.editing.current){if(!current.codexProject)return {operation:{kind:'project-selection',state:'awaiting-project'},message:'请选择本工程的真实 Codex 项目；原确认保留，随后自动创建并独立核验工程主聊天。'};return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
+      if(canCreateMainThread()&&!current.planning.current&&!current.editing.current){if(!current.codexProject)return {operation:{kind:'project-selection',state:'awaiting-project'},message:'请选择本工程的真实 Codex 项目；原确认保留，随后自动创建并独立核验工程主聊天。'};return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
       if(!current.codexProject||!current.planning.current&&!current.editing.current){const result=previous?.operation?.id?await manualBinding.inspect(draft.projectId):await manualBinding.begin(draft.projectId,{confirmed:true,role:draft.role,preparation:{draftId:draft.id,summary:draft.preparation.summary}});return {...result,message:result.bound?result.message:result.operation?.message??result.message};}
       if(!current[draft.role].current){const reused=codex.verifyCurrentSession?await currentSession.reuse(draft.projectId,{confirmed:true,role:draft.role}):{};if(reused.operation?.state==='ready')return reused;if(previous?.operation?.operationId&&previous.operation.kind!=='host-diagnostic')return hostOperations.inspect(previous.operation.operationId);return hostOperations.ensure(draft.projectId,{role:draft.role,confirmed:true,operationId:draft.preparation.operationId});}
       if(hostDiagnostics)return hostDiagnostics.prepare(draft.projectId,{role:draft.role,confirmed:true,context:preparationContext(draft)},{draftIntent:draft.preparation.operationId});
@@ -1343,7 +1376,12 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
   const imageComparisons=createImageVersionComparisons({service,layeredImageVersions,openBrowser:openComparisonBrowser});
   const switchRequest=createSwitchRequest({pluginUpdates,dataLocation,service,batchWorkbench,batchWorkbenchExecution,prepareHandoff:updateOptions?.prepareHandoff});
   const server=createServer(async(req,res)=>{
+    let imageOnly=false;
     const send=(status,body,type='application/json; charset=utf-8')=>{
+      if(imageOnly&&!type.startsWith('image/')){
+        status=503;body={error:'登录记录已变化，请先保存原窗口的工作，核对登录账号。'};
+        type='application/json; charset=utf-8';
+      }
       const headers={'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
       if(status===200&&req.method==='GET'&&/^\/[\w-]+\.(?:js|css)$/.test(req.url.split('?')[0])&&
         (type.startsWith('text/javascript')||type.startsWith('text/css'))){
@@ -1359,6 +1397,29 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(req.headers.host!==host) throw new ProjectError('仅允许本机地址访问',403);
       if(req.headers.origin && req.headers.origin!==`http://${host}`) throw new ProjectError('访问来源不受信任',403);
       const url=new URL(req.url,`http://${host}`);
+      const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
+      const opening=req.method==='GET'&&(url.pathname==='/'||url.pathname==='/batch-workbench'||url.pathname.startsWith('/deliveries/'));
+      const credential=req.headers['x-layerscene-token'];
+      const cookieRead=req.method==='GET'&&url.pathname.startsWith('/api/')&&!same(credential)&&same(cookie);
+      const checkAccount=opening||cookieRead||req.headers['x-layerscene-client']==='mcp'||
+        url.pathname.startsWith('/api/feedback/')||url.pathname==='/api/data-location'||
+        url.pathname.startsWith('/api/data-location/')||
+        url.pathname.startsWith('/api/updates/')&&url.pathname!=='/api/updates/window';
+      const changed=checkAccount&&server.sameRegistration&&!await server.sameRegistration();
+      // 登录记录发生变化时保留已打开的工作窗口。新窗口只发放独立的反馈下载凭据。
+      const limited=opening?changed:same(credential,limitedToken);
+      // 旧页面的 <img> 没有自定义请求头。冲突期间只让同源图片请求使用原 Cookie，响应也必须是图片。
+      imageOnly=changed&&cookieRead&&credential===undefined&&req.headers['x-layerscene-client']!=='mcp'&&
+        req.headers['sec-fetch-site']==='same-origin'&&req.headers['sec-fetch-dest']==='image'&&
+        canvasImagePath(url.pathname);
+      const accessToken=limited?limitedToken:token;
+      const locationView=limited||changed?restricted:dataLocation;
+      const report=limited||changed?limitedFeedback:feedback;
+      if(locationView?.sessionBlocked){
+        const view=req.method==='GET'&&(url.pathname==='/'||/^\/[\w-]+\.(js|css)$/.test(url.pathname)||
+          ['/api/data-location','/api/feedback/environment'].includes(url.pathname));
+        if(!view&&!imageOnly&&!(req.method==='POST'&&url.pathname==='/api/feedback/download'))await locationView.assertAvailable();
+      }
       if(server.handoff){
         if(req.method!=='GET'||url.pathname!=='/')throw new ProjectError('正在核对画布入口',503);
         res.setHeader('X-LayerScene-Handoff',server.handoff);
@@ -1394,7 +1455,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         const decoded=decodeURI(path);
         await service.verifyExistingAssetsExportFile(id,exportId,decoded);
         const file=`/api/projects/${id}/exports/${exportId}/${encodeURI(decoded)}`;
-        res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
+        res.setHeader('Set-Cookie',`layerscene_editor=${accessToken}; HttpOnly; SameSite=Strict; Path=/`);
         res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
         return send(200,`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${file}"><title>打开正式交付</title><a href="${file}">打开原交付文件</a>`,'text/html; charset=utf-8');
       }
@@ -1485,15 +1546,26 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         return bridge.handle(req,res,{reportPreDispatchRejection:internalDraft});
       }
       if(req.method==='GET'&&url.pathname==='/') {
-        const html=(await readFile(new URL('../../public/editor/index.html',import.meta.url),'utf8')).replace('__TOKEN__',token).replace('__WINDOWS__',dataLocation?'on':'off');
+        const html=(await readFile(new URL('../../public/editor/index.html',import.meta.url),'utf8')).replace('__TOKEN__',accessToken).replace('__WINDOWS__',dataLocation?'on':'off');
         res.setHeader('X-LayerScene-Canvas','1');
+        const installation=server.installationReply?.(req.headers);
+        if(changed)res.setHeader('X-LayerScene-Registration','changed');
+        if(installation)res.setHeader('X-LayerScene-Installation',installation);
+        const health=locationView?.state();
+        if(installation&&!changed&&!server.handoff&&health?.status==='ready'&&req.headers['x-layerscene-probe'].startsWith('u-')){
+          const challenge=server.desktopOffer?.challenge();
+          if(challenge)res.setHeader('X-LayerScene-Desktop',challenge);
+        }
+        if(health)res.setHeader('X-LayerScene-Data',health.status);
+        if(health?.identity)res.setHeader('X-LayerScene-Account',health.identity.role);
         if(releaseVersion)res.setHeader('X-LayerScene-Version',releaseVersion);
-        res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
+        // 浏览器多个标签共享 Cookie。反馈页只用独立请求头，保留原画布的图片读取凭据。
+        if(!locationView?.sessionBlocked)res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
         return send(200,html,'text/html; charset=utf-8');
       }
       if(req.method==='GET'&&url.pathname==='/batch-workbench'){
         const html=(await readFile(new URL('../../public/editor/batch-workbench.html',import.meta.url),'utf8')).replace('__TOKEN__',token).replace('__WINDOWS__',dataLocation?'on':'off');
-        res.setHeader('Set-Cookie',`layerscene_editor=${token}; HttpOnly; SameSite=Strict; Path=/`);
+        res.setHeader('Set-Cookie',`layerscene_editor=${accessToken}; HttpOnly; SameSite=Strict; Path=/`);
         return send(200,html,'text/html; charset=utf-8');
       }
       if(req.method==='GET'&&url.pathname==='/page-state.js')return send(200,await readFile(new URL('./page-state.js',import.meta.url)),'text/javascript; charset=utf-8');
@@ -1555,8 +1627,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       staticFiles['/feedback-report.js']='feedback-report.js';
       staticFiles['/batch-workbench.css']='batch-workbench.css';
       if(req.method==='GET'&&staticFiles[url.pathname]) return send(200,await readFile(new URL(`../../public/editor/${staticFiles[url.pathname]}`,import.meta.url)),url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');
-      const cookie=req.headers.cookie?.split('; ').find(s=>s.startsWith('layerscene_editor='))?.slice('layerscene_editor='.length);
-      if(!same(req.headers['x-layerscene-token'])&&!same(cookie)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
+      if(!same(req.headers['x-layerscene-token'],accessToken)&&!same(cookie,accessToken)) throw new ProjectError('连接凭据已失效，请刷新编辑器',403);
       const update=url.pathname.match(/^\/api\/updates\/(status|trust|check|download|import)$/);
       if(update&&req.method==='POST'){
         if(!same(req.headers['x-layerscene-token']))throw new ProjectError('提交凭据已失效，请刷新编辑器',403);
@@ -1581,16 +1652,43 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       }
       let body={};
       if(req.method==='POST') {
-        if(!same(req.headers['x-layerscene-token'])) throw new ProjectError('提交凭据已失效，请刷新编辑器',403);
+        if(!same(req.headers['x-layerscene-token'],accessToken)) throw new ProjectError('提交凭据已失效，请刷新编辑器',403);
+        if(url.pathname==='/api/canvas/connect-desktop'){
+          if(req.headers.origin||!server.desktopOffer||dataLocation?.state().status!=='ready'||
+             server.sameRegistration&&!await server.sameRegistration())
+            throw new ProjectError('当前入口不接受桌面连接。',403);
+          const chunks=[];let size=0;
+          for await(const chunk of req){
+            if((size+=chunk.length)>9000)throw new ProjectError('桌面连接信息过大。',413);
+            chunks.push(chunk);
+          }
+          let value;
+          try{value=JSON.parse(Buffer.concat(chunks));}catch{throw new ProjectError('桌面连接信息无效。',400);}
+          return send(200,{connected:await server.desktopOffer.accept(value)});
+        }
+        if(url.pathname==='/api/shared-project-import'){
+          releaseMutation=await beginMutation();
+          await dataLocation?.assertAvailable();
+          return send(201,await importSharedProject(service,req));
+        }
         const importing=url.pathname==='/api/project-import',limit=importing?Math.ceil(PORTABLE_LIMIT*1.5):35*1024*1024;
         let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>limit)throw new ProjectError(importing?'工程备份过大，请选择 256 MB 内容以内的工程':'图片过大，请选择 25 MB 以内的 PNG',413);chunks.push(chunk);}
         try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new ProjectError('提交内容无效');}
         if(url.pathname==='/api/feedback/open')return send(200,await feedback.reveal(body));
         if(url.pathname==='/api/updates/chat')return send(200,await verifyChatEvidence(body));
-        if(url.pathname==='/api/feedback/export')return send(200,await feedback.save(body));
+        if(url.pathname==='/api/feedback/download'){
+          const {archive,feedbackId}=await report.download(body);
+          res.setHeader('Content-Disposition','attachment; filename="LayerScene-'+feedbackId+'.zip"');
+          return send(200,archive,'application/zip');
+        }
+        if(url.pathname==='/api/feedback/export'){
+          const controller=new AbortController();
+          res.once('close',()=>controller.abort());
+          return send(200,await feedback.save(body,{signal:controller.signal}));
+        }
         if(!url.pathname.startsWith('/api/data-location/'))releaseMutation=await beginMutation();
       }
-      if(req.method==='GET'&&url.pathname==='/api/feedback/environment')return send(200,await feedback.environment());
+      if(req.method==='GET'&&url.pathname==='/api/feedback/environment')return send(200,await report.environment());
       const dialogueRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/project-dialogue(?:\/(recover|references|revise|production|component-list|history|open-history-chat|batch-repair))?$/);
       if(dialogueRoute){
         const id=dialogueRoute[1];
@@ -1641,7 +1739,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       }
       const pendingDraftRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/pending-drafts(?:\/([^/]+)(?:\/(review|submit|cancel|prepare-start))?)?$/);
       if(pendingDraftRoute){const [,id,draftId,action]=pendingDraftRoute;if(req.method==='GET'){if(draftId)releaseMutation=await beginMutation();const value=draftId?await pendingDrafts.inspect(id,draftId):await pendingDrafts.list(id);if(value.draft?.stage==='preparing'||value.drafts?.some(d=>d.stage==='preparing'))wakePreparations(id);return send(200,value);}if(req.method==='POST'){if(!draftId)return send(200,await pendingDrafts.save(id,body));if(action){const value=await pendingDrafts[action==='prepare-start'?'prepareStart':action](id,draftId,body);if(action==='cancel'&&value.draft?.preparation?.operation?.operation?.kind==='host-diagnostic')await hostDiagnostics?.cancel(id,value.draft.preparation.operation.operation.operationId);if(value.draft?.stage==='preparing')wakePreparations(id);return send(200,action==='review'&&!inlineDraftPreflight(value.draft)?{...value,requiresConversationPreparation:!!hostOperations&&!await localDraft(value.draft)}:value);}}}
-      if(url.pathname==='/api/data-location'&&req.method==='GET')return send(200,dataLocation?.state()??{status:'ready',source:'explicit',currentDirectory:service.root,canSelect:false,message:'当前服务使用显式工程目录；通过正常启动入口可配置稳定数据位置。'});
+      if(url.pathname==='/api/data-location'&&req.method==='GET')return send(200,locationView?.state()??{status:'ready',source:'explicit',currentDirectory:service.root,canSelect:false,message:'当前服务使用显式工程目录；通过正常启动入口可配置稳定数据位置。'});
       if(url.pathname==='/api/data-location/migration/inspect'&&req.method==='POST'){
         if(!dataLocation)throw new ProjectError('当前服务未启用数据目录设置。',409);
         return send(200,await dataLocation.inspectMigration(body,service));
@@ -1683,7 +1781,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
       if(url.pathname==='/api/image-runtime/python'&&req.method==='POST'){try{return send(200,await runtimeReport(await componentRuntime.selectPython(body.executable),url.searchParams.get('projectId')));}catch(error){throw new ProjectError(error.message,error.status??503);}}
       if(url.pathname==='/api/component-workflow'&&req.method==='GET')return send(200,await componentRuntime.check());
       if(url.pathname==='/api/component-workflow/prepare'&&req.method==='POST'){try{return send(200,await componentRuntime.prepare());}catch(error){throw new ProjectError(error.message,error.status??503);}}
-      await dataLocation?.assertAvailable();
+      await dataLocation?.assertAvailable({retry:req.method==='GET'&&url.pathname==='/api/projects'&&url.searchParams.get('retry')==='1'});
       if(url.pathname==='/api/global-styles'&&req.method==='GET'){releaseMutation=await beginMutation();return send(200,await service.globalStyles.list());}
       if(url.pathname==='/api/global-styles/reference-upload'&&req.method==='POST')return send(200,await service.globalStyles.uploadReference(body));
       if(url.pathname==='/api/global-styles/update'&&req.method==='POST')return send(200,await service.globalStyles.update(body));
@@ -2604,6 +2702,7 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
         if(req.method==='POST'&&action==='finish-export')return send(200,await service.finishPageExport(id,body));
         if(req.method==='GET'&&action==='exports'&&exportId&&path){
           const decoded=decodeURI(path),file=await service.exportFile(id,exportId,decoded),name=decoded.split('/').at(-1);
+          if(imageOnly)return send(200,file.bytes,file.type);
           const disposition=name===encodeURIComponent(name)?`inline; filename="${name}"`:`inline; filename*=UTF-8''${encodeURIComponent(name)}`;
           res.writeHead(200,{'Content-Type':file.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Disposition':disposition});return res.end(file.bytes);
         }
@@ -2766,6 +2865,6 @@ export function createEditorServer({ root, workflowDevelopment, service = new Pr
   server.on('close',()=>service.globalStyles.clearUploads());
   server.on('close',()=>{visualRepairsClosed=true;projectDialogue.close();bridge.dispose();planningBridge.dispose();suiteBridge.dispose();componentBridge.dispose();visualBridge.dispose();batchStyleBridge.dispose();archivedReviewBridge.dispose();});
   server.on('close',()=>{preparationClosed=true;for(const timers of [preparationTimers,batchVisualPollTimers]){for(const timer of timers.values())clearTimeout(timer);timers.clear();}});
-  installComponentAutoSync({server,service,canvasComponentProduction,workbenchComponentAssets,batchWorkbench,beginMutation});
+  if(!dataLocation?.sessionBlocked)installComponentAutoSync({server,service,canvasComponentProduction,workbenchComponentAssets,batchWorkbench,beginMutation});
   return server;
 }

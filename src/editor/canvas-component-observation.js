@@ -18,7 +18,7 @@ import {confirmListReview,describeReviewRow,exclusiveRevision,prepareBoundaryRev
 import {decodeImportImage} from './import-image-decode.js';
 import {canvasPageInputPath,canvasVerifiedInputHistory,isImageVersionNodeDeleted,latestPageSourceReference,pageSourceImage,visualPageState} from './page-state.js';
 
-import {readRows} from './component-list-file.js';
+import {componentMarkdown,readRows} from './component-list-file.js';
 import {hasArchivedFile} from './portable-project.js';
 export {readRows} from './component-list-file.js';
 
@@ -156,6 +156,7 @@ function visibleList(record,filePath=record?.backupPath??record?.listPath,archiv
   return {componentId:row.id,includes,excludes};
  });
  return {id,version,listSha256,filePath,rows,observations,ordinaryTexts,artworkTexts,
+  ...(record.importedAssets?{importedAssets:record.importedAssets}:{}),
   ...(activeComponentPlan(record)?{componentPlan:record.componentPlan}:{}),...(record.sharedAssets?{sharedAssets:record.sharedAssets}:{}),...(record.analysisTarget?{analysisTarget:record.analysisTarget}:{}),...(record.excluded?{excluded:record.excluded}:{}),
   ...(record.localPalette?{localPalette:record.localPalette}:{}),...(record.seriesReview?{seriesReview:record.seriesReview}:{}),
   ...(record.chatRequestId?{chatRequestId:record.chatRequestId,workflow:record.workflow}:{}),
@@ -454,17 +455,13 @@ export function createCanvasComponentObservation(service,previews,{readArchive}=
    if(base.inheritance)base={...base,inheritance:{...base.inheritance,items:[...base.inheritance.items,
     {uid:randomUUID(),key:rows.at(-1).englishName,manual:true,kind:'added',action:'generate',referenceBBox:added.referenceBBox}]}};
   }
-  if(markdown===undefined){
-   const lines=['| 组件编号 | 组件名称 | 组件描述 | 输出类型 | 组件英文名 |','| --- | --- | --- | --- | --- |'];
-   for(const row of rows)lines.push('| '+[row.id,row.name,row.description,row.outputType,row.englishName]
-    .map(value=>value.replaceAll('|','\\|')).join(' | ')+' |');
-   markdown=lines.join('\n')+'\n';
-  }
+  if(markdown===undefined)markdown=componentMarkdown(rows);
   const bytes=Buffer.from(markdown);
   if(!isDeepStrictEqual(readRows(service,bytes),rows))throw invalid('组件内容与五列清单不一致，请重新核对。',409);
   const revision={entry:{id,listRevision:version,artifact:{path,sha256:digest(bytes)}},markdown,
    backupPath:path.slice(0,-3)+'.rev-'+current.version+'.md',
-   members:{...(base.excluded?{excluded:base.excluded}:{}),...(base.analysisTarget?{analysisTarget:base.analysisTarget}:{}),
+   members:{...(base.importedAssets?{importedAssets:base.importedAssets.filter(asset=>ids.has(asset.rowId))
+    .map(asset=>({...asset,rowId:ids.get(asset.rowId)}))}:{}),...(base.excluded?{excluded:base.excluded}:{}),...(base.analysisTarget?{analysisTarget:base.analysisTarget}:{}),
     ...(base.analysisTaskId?{analysisTaskId:base.analysisTaskId,workflow:base.workflow}:{}),rows,observations,annotations,artworkTexts:move(base.artworkTexts),ordinaryTexts:base.ordinaryTexts,
     ...(base.inheritance?{inheritance:{...base.inheritance,items:base.inheritance.items.filter(item=>rows.some(row=>row.englishName===item.key))}}:{})}};
   await validateAuthorityRevision(service,revision,temp=>operation==='recognize'&&base.workflow?

@@ -67,7 +67,7 @@ try{
  }
  $before=if($Live){Get-TreeDigest $projectPath}
  $old=Join-Path $cache $OldVersion
- $entry=if($Unavailable){'"'+(Join-Path $old 'app\src\editor\start.js')+'"'}else{'app/src/editor/start.js'}
+ $entry=if($Unavailable -or $Live){'"'+(Join-Path $old 'app\src\editor\start.js')+'"'}else{'app/src/editor/start.js'}
  function Start-TestLegacyEditor {
   $service=Start-Process -FilePath (Join-Path $old 'runtime\node\node.exe') -ArgumentList $entry -WorkingDirectory $old -PassThru -WindowStyle Hidden
   $ready=$false
@@ -166,6 +166,15 @@ try{
   }
  }
  if($setup.Detect() -ne $OldVersion){throw 'Wrong installed version'}
+ if($Live){
+  $setup.ConfirmEditorRestart=[Func[bool]]{return $false}
+  try{[void]$setup.Install();throw 'Restart without confirmation'}catch{
+   if($_.Exception.Message -notmatch '已保留原服务'){throw}
+  }
+  if($service.HasExited -or (Get-TreeDigest $projectPath) -ne $before){throw 'Cancellation changed service or project'}
+  Write-Host 'PASS declined restart preserved editor and project'
+  $setup.ConfirmEditorRestart=[Func[bool]]{return $true}
+ }
  [void]$setup.Install()
  $state=& $cli plugin list --marketplace layerscene-local --json | ConvertFrom-Json
  if($state.installed[0].version -ne $version -or !$setup.Upgraded){throw 'Wrong target version'}

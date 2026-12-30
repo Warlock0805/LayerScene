@@ -182,7 +182,7 @@ test('升级与登录使用相同的显式数据位置，接续必须仍是同�
 });
 
 for(const version of ['0.1.29','0.1.31'])test(version+' 启动即不可用的旧画布须同时核对服务、目录、未保存工程、任务与备份后才能交接',async()=>{
- const {runningCanvas,verifyUnavailable}=await import('../../scripts/windows-upgrade.mjs');
+ const {runningCanvas,verifyEditorRestart}=await import('../../scripts/windows-upgrade.mjs');
  const dir=join(process.cwd(),'核对目录'),project=join(dir,'工程');
  const candidate={id:'candidate-abc123',sha256:'1'.repeat(64),release:{productVersion:'0.1.35',commit:'2'.repeat(40)}};
  const staged=[{id:candidate.id,metadata:candidate.release,...(version==='0.1.31'?{sha256:candidate.sha256}:{})}];
@@ -204,7 +204,7 @@ for(const version of ['0.1.29','0.1.31'])test(version+' 启动即不可用的旧
  const inspect=()=>runningCanvas(version,project,request,{privateDirectory:dir,recoverStartup:true});
  const original=await inspect();
  assert.equal(original.startupUnavailable,true);
- const verify=()=>verifyUnavailable(original,inspect,candidate);
+ const verify=()=>verifyEditorRestart(original,inspect,candidate);
  await verify();
  const prior=summary;
  for(const changes of [{unsaved:['草稿']},{tasks:['有待核对的任务']},{tasks:undefined},{staged:[]},{currentVersion:'0.1.28'},
@@ -226,6 +226,40 @@ for(const version of ['0.1.29','0.1.31'])test(version+' 启动即不可用的旧
  state={...health,status:'ready'};
  assert.equal(typeof await inspect(),'function');
  await assert.rejects(verify,/变化|核对/);
+});
+
+for(const version of ['0.1.29','0.1.31','0.1.35'])test(version+' 在线迁移 MCP 在确认和备份后重新核对同一服务，不向旧版提交新入口',async()=>{
+ const {runningCanvas,verifyEditorRestart}=await import('../../scripts/windows-upgrade.mjs');
+ const dir=join(process.cwd(),'用户'),project=join(dir,'工程');
+ const candidate={id:'candidate-abcdef',sha256:'1'.repeat(64),release:{productVersion:'0.1.36',commit:'2'.repeat(40)}};
+ const staged=[{id:candidate.id,sha256:candidate.sha256,metadata:candidate.release}];
+ const location={source:'configuration',privateDirectory:dir,currentDirectory:project,status:'ready'};
+ let token='original',state=location;
+ const clean={currentVersion:version,staged,tasks:[],unsaved:[]};
+ let summary=clean;
+ const request=async(url,options)=>{
+  const path=new URL(url).pathname;
+  if(path==='/')return new Response('<meta name="editor-token" content="'+token+'">',{headers:{
+   'X-LayerScene-Canvas':'1','X-LayerScene-Version':version}});
+  assert.equal(options.headers['X-LayerScene-Token'],token);
+  if(path==='/api/data-location')return Response.json(state);
+  assert.equal(path,'/api/updates/status');
+  return Response.json(summary);
+ };
+ const inspect=()=>runningCanvas(version,project,request,{privateDirectory:dir,migrateMcp:true});
+ const initial=await inspect();
+ assert.equal(initial.migrateMcp,true);
+ const check=()=>verifyEditorRestart(initial,inspect,candidate);
+ await check();
+ for(const change of [{tasks:['进行中']},{unsaved:['未保存']},{staged:[]},{currentVersion:'0.1.28'}]){
+  summary={...clean,...change};
+  await assert.rejects(check,/任务|核对/);
+ }
+ summary=clean;
+ state={...location,pendingDirectory:'other'};
+ await assert.rejects(check,/位置/);
+ state=location;token='another';
+ await assert.rejects(check,/变化/);
 });
 
 test('只有已验证的同版本原件能续用签名记录，插件内容或兼容性变动必须停止',async()=>{

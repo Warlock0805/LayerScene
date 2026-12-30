@@ -11,7 +11,7 @@ using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32;
 
-// 仅允许停止经核实且启动时就无法打开工程的旧版服务。旧画布不能复用原备份时保留进程。
+// 仅处理启动异常的旧版和用户确认的 MCP 迁移。核对同一进程和会话，备份完成后再停止。
 public sealed partial class Installer {
     public string PauseReason { get; private set; }
     public bool CanContinueAtLogin { get { return !String.IsNullOrEmpty(PauseReason); } }
@@ -54,7 +54,7 @@ public sealed partial class Installer {
         return new Exception(reason);
     }
     Exception ProtectedService() {
-        return PauseUpgrade("旧版编辑器无法访问工程，当前用户不能安全关闭它。");
+        return RecoverableVersion?PauseUpgrade("当前用户不能安全关闭旧版编辑器。"):new Exception("请使用原登录用户关闭旧版编辑器后重试。");
     }
     void VerifyProcess(Process process) {
         if(process.HasExited||process.Id!=Listener())throw new Exception("旧编辑器已经变化，请保留现场并重新检查。");
@@ -77,8 +77,8 @@ public sealed partial class Installer {
         catch(ManagementException e){if(e.ErrorCode==ManagementStatus.AccessDenied)throw ProtectedService();throw;}
         if(process.HasExited||process.Id!=Listener())throw new Exception("旧服务在核对中发生变化，请重新检查。");
     }
-    Process InspectEditor() {
-        if(!RecoverableVersion)throw new Exception("当前版本需要通过画布确认更新。");
+    Process InspectEditor(bool migration=false) {
+        if(!RecoverableVersion&&!(migration&&Current=="0.1.35"))throw new Exception("当前版本需要通过画布确认更新。");
         var process=Process.GetProcessById(Listener());
         try {
             VerifyProcess(process);
@@ -92,13 +92,13 @@ public sealed partial class Installer {
             throw;
         } catch { process.Dispose();throw; }
     }
-    void StopUnavailableEditor(Process process) {
+    void StopVerifiedEditor(Process process) {
         if(process==null)throw new Exception("请重新核对旧版编辑器。");
         VerifyProcess(process);
         try{process.Kill();}
         catch(Win32Exception e){if(e.NativeErrorCode==5)throw ProtectedService();throw;}
         if(!process.WaitForExit(10000))throw new Exception("旧版编辑器尚未退出，请稍后重试。");
-        Log("已备份并停止未能打开工程的旧版编辑器");
+        Log("已备份并停止核对过的旧版编辑器");
     }
 
     const string RunOnceKey=@"Software\Microsoft\Windows\CurrentVersion\RunOnce";

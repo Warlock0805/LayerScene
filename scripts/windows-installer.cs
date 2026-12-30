@@ -22,6 +22,7 @@ public sealed partial class Installer {
     const int ArchiveSize = 173135347;
     const string ArchiveHash = "d2lvL89PG2IqUOoF66EeGOUP9swhXcXDrjcEUqf0oEwa6jUWbGGpi6pnZWugr4UsqsHNcPgMlA5JnHINRH6g0Q==";
     const string CliHash = "1ced3037c27ab68bd7e53e7ef5801293fea743ec7474b6318d2788c8d0bbf9a2";
+    public Func<bool> ConfirmEditorRestart { private get; set; }
     public Func<bool> ConfirmDownload { private get; set; }
     string cli, temporaryCli, step="准备安装";
     readonly string target, cache, userDir, home;
@@ -380,10 +381,14 @@ public sealed partial class Installer {
                                 originalMarket=Path.Combine(userDir,"markets",Build.Version+"-"+line.Substring(line.Length-8));
                             }else if(line==gate+":resume-backup"&&registered&&editor==null&&RecoverableVersion){
                                 throw PauseUpgrade("发现上次升级的备份，正在运行的旧版编辑器无法接续。原备份和服务已保留。");
+                            }else if(line==gate+":confirm-restart"&&registered&&editor==null){
+                                editor=InspectEditor(true);
+                                if(ConfirmEditorRestart==null||!ConfirmEditorRestart())
+                                    throw new Exception("已保留原服务。请保存并关闭所有叠境画布后重试。");
                             }else if(line==gate+":inspect"&&registered&&editor==null){
                                 editor=InspectEditor();
                             }else if(line==gate+":stop"&&editor!=null&&!stopped){
-                                StopUnavailableEditor(editor);
+                                StopVerifiedEditor(editor);
                                 stopped=true;
                             }else throw new Exception("安装器核对顺序异常，请保留现场。");
                             p.StandardInput.WriteLine(line);
@@ -642,6 +647,9 @@ sealed class Setup : Form {
             probe=new Installer(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 msg=>Invoke(new Action(()=>details.Text=msg)));
             probe.EnableLogin=true;
+            probe.ConfirmEditorRestart=()=> (bool)Invoke(new Func<bool>(()=>
+                MessageBox.Show(this,"本次升级需要备份工程并重启旧版叠境服务。请先保存并关闭所有叠境画布，确认没有正在处理的任务。\n\n已保存并关闭画布，继续升级吗？",
+                    "确认重启叠境服务",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes));
             if(operation==SetupAction.PrepareCommand)probe.ConfirmDownload=()=> (bool)Invoke(new Func<bool>(()=>{
                 using(var prompt=new DownloadPrompt())return prompt.ShowDialog(this)==DialogResult.OK;
             }));

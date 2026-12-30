@@ -63,7 +63,7 @@ const optional=async file=>readFile(file).catch(e=>{if(e.code!=='ENOENT')throw e
 const readJson=async file=>JSON.parse(await optional(file));
 const origin='http://127.0.0.1:4325/';
 const progress=message=>console.log(message);
-export async function runningCanvas(version,expectedRoot,request=fetch,{probe,privateDirectory,recoveryPlan,recoverStartup=false}={}){
+export async function runningCanvas(version,expectedRoot,request=fetch,{probe,privateDirectory,recoveryPlan,recoverStartup=false,migrateMcp=false}={}){
  if(recoveryPlan){
   const {folder,current}=recoveryPlan;
   check(current===version&&same(privateDirectory,recoveryPlan.privateDirectory)&&
@@ -97,6 +97,12 @@ export async function runningCanvas(version,expectedRoot,request=fetch,{probe,pr
  if(!probe&&privateDirectory&&(recoveryPlan||location?.privateDirectory))
   check(same(location.privateDirectory,privateDirectory),'当前编辑器与安装账号的用户配置位置不符，请保留原服务并切换回原登录用户。');
  check(location?.status==='ready'&&(!expectedRoot||same(location.currentDirectory,expectedRoot)),'当前编辑器工程位置不符，请保留窗口并核对。');
+ // 旧版在线切换器要求旧 command，无法接收使用相对路径的新版。由安装器在用户确认后接手。
+ if(migrateMcp&&!recoveryPlan&&['0.1.29','0.1.31','0.1.35'].includes(version)){
+  check(!response.headers.get('X-LayerScene-Handoff')&&!location.pendingDirectory&&same(location.privateDirectory,privateDirectory)&&
+   ['configuration','default','environment'].includes(location.source),'旧编辑器正在交接或位置不符，请保留原服务。');
+  return {migrateMcp:true,version,stamp:hash(JSON.stringify([version,token,location])),summary:()=>api('status',{})};
+ }
  return api;
  async function api(action,input){
   const result=await request(origin+'api/updates/'+action,{method:'POST',redirect:'error',headers:{'X-LayerScene-Token':token,
@@ -106,9 +112,9 @@ export async function runningCanvas(version,expectedRoot,request=fetch,{probe,pr
   return value;
  }
 }
-export async function verifyUnavailable(previous,inspect,candidate){
+export async function verifyEditorRestart(previous,inspect,candidate){
  const latest=await inspect();
- check(previous?.startupUnavailable&&latest?.startupUnavailable&&previous.stamp===latest.stamp,
+ check((previous?.startupUnavailable&&latest?.startupUnavailable||previous?.migrateMcp&&latest?.migrateMcp)&&previous.stamp===latest.stamp,
   '旧服务或数据位置发生变化，请重新核对。');
  const state=await latest.summary();
  const match=state?.staged?.find(item=>item.id===candidate.id);
@@ -446,7 +452,7 @@ async function run(){
  const old=join(home,'plugins/cache/layerscene-local/layerscene',current);
  const {installationProbe,editorDataRoot}=await import(pathToFileURL(join(market,'layerscene/windows-session.mjs')));
  const inspectRunning=(version,expectedRoot,recoveryPlan,recoverStartup=false)=>runningCanvas(version,expectedRoot,fetch,{
-  privateDirectory:root,recoveryPlan,recoverStartup,probe:newer(version,'0.1.34')?installationProbe({directory:join(dirname(old),version),privateDirectory:root}):null
+  privateDirectory:root,recoveryPlan,recoverStartup,migrateMcp:recoverStartup&&newer(target,'0.1.35'),probe:newer(version,'0.1.34')?installationProbe({directory:join(dirname(old),version),privateDirectory:root}):null
  });
  const activeMarket=await marketRoot(codex);
  if(action==='install'){
@@ -476,14 +482,14 @@ async function run(){
   }
   await verifyOrigin({market:previous,version:current,root,releaseSha,archiveSha,zipFiles:(await load('zip')).zipFiles});
  }
- let unavailable;
+ let restart;
  if(action==='upgrade'&&!pending){
   progress('正在核对旧版编辑器和工程访问状态…');
   const free=await reservePort();
   if(free)await free();
   else{
    const live=await inspectRunning(current,undefined,undefined,true);
-   if(live.startupUnavailable)unavailable=live;
+   if(live.startupUnavailable||live.migrateMcp)restart=live;
   }
  }
  // 先核对签名、版本、来源和服务。这里只预检，复验完成后再登记。
@@ -633,16 +639,19 @@ async function run(){
   throw Error('升级仍在进行，请稍后重新运行安装器核对原操作。');
  }
  let release=await reservePort();
- const inspectUnavailable=()=>inspectRunning(current,location.root,undefined,true);
- if(unavailable&&!release){
+ const inspectRestart=()=>inspectRunning(current,location.root,undefined,true);
+ if(restart&&!release){
   progress('正在用当前 Windows 账号核对旧服务、工程和未保存内容…');
   check(launch,'旧服务没有正式启动记录，请保留原进程并核对安装。');
-  const latest=await inspectUnavailable();
-  check(latest.startupUnavailable&&latest.stamp===unavailable.stamp,'旧编辑器或工程状态已变化，请重新核对。');
-  await confirm('inspect');
-  await verifyUnavailable(unavailable,inspectUnavailable,candidate);
+  if(await interruptedBackup()){
+   await confirm('resume-backup');
+   throw Error('请先关闭旧编辑器再接续备份。');
+  }
+  await verifyEditorRestart(restart,inspectRestart,candidate);
+  await confirm(restart.migrateMcp?'confirm-restart':'inspect');
+  if(restart.migrateMcp)await verifyEditorRestart(restart,inspectRestart,candidate);
  }
- if(!release&&!unavailable){
+ if(!release&&!restart){
   if(activated){
    const lock=join(directory,'active.json'),ticket=await readJson(lock);
    check(same(interruptedPlan.root,location.root)&&same(interruptedPlan.old,old)&&
@@ -675,7 +684,7 @@ async function run(){
   }
   return waitForSwitch();
  }
- // 没有运行中的画布时，直接使用相同的数据预检和切换器，不为升级打开旧工程。
+ // 安装器接手时使用同一套数据预检和切换器，备份复核成功后才停止已确认的旧服务。
  let unlock;
  try{
   const {ProjectService}=await load('project-service');
@@ -715,7 +724,7 @@ async function run(){
     else await createUpdateFile(file,JSON.stringify(plan));
    }
   }else plan=await prepareSwitch({...options,preflight:unlock,candidate,operationId,resumable:true,resumeFolder:await interruptedBackup()});
-  if(unavailable&&!release){
+  if(restart&&!release){
    progress('正在复核工程备份和旧版编辑器状态…');
    await verifySettingsBackup(plan);
    const inventory=await updateInventory(location.root,root);
@@ -723,8 +732,8 @@ async function run(){
     (await readFile(join(root,'editor-launch.json'))).equals(launchBytes)&&!await optional(lock)&&!await optional(join(directory,'recovery.json')),
     '备份后工程、配置或更新状态发生变化，已保留原服务。请重新核对。');
    await verifyEnvironment(options);
-   await verifyUnavailable(unavailable,inspectUnavailable,candidate);
-   progress('正在重启未能打开工程的旧版编辑器…');
+   await verifyEditorRestart(restart,inspectRestart,candidate);
+   progress('正在重启已备份的旧版编辑器…');
    await confirm('stop');
    release=await reservePort();
    check(release,'编辑器端口已被其他进程占用，原安装及备份已保留。请核对后重试。');

@@ -90,6 +90,11 @@ function standaloneList(service,list,bytes,expected,instances=[]){
 }
 const cleanLayer=layer=>({...pick(layer,layerKeys),rotation:layer.rotation??0,
  ...(layer.type==='text'?{role:layer.role??'ordinary'}:{})});
+function edgeAlignment(asset){
+ if(asset.qualityRule!=='edge-trim'||!asset.edgeCrop)return {};
+ return {qualityRule:'edge-trim',...pick(asset,'width height'),
+  edgeCrop:pick(asset.edgeCrop,'left top sourceWidth sourceHeight')};
+}
 const group=g=>pick(g,'id name visible locked');
 const cleanName=name=>{
  const stem=name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,70).trim().replace(/[. ]+$/g,'');
@@ -140,7 +145,7 @@ export async function sharedWriter(service,root,name){
    for(const id of new Set(instances.filter(l=>l.type==='image').map(l=>l.versionId))){
     const asset=version.assets.find(a=>a.versionId===id);
     await add(await assetBytes(asset),asset.sha256);
-    assets.push(pick(asset,'versionId componentId sha256'));
+    assets.push({...pick(asset,'versionId componentId sha256'),...edgeAlignment(asset)});
    }
    await add(original,source.sha256);
    if(board){
@@ -267,7 +272,14 @@ async function unpack(service,handle,size,project,root){
    const {versionId:id,componentId,sha256}=item;
    const layer=instances.find(l=>l.type==='image'&&l.versionId===id&&l.componentId===componentId);
    check(layer&&!assets.some(a=>a.versionId===id));
-   assets.push(await saveAsset(id,componentId,layer.name,sha256));
+   const saved=await saveAsset(id,componentId,layer.name,sha256);
+   if(item.qualityRule==='edge-trim'){
+    const {width,height}=versions.get(id),crop=item.edgeCrop;
+    check(crop&&[crop.left,crop.top,crop.sourceWidth,crop.sourceHeight].every(Number.isSafeInteger)&&
+     crop.left>=0&&crop.top>=0&&crop.left+width<=crop.sourceWidth&&crop.top+height<=crop.sourceHeight);
+    Object.assign(saved,edgeAlignment({...item,width,height}));
+   }
+   assets.push(saved);
   }
   for(const layer of instances){
    if(layer.type==='text'){

@@ -466,6 +466,7 @@
 
 #node-layer-stage {
   position: absolute;
+  will-change: transform;
   inset: 0 auto auto 0;
   transform-origin: top left;
   background: repeating-conic-gradient(#293248 0 25%, #20283a 0 50%) 0 / 16px 16px;
@@ -501,6 +502,9 @@
 }
 
 #node-layer-design img {
+  /* 裁边图片按原图像素缩放，固定局部原点，避免按钮按缩放前的高度居中。 */
+  position: absolute;
+  inset: 0 auto auto 0;
   display: block;
   width: 100%;
   height: 100%;

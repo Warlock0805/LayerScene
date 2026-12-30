@@ -141,7 +141,8 @@ export async function writeLayeredImageVersionSnapshot(service,ref,{layout,asset
  const frozen=await Promise.all(assets.map(async ({bytes,versionId,componentId,sha256,...metadata})=>{
   const stored=await storeLayeredAsset(service,ref.projectId,bytes,versionId,componentId,sha256);
   if(metadata.protected)return {...metadata,...stored};
-  return metadata.edgeCrop?{...stored,edgeCrop:metadata.edgeCrop}:stored;
+  return metadata.edgeCrop?{...stored,edgeCrop:metadata.edgeCrop,
+   ...(metadata.qualityRule==='edge-trim'?{qualityRule:'edge-trim'}:{})}:stored;
  }));
  await Promise.all(evidence.map(async ({bytes,...item})=>{
   const file=evidenceFile(service,item);

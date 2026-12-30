@@ -54,7 +54,7 @@ function market(change=()=>{}){
   add('layerscene/'+p+'plugin.json',{name:'layerscene',version});
  }
  for(const prefix of ['','.'])add('layerscene/'+prefix+'mcp.json',{mcpServers:{layerscene:{
-  command:'${PLUGIN_ROOT}/runtime/node/node.exe',args:['${PLUGIN_ROOT}/server.mjs','--canvas-config','${PLUGIN_ROOT}/canvas.json'],cwd:'${PLUGIN_ROOT}'}}});
+  type:'stdio',command:'./runtime/node/node.exe',args:['${PLUGIN_ROOT}/server.mjs','--canvas-config','${PLUGIN_ROOT}/canvas.json'],cwd:'${PLUGIN_ROOT}'}}});
  add('layerscene/app/package.json',{version,layersceneRelease:true,type:'module'});
  add('layerscene/server.mjs',"protocolVersion:'2024-11-05',serverInfo:{name:'layerscene',version:'1.2.10'} layerscene_open_canvas layerscene_component_observation");
  for(const file of ['canvas.json','app/src/editor/start.js','app/public/editor/index.html','runtime/node/node.exe','runtime/python/python.exe','runtime/python/PIL/__init__.py','runtime/python/PIL/_imaging.cp311-win_amd64.pyd'])add('layerscene/'+file);
@@ -104,6 +104,23 @@ test('手动选包需要独立确认可信指纹，拒绝清单篡改和损坏�
  assert.ok(candidate.files.has('layerscene/server.mjs'));
  await writeFile(join(dir,id,name),'bad');
  await assert.rejects(updates.candidate(id),/长度/);
+});
+
+test('新版正式包拒绝宿主无法解析的 MCP 命令和更改的启动入口',async t=>{
+ const updates=service(await scratch(t));
+ await updates.trust({fingerprint,confirmed:true});
+ for(const path of ['layerscene/mcp.json','layerscene/.mcp.json']){
+  for(const command of ['${PLUGIN_ROOT}/runtime/node/node.exe','node','./../runtime/node/node.exe']){
+   const sample=market((release,files)=>{
+    const config=JSON.parse(files.get(path));
+    config.mcpServers.layerscene.command=command;
+    const bytes=json(config);
+    files.set(path,bytes);
+    Object.assign(release.files.find(file=>file.path===path),{size:bytes.length,sha256:sha(bytes)});
+   });
+   await assert.rejects(updates.importPackage(sample),/MCP 入口/);
+  }
+ }
 });
 
 test('拒绝有可信签名但运行清单不兼容、越界、缺件或降级的版本',async t=>{

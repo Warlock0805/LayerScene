@@ -51,8 +51,10 @@ test('实际市场 ZIP 在中文空格目录从随附入口运行，无系统 PA
  const launch=async file=>{
   const config=(await json(join(plugin,file))).mcpServers.layerscene;
   const expand=s=>s.replaceAll('${PLUGIN_ROOT}',plugin);
-  assert.equal(resolve(expand(config.command)),join(plugin,'runtime/node/node.exe'));
-  const reply=execFileSync(expand(config.command),config.args.map(expand),{cwd:expand(config.cwd),env,encoding:'utf8',
+  assert.equal(config.command,'./runtime/node/node.exe');
+  const command=resolve(plugin,config.command);
+  assert.equal(command,join(plugin,'runtime/node/node.exe'));
+  const reply=execFileSync(command,config.args.map(expand),{cwd:expand(config.cwd),env,encoding:'utf8',
    input:'{"jsonrpc":"2.0","id":1,"method":"initialize"}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n'});
   const messages=reply.trim().split('\n').map(JSON.parse);
   assert.equal(messages.find(m=>m.id===1).result.serverInfo.version,product.version);

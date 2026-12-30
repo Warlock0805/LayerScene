@@ -229,6 +229,11 @@ test('随包 Node 从备份启动独立交接程序，隔离临时画布核对�
   const file=join(source,path);
   await writeFile(file,(await readFile(file,'utf8')).replaceAll(version,current));
  }
+ for(const name of ['mcp.json','.mcp.json']){
+  const file=join(source,name),config=JSON.parse(await readFile(file));
+  config.mcpServers.layerscene.command='${PLUGIN_ROOT}/runtime/node/node.exe';
+  await writeFile(file,JSON.stringify(config));
+ }
  await cp(source,old,{recursive:true});
  let registered=previous;
  const run=async args=>{

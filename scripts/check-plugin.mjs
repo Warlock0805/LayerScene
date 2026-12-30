@@ -28,7 +28,7 @@ export async function inspectPackage(dir){
  }
  for(const file of ['mcp.json','.mcp.json']){
   const command=(await readJson(join(dir,file))).mcpServers?.layerscene;
-  if(!validCanvasCommand(file.startsWith('.')?{type:'stdio',...command}:command))
+  if(!validCanvasCommand(file.startsWith('.')?{type:'stdio',...command}:command,version))
    throw new Error(file+' 未指向标准画布入口');
  }
  const config=await readJson(join(dir,'canvas.json'));

@@ -5,6 +5,7 @@ import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {projectFeatures} from '../src/editor/project-features.js';
 import {zipFiles} from '../src/editor/zip.js';
+import {bundledNodeCommand} from '../src/editor/plugin-release.js';
 import {inspectSource} from './check-plugin.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -89,7 +90,7 @@ async function collectApplication(){
  }
  for(const name of ['layerscene/mcp.json','layerscene/.mcp.json']){
   const config=JSON.parse(files.get(name));
-  config.mcpServers.layerscene.command='${PLUGIN_ROOT}/runtime/node/node.exe';
+  config.mcpServers.layerscene.command=bundledNodeCommand(product);
   files.set(name,json(config));
  }
 }

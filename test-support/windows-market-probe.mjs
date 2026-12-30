@@ -19,7 +19,7 @@ for(const rule of result.workflows)assert.ok(rule.ready,rule.message);
 assert.equal((await componentGuide()).version,'component-reuse-v5');
 assert.equal((await designGuide()).version,'project-restyle-v1');
 const commands=JSON.parse(await readFile('mcp.json'));
-assert.ok(validCanvasCommand(commands.mcpServers.layerscene));
+assert.ok(validCanvasCommand(commands.mcpServers.layerscene,JSON.parse(await readFile('plugin.json')).version));
 assert.equal((await inspectBundledPlugin()).observation.status,'ready');
 const python=await runtime.imagePython();
 execFileSync(python,['-B','-c','import canvas_skill_file_scope; from PIL import ImageFont; ImageFont.load_default()']);

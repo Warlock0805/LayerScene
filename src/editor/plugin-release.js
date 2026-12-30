@@ -82,6 +82,10 @@ export function newer(target,current){
  const a=target.split('.').map(Number),b=current.split('.').map(Number);
  return (a[0]-b[0]||a[1]-b[1]||a[2]-b[2])>0;
 }
+// Agent Plugins 在展开参数前校验可执行文件路径。历史包仍按发布时的入口核对。
+export function bundledNodeCommand(version){
+ return newer(version,'0.1.35')?'./runtime/node/node.exe':'${PLUGIN_ROOT}/runtime/node/node.exe';
+}
 const workflows=['black-white-pair-ui-assets','change-ui-style','open-canvas','component-assembly','component-reuse','project-restyle'];
 export function compatible(m,platform,arch){
  ensure(platform==='win32'&&arch==='x64'&&m.platform===platform&&m.arch===arch,'仅支持 Windows x64 平台');
@@ -138,7 +142,7 @@ function checkRuntime(files,release){
  }
  for(const path of ['mcp.json','.mcp.json']){
   const mcp=json(path).mcpServers.layerscene;
-  ensure(mcp.command==='${PLUGIN_ROOT}/runtime/node/node.exe'&&mcp.cwd==='${PLUGIN_ROOT}'&&
+  ensure((path!=='mcp.json'||mcp.type==='stdio')&&mcp.command===bundledNodeCommand(release.pluginVersion)&&mcp.cwd==='${PLUGIN_ROOT}'&&
    isDeepStrictEqual(mcp.args,['${PLUGIN_ROOT}/server.mjs','--canvas-config','${PLUGIN_ROOT}/canvas.json']),'MCP 入口不符');
  }
  for(const path of ['server.mjs','canvas.json','app/src/editor/start.js','app/public/editor/index.html','runtime/node/node.exe',

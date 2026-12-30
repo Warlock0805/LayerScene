@@ -525,7 +525,7 @@ async function panelResource(){
 }
 async function dispatch(method,params={}){
  switch(method){
-  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.35'},
+  case 'initialize':return {protocolVersion:'2024-11-05',capabilities:{tools:{},resources:{}},serverInfo:{name:'layerscene',version:'0.1.36'},
    instructions:'叠境任务的主对话和图片级子代理在只读分析、制作、审核、返修与接续前，先通过原任务取得 workflowSource 或 productionSource，禁止按名称查找或读取个人 Skill。只使用叠境核验的原版本路径与文件摘要，缺失或不符时暂停受影响的操作。'};
   case 'ping':return {};
   case 'tools/list':return {tools};

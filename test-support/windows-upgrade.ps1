@@ -169,6 +169,8 @@ try{
  [void]$setup.Install()
  $state=& $cli plugin list --marketplace layerscene-local --json | ConvertFrom-Json
  if($state.installed[0].version -ne $version -or !$setup.Upgraded){throw 'Wrong target version'}
+ node "$PSScriptRoot\windows-mcp-registration.mjs" $cli $version
+ if($LASTEXITCODE){throw 'MCP registration failed after upgrade'}
  if((Get-TreeDigest $projectPath) -ne $before){throw 'Project tree changed'}
  $response=Invoke-WebRequest -UseBasicParsing -Uri $url
  if($response.Headers['X-LayerScene-Version'] -ne $version){throw 'Wrong service'}

@@ -3,7 +3,8 @@ import {pluginRoot} from './installation.js';
 import {execFile} from 'node:child_process';
 import {readdir,readFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {join} from 'node:path';
+import {bundledNodeCommand} from './plugin-release.js';
+import {basename,join} from 'node:path';
 
 const readJson=async path=>JSON.parse(await readFile(path,'utf8'));
 const recovery='请在 Codex 更新叠境插件，重新打开聊天后从「更多」重查。';
@@ -22,12 +23,12 @@ export async function installedPlugin(home=process.env.CODEX_HOME||join(homedir(
  }
  if(installs.length!==1)return null;
  const [dir]=installs;
- if(!validCanvasCommand((await readJson(join(dir,'mcp.json'))).mcpServers.layerscene))return null;
+ if(!validCanvasCommand((await readJson(join(dir,'mcp.json'))).mcpServers.layerscene,basename(dir)))return null;
  return dir;
 }
 
-export function validCanvasCommand(command){
- return command?.type==='stdio'&&['node','${PLUGIN_ROOT}/runtime/node/node.exe'].includes(command.command)&&command.cwd==='${PLUGIN_ROOT}'&&
+export function validCanvasCommand(command,version){
+ return command?.type==='stdio'&&(command.command==='node'||command.command===bundledNodeCommand(version))&&command.cwd==='${PLUGIN_ROOT}'&&
   JSON.stringify(command.args)===JSON.stringify(['${PLUGIN_ROOT}/server.mjs','--canvas-config','${PLUGIN_ROOT}/canvas.json']);
 }
 

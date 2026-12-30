@@ -57,6 +57,8 @@ function Read-SetupState {
 $initial=Read-SetupState
 $version=([Diagnostics.FileVersionInfo]::GetVersionInfo($Exe)).FileVersion -replace '\.0$',''
 if($initial.version -ne $version){throw '安装版本不匹配'}
+node "$PSScriptRoot\windows-mcp-registration.mjs" $cli $version
+if($LASTEXITCODE){throw 'MCP registration failed after installation'}
 if($Denied){Write-Host "PASS $version";return}
 $config=Join-Path $env:CODEX_HOME 'config.toml'
 $before=[Convert]::ToBase64String([IO.File]::ReadAllBytes($config))

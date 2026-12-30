@@ -1,6 +1,7 @@
 import {legacyFeatures,supportsProject} from './project-features.js';
 import * as filesystem from 'node:fs/promises';
 import {homedir} from 'node:os';
+import {setTimeout as delay} from 'node:timers/promises';
 import {launchModule,installationRoot as location,releaseVersion} from './installation.js';
 import {join,resolve,isAbsolute,dirname,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -49,6 +50,16 @@ function directoryDiagnostic(error,stage='check'){
  const syscall=['open','read','write','close','stat','lstat','realpath','scandir','mkdir','unlink','copyfile','link','rename','access','readlink','rmdir'].includes(error.syscall)?error.syscall:null;
  return {stage:Object.hasOwn(checkNames,operation)?operation:stage,syscall,code};
 }
+// Windows 独占复制首次配置时，其他启动请求可能暂时无法打开该文件。只重试共享冲突。
+async function duringPublication(operation){
+ for(let wait=10;;wait*=2){
+  try{return await operation();}
+  catch(error){
+   if(error.code!=='EBUSY'||wait>160)throw error;
+   await delay(wait);
+  }
+ }
+}
 async function checked(stage,action){
  try{return await action();}
  catch(error){error.stageName??=stage;throw error;}
@@ -90,7 +101,7 @@ async function inspectDirectory(fs,directory,{existing=false,writable=false}={})
  }
  if(existing&&!projects.length&&!recognizedRemoval){
   let marker;
-  try{marker=await checked('read-marker',async()=>JSON.parse(await fs.readFile(join(actual,'.layerscene-data.json'),'utf8')));}
+  try{marker=await checked('read-marker',async()=>JSON.parse(await duringPublication(()=>fs.readFile(join(actual,'.layerscene-data.json'),'utf8'))));}
   catch(error){if(error.code!=='ENOENT')throw error;}
   if(marker?.schemaVersion!==1&&!await hasRemovalHistory(fs,actual))
    await checked('read-marker',()=>fail('所选目录没有可识别的 LayerScene 工程；请选择包含工程子目录的原数据目录。'));
@@ -270,8 +281,9 @@ export async function openDataLocation({forUpdate=false,identity,inspectProjectO
   }
  }
  const configFile=join(privateDirectory,'data-location.json'),defaultRoot=join(privateDirectory,'projects');
+ const readConfig=()=>duringPublication(()=>fs.readFile(configFile,'utf8'));
  let config=null,status='ready',message='',source='configuration',diagnostic=null;
- try{await checkLocation(privateDirectory);if(!env.LAYERSCENE_EDITOR_ROOT){config=JSON.parse(await fs.readFile(configFile,'utf8'));if(config.schemaVersion!==1||typeof config.directory!=='string'||!isAbsolute(config.directory))throw new Error('format');}}
+ try{await checkLocation(privateDirectory);if(!env.LAYERSCENE_EDITOR_ROOT){config=JSON.parse(await readConfig());if(config.schemaVersion!==1||typeof config.directory!=='string'||!isAbsolute(config.directory))throw new Error('format');}}
  catch(error){if(error.status)throw error;config=null;if(error.code!=='ENOENT'){status='unavailable';diagnostic=directoryDiagnostic(error,'read-config');message=checkMessage(diagnostic)+'数据位置配置无法读取，请在设置中核对原配置及访问权限。';}}
  let root=resolve(env.LAYERSCENE_EDITOR_ROOT||config?.directory||defaultRoot),pendingDirectory=env.LAYERSCENE_EDITOR_ROOT?null:config?.pendingDirectory??null;
  if(env.LAYERSCENE_EDITOR_ROOT)source='environment';else if(!config)source='default';
@@ -292,7 +304,7 @@ export async function openDataLocation({forUpdate=false,identity,inspectProjectO
   try{
    await fs.writeFile(temporary,JSON.stringify(value),{flag:'wx',mode:0o600});
    // Windows 上先建硬链接再移除临时名，可能导致下次替换配置时被拒绝。
-   if(platform==='win32')return await fs.copyFile(temporary,file,filesystem.constants.COPYFILE_EXCL);
+   if(platform==='win32')return await duringPublication(()=>fs.copyFile(temporary,file,filesystem.constants.COPYFILE_EXCL));
    try{await fs.link(temporary,file);}
    catch(error){
     if(['ENOSYS','ENOTSUP','EPERM'].includes(error.code))await fs.copyFile(temporary,file,filesystem.constants.COPYFILE_EXCL);
@@ -325,7 +337,7 @@ export async function openDataLocation({forUpdate=false,identity,inspectProjectO
    if(source==='default'&&!config){
     const initial={schemaVersion:1,directory:root};
     await checked('publish',()=>publishInitial(configFile,initial));
-    if(await checked('read-config',()=>fs.readFile(configFile,'utf8'))!==JSON.stringify(initial))fail('数据位置配置已变化，请重新启动以核对原配置。');
+    if(await checked('read-config',readConfig)!==JSON.stringify(initial))fail('数据位置配置已变化，请重新启动以核对原配置。');
     config=initial;
    }
    status='ready';issue=null;diagnostic=null;message='';

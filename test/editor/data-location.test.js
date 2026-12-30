@@ -85,6 +85,52 @@ test('首次发布配置遇到其他进程先保存选择时保留该选择',asy
  assert.equal((await openDataLocation(f.options)).root,target);
 });
 
+test('Windows 并发初始化时等候配置和工程标记解除短暂占用',async t=>{
+ const f=await setup(t),privateDir=join(f.options.env.LOCALAPPDATA,'LayerScene');
+ const config=join(privateDir,'data-location.json'),marker=join(privateDir,'projects','.layerscene-data.json');
+ let created=false;
+ const busy=new Set(['config-copy','config-verify','marker-read','config-open']);
+ function once(key,syscall){
+  if(busy.delete(key))throw Object.assign(new Error('sharing violation'),{code:'EBUSY',syscall});
+ }
+ const fs={...filesystem,
+  async copyFile(from,to,flag){
+   if(to===config)once('config-copy','copyfile');
+   await filesystem.copyFile(from,to,flag);
+   if(to===config)created=true;
+  },
+  async readFile(file,...args){
+   if(file===config)once(created?'config-verify':'config-open','open');
+   if(file===marker)once('marker-read','open');
+   return readFile(file,...args);
+  }
+ };
+ const location=await openDataLocation({...f.options,fs});
+ assert.equal(location.state().status,'ready',location.state().message);
+ assert.equal(busy.size,0);
+ assert.deepEqual(JSON.parse(await readFile(config)),{schemaVersion:1,directory:location.root});
+ assert.deepEqual(JSON.parse(await readFile(marker)),{schemaVersion:1});
+});
+
+test('工程位置持续被占用时有界退出并保留诊断，权限拒绝立即停止',async t=>{
+ const f=await setup(t),location=await openDataLocation(f.options);
+ const original=await readFile(location.configFile);
+ for(const code of ['EBUSY','EACCES']){
+  let reads=0;
+  const fs={...filesystem,async readFile(path,...args){
+   if(path!==location.configFile)return readFile(path,...args);
+   reads++;
+   throw Object.assign(new Error('private'),{code,syscall:'open'});
+  }};
+  const current=await openDataLocation({...f.options,fs});
+  assert.equal(current.state().status,'unavailable');
+  assert.deepEqual(current.state().diagnostic,{stage:'read-config',code,syscall:'open'});
+  if(code==='EBUSY')assert.ok(reads>1&&reads<=7);
+  else assert.equal(reads,1);
+  assert.deepEqual(await readFile(location.configFile),original);
+ }
+});
+
 test('并发首次启动复用同一默认工程目录，两个服务均可读取列表',async t=>{
  const f=await setup(t);
  const [a,b]=await Promise.all([f.start(),f.start()]);

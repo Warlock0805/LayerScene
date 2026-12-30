@@ -63,7 +63,7 @@ const optional=async file=>readFile(file).catch(e=>{if(e.code!=='ENOENT')throw e
 const readJson=async file=>JSON.parse(await optional(file));
 const origin='http://127.0.0.1:4325/';
 const progress=message=>console.log(message);
-export async function runningCanvas(version,expectedRoot,request=fetch,{probe,privateDirectory,recoveryPlan}={}){
+export async function runningCanvas(version,expectedRoot,request=fetch,{probe,privateDirectory,recoveryPlan,recoverStartup=false}={}){
  if(recoveryPlan){
   const {folder,current}=recoveryPlan;
   check(current===version&&same(privateDirectory,recoveryPlan.privateDirectory)&&
@@ -80,19 +80,49 @@ export async function runningCanvas(version,expectedRoot,request=fetch,{probe,pr
  check(token,'无法核对编辑器身份。');
  const state=await request(origin+'api/data-location',{headers:{'X-LayerScene-Token':token},redirect:'error',signal:AbortSignal.timeout(5000)});
  const location=state.ok?await state.json():null;
+ // 这两个正式版只在启动初始化时置为 unavailable，运行中丢失磁盘会保留 ready。
+ // 还须核对正式来源、系统进程和旧服务自己的工程摘要，单独的 HTTP 503 不能授权结束进程。
+ if(recoverStartup&&!probe&&!recoveryPlan&&['0.1.29','0.1.31'].includes(version)&&location?.status==='unavailable'){
+  check(!response.headers.get('X-LayerScene-Handoff')&&!location.pendingDirectory&&location.identity?.allowed!==false&&
+   ['configuration','default','environment'].includes(location.source)&&same(location.privateDirectory,privateDirectory)&&
+   typeof location.currentDirectory==='string'&&(!expectedRoot||same(expectedRoot,location.currentDirectory)),
+   '旧服务的安装账号、工程位置或迁移状态无法核对，原服务已保留。请先核对原配置。');
+  const projects=await request(origin+'api/projects',{headers:{'X-LayerScene-Token':token},redirect:'error',signal:AbortSignal.timeout(5000)});
+  await projects.body?.cancel();
+  check(projects.status===503,'旧服务的工程状态发生变化，已保留现场，请重新核对。');
+  return {startupUnavailable:true,version,stamp:hash(JSON.stringify([version,token,location])),summary:()=>api('status',{})};
+ }
  check(state.status!==503&&location?.status!=='unavailable'&&location?.identity?.allowed!==false,
   '旧版编辑器无法访问用户工程，已保留原服务。请保存工作并重启 Windows，登录后先运行本安装程序，再打开 Codex。');
  if(!probe&&privateDirectory&&(recoveryPlan||location?.privateDirectory))
   check(same(location.privateDirectory,privateDirectory),'当前编辑器与安装账号的用户配置位置不符，请保留原服务并切换回原登录用户。');
  check(location?.status==='ready'&&(!expectedRoot||same(location.currentDirectory,expectedRoot)),'当前编辑器工程位置不符，请保留窗口并核对。');
- return async(action,input)=>{
+ return api;
+ async function api(action,input){
   const result=await request(origin+'api/updates/'+action,{method:'POST',redirect:'error',headers:{'X-LayerScene-Token':token,
    'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(900000)});
   const value=await result.json();
   check(result.ok,value.error??'原编辑器无法完成预检。');
   return value;
- };
+ }
 }
+export async function verifyUnavailable(previous,inspect,candidate){
+ const latest=await inspect();
+ check(previous?.startupUnavailable&&latest?.startupUnavailable&&previous.stamp===latest.stamp,
+  '旧服务或数据位置发生变化，请重新核对。');
+ const state=await latest.summary();
+ const match=state?.staged?.find(item=>item.id===candidate.id);
+ check(state?.currentVersion===previous.version&&match?.metadata?.productVersion===candidate.release.productVersion&&
+  match.metadata.commit===candidate.release.commit&&(previous.version==='0.1.29'||match.sha256===candidate.sha256)&&
+  Array.isArray(state.unsaved)&&Array.isArray(state.tasks),'旧版编辑器未能确认升级包、未保存内容和任务，已保留现场。');
+ check(!state.unsaved.length&&!state.tasks.length,'旧版编辑器仍有未保存内容或任务，请保留原服务，处理后再升级。');
+}
+
+export function sameReleasePayload(before,after){
+ return /^[0-9a-f]{40}$/.test(before?.commit)&&/^[0-9a-f]{40}$/.test(after?.commit)&&
+  JSON.stringify({...before,commit:after.commit})===JSON.stringify(after);
+}
+
 async function reservePort(){
  const socket=createServer(c=>c.destroy());
  return new Promise((accept,reject)=>{
@@ -223,20 +253,124 @@ export function partialExecution(plan,raw,phase){
  return true;
 }
 
+// 同一版只重打安装器时，已签名市场的运行内容仍须逐字节相同。保留已登记的原证明和中断回执。
+const proofPath=(directory,version,suffix='')=>join(directory,'verified-'+version+suffix+'.json');
+export async function versionProof(directory,version,releaseSha){
+ const prior=await readJson(proofPath(directory,version));
+ if(prior?.releaseSha===releaseSha)return prior;
+ return readJson(proofPath(directory,version,'-'+releaseSha));
+}
+export async function rememberPackage(directory,version,retained,createUpdateFile){
+ const {files,envelope,priorSeal}=retained;
+ const releaseSha=hash(files.get('release.json'));
+ const original=proofPath(directory,version),raw=await optional(original);
+ const conflict='同一版本的本机发布证明冲突。';
+ check((raw&&hash(raw))===priorSeal,conflict);
+ if(raw&&JSON.parse(raw).releaseSha===releaseSha)return;
+ // 首版预检和画布实际交接可能使用不同提交，旧的有效证明仍需留给原安装。
+ const path=raw?proofPath(directory,version,'-'+releaseSha):original;
+ const expected=JSON.stringify({manifest:envelope,releaseSha});
+ const found=await optional(path);
+ if(found)check(found.equals(Buffer.from(expected)),conflict);
+ else await createUpdateFile(path,expected);
+}
+export async function retainedPackage({directory,market,verified,bytes,envelope,pin,verifyManifest,verifyMarket,zipFiles,readActive,current,previous}){
+ const {asset,metadata}=verified;
+ const {files,release}=verifyMarket({name:asset.name,bytes},verified);
+ const version=metadata.productVersion;
+ const raw=await optional(proofPath(directory,version));
+ const result={asset,files,bytes,envelope,market,priorSeal:raw&&hash(raw)};
+ function restore(manifest){
+  const proof=verifyManifest(manifest,pin);
+  if(proof.asset.sha256===asset.sha256)return result;
+  check(sameReleasePayload(proof.metadata,metadata),'同版本发布内容不同，原安装已保留，请核对原签名清单。');
+  const original={...release,commit:proof.metadata.commit};
+  const archive=new Map(files);
+  archive.set('release.json',Buffer.from(JSON.stringify(original,null,2)+'\n'));
+  const packed=zipFiles(archive);
+  verifyMarket({name:proof.asset.name,bytes:packed},proof);
+  const source=join(dirname(directory),'markets',version+'-'+proof.metadata.commit.slice(0,8));
+  return {...result,asset:proof.asset,files:archive,bytes:packed,envelope:manifest,market:source};
+ }
+ const prior=raw&&JSON.parse(raw);
+ const first=prior&&restore(prior.manifest);
+ if(raw)check(first&&prior.releaseSha===hash(first.files.get('release.json')),'同版本原始清单记录不符，请核对安装。');
+ // 活动计划有自己的候选。若只写出了交接锁，用该计划而非上一次的全局回执。
+ const active=await readActive?.(directory);
+ if(!active&&!current&&!previous)return result;
+ if(!active&&previous&&(!current||current===version)){
+  const digest=hash(await readFile(join(previous,'release.json')));
+  if(digest===hash(files.get('release.json')))return result;
+  if(digest===prior?.releaseSha)return first;
+ }
+ const receipt=active?.active?{target:active.targetVersion,id:active.candidateId}:await readJson(join(directory,'switch.json'));
+ if(receipt?.target===version&&/^candidate-[a-z0-9]{6}$/i.test(receipt.id)){
+  const manifest=await readJson(join(directory,receipt.id,'LayerScene-release.json'));
+  if(manifest)return restore(manifest);
+ }
+ return first??result;
+}
+
+// 画布发起的交接只有候选和切换目标，可能没有 EXE 的原登记目录。
+// 在本次私有临时目录建立独立的验签参照，供原有接续和缺件回退检查使用。
+export async function referenceMarket({files},work){
+ const reference=await mkdtemp(join(work,'original-'));
+ for(const [name,data] of files){
+  const path=resolve(reference,name);
+  check(relative(reference,path)===name.split('/').join(sep)&&!name.split('/').includes('..'),'原件路径无法核对。');
+  await mkdir(dirname(path),{recursive:true});
+  await writeFile(path,data,{flag:'wx'});
+ }
+ return reference;
+}
+
+// 仅与本安装器的同一次调用通信。安装器自己核对当前用户、端口和进程，拒绝外部指定进程号。
+export function installerChannel(gate){
+ let replies;
+ return async action=>{
+  check(/^[a-f0-9]{32}$/.test(gate),'安装程序连接无效，请重新运行正式安装器。');
+  const first=!replies;
+  if(first){
+   const {createInterface}=await import('node:readline');
+   replies=createInterface({input:process.stdin,crlfDelay:Infinity})[Symbol.asyncIterator]();
+   process.stdin.unref?.();
+  }
+  const request=gate+':'+action;
+  process.stdin.ref?.();
+  try{
+   progress(request);
+   const {value}=await replies.next();
+   // .NET Framework 的标准输入写入器会随控制台编码在第一行前写入 UTF-8 BOM。
+   check(value===request||first&&value==='\uFEFF'+request,'安装器未确认本次核对，请保留原安装。');
+  }finally{process.stdin.unref?.();}
+ };
+}
+
 async function run(){
  let [market,work,root,pin,current,previous,home,command,gate]=process.argv.slice(2);
  const load=name=>import(pathToFileURL(join(market,'layerscene/app/src/editor',name+'.js')));
  const {verifyManifest,verifyMarket,newer}=await load('plugin-release');
- const envelope=JSON.parse(await readFile(join(work,'signed.json')));
- const signed=verifyManifest(envelope,pin),{asset,metadata}=signed;
- const bytes=await readFile(join(work,'market.zip'));
- const {files}=verifyMarket({name:asset.name,bytes},signed);
- const target=metadata.productVersion;
+ const incoming=JSON.parse(await readFile(join(work,'signed.json')));
+ const signed=verifyManifest(incoming,pin);
+ const target=signed.metadata.productVersion;
  const directory=join(root,'updates');
+ const {zipFiles}=await load('zip');
  const state=await load('plugin-update-status');
+ const pending=current==='待恢复';
+ async function readActive(dir){
+  const raw=await optional(join(dir,'active.json'));
+  // 截断的旧版交接锁仍由 interruptedHandoff 核对独立检查点。
+  try{JSON.parse(raw);}catch{return null;}
+  return state.readOperation(dir);
+ }
+ const retained=await retainedPackage({
+  directory,market,verified:signed,bytes:await readFile(join(work,'market.zip')),envelope:incoming,current,previous,readActive:pending?readActive:null,
+  pin,verifyManifest,verifyMarket,zipFiles});
+ const {asset,envelope,files,bytes}=retained;
+ const reissued=!same(retained.market,market);
+ const confirm=installerChannel(gate);
  const {settingsInventory,backupSettings,legacySettingsFolder,verifySettingsBackup,verifyEnvironment,prepareSwitch,activateSwitch,resumeRollback,interruptedInstall,planHash,readSwitchPlan,
   switchPlanPath,saveProgress,updateInventory,codex,requireBackupSpace}=await load('plugin-switch');
- const pending=current==='待恢复';
  const torn=pending?await interruptedHandoff({directory,home,target,sha256:asset.sha256}):null;
  const previousState=torn?{phase:'已备份',active:true,interrupted:true,targetVersion:target,backup:basename(torn.ticket.folder)}:
   await state.readOperation(directory);
@@ -257,7 +391,15 @@ async function run(){
   previous=interruptedPlan.previous;
   current=interruptedPlan.current;
  }
- const action=setupAction({version:current,market:previous,root,target,verifiedMarket:market});
+ progress('正在核对原安装版本和插件来源…');
+ const action=setupAction({version:current,market:previous,root,target,verifiedMarket:retained.market});
+ if(reissued&&action==='install')
+  await verifyOrigin({market:retained.market,version:target,root,releaseSha:hash(files.get('release.json')),archiveSha:asset.sha256,zipFiles});
+ let signedMarket=market;
+ if(reissued&&pending){
+  requireBackupSpace(await statfs(work),asset.size);
+  signedMarket=await referenceMarket(retained,work);
+ }
  const {createPluginUpdates,createUpdateFile}=await load('plugin-updates');
  const updates=createPluginUpdates({directory,currentVersion:current||'0.0.0'});
  const {fingerprint}=await updates.status();
@@ -265,23 +407,19 @@ async function run(){
  const {marketRoot}=await load('plugin-marketplace');
  const old=join(home,'plugins/cache/layerscene-local/layerscene',current);
  const {installationProbe,editorDataRoot}=await import(pathToFileURL(join(market,'layerscene/windows-session.mjs')));
- const inspectRunning=(version,expectedRoot,recoveryPlan)=>runningCanvas(version,expectedRoot,fetch,{
-  privateDirectory:root,recoveryPlan,probe:newer(version,'0.1.34')?installationProbe({directory:join(dirname(old),version),privateDirectory:root}):null
+ const inspectRunning=(version,expectedRoot,recoveryPlan,recoverStartup=false)=>runningCanvas(version,expectedRoot,fetch,{
+  privateDirectory:root,recoveryPlan,recoverStartup,probe:newer(version,'0.1.34')?installationProbe({directory:join(dirname(old),version),privateDirectory:root}):null
  });
- const record=version=>join(directory,'verified-'+version+'.json');
- const evidence={manifest:envelope,releaseSha:hash(files.get('release.json'))};
- async function remember(){
-  const path=record(target),prior=await readJson(path);
-  if(!prior)await createUpdateFile(path,JSON.stringify(evidence));
-  else check(prior.releaseSha===evidence.releaseSha&&verifyManifest(prior.manifest,pin).asset.sha256===asset.sha256,'同一版本的本机发布证明冲突。');
- }
- if(action!=='install'){
-  const activeMarket=await marketRoot(codex);
+ const activeMarket=await marketRoot(codex);
+ if(action==='install'){
+  check(!previous&&!activeMarket||same(previous,activeMarket),'市场登记已变化，请重新核对。');
+ }else{
   check(same(activeMarket,previous)||pending&&!torn&&(!activeMarket||same(activeMarket,interruptedPlan.target)),'安装来源发生变化，请重新核对。');
   let releaseSha,archiveSha;
-  if(current===target)releaseSha=evidence.releaseSha;
+  if(current===target)releaseSha=hash(files.get('release.json'));
   else if(!historical.has(current)){
-   const prior=await readJson(record(current));
+   const actual=hash(await readFile(join(previous,'release.json')));
+   const prior=await versionProof(directory,current,actual);
    if(prior){
     const proof=verifyManifest(prior.manifest,pin);
     check(proof.metadata.productVersion===current,'原发布记录版本不符。');
@@ -295,36 +433,33 @@ async function run(){
     if(!proof||JSON.parse(proof.payload).metadata.productVersion!==current)continue;
     const checked=verifyManifest(proof,pin);
     const pack=verifyMarket({name:checked.asset.name,bytes:await readFile(join(path,checked.asset.name))},checked);
-    releaseSha=hash(pack.files.get('release.json'));break;
+    if(hash(pack.files.get('release.json'))===actual){releaseSha=actual;break;}
    }
   }
   await verifyOrigin({market:previous,version:current,root,releaseSha,archiveSha,zipFiles:(await load('zip')).zipFiles});
  }
- // 旧版的切换接口在数据不可用时不会进行窗口应答。首次探测保持只读，保留原进程与回执。
+ let unavailable;
  if(action==='upgrade'&&!pending){
+  progress('正在核对旧版编辑器和工程访问状态…');
   const free=await reservePort();
   if(free)await free();
-  else await inspectRunning(current);
- }
- // 仅正式 EXE 启用。签名、版本、来源和运行中旧服务通过核对后，
- // 由同一安装器进程预检当前用户入口。实际登记在切换并复验完成后进行。
- if(gate){
-  check(/^[a-f0-9]{32}$/.test(gate),'安装器核对请求无效。');
-  progress(gate);
-  let reply='';
-  for await(const chunk of process.stdin){
-   reply+=chunk;
-   if(reply.includes('\n')||reply.length>64)break;
+  else{
+   const live=await inspectRunning(current,undefined,undefined,true);
+   if(live.startupUnavailable)unavailable=live;
   }
-  check(reply.trim()===gate,'登录启动登记未完成，请重新运行安装器。');
  }
+ // 先核对签名、版本、来源和服务。这里只预检，复验完成后再登记。
+ await confirm('register');
  if(!fingerprint)await updates.trust({fingerprint:pin,confirmed:true});
- await remember();
- if(action==='install')return;
+ await rememberPackage(directory,target,retained,createUpdateFile);
+ if(action==='install'){
+  if(reissued)await confirm('source-'+basename(retained.market).slice(-8));
+  return;
+ }
  progress('正在核对原插件、工程位置和上次升级记录…');
  const oldLock=pending&&legacyWindows(current)&&!interruptedPlan.operationId;
  async function compareTarget(){
-  await (await load('plugin-marketplace')).compareFiles(market,interruptedPlan.target);
+  await (await load('plugin-marketplace')).compareFiles(signedMarket,interruptedPlan.target);
  }
  if(action==='repair'){
   const {compareFiles}=await load('plugin-marketplace');
@@ -348,7 +483,7 @@ async function run(){
  }
  if(pending)check(same(interruptedPlan.old,old),'回退位置与原安装不一致，请保留备份。');
  const recovering=pending&&(previousState.protectedCopy||['恢复','恢复失败','已回退'].includes(previousState.phase)||
-  await interruptedInstall(interruptedPlan,previousState.phase,market));
+  await interruptedInstall(interruptedPlan,previousState.phase,signedMarket));
  const launchBytes=await optional(join(root,'editor-launch.json'));
  const launch=launchBytes===null?undefined:JSON.parse(launchBytes);
  const newEntry=join(dirname(old),target,'app/src/editor/start.js');
@@ -360,6 +495,7 @@ async function run(){
  const dataRoot=editorDataRoot(launch,process.env.LAYERSCENE_EDITOR_ROOT,interruptedPlan?.root);
  if(dataRoot)process.env.LAYERSCENE_EDITOR_ROOT=dataRoot;
  const {openDataLocation}=await load('data-location');
+ progress('正在以当前登录用户核对工程目录的读写权限…');
  const location=await openDataLocation({privateDirectory:root,forUpdate:true});
  await location.assertAvailable();
  const options={home,current,old,root:location.root,privateDirectory:root};
@@ -385,7 +521,7 @@ async function run(){
    check((oldLock?await legacyWorkerStopped(plan.folder):(await state.readOperation(directory))?.interrupted)&&
     planHash(await readSwitchPlan(ticket))===planHash(plan),'原交接仍在运行或记录已改变。');
    progress('正在核对原备份并接续上次回退…');
-   const result=await resumeRollback(plan,{settingsPlan:expected,signedMarket:market,alreadyRunning:!release,launch:async input=>{
+   const result=await resumeRollback(plan,{settingsPlan:expected,signedMarket,alreadyRunning:!release,launch:async input=>{
     await release();release=null;
     return launchEditor(input,{env:editorEnvironment(process.env,command==='temporary')});
    }});
@@ -459,7 +595,16 @@ async function run(){
   throw Error('升级仍在进行，请稍后重新运行安装器核对原操作。');
  }
  let release=await reservePort();
- if(!release){
+ const inspectUnavailable=()=>inspectRunning(current,location.root,undefined,true);
+ if(unavailable&&!release){
+  progress('正在用当前 Windows 账号核对旧服务、工程和未保存内容…');
+  check(launch,'旧服务没有正式启动记录，请保留原进程并核对安装。');
+  const latest=await inspectUnavailable();
+  check(latest.startupUnavailable&&latest.stamp===unavailable.stamp,'旧编辑器或工程状态已变化，请重新核对。');
+  await confirm('inspect');
+  await verifyUnavailable(unavailable,inspectUnavailable,candidate);
+ }
+ if(!release&&!unavailable){
   if(activated){
    const lock=join(directory,'active.json'),ticket=await readJson(lock);
    check(same(interruptedPlan.root,location.root)&&same(interruptedPlan.old,old)&&
@@ -527,6 +672,20 @@ async function run(){
     else await createUpdateFile(file,JSON.stringify(plan));
    }
   }else plan=await prepareSwitch({...options,preflight:unlock,candidate,operationId,resumable:true,resumeFolder:await interruptedBackup()});
+  if(unavailable&&!release){
+   progress('正在复核工程备份和旧版编辑器状态…');
+   await verifySettingsBackup(plan);
+   const inventory=await updateInventory(location.root,root);
+   check(inventory.dataDigest===plan.dataDigest&&inventory.configDigest===plan.configDigest&&
+    (await readFile(join(root,'editor-launch.json'))).equals(launchBytes)&&!await optional(lock)&&!await optional(join(directory,'recovery.json')),
+    '备份后工程、配置或更新状态发生变化，已保留原服务。请重新核对。');
+   await verifyEnvironment(options);
+   await verifyUnavailable(unavailable,inspectUnavailable,candidate);
+   progress('正在重启未能打开工程的旧版编辑器…');
+   await confirm('stop');
+   release=await reservePort();
+   check(release,'编辑器端口已被其他进程占用，原安装及备份已保留。请核对后重试。');
+  }
   async function preservePartial(path,bytes){
    check(same(path,await realpath(path))&&(await readFile(path)).equals(bytes)&&await legacyWorkerStopped(plan.folder),
     '交接文件或进程状态已变化，请保留原操作。');

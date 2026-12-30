@@ -553,3 +553,76 @@ test('聊天室与画布竞争时只允许一次交接，备份中有新窗口�
  assert.equal(commits,0);
  assert.deepEqual((await updates.status()).candidates,[id]);
 });
+
+test('同版重打保留首次登记来源，也能从画布候选独立重验中断计划，拒绝变动的文件和签名',async t=>{
+ const {retainedPackage,referenceMarket,verifyOrigin,setupAction}=await import('../../scripts/windows-upgrade.mjs');
+ const {verifyManifest,verifyMarket}=await import('../../src/editor/plugin-release.js');
+ const {mkdir,realpath,cp}=await import('node:fs/promises');
+ const root=await realpath(await scratch(t)),directory=join(root,'updates'),work=join(root,'work');
+ const id='candidate-abc123',original=market();
+ const {files,release}=verifyMarket(original,verifyManifest(original.envelope,fingerprint));
+ function build(commit){
+  const manifest=Buffer.from(JSON.stringify({...release,commit},null,2)+'\n');
+  files.set('release.json',manifest);
+  const {files:list,...metadata}=release;
+  return signed(zipFiles(files),{...metadata,commit});
+ }
+ const first=build('a'.repeat(40)),next=build('b'.repeat(40));
+ const firstPath=join(root,'markets',version+'-aaaaaaaa'),currentPath=join(root,'markets',version+'-bbbbbbbb');
+ const settings={directory,market:currentPath,verified:verifyManifest(next.envelope,fingerprint),bytes:next.bytes,
+  envelope:next.envelope,pin:fingerprint,verifyManifest,verifyMarket,zipFiles};
+ await mkdir(join(directory,id),{recursive:true});await mkdir(work);
+ assert.equal((await retainedPackage(settings)).market,currentPath);
+ const candidate=join(directory,id,'LayerScene-release.json');
+ await writeFile(candidate,json(first.envelope));
+ const progress=async()=>({active:true,targetVersion:version,candidateId:id});
+ const handed=await retainedPackage({...settings,readActive:progress});
+ assert.deepEqual(handed.bytes,first.bytes);
+ await writeFile(join(directory,'switch.json'),json({target:version,id}));
+ const clean=await retainedPackage(settings);
+ assert.equal(clean.market,currentPath);
+ const switched=join(directory,'markets',version);
+ await mkdir(switched,{recursive:true});
+ await writeFile(join(switched,'release.json'),handed.files.get('release.json'));
+ const repair={...settings,current:version,previous:switched};
+ const kept=await retainedPackage(repair);
+ assert.equal(kept.market,firstPath);
+ assert.deepEqual(kept.bytes,first.bytes);
+ const reference=await referenceMarket(kept,work);
+ assert.notEqual(reference,firstPath);
+ assert.deepEqual(await readFile(join(reference,'release.json')),kept.files.get('release.json'));
+ assert.deepEqual(await readFile(join(reference,'layerscene/server.mjs')),files.get('layerscene/server.mjs'));
+ await assert.rejects(readFile(join(firstPath,'release.json')),{code:'ENOENT'});
+ await writeFile(candidate,json({...first.envelope,signature:'AAA='}));
+ await assert.rejects(retainedPackage(repair),/签名/);
+ const proof=join(directory,'verified-'+version+'.json');
+ const evidence={manifest:first.envelope,releaseSha:sha(kept.files.get('release.json'))};
+ await writeFile(proof,json(evidence));
+ await mkdir(join(root,'markets'));
+ await cp(reference,firstPath,{recursive:true});
+ const registered=await retainedPackage({...settings,previous:firstPath});
+ assert.equal(setupAction({market:firstPath,root,target:version,verifiedMarket:registered.market}),'install');
+ assert.throws(()=>setupAction({market:currentPath,root,target:version,verifiedMarket:registered.market}),/版本|来源/);
+ // 旧 EXE 预检已留下 A 的证明。通过画布改用同版本 B，交接中断和完成后均应核对 B。
+ await writeFile(candidate,json(next.envelope));
+ const active=await retainedPackage({...settings,readActive:progress});
+ assert.equal(active.asset.sha256,sha(next.bytes));
+ await writeFile(join(switched,'release.json'),files.get('release.json'));
+ const installed=await retainedPackage(repair);
+ assert.equal(installed.asset.sha256,sha(next.bytes));
+ assert.equal((await retainedPackage(settings)).asset.sha256,sha(next.bytes));
+ const {rememberPackage,versionProof}=await import('../../scripts/windows-upgrade.mjs');
+ const {createUpdateFile}=await import('../../src/editor/plugin-updates.js');
+ await rememberPackage(directory,version,installed,createUpdateFile);
+ await rememberPackage(directory,version,installed,createUpdateFile);
+ assert.deepEqual(JSON.parse(await readFile(proof)),evidence);
+ assert.deepEqual((await versionProof(directory,version,sha(files.get('release.json')))).manifest,next.envelope);
+ assert.deepEqual((await versionProof(directory,version,evidence.releaseSha)).manifest,first.envelope);
+ await assert.rejects(rememberPackage(directory,version,{...installed,priorSeal:'wrong'},createUpdateFile),/冲突/);
+ const inspect=()=>verifyOrigin({market:firstPath,version,root,releaseSha:evidence.releaseSha,archiveSha:kept.asset.sha256,zipFiles});
+ await inspect();
+ await writeFile(join(firstPath,'layerscene/server.mjs'),'changed');
+ await assert.rejects(inspect(),/校验/);
+ await writeFile(proof,json({...evidence,releaseSha:'0'.repeat(64)}));
+ await assert.rejects(retainedPackage(settings),/原始清单/);
+});

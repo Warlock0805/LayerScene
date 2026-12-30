@@ -91,7 +91,8 @@ jobs:
           Copy-Item -LiteralPath "$env:RUNNER_TEMP/LayerScene-release.json" -Destination $out
           node scripts/build-windows-installer.mjs $zip $out
           $env:LAYERSCENE_TEST_MARKET = $zip
-          node --test test/editor/windows-upgrade.test.js test/editor/windows-session.test.js
+          node --test test/editor/windows-upgrade.test.js test/editor/windows-session.test.js test/editor/windows-recovery.test.js
+          node --test --test-name-pattern='同版重打' test/editor/plugin-updates.test.js
           $files = Get-ChildItem -LiteralPath $out -File | Sort-Object Name
           if ($files.Count -ne 3) { throw '发布文件数量不符' }
           $sums = foreach ($file in $files) { (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant() + '  ' + $file.Name }
@@ -126,10 +127,10 @@ jobs:
           $env:LAYERSCENE_TEST_SETUP = "$env:RUNNER_TEMP/release/LayerScene-$env:PRODUCT_VERSION-Setup-x64.exe"
           node --test test/editor/windows-installer.test.js
           foreach ($v in '0.1.29','0.1.31') {
-            foreach ($mode in 'cold','live') {
+            foreach ($mode in 'cold','live','unavailable') {
               $argsForTest = @('-NoProfile','-NonInteractive','-File','test-support/windows-upgrade.ps1','-Root',"$lab/$v-$mode",'-OldVersion',$v)
               powershell.exe @argsForTest -Exe "$lab/LayerScene-$v-Setup-x64.exe" -Phase Install
-              $extra = @(if ($mode -eq 'live') { '-Live' })
+              $extra = @(if ($mode -eq 'live') { '-Live' } elseif ($mode -eq 'unavailable') { '-Unavailable' })
               powershell.exe @argsForTest -Exe $env:LAYERSCENE_TEST_SETUP -Phase Upgrade @extra
             }
           }

@@ -180,3 +180,79 @@ test('升级与登录使用相同的显式数据位置，接续必须仍是同�
  assert.throws(()=>editorDataRoot(launch,second,first),/位置/);
  assert.equal(editorDataRoot(launch,second,second),second);
 });
+
+for(const version of ['0.1.29','0.1.31'])test(version+' 启动即不可用的旧画布须同时核对服务、目录、未保存工程、任务与备份后才能交接',async()=>{
+ const {runningCanvas,verifyUnavailable}=await import('../../scripts/windows-upgrade.mjs');
+ const dir=join(process.cwd(),'核对目录'),project=join(dir,'工程');
+ const candidate={id:'candidate-abc123',sha256:'1'.repeat(64),release:{productVersion:'0.1.35',commit:'2'.repeat(40)}};
+ const staged=[{id:candidate.id,metadata:candidate.release,...(version==='0.1.31'?{sha256:candidate.sha256}:{})}];
+ const health={status:'unavailable',source:'configuration',privateDirectory:dir,currentDirectory:project,pendingDirectory:null};
+ let state=health,listStatus=503,token='original',summary={currentVersion:version,staged,unsaved:[],tasks:[]};
+ const request=async(url,options)=>{
+  const {pathname}=new URL(url);
+  if(pathname==='/')return new Response('<meta name="editor-token" content="'+token+'">',{headers:{
+   'X-LayerScene-Canvas':'1','X-LayerScene-Version':version}});
+  assert.equal(options.headers['X-LayerScene-Token'],token);
+  if(pathname==='/api/data-location')return Response.json(state);
+  if(pathname==='/api/projects')return Response.json({error:'目录不可用'},{status:listStatus});
+  if(pathname==='/api/updates/status'){
+   assert.deepEqual(JSON.parse(options.body),{});
+   return Response.json(summary);
+  }
+  assert.fail('不得向不可用服务发起安装、切换或工程写请求 '+pathname);
+ };
+ const inspect=()=>runningCanvas(version,project,request,{privateDirectory:dir,recoverStartup:true});
+ const original=await inspect();
+ assert.equal(original.startupUnavailable,true);
+ const verify=()=>verifyUnavailable(original,inspect,candidate);
+ await verify();
+ const prior=summary;
+ for(const changes of [{unsaved:['草稿']},{tasks:['有待核对的任务']},{tasks:undefined},{staged:[]},{currentVersion:'0.1.28'},
+  {staged:[{...staged[0],metadata:{...candidate.release,commit:'f'.repeat(40)}}]}]){
+  summary={...prior,...changes};
+  await assert.rejects(verify,/核对|未保存|任务|变化/);
+ }
+ summary=prior;
+ token='replacement';
+ await assert.rejects(verify,/变化|核对/);
+ token='original';
+ for(const changes of [{privateDirectory:join(dir,'其他')},{currentDirectory:join(project,'其他')},
+  {pendingDirectory:join(dir,'迁移')},{source:'explicit'},{identity:{allowed:false}}]){
+  state={...health,...changes};
+  await assert.rejects(inspect);
+ }
+ state=health;listStatus=200;
+ await assert.rejects(inspect);
+ state={...health,status:'ready'};
+ assert.equal(typeof await inspect(),'function');
+ await assert.rejects(verify,/变化|核对/);
+});
+
+test('只有已验证的同版本原件能续用签名记录，插件内容或兼容性变动必须停止',async()=>{
+ const {sameReleasePayload}=await import('../../scripts/windows-upgrade.mjs');
+ const release={schemaVersion:1,productVersion:'0.1.35',commit:'1'.repeat(40),files:[{path:'a',size:12,sha256:'a'.repeat(64)}]};
+ const next={...release,commit:'2'.repeat(40)};
+ assert.ok(sameReleasePayload(release,next));
+ assert.equal(sameReleasePayload({...release,files:[{...release.files[0],sha256:'c'.repeat(64)}]},next),false);
+ assert.equal(sameReleasePayload({...release,productVersion:'0.1.36'},next),false);
+ assert.equal(sameReleasePayload({...release,writableSchema:2},next),false);
+});
+
+test('安装器管道只允许首行带 Windows UTF-8 签名，逐步核对原始操作和随机标识',async()=>{
+ const {spawnSync}=await import('node:child_process');
+ const gate='a'.repeat(32);
+ const module=new URL('../../scripts/windows-upgrade.mjs',import.meta.url);
+ const code=`import {installerChannel} from '${module}';
+ const confirm=installerChannel('${gate}');
+ await confirm('register');await confirm('inspect');await confirm('stop');`;
+ const check=input=>spawnSync(process.execPath,['--input-type=module','-e',code],{input,windowsHide:true,timeout:5000,encoding:'utf8'});
+ const lines=[gate+':register',gate+':inspect',gate+':stop'].join('\r\n')+'\r\n';
+ for(const input of [lines,'\uFEFF'+lines]){
+  const result=check(input);
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stdout.replaceAll('\r',''),lines.replaceAll('\r',''));
+ }
+ for(const input of [lines.replace('inspect','stop'),lines.replace(gate,'b'.repeat(32)),lines.replace('\n','\n\uFEFF'),'\uFEFF\uFEFF'+lines,'']){
+  assert.match(check(input).stderr,/未确认/);
+ }
+});

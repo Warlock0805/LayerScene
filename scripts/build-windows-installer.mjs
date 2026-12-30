@@ -21,6 +21,7 @@ const output=resolve(process.argv[3],name);
 const compiler=join(process.env.SystemRoot,'Microsoft.NET','Framework64','v4.0.30319','csc.exe');
 const source=fileURLToPath(new URL('./windows-installer.cs',import.meta.url));
 const session=fileURLToPath(new URL('./windows-session.cs',import.meta.url));
+const recovery=fileURLToPath(new URL('./windows-recovery.cs',import.meta.url));
 const checked=['runtime/node/node.exe','app/package.json','windows-session.mjs','app/src/editor/installation.js','app/src/editor/windows-session.js','app/src/editor/plugin-release.js','app/src/editor/zip.js'];
 const startup=checked.map(name=>{
  const file='layerscene/'+name;
@@ -59,8 +60,8 @@ internal static partial class Build {
  await writeFile(join(stage,'session-hash.cs'),'internal static partial class Build {public const string SessionHash="'+sessionHash+'";}');
  execFileSync(compiler,[...common,'/main:Setup','/resource:session.exe,session.exe','/resource:market.gz,market.gz',
   '/resource:signed.json,signed.json','/resource:upgrade.mjs,upgrade.mjs','/resource:notices.txt,notices.txt','/out:'+name,
-  '/reference:System.IO.Compression.dll,System.Drawing.dll,System.Windows.Forms.dll',
-  session,'build.cs',source,'session-hash.cs'],{cwd:stage,stdio:'inherit',windowsHide:true});
+  '/reference:System.IO.Compression.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Management.dll',
+  session,'build.cs',source,recovery,'session-hash.cs'],{cwd:stage,stdio:'inherit',windowsHide:true});
  await copyFile(join(stage,name),output,constants.COPYFILE_EXCL);
  const exe=await readFile(output);
  console.log(JSON.stringify({name,size:exe.length,sha256:sha(exe),commit,marketSha256:sha(bytes)}));

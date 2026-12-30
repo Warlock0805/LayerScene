@@ -4,7 +4,8 @@
  [Parameter(Mandatory=$true)][string]$OldVersion,
  [ValidateSet('Install','Upgrade')][string]$Phase,
  [int]$Port=4325,
- [switch]$Live
+ [switch]$Live,
+ [switch]$Unavailable
 )
 # 每一轮由独立的 PowerShell 进程加载对应 EXE，避免同名程序集复用。
 $ErrorActionPreference='Stop'
@@ -66,7 +67,8 @@ try{
  }
  $before=if($Live){Get-TreeDigest $projectPath}
  $old=Join-Path $cache $OldVersion
- $service=Start-Process -FilePath (Join-Path $old 'runtime\node\node.exe') -ArgumentList 'app/src/editor/start.js' -WorkingDirectory $old -PassThru -WindowStyle Hidden
+ $entry=if($Unavailable){'"'+(Join-Path $old 'app\src\editor\start.js')+'"'}else{'app/src/editor/start.js'}
+ $service=Start-Process -FilePath (Join-Path $old 'runtime\node\node.exe') -ArgumentList $entry -WorkingDirectory $old -PassThru -WindowStyle Hidden
  $ready=$false
  for($i=0;$i -lt 40 -and !$service.HasExited;$i++){
   Start-Sleep -Milliseconds 500
@@ -84,19 +86,53 @@ try{
    [void](Invoke-WebRequest -UseBasicParsing -Uri ($url+'api/projects') -Headers $headers)
    throw 'Expected HTTP 503'
   }catch{if([int]$_.Exception.Response.StatusCode -ne 503){throw}}
+  if($Unavailable){
+   if($setup.Detect() -ne $OldVersion){throw 'Wrong original version'}
+   try{[void]$setup.Install();throw 'Missing directory accepted'}catch{
+    if($_.Exception.Message -notmatch '工程目录|数据位置' -or $_.Exception.Message -match '签名、版本和兼容性失败'){throw}
+   }
+   if($service.HasExited -or (Test-Path $projectPath)){throw 'Original service or location lost'}
+   Write-Host "PASS $OldVersion unavailable disk protected without reporting signature failure"
+  }
   Initialize-ExampleProject
   $before=Get-TreeDigest $projectPath
-  if($setup.Detect() -ne $OldVersion){throw 'Wrong version for recovery'}
-  try{[void]$setup.Install();throw 'Expected service protection'}catch{
-   if($_.Exception.Message -notmatch '重启 Windows'){throw}
+  if($Unavailable){
+   $batch=Join-Path $data '.creative-batches'
+   [void](New-Item -Type Directory -Path $batch)
+   $scope=[ordered]@{batchId=$id;projectId=$id}
+   $sha=[Security.Cryptography.SHA256]::Create()
+   try{$digest=[BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes(($scope|ConvertTo-Json -Compress)))).Replace('-','').ToLowerInvariant()}
+   finally{$sha.Dispose()}
+   $file=Join-Path $batch "$id.json"
+   foreach($status in 'unknown','running'){
+    $record=@{scope=$scope;hash=$digest;paused=$true;progress=@{A=@{state=$status}}}|ConvertTo-Json -Compress -Depth 5
+    [IO.File]::WriteAllText($file,$record,$utf8)
+    $protected=Get-TreeDigest $projectPath
+    if($setup.Detect() -ne $OldVersion){throw 'Wrong version for receipt test'}
+    try{[void]$setup.Install();throw 'Pending batch accepted'}catch{
+     if($_.Exception.Message -notmatch '在途任务或未知回执'){throw}
+    }
+    if($service.HasExited -or (Get-TreeDigest $projectPath) -ne $protected -or
+       @(Get-ChildItem -LiteralPath "$base\updates" -Directory -Filter 'switch-*').Count){throw 'Pending batch state changed'}
+    Write-Host "PASS $OldVersion 503 blocks $status before backup and stop"
+    Remove-Item -LiteralPath $file
+   }
+  }
+  if(!$Unavailable){
+   if($setup.Detect() -ne $OldVersion){throw 'Wrong version for recovery'}
+   try{[void]$setup.Install();throw 'Expected source protection'}catch{
+    if($_.Exception.Message -notmatch '启动路径不符' -or $_.Exception.Message -match '签名、版本和兼容性失败'){throw}
+   }
   }
   if($service.HasExited -or $service.MainModule.FileName -ne (Join-Path $old 'runtime\node\node.exe') -or
     (Get-TreeDigest $projectPath) -ne $before -or
     @(Get-ChildItem (Join-Path $base 'updates') -Directory -Filter 'switch-*' -ErrorAction SilentlyContinue).Count){throw 'Unsafe recovery'}
-  # 只结束本测试创建且路径已核实的进程，模拟用户重启后再次执行安装程序。
-  Stop-Process -InputObject $service -ErrorAction Stop
-  if(!$service.WaitForExit(10000)){throw 'Test editor did not stop'}
-  Write-Host "PASS $OldVersion unavailable 503: protected live editor, original project and backups"
+  if(!$Unavailable){
+   # 启动参数不符时不能代替用户结束进程。仅在此冷启动用例回收测试进程。
+   Stop-Process -InputObject $service -ErrorAction Stop
+   if(!$service.WaitForExit(10000)){throw 'Test editor did not stop'}
+   Write-Host "PASS $OldVersion unavailable 503: protected unverified process, original project and backups"
+  }
  }
  if($setup.Detect() -ne $OldVersion){throw 'Wrong installed version'}
  [void]$setup.Install()
@@ -117,6 +153,11 @@ try{
   if($editor.MainModule.FileName -ne $expected){throw ('Unexpected editor process '+$editor.MainModule.FileName+' expected '+$expected)}
   $editor.Kill()
   $editor.WaitForExit()
+ }
+ if($Unavailable){
+  if(!$service.HasExited){throw 'Old editor still running'}
+  Write-Host "PASS $OldVersion 503 live recovery -> $version on 4325, verified inputs, backup and project, no manual restart"
+  return
  }
  $folder=$backups[0].FullName
  $finished=Join-Path $folder 'finished.json'

@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-public sealed class Installer {
+public sealed partial class Installer {
     const string Market = "layerscene-local", Plugin = "layerscene@layerscene-local";
     internal const string CliVersion = "0.180.0";
     const string CliUrl = "https://registry.npmjs.org/@openai/codex/-/codex-"+CliVersion+"-win32-x64.tgz";
@@ -311,6 +311,12 @@ public sealed class Installer {
     bool Pending() {
         return File.Exists(Path.Combine(userDir,"updates","active.json"));
     }
+    // 允许把中断的同版登记交给签名核验器，核验通过前不安装也不改登记。
+    bool PossibleInstallMarket() {
+        return Same(Path.GetDirectoryName(market),Path.Combine(userDir,"markets"))&&
+            System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(market),"^"+
+                System.Text.RegularExpressions.Regex.Escape(Build.Version)+"-[0-9a-f]{8}$");
+    }
     public string Detect() {
         if(EnableLogin)CheckSession();
         OpenLog();
@@ -318,7 +324,7 @@ public sealed class Installer {
         Current=null;market=null;
         bool registered=SelectCommand();
         if(Pending())Current="待恢复";
-        else if(registered && !Installed() && !Same(market,target))
+        else if(registered && !Installed() && !PossibleInstallMarket())
             throw new Exception("已有其他来源的登记，请先在 Codex 核对原安装。");
         detectedVersion=Current;
         detected=true;
@@ -330,7 +336,8 @@ public sealed class Installer {
         using(var disk=File.OpenRead(path)) if(Hash(disk)!=digest)throw new Exception("随附签名清单或升级程序校验失败。");
     }
     static string Quote(string value) {return "\""+value+"\"";}
-    void VerifyAndUpdate(MemoryStream zip,string source) {
+    string VerifyAndUpdate(MemoryStream zip,string source) {
+        string originalMarket=null;
         var work=Path.Combine(Path.GetTempPath(),"LayerScene-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
         try {
@@ -338,10 +345,10 @@ public sealed class Installer {
             Resource("signed.json",Path.Combine(work,"signed.json"),Build.Manifest);
             Resource("upgrade.mjs",helper,Build.Helper);
             using(var file=new FileStream(Path.Combine(work,"market.zip"),FileMode.CreateNew,FileAccess.Write)) zip.WriteTo(file);
-            string gate=EnableLogin?Guid.NewGuid().ToString("N"):"";
+            string gate=Guid.NewGuid().ToString("N");
             var info=new ProcessStartInfo(Path.Combine(source,"layerscene","runtime","node","node.exe"),
                 String.Join(" ",new[]{helper,source,work,userDir,Build.Pin,Current??"",market??"",home,temporaryCli==null?"installed":"temporary",gate}.Select(Quote))) {
-                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=EnableLogin,RedirectStandardOutput=true,RedirectStandardError=true,
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
                 StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8,WorkingDirectory=work
             };
             info.EnvironmentVariables.Remove("NODE_OPTIONS");
@@ -352,19 +359,35 @@ public sealed class Installer {
                 var error=p.StandardError.ReadToEndAsync();
                 string line;
                 Exception setupError=null;
-                while((line=p.StandardOutput.ReadLine())!=null){
-                    if(EnableLogin && line==gate && registration==null && setupError==null){
-                        try{
-                            registration=StageSession();
-                            p.StandardInput.WriteLine(gate);
-                        }catch(Exception e){setupError=e;}
-                        finally{p.StandardInput.Close();}
-                    }else Status(line);
-                }
-                p.WaitForExit();
+                Process editor=null;
+                bool registered=false,stopped=false;
+                try {
+                    while((line=p.StandardOutput.ReadLine())!=null){
+                        if(!line.StartsWith(gate+":",StringComparison.Ordinal)){Status(line);continue;}
+                        if(setupError!=null)continue;
+                        try {
+                            if(line==gate+":register"&&!registered){
+                                RecheckScheduledUpgrade();
+                                if(EnableLogin)registration=StageSession();
+                                registered=true;
+                            }else if(registered&&Current==null&&originalMarket==null&&
+                                     System.Text.RegularExpressions.Regex.IsMatch(line,"^"+gate+":source-[0-9a-f]{8}$")){
+                                originalMarket=Path.Combine(userDir,"markets",Build.Version+"-"+line.Substring(line.Length-8));
+                            }else if(line==gate+":inspect"&&registered&&editor==null){
+                                editor=InspectEditor();
+                            }else if(line==gate+":stop"&&editor!=null&&!stopped){
+                                StopUnavailableEditor(editor);
+                                stopped=true;
+                            }else throw new Exception("安装器核对顺序异常，请保留现场。");
+                            p.StandardInput.WriteLine(line);
+                        } catch(Exception e){setupError=e;p.StandardInput.Close();}
+                    }
+                    p.WaitForExit();
+                } finally { if(editor!=null)editor.Dispose(); }
                 if(setupError!=null)throw setupError;
                 if(p.ExitCode!=0)throw new Exception(String.IsNullOrWhiteSpace(error.Result)?"升级未完成，请保留原安装并重试。":error.Result.Trim());
-                if(EnableLogin&&registration==null)throw new Exception("未收到安装核验结果，请检查安装程序。");
+                if(!registered||EnableLogin&&registration==null)throw new Exception("未收到安装核验结果，请检查安装程序。");
+                return originalMarket??source;
             }
         } finally { Directory.Delete(work,true); }
     }
@@ -392,7 +415,7 @@ public sealed class Installer {
             try {
                 if (!mutex.WaitOne(0)) throw new Exception("另一个叠境安装程序正在运行，请等待它完成。");
             } catch (AbandonedMutexException) {}
-            registration=null;installationVerified=false;
+            registration=null;installationVerified=false;CanContinueAtLogin=false;
             try { return InstallCore(); }
             catch {
                 if(registration!=null&&!installationVerified&&!Pending())registration.CancelIfNotInstalled(cache);
@@ -452,9 +475,10 @@ public sealed class Installer {
         if(pending)Current="待恢复";
         if(detected && Current!=detectedVersion)
             throw new Exception("本机安装状态已变化，请重新检查版本后继续。");
-        if(!pending && registered && !installed && !Same(market,target))throw new Exception("已有其他来源的登记，请在 Codex 核对原安装。");
+        if(!pending && registered && !installed && !PossibleInstallMarket())throw new Exception("已有其他来源的登记，请在 Codex 核对原安装。");
         bool upgrading=pending || installed && Current!=Build.Version;
-        var source=installed && !upgrading ? market : target;
+        // 重打同版安装器后，始终从本次原件运行核验器。旧市场由核验器按其签名和文件清单独立检查。
+        var source=target;
         string current=Path.Combine(cache,Current??Build.Version);
         if (!pending && Directory.Exists(cache) && Directory.GetFileSystemEntries(cache).Any(p=>!installed || !Same(p,current)))
             throw new Exception("发现已有叠境插件文件。请在 Codex 插件管理中核对原安装，或联系维护者。");
@@ -468,9 +492,9 @@ public sealed class Installer {
             using (var archive=new ZipArchive(data,ZipArchiveMode.Read)) {
                 Status("正在准备叠境 "+Build.Version+" 的本地文件…");
                 Prepare(archive,source);
-                if(EnableLogin&&!Same(source,target))Prepare(archive,target);
                 Status("正在核对签名、版本和兼容性…");
-                VerifyAndUpdate(data,source);
+                RecheckScheduledUpgrade();
+                string verifiedMarket=VerifyAndUpdate(data,source);
                 if(upgrading){
                     if(!Registered() || !Installed() || Current!=Build.Version)throw new Exception("请核对原更新回执和已安装版本。");
                     Upgraded=true;
@@ -478,9 +502,10 @@ public sealed class Installer {
                 }
                 if (!registered && !upgrading) {
                     Status("正在登记本地插件市场…");
-                    if (!Registered()) Cli("marketplace add \""+target+"\"");
+                    if (!Registered()) Cli("marketplace add \""+verifiedMarket+"\"");
                 }
                 if (!Registered()) throw new Exception("Codex 尚未登记叠境来源。请重试。");
+                if(!installed&&!upgrading&&!Same(market,verifiedMarket))throw new Exception("登记来源已变化，请核对原安装。");
                 if (!installed && !Installed()) {
                     Status("正在为当前用户安装叠境插件…");
                     Cli("add "+Plugin);
@@ -532,7 +557,8 @@ sealed class Setup : Form {
     readonly Button logLink=new Button();
     string logPath;
     readonly ProgressBar bar=new ProgressBar();
-    enum SetupAction { Detect, PrepareCommand, Install, Upgrade, Repair, Resume }
+    enum SetupAction { Detect, PrepareCommand, Install, Upgrade, Repair, Resume, Defer }
+    string loginTicket;
     Installer prepared;
     SetupAction operation;
     bool busy,done;
@@ -602,6 +628,9 @@ sealed class Setup : Form {
         headline.Text="正在检查本机安装";
         details.Text="正在读取 Codex 本地市场和已启用版本…";
         Installer probe=null;
+        string requested=loginTicket;
+        loginTicket=null;
+        bool autoContinue=false;
         try {
             probe=new Installer(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 msg=>Invoke(new Action(()=>details.Text=msg)));
@@ -611,6 +640,10 @@ sealed class Setup : Form {
             }));
             var current=await Task.Run(()=>probe.Detect());
             probe.ConfirmDownload=null;
+            if(requested!=null&&current!=Build.Version){
+                if(!await Task.Run(()=>probe.TakeScheduledUpgrade(requested)))throw new Exception("登录续办记录与当前用户、安装文件或工程位置不一致，请重新检查。");
+                autoContinue=true;
+            }
             prepared=probe;
             bool latest=current==Build.Version;
             headline.Text=current==null?"将叠境安装到 Codex":latest?"已是最新版":"可以升级叠境";
@@ -631,6 +664,8 @@ sealed class Setup : Form {
                 action.Text="继续升级";
             }
         } catch(OperationCanceledException) {
+            // 备用命令需要用户单独授权。保留待核对的续办编号，得到授权后再核验一次性凭证。
+            loginTicket=requested;
             headline.Text="需要可用的 Codex 命令";
             details.Text="请修复桌面版，或继续并按提示获取备用 Codex CLI。";
             operation=SetupAction.PrepareCommand;
@@ -645,10 +680,29 @@ sealed class Setup : Form {
             logPath=probe==null?null:probe.LogPath;
             logLink.Enabled=logPath!=null;busy=false;action.Enabled=true;
         }
+        if(autoContinue&&prepared!=null&&operation==SetupAction.Upgrade)Start(this,EventArgs.Empty);
     }
     async void Start(object sender,EventArgs e) {
         if(done){Close();return;}
         if(busy)return;
+        if(operation==SetupAction.Defer){
+            busy=true;action.Enabled=false;
+            try {
+                await Task.Run(()=>prepared.ScheduleUpgrade());
+                done=true;
+                headline.Text="已安排下次登录继续升级";
+                details.Text="请保存工作，确认没有进行中的任务和待核对的回执，再自行重启 Windows。用同一账号登录后，安装器将重新核对工程并继续升级。";
+                note.Text="请等待升级完成，再打开 Codex。";
+                action.Text="完成";
+            } catch(Exception error){
+                headline.Text="未能安排下次登录升级";
+                details.Text=error.Message;
+                note.Text="请保存工作，重启后先运行本安装器。";
+                operation=SetupAction.Detect;
+                action.Text="重新检查";
+            } finally { busy=false;action.Enabled=true; }
+            return;
+        }
         if(operation==SetupAction.Detect || operation==SetupAction.PrepareCommand || prepared==null){Detect(sender,e);return;}
         busy=true;
         logLink.Enabled=false;
@@ -674,24 +728,36 @@ sealed class Setup : Form {
             operation=SetupAction.Detect;
             action.Text="重试";
         } catch(Exception ex) {
-            headline.Text="安装需要处理";
-            details.Text=ex.Message;
-            details.AutoEllipsis=true;
-            note.Text="核对后可重试。需要帮助时，请将失败步骤和错误码提供给维护者。";
-            operation=SetupAction.Detect;
-            action.Text="重试";
+            if(installer.CanContinueAtLogin){
+                headline.Text="升级已暂停，原工程已保留";
+                details.Text="旧版编辑器无法访问工程，当前用户不能安全关闭它。可安排下次登录时由安装器重新核对并继续升级。";
+                note.Text="仅登记本账号一次，电脑不会自动重启。也可关闭窗口，重启后手动运行本安装器。";
+                prepared=installer;
+                operation=SetupAction.Defer;
+                action.Text="下次登录继续升级";
+                AcceptButton=null;
+            }else{
+                headline.Text=upgrade?"升级需要处理":"安装需要处理";
+                details.Text=ex.Message;
+                details.AutoEllipsis=true;
+                note.Text="核对后可重试。需要帮助时，请将失败步骤和错误码提供给维护者。";
+                operation=SetupAction.Detect;
+                action.Text="重试";
+            }
         } finally {
             logPath=installer==null?null:installer.LogPath;
             logLink.Enabled=logPath!=null;
             bar.Visible=false;
             busy=false;
             action.Enabled=true;
-            action.Focus();
+            if(operation!=SetupAction.Defer)action.Focus();
+            else logLink.Focus();
         }
     }
-    [STAThread] static void Main() {
+    [STAThread] static void Main(string[] arguments) {
+        if(arguments.Length>0&&(arguments.Length!=2||arguments[0]!=Installer.ResumeFlag||!Installer.ValidTicket(arguments[1])))return;
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new Setup());
+        Application.Run(new Setup{loginTicket=arguments.Length==2?arguments[1]:null});
     }
 }

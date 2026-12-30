@@ -162,6 +162,32 @@ class Check{
  }
  static void Run(){
   string root=Directory.GetCurrentDirectory(), home=Path.Combine(root,"用户目录"), programs=Path.Combine(root,"菜单"),startup=Path.Combine(root,"登录");
+  // 旧安装器已提交了菜单，但还没有机会登记用户标记。新安装器的启动器目录不同。
+  string older=Path.Combine(root,"launcher","0.1.35-9f86d081884c","LayerScene.exe");
+  string next=Path.Combine(root,"launcher","0.1.35-27ab0953e33c","LayerScene.exe");
+  Directory.CreateDirectory(Path.GetDirectoryName(older));
+  Directory.CreateDirectory(Path.GetDirectoryName(next));
+  File.WriteAllText(older,"test");
+  File.WriteAllText(next,"next");
+  string earlierMenu=Path.Combine(root,"首版菜单"),earlierLogin=Path.Combine(root,"首版启动");
+  string journal=Path.Combine(Path.GetDirectoryName(older),"registration.pending");
+  var unfinished=new WindowsSession.Registration(root,home,older,earlierMenu,earlierLogin);
+  var prior=File.ReadAllBytes(journal);
+  unfinished.Commit();
+  File.Delete(Path.Combine(root,"windows-session.json"));
+  File.Delete(Path.Combine(earlierLogin,"叠境.lnk"));
+  File.WriteAllBytes(journal,prior);
+  WindowsSession.PreflightAt(root,home,next,earlierMenu,earlierLogin);
+  for(int fault=0;fault<3;fault++){
+   File.WriteAllText(older,fault==0?"different":"test");
+   File.WriteAllBytes(journal,fault==1?new byte[]{1,2,3}:prior);
+   bool rejected=false;
+   try{WindowsSession.PreflightAt(root,fault==2?home+"2":home,next,earlierMenu,earlierLogin);}catch{rejected=true;}
+   if(!rejected)throw new Exception("unverified old shortcut");
+  }
+  new WindowsSession.Registration(root,home,next,earlierMenu,earlierLogin).Commit();
+  if(!File.Exists(journal)||!File.ReadAllText(Path.Combine(root,"windows-session.json")).Contains("27ab0953e33c"))throw new Exception("prior login journal");
+  File.Delete(Path.Combine(root,"windows-session.json"));
   string entry=Path.Combine(root,"叠境.exe");
   File.WriteAllText(entry,"test");
   Action install=()=>new WindowsSession.Registration(root,home,entry,programs,startup).Commit();

@@ -55,6 +55,10 @@ if ($LASTEXITCODE -ne 0) { throw '签名未完成，请核对密钥、附件和�
 
 0.1.35 起，构建脚本将 `scripts/windows-session.cs` 编译为当前用户的登录启动器并嵌入安装器。安装器固定启动器摘要，启动器先核对随包 Node 和校验入口，再按发行清单核对插件缓存。通过聊天或画布切换的后续版本还需保留已验签的候选包和成功回执。发布前在隔离 Windows 用户中检查开始菜单、登录启动、重复安装及同名文件保护。用登录入口再次启动并核对工程、素材和历史任务。运行身份异常时应能从浏览器下载反馈包。
 
+旧版启动时即返回 503 的验收应覆盖 0.1.29 和 0.1.31。分别核对磁盘缺失保护、同账号重新预检与备份、异账号原进程保留、用户点选后的 `HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce` 记录。复验登录前修改工程目录会暂停续办，原凭证不可重复使用。模拟执行登录命令和真实登录分别记录。
+
+若经授权同版本重打安装器，先归档初版的四个附件及发布记录。新旧市场包的运行文件和兼容性必须一致。用原签名清单重新验证初版 ZIP，检查已登记但未完成安装、同版修复和画布更新中断时的恢复。向已下载初版的用户提供新 EXE 摘要。
+
 安装器嵌入[许可声明](../scripts/codex-cli-notices.txt)。只有本机命令不可用且用户同意时，才下载 [Codex CLI 0.180.0 Windows x64 原始归档](https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-win32-x64.tgz)。升级依赖时更新 `scripts/windows-installer.cs` 中的版本、归档大小、SHA-512 和程序 SHA-256，核对 [OpenAI Codex](https://github.com/openai/codex/tree/rust-v0.180.0) 的许可、NOTICE、Windows 文件签名和提示中的下载大小。
 
 本机构建时，将签名清单 LayerScene-release.json 放在 ZIP 同目录。构建工具核对预置公钥指纹、签名与文件摘要，调用系统 .NET Framework 64 位编译器，将压缩后的市场 ZIP 嵌入 EXE。请在已安装 Codex 的 Windows x64 机器上，用普通用户权限执行以下步骤。发布验收时，如允许测试实际下载约 165 MiB 的备用 CLI，请先在本次 PowerShell 会话设置 `$env:LAYERSCENE_TEST_CLI_DOWNLOAD = '1'`。

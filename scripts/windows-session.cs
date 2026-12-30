@@ -28,7 +28,7 @@ internal static class WindowsSession {
             using(var data=new MemoryStream(Encoding.UTF8.GetBytes(account.User.Value)))return Hash(data);
         }
     }
-    static void Plain(string path) {
+    internal static void Plain(string path) {
         for(string p=Path.GetFullPath(path);p!=null;p=Path.GetDirectoryName(p)){
             if((File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new Exception("启动文件包含重定向，请核对安装位置。");
         }
@@ -52,7 +52,7 @@ internal static class WindowsSession {
         if(prior!=null&&!Same(prior["home"] as string,home))throw new Exception("Codex 插件位置已改变，请使用原登录用户和原 Codex 配置。");
     }
 
-    static string Snapshot(string path) {
+    internal static string Snapshot(string path) {
         if(!File.Exists(path))return null;
         Plain(path);
         using(var source=File.OpenRead(path))return Hash(source);
@@ -108,7 +108,7 @@ internal static class WindowsSession {
             ((IPersistFile)link).Save(file,true);
         }finally{Marshal.FinalReleaseComObject(link);}
     }
-    static void CheckDirectory(string folder) {
+    internal static void CheckDirectory(string folder) {
         if(String.IsNullOrEmpty(folder)||!Path.IsPathRooted(folder))throw new Exception("无法定位当前用户的启动目录。");
         for(string path=folder;path!=null;path=Path.GetDirectoryName(path)){
             try{
@@ -139,7 +139,7 @@ internal static class WindowsSession {
             if(snapshot!=null){
                 string path=LinkTarget(link,Same(folder,programs));
                 if(Same(path,entry))continue;
-                if(!Same(path,previous))
+                if(!Same(path,previous)&&!Registration.PendingLink(root,home,path,programs,startup,link,snapshot))
                     throw new Exception("开始菜单或启动目录有指向其他程序的同名快捷方式，已保留，请先核对。");
             }
             files[link]=snapshot;
@@ -196,6 +196,34 @@ internal static class WindowsSession {
             if(Digest(before)!=expected)throw new Exception("启动设置已变化，请重试。");
             return new Change{Slot=slot,Before=before,After=Convert.ToBase64String(next)};
         }
+        static byte[] JournalKey(string root,string home,string entry,string programs,string startup) {
+            return Utf8.GetBytes(Json.Serialize(new[]{Build.Version,home,entry,programs,startup,root}));
+        }
+        static string UserRecord(string home,string entry) {
+            return Json.Serialize(new {schemaVersion=1,owner=Owner(),home=home,entry=entry,version=Build.Version});
+        }
+        static Change[] ReadJournal(string file,byte[] key) {
+            var data=ProtectedData.Unprotect(File.ReadAllBytes(file),key,DataProtectionScope.CurrentUser);
+            return Json.Deserialize<Change[]>(Utf8.GetString(data));
+        }
+        // 同版重打时启动器目录随摘要改变。只接续原账号已写出的确切链接，旧记录和旧启动器均保留。
+        internal static bool PendingLink(string root,string home,string entry,string programs,string startup,string link,string snapshot) {
+            if(String.IsNullOrEmpty(entry)||!Path.IsPathRooted(entry))return false;
+            string folder=Path.GetDirectoryName(entry);
+            if(String.IsNullOrEmpty(folder)||!Same(Path.GetDirectoryName(folder),Path.Combine(root,"launcher"))||
+               !Same(entry,Path.Combine(folder,"LayerScene.exe")))return false;
+            var digest=Snapshot(entry);
+            if(digest==null||!Same(folder,Path.Combine(root,"launcher",Build.Version+"-"+digest.Substring(0,12))))return false;
+            string pending=Path.Combine(folder,"registration.pending");
+            if(Snapshot(pending)==null)return false;
+            var changes=ReadJournal(pending,JournalKey(root,home,entry,programs,startup));
+            int slot=Same(link,Path.Combine(programs,LinkName))?Menu:Startup;
+            var item=changes.SingleOrDefault(x=>x.Slot==slot);
+            var marker=changes.SingleOrDefault(x=>x.Slot==MarkerSlot);
+            return item!=null&&Digest(item.After)==snapshot&&marker!=null&&
+                Digest(marker.Before)==Snapshot(Path.Combine(root,Marker))&&
+                marker.After==Convert.ToBase64String(Utf8.GetBytes(UserRecord(home,entry)));
+        }
         public Registration(string root,string home,string entry,string programs,string startup) {
             Plain(entry);
             this.entry=entry;
@@ -204,14 +232,11 @@ internal static class WindowsSession {
             var links=PreflightAt(root,home,entry,programs,startup);
             string folder=Path.GetDirectoryName(entry);
             journal=Path.Combine(folder,"registration.pending");
-            var key=Utf8.GetBytes(Json.Serialize(new[]{Build.Version,home,entry,programs,startup,root}));
+            var key=JournalKey(root,home,entry,programs,startup);
             var items=new List<Change>();
             stamp=Snapshot(journal);
             resumed=stamp!=null;
-            if(resumed){
-                var data=ProtectedData.Unprotect(File.ReadAllBytes(journal),key,DataProtectionScope.CurrentUser);
-                items.AddRange(Json.Deserialize<Change[]>(Utf8.GetString(data)));
-            }
+            if(resumed)items.AddRange(ReadJournal(journal,key));
             int previousCount=items.Count;
             for(int i=Menu;i<=Startup;i++){
                 string link=paths[i];
@@ -227,7 +252,7 @@ internal static class WindowsSession {
                     items.Add(Prepare(i,link,links[link],File.ReadAllBytes(draft)));
                 }finally{if(File.Exists(draft))File.Delete(draft);}
             }
-            value=Json.Serialize(new {schemaVersion=1,owner=Owner(),home=home,entry=entry,version=Build.Version});
+            value=UserRecord(home,entry);
             if(!items.Any(change=>change.Slot==MarkerSlot)&&(original==null||File.ReadAllText(paths[MarkerSlot],Utf8)!=value))
                 items.Add(Prepare(MarkerSlot,paths[MarkerSlot],original,Utf8.GetBytes(value)));
             changes=items.OrderBy(item=>item.Slot).ToArray();
